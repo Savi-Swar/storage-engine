@@ -24,10 +24,12 @@ pub mod memtable;
 pub mod raft;
 pub mod replicated;
 pub mod sstable;
+pub mod txn;
 pub mod version;
 pub mod wal;
 
-pub use db::{Db, DbIterator, Options, StatsSnapshot};
+pub use db::{Db, DbIterator, Options, Snapshot, StatsSnapshot, WriteOp};
 pub use error::{Error, Result};
 pub use sstable::Compression;
+pub use txn::{Txn, TxnOptions};
 pub use wal::SyncPolicy;

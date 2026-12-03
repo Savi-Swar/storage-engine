@@ -173,6 +173,11 @@ impl MemTable {
     /// `Some(Some(v))` is a live value, `Some(None)` a tombstone, `None` means
     /// this memtable knows nothing about the key.
     pub fn get(&self, ukey: &[u8], snapshot: u64) -> Option<Option<Vec<u8>>> {
+        self.get_with_seq(ukey, snapshot).map(|(_, v)| v)
+    }
+
+    /// Newest version of `ukey` at or below `snapshot`, with its sequence.
+    pub fn get_with_seq(&self, ukey: &[u8], snapshot: u64) -> Option<(u64, Option<Vec<u8>>)> {
         let target = crate::key::make_internal_key(ukey, snapshot, Kind::Put);
         let mut n = self.find_greater_or_equal(&target, None);
         while !n.is_null() {
@@ -183,8 +188,8 @@ impl MemTable {
             // Versions newer than the snapshot sort before `target`, so the
             // first node at or after it is the one we want.
             return match crate::key::decode_trailer(&node.key) {
-                Some((_, Kind::Put)) => Some(Some(node.value.to_vec())),
-                Some((_, Kind::Delete)) => Some(None),
+                Some((seq, Kind::Put)) => Some((seq, Some(node.value.to_vec()))),
+                Some((seq, Kind::Delete)) => Some((seq, None)),
                 None => {
                     n = node.next[0].load(AO::Acquire);
                     continue;

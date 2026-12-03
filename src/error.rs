@@ -11,6 +11,10 @@ pub enum Error {
     Locked,
     Closed,
     InvalidArgument(String),
+    /// A transaction's commit lost to a concurrent committer (a key it
+    /// wrote, or in serializable mode read, changed after its snapshot).
+    /// Retry the whole transaction.
+    Conflict,
 }
 
 pub type Result<T> = std::result::Result<T, Error>;
@@ -23,6 +27,7 @@ impl fmt::Display for Error {
             Error::Locked => write!(f, "database is locked by another handle"),
             Error::Closed => write!(f, "database is closed"),
             Error::InvalidArgument(s) => write!(f, "invalid argument: {s}"),
+            Error::Conflict => write!(f, "transaction conflict; retry"),
         }
     }
 }

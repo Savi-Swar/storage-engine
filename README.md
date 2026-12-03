@@ -27,6 +27,7 @@ replicated, sharded, transactional database. Full design in
 | Point-read p99 under 1 ms | 1 ms | 148 to 168 us on read-mostly workloads; 1.4 ms on A (write-heavy) | met except workload A |
 | 1M-row range scan under 500 ms | 500 ms | 742 ms best of 3 (RocksDB 682 ms) | not met; see gaps |
 | Raft replication (Mar to May item, pulled forward) | 3 and 5 nodes | 3-node TCP cluster, failover 65 ms, 2,500-seed simulation clean | implemented |
+| MVCC snapshots + SI transactions (Jun to Aug item, pulled forward) | zero anomalies at SI | snapshots, atomic batches, optimistic SI and serializable modes, 10 tests incl. write skew and phantoms | single shard implemented |
 
 ## Results
 
@@ -112,6 +113,19 @@ of what contention does to a benchmark, not as a result.
   59% of single-writer time; group commit (one write per batch of
   concurrent writers, 3.5 writes per syscall at 8 threads) is in, client
   write batches are not.
+
+## Snapshots and transactions
+
+Every version of a key is already stored as `key || sequence`, so MVCC is
+a watermark and a rule: writers publish `visible_seq` only after a whole
+batch is in the memtable (readers never see half a batch), `Db::snapshot()`
+pins a sequence that compaction respects until the handle is dropped, and
+`Db::begin()` gives an optimistic transaction that reads at its snapshot,
+buffers writes, and validates at commit under one lock (write set under
+snapshot isolation; read set and scanned ranges too with
+`TxnOptions { serializable: true }`). The loser of a conflict gets
+`Error::Conflict` and retries. Details and the test list in
+[docs/mvcc.md](docs/mvcc.md).
 
 ## Replicated key-value store
 

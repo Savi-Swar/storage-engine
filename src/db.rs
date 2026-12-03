@@ -13,6 +13,7 @@ use crate::version::{table_path, wal_path, FileMeta, VersionEdit, VersionSet};
 use crate::wal::{read_wal, SyncPolicy, WalWriter};
 use parking_lot::{Condvar, Mutex, RwLock};
 use serde::Serialize;
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering as AO};
@@ -157,9 +158,9 @@ struct Writer {
 /// committed park here; the group leader writes all of them with one WAL
 /// `write(2)` (group commit) and wakes them with the result.
 struct Pending {
-    kind: Kind,
-    key: Vec<u8>,
-    value: Vec<u8>,
+    /// `(kind, key, value)`; a batch gets consecutive sequence numbers and
+    /// becomes visible to readers all at once.
+    ops: Vec<(Kind, Vec<u8>, Vec<u8>)>,
     done: Mutex<Option<Result<()>>>,
     cv: Condvar,
 }
@@ -172,6 +173,7 @@ fn clone_result(r: &Result<()>) -> Result<()> {
         Err(Error::Locked) => Err(Error::Locked),
         Err(Error::Closed) => Err(Error::Closed),
         Err(Error::InvalidArgument(s)) => Err(Error::InvalidArgument(s.clone())),
+        Err(Error::Conflict) => Err(Error::Conflict),
     }
 }
 
@@ -198,6 +200,14 @@ pub(crate) struct DbInner {
     /// Signalled when a flush or compaction finished.
     done_cv: Condvar,
     pub(crate) stats: Stats,
+    /// Highest sequence number whose write group is fully in the memtable.
+    /// Readers never look above it, so a batch is all-or-nothing to them.
+    visible_seq: AtomicU64,
+    /// Live snapshot sequence numbers with reference counts; compaction
+    /// keeps every version the oldest of them can still see.
+    snapshots: Mutex<BTreeMap<u64, usize>>,
+    /// Serialises transaction validation + write.
+    pub(crate) txn_lock: Mutex<()>,
 }
 
 pub struct Db {
@@ -294,6 +304,9 @@ impl Db {
             bg_cv: Condvar::new(),
             done_cv: Condvar::new(),
             stats: Stats::default(),
+            visible_seq: AtomicU64::new(last_seq),
+            snapshots: Mutex::new(BTreeMap::new()),
+            txn_lock: Mutex::new(()),
         });
         let flush_thread = {
             let inner = inner.clone();
@@ -321,13 +334,72 @@ impl Db {
         self.inner.write(Kind::Delete, key, &[])
     }
 
+    /// Apply several puts and deletes atomically: one WAL record group, one
+    /// sequence range, visible to readers all at once.
+    pub fn write_batch(&self, ops: Vec<WriteOp>) -> Result<()> {
+        let ops = ops
+            .into_iter()
+            .map(|op| match op {
+                WriteOp::Put(k, v) => (Kind::Put, k, v),
+                WriteOp::Delete(k) => (Kind::Delete, k, Vec::new()),
+            })
+            .collect();
+        self.inner.write_ops(ops)
+    }
+
     pub fn get(&self, key: &[u8]) -> Result<Option<Vec<u8>>> {
-        self.inner.get(key)
+        let seq = self.inner.visible_seq.load(AO::Acquire);
+        Ok(self.inner.lookup(key, seq)?.and_then(|(_, v)| v))
     }
 
     /// Ordered scan over `[start, end)` of live user keys. `None` = unbounded.
     pub fn scan(&self, start: Option<&[u8]>, end: Option<&[u8]>) -> Result<DbIterator> {
-        self.inner.scan(start, end)
+        let seq = self.inner.visible_seq.load(AO::Acquire);
+        self.inner.scan_at(start, end, seq)
+    }
+
+    /// A consistent point-in-time view. Writes after this call are invisible
+    /// through it, and compaction keeps the versions it needs until it is
+    /// dropped.
+    pub fn snapshot(&self) -> Snapshot {
+        let seq = self.inner.visible_seq.load(AO::Acquire);
+        *self.inner.snapshots.lock().entry(seq).or_insert(0) += 1;
+        Snapshot {
+            seq,
+            db: self.inner.clone(),
+        }
+    }
+
+    pub fn get_at(&self, snap: &Snapshot, key: &[u8]) -> Result<Option<Vec<u8>>> {
+        Ok(self.inner.lookup(key, snap.seq)?.and_then(|(_, v)| v))
+    }
+
+    pub fn scan_at(
+        &self,
+        snap: &Snapshot,
+        start: Option<&[u8]>,
+        end: Option<&[u8]>,
+    ) -> Result<DbIterator> {
+        self.inner.scan_at(start, end, snap.seq)
+    }
+
+    /// Start an optimistic snapshot-isolation transaction.
+    pub fn begin(&self) -> crate::txn::Txn<'_> {
+        crate::txn::Txn::new(self, crate::txn::TxnOptions::default())
+    }
+
+    pub fn begin_with(&self, opts: crate::txn::TxnOptions) -> crate::txn::Txn<'_> {
+        crate::txn::Txn::new(self, opts)
+    }
+
+    pub(crate) fn inner_txn_lock(&self) -> parking_lot::MutexGuard<'_, ()> {
+        self.inner.txn_lock.lock()
+    }
+
+    /// Sequence number of the newest committed version of `key`, if any
+    /// (including tombstones). Used by transaction validation.
+    pub(crate) fn latest_seq(&self, key: &[u8]) -> Result<Option<u64>> {
+        Ok(self.inner.lookup(key, MAX_SEQ)?.map(|(s, _)| s))
     }
 
     /// Rotate the active memtable (if non-empty) and wait until every
@@ -453,13 +525,18 @@ impl DbInner {
     }
 
     fn write(&self, kind: Kind, key: &[u8], value: &[u8]) -> Result<()> {
-        if key.is_empty() {
+        self.write_ops(vec![(kind, key.to_vec(), value.to_vec())])
+    }
+
+    fn write_ops(&self, ops: Vec<(Kind, Vec<u8>, Vec<u8>)>) -> Result<()> {
+        if ops.is_empty() {
+            return Ok(());
+        }
+        if ops.iter().any(|(_, k, _)| k.is_empty()) {
             return Err(Error::InvalidArgument("empty key".into()));
         }
         let me = Arc::new(Pending {
-            kind,
-            key: key.to_vec(),
-            value: value.to_vec(),
+            ops,
             done: Mutex::new(None),
             cv: Condvar::new(),
         });
@@ -496,28 +573,29 @@ impl DbInner {
     fn write_group(&self, w: &mut Writer, batch: &[Arc<Pending>]) -> Result<()> {
         self.maybe_stall()?;
         let base = w.last_seq;
-        let n = batch.len() as u64;
+        let n: u64 = batch.iter().map(|p| p.ops.len() as u64).sum();
         if base + n > MAX_SEQ {
             return Err(Error::InvalidArgument(
                 "sequence number space exhausted".into(),
             ));
         }
-        w.wal.append_batch(batch.iter().enumerate().map(|(i, p)| {
-            (
-                base + 1 + i as u64,
-                p.kind,
-                p.key.as_slice(),
-                p.value.as_slice(),
-            )
-        }))?;
+        let flat = batch.iter().flat_map(|p| p.ops.iter());
+        w.wal.append_batch(
+            flat.clone()
+                .enumerate()
+                .map(|(i, (kind, k, v))| (base + 1 + i as u64, *kind, k.as_slice(), v.as_slice())),
+        )?;
         let active = self.mem.read().active.clone();
         let mut bytes = 0usize;
-        for (i, p) in batch.iter().enumerate() {
+        for (i, (kind, k, v)) in flat.enumerate() {
             let seq = base + 1 + i as u64;
-            active.insert(&make_internal_key(&p.key, seq, p.kind), &p.value, seq);
-            bytes += p.key.len() + p.value.len();
+            active.insert(&make_internal_key(k, seq, *kind), v, seq);
+            bytes += k.len() + v.len();
         }
         w.last_seq = base + n;
+        // Publish only after every insert: a reader at `visible_seq` sees a
+        // whole group or none of it.
+        self.visible_seq.store(base + n, AO::Release);
         self.stats.user_bytes.fetch_add(bytes as u64, AO::Relaxed);
         self.stats.group_commits.fetch_add(1, AO::Relaxed);
         if active.approximate_bytes() >= self.opts.memtable_size {
@@ -573,46 +651,80 @@ impl DbInner {
         Ok(())
     }
 
-    fn get(&self, key: &[u8]) -> Result<Option<Vec<u8>>> {
+    /// Newest version of `key` at or below `snapshot`: `(seq, Some(value))`
+    /// for a put, `(seq, None)` for a tombstone, `None` if no version exists.
+    pub(crate) fn lookup(
+        &self,
+        key: &[u8],
+        snapshot: u64,
+    ) -> Result<Option<(u64, Option<Vec<u8>>)>> {
         let (active, imm) = {
             let m = self.mem.read();
             (m.active.clone(), m.imm.clone())
         };
-        if let Some(r) = active.get(key, MAX_SEQ) {
-            return Ok(r);
+        if let Some(r) = active.get_with_seq(key, snapshot) {
+            return Ok(Some(r));
         }
         for m in imm.iter().rev() {
-            if let Some(r) = m.get(key, MAX_SEQ) {
-                return Ok(r);
+            if let Some(r) = m.get_with_seq(key, snapshot) {
+                return Ok(Some(r));
             }
         }
         let v = self.versions.current();
-        let target = seek_key(key);
+        let target = make_internal_key(key, snapshot, Kind::Put);
+        // L0 files overlap and are newest-first; the first hit is the newest
+        // version at or below the snapshot only if no newer L0 file holds
+        // one, which the ordering of `levels[0]` (newest first) guarantees
+        // for versions above the snapshot too, since those sort before
+        // `target` and are skipped by the seek.
         for f in &v.levels[0] {
             if !f.meta.overlaps(Some(key), Some(key)) {
                 continue;
             }
             if let Some(r) = self.get_from_table(f.meta.number, key, &target)? {
-                return Ok(r);
+                return Ok(Some(r));
             }
         }
         for level in 1..v.levels.len() {
             if let Some(f) = v.find_file(level, key) {
                 if let Some(r) = self.get_from_table(f.meta.number, key, &target)? {
-                    return Ok(r);
+                    return Ok(Some(r));
                 }
             }
         }
         Ok(None)
     }
 
-    /// `Some(Some(v))` live, `Some(None)` tombstone, `None` not in this table.
+    /// Smallest live snapshot sequence, or the current visible sequence when
+    /// there is none: compaction may drop any version shadowed by a newer
+    /// one at or below this.
+    pub(crate) fn smallest_snapshot(&self) -> u64 {
+        let snaps = self.snapshots.lock();
+        match snaps.keys().next() {
+            Some(s) => *s,
+            None => self.visible_seq.load(AO::Acquire),
+        }
+    }
+
+    fn release_snapshot(&self, seq: u64) {
+        let mut s = self.snapshots.lock();
+        if let Some(n) = s.get_mut(&seq) {
+            *n -= 1;
+            if *n == 0 {
+                s.remove(&seq);
+            }
+        }
+    }
+
+    /// Version of `key` at or below the seek `target` in one table:
+    /// `Some((seq, Some(v)))` live, `Some((seq, None))` tombstone, `None`
+    /// not in this table.
     fn get_from_table(
         &self,
         number: u64,
         key: &[u8],
         target: &[u8],
-    ) -> Result<Option<Option<Vec<u8>>>> {
+    ) -> Result<Option<(u64, Option<Vec<u8>>)>> {
         let t = self.opener.open_table(number)?;
         if !t.may_contain(key) {
             self.stats.bloom_rejects.fetch_add(1, AO::Relaxed);
@@ -621,15 +733,20 @@ impl DbInner {
         self.stats.table_reads.fetch_add(1, AO::Relaxed);
         match t.get(target)? {
             Some((ikey, value)) if user_key(&ikey) == key => match decode_trailer(&ikey) {
-                Some((_, Kind::Put)) => Ok(Some(Some(value))),
-                Some((_, Kind::Delete)) => Ok(Some(None)),
+                Some((seq, Kind::Put)) => Ok(Some((seq, Some(value)))),
+                Some((seq, Kind::Delete)) => Ok(Some((seq, None))),
                 None => corrupt(format!("bad key trailer in table {number}")),
             },
             _ => Ok(None),
         }
     }
 
-    fn scan(&self, start: Option<&[u8]>, end: Option<&[u8]>) -> Result<DbIterator> {
+    fn scan_at(
+        &self,
+        start: Option<&[u8]>,
+        end: Option<&[u8]>,
+        snapshot: u64,
+    ) -> Result<DbIterator> {
         let (active, imm) = {
             let m = self.mem.read();
             (m.active.clone(), m.imm.clone())
@@ -659,7 +776,7 @@ impl DbInner {
         Ok(DbIterator {
             inner: merge,
             end: end.map(|e| e.to_vec()),
-            snapshot: MAX_SEQ,
+            snapshot,
             last_ukey: None,
             done: false,
             _version: v,
@@ -782,6 +899,32 @@ impl DbInner {
 }
 
 /// User-facing ordered iterator: newest version per key, tombstones hidden.
+/// One operation in a [`Db::write_batch`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum WriteOp {
+    Put(Vec<u8>, Vec<u8>),
+    Delete(Vec<u8>),
+}
+
+/// A point-in-time view; see [`Db::snapshot`]. Dropping it lets compaction
+/// reclaim the versions only it could see.
+pub struct Snapshot {
+    pub(crate) seq: u64,
+    db: Arc<DbInner>,
+}
+
+impl Snapshot {
+    pub fn sequence(&self) -> u64 {
+        self.seq
+    }
+}
+
+impl Drop for Snapshot {
+    fn drop(&mut self) {
+        self.db.release_snapshot(self.seq);
+    }
+}
+
 pub struct DbIterator {
     inner: MergeIterator,
     end: Option<Vec<u8>>,

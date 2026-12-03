@@ -1,8 +1,25 @@
 # MVCC and snapshot isolation
 
-Status: design v1, December 2026. Single-shard transactions are a Q1/Q2
-item because the engine already has what they need; cross-shard
-transactions are Q3.
+Status: single-shard part implemented, December 2026 (`src/txn.rs`,
+snapshot plumbing in `src/db.rs`, snapshot-aware compaction in
+`src/compaction.rs`, tests in `tests/mvcc.rs`). Cross-shard transactions
+are Q3. Deviations from the design below: commit validation runs under a
+dedicated `txn_lock`, not the writer lock, so plain puts never wait on a
+validating transaction; the compaction rule keeps, per key, the newest
+version and every version newer than the oldest live snapshot (the LevelDB
+rule), which is a superset of what the snapshots can see and simpler than
+the per-boundary RocksDB rule; serializable mode is an option
+(`TxnOptions { serializable: true }`) that validates point reads and
+re-checks scanned ranges for phantoms at commit.
+
+What the tests cover: a snapshot does not see later writes or deletes and
+survives flush and full compaction (and the old versions are reclaimed
+once it is dropped); a two-key batch is never seen torn by concurrent
+snapshot readers; write-write conflicts abort the second committer; six
+threads doing 150 read-increment-write transactions each with retry on
+`Conflict` end at exactly 900; write skew commits under SI and is rejected
+in serializable mode; a serializable scan aborts on a phantom insert in
+its range and commits when the insert is outside it.
 
 ## What already exists
 

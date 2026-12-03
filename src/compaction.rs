@@ -118,22 +118,35 @@ impl DbInner {
         let mut builder: Option<(u64, TableBuilder)> = None;
         let mut last_ukey: Vec<u8> = Vec::new();
         let mut have_last = false;
+        // Sequence of the newest version of `last_ukey` emitted so far;
+        // `None` until one is.
+        let mut last_seq_for_key: Option<u64> = None;
+        let smallest_snapshot = self.smallest_snapshot();
         while merge.valid() {
             let ikey = merge.key();
             let uk = user_key(ikey);
-            if have_last && uk == last_ukey.as_slice() {
-                // An older version of a key we already emitted (or dropped).
+            let Some((seq, kind)) = decode_trailer(ikey) else {
+                return corrupt("bad key trailer during compaction");
+            };
+            if !(have_last && uk == last_ukey.as_slice()) {
+                have_last = true;
+                last_ukey.clear();
+                last_ukey.extend_from_slice(uk);
+                last_seq_for_key = None;
+            }
+            if last_seq_for_key.is_some_and(|s| s <= smallest_snapshot) {
+                // A newer version of this key, visible to every live
+                // snapshot, already shadows this one.
                 merge.next()?;
                 continue;
             }
-            have_last = true;
-            last_ukey.clear();
-            last_ukey.extend_from_slice(uk);
-            let Some((_seq, kind)) = decode_trailer(ikey) else {
-                return corrupt("bad key trailer during compaction");
-            };
-            if kind == Kind::Delete && !c.version.key_may_exist_below(out_level, uk) {
-                // Nothing older below us for this tombstone to shadow.
+            last_seq_for_key = Some(seq);
+            if kind == Kind::Delete
+                && seq <= smallest_snapshot
+                && !c.version.key_may_exist_below(out_level, uk)
+            {
+                // Nothing older below us for this tombstone to shadow, and
+                // no snapshot can still need it.
                 merge.next()?;
                 continue;
             }
