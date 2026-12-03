@@ -169,11 +169,25 @@ impl<S: Storage> RaftLog<S> {
         0
     }
 
-    /// For a rejected append: the follower's best guess of where the
-    /// leader's log and ours agree, as (index, term).
-    pub fn reject_hint(&self, prev_index: u64) -> (u64, u64) {
+    /// For a rejected append at `(prev_index, prev_term)`: the follower's
+    /// hint of where the logs might agree, as `(index, term)`. Walks back
+    /// past every entry whose term is greater than the leader's `prev_term`,
+    /// so each round trip skips at least one whole term.
+    pub fn reject_hint(&self, prev_index: u64, prev_term: u64) -> (u64, u64) {
         let hint = prev_index.min(self.last_index());
+        let hint = self.find_conflict_by_term(hint, prev_term);
         (hint, self.term(hint).unwrap_or(0))
+    }
+
+    /// Largest index <= `index` whose term is <= `term` (0 if none).
+    pub fn find_conflict_by_term(&self, mut index: u64, term: u64) -> u64 {
+        while index > 0 {
+            match self.term(index) {
+                Some(t) if t > term => index -= 1,
+                _ => break,
+            }
+        }
+        index
     }
 
     pub fn commit_to(&mut self, to: u64) {

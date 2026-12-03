@@ -930,7 +930,15 @@ impl<S: Storage> RawNode<S> {
                 };
                 pr.recent_active = true;
                 if m.reject {
-                    if pr.maybe_decr(m.index, m.reject_hint) {
+                    // Use the follower's (hint, term) to skip our own entries
+                    // whose term is newer than what the follower has there.
+                    let hint = if m.log_term > 0 {
+                        self.log.find_conflict_by_term(m.reject_hint, m.log_term)
+                    } else {
+                        m.reject_hint
+                    };
+                    let pr = self.prs.get_mut(&m.from).unwrap();
+                    if pr.maybe_decr(m.index, hint) {
                         if pr.state == ProgressState::Replicate {
                             pr.become_probe();
                         }
@@ -977,8 +985,14 @@ impl<S: Storage> RawNode<S> {
                     return true;
                 };
                 pr.recent_active = true;
-                if pr.state == ProgressState::Replicate && pr.inflight >= self.cfg.max_inflight {
-                    pr.inflight = 0; // free a stuck pipeline
+                // A heartbeat response proves the follower is reachable: clear a
+                // probe or pipeline that is waiting on a reply that was lost.
+                match pr.state {
+                    ProgressState::Probe => pr.inflight = 0,
+                    ProgressState::Replicate if pr.inflight >= self.cfg.max_inflight => {
+                        pr.inflight = 0
+                    }
+                    _ => {}
                 }
                 if pr.matched < self.log.last_index() {
                     self.send_append(m.from, true);
@@ -1158,7 +1172,7 @@ impl<S: Storage> RawNode<S> {
                 self.send(r);
             }
             None => {
-                let (hint, hint_term) = self.log.reject_hint(m.index);
+                let (hint, hint_term) = self.log.reject_hint(m.index, m.log_term);
                 let mut r = Message::new(MsgType::AppendResponse, self.id, m.from, self.term);
                 r.index = m.index;
                 r.reject = true;
