@@ -123,6 +123,62 @@ impl Version {
     }
 }
 
+/// Half-open user-key range `[start, end)` this engine instance serves;
+/// empty means unbounded on that side. Set by `Db::split`.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Bounds {
+    #[serde(with = "serde_bytes_vec")]
+    pub start: Vec<u8>,
+    #[serde(with = "serde_bytes_vec")]
+    pub end: Vec<u8>,
+}
+
+mod serde_bytes_vec {
+    use serde::{Deserialize, Deserializer, Serializer};
+    pub fn serialize<S: Serializer>(v: &[u8], s: S) -> Result<S::Ok, S::Error> {
+        s.serialize_str(&v.iter().map(|b| format!("{b:02x}")).collect::<String>())
+    }
+    pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<u8>, D::Error> {
+        let s = String::deserialize(d)?;
+        (0..s.len())
+            .step_by(2)
+            .map(|i| u8::from_str_radix(&s[i..i + 2], 16).map_err(serde::de::Error::custom))
+            .collect()
+    }
+}
+
+impl Bounds {
+    pub fn unbounded() -> Bounds {
+        Bounds::default()
+    }
+    pub fn contains(&self, key: &[u8]) -> bool {
+        key >= self.start.as_slice() && (self.end.is_empty() || key < self.end.as_slice())
+    }
+    /// Clip a scan range to these bounds.
+    pub fn clip(
+        &self,
+        start: Option<&[u8]>,
+        end: Option<&[u8]>,
+    ) -> (Option<Vec<u8>>, Option<Vec<u8>>) {
+        let s = match start {
+            Some(k) if k > self.start.as_slice() => Some(k.to_vec()),
+            _ if self.start.is_empty() => start.map(|k| k.to_vec()),
+            _ => Some(self.start.clone()),
+        };
+        let e = match (end, self.end.is_empty()) {
+            (None, true) => None,
+            (None, false) => Some(self.end.clone()),
+            (Some(k), true) => Some(k.to_vec()),
+            (Some(k), false) => Some(if k < self.end.as_slice() {
+                k.to_vec()
+            } else {
+                self.end.clone()
+            }),
+        };
+        (s, e)
+    }
+}
+
 #[derive(Serialize, Deserialize)]
 struct ManifestDoc {
     format: u32,
@@ -131,6 +187,8 @@ struct ManifestDoc {
     /// WAL files with a number below this are not needed for recovery.
     log_number: u64,
     levels: Vec<Vec<FileMeta>>,
+    #[serde(default)]
+    bounds: Bounds,
 }
 
 /// A change to apply on top of the current version.
@@ -140,12 +198,14 @@ pub struct VersionEdit {
     pub last_sequence: Option<u64>,
     pub added: Vec<(usize, FileMeta)>,
     pub deleted: Vec<(usize, u64)>,
+    pub bounds: Option<Bounds>,
 }
 
 struct Persisted {
     last_sequence: u64,
     log_number: u64,
     compact_pointer: Vec<Vec<u8>>, // per level, user key of the last compacted file
+    bounds: Bounds,
 }
 
 pub struct VersionSet {
@@ -175,6 +235,7 @@ impl VersionSet {
                 last_sequence: 0,
                 log_number: 0,
                 levels: vec![Vec::new(); num_levels],
+                bounds: Bounds::default(),
             }
         };
         if doc.format != 1 {
@@ -212,6 +273,7 @@ impl VersionSet {
                 last_sequence: doc.last_sequence,
                 log_number: doc.log_number,
                 compact_pointer: vec![Vec::new(); num_levels],
+                bounds: doc.bounds,
             }),
             manifest_lock: Mutex::new(()),
         };
@@ -295,6 +357,9 @@ impl VersionSet {
             if let Some(ls) = edit.last_sequence {
                 st.last_sequence = st.last_sequence.max(ls);
             }
+            if let Some(b) = &edit.bounds {
+                st.bounds = b.clone();
+            }
         }
         self.write_manifest(&new)?;
         self.l0_count.store(new.levels[0].len(), AO::Relaxed);
@@ -322,19 +387,41 @@ impl VersionSet {
                 .iter()
                 .map(|l| l.iter().map(|f| f.meta.clone()).collect())
                 .collect(),
+            bounds: st.bounds.clone(),
         };
         drop(st);
-        let tmp = self.dir.join("MANIFEST.tmp");
-        let path = self.dir.join("MANIFEST");
-        {
-            let mut f = fs::File::create(&tmp)?;
-            serde_json::to_writer(&mut f, &doc).map_err(std::io::Error::other)?;
-            f.sync_all()?;
-        }
-        fs::rename(&tmp, &path)?;
-        // Make the rename durable.
-        fs::File::open(&self.dir)?.sync_all()?;
-        Ok(())
+        write_manifest_doc(&self.dir, &doc)
+    }
+
+    pub fn bounds(&self) -> Bounds {
+        self.state.lock().bounds.clone()
+    }
+
+    /// Write a MANIFEST for a new directory that shares `v`'s files (hard
+    /// linked by the caller) but serves only `bounds`. Its log number is the
+    /// next file number, so nothing is replayed on first open.
+    pub fn write_manifest_for_split(
+        &self,
+        new_dir: &Path,
+        v: &Version,
+        bounds: Bounds,
+    ) -> Result<()> {
+        let st = self.state.lock();
+        let next = self.next_file_number.load(AO::Relaxed);
+        let doc = ManifestDoc {
+            format: 1,
+            next_file_number: next,
+            last_sequence: st.last_sequence,
+            log_number: next,
+            levels: v
+                .levels
+                .iter()
+                .map(|l| l.iter().map(|f| f.meta.clone()).collect())
+                .collect(),
+            bounds,
+        };
+        drop(st);
+        write_manifest_doc(new_dir, &doc)
     }
 
     /// Every table file number referenced by the current version.
@@ -354,6 +441,20 @@ fn sort_level(level: usize, files: &mut [Arc<LiveFile>]) {
     } else {
         files.sort_by(|a, b| a.meta.smallest_user().cmp(b.meta.smallest_user()));
     }
+}
+
+fn write_manifest_doc(dir: &Path, doc: &ManifestDoc) -> Result<()> {
+    let tmp = dir.join("MANIFEST.tmp");
+    let path = dir.join("MANIFEST");
+    {
+        let mut f = fs::File::create(&tmp)?;
+        serde_json::to_writer(&mut f, doc).map_err(std::io::Error::other)?;
+        f.sync_all()?;
+    }
+    fs::rename(&tmp, &path)?;
+    // Make the rename durable.
+    fs::File::open(dir)?.sync_all()?;
+    Ok(())
 }
 
 #[cfg(test)]

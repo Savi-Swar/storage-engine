@@ -6,15 +6,24 @@ use crate::error::{corrupt, Result};
 use crate::iterator::{InternalIterator, MergeIterator, TableSource};
 use crate::key::{decode_trailer, user_key, Kind};
 use crate::sstable::TableBuilder;
-use crate::version::{table_path, FileMeta, LiveFile, Version, VersionEdit};
+use crate::version::{table_path, Bounds, FileMeta, LiveFile, Version, VersionEdit};
 use std::sync::atomic::Ordering as AO;
 use std::sync::Arc;
 
 pub(crate) struct Compaction {
     pub level: usize,
+    /// Normally `level + 1`; equal to `level` for an in-place rewrite of
+    /// bottom-level files that still hold another shard's keys.
+    pub out_level: usize,
     pub inputs: Vec<Arc<LiveFile>>,
     pub parents: Vec<Arc<LiveFile>>,
     pub version: Arc<Version>,
+}
+
+/// Does `f` hold keys outside `b` (left behind by a split)?
+fn straddles(f: &LiveFile, b: &Bounds) -> bool {
+    f.meta.smallest_user() < b.start.as_slice()
+        || (!b.end.is_empty() && f.meta.largest_user() >= b.end.as_slice())
 }
 
 impl DbInner {
@@ -43,13 +52,56 @@ impl DbInner {
     }
 
     pub(crate) fn needs_compaction(&self) -> bool {
-        self.best_level(&self.versions.current()).1 >= 1.0
+        // Size scores, plus the post-split rewrites `pick_compaction` adds;
+        // the two must agree or `compact_all` waits forever.
+        self.pick_compaction().is_some()
     }
 
     pub(crate) fn pick_compaction(&self) -> Option<Compaction> {
         let v = self.versions.current();
         let (level, score) = self.best_level(&v);
         if score < 1.0 {
+            // Nothing is due by size. After a split, files that still hold
+            // the other shard's keys are rewritten anyway, lowest level
+            // first, so the shared blocks are released.
+            let bounds = self.versions.bounds();
+            if bounds == Bounds::unbounded() {
+                return None;
+            }
+            for (li, files) in v.levels.iter().enumerate() {
+                let inputs: Vec<Arc<LiveFile>> = if li == 0 {
+                    if files.iter().any(|f| straddles(f, &bounds)) {
+                        files.clone()
+                    } else {
+                        Vec::new()
+                    }
+                } else {
+                    files
+                        .iter()
+                        .filter(|f| straddles(f, &bounds))
+                        .take(1)
+                        .cloned()
+                        .collect()
+                };
+                if inputs.is_empty() {
+                    continue;
+                }
+                let out_level = (li + 1).min(v.levels.len() - 1);
+                let parents = if out_level == li {
+                    Vec::new()
+                } else {
+                    let lo = inputs.iter().map(|f| f.meta.smallest_user()).min().unwrap();
+                    let hi = inputs.iter().map(|f| f.meta.largest_user()).max().unwrap();
+                    v.overlapping(out_level, Some(lo), Some(hi))
+                };
+                return Some(Compaction {
+                    level: li,
+                    out_level,
+                    inputs,
+                    parents,
+                    version: v.clone(),
+                });
+            }
             return None;
         }
         let inputs: Vec<Arc<LiveFile>> = if level == 0 {
@@ -72,6 +124,7 @@ impl DbInner {
         let parents = v.overlapping(level + 1, Some(lo), Some(hi));
         Some(Compaction {
             level,
+            out_level: level + 1,
             inputs,
             parents,
             version: v.clone(),
@@ -83,8 +136,8 @@ impl DbInner {
         let Some(c) = self.pick_compaction() else {
             return Ok(false);
         };
-        let out_level = c.level + 1;
-        if c.level > 0 {
+        let out_level = c.out_level;
+        if c.level > 0 && out_level > c.level {
             let hi = c
                 .inputs
                 .iter()
@@ -95,7 +148,13 @@ impl DbInner {
         }
 
         // Trivial move: nothing to merge with, so just re-point the file.
-        if c.level > 0 && c.inputs.len() == 1 && c.parents.is_empty() {
+        let bounds = self.versions.bounds();
+        if c.level > 0
+            && out_level > c.level
+            && c.inputs.len() == 1
+            && c.parents.is_empty()
+            && !straddles(&c.inputs[0], &bounds)
+        {
             let f = &c.inputs[0];
             let mut edit = VersionEdit::default();
             edit.deleted.push((c.level, f.meta.number));
@@ -125,6 +184,12 @@ impl DbInner {
         while merge.valid() {
             let ikey = merge.key();
             let uk = user_key(ikey);
+            if !bounds.contains(uk) {
+                // Left behind by a split: this key belongs to another shard
+                // that shares the input file through a hard link.
+                merge.next()?;
+                continue;
+            }
             let Some((seq, kind)) = decode_trailer(ikey) else {
                 return corrupt("bad key trailer during compaction");
             };

@@ -28,6 +28,7 @@ replicated, sharded, transactional database. Full design in
 | 1M-row range scan under 500 ms | 500 ms | 742 ms best of 3 (RocksDB 682 ms) | not met; see gaps |
 | Raft replication (Mar to May item, pulled forward) | 3 and 5 nodes | 3-node TCP cluster, failover 65 ms, 2,500-seed simulation clean | implemented |
 | MVCC snapshots + SI transactions (Jun to Aug item, pulled forward) | zero anomalies at SI | snapshots, atomic batches, optimistic SI and serializable modes, 10 tests incl. write skew and phantoms | single shard implemented |
+| Range sharding (Mar to May item) | split and merge under load | engine split by hard link with bounds in the MANIFEST; no data copied, shared blocks released by bounded compaction | engine primitive done; shard map and online split next |
 
 ## Results
 

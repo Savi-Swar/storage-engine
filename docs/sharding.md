@@ -1,6 +1,19 @@
 # Range sharding
 
-Status: design v1, December 2026.
+Status: engine primitive implemented, December 2026 (`Bounds` in the
+MANIFEST, `Db::split`, bounds-aware reads, writes and compaction; tests in
+`tests/sharding.rs`). The shard map, the meta group and online split
+through the Raft log are the next layer and are not built yet.
+
+What exists: `Db::split(at, new_dir)` blocks writers, flushes, hard-links
+every live SSTable into `new_dir`, writes a MANIFEST there with bounds
+`[at, end)` and updates its own to `[start, at)`. Reads and scans clip to
+the bounds, writes outside them are refused with `InvalidArgument`, and the
+compactor drops the other side's keys. Files that still straddle the bounds
+are scheduled for rewrite even when no level is over size (lowest level
+first; a bottom-level file is rewritten in place), so the shared blocks are
+released without waiting for organic compaction: in the test, 47 KB of
+linked tables became 23 KB + 24 KB after one `compact_all` per side.
 
 A **shard** is a half-open user-key range `[start, end)` served by one Raft
 group of three (or five) replicas. Every replica of a shard runs one engine

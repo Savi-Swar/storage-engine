@@ -33,4 +33,5 @@ pub use db::{Db, DbIterator, Options, Snapshot, StatsSnapshot, WriteOp};
 pub use error::{Error, Result};
 pub use sstable::Compression;
 pub use txn::{Txn, TxnOptions};
+pub use version::Bounds;
 pub use wal::SyncPolicy;

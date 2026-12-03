@@ -9,7 +9,7 @@ use crate::key::{decode_trailer, make_internal_key, seek_key, user_key, Kind, MA
 use crate::memtable::MemTable;
 use crate::sstable::reader::BlockCache;
 use crate::sstable::{Compression, Table, TableBuilder};
-use crate::version::{table_path, wal_path, FileMeta, VersionEdit, VersionSet};
+use crate::version::{table_path, wal_path, Bounds, FileMeta, VersionEdit, VersionSet};
 use crate::wal::{read_wal, SyncPolicy, WalWriter};
 use parking_lot::{Condvar, Mutex, RwLock};
 use serde::Serialize;
@@ -208,6 +208,9 @@ pub(crate) struct DbInner {
     snapshots: Mutex<BTreeMap<u64, usize>>,
     /// Serialises transaction validation + write.
     pub(crate) txn_lock: Mutex<()>,
+    /// Key range this instance serves (see `Db::split`); cached from the
+    /// MANIFEST for the hot paths.
+    bounds: RwLock<Bounds>,
 }
 
 pub struct Db {
@@ -288,6 +291,7 @@ impl Db {
         }
         let _ = fs::remove_file(dir.join("MANIFEST.tmp"));
 
+        let versions_bounds = versions.bounds();
         let inner = Arc::new(DbInner {
             opts,
             dir,
@@ -307,6 +311,7 @@ impl Db {
             visible_seq: AtomicU64::new(last_seq),
             snapshots: Mutex::new(BTreeMap::new()),
             txn_lock: Mutex::new(()),
+            bounds: RwLock::new(versions_bounds),
         });
         let flush_thread = {
             let inner = inner.clone();
@@ -390,6 +395,73 @@ impl Db {
 
     pub fn begin_with(&self, opts: crate::txn::TxnOptions) -> crate::txn::Txn<'_> {
         crate::txn::Txn::new(self, opts)
+    }
+
+    /// Key range this instance serves (unbounded unless it came out of a
+    /// split).
+    pub fn bounds(&self) -> Bounds {
+        self.inner.bounds.read().clone()
+    }
+
+    /// Split this shard at `at`: afterwards this instance serves
+    /// `[start, at)` and a new engine directory at `new_dir` (to be opened
+    /// with `Db::open`) serves `[at, end)`. No data is copied: the live
+    /// SSTables are hard-linked into `new_dir` and each side's MANIFEST
+    /// carries its bounds; reads clip to them and compaction drops the
+    /// other side's keys over time, so the shared files are rewritten apart.
+    ///
+    /// Writers are blocked for the duration (a flush plus a MANIFEST write
+    /// per side).
+    pub fn split(&self, at: &[u8], new_dir: &Path) -> Result<()> {
+        let b = self.bounds();
+        if !b.contains(at) || at == b.start.as_slice() {
+            return Err(Error::InvalidArgument(
+                "split key must lie strictly inside the shard's bounds".into(),
+            ));
+        }
+        let inner = &self.inner;
+        let mut w = inner.writer.lock();
+        if !inner.mem.read().active.is_empty() {
+            inner.rotate(&mut w)?;
+        }
+        {
+            let mut bg = inner.bg.lock();
+            while !inner.mem.read().imm.is_empty() {
+                inner.check_bg_error(&bg)?;
+                inner.done_cv.wait(&mut bg);
+            }
+        }
+        // Holding this Version keeps every file in it on disk even if a
+        // compaction finishes meanwhile (deletion happens on last drop).
+        let v = inner.versions.current();
+        fs::create_dir_all(new_dir)?;
+        for f in v.levels.iter().flatten() {
+            let dst = table_path(new_dir, f.meta.number);
+            if dst.exists() {
+                fs::remove_file(&dst)?;
+            }
+            fs::hard_link(table_path(&inner.dir, f.meta.number), &dst)?;
+        }
+        inner.versions.write_manifest_for_split(
+            new_dir,
+            &v,
+            Bounds {
+                start: at.to_vec(),
+                end: b.end.clone(),
+            },
+        )?;
+        let edit = VersionEdit {
+            bounds: Some(Bounds {
+                start: b.start.clone(),
+                end: at.to_vec(),
+            }),
+            ..Default::default()
+        };
+        inner.versions.log_and_apply(edit)?;
+        *inner.bounds.write() = inner.versions.bounds();
+        drop(w);
+        inner.bg_cv.notify_all();
+        Ok(())
     }
 
     pub(crate) fn inner_txn_lock(&self) -> parking_lot::MutexGuard<'_, ()> {
@@ -535,6 +607,14 @@ impl DbInner {
         if ops.iter().any(|(_, k, _)| k.is_empty()) {
             return Err(Error::InvalidArgument("empty key".into()));
         }
+        {
+            let b = self.bounds.read();
+            if ops.iter().any(|(_, k, _)| !b.contains(k)) {
+                return Err(Error::InvalidArgument(
+                    "key outside this shard's bounds".into(),
+                ));
+            }
+        }
         let me = Arc::new(Pending {
             ops,
             done: Mutex::new(None),
@@ -658,6 +738,9 @@ impl DbInner {
         key: &[u8],
         snapshot: u64,
     ) -> Result<Option<(u64, Option<Vec<u8>>)>> {
+        if !self.bounds.read().contains(key) {
+            return Ok(None);
+        }
         let (active, imm) = {
             let m = self.mem.read();
             (m.active.clone(), m.imm.clone())
@@ -747,6 +830,8 @@ impl DbInner {
         end: Option<&[u8]>,
         snapshot: u64,
     ) -> Result<DbIterator> {
+        let (cs, ce) = self.bounds.read().clip(start, end);
+        let (start, end) = (cs.as_deref(), ce.as_deref());
         let (active, imm) = {
             let m = self.mem.read();
             (m.active.clone(), m.imm.clone())
