@@ -37,13 +37,28 @@ done
 "$RKV" del --map "$M" key-p >/dev/null || fail del
 "$RKV" add-node --map "$M" "4=$(addr 4)" || fail add-node
 "$RKV" rebalance --map "$M" || fail rebalance
-"$RKV" status --map "$M" >"$W/status.txt" || fail status
+# Membership agreement, compared only once every replica of a shard has
+# applied the same log prefix (a status taken mid-replication may catch one
+# replica an entry behind). Disagreement at equal applied index is a bug.
+settled=0
+for _ in $(seq 40); do
+  "$RKV" status --map "$M" >"$W/status.txt" || fail status
+  if ! grep -q unreachable "$W/status.txt" &&
+    awk '/^shard/ { s = $2 }
+         /applied/ { match($0, /applied [0-9]+/); a = substr($0, RSTART, RLENGTH)
+                     if (s in first) { if (first[s] != a) bad = 1 } else first[s] = a }
+         END { exit bad }' "$W/status.txt"; then
+    settled=1
+    break
+  fi
+  sleep 0.25
+done
 cat "$W/status.txt"
-grep -q unreachable "$W/status.txt" && fail "a replica is unreachable"
+[ "$settled" = 1 ] || fail "replicas did not converge on an applied index"
 awk '/^shard/ { s = $2 }
      /voters/ { match($0, /voters \[[^]]*\]/); v[s] = v[s] "|" substr($0, RSTART, RLENGTH) }
      END { for (k in v) { n = split(v[k], a, "|"); for (i = 3; i <= n; i++) if (a[i] != a[2]) { print "disagree " k v[k]; exit 1 } } }' \
-  "$W/status.txt" || fail "replicas disagree on membership"
+  "$W/status.txt" || fail "replicas disagree on membership at the same applied index"
 n=$("$RKV" scan --map "$M" --limit 100 | wc -l | tr -d ' ')
 [ "$n" = 25 ] || fail "scan before merge: $n rows"
 "$RKV" merge --map "$M" 0 || fail merge
