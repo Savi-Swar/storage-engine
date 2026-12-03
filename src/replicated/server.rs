@@ -10,13 +10,17 @@
 use super::command::{
     decode_kvs, encode_kvs, Command, Op, Request, RequestKind, Response, ResponseBody,
 };
+use super::shard::shard_addr;
 use super::transport::{spawn_listener, Chaos, Event, Peers, Replier};
 use super::KvPair;
+use crate::coding::{get_varint, put_varint};
 use crate::db::{Db, Options};
+use crate::raft::codec::{get_bytes, put_bytes};
 use crate::raft::{
     ConfChange, ConfState, Config, EntryKind, FileStorage, NodeId, RawNode, ReadState, Role,
-    Storage,
+    Snapshot, SnapshotMeta, Storage,
 };
+use crate::version::Bounds;
 use std::collections::{BTreeMap, HashMap};
 use std::net::TcpListener;
 use std::path::PathBuf;
@@ -29,6 +33,60 @@ use std::time::{Duration, Instant};
 /// Keys with this prefix are the server's own; clients may not use them.
 pub const META_PREFIX: &[u8] = b"\x00\x00rkv/";
 const META_APPLIED: &[u8] = b"\x00\x00rkv/applied";
+/// Shards split off from this one: `(id, start, end)*`, so a stale client
+/// can be pointed at the owner of a key this shard no longer serves.
+const META_CHILDREN: &[u8] = b"\x00\x00rkv/children";
+/// Only ever inside a snapshot payload: the shard's bounds at that point.
+const META_BOUNDS: &[u8] = b"\x00\x00rkv/bounds";
+/// Snapshot payload of a shard that was just split off: the real payload
+/// is produced from the engine when a replica actually needs it.
+const PLACEHOLDER: &[u8] = b"\x00rkv-placeholder";
+
+/// A shard that split off from this server's shard.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ChildShard {
+    pub id: u64,
+    pub start: Vec<u8>,
+    pub end: Vec<u8>,
+}
+
+fn encode_children(c: &[ChildShard]) -> Vec<u8> {
+    let mut b = Vec::new();
+    for ch in c {
+        put_varint(&mut b, ch.id);
+        put_bytes(&mut b, &ch.start);
+        put_bytes(&mut b, &ch.end);
+    }
+    b
+}
+
+fn decode_children(b: &[u8]) -> Vec<ChildShard> {
+    let mut out = Vec::new();
+    let mut p = 0;
+    while p < b.len() {
+        let (Some(id), Some(start), Some(end)) = (
+            get_varint(b, &mut p),
+            get_bytes(b, &mut p),
+            get_bytes(b, &mut p),
+        ) else {
+            break;
+        };
+        out.push(ChildShard {
+            id,
+            start: start.to_vec(),
+            end: end.to_vec(),
+        });
+    }
+    out
+}
+
+/// Sent to the hosting node when this shard split: start a server for
+/// `shard` on `dir` (its engine and log are ready).
+#[derive(Clone, Debug)]
+pub struct SplitEvent {
+    pub shard: u64,
+    pub dir: PathBuf,
+}
 
 pub struct ServerConfig {
     pub id: NodeId,
@@ -50,6 +108,16 @@ pub struct ServerConfig {
     pub request_timeout_ticks: u64,
     /// Honour `RequestKind::Chaos` (fault injection for the harness).
     pub chaos: bool,
+    /// Which shard this server serves (0 for an unsharded group).
+    pub shard: u64,
+    /// Every node's base address; node `n`'s replica of shard `s` listens
+    /// on `base_port + s`. Defaults to `peers` (right for shard 0).
+    pub bases: BTreeMap<NodeId, String>,
+    /// Directory that holds `shard-<id>` subdirectories. `None` disables
+    /// splitting.
+    pub shard_root: Option<PathBuf>,
+    /// Where to announce shards split off from this one.
+    pub on_split: Option<Sender<SplitEvent>>,
 }
 
 impl ServerConfig {
@@ -63,7 +131,7 @@ impl ServerConfig {
             id,
             dir,
             listener,
-            peers,
+            peers: peers.clone(),
             tick: Duration::from_millis(10),
             election_tick: 15,
             heartbeat_tick: 1,
@@ -72,6 +140,10 @@ impl ServerConfig {
             db_options: Options::default(),
             request_timeout_ticks: 500,
             chaos: false,
+            shard: 0,
+            bases: peers,
+            shard_root: None,
+            on_split: None,
         }
     }
 }
@@ -170,6 +242,11 @@ pub struct Server {
     applied: u64,
     was_leader: bool,
     chaos: Arc<Chaos>,
+    shard: u64,
+    bases: BTreeMap<NodeId, String>,
+    shard_root: Option<PathBuf>,
+    on_split: Option<Sender<SplitEvent>>,
+    children: Vec<ChildShard>,
 }
 
 impl Server {
@@ -177,7 +254,13 @@ impl Server {
     pub fn start(cfg: ServerConfig) -> crate::Result<ServerHandle> {
         std::fs::create_dir_all(&cfg.dir)?;
         let db_dir = cfg.dir.join("db");
-        let db = Db::open(&db_dir, cfg.db_options.clone())?;
+        let mut db_options = cfg.db_options.clone();
+        db_options.bounds_exempt_prefix = Some(META_PREFIX[..2].to_vec());
+        let db = Db::open(&db_dir, db_options.clone())?;
+        let children = db
+            .get(META_CHILDREN)?
+            .map(|v| decode_children(&v))
+            .unwrap_or_default();
         let applied = db
             .get(META_APPLIED)?
             .map(|v| u64::from_le_bytes(v[..8].try_into().unwrap()))
@@ -218,8 +301,14 @@ impl Server {
             enabled: cfg.chaos,
             ..Default::default()
         });
-        let accept = spawn_listener(cfg.listener, tx.clone(), stop.clone(), chaos.clone());
-        let peers = Peers::new(cfg.id, &cfg.peers, stop.clone(), chaos.clone());
+        let accept = spawn_listener(
+            cfg.listener,
+            tx.clone(),
+            stop.clone(),
+            chaos.clone(),
+            cfg.shard,
+        );
+        let peers = Peers::new(cfg.id, &cfg.peers, stop.clone(), chaos.clone(), cfg.shard);
         let status = Arc::new(Status::default());
         status.applied.store(applied, Ordering::Relaxed);
 
@@ -228,7 +317,7 @@ impl Server {
             cfg_snapshot_threshold: cfg.snapshot_threshold,
             request_timeout_ticks: cfg.request_timeout_ticks,
             db_dir,
-            db_options: cfg.db_options,
+            db_options,
             db: Some(db),
             storage,
             node,
@@ -241,7 +330,17 @@ impl Server {
             applied,
             was_leader: false,
             chaos,
+            shard: cfg.shard,
+            bases: cfg.bases,
+            shard_root: cfg.shard_root,
+            on_split: cfg.on_split,
+            children,
         };
+        // Children that exist on disk but whose server never started (a
+        // crash between the split and the hosting node noticing).
+        for c in server.children.clone() {
+            server.announce_child(c.id);
+        }
         let tick = cfg.tick;
         let id = cfg.id;
         let join = std::thread::Builder::new()
@@ -333,23 +432,60 @@ impl Server {
             return;
         }
         let bad_key = |k: &[u8]| k.is_empty() || k.starts_with(&META_PREFIX[..2]);
+        let bounds = self.db().bounds();
+        let reject = |body: ResponseBody| replier.reply(&Response { id, body });
         match &req.kind {
             RequestKind::Put { key, .. }
             | RequestKind::Delete { key }
             | RequestKind::Get { key } => {
                 if bad_key(key) {
-                    replier.reply(&Response {
-                        id,
-                        body: ResponseBody::Error("invalid key".into()),
-                    });
+                    reject(ResponseBody::Error("invalid key".into()));
+                    return;
+                }
+                if !bounds.contains(key) {
+                    reject(self.wrong_shard(key, &bounds));
                     return;
                 }
             }
-            RequestKind::Scan { .. } | RequestKind::Chaos { .. } => {}
+            RequestKind::Scan { start, end, .. } => {
+                if !bounds.contains(start) {
+                    reject(self.wrong_shard(start, &bounds));
+                    return;
+                }
+                // A scan that runs past this shard's end would be clipped
+                // silently; tell the client where the rest lives instead.
+                if !bounds.end.is_empty() && (end.is_empty() || end > &bounds.end) {
+                    reject(self.wrong_shard(&bounds.end, &bounds));
+                    return;
+                }
+            }
+            RequestKind::Split { at, new_shard } => {
+                if bad_key(at) {
+                    reject(ResponseBody::Error("invalid split key".into()));
+                    return;
+                }
+                if self.shard_root.is_none() {
+                    reject(ResponseBody::Error("sharding disabled on this node".into()));
+                    return;
+                }
+                if !bounds.contains(at) {
+                    reject(self.wrong_shard(at, &bounds));
+                    return;
+                }
+                if at == &bounds.start {
+                    reject(ResponseBody::Error("split key equals shard start".into()));
+                    return;
+                }
+                if *new_shard == self.shard || self.children.iter().any(|c| c.id == *new_shard) {
+                    reject(ResponseBody::Error("shard id already in use".into()));
+                    return;
+                }
+            }
+            RequestKind::Chaos { .. } => {}
         }
         let is_write = matches!(
             req.kind,
-            RequestKind::Put { .. } | RequestKind::Delete { .. }
+            RequestKind::Put { .. } | RequestKind::Delete { .. } | RequestKind::Split { .. }
         );
         if is_write && !self.node.is_leader() {
             replier.reply(&Response {
@@ -372,6 +508,7 @@ impl Server {
             let ops = match req.kind {
                 RequestKind::Put { key, value } => vec![Op::Put { key, value }],
                 RequestKind::Delete { key } => vec![Op::Delete { key }],
+                RequestKind::Split { at, new_shard } => vec![Op::Split { at, new_shard }],
                 _ => unreachable!(),
             };
             let cmd = Command {
@@ -415,6 +552,146 @@ impl Server {
             .and_then(|l| self.peers.addr(l).cloned())
     }
 
+    fn shard_addrs(&self, shard: u64) -> Vec<String> {
+        self.bases
+            .values()
+            .filter_map(|b| shard_addr(b, shard))
+            .collect()
+    }
+
+    /// `key` is outside `bounds`: name the shard that owns it if a split
+    /// from here produced it, else describe this shard so the client can
+    /// correct its map.
+    fn wrong_shard(&self, key: &[u8], bounds: &Bounds) -> ResponseBody {
+        if !bounds.end.is_empty() && key >= bounds.end.as_slice() {
+            if let Some(c) = self
+                .children
+                .iter()
+                .filter(|c| c.start.as_slice() <= key)
+                .max_by(|a, b| a.start.cmp(&b.start))
+            {
+                return ResponseBody::WrongShard {
+                    shard: c.id,
+                    start: c.start.clone(),
+                    end: c.end.clone(),
+                    addrs: self.shard_addrs(c.id),
+                };
+            }
+        }
+        ResponseBody::WrongShard {
+            shard: self.shard,
+            start: bounds.start.clone(),
+            end: bounds.end.clone(),
+            addrs: self.shard_addrs(self.shard),
+        }
+    }
+
+    fn child_dir(&self, shard: u64) -> Option<PathBuf> {
+        self.shard_root
+            .as_ref()
+            .map(|r| r.join(format!("shard-{shard}")))
+    }
+
+    fn announce_child(&self, shard: u64) {
+        if let (Some(tx), Some(dir)) = (&self.on_split, self.child_dir(shard)) {
+            if dir.exists() {
+                let _ = tx.send(SplitEvent { shard, dir });
+            }
+        }
+    }
+
+    fn remember_child(&mut self, c: ChildShard) -> crate::Result<()> {
+        if self.children.iter().any(|x| x.id == c.id) {
+            return Ok(());
+        }
+        self.children.push(c);
+        self.db()
+            .put(META_CHILDREN, &encode_children(&self.children))
+    }
+
+    /// Apply `Split{at, new_shard}` at this log position. Idempotent and
+    /// crash-safe: the child is built under `shard-<id>.tmp` and renamed
+    /// once its engine and log are complete, and this shard's own bounds
+    /// (in its MANIFEST) say whether the engine-level split already ran.
+    fn apply_split(&mut self, at: &[u8], new_shard: u64) -> crate::Result<()> {
+        let Some(new_dir) = self.child_dir(new_shard) else {
+            return Err(crate::Error::InvalidArgument(
+                "sharding disabled on this node".into(),
+            ));
+        };
+        let tmp = new_dir.with_extension("tmp");
+        let bounds = self.db().bounds();
+        let child_end = self
+            .children
+            .iter()
+            .find(|c| c.id == new_shard)
+            .map(|c| c.end.clone())
+            .unwrap_or_else(|| bounds.end.clone());
+        if bounds.contains(at) && at != bounds.start.as_slice() {
+            // Not split yet (a half-built child from a crash is discarded).
+            let _ = std::fs::remove_dir_all(&tmp);
+            self.db().split(at, &tmp.join("db"))?;
+        }
+        if tmp.exists() {
+            // The child's engine holds a copy of this shard's markers: reset
+            // them, then give its log a snapshot at index 1 so that a
+            // replica joining with an empty engine is sent the real state.
+            let conf = self.node.conf_state();
+            {
+                let cdb = Db::open(tmp.join("db"), self.db_options.clone())?;
+                cdb.put(META_APPLIED, &1u64.to_le_bytes())?;
+                cdb.delete(META_CHILDREN)?;
+            }
+            let st = FileStorage::open(&tmp.join("raft"), conf.clone(), true)
+                .map_err(|e| crate::Error::Corruption(format!("child log: {e:?}")))?;
+            st.apply_snapshot(Snapshot {
+                meta: SnapshotMeta {
+                    index: 1,
+                    term: 1,
+                    conf,
+                },
+                data: PLACEHOLDER.to_vec(),
+            })
+            .map_err(|e| crate::Error::Corruption(format!("child snapshot: {e:?}")))?;
+            st.sync()
+                .map_err(|e| crate::Error::Corruption(format!("child sync: {e:?}")))?;
+            drop(st);
+            std::fs::rename(&tmp, &new_dir)?;
+        }
+        self.remember_child(ChildShard {
+            id: new_shard,
+            start: at.to_vec(),
+            end: child_end,
+        })?;
+        self.announce_child(new_shard);
+        Ok(())
+    }
+
+    /// Build a real snapshot from the engine, replacing the split placeholder.
+    fn materialise_snapshot(&mut self) -> Option<Snapshot> {
+        let kvs = match self.dump_engine() {
+            Ok(k) => k,
+            Err(e) => {
+                eprintln!("rkv-{}: snapshot scan: {e}", self.id);
+                return None;
+            }
+        };
+        let data = encode_kvs(&kvs);
+        let conf = self.node.conf_state();
+        let cur = self.storage.snapshot().ok()?;
+        if self.applied <= cur.meta.index {
+            return self.storage.set_snapshot_data(data).ok();
+        }
+        let snap = self
+            .storage
+            .create_snapshot(self.applied, conf, data)
+            .ok()?;
+        if let Err(e) = self.storage.compact(self.applied) {
+            eprintln!("rkv-{}: compact: {e:?}", self.id);
+        }
+        Some(snap)
+    }
+
     fn expire(&mut self) {
         let now = self.ticks;
         let expired: Vec<u64> = self
@@ -446,7 +723,7 @@ impl Server {
     }
 
     fn process_ready(&mut self) {
-        let rd = self.node.ready();
+        let mut rd = self.node.ready();
 
         // 1. Persist, in order: snapshot, entries, hard state; then sync.
         if let Some(snap) = &rd.snapshot {
@@ -476,8 +753,16 @@ impl Server {
             eprintln!("rkv-{}: sync: {e:?}", self.id);
         }
 
-        // 2. Send.
-        for m in &rd.messages {
+        // 2. Send. A snapshot that is still the split placeholder is
+        // replaced by one built from the engine right now.
+        let mut messages = std::mem::take(&mut rd.messages);
+        for m in &mut messages {
+            if m.snapshot.as_ref().is_some_and(|s| s.data == PLACEHOLDER) {
+                match self.materialise_snapshot() {
+                    Some(s) => m.snapshot = Some(s),
+                    None => continue,
+                }
+            }
             self.peers.send(m);
         }
 
@@ -511,6 +796,7 @@ impl Server {
                                 let r = match op {
                                     Op::Put { key, value } => self.db().put(key, value),
                                     Op::Delete { key } => self.db().delete(key),
+                                    Op::Split { at, new_shard } => self.apply_split(at, *new_shard),
                                 };
                                 if let Err(err) = r {
                                     eprintln!("rkv-{}: apply: {err}", self.id);
@@ -644,8 +930,18 @@ impl Server {
         self.status.snapshots_taken.fetch_add(1, Ordering::Relaxed);
     }
 
+    /// Everything a replica needs to rebuild this shard: the user keys in
+    /// bounds, the children list and the bounds themselves.
     fn dump_engine(&self) -> crate::Result<Vec<KvPair>> {
         let mut out = Vec::new();
+        let b = self.db().bounds();
+        let mut bv = Vec::new();
+        put_bytes(&mut bv, &b.start);
+        put_bytes(&mut bv, &b.end);
+        out.push((META_BOUNDS.to_vec(), bv));
+        if !self.children.is_empty() {
+            out.push((META_CHILDREN.to_vec(), encode_children(&self.children)));
+        }
         for kv in self.db().scan(None, None)? {
             let (k, v) = kv?;
             if k.starts_with(&META_PREFIX[..2]) {
@@ -671,7 +967,24 @@ impl Server {
             Ok(d) => d,
             Err(e) => panic!("rkv-{}: reopen engine after snapshot: {e}", self.id),
         };
+        let mut children = Vec::new();
         for (k, v) in &kvs {
+            if k == META_BOUNDS {
+                let mut p = 0;
+                if let (Some(s), Some(e)) = (get_bytes(v, &mut p), get_bytes(v, &mut p)) {
+                    let b = Bounds {
+                        start: s.to_vec(),
+                        end: e.to_vec(),
+                    };
+                    if let Err(e) = db.set_bounds(b) {
+                        eprintln!("rkv-{}: restore bounds: {e}", self.id);
+                    }
+                }
+                continue;
+            }
+            if k == META_CHILDREN {
+                children = decode_children(v);
+            }
             if let Err(e) = db.put(k, v) {
                 eprintln!("rkv-{}: restore put: {e}", self.id);
             }
@@ -682,6 +995,19 @@ impl Server {
         self.db = Some(db);
         self.applied = index;
         self.status.applied.store(index, Ordering::Relaxed);
+        // Splits this replica never applied: create each child empty, with
+        // a fresh log, so the child's leader sends it a snapshot.
+        for c in &children {
+            if let Some(dir) = self.child_dir(c.id) {
+                if !dir.exists() {
+                    if let Err(e) = self.bootstrap_empty_child(c, &dir) {
+                        eprintln!("rkv-{}: bootstrap child {}: {e}", self.id, c.id);
+                    }
+                }
+            }
+            self.announce_child(c.id);
+        }
+        self.children = children;
         // Nothing we proposed can still be pending on a node that needed a
         // snapshot; drop stale waiters rather than answer them wrongly.
         for (_, w) in self.writes.drain() {
@@ -690,5 +1016,20 @@ impl Server {
                 body: ResponseBody::Timeout,
             });
         }
+    }
+
+    fn bootstrap_empty_child(&self, c: &ChildShard, dir: &std::path::Path) -> crate::Result<()> {
+        let tmp = dir.with_extension("tmp");
+        let _ = std::fs::remove_dir_all(&tmp);
+        {
+            let cdb = Db::open(tmp.join("db"), self.db_options.clone())?;
+            cdb.set_bounds(Bounds {
+                start: c.start.clone(),
+                end: c.end.clone(),
+            })?;
+            cdb.put(META_APPLIED, &0u64.to_le_bytes())?;
+        }
+        std::fs::rename(&tmp, dir)?;
+        Ok(())
     }
 }

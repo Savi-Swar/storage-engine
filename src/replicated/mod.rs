@@ -4,12 +4,16 @@
 
 pub mod client;
 pub mod command;
+pub mod node;
 pub mod server;
+pub mod shard;
 pub mod transport;
 
-pub use client::{Client, ClientError};
+pub use client::{Client, ClientError, ShardedClient};
+pub use node::{Node, NodeConfig};
+pub use shard::{ShardDesc, ShardMap};
 
 /// A key and its value, as returned by scans and snapshots.
 pub type KvPair = (Vec<u8>, Vec<u8>);
 pub use command::{Command, Op, Request, RequestKind, Response, ResponseBody};
-pub use server::{Server, ServerConfig, ServerHandle, Status};
+pub use server::{ChildShard, Server, ServerConfig, ServerHandle, SplitEvent, Status};

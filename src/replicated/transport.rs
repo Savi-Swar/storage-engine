@@ -2,7 +2,9 @@
 //!
 //! ```text
 //! frame = len u32 (of what follows) | tag u8 | payload
-//!   tag 1  Raft message        (peer -> peer)
+//!   tag 1  Raft message        (peer -> peer): varint shard | message;
+//!          a frame for another shard is dropped, so a misconfigured
+//!          address cannot feed one group's log into another's
 //!   tag 2  client Request      (client -> server)
 //!   tag 3  client Response     (server -> client)
 //! ```
@@ -13,6 +15,7 @@
 //! turns frames into [`Event`]s for the server loop.
 
 use super::command::{Request, Response};
+use crate::coding::{get_varint, put_varint};
 use crate::raft::codec::{decode_message, encode_message};
 use crate::raft::{Message, NodeId};
 use parking_lot::Mutex;
@@ -96,6 +99,7 @@ pub struct Peers {
     queues: BTreeMap<NodeId, SyncSender<Vec<u8>>>,
     addrs: BTreeMap<NodeId, String>,
     chaos: Arc<Chaos>,
+    shard: u64,
 }
 
 impl Peers {
@@ -104,6 +108,7 @@ impl Peers {
         addrs: &BTreeMap<NodeId, String>,
         stop: Arc<AtomicBool>,
         chaos: Arc<Chaos>,
+        shard: u64,
     ) -> Peers {
         let mut queues = BTreeMap::new();
         for (id, addr) in addrs {
@@ -123,6 +128,7 @@ impl Peers {
             queues,
             addrs: addrs.clone(),
             chaos,
+            shard,
         }
     }
 
@@ -131,7 +137,10 @@ impl Peers {
             return;
         }
         if let Some(q) = self.queues.get(&m.to) {
-            match q.try_send(encode_message(m)) {
+            let mut payload = Vec::new();
+            put_varint(&mut payload, self.shard);
+            payload.extend_from_slice(&encode_message(m));
+            match q.try_send(payload) {
                 Ok(()) | Err(TrySendError::Full(_)) | Err(TrySendError::Disconnected(_)) => {}
             }
         }
@@ -181,6 +190,7 @@ pub fn spawn_listener(
     events: Sender<Event>,
     stop: Arc<AtomicBool>,
     chaos: Arc<Chaos>,
+    shard: u64,
 ) -> thread::JoinHandle<()> {
     listener
         .set_nonblocking(true)
@@ -199,7 +209,7 @@ pub fn spawn_listener(
                         let chaos = chaos.clone();
                         thread::Builder::new()
                             .name("rkv-conn".into())
-                            .spawn(move || reader_loop(stream, events, stop, chaos))
+                            .spawn(move || reader_loop(stream, events, stop, chaos, shard))
                             .expect("spawn reader");
                     }
                     Err(e) if e.kind() == io::ErrorKind::WouldBlock => {
@@ -212,7 +222,13 @@ pub fn spawn_listener(
         .expect("spawn acceptor")
 }
 
-fn reader_loop(stream: TcpStream, events: Sender<Event>, stop: Arc<AtomicBool>, chaos: Arc<Chaos>) {
+fn reader_loop(
+    stream: TcpStream,
+    events: Sender<Event>,
+    stop: Arc<AtomicBool>,
+    chaos: Arc<Chaos>,
+    shard: u64,
+) {
     let writer = Replier {
         stream: Arc::new(Mutex::new(stream.try_clone().expect("clone stream"))),
     };
@@ -220,7 +236,11 @@ fn reader_loop(stream: TcpStream, events: Sender<Event>, stop: Arc<AtomicBool>, 
     while !stop.load(Ordering::Relaxed) {
         match read_frame(&mut reader) {
             Ok((TAG_RAFT, payload)) => {
-                if let Some(m) = decode_message(&payload) {
+                let mut p = 0;
+                if get_varint(&payload, &mut p) != Some(shard) {
+                    continue;
+                }
+                if let Some(m) = decode_message(&payload[p..]) {
                     if chaos.blocks(m.from) {
                         continue;
                     }

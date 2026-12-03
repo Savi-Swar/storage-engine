@@ -184,7 +184,13 @@ impl DbInner {
         while merge.valid() {
             let ikey = merge.key();
             let uk = user_key(ikey);
-            if !bounds.contains(uk) {
+            if !bounds.contains(uk)
+                && !self
+                    .opts
+                    .bounds_exempt_prefix
+                    .as_deref()
+                    .is_some_and(|p| uk.starts_with(p))
+            {
                 // Left behind by a split: this key belongs to another shard
                 // that shares the input file through a hard link.
                 merge.next()?;

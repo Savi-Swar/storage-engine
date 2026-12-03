@@ -1,0 +1,210 @@
+//! Shard map: which key range lives in which Raft group, and where that
+//! group's replicas listen. See `docs/sharding.md`.
+//!
+//! Addresses follow a convention instead of a meta group for now: node `n`
+//! has a base address `host:port`, and its replica of shard `s` listens on
+//! `host:(port + s)`. Every replica can therefore name the new shard's
+//! addresses when it applies a split, and a client that gets `WrongShard`
+//! learns the new descriptor from the reply itself.
+
+use crate::raft::NodeId;
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+use std::path::Path;
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ShardDesc {
+    pub id: u64,
+    #[serde(with = "hex_bytes")]
+    pub start: Vec<u8>,
+    #[serde(with = "hex_bytes")]
+    pub end: Vec<u8>,
+    /// Replica node ids (addresses come from the node bases).
+    pub replicas: Vec<NodeId>,
+}
+
+impl ShardDesc {
+    pub fn contains(&self, key: &[u8]) -> bool {
+        key >= self.start.as_slice() && (self.end.is_empty() || key < self.end.as_slice())
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ShardMap {
+    pub epoch: u64,
+    /// Node id -> `host:base_port`.
+    pub nodes: BTreeMap<NodeId, String>,
+    /// Sorted by `start`, non-overlapping, covering the key space.
+    pub shards: Vec<ShardDesc>,
+}
+
+impl ShardMap {
+    /// One shard over the whole key space on every node.
+    pub fn single(nodes: BTreeMap<NodeId, String>) -> ShardMap {
+        let replicas = nodes.keys().copied().collect();
+        ShardMap {
+            epoch: 1,
+            nodes,
+            shards: vec![ShardDesc {
+                id: 0,
+                start: vec![],
+                end: vec![],
+                replicas,
+            }],
+        }
+    }
+
+    pub fn load(path: &Path) -> std::io::Result<ShardMap> {
+        let bytes = std::fs::read(path)?;
+        serde_json::from_slice(&bytes).map_err(std::io::Error::other)
+    }
+
+    pub fn save(&self, path: &Path) -> std::io::Result<()> {
+        let tmp = path.with_extension("tmp");
+        std::fs::write(
+            &tmp,
+            serde_json::to_vec_pretty(self).map_err(std::io::Error::other)?,
+        )?;
+        std::fs::rename(&tmp, path)
+    }
+
+    pub fn locate(&self, key: &[u8]) -> Option<&ShardDesc> {
+        self.shards.iter().find(|s| s.contains(key))
+    }
+
+    pub fn get(&self, id: u64) -> Option<&ShardDesc> {
+        self.shards.iter().find(|s| s.id == id)
+    }
+
+    pub fn next_shard_id(&self) -> u64 {
+        self.shards.iter().map(|s| s.id + 1).max().unwrap_or(1)
+    }
+
+    /// Address of node `n`'s replica of shard `shard`.
+    pub fn shard_addr(&self, n: NodeId, shard: u64) -> Option<String> {
+        shard_addr(self.nodes.get(&n)?, shard)
+    }
+
+    pub fn shard_addrs(&self, s: &ShardDesc) -> Vec<String> {
+        s.replicas
+            .iter()
+            .filter_map(|n| self.shard_addr(*n, s.id))
+            .collect()
+    }
+
+    /// Record a split of `shard` at `at` into `new_shard` (idempotent).
+    pub fn apply_split(&mut self, shard: u64, at: &[u8], new_shard: u64) {
+        if self.get(new_shard).is_some() {
+            return;
+        }
+        let Some(i) = self.shards.iter().position(|s| s.id == shard) else {
+            return;
+        };
+        let parent = &mut self.shards[i];
+        if !parent.contains(at) || at == parent.start.as_slice() {
+            return;
+        }
+        let child = ShardDesc {
+            id: new_shard,
+            start: at.to_vec(),
+            end: parent.end.clone(),
+            replicas: parent.replicas.clone(),
+        };
+        parent.end = at.to_vec();
+        self.shards.insert(i + 1, child);
+        self.epoch += 1;
+    }
+
+    /// Replace or insert a descriptor learned from a `WrongShard` reply,
+    /// trimming any shard it overlaps.
+    pub fn learn(&mut self, d: ShardDesc) {
+        self.shards.retain(|s| s.id != d.id);
+        for s in &mut self.shards {
+            // Overlap on the right of s: cut s.
+            if s.start < d.start && (s.end.is_empty() || s.end > d.start) {
+                s.end = d.start.clone();
+            }
+            // Overlap on the left of s: cut s from the left.
+            if !d.end.is_empty() && s.start >= d.start && s.start < d.end {
+                s.start = d.end.clone();
+            }
+        }
+        self.shards.retain(|s| s.end.is_empty() || s.start < s.end);
+        self.shards.push(d);
+        self.shards.sort_by(|a, b| a.start.cmp(&b.start));
+        self.epoch += 1;
+    }
+}
+
+pub fn shard_addr(base: &str, shard: u64) -> Option<String> {
+    let (host, port) = base.rsplit_once(':')?;
+    let port: u64 = port.parse().ok()?;
+    Some(format!("{host}:{}", port + shard))
+}
+
+mod hex_bytes {
+    use serde::{Deserialize, Deserializer, Serializer};
+    pub fn serialize<S: Serializer>(v: &[u8], s: S) -> Result<S::Ok, S::Error> {
+        s.serialize_str(&v.iter().map(|b| format!("{b:02x}")).collect::<String>())
+    }
+    pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<u8>, D::Error> {
+        let s = String::deserialize(d)?;
+        (0..s.len())
+            .step_by(2)
+            .map(|i| u8::from_str_radix(&s[i..i + 2], 16).map_err(serde::de::Error::custom))
+            .collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn nodes() -> BTreeMap<NodeId, String> {
+        (1..=3)
+            .map(|i| (i, format!("127.0.0.1:{}", 7000 + i * 100)))
+            .collect()
+    }
+
+    #[test]
+    fn split_and_locate() {
+        let mut m = ShardMap::single(nodes());
+        m.apply_split(0, b"m", 1);
+        assert_eq!(m.shards.len(), 2);
+        assert_eq!(m.locate(b"a").unwrap().id, 0);
+        assert_eq!(m.locate(b"m").unwrap().id, 1);
+        assert_eq!(m.locate(b"zzz").unwrap().id, 1);
+        assert_eq!(m.shard_addr(2, 1).unwrap(), "127.0.0.1:7201");
+        // Idempotent.
+        m.apply_split(0, b"m", 1);
+        assert_eq!(m.shards.len(), 2);
+        m.apply_split(1, b"t", 2);
+        assert_eq!(
+            m.shards.iter().map(|s| s.id).collect::<Vec<_>>(),
+            vec![0, 1, 2]
+        );
+        let json = serde_json::to_string(&m).unwrap();
+        assert_eq!(serde_json::from_str::<ShardMap>(&json).unwrap(), m);
+    }
+
+    #[test]
+    fn learn_trims_overlaps() {
+        let mut m = ShardMap::single(nodes());
+        m.learn(ShardDesc {
+            id: 1,
+            start: b"m".to_vec(),
+            end: vec![],
+            replicas: vec![1, 2, 3],
+        });
+        assert_eq!(m.shards[0].end, b"m".to_vec());
+        assert_eq!(m.locate(b"q").unwrap().id, 1);
+        m.learn(ShardDesc {
+            id: 2,
+            start: b"t".to_vec(),
+            end: vec![],
+            replicas: vec![1, 2, 3],
+        });
+        assert_eq!(m.shards.len(), 3);
+        assert_eq!(m.shards[1].end, b"t".to_vec());
+    }
+}

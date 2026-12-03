@@ -215,3 +215,213 @@ impl Client {
         Err(ClientError::Unavailable(last))
     }
 }
+
+/// Routes by key over a [`ShardMap`], following `WrongShard` replies to
+/// learn splits as they happen. One [`Client`] per shard, created lazily.
+pub struct ShardedClient {
+    map: super::ShardMap,
+    clients: std::collections::HashMap<u64, Client>,
+    pub timeout: Duration,
+}
+
+impl ShardedClient {
+    pub fn new(map: super::ShardMap) -> ShardedClient {
+        ShardedClient {
+            map,
+            clients: std::collections::HashMap::new(),
+            timeout: Duration::from_secs(10),
+        }
+    }
+
+    pub fn map(&self) -> &super::ShardMap {
+        &self.map
+    }
+
+    fn client_for(&mut self, shard: u64) -> &mut Client {
+        if !self.clients.contains_key(&shard) {
+            let d = self.map.get(shard).expect("shard in map");
+            let addrs = self.map.shard_addrs(d);
+            let mut c = Client::new(addrs);
+            c.timeout = self.timeout;
+            self.clients.insert(shard, c);
+        }
+        self.clients.get_mut(&shard).unwrap()
+    }
+
+    fn learn(&mut self, shard: u64, start: Vec<u8>, end: Vec<u8>, addrs: Vec<String>) {
+        let replicas = self
+            .map
+            .locate(&start)
+            .map(|d| d.replicas.clone())
+            .unwrap_or_else(|| self.map.nodes.keys().copied().collect());
+        self.map.learn(super::ShardDesc {
+            id: shard,
+            start,
+            end,
+            replicas,
+        });
+        let mut c = Client::new(addrs);
+        c.timeout = self.timeout;
+        self.clients.insert(shard, c);
+    }
+
+    /// Run `kind` against the shard owning `key`, re-routing on `WrongShard`.
+    fn routed(&mut self, key: &[u8], kind: RequestKind) -> Result<ResponseBody, ClientError> {
+        let deadline = Instant::now() + self.timeout;
+        loop {
+            let shard =
+                self.map.locate(key).map(|d| d.id).ok_or_else(|| {
+                    ClientError::Rejected("key not covered by the shard map".into())
+                })?;
+            match self.client_for(shard).call(kind.clone())? {
+                ResponseBody::WrongShard {
+                    shard: s,
+                    start,
+                    end,
+                    addrs,
+                } => {
+                    self.learn(s, start, end, addrs);
+                    if Instant::now() > deadline {
+                        return Err(ClientError::Unavailable("shard map did not settle".into()));
+                    }
+                }
+                body => return Ok(body),
+            }
+        }
+    }
+
+    pub fn put(&mut self, key: &[u8], value: &[u8]) -> Result<(), ClientError> {
+        match self.routed(
+            key,
+            RequestKind::Put {
+                key: key.to_vec(),
+                value: value.to_vec(),
+            },
+        )? {
+            ResponseBody::Ok => Ok(()),
+            other => Err(ClientError::Rejected(format!("{other:?}"))),
+        }
+    }
+
+    pub fn delete(&mut self, key: &[u8]) -> Result<(), ClientError> {
+        match self.routed(key, RequestKind::Delete { key: key.to_vec() })? {
+            ResponseBody::Ok => Ok(()),
+            other => Err(ClientError::Rejected(format!("{other:?}"))),
+        }
+    }
+
+    pub fn get(&mut self, key: &[u8]) -> Result<Option<Vec<u8>>, ClientError> {
+        match self.routed(key, RequestKind::Get { key: key.to_vec() })? {
+            ResponseBody::Value(v) => Ok(v),
+            other => Err(ClientError::Rejected(format!("{other:?}"))),
+        }
+    }
+
+    /// Ask the shard owning `at` to split there. The new shard's id comes
+    /// from this client's map (the admin is the id authority; see
+    /// `docs/sharding.md`). Returns the new shard id once the split is
+    /// committed and applied on the leader.
+    pub fn split(&mut self, at: &[u8]) -> Result<u64, ClientError> {
+        let new_shard = self.map.next_shard_id();
+        let deadline = Instant::now() + self.timeout;
+        loop {
+            let shard =
+                self.map.locate(at).map(|d| d.id).ok_or_else(|| {
+                    ClientError::Rejected("key not covered by the shard map".into())
+                })?;
+            let kind = RequestKind::Split {
+                at: at.to_vec(),
+                new_shard,
+            };
+            match self.client_for(shard).call(kind)? {
+                ResponseBody::Ok => {
+                    self.map.apply_split(shard, at, new_shard);
+                    let addrs = self.map.shard_addrs(self.map.get(new_shard).unwrap());
+                    let mut c = Client::new(addrs);
+                    c.timeout = self.timeout;
+                    self.clients.insert(new_shard, c);
+                    return Ok(new_shard);
+                }
+                ResponseBody::WrongShard {
+                    shard: s,
+                    start,
+                    end,
+                    addrs,
+                } => {
+                    self.learn(s, start, end, addrs);
+                    if Instant::now() > deadline {
+                        return Err(ClientError::Unavailable("shard map did not settle".into()));
+                    }
+                }
+                other => return Err(ClientError::Rejected(format!("{other:?}"))),
+            }
+        }
+    }
+
+    /// Ordered scan over `[start, end)` across shards, at most `limit` rows.
+    pub fn scan(
+        &mut self,
+        start: &[u8],
+        end: Option<&[u8]>,
+        limit: u64,
+    ) -> Result<Vec<KvPair>, ClientError> {
+        let mut out = Vec::new();
+        let mut cursor = start.to_vec();
+        let deadline = Instant::now() + self.timeout;
+        loop {
+            if let Some(e) = end {
+                if cursor.as_slice() >= e {
+                    break;
+                }
+            }
+            let Some(d) = self.map.locate(&cursor).cloned() else {
+                break;
+            };
+            let shard_end: Option<Vec<u8>> = match (end, d.end.is_empty()) {
+                (None, true) => None,
+                (None, false) => Some(d.end.clone()),
+                (Some(e), true) => Some(e.to_vec()),
+                (Some(e), false) => Some(if e < d.end.as_slice() {
+                    e.to_vec()
+                } else {
+                    d.end.clone()
+                }),
+            };
+            let want = limit - out.len() as u64;
+            let resp = self.client_for(d.id).call(RequestKind::Scan {
+                start: cursor.clone(),
+                end: shard_end.clone().unwrap_or_default(),
+                limit: want,
+            })?;
+            match resp {
+                ResponseBody::Kvs(kvs) => {
+                    out.extend(kvs);
+                    if out.len() as u64 >= limit {
+                        break;
+                    }
+                }
+                ResponseBody::WrongShard {
+                    shard,
+                    start,
+                    end,
+                    addrs,
+                } => {
+                    self.learn(shard, start, end, addrs);
+                    if Instant::now() > deadline {
+                        return Err(ClientError::Unavailable("shard map did not settle".into()));
+                    }
+                    continue;
+                }
+                other => return Err(ClientError::Rejected(format!("{other:?}"))),
+            }
+            match shard_end {
+                Some(e) => cursor = e,
+                None => break,
+            }
+            if d.end.is_empty() {
+                break;
+            }
+        }
+        Ok(out)
+    }
+}

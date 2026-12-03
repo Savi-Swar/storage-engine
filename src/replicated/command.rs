@@ -8,8 +8,19 @@ use crate::raft::NodeId;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Op {
-    Put { key: Vec<u8>, value: Vec<u8> },
-    Delete { key: Vec<u8> },
+    Put {
+        key: Vec<u8>,
+        value: Vec<u8>,
+    },
+    Delete {
+        key: Vec<u8>,
+    },
+    /// Split this shard at `at`; the upper half becomes shard `new_shard`
+    /// on the same replicas. Applied identically on every replica.
+    Split {
+        at: Vec<u8>,
+        new_shard: u64,
+    },
 }
 
 /// One log entry: a batch of operations from one client request.
@@ -38,6 +49,11 @@ impl Command {
                     b.push(0);
                     put_bytes(&mut b, key);
                 }
+                Op::Split { at, new_shard } => {
+                    b.push(2);
+                    put_bytes(&mut b, at);
+                    put_varint(&mut b, *new_shard);
+                }
             }
         }
         b
@@ -61,6 +77,11 @@ impl Command {
                 0 => {
                     let key = get_bytes(b, &mut p)?.to_vec();
                     ops.push(Op::Delete { key });
+                }
+                2 => {
+                    let at = get_bytes(b, &mut p)?.to_vec();
+                    let new_shard = get_varint(b, &mut p)?;
+                    ops.push(Op::Split { at, new_shard });
                 }
                 _ => return None,
             }
@@ -100,6 +121,12 @@ pub enum RequestKind {
     Chaos {
         partition_from: Vec<u64>,
         disk_stall_ms: u64,
+    },
+    /// Admin: split the shard that owns `at` there; the upper half becomes
+    /// `new_shard`. Goes through the shard's log.
+    Split {
+        at: Vec<u8>,
+        new_shard: u64,
     },
 }
 
@@ -144,6 +171,11 @@ impl Request {
                 }
                 put_varint(&mut b, *disk_stall_ms);
             }
+            RequestKind::Split { at, new_shard } => {
+                b.push(6);
+                put_bytes(&mut b, at);
+                put_varint(&mut b, *new_shard);
+            }
         }
         b
     }
@@ -180,6 +212,10 @@ impl Request {
                     disk_stall_ms: get_varint(b, &mut p)?,
                 }
             }
+            6 => RequestKind::Split {
+                at: get_bytes(b, &mut p)?.to_vec(),
+                new_shard: get_varint(b, &mut p)?,
+            },
             _ => return None,
         };
         if p != b.len() {
@@ -201,6 +237,14 @@ pub enum ResponseBody {
     /// because every operation is idempotent.
     Timeout,
     Error(String),
+    /// The key is outside this shard. The descriptor says which shard
+    /// `[start, end)` now owns it and where its replicas listen.
+    WrongShard {
+        shard: u64,
+        start: Vec<u8>,
+        end: Vec<u8>,
+        addrs: Vec<String>,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -237,6 +281,21 @@ impl Response {
                 b.push(6);
                 put_bytes(&mut b, s.as_bytes());
             }
+            ResponseBody::WrongShard {
+                shard,
+                start,
+                end,
+                addrs,
+            } => {
+                b.push(7);
+                put_varint(&mut b, *shard);
+                put_bytes(&mut b, start);
+                put_bytes(&mut b, end);
+                put_varint(&mut b, addrs.len() as u64);
+                for a in addrs {
+                    put_bytes(&mut b, a.as_bytes());
+                }
+            }
         }
         b
     }
@@ -266,6 +325,22 @@ impl Response {
             }
             5 => ResponseBody::Timeout,
             6 => ResponseBody::Error(String::from_utf8(get_bytes(b, &mut p)?.to_vec()).ok()?),
+            7 => {
+                let shard = get_varint(b, &mut p)?;
+                let start = get_bytes(b, &mut p)?.to_vec();
+                let end = get_bytes(b, &mut p)?.to_vec();
+                let n = get_varint(b, &mut p)?;
+                let mut addrs = Vec::with_capacity(n as usize);
+                for _ in 0..n {
+                    addrs.push(String::from_utf8(get_bytes(b, &mut p)?.to_vec()).ok()?);
+                }
+                ResponseBody::WrongShard {
+                    shard,
+                    start,
+                    end,
+                    addrs,
+                }
+            }
             _ => return None,
         };
         if p != b.len() {
@@ -316,6 +391,10 @@ mod tests {
                     value: b"1".to_vec(),
                 },
                 Op::Delete { key: b"b".to_vec() },
+                Op::Split {
+                    at: b"m".to_vec(),
+                    new_shard: 9,
+                },
             ],
         };
         assert_eq!(Command::decode(&c.encode()), Some(c));
@@ -349,6 +428,12 @@ mod tests {
             ResponseBody::NotLeader(Some("127.0.0.1:1".into())),
             ResponseBody::Timeout,
             ResponseBody::Error("boom".into()),
+            ResponseBody::WrongShard {
+                shard: 3,
+                start: b"m".to_vec(),
+                end: vec![],
+                addrs: vec!["127.0.0.1:7003".into()],
+            },
         ];
         for (i, body) in bodies.into_iter().enumerate() {
             let r = Response { id: i as u64, body };

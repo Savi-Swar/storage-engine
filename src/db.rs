@@ -41,6 +41,10 @@ pub struct Options {
     pub block_cache_size: usize,
     pub max_open_files: usize,
     pub sync: SyncPolicy,
+    /// Keys with this prefix belong to every shard: they bypass the bounds
+    /// check on reads and writes and are kept by compaction on both sides
+    /// of a split. The replicated server uses it for its own markers.
+    pub bounds_exempt_prefix: Option<Vec<u8>>,
 }
 
 impl Default for Options {
@@ -61,6 +65,7 @@ impl Default for Options {
             block_cache_size: 256 << 20,
             max_open_files: 1000,
             sync: SyncPolicy::Never,
+            bounds_exempt_prefix: None,
         }
     }
 }
@@ -464,6 +469,20 @@ impl Db {
         Ok(())
     }
 
+    /// Narrow (or set) this instance's bounds without splitting: used when
+    /// a replica rebuilds its engine from a snapshot that carries bounds.
+    pub fn set_bounds(&self, bounds: Bounds) -> Result<()> {
+        let inner = &self.inner;
+        let _w = inner.writer.lock();
+        let edit = VersionEdit {
+            bounds: Some(bounds),
+            ..Default::default()
+        };
+        inner.versions.log_and_apply(edit)?;
+        *inner.bounds.write() = inner.versions.bounds();
+        Ok(())
+    }
+
     pub(crate) fn inner_txn_lock(&self) -> parking_lot::MutexGuard<'_, ()> {
         self.inner.txn_lock.lock()
     }
@@ -609,7 +628,10 @@ impl DbInner {
         }
         {
             let b = self.bounds.read();
-            if ops.iter().any(|(_, k, _)| !b.contains(k)) {
+            if ops
+                .iter()
+                .any(|(_, k, _)| !b.contains(k) && !self.bounds_exempt(k))
+            {
                 return Err(Error::InvalidArgument(
                     "key outside this shard's bounds".into(),
                 ));
@@ -738,7 +760,7 @@ impl DbInner {
         key: &[u8],
         snapshot: u64,
     ) -> Result<Option<(u64, Option<Vec<u8>>)>> {
-        if !self.bounds.read().contains(key) {
+        if !self.bounds.read().contains(key) && !self.bounds_exempt(key) {
             return Ok(None);
         }
         let (active, imm) = {
@@ -822,6 +844,13 @@ impl DbInner {
             },
             _ => Ok(None),
         }
+    }
+
+    fn bounds_exempt(&self, key: &[u8]) -> bool {
+        self.opts
+            .bounds_exempt_prefix
+            .as_deref()
+            .is_some_and(|p| key.starts_with(p))
     }
 
     fn scan_at(

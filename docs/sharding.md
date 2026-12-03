@@ -1,9 +1,54 @@
 # Range sharding
 
-Status: engine primitive implemented, December 2026 (`Bounds` in the
-MANIFEST, `Db::split`, bounds-aware reads, writes and compaction; tests in
-`tests/sharding.rs`). The shard map, the meta group and online split
-through the Raft log are the next layer and are not built yet.
+Status: implemented through online split, December 2026. Engine
+primitive (`Bounds` in the MANIFEST, `Db::split`, bounds-aware reads,
+writes and compaction; `tests/sharding.rs`), and the replicated layer:
+`ShardMap`/`ShardDesc` (`src/replicated/shard.rs`), a multi-shard `Node`
+that hosts one server per shard (`src/replicated/node.rs`), `Split`
+through the shard's Raft log, `WrongShard` redirects, and a `ShardedClient`
+that routes by key and fans scans across shards (`tests/sharded.rs`: split
+under load, stale-client redirect chain, cross-shard scans, full restart,
+and a replica that was down for the split bootstrapping the child from a
+snapshot). Merge and rebalancing are designed below and not built.
+
+## What is built, and where it deviates from the design below
+
+- **No meta group yet.** The shard map is a JSON file the admin owns
+  (`rkv init-map`, `rkv split --map`, `rkv get --map`); the admin's map
+  is also the shard-id authority (`ShardMap::next_shard_id`). Servers do
+  not carry the map: each knows its own bounds (from its MANIFEST) and the
+  shards that split off from it (`\x00\x00rkv/children`, an engine key
+  exempt from bounds). A request for a key outside the bounds gets
+  `WrongShard{shard, start, end, addrs}`: the child that owns it if one
+  does, else this shard's own descriptor so the client can trim its map.
+  A client with a map several splits stale follows the chain; the test
+  does this with a two-shard map against a three-shard cluster.
+- **Addresses are a convention, not a lookup.** Node `n` has a base
+  `host:port`; its replica of shard `s` listens on `port + s`. That is how
+  every replica can name the new shard's addresses when it applies a split
+  without asking anyone. Leave a port gap above each base.
+- **Split protocol as designed, steps 1 and 2.** On apply, each replica
+  flushes, hard-links into `shard-<id>.tmp/db`, writes both MANIFESTs,
+  resets the child's applied marker to 1, gives the child's Raft log a
+  snapshot at index 1 and renames the directory; the hosting node then
+  starts a server for it. Idempotent and crash-safe: the parent's bounds
+  say whether the engine split ran, a half-built `.tmp` is discarded, and
+  a child directory that exists is only announced again.
+- **The child's index-1 snapshot is a placeholder.** The initial state of
+  the new group is identical on every replica by construction (the same
+  hard-linked files), so there is nothing to ship. A replica that joins
+  the child group empty (it was down for the split and later took the
+  parent's snapshot, which carries the children list and creates the child
+  directory empty) asks for index 1, the leader finds it compacted, and the
+  server replaces the placeholder with a real dump of its engine at that
+  moment before sending. Snapshots carry the shard's bounds, so the
+  rebuilt engine is bounded correctly.
+- **Raft frames carry the shard id** and a server drops frames for another
+  shard, so a misconfigured address cannot feed one group's log into
+  another's (found the hard way when two test nodes got adjacent base
+  ports).
+- Not built: split trigger by size (splits are admin-initiated), epochs on
+  data requests, merge, rebalancing, cross-shard transactions.
 
 What exists: `Db::split(at, new_dir)` blocks writers, flushes, hard-links
 every live SSTable into `new_dir`, writes a MANIFEST there with bounds

@@ -225,6 +225,16 @@ impl FileStorage {
         Ok(s.snapshot.clone())
     }
 
+    /// Replace the stored snapshot's payload, keeping its index and term.
+    pub fn set_snapshot_data(&self, data: Vec<u8>) -> Result<Snapshot> {
+        let mut s = self.inner.lock();
+        s.snapshot.data = data;
+        let mut p = Vec::new();
+        put_snapshot(&mut p, &s.snapshot);
+        s.write_record(KIND_SNAPSHOT, &p)?;
+        Ok(s.snapshot.clone())
+    }
+
     /// Drop entries below `index` and rewrite the file from the snapshot.
     pub fn compact(&self, index: u64) -> Result<()> {
         let mut s = self.inner.lock();

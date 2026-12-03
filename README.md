@@ -28,7 +28,7 @@ replicated, sharded, transactional database. Full design in
 | 1M-row range scan under 500 ms | 500 ms | 742 ms best of 3 (RocksDB 682 ms) | not met; see gaps |
 | Raft replication (Mar to May item, pulled forward) | 3 and 5 nodes | 3-node TCP cluster, failover 65 ms, 2,500-seed simulation clean | implemented |
 | MVCC snapshots + SI transactions (Jun to Aug item, pulled forward) | zero anomalies at SI | snapshots, atomic batches, optimistic SI and serializable modes, 10 tests incl. write skew and phantoms | single shard implemented |
-| Range sharding (Mar to May item) | split and merge under load | engine split by hard link with bounds in the MANIFEST; no data copied, shared blocks released by bounded compaction | engine primitive done; shard map and online split next |
+| Range sharding (Mar to May item) | split and merge under load | online split through the shard's Raft log, no data copied; stale clients redirected; cross-shard scans; replica down for the split rebuilt from snapshots | split done; merge and rebalancing not built |
 
 ## Results
 
@@ -189,10 +189,38 @@ What is checked:
   and 930 ops, 0 unresponded, linearizable. The 10-hour run waits for a
   quiet machine.
 
+### Range sharding
+
+A node hosts one server per shard; shard `s` of a node with base address
+`host:port` listens on `port + s` and lives in `<dir>/shard-<s>`. A split
+is a log entry on the shard being split: every replica flushes, hard-links
+its SSTables into the new shard's directory, writes two MANIFESTs with the
+two key ranges, and starts a server for the new shard, so no data moves
+and the shared blocks are rewritten apart by bounded compaction. The shard
+map is a JSON file the admin owns; clients route by key and learn new
+shards from `WrongShard` replies, so a client with a stale map still gets
+to the right place.
+
+```bash
+cargo run --release --bin rkv -- server --id 1 --dir /tmp/rkv1 --peer 1=127.0.0.1:7100 --peer 2=127.0.0.1:7200 --peer 3=127.0.0.1:7300
+# ... ids 2 and 3 likewise, then:
+cargo run --release --bin rkv -- init-map --node 1=127.0.0.1:7100 --node 2=127.0.0.1:7200 --node 3=127.0.0.1:7300 --out shards.json
+cargo run --release --bin rkv -- split --map shards.json m        # [,m) stays shard 0, [m,) becomes shard 1 on ports 7101/7201/7301
+cargo run --release --bin rkv -- scan --map shards.json --limit 10   # ordered across shards
+```
+
+`tests/sharded.rs` runs three nodes through two splits under writes, a
+client that keeps a stale map, scans that cross shard boundaries, a full
+restart with all shards reopened, and a replica that was down for the
+split and rebuilds the child shard from the leaders' snapshots. Details
+and deviations from the design (no meta group yet, admin-assigned ids,
+address convention) are in `docs/sharding.md`.
+
 Known limits of this layer: snapshots are a full key-value dump (an engine
-checkpoint with hard-linked SSTables is the Mar to May item), and
-membership is static at start-up (the conf-change path exists in the core
-and is exercised only by unit tests).
+checkpoint with hard-linked SSTables is the Mar to May item), membership
+is static at start-up (the conf-change path exists in the core and is
+exercised only by unit tests), splits are admin-initiated (no size
+trigger), and shard merge and rebalancing are not built.
 
 ## How to run
 
