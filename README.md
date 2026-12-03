@@ -24,7 +24,27 @@ benchmark script produces them; nothing in that table is typed by hand.
 
 ## Results
 
-Not yet measured. See `DESIGN.md` section 9 for the methodology.
+YCSB core workloads A to F, this engine versus RocksDB, same binary, same
+key generator, same threads. Produced by `scripts/bench.sh` from
+`results/<date>/ycsb.jsonl`; the table between the markers is generated,
+not typed. Methodology in `DESIGN.md` section 9.
+
+<!-- ycsb-table:start -->
+Not yet measured.
+<!-- ycsb-table:end -->
+
+### Reading the table
+
+- Throughput is client-observed operations per second across all threads;
+  the ± figure is the run-to-run spread `(max - min) / median`.
+- Latencies are per operation from an HDR histogram (3 significant digits).
+- Space amplification is bytes on disk after the run divided by the logical
+  size of the live records (20-byte key + value).
+- Write amplification is bytes the engine wrote (WAL + flushes +
+  compaction outputs, from engine counters and RocksDB statistics) divided
+  by the logical bytes the client submitted during load and run.
+- "Within noise" means the gap is smaller than the noise floor, the
+  largest run-to-run throughput spread RocksDB itself showed.
 
 ## How to run
 

@@ -1,1 +1,768 @@
-fn main() {}
+//! YCSB-style benchmark driver for this engine and (behind the
+//! `rocksdb-bench` feature) RocksDB, with the same key generator, threads
+//! and histograms for both. See DESIGN.md section 9 for the methodology.
+//!
+//! Workloads follow the YCSB core spec: A 50/50 read/update, B 95/5,
+//! C read-only, D 95/5 read/insert (latest), E 95/5 scan/insert,
+//! F 50/50 read/read-modify-write. Zipfian theta 0.99, scan length uniform
+//! 1..=100. Keys are `user` + 16 hex digits of a 64-bit hash of the record
+//! id, so the load phase writes in random key order (YCSB's default
+//! hashed-key behaviour).
+
+use clap::Parser;
+use hdrhistogram::Histogram;
+use rand::rngs::StdRng;
+use rand::{Rng, RngCore, SeedableRng};
+use serde_json::{json, Value};
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+#[derive(Parser, Debug, Clone)]
+#[command(about = "YCSB A-F against the from-scratch LSM engine and RocksDB")]
+struct Args {
+    /// lsm | rocksdb
+    #[arg(long, default_value = "lsm")]
+    engine: String,
+    /// a | b | c | d | e | f | load | scan1m | all
+    #[arg(long, default_value = "a")]
+    workload: String,
+    #[arg(long, default_value_t = 1_000_000)]
+    records: u64,
+    #[arg(long, default_value_t = 1_000_000)]
+    ops: u64,
+    #[arg(long, default_value_t = 8)]
+    threads: usize,
+    #[arg(long, default_value_t = 1000)]
+    value_size: usize,
+    /// Parent directory for the database; a fresh subdirectory per run.
+    #[arg(long, default_value = "bench-data")]
+    dir: PathBuf,
+    /// Append one JSON object per run to this file (JSON lines).
+    #[arg(long)]
+    json: Option<PathBuf>,
+    /// Repeat each (engine, workload) this many times from a fresh load.
+    #[arg(long, default_value_t = 1)]
+    runs: usize,
+    #[arg(long, default_value_t = 1)]
+    seed: u64,
+    /// Skip the flush + wait-for-compaction between load and run phases.
+    #[arg(long, default_value_t = false)]
+    no_settle: bool,
+    /// Keep the database directory after the run.
+    #[arg(long, default_value_t = false)]
+    keep: bool,
+    /// Memtable / write buffer size in MiB (both engines).
+    #[arg(long, default_value_t = 64)]
+    memtable_mib: usize,
+    /// Block cache size in MiB (both engines).
+    #[arg(long, default_value_t = 256)]
+    cache_mib: usize,
+}
+
+// ---------------------------------------------------------------------------
+// Store abstraction
+// ---------------------------------------------------------------------------
+
+trait Store: Send + Sync {
+    fn put(&self, k: &[u8], v: &[u8]);
+    fn get(&self, k: &[u8]) -> Option<Vec<u8>>;
+    /// Count up to `n` rows starting at `start`.
+    fn scan(&self, start: &[u8], n: usize) -> usize;
+    /// Flush and wait for compaction to go quiet.
+    fn settle(&self);
+    /// Total bytes the engine wrote to disk (WAL + flush + compaction).
+    fn bytes_written(&self) -> Option<u64>;
+    fn extra(&self) -> Value;
+}
+
+struct LsmStore(lsm::Db);
+
+impl Store for LsmStore {
+    fn put(&self, k: &[u8], v: &[u8]) {
+        self.0.put(k, v).unwrap()
+    }
+    fn get(&self, k: &[u8]) -> Option<Vec<u8>> {
+        self.0.get(k).unwrap()
+    }
+    fn scan(&self, start: &[u8], n: usize) -> usize {
+        self.0
+            .scan(Some(start), None)
+            .unwrap()
+            .take(n)
+            .map(|r| r.unwrap())
+            .fold(0, |c, _| c + 1)
+    }
+    fn settle(&self) {
+        self.0.compact_all().unwrap()
+    }
+    fn bytes_written(&self) -> Option<u64> {
+        let s = self.0.stats();
+        Some(s.wal_bytes + s.flush_bytes + s.compaction_write_bytes)
+    }
+    fn extra(&self) -> Value {
+        serde_json::to_value(self.0.stats()).unwrap()
+    }
+}
+
+fn open_lsm(path: &Path, args: &Args) -> Box<dyn Store> {
+    let opts = lsm::Options {
+        memtable_size: args.memtable_mib << 20,
+        block_cache_size: args.cache_mib << 20,
+        ..lsm::Options::default()
+    };
+    Box::new(LsmStore(lsm::Db::open(path, opts).unwrap()))
+}
+
+#[cfg(feature = "rocksdb-bench")]
+mod rocks {
+    use super::*;
+    use rocksdb::{
+        BlockBasedOptions, Cache, DBCompressionType, IteratorMode, Options, WaitForCompactOptions,
+        WriteOptions, DB,
+    };
+
+    pub struct RocksStore {
+        db: DB,
+        opts: Options,
+        wo: WriteOptions,
+    }
+
+    impl Store for RocksStore {
+        fn put(&self, k: &[u8], v: &[u8]) {
+            self.db.put_opt(k, v, &self.wo).unwrap()
+        }
+        fn get(&self, k: &[u8]) -> Option<Vec<u8>> {
+            self.db.get(k).unwrap()
+        }
+        fn scan(&self, start: &[u8], n: usize) -> usize {
+            self.db
+                .iterator(IteratorMode::From(start, rocksdb::Direction::Forward))
+                .take(n)
+                .map(|r| r.unwrap())
+                .fold(0, |c, _| c + 1)
+        }
+        fn settle(&self) {
+            self.db.flush().unwrap();
+            let mut w = WaitForCompactOptions::default();
+            w.set_flush(true);
+            self.db.wait_for_compact(&w).unwrap();
+        }
+        fn bytes_written(&self) -> Option<u64> {
+            let s = self.opts.get_statistics()?;
+            let mut total = 0u64;
+            for name in [
+                "rocksdb.wal.bytes",
+                "rocksdb.flush.write.bytes",
+                "rocksdb.compact.write.bytes",
+            ] {
+                total += stat_count(&s, name)?;
+            }
+            Some(total)
+        }
+        fn extra(&self) -> Value {
+            let s = self.opts.get_statistics().unwrap_or_default();
+            let mut m = serde_json::Map::new();
+            for name in [
+                "rocksdb.wal.bytes",
+                "rocksdb.flush.write.bytes",
+                "rocksdb.compact.write.bytes",
+                "rocksdb.compact.read.bytes",
+                "rocksdb.bloom.filter.useful",
+                "rocksdb.stall.micros",
+            ] {
+                if let Some(v) = stat_count(&s, name) {
+                    m.insert(name.to_string(), json!(v));
+                }
+            }
+            if let Ok(Some(l)) = self.db.property_value("rocksdb.levelstats") {
+                m.insert("levelstats".into(), json!(l));
+            }
+            Value::Object(m)
+        }
+    }
+
+    fn stat_count(stats: &str, name: &str) -> Option<u64> {
+        // Lines look like: "rocksdb.compact.write.bytes COUNT : 12345"
+        let line = stats
+            .lines()
+            .find(|l| l.starts_with(name) && l[name.len()..].starts_with(' '))?;
+        let after = line.split("COUNT :").nth(1)?;
+        after.split_whitespace().next()?.parse().ok()
+    }
+
+    pub fn open(path: &Path, args: &Args) -> Box<dyn Store> {
+        let mut opts = Options::default();
+        opts.create_if_missing(true);
+        opts.set_write_buffer_size(args.memtable_mib << 20);
+        opts.set_max_write_buffer_number(3);
+        opts.set_level_zero_file_num_compaction_trigger(4);
+        opts.set_level_zero_slowdown_writes_trigger(20);
+        opts.set_level_zero_stop_writes_trigger(36);
+        opts.set_max_bytes_for_level_base(256 << 20);
+        opts.set_max_bytes_for_level_multiplier(10.0);
+        opts.set_target_file_size_base(64 << 20);
+        opts.set_num_levels(7);
+        // Static level targets, like this engine; RocksDB's default since
+        // 8.4 is dynamic level bytes.
+        opts.set_level_compaction_dynamic_level_bytes(false);
+        opts.set_compression_type(DBCompressionType::None);
+        opts.set_max_background_jobs(2);
+        opts.set_max_open_files(1000);
+        opts.enable_statistics();
+        let mut bbo = BlockBasedOptions::default();
+        bbo.set_block_size(4096);
+        bbo.set_block_cache(&Cache::new_lru_cache(args.cache_mib << 20));
+        bbo.set_bloom_filter(10.0, false);
+        opts.set_block_based_table_factory(&bbo);
+        let db = DB::open(&opts, path).unwrap();
+        let mut wo = WriteOptions::default();
+        wo.set_sync(false);
+        Box::new(RocksStore { db, opts, wo })
+    }
+}
+
+fn open_store(engine: &str, path: &Path, args: &Args) -> Box<dyn Store> {
+    match engine {
+        "lsm" => open_lsm(path, args),
+        #[cfg(feature = "rocksdb-bench")]
+        "rocksdb" => rocks::open(path, args),
+        #[cfg(not(feature = "rocksdb-bench"))]
+        "rocksdb" => {
+            eprintln!("rocksdb engine requires: cargo build --release --features rocksdb-bench");
+            std::process::exit(2);
+        }
+        other => {
+            eprintln!("unknown engine {other}");
+            std::process::exit(2);
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Key generation and distributions
+// ---------------------------------------------------------------------------
+
+fn fnv64(mut x: u64) -> u64 {
+    // FNV-1a over the 8 little-endian bytes of x.
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+    for _ in 0..8 {
+        h ^= x & 0xff;
+        h = h.wrapping_mul(0x0000_0100_0000_01b3);
+        x >>= 8;
+    }
+    h
+}
+
+fn make_key(id: u64) -> [u8; 20] {
+    let mut k = *b"user0000000000000000";
+    let h = fnv64(id);
+    const HEX: &[u8; 16] = b"0123456789abcdef";
+    for i in 0..16 {
+        k[4 + i] = HEX[((h >> (60 - 4 * i)) & 0xf) as usize];
+    }
+    k
+}
+
+/// YCSB's ZipfianGenerator (Gray et al. "Quickly generating billion-record
+/// synthetic databases") over `items` elements, theta 0.99.
+struct Zipfian {
+    items: u64,
+    theta: f64,
+    alpha: f64,
+    zetan: f64,
+    eta: f64,
+}
+
+impl Zipfian {
+    fn new(items: u64, theta: f64) -> Zipfian {
+        let zeta = |n: u64| -> f64 { (1..=n).map(|i| 1.0 / (i as f64).powf(theta)).sum() };
+        let zetan = zeta(items);
+        let zeta2 = zeta(2);
+        let alpha = 1.0 / (1.0 - theta);
+        let eta = (1.0 - (2.0 / items as f64).powf(1.0 - theta)) / (1.0 - zeta2 / zetan);
+        Zipfian {
+            items,
+            theta,
+            alpha,
+            zetan,
+            eta,
+        }
+    }
+
+    /// Returns a rank in `0..items`, 0 being the most popular.
+    fn next(&self, rng: &mut impl Rng) -> u64 {
+        let u: f64 = rng.gen();
+        let uz = u * self.zetan;
+        if uz < 1.0 {
+            return 0;
+        }
+        if uz < 1.0 + 0.5f64.powf(self.theta) {
+            return 1;
+        }
+        let v = (self.items as f64 * (self.eta * u - self.eta + 1.0).powf(self.alpha)) as u64;
+        v.min(self.items - 1)
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Dist {
+    /// Scrambled zipfian over the loaded records.
+    Zipfian,
+    /// Skewed toward the most recently inserted records.
+    Latest,
+}
+
+#[derive(Clone, Copy, Debug)]
+#[allow(dead_code)] // `name` and `rmw` are read through Debug output in the JSON record
+struct Spec {
+    name: &'static str,
+    read: f64,
+    update: f64,
+    insert: f64,
+    scan: f64,
+    rmw: f64,
+    dist: Dist,
+}
+
+fn spec(w: &str) -> Spec {
+    let z = Dist::Zipfian;
+    match w {
+        "a" => Spec {
+            name: "A",
+            read: 0.5,
+            update: 0.5,
+            insert: 0.0,
+            scan: 0.0,
+            rmw: 0.0,
+            dist: z,
+        },
+        "b" => Spec {
+            name: "B",
+            read: 0.95,
+            update: 0.05,
+            insert: 0.0,
+            scan: 0.0,
+            rmw: 0.0,
+            dist: z,
+        },
+        "c" => Spec {
+            name: "C",
+            read: 1.0,
+            update: 0.0,
+            insert: 0.0,
+            scan: 0.0,
+            rmw: 0.0,
+            dist: z,
+        },
+        "d" => Spec {
+            name: "D",
+            read: 0.95,
+            update: 0.0,
+            insert: 0.05,
+            scan: 0.0,
+            rmw: 0.0,
+            dist: Dist::Latest,
+        },
+        "e" => Spec {
+            name: "E",
+            read: 0.0,
+            update: 0.0,
+            insert: 0.05,
+            scan: 0.95,
+            rmw: 0.0,
+            dist: z,
+        },
+        "f" => Spec {
+            name: "F",
+            read: 0.5,
+            update: 0.0,
+            insert: 0.0,
+            scan: 0.0,
+            rmw: 0.5,
+            dist: z,
+        },
+        other => panic!("unknown workload {other}"),
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Measurement
+// ---------------------------------------------------------------------------
+
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+enum Op {
+    Read,
+    Update,
+    Insert,
+    Scan,
+    Rmw,
+}
+
+const OPS: [Op; 5] = [Op::Read, Op::Update, Op::Insert, Op::Scan, Op::Rmw];
+
+fn op_name(o: Op) -> &'static str {
+    match o {
+        Op::Read => "read",
+        Op::Update => "update",
+        Op::Insert => "insert",
+        Op::Scan => "scan",
+        Op::Rmw => "rmw",
+    }
+}
+
+struct Hists {
+    all: Histogram<u64>,
+    per_op: Vec<Histogram<u64>>, // indexed like OPS
+}
+
+impl Hists {
+    fn new() -> Hists {
+        let h = || Histogram::<u64>::new_with_bounds(1, 60_000_000_000, 3).unwrap();
+        Hists {
+            all: h(),
+            per_op: OPS.iter().map(|_| h()).collect(),
+        }
+    }
+    fn record(&mut self, op: Op, nanos: u64) {
+        let n = nanos.max(1);
+        self.all.record(n).unwrap();
+        self.per_op[OPS.iter().position(|o| *o == op).unwrap()]
+            .record(n)
+            .unwrap();
+    }
+    fn merge(&mut self, o: &Hists) {
+        self.all.add(&o.all).unwrap();
+        for (a, b) in self.per_op.iter_mut().zip(&o.per_op) {
+            a.add(b).unwrap();
+        }
+    }
+}
+
+fn pct(h: &Histogram<u64>, p: f64) -> f64 {
+    h.value_at_quantile(p) as f64 / 1000.0 // microseconds
+}
+
+fn hist_json(h: &Histogram<u64>) -> Value {
+    json!({
+        "count": h.len(),
+        "p50_us": pct(h, 0.5),
+        "p90_us": pct(h, 0.9),
+        "p99_us": pct(h, 0.99),
+        "p999_us": pct(h, 0.999),
+        "max_us": h.max() as f64 / 1000.0,
+        "mean_us": h.mean() / 1000.0,
+    })
+}
+
+fn dir_bytes(p: &Path) -> u64 {
+    let mut total = 0;
+    if let Ok(rd) = std::fs::read_dir(p) {
+        for e in rd.flatten() {
+            if let Ok(m) = e.metadata() {
+                total += if m.is_dir() {
+                    dir_bytes(&e.path())
+                } else {
+                    m.len()
+                };
+            }
+        }
+    }
+    total
+}
+
+fn random_value(rng: &mut impl RngCore, buf: &mut [u8]) {
+    rng.fill_bytes(buf);
+}
+
+/// Load phase: `records` inserts split evenly across threads, hashed keys.
+fn load(store: &dyn Store, args: &Args) -> (Duration, Hists) {
+    let t0 = Instant::now();
+    let per = args.records / args.threads as u64;
+    let hists: Vec<Hists> = std::thread::scope(|s| {
+        let handles: Vec<_> = (0..args.threads)
+            .map(|t| {
+                s.spawn(move || {
+                    let mut rng = StdRng::seed_from_u64(args.seed * 7919 + t as u64);
+                    let mut h = Hists::new();
+                    let mut val = vec![0u8; args.value_size];
+                    let start = t as u64 * per;
+                    let end = if t + 1 == args.threads {
+                        args.records
+                    } else {
+                        start + per
+                    };
+                    for id in start..end {
+                        random_value(&mut rng, &mut val);
+                        let k = make_key(id);
+                        let t = Instant::now();
+                        store.put(&k, &val);
+                        h.record(Op::Insert, t.elapsed().as_nanos() as u64);
+                    }
+                    h
+                })
+            })
+            .collect();
+        handles.into_iter().map(|h| h.join().unwrap()).collect()
+    });
+    let mut all = Hists::new();
+    for h in &hists {
+        all.merge(h);
+    }
+    (t0.elapsed(), all)
+}
+
+/// Run phase of one YCSB workload.
+fn run(store: &dyn Store, args: &Args, sp: Spec) -> (Duration, Hists, u64) {
+    let insert_counter = Arc::new(AtomicU64::new(args.records));
+    let zipf = Arc::new(Zipfian::new(args.records, 0.99));
+    let t0 = Instant::now();
+    let per = args.ops / args.threads as u64;
+    let hists: Vec<Hists> = std::thread::scope(|s| {
+        let handles: Vec<_> = (0..args.threads)
+            .map(|t| {
+                let zipf = zipf.clone();
+                let counter = insert_counter.clone();
+                s.spawn(move || {
+                    let mut rng = StdRng::seed_from_u64(args.seed * 104_729 + 1000 + t as u64);
+                    let mut h = Hists::new();
+                    let mut val = vec![0u8; args.value_size];
+                    let n = if t + 1 == args.threads {
+                        args.ops - per * (args.threads as u64 - 1)
+                    } else {
+                        per
+                    };
+                    for _ in 0..n {
+                        let r: f64 = rng.gen();
+                        let op = if r < sp.read {
+                            Op::Read
+                        } else if r < sp.read + sp.update {
+                            Op::Update
+                        } else if r < sp.read + sp.update + sp.insert {
+                            Op::Insert
+                        } else if r < sp.read + sp.update + sp.insert + sp.scan {
+                            Op::Scan
+                        } else {
+                            Op::Rmw
+                        };
+                        let id = match (op, sp.dist) {
+                            (Op::Insert, _) => counter.fetch_add(1, Ordering::Relaxed),
+                            (_, Dist::Zipfian) => fnv64(zipf.next(&mut rng)) % args.records,
+                            (_, Dist::Latest) => {
+                                let newest = counter.load(Ordering::Relaxed) - 1;
+                                newest.saturating_sub(zipf.next(&mut rng))
+                            }
+                        };
+                        let k = make_key(id);
+                        let t = Instant::now();
+                        match op {
+                            Op::Read => {
+                                store.get(&k);
+                            }
+                            Op::Update | Op::Insert => {
+                                random_value(&mut rng, &mut val);
+                                store.put(&k, &val);
+                            }
+                            Op::Scan => {
+                                let len = rng.gen_range(1..=100);
+                                store.scan(&k, len);
+                            }
+                            Op::Rmw => {
+                                store.get(&k);
+                                random_value(&mut rng, &mut val);
+                                store.put(&k, &val);
+                            }
+                        }
+                        h.record(op, t.elapsed().as_nanos() as u64);
+                    }
+                    h
+                })
+            })
+            .collect();
+        handles.into_iter().map(|h| h.join().unwrap()).collect()
+    });
+    let elapsed = t0.elapsed();
+    let mut all = Hists::new();
+    for h in &hists {
+        all.merge(h);
+    }
+    let inserted = insert_counter.load(Ordering::Relaxed) - args.records;
+    (elapsed, all, inserted)
+}
+
+fn ops_per_sec(n: u64, d: Duration) -> f64 {
+    n as f64 / d.as_secs_f64()
+}
+
+fn append_json(path: &Option<PathBuf>, v: &Value) {
+    if let Some(p) = path {
+        if let Some(parent) = p.parent() {
+            std::fs::create_dir_all(parent).ok();
+        }
+        let mut f = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(p)
+            .unwrap();
+        writeln!(f, "{}", serde_json::to_string(v).unwrap()).unwrap();
+    }
+}
+
+fn machine() -> Value {
+    let out = |args: &[&str]| {
+        std::process::Command::new(args[0])
+            .args(&args[1..])
+            .output()
+            .ok()
+            .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+            .unwrap_or_default()
+    };
+    json!({
+        "cpu": out(&["sysctl", "-n", "machdep.cpu.brand_string"]),
+        "ncpu": out(&["sysctl", "-n", "hw.ncpu"]),
+        "mem_bytes": out(&["sysctl", "-n", "hw.memsize"]),
+        "os": out(&["sw_vers", "-productVersion"]),
+        "rustc": out(&["rustc", "--version"]),
+        // 1/5/15-minute load averages at the start of the run: other work on
+        // the machine shows up here and in the run-to-run spread.
+        "loadavg": out(&["sysctl", "-n", "vm.loadavg"]),
+    })
+}
+
+fn one_workload(args: &Args, wl: &str, run_index: usize) {
+    let path = args.dir.join(format!("{}-{}", args.engine, wl));
+    let _ = std::fs::remove_dir_all(&path);
+    std::fs::create_dir_all(&path).unwrap();
+    let logical_record = (20 + args.value_size) as u64;
+    let store = open_store(&args.engine, &path, args);
+
+    eprintln!(
+        "[{} {}] run {} load {} records x {} B on {} threads",
+        args.engine, wl, run_index, args.records, args.value_size, args.threads
+    );
+    let (load_d, load_h) = load(store.as_ref(), args);
+    let load_written = store.bytes_written();
+    eprintln!(
+        "[{} {}] load: {:.1}s, {:.0} ops/s, p99 {:.1} us",
+        args.engine,
+        wl,
+        load_d.as_secs_f64(),
+        ops_per_sec(args.records, load_d),
+        pct(&load_h.all, 0.99)
+    );
+
+    let settle_t = Instant::now();
+    if !args.no_settle {
+        store.settle();
+    }
+    let settle_d = settle_t.elapsed();
+    let disk_after_load = dir_bytes(&path);
+
+    let mut rec = json!({
+        "engine": args.engine,
+        "workload": wl,
+        "run": run_index,
+        "records": args.records,
+        "ops": args.ops,
+        "threads": args.threads,
+        "value_size": args.value_size,
+        "key_size": 20,
+        "seed": args.seed,
+        "settled": !args.no_settle,
+        "machine": machine(),
+        "load": {
+            "secs": load_d.as_secs_f64(),
+            "ops_per_sec": ops_per_sec(args.records, load_d),
+            "latency": hist_json(&load_h.all),
+            "bytes_written": load_written,
+            "write_amplification": load_written.map(|w| w as f64 / (args.records * logical_record) as f64),
+            "settle_secs": settle_d.as_secs_f64(),
+            "disk_bytes_after_settle": disk_after_load,
+            "space_amplification_after_settle": disk_after_load as f64 / (args.records * logical_record) as f64,
+        },
+    });
+
+    match wl {
+        "load" => {}
+        "scan1m" => {
+            // Full ordered scan of all records, three times.
+            let mut secs = Vec::new();
+            for _ in 0..3 {
+                let t = Instant::now();
+                let n = store.scan(b"user", args.records as usize);
+                assert_eq!(n as u64, args.records, "scan returned {n} rows");
+                secs.push(t.elapsed().as_secs_f64());
+            }
+            eprintln!(
+                "[{} scan1m] {} rows: {:?} s",
+                args.engine, args.records, secs
+            );
+            rec["scan"] = json!({ "rows": args.records, "secs": secs });
+        }
+        _ => {
+            let sp = spec(wl);
+            let (run_d, run_h, inserted) = run(store.as_ref(), args, sp);
+            let total_written = store.bytes_written();
+            let disk = dir_bytes(&path);
+            let logical_live = (args.records + inserted) * logical_record;
+            let logical_written = (args.records
+                + run_h.per_op[1].len()
+                + run_h.per_op[2].len()
+                + run_h.per_op[4].len())
+                * logical_record;
+            let mut per_op = serde_json::Map::new();
+            for (i, o) in OPS.iter().enumerate() {
+                if !run_h.per_op[i].is_empty() {
+                    per_op.insert(op_name(*o).into(), hist_json(&run_h.per_op[i]));
+                }
+            }
+            eprintln!(
+                "[{} {}] run: {:.1}s, {:.0} ops/s, p50 {:.1} us, p99 {:.1} us, p99.9 {:.1} us, space amp {:.2}, write amp {}",
+                args.engine,
+                wl,
+                run_d.as_secs_f64(),
+                ops_per_sec(args.ops, run_d),
+                pct(&run_h.all, 0.5),
+                pct(&run_h.all, 0.99),
+                pct(&run_h.all, 0.999),
+                disk as f64 / logical_live as f64,
+                total_written.map(|w| format!("{:.2}", w as f64 / logical_written as f64)).unwrap_or("n/a".into())
+            );
+            rec["run"] = json!({
+                "spec": format!("{sp:?}"),
+                "secs": run_d.as_secs_f64(),
+                "ops_per_sec": ops_per_sec(args.ops, run_d),
+                "latency": hist_json(&run_h.all),
+                "per_op": per_op,
+                "inserted": inserted,
+                "disk_bytes": disk,
+                "logical_live_bytes": logical_live,
+                "space_amplification": disk as f64 / logical_live as f64,
+                "bytes_written_total": total_written,
+                "logical_bytes_written_total": logical_written,
+                "write_amplification": total_written.map(|w| w as f64 / logical_written as f64),
+            });
+        }
+    }
+    rec["engine_stats"] = store.extra();
+    append_json(&args.json, &rec);
+    drop(store);
+    if !args.keep {
+        let _ = std::fs::remove_dir_all(&path);
+    }
+}
+
+fn main() {
+    let args = Args::parse();
+    let workloads: Vec<&str> = match args.workload.as_str() {
+        "all" => vec!["a", "b", "c", "d", "e", "f"],
+        w => w.split(',').collect(),
+    };
+    for r in 0..args.runs {
+        for wl in &workloads {
+            one_workload(&args, wl, r);
+        }
+    }
+}

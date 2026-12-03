@@ -1,8 +1,10 @@
 //! Crash recovery: a child process writes keys 0, 1, 2, ... as fast as it can
 //! with tiny memtables (so flushes and compactions are in flight), the parent
 //! SIGKILLs it at a random moment, reopens the directory and checks that the
-//! recovered keys are exactly a prefix 0..k with correct values. Repeated
-//! several rounds on the same directory.
+//! recovered keys are exactly a prefix 0..k with correct values, and that k
+//! is at least the count the child had acknowledged (it reports progress in
+//! a side file after every 500 puts). Repeated several rounds on the same
+//! directory.
 
 use lsm::{Db, Options};
 use std::process::{Command, Stdio};
@@ -35,10 +37,22 @@ fn crash_child() {
     let db = Db::open(&dir, opts()).unwrap();
     // Keys recovered so far form a prefix, so the count is the next key.
     let mut next = db.scan(None, None).unwrap().count() as u64;
+    let progress = std::path::Path::new(&dir).join("progress");
     loop {
         db.put(&key(next), &value(next)).unwrap();
         next += 1;
+        if next.is_multiple_of(500) {
+            // Every key below `next` has been acknowledged by put().
+            std::fs::write(&progress, next.to_string()).unwrap();
+        }
     }
+}
+
+fn read_progress(dir: &std::path::Path) -> u64 {
+    std::fs::read_to_string(dir.join("progress"))
+        .ok()
+        .and_then(|s| s.trim().parse().ok())
+        .unwrap_or(0)
 }
 
 fn verify(dir: &std::path::Path) -> u64 {
@@ -78,20 +92,26 @@ fn kill_mid_write_reopen_verify() {
             .stderr(Stdio::null())
             .spawn()
             .unwrap();
-        // Random point in the write stream, long enough for flushes.
-        let ms = 150 + (round * 97 + 31) % 400;
+        // Wait until the child has acknowledged at least 1500 more keys
+        // (so flushes are in flight), then kill it at a pseudo-random moment.
+        let deadline = std::time::Instant::now() + Duration::from_secs(60);
+        while read_progress(dir.path()) < recovered_prev + 1500 {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "round {round}: child made no progress in 60 s"
+            );
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        let ms = (round * 97 + 31) % 300;
         std::thread::sleep(Duration::from_millis(ms as u64));
+        let acked = read_progress(dir.path());
         child.kill().unwrap();
         child.wait().unwrap();
 
         let recovered = verify(dir.path());
         assert!(
-            recovered >= recovered_prev,
-            "round {round}: lost committed keys {recovered} < {recovered_prev}"
-        );
-        assert!(
-            recovered > recovered_prev,
-            "round {round}: child made no progress in {ms} ms"
+            recovered >= acked,
+            "round {round}: lost acknowledged keys: recovered {recovered} < acked {acked}"
         );
         recovered_prev = recovered;
         // Some of the data must have gone through the flush/compaction path,
@@ -107,7 +127,7 @@ fn kill_mid_write_reopen_verify() {
             })
             .count();
         total_flushes += files as u64;
-        eprintln!("round {round}: killed after {ms} ms, recovered {recovered} keys, {files} tables on disk");
+        eprintln!("round {round}: killed {ms} ms after progress check, acked >= {acked}, recovered {recovered} keys, {files} tables on disk");
     }
     assert!(
         total_flushes > 0,

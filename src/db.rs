@@ -95,6 +95,8 @@ pub struct Stats {
     pub stall_micros: AtomicU64,
     pub bloom_rejects: AtomicU64,
     pub table_reads: AtomicU64,
+    /// Number of WAL writes; writes / group_commits is the mean group size.
+    pub group_commits: AtomicU64,
 }
 
 #[derive(Clone, Debug, Serialize, Default)]
@@ -111,6 +113,7 @@ pub struct StatsSnapshot {
     pub stall_micros: u64,
     pub bloom_rejects: u64,
     pub table_reads: u64,
+    pub group_commits: u64,
     /// (wal + flush + compaction writes) / user bytes.
     pub write_amplification: f64,
     /// Per level: (file count, bytes).
@@ -150,6 +153,28 @@ struct Writer {
     last_seq: u64,
 }
 
+/// One queued write. Writers that arrive while another group is being
+/// committed park here; the group leader writes all of them with one WAL
+/// `write(2)` (group commit) and wakes them with the result.
+struct Pending {
+    kind: Kind,
+    key: Vec<u8>,
+    value: Vec<u8>,
+    done: Mutex<Option<Result<()>>>,
+    cv: Condvar,
+}
+
+fn clone_result(r: &Result<()>) -> Result<()> {
+    match r {
+        Ok(()) => Ok(()),
+        Err(Error::Io(e)) => Err(Error::Io(std::io::Error::new(e.kind(), e.to_string()))),
+        Err(Error::Corruption(s)) => Err(Error::Corruption(s.clone())),
+        Err(Error::Locked) => Err(Error::Locked),
+        Err(Error::Closed) => Err(Error::Closed),
+        Err(Error::InvalidArgument(s)) => Err(Error::InvalidArgument(s.clone())),
+    }
+}
+
 #[derive(Default)]
 struct BgState {
     shutdown: bool,
@@ -162,6 +187,8 @@ pub(crate) struct DbInner {
     pub(crate) dir: PathBuf,
     _lock: fs::File,
     writer: Mutex<Writer>,
+    /// Writers waiting to be committed by the next group leader.
+    queue: Mutex<Vec<Arc<Pending>>>,
     mem: RwLock<MemState>,
     pub(crate) versions: VersionSet,
     pub(crate) opener: Arc<TableOpener>,
@@ -256,6 +283,7 @@ impl Db {
             dir,
             _lock: lock,
             writer: Mutex::new(Writer { wal, last_seq }),
+            queue: Mutex::new(Vec::new()),
             mem: RwLock::new(MemState {
                 active: Arc::new(MemTable::new(new_log)),
                 imm: Vec::new(),
@@ -428,24 +456,72 @@ impl DbInner {
         if key.is_empty() {
             return Err(Error::InvalidArgument("empty key".into()));
         }
+        let me = Arc::new(Pending {
+            kind,
+            key: key.to_vec(),
+            value: value.to_vec(),
+            done: Mutex::new(None),
+            cv: Condvar::new(),
+        });
+        let leader = {
+            let mut q = self.queue.lock();
+            q.push(me.clone());
+            q.len() == 1
+        };
+        if !leader {
+            // Someone ahead of us will commit this write; wait for the result.
+            let mut d = me.done.lock();
+            while d.is_none() {
+                me.cv.wait(&mut d);
+            }
+            return d.take().unwrap();
+        }
+        // Leader: wait for the previous group to finish, then take everyone
+        // who queued up meanwhile and commit them together.
         let mut w = self.writer.lock();
+        let batch: Vec<Arc<Pending>> = std::mem::take(&mut *self.queue.lock());
+        let result = self.write_group(&mut w, &batch);
+        drop(w);
+        for p in &batch {
+            if !Arc::ptr_eq(p, &me) {
+                *p.done.lock() = Some(clone_result(&result));
+                p.cv.notify_one();
+            }
+        }
+        result
+    }
+
+    /// Commit a group: one WAL write, then memtable inserts in sequence
+    /// order. Caller holds the writer lock.
+    fn write_group(&self, w: &mut Writer, batch: &[Arc<Pending>]) -> Result<()> {
         self.maybe_stall()?;
-        let seq = w.last_seq + 1;
-        if seq > MAX_SEQ {
+        let base = w.last_seq;
+        let n = batch.len() as u64;
+        if base + n > MAX_SEQ {
             return Err(Error::InvalidArgument(
                 "sequence number space exhausted".into(),
             ));
         }
-        w.wal.append(seq, kind, key, value)?;
-        let ikey = make_internal_key(key, seq, kind);
+        w.wal.append_batch(batch.iter().enumerate().map(|(i, p)| {
+            (
+                base + 1 + i as u64,
+                p.kind,
+                p.key.as_slice(),
+                p.value.as_slice(),
+            )
+        }))?;
         let active = self.mem.read().active.clone();
-        active.insert(&ikey, value, seq);
-        w.last_seq = seq;
-        self.stats
-            .user_bytes
-            .fetch_add((key.len() + value.len()) as u64, AO::Relaxed);
+        let mut bytes = 0usize;
+        for (i, p) in batch.iter().enumerate() {
+            let seq = base + 1 + i as u64;
+            active.insert(&make_internal_key(&p.key, seq, p.kind), &p.value, seq);
+            bytes += p.key.len() + p.value.len();
+        }
+        w.last_seq = base + n;
+        self.stats.user_bytes.fetch_add(bytes as u64, AO::Relaxed);
+        self.stats.group_commits.fetch_add(1, AO::Relaxed);
         if active.approximate_bytes() >= self.opts.memtable_size {
-            self.rotate(&mut w)?;
+            self.rotate(w)?;
         }
         Ok(())
     }
@@ -610,6 +686,7 @@ impl DbInner {
             stall_micros: s.stall_micros.load(AO::Relaxed),
             bloom_rejects: s.bloom_rejects.load(AO::Relaxed),
             table_reads: s.table_reads.load(AO::Relaxed),
+            group_commits: s.group_commits.load(AO::Relaxed),
             write_amplification: if user == 0 {
                 0.0
             } else {

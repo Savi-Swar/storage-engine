@@ -141,3 +141,40 @@ fn check(db: &Db, n: u32) {
     }
     assert_eq!(count, expected);
 }
+
+#[test]
+fn concurrent_writers_group_commit() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = Db::open(dir.path(), Options::small_for_tests()).unwrap();
+    let threads = 8u32;
+    let per = 2000u32;
+    std::thread::scope(|s| {
+        for t in 0..threads {
+            let db = &db;
+            s.spawn(move || {
+                for i in 0..per {
+                    let (k, v) = kv(t * per + i);
+                    db.put(&k, &v).unwrap();
+                }
+            });
+        }
+    });
+    for i in 0..threads * per {
+        let (k, v) = kv(i);
+        assert_eq!(db.get(&k).unwrap(), Some(v), "key {i}");
+    }
+    let s = db.stats();
+    assert!(s.group_commits <= (threads * per) as u64, "{s:?}");
+    assert!(s.group_commits > 0);
+    eprintln!(
+        "{} writes in {} group commits",
+        threads * per,
+        s.group_commits
+    );
+    drop(db);
+    let db = Db::open(dir.path(), Options::small_for_tests()).unwrap();
+    assert_eq!(
+        db.scan(None, None).unwrap().count(),
+        (threads * per) as usize
+    );
+}

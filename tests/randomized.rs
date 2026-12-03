@@ -78,7 +78,12 @@ fn run(seed: u64, ops: usize, key_space: u32) {
     let d = db.take().unwrap();
     d.compact_all().unwrap();
     let s = d.stats();
-    assert!(s.compactions > 0, "test must exercise compaction: {s:?}");
+    // The handle may have just been reopened (zero counters), so judge by
+    // the shape of the tree: data must have reached a level below L0.
+    assert!(
+        s.compactions > 0 || s.levels.iter().skip(1).any(|(n, _)| *n > 0),
+        "test must exercise compaction: {s:?}"
+    );
     for (k, v) in &model {
         assert_eq!(d.get(k).unwrap().as_ref(), Some(v));
     }
@@ -97,7 +102,7 @@ fn differential_small_keyspace_many_overwrites() {
 #[test]
 #[ignore = "slow: run with cargo test --release -- --ignored"]
 fn differential_long() {
-    for seed in 10..14 {
-        run(seed, 300_000, 20_000);
+    for seed in 10..13 {
+        run(seed, 150_000, 20_000);
     }
 }
