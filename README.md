@@ -115,6 +115,20 @@ of what contention does to a benchmark, not as a result.
   concurrent writers, 3.5 writes per syscall at 8 threads) is in, client
   write batches are not.
 
+## Tick-stream ingest
+
+`cargo run --release --bin tickload -- --source <LOBSTER message csv> --rows 100000000 --symbols 64 --compression lz4`
+replays the exchange engine's real order-book day (269,748 NASDAQ messages
+for one symbol) for as many synthetic symbols and days as the row count
+needs, under an order-preserving time-series key (`ts/` + symbol + sign-
+flipped timestamp + sequence, 19 bytes) with a 22-byte packed value. It
+reports rows/s, bytes per row on disk after compaction, compression ratio
+against the 41-byte logical row, write amplification, one symbol's full
+range-scan time, and the load average before and after, as JSON in
+`results/tickload/`. The 100M-row and 1B-row runs wait for a quiet-machine
+slot; a 200k-row debug-build smoke gave 25.2 B/row with LZ4 (1.63x) and
+write amplification 2.2, numbers that only show the tool works.
+
 ## Snapshots and transactions
 
 Every version of a key is already stored as `key || sequence`, so MVCC is

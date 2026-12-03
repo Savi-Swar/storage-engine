@@ -25,6 +25,10 @@ path = "src/bin/rkv.rs"
 name = "jepsen"
 path = "src/bin/jepsen.rs"
 
+[[bin]]
+name = "tickload"
+path = "src/bin/tickload.rs"
+
 [dependencies]
 crc32fast = "1"
 parking_lot = "0.12"

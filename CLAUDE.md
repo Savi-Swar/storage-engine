@@ -12,6 +12,7 @@ cargo test --release -- --ignored          # slow: 2,500-seed raft sweep (~6 min
 cargo test --test cluster -- --test-threads=1   # the TCP cluster tests alone
 cargo run --release --bin rkv -- --help    # replicated KV node / client CLI
 cargo run --release --bin jepsen -- --duration 30   # real-process fault injection + linearizability check -> results/jepsen/
+cargo run --release --bin tickload -- --rows 100000000 --symbols 64 --compression lz4 --source ~/Projects/exchange-engine/data/lobster/AMZN_2012-06-21_34200000_57600000_message_10.csv   # tick ingest (slot only)
 cargo fmt --all -- --check && cargo clippy --all-targets -- -D warnings
 cargo build --release --features rocksdb-bench   # also compiles RocksDB (~5-10 min first time)
 cargo run --release --features rocksdb-bench --bin ycsb -- --help
