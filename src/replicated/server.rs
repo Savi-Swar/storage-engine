@@ -275,13 +275,32 @@ impl Server {
                 }
                 self.expire();
             } else {
-                match rx.recv_timeout(next_tick - now) {
-                    Ok(Event::Raft(m)) => {
-                        self.node.step(m);
+                let first = match rx.recv_timeout(next_tick - now) {
+                    Ok(ev) => Some(ev),
+                    Err(RecvTimeoutError::Disconnected) => break,
+                    Err(RecvTimeoutError::Timeout) => None,
+                };
+                // Drain whatever else is queued so one persist + sync below
+                // covers the whole batch instead of one fsync per message.
+                let mut shutdown = false;
+                let mut n = 0;
+                let mut next = first;
+                while let Some(ev) = next {
+                    match ev {
+                        Event::Raft(m) => {
+                            self.node.step(m);
+                        }
+                        Event::Client(req, replier) => self.handle_client(req, replier),
+                        Event::Shutdown => {
+                            shutdown = true;
+                            break;
+                        }
                     }
-                    Ok(Event::Client(req, replier)) => self.handle_client(req, replier),
-                    Ok(Event::Shutdown) | Err(RecvTimeoutError::Disconnected) => break,
-                    Err(RecvTimeoutError::Timeout) => {}
+                    n += 1;
+                    next = if n < 1024 { rx.try_recv().ok() } else { None };
+                }
+                if shutdown {
+                    break;
                 }
             }
             let mut rounds = 0;

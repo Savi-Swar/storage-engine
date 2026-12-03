@@ -230,6 +230,27 @@ fn reader_loop(stream: TcpStream, events: Sender<Event>, stop: Arc<AtomicBool>, 
                 }
             }
             Ok((TAG_REQUEST, payload)) => match Request::decode(&payload) {
+                // Fault injection is applied here, off the server loop, so a
+                // heal gets through even when that loop is buried under the
+                // backlog the fault itself created (a stalled disk at 10 ms
+                // heartbeats queues thousands of messages).
+                Some(Request {
+                    id,
+                    kind:
+                        super::command::RequestKind::Chaos {
+                            partition_from,
+                            disk_stall_ms,
+                        },
+                }) => {
+                    let body = if chaos.enabled {
+                        *chaos.partition.lock() = partition_from.into_iter().collect();
+                        chaos.disk_stall_ms.store(disk_stall_ms, Ordering::Relaxed);
+                        super::command::ResponseBody::Ok
+                    } else {
+                        super::command::ResponseBody::Error("chaos disabled".into())
+                    };
+                    writer.reply(&Response { id, body });
+                }
                 Some(r) => {
                     if events.send(Event::Client(r, writer.clone())).is_err() {
                         break;
