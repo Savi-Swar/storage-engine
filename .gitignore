@@ -1,0 +1,20 @@
+# Rust
+/target/
+**/*.rs.bk
+*.pdb
+
+# Benchmark scratch databases and raw logs (results/*.json are committed)
+/bench-data/
+/results/**/raw/
+*.log
+
+# Secrets and local config
+.env
+.env.*
+.claude/worktrees/
+.claude/settings.local.json
+
+# OS / editors
+.DS_Store
+.idea/
+.vscode/
