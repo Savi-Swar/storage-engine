@@ -1,0 +1,60 @@
+# SQL subset
+
+Status: design v1, December 2026. Implementation is Q4 (Sep to Nov).
+
+## Scope
+
+`CREATE TABLE`, `DROP TABLE`, `CREATE INDEX`, `INSERT`, `UPDATE`, `DELETE`,
+`SELECT` with projection, `WHERE` (comparison, `AND`, `OR`, `BETWEEN`,
+`IN`), `GROUP BY` with `COUNT`, `SUM`, `MIN`, `MAX`, `AVG`, `ORDER BY`,
+`LIMIT`, and inner `JOIN ... ON a.x = b.y` where one side is a primary or
+secondary key. Types: `INT` (i64), `FLOAT` (f64), `TEXT`, `BYTES`,
+`TIMESTAMP` (i64 nanoseconds), `BOOL`. No subqueries, no outer joins, no
+views, no NULL-able unique constraints in v1.
+
+## Row encoding
+
+Order-preserving key encoding so that a range scan on the engine is a range
+scan on the SQL key:
+
+- `INT`: 8 bytes big-endian with the sign bit flipped.
+- `FLOAT`: IEEE bits, sign-flipped for negatives, big-endian.
+- `TEXT`/`BYTES`: bytes with `0x00` escaped as `0x00 0xff`, terminated by
+  `0x00 0x00` (so a prefix sorts before its extensions).
+- `BOOL`: one byte.
+- Composite keys: concatenation.
+
+```
+table row:        t/<table_id:4B>/<encoded pk>           -> tuple of non-pk columns
+secondary index:  i/<index_id:4B>/<encoded cols>/<encoded pk> -> (empty)
+catalog:          c/tables/<name>, c/indexes/<name>         -> JSON descriptor
+```
+
+Tuples are length-prefixed column values with a null bitmap. Schema changes
+are versioned per table; a tuple carries its schema version so adding a
+column is a catalog write, not a rewrite (online schema change target).
+
+## Execution
+
+Hand-written recursive-descent parser to an AST; a planner that picks, in
+order: point lookup on the primary key, range on the primary key,
+secondary-index range then primary lookups, full scan. Volcano-style pull
+iterators (`Scan`, `IndexScan`, `Filter`, `Project`, `HashAggregate`,
+`Sort`, `Limit`, `IndexNestedLoopJoin`). Every statement runs in one MVCC
+transaction; `SELECT` uses a snapshot, writes use the optimistic commit.
+
+## Time-series path
+
+For the tick tables the columnar format (Q3) stores the same logical rows as
+column chunks per `(series, time bucket)` under `ts/<table>/<series>/<bucket>`
+with per-column compression (delta-of-delta timestamps, Gorilla XOR floats,
+dictionary strings). The planner routes aggregate queries over time ranges
+to the columnar path and point lookups to the row path; the target is
+within 1.5x of DuckDB on the 1B-row aggregate set.
+
+## Why a SQL subset at all
+
+Projects 2 and 3 want to ask "average spread per minute for symbol X
+yesterday" and "all documents updated since T" without writing key encodings
+by hand. The subset is sized to those two consumers plus the TPC-C-style
+benchmark; everything else is deliberately out.
