@@ -8,17 +8,17 @@
 //! (and re-applying is harmless: every operation is idempotent).
 
 use super::command::{
-    decode_kvs, encode_kvs, Command, Op, Request, RequestKind, Response, ResponseBody,
+    decode_kvs, encode_kvs, Command, Op, Request, RequestKind, Response, ResponseBody, StatusInfo,
 };
 use super::shard::shard_addr;
 use super::transport::{spawn_listener, Chaos, Event, Peers, Replier};
 use super::KvPair;
 use crate::coding::{get_varint, put_varint};
-use crate::db::{Db, Options};
+use crate::db::{Db, Options, WriteOp};
 use crate::raft::codec::{get_bytes, put_bytes};
 use crate::raft::{
-    ConfChange, ConfState, Config, EntryKind, FileStorage, NodeId, RawNode, ReadState, Role,
-    Snapshot, SnapshotMeta, Storage,
+    ConfChange, ConfChangeKind, ConfState, Config, EntryKind, FileStorage, NodeId, RawNode,
+    ReadState, Role, Snapshot, SnapshotMeta, Storage,
 };
 use crate::version::Bounds;
 use std::collections::{BTreeMap, HashMap};
@@ -38,6 +38,12 @@ const META_APPLIED: &[u8] = b"\x00\x00rkv/applied";
 const META_CHILDREN: &[u8] = b"\x00\x00rkv/children";
 /// Only ever inside a snapshot payload: the shard's bounds at that point.
 const META_BOUNDS: &[u8] = b"\x00\x00rkv/bounds";
+/// Base address of every member, as membership changes apply.
+const META_NODES: &[u8] = b"\x00\x00rkv/nodes";
+/// This shard is frozen for a merge into the given shard.
+const META_FROZEN: &[u8] = b"\x00\x00rkv/frozen";
+/// This shard is absorbing a right neighbour: `old_end | right id`.
+const META_MERGING: &[u8] = b"\x00\x00rkv/merging";
 /// Snapshot payload of a shard that was just split off: the real payload
 /// is produced from the engine when a replica actually needs it.
 const PLACEHOLDER: &[u8] = b"\x00rkv-placeholder";
@@ -48,6 +54,11 @@ pub struct ChildShard {
     pub id: u64,
     pub start: Vec<u8>,
     pub end: Vec<u8>,
+    /// The parent's members (voters and learners) when the split applied:
+    /// exactly the nodes that host the child from birth. A replica that
+    /// joins the parent later learns of the child from a snapshot but must
+    /// not host it.
+    pub members: Vec<NodeId>,
 }
 
 fn encode_children(c: &[ChildShard]) -> Vec<u8> {
@@ -56,6 +67,10 @@ fn encode_children(c: &[ChildShard]) -> Vec<u8> {
         put_varint(&mut b, ch.id);
         put_bytes(&mut b, &ch.start);
         put_bytes(&mut b, &ch.end);
+        put_varint(&mut b, ch.members.len() as u64);
+        for m in &ch.members {
+            put_varint(&mut b, *m);
+        }
     }
     b
 }
@@ -71,21 +86,112 @@ fn decode_children(b: &[u8]) -> Vec<ChildShard> {
         ) else {
             break;
         };
+        let Some(n) = get_varint(b, &mut p) else {
+            break;
+        };
+        let mut members = Vec::with_capacity(n as usize);
+        for _ in 0..n {
+            match get_varint(b, &mut p) {
+                Some(m) => members.push(m),
+                None => break,
+            }
+        }
         out.push(ChildShard {
             id,
             start: start.to_vec(),
             end: end.to_vec(),
+            members,
         });
     }
     out
 }
 
-/// Sent to the hosting node when this shard split: start a server for
-/// `shard` on `dir` (its engine and log are ready).
+fn encode_nodes(m: &BTreeMap<NodeId, String>) -> Vec<u8> {
+    let mut b = Vec::new();
+    for (id, a) in m {
+        put_varint(&mut b, *id);
+        put_bytes(&mut b, a.as_bytes());
+    }
+    b
+}
+
+fn decode_nodes(b: &[u8]) -> BTreeMap<NodeId, String> {
+    let mut out = BTreeMap::new();
+    let mut p = 0;
+    while p < b.len() {
+        let (Some(id), Some(a)) = (get_varint(b, &mut p), get_bytes(b, &mut p)) else {
+            break;
+        };
+        out.insert(id, String::from_utf8_lossy(a).into_owned());
+    }
+    out
+}
+
+/// `ready` is false between writing the marker and finishing the purge of
+/// stale rows in the absorbed range; a re-applied `MergeBegin` resumes.
+fn encode_merging(old_end: &[u8], right: u64, ready: bool) -> Vec<u8> {
+    let mut b = Vec::new();
+    put_bytes(&mut b, old_end);
+    put_varint(&mut b, right);
+    b.push(ready as u8);
+    b
+}
+
+fn decode_merging_phase(b: &[u8]) -> Option<(Vec<u8>, u64, bool)> {
+    let mut p = 0;
+    let e = get_bytes(b, &mut p)?.to_vec();
+    let right = get_varint(b, &mut p)?;
+    Some((e, right, b.get(p).is_none_or(|x| *x == 1)))
+}
+
+fn decode_merging(b: &[u8]) -> Option<(Vec<u8>, u64)> {
+    decode_merging_phase(b).map(|(e, r, _)| (e, r))
+}
+
+/// Write the founding membership into a fresh log as committed `AddVoter`
+/// entries at indices `1..=n`, term 1, identical on every founding replica
+/// (as etcd does). Without them the membership lives only in each founder's
+/// initial state, and a replica that catches up by replaying the log from
+/// index 1 (a node started with `--join`) would see only later changes and
+/// believe a wrong set of voters. Applying them on a founder is a no-op.
+fn bootstrap_log(storage: &FileStorage, conf: &ConfState) -> crate::Result<()> {
+    let mut voters = conf.voters.clone();
+    voters.sort_unstable();
+    let entries: Vec<crate::raft::Entry> = voters
+        .iter()
+        .enumerate()
+        .map(|(i, v)| crate::raft::Entry {
+            term: 1,
+            index: i as u64 + 1,
+            kind: EntryKind::ConfChange,
+            data: ConfChange {
+                kind: ConfChangeKind::AddVoter,
+                node: *v,
+            }
+            .encode(),
+        })
+        .collect();
+    let err = |e| crate::Error::Corruption(format!("raft bootstrap: {e:?}"));
+    storage.append(&entries).map_err(err)?;
+    storage
+        .set_hard_state(crate::raft::HardState {
+            term: 1,
+            vote: None,
+            commit: entries.len() as u64,
+        })
+        .map_err(err)?;
+    storage.sync().map_err(err)
+}
+
+/// What a shard server asks of the node hosting it.
 #[derive(Clone, Debug)]
-pub struct SplitEvent {
-    pub shard: u64,
-    pub dir: PathBuf,
+pub enum NodeEvent {
+    /// A split produced `shard` in `dir` (engine and log ready): start it.
+    Child { shard: u64, dir: PathBuf },
+    /// Start an empty, non-member server for `shard` (to be added).
+    Host { shard: u64 },
+    /// This node's replica of `shard` left the group: stop and delete it.
+    Retired { shard: u64 },
 }
 
 pub struct ServerConfig {
@@ -116,8 +222,12 @@ pub struct ServerConfig {
     /// Directory that holds `shard-<id>` subdirectories. `None` disables
     /// splitting.
     pub shard_root: Option<PathBuf>,
-    /// Where to announce shards split off from this one.
-    pub on_split: Option<Sender<SplitEvent>>,
+    /// Where to announce shards split off from this one, and other
+    /// requests to the hosting node.
+    pub on_split: Option<Sender<NodeEvent>>,
+    /// A fresh log starts with no members: this replica waits to be added
+    /// to an existing group instead of forming one from `peers`.
+    pub join: bool,
 }
 
 impl ServerConfig {
@@ -144,6 +254,7 @@ impl ServerConfig {
             bases: peers,
             shard_root: None,
             on_split: None,
+            join: false,
         }
     }
 }
@@ -245,8 +356,14 @@ pub struct Server {
     shard: u64,
     bases: BTreeMap<NodeId, String>,
     shard_root: Option<PathBuf>,
-    on_split: Option<Sender<SplitEvent>>,
+    on_split: Option<Sender<NodeEvent>>,
     children: Vec<ChildShard>,
+    /// Merging into this shard id; writes are refused meanwhile.
+    frozen: Option<u64>,
+    /// Absorbing the right neighbour: (old end, right shard id).
+    merging: Option<(Vec<u8>, u64)>,
+    /// Removed from the group; answers nothing but `Status`.
+    retired: bool,
 }
 
 impl Server {
@@ -265,12 +382,36 @@ impl Server {
             .get(META_APPLIED)?
             .map(|v| u64::from_le_bytes(v[..8].try_into().unwrap()))
             .unwrap_or(0);
+        // Membership addresses learnt from conf changes override the
+        // static start-up list.
+        let bases = match db.get(META_NODES)? {
+            Some(v) => decode_nodes(&v),
+            None => cfg.bases.clone(),
+        };
+        let peer_addrs: BTreeMap<NodeId, String> = match db.get(META_NODES)? {
+            Some(_) => bases
+                .iter()
+                .filter_map(|(id, b)| shard_addr(b, cfg.shard).map(|a| (*id, a)))
+                .collect(),
+            None => cfg.peers.clone(),
+        };
+        let frozen = db
+            .get(META_FROZEN)?
+            .map(|v| u64::from_le_bytes(v[..8].try_into().unwrap()));
+        let merging = db.get(META_MERGING)?.and_then(|v| decode_merging(&v));
         let conf = ConfState {
-            voters: cfg.peers.keys().copied().collect(),
+            voters: if cfg.join {
+                vec![]
+            } else {
+                cfg.peers.keys().copied().collect()
+            },
             learners: vec![],
         };
-        let storage = FileStorage::open(&cfg.dir.join("raft"), conf, cfg.sync)
+        let storage = FileStorage::open(&cfg.dir.join("raft"), conf.clone(), cfg.sync)
             .map_err(|e| crate::Error::Corruption(format!("raft log: {e:?}")))?;
+        if !conf.voters.is_empty() && storage.last_index() == 0 && storage.first_index() == 1 {
+            bootstrap_log(&storage, &conf)?;
+        }
         let mut rcfg = Config::new(cfg.id);
         rcfg.election_tick = cfg.election_tick;
         rcfg.heartbeat_tick = cfg.heartbeat_tick;
@@ -308,7 +449,7 @@ impl Server {
             chaos.clone(),
             cfg.shard,
         );
-        let peers = Peers::new(cfg.id, &cfg.peers, stop.clone(), chaos.clone(), cfg.shard);
+        let peers = Peers::new(cfg.id, &peer_addrs, stop.clone(), chaos.clone(), cfg.shard);
         let status = Arc::new(Status::default());
         status.applied.store(applied, Ordering::Relaxed);
 
@@ -331,10 +472,13 @@ impl Server {
             was_leader: false,
             chaos,
             shard: cfg.shard,
-            bases: cfg.bases,
+            bases,
             shard_root: cfg.shard_root,
             on_split: cfg.on_split,
             children,
+            frozen,
+            merging,
+            retired: false,
         };
         // Children that exist on disk but whose server never started (a
         // crash between the split and the hosting node noticing).
@@ -434,6 +578,167 @@ impl Server {
         let bad_key = |k: &[u8]| k.is_empty() || k.starts_with(&META_PREFIX[..2]);
         let bounds = self.db().bounds();
         let reject = |body: ResponseBody| replier.reply(&Response { id, body });
+        // Requests answered locally, whatever the role.
+        match &req.kind {
+            RequestKind::Status => {
+                reject(ResponseBody::Status(Box::new(self.status_info())));
+                return;
+            }
+            // Clients rotate to another replica on NotLeader(None).
+            _ if self.retired => {
+                reject(ResponseBody::NotLeader(None));
+                return;
+            }
+            RequestKind::Describe => {
+                reject(ResponseBody::WrongShard {
+                    shard: self.shard,
+                    start: bounds.start.clone(),
+                    end: bounds.end.clone(),
+                    addrs: self.shard_addrs(self.shard),
+                });
+                return;
+            }
+            RequestKind::HostShard { shard } => {
+                let body = match &self.on_split {
+                    Some(tx) => {
+                        let _ = tx.send(NodeEvent::Host { shard: *shard });
+                        ResponseBody::Ok
+                    }
+                    None => ResponseBody::Error("sharding disabled on this node".into()),
+                };
+                reject(body);
+                return;
+            }
+            RequestKind::Retire => {
+                // A live group's leader is never a legitimate target: moves
+                // transfer leadership off the source first, and a merged
+                // shard is frozen. Guards against a stale admin map.
+                if self.frozen.is_none() && self.is_member() && self.node.is_leader() {
+                    reject(ResponseBody::Error(
+                        "refusing to retire the leader of a live group".into(),
+                    ));
+                    return;
+                }
+                self.retire();
+                reject(ResponseBody::Ok);
+                return;
+            }
+            RequestKind::TransferLeader { to } => {
+                if !self.node.is_leader() {
+                    reject(ResponseBody::NotLeader(self.leader_hint()));
+                } else {
+                    self.node.transfer_leader(*to);
+                    reject(ResponseBody::Ok);
+                }
+                return;
+            }
+            RequestKind::ConfChange { kind, node, addr } => {
+                if !self.node.is_leader() {
+                    reject(ResponseBody::NotLeader(self.leader_hint()));
+                    return;
+                }
+                if self.node.has_pending_conf() {
+                    reject(ResponseBody::Error("membership change in progress".into()));
+                    return;
+                }
+                let kind = match kind {
+                    0 => ConfChangeKind::AddVoter,
+                    1 => ConfChangeKind::AddLearner,
+                    2 => ConfChangeKind::RemoveNode,
+                    _ => {
+                        reject(ResponseBody::Error("bad conf change kind".into()));
+                        return;
+                    }
+                };
+                if kind != ConfChangeKind::RemoveNode && addr.is_empty() {
+                    reject(ResponseBody::Error(
+                        "adding a node needs its address".into(),
+                    ));
+                    return;
+                }
+                let req_id = self.next_req;
+                self.next_req += 1;
+                let mut ctx = Vec::new();
+                put_varint(&mut ctx, self.id);
+                put_varint(&mut ctx, req_id);
+                put_bytes(&mut ctx, addr.as_bytes());
+                let cc = ConfChange { kind, node: *node };
+                if !self.node.propose_conf_change_with_context(cc, ctx) {
+                    reject(ResponseBody::NotLeader(self.leader_hint()));
+                    return;
+                }
+                let deadline = self.ticks + self.request_timeout_ticks;
+                self.writes.insert(
+                    req_id,
+                    PendingWrite {
+                        replier,
+                        client_id: id,
+                        deadline,
+                    },
+                );
+                return;
+            }
+            _ => {}
+        }
+        // A frozen shard serves reads but no writes; writers retry and, once
+        // the merge is done, are sent to the shard that absorbed it.
+        // Writes are validated against the leader's state only: a lagging
+        // follower must redirect, not reject (it may not have applied the
+        // MergeBegin an Ingest depends on, or the split a Split follows).
+        let is_write = matches!(
+            req.kind,
+            RequestKind::Put { .. }
+                | RequestKind::Delete { .. }
+                | RequestKind::Split { .. }
+                | RequestKind::Freeze { .. }
+                | RequestKind::MergeBegin { .. }
+                | RequestKind::Ingest { .. }
+                | RequestKind::MergeEnd { .. }
+        );
+        if is_write && !self.node.is_leader() {
+            replier.reply(&Response {
+                id,
+                body: ResponseBody::NotLeader(self.leader_hint()),
+            });
+            return;
+        }
+        // A frozen shard serves nothing but the admin's export: once the
+        // left neighbour starts serving the range, a read here could be
+        // stale, and a write here would be lost.
+        if let Some(into) = self.frozen {
+            if matches!(
+                req.kind,
+                RequestKind::Put { .. }
+                    | RequestKind::Delete { .. }
+                    | RequestKind::Split { .. }
+                    | RequestKind::Get { .. }
+                    | RequestKind::Scan { .. }
+            ) {
+                reject(ResponseBody::Frozen { into });
+                return;
+            }
+        } else if matches!(req.kind, RequestKind::Export { .. }) {
+            reject(ResponseBody::Error("export needs a frozen shard".into()));
+            return;
+        }
+        // While absorbing a neighbour, its range is not ready yet.
+        if let Some((old_end, _)) = &self.merging {
+            let in_merge = |k: &[u8]| k >= old_end.as_slice();
+            let touches = match &req.kind {
+                RequestKind::Put { key, .. }
+                | RequestKind::Delete { key }
+                | RequestKind::Get { key } => in_merge(key),
+                RequestKind::Scan { end, .. } => {
+                    end.is_empty() || end.as_slice() > old_end.as_slice()
+                }
+                RequestKind::Split { .. } => true,
+                _ => false,
+            };
+            if touches {
+                reject(ResponseBody::Timeout);
+                return;
+            }
+        }
         match &req.kind {
             RequestKind::Put { key, .. }
             | RequestKind::Delete { key }
@@ -447,7 +752,7 @@ impl Server {
                     return;
                 }
             }
-            RequestKind::Scan { start, end, .. } => {
+            RequestKind::Scan { start, end, .. } | RequestKind::Export { start, end, .. } => {
                 if !bounds.contains(start) {
                     reject(self.wrong_shard(start, &bounds));
                     return;
@@ -481,18 +786,75 @@ impl Server {
                     return;
                 }
             }
-            RequestKind::Chaos { .. } => {}
-        }
-        let is_write = matches!(
-            req.kind,
-            RequestKind::Put { .. } | RequestKind::Delete { .. } | RequestKind::Split { .. }
-        );
-        if is_write && !self.node.is_leader() {
-            replier.reply(&Response {
-                id,
-                body: ResponseBody::NotLeader(self.leader_hint()),
-            });
-            return;
+            RequestKind::Freeze { into } => {
+                if *into == self.shard {
+                    reject(ResponseBody::Error(
+                        "cannot merge a shard into itself".into(),
+                    ));
+                    return;
+                }
+                if self.merging.is_some() {
+                    reject(ResponseBody::Error("shard is absorbing a neighbour".into()));
+                    return;
+                }
+            }
+            RequestKind::MergeBegin { right, end } => {
+                if self.frozen.is_some() {
+                    reject(ResponseBody::Error("shard is frozen".into()));
+                    return;
+                }
+                if bounds.end.is_empty() {
+                    reject(ResponseBody::Error("shard has no right neighbour".into()));
+                    return;
+                }
+                let already = self.merging.as_ref().is_some_and(|(_, r)| r == right);
+                if !already && !(end.is_empty() || end.as_slice() > bounds.end.as_slice()) {
+                    reject(ResponseBody::Error(
+                        "merge end must lie past this shard".into(),
+                    ));
+                    return;
+                }
+                if let Some((_, r)) = &self.merging {
+                    if r != right {
+                        reject(ResponseBody::Error("another merge is in progress".into()));
+                        return;
+                    }
+                }
+            }
+            RequestKind::Ingest { kvs } => {
+                let Some((old_end, _)) = &self.merging else {
+                    reject(ResponseBody::Error("no merge in progress".into()));
+                    return;
+                };
+                if kvs.iter().any(|(k, _)| {
+                    bad_key(k) || k.as_slice() < old_end.as_slice() || !bounds.contains(k)
+                }) {
+                    reject(ResponseBody::Error(
+                        "ingest key outside the merged range".into(),
+                    ));
+                    return;
+                }
+            }
+            RequestKind::MergeEnd { right } => {
+                let ok = match &self.merging {
+                    Some((_, r)) => r == right,
+                    // Already finished: idempotent.
+                    None => true,
+                };
+                if !ok {
+                    reject(ResponseBody::Error(
+                        "a different merge is in progress".into(),
+                    ));
+                    return;
+                }
+            }
+            RequestKind::Chaos { .. }
+            | RequestKind::Status
+            | RequestKind::Describe
+            | RequestKind::HostShard { .. }
+            | RequestKind::Retire
+            | RequestKind::TransferLeader { .. }
+            | RequestKind::ConfChange { .. } => {}
         }
         if !is_write && self.node.soft_state().leader.is_none() {
             replier.reply(&Response {
@@ -509,6 +871,13 @@ impl Server {
                 RequestKind::Put { key, value } => vec![Op::Put { key, value }],
                 RequestKind::Delete { key } => vec![Op::Delete { key }],
                 RequestKind::Split { at, new_shard } => vec![Op::Split { at, new_shard }],
+                RequestKind::Freeze { into } => vec![Op::Freeze { into }],
+                RequestKind::MergeBegin { right, end } => vec![Op::MergeBegin { right, end }],
+                RequestKind::Ingest { kvs } => kvs
+                    .into_iter()
+                    .map(|(key, value)| Op::Put { key, value })
+                    .collect(),
+                RequestKind::MergeEnd { right } => vec![Op::MergeEnd { right }],
                 _ => unreachable!(),
             };
             let cmd = Command {
@@ -559,6 +928,209 @@ impl Server {
             .collect()
     }
 
+    fn status_info(&self) -> StatusInfo {
+        let cs = self.node.conf_state();
+        let b = self.db.as_ref().map(|d| d.bounds()).unwrap_or_default();
+        let progress = if self.node.is_leader() {
+            cs.voters
+                .iter()
+                .chain(cs.learners.iter())
+                .filter_map(|n| self.node.progress(*n).map(|(m, _)| (*n, m)))
+                .collect()
+        } else {
+            Vec::new()
+        };
+        let (approx_bytes, split_key) = match self.db.as_ref() {
+            Some(d) => (
+                d.approximate_size(),
+                d.approximate_split_key().ok().flatten().unwrap_or_default(),
+            ),
+            None => (0, Vec::new()),
+        };
+        StatusInfo {
+            shard: self.shard,
+            id: self.id,
+            term: self.node.term(),
+            leader: self.node.soft_state().leader.unwrap_or(0),
+            is_leader: self.node.is_leader(),
+            applied: self.applied,
+            commit: self.node.committed_index(),
+            voters: cs.voters,
+            learners: cs.learners,
+            progress,
+            start: b.start,
+            end: b.end,
+            approx_bytes,
+            split_key,
+            frozen: self.frozen.is_some(),
+            merging: self.merging.is_some(),
+        }
+    }
+
+    fn retire(&mut self) {
+        if self.retired {
+            return;
+        }
+        self.retired = true;
+        for (_, w) in self.writes.drain() {
+            w.replier.reply(&Response {
+                id: w.client_id,
+                body: ResponseBody::Error("replica retired".into()),
+            });
+        }
+        if let Some(tx) = &self.on_split {
+            let _ = tx.send(NodeEvent::Retired { shard: self.shard });
+        }
+    }
+
+    fn persist_nodes(&self) {
+        if let Err(e) = self.db().put(META_NODES, &encode_nodes(&self.bases)) {
+            eprintln!("rkv-{}: persist members: {e}", self.id);
+        }
+    }
+
+    /// Apply a membership change; `ctx` is `proposer | req id | address`.
+    fn apply_membership(&mut self, cc: ConfChange, ctx: &[u8]) {
+        let mut p = 0;
+        let proposer = get_varint(ctx, &mut p).unwrap_or(0);
+        let req_id = get_varint(ctx, &mut p).unwrap_or(0);
+        let addr = get_bytes(ctx, &mut p)
+            .map(|a| String::from_utf8_lossy(a).into_owned())
+            .unwrap_or_default();
+        self.node.apply_conf_change(cc);
+        match cc.kind {
+            ConfChangeKind::AddVoter | ConfChangeKind::AddLearner => {
+                if !addr.is_empty() {
+                    self.bases.insert(cc.node, addr.clone());
+                    if let Some(a) = shard_addr(&addr, self.shard) {
+                        self.peers.set(cc.node, &a);
+                    }
+                }
+            }
+            ConfChangeKind::RemoveNode => {
+                self.bases.remove(&cc.node);
+                if cc.node != self.id {
+                    self.peers.remove(cc.node);
+                }
+            }
+        }
+        self.persist_nodes();
+        if proposer == self.id {
+            if let Some(w) = self.writes.remove(&req_id) {
+                w.replier.reply(&Response {
+                    id: w.client_id,
+                    body: ResponseBody::Ok,
+                });
+            }
+        }
+        if cc.kind == ConfChangeKind::RemoveNode && cc.node == self.id {
+            self.retire();
+        }
+    }
+
+    fn apply_freeze(&mut self, into: u64) -> crate::Result<()> {
+        self.frozen = Some(into);
+        self.db().put(META_FROZEN, &into.to_le_bytes())
+    }
+
+    fn apply_merge_begin(&mut self, right: u64, end: &[u8]) -> crate::Result<()> {
+        let marker = self
+            .db()
+            .get(META_MERGING)?
+            .and_then(|v| decode_merging_phase(&v));
+        let old_end = match marker {
+            Some((old_end, r, true)) if r == right => {
+                self.merging = Some((old_end, right));
+                return Ok(());
+            }
+            // A crash between the marker and the end of the purge.
+            Some((old_end, r, false)) if r == right => old_end,
+            Some(_) => {
+                return Err(crate::Error::InvalidArgument(
+                    "another merge is in progress".into(),
+                ))
+            }
+            None => {
+                let b = self.db().bounds();
+                if b.end.is_empty() || (!end.is_empty() && end <= b.end.as_slice()) {
+                    // Finished earlier: MergeEnd already cleared the marker.
+                    return Ok(());
+                }
+                let old_end = b.end.clone();
+                self.db()
+                    .put(META_MERGING, &encode_merging(&old_end, right, false))?;
+                old_end
+            }
+        };
+        let b = self.db().bounds();
+        if b.end != end {
+            self.db().set_bounds(Bounds {
+                start: b.start,
+                end: end.to_vec(),
+            })?;
+        }
+        // The split left this shard's tables holding the absorbed range as
+        // it was at split time; widening the bounds just made those rows
+        // visible again. Delete them before the right shard's rows arrive,
+        // or anything the right shard deleted since the split comes back.
+        self.purge_range(&old_end, end)?;
+        self.db()
+            .put(META_MERGING, &encode_merging(&old_end, right, true))?;
+        self.merging = Some((old_end, right));
+        Ok(())
+    }
+
+    /// Delete every visible key in `[start, end)` (empty end: unbounded).
+    /// Deterministic across replicas: they all hold the same logical data.
+    fn purge_range(&self, start: &[u8], end: &[u8]) -> crate::Result<()> {
+        const CHUNK: usize = 10_000;
+        let end_opt = if end.is_empty() { None } else { Some(end) };
+        let mut cursor = start.to_vec();
+        loop {
+            let mut keys = Vec::new();
+            for kv in self.db().scan(Some(&cursor), end_opt)? {
+                let (k, _) = kv?;
+                if k.starts_with(&META_PREFIX[..2]) {
+                    continue;
+                }
+                keys.push(k);
+                if keys.len() == CHUNK {
+                    break;
+                }
+            }
+            let n = keys.len();
+            if let Some(last) = keys.last() {
+                cursor = last.clone();
+                cursor.push(0);
+            }
+            if n > 0 {
+                self.db()
+                    .write_batch(keys.into_iter().map(WriteOp::Delete).collect())?;
+            }
+            if n < CHUNK {
+                return Ok(());
+            }
+        }
+    }
+
+    fn apply_merge_end(&mut self, right: u64) -> crate::Result<()> {
+        if self.merging.as_ref().is_some_and(|(_, r)| *r == right) {
+            self.merging = None;
+            self.db().delete(META_MERGING)?;
+        }
+        if self.children.iter().any(|c| c.id == right) {
+            self.children.retain(|c| c.id != right);
+            self.db()
+                .put(META_CHILDREN, &encode_children(&self.children))?;
+        }
+        Ok(())
+    }
+
+    fn is_member(&self) -> bool {
+        let cs = self.node.conf_state();
+        cs.voters.contains(&self.id) || cs.learners.contains(&self.id)
+    }
+
     /// `key` is outside `bounds`: name the shard that owns it if a split
     /// from here produced it, else describe this shard so the client can
     /// correct its map.
@@ -595,7 +1167,7 @@ impl Server {
     fn announce_child(&self, shard: u64) {
         if let (Some(tx), Some(dir)) = (&self.on_split, self.child_dir(shard)) {
             if dir.exists() {
-                let _ = tx.send(SplitEvent { shard, dir });
+                let _ = tx.send(NodeEvent::Child { shard, dir });
             }
         }
     }
@@ -627,6 +1199,29 @@ impl Server {
             .find(|c| c.id == new_shard)
             .map(|c| c.end.clone())
             .unwrap_or_else(|| bounds.end.clone());
+        let members = {
+            let cs = self.node.conf_state();
+            let mut m = cs.voters;
+            m.extend(cs.learners);
+            m.sort_unstable();
+            m
+        };
+        if !self.is_member() {
+            // Replaying history before this replica joined: it is not a
+            // member of the child group, so keep only its own half.
+            if bounds.contains(at) && at != bounds.start.as_slice() {
+                self.db().set_bounds(Bounds {
+                    start: bounds.start.clone(),
+                    end: at.to_vec(),
+                })?;
+            }
+            return self.remember_child(ChildShard {
+                id: new_shard,
+                start: at.to_vec(),
+                end: child_end,
+                members,
+            });
+        }
         if bounds.contains(at) && at != bounds.start.as_slice() {
             // Not split yet (a half-built child from a crash is discarded).
             let _ = std::fs::remove_dir_all(&tmp);
@@ -662,6 +1257,7 @@ impl Server {
             id: new_shard,
             start: at.to_vec(),
             end: child_end,
+            members,
         })?;
         self.announce_child(new_shard);
         Ok(())
@@ -792,14 +1388,56 @@ impl Server {
                 match e.kind {
                     EntryKind::Normal if !e.data.is_empty() => {
                         if let Some(cmd) = Command::decode(&e.data) {
+                            // A write proposed before a freeze can land in
+                            // the log after it. It must not apply, or the
+                            // merge copy (taken after the freeze) could
+                            // miss an acknowledged write. Deterministic:
+                            // every replica has the same `frozen` here.
+                            let refused = self.frozen.is_some()
+                                && cmd.ops.iter().any(|o| {
+                                    matches!(
+                                        o,
+                                        Op::Put { .. } | Op::Delete { .. } | Op::Split { .. }
+                                    )
+                                });
+                            if refused {
+                                if cmd.proposer == self.id {
+                                    if let Some(w) = self.writes.remove(&cmd.req_id) {
+                                        w.replier.reply(&Response {
+                                            id: w.client_id,
+                                            body: ResponseBody::Frozen {
+                                                into: self.frozen.unwrap_or_default(),
+                                            },
+                                        });
+                                    }
+                                }
+                                last = e.index;
+                                continue;
+                            }
                             for op in &cmd.ops {
                                 let r = match op {
                                     Op::Put { key, value } => self.db().put(key, value),
                                     Op::Delete { key } => self.db().delete(key),
                                     Op::Split { at, new_shard } => self.apply_split(at, *new_shard),
+                                    Op::Freeze { into } => self.apply_freeze(*into),
+                                    Op::MergeBegin { right, end } => {
+                                        self.apply_merge_begin(*right, end)
+                                    }
+                                    Op::MergeEnd { right } => self.apply_merge_end(*right),
                                 };
                                 if let Err(err) = r {
-                                    eprintln!("rkv-{}: apply: {err}", self.id);
+                                    let what = match op {
+                                        Op::Put { .. } => "put",
+                                        Op::Delete { .. } => "delete",
+                                        Op::Split { .. } => "split",
+                                        Op::Freeze { .. } => "freeze",
+                                        Op::MergeBegin { .. } => "merge-begin",
+                                        Op::MergeEnd { .. } => "merge-end",
+                                    };
+                                    eprintln!(
+                                        "rkv-{} shard {}: apply {what}: {err}",
+                                        self.id, self.shard
+                                    );
                                 }
                             }
                             if cmd.proposer == self.id {
@@ -813,8 +1451,8 @@ impl Server {
                         }
                     }
                     EntryKind::ConfChange => {
-                        if let Some(cc) = ConfChange::decode(&e.data) {
-                            self.node.apply_conf_change(cc);
+                        if let Some((cc, ctx)) = ConfChange::decode_with_context(&e.data) {
+                            self.apply_membership(cc, ctx);
                         }
                     }
                     _ => {}
@@ -853,11 +1491,18 @@ impl Server {
         for k in ready {
             let r = self.reads.remove(&k).unwrap();
             let body = match &r.request.kind {
+                // Admitted before the freeze applied: refuse like new ones.
+                RequestKind::Get { .. } | RequestKind::Scan { .. } if self.frozen.is_some() => {
+                    ResponseBody::Frozen {
+                        into: self.frozen.unwrap_or_default(),
+                    }
+                }
                 RequestKind::Get { key } => match self.db().get(key) {
                     Ok(v) => ResponseBody::Value(v),
                     Err(e) => ResponseBody::Error(e.to_string()),
                 },
-                RequestKind::Scan { start, end, limit } => {
+                RequestKind::Scan { start, end, limit }
+                | RequestKind::Export { start, end, limit } => {
                     let end_opt = if end.is_empty() {
                         None
                     } else {
@@ -942,6 +1587,13 @@ impl Server {
         if !self.children.is_empty() {
             out.push((META_CHILDREN.to_vec(), encode_children(&self.children)));
         }
+        out.push((META_NODES.to_vec(), encode_nodes(&self.bases)));
+        if let Some(into) = self.frozen {
+            out.push((META_FROZEN.to_vec(), into.to_le_bytes().to_vec()));
+        }
+        if let Some((old_end, right)) = &self.merging {
+            out.push((META_MERGING.to_vec(), encode_merging(old_end, *right, true)));
+        }
         for kv in self.db().scan(None, None)? {
             let (k, v) = kv?;
             if k.starts_with(&META_PREFIX[..2]) {
@@ -995,9 +1647,30 @@ impl Server {
         self.db = Some(db);
         self.applied = index;
         self.status.applied.store(index, Ordering::Relaxed);
+        self.frozen = None;
+        self.merging = None;
+        for (k, v) in &kvs {
+            if k == META_NODES {
+                self.bases = decode_nodes(v);
+                for (id, b) in self.bases.clone() {
+                    if let Some(a) = shard_addr(&b, self.shard) {
+                        self.peers.set(id, &a);
+                    }
+                }
+            } else if k == META_FROZEN && v.len() == 8 {
+                self.frozen = Some(u64::from_le_bytes(v[..8].try_into().unwrap()));
+            } else if k == META_MERGING {
+                self.merging = decode_merging(v);
+            }
+        }
         // Splits this replica never applied: create each child empty, with
         // a fresh log, so the child's leader sends it a snapshot.
         for c in &children {
+            // Empty: recorded before members were (always hosted then).
+            if !c.members.is_empty() && !c.members.contains(&self.id) {
+                // Split before this replica joined: other nodes host it.
+                continue;
+            }
             if let Some(dir) = self.child_dir(c.id) {
                 if !dir.exists() {
                     if let Err(e) = self.bootstrap_empty_child(c, &dir) {

@@ -1,0 +1,386 @@
+//! Membership changes over the wire, the placement driver and shard merge,
+//! on real nodes over localhost TCP:
+//!
+//! - a fourth node joins empty, the driver moves replicas onto it (learner,
+//!   catch-up, promote, leader transfer, remove, retire) until counts are
+//!   balanced, the moved replicas serve reads from their own engines, and
+//!   everything survives a full restart;
+//! - shards split by size at the leader's middle key;
+//! - a shard merges into its left neighbour while a writer keeps writing
+//!   to both, and no acknowledged write is lost; a client whose map still
+//!   has the merged shard finds the range again.
+
+use lsm::replicated::transport::{read_frame, write_frame, TAG_REQUEST, TAG_RESPONSE};
+use lsm::replicated::{
+    Admin, Client, Request, RequestKind, Response, ResponseBody, ShardMap, ShardedClient,
+};
+use std::collections::{BTreeMap, HashMap};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+mod common;
+use common::{free_bases, Cluster};
+
+fn key(i: usize) -> Vec<u8> {
+    format!("k{i:04}").into_bytes()
+}
+
+fn big(i: usize) -> Vec<u8> {
+    format!("{i:0>200}").into_bytes()
+}
+
+fn client(map: &ShardMap) -> ShardedClient {
+    let mut c = ShardedClient::new(map.clone());
+    c.timeout = Duration::from_secs(20);
+    c
+}
+
+#[test]
+fn join_split_by_size_rebalance_and_restart() {
+    let all = free_bases(4, 6);
+    let first3: BTreeMap<u64, String> = all
+        .iter()
+        .filter(|(id, _)| **id <= 3)
+        .map(|(k, v)| (*k, v.clone()))
+        .collect();
+    let mut cl = Cluster::new(10_000);
+    for id in 1..=3 {
+        cl.start_node(id, first3.clone(), false);
+    }
+    let mut admin = Admin::new(ShardMap::single(first3.clone()));
+    let original_map = admin.map.clone();
+    let mut c = client(&admin.map);
+    for i in 0..400 {
+        c.put(&key(i), &big(i)).unwrap();
+    }
+
+    // Split by size: one shard over the threshold, split at its middle key.
+    let (_, s) = admin.leader(0).unwrap();
+    assert!(s.approx_bytes > 50_000, "{} bytes", s.approx_bytes);
+    assert!(!s.split_key.is_empty());
+    let splits = admin.split_large(s.approx_bytes / 2).unwrap();
+    assert_eq!(splits, vec![(0, 1)]);
+    let at = admin.map.get(1).unwrap().start.clone();
+    assert!(
+        at > key(50) && at < key(350),
+        "split key {:?}",
+        String::from_utf8_lossy(&at)
+    );
+    // And one more by key, for three shards.
+    let third = admin.split(&key(380)).unwrap();
+    assert_eq!(third, 2);
+    for id in 1..=3 {
+        cl.wait_shards(id, &[0, 1, 2]);
+    }
+
+    // Node 4 joins empty and knows the others.
+    cl.start_node(4, all.clone(), true);
+    admin.add_node(4, &all[&4]);
+    assert_eq!(admin.map.replica_counts()[&4], 0);
+    let moves = admin.rebalance().unwrap();
+    assert_eq!(moves.len(), 2, "{moves:?}");
+    let counts = admin.map.replica_counts();
+    let (lo, hi) = (
+        counts.values().min().unwrap(),
+        counts.values().max().unwrap(),
+    );
+    assert!(hi - lo <= 1, "{counts:?}");
+    for m in &moves {
+        assert_eq!(m.to, 4);
+        let want: Vec<u64> = admin
+            .map
+            .shards
+            .iter()
+            .filter(|s| s.replicas.contains(&m.from))
+            .map(|s| s.id)
+            .collect();
+        // Shard 0's port stays open as an empty replica on every node.
+        let mut want = want;
+        if !want.contains(&0) {
+            want.insert(0, 0);
+        }
+        cl.wait_shards(m.from, &want);
+        let st = admin.status(4, m.shard).unwrap();
+        assert!(
+            st.voters.contains(&4) && !st.voters.contains(&m.from),
+            "{st:?}"
+        );
+        assert_eq!(st.voters.len(), 3);
+    }
+
+    // All data reachable; node 4 serves reads of the shards it now holds.
+    let mut c = client(&admin.map);
+    for i in 0..400 {
+        assert_eq!(c.get(&key(i)).unwrap(), Some(big(i)), "key {i}");
+    }
+    for m in &moves {
+        let d = admin.map.get(m.shard).unwrap().clone();
+        let mut via4 = Client::new(vec![admin.map.shard_addr(4, m.shard).unwrap()]);
+        via4.timeout = Duration::from_secs(10);
+        let kvs = via4
+            .scan(
+                &d.start,
+                if d.end.is_empty() { None } else { Some(&d.end) },
+                1000,
+            )
+            .unwrap();
+        assert!(!kvs.is_empty(), "node 4 has no rows for shard {}", m.shard);
+    }
+    for i in 400..450 {
+        c.put(&key(i), &big(i)).unwrap();
+    }
+    // A client still holding the original one-shard, three-node map.
+    let mut stale = client(&original_map);
+    for i in (0..450).step_by(37) {
+        assert_eq!(stale.get(&key(i)).unwrap(), Some(big(i)), "stale key {i}");
+    }
+
+    // Full restart: every node reopens exactly its replicas.
+    for id in 1..=4 {
+        cl.stop(id);
+    }
+    for id in 1..=4 {
+        cl.restart(id);
+    }
+    for id in 1..=4 {
+        let mut want: Vec<u64> = admin
+            .map
+            .shards
+            .iter()
+            .filter(|s| s.replicas.contains(&id))
+            .map(|s| s.id)
+            .collect();
+        if !want.contains(&0) {
+            want.insert(0, 0);
+        }
+        assert_eq!(cl.shards_of(id), want, "node {id} after restart");
+    }
+    let mut c = client(&admin.map);
+    let all_rows = c.scan(b"", None, 10_000).unwrap();
+    assert_eq!(all_rows.len(), 450);
+    for (i, (k, v)) in all_rows.iter().enumerate() {
+        assert_eq!((k, v), (&key(i), &big(i)));
+    }
+
+    // Automatic mode: with a huge merge threshold one round folds one
+    // adjacent pair (whose replica sets differ after the moves) together.
+    let before = admin.map.shards.len();
+    let report = admin.tick(u64::MAX, u64::MAX / 2).unwrap();
+    assert!(report.splits.is_empty(), "{report:?}");
+    assert_eq!(report.merges.len(), 1, "{report:?}");
+    assert_eq!(admin.map.shards.len(), before - 1);
+    let mut c = client(&admin.map);
+    let all_rows = c.scan(b"", None, 10_000).unwrap();
+    assert_eq!(all_rows.len(), 450);
+    for i in (0..450).step_by(13) {
+        assert_eq!(
+            c.get(&key(i)).unwrap(),
+            Some(big(i)),
+            "after merge, key {i}"
+        );
+    }
+}
+
+#[test]
+fn merge_while_writing_loses_no_acknowledged_write() {
+    let nodes = free_bases(3, 6);
+    let mut cl = Cluster::new(10_000);
+    for id in 1..=3 {
+        cl.start_node(id, nodes.clone(), false);
+    }
+    let mut admin = Admin::new(ShardMap::single(nodes.clone()));
+    let mut c = client(&admin.map);
+    for i in 0..300 {
+        c.put(&key(i), b"0").unwrap();
+    }
+    assert_eq!(admin.split(&key(150)).unwrap(), 1);
+    for id in 1..=3 {
+        cl.wait_shards(id, &[0, 1]);
+    }
+    let two_shard_map = admin.map.clone();
+
+    // A follower redirects admin writes rather than judging them against
+    // its own, possibly lagging, state (it rejected Ingest with "no merge
+    // in progress" before the leader check moved ahead of validation).
+    let (leader, _) = admin.leader(0).unwrap();
+    let follower = *[1u64, 2, 3].iter().find(|n| **n != leader).unwrap();
+    let mut s = std::net::TcpStream::connect(admin.map.shard_addr(follower, 0).unwrap()).unwrap();
+    for (rid, kind) in [
+        (
+            1,
+            RequestKind::Ingest {
+                kvs: vec![(key(200), b"x".to_vec())],
+            },
+        ),
+        (2, RequestKind::MergeEnd { right: 1 }),
+    ] {
+        write_frame(&mut s, TAG_REQUEST, &Request { id: rid, kind }.encode()).unwrap();
+        let (tag, payload) = read_frame(&mut s).unwrap();
+        assert_eq!(tag, TAG_RESPONSE);
+        let r = Response::decode(&payload).unwrap();
+        assert!(
+            matches!(r.body, ResponseBody::NotLeader(Some(_))),
+            "follower answered {:?}",
+            r.body
+        );
+    }
+
+    // A writer on the two-shard map: per key, increasing values; it records
+    // what was acknowledged and what was attempted without an answer.
+    let stop = Arc::new(AtomicBool::new(false));
+    let issued = Arc::new(AtomicU64::new(0));
+    let writer = {
+        let stop = stop.clone();
+        let issued = issued.clone();
+        let map = two_shard_map.clone();
+        std::thread::spawn(move || {
+            let mut w = ShardedClient::new(map);
+            w.timeout = Duration::from_secs(3);
+            let mut acked: HashMap<usize, u64> = HashMap::new();
+            let mut unacked: HashMap<usize, Vec<u64>> = HashMap::new();
+            let mut n = 0u64;
+            while !stop.load(Ordering::Relaxed) {
+                n += 1;
+                issued.store(n, Ordering::Relaxed);
+                let i = (n as usize * 7) % 300;
+                match w.put(&key(i), n.to_string().as_bytes()) {
+                    Ok(()) => {
+                        acked.insert(i, n);
+                    }
+                    Err(_) => unacked.entry(i).or_default().push(n),
+                }
+            }
+            (acked, unacked, n)
+        })
+    };
+    // Progress-based, not time-based: the writer must be well under way
+    // before the merge and keep going after it, however slow fsync is.
+    let wait_for = |n: u64| {
+        let deadline = Instant::now() + Duration::from_secs(30);
+        while issued.load(Ordering::Relaxed) < n {
+            assert!(Instant::now() < deadline, "writer stalled below {n}");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    };
+    wait_for(20);
+    let t = Instant::now();
+    let merged = admin.merge(0).unwrap();
+    let merge_ms = t.elapsed().as_millis();
+    assert_eq!(merged, 1);
+    assert_eq!(admin.map.shards.len(), 1);
+    let during = issued.load(Ordering::Relaxed);
+    wait_for(during + 20);
+    stop.store(true, Ordering::Relaxed);
+    let (acked, unacked, total) = writer.join().unwrap();
+    assert!(total >= 40, "writer barely ran: {total}");
+    eprintln!(
+        "merge took {merge_ms} ms; writer issued {total} writes, {} keys acked",
+        acked.len()
+    );
+
+    for id in 1..=3 {
+        cl.wait_shards(id, &[0]);
+    }
+    let check = |c: &mut ShardedClient| {
+        for i in 0..300 {
+            let got: u64 = String::from_utf8(c.get(&key(i)).unwrap().unwrap())
+                .unwrap()
+                .parse()
+                .unwrap();
+            let last_ack = acked.get(&i).copied().unwrap_or(0);
+            // Either the last acknowledged value, or a later attempt whose
+            // answer was lost; never older than an acknowledged write.
+            let later_attempt = unacked
+                .get(&i)
+                .is_some_and(|v| v.contains(&got) && got > last_ack);
+            assert!(
+                got == last_ack || later_attempt,
+                "key {i}: read {got}, last acked {last_ack}"
+            );
+        }
+    };
+    let mut c = client(&admin.map);
+    check(&mut c);
+    // The two-shard map still routes the right half to the retired shard;
+    // the client finds the left neighbour that absorbed it.
+    let mut stale = client(&two_shard_map);
+    check(&mut stale);
+    assert_eq!(stale.map().shards.len(), 1);
+    let st = admin.status(1, 0).unwrap();
+    assert!(st.end.is_empty() && !st.merging && !st.frozen, "{st:?}");
+
+    for id in 1..=3 {
+        cl.stop(id);
+    }
+    for id in 1..=3 {
+        cl.restart(id);
+        assert_eq!(cl.shards_of(id), vec![0]);
+    }
+    let mut c = client(&admin.map);
+    check(&mut c);
+    assert_eq!(c.scan(b"", None, 1000).unwrap().len(), 300);
+}
+
+#[test]
+fn merge_does_not_resurrect_rows_deleted_after_the_split() {
+    // The left shard still holds the right half's pre-split rows in its
+    // hard-linked tables; widening its bounds must not make them visible.
+    let nodes = free_bases(3, 6);
+    let mut cl = Cluster::new(10_000);
+    // Keep the split's hard-linked tables as they are until the merge.
+    cl.db_options.disable_auto_compaction = true;
+    for id in 1..=3 {
+        cl.start_node(id, nodes.clone(), false);
+    }
+    let mut admin = Admin::new(ShardMap::single(nodes.clone()));
+    let mut c = client(&admin.map);
+    for i in 0..100 {
+        c.put(&key(i), b"v").unwrap();
+    }
+    assert_eq!(admin.split(&key(50)).unwrap(), 1);
+    for id in 1..=3 {
+        cl.wait_shards(id, &[0, 1]);
+    }
+    let mut c = client(&admin.map);
+    for i in 60..70 {
+        c.delete(&key(i)).unwrap();
+    }
+    c.put(&key(80), b"new").unwrap();
+
+    // Retire refuses the leader of a live group (a stale map's mistake).
+    let (l0, _) = admin.leader(0).unwrap();
+    let mut direct = Client::new(vec![admin.map.shard_addr(l0, 0).unwrap()]);
+    direct.timeout = Duration::from_secs(5);
+    assert!(matches!(
+        direct.call(RequestKind::Retire),
+        Err(lsm::replicated::ClientError::Rejected(_))
+    ));
+
+    // Freeze by hand, as if an admin died right after step 1: the right
+    // shard refuses reads too, and a re-run merge resumes from there.
+    let stale_admin_map = admin.map.clone();
+    let mut right = Client::new(admin.map.shard_addrs(admin.map.get(1).unwrap()));
+    right.timeout = Duration::from_secs(5);
+    assert_eq!(
+        right.call(RequestKind::Freeze { into: 0 }).unwrap(),
+        ResponseBody::Ok
+    );
+    assert_eq!(
+        right.call(RequestKind::Get { key: key(80) }).unwrap(),
+        ResponseBody::Frozen { into: 0 }
+    );
+    admin.merge(0).unwrap();
+    // An admin holding the pre-merge map sees the merge already done.
+    let mut stale_admin = Admin::new(stale_admin_map);
+    assert_eq!(stale_admin.merge(0).unwrap(), 1);
+    assert_eq!(stale_admin.map.shards.len(), 1);
+    let mut c = client(&admin.map);
+    for i in 60..70 {
+        assert_eq!(c.get(&key(i)).unwrap(), None, "deleted key {i} came back");
+    }
+    assert_eq!(c.get(&key(80)).unwrap(), Some(b"new".to_vec()));
+    assert_eq!(c.scan(b"", None, 1000).unwrap().len(), 90);
+    // A retired id is never handed out again.
+    assert_eq!(admin.map.next_shard_id(), 2);
+}

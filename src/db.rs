@@ -45,6 +45,9 @@ pub struct Options {
     /// check on reads and writes and are kept by compaction on both sides
     /// of a split. The replicated server uses it for its own markers.
     pub bounds_exempt_prefix: Option<Vec<u8>>,
+    /// Never compact in the background (`compact_all` still does). For
+    /// tests that need data to stay where a split left it.
+    pub disable_auto_compaction: bool,
 }
 
 impl Default for Options {
@@ -66,6 +69,7 @@ impl Default for Options {
             max_open_files: 1000,
             sync: SyncPolicy::Never,
             bounds_exempt_prefix: None,
+            disable_auto_compaction: false,
         }
     }
 }
@@ -469,6 +473,53 @@ impl Db {
         Ok(())
     }
 
+    /// Bytes of live SSTables plus memtables. Right after a split both
+    /// halves count the shared hard-linked files in full; bounded
+    /// compaction brings each down to its own share.
+    pub fn approximate_size(&self) -> u64 {
+        let v = self.inner.versions.current();
+        let tables: u64 = v.levels.iter().flatten().map(|f| f.meta.size).sum();
+        let m = self.inner.mem.read();
+        let mem = m.active.approximate_bytes()
+            + m.imm.iter().map(|t| t.approximate_bytes()).sum::<usize>();
+        tables + mem as u64
+    }
+
+    /// A user key near the middle of this instance's data, strictly inside
+    /// its bounds, or `None` if there is too little data to split. Uses the
+    /// median of the SSTables' smallest keys (no data read); with no
+    /// tables yet it scans up to 100k keys of the memtable and takes the
+    /// middle one.
+    pub fn approximate_split_key(&self) -> Result<Option<Vec<u8>>> {
+        let b = self.bounds();
+        let ok = |k: &[u8]| b.contains(k) && k != b.start.as_slice();
+        let v = self.inner.versions.current();
+        let mut keys: Vec<Vec<u8>> = v
+            .levels
+            .iter()
+            .flatten()
+            .map(|f| f.meta.smallest_user().to_vec())
+            .filter(|k| ok(k) && !self.inner.bounds_exempt(k))
+            .collect();
+        if keys.len() >= 2 {
+            keys.sort();
+            return Ok(Some(keys[keys.len() / 2].clone()));
+        }
+        let mut scanned = Vec::new();
+        for kv in self.scan(None, None)?.take(100_000) {
+            let (k, _) = kv?;
+            if self.inner.bounds_exempt(&k) {
+                continue;
+            }
+            scanned.push(k);
+        }
+        if scanned.len() < 2 {
+            return Ok(None);
+        }
+        let mid = scanned.swap_remove(scanned.len() / 2);
+        Ok(if ok(&mid) { Some(mid) } else { None })
+    }
+
     /// Narrow (or set) this instance's bounds without splitting: used when
     /// a replica rebuilds its engine from a snapshot that carries bounds.
     pub fn set_bounds(&self, bounds: Bounds) -> Result<()> {
@@ -513,6 +564,12 @@ impl Db {
     /// Flush, then wait until no compaction is pending or running.
     pub fn compact_all(&self) -> Result<()> {
         self.flush()?;
+        if self.inner.opts.disable_auto_compaction {
+            while self.inner.pick_compaction().is_some() {
+                self.inner.compact_once()?;
+            }
+            return Ok(());
+        }
         let mut bg = self.inner.bg.lock();
         loop {
             self.inner.check_bg_error(&bg)?;
@@ -994,7 +1051,10 @@ impl DbInner {
                     if bg.shutdown {
                         return;
                     }
-                    if bg.error.is_none() && self.needs_compaction() {
+                    if bg.error.is_none()
+                        && !self.opts.disable_auto_compaction
+                        && self.needs_compaction()
+                    {
                         break;
                     }
                     self.bg_cv.wait(&mut bg);

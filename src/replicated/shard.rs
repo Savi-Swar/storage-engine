@@ -36,6 +36,11 @@ pub struct ShardMap {
     pub nodes: BTreeMap<NodeId, String>,
     /// Sorted by `start`, non-overlapping, covering the key space.
     pub shards: Vec<ShardDesc>,
+    /// Ids below this were handed out once and are never reused, so that
+    /// a stale admin or client can never mistake a new shard for a merged
+    /// one (or send a retired shard's requests to it).
+    #[serde(default)]
+    pub next_id: u64,
 }
 
 impl ShardMap {
@@ -51,6 +56,7 @@ impl ShardMap {
                 end: vec![],
                 replicas,
             }],
+            next_id: 1,
         }
     }
 
@@ -77,7 +83,16 @@ impl ShardMap {
     }
 
     pub fn next_shard_id(&self) -> u64 {
-        self.shards.iter().map(|s| s.id + 1).max().unwrap_or(1)
+        self.shards
+            .iter()
+            .map(|s| s.id + 1)
+            .max()
+            .unwrap_or(1)
+            .max(self.next_id)
+    }
+
+    fn saw_id(&mut self, id: u64) {
+        self.next_id = self.next_id.max(id + 1);
     }
 
     /// Address of node `n`'s replica of shard `shard`.
@@ -112,24 +127,73 @@ impl ShardMap {
         };
         parent.end = at.to_vec();
         self.shards.insert(i + 1, child);
+        self.saw_id(new_shard);
         self.epoch += 1;
+    }
+
+    /// `right` (the shard starting at `left`'s end) was merged into `left`.
+    pub fn apply_merge(&mut self, left: u64, right: u64) {
+        let Some(r) = self.get(right).cloned() else {
+            return;
+        };
+        if let Some(l) = self.shards.iter_mut().find(|s| s.id == left) {
+            if l.end == r.start {
+                l.end = r.end;
+                self.shards.retain(|s| s.id != right);
+                self.saw_id(right);
+                self.epoch += 1;
+            }
+        }
+    }
+
+    /// Record that `shard`'s replica moved from node `from` to node `to`.
+    pub fn move_replica(&mut self, shard: u64, from: NodeId, to: NodeId) {
+        if let Some(s) = self.shards.iter_mut().find(|s| s.id == shard) {
+            s.replicas.retain(|n| *n != from);
+            if !s.replicas.contains(&to) {
+                s.replicas.push(to);
+                s.replicas.sort_unstable();
+            }
+            self.epoch += 1;
+        }
+    }
+
+    /// Replicas per node, every known node included.
+    pub fn replica_counts(&self) -> BTreeMap<NodeId, usize> {
+        let mut c: BTreeMap<NodeId, usize> = self.nodes.keys().map(|n| (*n, 0)).collect();
+        for s in &self.shards {
+            for n in &s.replicas {
+                *c.entry(*n).or_default() += 1;
+            }
+        }
+        c
     }
 
     /// Replace or insert a descriptor learned from a `WrongShard` reply,
     /// trimming any shard it overlaps.
     pub fn learn(&mut self, d: ShardDesc) {
+        self.saw_id(d.id);
         self.shards.retain(|s| s.id != d.id);
+        let mut drop = Vec::new();
         for s in &mut self.shards {
             // Overlap on the right of s: cut s.
             if s.start < d.start && (s.end.is_empty() || s.end > d.start) {
                 s.end = d.start.clone();
             }
-            // Overlap on the left of s: cut s from the left.
-            if !d.end.is_empty() && s.start >= d.start && s.start < d.end {
-                s.start = d.end.clone();
+            // Overlap on the left of s: cut s from the left, or drop it when
+            // d covers it entirely (d open-ended, or s ends inside d).
+            if s.start >= d.start && (d.end.is_empty() || s.start < d.end) {
+                if d.end.is_empty() || (!s.end.is_empty() && s.end <= d.end) {
+                    drop.push(s.id);
+                } else {
+                    s.start = d.end.clone();
+                }
             }
         }
-        self.shards.retain(|s| s.end.is_empty() || s.start < s.end);
+        for id in &drop {
+            self.saw_id(*id);
+        }
+        self.shards.retain(|s| !drop.contains(&s.id));
         self.shards.push(d);
         self.shards.sort_by(|a, b| a.start.cmp(&b.start));
         self.epoch += 1;
@@ -206,5 +270,44 @@ mod tests {
         });
         assert_eq!(m.shards.len(), 3);
         assert_eq!(m.shards[1].end, b"t".to_vec());
+    }
+
+    #[test]
+    fn learn_drops_shards_a_merge_absorbed() {
+        let mut m = ShardMap::single(nodes());
+        m.apply_split(0, b"g", 1);
+        m.apply_split(1, b"p", 2);
+        // Shard 0 absorbed 1 (bounded merge): 1 disappears, 2 stays.
+        m.learn(ShardDesc {
+            id: 0,
+            start: vec![],
+            end: b"p".to_vec(),
+            replicas: vec![1, 2, 3],
+        });
+        assert_eq!(
+            m.shards.iter().map(|s| s.id).collect::<Vec<_>>(),
+            vec![0, 2]
+        );
+        // Shard 0 absorbed 2 as well (open-ended): only 0 is left.
+        m.learn(ShardDesc {
+            id: 0,
+            start: vec![],
+            end: vec![],
+            replicas: vec![1, 2, 3],
+        });
+        assert_eq!(m.shards.len(), 1);
+        assert_eq!(m.locate(b"zzz").unwrap().id, 0);
+        // A partial overlap still trims rather than drops.
+        let mut m = ShardMap::single(nodes());
+        m.apply_split(0, b"g", 1);
+        m.learn(ShardDesc {
+            id: 0,
+            start: vec![],
+            end: b"k".to_vec(),
+            replicas: vec![1, 2, 3],
+        });
+        assert_eq!(m.locate(b"h").unwrap().id, 0);
+        assert_eq!(m.locate(b"x").unwrap().id, 1);
+        assert_eq!(m.get(1).unwrap().start, b"k".to_vec());
     }
 }

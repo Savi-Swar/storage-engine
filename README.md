@@ -29,7 +29,7 @@ replicated, sharded, transactional database. Full design in
 | Raft replication (Mar to May item, pulled forward) | 3 and 5 nodes | 3-node TCP cluster, failover 65 ms, 2,500-seed simulation clean | implemented |
 | MVCC snapshots + SI transactions (Jun to Aug item, pulled forward) | zero anomalies at SI | snapshots, atomic batches, optimistic SI and serializable modes, 10 tests incl. write skew and phantoms | single shard implemented |
 | SQL subset (Sep to Nov item, pulled forward) | DDL, DML, SELECT with WHERE/GROUP BY/ORDER BY/LIMIT/JOIN, indexes | all of it on the row path, every statement one MVCC transaction; 1,500-step randomized differential test vs an in-memory model | row path done; columnar path and performance not measured |
-| Range sharding (Mar to May item) | split and merge under load | online split through the shard's Raft log, no data copied; stale clients redirected; cross-shard scans; replica down for the split rebuilt from snapshots | split done; merge and rebalancing not built |
+| Range sharding (Mar to May item) | split and merge under load | online split through the shard's Raft log, no data copied; stale clients redirected; cross-shard scans; membership change over the wire; node join, replica moves and rebalance; split by size; merge under concurrent writes with 0 acknowledged writes lost | split, merge, rebalance done (3 to 4 nodes, functional); 10-node throughput target not measured |
 
 ## Results
 
@@ -238,15 +238,61 @@ cargo run --release --bin rkv -- scan --map shards.json --limit 10   # ordered a
 `tests/sharded.rs` runs three nodes through two splits under writes, a
 client that keeps a stale map, scans that cross shard boundaries, a full
 restart with all shards reopened, and a replica that was down for the
-split and rebuilds the child shard from the leaders' snapshots. Details
-and deviations from the design (no meta group yet, admin-assigned ids,
-address convention) are in `docs/sharding.md`.
+split and rebuilds the child shard from the leaders' snapshots.
 
-Known limits of this layer: snapshots are a full key-value dump (an engine
-checkpoint with hard-linked SSTables is the Mar to May item), membership
-is static at start-up (the conf-change path exists in the core and is
-exercised only by unit tests), splits are admin-initiated (no size
-trigger), and shard merge and rebalancing are not built.
+Membership and placement run from outside the cluster, through `Admin`
+and the matching `rkv` commands:
+
+```bash
+cargo run --release --bin rkv -- server --id 4 --dir /tmp/rkv4 --join --peer 1=127.0.0.1:7100 --peer 2=127.0.0.1:7200 --peer 3=127.0.0.1:7300 --peer 4=127.0.0.1:7400
+cargo run --release --bin rkv -- add-node --map shards.json 4=127.0.0.1:7400
+cargo run --release --bin rkv -- rebalance --map shards.json      # learner -> catch up -> voter -> leader off source -> remove -> retire
+cargo run --release --bin rkv -- split-large --map shards.json --max-bytes 67108864
+cargo run --release --bin rkv -- merge --map shards.json 0        # fold shard 0's right neighbour into it
+cargo run --release --bin rkv -- status --map shards.json
+cargo run --release --bin rkv -- rebalance --map shards.json --watch 10   # automatic: split, merge, rebalance every 10 s
+```
+
+`tests/rebalance.rs` covers two scenarios:
+- **Join and rebalance.** Four nodes; split by size and by key into three
+  shards; node 4 joins empty and `rebalance` moves two replicas onto it.
+  Then node 4 serves scans, a client still holding the original one-shard
+  map reads everything, a full restart reopens exactly the right replicas,
+  and one automatic round merges two shards whose replica sets differ.
+- **Merge under writes.** Two shards merge while a writer keeps writing
+  across both halves. Every acknowledged write is read back afterwards.
+  The merge takes about 170 to 190 ms for 300 keys on this machine
+  (functional numbers, not a benchmark).
+- **Merge edge cases.**
+  - Rows deleted in the right shard after the split stay deleted. The
+    left shard purges the stale hard-linked copy of the range before
+    absorbing it; with background compaction off, the test fails without
+    the purge.
+  - A frozen shard refuses reads as well as writes.
+  - A merge interrupted after the freeze resumes.
+  - An admin holding the pre-merge map recognises the merge as done.
+  - `Retire` refuses a live leader.
+  - Shard ids are never reused.
+
+`scripts/rkv-smoke.sh` runs the same flow as real processes through the
+CLI in CI, and checks that every replica of a shard agrees on its voters.
+That check found a membership bug the in-process tests missed.
+
+Deviations from the design are listed in `docs/sharding.md`:
+- no meta group yet; the admin assigns shard ids;
+- the address convention;
+- merge copies rows through the left shard's log instead of hard-linking
+  files, because after a rebalance the two groups no longer share a
+  replica set.
+
+Known limits of this layer:
+- Snapshots are a full key-value dump. An engine checkpoint with
+  hard-linked SSTables is still to do.
+- The placement driver is a client-side tool, not a task inside a meta
+  group.
+- A move or merge interrupted halfway is finished by running it again,
+  not automatically.
+- Nothing here has been measured at the 10-node, 5M writes/s target.
 
 ## How to run
 
@@ -267,8 +313,9 @@ scripts/bench.sh 3 1000000 1000000 8    # full A-F x {lsm, rocksdb} x 3 runs -> 
 
 ## Limits
 
-Single process per node, no transactions, no range sharding yet, no
-compression tuning; the benchmark pass above is noisy for the reason given.
+Single process per node; transactions are single-shard (no cross-shard
+2PC yet); no compression tuning; the benchmark pass above is noisy for the
+reason given.
 See DESIGN.md sections 10 and 11 and the design notes in `docs/`.
 
 ## License

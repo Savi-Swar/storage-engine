@@ -173,7 +173,8 @@ impl Client {
         }
     }
 
-    fn call(&mut self, kind: RequestKind) -> Result<ResponseBody, ClientError> {
+    /// Send `kind`, following leader hints and retrying until the timeout.
+    pub fn call(&mut self, kind: RequestKind) -> Result<ResponseBody, ClientError> {
         let deadline = Instant::now() + self.timeout;
         let mut last = String::from("no attempt");
         let mut backoff = Duration::from_millis(10);
@@ -213,6 +214,49 @@ impl Client {
             }
         }
         Err(ClientError::Unavailable(last))
+    }
+}
+
+/// Deadline for re-routing loops. A change in the shard map is progress:
+/// it pushes the deadline out (a bounded number of times), because learning
+/// that a shard was merged away can itself cost a full per-shard timeout.
+struct Settle {
+    deadline: Instant,
+    timeout: Duration,
+    epoch: u64,
+    extensions: u32,
+    backoff: Duration,
+}
+
+impl Settle {
+    fn new(timeout: Duration, epoch: u64) -> Settle {
+        Settle {
+            deadline: Instant::now() + timeout,
+            timeout,
+            epoch,
+            extensions: 0,
+            backoff: Duration::from_millis(2),
+        }
+    }
+
+    /// Sleep before retrying a shard that said "not now" (frozen, merging,
+    /// or no answer in time), so writers do not spin on it.
+    fn pause(&mut self) {
+        std::thread::sleep(self.backoff);
+        self.backoff = (self.backoff * 2).min(Duration::from_millis(100));
+    }
+
+    fn check(&mut self, epoch: u64) -> Result<(), ClientError> {
+        let now = Instant::now();
+        if epoch != self.epoch && self.extensions < 8 {
+            self.epoch = epoch;
+            self.extensions += 1;
+            self.deadline = self.deadline.max(now + self.timeout);
+        }
+        if now > self.deadline {
+            return Err(ClientError::Unavailable("shard map did not settle".into()));
+        }
+        Ok(())
     }
 }
 
@@ -265,15 +309,74 @@ impl ShardedClient {
         self.clients.insert(shard, c);
     }
 
+    /// The shard owning `shard`'s range was merged away (its replicas no
+    /// longer answer): ask the left neighbour, which absorbed it, for its
+    /// descriptor. Returns whether the map changed.
+    fn refresh_from_left(&mut self, shard: u64) -> bool {
+        let Some(d) = self.map.get(shard).cloned() else {
+            return false;
+        };
+        if d.start.is_empty() {
+            return false;
+        }
+        let Some(left) = self.map.shards.iter().find(|s| s.end == d.start).cloned() else {
+            return false;
+        };
+        let addrs = self.map.shard_addrs(&left);
+        if addrs.is_empty() {
+            return false;
+        }
+        let mut c = Client::new(addrs);
+        c.timeout = Duration::from_secs(2);
+        if let Ok(ResponseBody::WrongShard {
+            shard: id,
+            start,
+            end,
+            addrs,
+        }) = c.call(RequestKind::Describe)
+        {
+            if id == left.id && (end.is_empty() || end > d.start) {
+                self.learn(id, start, end, addrs);
+                return true;
+            }
+        }
+        false
+    }
+
+    /// One request to `shard`; if its replicas are gone, try to learn who
+    /// absorbed the range and report `Timeout` so the caller re-routes.
+    fn call_shard(&mut self, shard: u64, kind: RequestKind) -> Result<ResponseBody, ClientError> {
+        match self.client_for(shard).call(kind) {
+            // Merged (or being merged) into its left neighbour: learn the
+            // neighbour's range if it already covers ours, then re-route.
+            Ok(ResponseBody::Frozen { .. }) => {
+                self.refresh_from_left(shard);
+                Ok(ResponseBody::Timeout)
+            }
+            Err(ClientError::Unavailable(e)) => {
+                if self.refresh_from_left(shard) {
+                    Ok(ResponseBody::Timeout)
+                } else {
+                    Err(ClientError::Unavailable(e))
+                }
+            }
+            r => r,
+        }
+    }
+
     /// Run `kind` against the shard owning `key`, re-routing on `WrongShard`.
     fn routed(&mut self, key: &[u8], kind: RequestKind) -> Result<ResponseBody, ClientError> {
-        let deadline = Instant::now() + self.timeout;
+        let mut settle = Settle::new(self.timeout, self.map.epoch);
         loop {
             let shard =
                 self.map.locate(key).map(|d| d.id).ok_or_else(|| {
                     ClientError::Rejected("key not covered by the shard map".into())
                 })?;
-            match self.client_for(shard).call(kind.clone())? {
+            match self.call_shard(shard, kind.clone())? {
+                ResponseBody::Timeout => {
+                    settle.check(self.map.epoch)?;
+                    settle.pause();
+                }
                 ResponseBody::WrongShard {
                     shard: s,
                     start,
@@ -281,9 +384,7 @@ impl ShardedClient {
                     addrs,
                 } => {
                     self.learn(s, start, end, addrs);
-                    if Instant::now() > deadline {
-                        return Err(ClientError::Unavailable("shard map did not settle".into()));
-                    }
+                    settle.check(self.map.epoch)?;
                 }
                 body => return Ok(body),
             }
@@ -367,7 +468,7 @@ impl ShardedClient {
     ) -> Result<Vec<KvPair>, ClientError> {
         let mut out = Vec::new();
         let mut cursor = start.to_vec();
-        let deadline = Instant::now() + self.timeout;
+        let mut settle = Settle::new(self.timeout, self.map.epoch);
         loop {
             if let Some(e) = end {
                 if cursor.as_slice() >= e {
@@ -388,17 +489,25 @@ impl ShardedClient {
                 }),
             };
             let want = limit - out.len() as u64;
-            let resp = self.client_for(d.id).call(RequestKind::Scan {
-                start: cursor.clone(),
-                end: shard_end.clone().unwrap_or_default(),
-                limit: want,
-            })?;
+            let resp = self.call_shard(
+                d.id,
+                RequestKind::Scan {
+                    start: cursor.clone(),
+                    end: shard_end.clone().unwrap_or_default(),
+                    limit: want,
+                },
+            )?;
             match resp {
                 ResponseBody::Kvs(kvs) => {
                     out.extend(kvs);
                     if out.len() as u64 >= limit {
                         break;
                     }
+                }
+                ResponseBody::Timeout => {
+                    settle.check(self.map.epoch)?;
+                    settle.pause();
+                    continue;
                 }
                 ResponseBody::WrongShard {
                     shard,
@@ -407,9 +516,7 @@ impl ShardedClient {
                     addrs,
                 } => {
                     self.learn(shard, start, end, addrs);
-                    if Instant::now() > deadline {
-                        return Err(ClientError::Unavailable("shard map did not settle".into()));
-                    }
+                    settle.check(self.map.epoch)?;
                     continue;
                 }
                 other => return Err(ClientError::Rejected(format!("{other:?}"))),

@@ -39,3 +39,5 @@ jobs:
       # Real-process fault injection smoke: 3 rkv nodes, kill/pause/
       # partition/stall, linearizability check of the history.
       - run: cargo run --release --bin jepsen -- --duration 12 --clients 2 --keys 3 --seed 1 --out /tmp/jepsen
+      # Real-process admin CLI: join, rebalance, membership agreement, merge.
+      - run: scripts/rkv-smoke.sh target/release/rkv

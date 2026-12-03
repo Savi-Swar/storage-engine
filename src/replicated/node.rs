@@ -1,10 +1,13 @@
 //! A node hosts one [`Server`] per shard it replicates. Shard `s` of node
 //! `n` listens on `base_port(n) + s`, stores under `<dir>/shard-<s>`, and
 //! when it applies a `Split` the node starts a server for the new shard.
-//! On start the node reopens every `shard-*` directory it finds (a fresh
-//! node starts shard 0 over the whole key space).
+//! On start the node reopens every `shard-*` directory it finds. A fresh
+//! node either forms shard 0 over the whole key space with the other
+//! configured nodes, or (`join`) starts shard 0 empty and waits to be
+//! added. Admin requests make it host an empty replica of any shard (so a
+//! leader can add it as a learner) and retire a replica that was removed.
 
-use super::server::{Server, ServerConfig, ServerHandle, SplitEvent, Status};
+use super::server::{NodeEvent, Server, ServerConfig, ServerHandle, Status};
 use super::shard::shard_addr;
 use crate::db::Options;
 use crate::raft::NodeId;
@@ -31,6 +34,8 @@ pub struct NodeConfig {
     pub chaos: bool,
     pub db_options: Options,
     pub request_timeout_ticks: u64,
+    /// Join an existing cluster instead of forming one (fresh nodes only).
+    pub join: bool,
 }
 
 impl NodeConfig {
@@ -47,6 +52,7 @@ impl NodeConfig {
             chaos: false,
             db_options: Options::default(),
             request_timeout_ticks: 500,
+            join: false,
         }
     }
 }
@@ -54,7 +60,7 @@ impl NodeConfig {
 pub struct Node {
     pub id: NodeId,
     shards: Arc<Mutex<BTreeMap<u64, ServerHandle>>>,
-    tx: Sender<Option<SplitEvent>>,
+    tx: Sender<Option<NodeEvent>>,
     spawner: Option<JoinHandle<()>>,
 }
 
@@ -83,15 +89,18 @@ pub fn shards_on_disk(dir: &Path) -> std::io::Result<Vec<u64>> {
 impl Node {
     pub fn start(cfg: NodeConfig) -> crate::Result<Node> {
         std::fs::create_dir_all(&cfg.dir)?;
+        clear_retired(&cfg.dir);
         let mut ids = shards_on_disk(&cfg.dir)?;
+        let mut join_first = false;
         if ids.is_empty() {
             std::fs::create_dir_all(cfg.dir.join("shard-0"))?;
             ids.push(0);
+            join_first = cfg.join;
         }
-        let (tx, rx) = mpsc::channel::<Option<SplitEvent>>();
+        let (tx, rx) = mpsc::channel::<Option<NodeEvent>>();
         let shards = Arc::new(Mutex::new(BTreeMap::new()));
         for id in ids {
-            let h = start_shard(&cfg, id, tx.clone())?;
+            let h = start_shard(&cfg, id, tx.clone(), join_first)?;
             shards.lock().insert(id, h);
         }
         let spawner = {
@@ -102,17 +111,7 @@ impl Node {
                 .name(format!("rkv-node-{}", cfg.id))
                 .spawn(move || {
                     while let Ok(Some(ev)) = rx.recv() {
-                        if shards.lock().contains_key(&ev.shard) {
-                            continue;
-                        }
-                        match start_shard(&cfg, ev.shard, tx.clone()) {
-                            Ok(h) => {
-                                shards.lock().insert(ev.shard, h);
-                            }
-                            Err(e) => {
-                                eprintln!("rkv node {}: start shard {}: {e}", cfg.id, ev.shard)
-                            }
-                        }
+                        handle_event(&cfg, &shards, &tx, ev);
                     }
                 })?
         };
@@ -158,11 +157,97 @@ impl Drop for Node {
     }
 }
 
+type Shards = Arc<Mutex<BTreeMap<u64, ServerHandle>>>;
+
+fn handle_event(cfg: &NodeConfig, shards: &Shards, tx: &Sender<Option<NodeEvent>>, ev: NodeEvent) {
+    match ev {
+        NodeEvent::Child { shard, .. } => {
+            if shards.lock().contains_key(&shard) {
+                return;
+            }
+            match start_shard(cfg, shard, tx.clone(), false) {
+                Ok(h) => {
+                    shards.lock().insert(shard, h);
+                }
+                Err(e) => eprintln!("rkv node {}: start shard {shard}: {e}", cfg.id),
+            }
+        }
+        NodeEvent::Host { shard } => {
+            if shards.lock().contains_key(&shard) {
+                return;
+            }
+            let dir = cfg.dir.join(format!("shard-{shard}"));
+            if let Err(e) = std::fs::create_dir_all(&dir) {
+                eprintln!("rkv node {}: host shard {shard}: {e}", cfg.id);
+                return;
+            }
+            match start_shard(cfg, shard, tx.clone(), true) {
+                Ok(h) => {
+                    shards.lock().insert(shard, h);
+                }
+                Err(e) => eprintln!("rkv node {}: host shard {shard}: {e}", cfg.id),
+            }
+        }
+        NodeEvent::Retired { shard } => {
+            let h = shards.lock().remove(&shard);
+            if let Some(h) = h {
+                h.stop();
+            }
+            // Rename first so a crash mid-delete never leaves a shard dir
+            // that would be reopened as a member.
+            let dir = cfg.dir.join(format!("shard-{shard}"));
+            let gone = cfg.dir.join(format!("retired-{shard}-{}", unique()));
+            if std::fs::rename(&dir, &gone).is_ok() {
+                let _ = std::fs::remove_dir_all(&gone);
+            }
+            // Shard 0's port is the node's admin address: keep an empty,
+            // non-member replica there.
+            if shard == 0 {
+                let _ = std::fs::create_dir_all(&dir);
+                match start_shard(cfg, 0, tx.clone(), true) {
+                    Ok(h) => {
+                        shards.lock().insert(0, h);
+                    }
+                    Err(e) => eprintln!("rkv node {}: restart shard 0: {e}", cfg.id),
+                }
+            }
+        }
+    }
+}
+
+fn unique() -> u128 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0)
+}
+
+/// Remove leftovers of retirements interrupted by a crash.
+fn clear_retired(dir: &Path) {
+    if let Ok(rd) = std::fs::read_dir(dir) {
+        for e in rd.flatten() {
+            if e.file_name().to_string_lossy().starts_with("retired-") {
+                let _ = std::fs::remove_dir_all(e.path());
+            }
+        }
+    }
+}
+
 fn start_shard(
     cfg: &NodeConfig,
     shard: u64,
-    tx: Sender<Option<SplitEvent>>,
+    tx: Sender<Option<NodeEvent>>,
+    join: bool,
 ) -> crate::Result<ServerHandle> {
+    // A shard other than 0 with no raft log yet is an empty child replica
+    // waiting for its leader's snapshot: it must not assume the node-wide
+    // peer list as its membership. Only shard 0 bootstraps from the list.
+    let log = cfg
+        .dir
+        .join(format!("shard-{shard}"))
+        .join("raft")
+        .join(crate::raft::file_storage::LOG_NAME);
+    let join = join || (shard != 0 && !log.exists());
     let peers: BTreeMap<NodeId, String> = cfg
         .nodes
         .iter()
@@ -183,7 +268,7 @@ fn start_shard(
             Err(e) => return Err(e.into()),
         }
     };
-    let (split_tx, split_rx) = mpsc::channel::<SplitEvent>();
+    let (split_tx, split_rx) = mpsc::channel::<NodeEvent>();
     // Forward split announcements into the node's channel.
     std::thread::spawn(move || {
         while let Ok(ev) = split_rx.recv() {
@@ -210,5 +295,6 @@ fn start_shard(
     sc.bases = cfg.nodes.clone();
     sc.shard_root = Some(cfg.dir.clone());
     sc.on_split = Some(split_tx);
+    sc.join = join;
     Server::start(sc)
 }

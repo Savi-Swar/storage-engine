@@ -73,8 +73,16 @@ impl ConfChange {
         v.extend_from_slice(&self.node.to_le_bytes());
         v
     }
+    /// Decode the 9-byte change; any trailing bytes are the owner's
+    /// context (see [`ConfChange::decode_with_context`]).
     pub fn decode(b: &[u8]) -> Option<ConfChange> {
-        if b.len() != 9 {
+        Self::decode_with_context(b).map(|(cc, _)| cc)
+    }
+
+    /// The change plus whatever the owner appended after it (the core
+    /// ignores it; the replicated server stores the node's address there).
+    pub fn decode_with_context(b: &[u8]) -> Option<(ConfChange, &[u8])> {
+        if b.len() < 9 {
             return None;
         }
         let kind = match b[0] {
@@ -83,10 +91,13 @@ impl ConfChange {
             2 => ConfChangeKind::RemoveNode,
             _ => return None,
         };
-        Some(ConfChange {
-            kind,
-            node: u64::from_le_bytes(b[1..9].try_into().unwrap()),
-        })
+        Some((
+            ConfChange {
+                kind,
+                node: u64::from_le_bytes(b[1..9].try_into().unwrap()),
+            },
+            &b[9..],
+        ))
     }
 }
 

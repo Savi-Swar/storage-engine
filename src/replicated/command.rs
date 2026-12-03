@@ -21,6 +21,21 @@ pub enum Op {
         at: Vec<u8>,
         new_shard: u64,
     },
+    /// Merge step 1, on the right shard: stop accepting writes; the shard
+    /// is being merged into `into`.
+    Freeze {
+        into: u64,
+    },
+    /// Merge step 2, on the left shard: extend bounds to `end`; requests for
+    /// the new range are redirected to `right` until `MergeEnd`.
+    MergeBegin {
+        right: u64,
+        end: Vec<u8>,
+    },
+    /// Merge step 4, on the left shard: the right shard's data is in.
+    MergeEnd {
+        right: u64,
+    },
 }
 
 /// One log entry: a batch of operations from one client request.
@@ -54,6 +69,19 @@ impl Command {
                     put_bytes(&mut b, at);
                     put_varint(&mut b, *new_shard);
                 }
+                Op::Freeze { into } => {
+                    b.push(3);
+                    put_varint(&mut b, *into);
+                }
+                Op::MergeBegin { right, end } => {
+                    b.push(4);
+                    put_varint(&mut b, *right);
+                    put_bytes(&mut b, end);
+                }
+                Op::MergeEnd { right } => {
+                    b.push(5);
+                    put_varint(&mut b, *right);
+                }
             }
         }
         b
@@ -83,6 +111,17 @@ impl Command {
                     let new_shard = get_varint(b, &mut p)?;
                     ops.push(Op::Split { at, new_shard });
                 }
+                3 => ops.push(Op::Freeze {
+                    into: get_varint(b, &mut p)?,
+                }),
+                4 => {
+                    let right = get_varint(b, &mut p)?;
+                    let end = get_bytes(b, &mut p)?.to_vec();
+                    ops.push(Op::MergeBegin { right, end });
+                }
+                5 => ops.push(Op::MergeEnd {
+                    right: get_varint(b, &mut p)?,
+                }),
                 _ => return None,
             }
         }
@@ -127,6 +166,53 @@ pub enum RequestKind {
     Split {
         at: Vec<u8>,
         new_shard: u64,
+    },
+    /// Admin: membership change through the log. `kind` is 0 add voter,
+    /// 1 add learner, 2 remove; `addr` is the node's base address.
+    ConfChange {
+        kind: u8,
+        node: u64,
+        addr: String,
+    },
+    /// Admin: this replica's view (answered locally, never redirected).
+    Status,
+    /// Admin: hand leadership to `to` (leader only).
+    TransferLeader {
+        to: u64,
+    },
+    /// Admin: ask this replica's node to start an empty, non-member server
+    /// for `shard` so it can be added as a learner.
+    HostShard {
+        shard: u64,
+    },
+    /// Admin: this replica was removed from its group; stop and delete it.
+    Retire,
+    /// Admin, merge step 1, to the right shard.
+    Freeze {
+        into: u64,
+    },
+    /// Admin, merge step 2, to the left shard.
+    MergeBegin {
+        right: u64,
+        end: Vec<u8>,
+    },
+    /// Admin, merge step 3, to the left shard: copy of the frozen right
+    /// shard's rows (keys inside the range being merged).
+    Ingest {
+        kvs: Vec<KvPair>,
+    },
+    /// Admin, merge step 4, to the left shard.
+    MergeEnd {
+        right: u64,
+    },
+    /// This shard's own descriptor, as a `WrongShard` body.
+    Describe,
+    /// Admin, merge step 3, to the frozen right shard: a linearizable scan
+    /// that only a frozen shard answers (ordinary reads get `Frozen`).
+    Export {
+        start: Vec<u8>,
+        end: Vec<u8>,
+        limit: u64,
     },
 }
 
@@ -176,6 +262,46 @@ impl Request {
                 put_bytes(&mut b, at);
                 put_varint(&mut b, *new_shard);
             }
+            RequestKind::ConfChange { kind, node, addr } => {
+                b.push(7);
+                b.push(*kind);
+                put_varint(&mut b, *node);
+                put_bytes(&mut b, addr.as_bytes());
+            }
+            RequestKind::Status => b.push(8),
+            RequestKind::TransferLeader { to } => {
+                b.push(9);
+                put_varint(&mut b, *to);
+            }
+            RequestKind::HostShard { shard } => {
+                b.push(10);
+                put_varint(&mut b, *shard);
+            }
+            RequestKind::Retire => b.push(11),
+            RequestKind::Freeze { into } => {
+                b.push(12);
+                put_varint(&mut b, *into);
+            }
+            RequestKind::MergeBegin { right, end } => {
+                b.push(13);
+                put_varint(&mut b, *right);
+                put_bytes(&mut b, end);
+            }
+            RequestKind::Ingest { kvs } => {
+                b.push(14);
+                b.extend_from_slice(&encode_kvs(kvs));
+            }
+            RequestKind::MergeEnd { right } => {
+                b.push(15);
+                put_varint(&mut b, *right);
+            }
+            RequestKind::Describe => b.push(16),
+            RequestKind::Export { start, end, limit } => {
+                b.push(17);
+                put_bytes(&mut b, start);
+                put_bytes(&mut b, end);
+                put_varint(&mut b, *limit);
+            }
         }
         b
     }
@@ -216,6 +342,44 @@ impl Request {
                 at: get_bytes(b, &mut p)?.to_vec(),
                 new_shard: get_varint(b, &mut p)?,
             },
+            7 => {
+                let kind = *b.get(p)?;
+                p += 1;
+                RequestKind::ConfChange {
+                    kind,
+                    node: get_varint(b, &mut p)?,
+                    addr: String::from_utf8(get_bytes(b, &mut p)?.to_vec()).ok()?,
+                }
+            }
+            8 => RequestKind::Status,
+            9 => RequestKind::TransferLeader {
+                to: get_varint(b, &mut p)?,
+            },
+            10 => RequestKind::HostShard {
+                shard: get_varint(b, &mut p)?,
+            },
+            11 => RequestKind::Retire,
+            12 => RequestKind::Freeze {
+                into: get_varint(b, &mut p)?,
+            },
+            13 => RequestKind::MergeBegin {
+                right: get_varint(b, &mut p)?,
+                end: get_bytes(b, &mut p)?.to_vec(),
+            },
+            14 => {
+                let kvs = decode_kvs(&b[p..])?;
+                p = b.len();
+                RequestKind::Ingest { kvs }
+            }
+            15 => RequestKind::MergeEnd {
+                right: get_varint(b, &mut p)?,
+            },
+            16 => RequestKind::Describe,
+            17 => RequestKind::Export {
+                start: get_bytes(b, &mut p)?.to_vec(),
+                end: get_bytes(b, &mut p)?.to_vec(),
+                limit: get_varint(b, &mut p)?,
+            },
             _ => return None,
         };
         if p != b.len() {
@@ -223,6 +387,31 @@ impl Request {
         }
         Some(Request { id, kind })
     }
+}
+
+/// One replica's view of its group, for admin tools.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct StatusInfo {
+    pub shard: u64,
+    pub id: u64,
+    pub term: u64,
+    /// 0 when unknown.
+    pub leader: u64,
+    pub is_leader: bool,
+    pub applied: u64,
+    pub commit: u64,
+    pub voters: Vec<u64>,
+    pub learners: Vec<u64>,
+    /// `(node, matched index)`, filled on the leader only.
+    pub progress: Vec<(u64, u64)>,
+    pub start: Vec<u8>,
+    pub end: Vec<u8>,
+    /// Live SSTable bytes in this replica's engine.
+    pub approx_bytes: u64,
+    /// A key near the middle of the data, empty if the shard is too small.
+    pub split_key: Vec<u8>,
+    pub frozen: bool,
+    pub merging: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -244,6 +433,12 @@ pub enum ResponseBody {
         start: Vec<u8>,
         end: Vec<u8>,
         addrs: Vec<String>,
+    },
+    Status(Box<StatusInfo>),
+    /// This shard is being (or has been) merged into shard `into`; ask
+    /// that shard's replicas (via the left neighbour) instead.
+    Frozen {
+        into: u64,
     },
 }
 
@@ -296,6 +491,40 @@ impl Response {
                     put_bytes(&mut b, a.as_bytes());
                 }
             }
+            ResponseBody::Status(s) => {
+                b.push(8);
+                for v in [
+                    s.shard,
+                    s.id,
+                    s.term,
+                    s.leader,
+                    s.is_leader as u64,
+                    s.applied,
+                    s.commit,
+                ] {
+                    put_varint(&mut b, v);
+                }
+                for list in [&s.voters, &s.learners] {
+                    put_varint(&mut b, list.len() as u64);
+                    for v in list {
+                        put_varint(&mut b, *v);
+                    }
+                }
+                put_varint(&mut b, s.progress.len() as u64);
+                for (n, m) in &s.progress {
+                    put_varint(&mut b, *n);
+                    put_varint(&mut b, *m);
+                }
+                put_bytes(&mut b, &s.start);
+                put_bytes(&mut b, &s.end);
+                put_varint(&mut b, s.approx_bytes);
+                put_bytes(&mut b, &s.split_key);
+                b.push(s.frozen as u8 | (s.merging as u8) << 1);
+            }
+            ResponseBody::Frozen { into } => {
+                b.push(9);
+                put_varint(&mut b, *into);
+            }
         }
         b
     }
@@ -341,6 +570,52 @@ impl Response {
                     addrs,
                 }
             }
+            8 => {
+                let mut v = [0u64; 7];
+                for x in &mut v {
+                    *x = get_varint(b, &mut p)?;
+                }
+                let mut lists = [Vec::new(), Vec::new()];
+                for l in &mut lists {
+                    let n = get_varint(b, &mut p)?;
+                    for _ in 0..n {
+                        l.push(get_varint(b, &mut p)?);
+                    }
+                }
+                let n = get_varint(b, &mut p)?;
+                let mut progress = Vec::with_capacity(n as usize);
+                for _ in 0..n {
+                    progress.push((get_varint(b, &mut p)?, get_varint(b, &mut p)?));
+                }
+                let start = get_bytes(b, &mut p)?.to_vec();
+                let end = get_bytes(b, &mut p)?.to_vec();
+                let approx_bytes = get_varint(b, &mut p)?;
+                let split_key = get_bytes(b, &mut p)?.to_vec();
+                let flags = *b.get(p)?;
+                p += 1;
+                let [voters, learners] = lists;
+                ResponseBody::Status(Box::new(StatusInfo {
+                    shard: v[0],
+                    id: v[1],
+                    term: v[2],
+                    leader: v[3],
+                    is_leader: v[4] != 0,
+                    applied: v[5],
+                    commit: v[6],
+                    voters,
+                    learners,
+                    progress,
+                    start,
+                    end,
+                    approx_bytes,
+                    split_key,
+                    frozen: flags & 1 != 0,
+                    merging: flags & 2 != 0,
+                }))
+            }
+            9 => ResponseBody::Frozen {
+                into: get_varint(b, &mut p)?,
+            },
             _ => return None,
         };
         if p != b.len() {
@@ -395,6 +670,12 @@ mod tests {
                     at: b"m".to_vec(),
                     new_shard: 9,
                 },
+                Op::Freeze { into: 1 },
+                Op::MergeBegin {
+                    right: 2,
+                    end: b"z".to_vec(),
+                },
+                Op::MergeEnd { right: 2 },
             ],
         };
         assert_eq!(Command::decode(&c.encode()), Some(c));
@@ -414,6 +695,34 @@ mod tests {
                 end: vec![],
                 limit: 10,
             },
+            RequestKind::Split {
+                at: b"m".to_vec(),
+                new_shard: 4,
+            },
+            RequestKind::ConfChange {
+                kind: 1,
+                node: 4,
+                addr: "127.0.0.1:20400".into(),
+            },
+            RequestKind::Status,
+            RequestKind::TransferLeader { to: 2 },
+            RequestKind::HostShard { shard: 3 },
+            RequestKind::Retire,
+            RequestKind::Freeze { into: 0 },
+            RequestKind::MergeBegin {
+                right: 1,
+                end: vec![],
+            },
+            RequestKind::Ingest {
+                kvs: vec![(b"a".to_vec(), b"1".to_vec()), (b"b".to_vec(), vec![])],
+            },
+            RequestKind::MergeEnd { right: 1 },
+            RequestKind::Describe,
+            RequestKind::Export {
+                start: b"m".to_vec(),
+                end: vec![],
+                limit: 500,
+            },
         ];
         for (i, kind) in reqs.into_iter().enumerate() {
             let r = Request { id: i as u64, kind };
@@ -427,6 +736,7 @@ mod tests {
             ResponseBody::NotLeader(None),
             ResponseBody::NotLeader(Some("127.0.0.1:1".into())),
             ResponseBody::Timeout,
+            ResponseBody::Frozen { into: 2 },
             ResponseBody::Error("boom".into()),
             ResponseBody::WrongShard {
                 shard: 3,
@@ -434,6 +744,24 @@ mod tests {
                 end: vec![],
                 addrs: vec!["127.0.0.1:7003".into()],
             },
+            ResponseBody::Status(Box::new(StatusInfo {
+                shard: 2,
+                id: 3,
+                term: 9,
+                leader: 1,
+                is_leader: false,
+                applied: 77,
+                commit: 78,
+                voters: vec![1, 2, 3],
+                learners: vec![4],
+                progress: vec![(1, 78), (4, 60)],
+                start: b"a".to_vec(),
+                end: vec![],
+                approx_bytes: 1 << 20,
+                split_key: b"m".to_vec(),
+                frozen: true,
+                merging: false,
+            })),
         ];
         for (i, body) in bodies.into_iter().enumerate() {
             let r = Response { id: i as u64, body };

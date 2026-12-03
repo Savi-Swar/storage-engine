@@ -27,7 +27,7 @@ use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-const LOG_NAME: &str = "raft.log";
+pub const LOG_NAME: &str = "raft.log";
 const TMP_NAME: &str = "raft.log.tmp";
 const KIND_HARD: u8 = 1;
 const KIND_ENTRIES: u8 = 2;

@@ -1,15 +1,15 @@
 # Range sharding
 
-Status: implemented through online split, December 2026. Engine
-primitive (`Bounds` in the MANIFEST, `Db::split`, bounds-aware reads,
-writes and compaction; `tests/sharding.rs`), and the replicated layer:
-`ShardMap`/`ShardDesc` (`src/replicated/shard.rs`), a multi-shard `Node`
-that hosts one server per shard (`src/replicated/node.rs`), `Split`
-through the shard's Raft log, `WrongShard` redirects, and a `ShardedClient`
-that routes by key and fans scans across shards (`tests/sharded.rs`: split
-under load, stale-client redirect chain, cross-shard scans, full restart,
-and a replica that was down for the split bootstrapping the child from a
-snapshot). Merge and rebalancing are designed below and not built.
+Status: implemented through online split, membership change, rebalancing
+and merge, December 2026. Engine primitive (`Bounds` in the MANIFEST,
+`Db::split`, bounds-aware reads, writes and compaction;
+`tests/sharding.rs`), and the replicated layer: `ShardMap`/`ShardDesc`
+(`src/replicated/shard.rs`), a multi-shard `Node` that hosts one server
+per shard (`src/replicated/node.rs`), `Split` through the shard's Raft
+log, `WrongShard` redirects, a `ShardedClient` that routes by key and fans
+scans across shards (`tests/sharded.rs`), and an `Admin` placement driver
+(`src/replicated/admin.rs`) that adds nodes, moves replicas, splits by
+size and merges neighbours (`tests/rebalance.rs`).
 
 ## What is built, and where it deviates from the design below
 
@@ -51,8 +51,127 @@ snapshot). Merge and rebalancing are designed below and not built.
   shard, so a misconfigured address cannot feed one group's log into
   another's (found the hard way when two test nodes got adjacent base
   ports).
-- Not built: split trigger by size (splits are admin-initiated), epochs on
-  data requests, merge, rebalancing, cross-shard transactions.
+- **Membership changes go over the wire.** `ConfChange{kind, node, addr}`
+  is a client request answered by the shard's leader, which refuses a
+  second change while one is uncommitted. The log entry carries the new
+  member's base address, so every replica learns how to reach it at the
+  same log position. Member addresses are persisted per shard
+  (`\x00\x00rkv/nodes`) and win over `--peer` on restart, and the
+  transport's peer table is dynamic (`Peers::set`/`remove`).
+- **Bootstrap membership is in the log.** A founding replica of shard 0
+  writes the `--peer` set into its fresh log as committed `AddVoter`
+  entries at indices 1..n, term 1. Every founder writes the same entries,
+  as etcd does. Without them, the membership lived only in each founder's
+  initial state. A node that joined and caught up by replaying the log
+  from index 1 saw only the later changes, and believed itself the only
+  voter.
+  - The rebalance test caught this first. A forced snapshot on adding a
+    node fixed that case, but not a node that was already caught up.
+  - The real-process CLI smoke caught that second case: node 4 listed in
+    the founders' `--peer` and started with `--join` reported
+    `voters [4]` while its peers reported `[2, 3, 4]`.
+  - The smoke now checks that every replica of a shard agrees on its
+    voters.
+- **Join mode.** `rkv server --join` on a fresh directory starts shard 0
+  with an empty configuration: it never campaigns and waits to be added.
+  The founders' `--peer` lists must match the `rkv init-map` node list.
+  A later node lists everyone, joins, and is added with `rkv add-node`.
+  The same rule applies to any shard other than 0 that has no Raft log
+  yet, such as an empty child replica waiting for its first snapshot.
+- **Children record their founding members.** A split records the parent
+  group's members at that log position, and only those nodes host the
+  child. A node that joins the parent later sees the child in a snapshot's
+  children list but does not create a replica of it. Before this rule, a
+  moved-in replica of shard 1 also grew a phantom replica of shard 2,
+  which configured itself with every node in the cluster. The restart
+  check in the rebalance test caught it.
+- **Placement driver outside the cluster.** `Admin` (and `rkv add-node`,
+  `status`, `move-replica`, `rebalance`, `split-large`, `merge`) runs each
+  operation as a sequence of ordinary requests. Every step is idempotent
+  or checks state first, so a crashed run is resumed by running it again.
+  A replica move:
+  1. hosts an empty replica on the destination (`HostShard`, via that
+     node's shard-0 port);
+  2. adds it as a learner;
+  3. waits until the leader's progress for it reaches the commit index;
+  4. promotes it;
+  5. transfers leadership off the source if the source leads;
+  6. removes the source;
+  7. sends it `Retire`.
+
+  A retired replica stops answering, and its node renames the directory
+  aside and deletes it. `rebalance` repeats moves from the most to the
+  least loaded node until replica counts are within one.
+  `rkv rebalance --watch N` is the automatic mode. Every N seconds it
+  splits shards over `--max-bytes`, merges one adjacent pair under
+  `--min-bytes` combined, and rebalances. It refuses a minimum above half
+  the maximum, so a merge cannot immediately re-split.
+- **Split by size.** A replica's status reports the engine's approximate
+  size (tables plus memtables) and an approximate middle key: the median
+  of the live SSTables' smallest keys, or the median of a bounded scan
+  when there are too few files. Reserved keys are excluded, so the split
+  key is always a user key.
+- **Merge copies rows; it does not hard-link.** The design below links the
+  right engine's files into the left directory. That needs both groups on
+  the same replica set and an engine-level "adopt these files" operation.
+  After a rebalance the replica sets differ, so the built protocol copies
+  through the left shard's log instead:
+  0. The admin checks both leaders' actual ranges against its map before
+     touching anything. A stale map fails here instead of wedging a
+     shard.
+  1. `Freeze{into}` on the right shard. From that log position the right
+     shard answers every read and write with `Frozen{into}`, and refuses
+     writes at apply time too, so a write that raced the freeze into the
+     log is refused rather than silently lost.
+  2. `MergeBegin{right, end}` on the left shard. It widens its bounds and
+     **purges the absorbed range**, then answers requests for that range
+     with `Timeout` until the copy is done. The purge is needed because
+     the left's tables still hold the right half as it was at split time:
+     hard links, and compaction may not have rewritten them yet. Widening
+     the bounds makes those rows visible again, so anything the right
+     shard deleted since the split would come back. A review caught this,
+     and `merge_does_not_resurrect_rows_deleted_after_the_split`
+     reproduces it with background compaction off. The merge marker is
+     written before the purge and marked ready after it, so a crash in
+     between resumes the purge on replay.
+  3. The frozen rows are copied in key-ordered pages with `Export` (a
+     linearizable scan that only a frozen shard answers) and fed to the
+     left shard's log as `Ingest` commands.
+  4. `MergeEnd` on the left shard starts serving the merged range.
+  5. The right group is retired.
+
+  Every step is idempotent. A re-run resumes an interrupted merge, and an
+  admin with the pre-merge map recognises a finished one from the left
+  leader's state. Merge cost is proportional to the right shard's size,
+  which is fine for the small shards that merging targets. The test merges
+  while a writer hammers both halves. Every acknowledged write must be read
+  back afterwards, either as itself or as a later write whose
+  acknowledgement was lost.
+- **Shard ids are never reused.** The map records the highest id it has
+  handed out (`next_id`). A retired shard's id therefore cannot come back,
+  so a stale admin or client cannot confuse the two shards.
+- **`Retire` refuses the leader of a live group.** A move transfers
+  leadership off the source before retiring it, and a merged shard is
+  frozen, so a refusal can only mean a stale map is pointing at the wrong
+  replica.
+- **Clients survive a merged-away shard.** A client whose map still names
+  the retired right shard finds no replica that answers. It asks the left
+  neighbour to describe itself (`Describe`), learns the wider range, and
+  drops the absorbed shard from its map. Learning something counts as
+  progress: the routing deadline is extended, up to a bound. Otherwise the
+  dead shard's full per-request timeout would use up the whole deadline
+  before the refresh could help.
+- Not built: epochs on data requests, a meta group (the admin's map file
+  is the authority), cross-shard transactions.
+- Known gaps:
+  - **Zombie replica after a move.** A founding member of a child that was
+    later moved off it, and then rebuilds the parent from a snapshot,
+    recreates an empty, non-voting replica of the child. It waits in join
+    mode and never campaigns, but it holds a port and a directory until
+    removed by hand.
+  - **Missed `Retire`.** A replica that was down when a merge retired its
+    group keeps its frozen directory until someone retires it. It answers
+    only `Frozen`, so clients route around it.
 
 What exists: `Db::split(at, new_dir)` blocks writers, flushes, hard-links
 every live SSTable into `new_dir`, writes a MANIFEST there with bounds
@@ -109,6 +228,7 @@ directory stops referencing them.
 
 ## Merge
 
+(Original design; the built protocol copies rows instead, see above.)
 Adjacent shards with the same replica set and combined size under
 `merge_size` (default 64 MiB). Leader of the left shard proposes
 `PrepareMerge` on the right shard (which stops accepting writes and reports
@@ -121,7 +241,8 @@ leader retries on recovery.
 
 ## Rebalancing
 
-A placement driver (one goroutine-like task on the meta leader) scores
+(Built as an external `Admin` rather than a task on a meta leader, see
+above; one move at a time.) A placement driver (one goroutine-like task on the meta leader) scores
 nodes by shard count and bytes, and moves one shard at a time: add the
 destination as a learner, wait for catch-up, promote to voter, remove the
 source, transfer leadership if the source led. Rate-limited to one move per

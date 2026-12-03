@@ -411,13 +411,32 @@ impl<S: Storage> RawNode<S> {
     }
 
     pub fn propose_conf_change(&mut self, cc: ConfChange) -> bool {
+        self.propose_conf_change_with_context(cc, Vec::new())
+    }
+
+    /// Like [`RawNode::propose_conf_change`], with owner bytes appended to
+    /// the entry (read back with `ConfChange::decode_with_context`).
+    pub fn propose_conf_change_with_context(&mut self, cc: ConfChange, context: Vec<u8>) -> bool {
+        let mut data = cc.encode();
+        data.extend_from_slice(&context);
         let mut m = Message::new(MsgType::Propose, self.id, self.id, 0);
         m.entries.push(Entry {
             kind: EntryKind::ConfChange,
-            data: cc.encode(),
+            data,
             ..Default::default()
         });
         self.step(m)
+    }
+
+    /// A membership change is proposed and not yet applied; the leader
+    /// turns a second one into a no-op, so owners should wait.
+    pub fn has_pending_conf(&self) -> bool {
+        self.pending_conf_index > self.log.applied
+    }
+
+    /// Current term.
+    pub fn term(&self) -> u64 {
+        self.term
     }
 
     /// Owner calls this when it applies a ConfChange entry.

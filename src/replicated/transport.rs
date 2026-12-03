@@ -96,10 +96,12 @@ impl Chaos {
 
 /// Outbound side: one queue and thread per peer.
 pub struct Peers {
+    self_id: NodeId,
     queues: BTreeMap<NodeId, SyncSender<Vec<u8>>>,
     addrs: BTreeMap<NodeId, String>,
     chaos: Arc<Chaos>,
     shard: u64,
+    stop: Arc<AtomicBool>,
 }
 
 impl Peers {
@@ -110,26 +112,43 @@ impl Peers {
         chaos: Arc<Chaos>,
         shard: u64,
     ) -> Peers {
-        let mut queues = BTreeMap::new();
-        for (id, addr) in addrs {
-            if *id == self_id {
-                continue;
-            }
-            let (tx, rx) = mpsc::sync_channel::<Vec<u8>>(1024);
-            let addr = addr.clone();
-            let stop = stop.clone();
-            thread::Builder::new()
-                .name(format!("rkv-peer-{id}"))
-                .spawn(move || sender_loop(&addr, rx, stop))
-                .expect("spawn peer sender");
-            queues.insert(*id, tx);
-        }
-        Peers {
-            queues,
-            addrs: addrs.clone(),
+        let mut p = Peers {
+            self_id,
+            queues: BTreeMap::new(),
+            addrs: BTreeMap::new(),
             chaos,
             shard,
+            stop,
+        };
+        for (id, addr) in addrs {
+            p.set(*id, addr);
         }
+        p
+    }
+
+    /// Add `id` at `addr`, or move it there. A sender thread exits when its
+    /// queue is dropped.
+    pub fn set(&mut self, id: NodeId, addr: &str) {
+        if self.addrs.get(&id).map(|a| a.as_str()) == Some(addr) {
+            return;
+        }
+        self.addrs.insert(id, addr.to_string());
+        if id == self.self_id {
+            return;
+        }
+        let (tx, rx) = mpsc::sync_channel::<Vec<u8>>(1024);
+        let a = addr.to_string();
+        let stop = self.stop.clone();
+        thread::Builder::new()
+            .name(format!("rkv-peer-{id}"))
+            .spawn(move || sender_loop(&a, rx, stop))
+            .expect("spawn peer sender");
+        self.queues.insert(id, tx);
+    }
+
+    pub fn remove(&mut self, id: NodeId) {
+        self.addrs.remove(&id);
+        self.queues.remove(&id);
     }
 
     pub fn send(&self, m: &Message) {

@@ -2,6 +2,7 @@
 //! a Raft group, with a durable log (`raft::FileStorage`), a TCP transport
 //! between peers, and a small binary client protocol. See `docs/raft.md`.
 
+pub mod admin;
 pub mod client;
 pub mod command;
 pub mod node;
@@ -9,11 +10,12 @@ pub mod server;
 pub mod shard;
 pub mod transport;
 
+pub use admin::{Admin, Move, TickReport};
 pub use client::{Client, ClientError, ShardedClient};
 pub use node::{Node, NodeConfig};
 pub use shard::{ShardDesc, ShardMap};
 
 /// A key and its value, as returned by scans and snapshots.
 pub type KvPair = (Vec<u8>, Vec<u8>);
-pub use command::{Command, Op, Request, RequestKind, Response, ResponseBody};
-pub use server::{ChildShard, Server, ServerConfig, ServerHandle, SplitEvent, Status};
+pub use command::{Command, Op, Request, RequestKind, Response, ResponseBody, StatusInfo};
+pub use server::{ChildShard, NodeEvent, Server, ServerConfig, ServerHandle, Status};

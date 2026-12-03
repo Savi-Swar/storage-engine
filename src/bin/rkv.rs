@@ -11,6 +11,15 @@
 //! rkv init-map --node 1=127.0.0.1:7100 --node 2=127.0.0.1:7200 --node 3=127.0.0.1:7300 --out shards.json
 //! rkv split --map shards.json m          # [,m) stays shard 0, [m,) becomes shard 1
 //! rkv get   --map shards.json key        # routed by key, map refreshed on WrongShard
+//!
+//! # membership and placement (the map file is the admin's state)
+//! rkv server --id 4 --dir ./n4 --join --peer 1=... --peer 4=127.0.0.1:7400
+//! rkv add-node  --map shards.json 4=127.0.0.1:7400
+//! rkv status    --map shards.json        # every replica's view of its group
+//! rkv rebalance --map shards.json        # move replicas until counts are even
+//! rkv split-large --map shards.json --max-bytes 67108864
+//! rkv merge     --map shards.json 0      # fold shard 0's right neighbour into it
+//! rkv rebalance --map shards.json --watch 10 --max-bytes 67108864 --min-bytes 8388608
 //! ```
 //!
 //! `--peer` addresses are node bases: shard 0 listens exactly there, so an
@@ -18,7 +27,7 @@
 //! for the shards a node may come to host.
 
 use clap::{Parser, Subcommand};
-use lsm::replicated::{Client, Node, NodeConfig, ShardMap, ShardedClient};
+use lsm::replicated::{Admin, Client, Node, NodeConfig, ShardMap, ShardedClient};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::time::Duration;
@@ -119,6 +128,10 @@ enum Cmd {
         /// Honour fault-injection requests from the jepsen harness.
         #[arg(long)]
         chaos: bool,
+        /// Start empty, as a member of no group, and wait to be added
+        /// (`rkv add-node` then `rkv rebalance`). Only on a fresh --dir.
+        #[arg(long)]
+        join: bool,
     },
     Put {
         #[arg(long, value_delimiter = ',')]
@@ -174,6 +187,68 @@ enum Cmd {
         #[arg(long)]
         map: PathBuf,
     },
+    /// Record a new node (started with `server --join`) in the map.
+    AddNode {
+        #[arg(long)]
+        map: PathBuf,
+        /// `id=host:base_port`.
+        node: String,
+    },
+    /// Ask every replica of every shard for its view of the group.
+    Status {
+        #[arg(long)]
+        map: PathBuf,
+    },
+    /// Move one replica of `shard` from node `from` to node `to`.
+    MoveReplica {
+        #[arg(long)]
+        map: PathBuf,
+        shard: u64,
+        from: u64,
+        to: u64,
+    },
+    /// Move replicas until every node holds within one of every other. With
+    /// --watch, run the automatic mode: every N seconds split shards over
+    /// --max-bytes, merge one adjacent pair under --min-bytes, rebalance.
+    Rebalance {
+        #[arg(long)]
+        map: PathBuf,
+        #[arg(long)]
+        watch: Option<u64>,
+        #[arg(long, default_value_t = 64 << 20)]
+        max_bytes: u64,
+        #[arg(long, default_value_t = 8 << 20)]
+        min_bytes: u64,
+    },
+    /// Split every shard whose leader reports more than --max-bytes.
+    SplitLarge {
+        #[arg(long)]
+        map: PathBuf,
+        #[arg(long, default_value_t = 64 << 20)]
+        max_bytes: u64,
+    },
+    /// Fold the right neighbour of shard `left` into it.
+    Merge {
+        #[arg(long)]
+        map: PathBuf,
+        left: u64,
+    },
+}
+
+fn admin(map: &std::path::Path) -> Admin {
+    Admin::new(ShardMap::load(map).unwrap_or_else(|e| panic!("load {}: {e}", map.display())))
+}
+
+fn save(a: &Admin, map: &std::path::Path) {
+    a.map.save(map).expect("save map");
+}
+
+fn show(b: &[u8]) -> String {
+    if b.is_empty() {
+        "∞".into()
+    } else {
+        String::from_utf8_lossy(b).into_owned()
+    }
 }
 
 fn main() {
@@ -188,6 +263,7 @@ fn main() {
             snapshot_threshold,
             no_sync,
             chaos,
+            join,
         } => {
             let nodes = parse_nodes(peers);
             assert!(nodes.contains_key(&id), "this node's id must be in --peer");
@@ -197,6 +273,7 @@ fn main() {
             cfg.snapshot_threshold = snapshot_threshold;
             cfg.sync = !no_sync;
             cfg.chaos = chaos;
+            cfg.join = join;
             let node = Node::start(cfg).expect("start node");
             eprintln!("rkv node {id} hosting shards {:?}", node.shards());
             loop {
@@ -294,6 +371,100 @@ fn main() {
                     m.shard_addrs(s)
                 );
             }
+        }
+        Cmd::AddNode { map, node } => {
+            let mut a = admin(&map);
+            let (id, base) = node.split_once('=').expect("id=host:port");
+            a.add_node(id.parse().expect("node id"), base);
+            save(&a, &map);
+            println!("node {id} at {base} added; run `rkv rebalance` to give it replicas");
+        }
+        Cmd::Status { map } => {
+            let a = admin(&map);
+            for d in &a.map.shards {
+                println!("shard {} [{}, {}):", d.id, show(&d.start), show(&d.end));
+                for n in &d.replicas {
+                    match a.status(*n, d.id) {
+                        Ok(s) => println!(
+                            "  node {n}: term {} leader {} applied {} commit {} voters {:?} learners {:?} ~{} B{}{}",
+                            s.term,
+                            s.leader,
+                            s.applied,
+                            s.commit,
+                            s.voters,
+                            s.learners,
+                            s.approx_bytes,
+                            if s.frozen { " FROZEN" } else { "" },
+                            if s.merging { " MERGING" } else { "" },
+                        ),
+                        Err(e) => println!("  node {n}: unreachable ({e})"),
+                    }
+                }
+            }
+        }
+        Cmd::MoveReplica {
+            map,
+            shard,
+            from,
+            to,
+        } => {
+            let mut a = admin(&map);
+            a.move_replica(shard, from, to).expect("move");
+            save(&a, &map);
+            println!("shard {shard}: replica moved from node {from} to node {to}");
+        }
+        Cmd::Rebalance {
+            map,
+            watch,
+            max_bytes,
+            min_bytes,
+        } => {
+            let mut a = admin(&map);
+            match watch {
+                None => {
+                    let moves = a.rebalance().expect("rebalance");
+                    save(&a, &map);
+                    for m in &moves {
+                        println!("shard {}: node {} -> node {}", m.shard, m.from, m.to);
+                    }
+                    println!(
+                        "{} moves; replica counts {:?}",
+                        moves.len(),
+                        a.map.replica_counts()
+                    );
+                }
+                Some(secs) => loop {
+                    match a.tick(max_bytes, min_bytes) {
+                        Ok(r) => {
+                            save(&a, &map);
+                            if r.splits.len() + r.merges.len() + r.moves.len() > 0 {
+                                println!(
+                                    "epoch {}: splits {:?} merges {:?} moves {:?}",
+                                    a.map.epoch, r.splits, r.merges, r.moves
+                                );
+                            }
+                        }
+                        Err(e) => eprintln!("tick: {e}"),
+                    }
+                    std::thread::sleep(Duration::from_secs(secs));
+                },
+            }
+        }
+        Cmd::SplitLarge { map, max_bytes } => {
+            let mut a = admin(&map);
+            let splits = a.split_large(max_bytes).expect("split");
+            save(&a, &map);
+            for (old, new) in &splits {
+                let d = a.map.get(*new).unwrap();
+                println!("shard {old} split at {}: new shard {new}", show(&d.start));
+            }
+            println!("{} splits", splits.len());
+        }
+        Cmd::Merge { map, left } => {
+            let mut a = admin(&map);
+            let right = a.merge(left).expect("merge");
+            save(&a, &map);
+            println!("shard {right} merged into shard {left}");
         }
     }
 }

@@ -1,0 +1,110 @@
+//! Helpers shared by the multi-node sharding tests.
+#![allow(dead_code)]
+
+use lsm::replicated::{Node, NodeConfig};
+use lsm::Options;
+use std::collections::{BTreeMap, BTreeSet};
+use std::net::TcpListener;
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
+
+/// Base addresses with `reserve` consecutive free ports at and above each.
+///
+/// The ports above a base are bound only when a split creates that shard,
+/// so they must not be handed out to anything else meanwhile. Two things
+/// would: another test in this process, and the OS choosing an ephemeral
+/// source port for an outgoing peer connection (macOS uses 49152-65535,
+/// Linux 32768-60999, and `bind(0)` returns ports from the same range). So
+/// bases come from below every ephemeral range, and a process-wide set
+/// keeps concurrent tests apart.
+pub fn free_bases(n: usize, reserve: u16) -> BTreeMap<u64, String> {
+    static TAKEN: Mutex<BTreeSet<u16>> = Mutex::new(BTreeSet::new());
+    let mut taken = TAKEN.lock().unwrap();
+    let mut out = BTreeMap::new();
+    // Spread processes (other test binaries, other sessions) apart.
+    let mut port: u16 = 20_000 + (std::process::id() % 1000) as u16 * 10;
+    while out.len() < n {
+        port += reserve;
+        if port > 32_000 {
+            port = 20_000;
+        }
+        let range = port..port + reserve;
+        if range.clone().any(|p| taken.contains(&p)) {
+            continue;
+        }
+        let held: Vec<TcpListener> = range
+            .clone()
+            .filter_map(|p| TcpListener::bind(("127.0.0.1", p)).ok())
+            .collect();
+        if held.len() != reserve as usize {
+            continue;
+        }
+        drop(held);
+        taken.extend(range);
+        out.insert(out.len() as u64 + 1, format!("127.0.0.1:{port}"));
+    }
+    out
+}
+
+/// Nodes on localhost, each started with its own view of the cluster.
+pub struct Cluster {
+    pub dir: tempfile::TempDir,
+    pub running: BTreeMap<u64, Node>,
+    /// What each node was started with: (known nodes, join).
+    pub configs: BTreeMap<u64, (BTreeMap<u64, String>, bool)>,
+    pub snapshot_threshold: u64,
+    pub db_options: Options,
+}
+
+impl Cluster {
+    pub fn new(snapshot_threshold: u64) -> Cluster {
+        Cluster {
+            dir: tempfile::tempdir().unwrap(),
+            running: BTreeMap::new(),
+            configs: BTreeMap::new(),
+            snapshot_threshold,
+            db_options: Options::small_for_tests(),
+        }
+    }
+
+    /// Start (or restart) node `id` knowing `nodes`; `join` only matters
+    /// for a node with no data yet.
+    pub fn start_node(&mut self, id: u64, nodes: BTreeMap<u64, String>, join: bool) {
+        self.configs.insert(id, (nodes.clone(), join));
+        let mut cfg = NodeConfig::new(id, self.dir.path().join(format!("n{id}")), nodes);
+        cfg.tick = Duration::from_millis(5);
+        cfg.election_tick = 10;
+        cfg.snapshot_threshold = self.snapshot_threshold;
+        cfg.sync = false;
+        cfg.db_options = self.db_options.clone();
+        cfg.request_timeout_ticks = 400;
+        cfg.join = join;
+        let node = Node::start(cfg).unwrap();
+        self.running.insert(id, node);
+    }
+
+    pub fn restart(&mut self, id: u64) {
+        let (nodes, join) = self.configs[&id].clone();
+        self.start_node(id, nodes, join);
+    }
+
+    pub fn stop(&mut self, id: u64) {
+        self.running.remove(&id).unwrap().stop();
+    }
+
+    pub fn shards_of(&self, id: u64) -> Vec<u64> {
+        self.running[&id].shards()
+    }
+
+    pub fn wait_shards(&self, id: u64, want: &[u64]) {
+        let deadline = Instant::now() + Duration::from_secs(15);
+        while self.shards_of(id) != want {
+            assert!(
+                Instant::now() < deadline,
+                "node {id} shards {:?}, want {want:?}",
+                self.shards_of(id)
+            );
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+}

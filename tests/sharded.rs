@@ -6,48 +6,11 @@
 
 use lsm::replicated::{Client, Node, NodeConfig, ShardMap, ShardedClient};
 use lsm::Options;
-use std::collections::{BTreeMap, BTreeSet};
-use std::net::TcpListener;
-use std::sync::Mutex;
+use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
 
-/// Base addresses with `reserve` consecutive free ports at and above each.
-///
-/// The ports above a base are bound only when a split creates that shard,
-/// so they must not be handed out to anything else meanwhile. Two things
-/// would: another test in this process, and the OS choosing an ephemeral
-/// source port for an outgoing peer connection (macOS uses 49152-65535,
-/// Linux 32768-60999, and `bind(0)` returns ports from the same range). So
-/// bases come from below every ephemeral range, and a process-wide set
-/// keeps concurrent tests apart.
-fn free_bases(n: usize, reserve: u16) -> BTreeMap<u64, String> {
-    static TAKEN: Mutex<BTreeSet<u16>> = Mutex::new(BTreeSet::new());
-    let mut taken = TAKEN.lock().unwrap();
-    let mut out = BTreeMap::new();
-    // Spread processes (other test binaries, other sessions) apart.
-    let mut port: u16 = 20_000 + (std::process::id() % 1000) as u16 * 10;
-    while out.len() < n {
-        port += reserve;
-        if port > 32_000 {
-            port = 20_000;
-        }
-        let range = port..port + reserve;
-        if range.clone().any(|p| taken.contains(&p)) {
-            continue;
-        }
-        let held: Vec<TcpListener> = range
-            .clone()
-            .filter_map(|p| TcpListener::bind(("127.0.0.1", p)).ok())
-            .collect();
-        if held.len() != reserve as usize {
-            continue;
-        }
-        drop(held);
-        taken.extend(range);
-        out.insert(out.len() as u64 + 1, format!("127.0.0.1:{port}"));
-    }
-    out
-}
+mod common;
+use common::free_bases;
 
 struct Cluster {
     dir: tempfile::TempDir,
