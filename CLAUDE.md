@@ -19,7 +19,7 @@ No deploy step; this is a library plus a benchmark binary.
 
 ## Architecture (five lines)
 
-- `src/db.rs` owns the write path (mutex -> WAL append -> memtable insert -> rotate) and the read path (memtables -> L0 files -> binary search per deeper level).
+- `src/db.rs` owns the write path (group-commit queue -> leader takes the writer mutex -> one WAL write for the group -> memtable inserts -> rotate) and the read path (memtables -> L0 files -> binary search per deeper level).
 - `src/memtable.rs` is an arena skiplist: single writer, lock-free readers (acquire/release on next pointers).
 - `src/wal.rs` is checksummed append-only records; `src/sstable/` is writer/reader with 4 KiB blocks, restart points, a table-level Bloom filter, and an in-memory index block.
 - `src/version.rs` is the MANIFEST (JSON, replaced atomically) plus the live file set per level; `src/compaction.rs` picks by score and merges with a k-way heap.

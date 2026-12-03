@@ -663,7 +663,7 @@ fn one_workload(args: &Args, wl: &str, run_index: usize) {
     let mut rec = json!({
         "engine": args.engine,
         "workload": wl,
-        "run": run_index,
+        "run_index": run_index,
         "records": args.records,
         "ops": args.ops,
         "threads": args.threads,

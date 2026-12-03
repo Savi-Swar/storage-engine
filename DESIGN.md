@@ -153,6 +153,15 @@ put(key, val)
   -> unlock
 ```
 
+**Group commit.** A writer that finds other writers queued parks on a
+condition variable; the first in the queue becomes leader, waits for the
+previous group's leader to release the WAL, then takes everyone queued so
+far and commits them with one `write(2)` and one pass of memtable inserts.
+A profile of the single-writer path showed the WAL syscall at 59% of the
+time (about 5 us per 1 KiB append on APFS), so sharing it is where the
+multi-threaded write throughput comes from. Mean group size is reported as
+`writes / group_commits` in the engine stats.
+
 **Memtable** is a skiplist (max height 12, p = 1/4) with arena allocation.
 Single writer (the write mutex), many lock-free readers: forward pointers
 are atomics written with release and read with acquire, the LevelDB
