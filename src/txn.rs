@@ -150,6 +150,16 @@ impl<'db> Txn<'db> {
 
     pub fn rollback(self) {}
 
+    /// Snapshot of the buffered writes, for statement-level atomicity on
+    /// top of a transaction (restore on a failed statement).
+    pub(crate) fn save_writes(&self) -> BTreeMap<Vec<u8>, Option<Vec<u8>>> {
+        self.writes.clone()
+    }
+
+    pub(crate) fn restore_writes(&mut self, w: BTreeMap<Vec<u8>, Option<Vec<u8>>>) {
+        self.writes = w;
+    }
+
     fn range_changed(&self, start: &[u8], end: Option<&[u8]>, snap_seq: u64) -> Result<bool> {
         let s = if start.is_empty() { None } else { Some(start) };
         let mut now = self.db.scan(s, end)?;

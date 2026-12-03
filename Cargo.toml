@@ -26,6 +26,10 @@ name = "jepsen"
 path = "src/bin/jepsen.rs"
 
 [[bin]]
+name = "sql"
+path = "src/bin/sql.rs"
+
+[[bin]]
 name = "tickload"
 path = "src/bin/tickload.rs"
 

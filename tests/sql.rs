@@ -1,0 +1,498 @@
+//! The SQL subset end to end on a real engine: DDL, DML, every SELECT
+//! clause, joins, secondary and unique indexes, transactions and their
+//! conflicts, persistence across reopen, and a randomized differential
+//! test against an in-memory model of the same table.
+
+use lsm::sql::{QueryResult, Session, Value};
+use lsm::{Db, Options};
+use rand::rngs::StdRng;
+use rand::{Rng, SeedableRng};
+use std::collections::BTreeMap;
+
+fn open() -> (tempfile::TempDir, Db) {
+    let dir = tempfile::tempdir().unwrap();
+    let db = Db::open(dir.path(), Options::small_for_tests()).unwrap();
+    (dir, db)
+}
+
+fn rows(r: &QueryResult) -> Vec<String> {
+    r.rows
+        .iter()
+        .map(|row| {
+            row.iter()
+                .map(|v| v.to_string())
+                .collect::<Vec<_>>()
+                .join("|")
+        })
+        .collect()
+}
+
+fn q(s: &mut Session<'_>, sql: &str) -> Vec<String> {
+    rows(&s.query(sql).unwrap_or_else(|e| panic!("{sql}: {e}")))
+}
+
+fn setup(s: &mut Session<'_>) {
+    s.execute(
+        "CREATE TABLE emp (id INT PRIMARY KEY, name TEXT NOT NULL, dept INT, salary FLOAT, hired TIMESTAMP);
+         CREATE TABLE dept (id INT PRIMARY KEY, title TEXT);
+         INSERT INTO dept VALUES (1, 'eng'), (2, 'ops'), (3, 'empty');
+         INSERT INTO emp VALUES
+           (1, 'ada', 1, 120.0, 100), (2, 'bob', 1, 100.0, 200), (3, 'cy', 2, 90.0, 300),
+           (4, 'di', 2, NULL, 400), (5, 'ed', NULL, 50.0, 500), (6, 'flo', 1, 110.5, 600);",
+    )
+    .unwrap();
+}
+
+#[test]
+fn select_clauses() {
+    let (_d, db) = open();
+    let mut s = Session::new(&db);
+    setup(&mut s);
+    assert_eq!(q(&mut s, "SELECT name FROM emp WHERE id = 3"), ["cy"]);
+    assert_eq!(
+        q(&mut s, "SELECT id FROM emp WHERE id >= 2 AND id < 5"),
+        ["2", "3", "4"]
+    );
+    assert_eq!(
+        q(&mut s, "SELECT id FROM emp WHERE id BETWEEN 5 AND 9"),
+        ["5", "6"]
+    );
+    assert_eq!(
+        q(
+            &mut s,
+            "SELECT id FROM emp WHERE name IN ('bob', 'flo', 'zed')"
+        ),
+        ["2", "6"]
+    );
+    assert_eq!(
+        q(&mut s, "SELECT id FROM emp WHERE NOT id IN (1, 2, 3)"),
+        ["4", "5", "6"]
+    );
+    assert_eq!(
+        q(
+            &mut s,
+            "SELECT id FROM emp WHERE salary IS NULL OR dept IS NULL"
+        ),
+        ["4", "5"]
+    );
+    // NULL comparisons are unknown, so neither side of the OR matches.
+    assert_eq!(
+        q(&mut s, "SELECT id FROM emp WHERE dept = 2 OR dept <> 2"),
+        ["1", "2", "3", "4", "6"]
+    );
+    assert_eq!(
+        q(
+            &mut s,
+            "SELECT name, salary * 2 AS dbl FROM emp WHERE id = 1"
+        ),
+        ["ada|240.0"]
+    );
+    assert_eq!(
+        q(&mut s, "SELECT id FROM emp ORDER BY salary DESC LIMIT 3"),
+        ["1", "6", "2"]
+    );
+    assert_eq!(
+        q(&mut s, "SELECT id FROM emp ORDER BY dept, id DESC"),
+        ["5", "6", "2", "1", "4", "3"]
+    );
+    assert_eq!(
+        q(&mut s, "SELECT id FROM emp ORDER BY id LIMIT 2 OFFSET 3"),
+        ["4", "5"]
+    );
+    assert_eq!(q(&mut s, "SELECT id FROM emp LIMIT 2"), ["1", "2"]);
+    assert_eq!(
+        q(
+            &mut s,
+            "SELECT UPPER(name), LENGTH(name) FROM emp WHERE id = 6"
+        ),
+        ["FLO|3"]
+    );
+    let r = s.query("SELECT * FROM emp WHERE id = 4").unwrap();
+    assert_eq!(r.columns, ["id", "name", "dept", "salary", "hired"]);
+    assert_eq!(rows(&r), ["4|di|2|NULL|400"]);
+}
+
+#[test]
+fn aggregates_and_group_by() {
+    let (_d, db) = open();
+    let mut s = Session::new(&db);
+    setup(&mut s);
+    assert_eq!(
+        q(
+            &mut s,
+            "SELECT COUNT(*), COUNT(salary), SUM(dept), MIN(name), MAX(salary) FROM emp"
+        ),
+        ["6|5|7|ada|120.0"]
+    );
+    assert_eq!(
+        q(&mut s, "SELECT AVG(salary) FROM emp WHERE dept = 1"),
+        ["110.16666666666667"]
+    );
+    assert_eq!(
+        q(
+            &mut s,
+            "SELECT dept, COUNT(*) AS n, SUM(salary) FROM emp GROUP BY dept ORDER BY n DESC, dept"
+        ),
+        ["1|3|330.5", "2|2|90.0", "NULL|1|50.0"]
+    );
+    // Aggregates over an empty input: one row, COUNT 0, others NULL.
+    assert_eq!(
+        q(
+            &mut s,
+            "SELECT COUNT(*), SUM(salary), MAX(id) FROM emp WHERE id > 100"
+        ),
+        ["0|NULL|NULL"]
+    );
+    // ...but a GROUP BY over an empty input has no groups.
+    assert!(q(
+        &mut s,
+        "SELECT dept, COUNT(*) FROM emp WHERE id > 100 GROUP BY dept"
+    )
+    .is_empty());
+    assert_eq!(
+        q(
+            &mut s,
+            "SELECT dept, MAX(salary) - MIN(salary) FROM emp WHERE dept IS NOT NULL GROUP BY dept"
+        ),
+        ["1|20.0", "2|0.0"]
+    );
+    let e = s
+        .query("SELECT name, COUNT(*) FROM emp GROUP BY dept")
+        .unwrap_err();
+    assert!(e.to_string().contains("GROUP BY"), "{e}");
+}
+
+#[test]
+fn joins() {
+    let (_d, db) = open();
+    let mut s = Session::new(&db);
+    setup(&mut s);
+    assert_eq!(
+        q(
+            &mut s,
+            "SELECT e.name, d.title FROM emp e JOIN dept d ON d.id = e.dept ORDER BY e.name"
+        ),
+        ["ada|eng", "bob|eng", "cy|ops", "di|ops", "flo|eng"]
+    );
+    // Join through a secondary index on the inner side, extra ON predicate.
+    s.execute("CREATE INDEX emp_dept ON emp (dept)").unwrap();
+    assert_eq!(
+        q(&mut s, "SELECT d.title, e.name FROM dept d JOIN emp e ON e.dept = d.id AND e.salary > 95 ORDER BY 1, 2"),
+        ["eng|ada", "eng|bob", "eng|flo"]
+    );
+    assert_eq!(
+        q(&mut s, "SELECT d.title, COUNT(*) FROM dept d JOIN emp e ON e.dept = d.id GROUP BY d.title ORDER BY d.title"),
+        ["eng|3", "ops|2"]
+    );
+    // Self-join needs aliases.
+    assert_eq!(
+        q(
+            &mut s,
+            "SELECT a.name, b.name FROM emp a JOIN emp b ON b.id = a.id + 1 WHERE a.id >= 4"
+        ),
+        ["di|ed", "ed|flo"]
+    );
+    assert!(s
+        .query("SELECT * FROM emp JOIN emp ON emp.id = emp.id")
+        .is_err());
+}
+
+#[test]
+fn indexes_update_delete() {
+    let (_d, db) = open();
+    let mut s = Session::new(&db);
+    setup(&mut s);
+    s.execute("CREATE UNIQUE INDEX emp_name ON emp (name); CREATE INDEX emp_sal ON emp (salary)")
+        .unwrap();
+    assert_eq!(q(&mut s, "SELECT id FROM emp WHERE name = 'cy'"), ["3"]);
+    assert_eq!(
+        q(&mut s, "SELECT id FROM emp WHERE salary > 100 ORDER BY id"),
+        ["1", "6"]
+    );
+    let e = s
+        .execute("INSERT INTO emp VALUES (7, 'ada', 1, 1.0, 1)")
+        .unwrap_err();
+    assert!(e.to_string().contains("unique"), "{e}");
+    let e = s
+        .execute("INSERT INTO emp VALUES (1, 'new', 1, 1.0, 1)")
+        .unwrap_err();
+    assert!(e.to_string().contains("duplicate primary key"), "{e}");
+    let e = s.execute("INSERT INTO emp (id) VALUES (9)").unwrap_err();
+    assert!(e.to_string().contains("NOT NULL"), "{e}");
+
+    let r = s
+        .query("UPDATE emp SET salary = salary + 10, name = UPPER(name) WHERE dept = 1")
+        .unwrap();
+    assert_eq!(r.affected, 3);
+    assert_eq!(q(&mut s, "SELECT id FROM emp WHERE name = 'BOB'"), ["2"]);
+    assert!(q(&mut s, "SELECT id FROM emp WHERE name = 'bob'").is_empty());
+    assert_eq!(
+        q(&mut s, "SELECT id FROM emp WHERE salary > 115 ORDER BY id"),
+        ["1", "6"]
+    );
+    // Updating the primary key moves the row and its index entries.
+    s.execute("UPDATE emp SET id = 60 WHERE id = 6").unwrap();
+    assert_eq!(
+        q(&mut s, "SELECT id, name FROM emp WHERE name = 'FLO'"),
+        ["60|FLO"]
+    );
+    assert!(s
+        .execute("UPDATE emp SET name = 'cy' WHERE id = 1")
+        .is_err());
+
+    let r = s
+        .query("DELETE FROM emp WHERE salary < 100 OR salary IS NULL")
+        .unwrap();
+    assert_eq!(r.affected, 3);
+    assert_eq!(q(&mut s, "SELECT id FROM emp"), ["1", "2", "60"]);
+    assert!(q(&mut s, "SELECT id FROM emp WHERE name = 'cy'").is_empty());
+    // The freed unique value can be reused.
+    s.execute("INSERT INTO emp VALUES (3, 'cy', 2, 1.0, 1)")
+        .unwrap();
+
+    s.execute("DROP INDEX emp_name").unwrap();
+    assert_eq!(q(&mut s, "SELECT id FROM emp WHERE name = 'cy'"), ["3"]);
+    s.execute("DROP TABLE emp").unwrap();
+    assert!(s.query("SELECT * FROM emp").is_err());
+    assert_eq!(q(&mut s, "SHOW TABLES"), ["dept"]);
+    // Nothing of emp is left in the engine (rows or index entries).
+    let left = db.scan(Some(b"i/"), Some(b"i0")).unwrap().count();
+    assert_eq!(left, 0);
+}
+
+#[test]
+fn transactions_and_conflicts() {
+    let (_d, db) = open();
+    let mut a = Session::new(&db);
+    let mut b = Session::new(&db);
+    a.execute("CREATE TABLE acct (id INT PRIMARY KEY, bal INT NOT NULL); INSERT INTO acct VALUES (1, 100), (2, 100)").unwrap();
+
+    a.execute("BEGIN; UPDATE acct SET bal = bal - 30 WHERE id = 1; UPDATE acct SET bal = bal + 30 WHERE id = 2").unwrap();
+    // Not visible outside until commit.
+    assert_eq!(
+        q(&mut b, "SELECT bal FROM acct ORDER BY id"),
+        ["100", "100"]
+    );
+    assert_eq!(q(&mut a, "SELECT SUM(bal) FROM acct"), ["200"]);
+    // A failed statement inside the transaction leaves earlier ones intact.
+    assert!(a.execute("INSERT INTO acct VALUES (1, 5)").is_err());
+    assert!(a.in_transaction());
+    a.execute("COMMIT").unwrap();
+    assert_eq!(q(&mut b, "SELECT bal FROM acct ORDER BY id"), ["70", "130"]);
+
+    // Two transactions write the same row: the second committer loses.
+    a.execute("BEGIN; UPDATE acct SET bal = 0 WHERE id = 1")
+        .unwrap();
+    b.execute("BEGIN; UPDATE acct SET bal = 1 WHERE id = 1")
+        .unwrap();
+    a.execute("COMMIT").unwrap();
+    let e = b.execute("COMMIT").unwrap_err();
+    assert!(matches!(e, lsm::Error::Conflict), "{e}");
+    assert_eq!(q(&mut a, "SELECT bal FROM acct WHERE id = 1"), ["0"]);
+
+    // Rollback discards.
+    a.execute("BEGIN; DELETE FROM acct; ROLLBACK").unwrap();
+    assert_eq!(q(&mut a, "SELECT COUNT(*) FROM acct"), ["2"]);
+
+    // Write skew: under SI both commit; under serializable one aborts.
+    for serializable in [false, true] {
+        a.execute("UPDATE acct SET bal = 50").unwrap();
+        a.serializable = serializable;
+        b.serializable = serializable;
+        // Constraint: total >= 0. Each withdraws 60 after checking the total.
+        a.execute("BEGIN").unwrap();
+        b.execute("BEGIN").unwrap();
+        assert_eq!(q(&mut a, "SELECT SUM(bal) FROM acct"), ["100"]);
+        assert_eq!(q(&mut b, "SELECT SUM(bal) FROM acct"), ["100"]);
+        a.execute("UPDATE acct SET bal = bal - 60 WHERE id = 1")
+            .unwrap();
+        b.execute("UPDATE acct SET bal = bal - 60 WHERE id = 2")
+            .unwrap();
+        let ra = a.execute("COMMIT");
+        let rb = b.execute("COMMIT");
+        if serializable {
+            assert!(ra.is_ok() && rb.is_err(), "serializable must abort one");
+            assert_eq!(q(&mut a, "SELECT SUM(bal) FROM acct"), ["40"]);
+        } else {
+            assert!(ra.is_ok() && rb.is_ok(), "SI allows write skew");
+            assert_eq!(q(&mut a, "SELECT SUM(bal) FROM acct"), ["-20"]);
+        }
+    }
+}
+
+#[test]
+fn survives_reopen() {
+    let dir = tempfile::tempdir().unwrap();
+    {
+        let db = Db::open(dir.path(), Options::small_for_tests()).unwrap();
+        let mut s = Session::new(&db);
+        setup(&mut s);
+        s.execute("CREATE INDEX emp_dept ON emp (dept)").unwrap();
+    }
+    let db = Db::open(dir.path(), Options::small_for_tests()).unwrap();
+    let mut s = Session::new(&db);
+    assert_eq!(
+        q(&mut s, "SELECT name FROM emp WHERE dept = 2 ORDER BY name"),
+        ["cy", "di"]
+    );
+    s.execute("CREATE TABLE later (k TEXT PRIMARY KEY)")
+        .unwrap();
+    assert_eq!(q(&mut s, "SHOW TABLES"), ["dept", "emp", "later"]);
+}
+
+#[test]
+fn composite_keys_and_types() {
+    let (_d, db) = open();
+    let mut s = Session::new(&db);
+    s.execute(
+        "CREATE TABLE ticks (sym TEXT, ts TIMESTAMP, px FLOAT, qty INT, live BOOL, raw BYTES, PRIMARY KEY (sym, ts));
+         INSERT INTO ticks VALUES
+           ('AMZN', 3, 220.5, 10, true, 'a'), ('AMZN', 1, 220.0, 5, false, NULL),
+           ('AAPL', 2, 190.25, 7, true, 'b'), ('AMZN', 2, -1.5, 1, true, NULL), ('MSFT', 1, 400.0, 3, false, 'c')",
+    )
+    .unwrap();
+    // A primary-key prefix plus a range on the second key column.
+    assert_eq!(
+        q(
+            &mut s,
+            "SELECT ts, px FROM ticks WHERE sym = 'AMZN' AND ts >= 2"
+        ),
+        ["2|-1.5", "3|220.5"]
+    );
+    assert_eq!(
+        q(&mut s, "SELECT sym, ts FROM ticks WHERE sym < 'AMZN'"),
+        ["AAPL|2"]
+    );
+    assert_eq!(
+        q(
+            &mut s,
+            "SELECT sym, COUNT(*), SUM(qty), AVG(px) FROM ticks GROUP BY sym"
+        ),
+        [
+            "AAPL|1|7|190.25",
+            "AMZN|3|16|146.33333333333334",
+            "MSFT|1|3|400.0"
+        ]
+    );
+    assert_eq!(
+        q(&mut s, "SELECT raw FROM ticks WHERE live AND sym = 'AAPL'"),
+        ["x'62'"]
+    );
+    assert_eq!(
+        q(&mut s, "SELECT COUNT(*) FROM ticks WHERE raw IS NULL"),
+        ["2"]
+    );
+    assert!(s
+        .execute("INSERT INTO ticks VALUES ('X', 'notatime', 1.0, 1, true, NULL)")
+        .is_err());
+}
+
+/// Random statements against the engine and an in-memory model of the same
+/// table; every SELECT must agree. Covers point/range/index/full access
+/// paths, updates that move index entries, and deletes.
+#[test]
+fn randomized_differential() {
+    let (_d, db) = open();
+    let mut s = Session::new(&db);
+    s.execute("CREATE TABLE r (k INT PRIMARY KEY, a INT, b TEXT); CREATE INDEX r_a ON r (a)")
+        .unwrap();
+    let mut model: BTreeMap<i64, (Option<i64>, String)> = BTreeMap::new();
+    let mut rng = StdRng::seed_from_u64(7);
+    for step in 0..1500 {
+        let k: i64 = rng.gen_range(0..60);
+        let a: i64 = rng.gen_range(0..8);
+        match rng.gen_range(0..10) {
+            0..=3 => {
+                let b = format!("s{}", rng.gen_range(0..1000));
+                let a_sql = if rng.gen_bool(0.1) {
+                    "NULL".to_string()
+                } else {
+                    a.to_string()
+                };
+                let r = s.execute(&format!("INSERT INTO r VALUES ({k}, {a_sql}, '{b}')"));
+                if let std::collections::btree_map::Entry::Vacant(e) = model.entry(k) {
+                    r.unwrap();
+                    e.insert((if a_sql == "NULL" { None } else { Some(a) }, b));
+                } else {
+                    assert!(r.is_err(), "step {step}: duplicate insert accepted");
+                }
+            }
+            4 | 5 => {
+                let n = s
+                    .query(&format!("UPDATE r SET a = a + 1 WHERE a = {a}"))
+                    .unwrap()
+                    .affected;
+                let mut m = 0;
+                for v in model.values_mut() {
+                    if v.0 == Some(a) {
+                        v.0 = Some(a + 1);
+                        m += 1;
+                    }
+                }
+                assert_eq!(n, m, "step {step}: update count");
+            }
+            6 => {
+                let n = s
+                    .query(&format!("DELETE FROM r WHERE k >= {k} AND k < {}", k + 5))
+                    .unwrap()
+                    .affected;
+                let before = model.len();
+                model.retain(|kk, _| !(*kk >= k && *kk < k + 5));
+                assert_eq!(
+                    n as usize,
+                    before - model.len(),
+                    "step {step}: delete count"
+                );
+            }
+            _ => {
+                let (sql, want): (String, Vec<String>) = match rng.gen_range(0..4) {
+                    0 => (
+                        format!("SELECT k, b FROM r WHERE k = {k}"),
+                        model
+                            .get(&k)
+                            .map(|v| format!("{k}|{}", v.1))
+                            .into_iter()
+                            .collect(),
+                    ),
+                    1 => (
+                        format!("SELECT k FROM r WHERE k BETWEEN {k} AND {}", k + 9),
+                        model
+                            .range(k..=k + 9)
+                            .map(|(kk, _)| kk.to_string())
+                            .collect(),
+                    ),
+                    2 => (
+                        format!("SELECT k FROM r WHERE a = {a} ORDER BY k"),
+                        model
+                            .iter()
+                            .filter(|(_, v)| v.0 == Some(a))
+                            .map(|(kk, _)| kk.to_string())
+                            .collect(),
+                    ),
+                    _ => {
+                        let mut groups: BTreeMap<Option<i64>, i64> = BTreeMap::new();
+                        for v in model.values() {
+                            *groups.entry(v.0).or_default() += 1;
+                        }
+                        (
+                            "SELECT a, COUNT(*) FROM r GROUP BY a".into(),
+                            groups
+                                .into_iter()
+                                .map(|(g, n)| {
+                                    format!(
+                                        "{}|{n}",
+                                        g.map(|x| x.to_string()).unwrap_or("NULL".into())
+                                    )
+                                })
+                                .collect(),
+                        )
+                    }
+                };
+                assert_eq!(q(&mut s, &sql), want, "step {step}: {sql}");
+            }
+        }
+    }
+    let n = q(&mut s, "SELECT COUNT(*) FROM r");
+    assert_eq!(n, [model.len().to_string()]);
+    let _ = Value::Null;
+}

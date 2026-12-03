@@ -1,6 +1,45 @@
 # SQL subset
 
-Status: design v1, December 2026. Implementation is Q4 (Sep to Nov).
+Status: row path implemented, December 2026 (`src/sql/`, `tests/sql.rs`,
+`sql` binary). The columnar time-series path below is not built.
+
+## What is built, and where it deviates from the design below
+
+- Everything in Scope except `TIMESTAMP` literals (a timestamp is an
+  integer of nanoseconds; integer literals coerce into `TIMESTAMP` and
+  `FLOAT` columns). Also `OFFSET`, `IS [NOT] NULL`, `NOT IN`, arithmetic,
+  `ABS`/`LENGTH`/`LOWER`/`UPPER`/`COALESCE`, `ORDER BY` an output alias
+  or position, `UNIQUE` indexes, `DROP INDEX`, `SHOW TABLES`, and
+  `BEGIN`/`COMMIT`/`ROLLBACK` over the engine's optimistic transactions
+  (`Session::serializable` switches SI to serializable).
+- No `HAVING`, subqueries, outer joins, `ALTER TABLE`, or views. Tuples
+  carry a format byte, not a per-table schema version, so online schema
+  change is still to do.
+- Planner: per-column constraints from the `WHERE` conjunction decide
+  the access path (point, primary-key prefix or range, secondary-index
+  prefix or range, full scan). The full predicate is always re-applied
+  on top, so the access path only has to be a superset. `OR` is not split
+  into multiple ranges.
+- Joins are index nested loops only: `ON` equalities that bind an inner
+  column to an outer expression become probes, planned like a `WHERE`.
+  Everything else in `ON` is a residual filter. A join with no usable
+  equality scans the inner table once per outer row.
+- `GROUP BY` hashes into an ordered map keyed by the encoded group values,
+  so groups come out in key order. `ORDER BY` sorts in memory. Without
+  `ORDER BY` or aggregates, `LIMIT` stops the pull pipeline early.
+- Statement atomicity inside an explicit transaction: a failed statement
+  restores the transaction's write buffer to what it was before.
+- Catalog keys are `c/t/<name>`, `c/i/<name>` and `c/next`. Names are
+  case-insensitive.
+
+Tests: unit tests for the key and tuple encodings (order preservation
+over edge values, round trips), the parser, and the planner's choice of
+access path per predicate shape; `tests/sql.rs` for every clause,
+three-valued NULL logic, joins (index probe, residual `ON`, self-join),
+unique and secondary index maintenance through updates that move the
+primary key, transactions (isolation, lost-update conflict, write skew
+allowed under SI and rejected under serializable), reopen, composite keys,
+and a 1,500-step randomized differential test against an in-memory model.
 
 ## Scope
 

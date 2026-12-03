@@ -28,6 +28,7 @@ replicated, sharded, transactional database. Full design in
 | 1M-row range scan under 500 ms | 500 ms | 742 ms best of 3 (RocksDB 682 ms) | not met; see gaps |
 | Raft replication (Mar to May item, pulled forward) | 3 and 5 nodes | 3-node TCP cluster, failover 65 ms, 2,500-seed simulation clean | implemented |
 | MVCC snapshots + SI transactions (Jun to Aug item, pulled forward) | zero anomalies at SI | snapshots, atomic batches, optimistic SI and serializable modes, 10 tests incl. write skew and phantoms | single shard implemented |
+| SQL subset (Sep to Nov item, pulled forward) | DDL, DML, SELECT with WHERE/GROUP BY/ORDER BY/LIMIT/JOIN, indexes | all of it on the row path, every statement one MVCC transaction; 1,500-step randomized differential test vs an in-memory model | row path done; columnar path and performance not measured |
 | Range sharding (Mar to May item) | split and merge under load | online split through the shard's Raft log, no data copied; stale clients redirected; cross-shard scans; replica down for the split rebuilt from snapshots | split done; merge and rebalancing not built |
 
 ## Results
@@ -128,6 +129,31 @@ range-scan time, and the load average before and after, as JSON in
 `results/tickload/`. The 100M-row and 1B-row runs wait for a quiet-machine
 slot; a 200k-row debug-build smoke gave 25.2 B/row with LZ4 (1.63x) and
 write amplification 2.2, numbers that only show the tool works.
+
+## SQL subset
+
+`src/sql/` puts a small SQL dialect on the engine. Rows live under
+`t/<table id>/<primary key>` and index entries under
+`i/<index id>/<columns>/<primary key>`, in an order-preserving encoding,
+so a range predicate on a key is a range scan on the engine. A
+hand-written parser feeds a planner that picks a point lookup, a key or
+index range, or a full scan. Pull-based operators then filter, join
+through index probes, group, sort and limit. Every statement runs in one
+MVCC transaction, and `BEGIN`/`COMMIT` spans several.
+
+```bash
+cargo run --release --bin sql -- --dir /tmp/sqldb -e "CREATE TABLE trades (sym TEXT, ts TIMESTAMP, px FLOAT, qty INT, PRIMARY KEY (sym, ts))"
+cargo run --release --bin sql -- --dir /tmp/sqldb -e "INSERT INTO trades VALUES ('AMZN', 1, 220.0, 5), ('AMZN', 2, 220.5, 10), ('AAPL', 1, 190.0, 7)"
+cargo run --release --bin sql -- --dir /tmp/sqldb -e "SELECT sym, COUNT(*), AVG(px) FROM trades WHERE sym >= 'AM' GROUP BY sym"
+```
+
+`tests/sql.rs` checks every clause, NULL logic, joins, index maintenance,
+transaction isolation and conflicts, reopen, and runs 1,500 random
+statements against the engine and an in-memory model of the same table,
+comparing every query. Planner unit tests pin the access path chosen for
+each predicate shape. There are no performance numbers for this layer
+yet. The columnar time-series path in `docs/sql.md` is not built. Scope
+and deviations are listed there.
 
 ## Snapshots and transactions
 
