@@ -22,11 +22,11 @@ replicated, sharded, transactional database. Full design in
 | Roadmap item (Dec to Feb) | Target | Measured | Status |
 |---|---|---|---|
 | Single-node LSM with WAL, memtable, SSTables, Bloom, leveled compaction | works, crash-safe | 6 kill-mid-write rounds, 0 acknowledged keys lost | done |
-| YCSB A to F within 2x of RocksDB | every workload | every workload within the noise floor (table below) | done, needs a quiet-machine rerun |
+| YCSB A to F within 2x of RocksDB | every workload | every workload within the noise floor (table below), but that floor is 309%; F is 1.80x on medians | pending a quiet-machine rerun |
 | 500k writes/s single node | 500k | 112k at 1000 B values, 238k at 100 B (RocksDB: 128k and 195k) | not met; see gaps |
-| Point-read p99 under 1 ms | 1 ms | 148 to 168 us on read-mostly workloads; 1.4 ms on A (write-heavy) | met except workload A |
+| Point-read p99 under 1 ms | 1 ms | 92 to 168 us on read-mostly workloads; 1.4 ms on A (write-heavy) | met except workload A |
 | 1M-row range scan under 500 ms | 500 ms | 742 ms best of 3 (RocksDB 682 ms) | not met; see gaps |
-| Raft replication (Mar to May item, pulled forward) | 3 and 5 nodes | 3-node TCP cluster, failover 65 ms, 2,500-seed simulation clean | implemented |
+| Raft replication (Mar to May item, pulled forward) | 3 and 5 nodes | 3-node TCP cluster, first write after a leader stop: median 120 ms over 10 runs; 2,500-seed simulation clean before the follower-read fixes, rerun queued | implemented |
 | MVCC snapshots + SI transactions (Jun to Aug item, pulled forward) | zero anomalies at SI | snapshots, atomic batches, optimistic SI and serializable modes, 10 tests incl. write skew and phantoms | single shard implemented |
 | SQL subset (Sep to Nov item, pulled forward) | DDL, DML, SELECT with WHERE/GROUP BY/ORDER BY/LIMIT/JOIN, indexes | all of it on the row path, every statement one MVCC transaction; 1,500-step randomized differential test vs an in-memory model | row path done; columnar path and performance not measured |
 | Range sharding (Mar to May item) | split and merge under load | online split through the shard's Raft log, no data copied; stale clients redirected; cross-shard scans; membership change over the wire; node join, replica moves and rebalance; split by size; merge under concurrent writes with 0 acknowledged writes lost | split, merge, rebalance done (3 to 4 nodes, functional); 10-node throughput target not measured |
@@ -86,15 +86,18 @@ Roadmap target checks (same machine, same build):
 ### The noise floor, and why it is 309%
 
 The pass above ran on a shared laptop with four other sessions building
-and benchmarking at the same time; the load average during the runs was
-between 5 and 18 on 10 cores. RocksDB's read-only workload C varied by
+and benchmarking at the same time; the 1-minute load average recorded
+with each run was between 4.9 and 18.9 on 10 cores. RocksDB's read-only workload C varied by
 309% across its three runs, so that is the floor, and with a floor that
 high every cell lands "within noise". The comparison is honest but not
 sharp: it shows no workload where this engine is off by more than the
 machine's own variation, and it cannot show a 1.5x gap either way. A
-rerun on a quiet machine (load under 2) is queued; the earlier pass at
-load 30 to 85 is kept in `results/2026-12-02-loaded-machine/` as evidence
-of what contention does to a benchmark, not as a result.
+rerun on a quiet machine (load under 2) is queued. An earlier pass is kept
+in `results/2026-12-02-loaded-machine/`. Its records show a 1-minute load
+of 6.7 to 17.5, the same band as the pass above, but a 15-minute load of
+19 to 40 against 13 to 18: the machine had been far busier in the minutes
+before each run. It is kept as a second sample of a noisy machine, not
+as a better or worse result.
 
 ### Where the gaps are, on the medians
 
@@ -110,11 +113,12 @@ of what contention does to a benchmark, not as a result.
   heap.
 - **Point reads are ahead** (C and D) because every table has a Bloom
   filter at 10 bits per key and the whole index set sits in memory; the
-  page cache holds the 1 GiB data set either way.
-- **Load is bounded by the WAL syscall.** Profiling showed `write(2)` at
-  59% of single-writer time; group commit (one write per batch of
-  concurrent writers, 3.5 writes per syscall at 8 threads) is in, client
-  write batches are not.
+  page cache holds the 1 GB data set either way.
+- **Load is bounded by the WAL syscall.** Profiling showed `write(2)` as
+  the largest share of single-writer time; group commit (one write per batch of
+  concurrent writers; 3.8 and 4.0 writes per syscall in the 8-thread load
+  records at 1000 B and 100 B values, `records / group_commits`) is in,
+  client write batches are not.
 
 ## Tick-stream ingest
 
@@ -127,8 +131,9 @@ reports rows/s, bytes per row on disk after compaction, compression ratio
 against the 41-byte logical row, write amplification, one symbol's full
 range-scan time, and the load average before and after, as JSON in
 `results/tickload/`. The 100M-row and 1B-row runs wait for a quiet-machine
-slot; a 200k-row debug-build smoke gave 25.2 B/row with LZ4 (1.63x) and
-write amplification 2.2, numbers that only show the tool works.
+slot. A 200k-row smoke on the real day (`results/evidence/tickload/`) gave
+25.2 B/row with LZ4 (1.63x) and write amplification 2.2. Those
+numbers only show the tool works.
 
 ## SQL subset
 
@@ -194,15 +199,17 @@ What is checked:
   duplication, delay, partitions, crash and restart from storage, pauses
   and clock skew. Every step checks election safety, state-machine safety
   and log matching; every run ends with a linearizability check of the
-  full client history (`tests/linearizability.rs`, Wing-Gong with
-  memoisation). 40 three-node and 21 five-node seeds run in `cargo test`;
-  the ignored 2,500-seed sweep (2,000 steps each) passed in 378 s at load
-  1.6 on Dec 3. Half of the simulated reads go through followers, which
+  full client history (`src/linearizability.rs`, Wing-Gong with
+  memoisation). 40 three-node and 21 five-node seeds of 1,500 steps run in
+  `cargo test`. The ignored 2,500-seed sweep (2,000 steps each) passed once,
+  before the follower-read fixes; that run's output was not kept, and a
+  recorded rerun is queued for a quiet slot. Half of the simulated reads go through followers, which
   is how two forwarding bugs were found.
 - `tests/cluster.rs`: three real servers on localhost TCP. Writes and
   linearizable reads through the client, reads through a follower, leader
   stopped mid-stream with every acknowledged write still readable (first
-  write after the stop completed in 65 ms), all nodes restarted from
+  write after the stop: median 120 ms, 64 to 591 ms over 10 runs, asserted under
+  2 s, in `results/evidence/summary.json`), all nodes restarted from
   disk, and a node that fell behind the compacted log caught up by
   snapshot install.
 
@@ -211,8 +218,13 @@ What is checked:
   symmetric partitions and disk stalls injected through a chaos endpoint
   (no root needed), final-state agreement across nodes, and the same
   linearizability check over the whole history. Writes a JSON report with
-  the load average before and after. Smoke runs so far: 6 s and 8 s, 525
-  and 930 ops, 0 unresponded, linearizable. The 10-hour run waits for a
+  the load average before and after. The committed 12 s run
+  (`results/evidence/jepsen/`, the same one CI runs on every push) had
+  703 writes and 704 reads acknowledged, 0 unresponded and 10 nemesis
+  events, and was linearizable with all nodes agreeing on the final state.
+  A run with fewer completed operations than `--min-ops` (default 10 per
+  second) or with no nemesis event exits non-zero instead of passing.
+  The 10-hour run waits for a
   quiet machine.
 
 ### Range sharding
@@ -261,8 +273,7 @@ cargo run --release --bin rkv -- rebalance --map shards.json --watch 10   # auto
   and one automatic round merges two shards whose replica sets differ.
 - **Merge under writes.** Two shards merge while a writer keeps writing
   across both halves. Every acknowledged write is read back afterwards.
-  The merge takes about 170 to 190 ms for 300 keys on this machine
-  (functional numbers, not a benchmark).
+  The test writes 300 keys and checks correctness, not speed.
 - **Merge edge cases.**
   - Rows deleted in the right shard after the split stay deleted. The
     left shard purges the stale hard-linked copy of the range before
@@ -302,6 +313,11 @@ cargo test                              # unit, integration, crash-recovery, sim
 cargo test --release -- --ignored       # 2,500-seed Raft sweep and the long randomized test
 cargo run --release --bin ycsb -- --help
 ```
+
+Every number in this README outside the generated table is either code or
+listed in `scripts/readme_numbers.json` with the committed file it comes
+from; CI runs `scripts/check_readme_numbers.py` and fails on an unmapped or
+mismatched number.
 
 The RocksDB baseline is behind a feature flag so CI does not compile
 RocksDB from source:

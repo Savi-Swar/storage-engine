@@ -2,6 +2,10 @@
 
 Status: v0.1, December 2026. Covers the Dec-to-Feb quarter in detail and the
 three later quarters in one paragraph each so that nothing built now blocks them.
+Since then the later quarters' replication, MVCC, sharding and SQL have
+been built; their designs and deviations are in `docs/`, and the README's
+status table is the current state. Where this document says "out of
+scope", read "designed in docs/".
 
 ## 1. Problem
 
@@ -276,7 +280,7 @@ flags, same process, same harness).
 
 **Harness.** One binary, `ycsb`, with a `KvStore` trait implemented by this
 engine and by RocksDB. Per run: fresh directory, load phase of N records
-(default 1M, 16-byte keys `user<zero-padded int>`, 1000-byte values), then the
+(default 1M, 20-byte keys `user<zero-padded int>`, 1000-byte values), then the
 workload phase of N operations across T threads (default 8). Both engines
 run with `sync=false`, compression off, 64 MiB memtable, 256 MiB block cache.
 Workloads follow the YCSB core spec:

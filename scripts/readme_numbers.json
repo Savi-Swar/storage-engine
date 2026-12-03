@@ -1,0 +1,620 @@
+{
+ "generated_block_source": "results/2026-12-02/ycsb.jsonl",
+ "_doc": "Every README number outside the generated block and code must sit in one of these passages. Each check is either expr (evaluated by scripts/check_readme_numbers.py against committed files; result must equal value) or why (not a measurement).",
+ "claims": [
+  {
+   "text": "## Status (Dec 3, 2026)",
+   "checks": [
+    {
+     "value": "3, 2026",
+     "why": "date of the status snapshot"
+    }
+   ]
+  },
+  {
+   "text": "6 kill-mid-write rounds, 0 acknowledged keys lost",
+   "checks": [
+    {
+     "value": "6",
+     "expr": "grep('tests/crash_recovery.rs', r'for round in 0\\.\\.(\\d+)')"
+    },
+    {
+     "value": "0",
+     "why": "the test's assertion: it fails on any lost acknowledged key"
+    }
+   ]
+  },
+  {
+   "text": "YCSB A to F within 2x of RocksDB",
+   "checks": [
+    {
+     "value": "2",
+     "why": "roadmap target, not a measurement"
+    }
+   ]
+  },
+  {
+   "text": "but that floor is 309%; F is 1.80x on medians",
+   "checks": [
+    {
+     "value": "309",
+     "expr": "f(noise(jsonl('results/2026-12-02/ycsb.jsonl')) * 100, '.0f')"
+    },
+    {
+     "value": "1.80",
+     "expr": "f(cellmed(jsonl('results/2026-12-02/ycsb.jsonl'), 'rocksdb', 'f', 'run.ops_per_sec') / cellmed(jsonl('results/2026-12-02/ycsb.jsonl'), 'lsm', 'f', 'run.ops_per_sec'), '.2f')"
+    }
+   ]
+  },
+  {
+   "text": "| 500k writes/s single node | 500k |",
+   "checks": [
+    {
+     "value": "500",
+     "why": "roadmap target, not a measurement"
+    }
+   ]
+  },
+  {
+   "text": "112k at 1000 B values, 238k at 100 B (RocksDB: 128k and 195k)",
+   "checks": [
+    {
+     "value": "112",
+     "expr": "k(sel(jsonl('results/2026-12-02/ycsb.jsonl'), engine='lsm', workload='load', value_size=1000)[0]['load']['ops_per_sec'])[:-1]"
+    },
+    {
+     "value": "1000",
+     "expr": "str(sel(jsonl('results/2026-12-02/ycsb.jsonl'), engine='lsm', workload='load')[0]['value_size'])"
+    },
+    {
+     "value": "238",
+     "expr": "k(sel(jsonl('results/2026-12-02/ycsb.jsonl'), engine='lsm', workload='load', value_size=100)[0]['load']['ops_per_sec'])[:-1]"
+    },
+    {
+     "value": "100 B",
+     "expr": "str(sel(jsonl('results/2026-12-02/ycsb.jsonl'), engine='lsm', workload='load')[1]['value_size']) + ' B'"
+    },
+    {
+     "value": "128",
+     "expr": "k(sel(jsonl('results/2026-12-02/ycsb.jsonl'), engine='rocksdb', workload='load', value_size=1000)[0]['load']['ops_per_sec'])[:-1]"
+    },
+    {
+     "value": "195",
+     "expr": "k(sel(jsonl('results/2026-12-02/ycsb.jsonl'), engine='rocksdb', workload='load', value_size=100)[0]['load']['ops_per_sec'])[:-1]"
+    }
+   ]
+  },
+  {
+   "text": "| Point-read p99 under 1 ms | 1 ms |",
+   "checks": [
+    {
+     "value": "99",
+     "why": "the percentile's name"
+    },
+    {
+     "value": "1",
+     "why": "roadmap target, not a measurement"
+    }
+   ]
+  },
+  {
+   "text": "92 to 168 us on read-mostly workloads; 1.4 ms on A (write-heavy)",
+   "checks": [
+    {
+     "value": "92",
+     "expr": "f(min(cellmed(jsonl('results/2026-12-02/ycsb.jsonl'), 'lsm', w, 'run.latency.p99_us') for w in 'bcd'), '.0f')"
+    },
+    {
+     "value": "168",
+     "expr": "f(max(cellmed(jsonl('results/2026-12-02/ycsb.jsonl'), 'lsm', w, 'run.latency.p99_us') for w in 'bcd'), '.0f')"
+    },
+    {
+     "value": "1.4",
+     "expr": "f(cellmed(jsonl('results/2026-12-02/ycsb.jsonl'), 'lsm', 'a', 'run.latency.p99_us') / 1000, '.1f')"
+    }
+   ]
+  },
+  {
+   "text": "| 1M-row range scan under 500 ms | 500 ms |",
+   "checks": [
+    {
+     "value": "1",
+     "why": "roadmap target, not a measurement (1M rows)"
+    },
+    {
+     "value": "500",
+     "why": "roadmap target, not a measurement"
+    }
+   ]
+  },
+  {
+   "text": "742 ms best of 3 (RocksDB 682 ms)",
+   "checks": [
+    {
+     "value": "742",
+     "expr": "f(min(sel(jsonl('results/2026-12-02/ycsb.jsonl'), engine='lsm', workload='scan1m')[0]['scan']['secs']) * 1000, '.0f')"
+    },
+    {
+     "value": "3",
+     "expr": "str(len(sel(jsonl('results/2026-12-02/ycsb.jsonl'), engine='lsm', workload='scan1m')[0]['scan']['secs']))"
+    },
+    {
+     "value": "682",
+     "expr": "f(min(sel(jsonl('results/2026-12-02/ycsb.jsonl'), engine='rocksdb', workload='scan1m')[0]['scan']['secs']) * 1000, '.0f')"
+    }
+   ]
+  },
+  {
+   "text": "| 3 and 5 nodes |",
+   "checks": [
+    {
+     "value": "3",
+     "why": "roadmap target, not a measurement"
+    },
+    {
+     "value": "5",
+     "why": "roadmap target, not a measurement"
+    }
+   ]
+  },
+  {
+   "text": "3-node TCP cluster, first write after a leader stop: median 120 ms over 10 runs; 2,500-seed simulation clean before the follower-read fixes, rerun queued",
+   "checks": [
+    {
+     "value": "3",
+     "expr": "str(load('results/evidence/summary.json')['failover']['nodes'])"
+    },
+    {
+     "value": "120",
+     "expr": "str(load('results/evidence/summary.json')['failover']['first_write_ms_median'])"
+    },
+    {
+     "value": "10",
+     "expr": "str(load('results/evidence/summary.json')['failover']['runs'])"
+    },
+    {
+     "value": "2,500",
+     "expr": "f(sim_seeds(steps=2000), ',')"
+    }
+   ]
+  },
+  {
+   "text": "10 tests incl. write skew and phantoms",
+   "checks": [
+    {
+     "value": "10",
+     "expr": "str(count('tests/mvcc.rs', '#[test]'))"
+    }
+   ]
+  },
+  {
+   "text": "1,500-step randomized differential test",
+   "checks": [
+    {
+     "value": "1,500",
+     "expr": "f(int(grep('tests/sql.rs', r'for step in 0\\.\\.(\\d+)')), ',')"
+    }
+   ]
+  },
+  {
+   "text": "merge under concurrent writes with 0 acknowledged writes lost | split, merge, rebalance done (3 to 4 nodes, functional); 10-node throughput target not measured",
+   "checks": [
+    {
+     "value": "0",
+     "why": "tests/rebalance.rs asserts every acknowledged write is read back"
+    },
+    {
+     "value": "3",
+     "why": "tests/rebalance.rs: three founders, a fourth node joins"
+    },
+    {
+     "value": "4",
+     "why": "tests/rebalance.rs: three founders, a fourth node joins"
+    },
+    {
+     "value": "10-node",
+     "why": "roadmap target (10 nodes), not measured"
+    }
+   ]
+  },
+  {
+   "text": "Methodology in `DESIGN.md` section 9.",
+   "checks": [
+    {
+     "value": "9",
+     "expr": "grep('DESIGN.md', r'^## (\\d+)\\. Benchmark methodology')"
+    }
+   ]
+  },
+  {
+   "text": "HDR histogram (3 significant digits)",
+   "checks": [
+    {
+     "value": "3",
+     "expr": "grep('src/bin/ycsb.rs', r'Histogram::<u64>::new_with_bounds\\(1, [\\d_]+, (\\d+)\\)')"
+    }
+   ]
+  },
+  {
+   "text": "(20-byte key + value)",
+   "checks": [
+    {
+     "value": "20",
+     "expr": "str(jsonl('results/2026-12-02/ycsb.jsonl')[0]['key_size'])"
+    }
+   ]
+  },
+  {
+   "text": "### The noise floor, and why it is 309%",
+   "checks": [
+    {
+     "value": "309",
+     "expr": "f(noise(jsonl('results/2026-12-02/ycsb.jsonl')) * 100, '.0f')"
+    }
+   ]
+  },
+  {
+   "text": "the 1-minute load average recorded with each run was between 4.9 and 18.9 on 10 cores. RocksDB's read-only workload C varied by 309% across its three runs",
+   "checks": [
+    {
+     "value": "1-minute",
+     "why": "which load average"
+    },
+    {
+     "value": "4.9",
+     "expr": "f(min(loadavg(jsonl('results/2026-12-02/ycsb.jsonl'), 0)), '.1f')"
+    },
+    {
+     "value": "18.9",
+     "expr": "f(max(loadavg(jsonl('results/2026-12-02/ycsb.jsonl'), 0)), '.1f')"
+    },
+    {
+     "value": "10",
+     "expr": "jsonl('results/2026-12-02/ycsb.jsonl')[0]['machine']['ncpu']"
+    },
+    {
+     "value": "309",
+     "expr": "f(spread(cell(jsonl('results/2026-12-02/ycsb.jsonl'), 'rocksdb', 'c', 'run.ops_per_sec')) * 100, '.0f')"
+    }
+   ]
+  },
+  {
+   "text": "it cannot show a 1.5x gap either way. A rerun on a quiet machine (load under 2) is queued.",
+   "checks": [
+    {
+     "value": "1.5",
+     "why": "an example gap size, not a measurement"
+    },
+    {
+     "value": "2",
+     "why": "the quiet-machine threshold for the rerun"
+    }
+   ]
+  },
+  {
+   "text": "Its records show a 1-minute load of 6.7 to 17.5, the same band as the pass above, but a 15-minute load of 19 to 40 against 13 to 18:",
+   "checks": [
+    {
+     "value": "1-minute",
+     "why": "which load average"
+    },
+    {
+     "value": "15-minute",
+     "why": "which load average"
+    },
+    {
+     "value": "6.7",
+     "expr": "f(min(loadavg(jsonl('results/2026-12-02-loaded-machine/ycsb.jsonl'), 0)), '.1f')"
+    },
+    {
+     "value": "17.5",
+     "expr": "f(max(loadavg(jsonl('results/2026-12-02-loaded-machine/ycsb.jsonl'), 0)), '.1f')"
+    },
+    {
+     "value": "19 to 40",
+     "expr": "f(min(loadavg(jsonl('results/2026-12-02-loaded-machine/ycsb.jsonl'), 2)), '.0f') + ' to ' + f(max(loadavg(jsonl('results/2026-12-02-loaded-machine/ycsb.jsonl'), 2)), '.0f')"
+    },
+    {
+     "value": "13 to 18",
+     "expr": "f(min(loadavg(jsonl('results/2026-12-02/ycsb.jsonl'), 2)), '.0f') + ' to ' + f(max(loadavg(jsonl('results/2026-12-02/ycsb.jsonl'), 2)), '.0f')"
+    }
+   ]
+  },
+  {
+   "text": "**Write amplification 4.0 to 4.3 versus RocksDB's 3.4 to 3.9.**",
+   "checks": [
+    {
+     "value": "4.0 to 4.3",
+     "expr": "f(min(cellmed(jsonl('results/2026-12-02/ycsb.jsonl'), 'lsm', w, 'run.write_amplification') for w in 'abcdef'), '.1f') + ' to ' + f(max(cellmed(jsonl('results/2026-12-02/ycsb.jsonl'), 'lsm', w, 'run.write_amplification') for w in 'abcdef'), '.1f')"
+    },
+    {
+     "value": "3.4 to 3.9",
+     "expr": "f(min(cellmed(jsonl('results/2026-12-02/ycsb.jsonl'), 'rocksdb', w, 'run.write_amplification') for w in 'abcdef'), '.1f') + ' to ' + f(max(cellmed(jsonl('results/2026-12-02/ycsb.jsonl'), 'rocksdb', w, 'run.write_amplification') for w in 'abcdef'), '.1f')"
+    }
+   ]
+  },
+  {
+   "text": "filter at 10 bits per key",
+   "checks": [
+    {
+     "value": "10",
+     "expr": "grep('src/db.rs', r'bloom_bits_per_key: (\\d+),')"
+    }
+   ]
+  },
+  {
+   "text": "the 1 GB data set",
+   "checks": [
+    {
+     "value": "1",
+     "expr": "f(sel(jsonl('results/2026-12-02/ycsb.jsonl'), workload='a')[0]['run']['logical_live_bytes'] / 1e9, '.0f')"
+    }
+   ]
+  },
+  {
+   "text": "3.8 and 4.0 writes per syscall in the 8-thread load records at 1000 B and 100 B values,",
+   "checks": [
+    {
+     "value": "3.8",
+     "expr": "f(sel(jsonl('results/2026-12-02/ycsb.jsonl'), engine='lsm', workload='load', value_size=1000)[0]['records'] / sel(jsonl('results/2026-12-02/ycsb.jsonl'), engine='lsm', workload='load', value_size=1000)[0]['engine_stats']['group_commits'], '.1f')"
+    },
+    {
+     "value": "4.0",
+     "expr": "f(sel(jsonl('results/2026-12-02/ycsb.jsonl'), engine='lsm', workload='load', value_size=100)[0]['records'] / sel(jsonl('results/2026-12-02/ycsb.jsonl'), engine='lsm', workload='load', value_size=100)[0]['engine_stats']['group_commits'], '.1f')"
+    },
+    {
+     "value": "8",
+     "expr": "str(sel(jsonl('results/2026-12-02/ycsb.jsonl'), engine='lsm', workload='load')[0]['threads'])"
+    },
+    {
+     "value": "1000 B and 100 B",
+     "expr": "' B and '.join(str(r['value_size']) for r in sel(jsonl('results/2026-12-02/ycsb.jsonl'), engine='lsm', workload='load')) + ' B'"
+    }
+   ]
+  },
+  {
+   "text": "(269,748 NASDAQ messages for one symbol)",
+   "checks": [
+    {
+     "value": "269,748",
+     "expr": "f(int(grep('results/evidence/summary.json', r'\\((\\d+) messages\\)')), ',')"
+    }
+   ]
+  },
+  {
+   "text": "19 bytes) with a 22-byte packed value.",
+   "checks": [
+    {
+     "value": "19",
+     "expr": "str(sum(int(x) for x in grep('src/bin/tickload.rs', r'const KEY_LEN: usize = ([\\d +]+);').split('+')))"
+    },
+    {
+     "value": "22",
+     "expr": "str(sum(int(x) for x in grep('src/bin/tickload.rs', r'const VAL_LEN: usize = ([\\d +]+);').split('+')))"
+    }
+   ]
+  },
+  {
+   "text": "against the 41-byte logical row",
+   "checks": [
+    {
+     "value": "41",
+     "expr": "str(load('results/evidence/summary.json')['tickload']['logical_bytes_per_row'])"
+    }
+   ]
+  },
+  {
+   "text": "The 100M-row and 1B-row runs wait for a quiet-machine slot.",
+   "checks": [
+    {
+     "value": "100",
+     "why": "roadmap target, not a measurement (100M rows)"
+    },
+    {
+     "value": "1B",
+     "why": "roadmap target, not a measurement (1B rows)"
+    }
+   ]
+  },
+  {
+   "text": "A 200k-row smoke on the real day",
+   "checks": [
+    {
+     "value": "200",
+     "expr": "k(load('results/evidence/summary.json')['tickload']['rows'])[:-1]"
+    }
+   ]
+  },
+  {
+   "text": "25.2 B/row with LZ4 (1.63x) and write amplification 2.2.",
+   "checks": [
+    {
+     "value": "25.2",
+     "expr": "str(load('results/evidence/summary.json')['tickload']['bytes_per_row'])"
+    },
+    {
+     "value": "1.63",
+     "expr": "str(load('results/evidence/summary.json')['tickload']['compression_ratio'])"
+    },
+    {
+     "value": "2.2",
+     "expr": "str(load('results/evidence/summary.json')['tickload']['write_amplification'])"
+    }
+   ]
+  },
+  {
+   "text": "and runs 1,500 random statements",
+   "checks": [
+    {
+     "value": "1,500",
+     "expr": "f(int(grep('tests/sql.rs', r'for step in 0\\.\\.(\\d+)')), ',')"
+    }
+   ]
+  },
+  {
+   "text": "40 three-node and 21 five-node seeds of 1,500 steps run in",
+   "checks": [
+    {
+     "value": "40",
+     "expr": "str(sim_seeds(nodes=3, steps=1500))"
+    },
+    {
+     "value": "21",
+     "expr": "str(sim_seeds(nodes=5, steps=1500))"
+    },
+    {
+     "value": "1,500",
+     "expr": "f(int(grep('tests/raft_sim.rs', r'run_seed\\(seed, 3, (\\d+)\\)')), ',')"
+    }
+   ]
+  },
+  {
+   "text": "The ignored 2,500-seed sweep (2,000 steps each)",
+   "checks": [
+    {
+     "value": "2,500",
+     "expr": "f(sim_seeds(steps=2000), ',')"
+    },
+    {
+     "value": "2,000",
+     "expr": "f(int(grep('tests/raft_sim.rs', r'fn thousands_of_seeds\\(\\) \\{\\s*for seed in \\d+\\.\\.\\d+ \\{\\s*run_seed\\(seed, \\d, (\\d+)\\)')), ',')"
+    }
+   ]
+  },
+  {
+   "text": "(first write after the stop: median 120 ms, 64 to 591 ms over 10 runs, asserted under 2 s,",
+   "checks": [
+    {
+     "value": "120",
+     "expr": "str(load('results/evidence/summary.json')['failover']['first_write_ms_median'])"
+    },
+    {
+     "value": "64",
+     "expr": "str(load('results/evidence/summary.json')['failover']['first_write_ms_min'])"
+    },
+    {
+     "value": "591",
+     "expr": "str(load('results/evidence/summary.json')['failover']['first_write_ms_max'])"
+    },
+    {
+     "value": "10",
+     "expr": "str(load('results/evidence/summary.json')['failover']['runs'])"
+    },
+    {
+     "value": "2 s",
+     "expr": "grep('tests/cluster.rs', r'first < Duration::from_secs\\((\\d+)\\)') + ' s'"
+    }
+   ]
+  },
+  {
+   "text": "The committed 12 s run",
+   "checks": [
+    {
+     "value": "12",
+     "expr": "str(load('results/evidence/summary.json')['jepsen']['duration_s'])"
+    }
+   ]
+  },
+  {
+   "text": "703 writes and 704 reads acknowledged, 0 unresponded and 10 nemesis events,",
+   "checks": [
+    {
+     "value": "703",
+     "expr": "str(load('results/evidence/summary.json')['jepsen']['writes_ok'])"
+    },
+    {
+     "value": "704",
+     "expr": "str(load('results/evidence/summary.json')['jepsen']['reads_ok'])"
+    },
+    {
+     "value": "0",
+     "expr": "str(load('results/evidence/summary.json')['jepsen']['unresponded'])"
+    },
+    {
+     "value": "10",
+     "expr": "str(load('results/evidence/summary.json')['jepsen']['nemesis_events'])"
+    }
+   ]
+  },
+  {
+   "text": "(default 10 per second)",
+   "checks": [
+    {
+     "value": "10",
+     "expr": "grep('src/bin/jepsen.rs', r'args\\.min_ops\\.unwrap_or\\(args\\.duration \\* (\\d+)\\)')"
+    }
+   ]
+  },
+  {
+   "text": "The 10-hour run waits for a quiet machine.",
+   "checks": [
+    {
+     "value": "10",
+     "why": "roadmap target, not a measurement (10-hour soak)"
+    }
+   ]
+  },
+  {
+   "text": "node 4 joins empty",
+   "checks": [
+    {
+     "value": "4",
+     "expr": "grep('tests/rebalance.rs', r'fn join_split_by_size_rebalance_and_restart\\(\\) \\{\\s*let all = free_bases\\((\\d+),')"
+    }
+   ]
+  },
+  {
+   "text": "Then node 4 serves scans",
+   "checks": [
+    {
+     "value": "4",
+     "expr": "grep('tests/rebalance.rs', r'fn join_split_by_size_rebalance_and_restart\\(\\) \\{\\s*let all = free_bases\\((\\d+),')"
+    }
+   ]
+  },
+  {
+   "text": "The test writes 300 keys",
+   "checks": [
+    {
+     "value": "300",
+     "expr": "grep('tests/rebalance.rs', r'fn merge_while_writing_loses_no_acknowledged_write\\(\\) \\{[\\s\\S]*?for i in 0\\.\\.(\\d+)')"
+    }
+   ]
+  },
+  {
+   "text": "Nothing here has been measured at the 10-node, 5M writes/s target.",
+   "checks": [
+    {
+     "value": "10",
+     "why": "roadmap target, not a measurement"
+    },
+    {
+     "value": "5M",
+     "why": "roadmap target, not a measurement"
+    }
+   ]
+  },
+  {
+   "text": "(no cross-shard 2PC yet)",
+   "checks": [
+    {
+     "value": "2PC",
+     "why": "protocol name"
+    }
+   ]
+  },
+  {
+   "text": "See DESIGN.md sections 10 and 11",
+   "checks": [
+    {
+     "value": "10",
+     "expr": "grep('DESIGN.md', r'^## (\\d+)\\. Risks')"
+    },
+    {
+     "value": "11",
+     "expr": "grep('DESIGN.md', r'^## (\\d+)\\. Out of scope')"
+    }
+   ]
+  }
+ ]
+}

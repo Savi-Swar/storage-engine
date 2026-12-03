@@ -23,18 +23,22 @@ node (lose volatile state, keep storage) and restart it later; pause a node
 node's clock (tick it twice or half as often).
 
 Clients are simulated too: each proposes puts and issues reads on a small
-key space (8 keys) through whichever node it thinks is leader, with
+key space (4 keys, `KEYS` in `tests/raft_sim.rs`) through whichever node it thinks is leader, with
 timeouts and retries, and records `(invoke, ok | fail | timeout)` events in
 a history. After the run, invariants:
 
 - Raft: election safety, log matching, leader completeness, state machine
   safety (every node's applied sequence is a prefix of the longest).
 - Client: the history is linearizable with respect to a register per key.
-  The checker is a Wing-Gong-Lamport search (`tests/linearizability.rs`),
+  The checker is a Wing-Gong-Lamport search (`src/linearizability.rs`),
   which is fast enough for histories of a few thousand operations per key.
 
-CI runs 200 seeds of 2,000 steps each on every push; the nightly job runs
-50,000 seeds. A failing seed is committed as a regression test by number.
+`cargo test` (and so CI, on every push) runs 40 three-node seeds and 21
+five-node seeds of 1,500 steps each. The ignored sweep runs 2,000
+three-node and 500 five-node seeds of 2,000 steps
+(`cargo test --release --test raft_sim -- --ignored`). It runs by hand in
+a quiet slot, because there is no scheduled job. A failing seed is
+committed as a regression test by number.
 
 ## Layer 2: real processes
 

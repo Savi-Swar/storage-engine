@@ -173,7 +173,15 @@ fn main() {
     });
     assert!(!day.is_empty(), "no ticks loaded");
     let source_desc = match &args.source {
-        Some(p) => format!("{} ({} messages)", p.display(), day.len()),
+        // File name only: reports are committed, local paths are not.
+        Some(p) => format!(
+            "{} ({} messages)",
+            p.file_name().map_or_else(
+                || p.display().to_string(),
+                |f| f.to_string_lossy().into_owned()
+            ),
+            day.len()
+        ),
         None => format!("synthetic ({} messages per day)", day.len()),
     };
     let tmp;

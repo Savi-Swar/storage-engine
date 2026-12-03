@@ -1,0 +1,13 @@
+[   1.97s] nemesis: SIGSTOP node 2
+[   3.14s] nemesis: SIGCONT node 2
+[   3.75s] nemesis: kill -9 node 1
+[   4.92s] nemesis: restart node 1
+[   5.73s] nemesis: isolate node 2
+[   8.17s] nemesis: heal partition
+[   9.04s] nemesis: SIGSTOP node 1
+[   9.78s] nemesis: SIGCONT node 1
+[  10.97s] nemesis: disk stall 200 ms on node 3
+[  12.36s] nemesis: stall off on node 3
+ops: 703 writes ok, 0 writes unresponded, 704 reads ok, 0 reads unresponded, 0 rejected; 10 nemesis events; load { 3.42 3.34 3.52 } -> { 2.97 3.25 3.48 }
+report: results/evidence/jepsen/1796336142.json
+LINEARIZABLE, final state agrees on all nodes

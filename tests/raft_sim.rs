@@ -696,6 +696,7 @@ fn three_nodes_many_seeds() {
         total.partitions > 0 && total.crashes > 0,
         "nemesis never fired: {total:?}"
     );
+    assert!(total.ops_ok > 0, "no client operation completed: {total:?}");
 }
 
 #[test]
@@ -706,6 +707,11 @@ fn five_nodes_many_seeds() {
         total.add(&s);
     }
     eprintln!("5 nodes x 21 seeds: {total:?}");
+    assert!(
+        total.partitions > 0 && total.crashes > 0,
+        "nemesis never fired: {total:?}"
+    );
+    assert!(total.ops_ok > 0, "no client operation completed: {total:?}");
 }
 
 #[test]

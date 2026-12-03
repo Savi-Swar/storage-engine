@@ -19,3 +19,11 @@
 .idea/
 .vscode/
 .megapowers/
+
+# Local admin state and profiling output
+shards.json
+perf.data*
+flamegraph.svg
+*.profraw
+*.profdata
+__pycache__/

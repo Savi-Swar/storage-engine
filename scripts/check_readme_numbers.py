@@ -1,0 +1,263 @@
+"""Fail if a number in README.md is not backed by committed files.
+
+Every number in README.md must be one of:
+
+1. Inside the generated YCSB block (between the ycsb-table markers). The
+   block must equal what scripts/report.py prints for the committed JSONL
+   named in the manifest, so it is checked, not trusted.
+2. Inside a fenced code block, inline code, a link target or an HTML
+   comment: commands, paths and flags, not claims.
+3. Inside a passage listed in scripts/readme_numbers.json. Each number in
+   a passage needs a check: either `expr`, evaluated against committed
+   results or source files, whose string result must equal the README
+   text, or `why`, for numbers that are not measurements (targets, dates,
+   test parameters described in words).
+
+It fails on a number outside all three, a passage that no longer occurs,
+a number in a passage with no check, and an expression whose value
+differs from the README. Standard library only.
+
+Usage: python3 -I scripts/check_readme_numbers.py [README.md]
+"""
+
+import json
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "scripts"))
+import report
+
+START = report.START
+END = report.END
+# A digit run not glued to a preceding letter (L0, LZ4, p99 are names).
+NUMBER = re.compile(r"(?<![A-Za-z0-9.,])\d+(?:,\d{3})*(?:\.\d+)?")
+
+
+# ---- helpers available to manifest expressions ----------------------------
+
+
+def read(path):
+    return (ROOT / path).read_text()
+
+
+def jsonl(path):
+    return [json.loads(line) for line in read(path).splitlines() if line.strip()]
+
+
+def load(path):
+    return json.loads(read(path))
+
+
+def get(obj, dotted):
+    for part in dotted.split("."):
+        obj = obj[int(part)] if isinstance(obj, list) else obj[part]
+    return obj
+
+
+def sel(rows, **kw):
+    out = [r for r in rows if all(r.get(k) == v for k, v in kw.items())]
+    if not out:
+        raise ValueError(f"no record matches {kw}")
+    return out
+
+
+def cell(rows, engine, workload, field):
+    """Values of `field` over the runs of one (engine, workload) cell."""
+    return [get(r, field) for r in sel(rows, engine=engine, workload=workload)]
+
+
+def cellmed(rows, engine, workload, field):
+    return report.median(cell(rows, engine, workload, field))
+
+
+def noise(rows):
+    """report.py's noise floor: the largest RocksDB throughput spread."""
+    wls = sorted({r["workload"] for r in rows if r["workload"] in "abcdef"})
+    return max(report.spread(cell(rows, "rocksdb", w, "run.ops_per_sec")) for w in wls)
+
+
+def loadavg(rows, i):
+    """The i-th load average (0: 1-min, 2: 15-min) of every record."""
+    return [float(r["machine"]["loadavg"].strip("{} ").split()[i]) for r in rows]
+
+
+def grep(path, pattern, group=1):
+    m = re.search(pattern, read(path), re.MULTILINE)
+    if not m:
+        raise ValueError(f"{pattern!r} not found in {path}")
+    return m.group(group)
+
+
+def count(path, needle):
+    return read(path).count(needle)
+
+
+def sim_seeds(nodes=None, steps=None):
+    """Seeds run by tests/raft_sim.rs loops, filtered by nodes and steps."""
+    n = 0
+    pat = r"for seed in (\d+)\.\.(=?)(\d+) \{\s*(?:let s = )?run_seed\(seed, (\d+), (\d+)\)"
+    for a, eq, b, nd, st in re.findall(pat, read("tests/raft_sim.rs")):
+        if (nodes is None or int(nd) == nodes) and (steps is None or int(st) == steps):
+            n += int(b) - int(a) + (1 if eq else 0)
+    return n
+
+
+def f(x, spec):
+    return format(x, spec)
+
+
+HELPERS = {
+    "jsonl": jsonl,
+    "load": load,
+    "get": get,
+    "sel": sel,
+    "cell": cell,
+    "cellmed": cellmed,
+    "noise": noise,
+    "spread": report.spread,
+    "loadavg": loadavg,
+    "grep": grep,
+    "count": count,
+    "sim_seeds": sim_seeds,
+    "k": report.fmt_k,
+    "f": f,
+    "min": min,
+    "max": max,
+    "len": len,
+    "sum": sum,
+    "int": int,
+    "str": str,
+}
+
+
+# ---- README scanning --------------------------------------------------------
+
+
+def exempt_spans(text):
+    spans = []
+    for pat in (
+        re.escape(START) + r".*?" + re.escape(END),
+        r"```.*?```",
+        r"<!--.*?-->",
+        r"`[^`\n]*`",
+        r"\]\([^)]*\)",
+    ):
+        spans += [m.span() for m in re.finditer(pat, text, re.DOTALL)]
+    return spans
+
+
+def normalise(text):
+    """Collapse whitespace runs; return the new text and new -> old index."""
+    out, idx = [], []
+    for i, ch in enumerate(text):
+        if ch.isspace():
+            if out and out[-1] == " ":
+                continue
+            ch = " "
+        out.append(ch)
+        idx.append(i)
+    return "".join(out), idx
+
+
+def check_generated_block(text, manifest, errors):
+    if START not in text or END not in text:
+        errors.append("README has no generated YCSB block")
+        return
+    block = text.split(START, 1)[1].split(END, 1)[0].strip()
+    src = manifest["generated_block_source"]
+    got = subprocess.run(
+        [sys.executable, "-I", str(ROOT / "scripts/report.py"), str(ROOT / src)],
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout.strip()
+    if got != block:
+        errors.append(
+            f"generated YCSB block differs from scripts/report.py {src}; "
+            f"regenerate with: python3 -I scripts/report.py {src} --readme README.md"
+        )
+
+
+def evaluate(expr):
+    return str(eval(expr, {"__builtins__": {}, **HELPERS}))
+
+
+def check(text, manifest):
+    errors = []
+    check_generated_block(text, manifest, errors)
+    spans = exempt_spans(text)
+    norm, idx = normalise(text)
+    covered = bytearray(len(text))
+    n_checks = n_exprs = 0
+
+    for entry in manifest["claims"]:
+        passage = " ".join(entry["text"].split())
+        hits = [m.start() for m in re.finditer(re.escape(passage), norm)]
+        if not hits:
+            errors.append(f"manifest passage not in README: {passage[:70]!r}")
+            continue
+        nums = [(m.start(), m.end(), m.group()) for m in NUMBER.finditer(passage)]
+        vouched = [False] * len(nums)
+        for c in entry["checks"]:
+            n_checks += 1
+            value = c["value"]
+            places = [m.start() for m in re.finditer(re.escape(value), passage)]
+            if not places:
+                errors.append(f"check value {value!r} not in passage {passage[:50]!r}")
+                continue
+            if "expr" in c:
+                n_exprs += 1
+                try:
+                    got = evaluate(c["expr"])
+                except Exception as e:  # noqa: BLE001
+                    errors.append(f"{value!r}: {c['expr']} raised {e!r}")
+                    continue
+                if got != value:
+                    errors.append(
+                        f"README says {value!r}, data says {got!r}: {c['expr']}"
+                    )
+            elif not c.get("why"):
+                errors.append(f"{value!r}: a check needs `expr` or `why`")
+                continue
+            for p in places:
+                for n, (s, e, _) in enumerate(nums):
+                    if p <= s and e <= p + len(value):
+                        vouched[n] = True
+        for n, (_, _, tok) in enumerate(nums):
+            if not vouched[n]:
+                errors.append(
+                    f"number {tok!r} in passage {passage[:50]!r} has no check"
+                )
+        for h in hits:
+            for i in range(idx[h], idx[h + len(passage) - 1] + 1):
+                covered[i] = 1
+
+    for m in NUMBER.finditer(text):
+        if covered[m.start()] or any(a <= m.start() < b for a, b in spans):
+            continue
+        line = text.count("\n", 0, m.start()) + 1
+        ctx = " ".join(text[max(0, m.start() - 30) : m.end() + 30].split())
+        errors.append(f"README.md:{line}: unmapped number {m.group()!r} in ...{ctx}...")
+    return errors, n_checks, n_exprs
+
+
+def main():
+    readme = Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / "README.md"
+    manifest = json.loads(read("scripts/readme_numbers.json"))
+    errors, n_checks, n_exprs = check(readme.read_text(), manifest)
+    if errors:
+        print(f"{len(errors)} README number problem(s):")
+        for e in errors:
+            print("  " + e)
+        sys.exit(1)
+    print(
+        f"README numbers OK: {n_checks} checks, {n_exprs} evaluated against "
+        "committed files; generated YCSB block matches report.py."
+    )
+
+
+if __name__ == "__main__":
+    main()

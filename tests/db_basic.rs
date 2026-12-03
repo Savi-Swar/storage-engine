@@ -164,8 +164,10 @@ fn concurrent_writers_group_commit() {
         assert_eq!(db.get(&k).unwrap(), Some(v), "key {i}");
     }
     let s = db.stats();
-    assert!(s.group_commits <= (threads * per) as u64, "{s:?}");
+    // At least one group held two or more writes (one group per write is
+    // what no grouping at all would give).
     assert!(s.group_commits > 0);
+    assert!(s.group_commits < (threads * per) as u64, "{s:?}");
     eprintln!(
         "{} writes in {} group commits",
         threads * per,
@@ -177,4 +179,77 @@ fn concurrent_writers_group_commit() {
         db.scan(None, None).unwrap().count(),
         (threads * per) as usize
     );
+}
+
+#[test]
+fn group_commit_batches_writers_behind_a_sync() {
+    // With an fsync per group, writers that arrive while the leader syncs
+    // queue up and go out together: at least two writes per syscall, on
+    // any machine. If grouping broke, this would be one sync per write.
+    let dir = tempfile::tempdir().unwrap();
+    let opts = Options {
+        sync: lsm::SyncPolicy::Always,
+        ..Options::small_for_tests()
+    };
+    let db = Db::open(dir.path(), opts).unwrap();
+    let threads = 8u32;
+    let per = 100u32;
+    std::thread::scope(|s| {
+        for t in 0..threads {
+            let db = &db;
+            s.spawn(move || {
+                for i in 0..per {
+                    let (k, v) = kv(t * per + i);
+                    db.put(&k, &v).unwrap();
+                }
+            });
+        }
+    });
+    let writes = (threads * per) as u64;
+    let groups = db.stats().group_commits;
+    eprintln!("{writes} synced writes in {groups} group commits");
+    assert!(groups * 2 <= writes, "{groups} groups for {writes} writes");
+}
+
+#[test]
+fn writers_stall_at_the_l0_stop_trigger_and_resume_after_compaction() {
+    // The back-pressure path never ran in any benchmark (stalls = 0 in
+    // every record): at those sizes compaction keeps up. Force it: no
+    // background compaction and a stop trigger of 4 L0 files.
+    let dir = tempfile::tempdir().unwrap();
+    let opts = Options {
+        disable_auto_compaction: true,
+        l0_compaction_trigger: 2,
+        l0_slowdown_trigger: 3,
+        l0_stop_trigger: 4,
+        ..Options::small_for_tests()
+    };
+    let db = Db::open(dir.path(), opts).unwrap();
+    let n = 20_000u32; // ~2 MB of values: far more than 4 memtables
+    std::thread::scope(|s| {
+        let writer = s.spawn(|| {
+            for i in 0..n {
+                let (k, v) = kv(i);
+                db.put(&k, &v).unwrap();
+            }
+        });
+        let t = std::time::Instant::now();
+        while db.stats().stalls == 0 {
+            assert!(t.elapsed().as_secs() < 30, "writer never stalled");
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        assert!(!writer.is_finished(), "writer finished while stalled");
+        // Compacting by hand drains L0 and lets the writer go on.
+        while !writer.is_finished() {
+            db.compact_all().unwrap();
+            assert!(t.elapsed().as_secs() < 60, "writer never resumed");
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+    });
+    let st = db.stats();
+    assert!(st.stalls > 0 && st.stall_micros > 0, "{st:?}");
+    for i in (0..n).step_by(97) {
+        let (k, v) = kv(i);
+        assert_eq!(db.get(&k).unwrap(), Some(v), "key {i}");
+    }
 }

@@ -185,14 +185,25 @@ fn leader_failover_keeps_every_acknowledged_write() {
     }
     c.stop(leader);
     let t0 = Instant::now();
-    for i in 50..100 {
+    cl.put(&key(50), &val(50, 0)).unwrap();
+    let first = t0.elapsed();
+    for i in 51..100 {
         cl.put(&key(i), &val(i, 0)).unwrap();
     }
+    let all = t0.elapsed();
     let new_leader = c.wait_leader();
     assert_ne!(new_leader, leader);
-    eprintln!(
-        "failover: first write after leader stop took {:?}",
-        t0.elapsed()
+    eprintln!("failover: first write after leader stop {first:?}, 50 writes {all:?}");
+    // docs/raft.md target: a new leader serves writes within 2 s.
+    assert!(first < Duration::from_secs(2), "failover took {first:?}");
+    record_evidence(
+        "cluster-failover.jsonl",
+        &format!(
+            "{{\"first_write_ms\":{:.1},\"fifty_writes_ms\":{:.1},\"tick_ms\":5,\"election_tick\":10,\"nodes\":3,\"loadavg\":\"{}\"}}",
+            first.as_secs_f64() * 1e3,
+            all.as_secs_f64() * 1e3,
+            loadavg()
+        ),
     );
     for i in 0..100 {
         assert_eq!(cl.get(&key(i)).unwrap(), Some(val(i, 0)));
@@ -265,4 +276,38 @@ fn lagging_node_catches_up_by_snapshot() {
         assert_eq!(n3.get(&key(i)).unwrap(), Some(val(i, 0)));
     }
     assert_eq!(n3.scan(b"", None, 1000).unwrap().len(), 300);
+}
+
+/// With `LSM_EVIDENCE_DIR` set (`scripts/evidence.sh`), append one JSON line
+/// per run so the README's figure comes from a committed file, not a print.
+fn record_evidence(file: &str, line: &str) {
+    let Ok(dir) = std::env::var("LSM_EVIDENCE_DIR") else {
+        return;
+    };
+    use std::io::Write;
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut f = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(std::path::Path::new(&dir).join(file))
+        .unwrap();
+    writeln!(f, "{line}").unwrap();
+}
+
+fn loadavg() -> String {
+    let out = if cfg!(target_os = "linux") {
+        std::fs::read_to_string("/proc/loadavg").unwrap_or_default()
+    } else {
+        std::process::Command::new("sysctl")
+            .args(["-n", "vm.loadavg"])
+            .output()
+            .map(|o| String::from_utf8_lossy(&o.stdout).into_owned())
+            .unwrap_or_default()
+    };
+    out.trim()
+        .trim_matches(|c| c == '{' || c == '}')
+        .split_whitespace()
+        .take(3)
+        .collect::<Vec<_>>()
+        .join(" ")
 }

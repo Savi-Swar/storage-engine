@@ -107,6 +107,9 @@ pub struct Stats {
     pub table_reads: AtomicU64,
     /// Number of WAL writes; writes / group_commits is the mean group size.
     pub group_commits: AtomicU64,
+    /// Bytes in the active WAL, kept here so `stats()` never takes the
+    /// writer lock (a writer stalled at the L0 stop trigger holds it).
+    pub wal_active_bytes: AtomicU64,
 }
 
 #[derive(Clone, Debug, Serialize, Default)]
@@ -744,6 +747,9 @@ impl DbInner {
                 .enumerate()
                 .map(|(i, (kind, k, v))| (base + 1 + i as u64, *kind, k.as_slice(), v.as_slice())),
         )?;
+        self.stats
+            .wal_active_bytes
+            .store(w.wal.bytes_written(), AO::Relaxed);
         let active = self.mem.read().active.clone();
         let mut bytes = 0usize;
         for (i, (kind, k, v)) in flat.enumerate() {
@@ -801,6 +807,7 @@ impl DbInner {
         self.stats
             .wal_bytes
             .fetch_add(old.bytes_written(), AO::Relaxed);
+        self.stats.wal_active_bytes.store(0, AO::Relaxed);
         {
             let mut m = self.mem.write();
             let old_mem = std::mem::replace(&mut m.active, Arc::new(MemTable::new(new_log)));
@@ -956,7 +963,7 @@ impl DbInner {
 
     pub(crate) fn stats_snapshot(&self) -> StatsSnapshot {
         let s = &self.stats;
-        let wal = s.wal_bytes.load(AO::Relaxed) + self.writer.lock().wal.bytes_written();
+        let wal = s.wal_bytes.load(AO::Relaxed) + s.wal_active_bytes.load(AO::Relaxed);
         let user = s.user_bytes.load(AO::Relaxed);
         let flush = s.flush_bytes.load(AO::Relaxed);
         let cw = s.compaction_write_bytes.load(AO::Relaxed);

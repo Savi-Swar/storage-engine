@@ -1,0 +1,80 @@
+{
+  "final_state_mismatch": [],
+  "history_len": 1407,
+  "linearizable": true,
+  "machine": {
+    "arch": "aarch64",
+    "load_after": "{ 2.97 3.25 3.48 }",
+    "load_before": "{ 3.42 3.34 3.52 }",
+    "os": "macos"
+  },
+  "min_ops": 120,
+  "nemesis_schedule": [
+    {
+      "action": "SIGSTOP node 2",
+      "at_ms": 1976
+    },
+    {
+      "action": "SIGCONT node 2",
+      "at_ms": 3143
+    },
+    {
+      "action": "kill -9 node 1",
+      "at_ms": 3751
+    },
+    {
+      "action": "restart node 1",
+      "at_ms": 4920
+    },
+    {
+      "action": "isolate node 2",
+      "at_ms": 5730
+    },
+    {
+      "action": "heal partition",
+      "at_ms": 8175
+    },
+    {
+      "action": "SIGSTOP node 1",
+      "at_ms": 9044
+    },
+    {
+      "action": "SIGCONT node 1",
+      "at_ms": 9781
+    },
+    {
+      "action": "disk stall 200 ms on node 3",
+      "at_ms": 10969
+    },
+    {
+      "action": "stall off on node 3",
+      "at_ms": 12358
+    }
+  ],
+  "ok_ops": 1407,
+  "params": {
+    "clients": 2,
+    "duration_s": 12,
+    "keys": 3,
+    "nemesis": [
+      "kill",
+      "pause",
+      "partition",
+      "stall"
+    ],
+    "nodes": 3,
+    "op_timeout_ms": 3000,
+    "seed": 1,
+    "tick_ms": 10
+  },
+  "sanity_failures": [],
+  "stats": {
+    "reads_ok": 704,
+    "reads_unresponded": 0,
+    "rejected": 0,
+    "writes_ok": 703,
+    "writes_unresponded": 0
+  },
+  "timestamp": 1796336142,
+  "violation": null
+}

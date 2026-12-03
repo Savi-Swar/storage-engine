@@ -147,7 +147,7 @@ and term means same entry and same prefix), leader completeness (committed
 entries appear in every later leader's log), state machine safety (no two
 nodes apply different entries at the same index), and client-visible
 linearizability of put/get histories on a small key space through the
-Wing-Gong-Lamport checker in `tests/linearizability.rs`.
+Wing-Gong-Lamport checker in `src/linearizability.rs`.
 
 ## What the tests found
 
@@ -168,7 +168,7 @@ release for the sweep):
 |---|---|---|
 | 40 three-node + 21 five-node seeds x 1,500 steps, in `cargo test` | 0 safety violations, 0 linearizability violations, ~12 s | 2.6 |
 | 2,000 three-node + 500 five-node seeds x 2,000 steps (ignored test, release) | 0 violations, 378 s | 1.6 at start, 5.5 at end (sibling sessions) |
-| Cluster: first write after stopping the leader (5 ms tick, 10-tick election) | 65 ms | 2.9 |
+| Cluster: first write after stopping the leader (5 ms tick, 10-tick election) | median 120 ms, 64 to 591 ms over 10 runs (`results/evidence/summary.json`; an earlier single run printed 65 ms) | see summary |
 | Cluster: lagging node caught up by snapshot at threshold 50 | 1 install, all 300 keys readable from that node | 2.9 |
 
 The sweep ran before the follower-read changes; the rerun was stopped on

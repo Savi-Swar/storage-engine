@@ -1,0 +1,2 @@
+200000 rows in 0.0s (4810313 rows/s); on disk 5031808 B = 25.2 B/row (logical 41 B/row, ratio 1.63x); write amp 2.22; scan 50000 rows in 0.006s; load { 2.97 3.25 3.48 } -> { 2.97 3.25 3.48 }
+report: results/evidence/tickload/1796336142.json

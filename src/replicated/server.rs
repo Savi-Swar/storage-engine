@@ -415,8 +415,13 @@ impl Server {
         let mut rcfg = Config::new(cfg.id);
         rcfg.election_tick = cfg.election_tick;
         rcfg.heartbeat_tick = cfg.heartbeat_tick;
-        rcfg.seed =
-            cfg.id.wrapping_mul(0x9e37_79b9_7f4a_7c15) ^ Instant::now().elapsed().as_nanos() as u64;
+        // Election jitter must differ per node *and* per start: wall-clock
+        // nanoseconds mixed with the id. (`Instant::now().elapsed()` here
+        // was ~0, so the jitter was a constant per node id.)
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_nanos() as u64);
+        rcfg.seed = cfg.id.wrapping_mul(0x9e37_79b9_7f4a_7c15) ^ nanos;
         let mut node = RawNode::new(rcfg, storage.clone());
         // Membership changes already applied to the engine live in the log
         // between the snapshot and `applied`; replay them into the core.

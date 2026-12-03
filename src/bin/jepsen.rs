@@ -56,6 +56,11 @@ struct Args {
     op_timeout_ms: u64,
     #[arg(long, default_value_t = 10)]
     tick_ms: u64,
+    /// Fail (exit 3) unless at least this many operations completed:
+    /// a cluster that never serves anything must not pass as "linearizable".
+    /// Default: 10 per second of duration.
+    #[arg(long)]
+    min_ops: Option<u64>,
 }
 
 struct Node {
@@ -490,6 +495,18 @@ fn main() {
         .duration_since(UNIX_EPOCH)
         .unwrap()
         .as_secs();
+    // Checks that keep an empty or nemesis-free run from passing.
+    let ok_ops = stats.writes_ok + stats.reads_ok;
+    let min_ops = args.min_ops.unwrap_or(args.duration * 10);
+    let mut sanity: Vec<String> = Vec::new();
+    if history.is_empty() || ok_ops < min_ops {
+        sanity.push(format!(
+            "only {ok_ops} operations completed (minimum {min_ops})"
+        ));
+    }
+    if !nemeses.is_empty() && schedule.is_empty() {
+        sanity.push("the nemesis never fired".into());
+    }
     fs::create_dir_all(&args.out).unwrap();
     let out_path = args.out.join(format!("{ts}.json"));
     let report = serde_json::json!({
@@ -505,6 +522,9 @@ fn main() {
         "final_state_mismatch": final_mismatch,
         "linearizable": verdict.is_ok(),
         "violation": verdict.as_ref().err(),
+        "min_ops": min_ops,
+        "ok_ops": ok_ops,
+        "sanity_failures": sanity,
     });
     fs::write(&out_path, serde_json::to_string_pretty(&report).unwrap()).unwrap();
     eprintln!(
@@ -514,6 +534,10 @@ fn main() {
     );
     eprintln!("report: {}", out_path.display());
     match (&verdict, final_mismatch.is_empty()) {
+        (Ok(()), true) if !sanity.is_empty() => {
+            eprintln!("INCONCLUSIVE: {}", sanity.join("; "));
+            std::process::exit(3);
+        }
         (Ok(()), true) => eprintln!("LINEARIZABLE, final state agrees on all nodes"),
         (Ok(()), false) => {
             eprintln!("LINEARIZABLE but final state differs: {final_mismatch:?}");
