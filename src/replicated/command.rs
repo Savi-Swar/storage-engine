@@ -94,6 +94,13 @@ pub enum RequestKind {
         end: Vec<u8>,
         limit: u64,
     },
+    /// Fault injection (only honoured when the server was started with
+    /// chaos enabled): drop every Raft message to and from `partition_from`,
+    /// and sleep `disk_stall_ms` in every log sync.
+    Chaos {
+        partition_from: Vec<u64>,
+        disk_stall_ms: u64,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -126,6 +133,17 @@ impl Request {
                 put_bytes(&mut b, end);
                 put_varint(&mut b, *limit);
             }
+            RequestKind::Chaos {
+                partition_from,
+                disk_stall_ms,
+            } => {
+                b.push(5);
+                put_varint(&mut b, partition_from.len() as u64);
+                for p in partition_from {
+                    put_varint(&mut b, *p);
+                }
+                put_varint(&mut b, *disk_stall_ms);
+            }
         }
         b
     }
@@ -151,6 +169,17 @@ impl Request {
                 end: get_bytes(b, &mut p)?.to_vec(),
                 limit: get_varint(b, &mut p)?,
             },
+            5 => {
+                let n = get_varint(b, &mut p)?;
+                let mut partition_from = Vec::with_capacity(n as usize);
+                for _ in 0..n {
+                    partition_from.push(get_varint(b, &mut p)?);
+                }
+                RequestKind::Chaos {
+                    partition_from,
+                    disk_stall_ms: get_varint(b, &mut p)?,
+                }
+            }
             _ => return None,
         };
         if p != b.len() {

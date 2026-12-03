@@ -11,6 +11,7 @@ cargo test                                 # unit + integration + crash-recovery
 cargo test --release -- --ignored          # slow: 2,500-seed raft sweep (~6 min), long randomized test
 cargo test --test cluster -- --test-threads=1   # the TCP cluster tests alone
 cargo run --release --bin rkv -- --help    # replicated KV node / client CLI
+cargo run --release --bin jepsen -- --duration 30   # real-process fault injection + linearizability check -> results/jepsen/
 cargo fmt --all -- --check && cargo clippy --all-targets -- -D warnings
 cargo build --release --features rocksdb-bench   # also compiles RocksDB (~5-10 min first time)
 cargo run --release --features rocksdb-bench --bin ycsb -- --help

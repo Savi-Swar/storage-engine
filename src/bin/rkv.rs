@@ -42,6 +42,9 @@ enum Cmd {
         /// Skip fsync on the Raft log (tests only; unsafe for durability).
         #[arg(long)]
         no_sync: bool,
+        /// Honour fault-injection requests from the jepsen harness.
+        #[arg(long)]
+        chaos: bool,
     },
     Put {
         #[arg(long, value_delimiter = ',')]
@@ -82,6 +85,7 @@ fn main() {
             election_tick,
             snapshot_threshold,
             no_sync,
+            chaos,
         } => {
             let mut map = BTreeMap::new();
             for p in peers {
@@ -98,6 +102,7 @@ fn main() {
             cfg.election_tick = election_tick;
             cfg.snapshot_threshold = snapshot_threshold;
             cfg.sync = !no_sync;
+            cfg.chaos = chaos;
             let handle = Server::start(cfg).expect("start server");
             eprintln!("rkv node {id} listening on {}", handle.addr);
             loop {

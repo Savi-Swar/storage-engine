@@ -165,11 +165,19 @@ What is checked:
   disk, and a node that fell behind the compacted log caught up by
   snapshot install.
 
+- `jepsen` binary (`cargo run --bin jepsen -- --duration 60`): real `rkv`
+  processes, real clients, `kill -9` and restart, `SIGSTOP`/`SIGCONT`,
+  symmetric partitions and disk stalls injected through a chaos endpoint
+  (no root needed), final-state agreement across nodes, and the same
+  linearizability check over the whole history. Writes a JSON report with
+  the load average before and after. Smoke runs so far: 6 s and 8 s, 525
+  and 930 ops, 0 unresponded, linearizable. The 10-hour run waits for a
+  quiet machine.
+
 Known limits of this layer: snapshots are a full key-value dump (an engine
-checkpoint with hard-linked SSTables is the Mar to May item), membership
-is static at start-up (the conf-change path exists in the core and is
-exercised only by unit tests), and the Jepsen-style harness with real
-processes and `kill -9` is next.
+checkpoint with hard-linked SSTables is the Mar to May item), and
+membership is static at start-up (the conf-change path exists in the core
+and is exercised only by unit tests).
 
 ## How to run
 

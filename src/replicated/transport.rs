@@ -17,9 +17,10 @@ use crate::raft::codec::{decode_message, encode_message};
 use crate::raft::{Message, NodeId};
 use parking_lot::Mutex;
 use std::collections::BTreeMap;
+use std::collections::HashSet;
 use std::io::{self, Read, Write};
 use std::net::{Shutdown, SocketAddr, TcpListener, TcpStream, ToSocketAddrs};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender, SyncSender, TrySendError};
 use std::sync::Arc;
 use std::thread;
@@ -75,14 +76,35 @@ pub enum Event {
     Shutdown,
 }
 
+/// Fault-injection state shared by the transport threads and the server.
+#[derive(Default)]
+pub struct Chaos {
+    pub enabled: bool,
+    /// Peers whose Raft messages are dropped in both directions.
+    pub partition: Mutex<HashSet<NodeId>>,
+    pub disk_stall_ms: AtomicU64,
+}
+
+impl Chaos {
+    pub fn blocks(&self, peer: NodeId) -> bool {
+        self.enabled && self.partition.lock().contains(&peer)
+    }
+}
+
 /// Outbound side: one queue and thread per peer.
 pub struct Peers {
     queues: BTreeMap<NodeId, SyncSender<Vec<u8>>>,
     addrs: BTreeMap<NodeId, String>,
+    chaos: Arc<Chaos>,
 }
 
 impl Peers {
-    pub fn new(self_id: NodeId, addrs: &BTreeMap<NodeId, String>, stop: Arc<AtomicBool>) -> Peers {
+    pub fn new(
+        self_id: NodeId,
+        addrs: &BTreeMap<NodeId, String>,
+        stop: Arc<AtomicBool>,
+        chaos: Arc<Chaos>,
+    ) -> Peers {
         let mut queues = BTreeMap::new();
         for (id, addr) in addrs {
             if *id == self_id {
@@ -100,10 +122,14 @@ impl Peers {
         Peers {
             queues,
             addrs: addrs.clone(),
+            chaos,
         }
     }
 
     pub fn send(&self, m: &Message) {
+        if self.chaos.blocks(m.to) {
+            return;
+        }
         if let Some(q) = self.queues.get(&m.to) {
             match q.try_send(encode_message(m)) {
                 Ok(()) | Err(TrySendError::Full(_)) | Err(TrySendError::Disconnected(_)) => {}
@@ -154,6 +180,7 @@ pub fn spawn_listener(
     listener: TcpListener,
     events: Sender<Event>,
     stop: Arc<AtomicBool>,
+    chaos: Arc<Chaos>,
 ) -> thread::JoinHandle<()> {
     listener
         .set_nonblocking(true)
@@ -169,9 +196,10 @@ pub fn spawn_listener(
                         let _ = stream.set_read_timeout(Some(Duration::from_millis(500)));
                         let events = events.clone();
                         let stop = stop.clone();
+                        let chaos = chaos.clone();
                         thread::Builder::new()
                             .name("rkv-conn".into())
-                            .spawn(move || reader_loop(stream, events, stop))
+                            .spawn(move || reader_loop(stream, events, stop, chaos))
                             .expect("spawn reader");
                     }
                     Err(e) if e.kind() == io::ErrorKind::WouldBlock => {
@@ -184,7 +212,7 @@ pub fn spawn_listener(
         .expect("spawn acceptor")
 }
 
-fn reader_loop(stream: TcpStream, events: Sender<Event>, stop: Arc<AtomicBool>) {
+fn reader_loop(stream: TcpStream, events: Sender<Event>, stop: Arc<AtomicBool>, chaos: Arc<Chaos>) {
     let writer = Replier {
         stream: Arc::new(Mutex::new(stream.try_clone().expect("clone stream"))),
     };
@@ -193,6 +221,9 @@ fn reader_loop(stream: TcpStream, events: Sender<Event>, stop: Arc<AtomicBool>) 
         match read_frame(&mut reader) {
             Ok((TAG_RAFT, payload)) => {
                 if let Some(m) = decode_message(&payload) {
+                    if chaos.blocks(m.from) {
+                        continue;
+                    }
                     if events.send(Event::Raft(m)).is_err() {
                         break;
                     }

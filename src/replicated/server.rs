@@ -10,7 +10,7 @@
 use super::command::{
     decode_kvs, encode_kvs, Command, Op, Request, RequestKind, Response, ResponseBody,
 };
-use super::transport::{spawn_listener, Event, Peers, Replier};
+use super::transport::{spawn_listener, Chaos, Event, Peers, Replier};
 use super::KvPair;
 use crate::db::{Db, Options};
 use crate::raft::{
@@ -48,6 +48,8 @@ pub struct ServerConfig {
     pub db_options: Options,
     /// Client requests outstanding longer than this many ticks get `Timeout`.
     pub request_timeout_ticks: u64,
+    /// Honour `RequestKind::Chaos` (fault injection for the harness).
+    pub chaos: bool,
 }
 
 impl ServerConfig {
@@ -69,6 +71,7 @@ impl ServerConfig {
             sync: true,
             db_options: Options::default(),
             request_timeout_ticks: 500,
+            chaos: false,
         }
     }
 }
@@ -166,6 +169,7 @@ pub struct Server {
     reads: BTreeMap<u64, PendingRead>,
     applied: u64,
     was_leader: bool,
+    chaos: Arc<Chaos>,
 }
 
 impl Server {
@@ -210,8 +214,12 @@ impl Server {
         let addr = cfg.listener.local_addr()?.to_string();
         let stop = Arc::new(AtomicBool::new(false));
         let (tx, rx) = mpsc::channel::<Event>();
-        let accept = spawn_listener(cfg.listener, tx.clone(), stop.clone());
-        let peers = Peers::new(cfg.id, &cfg.peers, stop.clone());
+        let chaos = Arc::new(Chaos {
+            enabled: cfg.chaos,
+            ..Default::default()
+        });
+        let accept = spawn_listener(cfg.listener, tx.clone(), stop.clone(), chaos.clone());
+        let peers = Peers::new(cfg.id, &cfg.peers, stop.clone(), chaos.clone());
         let status = Arc::new(Status::default());
         status.applied.store(applied, Ordering::Relaxed);
 
@@ -232,6 +240,7 @@ impl Server {
             reads: BTreeMap::new(),
             applied,
             was_leader: false,
+            chaos,
         };
         let tick = cfg.tick;
         let id = cfg.id;
@@ -287,6 +296,23 @@ impl Server {
 
     fn handle_client(&mut self, req: Request, replier: Replier) {
         let id = req.id;
+        if let RequestKind::Chaos {
+            partition_from,
+            disk_stall_ms,
+        } = &req.kind
+        {
+            let body = if self.chaos.enabled {
+                *self.chaos.partition.lock() = partition_from.iter().copied().collect();
+                self.chaos
+                    .disk_stall_ms
+                    .store(*disk_stall_ms, Ordering::Relaxed);
+                ResponseBody::Ok
+            } else {
+                ResponseBody::Error("chaos disabled".into())
+            };
+            replier.reply(&Response { id, body });
+            return;
+        }
         let bad_key = |k: &[u8]| k.is_empty() || k.starts_with(&META_PREFIX[..2]);
         match &req.kind {
             RequestKind::Put { key, .. }
@@ -300,7 +326,7 @@ impl Server {
                     return;
                 }
             }
-            RequestKind::Scan { .. } => {}
+            RequestKind::Scan { .. } | RequestKind::Chaos { .. } => {}
         }
         let is_write = matches!(
             req.kind,
@@ -422,6 +448,10 @@ impl Server {
                 eprintln!("rkv-{}: hard state: {e:?}", self.id);
             }
             self.status.term.store(hs.term, Ordering::Relaxed);
+        }
+        let stall = self.chaos.disk_stall_ms.load(Ordering::Relaxed);
+        if stall > 0 {
+            std::thread::sleep(Duration::from_millis(stall));
         }
         if let Err(e) = self.storage.sync() {
             eprintln!("rkv-{}: sync: {e:?}", self.id);

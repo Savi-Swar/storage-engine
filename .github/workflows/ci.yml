@@ -36,3 +36,6 @@ jobs:
       # built in CI: it compiles RocksDB from source and takes ~10 minutes.
       - run: cargo build --release --all-targets
       - run: cargo test --release
+      # Real-process fault injection smoke: 3 rkv nodes, kill/pause/
+      # partition/stall, linearizability check of the history.
+      - run: cargo run --release --bin jepsen -- --duration 12 --clients 2 --keys 3 --seed 1 --out /tmp/jepsen

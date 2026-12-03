@@ -1,7 +1,10 @@
 # Fault-injection and correctness harness
 
-Status: design v1, December 2026. Layer 1 is being built now; layer 2 is
-Q2.
+Status: both layers exist, December 2026. Layer 1 is `tests/raft_sim.rs`
+with the checker in `src/linearizability.rs`; layer 2 is `src/bin/jepsen.rs`
+driving real `rkv` processes. The long runs (10 hours, then 50) are still
+to be scheduled on a quiet machine; so far only smoke runs of 6 to 8
+seconds have been done, both clean.
 
 ## Layer 1: deterministic simulation (in process, virtual time)
 
@@ -33,18 +36,34 @@ a history. After the run, invariants:
 CI runs 200 seeds of 2,000 steps each on every push; the nightly job runs
 50,000 seeds. A failing seed is committed as a regression test by number.
 
-## Layer 2: real processes (Q2)
+## Layer 2: real processes
 
-`bin/jepsen`: starts N node processes on localhost ports, drives a workload
-from M client threads for a wall-clock duration, and applies nemesis
-actions to real processes: `SIGSTOP`/`SIGCONT` (pause), `SIGKILL` and
-restart (crash), and network faults through each node's own fault
-injection endpoint (`/chaos/drop_from/<peer>`, `/chaos/delay/<ms>`,
-`/chaos/disk_stall/<ms>`), because `pf` rules need root. Clock skew is
-injected by an offset the node adds to its monotonic clock, again through
-the endpoint. Histories are written as JSON lines and checked by the same
-linearizability checker; for transactional workloads (Q3) by an Elle-style
-list-append cycle detector.
+`cargo run --bin jepsen -- --nodes 3 --duration 600 --clients 4 --keys 5
+--nemesis kill,pause,partition,stall --seed 1` starts N `rkv server --chaos`
+processes on localhost ports, drives M client threads (each op is a put of a
+globally unique value or a get on one of K register keys, through the
+normal client with its leader-following and retry, with a 3 s deadline
+after which the op is recorded as unresponded), and runs a seeded nemesis:
+
+- `kill`: `SIGKILL` a node, restart it 0.5 to 3 s later from its data
+  directory (the Raft log and the engine's WAL must bring it back);
+- `pause`: `SIGSTOP` 0.3 to 2.5 s then `SIGCONT` (a stalled process keeps
+  its sockets, so this is the "slow node" and lease-expiry case);
+- `partition`: symmetric isolation of one node through the chaos endpoint
+  on every node (`RequestKind::Chaos { partition_from, .. }` makes the
+  transport drop Raft messages to and from those peers in both
+  directions); healed 1 to 4 s later. No root, no `pf`;
+- `stall`: 200 ms sleep before every log sync on one node for 1 to 3 s.
+
+At the end everything is healed and restarted, the clients drain, each key
+is read from every node and the values must agree, and the full history
+goes through the linearizability checker. The report
+(`results/jepsen/<timestamp>.json`) records machine and load average
+before and after, parameters, the nemesis schedule with timestamps, op
+counts, and the verdict; the process exits 1 on a violation and 2 on a
+final-state disagreement. Clock skew is not injected at this layer yet (the
+server's tick is wall-clock; the simulator covers skew); transactional
+workloads with an Elle-style checker are Q3.
 
 The Q2 target is 10 hours, zero violations; Q3 is 50 hours total including
 snapshot-isolation anomaly checking. Every run records the machine, the

@@ -92,6 +92,34 @@ impl Client {
         }
     }
 
+    /// Fault injection on the node this client is connected to (the server
+    /// must run with chaos enabled). Does not follow leader hints.
+    pub fn chaos(
+        &mut self,
+        partition_from: Vec<u64>,
+        disk_stall_ms: u64,
+    ) -> Result<(), ClientError> {
+        let req = Request {
+            id: self.next_id,
+            kind: RequestKind::Chaos {
+                partition_from,
+                disk_stall_ms,
+            },
+        };
+        self.next_id += 1;
+        match self.attempt(&req) {
+            Ok(Response {
+                body: ResponseBody::Ok,
+                ..
+            }) => Ok(()),
+            Ok(r) => Err(ClientError::Rejected(format!("{:?}", r.body))),
+            Err(e) => {
+                self.conn = None;
+                Err(ClientError::Unavailable(e.to_string()))
+            }
+        }
+    }
+
     /// The address this client is currently talking to.
     pub fn current_addr(&self) -> &str {
         &self.addrs[self.cur]

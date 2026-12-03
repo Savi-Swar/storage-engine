@@ -3,7 +3,7 @@
 //! linearizability of the client-visible key-value history.
 //! See docs/jepsen.md, layer 1.
 
-mod linearizability;
+use lsm::linearizability;
 
 use linearizability::{Event, Op};
 use lsm::raft::{ConfState, Config, Entry, EntryKind, MemStorage, Message, NodeId, RawNode, Role};
