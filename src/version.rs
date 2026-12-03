@@ -1,0 +1,435 @@
+//! The set of live SSTables per level (a `Version`), and the MANIFEST that
+//! persists it.
+//!
+//! A `Version` is immutable and shared through `Arc`; readers clone the
+//! current one and keep using it even while flushes and compactions install
+//! newer versions. A file is unlinked only when it is both removed from the
+//! current version and no older version references it (`LiveFile::drop`).
+
+use crate::error::{corrupt, Result};
+use crate::key::user_key;
+use parking_lot::{Mutex, RwLock};
+use serde::{Deserialize, Serialize};
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering as AO};
+use std::sync::Arc;
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub struct FileMeta {
+    pub number: u64,
+    pub size: u64,
+    /// Smallest and largest *internal* keys in the file.
+    pub smallest: Vec<u8>,
+    pub largest: Vec<u8>,
+    pub num_entries: u64,
+}
+
+impl FileMeta {
+    pub fn smallest_user(&self) -> &[u8] {
+        user_key(&self.smallest)
+    }
+    pub fn largest_user(&self) -> &[u8] {
+        user_key(&self.largest)
+    }
+    /// Does `[begin, end]` (user keys, inclusive, `None` = unbounded)
+    /// intersect this file's user-key range?
+    pub fn overlaps(&self, begin: Option<&[u8]>, end: Option<&[u8]>) -> bool {
+        if let Some(b) = begin {
+            if self.largest_user() < b {
+                return false;
+            }
+        }
+        if let Some(e) = end {
+            if self.smallest_user() > e {
+                return false;
+            }
+        }
+        true
+    }
+}
+
+/// A live table file. Deleted from disk when the last reference drops, if a
+/// compaction marked it obsolete.
+pub struct LiveFile {
+    pub meta: FileMeta,
+    path: PathBuf,
+    pub obsolete: AtomicBool,
+}
+
+impl Drop for LiveFile {
+    fn drop(&mut self) {
+        if self.obsolete.load(AO::Acquire) {
+            let _ = fs::remove_file(&self.path);
+        }
+    }
+}
+
+pub fn table_path(dir: &Path, number: u64) -> PathBuf {
+    dir.join(format!("{number:06}.sst"))
+}
+
+pub fn wal_path(dir: &Path, number: u64) -> PathBuf {
+    dir.join(format!("{number:06}.log"))
+}
+
+pub struct Version {
+    /// `levels[0]` is newest-first (by file number); deeper levels are sorted
+    /// by smallest key and non-overlapping.
+    pub levels: Vec<Vec<Arc<LiveFile>>>,
+}
+
+impl Version {
+    pub fn empty(num_levels: usize) -> Version {
+        Version {
+            levels: vec![Vec::new(); num_levels],
+        }
+    }
+
+    pub fn level_bytes(&self, level: usize) -> u64 {
+        self.levels[level].iter().map(|f| f.meta.size).sum()
+    }
+
+    pub fn num_files(&self) -> usize {
+        self.levels.iter().map(|l| l.len()).sum()
+    }
+
+    /// Files in `level` whose user-key range intersects `[begin, end]`.
+    pub fn overlapping(
+        &self,
+        level: usize,
+        begin: Option<&[u8]>,
+        end: Option<&[u8]>,
+    ) -> Vec<Arc<LiveFile>> {
+        self.levels[level]
+            .iter()
+            .filter(|f| f.meta.overlaps(begin, end))
+            .cloned()
+            .collect()
+    }
+
+    /// For level >= 1: the single file that may contain `ukey`.
+    pub fn find_file(&self, level: usize, ukey: &[u8]) -> Option<&Arc<LiveFile>> {
+        debug_assert!(level >= 1);
+        let files = &self.levels[level];
+        let i = files.partition_point(|f| f.meta.largest_user() < ukey);
+        files.get(i).filter(|f| f.meta.smallest_user() <= ukey)
+    }
+
+    /// True if some file in a level deeper than `level` could hold `ukey`.
+    /// Used to decide whether a tombstone can be dropped.
+    pub fn key_may_exist_below(&self, level: usize, ukey: &[u8]) -> bool {
+        ((level + 1)..self.levels.len()).any(|l| self.find_file(l, ukey).is_some())
+    }
+}
+
+#[derive(Serialize, Deserialize)]
+struct ManifestDoc {
+    format: u32,
+    next_file_number: u64,
+    last_sequence: u64,
+    /// WAL files with a number below this are not needed for recovery.
+    log_number: u64,
+    levels: Vec<Vec<FileMeta>>,
+}
+
+/// A change to apply on top of the current version.
+#[derive(Default)]
+pub struct VersionEdit {
+    pub log_number: Option<u64>,
+    pub last_sequence: Option<u64>,
+    pub added: Vec<(usize, FileMeta)>,
+    pub deleted: Vec<(usize, u64)>,
+}
+
+struct Persisted {
+    last_sequence: u64,
+    log_number: u64,
+    compact_pointer: Vec<Vec<u8>>, // per level, user key of the last compacted file
+}
+
+pub struct VersionSet {
+    dir: PathBuf,
+    num_levels: usize,
+    current: RwLock<Arc<Version>>,
+    next_file_number: AtomicU64,
+    state: Mutex<Persisted>,
+    /// Cached `levels[0].len()` of the current version for the write path.
+    l0_count: AtomicUsize,
+    /// Serializes MANIFEST writes.
+    manifest_lock: Mutex<()>,
+}
+
+impl VersionSet {
+    /// Open or create. Returns the set and whether a MANIFEST already existed.
+    pub fn open(dir: &Path, num_levels: usize) -> Result<(VersionSet, bool)> {
+        let path = dir.join("MANIFEST");
+        let existed = path.exists();
+        let doc: ManifestDoc = if existed {
+            let bytes = fs::read(&path)?;
+            serde_json::from_slice(&bytes).or_else(|e| corrupt(format!("MANIFEST: {e}")))?
+        } else {
+            ManifestDoc {
+                format: 1,
+                next_file_number: 1,
+                last_sequence: 0,
+                log_number: 0,
+                levels: vec![Vec::new(); num_levels],
+            }
+        };
+        if doc.format != 1 {
+            return corrupt("MANIFEST format version");
+        }
+        if doc.levels.len() != num_levels {
+            return corrupt(format!(
+                "MANIFEST has {} levels, options say {}",
+                doc.levels.len(),
+                num_levels
+            ));
+        }
+        let mut levels: Vec<Vec<Arc<LiveFile>>> = Vec::with_capacity(num_levels);
+        for (li, l) in doc.levels.iter().enumerate() {
+            let mut files: Vec<Arc<LiveFile>> = l
+                .iter()
+                .map(|m| {
+                    Arc::new(LiveFile {
+                        meta: m.clone(),
+                        path: table_path(dir, m.number),
+                        obsolete: AtomicBool::new(false),
+                    })
+                })
+                .collect();
+            sort_level(li, &mut files);
+            levels.push(files);
+        }
+        let vs = VersionSet {
+            dir: dir.to_path_buf(),
+            num_levels,
+            l0_count: AtomicUsize::new(levels[0].len()),
+            current: RwLock::new(Arc::new(Version { levels })),
+            next_file_number: AtomicU64::new(doc.next_file_number),
+            state: Mutex::new(Persisted {
+                last_sequence: doc.last_sequence,
+                log_number: doc.log_number,
+                compact_pointer: vec![Vec::new(); num_levels],
+            }),
+            manifest_lock: Mutex::new(()),
+        };
+        if !existed {
+            vs.write_manifest(&vs.current())?;
+        }
+        Ok((vs, existed))
+    }
+
+    pub fn current(&self) -> Arc<Version> {
+        self.current.read().clone()
+    }
+
+    pub fn new_file_number(&self) -> u64 {
+        self.next_file_number.fetch_add(1, AO::Relaxed)
+    }
+
+    /// Make sure no future file number collides with a file that already
+    /// exists on disk. A crash can leave files (a rotated WAL, a half-written
+    /// table) whose numbers were handed out but never reached the MANIFEST.
+    pub fn ensure_file_number_above(&self, n: u64) {
+        self.next_file_number.fetch_max(n + 1, AO::Relaxed);
+    }
+
+    pub fn last_sequence(&self) -> u64 {
+        self.state.lock().last_sequence
+    }
+
+    pub fn log_number(&self) -> u64 {
+        self.state.lock().log_number
+    }
+
+    pub fn l0_count(&self) -> usize {
+        self.l0_count.load(AO::Relaxed)
+    }
+
+    pub fn num_levels(&self) -> usize {
+        self.num_levels
+    }
+
+    pub fn compact_pointer(&self, level: usize) -> Vec<u8> {
+        self.state.lock().compact_pointer[level].clone()
+    }
+
+    pub fn set_compact_pointer(&self, level: usize, ukey: &[u8]) {
+        self.state.lock().compact_pointer[level] = ukey.to_vec();
+    }
+
+    /// Build the new version, persist it, then publish it. Files in
+    /// `edit.deleted` are marked obsolete and unlinked once unreferenced.
+    pub fn log_and_apply(&self, edit: VersionEdit) -> Result<Arc<Version>> {
+        let _g = self.manifest_lock.lock();
+        let base = self.current();
+        let mut levels = base.levels.clone();
+        let mut removed: Vec<Arc<LiveFile>> = Vec::new();
+        for (level, number) in &edit.deleted {
+            if let Some(i) = levels[*level].iter().position(|f| f.meta.number == *number) {
+                removed.push(levels[*level].remove(i));
+            } else {
+                return corrupt(format!(
+                    "edit deletes unknown file {number} at level {level}"
+                ));
+            }
+        }
+        for (level, meta) in &edit.added {
+            levels[*level].push(Arc::new(LiveFile {
+                meta: meta.clone(),
+                path: table_path(&self.dir, meta.number),
+                obsolete: AtomicBool::new(false),
+            }));
+        }
+        for (li, l) in levels.iter_mut().enumerate() {
+            sort_level(li, l);
+        }
+        let new = Arc::new(Version { levels });
+        {
+            let mut st = self.state.lock();
+            if let Some(ln) = edit.log_number {
+                st.log_number = ln;
+            }
+            if let Some(ls) = edit.last_sequence {
+                st.last_sequence = st.last_sequence.max(ls);
+            }
+        }
+        self.write_manifest(&new)?;
+        self.l0_count.store(new.levels[0].len(), AO::Relaxed);
+        *self.current.write() = new.clone();
+        for f in removed {
+            // A trivial move deletes and re-adds the same file number at a
+            // deeper level; the file itself must survive.
+            let moved = edit.added.iter().any(|(_, m)| m.number == f.meta.number);
+            if !moved {
+                f.obsolete.store(true, AO::Release);
+            }
+        }
+        Ok(new)
+    }
+
+    fn write_manifest(&self, v: &Version) -> Result<()> {
+        let st = self.state.lock();
+        let doc = ManifestDoc {
+            format: 1,
+            next_file_number: self.next_file_number.load(AO::Relaxed),
+            last_sequence: st.last_sequence,
+            log_number: st.log_number,
+            levels: v
+                .levels
+                .iter()
+                .map(|l| l.iter().map(|f| f.meta.clone()).collect())
+                .collect(),
+        };
+        drop(st);
+        let tmp = self.dir.join("MANIFEST.tmp");
+        let path = self.dir.join("MANIFEST");
+        {
+            let mut f = fs::File::create(&tmp)?;
+            serde_json::to_writer(&mut f, &doc).map_err(std::io::Error::other)?;
+            f.sync_all()?;
+        }
+        fs::rename(&tmp, &path)?;
+        // Make the rename durable.
+        fs::File::open(&self.dir)?.sync_all()?;
+        Ok(())
+    }
+
+    /// Every table file number referenced by the current version.
+    pub fn live_table_numbers(&self) -> Vec<u64> {
+        self.current()
+            .levels
+            .iter()
+            .flatten()
+            .map(|f| f.meta.number)
+            .collect()
+    }
+}
+
+fn sort_level(level: usize, files: &mut [Arc<LiveFile>]) {
+    if level == 0 {
+        files.sort_by_key(|f| std::cmp::Reverse(f.meta.number));
+    } else {
+        files.sort_by(|a, b| a.meta.smallest_user().cmp(b.meta.smallest_user()));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::key::{make_internal_key, Kind};
+
+    fn meta(n: u64, lo: &str, hi: &str) -> FileMeta {
+        FileMeta {
+            number: n,
+            size: 100,
+            smallest: make_internal_key(lo.as_bytes(), 1, Kind::Put),
+            largest: make_internal_key(hi.as_bytes(), 1, Kind::Put),
+            num_entries: 10,
+        }
+    }
+
+    #[test]
+    fn manifest_round_trip_and_lookup() {
+        let dir = tempfile::tempdir().unwrap();
+        let (vs, existed) = VersionSet::open(dir.path(), 7).unwrap();
+        assert!(!existed);
+        assert_eq!(vs.new_file_number(), 1);
+        let mut e = VersionEdit::default();
+        e.added.push((1, meta(2, "m", "p")));
+        e.added.push((1, meta(3, "a", "c")));
+        e.added.push((0, meta(4, "a", "z")));
+        e.added.push((0, meta(5, "k", "l")));
+        e.log_number = Some(6);
+        e.last_sequence = Some(99);
+        let v = vs.log_and_apply(e).unwrap();
+        assert_eq!(
+            v.levels[0]
+                .iter()
+                .map(|f| f.meta.number)
+                .collect::<Vec<_>>(),
+            [5, 4]
+        );
+        assert_eq!(
+            v.levels[1]
+                .iter()
+                .map(|f| f.meta.number)
+                .collect::<Vec<_>>(),
+            [3, 2]
+        );
+        assert_eq!(v.find_file(1, b"b").unwrap().meta.number, 3);
+        assert_eq!(v.find_file(1, b"n").unwrap().meta.number, 2);
+        assert!(v.find_file(1, b"d").is_none());
+        assert!(v.find_file(1, b"q").is_none());
+        assert!(v.key_may_exist_below(0, b"n"));
+        assert!(!v.key_may_exist_below(1, b"n"));
+        assert_eq!(v.overlapping(1, Some(b"b"), Some(b"n")).len(), 2);
+        assert_eq!(v.overlapping(1, Some(b"d"), Some(b"l")).len(), 0);
+        assert_eq!(vs.l0_count(), 2);
+        drop(vs);
+
+        let (vs, existed) = VersionSet::open(dir.path(), 7).unwrap();
+        assert!(existed);
+        assert_eq!(vs.log_number(), 6);
+        assert_eq!(vs.last_sequence(), 99);
+        assert_eq!(vs.new_file_number(), 2);
+        let v = vs.current();
+        assert_eq!(v.num_files(), 4);
+        // Deleting then dropping the version unlinks the file.
+        let p = table_path(dir.path(), 5);
+        std::fs::write(&p, b"x").unwrap();
+        let mut e = VersionEdit::default();
+        e.deleted.push((0, 5));
+        let v2 = vs.log_and_apply(e).unwrap();
+        assert!(p.exists(), "old version still references it");
+        drop(v);
+        assert!(!p.exists());
+        assert_eq!(v2.levels[0].len(), 1);
+        assert!(matches!(
+            VersionSet::open(dir.path(), 3),
+            Err(crate::Error::Corruption(_))
+        ));
+    }
+}

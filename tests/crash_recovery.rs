@@ -1,0 +1,116 @@
+//! Crash recovery: a child process writes keys 0, 1, 2, ... as fast as it can
+//! with tiny memtables (so flushes and compactions are in flight), the parent
+//! SIGKILLs it at a random moment, reopens the directory and checks that the
+//! recovered keys are exactly a prefix 0..k with correct values. Repeated
+//! several rounds on the same directory.
+
+use lsm::{Db, Options};
+use std::process::{Command, Stdio};
+use std::time::Duration;
+
+const ENV: &str = "LSM_CRASH_CHILD_DIR";
+
+fn value(i: u64) -> Vec<u8> {
+    format!("v{i}-{}", "y".repeat((i % 97) as usize)).into_bytes()
+}
+
+fn key(i: u64) -> Vec<u8> {
+    format!("{i:012}").into_bytes()
+}
+
+fn opts() -> Options {
+    Options {
+        memtable_size: 32 << 10,
+        level_base_size: 128 << 10,
+        target_file_size: 32 << 10,
+        block_size: 1024,
+        ..Options::default()
+    }
+}
+
+/// Entry point for the child process. A no-op unless the env var is set.
+#[test]
+fn crash_child() {
+    let Ok(dir) = std::env::var(ENV) else { return };
+    let db = Db::open(&dir, opts()).unwrap();
+    // Keys recovered so far form a prefix, so the count is the next key.
+    let mut next = db.scan(None, None).unwrap().count() as u64;
+    loop {
+        db.put(&key(next), &value(next)).unwrap();
+        next += 1;
+    }
+}
+
+fn verify(dir: &std::path::Path) -> u64 {
+    let db = Db::open(dir, opts()).unwrap();
+    let mut expect = 0u64;
+    for r in db.scan(None, None).unwrap() {
+        let (k, v) = r.unwrap();
+        assert_eq!(
+            k,
+            key(expect),
+            "recovered keys are not a prefix at {expect}"
+        );
+        assert_eq!(v, value(expect), "wrong value for key {expect}");
+        expect += 1;
+    }
+    // Point reads agree with the scan at both edges.
+    if expect > 0 {
+        assert_eq!(db.get(&key(expect - 1)).unwrap(), Some(value(expect - 1)));
+        assert_eq!(db.get(&key(0)).unwrap(), Some(value(0)));
+    }
+    assert_eq!(db.get(&key(expect)).unwrap(), None);
+    db.close().unwrap();
+    expect
+}
+
+#[test]
+fn kill_mid_write_reopen_verify() {
+    let dir = tempfile::tempdir().unwrap();
+    let exe = std::env::current_exe().unwrap();
+    let mut recovered_prev = 0u64;
+    let mut total_flushes = 0u64;
+    for round in 0..6 {
+        let mut child = Command::new(&exe)
+            .args(["--exact", "crash_child", "--nocapture"])
+            .env(ENV, dir.path())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap();
+        // Random point in the write stream, long enough for flushes.
+        let ms = 150 + (round * 97 + 31) % 400;
+        std::thread::sleep(Duration::from_millis(ms as u64));
+        child.kill().unwrap();
+        child.wait().unwrap();
+
+        let recovered = verify(dir.path());
+        assert!(
+            recovered >= recovered_prev,
+            "round {round}: lost committed keys {recovered} < {recovered_prev}"
+        );
+        assert!(
+            recovered > recovered_prev,
+            "round {round}: child made no progress in {ms} ms"
+        );
+        recovered_prev = recovered;
+        // Some of the data must have gone through the flush/compaction path,
+        // not only the WAL, or the test is not testing what it claims.
+        let files = std::fs::read_dir(dir.path())
+            .unwrap()
+            .filter(|e| {
+                e.as_ref()
+                    .unwrap()
+                    .path()
+                    .extension()
+                    .is_some_and(|x| x == "sst")
+            })
+            .count();
+        total_flushes += files as u64;
+        eprintln!("round {round}: killed after {ms} ms, recovered {recovered} keys, {files} tables on disk");
+    }
+    assert!(
+        total_flushes > 0,
+        "no SSTables were ever written during the crash rounds"
+    );
+}

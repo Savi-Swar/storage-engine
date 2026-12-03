@@ -34,15 +34,20 @@ impl Bloom {
     /// `k` (number of probes) is chosen as `bits_per_key * ln 2`, clamped to
     /// `1..=30`.
     pub fn build<'a>(keys: impl IntoIterator<Item = &'a [u8]>, bits_per_key: usize) -> Bloom {
-        let keys: Vec<&[u8]> = keys.into_iter().collect();
+        let hashes: Vec<u64> = keys.into_iter().map(hash64).collect();
+        Bloom::from_hashes(&hashes, bits_per_key)
+    }
+
+    /// Build from precomputed [`hash64`] values (what the table builder does
+    /// so it never has to keep key bytes around).
+    pub fn from_hashes(hashes: &[u64], bits_per_key: usize) -> Bloom {
         let k = ((bits_per_key as f64 * 0.69) as usize).clamp(1, 30);
         // At least 64 bits so tiny tables don't get a degenerate filter.
-        let nbits = (keys.len() * bits_per_key).max(64);
+        let nbits = (hashes.len() * bits_per_key).max(64);
         let nbytes = nbits.div_ceil(8);
         let nbits = nbytes * 8;
         let mut data = vec![0u8; nbytes + 1];
-        for key in keys {
-            let h = hash64(key);
+        for &h in hashes {
             let (mut h1, h2) = (h as u32 as u64, (h >> 32) | 1);
             for _ in 0..k {
                 let bit = (h1 % nbits as u64) as usize;

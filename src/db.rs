@@ -1,0 +1,770 @@
+//! The database handle: options, open/recover, write path, read path, and the
+//! background flush and compaction threads. Compaction logic itself lives in
+//! `compaction.rs`.
+
+use crate::cache::ShardedLru;
+use crate::error::{corrupt, Error, Result};
+use crate::iterator::{InternalIterator, LevelIter, MergeIterator, TableSource};
+use crate::key::{decode_trailer, make_internal_key, seek_key, user_key, Kind, MAX_SEQ};
+use crate::memtable::MemTable;
+use crate::sstable::reader::BlockCache;
+use crate::sstable::{Compression, Table, TableBuilder};
+use crate::version::{table_path, wal_path, FileMeta, VersionEdit, VersionSet};
+use crate::wal::{read_wal, SyncPolicy, WalWriter};
+use parking_lot::{Condvar, Mutex, RwLock};
+use serde::Serialize;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering as AO};
+use std::sync::Arc;
+use std::thread::JoinHandle;
+use std::time::{Duration, Instant};
+
+#[derive(Clone, Debug)]
+pub struct Options {
+    /// Rotate the memtable when its approximate size reaches this.
+    pub memtable_size: usize,
+    /// Writers stall when this many immutable memtables await flushing.
+    pub max_immutable_memtables: usize,
+    pub l0_compaction_trigger: usize,
+    pub l0_slowdown_trigger: usize,
+    pub l0_stop_trigger: usize,
+    /// Target bytes for L1; level n targets `base * multiplier^(n-1)`.
+    pub level_base_size: u64,
+    pub level_size_multiplier: u64,
+    pub target_file_size: u64,
+    pub num_levels: usize,
+    pub block_size: usize,
+    pub bloom_bits_per_key: usize,
+    pub compression: Compression,
+    pub block_cache_size: usize,
+    pub max_open_files: usize,
+    pub sync: SyncPolicy,
+}
+
+impl Default for Options {
+    fn default() -> Self {
+        Options {
+            memtable_size: 64 << 20,
+            max_immutable_memtables: 2,
+            l0_compaction_trigger: 4,
+            l0_slowdown_trigger: 20,
+            l0_stop_trigger: 36,
+            level_base_size: 256 << 20,
+            level_size_multiplier: 10,
+            target_file_size: 64 << 20,
+            num_levels: 7,
+            block_size: 4096,
+            bloom_bits_per_key: 10,
+            compression: Compression::None,
+            block_cache_size: 256 << 20,
+            max_open_files: 1000,
+            sync: SyncPolicy::Never,
+        }
+    }
+}
+
+impl Options {
+    /// Tiny sizes so tests exercise flush and multi-level compaction with a
+    /// few thousand keys.
+    pub fn small_for_tests() -> Options {
+        Options {
+            memtable_size: 64 << 10,
+            level_base_size: 256 << 10,
+            target_file_size: 64 << 10,
+            block_size: 1024,
+            block_cache_size: 1 << 20,
+            max_open_files: 50,
+            ..Options::default()
+        }
+    }
+}
+
+/// Monotonic counters. All byte counts are what the engine itself wrote.
+#[derive(Default)]
+pub struct Stats {
+    pub user_bytes: AtomicU64,
+    pub wal_bytes: AtomicU64,
+    pub flush_bytes: AtomicU64,
+    pub compaction_read_bytes: AtomicU64,
+    pub compaction_write_bytes: AtomicU64,
+    pub flushes: AtomicU64,
+    pub compactions: AtomicU64,
+    pub trivial_moves: AtomicU64,
+    pub stalls: AtomicU64,
+    pub stall_micros: AtomicU64,
+    pub bloom_rejects: AtomicU64,
+    pub table_reads: AtomicU64,
+}
+
+#[derive(Clone, Debug, Serialize, Default)]
+pub struct StatsSnapshot {
+    pub user_bytes: u64,
+    pub wal_bytes: u64,
+    pub flush_bytes: u64,
+    pub compaction_read_bytes: u64,
+    pub compaction_write_bytes: u64,
+    pub flushes: u64,
+    pub compactions: u64,
+    pub trivial_moves: u64,
+    pub stalls: u64,
+    pub stall_micros: u64,
+    pub bloom_rejects: u64,
+    pub table_reads: u64,
+    /// (wal + flush + compaction writes) / user bytes.
+    pub write_amplification: f64,
+    /// Per level: (file count, bytes).
+    pub levels: Vec<(usize, u64)>,
+}
+
+/// Table cache + block cache; implements `TableSource` for iterators.
+pub struct TableOpener {
+    dir: PathBuf,
+    tables: ShardedLru<u64, Table>,
+    blocks: Arc<BlockCache>,
+}
+
+impl TableSource for TableOpener {
+    fn open_table(&self, number: u64) -> Result<Arc<Table>> {
+        if let Some(t) = self.tables.get(&number) {
+            return Ok(t);
+        }
+        let t = Arc::new(Table::open(
+            &table_path(&self.dir, number),
+            number,
+            Some(self.blocks.clone()),
+        )?);
+        self.tables.insert(number, t.clone(), 1);
+        Ok(t)
+    }
+}
+
+struct MemState {
+    active: Arc<MemTable>,
+    /// Oldest first.
+    imm: Vec<Arc<MemTable>>,
+}
+
+struct Writer {
+    wal: WalWriter,
+    last_seq: u64,
+}
+
+#[derive(Default)]
+struct BgState {
+    shutdown: bool,
+    compaction_running: bool,
+    error: Option<String>,
+}
+
+pub(crate) struct DbInner {
+    pub(crate) opts: Options,
+    pub(crate) dir: PathBuf,
+    _lock: fs::File,
+    writer: Mutex<Writer>,
+    mem: RwLock<MemState>,
+    pub(crate) versions: VersionSet,
+    pub(crate) opener: Arc<TableOpener>,
+    bg: Mutex<BgState>,
+    /// Signalled when there may be background work.
+    bg_cv: Condvar,
+    /// Signalled when a flush or compaction finished.
+    done_cv: Condvar,
+    pub(crate) stats: Stats,
+}
+
+pub struct Db {
+    inner: Arc<DbInner>,
+    threads: Mutex<Vec<JoinHandle<()>>>,
+}
+
+impl Db {
+    pub fn open(path: impl AsRef<Path>, opts: Options) -> Result<Db> {
+        let dir = path.as_ref().to_path_buf();
+        fs::create_dir_all(&dir)?;
+        let lock = fs::OpenOptions::new()
+            .create(true)
+            .write(true)
+            .truncate(false)
+            .open(dir.join("LOCK"))?;
+        if lock.try_lock().is_err() {
+            return Err(Error::Locked);
+        }
+        let (versions, _existed) = VersionSet::open(&dir, opts.num_levels)?;
+        let opener = Arc::new(TableOpener {
+            dir: dir.clone(),
+            tables: ShardedLru::new(opts.max_open_files, 16),
+            blocks: Arc::new(BlockCache::new(opts.block_cache_size, 16)),
+        });
+
+        // File numbers handed out before the crash may exist on disk without
+        // being in the MANIFEST; never reuse them.
+        let on_disk = list_files(&dir, "log")?
+            .into_iter()
+            .chain(list_files(&dir, "sst")?)
+            .max()
+            .unwrap_or(0);
+        versions.ensure_file_number_above(on_disk);
+
+        // Recover: replay every WAL at or after the manifest's log number.
+        let mut edit = VersionEdit::default();
+        let mut last_seq = versions.last_sequence();
+        let mut wal_numbers: Vec<u64> = list_files(&dir, "log")?
+            .into_iter()
+            .filter(|n| *n >= versions.log_number())
+            .collect();
+        wal_numbers.sort_unstable();
+        let recovered = Arc::new(MemTable::new(0));
+        for n in &wal_numbers {
+            let r = read_wal(&wal_path(&dir, *n))?;
+            for rec in r.records {
+                let ikey = make_internal_key(&rec.key, rec.seq, rec.kind);
+                recovered.insert(&ikey, &rec.value, rec.seq);
+                last_seq = last_seq.max(rec.seq);
+            }
+        }
+        if !recovered.is_empty() {
+            let number = versions.new_file_number();
+            let meta = write_memtable(&dir, &opts, number, &recovered)?;
+            edit.added.push((0, meta));
+        }
+        let new_log = versions.new_file_number();
+        let wal = WalWriter::create(&wal_path(&dir, new_log), opts.sync)?;
+        edit.log_number = Some(new_log);
+        edit.last_sequence = Some(last_seq);
+        versions.log_and_apply(edit)?;
+
+        // Garbage: replayed WALs, tables not in the manifest, temp manifest.
+        for n in wal_numbers {
+            let _ = fs::remove_file(wal_path(&dir, n));
+        }
+        for n in list_files(&dir, "log")? {
+            if n < versions.log_number() {
+                let _ = fs::remove_file(wal_path(&dir, n));
+            }
+        }
+        let live = versions.live_table_numbers();
+        for n in list_files(&dir, "sst")? {
+            if !live.contains(&n) {
+                let _ = fs::remove_file(table_path(&dir, n));
+            }
+        }
+        let _ = fs::remove_file(dir.join("MANIFEST.tmp"));
+
+        let inner = Arc::new(DbInner {
+            opts,
+            dir,
+            _lock: lock,
+            writer: Mutex::new(Writer { wal, last_seq }),
+            mem: RwLock::new(MemState {
+                active: Arc::new(MemTable::new(new_log)),
+                imm: Vec::new(),
+            }),
+            versions,
+            opener,
+            bg: Mutex::new(BgState::default()),
+            bg_cv: Condvar::new(),
+            done_cv: Condvar::new(),
+            stats: Stats::default(),
+        });
+        let flush_thread = {
+            let inner = inner.clone();
+            std::thread::Builder::new()
+                .name("lsm-flush".into())
+                .spawn(move || inner.flush_loop())?
+        };
+        let compact_thread = {
+            let inner = inner.clone();
+            std::thread::Builder::new()
+                .name("lsm-compact".into())
+                .spawn(move || inner.compaction_loop())?
+        };
+        Ok(Db {
+            inner,
+            threads: Mutex::new(vec![flush_thread, compact_thread]),
+        })
+    }
+
+    pub fn put(&self, key: &[u8], value: &[u8]) -> Result<()> {
+        self.inner.write(Kind::Put, key, value)
+    }
+
+    pub fn delete(&self, key: &[u8]) -> Result<()> {
+        self.inner.write(Kind::Delete, key, &[])
+    }
+
+    pub fn get(&self, key: &[u8]) -> Result<Option<Vec<u8>>> {
+        self.inner.get(key)
+    }
+
+    /// Ordered scan over `[start, end)` of live user keys. `None` = unbounded.
+    pub fn scan(&self, start: Option<&[u8]>, end: Option<&[u8]>) -> Result<DbIterator> {
+        self.inner.scan(start, end)
+    }
+
+    /// Rotate the active memtable (if non-empty) and wait until every
+    /// immutable memtable is on disk as an L0 table.
+    pub fn flush(&self) -> Result<()> {
+        {
+            let mut w = self.inner.writer.lock();
+            if !self.inner.mem.read().active.is_empty() {
+                self.inner.rotate(&mut w)?;
+            }
+        }
+        let mut bg = self.inner.bg.lock();
+        while !self.inner.mem.read().imm.is_empty() {
+            self.inner.check_bg_error(&bg)?;
+            self.inner.done_cv.wait(&mut bg);
+        }
+        Ok(())
+    }
+
+    /// Flush, then wait until no compaction is pending or running.
+    pub fn compact_all(&self) -> Result<()> {
+        self.flush()?;
+        let mut bg = self.inner.bg.lock();
+        loop {
+            self.inner.check_bg_error(&bg)?;
+            if !bg.compaction_running && self.inner.pick_compaction().is_none() {
+                return Ok(());
+            }
+            self.inner.bg_cv.notify_all();
+            self.inner.done_cv.wait(&mut bg);
+        }
+    }
+
+    pub fn stats(&self) -> StatsSnapshot {
+        self.inner.stats_snapshot()
+    }
+
+    pub fn path(&self) -> &Path {
+        &self.inner.dir
+    }
+
+    /// Stop background threads. Unflushed data stays in the WAL and is
+    /// replayed on the next open.
+    pub fn close(self) -> Result<()> {
+        self.shutdown();
+        Ok(())
+    }
+
+    fn shutdown(&self) {
+        {
+            let mut bg = self.inner.bg.lock();
+            bg.shutdown = true;
+        }
+        self.inner.bg_cv.notify_all();
+        for t in self.threads.lock().drain(..) {
+            let _ = t.join();
+        }
+    }
+}
+
+impl Drop for Db {
+    fn drop(&mut self) {
+        self.shutdown();
+    }
+}
+
+fn list_files(dir: &Path, ext: &str) -> Result<Vec<u64>> {
+    let mut out = Vec::new();
+    for entry in fs::read_dir(dir)? {
+        let name = entry?.file_name();
+        let name = name.to_string_lossy();
+        if let Some(stem) = name.strip_suffix(&format!(".{ext}")) {
+            if let Ok(n) = stem.parse::<u64>() {
+                out.push(n);
+            }
+        }
+    }
+    Ok(out)
+}
+
+/// Write a memtable to a new L0 table file and return its metadata.
+pub(crate) fn write_memtable(
+    dir: &Path,
+    opts: &Options,
+    number: u64,
+    mem: &Arc<MemTable>,
+) -> Result<FileMeta> {
+    let mut b = TableBuilder::create(
+        &table_path(dir, number),
+        opts.block_size,
+        opts.bloom_bits_per_key,
+        opts.compression,
+    )?;
+    let mut it = mem.iter();
+    it.seek_to_first();
+    while it.valid() {
+        b.add(it.key(), it.value())?;
+        it.next();
+    }
+    let props = b.finish()?;
+    Ok(FileMeta {
+        number,
+        size: props.file_size,
+        smallest: props.smallest,
+        largest: props.largest,
+        num_entries: props.num_entries,
+    })
+}
+
+impl DbInner {
+    fn check_bg_error(&self, bg: &BgState) -> Result<()> {
+        match &bg.error {
+            Some(e) => Err(Error::Corruption(format!("background error: {e}"))),
+            None => Ok(()),
+        }
+    }
+
+    pub(crate) fn set_bg_error(&self, e: &Error) {
+        let mut bg = self.bg.lock();
+        if bg.error.is_none() {
+            bg.error = Some(e.to_string());
+        }
+    }
+
+    fn write(&self, kind: Kind, key: &[u8], value: &[u8]) -> Result<()> {
+        if key.is_empty() {
+            return Err(Error::InvalidArgument("empty key".into()));
+        }
+        let mut w = self.writer.lock();
+        self.maybe_stall()?;
+        let seq = w.last_seq + 1;
+        if seq > MAX_SEQ {
+            return Err(Error::InvalidArgument(
+                "sequence number space exhausted".into(),
+            ));
+        }
+        w.wal.append(seq, kind, key, value)?;
+        let ikey = make_internal_key(key, seq, kind);
+        let active = self.mem.read().active.clone();
+        active.insert(&ikey, value, seq);
+        w.last_seq = seq;
+        self.stats
+            .user_bytes
+            .fetch_add((key.len() + value.len()) as u64, AO::Relaxed);
+        if active.approximate_bytes() >= self.opts.memtable_size {
+            self.rotate(&mut w)?;
+        }
+        Ok(())
+    }
+
+    /// Back-pressure: block while too many memtables or L0 files are pending,
+    /// and add a 1 ms delay once per write when L0 is getting deep.
+    fn maybe_stall(&self) -> Result<()> {
+        let mut delayed = false;
+        loop {
+            let imm = self.mem.read().imm.len();
+            let l0 = self.versions.l0_count();
+            if imm >= self.opts.max_immutable_memtables || l0 >= self.opts.l0_stop_trigger {
+                let t = Instant::now();
+                let mut bg = self.bg.lock();
+                self.check_bg_error(&bg)?;
+                self.bg_cv.notify_all();
+                self.done_cv.wait_for(&mut bg, Duration::from_millis(10));
+                drop(bg);
+                self.stats.stalls.fetch_add(1, AO::Relaxed);
+                self.stats
+                    .stall_micros
+                    .fetch_add(t.elapsed().as_micros() as u64, AO::Relaxed);
+                continue;
+            }
+            if l0 >= self.opts.l0_slowdown_trigger && !delayed {
+                delayed = true;
+                std::thread::sleep(Duration::from_millis(1));
+                continue;
+            }
+            return Ok(());
+        }
+    }
+
+    /// Make the active memtable immutable and start a new WAL. Caller holds
+    /// the writer lock.
+    fn rotate(&self, w: &mut Writer) -> Result<()> {
+        let new_log = self.versions.new_file_number();
+        let new_wal = WalWriter::create(&wal_path(&self.dir, new_log), self.opts.sync)?;
+        let old = std::mem::replace(&mut w.wal, new_wal);
+        self.stats
+            .wal_bytes
+            .fetch_add(old.bytes_written(), AO::Relaxed);
+        {
+            let mut m = self.mem.write();
+            let old_mem = std::mem::replace(&mut m.active, Arc::new(MemTable::new(new_log)));
+            m.imm.push(old_mem);
+        }
+        self.bg_cv.notify_all();
+        Ok(())
+    }
+
+    fn get(&self, key: &[u8]) -> Result<Option<Vec<u8>>> {
+        let (active, imm) = {
+            let m = self.mem.read();
+            (m.active.clone(), m.imm.clone())
+        };
+        if let Some(r) = active.get(key, MAX_SEQ) {
+            return Ok(r);
+        }
+        for m in imm.iter().rev() {
+            if let Some(r) = m.get(key, MAX_SEQ) {
+                return Ok(r);
+            }
+        }
+        let v = self.versions.current();
+        let target = seek_key(key);
+        for f in &v.levels[0] {
+            if !f.meta.overlaps(Some(key), Some(key)) {
+                continue;
+            }
+            if let Some(r) = self.get_from_table(f.meta.number, key, &target)? {
+                return Ok(r);
+            }
+        }
+        for level in 1..v.levels.len() {
+            if let Some(f) = v.find_file(level, key) {
+                if let Some(r) = self.get_from_table(f.meta.number, key, &target)? {
+                    return Ok(r);
+                }
+            }
+        }
+        Ok(None)
+    }
+
+    /// `Some(Some(v))` live, `Some(None)` tombstone, `None` not in this table.
+    fn get_from_table(
+        &self,
+        number: u64,
+        key: &[u8],
+        target: &[u8],
+    ) -> Result<Option<Option<Vec<u8>>>> {
+        let t = self.opener.open_table(number)?;
+        if !t.may_contain(key) {
+            self.stats.bloom_rejects.fetch_add(1, AO::Relaxed);
+            return Ok(None);
+        }
+        self.stats.table_reads.fetch_add(1, AO::Relaxed);
+        match t.get(target)? {
+            Some((ikey, value)) if user_key(&ikey) == key => match decode_trailer(&ikey) {
+                Some((_, Kind::Put)) => Ok(Some(Some(value))),
+                Some((_, Kind::Delete)) => Ok(Some(None)),
+                None => corrupt(format!("bad key trailer in table {number}")),
+            },
+            _ => Ok(None),
+        }
+    }
+
+    fn scan(&self, start: Option<&[u8]>, end: Option<&[u8]>) -> Result<DbIterator> {
+        let (active, imm) = {
+            let m = self.mem.read();
+            (m.active.clone(), m.imm.clone())
+        };
+        let v = self.versions.current();
+        let mut children: Vec<Box<dyn InternalIterator>> = Vec::new();
+        children.push(Box::new(active.iter()));
+        for m in imm.iter().rev() {
+            children.push(Box::new(m.iter()));
+        }
+        for f in &v.levels[0] {
+            if f.meta.overlaps(start, end) {
+                children.push(Box::new(self.opener.open_table(f.meta.number)?.iter()));
+            }
+        }
+        for level in 1..v.levels.len() {
+            let files = v.overlapping(level, start, end);
+            if !files.is_empty() {
+                children.push(Box::new(LevelIter::new(files, self.opener.clone())));
+            }
+        }
+        let mut merge = MergeIterator::new(children);
+        match start {
+            Some(s) => merge.seek(&seek_key(s))?,
+            None => merge.seek_to_first()?,
+        }
+        Ok(DbIterator {
+            inner: merge,
+            end: end.map(|e| e.to_vec()),
+            snapshot: MAX_SEQ,
+            last_ukey: None,
+            done: false,
+            _version: v,
+        })
+    }
+
+    pub(crate) fn stats_snapshot(&self) -> StatsSnapshot {
+        let s = &self.stats;
+        let wal = s.wal_bytes.load(AO::Relaxed) + self.writer.lock().wal.bytes_written();
+        let user = s.user_bytes.load(AO::Relaxed);
+        let flush = s.flush_bytes.load(AO::Relaxed);
+        let cw = s.compaction_write_bytes.load(AO::Relaxed);
+        let v = self.versions.current();
+        StatsSnapshot {
+            user_bytes: user,
+            wal_bytes: wal,
+            flush_bytes: flush,
+            compaction_read_bytes: s.compaction_read_bytes.load(AO::Relaxed),
+            compaction_write_bytes: cw,
+            flushes: s.flushes.load(AO::Relaxed),
+            compactions: s.compactions.load(AO::Relaxed),
+            trivial_moves: s.trivial_moves.load(AO::Relaxed),
+            stalls: s.stalls.load(AO::Relaxed),
+            stall_micros: s.stall_micros.load(AO::Relaxed),
+            bloom_rejects: s.bloom_rejects.load(AO::Relaxed),
+            table_reads: s.table_reads.load(AO::Relaxed),
+            write_amplification: if user == 0 {
+                0.0
+            } else {
+                (wal + flush + cw) as f64 / user as f64
+            },
+            levels: (0..v.levels.len())
+                .map(|l| (v.levels[l].len(), v.level_bytes(l)))
+                .collect(),
+        }
+    }
+
+    // ---- background threads -------------------------------------------
+
+    fn flush_loop(self: Arc<Self>) {
+        loop {
+            let imm = {
+                let mut bg = self.bg.lock();
+                loop {
+                    if let Some(m) = self.mem.read().imm.first().cloned() {
+                        break Some(m);
+                    }
+                    if bg.shutdown {
+                        break None;
+                    }
+                    self.bg_cv.wait(&mut bg);
+                }
+            };
+            let Some(imm) = imm else { return };
+            if let Err(e) = self.flush_memtable(&imm) {
+                self.set_bg_error(&e);
+                self.done_cv.notify_all();
+                std::thread::sleep(Duration::from_millis(100));
+                if self.bg.lock().shutdown {
+                    return;
+                }
+                continue;
+            }
+            self.done_cv.notify_all();
+            self.bg_cv.notify_all(); // compaction may now be needed
+        }
+    }
+
+    fn flush_memtable(&self, imm: &Arc<MemTable>) -> Result<()> {
+        let number = self.versions.new_file_number();
+        let meta = write_memtable(&self.dir, &self.opts, number, imm)?;
+        self.stats.flush_bytes.fetch_add(meta.size, AO::Relaxed);
+        self.stats.flushes.fetch_add(1, AO::Relaxed);
+        let mut edit = VersionEdit::default();
+        edit.added.push((0, meta));
+        edit.last_sequence = Some(imm.max_seq());
+        edit.log_number = {
+            let m = self.mem.read();
+            Some(
+                m.imm
+                    .iter()
+                    .filter(|x| !Arc::ptr_eq(x, imm))
+                    .map(|x| x.log_number)
+                    .chain(std::iter::once(m.active.log_number))
+                    .min()
+                    .unwrap(),
+            )
+        };
+        self.versions.log_and_apply(edit)?;
+        self.mem.write().imm.retain(|x| !Arc::ptr_eq(x, imm));
+        let _ = fs::remove_file(wal_path(&self.dir, imm.log_number));
+        Ok(())
+    }
+
+    fn compaction_loop(self: Arc<Self>) {
+        loop {
+            {
+                let mut bg = self.bg.lock();
+                loop {
+                    if bg.shutdown {
+                        return;
+                    }
+                    if bg.error.is_none() && self.needs_compaction() {
+                        break;
+                    }
+                    self.bg_cv.wait(&mut bg);
+                }
+                bg.compaction_running = true;
+            }
+            let r = self.compact_once();
+            self.bg.lock().compaction_running = false;
+            self.done_cv.notify_all();
+            if let Err(e) = r {
+                self.set_bg_error(&e);
+                std::thread::sleep(Duration::from_millis(100));
+            }
+        }
+    }
+}
+
+/// User-facing ordered iterator: newest version per key, tombstones hidden.
+pub struct DbIterator {
+    inner: MergeIterator,
+    end: Option<Vec<u8>>,
+    snapshot: u64,
+    last_ukey: Option<Vec<u8>>,
+    done: bool,
+    /// Keeps the files alive for the life of the iterator.
+    _version: Arc<crate::version::Version>,
+}
+
+impl DbIterator {
+    fn find_next(&mut self) -> Result<Option<(Vec<u8>, Vec<u8>)>> {
+        while self.inner.valid() {
+            let ikey = self.inner.key();
+            let uk = user_key(ikey);
+            if let Some(end) = &self.end {
+                if uk >= end.as_slice() {
+                    return Ok(None);
+                }
+            }
+            let Some((seq, kind)) = decode_trailer(ikey) else {
+                return corrupt("bad key trailer during scan");
+            };
+            if seq > self.snapshot || self.last_ukey.as_deref() == Some(uk) {
+                self.inner.next()?;
+                continue;
+            }
+            self.last_ukey = Some(uk.to_vec());
+            match kind {
+                Kind::Delete => {
+                    self.inner.next()?;
+                }
+                Kind::Put => {
+                    let out = (uk.to_vec(), self.inner.value().to_vec());
+                    self.inner.next()?;
+                    return Ok(Some(out));
+                }
+            }
+        }
+        Ok(None)
+    }
+}
+
+impl Iterator for DbIterator {
+    type Item = Result<(Vec<u8>, Vec<u8>)>;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        if self.done {
+            return None;
+        }
+        match self.find_next() {
+            Ok(Some(kv)) => Some(Ok(kv)),
+            Ok(None) => {
+                self.done = true;
+                None
+            }
+            Err(e) => {
+                self.done = true;
+                Some(Err(e))
+            }
+        }
+    }
+}
