@@ -1,6 +1,10 @@
 # Raft replication
 
-Status: design v1, December 2026. Implementation lives in `src/raft/`.
+Status: implemented, December 2026. Core in `src/raft/` (`node.rs`, `log.rs`,
+`storage.rs`, `file_storage.rs`, `codec.rs`), server in `src/replicated/`,
+simulator in `tests/raft_sim.rs`, real-process cluster test in
+`tests/cluster.rs`. The sections below describe what is built; deviations
+from the first design are called out inline.
 
 ## Shape
 
@@ -88,24 +92,44 @@ has a clock-skew nemesis for.
 
 ## Log storage
 
-`RaftStorage` trait: `initial_state() -> (hard_state, conf_state)`,
-`entries(lo, hi, max_bytes)`, `term(idx)`, `first_index`, `last_index`,
-`snapshot()`, plus the mutators `append(entries)`, `set_hard_state`,
-`apply_snapshot`, `compact(up_to)`. Two implementations: `MemStorage` for
-tests, and `FileStorage` for production: a segmented append-only log with
-the same checksummed record format as the engine's WAL (`src/wal.rs`), a
-small `raft_state` JSON file for term/vote/commit replaced atomically, and
-truncation on conflict implemented as "rewrite the tail segment".
+`Storage` trait: `initial_state() -> (hard_state, conf_state)`,
+`entries(lo, hi)`, `term(idx)`, `first_index`, `last_index`, `snapshot()`.
+Mutation goes through the concrete type: `append(entries)` (truncating a
+conflicting suffix), `set_hard_state`, `apply_snapshot`, `create_snapshot`,
+`compact(up_to)`, `sync`. Two implementations: `MemStorage` for the
+simulator and `FileStorage` for the server.
+
+`FileStorage` (deviation from the design: one file, not segments) is a
+single append-only file of `crc32 | len | kind | payload` records: kind 1
+hard state, kind 2 an entry batch whose first index also says where to
+truncate, kind 3 a snapshot (meta plus state-machine bytes). Open replays
+the file and cuts a torn tail at the first bad length or checksum; a fresh
+log starts with a snapshot record at index 0 that carries the initial
+membership. When the file grows past 64 MiB (or on compaction or snapshot
+install) it is rewritten as snapshot + hard state + remaining entries into
+a temp file, fsynced, renamed over the old one, directory fsynced. `sync`
+is one `fsync` per `Ready`, called by the server after persisting and
+before sending, which is the rule that keeps votes and acknowledgements
+durable across a crash.
 
 ## Snapshots and log compaction
 
-When the log is longer than `snapshot_threshold` entries past the last
-snapshot, the owner asks the state machine for a snapshot: for the KV
-state machine that is an engine checkpoint, hard links of every live
-SSTable plus a MANIFEST copy, tagged with `applied_index`. The log is then
-compacted up to that index. A follower too far behind receives
-`Snapshot` messages carrying the checkpoint's files in chunks, replaces its
-engine directory and resumes appends from `last_index + 1`.
+When `applied - first_index` passes `snapshot_threshold` (10,000 by default,
+50 in the cluster test) the server dumps the engine's live keys, records the
+snapshot in the log with the current membership, and compacts the log up to
+`applied`. A follower whose `next_index` is below `first_index` receives one
+`InstallSnapshot` with the whole payload; it replaces its Raft log, drops
+and reopens its engine directory, loads the pairs and stores the applied
+index. This is the simple version; the engine-checkpoint snapshot (hard
+links of live SSTables plus a MANIFEST copy, shipped in chunks) is the
+Mar to May item and will replace the dump without changing the protocol.
+
+The applied index itself lives in the engine under the reserved key
+`\x00\x00rkv/applied`, written after each batch of committed entries. A
+restart reads it and tells the core (`RawNode::set_applied`) so only
+entries the engine never saw are re-delivered; re-applying a put or delete
+twice is harmless, which is what makes a crash between the engine write
+and the marker write safe.
 
 ## Membership
 
@@ -124,6 +148,32 @@ entries appear in every later leader's log), state machine safety (no two
 nodes apply different entries at the same index), and client-visible
 linearizability of put/get histories on a small key space through the
 Wing-Gong-Lamport checker in `tests/linearizability.rs`.
+
+## What the tests found
+
+Three bugs surfaced only once reads were routed through followers in the
+simulator (half of all reads) and through a real follower in the cluster
+test: the leader pushed a forwarded `ReadIndex` into its own `read_states`
+instead of answering the follower; a follower re-forwarded a request that
+had been forwarded to it, so two followers with stale leader hints bounced
+it forever; and the linearizability checker's search went exponential in
+the number of unresponded writes, which the follower reads made visible
+(fixed by dropping unresponded writes that no read ever observed, sound
+because write values are unique).
+
+Measured so far (Dec 3, 2026, Apple M4, debug build for the simulator,
+release for the sweep):
+
+| Check | Result | Load average |
+|---|---|---|
+| 40 three-node + 21 five-node seeds x 1,500 steps, in `cargo test` | 0 safety violations, 0 linearizability violations, ~12 s | 2.6 |
+| 2,000 three-node + 500 five-node seeds x 2,000 steps (ignored test, release) | 0 violations, 378 s | 1.6 at start, 5.5 at end (sibling sessions) |
+| Cluster: first write after stopping the leader (5 ms tick, 10-tick election) | 65 ms | 2.9 |
+| Cluster: lagging node caught up by snapshot at threshold 50 | 1 install, all 300 keys readable from that node | 2.9 |
+
+The sweep ran before the follower-read changes; the rerun was stopped on
+Dec 3 to keep the machine quiet for another project's benchmark and is
+queued for the overnight slot.
 
 ## Targets (Mar to May)
 
