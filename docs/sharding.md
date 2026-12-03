@@ -26,7 +26,11 @@ snapshot). Merge and rebalancing are designed below and not built.
 - **Addresses are a convention, not a lookup.** Node `n` has a base
   `host:port`; its replica of shard `s` listens on `port + s`. That is how
   every replica can name the new shard's addresses when it applies a split
-  without asking anyone. Leave a port gap above each base.
+  without asking anyone. Leave a port gap above each base, and put bases
+  below the OS's ephemeral port range (macOS 49152 and up, Linux 32768
+  and up). Otherwise an outgoing peer connection can take a port reserved
+  for a future shard, and that shard's server fails to bind. The tests
+  first hit this when two clusters ran in one process.
 - **Split protocol as designed, steps 1 and 2.** On apply, each replica
   flushes, hard-links into `shard-<id>.tmp/db`, writes both MANIFESTs,
   resets the child's applied marker to 1, gives the child's Raft log a
