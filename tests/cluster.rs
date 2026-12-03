@@ -1,0 +1,268 @@
+//! Three real servers on localhost TCP: writes and linearizable reads
+//! through the client, leader failover, restart from disk, snapshot
+//! install for a node that fell behind the compacted log.
+
+use lsm::replicated::{Client, Server, ServerConfig, ServerHandle};
+use lsm::Options;
+use std::collections::BTreeMap;
+use std::net::TcpListener;
+use std::sync::atomic::Ordering;
+use std::time::{Duration, Instant};
+
+struct Cluster {
+    dir: tempfile::TempDir,
+    addrs: BTreeMap<u64, String>,
+    handles: BTreeMap<u64, ServerHandle>,
+    snapshot_threshold: u64,
+}
+
+impl Cluster {
+    fn start(n: u64, snapshot_threshold: u64) -> Cluster {
+        let dir = tempfile::tempdir().unwrap();
+        let mut listeners = BTreeMap::new();
+        let mut addrs = BTreeMap::new();
+        for id in 1..=n {
+            let l = TcpListener::bind("127.0.0.1:0").unwrap();
+            addrs.insert(id, l.local_addr().unwrap().to_string());
+            listeners.insert(id, l);
+        }
+        let mut c = Cluster {
+            dir,
+            addrs,
+            handles: BTreeMap::new(),
+            snapshot_threshold,
+        };
+        for (id, l) in listeners {
+            c.start_node(id, l);
+        }
+        c
+    }
+
+    fn start_node(&mut self, id: u64, listener: TcpListener) {
+        let mut cfg = ServerConfig::new(
+            id,
+            self.dir.path().join(format!("n{id}")),
+            listener,
+            self.addrs.clone(),
+        );
+        cfg.tick = Duration::from_millis(5);
+        cfg.election_tick = 10;
+        cfg.snapshot_threshold = self.snapshot_threshold;
+        cfg.sync = false;
+        cfg.db_options = Options::small_for_tests();
+        cfg.request_timeout_ticks = 400;
+        let h = Server::start(cfg).unwrap();
+        self.handles.insert(id, h);
+    }
+
+    fn stop(&mut self, id: u64) {
+        self.handles.remove(&id).unwrap().stop();
+    }
+
+    fn restart(&mut self, id: u64) {
+        let addr = self.addrs[&id].clone();
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let listener = loop {
+            match TcpListener::bind(&addr) {
+                Ok(l) => break l,
+                Err(e) if Instant::now() < deadline => {
+                    let _ = e;
+                    std::thread::sleep(Duration::from_millis(20));
+                }
+                Err(e) => panic!("rebind {addr}: {e}"),
+            }
+        };
+        self.start_node(id, listener);
+    }
+
+    fn client(&self) -> Client {
+        let mut c = Client::new(self.addrs.values().cloned().collect());
+        c.timeout = Duration::from_secs(15);
+        c
+    }
+
+    fn client_for(&self, id: u64) -> Client {
+        let mut c = Client::new(vec![self.addrs[&id].clone()]);
+        c.timeout = Duration::from_secs(15);
+        c
+    }
+
+    fn leader(&self) -> Option<u64> {
+        self.handles
+            .iter()
+            .find(|(_, h)| h.status.is_leader())
+            .map(|(id, _)| *id)
+    }
+
+    fn wait_leader(&self) -> u64 {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        loop {
+            if let Some(l) = self.leader() {
+                return l;
+            }
+            assert!(Instant::now() < deadline, "no leader elected");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+
+    fn applied(&self, id: u64) -> u64 {
+        self.handles[&id].status.applied.load(Ordering::Relaxed)
+    }
+
+    fn wait_applied_at_least(&self, id: u64, target: u64) {
+        let deadline = Instant::now() + Duration::from_secs(15);
+        while self.applied(id) < target {
+            assert!(
+                Instant::now() < deadline,
+                "node {id} applied {} < {target}",
+                self.applied(id)
+            );
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+}
+
+fn key(i: u64) -> Vec<u8> {
+    format!("key{i:06}").into_bytes()
+}
+
+fn val(i: u64, gen: u64) -> Vec<u8> {
+    format!("v{gen}-{i}").into_bytes()
+}
+
+#[test]
+fn put_get_scan_delete() {
+    let c = Cluster::start(3, 10_000);
+    c.wait_leader();
+    let mut cl = c.client();
+    for i in 0..100 {
+        cl.put(&key(i), &val(i, 0)).unwrap();
+    }
+    for i in 0..100 {
+        assert_eq!(cl.get(&key(i)).unwrap(), Some(val(i, 0)));
+    }
+    assert_eq!(cl.get(b"missing").unwrap(), None);
+    let kvs = cl.scan(&key(10), Some(&key(20)), 100).unwrap();
+    assert_eq!(kvs.len(), 10);
+    assert_eq!(kvs[0].0, key(10));
+    assert_eq!(kvs[9].0, key(19));
+    let kvs = cl.scan(b"", None, 7).unwrap();
+    assert_eq!(kvs.len(), 7);
+    for i in 0..50 {
+        cl.delete(&key(i)).unwrap();
+    }
+    assert_eq!(cl.get(&key(0)).unwrap(), None);
+    assert_eq!(cl.get(&key(50)).unwrap(), Some(val(50, 0)));
+    assert_eq!(cl.scan(b"", None, 1000).unwrap().len(), 50);
+    // Reads from a follower are linearizable too (ReadIndex forwarded).
+    let follower = (1..=3).find(|id| Some(*id) != c.leader()).unwrap();
+    let mut fc = c.client_for(follower);
+    assert_eq!(fc.get(&key(99)).unwrap(), Some(val(99, 0)));
+}
+
+#[test]
+fn invalid_keys_rejected() {
+    let c = Cluster::start(3, 10_000);
+    c.wait_leader();
+    let mut cl = c.client();
+    assert!(matches!(
+        cl.put(b"", b"x"),
+        Err(lsm::replicated::ClientError::Rejected(_))
+    ));
+    assert!(matches!(
+        cl.put(b"\x00\x00rkv/applied", b"x"),
+        Err(lsm::replicated::ClientError::Rejected(_))
+    ));
+}
+
+#[test]
+fn leader_failover_keeps_every_acknowledged_write() {
+    let mut c = Cluster::start(3, 10_000);
+    let leader = c.wait_leader();
+    let mut cl = c.client();
+    for i in 0..50 {
+        cl.put(&key(i), &val(i, 0)).unwrap();
+    }
+    c.stop(leader);
+    let t0 = Instant::now();
+    for i in 50..100 {
+        cl.put(&key(i), &val(i, 0)).unwrap();
+    }
+    let new_leader = c.wait_leader();
+    assert_ne!(new_leader, leader);
+    eprintln!(
+        "failover: first write after leader stop took {:?}",
+        t0.elapsed()
+    );
+    for i in 0..100 {
+        assert_eq!(cl.get(&key(i)).unwrap(), Some(val(i, 0)));
+    }
+    // The old leader comes back from disk and catches up.
+    c.restart(leader);
+    let target = c.applied(new_leader);
+    c.wait_applied_at_least(leader, target);
+    let mut old = c.client_for(leader);
+    for i in 0..100 {
+        assert_eq!(old.get(&key(i)).unwrap(), Some(val(i, 0)));
+    }
+}
+
+#[test]
+fn restart_all_nodes_preserves_data() {
+    let mut c = Cluster::start(3, 10_000);
+    c.wait_leader();
+    let mut cl = c.client();
+    for i in 0..200 {
+        cl.put(&key(i), &val(i, 1)).unwrap();
+    }
+    for id in 1..=3 {
+        c.stop(id);
+    }
+    for id in 1..=3 {
+        c.restart(id);
+    }
+    c.wait_leader();
+    let mut cl = c.client();
+    for i in 0..200 {
+        assert_eq!(cl.get(&key(i)).unwrap(), Some(val(i, 1)));
+    }
+    // Overwrites after restart win.
+    cl.put(&key(5), &val(5, 2)).unwrap();
+    assert_eq!(cl.get(&key(5)).unwrap(), Some(val(5, 2)));
+}
+
+#[test]
+fn lagging_node_catches_up_by_snapshot() {
+    let mut c = Cluster::start(3, 50);
+    c.wait_leader();
+    let mut cl = c.client();
+    for i in 0..20 {
+        cl.put(&key(i), &val(i, 0)).unwrap();
+    }
+    c.stop(3);
+    for i in 20..300 {
+        cl.put(&key(i), &val(i, 0)).unwrap();
+    }
+    let leader = c.wait_leader();
+    let taken = c.handles[&leader]
+        .status
+        .snapshots_taken
+        .load(Ordering::Relaxed);
+    assert!(taken >= 1, "leader took no snapshot (threshold 50)");
+    c.restart(3);
+    let target = c.applied(leader);
+    c.wait_applied_at_least(3, target);
+    let installed = c.handles[&3]
+        .status
+        .snapshots_installed
+        .load(Ordering::Relaxed);
+    assert!(
+        installed >= 1,
+        "node 3 caught up without a snapshot install"
+    );
+    let mut n3 = c.client_for(3);
+    for i in 0..300 {
+        assert_eq!(n3.get(&key(i)).unwrap(), Some(val(i, 0)));
+    }
+    assert_eq!(n3.scan(b"", None, 1000).unwrap().len(), 300);
+}

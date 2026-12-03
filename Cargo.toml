@@ -17,6 +17,10 @@ path = "src/lib.rs"
 name = "ycsb"
 path = "src/bin/ycsb.rs"
 
+[[bin]]
+name = "rkv"
+path = "src/bin/rkv.rs"
+
 [dependencies]
 crc32fast = "1"
 parking_lot = "0.12"

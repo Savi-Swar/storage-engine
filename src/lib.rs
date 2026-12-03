@@ -22,6 +22,7 @@ pub mod iterator;
 pub mod key;
 pub mod memtable;
 pub mod raft;
+pub mod replicated;
 pub mod sstable;
 pub mod version;
 pub mod wal;
