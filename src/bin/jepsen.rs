@@ -144,6 +144,30 @@ struct NemesisEvent {
     action: String,
 }
 
+/// Clear fault injection on every node, retrying: a node that is paused or
+/// restarting when the heal is sent would otherwise keep its partition and
+/// stay isolated after SIGCONT, which looks like a liveness bug but is the
+/// harness's own doing.
+fn clear_chaos_all(addrs: &[String], attempts: u32) -> Vec<String> {
+    let mut failed = Vec::new();
+    for addr in addrs {
+        let mut ok = false;
+        for _ in 0..attempts {
+            let mut cl = Client::new(vec![addr.clone()]);
+            cl.rpc_timeout = Duration::from_millis(500);
+            if cl.chaos(vec![], 0).is_ok() {
+                ok = true;
+                break;
+            }
+            thread::sleep(Duration::from_millis(200));
+        }
+        if !ok {
+            failed.push(addr.clone());
+        }
+    }
+    failed
+}
+
 fn loadavg() -> String {
     if let Ok(o) = Command::new("sysctl").args(["-n", "vm.loadavg"]).output() {
         if o.status.success() {
@@ -369,12 +393,17 @@ fn main() {
                         }
                         note(&schedule, format!("isolate node {isolated}"));
                         thread::sleep(Duration::from_millis(rng.gen_range(1000..4000)));
-                        for addr in &addrs {
-                            let mut cl = Client::new(vec![addr.clone()]);
-                            cl.rpc_timeout = Duration::from_millis(300);
-                            let _ = cl.chaos(vec![], 0);
-                        }
-                        note(&schedule, "heal partition".into());
+                        let failed = clear_chaos_all(&addrs, 3);
+                        note(
+                            &schedule,
+                            if failed.is_empty() {
+                                "heal partition".into()
+                            } else {
+                                format!(
+                                    "heal partition (not acked by {failed:?}; final heal retries)"
+                                )
+                            },
+                        );
                     }
                     "stall" => {
                         let mut cl = Client::new(vec![addrs[idx].clone()]);
@@ -395,7 +424,8 @@ fn main() {
     thread::sleep(Duration::from_secs(args.duration));
     stop.store(true, Ordering::Relaxed);
     nemesis_thread.join().unwrap();
-    // Heal everything so the final reads can complete.
+    // Heal everything so the final reads can complete: resume and restart
+    // first, then clear faults with retries until every node acknowledges.
     {
         let mut c = cluster.lock().unwrap();
         for i in 0..args.nodes as usize {
@@ -407,11 +437,11 @@ fn main() {
                 c.spawn(i);
             }
         }
-        for addr in &addrs {
-            let mut cl = Client::new(vec![addr.clone()]);
-            cl.rpc_timeout = Duration::from_millis(500);
-            let _ = cl.chaos(vec![], 0);
-        }
+    }
+    thread::sleep(Duration::from_millis(500));
+    let not_cleared = clear_chaos_all(&addrs, 25);
+    if !not_cleared.is_empty() {
+        eprintln!("warning: chaos not cleared on {not_cleared:?}");
     }
     for w in workers {
         w.join().unwrap();
@@ -425,7 +455,7 @@ fn main() {
         let mut seen: BTreeMap<String, Option<String>> = BTreeMap::new();
         for addr in &addrs {
             let mut cl = Client::new(vec![addr.clone()]);
-            cl.timeout = Duration::from_secs(10);
+            cl.timeout = Duration::from_secs(20);
             match cl.get(&kb) {
                 Ok(v) => {
                     seen.insert(
