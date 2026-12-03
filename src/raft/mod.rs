@@ -5,10 +5,13 @@
 //! persists what it says to persist, sends what it says to send, applies
 //! what it says to apply, then calls [`RawNode::advance`].
 
+pub mod codec;
+pub mod file_storage;
 pub mod log;
 pub mod node;
 pub mod storage;
 
+pub use file_storage::FileStorage;
 pub use node::{Config, RawNode, Ready, Role, SoftState};
 pub use storage::{MemStorage, Storage, StorageError};
 

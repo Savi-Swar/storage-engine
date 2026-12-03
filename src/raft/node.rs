@@ -148,6 +148,8 @@ impl Progress {
 }
 
 struct ReadIndexReq {
+    /// Node that asked; a follower's read gets a `ReadIndexResponse`.
+    from: NodeId,
     index: u64,
     context: Vec<u8>,
     acks: HashMap<NodeId, ()>,
@@ -286,6 +288,15 @@ impl<S: Storage> RawNode<S> {
 
     pub fn committed_index(&self) -> u64 {
         self.log.committed
+    }
+
+    /// Tell the core the state machine already holds everything through
+    /// `index` (persisted applied index at restart), so committed entries
+    /// below it are not re-delivered. Ignored if out of range.
+    pub fn set_applied(&mut self, index: u64) {
+        if index > self.log.applied && index <= self.log.committed {
+            self.log.applied_to(index);
+        }
     }
 
     pub fn applied_index(&self) -> u64 {
@@ -889,10 +900,7 @@ impl<S: Storage> RawNode<S> {
             }
             MsgType::ReadIndex => {
                 if self.quorum() == 1 {
-                    self.read_states.push(ReadState {
-                        index: self.log.committed,
-                        context: m.context,
-                    });
+                    self.answer_read(m.from, self.log.committed, m.context);
                     return true;
                 }
                 // The leader must have committed something in its term
@@ -902,6 +910,7 @@ impl<S: Storage> RawNode<S> {
                 }
                 let ctx = m.context.clone();
                 self.pending_reads.push(ReadIndexReq {
+                    from: m.from,
                     index: self.log.committed,
                     context: m.context,
                     acks: HashMap::new(),
@@ -1031,15 +1040,25 @@ impl<S: Storage> RawNode<S> {
             if ready.contains(&self.pending_reads[i].context) {
                 let drained: Vec<ReadIndexReq> = self.pending_reads.drain(..=i).collect();
                 for r in drained {
-                    self.read_states.push(ReadState {
-                        index: r.index,
-                        context: r.context,
-                    });
+                    self.answer_read(r.from, r.index, r.context);
                 }
                 i = 0;
             } else {
                 i += 1;
             }
+        }
+    }
+
+    /// Hand a confirmed read index to its requester: ourselves, or the
+    /// follower that forwarded it.
+    fn answer_read(&mut self, from: NodeId, index: u64, context: Vec<u8>) {
+        if from == self.id {
+            self.read_states.push(ReadState { index, context });
+        } else {
+            let mut resp = Message::new(MsgType::ReadIndexResponse, self.id, from, self.term);
+            resp.index = index;
+            resp.context = context;
+            self.send(resp);
         }
     }
 
@@ -1123,14 +1142,18 @@ impl<S: Storage> RawNode<S> {
                 true
             }
             MsgType::ReadIndex => match self.leader {
-                Some(l) => {
+                // Forward only our own client's request. A request another
+                // node forwarded to us arrived because it thought we were
+                // leader; bouncing it on would let two followers with stale
+                // leader hints ping-pong it forever.
+                Some(l) if m.from == self.id && l != self.id => {
                     let mut f = m;
                     f.to = l;
                     f.term = self.term;
                     self.send(f);
                     true
                 }
-                None => false,
+                _ => false,
             },
             MsgType::ReadIndexResponse => {
                 self.read_states.push(ReadState {

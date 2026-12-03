@@ -290,6 +290,18 @@ impl Sim {
             } else {
                 Op::Read
             };
+            // Half of the reads go through a random live node that knows a
+            // leader, so the follower ReadIndex forwarding path is exercised.
+            let via = if op == Op::Read && self.rng.gen_bool(0.5) {
+                let n = ids[self.rng.gen_range(0..ids.len())];
+                if self.nodes[&n].alive && self.nodes[&n].raft.soft_state().leader.is_some() {
+                    n
+                } else {
+                    via
+                }
+            } else {
+                via
+            };
             let p = PendingClientOp {
                 client: 1,
                 seq,
@@ -307,7 +319,10 @@ impl Sim {
                         && node.raft.propose(encode_cmd(1, seq, key, v))
                 }
                 Op::Read => {
-                    if node.alive && node.raft.is_leader() {
+                    if node.alive
+                        && !node.paused
+                        && (node.raft.is_leader() || node.raft.soft_state().leader.is_some())
+                    {
                         node.raft.read_index(seq.to_le_bytes().to_vec());
                         true
                     } else {

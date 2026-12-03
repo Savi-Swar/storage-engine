@@ -28,9 +28,40 @@ pub struct Event {
     pub result: Option<u64>,
 }
 
+/// Distinct (linearized-set, value) states the search may visit per key
+/// before it gives up and reports the history instead of hanging.
+const BUDGET: usize = 2_000_000;
+
 /// Check one register's history. Returns `Ok(())` or the index of an event
 /// that cannot be placed.
 pub fn check_register(events: &[Event], initial: u64) -> Result<(), String> {
+    // A read that never got a response observed nothing and constrains
+    // nothing: it can be dropped from the history outright. Keeping it
+    // would double the search space per such read.
+    //
+    // A write that never got a response may or may not have taken effect.
+    // If no responded read ever returned its value, linearizing it can only
+    // interpose between some other write and that write's readers, so it
+    // never helps: drop it too. Write values are unique in our histories,
+    // which is what makes this sound (and keeps the search polynomial in
+    // practice instead of 2^(unresponded writes)).
+    let observed: HashSet<u64> = events
+        .iter()
+        .filter_map(|e| match (&e.op, e.result) {
+            (Op::Read, Some(v)) if e.respond.is_some() => Some(v),
+            _ => None,
+        })
+        .collect();
+    let kept: Vec<Event> = events
+        .iter()
+        .filter(|e| match (&e.op, e.respond) {
+            (Op::Read, None) => false,
+            (Op::Write(v), None) => observed.contains(v),
+            _ => true,
+        })
+        .cloned()
+        .collect();
+    let events = &kept[..];
     // Candidate set: every event not yet linearized whose invocation is
     // before the response of every other pending event, i.e. minimal in the
     // real-time partial order among the remaining events.
@@ -63,7 +94,19 @@ pub fn check_register(events: &[Event], initial: u64) -> Result<(), String> {
     ) {
         Ok(())
     } else {
-        Err("history is not linearizable".into())
+        let why = if seen.len() > BUDGET {
+            "search budget exhausted (history below is probably not linearizable)"
+        } else {
+            "not linearizable"
+        };
+        let mut msg = format!("{why}; {} events:\n", events.len());
+        for (i, e) in events.iter().enumerate() {
+            msg.push_str(&format!(
+                "  [{i}] {:?} invoke={} respond={:?} result={:?}\n",
+                e.op, e.invoke, e.respond, e.result
+            ));
+        }
+        Err(msg)
     }
 }
 
@@ -82,6 +125,9 @@ fn dfs(
         return true;
     }
     if !seen.insert((lin.clone(), value)) {
+        return false;
+    }
+    if seen.len() > BUDGET {
         return false;
     }
     for i in 0..n {
@@ -128,6 +174,30 @@ pub fn check_kv(events: &[(u64, Event)]) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Many unresponded writes, one of which a much later read observes.
+    /// Linearizable, and must be decided without exploring 2^n subsets.
+    #[test]
+    fn unresponded_writes_do_not_explode() {
+        let mut h = Vec::new();
+        for i in 0..40u64 {
+            h.push(Event {
+                op: Op::Write(100 + i),
+                invoke: 10 + i * 3,
+                respond: None,
+                result: None,
+            });
+        }
+        h.push(rd(107, 1000, 1001));
+        h.push(w(1, 1010, 1011));
+        h.push(rd(1, 1020, 1021));
+        let t = std::time::Instant::now();
+        check_register(&h, 0).unwrap();
+        assert!(t.elapsed() < std::time::Duration::from_secs(2));
+        // A read of a value nobody wrote still fails.
+        h.push(rd(9999, 1030, 1031));
+        assert!(check_register(&h, 0).is_err());
+    }
 
     fn w(v: u64, i: u64, r: u64) -> Event {
         Event {
