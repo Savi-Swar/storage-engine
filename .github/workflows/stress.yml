@@ -3,7 +3,7 @@ name: stress
 # Run one integration test many times on GitHub's runners, to show a fix
 # for a flaky test holds: `gh workflow run stress.yml -f test=... -f filter=...`
 # once this file is on main, or push a branch named stress/** (the defaults
-# below apply).
+# below apply; stress/rkv-smoke* loops scripts/rkv-smoke.sh instead).
 on:
   push:
     branches: ["stress/**"]
@@ -33,17 +33,24 @@ jobs:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
-      - run: cargo build --release --tests
+      - run: cargo build --release --bins --tests
       - name: loop
         run: |
           TEST="${{ inputs.test || 'rebalance' }}"
           FILTER="${{ inputs.filter || 'join_split_by_size_rebalance_and_restart' }}"
           COUNT="${{ inputs.count || '50' }}"
+          # A push to stress/rkv-smoke* loops the real-process smoke script
+          # (scripts/rkv-smoke.sh) instead of a test target.
+          if [[ "$GITHUB_REF_NAME" == stress/rkv-smoke* ]]; then
+            CMD=(scripts/rkv-smoke.sh target/release/rkv); WHAT="rkv-smoke"
+          else
+            CMD=(cargo test --release --test "$TEST" -- $FILTER); WHAT="$TEST $FILTER"
+          fi
           for i in $(seq "$COUNT"); do
             echo "::group::iteration $i"
-            if ! cargo test --release --test "$TEST" -- $FILTER; then
+            if ! "${CMD[@]}"; then
               echo "failed on iteration $i"; exit 1
             fi
             echo "::endgroup::"
           done
-          echo "passed $COUNT iterations of $TEST $FILTER"
+          echo "passed $COUNT iterations of $WHAT"
