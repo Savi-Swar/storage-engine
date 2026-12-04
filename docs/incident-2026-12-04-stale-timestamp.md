@@ -12,7 +12,8 @@ of job 0 (seed 591500001) failed:
   `470916642417672192` (committed at `470916642471673856`), a stale version of
   key `z/acct3`, but its snapshot holds the write of `470916645779931136`.
 - Bank audits after that point saw a total of 814 instead of 800, 592 times,
-  and so did the final audit. Money was created: a lost update.
+  and so did the final audit. The checker reports the stale read; a total 14
+  too high is consistent with a lost update, which the next section explains.
 
 The run was stopped after these 29 chunks to keep within the 8-runner cap; the
 remaining 14,400 s were not run. The evidence is committed with the slot
