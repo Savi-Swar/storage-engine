@@ -25,7 +25,13 @@ src, bug, rc, dst = sys.argv[1:]
 d = json.load(open(src))
 d["negative_control"] = {"bug": bug, "exit_code": int(rc)}
 json.dump(d, open(dst, "w"), indent=2)
-print(f"{bug}: exit {rc}, si_violation = {json.dumps(d.get('si_violation'))[:200]}")
+t = d.get("txn") or {}
+problems = t.get("problems") or []
+v = d.get("violation")
+if not problems and v is None:
+    sys.exit(f"{bug}: exit {rc} but the result records no problem; not a detection")
+print(f"{bug}: exit {rc}, {len(problems)} problems, final total "
+      f"{t.get('final_total')} of {t.get('expected_total')}, violation {json.dumps(v)[:120]}")
 PY
   rm -rf "$tmp"
 done
