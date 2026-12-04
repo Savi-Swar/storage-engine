@@ -60,6 +60,11 @@ fn check_register_in_segments(events: &[Event], initial: u64) -> Result<usize, S
     // which is what makes this sound (and keeps the search polynomial in
     // practice instead of 2^(unresponded writes)).
     //
+    // UNIQUENESS IS LOAD-BEARING: src/bin/jepsen.rs draws every write value
+    // from one `next_value.fetch_add` counter, and the Raft simulation also
+    // writes distinct values. A history that reuses a value would make both
+    // this filter and the forced linearization below unsound.
+    //
     // An unresponded write that some read did observe took effect before
     // that read did, so before the read's response: it is given the
     // earliest such response as its own. That is implied by the history,
