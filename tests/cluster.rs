@@ -53,6 +53,8 @@ impl Cluster {
         cfg.sync = false;
         cfg.db_options = Options::small_for_tests();
         cfg.request_timeout_ticks = 400;
+        // Fault injection is honoured only when a test asks for it.
+        cfg.chaos = true;
         let h = Server::start(cfg).unwrap();
         self.handles.insert(id, h);
     }
@@ -483,4 +485,77 @@ fn a_restarted_node_does_not_reuse_request_ids() {
         "restarted node 2 starts its request ids at {again}; its first life used {first}..{}",
         first + 2 * sent
     );
+}
+
+/// Commit `key = value` as a one-key transaction through `cl`; returns
+/// the commit timestamp.
+fn txn_put(cl: &mut Client, key: &[u8], value: &[u8]) -> u64 {
+    use lsm::replicated::txn::{self, Outcome, TxnOp, TxnReply};
+    let start_ts = tso(cl);
+    let pre = TxnOp::Prewrite {
+        start_ts,
+        primary: key.to_vec(),
+        ttl: txn::ms(60_000),
+        muts: vec![(key.to_vec(), Some(value.to_vec()))],
+    };
+    let ok = ResponseBody::Txn(TxnReply::Outcome(Outcome::Ok));
+    assert_eq!(cl.call(RequestKind::Txn(pre)).unwrap(), ok);
+    let commit_ts = tso(cl);
+    let commit = TxnOp::Commit {
+        keys: vec![key.to_vec()],
+        start_ts,
+        commit_ts,
+    };
+    assert_eq!(cl.call(RequestKind::Txn(commit)).unwrap(), ok);
+    commit_ts
+}
+
+/// Guard for the read path: a snapshot read sent to a replica cut off
+/// from the leader must not answer from the replica's own, stale state.
+/// It waits for a read index, so it returns the newer version, is
+/// redirected, or times out, but never returns the older version.
+#[test]
+fn a_cut_off_replica_does_not_serve_a_stale_snapshot_read() {
+    use lsm::replicated::txn::{Read, TxnOp, TxnReply};
+    let c = Cluster::start(3, 10_000);
+    let leader = c.wait_leader();
+    let f = *c.handles.keys().find(|id| **id != leader).unwrap();
+    let others: Vec<u64> = c.handles.keys().copied().filter(|id| *id != f).collect();
+    let k = b"guard/key";
+    let mut cl = c.client();
+    txn_put(&mut cl, k, b"old");
+    c.wait_applied_at_least(f, c.applied(leader));
+
+    c.client_for(f).chaos(others.clone(), 0).unwrap();
+    let mut rest = Client::new(others.iter().map(|id| c.addrs[id].clone()).collect());
+    rest.timeout = Duration::from_secs(15);
+    txn_put(&mut rest, k, b"new");
+    let read_ts = tso(&mut rest);
+
+    let mut cut = Client::new(vec![c.addrs[&f].clone()]);
+    cut.timeout = Duration::from_secs(2);
+    let get = || {
+        RequestKind::Txn(TxnOp::Get {
+            key: k.to_vec(),
+            ts: read_ts,
+        })
+    };
+    if let Ok(ResponseBody::Txn(TxnReply::Read(Read::Value(v)))) = cut.call(get()) {
+        assert_eq!(
+            v.as_deref(),
+            Some(&b"new"[..]),
+            "cut-off replica {f} served a stale read"
+        );
+    }
+
+    // Healed, the same replica answers with the newer version.
+    c.client_for(f).chaos(vec![], 0).unwrap();
+    let mut healed = Client::new(vec![c.addrs[&f].clone()]);
+    healed.timeout = Duration::from_secs(15);
+    match healed.call(get()).unwrap() {
+        ResponseBody::Txn(TxnReply::Read(Read::Value(v))) => {
+            assert_eq!(v.as_deref(), Some(&b"new"[..]))
+        }
+        other => panic!("read after heal: {other:?}"),
+    }
 }
