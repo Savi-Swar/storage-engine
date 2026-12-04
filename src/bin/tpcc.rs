@@ -20,7 +20,9 @@
 
 use clap::Parser;
 use hdrhistogram::Histogram;
-use lsm::replicated::{Admin, ClientError, ShardMap, ShardedClient, Transaction, TxnError};
+use lsm::replicated::{
+    Admin, ClientError, ShardMap, ShardedClient, Transaction, TxnError, TxnStats,
+};
 use rand::rngs::StdRng;
 use rand::{Rng, SeedableRng};
 use std::collections::{BTreeMap, BTreeSet};
@@ -639,6 +641,61 @@ struct TermStats {
     lat: BTreeMap<Kind, Histogram<u64>>,
     /// New-Order commits per (w, d), for the consistency check.
     new_orders: BTreeMap<(u32, u32), u64>,
+    /// Where each kind's time went, over every attempt of the run.
+    phases: BTreeMap<Kind, Phases>,
+}
+
+/// Client-side time of one kind, summed over all its attempts (committed
+/// or not) and the backoff between them.
+#[derive(Default)]
+struct Phases {
+    attempts: u64,
+    commits: u64,
+    /// Wall time of all attempts, and the backoff sleeps between them.
+    wall: Duration,
+    backoff: Duration,
+    txn: TxnStats,
+}
+
+impl Phases {
+    fn add(&mut self, o: &Phases) {
+        self.attempts += o.attempts;
+        self.commits += o.commits;
+        self.wall += o.wall;
+        self.backoff += o.backoff;
+        self.txn.add(&o.txn);
+    }
+
+    /// Mean milliseconds per committed transaction, by phase. `other` is
+    /// what the phases do not cover: the driver's own work and routing.
+    fn json(&self) -> serde_json::Value {
+        let n = self.commits.max(1) as f64;
+        let ms = |d: Duration| (d.as_secs_f64() * 1000.0 / n * 1000.0).round() / 1000.0;
+        let t = &self.txn;
+        let covered = t.tso + t.read + t.prewrite + t.commit + t.rollback;
+        let other = self.wall.saturating_sub(covered);
+        serde_json::json!({
+            "commits": self.commits,
+            "attempts": self.attempts,
+            "ms_per_commit": {
+                "total": ms(self.wall + self.backoff),
+                "tso": ms(t.tso),
+                "read_excluding_lock_wait": ms(t.read.saturating_sub(t.lock_wait)),
+                "lock_wait": ms(t.lock_wait),
+                "prewrite": ms(t.prewrite),
+                "commit": ms(t.commit),
+                "rollback": ms(t.rollback),
+                "backoff": ms(self.backoff),
+                "other": ms(other),
+            },
+            "per_commit": {
+                "tso_calls": t.tso_calls as f64 / n,
+                "reads": t.reads as f64 / n,
+                "lock_waits": t.lock_waits as f64 / n,
+                "prewrite_groups": t.prewrite_groups as f64 / n,
+            },
+        })
+    }
 }
 
 fn hist() -> Histogram<u64> {
@@ -668,7 +725,16 @@ fn terminal(
         loop {
             seq += 1;
             tries += 1;
-            match attempt(&mut cl, &input, term, seq) {
+            let (before, a0) = (cl.stats, Instant::now());
+            let result = attempt(&mut cl, &input, term, seq);
+            let ph = st.phases.entry(kind).or_default();
+            ph.attempts += 1;
+            ph.wall += a0.elapsed();
+            ph.txn.add(&cl.stats.since(&before));
+            if result.is_ok() {
+                ph.commits += 1;
+            }
+            match result {
                 Ok(_) => {
                     let us = t0.elapsed().as_micros() as u64;
                     st.lat
@@ -695,9 +761,11 @@ fn terminal(
                         st.gave_up += 1;
                         break;
                     }
+                    let b0 = Instant::now();
                     thread::sleep(Duration::from_micros(
                         rng.gen_range(0..(200 * tries.min(20))),
                     ));
+                    st.phases.entry(kind).or_default().backoff += b0.elapsed();
                 }
                 Err(Fail::UserAbort) => {
                     st.user_aborts += 1;
@@ -915,6 +983,9 @@ fn main() {
         for (k, h) in s.lat {
             all.lat.entry(k).or_insert_with(hist).add(&h).unwrap();
         }
+        for (k, p) in &s.phases {
+            all.phases.entry(*k).or_default().add(p);
+        }
         all.user_aborts += s.user_aborts;
         all.unknown += s.unknown;
         all.gave_up += s.gave_up;
@@ -962,6 +1033,11 @@ fn main() {
         "tpmc_equivalent": tpmc,
         "transactions_per_sec": all.committed_in_window.values().sum::<u64>() as f64 / args.duration as f64,
         "per_kind": per_kind,
+        // Client-side breakdown over the whole run (warmup included).
+        "phases": KINDS
+            .iter()
+            .filter_map(|k| all.phases.get(k).map(|p| (k.name().to_string(), p.json())))
+            .collect::<serde_json::Map<_, _>>(),
         "new_order_user_rollbacks": all.user_aborts,
         "unknown_outcomes": all.unknown,
         "gave_up_after_retries": all.gave_up,
