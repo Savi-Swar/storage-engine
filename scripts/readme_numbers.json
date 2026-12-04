@@ -1095,6 +1095,32 @@
      "expr": "f(max(loadavg(jsonl('results/2026-12-03/ycsb.jsonl'), 0)), '.1f')"
     }
    ]
+  },
+  {
+   "text": "server built with one deliberate bug, and the check must fail: with reads that ignore locks it reported a stale read, and with first-committer-wins turned off a lost update; the final totals were 792 and 859 instead of 800.",
+   "checks": [
+    {
+     "value": "792",
+     "expr": "str(load('results/evidence/jepsen-txn/negative-ignore-locks.json')['txn']['final_total'])"
+    },
+    {
+     "value": "859",
+     "expr": "str(load('results/evidence/jepsen-txn/negative-no-first-committer-wins.json')['txn']['final_total'])"
+    },
+    {
+     "value": "800",
+     "expr": "str(load('results/evidence/jepsen-txn/negative-ignore-locks.json')['txn']['expected_total'])"
+    }
+   ]
+  },
+  {
+   "text": "`results/evidence/jepsen-txn/negative-*.json`) run 30 s each against a",
+   "checks": [
+    {
+     "value": "30 s",
+     "expr": "str(load('results/evidence/jepsen-txn/negative-ignore-locks.json')['params']['duration_s']) + ' s' if load('results/evidence/jepsen-txn/negative-ignore-locks.json')['params']['duration_s'] == load('results/evidence/jepsen-txn/negative-no-first-committer-wins.json')['params']['duration_s'] else 'mismatch'"
+    }
+   ]
   }
  ]
 }

@@ -134,4 +134,6 @@ A reader that meets a lock looks at the primary's status:
   every read is the latest version committed at or before its snapshot,
   no two overlapping committed writers of one key, every audit sees the
   starting total. Reads that ignore locks, and a prewrite without
-  first-committer-wins, each fail it.
+  first-committer-wins, each fail it: the checker reports a stale read and
+  a lost update respectively (`scripts/negative-controls.sh`, output in
+  `results/evidence/jepsen-txn/negative-*.json`).
