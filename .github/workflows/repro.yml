@@ -1,0 +1,87 @@
+name: repro
+
+# Rerun one jepsen seed to reproduce a failure. Push a branch named
+#
+#   repro/<mode>-<seed>-<jobs>j      mode: linear | txn
+#
+# Every job runs the same seed (same fault schedule; thread timing still
+# varies) for 600 s, up to ATTEMPTS times, stopping at the first failure.
+# Node logs and each shard replica's trace ring (--trace-mb 128: what every
+# applied entry did and whom it answered, every served read) are kept, so a
+# failure can be traced to the server that caused it.
+on:
+  push:
+    branches: ["repro/**"]
+
+env:
+  CARGO_TERM_COLOR: always
+  ATTEMPTS: 3
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      mode: ${{ steps.p.outputs.mode }}
+      seed: ${{ steps.p.outputs.seed }}
+      matrix: ${{ steps.p.outputs.matrix }}
+    steps:
+      - id: p
+        run: |
+          name="${GITHUB_REF_NAME#repro/}"
+          if [[ ! "$name" =~ ^(linear|txn)-([0-9]+)-([0-9]+)j$ ]]; then
+            echo "branch must be repro/<linear|txn>-<seed>-<jobs>j, got $GITHUB_REF_NAME"; exit 1
+          fi
+          echo "mode=${BASH_REMATCH[1]}" >> "$GITHUB_OUTPUT"
+          echo "seed=${BASH_REMATCH[2]}" >> "$GITHUB_OUTPUT"
+          echo "matrix=$(python3 -c "import json; print(json.dumps(list(range(${BASH_REMATCH[3]}))))")" >> "$GITHUB_OUTPUT"
+
+  run:
+    needs: plan
+    strategy:
+      fail-fast: false
+      max-parallel: 8
+      matrix:
+        job: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo build --release --bin rkv --bin jepsen
+      - name: attempts
+        env:
+          MODE: ${{ needs.plan.outputs.mode }}
+          SEED: ${{ needs.plan.outputs.seed }}
+        run: |
+          flag=""; [ "$MODE" = txn ] && flag="--txn"
+          bad=0
+          for i in $(seq 1 "$ATTEMPTS"); do
+            mkdir -p "out/$i"
+            set +e
+            timeout 1500 target/release/jepsen $flag --duration 600 --seed "$SEED" \
+              --trace-mb 128 --dir "work/$i" --out "out/$i" > "out/$i/log.txt" 2>&1
+            rc=$?
+            set -e
+            echo "{\"job\": ${{ matrix.job }}, \"attempt\": $i, \"seed\": $SEED, \"exit_code\": $rc}" >> out/attempts.jsonl
+            echo "attempt $i exit $rc"
+            # Node logs always; trace rings only for a failed attempt (they
+            # are up to 128 MiB per replica). Data directories are dropped.
+            mkdir -p "out/$i/nodes"
+            find "work/$i" -name 'node*.log' -exec gzip -6 {} +
+            if [ "$rc" -ne 0 ]; then
+              find "work/$i" -name 'trace.*' -type f | while read -r f; do
+                gzip -6 -c "$f" > "out/$i/nodes/$(echo "${f#work/$i/}" | tr / _).gz"
+              done
+            fi
+            find "work/$i" -name 'node*.log.gz' -exec mv -t "out/$i/nodes/" {} +
+            rm -rf "work/$i"
+            if [ "$rc" -ne 0 ]; then bad=1; tail -30 "out/$i/log.txt"; break; fi
+          done
+          exit $bad
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: repro-job${{ matrix.job }}
+          path: out/
+          retention-days: 30
