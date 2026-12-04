@@ -48,6 +48,23 @@ pub struct Options {
     /// Never compact in the background (`compact_all` still does). For
     /// tests that need data to stay where a split left it.
     pub disable_auto_compaction: bool,
+    /// Background compaction threads. With more than one, compactions whose
+    /// files and output ranges are disjoint run at the same time.
+    pub compaction_threads: usize,
+    /// Which file of a level (L1 and deeper) a size-triggered compaction
+    /// pushes down.
+    pub compaction_pick: CompactionPick,
+}
+
+/// File choice for a level-n compaction (n >= 1).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
+pub enum CompactionPick {
+    /// Round-robin through the level by key (LevelDB).
+    #[default]
+    RoundRobin,
+    /// The file with the fewest overlapping bytes in the next level per
+    /// byte of its own (RocksDB's `kMinOverlappingRatio`).
+    MinOverlap,
 }
 
 impl Default for Options {
@@ -70,6 +87,8 @@ impl Default for Options {
             sync: SyncPolicy::Never,
             bounds_exempt_prefix: None,
             disable_auto_compaction: false,
+            compaction_threads: 1,
+            compaction_pick: CompactionPick::RoundRobin,
         }
     }
 }
@@ -192,7 +211,7 @@ fn clone_result(r: &Result<()>) -> Result<()> {
 #[derive(Default)]
 struct BgState {
     shutdown: bool,
-    compaction_running: bool,
+    compactions_running: usize,
     error: Option<String>,
 }
 
@@ -223,6 +242,9 @@ pub(crate) struct DbInner {
     /// Key range this instance serves (see `Db::split`); cached from the
     /// MANIFEST for the hot paths.
     bounds: RwLock<Bounds>,
+    /// Compactions in flight (files and output ranges), so concurrent
+    /// picks stay disjoint.
+    pub(crate) compacting: Mutex<Vec<crate::compaction::Running>>,
 }
 
 pub struct Db {
@@ -324,6 +346,7 @@ impl Db {
             snapshots: Mutex::new(BTreeMap::new()),
             txn_lock: Mutex::new(()),
             bounds: RwLock::new(versions_bounds),
+            compacting: Mutex::new(Vec::new()),
         });
         let flush_thread = {
             let inner = inner.clone();
@@ -331,15 +354,18 @@ impl Db {
                 .name("lsm-flush".into())
                 .spawn(move || inner.flush_loop())?
         };
-        let compact_thread = {
+        let mut threads = vec![flush_thread];
+        for i in 0..inner.opts.compaction_threads.max(1) {
             let inner = inner.clone();
-            std::thread::Builder::new()
-                .name("lsm-compact".into())
-                .spawn(move || inner.compaction_loop())?
-        };
+            threads.push(
+                std::thread::Builder::new()
+                    .name(format!("lsm-compact-{i}"))
+                    .spawn(move || inner.compaction_loop())?,
+            );
+        }
         Ok(Db {
             inner,
-            threads: Mutex::new(vec![flush_thread, compact_thread]),
+            threads: Mutex::new(threads),
         })
     }
 
@@ -395,8 +421,13 @@ impl Db {
     /// through it, and compaction keeps the versions it needs until it is
     /// dropped.
     pub fn snapshot(&self) -> Snapshot {
+        // Read the sequence under the registry lock: a snapshot is either
+        // registered when `oldest_snapshot` looks, or reads a sequence at
+        // least as new as the one `oldest_snapshot` reported.
+        let mut snaps = self.inner.snapshots.lock();
         let seq = self.inner.visible_seq.load(AO::Acquire);
-        *self.inner.snapshots.lock().entry(seq).or_insert(0) += 1;
+        *snaps.entry(seq).or_insert(0) += 1;
+        drop(snaps);
         Snapshot {
             seq,
             db: self.inner.clone(),
@@ -414,6 +445,19 @@ impl Db {
         end: Option<&[u8]>,
     ) -> Result<DbIterator> {
         self.inner.scan_at(start, end, snap.seq)
+    }
+
+    /// Smallest sequence any live snapshot (or open transaction) reads
+    /// at; the current visible sequence when there is none. Once this is at
+    /// or above `s`, every reader sees everything committed through `s`
+    /// (the online index build's barrier).
+    pub fn oldest_snapshot(&self) -> u64 {
+        self.inner.smallest_snapshot()
+    }
+
+    /// Sequence of the newest visible write.
+    pub fn visible_sequence(&self) -> u64 {
+        self.inner.visible_seq.load(AO::Acquire)
     }
 
     /// Start an optimistic snapshot-isolation transaction.
@@ -490,6 +534,55 @@ impl Db {
         drop(w);
         inner.bg_cv.notify_all();
         Ok(())
+    }
+
+    /// Start a consistent point-in-time copy of this engine in `dest`
+    /// (created; must be empty if it exists). Every memtable is flushed,
+    /// then a MANIFEST describing exactly the live tables is written to
+    /// `dest`; writers wait only for that. The returned [`Checkpoint`] pins
+    /// those tables (compaction cannot delete them while it lives) so the
+    /// caller can link or copy them into `dest` at leisure: once every
+    /// table is there, `dest` opens with `Db::open` and holds every write
+    /// acknowledged before this call, and none started after it returned.
+    pub fn checkpoint(&self, dest: &Path) -> Result<Checkpoint> {
+        if dest.exists() && fs::read_dir(dest)?.next().is_some() {
+            return Err(Error::InvalidArgument(format!(
+                "checkpoint destination {} is not empty",
+                dest.display()
+            )));
+        }
+        fs::create_dir_all(dest)?;
+        let inner = &self.inner;
+        let (version, last_sequence) = {
+            let mut w = inner.writer.lock();
+            if !inner.mem.read().active.is_empty() {
+                inner.rotate(&mut w)?;
+            }
+            {
+                let mut bg = inner.bg.lock();
+                while !inner.mem.read().imm.is_empty() {
+                    inner.check_bg_error(&bg)?;
+                    inner.done_cv.wait(&mut bg);
+                }
+            }
+            let v = inner.versions.current();
+            inner
+                .versions
+                .write_manifest_for_split(dest, &v, self.bounds())?;
+            (v, w.last_seq)
+        };
+        let tables = version
+            .levels
+            .iter()
+            .flatten()
+            .map(|f| (f.meta.number, f.meta.size))
+            .collect();
+        Ok(Checkpoint {
+            _version: version,
+            src: inner.dir.clone(),
+            tables,
+            last_sequence,
+        })
     }
 
     /// Bytes of live SSTables plus memtables. Right after a split both
@@ -612,12 +705,30 @@ impl Db {
         let mut bg = self.inner.bg.lock();
         loop {
             self.inner.check_bg_error(&bg)?;
-            if !bg.compaction_running && self.inner.pick_compaction().is_none() {
+            if bg.compactions_running == 0 && self.inner.pick_compaction().is_none() {
                 return Ok(());
             }
             self.inner.bg_cv.notify_all();
             self.inner.done_cv.wait(&mut bg);
         }
+    }
+
+    /// Check the leveled-tree invariant: in every level below L0, files
+    /// are sorted by key and their user-key ranges do not overlap. Tests
+    /// call it after concurrent compactions.
+    pub fn check_level_invariants(&self) -> Result<()> {
+        let v = self.inner.versions.current();
+        for (level, files) in v.levels.iter().enumerate().skip(1) {
+            for w in files.windows(2) {
+                if w[0].meta.largest_user() >= w[1].meta.smallest_user() {
+                    return corrupt(format!(
+                        "L{level}: table {} ends at or after table {} starts",
+                        w[0].meta.number, w[1].meta.number
+                    ));
+                }
+            }
+        }
+        Ok(())
     }
 
     pub fn stats(&self) -> StatsSnapshot {
@@ -1111,10 +1222,12 @@ impl DbInner {
                     }
                     self.bg_cv.wait(&mut bg);
                 }
-                bg.compaction_running = true;
+                bg.compactions_running += 1;
             }
             let r = self.compact_once();
-            self.bg.lock().compaction_running = false;
+            self.bg.lock().compactions_running -= 1;
+            // Another thread may have been waiting for this one's files.
+            self.bg_cv.notify_all();
             self.done_cv.notify_all();
             if let Err(e) = r {
                 self.set_bg_error(&e);
@@ -1212,5 +1325,40 @@ impl Iterator for DbIterator {
                 Some(Err(e))
             }
         }
+    }
+}
+
+/// The table files of a [`Db::checkpoint`], kept on disk while this lives.
+pub struct Checkpoint {
+    _version: Arc<crate::version::Version>,
+    src: PathBuf,
+    /// `(file number, bytes)` of every table in the checkpoint.
+    pub tables: Vec<(u64, u64)>,
+    /// Highest sequence number the checkpoint contains.
+    pub last_sequence: u64,
+}
+
+impl Checkpoint {
+    /// Path of table `number` in the source engine directory.
+    pub fn source(&self, number: u64) -> PathBuf {
+        table_path(&self.src, number)
+    }
+
+    /// Path of table `number` inside a checkpoint directory.
+    pub fn target(dest: &Path, number: u64) -> PathBuf {
+        table_path(dest, number)
+    }
+
+    pub fn bytes(&self) -> u64 {
+        self.tables.iter().map(|(_, b)| b).sum()
+    }
+
+    /// Finish the checkpoint on the same file system by hard-linking every
+    /// table (tables are immutable, so a link is a point-in-time copy).
+    pub fn link_into(&self, dest: &Path) -> Result<()> {
+        for (n, _) in &self.tables {
+            fs::hard_link(self.source(*n), Self::target(dest, *n))?;
+        }
+        Ok(())
     }
 }

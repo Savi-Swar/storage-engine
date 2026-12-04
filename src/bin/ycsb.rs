@@ -60,6 +60,14 @@ struct Args {
     /// Block cache size in MiB (both engines).
     #[arg(long, default_value_t = 256)]
     cache_mib: usize,
+    /// Background compaction threads (lsm only; RocksDB keeps its
+    /// default of max_background_jobs = 2).
+    #[arg(long, default_value_t = 1)]
+    compaction_threads: usize,
+    /// Level-n file pick (lsm only): rr (round-robin) or min (fewest
+    /// overlapping bytes below, RocksDB's default).
+    #[arg(long, default_value = "rr")]
+    compaction_pick: String,
 }
 
 // ---------------------------------------------------------------------------
@@ -111,6 +119,12 @@ fn open_lsm(path: &Path, args: &Args) -> Box<dyn Store> {
     let opts = lsm::Options {
         memtable_size: args.memtable_mib << 20,
         block_cache_size: args.cache_mib << 20,
+        compaction_threads: args.compaction_threads,
+        compaction_pick: match args.compaction_pick.as_str() {
+            "rr" => lsm::db::CompactionPick::RoundRobin,
+            "min" => lsm::db::CompactionPick::MinOverlap,
+            other => panic!("--compaction-pick {other}: use rr or min"),
+        },
         ..lsm::Options::default()
     };
     Box::new(LsmStore(lsm::Db::open(path, opts).unwrap()))
@@ -671,6 +685,8 @@ fn one_workload(args: &Args, wl: &str, run_index: usize) {
         "key_size": 20,
         "seed": args.seed,
         "settled": !args.no_settle,
+        "compaction_threads": (args.engine == "lsm").then_some(args.compaction_threads),
+        "compaction_pick": (args.engine == "lsm").then_some(args.compaction_pick.as_str()),
         "machine": machine(),
         "load": {
             "secs": load_d.as_secs_f64(),
