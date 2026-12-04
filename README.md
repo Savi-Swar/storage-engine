@@ -368,9 +368,12 @@ afterwards at their primary keys, 2 had committed and 7 were rolled
 back). Both found 0 anomalies, and every audit saw the starting total.
 The checker's unit tests (`src/si_check.rs`) feed it a lost update, a
 read of an aborted write, a fractured read and a read from the future,
-and it flags each. Runs against servers deliberately broken to ignore
-locks or to skip first-committer-wins also failed, but those were done
-by hand and their output is not committed yet. The roadmap metric is 50 hours of this;
+and it flags each. Two negative controls (`scripts/negative-controls.sh`, output in
+`results/evidence/jepsen-txn/negative-*.json`) run 30 s each against a
+server built with one deliberate bug, and the check must fail: with reads
+that ignore locks it reported a stale read, and with first-committer-wins
+turned off a lost update; the final totals were 792 and 859 instead of
+800. The roadmap metric is 50 hours of this;
 6 minutes have run. Not yet done: version garbage collection and batched
 timestamps (each one is a log entry today).
 
