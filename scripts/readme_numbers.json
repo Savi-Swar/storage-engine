@@ -931,15 +931,15 @@
    ]
   },
   {
-   "text": "300 s with 188 faults, 1,741 transfers committed, 895 audits and 12,620 reads checked; and 60 s with a 300 ms client timeout, so that commits lose their answers (9 did; settled afterwards at their primary keys, 2 had committed and 7 were rolled back). Both found 0 anomalies,",
+   "text": "300 s with 94 faults (each followed by its recovery), 1,741 transfers committed, 895 audits and 12,620 reads checked; and 60 s with a 300 ms client timeout, so that commits lose their answers (9 did; settled afterwards at their primary keys, 2 had committed and 7 were rolled back). Both found 0 anomalies,",
    "checks": [
     {
      "value": "300 s",
      "expr": "str(load('results/evidence/jepsen-txn/1796349784.json')['params']['duration_s']) + ' s'"
     },
     {
-     "value": "188",
-     "expr": "str(len(load('results/evidence/jepsen-txn/1796349784.json')['nemesis_schedule']))"
+     "value": "94",
+     "expr": "str(sum(1 for e in load('results/evidence/jepsen-txn/1796349784.json')['nemesis_schedule'] if e['action'].split()[0] in ('kill', 'SIGSTOP', 'disk', 'isolate')))"
     },
     {
      "value": "1,741",
@@ -989,6 +989,15 @@
     {
      "value": "6",
      "expr": "str((load('results/evidence/jepsen-txn/1796349784.json')['params']['duration_s'] + load('results/evidence/jepsen-txn/1796349856.json')['params']['duration_s']) // 60)"
+    }
+   ]
+  },
+  {
+   "text": "real multi-symbol data would likely compress less than 1.61x.",
+   "checks": [
+    {
+     "value": "1.61",
+     "expr": "f(median(ticks(100000000, 'compression_ratio')), '.2f')"
     }
    ]
   }

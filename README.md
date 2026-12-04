@@ -153,6 +153,8 @@ machine):
 | 100M | 3 | 2.73M median (2.60M to 2.83M) | 25.5 | 1.61x | 3.46 to 3.48 | 1,562,500 rows in 0.162 to 0.165 s |
 | 1B | 1 | 869k | 25.5 | 1.61x | 5.71 | 15,625,000 rows in 1.63 s |
 
+Every symbol replays the same day, so the data is one pattern repeated
+many times; real multi-symbol data would likely compress less than 1.61x.
 Bytes per row do not change with size. The ingest rate does: at 1B rows
 it is a third of the 100M rate, because write amplification rises from
 3.5 to 5.7 as the tree grows deeper levels, and compaction, not the WAL,
@@ -359,13 +361,16 @@ Making reads ignore locks fails both tests.
 processes under `kill -9`, `SIGSTOP`, partitions and disk stalls, then
 checks the whole history for snapshot isolation (`src/si_check.rs`,
 described in `docs/jepsen.md`). Two recorded runs, in
-`results/evidence/jepsen-txn/`: 300 s with 188 faults, 1,741 transfers
+`results/evidence/jepsen-txn/`: 300 s with 94 faults (each followed by its recovery), 1,741 transfers
 committed, 895 audits and 12,620 reads checked; and 60 s with a 300 ms
 client timeout, so that commits lose their answers (9 did; settled
 afterwards at their primary keys, 2 had committed and 7 were rolled
 back). Both found 0 anomalies, and every audit saw the starting total.
-The checker does fail on servers deliberately broken to ignore locks or
-to skip first-committer-wins. The roadmap metric is 50 hours of this;
+The checker's unit tests (`src/si_check.rs`) feed it a lost update, a
+read of an aborted write, a fractured read and a read from the future,
+and it flags each. Runs against servers deliberately broken to ignore
+locks or to skip first-committer-wins also failed, but those were done
+by hand and their output is not committed yet. The roadmap metric is 50 hours of this;
 6 minutes have run. Not yet done: version garbage collection and batched
 timestamps (each one is a log entry today).
 
