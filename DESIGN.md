@@ -338,3 +338,57 @@ Column families, transactions, snapshots exposed to users, TTL, prefix
 compression, per-block bloom filters, tiered compaction, direct I/O,
 io_uring, a network API, replication, sharding, compression tuning beyond
 on/off, and anything multi-process.
+
+## 12. Why deterministic simulation of the whole server comes next
+
+**The case (Dec 4 2026).** The 50 h transactional campaign (Actions run
+47379305915) found one snapshot-isolation anomaly in its first 29 ten-minute
+chunks: chunk seed 591500001 read a stale balance, and the bank total ended
+at 814 against 800 (`docs/incident-2026-12-04-stale-timestamp.md`). Two
+server defects could each hand a client an already-issued timestamp; both
+are fixed, but which one fired is not known. Run 47390563045 then ran the
+same seed on the same commit 24 times (8 jobs x 3 attempts, node logs kept).
+All 24 were clean.
+
+**Why the seed did not replay it.** The `jepsen` seed fixes the order of the
+faults: every replay ran the same kill, pause, partition and stall events in
+the same order as the failing chunk. It does not fix their timing or
+anything else. Event times drifted from the original by a median of 0.2 to
+4.9 s per replay, up to 6.3 s, and the replays ended with 372 to 380 events
+against the original's 376. Underneath, the client threads, the server's
+threads, TCP delivery, fsync latency, the oracle's wall clock (`tso_alloc`
+takes `now_ms`) and the request-id base (wall-clock nanoseconds per
+incarnation) all vary from run to run. A bug that shows once in 29 chunks
+depends on an interleaving the seed does not pin down, so it cannot be
+replayed, and the node logs of the time held only role changes.
+
+**What exists.** `tests/raft_sim.rs` already simulates Raft deterministically
+(one seeded RNG, virtual time, a network that owns every message;
+`docs/jepsen.md`, layer 1). It covers the protocol, not the server around
+it: request routing by id, forwarding, ReadIndex reads, snapshots of the
+engine, the timestamp oracle and the 2PC client. The anomaly lived in that
+layer.
+
+**Next: the whole server under simulation.** Run every replica's server
+loop, the clients and the nemesis on one thread under one seeded scheduler,
+behind three seams:
+
+- *Clock*: ticks, the oracle's `now_ms` and the request-id base come from
+  virtual time.
+- *Network*: `Peers` and the client transport deliver through a simulated
+  network that owns, delays, drops, duplicates and reorders messages.
+- *Disk*: `FileStorage` and the engine write through a simulated file
+  system that can lose unsynced writes on a crash and stall fsync.
+
+Then a failing seed is a failing test that replays exactly, the checker
+(`src/si_check.rs`) runs on every simulated history, and the search over
+seeds runs as fast as one core can simulate instead of one chunk per 10
+minutes of wall-clock time.
+
+**Until then.** Each replica keeps a trace ring (`rkv server --trace-mb`,
+`src/replicated/trace.rs`): what every applied entry did and which client
+its proposer answered, every served read with its index, snapshot installs
+with the oracle's value, and role changes. A restart keeps the killed
+incarnation's last lines. The campaign uploads every node's ring with any
+chunk the checker flags, so the next anomaly can be diagnosed even though it
+cannot be replayed.
