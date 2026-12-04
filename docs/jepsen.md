@@ -69,7 +69,10 @@ final-state disagreement, and 3 when the run is inconclusive: too few
 operations, a nemesis that never fired, or a register whose check ran out of
 search budget (2 million states in one segment). The last is reported as
 `"linearizable": null` with the history in `checker_unknown`, never as a
-violation. Clock skew is not injected at this layer yet (the
+violation. In a campaign such a chunk is listed under `unknown_chunks`, not
+`anomalous_chunks`, but like any non-zero exit it stops that job's later
+chunks, keeps its node logs, and fails the summary: deliberately, since an
+undecided check needs a person to rerun it offline with a larger budget. Clock skew is not injected at this layer yet (the
 server's tick is wall-clock; the simulator covers skew).
 
 ### Transaction mode (`--txn`)
