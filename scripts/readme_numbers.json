@@ -416,19 +416,6 @@
    ]
   },
   {
-   "text": "The 100M-row and 1B-row runs wait for a quiet-machine slot.",
-   "checks": [
-    {
-     "value": "100",
-     "why": "roadmap target, not a measurement (100M rows)"
-    },
-    {
-     "value": "1B",
-     "why": "roadmap target, not a measurement (1B rows)"
-    }
-   ]
-  },
-  {
    "text": "A 200k-row smoke on the real day",
    "checks": [
     {
@@ -665,6 +652,192 @@
     {
      "value": "11",
      "expr": "grep('DESIGN.md', r'^## (\\d+)\\. Out of scope')"
+    }
+   ]
+  },
+  {
+   "text": "Measured on Dec 3 (Apple M4, 64 symbols, LZ4, four threads; the 1-minute load average recorded with each run was 2.4 to 3.9, so not a quiet machine):",
+   "checks": [
+    {
+     "value": "3",
+     "why": "date of the runs (results/tickload/ file names are their Unix times)"
+    },
+    {
+     "value": "64",
+     "expr": "str(min(ticks(100000000, 'symbols') + ticks(1000000000, 'symbols')))"
+    },
+    {
+     "value": "2.4",
+     "expr": "f(min([float(x) for r in ticks(100000000) + ticks(1000000000) for x in (r['machine']['load_before'].strip('{} ').split()[0], r['machine']['load_after'].strip('{} ').split()[0])]), '.1f')"
+    },
+    {
+     "value": "3.9",
+     "expr": "f(max([float(x) for r in ticks(100000000) + ticks(1000000000) for x in (r['machine']['load_before'].strip('{} ').split()[0], r['machine']['load_after'].strip('{} ').split()[0])]), '.1f')"
+    },
+    {
+     "value": "1",
+     "why": "names the 1-minute load average"
+    }
+   ]
+  },
+  {
+   "text": "| 100M | 3 | 2.73M median (2.60M to 2.83M) | 25.5 | 1.61x | 3.46 to 3.48 | 1,562,500 rows in 0.162 to 0.165 s |",
+   "checks": [
+    {
+     "value": "100",
+     "expr": "str(min(ticks(100000000, 'rows')) // 1000000)"
+    },
+    {
+     "value": "3",
+     "expr": "str(len(ticks(100000000, 'rows')))"
+    },
+    {
+     "value": "2.73",
+     "expr": "f(median(ticks(100000000, 'rows_per_sec')) / 1e6, '.2f')"
+    },
+    {
+     "value": "2.60",
+     "expr": "f(min(ticks(100000000, 'rows_per_sec')) / 1e6, '.2f')"
+    },
+    {
+     "value": "2.83",
+     "expr": "f(max(ticks(100000000, 'rows_per_sec')) / 1e6, '.2f')"
+    },
+    {
+     "value": "25.5",
+     "expr": "f(median(ticks(100000000, 'on_disk_bytes_per_row')), '.1f')"
+    },
+    {
+     "value": "1.61",
+     "expr": "f(median(ticks(100000000, 'compression_ratio')), '.2f')"
+    },
+    {
+     "value": "3.46",
+     "expr": "f(min(ticks(100000000, 'write_amplification')), '.2f')"
+    },
+    {
+     "value": "3.48",
+     "expr": "f(max(ticks(100000000, 'write_amplification')), '.2f')"
+    },
+    {
+     "value": "1,562,500",
+     "expr": "f(min(ticks(100000000, 'scan_symbol_rows')), ',')"
+    },
+    {
+     "value": "0.162",
+     "expr": "f(min(ticks(100000000, 'scan_symbol_secs')), '.3f')"
+    },
+    {
+     "value": "0.165",
+     "expr": "f(max(ticks(100000000, 'scan_symbol_secs')), '.3f')"
+    }
+   ]
+  },
+  {
+   "text": "| 1B | 1 | 869k | 25.5 | 1.61x | 5.71 | 15,625,000 rows in 1.63 s |",
+   "checks": [
+    {
+     "value": "1",
+     "expr": "str(min(ticks(1000000000, 'rows')) // 1000000000)"
+    },
+    {
+     "value": "1",
+     "expr": "str(len(ticks(1000000000, 'rows')))"
+    },
+    {
+     "value": "869",
+     "expr": "f(median(ticks(1000000000, 'rows_per_sec')) / 1e3, '.0f')"
+    },
+    {
+     "value": "25.5",
+     "expr": "f(median(ticks(1000000000, 'on_disk_bytes_per_row')), '.1f')"
+    },
+    {
+     "value": "1.61",
+     "expr": "f(median(ticks(1000000000, 'compression_ratio')), '.2f')"
+    },
+    {
+     "value": "5.71",
+     "expr": "f(median(ticks(1000000000, 'write_amplification')), '.2f')"
+    },
+    {
+     "value": "15,625,000",
+     "expr": "f(min(ticks(1000000000, 'scan_symbol_rows')), ',')"
+    },
+    {
+     "value": "1.63",
+     "expr": "f(median(ticks(1000000000, 'scan_symbol_secs')), '.2f')"
+    }
+   ]
+  },
+  {
+   "text": "at 1B rows it is a third of the 100M rate, because write amplification rises from 3.5 to 5.7 as the tree grows deeper levels",
+   "checks": [
+    {
+     "value": "1",
+     "expr": "str(min(ticks(1000000000, 'rows')) // 1000000000)"
+    },
+    {
+     "value": "100",
+     "expr": "str(min(ticks(100000000, 'rows')) // 1000000)"
+    },
+    {
+     "value": "3.5",
+     "expr": "f(median(ticks(100000000, 'write_amplification')), '.1f')"
+    },
+    {
+     "value": "5.7",
+     "expr": "f(median(ticks(1000000000, 'write_amplification')), '.1f')"
+    }
+   ]
+  },
+  {
+   "text": "The 1B figure is a single run with no noise floor; the 100M spread is 8.3%.",
+   "checks": [
+    {
+     "value": "1",
+     "expr": "str(min(ticks(1000000000, 'rows')) // 1000000000)"
+    },
+    {
+     "value": "100",
+     "expr": "str(min(ticks(100000000, 'rows')) // 1000000)"
+    },
+    {
+     "value": "8.3",
+     "expr": "f(spread(ticks(100000000, 'rows_per_sec')) * 100, '.1f')"
+    }
+   ]
+  },
+  {
+   "text": "| Tick-stream ingest (Dec to Feb item) | 1B tick rows, bytes per row and compression reported | 1B rows at 869k rows/s, 25.5 B/row on disk, 1.61x with LZ4 (one run; 100M rows: 2.73M rows/s median of 3) | done |",
+   "checks": [
+    {
+     "value": "1",
+     "why": "the roadmap target, 1B rows; the measured count is checked by the 1B table row"
+    },
+    {
+     "value": "869",
+     "expr": "f(median(ticks(1000000000, 'rows_per_sec')) / 1e3, '.0f')"
+    },
+    {
+     "value": "25.5",
+     "expr": "f(median(ticks(1000000000, 'on_disk_bytes_per_row')), '.1f')"
+    },
+    {
+     "value": "1.61",
+     "expr": "f(median(ticks(1000000000, 'compression_ratio')), '.2f')"
+    },
+    {
+     "value": "100",
+     "expr": "str(min(ticks(100000000, 'rows')) // 1000000)"
+    },
+    {
+     "value": "2.73",
+     "expr": "f(median(ticks(100000000, 'rows_per_sec')) / 1e6, '.2f')"
+    },
+    {
+     "value": "3",
+     "expr": "str(len(ticks(100000000, 'rows')))"
     }
    ]
   }

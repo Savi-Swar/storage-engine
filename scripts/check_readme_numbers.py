@@ -109,6 +109,18 @@ def f(x, spec):
     return format(x, spec)
 
 
+def ticks(rows, field=None):
+    """Reports in results/tickload/ for this row count, or one field of each."""
+    recs = [
+        json.loads(p.read_text())
+        for p in sorted((ROOT / "results/tickload").glob("*.json"))
+    ]
+    recs = [r for r in recs if r["rows"] == rows]
+    if not recs:
+        raise ValueError(f"no tickload report with {rows} rows")
+    return [get(r, field) for r in recs] if field else recs
+
+
 HELPERS = {
     "jsonl": jsonl,
     "load": load,
@@ -122,6 +134,10 @@ HELPERS = {
     "grep": grep,
     "count": count,
     "sim_seeds": sim_seeds,
+    "ticks": ticks,
+    "median": report.median,
+    "round": round,
+    "float": float,
     "k": report.fmt_k,
     "f": f,
     "min": min,

@@ -27,6 +27,7 @@ replicated, sharded, transactional database. Full design in
 | Point-read p99 under 1 ms | 1 ms | 92 to 168 us on read-mostly workloads; 1.4 ms on A (write-heavy) | met except workload A |
 | 1M-row range scan under 500 ms | 500 ms | 742 ms best of 3 (RocksDB 682 ms) | not met; see gaps |
 | Raft replication (Mar to May item, pulled forward) | 3 and 5 nodes | 3-node TCP cluster, first write after a leader stop: median 120 ms over 10 runs; 2,500-seed fault-injection sweep with 0 safety or linearizability violations across 10,555 partitions and 8,983 crashes | implemented |
+| Tick-stream ingest (Dec to Feb item) | 1B tick rows, bytes per row and compression reported | 1B rows at 869k rows/s, 25.5 B/row on disk, 1.61x with LZ4 (one run; 100M rows: 2.73M rows/s median of 3) | done |
 | MVCC snapshots + SI transactions (Jun to Aug item, pulled forward) | zero anomalies at SI | snapshots, atomic batches, optimistic SI and serializable modes, 10 tests incl. write skew and phantoms | single shard implemented |
 | Cross-shard transactions (Jun to Aug item) | zero anomalies at SI | two-phase commit over Raft groups (Percolator-style, timestamp oracle in the leftmost shard); concurrent transfers across two shards keep every snapshot total exact; readers finish transactions whose client died | implemented; Jepsen transaction mode next |
 | SQL subset (Sep to Nov item, pulled forward) | DDL, DML, SELECT with WHERE/GROUP BY/ORDER BY/LIMIT/JOIN, indexes | all of it on the row path, every statement one MVCC transaction; 1,500-step randomized differential test vs an in-memory model | row path done; columnar path and performance not measured |
@@ -131,8 +132,24 @@ flipped timestamp + sequence, 19 bytes) with a 22-byte packed value. It
 reports rows/s, bytes per row on disk after compaction, compression ratio
 against the 41-byte logical row, write amplification, one symbol's full
 range-scan time, and the load average before and after, as JSON in
-`results/tickload/`. The 100M-row and 1B-row runs wait for a quiet-machine
-slot. A 200k-row smoke on the real day (`results/evidence/tickload/`) gave
+`results/tickload/`.
+
+Measured on Dec 3 (Apple M4, 64 symbols, LZ4, four threads; the 1-minute
+load average recorded with each run was 2.4 to 3.9, so not a quiet
+machine):
+
+| Rows | Runs | Rows/s | B/row on disk | Compression | Write amp | One symbol's full scan |
+|---|---|---|---|---|---|---|
+| 100M | 3 | 2.73M median (2.60M to 2.83M) | 25.5 | 1.61x | 3.46 to 3.48 | 1,562,500 rows in 0.162 to 0.165 s |
+| 1B | 1 | 869k | 25.5 | 1.61x | 5.71 | 15,625,000 rows in 1.63 s |
+
+Bytes per row do not change with size. The ingest rate does: at 1B rows
+it is a third of the 100M rate, because write amplification rises from
+3.5 to 5.7 as the tree grows deeper levels, and compaction, not the WAL,
+is the bound. The 1B figure is a single run with no noise floor; the
+100M spread is 8.3%.
+
+A 200k-row smoke on the real day (`results/evidence/tickload/`) gave
 25.2 B/row with LZ4 (1.63x) and write amplification 2.2. Those
 numbers only show the tool works.
 
