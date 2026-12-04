@@ -273,59 +273,6 @@
    ]
   },
   {
-   "text": "The ignored 2,500-seed sweep (2,000 steps each; 2,000 three-node and 500 five-node seeds) ran clean on the current code: 0 violations over 10,555 partitions, 8,983 crashes, 10,530 elections and 706,940 completed operations, in 100.5 s",
-   "checks": [
-    {
-     "value": "2,500",
-     "expr": "f(jsonl('results/evidence/raft-sweep.jsonl')[-1]['seeds_3_nodes'] + jsonl('results/evidence/raft-sweep.jsonl')[-1]['seeds_5_nodes'], ',')"
-    },
-    {
-     "value": "2,500",
-     "expr": "f(sim_seeds(steps=2000), ',')"
-    },
-    {
-     "value": "2,000",
-     "expr": "f(jsonl('results/evidence/raft-sweep.jsonl')[-1]['steps'], ',')"
-    },
-    {
-     "value": "2,000",
-     "expr": "f(jsonl('results/evidence/raft-sweep.jsonl')[-1]['seeds_3_nodes'], ',')"
-    },
-    {
-     "value": "2,000",
-     "expr": "f(sim_seeds(nodes=3, steps=2000), ',')"
-    },
-    {
-     "value": "500",
-     "expr": "str(jsonl('results/evidence/raft-sweep.jsonl')[-1]['seeds_5_nodes'])"
-    },
-    {
-     "value": "0",
-     "expr": "str(jsonl('results/evidence/raft-sweep.jsonl')[-1]['violations'])"
-    },
-    {
-     "value": "10,555",
-     "expr": "f(jsonl('results/evidence/raft-sweep.jsonl')[-1]['partitions'], ',')"
-    },
-    {
-     "value": "8,983",
-     "expr": "f(jsonl('results/evidence/raft-sweep.jsonl')[-1]['crashes'], ',')"
-    },
-    {
-     "value": "10,530",
-     "expr": "f(jsonl('results/evidence/raft-sweep.jsonl')[-1]['elections'], ',')"
-    },
-    {
-     "value": "706,940",
-     "expr": "f(jsonl('results/evidence/raft-sweep.jsonl')[-1]['ops_ok'], ',')"
-    },
-    {
-     "value": "100.5",
-     "expr": "str(jsonl('results/evidence/raft-sweep.jsonl')[-1]['secs'])"
-    }
-   ]
-  },
-  {
    "text": "(first write after the stop: median 120 ms, 64 to 591 ms over 10 runs, asserted under 2 s,",
    "checks": [
     {
@@ -435,15 +382,6 @@
     {
      "value": "5M",
      "why": "roadmap target, not a measurement"
-    }
-   ]
-  },
-  {
-   "text": "(no cross-shard 2PC yet)",
-   "checks": [
-    {
-     "value": "2PC",
-     "why": "protocol name"
     }
    ]
   },
@@ -647,7 +585,7 @@
    ]
   },
   {
-   "text": "every workload within 1.28x on medians (C is the largest gap, D is 0.89x), against a noise floor of 55%",
+   "text": "every workload within 1.28x on medians; only C's gap is outside run-to-run noise (RocksDB 1.28x faster, ranges do not overlap)",
    "checks": [
     {
      "value": "1.28",
@@ -656,14 +594,6 @@
     {
      "value": "1.28",
      "expr": "f(cellmed(jsonl('results/2026-12-03/ycsb.jsonl'), 'rocksdb', 'c', 'run.ops_per_sec') / cellmed(jsonl('results/2026-12-03/ycsb.jsonl'), 'lsm', 'c', 'run.ops_per_sec'), '.2f')"
-    },
-    {
-     "value": "0.89",
-     "expr": "f(cellmed(jsonl('results/2026-12-03/ycsb.jsonl'), 'rocksdb', 'd', 'run.ops_per_sec') / cellmed(jsonl('results/2026-12-03/ycsb.jsonl'), 'lsm', 'd', 'run.ops_per_sec'), '.2f')"
-    },
-    {
-     "value": "55",
-     "expr": "f(noise(jsonl('results/2026-12-03/ycsb.jsonl')) * 100, '.0f')"
     }
    ]
   },
@@ -697,19 +627,31 @@
    ]
   },
   {
-   "text": "15 to 51 us on read-mostly workloads; 93 us on A (write-heavy)",
+   "text": "reads' own p99 14 to 22 us (median of 3 runs on A, B, C, D and F); worst single run 112 us, on A",
    "checks": [
     {
-     "value": "15",
-     "expr": "f(min(cellmed(jsonl('results/2026-12-03/ycsb.jsonl'), 'lsm', w, 'run.latency.p99_us') for w in 'bcd'), '.0f')"
+     "value": "99",
+     "why": "the percentile's name"
     },
     {
-     "value": "51",
-     "expr": "f(max(cellmed(jsonl('results/2026-12-03/ycsb.jsonl'), 'lsm', w, 'run.latency.p99_us') for w in 'bcd'), '.0f')"
+     "value": "14",
+     "expr": "f(min(cellmed(jsonl('results/2026-12-03/ycsb.jsonl'), 'lsm', w, 'run.per_op.read.p99_us') for w in 'abcdf'), '.0f')"
     },
     {
-     "value": "93",
-     "expr": "f(cellmed(jsonl('results/2026-12-03/ycsb.jsonl'), 'lsm', 'a', 'run.latency.p99_us'), '.0f')"
+     "value": "22",
+     "expr": "f(max(cellmed(jsonl('results/2026-12-03/ycsb.jsonl'), 'lsm', w, 'run.per_op.read.p99_us') for w in 'abcdf'), '.0f')"
+    },
+    {
+     "value": "3",
+     "expr": "str(len(cell(jsonl('results/2026-12-03/ycsb.jsonl'), 'lsm', 'a', 'run.per_op.read.p99_us')))"
+    },
+    {
+     "value": "112",
+     "expr": "f(max(max(cell(jsonl('results/2026-12-03/ycsb.jsonl'), 'lsm', w, 'run.per_op.read.p99_us')) for w in 'abcdf'), '.0f')"
+    },
+    {
+     "value": "112",
+     "expr": "f(max(cell(jsonl('results/2026-12-03/ycsb.jsonl'), 'lsm', 'a', 'run.per_op.read.p99_us')), '.0f')"
     }
    ]
   },
@@ -731,11 +673,53 @@
    ]
   },
   {
-   "text": "### The noise floor, and why it is 55%",
+   "text": "The same file shows 3,622 MB of 5,120 MB swap in use and a Chrome renderer holding about 1 GB,",
+   "checks": [
+    {
+     "value": "3,622",
+     "expr": "f(round(float(grep('results/2026-12-03/box-before.txt', r'used = ([\\d.]+)M'))), ',')"
+    },
+    {
+     "value": "5,120",
+     "expr": "f(round(float(grep('results/2026-12-03/box-before.txt', r'total = ([\\d.]+)M'))), ',')"
+    },
+    {
+     "value": "1",
+     "expr": "f(int(grep('results/2026-12-03/box-before.txt', r'^\\s*[\\d.]+\\s+(\\d+) .*Renderer')) / 1e6, '.0f')"
+    }
+   ]
+  },
+  {
+   "text": "Spreads were wide: RocksDB's F varied by 55% across its three runs and this engine's A by 62%.",
    "checks": [
     {
      "value": "55",
-     "expr": "f(noise(jsonl('results/2026-12-03/ycsb.jsonl')) * 100, '.0f')"
+     "expr": "f(spread(cell(jsonl('results/2026-12-03/ycsb.jsonl'), 'rocksdb', 'f', 'run.ops_per_sec')) * 100, '.0f')"
+    },
+    {
+     "value": "62",
+     "expr": "f(spread(cell(jsonl('results/2026-12-03/ycsb.jsonl'), 'lsm', 'a', 'run.ops_per_sec')) * 100, '.0f')"
+    }
+   ]
+  },
+  {
+   "text": "By that rule C is a real gap (this engine 1314k to 1700k, RocksDB 2157k to 2186k), and A, B, D, E and F are within noise: the table cannot rank the engines on those five.",
+   "checks": [
+    {
+     "value": "1314",
+     "expr": "k(min(cell(jsonl('results/2026-12-03/ycsb.jsonl'), 'lsm', 'c', 'run.ops_per_sec')))[:-1]"
+    },
+    {
+     "value": "1700",
+     "expr": "k(max(cell(jsonl('results/2026-12-03/ycsb.jsonl'), 'lsm', 'c', 'run.ops_per_sec')))[:-1]"
+    },
+    {
+     "value": "2157",
+     "expr": "k(min(cell(jsonl('results/2026-12-03/ycsb.jsonl'), 'rocksdb', 'c', 'run.ops_per_sec')))[:-1]"
+    },
+    {
+     "value": "2186",
+     "expr": "k(max(cell(jsonl('results/2026-12-03/ycsb.jsonl'), 'rocksdb', 'c', 'run.ops_per_sec')))[:-1]"
     }
    ]
   },
@@ -753,32 +737,6 @@
     {
      "value": "2.6",
      "expr": "f(float(grep('results/2026-12-03/box-before.txt', r'load averages: ([\\d.]+)')), '.1f')"
-    }
-   ]
-  },
-  {
-   "text": "The load average recorded at the start of each run was 5.3 to 7.5, most of it the benchmark's own client and compaction threads. RocksDB's F varied by 55% across its three runs, so that is the floor.",
-   "checks": [
-    {
-     "value": "5.3",
-     "expr": "f(min(loadavg(jsonl('results/2026-12-03/ycsb.jsonl'), 0)), '.1f')"
-    },
-    {
-     "value": "7.5",
-     "expr": "f(max(loadavg(jsonl('results/2026-12-03/ycsb.jsonl'), 0)), '.1f')"
-    },
-    {
-     "value": "55",
-     "expr": "f(spread(cell(jsonl('results/2026-12-03/ycsb.jsonl'), 'rocksdb', 'f', 'run.ops_per_sec')) * 100, '.0f')"
-    }
-   ]
-  },
-  {
-   "text": "and it shows no gap larger than 1.28x either way.",
-   "checks": [
-    {
-     "value": "1.28",
-     "expr": "f(max(max(cellmed(jsonl('results/2026-12-03/ycsb.jsonl'), 'rocksdb', w, 'run.ops_per_sec') / cellmed(jsonl('results/2026-12-03/ycsb.jsonl'), 'lsm', w, 'run.ops_per_sec'), 1 / (cellmed(jsonl('results/2026-12-03/ycsb.jsonl'), 'rocksdb', w, 'run.ops_per_sec') / cellmed(jsonl('results/2026-12-03/ycsb.jsonl'), 'lsm', w, 'run.ops_per_sec'))) for w in 'abcdef'), '.2f')"
     }
    ]
   },
@@ -854,21 +812,33 @@
    ]
   },
   {
-   "text": "which is where the p99.9 gap sits (about twice RocksDB's on both).",
+   "text": "which is where the p99.9 gap sits: 2.24x RocksDB's on A and 2.21x on F (medians of 3). E (scan/insert) shows 2.29x too,",
    "checks": [
     {
      "value": "99.9",
-     "why": "names the percentile; the values are in the generated table"
+     "why": "names the percentile"
+    },
+    {
+     "value": "2.24",
+     "expr": "f(cellmed(jsonl('results/2026-12-03/ycsb.jsonl'), 'lsm', 'a', 'run.latency.p999_us') / cellmed(jsonl('results/2026-12-03/ycsb.jsonl'), 'rocksdb', 'a', 'run.latency.p999_us'), '.2f')"
+    },
+    {
+     "value": "2.21",
+     "expr": "f(cellmed(jsonl('results/2026-12-03/ycsb.jsonl'), 'lsm', 'f', 'run.latency.p999_us') / cellmed(jsonl('results/2026-12-03/ycsb.jsonl'), 'rocksdb', 'f', 'run.latency.p999_us'), '.2f')"
+    },
+    {
+     "value": "3",
+     "expr": "str(len(cell(jsonl('results/2026-12-03/ycsb.jsonl'), 'lsm', 'a', 'run.latency.p999_us')))"
+    },
+    {
+     "value": "2.29",
+     "expr": "f(cellmed(jsonl('results/2026-12-03/ycsb.jsonl'), 'lsm', 'e', 'run.latency.p999_us') / cellmed(jsonl('results/2026-12-03/ycsb.jsonl'), 'rocksdb', 'e', 'run.latency.p999_us'), '.2f')"
     }
    ]
   },
   {
-   "text": "D (reads skewed to recent inserts) is 0.89x; read-only C is 1.28x behind on the median, with a run-to-run spread of 23% here against RocksDB's 1%.",
+   "text": "Read-only C is 1.28x behind on the median and the ranges do not overlap; its run-to-run spread is 23% here against RocksDB's 1%. D (reads skewed to recent inserts) is 0.89x on the median,",
    "checks": [
-    {
-     "value": "0.89",
-     "expr": "f(cellmed(jsonl('results/2026-12-03/ycsb.jsonl'), 'rocksdb', 'd', 'run.ops_per_sec') / cellmed(jsonl('results/2026-12-03/ycsb.jsonl'), 'lsm', 'd', 'run.ops_per_sec'), '.2f')"
-    },
     {
      "value": "1.28",
      "expr": "f(cellmed(jsonl('results/2026-12-03/ycsb.jsonl'), 'rocksdb', 'c', 'run.ops_per_sec') / cellmed(jsonl('results/2026-12-03/ycsb.jsonl'), 'lsm', 'c', 'run.ops_per_sec'), '.2f')"
@@ -880,6 +850,10 @@
     {
      "value": "1",
      "expr": "f(spread(cell(jsonl('results/2026-12-03/ycsb.jsonl'), 'rocksdb', 'c', 'run.ops_per_sec')) * 100, '.0f')"
+    },
+    {
+     "value": "0.89",
+     "expr": "f(cellmed(jsonl('results/2026-12-03/ycsb.jsonl'), 'rocksdb', 'd', 'run.ops_per_sec') / cellmed(jsonl('results/2026-12-03/ycsb.jsonl'), 'lsm', 'd', 'run.ops_per_sec'), '.2f')"
     }
    ]
   },
@@ -998,6 +972,127 @@
     {
      "value": "1.61",
      "expr": "f(median(ticks(100000000, 'compression_ratio')), '.2f')"
+    }
+   ]
+  },
+  {
+   "text": "one run each; the 1000 B load phases before the YCSB runs ranged 128k to 247k (RocksDB 184k to 356k)",
+   "checks": [
+    {
+     "value": "1000 B",
+     "expr": "str(sel(jsonl('results/2026-12-03/ycsb.jsonl'), engine='lsm', workload='a')[0]['value_size']) + ' B'"
+    },
+    {
+     "value": "128",
+     "expr": "k(min(r['load']['ops_per_sec'] for r in jsonl('results/2026-12-03/ycsb.jsonl') if r['engine'] == 'lsm' and r['workload'] in 'abcdef' and r['workload'] != ''))[:-1]"
+    },
+    {
+     "value": "247",
+     "expr": "k(max(r['load']['ops_per_sec'] for r in jsonl('results/2026-12-03/ycsb.jsonl') if r['engine'] == 'lsm' and r['workload'] in 'abcdef' and r['workload'] != ''))[:-1]"
+    },
+    {
+     "value": "184",
+     "expr": "k(min(r['load']['ops_per_sec'] for r in jsonl('results/2026-12-03/ycsb.jsonl') if r['engine'] == 'rocksdb' and r['workload'] in 'abcdef' and r['workload'] != ''))[:-1]"
+    },
+    {
+     "value": "356",
+     "expr": "k(max(r['load']['ops_per_sec'] for r in jsonl('results/2026-12-03/ycsb.jsonl') if r['engine'] == 'rocksdb' and r['workload'] in 'abcdef' and r['workload'] != ''))[:-1]"
+    }
+   ]
+  },
+  {
+   "text": "E is within noise and the full 1M-row scan took 438 ms best of 3 against RocksDB's 470 ms,",
+   "checks": [
+    {
+     "value": "1",
+     "why": "names the 1M-row scan check"
+    },
+    {
+     "value": "438",
+     "expr": "f(min(sel(jsonl('results/2026-12-03/ycsb.jsonl'), engine='lsm', workload='scan1m')[0]['scan']['secs']) * 1000, '.0f')"
+    },
+    {
+     "value": "3",
+     "expr": "str(len(sel(jsonl('results/2026-12-03/ycsb.jsonl'), engine='lsm', workload='scan1m')[0]['scan']['secs']))"
+    },
+    {
+     "value": "470",
+     "expr": "f(min(sel(jsonl('results/2026-12-03/ycsb.jsonl'), engine='rocksdb', workload='scan1m')[0]['scan']['secs']) * 1000, '.0f')"
+    }
+   ]
+  },
+  {
+   "text": "completed operations, in 100.5 s; 78,997 more operations timed out under faults",
+   "checks": [
+    {
+     "value": "100.5",
+     "expr": "f(jsonl('results/evidence/raft-sweep.jsonl')[0]['secs'], '.1f')"
+    },
+    {
+     "value": "78,997",
+     "expr": "f(jsonl('results/evidence/raft-sweep.jsonl')[0]['ops_timeout'], ',')"
+    }
+   ]
+  },
+  {
+   "text": "The ignored 2,500-seed sweep (2,000 steps each; 2,000 three-node and 500 five-node seeds) ran clean: 0 violations over 10,555 partitions, 8,983 crashes, 10,530 elections and 706,940",
+   "checks": [
+    {
+     "value": "2,500",
+     "expr": "f(jsonl('results/evidence/raft-sweep.jsonl')[-1]['seeds_3_nodes'] + jsonl('results/evidence/raft-sweep.jsonl')[-1]['seeds_5_nodes'], ',')"
+    },
+    {
+     "value": "2,500",
+     "expr": "f(sim_seeds(steps=2000), ',')"
+    },
+    {
+     "value": "2,000",
+     "expr": "f(jsonl('results/evidence/raft-sweep.jsonl')[-1]['steps'], ',')"
+    },
+    {
+     "value": "2,000",
+     "expr": "f(jsonl('results/evidence/raft-sweep.jsonl')[-1]['seeds_3_nodes'], ',')"
+    },
+    {
+     "value": "2,000",
+     "expr": "f(sim_seeds(nodes=3, steps=2000), ',')"
+    },
+    {
+     "value": "500",
+     "expr": "str(jsonl('results/evidence/raft-sweep.jsonl')[-1]['seeds_5_nodes'])"
+    },
+    {
+     "value": "0",
+     "expr": "str(jsonl('results/evidence/raft-sweep.jsonl')[-1]['violations'])"
+    },
+    {
+     "value": "10,555",
+     "expr": "f(jsonl('results/evidence/raft-sweep.jsonl')[-1]['partitions'], ',')"
+    },
+    {
+     "value": "8,983",
+     "expr": "f(jsonl('results/evidence/raft-sweep.jsonl')[-1]['crashes'], ',')"
+    },
+    {
+     "value": "10,530",
+     "expr": "f(jsonl('results/evidence/raft-sweep.jsonl')[-1]['elections'], ',')"
+    },
+    {
+     "value": "706,940",
+     "expr": "f(jsonl('results/evidence/raft-sweep.jsonl')[-1]['ops_ok'], ',')"
+    }
+   ]
+  },
+  {
+   "text": "The load average recorded at the start of each run was 5.3 to 7.5, most of it the benchmark's own client and compaction threads.",
+   "checks": [
+    {
+     "value": "5.3",
+     "expr": "f(min(loadavg(jsonl('results/2026-12-03/ycsb.jsonl'), 0)), '.1f')"
+    },
+    {
+     "value": "7.5",
+     "expr": "f(max(loadavg(jsonl('results/2026-12-03/ycsb.jsonl'), 0)), '.1f')"
     }
    ]
   }
