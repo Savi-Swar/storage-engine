@@ -214,38 +214,62 @@ fn merge_while_writing_loses_no_acknowledged_write() {
     // A follower redirects admin writes rather than judging them against
     // its own, possibly lagging, state (it rejected Ingest with "no merge
     // in progress" before the leader check moved ahead of validation).
-    let (leader, _) = admin.leader(0).unwrap();
-    let follower = *[1u64, 2, 3].iter().find(|n| **n != leader).unwrap();
-    let mut s = std::net::TcpStream::connect(admin.map.shard_addr(follower, 0).unwrap()).unwrap();
-    for (rid, kind) in [
-        (
-            1,
+    //
+    // Leadership can move between finding the leader and the request
+    // arriving (the "follower" then answers as leader). That is not a
+    // follower judging admin writes, so look the leader up again and retry.
+    let mut rid = 0u64;
+    let mut checked = false;
+    for _attempt in 0..20 {
+        let (leader, _) = admin.leader(0).unwrap();
+        let follower = *[1u64, 2, 3].iter().find(|n| **n != leader).unwrap();
+        let mut s =
+            std::net::TcpStream::connect(admin.map.shard_addr(follower, 0).unwrap()).unwrap();
+        let mut moved = false;
+        for kind in [
             RequestKind::Ingest {
                 kvs: vec![(key(200), b"x".to_vec())],
             },
-        ),
-        (2, RequestKind::MergeEnd { right: 1 }),
-    ] {
-        write_frame(
-            &mut s,
-            TAG_REQUEST,
-            &Request {
-                id: rid,
-                kind,
-                session: None,
+            RequestKind::MergeEnd { right: 1 },
+        ] {
+            rid += 1;
+            write_frame(
+                &mut s,
+                TAG_REQUEST,
+                &Request {
+                    id: rid,
+                    kind,
+                    session: None,
+                }
+                .encode(),
+            )
+            .unwrap();
+            let (tag, payload) = read_frame(&mut s).unwrap();
+            assert_eq!(tag, TAG_RESPONSE);
+            let r = Response::decode(&payload).unwrap();
+            if matches!(r.body, ResponseBody::NotLeader(Some(_))) {
+                continue;
             }
-            .encode(),
-        )
-        .unwrap();
-        let (tag, payload) = read_frame(&mut s).unwrap();
-        assert_eq!(tag, TAG_RESPONSE);
-        let r = Response::decode(&payload).unwrap();
-        assert!(
-            matches!(r.body, ResponseBody::NotLeader(Some(_))),
-            "follower answered {:?}",
-            r.body
-        );
+            // Only acceptable if this node has become the leader since.
+            let now = admin.leader(0).unwrap().0;
+            assert_eq!(
+                now, follower,
+                "follower {follower} answered {:?} while {now} leads",
+                r.body
+            );
+            moved = true;
+            break;
+        }
+        if !moved {
+            checked = true;
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(50));
     }
+    assert!(
+        checked,
+        "shard 0's leadership kept moving; follower check never ran"
+    );
 
     // A writer on the two-shard map: per key, increasing values; it records
     // what was acknowledged and what was attempted without an answer.
