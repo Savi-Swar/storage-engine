@@ -1275,15 +1275,6 @@
    ]
   },
   {
-   "text": "and the run gave up after 20 s",
-   "checks": [
-    {
-     "value": "20",
-     "expr": "grep('src/replicated/admin.rs', r'timeout: Duration::from_secs\\((\\d+)\\)')"
-    }
-   ]
-  },
-  {
    "text": "| Tick aggregates within 1.5x of DuckDB (Jun to Aug item) | 1.5x on the 1B-row set | 4 of 5 queries faster than DuckDB; q4 8.26x slower |",
    "checks": [
     {
@@ -1817,6 +1808,230 @@
     {
      "value": "14",
      "why": "pull request number"
+    }
+   ]
+  },
+  {
+   "text": " 377 tpmC-equivalent (median of 3 seeds, 356 to 418; 10 warehouses, 32 terminals, fsync on); 0 consistency violations, 0 unknown outcomes | not met: about 27x short |",
+   "checks": [
+    {
+     "value": "377",
+     "expr": "f(median([r['tpmc_equivalent'] for r in [load(p) for p in ['results/tpcc/1796421258.json', 'results/tpcc/1796421415.json', 'results/tpcc/1796421507.json']]]), '.0f')"
+    },
+    {
+     "value": "3",
+     "expr": "str(len([load(p) for p in ['results/tpcc/1796421258.json', 'results/tpcc/1796421415.json', 'results/tpcc/1796421507.json']]))"
+    },
+    {
+     "value": "356",
+     "expr": "f(min(r['tpmc_equivalent'] for r in [load(p) for p in ['results/tpcc/1796421258.json', 'results/tpcc/1796421415.json', 'results/tpcc/1796421507.json']]), '.0f')"
+    },
+    {
+     "value": "418",
+     "expr": "f(max(r['tpmc_equivalent'] for r in [load(p) for p in ['results/tpcc/1796421258.json', 'results/tpcc/1796421415.json', 'results/tpcc/1796421507.json']]), '.0f')"
+    },
+    {
+     "value": "10",
+     "expr": "str([load(p) for p in ['results/tpcc/1796421258.json', 'results/tpcc/1796421415.json', 'results/tpcc/1796421507.json']][0]['warehouses'])"
+    },
+    {
+     "value": "32",
+     "expr": "str([load(p) for p in ['results/tpcc/1796421258.json', 'results/tpcc/1796421415.json', 'results/tpcc/1796421507.json']][0]['terminals'])"
+    },
+    {
+     "value": "0",
+     "expr": "str(sum(len(r['consistency_violations']) for r in [load(p) for p in ['results/tpcc/1796421258.json', 'results/tpcc/1796421415.json', 'results/tpcc/1796421507.json']]))"
+    },
+    {
+     "value": "0",
+     "expr": "str(sum(r['unknown_outcomes'] for r in [load(p) for p in ['results/tpcc/1796421258.json', 'results/tpcc/1796421415.json', 'results/tpcc/1796421507.json']]))"
+    },
+    {
+     "value": "27",
+     "expr": "f(10000 / median([r['tpmc_equivalent'] for r in [load(p) for p in ['results/tpcc/1796421258.json', 'results/tpcc/1796421415.json', 'results/tpcc/1796421507.json']]]), '.0f')"
+    }
+   ]
+  },
+  {
+   "text": "Measured in a second HARD slot on Dec 4, at commit eade949: 5 rkv",
+   "checks": [
+    {
+     "value": "4",
+     "why": "date of the slot"
+    },
+    {
+     "value": "5",
+     "expr": "str([load(p) for p in ['results/tpcc/1796421258.json', 'results/tpcc/1796421415.json', 'results/tpcc/1796421507.json']][0]['nodes'])"
+    }
+   ]
+  },
+  {
+   "text": "processes on this laptop, 10 warehouses in 6 shards of 3 replicas each,",
+   "checks": [
+    {
+     "value": "10",
+     "expr": "str([load(p) for p in ['results/tpcc/1796421258.json', 'results/tpcc/1796421415.json', 'results/tpcc/1796421507.json']][0]['warehouses'])"
+    },
+    {
+     "value": "6",
+     "expr": "str([load(p) for p in ['results/tpcc/1796421258.json', 'results/tpcc/1796421415.json', 'results/tpcc/1796421507.json']][0]['shards'])"
+    },
+    {
+     "value": "3",
+     "expr": "str([load(p) for p in ['results/tpcc/1796421258.json', 'results/tpcc/1796421415.json', 'results/tpcc/1796421507.json']][0]['replication'])"
+    }
+   ]
+  },
+  {
+   "text": "32 terminals with no think time, a 10 s warmup and 60 s measured, the",
+   "checks": [
+    {
+     "value": "32",
+     "expr": "str([load(p) for p in ['results/tpcc/1796421258.json', 'results/tpcc/1796421415.json', 'results/tpcc/1796421507.json']][0]['terminals'])"
+    },
+    {
+     "value": "10",
+     "expr": "str([load(p) for p in ['results/tpcc/1796421258.json', 'results/tpcc/1796421415.json', 'results/tpcc/1796421507.json']][0]['warmup_secs'])"
+    },
+    {
+     "value": "60",
+     "expr": "str([load(p) for p in ['results/tpcc/1796421258.json', 'results/tpcc/1796421415.json', 'results/tpcc/1796421507.json']][0]['duration_secs'])"
+    }
+   ]
+  },
+  {
+   "text": "Raft log fsynced. All 3 seeds started at a one-minute load at or under",
+   "checks": [
+    {
+     "value": "3",
+     "expr": "str(len([load(p) for p in ['results/slot/tpcc-seed1-2026-12-04T21:52:44Z.json', 'results/slot/tpcc-seed2-2026-12-04T21:55:23Z.json', 'results/slot/tpcc-seed3-2026-12-04T21:56:55Z.json']]))"
+    }
+   ]
+  },
+  {
+   "text": "the 2.5 quiet gate (2.46, 2.50 and 2.05) with no other session's work",
+   "checks": [
+    {
+     "value": "2.5",
+     "expr": "str([load(p) for p in ['results/slot/tpcc-seed1-2026-12-04T21:52:44Z.json', 'results/slot/tpcc-seed2-2026-12-04T21:55:23Z.json', 'results/slot/tpcc-seed3-2026-12-04T21:56:55Z.json']][0]['quiet_gate_load1_max'])"
+    },
+    {
+     "value": "2.46",
+     "expr": "f([load(p) for p in ['results/slot/tpcc-seed1-2026-12-04T21:52:44Z.json', 'results/slot/tpcc-seed2-2026-12-04T21:55:23Z.json', 'results/slot/tpcc-seed3-2026-12-04T21:56:55Z.json']][0]['start_load1'], '.2f')"
+    },
+    {
+     "value": "2.50",
+     "expr": "f([load(p) for p in ['results/slot/tpcc-seed1-2026-12-04T21:52:44Z.json', 'results/slot/tpcc-seed2-2026-12-04T21:55:23Z.json', 'results/slot/tpcc-seed3-2026-12-04T21:56:55Z.json']][1]['start_load1'], '.2f')"
+    },
+    {
+     "value": "2.05",
+     "expr": "f([load(p) for p in ['results/slot/tpcc-seed1-2026-12-04T21:52:44Z.json', 'results/slot/tpcc-seed2-2026-12-04T21:55:23Z.json', 'results/slot/tpcc-seed3-2026-12-04T21:56:55Z.json']][2]['start_load1'], '.2f')"
+    }
+   ]
+  },
+  {
+   "text": "running, and recorded the top 10 processes before and after",
+   "checks": [
+    {
+     "value": "10",
+     "why": "the protocol's top-10 capture, a count"
+    }
+   ]
+  },
+  {
+   "text": "New-Order commits per minute: 356, 377 and 418, median 377, about 27x",
+   "checks": [
+    {
+     "value": "356",
+     "expr": "f([load(p) for p in ['results/tpcc/1796421258.json', 'results/tpcc/1796421415.json', 'results/tpcc/1796421507.json']][0]['tpmc_equivalent'], '.0f')"
+    },
+    {
+     "value": "377",
+     "expr": "f([load(p) for p in ['results/tpcc/1796421258.json', 'results/tpcc/1796421415.json', 'results/tpcc/1796421507.json']][1]['tpmc_equivalent'], '.0f')"
+    },
+    {
+     "value": "418",
+     "expr": "f([load(p) for p in ['results/tpcc/1796421258.json', 'results/tpcc/1796421415.json', 'results/tpcc/1796421507.json']][2]['tpmc_equivalent'], '.0f')"
+    },
+    {
+     "value": "377",
+     "expr": "f(median([r['tpmc_equivalent'] for r in [load(p) for p in ['results/tpcc/1796421258.json', 'results/tpcc/1796421415.json', 'results/tpcc/1796421507.json']]]), '.0f')"
+    },
+    {
+     "value": "27",
+     "expr": "f(10000 / median([r['tpmc_equivalent'] for r in [load(p) for p in ['results/tpcc/1796421258.json', 'results/tpcc/1796421415.json', 'results/tpcc/1796421507.json']]]), '.0f')"
+    }
+   ]
+  },
+  {
+   "text": "below the 10k target. Every run passed the consistency check with 0",
+   "checks": [
+    {
+     "value": "10",
+     "why": "target (10k)"
+    },
+    {
+     "value": "0",
+     "expr": "str(sum(len(r['consistency_violations']) for r in [load(p) for p in ['results/tpcc/1796421258.json', 'results/tpcc/1796421415.json', 'results/tpcc/1796421507.json']]))"
+    }
+   ]
+  },
+  {
+   "text": "violations and 0 unknown outcomes, and cluster setup finished every",
+   "checks": [
+    {
+     "value": "0",
+     "expr": "str(sum(r['unknown_outcomes'] for r in [load(p) for p in ['results/tpcc/1796421258.json', 'results/tpcc/1796421415.json', 'results/tpcc/1796421507.json']]))"
+    }
+   ]
+  },
+  {
+   "text": "is 2.8 to 3.0 s (p99 13 to 16 s) with 185 to 208 conflict retries per",
+   "checks": [
+    {
+     "value": "2.8",
+     "expr": "f(min(r['per_kind']['new_order']['p50_ms'] for r in [load(p) for p in ['results/tpcc/1796421258.json', 'results/tpcc/1796421415.json', 'results/tpcc/1796421507.json']]) / 1000, '.1f')"
+    },
+    {
+     "value": "3.0",
+     "expr": "f(max(r['per_kind']['new_order']['p50_ms'] for r in [load(p) for p in ['results/tpcc/1796421258.json', 'results/tpcc/1796421415.json', 'results/tpcc/1796421507.json']]) / 1000, '.1f')"
+    },
+    {
+     "value": "13",
+     "expr": "f(min(r['per_kind']['new_order']['p99_ms'] for r in [load(p) for p in ['results/tpcc/1796421258.json', 'results/tpcc/1796421415.json', 'results/tpcc/1796421507.json']]) / 1000, '.0f')"
+    },
+    {
+     "value": "16",
+     "expr": "f(max(r['per_kind']['new_order']['p99_ms'] for r in [load(p) for p in ['results/tpcc/1796421258.json', 'results/tpcc/1796421415.json', 'results/tpcc/1796421507.json']]) / 1000, '.0f')"
+    },
+    {
+     "value": "185",
+     "expr": "f(min(r['per_kind']['new_order']['conflict_retries'] for r in [load(p) for p in ['results/tpcc/1796421258.json', 'results/tpcc/1796421415.json', 'results/tpcc/1796421507.json']]) / 1, '.0f')"
+    },
+    {
+     "value": "208",
+     "expr": "f(max(r['per_kind']['new_order']['conflict_retries'] for r in [load(p) for p in ['results/tpcc/1796421258.json', 'results/tpcc/1796421415.json', 'results/tpcc/1796421507.json']]) / 1, '.0f')"
+    }
+   ]
+  },
+  {
+   "text": "run, and Payment's median is 0.6 to 0.7 s with 123 to 148 retries. Both",
+   "checks": [
+    {
+     "value": "0.6",
+     "expr": "f(min(r['per_kind']['payment']['p50_ms'] for r in [load(p) for p in ['results/tpcc/1796421258.json', 'results/tpcc/1796421415.json', 'results/tpcc/1796421507.json']]) / 1000, '.1f')"
+    },
+    {
+     "value": "0.7",
+     "expr": "f(max(r['per_kind']['payment']['p50_ms'] for r in [load(p) for p in ['results/tpcc/1796421258.json', 'results/tpcc/1796421415.json', 'results/tpcc/1796421507.json']]) / 1000, '.1f')"
+    },
+    {
+     "value": "123",
+     "expr": "f(min(r['per_kind']['payment']['conflict_retries'] for r in [load(p) for p in ['results/tpcc/1796421258.json', 'results/tpcc/1796421415.json', 'results/tpcc/1796421507.json']]) / 1, '.0f')"
+    },
+    {
+     "value": "148",
+     "expr": "f(max(r['per_kind']['payment']['conflict_retries'] for r in [load(p) for p in ['results/tpcc/1796421258.json', 'results/tpcc/1796421415.json', 'results/tpcc/1796421507.json']]) / 1, '.0f')"
     }
    ]
   }

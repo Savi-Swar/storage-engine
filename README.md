@@ -35,7 +35,7 @@ replicated, sharded, transactional database. Full design in
 | Tick aggregates within 1.5x of DuckDB (Jun to Aug item) | 1.5x on the 1B-row set | 4 of 5 queries faster than DuckDB; q4 8.26x slower | not met (q4); see the Dec 4 slot |
 | Write and space amplification within 20% of RocksDB (Mar to May item) | 20% | workload A: 1.19x write, 1.05x space with 4 compaction threads (medians of 3, either picker; one round-robin run 1.28x); 1.23x with the defaults; F not studied | partly met: on A with 4 threads, narrowly; not on the defaults; F not studied |
 | Backup and restore of 1TB under 30 minutes (Sep to Nov item) | 30 min | projected from 29.3 GiB: backup 52 and 59 min over 2 runs; a third, started at a one-minute load of 8.73, is excluded | not met; 1 TB not run |
-| TPC-C-style 10k tpmC-equivalent on 5 nodes (Jun to Aug item) | 10k | setup failed on a learner that never caught up | not measured |
+| TPC-C-style 10k tpmC-equivalent on 5 nodes (Jun to Aug item) | 10k | 377 tpmC-equivalent (median of 3 seeds, 356 to 418; 10 warehouses, 32 terminals, fsync on); 0 consistency violations, 0 unknown outcomes | not met: about 27x short |
 
 ## Results
 
@@ -229,13 +229,26 @@ throughput is not compared with the Dec 3 pass.
 
 ### TPC-C-style workload
 
-Not measured. The first run failed during cluster setup: a learner that
-the rebalance added never caught up, and the run gave up after 20 s
-(node logs in `results/tpcc/failed-2026-12-04/`). Reading the Raft code
-found a liveness gap that fits: a leader that sends a snapshot waits for
-its acknowledgement and nothing retries it if the snapshot is lost. A fix
-with a test is on its own branch; it is not confirmed as the cause until
-TPC-C runs clean.
+Measured in a second HARD slot on Dec 4, at commit eade949: 5 rkv
+processes on this laptop, 10 warehouses in 6 shards of 3 replicas each,
+32 terminals with no think time, a 10 s warmup and 60 s measured, the
+Raft log fsynced. All 3 seeds started at a one-minute load at or under
+the 2.5 quiet gate (2.46, 2.50 and 2.05) with no other session's work
+running, and recorded the top 10 processes before and after
+(`results/slot/tpcc-seed*-2026-12-04T21*`).
+
+New-Order commits per minute: 356, 377 and 418, median 377, about 27x
+below the 10k target. Every run passed the consistency check with 0
+violations and 0 unknown outcomes, and cluster setup finished every
+time. That fits the lost-snapshot resend (`912491c`) as the fix for
+the earlier setup failure, which is kept in `results/tpcc/failed-2026-12-04/`.
+
+The latencies point at contention, not yet profiled: New-Order's median
+is 2.8 to 3.0 s (p99 13 to 16 s) with 185 to 208 conflict retries per
+run, and Payment's median is 0.6 to 0.7 s with 123 to 148 retries. Both
+update rows every terminal of a warehouse shares (a district's next
+order id, a warehouse's year-to-date). This is the baseline the
+throughput work starts from.
 
 ## Tick-stream ingest
 

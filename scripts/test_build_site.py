@@ -63,6 +63,24 @@ class Details(unittest.TestCase):
         c["failed_chunks"].append({"artifact": "campaign-txn-job3", "chunk": 0})
         self.assertEqual(build_site.nbad(c), 2)
 
+    def test_foreign_processes_come_from_either_record_format(self):
+        old = {"foreign": "10850 3.7% 1367MB /Applications/Claude.app/Contents/MacOS/Claude; "}
+        self.assertEqual(
+            build_site.foreign_procs(old),
+            [("/Applications/Claude.app/Contents/MacOS/Claude", "3.7%", "1367MB")],
+        )
+        top10 = {
+            "top10": " %CPU    RSS COMM\n"
+            " 96.0  20000 /usr/bin/python3\n"
+            "  4.2 2097152 /Applications/Big.app/Big\n"
+            "  1.0 400000 /usr/libexec/small\n"
+        }
+        self.assertEqual(
+            build_site.foreign_procs(top10),
+            [("/usr/bin/python3", "96.0%", "19MB"), ("/Applications/Big.app/Big", "4.2%", "2048MB")],
+        )
+        self.assertEqual(build_site.foreign_procs({"top10": " %CPU    RSS COMM\n"}), [])
+
     def test_slot_record_matches_the_step_exactly(self):
         # "columnar-duckdb" must not pick up "columnar-duckdb-load".
         rec = build_site.slot_record("columnar-duckdb")

@@ -228,10 +228,28 @@ def slot_conditions():
         if not r.get("quiet_gate_met", True):
             noisy.append((r["step"], float(re.search(r"load averages: ([\d.]+)", r["before"]["uptime"]).group(1))))
         for when in ("before", "after"):
-            for item in filter(None, (x.strip() for x in r[when]["foreign"].split(";"))):
-                _pid, cpu, mem, cmd = item.split(None, 3)
+            for cmd, cpu, mem in foreign_procs(r[when]):
                 foreign.append((r["step"], when, cmd.rsplit("/", 1)[-1], cpu, mem))
     return recs, noisy, foreign
+
+
+def foreign_procs(state: dict) -> list:
+    """(command, cpu, rss) of processes over 50% CPU or 1 GB RSS in a slot
+    record's machine state. Older records list them in `foreign`; records
+    from the timed-step procedure keep the top 10 by CPU (`ps -Ao
+    pcpu,rss,comm -r`) instead, and the same thresholds apply to those."""
+    if "foreign" in state:
+        out = []
+        for item in filter(None, (x.strip() for x in state["foreign"].split(";"))):
+            _pid, cpu, mem, cmd = item.split(None, 3)
+            out.append((cmd, cpu, mem))
+        return out
+    out = []
+    for line in state.get("top10", "").splitlines()[1:]:
+        cpu, rss_kb, cmd = line.split(None, 2)
+        if float(cpu) > 50 or int(rss_kb) > 1048576:
+            out.append((cmd, f"{float(cpu)}%", f"{int(rss_kb) // 1024}MB"))
+    return out
 
 
 def nbad(c) -> int:

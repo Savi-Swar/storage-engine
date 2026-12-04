@@ -83,8 +83,25 @@ Reported numbers are not comparable with audited TPC-C results:
 
 ## Results
 
-Not measured yet. The Dec 4 run failed during cluster setup when a learner
-added by the rebalance never caught up (node logs in
-`results/tpcc/failed-2026-12-04/`). The suspected cause is a Raft liveness
-gap: a leader that sends a snapshot waits for its acknowledgement and
-nothing retries a lost snapshot. A fix with a test is on its own branch.
+Dec 4, second HARD slot, commit eade949: 5 nodes, 10 warehouses (6 shards
+of 3 replicas), 32 terminals, 10 s warmup, 60 s measured, fsync on. Each
+seed started at or under the 2.5 one-minute-load quiet gate with no other
+session's work running (`results/slot/tpcc-seed*-2026-12-04T21*`).
+
+| Seed | tpmC-equivalent | New-Order p50 / p99 | New-Order retries | Payment p50 / p99 | Payment retries |
+| ---- | --------------- | ------------------- | ----------------- | ----------------- | --------------- |
+| 1    | 356             | 2.97 s / 15.8 s     | 205               | 0.69 s / 3.58 s   | 140             |
+| 2    | 377             | 2.95 s / 15.7 s     | 185               | 0.68 s / 4.16 s   | 148             |
+| 3    | 418             | 2.77 s / 13.3 s     | 208               | 0.63 s / 3.00 s   | 123             |
+
+Median 377 tpmC-equivalent, about 27x below the 10k target. Every run
+passed the consistency check (no violations, no unknown outcomes) and
+cluster setup finished each time, which fits the lost-snapshot resend
+(`912491c`) as the fix for the Dec 4 setup failure (node logs of that
+failure in `results/tpcc/failed-2026-12-04/`).
+
+The bottleneck is not profiled yet. The retries say contention on rows
+every terminal of a warehouse writes (a district's next order id, a
+warehouse's year-to-date) is a large part of it; the per-transaction
+latencies also include each commit's Raft round trips and fsyncs on one
+laptop's disk.

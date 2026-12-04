@@ -1,0 +1,29 @@
+{
+  "step": "tpcc-seed3",
+  "commit": "eade949",
+  "start": "2026-12-04T21:56:55Z",
+  "end": "2026-12-04T21:58:27Z",
+  "exit_code": 0,
+  "bg_work": false,
+  "lock_mode": "HARD",
+  "cooldown_wait_s": 0,
+  "start_load1": 2.05,
+  "quiet_gate_load1_max": 2.5,
+  "quiet_gate_met": true,
+  "swap_growth_mb": 0,
+  "swap_growth_ok": true,
+  "before": {
+    "uptime": "16:56  up 1 day,  3:38, 1 user, load averages: 2.05 2.73 3.58",
+    "load1": "2.05",
+    "free_pct": "70",
+    "swap_used_mb": "2515",
+    "top10": " %CPU    RSS COMM\n 10.8  20816 /System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/Metadata.framework/Versions/A/Support/mds\n  5.4  63776 /System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/Metadata.framework/Versions/A/Support/mds_stores\n  3.1   4608 /System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/FSEvents.framework/Versions/A/Support/fseventsd\n  1.8   4896 /System/Library/PrivateFrameworks/CoreDuetContext.framework/Resources/contextstored\n  0.9  43488 /System/Library/DriverExtensions/com.apple.DriverKit-AppleBCMWLAN.dext/com.apple.DriverKit-AppleBCMWLAN\n  0.7 362704 /Users/savi/Library/Application Support/Claude/claude-code/2.1.334/0a42002829ef/claude.app/Contents/MacOS/claude\n  0.7  15808 /System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/Metadata.framework/Versions/A/Support/mdworker_shared\n  0.6  17008 /usr/libexec/runningboardd\n  0.6  15744 /System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/Metadata.framework/Versions/A/Support/mdworker_shared\n  0.5   9248 /usr/libexec/syspolicyd"
+  },
+  "after": {
+    "uptime": "16:58  up 1 day,  3:40, 1 user, load averages: 1.90 2.62 3.46",
+    "load1": "1.90",
+    "free_pct": "71",
+    "swap_used_mb": "2515",
+    "top10": " %CPU    RSS COMM\n  7.0  23488 /System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/Metadata.framework/Versions/A/Support/mds\n  4.0  75440 /System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/Metadata.framework/Versions/A/Support/mds_stores\n  1.7   5152 /System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/FSEvents.framework/Versions/A/Support/fseventsd\n  1.0   5072 /System/Library/PrivateFrameworks/CoreDuetContext.framework/Resources/contextstored\n  0.6  34128 /System/Library/CoreServices/Finder.app/Contents/MacOS/Finder\n  0.5 384128 /Users/savi/Library/Application Support/Claude/claude-code/2.1.334/0a42002829ef/claude.app/Contents/MacOS/claude\n  0.4  20304 /System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/Metadata.framework/Versions/A/Support/mdworker_shared\n  0.4  16768 /System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/Metadata.framework/Versions/A/Support/mdworker_shared\n  0.3  16832 /System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/Metadata.framework/Versions/A/Support/mdworker_shared\n  0.3  23728 /System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/Metadata.framework/Versions/A/Support/mdworker_shared"
+  }
+}
