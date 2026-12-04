@@ -629,6 +629,12 @@ impl Transaction {
     pub fn delete(&mut self, key: &[u8]) {
         self.writes.insert(key.to_vec(), None);
     }
+
+    /// The key whose commit entry decides the transaction (the smallest
+    /// written key), if it writes anything.
+    pub fn primary(&self) -> Option<&[u8]> {
+        self.writes.keys().next().map(|k| k.as_slice())
+    }
 }
 
 /// Lock lifetime before readers may roll its transaction back.
@@ -787,6 +793,44 @@ impl ShardedClient {
             let _ = self.txn_call(k, op);
         }
         Ok(commit_ts)
+    }
+
+    /// Final outcome of the transaction that started at `start_ts` with
+    /// primary key `primary`: its commit timestamp, or `None` if it did not
+    /// commit. One still in flight is waited for until its lock expires and
+    /// is then rolled back; one whose prewrite never reached the primary
+    /// gets a rollback marker, so a delayed prewrite cannot commit it later.
+    /// For harnesses settling commits that returned no answer.
+    pub fn txn_outcome(&mut self, primary: &[u8], start_ts: u64) -> Result<Option<u64>, TxnError> {
+        let deadline = Instant::now() + self.timeout;
+        loop {
+            let check = TxnOp::Check {
+                key: primary.to_vec(),
+                start_ts,
+            };
+            match self.txn_call(primary, check)? {
+                TxnReply::Status(KeyStatus::Committed { commit_ts }) => return Ok(Some(commit_ts)),
+                TxnReply::Status(KeyStatus::RolledBack) => return Ok(None),
+                TxnReply::Status(KeyStatus::Missing) => {
+                    let rb = TxnOp::Rollback {
+                        keys: vec![primary.to_vec()],
+                        start_ts,
+                    };
+                    self.txn_call(primary, rb)?;
+                }
+                TxnReply::Status(KeyStatus::Locked(l)) => {
+                    if !self.resolve(primary, &l)? {
+                        if Instant::now() > deadline {
+                            return Err(TxnError::Conflict(format!(
+                                "transaction {start_ts} still locked"
+                            )));
+                        }
+                        std::thread::sleep(Duration::from_millis(20));
+                    }
+                }
+                other => return Err(ClientError::Rejected(format!("{other:?}")).into()),
+            }
+        }
     }
 
     /// Settle the transaction holding `lock` on `key`. Returns false if it

@@ -23,6 +23,7 @@ scripts/rkv-smoke.sh target/release/rkv    # real processes: 3 founders + 1 join
 cargo run --release --bin rkv -- add-node|status|move-replica|rebalance [--watch N]|split-large|merge --map shards.json ...   # placement driver
 cargo run --release --bin rkv -- --help    # replicated KV node / client CLI
 cargo run --release --bin jepsen -- --duration 30   # real-process fault injection + linearizability check -> results/jepsen/
+cargo run --release --bin jepsen -- --txn --duration 60   # cross-shard transfers + snapshot-isolation check (src/si_check.rs)
 cargo run --release --bin tickload -- --rows 100000000 --symbols 64 --compression lz4 --source ~/Projects/exchange-engine/data/lobster/AMZN_2012-06-21_34200000_57600000_message_10.csv   # tick ingest (slot only)
 cargo fmt --all -- --check && cargo clippy --all-targets -- -D warnings
 cargo build --release --features rocksdb-bench   # also compiles RocksDB (~5-10 min first time)
@@ -57,5 +58,6 @@ No deploy step; this is a library plus binaries (`ycsb`, `rkv`, `jepsen`, `tickl
 - Bootstrap membership is in the Raft log: founders of a fresh shard-0 log write identical committed `AddVoter` entries 1..n at term 1 (`bootstrap_log`), so any replica replaying from index 1 rebuilds the right conf. A joiner starts with an empty conf; so does a shard other than 0 with no `raft/raft.log`, which waits for its leader's snapshot. Children record their founding members; only those nodes host them.
 - Client sessions (exactly-once writes): rows `\x00\x00rkv/s/<id>` in every shard, in snapshots, copied left by merge. `Db::scan` clips to the shard bounds, so it never sees reserved keys on a shard that does not start at ""; use `Db::scan_exempt` for reserved ranges.
 - Cross-shard transactions (`replicated/txn.rs`): rows `k | 00 00 | d/l/w | ~ts` sort right after `k`, so they route, split and merge with it; any key containing `00 00` is refused (plain or transactional). The TSO is the reserved row `\x00\x00rkv/tso` in shard 0; the leader stamps `now_ms` into the `Tso` entry so apply stays deterministic. The commit point is the primary's `Commit` entry.
+- A new leader answers writes with `Timeout` (client retries) until it has applied its own no-op (`RawNode::leader_caught_up`): admission reads applied state (bounds, freeze, merge), which can lag what an earlier leader committed.
 - A frozen shard (merge in progress) refuses writes at apply time, not only at admission; keep it that way or acknowledged writes can be lost in a merge.
 - The machine is shared with other benchmarking sessions: run long tests (`--ignored`, sweeps) only in an agreed slot, always under `timeout`, and record `uptime` with every measurement.

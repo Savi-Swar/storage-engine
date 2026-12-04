@@ -7,13 +7,20 @@
 //! jepsen --nodes 3 --duration 30 --clients 4 --keys 5 --nemesis kill,pause,partition,stall
 //! ```
 //!
+//! `--txn` switches to cross-shard transactions: the cluster is split into
+//! two shards at "m", clients run bank transfers between accounts on both
+//! shards and read-only audits of every balance, and the history is checked
+//! for snapshot isolation (`lsm::si_check`) and a constant total.
+//!
 //! Writes `results/jepsen/<timestamp>.json` (machine, load average before
 //! and after, parameters, nemesis schedule, per-op statistics, verdict) and
 //! exits non-zero on a violation. Needs the `rkv` binary next to itself.
 
 use clap::Parser;
 use lsm::linearizability::{check_kv, Event, Op};
-use lsm::replicated::Client;
+use lsm::replicated::shard::shard_addr;
+use lsm::replicated::{Admin, Client, ShardMap, ShardedClient, TxnError};
+use lsm::si_check::{check_si, TxnRecord};
 use rand::rngs::StdRng;
 use rand::{Rng, SeedableRng};
 use std::collections::BTreeMap;
@@ -61,6 +68,12 @@ struct Args {
     /// Default: 10 per second of duration.
     #[arg(long)]
     min_ops: Option<u64>,
+    /// Cross-shard transaction mode (see the module docs).
+    #[arg(long)]
+    txn: bool,
+    /// Accounts in `--txn` mode, alternating between the two shards.
+    #[arg(long, default_value_t = 8)]
+    accounts: usize,
 }
 
 struct Node {
@@ -141,6 +154,12 @@ struct Stats {
     reads_ok: u64,
     reads_unresponded: u64,
     rejected: u64,
+    txn_committed: u64,
+    txn_conflicts: u64,
+    txn_unknown: u64,
+    txn_audits: u64,
+    txn_read_failed: u64,
+    txn_begin_failed: u64,
 }
 
 #[derive(serde::Serialize)]
@@ -212,7 +231,8 @@ fn main() {
     let mut nodes = Vec::new();
     let mut peers = Vec::new();
     for i in 1..=args.nodes {
-        let addr = format!("127.0.0.1:{}", args.base_port + i as u16 - 1);
+        // Node i listens on base + 10 (i - 1); its shard s on that + s.
+        let addr = format!("127.0.0.1:{}", args.base_port + 10 * (i as u16 - 1));
         peers.push(format!("{i}={addr}"));
         let ndir = dir.join(format!("n{i}"));
         fs::create_dir_all(&ndir).unwrap();
@@ -234,6 +254,13 @@ fn main() {
         cluster.spawn(i);
     }
     let addrs = cluster.addrs();
+    let shards: u64 = if args.txn { 2 } else { 1 };
+    // Every server of each node, for partitions and stalls.
+    let chaos_addrs: Vec<Vec<String>> = addrs
+        .iter()
+        .map(|a| (0..shards).filter_map(|s| shard_addr(a, s)).collect())
+        .collect();
+    let all_chaos: Vec<String> = chaos_addrs.concat();
     let cluster = Arc::new(Mutex::new(cluster));
 
     // Wait for a leader.
@@ -242,6 +269,8 @@ fn main() {
         c.timeout = Duration::from_secs(15);
         c.put(b"warmup", b"1").expect("cluster did not come up");
     }
+    let txn_setup = args.txn.then(|| setup_txn(&addrs, args.accounts));
+    let txn_hist: Arc<Mutex<Vec<TxnDone>>> = Arc::new(Mutex::new(Vec::new()));
 
     let start = Instant::now();
     let stop = Arc::new(AtomicBool::new(false));
@@ -250,7 +279,21 @@ fn main() {
     let stats = Arc::new(Mutex::new(Stats::default()));
 
     let mut workers = Vec::new();
-    for w in 0..args.clients {
+    if let Some((map, _)) = &txn_setup {
+        for w in 0..args.clients {
+            workers.push(spawn_txn_worker(
+                map.clone(),
+                args.seed * 1000 + w as u64,
+                args.accounts,
+                Duration::from_millis(args.op_timeout_ms),
+                stop.clone(),
+                txn_hist.clone(),
+                stats.clone(),
+            ));
+        }
+    }
+    let register_clients = if args.txn { 0 } else { args.clients };
+    for w in 0..register_clients {
         let addrs = addrs.clone();
         let stop = stop.clone();
         let history = history.clone();
@@ -336,7 +379,8 @@ fn main() {
         let stop = stop.clone();
         let schedule = schedule.clone();
         let nemeses = nemeses.clone();
-        let addrs = addrs.clone();
+        let chaos_addrs = chaos_addrs.clone();
+        let all_chaos = all_chaos.clone();
         let n = args.nodes as usize;
         thread::spawn(move || {
             let mut rng = StdRng::seed_from_u64(args.seed);
@@ -386,19 +430,21 @@ fn main() {
                     "partition" => {
                         let isolated = (idx + 1) as u64;
                         let others: Vec<u64> = (1..=n as u64).filter(|i| *i != isolated).collect();
-                        for (i, addr) in addrs.iter().enumerate() {
-                            let mut cl = Client::new(vec![addr.clone()]);
-                            cl.rpc_timeout = Duration::from_millis(300);
-                            let from = if i == idx {
-                                others.clone()
-                            } else {
-                                vec![isolated]
-                            };
-                            let _ = cl.chaos(from, 0);
+                        for (i, node_addrs) in chaos_addrs.iter().enumerate() {
+                            for addr in node_addrs {
+                                let mut cl = Client::new(vec![addr.clone()]);
+                                cl.rpc_timeout = Duration::from_millis(300);
+                                let from = if i == idx {
+                                    others.clone()
+                                } else {
+                                    vec![isolated]
+                                };
+                                let _ = cl.chaos(from, 0);
+                            }
                         }
                         note(&schedule, format!("isolate node {isolated}"));
                         thread::sleep(Duration::from_millis(rng.gen_range(1000..4000)));
-                        let failed = clear_chaos_all(&addrs, 3);
+                        let failed = clear_chaos_all(&all_chaos, 3);
                         note(
                             &schedule,
                             if failed.is_empty() {
@@ -411,12 +457,20 @@ fn main() {
                         );
                     }
                     "stall" => {
-                        let mut cl = Client::new(vec![addrs[idx].clone()]);
-                        cl.rpc_timeout = Duration::from_millis(300);
-                        if cl.chaos(vec![], 200).is_ok() {
+                        let mut stalled = Vec::new();
+                        for a in &chaos_addrs[idx] {
+                            let mut cl = Client::new(vec![a.clone()]);
+                            cl.rpc_timeout = Duration::from_millis(300);
+                            if cl.chaos(vec![], 200).is_ok() {
+                                stalled.push(cl);
+                            }
+                        }
+                        if !stalled.is_empty() {
                             note(&schedule, format!("disk stall 200 ms on node {}", idx + 1));
                             thread::sleep(Duration::from_millis(rng.gen_range(1000..3000)));
-                            let _ = cl.chaos(vec![], 0);
+                            for cl in &mut stalled {
+                                let _ = cl.chaos(vec![], 0);
+                            }
                             note(&schedule, format!("stall off on node {}", idx + 1));
                         }
                     }
@@ -444,18 +498,25 @@ fn main() {
         }
     }
     thread::sleep(Duration::from_millis(500));
-    let not_cleared = clear_chaos_all(&addrs, 25);
+    let not_cleared = clear_chaos_all(&all_chaos, 25);
     if !not_cleared.is_empty() {
         eprintln!("warning: chaos not cleared on {not_cleared:?}");
     }
     for w in workers {
         w.join().unwrap();
     }
+    // Settle every transaction whose commit got no answer, audit the final
+    // balances, and check the whole history (before the nodes are killed).
+    let txn_result = txn_setup.map(|(map, init)| {
+        let hist = std::mem::take(&mut *txn_hist.lock().unwrap());
+        finish_txn(&map, init, hist, args.accounts)
+    });
 
-    // Final state must agree across nodes.
+    // Final state must agree across nodes (register mode).
     let mut final_mismatch = Vec::new();
     thread::sleep(Duration::from_millis(1500));
-    for key in 0..args.keys {
+    let register_keys = if args.txn { 0 } else { args.keys };
+    for key in 0..register_keys {
         let kb = format!("reg{key}").into_bytes();
         let mut seen: BTreeMap<String, Option<String>> = BTreeMap::new();
         for addr in &addrs {
@@ -496,10 +557,12 @@ fn main() {
         .unwrap()
         .as_secs();
     // Checks that keep an empty or nemesis-free run from passing.
-    let ok_ops = stats.writes_ok + stats.reads_ok;
-    let min_ops = args.min_ops.unwrap_or(args.duration * 10);
+    let ok_ops = stats.writes_ok + stats.reads_ok + stats.txn_committed + stats.txn_audits;
+    let min_ops = args
+        .min_ops
+        .unwrap_or(args.duration * if args.txn { 2 } else { 10 });
     let mut sanity: Vec<String> = Vec::new();
-    if history.is_empty() || ok_ops < min_ops {
+    if (!args.txn && history.is_empty()) || ok_ops < min_ops {
         sanity.push(format!(
             "only {ok_ops} operations completed (minimum {min_ops})"
         ));
@@ -513,7 +576,10 @@ fn main() {
         "timestamp": ts,
         "machine": { "load_before": load_before, "load_after": load_after,
                      "os": std::env::consts::OS, "arch": std::env::consts::ARCH },
+        "mode": if args.txn { "txn" } else { "register" },
+        "txn": txn_result.as_ref().map(|r| &r.report),
         "params": { "nodes": args.nodes, "duration_s": args.duration, "clients": args.clients,
+                    "accounts": args.txn.then_some(args.accounts),
                     "keys": args.keys, "nemesis": nemeses, "seed": args.seed,
                     "op_timeout_ms": args.op_timeout_ms, "tick_ms": args.tick_ms },
         "stats": *stats,
@@ -533,6 +599,26 @@ fn main() {
         stats.rejected, schedule.len(), load_before, load_after
     );
     eprintln!("report: {}", out_path.display());
+    if let Some(r) = &txn_result {
+        eprintln!(
+            "txn: {} committed, {} conflicts, {} unknown (settled), {} audits",
+            stats.txn_committed, stats.txn_conflicts, stats.txn_unknown, stats.txn_audits
+        );
+        match &r.verdict {
+            Err(e) => {
+                eprintln!("VIOLATION: {e}");
+                std::process::exit(1);
+            }
+            Ok(()) if !sanity.is_empty() => {
+                eprintln!("INCONCLUSIVE: {}", sanity.join("; "));
+                std::process::exit(3);
+            }
+            Ok(()) => {
+                eprintln!("SNAPSHOT ISOLATION holds and every audit saw the starting total");
+                return;
+            }
+        }
+    }
     match (&verdict, final_mismatch.is_empty()) {
         (Ok(()), true) if !sanity.is_empty() => {
             eprintln!("INCONCLUSIVE: {}", sanity.join("; "));
@@ -548,4 +634,261 @@ fn main() {
             std::process::exit(1);
         }
     }
+}
+
+// ---- cross-shard transaction mode ------------------------------------------
+
+const START_BALANCE: i64 = 100;
+
+fn account(i: usize) -> Vec<u8> {
+    // Alternate sides of the split key "m".
+    let side = if i.is_multiple_of(2) { "a" } else { "z" };
+    format!("{side}/acct{i}").into_bytes()
+}
+
+/// A stored balance is `<balance>:<writer start_ts>`, so every read names
+/// the transaction it observed.
+fn cell(balance: i64, writer: u64) -> Vec<u8> {
+    format!("{balance}:{writer}").into_bytes()
+}
+
+fn parse_cell(v: &[u8]) -> (i64, u64) {
+    let s = std::str::from_utf8(v).expect("utf-8 cell");
+    let (b, w) = s.split_once(':').expect("balance:writer");
+    (b.parse().expect("balance"), w.parse().expect("writer"))
+}
+
+struct TxnDone {
+    rec: TxnRecord,
+    /// Primary key of a transaction whose commit got no answer.
+    unknown_primary: Option<Vec<u8>>,
+    /// Sum of all balances, for read-only audits.
+    audit_sum: Option<i64>,
+}
+
+struct TxnResult {
+    report: serde_json::Value,
+    verdict: Result<(), String>,
+}
+
+/// Split at "m" and write the starting balances. Returns the shard map and
+/// the initial transaction's record.
+fn setup_txn(addrs: &[String], accounts: usize) -> (ShardMap, TxnRecord) {
+    let nodes: BTreeMap<u64, String> = addrs
+        .iter()
+        .enumerate()
+        .map(|(i, a)| (i as u64 + 1, a.clone()))
+        .collect();
+    let mut admin = Admin::new(ShardMap::single(nodes));
+    let child = admin.split(b"m").expect("split at m");
+    eprintln!("split at \"m\": accounts on shards 0 and {child}");
+    let mut c = ShardedClient::new(admin.map.clone());
+    c.timeout = Duration::from_secs(30);
+    let deadline = Instant::now() + Duration::from_secs(60);
+    loop {
+        let mut t = c.begin().expect("timestamp oracle");
+        let start_ts = t.start_ts;
+        for i in 0..accounts {
+            t.put(&account(i), &cell(START_BALANCE, start_ts));
+        }
+        let primary = t.primary().unwrap().to_vec();
+        let commit_ts = match c.commit(t) {
+            Ok(ts) => Some(ts),
+            Err(e) => {
+                eprintln!("initial balances: {e}; settling and retrying");
+                c.txn_outcome(&primary, start_ts).ok().flatten()
+            }
+        };
+        if let Some(commit_ts) = commit_ts {
+            let rec = TxnRecord {
+                start_ts,
+                commit_ts: Some(commit_ts),
+                reads: vec![],
+                writes: (0..accounts).map(account).collect(),
+            };
+            return (admin.map.clone(), rec);
+        }
+        assert!(
+            Instant::now() < deadline,
+            "could not write the initial balances"
+        );
+        thread::sleep(Duration::from_millis(200));
+    }
+}
+
+fn spawn_txn_worker(
+    map: ShardMap,
+    seed: u64,
+    accounts: usize,
+    op_timeout: Duration,
+    stop: Arc<AtomicBool>,
+    hist: Arc<Mutex<Vec<TxnDone>>>,
+    stats: Arc<Mutex<Stats>>,
+) -> thread::JoinHandle<()> {
+    thread::spawn(move || {
+        let mut rng = StdRng::seed_from_u64(seed);
+        let mut c = ShardedClient::new(map);
+        c.timeout = op_timeout;
+        while !stop.load(Ordering::Relaxed) {
+            let audit = rng.gen_bool(0.25);
+            let keys: Vec<usize> = if audit {
+                (0..accounts).collect()
+            } else {
+                let from = rng.gen_range(0..accounts);
+                let to = (from + rng.gen_range(1..accounts)) % accounts;
+                vec![from, to]
+            };
+            let mut t = match c.begin() {
+                Ok(t) => t,
+                Err(_) => {
+                    stats.lock().unwrap().txn_begin_failed += 1;
+                    continue;
+                }
+            };
+            let mut rec = TxnRecord {
+                start_ts: t.start_ts,
+                ..Default::default()
+            };
+            let mut balances = Vec::new();
+            let mut failed = false;
+            for &i in &keys {
+                match c.txn_get(&t, &account(i)) {
+                    Ok(Some(v)) => {
+                        let (b, writer) = parse_cell(&v);
+                        rec.reads.push((account(i), Some(writer)));
+                        balances.push(b);
+                    }
+                    Ok(None) => {
+                        rec.reads.push((account(i), None));
+                        balances.push(0);
+                    }
+                    Err(_) => {
+                        failed = true;
+                        break;
+                    }
+                }
+            }
+            let done = |rec, unknown_primary, audit_sum| {
+                hist.lock().unwrap().push(TxnDone {
+                    rec,
+                    unknown_primary,
+                    audit_sum,
+                })
+            };
+            if failed {
+                // Abandoned before writing: its reads still count.
+                stats.lock().unwrap().txn_read_failed += 1;
+                done(rec, None, None);
+                continue;
+            }
+            if audit {
+                stats.lock().unwrap().txn_audits += 1;
+                done(rec, None, Some(balances.iter().sum()));
+                continue;
+            }
+            let amount = rng.gen_range(1..=10);
+            t.put(&account(keys[0]), &cell(balances[0] - amount, rec.start_ts));
+            t.put(&account(keys[1]), &cell(balances[1] + amount, rec.start_ts));
+            rec.writes = vec![account(keys[0]), account(keys[1])];
+            let primary = t.primary().unwrap().to_vec();
+            match c.commit(t) {
+                Ok(commit_ts) => {
+                    rec.commit_ts = Some(commit_ts);
+                    stats.lock().unwrap().txn_committed += 1;
+                    done(rec, None, None);
+                }
+                Err(TxnError::Conflict(_)) => {
+                    stats.lock().unwrap().txn_conflicts += 1;
+                    done(rec, None, None);
+                }
+                Err(TxnError::Client(_)) => {
+                    stats.lock().unwrap().txn_unknown += 1;
+                    done(rec, Some(primary), None);
+                }
+            }
+        }
+    })
+}
+
+fn finish_txn(map: &ShardMap, init: TxnRecord, hist: Vec<TxnDone>, accounts: usize) -> TxnResult {
+    let want = START_BALANCE * accounts as i64;
+    let mut c = ShardedClient::new(map.clone());
+    c.timeout = Duration::from_secs(60);
+    let mut recs = vec![init];
+    let (mut settled_committed, mut settled_aborted) = (0u64, 0u64);
+    let mut problems: Vec<String> = Vec::new();
+    let mut audits = 0u64;
+    for d in hist {
+        let mut rec = d.rec;
+        if let Some(primary) = d.unknown_primary {
+            match c.txn_outcome(&primary, rec.start_ts) {
+                Ok(Some(ts)) => {
+                    rec.commit_ts = Some(ts);
+                    settled_committed += 1;
+                }
+                Ok(None) => settled_aborted += 1,
+                Err(e) => problems.push(format!(
+                    "could not settle transaction {}: {e}",
+                    rec.start_ts
+                )),
+            }
+        }
+        if let Some(sum) = d.audit_sum {
+            audits += 1;
+            if sum != want {
+                problems.push(format!(
+                    "audit at {} saw a total of {sum}, not {want}",
+                    rec.start_ts
+                ));
+            }
+        }
+        recs.push(rec);
+    }
+    // One more audit after the heal, through every shard's current leader.
+    let mut final_total = None;
+    match c.begin() {
+        Ok(t) => {
+            let mut rec = TxnRecord {
+                start_ts: t.start_ts,
+                ..Default::default()
+            };
+            let mut sum = 0;
+            for i in 0..accounts {
+                match c.txn_get(&t, &account(i)) {
+                    Ok(Some(v)) => {
+                        let (b, w) = parse_cell(&v);
+                        rec.reads.push((account(i), Some(w)));
+                        sum += b;
+                    }
+                    Ok(None) => rec.reads.push((account(i), None)),
+                    Err(e) => problems.push(format!("final audit read: {e}")),
+                }
+            }
+            if sum != want {
+                problems.push(format!("final total {sum}, not {want}"));
+            }
+            final_total = Some(sum);
+            recs.push(rec);
+        }
+        Err(e) => problems.push(format!("final audit: {e}")),
+    }
+    let si = check_si(&recs);
+    let verdict = match (&si, problems.first()) {
+        (Err(e), _) => Err(e.clone()),
+        (Ok(_), Some(p)) => Err(p.clone()),
+        (Ok(_), None) => Ok(()),
+    };
+    let report = serde_json::json!({
+        "accounts": accounts,
+        "start_balance": START_BALANCE,
+        "expected_total": want,
+        "final_total": final_total,
+        "audits": audits,
+        "unknown_settled_committed": settled_committed,
+        "unknown_settled_aborted": settled_aborted,
+        "si_summary": si.as_ref().ok(),
+        "si_violation": si.as_ref().err(),
+        "problems": problems,
+    });
+    TxnResult { report, verdict }
 }

@@ -198,6 +198,8 @@ pub struct RawNode<S: Storage> {
     lead_transferee: Option<NodeId>,
     /// A conf change is in the log but not yet applied: refuse another.
     pending_conf_index: u64,
+    /// Index of the no-op this node appended when it last became leader.
+    term_start: u64,
     prev_hard: HardState,
     prev_soft: SoftState,
 }
@@ -236,6 +238,7 @@ impl<S: Storage> RawNode<S> {
             rng: cfg.seed ^ cfg.id.wrapping_mul(0x9e37_79b9_7f4a_7c15) | 1,
             lead_transferee: None,
             pending_conf_index: 0,
+            term_start: 0,
             prev_hard: hs,
             prev_soft: SoftState {
                 leader: None,
@@ -301,6 +304,15 @@ impl<S: Storage> RawNode<S> {
 
     pub fn applied_index(&self) -> u64 {
         self.log.applied
+    }
+
+    /// Leader whose state machine has applied an entry of its own term, so
+    /// it holds every entry committed before it was elected. Until then a
+    /// new leader's applied state can be older than what an earlier leader
+    /// acknowledged to clients; admission checks that read applied state
+    /// (shard bounds, merge and freeze status) must wait for this.
+    pub fn leader_caught_up(&self) -> bool {
+        self.role == Role::Leader && self.term_start > 0 && self.log.applied >= self.term_start
     }
 
     pub fn progress(&self, id: NodeId) -> Option<(u64, u64)> {
@@ -609,6 +621,7 @@ impl<S: Storage> RawNode<S> {
             kind: EntryKind::Noop,
             data: Vec::new(),
         };
+        self.term_start = idx;
         self.append_entries(vec![e]);
         self.bcast_append();
     }
@@ -1363,6 +1376,23 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn a_new_leader_is_caught_up_only_after_applying_its_noop() {
+        let mut n = node(1, &[1]);
+        for _ in 0..25 {
+            n.tick();
+        }
+        assert_eq!(n.role, Role::Leader);
+        // Elected, no-op appended, nothing applied yet.
+        assert!(!n.leader_caught_up());
+        let mut applied = Vec::new();
+        drain(&mut n, &mut applied);
+        assert!(applied.iter().any(|e| e.kind == EntryKind::Noop));
+        assert!(n.leader_caught_up());
+        n.become_follower(n.term + 1, None);
+        assert!(!n.leader_caught_up());
     }
 
     #[test]

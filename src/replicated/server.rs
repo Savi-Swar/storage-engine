@@ -764,6 +764,17 @@ impl Server {
             });
             return;
         }
+        // A new leader decides admission (bounds, freeze and merge state)
+        // from its applied state, which may lag entries an earlier leader
+        // committed and acknowledged (a MergeBegin, say). Until it has
+        // applied its own no-op, ask the client to retry.
+        if is_write && !self.node.leader_caught_up() {
+            replier.reply(&Response {
+                id,
+                body: ResponseBody::Timeout,
+            });
+            return;
+        }
         // A frozen shard serves nothing but the admin's export: once the
         // left neighbour starts serving the range, a read here could be
         // stale, and a write here would be lost.

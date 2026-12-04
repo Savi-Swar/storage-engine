@@ -24,6 +24,7 @@ pub mod linearizability;
 pub mod memtable;
 pub mod raft;
 pub mod replicated;
+pub mod si_check;
 pub mod sql;
 pub mod sstable;
 pub mod txn;

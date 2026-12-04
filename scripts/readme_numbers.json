@@ -385,7 +385,7 @@
    "checks": [
     {
      "value": "10",
-     "expr": "grep('src/bin/jepsen.rs', r'args\\.min_ops\\.unwrap_or\\(args\\.duration \\* (\\d+)\\)')"
+     "expr": "grep('src/bin/jepsen.rs', r'args\\.duration \\* if args\\.txn \\{ \\d+ \\} else \\{ (\\d+) \\}')"
     }
    ]
   },
@@ -910,6 +910,85 @@
     {
      "value": "1000 B and 100 B",
      "expr": "' B and '.join(str(r['value_size']) for r in sel(jsonl('results/2026-12-03/ycsb.jsonl'), engine='lsm', workload='load')) + ' B'"
+    }
+   ]
+  },
+  {
+   "text": "readers finish transactions whose client died; Jepsen transaction mode on real processes: 0 snapshot-isolation anomalies over 6 minutes of fault injection | implemented; the 50-hour run is not done |",
+   "checks": [
+    {
+     "value": "0",
+     "expr": "str(sum(len(r['txn']['problems']) + (r['txn']['si_violation'] is not None) for r in [load('results/evidence/jepsen-txn/1796349784.json'), load('results/evidence/jepsen-txn/1796349856.json')]))"
+    },
+    {
+     "value": "6",
+     "expr": "str((load('results/evidence/jepsen-txn/1796349784.json')['params']['duration_s'] + load('results/evidence/jepsen-txn/1796349856.json')['params']['duration_s']) // 60)"
+    },
+    {
+     "value": "50",
+     "why": "roadmap target (50 hours)"
+    }
+   ]
+  },
+  {
+   "text": "300 s with 188 faults, 1,741 transfers committed, 895 audits and 12,620 reads checked; and 60 s with a 300 ms client timeout, so that commits lose their answers (9 did; settled afterwards at their primary keys, 2 had committed and 7 were rolled back). Both found 0 anomalies,",
+   "checks": [
+    {
+     "value": "300 s",
+     "expr": "str(load('results/evidence/jepsen-txn/1796349784.json')['params']['duration_s']) + ' s'"
+    },
+    {
+     "value": "188",
+     "expr": "str(len(load('results/evidence/jepsen-txn/1796349784.json')['nemesis_schedule']))"
+    },
+    {
+     "value": "1,741",
+     "expr": "f(load('results/evidence/jepsen-txn/1796349784.json')['stats']['txn_committed'], ',')"
+    },
+    {
+     "value": "895",
+     "expr": "str(load('results/evidence/jepsen-txn/1796349784.json')['txn']['audits'])"
+    },
+    {
+     "value": "12,620",
+     "expr": "f(load('results/evidence/jepsen-txn/1796349784.json')['txn']['si_summary']['reads_checked'], ',')"
+    },
+    {
+     "value": "60",
+     "expr": "str(load('results/evidence/jepsen-txn/1796349856.json')['params']['duration_s'])"
+    },
+    {
+     "value": "300 ms",
+     "expr": "str(load('results/evidence/jepsen-txn/1796349856.json')['params']['op_timeout_ms']) + ' ms'"
+    },
+    {
+     "value": "9",
+     "expr": "str(load('results/evidence/jepsen-txn/1796349856.json')['stats']['txn_unknown'])"
+    },
+    {
+     "value": "2",
+     "expr": "str(load('results/evidence/jepsen-txn/1796349856.json')['txn']['unknown_settled_committed'])"
+    },
+    {
+     "value": "7",
+     "expr": "str(load('results/evidence/jepsen-txn/1796349856.json')['txn']['unknown_settled_aborted'])"
+    },
+    {
+     "value": "0",
+     "expr": "str(sum(len(r['txn']['problems']) + (r['txn']['si_violation'] is not None) for r in [load('results/evidence/jepsen-txn/1796349784.json'), load('results/evidence/jepsen-txn/1796349856.json')]))"
+    }
+   ]
+  },
+  {
+   "text": "The roadmap metric is 50 hours of this; 6 minutes have run.",
+   "checks": [
+    {
+     "value": "50",
+     "why": "roadmap target (50 hours)"
+    },
+    {
+     "value": "6",
+     "expr": "str((load('results/evidence/jepsen-txn/1796349784.json')['params']['duration_s'] + load('results/evidence/jepsen-txn/1796349856.json')['params']['duration_s']) // 60)"
     }
    ]
   }

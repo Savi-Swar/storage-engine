@@ -66,8 +66,30 @@ goes through the linearizability checker. The report
 before and after, parameters, the nemesis schedule with timestamps, op
 counts, and the verdict; the process exits 1 on a violation and 2 on a
 final-state disagreement. Clock skew is not injected at this layer yet (the
-server's tick is wall-clock; the simulator covers skew); transactional
-workloads with an Elle-style checker are Q3.
+server's tick is wall-clock; the simulator covers skew).
+
+### Transaction mode (`--txn`)
+
+`jepsen --txn` splits the cluster into two shards at "m" (every node hosts
+both; node i listens on `base + 10 (i - 1)` and its shard s on that + s),
+writes starting balances to `--accounts` accounts that alternate between
+the shards, and runs clients that either transfer a random amount between
+two accounts (read both, write both, commit) or audit every balance in one
+read-only snapshot. Partitions and stalls hit both shard servers of a node.
+
+Each stored value is `<balance>:<writer start_ts>`, so every read names
+the transaction it observed. After the run every transaction whose commit
+got no answer is settled at its primary key (`ShardedClient::txn_outcome`:
+committed with its timestamp, or rolled back), one last audit runs, and
+`lsm::si_check` checks the whole history: every read returns the latest
+version committed at or before the reader's start timestamp (no read of
+uncommitted, aborted, future or stale data, so no fractured read across
+shards), and no two committed writers of a key overlap (no lost update).
+Every audit must also see the starting total. Exit 1 on any of these.
+
+The harness was checked against two deliberately broken servers: reads
+that ignore locks fail with a stale read, and a prewrite without the
+first-committer-wins check fails with a lost update.
 
 The Q2 target is 10 hours, zero violations; Q3 is 50 hours total including
 snapshot-isolation anomaly checking. Every run records the machine, the

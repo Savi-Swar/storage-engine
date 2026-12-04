@@ -1,8 +1,8 @@
 # Cross-shard transactions: two-phase commit over Raft groups
 
 Status: implemented (`src/replicated/txn.rs`, `ShardedClient::begin`,
-`txn_get`, `commit`) and tested on three real nodes (`tests/txn.rs`); the
-Jepsen `--txn` mode is the next step. Roadmap row: "Distributed
+`txn_get`, `commit`) and tested on three real nodes (`tests/txn.rs`) and
+under fault injection on real processes (`jepsen --txn`, `docs/jepsen.md`). Roadmap row: "Distributed
 transactions across shards (two-phase commit over Raft groups)", metric
 "zero anomalies at snapshot isolation" under fault injection.
 
@@ -128,6 +128,10 @@ A reader that meets a lock looks at the primary's status:
   and the dead client's late commit is refused) or after committing only
   the primary (a reader rolls the secondary forward at the primary's
   commit timestamp). Making reads ignore locks fails both tests.
-- Next, Jepsen: a `--txn` mode with the same invariant plus a snapshot-isolation
-  checker (no lost update, no read of uncommitted or aborted data, reads
-  see a single snapshot) under the existing nemeses.
+- Jepsen (`jepsen --txn`): transfers and read-only audits on real
+  processes under kill, pause, partition and stall, with a
+  snapshot-isolation checker over the whole history (`src/si_check.rs`):
+  every read is the latest version committed at or before its snapshot,
+  no two overlapping committed writers of one key, every audit sees the
+  starting total. Reads that ignore locks, and a prewrite without
+  first-committer-wins, each fail it.

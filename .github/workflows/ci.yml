@@ -49,6 +49,9 @@ jobs:
       # non-zero on a violation, and also when too few operations complete
       # or the nemesis never fires.
       - run: target/release/jepsen --duration 12 --clients 2 --keys 3 --seed 1 --out ${{ runner.temp }}/evidence/jepsen
+      # Cross-shard transactions under the same nemeses: two shards, bank
+      # transfers and audits, snapshot-isolation check of the history.
+      - run: target/release/jepsen --txn --duration 12 --clients 2 --seed 1 --out ${{ runner.temp }}/evidence/jepsen-txn
       # Tick ingest smoke on the built-in generator (no LOBSTER data here).
       - run: target/release/tickload --rows 200000 --symbols 4 --compression lz4 --out ${{ runner.temp }}/evidence/tickload
       # Real-process admin CLI: join, rebalance, membership agreement, merge.
