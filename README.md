@@ -241,7 +241,10 @@ New-Order commits per minute: 356, 377 and 418, median 377, about 27x
 below the 10k target. Every run passed the consistency check with 0
 violations and 0 unknown outcomes, and cluster setup finished every
 time. That fits the lost-snapshot resend (`912491c`) as the fix for
-the earlier setup failure, which is kept in `results/tpcc/failed-2026-12-04/`.
+the earlier setup failure, but does not prove it: one failed setup
+before the fix and three clean ones after is consistent with it, not a
+demonstration (that failure's node logs are in
+`results/tpcc/failed-2026-12-04/`).
 
 The latencies point at contention, not yet profiled: New-Order's median
 is 2.8 to 3.0 s (p99 13 to 16 s) with 185 to 208 conflict retries per

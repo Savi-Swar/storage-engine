@@ -96,12 +96,14 @@ session's work running (`results/slot/tpcc-seed*-2026-12-04T21*`).
 
 Median 377 tpmC-equivalent, about 27x below the 10k target. Every run
 passed the consistency check (no violations, no unknown outcomes) and
-cluster setup finished each time, which fits the lost-snapshot resend
-(`912491c`) as the fix for the Dec 4 setup failure (node logs of that
-failure in `results/tpcc/failed-2026-12-04/`).
+cluster setup finished each time. That fits the lost-snapshot resend
+(`912491c`) as the fix for the Dec 4 setup failure but does not prove
+it: one failed setup before the fix and three clean ones after is
+consistent with it, not a demonstration (node logs of that failure in
+`results/tpcc/failed-2026-12-04/`).
 
-The bottleneck is not profiled yet. The retries say contention on rows
-every terminal of a warehouse writes (a district's next order id, a
-warehouse's year-to-date) is a large part of it; the per-transaction
-latencies also include each commit's Raft round trips and fsyncs on one
-laptop's disk.
+The bottleneck is not profiled yet. The retries show that contention
+exists on rows every terminal of a warehouse writes (a district's next
+order id, a warehouse's year-to-date); how much of the latency it
+explains is not measured. The latencies also include each commit's Raft
+round trips and fsyncs on one laptop's disk.
