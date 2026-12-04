@@ -1,0 +1,214 @@
+"""Tests for the campaign workflow, its chunk script and its summary."""
+
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+from pathlib import Path
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)
+sys.path.insert(0, HERE)
+
+import campaign_summary
+import gen_campaign
+
+# A stand-in for target/release/jepsen: writes a result and node logs into
+# the directories it is given, and exits with $STUB_RC.
+STUB = """#!/usr/bin/env bash
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --duration) d=$2; shift 2 ;; --seed) seed=$2; shift 2 ;;
+    --dir) dir=$2; shift 2 ;; --out) out=$2; shift 2 ;; *) shift ;;
+  esac
+done
+mkdir -p "$dir/n1" "$out"
+echo "node 1 log" > "$dir/n1/node1.log"
+echo "{\\"params\\": {\\"duration_s\\": $d, \\"seed\\": $seed}, \\"nemesis_schedule\\": [1, 2]}" > "$out/1796400000.json"
+printf 'rss 1 n1 2048 1024\\nrss 2 n1 4096 1024\\nrss 2 n2 1024 512\\n' >> out/resources.log
+echo "stub ran seed $seed"
+exit "${STUB_RC:-0}"
+"""
+
+
+class Workflow(unittest.TestCase):
+    def test_committed_workflow_matches_the_generator(self):
+        with open(os.path.join(ROOT, ".github/workflows/campaign.yml")) as f:
+            self.assertEqual(
+                f.read(),
+                gen_campaign.render(),
+                "regenerate: python3 scripts/gen_campaign.py > .github/workflows/campaign.yml",
+            )
+
+    def test_every_chunk_is_uploaded_right_after_it_runs(self):
+        text = gen_campaign.render()
+        for n in range(gen_campaign.MAX_CHUNKS):
+            step = text.index(f"      - id: c{n}\n")
+            upload = text.index(f"steps.c{n}.outputs.ran == 'true'", step)
+            nxt = text.find(f"      - id: c{n + 1}\n", step)
+            self.assertTrue(
+                nxt == -1 or upload < nxt,
+                f"chunk {n} is not uploaded before chunk {n + 1}",
+            )
+        self.assertIn(f"timeout-minutes: {gen_campaign.BUDGET_MIN}", text)
+        self.assertIn(f"max-parallel: {gen_campaign.MAX_PARALLEL}", text)
+
+
+class Chunk(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.d = self.tmp.name
+        os.makedirs(os.path.join(self.d, "out/state"))
+        os.makedirs(os.path.join(self.d, "work"))
+        stub = os.path.join(self.d, "jepsen")
+        with open(stub, "w") as f:
+            f.write(STUB)
+        os.chmod(stub, 0o755)
+        self.state("left", "1500")
+        self.state("start", str(int(time.time())))
+        self.state("work", os.path.join(self.d, "work"))
+        # A sample from before the chunk, which must not count toward it.
+        with open(os.path.join(self.d, "out/resources.log"), "w") as f:
+            f.write("rss 0 n3 999999 1\n")
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def state(self, name, value):
+        with open(os.path.join(self.d, "out/state", name), "w") as f:
+            f.write(value + "\n")
+
+    def run_chunk(self, n, rc=0, start=None):
+        if start is not None:
+            self.state("start", str(start))
+        gho = os.path.join(self.d, f"gho{n}")
+        env = dict(
+            os.environ,
+            CHUNK=str(n),
+            JOB="2",
+            MODE="txn",
+            CHUNK_SECS="600",
+            BUDGET_MIN="300",
+            GITHUB_RUN_ID="47379305915",
+            JEPSEN=os.path.join(self.d, "jepsen"),
+            GITHUB_OUTPUT=gho,
+            STUB_RC=str(rc),
+        )
+        p = subprocess.run(
+            ["bash", os.path.join(HERE, "campaign_chunk.sh")],
+            cwd=self.d,
+            env=env,
+            capture_output=True,
+            check=False,
+            text=True,
+        )
+        self.assertEqual(p.returncode, 0, p.stderr)
+        out = Path(gho).read_text() if os.path.exists(gho) else ""
+        return dict(line.split("=", 1) for line in out.split())
+
+    def test_a_clean_chunk_records_itself_prunes_its_data_and_continues(self):
+        o = self.run_chunk(0)
+        self.assertEqual(o, {"ran": "true", "go": "true"})
+        c = json.loads(Path(self.d, "out/0/chunk.json").read_text())
+        self.assertEqual(c["exit_code"], 0)
+        self.assertEqual(c["duration_s"], 600)
+        self.assertEqual(c["seed"], 5915 * 100000 + 2 * 1000)
+        self.assertEqual(c["peak_rss_mb"], {"n1": 4, "n2": 1})
+        self.assertFalse(
+            os.path.exists(os.path.join(self.d, "work/0")), "node data not pruned"
+        )
+        self.assertFalse(os.path.exists(os.path.join(self.d, "out/0/nodes")))
+        self.assertTrue(os.path.exists(os.path.join(self.d, "out/0/log.txt.gz")))
+        self.assertEqual(Path(self.d, "out/state/left").read_text().strip(), "900")
+
+    def test_the_last_partial_chunk_runs_the_remainder_then_stops(self):
+        self.state("left", "900")
+        self.run_chunk(0)
+        self.assertEqual(self.run_chunk(1), {"ran": "true", "go": "false"})
+        c = json.loads(Path(self.d, "out/1/chunk.json").read_text())
+        self.assertEqual(c["duration_s"], 900 - 600)
+        self.assertEqual(self.run_chunk(2), {"go": "false"})
+
+    def test_a_failed_chunk_keeps_node_logs_and_stops_the_job(self):
+        o = self.run_chunk(0, rc=1)
+        self.assertEqual(o, {"ran": "true", "go": "false"})
+        self.assertTrue(
+            os.path.exists(os.path.join(self.d, "out/0/nodes/node1.log.gz"))
+        )
+        self.assertTrue(os.path.exists(os.path.join(self.d, "out/state/bad")))
+        self.assertEqual(self.run_chunk(1), {"go": "false"})
+
+    def test_no_chunk_starts_past_the_wall_clock_budget(self):
+        o = self.run_chunk(0, start=int(time.time()) - 300 * 60)
+        self.assertEqual(o, {"go": "false"})
+        self.assertFalse(os.path.exists(os.path.join(self.d, "out/0")))
+
+
+class Summary(unittest.TestCase):
+    def write(self, root, name, files):
+        os.makedirs(os.path.join(root, name), exist_ok=True)
+        for fname, obj in files.items():
+            with open(os.path.join(root, name, fname), "w") as f:
+                json.dump(obj, f) if not isinstance(obj, str) else f.write(obj)
+
+    def test_counts_load_flags_anomalies_and_jobs_that_died(self):
+        with tempfile.TemporaryDirectory() as arts:
+            ok = {"params": {"duration_s": 600}, "nemesis_schedule": [1, 2, 3]}
+            bad = {
+                "params": {"duration_s": 600},
+                "txn": {"problems": ["total 814 != 800"]},
+            }
+            row = {
+                "chunk": 0,
+                "seed": 1,
+                "duration_s": 600,
+                "exit_code": 0,
+                "peak_rss_mb": {"n1": 40},
+            }
+            self.write(
+                arts, "campaign-txn-job0-chunk0", {"1.json": ok, "chunk.json": row}
+            )
+            self.write(
+                arts,
+                "campaign-txn-job0-chunk1",
+                {
+                    "2.json": bad,
+                    "chunk.json": {
+                        **row,
+                        "chunk": 1,
+                        "exit_code": 1,
+                        "peak_rss_mb": {"n1": 90},
+                    },
+                },
+            )
+            self.write(arts, "campaign-txn-job0-state", {"left_s": "0"})
+            # job 1 uploaded one chunk, then its runner was killed: no state artifact.
+            self.write(
+                arts, "campaign-txn-job1-chunk0", {"3.json": ok, "chunk.json": row}
+            )
+            s = campaign_summary.summarize(arts, "txn", 3600, 2, {"GITHUB_RUN_ID": "9"})
+        self.assertEqual(s["chunks"], 3)
+        self.assertEqual(s["load_seconds"], 1800)
+        self.assertEqual(s["unrun_seconds"], 1800)
+        self.assertEqual(s["nemesis_events"], 6)
+        self.assertEqual(
+            s["anomalous_chunks"], ["arts/campaign-txn-job0-chunk1/1/2.json"]
+        )
+        self.assertEqual([f["chunk"] for f in s["failed_chunks"]], [1])
+        self.assertEqual(s["killed_jobs"], [1])
+        # build_site.nbad() counts the chunk that is both anomalous and failed once.
+        bad = {tuple(a.split("/")[1:3]) for a in s["anomalous_chunks"]} | {
+            (f["artifact"], str(f["chunk"])) for f in s["failed_chunks"]
+        }
+        self.assertEqual(bad, {("campaign-txn-job0-chunk1", "1")})
+        self.assertEqual(s["peak_node_rss_mb"], {"n1": 90})
+        self.assertEqual(
+            [(r["job"], r["chunk"]) for r in s["chunk_rows"]], [(0, 0), (0, 1), (1, 0)]
+        )
+
+
+if __name__ == "__main__":
+    unittest.main()
