@@ -566,7 +566,11 @@ def scorecard() -> tuple[str, list[str]]:
                     + " and ".join(f"{x:.0f}" for x in rm)
                     + " min"
                 )
-                + (f"; {len(files('results/backup/excluded/*.json'))} run excluded (started far above the quiet gate)" if files("results/backup/excluded/*.json") else ""),
+                + "".join(
+                    f"; run excluded: it started far above the quiet gate, and it was the only run to meet the target "
+                    f"({x['backup_mib_s']:.0f} MiB/s, {x['projected_1tib_minutes']['backup']:.0f} min projected)"
+                    for x in (load(rel(p)) for p in files("results/backup/excluded/*.json"))
+                ),
                 status("met" if ok else "miss"),
             ]
         )
@@ -667,9 +671,12 @@ def section_backup() -> str:
     ex_note = ""
     if excluded:
         rec = slot_record("backup-run1")
+        x = load(rel(excluded[0]))
         ex_note = (
             f"<p class=meta>Run 1 is not used: {esc(quiet_note('backup-run1'))}, with "
-            f"{int(rec['before']['swap_used_mb']) / 1024:.1f} GiB of swap in use. Its record is kept in results/backup/excluded/.</p>"
+            f"{int(rec['before']['swap_used_mb']) / 1024:.1f} GiB of swap in use. It was the only run to meet the target "
+            f"({x['backup_mib_s']:.0f} MiB/s, {x['projected_1tib_minutes']['backup']:.0f} min projected for 1 TiB), so dropping it moves the result. "
+            "Its record is kept in results/backup/excluded/.</p>"
         )
     return (
         "<h2>Backup and restore</h2>"
