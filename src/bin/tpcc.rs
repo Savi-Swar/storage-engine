@@ -1,0 +1,990 @@
+//! TPC-C-style workload on the replicated, sharded store with cross-shard
+//! transactions.
+//!
+//! ```text
+//! tpcc --nodes 5 --warehouses 20 --terminals 64 --warmup 30 --duration 300
+//! ```
+//!
+//! Starts `--nodes` real `rkv` processes on localhost: three founders hold
+//! shard 0, the key space is split into one shard per `--per-shard`
+//! warehouses, the remaining nodes join and the placement driver rebalances
+//! replicas (replication factor 3 spread over all nodes). It loads a scaled
+//! TPC-C database, runs the five-transaction mix (New-Order 45%, Payment
+//! 43%, Order-Status 4%, Delivery 4%, Stock-Level 4%) from `--terminals`
+//! client threads with no think time, then checks consistency conditions
+//! over one snapshot. The deviations from the TPC-C specification are listed
+//! in `docs/tpcc.md`; the number reported is New-Order commits per minute,
+//! a "tpmC-equivalent", not an audited tpmC.
+//!
+//! Writes `results/tpcc/<timestamp>.json`.
+
+use clap::Parser;
+use hdrhistogram::Histogram;
+use lsm::replicated::{Admin, ClientError, ShardMap, ShardedClient, Transaction, TxnError};
+use rand::rngs::StdRng;
+use rand::{Rng, SeedableRng};
+use std::collections::{BTreeMap, BTreeSet};
+use std::fs;
+use std::path::PathBuf;
+use std::process::{Child, Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::thread;
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+#[derive(Parser, Clone)]
+#[command(about = "TPC-C-style workload on the replicated store")]
+struct Args {
+    #[arg(long, default_value_t = 5)]
+    nodes: u64,
+    #[arg(long, default_value_t = 10)]
+    warehouses: u32,
+    /// Warehouses per shard.
+    #[arg(long, default_value_t = 2)]
+    per_shard: u32,
+    #[arg(long, default_value_t = 32)]
+    terminals: usize,
+    /// Customers per district (TPC-C: 3,000).
+    #[arg(long, default_value_t = 300)]
+    customers: u32,
+    /// Items (TPC-C: 100,000); every warehouse stocks all of them.
+    #[arg(long, default_value_t = 10_000)]
+    items: u32,
+    #[arg(long, default_value_t = 10)]
+    warmup: u64,
+    #[arg(long, default_value_t = 60)]
+    duration: u64,
+    #[arg(long, default_value_t = 24100)]
+    base_port: u16,
+    /// Pass --no-sync to the servers (no fsync of the Raft log).
+    #[arg(long)]
+    no_sync: bool,
+    #[arg(long, default_value_t = 1)]
+    seed: u64,
+    #[arg(long)]
+    dir: Option<PathBuf>,
+    #[arg(long, default_value = "results/tpcc")]
+    out: PathBuf,
+}
+
+const DISTRICTS: u32 = 10;
+
+// ---- keys and rows -------------------------------------------------------------
+
+fn k_ware(w: u32) -> Vec<u8> {
+    format!("w{w:04}/w").into_bytes()
+}
+fn k_dist(w: u32, d: u32) -> Vec<u8> {
+    format!("w{w:04}/d/{d:02}").into_bytes()
+}
+/// Next order to deliver in a district (its own row, so Delivery does not
+/// conflict with New-Order on the district row).
+fn k_deliv(w: u32, d: u32) -> Vec<u8> {
+    format!("w{w:04}/q/{d:02}").into_bytes()
+}
+fn k_cust(w: u32, d: u32, c: u32) -> Vec<u8> {
+    format!("w{w:04}/c/{d:02}/{c:05}").into_bytes()
+}
+fn k_last(w: u32, d: u32, c: u32) -> Vec<u8> {
+    format!("w{w:04}/x/{d:02}/{c:05}").into_bytes()
+}
+fn k_stock(w: u32, i: u32) -> Vec<u8> {
+    format!("w{w:04}/s/{i:06}").into_bytes()
+}
+fn k_order(w: u32, d: u32, o: i64) -> Vec<u8> {
+    format!("w{w:04}/o/{d:02}/{o:09}").into_bytes()
+}
+fn k_new(w: u32, d: u32, o: i64) -> Vec<u8> {
+    format!("w{w:04}/n/{d:02}/{o:09}").into_bytes()
+}
+fn k_line(w: u32, d: u32, o: i64, n: i64) -> Vec<u8> {
+    format!("w{w:04}/l/{d:02}/{o:09}/{n:02}").into_bytes()
+}
+fn k_hist(w: u32, term: usize, seq: u64) -> Vec<u8> {
+    format!("w{w:04}/h/{term:04}/{seq:010}").into_bytes()
+}
+fn k_item(i: u32) -> Vec<u8> {
+    format!("item/{i:06}").into_bytes()
+}
+
+fn enc(v: &[i64]) -> Vec<u8> {
+    v.iter().flat_map(|x| x.to_le_bytes()).collect()
+}
+
+fn dec(b: &[u8]) -> Vec<i64> {
+    b.as_chunks::<8>()
+        .0
+        .iter()
+        .map(|c| i64::from_le_bytes(*c))
+        .collect()
+}
+
+// warehouse: [ytd, tax_bp]           district: [next_o_id, ytd, tax_bp]
+// customer:  [balance, ytd_payment, payment_cnt, delivery_cnt, discount_bp]
+// stock:     [quantity, ytd, order_cnt, remote_cnt]
+// order:     [c_id, ol_cnt, carrier, all_local]
+// line:      [i_id, supply_w, qty, amount, delivered]
+// item:      [price]                 deliv: [next order to deliver]
+
+const W_YTD0: i64 = 30_000_000; // cents
+const D_YTD0: i64 = 3_000_000;
+
+// ---- cluster -------------------------------------------------------------------
+
+struct Proc {
+    child: Child,
+}
+
+impl Drop for Proc {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+fn addr(base: u16, i: u64) -> String {
+    format!("127.0.0.1:{}", base + 100 * (i as u16 - 1))
+}
+
+fn spawn(
+    rkv: &PathBuf,
+    dir: &std::path::Path,
+    id: u64,
+    peers: &[String],
+    join: bool,
+    no_sync: bool,
+) -> Proc {
+    let ndir = dir.join(format!("n{id}"));
+    fs::create_dir_all(&ndir).unwrap();
+    let log = fs::File::create(dir.join(format!("n{id}.log"))).unwrap();
+    let mut cmd = Command::new(rkv);
+    cmd.arg("server")
+        .arg("--id")
+        .arg(id.to_string())
+        .arg("--dir")
+        .arg(&ndir)
+        .stdout(Stdio::null())
+        .stderr(log);
+    if join {
+        cmd.arg("--join");
+    }
+    if no_sync {
+        cmd.arg("--no-sync");
+    }
+    for p in peers {
+        cmd.arg("--peer").arg(p);
+    }
+    Proc {
+        child: cmd.spawn().expect("spawn rkv"),
+    }
+}
+
+fn loadavg() -> String {
+    Command::new("sysctl")
+        .args(["-n", "vm.loadavg"])
+        .output()
+        .ok()
+        .filter(|o| o.status.success())
+        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+        .unwrap_or_else(|| "unknown".into())
+}
+
+// ---- transactions --------------------------------------------------------------
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum Kind {
+    NewOrder,
+    Payment,
+    OrderStatus,
+    Delivery,
+    StockLevel,
+}
+
+const KINDS: [Kind; 5] = [
+    Kind::NewOrder,
+    Kind::Payment,
+    Kind::OrderStatus,
+    Kind::Delivery,
+    Kind::StockLevel,
+];
+
+impl Kind {
+    fn name(self) -> &'static str {
+        match self {
+            Kind::NewOrder => "new_order",
+            Kind::Payment => "payment",
+            Kind::OrderStatus => "order_status",
+            Kind::Delivery => "delivery",
+            Kind::StockLevel => "stock_level",
+        }
+    }
+}
+
+/// Why one attempt did not commit.
+enum Fail {
+    /// Write-write conflict or a live lock: retry.
+    Conflict,
+    /// The intended 1% New-Order rollback (unknown item).
+    UserAbort,
+    /// The store did not answer; the commit's outcome may be unknown.
+    Client(ClientError),
+    /// A row the workload itself wrote is missing or malformed.
+    Corrupt(String),
+}
+
+impl From<TxnError> for Fail {
+    fn from(e: TxnError) -> Fail {
+        match e {
+            TxnError::Conflict(_) => Fail::Conflict,
+            TxnError::Client(c) => Fail::Client(c),
+        }
+    }
+}
+
+impl From<ClientError> for Fail {
+    fn from(e: ClientError) -> Fail {
+        Fail::Client(e)
+    }
+}
+
+struct Ctx<'a> {
+    c: &'a mut ShardedClient,
+    t: Transaction,
+}
+
+impl Ctx<'_> {
+    fn get(&mut self, k: &[u8]) -> Result<Option<Vec<i64>>, Fail> {
+        Ok(self.c.txn_get(&self.t, k)?.map(|v| dec(&v)))
+    }
+
+    fn need(&mut self, k: &[u8]) -> Result<Vec<i64>, Fail> {
+        self.get(k)?
+            .ok_or_else(|| Fail::Corrupt(format!("missing {}", String::from_utf8_lossy(k))))
+    }
+
+    fn put(&mut self, k: &[u8], v: &[i64]) {
+        self.t.put(k, &enc(v));
+    }
+}
+
+struct Workload {
+    w: u32,
+    customers: u32,
+    items: u32,
+}
+
+/// TPC-C's non-uniform random (clause 2.1.6), with C fixed per run.
+fn nurand(rng: &mut StdRng, a: u32, x: u32, y: u32, c: u32) -> u32 {
+    (((rng.gen_range(0..=a) | rng.gen_range(x..=y)) + c) % (y - x + 1)) + x
+}
+
+#[derive(Clone, Debug)]
+enum Input {
+    NewOrder {
+        w: u32,
+        d: u32,
+        c: u32,
+        /// (item, supply warehouse, quantity); item 0 is the unknown item.
+        lines: Vec<(u32, u32, i64)>,
+    },
+    Payment {
+        w: u32,
+        d: u32,
+        cw: u32,
+        cd: u32,
+        c: u32,
+        amount: i64,
+    },
+    OrderStatus {
+        w: u32,
+        d: u32,
+        c: u32,
+    },
+    Delivery {
+        w: u32,
+        d: u32,
+        carrier: i64,
+    },
+    StockLevel {
+        w: u32,
+        d: u32,
+        threshold: i64,
+    },
+}
+
+impl Workload {
+    fn a_cust(&self) -> u32 {
+        if self.customers >= 3000 {
+            1023
+        } else {
+            255
+        }
+    }
+
+    fn a_item(&self) -> u32 {
+        if self.items >= 100_000 {
+            8191
+        } else {
+            1023
+        }
+    }
+
+    fn input(&self, rng: &mut StdRng, home: u32, delivery_d: &mut u32) -> (Kind, Input) {
+        let d = rng.gen_range(1..=DISTRICTS);
+        let c = nurand(rng, self.a_cust(), 1, self.customers, 7);
+        let other_w = |rng: &mut StdRng| -> u32 {
+            if self.w == 1 {
+                home
+            } else {
+                let mut o = rng.gen_range(1..self.w);
+                if o >= home {
+                    o += 1;
+                }
+                o
+            }
+        };
+        let x = rng.gen_range(0..100);
+        if x < 45 {
+            let n = rng.gen_range(5..=15);
+            let rollback = rng.gen_range(0..100) == 0;
+            let lines = (0..n)
+                .map(|j| {
+                    let i = if rollback && j == n - 1 {
+                        0
+                    } else {
+                        nurand(rng, self.a_item(), 1, self.items, 11)
+                    };
+                    let sw = if rng.gen_range(0..100) == 0 {
+                        other_w(rng)
+                    } else {
+                        home
+                    };
+                    (i, sw, rng.gen_range(1..=10))
+                })
+                .collect();
+            (
+                Kind::NewOrder,
+                Input::NewOrder {
+                    w: home,
+                    d,
+                    c,
+                    lines,
+                },
+            )
+        } else if x < 88 {
+            let (cw, cd) = if rng.gen_range(0..100) < 15 {
+                (other_w(rng), rng.gen_range(1..=DISTRICTS))
+            } else {
+                (home, d)
+            };
+            (
+                Kind::Payment,
+                Input::Payment {
+                    w: home,
+                    d,
+                    cw,
+                    cd,
+                    c,
+                    amount: rng.gen_range(100..=500_000),
+                },
+            )
+        } else if x < 92 {
+            (Kind::OrderStatus, Input::OrderStatus { w: home, d, c })
+        } else if x < 96 {
+            // Each terminal walks its warehouse's districts in turn.
+            *delivery_d = *delivery_d % DISTRICTS + 1;
+            (
+                Kind::Delivery,
+                Input::Delivery {
+                    w: home,
+                    d: *delivery_d,
+                    carrier: rng.gen_range(1..=10),
+                },
+            )
+        } else {
+            (
+                Kind::StockLevel,
+                Input::StockLevel {
+                    w: home,
+                    d,
+                    threshold: rng.gen_range(10..=20),
+                },
+            )
+        }
+    }
+}
+
+/// Run one attempt. `Ok(true)` if it wrote (a commit was attempted).
+fn attempt(
+    cl: &mut ShardedClient,
+    input: &Input,
+    term: usize,
+    seq: u64,
+) -> Result<Option<(Vec<u8>, u64)>, Fail> {
+    let t = cl.begin()?;
+    let mut x = Ctx { c: cl, t };
+    match input {
+        Input::NewOrder { w, d, c, lines } => {
+            let (w, d, c) = (*w, *d, *c);
+            let _wh = x.need(&k_ware(w))?;
+            let mut dist = x.need(&k_dist(w, d))?;
+            let o = dist[0];
+            dist[0] += 1;
+            x.put(&k_dist(w, d), &dist);
+            let _cust = x.need(&k_cust(w, d, c))?;
+            let mut all_local = 1;
+            for (n, &(i, sw, qty)) in lines.iter().enumerate() {
+                let Some(item) = x.get(&k_item(i))? else {
+                    return Err(Fail::UserAbort);
+                };
+                let mut s = x.need(&k_stock(sw, i))?;
+                s[0] = if s[0] >= qty + 10 {
+                    s[0] - qty
+                } else {
+                    s[0] - qty + 91
+                };
+                s[1] += qty;
+                s[2] += 1;
+                if sw != w {
+                    s[3] += 1;
+                    all_local = 0;
+                }
+                x.put(&k_stock(sw, i), &s);
+                x.put(
+                    &k_line(w, d, o, n as i64 + 1),
+                    &[i as i64, sw as i64, qty, qty * item[0], 0],
+                );
+            }
+            x.put(
+                &k_order(w, d, o),
+                &[c as i64, lines.len() as i64, 0, all_local],
+            );
+            x.put(&k_new(w, d, o), &[1]);
+            x.put(&k_last(w, d, c), &[o]);
+        }
+        Input::Payment {
+            w,
+            d,
+            cw,
+            cd,
+            c,
+            amount,
+        } => {
+            let mut wh = x.need(&k_ware(*w))?;
+            wh[0] += amount;
+            x.put(&k_ware(*w), &wh);
+            let mut dist = x.need(&k_dist(*w, *d))?;
+            dist[1] += amount;
+            x.put(&k_dist(*w, *d), &dist);
+            let mut cust = x.need(&k_cust(*cw, *cd, *c))?;
+            cust[0] -= amount;
+            cust[1] += amount;
+            cust[2] += 1;
+            x.put(&k_cust(*cw, *cd, *c), &cust);
+            x.put(
+                &k_hist(*w, term, seq),
+                &[*cw as i64, *cd as i64, *c as i64, *d as i64, *amount],
+            );
+        }
+        Input::OrderStatus { w, d, c } => {
+            let _cust = x.need(&k_cust(*w, *d, *c))?;
+            if let Some(last) = x.get(&k_last(*w, *d, *c))? {
+                let ord = x.need(&k_order(*w, *d, last[0]))?;
+                for n in 1..=ord[1] {
+                    x.need(&k_line(*w, *d, last[0], n))?;
+                }
+            }
+        }
+        Input::Delivery { w, d, carrier } => {
+            let (w, d) = (*w, *d);
+            let mut q = x.need(&k_deliv(w, d))?;
+            let o = q[0];
+            // Is there an undelivered order?
+            if x.get(&k_new(w, d, o))?.is_some() {
+                x.t.delete(&k_new(w, d, o));
+                let mut ord = x.need(&k_order(w, d, o))?;
+                ord[2] = *carrier;
+                x.put(&k_order(w, d, o), &ord);
+                let mut total = 0;
+                for n in 1..=ord[1] {
+                    let mut l = x.need(&k_line(w, d, o, n))?;
+                    total += l[3];
+                    l[4] = 1;
+                    x.put(&k_line(w, d, o, n), &l);
+                }
+                let c = ord[0] as u32;
+                let mut cust = x.need(&k_cust(w, d, c))?;
+                cust[0] += total;
+                cust[3] += 1;
+                x.put(&k_cust(w, d, c), &cust);
+                q[0] += 1;
+                x.put(&k_deliv(w, d), &q);
+            }
+        }
+        Input::StockLevel { w, d, threshold } => {
+            let dist = x.need(&k_dist(*w, *d))?;
+            let next = dist[0];
+            let mut items = BTreeSet::new();
+            for o in (next - 20).max(1)..next {
+                // An order whose New-Order is still committing may not be
+                // visible yet at this snapshot.
+                if let Some(ord) = x.get(&k_order(*w, *d, o))? {
+                    for n in 1..=ord[1] {
+                        items.insert(x.need(&k_line(*w, *d, o, n))?[0] as u32);
+                    }
+                }
+            }
+            let mut low = 0;
+            for i in items {
+                if x.need(&k_stock(*w, i))?[0] < *threshold {
+                    low += 1;
+                }
+            }
+            let _ = low;
+        }
+    }
+    let Ctx { c, t } = x;
+    let start_ts = t.start_ts;
+    let Some(primary) = t.primary().map(|p| p.to_vec()) else {
+        return Ok(None);
+    };
+    c.commit(t)?;
+    Ok(Some((primary, start_ts)))
+}
+
+// ---- load ----------------------------------------------------------------------
+
+fn commit_rows(cl: &mut ShardedClient, rows: Vec<(Vec<u8>, Vec<u8>)>) {
+    for attempt in 0.. {
+        let mut t = cl.begin().expect("timestamp");
+        for (k, v) in &rows {
+            t.put(k, v);
+        }
+        let primary = t.primary().unwrap().to_vec();
+        let start = t.start_ts;
+        match cl.commit(t) {
+            Ok(_) => return,
+            Err(e) => {
+                if let Ok(Some(_)) = cl.txn_outcome(&primary, start) {
+                    return;
+                }
+                assert!(attempt < 20, "load failed: {e}");
+                thread::sleep(Duration::from_millis(100));
+            }
+        }
+    }
+}
+
+fn load(map: &ShardMap, wl: &Workload) {
+    let mut jobs: Vec<Vec<(Vec<u8>, Vec<u8>)>> = Vec::new();
+    let mut batch = Vec::new();
+    let mut flush = |batch: &mut Vec<(Vec<u8>, Vec<u8>)>, force: bool| {
+        if batch.len() >= 1000 || (force && !batch.is_empty()) {
+            jobs.push(std::mem::take(batch));
+        }
+    };
+    let mut rng = StdRng::seed_from_u64(42);
+    for i in 1..=wl.items {
+        batch.push((k_item(i), enc(&[rng.gen_range(100..=10_000)])));
+        flush(&mut batch, false);
+    }
+    flush(&mut batch, true);
+    for w in 1..=wl.w {
+        batch.push((k_ware(w), enc(&[W_YTD0, rng.gen_range(0..=2000)])));
+        for d in 1..=DISTRICTS {
+            batch.push((k_dist(w, d), enc(&[1, D_YTD0, rng.gen_range(0..=2000)])));
+            batch.push((k_deliv(w, d), enc(&[1])));
+            for c in 1..=wl.customers {
+                batch.push((
+                    k_cust(w, d, c),
+                    enc(&[-1000, 1000, 1, 0, rng.gen_range(0..=5000)]),
+                ));
+                flush(&mut batch, false);
+            }
+        }
+        for i in 1..=wl.items {
+            batch.push((k_stock(w, i), enc(&[rng.gen_range(10..=100), 0, 0, 0])));
+            flush(&mut batch, false);
+        }
+        flush(&mut batch, true);
+    }
+    let jobs = Mutex::new(jobs);
+    thread::scope(|s| {
+        for _ in 0..8 {
+            s.spawn(|| {
+                let mut cl = ShardedClient::new(map.clone());
+                cl.timeout = Duration::from_secs(30);
+                loop {
+                    let Some(rows) = jobs.lock().unwrap().pop() else {
+                        return;
+                    };
+                    commit_rows(&mut cl, rows);
+                }
+            });
+        }
+    });
+}
+
+// ---- run -----------------------------------------------------------------------
+
+#[derive(Default)]
+struct TermStats {
+    committed: BTreeMap<Kind, u64>,
+    committed_in_window: BTreeMap<Kind, u64>,
+    conflicts: BTreeMap<Kind, u64>,
+    user_aborts: u64,
+    unknown: u64,
+    gave_up: u64,
+    corrupt: Vec<String>,
+    lat: BTreeMap<Kind, Histogram<u64>>,
+    /// New-Order commits per (w, d), for the consistency check.
+    new_orders: BTreeMap<(u32, u32), u64>,
+}
+
+fn hist() -> Histogram<u64> {
+    Histogram::new_with_bounds(1, 600_000_000, 3).unwrap()
+}
+
+#[allow(clippy::too_many_arguments)]
+fn terminal(
+    term: usize,
+    map: ShardMap,
+    wl: Arc<Workload>,
+    seed: u64,
+    stop: Arc<AtomicBool>,
+    window: Arc<Mutex<Option<(Instant, Instant)>>>,
+) -> TermStats {
+    let mut rng = StdRng::seed_from_u64(seed ^ (term as u64).wrapping_mul(0x9e37_79b9));
+    let mut cl = ShardedClient::new(map);
+    cl.timeout = Duration::from_secs(10);
+    let home = (term as u32 % wl.w) + 1;
+    let mut st = TermStats::default();
+    let mut deliv_d = rng.gen_range(0..DISTRICTS);
+    let mut seq = 0u64;
+    while !stop.load(Ordering::Relaxed) {
+        let (kind, input) = wl.input(&mut rng, home, &mut deliv_d);
+        let t0 = Instant::now();
+        let mut tries = 0;
+        loop {
+            seq += 1;
+            tries += 1;
+            match attempt(&mut cl, &input, term, seq) {
+                Ok(_) => {
+                    let us = t0.elapsed().as_micros() as u64;
+                    st.lat
+                        .entry(kind)
+                        .or_insert_with(hist)
+                        .record(us.max(1))
+                        .ok();
+                    *st.committed.entry(kind).or_default() += 1;
+                    if window
+                        .lock()
+                        .unwrap()
+                        .is_some_and(|(a, b)| t0 >= a && Instant::now() <= b)
+                    {
+                        *st.committed_in_window.entry(kind).or_default() += 1;
+                    }
+                    if let Input::NewOrder { w, d, .. } = &input {
+                        *st.new_orders.entry((*w, *d)).or_default() += 1;
+                    }
+                    break;
+                }
+                Err(Fail::Conflict) => {
+                    *st.conflicts.entry(kind).or_default() += 1;
+                    if tries > 200 {
+                        st.gave_up += 1;
+                        break;
+                    }
+                    thread::sleep(Duration::from_micros(
+                        rng.gen_range(0..(200 * tries.min(20))),
+                    ));
+                }
+                Err(Fail::UserAbort) => {
+                    st.user_aborts += 1;
+                    break;
+                }
+                Err(Fail::Client(e)) => {
+                    // The commit may or may not have happened. The
+                    // consistency check allows that many extra orders.
+                    st.unknown += 1;
+                    eprintln!("terminal {term}: {kind:?}: {e}");
+                    break;
+                }
+                Err(Fail::Corrupt(s)) => {
+                    st.corrupt.push(format!("{kind:?}: {s}"));
+                    break;
+                }
+            }
+        }
+    }
+    st
+}
+
+fn pct(h: &Histogram<u64>, p: f64) -> f64 {
+    h.value_at_quantile(p) as f64 / 1000.0
+}
+
+/// TPC-C consistency conditions (the subset that holds for this schema),
+/// read at one snapshot. Returns the violations.
+fn check(
+    map: &ShardMap,
+    wl: &Workload,
+    new_orders: &BTreeMap<(u32, u32), u64>,
+    unknown: u64,
+) -> (Vec<String>, serde_json::Value) {
+    let mut cl = ShardedClient::new(map.clone());
+    cl.timeout = Duration::from_secs(30);
+    let t = cl.begin().expect("timestamp");
+    let mut bad = Vec::new();
+    let get = |cl: &mut ShardedClient, k: &[u8]| -> Option<Vec<i64>> {
+        cl.txn_get(&t, k).expect("read").map(|v| dec(&v))
+    };
+    let mut orders_total = 0i64;
+    let mut delivered_total = 0i64;
+    for w in 1..=wl.w {
+        let wh = get(&mut cl, &k_ware(w)).expect("warehouse");
+        let mut dsum = 0;
+        for d in 1..=DISTRICTS {
+            let dist = get(&mut cl, &k_dist(w, d)).expect("district");
+            dsum += dist[1] - D_YTD0;
+            let next = dist[0];
+            let q = get(&mut cl, &k_deliv(w, d)).expect("deliv")[0];
+            orders_total += next - 1;
+            delivered_total += q - 1;
+            // Condition 2: the newest order is next - 1.
+            if next > 1 && get(&mut cl, &k_order(w, d, next - 1)).is_none() {
+                bad.push(format!("w{w} d{d}: order {} missing", next - 1));
+            }
+            if get(&mut cl, &k_order(w, d, next)).is_some() {
+                bad.push(format!("w{w} d{d}: order {next} exists past next_o_id"));
+            }
+            // Condition 3: New-Order rows are exactly the undelivered
+            // orders [q, next).
+            for o in (q - 3).max(1)..q {
+                if get(&mut cl, &k_new(w, d, o)).is_some() {
+                    bad.push(format!("w{w} d{d}: delivered order {o} still in new-order"));
+                }
+            }
+            for o in q..next {
+                if get(&mut cl, &k_new(w, d, o)).is_none() {
+                    bad.push(format!("w{w} d{d}: undelivered order {o} not in new-order"));
+                }
+            }
+            // Condition 4-ish: the last few orders have exactly ol_cnt lines.
+            for o in (next - 5).max(1)..next {
+                let ord = get(&mut cl, &k_order(w, d, o)).unwrap_or_default();
+                if ord.is_empty() {
+                    continue;
+                }
+                for n in 1..=ord[1] {
+                    match get(&mut cl, &k_line(w, d, o, n)) {
+                        None => bad.push(format!("w{w} d{d} o{o}: line {n} missing")),
+                        Some(l) if (o < q) != (l[4] == 1) => {
+                            bad.push(format!("w{w} d{d} o{o}: line {n} delivery flag {}", l[4]))
+                        }
+                        _ => {}
+                    }
+                }
+                if get(&mut cl, &k_line(w, d, o, ord[1] + 1)).is_some() {
+                    bad.push(format!("w{w} d{d} o{o}: extra line"));
+                }
+            }
+            // Acknowledged New-Orders all present (unknown outcomes may add).
+            let acked = *new_orders.get(&(w, d)).unwrap_or(&0) as i64;
+            if next - 1 < acked || next - 1 > acked + unknown as i64 {
+                bad.push(format!(
+                    "w{w} d{d}: {} orders stored, {acked} acknowledged, {unknown} unknown",
+                    next - 1
+                ));
+            }
+        }
+        // Condition 1: W_YTD = sum(D_YTD).
+        if wh[0] - W_YTD0 != dsum {
+            bad.push(format!(
+                "w{w}: warehouse ytd {} != district sum {dsum}",
+                wh[0] - W_YTD0
+            ));
+        }
+    }
+    (
+        bad,
+        serde_json::json!({ "orders": orders_total, "delivered": delivered_total }),
+    )
+}
+
+fn main() {
+    let args = Args::parse();
+    let rkv = std::env::current_exe()
+        .unwrap()
+        .parent()
+        .unwrap()
+        .join("rkv");
+    assert!(rkv.exists(), "build rkv first: {}", rkv.display());
+    let tmp;
+    let dir = match &args.dir {
+        Some(d) => d.clone(),
+        None => {
+            tmp = tempfile::tempdir().unwrap();
+            tmp.path().to_path_buf()
+        }
+    };
+    let load_before = loadavg();
+    let founders: Vec<String> = (1..=3.min(args.nodes))
+        .map(|i| format!("{i}={}", addr(args.base_port, i)))
+        .collect();
+    let mut procs: Vec<Proc> = Vec::new();
+    for i in 1..=3.min(args.nodes) {
+        procs.push(spawn(&rkv, &dir, i, &founders, false, args.no_sync));
+    }
+    let nodes: BTreeMap<u64, String> = (1..=3.min(args.nodes))
+        .map(|i| (i, addr(args.base_port, i)))
+        .collect();
+    let mut admin = Admin::new(ShardMap::single(nodes));
+    // Wait for shard 0's leader.
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while admin.leader(0).is_err() {
+        assert!(Instant::now() < deadline, "no leader for shard 0");
+        thread::sleep(Duration::from_millis(100));
+    }
+    // One shard per `per_shard` warehouses (items stay in shard 0).
+    let mut w = 1;
+    while w <= args.warehouses {
+        admin.split(format!("w{w:04}/").as_bytes()).expect("split");
+        w += args.per_shard;
+    }
+    for i in 4..=args.nodes {
+        let mut peers = founders.clone();
+        peers.push(format!("{i}={}", addr(args.base_port, i)));
+        procs.push(spawn(&rkv, &dir, i, &peers, true, args.no_sync));
+        admin.add_node(i, &addr(args.base_port, i));
+    }
+    thread::sleep(Duration::from_millis(500));
+    let moves = admin.rebalance().expect("rebalance");
+    let map = admin.map.clone();
+    eprintln!(
+        "{} nodes, {} shards, {} replica moves",
+        args.nodes,
+        map.shards.len(),
+        moves.len()
+    );
+
+    let wl = Arc::new(Workload {
+        w: args.warehouses,
+        customers: args.customers,
+        items: args.items,
+    });
+    let t = Instant::now();
+    load(&map, &wl);
+    let load_secs = t.elapsed().as_secs_f64();
+    eprintln!("loaded in {load_secs:.1} s");
+
+    let stop = Arc::new(AtomicBool::new(false));
+    let window = Arc::new(Mutex::new(None));
+    let handles: Vec<_> = (0..args.terminals)
+        .map(|term| {
+            let (map, wl, stop, window) = (map.clone(), wl.clone(), stop.clone(), window.clone());
+            let seed = args.seed;
+            thread::spawn(move || terminal(term, map, wl, seed, stop, window))
+        })
+        .collect();
+    thread::sleep(Duration::from_secs(args.warmup));
+    let w0 = Instant::now();
+    *window.lock().unwrap() = Some((w0, w0 + Duration::from_secs(args.duration)));
+    let load_during = {
+        thread::sleep(Duration::from_secs(args.duration / 2));
+        let l = loadavg();
+        thread::sleep(Duration::from_secs(args.duration - args.duration / 2));
+        l
+    };
+    stop.store(true, Ordering::Relaxed);
+    let mut all = TermStats::default();
+    for h in handles {
+        let s = h.join().unwrap();
+        for (k, v) in s.committed {
+            *all.committed.entry(k).or_default() += v;
+        }
+        for (k, v) in s.committed_in_window {
+            *all.committed_in_window.entry(k).or_default() += v;
+        }
+        for (k, v) in s.conflicts {
+            *all.conflicts.entry(k).or_default() += v;
+        }
+        for (k, v) in s.new_orders {
+            *all.new_orders.entry(k).or_default() += v;
+        }
+        for (k, h) in s.lat {
+            all.lat.entry(k).or_insert_with(hist).add(&h).unwrap();
+        }
+        all.user_aborts += s.user_aborts;
+        all.unknown += s.unknown;
+        all.gave_up += s.gave_up;
+        all.corrupt.extend(s.corrupt);
+    }
+    let (violations, totals) = check(&map, &wl, &all.new_orders, all.unknown);
+    let minutes = args.duration as f64 / 60.0;
+    let no = *all.committed_in_window.get(&Kind::NewOrder).unwrap_or(&0);
+    let tpmc = no as f64 / minutes;
+    let per_kind: serde_json::Value = KINDS
+        .iter()
+        .map(|k| {
+            let h = all.lat.get(k);
+            (
+                k.name().to_string(),
+                serde_json::json!({
+                    "committed_in_window": all.committed_in_window.get(k).unwrap_or(&0),
+                    "committed": all.committed.get(k).unwrap_or(&0),
+                    "conflict_retries": all.conflicts.get(k).unwrap_or(&0),
+                    "p50_ms": h.map(|h| pct(h, 0.5)),
+                    "p90_ms": h.map(|h| pct(h, 0.9)),
+                    "p99_ms": h.map(|h| pct(h, 0.99)),
+                }),
+            )
+        })
+        .collect::<serde_json::Map<_, _>>()
+        .into();
+    let ts = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_secs();
+    let rec = serde_json::json!({
+        "timestamp": ts,
+        "nodes": args.nodes,
+        "shards": map.shards.len(),
+        "replication": 3.min(args.nodes),
+        "warehouses": args.warehouses,
+        "terminals": args.terminals,
+        "customers_per_district": args.customers,
+        "items": args.items,
+        "fsync": !args.no_sync,
+        "warmup_secs": args.warmup,
+        "duration_secs": args.duration,
+        "load_secs": load_secs,
+        "tpmc_equivalent": tpmc,
+        "transactions_per_sec": all.committed_in_window.values().sum::<u64>() as f64 / args.duration as f64,
+        "per_kind": per_kind,
+        "new_order_user_rollbacks": all.user_aborts,
+        "unknown_outcomes": all.unknown,
+        "gave_up_after_retries": all.gave_up,
+        "workload_errors": all.corrupt,
+        "consistency_violations": violations,
+        "totals": totals,
+        "machine": {
+            "load_before": load_before,
+            "load_mid_run": load_during,
+            "load_after": loadavg(),
+            "os": std::env::consts::OS,
+            "arch": std::env::consts::ARCH,
+        },
+    });
+    fs::create_dir_all(&args.out).unwrap();
+    let path = args.out.join(format!("{ts}.json"));
+    fs::write(&path, serde_json::to_string_pretty(&rec).unwrap()).unwrap();
+    eprintln!("{}", serde_json::to_string_pretty(&rec).unwrap());
+    eprintln!("report: {}", path.display());
+    drop(procs);
+    let ok = violations.is_empty() && rec["workload_errors"].as_array().unwrap().is_empty();
+    if !ok {
+        eprintln!("CONSISTENCY VIOLATIONS");
+        std::process::exit(2);
+    }
+}
