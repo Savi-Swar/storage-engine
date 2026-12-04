@@ -599,18 +599,19 @@ fn the_trace_records_timestamps_replies_and_reads_across_a_restart() {
     let mut n2 = c.client_for(2);
     let after = tso(&mut n2);
     assert!(after > commit_ts);
-    // Let node 2, possibly a follower, apply that entry before stopping.
-    let deadline = Instant::now() + Duration::from_secs(10);
-    let max_applied = |c: &Cluster| {
-        c.handles
-            .values()
-            .map(|h| h.status.applied.load(Ordering::Relaxed))
-            .max()
-            .unwrap()
-    };
-    while c.handles[&2].status.applied.load(Ordering::Relaxed) < max_applied(&c) {
-        assert!(Instant::now() < deadline, "node 2 never caught up");
-        std::thread::sleep(Duration::from_millis(10));
+    // Wait until node 2, possibly a follower, has applied and traced that
+    // entry. Comparing applied counters raced: the leader can answer before
+    // it publishes its applied index, and the trace is flushed once per
+    // Raft ready batch, so poll the file itself.
+    let want = format!("-> ts={after}");
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while !read_trace(&c, 2).contains(&want) {
+        assert!(
+            Instant::now() < deadline,
+            "node 2 never traced {want}:\n{}",
+            read_trace(&c, 2)
+        );
+        std::thread::sleep(Duration::from_millis(20));
     }
     let ids: Vec<u64> = c.handles.keys().copied().collect();
     for id in ids {
