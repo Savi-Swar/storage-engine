@@ -17,6 +17,7 @@ pub mod ast;
 pub mod catalog;
 pub mod exec;
 pub mod lexer;
+pub mod online;
 pub mod parser;
 pub mod value;
 
@@ -35,6 +36,10 @@ pub struct Session<'db> {
     txn: Option<Txn<'db>>,
     /// Isolation for the transactions this session opens.
     pub serializable: bool,
+    /// Batch size and barrier timeout of online `CREATE INDEX`.
+    pub online: online::OnlineOptions,
+    /// What the last online `CREATE INDEX` did.
+    pub last_online: Option<online::OnlineReport>,
 }
 
 impl<'db> Session<'db> {
@@ -43,6 +48,8 @@ impl<'db> Session<'db> {
             db,
             txn: None,
             serializable: false,
+            online: online::OnlineOptions::default(),
+            last_online: None,
         }
     }
 
@@ -90,6 +97,19 @@ impl<'db> Session<'db> {
                 self.txn.take();
                 Ok(QueryResult::default())
             }
+            // Outside an explicit transaction an index is built online:
+            // other sessions keep writing and none of their rows is missed.
+            Stmt::CreateIndex {
+                name,
+                table,
+                columns,
+                unique,
+            } if self.txn.is_none() => {
+                let (r, report) =
+                    online::create_index(self.db, name, table, columns, *unique, &self.online)?;
+                self.last_online = Some(report);
+                Ok(r)
+            }
             _ => {
                 if let Some(txn) = self.txn.as_mut() {
                     // A failed statement leaves the transaction as it was.
@@ -124,6 +144,7 @@ pub fn run_in(txn: &mut Txn<'_>, s: &Stmt) -> Result<QueryResult> {
             unique,
         } => exec::create_index(txn, name, table, columns, *unique),
         Stmt::DropIndex { name } => exec::drop_index(txn, name),
+        Stmt::AddColumn { table, column } => exec::add_column(txn, table, column),
         Stmt::Insert {
             table,
             columns,

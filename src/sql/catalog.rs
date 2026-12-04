@@ -19,6 +19,10 @@ pub struct Column {
     pub name: String,
     pub ty: Type,
     pub nullable: bool,
+    /// Value for rows written before this column was added (`ALTER TABLE
+    /// ... ADD ... DEFAULT`), as a one-value tuple; `None` means NULL.
+    #[serde(default)]
+    pub default: Option<Vec<u8>>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -29,6 +33,22 @@ pub struct Table {
     /// Column positions forming the primary key, in key order.
     pub pk: Vec<usize>,
     pub indexes: Vec<String>,
+    /// Non-key value count of tuples in format 1 (no count of their own),
+    /// recorded by the first `ALTER TABLE`; `None` until then.
+    #[serde(default)]
+    pub v1_values: Option<usize>,
+}
+
+/// Lifecycle of an index built online (F1's states, minus delete-only:
+/// an index is only ever added here, and DROP INDEX is one transaction).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum IndexState {
+    /// Maintained by every write, not used by the planner, while existing
+    /// rows are backfilled.
+    WriteOnly,
+    /// Complete: maintained and used for reads.
+    #[default]
+    Public,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -39,6 +59,8 @@ pub struct Index {
     /// Column positions in the table, in key order.
     pub columns: Vec<usize>,
     pub unique: bool,
+    #[serde(default)]
+    pub state: IndexState,
 }
 
 impl Table {
@@ -46,6 +68,14 @@ impl Table {
         self.columns
             .iter()
             .position(|c| c.name.eq_ignore_ascii_case(name))
+    }
+
+    /// Value of column `i` in a row written before it existed.
+    pub fn default_of(&self, i: usize) -> Result<Value> {
+        match &self.columns[i].default {
+            None => Ok(Value::Null),
+            Some(b) => Ok(super::value::decode_tuple(b, &[self.columns[i].ty])?.remove(0)),
+        }
     }
 
     pub fn types(&self) -> Vec<Type> {

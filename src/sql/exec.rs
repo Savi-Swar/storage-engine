@@ -8,7 +8,7 @@
 use super::ast::*;
 use super::catalog::{self, Index, Table};
 use super::value::{
-    compare, decode_key, decode_tuple, encode_key, encode_tuple, total_cmp, Type, Value,
+    compare, decode_key, decode_tuple_prefix, encode_key, encode_tuple, total_cmp, Type, Value,
 };
 use crate::error::{Error, Result};
 use crate::txn::{Txn, TxnIter};
@@ -298,7 +298,7 @@ fn scalar(name: &str, args: &[Value]) -> Result<Value> {
 
 // ---- rows on disk -------------------------------------------------------------
 
-fn decode_row(table: &Table, key: &[u8], value: &[u8]) -> Result<Row> {
+pub(crate) fn decode_row(table: &Table, key: &[u8], value: &[u8]) -> Result<Row> {
     let prefix = table.key_prefix().len();
     let mut pos = prefix;
     let mut row = vec![Value::Null; table.columns.len()];
@@ -307,9 +307,16 @@ fn decode_row(table: &Table, key: &[u8], value: &[u8]) -> Result<Row> {
     }
     let non_pk = table.non_pk();
     let types: Vec<Type> = non_pk.iter().map(|&i| table.columns[i].ty).collect();
-    let vals = decode_tuple(value, &types)?;
-    for (i, v) in non_pk.into_iter().zip(vals) {
+    // Rows written before `ALTER TABLE ... ADD COLUMN` hold fewer values;
+    // the added columns read as their defaults.
+    let v1 = table.v1_values.unwrap_or(types.len());
+    let vals = decode_tuple_prefix(value, &types, v1)?;
+    let got = vals.len();
+    for (&i, v) in non_pk.iter().zip(vals) {
         row[i] = v;
+    }
+    for &i in &non_pk[got..] {
+        row[i] = table.default_of(i)?;
     }
     Ok(row)
 }
@@ -503,7 +510,12 @@ fn plan_access(table: &Table, indexes: &[Index], bounds: &[ColBounds]) -> Access
     } else {
         None
     };
-    for ix in indexes {
+    // A write-only index (online build in progress) is maintained by DML
+    // but not yet complete, so reads must not use it.
+    for ix in indexes
+        .iter()
+        .filter(|ix| ix.state == catalog::IndexState::Public)
+    {
         let (s, e, score, _) = key_range(ix.key_prefix(), &ix.columns, bounds);
         if score > 0 && best.as_ref().is_none_or(|(b, _)| score > *b) {
             best = Some((score, Access::IndexRange(ix.clone(), s, e)));
@@ -1211,6 +1223,7 @@ pub fn create_table(
             name: d.name.clone(),
             ty: d.ty,
             nullable: !(d.not_null || in_pk),
+            default: column_default(d)?,
         });
     }
     let mut pk_pos = Vec::new();
@@ -1230,6 +1243,7 @@ pub fn create_table(
         columns,
         pk: pk_pos,
         indexes: Vec::new(),
+        v1_values: None,
     };
     catalog::put_table(txn, &t)?;
     Ok(QueryResult::default())
@@ -1262,13 +1276,16 @@ pub fn drop_table(txn: &mut Txn<'_>, name: &str) -> Result<QueryResult> {
     })
 }
 
-pub fn create_index(
+/// Validate and register a new index on `table` in state `state`; the
+/// caller fills it. Returns the table (with the index listed) and the index.
+pub(crate) fn register_index(
     txn: &mut Txn<'_>,
     name: &str,
     table: &str,
     columns: &[String],
     unique: bool,
-) -> Result<QueryResult> {
+    state: catalog::IndexState,
+) -> Result<(Table, Index)> {
     if catalog::index_exists(txn, name)? {
         return Err(invalid(format!("index {name} already exists")));
     }
@@ -1286,7 +1303,33 @@ pub fn create_index(
         table: t.name.clone(),
         columns: cols,
         unique,
+        state,
     };
+    catalog::put_index(txn, &ix)?;
+    t.indexes.push(ix.name.clone());
+    catalog::put_table(txn, &t)?;
+    Ok((t, ix))
+}
+
+/// Blocking `CREATE INDEX` inside one transaction: register the index as
+/// public and fill it from this transaction's snapshot. Used inside an
+/// explicit `BEGIN`; a standalone statement uses the online build in
+/// `sql::online`, which does not miss rows committed concurrently.
+pub fn create_index(
+    txn: &mut Txn<'_>,
+    name: &str,
+    table: &str,
+    columns: &[String],
+    unique: bool,
+) -> Result<QueryResult> {
+    let (t, ix) = register_index(
+        txn,
+        name,
+        table,
+        columns,
+        unique,
+        catalog::IndexState::Public,
+    )?;
     // Build from the existing rows.
     let mut scan = TableScan::new(t.clone(), Access::Full);
     let mut n = 0;
@@ -1310,13 +1353,57 @@ pub fn create_index(
         txn.put(&k, b"");
         n += 1;
     }
-    catalog::put_index(txn, &ix)?;
-    t.indexes.push(ix.name.clone());
-    catalog::put_table(txn, &t)?;
     Ok(QueryResult {
         affected: n,
         ..Default::default()
     })
+}
+
+/// Evaluate a column's `DEFAULT` to its stored form (a one-value tuple),
+/// or `None` for no default / `DEFAULT NULL`.
+fn column_default(d: &ColumnDef) -> Result<Option<Vec<u8>>> {
+    let Some(e) = &d.default else { return Ok(None) };
+    let v = eval(e, &[])
+        .map_err(|_| invalid(format!("DEFAULT for {} must be a constant", d.name)))?
+        .coerce(d.ty)?;
+    Ok(if v.is_null() {
+        None
+    } else {
+        Some(encode_tuple(&[v]))
+    })
+}
+
+/// `ALTER TABLE t ADD COLUMN`: a catalog change only. Rows already stored
+/// hold fewer values and read the default (`decode_row`), so the statement
+/// takes the same time on an empty table and a billion-row one.
+pub fn add_column(txn: &mut Txn<'_>, table: &str, d: &ColumnDef) -> Result<QueryResult> {
+    let mut t = catalog::get_table(txn, table)?;
+    if d.primary_key {
+        return Err(invalid("cannot add a primary key column".to_string()));
+    }
+    if t.column(&d.name).is_some() {
+        return Err(invalid(format!("duplicate column {}", d.name)));
+    }
+    let default = column_default(d)?;
+    if d.not_null && default.is_none() {
+        return Err(invalid(format!(
+            "NOT NULL column {} needs a non-NULL DEFAULT",
+            d.name
+        )));
+    }
+    // Format-1 tuples carry no value count; pin the count they were
+    // written with before the first column is added.
+    if t.v1_values.is_none() {
+        t.v1_values = Some(t.non_pk().len());
+    }
+    t.columns.push(catalog::Column {
+        name: d.name.clone(),
+        ty: d.ty,
+        nullable: !d.not_null,
+        default,
+    });
+    catalog::put_table(txn, &t)?;
+    Ok(QueryResult::default())
 }
 
 pub fn drop_index(txn: &mut Txn<'_>, name: &str) -> Result<QueryResult> {
@@ -1343,7 +1430,7 @@ fn check_row(t: &Table, row: &mut [Value]) -> Result<()> {
     Ok(())
 }
 
-fn unique_violation(
+pub(crate) fn unique_violation(
     txn: &mut Txn<'_>,
     t: &Table,
     ix: &Index,
@@ -1424,7 +1511,9 @@ pub fn insert(
                 positions.len()
             )));
         }
-        let mut row = vec![Value::Null; t.columns.len()];
+        let mut row = (0..t.columns.len())
+            .map(|i| t.default_of(i))
+            .collect::<Result<Vec<_>>>()?;
         for (p, e) in positions.iter().zip(r) {
             row[*p] = eval(e, &[])?;
         }
@@ -1550,6 +1639,7 @@ mod tests {
             name: n.into(),
             ty,
             nullable: true,
+            default: None,
         };
         let t = Table {
             id: 7,
@@ -1561,6 +1651,7 @@ mod tests {
             ],
             pk: vec![0, 1],
             indexes: vec!["t_c".into()],
+            v1_values: None,
         };
         let ix = Index {
             id: 8,
@@ -1568,6 +1659,7 @@ mod tests {
             table: "t".into(),
             columns: vec![2],
             unique: false,
+            state: catalog::IndexState::Public,
         };
         (t, vec![ix])
     }

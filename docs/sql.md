@@ -12,9 +12,10 @@ Status: row path implemented, December 2026 (`src/sql/`, `tests/sql.rs`,
   or position, `UNIQUE` indexes, `DROP INDEX`, `SHOW TABLES`, and
   `BEGIN`/`COMMIT`/`ROLLBACK` over the engine's optimistic transactions
   (`Session::serializable` switches SI to serializable).
-- No `HAVING`, subqueries, outer joins, `ALTER TABLE`, or views. Tuples
-  carry a format byte, not a per-table schema version, so online schema
-  change is still to do.
+- No `HAVING`, subqueries, outer joins, or views. Of `ALTER TABLE`,
+  only `ADD [COLUMN]` (see Online schema change below).
+- Column `DEFAULT <constant>`; an `INSERT` that omits a column stores its
+  default.
 - Planner: per-column constraints from the `WHERE` conjunction decide
   the access path (point, primary-key prefix or range, secondary-index
   prefix or range, full scan). The full predicate is always re-applied
@@ -40,6 +41,63 @@ unique and secondary index maintenance through updates that move the
 primary key, transactions (isolation, lost-update conflict, write skew
 allowed under SI and rejected under serializable), reopen, composite keys,
 and a 1,500-step randomized differential test against an in-memory model.
+
+## Online schema change
+
+Code: `exec::add_column`, `src/sql/online.rs`; tests: `tests/sql_schema.rs`.
+
+**`ALTER TABLE t ADD [COLUMN] c TYPE [NOT NULL] [DEFAULT k]`** changes
+the catalog only. Row values are tuples `2 | count | null bitmap |
+values`; a row written before the column existed holds fewer values and
+reads the default for the rest, so the statement costs the same on any
+table size and needs no backfill. Rows written by the first version of
+the encoding (format byte 1, no count) decode with the value count the
+table had at its first `ALTER` (`Table::v1_values`). `NOT NULL` needs a
+non-NULL default. A transaction that began before the `ALTER` and writes
+afterwards stores the shorter tuple, which reads the default: as if it
+had committed first.
+
+**`CREATE [UNIQUE] INDEX`** outside an explicit transaction is built
+online while other sessions read and write the table:
+
+1. Register the index **write-only** in its own transaction (commit
+   sequence `S`). Every later statement maintains it; the planner skips
+   it.
+2. **Barrier**: wait until no snapshot older than `S` is live
+   (`Db::oldest_snapshot`). Transactions that began before step 1 do not
+   know the index; once they finish, every writer maintains it. (The
+   snapshot registry reads the visible sequence under its own lock, so a
+   transaction cannot slip under the barrier between reading a sequence
+   and registering it.)
+3. **Backfill** in batches (default 1,000 rows), each its own
+   transaction: read the next rows at the batch's snapshot, put their
+   entries. A concurrent `UPDATE`/`DELETE` of one of those rows deletes
+   the old entry, the backfill puts the same key, and snapshot isolation's
+   write-write check aborts whichever commits second; the retry reads the
+   new row. Rows inserted after the batch's snapshot are indexed by their
+   writers.
+4. **Publish**: flip the index to public. For a unique index this
+   transaction is serializable and first scans the whole index for
+   duplicate column values, so a duplicate committed by a concurrent
+   session during the build either appears in the scan or conflicts the
+   publish.
+
+A failure (a duplicate, or the barrier timing out after
+`OnlineOptions::barrier_timeout`, default 60 s) drops the half-built
+index. `online::verify_index` checks that an index holds exactly one
+entry per row, none missing and none stale; the tests run it after a
+build under four concurrent writers doing inserts, updates that move the
+indexed value, and deletes. Removing the barrier makes
+`online_build_waits_for_transactions_older_than_the_index` fail.
+
+Limits: inside `BEGIN ... COMMIT` `CREATE INDEX` is the blocking build in
+the caller's transaction; under snapshot isolation it can miss rows
+another session commits while it runs (serializable mode aborts it
+instead). Uniqueness of a published index is checked per statement, so,
+as before, two concurrent SI transactions can insert the same unique
+value (serializable rejects that). There is no `DROP COLUMN`, type change
+or rename; this is one node, and a replicated catalog would need the
+same states driven through the Raft log.
 
 ## Scope
 

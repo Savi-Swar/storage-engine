@@ -21,6 +21,12 @@ pub enum Stmt {
     DropIndex {
         name: String,
     },
+    /// `ALTER TABLE t ADD [COLUMN] def`: catalog-only, existing rows read
+    /// the default.
+    AddColumn {
+        table: String,
+        column: ColumnDef,
+    },
     Insert {
         table: String,
         columns: Option<Vec<String>>,
@@ -48,6 +54,8 @@ pub struct ColumnDef {
     pub ty: Type,
     pub not_null: bool,
     pub primary_key: bool,
+    /// `DEFAULT <constant expression>`.
+    pub default: Option<Expr>,
 }
 
 #[derive(Clone, Debug, PartialEq)]

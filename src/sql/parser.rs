@@ -130,6 +130,14 @@ impl Parser {
                 unique,
             });
         }
+        if self.eat_kw("ALTER") {
+            self.expect_kw("TABLE")?;
+            let table = self.ident()?;
+            self.expect_kw("ADD")?;
+            self.eat_kw("COLUMN");
+            let column = self.column_def()?;
+            return Ok(Stmt::AddColumn { table, column });
+        }
         if self.eat_kw("DROP") {
             if self.eat_kw("TABLE") {
                 return Ok(Stmt::DropTable {
@@ -213,6 +221,41 @@ impl Parser {
         Err(self.err("expected a statement"))
     }
 
+    /// `name TYPE [(n)] [NOT NULL | NULL | PRIMARY KEY | DEFAULT expr]...`
+    fn column_def(&mut self) -> Result<ColumnDef> {
+        let cname = self.ident()?;
+        let tname = self.ident()?;
+        let ty = Type::parse(&tname)
+            .ok_or_else(|| Error::InvalidArgument(format!("unknown type {tname}")))?;
+        // VARCHAR(n) and friends: accept and ignore the length.
+        if self.eat_sym("(") {
+            self.next();
+            self.expect_sym(")")?;
+        }
+        let mut def = ColumnDef {
+            name: cname,
+            ty,
+            not_null: false,
+            primary_key: false,
+            default: None,
+        };
+        loop {
+            if self.eat_kw("NOT") {
+                self.expect_kw("NULL")?;
+                def.not_null = true;
+            } else if self.eat_kw("PRIMARY") {
+                self.expect_kw("KEY")?;
+                def.primary_key = true;
+            } else if self.eat_kw("DEFAULT") {
+                def.default = Some(self.unary()?);
+            } else if self.eat_kw("NULL") {
+            } else {
+                break;
+            }
+        }
+        Ok(def)
+    }
+
     fn create_table(&mut self) -> Result<Stmt> {
         let name = self.ident()?;
         self.expect_sym("(")?;
@@ -223,33 +266,7 @@ impl Parser {
                 self.expect_kw("KEY")?;
                 pk = self.ident_list()?;
             } else {
-                let cname = self.ident()?;
-                let tname = self.ident()?;
-                let ty = Type::parse(&tname)
-                    .ok_or_else(|| Error::InvalidArgument(format!("unknown type {tname}")))?;
-                // VARCHAR(n) and friends: accept and ignore the length.
-                if self.eat_sym("(") {
-                    self.next();
-                    self.expect_sym(")")?;
-                }
-                let mut def = ColumnDef {
-                    name: cname,
-                    ty,
-                    not_null: false,
-                    primary_key: false,
-                };
-                loop {
-                    if self.eat_kw("NOT") {
-                        self.expect_kw("NULL")?;
-                        def.not_null = true;
-                    } else if self.eat_kw("PRIMARY") {
-                        self.expect_kw("KEY")?;
-                        def.primary_key = true;
-                    } else if self.eat_kw("NULL") {
-                    } else {
-                        break;
-                    }
-                }
+                let def = self.column_def()?;
                 columns.push(def);
             }
             if !self.eat_sym(",") {

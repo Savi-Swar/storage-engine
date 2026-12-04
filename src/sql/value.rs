@@ -295,9 +295,12 @@ pub fn decode_key(buf: &[u8], pos: &mut usize, ty: Type) -> Result<Value> {
 
 // ---- tuple encoding -----------------------------------------------------
 
-/// Row values: `version u8 | null bitmap | per non-null column: varint len | bytes`.
+/// Row values: `2 u8 | varint count | null bitmap | per non-null value:
+/// varint len | bytes`. Format 1 (written before `ALTER TABLE` existed)
+/// has no count; its count is the table's column count at the time.
 pub fn encode_tuple(values: &[Value]) -> Vec<u8> {
-    let mut out = vec![1u8];
+    let mut out = vec![2u8];
+    put_varint(&mut out, values.len() as u64);
     let nbytes = values.len().div_ceil(8);
     let bitmap_at = out.len();
     out.resize(bitmap_at + nbytes, 0);
@@ -320,14 +323,27 @@ pub fn encode_tuple(values: &[Value]) -> Vec<u8> {
     out
 }
 
-pub fn decode_tuple(buf: &[u8], types: &[Type]) -> Result<Vec<Value>> {
+/// Decode a tuple written for (a prefix of) `types`. Returns the values
+/// it holds; a tuple written before columns were added holds fewer than
+/// `types.len()` and the caller fills in the rest. `v1_len` is the value
+/// count of format-1 tuples (no count of their own).
+pub fn decode_tuple_prefix(buf: &[u8], types: &[Type], v1_len: usize) -> Result<Vec<Value>> {
     let bad = || Error::Corruption("bad tuple encoding".into());
-    if buf.first() != Some(&1) {
+    let (n, mut pos) = match buf.first() {
+        Some(1) => (v1_len, 1),
+        Some(2) => {
+            let mut pos = 1;
+            (get_varint(buf, &mut pos).ok_or_else(bad)? as usize, pos)
+        }
+        _ => return Err(bad()),
+    };
+    if n > types.len() {
         return Err(bad());
     }
-    let nbytes = types.len().div_ceil(8);
-    let bitmap = buf.get(1..1 + nbytes).ok_or_else(bad)?;
-    let mut pos = 1 + nbytes;
+    let types = &types[..n];
+    let nbytes = n.div_ceil(8);
+    let bitmap = buf.get(pos..pos + nbytes).ok_or_else(bad)?;
+    pos += nbytes;
     let mut out = Vec::with_capacity(types.len());
     for (i, ty) in types.iter().enumerate() {
         if bitmap[i / 8] & (1 << (i % 8)) != 0 {
@@ -349,6 +365,17 @@ pub fn decode_tuple(buf: &[u8], types: &[Type]) -> Result<Vec<Value>> {
         });
     }
     Ok(out)
+}
+
+/// Decode a tuple holding exactly `types` (format 1 or 2).
+pub fn decode_tuple(buf: &[u8], types: &[Type]) -> Result<Vec<Value>> {
+    let v = decode_tuple_prefix(buf, types, types.len())?;
+    if v.len() != types.len() {
+        return Err(Error::Corruption(
+            "tuple has fewer values than expected".into(),
+        ));
+    }
+    Ok(v)
 }
 
 #[cfg(test)]
@@ -435,5 +462,27 @@ mod tests {
             Value::Text("nine".into()),
         ];
         assert_eq!(decode_tuple(&encode_tuple(&vals), &types).unwrap(), vals);
+    }
+
+    #[test]
+    fn older_tuples_decode_after_columns_are_added() {
+        // Format 1, two values (Int 7, NULL): no count byte.
+        let mut v1 = vec![1u8, 0b10];
+        put_varint(&mut v1, 8);
+        v1.extend_from_slice(&7i64.to_le_bytes());
+        let three = [Type::Int, Type::Text, Type::Bool];
+        assert_eq!(
+            decode_tuple_prefix(&v1, &three, 2).unwrap(),
+            vec![Value::Int(7), Value::Null]
+        );
+        // Format 2 written for two columns, read with three.
+        let v2 = encode_tuple(&[Value::Int(7), Value::Text("a".into())]);
+        assert_eq!(
+            decode_tuple_prefix(&v2, &three, 0).unwrap(),
+            vec![Value::Int(7), Value::Text("a".into())]
+        );
+        assert!(decode_tuple(&v2, &three).is_err());
+        // More values than the schema has columns is corruption.
+        assert!(decode_tuple_prefix(&v2, &three[..1], 0).is_err());
     }
 }
