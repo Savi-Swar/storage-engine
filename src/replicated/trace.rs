@@ -12,9 +12,12 @@
 //!
 //! The ring is a run of segment files `trace.<seq>` in the replica's
 //! directory. Writing moves to a new segment when the current one holds a
-//! quarter of the budget, and the oldest segments beyond four are deleted.
-//! A restarted process starts a new segment instead of truncating one, so
-//! the last lines of a killed incarnation survive. Lines are flushed once
+//! quarter of the budget, and the oldest segments are deleted while the
+//! files together exceed the budget. A restarted process starts a new
+//! segment instead of truncating one, so the last lines of a killed
+//! incarnation survive, and pruning by size (not by count) means frequent
+//! restarts do not evict history: a node killed 19 times in a 10-minute
+//! chunk keeps all 20 incarnations while they fit. Lines are flushed once
 //! per Raft ready batch: a `kill -9` loses at most that batch.
 
 use std::fmt;
@@ -26,10 +29,12 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use super::command::{Op, ResponseBody};
 use super::txn::{KeyStatus, Outcome, Read, TxnOp, TxnReply};
 
+/// The current segment rotates at budget / SEGMENTS bytes.
 const SEGMENTS: u64 = 4;
 
 pub struct Trace {
     dir: PathBuf,
+    max_bytes: u64,
     seg_bytes: u64,
     seq: u64,
     written: u64,
@@ -44,6 +49,7 @@ impl Trace {
         let out = BufWriter::new(File::create(dir.join(format!("trace.{seq}")))?);
         let mut t = Trace {
             dir: dir.to_path_buf(),
+            max_bytes: max_bytes.max(4096),
             seg_bytes: (max_bytes / SEGMENTS).max(4096),
             seq,
             written: 0,
@@ -80,11 +86,23 @@ impl Trace {
         self.prune()
     }
 
+    /// Delete the oldest segments while all of them together exceed the
+    /// budget; the current segment is never deleted.
     fn prune(&mut self) -> io::Result<()> {
-        for s in segments(&self.dir)? {
-            if s + SEGMENTS <= self.seq {
-                let _ = fs::remove_file(self.dir.join(format!("trace.{s}")));
+        let sized: Vec<(u64, u64)> = segments(&self.dir)?
+            .into_iter()
+            .map(|s| {
+                let len = fs::metadata(self.dir.join(format!("trace.{s}"))).map_or(0, |m| m.len());
+                (s, len)
+            })
+            .collect();
+        let mut total: u64 = sized.iter().map(|(_, l)| l).sum();
+        for (s, len) in sized {
+            if total <= self.max_bytes || s == self.seq {
+                break;
             }
+            let _ = fs::remove_file(self.dir.join(format!("trace.{s}")));
+            total -= len;
         }
         Ok(())
     }
@@ -217,7 +235,7 @@ mod tests {
         }
         t.flush();
         let segs = segments(d.path()).unwrap();
-        assert!(segs.len() as u64 <= SEGMENTS, "{segs:?}");
+        assert!(segs.len() as u64 <= SEGMENTS + 1, "{segs:?}");
         let all = read_all(d.path());
         assert!(all.contains("event 04999"));
         assert!(!all.contains("event 00000"), "oldest lines kept");
@@ -237,6 +255,41 @@ mod tests {
         let all = read_all(d.path());
         assert!(all.contains("before the kill") && all.contains("after the restart"));
         assert!(all.find("before").unwrap() < all.find("after").unwrap());
+    }
+
+    /// The Dec 4 chunk restarted one node 19 times in 600 s. Every
+    /// incarnation's lines must survive while the ring is under budget
+    /// (counting files instead of bytes kept only the last four).
+    #[test]
+    fn nineteen_restarts_keep_every_incarnation_within_budget() {
+        let d = tempfile::tempdir().unwrap();
+        for life in 0..20 {
+            let mut t = Trace::open(d.path(), 128 << 20).unwrap();
+            for i in 0..50 {
+                t.line(format_args!("life {life:02} line {i}"));
+            }
+            t.flush();
+        }
+        let all = read_all(d.path());
+        for life in 0..20 {
+            assert!(
+                all.contains(&format!("life {life:02} line 49")),
+                "lost life {life}"
+            );
+        }
+        // Over budget, the oldest go first and the total stays bounded.
+        let d = tempfile::tempdir().unwrap();
+        for life in 0..20 {
+            let mut t = Trace::open(d.path(), 8192).unwrap();
+            for i in 0..200 {
+                t.line(format_args!("life {life:02} line {i:03}"));
+            }
+            t.flush();
+        }
+        let all = read_all(d.path());
+        assert!(all.contains("life 19 line 199"));
+        assert!(!all.contains("life 00 "), "oldest life kept over budget");
+        assert!(all.len() <= 8192 + 4096 + 100, "{} bytes", all.len());
     }
 
     #[test]
