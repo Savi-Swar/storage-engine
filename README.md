@@ -39,6 +39,9 @@ replicated, sharded, transactional database. Full design in
 
 ## Results
 
+Results page, generated from the committed JSON by `scripts/build_site.py`:
+**https://saviturswarup.com/storage-engine/**
+
 YCSB core workloads A to F, this engine versus RocksDB, same binary, same
 key generator, same threads. Produced by `scripts/bench.sh` from
 `results/<date>/ycsb.jsonl`; the table between the markers is generated,

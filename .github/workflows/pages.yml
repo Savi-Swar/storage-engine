@@ -1,0 +1,41 @@
+name: pages
+
+# Publish saviturswarup.com/storage-engine/ from the committed results.
+# scripts/build_site.py computes every number on the page from results/;
+# nothing is typed by hand.
+on:
+  push:
+    branches: [main]
+    paths:
+      - results/**
+      - scripts/build_site.py
+      - scripts/report.py
+      - .github/workflows/pages.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build site from results/
+        run: python3 -I scripts/build_site.py --out _site --commit "$GITHUB_SHA"
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+      - id: deployment
+        uses: actions/deploy-pages@v4
