@@ -822,7 +822,9 @@ impl Op for HashJoin {
                 let k = if v.is_null() {
                     Value::Null
                 } else {
-                    v.clone().coerce(self.inner_types[*c]).unwrap_or(Value::Null)
+                    v.clone()
+                        .coerce(self.inner_types[*c])
+                        .unwrap_or(Value::Null)
                 };
                 if k.is_null() {
                     null_key = true;
@@ -836,9 +838,11 @@ impl Op for HashJoin {
                     let mut combined = outer.clone();
                     combined.resize(self.outer_width, Value::Null);
                     for inner in bucket {
-                        let eq_ok = self.eq.iter().zip(&probe).all(|((c, _), v)| {
-                            compare(v, &inner[*c]) == Some(Ordering::Equal)
-                        });
+                        let eq_ok = self
+                            .eq
+                            .iter()
+                            .zip(&probe)
+                            .all(|((c, _), v)| compare(v, &inner[*c]) == Some(Ordering::Equal));
                         if !eq_ok {
                             continue;
                         }

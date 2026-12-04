@@ -506,12 +506,23 @@ fn outer_and_hash_joins() {
     // LEFT JOIN probing the inner primary key (index nested loop); ed's
     // NULL dept matches nothing and is padded.
     assert_eq!(
-        q(&mut s, "SELECT e.name, d.title FROM emp e LEFT JOIN dept d ON d.id = e.dept ORDER BY e.name"),
+        q(
+            &mut s,
+            "SELECT e.name, d.title FROM emp e LEFT JOIN dept d ON d.id = e.dept ORDER BY e.name"
+        ),
         ["ada|eng", "bob|eng", "cy|ops", "di|ops", "ed|NULL", "flo|eng"]
     );
     // emp.dept has no index yet: hash join. 'empty' has no employees.
-    let by_dept = "SELECT d.title, e.name FROM dept d LEFT OUTER JOIN emp e ON e.dept = d.id ORDER BY 1, 2";
-    let want = ["empty|NULL", "eng|ada", "eng|bob", "eng|flo", "ops|cy", "ops|di"];
+    let by_dept =
+        "SELECT d.title, e.name FROM dept d LEFT OUTER JOIN emp e ON e.dept = d.id ORDER BY 1, 2";
+    let want = [
+        "empty|NULL",
+        "eng|ada",
+        "eng|bob",
+        "eng|flo",
+        "ops|cy",
+        "ops|di",
+    ];
     assert_eq!(q(&mut s, by_dept), want);
     // An ON residual keeps the left row (padded); WHERE filters after.
     assert_eq!(
@@ -519,12 +530,18 @@ fn outer_and_hash_joins() {
         ["empty|NULL", "eng|ada", "eng|flo", "ops|NULL"]
     );
     assert_eq!(
-        q(&mut s, "SELECT d.title FROM dept d LEFT JOIN emp e ON e.dept = d.id WHERE e.name IS NULL"),
+        q(
+            &mut s,
+            "SELECT d.title FROM dept d LEFT JOIN emp e ON e.dept = d.id WHERE e.name IS NULL"
+        ),
         ["empty"]
     );
     // Hash join on a computed float key.
     assert_eq!(
-        q(&mut s, "SELECT a.name, b.name FROM emp a JOIN emp b ON b.salary = a.salary + 10"),
+        q(
+            &mut s,
+            "SELECT a.name, b.name FROM emp a JOIN emp b ON b.salary = a.salary + 10"
+        ),
         ["cy|bob"]
     );
     // The same LEFT JOIN through a secondary index gives the same rows.
@@ -532,7 +549,10 @@ fn outer_and_hash_joins() {
     assert_eq!(q(&mut s, by_dept), want);
     // No equality in ON: the inner table is read once, each row checked.
     assert_eq!(
-        q(&mut s, "SELECT d.title, e.name FROM dept d LEFT JOIN emp e ON e.salary > 115 ORDER BY 1"),
+        q(
+            &mut s,
+            "SELECT d.title, e.name FROM dept d LEFT JOIN emp e ON e.salary > 115 ORDER BY 1"
+        ),
         ["empty|ada", "eng|ada", "ops|ada"]
     );
     // LEFT then INNER in one statement.
@@ -540,7 +560,9 @@ fn outer_and_hash_joins() {
         q(&mut s, "SELECT e.name, d.title, m.name FROM emp e LEFT JOIN dept d ON d.id = e.dept JOIN emp m ON m.id = e.id + 1 ORDER BY 1"),
         ["ada|eng|bob", "bob|eng|cy", "cy|ops|di", "di|ops|ed", "ed|NULL|flo"]
     );
-    assert!(s.query("SELECT * FROM emp LEFT dept ON dept.id = emp.dept").is_err());
+    assert!(s
+        .query("SELECT * FROM emp LEFT dept ON dept.id = emp.dept")
+        .is_err());
 }
 
 type JoinRow = (i64, Option<i64>, Option<i64>);
