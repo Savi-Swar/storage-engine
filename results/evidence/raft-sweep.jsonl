@@ -1,0 +1,1 @@
+{"seeds_3_nodes": 2000, "seeds_5_nodes": 500, "steps": 2000, "secs": 100.5, "violations": 0, "partitions": 10555, "crashes": 8983, "drops": 1957305, "dups": 686977, "delays": 1141609, "elections": 10530, "ops_ok": 706940, "ops_timeout": 78997, "ops_ok_after_heal": 108464, "loadavg_before": "6.12 5.70 3.73", "loadavg_after": "4.24 5.17 3.74"}

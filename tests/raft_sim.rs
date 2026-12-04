@@ -717,10 +717,80 @@ fn five_nodes_many_seeds() {
 #[test]
 #[ignore = "long: cargo test --release --test raft_sim -- --ignored"]
 fn thousands_of_seeds() {
+    let before = loadavg();
+    let t = std::time::Instant::now();
+    let mut total = Stats::default();
     for seed in 1000..3000 {
-        run_seed(seed, 3, 2000);
+        total.add(&run_seed(seed, 3, 2000));
     }
     for seed in 5000..5500 {
-        run_seed(seed, 5, 2000);
+        total.add(&run_seed(seed, 5, 2000));
     }
+    let secs = t.elapsed().as_secs_f64();
+    eprintln!("2,500 seeds in {secs:.0} s: {total:?}");
+    assert!(
+        total.partitions > 0 && total.crashes > 0,
+        "nemesis never fired: {total:?}"
+    );
+    assert!(total.ops_ok > 0, "no client operation completed: {total:?}");
+    // With LSM_EVIDENCE_DIR set, the run is recorded for the README.
+    record_evidence(
+        "raft-sweep.jsonl",
+        &format!(
+            concat!(
+                "{{\"seeds_3_nodes\": 2000, \"seeds_5_nodes\": 500, \"steps\": 2000, ",
+                "\"secs\": {:.1}, \"violations\": 0, \"partitions\": {}, \"crashes\": {}, ",
+                "\"drops\": {}, \"dups\": {}, \"delays\": {}, \"elections\": {}, ",
+                "\"ops_ok\": {}, \"ops_timeout\": {}, \"ops_ok_after_heal\": {}, ",
+                "\"loadavg_before\": \"{}\", \"loadavg_after\": \"{}\"}}"
+            ),
+            secs,
+            total.partitions,
+            total.crashes,
+            total.drops,
+            total.dups,
+            total.delays,
+            total.elections,
+            total.ops_ok,
+            total.ops_timeout,
+            total.ops_ok_after_heal,
+            before,
+            loadavg()
+        ),
+    );
+}
+
+/// Append one line to `$LSM_EVIDENCE_DIR/<file>` (no-op when unset). A
+/// seed that violates a property panics before this, so a recorded line
+/// means every seed passed.
+fn record_evidence(file: &str, line: &str) {
+    let Ok(dir) = std::env::var("LSM_EVIDENCE_DIR") else {
+        return;
+    };
+    use std::io::Write;
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut f = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(std::path::Path::new(&dir).join(file))
+        .unwrap();
+    writeln!(f, "{line}").unwrap();
+}
+
+fn loadavg() -> String {
+    let out = if cfg!(target_os = "linux") {
+        std::fs::read_to_string("/proc/loadavg").unwrap_or_default()
+    } else {
+        std::process::Command::new("sysctl")
+            .args(["-n", "vm.loadavg"])
+            .output()
+            .map(|o| String::from_utf8_lossy(&o.stdout).into_owned())
+            .unwrap_or_default()
+    };
+    out.trim()
+        .trim_matches(|c| c == '{' || c == '}')
+        .split_whitespace()
+        .take(3)
+        .collect::<Vec<_>>()
+        .join(" ")
 }

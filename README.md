@@ -26,7 +26,7 @@ replicated, sharded, transactional database. Full design in
 | 500k writes/s single node | 500k | 112k at 1000 B values, 238k at 100 B (RocksDB: 128k and 195k) | not met; see gaps |
 | Point-read p99 under 1 ms | 1 ms | 92 to 168 us on read-mostly workloads; 1.4 ms on A (write-heavy) | met except workload A |
 | 1M-row range scan under 500 ms | 500 ms | 742 ms best of 3 (RocksDB 682 ms) | not met; see gaps |
-| Raft replication (Mar to May item, pulled forward) | 3 and 5 nodes | 3-node TCP cluster, first write after a leader stop: median 120 ms over 10 runs; 2,500-seed simulation clean before the follower-read fixes, rerun queued | implemented |
+| Raft replication (Mar to May item, pulled forward) | 3 and 5 nodes | 3-node TCP cluster, first write after a leader stop: median 120 ms over 10 runs; 2,500-seed fault-injection sweep with 0 safety or linearizability violations across 10,555 partitions and 8,983 crashes | implemented |
 | MVCC snapshots + SI transactions (Jun to Aug item, pulled forward) | zero anomalies at SI | snapshots, atomic batches, optimistic SI and serializable modes, 10 tests incl. write skew and phantoms | single shard implemented |
 | Cross-shard transactions (Jun to Aug item) | zero anomalies at SI | two-phase commit over Raft groups (Percolator-style, timestamp oracle in the leftmost shard); concurrent transfers across two shards keep every snapshot total exact; readers finish transactions whose client died | implemented; Jepsen transaction mode next |
 | SQL subset (Sep to Nov item, pulled forward) | DDL, DML, SELECT with WHERE/GROUP BY/ORDER BY/LIMIT/JOIN, indexes | all of it on the row path, every statement one MVCC transaction; 1,500-step randomized differential test vs an in-memory model | row path done; columnar path and performance not measured |
@@ -202,9 +202,11 @@ What is checked:
   and log matching; every run ends with a linearizability check of the
   full client history (`src/linearizability.rs`, Wing-Gong with
   memoisation). 40 three-node and 21 five-node seeds of 1,500 steps run in
-  `cargo test`. The ignored 2,500-seed sweep (2,000 steps each) passed once,
-  before the follower-read fixes; that run's output was not kept, and a
-  recorded rerun is queued for a quiet slot. Half of the simulated reads go through followers, which
+  `cargo test`. The ignored 2,500-seed sweep (2,000 steps each; 2,000 three-node and
+  500 five-node seeds) ran clean on the current code: 0 violations over
+  10,555 partitions, 8,983 crashes, 10,530 elections and 706,940
+  completed operations, in 100.5 s (`results/evidence/raft-sweep.jsonl`,
+  with the load average before and after). Half of the simulated reads go through followers, which
   is how two forwarding bugs were found.
 - `tests/cluster.rs`: three real servers on localhost TCP. Writes and
   linearizable reads through the client, reads through a follower, leader

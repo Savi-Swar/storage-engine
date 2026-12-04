@@ -158,7 +158,7 @@
    ]
   },
   {
-   "text": "3-node TCP cluster, first write after a leader stop: median 120 ms over 10 runs; 2,500-seed simulation clean before the follower-read fixes, rerun queued",
+   "text": "3-node TCP cluster, first write after a leader stop: median 120 ms over 10 runs; 2,500-seed fault-injection sweep with 0 safety or linearizability violations across 10,555 partitions and 8,983 crashes",
    "checks": [
     {
      "value": "3",
@@ -174,7 +174,19 @@
     },
     {
      "value": "2,500",
-     "expr": "f(sim_seeds(steps=2000), ',')"
+     "expr": "f(jsonl('results/evidence/raft-sweep.jsonl')[-1]['seeds_3_nodes'] + jsonl('results/evidence/raft-sweep.jsonl')[-1]['seeds_5_nodes'], ',')"
+    },
+    {
+     "value": "0",
+     "expr": "str(jsonl('results/evidence/raft-sweep.jsonl')[-1]['violations'])"
+    },
+    {
+     "value": "10,555",
+     "expr": "f(jsonl('results/evidence/raft-sweep.jsonl')[-1]['partitions'], ',')"
+    },
+    {
+     "value": "8,983",
+     "expr": "f(jsonl('results/evidence/raft-sweep.jsonl')[-1]['crashes'], ',')"
     }
    ]
   },
@@ -469,15 +481,55 @@
    ]
   },
   {
-   "text": "The ignored 2,500-seed sweep (2,000 steps each)",
+   "text": "The ignored 2,500-seed sweep (2,000 steps each; 2,000 three-node and 500 five-node seeds) ran clean on the current code: 0 violations over 10,555 partitions, 8,983 crashes, 10,530 elections and 706,940 completed operations, in 100.5 s",
    "checks": [
+    {
+     "value": "2,500",
+     "expr": "f(jsonl('results/evidence/raft-sweep.jsonl')[-1]['seeds_3_nodes'] + jsonl('results/evidence/raft-sweep.jsonl')[-1]['seeds_5_nodes'], ',')"
+    },
     {
      "value": "2,500",
      "expr": "f(sim_seeds(steps=2000), ',')"
     },
     {
      "value": "2,000",
-     "expr": "f(int(grep('tests/raft_sim.rs', r'fn thousands_of_seeds\\(\\) \\{\\s*for seed in \\d+\\.\\.\\d+ \\{\\s*run_seed\\(seed, \\d, (\\d+)\\)')), ',')"
+     "expr": "f(jsonl('results/evidence/raft-sweep.jsonl')[-1]['steps'], ',')"
+    },
+    {
+     "value": "2,000",
+     "expr": "f(jsonl('results/evidence/raft-sweep.jsonl')[-1]['seeds_3_nodes'], ',')"
+    },
+    {
+     "value": "2,000",
+     "expr": "f(sim_seeds(nodes=3, steps=2000), ',')"
+    },
+    {
+     "value": "500",
+     "expr": "str(jsonl('results/evidence/raft-sweep.jsonl')[-1]['seeds_5_nodes'])"
+    },
+    {
+     "value": "0",
+     "expr": "str(jsonl('results/evidence/raft-sweep.jsonl')[-1]['violations'])"
+    },
+    {
+     "value": "10,555",
+     "expr": "f(jsonl('results/evidence/raft-sweep.jsonl')[-1]['partitions'], ',')"
+    },
+    {
+     "value": "8,983",
+     "expr": "f(jsonl('results/evidence/raft-sweep.jsonl')[-1]['crashes'], ',')"
+    },
+    {
+     "value": "10,530",
+     "expr": "f(jsonl('results/evidence/raft-sweep.jsonl')[-1]['elections'], ',')"
+    },
+    {
+     "value": "706,940",
+     "expr": "f(jsonl('results/evidence/raft-sweep.jsonl')[-1]['ops_ok'], ',')"
+    },
+    {
+     "value": "100.5",
+     "expr": "str(jsonl('results/evidence/raft-sweep.jsonl')[-1]['secs'])"
     }
    ]
   },

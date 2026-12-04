@@ -98,7 +98,7 @@ def count(path, needle):
 def sim_seeds(nodes=None, steps=None):
     """Seeds run by tests/raft_sim.rs loops, filtered by nodes and steps."""
     n = 0
-    pat = r"for seed in (\d+)\.\.(=?)(\d+) \{\s*(?:let s = )?run_seed\(seed, (\d+), (\d+)\)"
+    pat = r"for seed in (\d+)\.\.(=?)(\d+) \{\s*(?:let s = |total\.add\(&)?run_seed\(seed, (\d+), (\d+)\)"
     for a, eq, b, nd, st in re.findall(pat, read("tests/raft_sim.rs")):
         if (nodes is None or int(nd) == nodes) and (steps is None or int(st) == steps):
             n += int(b) - int(a) + (1 if eq else 0)

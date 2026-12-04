@@ -8,7 +8,7 @@ DESIGN.md; results methodology in DESIGN.md section 9.
 ```bash
 cargo build --release                      # engine + ycsb driver (no RocksDB)
 cargo test                                 # unit + integration + crash-recovery + raft sim + 3-node cluster
-cargo test --release -- --ignored          # slow: 2,500-seed raft sweep (~6 min), long randomized test
+cargo test --release -- --ignored          # slow: 2,500-seed raft sweep (~2 min on an M4), long randomized test
 cargo test --test cluster                  # the TCP cluster tests alone (parallel is safe: port 0 / tests/common registry)
 python3 -I scripts/check_readme_numbers.py # every README number generated, code, or mapped to committed data (scripts/readme_numbers.json); CI runs it
 scripts/evidence.sh                        # ~2 min: failover x10, jepsen 12 s, tickload 200k -> results/evidence/summary.json (README cites it)
