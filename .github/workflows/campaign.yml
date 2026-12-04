@@ -5,7 +5,7 @@ name: campaign
 #
 #   campaign/<mode>-<hours>h-<jobs>j      mode: linear | txn
 #
-# e.g. campaign/txn-50h-12j. <jobs> parallel jobs split <hours> of client
+# e.g. campaign/txn-50h-12j. <jobs> jobs (at most 8 at a time) split <hours> of client
 # load under faults (kill, pause, partition, stall). Each job runs
 # back-to-back 600 s `jepsen` chunks, each with its own seed and checked on
 # its own, and uploads every result. The summary job adds them up:
@@ -48,6 +48,9 @@ jobs:
     needs: plan
     strategy:
       fail-fast: false
+      # At most 8 runners per session (BENCH-PROTOCOL), so CI for this and
+      # the other projects always has free runners on the 20-job plan.
+      max-parallel: 8
       matrix:
         job: ${{ fromJSON(needs.plan.outputs.matrix) }}
     runs-on: ubuntu-latest
