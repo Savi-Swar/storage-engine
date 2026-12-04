@@ -29,7 +29,7 @@ replicated, sharded, transactional database. Full design in
 | Raft replication (Mar to May item, pulled forward) | 3 and 5 nodes | 3-node TCP cluster, first write after a leader stop: median 120 ms over 10 runs; 2,500-seed fault-injection sweep with 0 safety or linearizability violations across 10,555 partitions and 8,983 crashes | implemented |
 | Tick-stream ingest (Dec to Feb item) | 1B tick rows, bytes per row and compression reported | 1B rows at 869k rows/s, 25.5 B/row on disk, 1.61x with LZ4 (one run; 100M rows: 2.73M rows/s median of 3) | done |
 | MVCC snapshots + SI transactions (Jun to Aug item, pulled forward) | zero anomalies at SI | snapshots, atomic batches, optimistic SI and serializable modes, 10 tests incl. write skew and phantoms | single shard implemented |
-| Cross-shard transactions (Jun to Aug item) | zero anomalies at SI | two-phase commit over Raft groups (Percolator-style, timestamp oracle in the leftmost shard); concurrent transfers across two shards keep every snapshot total exact; readers finish transactions whose client died; Jepsen transaction mode on real processes: 0 snapshot-isolation anomalies over 6 minutes of fault injection | implemented; the 50-hour run is not done |
+| Cross-shard transactions (Jun to Aug item) | zero anomalies at SI | two-phase commit over Raft groups (Percolator-style, timestamp oracle in the leftmost shard); concurrent transfers across two shards keep every snapshot total exact; readers finish transactions whose client died; Jepsen transaction mode on real processes: 0 snapshot-isolation anomalies over 8 minutes of fault injection | implemented; the 50-hour run is not done |
 | SQL subset (Sep to Nov item, pulled forward) | DDL, DML, SELECT with WHERE/GROUP BY/ORDER BY/LIMIT/JOIN, indexes | all of it on the row path, every statement one MVCC transaction; 1,500-step randomized differential test vs an in-memory model | row path done; columnar path and performance not measured |
 | Range sharding (Mar to May item) | split and merge under load | online split through the shard's Raft log, no data copied; stale clients redirected; cross-shard scans; membership change over the wire; node join, replica moves and rebalance; split by size; merge under concurrent writes with 0 acknowledged writes lost | split, merge, rebalance done (3 to 4 nodes, functional); 10-node throughput target not measured |
 
@@ -381,7 +381,10 @@ described in `docs/jepsen.md`). Two recorded runs, in
 committed, 895 audits and 12,620 reads checked; and 60 s with a 300 ms
 client timeout, so that commits lose their answers (9 did; settled
 afterwards at their primary keys, 2 had committed and 7 were rolled
-back). Both found 0 anomalies, and every audit saw the starting total.
+back). Both found 0 anomalies, and every audit saw the starting total. A
+third run, 120 s with 68 nemesis events, after prewrites and commits
+were batched per shard, committed 673 transfers over 371 audits, also
+with 0 anomalies.
 The checker's unit tests (`src/si_check.rs`) feed it a lost update, a
 read of an aborted write, a fractured read and a read from the future,
 and it flags each. Two negative controls (`scripts/negative-controls.sh`, output in
@@ -390,7 +393,7 @@ server built with one deliberate bug, and the check must fail: with reads
 that ignore locks it reported a stale read, and with first-committer-wins
 turned off a lost update; the final totals were 792 and 859 instead of
 800. The roadmap metric is 50 hours of this;
-6 minutes have run. Not yet done: version garbage collection and batched
+8 minutes have run. Not yet done: version garbage collection and batched
 timestamps (each one is a log entry today).
 
 ## How to run

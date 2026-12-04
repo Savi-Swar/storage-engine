@@ -88,7 +88,9 @@ index. `online::verify_index` checks that an index holds exactly one
 entry per row, none missing and none stale; the tests run it after a
 build under four concurrent writers doing inserts, updates that move the
 indexed value, and deletes. Removing the barrier makes
-`online_build_waits_for_transactions_older_than_the_index` fail.
+`online_build_waits_for_transactions_older_than_the_index` fail, and
+only that test (`scripts/mutants.sh`, recorded in
+`results/evidence/mutants.json`).
 
 Limits: inside `BEGIN ... COMMIT` `CREATE INDEX` is the blocking build in
 the caller's transaction; under snapshot isolation it can miss rows
