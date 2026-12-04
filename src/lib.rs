@@ -28,6 +28,7 @@ pub mod replicated;
 pub mod si_check;
 pub mod sql;
 pub mod sstable;
+pub mod ts;
 pub mod txn;
 pub mod version;
 pub mod wal;

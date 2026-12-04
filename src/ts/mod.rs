@@ -1,0 +1,589 @@
+//! Columnar time-series path for tick data, stored in the LSM engine.
+//!
+//! Rows of one symbol are cut into chunks of up to `chunk_rows` ticks in
+//! time order. A chunk is one engine value under the key
+//!
+//! ```text
+//! tc/ | symbol u32 BE | last ts (i64, sign-flipped) BE | first ts (same) | n u32 BE
+//! ```
+//!
+//! (`n` numbers the writer's chunks of that symbol, so two chunks that
+//! hold only one repeated timestamp still get distinct keys)
+//!
+//! so the chunks of a symbol sort by time, and a range query for
+//! `[t0, t1]` seeks to `(symbol, t0)`: the first chunk there is the first
+//! whose last tick is at or after `t0`. The value is a header of chunk
+//! statistics (row count, time and price range, first and last price, sum
+//! of size, sum of price x size) followed by one encoded column per field:
+//! timestamps, prices and order ids as zigzag varint deltas, sizes as
+//! varints, event type and direction as raw bytes. A query decodes only
+//! the columns it needs, and a chunk that lies entirely inside the query's
+//! time range answers count/sum/min/max/first/last/VWAP from its header
+//! without decoding anything (`Query::use_stats`, on by default; the
+//! benchmark reports both).
+//!
+//! Design and measurements: `docs/columnar.md`.
+
+pub mod encode;
+pub mod gen;
+
+use crate::db::{Db, WriteOp};
+use crate::error::{corrupt, Result};
+use encode::{get_varint, put_varint, unzigzag, zigzag};
+
+/// One order-book event.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Tick {
+    /// Nanoseconds since the epoch of the data set.
+    pub ts: i64,
+    pub typ: u8,
+    pub order_id: u64,
+    pub size: u32,
+    pub price: i64,
+    pub direction: i8,
+}
+
+const PREFIX: &[u8] = b"tc/";
+const MAGIC: u8 = 0xC1;
+
+fn flip(ts: i64) -> [u8; 8] {
+    ((ts as u64) ^ (1u64 << 63)).to_be_bytes()
+}
+
+/// Chunk key. `chunk_key(s, t0, i64::MIN, 0)` is a seek target that sorts
+/// before every chunk of `s` whose last tick is at or after `t0`.
+pub fn chunk_key(symbol: u32, last: i64, first: i64, n: u32) -> Vec<u8> {
+    let mut k = Vec::with_capacity(PREFIX.len() + 24);
+    k.extend_from_slice(PREFIX);
+    k.extend_from_slice(&symbol.to_be_bytes());
+    k.extend_from_slice(&flip(last));
+    k.extend_from_slice(&flip(first));
+    k.extend_from_slice(&n.to_be_bytes());
+    k
+}
+
+fn symbol_end(symbol: u32) -> Vec<u8> {
+    let mut k = PREFIX.to_vec();
+    match symbol.checked_add(1) {
+        Some(s) => k.extend_from_slice(&s.to_be_bytes()),
+        None => k = b"tc0".to_vec(),
+    }
+    k
+}
+
+/// Per-chunk statistics stored in the header.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ChunkStats {
+    pub rows: u32,
+    pub ts_min: i64,
+    pub ts_max: i64,
+    pub price_min: i64,
+    pub price_max: i64,
+    pub first_price: i64,
+    pub last_price: i64,
+    pub size_sum: u64,
+    pub pv_sum: i128,
+}
+
+const HEADER: usize = 1 + 4 + 8 * 8 + 16 + 4 * 6;
+
+/// Encode a chunk; `ticks` must be in time order.
+pub fn encode_chunk(ticks: &[Tick]) -> Vec<u8> {
+    assert!(!ticks.is_empty());
+    let mut st = ChunkStats {
+        rows: ticks.len() as u32,
+        ts_min: ticks[0].ts,
+        ts_max: ticks[ticks.len() - 1].ts,
+        price_min: i64::MAX,
+        price_max: i64::MIN,
+        first_price: ticks[0].price,
+        last_price: ticks[ticks.len() - 1].price,
+        size_sum: 0,
+        pv_sum: 0,
+    };
+    let mut cols: [Vec<u8>; 6] = Default::default();
+    let (mut pts, mut ppx, mut poid) = (0i64, 0i64, 0u64);
+    for t in ticks {
+        st.price_min = st.price_min.min(t.price);
+        st.price_max = st.price_max.max(t.price);
+        st.size_sum += t.size as u64;
+        st.pv_sum += t.price as i128 * t.size as i128;
+        put_varint(&mut cols[0], zigzag(t.ts.wrapping_sub(pts)));
+        pts = t.ts;
+        put_varint(&mut cols[1], zigzag(t.price.wrapping_sub(ppx)));
+        ppx = t.price;
+        put_varint(&mut cols[2], t.size as u64);
+        put_varint(&mut cols[3], zigzag(t.order_id.wrapping_sub(poid) as i64));
+        poid = t.order_id;
+        cols[4].push(t.typ);
+        cols[5].push(t.direction as u8);
+    }
+    let mut out = Vec::with_capacity(HEADER + cols.iter().map(Vec::len).sum::<usize>());
+    out.push(MAGIC);
+    out.extend_from_slice(&st.rows.to_le_bytes());
+    for x in [
+        st.ts_min,
+        st.ts_max,
+        st.price_min,
+        st.price_max,
+        st.first_price,
+        st.last_price,
+        st.size_sum as i64,
+    ] {
+        out.extend_from_slice(&x.to_le_bytes());
+    }
+    out.extend_from_slice(&0i64.to_le_bytes()); // reserved
+    out.extend_from_slice(&st.pv_sum.to_le_bytes());
+    for c in &cols {
+        out.extend_from_slice(&(c.len() as u32).to_le_bytes());
+    }
+    for c in &cols {
+        out.extend_from_slice(c);
+    }
+    out
+}
+
+/// A chunk value, parsed lazily: the header now, columns on demand.
+pub struct Chunk<'a> {
+    pub stats: ChunkStats,
+    cols: [&'a [u8]; 6],
+}
+
+fn i64_at(b: &[u8], at: usize) -> i64 {
+    i64::from_le_bytes(b[at..at + 8].try_into().unwrap())
+}
+
+impl<'a> Chunk<'a> {
+    pub fn parse(b: &'a [u8]) -> Result<Chunk<'a>> {
+        if b.len() < HEADER || b[0] != MAGIC {
+            return corrupt("bad tick chunk header");
+        }
+        let rows = u32::from_le_bytes(b[1..5].try_into().unwrap());
+        let f = |i: usize| i64_at(b, 5 + 8 * i);
+        let stats = ChunkStats {
+            rows,
+            ts_min: f(0),
+            ts_max: f(1),
+            price_min: f(2),
+            price_max: f(3),
+            first_price: f(4),
+            last_price: f(5),
+            size_sum: f(6) as u64,
+            pv_sum: i128::from_le_bytes(b[5 + 64..5 + 80].try_into().unwrap()),
+        };
+        let mut at = 5 + 80;
+        let mut lens = [0usize; 6];
+        for l in &mut lens {
+            *l = u32::from_le_bytes(b[at..at + 4].try_into().unwrap()) as usize;
+            at += 4;
+        }
+        let mut cols: [&[u8]; 6] = [&[]; 6];
+        for (c, l) in cols.iter_mut().zip(lens) {
+            *c = b.get(at..at + l).ok_or(crate::Error::Corruption(
+                "tick chunk column past the end".into(),
+            ))?;
+            at += l;
+        }
+        Ok(Chunk { stats, cols })
+    }
+
+    fn deltas(&self, col: usize, out: &mut Vec<i64>) -> Result<()> {
+        out.clear();
+        let b = self.cols[col];
+        let mut pos = 0;
+        let mut acc = 0i64;
+        for _ in 0..self.stats.rows {
+            let d = get_varint(b, &mut pos)
+                .ok_or_else(|| crate::Error::Corruption("tick column".into()))?;
+            acc = acc.wrapping_add(unzigzag(d));
+            out.push(acc);
+        }
+        Ok(())
+    }
+
+    pub fn timestamps(&self, out: &mut Vec<i64>) -> Result<()> {
+        self.deltas(0, out)
+    }
+
+    pub fn prices(&self, out: &mut Vec<i64>) -> Result<()> {
+        self.deltas(1, out)
+    }
+
+    pub fn sizes(&self, out: &mut Vec<u32>) -> Result<()> {
+        out.clear();
+        let b = self.cols[2];
+        let mut pos = 0;
+        for _ in 0..self.stats.rows {
+            out.push(
+                get_varint(b, &mut pos)
+                    .ok_or_else(|| crate::Error::Corruption("size column".into()))?
+                    as u32,
+            );
+        }
+        Ok(())
+    }
+
+    /// Every field, for tests and exports.
+    pub fn ticks(&self) -> Result<Vec<Tick>> {
+        let (mut ts, mut px, mut sz, mut oid) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
+        self.timestamps(&mut ts)?;
+        self.prices(&mut px)?;
+        self.sizes(&mut sz)?;
+        self.deltas(3, &mut oid)?;
+        Ok((0..self.stats.rows as usize)
+            .map(|i| Tick {
+                ts: ts[i],
+                typ: self.cols[4][i],
+                order_id: oid[i] as u64,
+                size: sz[i],
+                price: px[i],
+                direction: self.cols[5][i] as i8,
+            })
+            .collect())
+    }
+}
+
+/// Buffers ticks per symbol and writes full chunks.
+pub struct TsWriter<'db> {
+    db: &'db Db,
+    chunk_rows: usize,
+    bufs: std::collections::HashMap<u32, Vec<Tick>>,
+    seq: std::collections::HashMap<u32, u32>,
+    pending: Vec<WriteOp>,
+    pub chunks: u64,
+    pub encoded_bytes: u64,
+}
+
+impl<'db> TsWriter<'db> {
+    pub fn new(db: &'db Db, chunk_rows: usize) -> TsWriter<'db> {
+        TsWriter {
+            db,
+            chunk_rows: chunk_rows.max(1),
+            bufs: Default::default(),
+            seq: Default::default(),
+            pending: Vec::new(),
+            chunks: 0,
+            encoded_bytes: 0,
+        }
+    }
+
+    /// Append one tick; ticks of one symbol must arrive in time order.
+    pub fn append(&mut self, symbol: u32, t: Tick) -> Result<()> {
+        let buf = self.bufs.entry(symbol).or_default();
+        if let Some(last) = buf.last() {
+            if t.ts < last.ts {
+                return Err(crate::Error::InvalidArgument(format!(
+                    "symbol {symbol}: tick at {} after {}",
+                    t.ts, last.ts
+                )));
+            }
+        }
+        buf.push(t);
+        if buf.len() >= self.chunk_rows {
+            let ticks = std::mem::take(buf);
+            self.emit(symbol, &ticks)?;
+        }
+        Ok(())
+    }
+
+    fn emit(&mut self, symbol: u32, ticks: &[Tick]) -> Result<()> {
+        let v = encode_chunk(ticks);
+        self.encoded_bytes += v.len() as u64;
+        self.chunks += 1;
+        let n = self.seq.entry(symbol).or_insert(0);
+        *n += 1;
+        let k = chunk_key(symbol, ticks[ticks.len() - 1].ts, ticks[0].ts, *n);
+        self.pending.push(WriteOp::Put(k, v));
+        if self.pending.len() >= 16 {
+            self.db.write_batch(std::mem::take(&mut self.pending))?;
+        }
+        Ok(())
+    }
+
+    /// Write every partial chunk.
+    pub fn finish(mut self) -> Result<(u64, u64)> {
+        let mut syms: Vec<u32> = self.bufs.keys().copied().collect();
+        syms.sort();
+        for s in syms {
+            let ticks = std::mem::take(self.bufs.get_mut(&s).unwrap());
+            if !ticks.is_empty() {
+                self.emit(s, &ticks)?;
+            }
+        }
+        if !self.pending.is_empty() {
+            self.db.write_batch(std::mem::take(&mut self.pending))?;
+        }
+        Ok((self.chunks, self.encoded_bytes))
+    }
+}
+
+/// Aggregates over one symbol and time range.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Summary {
+    pub rows: u64,
+    pub size_sum: u64,
+    pub pv_sum: i128,
+    pub price_min: i64,
+    pub price_max: i64,
+    pub first_price: Option<i64>,
+    pub last_price: Option<i64>,
+}
+
+impl Summary {
+    fn new() -> Summary {
+        Summary {
+            price_min: i64::MAX,
+            price_max: i64::MIN,
+            ..Default::default()
+        }
+    }
+
+    /// Volume-weighted average price.
+    pub fn vwap(&self) -> Option<f64> {
+        (self.size_sum > 0).then(|| self.pv_sum as f64 / self.size_sum as f64)
+    }
+}
+
+/// One OHLC bar.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Bar {
+    pub start: i64,
+    pub open: i64,
+    pub high: i64,
+    pub low: i64,
+    pub close: i64,
+    pub volume: u64,
+    pub rows: u64,
+}
+
+/// Counters of what a query touched.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct QueryStats {
+    pub chunks: u64,
+    /// Chunks answered from the header alone.
+    pub from_stats: u64,
+    pub rows_decoded: u64,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct Query {
+    pub symbol: u32,
+    /// Inclusive bounds.
+    pub t0: i64,
+    pub t1: i64,
+    pub use_stats: bool,
+}
+
+impl Query {
+    pub fn all(symbol: u32) -> Query {
+        Query {
+            symbol,
+            t0: i64::MIN,
+            t1: i64::MAX,
+            use_stats: true,
+        }
+    }
+
+    /// Call `f(chunk, inside_range)` for every chunk that may hold rows in
+    /// range; returns how many.
+    fn for_each_chunk(
+        &self,
+        db: &Db,
+        mut f: impl FnMut(&Chunk<'_>, bool) -> Result<()>,
+    ) -> Result<u64> {
+        let mut n = 0;
+        let start = chunk_key(self.symbol, self.t0, i64::MIN, 0);
+        let end = symbol_end(self.symbol);
+        for kv in db.scan(Some(&start), Some(&end))? {
+            let (_, v) = kv?;
+            let c = Chunk::parse(&v)?;
+            if c.stats.ts_min > self.t1 {
+                break;
+            }
+            n += 1;
+            let inside = self.t0 <= c.stats.ts_min && c.stats.ts_max <= self.t1;
+            f(&c, inside)?;
+        }
+        Ok(n)
+    }
+
+    /// count, sum(size), min/max/first/last price and VWAP.
+    pub fn summary(&self, db: &Db, qs: &mut QueryStats) -> Result<Summary> {
+        let mut s = Summary::new();
+        let (mut ts, mut px, mut sz) = (Vec::new(), Vec::new(), Vec::new());
+        qs.chunks += self.for_each_chunk(db, |c, inside| {
+            if inside && self.use_stats {
+                qs.from_stats += 1;
+                let st = &c.stats;
+                s.rows += st.rows as u64;
+                s.size_sum += st.size_sum;
+                s.pv_sum += st.pv_sum;
+                s.price_min = s.price_min.min(st.price_min);
+                s.price_max = s.price_max.max(st.price_max);
+                s.first_price.get_or_insert(st.first_price);
+                s.last_price = Some(st.last_price);
+                return Ok(());
+            }
+            c.timestamps(&mut ts)?;
+            c.prices(&mut px)?;
+            c.sizes(&mut sz)?;
+            qs.rows_decoded += ts.len() as u64;
+            for i in 0..ts.len() {
+                if ts[i] < self.t0 || ts[i] > self.t1 {
+                    continue;
+                }
+                s.rows += 1;
+                s.size_sum += sz[i] as u64;
+                s.pv_sum += px[i] as i128 * sz[i] as i128;
+                s.price_min = s.price_min.min(px[i]);
+                s.price_max = s.price_max.max(px[i]);
+                s.first_price.get_or_insert(px[i]);
+                s.last_price = Some(px[i]);
+            }
+            Ok(())
+        })?;
+        Ok(s)
+    }
+
+    /// OHLC bars of `width` nanoseconds (bucket = floor(ts / width)).
+    pub fn bars(&self, db: &Db, width: i64, qs: &mut QueryStats) -> Result<Vec<Bar>> {
+        let mut out: Vec<Bar> = Vec::new();
+        let (mut ts, mut px, mut sz) = (Vec::new(), Vec::new(), Vec::new());
+        qs.chunks += self.for_each_chunk(db, |c, inside| {
+            let b0 = c.stats.ts_min.div_euclid(width);
+            let b1 = c.stats.ts_max.div_euclid(width);
+            if inside && self.use_stats && b0 == b1 {
+                // The whole chunk falls in one bar.
+                qs.from_stats += 1;
+                let st = &c.stats;
+                push_bar(
+                    &mut out,
+                    b0 * width,
+                    st.first_price,
+                    st.price_max,
+                    st.price_min,
+                    st.last_price,
+                    st.size_sum,
+                    st.rows as u64,
+                );
+                return Ok(());
+            }
+            c.timestamps(&mut ts)?;
+            c.prices(&mut px)?;
+            c.sizes(&mut sz)?;
+            qs.rows_decoded += ts.len() as u64;
+            for i in 0..ts.len() {
+                if ts[i] < self.t0 || ts[i] > self.t1 {
+                    continue;
+                }
+                let start = ts[i].div_euclid(width) * width;
+                push_bar(&mut out, start, px[i], px[i], px[i], px[i], sz[i] as u64, 1);
+            }
+            Ok(())
+        })?;
+        Ok(out)
+    }
+
+    /// Every tick in range (for tests and export).
+    pub fn ticks(&self, db: &Db) -> Result<Vec<Tick>> {
+        let mut out = Vec::new();
+        self.for_each_chunk(db, |c, _| {
+            out.extend(
+                c.ticks()?
+                    .into_iter()
+                    .filter(|t| self.t0 <= t.ts && t.ts <= self.t1),
+            );
+            Ok(())
+        })?;
+        Ok(out)
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn push_bar(
+    out: &mut Vec<Bar>,
+    start: i64,
+    open: i64,
+    high: i64,
+    low: i64,
+    close: i64,
+    volume: u64,
+    rows: u64,
+) {
+    match out.last_mut() {
+        Some(b) if b.start == start => {
+            b.high = b.high.max(high);
+            b.low = b.low.min(low);
+            b.close = close;
+            b.volume += volume;
+            b.rows += rows;
+        }
+        _ => out.push(Bar {
+            start,
+            open,
+            high,
+            low,
+            close,
+            volume,
+            rows,
+        }),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn ticks(n: usize, seed: u64) -> Vec<Tick> {
+        let mut x = seed | 1;
+        let mut ts = 1_000_000_000i64;
+        let mut px = 2_000_000i64;
+        (0..n)
+            .map(|i| {
+                x ^= x << 13;
+                x ^= x >> 7;
+                x ^= x << 17;
+                ts += (x % 50_000_000) as i64;
+                px += (x >> 20) as i64 % 301 - 150;
+                Tick {
+                    ts,
+                    typ: 1 + (x % 5) as u8,
+                    order_id: 1_000 + i as u64 * 3 + (x % 2),
+                    size: 1 + (x % 400) as u32,
+                    price: px,
+                    direction: if x & 2 == 0 { 1 } else { -1 },
+                }
+            })
+            .collect()
+    }
+
+    #[test]
+    fn chunk_round_trip_and_stats() {
+        let t = ticks(5000, 7);
+        let v = encode_chunk(&t);
+        let c = Chunk::parse(&v).unwrap();
+        assert_eq!(c.ticks().unwrap(), t);
+        assert_eq!(c.stats.rows, 5000);
+        assert_eq!(
+            c.stats.size_sum,
+            t.iter().map(|x| x.size as u64).sum::<u64>()
+        );
+        assert_eq!(c.stats.price_max, t.iter().map(|x| x.price).max().unwrap());
+        assert_eq!(c.stats.first_price, t[0].price);
+        // Varint deltas: under 12 bytes a row against 22 for the row store's
+        // fixed-width value (plus its 19-byte key).
+        assert!(v.len() < 5000 * 12, "{} bytes", v.len());
+        assert!(Chunk::parse(&v[..v.len() - 1]).is_err());
+    }
+
+    #[test]
+    fn keys_sort_by_symbol_then_time() {
+        let a = chunk_key(1, -5, -9, 1);
+        let b = chunk_key(1, 3, 0, 2);
+        let b2 = chunk_key(1, 3, 3, 3);
+        let c = chunk_key(2, i64::MIN, i64::MIN, 0);
+        assert!(a < b && b < b2 && b2 < c);
+        assert!(chunk_key(1, 3, i64::MIN, 0) < b);
+        assert!(b < symbol_end(1) && symbol_end(1) <= c);
+    }
+}
