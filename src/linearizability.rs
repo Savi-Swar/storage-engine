@@ -32,8 +32,17 @@ pub struct Event {
 /// before it gives up and reports the history instead of hanging.
 const BUDGET: usize = 2_000_000;
 
-/// Check one register's history. Returns `Ok(())` or the index of an event
-/// that cannot be placed.
+/// Check one register's history. Returns `Ok(())` or a description of the
+/// stretch of history that cannot be linearized.
+///
+/// The history is cut at quiescent points (every operation invoked before
+/// the cut has responded before it) and each segment is searched on its
+/// own, carrying the set of values the register may hold across each cut.
+/// Searching the whole history at once needs memory quadratic in its
+/// length (a predecessor list per event and a linearized-set per visited
+/// state): a 600 s CI chunk with around 100k events per key ran a 16 GB
+/// runner out of memory. Segments stay small because a quiescent point
+/// comes whenever no operation on the key is in flight.
 pub fn check_register(events: &[Event], initial: u64) -> Result<(), String> {
     // A read that never got a response observed nothing and constrains
     // nothing: it can be dropped from the history outright. Keeping it
@@ -45,30 +54,52 @@ pub fn check_register(events: &[Event], initial: u64) -> Result<(), String> {
     // never helps: drop it too. Write values are unique in our histories,
     // which is what makes this sound (and keeps the search polynomial in
     // practice instead of 2^(unresponded writes)).
-    let observed: HashSet<u64> = events
-        .iter()
-        .filter_map(|e| match (&e.op, e.result) {
-            (Op::Read, Some(v)) if e.respond.is_some() => Some(v),
-            _ => None,
-        })
-        .collect();
-    let kept: Vec<Event> = events
-        .iter()
-        .filter(|e| match (&e.op, e.respond) {
-            (Op::Read, None) => false,
-            (Op::Write(v), None) => observed.contains(v),
-            _ => true,
-        })
-        .cloned()
-        .collect();
-    let events = &kept[..];
-    // Candidate set: every event not yet linearized whose invocation is
-    // before the response of every other pending event, i.e. minimal in the
-    // real-time partial order among the remaining events.
-    let n = events.len();
-    if n == 0 {
-        return Ok(());
+    //
+    // An unresponded write that some read did observe took effect before
+    // that read did, so before the read's response: it is given the
+    // earliest such response as its own. That is implied by the history,
+    // and without it the write would stay in flight forever and no cut
+    // could follow it.
+    let mut first_seen: HashMap<u64, u64> = HashMap::new();
+    for e in events {
+        if let (Op::Read, Some(v), Some(r)) = (&e.op, e.result, e.respond) {
+            let t = first_seen.entry(v).or_insert(r);
+            *t = (*t).min(r);
+        }
     }
+    let mut kept: Vec<Event> = events
+        .iter()
+        .filter_map(|e| match (&e.op, e.respond) {
+            (Op::Read, None) => None,
+            (Op::Write(v), None) => first_seen.get(v).map(|&r| Event {
+                respond: Some(r.max(e.invoke)),
+                ..e.clone()
+            }),
+            _ => Some(e.clone()),
+        })
+        .collect();
+    kept.sort_by_key(|e| e.invoke);
+
+    let mut states: HashSet<u64> = HashSet::from([initial]);
+    let mut start = 0;
+    let mut max_respond = 0u64;
+    for i in 0..=kept.len() {
+        let cut = i == kept.len() || (i > start && max_respond < kept[i].invoke);
+        if cut && i > start {
+            states = check_segment(&kept[start..i], &states)?;
+            start = i;
+        }
+        if i < kept.len() {
+            max_respond = max_respond.max(kept[i].respond.unwrap_or(u64::MAX));
+        }
+    }
+    Ok(())
+}
+
+/// Every value the register can hold after linearizing all of `events`,
+/// starting from any value in `starts`; an error if there is none.
+fn check_segment(events: &[Event], starts: &HashSet<u64>) -> Result<HashSet<u64>, String> {
+    let n = events.len();
     // Precompute "a must precede b": a.respond < b.invoke.
     let mut must_precede: Vec<Vec<usize>> = vec![Vec::new(); n]; // predecessors of i
     for a in 0..n {
@@ -80,55 +111,61 @@ pub fn check_register(events: &[Event], initial: u64) -> Result<(), String> {
             }
         }
     }
-    // DFS with memoization on (set of linearized events, current value).
-    let mut linearized = vec![false; n];
+    let mut ends = HashSet::new();
     let mut seen: HashSet<(Vec<bool>, u64)> = HashSet::new();
-    let mut stack: Vec<usize> = Vec::new();
-    if dfs(
-        events,
-        &must_precede,
-        &mut linearized,
-        initial,
-        &mut seen,
-        &mut stack,
-    ) {
-        Ok(())
-    } else {
-        let why = if seen.len() > BUDGET {
-            "search budget exhausted (history below is probably not linearizable)"
-        } else {
-            "not linearizable"
-        };
-        let mut msg = format!("{why}; {} events:\n", events.len());
-        for (i, e) in events.iter().enumerate() {
-            msg.push_str(&format!(
-                "  [{i}] {:?} invoke={} respond={:?} result={:?}\n",
-                e.op, e.invoke, e.respond, e.result
-            ));
-        }
-        Err(msg)
+    let mut sorted: Vec<u64> = starts.iter().copied().collect();
+    sorted.sort_unstable();
+    for s in sorted {
+        let mut linearized = vec![false; n];
+        explore(
+            events,
+            &must_precede,
+            &mut linearized,
+            s,
+            &mut seen,
+            &mut ends,
+        );
     }
+    if !ends.is_empty() {
+        return Ok(ends);
+    }
+    let why = if seen.len() > BUDGET {
+        "search budget exhausted (history below is probably not linearizable)"
+    } else {
+        "not linearizable"
+    };
+    let mut start_vals: Vec<u64> = starts.iter().copied().collect();
+    start_vals.sort_unstable();
+    let mut msg = format!(
+        "{why}; {} events, starting from any of {start_vals:?}:\n",
+        events.len()
+    );
+    for (i, e) in events.iter().enumerate() {
+        msg.push_str(&format!(
+            "  [{i}] {:?} invoke={} respond={:?} result={:?}\n",
+            e.op, e.invoke, e.respond, e.result
+        ));
+    }
+    Err(msg)
 }
 
-fn dfs(
+/// Depth-first search over linearizations of `events`, recording the
+/// register's value at the end of every complete one in `ends`.
+fn explore(
     events: &[Event],
     preds: &[Vec<usize>],
     lin: &mut Vec<bool>,
     value: u64,
     seen: &mut HashSet<(Vec<bool>, u64)>,
-    stack: &mut Vec<usize>,
-) -> bool {
+    ends: &mut HashSet<u64>,
+) {
     let n = events.len();
-    // Events with no response may be dropped entirely (never took effect);
-    // so "all responded events linearized" is success.
-    if (0..n).all(|i| lin[i] || events[i].respond.is_none()) {
-        return true;
+    if lin.iter().all(|l| *l) {
+        ends.insert(value);
+        return;
     }
-    if !seen.insert((lin.clone(), value)) {
-        return false;
-    }
-    if seen.len() > BUDGET {
-        return false;
+    if seen.len() > BUDGET || !seen.insert((lin.clone(), value)) {
+        return;
     }
     for i in 0..n {
         if lin[i] || !preds[i].iter().all(|p| lin[*p]) {
@@ -144,19 +181,14 @@ fn dfs(
                     None
                 }
             }
-            (Op::Read, None) => Some(value), // a read with no response has no effect
+            (Op::Read, None) => Some(value),
         };
         if let Some(nv) = next_value {
             lin[i] = true;
-            stack.push(i);
-            if dfs(events, preds, lin, nv, seen, stack) {
-                return true;
-            }
-            stack.pop();
+            explore(events, preds, lin, nv, seen, ends);
             lin[i] = false;
         }
     }
-    false
 }
 
 /// Group a multi-key history by key and check each register.
@@ -252,6 +284,66 @@ mod tests {
         assert!(check_register(&h, 0).is_ok());
         // It cannot flip back after being observed.
         let h = vec![w(1, 0, 1), lost, rd(9, 3, 4), rd(1, 5, 6)];
+        assert!(check_register(&h, 0).is_err());
+    }
+
+    /// 200k sequential operations on one key: the old whole-history search
+    /// needed memory quadratic in this (tens of GB); segments keep it small.
+    #[test]
+    fn a_long_history_checks_in_linear_time() {
+        let mut h = Vec::new();
+        for i in 0..100_000u64 {
+            h.push(w(i + 1, 10 * i, 10 * i + 2));
+            h.push(rd(i + 1, 10 * i + 4, 10 * i + 6));
+        }
+        let t = std::time::Instant::now();
+        check_register(&h, 0).unwrap();
+        assert!(
+            t.elapsed() < std::time::Duration::from_secs(5),
+            "{:?}",
+            t.elapsed()
+        );
+        // The last read sees an older value: caught.
+        h.push(rd(5, 10_000_000, 10_000_001));
+        assert!(check_register(&h, 0).is_err());
+    }
+
+    /// Two concurrent writes complete before a quiescent point: either may
+    /// be last, so a later read of either passes, and of neither fails.
+    #[test]
+    fn a_cut_carries_every_possible_value() {
+        let base = vec![w(1, 0, 10), w(2, 5, 12)];
+        for (seen, ok) in [(1, true), (2, true), (0, false)] {
+            let mut h = base.clone();
+            h.push(rd(seen, 20, 21));
+            assert_eq!(check_register(&h, 0).is_ok(), ok, "read {seen}");
+        }
+    }
+
+    /// A stale read separated from the write it misses by a quiescent point.
+    #[test]
+    fn a_stale_read_across_a_cut_is_caught() {
+        let h = vec![w(1, 0, 1), rd(1, 2, 3), w(2, 4, 5), rd(1, 6, 7)];
+        assert!(check_register(&h, 0).is_err());
+    }
+
+    /// An unresponded write that a later read observed must have applied
+    /// before that read responded; cuts after it still work, and a read
+    /// that goes back to the older value afterwards is caught.
+    #[test]
+    fn an_observed_unresponded_write_does_not_block_later_cuts() {
+        let lost = Event {
+            op: Op::Write(7),
+            invoke: 0,
+            respond: None,
+            result: None,
+        };
+        let mut h = vec![w(1, 1, 2), lost, rd(7, 3, 4)];
+        for i in 0..1000u64 {
+            h.push(rd(7, 10 + 4 * i, 12 + 4 * i));
+        }
+        check_register(&h, 0).unwrap();
+        h.push(rd(1, 10_000, 10_001));
         assert!(check_register(&h, 0).is_err());
     }
 }
