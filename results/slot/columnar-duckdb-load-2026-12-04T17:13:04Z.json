@@ -1,0 +1,23 @@
+{
+  "step": "columnar-duckdb-load",
+  "commit": "c907db7",
+  "start": "2026-12-04T17:13:04Z",
+  "end": "2026-12-04T17:13:42Z",
+  "exit_code": 0,
+  "bg_work": false,
+  "lock_mode": "HARD",
+  "swap_growth_mb": 1918,
+  "swap_growth_ok": false,
+  "before": {
+    "uptime": "12:13  up 22:55, 1 user, load averages: 4.44 4.00 4.14",
+    "free_pct": "73",
+    "swap_used_mb": "4138",
+    "foreign": ""
+  },
+  "after": {
+    "uptime": "12:13  up 22:55, 1 user, load averages: 7.76 4.88 4.45",
+    "free_pct": "76",
+    "swap_used_mb": "6056",
+    "foreign": ""
+  }
+}

@@ -1,0 +1,23 @@
+{
+  "step": "compaction-rocksdb-load",
+  "commit": "c907db7",
+  "start": "2026-12-04T16:58:31Z",
+  "end": "2026-12-04T16:58:59Z",
+  "exit_code": 0,
+  "bg_work": false,
+  "lock_mode": "HARD",
+  "swap_growth_mb": 0,
+  "swap_growth_ok": true,
+  "before": {
+    "uptime": "11:58  up 22:40, 1 user, load averages: 2.20 3.02 4.20",
+    "free_pct": "78",
+    "swap_used_mb": "4488",
+    "foreign": ""
+  },
+  "after": {
+    "uptime": "11:58  up 22:40, 1 user, load averages: 3.16 3.18 4.22",
+    "free_pct": "78",
+    "swap_used_mb": "4488",
+    "foreign": ""
+  }
+}

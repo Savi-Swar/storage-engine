@@ -1,0 +1,23 @@
+{
+  "step": "columnar-lsm-nostats",
+  "commit": "c907db7",
+  "start": "2026-12-04T17:12:44Z",
+  "end": "2026-12-04T17:13:04Z",
+  "exit_code": 0,
+  "bg_work": false,
+  "lock_mode": "HARD",
+  "swap_growth_mb": 0,
+  "swap_growth_ok": true,
+  "before": {
+    "uptime": "12:12  up 22:54, 1 user, load averages: 3.39 3.78 4.07",
+    "free_pct": "75",
+    "swap_used_mb": "4138",
+    "foreign": ""
+  },
+  "after": {
+    "uptime": "12:13  up 22:54, 1 user, load averages: 4.44 4.00 4.14",
+    "free_pct": "73",
+    "swap_used_mb": "4138",
+    "foreign": ""
+  }
+}

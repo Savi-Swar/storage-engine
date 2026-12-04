@@ -1161,6 +1161,423 @@
      "expr": "str(len(load('results/evidence/jepsen-txn/1796401770.json')['txn']['problems']) + (load('results/evidence/jepsen-txn/1796401770.json')['txn']['si_violation'] is not None))"
     }
    ]
+  },
+  {
+   "text": "## Benchmark slot of Dec 4: columnar, backup, compaction, TPC-C",
+   "checks": [
+    {
+     "value": "4",
+     "why": "date of the slot"
+    }
+   ]
+  },
+  {
+   "text": "The same 1B synthetic tick rows over 64 symbols were loaded",
+   "checks": [
+    {
+     "value": "1",
+     "expr": "str(load('results/columnar/load-1796404315.json')['rows'] // 1000000000)"
+    },
+    {
+     "value": "64",
+     "expr": "str(load('results/columnar/load-1796404315.json')['symbols'])"
+    }
+   ]
+  },
+  {
+   "text": "Four of the five are faster here, at 0.09x to 0.75x of DuckDB's time;",
+   "checks": [
+    {
+     "value": "0.09",
+     "expr": "f(min([a['median_ms'] / b['median_ms'] for a in jsonl('results/columnar/query-lsm-stats-1796404316.jsonl') for b in jsonl('results/columnar/query-duckdb-1796404422.jsonl') if a['query'] == b['query']]), '.2f')"
+    },
+    {
+     "value": "0.75",
+     "expr": "f(max([x for x in [a['median_ms'] / b['median_ms'] for a in jsonl('results/columnar/query-lsm-stats-1796404316.jsonl') for b in jsonl('results/columnar/query-duckdb-1796404422.jsonl') if a['query'] == b['query']] if x < 1]), '.2f')"
+    }
+   ]
+  },
+  {
+   "text": "q4 (count and sum of size per symbol over every row) takes 3006 ms against DuckDB's 364 ms, 8.26x, and misses the 1.5x target.",
+   "checks": [
+    {
+     "value": "3006",
+     "expr": "f([r for r in jsonl('results/columnar/query-lsm-stats-1796404316.jsonl') if r['query'] == 'q4'][0]['median_ms'], '.0f')"
+    },
+    {
+     "value": "364",
+     "expr": "f([r for r in jsonl('results/columnar/query-duckdb-1796404422.jsonl') if r['query'] == 'q4'][0]['median_ms'], '.0f')"
+    },
+    {
+     "value": "8.26",
+     "expr": "f(([r for r in jsonl('results/columnar/query-lsm-stats-1796404316.jsonl') if r['query'] == 'q4'][0]['median_ms'] / [r for r in jsonl('results/columnar/query-duckdb-1796404422.jsonl') if r['query'] == 'q4'][0]['median_ms']), '.2f')"
+    },
+    {
+     "value": "1.5",
+     "why": "roadmap target"
+    }
+   ]
+  },
+  {
+   "text": "so the query still reads all 10.5 GB of chunks.",
+   "checks": [
+    {
+     "value": "10.5",
+     "expr": "f(load('results/columnar/load-1796404315.json')['encoded_bytes'] / 1e9, '.1f')"
+    }
+   ]
+  },
+  {
+   "text": "The engine's chunks take 10.49 bytes per row (no compression), DuckDB's file 7.57.",
+   "checks": [
+    {
+     "value": "10.49",
+     "expr": "f(load('results/columnar/load-1796404315.json')['on_disk_bytes_per_row'], '.2f')"
+    },
+    {
+     "value": "7.57",
+     "expr": "f(load('results/columnar/load-duckdb-1796404422.json')['bytes_per_row'], '.2f')"
+    }
+   ]
+  },
+  {
+   "text": "that step grew swap by 1,918 MB, over the slot's 1 GB limit.",
+   "checks": [
+    {
+     "value": "1,918",
+     "expr": "f(load('results/slot/columnar-duckdb-load-2026-12-04T17:13:04Z.json')['swap_growth_mb'], ',')"
+    },
+    {
+     "value": "1",
+     "why": "the slot's swap-growth limit"
+    }
+   ]
+  },
+  {
+   "text": "Three runs on a 3B-row engine directory of 29.3 GiB in 470 files, about twice RAM, on the laptop's SSD: backup at 594, 334 and 297 MiB/s, restore at 503, 323 and 338 MiB/s, writers paused for 114 to 123 ms.",
+   "checks": [
+    {
+     "value": "3",
+     "why": "three runs; 3B rows is the directory's name (bench-data/ts3b)"
+    },
+    {
+     "value": "29.3",
+     "expr": "f(load('results/backup/1796402935.json')['backup']['bytes'] / 2**30, '.1f')"
+    },
+    {
+     "value": "470",
+     "expr": "str(load('results/backup/1796402935.json')['backup']['files'])"
+    },
+    {
+     "value": "594",
+     "expr": "f(load('results/backup/1796402935.json')['backup_mib_s'], '.0f')"
+    },
+    {
+     "value": "334",
+     "expr": "f(load('results/backup/1796403149.json')['backup_mib_s'], '.0f')"
+    },
+    {
+     "value": "297",
+     "expr": "f(load('results/backup/1796403370.json')['backup_mib_s'], '.0f')"
+    },
+    {
+     "value": "503",
+     "expr": "f(load('results/backup/1796402935.json')['restore_mib_s'], '.0f')"
+    },
+    {
+     "value": "323",
+     "expr": "f(load('results/backup/1796403149.json')['restore_mib_s'], '.0f')"
+    },
+    {
+     "value": "338",
+     "expr": "f(load('results/backup/1796403370.json')['restore_mib_s'], '.0f')"
+    },
+    {
+     "value": "114",
+     "expr": "f(min(load(p)['backup']['pause_secs'] for p in ['results/backup/1796402935.json', 'results/backup/1796403149.json', 'results/backup/1796403370.json']) * 1000, '.0f')"
+    },
+    {
+     "value": "123",
+     "expr": "f(max(load(p)['backup']['pause_secs'] for p in ['results/backup/1796402935.json', 'results/backup/1796403149.json', 'results/backup/1796403370.json']) * 1000, '.0f')"
+    }
+   ]
+  },
+  {
+   "text": "1 TiB, a backup takes 29, 52 and 59 minutes. Only the first run meets the 30-minute target and the median misses it.",
+   "checks": [
+    {
+     "value": "1",
+     "why": "projection size"
+    },
+    {
+     "value": "29",
+     "expr": "f(load('results/backup/1796402935.json')['projected_1tib_minutes']['backup'], '.0f')"
+    },
+    {
+     "value": "52",
+     "expr": "f(load('results/backup/1796403149.json')['projected_1tib_minutes']['backup'], '.0f')"
+    },
+    {
+     "value": "59",
+     "expr": "f(load('results/backup/1796403370.json')['projected_1tib_minutes']['backup'], '.0f')"
+    },
+    {
+     "value": "30",
+     "why": "roadmap target"
+    }
+   ]
+  },
+  {
+   "text": "while each run wrote about 63 GB to the same SSD;",
+   "checks": [
+    {
+     "value": "63",
+     "expr": "f(2 * load('results/backup/1796402935.json')['backup']['bytes'] / 1e9, '.0f')"
+    }
+   ]
+  },
+  {
+   "text": "A 1 TB run was not done",
+   "checks": [
+    {
+     "value": "1",
+     "why": "roadmap target size"
+    }
+   ]
+  },
+  {
+   "text": "Write and space amplification with 1 or 4 compaction threads",
+   "checks": [
+    {
+     "value": "1",
+     "why": "configuration studied"
+    },
+    {
+     "value": "4",
+     "why": "configuration studied"
+    }
+   ]
+  },
+  {
+   "text": "On workload A, 4 threads with min-overlap picking give write amplification 4.01 against RocksDB's 3.37 (1.19x) and space amplification 1.26 against 1.20: inside the 20% target, narrowly. The default, 1 thread with round-robin, is at 4.16 (1.23x), outside it. On the load phase 4 threads with min-overlap write 3.00 against RocksDB's 3.26.",
+   "checks": [
+    {
+     "value": "4",
+     "why": "configuration"
+    },
+    {
+     "value": "4.01",
+     "expr": "f(median([r['run']['write_amplification'] for r in jsonl('results/compaction/ycsb.jsonl') if r['workload'] == 'a' and r['engine'] == 'lsm' and r['compaction_threads'] == 4 and r['compaction_pick'] == 'min']), '.2f')"
+    },
+    {
+     "value": "3.37",
+     "expr": "f(median([r['run']['write_amplification'] for r in jsonl('results/compaction/ycsb.jsonl') if r['workload'] == 'a' and r['engine'] == 'rocksdb']), '.2f')"
+    },
+    {
+     "value": "1.19",
+     "expr": "f(median([r['run']['write_amplification'] for r in jsonl('results/compaction/ycsb.jsonl') if r['workload'] == 'a' and r['engine'] == 'lsm' and r['compaction_threads'] == 4 and r['compaction_pick'] == 'min']) / median([r['run']['write_amplification'] for r in jsonl('results/compaction/ycsb.jsonl') if r['workload'] == 'a' and r['engine'] == 'rocksdb']), '.2f')"
+    },
+    {
+     "value": "1.26",
+     "expr": "f(median([r['run']['space_amplification'] for r in jsonl('results/compaction/ycsb.jsonl') if r['workload'] == 'a' and r['engine'] == 'lsm' and r['compaction_threads'] == 4 and r['compaction_pick'] == 'min']), '.2f')"
+    },
+    {
+     "value": "1.20",
+     "expr": "f(median([r['run']['space_amplification'] for r in jsonl('results/compaction/ycsb.jsonl') if r['workload'] == 'a' and r['engine'] == 'rocksdb']), '.2f')"
+    },
+    {
+     "value": "20",
+     "why": "roadmap target"
+    },
+    {
+     "value": "1",
+     "why": "configuration"
+    },
+    {
+     "value": "4.16",
+     "expr": "f(median([r['run']['write_amplification'] for r in jsonl('results/compaction/ycsb.jsonl') if r['workload'] == 'a' and r['engine'] == 'lsm' and r['compaction_threads'] == 1 and r['compaction_pick'] == 'rr']), '.2f')"
+    },
+    {
+     "value": "1.23",
+     "expr": "f(median([r['run']['write_amplification'] for r in jsonl('results/compaction/ycsb.jsonl') if r['workload'] == 'a' and r['engine'] == 'lsm' and r['compaction_threads'] == 1 and r['compaction_pick'] == 'rr']) / median([r['run']['write_amplification'] for r in jsonl('results/compaction/ycsb.jsonl') if r['workload'] == 'a' and r['engine'] == 'rocksdb']), '.2f')"
+    },
+    {
+     "value": "4",
+     "why": "configuration"
+    },
+    {
+     "value": "3.00",
+     "expr": "f(median([r['load']['write_amplification'] for r in jsonl('results/compaction/ycsb.jsonl') if r['workload'] == 'load' and r['engine'] == 'lsm' and r['compaction_threads'] == 4 and r['compaction_pick'] == 'min']), '.2f')"
+    },
+    {
+     "value": "3.26",
+     "expr": "f(median([r['load']['write_amplification'] for r in jsonl('results/compaction/ycsb.jsonl') if r['workload'] == 'load' and r['engine'] == 'rocksdb']), '.2f')"
+    }
+   ]
+  },
+  {
+   "text": "Both engines ran about half as fast as on Dec 3 (RocksDB's load 159k writes/s against 285k),",
+   "checks": [
+    {
+     "value": "3",
+     "why": "date of the earlier pass"
+    },
+    {
+     "value": "159",
+     "expr": "k(median([r['load']['ops_per_sec'] for r in jsonl('results/compaction/ycsb.jsonl') if r['workload'] == 'load' and r['engine'] == 'rocksdb']))[:-1]"
+    },
+    {
+     "value": "285",
+     "expr": "k(sel(jsonl('results/2026-12-03/ycsb.jsonl'), engine='rocksdb', workload='load', value_size=1000)[0]['load']['ops_per_sec'])[:-1]"
+    }
+   ]
+  },
+  {
+   "text": "the study's throughput is not compared with the Dec 3 pass.",
+   "checks": [
+    {
+     "value": "3",
+     "why": "date"
+    }
+   ]
+  },
+  {
+   "text": "and the run gave up after 20 s",
+   "checks": [
+    {
+     "value": "20",
+     "expr": "grep('src/replicated/admin.rs', r'timeout: Duration::from_secs\\((\\d+)\\)')"
+    }
+   ]
+  },
+  {
+   "text": "| Tick aggregates within 1.5x of DuckDB (Jun to Aug item) | 1.5x on the 1B-row set | 4 of 5 queries faster than DuckDB; q4 8.26x slower |",
+   "checks": [
+    {
+     "value": "1.5",
+     "why": "target"
+    },
+    {
+     "value": "1.5",
+     "why": "target"
+    },
+    {
+     "value": "1",
+     "expr": "str(load('results/columnar/load-1796404315.json')['rows'] // 1000000000)"
+    },
+    {
+     "value": "4",
+     "expr": "str(len([x for x in [a['median_ms'] / b['median_ms'] for a in jsonl('results/columnar/query-lsm-stats-1796404316.jsonl') for b in jsonl('results/columnar/query-duckdb-1796404422.jsonl') if a['query'] == b['query']] if x < 1]))"
+    },
+    {
+     "value": "5",
+     "expr": "str(len([a['median_ms'] / b['median_ms'] for a in jsonl('results/columnar/query-lsm-stats-1796404316.jsonl') for b in jsonl('results/columnar/query-duckdb-1796404422.jsonl') if a['query'] == b['query']]))"
+    },
+    {
+     "value": "8.26",
+     "expr": "f(([r for r in jsonl('results/columnar/query-lsm-stats-1796404316.jsonl') if r['query'] == 'q4'][0]['median_ms'] / [r for r in jsonl('results/columnar/query-duckdb-1796404422.jsonl') if r['query'] == 'q4'][0]['median_ms']), '.2f')"
+    }
+   ]
+  },
+  {
+   "text": "| Write and space amplification within 20% of RocksDB (Mar to May item) | 20% | workload A: 1.19x write, 1.05x space with 4 compaction threads and min-overlap picking; 1.23x with the defaults; F not studied |",
+   "checks": [
+    {
+     "value": "20",
+     "why": "target"
+    },
+    {
+     "value": "20",
+     "why": "target"
+    },
+    {
+     "value": "1.19",
+     "expr": "f(median([r['run']['write_amplification'] for r in jsonl('results/compaction/ycsb.jsonl') if r['workload'] == 'a' and r['engine'] == 'lsm' and r['compaction_threads'] == 4 and r['compaction_pick'] == 'min']) / median([r['run']['write_amplification'] for r in jsonl('results/compaction/ycsb.jsonl') if r['workload'] == 'a' and r['engine'] == 'rocksdb']), '.2f')"
+    },
+    {
+     "value": "1.05",
+     "expr": "f(median([r['run']['space_amplification'] for r in jsonl('results/compaction/ycsb.jsonl') if r['workload'] == 'a' and r['engine'] == 'lsm' and r['compaction_threads'] == 4 and r['compaction_pick'] == 'min']) / median([r['run']['space_amplification'] for r in jsonl('results/compaction/ycsb.jsonl') if r['workload'] == 'a' and r['engine'] == 'rocksdb']), '.2f')"
+    },
+    {
+     "value": "4",
+     "why": "configuration"
+    },
+    {
+     "value": "1.23",
+     "expr": "f(median([r['run']['write_amplification'] for r in jsonl('results/compaction/ycsb.jsonl') if r['workload'] == 'a' and r['engine'] == 'lsm' and r['compaction_threads'] == 1 and r['compaction_pick'] == 'rr']) / median([r['run']['write_amplification'] for r in jsonl('results/compaction/ycsb.jsonl') if r['workload'] == 'a' and r['engine'] == 'rocksdb']), '.2f')"
+    }
+   ]
+  },
+  {
+   "text": "| Backup and restore of 1TB under 30 minutes (Sep to Nov item) | 30 min | projected from 29.3 GiB: backup 29, 52 and 59 min over 3 runs | not met (median 52 min); 1 TB not run |",
+   "checks": [
+    {
+     "value": "1",
+     "why": "target"
+    },
+    {
+     "value": "30",
+     "why": "target"
+    },
+    {
+     "value": "30",
+     "why": "target"
+    },
+    {
+     "value": "29.3",
+     "expr": "f(load('results/backup/1796402935.json')['backup']['bytes'] / 2**30, '.1f')"
+    },
+    {
+     "value": "29",
+     "expr": "f(load('results/backup/1796402935.json')['projected_1tib_minutes']['backup'], '.0f')"
+    },
+    {
+     "value": "52",
+     "expr": "f(load('results/backup/1796403149.json')['projected_1tib_minutes']['backup'], '.0f')"
+    },
+    {
+     "value": "59",
+     "expr": "f(load('results/backup/1796403370.json')['projected_1tib_minutes']['backup'], '.0f')"
+    },
+    {
+     "value": "3",
+     "expr": "str(len(['results/backup/1796402935.json', 'results/backup/1796403149.json', 'results/backup/1796403370.json']))"
+    },
+    {
+     "value": "52",
+     "expr": "f(median([load(p)['projected_1tib_minutes']['backup'] for p in ['results/backup/1796402935.json', 'results/backup/1796403149.json', 'results/backup/1796403370.json']]), '.0f')"
+    },
+    {
+     "value": "1",
+     "why": "target size"
+    }
+   ]
+  },
+  {
+   "text": "| TPC-C-style 10k tpmC-equivalent on 5 nodes (Jun to Aug item) | 10k |",
+   "checks": [
+    {
+     "value": "10",
+     "why": "target"
+    },
+    {
+     "value": "5",
+     "why": "target"
+    },
+    {
+     "value": "10",
+     "why": "target"
+    }
+   ]
+  },
+  {
+   "text": "| not met (q4); see the Dec 4 slot |",
+   "checks": [
+    {
+     "value": "4",
+     "why": "date of the slot"
+    }
+   ]
   }
  ]
 }

@@ -1,0 +1,23 @@
+{
+  "step": "compaction-lsm-a-t4-rr",
+  "commit": "c907db7",
+  "start": "2026-12-04T17:00:33Z",
+  "end": "2026-12-04T17:01:22Z",
+  "exit_code": 0,
+  "bg_work": false,
+  "lock_mode": "HARD",
+  "swap_growth_mb": 0,
+  "swap_growth_ok": true,
+  "before": {
+    "uptime": "12:00  up 22:42, 1 user, load averages: 3.17 3.20 4.12",
+    "free_pct": "77",
+    "swap_used_mb": "4464",
+    "foreign": ""
+  },
+  "after": {
+    "uptime": "12:01  up 22:43, 1 user, load averages: 3.36 3.27 4.09",
+    "free_pct": "76",
+    "swap_used_mb": "4464",
+    "foreign": ""
+  }
+}

@@ -83,4 +83,8 @@ Reported numbers are not comparable with audited TPC-C results:
 
 ## Results
 
-Not run yet.
+Not measured yet. The Dec 4 run failed during cluster setup when a learner
+added by the rebalance never caught up (node logs in
+`results/tpcc/failed-2026-12-04/`). The suspected cause is a Raft liveness
+gap: a leader that sends a snapshot waits for its acknowledgement and
+nothing retries a lost snapshot. A fix with a test is on its own branch.

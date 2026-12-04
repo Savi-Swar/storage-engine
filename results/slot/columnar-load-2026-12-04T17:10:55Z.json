@@ -1,0 +1,23 @@
+{
+  "step": "columnar-load",
+  "commit": "c907db7",
+  "start": "2026-12-04T17:10:55Z",
+  "end": "2026-12-04T17:11:55Z",
+  "exit_code": 0,
+  "bg_work": false,
+  "lock_mode": "HARD",
+  "swap_growth_mb": 0,
+  "swap_growth_ok": true,
+  "before": {
+    "uptime": "12:10  up 22:52, 1 user, load averages: 4.08 3.95 4.16",
+    "free_pct": "77",
+    "swap_used_mb": "4146",
+    "foreign": "10850 5.2% 1404MB /Applications/Claude.app/Contents/Frameworks/Claude; "
+  },
+  "after": {
+    "uptime": "12:11  up 22:53, 1 user, load averages: 4.09 3.94 4.14",
+    "free_pct": "70",
+    "swap_used_mb": "4146",
+    "foreign": ""
+  }
+}

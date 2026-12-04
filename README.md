@@ -32,6 +32,10 @@ replicated, sharded, transactional database. Full design in
 | Cross-shard transactions (Jun to Aug item) | zero anomalies at SI | two-phase commit over Raft groups (Percolator-style, timestamp oracle in the leftmost shard); concurrent transfers across two shards keep every snapshot total exact; readers finish transactions whose client died; Jepsen transaction mode on real processes: 0 snapshot-isolation anomalies over 8 minutes of fault injection | implemented; the 50-hour run is not done |
 | SQL subset (Sep to Nov item, pulled forward) | DDL, DML, SELECT with WHERE/GROUP BY/ORDER BY/LIMIT/JOIN, indexes | all of it on the row path, every statement one MVCC transaction; 1,500-step randomized differential test vs an in-memory model | row path done; columnar path and performance not measured |
 | Range sharding (Mar to May item) | split and merge under load | online split through the shard's Raft log, no data copied; stale clients redirected; cross-shard scans; membership change over the wire; node join, replica moves and rebalance; split by size; merge under concurrent writes with 0 acknowledged writes lost | split, merge, rebalance done (3 to 4 nodes, functional); 10-node throughput target not measured |
+| Tick aggregates within 1.5x of DuckDB (Jun to Aug item) | 1.5x on the 1B-row set | 4 of 5 queries faster than DuckDB; q4 8.26x slower | not met (q4); see the Dec 4 slot |
+| Write and space amplification within 20% of RocksDB (Mar to May item) | 20% | workload A: 1.19x write, 1.05x space with 4 compaction threads and min-overlap picking; 1.23x with the defaults; F not studied | met on A with the tuned picker, narrowly; not on the defaults |
+| Backup and restore of 1TB under 30 minutes (Sep to Nov item) | 30 min | projected from 29.3 GiB: backup 29, 52 and 59 min over 3 runs | not met (median 52 min); 1 TB not run |
+| TPC-C-style 10k tpmC-equivalent on 5 nodes (Jun to Aug item) | 10k | setup failed on a learner that never caught up | not measured |
 
 ## Results
 
@@ -144,6 +148,70 @@ before each run. Both are kept as samples of a noisy machine.
   concurrent writers; 3.9 and 4.1 writes per syscall in the 8-thread load
   records at 1000 B and 100 B values, `records / group_commits`) is in,
   client write batches are not.
+
+## Benchmark slot of Dec 4: columnar, backup, compaction, TPC-C
+
+These steps ran in a benchmark slot with the other sessions on this laptop
+holding off timed work. Each step has a record of the machine before and
+after it in `results/slot/`, and none recorded foreign work. Records from an
+earlier columnar attempt that overlapped another session's test are kept
+in `results/slot/contended/` and not used.
+
+### Columnar ticks against DuckDB
+
+The same 1B synthetic tick rows over 64 symbols were loaded into the
+engine's columnar chunks and into DuckDB, and five aggregate queries were
+timed five times each after a warm-up (medians, `results/columnar/`). Both
+systems returned the same answer to every query. Four of the five are
+faster here, at 0.09x to 0.75x of DuckDB's time; q1 is answered from
+per-chunk statistics without decoding a row. DuckDB's shell timer reports
+whole milliseconds, so its small times are coarse.
+
+q4 (count and sum of size per symbol over every row) takes 3006 ms against
+DuckDB's 364 ms, 8.26x, and misses the 1.5x target. Every chunk is answered
+from its statistics there too, but the statistics sit in the header of each
+chunk's value and the scan returns whole values, so the query still reads
+all 10.5 GB of chunks. Storing the statistics under their own key is the
+fix; it is not built yet.
+
+The engine's chunks take 10.49 bytes per row (no compression), DuckDB's
+file 7.57. DuckDB's load time is not reported: that step grew swap by
+1,918 MB, over the slot's 1 GB limit.
+
+### Backup and restore
+
+Three runs on a 3B-row engine directory of 29.3 GiB in 470 files, about
+twice RAM, on the laptop's SSD: backup at 594, 334 and 297 MiB/s, restore
+at 503, 323 and 338 MiB/s, writers paused for 114 to 123 ms. Projected to
+1 TiB, a backup takes 29, 52 and 59 minutes. Only the first run meets the
+30-minute target and the median misses it. Throughput fell run by run
+while each run wrote about 63 GB to the same SSD; sustained-write slowdown
+is the likely cause but was not measured on its own. A 1 TB run was not
+done: the laptop cannot hold the data and two copies.
+
+### Compaction study
+
+Write and space amplification with 1 or 4 compaction threads and
+round-robin or min-overlap file picking, three runs each, against RocksDB
+(`results/compaction/ycsb.jsonl`). On workload A, 4 threads with
+min-overlap picking give write amplification 4.01 against RocksDB's 3.37
+(1.19x) and space amplification 1.26 against 1.20: inside the 20% target,
+narrowly. The default, 1 thread with round-robin, is at 4.16 (1.23x),
+outside it. On the load phase 4 threads with min-overlap write 3.00
+against RocksDB's 3.26. Workload F was not part of the study. Both
+engines ran about half as fast as on Dec 3 (RocksDB's load 159k writes/s
+against 285k), consistent with the SSD slowdown above, so the study's
+throughput is not compared with the Dec 3 pass.
+
+### TPC-C-style workload
+
+Not measured. The first run failed during cluster setup: a learner that
+the rebalance added never caught up, and the run gave up after 20 s
+(node logs in `results/tpcc/failed-2026-12-04/`). Reading the Raft code
+found a liveness gap that fits: a leader that sends a snapshot waits for
+its acknowledgement and nothing retries it if the snapshot is lost. A fix
+with a test is on its own branch; it is not confirmed as the cause until
+TPC-C runs clean.
 
 ## Tick-stream ingest
 

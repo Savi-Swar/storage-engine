@@ -1,0 +1,22 @@
+{
+  "step": "columnar-lsm-stats",
+  "commit": "c907db7",
+  "start": "2026-12-04T16:42:54Z",
+  "end": "2026-12-04T16:43:13Z",
+  "exit_code": 0,
+  "bg_work": true,
+  "lock_mode": "HARD",
+  "before": {
+    "uptime": "11:42  up 22:24, 1 user, load averages: 5.68 4.08 4.57",
+    "free_pct": "60",
+    "swap_used_mb": "3053",
+    "foreign": "41433 68.3% 45MB /Users/savi/Projects/exchange-engine-sim/sdk/python/.venv/bin/python; 41339 50.9% 23MB ../../build/src/server/exchange_server; "
+  },
+  "after": {
+    "uptime": "11:43  up 22:25, 1 user, load averages: 10.59 5.23 4.97",
+    "free_pct": "60",
+    "swap_used_mb": "3045",
+    "foreign": ""
+  },
+  "contention": "contended: exchange-engine ran a ~65 s smoke test (2 shards, 2 gateways, 12 bots, ~0.6 GB) from about 16:42:40Z to 16:43:44Z (its own disclosure); rerun"
+}

@@ -1,0 +1,23 @@
+{
+  "step": "compaction-lsm-load-t1-min",
+  "commit": "c907db7",
+  "start": "2026-12-04T16:56:45Z",
+  "end": "2026-12-04T16:57:19Z",
+  "exit_code": 0,
+  "bg_work": false,
+  "lock_mode": "HARD",
+  "swap_growth_mb": -8,
+  "swap_growth_ok": true,
+  "before": {
+    "uptime": "11:56  up 22:38, 1 user, load averages: 2.55 3.25 4.42",
+    "free_pct": "78",
+    "swap_used_mb": "4520",
+    "foreign": ""
+  },
+  "after": {
+    "uptime": "11:57  up 22:39, 1 user, load averages: 3.02 3.29 4.40",
+    "free_pct": "77",
+    "swap_used_mb": "4512",
+    "foreign": ""
+  }
+}

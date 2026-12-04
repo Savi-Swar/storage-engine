@@ -1,0 +1,23 @@
+{
+  "step": "tpcc-seed1",
+  "commit": "c907db7",
+  "start": "2026-12-04T17:08:54Z",
+  "end": "2026-12-04T17:09:23Z",
+  "exit_code": 101,
+  "bg_work": false,
+  "lock_mode": "HARD",
+  "swap_growth_mb": -24,
+  "swap_growth_ok": true,
+  "before": {
+    "uptime": "12:08  up 22:50, 1 user, load averages: 2.62 3.85 4.17",
+    "free_pct": "76",
+    "swap_used_mb": "4178",
+    "foreign": ""
+  },
+  "after": {
+    "uptime": "12:09  up 22:51, 1 user, load averages: 3.18 3.85 4.16",
+    "free_pct": "76",
+    "swap_used_mb": "4154",
+    "foreign": "10850 3.7% 1367MB /Applications/Claude.app/Contents/Frameworks/Claude; "
+  }
+}

@@ -1,0 +1,23 @@
+{
+  "step": "backup-run3",
+  "commit": "c907db7",
+  "start": "2026-12-04T16:52:29Z",
+  "end": "2026-12-04T16:56:10Z",
+  "exit_code": 0,
+  "bg_work": false,
+  "lock_mode": "HARD",
+  "swap_growth_mb": -112,
+  "swap_growth_ok": true,
+  "before": {
+    "uptime": "11:52  up 22:34, 1 user, load averages: 2.44 4.43 5.17",
+    "free_pct": "76",
+    "swap_used_mb": "4640",
+    "foreign": ""
+  },
+  "after": {
+    "uptime": "11:56  up 22:38, 1 user, load averages: 2.46 3.32 4.50",
+    "free_pct": "73",
+    "swap_used_mb": "4528",
+    "foreign": ""
+  }
+}
