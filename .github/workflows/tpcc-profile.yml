@@ -1,0 +1,66 @@
+name: tpcc-profile
+
+# Where a TPC-C-style transaction's time goes, on one GitHub runner. Push a
+# branch named profile/tpcc-<anything>. One job runs every configuration
+# back to back on the same machine, so they compare with each other; the
+# numbers are not headline throughput (that is timed on the Mac in a HARD
+# slot). Configurations: 32 and 1 terminals (contention or per-transaction
+# path?), each with the Raft log fsynced and not (what fsync costs).
+on:
+  push:
+    branches: ["profile/tpcc-**"]
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  profile:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo build --release --bin rkv --bin tpcc
+      - name: runs
+        run: |
+          set -u
+          echo "nproc $(nproc); $(free -m | sed -n 2p)"
+          rc=0
+          for rep in 1 2; do
+            for cfg in t32-sync t1-sync t32-nosync t1-nosync; do
+              t=${cfg%%-*}; t=${t#t}
+              sync=""; [ "${cfg##*-}" = nosync ] && sync="--no-sync"
+              out="out/$cfg-r$rep"; mkdir -p "$out"
+              rm -rf work
+              echo "== $cfg rep $rep load $(cut -d' ' -f1-3 /proc/loadavg)"
+              target/release/tpcc --nodes 5 --warehouses 10 --terminals "$t" --warmup 10 \
+                --duration 60 --seed 1 $sync --dir work --out "$out" > "$out/log.txt" 2>&1 || { echo "$cfg failed"; tail -20 "$out/log.txt"; rc=1; }
+            done
+          done
+          rm -rf work
+          exit $rc
+      - name: breakdown
+        if: always()
+        run: |
+          python3 -I - <<'PY'
+          import glob, json, os
+          kinds = ["new_order", "payment"]
+          rows = []
+          for d in sorted(glob.glob("out/*")):
+              for f in glob.glob(f"{d}/[0-9]*.json"):
+                  r = json.load(open(f))
+                  for k in kinds:
+                      p = r["phases"][k]
+                      m = p["ms_per_commit"]
+                      rows.append((os.path.basename(d), k, r["tpmc_equivalent"], r["per_kind"][k]["p50_ms"], p["attempts"] / max(p["commits"], 1), p["per_commit"]["reads"], p["per_commit"]["lock_waits"], m))
+          print(f"{'config':16} {'kind':10} {'tpmC':>6} {'p50ms':>7} {'att/c':>5} {'reads':>5} {'lkw':>5} " + " ".join(f"{x:>8}" for x in ["total", "tso", "read", "lockwait", "prewrite", "commit", "rollback", "backoff", "other"]))
+          for cfg, k, tp, p50, att, reads, lw, m in rows:
+              print(f"{cfg:16} {k:10} {tp:6.0f} {p50:7.1f} {att:5.2f} {reads:5.1f} {lw:5.2f} " + " ".join(f"{m[x]:8.1f}" for x in ["total", "tso", "read_excluding_lock_wait", "lock_wait", "prewrite", "commit", "rollback", "backoff", "other"]))
+          PY
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tpcc-profile
+          path: out/
+          retention-days: 30

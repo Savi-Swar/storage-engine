@@ -13,7 +13,7 @@ pub mod transport;
 pub mod txn;
 
 pub use admin::{Admin, Move, TickReport};
-pub use client::{Client, ClientError, ShardedClient, Transaction, TxnError};
+pub use client::{Client, ClientError, ShardedClient, Transaction, TxnError, TxnStats};
 pub use node::{Node, NodeConfig};
 pub use shard::{ShardDesc, ShardMap};
 
