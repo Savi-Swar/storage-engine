@@ -3,8 +3,11 @@
 
 Standard library only. For each (engine, workload) cell: median over runs of
 throughput and latency percentiles, plus the spread (max - min) / median of
-throughput. The noise floor is the largest throughput spread observed for
-RocksDB. Gaps smaller than the noise floor are marked "within noise".
+throughput. A gap is marked "within noise" when the two engines'
+run-to-run throughput ranges (min to max) overlap on that workload, and as
+a measured gap otherwise. (An earlier version compared every gap with one
+global floor, RocksDB's largest spread on any workload; that called C's
+1.28x "within noise" although the ranges were far apart.)
 
 Usage: report.py results/DATE/ycsb.jsonl [--readme README.md]
 """
@@ -60,10 +63,6 @@ def main():
                 vals.append(v)
         return vals
 
-    # Noise floor: largest run-to-run throughput spread for RocksDB.
-    noise = 0.0
-    for wl in workloads:
-        noise = max(noise, spread(agg("rocksdb", wl, "run.ops_per_sec")))
     runs = max((len(v) for k, v in cells.items() if k[1] in workloads), default=0)
 
     out = []
@@ -73,15 +72,16 @@ def main():
     out.append(f"{meta.get('records', '?'):,} records x {meta.get('value_size', '?')} B values, "
                f"{meta.get('ops', '?'):,} operations per workload, {meta.get('threads', '?')} client threads, "
                f"`sync=false`, compression off, 64 MiB memtable, 256 MiB block cache, both engines. "
-               f"Median of {runs} runs from a fresh load each; "
-               f"noise floor (largest RocksDB run-to-run throughput spread) **{noise * 100:.1f}%**.")
+               f"Median of {runs} runs from a fresh load each; ± is the run-to-run spread "
+               f"(max - min) / median. \"Within noise\" means the two engines' throughput ranges overlap.")
     out.append("")
     out.append("| Workload | Engine | Throughput (ops/s) | p50 (us) | p99 (us) | p99.9 (us) | Space amp | Write amp | vs RocksDB |")
     out.append("|---|---|---|---|---|---|---|---|---|")
     names = {"a": "A 50/50 read/update", "b": "B 95/5 read/update", "c": "C read-only",
              "d": "D 95/5 read/insert (latest)", "e": "E 95/5 scan/insert", "f": "F 50/50 read/RMW"}
     for wl in workloads:
-        rocks_tp = median(agg("rocksdb", wl, "run.ops_per_sec"))
+        rocks_runs = agg("rocksdb", wl, "run.ops_per_sec")
+        rocks_tp = median(rocks_runs)
         for engine in engines:
             tp = agg(engine, wl, "run.ops_per_sec")
             if not tp:
@@ -97,7 +97,8 @@ def main():
                 rel = "reference" if engine == "rocksdb" else "n/a"
             else:
                 ratio = rocks_tp / tpm
-                if abs(ratio - 1) <= noise:
+                overlap = min(tp) <= max(rocks_runs) and min(rocks_runs) <= max(tp)
+                if overlap:
                     rel = f"within noise ({ratio:.2f}x)"
                 elif ratio > 1:
                     rel = f"RocksDB {ratio:.2f}x faster"
@@ -110,7 +111,7 @@ def main():
     targets = []
     for engine in engines:
         for r in cells.get((engine, "load"), []):
-            targets.append(f"| Load {r['records']:,} x {r['value_size']} B, {r['threads']} threads | {engine} | "
+            targets.append(f"| Load {r['records']:,} x {r['value_size']} B, {r['threads']} threads (one run) | {engine} | "
                            f"{fmt_k(r['load']['ops_per_sec'])} writes/s | p99 {r['load']['latency']['p99_us']:.0f} us | "
                            f"write amp {r['load'].get('write_amplification') or float('nan'):.2f} |")
         for r in cells.get((engine, "scan1m"), []):
