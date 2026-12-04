@@ -51,3 +51,26 @@ class BuildSite(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class Details(unittest.TestCase):
+    def test_a_chunk_both_anomalous_and_failed_counts_once(self):
+        c = {
+            "anomalous_chunks": ["arts/campaign-txn-job0/1/1796404492.json"],
+            "failed_chunks": [{"artifact": "campaign-txn-job0", "chunk": 1}],
+        }
+        self.assertEqual(build_site.nbad(c), 1)
+        c["failed_chunks"].append({"artifact": "campaign-txn-job3", "chunk": 0})
+        self.assertEqual(build_site.nbad(c), 2)
+
+    def test_slot_record_matches_the_step_exactly(self):
+        # "columnar-duckdb" must not pick up "columnar-duckdb-load".
+        rec = build_site.slot_record("columnar-duckdb")
+        if rec is not None:
+            self.assertEqual(rec["step"], "columnar-duckdb")
+
+    def test_an_open_anomaly_is_stated_not_claimed_away(self):
+        page = build_site.build(Path(tempfile.mkdtemp()) / "site", "0" * 16).read_text()
+        if (ROOT / "results/evidence/campaigns/txn/summary.json").exists():
+            self.assertIn("open anomaly", page)
+            self.assertNotIn("with 0 anomalies", page)

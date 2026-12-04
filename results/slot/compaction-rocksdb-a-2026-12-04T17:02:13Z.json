@@ -19,5 +19,8 @@
     "free_pct": "80",
     "swap_used_mb": "4408",
     "foreign": "71574 99.6% 86MB /usr/bin/grep; "
-  }
+  },
+  "quiet_gate_load1_max": 2.5,
+  "quiet_gate_met": true,
+  "quiet_gate_note": "added after the slot (Dec 4 review): 1-minute load at the step's start against the 2.5 quiet gate"
 }

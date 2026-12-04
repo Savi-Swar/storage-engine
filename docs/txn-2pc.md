@@ -4,7 +4,10 @@ Status: implemented (`src/replicated/txn.rs`, `ShardedClient::begin`,
 `txn_get`, `commit`) and tested on three real nodes (`tests/txn.rs`) and
 under fault injection on real processes (`jepsen --txn`, `docs/jepsen.md`). Roadmap row: "Distributed
 transactions across shards (two-phase commit over Raft groups)", metric
-"zero anomalies at snapshot isolation" under fault injection.
+"zero anomalies at snapshot isolation" under fault injection. Not met: the
+first 50-hour campaign found an anomaly on Dec 4 (a stale read and a lost
+update; see the README's transactions section). It stays open until a
+full run on the fixed code is clean.
 
 ## Why not reuse the single-shard transactions
 

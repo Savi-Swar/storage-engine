@@ -1,0 +1,381 @@
+split at "m": accounts on shards 0 and 1
+[   1.06s] nemesis: kill -9 node 2
+[   3.28s] nemesis: restart node 2
+[   4.51s] nemesis: SIGSTOP node 3
+[   5.09s] nemesis: SIGCONT node 3
+[   6.65s] nemesis: SIGSTOP node 1
+[   8.20s] nemesis: SIGCONT node 1
+[   8.93s] nemesis: kill -9 node 2
+[  11.43s] nemesis: restart node 2
+[  12.74s] nemesis: isolate node 2
+[  15.75s] nemesis: heal partition
+[  16.75s] nemesis: kill -9 node 2
+[  19.15s] nemesis: restart node 2
+[  19.85s] nemesis: disk stall 200 ms on node 1
+[  22.05s] nemesis: stall off on node 1
+[  23.97s] nemesis: isolate node 1
+[  26.15s] nemesis: heal partition
+[  27.67s] nemesis: kill -9 node 3
+[  29.64s] nemesis: restart node 3
+[  30.32s] nemesis: kill -9 node 2
+[  30.94s] nemesis: restart node 2
+[  31.57s] nemesis: disk stall 200 ms on node 3
+[  34.48s] nemesis: stall off on node 3
+[  35.48s] nemesis: disk stall 200 ms on node 2
+[  36.97s] nemesis: stall off on node 2
+[  38.74s] nemesis: kill -9 node 2
+[  39.31s] nemesis: restart node 2
+[  41.20s] nemesis: kill -9 node 1
+[  42.06s] nemesis: restart node 1
+[  43.20s] nemesis: kill -9 node 2
+[  44.51s] nemesis: restart node 2
+[  45.24s] nemesis: SIGSTOP node 3
+[  47.66s] nemesis: SIGCONT node 3
+[  48.21s] nemesis: SIGSTOP node 2
+[  49.13s] nemesis: SIGCONT node 2
+[  50.09s] nemesis: SIGSTOP node 2
+[  51.92s] nemesis: SIGCONT node 2
+[  53.78s] nemesis: disk stall 200 ms on node 2
+[  55.59s] nemesis: stall off on node 2
+[  56.14s] nemesis: disk stall 200 ms on node 1
+[  57.66s] nemesis: stall off on node 1
+[  59.43s] nemesis: isolate node 2
+[  63.00s] nemesis: heal partition
+[  64.43s] nemesis: isolate node 3
+[  68.15s] nemesis: heal partition
+[  69.56s] nemesis: isolate node 3
+[  73.55s] nemesis: heal partition
+[  75.25s] nemesis: SIGSTOP node 1
+[  77.10s] nemesis: SIGCONT node 1
+[  78.89s] nemesis: isolate node 1
+[  81.32s] nemesis: heal partition
+[  82.94s] nemesis: SIGSTOP node 2
+[  84.56s] nemesis: SIGCONT node 2
+[  85.43s] nemesis: SIGSTOP node 3
+[  86.09s] nemesis: SIGCONT node 3
+[  87.28s] nemesis: kill -9 node 3
+[  89.88s] nemesis: restart node 3
+[  91.10s] nemesis: disk stall 200 ms on node 3
+[  93.35s] nemesis: stall off on node 3
+[  94.26s] nemesis: kill -9 node 3
+[  95.23s] nemesis: restart node 3
+[  95.84s] nemesis: kill -9 node 3
+[  98.58s] nemesis: restart node 3
+[ 100.04s] nemesis: SIGSTOP node 3
+[ 101.93s] nemesis: SIGCONT node 3
+[ 102.70s] nemesis: disk stall 200 ms on node 1
+[ 104.70s] nemesis: stall off on node 1
+[ 105.40s] nemesis: isolate node 2
+[ 108.63s] nemesis: heal partition
+[ 109.58s] nemesis: isolate node 2
+[ 111.81s] nemesis: heal partition
+[ 112.62s] nemesis: isolate node 2
+[ 113.72s] nemesis: heal partition
+[ 115.22s] nemesis: SIGSTOP node 2
+[ 115.62s] nemesis: SIGCONT node 2
+[ 116.29s] nemesis: isolate node 2
+[ 118.02s] nemesis: heal partition
+[ 118.81s] nemesis: kill -9 node 1
+[ 121.27s] nemesis: restart node 1
+[ 122.13s] nemesis: isolate node 3
+[ 124.46s] nemesis: heal partition
+[ 125.10s] nemesis: disk stall 200 ms on node 1
+[ 127.87s] nemesis: stall off on node 1
+[ 128.75s] nemesis: kill -9 node 2
+[ 130.98s] nemesis: restart node 2
+[ 132.11s] nemesis: disk stall 200 ms on node 3
+[ 133.35s] nemesis: stall off on node 3
+[ 134.87s] nemesis: disk stall 200 ms on node 3
+[ 136.64s] nemesis: stall off on node 3
+[ 138.17s] nemesis: SIGSTOP node 2
+[ 139.38s] nemesis: SIGCONT node 2
+[ 140.33s] nemesis: SIGSTOP node 2
+[ 141.70s] nemesis: SIGCONT node 2
+[ 142.22s] nemesis: kill -9 node 3
+[ 144.55s] nemesis: restart node 3
+[ 145.83s] nemesis: disk stall 200 ms on node 3
+[ 146.88s] nemesis: stall off on node 3
+[ 147.55s] nemesis: isolate node 2
+[ 150.52s] nemesis: heal partition
+[ 152.01s] nemesis: SIGSTOP node 3
+[ 152.43s] nemesis: SIGCONT node 3
+[ 154.37s] nemesis: SIGSTOP node 1
+[ 156.16s] nemesis: SIGCONT node 1
+[ 157.74s] nemesis: kill -9 node 1
+[ 159.26s] nemesis: restart node 1
+[ 160.86s] nemesis: disk stall 200 ms on node 3
+[ 163.77s] nemesis: stall off on node 3
+[ 164.37s] nemesis: isolate node 2
+[ 168.03s] nemesis: heal partition
+[ 169.98s] nemesis: kill -9 node 3
+[ 170.92s] nemesis: restart node 3
+[ 171.88s] nemesis: kill -9 node 2
+[ 174.29s] nemesis: restart node 2
+[ 174.82s] nemesis: disk stall 200 ms on node 3
+[ 176.37s] nemesis: stall off on node 3
+[ 177.77s] nemesis: kill -9 node 1
+[ 179.24s] nemesis: restart node 1
+[ 180.54s] nemesis: kill -9 node 2
+[ 182.41s] nemesis: restart node 2
+[ 183.20s] nemesis: kill -9 node 1
+[ 184.76s] nemesis: restart node 1
+[ 186.05s] nemesis: isolate node 3
+[ 189.32s] nemesis: heal partition
+[ 190.25s] nemesis: disk stall 200 ms on node 3
+[ 192.33s] nemesis: stall off on node 3
+[ 194.15s] nemesis: SIGSTOP node 2
+[ 194.67s] nemesis: SIGCONT node 2
+[ 196.56s] nemesis: isolate node 3
+[ 200.05s] nemesis: heal partition
+[ 201.44s] nemesis: SIGSTOP node 1
+[ 202.46s] nemesis: SIGCONT node 1
+[ 203.03s] nemesis: isolate node 1
+[ 206.63s] nemesis: heal partition
+[ 207.18s] nemesis: kill -9 node 1
+[ 209.93s] nemesis: restart node 1
+[ 211.91s] nemesis: disk stall 200 ms on node 2
+[ 214.37s] nemesis: stall off on node 2
+[ 214.96s] nemesis: disk stall 200 ms on node 1
+[ 217.44s] nemesis: stall off on node 1
+[ 218.33s] nemesis: kill -9 node 3
+[ 220.84s] nemesis: restart node 3
+[ 221.57s] nemesis: disk stall 200 ms on node 2
+[ 223.06s] nemesis: stall off on node 2
+[ 224.18s] nemesis: SIGSTOP node 1
+[ 225.16s] nemesis: SIGCONT node 1
+[ 226.86s] nemesis: disk stall 200 ms on node 1
+[ 228.96s] nemesis: stall off on node 1
+[ 230.93s] nemesis: disk stall 200 ms on node 2
+[ 232.93s] nemesis: stall off on node 2
+[ 234.91s] nemesis: isolate node 2
+[ 238.90s] nemesis: heal partition
+[ 240.28s] nemesis: SIGSTOP node 3
+[ 242.64s] nemesis: SIGCONT node 3
+[ 243.85s] nemesis: isolate node 3
+[ 245.74s] nemesis: heal partition
+[ 247.03s] nemesis: kill -9 node 2
+[ 249.56s] nemesis: restart node 2
+[ 251.34s] nemesis: SIGSTOP node 2
+[ 252.44s] nemesis: SIGCONT node 2
+[ 253.55s] nemesis: disk stall 200 ms on node 1
+[ 255.67s] nemesis: stall off on node 1
+[ 256.71s] nemesis: kill -9 node 1
+[ 258.06s] nemesis: restart node 1
+[ 259.70s] nemesis: disk stall 200 ms on node 3
+[ 262.55s] nemesis: stall off on node 3
+[ 264.53s] nemesis: kill -9 node 2
+[ 265.97s] nemesis: restart node 2
+[ 267.82s] nemesis: disk stall 200 ms on node 2
+[ 269.82s] nemesis: stall off on node 2
+[ 271.06s] nemesis: disk stall 200 ms on node 1
+[ 272.21s] nemesis: stall off on node 1
+[ 274.13s] nemesis: kill -9 node 3
+[ 275.06s] nemesis: restart node 3
+[ 276.28s] nemesis: isolate node 2
+[ 280.01s] nemesis: heal partition
+[ 281.68s] nemesis: isolate node 1
+[ 284.47s] nemesis: heal partition
+[ 285.89s] nemesis: isolate node 2
+[ 287.13s] nemesis: heal partition
+[ 288.10s] nemesis: kill -9 node 1
+[ 290.30s] nemesis: restart node 1
+[ 291.18s] nemesis: isolate node 3
+[ 294.17s] nemesis: heal partition
+[ 294.90s] nemesis: kill -9 node 3
+[ 296.44s] nemesis: restart node 3
+[ 297.73s] nemesis: disk stall 200 ms on node 1
+[ 300.01s] nemesis: stall off on node 1
+[ 301.42s] nemesis: isolate node 3
+[ 304.40s] nemesis: heal partition
+[ 306.30s] nemesis: disk stall 200 ms on node 1
+[ 307.69s] nemesis: stall off on node 1
+[ 308.69s] nemesis: disk stall 200 ms on node 3
+[ 309.80s] nemesis: stall off on node 3
+[ 310.92s] nemesis: kill -9 node 3
+[ 313.07s] nemesis: restart node 3
+[ 315.04s] nemesis: kill -9 node 2
+[ 316.44s] nemesis: restart node 2
+[ 317.27s] nemesis: disk stall 200 ms on node 2
+[ 318.38s] nemesis: stall off on node 2
+[ 320.20s] nemesis: disk stall 200 ms on node 2
+[ 322.48s] nemesis: stall off on node 2
+[ 323.53s] nemesis: kill -9 node 2
+[ 324.56s] nemesis: restart node 2
+[ 325.71s] nemesis: isolate node 3
+[ 329.70s] nemesis: heal partition
+[ 330.80s] nemesis: disk stall 200 ms on node 1
+[ 333.79s] nemesis: stall off on node 1
+[ 335.23s] nemesis: disk stall 200 ms on node 1
+[ 338.00s] nemesis: stall off on node 1
+[ 338.68s] nemesis: disk stall 200 ms on node 3
+[ 341.22s] nemesis: stall off on node 3
+[ 342.37s] nemesis: isolate node 2
+[ 344.90s] nemesis: heal partition
+[ 345.70s] nemesis: disk stall 200 ms on node 2
+[ 346.80s] nemesis: stall off on node 2
+[ 347.48s] nemesis: isolate node 1
+[ 350.81s] nemesis: heal partition
+[ 352.19s] nemesis: kill -9 node 1
+[ 353.60s] nemesis: restart node 1
+[ 355.60s] nemesis: isolate node 1
+[ 358.30s] nemesis: heal partition
+[ 359.87s] nemesis: disk stall 200 ms on node 1
+[ 361.58s] nemesis: stall off on node 1
+[ 362.90s] nemesis: isolate node 2
+[ 365.47s] nemesis: heal partition
+[ 367.00s] nemesis: isolate node 2
+[ 369.75s] nemesis: heal partition
+[ 371.46s] nemesis: SIGSTOP node 1
+[ 373.22s] nemesis: SIGCONT node 1
+[ 373.73s] nemesis: isolate node 1
+[ 376.71s] nemesis: heal partition
+[ 377.55s] nemesis: isolate node 2
+[ 380.07s] nemesis: heal partition
+[ 381.03s] nemesis: disk stall 200 ms on node 3
+[ 382.71s] nemesis: stall off on node 3
+[ 384.05s] nemesis: disk stall 200 ms on node 3
+[ 385.94s] nemesis: stall off on node 3
+[ 386.73s] nemesis: disk stall 200 ms on node 2
+[ 387.76s] nemesis: stall off on node 2
+[ 389.45s] nemesis: kill -9 node 2
+[ 389.98s] nemesis: restart node 2
+[ 391.75s] nemesis: disk stall 200 ms on node 1
+[ 393.22s] nemesis: stall off on node 1
+[ 394.03s] nemesis: disk stall 200 ms on node 3
+[ 395.75s] nemesis: stall off on node 3
+[ 397.60s] nemesis: kill -9 node 2
+[ 399.30s] nemesis: restart node 2
+[ 400.95s] nemesis: SIGSTOP node 3
+[ 403.01s] nemesis: SIGCONT node 3
+[ 404.56s] nemesis: disk stall 200 ms on node 2
+[ 407.37s] nemesis: stall off on node 2
+[ 409.16s] nemesis: kill -9 node 1
+[ 410.73s] nemesis: restart node 1
+[ 411.82s] nemesis: isolate node 2
+[ 413.79s] nemesis: heal partition
+[ 414.73s] nemesis: SIGSTOP node 1
+[ 416.40s] nemesis: SIGCONT node 1
+[ 418.10s] nemesis: isolate node 2
+[ 420.56s] nemesis: heal partition
+[ 422.23s] nemesis: SIGSTOP node 1
+[ 423.68s] nemesis: SIGCONT node 1
+[ 425.41s] nemesis: isolate node 1
+[ 427.16s] nemesis: heal partition
+[ 428.40s] nemesis: kill -9 node 1
+[ 430.16s] nemesis: restart node 1
+[ 431.84s] nemesis: isolate node 2
+[ 434.85s] nemesis: heal partition
+[ 435.50s] nemesis: isolate node 2
+[ 438.71s] nemesis: heal partition
+[ 439.62s] nemesis: disk stall 200 ms on node 2
+[ 441.57s] nemesis: stall off on node 2
+[ 442.76s] nemesis: SIGSTOP node 2
+[ 443.36s] nemesis: SIGCONT node 2
+[ 443.99s] nemesis: kill -9 node 1
+[ 444.56s] nemesis: restart node 1
+[ 445.15s] nemesis: kill -9 node 1
+[ 447.44s] nemesis: restart node 1
+[ 449.25s] nemesis: isolate node 2
+[ 450.43s] nemesis: heal partition
+[ 451.28s] nemesis: kill -9 node 3
+[ 453.30s] nemesis: restart node 3
+[ 453.92s] nemesis: isolate node 2
+[ 455.85s] nemesis: heal partition
+[ 456.85s] nemesis: SIGSTOP node 1
+[ 457.97s] nemesis: SIGCONT node 1
+[ 459.40s] nemesis: kill -9 node 2
+[ 461.87s] nemesis: restart node 2
+[ 463.79s] nemesis: kill -9 node 1
+[ 466.44s] nemesis: restart node 1
+[ 468.26s] nemesis: kill -9 node 3
+[ 470.81s] nemesis: restart node 3
+[ 472.75s] nemesis: disk stall 200 ms on node 2
+[ 474.49s] nemesis: stall off on node 2
+[ 475.15s] nemesis: disk stall 200 ms on node 1
+[ 476.19s] nemesis: stall off on node 1
+[ 477.07s] nemesis: isolate node 1
+[ 478.16s] nemesis: heal partition
+[ 479.01s] nemesis: disk stall 200 ms on node 2
+[ 480.76s] nemesis: stall off on node 2
+[ 482.56s] nemesis: isolate node 3
+[ 485.39s] nemesis: heal partition
+[ 485.93s] nemesis: isolate node 1
+[ 487.99s] nemesis: heal partition
+[ 488.79s] nemesis: disk stall 200 ms on node 2
+[ 489.96s] nemesis: stall off on node 2
+[ 491.45s] nemesis: kill -9 node 2
+[ 492.92s] nemesis: restart node 2
+[ 493.61s] nemesis: SIGSTOP node 3
+[ 494.76s] nemesis: SIGCONT node 3
+[ 496.63s] nemesis: isolate node 1
+[ 499.92s] nemesis: heal partition
+[ 500.85s] nemesis: SIGSTOP node 1
+[ 502.92s] nemesis: SIGCONT node 1
+[ 503.95s] nemesis: isolate node 3
+[ 505.29s] nemesis: heal partition
+[ 506.48s] nemesis: disk stall 200 ms on node 1
+[ 508.23s] nemesis: stall off on node 1
+[ 508.75s] nemesis: SIGSTOP node 2
+[ 510.78s] nemesis: SIGCONT node 2
+[ 511.97s] nemesis: kill -9 node 2
+[ 512.52s] nemesis: restart node 2
+[ 514.20s] nemesis: disk stall 200 ms on node 3
+[ 516.43s] nemesis: stall off on node 3
+[ 517.37s] nemesis: kill -9 node 1
+[ 518.89s] nemesis: restart node 1
+[ 520.42s] nemesis: disk stall 200 ms on node 1
+[ 523.09s] nemesis: stall off on node 1
+[ 524.96s] nemesis: kill -9 node 1
+[ 526.21s] nemesis: restart node 1
+[ 527.42s] nemesis: isolate node 3
+[ 529.11s] nemesis: heal partition
+[ 530.24s] nemesis: SIGSTOP node 1
+[ 532.33s] nemesis: SIGCONT node 1
+[ 533.29s] nemesis: kill -9 node 1
+[ 535.79s] nemesis: restart node 1
+[ 536.77s] nemesis: kill -9 node 1
+[ 537.63s] nemesis: restart node 1
+[ 539.41s] nemesis: isolate node 3
+[ 541.74s] nemesis: heal partition
+[ 542.64s] nemesis: kill -9 node 3
+[ 543.42s] nemesis: restart node 3
+[ 545.16s] nemesis: SIGSTOP node 2
+[ 545.70s] nemesis: SIGCONT node 2
+[ 546.49s] nemesis: isolate node 3
+[ 548.94s] nemesis: heal partition
+[ 549.92s] nemesis: disk stall 200 ms on node 2
+[ 551.33s] nemesis: stall off on node 2
+[ 552.29s] nemesis: disk stall 200 ms on node 1
+[ 553.35s] nemesis: stall off on node 1
+[ 554.80s] nemesis: kill -9 node 3
+[ 557.65s] nemesis: restart node 3
+[ 559.39s] nemesis: SIGSTOP node 1
+[ 561.20s] nemesis: SIGCONT node 1
+[ 562.96s] nemesis: kill -9 node 2
+[ 565.61s] nemesis: restart node 2
+[ 566.92s] nemesis: SIGSTOP node 1
+[ 567.33s] nemesis: SIGCONT node 1
+[ 568.54s] nemesis: disk stall 200 ms on node 2
+[ 571.36s] nemesis: stall off on node 2
+[ 573.08s] nemesis: SIGSTOP node 2
+[ 574.61s] nemesis: SIGCONT node 2
+[ 576.51s] nemesis: kill -9 node 1
+[ 577.50s] nemesis: restart node 1
+[ 578.71s] nemesis: disk stall 200 ms on node 1
+[ 580.82s] nemesis: stall off on node 1
+[ 581.80s] nemesis: SIGSTOP node 3
+[ 583.94s] nemesis: SIGCONT node 3
+[ 585.43s] nemesis: SIGSTOP node 3
+[ 586.29s] nemesis: SIGCONT node 3
+[ 588.14s] nemesis: disk stall 200 ms on node 1
+[ 590.50s] nemesis: stall off on node 1
+[ 591.95s] nemesis: SIGSTOP node 3
+[ 594.34s] nemesis: SIGCONT node 3
+[ 595.89s] nemesis: SIGSTOP node 1
+[ 596.30s] nemesis: SIGCONT node 1
+[ 598.23s] nemesis: isolate node 3
+[ 599.37s] nemesis: heal partition
+ops: 0 writes ok, 0 writes unresponded, 0 reads ok, 0 reads unresponded, 0 rejected; 376 nemesis events; load 2.78 3.03 1.78 1/250 6893 -> 4.79 4.28 3.02 1/251 10412
+report: out/1/1796404492.json
+txn: 33832 committed, 17401 conflicts, 0 unknown (settled), 17253 audits
+VIOLATION: transaction 470916646262276096 read the write of 470916642417672192 (committed at 470916642471673856), a stale version of key "z/acct3", but its snapshot holds the write of 470916645779931136

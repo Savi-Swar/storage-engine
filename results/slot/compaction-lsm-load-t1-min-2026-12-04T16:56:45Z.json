@@ -19,5 +19,8 @@
     "free_pct": "77",
     "swap_used_mb": "4512",
     "foreign": ""
-  }
+  },
+  "quiet_gate_load1_max": 2.5,
+  "quiet_gate_met": false,
+  "quiet_gate_note": "added after the slot (Dec 4 review): 1-minute load at the step's start against the 2.5 quiet gate"
 }

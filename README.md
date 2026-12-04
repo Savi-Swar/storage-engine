@@ -29,12 +29,12 @@ replicated, sharded, transactional database. Full design in
 | Raft replication (Mar to May item, pulled forward) | 3 and 5 nodes | 3-node TCP cluster, first write after a leader stop: median 120 ms over 10 runs; 2,500-seed fault-injection sweep with 0 safety or linearizability violations across 10,555 partitions and 8,983 crashes | implemented |
 | Tick-stream ingest (Dec to Feb item) | 1B tick rows, bytes per row and compression reported | 1B rows at 869k rows/s, 25.5 B/row on disk, 1.61x with LZ4 (one run; 100M rows: 2.73M rows/s median of 3) | done |
 | MVCC snapshots + SI transactions (Jun to Aug item, pulled forward) | zero anomalies at SI | snapshots, atomic batches, optimistic SI and serializable modes, 10 tests incl. write skew and phantoms | single shard implemented |
-| Cross-shard transactions (Jun to Aug item) | zero anomalies at SI | two-phase commit over Raft groups (Percolator-style, timestamp oracle in the leftmost shard); concurrent transfers across two shards keep every snapshot total exact; readers finish transactions whose client died; Jepsen transaction mode on real processes: 0 snapshot-isolation anomalies over 8 minutes of fault injection | implemented; the 50-hour run is not done |
+| Cross-shard transactions (Jun to Aug item) | zero anomalies at SI | two-phase commit over Raft groups (Percolator-style, timestamp oracle in the leftmost shard); concurrent transfers across two shards keep every snapshot total exact; readers finish transactions whose client died; Jepsen transaction mode on real processes: 0 anomalies in the first 8 minutes of fault injection, then the 50-hour campaign found one (run 47379305915, seed 591500001: a stale read and a lost update, final total 814 against 800, 592 audits flagged) | open anomaly: fix on its own branch, the 50-hour run restarts from zero |
 | SQL subset (Sep to Nov item, pulled forward) | DDL, DML, SELECT with WHERE/GROUP BY/ORDER BY/LIMIT/JOIN, indexes | all of it on the row path, every statement one MVCC transaction; 1,500-step randomized differential test vs an in-memory model | row path done; columnar path and performance not measured |
 | Range sharding (Mar to May item) | split and merge under load | online split through the shard's Raft log, no data copied; stale clients redirected; cross-shard scans; membership change over the wire; node join, replica moves and rebalance; split by size; merge under concurrent writes with 0 acknowledged writes lost | split, merge, rebalance done (3 to 4 nodes, functional); 10-node throughput target not measured |
 | Tick aggregates within 1.5x of DuckDB (Jun to Aug item) | 1.5x on the 1B-row set | 4 of 5 queries faster than DuckDB; q4 8.26x slower | not met (q4); see the Dec 4 slot |
-| Write and space amplification within 20% of RocksDB (Mar to May item) | 20% | workload A: 1.19x write, 1.05x space with 4 compaction threads and min-overlap picking; 1.23x with the defaults; F not studied | met on A with the tuned picker, narrowly; not on the defaults |
-| Backup and restore of 1TB under 30 minutes (Sep to Nov item) | 30 min | projected from 29.3 GiB: backup 29, 52 and 59 min over 3 runs | not met (median 52 min); 1 TB not run |
+| Write and space amplification within 20% of RocksDB (Mar to May item) | 20% | workload A: 1.19x write, 1.05x space with 4 compaction threads (medians of 3, either picker; one round-robin run 1.28x); 1.23x with the defaults; F not studied | partly met: on A with 4 threads, narrowly; not on the defaults; F not studied |
+| Backup and restore of 1TB under 30 minutes (Sep to Nov item) | 30 min | projected from 29.3 GiB: backup 52 and 59 min over 2 runs; a third, started at a one-minute load of 8.73, is excluded | not met; 1 TB not run |
 | TPC-C-style 10k tpmC-equivalent on 5 nodes (Jun to Aug item) | 10k | setup failed on a learner that never caught up | not measured |
 
 ## Results
@@ -156,7 +156,14 @@ before each run. Both are kept as samples of a noisy machine.
 
 These steps ran in a benchmark slot with the other sessions on this laptop
 holding off timed work. Each step has a record of the machine before and
-after it in `results/slot/`, and none recorded foreign work. Records from an
+after it in `results/slot/`. Four records list a foreign process:
+Claude.app (1.4 GB, 5.2% CPU) before the columnar load and again after
+the TPC-C attempt, Spotlight's mds_stores at 59% CPU right after the
+statistics query step, and a grep of this session's own at 99.6% CPU
+after the RocksDB compaction run (stopped then). Nor was the machine
+fully quiet: 15 of the 19 steps started with the one-minute load above
+2.5, the quiet gate; the worst were backup run 1 (8.73) and the DuckDB
+queries (7.76). Each record now carries `quiet_gate_met`. Records from an
 earlier columnar attempt that overlapped another session's test are kept
 in `results/slot/contended/` and not used.
 
@@ -179,15 +186,22 @@ fix; it is not built yet.
 
 The engine's chunks take 10.49 bytes per row (no compression), DuckDB's
 file 7.57. DuckDB's load time is not reported: that step grew swap by
-1,918 MB, over the slot's 1 GB limit.
+1,918 MB, over the slot's 1 GB limit. DuckDB's queries ran right after
+its load, starting at a one-minute load of 7.76, three times the quiet
+gate; this engine's query steps started at 4.09 and 3.39. Both ran in a
+noisy window, so the ratios stand with that caveat and the absolute times
+are likely high for both.
 
 ### Backup and restore
 
 Three runs on a 3B-row engine directory of 29.3 GiB in 470 files, about
-twice RAM, on the laptop's SSD: backup at 594, 334 and 297 MiB/s, restore
-at 503, 323 and 338 MiB/s, writers paused for 114 to 123 ms. Projected to
-1 TiB, a backup takes 29, 52 and 59 minutes. Only the first run meets the
-30-minute target and the median misses it. Throughput fell run by run
+twice RAM, on the laptop's SSD. The first started at a one-minute load of
+8.73 with 5.4 GiB of swap in use, far from quiet, so it is not used; its
+record is kept in `results/backup/excluded/`. The other two: backup at 334
+and 297 MiB/s, restore at 323 and 338 MiB/s, writers paused for 114 and
+117 ms. Projected to 1 TiB, a backup takes 52 and 59 minutes, so the
+30-minute target is missed. Of these two only the last started inside
+the quiet gate (2.44); the other started at 3.06. Throughput fell run by run
 while each run wrote about 63 GB to the same SSD; sustained-write slowdown
 is the likely cause but was not measured on its own. A 1 TB run was not
 done: the laptop cannot hold the data and two copies.
@@ -196,11 +210,14 @@ done: the laptop cannot hold the data and two copies.
 
 Write and space amplification with 1 or 4 compaction threads and
 round-robin or min-overlap file picking, three runs each, against RocksDB
-(`results/compaction/ycsb.jsonl`). On workload A, 4 threads with
-min-overlap picking give write amplification 4.01 against RocksDB's 3.37
-(1.19x) and space amplification 1.26 against 1.20: inside the 20% target,
-narrowly. The default, 1 thread with round-robin, is at 4.16 (1.23x),
-outside it. On the load phase 4 threads with min-overlap write 3.00
+(`results/compaction/ycsb.jsonl`). On workload A, 4 compaction
+threads give write amplification 4.01 against RocksDB's 3.37 (1.19x,
+medians of three) with either file picker, and space amplification 1.26
+against 1.20: inside the 20% target, narrowly. Min-overlap picking makes
+the result steadier, not lower: one of the three round-robin runs reached
+4.32 (1.28x) with space amplification 2.09. One thread with min-overlap
+is at 4.04 (1.20x), on the edge; the default, 1 thread with round-robin,
+is at 4.16 (1.23x), outside it. On the load phase 4 threads with min-overlap write 3.00
 against RocksDB's 3.26. Workload F was not part of the study. Both
 engines ran about half as fast as on Dec 3 (RocksDB's load 159k writes/s
 against 285k), consistent with the SSD slowdown above, so the study's
@@ -463,8 +480,21 @@ and it flags each. Two negative controls (`scripts/negative-controls.sh`, output
 server built with one deliberate bug, and the check must fail: with reads
 that ignore locks it reported a stale read, and with first-committer-wins
 turned off a lost update; the final totals were 792 and 859 instead of
-800. The roadmap metric is 50 hours of this;
-8 minutes have run. Not yet done: version garbage collection and batched
+800. Those 0-anomaly results cover only these three runs.
+
+The roadmap metric is 50 hours of this. The first campaign toward it
+(GitHub Actions run 47379305915, on main's code at `8dfca14`) ran 29 chunks,
+4.83 h of load with 10,916 faults, and one chunk found an anomaly. With
+seed 591500001 a transaction read a stale version of a balance whose newer
+write was inside its snapshot, a transfer was lost, and the final total was
+814 against 800; 592 audits flagged it. The chunk's record is
+`results/evidence/jepsen-txn/1796404492.json` and the campaign's summary,
+chunk list and log are in `results/evidence/campaigns/txn/`. Two server
+defects that can hand a client an old timestamp were found and fixed on
+branch `claude/fix-stale-timestamps`, each with a test that fails without
+its fix; which one caused this chunk is not proven (it kept no node logs).
+The anomaly stays open, and the 50 hours restart from zero, on the fixed
+code. Not yet done: version garbage collection and batched
 timestamps (each one is a log entry today).
 
 ## How to run

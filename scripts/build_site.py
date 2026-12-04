@@ -15,6 +15,7 @@ import argparse
 import glob
 import html
 import json
+import re
 import shutil
 import subprocess
 import sys
@@ -99,6 +100,7 @@ def status(kind: str) -> str:
         "met": "met",
         "miss": "missed",
         "pending": "not done yet",
+        "partial": "partly met",
         "notrun": "not run",
     }[kind]
     return f"<span class={'met' if kind == 'met' else 'miss' if kind == 'miss' else 'pending'}>{label}</span>"
@@ -201,9 +203,43 @@ def box_swap() -> str:
     return f"swap was {float(m.group(2)) / 1024:.1f} of {float(m.group(1)) / 1024:.1f} GiB used" if m else "swap use was not recorded"
 
 
-def slot_record(step_prefix: str):
-    fs = files(f"results/slot/{step_prefix}-*.json")
-    return load(rel(fs[-1])) if fs else None
+def slot_record(step: str):
+    """The latest slot record of exactly this step (not steps it prefixes)."""
+    recs = [r for r in (load(rel(p)) for p in files(f"results/slot/{step}-*.json")) if r.get("step") == step]
+    return recs[-1] if recs else None
+
+
+def quiet_note(step_prefix: str) -> str:
+    """A note when a slot step started above the quiet gate (1-minute load)."""
+    rec = slot_record(step_prefix)
+    if not rec or rec.get("quiet_gate_met", True):
+        return ""
+    load1 = float(re.search(r"load averages: ([\d.]+)", rec["before"]["uptime"]).group(1))
+    return f"not fully quiet: 1-minute load {load1:.2f} at the start, gate {rec['quiet_gate_load1_max']}"
+
+
+def slot_conditions():
+    """Slot steps above the quiet gate, and the foreign processes recorded."""
+    recs = [load(rel(p)) for p in files("results/slot/*.json")]
+    noisy = []
+    foreign = []
+    for r in recs:
+        if not r.get("quiet_gate_met", True):
+            noisy.append((r["step"], float(re.search(r"load averages: ([\d.]+)", r["before"]["uptime"]).group(1))))
+        for when in ("before", "after"):
+            for item in filter(None, (x.strip() for x in r[when]["foreign"].split(";"))):
+                _pid, cpu, mem, cmd = item.split(None, 3)
+                foreign.append((r["step"], when, cmd.rsplit("/", 1)[-1], cpu, mem))
+    return recs, noisy, foreign
+
+
+def nbad(c) -> int:
+    """Bad chunks of a campaign summary. A chunk can be both anomalous (its
+    record) and failed (its exit code); count chunks, not entries."""
+    return len(
+        {tuple(a.split("/")[1:3]) for a in c["anomalous_chunks"]}
+        | {(f["artifact"], str(f["chunk"])) for f in c["failed_chunks"]}
+    )
 
 
 def compaction_study():
@@ -221,6 +257,7 @@ def compaction_study():
             "wa": med([r[ph]["write_amplification"] for r in rs]),
             "sa": med([r[ph][sa_field] for r in rs]),
             "sa_max": max(r[ph][sa_field] for r in rs),
+            "wa_max": max(r[ph]["write_amplification"] for r in rs),
             "tp": med([r[ph]["ops_per_sec"] for r in rs]),
             "p999": med([r[ph]["latency"]["p999_us"] for r in rs]),
             "n": len(rs),
@@ -366,47 +403,73 @@ def scorecard() -> tuple[str, list[str]]:
     over = [x["w"] for x in wl if x["wamp"][0] / x["wamp"][1] > 1.2]
     study = compaction_study()
     tuned = ""
+    partial = False
     if study:
-        best = min(
-            (c for c in study if c["workload"] == "a" and c["engine"] == "lsm"),
-            key=lambda c: c["wa"],
-        )
-        rocks = [c for c in study if c["workload"] == "a" and c["engine"] == "rocksdb"][0]
+        a = [c for c in study if c["workload"] == "a"]
+        rocks = [c for c in a if c["engine"] == "rocksdb"][0]
+        t4 = [c for c in a if c["engine"] == "lsm" and c["threads"] == 4]
+        dflt = [c for c in a if c["engine"] == "lsm" and c["threads"] == 1 and c["pick"] == "round-robin"][0]
+        t4_ratio = max(c["wa"] for c in t4) / rocks["wa"]
+        worst_run = max(t4, key=lambda c: c["wa_max"])
+        partial = t4_ratio <= 1.2 and max(c["sa"] for c in t4) / rocks["sa"] <= 1.2
         tuned = (
-            f"; Dec 4 study: A at {best['wa'] / rocks['wa']:.2f}x with {best['threads']} compaction threads "
-            f"and {best['pick']} picking; {', '.join(w for w in over if w != 'A') or 'no other workload'} not studied"
+            f"; Dec 4 study on A: {t4_ratio:.2f}x with 4 compaction threads (median of 3, either picker; "
+            f"one {worst_run['pick']} run {worst_run['wa_max'] / rocks['wa']:.2f}x), {dflt['wa'] / rocks['wa']:.2f}x with the defaults; "
+            f"{', '.join(w for w in over if w != 'A') or 'no other workload'} not studied"
         )
     R.append(
         [
             "Write and space amplification within 20% of RocksDB",
             f"Dec 3 defaults: worst write amp {worst_w['wamp'][0]:.2f} vs {worst_w['wamp'][1]:.2f} ({wr:.2f}x, {worst_w['w']}), "
             f"worst space amp {sr:.2f}x ({worst_s['w']}){tuned}",
-            status("met" if ok else "miss"),
+            status("met" if ok else "partial" if partial else "miss")
+            + (" on A with 4 threads, narrowly; not on the defaults; F not studied" if partial and not ok else ""),
         ]
     )
     if not ok:
         misses.append(
             f"Write amplification is more than 20% above RocksDB's on {', '.join(over)} with the default compaction settings (Dec 3 pass)."
-            + (" The Dec 4 study brings A inside the target with a tuned picker; F was not studied." if tuned else "")
+            + (" The Dec 4 study brings A inside the target with 4 compaction threads, narrowly; F was not studied." if partial else "")
         )
 
     txn = campaign("txn")
     if txn:
-        bad = len(txn["anomalous_chunks"]) + len(txn["failed_chunks"])
+        bad = nbad(txn)
+        found = [
+            r
+            for p in files("results/evidence/jepsen-txn/[0-9]*.json")
+            for r in [load(rel(p))]
+            if r["params"]["seed"] in {c["seed"] for c in txn["failed_chunks"]}
+        ]
+        what = ""
+        if found:
+            t = found[0]["txn"]
+            flagged = sum(x.startswith("audit") for x in t["problems"])
+            what = (
+                f"; open anomaly in run {txn['run_id']}, seed {found[0]['params']['seed']}: a stale read and a lost update, "
+                f"final total {t['final_total']} against {t['expected_total']}, {flagged} audits flagged. "
+                "These hours ran on code with the bug and do not count; the 50 h restart from zero once the fix lands"
+            )
         R.append(
             [
                 "Transactional Jepsen, 50 h, 0 anomalies at SI",
-                f"{txn['load_hours']} h in {txn['chunks']} chunks, {txn['nemesis_events']:,} faults, {bad} bad chunks",
+                f"{txn['load_hours']} h in {txn['chunks']} chunks, {txn['nemesis_events']:,} faults, {bad} bad chunk{'s' if bad != 1 else ''}{what}",
                 status("met" if bad == 0 and txn["load_hours"] >= 50 else "miss"),
             ]
         )
+        if bad:
+            misses.append(
+                f"Snapshot isolation: the 50 h transactional campaign found an anomaly (run {txn['run_id']}"
+                + (f", seed {found[0]['params']['seed']}, final total {found[0]['txn']['final_total']} against {found[0]['txn']['expected_total']}" if found else "")
+                + "). It stays open until a full 50 h run on the fixed code is clean."
+            )
     else:
         runs = [load(rel(p)) for p in files("results/evidence/jepsen-txn/[0-9]*.json")]
         secs = sum(r["params"]["duration_s"] for r in runs)
         R.append(
             [
                 "Transactional Jepsen, 50 h, 0 anomalies at SI",
-                f"{secs / 60:.0f} minutes committed so far with 0 anomalies; the 50 h campaign is running on GitHub Actions",
+                f"{secs / 60:.0f} minutes of shorter runs committed; no 50 h campaign result is committed",
                 status("pending"),
             ]
         )
@@ -493,7 +556,8 @@ def scorecard() -> tuple[str, list[str]]:
         R.append(
             [
                 "Backup and restore of 1 TB under 30 minutes",
-                f"projected from {len(bk)} runs on {gib:.1f} GiB: backup median {med(m):.0f} min ({min(m):.0f} to {max(m):.0f}), restore median {med(rm):.0f} min",
+                f"projected from {len(bk)} runs on {gib:.1f} GiB: backup median {med(m):.0f} min ({min(m):.0f} to {max(m):.0f}), restore median {med(rm):.0f} min"
+                + (f"; {len(files('results/backup/excluded/*.json'))} run excluded (started far above the quiet gate)" if files("results/backup/excluded/*.json") else ""),
                 status("met" if ok else "miss"),
             ]
         )
@@ -555,22 +619,49 @@ def section_ycsb() -> str:
     )
 
 
+def section_slot() -> str:
+    recs, noisy, foreign = slot_conditions()
+    if not recs:
+        return ""
+    worst = sorted(noisy, key=lambda x: -x[1])[:2]
+    f_rows = [[esc(step), when, esc(cmd), cpu, mem] for step, when, cmd, cpu, mem in foreign]
+    return (
+        "<h2>Benchmark slot of Dec 4: machine conditions</h2>"
+        f"<p>Every step of the slot (columnar, backup, compaction, TPC-C) has a record of the machine before and after it. "
+        f"<span class=miss>{len(noisy)} of {len(recs)} steps started with the 1-minute load above the 2.5 quiet gate</span>; the worst were "
+        + ", ".join(f"{esc(s)} ({l:.2f})" for s, l in worst)
+        + ". Foreign processes over 1 GB or 50% CPU recorded:</p>"
+        + table(["Step", "When", "Process", "CPU", "Memory"], f_rows, left=3)
+        + src("results/slot/")
+    )
+
+
 def section_backup() -> str:
     bk = backups()
     if not bk:
         return ""
+    excluded = files("results/backup/excluded/*.json")
+    first = len(excluded)
     rows = [
         [
-            f"run {i + 1}",
+            f"run {i + 1 + first}",
             f"{b['backup']['bytes'] / 2**30:.1f} GiB, {b['backup']['files']} files",
             f"{b['backup_mib_s']:.0f}",
             f"{b['verify']['bytes'] / b['verify']['secs'] / 2**20:.0f}",
             f"{b['restore_mib_s']:.0f}",
             f"{b['backup']['pause_secs'] * 1000:.0f} ms",
             f"{b['projected_1tib_minutes']['backup']:.0f} / {b['projected_1tib_minutes']['restore']:.0f}",
+            quiet_note(f"backup-run{i + 1 + first}") or "quiet",
         ]
         for i, b in enumerate(bk)
     ]
+    ex_note = ""
+    if excluded:
+        rec = slot_record("backup-run1")
+        ex_note = (
+            f"<p class=meta>Run 1 is not used: {esc(quiet_note('backup-run1'))}, with "
+            f"{int(rec['before']['swap_used_mb']) / 1024:.1f} GiB of swap in use. Its record is kept in results/backup/excluded/.</p>"
+        )
     return (
         "<h2>Backup and restore</h2>"
         "<p>Online backup of a 3B-row engine directory (about twice RAM, so reads come from disk) to the same SSD, then verify, restore, open the copy and compare key counts. "
@@ -584,11 +675,13 @@ def section_backup() -> str:
                 "Restore MiB/s",
                 "Writers paused",
                 "1 TiB min (backup / restore)",
+                "Machine",
             ],
             rows,
         )
-        + f"<p class=meta>Throughput fell across the three runs. Each run writes about {2 * bk[0]['backup']['bytes'] / 1e9:.0f} GB (backup plus restore) to the same SSD; sustained-write slowdown is the likely cause but has not been measured separately.</p>"
-        + src(*[rel(p) for p in files("results/backup/*.json")])
+        + ex_note
+        + f"<p class=meta>Throughput fell from run to run. Each run writes about {2 * bk[0]['backup']['bytes'] / 1e9:.0f} GB (backup plus restore) to the same SSD; sustained-write slowdown is the likely cause but has not been measured separately.</p>"
+        + src(*[rel(p) for p in files("results/backup/*.json") + excluded])
     )
 
 
@@ -729,6 +822,16 @@ def section_columnar() -> str:
             left=2,
         )
         + lt
+        + "".join(
+            f"<p class=meta>{esc(label)}: {esc(n)}.</p>"
+            for label, n in (
+                ("DuckDB queries", quiet_note("columnar-duckdb")),
+                ("This engine's queries with statistics", quiet_note("columnar-lsm-stats")),
+                ("This engine's queries without statistics", quiet_note("columnar-lsm-nostats")),
+            )
+            if n
+        )
+        + ("<p class=meta>Both systems' queries ran in the same noisy window, so the ratios stand with that caveat.</p>" if quiet_note("columnar-duckdb") else "")
         + src(*[rel(p) for p in files("results/columnar/*")])
     )
 
@@ -751,8 +854,8 @@ def section_correctness() -> str:
                 f"{r['params']['duration_s']} s",
                 r["params"]["seed"],
                 len(r.get("nemesis_schedule", [])),
-                f"{r['txn']['si_summary']['committed']:,}",
-                f"{r['txn']['si_summary']['reads_checked']:,}",
+                f"{r['stats']['txn_committed']:,}",
+                f"{r['txn']['si_summary']['reads_checked']:,}" if r["txn"]["si_summary"] else "stopped at the first anomaly",
                 f"{r['txn']['final_total']} / {r['txn']['expected_total']}",
                 "none"
                 if r["txn"]["si_violation"] is None and not r["txn"]["problems"]
@@ -820,7 +923,9 @@ def section_correctness() -> str:
         if c:
             parts.append(
                 f"<h3>{label}</h3><p>{c['load_hours']} h of client load under faults in {c['chunks']} chunks with distinct seeds, {c['nemesis_events']:,} fault events, "
-                f"{len(c['anomalous_chunks'])} anomalous and {len(c['failed_chunks'])} failed chunks, {c['unrun_seconds']} s not run. Commit <code>{esc(c['commit'][:10])}</code>.</p>"
+                f"{nbad(c)} bad chunk{'' if nbad(c) == 1 else 's'} (an anomaly or a non-zero exit), {c['unrun_seconds']} s not run. Commit <code>{esc(c['commit'][:10])}</code>."
+                + (" <span class=miss>An anomaly was found on this code: these hours do not count toward the target.</span>" if nbad(c) else "")
+                + "</p>"
                 + src(f"results/evidence/campaigns/{mode}/summary.json")
             )
     return "".join(parts)
@@ -849,6 +954,7 @@ def build(out: Path, commit: str) -> Path:
         + section_ycsb()
         + section_columnar()
         + section_tpcc()
+        + section_slot()
         + section_backup()
         + section_compaction()
         + section_correctness()

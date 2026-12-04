@@ -1,0 +1,2158 @@
+{
+  "final_state_mismatch": [],
+  "history_len": 0,
+  "linearizable": true,
+  "machine": {
+    "arch": "x86_64",
+    "load_after": "4.79 4.28 3.02 1/251 10412",
+    "load_before": "2.78 3.03 1.78 1/250 6893",
+    "os": "linux"
+  },
+  "min_ops": 1200,
+  "mode": "txn",
+  "nemesis_schedule": [
+    {
+      "action": "kill -9 node 2",
+      "at_ms": 1061
+    },
+    {
+      "action": "restart node 2",
+      "at_ms": 3278
+    },
+    {
+      "action": "SIGSTOP node 3",
+      "at_ms": 4510
+    },
+    {
+      "action": "SIGCONT node 3",
+      "at_ms": 5092
+    },
+    {
+      "action": "SIGSTOP node 1",
+      "at_ms": 6648
+    },
+    {
+      "action": "SIGCONT node 1",
+      "at_ms": 8199
+    },
+    {
+      "action": "kill -9 node 2",
+      "at_ms": 8931
+    },
+    {
+      "action": "restart node 2",
+      "at_ms": 11431
+    },
+    {
+      "action": "isolate node 2",
+      "at_ms": 12743
+    },
+    {
+      "action": "heal partition",
+      "at_ms": 15750
+    },
+    {
+      "action": "kill -9 node 2",
+      "at_ms": 16746
+    },
+    {
+      "action": "restart node 2",
+      "at_ms": 19154
+    },
+    {
+      "action": "disk stall 200 ms on node 1",
+      "at_ms": 19851
+    },
+    {
+      "action": "stall off on node 1",
+      "at_ms": 22045
+    },
+    {
+      "action": "isolate node 1",
+      "at_ms": 23966
+    },
+    {
+      "action": "heal partition",
+      "at_ms": 26153
+    },
+    {
+      "action": "kill -9 node 3",
+      "at_ms": 27665
+    },
+    {
+      "action": "restart node 3",
+      "at_ms": 29640
+    },
+    {
+      "action": "kill -9 node 2",
+      "at_ms": 30323
+    },
+    {
+      "action": "restart node 2",
+      "at_ms": 30941
+    },
+    {
+      "action": "disk stall 200 ms on node 3",
+      "at_ms": 31572
+    },
+    {
+      "action": "stall off on node 3",
+      "at_ms": 34483
+    },
+    {
+      "action": "disk stall 200 ms on node 2",
+      "at_ms": 35475
+    },
+    {
+      "action": "stall off on node 2",
+      "at_ms": 36972
+    },
+    {
+      "action": "kill -9 node 2",
+      "at_ms": 38738
+    },
+    {
+      "action": "restart node 2",
+      "at_ms": 39314
+    },
+    {
+      "action": "kill -9 node 1",
+      "at_ms": 41203
+    },
+    {
+      "action": "restart node 1",
+      "at_ms": 42062
+    },
+    {
+      "action": "kill -9 node 2",
+      "at_ms": 43198
+    },
+    {
+      "action": "restart node 2",
+      "at_ms": 44505
+    },
+    {
+      "action": "SIGSTOP node 3",
+      "at_ms": 45236
+    },
+    {
+      "action": "SIGCONT node 3",
+      "at_ms": 47659
+    },
+    {
+      "action": "SIGSTOP node 2",
+      "at_ms": 48211
+    },
+    {
+      "action": "SIGCONT node 2",
+      "at_ms": 49133
+    },
+    {
+      "action": "SIGSTOP node 2",
+      "at_ms": 50090
+    },
+    {
+      "action": "SIGCONT node 2",
+      "at_ms": 51923
+    },
+    {
+      "action": "disk stall 200 ms on node 2",
+      "at_ms": 53780
+    },
+    {
+      "action": "stall off on node 2",
+      "at_ms": 55594
+    },
+    {
+      "action": "disk stall 200 ms on node 1",
+      "at_ms": 56141
+    },
+    {
+      "action": "stall off on node 1",
+      "at_ms": 57661
+    },
+    {
+      "action": "isolate node 2",
+      "at_ms": 59426
+    },
+    {
+      "action": "heal partition",
+      "at_ms": 62997
+    },
+    {
+      "action": "isolate node 3",
+      "at_ms": 64430
+    },
+    {
+      "action": "heal partition",
+      "at_ms": 68147
+    },
+    {
+      "action": "isolate node 3",
+      "at_ms": 69556
+    },
+    {
+      "action": "heal partition",
+      "at_ms": 73552
+    },
+    {
+      "action": "SIGSTOP node 1",
+      "at_ms": 75247
+    },
+    {
+      "action": "SIGCONT node 1",
+      "at_ms": 77102
+    },
+    {
+      "action": "isolate node 1",
+      "at_ms": 78885
+    },
+    {
+      "action": "heal partition",
+      "at_ms": 81320
+    },
+    {
+      "action": "SIGSTOP node 2",
+      "at_ms": 82940
+    },
+    {
+      "action": "SIGCONT node 2",
+      "at_ms": 84560
+    },
+    {
+      "action": "SIGSTOP node 3",
+      "at_ms": 85426
+    },
+    {
+      "action": "SIGCONT node 3",
+      "at_ms": 86094
+    },
+    {
+      "action": "kill -9 node 3",
+      "at_ms": 87281
+    },
+    {
+      "action": "restart node 3",
+      "at_ms": 89880
+    },
+    {
+      "action": "disk stall 200 ms on node 3",
+      "at_ms": 91096
+    },
+    {
+      "action": "stall off on node 3",
+      "at_ms": 93354
+    },
+    {
+      "action": "kill -9 node 3",
+      "at_ms": 94260
+    },
+    {
+      "action": "restart node 3",
+      "at_ms": 95232
+    },
+    {
+      "action": "kill -9 node 3",
+      "at_ms": 95835
+    },
+    {
+      "action": "restart node 3",
+      "at_ms": 98579
+    },
+    {
+      "action": "SIGSTOP node 3",
+      "at_ms": 100035
+    },
+    {
+      "action": "SIGCONT node 3",
+      "at_ms": 101925
+    },
+    {
+      "action": "disk stall 200 ms on node 1",
+      "at_ms": 102702
+    },
+    {
+      "action": "stall off on node 1",
+      "at_ms": 104702
+    },
+    {
+      "action": "isolate node 2",
+      "at_ms": 105401
+    },
+    {
+      "action": "heal partition",
+      "at_ms": 108628
+    },
+    {
+      "action": "isolate node 2",
+      "at_ms": 109575
+    },
+    {
+      "action": "heal partition",
+      "at_ms": 111808
+    },
+    {
+      "action": "isolate node 2",
+      "at_ms": 112622
+    },
+    {
+      "action": "heal partition",
+      "at_ms": 113718
+    },
+    {
+      "action": "SIGSTOP node 2",
+      "at_ms": 115217
+    },
+    {
+      "action": "SIGCONT node 2",
+      "at_ms": 115624
+    },
+    {
+      "action": "isolate node 2",
+      "at_ms": 116287
+    },
+    {
+      "action": "heal partition",
+      "at_ms": 118016
+    },
+    {
+      "action": "kill -9 node 1",
+      "at_ms": 118808
+    },
+    {
+      "action": "restart node 1",
+      "at_ms": 121271
+    },
+    {
+      "action": "isolate node 3",
+      "at_ms": 122133
+    },
+    {
+      "action": "heal partition",
+      "at_ms": 124459
+    },
+    {
+      "action": "disk stall 200 ms on node 1",
+      "at_ms": 125097
+    },
+    {
+      "action": "stall off on node 1",
+      "at_ms": 127868
+    },
+    {
+      "action": "kill -9 node 2",
+      "at_ms": 128752
+    },
+    {
+      "action": "restart node 2",
+      "at_ms": 130983
+    },
+    {
+      "action": "disk stall 200 ms on node 3",
+      "at_ms": 132111
+    },
+    {
+      "action": "stall off on node 3",
+      "at_ms": 133350
+    },
+    {
+      "action": "disk stall 200 ms on node 3",
+      "at_ms": 134870
+    },
+    {
+      "action": "stall off on node 3",
+      "at_ms": 136642
+    },
+    {
+      "action": "SIGSTOP node 2",
+      "at_ms": 138171
+    },
+    {
+      "action": "SIGCONT node 2",
+      "at_ms": 139380
+    },
+    {
+      "action": "SIGSTOP node 2",
+      "at_ms": 140332
+    },
+    {
+      "action": "SIGCONT node 2",
+      "at_ms": 141703
+    },
+    {
+      "action": "kill -9 node 3",
+      "at_ms": 142217
+    },
+    {
+      "action": "restart node 3",
+      "at_ms": 144550
+    },
+    {
+      "action": "disk stall 200 ms on node 3",
+      "at_ms": 145834
+    },
+    {
+      "action": "stall off on node 3",
+      "at_ms": 146883
+    },
+    {
+      "action": "isolate node 2",
+      "at_ms": 147554
+    },
+    {
+      "action": "heal partition",
+      "at_ms": 150524
+    },
+    {
+      "action": "SIGSTOP node 3",
+      "at_ms": 152005
+    },
+    {
+      "action": "SIGCONT node 3",
+      "at_ms": 152434
+    },
+    {
+      "action": "SIGSTOP node 1",
+      "at_ms": 154369
+    },
+    {
+      "action": "SIGCONT node 1",
+      "at_ms": 156156
+    },
+    {
+      "action": "kill -9 node 1",
+      "at_ms": 157736
+    },
+    {
+      "action": "restart node 1",
+      "at_ms": 159263
+    },
+    {
+      "action": "disk stall 200 ms on node 3",
+      "at_ms": 160863
+    },
+    {
+      "action": "stall off on node 3",
+      "at_ms": 163774
+    },
+    {
+      "action": "isolate node 2",
+      "at_ms": 164365
+    },
+    {
+      "action": "heal partition",
+      "at_ms": 168031
+    },
+    {
+      "action": "kill -9 node 3",
+      "at_ms": 169982
+    },
+    {
+      "action": "restart node 3",
+      "at_ms": 170920
+    },
+    {
+      "action": "kill -9 node 2",
+      "at_ms": 171878
+    },
+    {
+      "action": "restart node 2",
+      "at_ms": 174285
+    },
+    {
+      "action": "disk stall 200 ms on node 3",
+      "at_ms": 174816
+    },
+    {
+      "action": "stall off on node 3",
+      "at_ms": 176368
+    },
+    {
+      "action": "kill -9 node 1",
+      "at_ms": 177773
+    },
+    {
+      "action": "restart node 1",
+      "at_ms": 179242
+    },
+    {
+      "action": "kill -9 node 2",
+      "at_ms": 180544
+    },
+    {
+      "action": "restart node 2",
+      "at_ms": 182413
+    },
+    {
+      "action": "kill -9 node 1",
+      "at_ms": 183203
+    },
+    {
+      "action": "restart node 1",
+      "at_ms": 184756
+    },
+    {
+      "action": "isolate node 3",
+      "at_ms": 186050
+    },
+    {
+      "action": "heal partition",
+      "at_ms": 189324
+    },
+    {
+      "action": "disk stall 200 ms on node 3",
+      "at_ms": 190250
+    },
+    {
+      "action": "stall off on node 3",
+      "at_ms": 192328
+    },
+    {
+      "action": "SIGSTOP node 2",
+      "at_ms": 194152
+    },
+    {
+      "action": "SIGCONT node 2",
+      "at_ms": 194667
+    },
+    {
+      "action": "isolate node 3",
+      "at_ms": 196559
+    },
+    {
+      "action": "heal partition",
+      "at_ms": 200046
+    },
+    {
+      "action": "SIGSTOP node 1",
+      "at_ms": 201435
+    },
+    {
+      "action": "SIGCONT node 1",
+      "at_ms": 202458
+    },
+    {
+      "action": "isolate node 1",
+      "at_ms": 203033
+    },
+    {
+      "action": "heal partition",
+      "at_ms": 206633
+    },
+    {
+      "action": "kill -9 node 1",
+      "at_ms": 207184
+    },
+    {
+      "action": "restart node 1",
+      "at_ms": 209926
+    },
+    {
+      "action": "disk stall 200 ms on node 2",
+      "at_ms": 211907
+    },
+    {
+      "action": "stall off on node 2",
+      "at_ms": 214367
+    },
+    {
+      "action": "disk stall 200 ms on node 1",
+      "at_ms": 214960
+    },
+    {
+      "action": "stall off on node 1",
+      "at_ms": 217444
+    },
+    {
+      "action": "kill -9 node 3",
+      "at_ms": 218325
+    },
+    {
+      "action": "restart node 3",
+      "at_ms": 220839
+    },
+    {
+      "action": "disk stall 200 ms on node 2",
+      "at_ms": 221566
+    },
+    {
+      "action": "stall off on node 2",
+      "at_ms": 223074
+    },
+    {
+      "action": "SIGSTOP node 1",
+      "at_ms": 224176
+    },
+    {
+      "action": "SIGCONT node 1",
+      "at_ms": 225156
+    },
+    {
+      "action": "disk stall 200 ms on node 1",
+      "at_ms": 226856
+    },
+    {
+      "action": "stall off on node 1",
+      "at_ms": 228956
+    },
+    {
+      "action": "disk stall 200 ms on node 2",
+      "at_ms": 230932
+    },
+    {
+      "action": "stall off on node 2",
+      "at_ms": 232930
+    },
+    {
+      "action": "isolate node 2",
+      "at_ms": 234919
+    },
+    {
+      "action": "heal partition",
+      "at_ms": 238904
+    },
+    {
+      "action": "SIGSTOP node 3",
+      "at_ms": 240284
+    },
+    {
+      "action": "SIGCONT node 3",
+      "at_ms": 242640
+    },
+    {
+      "action": "isolate node 3",
+      "at_ms": 243849
+    },
+    {
+      "action": "heal partition",
+      "at_ms": 245741
+    },
+    {
+      "action": "kill -9 node 2",
+      "at_ms": 247025
+    },
+    {
+      "action": "restart node 2",
+      "at_ms": 249562
+    },
+    {
+      "action": "SIGSTOP node 2",
+      "at_ms": 251335
+    },
+    {
+      "action": "SIGCONT node 2",
+      "at_ms": 252439
+    },
+    {
+      "action": "disk stall 200 ms on node 1",
+      "at_ms": 253547
+    },
+    {
+      "action": "stall off on node 1",
+      "at_ms": 255668
+    },
+    {
+      "action": "kill -9 node 1",
+      "at_ms": 256707
+    },
+    {
+      "action": "restart node 1",
+      "at_ms": 258064
+    },
+    {
+      "action": "disk stall 200 ms on node 3",
+      "at_ms": 259698
+    },
+    {
+      "action": "stall off on node 3",
+      "at_ms": 262553
+    },
+    {
+      "action": "kill -9 node 2",
+      "at_ms": 264530
+    },
+    {
+      "action": "restart node 2",
+      "at_ms": 265965
+    },
+    {
+      "action": "disk stall 200 ms on node 2",
+      "at_ms": 267820
+    },
+    {
+      "action": "stall off on node 2",
+      "at_ms": 269817
+    },
+    {
+      "action": "disk stall 200 ms on node 1",
+      "at_ms": 271058
+    },
+    {
+      "action": "stall off on node 1",
+      "at_ms": 272208
+    },
+    {
+      "action": "kill -9 node 3",
+      "at_ms": 274132
+    },
+    {
+      "action": "restart node 3",
+      "at_ms": 275056
+    },
+    {
+      "action": "isolate node 2",
+      "at_ms": 276280
+    },
+    {
+      "action": "heal partition",
+      "at_ms": 280012
+    },
+    {
+      "action": "isolate node 1",
+      "at_ms": 281684
+    },
+    {
+      "action": "heal partition",
+      "at_ms": 284468
+    },
+    {
+      "action": "isolate node 2",
+      "at_ms": 285889
+    },
+    {
+      "action": "heal partition",
+      "at_ms": 287127
+    },
+    {
+      "action": "kill -9 node 1",
+      "at_ms": 288103
+    },
+    {
+      "action": "restart node 1",
+      "at_ms": 290298
+    },
+    {
+      "action": "isolate node 3",
+      "at_ms": 291184
+    },
+    {
+      "action": "heal partition",
+      "at_ms": 294174
+    },
+    {
+      "action": "kill -9 node 3",
+      "at_ms": 294898
+    },
+    {
+      "action": "restart node 3",
+      "at_ms": 296444
+    },
+    {
+      "action": "disk stall 200 ms on node 1",
+      "at_ms": 297728
+    },
+    {
+      "action": "stall off on node 1",
+      "at_ms": 300027
+    },
+    {
+      "action": "isolate node 3",
+      "at_ms": 301418
+    },
+    {
+      "action": "heal partition",
+      "at_ms": 304395
+    },
+    {
+      "action": "disk stall 200 ms on node 1",
+      "at_ms": 306303
+    },
+    {
+      "action": "stall off on node 1",
+      "at_ms": 307694
+    },
+    {
+      "action": "disk stall 200 ms on node 3",
+      "at_ms": 308692
+    },
+    {
+      "action": "stall off on node 3",
+      "at_ms": 309802
+    },
+    {
+      "action": "kill -9 node 3",
+      "at_ms": 310916
+    },
+    {
+      "action": "restart node 3",
+      "at_ms": 313073
+    },
+    {
+      "action": "kill -9 node 2",
+      "at_ms": 315042
+    },
+    {
+      "action": "restart node 2",
+      "at_ms": 316438
+    },
+    {
+      "action": "disk stall 200 ms on node 2",
+      "at_ms": 317266
+    },
+    {
+      "action": "stall off on node 2",
+      "at_ms": 318382
+    },
+    {
+      "action": "disk stall 200 ms on node 2",
+      "at_ms": 320203
+    },
+    {
+      "action": "stall off on node 2",
+      "at_ms": 322478
+    },
+    {
+      "action": "kill -9 node 2",
+      "at_ms": 323527
+    },
+    {
+      "action": "restart node 2",
+      "at_ms": 324557
+    },
+    {
+      "action": "isolate node 3",
+      "at_ms": 325710
+    },
+    {
+      "action": "heal partition",
+      "at_ms": 329703
+    },
+    {
+      "action": "disk stall 200 ms on node 1",
+      "at_ms": 330796
+    },
+    {
+      "action": "stall off on node 1",
+      "at_ms": 333790
+    },
+    {
+      "action": "disk stall 200 ms on node 1",
+      "at_ms": 335226
+    },
+    {
+      "action": "stall off on node 1",
+      "at_ms": 337996
+    },
+    {
+      "action": "disk stall 200 ms on node 3",
+      "at_ms": 338683
+    },
+    {
+      "action": "stall off on node 3",
+      "at_ms": 341217
+    },
+    {
+      "action": "isolate node 2",
+      "at_ms": 342367
+    },
+    {
+      "action": "heal partition",
+      "at_ms": 344899
+    },
+    {
+      "action": "disk stall 200 ms on node 2",
+      "at_ms": 345702
+    },
+    {
+      "action": "stall off on node 2",
+      "at_ms": 346797
+    },
+    {
+      "action": "isolate node 1",
+      "at_ms": 347481
+    },
+    {
+      "action": "heal partition",
+      "at_ms": 350817
+    },
+    {
+      "action": "kill -9 node 1",
+      "at_ms": 352193
+    },
+    {
+      "action": "restart node 1",
+      "at_ms": 353601
+    },
+    {
+      "action": "isolate node 1",
+      "at_ms": 355603
+    },
+    {
+      "action": "heal partition",
+      "at_ms": 358303
+    },
+    {
+      "action": "disk stall 200 ms on node 1",
+      "at_ms": 359873
+    },
+    {
+      "action": "stall off on node 1",
+      "at_ms": 361580
+    },
+    {
+      "action": "isolate node 2",
+      "at_ms": 362908
+    },
+    {
+      "action": "heal partition",
+      "at_ms": 365473
+    },
+    {
+      "action": "isolate node 2",
+      "at_ms": 367002
+    },
+    {
+      "action": "heal partition",
+      "at_ms": 369748
+    },
+    {
+      "action": "SIGSTOP node 1",
+      "at_ms": 371456
+    },
+    {
+      "action": "SIGCONT node 1",
+      "at_ms": 373218
+    },
+    {
+      "action": "isolate node 1",
+      "at_ms": 373730
+    },
+    {
+      "action": "heal partition",
+      "at_ms": 376712
+    },
+    {
+      "action": "isolate node 2",
+      "at_ms": 377551
+    },
+    {
+      "action": "heal partition",
+      "at_ms": 380074
+    },
+    {
+      "action": "disk stall 200 ms on node 3",
+      "at_ms": 381026
+    },
+    {
+      "action": "stall off on node 3",
+      "at_ms": 382712
+    },
+    {
+      "action": "disk stall 200 ms on node 3",
+      "at_ms": 384053
+    },
+    {
+      "action": "stall off on node 3",
+      "at_ms": 385936
+    },
+    {
+      "action": "disk stall 200 ms on node 2",
+      "at_ms": 386731
+    },
+    {
+      "action": "stall off on node 2",
+      "at_ms": 387764
+    },
+    {
+      "action": "kill -9 node 2",
+      "at_ms": 389452
+    },
+    {
+      "action": "restart node 2",
+      "at_ms": 389978
+    },
+    {
+      "action": "disk stall 200 ms on node 1",
+      "at_ms": 391748
+    },
+    {
+      "action": "stall off on node 1",
+      "at_ms": 393224
+    },
+    {
+      "action": "disk stall 200 ms on node 3",
+      "at_ms": 394031
+    },
+    {
+      "action": "stall off on node 3",
+      "at_ms": 395754
+    },
+    {
+      "action": "kill -9 node 2",
+      "at_ms": 397598
+    },
+    {
+      "action": "restart node 2",
+      "at_ms": 399304
+    },
+    {
+      "action": "SIGSTOP node 3",
+      "at_ms": 400945
+    },
+    {
+      "action": "SIGCONT node 3",
+      "at_ms": 403013
+    },
+    {
+      "action": "disk stall 200 ms on node 2",
+      "at_ms": 404560
+    },
+    {
+      "action": "stall off on node 2",
+      "at_ms": 407369
+    },
+    {
+      "action": "kill -9 node 1",
+      "at_ms": 409162
+    },
+    {
+      "action": "restart node 1",
+      "at_ms": 410726
+    },
+    {
+      "action": "isolate node 2",
+      "at_ms": 411820
+    },
+    {
+      "action": "heal partition",
+      "at_ms": 413791
+    },
+    {
+      "action": "SIGSTOP node 1",
+      "at_ms": 414730
+    },
+    {
+      "action": "SIGCONT node 1",
+      "at_ms": 416398
+    },
+    {
+      "action": "isolate node 2",
+      "at_ms": 418095
+    },
+    {
+      "action": "heal partition",
+      "at_ms": 420557
+    },
+    {
+      "action": "SIGSTOP node 1",
+      "at_ms": 422230
+    },
+    {
+      "action": "SIGCONT node 1",
+      "at_ms": 423679
+    },
+    {
+      "action": "isolate node 1",
+      "at_ms": 425412
+    },
+    {
+      "action": "heal partition",
+      "at_ms": 427155
+    },
+    {
+      "action": "kill -9 node 1",
+      "at_ms": 428400
+    },
+    {
+      "action": "restart node 1",
+      "at_ms": 430163
+    },
+    {
+      "action": "isolate node 2",
+      "at_ms": 431843
+    },
+    {
+      "action": "heal partition",
+      "at_ms": 434851
+    },
+    {
+      "action": "isolate node 2",
+      "at_ms": 435500
+    },
+    {
+      "action": "heal partition",
+      "at_ms": 438710
+    },
+    {
+      "action": "disk stall 200 ms on node 2",
+      "at_ms": 439615
+    },
+    {
+      "action": "stall off on node 2",
+      "at_ms": 441573
+    },
+    {
+      "action": "SIGSTOP node 2",
+      "at_ms": 442758
+    },
+    {
+      "action": "SIGCONT node 2",
+      "at_ms": 443364
+    },
+    {
+      "action": "kill -9 node 1",
+      "at_ms": 443985
+    },
+    {
+      "action": "restart node 1",
+      "at_ms": 444555
+    },
+    {
+      "action": "kill -9 node 1",
+      "at_ms": 445147
+    },
+    {
+      "action": "restart node 1",
+      "at_ms": 447441
+    },
+    {
+      "action": "isolate node 2",
+      "at_ms": 449254
+    },
+    {
+      "action": "heal partition",
+      "at_ms": 450428
+    },
+    {
+      "action": "kill -9 node 3",
+      "at_ms": 451276
+    },
+    {
+      "action": "restart node 3",
+      "at_ms": 453298
+    },
+    {
+      "action": "isolate node 2",
+      "at_ms": 453923
+    },
+    {
+      "action": "heal partition",
+      "at_ms": 455846
+    },
+    {
+      "action": "SIGSTOP node 1",
+      "at_ms": 456850
+    },
+    {
+      "action": "SIGCONT node 1",
+      "at_ms": 457971
+    },
+    {
+      "action": "kill -9 node 2",
+      "at_ms": 459399
+    },
+    {
+      "action": "restart node 2",
+      "at_ms": 461865
+    },
+    {
+      "action": "kill -9 node 1",
+      "at_ms": 463791
+    },
+    {
+      "action": "restart node 1",
+      "at_ms": 466439
+    },
+    {
+      "action": "kill -9 node 3",
+      "at_ms": 468263
+    },
+    {
+      "action": "restart node 3",
+      "at_ms": 470807
+    },
+    {
+      "action": "disk stall 200 ms on node 2",
+      "at_ms": 472753
+    },
+    {
+      "action": "stall off on node 2",
+      "at_ms": 474494
+    },
+    {
+      "action": "disk stall 200 ms on node 1",
+      "at_ms": 475152
+    },
+    {
+      "action": "stall off on node 1",
+      "at_ms": 476189
+    },
+    {
+      "action": "isolate node 1",
+      "at_ms": 477068
+    },
+    {
+      "action": "heal partition",
+      "at_ms": 478164
+    },
+    {
+      "action": "disk stall 200 ms on node 2",
+      "at_ms": 479009
+    },
+    {
+      "action": "stall off on node 2",
+      "at_ms": 480762
+    },
+    {
+      "action": "isolate node 3",
+      "at_ms": 482560
+    },
+    {
+      "action": "heal partition",
+      "at_ms": 485392
+    },
+    {
+      "action": "isolate node 1",
+      "at_ms": 485930
+    },
+    {
+      "action": "heal partition",
+      "at_ms": 487994
+    },
+    {
+      "action": "disk stall 200 ms on node 2",
+      "at_ms": 488789
+    },
+    {
+      "action": "stall off on node 2",
+      "at_ms": 489956
+    },
+    {
+      "action": "kill -9 node 2",
+      "at_ms": 491447
+    },
+    {
+      "action": "restart node 2",
+      "at_ms": 492919
+    },
+    {
+      "action": "SIGSTOP node 3",
+      "at_ms": 493612
+    },
+    {
+      "action": "SIGCONT node 3",
+      "at_ms": 494761
+    },
+    {
+      "action": "isolate node 1",
+      "at_ms": 496633
+    },
+    {
+      "action": "heal partition",
+      "at_ms": 499918
+    },
+    {
+      "action": "SIGSTOP node 1",
+      "at_ms": 500853
+    },
+    {
+      "action": "SIGCONT node 1",
+      "at_ms": 502915
+    },
+    {
+      "action": "isolate node 3",
+      "at_ms": 503945
+    },
+    {
+      "action": "heal partition",
+      "at_ms": 505286
+    },
+    {
+      "action": "disk stall 200 ms on node 1",
+      "at_ms": 506476
+    },
+    {
+      "action": "stall off on node 1",
+      "at_ms": 508234
+    },
+    {
+      "action": "SIGSTOP node 2",
+      "at_ms": 508748
+    },
+    {
+      "action": "SIGCONT node 2",
+      "at_ms": 510781
+    },
+    {
+      "action": "kill -9 node 2",
+      "at_ms": 511968
+    },
+    {
+      "action": "restart node 2",
+      "at_ms": 512518
+    },
+    {
+      "action": "disk stall 200 ms on node 3",
+      "at_ms": 514199
+    },
+    {
+      "action": "stall off on node 3",
+      "at_ms": 516426
+    },
+    {
+      "action": "kill -9 node 1",
+      "at_ms": 517365
+    },
+    {
+      "action": "restart node 1",
+      "at_ms": 518891
+    },
+    {
+      "action": "disk stall 200 ms on node 1",
+      "at_ms": 520420
+    },
+    {
+      "action": "stall off on node 1",
+      "at_ms": 523085
+    },
+    {
+      "action": "kill -9 node 1",
+      "at_ms": 524963
+    },
+    {
+      "action": "restart node 1",
+      "at_ms": 526210
+    },
+    {
+      "action": "isolate node 3",
+      "at_ms": 527422
+    },
+    {
+      "action": "heal partition",
+      "at_ms": 529113
+    },
+    {
+      "action": "SIGSTOP node 1",
+      "at_ms": 530255
+    },
+    {
+      "action": "SIGCONT node 1",
+      "at_ms": 532332
+    },
+    {
+      "action": "kill -9 node 1",
+      "at_ms": 533286
+    },
+    {
+      "action": "restart node 1",
+      "at_ms": 535787
+    },
+    {
+      "action": "kill -9 node 1",
+      "at_ms": 536771
+    },
+    {
+      "action": "restart node 1",
+      "at_ms": 537630
+    },
+    {
+      "action": "isolate node 3",
+      "at_ms": 539407
+    },
+    {
+      "action": "heal partition",
+      "at_ms": 541738
+    },
+    {
+      "action": "kill -9 node 3",
+      "at_ms": 542644
+    },
+    {
+      "action": "restart node 3",
+      "at_ms": 543416
+    },
+    {
+      "action": "SIGSTOP node 2",
+      "at_ms": 545156
+    },
+    {
+      "action": "SIGCONT node 2",
+      "at_ms": 545700
+    },
+    {
+      "action": "isolate node 3",
+      "at_ms": 546492
+    },
+    {
+      "action": "heal partition",
+      "at_ms": 548941
+    },
+    {
+      "action": "disk stall 200 ms on node 2",
+      "at_ms": 549921
+    },
+    {
+      "action": "stall off on node 2",
+      "at_ms": 551330
+    },
+    {
+      "action": "disk stall 200 ms on node 1",
+      "at_ms": 552289
+    },
+    {
+      "action": "stall off on node 1",
+      "at_ms": 553346
+    },
+    {
+      "action": "kill -9 node 3",
+      "at_ms": 554799
+    },
+    {
+      "action": "restart node 3",
+      "at_ms": 557647
+    },
+    {
+      "action": "SIGSTOP node 1",
+      "at_ms": 559393
+    },
+    {
+      "action": "SIGCONT node 1",
+      "at_ms": 561204
+    },
+    {
+      "action": "kill -9 node 2",
+      "at_ms": 562956
+    },
+    {
+      "action": "restart node 2",
+      "at_ms": 565612
+    },
+    {
+      "action": "SIGSTOP node 1",
+      "at_ms": 566915
+    },
+    {
+      "action": "SIGCONT node 1",
+      "at_ms": 567331
+    },
+    {
+      "action": "disk stall 200 ms on node 2",
+      "at_ms": 568539
+    },
+    {
+      "action": "stall off on node 2",
+      "at_ms": 571358
+    },
+    {
+      "action": "SIGSTOP node 2",
+      "at_ms": 573077
+    },
+    {
+      "action": "SIGCONT node 2",
+      "at_ms": 574605
+    },
+    {
+      "action": "kill -9 node 1",
+      "at_ms": 576507
+    },
+    {
+      "action": "restart node 1",
+      "at_ms": 577499
+    },
+    {
+      "action": "disk stall 200 ms on node 1",
+      "at_ms": 578709
+    },
+    {
+      "action": "stall off on node 1",
+      "at_ms": 580821
+    },
+    {
+      "action": "SIGSTOP node 3",
+      "at_ms": 581800
+    },
+    {
+      "action": "SIGCONT node 3",
+      "at_ms": 583939
+    },
+    {
+      "action": "SIGSTOP node 3",
+      "at_ms": 585432
+    },
+    {
+      "action": "SIGCONT node 3",
+      "at_ms": 586293
+    },
+    {
+      "action": "disk stall 200 ms on node 1",
+      "at_ms": 588136
+    },
+    {
+      "action": "stall off on node 1",
+      "at_ms": 590495
+    },
+    {
+      "action": "SIGSTOP node 3",
+      "at_ms": 591948
+    },
+    {
+      "action": "SIGCONT node 3",
+      "at_ms": 594338
+    },
+    {
+      "action": "SIGSTOP node 1",
+      "at_ms": 595892
+    },
+    {
+      "action": "SIGCONT node 1",
+      "at_ms": 596304
+    },
+    {
+      "action": "isolate node 3",
+      "at_ms": 598227
+    },
+    {
+      "action": "heal partition",
+      "at_ms": 599365
+    }
+  ],
+  "ok_ops": 51085,
+  "params": {
+    "accounts": 8,
+    "clients": 4,
+    "duration_s": 600,
+    "keys": 5,
+    "nemesis": [
+      "kill",
+      "pause",
+      "partition",
+      "stall"
+    ],
+    "nodes": 3,
+    "op_timeout_ms": 3000,
+    "seed": 591500001,
+    "tick_ms": 10
+  },
+  "sanity_failures": [],
+  "stats": {
+    "reads_ok": 0,
+    "reads_unresponded": 0,
+    "rejected": 0,
+    "txn_audits": 17253,
+    "txn_begin_failed": 0,
+    "txn_committed": 33832,
+    "txn_conflicts": 17401,
+    "txn_read_failed": 5,
+    "txn_unknown": 0,
+    "writes_ok": 0,
+    "writes_unresponded": 0
+  },
+  "timestamp": 1796404492,
+  "txn": {
+    "accounts": 8,
+    "audits": 17253,
+    "expected_total": 800,
+    "final_total": 814,
+    "problems": [
+      "audit at 470916646332006400 saw a total of 814, not 800",
+      "audit at 470916646382338048 saw a total of 814, not 800",
+      "audit at 470916646438699008 saw a total of 814, not 800",
+      "audit at 470916646427164672 saw a total of 814, not 800",
+      "audit at 470916646561382400 saw a total of 814, not 800",
+      "audit at 470916646564528128 saw a total of 814, not 800",
+      "audit at 470916646571343872 saw a total of 814, not 800",
+      "audit at 470916646640287744 saw a total of 814, not 800",
+      "audit at 470916646643171328 saw a total of 814, not 800",
+      "audit at 470916646686425088 saw a total of 814, not 800",
+      "audit at 470916646702415872 saw a total of 814, not 800",
+      "audit at 470916646742786048 saw a total of 814, not 800",
+      "audit at 470916646767689728 saw a total of 814, not 800",
+      "audit at 470916646821691392 saw a total of 814, not 800",
+      "audit at 470916646824837120 saw a total of 814, not 800",
+      "audit at 470916646873333760 saw a total of 814, not 800",
+      "audit at 470916646890897408 saw a total of 814, not 800",
+      "audit at 470916646906101760 saw a total of 814, not 800",
+      "audit at 470916646938345472 saw a total of 814, not 800",
+      "audit at 470916646954074112 saw a total of 814, not 800",
+      "audit at 470916646993657856 saw a total of 814, not 800",
+      "audit at 470916647019610112 saw a total of 814, not 800",
+      "audit at 470916646473826305 saw a total of 814, not 800",
+      "audit at 470916646451806208 saw a total of 814, not 800",
+      "audit at 470916647069679616 saw a total of 814, not 800",
+      "audit at 470916647086194688 saw a total of 814, not 800",
+      "audit at 470916647119749120 saw a total of 814, not 800",
+      "audit at 470916647148847104 saw a total of 814, not 800",
+      "audit at 470916647183450112 saw a total of 814, not 800",
+      "audit at 470916647199178752 saw a total of 814, not 800",
+      "audit at 470916647214120960 saw a total of 814, not 800",
+      "audit at 470916647220936704 saw a total of 814, not 800",
+      "audit at 470916647246364672 saw a total of 814, not 800",
+      "audit at 470916647250558976 saw a total of 814, not 800",
+      "audit at 470916647295385600 saw a total of 814, not 800",
+      "audit at 470916647337328640 saw a total of 814, not 800",
+      "audit at 470916647389757440 saw a total of 814, not 800",
+      "audit at 470916647434846208 saw a total of 814, not 800",
+      "audit at 470916647465779200 saw a total of 814, not 800",
+      "audit at 470916647469711360 saw a total of 814, not 800",
+      "audit at 470916647587151872 saw a total of 814, not 800",
+      "audit at 470916647621492736 saw a total of 814, not 800",
+      "audit at 470916647672086528 saw a total of 814, not 800",
+      "audit at 470916647709048832 saw a total of 814, not 800",
+      "audit at 470916648255881216 saw a total of 814, not 800",
+      "audit at 470916648299397120 saw a total of 814, not 800",
+      "audit at 470916648301756416 saw a total of 814, not 800",
+      "audit at 470916648325349376 saw a total of 814, not 800",
+      "audit at 470916648352874496 saw a total of 814, not 800",
+      "audit at 470916648386953216 saw a total of 814, not 800",
+      "audit at 470916648499937280 saw a total of 814, not 800",
+      "audit at 470916648699428864 saw a total of 814, not 800",
+      "audit at 470916648725381120 saw a total of 814, not 800",
+      "audit at 470916648747139072 saw a total of 814, not 800",
+      "audit at 470916648795373568 saw a total of 814, not 800",
+      "audit at 470916648796946432 saw a total of 814, not 800",
+      "audit at 470916648805072896 saw a total of 814, not 800",
+      "audit at 470916648812150784 saw a total of 814, not 800",
+      "audit at 470916648833908736 saw a total of 814, not 800",
+      "audit at 470916648883453952 saw a total of 814, not 800",
+      "audit at 470916648889745408 saw a total of 814, not 800",
+      "audit at 470916648898396160 saw a total of 814, not 800",
+      "audit at 470916648900231168 saw a total of 814, not 800",
+      "audit at 470916648905998336 saw a total of 814, not 800",
+      "audit at 470916648913076224 saw a total of 814, not 800",
+      "audit at 470916648913862656 saw a total of 814, not 800",
+      "audit at 470916648916221952 saw a total of 814, not 800",
+      "audit at 470916648959475713 saw a total of 814, not 800",
+      "audit at 470916648983592960 saw a total of 814, not 800",
+      "audit at 470916648983592961 saw a total of 814, not 800",
+      "audit at 470916648998797312 saw a total of 814, not 800",
+      "audit at 470916649014525952 saw a total of 814, not 800",
+      "audit at 470916649038643200 saw a total of 814, not 800",
+      "audit at 470916649064595456 saw a total of 814, not 800",
+      "audit at 470916649064595457 saw a total of 814, not 800",
+      "audit at 470916649079537664 saw a total of 814, not 800",
+      "audit at 470916649080848384 saw a total of 814, not 800",
+      "audit at 470916649104441344 saw a total of 814, not 800",
+      "audit at 470916649120432128 saw a total of 814, not 800",
+      "audit at 470916649136685056 saw a total of 814, not 800",
+      "audit at 470916649142714368 saw a total of 814, not 800",
+      "audit at 470916649172860928 saw a total of 814, not 800",
+      "audit at 470916649172860929 saw a total of 814, not 800",
+      "audit at 470916649190948864 saw a total of 814, not 800",
+      "audit at 470916649213231104 saw a total of 814, not 800",
+      "audit at 470916649221095425 saw a total of 814, not 800",
+      "audit at 470916649275883520 saw a total of 814, not 800",
+      "audit at 470916649270116352 saw a total of 814, not 800",
+      "audit at 470916649279553536 saw a total of 814, not 800",
+      "audit at 470916649291087873 saw a total of 814, not 800",
+      "audit at 470916649300262912 saw a total of 814, not 800",
+      "audit at 470916649308127232 saw a total of 814, not 800",
+      "audit at 470916649317040128 saw a total of 814, not 800",
+      "audit at 470916649323593728 saw a total of 814, not 800",
+      "audit at 470916649324904448 saw a total of 814, not 800",
+      "audit at 470916649347186688 saw a total of 814, not 800",
+      "audit at 470916649421635584 saw a total of 814, not 800",
+      "audit at 470916649490317312 saw a total of 814, not 800",
+      "audit at 470916649516531712 saw a total of 814, not 800",
+      "audit at 470916649554280448 saw a total of 814, not 800",
+      "audit at 470916649547202560 saw a total of 814, not 800",
+      "audit at 470916649576562688 saw a total of 814, not 800",
+      "audit at 470916649584164864 saw a total of 814, not 800",
+      "audit at 470916649597272064 saw a total of 814, not 800",
+      "audit at 470916649638952960 saw a total of 814, not 800",
+      "audit at 470916649663070208 saw a total of 814, not 800",
+      "audit at 470916649675653121 saw a total of 814, not 800",
+      "audit at 470916649688760320 saw a total of 814, not 800",
+      "audit at 470916649850503168 saw a total of 814, not 800",
+      "audit at 470916649862823936 saw a total of 814, not 800",
+      "audit at 470916649893756928 saw a total of 814, not 800",
+      "audit at 470916649903194112 saw a total of 814, not 800",
+      "audit at 470916649940942848 saw a total of 814, not 800",
+      "audit at 470916649986818048 saw a total of 814, not 800",
+      "audit at 470916650003595264 saw a total of 814, not 800",
+      "audit at 470916650004119552 saw a total of 814, not 800",
+      "audit at 470916650027974656 saw a total of 814, not 800",
+      "audit at 470916650052616192 saw a total of 814, not 800",
+      "audit at 470916650061004800 saw a total of 814, not 800",
+      "audit at 470916650061529088 saw a total of 814, not 800",
+      "audit at 470916650068082688 saw a total of 814, not 800",
+      "audit at 470916650085122048 saw a total of 814, not 800",
+      "audit at 470916650106880000 saw a total of 814, not 800",
+      "audit at 470916650113957888 saw a total of 814, not 800",
+      "audit at 470916650132045824 saw a total of 814, not 800",
+      "audit at 470916650709811200 saw a total of 814, not 800",
+      "audit at 470916650723704832 saw a total of 814, not 800",
+      "audit at 470916650735763456 saw a total of 814, not 800",
+      "audit at 470916650740744192 saw a total of 814, not 800",
+      "audit at 470916650754637824 saw a total of 814, not 800",
+      "audit at 470916650770628608 saw a total of 814, not 800",
+      "audit at 470916650788192256 saw a total of 814, not 800",
+      "audit at 470916650801561600 saw a total of 814, not 800",
+      "audit at 470916650814668800 saw a total of 814, not 800",
+      "audit at 470916650839572480 saw a total of 814, not 800",
+      "audit at 470916650854252544 saw a total of 814, not 800",
+      "audit at 470916650921099264 saw a total of 814, not 800",
+      "audit at 470916650951507968 saw a total of 814, not 800",
+      "audit at 470916651015733248 saw a total of 814, not 800",
+      "audit at 470916651007082497 saw a total of 814, not 800",
+      "audit at 470916651024646144 saw a total of 814, not 800",
+      "audit at 470916651042734081 saw a total of 814, not 800",
+      "audit at 470916651056627712 saw a total of 814, not 800",
+      "audit at 470916651056889857 saw a total of 814, not 800",
+      "audit at 470916651071045632 saw a total of 814, not 800",
+      "audit at 470916651086512128 saw a total of 814, not 800",
+      "audit at 470916651096473600 saw a total of 814, not 800",
+      "audit at 470916651109842944 saw a total of 814, not 800",
+      "audit at 470916651120328705 saw a total of 814, not 800",
+      "audit at 470916651124785152 saw a total of 814, not 800",
+      "audit at 470916651133435904 saw a total of 814, not 800",
+      "audit at 470916651133435905 saw a total of 814, not 800",
+      "audit at 470916651137630208 saw a total of 814, not 800",
+      "audit at 470916651175116800 saw a total of 814, not 800",
+      "audit at 470916651199758336 saw a total of 814, not 800",
+      "audit at 470916651213651968 saw a total of 814, not 800",
+      "audit at 470916651228594176 saw a total of 814, not 800",
+      "audit at 470916651244847104 saw a total of 814, not 800",
+      "audit at 470916651251924992 saw a total of 814, not 800",
+      "audit at 470916651271323648 saw a total of 814, not 800",
+      "audit at 470916651276304384 saw a total of 814, not 800",
+      "audit at 470916651290198016 saw a total of 814, not 800",
+      "audit at 470916651307237376 saw a total of 814, not 800",
+      "audit at 470916651330043904 saw a total of 814, not 800",
+      "audit at 470916651348393984 saw a total of 814, not 800",
+      "audit at 470916651366744064 saw a total of 814, not 800",
+      "audit at 470916651367792640 saw a total of 814, not 800",
+      "audit at 470916651368316928 saw a total of 814, not 800",
+      "audit at 470916651391385600 saw a total of 814, not 800",
+      "audit at 470916651394531328 saw a total of 814, not 800",
+      "audit at 470916651413405696 saw a total of 814, not 800",
+      "audit at 470916651455348736 saw a total of 814, not 800",
+      "audit at 470916651478417409 saw a total of 814, not 800",
+      "audit at 470916651503058945 saw a total of 814, not 800",
+      "audit at 470916651511709696 saw a total of 814, not 800",
+      "audit at 470916651533467648 saw a total of 814, not 800",
+      "audit at 470916651555225600 saw a total of 814, not 800",
+      "audit at 470916651580653568 saw a total of 814, not 800",
+      "audit at 470916651628625920 saw a total of 814, not 800",
+      "audit at 470916651642519552 saw a total of 814, not 800",
+      "audit at 470916651672666112 saw a total of 814, not 800",
+      "audit at 470916651717230592 saw a total of 814, not 800",
+      "audit at 470916651735580673 saw a total of 814, not 800",
+      "audit at 470916651742920704 saw a total of 814, not 800",
+      "audit at 470916651762319360 saw a total of 814, not 800",
+      "audit at 470916651785650176 saw a total of 814, not 800",
+      "audit at 470916651809767424 saw a total of 814, not 800",
+      "audit at 470916651826544640 saw a total of 814, not 800",
+      "audit at 470916651827855360 saw a total of 814, not 800",
+      "audit at 470916651832836096 saw a total of 814, not 800",
+      "audit at 470916651847778304 saw a total of 814, not 800",
+      "audit at 470916651856691200 saw a total of 814, not 800",
+      "audit at 470916651882119168 saw a total of 814, not 800",
+      "audit at 470916651897061376 saw a total of 814, not 800",
+      "audit at 470916651911741440 saw a total of 814, not 800",
+      "audit at 470916651940839424 saw a total of 814, not 800",
+      "audit at 470916651959189504 saw a total of 814, not 800",
+      "audit at 470916651973083137 saw a total of 814, not 800",
+      "audit at 470916651989336064 saw a total of 814, not 800",
+      "audit at 470916652000346113 saw a total of 814, not 800",
+      "audit at 470916652014501889 saw a total of 814, not 800",
+      "audit at 470916652042813440 saw a total of 814, not 800",
+      "audit at 470916652043075584 saw a total of 814, not 800",
+      "audit at 470916652054347776 saw a total of 814, not 800",
+      "audit at 470916652248072192 saw a total of 814, not 800",
+      "audit at 470916652255936512 saw a total of 814, not 800",
+      "audit at 470916652256722945 saw a total of 814, not 800",
+      "audit at 470916652262227968 saw a total of 814, not 800",
+      "audit at 470916652262752256 saw a total of 814, not 800",
+      "audit at 470916652274286592 saw a total of 814, not 800",
+      "audit at 470916652287131648 saw a total of 814, not 800",
+      "audit at 470916652295782400 saw a total of 814, not 800",
+      "audit at 470916652309151744 saw a total of 814, not 800",
+      "audit at 470916652337201152 saw a total of 814, not 800",
+      "audit at 470916652344803328 saw a total of 814, not 800",
+      "audit at 470916652362104832 saw a total of 814, not 800",
+      "audit at 470916652373114880 saw a total of 814, not 800",
+      "audit at 470916652395134977 saw a total of 814, not 800",
+      "audit at 470916652389892096 saw a total of 814, not 800",
+      "audit at 470916652403785728 saw a total of 814, not 800",
+      "audit at 470916652411650048 saw a total of 814, not 800",
+      "audit at 470916652421087232 saw a total of 814, not 800",
+      "audit at 470916652426854400 saw a total of 814, not 800",
+      "audit at 470916652432621568 saw a total of 814, not 800",
+      "audit at 470916652481642496 saw a total of 814, not 800",
+      "audit at 470916652489768960 saw a total of 814, not 800",
+      "audit at 470916652491603968 saw a total of 814, not 800",
+      "audit at 470916652508119040 saw a total of 814, not 800",
+      "audit at 470916652531187712 saw a total of 814, not 800",
+      "audit at 470916652546916352 saw a total of 814, not 800",
+      "audit at 470916652588072960 saw a total of 814, not 800",
+      "audit at 470916652590432256 saw a total of 814, not 800",
+      "audit at 470916652604850176 saw a total of 814, not 800",
+      "audit at 470916652607209472 saw a total of 814, not 800",
+      "audit at 470916652653346816 saw a total of 814, not 800",
+      "audit at 470916652661211136 saw a total of 814, not 800",
+      "audit at 470916652671696896 saw a total of 814, not 800",
+      "audit at 470916652723601408 saw a total of 814, not 800",
+      "audit at 470916652739854336 saw a total of 814, not 800",
+      "audit at 470916652755058688 saw a total of 814, not 800",
+      "audit at 470916652765544448 saw a total of 814, not 800",
+      "audit at 470916652779962369 saw a total of 814, not 800",
+      "audit at 470916652789137408 saw a total of 814, not 800",
+      "audit at 470916652796739584 saw a total of 814, not 800",
+      "audit at 470916652811419648 saw a total of 814, not 800",
+      "audit at 470916652819546112 saw a total of 814, not 800",
+      "audit at 470916652834750464 saw a total of 814, not 800",
+      "audit at 470916652834226176 saw a total of 814, not 800",
+      "audit at 470916652856770560 saw a total of 814, not 800",
+      "audit at 470916652882460672 saw a total of 814, not 800",
+      "audit at 470916652889276416 saw a total of 814, not 800",
+      "audit at 470916652890324992 saw a total of 814, not 800",
+      "audit at 470916652896092160 saw a total of 814, not 800",
+      "audit at 470916652899762176 saw a total of 814, not 800",
+      "audit at 470916652903956480 saw a total of 814, not 800",
+      "audit at 470916652906577920 saw a total of 814, not 800",
+      "audit at 470916652938297344 saw a total of 814, not 800",
+      "audit at 470916652945899521 saw a total of 814, not 800",
+      "audit at 470916652973424640 saw a total of 814, not 800",
+      "audit at 470916652981026816 saw a total of 814, not 800",
+      "audit at 470916652998328320 saw a total of 814, not 800",
+      "audit at 470916653007503360 saw a total of 814, not 800",
+      "audit at 470916653027426304 saw a total of 814, not 800",
+      "audit at 470916653015891968 saw a total of 814, not 800",
+      "audit at 470916653047087104 saw a total of 814, not 800",
+      "audit at 470916653052592128 saw a total of 814, not 800",
+      "audit at 470916653044727808 saw a total of 814, not 800",
+      "audit at 470916653090078720 saw a total of 814, not 800",
+      "audit at 470916653111836672 saw a total of 814, not 800",
+      "audit at 470916653129662464 saw a total of 814, not 800",
+      "audit at 470916653138837504 saw a total of 814, not 800",
+      "audit at 470916653155090432 saw a total of 814, not 800",
+      "audit at 470916653156925440 saw a total of 814, not 800",
+      "audit at 470916653179994113 saw a total of 814, not 800",
+      "audit at 470916653209354240 saw a total of 814, not 800",
+      "audit at 470916653218004992 saw a total of 814, not 800",
+      "audit at 470916653218004993 saw a total of 814, not 800",
+      "audit at 470916653239762944 saw a total of 814, not 800",
+      "audit at 470916653252083712 saw a total of 814, not 800",
+      "audit at 470916653252608000 saw a total of 814, not 800",
+      "audit at 470916653266501632 saw a total of 814, not 800",
+      "audit at 470916653265715200 saw a total of 814, not 800",
+      "audit at 470916653275152384 saw a total of 814, not 800",
+      "audit at 470916653310279680 saw a total of 814, not 800",
+      "audit at 470916653327319040 saw a total of 814, not 800",
+      "audit at 470916653355106304 saw a total of 814, not 800",
+      "audit at 470916653372407808 saw a total of 814, not 800",
+      "audit at 470916653381320704 saw a total of 814, not 800",
+      "audit at 470916653390233600 saw a total of 814, not 800",
+      "audit at 470916653402554368 saw a total of 814, not 800",
+      "audit at 470916653405700096 saw a total of 814, not 800",
+      "audit at 470916653419593728 saw a total of 814, not 800",
+      "audit at 470916653426933760 saw a total of 814, not 800",
+      "audit at 470916653442924544 saw a total of 814, not 800",
+      "audit at 470916653469138944 saw a total of 814, not 800",
+      "audit at 470916653474381824 saw a total of 814, not 800",
+      "audit at 470916653485654016 saw a total of 814, not 800",
+      "audit at 470916653489324032 saw a total of 814, not 800",
+      "audit at 470916653485129728 saw a total of 814, not 800",
+      "audit at 470916653501906945 saw a total of 814, not 800",
+      "audit at 470916653548568576 saw a total of 814, not 800",
+      "audit at 470916653567705089 saw a total of 814, not 800",
+      "audit at 470916653567705088 saw a total of 814, not 800",
+      "audit at 470916653586317312 saw a total of 814, not 800",
+      "audit at 470916653600997376 saw a total of 814, not 800",
+      "audit at 470916653608861696 saw a total of 814, not 800",
+      "audit at 470916653612269569 saw a total of 814, not 800",
+      "audit at 470916653620396032 saw a total of 814, not 800",
+      "audit at 470916654165655553 saw a total of 814, not 800",
+      "audit at 470916654159626241 saw a total of 814, not 800",
+      "audit at 470916654168801280 saw a total of 814, not 800",
+      "audit at 470916654174044160 saw a total of 814, not 800",
+      "audit at 470916654177189888 saw a total of 814, not 800",
+      "audit at 470916654217822208 saw a total of 814, not 800",
+      "audit at 470916654272872448 saw a total of 814, not 800",
+      "audit at 470916654310359040 saw a total of 814, not 800",
+      "audit at 470916654311407616 saw a total of 814, not 800",
+      "audit at 470916654322417664 saw a total of 814, not 800",
+      "audit at 470916654348369920 saw a total of 814, not 800",
+      "audit at 470916654374322176 saw a total of 814, not 800",
+      "audit at 470916654390837248 saw a total of 814, not 800",
+      "audit at 470916654423605248 saw a total of 814, not 800",
+      "audit at 470916654431993856 saw a total of 814, not 800",
+      "audit at 470916654496743424 saw a total of 814, not 800",
+      "audit at 470916654505918464 saw a total of 814, not 800",
+      "audit at 470916654506967040 saw a total of 814, not 800",
+      "audit at 470916654533443584 saw a total of 814, not 800",
+      "audit at 470916654546812928 saw a total of 814, not 800",
+      "audit at 470916654545240064 saw a total of 814, not 800",
+      "audit at 470916654554939392 saw a total of 814, not 800",
+      "audit at 470916654586134528 saw a total of 814, not 800",
+      "audit at 470916654608678912 saw a total of 814, not 800",
+      "audit at 470916654625718272 saw a total of 814, not 800",
+      "audit at 470916654631223296 saw a total of 814, not 800",
+      "audit at 470916654676049920 saw a total of 814, not 800",
+      "audit at 470916654677360640 saw a total of 814, not 800",
+      "audit at 470916654687584256 saw a total of 814, not 800",
+      "audit at 470916654693351425 saw a total of 814, not 800",
+      "audit at 470916654698332160 saw a total of 814, not 800",
+      "audit at 470916654723497984 saw a total of 814, not 800",
+      "audit at 470916654726119424 saw a total of 814, not 800",
+      "audit at 470916654739488768 saw a total of 814, not 800",
+      "audit at 470916654745518080 saw a total of 814, not 800",
+      "audit at 470916654749712384 saw a total of 814, not 800",
+      "audit at 470916654751547392 saw a total of 814, not 800",
+      "audit at 470916654777237504 saw a total of 814, not 800",
+      "audit at 470916654778286080 saw a total of 814, not 800",
+      "audit at 470916654788247552 saw a total of 814, not 800",
+      "audit at 470916654783528961 saw a total of 814, not 800",
+      "audit at 470916654818656256 saw a total of 814, not 800",
+      "audit at 470916654852734976 saw a total of 814, not 800",
+      "audit at 470916654862172160 saw a total of 814, not 800",
+      "audit at 470916654918795264 saw a total of 814, not 800",
+      "audit at 470916654910406656 saw a total of 814, not 800",
+      "audit at 470916654953398272 saw a total of 814, not 800",
+      "audit at 470916654940291072 saw a total of 814, not 800",
+      "audit at 470916654971748352 saw a total of 814, not 800",
+      "audit at 470916654993768449 saw a total of 814, not 800",
+      "audit at 470916655064023040 saw a total of 814, not 800",
+      "audit at 470916655074246656 saw a total of 814, not 800",
+      "audit at 470916655081062400 saw a total of 814, not 800",
+      "audit at 470916655131656192 saw a total of 814, not 800",
+      "audit at 470916655132180480 saw a total of 814, not 800",
+      "audit at 470916655178317824 saw a total of 814, not 800",
+      "audit at 470916655186706432 saw a total of 814, not 800",
+      "audit at 470916655186968576 saw a total of 814, not 800",
+      "audit at 470916655201124352 saw a total of 814, not 800",
+      "audit at 470916655211085824 saw a total of 814, not 800",
+      "audit at 470916655235989504 saw a total of 814, not 800",
+      "audit at 470916655233630208 saw a total of 814, not 800",
+      "audit at 470916655244115968 saw a total of 814, not 800",
+      "audit at 470916655256436736 saw a total of 814, not 800",
+      "audit at 470916655282913280 saw a total of 814, not 800",
+      "audit at 470916655282913281 saw a total of 814, not 800",
+      "audit at 470916655315681280 saw a total of 814, not 800",
+      "audit at 470916655318302720 saw a total of 814, not 800",
+      "audit at 470916655335079937 saw a total of 814, not 800",
+      "audit at 470916655374401536 saw a total of 814, not 800",
+      "audit at 470916655383838720 saw a total of 814, not 800",
+      "audit at 470916655423422464 saw a total of 814, not 800",
+      "audit at 470916655438364672 saw a total of 814, not 800",
+      "audit at 470916655446753281 saw a total of 814, not 800",
+      "audit at 470916655470870528 saw a total of 814, not 800",
+      "audit at 470916655476637696 saw a total of 814, not 800",
+      "audit at 470916655487647744 saw a total of 814, not 800",
+      "audit at 470916655495249920 saw a total of 814, not 800",
+      "audit at 470916655509143552 saw a total of 814, not 800",
+      "audit at 470916655509143553 saw a total of 814, not 800",
+      "audit at 470916655519367169 saw a total of 814, not 800",
+      "audit at 470916655528017920 saw a total of 814, not 800",
+      "audit at 470916655563669504 saw a total of 814, not 800",
+      "audit at 470916655567077376 saw a total of 814, not 800",
+      "audit at 470916655589359616 saw a total of 814, not 800",
+      "audit at 470916655609544704 saw a total of 814, not 800",
+      "audit at 470916655646244864 saw a total of 814, not 800",
+      "audit at 470916655661973504 saw a total of 814, not 800",
+      "audit at 470916655654109185 saw a total of 814, not 800",
+      "audit at 470916655663284225 saw a total of 814, not 800",
+      "audit at 470916655675867136 saw a total of 814, not 800",
+      "audit at 470916655677177856 saw a total of 814, not 800",
+      "audit at 470916655710208001 saw a total of 814, not 800",
+      "audit at 470916655721480192 saw a total of 814, not 800",
+      "audit at 470916655731179520 saw a total of 814, not 800",
+      "audit at 470916655737733120 saw a total of 814, not 800",
+      "audit at 470916655753986048 saw a total of 814, not 800",
+      "audit at 470916655783346177 saw a total of 814, not 800",
+      "audit at 470916655768928256 saw a total of 814, not 800",
+      "audit at 470916655785181185 saw a total of 814, not 800",
+      "audit at 470916655793831936 saw a total of 814, not 800",
+      "audit at 470916655817424896 saw a total of 814, not 800",
+      "audit at 470916655835774977 saw a total of 814, not 800",
+      "audit at 470916655850979328 saw a total of 814, not 800",
+      "audit at 470916655857008641 saw a total of 814, not 800",
+      "audit at 470916655896854528 saw a total of 814, not 800",
+      "audit at 470916655898165248 saw a total of 814, not 800",
+      "audit at 470916655937486848 saw a total of 814, not 800",
+      "audit at 470916655969206272 saw a total of 814, not 800",
+      "audit at 470916655978119169 saw a total of 814, not 800",
+      "audit at 470916655993585664 saw a total of 814, not 800",
+      "audit at 470916656009838592 saw a total of 814, not 800",
+      "audit at 470916656017965056 saw a total of 814, not 800",
+      "audit at 470916656026615808 saw a total of 814, not 800",
+      "audit at 470916656044441601 saw a total of 814, not 800",
+      "audit at 470916656060432384 saw a total of 814, not 800",
+      "audit at 470916656064364544 saw a total of 814, not 800",
+      "audit at 470916656066723840 saw a total of 814, not 800",
+      "audit at 470916656077996034 saw a total of 814, not 800",
+      "audit at 470916656118890496 saw a total of 814, not 800",
+      "audit at 470916656136978432 saw a total of 814, not 800",
+      "audit at 470916656132784128 saw a total of 814, not 800",
+      "audit at 470916656150872064 saw a total of 814, not 800",
+      "audit at 470916656151134208 saw a total of 814, not 800",
+      "audit at 470916656153231360 saw a total of 814, not 800",
+      "audit at 470916656166600704 saw a total of 814, not 800",
+      "audit at 470916656181018624 saw a total of 814, not 800",
+      "audit at 470916656211427328 saw a total of 814, not 800",
+      "audit at 470916656251797504 saw a total of 814, not 800",
+      "audit at 470916656267264000 saw a total of 814, not 800",
+      "audit at 470916656284827648 saw a total of 814, not 800",
+      "audit at 470916656279846912 saw a total of 814, not 800",
+      "audit at 470916656290070528 saw a total of 814, not 800",
+      "audit at 470916656295837696 saw a total of 814, not 800",
+      "audit at 470916656301604864 saw a total of 814, not 800",
+      "audit at 470916656333324288 saw a total of 814, not 800",
+      "audit at 470916656347480064 saw a total of 814, not 800",
+      "audit at 470916656360325120 saw a total of 814, not 800",
+      "audit at 470916656379199488 saw a total of 814, not 800",
+      "audit at 470916656381034497 saw a total of 814, not 800",
+      "audit at 470916656389947392 saw a total of 814, not 800",
+      "audit at 470916656400171009 saw a total of 814, not 800",
+      "audit at 470916656400171008 saw a total of 814, not 800",
+      "audit at 470916656405151744 saw a total of 814, not 800",
+      "audit at 470916656422715392 saw a total of 814, not 800",
+      "audit at 470916656431628288 saw a total of 814, not 800",
+      "audit at 470916656438968320 saw a total of 814, not 800",
+      "audit at 470916656454696960 saw a total of 814, not 800",
+      "audit at 470916656475930624 saw a total of 814, not 800",
+      "audit at 470916656467804160 saw a total of 814, not 800",
+      "audit at 470916656496115712 saw a total of 814, not 800",
+      "audit at 470916656496115714 saw a total of 814, not 800",
+      "audit at 470916656507387905 saw a total of 814, not 800",
+      "audit at 470916656513155072 saw a total of 814, not 800",
+      "audit at 470916656521543680 saw a total of 814, not 800",
+      "audit at 470916656529145856 saw a total of 814, not 800",
+      "audit at 470916656569778177 saw a total of 814, not 800",
+      "audit at 470916656589176832 saw a total of 814, not 800",
+      "audit at 470916656589963264 saw a total of 814, not 800",
+      "audit at 470916656600449024 saw a total of 814, not 800",
+      "audit at 470916656615129088 saw a total of 814, not 800",
+      "audit at 470916656613294080 saw a total of 814, not 800",
+      "audit at 470916656618012672 saw a total of 814, not 800",
+      "audit at 470916656626139136 saw a total of 814, not 800",
+      "audit at 470916656638197760 saw a total of 814, not 800",
+      "audit at 470916656658382849 saw a total of 814, not 800",
+      "audit at 470916656653926400 saw a total of 814, not 800",
+      "audit at 470916656665198592 saw a total of 814, not 800",
+      "audit at 470916656677781504 saw a total of 814, not 800",
+      "audit at 470916656680140800 saw a total of 814, not 800",
+      "audit at 470916656685383680 saw a total of 814, not 800",
+      "audit at 470916656693772288 saw a total of 814, not 800",
+      "audit at 470916656702423040 saw a total of 814, not 800",
+      "audit at 470916656699277312 saw a total of 814, not 800",
+      "audit at 470916656716316672 saw a total of 814, not 800",
+      "audit at 470916656725753856 saw a total of 814, not 800",
+      "audit at 470916656733880320 saw a total of 814, not 800",
+      "audit at 470916656739123200 saw a total of 814, not 800",
+      "audit at 470916656753278976 saw a total of 814, not 800",
+      "audit at 470916656762454016 saw a total of 814, not 800",
+      "audit at 470916656769269760 saw a total of 814, not 800",
+      "audit at 470916656780279809 saw a total of 814, not 800",
+      "audit at 470916656800464896 saw a total of 814, not 800",
+      "audit at 470916656845553664 saw a total of 814, not 800",
+      "audit at 470916656858923008 saw a total of 814, not 800",
+      "audit at 470916656857088000 saw a total of 814, not 800",
+      "audit at 470916656863903744 saw a total of 814, not 800",
+      "audit at 470916656879894528 saw a total of 814, not 800",
+      "audit at 470916656885661697 saw a total of 814, not 800",
+      "audit at 470916656883826688 saw a total of 814, not 800",
+      "audit at 470916656890642432 saw a total of 814, not 800",
+      "audit at 470916656894312448 saw a total of 814, not 800",
+      "audit at 470916656894836736 saw a total of 814, not 800",
+      "audit at 470916656937828352 saw a total of 814, not 800",
+      "audit at 470916656967712768 saw a total of 814, not 800",
+      "audit at 470916656975839232 saw a total of 814, not 800",
+      "audit at 470916656997072896 saw a total of 814, not 800",
+      "audit at 470916657001267200 saw a total of 814, not 800",
+      "audit at 470916657012015104 saw a total of 814, not 800",
+      "audit at 470916657068638209 saw a total of 814, not 800",
+      "audit at 470916657121591296 saw a total of 814, not 800",
+      "audit at 470916657128407040 saw a total of 814, not 800",
+      "audit at 470916657136009216 saw a total of 814, not 800",
+      "audit at 470916657151737856 saw a total of 814, not 800",
+      "audit at 470916657160650752 saw a total of 814, not 800",
+      "audit at 470916657179525120 saw a total of 814, not 800",
+      "audit at 470916657200496640 saw a total of 814, not 800",
+      "audit at 470916657208623104 saw a total of 814, not 800",
+      "audit at 470916657211768832 saw a total of 814, not 800",
+      "audit at 470916657218322432 saw a total of 814, not 800",
+      "audit at 470916657224351744 saw a total of 814, not 800",
+      "audit at 470916657234837504 saw a total of 814, not 800",
+      "audit at 470916657258954752 saw a total of 814, not 800",
+      "audit at 470916657285169152 saw a total of 814, not 800",
+      "audit at 470916657290149888 saw a total of 814, not 800",
+      "audit at 470916657312956416 saw a total of 814, not 800",
+      "audit at 470916657323180032 saw a total of 814, not 800",
+      "audit at 470916657329209344 saw a total of 814, not 800",
+      "audit at 470916657337860096 saw a total of 814, not 800",
+      "audit at 470916657359880193 saw a total of 814, not 800",
+      "audit at 470916657361453056 saw a total of 814, not 800",
+      "audit at 470916657369579521 saw a total of 814, not 800",
+      "audit at 470916657379540992 saw a total of 814, not 800",
+      "audit at 470916657386881024 saw a total of 814, not 800",
+      "audit at 470916657385046016 saw a total of 814, not 800",
+      "audit at 470916657391075328 saw a total of 814, not 800",
+      "audit at 470916657391075329 saw a total of 814, not 800",
+      "audit at 470916657396318208 saw a total of 814, not 800",
+      "audit at 470916657423843328 saw a total of 814, not 800",
+      "audit at 470916657503010817 saw a total of 814, not 800",
+      "audit at 470916657510088704 saw a total of 814, not 800",
+      "audit at 470916657516118016 saw a total of 814, not 800",
+      "audit at 470916657533157376 saw a total of 814, not 800",
+      "audit at 470916657547313152 saw a total of 814, not 800",
+      "audit at 470916657577197569 saw a total of 814, not 800",
+      "audit at 470916657583489024 saw a total of 814, not 800",
+      "audit at 470916657597120512 saw a total of 814, not 800",
+      "audit at 470916657597906944 saw a total of 814, not 800",
+      "audit at 470916657607868416 saw a total of 814, not 800",
+      "audit at 470916657609703424 saw a total of 814, not 800",
+      "audit at 470916657631723520 saw a total of 814, not 800",
+      "audit at 470916657646403584 saw a total of 814, not 800",
+      "audit at 470916657654530048 saw a total of 814, not 800",
+      "audit at 470916657707745280 saw a total of 814, not 800",
+      "audit at 470916657700667392 saw a total of 814, not 800",
+      "audit at 470916657702240256 saw a total of 814, not 800",
+      "audit at 470916657741824000 saw a total of 814, not 800",
+      "audit at 470916657749164032 saw a total of 814, not 800",
+      "audit at 470916657764368384 saw a total of 814, not 800",
+      "audit at 470916657808146432 saw a total of 814, not 800",
+      "audit at 470916657824661504 saw a total of 814, not 800",
+      "audit at 470916657842487296 saw a total of 814, not 800",
+      "audit at 470916657857691648 saw a total of 814, not 800",
+      "audit at 470916657864507392 saw a total of 814, not 800",
+      "audit at 470916657881022464 saw a total of 814, not 800",
+      "audit at 470916657882071040 saw a total of 814, not 800",
+      "audit at 470916657891770368 saw a total of 814, not 800",
+      "audit at 470916657896488960 saw a total of 814, not 800",
+      "audit at 470916657895964672 saw a total of 814, not 800",
+      "audit at 470916657914052608 saw a total of 814, not 800",
+      "audit at 470916657932664833 saw a total of 814, not 800",
+      "audit at 470916657947869184 saw a total of 814, not 800",
+      "audit at 470916657964384256 saw a total of 814, not 800",
+      "audit at 470916657974607872 saw a total of 814, not 800",
+      "audit at 470916657974870016 saw a total of 814, not 800",
+      "audit at 470916657981947904 saw a total of 814, not 800",
+      "audit at 470916657998462976 saw a total of 814, not 800",
+      "audit at 470916658035425281 saw a total of 814, not 800",
+      "audit at 470916658072125440 saw a total of 814, not 800",
+      "audit at 470916658072125441 saw a total of 814, not 800",
+      "audit at 470916658088640513 saw a total of 814, not 800",
+      "audit at 470916658090213376 saw a total of 814, not 800",
+      "audit at 470916658088640512 saw a total of 814, not 800",
+      "audit at 470916658105942016 saw a total of 814, not 800",
+      "audit at 470916658121146369 saw a total of 814, not 800",
+      "audit at 470916658149982208 saw a total of 814, not 800",
+      "audit at 470916658181439488 saw a total of 814, not 800",
+      "audit at 470916658205818880 saw a total of 814, not 800",
+      "audit at 470916658221547520 saw a total of 814, not 800",
+      "audit at 470916658240159744 saw a total of 814, not 800",
+      "audit at 470916658279481344 saw a total of 814, not 800",
+      "audit at 470916658320113664 saw a total of 814, not 800",
+      "audit at 470916658314084352 saw a total of 814, not 800",
+      "audit at 470916658314084353 saw a total of 814, not 800",
+      "final total 814, not 800"
+    ],
+    "si_summary": null,
+    "si_violation": "transaction 470916646262276096 read the write of 470916642417672192 (committed at 470916642471673856), a stale version of key \"z/acct3\", but its snapshot holds the write of 470916645779931136",
+    "start_balance": 100,
+    "unknown_settled_aborted": 0,
+    "unknown_settled_committed": 0
+  },
+  "violation": null
+}
