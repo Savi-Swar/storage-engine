@@ -137,6 +137,35 @@ fn transfers_across_shards_keep_the_total() {
     );
 }
 
+/// The client's phase counters (used by the TPC-C profile) attribute one
+/// cross-shard transaction correctly: two oracle calls, one remote read (a
+/// read of the transaction's own write is served locally), one prewrite
+/// per shard, a phase 2, and no rollback or lock wait.
+#[test]
+fn the_client_attributes_a_transaction_to_its_phases() {
+    let (_cl, admin) = two_shards();
+    let mut c = client(&admin.map);
+    let before = c.stats;
+    let mut t = c.begin().unwrap();
+    c.txn_get(&t, &acct(0)).unwrap();
+    t.put(&acct(0), b"1");
+    t.put(&acct(ACCOUNTS - 1), b"2");
+    c.txn_get(&t, &acct(0)).unwrap();
+    c.commit(t).unwrap();
+    let d = c.stats.since(&before);
+    assert_eq!(
+        (d.tso_calls, d.reads, d.prewrite_groups, d.lock_waits),
+        (2, 1, 2, 0),
+        "{d:?}"
+    );
+    let zero = Duration::ZERO;
+    assert!(
+        d.tso > zero && d.read > zero && d.prewrite > zero && d.commit > zero,
+        "{d:?}"
+    );
+    assert_eq!((d.lock_wait, d.rollback), (zero, zero), "{d:?}");
+}
+
 #[test]
 fn readers_finish_transactions_whose_client_died() {
     let (_cl, admin) = two_shards();
