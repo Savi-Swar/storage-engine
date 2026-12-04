@@ -196,8 +196,9 @@ pub fn prewrite(
         // First committer wins: any commit at or after our start, or our
         // own rollback marker. Other transactions' rollback markers are
         // not writes and do not conflict.
+        let fcw = !broken("no-first-committer-wins");
         for (commit_ts, v) in write_records(db, k, u64::MAX)? {
-            if commit_ts < start_ts {
+            if commit_ts < start_ts || !fcw {
                 break;
             }
             let own_rollback = v.first() == Some(&b'r') && commit_ts == start_ts;
@@ -291,10 +292,24 @@ pub enum Read {
     Locked(Lock),
 }
 
+/// Deliberate bugs for negative-control runs of the checker, compiled in
+/// only with the `negative-controls` feature and chosen at run time by
+/// `RKV_BREAK=ignore-locks` or `RKV_BREAK=no-first-committer-wins`.
+#[cfg(feature = "negative-controls")]
+fn broken(what: &str) -> bool {
+    std::env::var("RKV_BREAK").is_ok_and(|v| v == what)
+}
+
+#[cfg(not(feature = "negative-controls"))]
+#[inline(always)]
+fn broken(_: &str) -> bool {
+    false
+}
+
 /// Snapshot read of `k` at `ts`.
 pub fn get(db: &Db, k: &[u8], ts: u64) -> Result<Read> {
     if let Some(l) = db.get(&lock_key(k))?.and_then(|v| Lock::decode(&v)) {
-        if l.start_ts <= ts {
+        if l.start_ts <= ts && !broken("ignore-locks") {
             return Ok(Read::Locked(l));
         }
     }

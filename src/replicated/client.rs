@@ -701,60 +701,125 @@ impl ShardedClient {
         }
     }
 
+    /// Group `muts` by the shard that owns each key, keeping key order; the
+    /// group holding the smallest key (the primary) comes first.
+    fn by_shard(&self, muts: Vec<Mutation>) -> Vec<Vec<Mutation>> {
+        let mut groups: Vec<(Option<u64>, Vec<Mutation>)> = Vec::new();
+        for m in muts {
+            let shard = self.map.locate(&m.0).map(|d| d.id);
+            match groups
+                .iter_mut()
+                .find(|(s, _)| *s == shard && shard.is_some())
+            {
+                Some((_, g)) => g.push(m),
+                None => groups.push((shard, vec![m])),
+            }
+        }
+        groups.into_iter().map(|(_, g)| g).collect()
+    }
+
+    /// Prewrite one shard's mutations in one log entry (all or nothing on
+    /// the server). A lock held by a finished or expired transaction is
+    /// resolved and the batch retried; a live one is returned. If the batch
+    /// cannot be routed as a unit (the map changed under it), fall back to
+    /// one key per request.
+    fn prewrite_group(
+        &mut self,
+        start_ts: u64,
+        primary: &[u8],
+        ttl: u64,
+        group: &[Mutation],
+    ) -> Result<TxnReply, ClientError> {
+        let op = TxnOp::Prewrite {
+            start_ts,
+            primary: primary.to_vec(),
+            ttl,
+            muts: group.to_vec(),
+        };
+        loop {
+            let reply = match self.txn_call(&group[0].0, op.clone()) {
+                Ok(r) => r,
+                Err(e) if group.len() == 1 => return Err(e),
+                Err(_) => {
+                    for m in group {
+                        match self.prewrite_group(
+                            start_ts,
+                            primary,
+                            ttl,
+                            std::slice::from_ref(m),
+                        )? {
+                            TxnReply::Outcome(Outcome::Ok) => {}
+                            other => return Ok(other),
+                        }
+                    }
+                    return Ok(TxnReply::Outcome(Outcome::Ok));
+                }
+            };
+            match reply {
+                TxnReply::Outcome(Outcome::Locked { key, lock }) => {
+                    // Clears expired or finished transactions; a live one
+                    // makes us abort rather than wait (no deadlock).
+                    if !self.resolve(&key, &lock)? {
+                        return Ok(TxnReply::Outcome(Outcome::Locked { key, lock }));
+                    }
+                }
+                r => return Ok(r),
+            }
+        }
+    }
+
+    /// Commit or roll back `keys` (one shard's), one request per shard
+    /// when the map allows, else one per key.
+    fn finish_group(
+        &mut self,
+        keys: &[Vec<u8>],
+        op: impl Fn(Vec<Vec<u8>>) -> TxnOp,
+    ) -> Result<TxnReply, ClientError> {
+        match self.txn_call(&keys[0], op(keys.to_vec())) {
+            Ok(r) => Ok(r),
+            Err(e) if keys.len() == 1 => Err(e),
+            Err(_) => {
+                let mut last = TxnReply::Outcome(Outcome::Ok);
+                for k in keys {
+                    last = self.txn_call(k, op(vec![k.clone()]))?;
+                    if !matches!(last, TxnReply::Outcome(Outcome::Ok)) {
+                        return Ok(last);
+                    }
+                }
+                Ok(last)
+            }
+        }
+    }
+
     /// Two-phase commit. Returns the commit timestamp. On `Conflict`
     /// nothing is visible and every lock taken has been removed.
+    ///
+    /// Mutations are batched per shard: phase 1 is one prewrite entry per
+    /// shard (the primary's shard first, so a secondary's lock always points
+    /// at a primary that was locked before it), the commit point is the
+    /// commit entry for the primary's shard (which carries the primary), and
+    /// the other shards' commits follow.
     pub fn commit(&mut self, t: Transaction) -> Result<u64, TxnError> {
         let muts: Vec<Mutation> = t.writes.into_iter().collect();
         let Some((primary, _)) = muts.first().cloned() else {
             return Ok(t.start_ts);
         };
+        let start_ts = t.start_ts;
         let ttl = txn::ms(TXN_LOCK_TTL_MS);
-        // Phase 1, primary first: a secondary's lock always points at a
-        // primary that was locked before it.
-        let mut locked: Vec<Vec<u8>> = Vec::new();
-        for m in &muts {
-            let op = TxnOp::Prewrite {
-                start_ts: t.start_ts,
-                primary: primary.clone(),
-                ttl,
-                muts: vec![m.clone()],
-            };
-            let reply = loop {
-                match self.txn_call(&m.0, op.clone())? {
-                    TxnReply::Outcome(Outcome::Locked { key, lock }) => {
-                        // Clears expired or finished transactions; a live
-                        // one makes us abort rather than wait (no deadlock).
-                        if !self.resolve(&key, &lock)? {
-                            break TxnReply::Outcome(Outcome::Locked { key, lock });
-                        }
-                    }
-                    r => break r,
-                }
-            };
-            match reply {
-                TxnReply::Outcome(Outcome::Ok) => locked.push(m.0.clone()),
+        let groups = self.by_shard(muts);
+        let mut locked: Vec<Vec<Vec<u8>>> = Vec::new();
+        for g in &groups {
+            let keys: Vec<Vec<u8>> = g.iter().map(|m| m.0.clone()).collect();
+            match self.prewrite_group(start_ts, &primary, ttl, g)? {
+                TxnReply::Outcome(Outcome::Ok) => locked.push(keys),
                 other => {
-                    // Roll back what we locked, primary last: until the
-                    // primary is rolled back, readers wait on our locks.
-                    for k in locked.iter().rev() {
-                        self.txn_call(
-                            k,
-                            TxnOp::Rollback {
-                                keys: vec![k.clone()],
-                                start_ts: t.start_ts,
-                            },
-                        )?;
-                    }
-                    if locked.is_empty() {
-                        // Leave a rollback marker on the primary anyway,
-                        // so a delayed duplicate of its prewrite fails.
-                        self.txn_call(
-                            &primary,
-                            TxnOp::Rollback {
-                                keys: vec![primary.clone()],
-                                start_ts: t.start_ts,
-                            },
-                        )?;
+                    // Roll back what we locked, primary's group last: until
+                    // the primary is rolled back, readers wait on our locks.
+                    // The failed group may be half done after a per-key
+                    // fallback; roll it back too.
+                    locked.push(keys);
+                    for ks in locked.iter().rev() {
+                        self.finish_group(ks, |keys| TxnOp::Rollback { keys, start_ts })?;
                     }
                     return Err(TxnError::Conflict(format!("{other:?}")));
                 }
@@ -762,35 +827,40 @@ impl ShardedClient {
         }
         // Phase 2. The primary's commit entry is the commit point.
         let commit_ts = self.timestamp()?;
-        let op = TxnOp::Commit {
-            keys: vec![primary.clone()],
-            start_ts: t.start_ts,
+        let commit = |keys| TxnOp::Commit {
+            keys,
+            start_ts,
             commit_ts,
         };
-        match self.txn_call(&primary, op)? {
+        let first = &locked[0];
+        debug_assert_eq!(first[0], primary);
+        // The primary alone first: if a per-key fallback were needed, the
+        // commit point must still be the primary's own entry.
+        let primary_reply = if first.len() == 1 {
+            self.txn_call(&primary, commit(first.clone()))?
+        } else {
+            match self.txn_call(&primary, commit(first.clone())) {
+                Ok(r) => r,
+                Err(_) => self.txn_call(&primary, commit(vec![primary.clone()]))?,
+            }
+        };
+        match primary_reply {
             TxnReply::Outcome(Outcome::Ok) => {}
             other => {
                 // A reader rolled us back after our lock expired.
-                for k in locked.iter().skip(1) {
-                    self.txn_call(
-                        k,
-                        TxnOp::Rollback {
-                            keys: vec![k.clone()],
-                            start_ts: t.start_ts,
-                        },
-                    )?;
+                for ks in locked.iter().skip(1) {
+                    self.finish_group(ks, |keys| TxnOp::Rollback { keys, start_ts })?;
                 }
                 return Err(TxnError::Conflict(format!("primary: {other:?}")));
             }
         }
-        // Committed. Secondaries: a failure here is repaired by readers.
-        for k in locked.iter().skip(1) {
-            let op = TxnOp::Commit {
-                keys: vec![k.clone()],
-                start_ts: t.start_ts,
-                commit_ts,
-            };
-            let _ = self.txn_call(k, op);
+        // Committed. Secondaries (including any of the primary's group a
+        // fallback left behind): a failure here is repaired by readers.
+        if first.len() > 1 {
+            let _ = self.finish_group(&first[1..], commit);
+        }
+        for ks in locked.iter().skip(1) {
+            let _ = self.finish_group(ks, commit);
         }
         Ok(commit_ts)
     }
