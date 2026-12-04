@@ -1,7 +1,8 @@
 //! The SQL subset end to end on a real engine: DDL, DML, every SELECT
-//! clause, joins, secondary and unique indexes, transactions and their
-//! conflicts, persistence across reopen, and a randomized differential
-//! test against an in-memory model of the same table.
+//! clause, inner and left joins (index nested loop and hash), secondary
+//! and unique indexes, transactions and their conflicts, persistence
+//! across reopen, and randomized differential tests against in-memory
+//! models (one table; two tables joined).
 
 use lsm::sql::{QueryResult, Session, Value};
 use lsm::{Db, Options};
@@ -495,4 +496,165 @@ fn randomized_differential() {
     let n = q(&mut s, "SELECT COUNT(*) FROM r");
     assert_eq!(n, [model.len().to_string()]);
     let _ = Value::Null;
+}
+
+#[test]
+fn outer_and_hash_joins() {
+    let (_d, db) = open();
+    let mut s = Session::new(&db);
+    setup(&mut s);
+    // LEFT JOIN probing the inner primary key (index nested loop); ed's
+    // NULL dept matches nothing and is padded.
+    assert_eq!(
+        q(&mut s, "SELECT e.name, d.title FROM emp e LEFT JOIN dept d ON d.id = e.dept ORDER BY e.name"),
+        ["ada|eng", "bob|eng", "cy|ops", "di|ops", "ed|NULL", "flo|eng"]
+    );
+    // emp.dept has no index yet: hash join. 'empty' has no employees.
+    let by_dept = "SELECT d.title, e.name FROM dept d LEFT OUTER JOIN emp e ON e.dept = d.id ORDER BY 1, 2";
+    let want = ["empty|NULL", "eng|ada", "eng|bob", "eng|flo", "ops|cy", "ops|di"];
+    assert_eq!(q(&mut s, by_dept), want);
+    // An ON residual keeps the left row (padded); WHERE filters after.
+    assert_eq!(
+        q(&mut s, "SELECT d.title, e.name FROM dept d LEFT JOIN emp e ON e.dept = d.id AND e.salary > 100 ORDER BY 1, 2"),
+        ["empty|NULL", "eng|ada", "eng|flo", "ops|NULL"]
+    );
+    assert_eq!(
+        q(&mut s, "SELECT d.title FROM dept d LEFT JOIN emp e ON e.dept = d.id WHERE e.name IS NULL"),
+        ["empty"]
+    );
+    // Hash join on a computed float key.
+    assert_eq!(
+        q(&mut s, "SELECT a.name, b.name FROM emp a JOIN emp b ON b.salary = a.salary + 10"),
+        ["cy|bob"]
+    );
+    // The same LEFT JOIN through a secondary index gives the same rows.
+    s.execute("CREATE INDEX emp_dept ON emp (dept)").unwrap();
+    assert_eq!(q(&mut s, by_dept), want);
+    // No equality in ON: the inner table is read once, each row checked.
+    assert_eq!(
+        q(&mut s, "SELECT d.title, e.name FROM dept d LEFT JOIN emp e ON e.salary > 115 ORDER BY 1"),
+        ["empty|ada", "eng|ada", "ops|ada"]
+    );
+    // LEFT then INNER in one statement.
+    assert_eq!(
+        q(&mut s, "SELECT e.name, d.title, m.name FROM emp e LEFT JOIN dept d ON d.id = e.dept JOIN emp m ON m.id = e.id + 1 ORDER BY 1"),
+        ["ada|eng|bob", "bob|eng|cy", "cy|ops|di", "di|ops|ed", "ed|NULL|flo"]
+    );
+    assert!(s.query("SELECT * FROM emp LEFT dept ON dept.id = emp.dept").is_err());
+}
+
+type JoinRow = (i64, Option<i64>, Option<i64>);
+
+fn eq(x: Option<i64>, y: Option<i64>) -> bool {
+    matches!((x, y), (Some(a), Some(b)) if a == b)
+}
+
+fn gt(x: Option<i64>, y: Option<i64>) -> bool {
+    matches!((x, y), (Some(a), Some(b)) if a > b)
+}
+
+/// Nested-loop join over the model with SQL semantics (a comparison with
+/// NULL is not true), returning `left.k|right.k` (or `|NULL`) sorted.
+fn model_join(
+    l: &BTreeMap<i64, (Option<i64>, Option<i64>)>,
+    r: &BTreeMap<i64, (Option<i64>, Option<i64>)>,
+    on: impl Fn(JoinRow, JoinRow) -> bool,
+    outer: bool,
+) -> Vec<String> {
+    let mut out = Vec::new();
+    for (&lk, &(la, lb)) in l {
+        let mut hit = false;
+        for (&rk, &(ra, rc)) in r {
+            if on((lk, la, lb), (rk, ra, rc)) {
+                out.push(format!("{lk}|{rk}"));
+                hit = true;
+            }
+        }
+        if outer && !hit {
+            out.push(format!("{lk}|NULL"));
+        }
+    }
+    out.sort();
+    out
+}
+
+/// Random inner and left joins against a model, over two tables with NULL
+/// keys, deletes and duplicates. The index on `r.a` appears halfway, so
+/// the same queries run first as hash joins and then as index nested loops;
+/// `r.c` never has an index and `r.k` is the primary key.
+#[test]
+fn randomized_join_differential() {
+    let (_d, db) = open();
+    let mut s = Session::new(&db);
+    s.execute(
+        "CREATE TABLE l (k INT PRIMARY KEY, a INT, b INT); CREATE TABLE r (k INT PRIMARY KEY, a INT, c INT)",
+    )
+    .unwrap();
+    let mut ml: BTreeMap<i64, (Option<i64>, Option<i64>)> = BTreeMap::new();
+    let mut mr: BTreeMap<i64, (Option<i64>, Option<i64>)> = BTreeMap::new();
+    let mut rng = StdRng::seed_from_u64(11);
+    let sql_of = |v: Option<i64>| v.map(|x| x.to_string()).unwrap_or_else(|| "NULL".into());
+    for step in 0..900 {
+        if step == 450 {
+            s.execute("CREATE INDEX r_a ON r (a)").unwrap();
+        }
+        let k: i64 = rng.gen_range(0..40);
+        let on_l = rng.gen_bool(0.5);
+        let (name, model) = if on_l { ("l", &mut ml) } else { ("r", &mut mr) };
+        match rng.gen_range(0..8) {
+            0..=2 => {
+                if !model.contains_key(&k) {
+                    let x = (!rng.gen_bool(0.15)).then(|| rng.gen_range(0..6));
+                    let y = (!rng.gen_bool(0.15)).then(|| rng.gen_range(0..6));
+                    s.execute(&format!(
+                        "INSERT INTO {name} VALUES ({k}, {}, {})",
+                        sql_of(x),
+                        sql_of(y)
+                    ))
+                    .unwrap();
+                    model.insert(k, (x, y));
+                }
+            }
+            3 => {
+                s.execute(&format!("DELETE FROM {name} WHERE k = {k}"))
+                    .unwrap();
+                model.remove(&k);
+            }
+            _ => {
+                let (sql, want) = match rng.gen_range(0..7) {
+                    0 => (
+                        "SELECT l.k, r.k FROM l JOIN r ON r.a = l.a",
+                        model_join(&ml, &mr, |x, y| eq(y.1, x.1), false),
+                    ),
+                    1 => (
+                        "SELECT l.k, r.k FROM l LEFT JOIN r ON r.a = l.a",
+                        model_join(&ml, &mr, |x, y| eq(y.1, x.1), true),
+                    ),
+                    2 => (
+                        "SELECT l.k, r.k FROM l LEFT JOIN r ON r.c = l.b",
+                        model_join(&ml, &mr, |x, y| eq(y.2, x.2), true),
+                    ),
+                    3 => (
+                        "SELECT l.k, r.k FROM l LEFT JOIN r ON r.k = l.a",
+                        model_join(&ml, &mr, |x, y| eq(Some(y.0), x.1), true),
+                    ),
+                    4 => (
+                        "SELECT l.k, r.k FROM l LEFT JOIN r ON r.a = l.a AND r.c > l.b",
+                        model_join(&ml, &mr, |x, y| eq(y.1, x.1) && gt(y.2, x.2), true),
+                    ),
+                    5 => (
+                        "SELECT l.k, r.k FROM l LEFT JOIN r ON r.c > l.b",
+                        model_join(&ml, &mr, |x, y| gt(y.2, x.2), true),
+                    ),
+                    _ => (
+                        "SELECT x.k, y.k FROM l x LEFT JOIN l y ON y.a = x.b",
+                        model_join(&ml, &ml, |x, y| eq(y.1, x.2), true),
+                    ),
+                };
+                let mut got = q(&mut s, sql);
+                got.sort();
+                assert_eq!(got, want, "step {step}: {sql}");
+            }
+        }
+    }
 }

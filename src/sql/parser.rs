@@ -310,13 +310,24 @@ impl Parser {
         let from = self.table_ref()?;
         let mut joins = Vec::new();
         loop {
-            let inner = self.eat_kw("INNER");
+            let kind = if self.eat_kw("LEFT") {
+                self.eat_kw("OUTER");
+                Some(JoinKind::Left)
+            } else if self.eat_kw("INNER") {
+                Some(JoinKind::Inner)
+            } else {
+                None
+            };
             if self.eat_kw("JOIN") {
                 let table = self.table_ref()?;
                 self.expect_kw("ON")?;
                 let on = self.expr()?;
-                joins.push(Join { table, on });
-            } else if inner {
+                joins.push(Join {
+                    kind: kind.unwrap_or(JoinKind::Inner),
+                    table,
+                    on,
+                });
+            } else if kind.is_some() {
                 return Err(self.err("expected JOIN"));
             } else {
                 break;
@@ -601,6 +612,8 @@ fn is_reserved(s: &str) -> bool {
             | "OFFSET"
             | "JOIN"
             | "INNER"
+            | "LEFT"
+            | "OUTER"
             | "ON"
             | "AND"
             | "OR"
