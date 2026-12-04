@@ -1,8 +1,9 @@
 //! Blocking client: one connection at a time, follows `NotLeader` hints,
 //! retries on `Timeout` and connection errors until its deadline.
 
-use super::command::{Request, RequestKind, Response, ResponseBody};
+use super::command::{Request, RequestKind, Response, ResponseBody, Session};
 use super::transport::{read_frame, write_frame, TAG_REQUEST, TAG_RESPONSE};
+use super::txn::{self, KeyStatus, Lock, Mutation, Outcome, Read, TxnOp, TxnReply};
 use super::KvPair;
 use std::io;
 use std::net::{SocketAddr, TcpStream, ToSocketAddrs};
@@ -32,6 +33,11 @@ pub struct Client {
     cur: usize,
     conn: Option<TcpStream>,
     next_id: u64,
+    /// Exactly-once writes: a random session id and the number of the last
+    /// write sent. A retried write keeps its number, so a replica that
+    /// already applied it acknowledges without applying it again.
+    session_id: u64,
+    seq: u64,
     /// Total time one call may spend retrying.
     pub timeout: Duration,
     /// Per-attempt socket read timeout.
@@ -46,6 +52,8 @@ impl Client {
             cur: 0,
             conn: None,
             next_id: 1,
+            session_id: rand::random(),
+            seq: 0,
             timeout: Duration::from_secs(10),
             rpc_timeout: Duration::from_secs(2),
         }
@@ -105,6 +113,7 @@ impl Client {
                 partition_from,
                 disk_stall_ms,
             },
+            session: None,
         };
         self.next_id += 1;
         match self.attempt(&req) {
@@ -174,7 +183,31 @@ impl Client {
     }
 
     /// Send `kind`, following leader hints and retrying until the timeout.
+    /// Send `kind`, retrying on timeouts and redirects. Puts and deletes
+    /// carry this client's session, so a retry is applied at most once.
     pub fn call(&mut self, kind: RequestKind) -> Result<ResponseBody, ClientError> {
+        let session = match kind {
+            RequestKind::Put { .. } | RequestKind::Delete { .. } => {
+                self.seq += 1;
+                Some(Session {
+                    id: self.session_id,
+                    seq: self.seq,
+                })
+            }
+            _ => None,
+        };
+        self.call_session(kind, session)
+    }
+
+    /// [`Client::call`] with an explicit session (or none). Every attempt
+    /// carries the same one; a caller sharing a session across clients
+    /// must keep at most one write in flight per session and number them
+    /// in increasing order.
+    pub fn call_session(
+        &mut self,
+        kind: RequestKind,
+        session: Option<Session>,
+    ) -> Result<ResponseBody, ClientError> {
         let deadline = Instant::now() + self.timeout;
         let mut last = String::from("no attempt");
         let mut backoff = Duration::from_millis(10);
@@ -182,6 +215,7 @@ impl Client {
             let req = Request {
                 id: self.next_id,
                 kind: kind.clone(),
+                session,
             };
             self.next_id += 1;
             match self.attempt(&req) {
@@ -265,6 +299,11 @@ impl Settle {
 pub struct ShardedClient {
     map: super::ShardMap,
     clients: std::collections::HashMap<u64, Client>,
+    /// One session across all shards: a write retried on another shard
+    /// after a split or merge keeps its number, and the split copy (or the
+    /// merge's session copy) lets that shard recognise it.
+    session_id: u64,
+    seq: u64,
     pub timeout: Duration,
 }
 
@@ -273,6 +312,8 @@ impl ShardedClient {
         ShardedClient {
             map,
             clients: std::collections::HashMap::new(),
+            session_id: rand::random(),
+            seq: 0,
             timeout: Duration::from_secs(10),
         }
     }
@@ -345,8 +386,13 @@ impl ShardedClient {
 
     /// One request to `shard`; if its replicas are gone, try to learn who
     /// absorbed the range and report `Timeout` so the caller re-routes.
-    fn call_shard(&mut self, shard: u64, kind: RequestKind) -> Result<ResponseBody, ClientError> {
-        match self.client_for(shard).call(kind) {
+    fn call_shard(
+        &mut self,
+        shard: u64,
+        kind: RequestKind,
+        session: Option<Session>,
+    ) -> Result<ResponseBody, ClientError> {
+        match self.client_for(shard).call_session(kind, session) {
             // Merged (or being merged) into its left neighbour: learn the
             // neighbour's range if it already covers ours, then re-route.
             Ok(ResponseBody::Frozen { .. }) => {
@@ -366,13 +412,23 @@ impl ShardedClient {
 
     /// Run `kind` against the shard owning `key`, re-routing on `WrongShard`.
     fn routed(&mut self, key: &[u8], kind: RequestKind) -> Result<ResponseBody, ClientError> {
+        let session = match kind {
+            RequestKind::Put { .. } | RequestKind::Delete { .. } => {
+                self.seq += 1;
+                Some(Session {
+                    id: self.session_id,
+                    seq: self.seq,
+                })
+            }
+            _ => None,
+        };
         let mut settle = Settle::new(self.timeout, self.map.epoch);
         loop {
             let shard =
                 self.map.locate(key).map(|d| d.id).ok_or_else(|| {
                     ClientError::Rejected("key not covered by the shard map".into())
                 })?;
-            match self.call_shard(shard, kind.clone())? {
+            match self.call_shard(shard, kind.clone(), session)? {
                 ResponseBody::Timeout => {
                     settle.check(self.map.epoch)?;
                     settle.pause();
@@ -496,6 +552,7 @@ impl ShardedClient {
                     end: shard_end.clone().unwrap_or_default(),
                     limit: want,
                 },
+                None,
             )?;
             match resp {
                 ResponseBody::Kvs(kvs) => {
@@ -530,5 +587,250 @@ impl ShardedClient {
             }
         }
         Ok(out)
+    }
+}
+
+/// Why a transaction did not commit.
+#[derive(Debug)]
+pub enum TxnError {
+    /// Another transaction won (write conflict or a lock that did not
+    /// clear in time); nothing of this one is visible. Retry from `begin`.
+    Conflict(String),
+    Client(ClientError),
+}
+
+impl From<ClientError> for TxnError {
+    fn from(e: ClientError) -> TxnError {
+        TxnError::Client(e)
+    }
+}
+
+impl std::fmt::Display for TxnError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            TxnError::Conflict(s) => write!(f, "transaction conflict: {s}"),
+            TxnError::Client(e) => write!(f, "{e}"),
+        }
+    }
+}
+
+/// A cross-shard snapshot-isolation transaction: reads at `start_ts`,
+/// writes buffered until [`ShardedClient::commit`]. See `docs/txn-2pc.md`.
+pub struct Transaction {
+    pub start_ts: u64,
+    writes: std::collections::BTreeMap<Vec<u8>, Option<Vec<u8>>>,
+}
+
+impl Transaction {
+    pub fn put(&mut self, key: &[u8], value: &[u8]) {
+        self.writes.insert(key.to_vec(), Some(value.to_vec()));
+    }
+
+    pub fn delete(&mut self, key: &[u8]) {
+        self.writes.insert(key.to_vec(), None);
+    }
+}
+
+/// Lock lifetime before readers may roll its transaction back.
+pub const TXN_LOCK_TTL_MS: u64 = 3_000;
+
+impl ShardedClient {
+    fn txn_call(&mut self, key: &[u8], op: TxnOp) -> Result<TxnReply, ClientError> {
+        match self.routed(key, RequestKind::Txn(op))? {
+            ResponseBody::Txn(r) => Ok(r),
+            other => Err(ClientError::Rejected(format!("{other:?}"))),
+        }
+    }
+
+    /// A fresh timestamp from the oracle on shard 0.
+    pub fn timestamp(&mut self) -> Result<u64, ClientError> {
+        let mut settle = Settle::new(self.timeout, self.map.epoch);
+        loop {
+            match self.call_shard(0, RequestKind::Txn(TxnOp::Tso { now_ms: 0 }), None)? {
+                ResponseBody::Txn(TxnReply::Ts(ts)) => return Ok(ts),
+                ResponseBody::Timeout => {
+                    settle.check(self.map.epoch)?;
+                    settle.pause();
+                }
+                other => return Err(ClientError::Rejected(format!("timestamp: {other:?}"))),
+            }
+        }
+    }
+
+    pub fn begin(&mut self) -> Result<Transaction, ClientError> {
+        Ok(Transaction {
+            start_ts: self.timestamp()?,
+            writes: Default::default(),
+        })
+    }
+
+    /// Snapshot read inside `t` (sees `t`'s own buffered writes). A lock
+    /// from another transaction is resolved first: rolled forward if its
+    /// primary committed, rolled back if it expired, waited for otherwise.
+    pub fn txn_get(&mut self, t: &Transaction, key: &[u8]) -> Result<Option<Vec<u8>>, TxnError> {
+        if let Some(v) = t.writes.get(key) {
+            return Ok(v.clone());
+        }
+        let deadline = Instant::now() + self.timeout;
+        loop {
+            let op = TxnOp::Get {
+                key: key.to_vec(),
+                ts: t.start_ts,
+            };
+            match self.txn_call(key, op)? {
+                TxnReply::Read(Read::Value(v)) => return Ok(v),
+                TxnReply::Read(Read::Locked(l)) => {
+                    if !self.resolve(key, &l)? {
+                        if Instant::now() > deadline {
+                            return Err(TxnError::Conflict(format!(
+                                "key locked by transaction {}",
+                                l.start_ts
+                            )));
+                        }
+                        std::thread::sleep(Duration::from_millis(5));
+                    }
+                }
+                other => return Err(ClientError::Rejected(format!("{other:?}")).into()),
+            }
+        }
+    }
+
+    /// Two-phase commit. Returns the commit timestamp. On `Conflict`
+    /// nothing is visible and every lock taken has been removed.
+    pub fn commit(&mut self, t: Transaction) -> Result<u64, TxnError> {
+        let muts: Vec<Mutation> = t.writes.into_iter().collect();
+        let Some((primary, _)) = muts.first().cloned() else {
+            return Ok(t.start_ts);
+        };
+        let ttl = txn::ms(TXN_LOCK_TTL_MS);
+        // Phase 1, primary first: a secondary's lock always points at a
+        // primary that was locked before it.
+        let mut locked: Vec<Vec<u8>> = Vec::new();
+        for m in &muts {
+            let op = TxnOp::Prewrite {
+                start_ts: t.start_ts,
+                primary: primary.clone(),
+                ttl,
+                muts: vec![m.clone()],
+            };
+            let reply = loop {
+                match self.txn_call(&m.0, op.clone())? {
+                    TxnReply::Outcome(Outcome::Locked { key, lock }) => {
+                        // Clears expired or finished transactions; a live
+                        // one makes us abort rather than wait (no deadlock).
+                        if !self.resolve(&key, &lock)? {
+                            break TxnReply::Outcome(Outcome::Locked { key, lock });
+                        }
+                    }
+                    r => break r,
+                }
+            };
+            match reply {
+                TxnReply::Outcome(Outcome::Ok) => locked.push(m.0.clone()),
+                other => {
+                    // Roll back what we locked, primary last: until the
+                    // primary is rolled back, readers wait on our locks.
+                    for k in locked.iter().rev() {
+                        self.txn_call(
+                            k,
+                            TxnOp::Rollback {
+                                keys: vec![k.clone()],
+                                start_ts: t.start_ts,
+                            },
+                        )?;
+                    }
+                    if locked.is_empty() {
+                        // Leave a rollback marker on the primary anyway,
+                        // so a delayed duplicate of its prewrite fails.
+                        self.txn_call(
+                            &primary,
+                            TxnOp::Rollback {
+                                keys: vec![primary.clone()],
+                                start_ts: t.start_ts,
+                            },
+                        )?;
+                    }
+                    return Err(TxnError::Conflict(format!("{other:?}")));
+                }
+            }
+        }
+        // Phase 2. The primary's commit entry is the commit point.
+        let commit_ts = self.timestamp()?;
+        let op = TxnOp::Commit {
+            keys: vec![primary.clone()],
+            start_ts: t.start_ts,
+            commit_ts,
+        };
+        match self.txn_call(&primary, op)? {
+            TxnReply::Outcome(Outcome::Ok) => {}
+            other => {
+                // A reader rolled us back after our lock expired.
+                for k in locked.iter().skip(1) {
+                    self.txn_call(
+                        k,
+                        TxnOp::Rollback {
+                            keys: vec![k.clone()],
+                            start_ts: t.start_ts,
+                        },
+                    )?;
+                }
+                return Err(TxnError::Conflict(format!("primary: {other:?}")));
+            }
+        }
+        // Committed. Secondaries: a failure here is repaired by readers.
+        for k in locked.iter().skip(1) {
+            let op = TxnOp::Commit {
+                keys: vec![k.clone()],
+                start_ts: t.start_ts,
+                commit_ts,
+            };
+            let _ = self.txn_call(k, op);
+        }
+        Ok(commit_ts)
+    }
+
+    /// Settle the transaction holding `lock` on `key`. Returns false if it
+    /// is still running (lock alive), true once `key` is unlocked.
+    fn resolve(&mut self, key: &[u8], lock: &Lock) -> Result<bool, ClientError> {
+        let check = TxnOp::Check {
+            key: lock.primary.clone(),
+            start_ts: lock.start_ts,
+        };
+        let decided = match self.txn_call(&lock.primary.clone(), check)? {
+            TxnReply::Status(KeyStatus::Committed { commit_ts }) => Some(Some(commit_ts)),
+            TxnReply::Status(KeyStatus::RolledBack) => Some(None),
+            TxnReply::Status(KeyStatus::Locked(l)) if !l.expired_at(self.timestamp()?) => None,
+            // Expired or missing: roll the primary back. Exactly one of
+            // this and the owner's commit of the primary applies.
+            TxnReply::Status(_) => {
+                let rb = TxnOp::Rollback {
+                    keys: vec![lock.primary.clone()],
+                    start_ts: lock.start_ts,
+                };
+                match self.txn_call(&lock.primary.clone(), rb)? {
+                    TxnReply::Outcome(Outcome::Committed { commit_ts }) => Some(Some(commit_ts)),
+                    _ => Some(None),
+                }
+            }
+            other => return Err(ClientError::Rejected(format!("{other:?}"))),
+        };
+        let Some(outcome) = decided else {
+            return Ok(false);
+        };
+        if key != lock.primary.as_slice() {
+            let op = match outcome {
+                Some(commit_ts) => TxnOp::Commit {
+                    keys: vec![key.to_vec()],
+                    start_ts: lock.start_ts,
+                    commit_ts,
+                },
+                None => TxnOp::Rollback {
+                    keys: vec![key.to_vec()],
+                    start_ts: lock.start_ts,
+                },
+            };
+            self.txn_call(key, op)?;
+        }
+        Ok(true)
     }
 }

@@ -90,6 +90,38 @@ served once `applied_index >= that commit_index`. Followers forward
 knob for later; it depends on bounded clock drift, which the Jepsen harness
 has a clock-skew nemesis for.
 
+## Client sessions (exactly-once writes)
+
+A write that times out may still commit, and the client retries it. A
+blind `put` applied twice is not harmless: if another client's write
+lands between the two applies, readers see the first value, then the
+other, then the first again, which no single order of the three writes
+explains. So each client follows the Raft dissertation (section 6.3):
+
+- A `Client` (or `ShardedClient`, one session across all its shards)
+  picks a random 64-bit session id and numbers its writes; every attempt
+  of one write carries the same number. A client has one call in flight
+  (`&mut self`), so numbers arrive in order.
+- The id and number travel in the log entry (an optional trailer, so
+  entries written before sessions still decode). At apply time a write
+  whose number is not above the session's last applied number is
+  acknowledged and skipped. The decision uses only applied state, so
+  every replica makes the same one.
+- The table is engine rows under `\x00\x00rkv/s/` (last number and the
+  log index it was applied at), written after the entry's operations so
+  a crash leaves either both or neither. It is in snapshots, a split's
+  child inherits it through the hard-linked tables, and a merge copies the
+  frozen right shard's rows into the left one, taking the maximum.
+- At most `MAX_SESSIONS` sessions per shard; a new one past that evicts
+  the session with the oldest last write. A retry from an evicted session
+  is applied again, as in the dissertation.
+
+`tests/cluster.rs` and `tests/rebalance.rs` retry a write after another
+client overwrote it: on a replica restored from a snapshot, after a full
+restart, on a split's child, and on the left shard after a merge. Each of
+the three mechanisms (the check, the snapshot rows, the merge copy) was
+removed in turn to check that its test fails without it.
+
 ## Log storage
 
 `Storage` trait: `initial_state() -> (hard_state, conf_state)`,

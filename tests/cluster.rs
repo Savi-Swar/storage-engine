@@ -2,7 +2,9 @@
 //! through the client, leader failover, restart from disk, snapshot
 //! install for a node that fell behind the compacted log.
 
-use lsm::replicated::{Client, Server, ServerConfig, ServerHandle};
+use lsm::replicated::{
+    Client, RequestKind, ResponseBody, Server, ServerConfig, ServerHandle, Session,
+};
 use lsm::Options;
 use std::collections::BTreeMap;
 use std::net::TcpListener;
@@ -276,6 +278,94 @@ fn lagging_node_catches_up_by_snapshot() {
         assert_eq!(n3.get(&key(i)).unwrap(), Some(val(i, 0)));
     }
     assert_eq!(n3.scan(b"", None, 1000).unwrap().len(), 300);
+}
+
+fn put(k: &[u8], v: &[u8]) -> RequestKind {
+    RequestKind::Put {
+        key: k.to_vec(),
+        value: v.to_vec(),
+    }
+}
+
+/// Every replica's own view of `k` (followers serve reads locally after a
+/// read-index round, so a replica that applied a duplicate shows it).
+fn every_replica_reads(c: &Cluster, k: &[u8], want: &[u8]) {
+    let leader = c.wait_leader();
+    let target = c.applied(leader);
+    for id in c.handles.keys().copied().collect::<Vec<_>>() {
+        c.wait_applied_at_least(id, target);
+        let got = c.client_for(id).get(k).unwrap();
+        let shown = got.as_deref().map(String::from_utf8_lossy);
+        assert_eq!(got.as_deref(), Some(want), "node {id} reads {shown:?}");
+    }
+}
+
+#[test]
+fn retried_write_applies_once_on_every_replica() {
+    // A write whose acknowledgement is lost is retried with the same
+    // session number. Without sessions the retry overwrites a later write
+    // by someone else: the value appears, disappears and comes back.
+    let mut c = Cluster::start(3, 50);
+    c.wait_leader();
+    let k = b"dup".as_slice();
+    let mut a = c.client();
+    let s1 = Session { id: 0x5e55, seq: 1 };
+    assert_eq!(
+        a.call_session(put(k, b"first"), Some(s1)).unwrap(),
+        ResponseBody::Ok
+    );
+
+    // Node 3 misses the rest and later catches up from a snapshot, so its
+    // session table must travel in the snapshot.
+    c.stop(3);
+    let mut b = c.client();
+    b.put(k, b"second").unwrap();
+    for i in 0..200 {
+        b.put(&key(i), &val(i, 0)).unwrap();
+    }
+    c.restart(3);
+    let leader = c.wait_leader();
+    c.wait_applied_at_least(3, c.applied(leader));
+    let installed = c.handles[&3]
+        .status
+        .snapshots_installed
+        .load(Ordering::Relaxed);
+    assert!(installed >= 1, "node 3 caught up without a snapshot");
+
+    // The retry is acknowledged and applied nowhere.
+    assert_eq!(
+        a.call_session(put(k, b"first"), Some(s1)).unwrap(),
+        ResponseBody::Ok
+    );
+    every_replica_reads(&c, k, b"second");
+
+    // The session's next write applies normally.
+    let s2 = Session { id: 0x5e55, seq: 2 };
+    assert_eq!(
+        a.call_session(put(k, b"third"), Some(s2)).unwrap(),
+        ResponseBody::Ok
+    );
+    every_replica_reads(&c, k, b"third");
+
+    // The table survives a full restart.
+    b.put(k, b"fourth").unwrap();
+    for id in 1..=3 {
+        c.stop(id);
+    }
+    for id in 1..=3 {
+        c.restart(id);
+    }
+    c.wait_leader();
+    let mut a = c.client();
+    assert_eq!(
+        a.call_session(put(k, b"third"), Some(s2)).unwrap(),
+        ResponseBody::Ok
+    );
+    every_replica_reads(&c, k, b"fourth");
+
+    // The plain client API numbers its own writes.
+    a.put(k, b"fifth").unwrap();
+    every_replica_reads(&c, k, b"fifth");
 }
 
 /// With `LSM_EVIDENCE_DIR` set (`scripts/evidence.sh`), append one JSON line

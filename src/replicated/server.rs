@@ -12,6 +12,7 @@ use super::command::{
 };
 use super::shard::shard_addr;
 use super::transport::{spawn_listener, Chaos, Event, Peers, Replier};
+use super::txn::{self, TxnOp};
 use super::KvPair;
 use crate::coding::{get_varint, put_varint};
 use crate::db::{Db, Options, WriteOp};
@@ -44,6 +45,16 @@ const META_NODES: &[u8] = b"\x00\x00rkv/nodes";
 const META_FROZEN: &[u8] = b"\x00\x00rkv/frozen";
 /// This shard is absorbing a right neighbour: `old_end | right id`.
 const META_MERGING: &[u8] = b"\x00\x00rkv/merging";
+/// Client session table: `prefix | id (8 bytes BE)` -> `seq | index` (8
+/// bytes LE each): the last applied write of that session and the log
+/// index it was applied at (for eviction).
+pub const META_SESSION: &[u8] = b"\x00\x00rkv/s/";
+pub const META_SESSION_END: &[u8] = b"\x00\x00rkv/s0";
+/// Sessions kept per shard. Past this, the session whose last write is
+/// oldest (lowest log index) is forgotten; a retry from it after that is
+/// applied again. A constant, not a setting: every replica must evict the
+/// same session at the same entry.
+pub const MAX_SESSIONS: usize = 10_000;
 /// Snapshot payload of a shard that was just split off: the real payload
 /// is produced from the engine when a replica actually needs it.
 const PLACEHOLDER: &[u8] = b"\x00rkv-placeholder";
@@ -510,6 +521,48 @@ impl Server {
         self.db.as_ref().expect("db open")
     }
 
+    /// Last applied sequence number of client session `id` (0: none).
+    fn session_seq(&self, id: u64) -> u64 {
+        let key = session_key(id);
+        match self.db().get(&key) {
+            Ok(Some(v)) => decode_session_row(&key, &v).map_or(0, |(_, seq, _)| seq),
+            _ => 0,
+        }
+    }
+
+    /// Raise session `id` to `seq` (never lower it), stamped with log
+    /// `index`. A new session past [`MAX_SESSIONS`] evicts the one with the
+    /// oldest last write; the choice depends only on applied state, so
+    /// every replica evicts the same one.
+    fn record_session(&self, id: u64, seq: u64, index: u64) -> crate::Result<()> {
+        let key = session_key(id);
+        let mut ops = Vec::new();
+        match self.db().get(&key)? {
+            Some(v) => {
+                let old = decode_session_row(&key, &v).map_or(0, |(_, s, _)| s);
+                if old >= seq {
+                    return Ok(());
+                }
+            }
+            None => {
+                let mut rows = Vec::new();
+                for kv in self.db().scan_exempt(META_SESSION, META_SESSION_END)? {
+                    let (k, v) = kv?;
+                    if let Some(row) = decode_session_row(&k, &v) {
+                        rows.push(row);
+                    }
+                }
+                if let Some(victim) = session_to_evict(&rows, MAX_SESSIONS) {
+                    ops.push(WriteOp::Delete(session_key(victim)));
+                }
+            }
+        }
+        let mut v = seq.to_le_bytes().to_vec();
+        v.extend_from_slice(&index.to_le_bytes());
+        ops.push(WriteOp::Put(key, v));
+        self.db().write_batch(ops)
+    }
+
     fn run(&mut self, rx: mpsc::Receiver<Event>, tick: Duration) {
         let mut next_tick = Instant::now() + tick;
         loop {
@@ -580,7 +633,11 @@ impl Server {
             replier.reply(&Response { id, body });
             return;
         }
-        let bad_key = |k: &[u8]| k.is_empty() || k.starts_with(&META_PREFIX[..2]);
+        // No separator inside either: a plain key must not alias a
+        // transactional row (see `txn`).
+        let bad_key = |k: &[u8]| {
+            k.is_empty() || k.starts_with(&META_PREFIX[..2]) || k.windows(2).any(|w| w == txn::SEP)
+        };
         let bounds = self.db().bounds();
         let reject = |body: ResponseBody| replier.reply(&Response { id, body });
         // Requests answered locally, whatever the role.
@@ -699,7 +756,7 @@ impl Server {
                 | RequestKind::MergeBegin { .. }
                 | RequestKind::Ingest { .. }
                 | RequestKind::MergeEnd { .. }
-        );
+        ) || matches!(&req.kind, RequestKind::Txn(op) if op.is_write());
         if is_write && !self.node.is_leader() {
             replier.reply(&Response {
                 id,
@@ -718,6 +775,7 @@ impl Server {
                     | RequestKind::Split { .. }
                     | RequestKind::Get { .. }
                     | RequestKind::Scan { .. }
+                    | RequestKind::Txn(_)
             ) {
                 reject(ResponseBody::Frozen { into });
                 return;
@@ -737,6 +795,7 @@ impl Server {
                     end.is_empty() || end.as_slice() > old_end.as_slice()
                 }
                 RequestKind::Split { .. } => true,
+                RequestKind::Txn(op) => op.keys().into_iter().any(in_merge),
                 _ => false,
             };
             if touches {
@@ -757,6 +816,9 @@ impl Server {
                     return;
                 }
             }
+            // The merge copies the frozen shard's session table too.
+            RequestKind::Export { start, end, .. }
+                if start.as_slice() == META_SESSION && end.as_slice() == META_SESSION_END => {}
             RequestKind::Scan { start, end, .. } | RequestKind::Export { start, end, .. } => {
                 if !bounds.contains(start) {
                     reject(self.wrong_shard(start, &bounds));
@@ -831,8 +893,9 @@ impl Server {
                     reject(ResponseBody::Error("no merge in progress".into()));
                     return;
                 };
-                if kvs.iter().any(|(k, _)| {
-                    bad_key(k) || k.as_slice() < old_end.as_slice() || !bounds.contains(k)
+                if kvs.iter().any(|(k, v)| {
+                    decode_session_row(k, v).is_none()
+                        && (bad_key(k) || k.as_slice() < old_end.as_slice() || !bounds.contains(k))
                 }) {
                     reject(ResponseBody::Error(
                         "ingest key outside the merged range".into(),
@@ -851,6 +914,22 @@ impl Server {
                         "a different merge is in progress".into(),
                     ));
                     return;
+                }
+            }
+            RequestKind::Txn(op) => {
+                if matches!(op, TxnOp::Tso { .. }) && self.shard != 0 {
+                    reject(ResponseBody::Error("timestamps come from shard 0".into()));
+                    return;
+                }
+                for k in op.keys() {
+                    if !txn::valid_key(k) {
+                        reject(ResponseBody::Error("invalid transaction key".into()));
+                        return;
+                    }
+                    if !bounds.contains(k) {
+                        reject(self.wrong_shard(k, &bounds));
+                        return;
+                    }
                 }
             }
             RequestKind::Chaos { .. }
@@ -872,6 +951,10 @@ impl Server {
         self.next_req += 1;
         let deadline = self.ticks + self.request_timeout_ticks;
         if is_write {
+            let session = match req.kind {
+                RequestKind::Put { .. } | RequestKind::Delete { .. } => req.session,
+                _ => None,
+            };
             let ops = match req.kind {
                 RequestKind::Put { key, value } => vec![Op::Put { key, value }],
                 RequestKind::Delete { key } => vec![Op::Delete { key }],
@@ -880,15 +963,26 @@ impl Server {
                 RequestKind::MergeBegin { right, end } => vec![Op::MergeBegin { right, end }],
                 RequestKind::Ingest { kvs } => kvs
                     .into_iter()
-                    .map(|(key, value)| Op::Put { key, value })
+                    .map(|(key, value)| match decode_session_row(&key, &value) {
+                        Some((id, seq, _)) => Op::SessionMax { id, seq },
+                        None => Op::Put { key, value },
+                    })
                     .collect(),
                 RequestKind::MergeEnd { right } => vec![Op::MergeEnd { right }],
+                RequestKind::Txn(TxnOp::Tso { .. }) => {
+                    let now_ms = std::time::SystemTime::now()
+                        .duration_since(std::time::UNIX_EPOCH)
+                        .map_or(0, |d| d.as_millis() as u64);
+                    vec![Op::Txn(TxnOp::Tso { now_ms })]
+                }
+                RequestKind::Txn(op) => vec![Op::Txn(op)],
                 _ => unreachable!(),
             };
             let cmd = Command {
                 proposer: self.id,
                 req_id,
                 ops,
+                session,
             };
             if !self.node.propose(cmd.encode()) {
                 replier.reply(&Response {
@@ -948,7 +1042,16 @@ impl Server {
         let (approx_bytes, split_key) = match self.db.as_ref() {
             Some(d) => (
                 d.approximate_size(),
-                d.approximate_split_key().ok().flatten().unwrap_or_default(),
+                // Cut back to the user key, so one key's transactional
+                // rows never straddle two shards (empty: no usable key).
+                d.approximate_split_key()
+                    .ok()
+                    .flatten()
+                    .map(|k| match k.windows(2).position(|w| w == txn::SEP) {
+                        Some(i) => k[..i].to_vec(),
+                        None => k,
+                    })
+                    .unwrap_or_default(),
             ),
             None => (0, Vec::new()),
         };
@@ -1402,7 +1505,10 @@ impl Server {
                                 && cmd.ops.iter().any(|o| {
                                     matches!(
                                         o,
-                                        Op::Put { .. } | Op::Delete { .. } | Op::Split { .. }
+                                        Op::Put { .. }
+                                            | Op::Delete { .. }
+                                            | Op::Split { .. }
+                                            | Op::Txn(_)
                                     )
                                 });
                             if refused {
@@ -1419,6 +1525,23 @@ impl Server {
                                 last = e.index;
                                 continue;
                             }
+                            // Exactly-once: a retry of a write this shard
+                            // already applied is acknowledged, not reapplied.
+                            if let Some(s) = cmd.session {
+                                if self.session_seq(s.id) >= s.seq {
+                                    if cmd.proposer == self.id {
+                                        if let Some(w) = self.writes.remove(&cmd.req_id) {
+                                            w.replier.reply(&Response {
+                                                id: w.client_id,
+                                                body: ResponseBody::Ok,
+                                            });
+                                        }
+                                    }
+                                    last = e.index;
+                                    continue;
+                                }
+                            }
+                            let mut body = ResponseBody::Ok;
                             for op in &cmd.ops {
                                 let r = match op {
                                     Op::Put { key, value } => self.db().put(key, value),
@@ -1429,6 +1552,12 @@ impl Server {
                                         self.apply_merge_begin(*right, end)
                                     }
                                     Op::MergeEnd { right } => self.apply_merge_end(*right),
+                                    Op::SessionMax { id, seq } => {
+                                        self.record_session(*id, *seq, e.index)
+                                    }
+                                    Op::Txn(t) => t.apply(self.db()).map(|r| {
+                                        body = ResponseBody::Txn(r);
+                                    }),
                                 };
                                 if let Err(err) = r {
                                     let what = match op {
@@ -1438,6 +1567,8 @@ impl Server {
                                         Op::Freeze { .. } => "freeze",
                                         Op::MergeBegin { .. } => "merge-begin",
                                         Op::MergeEnd { .. } => "merge-end",
+                                        Op::SessionMax { .. } => "session",
+                                        Op::Txn(_) => "txn",
                                     };
                                     eprintln!(
                                         "rkv-{} shard {}: apply {what}: {err}",
@@ -1445,11 +1576,20 @@ impl Server {
                                     );
                                 }
                             }
+                            // Recorded after the ops: the engine's WAL is
+                            // ordered, so after a crash either both are
+                            // there, or the entry replays from the applied
+                            // marker without a session row to skip it.
+                            if let Some(s) = cmd.session {
+                                if let Err(err) = self.record_session(s.id, s.seq, e.index) {
+                                    eprintln!("rkv-{}: session: {err}", self.id);
+                                }
+                            }
                             if cmd.proposer == self.id {
                                 if let Some(w) = self.writes.remove(&cmd.req_id) {
                                     w.replier.reply(&Response {
                                         id: w.client_id,
-                                        body: ResponseBody::Ok,
+                                        body,
                                     });
                                 }
                             }
@@ -1497,7 +1637,9 @@ impl Server {
             let r = self.reads.remove(&k).unwrap();
             let body = match &r.request.kind {
                 // Admitted before the freeze applied: refuse like new ones.
-                RequestKind::Get { .. } | RequestKind::Scan { .. } if self.frozen.is_some() => {
+                RequestKind::Get { .. } | RequestKind::Scan { .. } | RequestKind::Txn(_)
+                    if self.frozen.is_some() =>
+                {
                     ResponseBody::Frozen {
                         into: self.frozen.unwrap_or_default(),
                     }
@@ -1508,6 +1650,8 @@ impl Server {
                 },
                 RequestKind::Scan { start, end, limit }
                 | RequestKind::Export { start, end, limit } => {
+                    let sessions = matches!(r.request.kind, RequestKind::Export { .. })
+                        && start.as_slice() == META_SESSION;
                     let end_opt = if end.is_empty() {
                         None
                     } else {
@@ -1518,13 +1662,20 @@ impl Server {
                     } else {
                         Some(start.as_slice())
                     };
-                    match self.db().scan(start_opt, end_opt) {
+                    let it = if sessions {
+                        self.db().scan_exempt(start, end)
+                    } else {
+                        self.db().scan(start_opt, end_opt)
+                    };
+                    match it {
                         Ok(it) => {
                             let mut out = Vec::new();
                             for kv in it {
                                 match kv {
                                     Ok((k, v)) => {
-                                        if k.starts_with(&META_PREFIX[..2]) {
+                                        if k.starts_with(&META_PREFIX[..2])
+                                            && !(sessions && k.starts_with(META_SESSION))
+                                        {
                                             continue;
                                         }
                                         out.push((k, v));
@@ -1547,6 +1698,10 @@ impl Server {
                         Err(e) => ResponseBody::Error(e.to_string()),
                     }
                 }
+                RequestKind::Txn(op) => match op.read(self.db()) {
+                    Ok(r) => ResponseBody::Txn(r),
+                    Err(e) => ResponseBody::Error(e.to_string()),
+                },
                 _ => ResponseBody::Error("not a read".into()),
             };
             r.replier.reply(&Response {
@@ -1605,6 +1760,12 @@ impl Server {
                 continue;
             }
             out.push((k, v));
+        }
+        // Session rows are replicated state: a replica restored from this
+        // snapshot must skip the same retries as the others. (A plain scan
+        // clips to the bounds and misses them on all but the first shard.)
+        for kv in self.db().scan_exempt(META_SESSION, META_SESSION_END)? {
+            out.push(kv?);
         }
         Ok(out)
     }
@@ -1709,5 +1870,68 @@ impl Server {
         }
         std::fs::rename(&tmp, dir)?;
         Ok(())
+    }
+}
+
+fn session_key(id: u64) -> Vec<u8> {
+    let mut k = META_SESSION.to_vec();
+    k.extend_from_slice(&id.to_be_bytes());
+    k
+}
+
+/// `(id, seq, index)` of a session-table row, or `None` for any other key.
+fn decode_session_row(k: &[u8], v: &[u8]) -> Option<(u64, u64, u64)> {
+    let id = k.strip_prefix(META_SESSION)?;
+    if id.len() != 8 || v.len() != 16 {
+        return None;
+    }
+    Some((
+        u64::from_be_bytes(id.try_into().ok()?),
+        u64::from_le_bytes(v[..8].try_into().ok()?),
+        u64::from_le_bytes(v[8..].try_into().ok()?),
+    ))
+}
+
+/// The session to forget before adding one to `rows` (id, seq, index), if
+/// the table is full: the oldest last write, ties broken by id.
+fn session_to_evict(rows: &[(u64, u64, u64)], max: usize) -> Option<u64> {
+    if rows.len() < max {
+        return None;
+    }
+    rows.iter()
+        .min_by_key(|(id, _, index)| (*index, *id))
+        .map(|(id, _, _)| *id)
+}
+
+#[cfg(test)]
+mod session_tests {
+    use super::*;
+
+    #[test]
+    fn session_rows_round_trip_and_reject_other_keys() {
+        let k = session_key(0x0102_0304_0506_0708);
+        let mut v = 9u64.to_le_bytes().to_vec();
+        v.extend_from_slice(&77u64.to_le_bytes());
+        assert_eq!(
+            decode_session_row(&k, &v),
+            Some((0x0102_0304_0506_0708, 9, 77))
+        );
+        assert_eq!(decode_session_row(META_APPLIED, &v), None);
+        assert_eq!(decode_session_row(&k, &v[..8]), None);
+        assert_eq!(decode_session_row(b"k0001", &v), None);
+        // Every session key sorts inside the exported range.
+        assert!(k.as_slice() >= META_SESSION && k.as_slice() < META_SESSION_END);
+        assert!(session_key(u64::MAX).as_slice() < META_SESSION_END);
+    }
+
+    #[test]
+    fn eviction_only_when_full_and_picks_the_oldest_write() {
+        let rows = [(5, 1, 30), (6, 9, 10), (7, 2, 10), (8, 4, 50)];
+        assert_eq!(session_to_evict(&rows, 5), None);
+        // Oldest index 10 twice: the lower id goes, independent of order.
+        assert_eq!(session_to_evict(&rows, 4), Some(6));
+        let mut rev = rows;
+        rev.reverse();
+        assert_eq!(session_to_evict(&rev, 4), Some(6));
     }
 }

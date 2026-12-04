@@ -275,6 +275,7 @@ fn reader_loop(
                 // heartbeats queues thousands of messages).
                 Some(Request {
                     id,
+                    session: _,
                     kind:
                         super::command::RequestKind::Chaos {
                             partition_from,

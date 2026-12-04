@@ -28,6 +28,7 @@ replicated, sharded, transactional database. Full design in
 | 1M-row range scan under 500 ms | 500 ms | 742 ms best of 3 (RocksDB 682 ms) | not met; see gaps |
 | Raft replication (Mar to May item, pulled forward) | 3 and 5 nodes | 3-node TCP cluster, first write after a leader stop: median 120 ms over 10 runs; 2,500-seed simulation clean before the follower-read fixes, rerun queued | implemented |
 | MVCC snapshots + SI transactions (Jun to Aug item, pulled forward) | zero anomalies at SI | snapshots, atomic batches, optimistic SI and serializable modes, 10 tests incl. write skew and phantoms | single shard implemented |
+| Cross-shard transactions (Jun to Aug item) | zero anomalies at SI | two-phase commit over Raft groups (Percolator-style, timestamp oracle in the leftmost shard); concurrent transfers across two shards keep every snapshot total exact; readers finish transactions whose client died | implemented; Jepsen transaction mode next |
 | SQL subset (Sep to Nov item, pulled forward) | DDL, DML, SELECT with WHERE/GROUP BY/ORDER BY/LIMIT/JOIN, indexes | all of it on the row path, every statement one MVCC transaction; 1,500-step randomized differential test vs an in-memory model | row path done; columnar path and performance not measured |
 | Range sharding (Mar to May item) | split and merge under load | online split through the shard's Raft log, no data copied; stale clients redirected; cross-shard scans; membership change over the wire; node join, replica moves and rebalance; split by size; merge under concurrent writes with 0 acknowledged writes lost | split, merge, rebalance done (3 to 4 nodes, functional); 10-node throughput target not measured |
 
@@ -211,7 +212,11 @@ What is checked:
   write after the stop: median 120 ms, 64 to 591 ms over 10 runs, asserted under
   2 s, in `results/evidence/summary.json`), all nodes restarted from
   disk, and a node that fell behind the compacted log caught up by
-  snapshot install.
+  snapshot install. Writes are exactly-once: a write retried after its
+  acknowledgement was lost is skipped on every replica, including one
+  restored from a snapshot and after a full restart (client sessions,
+  `docs/raft.md`); `tests/rebalance.rs` checks the same across a split
+  and a merge.
 
 - `jepsen` binary (`cargo run --bin jepsen -- --duration 60`): real `rkv`
   processes, real clients, `kill -9` and restart, `SIGSTOP`/`SIGCONT`,
@@ -304,6 +309,24 @@ Known limits of this layer:
 - A move or merge interrupted halfway is finished by running it again,
   not automatically.
 - Nothing here has been measured at the 10-node, 5M writes/s target.
+
+### Cross-shard transactions
+
+`ShardedClient::begin`, `txn_get` and `commit` give snapshot-isolation
+transactions over keys on any shards, following Percolator: a timestamp
+oracle in the leftmost shard's log, locks and versioned data rows stored next to each
+key (so they split and merge with it), and a commit point at the primary
+key's commit entry. A reader that meets the lock of a client that died
+rolls the transaction forward or back from the primary's state. Design,
+row layout and test plan: `docs/txn-2pc.md`.
+
+`tests/txn.rs` runs it on three real nodes and two shards: concurrent
+transfers between accounts on both shards while another client reads
+snapshot totals, every one of which must equal the starting sum; and a
+client killed after prewrite or after committing only the primary.
+Making reads ignore locks fails both tests. Not yet done: the Jepsen
+transaction mode with a snapshot-isolation checker, version garbage
+collection, and batched timestamps (each one is a log entry today).
 
 ## How to run
 

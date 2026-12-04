@@ -249,6 +249,16 @@ source, transfer leadership if the source led. Rate-limited to one move per
 node at a time so that the 10-node aggregate write target is not eaten by
 rebalancing traffic.
 
+## Client sessions across splits and merges
+
+Writes carry a session number (see `docs/raft.md`). A `ShardedClient`
+uses one session for all shards, so a write retried on a different shard
+keeps its number. A split's child inherits the parent's session rows with
+the hard-linked tables. A merge exports the frozen right shard's rows
+(`Export` of the session range, served without the bounds clip by
+`Db::scan_exempt`) and ingests them into the left shard as `SessionMax`,
+which only raises a number.
+
 ## Client library
 
 `Cluster::connect(meta_addrs)` fetches the map and exposes `put`, `get`,

@@ -253,3 +253,39 @@ fn writers_stall_at_the_l0_stop_trigger_and_resume_after_compaction() {
         assert_eq!(db.get(&k).unwrap(), Some(v), "key {i}");
     }
 }
+
+#[test]
+fn scan_exempt_reaches_reserved_keys_below_the_bounds() {
+    // A shard whose range starts at "m" still keeps its reserved rows at
+    // \x00\x00...; a plain scan clips them away, scan_exempt must not.
+    let dir = tempfile::tempdir().unwrap();
+    let opts = Options {
+        bounds_exempt_prefix: Some(b"\x00\x00".to_vec()),
+        ..Options::small_for_tests()
+    };
+    let db = Db::open(dir.path(), opts).unwrap();
+    db.put(b"\x00\x00s/1", b"one").unwrap();
+    db.put(b"\x00\x00s/2", b"two").unwrap();
+    db.put(b"q", b"row").unwrap();
+    db.set_bounds(lsm::version::Bounds {
+        start: b"m".to_vec(),
+        end: vec![],
+    })
+    .unwrap();
+    db.flush().unwrap();
+    let plain: Vec<_> = db.scan(None, None).unwrap().map(|r| r.unwrap().0).collect();
+    assert_eq!(plain, vec![b"q".to_vec()]);
+    let exempt: Vec<_> = db
+        .scan_exempt(b"\x00\x00s/", b"\x00\x00s0")
+        .unwrap()
+        .map(|r| r.unwrap())
+        .collect();
+    assert_eq!(
+        exempt,
+        vec![
+            (b"\x00\x00s/1".to_vec(), b"one".to_vec()),
+            (b"\x00\x00s/2".to_vec(), b"two".to_vec())
+        ]
+    );
+    assert!(db.scan_exempt(b"a", b"z").is_err());
+}

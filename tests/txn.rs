@@ -1,0 +1,205 @@
+//! Cross-shard transactions (two-phase commit over Raft groups) on three
+//! real nodes with two shards: a bank-transfer invariant under concurrent
+//! transfers, and recovery from clients that die mid-commit.
+
+use lsm::replicated::txn::{self, Read, TxnOp, TxnReply};
+use lsm::replicated::{
+    Admin, Client, RequestKind, ResponseBody, ShardMap, ShardedClient, TxnError,
+};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::Arc;
+use std::time::Duration;
+
+mod common;
+use common::{free_bases, Cluster};
+
+const ACCOUNTS: usize = 8;
+const START: i64 = 100;
+
+fn acct(i: usize) -> Vec<u8> {
+    // Half below the split key "m", half above.
+    let side = if i.is_multiple_of(2) { "a" } else { "z" };
+    format!("{side}/acct{i}").into_bytes()
+}
+
+fn client(map: &ShardMap) -> ShardedClient {
+    let mut c = ShardedClient::new(map.clone());
+    c.timeout = Duration::from_secs(20);
+    c
+}
+
+fn group(map: &ShardMap, shard: u64) -> Client {
+    let mut c = Client::new(map.shard_addrs(map.get(shard).unwrap()));
+    c.timeout = Duration::from_secs(20);
+    c
+}
+
+fn raw(c: &mut Client, op: TxnOp) -> TxnReply {
+    match c.call(RequestKind::Txn(op)).unwrap() {
+        ResponseBody::Txn(r) => r,
+        other => panic!("{other:?}"),
+    }
+}
+
+fn balance(v: Option<Vec<u8>>) -> i64 {
+    String::from_utf8(v.unwrap()).unwrap().parse().unwrap()
+}
+
+fn two_shards() -> (Cluster, Admin) {
+    let nodes = free_bases(3, 6);
+    let mut cl = Cluster::new(10_000);
+    for id in 1..=3 {
+        cl.start_node(id, nodes.clone(), false);
+    }
+    let mut admin = Admin::new(ShardMap::single(nodes));
+    assert_eq!(admin.split(b"m").unwrap(), 1);
+    for id in 1..=3 {
+        cl.wait_shards(id, &[0, 1]);
+    }
+    (cl, admin)
+}
+
+/// Sum of all balances in one snapshot.
+fn total(c: &mut ShardedClient) -> i64 {
+    let t = c.begin().unwrap();
+    (0..ACCOUNTS)
+        .map(|i| balance(c.txn_get(&t, &acct(i)).unwrap()))
+        .sum()
+}
+
+#[test]
+fn transfers_across_shards_keep_the_total() {
+    let (_cl, admin) = two_shards();
+    let mut c = client(&admin.map);
+    let mut t = c.begin().unwrap();
+    for i in 0..ACCOUNTS {
+        t.put(&acct(i), START.to_string().as_bytes());
+    }
+    c.commit(t).unwrap();
+    let want = START * ACCOUNTS as i64;
+    assert_eq!(total(&mut c), want);
+
+    let stop = Arc::new(AtomicBool::new(false));
+    let committed = Arc::new(AtomicU64::new(0));
+    let conflicts = Arc::new(AtomicU64::new(0));
+    let mut workers = Vec::new();
+    for w in 0..4u64 {
+        let map = admin.map.clone();
+        let (stop, committed, conflicts) = (stop.clone(), committed.clone(), conflicts.clone());
+        workers.push(std::thread::spawn(move || {
+            let mut c = client(&map);
+            let mut n = w;
+            while !stop.load(Ordering::Relaxed) {
+                n = n
+                    .wrapping_mul(6364136223846793005)
+                    .wrapping_add(1442695040888963407);
+                let from = (n >> 33) as usize % ACCOUNTS;
+                let to = (from + 1 + (n >> 40) as usize % (ACCOUNTS - 1)) % ACCOUNTS;
+                let mut t = c.begin().unwrap();
+                let a = balance(c.txn_get(&t, &acct(from)).unwrap());
+                let b = balance(c.txn_get(&t, &acct(to)).unwrap());
+                t.put(&acct(from), (a - 7).to_string().as_bytes());
+                t.put(&acct(to), (b + 7).to_string().as_bytes());
+                match c.commit(t) {
+                    Ok(_) => committed.fetch_add(1, Ordering::Relaxed),
+                    Err(TxnError::Conflict(_)) => conflicts.fetch_add(1, Ordering::Relaxed),
+                    Err(e) => panic!("transfer: {e}"),
+                };
+            }
+        }));
+    }
+    // Every snapshot taken while transfers run sees the same total: no
+    // half-applied transfer is ever visible, on either shard.
+    for _ in 0..40 {
+        assert_eq!(total(&mut c), want);
+    }
+    stop.store(true, Ordering::Relaxed);
+    for w in workers {
+        w.join().unwrap();
+    }
+    assert_eq!(total(&mut c), want);
+    let ok = committed.load(Ordering::Relaxed);
+    assert!(ok > 20, "only {ok} transfers committed");
+    eprintln!(
+        "transfers: {ok} committed, {} conflicts",
+        conflicts.load(Ordering::Relaxed)
+    );
+}
+
+#[test]
+fn readers_finish_transactions_whose_client_died() {
+    let (_cl, admin) = two_shards();
+    let mut c = client(&admin.map);
+    let (p, s) = (b"a/primary".to_vec(), b"z/secondary".to_vec());
+    let mut g0 = group(&admin.map, 0);
+    let mut g1 = group(&admin.map, 1);
+
+    // 1. Died after prewriting both keys, before committing: once the lock
+    //    expires, a reader rolls it back and sees the old (absent) value.
+    let t1 = c.timestamp().unwrap();
+    let pre = |k: &[u8], v: &str| TxnOp::Prewrite {
+        start_ts: t1,
+        primary: p.clone(),
+        ttl: txn::ms(50),
+        muts: vec![(k.to_vec(), Some(v.as_bytes().to_vec()))],
+    };
+    assert_eq!(
+        raw(&mut g0, pre(&p, "p1")),
+        TxnReply::Outcome(txn::Outcome::Ok)
+    );
+    assert_eq!(
+        raw(&mut g1, pre(&s, "s1")),
+        TxnReply::Outcome(txn::Outcome::Ok)
+    );
+    std::thread::sleep(Duration::from_millis(100));
+    let r = c.begin().unwrap();
+    assert_eq!(c.txn_get(&r, &s).unwrap(), None);
+    assert_eq!(c.txn_get(&r, &p).unwrap(), None);
+    // The dead client's commit can no longer succeed.
+    let late = TxnOp::Commit {
+        keys: vec![p.clone()],
+        start_ts: t1,
+        commit_ts: c.timestamp().unwrap(),
+    };
+    assert_eq!(raw(&mut g0, late), TxnReply::Outcome(txn::Outcome::Aborted));
+
+    // 2. Died after committing the primary, before the secondary: the
+    //    transaction is committed, and a reader rolls the secondary forward.
+    let t2 = c.timestamp().unwrap();
+    let pre = |k: &[u8], v: &str| TxnOp::Prewrite {
+        start_ts: t2,
+        primary: p.clone(),
+        ttl: txn::ms(60_000),
+        muts: vec![(k.to_vec(), Some(v.as_bytes().to_vec()))],
+    };
+    raw(&mut g0, pre(&p, "p2"));
+    raw(&mut g1, pre(&s, "s2"));
+    let c2 = c.timestamp().unwrap();
+    let commit_p = TxnOp::Commit {
+        keys: vec![p.clone()],
+        start_ts: t2,
+        commit_ts: c2,
+    };
+    assert_eq!(raw(&mut g0, commit_p), TxnReply::Outcome(txn::Outcome::Ok));
+    let r = c.begin().unwrap();
+    assert_eq!(c.txn_get(&r, &s).unwrap().as_deref(), Some(&b"s2"[..]));
+    assert_eq!(c.txn_get(&r, &p).unwrap().as_deref(), Some(&b"p2"[..]));
+    // The secondary is now committed at the primary's timestamp.
+    let check = TxnOp::Check {
+        key: s.clone(),
+        start_ts: t2,
+    };
+    assert_eq!(
+        raw(&mut g1, check),
+        TxnReply::Status(txn::KeyStatus::Committed { commit_ts: c2 })
+    );
+    // A snapshot from before the commit still reads nothing there.
+    let get = TxnOp::Get {
+        key: s.clone(),
+        ts: c2 - 1,
+    };
+    assert_eq!(raw(&mut g1, get), TxnReply::Read(Read::Value(None)));
+
+    // 3. Plain keys may not alias transactional rows.
+    assert!(c.put(b"a/x\x00\x00l", b"v").is_err());
+}

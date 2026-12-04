@@ -1,6 +1,7 @@
 //! Wire formats: replicated commands (log entry payloads), client requests
 //! and responses, and the snapshot payload.
 
+use super::txn::{TxnOp, TxnReply};
 use super::KvPair;
 use crate::coding::{get_varint, put_varint};
 use crate::raft::codec::{get_bytes, put_bytes};
@@ -36,6 +37,43 @@ pub enum Op {
     MergeEnd {
         right: u64,
     },
+    /// Merge: raise client session `id`'s last applied sequence number to
+    /// at least `seq` (the right shard's session table, copied left so a
+    /// retry of a write the right shard applied is still recognised).
+    SessionMax {
+        id: u64,
+        seq: u64,
+    },
+    /// A cross-shard transaction step (prewrite, commit, rollback, TSO).
+    Txn(TxnOp),
+}
+
+/// A client session for exactly-once writes (Raft dissertation, 6.3). The
+/// client picks a random `id` and numbers its writes; a retry reuses the
+/// number, and replicas skip a write whose `seq` is not above the last one
+/// they applied for `id`. A client has at most one write in flight.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Session {
+    pub id: u64,
+    pub seq: u64,
+}
+
+fn put_session(b: &mut Vec<u8>, s: &Option<Session>) {
+    if let Some(s) = s {
+        put_varint(b, s.id);
+        put_varint(b, s.seq);
+    }
+}
+
+/// An optional trailer: entries and requests written before sessions
+/// existed simply end here.
+fn get_session(b: &[u8], p: &mut usize) -> Option<Option<Session>> {
+    if *p == b.len() {
+        return Some(None);
+    }
+    let id = get_varint(b, p)?;
+    let seq = get_varint(b, p)?;
+    Some(Some(Session { id, seq }))
 }
 
 /// One log entry: a batch of operations from one client request.
@@ -45,6 +83,8 @@ pub struct Command {
     pub proposer: NodeId,
     pub req_id: u64,
     pub ops: Vec<Op>,
+    /// Set for client writes; see [`Session`].
+    pub session: Option<Session>,
 }
 
 impl Command {
@@ -82,8 +122,18 @@ impl Command {
                     b.push(5);
                     put_varint(&mut b, *right);
                 }
+                Op::SessionMax { id, seq } => {
+                    b.push(6);
+                    put_varint(&mut b, *id);
+                    put_varint(&mut b, *seq);
+                }
+                Op::Txn(op) => {
+                    b.push(7);
+                    put_bytes(&mut b, &op.encode());
+                }
             }
         }
+        put_session(&mut b, &self.session);
         b
     }
 
@@ -122,9 +172,16 @@ impl Command {
                 5 => ops.push(Op::MergeEnd {
                     right: get_varint(b, &mut p)?,
                 }),
+                6 => {
+                    let id = get_varint(b, &mut p)?;
+                    let seq = get_varint(b, &mut p)?;
+                    ops.push(Op::SessionMax { id, seq });
+                }
+                7 => ops.push(Op::Txn(TxnOp::decode(get_bytes(b, &mut p)?)?)),
                 _ => return None,
             }
         }
+        let session = get_session(b, &mut p)?;
         if p != b.len() {
             return None;
         }
@@ -132,6 +189,7 @@ impl Command {
             proposer,
             req_id,
             ops,
+            session,
         })
     }
 }
@@ -214,12 +272,16 @@ pub enum RequestKind {
         end: Vec<u8>,
         limit: u64,
     },
+    /// A cross-shard transaction step or transactional read.
+    Txn(TxnOp),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Request {
     pub id: u64,
     pub kind: RequestKind,
+    /// Set on writes by clients that want exactly-once semantics.
+    pub session: Option<Session>,
 }
 
 impl Request {
@@ -289,7 +351,8 @@ impl Request {
             }
             RequestKind::Ingest { kvs } => {
                 b.push(14);
-                b.extend_from_slice(&encode_kvs(kvs));
+                // Length-prefixed so the session trailer stays readable.
+                put_bytes(&mut b, &encode_kvs(kvs));
             }
             RequestKind::MergeEnd { right } => {
                 b.push(15);
@@ -302,7 +365,12 @@ impl Request {
                 put_bytes(&mut b, end);
                 put_varint(&mut b, *limit);
             }
+            RequestKind::Txn(op) => {
+                b.push(18);
+                put_bytes(&mut b, &op.encode());
+            }
         }
+        put_session(&mut b, &self.session);
         b
     }
 
@@ -367,8 +435,7 @@ impl Request {
                 end: get_bytes(b, &mut p)?.to_vec(),
             },
             14 => {
-                let kvs = decode_kvs(&b[p..])?;
-                p = b.len();
+                let kvs = decode_kvs(get_bytes(b, &mut p)?)?;
                 RequestKind::Ingest { kvs }
             }
             15 => RequestKind::MergeEnd {
@@ -380,12 +447,14 @@ impl Request {
                 end: get_bytes(b, &mut p)?.to_vec(),
                 limit: get_varint(b, &mut p)?,
             },
+            18 => RequestKind::Txn(TxnOp::decode(get_bytes(b, &mut p)?)?),
             _ => return None,
         };
+        let session = get_session(b, &mut p)?;
         if p != b.len() {
             return None;
         }
-        Some(Request { id, kind })
+        Some(Request { id, kind, session })
     }
 }
 
@@ -422,8 +491,9 @@ pub enum ResponseBody {
     /// Not the leader; the hint is the leader's client address if known.
     NotLeader(Option<String>),
     /// The request was accepted but did not commit or become readable in
-    /// time (leadership changed or the group lost quorum). Safe to retry
-    /// because every operation is idempotent.
+    /// time (leadership changed or the group lost quorum); it may still
+    /// commit. Retrying is safe: reads are side-effect free, and a write
+    /// retried with the same [`Session`] number is applied at most once.
     Timeout,
     Error(String),
     /// The key is outside this shard. The descriptor says which shard
@@ -440,6 +510,8 @@ pub enum ResponseBody {
     Frozen {
         into: u64,
     },
+    /// Result of a `RequestKind::Txn`.
+    Txn(TxnReply),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -520,6 +592,10 @@ impl Response {
                 put_varint(&mut b, s.approx_bytes);
                 put_bytes(&mut b, &s.split_key);
                 b.push(s.frozen as u8 | (s.merging as u8) << 1);
+            }
+            ResponseBody::Txn(r) => {
+                b.push(10);
+                put_bytes(&mut b, &r.encode());
             }
             ResponseBody::Frozen { into } => {
                 b.push(9);
@@ -613,6 +689,7 @@ impl Response {
                     merging: flags & 2 != 0,
                 }))
             }
+            10 => ResponseBody::Txn(TxnReply::decode(get_bytes(b, &mut p)?)?),
             9 => ResponseBody::Frozen {
                 into: get_varint(b, &mut p)?,
             },
@@ -676,9 +753,22 @@ mod tests {
                     end: b"z".to_vec(),
                 },
                 Op::MergeEnd { right: 2 },
+                Op::SessionMax { id: 5, seq: 9 },
             ],
+            session: None,
         };
-        assert_eq!(Command::decode(&c.encode()), Some(c));
+        let old = c.encode();
+        assert_eq!(Command::decode(&old), Some(c.clone()));
+        let c = Command {
+            session: Some(Session { id: 42, seq: 3 }),
+            ..c
+        };
+        let new = c.encode();
+        assert_eq!(Command::decode(&new), Some(c));
+        // An entry written before sessions existed has no trailer.
+        assert!(new.starts_with(&old) && new.len() > old.len());
+        // A truncated trailer is rejected, not read as "no session".
+        assert_eq!(Command::decode(&new[..old.len() + 1]), None);
     }
 
     #[test]
@@ -725,7 +815,19 @@ mod tests {
             },
         ];
         for (i, kind) in reqs.into_iter().enumerate() {
-            let r = Request { id: i as u64, kind };
+            let r = Request {
+                id: i as u64,
+                kind,
+                session: None,
+            };
+            assert_eq!(Request::decode(&r.encode()), Some(r.clone()));
+            let r = Request {
+                session: Some(Session {
+                    id: u64::MAX,
+                    seq: 7,
+                }),
+                ..r
+            };
             assert_eq!(Request::decode(&r.encode()), Some(r));
         }
         let bodies = [

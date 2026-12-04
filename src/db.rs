@@ -375,6 +375,22 @@ impl Db {
         self.inner.scan_at(start, end, seq)
     }
 
+    /// Scan `[start, end)` inside `Options::bounds_exempt_prefix` without
+    /// clipping to the bounds: a plain scan never reaches those keys on an
+    /// instance whose range starts above them.
+    pub fn scan_exempt(&self, start: &[u8], end: &[u8]) -> Result<DbIterator> {
+        let p = self.inner.opts.bounds_exempt_prefix.as_deref();
+        let inside = |k: &[u8]| p.is_some_and(|p| k.starts_with(p));
+        if !inside(start) || !inside(end) {
+            return Err(Error::InvalidArgument(
+                "scan_exempt range is outside the exempt prefix".into(),
+            ));
+        }
+        let seq = self.inner.visible_seq.load(AO::Acquire);
+        self.inner
+            .scan_range(Some(start.to_vec()), Some(end.to_vec()), seq)
+    }
+
     /// A consistent point-in-time view. Writes after this call are invisible
     /// through it, and compaction keeps the versions it needs until it is
     /// dropped.
@@ -556,6 +572,10 @@ impl Db {
                 self.inner.rotate(&mut w)?;
             }
         }
+        self.wait_flushed()
+    }
+
+    fn wait_flushed(&self) -> Result<()> {
         let mut bg = self.inner.bg.lock();
         while !self.inner.mem.read().imm.is_empty() {
             self.inner.check_bg_error(&bg)?;
@@ -566,13 +586,29 @@ impl Db {
 
     /// Flush, then wait until no compaction is pending or running.
     pub fn compact_all(&self) -> Result<()> {
-        self.flush()?;
         if self.inner.opts.disable_auto_compaction {
-            while self.inner.pick_compaction().is_some() {
-                self.inner.compact_once()?;
+            // A writer stalled at the L0 stop trigger holds the writer lock
+            // that the flush needs, and with background compaction off only
+            // this call can drain L0: compact until the lock comes free.
+            let inner = &self.inner;
+            loop {
+                while inner.pick_compaction().is_some() {
+                    inner.compact_once()?;
+                }
+                if let Some(mut w) = inner.writer.try_lock_for(Duration::from_millis(10)) {
+                    if !inner.mem.read().active.is_empty() {
+                        inner.rotate(&mut w)?;
+                    }
+                    break;
+                }
+            }
+            self.wait_flushed()?;
+            while inner.pick_compaction().is_some() {
+                inner.compact_once()?;
             }
             return Ok(());
         }
+        self.flush()?;
         let mut bg = self.inner.bg.lock();
         loop {
             self.inner.check_bg_error(&bg)?;
@@ -924,6 +960,15 @@ impl DbInner {
         snapshot: u64,
     ) -> Result<DbIterator> {
         let (cs, ce) = self.bounds.read().clip(start, end);
+        self.scan_range(cs, ce, snapshot)
+    }
+
+    fn scan_range(
+        &self,
+        cs: Option<Vec<u8>>,
+        ce: Option<Vec<u8>>,
+        snapshot: u64,
+    ) -> Result<DbIterator> {
         let (start, end) = (cs.as_deref(), ce.as_deref());
         let (active, imm) = {
             let m = self.mem.read();

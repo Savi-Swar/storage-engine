@@ -19,6 +19,7 @@
 
 use super::client::{Client, ClientError};
 use super::command::{RequestKind, ResponseBody, StatusInfo};
+use super::server::{META_SESSION, META_SESSION_END};
 use super::shard::{shard_addr, ShardMap};
 use crate::raft::NodeId;
 use std::time::{Duration, Instant};
@@ -392,6 +393,22 @@ impl Admin {
                 if n < self.ingest_batch {
                     break;
                 }
+            }
+            // The right shard's client sessions, so a write it applied
+            // whose acknowledgement was lost is not applied again when the
+            // client retries it on the merged shard (taken as a maximum).
+            // (At most MAX_SESSIONS rows, so one export.)
+            let sessions = match rc.call(RequestKind::Export {
+                start: META_SESSION.to_vec(),
+                end: META_SESSION_END.to_vec(),
+                limit: u64::MAX,
+            })? {
+                ResponseBody::Kvs(k) => k,
+                other => return Err(err(format!("merge sessions: {other:?}"))),
+            };
+            for chunk in sessions.chunks(self.ingest_batch.max(1)) {
+                let kvs = chunk.to_vec();
+                expect_ok(lc.call(RequestKind::Ingest { kvs })?, "ingest sessions")?;
             }
             // 4. Serve the merged range.
             expect_ok(lc.call(RequestKind::MergeEnd { right: r.id })?, "merge end")?;

@@ -17,6 +17,7 @@ cargo test --test sql                      # SQL subset incl. randomized differe
 cargo run --release --bin sql -- --dir /tmp/sqldb -e "SHOW TABLES"   # SQL CLI (-e, stdin, or interactive)
 cargo run --release --bin rkv -- init-map --node 1=127.0.0.1:7100 --node 2=127.0.0.1:7200 --node 3=127.0.0.1:7300 --out shards.json
 cargo run --release --bin rkv -- split --map shards.json m    # split the shard owning "m" at "m"
+cargo test --test txn                      # cross-shard 2PC: transfer invariant, dead-client recovery (docs/txn-2pc.md)
 cargo test --test rebalance                # node join, replica moves, rebalance, split by size, merge under writes
 scripts/rkv-smoke.sh target/release/rkv    # real processes: 3 founders + 1 joiner through the admin CLI (also in CI)
 cargo run --release --bin rkv -- add-node|status|move-replica|rebalance [--watch N]|split-large|merge --map shards.json ...   # placement driver
@@ -54,5 +55,7 @@ No deploy step; this is a library plus binaries (`ycsb`, `rkv`, `jepsen`, `tickl
 - Shard ports: node base `host:port` serves shard `s` on `port + s`; a cluster needs a port gap above each base, placed below the ephemeral range (macOS 49152+, Linux 32768+) or an outgoing connection can steal a future shard's port. `tests/common/mod.rs::free_bases` allocates in 20000-32000 with a process-wide registry. Raft frames carry the shard id and mismatches are dropped.
 - Splits, moves and merges are admin-initiated (`rkv split|rebalance|merge --map`, or `rebalance --watch`); the map file is the shard-id authority. There is no meta Raft group yet.
 - Bootstrap membership is in the Raft log: founders of a fresh shard-0 log write identical committed `AddVoter` entries 1..n at term 1 (`bootstrap_log`), so any replica replaying from index 1 rebuilds the right conf. A joiner starts with an empty conf; so does a shard other than 0 with no `raft/raft.log`, which waits for its leader's snapshot. Children record their founding members; only those nodes host them.
+- Client sessions (exactly-once writes): rows `\x00\x00rkv/s/<id>` in every shard, in snapshots, copied left by merge. `Db::scan` clips to the shard bounds, so it never sees reserved keys on a shard that does not start at ""; use `Db::scan_exempt` for reserved ranges.
+- Cross-shard transactions (`replicated/txn.rs`): rows `k | 00 00 | d/l/w | ~ts` sort right after `k`, so they route, split and merge with it; any key containing `00 00` is refused (plain or transactional). The TSO is the reserved row `\x00\x00rkv/tso` in shard 0; the leader stamps `now_ms` into the `Tso` entry so apply stays deterministic. The commit point is the primary's `Commit` entry.
 - A frozen shard (merge in progress) refuses writes at apply time, not only at admission; keep it that way or acknowledged writes can be lost in a merge.
 - The machine is shared with other benchmarking sessions: run long tests (`--ignored`, sweeps) only in an agreed slot, always under `timeout`, and record `uptime` with every measurement.

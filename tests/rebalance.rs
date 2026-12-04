@@ -12,7 +12,7 @@
 
 use lsm::replicated::transport::{read_frame, write_frame, TAG_REQUEST, TAG_RESPONSE};
 use lsm::replicated::{
-    Admin, Client, Request, RequestKind, Response, ResponseBody, ShardMap, ShardedClient,
+    Admin, Client, Request, RequestKind, Response, ResponseBody, Session, ShardMap, ShardedClient,
 };
 use std::collections::{BTreeMap, HashMap};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -215,7 +215,17 @@ fn merge_while_writing_loses_no_acknowledged_write() {
         ),
         (2, RequestKind::MergeEnd { right: 1 }),
     ] {
-        write_frame(&mut s, TAG_REQUEST, &Request { id: rid, kind }.encode()).unwrap();
+        write_frame(
+            &mut s,
+            TAG_REQUEST,
+            &Request {
+                id: rid,
+                kind,
+                session: None,
+            }
+            .encode(),
+        )
+        .unwrap();
         let (tag, payload) = read_frame(&mut s).unwrap();
         assert_eq!(tag, TAG_RESPONSE);
         let r = Response::decode(&payload).unwrap();
@@ -320,6 +330,95 @@ fn merge_while_writing_loses_no_acknowledged_write() {
     let mut c = client(&admin.map);
     check(&mut c);
     assert_eq!(c.scan(b"", None, 1000).unwrap().len(), 300);
+}
+
+fn group(map: &ShardMap, shard: u64) -> Client {
+    let mut c = Client::new(map.shard_addrs(map.get(shard).unwrap()));
+    c.timeout = Duration::from_secs(20);
+    c
+}
+
+fn put(k: &[u8], v: &[u8]) -> RequestKind {
+    RequestKind::Put {
+        key: k.to_vec(),
+        value: v.to_vec(),
+    }
+}
+
+#[test]
+fn retried_writes_apply_once_across_split_and_merge() {
+    // A write applied by one shard, whose acknowledgement was lost, is
+    // retried after the range moved: to the child after a split, to the
+    // left neighbour after a merge. The new owner must recognise it.
+    let nodes = free_bases(3, 6);
+    let mut cl = Cluster::new(10_000);
+    for id in 1..=3 {
+        cl.start_node(id, nodes.clone(), false);
+    }
+    let mut admin = Admin::new(ShardMap::single(nodes.clone()));
+    let k = key(200);
+    let a = Session { id: 0xa, seq: 1 };
+    let ok = ResponseBody::Ok;
+    assert_eq!(
+        group(&admin.map, 0)
+            .call_session(put(&k, b"a1"), Some(a))
+            .unwrap(),
+        ok
+    );
+
+    // Split: shard 1 takes the key, with a hard-linked copy of the table.
+    assert_eq!(admin.split(&key(150)).unwrap(), 1);
+    for id in 1..=3 {
+        cl.wait_shards(id, &[0, 1]);
+    }
+    let mut c = client(&admin.map);
+    c.put(&k, b"other1").unwrap();
+    assert_eq!(
+        group(&admin.map, 1)
+            .call_session(put(&k, b"a1"), Some(a))
+            .unwrap(),
+        ok
+    );
+    assert_eq!(c.get(&k).unwrap().as_deref(), Some(&b"other1"[..]));
+
+    // Merge: shard 1 applied b1; the retry reaches shard 0 afterwards.
+    let b = Session { id: 0xb, seq: 1 };
+    assert_eq!(
+        group(&admin.map, 1)
+            .call_session(put(&k, b"b1"), Some(b))
+            .unwrap(),
+        ok
+    );
+    admin.merge(0).unwrap();
+    for id in 1..=3 {
+        cl.wait_shards(id, &[0]);
+    }
+    let mut c = client(&admin.map);
+    c.put(&k, b"other2").unwrap();
+    assert_eq!(
+        group(&admin.map, 0)
+            .call_session(put(&k, b"b1"), Some(b))
+            .unwrap(),
+        ok
+    );
+    assert_eq!(c.get(&k).unwrap().as_deref(), Some(&b"other2"[..]));
+    // Shard 0's own sessions are not lowered by the copy, and new numbers
+    // still apply.
+    assert_eq!(
+        group(&admin.map, 0)
+            .call_session(put(&k, b"a1"), Some(a))
+            .unwrap(),
+        ok
+    );
+    assert_eq!(c.get(&k).unwrap().as_deref(), Some(&b"other2"[..]));
+    let b2 = Session { id: 0xb, seq: 2 };
+    assert_eq!(
+        group(&admin.map, 0)
+            .call_session(put(&k, b"b2"), Some(b2))
+            .unwrap(),
+        ok
+    );
+    assert_eq!(c.get(&k).unwrap().as_deref(), Some(&b"b2"[..]));
 }
 
 #[test]
