@@ -302,9 +302,10 @@ from engine counters and RocksDB statistics).
 
 **Noise floor.** Each (engine, workload) cell is run 3 times from a fresh
 load; the table reports the median and the spread `(max - min) / median`.
-The noise floor is the largest spread seen for RocksDB (the reference
-system) and a gap smaller than the noise floor is reported as "within
-noise", not as a win or loss. Results are written as JSON to
+A gap is reported as "within noise", not as a win or loss, when the two
+engines' ranges (min to max over the runs) overlap on that workload. (Until
+Dec 4 the rule compared every gap with one floor, RocksDB's largest spread
+on any workload; that hid C's gap, whose ranges are far apart.) Results are written as JSON to
 `results/<date>/` by the script that produces the README table; the README
 number is never typed by hand.
 
