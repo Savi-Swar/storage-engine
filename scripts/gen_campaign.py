@@ -3,7 +3,7 @@
 Each chunk is its own step, followed by its own upload step, so a job that
 dies (runner killed, out of memory or disk, timed out) keeps every chunk it
 finished. GitHub Actions has no step loops, hence the generator; the test
-in test_gen_campaign.py fails if the committed workflow drifts from it.
+in test_campaign.py fails if the committed workflow drifts from it.
 
 Usage: python3 scripts/gen_campaign.py > .github/workflows/campaign.yml
 """
