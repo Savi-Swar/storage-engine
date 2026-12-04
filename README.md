@@ -24,7 +24,7 @@ replicated, sharded, transactional database. Full design in
 | Single-node LSM with WAL, memtable, SSTables, Bloom, leveled compaction | works, crash-safe | 6 kill-mid-write rounds, 0 acknowledged keys lost | done |
 | YCSB A to F within 2x of RocksDB | every workload | every workload within 1.28x on medians; only C's gap is outside run-to-run noise (RocksDB 1.28x faster, ranges do not overlap) | met |
 | 500k writes/s single node | 500k | 228k at 1000 B values, 326k at 100 B (RocksDB: 285k and 476k), one run each; the 1000 B load phases before the YCSB runs ranged 128k to 247k (RocksDB 184k to 356k) | not met; see gaps |
-| Point-read p99 under 1 ms | 1 ms | reads' own p99 14 to 22 us (median of 3 runs on A, B, C, D and F); worst single run 112 us, on A | met |
+| Point-read p99 under 1 ms | 1 ms | this engine's reads' own p99 14 to 22 us, RocksDB's 11 to 22 us (median of 3 runs on A, B, C, D and F); worst single run here 112 us, on A | met |
 | 1M-row range scan under 500 ms | 500 ms | 438 ms best of 3 (RocksDB 470 ms) | met |
 | Raft replication (Mar to May item, pulled forward) | 3 and 5 nodes | 3-node TCP cluster, first write after a leader stop: median 120 ms over 10 runs; 2,500-seed fault-injection sweep with 0 safety or linearizability violations across 10,555 partitions and 8,983 crashes | implemented |
 | Tick-stream ingest (Dec to Feb item) | 1B tick rows, bytes per row and compression reported | 1B rows at 869k rows/s, 25.5 B/row on disk, 1.61x with LZ4 (one run; 100M rows: 2.73M rows/s median of 3) | done |

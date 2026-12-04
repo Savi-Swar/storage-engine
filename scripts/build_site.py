@@ -292,7 +292,7 @@ def scorecard() -> tuple[str, list[str]]:
     R.append(
         [
             "Point-read p99 under 1 ms",
-            f"reads' own p99 {min(rp):.0f} to {max(rp):.0f} µs (median of 3 runs, workloads A to D and F)",
+            f"this engine's reads' own p99 {min(rp):.0f} to {max(rp):.0f} µs (median of 3 runs, workloads A to D and F)",
             status("met" if max(rp) < 1000 else "miss"),
         ]
     )
@@ -699,7 +699,9 @@ def section_columnar() -> str:
                 esc(r.get("what", "")),
                 f"{r['median_ms']:.1f}",
                 f"{q['median_ms']:.1f}",
-                f"{r['median_ms'] / q['median_ms']:.2f}x",
+                f"<span class=miss>{r['median_ms'] / q['median_ms']:.2f}x (missed)</span>"
+                if r["median_ms"] / q["median_ms"] > 1.5
+                else f"<span class=met>{r['median_ms'] / q['median_ms']:.2f}x</span>",
                 "yes" if same else "<span class=miss>no</span>",
             ]
         )

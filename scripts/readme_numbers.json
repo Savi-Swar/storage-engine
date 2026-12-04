@@ -627,7 +627,7 @@
    ]
   },
   {
-   "text": "reads' own p99 14 to 22 us (median of 3 runs on A, B, C, D and F); worst single run 112 us, on A",
+   "text": "this engine's reads' own p99 14 to 22 us, RocksDB's 11 to 22 us (median of 3 runs on A, B, C, D and F); worst single run here 112 us, on A",
    "checks": [
     {
      "value": "99",
@@ -640,6 +640,14 @@
     {
      "value": "22",
      "expr": "f(max(cellmed(jsonl('results/2026-12-03/ycsb.jsonl'), 'lsm', w, 'run.per_op.read.p99_us') for w in 'abcdf'), '.0f')"
+    },
+    {
+     "value": "11",
+     "expr": "f(min(cellmed(jsonl('results/2026-12-03/ycsb.jsonl'), 'rocksdb', w, 'run.per_op.read.p99_us') for w in 'abcdf'), '.0f')"
+    },
+    {
+     "value": "22",
+     "expr": "f(max(cellmed(jsonl('results/2026-12-03/ycsb.jsonl'), 'rocksdb', w, 'run.per_op.read.p99_us') for w in 'abcdf'), '.0f')"
     },
     {
      "value": "3",
