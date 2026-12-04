@@ -218,6 +218,10 @@ fn merge_while_writing_loses_no_acknowledged_write() {
     // Leadership can move between finding the leader and the request
     // arriving (the "follower" then answers as leader). That is not a
     // follower judging admin writes, so look the leader up again and retry.
+    // The probes must leave no trace if a leader takes them: Ingest without
+    // a merge in progress is rejected, and MergeEnd names a shard that does
+    // not exist (MergeEnd { right: 1 } on a new leader removed shard 1 from
+    // shard 0's children, and the merge below then found no neighbour).
     let mut rid = 0u64;
     let mut checked = false;
     for _attempt in 0..20 {
@@ -230,7 +234,7 @@ fn merge_while_writing_loses_no_acknowledged_write() {
             RequestKind::Ingest {
                 kvs: vec![(key(200), b"x".to_vec())],
             },
-            RequestKind::MergeEnd { right: 1 },
+            RequestKind::MergeEnd { right: 99 },
         ] {
             rid += 1;
             write_frame(
