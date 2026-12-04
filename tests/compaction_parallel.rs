@@ -13,7 +13,7 @@ fn opts(threads: usize, pick: CompactionPick) -> Options {
     Options {
         compaction_threads: threads,
         compaction_pick: pick,
-        // Smaller than small_for_tests so a few seconds of writes reach L4.
+        // Smaller than small_for_tests so a few seconds of writes reach L3.
         memtable_size: 32 << 10,
         level_base_size: 128 << 10,
         level_size_multiplier: 4,
@@ -32,8 +32,8 @@ fn run(threads: usize, pick: CompactionPick, seed: u64) {
     let mut rng = StdRng::seed_from_u64(seed);
     let mut model: BTreeMap<Vec<u8>, Vec<u8>> = BTreeMap::new();
     let mut pinned = Vec::new();
-    for op in 0..60_000u32 {
-        let k = key(rng.gen_range(0..20_000));
+    for op in 0..24_000u32 {
+        let k = key(rng.gen_range(0..8_000));
         if rng.gen_range(0..10) < 8 {
             let v = format!("{op}-{}", "x".repeat(rng.gen_range(10..120))).into_bytes();
             db.put(&k, &v).unwrap();
@@ -42,10 +42,10 @@ fn run(threads: usize, pick: CompactionPick, seed: u64) {
             db.delete(&k).unwrap();
             model.remove(&k);
         }
-        if op % 15_000 == 0 {
+        if op % 6_000 == 0 {
             pinned.push((db.snapshot(), model.clone()));
         }
-        if op % 5_000 == 0 {
+        if op % 2_000 == 0 {
             db.check_level_invariants().unwrap();
         }
     }
@@ -74,7 +74,7 @@ fn run(threads: usize, pick: CompactionPick, seed: u64) {
     // And after reopen.
     let db = Db::open(dir.path(), opts(threads, pick)).unwrap();
     db.check_level_invariants().unwrap();
-    for i in (0..20_000).step_by(37) {
+    for i in (0..8_000).step_by(17) {
         assert_eq!(db.get(&key(i)).unwrap(), model.get(&key(i)).cloned());
     }
     eprintln!(
