@@ -1785,6 +1785,40 @@
      "expr": "f(load('results/backup/excluded/1796402935.json')['projected_1tib_minutes']['backup'], '.0f')"
     }
    ]
+  },
+  {
+   "text": "Run 47390563045 replayed seed 591500001 on the same code 24 times with node logs kept, and all 24 were clean: the seed fixes the order of the faults, not their timing, and event times drifted from the original by a median of 0.23 to 4.89 s per replay",
+   "checks": [
+    {
+     "value": "47390563045",
+     "expr": "load('results/evidence/repro/txn-591500001.json')['run_id']"
+    },
+    {
+     "value": "591500001",
+     "expr": "str(load('results/evidence/repro/txn-591500001.json')['attempts'][0]['seed'])"
+    },
+    {
+     "value": "24",
+     "expr": "str(sum(1 for a in load('results/evidence/repro/txn-591500001.json')['attempts'] if a['seed'] == 591500001 and a['exit_code'] == 0 and a['problems'] == 0 and not a['si_violation'] and a['final_total'] == a['expected_total'] and a['same_action_order_as_original']))"
+    },
+    {
+     "value": "0.23",
+     "expr": "f(min(a['drift_ms_median'] for a in load('results/evidence/repro/txn-591500001.json')['attempts']) / 1000, '.2f')"
+    },
+    {
+     "value": "4.89",
+     "expr": "f(max(a['drift_ms_median'] for a in load('results/evidence/repro/txn-591500001.json')['attempts']) / 1000, '.2f')"
+    }
+   ]
+  },
+  {
+   "text": "defects that can hand a client an old timestamp were found and fixed (PR 14)",
+   "checks": [
+    {
+     "value": "14",
+     "why": "pull request number"
+    }
+   ]
   }
  ]
 }

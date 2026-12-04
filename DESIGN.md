@@ -348,7 +348,7 @@ at 814 against 800 (`docs/incident-2026-12-04-stale-timestamp.md`). Two
 server defects could each hand a client an already-issued timestamp; both
 are fixed, but which one fired is not known. Run 47390563045 then ran the
 same seed on the same commit 24 times (8 jobs x 3 attempts, node logs kept).
-All 24 were clean.
+All 24 were clean (`results/evidence/repro/txn-591500001.json`).
 
 **Why the seed did not replay it.** The `jepsen` seed fixes the order of the
 faults: every replay ran the same kill, pause, partition and stall events in
@@ -385,7 +385,7 @@ Then a failing seed is a failing test that replays exactly, the checker
 seeds runs as fast as one core can simulate instead of one chunk per 10
 minutes of wall-clock time.
 
-**Until then.** Each replica keeps a trace ring (`rkv server --trace-mb`,
+**Until then.** Each shard replica keeps a trace ring (`rkv server --trace-mb`,
 `src/replicated/trace.rs`): what every applied entry did and which client
 its proposer answered, every served read with its index, snapshot installs
 with the oracle's value, and role changes. A restart keeps the killed

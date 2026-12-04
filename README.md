@@ -494,9 +494,14 @@ write was inside its snapshot, and the final total was 814 against 800, 14
 too high, which is consistent with a lost update; 592 audits flagged it. The chunk's record is
 `results/evidence/jepsen-txn/1796404492.json` and the campaign's summary,
 chunk list and log are in `results/evidence/campaigns/txn/`. Two server
-defects that can hand a client an old timestamp were found and fixed on
-branch `claude/fix-stale-timestamps`, each with a test that fails without
-its fix; which one caused this chunk is not proven (it kept no node logs).
+defects that can hand a client an old timestamp were found and fixed (PR
+14), each with a test that fails without its fix; which one caused this
+chunk is not proven (it kept no node logs). Run 47390563045 replayed seed
+591500001 on the same code 24 times with node logs kept, and all 24 were
+clean: the seed fixes the order of the faults, not their timing, and event
+times drifted from the original by a median of 0.23 to 4.89 s per replay
+(`results/evidence/repro/txn-591500001.json`). Campaign chunks now keep a
+trace ring per replica and upload it with any chunk the checker flags.
 The anomaly stays open, and the 50 hours restart from zero, on the fixed
 code. Not yet done: version garbage collection and batched
 timestamps (each one is a log entry today).
