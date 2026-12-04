@@ -5,7 +5,8 @@
 #
 # Inputs (env): CHUNK (index), JOB (matrix index), MODE (linear|txn),
 # CHUNK_SECS, BUDGET_MIN (the job's wall-clock limit), GITHUB_RUN_ID, and
-# optionally SEED_BASE, TRACE_MB (each replica's trace ring, default 128),
+# optionally SEED_BASE, TRACE_MB (each shard replica's trace ring, default
+# 128; a node hosts two shards, so twice that per node),
 # JEPSEN (the binary) and GITHUB_OUTPUT. State lives
 # in out/state/: left (seconds of load still to run), start (epoch seconds
 # the job started), work (the directory that holds node data), bad (present
@@ -47,12 +48,41 @@ flag=""
 [ "$MODE" = txn ] && flag="--txn"
 mon_from=$(wc -l <out/resources.log 2>/dev/null || echo 0)
 
+# Memory samples in the step's own log every 30 s (the log streams live,
+# so it survives a runner that goes down), and a guard: if available memory
+# falls under GUARD_MB (default 1024), kill jepsen and its nodes, so the
+# chunk fails with its evidence uploaded instead of taking the runner down.
+guard() {
+  [ -r /proc/meminfo ] || return 0
+  local n=0 avail
+  while :; do
+    avail=$(awk '/MemAvailable/ {print int($2 / 1024)}' /proc/meminfo)
+    if [ "$avail" -lt "${GUARD_MB:-1024}" ]; then
+      echo "oom-guard: MemAvailable ${avail} MB, killing jepsen and its nodes"
+      ps -eo pid,rss,args --sort=-rss | head -8 | cut -c1-160
+      echo "MemAvailable ${avail} MB" >"$c/oom_guard"
+      pkill -9 -f "$JEPSEN"
+      pkill -9 -f 'rkv server'
+      return 0
+    fi
+    if [ $((n % 6)) -eq 0 ]; then
+      echo "mem $(date -u +%T) available ${avail} MB; top: $(ps -eo rss=,comm= --sort=-rss | head -3 | awk '{printf "%s %d MB, ", $2, $1 / 1024}')"
+    fi
+    n=$((n + 1))
+    sleep 5
+  done
+}
+guard &
+guard_pid=$!
+
 t0=$(date +%s)
 # shellcheck disable=SC2086
 timeout $((d + 900)) "$JEPSEN" $flag --duration "$d" --seed "$seed" \
   --trace-mb "$TRACE_MB" --dir "$w" --out "$c" >"$c/log.txt" 2>&1
 rc=$?
 wall=$(($(date +%s) - t0))
+kill "$guard_pid" 2>/dev/null
+wait "$guard_pid" 2>/dev/null
 
 # This chunk's resource samples, and each node's peak RSS (VmHWM, the
 # kernel's high-water mark, so peaks between samples count too).
@@ -62,7 +92,7 @@ peak=$(awk '$1 == "rss" { if ($4 > m[$3]) m[$3] = $4 }
 
 if [ "$rc" -ne 0 ]; then
   # The checker flagged something (or the run failed): keep every node's
-  # log and trace ring, the last TRACE_MB MiB of each replica's request
+  # log and trace ring, the last TRACE_MB MiB of each shard replica's request
   # handling. A run cannot be replayed (the seed fixes the order of the
   # faults, not their timing), so these are what explains it.
   mkdir -p "$c/nodes"

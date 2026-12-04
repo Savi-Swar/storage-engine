@@ -13,7 +13,7 @@ name: campaign
 # finishes. A monitor logs disk, memory and every node's peak RSS once a
 # minute. Node data lives on the runner's emptier disk and is deleted after
 # each chunk; a chunk the checker flags keeps every node's log and trace
-# ring (the last 128 MiB of each replica's request handling). The summary
+# ring (the last 128 MiB of each shard replica's request handling). The summary
 # job adds the chunks up: seconds of load, nemesis events, anomalies (any
 # chunk that is not linearizable / not snapshot-isolated, fails a sanity
 # check, or ends with the wrong final state or total), failed chunks and
@@ -376,6 +376,9 @@ jobs:
           mkdir -p out/state-artifact
           cp out/state/left out/state-artifact/left_s
           cp out/resources.log out/state-artifact/ 2>/dev/null || true
+          free -m; df -h / /mnt
+          sudo dmesg -T 2>/dev/null | tail -200 > out/state-artifact/dmesg.txt || true
+          grep -iE 'oom|killed process' out/state-artifact/dmesg.txt || echo "no oom-kill in dmesg"
           left=$(cat out/state/left)
           echo "load left: $left s"
           [ ! -e out/state/bad ] || { echo "a chunk failed"; exit 1; }

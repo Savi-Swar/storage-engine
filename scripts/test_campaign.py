@@ -31,6 +31,7 @@ echo "1796400000000 shard=0 apply idx=5 tso -> ts=7" > "$dir/n1/data/shard-0/tra
 echo "{\\"params\\": {\\"duration_s\\": $d, \\"seed\\": $seed}, \\"nemesis_schedule\\": [1, 2]}" > "$out/1796400000.json"
 printf 'rss 1 n1 2048 1024\\nrss 2 n1 4096 1024\\nrss 2 n2 1024 512\\n' >> out/resources.log
 echo "stub ran seed $seed"
+sleep "${STUB_SLEEP:-0}"
 exit "${STUB_RC:-0}"
 """
 
@@ -82,7 +83,7 @@ class Chunk(unittest.TestCase):
         with open(os.path.join(self.d, "out/state", name), "w") as f:
             f.write(value + "\n")
 
-    def run_chunk(self, n, rc=0, start=None):
+    def run_chunk(self, n, rc=0, start=None, **extra):
         if start is not None:
             self.state("start", str(start))
         gho = os.path.join(self.d, f"gho{n}")
@@ -97,6 +98,7 @@ class Chunk(unittest.TestCase):
             JEPSEN=os.path.join(self.d, "jepsen"),
             GITHUB_OUTPUT=gho,
             STUB_RC=str(rc),
+            **extra,
         )
         p = subprocess.run(
             ["bash", os.path.join(HERE, "campaign_chunk.sh")],
@@ -140,6 +142,18 @@ class Chunk(unittest.TestCase):
         self.assertEqual(nodes, ["n1_data_shard-0_trace.3.gz", "n1_node1.log.gz"])
         self.assertTrue(os.path.exists(os.path.join(self.d, "out/state/bad")))
         self.assertEqual(self.run_chunk(1), {"go": "false"})
+
+    @unittest.skipUnless(os.path.exists("/proc/meminfo"), "the guard reads /proc")
+    def test_the_memory_guard_kills_jepsen_and_keeps_the_evidence(self):
+        # A guard threshold above any machine's free memory fires at once.
+        t = time.time()
+        o = self.run_chunk(0, STUB_SLEEP="60", GUARD_MB=str(10**9))
+        self.assertLess(time.time() - t, 30, "the guard did not stop jepsen")
+        self.assertEqual(o, {"ran": "true", "go": "false"})
+        c = json.loads(Path(self.d, "out/0/chunk.json").read_text())
+        self.assertNotEqual(c["exit_code"], 0)
+        self.assertTrue(Path(self.d, "out/0/oom_guard").exists())
+        self.assertTrue(Path(self.d, "out/0/nodes/n1_node1.log.gz").exists())
 
     def test_no_chunk_starts_past_the_wall_clock_budget(self):
         o = self.run_chunk(0, start=int(time.time()) - 300 * 60)
