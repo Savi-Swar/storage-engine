@@ -40,6 +40,7 @@ def is_bad(d: dict) -> bool:
 def summarize(arts: str, mode: str, planned: int, jobs: int, env: dict) -> dict:
     chunks, secs, faults, anomalies, failed, rows = 0, 0, 0, [], [], []
     unknown = []
+    checker_s, checker_mb = 0.0, 0
     peak: dict[str, int] = {}
     for cdir in sorted(glob.glob(os.path.join(arts, "campaign-*-chunk*"))):
         name = os.path.basename(cdir)
@@ -52,6 +53,9 @@ def summarize(arts: str, mode: str, planned: int, jobs: int, env: dict) -> dict:
                 undecided = True
                 unknown.append(f"arts/{name}/{idx}/{os.path.basename(f)}")
             secs += d["params"]["duration_s"]
+            ck = d.get("checker") or {}
+            checker_s = max(checker_s, ck.get("seconds") or 0.0)
+            checker_mb = max(checker_mb, ck.get("peak_rss_mb_after") or 0)
             faults += len(d.get("nemesis_schedule", []))
             if is_bad(d):
                 # arts/<artifact>/<chunk>/<file>, the layout build_site.py's
@@ -89,6 +93,10 @@ def summarize(arts: str, mode: str, planned: int, jobs: int, env: dict) -> dict:
         "killed_jobs": killed,
         "unrun_seconds": max(planned - secs, 0),
         "peak_node_rss_mb": dict(sorted(peak.items())),
+        # The jepsen process's peak RSS after its check (Linux VmHWM) and the
+        # longest check, over all chunks.
+        "checker_max_seconds": round(checker_s, 3),
+        "jepsen_peak_rss_mb": checker_mb,
         "chunk_rows": sorted(rows, key=lambda r: (r.get("job", 0), r["chunk"])),
     }
 

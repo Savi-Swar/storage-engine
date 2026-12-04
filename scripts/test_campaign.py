@@ -170,7 +170,11 @@ class Summary(unittest.TestCase):
 
     def test_counts_load_flags_anomalies_and_jobs_that_died(self):
         with tempfile.TemporaryDirectory() as arts:
-            ok = {"params": {"duration_s": 600}, "nemesis_schedule": [1, 2, 3]}
+            ok = {
+                "params": {"duration_s": 600},
+                "nemesis_schedule": [1, 2, 3],
+                "checker": {"seconds": 0.5, "peak_rss_mb_after": 12},
+            }
             bad = {
                 "params": {"duration_s": 600},
                 "txn": {"problems": ["total 814 != 800"]},
@@ -219,6 +223,7 @@ class Summary(unittest.TestCase):
         }
         self.assertEqual(bad, {("campaign-txn-job0-chunk1", "1")})
         self.assertEqual(s["peak_node_rss_mb"], {"n1": 90})
+        self.assertEqual((s["checker_max_seconds"], s["jepsen_peak_rss_mb"]), (0.5, 12))
         self.assertEqual(
             [(r["job"], r["chunk"]) for r in s["chunk_rows"]], [(0, 0), (0, 1), (1, 0)]
         )

@@ -219,6 +219,20 @@ fn loadavg() -> String {
         .unwrap_or_else(|_| "unknown".into())
 }
 
+/// This process's peak resident set so far, in MiB (Linux only: VmHWM).
+fn peak_rss_mb() -> Option<u64> {
+    let s = fs::read_to_string("/proc/self/status").ok()?;
+    let kb: u64 = s
+        .lines()
+        .find_map(|l| l.strip_prefix("VmHWM:"))?
+        .trim()
+        .trim_end_matches("kB")
+        .trim()
+        .parse()
+        .ok()?;
+    Some(kb / 1024)
+}
+
 fn main() {
     let args = Args::parse();
     let rkv = std::env::current_exe()
@@ -565,7 +579,12 @@ fn main() {
     }
 
     let history = std::mem::take(&mut *history.lock().unwrap());
+    // The checker's own cost: its wall time, and this process's peak RSS
+    // just before and just after (the after figure includes the checker).
+    let (rss_before_check, check_started) = (peak_rss_mb(), Instant::now());
     let verdict = check_kv(&history);
+    let check_s = check_started.elapsed().as_secs_f64();
+    let rss_after_check = peak_rss_mb();
     let load_after = loadavg();
     let stats = stats.lock().unwrap();
     let schedule = schedule.lock().unwrap();
@@ -601,6 +620,8 @@ fn main() {
                     "op_timeout_ms": args.op_timeout_ms, "tick_ms": args.tick_ms },
         "stats": *stats,
         "history_len": history.len(),
+        "checker": { "seconds": check_s, "peak_rss_mb_before": rss_before_check,
+                     "peak_rss_mb_after": rss_after_check },
         "nemesis_schedule": *schedule,
         "final_state_mismatch": final_mismatch,
         // null when the checker ran out of budget: unknown, not a violation.
