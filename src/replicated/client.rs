@@ -294,6 +294,62 @@ impl Settle {
     }
 }
 
+/// Where a [`ShardedClient`]'s transactional wall time went, measured on
+/// the client. The phases do not overlap: `read` includes `lock_wait`, and
+/// a timestamp taken while resolving a lock counts as `lock_wait`, not `tso`.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct TxnStats {
+    /// Timestamps from the oracle for `begin` and for the commit timestamp.
+    pub tso: Duration,
+    pub tso_calls: u64,
+    /// Snapshot reads sent to a shard (not those served from the
+    /// transaction's own writes), including any lock waits.
+    pub read: Duration,
+    pub reads: u64,
+    /// Inside reads: settling or waiting on another transaction's lock.
+    pub lock_wait: Duration,
+    pub lock_waits: u64,
+    /// Phase 1, one prewrite per shard the transaction writes.
+    pub prewrite: Duration,
+    pub prewrite_groups: u64,
+    /// Phase 2 after the commit timestamp: the primary, then secondaries
+    /// (and the rare rollback of secondaries after a lost primary).
+    pub commit: Duration,
+    /// Rolling back what a failed prewrite had locked.
+    pub rollback: Duration,
+}
+
+impl TxnStats {
+    /// The difference `self - before`, for attributing one transaction.
+    pub fn since(&self, before: &TxnStats) -> TxnStats {
+        TxnStats {
+            tso: self.tso - before.tso,
+            tso_calls: self.tso_calls - before.tso_calls,
+            read: self.read - before.read,
+            reads: self.reads - before.reads,
+            lock_wait: self.lock_wait - before.lock_wait,
+            lock_waits: self.lock_waits - before.lock_waits,
+            prewrite: self.prewrite - before.prewrite,
+            prewrite_groups: self.prewrite_groups - before.prewrite_groups,
+            commit: self.commit - before.commit,
+            rollback: self.rollback - before.rollback,
+        }
+    }
+
+    pub fn add(&mut self, o: &TxnStats) {
+        self.tso += o.tso;
+        self.tso_calls += o.tso_calls;
+        self.read += o.read;
+        self.reads += o.reads;
+        self.lock_wait += o.lock_wait;
+        self.lock_waits += o.lock_waits;
+        self.prewrite += o.prewrite;
+        self.prewrite_groups += o.prewrite_groups;
+        self.commit += o.commit;
+        self.rollback += o.rollback;
+    }
+}
+
 /// Routes by key over a [`ShardMap`], following `WrongShard` replies to
 /// learn splits as they happen. One [`Client`] per shard, created lazily.
 pub struct ShardedClient {
@@ -305,6 +361,8 @@ pub struct ShardedClient {
     session_id: u64,
     seq: u64,
     pub timeout: Duration,
+    /// Running totals of transactional time, by phase.
+    pub stats: TxnStats,
 }
 
 impl ShardedClient {
@@ -315,6 +373,7 @@ impl ShardedClient {
             session_id: rand::random(),
             seq: 0,
             timeout: Duration::from_secs(10),
+            stats: TxnStats::default(),
         }
     }
 
@@ -663,9 +722,18 @@ impl ShardedClient {
         }
     }
 
+    /// A timestamp counted under `stats.tso`.
+    fn timed_timestamp(&mut self) -> Result<u64, ClientError> {
+        let t0 = Instant::now();
+        let r = self.timestamp();
+        self.stats.tso += t0.elapsed();
+        self.stats.tso_calls += 1;
+        r
+    }
+
     pub fn begin(&mut self) -> Result<Transaction, ClientError> {
         Ok(Transaction {
-            start_ts: self.timestamp()?,
+            start_ts: self.timed_timestamp()?,
             writes: Default::default(),
         })
     }
@@ -677,6 +745,14 @@ impl ShardedClient {
         if let Some(v) = t.writes.get(key) {
             return Ok(v.clone());
         }
+        let t0 = Instant::now();
+        let r = self.txn_get_remote(t, key);
+        self.stats.read += t0.elapsed();
+        self.stats.reads += 1;
+        r
+    }
+
+    fn txn_get_remote(&mut self, t: &Transaction, key: &[u8]) -> Result<Option<Vec<u8>>, TxnError> {
         let deadline = Instant::now() + self.timeout;
         loop {
             let op = TxnOp::Get {
@@ -686,8 +762,19 @@ impl ShardedClient {
             match self.txn_call(key, op)? {
                 TxnReply::Read(Read::Value(v)) => return Ok(v),
                 TxnReply::Read(Read::Locked(l)) => {
-                    if !self.resolve(key, &l)? {
+                    let w0 = Instant::now();
+                    self.stats.lock_waits += 1;
+                    let settled = self.resolve(key, &l);
+                    let settled = match settled {
+                        Ok(s) => s,
+                        Err(e) => {
+                            self.stats.lock_wait += w0.elapsed();
+                            return Err(e.into());
+                        }
+                    };
+                    if !settled {
                         if Instant::now() > deadline {
+                            self.stats.lock_wait += w0.elapsed();
                             return Err(TxnError::Conflict(format!(
                                 "key locked by transaction {}",
                                 l.start_ts
@@ -695,6 +782,7 @@ impl ShardedClient {
                         }
                         std::thread::sleep(Duration::from_millis(5));
                     }
+                    self.stats.lock_wait += w0.elapsed();
                 }
                 other => return Err(ClientError::Rejected(format!("{other:?}")).into()),
             }
@@ -810,7 +898,11 @@ impl ShardedClient {
         let mut locked: Vec<Vec<Vec<u8>>> = Vec::new();
         for g in &groups {
             let keys: Vec<Vec<u8>> = g.iter().map(|m| m.0.clone()).collect();
-            match self.prewrite_group(start_ts, &primary, ttl, g)? {
+            let p0 = Instant::now();
+            let reply = self.prewrite_group(start_ts, &primary, ttl, g);
+            self.stats.prewrite += p0.elapsed();
+            self.stats.prewrite_groups += 1;
+            match reply? {
                 TxnReply::Outcome(Outcome::Ok) => locked.push(keys),
                 other => {
                     // Roll back what we locked, primary's group last: until
@@ -818,15 +910,35 @@ impl ShardedClient {
                     // The failed group may be half done after a per-key
                     // fallback; roll it back too.
                     locked.push(keys);
+                    let r0 = Instant::now();
                     for ks in locked.iter().rev() {
-                        self.finish_group(ks, |keys| TxnOp::Rollback { keys, start_ts })?;
+                        let r = self.finish_group(ks, |keys| TxnOp::Rollback { keys, start_ts });
+                        if let Err(e) = r {
+                            self.stats.rollback += r0.elapsed();
+                            return Err(e.into());
+                        }
                     }
+                    self.stats.rollback += r0.elapsed();
                     return Err(TxnError::Conflict(format!("{other:?}")));
                 }
             }
         }
         // Phase 2. The primary's commit entry is the commit point.
-        let commit_ts = self.timestamp()?;
+        let commit_ts = self.timed_timestamp()?;
+        let c0 = Instant::now();
+        let r = self.commit_phase2(&primary, &locked, start_ts, commit_ts);
+        self.stats.commit += c0.elapsed();
+        r
+    }
+
+    fn commit_phase2(
+        &mut self,
+        primary: &[u8],
+        locked: &[Vec<Vec<u8>>],
+        start_ts: u64,
+        commit_ts: u64,
+    ) -> Result<u64, TxnError> {
+        let primary = primary.to_vec();
         let commit = |keys| TxnOp::Commit {
             keys,
             start_ts,
