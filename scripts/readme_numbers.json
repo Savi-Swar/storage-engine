@@ -914,15 +914,15 @@
    ]
   },
   {
-   "text": "readers finish transactions whose client died; Jepsen transaction mode on real processes: 0 snapshot-isolation anomalies over 6 minutes of fault injection | implemented; the 50-hour run is not done |",
+   "text": "readers finish transactions whose client died; Jepsen transaction mode on real processes: 0 snapshot-isolation anomalies over 8 minutes of fault injection | implemented; the 50-hour run is not done |",
    "checks": [
     {
      "value": "0",
-     "expr": "str(sum(len(r['txn']['problems']) + (r['txn']['si_violation'] is not None) for r in [load('results/evidence/jepsen-txn/1796349784.json'), load('results/evidence/jepsen-txn/1796349856.json')]))"
+     "expr": "str(sum(len(r['txn']['problems']) + (r['txn']['si_violation'] is not None) for r in [load('results/evidence/jepsen-txn/1796349784.json'), load('results/evidence/jepsen-txn/1796349856.json'), load('results/evidence/jepsen-txn/1796401770.json')]))"
     },
     {
-     "value": "6",
-     "expr": "str((load('results/evidence/jepsen-txn/1796349784.json')['params']['duration_s'] + load('results/evidence/jepsen-txn/1796349856.json')['params']['duration_s']) // 60)"
+     "value": "8",
+     "expr": "str((load('results/evidence/jepsen-txn/1796349784.json')['params']['duration_s'] + load('results/evidence/jepsen-txn/1796349856.json')['params']['duration_s'] + load('results/evidence/jepsen-txn/1796401770.json')['params']['duration_s']) // 60)"
     },
     {
      "value": "50",
@@ -980,15 +980,11 @@
    ]
   },
   {
-   "text": "The roadmap metric is 50 hours of this; 6 minutes have run.",
+   "text": "The roadmap metric is 50 hours of this;",
    "checks": [
     {
      "value": "50",
      "why": "roadmap target (50 hours)"
-    },
-    {
-     "value": "6",
-     "expr": "str((load('results/evidence/jepsen-txn/1796349784.json')['params']['duration_s'] + load('results/evidence/jepsen-txn/1796349856.json')['params']['duration_s']) // 60)"
     }
    ]
   },
@@ -1024,6 +1020,50 @@
     {
      "value": "30 s",
      "expr": "str(load('results/evidence/jepsen-txn/negative-ignore-locks.json')['params']['duration_s']) + ' s' if load('results/evidence/jepsen-txn/negative-ignore-locks.json')['params']['duration_s'] == load('results/evidence/jepsen-txn/negative-no-first-committer-wins.json')['params']['duration_s'] else 'mismatch'"
+    }
+   ]
+  },
+  {
+   "text": "8 minutes have run. Not yet done: version garbage collection and batched",
+   "checks": [
+    {
+     "value": "8",
+     "expr": "str((load('results/evidence/jepsen-txn/1796349784.json')['params']['duration_s'] + load('results/evidence/jepsen-txn/1796349856.json')['params']['duration_s'] + load('results/evidence/jepsen-txn/1796401770.json')['params']['duration_s']) // 60)"
+    }
+   ]
+  },
+  {
+   "text": "third run, 120 s with 68 nemesis events, after prewrites and commits",
+   "checks": [
+    {
+     "value": "120 s",
+     "expr": "str(load('results/evidence/jepsen-txn/1796401770.json')['params']['duration_s']) + ' s'"
+    },
+    {
+     "value": "68",
+     "expr": "str(len(load('results/evidence/jepsen-txn/1796401770.json')['nemesis_schedule']))"
+    }
+   ]
+  },
+  {
+   "text": "were batched per shard, committed 673 transfers over 371 audits, also",
+   "checks": [
+    {
+     "value": "673",
+     "expr": "str(load('results/evidence/jepsen-txn/1796401770.json')['stats']['txn_committed'])"
+    },
+    {
+     "value": "371",
+     "expr": "str(load('results/evidence/jepsen-txn/1796401770.json')['stats']['txn_audits'])"
+    }
+   ]
+  },
+  {
+   "text": "with 0 anomalies.",
+   "checks": [
+    {
+     "value": "0",
+     "expr": "str(len(load('results/evidence/jepsen-txn/1796401770.json')['txn']['problems']) + (load('results/evidence/jepsen-txn/1796401770.json')['txn']['si_violation'] is not None))"
     }
    ]
   }
