@@ -12,6 +12,7 @@
 //! }
 //! ```
 
+pub mod backup;
 pub mod bloom;
 pub mod cache;
 pub mod coding;
