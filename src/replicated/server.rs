@@ -280,6 +280,9 @@ pub struct Status {
     pub applied: AtomicU64,
     pub snapshots_taken: AtomicU64,
     pub snapshots_installed: AtomicU64,
+    /// First request id this incarnation handed out (see
+    /// `initial_req_id`).
+    pub first_req_id: AtomicU64,
 }
 
 impl Status {
@@ -468,6 +471,8 @@ impl Server {
         let peers = Peers::new(cfg.id, &peer_addrs, stop.clone(), chaos.clone(), cfg.shard);
         let status = Arc::new(Status::default());
         status.applied.store(applied, Ordering::Relaxed);
+        let next_req = initial_req_id();
+        status.first_req_id.store(next_req, Ordering::Relaxed);
 
         let mut server = Server {
             id: cfg.id,
@@ -481,7 +486,7 @@ impl Server {
             peers,
             status: status.clone(),
             ticks: 0,
-            next_req: 1,
+            next_req,
             writes: HashMap::new(),
             reads: BTreeMap::new(),
             applied,
@@ -1785,6 +1790,13 @@ impl Server {
         for kv in self.db().scan_exempt(META_SESSION, META_SESSION_END)? {
             out.push(kv?);
         }
+        // So is the timestamp oracle's last value (shard 0). Without it a
+        // restored replica restarts the oracle from zero: its answer to a
+        // timestamp request it proposed in the same millisecond as the
+        // previous allocation would repeat a timestamp already handed out.
+        if let Some(v) = self.db().get(txn::TSO_KEY)? {
+            out.push((txn::TSO_KEY.to_vec(), v));
+        }
         Ok(out)
     }
 
@@ -1889,6 +1901,29 @@ impl Server {
         std::fs::rename(&tmp, dir)?;
         Ok(())
     }
+}
+
+/// First request id of a server incarnation.
+///
+/// Request ids match a node's own log entries (`Command::req_id`, with
+/// `proposer`) and read-index rounds back to the waiting client. Entries
+/// a node proposed or forwarded before a crash can be applied after its
+/// restart, and read-index answers addressed to the old process can still
+/// arrive; if ids restarted at 1, such a leftover would answer whichever
+/// new request reused its id. For a timestamp request that answer is a
+/// timestamp issued long before: a commit timestamp below the snapshot of
+/// a transaction that already read the key, which breaks snapshot
+/// isolation (found by the 50 h transactional campaign, Dec 4 2026).
+///
+/// Wall-clock nanoseconds start each incarnation above every id the
+/// previous ones used: an incarnation issues far fewer than one id per
+/// nanosecond it runs. (A clock stepped back by more than the earlier
+/// incarnation's lifetime could still overlap.)
+fn initial_req_id() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(1, |d| d.as_nanos() as u64)
+        .max(1)
 }
 
 fn session_key(id: u64) -> Vec<u8> {

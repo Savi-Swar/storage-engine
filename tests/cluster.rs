@@ -401,3 +401,86 @@ fn loadavg() -> String {
         .collect::<Vec<_>>()
         .join(" ")
 }
+
+fn tso(cl: &mut Client) -> u64 {
+    use lsm::replicated::txn::{TxnOp, TxnReply};
+    match cl.call(RequestKind::Txn(TxnOp::Tso { now_ms: 0 })).unwrap() {
+        ResponseBody::Txn(TxnReply::Ts(ts)) => ts,
+        other => panic!("timestamp: {other:?}"),
+    }
+}
+
+/// The oracle's last timestamp is replicated state: a replica restored
+/// from a snapshot must hold the same value as the others, or its next
+/// allocation in the same millisecond repeats a timestamp already issued.
+#[test]
+fn a_snapshot_carries_the_timestamp_oracle() {
+    let mut c = Cluster::start(3, 50);
+    c.wait_leader();
+    let mut cl = c.client();
+    tso(&mut cl);
+    c.stop(3);
+    let mut last = 0;
+    for _ in 0..300 {
+        let ts = tso(&mut cl);
+        assert!(ts > last, "timestamp {ts} after {last}");
+        last = ts;
+    }
+    // Plain writes past the snapshot threshold, so the snapshot node 3
+    // installs comes after the last allocation: no oracle entry replays
+    // on top of it to paper over a missing value.
+    for i in 0..150 {
+        cl.put(&key(i), &val(i, 0)).unwrap();
+    }
+    let leader = c.wait_leader();
+    c.restart(3);
+    c.wait_applied_at_least(3, c.applied(leader));
+    let installed = c.handles[&3]
+        .status
+        .snapshots_installed
+        .load(Ordering::Relaxed);
+    assert!(
+        installed >= 1,
+        "node 3 caught up without a snapshot install"
+    );
+    // Nothing allocated since: every replica's oracle must read `last`.
+    let ids: Vec<u64> = c.handles.keys().copied().collect();
+    for id in ids {
+        c.stop(id);
+    }
+    for id in [leader, 3] {
+        let db = lsm::db::Db::open(
+            c.dir.path().join(format!("n{id}")).join("db"),
+            Options::small_for_tests(),
+        )
+        .unwrap();
+        let v = db.get(lsm::replicated::txn::TSO_KEY).unwrap();
+        let got = v.map(|v| u64::from_le_bytes(v[..8].try_into().unwrap()));
+        assert_eq!(got, Some(last), "node {id}'s oracle state");
+    }
+}
+
+/// Request ids match a node's own log entries and read-index rounds to
+/// waiting clients. Entries from before a crash can apply after the
+/// restart, so a restarted node must not reuse its earlier ids, or a
+/// leftover entry's reply (an old timestamp) answers a new request.
+#[test]
+fn a_restarted_node_does_not_reuse_request_ids() {
+    let mut c = Cluster::start(3, 10_000);
+    c.wait_leader();
+    let first = c.handles[&2].status.first_req_id.load(Ordering::Relaxed);
+    let mut n2 = c.client_for(2);
+    let sent = 50;
+    for i in 0..sent {
+        n2.put(&key(i), &val(i, 0)).unwrap();
+        n2.get(&key(i)).unwrap();
+    }
+    c.stop(2);
+    c.restart(2);
+    let again = c.handles[&2].status.first_req_id.load(Ordering::Relaxed);
+    assert!(
+        again > first + 2 * sent,
+        "restarted node 2 starts its request ids at {again}; its first life used {first}..{}",
+        first + 2 * sent
+    );
+}
