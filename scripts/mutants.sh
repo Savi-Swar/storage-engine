@@ -28,7 +28,8 @@ run() { # target -> writes $tmp/<target>.log, echoes "rc passed failed failing-t
   local rc=$?
   set -e
   local failing
-  failing=$(grep -E '^test .* \.\.\. FAILED$' "$log" | sed -E 's/^test (.*) \.\.\. FAILED$/\1/' | sort | tr '\n' ' ')
+  # grep finds nothing on a passing run; that is not an error here.
+  failing=$( (grep -E '^test .* \.\.\. FAILED$' "$log" || true) | sed -E 's/^test (.*) \.\.\. FAILED$/\1/' | sort | tr '\n' ' ')
   echo "$rc ${failing:-}"
 }
 
