@@ -44,6 +44,11 @@ const BUDGET: usize = 2_000_000;
 /// runner out of memory. Segments stay small because a quiescent point
 /// comes whenever no operation on the key is in flight.
 pub fn check_register(events: &[Event], initial: u64) -> Result<(), String> {
+    check_register_in_segments(events, initial).map(|_| ())
+}
+
+/// `check_register`, returning how many segments the history was cut into.
+fn check_register_in_segments(events: &[Event], initial: u64) -> Result<usize, String> {
     // A read that never got a response observed nothing and constrains
     // nothing: it can be dropped from the history outright. Keeping it
     // would double the search space per such read.
@@ -81,19 +86,21 @@ pub fn check_register(events: &[Event], initial: u64) -> Result<(), String> {
     kept.sort_by_key(|e| e.invoke);
 
     let mut states: HashSet<u64> = HashSet::from([initial]);
+    let mut segments = 0;
     let mut start = 0;
     let mut max_respond = 0u64;
     for i in 0..=kept.len() {
         let cut = i == kept.len() || (i > start && max_respond < kept[i].invoke);
         if cut && i > start {
             states = check_segment(&kept[start..i], &states)?;
+            segments += 1;
             start = i;
         }
         if i < kept.len() {
             max_respond = max_respond.max(kept[i].respond.unwrap_or(u64::MAX));
         }
     }
-    Ok(())
+    Ok(segments)
 }
 
 /// Every value the register can hold after linearizing all of `events`,
@@ -126,10 +133,13 @@ fn check_segment(events: &[Event], starts: &HashSet<u64>) -> Result<HashSet<u64>
             &mut ends,
         );
     }
-    if !ends.is_empty() {
+    // An exhausted search may have missed some end values, and a later
+    // segment could then fail for want of one: report it here instead.
+    let exhausted = seen.len() > BUDGET;
+    if !ends.is_empty() && !exhausted {
         return Ok(ends);
     }
-    let why = if seen.len() > BUDGET {
+    let why = if exhausted {
         "search budget exhausted (history below is probably not linearizable)"
     } else {
         "not linearizable"
@@ -345,5 +355,273 @@ mod tests {
         check_register(&h, 0).unwrap();
         h.push(rd(1, 10_000, 10_001));
         assert!(check_register(&h, 0).is_err());
+    }
+
+    // ---- Negative controls: known non-linearizable histories must fail,
+    // and the ones meant to exercise cuts must actually be cut.
+
+    fn lost(v: u64, i: u64) -> Event {
+        Event {
+            op: Op::Write(v),
+            invoke: i,
+            respond: None,
+            result: None,
+        }
+    }
+
+    fn segments_of(h: &[Event]) -> usize {
+        // Count cuts the same way the checker does, on a history that passes
+        // once its last (offending) event is removed.
+        check_register_in_segments(&h[..h.len() - 1], 0).unwrap()
+    }
+
+    /// A read returns a value that a later, completed write replaced, with
+    /// quiescent points between every operation.
+    #[test]
+    fn negative_stale_read_across_a_cut() {
+        let h = vec![
+            w(1, 0, 1),
+            rd(1, 2, 3),
+            w(2, 4, 5),
+            rd(2, 6, 7),
+            rd(1, 8, 9),
+        ];
+        assert!(segments_of(&h) >= 4, "{}", segments_of(&h));
+        let e = check_register(&h, 0).unwrap_err();
+        assert!(e.contains("not linearizable"), "{e}");
+    }
+
+    /// An acknowledged write is never seen: every later read, many cuts
+    /// later, still returns the value it overwrote.
+    #[test]
+    fn negative_lost_write() {
+        let mut h = vec![w(1, 0, 1), rd(1, 2, 3), w(2, 4, 5)];
+        for i in 0..50u64 {
+            h.push(rd(1, 10 + 3 * i, 11 + 3 * i));
+        }
+        assert!(check_register(&h, 0).is_err());
+        // The same with the lost write concurrent with other writes: once
+        // all of them completed, the register must hold one of their values.
+        let h = vec![w(1, 0, 10), w(2, 1, 11), w(3, 2, 12), rd(0, 20, 21)];
+        assert!(check_register(&h, 0).is_err());
+        // And an unacknowledged write that a read saw cannot be undone.
+        let h = vec![w(1, 0, 1), lost(2, 2), rd(2, 5, 6), rd(1, 8, 9)];
+        assert!(check_register(&h, 0).is_err());
+    }
+
+    /// A read returns a value no write produced, or one whose only write
+    /// was invoked after the read had already responded.
+    #[test]
+    fn negative_read_of_a_never_written_value() {
+        let h = vec![w(1, 0, 1), rd(1, 2, 3), rd(42, 4, 5)];
+        assert!(check_register(&h, 0).is_err());
+        let h = vec![w(1, 0, 1), rd(7, 2, 3), w(7, 4, 5)];
+        assert!(check_register(&h, 0).is_err());
+        // Even if that write never got a response.
+        let h = vec![w(1, 0, 1), rd(7, 2, 3), lost(7, 4)];
+        assert!(check_register(&h, 0).is_err());
+    }
+
+    /// Neither side of the quiescent point is a violation on its own: the
+    /// first segment pins the value to 2 (a read of 2 that overlaps the
+    /// second write and follows the first), the second reads 1. Only carrying the exact set of
+    /// possible values ({2}, not {1, 2}) across the cut catches it.
+    #[test]
+    fn negative_violation_straddling_a_quiescent_point() {
+        let a = vec![w(1, 0, 10), w(2, 5, 12), rd(2, 11, 14)];
+        let b = vec![rd(1, 20, 21)];
+        assert_eq!(check_register_in_segments(&a, 0), Ok(1));
+        let b_alone = check_segment(&b, &HashSet::from([1, 2])).is_ok();
+        assert!(b_alone, "the second half passes from {{1, 2}}");
+        let h: Vec<Event> = a.into_iter().chain(b).collect();
+        assert!(check_register(&h, 0).is_err());
+        // Mirror image: the earlier read pins 1, the later reads 2.
+        let h = vec![w(1, 5, 12), w(2, 0, 10), rd(1, 11, 14), rd(2, 20, 21)];
+        assert!(check_register(&h, 0).is_err());
+    }
+
+    // ---- Property test: the segmented checker agrees with the old
+    // whole-history search on random small histories.
+
+    /// The checker as it was before segmentation (commit 7adb068), kept as a
+    /// reference: one Wing-Gong search over the whole history.
+    fn reference_whole_history(events: &[Event], initial: u64, filter: bool) -> bool {
+        let observed: HashSet<u64> = events
+            .iter()
+            .filter_map(|e| match (&e.op, e.result) {
+                (Op::Read, Some(v)) if e.respond.is_some() => Some(v),
+                _ => None,
+            })
+            .collect();
+        let kept: Vec<Event> = events
+            .iter()
+            .filter(|e| {
+                !filter
+                    || match (&e.op, e.respond) {
+                        (Op::Read, None) => false,
+                        (Op::Write(v), None) => observed.contains(v),
+                        _ => true,
+                    }
+            })
+            .cloned()
+            .collect();
+        let n = kept.len();
+        let mut preds: Vec<Vec<usize>> = vec![Vec::new(); n];
+        for a in 0..n {
+            if let Some(ra) = kept[a].respond {
+                for b in 0..n {
+                    if a != b && ra < kept[b].invoke {
+                        preds[b].push(a);
+                    }
+                }
+            }
+        }
+        fn dfs(
+            ev: &[Event],
+            preds: &[Vec<usize>],
+            lin: &mut Vec<bool>,
+            value: u64,
+            seen: &mut HashSet<(Vec<bool>, u64)>,
+        ) -> bool {
+            // Unresponded events may be left out: they never took effect.
+            if (0..ev.len()).all(|i| lin[i] || ev[i].respond.is_none()) {
+                return true;
+            }
+            if !seen.insert((lin.clone(), value)) {
+                return false;
+            }
+            for i in 0..ev.len() {
+                if lin[i] || !preds[i].iter().all(|p| lin[*p]) {
+                    continue;
+                }
+                let nv = match (&ev[i].op, ev[i].result) {
+                    (Op::Write(v), _) => Some(*v),
+                    (Op::Read, Some(r)) => (r == value).then_some(value),
+                    (Op::Read, None) => Some(value),
+                };
+                if let Some(nv) = nv {
+                    lin[i] = true;
+                    if dfs(ev, preds, lin, nv, seen) {
+                        return true;
+                    }
+                    lin[i] = false;
+                }
+            }
+            false
+        }
+        dfs(
+            &kept,
+            &preds,
+            &mut vec![false; n],
+            initial,
+            &mut HashSet::new(),
+        )
+    }
+
+    struct Rng(u64);
+    impl Rng {
+        fn next(&mut self) -> u64 {
+            // splitmix64
+            self.0 = self.0.wrapping_add(0x9E37_79B9_7F4A_7C15);
+            let mut z = self.0;
+            z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+            z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+            z ^ (z >> 31)
+        }
+        fn below(&mut self, n: u64) -> u64 {
+            self.next() % n
+        }
+    }
+
+    /// A random history of 1..=12 operations over unique write values.
+    /// Half are produced by a real sequential execution (each operation
+    /// takes effect at a random point inside its interval, so they are
+    /// linearizable), then perturbed with some probability: a read's result
+    /// replaced, or an operation's response dropped. Time is coarse so
+    /// operations overlap often and quiescent points still occur.
+    fn random_history(r: &mut Rng) -> Vec<Event> {
+        let n = 1 + r.below(12) as usize;
+        let mut ops: Vec<(Event, u64)> = Vec::new(); // (event, effect time)
+        let mut next_val = 1;
+        for _ in 0..n {
+            let invoke = r.below(40);
+            let respond = invoke + r.below(10);
+            let at = invoke + r.below(respond - invoke + 1);
+            let op = if r.below(2) == 0 {
+                next_val += 1;
+                Op::Write(next_val - 1)
+            } else {
+                Op::Read
+            };
+            ops.push((
+                Event {
+                    op,
+                    invoke,
+                    respond: Some(respond),
+                    result: None,
+                },
+                at,
+            ));
+        }
+        // Execute in effect order (ties by index) to fill in read results.
+        let mut order: Vec<usize> = (0..n).collect();
+        order.sort_by_key(|&i| (ops[i].1, i));
+        let mut value = 0;
+        for i in order {
+            match ops[i].0.op {
+                Op::Write(v) => value = v,
+                Op::Read => ops[i].0.result = Some(value),
+            }
+        }
+        let mut h: Vec<Event> = ops.into_iter().map(|(e, _)| e).collect();
+        if r.below(2) == 0 {
+            for e in h.iter_mut() {
+                match r.below(6) {
+                    0 | 1 if e.op == Op::Read => e.result = Some(r.below(next_val + 1)),
+                    2 => {
+                        e.respond = None;
+                        if e.op == Op::Read {
+                            e.result = None;
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
+        h
+    }
+
+    #[test]
+    fn agrees_with_the_whole_history_search_on_random_histories() {
+        let mut r = Rng(0x5EED_0001);
+        let (mut pass, mut fail, mut cut) = (0, 0, 0);
+        for case in 0..10_000 {
+            let h = random_history(&mut r);
+            let new = check_register_in_segments(&h, 0);
+            let old = reference_whole_history(&h, 0, true);
+            let raw = reference_whole_history(&h, 0, false);
+            assert_eq!(
+                new.is_ok(),
+                old,
+                "case {case}: segmented {new:?}, whole-history {old}\n{h:#?}"
+            );
+            assert_eq!(
+                old, raw,
+                "case {case}: the pre-filter changed the verdict\n{h:#?}"
+            );
+            match new {
+                Ok(s) => {
+                    pass += 1;
+                    cut += (s > 1) as u32;
+                }
+                Err(_) => fail += 1,
+            }
+        }
+        eprintln!("{pass} linearizable ({cut} cut at least once), {fail} not");
+        // Not vacuous: both verdicts and multi-segment histories are common.
+        assert!(
+            pass > 2_000 && fail > 2_000 && cut > 1_000,
+            "{pass} {fail} {cut}"
+        );
     }
 }
