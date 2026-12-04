@@ -68,6 +68,10 @@ struct Progress {
     /// Probe: an append is outstanding. Replicate: count of outstanding appends.
     inflight: usize,
     pending_snapshot: u64,
+    /// Snapshot: heartbeat responses received since the snapshot was sent.
+    /// The follower answers in order, so enough of them without an
+    /// acknowledgement mean the snapshot (or its reply) was lost.
+    beats_since_snapshot: usize,
     recent_active: bool,
     is_learner: bool,
 }
@@ -80,6 +84,7 @@ impl Progress {
             state: ProgressState::Probe,
             inflight: 0,
             pending_snapshot: 0,
+            beats_since_snapshot: 0,
             recent_active: false,
             is_learner,
         }
@@ -105,6 +110,7 @@ impl Progress {
     fn become_snapshot(&mut self, index: u64) {
         self.state = ProgressState::Snapshot;
         self.pending_snapshot = index;
+        self.beats_since_snapshot = 0;
         self.inflight = 0;
     }
 
@@ -1033,6 +1039,17 @@ impl<S: Storage> RawNode<S> {
                     ProgressState::Replicate if pr.inflight >= self.cfg.max_inflight => {
                         pr.inflight = 0
                     }
+                    // Nothing else un-pauses a follower whose snapshot was
+                    // dropped: there is no transport failure report. After
+                    // an election timeout's worth of heartbeat replies with
+                    // no acknowledgement, probe again; the probe's rejection
+                    // leads back to a fresh snapshot.
+                    ProgressState::Snapshot => {
+                        pr.beats_since_snapshot += 1;
+                        if pr.beats_since_snapshot >= self.cfg.election_tick {
+                            pr.become_probe();
+                        }
+                    }
                     _ => {}
                 }
                 if pr.matched < self.log.last_index() {
@@ -1576,5 +1593,63 @@ mod tests {
         assert!(nodes.get_mut(&1).unwrap().propose(b"z".to_vec()));
         settle(&mut nodes, &mut applied);
         assert_eq!(nodes[&3].committed_index(), nodes[&1].committed_index());
+    }
+
+    /// A lost InstallSnapshot must not stall the follower forever: the
+    /// leader gives up waiting after an election timeout of heartbeat
+    /// replies and sends a new one. (Seen as a learner stuck at applied 0
+    /// while a 5-node TPC-C cluster rebalanced.)
+    #[test]
+    fn a_lost_snapshot_is_sent_again() {
+        let mut nodes: BTreeMap<NodeId, RawNode<MemStorage>> =
+            (1..=3).map(|i| (i, node(i, &[1, 2, 3]))).collect();
+        let mut applied: BTreeMap<NodeId, Vec<Entry>> = BTreeMap::new();
+        nodes.get_mut(&1).unwrap().campaign();
+        settle(&mut nodes, &mut applied);
+        let n3 = nodes.remove(&3).unwrap();
+        for i in 0..20u8 {
+            assert!(nodes.get_mut(&1).unwrap().propose(vec![i]));
+        }
+        settle(&mut nodes, &mut applied);
+        let (idx, conf) = {
+            let l = &nodes[&1];
+            (l.applied_index(), l.conf_state())
+        };
+        nodes[&1]
+            .log
+            .storage
+            .create_snapshot(idx, conf, b"state".to_vec())
+            .unwrap();
+        nodes[&1].log.storage.compact(idx).unwrap();
+        nodes.insert(3, n3);
+        // Deliver everything except InstallSnapshot to node 3, for a while.
+        let mut dropped = 0;
+        let mut empty = Vec::new();
+        for _ in 0..30 {
+            nodes.get_mut(&1).unwrap().tick();
+            loop {
+                let mut any = false;
+                let ids: Vec<NodeId> = nodes.keys().copied().collect();
+                for id in &ids {
+                    empty.clear();
+                    for m in drain(nodes.get_mut(id).unwrap(), &mut empty) {
+                        any = true;
+                        if m.typ == MsgType::InstallSnapshot && dropped == 0 {
+                            dropped += 1;
+                            continue;
+                        }
+                        if let Some(t) = nodes.get_mut(&m.to) {
+                            t.step(m);
+                        }
+                    }
+                }
+                if !any {
+                    break;
+                }
+            }
+        }
+        assert_eq!(dropped, 1, "the leader sent a snapshot");
+        assert_eq!(nodes[&3].committed_index(), nodes[&1].committed_index());
+        assert_eq!(nodes[&3].log.storage.snapshot().unwrap().data, b"state");
     }
 }
