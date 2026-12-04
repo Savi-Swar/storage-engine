@@ -28,10 +28,12 @@ name: campaign
 # own seed and checked on its own, and uploads each chunk as soon as it
 # finishes. A monitor logs disk, memory and every node's peak RSS once a
 # minute. Node data lives on the runner's emptier disk and is deleted after
-# each chunk; a failed chunk keeps its node logs. The summary job adds the
-# chunks up: seconds of load, nemesis events, anomalies (any chunk that is
-# not linearizable / not snapshot-isolated, fails a sanity check, or ends
-# with the wrong final state or total), failed chunks and jobs that died.
+# each chunk; a chunk the checker flags keeps every node's log and trace
+# ring (the last 128 MiB of each replica's request handling). The summary
+# job adds the chunks up: seconds of load, nemesis events, anomalies (any
+# chunk that is not linearizable / not snapshot-isolated, fails a sanity
+# check, or ends with the wrong final state or total), failed chunks and
+# jobs that died.
 # Commit the summary and chunk list under results/evidence/campaigns/ and
 # cite them through the README manifest.
 on:

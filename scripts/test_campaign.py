@@ -25,8 +25,9 @@ while [ $# -gt 0 ]; do
     --dir) dir=$2; shift 2 ;; --out) out=$2; shift 2 ;; *) shift ;;
   esac
 done
-mkdir -p "$dir/n1" "$out"
+mkdir -p "$dir/n1/data/shard-0" "$out"
 echo "node 1 log" > "$dir/n1/node1.log"
+echo "1796400000000 shard=0 apply idx=5 tso -> ts=7" > "$dir/n1/data/shard-0/trace.3"
 echo "{\\"params\\": {\\"duration_s\\": $d, \\"seed\\": $seed}, \\"nemesis_schedule\\": [1, 2]}" > "$out/1796400000.json"
 printf 'rss 1 n1 2048 1024\\nrss 2 n1 4096 1024\\nrss 2 n2 1024 512\\n' >> out/resources.log
 echo "stub ran seed $seed"
@@ -135,9 +136,8 @@ class Chunk(unittest.TestCase):
     def test_a_failed_chunk_keeps_node_logs_and_stops_the_job(self):
         o = self.run_chunk(0, rc=1)
         self.assertEqual(o, {"ran": "true", "go": "false"})
-        self.assertTrue(
-            os.path.exists(os.path.join(self.d, "out/0/nodes/node1.log.gz"))
-        )
+        nodes = sorted(os.listdir(os.path.join(self.d, "out/0/nodes")))
+        self.assertEqual(nodes, ["n1_data_shard-0_trace.3.gz", "n1_node1.log.gz"])
         self.assertTrue(os.path.exists(os.path.join(self.d, "out/state/bad")))
         self.assertEqual(self.run_chunk(1), {"go": "false"})
 
