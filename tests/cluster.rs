@@ -55,6 +55,8 @@ impl Cluster {
         cfg.request_timeout_ticks = 400;
         // Fault injection is honoured only when a test asks for it.
         cfg.chaos = true;
+        // Every test runs with the trace ring on (1 MiB per replica).
+        cfg.trace_mb = 1;
         let h = Server::start(cfg).unwrap();
         self.handles.insert(id, h);
     }
@@ -558,4 +560,100 @@ fn a_cut_off_replica_does_not_serve_a_stale_snapshot_read() {
         }
         other => panic!("read after heal: {other:?}"),
     }
+}
+
+/// Every `trace.*` segment of node `id`, oldest first, concatenated.
+fn read_trace(c: &Cluster, id: u64) -> String {
+    let dir = c.dir.path().join(format!("n{id}"));
+    let mut segs: Vec<(u64, String)> = std::fs::read_dir(&dir)
+        .unwrap()
+        .filter_map(|e| {
+            let name = e.unwrap().file_name().into_string().unwrap();
+            let n = name.strip_prefix("trace.")?.parse().ok()?;
+            Some((n, std::fs::read_to_string(dir.join(&name)).unwrap()))
+        })
+        .collect();
+    segs.sort();
+    segs.into_iter().map(|(_, t)| t).collect()
+}
+
+/// The trace ring holds what the Dec 4 anomaly's node logs lacked: which
+/// timestamp each applied oracle entry handed out and which client the
+/// proposer answered with it, which reads were served at what index, and
+/// a killed incarnation's last lines.
+#[test]
+fn the_trace_records_timestamps_replies_and_reads_across_a_restart() {
+    use lsm::replicated::txn::TxnOp;
+    let mut c = Cluster::start(3, 10_000);
+    c.wait_leader();
+    let mut n2 = c.client_for(2);
+    let commit_ts = txn_put(&mut n2, b"acct1", b"100");
+    n2.call(RequestKind::Txn(TxnOp::Get {
+        key: b"acct1".to_vec(),
+        ts: commit_ts,
+    }))
+    .unwrap();
+    c.stop(2);
+    c.restart(2);
+    c.wait_leader();
+    let mut n2 = c.client_for(2);
+    let after = tso(&mut n2);
+    assert!(after > commit_ts);
+    // Let node 2, possibly a follower, apply that entry before stopping.
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let max_applied = |c: &Cluster| {
+        c.handles
+            .values()
+            .map(|h| h.status.applied.load(Ordering::Relaxed))
+            .max()
+            .unwrap()
+    };
+    while c.handles[&2].status.applied.load(Ordering::Relaxed) < max_applied(&c) {
+        assert!(Instant::now() < deadline, "node 2 never caught up");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    let ids: Vec<u64> = c.handles.keys().copied().collect();
+    for id in ids {
+        c.stop(id);
+    }
+    let traces: Vec<String> = (1..=3).map(|id| read_trace(&c, id)).collect();
+    let all = traces.concat();
+
+    // The oracle entry that produced the commit timestamp, and the reply
+    // that carried it: the proposer answers the request id it applied.
+    let ts_line = all
+        .lines()
+        .find(|l| l.contains(&format!("-> ts={commit_ts}")))
+        .unwrap_or_else(|| panic!("no oracle entry for {commit_ts}:\n{all}"));
+    let field = |l: &str, k: &str| -> String {
+        l.split(' ')
+            .find_map(|w| w.strip_prefix(k))
+            .unwrap_or_else(|| panic!("no {k} in {l}"))
+            .to_string()
+    };
+    let (prop, req) = (field(ts_line, "prop="), field(ts_line, "req="));
+    let proposer = &traces[prop.parse::<usize>().unwrap() - 1];
+    assert!(
+        proposer.contains(&format!(" reply req={req} ")),
+        "node {prop} applied req {req} but no reply is traced:\n{proposer}"
+    );
+    assert!(
+        all.contains("commit start=") && all.contains(" read req="),
+        "{all}"
+    );
+    assert!(all.contains(&format!("get acct1 ts={commit_ts}")), "{all}");
+
+    // Node 2 kept its first life's lines across the restart, and its
+    // second life applied the later oracle entry.
+    let t2 = &traces[1];
+    let lives: Vec<usize> = t2
+        .match_indices(" start node=2 first_req=")
+        .map(|(i, _)| i)
+        .collect();
+    assert_eq!(lives.len(), 2, "one start line per incarnation:\n{t2}");
+    assert!(
+        t2[..lives[1]].contains(&format!("-> ts={commit_ts}")),
+        "{t2}"
+    );
+    assert!(t2[lives[1]..].contains(&format!("-> ts={after}")), "{t2}");
 }

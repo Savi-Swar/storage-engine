@@ -74,6 +74,11 @@ struct Args {
     /// Accounts in `--txn` mode, alternating between the two shards.
     #[arg(long, default_value_t = 8)]
     accounts: usize,
+    /// Each node keeps its most recent this-many MiB of request handling
+    /// in `trace.*` files beside its data (`rkv server --trace-mb`); 0
+    /// keeps none. The campaign uploads them with a failed chunk.
+    #[arg(long, default_value_t = 0)]
+    trace_mb: u64,
 }
 
 struct Node {
@@ -89,12 +94,19 @@ struct Cluster {
     rkv: PathBuf,
     peers: Vec<String>,
     tick_ms: u64,
+    trace_mb: u64,
 }
 
 impl Cluster {
     fn spawn(&mut self, idx: usize) {
         let n = &mut self.nodes[idx];
-        let log = fs::File::create(n.dir.join(format!("node{}.log", n.id))).expect("log file");
+        // Appended, not truncated: a restart must keep what the killed
+        // process logged.
+        let log = fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(n.dir.join(format!("node{}.log", n.id)))
+            .expect("log file");
         let mut cmd = Command::new(&self.rkv);
         cmd.arg("server")
             .arg("--id")
@@ -108,6 +120,8 @@ impl Cluster {
             .arg("15")
             .arg("--snapshot-threshold")
             .arg("500")
+            .arg("--trace-mb")
+            .arg(self.trace_mb.to_string())
             .stdout(Stdio::null())
             .stderr(log);
         for p in &self.peers {
@@ -249,6 +263,7 @@ fn main() {
         rkv,
         peers,
         tick_ms: args.tick_ms,
+        trace_mb: args.trace_mb,
     };
     for i in 0..args.nodes as usize {
         cluster.spawn(i);

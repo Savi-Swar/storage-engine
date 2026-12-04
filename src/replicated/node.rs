@@ -36,6 +36,8 @@ pub struct NodeConfig {
     pub request_timeout_ticks: u64,
     /// Join an existing cluster instead of forming one (fresh nodes only).
     pub join: bool,
+    /// Per-shard trace ring size in MiB (0: none); see [`super::trace`].
+    pub trace_mb: u64,
 }
 
 impl NodeConfig {
@@ -53,6 +55,7 @@ impl NodeConfig {
             db_options: Options::default(),
             request_timeout_ticks: 500,
             join: false,
+            trace_mb: 0,
         }
     }
 }
@@ -296,5 +299,6 @@ fn start_shard(
     sc.shard_root = Some(cfg.dir.clone());
     sc.on_split = Some(split_tx);
     sc.join = join;
+    sc.trace_mb = cfg.trace_mb;
     Server::start(sc)
 }

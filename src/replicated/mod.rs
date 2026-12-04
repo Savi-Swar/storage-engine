@@ -8,6 +8,7 @@ pub mod command;
 pub mod node;
 pub mod server;
 pub mod shard;
+pub mod trace;
 pub mod transport;
 pub mod txn;
 

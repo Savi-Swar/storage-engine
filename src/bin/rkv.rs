@@ -132,6 +132,10 @@ enum Cmd {
         /// (`rkv add-node` then `rkv rebalance`). Only on a fresh --dir.
         #[arg(long)]
         join: bool,
+        /// Keep the most recent this-many MiB of request handling per
+        /// shard in `trace.*` files (0: none).
+        #[arg(long, default_value_t = 0)]
+        trace_mb: u64,
     },
     Put {
         #[arg(long, value_delimiter = ',')]
@@ -264,6 +268,7 @@ fn main() {
             no_sync,
             chaos,
             join,
+            trace_mb,
         } => {
             let nodes = parse_nodes(peers);
             assert!(nodes.contains_key(&id), "this node's id must be in --peer");
@@ -274,6 +279,7 @@ fn main() {
             cfg.sync = !no_sync;
             cfg.chaos = chaos;
             cfg.join = join;
+            cfg.trace_mb = trace_mb;
             let node = Node::start(cfg).expect("start node");
             eprintln!("rkv node {id} hosting shards {:?}", node.shards());
             loop {

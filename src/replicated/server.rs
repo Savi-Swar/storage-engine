@@ -11,6 +11,7 @@ use super::command::{
     decode_kvs, encode_kvs, Command, Op, Request, RequestKind, Response, ResponseBody, StatusInfo,
 };
 use super::shard::shard_addr;
+use super::trace::{self, Trace};
 use super::transport::{spawn_listener, Chaos, Event, Peers, Replier};
 use super::txn::{self, TxnOp};
 use super::KvPair;
@@ -205,6 +206,15 @@ pub enum NodeEvent {
     Retired { shard: u64 },
 }
 
+/// Append a line to the server's trace ring, if it has one.
+macro_rules! tr {
+    ($s:expr, $($a:tt)*) => {
+        if let Some(t) = $s.trace.as_mut() {
+            t.line(format_args!($($a)*));
+        }
+    };
+}
+
 pub struct ServerConfig {
     pub id: NodeId,
     pub dir: PathBuf,
@@ -239,6 +249,9 @@ pub struct ServerConfig {
     /// A fresh log starts with no members: this replica waits to be added
     /// to an existing group instead of forming one from `peers`.
     pub join: bool,
+    /// Keep the most recent this-many MiB of request handling in
+    /// `dir/trace.*` (see [`super::trace`]); 0 keeps none.
+    pub trace_mb: u64,
 }
 
 impl ServerConfig {
@@ -266,6 +279,7 @@ impl ServerConfig {
             shard_root: None,
             on_split: None,
             join: false,
+            trace_mb: 0,
         }
     }
 }
@@ -378,6 +392,9 @@ pub struct Server {
     merging: Option<(Vec<u8>, u64)>,
     /// Removed from the group; answers nothing but `Status`.
     retired: bool,
+    /// This incarnation's first request id.
+    first_req: u64,
+    trace: Option<Trace>,
 }
 
 impl Server {
@@ -473,6 +490,17 @@ impl Server {
         status.applied.store(applied, Ordering::Relaxed);
         let next_req = initial_req_id();
         status.first_req_id.store(next_req, Ordering::Relaxed);
+        let trace = if cfg.trace_mb > 0 {
+            match Trace::open(&cfg.dir, cfg.trace_mb << 20) {
+                Ok(t) => Some(t),
+                Err(e) => {
+                    eprintln!("rkv-{}: trace: {e}", cfg.id);
+                    None
+                }
+            }
+        } else {
+            None
+        };
 
         let mut server = Server {
             id: cfg.id,
@@ -500,7 +528,17 @@ impl Server {
             frozen,
             merging,
             retired: false,
+            first_req: next_req,
+            trace,
         };
+        tr!(
+            server,
+            "shard={} start node={} first_req={} applied={}",
+            server.shard,
+            server.id,
+            server.first_req,
+            server.applied
+        );
         // Children that exist on disk but whose server never started (a
         // crash between the split and the hosting node noticing).
         for c in server.children.clone() {
@@ -1002,6 +1040,16 @@ impl Server {
                 ops,
                 session,
             };
+            if self.trace.is_some() {
+                let what: Vec<String> = cmd.ops.iter().map(trace::op).collect();
+                let leader = self.node.is_leader();
+                tr!(
+                    self,
+                    "shard={} propose req={req_id} client={id} leader={leader} {}",
+                    self.shard,
+                    what.join("; ")
+                );
+            }
             if !self.node.propose(cmd.encode()) {
                 replier.reply(&Response {
                     id,
@@ -1456,6 +1504,17 @@ impl Server {
                 self.status
                     .snapshots_installed
                     .fetch_add(1, Ordering::Relaxed);
+                if self.trace.is_some() {
+                    let tso = self.db().get(txn::TSO_KEY).ok().flatten().map_or(0, |v| {
+                        u64::from_le_bytes(v[..8].try_into().unwrap_or([0; 8]))
+                    });
+                    tr!(
+                        self,
+                        "shard={} snap-install index={} tso={tso}",
+                        self.shard,
+                        snap.meta.index
+                    );
+                }
             }
         }
         if let Err(e) = self.storage.append(&rd.entries) {
@@ -1495,6 +1554,15 @@ impl Server {
                 .leader
                 .store(ss.leader.unwrap_or(0), Ordering::Relaxed);
             let is_leader = ss.role == Role::Leader;
+            if is_leader != self.was_leader {
+                tr!(
+                    self,
+                    "shard={} role leader={is_leader} term={} applied={}",
+                    self.shard,
+                    self.status.term.load(Ordering::Relaxed),
+                    self.applied
+                );
+            }
             if self.was_leader && !is_leader {
                 let hint = ss.leader.and_then(|l| self.peers.addr(l).cloned());
                 for (_, w) in self.writes.drain() {
@@ -1530,6 +1598,14 @@ impl Server {
                                     )
                                 });
                             if refused {
+                                tr!(
+                                    self,
+                                    "shard={} apply idx={} prop={} req={} refused: frozen",
+                                    self.shard,
+                                    e.index,
+                                    cmd.proposer,
+                                    cmd.req_id
+                                );
                                 if cmd.proposer == self.id {
                                     if let Some(w) = self.writes.remove(&cmd.req_id) {
                                         w.replier.reply(&Response {
@@ -1547,6 +1623,16 @@ impl Server {
                             // already applied is acknowledged, not reapplied.
                             if let Some(s) = cmd.session {
                                 if self.session_seq(s.id) >= s.seq {
+                                    tr!(
+                                        self,
+                                        "shard={} apply idx={} prop={} req={} duplicate session {}/{}",
+                                        self.shard,
+                                        e.index,
+                                        cmd.proposer,
+                                        cmd.req_id,
+                                        s.id,
+                                        s.seq
+                                    );
                                     if cmd.proposer == self.id {
                                         if let Some(w) = self.writes.remove(&cmd.req_id) {
                                             w.replier.reply(&Response {
@@ -1603,12 +1689,46 @@ impl Server {
                                     eprintln!("rkv-{}: session: {err}", self.id);
                                 }
                             }
+                            if self.trace.is_some() {
+                                let what: Vec<String> = cmd.ops.iter().map(trace::op).collect();
+                                tr!(
+                                    self,
+                                    "shard={} apply idx={} term={} prop={} req={} {} -> {}",
+                                    self.shard,
+                                    e.index,
+                                    e.term,
+                                    cmd.proposer,
+                                    cmd.req_id,
+                                    what.join("; "),
+                                    trace::body(&body)
+                                );
+                            }
                             if cmd.proposer == self.id {
                                 if let Some(w) = self.writes.remove(&cmd.req_id) {
+                                    tr!(
+                                        self,
+                                        "shard={} reply req={} client={} idx={}",
+                                        self.shard,
+                                        cmd.req_id,
+                                        w.client_id,
+                                        e.index
+                                    );
                                     w.replier.reply(&Response {
                                         id: w.client_id,
                                         body,
                                     });
+                                } else {
+                                    // Its client was answered already (timeout,
+                                    // leadership loss) or belongs to an earlier
+                                    // incarnation of this node.
+                                    let earlier = cmd.req_id < self.first_req;
+                                    tr!(
+                                        self,
+                                        "shard={} unclaimed req={} idx={} earlier_incarnation={earlier}",
+                                        self.shard,
+                                        cmd.req_id,
+                                        e.index
+                                    );
                                 }
                             }
                         }
@@ -1642,6 +1762,9 @@ impl Server {
 
         self.node.advance(rd);
         self.maybe_snapshot();
+        if let Some(t) = self.trace.as_mut() {
+            t.flush();
+        }
     }
 
     fn serve_reads(&mut self) {
@@ -1727,6 +1850,22 @@ impl Server {
                 },
                 _ => ResponseBody::Error("not a read".into()),
             };
+            if self.trace.is_some() {
+                let what = match &r.request.kind {
+                    RequestKind::Txn(op) => trace::txn_op(op),
+                    RequestKind::Get { key } => format!("get {}", trace::b(key)),
+                    _ => "read".into(),
+                };
+                tr!(
+                    self,
+                    "shard={} read req={k} client={} index={} applied={} {what} -> {}",
+                    self.shard,
+                    r.request.id,
+                    r.index.unwrap_or(0),
+                    self.applied,
+                    trace::body(&body)
+                );
+            }
             r.replier.reply(&Response {
                 id: r.request.id,
                 body,
