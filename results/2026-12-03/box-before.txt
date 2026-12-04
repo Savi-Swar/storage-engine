@@ -1,0 +1,11 @@
+Thu Dec  3 20:48:21 EST 2026
+20:48  up  7:30, 1 user, load averages: 2.56 2.79 3.20
+vm.swapusage: total = 5120.00M  used = 3621.69M  free = 1498.31M  (encrypted)
+ %CPU    RSS COMM
+ 13.9  54144 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+ 11.1 351376 /Users/savi/Library/Application Support/Claude/claude-code/2.1.334/0a42002829ef/claude.app/Contents/MacOS/claude
+ 10.9 1004944 /Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Versions/158.0.8127.91/Helpers/Google Chrome Helper (Aperitif Renderer).app/Contents/MacOS/Google Chrome Helper (Aperitif Renderer)
+  6.9 324752 /Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Versions/158.0.8127.91/Helpers/Google Chrome Helper (Aperitif).app/Contents/MacOS/Google Chrome Helper (Aperitif)
+   RSS COMM
+1004944 /Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Versions/158.0.8127.91/Helpers/Google Chrome Helper (Aperitif Renderer).app/Contents/MacOS/Google Chrome Helper (Aperitif Renderer)
+796416 /Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Versions/158.0.8127.91/Helpers/Google Chrome Helper (Aperitif Renderer).app/Contents/MacOS/Google Chrome Helper (Aperitif Renderer)

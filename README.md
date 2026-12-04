@@ -22,10 +22,10 @@ replicated, sharded, transactional database. Full design in
 | Roadmap item (Dec to Feb) | Target | Measured | Status |
 |---|---|---|---|
 | Single-node LSM with WAL, memtable, SSTables, Bloom, leveled compaction | works, crash-safe | 6 kill-mid-write rounds, 0 acknowledged keys lost | done |
-| YCSB A to F within 2x of RocksDB | every workload | every workload within the noise floor (table below), but that floor is 309%; F is 1.80x on medians | pending a quiet-machine rerun |
-| 500k writes/s single node | 500k | 112k at 1000 B values, 238k at 100 B (RocksDB: 128k and 195k) | not met; see gaps |
-| Point-read p99 under 1 ms | 1 ms | 92 to 168 us on read-mostly workloads; 1.4 ms on A (write-heavy) | met except workload A |
-| 1M-row range scan under 500 ms | 500 ms | 742 ms best of 3 (RocksDB 682 ms) | not met; see gaps |
+| YCSB A to F within 2x of RocksDB | every workload | every workload within 1.28x on medians (C is the largest gap, D is 0.89x), against a noise floor of 55% | met |
+| 500k writes/s single node | 500k | 228k at 1000 B values, 326k at 100 B (RocksDB: 285k and 476k) | not met; see gaps |
+| Point-read p99 under 1 ms | 1 ms | 15 to 51 us on read-mostly workloads; 93 us on A (write-heavy) | met |
+| 1M-row range scan under 500 ms | 500 ms | 438 ms best of 3 (RocksDB 470 ms) | met |
 | Raft replication (Mar to May item, pulled forward) | 3 and 5 nodes | 3-node TCP cluster, first write after a leader stop: median 120 ms over 10 runs; 2,500-seed fault-injection sweep with 0 safety or linearizability violations across 10,555 partitions and 8,983 crashes | implemented |
 | Tick-stream ingest (Dec to Feb item) | 1B tick rows, bytes per row and compression reported | 1B rows at 869k rows/s, 25.5 B/row on disk, 1.61x with LZ4 (one run; 100M rows: 2.73M rows/s median of 3) | done |
 | MVCC snapshots + SI transactions (Jun to Aug item, pulled forward) | zero anomalies at SI | snapshots, atomic batches, optimistic SI and serializable modes, 10 tests incl. write skew and phantoms | single shard implemented |
@@ -43,33 +43,33 @@ the machine's load average at the start of the run.
 
 <!-- ycsb-table:start -->
 Machine: Apple M4, 10 cores, 16 GiB RAM, macOS 27.2.1, rustc 1.100.1 (20ddd0171 2026-11-25).
-1,000,000 records x 1000 B values, 1,000,000 operations per workload, 8 client threads, `sync=false`, compression off, 64 MiB memtable, 256 MiB block cache, both engines. Median of 3 runs from a fresh load each; noise floor (largest RocksDB run-to-run throughput spread) **308.8%**.
+1,000,000 records x 1000 B values, 1,000,000 operations per workload, 8 client threads, `sync=false`, compression off, 64 MiB memtable, 256 MiB block cache, both engines. Median of 3 runs from a fresh load each; noise floor (largest RocksDB run-to-run throughput spread) **54.6%**.
 
 | Workload | Engine | Throughput (ops/s) | p50 (us) | p99 (us) | p99.9 (us) | Space amp | Write amp | vs RocksDB |
 |---|---|---|---|---|---|---|---|---|
-| A 50/50 read/update | lsm | 131k (±45%) | 10 | 1386 | 2001 | 1.25 | 4.11 | within noise (1.25x) |
-|  | rocksdb | 165k (±30%) | 10 | 833 | 1790 | 1.20 | 3.37 | reference |
-| B 95/5 read/update | lsm | 641k (±41%) | 2 | 168 | 576 | 1.08 | 4.02 | within noise (1.06x) |
-|  | rocksdb | 681k (±81%) | 3 | 150 | 380 | 1.07 | 3.80 | reference |
-| C read-only | lsm | 768k (±106%) | 4 | 148 | 261 | 1.03 | 4.23 | within noise (0.52x) |
-|  | rocksdb | 399k (±309%) | 4 | 169 | 1839 | 1.02 | 3.94 | reference |
-| D 95/5 read/insert (latest) | lsm | 1078k (±63%) | 2 | 92 | 350 | 1.03 | 4.02 | within noise (0.87x) |
-|  | rocksdb | 938k (±105%) | 3 | 90 | 216 | 1.02 | 3.80 | reference |
-| E 95/5 scan/insert | lsm | 87k (±52%) | 59 | 511 | 1697 | 1.03 | 4.02 | within noise (1.19x) |
-|  | rocksdb | 103k (±57%) | 59 | 284 | 667 | 1.02 | 3.80 | reference |
-| F 50/50 read/RMW | lsm | 91k (±74%) | 10 | 1613 | 2277 | 1.23 | 4.29 | within noise (1.80x) |
-|  | rocksdb | 164k (±26%) | 14 | 432 | 1711 | 1.20 | 3.37 | reference |
+| A 50/50 read/update | lsm | 253k (±62%) | 9 | 93 | 440 | 1.25 | 4.11 | within noise (1.23x) |
+|  | rocksdb | 311k (±15%) | 14 | 105 | 196 | 1.20 | 3.37 | reference |
+| B 95/5 read/update | lsm | 1752k (±19%) | 2 | 51 | 103 | 1.08 | 4.02 | within noise (1.00x) |
+|  | rocksdb | 1743k (±19%) | 2 | 29 | 111 | 1.07 | 3.80 | reference |
+| C read-only | lsm | 1700k (±23%) | 4 | 15 | 53 | 1.03 | 4.17 | within noise (1.28x) |
+|  | rocksdb | 2175k (±1%) | 3 | 11 | 29 | 1.02 | 3.94 | reference |
+| D 95/5 read/insert (latest) | lsm | 2029k (±5%) | 1 | 51 | 98 | 1.03 | 4.02 | within noise (0.89x) |
+|  | rocksdb | 1810k (±26%) | 2 | 47 | 108 | 1.02 | 3.80 | reference |
+| E 95/5 scan/insert | lsm | 154k (±20%) | 39 | 195 | 545 | 1.03 | 4.02 | within noise (1.01x) |
+|  | rocksdb | 155k (±10%) | 39 | 194 | 238 | 1.02 | 3.80 | reference |
+| F 50/50 read/RMW | lsm | 342k (±18%) | 9 | 108 | 407 | 1.25 | 4.16 | within noise (1.00x) |
+|  | rocksdb | 344k (±55%) | 14 | 108 | 184 | 1.20 | 3.37 | reference |
 
 Roadmap target checks (same machine, same build):
 
 | Check | Engine | Result | | |
 |---|---|---|---|---|
-| Load 1,000,000 x 1000 B, 8 threads | lsm | 112k writes/s | p99 147 us | write amp 3.40 |
-| Load 1,000,000 x 100 B, 8 threads | lsm | 238k writes/s | p99 109 us | write amp 2.08 |
-| Full scan of 1,000,000 rows | lsm | 742 ms best of 3 | 880 ms median | |
-| Load 1,000,000 x 1000 B, 8 threads | rocksdb | 128k writes/s | p99 187 us | write amp 3.26 |
-| Load 1,000,000 x 100 B, 8 threads | rocksdb | 195k writes/s | p99 144 us | write amp 2.00 |
-| Full scan of 1,000,000 rows | rocksdb | 682 ms best of 3 | 765 ms median | |
+| Load 1,000,000 x 1000 B, 8 threads | lsm | 228k writes/s | p99 88 us | write amp 3.40 |
+| Load 1,000,000 x 100 B, 8 threads | lsm | 326k writes/s | p99 84 us | write amp 2.08 |
+| Full scan of 1,000,000 rows | lsm | 438 ms best of 3 | 442 ms median | |
+| Load 1,000,000 x 1000 B, 8 threads | rocksdb | 285k writes/s | p99 91 us | write amp 3.27 |
+| Load 1,000,000 x 100 B, 8 threads | rocksdb | 476k writes/s | p99 33 us | write amp 2.00 |
+| Full scan of 1,000,000 rows | rocksdb | 470 ms best of 3 | 479 ms median | |
 <!-- ycsb-table:end -->
 
 ### Reading the table
@@ -85,40 +85,50 @@ Roadmap target checks (same machine, same build):
 - "Within noise" means the gap is smaller than the noise floor, the
   largest run-to-run throughput spread RocksDB itself showed.
 
-### The noise floor, and why it is 309%
+### The noise floor, and why it is 55%
 
-The pass above ran on a shared laptop with four other sessions building
-and benchmarking at the same time; the 1-minute load average recorded
-with each run was between 4.9 and 18.9 on 10 cores. RocksDB's read-only workload C varied by
-309% across its three runs, so that is the floor, and with a floor that
-high every cell lands "within noise". The comparison is honest but not
-sharp: it shows no workload where this engine is off by more than the
-machine's own variation, and it cannot show a 1.5x gap either way. A
-rerun on a quiet machine (load under 2) is queued. An earlier pass is kept
-in `results/2026-12-02-loaded-machine/`. Its records show a 1-minute load
-of 6.7 to 17.5, the same band as the pass above, but a 15-minute load of
+The pass above ran on Dec 3 in a benchmark slot, with the other
+sessions on this laptop holding off builds and benchmarks (1-minute load
+average 2.6 just before it started, `results/2026-12-03/box-before.txt`).
+The load average recorded at the start of each run was 5.3 to 7.5, most
+of it the benchmark's own client and compaction threads. RocksDB's F
+varied by 55% across its three runs, so that is the floor. Every median
+gap is below it: the table cannot rank the two engines on any workload,
+and it shows no gap larger than 1.28x either way.
+
+The previous pass (`results/2026-12-02/`) ran while four other sessions
+were building and benchmarking: the 1-minute load average at each run was
+between 4.9 and 18.9 on 10 cores, RocksDB's read-only workload C varied by
+309% across its three runs, and both engines were slower on every
+workload than in the pass above. An earlier pass is kept in
+`results/2026-12-02-loaded-machine/`. Its records show a 1-minute load
+of 6.7 to 17.5, the same band as the Dec 2 pass, but a 15-minute load of
 19 to 40 against 13 to 18: the machine had been far busier in the minutes
-before each run. It is kept as a second sample of a noisy machine, not
-as a better or worse result.
+before each run. Both are kept as samples of a noisy machine.
 
 ### Where the gaps are, on the medians
 
-- **Write amplification 4.0 to 4.3 versus RocksDB's 3.4 to 3.9.** L0 to L1
+- **Write amplification 4.0 to 4.2 versus RocksDB's 3.4 to 3.9.** L0 to L1
   compaction here rewrites the whole of L1 for every L0 pick because L0
   files span the full key range and the picker takes every overlapping
   L1 file; RocksDB subdivides. A single compaction thread also lets L0
-  back up under write-heavy A and F, which is where the p99 gap sits.
+  back up under write-heavy A and F, which is where the p99.9 gap sits
+  (about twice RocksDB's on both).
   Fix: sub-range L0 picks and a second compaction thread.
 - **Scans allocate per step.** The merging iterator clones the current
   key and value out of the block at every advance; RocksDB returns slices
-  into pinned blocks. Fix: pinned block handles and an allocation-free
-  heap.
-- **Point reads are ahead** (C and D) because every table has a Bloom
-  filter at 10 bits per key and the whole index set sits in memory; the
-  page cache holds the 1 GB data set either way.
+  into pinned blocks. E is at parity and the full scan is ahead of
+  RocksDB's anyway, so this is headroom rather than a measured gap. Fix:
+  pinned block handles and an allocation-free heap.
+- **Point reads: D ahead, C behind.** D (reads skewed to recent
+  inserts) is 0.89x; read-only C is
+  1.28x behind on the median, with a run-to-run spread of 23% here
+  against RocksDB's 1%. Both engines keep a Bloom filter per table and
+  the 1 GB data set fits in the page cache, so the C gap is CPU per
+  lookup; it has not been profiled yet.
 - **Load is bounded by the WAL syscall.** Profiling showed `write(2)` as
   the largest share of single-writer time; group commit (one write per batch of
-  concurrent writers; 3.8 and 4.0 writes per syscall in the 8-thread load
+  concurrent writers; 3.9 and 4.1 writes per syscall in the 8-thread load
   records at 1000 B and 100 B values, `records / group_commits`) is in,
   client write batches are not.
 

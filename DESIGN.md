@@ -161,9 +161,9 @@ put(key, val)
 condition variable; the first in the queue becomes leader, waits for the
 previous group's leader to release the WAL, then takes everyone queued so
 far and commits them with one `write(2)` and one pass of memtable inserts.
-A profile of the single-writer path showed the WAL syscall at 59% of the
-time (about 5 us per 1 KiB append on APFS), so sharing it is where the
-multi-threaded write throughput comes from. Mean group size is reported as
+A profile of the single-writer path showed the WAL syscall as the largest
+share of the time (the profile itself was not kept), so sharing it is
+where the multi-threaded write throughput comes from. Mean group size is reported as
 `writes / group_commits` in the engine stats.
 
 **Memtable** is a skiplist (max height 12, p = 1/4) with arena allocation.
@@ -311,7 +311,9 @@ number is never typed by hand.
 **Targets this quarter (from the roadmap):** 500k writes/s single node;
 point-read p99 under 1 ms; 1M-row range scan under 500 ms; YCSB A to F
 within 2x of RocksDB; 1B tick rows ingested with bytes/row and compression
-ratio reported.
+ratio reported. Where each stands, measured, is the README's status table
+(Dec 3: YCSB, point-read p99, the scan and the 1B tick rows met; write
+throughput not met).
 
 ## 10. Risks
 

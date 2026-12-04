@@ -1,5 +1,5 @@
 {
- "generated_block_source": "results/2026-12-02/ycsb.jsonl",
+ "generated_block_source": "results/2026-12-03/ycsb.jsonl",
  "_doc": "Every README number outside the generated block and code must sit in one of these passages. Each check is either expr (evaluated by scripts/check_readme_numbers.py against committed files; result must equal value) or why (not a measurement).",
  "claims": [
   {
@@ -34,53 +34,11 @@
    ]
   },
   {
-   "text": "but that floor is 309%; F is 1.80x on medians",
-   "checks": [
-    {
-     "value": "309",
-     "expr": "f(noise(jsonl('results/2026-12-02/ycsb.jsonl')) * 100, '.0f')"
-    },
-    {
-     "value": "1.80",
-     "expr": "f(cellmed(jsonl('results/2026-12-02/ycsb.jsonl'), 'rocksdb', 'f', 'run.ops_per_sec') / cellmed(jsonl('results/2026-12-02/ycsb.jsonl'), 'lsm', 'f', 'run.ops_per_sec'), '.2f')"
-    }
-   ]
-  },
-  {
    "text": "| 500k writes/s single node | 500k |",
    "checks": [
     {
      "value": "500",
      "why": "roadmap target, not a measurement"
-    }
-   ]
-  },
-  {
-   "text": "112k at 1000 B values, 238k at 100 B (RocksDB: 128k and 195k)",
-   "checks": [
-    {
-     "value": "112",
-     "expr": "k(sel(jsonl('results/2026-12-02/ycsb.jsonl'), engine='lsm', workload='load', value_size=1000)[0]['load']['ops_per_sec'])[:-1]"
-    },
-    {
-     "value": "1000",
-     "expr": "str(sel(jsonl('results/2026-12-02/ycsb.jsonl'), engine='lsm', workload='load')[0]['value_size'])"
-    },
-    {
-     "value": "238",
-     "expr": "k(sel(jsonl('results/2026-12-02/ycsb.jsonl'), engine='lsm', workload='load', value_size=100)[0]['load']['ops_per_sec'])[:-1]"
-    },
-    {
-     "value": "100 B",
-     "expr": "str(sel(jsonl('results/2026-12-02/ycsb.jsonl'), engine='lsm', workload='load')[1]['value_size']) + ' B'"
-    },
-    {
-     "value": "128",
-     "expr": "k(sel(jsonl('results/2026-12-02/ycsb.jsonl'), engine='rocksdb', workload='load', value_size=1000)[0]['load']['ops_per_sec'])[:-1]"
-    },
-    {
-     "value": "195",
-     "expr": "k(sel(jsonl('results/2026-12-02/ycsb.jsonl'), engine='rocksdb', workload='load', value_size=100)[0]['load']['ops_per_sec'])[:-1]"
     }
    ]
   },
@@ -98,23 +56,6 @@
    ]
   },
   {
-   "text": "92 to 168 us on read-mostly workloads; 1.4 ms on A (write-heavy)",
-   "checks": [
-    {
-     "value": "92",
-     "expr": "f(min(cellmed(jsonl('results/2026-12-02/ycsb.jsonl'), 'lsm', w, 'run.latency.p99_us') for w in 'bcd'), '.0f')"
-    },
-    {
-     "value": "168",
-     "expr": "f(max(cellmed(jsonl('results/2026-12-02/ycsb.jsonl'), 'lsm', w, 'run.latency.p99_us') for w in 'bcd'), '.0f')"
-    },
-    {
-     "value": "1.4",
-     "expr": "f(cellmed(jsonl('results/2026-12-02/ycsb.jsonl'), 'lsm', 'a', 'run.latency.p99_us') / 1000, '.1f')"
-    }
-   ]
-  },
-  {
    "text": "| 1M-row range scan under 500 ms | 500 ms |",
    "checks": [
     {
@@ -124,23 +65,6 @@
     {
      "value": "500",
      "why": "roadmap target, not a measurement"
-    }
-   ]
-  },
-  {
-   "text": "742 ms best of 3 (RocksDB 682 ms)",
-   "checks": [
-    {
-     "value": "742",
-     "expr": "f(min(sel(jsonl('results/2026-12-02/ycsb.jsonl'), engine='lsm', workload='scan1m')[0]['scan']['secs']) * 1000, '.0f')"
-    },
-    {
-     "value": "3",
-     "expr": "str(len(sel(jsonl('results/2026-12-02/ycsb.jsonl'), engine='lsm', workload='scan1m')[0]['scan']['secs']))"
-    },
-    {
-     "value": "682",
-     "expr": "f(min(sel(jsonl('results/2026-12-02/ycsb.jsonl'), engine='rocksdb', workload='scan1m')[0]['scan']['secs']) * 1000, '.0f')"
     }
    ]
   },
@@ -252,105 +176,7 @@
    "checks": [
     {
      "value": "20",
-     "expr": "str(jsonl('results/2026-12-02/ycsb.jsonl')[0]['key_size'])"
-    }
-   ]
-  },
-  {
-   "text": "### The noise floor, and why it is 309%",
-   "checks": [
-    {
-     "value": "309",
-     "expr": "f(noise(jsonl('results/2026-12-02/ycsb.jsonl')) * 100, '.0f')"
-    }
-   ]
-  },
-  {
-   "text": "the 1-minute load average recorded with each run was between 4.9 and 18.9 on 10 cores. RocksDB's read-only workload C varied by 309% across its three runs",
-   "checks": [
-    {
-     "value": "1-minute",
-     "why": "which load average"
-    },
-    {
-     "value": "4.9",
-     "expr": "f(min(loadavg(jsonl('results/2026-12-02/ycsb.jsonl'), 0)), '.1f')"
-    },
-    {
-     "value": "18.9",
-     "expr": "f(max(loadavg(jsonl('results/2026-12-02/ycsb.jsonl'), 0)), '.1f')"
-    },
-    {
-     "value": "10",
-     "expr": "jsonl('results/2026-12-02/ycsb.jsonl')[0]['machine']['ncpu']"
-    },
-    {
-     "value": "309",
-     "expr": "f(spread(cell(jsonl('results/2026-12-02/ycsb.jsonl'), 'rocksdb', 'c', 'run.ops_per_sec')) * 100, '.0f')"
-    }
-   ]
-  },
-  {
-   "text": "it cannot show a 1.5x gap either way. A rerun on a quiet machine (load under 2) is queued.",
-   "checks": [
-    {
-     "value": "1.5",
-     "why": "an example gap size, not a measurement"
-    },
-    {
-     "value": "2",
-     "why": "the quiet-machine threshold for the rerun"
-    }
-   ]
-  },
-  {
-   "text": "Its records show a 1-minute load of 6.7 to 17.5, the same band as the pass above, but a 15-minute load of 19 to 40 against 13 to 18:",
-   "checks": [
-    {
-     "value": "1-minute",
-     "why": "which load average"
-    },
-    {
-     "value": "15-minute",
-     "why": "which load average"
-    },
-    {
-     "value": "6.7",
-     "expr": "f(min(loadavg(jsonl('results/2026-12-02-loaded-machine/ycsb.jsonl'), 0)), '.1f')"
-    },
-    {
-     "value": "17.5",
-     "expr": "f(max(loadavg(jsonl('results/2026-12-02-loaded-machine/ycsb.jsonl'), 0)), '.1f')"
-    },
-    {
-     "value": "19 to 40",
-     "expr": "f(min(loadavg(jsonl('results/2026-12-02-loaded-machine/ycsb.jsonl'), 2)), '.0f') + ' to ' + f(max(loadavg(jsonl('results/2026-12-02-loaded-machine/ycsb.jsonl'), 2)), '.0f')"
-    },
-    {
-     "value": "13 to 18",
-     "expr": "f(min(loadavg(jsonl('results/2026-12-02/ycsb.jsonl'), 2)), '.0f') + ' to ' + f(max(loadavg(jsonl('results/2026-12-02/ycsb.jsonl'), 2)), '.0f')"
-    }
-   ]
-  },
-  {
-   "text": "**Write amplification 4.0 to 4.3 versus RocksDB's 3.4 to 3.9.**",
-   "checks": [
-    {
-     "value": "4.0 to 4.3",
-     "expr": "f(min(cellmed(jsonl('results/2026-12-02/ycsb.jsonl'), 'lsm', w, 'run.write_amplification') for w in 'abcdef'), '.1f') + ' to ' + f(max(cellmed(jsonl('results/2026-12-02/ycsb.jsonl'), 'lsm', w, 'run.write_amplification') for w in 'abcdef'), '.1f')"
-    },
-    {
-     "value": "3.4 to 3.9",
-     "expr": "f(min(cellmed(jsonl('results/2026-12-02/ycsb.jsonl'), 'rocksdb', w, 'run.write_amplification') for w in 'abcdef'), '.1f') + ' to ' + f(max(cellmed(jsonl('results/2026-12-02/ycsb.jsonl'), 'rocksdb', w, 'run.write_amplification') for w in 'abcdef'), '.1f')"
-    }
-   ]
-  },
-  {
-   "text": "filter at 10 bits per key",
-   "checks": [
-    {
-     "value": "10",
-     "expr": "grep('src/db.rs', r'bloom_bits_per_key: (\\d+),')"
+     "expr": "str(jsonl('results/2026-12-03/ycsb.jsonl')[0]['key_size'])"
     }
    ]
   },
@@ -359,28 +185,7 @@
    "checks": [
     {
      "value": "1",
-     "expr": "f(sel(jsonl('results/2026-12-02/ycsb.jsonl'), workload='a')[0]['run']['logical_live_bytes'] / 1e9, '.0f')"
-    }
-   ]
-  },
-  {
-   "text": "3.8 and 4.0 writes per syscall in the 8-thread load records at 1000 B and 100 B values,",
-   "checks": [
-    {
-     "value": "3.8",
-     "expr": "f(sel(jsonl('results/2026-12-02/ycsb.jsonl'), engine='lsm', workload='load', value_size=1000)[0]['records'] / sel(jsonl('results/2026-12-02/ycsb.jsonl'), engine='lsm', workload='load', value_size=1000)[0]['engine_stats']['group_commits'], '.1f')"
-    },
-    {
-     "value": "4.0",
-     "expr": "f(sel(jsonl('results/2026-12-02/ycsb.jsonl'), engine='lsm', workload='load', value_size=100)[0]['records'] / sel(jsonl('results/2026-12-02/ycsb.jsonl'), engine='lsm', workload='load', value_size=100)[0]['engine_stats']['group_commits'], '.1f')"
-    },
-    {
-     "value": "8",
-     "expr": "str(sel(jsonl('results/2026-12-02/ycsb.jsonl'), engine='lsm', workload='load')[0]['threads'])"
-    },
-    {
-     "value": "1000 B and 100 B",
-     "expr": "' B and '.join(str(r['value_size']) for r in sel(jsonl('results/2026-12-02/ycsb.jsonl'), engine='lsm', workload='load')) + ' B'"
+     "expr": "f(sel(jsonl('results/2026-12-03/ycsb.jsonl'), workload='a')[0]['run']['logical_live_bytes'] / 1e9, '.0f')"
     }
    ]
   },
@@ -838,6 +643,273 @@
     {
      "value": "3",
      "expr": "str(len(ticks(100000000, 'rows')))"
+    }
+   ]
+  },
+  {
+   "text": "every workload within 1.28x on medians (C is the largest gap, D is 0.89x), against a noise floor of 55%",
+   "checks": [
+    {
+     "value": "1.28",
+     "expr": "f(max(cellmed(jsonl('results/2026-12-03/ycsb.jsonl'), 'rocksdb', w, 'run.ops_per_sec') / cellmed(jsonl('results/2026-12-03/ycsb.jsonl'), 'lsm', w, 'run.ops_per_sec') for w in 'abcdef'), '.2f')"
+    },
+    {
+     "value": "1.28",
+     "expr": "f(cellmed(jsonl('results/2026-12-03/ycsb.jsonl'), 'rocksdb', 'c', 'run.ops_per_sec') / cellmed(jsonl('results/2026-12-03/ycsb.jsonl'), 'lsm', 'c', 'run.ops_per_sec'), '.2f')"
+    },
+    {
+     "value": "0.89",
+     "expr": "f(cellmed(jsonl('results/2026-12-03/ycsb.jsonl'), 'rocksdb', 'd', 'run.ops_per_sec') / cellmed(jsonl('results/2026-12-03/ycsb.jsonl'), 'lsm', 'd', 'run.ops_per_sec'), '.2f')"
+    },
+    {
+     "value": "55",
+     "expr": "f(noise(jsonl('results/2026-12-03/ycsb.jsonl')) * 100, '.0f')"
+    }
+   ]
+  },
+  {
+   "text": "228k at 1000 B values, 326k at 100 B (RocksDB: 285k and 476k)",
+   "checks": [
+    {
+     "value": "228",
+     "expr": "k(sel(jsonl('results/2026-12-03/ycsb.jsonl'), engine='lsm', workload='load', value_size=1000)[0]['load']['ops_per_sec'])[:-1]"
+    },
+    {
+     "value": "1000",
+     "expr": "str(sel(jsonl('results/2026-12-03/ycsb.jsonl'), engine='lsm', workload='load')[0]['value_size'])"
+    },
+    {
+     "value": "326",
+     "expr": "k(sel(jsonl('results/2026-12-03/ycsb.jsonl'), engine='lsm', workload='load', value_size=100)[0]['load']['ops_per_sec'])[:-1]"
+    },
+    {
+     "value": "100 B",
+     "expr": "str(sel(jsonl('results/2026-12-03/ycsb.jsonl'), engine='lsm', workload='load')[1]['value_size']) + ' B'"
+    },
+    {
+     "value": "285",
+     "expr": "k(sel(jsonl('results/2026-12-03/ycsb.jsonl'), engine='rocksdb', workload='load', value_size=1000)[0]['load']['ops_per_sec'])[:-1]"
+    },
+    {
+     "value": "476",
+     "expr": "k(sel(jsonl('results/2026-12-03/ycsb.jsonl'), engine='rocksdb', workload='load', value_size=100)[0]['load']['ops_per_sec'])[:-1]"
+    }
+   ]
+  },
+  {
+   "text": "15 to 51 us on read-mostly workloads; 93 us on A (write-heavy)",
+   "checks": [
+    {
+     "value": "15",
+     "expr": "f(min(cellmed(jsonl('results/2026-12-03/ycsb.jsonl'), 'lsm', w, 'run.latency.p99_us') for w in 'bcd'), '.0f')"
+    },
+    {
+     "value": "51",
+     "expr": "f(max(cellmed(jsonl('results/2026-12-03/ycsb.jsonl'), 'lsm', w, 'run.latency.p99_us') for w in 'bcd'), '.0f')"
+    },
+    {
+     "value": "93",
+     "expr": "f(cellmed(jsonl('results/2026-12-03/ycsb.jsonl'), 'lsm', 'a', 'run.latency.p99_us'), '.0f')"
+    }
+   ]
+  },
+  {
+   "text": "438 ms best of 3 (RocksDB 470 ms)",
+   "checks": [
+    {
+     "value": "438",
+     "expr": "f(min(sel(jsonl('results/2026-12-03/ycsb.jsonl'), engine='lsm', workload='scan1m')[0]['scan']['secs']) * 1000, '.0f')"
+    },
+    {
+     "value": "3",
+     "expr": "str(len(sel(jsonl('results/2026-12-03/ycsb.jsonl'), engine='lsm', workload='scan1m')[0]['scan']['secs']))"
+    },
+    {
+     "value": "470",
+     "expr": "f(min(sel(jsonl('results/2026-12-03/ycsb.jsonl'), engine='rocksdb', workload='scan1m')[0]['scan']['secs']) * 1000, '.0f')"
+    }
+   ]
+  },
+  {
+   "text": "### The noise floor, and why it is 55%",
+   "checks": [
+    {
+     "value": "55",
+     "expr": "f(noise(jsonl('results/2026-12-03/ycsb.jsonl')) * 100, '.0f')"
+    }
+   ]
+  },
+  {
+   "text": "The pass above ran on Dec 3 in a benchmark slot, with the other sessions on this laptop holding off builds and benchmarks (1-minute load average 2.6 just before it started,",
+   "checks": [
+    {
+     "value": "3",
+     "why": "date of the pass (the results directory name)"
+    },
+    {
+     "value": "1-minute",
+     "why": "which load average"
+    },
+    {
+     "value": "2.6",
+     "expr": "f(float(grep('results/2026-12-03/box-before.txt', r'load averages: ([\\d.]+)')), '.1f')"
+    }
+   ]
+  },
+  {
+   "text": "The load average recorded at the start of each run was 5.3 to 7.5, most of it the benchmark's own client and compaction threads. RocksDB's F varied by 55% across its three runs, so that is the floor.",
+   "checks": [
+    {
+     "value": "5.3",
+     "expr": "f(min(loadavg(jsonl('results/2026-12-03/ycsb.jsonl'), 0)), '.1f')"
+    },
+    {
+     "value": "7.5",
+     "expr": "f(max(loadavg(jsonl('results/2026-12-03/ycsb.jsonl'), 0)), '.1f')"
+    },
+    {
+     "value": "55",
+     "expr": "f(spread(cell(jsonl('results/2026-12-03/ycsb.jsonl'), 'rocksdb', 'f', 'run.ops_per_sec')) * 100, '.0f')"
+    }
+   ]
+  },
+  {
+   "text": "and it shows no gap larger than 1.28x either way.",
+   "checks": [
+    {
+     "value": "1.28",
+     "expr": "f(max(max(cellmed(jsonl('results/2026-12-03/ycsb.jsonl'), 'rocksdb', w, 'run.ops_per_sec') / cellmed(jsonl('results/2026-12-03/ycsb.jsonl'), 'lsm', w, 'run.ops_per_sec'), 1 / (cellmed(jsonl('results/2026-12-03/ycsb.jsonl'), 'rocksdb', w, 'run.ops_per_sec') / cellmed(jsonl('results/2026-12-03/ycsb.jsonl'), 'lsm', w, 'run.ops_per_sec'))) for w in 'abcdef'), '.2f')"
+    }
+   ]
+  },
+  {
+   "text": "the 1-minute load average at each run was between 4.9 and 18.9 on 10 cores, RocksDB's read-only workload C varied by 309% across its three runs",
+   "checks": [
+    {
+     "value": "1-minute",
+     "why": "which load average"
+    },
+    {
+     "value": "4.9",
+     "expr": "f(min(loadavg(jsonl('results/2026-12-02/ycsb.jsonl'), 0)), '.1f')"
+    },
+    {
+     "value": "18.9",
+     "expr": "f(max(loadavg(jsonl('results/2026-12-02/ycsb.jsonl'), 0)), '.1f')"
+    },
+    {
+     "value": "10",
+     "expr": "jsonl('results/2026-12-02/ycsb.jsonl')[0]['machine']['ncpu']"
+    },
+    {
+     "value": "309",
+     "expr": "f(spread(cell(jsonl('results/2026-12-02/ycsb.jsonl'), 'rocksdb', 'c', 'run.ops_per_sec')) * 100, '.0f')"
+    }
+   ]
+  },
+  {
+   "text": "Its records show a 1-minute load of 6.7 to 17.5, the same band as the Dec 2 pass, but a 15-minute load of 19 to 40 against 13 to 18:",
+   "checks": [
+    {
+     "value": "1-minute",
+     "why": "which load average"
+    },
+    {
+     "value": "15-minute",
+     "why": "which load average"
+    },
+    {
+     "value": "2",
+     "why": "date of the pass (the results directory name)"
+    },
+    {
+     "value": "6.7",
+     "expr": "f(min(loadavg(jsonl('results/2026-12-02-loaded-machine/ycsb.jsonl'), 0)), '.1f')"
+    },
+    {
+     "value": "17.5",
+     "expr": "f(max(loadavg(jsonl('results/2026-12-02-loaded-machine/ycsb.jsonl'), 0)), '.1f')"
+    },
+    {
+     "value": "19 to 40",
+     "expr": "f(min(loadavg(jsonl('results/2026-12-02-loaded-machine/ycsb.jsonl'), 2)), '.0f') + ' to ' + f(max(loadavg(jsonl('results/2026-12-02-loaded-machine/ycsb.jsonl'), 2)), '.0f')"
+    },
+    {
+     "value": "13 to 18",
+     "expr": "f(min(loadavg(jsonl('results/2026-12-02/ycsb.jsonl'), 2)), '.0f') + ' to ' + f(max(loadavg(jsonl('results/2026-12-02/ycsb.jsonl'), 2)), '.0f')"
+    }
+   ]
+  },
+  {
+   "text": "**Write amplification 4.0 to 4.2 versus RocksDB's 3.4 to 3.9.**",
+   "checks": [
+    {
+     "value": "4.0 to 4.2",
+     "expr": "f(min(cellmed(jsonl('results/2026-12-03/ycsb.jsonl'), 'lsm', w, 'run.write_amplification') for w in 'abcdef'), '.1f') + ' to ' + f(max(cellmed(jsonl('results/2026-12-03/ycsb.jsonl'), 'lsm', w, 'run.write_amplification') for w in 'abcdef'), '.1f')"
+    },
+    {
+     "value": "3.4 to 3.9",
+     "expr": "f(min(cellmed(jsonl('results/2026-12-03/ycsb.jsonl'), 'rocksdb', w, 'run.write_amplification') for w in 'abcdef'), '.1f') + ' to ' + f(max(cellmed(jsonl('results/2026-12-03/ycsb.jsonl'), 'rocksdb', w, 'run.write_amplification') for w in 'abcdef'), '.1f')"
+    }
+   ]
+  },
+  {
+   "text": "which is where the p99.9 gap sits (about twice RocksDB's on both).",
+   "checks": [
+    {
+     "value": "99.9",
+     "why": "names the percentile; the values are in the generated table"
+    }
+   ]
+  },
+  {
+   "text": "D (reads skewed to recent inserts) is 0.89x; read-only C is 1.28x behind on the median, with a run-to-run spread of 23% here against RocksDB's 1%.",
+   "checks": [
+    {
+     "value": "0.89",
+     "expr": "f(cellmed(jsonl('results/2026-12-03/ycsb.jsonl'), 'rocksdb', 'd', 'run.ops_per_sec') / cellmed(jsonl('results/2026-12-03/ycsb.jsonl'), 'lsm', 'd', 'run.ops_per_sec'), '.2f')"
+    },
+    {
+     "value": "1.28",
+     "expr": "f(cellmed(jsonl('results/2026-12-03/ycsb.jsonl'), 'rocksdb', 'c', 'run.ops_per_sec') / cellmed(jsonl('results/2026-12-03/ycsb.jsonl'), 'lsm', 'c', 'run.ops_per_sec'), '.2f')"
+    },
+    {
+     "value": "23",
+     "expr": "f(spread(cell(jsonl('results/2026-12-03/ycsb.jsonl'), 'lsm', 'c', 'run.ops_per_sec')) * 100, '.0f')"
+    },
+    {
+     "value": "1",
+     "expr": "f(spread(cell(jsonl('results/2026-12-03/ycsb.jsonl'), 'rocksdb', 'c', 'run.ops_per_sec')) * 100, '.0f')"
+    }
+   ]
+  },
+  {
+   "text": "the 1 GB data set fits in the page cache",
+   "checks": [
+    {
+     "value": "1",
+     "expr": "f(sel(jsonl('results/2026-12-03/ycsb.jsonl'), workload='a')[0]['run']['logical_live_bytes'] / 1e9, '.0f')"
+    }
+   ]
+  },
+  {
+   "text": "3.9 and 4.1 writes per syscall in the 8-thread load records at 1000 B and 100 B values,",
+   "checks": [
+    {
+     "value": "3.9",
+     "expr": "f(sel(jsonl('results/2026-12-03/ycsb.jsonl'), engine='lsm', workload='load', value_size=1000)[0]['records'] / sel(jsonl('results/2026-12-03/ycsb.jsonl'), engine='lsm', workload='load', value_size=1000)[0]['engine_stats']['group_commits'], '.1f')"
+    },
+    {
+     "value": "4.1",
+     "expr": "f(sel(jsonl('results/2026-12-03/ycsb.jsonl'), engine='lsm', workload='load', value_size=100)[0]['records'] / sel(jsonl('results/2026-12-03/ycsb.jsonl'), engine='lsm', workload='load', value_size=100)[0]['engine_stats']['group_commits'], '.1f')"
+    },
+    {
+     "value": "8",
+     "expr": "str(sel(jsonl('results/2026-12-03/ycsb.jsonl'), engine='lsm', workload='load')[0]['threads'])"
+    },
+    {
+     "value": "1000 B and 100 B",
+     "expr": "' B and '.join(str(r['value_size']) for r in sel(jsonl('results/2026-12-03/ycsb.jsonl'), engine='lsm', workload='load')) + ' B'"
     }
    ]
   }
