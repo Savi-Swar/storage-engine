@@ -101,7 +101,18 @@ fn join_split_by_size_rebalance_and_restart() {
             want.insert(0, 0);
         }
         cl.wait_shards(m.from, &want);
-        let st = admin.status(4, m.shard).unwrap();
+        // Node 4 is a follower: it learns that the removal of the old
+        // replica committed on the next heartbeat or append, so poll its
+        // view with a deadline rather than read it once.
+        let deadline = Instant::now() + Duration::from_secs(10);
+        let st = loop {
+            let st = admin.status(4, m.shard).unwrap();
+            if (st.voters.contains(&4) && !st.voters.contains(&m.from)) || Instant::now() > deadline
+            {
+                break st;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        };
         assert!(
             st.voters.contains(&4) && !st.voters.contains(&m.from),
             "{st:?}"
@@ -317,7 +328,16 @@ fn merge_while_writing_loses_no_acknowledged_write() {
     let mut stale = client(&two_shard_map);
     check(&mut stale);
     assert_eq!(stale.map().shards.len(), 1);
-    let st = admin.status(1, 0).unwrap();
+    // Node 1 may be a follower of shard 0 that has not yet applied the
+    // merge's last entries: poll its view with a deadline.
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let st = loop {
+        let st = admin.status(1, 0).unwrap();
+        if (st.end.is_empty() && !st.merging && !st.frozen) || Instant::now() > deadline {
+            break st;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    };
     assert!(st.end.is_empty() && !st.merging && !st.frozen, "{st:?}");
 
     for id in 1..=3 {
