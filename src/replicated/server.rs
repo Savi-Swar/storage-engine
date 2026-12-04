@@ -778,6 +778,11 @@ impl Server {
         // A frozen shard serves nothing but the admin's export: once the
         // left neighbour starts serving the range, a read here could be
         // stale, and a write here would be lost.
+        //
+        // An export of a shard that is not frozen is refused in
+        // `serve_reads`, not here: this replica may be a follower that has
+        // not applied a Freeze the leader already acknowledged. Its read
+        // index covers that Freeze, so by serve time it knows.
         if let Some(into) = self.frozen {
             if matches!(
                 req.kind,
@@ -791,9 +796,6 @@ impl Server {
                 reject(ResponseBody::Frozen { into });
                 return;
             }
-        } else if matches!(req.kind, RequestKind::Export { .. }) {
-            reject(ResponseBody::Error("export needs a frozen shard".into()));
-            return;
         }
         // While absorbing a neighbour, its range is not ready yet.
         if let Some((old_end, _)) = &self.merging {
@@ -1654,6 +1656,11 @@ impl Server {
                     ResponseBody::Frozen {
                         into: self.frozen.unwrap_or_default(),
                     }
+                }
+                // Checked after the read index applied, so a follower that
+                // lagged the Freeze at admission sees it now.
+                RequestKind::Export { .. } if self.frozen.is_none() => {
+                    ResponseBody::Error("export needs a frozen shard".into())
                 }
                 RequestKind::Get { key } => match self.db().get(key) {
                     Ok(v) => ResponseBody::Value(v),
