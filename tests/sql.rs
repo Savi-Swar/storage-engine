@@ -625,7 +625,7 @@ fn randomized_join_differential() {
         let (name, model) = if on_l { ("l", &mut ml) } else { ("r", &mut mr) };
         match rng.gen_range(0..8) {
             0..=2 => {
-                if !model.contains_key(&k) {
+                if let std::collections::btree_map::Entry::Vacant(slot) = model.entry(k) {
                     let x = (!rng.gen_bool(0.15)).then(|| rng.gen_range(0..6));
                     let y = (!rng.gen_bool(0.15)).then(|| rng.gen_range(0..6));
                     s.execute(&format!(
@@ -634,7 +634,7 @@ fn randomized_join_differential() {
                         sql_of(y)
                     ))
                     .unwrap();
-                    model.insert(k, (x, y));
+                    slot.insert((x, y));
                 }
             }
             3 => {
