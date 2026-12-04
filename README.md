@@ -29,7 +29,7 @@ replicated, sharded, transactional database. Full design in
 | Raft replication (Mar to May item, pulled forward) | 3 and 5 nodes | 3-node TCP cluster, first write after a leader stop: median 120 ms over 10 runs; 2,500-seed fault-injection sweep with 0 safety or linearizability violations across 10,555 partitions and 8,983 crashes | implemented |
 | Tick-stream ingest (Dec to Feb item) | 1B tick rows, bytes per row and compression reported | 1B rows at 869k rows/s, 25.5 B/row on disk, 1.61x with LZ4 (one run; 100M rows: 2.73M rows/s median of 3) | done |
 | MVCC snapshots + SI transactions (Jun to Aug item, pulled forward) | zero anomalies at SI | snapshots, atomic batches, optimistic SI and serializable modes, 10 tests incl. write skew and phantoms | single shard implemented |
-| Cross-shard transactions (Jun to Aug item) | zero anomalies at SI | two-phase commit over Raft groups (Percolator-style, timestamp oracle in the leftmost shard); concurrent transfers across two shards keep every snapshot total exact; readers finish transactions whose client died; Jepsen transaction mode on real processes: 0 anomalies in the first 8 minutes of fault injection, then the 50-hour campaign found one (run 47379305915, seed 591500001: a stale read and a lost update, final total 814 against 800, 592 audits flagged) | open anomaly: fix on its own branch, the 50-hour run restarts from zero |
+| Cross-shard transactions (Jun to Aug item) | zero anomalies at SI | two-phase commit over Raft groups (Percolator-style, timestamp oracle in the leftmost shard); concurrent transfers across two shards keep every snapshot total exact; readers finish transactions whose client died; Jepsen transaction mode on real processes: 0 anomalies in the first 8 minutes of fault injection, then the 50-hour campaign found one (run 47379305915, seed 591500001: a stale read; the final total was 814 against 800, 14 too high, consistent with a lost update; 592 audits flagged) | open anomaly: fix on its own branch, the 50-hour run restarts from zero |
 | SQL subset (Sep to Nov item, pulled forward) | DDL, DML, SELECT with WHERE/GROUP BY/ORDER BY/LIMIT/JOIN, indexes | all of it on the row path, every statement one MVCC transaction; 1,500-step randomized differential test vs an in-memory model | row path done; columnar path and performance not measured |
 | Range sharding (Mar to May item) | split and merge under load | online split through the shard's Raft log, no data copied; stale clients redirected; cross-shard scans; membership change over the wire; node join, replica moves and rebalance; split by size; merge under concurrent writes with 0 acknowledged writes lost | split, merge, rebalance done (3 to 4 nodes, functional); 10-node throughput target not measured |
 | Tick aggregates within 1.5x of DuckDB (Jun to Aug item) | 1.5x on the 1B-row set | 4 of 5 queries faster than DuckDB; q4 8.26x slower | not met (q4); see the Dec 4 slot |
@@ -201,7 +201,11 @@ record is kept in `results/backup/excluded/`. The other two: backup at 334
 and 297 MiB/s, restore at 323 and 338 MiB/s, writers paused for 114 and
 117 ms. Projected to 1 TiB, a backup takes 52 and 59 minutes, so the
 30-minute target is missed. Of these two only the last started inside
-the quiet gate (2.44); the other started at 3.06. Throughput fell run by run
+the quiet gate (2.44); the other started at 3.06. Dropping run 1 also drops
+the only run that met the target (594 MiB/s, 29 minutes projected). The
+rule used: a timed run that started above three times the quiet gate is
+dropped when quieter repeats exist; a comparison whose two sides ran in
+the same noisy window, as with DuckDB below, is kept with that caveat. Throughput fell run by run
 while each run wrote about 63 GB to the same SSD; sustained-write slowdown
 is the likely cause but was not measured on its own. A 1 TB run was not
 done: the laptop cannot hold the data and two copies.
@@ -486,8 +490,8 @@ The roadmap metric is 50 hours of this. The first campaign toward it
 (GitHub Actions run 47379305915, on main's code at `8dfca14`) ran 29 chunks,
 4.83 h of load with 10,916 faults, and one chunk found an anomaly. With
 seed 591500001 a transaction read a stale version of a balance whose newer
-write was inside its snapshot, a transfer was lost, and the final total was
-814 against 800; 592 audits flagged it. The chunk's record is
+write was inside its snapshot, and the final total was 814 against 800, 14
+too high, which is consistent with a lost update; 592 audits flagged it. The chunk's record is
 `results/evidence/jepsen-txn/1796404492.json` and the campaign's summary,
 chunk list and log are in `results/evidence/campaigns/txn/`. Two server
 defects that can hand a client an old timestamp were found and fixed on

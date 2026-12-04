@@ -1640,7 +1640,7 @@
    ]
   },
   {
-   "text": "readers finish transactions whose client died; Jepsen transaction mode on real processes: 0 anomalies in the first 8 minutes of fault injection, then the 50-hour campaign found one (run 47379305915, seed 591500001: a stale read and a lost update, final total 814 against 800, 592 audits flagged) | open anomaly: fix on its own branch, the 50-hour run restarts from zero |",
+   "text": "readers finish transactions whose client died; Jepsen transaction mode on real processes: 0 anomalies in the first 8 minutes of fault injection, then the 50-hour campaign found one (run 47379305915, seed 591500001: a stale read; the final total was 814 against 800, 14 too high, consistent with a lost update; 592 audits flagged) | open anomaly: fix on its own branch, the 50-hour run restarts from zero |",
    "checks": [
     {
      "value": "0",
@@ -1671,6 +1671,10 @@
      "expr": "str(load('results/evidence/jepsen-txn/1796404492.json')['txn']['expected_total'])"
     },
     {
+     "value": "14",
+     "expr": "str(load('results/evidence/jepsen-txn/1796404492.json')['txn']['final_total'] - load('results/evidence/jepsen-txn/1796404492.json')['txn']['expected_total'])"
+    },
+    {
      "value": "592",
      "expr": "str(sum(p.startswith('audit') for p in load('results/evidence/jepsen-txn/1796404492.json')['txn']['problems']))"
     },
@@ -1694,7 +1698,7 @@
    ]
   },
   {
-   "text": "ran 29 chunks, 4.83 h of load with 10,916 faults, and one chunk found an anomaly. With seed 591500001 a transaction read a stale version of a balance whose newer write was inside its snapshot, a transfer was lost, and the final total was 814 against 800; 592 audits flagged it.",
+   "text": "ran 29 chunks, 4.83 h of load with 10,916 faults, and one chunk found an anomaly. With seed 591500001 a transaction read a stale version of a balance whose newer write was inside its snapshot, and the final total was 814 against 800, 14 too high, which is consistent with a lost update; 592 audits flagged it.",
    "checks": [
     {
      "value": "29",
@@ -1719,6 +1723,10 @@
     {
      "value": "800",
      "expr": "str(load('results/evidence/jepsen-txn/1796404492.json')['txn']['expected_total'])"
+    },
+    {
+     "value": "14",
+     "expr": "str(load('results/evidence/jepsen-txn/1796404492.json')['txn']['final_total'] - load('results/evidence/jepsen-txn/1796404492.json')['txn']['expected_total'])"
     },
     {
      "value": "592",
@@ -1758,6 +1766,23 @@
     {
      "value": "3.26",
      "expr": "f(median([r['load']['write_amplification'] for r in jsonl('results/compaction/ycsb.jsonl') if r['workload'] == 'load' and r['engine'] == 'rocksdb']), '.2f')"
+    }
+   ]
+  },
+  {
+   "text": "Dropping run 1 also drops the only run that met the target (594 MiB/s, 29 minutes projected).",
+   "checks": [
+    {
+     "value": "1",
+     "why": "the run's name"
+    },
+    {
+     "value": "594",
+     "expr": "f(load('results/backup/excluded/1796402935.json')['backup_mib_s'], '.0f')"
+    },
+    {
+     "value": "29",
+     "expr": "f(load('results/backup/excluded/1796402935.json')['projected_1tib_minutes']['backup'], '.0f')"
     }
    ]
   }

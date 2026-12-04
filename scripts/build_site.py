@@ -101,6 +101,7 @@ def status(kind: str) -> str:
         "miss": "missed",
         "pending": "not done yet",
         "partial": "partly met",
+        "notmeasured": "not measured",
         "notrun": "not run",
     }[kind]
     return f"<span class={'met' if kind == 'met' else 'miss' if kind == 'miss' else 'pending'}>{label}</span>"
@@ -446,8 +447,8 @@ def scorecard() -> tuple[str, list[str]]:
             t = found[0]["txn"]
             flagged = sum(x.startswith("audit") for x in t["problems"])
             what = (
-                f"; open anomaly in run {txn['run_id']}, seed {found[0]['params']['seed']}: a stale read and a lost update, "
-                f"final total {t['final_total']} against {t['expected_total']}, {flagged} audits flagged. "
+                f"; open anomaly in run {txn['run_id']}, seed {found[0]['params']['seed']}: a stale read; "
+                f"final total {t['final_total']} against {t['expected_total']}, consistent with a lost update; {flagged} audits flagged. "
                 "These hours ran on code with the bug and do not count; the 50 h restart from zero once the fix lands"
             )
         R.append(
@@ -498,7 +499,7 @@ def scorecard() -> tuple[str, list[str]]:
                 "setup failed: a learner added by the rebalance never caught up; node logs committed"
                 if failed
                 else "no committed run",
-                status("miss" if failed else "notrun"),
+                status("notmeasured" if failed else "notrun"),
             ]
         )
         if failed:
@@ -556,7 +557,15 @@ def scorecard() -> tuple[str, list[str]]:
         R.append(
             [
                 "Backup and restore of 1 TB under 30 minutes",
-                f"projected from {len(bk)} runs on {gib:.1f} GiB: backup median {med(m):.0f} min ({min(m):.0f} to {max(m):.0f}), restore median {med(rm):.0f} min"
+                (
+                    f"projected from {len(bk)} runs on {gib:.1f} GiB: backup median {med(m):.0f} min ({min(m):.0f} to {max(m):.0f}), restore median {med(rm):.0f} min"
+                    if len(bk) > 2
+                    else f"projected from {len(bk)} runs on {gib:.1f} GiB: backup "
+                    + " and ".join(f"{x:.0f}" for x in m)
+                    + " min, restore "
+                    + " and ".join(f"{x:.0f}" for x in rm)
+                    + " min"
+                )
                 + (f"; {len(files('results/backup/excluded/*.json'))} run excluded (started far above the quiet gate)" if files("results/backup/excluded/*.json") else ""),
                 status("met" if ok else "miss"),
             ]
