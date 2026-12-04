@@ -13,11 +13,13 @@
 //! for snapshot isolation (`lsm::si_check`) and a constant total.
 //!
 //! Writes `results/jepsen/<timestamp>.json` (machine, load average before
-//! and after, parameters, nemesis schedule, per-op statistics, verdict) and
-//! exits non-zero on a violation. Needs the `rkv` binary next to itself.
+//! and after, parameters, nemesis schedule, per-op statistics, verdict).
+//! Exits 1 on a violation, 2 on a final-state disagreement, 3 when
+//! inconclusive (including a checker that ran out of search budget, which is
+//! never reported as a violation). Needs the `rkv` binary next to itself.
 
 use clap::Parser;
-use lsm::linearizability::{check_kv, Event, Op};
+use lsm::linearizability::{check_kv, CheckError, Event, Op};
 use lsm::replicated::shard::shard_addr;
 use lsm::replicated::{Admin, Client, ShardMap, ShardedClient, TxnError};
 use lsm::si_check::{check_si, TxnRecord};
@@ -601,8 +603,20 @@ fn main() {
         "history_len": history.len(),
         "nemesis_schedule": *schedule,
         "final_state_mismatch": final_mismatch,
-        "linearizable": verdict.is_ok(),
-        "violation": verdict.as_ref().err(),
+        // null when the checker ran out of budget: unknown, not a violation.
+        "linearizable": match &verdict {
+            Ok(()) => Some(true),
+            Err(CheckError::NotLinearizable(_)) => Some(false),
+            Err(CheckError::Unknown(_)) => None,
+        },
+        "violation": match &verdict {
+            Err(CheckError::NotLinearizable(m)) => Some(m),
+            _ => None,
+        },
+        "checker_unknown": match &verdict {
+            Err(CheckError::Unknown(m)) => Some(m),
+            _ => None,
+        },
         "min_ops": min_ops,
         "ok_ops": ok_ops,
         "sanity_failures": sanity,
@@ -644,9 +658,17 @@ fn main() {
             eprintln!("LINEARIZABLE but final state differs: {final_mismatch:?}");
             std::process::exit(2);
         }
-        (Err(e), _) => {
+        (Err(e @ CheckError::NotLinearizable(_)), _) => {
             eprintln!("VIOLATION: {e}");
             std::process::exit(1);
+        }
+        (Err(CheckError::Unknown(_)), false) => {
+            eprintln!("final state differs: {final_mismatch:?}");
+            std::process::exit(2);
+        }
+        (Err(e @ CheckError::Unknown(_)), true) => {
+            eprintln!("INCONCLUSIVE: {e}");
+            std::process::exit(3);
         }
     }
 }

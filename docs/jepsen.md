@@ -64,8 +64,12 @@ is read from every node and the values must agree, and the full history
 goes through the linearizability checker. The report
 (`results/jepsen/<timestamp>.json`) records machine and load average
 before and after, parameters, the nemesis schedule with timestamps, op
-counts, and the verdict; the process exits 1 on a violation and 2 on a
-final-state disagreement. Clock skew is not injected at this layer yet (the
+counts, and the verdict; the process exits 1 on a violation, 2 on a
+final-state disagreement, and 3 when the run is inconclusive: too few
+operations, a nemesis that never fired, or a register whose check ran out of
+search budget (2 million states in one segment). The last is reported as
+`"linearizable": null` with the history in `checker_unknown`, never as a
+violation. Clock skew is not injected at this layer yet (the
 server's tick is wall-clock; the simulator covers skew).
 
 ### Transaction mode (`--txn`)

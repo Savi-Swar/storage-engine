@@ -223,6 +223,40 @@ class Summary(unittest.TestCase):
             [(r["job"], r["chunk"]) for r in s["chunk_rows"]], [(0, 0), (0, 1), (1, 0)]
         )
 
+    def test_an_undecided_check_is_unknown_not_an_anomaly(self):
+        with tempfile.TemporaryDirectory() as arts:
+            row = {"chunk": 0, "seed": 1, "duration_s": 600, "exit_code": 0}
+            undecided = {
+                "params": {"duration_s": 600},
+                "linearizable": None,
+                "violation": None,
+                "checker_unknown": "key 3: 40 events, 2000001 states searched",
+            }
+            violated = {
+                "params": {"duration_s": 600},
+                "linearizable": False,
+                "violation": "key 4: ...",
+            }
+            self.write(
+                arts,
+                "campaign-linear-job0-chunk0",
+                {"1.json": undecided, "chunk.json": {**row, "exit_code": 3}},
+            )
+            self.write(
+                arts,
+                "campaign-linear-job0-chunk1",
+                {"2.json": violated, "chunk.json": {**row, "chunk": 1, "exit_code": 1}},
+            )
+            self.write(arts, "campaign-linear-job0-state", {"left_s": "0"})
+            s = campaign_summary.summarize(arts, "linear", 1200, 1, {})
+        self.assertEqual(
+            s["unknown_chunks"], ["arts/campaign-linear-job0-chunk0/0/1.json"]
+        )
+        self.assertEqual(
+            s["anomalous_chunks"], ["arts/campaign-linear-job0-chunk1/1/2.json"]
+        )
+        self.assertEqual([f["chunk"] for f in s["failed_chunks"]], [1])
+
 
 if __name__ == "__main__":
     unittest.main()

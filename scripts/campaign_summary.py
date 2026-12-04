@@ -10,7 +10,11 @@ ARTS_DIR holds one directory per downloaded artifact:
 A job without a state artifact died before its last step (runner killed or
 timed out); it is listed under killed_jobs. Load that never ran is planned
 minus measured, so it is counted whether or not a job reported it.
-Exits non-zero if any chunk is anomalous or failed, or any job died.
+
+A chunk whose linearizability check ran out of search budget reports
+"linearizable": null and exits 3. It is listed under unknown_chunks, never
+under anomalous_chunks: it is not a violation, only undecided.
+Exits non-zero if any chunk is anomalous, failed or unknown, or any job died.
 """
 
 import glob
@@ -24,7 +28,7 @@ from pathlib import Path
 def is_bad(d: dict) -> bool:
     t = d.get("txn") or {}
     return bool(
-        (not d.get("linearizable", True))
+        d.get("linearizable", True) is False
         or d.get("violation") is not None
         or d.get("sanity_failures")
         or d.get("final_state_mismatch")
@@ -35,13 +39,18 @@ def is_bad(d: dict) -> bool:
 
 def summarize(arts: str, mode: str, planned: int, jobs: int, env: dict) -> dict:
     chunks, secs, faults, anomalies, failed, rows = 0, 0, 0, [], [], []
+    unknown = []
     peak: dict[str, int] = {}
     for cdir in sorted(glob.glob(os.path.join(arts, "campaign-*-chunk*"))):
         name = os.path.basename(cdir)
         idx = re.search(r"chunk(\d+)$", name).group(1)
+        undecided = False
         for f in sorted(glob.glob(os.path.join(cdir, "[0-9]*.json"))):
             d = json.loads(Path(f).read_text())
             chunks += 1
+            if "linearizable" in d and d["linearizable"] is None:
+                undecided = True
+                unknown.append(f"arts/{name}/{idx}/{os.path.basename(f)}")
             secs += d["params"]["duration_s"]
             faults += len(d.get("nemesis_schedule", []))
             if is_bad(d):
@@ -54,7 +63,9 @@ def summarize(arts: str, mode: str, planned: int, jobs: int, env: dict) -> dict:
             m = re.search(r"job(\d+)-chunk(\d+)$", name)
             r = {"job": int(m.group(1)), **r} if m else r
             rows.append(r)
-            if r["exit_code"] != 0:
+            if r["exit_code"] == 3 and undecided:
+                pass  # listed under unknown_chunks
+            elif r["exit_code"] != 0:
                 failed.append({"artifact": name, **r})
             for node, mb in (r.get("peak_rss_mb") or {}).items():
                 peak[node] = max(peak.get(node, 0), mb)
@@ -74,6 +85,7 @@ def summarize(arts: str, mode: str, planned: int, jobs: int, env: dict) -> dict:
         "nemesis_events": faults,
         "anomalous_chunks": anomalies,
         "failed_chunks": failed,
+        "unknown_chunks": unknown,
         "killed_jobs": killed,
         "unrun_seconds": max(planned - secs, 0),
         "peak_node_rss_mb": dict(sorted(peak.items())),
@@ -93,7 +105,12 @@ def main() -> None:
     Path("chunks.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
     Path("summary.json").write_text(json.dumps(s, indent=2) + "\n")
     print(json.dumps(s, indent=2))
-    if s["anomalous_chunks"] or s["failed_chunks"] or s["killed_jobs"]:
+    if (
+        s["anomalous_chunks"]
+        or s["failed_chunks"]
+        or s["unknown_chunks"]
+        or s["killed_jobs"]
+    ):
         raise SystemExit("campaign found problems")
 
 

@@ -28,9 +28,35 @@ pub struct Event {
     pub result: Option<u64>,
 }
 
-/// Distinct (linearized-set, value) states the search may visit per key
-/// before it gives up and reports the history instead of hanging.
+/// Distinct (linearized-set, value) states the search may visit per
+/// segment before it gives up with an `Unknown` verdict instead of hanging.
 const BUDGET: usize = 2_000_000;
+
+/// Why a history did not check.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum CheckError {
+    /// The search finished and no linearization exists: a real violation.
+    NotLinearizable(String),
+    /// The search ran out of budget before deciding. Nothing is known; this
+    /// must never be reported as a violation (a false anomaly in a long
+    /// campaign costs a day of chasing nothing).
+    Unknown(String),
+}
+
+impl CheckError {
+    pub fn is_violation(&self) -> bool {
+        matches!(self, CheckError::NotLinearizable(_))
+    }
+}
+
+impl std::fmt::Display for CheckError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            CheckError::NotLinearizable(m) => write!(f, "not linearizable; {m}"),
+            CheckError::Unknown(m) => write!(f, "unknown (search budget exhausted); {m}"),
+        }
+    }
+}
 
 /// Check one register's history. Returns `Ok(())` or a description of the
 /// stretch of history that cannot be linearized.
@@ -43,12 +69,17 @@ const BUDGET: usize = 2_000_000;
 /// state): a 600 s CI chunk with around 100k events per key ran a 16 GB
 /// runner out of memory. Segments stay small because a quiescent point
 /// comes whenever no operation on the key is in flight.
-pub fn check_register(events: &[Event], initial: u64) -> Result<(), String> {
-    check_register_in_segments(events, initial).map(|_| ())
+pub fn check_register(events: &[Event], initial: u64) -> Result<(), CheckError> {
+    check_register_in_segments(events, initial, BUDGET).map(|_| ())
 }
 
-/// `check_register`, returning how many segments the history was cut into.
-fn check_register_in_segments(events: &[Event], initial: u64) -> Result<usize, String> {
+/// `check_register` with a search budget, returning how many segments the
+/// history was cut into.
+fn check_register_in_segments(
+    events: &[Event],
+    initial: u64,
+    budget: usize,
+) -> Result<usize, CheckError> {
     // A read that never got a response observed nothing and constrains
     // nothing: it can be dropped from the history outright. Keeping it
     // would double the search space per such read.
@@ -97,7 +128,7 @@ fn check_register_in_segments(events: &[Event], initial: u64) -> Result<usize, S
     for i in 0..=kept.len() {
         let cut = i == kept.len() || (i > start && max_respond < kept[i].invoke);
         if cut && i > start {
-            states = check_segment(&kept[start..i], &states)?;
+            states = check_segment(&kept[start..i], &states, budget)?;
             segments += 1;
             start = i;
         }
@@ -110,7 +141,11 @@ fn check_register_in_segments(events: &[Event], initial: u64) -> Result<usize, S
 
 /// Every value the register can hold after linearizing all of `events`,
 /// starting from any value in `starts`; an error if there is none.
-fn check_segment(events: &[Event], starts: &HashSet<u64>) -> Result<HashSet<u64>, String> {
+fn check_segment(
+    events: &[Event],
+    starts: &HashSet<u64>,
+    budget: usize,
+) -> Result<HashSet<u64>, CheckError> {
     let n = events.len();
     // Precompute "a must precede b": a.respond < b.invoke.
     let mut must_precede: Vec<Vec<usize>> = vec![Vec::new(); n]; // predecessors of i
@@ -136,24 +171,22 @@ fn check_segment(events: &[Event], starts: &HashSet<u64>) -> Result<HashSet<u64>
             s,
             &mut seen,
             &mut ends,
+            budget,
         );
     }
-    // An exhausted search may have missed some end values, and a later
-    // segment could then fail for want of one: report it here instead.
-    let exhausted = seen.len() > BUDGET;
+    // An exhausted search may have missed some end values (a later segment
+    // could then fail for want of one) or some linearization of this one:
+    // either way nothing is known, which is `Unknown`, never a violation.
+    let exhausted = seen.len() > budget;
     if !ends.is_empty() && !exhausted {
         return Ok(ends);
     }
-    let why = if exhausted {
-        "search budget exhausted (history below is probably not linearizable)"
-    } else {
-        "not linearizable"
-    };
     let mut start_vals: Vec<u64> = starts.iter().copied().collect();
     start_vals.sort_unstable();
     let mut msg = format!(
-        "{why}; {} events, starting from any of {start_vals:?}:\n",
-        events.len()
+        "{} events, {} states searched, starting from any of {start_vals:?}:\n",
+        events.len(),
+        seen.len()
     );
     for (i, e) in events.iter().enumerate() {
         msg.push_str(&format!(
@@ -161,7 +194,11 @@ fn check_segment(events: &[Event], starts: &HashSet<u64>) -> Result<HashSet<u64>
             e.op, e.invoke, e.respond, e.result
         ));
     }
-    Err(msg)
+    Err(if exhausted {
+        CheckError::Unknown(msg)
+    } else {
+        CheckError::NotLinearizable(msg)
+    })
 }
 
 /// Depth-first search over linearizations of `events`, recording the
@@ -173,13 +210,14 @@ fn explore(
     value: u64,
     seen: &mut HashSet<(Vec<bool>, u64)>,
     ends: &mut HashSet<u64>,
+    budget: usize,
 ) {
     let n = events.len();
     if lin.iter().all(|l| *l) {
         ends.insert(value);
         return;
     }
-    if seen.len() > BUDGET || !seen.insert((lin.clone(), value)) {
+    if seen.len() > budget || !seen.insert((lin.clone(), value)) {
         return;
     }
     for i in 0..n {
@@ -200,22 +238,39 @@ fn explore(
         };
         if let Some(nv) = next_value {
             lin[i] = true;
-            explore(events, preds, lin, nv, seen, ends);
+            explore(events, preds, lin, nv, seen, ends, budget);
             lin[i] = false;
         }
     }
 }
 
-/// Group a multi-key history by key and check each register.
-pub fn check_kv(events: &[(u64, Event)]) -> Result<(), String> {
+/// Group a multi-key history by key and check each register. A violation
+/// on any key wins over an `Unknown` on another: one undecided key must not
+/// hide a decided violation, and must not be reported as one either.
+pub fn check_kv(events: &[(u64, Event)]) -> Result<(), CheckError> {
+    check_kv_with_budget(events, BUDGET)
+}
+
+fn check_kv_with_budget(events: &[(u64, Event)], budget: usize) -> Result<(), CheckError> {
     let mut by_key: HashMap<u64, Vec<Event>> = HashMap::new();
     for (k, e) in events {
         by_key.entry(*k).or_default().push(e.clone());
     }
-    for (k, evs) in by_key {
-        check_register(&evs, 0).map_err(|e| format!("key {k}: {e}"))?;
+    let mut keys: Vec<u64> = by_key.keys().copied().collect();
+    keys.sort_unstable();
+    let mut unknown = None;
+    for k in keys {
+        match check_register_in_segments(&by_key[&k], 0, budget) {
+            Ok(_) => {}
+            Err(CheckError::NotLinearizable(m)) => {
+                return Err(CheckError::NotLinearizable(format!("key {k}: {m}")))
+            }
+            Err(CheckError::Unknown(m)) => {
+                unknown.get_or_insert(CheckError::Unknown(format!("key {k}: {m}")));
+            }
+        }
     }
-    Ok(())
+    unknown.map_or(Ok(()), Err)
 }
 
 #[cfg(test)]
@@ -377,7 +432,7 @@ mod tests {
     fn segments_of(h: &[Event]) -> usize {
         // Count cuts the same way the checker does, on a history that passes
         // once its last (offending) event is removed.
-        check_register_in_segments(&h[..h.len() - 1], 0).unwrap()
+        check_register_in_segments(&h[..h.len() - 1], 0, BUDGET).unwrap()
     }
 
     /// A read returns a value that a later, completed write replaced, with
@@ -393,7 +448,7 @@ mod tests {
         ];
         assert!(segments_of(&h) >= 4, "{}", segments_of(&h));
         let e = check_register(&h, 0).unwrap_err();
-        assert!(e.contains("not linearizable"), "{e}");
+        assert!(e.is_violation(), "{e}");
     }
 
     /// An acknowledged write is never seen: every later read, many cuts
@@ -435,8 +490,8 @@ mod tests {
     fn negative_violation_straddling_a_quiescent_point() {
         let a = vec![w(1, 0, 10), w(2, 5, 12), rd(2, 11, 14)];
         let b = vec![rd(1, 20, 21)];
-        assert_eq!(check_register_in_segments(&a, 0), Ok(1));
-        let b_alone = check_segment(&b, &HashSet::from([1, 2])).is_ok();
+        assert_eq!(check_register_in_segments(&a, 0, BUDGET), Ok(1));
+        let b_alone = check_segment(&b, &HashSet::from([1, 2]), BUDGET).is_ok();
         assert!(b_alone, "the second half passes from {{1, 2}}");
         let h: Vec<Event> = a.into_iter().chain(b).collect();
         assert!(check_register(&h, 0).is_err());
@@ -602,7 +657,7 @@ mod tests {
         let (mut pass, mut fail, mut cut) = (0, 0, 0);
         for case in 0..10_000 {
             let h = random_history(&mut r);
-            let new = check_register_in_segments(&h, 0);
+            let new = check_register_in_segments(&h, 0, BUDGET);
             let old = reference_whole_history(&h, 0, true);
             let raw = reference_whole_history(&h, 0, false);
             assert_eq!(
@@ -619,7 +674,10 @@ mod tests {
                     pass += 1;
                     cut += (s > 1) as u32;
                 }
-                Err(_) => fail += 1,
+                Err(e) => {
+                    assert!(e.is_violation(), "case {case}: {e}");
+                    fail += 1
+                }
             }
         }
         eprintln!("{pass} linearizable ({cut} cut at least once), {fail} not");
@@ -628,5 +686,59 @@ mod tests {
             pass > 2_000 && fail > 2_000 && cut > 1_000,
             "{pass} {fail} {cut}"
         );
+    }
+
+    // ---- An exhausted search is Unknown, never a violation.
+
+    /// `n` writes that all overlap, then a read of the first one: the
+    /// search has about 2^n states to visit.
+    fn wide(n: u64, seen: u64) -> Vec<Event> {
+        let mut h: Vec<Event> = (1..=n).map(|v| w(v, v, 1000)).collect();
+        h.push(rd(seen, 500, 1001));
+        h
+    }
+
+    #[test]
+    fn an_exhausted_budget_is_unknown_not_a_violation() {
+        // Linearizable (write 1 last, then the read), decided with a budget.
+        assert_eq!(check_register_in_segments(&wide(12, 1), 0, BUDGET), Ok(1));
+        // The same history with a tiny budget: Unknown, not a violation.
+        let e = check_register_in_segments(&wide(12, 1), 0, 50).unwrap_err();
+        assert!(matches!(e, CheckError::Unknown(_)), "{e}");
+        assert!(!e.is_violation());
+        assert!(
+            e.to_string()
+                .starts_with("unknown (search budget exhausted)"),
+            "{e}"
+        );
+        // Not linearizable (nobody wrote 99), but with a tiny budget the
+        // search cannot prove it either: still Unknown.
+        let e = check_register_in_segments(&wide(12, 99), 0, 50).unwrap_err();
+        assert!(matches!(e, CheckError::Unknown(_)), "{e}");
+        // With the full budget it is a decided violation.
+        let e = check_register(&wide(12, 99), 0).unwrap_err();
+        assert!(e.is_violation(), "{e}");
+    }
+
+    /// An undecided key neither hides a violation on another key nor is
+    /// reported as one.
+    #[test]
+    fn check_kv_prefers_a_violation_and_never_upgrades_unknown() {
+        let hard: Vec<(u64, Event)> = wide(12, 1).into_iter().map(|e| (1, e)).collect();
+        let bad: Vec<(u64, Event)> = vec![(2, w(1, 0, 1)), (2, rd(5, 2, 3))];
+        let good: Vec<(u64, Event)> = vec![(3, w(1, 0, 1)), (3, rd(1, 2, 3))];
+        let e = check_kv_with_budget(&[hard.clone(), good.clone()].concat(), 50).unwrap_err();
+        assert!(
+            matches!(e, CheckError::Unknown(ref m) if m.starts_with("key 1:")),
+            "{e}"
+        );
+        let e = check_kv_with_budget(&[hard.clone(), bad.clone()].concat(), 50).unwrap_err();
+        assert!(
+            matches!(e, CheckError::NotLinearizable(ref m) if m.starts_with("key 2:")),
+            "{e}"
+        );
+        let e = check_kv_with_budget(&[bad, hard].concat(), 50).unwrap_err();
+        assert!(e.is_violation(), "{e}");
+        assert_eq!(check_kv(&good), Ok(()));
     }
 }
