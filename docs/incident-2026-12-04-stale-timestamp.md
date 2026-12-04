@@ -46,7 +46,10 @@ timestamp, and both are fixed on this branch:
    before it applies the entry. After the restart it catches up, applies that
    entry (computing the same, now old, timestamp), and replies to whichever new
    request reused the id. Fix: each incarnation starts its ids at the wall
-   clock in nanoseconds, above every id an earlier incarnation used. Test:
+   clock in nanoseconds, above every id an earlier incarnation used. The cost:
+   request ids are varints, and an id near 1.8e18 takes 9 bytes instead of 1
+   or 2, so every log entry and read-index context grows by about 7 bytes.
+   Test:
    `a_restarted_node_does_not_reuse_request_ids` (fails before the fix: both
    lives start at 1).
 2. **Snapshots dropped the oracle's state.** The snapshot dump skips every key
