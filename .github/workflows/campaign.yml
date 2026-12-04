@@ -1,0 +1,147 @@
+name: campaign
+
+# Long fault-injection campaigns on GitHub's runners (the Mac is kept for
+# same-machine timing). Push a branch named
+#
+#   campaign/<mode>-<hours>h-<jobs>j      mode: linear | txn
+#
+# e.g. campaign/txn-50h-12j. <jobs> parallel jobs split <hours> of client
+# load under faults (kill, pause, partition, stall). Each job runs
+# back-to-back 600 s `jepsen` chunks, each with its own seed and checked on
+# its own, and uploads every result. The summary job adds them up:
+# seconds of load, chunks, nemesis events and anomalies (any chunk that is
+# not linearizable / not snapshot-isolated, fails a sanity check, or ends
+# with the wrong final state or total). Commit the summary and the chunk
+# results under results/evidence/campaigns/ and cite them through the
+# README manifest.
+on:
+  push:
+    branches: ["campaign/**"]
+
+env:
+  CARGO_TERM_COLOR: always
+  CHUNK_SECS: 600
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      mode: ${{ steps.p.outputs.mode }}
+      secs: ${{ steps.p.outputs.secs }}
+      matrix: ${{ steps.p.outputs.matrix }}
+    steps:
+      - id: p
+        run: |
+          name="${GITHUB_REF_NAME#campaign/}"
+          if [[ ! "$name" =~ ^(linear|txn)-([0-9]+)h-([0-9]+)j$ ]]; then
+            echo "branch must be campaign/<linear|txn>-<hours>h-<jobs>j, got $GITHUB_REF_NAME"; exit 1
+          fi
+          mode=${BASH_REMATCH[1]} hours=${BASH_REMATCH[2]} jobs=${BASH_REMATCH[3]}
+          secs=$(( (hours * 3600 + jobs - 1) / jobs ))
+          if [ "$secs" -gt 17000 ]; then echo "$secs s per job leaves no margin under the 6 h job limit; use more jobs"; exit 1; fi
+          echo "mode=$mode" >> "$GITHUB_OUTPUT"
+          echo "secs=$secs" >> "$GITHUB_OUTPUT"
+          echo "matrix=$(python3 -c "import json; print(json.dumps(list(range($jobs))))")" >> "$GITHUB_OUTPUT"
+          echo "$mode: $hours h as $jobs jobs x $secs s"
+
+  run:
+    needs: plan
+    strategy:
+      fail-fast: false
+      matrix:
+        job: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo build --release --bin rkv --bin jepsen
+      - name: chunks
+        env:
+          MODE: ${{ needs.plan.outputs.mode }}
+          SECS: ${{ needs.plan.outputs.secs }}
+          JOB: ${{ matrix.job }}
+        run: |
+          mkdir -p out
+          flag=""; [ "$MODE" = txn ] && flag="--txn"
+          # Distinct seeds across jobs and campaigns: run id, job, chunk.
+          base=$(( (GITHUB_RUN_ID % 100000) * 100000 + JOB * 1000 ))
+          left=$SECS i=0 bad=0
+          start=$SECONDS
+          while [ "$left" -gt 0 ]; do
+            # Stop starting chunks 20 min before the job limit.
+            if [ $((SECONDS - start)) -gt $((330 * 60 - 20 * 60 - CHUNK_SECS)) ]; then
+              echo "::warning::wall-clock budget reached with $left s of load left"; break
+            fi
+            d=$(( left < CHUNK_SECS ? left : CHUNK_SECS ))
+            seed=$(( base + i ))
+            mkdir -p "out/$i"
+            set +e
+            timeout $(( d + 900 )) target/release/jepsen $flag --duration "$d" --seed "$seed" --out "out/$i" > "out/$i/log.txt" 2>&1
+            rc=$?
+            set -e
+            echo "{\"chunk\": $i, \"seed\": $seed, \"duration_s\": $d, \"exit_code\": $rc}" >> out/chunks.jsonl
+            echo "chunk $i seed $seed ${d}s exit $rc"
+            if [ "$rc" -ne 0 ]; then bad=1; tail -30 "out/$i/log.txt"; break; fi
+            gzip -9 "out/$i/log.txt"
+            left=$(( left - d )); i=$(( i + 1 ))
+          done
+          echo "$left" > out/left_s
+          exit $bad
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: campaign-${{ needs.plan.outputs.mode }}-job${{ matrix.job }}
+          path: out/
+          retention-days: 30
+
+  summary:
+    needs: [plan, run]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: arts
+      - name: summarize
+        env:
+          MODE: ${{ needs.plan.outputs.mode }}
+        run: |
+          python3 - <<'PY'
+          import glob, json, os
+          files = sorted(f for f in glob.glob("arts/*/*/*.json"))
+          chunks, secs, faults, anomalies, failed = 0, 0, 0, [], []
+          for f in files:
+              d = json.load(open(f))
+              chunks += 1
+              secs += d["params"]["duration_s"]
+              faults += len(d.get("nemesis_schedule", []))
+              t = d.get("txn") or {}
+              bad = (not d.get("linearizable", True)) or d.get("violation") is not None \
+                  or d.get("sanity_failures") or d.get("final_state_mismatch") \
+                  or t.get("problems") or t.get("si_violation") is not None
+              if bad:
+                  anomalies.append(f)
+          for f in glob.glob("arts/*/chunks.jsonl"):
+              for line in open(f):
+                  r = json.loads(line)
+                  if r["exit_code"] != 0:
+                      failed.append({"artifact": f.split("/")[1], **r})
+          left = sum(int(open(f).read()) for f in glob.glob("arts/*/left_s"))
+          s = {"mode": os.environ["MODE"], "run_id": os.environ["GITHUB_RUN_ID"],
+               "commit": os.environ["GITHUB_SHA"], "chunks": chunks,
+               "load_seconds": secs, "load_hours": round(secs / 3600, 2),
+               "nemesis_events": faults, "anomalous_chunks": anomalies,
+               "failed_chunks": failed, "unrun_seconds": left}
+          json.dump(s, open("summary.json", "w"), indent=2)
+          print(json.dumps(s, indent=2))
+          if anomalies or failed:
+              raise SystemExit("campaign found problems")
+          PY
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: campaign-summary
+          path: summary.json
+          retention-days: 90
