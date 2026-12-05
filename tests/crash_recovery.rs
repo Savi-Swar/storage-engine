@@ -134,3 +134,33 @@ fn kill_mid_write_reopen_verify() {
         "no SSTables were ever written during the crash rounds"
     );
 }
+
+/// A crash in the middle of writing a new manifest leaves a torn
+/// MANIFEST.tmp beside the last complete MANIFEST (the new one is written
+/// to MANIFEST.tmp, fsynced, renamed over MANIFEST, and the directory
+/// fsynced). Reopening must use the complete one and drop the torn one.
+#[test]
+fn a_torn_manifest_tmp_from_a_crash_is_ignored() {
+    let dir = tempfile::tempdir().unwrap();
+    {
+        let db = Db::open(dir.path(), opts()).unwrap();
+        for i in 0..2000 {
+            db.put(&key(i), &value(i)).unwrap();
+        }
+        db.flush().unwrap();
+        db.compact_all().unwrap();
+        db.close().unwrap();
+    }
+    let manifest = std::fs::read(dir.path().join("MANIFEST")).unwrap();
+    // The new manifest, cut off partway: what a kill during the write leaves.
+    std::fs::write(
+        dir.path().join("MANIFEST.tmp"),
+        &manifest[..manifest.len() / 2],
+    )
+    .unwrap();
+    let db = Db::open(dir.path(), opts()).unwrap();
+    for i in 0..2000 {
+        assert_eq!(db.get(&key(i)).unwrap(), Some(value(i)), "key {i}");
+    }
+    assert!(!dir.path().join("MANIFEST.tmp").exists());
+}
