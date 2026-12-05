@@ -731,11 +731,17 @@ impl Response {
                 let split_key = get_bytes(b, &mut p)?.to_vec();
                 let flags = *b.get(p)?;
                 p += 1;
-                let mut r = [0u64; 7];
-                for x in &mut r {
-                    *x = get_varint(b, &mut p)?;
-                }
-                let reads = ReadStats::from_fields(r);
+                // The read split came later: an older server's Status ends
+                // after the flags, and reads as all zeros.
+                let reads = if p == b.len() {
+                    ReadStats::default()
+                } else {
+                    let mut r = [0u64; 7];
+                    for x in &mut r {
+                        *x = get_varint(b, &mut p)?;
+                    }
+                    ReadStats::from_fields(r)
+                };
                 let [voters, learners] = lists;
                 ResponseBody::Status(Box::new(StatusInfo {
                     shard: v[0],
@@ -946,5 +952,38 @@ mod tests {
             let r = Response { id: i as u64, body };
             assert_eq!(Response::decode(&r.encode()), Some(r));
         }
+    }
+
+    #[test]
+    fn a_status_without_the_read_split_decodes_with_zero_reads() {
+        // What a server from before the read split sends: the same frame
+        // up to the flags byte, nothing after.
+        let info = StatusInfo {
+            shard: 0,
+            id: 1,
+            term: 2,
+            leader: 1,
+            is_leader: true,
+            applied: 5,
+            commit: 5,
+            voters: vec![1, 2, 3],
+            learners: vec![],
+            progress: vec![],
+            start: vec![],
+            end: vec![],
+            approx_bytes: 0,
+            split_key: vec![],
+            frozen: false,
+            merging: false,
+            reads: ReadStats::default(),
+        };
+        let mut frame = Response {
+            id: 7,
+            body: ResponseBody::Status(Box::new(info.clone())),
+        }
+        .encode();
+        frame.truncate(frame.len() - 7); // seven zero varints, one byte each
+        let got = Response::decode(&frame).expect("decodes");
+        assert_eq!(got.body, ResponseBody::Status(Box::new(info)));
     }
 }
