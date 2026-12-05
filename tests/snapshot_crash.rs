@@ -205,6 +205,14 @@ const KEYS: u64 = 300;
 /// `failpoint` so its snapshot install aborts there, restart it again
 /// without, and compare what it serves with what was written.
 fn crash_during_install(failpoint: &str) -> Cluster {
+    crash_at(&[failpoint])
+}
+
+/// Like `crash_during_install`, aborting at each of `failpoints` on
+/// successive starts: the first during the install, later ones during the
+/// startup repair that finishes it.
+fn crash_at(failpoints: &[&str]) -> Cluster {
+    let failpoint = failpoints.join(" then ");
     let mut c = Cluster::start();
     let mut cl = c.client();
     for i in 0..20 {
@@ -216,15 +224,16 @@ fn crash_during_install(failpoint: &str) -> Cluster {
     for i in 0..KEYS {
         cl.put(&key(i), &val(i, 1)).unwrap();
     }
-    c.spawn(2, Some(failpoint));
-    let st = c.wait_exit(2, Duration::from_secs(30));
-    assert!(!st.success(), "node 3 exited cleanly: {st:?}");
-    assert!(
-        c.stderr(2)
-            .contains(&format!("failpoint {failpoint}: abort")),
-        "node 3 died elsewhere:\n{}",
-        c.stderr(2)
-    );
+    for fp in failpoints {
+        c.spawn(2, Some(fp));
+        let st = c.wait_exit(2, Duration::from_secs(30));
+        assert!(!st.success(), "node 3 exited cleanly: {st:?}");
+        assert!(
+            c.stderr(2).contains(&format!("failpoint {fp}: abort")),
+            "node 3 died elsewhere:\n{}",
+            c.stderr(2)
+        );
+    }
 
     c.spawn(2, None);
     // Caught up: node 3 has applied what the leader had committed.
@@ -299,4 +308,20 @@ fn crash_before_the_engine_marker() {
 fn crash_after_the_engine_marker() {
     let c = crash_during_install("install-after-marker");
     assert!(!c.stderr(2).contains("rebuilding it from the snapshot"));
+}
+
+/// The repair itself is cut short: killed after wiping the old engine
+/// during the install, then halfway through the data while the next start
+/// rebuilds it. The start after that must finish the job.
+#[test]
+fn crash_during_the_repair() {
+    let c = crash_at(&["install-after-wipe", "install-mid-data"]);
+    assert_eq!(
+        c.stderr(2)
+            .matches("rebuilding it from the snapshot")
+            .count(),
+        2,
+        "expected a repair on each of the last two starts:\n{}",
+        c.stderr(2)
+    );
 }
