@@ -72,8 +72,11 @@ after which the op is recorded as unresponded), and runs a seeded nemesis:
   bounds how long a deposed leader leads, and read safety must not rest
   on that timing.
 
-Actions run 47545410049 (one runner, 60 s runs, 4 clients plus the
-pinned readers; reports in `results/evidence/jepsen-learner/run-47545410049/`):
+Actions run 47560422215 (one runner, 60 s runs, 4 clients plus the
+pinned readers; reports in `results/evidence/jepsen-learner/run-47560422215/`.
+Each report's `params` records `check_quorum`, `negative_controls_build`
+and `rkv_break`, and `scripts/test_jepsen_learner_evidence.py` checks them
+against the file names):
 
 | Build | check-quorum | Seeds | Learner cycles | Verdict |
 | --- | --- | --- | --- | --- |
