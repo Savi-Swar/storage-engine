@@ -63,7 +63,7 @@ jobs:
           mkdir -p out/kept
           pass=0 fail=0
           for i in $(seq 1 "$ITERS"); do
-            if SNAPSHOT_CRASH_KEEP="$PWD/out/kept/run$i" $PIN "$bin" "${args[@]}" > "out/run$i.txt" 2>&1; then
+            if RKV_TEST_KEEP="$PWD/out/kept/run$i" $PIN "$bin" "${args[@]}" > "out/run$i.txt" 2>&1; then
               pass=$((pass + 1)); rm -f "out/run$i.txt"; rm -rf "out/kept/run$i"
             else
               fail=$((fail + 1)); echo "::error::run $i failed"; tail -60 "out/run$i.txt"

@@ -28,7 +28,7 @@ struct Node {
 }
 
 struct Cluster {
-    /// Deleted on drop, unless the test failed and SNAPSHOT_CRASH_KEEP
+    /// Deleted on drop, unless the test failed and RKV_TEST_KEEP
     /// names a directory: then the nodes' data, logs and trace rings stay
     /// there for the failure to be read.
     tmp: Option<tempfile::TempDir>,
@@ -60,11 +60,12 @@ impl Cluster {
     }
 
     fn on_fresh_ports() -> Cluster {
-        let tmp = match std::env::var_os("SNAPSHOT_CRASH_KEEP") {
+        let tmp = match std::env::var_os("RKV_TEST_KEEP") {
             Some(d) => {
                 fs::create_dir_all(&d).unwrap();
+                let name = std::thread::current().name().unwrap_or("test").to_string();
                 tempfile::Builder::new()
-                    .prefix("cluster-")
+                    .prefix(&format!("{name}-"))
                     .tempdir_in(d)
                     .unwrap()
             }
@@ -259,7 +260,7 @@ impl Drop for Cluster {
         for i in 0..self.nodes.len() {
             self.kill(i);
         }
-        if std::thread::panicking() && std::env::var_os("SNAPSHOT_CRASH_KEEP").is_some() {
+        if std::thread::panicking() && std::env::var_os("RKV_TEST_KEEP").is_some() {
             if let Some(t) = self.tmp.take() {
                 eprintln!("kept the cluster's directory: {}", t.path().display());
                 std::mem::forget(t);

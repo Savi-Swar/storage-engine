@@ -46,7 +46,34 @@ pub fn free_bases(n: usize, reserve: u16) -> BTreeMap<u64, String> {
     out
 }
 
+/// Where a failed test keeps its cluster's directory: `RKV_TEST_KEEP`
+/// names it (CI sets it and uploads what a failure leaves there).
+pub fn keep_root() -> Option<std::path::PathBuf> {
+    std::env::var_os("RKV_TEST_KEEP").map(Into::into)
+}
+
+/// A temporary directory, under `keep_root()` and named after the test
+/// when that is set.
+pub fn test_dir() -> tempfile::TempDir {
+    match keep_root() {
+        Some(root) => {
+            std::fs::create_dir_all(&root).unwrap();
+            let name = std::thread::current()
+                .name()
+                .unwrap_or("test")
+                .replace("::", "-");
+            tempfile::Builder::new()
+                .prefix(&format!("{name}-"))
+                .tempdir_in(root)
+                .unwrap()
+        }
+        None => tempfile::tempdir().unwrap(),
+    }
+}
+
 /// Nodes on localhost, each started with its own view of the cluster.
+/// A test that fails with `RKV_TEST_KEEP` set leaves the directory (every
+/// node's data and trace ring) behind for reading.
 pub struct Cluster {
     pub dir: tempfile::TempDir,
     pub running: BTreeMap<u64, Node>,
@@ -59,7 +86,7 @@ pub struct Cluster {
 impl Cluster {
     pub fn new(snapshot_threshold: u64) -> Cluster {
         Cluster {
-            dir: tempfile::tempdir().unwrap(),
+            dir: test_dir(),
             running: BTreeMap::new(),
             configs: BTreeMap::new(),
             snapshot_threshold,
@@ -79,6 +106,9 @@ impl Cluster {
         cfg.db_options = self.db_options.clone();
         cfg.request_timeout_ticks = 400;
         cfg.join = join;
+        if keep_root().is_some() {
+            cfg.trace_mb = 1;
+        }
         let node = Node::start(cfg).unwrap();
         self.running.insert(id, node);
     }
@@ -105,6 +135,20 @@ impl Cluster {
                 self.shards_of(id)
             );
             std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+}
+
+impl Drop for Cluster {
+    fn drop(&mut self) {
+        // Stop the nodes before their directory goes (or is kept).
+        self.running.clear();
+        if std::thread::panicking() && keep_root().is_some() {
+            self.dir.disable_cleanup(true);
+            eprintln!(
+                "kept the cluster's directory: {}",
+                self.dir.path().display()
+            );
         }
     }
 }

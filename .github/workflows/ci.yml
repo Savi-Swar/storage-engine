@@ -44,9 +44,9 @@ jobs:
       - run: cargo test --release
         env:
           LSM_EVIDENCE_DIR: ${{ runner.temp }}/evidence
-          # A failed snapshot-crash test keeps its cluster (data, stderr,
-          # trace rings) here instead of deleting it.
-          SNAPSHOT_CRASH_KEEP: ${{ runner.temp }}/kept
+          # A failed snapshot_crash or multi-node (rebalance, txn) test keeps its cluster here instead of deleting it: every
+          # node's data and trace ring, and for real processes their stderr.
+          RKV_TEST_KEEP: ${{ runner.temp }}/kept
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
