@@ -91,6 +91,15 @@ elected a new leader and taken writes, so this workload never sees the
 stale read. A campaign that is meant to cover this class of bug has to
 run the learner nemesis with `--no-check-quorum`.
 
+The campaign workflow has a learner mode for that
+(`campaign/learner-<hours>h-<jobs>j`): every chunk runs
+`--nemesis learner --no-check-quorum`, and after the matrix one more chunk
+of the same length runs on the `RKV_BREAK=learner-read-quorum` build. The
+campaign fails unless that chunk comes out not linearizable (exit 1), so
+its result shows the nemesis and checker would have caught the bug at the
+campaign's own chunk length. The node-liveness check covers the spare
+(node 4) as well.
+
 The learner nemesis is checked against a broken server
 (`scripts/negative-controls.sh`, `RKV_BREAK=learner-read-quorum`, built
 only with the `negative-controls` feature). That server counts learners'

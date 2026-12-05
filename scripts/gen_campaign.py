@@ -20,10 +20,11 @@ name: campaign
 # Long fault-injection campaigns on GitHub's runners (the Mac is kept for
 # same-machine timing). Push a branch named
 #
-#   campaign/<mode>-<hours>h-<jobs>j      mode: linear | txn
+#   campaign/<mode>-<hours>h-<jobs>j      mode: linear | txn | learner
 #
 # e.g. campaign/txn-50h-15j. <jobs> jobs (at most {MAX_PARALLEL} at a time) split
-# <hours> of client load under faults (kill, pause, partition, stall). Each
+# <hours> of client load under faults (kill, pause, partition, stall; in
+# learner mode, the learner nemesis alone with check-quorum off). Each
 # job runs up to {MAX_CHUNKS} back-to-back {CHUNK_SECS} s `jepsen` chunks, each with its
 # own seed and checked on its own, and uploads each chunk as soon as it
 # finishes. A monitor logs disk, memory and every node's peak RSS once a
@@ -34,6 +35,10 @@ name: campaign
 # chunk that is not linearizable / not snapshot-isolated, fails a sanity
 # check, or ends with the wrong final state or total), failed chunks and
 # jobs that died.
+# A learner campaign adds one negative-control chunk after the matrix: the
+# same chunk on a build whose leader lets a learner confirm a read
+# (RKV_BREAK=learner-read-quorum). It must come out not linearizable, or the
+# campaign fails: it shows the campaign catches that class of bug.
 # Commit the summary and chunk list under results/evidence/campaigns/ and
 # cite them through the README manifest.
 on:
@@ -58,8 +63,8 @@ jobs:
       - id: p
         run: |
           name="${{GITHUB_REF_NAME#campaign/}}"
-          if [[ ! "$name" =~ ^(linear|txn)-([0-9]+)h-([0-9]+)j$ ]]; then
-            echo "branch must be campaign/<linear|txn>-<hours>h-<jobs>j, got $GITHUB_REF_NAME"; exit 1
+          if [[ ! "$name" =~ ^(linear|txn|learner)-([0-9]+)h-([0-9]+)j$ ]]; then
+            echo "branch must be campaign/<linear|txn|learner>-<hours>h-<jobs>j, got $GITHUB_REF_NAME"; exit 1
           fi
           mode=${{BASH_REMATCH[1]}} hours=${{BASH_REMATCH[2]}} jobs=${{BASH_REMATCH[3]}}
           secs=$(( (hours * 3600 + jobs - 1) / jobs ))
@@ -91,9 +96,13 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - run: cargo build --release --bin rkv --bin jepsen
+"""
+
+# Plain strings from here on (not formatted), except CHUNK.
+SETUP = """\
       - name: set up state, work disk and monitor
         env:
-          SECS: ${{{{ needs.plan.outputs.secs }}}}
+          SECS: %SECS%
         run: |
           mkdir -p out/state
           echo "$SECS" > out/state/left
@@ -125,6 +134,40 @@ CHUNK = """\
           retention-days: 30
 """
 
+NEGATIVE_CONTROL = """\
+
+  negative-control:
+    # Learner campaigns only, after the matrix (so at most MAX_PARALLEL
+    # runners at a time): one chunk on the broken build, which must fail.
+    needs: [plan, run]
+    if: always() && needs.plan.outputs.mode == 'learner'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      MODE: learner
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo build --release --features negative-controls --bin rkv --bin jepsen
+%SETUP%      - id: c0
+        name: chunk on a build whose leader lets a learner confirm a read
+        timeout-minutes: 30
+        env:
+          CHUNK: 0
+          JOB: 99
+          RKV_BREAK: learner-read-quorum
+        run: bash scripts/campaign_chunk.sh
+      - if: always() && steps.c0.outputs.ran == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: campaign-learner-negative-control
+          path: out/0/
+          retention-days: 30
+      - name: the checker caught it
+        run: python3 -I scripts/campaign_summary.py --negative-control out/0
+"""
+
 FOOTER = """\
       - name: job result
         if: always()
@@ -145,9 +188,9 @@ FOOTER = """\
           name: campaign-${{ needs.plan.outputs.mode }}-job${{ matrix.job }}-state
           path: out/state-artifact/
           retention-days: 30
-
+%NEGATIVE_CONTROL%
   summary:
-    needs: [plan, run]
+    needs: [plan, run, negative-control]
     if: always()
     runs-on: ubuntu-latest
     steps:
@@ -172,11 +215,14 @@ FOOTER = """\
 
 
 def render() -> str:
-    parts = [HEADER]
+    parts = [HEADER, SETUP.replace("%SECS%", "${{ needs.plan.outputs.secs }}")]
     for n in range(MAX_CHUNKS):
         cond = "" if n == 0 else f"        if: steps.c{n - 1}.outputs.go == 'true'\n"
         parts.append(CHUNK.format(n=n, cond=cond))
-    parts.append(FOOTER)
+    negative = NEGATIVE_CONTROL.replace(
+        "%SETUP%", SETUP.replace("%SECS%", "${{ env.CHUNK_SECS }}")
+    )
+    parts.append(FOOTER.replace("%NEGATIVE_CONTROL%", negative))
     return "".join(parts)
 
 

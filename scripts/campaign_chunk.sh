@@ -3,7 +3,10 @@
 # once per chunk step, and uploads out/<chunk>/ right after it, so a job
 # that dies keeps every chunk it finished).
 #
-# Inputs (env): CHUNK (index), JOB (matrix index), MODE (linear|txn),
+# Inputs (env): CHUNK (index), JOB (matrix index), MODE (linear|txn|learner;
+# learner is register mode under the learner nemesis alone, with Raft
+# check-quorum off, the setting under which the nemesis is shown to catch a
+# learner confirming a read: docs/jepsen.md),
 # CHUNK_SECS, BUDGET_MIN (the job's wall-clock limit), GITHUB_RUN_ID, and
 # optionally SEED_BASE, TRACE_MB (each shard replica's trace ring, default
 # 128; a node hosts two shards, so twice that per node),
@@ -44,8 +47,11 @@ c="out/$CHUNK"
 w="$(cat "$st/work")/$CHUNK"
 mkdir -p "$c" "$w"
 echo "ran=true" >>"$GITHUB_OUTPUT"
-flag=""
-[ "$MODE" = txn ] && flag="--txn"
+case "$MODE" in
+  txn) flag="--txn" ;;
+  learner) flag="--nemesis learner --no-check-quorum" ;;
+  *) flag="" ;;
+esac
 mon_from=$(wc -l <out/resources.log 2>/dev/null || echo 0)
 
 # Memory samples in the step's own log every 30 s (the log streams live,

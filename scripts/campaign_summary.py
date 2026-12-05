@@ -1,11 +1,15 @@
 """Add up a fault campaign's per-chunk artifacts into summary.json.
 
 Usage: campaign_summary.py ARTS_DIR MODE PLANNED_SECONDS JOBS
+       campaign_summary.py --negative-control CHUNK_DIR
 
 ARTS_DIR holds one directory per downloaded artifact:
   campaign-<mode>-job<J>-chunk<N>/  a chunk: <ts>.json (the jepsen result),
                                     chunk.json, log.txt.gz, resources.log
   campaign-<mode>-job<J>-state/     written by the job's last step: left_s
+  campaign-learner-negative-control/  a learner campaign's chunk on a build
+                                    whose leader lets a learner confirm a
+                                    read (RKV_BREAK=learner-read-quorum)
 
 A job without a state artifact died before its last step (runner killed or
 timed out); it is listed under killed_jobs. Load that never ran is planned
@@ -20,6 +24,12 @@ are listed under invalid_chunks, not under failed_chunks.
 A chunk whose linearizability check ran out of search budget reports
 "linearizable": null and exits 3. It is listed under unknown_chunks, never
 under anomalous_chunks: it is not a violation, only undecided.
+A learner campaign's negative control must have been caught: jepsen exited
+1 and its report says not linearizable. It is reported under
+negative_control and never counted as load or as an anomaly; a learner
+campaign without one, or with one not caught, fails. With
+--negative-control, only that check, on one chunk directory.
+
 Exits non-zero if any chunk is anomalous, failed or unknown, if any job
 died, or if invalid chunks left the campaign short of its planned load. An
 invalid chunk whose load was rerun (campaign_chunk.sh does not count it
@@ -47,6 +57,24 @@ def is_bad(d: dict) -> bool:
         or t.get("problems")
         or t.get("si_violation") is not None
     )
+
+
+def negative_control(cdir: str) -> dict:
+    """Whether a negative-control chunk was caught: jepsen exited 1 (a
+    violation, not a node problem or an undecided check) and its report
+    says not linearizable."""
+    cj = os.path.join(cdir, "chunk.json")
+    row = json.loads(Path(cj).read_text()) if os.path.exists(cj) else {}
+    reports = sorted(glob.glob(os.path.join(cdir, "[0-9]*.json")))
+    lin = [json.loads(Path(f).read_text()).get("linearizable") for f in reports]
+    return {
+        "artifact": os.path.basename(os.path.normpath(cdir)),
+        "seed": row.get("seed"),
+        "duration_s": row.get("duration_s"),
+        "exit_code": row.get("exit_code"),
+        "linearizable": lin,
+        "caught": row.get("exit_code") == 1 and lin == [False],
+    }
 
 
 def summarize(arts: str, mode: str, planned: int, jobs: int, env: dict) -> dict:
@@ -103,8 +131,11 @@ def summarize(arts: str, mode: str, planned: int, jobs: int, env: dict) -> dict:
         for p in glob.glob(os.path.join(arts, "campaign-*-state"))
     }
     killed = sorted(set(range(jobs)) - reported)
+    neg = os.path.join(arts, f"campaign-{mode}-negative-control")
+    extra = {"negative_control": negative_control(neg)} if os.path.isdir(neg) else {}
     return {
         "mode": mode,
+        **extra,
         "run_id": env.get("GITHUB_RUN_ID", ""),
         "commit": env.get("GITHUB_SHA", ""),
         "chunks": chunks,
@@ -134,10 +165,18 @@ def problems(s: dict) -> list[str]:
     out = [k for k in keys if s[k]]
     if s["invalid_chunks"] and s["unrun_seconds"] > 0:
         out.append("invalid_chunks (load not made up)")
+    if s["mode"] == "learner" and not s.get("negative_control", {}).get("caught"):
+        out.append("negative_control (missing or not caught)")
     return out
 
 
 def main() -> None:
+    if sys.argv[1] == "--negative-control":
+        r = negative_control(sys.argv[2])
+        print(json.dumps(r))
+        if not r["caught"]:
+            raise SystemExit("the negative control was not caught")
+        return
     arts, mode, planned, jobs = (
         sys.argv[1],
         sys.argv[2],

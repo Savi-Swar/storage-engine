@@ -19,6 +19,7 @@ import gen_campaign
 # A stand-in for target/release/jepsen: writes a result and node logs into
 # the directories it is given, and exits with $STUB_RC.
 STUB = """#!/usr/bin/env bash
+echo "$@" > args.txt
 while [ $# -gt 0 ]; do
   case "$1" in
     --duration) d=$2; shift 2 ;; --seed) seed=$2; shift 2 ;;
@@ -58,6 +59,22 @@ class Workflow(unittest.TestCase):
         self.assertIn(f"timeout-minutes: {gen_campaign.BUDGET_MIN}", text)
         self.assertIn(f"max-parallel: {gen_campaign.MAX_PARALLEL}", text)
 
+    def test_only_a_learner_campaign_runs_the_negative_control_after_the_matrix(self):
+        text = gen_campaign.render()
+        self.assertIn("^(linear|txn|learner)-([0-9]+)h-([0-9]+)j$", text)
+        job = text[text.index("  negative-control:\n") : text.index("  summary:\n")]
+        self.assertIn("needs: [plan, run]\n", job)
+        self.assertIn("if: always() && needs.plan.outputs.mode == 'learner'", job)
+        self.assertIn("--features negative-controls", job)
+        self.assertIn("RKV_BREAK: learner-read-quorum", job)
+        self.assertIn("name: campaign-learner-negative-control", job)
+        self.assertIn("campaign_summary.py --negative-control out/0", job)
+        # The matrix itself builds without the broken code.
+        run = text[text.index("  run:\n") : text.index("  negative-control:\n")]
+        self.assertNotIn("negative-controls", run)
+        self.assertNotIn("RKV_BREAK", run)
+        self.assertIn("needs: [plan, run, negative-control]", text)
+
 
 class Chunk(unittest.TestCase):
     def setUp(self):
@@ -87,11 +104,11 @@ class Chunk(unittest.TestCase):
         if start is not None:
             self.state("start", str(start))
         gho = os.path.join(self.d, f"gho{n}")
+        extra.setdefault("MODE", "txn")
         env = dict(
             os.environ,
             CHUNK=str(n),
             JOB="2",
-            MODE="txn",
             CHUNK_SECS="600",
             BUDGET_MIN="300",
             GITHUB_RUN_ID="47379305915",
@@ -126,6 +143,17 @@ class Chunk(unittest.TestCase):
         self.assertFalse(os.path.exists(os.path.join(self.d, "out/0/nodes")))
         self.assertTrue(os.path.exists(os.path.join(self.d, "out/0/log.txt.gz")))
         self.assertEqual(Path(self.d, "out/state/left").read_text().strip(), "900")
+
+    def test_each_mode_passes_its_flags(self):
+        for mode, want in [
+            ("linear", ""),
+            ("txn", "--txn"),
+            ("learner", "--nemesis learner --no-check-quorum"),
+        ]:
+            self.state("left", "1500")
+            self.run_chunk(0, MODE=mode)
+            args = Path(self.d, "args.txt").read_text().split("--duration")[0]
+            self.assertEqual(args.strip(), want, mode)
 
     def test_the_last_partial_chunk_runs_the_remainder_then_stops(self):
         self.state("left", "900")
@@ -325,6 +353,85 @@ class Summary(unittest.TestCase):
             s["anomalous_chunks"], ["arts/campaign-linear-job0-chunk1/1/2.json"]
         )
         self.assertEqual([f["chunk"] for f in s["failed_chunks"]], [1])
+
+    def learner_arts(self, arts, neg_rc=None, neg_lin=False):
+        ok = {"params": {"duration_s": 600}, "linearizable": True}
+        row = {"chunk": 0, "seed": 1, "duration_s": 600, "exit_code": 0}
+        self.write(
+            arts, "campaign-learner-job0-chunk0", {"1.json": ok, "chunk.json": row}
+        )
+        self.write(arts, "campaign-learner-job0-state", {"left_s": "0"})
+        if neg_rc is not None:
+            self.write(
+                arts,
+                "campaign-learner-negative-control",
+                {
+                    "2.json": {**ok, "linearizable": neg_lin, "violation": "key 1"},
+                    "chunk.json": {**row, "seed": 99000, "exit_code": neg_rc},
+                },
+            )
+
+    def test_a_learner_campaign_needs_its_negative_control_caught(self):
+        with tempfile.TemporaryDirectory() as arts:
+            self.learner_arts(arts, neg_rc=1)
+            s = campaign_summary.summarize(arts, "learner", 600, 1, {})
+        # The broken chunk is neither load nor an anomaly of the campaign.
+        self.assertEqual((s["chunks"], s["load_seconds"]), (1, 600))
+        self.assertEqual((s["anomalous_chunks"], s["failed_chunks"]), ([], []))
+        self.assertEqual(
+            s["negative_control"],
+            {
+                "artifact": "campaign-learner-negative-control",
+                "seed": 99000,
+                "duration_s": 600,
+                "exit_code": 1,
+                "linearizable": [False],
+                "caught": True,
+            },
+        )
+        self.assertEqual(campaign_summary.problems(s), [])
+
+    def test_a_learner_campaign_fails_without_a_caught_negative_control(self):
+        cases = [
+            ("missing", {}),
+            ("passed", {"neg_rc": 0, "neg_lin": True}),
+            # Exit 4 (a node problem) or 3 (undecided) is not a detection.
+            ("invalid", {"neg_rc": 4, "neg_lin": False}),
+            ("undecided", {"neg_rc": 3, "neg_lin": None}),
+        ]
+        for why, kw in cases:
+            with tempfile.TemporaryDirectory() as arts:
+                self.learner_arts(arts, **kw)
+                s = campaign_summary.summarize(arts, "learner", 600, 1, {})
+            self.assertEqual(
+                campaign_summary.problems(s),
+                ["negative_control (missing or not caught)"],
+                why,
+            )
+        # Other modes have none and need none.
+        with tempfile.TemporaryDirectory() as arts:
+            self.write(arts, "campaign-txn-job0-state", {"left_s": "0"})
+            s = campaign_summary.summarize(arts, "txn", 0, 1, {})
+        self.assertNotIn("negative_control", s)
+        self.assertEqual(campaign_summary.problems(s), [])
+
+    def test_the_negative_control_step_exits_by_whether_it_was_caught(self):
+        for rc, lin, want in [(1, False, 0), (0, True, 1)]:
+            with tempfile.TemporaryDirectory() as arts:
+                self.learner_arts(arts, neg_rc=rc, neg_lin=lin)
+                p = subprocess.run(
+                    [
+                        sys.executable,
+                        "-I",
+                        os.path.join(HERE, "campaign_summary.py"),
+                        "--negative-control",
+                        os.path.join(arts, "campaign-learner-negative-control"),
+                    ],
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+            self.assertEqual(p.returncode, want, p.stdout + p.stderr)
 
 
 if __name__ == "__main__":

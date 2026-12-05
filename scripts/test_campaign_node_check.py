@@ -16,7 +16,7 @@ START = 1_000_000
 END = START + 604  # report timestamp: start + wall_s
 
 
-def chunk(root, name, samples, schedule, report=True, duration=None):
+def chunk(root, name, samples, schedule, report=True, duration=None, params=None):
     d = Path(root) / name
     d.mkdir()
     lines = []
@@ -29,7 +29,8 @@ def chunk(root, name, samples, schedule, report=True, duration=None):
         meta["duration_s"] = duration
     (d / "chunk.json").write_text(json.dumps(meta))
     if report:
-        (d / f"{END}.json").write_text(json.dumps({"nemesis_schedule": schedule}))
+        r = {"nemesis_schedule": schedule, **({"params": params} if params else {})}
+        (d / f"{END}.json").write_text(json.dumps(r))
 
 
 def ev(t, action):
@@ -144,6 +145,37 @@ class NodeCheckTest(unittest.TestCase):
             got = campaign_node_check.check(d)
         self.assertEqual(len(got), 1)
         self.assertEqual(got[0]["unexplained_missing"], ["n2 at 95 s"])
+
+    def test_the_learner_nemesis_spare_is_checked_too(self):
+        learner = {"nodes": 3, "nemesis": ["learner"]}
+        with tempfile.TemporaryDirectory() as d:
+            # The spare, node 4, died: nothing kills it, so it is flagged.
+            chunk(
+                d,
+                "campaign-learner-job0-chunk0",
+                [(30, ALL + ("n4",)), (90, ALL)],
+                [],
+                params=learner,
+            )
+            # Present throughout: clean.
+            chunk(
+                d,
+                "campaign-learner-job0-chunk1",
+                [(30, ALL + ("n4",)), (90, ALL + ("n4",))],
+                [],
+                params=learner,
+            )
+            # Without the learner nemesis there is no node 4 to expect.
+            chunk(
+                d,
+                "campaign-txn-job0-chunk0",
+                [(30, ALL), (90, ALL)],
+                [],
+                params={"nodes": 3, "nemesis": ["kill"]},
+            )
+            got = campaign_node_check.check(d)
+        self.assertEqual([f["chunk"] for f in got], ["campaign-learner-job0-chunk0"])
+        self.assertEqual(got[0]["unexplained_missing"], ["n4 at 90 s"])
 
     def test_kill_windows_pair_kills_with_restarts(self):
         sched = [

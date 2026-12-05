@@ -2,6 +2,9 @@
 
 Usage: campaign_node_check.py [--ignore-kills] ARTS_DIR [NODES]
 
+NODES defaults to each report's own: its params.nodes, plus the spare the
+learner nemesis starts (node NODES + 1, never killed) when it ran.
+
 Each chunk artifact's resources.log samples, once a minute, every running
 `rkv server` (`rss <epoch> n<id> ...`). A node missing from a sample is
 explained only if the sample falls inside one of its nemesis kill-to-restart
@@ -90,7 +93,14 @@ def unexplained(
     return misses
 
 
-def check_chunk(d: str, nodes: int = 3, ignore_kills: bool = False) -> dict | None:
+def report_nodes(report: dict) -> int:
+    p = report.get("params") or {}
+    return p.get("nodes", 3) + (1 if "learner" in (p.get("nemesis") or []) else 0)
+
+
+def check_chunk(
+    d: str, nodes: int | None = None, ignore_kills: bool = False
+) -> dict | None:
     name = os.path.basename(d)
     log, cj = Path(d, "resources.log"), Path(d, "chunk.json")
     reports = sorted(glob.glob(os.path.join(d, "[0-9]*.json")))
@@ -98,7 +108,8 @@ def check_chunk(d: str, nodes: int = 3, ignore_kills: bool = False) -> dict | No
         return {"chunk": name, "why": "missing resources.log, chunk.json or report"}
     s = samples(log.read_text())
     report = json.loads(Path(reports[0]).read_text())
-    windows = kill_windows(report.get("nemesis_schedule", []), nodes)
+    n = nodes if nodes is not None else report_nodes(report)
+    windows = kill_windows(report.get("nemesis_schedule", []), n)
     if ignore_kills:
         windows = {n: [] for n in windows}
     end = int(Path(reports[0]).stem)
@@ -123,7 +134,9 @@ def check_chunk(d: str, nodes: int = 3, ignore_kills: bool = False) -> dict | No
     }
 
 
-def check(arts: str, nodes: int = 3, ignore_kills: bool = False) -> list[dict]:
+def check(
+    arts: str, nodes: int | None = None, ignore_kills: bool = False
+) -> list[dict]:
     chunks = sorted(glob.glob(os.path.join(arts, "campaign-*-chunk*")))
     return [f for f in (check_chunk(d, nodes, ignore_kills) for d in chunks) if f]
 
@@ -133,7 +146,7 @@ def main() -> None:
     ignore_kills = "--ignore-kills" in args
     args = [a for a in args if a != "--ignore-kills"]
     arts = args[0]
-    nodes = int(args[1]) if len(args) > 1 else 3
+    nodes = int(args[1]) if len(args) > 1 else None
     n = len(glob.glob(os.path.join(arts, "campaign-*-chunk*")))
     flagged = check(arts, nodes, ignore_kills)
     for f in flagged:
