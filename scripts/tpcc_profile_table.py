@@ -39,7 +39,8 @@ def row(path: Path) -> dict:
     s = d["server_reads"]
     q = d["run_queue"]
     return {
-        "config": path.stem,
+        # tpcc names a report by its timestamp; the directory names the run.
+        "config": path.parent.name if path.stem.isdigit() else path.stem,
         "nodes": d["nodes"],
         "terminals": d["terminals"],
         "nice": d.get("terminal_nice", 0),

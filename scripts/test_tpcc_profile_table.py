@@ -46,6 +46,13 @@ class TableTest(unittest.TestCase):
         self.assertAlmostEqual(r["raft_msgs_per_read"], 6.0)
         self.assertEqual(r["config"], "t32-r1")
 
+    def test_a_timestamp_named_report_takes_its_directory_name(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / "after-t32-r1" / "1796484348.json"
+            p.parent.mkdir()
+            p.write_text(json.dumps(report(4.0, 10.0)))
+            self.assertEqual(tpcc_profile_table.row(p)["config"], "after-t32-r1")
+
     def test_committed_profile_reports_parse(self):
         paths = glob.glob(os.path.join(ROOT, "results/tpcc-profile/*/*.json"))
         self.assertTrue(paths)
