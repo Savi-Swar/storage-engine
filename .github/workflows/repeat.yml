@@ -1,0 +1,39 @@
+name: repeat
+
+# Run one test file many times on one runner, to measure a flake rate.
+# Push a branch named repeat/<anything>. Not part of any PR.
+on:
+  push:
+    branches: ["repeat/**"]
+
+env:
+  CARGO_TERM_COLOR: always
+  TEST: snapshot_crash
+  RUNS: 10
+
+jobs:
+  repeat:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo test --release --test "$TEST" --no-run
+      - name: runs
+        run: |
+          set -u
+          fails=0
+          for i in $(seq 1 "$RUNS"); do
+            if cargo test --release --test "$TEST" > "run$i.log" 2>&1; then r=ok; else r=FAILED; fails=$((fails + 1)); fi
+            echo "run $i: $r $(grep '^test result' "run$i.log") retries $(grep -c 'start attempt' "run$i.log")"
+            [ "$r" = FAILED ] && sed -n '/^failures:/,$p' "run$i.log" | head -80
+          done
+          echo "$fails of $RUNS runs failed"
+          exit $((fails > 0))
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: repeat-logs
+          path: run*.log
+          retention-days: 30
