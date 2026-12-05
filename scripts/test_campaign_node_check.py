@@ -16,7 +16,7 @@ START = 1_000_000
 END = START + 604  # report timestamp: start + wall_s
 
 
-def chunk(root, name, samples, schedule, report=True):
+def chunk(root, name, samples, schedule, report=True, duration=None):
     d = Path(root) / name
     d.mkdir()
     lines = []
@@ -24,9 +24,10 @@ def chunk(root, name, samples, schedule, report=True):
         lines += [f"== {START + t} x", "df / 1G"]
         lines += [f"rss {START + t} {n} 100 90" for n in nodes]
     (d / "resources.log").write_text("\n".join(lines) + "\n")
-    (d / "chunk.json").write_text(
-        json.dumps({"chunk": 0, "wall_s": 604, "exit_code": 0})
-    )
+    meta = {"chunk": 0, "wall_s": 604, "exit_code": 0}
+    if duration is not None:
+        meta["duration_s"] = duration
+    (d / "chunk.json").write_text(json.dumps(meta))
     if report:
         (d / f"{END}.json").write_text(json.dumps({"nemesis_schedule": schedule}))
 
@@ -88,6 +89,50 @@ class NodeCheckTest(unittest.TestCase):
         )
         self.assertEqual(got[0]["unexplained_missing"], ["n1 at 30 s", "n1 at 90 s"])
         self.assertEqual(got[1]["unexplained_missing"], ["n3 at 90 s"])
+
+    def test_two_misses_one_fractional_offset_explains_are_explained(self):
+        # Campaign 47528535976 job13-chunk5: the misses at +29 s and +569 s
+        # fit their kill windows only for a start 2.45 to 2.55 s after the
+        # guess. No whole-second offset explains both.
+        sched = [
+            ev(27.45, "kill -9 node 3"),
+            ev(30.15, "restart node 3"),
+            ev(560.72, "kill -9 node 2"),
+            ev(561.997, "restart node 2"),
+            ev(563.925, "kill -9 node 2"),
+            ev(565.55, "restart node 2"),
+        ]
+        rows = [(29, ("n1", "n2"))] + [(29 + 60 * i, ALL) for i in range(1, 9)]
+        rows += [(569, ("n1", "n3"))]
+        with tempfile.TemporaryDirectory() as d:
+            chunk(d, "campaign-txn-job0-chunk0", rows, sched)
+            self.assertEqual(campaign_node_check.check(d), [])
+            # The control still sees both misses.
+            got = campaign_node_check.check(d, ignore_kills=True)
+        self.assertEqual(len(got), 1)
+        self.assertEqual(len(got[0]["unexplained_missing"]), 2)
+
+    def test_a_sample_after_the_duration_is_not_checked(self):
+        # The last sample lands while jepsen stops the nodes.
+        rows = [(30, ALL), (90, ALL), (605, ("n2", "n3"))]
+        with tempfile.TemporaryDirectory() as d:
+            chunk(d, "campaign-txn-job0-chunk0", rows, [], duration=600)
+            self.assertEqual(campaign_node_check.check(d), [])
+        # Without a duration it is checked, and so is a miss inside it.
+        with tempfile.TemporaryDirectory() as d:
+            chunk(d, "campaign-txn-job0-chunk0", rows, [])
+            chunk(
+                d,
+                "campaign-txn-job0-chunk1",
+                [(30, ALL), (560, ("n2", "n3"))],
+                [],
+                duration=600,
+            )
+            got = campaign_node_check.check(d)
+        self.assertEqual(
+            [f["chunk"] for f in got],
+            ["campaign-txn-job0-chunk0", "campaign-txn-job0-chunk1"],
+        )
 
     def test_kill_windows_pair_kills_with_restarts(self):
         sched = [

@@ -13,6 +13,11 @@ not count toward the campaign's hours.
 The report's times are relative to the chunk's start, the samples are
 epochs: the start is taken as the offset, within 30 s of the report's
 timestamp minus the chunk's wall time, that explains the most samples.
+Offsets are tried in 0.05 s steps: samples are whole seconds, and two
+misses in one chunk can leave a window of a tenth of a second that
+explains both. A sample after the chunk's duration (`duration_s` in
+chunk.json) is not checked: the load has ended and jepsen is stopping
+the nodes.
 
 Prints one line per flagged chunk and exits 1 if there is any.
 
@@ -27,6 +32,8 @@ import sys
 from pathlib import Path
 
 SLACK_S = 1.0
+STEP_S = 0.05
+SEARCH_S = 30
 
 
 def samples(log: str) -> list[tuple[int, set[str]]]:
@@ -61,11 +68,16 @@ def kill_windows(
 
 
 def unexplained(
-    s: list[tuple[int, set[str]]], windows: dict, start: float
+    s: list[tuple[int, set[str]]],
+    windows: dict,
+    start: float,
+    duration: float = float("inf"),
 ) -> list[tuple[float, str]]:
     misses = []
     for t, present in s:
         rel = t - start
+        if rel > duration + SLACK_S:
+            continue
         for n, w in windows.items():
             if n in present:
                 continue
@@ -86,12 +98,15 @@ def check_chunk(d: str, nodes: int = 3, ignore_kills: bool = False) -> dict | No
     if ignore_kills:
         windows = {n: [] for n in windows}
     end = int(Path(reports[0]).stem)
-    guess = end - json.loads(cj.read_text())["wall_s"]
+    meta = json.loads(cj.read_text())
+    guess = end - meta["wall_s"]
+    duration = float(meta.get("duration_s", float("inf")))
+    steps = round(SEARCH_S / STEP_S)
     best = min(
         # Nearest the expected start first, so ties keep the plain guess.
         (
-            unexplained(s, windows, guess + off)
-            for off in sorted(range(-30, 31), key=abs)
+            unexplained(s, windows, guess + k * STEP_S, duration)
+            for k in sorted(range(-steps, steps + 1), key=abs)
         ),
         key=len,
     )
