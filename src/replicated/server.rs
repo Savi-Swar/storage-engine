@@ -19,8 +19,8 @@ use crate::coding::{get_varint, put_varint};
 use crate::db::{Db, Options, WriteOp};
 use crate::raft::codec::{get_bytes, put_bytes};
 use crate::raft::{
-    ConfChange, ConfChangeKind, ConfState, Config, EntryKind, FileStorage, NodeId, RawNode,
-    ReadState, Role, Snapshot, SnapshotMeta, Storage,
+    ConfChange, ConfChangeKind, ConfState, Config, EntryKind, FileStorage, Message, MsgType,
+    NodeId, RawNode, ReadState, Role, Snapshot, SnapshotMeta, Storage,
 };
 use crate::version::Bounds;
 use std::collections::{BTreeMap, HashMap};
@@ -395,6 +395,9 @@ pub struct Server {
     /// This incarnation's first request id.
     first_req: u64,
     trace: Option<Trace>,
+    /// The one peer whose address came from its own messages
+    /// (`learn_peer`) rather than a conf change, and the term it led in.
+    learned: Option<(NodeId, u64)>,
 }
 
 impl Server {
@@ -537,6 +540,7 @@ impl Server {
             retired: false,
             first_req: next_req,
             trace,
+            learned: None,
         };
         server.repair_interrupted_install(marker);
         if server.trace.is_some() {
@@ -645,7 +649,8 @@ impl Server {
                 let mut next = first;
                 while let Some(ev) = next {
                     match ev {
-                        Event::Raft(m) => {
+                        Event::Raft(m, from_addr) => {
+                            self.learn_peer(&m, &from_addr);
                             self.node.step(m);
                         }
                         Event::Client(req, replier) => self.handle_client(req, replier),
@@ -1178,6 +1183,53 @@ impl Server {
     }
 
     /// Apply a membership change; `ctx` is `proposer | req id | address`.
+    /// Reach a sender we have no address for at the address its message
+    /// named. A replica that joins knowing only some members (`rkv server
+    /// --join` with the founders as peers) is sent appends by whoever
+    /// leads, but could not answer a leader it had no address for, and the
+    /// conf-change entries that carry the address never arrived: the
+    /// learner stayed at applied 0 (Dec 4 TPC-C setups, 7 of 8). Addresses
+    /// from conf changes still win: this only fills a gap.
+    ///
+    /// The peer port is unauthenticated, so this is bounded. A replica
+    /// that has a membership only learns addresses of its members. A
+    /// joiner with none yet (it cannot apply the entries that would give
+    /// it one) keeps a single learned address: the current leader's, taken
+    /// from a leader message (append, heartbeat, snapshot) at its term or
+    /// newer. It never replaces an address it already has, a newer-term
+    /// leader replaces the learned one, and a conf change for that peer
+    /// supersedes it. So spoofed frames cannot redirect a known peer or
+    /// make this replica start more than one extra sender thread.
+    fn learn_peer(&mut self, m: &Message, addr: &str) {
+        let cs = self.node.conf_state();
+        let members: Vec<NodeId> = cs
+            .voters
+            .iter()
+            .chain(&cs.learners)
+            .copied()
+            .filter(|id| *id != self.id)
+            .collect();
+        let known = self.peers.addr(m.from).is_some();
+        match may_learn(
+            m,
+            self.id,
+            self.node.term(),
+            addr,
+            known,
+            &members,
+            self.learned,
+        ) {
+            Learn::No => return,
+            Learn::Replace(old) => {
+                self.peers.remove(old);
+            }
+            Learn::Yes => {}
+        }
+        tr!(self, "shard={} learn peer {} at {addr}", self.shard, m.from);
+        self.peers.set(m.from, addr);
+        self.learned = Some((m.from, m.term));
+    }
+
     fn apply_membership(&mut self, cc: ConfChange, ctx: &[u8]) {
         let mut p = 0;
         let proposer = get_varint(ctx, &mut p).unwrap_or(0);
@@ -1188,6 +1240,9 @@ impl Server {
         self.node.apply_conf_change(cc);
         match cc.kind {
             ConfChangeKind::AddVoter | ConfChangeKind::AddLearner => {
+                if self.learned.is_some_and(|(id, _)| id == cc.node) {
+                    self.learned = None;
+                }
                 if !addr.is_empty() {
                     self.bases.insert(cc.node, addr.clone());
                     if let Some(a) = shard_addr(&addr, self.shard) {
@@ -1196,6 +1251,9 @@ impl Server {
                 }
             }
             ConfChangeKind::RemoveNode => {
+                if self.learned.is_some_and(|(id, _)| id == cc.node) {
+                    self.learned = None;
+                }
                 self.bases.remove(&cc.node);
                 if cc.node != self.id {
                     self.peers.remove(cc.node);
@@ -2225,6 +2283,45 @@ fn user_digest<'a>(rows: impl IntoIterator<Item = (&'a [u8], &'a [u8])>) -> (usi
     (n, h)
 }
 
+#[derive(Debug, PartialEq, Eq)]
+enum Learn {
+    No,
+    Yes,
+    /// Yes, in place of this previously learned peer.
+    Replace(NodeId),
+}
+
+/// Whether `m`, naming `addr` as its sender's address, may teach this
+/// replica (`me`, at `term`) that address. `known`: we already have one for
+/// the sender. `members`: the other members of our configuration (empty
+/// for a joiner that has applied none). `learned`: the address learned
+/// earlier, if any, and its leader's term. See `Server::learn_peer`.
+fn may_learn(
+    m: &Message,
+    me: NodeId,
+    term: u64,
+    addr: &str,
+    known: bool,
+    members: &[NodeId],
+    learned: Option<(NodeId, u64)>,
+) -> Learn {
+    let from_leader = matches!(
+        m.typ,
+        MsgType::AppendEntries | MsgType::Heartbeat | MsgType::InstallSnapshot
+    );
+    if m.from == me || addr.is_empty() || known || !from_leader || m.term < term {
+        return Learn::No;
+    }
+    if !members.is_empty() && !members.contains(&m.from) {
+        return Learn::No;
+    }
+    match learned {
+        None => Learn::Yes,
+        Some((old, t)) if old != m.from && m.term > t => Learn::Replace(old),
+        Some(_) => Learn::No,
+    }
+}
+
 fn session_key(id: u64) -> Vec<u8> {
     let mut k = META_SESSION.to_vec();
     k.extend_from_slice(&id.to_be_bytes());
@@ -2273,6 +2370,60 @@ mod session_tests {
         assert_ne!(rows(&[(b"a", b"1")]), base);
         // Length prefixes: moving a byte from key to value is a change.
         assert_ne!(rows(&[(b"ab", b"")]).1, rows(&[(b"a", b"b")]).1);
+    }
+
+    #[test]
+    fn a_peer_address_is_learned_only_from_a_current_leader_one_at_a_time() {
+        let msg = |typ, from, term| Message::new(typ, from, 5, term);
+        let a = "127.0.0.1:7400";
+        let hb = msg(MsgType::Heartbeat, 4, 3);
+        let none: &[NodeId] = &[];
+        // A joiner (no members yet) learns the leader's address.
+        assert_eq!(may_learn(&hb, 5, 3, a, false, none, None), Learn::Yes);
+        for typ in [MsgType::AppendEntries, MsgType::InstallSnapshot] {
+            assert_eq!(
+                may_learn(&msg(typ, 4, 3), 5, 3, a, false, none, None),
+                Learn::Yes
+            );
+        }
+        // Never overrides an address we already have.
+        assert_eq!(may_learn(&hb, 5, 3, a, true, none, None), Learn::No);
+        // Nothing to learn, or it is us.
+        assert_eq!(may_learn(&hb, 5, 3, "", false, none, None), Learn::No);
+        let me = msg(MsgType::Heartbeat, 5, 3);
+        assert_eq!(may_learn(&me, 5, 3, a, false, none, None), Learn::No);
+        // Only a leader's messages, and not from an older term.
+        assert_eq!(may_learn(&hb, 5, 4, a, false, none, None), Learn::No);
+        for typ in [
+            MsgType::RequestVote,
+            MsgType::RequestPreVote,
+            MsgType::AppendResponse,
+            MsgType::HeartbeatResponse,
+            MsgType::ReadIndex,
+            MsgType::TimeoutNow,
+        ] {
+            let m = msg(typ, 4, 3);
+            assert_eq!(
+                may_learn(&m, 5, 3, a, false, none, None),
+                Learn::No,
+                "{typ:?}"
+            );
+        }
+        // With a membership, only members.
+        assert_eq!(may_learn(&hb, 5, 3, a, false, &[1, 4], None), Learn::Yes);
+        assert_eq!(may_learn(&hb, 5, 3, a, false, &[1, 2], None), Learn::No);
+        // One at a time: a second sender is refused unless it leads a newer
+        // term, and then it replaces the first.
+        let other = msg(MsgType::Heartbeat, 6, 3);
+        assert_eq!(
+            may_learn(&other, 5, 3, a, false, none, Some((4, 3))),
+            Learn::No
+        );
+        let newer = msg(MsgType::Heartbeat, 6, 4);
+        assert_eq!(
+            may_learn(&newer, 5, 3, a, false, none, Some((4, 3))),
+            Learn::Replace(4)
+        );
     }
 
     #[test]
