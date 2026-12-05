@@ -443,12 +443,22 @@ fn sort_level(level: usize, files: &mut [Arc<LiveFile>]) {
     }
 }
 
+/// Serialize `doc` and hand it to `w` in one `write_all`. Serializing
+/// straight into a `File` made each of serde_json's small writes (a
+/// number, a comma) its own system call: most of the compaction
+/// thread's time under TPC-C (docs/tpcc.md, "Where the CPU goes").
+fn write_manifest_to(w: &mut impl std::io::Write, doc: &ManifestDoc) -> Result<()> {
+    let bytes = serde_json::to_vec(doc).map_err(std::io::Error::other)?;
+    w.write_all(&bytes)?;
+    Ok(())
+}
+
 fn write_manifest_doc(dir: &Path, doc: &ManifestDoc) -> Result<()> {
     let tmp = dir.join("MANIFEST.tmp");
     let path = dir.join("MANIFEST");
     {
         let mut f = fs::File::create(&tmp)?;
-        serde_json::to_writer(&mut f, doc).map_err(std::io::Error::other)?;
+        write_manifest_to(&mut f, doc)?;
         f.sync_all()?;
     }
     fs::rename(&tmp, &path)?;
@@ -470,6 +480,46 @@ mod tests {
             largest: make_internal_key(hi.as_bytes(), 1, Kind::Put),
             num_entries: 10,
         }
+    }
+
+    /// Counts the calls a writer gets, as the file would count system calls.
+    struct CountingWriter {
+        writes: usize,
+        bytes: Vec<u8>,
+    }
+
+    impl std::io::Write for CountingWriter {
+        fn write(&mut self, b: &[u8]) -> std::io::Result<usize> {
+            self.writes += 1;
+            self.bytes.extend_from_slice(b);
+            Ok(b.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn the_manifest_reaches_the_file_in_one_write_and_unchanged() {
+        let dir = tempfile::tempdir().unwrap();
+        let (vs, _) = VersionSet::open(dir.path(), 7).unwrap();
+        let mut e = VersionEdit::default();
+        for n in 0..40 {
+            e.added
+                .push((1, meta(n + 2, &format!("k{n:03}"), &format!("k{n:03}z"))));
+        }
+        vs.log_and_apply(e).unwrap();
+        let on_disk = fs::read(dir.path().join("MANIFEST")).unwrap();
+        let doc: ManifestDoc = serde_json::from_slice(&on_disk).unwrap();
+        let mut w = CountingWriter {
+            writes: 0,
+            bytes: Vec::new(),
+        };
+        write_manifest_to(&mut w, &doc).unwrap();
+        // Serializing into the writer directly made thousands of calls here.
+        assert_eq!(w.writes, 1);
+        // The same bytes as before: an existing MANIFEST still reads.
+        assert_eq!(w.bytes, on_disk);
     }
 
     #[test]
