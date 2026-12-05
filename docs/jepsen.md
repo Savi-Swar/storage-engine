@@ -72,6 +72,22 @@ after which the op is recorded as unresponded), and runs a seeded nemesis:
   bounds how long a deposed leader leads, and read safety must not rest
   on that timing.
 
+Actions run 47545410049 (one runner, 60 s runs, 4 clients plus the
+pinned readers; reports in `results/evidence/jepsen-learner/run-47545410049/`):
+
+| Build | check-quorum | Seeds | Learner cycles | Verdict |
+| --- | --- | --- | --- | --- |
+| normal | off | 1, 2, 3 | 16, 16, 13 | linearizable, every run |
+| normal | on | 1, 2 | 16, 16 | linearizable, every run |
+| `RKV_BREAK=learner-read-quorum` | off | 1 (30 s) | | stale read, exit 1 (`results/evidence/jepsen/negative-learner-read-quorum.json`) |
+| `RKV_BREAK=learner-read-quorum` | on | 1, 2, 3 | 16, 16, 13 | linearizable: not caught |
+
+With check-quorum on, the broken server passed all three runs: the
+cut-off leader steps down within about 150 ms, before the majority has
+elected a new leader and taken writes, so this workload never sees the
+stale read. A campaign that is meant to cover this class of bug has to
+run the learner nemesis with `--no-check-quorum`.
+
 The learner nemesis is checked against a broken server
 (`scripts/negative-controls.sh`, `RKV_BREAK=learner-read-quorum`, built
 only with the `negative-controls` feature). That server counts learners'
