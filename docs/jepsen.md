@@ -57,7 +57,29 @@ after which the op is recorded as unresponded), and runs a seeded nemesis:
   on every node (`RequestKind::Chaos { partition_from, .. }` makes the
   transport drop Raft messages to and from those peers in both
   directions); healed 1 to 4 s later. No root, no `pf`;
-- `stall`: 200 ms sleep before every log sync on one node for 1 to 3 s.
+- `stall`: 200 ms sleep before every log sync on one node for 1 to 3 s;
+- `learner` (not in the default set): a spare node, started empty with
+  `--join`, is added to shard 0 as a Raft learner; the shard's leader and
+  the learner are cut off from the other voters for 1 to 4 s; then the cut
+  heals and the learner is removed and its replica retired, and the cycle
+  repeats. With this nemesis, one extra client per voter only reads and
+  never leaves its node. A client that follows the leader hangs on its next
+  write to the cut-off leader and moves on, so without these pinned
+  readers nobody reads from the old leader after the new one takes
+  writes. `--no-check-quorum` starts the nodes with Raft check-quorum
+  off, so the cut-off leader stays leader for the whole cut instead of
+  about 150 ms. Reads must stay linearizable either way: check-quorum
+  bounds how long a deposed leader leads, and read safety must not rest
+  on that timing.
+
+The learner nemesis is checked against a broken server
+(`scripts/negative-controls.sh`, `RKV_BREAK=learner-read-quorum`, built
+only with the `negative-controls` feature). That server counts learners'
+heartbeat replies toward a read quorum, the stale-read bug fixed in
+67b627e, and the checker must flag it. The nemesis also found that a
+retired replica re-created at the same address could be killed by a
+heartbeat meant for its previous incarnation ("commit 256 beyond last
+index 0").
 
 At the end everything is healed and restarted, the clients drain, each key
 is read from every node and the values must agree, and the full history

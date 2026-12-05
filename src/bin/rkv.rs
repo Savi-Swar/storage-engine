@@ -136,6 +136,11 @@ enum Cmd {
         /// shard in `trace.*` files (0: none).
         #[arg(long, default_value_t = 0)]
         trace_mb: u64,
+        /// Turn off Raft check-quorum (fault tests only: reads must stay
+        /// linearizable without it, since it only bounds how long a cut-off
+        /// leader keeps leading).
+        #[arg(long)]
+        no_check_quorum: bool,
     },
     Put {
         #[arg(long, value_delimiter = ',')]
@@ -269,6 +274,7 @@ fn main() {
             chaos,
             join,
             trace_mb,
+            no_check_quorum,
         } => {
             let nodes = parse_nodes(peers);
             assert!(nodes.contains_key(&id), "this node's id must be in --peer");
@@ -280,6 +286,7 @@ fn main() {
             cfg.chaos = chaos;
             cfg.join = join;
             cfg.trace_mb = trace_mb;
+            cfg.check_quorum = !no_check_quorum;
             let node = Node::start(cfg).expect("start node");
             eprintln!("rkv node {id} hosting shards {:?}", node.shards());
             loop {

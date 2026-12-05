@@ -50,8 +50,9 @@ default = []
 # Enables the RocksDB baseline in the YCSB driver. Off by default so CI does
 # not compile RocksDB from source.
 rocksdb-bench = ["rocksdb"]
-# Deliberately broken transaction server for negative-control runs of the
-# Jepsen checker (RKV_BREAK=ignore-locks | no-first-committer-wins).
+# Deliberately broken servers for negative-control runs of the
+# Jepsen checkers (RKV_BREAK=ignore-locks | no-first-committer-wins |
+# learner-read-quorum).
 negative-controls = []
 
 [dev-dependencies]

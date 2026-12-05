@@ -189,6 +189,37 @@ impl Admin {
         }
     }
 
+    /// Host an empty replica of `shard` on `to` and add it to the group as a
+    /// learner. The map is not changed: a learner serves nothing.
+    pub fn add_learner(&mut self, shard: u64, to: NodeId) -> Result<(), ClientError> {
+        let base = self
+            .map
+            .nodes
+            .get(&to)
+            .cloned()
+            .ok_or_else(|| err(format!("unknown node {to}")))?;
+        // Via the destination's shard-0 port.
+        let mut admin0 = Client::new(vec![
+            shard_addr(&base, 0).ok_or_else(|| err("bad base address"))?
+        ]);
+        admin0.timeout = self.timeout;
+        expect_ok(admin0.call(RequestKind::HostShard { shard })?, "host shard")?;
+        self.wait("destination replica to listen", || {
+            Ok(self.status(to, shard).is_ok())
+        })?;
+        self.conf_change(shard, 1, to, &base)
+    }
+
+    /// Take a learner added by [`Admin::add_learner`] out of the group and
+    /// retire its replica.
+    pub fn remove_learner(&mut self, shard: u64, node: NodeId) -> Result<(), ClientError> {
+        self.conf_change(shard, 2, node, "")?;
+        if let Ok(mut c) = self.replica(node, shard) {
+            let _ = c.call(RequestKind::Retire);
+        }
+        Ok(())
+    }
+
     /// Move `shard`'s replica on `from` to `to`, keeping the group's size.
     pub fn move_replica(
         &mut self,
@@ -202,17 +233,9 @@ impl Admin {
             .get(&to)
             .cloned()
             .ok_or_else(|| err(format!("unknown node {to}")))?;
-        // 1. An empty replica on the destination (via its shard-0 port).
-        let mut admin0 = Client::new(vec![
-            shard_addr(&base, 0).ok_or_else(|| err("bad base address"))?
-        ]);
-        admin0.timeout = self.timeout;
-        expect_ok(admin0.call(RequestKind::HostShard { shard })?, "host shard")?;
-        self.wait("destination replica to listen", || {
-            Ok(self.status(to, shard).is_ok())
-        })?;
-        // 2. Learner; 3. caught up to the leader's commit index.
-        self.conf_change(shard, 1, to, &base)?;
+        // 1. An empty replica on the destination; 2. learner.
+        self.add_learner(shard, to)?;
+        // 3. Caught up to the leader's commit index.
         self.wait("learner to catch up", || {
             let (_, s) = self.leader(shard)?;
             let matched = s.progress.iter().find(|(n, _)| *n == to).map(|(_, m)| *m);
