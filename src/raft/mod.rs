@@ -134,6 +134,10 @@ pub enum MsgType {
     ReadIndex,
     ReadIndexResponse,
     TimeoutNow,
+    /// "That message was for an earlier incarnation of me": the reply to a
+    /// message whose `to_inc` is not the receiver's. It only carries the
+    /// sender's current `from_inc`.
+    WrongIncarnation,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -154,6 +158,11 @@ pub struct Message {
     pub reject_hint: u64,
     pub context: Vec<u8>,
     pub snapshot: Option<Snapshot>,
+    /// The sender's incarnation (see [`Config::incarnation`]); 0: untracked.
+    pub from_inc: u64,
+    /// The incarnation of the receiver this was meant for, as far as the
+    /// sender knows; 0: not known yet.
+    pub to_inc: u64,
 }
 
 impl Message {
@@ -171,6 +180,8 @@ impl Message {
             reject_hint: 0,
             context: Vec::new(),
             snapshot: None,
+            from_inc: 0,
+            to_inc: 0,
         }
     }
     pub fn is_local(&self) -> bool {

@@ -167,6 +167,44 @@ fn decode_merging(b: &[u8]) -> Option<(Vec<u8>, u64)> {
 /// initial state, and a replica that catches up by replaying the log from
 /// index 1 (a node started with `--join`) would see only later changes and
 /// believe a wrong set of voters. Applying them on a founder is a no-op.
+/// This replica's Raft incarnation (`raft::Config::incarnation`): the
+/// wall-clock time in nanoseconds when its directory first started, kept in
+/// `dir/incarnation`. A restart keeps it; a replica retired and re-created
+/// starts in a fresh directory and gets a later one. A clock rather than a
+/// counter, so that a node whose disk was wiped still comes back later than
+/// its old replicas.
+fn incarnation(dir: &std::path::Path, sync: bool) -> crate::Result<u64> {
+    let path = dir.join("incarnation");
+    match std::fs::read(&path) {
+        Ok(b) => {
+            let a: [u8; 8] = b.as_slice().try_into().map_err(|_| {
+                crate::Error::Corruption(format!("{}: {} bytes", path.display(), b.len()))
+            })?;
+            return Ok(u64::from_le_bytes(a));
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        Err(e) => return Err(e.into()),
+    }
+    let inc = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(1, |d| d.as_nanos() as u64)
+        .max(1);
+    let tmp = dir.join("incarnation.tmp");
+    {
+        use std::io::Write;
+        let mut f = std::fs::File::create(&tmp)?;
+        f.write_all(&inc.to_le_bytes())?;
+        if sync {
+            f.sync_all()?;
+        }
+    }
+    std::fs::rename(&tmp, &path)?;
+    if sync {
+        std::fs::File::open(dir)?.sync_all()?;
+    }
+    Ok(inc)
+}
+
 fn bootstrap_log(storage: &FileStorage, conf: &ConfState) -> crate::Result<()> {
     let mut voters = conf.voters.clone();
     voters.sort_unstable();
@@ -468,6 +506,7 @@ impl Server {
             .duration_since(std::time::UNIX_EPOCH)
             .map_or(0, |d| d.as_nanos() as u64);
         rcfg.seed = cfg.id.wrapping_mul(0x9e37_79b9_7f4a_7c15) ^ nanos;
+        rcfg.incarnation = incarnation(&cfg.dir, cfg.sync)?;
         let mut node = RawNode::new(rcfg, storage.clone());
         // Membership changes already applied to the engine live in the log
         // between the snapshot and `applied`; replay them into the core.
