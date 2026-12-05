@@ -50,6 +50,19 @@ class NodeCheckTest(unittest.TestCase):
             )
             self.assertEqual(campaign_node_check.check(d), [])
 
+    def test_ignore_kills_flags_a_miss_the_kill_window_explains(self):
+        sched = [ev(88.5, "kill -9 node 2"), ev(90.4, "restart node 2")]
+        with tempfile.TemporaryDirectory() as d:
+            chunk(
+                d,
+                "campaign-txn-job0-chunk0",
+                [(30, ALL), (90, ("n1", "n3")), (150, ALL)],
+                sched,
+            )
+            got = campaign_node_check.check(d, ignore_kills=True)
+        self.assertEqual(len(got), 1)
+        self.assertEqual(got[0]["unexplained_missing"], ["n2 at 90 s"])
+
     def test_a_node_that_never_started_or_died_is_flagged(self):
         with tempfile.TemporaryDirectory() as d:
             # Never started: missing everywhere, never killed.

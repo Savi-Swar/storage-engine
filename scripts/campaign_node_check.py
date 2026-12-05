@@ -1,6 +1,6 @@
 """Check that no node of a campaign chunk was down unless the nemesis killed it.
 
-Usage: campaign_node_check.py ARTS_DIR [NODES]
+Usage: campaign_node_check.py [--ignore-kills] ARTS_DIR [NODES]
 
 Each chunk artifact's resources.log samples, once a minute, every running
 `rkv server` (`rss <epoch> n<id> ...`). A node missing from a sample is
@@ -15,6 +15,9 @@ epochs: the start is taken as the offset, within 30 s of the report's
 timestamp minus the chunk's wall time, that explains the most samples.
 
 Prints one line per flagged chunk and exits 1 if there is any.
+
+--ignore-kills is the control: it treats every missing sample as
+unexplained, so its count shows how many chunks the kill windows clear.
 """
 
 import glob
@@ -71,7 +74,7 @@ def unexplained(
     return misses
 
 
-def check_chunk(d: str, nodes: int = 3) -> dict | None:
+def check_chunk(d: str, nodes: int = 3, ignore_kills: bool = False) -> dict | None:
     name = os.path.basename(d)
     log, cj = Path(d, "resources.log"), Path(d, "chunk.json")
     reports = sorted(glob.glob(os.path.join(d, "[0-9]*.json")))
@@ -80,6 +83,8 @@ def check_chunk(d: str, nodes: int = 3) -> dict | None:
     s = samples(log.read_text())
     report = json.loads(Path(reports[0]).read_text())
     windows = kill_windows(report.get("nemesis_schedule", []), nodes)
+    if ignore_kills:
+        windows = {n: [] for n in windows}
     end = int(Path(reports[0]).stem)
     guess = end - json.loads(cj.read_text())["wall_s"]
     best = min(
@@ -99,19 +104,27 @@ def check_chunk(d: str, nodes: int = 3) -> dict | None:
     }
 
 
-def check(arts: str, nodes: int = 3) -> list[dict]:
+def check(arts: str, nodes: int = 3, ignore_kills: bool = False) -> list[dict]:
     chunks = sorted(glob.glob(os.path.join(arts, "campaign-*-chunk*")))
-    return [f for f in (check_chunk(d, nodes) for d in chunks) if f]
+    return [f for f in (check_chunk(d, nodes, ignore_kills) for d in chunks) if f]
 
 
 def main() -> None:
-    arts = sys.argv[1]
-    nodes = int(sys.argv[2]) if len(sys.argv) > 2 else 3
+    args = sys.argv[1:]
+    ignore_kills = "--ignore-kills" in args
+    args = [a for a in args if a != "--ignore-kills"]
+    arts = args[0]
+    nodes = int(args[1]) if len(args) > 1 else 3
     n = len(glob.glob(os.path.join(arts, "campaign-*-chunk*")))
-    flagged = check(arts, nodes)
+    flagged = check(arts, nodes, ignore_kills)
     for f in flagged:
         print(json.dumps(f))
-    print(f"{n} chunks, {len(flagged)} with a node down that the nemesis did not kill")
+    what = (
+        "with a node missing from a sample"
+        if ignore_kills
+        else ("with a node down that the nemesis did not kill")
+    )
+    print(f"{n} chunks, {len(flagged)} {what}")
     sys.exit(1 if flagged else 0)
 
 

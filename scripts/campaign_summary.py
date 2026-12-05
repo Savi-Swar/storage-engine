@@ -20,8 +20,10 @@ are listed under invalid_chunks, not under failed_chunks.
 A chunk whose linearizability check ran out of search budget reports
 "linearizable": null and exits 3. It is listed under unknown_chunks, never
 under anomalous_chunks: it is not a violation, only undecided.
-Exits non-zero if any chunk is anomalous, failed, unknown or invalid, or any
-job died.
+Exits non-zero if any chunk is anomalous, failed or unknown, if any job
+died, or if invalid chunks left the campaign short of its planned load. An
+invalid chunk whose load was rerun (campaign_chunk.sh does not count it
+toward the job's time) stays listed but does not fail the summary.
 """
 
 import glob
@@ -125,6 +127,16 @@ def summarize(arts: str, mode: str, planned: int, jobs: int, env: dict) -> dict:
     }
 
 
+def problems(s: dict) -> list[str]:
+    """What fails a campaign. Invalid chunks fail it only if their load
+    was not made up by reruns."""
+    keys = ["anomalous_chunks", "failed_chunks", "unknown_chunks", "killed_jobs"]
+    out = [k for k in keys if s[k]]
+    if s["invalid_chunks"] and s["unrun_seconds"] > 0:
+        out.append("invalid_chunks (load not made up)")
+    return out
+
+
 def main() -> None:
     arts, mode, planned, jobs = (
         sys.argv[1],
@@ -137,14 +149,8 @@ def main() -> None:
     Path("chunks.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
     Path("summary.json").write_text(json.dumps(s, indent=2) + "\n")
     print(json.dumps(s, indent=2))
-    if (
-        s["anomalous_chunks"]
-        or s["failed_chunks"]
-        or s["unknown_chunks"]
-        or s["invalid_chunks"]
-        or s["killed_jobs"]
-    ):
-        raise SystemExit("campaign found problems")
+    if problems(s):
+        raise SystemExit("campaign found problems: " + ", ".join(problems(s)))
 
 
 if __name__ == "__main__":

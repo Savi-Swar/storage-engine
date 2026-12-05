@@ -285,6 +285,12 @@ class Summary(unittest.TestCase):
         )
         self.assertEqual(s["failed_chunks"], [])
         self.assertEqual(s["anomalous_chunks"], [])
+        # 1200 of the planned 1800 s were not made up: that fails.
+        self.assertEqual(
+            campaign_summary.problems(s), ["invalid_chunks (load not made up)"]
+        )
+        # Rerun until the planned load was met, the invalid chunks only inform.
+        self.assertEqual(campaign_summary.problems({**s, "unrun_seconds": 0}), [])
 
     def test_an_undecided_check_is_unknown_not_an_anomaly(self):
         with tempfile.TemporaryDirectory() as arts:
