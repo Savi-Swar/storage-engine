@@ -291,6 +291,8 @@ pub struct ServerConfig {
     /// Keep the most recent this-many MiB of request handling in
     /// `dir/trace.*` (see [`super::trace`]); 0 keeps none.
     pub trace_mb: u64,
+    /// Raft check-quorum; see [`super::NodeConfig::check_quorum`].
+    pub check_quorum: bool,
 }
 
 impl ServerConfig {
@@ -319,6 +321,7 @@ impl ServerConfig {
             on_split: None,
             join: false,
             trace_mb: 0,
+            check_quorum: true,
         }
     }
 }
@@ -499,6 +502,7 @@ impl Server {
         let mut rcfg = Config::new(cfg.id);
         rcfg.election_tick = cfg.election_tick;
         rcfg.heartbeat_tick = cfg.heartbeat_tick;
+        rcfg.check_quorum = cfg.check_quorum;
         // Election jitter must differ per node *and* per start: wall-clock
         // nanoseconds mixed with the id. (`Instant::now().elapsed()` here
         // was ~0, so the jitter was a constant per node id.)

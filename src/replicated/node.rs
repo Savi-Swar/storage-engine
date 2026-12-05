@@ -38,6 +38,9 @@ pub struct NodeConfig {
     pub join: bool,
     /// Per-shard trace ring size in MiB (0: none); see [`super::trace`].
     pub trace_mb: u64,
+    /// Raft check-quorum (a leader that cannot reach a quorum steps down).
+    /// Off only in fault tests: read safety must not depend on it.
+    pub check_quorum: bool,
 }
 
 impl NodeConfig {
@@ -56,6 +59,7 @@ impl NodeConfig {
             request_timeout_ticks: 500,
             join: false,
             trace_mb: 0,
+            check_quorum: true,
         }
     }
 }
@@ -288,6 +292,7 @@ fn start_shard(
     );
     sc.tick = cfg.tick;
     sc.election_tick = cfg.election_tick;
+    sc.check_quorum = cfg.check_quorum;
     sc.heartbeat_tick = cfg.heartbeat_tick;
     sc.snapshot_threshold = cfg.snapshot_threshold;
     sc.sync = cfg.sync;

@@ -168,6 +168,22 @@ struct ReadIndexReq {
     acks: HashMap<NodeId, ()>,
 }
 
+/// Negative control for the Jepsen learner nemesis
+/// (`scripts/negative-controls.sh`): only with the `negative-controls`
+/// feature and `RKV_BREAK=learner-read-quorum`, learners' heartbeat replies
+/// count toward a read quorum again, the stale-read bug fixed in 67b627e.
+#[cfg(feature = "negative-controls")]
+fn learners_confirm_reads() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var("RKV_BREAK").is_ok_and(|v| v == "learner-read-quorum"))
+}
+
+#[cfg(not(feature = "negative-controls"))]
+#[inline(always)]
+fn learners_confirm_reads() -> bool {
+    false
+}
+
 /// Volatile state the owner may want to observe.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SoftState {
@@ -1127,7 +1143,7 @@ impl<S: Storage> RawNode<S> {
     fn ack_read_index(&mut self, from: NodeId, ctx: &[u8]) {
         // Only voters make a quorum. Learners get heartbeats too, and their
         // replies must not count: leader plus learner is not a majority.
-        if !self.is_voter(from) {
+        if !self.is_voter(from) && !learners_confirm_reads() {
             return;
         }
         let q = self.quorum();
