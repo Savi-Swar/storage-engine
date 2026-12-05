@@ -11,8 +11,12 @@ its own), which weakens the chunk without failing it, so such a chunk must
 not count toward the campaign's hours.
 
 The report's times are relative to the chunk's start, the samples are
-epochs: the start is taken as the offset, within 30 s of the report's
+epochs: the start is taken as the offset, within 3 s of the report's
 timestamp minus the chunk's wall time, that explains the most samples.
+The window is narrow on purpose: sliding the start further explains real
+outages away (a sample dropped at random was caught in 44 of 80 trials
+with +-30 s, 57 of 80 with +-3 s), and on the 50 h campaign (run
+47528535976) the offsets chosen were at most 2.45 s, p99 0.25 s.
 Offsets are tried in 0.05 s steps: samples are whole seconds, and two
 misses in one chunk can leave a window of a tenth of a second that
 explains both. A sample after the chunk's duration (`duration_s` in
@@ -33,7 +37,7 @@ from pathlib import Path
 
 SLACK_S = 1.0
 STEP_S = 0.05
-SEARCH_S = 30
+SEARCH_S = 3
 
 
 def samples(log: str) -> list[tuple[int, set[str]]]:

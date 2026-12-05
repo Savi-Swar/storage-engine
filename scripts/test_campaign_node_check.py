@@ -134,6 +134,17 @@ class NodeCheckTest(unittest.TestCase):
             ["campaign-txn-job0-chunk0", "campaign-txn-job0-chunk1"],
         )
 
+    def test_a_miss_explained_only_by_a_far_offset_is_flagged(self):
+        # n2 is missing at +95 s; its only kill window is 100 to 101 s, so
+        # explaining it would take a start 4 s or more off the guess.
+        sched = [ev(100, "kill -9 node 2"), ev(101, "restart node 2")]
+        rows = [(35, ALL), (95, ("n1", "n3")), (155, ALL)]
+        with tempfile.TemporaryDirectory() as d:
+            chunk(d, "campaign-txn-job0-chunk0", rows, sched)
+            got = campaign_node_check.check(d)
+        self.assertEqual(len(got), 1)
+        self.assertEqual(got[0]["unexplained_missing"], ["n2 at 95 s"])
+
     def test_kill_windows_pair_kills_with_restarts(self):
         sched = [
             ev(1, "kill -9 node 1"),
