@@ -33,9 +33,19 @@ jobs:
               sync=""; [ "${cfg##*-}" = nosync ] && sync="--no-sync"
               out="out/$cfg-r$rep"; mkdir -p "$out"
               rm -rf work
-              echo "== $cfg rep $rep load $(cut -d' ' -f1-3 /proc/loadavg)"
+              # Let the previous config's load decay (1-min average under
+              # 2, at most 120 s) so configs do not inherit each other's.
+              waited=0
+              while [ "$waited" -lt 120 ] && awk '{exit !($1 >= 2)}' /proc/loadavg; do
+                sleep 5; waited=$((waited + 5))
+              done
+              echo "== $cfg rep $rep waited ${waited}s load $(cut -d' ' -f1-3 /proc/loadavg)"
               target/release/tpcc --nodes 5 --warehouses 10 --terminals "$t" --warmup 10 \
-                --duration 60 --seed 1 $sync --dir work --out "$out" > "$out/log.txt" 2>&1 || { echo "$cfg failed"; tail -20 "$out/log.txt"; rc=1; }
+                --duration 60 --seed 1 $sync --dir work --out "$out" > "$out/log.txt" 2>&1 || {
+                  echo "$cfg failed"; tail -20 "$out/log.txt"; rc=1
+                  # The servers' own logs say why setup stalled.
+                  mkdir -p "$out/nodes"; cp work/*.log "$out/nodes/" 2>/dev/null || true
+                }
             done
           done
           rm -rf work
