@@ -7,6 +7,17 @@
 //! jepsen --nodes 3 --duration 30 --clients 4 --keys 5 --nemesis kill,pause,partition,stall
 //! ```
 //!
+//! The `learner` nemesis (not in the default set) starts one spare node
+//! that holds nothing. Each time it fires, it adds the spare to shard 0 as
+//! a Raft learner, cuts the shard's leader and the learner off from the
+//! other voters for 1 to 4 s, heals, and removes the learner again. A
+//! leader that counts the learner's heartbeat replies toward a read quorum
+//! confirms reads with only itself and the learner while the majority
+//! elects a new leader and takes writes: stale reads. `--no-check-quorum`
+//! keeps the cut-off leader leading for the whole cut instead of about
+//! 150 ms, so such a bug cannot hide in the step-down race; reads must be
+//! linearizable either way.
+//!
 //! `--txn` switches to cross-shard transactions: the cluster is split into
 //! two shards at "m", clients run bank transfers between accounts on both
 //! shards and read-only audits of every balance, and the history is checked
@@ -53,8 +64,8 @@ struct Args {
     keys: u64,
     #[arg(long, default_value_t = 7100)]
     base_port: u16,
-    /// Comma-separated subset of kill,pause,partition,stall; "none" for a
-    /// control run.
+    /// Comma-separated subset of kill,pause,partition,stall,learner; "none"
+    /// for a control run.
     #[arg(long, default_value = "kill,pause,partition,stall")]
     nemesis: String,
     #[arg(long, default_value_t = 1)]
@@ -86,6 +97,9 @@ struct Args {
     /// keeps none. The campaign uploads them with a failed chunk.
     #[arg(long, default_value_t = 0)]
     trace_mb: u64,
+    /// Start every node with Raft check-quorum off (see the module docs).
+    #[arg(long)]
+    no_check_quorum: bool,
 }
 
 struct Node {
@@ -94,6 +108,8 @@ struct Node {
     dir: PathBuf,
     child: Option<Child>,
     paused: bool,
+    /// The learner nemesis's spare: starts empty and waits to be added.
+    join: bool,
 }
 
 struct Cluster {
@@ -105,6 +121,7 @@ struct Cluster {
     peers: Vec<String>,
     tick_ms: u64,
     trace_mb: u64,
+    check_quorum: bool,
 }
 
 impl Cluster {
@@ -134,8 +151,16 @@ impl Cluster {
             .arg(self.trace_mb.to_string())
             .stdout(Stdio::null())
             .stderr(log);
+        if !self.check_quorum {
+            cmd.arg("--no-check-quorum");
+        }
         for p in &self.peers {
             cmd.arg("--peer").arg(p);
+        }
+        if n.join {
+            cmd.arg("--join")
+                .arg("--peer")
+                .arg(format!("{}={}", n.id, n.addr));
         }
         n.child = Some(cmd.spawn().expect("spawn rkv"));
         n.paused = false;
@@ -304,6 +329,22 @@ fn main() {
             dir: ndir,
             child: None,
             paused: false,
+            join: false,
+        });
+    }
+    let learner_nemesis = nemeses.iter().any(|x| x == "learner");
+    if learner_nemesis {
+        // The spare: in no group until the learner nemesis adds it.
+        let i = args.nodes + 1;
+        let ndir = dir.join(format!("n{i}"));
+        fs::create_dir_all(&ndir).unwrap();
+        nodes.push(Node {
+            id: i,
+            addr: format!("127.0.0.1:{}", args.base_port + 10 * (i as u16 - 1)),
+            dir: ndir,
+            child: None,
+            paused: false,
+            join: true,
         });
     }
     let mut cluster = Cluster {
@@ -313,23 +354,29 @@ fn main() {
         peers,
         tick_ms: args.tick_ms,
         trace_mb: args.trace_mb,
+        check_quorum: !args.no_check_quorum,
     };
-    for i in 0..args.nodes as usize {
+    for i in 0..cluster.nodes.len() {
         cluster.spawn(i);
     }
-    let addrs = cluster.addrs();
+    // Clients and the final-state check use the voters only.
+    let every_addr = cluster.addrs();
+    let addrs: Vec<String> = every_addr[..args.nodes as usize].to_vec();
+    let spare = learner_nemesis.then(|| (args.nodes + 1, every_addr[args.nodes as usize].clone()));
     let shards: u64 = if args.txn { 2 } else { 1 };
     // Every server of each node, for partitions and stalls.
     let chaos_addrs: Vec<Vec<String>> = addrs
         .iter()
         .map(|a| (0..shards).filter_map(|s| shard_addr(a, s)).collect())
         .collect();
-    let all_chaos: Vec<String> = chaos_addrs.concat();
+    let mut all_chaos: Vec<String> = chaos_addrs.concat();
+    // The spare's chaos endpoint is its shard-0 server (its base address).
+    all_chaos.extend(spare.iter().map(|(_, a)| a.clone()));
     let cluster = Arc::new(Mutex::new(cluster));
 
     // Every node must be up (a node that failed to start, say on a port
     // already in use, would leave a weaker cluster than the report claims).
-    let mut node_problems: Vec<String> = not_answering(&addrs, Duration::from_secs(30))
+    let mut node_problems: Vec<String> = not_answering(&every_addr, Duration::from_secs(30))
         .into_iter()
         .map(|a| format!("{a} did not answer Status at the start"))
         .collect();
@@ -413,31 +460,36 @@ fn main() {
                         Err(_) => st.rejected += 1,
                     }
                 } else {
-                    let r = client.get(&kb);
-                    let respond = start.elapsed().as_micros() as u64;
-                    let mut st = stats.lock().unwrap();
-                    match r {
-                        Ok(v) => {
-                            let val = v
-                                .map(|b| String::from_utf8_lossy(&b).parse::<u64>().unwrap_or(0))
-                                .unwrap_or(0);
-                            st.reads_ok += 1;
-                            history.lock().unwrap().push((
-                                key,
-                                Event {
-                                    op: Op::Read,
-                                    invoke,
-                                    respond: Some(respond),
-                                    result: Some(val),
-                                },
-                            ));
-                        }
-                        Err(lsm::replicated::ClientError::Unavailable(_)) => {
-                            st.reads_unresponded += 1;
-                        }
-                        Err(_) => st.rejected += 1,
-                    }
+                    read_register(&mut client, key, invoke, start, &history, &stats);
                 }
+            }
+        }));
+    }
+    // With the learner nemesis, one more client per voter that only reads
+    // and never leaves its node: the cut-off leader keeps serving it, as a
+    // client in another datacenter would keep reaching it. (A client that
+    // follows the leader hangs on its next write there and moves on, so it
+    // stops reading from the old leader before the new one takes writes.)
+    let pinned: Vec<String> = if learner_nemesis && !args.txn {
+        addrs.clone()
+    } else {
+        Vec::new()
+    };
+    for (r, addr) in pinned.into_iter().enumerate() {
+        let stop = stop.clone();
+        let history = history.clone();
+        let stats = stats.clone();
+        let keys = args.keys;
+        let op_timeout = Duration::from_millis(args.op_timeout_ms);
+        workers.push(thread::spawn(move || {
+            let mut rng = StdRng::seed_from_u64(args.seed * 1000 + 500 + r as u64);
+            let mut client = Client::new(vec![addr]);
+            client.timeout = op_timeout;
+            client.rpc_timeout = Duration::from_millis(1000);
+            while !stop.load(Ordering::Relaxed) {
+                let key = rng.gen_range(0..keys);
+                let invoke = start.elapsed().as_micros() as u64;
+                read_register(&mut client, key, invoke, start, &history, &stats);
             }
         }));
     }
@@ -452,6 +504,8 @@ fn main() {
         let chaos_addrs = chaos_addrs.clone();
         let all_chaos = all_chaos.clone();
         let n = args.nodes as usize;
+        let spare = spare.clone();
+        let voters: BTreeMap<u64, String> = (1..=args.nodes).zip(addrs.iter().cloned()).collect();
         thread::spawn(move || {
             let mut rng = StdRng::seed_from_u64(args.seed);
             let note = |schedule: &Mutex<Vec<NemesisEvent>>, s: String| {
@@ -545,6 +599,52 @@ fn main() {
                             note(&schedule, format!("stall off on node {}", idx + 1));
                         }
                     }
+                    "learner" => {
+                        let Some((sid, saddr)) = &spare else { continue };
+                        let mut admin = Admin::new(ShardMap::single(voters.clone()));
+                        admin.add_node(*sid, saddr);
+                        admin.timeout = Duration::from_secs(5);
+                        if let Err(e) = admin.add_learner(0, *sid) {
+                            note(&schedule, format!("add learner {sid} failed: {e}"));
+                            continue;
+                        }
+                        note(&schedule, format!("add node {sid} as a learner of shard 0"));
+                        if let Ok((l, _)) = admin.leader(0) {
+                            // The leader and the learner on one side, the
+                            // other voters on the other.
+                            let rest: Vec<u64> = (1..=n as u64).filter(|i| *i != l).collect();
+                            let mut cut: Vec<(String, Vec<u64>)> = Vec::new();
+                            for (i, node_addrs) in chaos_addrs.iter().enumerate() {
+                                let from = if i as u64 + 1 == l {
+                                    rest.clone()
+                                } else {
+                                    vec![l, *sid]
+                                };
+                                cut.extend(node_addrs.iter().map(|a| (a.clone(), from.clone())));
+                            }
+                            cut.push((saddr.clone(), rest.clone()));
+                            for (a, from) in cut {
+                                let mut cl = Client::new(vec![a]);
+                                cl.rpc_timeout = Duration::from_millis(300);
+                                let _ = cl.chaos(from, 0);
+                            }
+                            note(&schedule, format!("isolate leader {l} with learner {sid}"));
+                            thread::sleep(Duration::from_millis(rng.gen_range(1000..4000)));
+                            let failed = clear_chaos_all(&all_chaos, 3);
+                            note(
+                                &schedule,
+                                if failed.is_empty() {
+                                    "heal partition".into()
+                                } else {
+                                    format!("heal partition (not acked by {failed:?}; final heal retries)")
+                                },
+                            );
+                        }
+                        match admin.remove_learner(0, *sid) {
+                            Ok(()) => note(&schedule, format!("remove learner {sid}")),
+                            Err(e) => note(&schedule, format!("remove learner {sid} failed: {e}")),
+                        }
+                    }
                     other => eprintln!("unknown nemesis {other}"),
                 }
             }
@@ -559,7 +659,7 @@ fn main() {
     {
         let mut c = cluster.lock().unwrap();
         c.reap(start.elapsed());
-        for i in 0..args.nodes as usize {
+        for i in 0..c.nodes.len() {
             if c.nodes[i].paused {
                 c.signal(i, "-CONT");
                 c.nodes[i].paused = false;
@@ -578,7 +678,7 @@ fn main() {
         w.join().unwrap();
     }
     node_problems.extend(
-        not_answering(&addrs, Duration::from_secs(20))
+        not_answering(&every_addr, Duration::from_secs(20))
             .into_iter()
             .map(|a| format!("{a} did not answer Status after the final heal")),
     );
@@ -621,7 +721,7 @@ fn main() {
         let mut c = cluster.lock().unwrap();
         c.reap(start.elapsed());
         node_problems.append(&mut c.exits);
-        for i in 0..args.nodes as usize {
+        for i in 0..c.nodes.len() {
             c.kill(i);
         }
     }
@@ -845,6 +945,43 @@ fn setup_txn(addrs: &[String], accounts: usize) -> (ShardMap, TxnRecord) {
             "could not write the initial balances"
         );
         thread::sleep(Duration::from_millis(200));
+    }
+}
+
+/// One register read; an answered one goes into the history (an
+/// unanswered read constrains nothing, so it is only counted).
+fn read_register(
+    client: &mut Client,
+    key: u64,
+    invoke: u64,
+    start: Instant,
+    history: &Mutex<Vec<(u64, Event)>>,
+    stats: &Mutex<Stats>,
+) {
+    let kb = format!("reg{key}").into_bytes();
+    let r = client.get(&kb);
+    let respond = start.elapsed().as_micros() as u64;
+    let mut st = stats.lock().unwrap();
+    match r {
+        Ok(v) => {
+            let val = v
+                .map(|b| String::from_utf8_lossy(&b).parse::<u64>().unwrap_or(0))
+                .unwrap_or(0);
+            st.reads_ok += 1;
+            history.lock().unwrap().push((
+                key,
+                Event {
+                    op: Op::Read,
+                    invoke,
+                    respond: Some(respond),
+                    result: Some(val),
+                },
+            ));
+        }
+        Err(lsm::replicated::ClientError::Unavailable(_)) => {
+            st.reads_unresponded += 1;
+        }
+        Err(_) => st.rejected += 1,
     }
 }
 
