@@ -130,9 +130,11 @@ ReadIndex quorum round), apply (waiting for the applied index) and serve.
   runnable threads on 4 vCPUs, and some task stalled for CPU two thirds
   of the time.
 - Each read costs about 6 Raft messages, because every read sends its own
-  heartbeat round to all replicas. (The count is all Raft messages
-  received over reads served, so it includes write traffic; with one
-  terminal it is still 5.9.)
+  heartbeat round to its group's replicas. The count is all Raft messages
+  the servers received divided by reads served, so it includes write
+  traffic; with one terminal it is still 5.9. Both cluster sizes run 6
+  shards of 3 replicas (replication is min(3, nodes)), which is why 3 and
+  5 nodes give the same count.
 - Waiting for apply and serving the read are under 0.1 ms each.
 - Lowering the terminals' priority shortens the round by about 12% but
   does not raise throughput: the terminals, which also take CPU, get
