@@ -1811,6 +1811,23 @@ mod tests {
     }
 
     #[test]
+    fn a_wrong_incarnation_reply_only_carries_the_senders_incarnation() {
+        let (mut nodes, _) = three_with_incarnations();
+        let l = nodes.get_mut(&1).unwrap();
+        let term = l.term;
+        assert!(l.is_leader());
+        // From a re-created node 2 whose term is far ahead: it must not
+        // depose the leader or move its term, only teach it incarnation 21.
+        let mut r = Message::new(MsgType::WrongIncarnation, 2, 1, term + 5);
+        r.from_inc = 21;
+        r.to_inc = 10;
+        l.step(r);
+        assert_eq!(l.term, term);
+        assert!(l.is_leader());
+        assert_eq!(l.peer_inc.get(&2), Some(&21));
+    }
+
+    #[test]
     fn read_index_round_trip() {
         let mut nodes: BTreeMap<NodeId, RawNode<MemStorage>> =
             (1..=3).map(|i| (i, node(i, &[1, 2, 3]))).collect();

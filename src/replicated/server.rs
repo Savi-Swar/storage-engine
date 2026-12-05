@@ -161,12 +161,6 @@ fn decode_merging(b: &[u8]) -> Option<(Vec<u8>, u64)> {
     decode_merging_phase(b).map(|(e, r, _)| (e, r))
 }
 
-/// Write the founding membership into a fresh log as committed `AddVoter`
-/// entries at indices `1..=n`, term 1, identical on every founding replica
-/// (as etcd does). Without them the membership lives only in each founder's
-/// initial state, and a replica that catches up by replaying the log from
-/// index 1 (a node started with `--join`) would see only later changes and
-/// believe a wrong set of voters. Applying them on a founder is a no-op.
 /// This replica's Raft incarnation (`raft::Config::incarnation`): the
 /// wall-clock time in nanoseconds when its directory first started, kept in
 /// `dir/incarnation`. A restart keeps it; a replica retired and re-created
@@ -205,6 +199,12 @@ fn incarnation(dir: &std::path::Path, sync: bool) -> crate::Result<u64> {
     Ok(inc)
 }
 
+/// Write the founding membership into a fresh log as committed `AddVoter`
+/// entries at indices `1..=n`, term 1, identical on every founding replica
+/// (as etcd does). Without them the membership lives only in each founder's
+/// initial state, and a replica that catches up by replaying the log from
+/// index 1 (a node started with `--join`) would see only later changes and
+/// believe a wrong set of voters. Applying them on a founder is a no-op.
 fn bootstrap_log(storage: &FileStorage, conf: &ConfState) -> crate::Result<()> {
     let mut voters = conf.voters.clone();
     voters.sort_unstable();
@@ -2429,6 +2429,26 @@ fn session_to_evict(rows: &[(u64, u64, u64)], max: usize) -> Option<u64> {
 #[cfg(test)]
 mod session_tests {
     use super::*;
+
+    #[test]
+    fn a_replica_keeps_its_incarnation_across_restarts() {
+        let d = tempfile::tempdir().unwrap();
+        let first = incarnation(d.path(), true).unwrap();
+        assert!(first > 0);
+        // A restart reads the same value back, however much later.
+        std::thread::sleep(std::time::Duration::from_millis(2));
+        assert_eq!(incarnation(d.path(), true).unwrap(), first);
+        assert_eq!(incarnation(d.path(), false).unwrap(), first);
+        // A re-created replica, in a fresh directory, gets a later one.
+        let d2 = tempfile::tempdir().unwrap();
+        assert!(incarnation(d2.path(), false).unwrap() > first);
+        // A torn file is corruption, not a new incarnation.
+        std::fs::write(d.path().join("incarnation"), [1, 2, 3]).unwrap();
+        assert!(matches!(
+            incarnation(d.path(), true),
+            Err(crate::Error::Corruption(_))
+        ));
+    }
 
     #[test]
     fn the_user_digest_skips_replica_rows_and_sees_every_user_byte() {

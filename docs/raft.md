@@ -199,6 +199,13 @@ re-created as a voter could vote again in a term it already voted in.
 Replicas are re-created as learners (`move_replica` adds them as learners
 first), which never vote.
 
+The two fields trail each message and are optional on the read side, so a
+new node decodes an old node's messages. The reverse does not hold: an
+older binary rejects a frame with trailing bytes, so in a cluster that mixes
+versions the old nodes drop everything the new ones send. Rolling upgrades
+across this change are not supported; upgrade every node of a cluster
+together.
+
 ## Correctness properties the simulation checks
 
 Election safety (at most one leader per term), log matching (same index
