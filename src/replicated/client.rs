@@ -482,6 +482,19 @@ impl ShardedClient {
         let new_shard = self.map.next_shard_id();
         let deadline = Instant::now() + self.timeout;
         loop {
+            // A retry after a lost reply: the split already applied, and the
+            // map has since learned the child it created (this client picked
+            // its id). Asking again would reach the child and be refused.
+            if let Some(d) = self.map.get(new_shard) {
+                if d.start.as_slice() == at {
+                    if !self.clients.contains_key(&new_shard) {
+                        let mut c = Client::new(self.map.shard_addrs(d));
+                        c.timeout = self.timeout;
+                        self.clients.insert(new_shard, c);
+                    }
+                    return Ok(new_shard);
+                }
+            }
             let shard =
                 self.map.locate(at).map(|d| d.id).ok_or_else(|| {
                     ClientError::Rejected("key not covered by the shard map".into())
