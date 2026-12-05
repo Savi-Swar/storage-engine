@@ -7,6 +7,8 @@ name: repro-flaky
 #                       caught up but served k0000's value from before the crash)
 #   snapshot-crash-all  the whole snapshot_crash binary, all tests at once as
 #                       `cargo test` runs them, where clusters compete for ports
+#   <case>-1cpu         any of the above with every process pinned to one CPU
+#                       (taskset -c 0), so threads interleave differently
 #   joiner              tests/rebalance.rs a_joiner_catches_up_from_a_leader_it_was_not_told_about
 #                       (failed once: CI run 47558135505, commit 48681d0)
 # Four jobs of ITERS runs each. A failing run's output is uploaded; the
@@ -18,7 +20,7 @@ on:
 
 env:
   CARGO_TERM_COLOR: always
-  ITERS: 50
+  ITERS: 100
 
 jobs:
   repro:
@@ -35,7 +37,11 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - name: pick the test
         run: |
-          case "${GITHUB_REF_NAME#repro/}" in
+          name="${GITHUB_REF_NAME#repro/}"
+          pin=""
+          case "$name" in *-1cpu-*) pin="taskset -c 0" ;; esac
+          echo "PIN=$pin" >> "$GITHUB_ENV"
+          case "$name" in
             snapshot-crash-all-*) t=snapshot_crash f="" ;;
             snapshot-crash-*) t=snapshot_crash f=crash_after_the_log_records_the_snapshot ;;
             joiner-*) t=rebalance f=a_joiner_catches_up_from_a_leader_it_was_not_told_about ;;
@@ -57,7 +63,7 @@ jobs:
           mkdir -p out/kept
           pass=0 fail=0
           for i in $(seq 1 "$ITERS"); do
-            if SNAPSHOT_CRASH_KEEP="$PWD/out/kept/run$i" "$bin" "${args[@]}" > "out/run$i.txt" 2>&1; then
+            if SNAPSHOT_CRASH_KEEP="$PWD/out/kept/run$i" $PIN "$bin" "${args[@]}" > "out/run$i.txt" 2>&1; then
               pass=$((pass + 1)); rm -f "out/run$i.txt"; rm -rf "out/kept/run$i"
             else
               fail=$((fail + 1)); echo "::error::run $i failed"; tail -60 "out/run$i.txt"
