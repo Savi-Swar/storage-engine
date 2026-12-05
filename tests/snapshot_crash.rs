@@ -24,6 +24,7 @@ mod common;
 
 use lsm::replicated::{Client, ClientError, RequestKind, ResponseBody};
 use std::fs;
+use std::os::unix::process::ExitStatusExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
@@ -342,8 +343,15 @@ fn crash_at(failpoints: &[&str]) -> Cluster {
         c.spawn(2, Some(fp));
         let st = c.wait_exit(2, Duration::from_secs(30));
         assert!(!st.success(), "node 3 exited cleanly: {st:?}");
+        // The process aborts either way: at the failpoint itself, or
+        // through `rkv server`'s panic hook for `panic:<step>`.
+        assert_eq!(st.signal(), Some(6), "node 3 did not abort: {st:?}");
+        let said = match fp.strip_prefix("panic:") {
+            Some(step) => format!("failpoint {step}: panic"),
+            None => format!("failpoint {fp}: abort"),
+        };
         assert!(
-            c.stderr(2).contains(&format!("failpoint {fp}: abort")),
+            c.stderr(2).contains(&said),
             "node 3 died elsewhere:\n{}",
             c.stderr(2)
         );
@@ -493,4 +501,12 @@ fn a_client_pointed_at_another_clusters_node_is_refused() {
     }
     // A client given all of B's addresses goes around the foreign one.
     assert_eq!(b.client().get(&key(0)).unwrap(), Some(val(0, 1)));
+}
+
+/// A panic on a shard thread (here, mid-install) stops the whole `rkv`
+/// process instead of leaving its listener and peers running with a dead
+/// shard behind them; the restart then repairs as after an abort.
+#[test]
+fn a_panic_mid_install_stops_the_process() {
+    rebuilt("panic:install-after-log");
 }

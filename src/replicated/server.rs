@@ -1641,6 +1641,10 @@ impl Server {
 
     /// Build a real snapshot from the engine, replacing the split placeholder.
     fn materialise_snapshot(&mut self) -> Option<Snapshot> {
+        // The payload is the engine; it must hold what `applied` claims.
+        if self.engine_behind().is_some() {
+            return None;
+        }
         let kvs = match self.dump_engine() {
             Ok(k) => k,
             Err(e) => {
@@ -1805,7 +1809,13 @@ impl Server {
             // that starts past the engine's marker would leave the entries
             // in between unapplied while the marker then claims them.
             let first = rd.committed_entries[0].index;
-            let marker = self.engine_marker();
+            let marker = match self.engine_marker() {
+                Ok(m) => m,
+                Err(e) => panic!(
+                    "rkv-{} shard {}: engine marker unreadable before applying {first}: {e}",
+                    self.id, self.shard
+                ),
+            };
             if marker.saturating_add(1) < first {
                 panic!(
                     "rkv-{} shard {}: engine at {marker} would apply from {first}: entries {}..{} were never applied",
@@ -1980,8 +1990,13 @@ impl Server {
                 }
                 last = e.index;
             }
+            // The marker must cover what `applied` claims: without it a
+            // restart would start past entries the engine never recorded.
             if let Err(err) = self.db().put(META_APPLIED, &last.to_le_bytes()) {
-                eprintln!("rkv-{}: applied marker: {err}", self.id);
+                panic!(
+                    "rkv-{} shard {}: cannot record the applied marker at {last}: {err}",
+                    self.id, self.shard
+                );
             }
             tr!(
                 self,
@@ -2013,18 +2028,18 @@ impl Server {
         }
     }
 
-    /// Why this replica must not report or serve at `self.applied`: its
-    /// engine's own marker is behind it (or unreadable). One point read of
-    /// the marker; a refusal is logged, and the caller answers with an
-    /// error instead.
-    /// The engine's applied marker (0 if unreadable or absent).
-    fn engine_marker(&self) -> u64 {
-        match self.db().get(META_APPLIED) {
-            Ok(Some(v)) if v.len() >= 8 => u64::from_le_bytes(v[..8].try_into().unwrap()),
+    /// The engine's applied marker (0 if absent).
+    fn engine_marker(&self) -> crate::Result<u64> {
+        Ok(match self.db().get(META_APPLIED)? {
+            Some(v) if v.len() >= 8 => u64::from_le_bytes(v[..8].try_into().unwrap()),
             _ => 0,
-        }
+        })
     }
 
+    /// Why this replica must not report, serve or snapshot at
+    /// `self.applied`: its engine's own marker is behind it (or
+    /// unreadable). One point read of the marker; a refusal is logged, and
+    /// the caller answers with an error (or skips the snapshot) instead.
     fn engine_behind(&mut self) -> Option<String> {
         let marker = match self.db.as_ref().map(|d| d.get(META_APPLIED)) {
             Some(Ok(v)) => v.map_or(0, |v| {
@@ -2207,6 +2222,9 @@ impl Server {
     fn maybe_snapshot(&mut self) {
         let first = self.storage.first_index();
         if self.applied < first || self.applied - first + 1 < self.cfg_snapshot_threshold {
+            return;
+        }
+        if self.engine_behind().is_some() {
             return;
         }
         let kvs = match self.dump_engine() {
@@ -2487,6 +2505,11 @@ fn failpoint(name: &str) {
     if want.as_deref() == Some(name) {
         eprintln!("failpoint {name}: abort");
         std::process::abort();
+    }
+    // `panic:<name>` panics the thread instead, to show that a panic on
+    // any thread still stops the process (see `rkv server`'s hook).
+    if want.as_deref().and_then(|w| w.strip_prefix("panic:")) == Some(name) {
+        panic!("failpoint {name}: panic");
     }
 }
 
@@ -2833,5 +2856,49 @@ mod session_tests {
             }
         }
         assert!(h.status.applied.load(Ordering::Relaxed) <= 10);
+    }
+
+    /// A snapshot that arrives while the replica runs and cannot be
+    /// installed stops the replica. Its log already records the snapshot,
+    /// so going on would serve the old engine as the snapshot's state.
+    #[test]
+    fn a_live_install_that_fails_stops_the_replica() {
+        let tmp = tempfile::tempdir().unwrap();
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap().to_string();
+        // Two voters and no second node: node 1 never leads, so the only
+        // thing that moves it is the snapshot below.
+        let peers = BTreeMap::from([(1, addr), (2, "127.0.0.1:1".to_string())]);
+        let h = Server::start(ServerConfig::new(
+            1,
+            tmp.path().to_path_buf(),
+            listener,
+            peers,
+        ))
+        .unwrap();
+        let mut m = Message::new(MsgType::InstallSnapshot, 2, 1, 5);
+        m.snapshot = Some(Snapshot {
+            meta: SnapshotMeta {
+                index: 20,
+                term: 5,
+                conf: ConfState {
+                    voters: vec![1, 2],
+                    learners: vec![],
+                },
+            },
+            data: b"not a snapshot payload".to_vec(),
+        });
+        h.tx.send(Event::Raft(m, "127.0.0.1:1".into())).unwrap();
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while !h.join.as_ref().unwrap().is_finished() {
+            assert!(
+                Instant::now() < deadline,
+                "the replica kept running after a failed install (applied {})",
+                h.status.applied.load(Ordering::Relaxed)
+            );
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert!(h.status.applied.load(Ordering::Relaxed) < 20);
+        h.stop();
     }
 }
