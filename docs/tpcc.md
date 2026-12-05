@@ -102,8 +102,45 @@ it: one failed setup before the fix and three clean ones after is
 consistent with it, not a demonstration (node logs of that failure in
 `results/tpcc/failed-2026-12-04/`).
 
-The bottleneck is not profiled yet. The retries show that contention
-exists on rows every terminal of a warehouse writes (a district's next
-order id, a warehouse's year-to-date); how much of the latency it
-explains is not measured. The latencies also include each commit's Raft
-round trips and fsyncs on one laptop's disk.
+Contention on rows every terminal of a warehouse writes (a district's
+next order id, a warehouse's year-to-date) shows in the retries; the
+read path is profiled below. The latencies also include each commit's
+Raft round trips and fsyncs on one laptop's disk.
+
+## Where a read's time goes
+
+Actions run 47535889348, branch `claude/read-split` (73dedcd): one
+4-vCPU Linux runner, 10 warehouses, `--no-sync`, two repetitions per
+configuration, reports in `results/tpcc-profile/run-47535889348/`, table
+from `scripts/tpcc_profile_table.py`. Client time is the transactions'
+read time (lock waits excluded) over their reads. The servers split each
+read into queue (event loop until the ReadIndex is issued), index (the
+ReadIndex quorum round), apply (waiting for the applied index) and serve.
+
+| Config (2 reps) | tx/s | client ms/read | queue | index | apply | serve | Raft msgs per read | runnable p50 | CPU pressure |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 5 nodes, 1 terminal | 71, 73 | 0.24 | 0.02 | 0.14 | 0.00 | 0.02 | 5.9 | 4, 6 | 27%, 28% |
+| 5 nodes, 32 terminals | 283, 284 | 2.51, 2.50 | 0.45, 0.47 | 1.71, 1.75 | 0.08 | 0.03 | 6.3 | 16, 18 | 66% |
+| same, terminals at nice 10 | 281, 278 | 2.59, 2.58 | 0.48, 0.51 | 1.50, 1.56 | 0.06 | 0.03 | 6.2 | 21 | 68%, 70% |
+| 3 nodes, 32 terminals | 276, 272 | 2.63, 2.66 | 0.48, 0.50 | 1.85, 1.86 | 0.07, 0.08 | 0.03 | 6.4 | 16, 17 | 67% |
+
+- The ReadIndex round is most of a read: 1.71 of 2.51 ms at 32
+  terminals. It is 0.14 ms with one terminal, so the round itself is
+  cheap and the 12x comes from waiting for CPU: a median of 16 to 18
+  runnable threads on 4 vCPUs, and some task stalled for CPU two thirds
+  of the time.
+- Each read costs about 6 Raft messages, because every read sends its own
+  heartbeat round to all replicas. (The count is all Raft messages
+  received over reads served, so it includes write traffic; with one
+  terminal it is still 5.9.)
+- Waiting for apply and serving the read are under 0.1 ms each.
+- Lowering the terminals' priority shortens the round by about 12% but
+  does not raise throughput: the terminals, which also take CPU, get
+  slower by about as much (client time minus server time goes from
+  0.2 to 0.4-0.5 ms). Three nodes instead of five do not help either:
+  every node runs on the same 4 vCPUs, so fewer processes do the same
+  work.
+
+The fix this points to is fewer messages per read rather than more CPU:
+confirm reads in batched heartbeat rounds, one round in flight at a
+time, instead of one round per read.
