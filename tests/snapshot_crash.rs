@@ -35,7 +35,28 @@ struct Cluster {
 }
 
 impl Cluster {
+    /// Three nodes on fresh ports, all answering. Ports are reserved by
+    /// binding and releasing them, so another socket can take one before
+    /// its node binds it (the node then exits with AddrInUse); start over
+    /// on new ports when that happens.
     fn start() -> Cluster {
+        for attempt in 1..=5 {
+            let mut c = Cluster::on_fresh_ports();
+            for i in 0..3 {
+                c.spawn(i, None);
+            }
+            if c.all_up(Duration::from_secs(30)) {
+                return c;
+            }
+            eprintln!(
+                "start attempt {attempt}: a node did not come up\n{}",
+                c.dump()
+            );
+        }
+        panic!("the cluster did not start in 5 attempts");
+    }
+
+    fn on_fresh_ports() -> Cluster {
         let tmp = tempfile::tempdir().unwrap();
         // Reserve three ports, then release them for the servers.
         let ls: Vec<TcpListener> = (0..3)
@@ -58,16 +79,33 @@ impl Cluster {
                 child: None,
             })
             .collect();
-        let mut c = Cluster {
+        Cluster {
             _tmp: tmp,
             peers,
             addrs,
             nodes,
-        };
-        for i in 0..3 {
-            c.spawn(i, None);
         }
-        c
+    }
+
+    /// Every node answers `Status` before `within`, and none has exited.
+    fn all_up(&mut self, within: Duration) -> bool {
+        let deadline = Instant::now() + within;
+        loop {
+            for n in &mut self.nodes {
+                if let Some(c) = n.child.as_mut() {
+                    if c.try_wait().unwrap().is_some() {
+                        return false;
+                    }
+                }
+            }
+            if (0..self.nodes.len()).all(|i| self.status(i).is_some()) {
+                return true;
+            }
+            if Instant::now() >= deadline {
+                return false;
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
     }
 
     fn spawn(&mut self, i: usize, failpoint: Option<&str>) {
@@ -152,9 +190,32 @@ impl Cluster {
     fn wait_leader(&self, nodes: &[usize]) {
         let deadline = Instant::now() + Duration::from_secs(60);
         while !nodes.iter().any(|&i| self.status(i).is_some_and(|s| s.2)) {
-            assert!(Instant::now() < deadline, "no leader among {nodes:?}");
+            if Instant::now() >= deadline {
+                panic!("no leader among {nodes:?}\n{}", self.dump());
+            }
             std::thread::sleep(Duration::from_millis(50));
         }
+    }
+
+    /// Every node's status, the tail of its trace ring and its stderr, for
+    /// a failure message.
+    fn dump(&self) -> String {
+        let tail = |s: String, n: usize| {
+            let lines: Vec<&str> = s.lines().collect();
+            lines[lines.len().saturating_sub(n)..].join("\n")
+        };
+        (0..self.nodes.len())
+            .map(|i| {
+                format!(
+                    "--- node {} status {:?} (applied, commit, leader)\n\
+                     trace tail:\n{}\nstderr tail:\n{}\n",
+                    i + 1,
+                    self.status(i),
+                    tail(self.trace(i), 40),
+                    tail(self.stderr(i), 20)
+                )
+            })
+            .collect()
     }
 
     fn stderr(&self, i: usize) -> String {
