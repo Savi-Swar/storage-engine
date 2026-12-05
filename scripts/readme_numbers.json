@@ -337,15 +337,6 @@
    ]
   },
   {
-   "text": "The 10-hour run waits for a quiet machine.",
-   "checks": [
-    {
-     "value": "10",
-     "why": "roadmap target, not a measurement (10-hour soak)"
-    }
-   ]
-  },
-  {
    "text": "node 4 joins empty",
    "checks": [
     {
@@ -1631,7 +1622,7 @@
    ]
   },
   {
-   "text": "readers finish transactions whose client died; Jepsen transaction mode on real processes: 0 anomalies in the first 8 minutes of fault injection, then the 50-hour campaign found one (run 47379305915, seed 591500001: a stale read; the final total was 814 against 800, 14 too high, consistent with a lost update; 592 audits flagged) | open anomaly: a replay on the fixed code reproduced it; the 50-hour run is stopped until the cause is fixed |",
+   "text": "readers finish transactions whose client died; Jepsen transaction mode on real processes: 0 anomalies in the first 8 minutes of fault injection, then the 50-hour campaign found one (run 47379305915, seed 591500001: a stale read; the final total was 814 against 800, 14 too high, consistent with a lost update; 592 audits flagged) | open until a clean 50-hour run: the cause, a snapshot install cut short by a kill, is fixed; a replay of the seed on the fixed code was clean 24 of 24, and the 50-hour campaign restarts from zero |",
    "checks": [
     {
      "value": "0",
@@ -1672,6 +1663,14 @@
     {
      "value": "50",
      "why": "roadmap target (50 hours)"
+    },
+    {
+     "value": "24",
+     "expr": "str(len(load('results/evidence/repro/txn-591500001-after-pr20.json')['attempts']))"
+    },
+    {
+     "value": "24",
+     "expr": "str(sum(1 for a in load('results/evidence/repro/txn-591500001-after-pr20.json')['attempts'] if a['seed'] == 591500001 and a['exit_code'] == 0 and a['problems'] == 0 and not a['si_violation'] and a['final_total'] == a['expected_total']))"
     }
    ]
   },
@@ -2064,8 +2063,61 @@
    ]
   },
   {
-   "text": "The cause is being isolated; the 50-hour campaign is stopped until it is fixed and restarts from zero after.",
+   "text": "A 10-hour campaign of it on GitHub's runners (run 47437751803, on code from before the snapshot-install fix) ran 60 chunks with 22,738 faults: every chunk was linearizable, none failed or was undecided, and no job died",
    "checks": [
+    {
+     "value": "10",
+     "expr": "f(load('results/evidence/campaigns/linear/summary.json')['load_hours'], '.0f') if load('results/evidence/campaigns/linear/summary.json')['mode'] == 'linear' and not load('results/evidence/campaigns/linear/summary.json')['anomalous_chunks'] and not load('results/evidence/campaigns/linear/summary.json')['failed_chunks'] and not load('results/evidence/campaigns/linear/summary.json')['unknown_chunks'] and not load('results/evidence/campaigns/linear/summary.json')['killed_jobs'] else 'not clean'"
+    },
+    {
+     "value": "47437751803",
+     "expr": "load('results/evidence/campaigns/linear/summary.json')['run_id']"
+    },
+    {
+     "value": "60",
+     "expr": "str(load('results/evidence/campaigns/linear/summary.json')['chunks'])"
+    },
+    {
+     "value": "22,738",
+     "expr": "f(load('results/evidence/campaigns/linear/summary.json')['nemesis_events'], ',')"
+    }
+   ]
+  },
+  {
+   "text": "A replica now rebuilds its engine from the logged snapshot when it starts and finds it behind (PR 19), and tests kill a follower at each step of the install and during that rebuild. A second fix lets a node that joins later reach a leader it was not told about (PR 20). Run 47520384704 replayed seed 591500001 on main after both 24 times, and all 24 were clean. Against the earlier rate of 1 in 23 that is weak evidence on its own; the 50-hour campaign restarts from zero on this code.",
+   "checks": [
+    {
+     "value": "19",
+     "why": "pull request number"
+    },
+    {
+     "value": "20",
+     "why": "pull request number"
+    },
+    {
+     "value": "47520384704",
+     "expr": "load('results/evidence/repro/txn-591500001-after-pr20.json')['run_id']"
+    },
+    {
+     "value": "591500001",
+     "expr": "str({a['seed'] for a in load('results/evidence/repro/txn-591500001-after-pr20.json')['attempts']}.pop()) if len({a['seed'] for a in load('results/evidence/repro/txn-591500001-after-pr20.json')['attempts']}) == 1 else 'mixed seeds'"
+    },
+    {
+     "value": "24",
+     "expr": "str(len(load('results/evidence/repro/txn-591500001-after-pr20.json')['attempts']))"
+    },
+    {
+     "value": "24",
+     "expr": "str(sum(1 for a in load('results/evidence/repro/txn-591500001-after-pr20.json')['attempts'] if a['seed'] == 591500001 and a['exit_code'] == 0 and a['problems'] == 0 and not a['si_violation'] and a['final_total'] == a['expected_total']))"
+    },
+    {
+     "value": "1",
+     "expr": "str(sum(1 for a in load('results/evidence/repro/txn-591500001-after-pr14.json')['attempts'] if a['exit_code'] != 0 and a['si_violation']))"
+    },
+    {
+     "value": "23",
+     "expr": "str(len(load('results/evidence/repro/txn-591500001-after-pr14.json')['attempts']))"
+    },
     {
      "value": "50",
      "why": "roadmap target (50 hours)"

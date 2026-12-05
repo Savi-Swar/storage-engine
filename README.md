@@ -29,7 +29,7 @@ replicated, sharded, transactional database. Full design in
 | Raft replication (Mar to May item, pulled forward) | 3 and 5 nodes | 3-node TCP cluster, first write after a leader stop: median 120 ms over 10 runs; 2,500-seed fault-injection sweep with 0 safety or linearizability violations across 10,555 partitions and 8,983 crashes | implemented |
 | Tick-stream ingest (Dec to Feb item) | 1B tick rows, bytes per row and compression reported | 1B rows at 869k rows/s, 25.5 B/row on disk, 1.61x with LZ4 (one run; 100M rows: 2.73M rows/s median of 3) | done |
 | MVCC snapshots + SI transactions (Jun to Aug item, pulled forward) | zero anomalies at SI | snapshots, atomic batches, optimistic SI and serializable modes, 10 tests incl. write skew and phantoms | single shard implemented |
-| Cross-shard transactions (Jun to Aug item) | zero anomalies at SI | two-phase commit over Raft groups (Percolator-style, timestamp oracle in the leftmost shard); concurrent transfers across two shards keep every snapshot total exact; readers finish transactions whose client died; Jepsen transaction mode on real processes: 0 anomalies in the first 8 minutes of fault injection, then the 50-hour campaign found one (run 47379305915, seed 591500001: a stale read; the final total was 814 against 800, 14 too high, consistent with a lost update; 592 audits flagged) | open anomaly: a replay on the fixed code reproduced it; the 50-hour run is stopped until the cause is fixed |
+| Cross-shard transactions (Jun to Aug item) | zero anomalies at SI | two-phase commit over Raft groups (Percolator-style, timestamp oracle in the leftmost shard); concurrent transfers across two shards keep every snapshot total exact; readers finish transactions whose client died; Jepsen transaction mode on real processes: 0 anomalies in the first 8 minutes of fault injection, then the 50-hour campaign found one (run 47379305915, seed 591500001: a stale read; the final total was 814 against 800, 14 too high, consistent with a lost update; 592 audits flagged) | open until a clean 50-hour run: the cause, a snapshot install cut short by a kill, is fixed; a replay of the seed on the fixed code was clean 24 of 24, and the 50-hour campaign restarts from zero |
 | SQL subset (Sep to Nov item, pulled forward) | DDL, DML, SELECT with WHERE/GROUP BY/ORDER BY/LIMIT/JOIN, indexes | all of it on the row path, every statement one MVCC transaction; 1,500-step randomized differential test vs an in-memory model | row path done; columnar path and performance not measured |
 | Range sharding (Mar to May item) | split and merge under load | online split through the shard's Raft log, no data copied; stale clients redirected; cross-shard scans; membership change over the wire; node join, replica moves and rebalance; split by size; merge under concurrent writes with 0 acknowledged writes lost | split, merge, rebalance done (3 to 4 nodes, functional); 10-node throughput target not measured |
 | Tick aggregates within 1.5x of DuckDB (Jun to Aug item) | 1.5x on the 1B-row set | 4 of 5 queries faster than DuckDB; q4 8.26x slower | not met (q4); see the Dec 4 slot |
@@ -384,8 +384,10 @@ What is checked:
   events, and was linearizable with all nodes agreeing on the final state.
   A run with fewer completed operations than `--min-ops` (default 10 per
   second) or with no nemesis event exits non-zero instead of passing.
-  The 10-hour run waits for a
-  quiet machine.
+  A 10-hour campaign of it on GitHub's runners (run 47437751803, on code
+  from before the snapshot-install fix) ran 60 chunks with 22,738 faults:
+  every chunk was linearizable, none failed or was undecided, and no job
+  died (`results/evidence/campaigns/linear/`).
 
 ### Range sharding
 
@@ -526,8 +528,8 @@ Its trace rings show a replica that restarted saying it had applied through
 entry 21503 although the last entry it had applied was 21480, and that then
 refused writes the other replicas applied (excerpt in
 `results/evidence/repro/`); a snapshot install cut short by the kill is the
-suspected source. The cause is being isolated; the
-50-hour campaign is stopped until it is fixed and restarts from zero after.
+suspected source. It was: a follower records an installed snapshot in its Raft log before it rebuilds its engine from it, and a kill between the two left the engine behind while the log said the snapshot was applied, so the entries in between were never applied. A replica now rebuilds its engine from the logged snapshot when it starts and finds it behind (PR 19), and tests kill a follower at each step of the install and during that rebuild. A second fix lets a node that joins later reach a leader it was not told about (PR 20). Run 47520384704 replayed seed 591500001 on main after both 24 times, and all 24 were clean. Against the earlier rate of 1 in 23 that is weak evidence on its own; the 50-hour campaign restarts from zero on this code. The replay summary is in
+`results/evidence/repro/`.
 Not yet done: version garbage collection and batched
 timestamps (each one is a log entry today).
 
