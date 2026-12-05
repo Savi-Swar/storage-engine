@@ -54,7 +54,12 @@ class TableTest(unittest.TestCase):
             self.assertEqual(tpcc_profile_table.row(p)["config"], "after-t32-r1")
 
     def test_committed_profile_reports_parse(self):
-        paths = glob.glob(os.path.join(ROOT, "results/tpcc-profile/*/*.json"))
+        # Every tpcc report; perf-summary.json is perf_folded_summary.py's.
+        paths = [
+            p
+            for p in glob.glob(os.path.join(ROOT, "results/tpcc-profile/*/*.json"))
+            if not p.endswith("perf-summary.json")
+        ]
         self.assertTrue(paths)
         rows = tpcc_profile_table.table(paths).splitlines()
         self.assertEqual(len(rows), len(paths) + 2)
