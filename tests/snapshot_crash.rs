@@ -175,6 +175,19 @@ impl Cluster {
         }
     }
 
+    /// Node `i`'s process is still running.
+    fn assert_running(&mut self, i: usize) {
+        let c = self.nodes[i].child.as_mut().unwrap();
+        if let Some(st) = c.try_wait().unwrap() {
+            panic!(
+                "node {} exited ({st}); whatever answers at {} is not it\n--- its stderr:\n{}",
+                i + 1,
+                self.addrs[i],
+                self.stderr(i)
+            );
+        }
+    }
+
     fn client(&self) -> Client {
         let mut c = Client::new(self.addrs.clone());
         c.timeout = Duration::from_secs(60);
@@ -327,6 +340,9 @@ fn crash_at(failpoints: &[&str]) -> Cluster {
     // Caught up: node 3 has applied what the leader had committed.
     let deadline = Instant::now() + Duration::from_secs(30);
     loop {
+        // Node 3's address answering is not node 3 answering: while it was
+        // down, another test's cluster may have been given its port.
+        c.assert_running(2);
         let leader_commit = (0..2)
             .filter_map(|i| c.status(i))
             .find(|s| s.2)
@@ -339,6 +355,7 @@ fn crash_at(failpoints: &[&str]) -> Cluster {
         assert!(Instant::now() < deadline, "node 3 did not catch up");
         std::thread::sleep(Duration::from_millis(50));
     }
+    c.assert_running(2);
     let mut n3 = c.client_for(2);
     for i in 0..KEYS {
         let got = n3.get(&key(i)).unwrap();

@@ -4,8 +4,11 @@ name: repro-snapshot-crash
 # many times on GitHub's Linux runners, where it failed once (CI run
 # 47555405024, commit 0eab346: node 3 caught up but served k0000's value
 # from before the crash). Push a branch named repro/snapshot-crash-<n>.
-# Four jobs of ITERS runs each; a failing run keeps its cluster directory
-# (every node's data, stderr and trace ring) and uploads it.
+# A branch named repro/snapshot-crash-all-<n> runs the whole test binary
+# instead (all its tests at once, as `cargo test` does), where clusters
+# compete for ports. Four jobs of ITERS runs each; a failing run keeps its
+# cluster directory (every node's data, stderr and trace ring) and uploads
+# it.
 on:
   push:
     branches: ["repro/snapshot-crash-**"]
@@ -38,10 +41,12 @@ jobs:
         run: |
           set -u
           bin=$(head -1 bin.txt)
+          args=(--exact "$TEST")
+          case "$GITHUB_REF_NAME" in *-all-*) args=(); TEST=all ;; esac
           mkdir -p out/kept
           pass=0 fail=0
           for i in $(seq 1 "$ITERS"); do
-            if SNAPSHOT_CRASH_KEEP="$PWD/out/kept/run$i" "$bin" --exact "$TEST" > "out/run$i.txt" 2>&1; then
+            if SNAPSHOT_CRASH_KEEP="$PWD/out/kept/run$i" "$bin" "${args[@]}" > "out/run$i.txt" 2>&1; then
               pass=$((pass + 1)); rm -f "out/run$i.txt"; rm -rf "out/kept/run$i"
             else
               fail=$((fail + 1)); echo "::error::run $i failed"; tail -40 "out/run$i.txt"
