@@ -1261,7 +1261,15 @@ impl<S: Storage> RawNode<S> {
     }
 
     fn handle_heartbeat(&mut self, m: Message) {
-        self.log.commit_to(m.commit);
+        // A heartbeat carries min(what the leader believes we matched, its
+        // commit). If our log is shorter than that, the belief is stale: this
+        // replica lost its log (a removed replica re-created empty at the
+        // same address, say, while the leader still has messages in flight
+        // for the old one). Leave our commit alone; the next append finds
+        // where the logs really diverge.
+        if m.commit <= self.log.last_index() {
+            self.log.commit_to(m.commit);
+        }
         let mut r = Message::new(MsgType::HeartbeatResponse, self.id, m.from, self.term);
         r.context = m.context;
         self.send(r);
@@ -1545,6 +1553,38 @@ mod tests {
         let got = READS.with(|r| r.borrow().clone());
         assert_eq!(got.len(), 1);
         assert_eq!(got[0].context, b"r");
+    }
+
+    #[test]
+    fn a_heartbeat_commit_beyond_the_log_is_ignored_not_fatal() {
+        // An empty replica (a removed learner re-created at the same address)
+        // gets a heartbeat sent for its previous incarnation, which had
+        // matched 256 entries. It is in no group: it waits to be added.
+        let mut n = node(4, &[]);
+        let mut hb = Message::new(MsgType::Heartbeat, 1, 4, 2);
+        hb.commit = 256;
+        n.step(hb);
+        assert_eq!(n.committed_index(), 0);
+        let out = drain(&mut n, &mut Vec::new());
+        assert!(
+            out.iter()
+                .any(|m| m.typ == MsgType::HeartbeatResponse && m.to == 1),
+            "it still answers the heartbeat"
+        );
+        // The leader's next append, from where it thinks we are, is refused
+        // with our real last index, so it backs off to what we have.
+        let mut app = Message::new(MsgType::AppendEntries, 1, 4, 2);
+        app.index = 256;
+        app.log_term = 2;
+        app.commit = 256;
+        n.step(app);
+        let out = drain(&mut n, &mut Vec::new());
+        let r = out
+            .iter()
+            .find(|m| m.typ == MsgType::AppendResponse)
+            .expect("an append response");
+        assert!(r.reject);
+        assert_eq!(n.committed_index(), 0);
     }
 
     #[test]
