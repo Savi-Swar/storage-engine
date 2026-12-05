@@ -765,7 +765,12 @@ fn main() {
         "params": { "nodes": args.nodes, "duration_s": args.duration, "clients": args.clients,
                     "accounts": args.txn.then_some(args.accounts),
                     "keys": args.keys, "nemesis": nemeses, "seed": args.seed,
-                    "op_timeout_ms": args.op_timeout_ms, "tick_ms": args.tick_ms },
+                    "op_timeout_ms": args.op_timeout_ms, "tick_ms": args.tick_ms,
+                    // Which servers ran: check-quorum, and the negative
+                    // control (if any) the nodes inherited.
+                    "check_quorum": !args.no_check_quorum,
+                    "negative_controls_build": cfg!(feature = "negative-controls"),
+                    "rkv_break": std::env::var("RKV_BREAK").ok() },
         "stats": *stats,
         "history_len": history.len(),
         "checker": { "seconds": check_s, "peak_rss_mb_before": rss_before_check,
