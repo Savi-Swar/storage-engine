@@ -28,7 +28,10 @@ struct Node {
 }
 
 struct Cluster {
-    _tmp: tempfile::TempDir,
+    /// Deleted on drop, unless the test failed and SNAPSHOT_CRASH_KEEP
+    /// names a directory: then the nodes' data, logs and trace rings stay
+    /// there for the failure to be read.
+    tmp: Option<tempfile::TempDir>,
     peers: Vec<String>,
     addrs: Vec<String>,
     nodes: Vec<Node>,
@@ -57,7 +60,16 @@ impl Cluster {
     }
 
     fn on_fresh_ports() -> Cluster {
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = match std::env::var_os("SNAPSHOT_CRASH_KEEP") {
+            Some(d) => {
+                fs::create_dir_all(&d).unwrap();
+                tempfile::Builder::new()
+                    .prefix("cluster-")
+                    .tempdir_in(d)
+                    .unwrap()
+            }
+            None => tempfile::tempdir().unwrap(),
+        };
         // Reserve three ports, then release them for the servers.
         let ls: Vec<TcpListener> = (0..3)
             .map(|_| TcpListener::bind("127.0.0.1:0").unwrap())
@@ -80,7 +92,7 @@ impl Cluster {
             })
             .collect();
         Cluster {
-            _tmp: tmp,
+            tmp: Some(tmp),
             peers,
             addrs,
             nodes,
@@ -234,6 +246,12 @@ impl Drop for Cluster {
         for i in 0..self.nodes.len() {
             self.kill(i);
         }
+        if std::thread::panicking() && std::env::var_os("SNAPSHOT_CRASH_KEEP").is_some() {
+            if let Some(t) = self.tmp.take() {
+                eprintln!("kept the cluster's directory: {}", t.path().display());
+                std::mem::forget(t);
+            }
+        }
     }
 }
 
@@ -324,13 +342,15 @@ fn crash_at(failpoints: &[&str]) -> Cluster {
     let mut n3 = c.client_for(2);
     for i in 0..KEYS {
         let got = n3.get(&key(i)).unwrap();
-        assert_eq!(
-            got.as_deref(),
-            Some(val(i, 1).as_slice()),
-            "after a crash at {failpoint}, node 3 serves {:?} for {:?}",
-            got.as_deref().map(String::from_utf8_lossy),
-            String::from_utf8_lossy(&key(i))
-        );
+        if got.as_deref() != Some(val(i, 1).as_slice()) {
+            panic!(
+                "after a crash at {failpoint}, node 3 serves {:?} for {:?}\n{}\n--- node 3 stderr:\n{}",
+                got.as_deref().map(String::from_utf8_lossy),
+                String::from_utf8_lossy(&key(i)),
+                c.dump(),
+                c.stderr(2)
+            );
+        }
     }
     assert_eq!(n3.scan(b"", None, 10_000).unwrap().len() as u64, KEYS);
     c
