@@ -8,7 +8,8 @@
 //! (and re-applying is harmless: every operation is idempotent).
 
 use super::command::{
-    decode_kvs, encode_kvs, Command, Op, Request, RequestKind, Response, ResponseBody, StatusInfo,
+    decode_kvs, encode_kvs, Command, Op, ReadStats, Request, RequestKind, Response, ResponseBody,
+    StatusInfo,
 };
 use super::shard::shard_addr;
 use super::trace::{self, Trace};
@@ -361,6 +362,11 @@ struct PendingRead {
     deadline: u64,
     /// Set once Raft confirms the read index.
     index: Option<u64>,
+    /// When its frame was read off the socket, when we asked Raft for a
+    /// read index, and when Raft confirmed it (`ReadStats`).
+    received: Instant,
+    issued: Instant,
+    confirmed: Option<Instant>,
 }
 
 pub struct Server {
@@ -398,6 +404,8 @@ pub struct Server {
     /// The one peer whose address came from its own messages
     /// (`learn_peer`) rather than a conf change, and the term it led in.
     learned: Option<(NodeId, u64)>,
+    /// Where served reads spent their time, and Raft message counts.
+    read_stats: ReadStats,
 }
 
 impl Server {
@@ -541,6 +549,7 @@ impl Server {
             first_req: next_req,
             trace,
             learned: None,
+            read_stats: ReadStats::default(),
         };
         server.repair_interrupted_install(marker);
         if server.trace.is_some() {
@@ -650,10 +659,11 @@ impl Server {
                 while let Some(ev) = next {
                     match ev {
                         Event::Raft(m, from_addr) => {
+                            self.read_stats.msgs_in += 1;
                             self.learn_peer(&m, &from_addr);
                             self.node.step(m);
                         }
-                        Event::Client(req, replier) => self.handle_client(req, replier),
+                        Event::Client(req, replier, at) => self.handle_client(req, replier, at),
                         Event::Shutdown => {
                             shutdown = true;
                             break;
@@ -676,7 +686,7 @@ impl Server {
         self.db.take();
     }
 
-    fn handle_client(&mut self, req: Request, replier: Replier) {
+    fn handle_client(&mut self, req: Request, replier: Replier, received: Instant) {
         let id = req.id;
         if let RequestKind::Chaos {
             partition_from,
@@ -1093,6 +1103,9 @@ impl Server {
                     request: req,
                     deadline,
                     index: None,
+                    received,
+                    issued: Instant::now(),
+                    confirmed: None,
                 },
             );
         }
@@ -1156,6 +1169,7 @@ impl Server {
             approx_bytes,
             split_key,
             frozen: self.frozen.is_some(),
+            reads: self.read_stats,
             merging: self.merging.is_some(),
         }
     }
@@ -1628,6 +1642,7 @@ impl Server {
                 }
             }
             self.peers.send(m);
+            self.read_stats.msgs_out += 1;
         }
 
         // 3. Role changes.
@@ -1845,6 +1860,7 @@ impl Server {
                 let req_id = u64::from_le_bytes(context[..].try_into().unwrap());
                 if let Some(r) = self.reads.get_mut(&req_id) {
                     r.index = Some(*index);
+                    r.confirmed = Some(Instant::now());
                 }
             }
         }
@@ -1866,6 +1882,7 @@ impl Server {
             .collect();
         for k in ready {
             let r = self.reads.remove(&k).unwrap();
+            let serving = Instant::now();
             let body = match &r.request.kind {
                 // Admitted before the freeze applied: refuse like new ones.
                 RequestKind::Get { .. } | RequestKind::Scan { .. } | RequestKind::Txn(_)
@@ -1940,6 +1957,14 @@ impl Server {
                 },
                 _ => ResponseBody::Error("not a read".into()),
             };
+            let confirmed = r.confirmed.unwrap_or(serving);
+            let us = |d: Duration| d.as_micros() as u64;
+            let st = &mut self.read_stats;
+            st.reads += 1;
+            st.queue_us += us(r.issued.duration_since(r.received));
+            st.index_us += us(confirmed.duration_since(r.issued));
+            st.apply_us += us(serving.duration_since(confirmed));
+            st.serve_us += us(serving.elapsed());
             if self.trace.is_some() {
                 let what = match &r.request.kind {
                     RequestKind::Txn(op) => trace::txn_op(op),

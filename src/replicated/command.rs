@@ -458,6 +458,64 @@ impl Request {
     }
 }
 
+/// Where this replica's served reads spent their time, cumulative since it
+/// started (sums in microseconds; divide by `reads`). A read is timed from
+/// when its frame was read off the socket: `queue` until the server loop
+/// took it up and asked Raft for a read index, `index` until Raft confirmed
+/// the index (a leader's quorum round, or a follower's round trip to the
+/// leader), `apply` until the replica had applied through it, `serve` to
+/// execute it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ReadStats {
+    pub reads: u64,
+    pub queue_us: u64,
+    pub index_us: u64,
+    pub apply_us: u64,
+    pub serve_us: u64,
+    /// Raft messages this replica received and sent.
+    pub msgs_in: u64,
+    pub msgs_out: u64,
+}
+
+impl ReadStats {
+    /// Field-wise sum.
+    pub fn add(&mut self, o: &ReadStats) {
+        let (a, b) = (self.fields(), o.fields());
+        *self = ReadStats::from_fields(std::array::from_fn(|i| a[i] + b[i]));
+    }
+
+    /// What accrued between `earlier` and `self` (counters only grow
+    /// within one incarnation; a restart in between reads as zero).
+    pub fn since(&self, earlier: &ReadStats) -> ReadStats {
+        let (a, b) = (self.fields(), earlier.fields());
+        ReadStats::from_fields(std::array::from_fn(|i| a[i].saturating_sub(b[i])))
+    }
+
+    fn from_fields(r: [u64; 7]) -> ReadStats {
+        ReadStats {
+            reads: r[0],
+            queue_us: r[1],
+            index_us: r[2],
+            apply_us: r[3],
+            serve_us: r[4],
+            msgs_in: r[5],
+            msgs_out: r[6],
+        }
+    }
+
+    fn fields(&self) -> [u64; 7] {
+        [
+            self.reads,
+            self.queue_us,
+            self.index_us,
+            self.apply_us,
+            self.serve_us,
+            self.msgs_in,
+            self.msgs_out,
+        ]
+    }
+}
+
 /// One replica's view of its group, for admin tools.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct StatusInfo {
@@ -481,6 +539,7 @@ pub struct StatusInfo {
     pub split_key: Vec<u8>,
     pub frozen: bool,
     pub merging: bool,
+    pub reads: ReadStats,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -592,6 +651,9 @@ impl Response {
                 put_varint(&mut b, s.approx_bytes);
                 put_bytes(&mut b, &s.split_key);
                 b.push(s.frozen as u8 | (s.merging as u8) << 1);
+                for v in s.reads.fields() {
+                    put_varint(&mut b, v);
+                }
             }
             ResponseBody::Txn(r) => {
                 b.push(10);
@@ -669,6 +731,11 @@ impl Response {
                 let split_key = get_bytes(b, &mut p)?.to_vec();
                 let flags = *b.get(p)?;
                 p += 1;
+                let mut r = [0u64; 7];
+                for x in &mut r {
+                    *x = get_varint(b, &mut p)?;
+                }
+                let reads = ReadStats::from_fields(r);
                 let [voters, learners] = lists;
                 ResponseBody::Status(Box::new(StatusInfo {
                     shard: v[0],
@@ -687,6 +754,7 @@ impl Response {
                     split_key,
                     frozen: flags & 1 != 0,
                     merging: flags & 2 != 0,
+                    reads,
                 }))
             }
             10 => ResponseBody::Txn(TxnReply::decode(get_bytes(b, &mut p)?)?),
@@ -863,6 +931,15 @@ mod tests {
                 split_key: b"m".to_vec(),
                 frozen: true,
                 merging: false,
+                reads: ReadStats {
+                    reads: 5,
+                    queue_us: 1,
+                    index_us: 300,
+                    apply_us: 70_000,
+                    serve_us: 2,
+                    msgs_in: 1 << 40,
+                    msgs_out: 9,
+                },
             })),
         ];
         for (i, body) in bodies.into_iter().enumerate() {
