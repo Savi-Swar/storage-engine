@@ -27,7 +27,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender, SyncSender, TrySendError};
 use std::sync::Arc;
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 pub const TAG_RAFT: u8 = 1;
 pub const TAG_REQUEST: u8 = 2;
@@ -77,7 +77,8 @@ pub enum Event {
     /// A Raft message and the address its sender listens on for this
     /// shard (empty if it did not say).
     Raft(Message, String),
-    Client(Request, Replier),
+    /// A client request and when its frame was read off the socket.
+    Client(Request, Replier, Instant),
     Shutdown,
 }
 
@@ -304,7 +305,10 @@ fn reader_loop(
                     writer.reply(&Response { id, body });
                 }
                 Some(r) => {
-                    if events.send(Event::Client(r, writer.clone())).is_err() {
+                    if events
+                        .send(Event::Client(r, writer.clone(), Instant::now()))
+                        .is_err()
+                    {
                         break;
                     }
                 }
