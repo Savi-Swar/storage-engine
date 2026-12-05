@@ -1069,6 +1069,11 @@ impl<S: Storage> RawNode<S> {
     }
 
     fn ack_read_index(&mut self, from: NodeId, ctx: &[u8]) {
+        // Only voters make a quorum. Learners get heartbeats too, and their
+        // replies must not count: leader plus learner is not a majority.
+        if !self.is_voter(from) {
+            return;
+        }
         let q = self.quorum();
         let mut ready = Vec::new();
         for r in &mut self.pending_reads {
@@ -1487,6 +1492,59 @@ mod tests {
             let _ = leader.ready(); // messages go nowhere
         }
         assert_eq!(leader.role, Role::Follower, "check quorum");
+    }
+
+    /// Voters 1, 2, 3 and learner 4; the leader's heartbeats reach only the
+    /// learner for now. Leader plus learner is two acks, which is not a
+    /// majority of the voters, so the read must wait for a voter.
+    #[test]
+    fn a_learner_does_not_count_toward_a_read_index_quorum() {
+        let mut nodes: BTreeMap<NodeId, RawNode<MemStorage>> =
+            (1..=3).map(|i| (i, node(i, &[1, 2, 3]))).collect();
+        let mut applied: BTreeMap<NodeId, Vec<Entry>> = BTreeMap::new();
+        nodes.get_mut(&1).unwrap().campaign();
+        settle(&mut nodes, &mut applied);
+        nodes.insert(4, node(4, &[1, 2, 3]));
+        let cc = ConfChange {
+            kind: ConfChangeKind::AddLearner,
+            node: 4,
+        };
+        assert!(nodes.get_mut(&1).unwrap().propose_conf_change(cc));
+        settle(&mut nodes, &mut applied);
+        for n in nodes.values_mut() {
+            n.apply_conf_change(cc);
+        }
+        settle(&mut nodes, &mut applied);
+        assert_eq!(nodes[&1].role, Role::Leader);
+
+        READS.with(|r| r.borrow_mut().clear());
+        nodes.get_mut(&1).unwrap().read_index(b"r".to_vec());
+        // Deliver only between the leader and the learner; hold the rest.
+        let mut held = Vec::new();
+        for _ in 0..5 {
+            for id in [1, 2, 3, 4] {
+                let msgs = drain(nodes.get_mut(&id).unwrap(), applied.entry(id).or_default());
+                for m in msgs {
+                    if [m.from, m.to].iter().all(|x| [1, 4].contains(x)) {
+                        nodes.get_mut(&m.to).unwrap().step(m);
+                    } else {
+                        held.push(m);
+                    }
+                }
+            }
+        }
+        assert!(
+            READS.with(|r| r.borrow().is_empty()),
+            "a read was confirmed by the leader and a learner alone"
+        );
+        // The voters' heartbeats arrive late: now a voter majority acks.
+        for m in held {
+            nodes.get_mut(&m.to).unwrap().step(m);
+        }
+        settle(&mut nodes, &mut applied);
+        let got = READS.with(|r| r.borrow().clone());
+        assert_eq!(got.len(), 1);
+        assert_eq!(got[0].context, b"r");
     }
 
     #[test]
