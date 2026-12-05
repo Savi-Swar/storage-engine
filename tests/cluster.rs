@@ -282,6 +282,16 @@ fn lagging_node_catches_up_by_snapshot() {
         assert_eq!(n3.get(&key(i)).unwrap(), Some(val(i, 0)));
     }
     assert_eq!(n3.scan(b"", None, 1000).unwrap().len(), 300);
+    // The install traced the payload and the rebuilt engine, and they agree.
+    let t = read_trace(&c, 3);
+    assert!(
+        t.contains("snap-restore index="),
+        "no restore line in node 3's trace"
+    );
+    assert!(
+        !t.contains("MISMATCH"),
+        "restored engine differs from the snapshot"
+    );
 }
 
 fn put(k: &[u8], v: &[u8]) -> RequestKind {

@@ -468,6 +468,13 @@ impl Server {
                 }
             }
         }
+        // The engine's marker can be behind the log's snapshot: the log
+        // records an installed snapshot (and drops the entries before it)
+        // before the engine is rebuilt from it, and a crash in between
+        // leaves the engine at its old index. `RawNode` starts at the
+        // snapshot, so those entries would never be applied; the engine is
+        // rebuilt from the stored snapshot below instead.
+        let marker = applied;
         node.set_applied(applied);
         let applied = node.applied_index();
 
@@ -531,14 +538,21 @@ impl Server {
             first_req: next_req,
             trace,
         };
-        tr!(
-            server,
-            "shard={} start node={} first_req={} applied={}",
-            server.shard,
-            server.id,
-            server.first_req,
-            server.applied
-        );
+        server.repair_interrupted_install(marker);
+        if server.trace.is_some() {
+            let (keys, digest) = server.engine_digest();
+            tr!(
+                server,
+                "shard={} start node={} first_req={} applied={} marker={marker} keys={keys} digest={digest:016x}",
+                server.shard,
+                server.id,
+                server.first_req,
+                server.applied
+            );
+            if let Some(t) = server.trace.as_mut() {
+                t.flush();
+            }
+        }
         // Children that exist on disk but whose server never started (a
         // crash between the split and the hosting node noticing).
         for c in server.children.clone() {
@@ -1450,12 +1464,22 @@ impl Server {
         let conf = self.node.conf_state();
         let cur = self.storage.snapshot().ok()?;
         if self.applied <= cur.meta.index {
+            // The payload is the engine now (applied), under an index that
+            // may be older: the trace records both.
+            self.trace_snapshot("snap-redata", cur.meta.index, &kvs);
+            tr!(
+                self,
+                "shard={} snap-redata applied={}",
+                self.shard,
+                self.applied
+            );
             return self.storage.set_snapshot_data(data).ok();
         }
         let snap = self
             .storage
             .create_snapshot(self.applied, conf, data)
             .ok()?;
+        self.trace_snapshot("snap-create", self.applied, &kvs);
         if let Err(e) = self.storage.compact(self.applied) {
             eprintln!("rkv-{}: compact: {e:?}", self.id);
         }
@@ -1500,6 +1524,7 @@ impl Server {
             if let Err(e) = self.storage.apply_snapshot(snap.clone()) {
                 eprintln!("rkv-{}: apply_snapshot: {e:?}", self.id);
             } else {
+                failpoint("install-after-log");
                 self.restore_engine(snap.meta.index, &snap.data);
                 self.status
                     .snapshots_installed
@@ -1745,6 +1770,13 @@ impl Server {
             if let Err(err) = self.db().put(META_APPLIED, &last.to_le_bytes()) {
                 eprintln!("rkv-{}: applied marker: {err}", self.id);
             }
+            tr!(
+                self,
+                "shard={} marker applied={last} batch={}..{}",
+                self.shard,
+                rd.committed_entries.first().map_or(0, |e| e.index),
+                rd.committed_entries.last().map_or(0, |e| e.index)
+            );
             self.applied = last;
             self.status.applied.store(last, Ordering::Relaxed);
         }
@@ -1873,6 +1905,36 @@ impl Server {
         }
     }
 
+    /// Count and digest of the engine's user keys (not this replica's own
+    /// `\0\0` rows), for comparing replicas and snapshots in the trace.
+    fn engine_digest(&self) -> (usize, u64) {
+        let mut rows = Vec::new();
+        match self.db().scan(None, None) {
+            Ok(it) => {
+                for kv in it {
+                    match kv {
+                        Ok(kv) => rows.push(kv),
+                        Err(_) => return (usize::MAX, 0),
+                    }
+                }
+            }
+            Err(_) => return (usize::MAX, 0),
+        }
+        user_digest(rows.iter().map(|(k, v)| (k.as_slice(), v.as_slice())))
+    }
+
+    fn trace_snapshot(&mut self, what: &str, index: u64, kvs: &[KvPair]) {
+        if self.trace.is_none() {
+            return;
+        }
+        let (keys, digest) = user_digest(kvs.iter().map(|(k, v)| (k.as_slice(), v.as_slice())));
+        tr!(
+            self,
+            "shard={} {what} index={index} keys={keys} digest={digest:016x}",
+            self.shard
+        );
+    }
+
     fn maybe_snapshot(&mut self) {
         let first = self.storage.first_index();
         if self.applied < first || self.applied - first + 1 < self.cfg_snapshot_threshold {
@@ -1891,6 +1953,7 @@ impl Server {
             eprintln!("rkv-{}: create_snapshot: {e:?}", self.id);
             return;
         }
+        self.trace_snapshot("snap-create", self.applied, &kvs);
         if let Err(e) = self.storage.compact(self.applied) {
             eprintln!("rkv-{}: compact: {e:?}", self.id);
         }
@@ -1939,6 +2002,38 @@ impl Server {
         Ok(out)
     }
 
+    /// Finish a snapshot install that a crash interrupted: the log holds
+    /// the snapshot (written first) but the engine's marker is older, so
+    /// the engine is rebuilt from the stored payload. Rebuilding wipes the
+    /// engine and writes the marker last, so a crash during this repair
+    /// leaves the same condition and the next start repeats it.
+    fn repair_interrupted_install(&mut self, marker: u64) {
+        let Ok(snap) = self.storage.snapshot() else {
+            return;
+        };
+        let index = snap.meta.index;
+        if index == 0 || marker >= index {
+            return;
+        }
+        if snap.data == PLACEHOLDER {
+            eprintln!(
+                "rkv-{} shard {}: engine at {marker} is behind the log's snapshot at {index}, which is a split placeholder",
+                self.id, self.shard
+            );
+            return;
+        }
+        eprintln!(
+            "rkv-{} shard {}: engine at {marker} is behind the log's snapshot at {index}: rebuilding it from the snapshot",
+            self.id, self.shard
+        );
+        tr!(
+            self,
+            "shard={} repair engine marker={marker} snapshot={index}",
+            self.shard
+        );
+        self.restore_engine(index, &snap.data);
+    }
+
     /// Replace the engine's contents with a snapshot received from the leader.
     fn restore_engine(&mut self, index: u64, data: &[u8]) {
         let kvs = match decode_kvs(data) {
@@ -1949,13 +2044,19 @@ impl Server {
             }
         };
         self.db.take();
+        failpoint("install-after-close");
         let _ = std::fs::remove_dir_all(&self.db_dir);
+        failpoint("install-after-wipe");
         let db = match Db::open(&self.db_dir, self.db_options.clone()) {
             Ok(d) => d,
             Err(e) => panic!("rkv-{}: reopen engine after snapshot: {e}", self.id),
         };
         let mut children = Vec::new();
-        for (k, v) in &kvs {
+        let half = kvs.len() / 2;
+        for (i, (k, v)) in kvs.iter().enumerate() {
+            if i == half {
+                failpoint("install-mid-data");
+            }
             if k == META_BOUNDS {
                 let mut p = 0;
                 if let (Some(s), Some(e)) = (get_bytes(v, &mut p), get_bytes(v, &mut p)) {
@@ -1976,10 +2077,36 @@ impl Server {
                 eprintln!("rkv-{}: restore put: {e}", self.id);
             }
         }
+        failpoint("install-before-marker");
         if let Err(e) = db.put(META_APPLIED, &index.to_le_bytes()) {
             eprintln!("rkv-{}: restore marker: {e}", self.id);
         }
+        failpoint("install-after-marker");
         self.db = Some(db);
+        if self.trace.is_some() {
+            let want = user_digest(kvs.iter().map(|(k, v)| (k.as_slice(), v.as_slice())));
+            let got = self.engine_digest();
+            tr!(
+                self,
+                "shard={} snap-restore index={index} payload keys={} digest={:016x} engine keys={} digest={:016x}{}",
+                self.shard,
+                want.0,
+                want.1,
+                got.0,
+                got.1,
+                if want == got { "" } else { " MISMATCH" }
+            );
+            if want != got {
+                eprintln!(
+                    "rkv-{} shard {}: restored engine differs from the snapshot at {index}",
+                    self.id, self.shard
+                );
+            }
+            // A kill right after an install must not lose these lines.
+            if let Some(t) = self.trace.as_mut() {
+                t.flush();
+            }
+        }
         self.applied = index;
         self.status.applied.store(index, Ordering::Relaxed);
         self.frozen = None;
@@ -2065,6 +2192,39 @@ fn initial_req_id() -> u64 {
         .max(1)
 }
 
+/// Crash-test hook: `RKV_FAILPOINT=<name>` aborts the process (no unwinding,
+/// no destructors, like `kill -9`) when execution reaches `name`.
+fn failpoint(name: &str) {
+    static WANT: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
+    let want = WANT.get_or_init(|| std::env::var("RKV_FAILPOINT").ok());
+    if want.as_deref() == Some(name) {
+        eprintln!("failpoint {name}: abort");
+        std::process::abort();
+    }
+}
+
+/// FNV-1a over the user rows in order (each key and value length-prefixed),
+/// skipping keys under `\0\0` (markers, sessions, the oracle).
+fn user_digest<'a>(rows: impl IntoIterator<Item = (&'a [u8], &'a [u8])>) -> (usize, u64) {
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+    let mut n = 0;
+    let mut eat = |b: &[u8]| {
+        for x in (b.len() as u64).to_le_bytes().iter().chain(b) {
+            h ^= u64::from(*x);
+            h = h.wrapping_mul(0x0100_0000_01b3);
+        }
+    };
+    for (k, v) in rows {
+        if k.starts_with(b"\x00\x00") {
+            continue;
+        }
+        eat(k);
+        eat(v);
+        n += 1;
+    }
+    (n, h)
+}
+
 fn session_key(id: u64) -> Vec<u8> {
     let mut k = META_SESSION.to_vec();
     k.extend_from_slice(&id.to_be_bytes());
@@ -2098,6 +2258,22 @@ fn session_to_evict(rows: &[(u64, u64, u64)], max: usize) -> Option<u64> {
 #[cfg(test)]
 mod session_tests {
     use super::*;
+
+    #[test]
+    fn the_user_digest_skips_replica_rows_and_sees_every_user_byte() {
+        let rows = |r: &[(&[u8], &[u8])]| user_digest(r.iter().copied());
+        let base = rows(&[(b"a", b"1"), (b"b", b"2")]);
+        assert_eq!(base.0, 2);
+        assert_eq!(
+            rows(&[(b"a", b"1"), (META_APPLIED, b"x"), (b"b", b"2")]),
+            base,
+            "a replica row changed the digest"
+        );
+        assert_ne!(rows(&[(b"a", b"1"), (b"b", b"3")]).1, base.1);
+        assert_ne!(rows(&[(b"a", b"1")]), base);
+        // Length prefixes: moving a byte from key to value is a change.
+        assert_ne!(rows(&[(b"ab", b"")]).1, rows(&[(b"a", b"b")]).1);
+    }
 
     #[test]
     fn session_rows_round_trip_and_reject_other_keys() {

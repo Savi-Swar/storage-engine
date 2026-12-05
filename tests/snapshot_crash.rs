@@ -1,0 +1,302 @@
+//! A replica killed at each step of a snapshot install must come back with
+//! the leader's state.
+//!
+//! Dec 4 2026: a jepsen replay found a replica that restarted with the log
+//! saying "applied through 21503" and an engine holding entry 21480's
+//! state. A follower records an installed snapshot in its Raft log (and
+//! drops the entries before it) before it rebuilds the engine. A crash in
+//! between left the engine behind, and the restarted node began applying
+//! after the snapshot, so entries 21481 to 21503 were never applied.
+//!
+//! These tests run real `rkv` processes. `RKV_FAILPOINT=<step>` makes the
+//! follower abort (no unwinding or destructors, like `kill -9`) at one step
+//! of the install. It is then restarted without the failpoint and must
+//! serve the same values as the leader, for keys whose newest write came
+//! after it fell behind.
+
+use lsm::replicated::{Client, RequestKind, ResponseBody};
+use std::fs;
+use std::net::TcpListener;
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Stdio};
+use std::time::{Duration, Instant};
+
+struct Node {
+    id: u64,
+    dir: PathBuf,
+    child: Option<Child>,
+}
+
+struct Cluster {
+    _tmp: tempfile::TempDir,
+    peers: Vec<String>,
+    addrs: Vec<String>,
+    nodes: Vec<Node>,
+}
+
+impl Cluster {
+    fn start() -> Cluster {
+        let tmp = tempfile::tempdir().unwrap();
+        // Reserve three ports, then release them for the servers.
+        let ls: Vec<TcpListener> = (0..3)
+            .map(|_| TcpListener::bind("127.0.0.1:0").unwrap())
+            .collect();
+        let addrs: Vec<String> = ls
+            .iter()
+            .map(|l| l.local_addr().unwrap().to_string())
+            .collect();
+        drop(ls);
+        let peers = addrs
+            .iter()
+            .enumerate()
+            .map(|(i, a)| format!("{}={a}", i + 1))
+            .collect();
+        let nodes = (1..=3)
+            .map(|id| Node {
+                id,
+                dir: tmp.path().join(format!("n{id}")),
+                child: None,
+            })
+            .collect();
+        let mut c = Cluster {
+            _tmp: tmp,
+            peers,
+            addrs,
+            nodes,
+        };
+        for i in 0..3 {
+            c.spawn(i, None);
+        }
+        c
+    }
+
+    fn spawn(&mut self, i: usize, failpoint: Option<&str>) {
+        let n = &mut self.nodes[i];
+        fs::create_dir_all(&n.dir).unwrap();
+        let log = fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(n.dir.join("stderr.log"))
+            .unwrap();
+        let mut cmd = Command::new(env!("CARGO_BIN_EXE_rkv"));
+        cmd.arg("server")
+            .arg("--id")
+            .arg(n.id.to_string())
+            .arg("--dir")
+            .arg(n.dir.join("data"))
+            .arg("--tick-ms")
+            .arg("5")
+            .arg("--election-tick")
+            .arg("10")
+            .arg("--snapshot-threshold")
+            .arg("50")
+            .arg("--trace-mb")
+            .arg("1")
+            .stdout(Stdio::null())
+            .stderr(log)
+            .env_remove("RKV_FAILPOINT");
+        if let Some(fp) = failpoint {
+            cmd.env("RKV_FAILPOINT", fp);
+        }
+        for p in &self.peers {
+            cmd.arg("--peer").arg(p);
+        }
+        n.child = Some(cmd.spawn().expect("spawn rkv"));
+    }
+
+    fn kill(&mut self, i: usize) {
+        if let Some(mut c) = self.nodes[i].child.take() {
+            let _ = c.kill(); // SIGKILL
+            let _ = c.wait();
+        }
+    }
+
+    /// Wait for node `i` to exit on its own (the failpoint's abort).
+    fn wait_exit(&mut self, i: usize, within: Duration) -> std::process::ExitStatus {
+        let deadline = Instant::now() + within;
+        let c = self.nodes[i].child.as_mut().unwrap();
+        loop {
+            if let Some(st) = c.try_wait().unwrap() {
+                self.nodes[i].child = None;
+                return st;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "node {} did not hit the failpoint",
+                i + 1
+            );
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+
+    fn client(&self) -> Client {
+        let mut c = Client::new(self.addrs.clone());
+        c.timeout = Duration::from_secs(20);
+        c
+    }
+
+    fn client_for(&self, i: usize) -> Client {
+        let mut c = Client::new(vec![self.addrs[i].clone()]);
+        c.timeout = Duration::from_secs(20);
+        c
+    }
+
+    fn status(&self, i: usize) -> Option<(u64, u64, bool)> {
+        let mut c = Client::new(vec![self.addrs[i].clone()]);
+        c.timeout = Duration::from_millis(500);
+        match c.call(RequestKind::Status) {
+            Ok(ResponseBody::Status(s)) => Some((s.applied, s.commit, s.is_leader)),
+            _ => None,
+        }
+    }
+
+    fn stderr(&self, i: usize) -> String {
+        fs::read_to_string(self.nodes[i].dir.join("stderr.log")).unwrap_or_default()
+    }
+
+    /// Shard 0's trace ring, wherever this layout keeps it.
+    fn trace(&self, i: usize) -> String {
+        let d = self.nodes[i].dir.join("data");
+        read_traces(&d) + &read_traces(&d.join("shard-0"))
+    }
+}
+
+impl Drop for Cluster {
+    fn drop(&mut self) {
+        for i in 0..self.nodes.len() {
+            self.kill(i);
+        }
+    }
+}
+
+fn read_traces(dir: &Path) -> String {
+    let mut segs: Vec<(u64, PathBuf)> = fs::read_dir(dir)
+        .map(|rd| {
+            rd.filter_map(|e| {
+                let e = e.ok()?;
+                let n = e
+                    .file_name()
+                    .to_str()?
+                    .strip_prefix("trace.")?
+                    .parse()
+                    .ok()?;
+                Some((n, e.path()))
+            })
+            .collect()
+        })
+        .unwrap_or_default();
+    segs.sort();
+    segs.into_iter()
+        .map(|(_, p)| fs::read_to_string(p).unwrap_or_default())
+        .collect()
+}
+
+fn key(i: u64) -> Vec<u8> {
+    format!("k{i:04}").into_bytes()
+}
+
+fn val(i: u64, gen: u64) -> Vec<u8> {
+    format!("v{i}-g{gen}").into_bytes()
+}
+
+const KEYS: u64 = 300;
+
+/// Kill node 3, write past the snapshot threshold, restart node 3 with
+/// `failpoint` so its snapshot install aborts there, restart it again
+/// without, and compare what it serves with what was written.
+fn crash_during_install(failpoint: &str) -> Cluster {
+    let mut c = Cluster::start();
+    let mut cl = c.client();
+    for i in 0..20 {
+        cl.put(&key(i), &val(i, 0)).unwrap();
+    }
+    c.kill(2);
+    // Newer generation for every key: an engine left behind serves gen 0
+    // or nothing.
+    for i in 0..KEYS {
+        cl.put(&key(i), &val(i, 1)).unwrap();
+    }
+    c.spawn(2, Some(failpoint));
+    let st = c.wait_exit(2, Duration::from_secs(30));
+    assert!(!st.success(), "node 3 exited cleanly: {st:?}");
+    assert!(
+        c.stderr(2)
+            .contains(&format!("failpoint {failpoint}: abort")),
+        "node 3 died elsewhere:\n{}",
+        c.stderr(2)
+    );
+
+    c.spawn(2, None);
+    // Caught up: node 3 has applied what the leader had committed.
+    let deadline = Instant::now() + Duration::from_secs(30);
+    loop {
+        let leader_commit = (0..2)
+            .filter_map(|i| c.status(i))
+            .find(|s| s.2)
+            .map(|s| s.1);
+        if let (Some(target), Some(me)) = (leader_commit, c.status(2)) {
+            if me.0 >= target {
+                break;
+            }
+        }
+        assert!(Instant::now() < deadline, "node 3 did not catch up");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    let mut n3 = c.client_for(2);
+    for i in 0..KEYS {
+        let got = n3.get(&key(i)).unwrap();
+        assert_eq!(
+            got.as_deref(),
+            Some(val(i, 1).as_slice()),
+            "after a crash at {failpoint}, node 3 serves {:?} for {:?}",
+            got.as_deref().map(String::from_utf8_lossy),
+            String::from_utf8_lossy(&key(i))
+        );
+    }
+    assert_eq!(n3.scan(b"", None, 10_000).unwrap().len() as u64, KEYS);
+    c
+}
+
+/// Steps before the engine's marker: the restart must rebuild the engine
+/// from the snapshot the log kept.
+fn rebuilt(failpoint: &str) {
+    let c = crash_during_install(failpoint);
+    assert!(
+        c.stderr(2).contains("rebuilding it from the snapshot"),
+        "no repair logged after a crash at {failpoint}:\n{}",
+        c.stderr(2)
+    );
+    assert!(c.trace(2).contains(" repair engine marker="));
+}
+
+#[test]
+fn crash_after_the_log_records_the_snapshot() {
+    rebuilt("install-after-log");
+}
+
+#[test]
+fn crash_after_the_old_engine_is_closed() {
+    rebuilt("install-after-close");
+}
+
+#[test]
+fn crash_after_the_old_engine_is_wiped() {
+    rebuilt("install-after-wipe");
+}
+
+#[test]
+fn crash_halfway_through_the_snapshot_data() {
+    rebuilt("install-mid-data");
+}
+
+#[test]
+fn crash_before_the_engine_marker() {
+    rebuilt("install-before-marker");
+}
+
+/// After the marker the install is complete: nothing to repair.
+#[test]
+fn crash_after_the_engine_marker() {
+    let c = crash_during_install("install-after-marker");
+    assert!(!c.stderr(2).contains("rebuilding it from the snapshot"));
+}
