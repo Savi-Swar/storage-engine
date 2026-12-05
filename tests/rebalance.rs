@@ -562,7 +562,39 @@ fn a_joiner_catches_up_from_a_leader_it_was_not_told_about() {
     admin.add_node(4, &all[&4]);
     let (leader, _) = admin.leader(0).unwrap();
     admin.move_replica(0, leader, 4).unwrap();
-    assert_eq!(admin.leader(0).unwrap().0, 4);
+    // What this test checks needs node 4 leading when node 5 joins: node 5
+    // knows only the founders, so it must catch up from a leader it was
+    // not told about. The move only takes leadership off its source (the
+    // transfer can expire and an election hand it to another founder), so
+    // ask whoever leads to transfer to 4 until it does.
+    let deadline = Instant::now() + Duration::from_secs(30);
+    loop {
+        let now = admin.leader(0).unwrap().0;
+        if now == 4 {
+            break;
+        }
+        if Instant::now() >= deadline {
+            // Every replica's view, to tell a transfer that never reached
+            // node 4 from one it could not win.
+            let views: Vec<String> = (1..=4)
+                .map(|n| match admin.status(n, 0) {
+                    Ok(s) => format!(
+                        "node {n}: leader {} term {} commit {} applied {} voters {:?} learners {:?}",
+                        s.is_leader, s.term, s.commit, s.applied, s.voters, s.learners
+                    ),
+                    Err(e) => format!("node {n}: {e}"),
+                })
+                .collect();
+            panic!(
+                "moved shard 0's replica from leader {leader} to 4; {now} still leads after 30 s of transfers\n{}",
+                views.join("\n")
+            );
+        }
+        let mut c = Client::new(vec![all[&now].clone()]);
+        c.timeout = Duration::from_secs(5);
+        let _ = c.call(RequestKind::TransferLeader { to: 4 });
+        std::thread::sleep(Duration::from_millis(500));
+    }
 
     // Node 5 joins knowing the founders and itself, not node 4.
     let mut with5 = first3.clone();
