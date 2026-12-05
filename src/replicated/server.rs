@@ -645,7 +645,8 @@ impl Server {
                 let mut next = first;
                 while let Some(ev) = next {
                     match ev {
-                        Event::Raft(m) => {
+                        Event::Raft(m, from_addr) => {
+                            self.learn_peer(m.from, &from_addr);
                             self.node.step(m);
                         }
                         Event::Client(req, replier) => self.handle_client(req, replier),
@@ -1178,6 +1179,21 @@ impl Server {
     }
 
     /// Apply a membership change; `ctx` is `proposer | req id | address`.
+    /// Reach a sender we have no address for at the address its message
+    /// named. A replica that joins knowing only some members (`rkv server
+    /// --join` with the founders as peers) is sent appends by whoever
+    /// leads, but could not answer a leader it had no address for, and the
+    /// conf-change entries that carry the address never arrived: the
+    /// learner stayed at applied 0 (Dec 4 TPC-C setups, 7 of 8). Addresses
+    /// from conf changes still win: this only fills a gap.
+    fn learn_peer(&mut self, from: NodeId, addr: &str) {
+        if from == self.id || addr.is_empty() || self.peers.addr(from).is_some() {
+            return;
+        }
+        tr!(self, "shard={} learn peer {from} at {addr}", self.shard);
+        self.peers.set(from, addr);
+    }
+
     fn apply_membership(&mut self, cc: ConfChange, ctx: &[u8]) {
         let mut p = 0;
         let proposer = get_varint(ctx, &mut p).unwrap_or(0);

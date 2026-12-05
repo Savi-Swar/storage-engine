@@ -16,7 +16,7 @@
 
 use super::command::{Request, Response};
 use crate::coding::{get_varint, put_varint};
-use crate::raft::codec::{decode_message, encode_message};
+use crate::raft::codec::{decode_message, encode_message, get_bytes, put_bytes};
 use crate::raft::{Message, NodeId};
 use parking_lot::Mutex;
 use std::collections::BTreeMap;
@@ -74,7 +74,9 @@ impl Replier {
 }
 
 pub enum Event {
-    Raft(Message),
+    /// A Raft message and the address its sender listens on for this
+    /// shard (empty if it did not say).
+    Raft(Message, String),
     Client(Request, Replier),
     Shutdown,
 }
@@ -156,8 +158,14 @@ impl Peers {
             return;
         }
         if let Some(q) = self.queues.get(&m.to) {
+            // The frame names our address: a replica that joined knowing
+            // only some members learns the others' addresses from their
+            // conf-change entries, which it cannot receive before it can
+            // answer whoever leads (see `Server::learn_peer`).
             let mut payload = Vec::new();
             put_varint(&mut payload, self.shard);
+            let me = self.addrs.get(&self.self_id).map_or("", |a| a.as_str());
+            put_bytes(&mut payload, me.as_bytes());
             payload.extend_from_slice(&encode_message(m));
             match q.try_send(payload) {
                 Ok(()) | Err(TrySendError::Full(_)) | Err(TrySendError::Disconnected(_)) => {}
@@ -259,11 +267,15 @@ fn reader_loop(
                 if get_varint(&payload, &mut p) != Some(shard) {
                     continue;
                 }
+                let Some(from_addr) = get_bytes(&payload, &mut p) else {
+                    continue;
+                };
+                let from_addr = String::from_utf8_lossy(from_addr).into_owned();
                 if let Some(m) = decode_message(&payload[p..]) {
                     if chaos.blocks(m.from) {
                         continue;
                     }
-                    if events.send(Event::Raft(m)).is_err() {
+                    if events.send(Event::Raft(m, from_addr)).is_err() {
                         break;
                     }
                 }

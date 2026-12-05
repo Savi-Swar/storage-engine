@@ -531,3 +531,58 @@ fn merge_does_not_resurrect_rows_deleted_after_the_split() {
     // A retired id is never handed out again.
     assert_eq!(admin.map.next_shard_id(), 2);
 }
+
+/// Dec 4 TPC-C setups (7 of 8): a node that joins knowing only the
+/// founders is made a learner of a group led by a later joiner. It
+/// received the leader's appends but had no address to answer them at, and
+/// the conf-change entries that carry the address were among those it
+/// could not get, so it never caught up.
+#[test]
+fn a_joiner_catches_up_from_a_leader_it_was_not_told_about() {
+    let all = free_bases(5, 6);
+    let first3: BTreeMap<u64, String> = all
+        .iter()
+        .filter(|(id, _)| **id <= 3)
+        .map(|(k, v)| (*k, v.clone()))
+        .collect();
+    let mut cl = Cluster::new(10_000);
+    for id in 1..=3 {
+        cl.start_node(id, first3.clone(), false);
+    }
+    let mut admin = Admin::new(ShardMap::single(first3.clone()));
+    let mut c = client(&admin.map);
+    for i in 0..50 {
+        c.put(&key(i), &big(i)).unwrap();
+    }
+
+    // Node 4 joins and takes shard 0's leadership from the current leader.
+    let mut with4 = first3.clone();
+    with4.insert(4, all[&4].clone());
+    cl.start_node(4, with4, true);
+    admin.add_node(4, &all[&4]);
+    let (leader, _) = admin.leader(0).unwrap();
+    admin.move_replica(0, leader, 4).unwrap();
+    assert_eq!(admin.leader(0).unwrap().0, 4);
+
+    // Node 5 joins knowing the founders and itself, not node 4.
+    let mut with5 = first3.clone();
+    with5.insert(5, all[&5].clone());
+    cl.start_node(5, with5, true);
+    admin.add_node(5, &all[&5]);
+    let from = *admin
+        .map
+        .get(0)
+        .unwrap()
+        .replicas
+        .iter()
+        .find(|r| **r != 4)
+        .unwrap();
+    admin.move_replica(0, from, 5).unwrap();
+
+    let st = admin.status(5, 0).unwrap();
+    assert!(st.voters.contains(&5), "{st:?}");
+    let mut c = client(&admin.map);
+    for i in 0..50 {
+        assert_eq!(c.get(&key(i)).unwrap(), Some(big(i)));
+    }
+}
