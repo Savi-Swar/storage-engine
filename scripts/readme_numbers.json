@@ -1726,7 +1726,7 @@
    ]
   },
   {
-   "text": "The two fixes did not remove it. Run 47432045612 replayed seed 591500001 on main after them 23 times, and 1 replay reproduced it: a stale read of the same kind, with a final total of 881 against 800 (the summary is in `results/evidence/repro/`, the report in `results/evidence/jepsen-txn/`). Its trace rings show a replica that came back from being killed with its applied-index marker at a snapshot point ahead of the state it held, so it refused writes the other replicas applied.",
+   "text": "The two fixes did not remove it. Run 47432045612 replayed seed 591500001 on main after them 23 times, and 1 replay reproduced it: a stale read of the same kind, with a final total of 881 against 800 (the summary is in `results/evidence/repro/`, the report in `results/evidence/jepsen-txn/`). Its trace rings show a replica that restarted saying it had applied through entry 21503 although the last entry it had applied was 21480, and that then refused writes the other replicas applied (excerpt in `results/evidence/repro/`); a snapshot install cut short by the kill is the suspected source.",
    "checks": [
     {
      "value": "47432045612",
@@ -1751,6 +1751,14 @@
     {
      "value": "800",
      "expr": "str(load('results/evidence/jepsen-txn/1796422111.json')['txn']['expected_total'])"
+    },
+    {
+     "value": "21503",
+     "expr": "[x for x in load('results/evidence/repro/txn-591500001-after-pr14-trace.json')['n1'] if ' start node=1 ' in x][0].split('applied=')[1].split()[0]"
+    },
+    {
+     "value": "21480",
+     "expr": "str(max(int(l.split(' idx=')[1].split()[0]) for l in load('results/evidence/repro/txn-591500001-after-pr14-trace.json')['n1'] if ' apply idx=' in l and int(l.split()[0]) < int([x for x in load('results/evidence/repro/txn-591500001-after-pr14-trace.json')['n1'] if ' start node=1 ' in x][0].split()[0])))"
     }
    ]
   },

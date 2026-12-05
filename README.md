@@ -522,9 +522,11 @@ The two fixes did not remove it. Run 47432045612 replayed seed 591500001
 on main after them 23 times, and 1 replay reproduced it: a stale read of
 the same kind, with a final total of 881 against 800 (the summary is in
 `results/evidence/repro/`, the report in `results/evidence/jepsen-txn/`).
-Its trace rings show a replica that came back from being killed with its
-applied-index marker at a snapshot point ahead of the state it held, so it
-refused writes the other replicas applied. The cause is being isolated; the
+Its trace rings show a replica that restarted saying it had applied through
+entry 21503 although the last entry it had applied was 21480, and that then
+refused writes the other replicas applied (excerpt in
+`results/evidence/repro/`); a snapshot install cut short by the kill is the
+suspected source. The cause is being isolated; the
 50-hour campaign is stopped until it is fixed and restarts from zero after.
 Not yet done: version garbage collection and batched
 timestamps (each one is a log entry today).
