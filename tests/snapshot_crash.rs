@@ -14,9 +14,10 @@
 //! serve the same values as the leader, for keys whose newest write came
 //! after it fell behind.
 
+mod common;
+
 use lsm::replicated::{Client, RequestKind, ResponseBody};
 use std::fs;
-use std::net::TcpListener;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
@@ -38,10 +39,13 @@ struct Cluster {
 }
 
 impl Cluster {
-    /// Three nodes on fresh ports, all answering. Ports are reserved by
-    /// binding and releasing them, so another socket can take one before
-    /// its node binds it (the node then exits with AddrInUse); start over
-    /// on new ports when that happens.
+    /// Three nodes on fresh ports, all answering. The ports come from
+    /// `common::free_bases`: below every OS's ephemeral range, so no
+    /// outgoing connection gets one as its source port, and never handed
+    /// to another test in this process. Picking them with `bind(0)` and
+    /// releasing them let node 3 lose its port while it was down (CI run
+    /// 47566865783: AddrInUse on a restart). A node that still fails to
+    /// come up starts the cluster over on new ports.
     fn start() -> Cluster {
         for attempt in 1..=5 {
             let mut c = Cluster::on_fresh_ports();
@@ -71,15 +75,7 @@ impl Cluster {
             }
             None => tempfile::tempdir().unwrap(),
         };
-        // Reserve three ports, then release them for the servers.
-        let ls: Vec<TcpListener> = (0..3)
-            .map(|_| TcpListener::bind("127.0.0.1:0").unwrap())
-            .collect();
-        let addrs: Vec<String> = ls
-            .iter()
-            .map(|l| l.local_addr().unwrap().to_string())
-            .collect();
-        drop(ls);
+        let addrs: Vec<String> = common::free_bases(3, 1).into_values().collect();
         let peers = addrs
             .iter()
             .enumerate()
