@@ -44,6 +44,15 @@ jobs:
       - run: cargo test --release
         env:
           LSM_EVIDENCE_DIR: ${{ runner.temp }}/evidence
+          # A failed snapshot-crash test keeps its cluster (data, stderr,
+          # trace rings) here instead of deleting it.
+          SNAPSHOT_CRASH_KEEP: ${{ runner.temp }}/kept
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: kept-clusters-${{ matrix.os }}
+          path: ${{ runner.temp }}/kept
+          if-no-files-found: ignore
       # Real-process fault injection smoke: 3 rkv nodes, kill/pause/
       # partition/stall, linearizability check of the history. Exits
       # non-zero on a violation, and also when too few operations complete
