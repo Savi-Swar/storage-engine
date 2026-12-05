@@ -1561,10 +1561,26 @@ mod tests {
         // gets a heartbeat sent for its previous incarnation, which had
         // matched 256 entries. It is in no group: it waits to be added.
         let mut n = node(4, &[]);
+        // It already holds 3 entries nobody has told it are committed, so
+        // ignoring the heartbeat's commit (0) differs from clamping it to
+        // the log's end (3): those entries were never checked against the
+        // leader's log, and must not be committed on the old belief.
+        let mut app = Message::new(MsgType::AppendEntries, 1, 4, 2);
+        app.entries = (1..=3)
+            .map(|i| Entry {
+                term: 2,
+                index: i,
+                kind: EntryKind::Normal,
+                data: vec![],
+            })
+            .collect();
+        n.step(app);
+        drain(&mut n, &mut Vec::new());
+        assert_eq!((n.log.last_index(), n.committed_index()), (3, 0));
         let mut hb = Message::new(MsgType::Heartbeat, 1, 4, 2);
         hb.commit = 256;
         n.step(hb);
-        assert_eq!(n.committed_index(), 0);
+        assert_eq!(n.committed_index(), 0, "the stale commit was applied");
         let out = drain(&mut n, &mut Vec::new());
         assert!(
             out.iter()
