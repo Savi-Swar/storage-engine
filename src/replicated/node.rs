@@ -44,6 +44,8 @@ pub struct NodeConfig {
     /// depend on it, but without it a cut-off leader keeps taking requests
     /// it cannot serve.
     pub check_quorum: bool,
+    /// See [`super::ServerConfig::cluster_id`].
+    pub cluster_id: u64,
 }
 
 impl NodeConfig {
@@ -63,6 +65,7 @@ impl NodeConfig {
             join: false,
             trace_mb: 0,
             check_quorum: true,
+            cluster_id: 0,
         }
     }
 }
@@ -308,5 +311,6 @@ fn start_shard(
     sc.on_split = Some(split_tx);
     sc.join = join;
     sc.trace_mb = cfg.trace_mb;
+    sc.cluster_id = cfg.cluster_id;
     Server::start(sc)
 }

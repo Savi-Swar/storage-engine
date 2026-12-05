@@ -13,10 +13,16 @@
 //! of the install. It is then restarted without the failpoint and must
 //! serve the same values as the leader, for keys whose newest write came
 //! after it fell behind.
+//!
+//! Every cluster here has its own random cluster id, and its clients check
+//! it. CI run 47555405024 read a value only a fresh cluster could hold from
+//! node 3's address; the ports then came from `bind(0)` and were released,
+//! so another test's cluster may have answered there. With the ids, such a
+//! node is refused (`a_client_pointed_at_another_clusters_node_is_refused`).
 
 mod common;
 
-use lsm::replicated::{Client, RequestKind, ResponseBody};
+use lsm::replicated::{Client, ClientError, RequestKind, ResponseBody};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
@@ -36,6 +42,8 @@ struct Cluster {
     peers: Vec<String>,
     addrs: Vec<String>,
     nodes: Vec<Node>,
+    /// This cluster's id, given to every node and checked by its clients.
+    cluster: u64,
 }
 
 impl Cluster {
@@ -93,6 +101,7 @@ impl Cluster {
             peers,
             addrs,
             nodes,
+            cluster: rand::random::<u64>() | 1,
         }
     }
 
@@ -135,6 +144,8 @@ impl Cluster {
             .arg("50")
             .arg("--trace-mb")
             .arg("1")
+            .arg("--cluster-id")
+            .arg(format!("{:x}", self.cluster))
             .stdout(Stdio::null())
             .stderr(log)
             .env_remove("RKV_FAILPOINT");
@@ -188,18 +199,23 @@ impl Cluster {
     fn client(&self) -> Client {
         let mut c = Client::new(self.addrs.clone());
         c.timeout = Duration::from_secs(60);
+        c.cluster = self.cluster;
         c
     }
 
     fn client_for(&self, i: usize) -> Client {
         let mut c = Client::new(vec![self.addrs[i].clone()]);
         c.timeout = Duration::from_secs(60);
+        c.cluster = self.cluster;
         c
     }
 
+    /// Node `i`'s (applied, commit, is leader), if a node of this cluster
+    /// answers at its address.
     fn status(&self, i: usize) -> Option<(u64, u64, bool)> {
         let mut c = Client::new(vec![self.addrs[i].clone()]);
         c.timeout = Duration::from_millis(500);
+        c.cluster = self.cluster;
         match c.call(RequestKind::Status) {
             Ok(ResponseBody::Status(s)) => Some((s.applied, s.commit, s.is_leader)),
             _ => None,
@@ -428,4 +444,53 @@ fn crash_during_the_repair() {
         "expected a repair on each of the last two starts:\n{}",
         c.stderr(2)
     );
+}
+
+/// What CI run 47555405024 may have seen, replayed on purpose: cluster A
+/// holds the first generation, and cluster B's view of its node 3 points
+/// at A's node 3. Unchecked, that read returns A's `v0-g0` as if B's node
+/// served a stale value; with B's cluster id it is refused.
+#[test]
+fn a_client_pointed_at_another_clusters_node_is_refused() {
+    let a = Cluster::start();
+    a.wait_leader(&[0, 1, 2]);
+    let mut al = a.client();
+    for i in 0..20 {
+        al.put(&key(i), &val(i, 0)).unwrap();
+    }
+    let mut b = Cluster::start();
+    b.wait_leader(&[0, 1, 2]);
+    let mut bl = b.client();
+    for i in 0..KEYS {
+        bl.put(&key(i), &val(i, 1)).unwrap();
+    }
+    // B's node 3 "moved" to the address A's node 3 listens on.
+    b.addrs[2] = a.addrs[2].clone();
+
+    let mut unchecked = Client::new(vec![b.addrs[2].clone()]);
+    unchecked.timeout = Duration::from_secs(10);
+    assert_eq!(
+        unchecked.get(&key(0)).unwrap(),
+        Some(val(0, 0)),
+        "without the check, B's node 3 seems to serve the first generation"
+    );
+
+    let mut n3 = b.client_for(2);
+    n3.timeout = Duration::from_secs(1);
+    match n3.get(&key(0)) {
+        Err(ClientError::WrongCluster(why)) => {
+            assert!(
+                why.contains(&format!("is in cluster {:x}", a.cluster)),
+                "{why}"
+            )
+        }
+        other => panic!("expected a refusal, got {other:?}"),
+    }
+    assert_eq!(b.status(2), None, "Status from A's node counted as B's");
+    match n3.call(RequestKind::Status) {
+        Err(ClientError::WrongCluster(_)) => {}
+        other => panic!("expected a refusal, got {other:?}"),
+    }
+    // A client given all of B's addresses goes around the foreign one.
+    assert_eq!(b.client().get(&key(0)).unwrap(), Some(val(0, 1)));
 }

@@ -26,7 +26,7 @@ use crate::raft::{
 use crate::version::Bounds;
 use std::collections::{BTreeMap, HashMap};
 use std::net::TcpListener;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicU8, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError, Sender};
 use std::sync::Arc;
@@ -293,6 +293,10 @@ pub struct ServerConfig {
     pub trace_mb: u64,
     /// Raft check-quorum; see [`super::NodeConfig::check_quorum`].
     pub check_quorum: bool,
+    /// This cluster's id, the same on every member (0: none). Recorded in
+    /// `dir/CLUSTER` on first start; a later start with another id fails.
+    /// See [`super::transport`] for how connections are checked.
+    pub cluster_id: u64,
 }
 
 impl ServerConfig {
@@ -322,7 +326,45 @@ impl ServerConfig {
             join: false,
             trace_mb: 0,
             check_quorum: true,
+            cluster_id: 0,
         }
+    }
+}
+
+/// The file in a replica's directory that names its cluster.
+const CLUSTER_FILE: &str = "CLUSTER";
+
+/// The cluster this replica's directory belongs to: the recorded id, or
+/// `configured` (recorded now) for a directory that has none. 0 on both
+/// sides means an unnamed cluster. A directory of one cluster never starts
+/// as a member of another.
+fn adopt_cluster_id(dir: &Path, configured: u64) -> crate::Result<u64> {
+    let path = dir.join(CLUSTER_FILE);
+    match std::fs::read_to_string(&path) {
+        Ok(s) => {
+            let recorded = u64::from_str_radix(s.trim(), 16).map_err(|_| {
+                crate::Error::Corruption(format!("{}: not a cluster id", path.display()))
+            })?;
+            if configured != 0 && configured != recorded {
+                return Err(crate::Error::InvalidArgument(format!(
+                    "{} belongs to cluster {recorded:x}, not {configured:x}",
+                    dir.display()
+                )));
+            }
+            Ok(recorded)
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            if configured != 0 {
+                let tmp = dir.join("CLUSTER.tmp");
+                let mut f = std::fs::File::create(&tmp)?;
+                std::io::Write::write_all(&mut f, format!("{configured:x}\n").as_bytes())?;
+                f.sync_all()?;
+                std::fs::rename(&tmp, &path)?;
+                std::fs::File::open(dir)?.sync_all()?;
+            }
+            Ok(configured)
+        }
+        Err(e) => Err(e.into()),
     }
 }
 
@@ -429,6 +471,7 @@ pub struct Server {
     was_leader: bool,
     chaos: Arc<Chaos>,
     shard: u64,
+    cluster: u64,
     bases: BTreeMap<NodeId, String>,
     shard_root: Option<PathBuf>,
     on_split: Option<Sender<NodeEvent>>,
@@ -457,6 +500,7 @@ impl Server {
     /// Open storage, start network threads and the server loop.
     pub fn start(cfg: ServerConfig) -> crate::Result<ServerHandle> {
         std::fs::create_dir_all(&cfg.dir)?;
+        let cluster = adopt_cluster_id(&cfg.dir, cfg.cluster_id)?;
         let db_dir = cfg.dir.join("db");
         let mut db_options = cfg.db_options.clone();
         db_options.bounds_exempt_prefix = Some(META_PREFIX[..2].to_vec());
@@ -549,8 +593,16 @@ impl Server {
             stop.clone(),
             chaos.clone(),
             cfg.shard,
+            cluster,
         );
-        let peers = Peers::new(cfg.id, &peer_addrs, stop.clone(), chaos.clone(), cfg.shard);
+        let peers = Peers::new(
+            cfg.id,
+            &peer_addrs,
+            stop.clone(),
+            chaos.clone(),
+            cfg.shard,
+            cluster,
+        );
         let status = Arc::new(Status::default());
         status.applied.store(applied, Ordering::Relaxed);
         let next_req = initial_req_id();
@@ -586,6 +638,7 @@ impl Server {
             was_leader: false,
             chaos,
             shard: cfg.shard,
+            cluster,
             bases,
             shard_root: cfg.shard_root,
             on_split: cfg.on_split,
@@ -1219,6 +1272,7 @@ impl Server {
             frozen: self.frozen.is_some(),
             reads: self.read_stats,
             merging: self.merging.is_some(),
+            cluster: self.cluster,
         }
     }
 
@@ -2550,5 +2604,25 @@ mod session_tests {
         let mut rev = rows;
         rev.reverse();
         assert_eq!(session_to_evict(&rev, 4), Some(6));
+    }
+
+    #[test]
+    fn a_directory_keeps_the_cluster_it_was_first_started_in() {
+        let d = tempfile::tempdir().unwrap();
+        // Unnamed stays unnamed, and records nothing.
+        assert_eq!(adopt_cluster_id(d.path(), 0).unwrap(), 0);
+        assert!(!d.path().join(CLUSTER_FILE).exists());
+        // The first named start records the id; the same id starts again,
+        // and a start with none takes the recorded one.
+        assert_eq!(adopt_cluster_id(d.path(), 0xabc).unwrap(), 0xabc);
+        assert_eq!(adopt_cluster_id(d.path(), 0xabc).unwrap(), 0xabc);
+        assert_eq!(adopt_cluster_id(d.path(), 0).unwrap(), 0xabc);
+        // Another cluster's start is refused and changes nothing.
+        let e = adopt_cluster_id(d.path(), 0xdef).unwrap_err();
+        assert!(
+            e.to_string().contains("belongs to cluster abc, not def"),
+            "{e}"
+        );
+        assert_eq!(adopt_cluster_id(d.path(), 0).unwrap(), 0xabc);
     }
 }

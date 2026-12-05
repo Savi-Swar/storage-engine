@@ -40,15 +40,19 @@ enum Target {
 }
 
 impl Target {
-    fn open(addr: Vec<String>, map: Option<PathBuf>) -> Target {
+    fn open(addr: Vec<String>, map: Option<PathBuf>, cluster: u64) -> Target {
         match map {
             Some(p) => {
                 let m = ShardMap::load(&p).unwrap_or_else(|e| panic!("load {}: {e}", p.display()));
-                Target::Map(p, ShardedClient::new(m))
+                let mut c = ShardedClient::new(m);
+                c.cluster = cluster;
+                Target::Map(p, c)
             }
             None => {
                 assert!(!addr.is_empty(), "give --addr or --map");
-                Target::Addrs(Client::new(addr))
+                let mut c = Client::new(addr);
+                c.cluster = cluster;
+                Target::Addrs(c)
             }
         }
     }
@@ -101,8 +105,17 @@ fn parse_nodes(specs: Vec<String>) -> BTreeMap<u64, String> {
 #[derive(Parser)]
 #[command(about = "Replicated key-value store on Raft + LSM")]
 struct Cli {
+    /// Cluster id in hex, the same for every member. A server records it
+    /// and refuses peers and checked clients of another cluster; a client
+    /// refuses nodes of another cluster. Omitted: unchecked.
+    #[arg(long, global = true, value_parser = parse_cluster_id, default_value = "0")]
+    cluster_id: u64,
     #[command(subcommand)]
     cmd: Cmd,
+}
+
+fn parse_cluster_id(s: &str) -> Result<u64, String> {
+    u64::from_str_radix(s.trim_start_matches("0x"), 16).map_err(|e| format!("{s}: {e}"))
 }
 
 #[derive(Subcommand)]
@@ -289,6 +302,7 @@ fn main() {
             cfg.join = join;
             cfg.trace_mb = trace_mb;
             cfg.check_quorum = !no_check_quorum;
+            cfg.cluster_id = cli.cluster_id;
             let node = Node::start(cfg).expect("start node");
             eprintln!("rkv node {id} hosting shards {:?}", node.shards());
             loop {
@@ -313,13 +327,13 @@ fn main() {
             key,
             value,
         } => {
-            let mut t = Target::open(addr, map);
+            let mut t = Target::open(addr, map, cli.cluster_id);
             t.put(key.as_bytes(), value.as_bytes());
             t.close();
             println!("OK");
         }
         Cmd::Get { addr, map, key } => {
-            let mut t = Target::open(addr, map);
+            let mut t = Target::open(addr, map, cli.cluster_id);
             match t.get(key.as_bytes()) {
                 Some(v) => println!("{}", String::from_utf8_lossy(&v)),
                 None => println!("(nil)"),
@@ -327,7 +341,7 @@ fn main() {
             t.close();
         }
         Cmd::Del { addr, map, key } => {
-            let mut t = Target::open(addr, map);
+            let mut t = Target::open(addr, map, cli.cluster_id);
             t.delete(key.as_bytes());
             t.close();
             println!("OK");
@@ -339,7 +353,7 @@ fn main() {
             end,
             limit,
         } => {
-            let mut t = Target::open(addr, map);
+            let mut t = Target::open(addr, map, cli.cluster_id);
             let kvs = t.scan(
                 start.as_bytes(),
                 end.as_deref().map(|e| e.as_bytes()),

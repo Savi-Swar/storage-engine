@@ -540,6 +540,8 @@ pub struct StatusInfo {
     pub frozen: bool,
     pub merging: bool,
     pub reads: ReadStats,
+    /// The replica's cluster id (0: none); see [`super::transport`].
+    pub cluster: u64,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -654,6 +656,7 @@ impl Response {
                 for v in s.reads.fields() {
                     put_varint(&mut b, v);
                 }
+                put_varint(&mut b, s.cluster);
             }
             ResponseBody::Txn(r) => {
                 b.push(10);
@@ -742,6 +745,12 @@ impl Response {
                     }
                     ReadStats::from_fields(r)
                 };
+                // So did the cluster id.
+                let cluster = if p == b.len() {
+                    0
+                } else {
+                    get_varint(b, &mut p)?
+                };
                 let [voters, learners] = lists;
                 ResponseBody::Status(Box::new(StatusInfo {
                     shard: v[0],
@@ -761,6 +770,7 @@ impl Response {
                     frozen: flags & 1 != 0,
                     merging: flags & 2 != 0,
                     reads,
+                    cluster,
                 }))
             }
             10 => ResponseBody::Txn(TxnReply::decode(get_bytes(b, &mut p)?)?),
@@ -946,6 +956,7 @@ mod tests {
                     msgs_in: 1 << 40,
                     msgs_out: 9,
                 },
+                cluster: 0xfeed_f00d_dead_beef,
             })),
         ];
         for (i, body) in bodies.into_iter().enumerate() {
@@ -976,13 +987,32 @@ mod tests {
             frozen: false,
             merging: false,
             reads: ReadStats::default(),
+            cluster: 0,
         };
         let mut frame = Response {
             id: 7,
             body: ResponseBody::Status(Box::new(info.clone())),
         }
         .encode();
-        frame.truncate(frame.len() - 7); // seven zero varints, one byte each
+        // Seven zero read varints and the zero cluster id, a byte each.
+        frame.truncate(frame.len() - 8);
+        let got = Response::decode(&frame).expect("decodes");
+        assert_eq!(got.body, ResponseBody::Status(Box::new(info)));
+    }
+
+    #[test]
+    fn a_status_without_a_cluster_id_decodes_as_unnamed() {
+        let mut info = StatusInfo {
+            applied: 5,
+            ..Default::default()
+        };
+        info.reads.reads = 3;
+        let mut frame = Response {
+            id: 7,
+            body: ResponseBody::Status(Box::new(info.clone())),
+        }
+        .encode();
+        frame.truncate(frame.len() - 1); // the zero cluster id
         let got = Response::decode(&frame).expect("decodes");
         assert_eq!(got.body, ResponseBody::Status(Box::new(info)));
     }

@@ -2,7 +2,7 @@
 //! retries on `Timeout` and connection errors until its deadline.
 
 use super::command::{Request, RequestKind, Response, ResponseBody, Session};
-use super::transport::{read_frame, write_frame, TAG_REQUEST, TAG_RESPONSE};
+use super::transport::{hello, read_frame, write_frame, TAG_REQUEST, TAG_RESPONSE};
 use super::txn::{self, KeyStatus, Lock, Mutation, Outcome, Read, TxnOp, TxnReply};
 use super::KvPair;
 use std::io;
@@ -15,6 +15,9 @@ pub enum ClientError {
     Unavailable(String),
     /// The server rejected the request (bad key, engine error).
     Rejected(String),
+    /// Every answer came from a node of another cluster (or of none),
+    /// so nothing was sent; see [`Client::cluster`].
+    WrongCluster(String),
 }
 
 impl std::fmt::Display for ClientError {
@@ -22,6 +25,7 @@ impl std::fmt::Display for ClientError {
         match self {
             ClientError::Unavailable(s) => write!(f, "unavailable: {s}"),
             ClientError::Rejected(s) => write!(f, "rejected: {s}"),
+            ClientError::WrongCluster(s) => write!(f, "wrong cluster: {s}"),
         }
     }
 }
@@ -42,6 +46,14 @@ pub struct Client {
     pub timeout: Duration,
     /// Per-attempt socket read timeout.
     pub rpc_timeout: Duration,
+    /// The cluster this client means to talk to (0: any, unchecked). When
+    /// set, each connection first checks the node's id and is dropped on
+    /// a mismatch, so a port taken over by another cluster's node is never
+    /// asked anything.
+    pub cluster: u64,
+    /// The last connection refused for its cluster id, if the most recent
+    /// connect was one.
+    foreign: Option<String>,
 }
 
 impl Client {
@@ -56,6 +68,8 @@ impl Client {
             seq: 0,
             timeout: Duration::from_secs(10),
             rpc_timeout: Duration::from_secs(2),
+            cluster: 0,
+            foreign: None,
         }
     }
 
@@ -124,7 +138,10 @@ impl Client {
             Ok(r) => Err(ClientError::Rejected(format!("{:?}", r.body))),
             Err(e) => {
                 self.conn = None;
-                Err(ClientError::Unavailable(e.to_string()))
+                match self.foreign.take() {
+                    Some(why) => Err(ClientError::WrongCluster(why)),
+                    None => Err(ClientError::Unavailable(e.to_string())),
+                }
             }
         }
     }
@@ -161,6 +178,18 @@ impl Client {
         s.set_nodelay(true)?;
         s.set_read_timeout(Some(self.rpc_timeout))?;
         s.set_write_timeout(Some(self.rpc_timeout))?;
+        let mut s = s;
+        if self.cluster != 0 {
+            let theirs = hello(&mut s, self.cluster)?;
+            if theirs != self.cluster {
+                let why = format!(
+                    "{} is in cluster {theirs:x}, not {:x}",
+                    self.addrs[self.cur], self.cluster
+                );
+                self.foreign = Some(why.clone());
+                return Err(io::Error::new(io::ErrorKind::ConnectionRefused, why));
+            }
+        }
         self.conn = Some(s);
         Ok(())
     }
@@ -218,6 +247,7 @@ impl Client {
                 session,
             };
             self.next_id += 1;
+            self.foreign = None;
             match self.attempt(&req) {
                 Ok(resp) => match resp.body {
                     ResponseBody::NotLeader(Some(hint)) => {
@@ -247,7 +277,10 @@ impl Client {
                 }
             }
         }
-        Err(ClientError::Unavailable(last))
+        match self.foreign.take() {
+            Some(why) => Err(ClientError::WrongCluster(why)),
+            None => Err(ClientError::Unavailable(last)),
+        }
     }
 }
 
@@ -361,6 +394,8 @@ pub struct ShardedClient {
     session_id: u64,
     seq: u64,
     pub timeout: Duration,
+    /// Passed to every per-shard [`Client`]; see [`Client::cluster`].
+    pub cluster: u64,
     /// Running totals of transactional time, by phase.
     pub stats: TxnStats,
 }
@@ -373,8 +408,17 @@ impl ShardedClient {
             session_id: rand::random(),
             seq: 0,
             timeout: Duration::from_secs(10),
+            cluster: 0,
             stats: TxnStats::default(),
         }
+    }
+
+    /// A client for one shard's replicas, with this client's settings.
+    fn shard_client(&self, addrs: Vec<String>, timeout: Duration) -> Client {
+        let mut c = Client::new(addrs);
+        c.timeout = timeout;
+        c.cluster = self.cluster;
+        c
     }
 
     pub fn map(&self) -> &super::ShardMap {
@@ -385,8 +429,7 @@ impl ShardedClient {
         if !self.clients.contains_key(&shard) {
             let d = self.map.get(shard).expect("shard in map");
             let addrs = self.map.shard_addrs(d);
-            let mut c = Client::new(addrs);
-            c.timeout = self.timeout;
+            let c = self.shard_client(addrs, self.timeout);
             self.clients.insert(shard, c);
         }
         self.clients.get_mut(&shard).unwrap()
@@ -404,8 +447,7 @@ impl ShardedClient {
             end,
             replicas,
         });
-        let mut c = Client::new(addrs);
-        c.timeout = self.timeout;
+        let c = self.shard_client(addrs, self.timeout);
         self.clients.insert(shard, c);
     }
 
@@ -426,8 +468,7 @@ impl ShardedClient {
         if addrs.is_empty() {
             return false;
         }
-        let mut c = Client::new(addrs);
-        c.timeout = Duration::from_secs(2);
+        let mut c = self.shard_client(addrs, Duration::from_secs(2));
         if let Ok(ResponseBody::WrongShard {
             shard: id,
             start,
@@ -553,8 +594,7 @@ impl ShardedClient {
                 ResponseBody::Ok => {
                     self.map.apply_split(shard, at, new_shard);
                     let addrs = self.map.shard_addrs(self.map.get(new_shard).unwrap());
-                    let mut c = Client::new(addrs);
-                    c.timeout = self.timeout;
+                    let c = self.shard_client(addrs, self.timeout);
                     self.clients.insert(new_shard, c);
                     return Ok(new_shard);
                 }

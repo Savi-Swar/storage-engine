@@ -2,8 +2,10 @@
 //! through the client, leader failover, restart from disk, snapshot
 //! install for a node that fell behind the compacted log.
 
+mod common;
+
 use lsm::replicated::{
-    Client, RequestKind, ResponseBody, Server, ServerConfig, ServerHandle, Session,
+    Client, ClientError, RequestKind, ResponseBody, Server, ServerConfig, ServerHandle, Session,
 };
 use lsm::Options;
 use std::collections::BTreeMap;
@@ -16,28 +18,36 @@ struct Cluster {
     addrs: BTreeMap<u64, String>,
     handles: BTreeMap<u64, ServerHandle>,
     snapshot_threshold: u64,
+    /// Random per cluster: servers refuse peers of another cluster, and
+    /// this cluster's clients refuse its servers.
+    cluster: u64,
 }
 
 impl Cluster {
     fn start(n: u64, snapshot_threshold: u64) -> Cluster {
-        let dir = tempfile::tempdir().unwrap();
-        let mut listeners = BTreeMap::new();
-        let mut addrs = BTreeMap::new();
+        let mut c = Cluster::unstarted(n, snapshot_threshold);
         for id in 1..=n {
-            let l = TcpListener::bind("127.0.0.1:0").unwrap();
-            addrs.insert(id, l.local_addr().unwrap().to_string());
-            listeners.insert(id, l);
-        }
-        let mut c = Cluster {
-            dir,
-            addrs,
-            handles: BTreeMap::new(),
-            snapshot_threshold,
-        };
-        for (id, l) in listeners {
-            c.start_node(id, l);
+            c.start_node(id, c.bind(id));
         }
         c
+    }
+
+    /// Ports for `n` nodes, none started. The ports come from
+    /// `common::free_bases` (below the ephemeral range, never shared with
+    /// another test in this process), so a stopped node's port is still
+    /// free when it restarts.
+    fn unstarted(n: u64, snapshot_threshold: u64) -> Cluster {
+        Cluster {
+            dir: tempfile::tempdir().unwrap(),
+            addrs: common::free_bases(n as usize, 1),
+            handles: BTreeMap::new(),
+            snapshot_threshold,
+            cluster: rand::random::<u64>() | 1,
+        }
+    }
+
+    fn bind(&self, id: u64) -> TcpListener {
+        TcpListener::bind(&self.addrs[&id]).unwrap()
     }
 
     fn start_node(&mut self, id: u64, listener: TcpListener) {
@@ -57,6 +67,7 @@ impl Cluster {
         cfg.chaos = true;
         // Every test runs with the trace ring on (1 MiB per replica).
         cfg.trace_mb = 1;
+        cfg.cluster_id = self.cluster;
         let h = Server::start(cfg).unwrap();
         self.handles.insert(id, h);
     }
@@ -84,12 +95,14 @@ impl Cluster {
     fn client(&self) -> Client {
         let mut c = Client::new(self.addrs.values().cloned().collect());
         c.timeout = Duration::from_secs(15);
+        c.cluster = self.cluster;
         c
     }
 
     fn client_for(&self, id: u64) -> Client {
         let mut c = Client::new(vec![self.addrs[&id].clone()]);
         c.timeout = Duration::from_secs(15);
+        c.cluster = self.cluster;
         c
     }
 
@@ -667,4 +680,61 @@ fn the_trace_records_timestamps_replies_and_reads_across_a_restart() {
         "{t2}"
     );
     assert!(t2[lives[1]..].contains(&format!("-> ts={after}")), "{t2}");
+}
+
+fn status_of(c: &Cluster, id: u64) -> lsm::replicated::StatusInfo {
+    match c.client_for(id).call(RequestKind::Status) {
+        Ok(ResponseBody::Status(s)) => *s,
+        other => panic!("status of node {id}: {other:?}"),
+    }
+}
+
+/// Cluster A's configuration sends node 3's traffic to cluster B's node 3
+/// (the port A's node 3 had was taken over while it was down). B's node
+/// must ignore A's leader: A never matches anything on it, and B's node
+/// keeps following B.
+#[test]
+fn a_peer_address_that_reaches_another_cluster_is_refused() {
+    let b = Cluster::start(3, 10_000);
+    let b_leader = b.wait_leader();
+    let mut bl = b.client();
+    for i in 0..10 {
+        bl.put(&key(i), &val(i, 0)).unwrap();
+    }
+
+    let mut a = Cluster::unstarted(3, 10_000);
+    a.addrs.insert(3, b.addrs[&3].clone());
+    a.start_node(1, a.bind(1));
+    a.start_node(2, a.bind(2));
+    let a_leader = a.wait_leader();
+    // A's client is told about all three addresses; it refuses B's node.
+    let mut al = a.client();
+    for i in 0..50 {
+        al.put(&key(i), &val(i, 1)).unwrap();
+    }
+    std::thread::sleep(Duration::from_millis(300)); // many heartbeats
+
+    let s = status_of(&a, a_leader);
+    let matched3 = s.progress.iter().find(|(n, _)| *n == 3).map(|p| p.1);
+    assert_eq!(matched3, Some(0), "A matched entries on B's node: {s:?}");
+    let b3 = status_of(&b, 3);
+    assert_eq!(b3.cluster, b.cluster);
+    assert_eq!(
+        b3.leader, b_leader,
+        "B's node 3 follows someone else: {b3:?}"
+    );
+    // B still serves B's data, through node 3 too.
+    bl.put(&key(99), &val(99, 0)).unwrap();
+    let target = b.handles[&b_leader].status.applied.load(Ordering::Relaxed);
+    b.wait_applied_at_least(3, target);
+    for i in 0..10 {
+        assert_eq!(bl.get(&key(i)).unwrap(), Some(val(i, 0)));
+    }
+    // A client of A pointed only at B's node gets a refusal, not B's data.
+    let mut wrong = a.client_for(3);
+    wrong.timeout = Duration::from_millis(500);
+    match wrong.get(&key(0)) {
+        Err(ClientError::WrongCluster(why)) => assert!(why.contains("is in cluster"), "{why}"),
+        other => panic!("expected a refusal, got {other:?}"),
+    }
 }

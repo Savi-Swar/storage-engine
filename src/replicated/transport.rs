@@ -7,7 +7,16 @@
 //!          address cannot feed one group's log into another's
 //!   tag 2  client Request      (client -> server)
 //!   tag 3  client Response     (server -> client)
+//!   tag 4  Hello               (either way): varint cluster id
 //! ```
+//!
+//! A cluster id (random, the same on every member; 0 for none) keeps one
+//! cluster's traffic out of another's. A connection that opens with a
+//! Hello gets the listener's id back and is closed if the two differ, so
+//! a client or peer pointed at the wrong cluster's port (a port reused
+//! after a restart, a stale map) is refused instead of served. A listener
+//! with an id takes Raft frames only after a matching Hello; clients may
+//! skip the Hello and go unchecked.
 //!
 //! Peers get one outbound connection each, owned by a sender thread with a
 //! bounded queue; when the queue is full or the peer is down, messages are
@@ -32,6 +41,7 @@ use std::time::{Duration, Instant};
 pub const TAG_RAFT: u8 = 1;
 pub const TAG_REQUEST: u8 = 2;
 pub const TAG_RESPONSE: u8 = 3;
+pub const TAG_HELLO: u8 = 4;
 const MAX_FRAME: usize = 256 << 20;
 
 pub fn write_frame(w: &mut impl Write, tag: u8, payload: &[u8]) -> io::Result<()> {
@@ -58,6 +68,23 @@ pub fn read_frame(r: &mut impl Read) -> io::Result<(u8, Vec<u8>)> {
     let tag = body[0];
     body.drain(..1);
     Ok((tag, body))
+}
+
+/// Open a connection's identity check: send our cluster id and read the
+/// other side's. `Ok(theirs)`; the caller decides what a mismatch means.
+/// Uses the stream's read timeout.
+pub fn hello(s: &mut TcpStream, cluster: u64) -> io::Result<u64> {
+    let mut b = Vec::new();
+    put_varint(&mut b, cluster);
+    write_frame(s, TAG_HELLO, &b)?;
+    match read_frame(s)? {
+        (TAG_HELLO, payload) => get_varint(&payload, &mut 0)
+            .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "bad hello")),
+        _ => Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "expected a hello",
+        )),
+    }
 }
 
 /// Writes responses back on the connection a request came in on.
@@ -104,6 +131,7 @@ pub struct Peers {
     addrs: BTreeMap<NodeId, String>,
     chaos: Arc<Chaos>,
     shard: u64,
+    cluster: u64,
     stop: Arc<AtomicBool>,
 }
 
@@ -114,6 +142,7 @@ impl Peers {
         stop: Arc<AtomicBool>,
         chaos: Arc<Chaos>,
         shard: u64,
+        cluster: u64,
     ) -> Peers {
         let mut p = Peers {
             self_id,
@@ -121,6 +150,7 @@ impl Peers {
             addrs: BTreeMap::new(),
             chaos,
             shard,
+            cluster,
             stop,
         };
         for (id, addr) in addrs {
@@ -142,9 +172,10 @@ impl Peers {
         let (tx, rx) = mpsc::sync_channel::<Vec<u8>>(1024);
         let a = addr.to_string();
         let stop = self.stop.clone();
+        let cluster = self.cluster;
         thread::Builder::new()
             .name(format!("rkv-peer-{id}"))
-            .spawn(move || sender_loop(&a, rx, stop))
+            .spawn(move || sender_loop(&a, rx, stop, cluster))
             .expect("spawn peer sender");
         self.queues.insert(id, tx);
     }
@@ -179,7 +210,7 @@ impl Peers {
     }
 }
 
-fn sender_loop(addr: &str, rx: Receiver<Vec<u8>>, stop: Arc<AtomicBool>) {
+fn sender_loop(addr: &str, rx: Receiver<Vec<u8>>, stop: Arc<AtomicBool>, cluster: u64) {
     let mut conn: Option<TcpStream> = None;
     while !stop.load(Ordering::Relaxed) {
         let payload = match rx.recv_timeout(Duration::from_millis(100)) {
@@ -189,6 +220,20 @@ fn sender_loop(addr: &str, rx: Receiver<Vec<u8>>, stop: Arc<AtomicBool>) {
         };
         if conn.is_none() {
             conn = connect(addr, Duration::from_millis(200));
+            if cluster != 0 {
+                if let Some(c) = conn.as_mut() {
+                    match hello(c, cluster) {
+                        Ok(theirs) if theirs == cluster => {}
+                        Ok(theirs) => {
+                            eprintln!(
+                                "rkv: peer {addr} belongs to cluster {theirs:x}, not {cluster:x}; not sending to it"
+                            );
+                            conn = None;
+                        }
+                        Err(_) => conn = None,
+                    }
+                }
+            }
             if conn.is_none() {
                 // Peer down: drop what is queued and back off, so a dead
                 // peer does not burn a core on reconnects.
@@ -209,6 +254,8 @@ fn connect(addr: &str, timeout: Duration) -> Option<TcpStream> {
     let sa: SocketAddr = addr.to_socket_addrs().ok()?.next()?;
     let s = TcpStream::connect_timeout(&sa, timeout).ok()?;
     s.set_nodelay(true).ok()?;
+    // Bounds the hello's wait only; nothing else reads this stream.
+    s.set_read_timeout(Some(Duration::from_secs(1))).ok()?;
     Some(s)
 }
 
@@ -219,6 +266,7 @@ pub fn spawn_listener(
     stop: Arc<AtomicBool>,
     chaos: Arc<Chaos>,
     shard: u64,
+    cluster: u64,
 ) -> thread::JoinHandle<()> {
     listener
         .set_nonblocking(true)
@@ -237,7 +285,7 @@ pub fn spawn_listener(
                         let chaos = chaos.clone();
                         thread::Builder::new()
                             .name("rkv-conn".into())
-                            .spawn(move || reader_loop(stream, events, stop, chaos, shard))
+                            .spawn(move || reader_loop(stream, events, stop, chaos, shard, cluster))
                             .expect("spawn reader");
                     }
                     Err(e) if e.kind() == io::ErrorKind::WouldBlock => {
@@ -256,13 +304,27 @@ fn reader_loop(
     stop: Arc<AtomicBool>,
     chaos: Arc<Chaos>,
     shard: u64,
+    cluster: u64,
 ) {
     let writer = Replier {
         stream: Arc::new(Mutex::new(stream.try_clone().expect("clone stream"))),
     };
     let mut reader = stream;
+    // A peer of a named cluster must say which cluster it is in first.
+    let mut peer_ok = cluster == 0;
     while !stop.load(Ordering::Relaxed) {
         match read_frame(&mut reader) {
+            Ok((TAG_HELLO, payload)) => {
+                let theirs = get_varint(&payload, &mut 0);
+                let mut b = Vec::new();
+                put_varint(&mut b, cluster);
+                let _ = write_frame(&mut *writer.stream.lock(), TAG_HELLO, &b);
+                if theirs != Some(cluster) {
+                    break;
+                }
+                peer_ok = true;
+            }
+            Ok((TAG_RAFT, _)) if !peer_ok => break,
             Ok((TAG_RAFT, payload)) => {
                 let mut p = 0;
                 if get_varint(&payload, &mut p) != Some(shard) {
