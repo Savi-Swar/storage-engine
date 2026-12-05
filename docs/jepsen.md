@@ -66,9 +66,9 @@ after which the op is recorded as unresponded), and runs a seeded nemesis:
   never leaves its node. A client that follows the leader hangs on its next
   write to the cut-off leader and moves on, so without these pinned
   readers nobody reads from the old leader after the new one takes
-  writes. `--no-check-quorum` starts the nodes with Raft check-quorum
-  off, so the cut-off leader stays leader for the whole cut instead of
-  about 150 ms. Reads must stay linearizable either way: check-quorum
+  writes. `--no-check-quorum` (test-only, never a production setting) starts
+  the nodes with Raft check-quorum off, so the cut-off leader stays leader
+  for the whole cut instead of about 150 ms. Reads must stay linearizable either way: check-quorum
   bounds how long a deposed leader leads, and read safety must not rest
   on that timing.
 

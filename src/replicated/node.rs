@@ -39,7 +39,10 @@ pub struct NodeConfig {
     /// Per-shard trace ring size in MiB (0: none); see [`super::trace`].
     pub trace_mb: u64,
     /// Raft check-quorum (a leader that cannot reach a quorum steps down).
-    /// Off only in fault tests: read safety must not depend on it.
+    /// On by default; off only in fault tests (`rkv server
+    /// --no-check-quorum`), never in production: read safety must not
+    /// depend on it, but without it a cut-off leader keeps taking requests
+    /// it cannot serve.
     pub check_quorum: bool,
 }
 

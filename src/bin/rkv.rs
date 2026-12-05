@@ -136,9 +136,11 @@ enum Cmd {
         /// shard in `trace.*` files (0: none).
         #[arg(long, default_value_t = 0)]
         trace_mb: u64,
-        /// Turn off Raft check-quorum (fault tests only: reads must stay
-        /// linearizable without it, since it only bounds how long a cut-off
-        /// leader keeps leading).
+        /// Turn off Raft check-quorum. Test-only, never in production: a
+        /// leader cut off from its quorum then keeps leading, and taking
+        /// requests it cannot serve, until the partition heals. Reads must
+        /// stay linearizable without it (it only bounds how long a cut-off
+        /// leader leads), which is what the jepsen learner nemesis checks.
         #[arg(long)]
         no_check_quorum: bool,
     },
