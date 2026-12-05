@@ -387,3 +387,67 @@ fn reader_loop(
     }
     let _ = reader.shutdown(Shutdown::Both);
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::raft::MsgType;
+
+    /// A listener of cluster 7 and the events it delivers.
+    fn listener() -> (String, Receiver<Event>, Arc<AtomicBool>) {
+        let l = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = l.local_addr().unwrap().to_string();
+        let (tx, rx) = mpsc::channel();
+        let stop = Arc::new(AtomicBool::new(false));
+        spawn_listener(l, tx, stop.clone(), Arc::new(Chaos::default()), 0, 7);
+        (addr, rx, stop)
+    }
+
+    fn raft_frame() -> Vec<u8> {
+        let mut b = Vec::new();
+        put_varint(&mut b, 0);
+        put_bytes(&mut b, b"127.0.0.1:1");
+        b.extend_from_slice(&encode_message(&Message::new(MsgType::Heartbeat, 2, 1, 1)));
+        b
+    }
+
+    fn open(addr: &str) -> TcpStream {
+        let s = TcpStream::connect(addr).unwrap();
+        s.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
+        s
+    }
+
+    /// The connection is closed by the other side (EOF, or a reset).
+    fn closed(s: &mut TcpStream) -> bool {
+        let mut b = [0u8; 1];
+        matches!(s.read(&mut b), Ok(0) | Err(_))
+    }
+
+    #[test]
+    fn a_listener_takes_raft_frames_only_from_its_own_cluster() {
+        let (addr, rx, stop) = listener();
+
+        // Same cluster: the hello is answered and the frame delivered.
+        let mut s = open(&addr);
+        assert_eq!(hello(&mut s, 7).unwrap(), 7);
+        write_frame(&mut s, TAG_RAFT, &raft_frame()).unwrap();
+        match rx.recv_timeout(Duration::from_secs(2)) {
+            Ok(Event::Raft(m, _)) => assert_eq!(m.from, 2),
+            _ => panic!("the frame was not delivered"),
+        }
+
+        // Another cluster: told which cluster this is, then cut off.
+        let mut s = open(&addr);
+        assert_eq!(hello(&mut s, 8).unwrap(), 7);
+        let _ = write_frame(&mut s, TAG_RAFT, &raft_frame());
+        assert!(closed(&mut s));
+
+        // No hello at all: cut off at the first Raft frame.
+        let mut s = open(&addr);
+        write_frame(&mut s, TAG_RAFT, &raft_frame()).unwrap();
+        assert!(closed(&mut s));
+
+        assert!(rx.recv_timeout(Duration::from_millis(300)).is_err());
+        stop.store(true, Ordering::Relaxed);
+    }
+}
