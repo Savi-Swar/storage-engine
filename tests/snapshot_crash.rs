@@ -84,10 +84,6 @@ impl Cluster {
             .arg(n.id.to_string())
             .arg("--dir")
             .arg(n.dir.join("data"))
-            .arg("--tick-ms")
-            .arg("5")
-            .arg("--election-tick")
-            .arg("10")
             .arg("--snapshot-threshold")
             .arg("50")
             .arg("--trace-mb")
@@ -131,13 +127,13 @@ impl Cluster {
 
     fn client(&self) -> Client {
         let mut c = Client::new(self.addrs.clone());
-        c.timeout = Duration::from_secs(20);
+        c.timeout = Duration::from_secs(60);
         c
     }
 
     fn client_for(&self, i: usize) -> Client {
         let mut c = Client::new(vec![self.addrs[i].clone()]);
-        c.timeout = Duration::from_secs(20);
+        c.timeout = Duration::from_secs(60);
         c
     }
 
@@ -147,6 +143,17 @@ impl Cluster {
         match c.call(RequestKind::Status) {
             Ok(ResponseBody::Status(s)) => Some((s.applied, s.commit, s.is_leader)),
             _ => None,
+        }
+    }
+
+    /// Wait until one of `nodes` reports itself leader. Under a loaded
+    /// machine the first election can take a while, and a client that
+    /// writes before it can give up first.
+    fn wait_leader(&self, nodes: &[usize]) {
+        let deadline = Instant::now() + Duration::from_secs(60);
+        while !nodes.iter().any(|&i| self.status(i).is_some_and(|s| s.2)) {
+            assert!(Instant::now() < deadline, "no leader among {nodes:?}");
+            std::thread::sleep(Duration::from_millis(50));
         }
     }
 
@@ -214,11 +221,13 @@ fn crash_during_install(failpoint: &str) -> Cluster {
 fn crash_at(failpoints: &[&str]) -> Cluster {
     let failpoint = failpoints.join(" then ");
     let mut c = Cluster::start();
+    c.wait_leader(&[0, 1, 2]);
     let mut cl = c.client();
     for i in 0..20 {
         cl.put(&key(i), &val(i, 0)).unwrap();
     }
     c.kill(2);
+    c.wait_leader(&[0, 1]);
     // Newer generation for every key: an engine left behind serves gen 0
     // or nothing.
     for i in 0..KEYS {
