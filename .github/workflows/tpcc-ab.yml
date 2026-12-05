@@ -15,7 +15,7 @@ env:
   CARGO_TERM_COLOR: always
   # The commit to compare against. A profile branch may point it at an
   # unmerged base.
-  AB_BASE: origin/main
+  AB_BASE: 149165e37266b85e4bb262e3a9ab7b68a4f56a73
 
 jobs:
   ab:
