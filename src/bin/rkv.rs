@@ -291,6 +291,14 @@ fn main() {
             trace_mb,
             no_check_quorum,
         } => {
+            // A replica that breaks an invariant on any thread stops whole:
+            // a panicked shard thread would otherwise leave the process up
+            // with its listeners and peers still running.
+            let report = std::panic::take_hook();
+            std::panic::set_hook(Box::new(move |info| {
+                report(info);
+                std::process::abort();
+            }));
             let nodes = parse_nodes(peers);
             assert!(nodes.contains_key(&id), "this node's id must be in --peer");
             let mut cfg = NodeConfig::new(id, dir, nodes);

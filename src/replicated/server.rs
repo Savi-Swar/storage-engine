@@ -652,7 +652,14 @@ impl Server {
             read_stats: ReadStats::default(),
             read_ns: [0; 4],
         };
-        server.repair_interrupted_install(marker);
+        if let Err(e) = server
+            .repair_interrupted_install(marker)
+            .and_then(|()| server.check_engine_covers_snapshot())
+        {
+            stop.store(true, Ordering::Relaxed);
+            let _ = accept.join();
+            return Err(e);
+        }
         if server.trace.is_some() {
             let (keys, digest) = server.engine_digest();
             tr!(
@@ -816,7 +823,14 @@ impl Server {
         // Requests answered locally, whatever the role.
         match &req.kind {
             RequestKind::Status => {
-                reject(ResponseBody::Status(Box::new(self.status_info())));
+                // A replica never reports an applied index its engine
+                // does not hold: that is the shape of "caught up, serving
+                // old data".
+                let body = match self.engine_behind() {
+                    None => ResponseBody::Status(Box::new(self.status_info())),
+                    Some(why) => ResponseBody::Error(why),
+                };
+                reject(body);
                 return;
             }
             // Clients rotate to another replica on NotLeader(None).
@@ -1695,25 +1709,35 @@ impl Server {
 
         // 1. Persist, in order: snapshot, entries, hard state; then sync.
         if let Some(snap) = &rd.snapshot {
+            // The core has moved to the snapshot already: a replica whose
+            // log or engine did not follow would serve state older than
+            // the index it reports, so a failure here stops it.
             if let Err(e) = self.storage.apply_snapshot(snap.clone()) {
-                eprintln!("rkv-{}: apply_snapshot: {e:?}", self.id);
-            } else {
-                failpoint("install-after-log");
-                self.restore_engine(snap.meta.index, &snap.data);
-                self.status
-                    .snapshots_installed
-                    .fetch_add(1, Ordering::Relaxed);
-                if self.trace.is_some() {
-                    let tso = self.db().get(txn::TSO_KEY).ok().flatten().map_or(0, |v| {
-                        u64::from_le_bytes(v[..8].try_into().unwrap_or([0; 8]))
-                    });
-                    tr!(
-                        self,
-                        "shard={} snap-install index={} tso={tso}",
-                        self.shard,
-                        snap.meta.index
-                    );
-                }
+                panic!(
+                    "rkv-{} shard {}: recording the snapshot at {} failed: {e:?}",
+                    self.id, self.shard, snap.meta.index
+                );
+            }
+            failpoint("install-after-log");
+            if let Err(e) = self.restore_engine(snap.meta.index, &snap.data) {
+                panic!(
+                    "rkv-{} shard {}: installing the snapshot at {} failed: {e}",
+                    self.id, self.shard, snap.meta.index
+                );
+            }
+            self.status
+                .snapshots_installed
+                .fetch_add(1, Ordering::Relaxed);
+            if self.trace.is_some() {
+                let tso = self.db().get(txn::TSO_KEY).ok().flatten().map_or(0, |v| {
+                    u64::from_le_bytes(v[..8].try_into().unwrap_or([0; 8]))
+                });
+                tr!(
+                    self,
+                    "shard={} snap-install index={} tso={tso}",
+                    self.shard,
+                    snap.meta.index
+                );
             }
         }
         if let Err(e) = self.storage.append(&rd.entries) {
@@ -1777,6 +1801,20 @@ impl Server {
 
         // 4. Apply.
         if !rd.committed_entries.is_empty() {
+            // Entries go onto the engine in order with no gap: a batch
+            // that starts past the engine's marker would leave the entries
+            // in between unapplied while the marker then claims them.
+            let first = rd.committed_entries[0].index;
+            let marker = self.engine_marker();
+            if marker.saturating_add(1) < first {
+                panic!(
+                    "rkv-{} shard {}: engine at {marker} would apply from {first}: entries {}..{} were never applied",
+                    self.id,
+                    self.shard,
+                    marker + 1,
+                    first - 1
+                );
+            }
             let mut last = self.applied;
             for e in &rd.committed_entries {
                 match e.kind {
@@ -1975,6 +2013,42 @@ impl Server {
         }
     }
 
+    /// Why this replica must not report or serve at `self.applied`: its
+    /// engine's own marker is behind it (or unreadable). One point read of
+    /// the marker; a refusal is logged, and the caller answers with an
+    /// error instead.
+    /// The engine's applied marker (0 if unreadable or absent).
+    fn engine_marker(&self) -> u64 {
+        match self.db().get(META_APPLIED) {
+            Ok(Some(v)) if v.len() >= 8 => u64::from_le_bytes(v[..8].try_into().unwrap()),
+            _ => 0,
+        }
+    }
+
+    fn engine_behind(&mut self) -> Option<String> {
+        let marker = match self.db.as_ref().map(|d| d.get(META_APPLIED)) {
+            Some(Ok(v)) => v.map_or(0, |v| {
+                u64::from_le_bytes(v[..8].try_into().unwrap_or([0; 8]))
+            }),
+            Some(Err(e)) => {
+                let why = format!("engine marker unreadable: {e}");
+                eprintln!("rkv-{} shard {}: refusing: {why}", self.id, self.shard);
+                return Some(why);
+            }
+            None => return Some("engine closed".into()),
+        };
+        if marker >= self.applied {
+            return None;
+        }
+        let why = format!(
+            "engine at {marker} is behind applied index {}",
+            self.applied
+        );
+        eprintln!("rkv-{} shard {}: refusing: {why}", self.id, self.shard);
+        tr!(self, "shard={} refuse {why}", self.shard);
+        Some(why)
+    }
+
     fn serve_reads(&mut self) {
         let ready: Vec<u64> = self
             .reads
@@ -1982,10 +2056,15 @@ impl Server {
             .filter(|(_, r)| r.index.is_some_and(|i| i <= self.applied))
             .map(|(k, _)| *k)
             .collect();
+        if ready.is_empty() {
+            return;
+        }
+        let behind = self.engine_behind();
         for k in ready {
             let r = self.reads.remove(&k).unwrap();
             let serving = Instant::now();
             let body = match &r.request.kind {
+                _ if behind.is_some() => ResponseBody::Error(behind.clone().unwrap_or_default()),
                 // Admitted before the freeze applied: refuse like new ones.
                 RequestKind::Get { .. } | RequestKind::Scan { .. } | RequestKind::Txn(_)
                     if self.frozen.is_some() =>
@@ -2197,20 +2276,20 @@ impl Server {
     /// the engine is rebuilt from the stored payload. Rebuilding wipes the
     /// engine and writes the marker last, so a crash during this repair
     /// leaves the same condition and the next start repeats it.
-    fn repair_interrupted_install(&mut self, marker: u64) {
-        let Ok(snap) = self.storage.snapshot() else {
-            return;
-        };
+    fn repair_interrupted_install(&mut self, marker: u64) -> crate::Result<()> {
+        let snap = self.storage.snapshot().map_err(|e| {
+            crate::Error::Corruption(format!("raft log snapshot unreadable: {e:?}"))
+        })?;
         let index = snap.meta.index;
         if index == 0 || marker >= index {
-            return;
+            return Ok(());
         }
         if snap.data == PLACEHOLDER {
             eprintln!(
                 "rkv-{} shard {}: engine at {marker} is behind the log's snapshot at {index}, which is a split placeholder",
                 self.id, self.shard
             );
-            return;
+            return Ok(());
         }
         eprintln!(
             "rkv-{} shard {}: engine at {marker} is behind the log's snapshot at {index}: rebuilding it from the snapshot",
@@ -2221,26 +2300,49 @@ impl Server {
             "shard={} repair engine marker={marker} snapshot={index}",
             self.shard
         );
-        self.restore_engine(index, &snap.data);
+        self.restore_engine(index, &snap.data)
     }
 
-    /// Replace the engine's contents with a snapshot received from the leader.
-    fn restore_engine(&mut self, index: u64, data: &[u8]) {
-        let kvs = match decode_kvs(data) {
-            Some(k) => k,
-            None => {
-                eprintln!("rkv-{}: snapshot payload undecodable", self.id);
-                return;
-            }
-        };
+    /// Start-up check, after the repair: the engine holds at least the
+    /// log's snapshot. The core starts at that snapshot, so an engine
+    /// behind it would serve older state under a newer applied index.
+    /// (A split placeholder carries no data and is filled in later.)
+    fn check_engine_covers_snapshot(&self) -> crate::Result<()> {
+        let snap = self.storage.snapshot().map_err(|e| {
+            crate::Error::Corruption(format!("raft log snapshot unreadable: {e:?}"))
+        })?;
+        if snap.data == PLACEHOLDER {
+            return Ok(());
+        }
+        let marker = self
+            .db()
+            .get(META_APPLIED)?
+            .map_or(0, |v| u64::from_le_bytes(v[..8].try_into().unwrap()));
+        if marker < snap.meta.index {
+            return Err(crate::Error::Corruption(format!(
+                "shard {}: engine at {marker} is behind the log's snapshot at {} after the start-up repair",
+                self.shard, snap.meta.index
+            )));
+        }
+        Ok(())
+    }
+
+    /// Replace the engine's contents with a snapshot received from the
+    /// leader. An error leaves the engine closed or partial, with its
+    /// marker behind `index`: the caller must not serve from it.
+    fn restore_engine(&mut self, index: u64, data: &[u8]) -> crate::Result<()> {
+        let kvs = decode_kvs(data).ok_or_else(|| {
+            crate::Error::Corruption(format!("snapshot payload at {index} undecodable"))
+        })?;
         self.db.take();
         failpoint("install-after-close");
-        let _ = std::fs::remove_dir_all(&self.db_dir);
+        match std::fs::remove_dir_all(&self.db_dir) {
+            Ok(()) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => return Err(e.into()),
+        }
         failpoint("install-after-wipe");
-        let db = match Db::open(&self.db_dir, self.db_options.clone()) {
-            Ok(d) => d,
-            Err(e) => panic!("rkv-{}: reopen engine after snapshot: {e}", self.id),
-        };
+        let db = Db::open(&self.db_dir, self.db_options.clone())?;
         let mut children = Vec::new();
         let half = kvs.len() / 2;
         for (i, (k, v)) in kvs.iter().enumerate() {
@@ -2254,23 +2356,17 @@ impl Server {
                         start: s.to_vec(),
                         end: e.to_vec(),
                     };
-                    if let Err(e) = db.set_bounds(b) {
-                        eprintln!("rkv-{}: restore bounds: {e}", self.id);
-                    }
+                    db.set_bounds(b)?;
                 }
                 continue;
             }
             if k == META_CHILDREN {
                 children = decode_children(v);
             }
-            if let Err(e) = db.put(k, v) {
-                eprintln!("rkv-{}: restore put: {e}", self.id);
-            }
+            db.put(k, v)?;
         }
         failpoint("install-before-marker");
-        if let Err(e) = db.put(META_APPLIED, &index.to_le_bytes()) {
-            eprintln!("rkv-{}: restore marker: {e}", self.id);
-        }
+        db.put(META_APPLIED, &index.to_le_bytes())?;
         failpoint("install-after-marker");
         self.db = Some(db);
         if self.trace.is_some() {
@@ -2341,6 +2437,7 @@ impl Server {
                 body: ResponseBody::Timeout,
             });
         }
+        Ok(())
     }
 
     fn bootstrap_empty_child(&self, c: &ChildShard, dir: &std::path::Path) -> crate::Result<()> {
@@ -2624,5 +2721,117 @@ mod session_tests {
             "{e}"
         );
         assert_eq!(adopt_cluster_id(d.path(), 0).unwrap(), 0xabc);
+    }
+
+    /// A node whose log holds a snapshot its engine never received (a
+    /// crash between the two), with `payload` as that snapshot's data and
+    /// an older value of `k` in the engine. Returns the start's result.
+    fn start_behind_a_snapshot(
+        dir: &std::path::Path,
+        payload: Vec<u8>,
+    ) -> crate::Result<ServerHandle> {
+        start_behind_a_snapshot_with(dir, payload, vec![1])
+    }
+
+    /// The same, as one of `voters` (1 is this node; the others never
+    /// start, so with any of them it cannot elect a leader).
+    fn start_behind_a_snapshot_with(
+        dir: &std::path::Path,
+        payload: Vec<u8>,
+        voters: Vec<NodeId>,
+    ) -> crate::Result<ServerHandle> {
+        {
+            let db = Db::open(dir.join("db"), Options::default()).unwrap();
+            db.put(META_APPLIED, &3u64.to_le_bytes()).unwrap();
+            db.put(b"k", b"old").unwrap();
+        }
+        let conf = ConfState {
+            voters: voters.clone(),
+            learners: vec![],
+        };
+        let st = FileStorage::open(&dir.join("raft"), conf.clone(), true).unwrap();
+        st.apply_snapshot(Snapshot {
+            meta: SnapshotMeta {
+                index: 10,
+                term: 1,
+                conf,
+            },
+            data: payload,
+        })
+        .unwrap();
+        st.sync().unwrap();
+        drop(st);
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap().to_string();
+        let mut peers = BTreeMap::from([(1, addr)]);
+        for v in voters.into_iter().filter(|v| *v != 1) {
+            peers.insert(v, "127.0.0.1:1".to_string());
+        }
+        Server::start(ServerConfig::new(1, dir.to_path_buf(), listener, peers))
+    }
+
+    #[test]
+    fn a_start_rebuilds_an_engine_behind_the_logs_snapshot() {
+        let tmp = tempfile::tempdir().unwrap();
+        let payload = encode_kvs(&[(b"k".to_vec(), b"new".to_vec())]);
+        let h = start_behind_a_snapshot(tmp.path(), payload).unwrap();
+        let mut c = crate::replicated::Client::new(vec![h.addr.clone()]);
+        c.timeout = Duration::from_secs(20);
+        assert_eq!(c.get(b"k").unwrap().as_deref(), Some(&b"new"[..]));
+        assert!(h.status.applied.load(Ordering::Relaxed) >= 10);
+    }
+
+    /// A snapshot the engine cannot be rebuilt from stops the start: the
+    /// core would begin at its index over the old engine.
+    #[test]
+    fn a_start_over_an_unusable_snapshot_fails_instead_of_serving() {
+        let tmp = tempfile::tempdir().unwrap();
+        let err = match start_behind_a_snapshot(tmp.path(), b"not a payload".to_vec()) {
+            Ok(_) => panic!("started over an engine behind its log"),
+            Err(e) => e.to_string(),
+        };
+        assert!(err.contains("undecodable"), "{err}");
+    }
+
+    /// The run-time guard behind the start-up check: a replica whose
+    /// engine marker is behind its applied index does not report that
+    /// index. A split placeholder is the one snapshot the start-up check
+    /// lets through, so it builds that state here; with a second voter
+    /// that never starts, nothing is elected or applied, so the state
+    /// stays.
+    #[test]
+    fn a_replica_whose_engine_is_behind_applied_refuses_status() {
+        let tmp = tempfile::tempdir().unwrap();
+        let h = start_behind_a_snapshot_with(tmp.path(), PLACEHOLDER.to_vec(), vec![1, 2]).unwrap();
+        let mut c = crate::replicated::Client::new(vec![h.addr.clone()]);
+        c.timeout = Duration::from_secs(5);
+        for _ in 0..3 {
+            match c.call(RequestKind::Status) {
+                Err(crate::replicated::ClientError::Rejected(e)) => {
+                    assert!(e.contains("engine at 3 is behind applied index 10"), "{e}")
+                }
+                other => panic!("status answered: {other:?}"),
+            }
+        }
+    }
+
+    /// The same replica alone in its group elects itself and applies its
+    /// no-op at 11, which would leave 4..10 unapplied under a marker of 11:
+    /// the apply stops the shard instead, and nothing is served.
+    #[test]
+    fn an_apply_that_would_skip_entries_stops_the_replica() {
+        let tmp = tempfile::tempdir().unwrap();
+        let h = start_behind_a_snapshot(tmp.path(), PLACEHOLDER.to_vec()).unwrap();
+        let mut c = crate::replicated::Client::new(vec![h.addr.clone()]);
+        c.timeout = Duration::from_secs(5);
+        for _ in 0..3 {
+            if let Ok(v) = c.get(b"k") {
+                panic!("served {v:?} from an engine behind applied");
+            }
+            if let Ok(ResponseBody::Status(s)) = c.call(RequestKind::Status) {
+                panic!("reported applied {}", s.applied);
+            }
+        }
+        assert!(h.status.applied.load(Ordering::Relaxed) <= 10);
     }
 }
