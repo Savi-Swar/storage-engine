@@ -2084,7 +2084,7 @@
    ]
   },
   {
-   "text": "A replica now rebuilds its engine from the logged snapshot when it starts and finds it behind (PR 19), and tests kill a follower at each step of the install and during that rebuild. A second fix lets a node that joins later reach a leader it was not told about (PR 20). Run 47520384704 replayed seed 591500001 on main after both 24 times, and all 24 were clean. Against the earlier rate of 1 in 23 that is weak evidence on its own; the 50-hour campaign restarts from zero on this code.",
+   "text": "A replica now rebuilds its engine from the logged snapshot when it starts and finds it behind (PR 19), and tests kill a follower at each step of the install and during that rebuild. A second fix lets a node that joins later reach a leader it was not told about (PR 20). Run 47520384704 replayed seed 591500001 on main after both 24 times, and all 24 were clean. Against 1 reproduction in 23 replays before the fixes, that is weak evidence on its own; the 50-hour campaign restarts from zero on this code.",
    "checks": [
     {
      "value": "19",
