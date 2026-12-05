@@ -172,6 +172,33 @@ This is what range rebalancing uses: add learner on the destination, wait
 for catch-up, promote, remove from the source, transfer leadership away if
 needed.
 
+### Replica incarnations
+
+A replica removed from a group and later re-created on the same node
+keeps its node id but starts with a fresh directory, an empty log and no
+vote. Messages still in flight for the old replica, or from it, are about
+state that no longer exists: a heartbeat's commit index was computed from
+the old replica's log (it killed the new one before a fix that ignores it),
+and a vote request, append or snapshot could be applied to the wrong log.
+So every replica has an incarnation, the wall-clock time in nanoseconds
+when its directory was created (`<shard dir>/incarnation`, kept across
+restarts), and every Raft message carries the sender's incarnation and
+the receiver's as the sender knows it (0 while unknown, and in messages
+from older binaries). A replica drops a message addressed to another
+incarnation of itself and answers `WrongIncarnation`, which tells the
+sender its current one; a node drops messages from an earlier
+incarnation of the sender; and a leader that learns of a newer
+incarnation of a peer forgets what it knew of that peer's log and probes
+it from scratch. A clock rather than a counter, so that a node whose disk
+was wiped still comes back later than its old replicas; it assumes the
+clock does not step back across a re-creation.
+
+This does not make an amnesiac voter safe: a voter that lost its state
+and restarted in place (same directory) keeps its incarnation, and one
+re-created as a voter could vote again in a term it already voted in.
+Replicas are re-created as learners (`move_replica` adds them as learners
+first), which never vote.
+
 ## Correctness properties the simulation checks
 
 Election safety (at most one leader per term), log matching (same index

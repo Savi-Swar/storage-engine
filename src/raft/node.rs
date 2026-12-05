@@ -25,6 +25,12 @@ pub struct Config {
     pub max_inflight: usize,
     /// Seed for the election-timeout randomization (mixed with `id`).
     pub seed: u64,
+    /// This replica's incarnation, 0 for untracked. A replica removed and
+    /// later re-created on the same node (same `id`, fresh state) must get
+    /// a larger one: messages still in flight for the old replica, or from
+    /// it, are then recognised and dropped instead of being applied to
+    /// state they were never about. The owner keeps it across restarts.
+    pub incarnation: u64,
 }
 
 impl Config {
@@ -38,6 +44,7 @@ impl Config {
             max_entries_per_msg: 256,
             max_inflight: 64,
             seed: 0x5eed,
+            incarnation: 0,
         }
     }
 }
@@ -195,6 +202,8 @@ pub struct RawNode<S: Storage> {
     prs: BTreeMap<NodeId, Progress>,
     votes: HashMap<NodeId, bool>,
     msgs: Vec<Message>,
+    /// Each peer's latest incarnation seen (see `Config::incarnation`).
+    peer_inc: HashMap<NodeId, u64>,
     read_states: Vec<ReadState>,
     pending_reads: Vec<ReadIndexReq>,
     election_elapsed: usize,
@@ -236,6 +245,7 @@ impl<S: Storage> RawNode<S> {
             prs,
             votes: HashMap::new(),
             msgs: Vec::new(),
+            peer_inc: HashMap::new(),
             read_states: Vec::new(),
             pending_reads: Vec::new(),
             election_elapsed: 0,
@@ -678,6 +688,10 @@ impl<S: Storage> RawNode<S> {
 
     fn send(&mut self, mut m: Message) {
         m.from = self.id;
+        if !m.is_local() {
+            m.from_inc = self.cfg.incarnation;
+            m.to_inc = self.peer_inc.get(&m.to).copied().unwrap_or(0);
+        }
         if m.term == 0 && !m.is_local() {
             // Responses to pre-votes carry the candidate's proposed term;
             // everything else our current term.
@@ -819,6 +833,9 @@ impl<S: Storage> RawNode<S> {
 
     /// Feed one message. Returns false if a proposal was dropped.
     pub fn step(&mut self, m: Message) -> bool {
+        if !m.is_local() && !self.check_incarnation(&m) {
+            return true;
+        }
         if m.term == 0 {
             // local
         } else if m.term > self.term {
@@ -905,6 +922,45 @@ impl<S: Storage> RawNode<S> {
                 Role::Follower => self.step_follower(m),
             },
         }
+    }
+
+    /// Whether `m` is for this incarnation and from the sender's latest
+    /// one; learns the sender's incarnation on the way. A dropped message
+    /// addressed to an earlier incarnation of this replica is answered with
+    /// `WrongIncarnation`, so its sender learns ours and starts over.
+    fn check_incarnation(&mut self, m: &Message) -> bool {
+        if m.from_inc != 0 {
+            match self.peer_inc.get(&m.from).copied() {
+                // From an earlier incarnation of the sender, still in flight.
+                Some(k) if m.from_inc < k => return false,
+                Some(k) if m.from_inc == k => {}
+                known => {
+                    self.peer_inc.insert(m.from, m.from_inc);
+                    if known.is_some() {
+                        // The peer was re-created: whatever we knew of its
+                        // log is gone. Find its log again from scratch.
+                        let next = self.log.last_index() + 1;
+                        if let Some(pr) = self.prs.get_mut(&m.from) {
+                            *pr = Progress::new(next, pr.is_learner);
+                            pr.recent_active = true;
+                        }
+                    }
+                }
+            }
+        }
+        let me = self.cfg.incarnation;
+        if m.to_inc != 0 && me != 0 && m.to_inc != me {
+            // Meant for another incarnation of this replica, whose log and
+            // vote this one does not have: acting on it could commit, vote
+            // or append on a belief about state that is gone.
+            if m.typ != MsgType::WrongIncarnation {
+                let r = Message::new(MsgType::WrongIncarnation, self.id, m.from, self.term);
+                self.send(r);
+            }
+            return false;
+        }
+        // A WrongIncarnation only carried the sender's incarnation.
+        m.typ != MsgType::WrongIncarnation
     }
 
     fn step_leader(&mut self, m: Message) -> bool {
@@ -1601,6 +1657,157 @@ mod tests {
             .expect("an append response");
         assert!(r.reject);
         assert_eq!(n.committed_index(), 0);
+    }
+
+    /// Hand each message to its target and return what the targets send back.
+    fn deliver(
+        nodes: &mut BTreeMap<NodeId, RawNode<MemStorage>>,
+        applied: &mut BTreeMap<NodeId, Vec<Entry>>,
+        msgs: Vec<Message>,
+    ) -> Vec<Message> {
+        let mut out = Vec::new();
+        for m in msgs {
+            let to = m.to;
+            if let Some(t) = nodes.get_mut(&to) {
+                t.step(m);
+                out.extend(drain(t, applied.entry(to).or_default()));
+            }
+        }
+        out
+    }
+
+    /// Three voters with incarnations 10, 20, 30; node 1 elected and settled.
+    fn three_with_incarnations() -> (
+        BTreeMap<NodeId, RawNode<MemStorage>>,
+        BTreeMap<NodeId, Vec<Entry>>,
+    ) {
+        let mut nodes: BTreeMap<NodeId, RawNode<MemStorage>> = (1..=3)
+            .map(|i| {
+                let mut n = node(i, &[1, 2, 3]);
+                n.cfg.incarnation = 10 * i;
+                (i, n)
+            })
+            .collect();
+        let mut applied: BTreeMap<NodeId, Vec<Entry>> = BTreeMap::new();
+        nodes.get_mut(&1).unwrap().campaign();
+        settle(&mut nodes, &mut applied);
+        for _ in 0..20 {
+            assert!(nodes.get_mut(&1).unwrap().propose(b"x".to_vec()));
+        }
+        settle(&mut nodes, &mut applied);
+        assert_eq!(nodes[&1].peer_inc.get(&2), Some(&20));
+        (nodes, applied)
+    }
+
+    #[test]
+    fn a_message_for_an_earlier_incarnation_is_dropped_and_answered() {
+        let (nodes, _) = three_with_incarnations();
+        let term = nodes[&1].term;
+        let commit = nodes[&1].committed_index();
+        // Node 2 is retired and re-created: same id, empty, incarnation 21.
+        let mut n2 = node(2, &[1, 2, 3]);
+        n2.cfg.incarnation = 21;
+        let before = (
+            n2.term,
+            n2.vote,
+            n2.log.last_index(),
+            n2.committed_index(),
+            n2.role,
+        );
+        for typ in [
+            MsgType::AppendEntries,
+            MsgType::Heartbeat,
+            MsgType::InstallSnapshot,
+            MsgType::RequestVote,
+            MsgType::RequestPreVote,
+            MsgType::TimeoutNow,
+            MsgType::AppendResponse,
+            MsgType::HeartbeatResponse,
+            MsgType::RequestVoteResponse,
+            MsgType::RequestPreVoteResponse,
+            MsgType::ReadIndex,
+            MsgType::ReadIndexResponse,
+        ] {
+            // What node 1 had in flight for the old node 2.
+            let mut m = Message::new(typ, 1, 2, term + 1);
+            m.from_inc = 10;
+            m.to_inc = 20;
+            m.index = commit;
+            m.log_term = term;
+            m.commit = commit;
+            m.context = b"r".to_vec();
+            m.entries = vec![Entry {
+                term,
+                index: 1,
+                kind: EntryKind::Normal,
+                data: vec![],
+            }];
+            if typ == MsgType::InstallSnapshot {
+                m.snapshot = Some(Snapshot {
+                    meta: crate::raft::SnapshotMeta {
+                        index: commit,
+                        term,
+                        conf: ConfState {
+                            voters: vec![1, 2, 3],
+                            learners: vec![],
+                        },
+                    },
+                    data: vec![],
+                });
+            }
+            n2.step(m);
+            let after = (
+                n2.term,
+                n2.vote,
+                n2.log.last_index(),
+                n2.committed_index(),
+                n2.role,
+            );
+            assert_eq!(after, before, "{typ:?} changed the new replica");
+            let out = drain(&mut n2, &mut Vec::new());
+            assert_eq!(out.len(), 1, "{typ:?}: {out:?}");
+            assert_eq!(
+                (out[0].typ, out[0].to, out[0].from_inc, out[0].to_inc),
+                (MsgType::WrongIncarnation, 1, 21, 10),
+                "{typ:?}"
+            );
+            assert!(n2.read_states.is_empty());
+        }
+    }
+
+    #[test]
+    fn a_leader_starts_over_with_a_new_incarnation_and_ignores_the_old_one() {
+        let (mut nodes, mut applied) = three_with_incarnations();
+        let commit = nodes[&1].committed_index();
+        assert!(nodes[&1].prs[&2].matched >= commit);
+        let mut n2 = node(2, &[1, 2, 3]);
+        n2.cfg.incarnation = 21;
+        nodes.insert(2, n2);
+        applied.remove(&2);
+        // The leader's heartbeat (to incarnation 20) is refused; the
+        // refusal tells the leader about 21, and it forgets what it knew.
+        let l = nodes.get_mut(&1).unwrap();
+        l.step(Message::new(MsgType::Beat, 1, 1, 0));
+        let beats = drain(l, applied.entry(1).or_default());
+        let to2: Vec<Message> = beats.into_iter().filter(|m| m.to == 2).collect();
+        assert!(to2.iter().all(|m| m.to_inc == 20));
+        let refusals = deliver(&mut nodes, &mut applied, to2);
+        assert!(refusals.iter().all(|m| m.typ == MsgType::WrongIncarnation));
+        deliver(&mut nodes, &mut applied, refusals);
+        assert_eq!(nodes[&1].peer_inc.get(&2), Some(&21));
+        assert_eq!(nodes[&1].prs[&2].matched, 0);
+        // A reply the old node 2 sent before it went, arriving late: it
+        // must not restore what the leader believed about the old log.
+        let mut late = Message::new(MsgType::AppendResponse, 2, 1, nodes[&1].term);
+        late.from_inc = 20;
+        late.to_inc = 10;
+        late.index = commit;
+        nodes.get_mut(&1).unwrap().step(late);
+        assert_eq!(nodes[&1].prs[&2].matched, 0);
+        // From here the new node 2 is caught up like any empty replica.
+        settle(&mut nodes, &mut applied);
+        assert_eq!(nodes[&2].committed_index(), nodes[&1].committed_index());
+        assert_eq!(nodes[&1].prs[&2].matched, nodes[&1].log.last_index());
     }
 
     #[test]
