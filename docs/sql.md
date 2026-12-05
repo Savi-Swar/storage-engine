@@ -12,7 +12,7 @@ Status: row path implemented, December 2026 (`src/sql/`, `tests/sql.rs`,
   or position, `UNIQUE` indexes, `DROP INDEX`, `SHOW TABLES`, and
   `BEGIN`/`COMMIT`/`ROLLBACK` over the engine's optimistic transactions
   (`Session::serializable` switches SI to serializable).
-- No `HAVING`, subqueries, outer joins, or views. Of `ALTER TABLE`,
+- No `HAVING`, subqueries, `RIGHT`/`FULL` outer joins, or views. Of `ALTER TABLE`,
   only `ADD [COLUMN]` (see Online schema change below).
 - Column `DEFAULT <constant>`; an `INSERT` that omits a column stores its
   default.
@@ -21,10 +21,19 @@ Status: row path implemented, December 2026 (`src/sql/`, `tests/sql.rs`,
   prefix or range, full scan). The full predicate is always re-applied
   on top, so the access path only has to be a superset. `OR` is not split
   into multiple ranges.
-- Joins are index nested loops only: `ON` equalities that bind an inner
-  column to an outer expression become probes, planned like a `WHERE`.
-  Everything else in `ON` is a residual filter. A join with no usable
-  equality scans the inner table once per outer row.
+- Joins (`[INNER] JOIN` and `LEFT [OUTER] JOIN`): `ON` equalities that
+  bind an inner column to an outer expression are the join key, and
+  everything else in `ON` is a residual filter. If the key reaches a
+  primary-key or secondary-index prefix of the inner table, the join is
+  an index nested loop (each outer row probes, planned like a `WHERE`).
+  Otherwise it is a hash join: the inner table is read once into an
+  in-memory map keyed by the encoded join-key values, and each outer row
+  probes it; with no equality at all the key is empty and every pair is
+  checked, still reading the inner table once. A `LEFT JOIN` emits a
+  left row with NULLs when no inner row satisfies `ON` (a NULL key
+  matches nothing); `WHERE` applies after the join. The hash join holds
+  the whole inner table in memory; there is no spilling, and no join
+  reordering (tables are joined in the order written).
 - `GROUP BY` hashes into an ordered map keyed by the encoded group values,
   so groups come out in key order. `ORDER BY` sorts in memory. Without
   `ORDER BY` or aggregates, `LIMIT` stops the pull pipeline early.
@@ -36,11 +45,16 @@ Status: row path implemented, December 2026 (`src/sql/`, `tests/sql.rs`,
 Tests: unit tests for the key and tuple encodings (order preservation
 over edge values, round trips), the parser, and the planner's choice of
 access path per predicate shape; `tests/sql.rs` for every clause,
-three-valued NULL logic, joins (index probe, residual `ON`, self-join),
+three-valued NULL logic, joins (index probe, hash join, `LEFT JOIN`
+padding, residual `ON` versus `WHERE`, self-join, a join chain),
 unique and secondary index maintenance through updates that move the
 primary key, transactions (isolation, lost-update conflict, write skew
 allowed under SI and rejected under serializable), reopen, composite keys,
-and a 1,500-step randomized differential test against an in-memory model.
+a 1,500-step randomized differential test against an in-memory model,
+and a 900-step one for joins: seven inner and left join shapes over two
+tables with NULL keys and deletes, checked against a nested-loop model,
+with the inner table's index created halfway so the same queries run as
+hash joins and then as index nested loops.
 
 ## Online schema change
 
@@ -106,9 +120,9 @@ same states driven through the Raft log.
 `CREATE TABLE`, `DROP TABLE`, `CREATE INDEX`, `INSERT`, `UPDATE`, `DELETE`,
 `SELECT` with projection, `WHERE` (comparison, `AND`, `OR`, `BETWEEN`,
 `IN`), `GROUP BY` with `COUNT`, `SUM`, `MIN`, `MAX`, `AVG`, `ORDER BY`,
-`LIMIT`, and inner `JOIN ... ON a.x = b.y` where one side is a primary or
-secondary key. Types: `INT` (i64), `FLOAT` (f64), `TEXT`, `BYTES`,
-`TIMESTAMP` (i64 nanoseconds), `BOOL`. No subqueries, no outer joins, no
+`LIMIT`, and inner and left `JOIN ... ON` (index nested loop when the key
+is a primary or secondary key prefix, hash join otherwise). Types: `INT` (i64), `FLOAT` (f64), `TEXT`, `BYTES`,
+`TIMESTAMP` (i64 nanoseconds), `BOOL`. No subqueries, no right or full outer joins, no
 views, no NULL-able unique constraints in v1.
 
 ## Row encoding
@@ -139,7 +153,7 @@ Hand-written recursive-descent parser to an AST; a planner that picks, in
 order: point lookup on the primary key, range on the primary key,
 secondary-index range then primary lookups, full scan. Volcano-style pull
 iterators (`Scan`, `IndexScan`, `Filter`, `Project`, `HashAggregate`,
-`Sort`, `Limit`, `IndexNestedLoopJoin`). Every statement runs in one MVCC
+`Sort`, `Limit`, `IndexNestedLoopJoin`, `HashJoin`). Every statement runs in one MVCC
 transaction; `SELECT` uses a snapshot, writes use the optimistic commit.
 
 ## Time-series path
