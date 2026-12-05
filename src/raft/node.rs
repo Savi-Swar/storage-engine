@@ -158,7 +158,35 @@ struct ReadIndexReq {
     from: NodeId,
     index: u64,
     context: Vec<u8>,
-    acks: HashMap<NodeId, ()>,
+    /// The confirmation round it waits on; 0 until one is started.
+    round: u64,
+}
+
+/// Reads are confirmed in batches: one heartbeat round confirms every read
+/// that arrived before the round was sent, so the quorum traffic grows with
+/// rounds, not reads. One round is in flight at a time; reads that arrive
+/// meanwhile wait for the next, which starts as soon as this one is acked.
+#[derive(Default)]
+struct ReadRounds {
+    /// The last round started (0: none yet).
+    last: u64,
+    /// The round in flight and who has acked it (ourselves included).
+    inflight: Option<(u64, Vec<NodeId>)>,
+}
+
+/// Heartbeat context of a read round: a tag and the round number.
+fn round_ctx(round: u64) -> Vec<u8> {
+    let mut c = Vec::with_capacity(9);
+    c.push(b'R');
+    c.extend_from_slice(&round.to_le_bytes());
+    c
+}
+
+fn parse_round_ctx(ctx: &[u8]) -> Option<u64> {
+    match ctx {
+        [b'R', rest @ ..] => Some(u64::from_le_bytes(rest.try_into().ok()?)),
+        _ => None,
+    }
 }
 
 /// Volatile state the owner may want to observe.
@@ -197,6 +225,7 @@ pub struct RawNode<S: Storage> {
     msgs: Vec<Message>,
     read_states: Vec<ReadState>,
     pending_reads: Vec<ReadIndexReq>,
+    read_rounds: ReadRounds,
     election_elapsed: usize,
     heartbeat_elapsed: usize,
     randomized_timeout: usize,
@@ -238,6 +267,7 @@ impl<S: Storage> RawNode<S> {
             msgs: Vec::new(),
             read_states: Vec::new(),
             pending_reads: Vec::new(),
+            read_rounds: ReadRounds::default(),
             election_elapsed: 0,
             heartbeat_elapsed: 0,
             randomized_timeout: 0,
@@ -581,6 +611,7 @@ impl<S: Storage> RawNode<S> {
         self.lead_transferee = None;
         self.votes.clear();
         self.pending_reads.clear();
+        self.read_rounds.inflight = None;
         let last = self.log.last_index();
         let me = self.id;
         for (id, p) in self.prs.iter_mut() {
@@ -910,7 +941,13 @@ impl<S: Storage> RawNode<S> {
     fn step_leader(&mut self, m: Message) -> bool {
         match m.typ {
             MsgType::Beat => {
-                self.bcast_heartbeat(Vec::new());
+                // A round still in flight rides on the heartbeat, so a lost
+                // ack is retried rather than leaving its reads waiting.
+                let ctx = match &self.read_rounds.inflight {
+                    Some((r, _)) => round_ctx(*r),
+                    None => Vec::new(),
+                };
+                self.bcast_heartbeat(ctx);
                 true
             }
             MsgType::Propose => {
@@ -946,14 +983,15 @@ impl<S: Storage> RawNode<S> {
                 if self.log.term(self.log.committed) != Some(self.term) {
                     return false;
                 }
-                let ctx = m.context.clone();
                 self.pending_reads.push(ReadIndexReq {
                     from: m.from,
                     index: self.log.committed,
                     context: m.context,
-                    acks: HashMap::new(),
+                    round: 0,
                 });
-                self.bcast_heartbeat(ctx);
+                if self.read_rounds.inflight.is_none() {
+                    self.start_read_round();
+                }
                 true
             }
             MsgType::TransferLeader => {
@@ -1068,33 +1106,50 @@ impl<S: Storage> RawNode<S> {
         }
     }
 
-    fn ack_read_index(&mut self, from: NodeId, ctx: &[u8]) {
-        let q = self.quorum();
-        let mut ready = Vec::new();
+    /// Send one heartbeat round for every read not yet in a round.
+    fn start_read_round(&mut self) {
+        let round = self.read_rounds.last + 1;
+        self.read_rounds.last = round;
         for r in &mut self.pending_reads {
-            if r.context == ctx {
-                r.acks.insert(from, ());
-                r.acks.insert(self.id, ());
-                if r.acks.len() >= q {
-                    ready.push(r.context.clone());
-                }
+            if r.round == 0 {
+                r.round = round;
             }
         }
-        if ready.is_empty() {
+        self.read_rounds.inflight = Some((round, vec![self.id]));
+        self.bcast_heartbeat(round_ctx(round));
+    }
+
+    fn ack_read_index(&mut self, from: NodeId, ctx: &[u8]) {
+        let Some(acked) = parse_round_ctx(ctx) else {
+            return;
+        };
+        let q = self.quorum();
+        let Some((round, acks)) = self.read_rounds.inflight.as_mut() else {
+            return;
+        };
+        // An ack for an older round (a retry's late reply) proves nothing
+        // about reads that arrived after it was sent.
+        if *round != acked || !self.prs.get(&from).is_some_and(|p| !p.is_learner) {
             return;
         }
-        // Reads are answered in order; everything up to the acked one is safe.
-        let mut i = 0;
-        while i < self.pending_reads.len() {
-            if ready.contains(&self.pending_reads[i].context) {
-                let drained: Vec<ReadIndexReq> = self.pending_reads.drain(..=i).collect();
-                for r in drained {
-                    self.answer_read(r.from, r.index, r.context);
-                }
-                i = 0;
-            } else {
-                i += 1;
-            }
+        if !acks.contains(&from) {
+            acks.push(from);
+        }
+        if acks.len() < q {
+            return;
+        }
+        // Confirmed: we were leader after every read in this round arrived.
+        let round = *round;
+        self.read_rounds.inflight = None;
+        let (done, waiting): (Vec<_>, Vec<_>) = std::mem::take(&mut self.pending_reads)
+            .into_iter()
+            .partition(|r| r.round != 0 && r.round <= round);
+        self.pending_reads = waiting;
+        for r in done {
+            self.answer_read(r.from, r.index, r.context);
+        }
+        if !self.pending_reads.is_empty() {
+            self.start_read_round();
         }
     }
 
@@ -1503,6 +1558,142 @@ mod tests {
         assert_eq!(got.len(), 1);
         assert_eq!(got[0].context, b"r1");
         assert_eq!(got[0].index, nodes[&1].committed_index());
+    }
+
+    /// A three-node cluster with node 1 elected and settled.
+    fn three_with_leader() -> (
+        BTreeMap<NodeId, RawNode<MemStorage>>,
+        BTreeMap<NodeId, Vec<Entry>>,
+    ) {
+        let mut nodes: BTreeMap<NodeId, RawNode<MemStorage>> =
+            (1..=3).map(|i| (i, node(i, &[1, 2, 3]))).collect();
+        let mut applied: BTreeMap<NodeId, Vec<Entry>> = BTreeMap::new();
+        nodes.get_mut(&1).unwrap().campaign();
+        settle(&mut nodes, &mut applied);
+        // settle ends on a heartbeat tick: deliver it so the tests start quiet.
+        let mut msgs = drain(nodes.get_mut(&1).unwrap(), applied.entry(1).or_default());
+        while !msgs.is_empty() {
+            msgs = deliver(&mut nodes, &mut applied, msgs);
+        }
+        READS.with(|r| r.borrow_mut().clear());
+        (nodes, applied)
+    }
+
+    /// Hand each message to its target and return what the targets send back.
+    fn deliver(
+        nodes: &mut BTreeMap<NodeId, RawNode<MemStorage>>,
+        applied: &mut BTreeMap<NodeId, Vec<Entry>>,
+        msgs: Vec<Message>,
+    ) -> Vec<Message> {
+        let mut out = Vec::new();
+        for m in msgs {
+            let to = m.to;
+            if let Some(t) = nodes.get_mut(&to) {
+                t.step(m);
+                out.extend(drain(t, applied.entry(to).or_default()));
+            }
+        }
+        out
+    }
+
+    fn heartbeats(msgs: &[Message]) -> usize {
+        msgs.iter().filter(|m| m.typ == MsgType::Heartbeat).count()
+    }
+
+    fn reads() -> Vec<Vec<u8>> {
+        READS.with(|r| r.borrow().iter().map(|s| s.context.clone()).collect())
+    }
+
+    #[test]
+    fn reads_that_arrive_during_a_round_share_the_next_one() {
+        let (mut nodes, mut applied) = three_with_leader();
+        let l = nodes.get_mut(&1).unwrap();
+        l.read_index(b"r1".to_vec());
+        let round1 = drain(l, applied.entry(1).or_default());
+        assert_eq!(heartbeats(&round1), 2, "a lone read is sent at once");
+        // Three more reads while round 1 is in flight: no new heartbeats.
+        for c in [b"r2", b"r3", b"r4"] {
+            l.read_index(c.to_vec());
+        }
+        let quiet = drain(l, applied.entry(1).or_default());
+        assert_eq!(heartbeats(&quiet), 0, "reads wait for the round in flight");
+        // Round 1's acks confirm r1 only, then start one round for r2..r4.
+        let acks = deliver(&mut nodes, &mut applied, round1);
+        let round2 = deliver(&mut nodes, &mut applied, acks);
+        assert_eq!(reads(), vec![b"r1".to_vec()]);
+        assert_eq!(
+            heartbeats(&round2),
+            2,
+            "one round for the three waiting reads"
+        );
+        let acks = deliver(&mut nodes, &mut applied, round2);
+        let after = deliver(&mut nodes, &mut applied, acks);
+        assert_eq!(heartbeats(&after), 0, "nothing left to confirm");
+        assert_eq!(
+            reads(),
+            vec![
+                b"r1".to_vec(),
+                b"r2".to_vec(),
+                b"r3".to_vec(),
+                b"r4".to_vec()
+            ]
+        );
+    }
+
+    #[test]
+    fn a_lost_read_round_is_retried_on_the_next_heartbeat_tick() {
+        let (mut nodes, mut applied) = three_with_leader();
+        let l = nodes.get_mut(&1).unwrap();
+        l.read_index(b"r".to_vec());
+        let lost = drain(l, applied.entry(1).or_default());
+        assert_eq!(heartbeats(&lost), 2);
+        drop(lost);
+        assert!(reads().is_empty());
+        let l = nodes.get_mut(&1).unwrap();
+        l.step(Message::new(MsgType::Beat, 1, 1, 0));
+        let retry = drain(l, applied.entry(1).or_default());
+        assert_eq!(heartbeats(&retry), 2);
+        let acks = deliver(&mut nodes, &mut applied, retry);
+        deliver(&mut nodes, &mut applied, acks);
+        assert_eq!(reads(), vec![b"r".to_vec()]);
+    }
+
+    #[test]
+    fn a_late_ack_of_an_earlier_round_does_not_confirm_a_later_read() {
+        let (mut nodes, mut applied) = three_with_leader();
+        let l = nodes.get_mut(&1).unwrap();
+        l.read_index(b"r1".to_vec());
+        let round1 = drain(l, applied.entry(1).or_default());
+        let acks = deliver(&mut nodes, &mut applied, round1);
+        let (from2, from3): (Vec<_>, Vec<_>) = acks.into_iter().partition(|m| m.from == 2);
+        // Node 2's ack confirms round 1.
+        deliver(&mut nodes, &mut applied, from2);
+        assert_eq!(reads(), vec![b"r1".to_vec()]);
+        // r2 arrives after round 1 was sent: it gets round 2, whose
+        // heartbeats are lost.
+        let l = nodes.get_mut(&1).unwrap();
+        l.read_index(b"r2".to_vec());
+        let lost = drain(l, applied.entry(1).or_default());
+        assert_eq!(heartbeats(&lost), 2);
+        // Node 3's late reply to round 1 says nothing about r2.
+        assert!(from3.iter().all(|m| m.typ == MsgType::HeartbeatResponse));
+        deliver(&mut nodes, &mut applied, from3);
+        assert_eq!(reads(), vec![b"r1".to_vec()]);
+    }
+
+    #[test]
+    fn a_new_leader_does_not_answer_reads_from_a_round_of_its_old_term() {
+        let (mut nodes, mut applied) = three_with_leader();
+        let l = nodes.get_mut(&1).unwrap();
+        l.read_index(b"old".to_vec());
+        let round = drain(l, applied.entry(1).or_default());
+        let acks = deliver(&mut nodes, &mut applied, round);
+        // Node 1 loses leadership before the acks arrive.
+        let l = nodes.get_mut(&1).unwrap();
+        let t = l.term + 1;
+        l.become_follower(t, None);
+        deliver(&mut nodes, &mut applied, acks);
+        assert!(reads().is_empty(), "a deposed leader confirmed a read");
     }
 
     #[test]
