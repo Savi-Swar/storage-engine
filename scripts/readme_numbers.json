@@ -1631,7 +1631,7 @@
    ]
   },
   {
-   "text": "readers finish transactions whose client died; Jepsen transaction mode on real processes: 0 anomalies in the first 8 minutes of fault injection, then the 50-hour campaign found one (run 47379305915, seed 591500001: a stale read; the final total was 814 against 800, 14 too high, consistent with a lost update; 592 audits flagged) | open anomaly: fix on its own branch, the 50-hour run restarts from zero |",
+   "text": "readers finish transactions whose client died; Jepsen transaction mode on real processes: 0 anomalies in the first 8 minutes of fault injection, then the 50-hour campaign found one (run 47379305915, seed 591500001: a stale read; the final total was 814 against 800, 14 too high, consistent with a lost update; 592 audits flagged) | open anomaly: a replay on the fixed code reproduced it; the 50-hour run is stopped until the cause is fixed |",
    "checks": [
     {
      "value": "0",
@@ -1726,11 +1726,31 @@
    ]
   },
   {
-   "text": "The anomaly stays open, and the 50 hours restart from zero, on the fixed code.",
+   "text": "The two fixes did not remove it. Run 47432045612 replayed seed 591500001 on main after them 23 times, and 1 replay reproduced it: a stale read of the same kind, with a final total of 881 against 800 (the summary is in `results/evidence/repro/`, the report in `results/evidence/jepsen-txn/`). Its trace rings show a replica that came back from being killed with its applied-index marker at a snapshot point ahead of the state it held, so it refused writes the other replicas applied.",
    "checks": [
     {
-     "value": "50",
-     "why": "roadmap target (50 hours)"
+     "value": "47432045612",
+     "expr": "load('results/evidence/repro/txn-591500001-after-pr14.json')['run_id']"
+    },
+    {
+     "value": "591500001",
+     "expr": "str({a['seed'] for a in load('results/evidence/repro/txn-591500001-after-pr14.json')['attempts']}.pop()) if len({a['seed'] for a in load('results/evidence/repro/txn-591500001-after-pr14.json')['attempts']}) == 1 else 'mixed seeds'"
+    },
+    {
+     "value": "23",
+     "expr": "str(len(load('results/evidence/repro/txn-591500001-after-pr14.json')['attempts']))"
+    },
+    {
+     "value": "1",
+     "expr": "str(sum(1 for a in load('results/evidence/repro/txn-591500001-after-pr14.json')['attempts'] if a['exit_code'] != 0 and a['si_violation']))"
+    },
+    {
+     "value": "881",
+     "expr": "str(load('results/evidence/jepsen-txn/1796422111.json')['txn']['final_total'])"
+    },
+    {
+     "value": "800",
+     "expr": "str(load('results/evidence/jepsen-txn/1796422111.json')['txn']['expected_total'])"
     }
    ]
   },
@@ -2032,6 +2052,15 @@
     {
      "value": "148",
      "expr": "f(max(r['per_kind']['payment']['conflict_retries'] for r in [load(p) for p in ['results/tpcc/1796421258.json', 'results/tpcc/1796421415.json', 'results/tpcc/1796421507.json']]) / 1, '.0f')"
+    }
+   ]
+  },
+  {
+   "text": "The cause is being isolated; the 50-hour campaign is stopped until it is fixed and restarts from zero after.",
+   "checks": [
+    {
+     "value": "50",
+     "why": "roadmap target (50 hours)"
     }
    ]
   }
