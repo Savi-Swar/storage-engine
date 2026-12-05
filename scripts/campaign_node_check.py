@@ -1,0 +1,119 @@
+"""Check that no node of a campaign chunk was down unless the nemesis killed it.
+
+Usage: campaign_node_check.py ARTS_DIR [NODES]
+
+Each chunk artifact's resources.log samples, once a minute, every running
+`rkv server` (`rss <epoch> n<id> ...`). A node missing from a sample is
+explained only if the sample falls inside one of its nemesis kill-to-restart
+windows (from the jepsen report's `nemesis_schedule`, within 1 s). One that
+is not explained was down for another reason (it never started, or died on
+its own), which weakens the chunk without failing it, so such a chunk must
+not count toward the campaign's hours.
+
+The report's times are relative to the chunk's start, the samples are
+epochs: the start is taken as the offset, within 30 s of the report's
+timestamp minus the chunk's wall time, that explains the most samples.
+
+Prints one line per flagged chunk and exits 1 if there is any.
+"""
+
+import glob
+import json
+import os
+import sys
+from pathlib import Path
+
+SLACK_S = 1.0
+
+
+def samples(log: str) -> list[tuple[int, set[str]]]:
+    out: list[tuple[int, set[str]]] = []
+    for line in log.splitlines():
+        if line.startswith("== "):
+            out.append((int(line.split()[1]), set()))
+        elif line.startswith("rss ") and out:
+            out[-1][1].add(line.split()[2])
+    return out
+
+
+def kill_windows(
+    schedule: list[dict], nodes: int
+) -> dict[str, list[tuple[float, float]]]:
+    """Seconds from the chunk's start during which the nemesis had each node
+    killed (a kill with no restart before the end runs to infinity)."""
+    out: dict[str, list[tuple[float, float]]] = {}
+    for i in range(1, nodes + 1):
+        windows, killed = [], None
+        for e in schedule:
+            t = e["at_ms"] / 1000
+            if e["action"] == f"kill -9 node {i}":
+                killed = t
+            elif e["action"] == f"restart node {i}" and killed is not None:
+                windows.append((killed, t))
+                killed = None
+        if killed is not None:
+            windows.append((killed, float("inf")))
+        out[f"n{i}"] = windows
+    return out
+
+
+def unexplained(
+    s: list[tuple[int, set[str]]], windows: dict, start: float
+) -> list[tuple[float, str]]:
+    misses = []
+    for t, present in s:
+        rel = t - start
+        for n, w in windows.items():
+            if n in present:
+                continue
+            if not any(a - SLACK_S <= rel <= b + SLACK_S for a, b in w):
+                misses.append((rel, n))
+    return misses
+
+
+def check_chunk(d: str, nodes: int = 3) -> dict | None:
+    name = os.path.basename(d)
+    log, cj = Path(d, "resources.log"), Path(d, "chunk.json")
+    reports = sorted(glob.glob(os.path.join(d, "[0-9]*.json")))
+    if not log.exists() or not cj.exists() or len(reports) != 1:
+        return {"chunk": name, "why": "missing resources.log, chunk.json or report"}
+    s = samples(log.read_text())
+    report = json.loads(Path(reports[0]).read_text())
+    windows = kill_windows(report.get("nemesis_schedule", []), nodes)
+    end = int(Path(reports[0]).stem)
+    guess = end - json.loads(cj.read_text())["wall_s"]
+    best = min(
+        # Nearest the expected start first, so ties keep the plain guess.
+        (
+            unexplained(s, windows, guess + off)
+            for off in sorted(range(-30, 31), key=abs)
+        ),
+        key=len,
+    )
+    if not best:
+        return None
+    return {
+        "chunk": name,
+        "samples": len(s),
+        "unexplained_missing": [f"{n} at {rel:.0f} s" for rel, n in best],
+    }
+
+
+def check(arts: str, nodes: int = 3) -> list[dict]:
+    chunks = sorted(glob.glob(os.path.join(arts, "campaign-*-chunk*")))
+    return [f for f in (check_chunk(d, nodes) for d in chunks) if f]
+
+
+def main() -> None:
+    arts = sys.argv[1]
+    nodes = int(sys.argv[2]) if len(sys.argv) > 2 else 3
+    n = len(glob.glob(os.path.join(arts, "campaign-*-chunk*")))
+    flagged = check(arts, nodes)
+    for f in flagged:
+        print(json.dumps(f))
+    print(f"{n} chunks, {len(flagged)} with a node down that the nemesis did not kill")
+    sys.exit(1 if flagged else 0)
+
+
+if __name__ == "__main__":
+    main()

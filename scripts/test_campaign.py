@@ -143,6 +143,22 @@ class Chunk(unittest.TestCase):
         self.assertTrue(os.path.exists(os.path.join(self.d, "out/state/bad")))
         self.assertEqual(self.run_chunk(1), {"go": "false"})
 
+    def test_an_invalid_chunk_keeps_logs_and_reruns_its_load(self):
+        o = self.run_chunk(0, rc=4)
+        self.assertEqual(o, {"ran": "true", "go": "true"})
+        self.assertTrue(Path(self.d, "out/0/nodes/n1_node1.log.gz").exists())
+        self.assertFalse(Path(self.d, "out/state/bad").exists())
+        # Its load is still to run.
+        self.assertEqual(Path(self.d, "out/state/left").read_text().strip(), "1500")
+        self.assertEqual(self.run_chunk(1), {"ran": "true", "go": "true"})
+        self.assertEqual(Path(self.d, "out/state/left").read_text().strip(), "900")
+
+    def test_repeated_invalid_chunks_stop_the_job(self):
+        self.run_chunk(0, rc=4)
+        self.run_chunk(1, rc=4)
+        self.assertEqual(self.run_chunk(2, rc=4), {"ran": "true", "go": "false"})
+        self.assertTrue(Path(self.d, "out/state/bad").exists())
+
     @unittest.skipUnless(os.path.exists("/proc/meminfo"), "the guard reads /proc")
     def test_the_memory_guard_kills_jepsen_and_keeps_the_evidence(self):
         # A guard threshold above any machine's free memory fires at once.
@@ -227,6 +243,48 @@ class Summary(unittest.TestCase):
         self.assertEqual(
             [(r["job"], r["chunk"]) for r in s["chunk_rows"]], [(0, 0), (0, 1), (1, 0)]
         )
+
+    def test_an_invalid_chunk_is_listed_and_its_load_not_counted(self):
+        with tempfile.TemporaryDirectory() as arts:
+            ok = {"params": {"duration_s": 600}, "nemesis_schedule": []}
+            row = {"chunk": 0, "seed": 1, "duration_s": 600, "exit_code": 0}
+            self.write(
+                arts, "campaign-txn-job0-chunk0", {"1.json": ok, "chunk.json": row}
+            )
+            # jepsen said a node was down on its own.
+            self.write(
+                arts,
+                "campaign-txn-job0-chunk1",
+                {
+                    "2.json": {**ok, "node_problems": ["node 1 exited"]},
+                    "chunk.json": {**row, "chunk": 1, "exit_code": 4},
+                },
+            )
+            # An older jepsen exited 0, but node 1 is missing from samples
+            # the nemesis cannot explain (it never killed node 1).
+            log = "".join(
+                f"== {1000 + 60 * i} x\nrss {1000 + 60 * i} n2 1 1\n"
+                f"rss {1000 + 60 * i} n3 1 1\n"
+                for i in range(3)
+            )
+            self.write(
+                arts,
+                "campaign-txn-job0-chunk2",
+                {
+                    "1604.json": ok,
+                    "chunk.json": {**row, "chunk": 2, "wall_s": 604},
+                    "resources.log": log,
+                },
+            )
+            self.write(arts, "campaign-txn-job0-state", {"left_s": "0"})
+            s = campaign_summary.summarize(arts, "txn", 1800, 1, {})
+        self.assertEqual(s["load_seconds"], 600)
+        self.assertEqual(
+            [i["artifact"] for i in s["invalid_chunks"]],
+            ["campaign-txn-job0-chunk1", "campaign-txn-job0-chunk2"],
+        )
+        self.assertEqual(s["failed_chunks"], [])
+        self.assertEqual(s["anomalous_chunks"], [])
 
     def test_an_undecided_check_is_unknown_not_an_anomaly(self):
         with tempfile.TemporaryDirectory() as arts:

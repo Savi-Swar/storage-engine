@@ -101,16 +101,25 @@ if [ "$rc" -ne 0 ]; then
     gzip -6 -c "$f" >"$c/nodes/$(printf '%s' "$rel" | tr / _).gz"
   done
   tail -30 "$c/log.txt"
-  touch "$st/bad"
+  if [ "$rc" -eq 4 ]; then
+    # Invalid, not failed: a node was down without the nemesis killing it
+    # (it never started, or died). Its load does not count; run it again
+    # as the next chunk, but stop the job after MAX_INVALID of them.
+    n=$(( $(cat "$st/invalid" 2>/dev/null || echo 0) + 1 ))
+    echo "$n" >"$st/invalid"
+    [ "$n" -ge "${MAX_INVALID:-3}" ] && touch "$st/bad"
+  else
+    touch "$st/bad"
+  fi
 fi
 gzip -9 "$c/log.txt"
 rm -rf "$w"
 
 printf '{"chunk": %d, "seed": %d, "duration_s": %d, "exit_code": %d, "wall_s": %d, "peak_rss_mb": %s}\n' \
   "$CHUNK" "$seed" "$d" "$rc" "$wall" "$peak" | tee "$c/chunk.json"
-left=$((left - d))
+[ "$rc" -ne 4 ] && left=$((left - d))
 echo "$left" >"$st/left"
-if [ "$rc" -eq 0 ] && [ "$left" -gt 0 ]; then
+if { [ "$rc" -eq 0 ] || { [ "$rc" -eq 4 ] && [ ! -e "$st/bad" ]; }; } && [ "$left" -gt 0 ]; then
   echo "go=true" >>"$GITHUB_OUTPUT"
 else
   echo "go=false" >>"$GITHUB_OUTPUT"

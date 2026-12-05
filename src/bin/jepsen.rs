@@ -16,12 +16,17 @@
 //! and after, parameters, nemesis schedule, per-op statistics, verdict).
 //! Exits 1 on a violation, 2 on a final-state disagreement, 3 when
 //! inconclusive (including a checker that ran out of search budget, which is
-//! never reported as a violation). Needs the `rkv` binary next to itself.
+//! never reported as a violation), 4 when the run is invalid: a node did not
+//! answer at the start or after the final heal, or exited without the
+//! nemesis killing it (`node_problems`). Needs the `rkv` binary next to
+//! itself.
 
 use clap::Parser;
 use lsm::linearizability::{check_kv, CheckError, Event, Op};
 use lsm::replicated::shard::shard_addr;
-use lsm::replicated::{Admin, Client, ShardMap, ShardedClient, TxnError};
+use lsm::replicated::{
+    Admin, Client, RequestKind, ResponseBody, ShardMap, ShardedClient, TxnError,
+};
 use lsm::si_check::{check_si, TxnRecord};
 use rand::rngs::StdRng;
 use rand::{Rng, SeedableRng};
@@ -93,6 +98,9 @@ struct Node {
 
 struct Cluster {
     nodes: Vec<Node>,
+    /// Nodes that exited without being killed by the nemesis (a failed
+    /// start, a crash): such a run had fewer nodes than it claims.
+    exits: Vec<String>,
     rkv: PathBuf,
     peers: Vec<String>,
     tick_ms: u64,
@@ -152,6 +160,30 @@ impl Cluster {
             }
         }
         self.nodes[idx].paused = false;
+    }
+
+    /// Notice nodes that exited on their own since the last call, and
+    /// forget their process so the nemesis and the final heal restart them.
+    fn reap(&mut self, at: Duration) {
+        for n in &mut self.nodes {
+            let Some(c) = n.child.as_mut() else { continue };
+            if let Ok(Some(st)) = c.try_wait() {
+                let log =
+                    fs::read_to_string(n.dir.join(format!("node{}.log", n.id))).unwrap_or_default();
+                let tail: Vec<&str> = log.lines().rev().take(3).collect();
+                let tail: Vec<&str> = tail.into_iter().rev().collect();
+                let msg = format!(
+                    "node {} exited on its own ({st}) by {:.1} s: {}",
+                    n.id,
+                    at.as_secs_f64(),
+                    tail.join(" | ")
+                );
+                eprintln!("{msg}");
+                self.exits.push(msg);
+                n.child = None;
+                n.paused = false;
+            }
+        }
     }
 
     fn alive(&self, idx: usize) -> bool {
@@ -276,6 +308,7 @@ fn main() {
     }
     let mut cluster = Cluster {
         nodes,
+        exits: Vec::new(),
         rkv,
         peers,
         tick_ms: args.tick_ms,
@@ -294,6 +327,12 @@ fn main() {
     let all_chaos: Vec<String> = chaos_addrs.concat();
     let cluster = Arc::new(Mutex::new(cluster));
 
+    // Every node must be up (a node that failed to start, say on a port
+    // already in use, would leave a weaker cluster than the report claims).
+    let mut node_problems: Vec<String> = not_answering(&addrs, Duration::from_secs(30))
+        .into_iter()
+        .map(|a| format!("{a} did not answer Status at the start"))
+        .collect();
     // Wait for a leader.
     {
         let mut c = Client::new(addrs.clone());
@@ -427,6 +466,7 @@ fn main() {
                 if stop.load(Ordering::Relaxed) {
                     break;
                 }
+                cluster.lock().unwrap().reap(start.elapsed());
                 let action = &nemeses[rng.gen_range(0..nemeses.len())];
                 let idx = rng.gen_range(0..n);
                 match action.as_str() {
@@ -518,6 +558,7 @@ fn main() {
     // first, then clear faults with retries until every node acknowledges.
     {
         let mut c = cluster.lock().unwrap();
+        c.reap(start.elapsed());
         for i in 0..args.nodes as usize {
             if c.nodes[i].paused {
                 c.signal(i, "-CONT");
@@ -536,6 +577,11 @@ fn main() {
     for w in workers {
         w.join().unwrap();
     }
+    node_problems.extend(
+        not_answering(&addrs, Duration::from_secs(20))
+            .into_iter()
+            .map(|a| format!("{a} did not answer Status after the final heal")),
+    );
     // Settle every transaction whose commit got no answer, audit the final
     // balances, and check the whole history (before the nodes are killed).
     let txn_result = txn_setup.map(|(map, init)| {
@@ -573,6 +619,8 @@ fn main() {
 
     {
         let mut c = cluster.lock().unwrap();
+        c.reap(start.elapsed());
+        node_problems.append(&mut c.exits);
         for i in 0..args.nodes as usize {
             c.kill(i);
         }
@@ -641,6 +689,9 @@ fn main() {
         "min_ops": min_ops,
         "ok_ops": ok_ops,
         "sanity_failures": sanity,
+        // A node down when it should not have been: the run is invalid
+        // (exit 4) and must not count, whatever the checkers said.
+        "node_problems": node_problems,
     });
     fs::write(&out_path, serde_json::to_string_pretty(&report).unwrap()).unwrap();
     eprintln!(
@@ -649,6 +700,12 @@ fn main() {
         stats.rejected, schedule.len(), load_before, load_after
     );
     eprintln!("report: {}", out_path.display());
+    let violated = matches!(&verdict, Err(CheckError::NotLinearizable(_)))
+        || txn_result.as_ref().is_some_and(|r| r.verdict.is_err());
+    if !node_problems.is_empty() && !violated {
+        eprintln!("INVALID: {}", node_problems.join("; "));
+        std::process::exit(4);
+    }
     if let Some(r) = &txn_result {
         eprintln!(
             "txn: {} committed, {} conflicts, {} unknown (settled), {} audits",
@@ -692,6 +749,23 @@ fn main() {
             std::process::exit(3);
         }
     }
+}
+
+/// The addresses of `addrs` that have not answered `Status` by `within`.
+fn not_answering(addrs: &[String], within: Duration) -> Vec<String> {
+    let deadline = Instant::now() + within;
+    let mut left: Vec<String> = addrs.to_vec();
+    while !left.is_empty() && Instant::now() < deadline {
+        left.retain(|a| {
+            let mut c = Client::new(vec![a.clone()]);
+            c.timeout = Duration::from_millis(500);
+            !matches!(c.call(RequestKind::Status), Ok(ResponseBody::Status(_)))
+        });
+        if !left.is_empty() {
+            thread::sleep(Duration::from_millis(100));
+        }
+    }
+    left
 }
 
 // ---- cross-shard transaction mode ------------------------------------------

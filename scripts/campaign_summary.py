@@ -11,10 +11,17 @@ A job without a state artifact died before its last step (runner killed or
 timed out); it is listed under killed_jobs. Load that never ran is planned
 minus measured, so it is counted whether or not a job reported it.
 
+A chunk is invalid, and its load does not count, when jepsen exited 4 (a
+node was down without the nemesis killing it: it never started, or died)
+or, for runs from before that check, when its resources.log shows a node
+missing outside its kill windows (campaign_node_check.py). Invalid chunks
+are listed under invalid_chunks, not under failed_chunks.
+
 A chunk whose linearizability check ran out of search budget reports
 "linearizable": null and exits 3. It is listed under unknown_chunks, never
 under anomalous_chunks: it is not a violation, only undecided.
-Exits non-zero if any chunk is anomalous, failed or unknown, or any job died.
+Exits non-zero if any chunk is anomalous, failed, unknown or invalid, or any
+job died.
 """
 
 import glob
@@ -23,6 +30,9 @@ import os
 import re
 import sys
 from pathlib import Path
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import campaign_node_check
 
 
 def is_bad(d: dict) -> bool:
@@ -39,36 +49,49 @@ def is_bad(d: dict) -> bool:
 
 def summarize(arts: str, mode: str, planned: int, jobs: int, env: dict) -> dict:
     chunks, secs, faults, anomalies, failed, rows = 0, 0, 0, [], [], []
-    unknown = []
+    unknown, invalid = [], []
     checker_s, checker_mb = 0.0, 0
     peak: dict[str, int] = {}
     for cdir in sorted(glob.glob(os.path.join(arts, "campaign-*-chunk*"))):
         name = os.path.basename(cdir)
         idx = re.search(r"chunk(\d+)$", name).group(1)
         undecided = False
+        cj = os.path.join(cdir, "chunk.json")
+        row = json.loads(Path(cj).read_text()) if os.path.exists(cj) else {}
+        why = []
+        if row.get("exit_code") == 4:
+            why.append("jepsen: a node was down on its own")
+        if os.path.exists(os.path.join(cdir, "resources.log")):
+            flag = campaign_node_check.check_chunk(cdir)
+            if flag:
+                why.append(flag.get("why") or "; ".join(flag["unexplained_missing"]))
+        if why:
+            invalid.append({"artifact": name, "why": why, **row})
         for f in sorted(glob.glob(os.path.join(cdir, "[0-9]*.json"))):
             d = json.loads(Path(f).read_text())
             chunks += 1
             if "linearizable" in d and d["linearizable"] is None:
                 undecided = True
                 unknown.append(f"arts/{name}/{idx}/{os.path.basename(f)}")
-            secs += d["params"]["duration_s"]
+            if not why:
+                secs += d["params"]["duration_s"]
             ck = d.get("checker") or {}
             checker_s = max(checker_s, ck.get("seconds") or 0.0)
             checker_mb = max(checker_mb, ck.get("peak_rss_mb_after") or 0)
             faults += len(d.get("nemesis_schedule", []))
-            if is_bad(d):
+            if is_bad(d) and row.get("exit_code") != 4:
                 # arts/<artifact>/<chunk>/<file>, the layout build_site.py's
                 # nbad() pairs with failed_chunks' (artifact, chunk).
                 anomalies.append(f"arts/{name}/{idx}/{os.path.basename(f)}")
-        cj = os.path.join(cdir, "chunk.json")
         if os.path.exists(cj):
-            r = json.loads(Path(cj).read_text())
+            r = dict(row)
             m = re.search(r"job(\d+)-chunk(\d+)$", name)
             r = {"job": int(m.group(1)), **r} if m else r
             rows.append(r)
             if r["exit_code"] == 3 and undecided:
                 pass  # listed under unknown_chunks
+            elif r["exit_code"] == 4:
+                pass  # listed under invalid_chunks
             elif r["exit_code"] != 0:
                 failed.append({"artifact": name, **r})
             for node, mb in (r.get("peak_rss_mb") or {}).items():
@@ -90,6 +113,7 @@ def summarize(arts: str, mode: str, planned: int, jobs: int, env: dict) -> dict:
         "anomalous_chunks": anomalies,
         "failed_chunks": failed,
         "unknown_chunks": unknown,
+        "invalid_chunks": invalid,
         "killed_jobs": killed,
         "unrun_seconds": max(planned - secs, 0),
         "peak_node_rss_mb": dict(sorted(peak.items())),
@@ -117,6 +141,7 @@ def main() -> None:
         s["anomalous_chunks"]
         or s["failed_chunks"]
         or s["unknown_chunks"]
+        or s["invalid_chunks"]
         or s["killed_jobs"]
     ):
         raise SystemExit("campaign found problems")
