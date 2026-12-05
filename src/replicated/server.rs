@@ -406,6 +406,10 @@ pub struct Server {
     learned: Option<(NodeId, u64)>,
     /// Where served reads spent their time, and Raft message counts.
     read_stats: ReadStats,
+    /// The read split's times in nanoseconds (queue, index, apply, serve),
+    /// reported in `read_stats` as whole microseconds of the sum: rounding
+    /// each read down to a microsecond counted a sub-microsecond serve as 0.
+    read_ns: [u64; 4],
 }
 
 impl Server {
@@ -550,6 +554,7 @@ impl Server {
             trace,
             learned: None,
             read_stats: ReadStats::default(),
+            read_ns: [0; 4],
         };
         server.repair_interrupted_install(marker);
         if server.trace.is_some() {
@@ -1958,13 +1963,18 @@ impl Server {
                 _ => ResponseBody::Error("not a read".into()),
             };
             let confirmed = r.confirmed.unwrap_or(serving);
-            let us = |d: Duration| d.as_micros() as u64;
+            let parts = [
+                r.issued.duration_since(r.received),
+                confirmed.duration_since(r.issued),
+                serving.duration_since(confirmed),
+                serving.elapsed(),
+            ];
+            for (sum, d) in self.read_ns.iter_mut().zip(parts) {
+                *sum += d.as_nanos() as u64;
+            }
             let st = &mut self.read_stats;
             st.reads += 1;
-            st.queue_us += us(r.issued.duration_since(r.received));
-            st.index_us += us(confirmed.duration_since(r.issued));
-            st.apply_us += us(serving.duration_since(confirmed));
-            st.serve_us += us(serving.elapsed());
+            [st.queue_us, st.index_us, st.apply_us, st.serve_us] = self.read_ns.map(|ns| ns / 1000);
             if self.trace.is_some() {
                 let what = match &r.request.kind {
                     RequestKind::Txn(op) => trace::txn_op(op),

@@ -115,7 +115,9 @@ configuration, reports in `results/tpcc-profile/run-47535889348/`, table
 from `scripts/tpcc_profile_table.py`. Client time is the transactions'
 read time (lock waits excluded) over their reads. The servers split each
 read into queue (event loop until the ReadIndex is issued), index (the
-ReadIndex quorum round), apply (waiting for the applied index) and serve.
+ReadIndex quorum round), apply (waiting for the applied index) and serve. These runs rounded each part of
+each read down to a whole microsecond, which undercounts each column by
+under 0.001 ms per read; the servers now sum nanoseconds.
 
 | Config (2 reps) | tx/s | client ms/read | queue | index | apply | serve | Raft msgs per read | runnable p50 | CPU pressure |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
