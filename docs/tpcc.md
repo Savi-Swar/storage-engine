@@ -141,6 +141,33 @@ ReadIndex quorum round), apply (waiting for the applied index) and serve.
   every node runs on the same 4 vCPUs, so fewer processes do the same
   work.
 
-The fix this points to is fewer messages per read rather than more CPU:
-confirm reads in batched heartbeat rounds, one round in flight at a
+The fix this pointed to was fewer messages per read rather than more
+CPU: confirm reads in batched heartbeat rounds, one round in flight at a
 time, instead of one round per read.
+
+### Batching the ReadIndex round: fewer messages, not faster
+
+Branch `claude/batched-readindex` (49e9e15) does that: one heartbeat
+round in flight confirms every read that arrived before it, and reads
+that arrive meanwhile share the next round. Actions run 47540830619
+compared it with the code above on one runner
+(`.github/workflows/tpcc-ab.yml`: both builds in one job, three
+interleaved repetitions at 32 terminals alternating which goes first,
+one at 1 terminal; reports in `results/tpcc-profile/ab-47540830619/`).
+
+| 32 terminals (3 reps each) | tx/s | client ms/read | queue | index | Raft msgs per read | CPU pressure |
+| --- | --- | --- | --- | --- | --- | --- |
+| before (149165e) | 263, 275, 286 | 2.69, 2.58, 2.49 | 0.52, 0.54, 0.49 | 1.84, 1.85, 1.78 | 6.3-6.4 | 68%, 64%, 65% |
+| after (batched) | 276, 274, 279 | 2.75, 2.64, 2.52 | 0.47, 0.48, 0.47 | 1.97, 1.92, 1.89 | 4.0 | 67%, 61%, 60% |
+
+Raft messages per read fall by about a third (6.4 to 4.0), and CPU
+pressure by about 3 points. Throughput and client read time do not
+change: the repetitions overlap. The round itself gets about 0.1 ms
+longer (the ranges do not overlap), because a read that arrives just
+after a round was sent waits for that round and then its own. With one
+terminal there is nothing to batch and both sides match (5.9 messages
+per read, 0.12 to 0.13 ms rounds). So on this machine the round's time
+is waiting for CPU, and fewer heartbeat messages do not shorten that
+wait enough to show. The batched change is not merged; what would
+help has to cut CPU per transaction or the number of runnable threads,
+not messages.
