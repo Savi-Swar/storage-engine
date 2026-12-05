@@ -1,0 +1,309 @@
+{
+  "checker": {
+    "peak_rss_mb_after": 475,
+    "peak_rss_mb_before": 43,
+    "seconds": 252.369985393
+  },
+  "checker_unknown": null,
+  "final_state_mismatch": [],
+  "history_len": 656588,
+  "linearizable": true,
+  "machine": {
+    "arch": "x86_64",
+    "load_after": "1.03 1.83 1.60 1/281 11244",
+    "load_before": "4.57 3.10 1.76 1/286 10014",
+    "os": "linux"
+  },
+  "min_ops": 600,
+  "mode": "register",
+  "nemesis_schedule": [
+    {
+      "action": "add node 4 as a learner of shard 0",
+      "at_ms": 1982
+    },
+    {
+      "action": "isolate leader 2 with learner 4",
+      "at_ms": 1999
+    },
+    {
+      "action": "heal partition",
+      "at_ms": 3774
+    },
+    {
+      "action": "remove learner 4",
+      "at_ms": 3799
+    },
+    {
+      "action": "add node 4 as a learner of shard 0",
+      "at_ms": 5116
+    },
+    {
+      "action": "isolate leader 3 with learner 4",
+      "at_ms": 5141
+    },
+    {
+      "action": "heal partition",
+      "at_ms": 7453
+    },
+    {
+      "action": "remove learner 4",
+      "at_ms": 7490
+    },
+    {
+      "action": "add node 4 as a learner of shard 0",
+      "at_ms": 8315
+    },
+    {
+      "action": "isolate leader 2 with learner 4",
+      "at_ms": 8340
+    },
+    {
+      "action": "heal partition",
+      "at_ms": 10522
+    },
+    {
+      "action": "remove learner 4",
+      "at_ms": 10547
+    },
+    {
+      "action": "add node 4 as a learner of shard 0",
+      "at_ms": 11133
+    },
+    {
+      "action": "isolate leader 3 with learner 4",
+      "at_ms": 11163
+    },
+    {
+      "action": "heal partition",
+      "at_ms": 12964
+    },
+    {
+      "action": "remove learner 4",
+      "at_ms": 12994
+    },
+    {
+      "action": "add node 4 as a learner of shard 0",
+      "at_ms": 13826
+    },
+    {
+      "action": "isolate leader 2 with learner 4",
+      "at_ms": 13855
+    },
+    {
+      "action": "heal partition",
+      "at_ms": 17740
+    },
+    {
+      "action": "remove learner 4",
+      "at_ms": 17783
+    },
+    {
+      "action": "add node 4 as a learner of shard 0",
+      "at_ms": 18427
+    },
+    {
+      "action": "isolate leader 3 with learner 4",
+      "at_ms": 18475
+    },
+    {
+      "action": "heal partition",
+      "at_ms": 19971
+    },
+    {
+      "action": "remove learner 4",
+      "at_ms": 20028
+    },
+    {
+      "action": "add node 4 as a learner of shard 0",
+      "at_ms": 21761
+    },
+    {
+      "action": "isolate leader 2 with learner 4",
+      "at_ms": 21833
+    },
+    {
+      "action": "heal partition",
+      "at_ms": 23412
+    },
+    {
+      "action": "remove learner 4",
+      "at_ms": 23436
+    },
+    {
+      "action": "add node 4 as a learner of shard 0",
+      "at_ms": 25217
+    },
+    {
+      "action": "isolate leader 3 with learner 4",
+      "at_ms": 25239
+    },
+    {
+      "action": "heal partition",
+      "at_ms": 28917
+    },
+    {
+      "action": "remove learner 4",
+      "at_ms": 28942
+    },
+    {
+      "action": "add node 4 as a learner of shard 0",
+      "at_ms": 30365
+    },
+    {
+      "action": "isolate leader 2 with learner 4",
+      "at_ms": 30391
+    },
+    {
+      "action": "heal partition",
+      "at_ms": 31410
+    },
+    {
+      "action": "remove learner 4",
+      "at_ms": 31430
+    },
+    {
+      "action": "add node 4 as a learner of shard 0",
+      "at_ms": 32354
+    },
+    {
+      "action": "isolate leader 3 with learner 4",
+      "at_ms": 32381
+    },
+    {
+      "action": "heal partition",
+      "at_ms": 34988
+    },
+    {
+      "action": "remove learner 4",
+      "at_ms": 35031
+    },
+    {
+      "action": "add node 4 as a learner of shard 0",
+      "at_ms": 36740
+    },
+    {
+      "action": "isolate leader 2 with learner 4",
+      "at_ms": 36772
+    },
+    {
+      "action": "heal partition",
+      "at_ms": 39130
+    },
+    {
+      "action": "remove learner 4",
+      "at_ms": 39188
+    },
+    {
+      "action": "add node 4 as a learner of shard 0",
+      "at_ms": 40209
+    },
+    {
+      "action": "isolate leader 3 with learner 4",
+      "at_ms": 40247
+    },
+    {
+      "action": "heal partition",
+      "at_ms": 43544
+    },
+    {
+      "action": "remove learner 4",
+      "at_ms": 43596
+    },
+    {
+      "action": "add node 4 as a learner of shard 0",
+      "at_ms": 45605
+    },
+    {
+      "action": "isolate leader 2 with learner 4",
+      "at_ms": 45653
+    },
+    {
+      "action": "heal partition",
+      "at_ms": 47311
+    },
+    {
+      "action": "remove learner 4",
+      "at_ms": 47388
+    },
+    {
+      "action": "add node 4 as a learner of shard 0",
+      "at_ms": 48956
+    },
+    {
+      "action": "isolate leader 3 with learner 4",
+      "at_ms": 49014
+    },
+    {
+      "action": "heal partition",
+      "at_ms": 52214
+    },
+    {
+      "action": "remove learner 4",
+      "at_ms": 52235
+    },
+    {
+      "action": "add node 4 as a learner of shard 0",
+      "at_ms": 53762
+    },
+    {
+      "action": "isolate leader 2 with learner 4",
+      "at_ms": 53786
+    },
+    {
+      "action": "heal partition",
+      "at_ms": 56935
+    },
+    {
+      "action": "remove learner 4",
+      "at_ms": 56973
+    },
+    {
+      "action": "add node 4 as a learner of shard 0",
+      "at_ms": 57574
+    },
+    {
+      "action": "isolate leader 3 with learner 4",
+      "at_ms": 57599
+    },
+    {
+      "action": "heal partition",
+      "at_ms": 59338
+    },
+    {
+      "action": "remove learner 4",
+      "at_ms": 59364
+    }
+  ],
+  "node_problems": [],
+  "ok_ops": 656588,
+  "params": {
+    "accounts": null,
+    "clients": 4,
+    "duration_s": 60,
+    "keys": 5,
+    "nemesis": [
+      "learner"
+    ],
+    "nodes": 3,
+    "op_timeout_ms": 3000,
+    "seed": 1,
+    "tick_ms": 10
+  },
+  "sanity_failures": [],
+  "stats": {
+    "reads_ok": 432982,
+    "reads_unresponded": 4,
+    "rejected": 0,
+    "txn_audits": 0,
+    "txn_begin_failed": 0,
+    "txn_committed": 0,
+    "txn_conflicts": 0,
+    "txn_read_failed": 0,
+    "txn_unknown": 0,
+    "writes_ok": 223606,
+    "writes_unresponded": 0
+  },
+  "timestamp": 1796491175,
+  "txn": null,
+  "violation": null
+}
