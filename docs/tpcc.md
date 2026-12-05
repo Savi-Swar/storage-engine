@@ -175,3 +175,37 @@ is waiting for CPU, and fewer heartbeat messages do not shorten that
 wait enough to show. The batched change is not merged; what would
 help has to cut CPU per transaction or the number of runnable threads,
 not messages.
+
+### Where the CPU goes
+
+`.github/workflows/tpcc-perf.yml` (run 47549805061, on b2dd9dd plus that
+workflow) builds with frame pointers and records every CPU of one 4-vCPU
+runner with `perf record -a -g` for 40 s of the measured window of the same
+32-terminal run (260 tx/s here). The folded stacks and the tpcc report are
+in `results/tpcc-profile/perf-47549805061/`, with `perf-summary.json`, which
+`scripts/perf_folded_summary.py` computes from the stacks: the shares below
+(percent of all samples, idle included).
+
+| Threads | Share of all CPU | Inside it |
+| --- | --- | --- |
+| idle | 18.5% | |
+| shard threads (`rkv-<shard>`) | 28.1% | applying committed commands 11.7%, serving reads 6.1%; `txn::write_records` 10.6% across both |
+| compaction (`lsm-compact`) | 15.2% | rewriting the manifest 10.6%, of which serde_json writing into an unbuffered file 6.9% |
+| peer senders (`rkv-peer`) | 14.2% | sockets |
+| connection readers (`rkv-conn`) | 12.9% | sockets |
+| tpcc client | 5.8% | |
+
+Two of these are waste, not work:
+
+- Every compaction rewrites the whole manifest as JSON, and
+  `write_manifest_doc` hands serde_json the `File` itself, so the
+  serializer's small writes each become a `write` system call. Most of
+  the compaction thread's time is those calls, not merging tables.
+- `txn::write_records` collects every commit record of a key into a
+  vector, newest first, although each caller (`get`, `prewrite`,
+  `status`) stops at the first record or the first few. A hot TPC-C row
+  (a warehouse or district) gains a record with every transaction that
+  writes it, so this cost grows with the run's length.
+
+Each is fixed in its own change and measured with `tpcc-ab.yml` against
+this code.
