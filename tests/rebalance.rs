@@ -562,7 +562,24 @@ fn a_joiner_catches_up_from_a_leader_it_was_not_told_about() {
     admin.add_node(4, &all[&4]);
     let (leader, _) = admin.leader(0).unwrap();
     admin.move_replica(0, leader, 4).unwrap();
-    assert_eq!(admin.leader(0).unwrap().0, 4);
+    let now = admin.leader(0).unwrap().0;
+    if now != 4 {
+        // Every replica's view, to tell an election that beat the transfer
+        // from a transfer that never reached node 4.
+        let views: Vec<String> = (1..=4)
+            .map(|n| match admin.status(n, 0) {
+                Ok(s) => format!(
+                    "node {n}: leader {} term {} commit {} applied {} voters {:?} learners {:?}",
+                    s.is_leader, s.term, s.commit, s.applied, s.voters, s.learners
+                ),
+                Err(e) => format!("node {n}: {e}"),
+            })
+            .collect();
+        panic!(
+            "moved shard 0's replica from leader {leader} to 4, but {now} leads\n{}",
+            views.join("\n")
+        );
+    }
 
     // Node 5 joins knowing the founders and itself, not node 4.
     let mut with5 = first3.clone();
