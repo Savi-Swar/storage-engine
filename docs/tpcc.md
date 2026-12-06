@@ -224,11 +224,12 @@ commit (0eab346) on one runner (`tpcc-ab.yml`, reports in
 | before (0eab346) | 221, 223, 221 | 3.50, 3.47, 3.45 | 0.59, 0.61, 0.57 | 2.33, 2.36, 2.28 | 0.03 | 85.5%, 85.5%, 85.8% |
 | after | 248, 251, 248 | 2.99, 3.13, 3.07 | 0.49, 0.50, 0.50 | 2.04, 2.05, 2.04 | 0.01 | 86.5%, 86.1%, 86.5% |
 
-Throughput rises 12% and the repetitions do not overlap. The serve step
+Throughput rises 12.5% (median of three repetitions each) and the
+repetitions do not overlap. The serve step
 itself shrinks (0.03 to 0.01 ms), and the shorter queue and ReadIndex
 round follow from the CPU the servers no longer spend. This runner was
 slower than the one in the profile above (221 against 260 tx/s before the
 change, 86% CPU pressure against 65%), which is why each change is
 measured against its base on the same runner. With one terminal the two
-match (51 and 54 tx/s, 0.43 and 0.42 ms per read): a short run does not
-build up enough history per key to matter.
+did not separate (51 and 54 tx/s, 0.43 and 0.42 ms per read, one run
+each): a short run does not build up enough history per key to matter.
