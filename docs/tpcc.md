@@ -233,3 +233,46 @@ change, 86% CPU pressure against 65%), which is why each change is
 measured against its base on the same runner. With one terminal the two
 did not separate (51 and 54 tx/s, 0.43 and 0.42 ms per read, one run
 each): a short run does not build up enough history per key to matter.
+
+### Writing the manifest in one call
+
+`write_manifest_doc` now serializes the manifest into a buffer and hands it
+to the file in one `write_all`, instead of letting serde_json write each
+number and comma into the `File` as its own system call. The bytes on disk
+are unchanged (a unit test compares them and counts the calls: 1), and the
+manifest is still written to `MANIFEST.tmp`, synced, renamed over
+`MANIFEST` and the directory synced; a test opens a database with a torn
+`MANIFEST.tmp` left behind. Actions run 47623697354 compared it with main
+(30fdbee) on one runner (`tpcc-ab.yml`, reports in
+`results/tpcc-profile/ab-47623697354/`):
+
+| 32 terminals (3 reps each) | tx/s | CPU pressure |
+| --- | --- | --- |
+| before (30fdbee) | 293, 295, 287 | 61.6%, 60.6%, 59.2% |
+| after | 288, 275, 287 | 58.6%, 55.3%, 55.2% |
+
+Throughput does not change: the medians are 293 and 287 tx/s and the
+repetitions overlap. CPU pressure falls by 3 to 5 points and the
+repetitions do not overlap. With one terminal: 79 and 77 tx/s, 25.1% and
+19.1% CPU pressure (one run each). This runner was not short of CPU (about
+60% pressure, against 86% on the runner of the lazy-reads comparison), so
+CPU freed here does not turn into transactions.
+
+Two `tpcc-perf.yml` profiles show where the CPU went, one of main (run
+47626470554) and one of this change (run 47623697446), in
+`results/tpcc-profile/perf-<run>/` with `perf-summary.json` computed as
+above (percent of all samples). They ran on two different runners (221
+tx/s at 86% CPU pressure, and 265 tx/s at 58%), so only the shares of the
+code this change touches are comparable, not throughput or idle time:
+
+| | main (30fdbee) | this change |
+| --- | --- | --- |
+| compaction threads (`lsm-compact`) | 21.8% | 9.4% |
+| rewriting the manifest | 14.5% | 4.2% |
+| serde_json writing into the file | 8.7% | 0.0% |
+
+The manifest is still rewritten whole after every compaction. Of the 4.2%
+left, serializing and writing it are 0.4%; the rest is the file system
+calls around it (create, sync, rename, directory sync). Appending each change to a manifest
+log instead (as LevelDB does) would remove most of the rest. That is not
+done.

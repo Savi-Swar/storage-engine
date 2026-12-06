@@ -1,0 +1,202 @@
+{
+  "consistency_violations": [],
+  "customers_per_district": 300,
+  "duration_secs": 60,
+  "fsync": false,
+  "gave_up_after_retries": 0,
+  "items": 10000,
+  "load_secs": 0.991795125,
+  "machine": {
+    "arch": "x86_64",
+    "load_after": "12.47 11.02 9.10",
+    "load_before": "2.80 9.53 8.50",
+    "load_mid_run": "9.68 10.42 8.85",
+    "os": "linux"
+  },
+  "new_order_user_rollbacks": 27,
+  "nodes": 5,
+  "per_kind": {
+    "delivery": {
+      "committed": 239,
+      "committed_in_window": 193,
+      "conflict_retries": 0,
+      "p50_ms": 6.063,
+      "p90_ms": 11.935,
+      "p99_ms": 116.479
+    },
+    "new_order": {
+      "committed": 2704,
+      "committed_in_window": 2108,
+      "conflict_retries": 0,
+      "p50_ms": 8.639,
+      "p90_ms": 15.311,
+      "p99_ms": 139.391
+    },
+    "order_status": {
+      "committed": 268,
+      "committed_in_window": 215,
+      "conflict_retries": 0,
+      "p50_ms": 2.441,
+      "p90_ms": 5.023,
+      "p99_ms": 54.495
+    },
+    "payment": {
+      "committed": 2590,
+      "committed_in_window": 2025,
+      "conflict_retries": 0,
+      "p50_ms": 4.103,
+      "p90_ms": 8.163,
+      "p99_ms": 126.015
+    },
+    "stock_level": {
+      "committed": 230,
+      "committed_in_window": 178,
+      "conflict_retries": 0,
+      "p50_ms": 65.599,
+      "p90_ms": 72.639,
+      "p99_ms": 91.199
+    }
+  },
+  "phases": {
+    "delivery": {
+      "attempts": 239,
+      "commits": 239,
+      "ms_per_commit": {
+        "backoff": 0.0,
+        "commit": 2.828,
+        "lock_wait": 0.0,
+        "other": 0.03,
+        "prewrite": 2.481,
+        "read_excluding_lock_wait": 2.812,
+        "rollback": 0.0,
+        "total": 11.207,
+        "tso": 3.056
+      },
+      "per_commit": {
+        "lock_waits": 0.0,
+        "prewrite_groups": 0.99581589958159,
+        "reads": 14.326359832635983,
+        "tso_calls": 1.99581589958159
+      }
+    },
+    "new_order": {
+      "attempts": 2731,
+      "commits": 2704,
+      "ms_per_commit": {
+        "backoff": 0.0,
+        "commit": 2.459,
+        "lock_wait": 0.0,
+        "other": 0.046,
+        "prewrite": 2.598,
+        "read_excluding_lock_wait": 5.088,
+        "rollback": 0.0,
+        "total": 12.697,
+        "tso": 2.505
+      },
+      "per_commit": {
+        "lock_waits": 0.0,
+        "prewrite_groups": 1.0976331360946745,
+        "reads": 23.406065088757398,
+        "tso_calls": 2.0099852071005917
+      }
+    },
+    "order_status": {
+      "attempts": 268,
+      "commits": 268,
+      "ms_per_commit": {
+        "backoff": 0.0,
+        "commit": 0.0,
+        "lock_wait": 0.0,
+        "other": 0.01,
+        "prewrite": 0.0,
+        "read_excluding_lock_wait": 1.762,
+        "rollback": 0.0,
+        "total": 3.372,
+        "tso": 1.6
+      },
+      "per_commit": {
+        "lock_waits": 0.0,
+        "prewrite_groups": 0.0,
+        "reads": 8.82089552238806,
+        "tso_calls": 1.0
+      }
+    },
+    "payment": {
+      "attempts": 2590,
+      "commits": 2590,
+      "ms_per_commit": {
+        "backoff": 0.0,
+        "commit": 2.021,
+        "lock_wait": 0.0,
+        "other": 0.013,
+        "prewrite": 1.838,
+        "read_excluding_lock_wait": 0.938,
+        "rollback": 0.0,
+        "total": 7.17,
+        "tso": 2.359
+      },
+      "per_commit": {
+        "lock_waits": 0.0,
+        "prewrite_groups": 1.1343629343629344,
+        "reads": 3.0,
+        "tso_calls": 2.0
+      }
+    },
+    "stock_level": {
+      "attempts": 230,
+      "commits": 230,
+      "ms_per_commit": {
+        "backoff": 0.0,
+        "commit": 0.0,
+        "lock_wait": 0.0,
+        "other": 0.255,
+        "prewrite": 0.0,
+        "read_excluding_lock_wait": 60.538,
+        "rollback": 0.0,
+        "total": 61.778,
+        "tso": 0.985
+      },
+      "per_commit": {
+        "lock_waits": 0.0,
+        "prewrite_groups": 0.0,
+        "reads": 385.09565217391304,
+        "tso_calls": 1.0
+      }
+    }
+  },
+  "replication": 3,
+  "run_queue": {
+    "cpu_pressure_some_pct": 25.065510832206424,
+    "cpus": 4,
+    "runnable_max": 19,
+    "runnable_p50": 4,
+    "runnable_p90": 14,
+    "samples": 242
+  },
+  "server_reads": {
+    "ms_per_read": {
+      "apply": 0.0006019240847495696,
+      "index": 0.11599794115445085,
+      "queue": 0.01840807067455267,
+      "serve": 0.006563914052556711
+    },
+    "raft_msgs_in_per_sec": 12938.01543587613,
+    "raft_msgs_out_per_sec": 12937.932102765422,
+    "reads": 133570,
+    "reads_per_sec": 2226.160719441202
+  },
+  "shards": 6,
+  "terminal_nice": 0,
+  "terminals": 1,
+  "timestamp": 1796544282,
+  "totals": {
+    "delivered": 238,
+    "orders": 2704
+  },
+  "tpmc_equivalent": 2108.0,
+  "transactions_per_sec": 78.65,
+  "unknown_outcomes": 0,
+  "warehouses": 10,
+  "warmup_secs": 10,
+  "workload_errors": []
+}
