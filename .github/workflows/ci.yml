@@ -64,6 +64,13 @@ jobs:
       # Cross-shard transactions under the same nemeses: two shards, bank
       # transfers and audits, snapshot-isolation check of the history.
       - run: target/release/jepsen --txn --duration 12 --clients 2 --seed 1 --out ${{ runner.temp }}/evidence/jepsen-txn
+      # The simulation still finds a bug this project had (PR 19's install
+      # cut short by a crash): with the negative-controls feature, at least
+      # one of 200 seeds must fail (docs/simulation.md).
+      - if: matrix.os == 'ubuntu-latest'
+        run: |
+          cargo build --release --features negative-controls --bin sim --target-dir target/nc
+          scripts/sim-negative-control.sh target/nc/release/sim 1..201 4
       # Tick ingest smoke on the built-in generator (no LOBSTER data here).
       - run: target/release/tickload --rows 200000 --symbols 4 --compression lz4 --out ${{ runner.temp }}/evidence/tickload
       # Real-process admin CLI: join, rebalance, membership agreement, merge.
