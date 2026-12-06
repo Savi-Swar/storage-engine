@@ -566,6 +566,30 @@ start only if it can't; reads and status refuse while the engine is behind
 the applied index; and a batch that would skip entries stops the process with a message naming both indexes
 ([PR 35](https://github.com/Savi-Swar/storage-engine/pull/35)).
 
+### Deterministic simulation
+
+`sim` runs three nodes (each a server, its Raft core and its engine with
+the engine's flush and compaction threads) and three real clients as
+threads under one seeded scheduler, on a virtual clock and network. It
+injects crashes (also at the snapshot-install failpoints), restarts,
+pauses, partitions, clock skew, message loss and duplication
+(`docs/simulation.md`). The sweep below ran at commit `7f3753a` and is in
+`results/sim/2026-12-06/`.
+
+200 seeds were all linearizable, through 396 crashes, 155 of them at
+install failpoints, and a seed replays with an identical digest. Two bugs
+this project had come back as negative controls, and CI requires each to
+be caught: PR 19's snapshot install cut short, caught in 15 of 200 seeds,
+and the engine's lost wakeup of Dec 6, caught in 10 of 200 seeds of a
+one-engine scenario, the first at seed 8, while with the fix the same 200
+pass.
+
+CI found that lost wakeup first, as a 45-minute macOS hang
+(`docs/flakes.md`). The simulator was then extended until it could
+reproduce it: it reproduces a bug CI found, it did not find it. It
+explores interleavings only at its seams, so any other race between two
+seams is still invisible to it.
+
 ## How to run
 
 ```bash

@@ -1,7 +1,9 @@
 """Tests for scripts/sim_summary.py."""
 
+import json
 import os
 import sys
+import tempfile
 import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -47,6 +49,30 @@ class SimSummary(unittest.TestCase):
         )
         self.assertEqual(s["crashes"], 8)
         self.assertEqual(s["sim_per_wall"], 10.0)
+
+    def test_a_sweep_directory_and_its_replays(self):
+        with tempfile.TemporaryDirectory() as d:
+            for name, text in (("commit", "abc"), ("started", "s"), ("finished", "f")):
+                with open(os.path.join(d, name), "w") as f:
+                    f.write(text + "\n")
+
+            def write(name, rows):
+                with open(os.path.join(d, name), "w") as f:
+                    f.writelines(json.dumps(r) + "\n" for r in rows)
+
+            write("engine-nc.jsonl", [row(1, True), row(8, False, "deadlock: x")])
+            a = dict(row(8, False, "deadlock: x"), digest="d1")
+            write("engine-nc-replay.jsonl", [a, dict(a, wall_secs=9.0)])
+            write("cluster-replay.jsonl", [a, dict(a, digest="d2")])
+            s = sim_summary.summarise_dir(d)
+        self.assertEqual((s["commit"], s["started"], s["finished"]), ("abc", "s", "f"))
+        self.assertEqual(s["engine_nc"]["failed_seeds"], [8])
+        # Wall time may differ between the two runs; nothing else may.
+        self.assertEqual(
+            s["engine_nc_replay"],
+            {"seed": 8, "digests": ["d1", "d1"], "identical": True},
+        )
+        self.assertFalse(s["cluster_replay"]["identical"])
 
     def test_no_failures(self):
         s = sim_summary.summarise([row(1, True), row(2, True)])

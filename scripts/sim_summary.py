@@ -2,9 +2,15 @@
 numbers docs/simulation.md quotes.
 
 Usage: sim_summary.py OUTCOMES.jsonl [...]   (prints one JSON object)
+       sim_summary.py --dir SWEEP_DIR          (prints the sweep's summary)
+
+A sweep directory holds `commit`, `started`, `finished`, one JSONL per
+sweep (`cluster`, `cluster-nc`, `engine`, `engine-nc`) and replays
+(`*-replay.jsonl`, the same seed run twice).
 """
 
 import json
+import os
 import sys
 
 
@@ -53,7 +59,43 @@ def summarise(rows: list[dict]) -> dict:
     }
 
 
+def read_jsonl(path: str) -> list[dict]:
+    with open(path) as f:
+        return [json.loads(line) for line in f if line.strip()]
+
+
+def replay(rows: list[dict]) -> dict:
+    """Two runs of one seed: whether they agree on everything but time."""
+    a, b = rows
+    same = {k: v for k, v in a.items() if k != "wall_secs"} == {
+        k: v for k, v in b.items() if k != "wall_secs"
+    }
+    return {"seed": a["seed"], "digests": [a["digest"], b["digest"]], "identical": same}
+
+
+def summarise_dir(d: str) -> dict:
+    def text(name: str) -> str:
+        with open(os.path.join(d, name)) as f:
+            return f.read().strip()
+
+    out: dict = {
+        "commit": text("commit"),
+        "started": text("started"),
+        "finished": text("finished"),
+    }
+    for name in sorted(os.listdir(d)):
+        if not name.endswith(".jsonl"):
+            continue
+        key = name[: -len(".jsonl")].replace("-", "_")
+        rows = read_jsonl(os.path.join(d, name))
+        out[key] = replay(rows) if key.endswith("_replay") else summarise(rows)
+    return out
+
+
 def main() -> int:
+    if len(sys.argv) == 3 and sys.argv[1] == "--dir":
+        print(json.dumps(summarise_dir(sys.argv[2]), indent=1))
+        return 0
     rows = []
     for path in sys.argv[1:]:
         with open(path) as f:

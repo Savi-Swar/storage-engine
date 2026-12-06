@@ -1,0 +1,134 @@
+{
+ "commit": "7f3753aa7345839662749969439d7772f18ef64f",
+ "started": "2026-12-06T13:13:01Z",
+ "finished": "2026-12-06T13:29:36Z",
+ "cluster_nc": {
+  "seeds": 200,
+  "failed": 15,
+  "failed_seeds": [
+   16,
+   18,
+   44,
+   55,
+   82,
+   85,
+   93,
+   94,
+   98,
+   108,
+   115,
+   118,
+   132,
+   148,
+   158
+  ],
+  "first_failing_seed": 16,
+  "failure_kinds": {
+   "apply gap": 15
+  },
+  "linearizable": 185,
+  "ops": 372544,
+  "ok_ops": 372417,
+  "nemesis_crashes": 247,
+  "crashes": 387,
+  "failpoint_crashes": {
+   "install-after-close": 29,
+   "install-after-log": 36,
+   "install-after-marker": 11,
+   "install-after-wipe": 26,
+   "install-before-marker": 13,
+   "install-mid-data": 25
+  },
+  "restarts": 333,
+  "sim_secs": 3000.1,
+  "wall_secs": 558.4,
+  "sim_per_wall": 5.4
+ },
+ "cluster_replay": {
+  "seed": 11,
+  "digests": [
+   "bf701ec60e728edd",
+   "bf701ec60e728edd"
+  ],
+  "identical": true
+ },
+ "cluster": {
+  "seeds": 200,
+  "failed": 0,
+  "failed_seeds": [],
+  "first_failing_seed": null,
+  "failure_kinds": {},
+  "linearizable": 200,
+  "ops": 387296,
+  "ok_ops": 387204,
+  "nemesis_crashes": 241,
+  "crashes": 396,
+  "failpoint_crashes": {
+   "install-after-close": 31,
+   "install-after-log": 34,
+   "install-after-marker": 19,
+   "install-after-wipe": 30,
+   "install-before-marker": 17,
+   "install-mid-data": 24
+  },
+  "restarts": 339,
+  "sim_secs": 3102.6,
+  "wall_secs": 642.6,
+  "sim_per_wall": 4.8
+ },
+ "engine_nc_replay": {
+  "seed": 8,
+  "digests": [
+   "45e32738cceab2c4",
+   "45e32738cceab2c4"
+  ],
+  "identical": true
+ },
+ "engine_nc": {
+  "seeds": 200,
+  "failed": 10,
+  "failed_seeds": [
+   8,
+   14,
+   18,
+   65,
+   96,
+   108,
+   111,
+   137,
+   187,
+   192
+  ],
+  "first_failing_seed": 8,
+  "failure_kinds": {
+   "deadlock": 10
+  },
+  "linearizable": 0,
+  "ops": 0,
+  "ok_ops": 0,
+  "nemesis_crashes": 0,
+  "crashes": 0,
+  "failpoint_crashes": {},
+  "restarts": 0,
+  "sim_secs": 0.7,
+  "wall_secs": 340.0,
+  "sim_per_wall": 0.0
+ },
+ "engine": {
+  "seeds": 200,
+  "failed": 0,
+  "failed_seeds": [],
+  "first_failing_seed": null,
+  "failure_kinds": {},
+  "linearizable": 0,
+  "ops": 0,
+  "ok_ops": 0,
+  "nemesis_crashes": 0,
+  "crashes": 0,
+  "failpoint_crashes": {},
+  "restarts": 0,
+  "sim_secs": 0.6,
+  "wall_secs": 334.4,
+  "sim_per_wall": 0.0
+ }
+}

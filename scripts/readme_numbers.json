@@ -2241,6 +2241,52 @@
      "why": "pull request number"
     }
    ]
+  },
+  {
+   "text": "200 seeds were all linearizable, through 396 crashes, 155 of them at install failpoints, and a seed replays with an identical digest. Two bugs this project had come back as negative controls, and CI requires each to be caught: PR 19's snapshot install cut short, caught in 15 of 200 seeds, and the engine's lost wakeup of Dec 6, caught in 10 of 200 seeds of a one-engine scenario, the first at seed 8, while with the fix the same 200 pass.",
+   "checks": [
+    {
+     "value": "200",
+     "expr": "str(load('results/sim/2026-12-06/summary.json')['cluster']['seeds']) if load('results/sim/2026-12-06/summary.json')['cluster']['linearizable'] == load('results/sim/2026-12-06/summary.json')['cluster']['seeds'] == load('results/sim/2026-12-06/summary.json')['cluster_nc']['seeds'] == load('results/sim/2026-12-06/summary.json')['engine']['seeds'] == load('results/sim/2026-12-06/summary.json')['engine_nc']['seeds'] and load('results/sim/2026-12-06/summary.json')['engine']['failed'] == 0 and load('results/sim/2026-12-06/summary.json')['cluster_replay']['identical'] and load('results/sim/2026-12-06/summary.json')['engine_nc_replay']['identical'] else 'not all clean'"
+    },
+    {
+     "value": "396",
+     "expr": "str(load('results/sim/2026-12-06/summary.json')['cluster']['crashes'])"
+    },
+    {
+     "value": "155",
+     "expr": "str(sum(load('results/sim/2026-12-06/summary.json')['cluster']['failpoint_crashes'].values()))"
+    },
+    {
+     "value": "19",
+     "why": "PR number"
+    },
+    {
+     "value": "15",
+     "expr": "str(load('results/sim/2026-12-06/summary.json')['cluster_nc']['failed'])"
+    },
+    {
+     "value": "6",
+     "why": "date of the CI hang (docs/flakes.md)"
+    },
+    {
+     "value": "10",
+     "expr": "str(load('results/sim/2026-12-06/summary.json')['engine_nc']['failed'])"
+    },
+    {
+     "value": "8",
+     "expr": "str(load('results/sim/2026-12-06/summary.json')['engine_nc']['first_failing_seed']) if load('results/sim/2026-12-06/summary.json')['engine_nc_replay']['seed'] == load('results/sim/2026-12-06/summary.json')['engine_nc']['first_failing_seed'] else 'replayed another seed'"
+    }
+   ]
+  },
+  {
+   "text": "CI found that lost wakeup first, as a 45-minute macOS hang",
+   "checks": [
+    {
+     "value": "45",
+     "expr": "grep('docs/flakes.md', r'the job hung (\\d+) minutes')"
+    }
+   ]
   }
  ]
 }

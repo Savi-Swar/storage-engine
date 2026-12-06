@@ -1,7 +1,8 @@
 # Deterministic simulation of the replicated server
 
 Status: in progress (December 2026). The simulator runs one shard group of
-real nodes with register clients (`src/sim/`, `src/bin/sim.rs`). Several
+real nodes with register clients, and one engine under concurrent writers
+and flushes (`src/sim/`, `src/bin/sim.rs`). Several
 shards, transactions, the full negative-control table and a sweep workflow
 come next. The first numbers are under "First runs" below; they are not yet
 the pre-registered table.
@@ -165,6 +166,29 @@ scenario.
   simulator could not see it until this seam existed. With it, the engine
   scenario reproduces that bug from a seed. It still cannot see a race of
   any other kind between seams.
+
+## First runs
+
+At commit `7f3753a`, on this laptop with two seeds at a time
+(`results/sim/2026-12-06/`, summarised by `scripts/sim_summary.py --dir`):
+
+| Sweep                        | Seeds | Failed | Notes                                                                    |
+| ---------------------------- | ----- | ------ | ------------------------------------------------------------------------ |
+| cluster                      | 200   | 0      | all linearizable; 396 crashes, 155 at install failpoints; 4.8× real time |
+| cluster, `install-cut-short` | 200   | 15     | all "apply gap"; first at seed 16                                        |
+| engine                       | 200   | 0      |                                                                          |
+| engine, `lost-wakeup`        | 200   | 10     | all deadlocks; first at seed 8                                           |
+
+Seed 8 of the `lost-wakeup` sweep and cluster seed
+11 each ran twice more, in fresh processes, with identical
+outcomes and digests. The failing seeds of both control sweeps are the same
+as in a sweep of the same changes built an hour earlier, before their rebase
+onto main. Other builds shared the laptop (load average 6.6 at the end), which
+slows a sweep but cannot change its outcomes.
+
+Against the bar below, this is not the table yet: 200 seeds, not 10,000;
+two controls, of which only `install-cut-short` is on the list (the
+`lost-wakeup` control was added for the Dec 6 hang); and replays of 2, not 100.
 
 ## Acceptance (fixed before the table is run)
 
