@@ -105,6 +105,23 @@ class SimSweep(unittest.TestCase):
         _lines, s = sim_sweep.report("cluster", 79, 83, 1.0, "max seeds", rows, "c", {})
         self.assertEqual(s["failed_seeds"], [80, 81])
 
+    def test_a_digest_on_only_one_side_is_a_different_digest(self):
+        rows = [
+            {
+                "seed": 5,
+                "ok": False,
+                "failure": "child exited with Some(3) and no outcome",
+            },
+            {"seed": 6, "ok": False, "digest": "d6", "failure": "deadlock: test"},
+        ]
+        lines, _s = sim_sweep.report(
+            "cluster", 5, 7, 1.0, "max seeds", rows, "c", {5: "d5", 6: None}
+        )
+        text = "\n".join(lines)
+        self.assertIn("replayed here: digest d5 (DIFFERENT digest)", text)
+        self.assertIn("replayed here: digest none (DIFFERENT digest)", text)
+        self.assertNotIn("replayed here: no digest", text)
+
     def test_a_failure_with_no_digest_says_so_rather_than_different(self):
         rows = [
             {
