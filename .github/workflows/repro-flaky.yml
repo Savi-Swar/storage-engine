@@ -9,6 +9,8 @@ name: repro-flaky
 #                       `cargo test` runs them, where clusters compete for ports
 #   <case>-1cpu         any of the above with every process pinned to one CPU
 #                       (taskset -c 0), so threads interleave differently
+#   txn-all             the whole txn binary (the_server_splits_each_reads_time
+#                       failed once: CI run 47586355685, leadership moved)
 #   joiner              tests/rebalance.rs a_joiner_catches_up_from_a_leader_it_was_not_told_about
 #                       (failed once: CI run 47558135505, commit 48681d0)
 # Four jobs of ITERS runs each. A failing run's output is uploaded; the
@@ -45,6 +47,7 @@ jobs:
             snapshot-crash-all-*) t=snapshot_crash f="" ;;
             snapshot-crash-*) t=snapshot_crash f=crash_after_the_log_records_the_snapshot ;;
             joiner-*) t=rebalance f=a_joiner_catches_up_from_a_leader_it_was_not_told_about ;;
+            txn-all-*) t=txn f="" ;;
             *) echo "unknown case: $GITHUB_REF_NAME"; exit 1 ;;
           esac
           { echo "TARGET=$t"; echo "FILTER=$f"; } >> "$GITHUB_ENV"
