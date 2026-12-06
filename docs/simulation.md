@@ -49,6 +49,7 @@ are. The seams are at their leaf calls, in `src/rt.rs`:
 | client request (socket)             | `rt::call`                                                 |
 | blocking `recv`, thread `join`      | `rt::recv`, `rt::join`                                     |
 | engine condition variables          | `rt::Cv` (`parking_lot::Condvar` and a notify count)       |
+| a mutex held while parked at a seam | `rt::lock` (`bg`, `done`, `writer`, `txn_lock` in `db.rs`) |
 | engine `LOCK` file                  | `rt::lock_file` (a crashed node's lock is released)        |
 
 A thread with no hooks installed calls std directly. Production never
@@ -84,6 +85,16 @@ Each hand-off moves the clock on by up to 20 µs, standing for CPU time. A
 thread whose wait is already satisfied still yields one time in ten, so a
 busy thread does not run unopposed.
 
+`rt::Cv::wait` yields once more before its wait registers, still holding
+the mutex. A real thread can be preempted at that point, between its check
+and its wait, and a notifier that does not hold the mutex then wakes
+nobody. Because a parked thread may now hold the mutex, every lock of it
+goes through `rt::lock`, which blocks in the scheduler rather than in the
+OS. A thread that blocks in the OS anyway keeps the baton and stops the
+run with no deadlock the scheduler can see. A watchdog then names it and
+exits with status 3 after two minutes without a slice, so a sweep records
+the seed instead of hanging.
+
 The network delays each message by 0.1 to 5 ms and can drop or duplicate
 it. A partition cuts links between nodes. A crash marks every thread of a
 node dead and removes its listeners and file locks; a restart is a new
@@ -107,17 +118,28 @@ the digests do.
   one operation must succeed;
 - the history is checked with `src/linearizability.rs`.
 
-To run it:
+`src/sim/engine.rs` is the second scenario: one engine with 1 KiB
+memtables and three writers, each making 60 puts and calling `flush()`
+after a quarter of them, so that rotations, the flush thread and
+`flush()` waiters interleave. Every write and flush must return; a lost
+wakeup ends the run in a deadlock.
+
+To run them:
 
 ```bash
 cargo run --release --bin sim -- --seed 18
 cargo run --release --bin sim -- --seeds 1..201 --jobs 4
+cargo run --release --bin sim -- --scenario engine --seeds 0..200 --jobs 4
 ```
 
 Each seed runs in a process of its own, because a crashed node's threads
-stay blocked in it. `tests/sim.rs` runs 50 seeds and a replay in CI.
-`scripts/sim-negative-control.sh` builds in a bug and requires the
-simulator to catch it, in CI too.
+stay blocked in it. `tests/sim.rs` runs 50 cluster seeds, 20 engine seeds
+and a replay in CI. `scripts/sim-negative-control.sh` builds in two bugs
+this project has had and requires the simulator to catch each, in CI too:
+`install-cut-short` (PR 19's snapshot install cut short by a crash) in the
+cluster scenario, and `lost-wakeup` (the engine notifying flush waiters
+without the lock they check under; `docs/flakes.md`) in the engine
+scenario.
 
 ## The model, and its limits
 
@@ -135,10 +157,11 @@ simulator to catch it, in CI too.
   refusing a peer from another cluster) are not run. The `Inbox`'s own
   drop rules still apply; `transport.rs` tests the hello over real TCP.
 - Interleavings are explored only at seams. Two threads that race between
-  seams (for example on a `parking_lot` mutex and a flag) run one after the
-  other here, so such a race is never seen. A lost wakeup in the engine
-  that hung a macOS CI run on Dec 6 is of this kind, and the simulator
-  cannot find it.
+  seams (on an atomic, or on a mutex that is not an `rt::lock`) run one
+  after the other here, so such a race is never seen. Condition variables
+  are the exception made on purpose: the window between a check and its
+  wait is a seam, which is how the engine scenario finds the Dec 6 lost
+  wakeup.
 
 ## Acceptance (fixed before the table is run)
 

@@ -104,6 +104,23 @@ pub fn now() -> Instant {
     })
 }
 
+/// Lock a mutex that a thread may hold while parked at a seam: one an
+/// [`Cv`] waits under, or one held across a wait or a sleep (the engine's
+/// writer lock during a write stall). Under a simulation a thread that
+/// finds it held blocks in the scheduler, not in the OS, where it would
+/// hold the baton and stop the whole run.
+pub fn lock<T: ?Sized>(m: &parking_lot::Mutex<T>) -> MutexGuard<'_, T> {
+    let Some(h) = hooks() else {
+        return m.lock();
+    };
+    loop {
+        if let Some(g) = m.try_lock() {
+            return g;
+        }
+        h.wait(None, &mut || !m.is_locked());
+    }
+}
+
 /// Time since `t`, a reading of [`now`]. Under a simulation this is virtual
 /// time, where `Instant::elapsed` would read the real clock.
 pub fn elapsed(t: Instant) -> Duration {
@@ -319,10 +336,30 @@ impl Cv {
         g: &mut MutexGuard<'_, T>,
         d: Option<Duration>,
     ) -> bool {
-        // Read under the mutex: a notification after this point is seen.
+        // The caller checked its condition under the mutex and is about to
+        // wait. Real threads can be preempted here, before the wait
+        // registers, and a notifier that does not hold the mutex then
+        // notifies nobody. The scheduler may run other threads at this
+        // point (still holding the mutex, so its other users block in
+        // `rt::lock`), which puts that lost wakeup within reach.
+        h.wait(None, &mut || true);
+        // A notification after this read is seen.
         let seen = self.notified.load(Ordering::SeqCst);
+        let m: *const parking_lot::Mutex<T> = MutexGuard::mutex(g);
         MutexGuard::unlocked(g, || {
-            h.wait(d, &mut || self.notified.load(Ordering::SeqCst) != seen)
+            let woke = h.wait(d, &mut || self.notified.load(Ordering::SeqCst) != seen);
+            // `unlocked` takes the mutex back when this returns, in the OS.
+            // Another simulated thread may hold it while parked at a seam,
+            // so first wait here until it is free; nothing else runs
+            // between this check and that lock.
+            // SAFETY: the mutex outlives the guard borrowed for this call.
+            let m = unsafe { &*m };
+            while m.is_locked() {
+                if !h.wait(None, &mut || !m.is_locked()) {
+                    break;
+                }
+            }
+            woke
         })
     }
 

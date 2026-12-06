@@ -36,6 +36,8 @@ FORBIDDEN = [
     (re.compile(r"\.join\(\)"), "thread join: use rt::join"),
     (re.compile(r"\bCondvar\b"), "Condvar: use rt::Cv"),
     (re.compile(r"\.try_lock\(\)"), "file lock: use rt::lock_file"),
+    (re.compile(r"\b(bg|done|writer|txn_lock)\.lock\(\)"),
+        "a mutex held across a seam or waited under: use rt::lock",),
     (re.compile(r"\.elapsed\(\)"), "Instant::elapsed reads the real clock: use rt::elapsed"),
     (
         re.compile(r"\bHash(Map|Set)\b"),

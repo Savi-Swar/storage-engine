@@ -2544,22 +2544,10 @@ fn initial_req_id() -> u64 {
         .max(1)
 }
 
+use crate::broken;
+
 /// Crash-test hook: `RKV_FAILPOINT=<name>` aborts the process (no unwinding,
 /// no destructors, like `kill -9`) when execution reaches `name`.
-/// Deliberately broken behaviour for negative-control runs of the
-/// simulation (`docs/simulation.md`): only with the `negative-controls`
-/// feature and `RKV_BREAK=<what>`.
-#[cfg(feature = "negative-controls")]
-fn broken(what: &str) -> bool {
-    std::env::var("RKV_BREAK").is_ok_and(|v| v == what)
-}
-
-#[cfg(not(feature = "negative-controls"))]
-#[inline(always)]
-fn broken(_: &str) -> bool {
-    false
-}
-
 fn failpoint(name: &str) {
     super::rt::failpoint(name);
     static WANT: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();

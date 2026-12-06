@@ -7,6 +7,7 @@
 
 use clap::Parser;
 use lsm::sim::cluster::{self, ClusterConfig};
+use lsm::sim::engine::{self, EngineConfig};
 use std::process::{Command, Stdio};
 
 #[derive(Parser)]
@@ -26,6 +27,10 @@ struct Args {
     heal_secs: u64,
     #[arg(long)]
     no_nemesis: bool,
+    /// `cluster` (three nodes under a nemesis) or `engine` (one engine's
+    /// writers and flushes, for lost wakeups).
+    #[arg(long, default_value = "cluster")]
+    scenario: String,
 }
 
 fn config(a: &Args) -> ClusterConfig {
@@ -42,12 +47,24 @@ fn main() {
     if let Some(seed) = a.seed {
         let dir = tempfile::tempdir().expect("tempdir");
         let t = std::time::Instant::now();
-        let out = cluster::run(seed, &config(&a), dir.path());
-        let mut v = serde_json::to_value(&out).unwrap();
+        let (mut v, ok) = match a.scenario.as_str() {
+            "cluster" => {
+                let out = cluster::run(seed, &config(&a), dir.path());
+                (serde_json::to_value(&out).unwrap(), out.ok)
+            }
+            "engine" => {
+                let out = engine::run(seed, &EngineConfig::default(), dir.path());
+                (serde_json::to_value(&out).unwrap(), out.ok)
+            }
+            other => {
+                eprintln!("unknown --scenario {other}: give cluster or engine");
+                std::process::exit(2);
+            }
+        };
         v["wall_secs"] = serde_json::json!(t.elapsed().as_secs_f64());
         println!("{v}");
         // The run's other threads are blocked for good; do not wait for them.
-        std::process::exit(if out.ok { 0 } else { 1 });
+        std::process::exit(if ok { 0 } else { 1 });
     }
     let Some(range) = a.seeds.as_deref() else {
         eprintln!("give --seed N or --seeds A..B");
@@ -70,6 +87,8 @@ fn main() {
                     &a.load_secs.to_string(),
                     "--heal-secs",
                     &a.heal_secs.to_string(),
+                    "--scenario",
+                    &a.scenario,
                 ]);
                 if a.no_nemesis {
                     c.arg("--no-nemesis");

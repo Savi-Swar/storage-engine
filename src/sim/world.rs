@@ -330,10 +330,41 @@ impl World {
             st.running = 0;
         }
         TID.with(|t| t.set(0));
+        self.watchdog();
         let r = rt::with_hooks(self.hooks(None), driver);
         TID.with(|t| t.set(usize::MAX));
         self.lock().over = true;
         r
+    }
+
+    /// A thread that blocks outside a seam (on a lock the simulation does
+    /// not know about, say) keeps the baton and stops the run without a
+    /// deadlock the scheduler could see. If no slice ends for
+    /// `STUCK_SECS` of real time, say which thread holds the baton and
+    /// exit with status 3, so a sweep records the seed instead of hanging.
+    fn watchdog(self: &Arc<Self>) {
+        const STUCK_SECS: u64 = 120;
+        let w = Arc::downgrade(self);
+        std::thread::spawn(move || {
+            let mut last = u64::MAX;
+            loop {
+                std::thread::sleep(Duration::from_secs(STUCK_SECS));
+                let Some(w) = w.upgrade() else { return };
+                let st = w.lock();
+                if st.over {
+                    return;
+                }
+                if st.stats.slices == last {
+                    let name = st.threads[st.running].name.clone();
+                    eprintln!(
+                        "seed {}: simulation stuck for {STUCK_SECS} s: {name} blocked outside a seam",
+                        w.cfg.seed
+                    );
+                    std::process::exit(3);
+                }
+                last = st.stats.slices;
+            }
+        });
     }
 
     /// The hooks for a thread of `node` (`None`: the driver and clients).

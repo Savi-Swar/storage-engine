@@ -526,12 +526,12 @@ impl Db {
             ));
         }
         let inner = &self.inner;
-        let mut w = inner.writer.lock();
+        let mut w = rt::lock(&inner.writer);
         if !inner.mem.read().active.is_empty() {
             inner.rotate(&mut w)?;
         }
         {
-            let mut bg = inner.bg.lock();
+            let mut bg = rt::lock(&inner.bg);
             while !inner.mem.read().imm.is_empty() {
                 inner.check_bg_error(&bg)?;
                 inner.done_cv.wait(&mut bg);
@@ -588,12 +588,12 @@ impl Db {
         fs::create_dir_all(dest)?;
         let inner = &self.inner;
         let (version, last_sequence) = {
-            let mut w = inner.writer.lock();
+            let mut w = rt::lock(&inner.writer);
             if !inner.mem.read().active.is_empty() {
                 inner.rotate(&mut w)?;
             }
             {
-                let mut bg = inner.bg.lock();
+                let mut bg = rt::lock(&inner.bg);
                 while !inner.mem.read().imm.is_empty() {
                     inner.check_bg_error(&bg)?;
                     inner.done_cv.wait(&mut bg);
@@ -670,7 +670,7 @@ impl Db {
     /// a replica rebuilds its engine from a snapshot that carries bounds.
     pub fn set_bounds(&self, bounds: Bounds) -> Result<()> {
         let inner = &self.inner;
-        let _w = inner.writer.lock();
+        let _w = rt::lock(&inner.writer);
         let edit = VersionEdit {
             bounds: Some(bounds),
             ..Default::default()
@@ -681,7 +681,7 @@ impl Db {
     }
 
     pub(crate) fn inner_txn_lock(&self) -> parking_lot::MutexGuard<'_, ()> {
-        self.inner.txn_lock.lock()
+        rt::lock(&self.inner.txn_lock)
     }
 
     /// Sequence number of the newest committed version of `key`, if any
@@ -694,7 +694,7 @@ impl Db {
     /// immutable memtable is on disk as an L0 table.
     pub fn flush(&self) -> Result<()> {
         {
-            let mut w = self.inner.writer.lock();
+            let mut w = rt::lock(&self.inner.writer);
             if !self.inner.mem.read().active.is_empty() {
                 self.inner.rotate(&mut w)?;
             }
@@ -703,7 +703,7 @@ impl Db {
     }
 
     fn wait_flushed(&self) -> Result<()> {
-        let mut bg = self.inner.bg.lock();
+        let mut bg = rt::lock(&self.inner.bg);
         while !self.inner.mem.read().imm.is_empty() {
             self.inner.check_bg_error(&bg)?;
             #[cfg(test)]
@@ -738,7 +738,7 @@ impl Db {
             return Ok(());
         }
         self.flush()?;
-        let mut bg = self.inner.bg.lock();
+        let mut bg = rt::lock(&self.inner.bg);
         loop {
             self.inner.check_bg_error(&bg)?;
             if bg.compactions_running == 0 && self.inner.pick_compaction().is_none() {
@@ -784,7 +784,7 @@ impl Db {
 
     fn shutdown(&self) {
         {
-            let mut bg = self.inner.bg.lock();
+            let mut bg = rt::lock(&self.inner.bg);
             bg.shutdown = true;
         }
         self.inner.bg_cv.notify_all();
@@ -852,7 +852,7 @@ impl DbInner {
     }
 
     pub(crate) fn set_bg_error(&self, e: &Error) {
-        let mut bg = self.bg.lock();
+        let mut bg = rt::lock(&self.bg);
         if bg.error.is_none() {
             bg.error = Some(e.to_string());
         }
@@ -892,7 +892,7 @@ impl DbInner {
         };
         if !leader {
             // Someone ahead of us will commit this write; wait for the result.
-            let mut d = me.done.lock();
+            let mut d = rt::lock(&me.done);
             while d.is_none() {
                 me.cv.wait(&mut d);
             }
@@ -900,13 +900,13 @@ impl DbInner {
         }
         // Leader: wait for the previous group to finish, then take everyone
         // who queued up meanwhile and commit them together.
-        let mut w = self.writer.lock();
+        let mut w = rt::lock(&self.writer);
         let batch: Vec<Arc<Pending>> = std::mem::take(&mut *self.queue.lock());
         let result = self.write_group(&mut w, &batch);
         drop(w);
         for p in &batch {
             if !Arc::ptr_eq(p, &me) {
-                *p.done.lock() = Some(clone_result(&result));
+                *rt::lock(&p.done) = Some(clone_result(&result));
                 p.cv.notify_one();
             }
         }
@@ -961,7 +961,7 @@ impl DbInner {
             let l0 = self.versions.l0_count();
             if imm >= self.opts.max_immutable_memtables || l0 >= self.opts.l0_stop_trigger {
                 let t = rt::now();
-                let mut bg = self.bg.lock();
+                let mut bg = rt::lock(&self.bg);
                 self.check_bg_error(&bg)?;
                 self.bg_cv.notify_all();
                 self.done_cv.wait_for(&mut bg, Duration::from_millis(10));
@@ -1001,7 +1001,9 @@ impl DbInner {
         // land between its check and its wait and be lost, leaving the
         // memtable unflushed and `flush()` waiting for good.
         {
-            let _bg = self.bg.lock();
+            // The `lost-wakeup` negative control notifies without the lock,
+            // as before the fix, so that the simulation must find the hang.
+            let _bg = (!crate::broken("lost-wakeup")).then(|| rt::lock(&self.bg));
             self.bg_cv.notify_all();
         }
         #[cfg(test)]
@@ -1199,7 +1201,7 @@ impl DbInner {
     fn flush_loop(self: Arc<Self>) {
         loop {
             let imm = {
-                let mut bg = self.bg.lock();
+                let mut bg = rt::lock(&self.bg);
                 loop {
                     if let Some(m) = self.mem.read().imm.first().cloned() {
                         break Some(m);
@@ -1219,7 +1221,7 @@ impl DbInner {
                 self.set_bg_error(&e);
                 self.done_cv.notify_all();
                 rt::sleep(Duration::from_millis(100));
-                if self.bg.lock().shutdown {
+                if rt::lock(&self.bg).shutdown {
                     return;
                 }
                 continue;
@@ -1228,7 +1230,9 @@ impl DbInner {
             // `checkpoint()` and `split()` check `imm` while holding
             // `bg` and then wait on `done_cv`.
             {
-                let _bg = self.bg.lock();
+                // The `lost-wakeup` negative control notifies without the lock,
+                // as before the fix, so that the simulation must find the hang.
+                let _bg = (!crate::broken("lost-wakeup")).then(|| rt::lock(&self.bg));
                 self.done_cv.notify_all();
                 self.bg_cv.notify_all(); // compaction may now be needed
             }
@@ -1266,7 +1270,7 @@ impl DbInner {
     fn compaction_loop(self: Arc<Self>) {
         loop {
             {
-                let mut bg = self.bg.lock();
+                let mut bg = rt::lock(&self.bg);
                 loop {
                     if bg.shutdown {
                         return;
@@ -1282,7 +1286,7 @@ impl DbInner {
                 bg.compactions_running += 1;
             }
             let r = self.compact_once();
-            self.bg.lock().compactions_running -= 1;
+            rt::lock(&self.bg).compactions_running -= 1;
             // Another thread may have been waiting for this one's files.
             // These notify outside `bg`, unlike rotate() and the flush
             // thread, and a lost one does no lasting harm: compact_all()

@@ -1,6 +1,6 @@
 //! The deterministic simulation (docs/simulation.md): the world's
-//! scheduler on small programs, then whole clusters through the `sim`
-//! binary, one process per seed.
+//! scheduler on small programs, then whole clusters and one engine
+//! through the `sim` binary, one process per seed.
 
 use lsm::rt;
 use lsm::sim::{World, WorldConfig};
@@ -150,6 +150,75 @@ fn a_paused_node_runs_again_after_the_pause() {
         rt::sleep(Duration::from_millis(400));
         assert!(ticks.load(Ordering::SeqCst) > at_pause + 20);
     });
+}
+
+/// A waiter checks a flag under a mutex and waits on a condition variable
+/// until it is set; a setter sets it (outside the mutex, as the engine's
+/// rotation pushed to `imm`) and notifies, with or without the mutex.
+/// Returns whether the run ended in a deadlock.
+fn check_then_wait(seed: u64, notify_under_lock: bool) -> bool {
+    let world = World::new(WorldConfig::new(seed));
+    let w = world.clone();
+    world.run(move || {
+        let m = Arc::new(parking_lot::Mutex::new(()));
+        let cv = Arc::new(rt::Cv::new());
+        let flag = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let (m2, cv2, flag2) = (m.clone(), cv.clone(), flag.clone());
+        let waiter = rt::spawn("waiter".into(), move || {
+            let mut g = rt::lock(&m2);
+            while !flag2.load(Ordering::SeqCst) {
+                cv2.wait(&mut g);
+            }
+        })
+        .unwrap();
+        let setter = rt::spawn("setter".into(), move || {
+            rt::sleep(Duration::from_micros(rt::random_u64() % 50));
+            flag.store(true, Ordering::SeqCst);
+            if notify_under_lock {
+                let _g = rt::lock(&m);
+                cv.notify_all();
+            } else {
+                cv.notify_all();
+            }
+        })
+        .unwrap();
+        let stuck = rt::join(waiter).is_err() || rt::join(setter).is_err();
+        if stuck {
+            let f = w.failure().expect("a failure");
+            assert!(f.starts_with("deadlock"), "{f}");
+        }
+        stuck
+    })
+}
+
+#[test]
+fn a_notify_between_check_and_wait_is_lost_unless_it_holds_the_lock() {
+    // The scheduler may switch threads inside `rt::Cv::wait` before the
+    // wait registers, so the lost wakeup that hung a macOS CI run on
+    // Dec 6 (docs/flakes.md) is within its reach.
+    let lost: Vec<u64> = (0..200).filter(|&s| check_then_wait(s, false)).collect();
+    assert!(!lost.is_empty(), "no seed lost the wakeup");
+    let held: Vec<u64> = (0..200).filter(|&s| check_then_wait(s, true)).collect();
+    assert!(
+        held.is_empty(),
+        "seeds {held:?} hung with the notify under the lock"
+    );
+}
+
+#[test]
+fn twenty_engine_seeds_finish_every_write_and_flush() {
+    let jobs = std::thread::available_parallelism()
+        .map_or(2, |n| n.get())
+        .clamp(1, 4)
+        .to_string();
+    let (ok, rows) = sim(&["--scenario", "engine", "--seeds", "0..20", "--jobs", &jobs]);
+    let failed: Vec<_> = rows.iter().filter(|r| r["ok"] != true).collect();
+    assert!(ok && failed.is_empty(), "failed seeds: {failed:#?}");
+    assert_eq!(rows.len(), 20);
+    for r in &rows {
+        assert_eq!(r["puts"], 180, "{r}");
+        assert!(r["flushes"].as_u64().unwrap() > 0, "{r}");
+    }
 }
 
 fn sim(args: &[&str]) -> (bool, Vec<serde_json::Value>) {

@@ -36,6 +36,20 @@ pub mod version;
 pub mod wal;
 
 pub use db::{Db, DbIterator, Options, Snapshot, StatsSnapshot, WriteOp};
+
+/// Deliberately broken behaviour for negative-control runs of the
+/// simulation (`docs/simulation.md`): only with the `negative-controls`
+/// feature and `RKV_BREAK=<what>`.
+#[cfg(feature = "negative-controls")]
+pub(crate) fn broken(what: &str) -> bool {
+    std::env::var("RKV_BREAK").is_ok_and(|v| v == what)
+}
+
+#[cfg(not(feature = "negative-controls"))]
+#[inline(always)]
+pub(crate) fn broken(_: &str) -> bool {
+    false
+}
 pub use error::{Error, Result};
 pub use sstable::Compression;
 pub use txn::{Txn, TxnOptions};
