@@ -174,11 +174,14 @@ fn the_client_attributes_a_transaction_to_its_phases() {
 /// The counters are one leader's, so a round in which leadership moved
 /// (an election on a starved CI runner, 5 ms ticks; CI run 47586355685)
 /// measures nothing and is run again. Every assert below still applies,
-/// unchanged, to the round that is kept.
+/// unchanged, to the round that is kept. At most 2 rounds are redone: one
+/// starved round is noise, but leadership moving again and again under
+/// reads alone is a bug worth failing on.
 #[test]
 fn the_server_splits_each_reads_time() {
     let (_cl, admin) = two_shards();
     const N: u64 = 200;
+    const MAX_REDONE: usize = 2;
     let mut moved = Vec::new();
     let (d, wall) = loop {
         let (l, before) = admin.leader(0).unwrap();
@@ -195,13 +198,15 @@ fn the_server_splits_each_reads_time() {
         }
         moved.push((l, before.term, l2, after.term));
         assert!(
-            moved.len() < 5,
-            "leadership moved in every round: {moved:?}"
+            moved.len() <= MAX_REDONE,
+            "leadership moved in {} rounds (at most {MAX_REDONE} may be redone): {moved:?}",
+            moved.len()
         );
     };
-    if !moved.is_empty() {
-        eprintln!("rounds redone after a leadership change: {moved:?}");
-    }
+    println!(
+        "rounds redone after a leadership change: {} {moved:?}",
+        moved.len()
+    );
     assert_eq!(d.reads, N, "{d:?}");
     assert!(d.index_us > 0 && d.serve_us > 0, "{d:?}");
     let parts = d.queue_us + d.index_us + d.apply_us + d.serve_us;
