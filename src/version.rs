@@ -543,18 +543,31 @@ mod tests {
 
     #[test]
     fn applying_an_edit_writes_the_manifest_file_in_one_call() {
-        let dir = tempfile::tempdir().unwrap();
-        let (vs, _) = VersionSet::open(dir.path(), 7).unwrap();
-        let mut e = VersionEdit::default();
-        for n in 0..40 {
-            e.added
-                .push((1, meta(n + 2, &format!("k{n:03}"), &format!("k{n:03}z"))));
+        // 40 files is a small manifest; 400 is several times a `BufWriter`'s
+        // 8 KiB, so a buffered writer would reach the file in several calls.
+        for files in [40u64, 400] {
+            let dir = tempfile::tempdir().unwrap();
+            let (vs, _) = VersionSet::open(dir.path(), 7).unwrap();
+            let mut e = VersionEdit::default();
+            for n in 0..files {
+                e.added
+                    .push((1, meta(n + 2, &format!("k{n:04}"), &format!("k{n:04}z"))));
+            }
+            let before = MANIFEST_WRITE_CALLS.with(|c| c.get());
+            vs.log_and_apply(e).unwrap();
+            // The path compaction takes, not only the helper: one manifest,
+            // one `write` (serde_json into the file directly made over 3,000
+            // for 40 files).
+            assert_eq!(
+                MANIFEST_WRITE_CALLS.with(|c| c.get()) - before,
+                1,
+                "{files} files"
+            );
+            if files == 400 {
+                let len = fs::metadata(dir.path().join("MANIFEST")).unwrap().len();
+                assert!(len > 4 * 8192, "manifest of {len} bytes");
+            }
         }
-        let before = MANIFEST_WRITE_CALLS.with(|c| c.get());
-        vs.log_and_apply(e).unwrap();
-        // The path compaction takes, not only the helper: one manifest, one
-        // `write` (serde_json into the file directly made over 3,000).
-        assert_eq!(MANIFEST_WRITE_CALLS.with(|c| c.get()) - before, 1);
     }
 
     #[test]
