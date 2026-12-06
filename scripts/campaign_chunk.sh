@@ -121,6 +121,10 @@ fi
 gzip -9 "$c/log.txt"
 rm -rf "$w"
 
+# This chunk's nemesis actions, one line in the job log, so they can be
+# counted from `gh run view --log` (nemesis_counts.py --log) without
+# downloading the artifacts.
+python3 -I scripts/nemesis_counts.py --chunk "$c" "$JOB" "$CHUNK" || true
 printf '{"chunk": %d, "seed": %d, "duration_s": %d, "exit_code": %d, "wall_s": %d, "peak_rss_mb": %s}\n' \
   "$CHUNK" "$seed" "$d" "$rc" "$wall" "$peak" | tee "$c/chunk.json"
 [ "$rc" -ne 4 ] && left=$((left - d))
