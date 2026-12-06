@@ -39,7 +39,7 @@ impl Cluster {
     /// free when it restarts.
     fn unstarted(n: u64, snapshot_threshold: u64) -> Cluster {
         Cluster {
-            dir: tempfile::tempdir().unwrap(),
+            dir: common::test_dir(),
             addrs: common::free_bases(n as usize, 1),
             handles: BTreeMap::new(),
             snapshot_threshold,
@@ -583,6 +583,25 @@ fn a_cut_off_replica_does_not_serve_a_stale_snapshot_read() {
             assert_eq!(v.as_deref(), Some(&b"new"[..]))
         }
         other => panic!("read after heal: {other:?}"),
+    }
+}
+
+/// A test that fails with `RKV_TEST_KEEP` set leaves the cluster's
+/// directory (every node's data and trace ring) for CI to upload.
+impl Drop for Cluster {
+    fn drop(&mut self) {
+        // Stop the nodes before their directory goes (or is kept).
+        let ids: Vec<u64> = self.handles.keys().copied().collect();
+        for id in ids {
+            self.stop(id);
+        }
+        if std::thread::panicking() && common::keep_root().is_some() {
+            self.dir.disable_cleanup(true);
+            eprintln!(
+                "kept the cluster's directory: {}",
+                self.dir.path().display()
+            );
+        }
     }
 }
 
