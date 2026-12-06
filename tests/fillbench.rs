@@ -45,13 +45,12 @@ fn check(r: &serde_json::Value, workload: &str) {
     // A 1 MiB memtable over 3.6 MB of user data: several flushes, so the
     // engine wrote the WAL and the tables at least once each.
     let wa = r["write_amplification"].as_f64().unwrap();
-    assert!(wa >= 2.0 && wa < 30.0, "write amplification {wa}");
+    assert!((2.0..30.0).contains(&wa), "write amplification {wa}");
     assert!(r["engine_stats"]["flushes"].as_u64().unwrap() >= 3);
     let sa = r["space_amplification"].as_f64().unwrap();
     assert!(sa > 0.9 && sa < 3.0, "space amplification {sa}");
-    let settle = r["write_amplification"].as_f64().unwrap();
     let at_load_end = r["load"]["write_amplification"].as_f64().unwrap();
-    assert!(settle >= at_load_end);
+    assert!(wa >= at_load_end);
     if cfg!(any(target_os = "macos", target_os = "linux")) {
         // The OS saw at least the tables that are still on disk.
         let p = r["process_disk_bytes_written"].as_u64().unwrap();
