@@ -1622,7 +1622,7 @@
    ]
   },
   {
-   "text": "readers finish transactions whose client died; Jepsen transaction mode on real processes: 0 anomalies in the first 8 minutes of fault injection, then the 50-hour campaign found one (run 47379305915, seed 591500001: a stale read; the final total was 814 against 800, 14 too high, consistent with a lost update; 592 audits flagged) | the cause, a snapshot install cut short by a kill, is fixed; a replay of the seed on the fixed code was clean 24 of 24; 50 h of transactional fault campaigns (304 chunks, run 47528535976) at `c468b48`: 0 SI violations, 0 chunks with an unplanned node outage; one open issue, a stale read in a crash test (below) |",
+   "text": "readers finish transactions whose client died; Jepsen transaction mode on real processes: 0 anomalies in the first 8 minutes of fault injection, then the 50-hour campaign found one (run 47379305915, seed 591500001: a stale read; the final total was 814 against 800, 14 too high, consistent with a lost update; 592 audits flagged) | 50 h clean at one commit, one issue open: 50 h of transactional fault campaigns (304 chunks, run 47528535976) at `c468b48` found 0 SI violations and 0 chunks with an unplanned node outage; open: an unexplained stale read in a crash test (below). The first campaign's anomaly came from a snapshot install cut short by a kill, now fixed; a replay of its seed on the fixed code was clean 24 of 24 |",
    "checks": [
     {
      "value": "0",
@@ -2150,7 +2150,7 @@
    ]
   },
   {
-   "text": "ran 304 chunks, 50 h of load with 112,816 faults. The checker found 0 SI violations and no anomalous, failed or undecided chunk, and 0 chunks had a node down outside the nemesis's kill windows (the node check reads every chunk's resource log). That is 50 hours of this fault mix at one commit, not a proof of snapshot isolation.",
+   "text": "ran 304 chunks, 50 h of load with 112,816 nemesis events (faults and their recoveries). The checker found 0 SI violations and no anomalous, failed or undecided chunk, and 0 chunks had a node down outside the nemesis's kill windows (the node check reads every chunk's resource log). That is 50 hours of this fault mix at one commit, not a proof of snapshot isolation.",
    "checks": [
     {
      "value": "304",
