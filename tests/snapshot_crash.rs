@@ -510,3 +510,97 @@ fn a_client_pointed_at_another_clusters_node_is_refused() {
 fn a_panic_mid_install_stops_the_process() {
     rebuilt("panic:install-after-log");
 }
+
+/// The `rkv` admin commands check the cluster id as well: given another
+/// cluster's id, `status` reports every node as the wrong cluster, and
+/// `split` and `split-large` fail and leave the map file as it was. With the right id the
+/// same split goes through, which it could not if the refused one had
+/// reached the cluster (the key would already start a shard).
+#[test]
+fn the_rkv_admin_commands_check_the_cluster_id() {
+    let c = Cluster::start();
+    c.wait_leader(&[0, 1, 2]);
+    let dir = tempfile::tempdir().unwrap();
+    let map = dir.path().join("map.json");
+    let map_arg = map.display().to_string();
+    let rkv = |cluster: u64, args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_rkv"))
+            .arg("--cluster-id")
+            .arg(format!("{cluster:x}"))
+            .args(args)
+            .output()
+            .unwrap()
+    };
+    let mut init = vec!["init-map", "--out", &map_arg];
+    for p in &c.peers {
+        init.extend(["--node", p.as_str()]);
+    }
+    assert!(rkv(c.cluster, &init).status.success());
+    let before = fs::read(&map).unwrap();
+    // Still odd and non-zero, and not this cluster's.
+    let wrong = c.cluster ^ 0xf0;
+
+    let out = rkv(wrong, &["status", "--map", &map_arg]);
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert_eq!(
+        text.matches("unreachable (wrong cluster").count(),
+        3,
+        "status with another cluster's id:\n{text}"
+    );
+    assert!(!text.contains(" term "), "{text}");
+
+    let out = rkv(wrong, &["split", "--map", &map_arg, "m"]);
+    assert!(
+        !out.status.success(),
+        "split with another cluster's id succeeded:\n{}",
+        String::from_utf8_lossy(&out.stdout)
+    );
+    assert!(
+        String::from_utf8_lossy(&out.stderr).contains("WrongCluster"),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert_eq!(
+        fs::read(&map).unwrap(),
+        before,
+        "a refused split changed the map"
+    );
+
+    // split-large finds no leader of another cluster, so it splits nothing.
+    let big = (u64::MAX / 2).to_string();
+    let out = rkv(
+        wrong,
+        &["split-large", "--map", &map_arg, "--max-bytes", &big],
+    );
+    assert!(
+        !out.status.success(),
+        "split-large with another cluster's id succeeded:\n{}",
+        String::from_utf8_lossy(&out.stdout)
+    );
+    assert_eq!(
+        fs::read(&map).unwrap(),
+        before,
+        "a refused split-large changed the map"
+    );
+    let out = rkv(
+        c.cluster,
+        &["split-large", "--map", &map_arg, "--max-bytes", &big],
+    );
+    assert!(
+        out.status.success() && String::from_utf8_lossy(&out.stdout).contains("0 splits"),
+        "split-large with the right id:\n{}{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+
+    let out = rkv(c.cluster, &["status", "--map", &map_arg]);
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert_eq!(text.matches(" term ").count(), 3, "{text}");
+    let out = rkv(c.cluster, &["split", "--map", &map_arg, "m"]);
+    assert!(
+        out.status.success(),
+        "split with the right id failed:\n{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert_ne!(fs::read(&map).unwrap(), before);
+}
