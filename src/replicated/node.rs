@@ -7,7 +7,7 @@
 //! added. Admin requests make it host an empty replica of any shard (so a
 //! leader can add it as a learner) and retire a replica that was removed.
 
-use super::server::{NodeEvent, Server, ServerConfig, ServerHandle, Status};
+use super::server::{Listener, NodeEvent, Server, ServerConfig, ServerHandle, Status};
 use super::shard::shard_addr;
 use crate::db::Options;
 use crate::raft::NodeId;
@@ -120,13 +120,11 @@ impl Node {
             let cfg = cfg.clone();
             let shards = shards.clone();
             let tx = tx.clone();
-            std::thread::Builder::new()
-                .name(format!("rkv-node-{}", cfg.id))
-                .spawn(move || {
-                    while let Ok(Some(ev)) = rx.recv() {
-                        handle_event(&cfg, &shards, &tx, ev);
-                    }
-                })?
+            super::rt::spawn(format!("rkv-node-{}", cfg.id), move || {
+                while let Ok(Some(ev)) = rx.recv() {
+                    handle_event(&cfg, &shards, &tx, ev);
+                }
+            })?
         };
         Ok(Node {
             id: cfg.id,
@@ -229,7 +227,7 @@ fn handle_event(cfg: &NodeConfig, shards: &Shards, tx: &Sender<Option<NodeEvent>
 }
 
 fn unique() -> u128 {
-    std::time::SystemTime::now()
+    super::rt::system_time()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_nanos())
         .unwrap_or(0)
@@ -270,26 +268,31 @@ fn start_shard(
         .get(&cfg.id)
         .ok_or_else(|| crate::Error::InvalidArgument("node id not in node list".into()))?
         .clone();
-    // The port may still be in TIME_WAIT right after a restart.
-    let deadline = Instant::now() + Duration::from_secs(5);
-    let listener = loop {
-        match TcpListener::bind(&addr) {
-            Ok(l) => break l,
-            Err(_) if Instant::now() < deadline => {
-                std::thread::sleep(Duration::from_millis(20));
+    let listener = if super::rt::simulated() {
+        Listener::Simulated(addr.clone())
+    } else {
+        // The port may still be in TIME_WAIT right after a restart.
+        let deadline = Instant::now() + Duration::from_secs(5); // rt-ok: TCP only
+        loop {
+            match TcpListener::bind(&addr) {
+                Ok(l) => break Listener::Tcp(l),
+                // rt-ok: TCP only
+                Err(_) if Instant::now() < deadline => {
+                    std::thread::sleep(Duration::from_millis(20)); // rt-ok: TCP only
+                }
+                Err(e) => return Err(e.into()),
             }
-            Err(e) => return Err(e.into()),
         }
     };
     let (split_tx, split_rx) = mpsc::channel::<NodeEvent>();
     // Forward split announcements into the node's channel.
-    std::thread::spawn(move || {
+    super::rt::spawn(format!("rkv-split-{}-{shard}", cfg.id), move || {
         while let Ok(ev) = split_rx.recv() {
             if tx.send(Some(ev)).is_err() {
                 break;
             }
         }
-    });
+    })?;
     let mut sc = ServerConfig::new(
         cfg.id,
         cfg.dir.join(format!("shard-{shard}")),

@@ -6,6 +6,7 @@ pub mod admin;
 pub mod client;
 pub mod command;
 pub mod node;
+pub mod rt;
 pub mod server;
 pub mod shard;
 pub mod trace;
@@ -22,4 +23,4 @@ pub type KvPair = (Vec<u8>, Vec<u8>);
 pub use command::{
     Command, Op, ReadStats, Request, RequestKind, Response, ResponseBody, Session, StatusInfo,
 };
-pub use server::{ChildShard, NodeEvent, Server, ServerConfig, ServerHandle, Status};
+pub use server::{ChildShard, Listener, NodeEvent, Server, ServerConfig, ServerHandle, Status};
