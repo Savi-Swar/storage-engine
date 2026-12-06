@@ -1,0 +1,34 @@
+{
+  "mode": "learner",
+  "negative_control": {
+    "artifact": "campaign-learner-negative-control",
+    "seed": 2025599000,
+    "duration_s": 600,
+    "exit_code": 1,
+    "linearizable": [
+      false
+    ],
+    "caught": true
+  },
+  "run_id": "47623620255",
+  "commit": "30fdbeeb34b1143ba06b359599d0d788884c4316",
+  "chunks": 64,
+  "load_seconds": 36000,
+  "load_hours": 10.0,
+  "planned_seconds": 36000,
+  "nemesis_events": 36752,
+  "anomalous_chunks": [],
+  "failed_chunks": [],
+  "unknown_chunks": [],
+  "invalid_chunks": [],
+  "killed_jobs": [],
+  "unrun_seconds": 0,
+  "peak_node_rss_mb": {
+    "n1": 82,
+    "n2": 29,
+    "n3": 25,
+    "n4": 6
+  },
+  "checker_max_seconds": 54.625,
+  "jepsen_peak_rss_mb": 392
+}

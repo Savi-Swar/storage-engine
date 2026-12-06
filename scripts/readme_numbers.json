@@ -2079,7 +2079,7 @@
    ]
   },
   {
-   "text": "A 10-hour campaign of it on GitHub's runners (run 47437751803, on code from before the snapshot-install fix) ran 60 chunks with 22,738 faults: every chunk was linearizable, none failed or was undecided, and no job died",
+   "text": "A 10-hour campaign of it on GitHub's runners (run 47437751803, on code from before the snapshot-install fix) ran 60 chunks with 11,369 injected faults (22,738 nemesis events, recoveries included): every chunk was linearizable, none failed or was undecided, and no job died",
    "checks": [
     {
      "value": "10",
@@ -2094,8 +2094,41 @@
      "expr": "str(load('results/evidence/campaigns/linear/summary.json')['chunks'])"
     },
     {
+     "value": "11,369",
+     "expr": "f(load('results/evidence/campaigns/linear/nemesis.json')['faults'], ',') if load('results/evidence/campaigns/linear/nemesis.json')['events'] == load('results/evidence/campaigns/linear/summary.json')['nemesis_events'] and load('results/evidence/campaigns/linear/nemesis.json')['run_id'] == load('results/evidence/campaigns/linear/summary.json')['run_id'] else 'counts disagree'"
+    },
+    {
      "value": "22,738",
      "expr": "f(load('results/evidence/campaigns/linear/summary.json')['nemesis_events'], ',')"
+    }
+   ]
+  },
+  {
+   "text": "A 10-hour learner campaign (run 47623620255, on main after PR 42), every chunk under `--nemesis learner --no-check-quorum`, ran 64 chunks with 9,188 isolations of the leader together with a learner (36,752 nemesis events, counting the learner's adds, removes and the heals): every chunk was linearizable, none failed or was undecided, and the node check found no node down in any chunk. Its negative-control chunk, the same chunk on the `RKV_BREAK=learner-read-quorum` build, came out not linearizable, as the campaign requires (`results/evidence/campaigns/learner-10h/`).",
+   "checks": [
+    {
+     "value": "10",
+     "expr": "f(load('results/evidence/campaigns/learner-10h/summary.json')['load_hours'], '.0f') if load('results/evidence/campaigns/learner-10h/summary.json')['mode'] == 'learner' and not load('results/evidence/campaigns/learner-10h/summary.json')['anomalous_chunks'] and not load('results/evidence/campaigns/learner-10h/summary.json')['failed_chunks'] and not load('results/evidence/campaigns/learner-10h/summary.json')['unknown_chunks'] and not load('results/evidence/campaigns/learner-10h/summary.json')['invalid_chunks'] and not load('results/evidence/campaigns/learner-10h/summary.json')['killed_jobs'] and load('results/evidence/campaigns/learner-10h/summary.json')['negative_control']['caught'] else 'not clean'"
+    },
+    {
+     "value": "47623620255",
+     "expr": "load('results/evidence/campaigns/learner-10h/summary.json')['run_id']"
+    },
+    {
+     "value": "42",
+     "why": "pull request number"
+    },
+    {
+     "value": "64",
+     "expr": "str(load('results/evidence/campaigns/learner-10h/summary.json')['chunks'])"
+    },
+    {
+     "value": "9,188",
+     "expr": "f(sum(n for a, n in load('results/evidence/campaigns/learner-10h/nemesis.json')['by_action'].items() if a.startswith('isolate leader')), ',') if sum(n for a, n in load('results/evidence/campaigns/learner-10h/nemesis.json')['by_action'].items() if a.startswith('isolate leader')) == load('results/evidence/campaigns/learner-10h/nemesis.json')['faults'] and load('results/evidence/campaigns/learner-10h/nemesis.json')['events'] == load('results/evidence/campaigns/learner-10h/summary.json')['nemesis_events'] and load('results/evidence/campaigns/learner-10h/nemesis.json')['run_id'] == load('results/evidence/campaigns/learner-10h/summary.json')['run_id'] else 'counts disagree'"
+    },
+    {
+     "value": "36,752",
+     "expr": "f(load('results/evidence/campaigns/learner-10h/summary.json')['nemesis_events'], ',')"
     }
    ]
   },

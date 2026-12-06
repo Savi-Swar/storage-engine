@@ -385,9 +385,18 @@ What is checked:
   A run with fewer completed operations than `--min-ops` (default 10 per
   second) or with no nemesis event exits non-zero instead of passing.
   A 10-hour campaign of it on GitHub's runners (run 47437751803, on code
-  from before the snapshot-install fix) ran 60 chunks with 22,738 faults:
-  every chunk was linearizable, none failed or was undecided, and no job
-  died (`results/evidence/campaigns/linear/`).
+  from before the snapshot-install fix) ran 60 chunks with 11,369 injected
+  faults (22,738 nemesis events, recoveries included): every chunk was
+  linearizable, none failed or was undecided, and no job died
+  (`results/evidence/campaigns/linear/`).
+  A 10-hour learner campaign (run 47623620255, on main after PR 42), every
+  chunk under `--nemesis learner --no-check-quorum`, ran 64 chunks with
+  9,188 isolations of the leader together with a learner (36,752 nemesis
+  events, counting the learner's adds, removes and the heals): every chunk
+  was linearizable, none failed or was undecided, and the node check found
+  no node down in any chunk. Its negative-control chunk, the same chunk on
+  the `RKV_BREAK=learner-read-quorum` build, came out not linearizable, as
+  the campaign requires (`results/evidence/campaigns/learner-10h/`).
 
 ### Range sharding
 

@@ -2,9 +2,11 @@
 
 Status: both layers exist, December 2026. Layer 1 is `tests/raft_sim.rs`
 with the checker in `src/linearizability.rs`; layer 2 is `src/bin/jepsen.rs`
-driving real `rkv` processes. The long runs (10 hours, then 50) are still
-to be scheduled on a quiet machine; so far only smoke runs of 6 to 8
-seconds have been done, both clean.
+driving real `rkv` processes. The long runs now run as campaigns on
+GitHub's runners (`.github/workflows/campaign.yml`): 10 hours of the
+linear mode, 50 hours of the transactional mode and 10 hours of the
+learner mode, each summarised under `results/evidence/campaigns/` and in
+the README with the numbers checked against those files.
 
 ## Layer 1: deterministic simulation (in process, virtual time)
 
@@ -98,7 +100,9 @@ of the same length runs on the `RKV_BREAK=learner-read-quorum` build. The
 campaign fails unless that chunk comes out not linearizable (exit 1), so
 its result shows the nemesis and checker would have caught the bug at the
 campaign's own chunk length. The node-liveness check covers the spare
-(node 4) as well.
+(node 4) as well. The first 10-hour learner campaign (Actions run
+47623620255) was clean, and its negative-control chunk was caught
+(`results/evidence/campaigns/learner-10h/`; counts in the README).
 
 The learner nemesis is checked against a broken server
 (`scripts/negative-controls.sh`, `RKV_BREAK=learner-read-quorum`, built
