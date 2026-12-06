@@ -170,21 +170,38 @@ fn the_client_attributes_a_transaction_to_its_phases() {
 /// TPC-C profile): N reads served by the leader count N, the ReadIndex
 /// round is timed, Raft traffic is counted, and the parts add up to no more
 /// than the client's wall time around them.
+///
+/// The counters are one leader's, so a round in which leadership moved
+/// (an election on a starved CI runner, 5 ms ticks; CI run 47586355685)
+/// measures nothing and is run again. Every assert below still applies,
+/// unchanged, to the round that is kept.
 #[test]
 fn the_server_splits_each_reads_time() {
     let (_cl, admin) = two_shards();
-    let (l, before) = admin.leader(0).unwrap();
-    let mut c = Client::new(vec![admin.map.shard_addr(l, 0).unwrap()]);
-    c.timeout = Duration::from_secs(20);
     const N: u64 = 200;
-    let t0 = Instant::now();
-    for _ in 0..N {
-        c.get(b"a/k").unwrap();
+    let mut moved = Vec::new();
+    let (d, wall) = loop {
+        let (l, before) = admin.leader(0).unwrap();
+        let mut c = Client::new(vec![admin.map.shard_addr(l, 0).unwrap()]);
+        c.timeout = Duration::from_secs(20);
+        let t0 = Instant::now();
+        for _ in 0..N {
+            c.get(b"a/k").unwrap();
+        }
+        let wall = t0.elapsed().as_micros() as u64;
+        let (l2, after) = admin.leader(0).unwrap();
+        if l2 == l && after.term == before.term {
+            break (after.reads.since(&before.reads), wall);
+        }
+        moved.push((l, before.term, l2, after.term));
+        assert!(
+            moved.len() < 5,
+            "leadership moved in every round: {moved:?}"
+        );
+    };
+    if !moved.is_empty() {
+        eprintln!("rounds redone after a leadership change: {moved:?}");
     }
-    let wall = t0.elapsed().as_micros() as u64;
-    let (l2, after) = admin.leader(0).unwrap();
-    assert_eq!(l2, l, "leadership moved during the test");
-    let d = after.reads.since(&before.reads);
     assert_eq!(d.reads, N, "{d:?}");
     assert!(d.index_us > 0 && d.serve_us > 0, "{d:?}");
     let parts = d.queue_us + d.index_us + d.apply_us + d.serve_us;
