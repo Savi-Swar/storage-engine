@@ -245,6 +245,27 @@ pub(crate) struct DbInner {
     /// Compactions in flight (files and output ranges), so concurrent
     /// picks stay disjoint.
     pub(crate) compacting: Mutex<Vec<crate::compaction::Running>>,
+    /// Test-only pauses (empty outside tests); see `race_tests`.
+    #[cfg_attr(not(test), allow(dead_code))]
+    pauses: RacePauses,
+}
+
+/// Pauses that hold a race window open, so that the tests in `race_tests`
+/// can show a wakeup is never lost. Zero-sized and unused outside tests.
+#[derive(Default, Clone, Copy)]
+pub(crate) struct RacePauses {
+    /// `flush()`, after rotating and before taking `bg`.
+    #[cfg(test)]
+    waiter_before_lock: Duration,
+    /// `flush()`, between checking `imm` and waiting on `done_cv`.
+    #[cfg(test)]
+    waiter_window: Duration,
+    /// The flush thread, after taking a memtable and before flushing it.
+    #[cfg(test)]
+    flusher_working: Duration,
+    /// The flush thread, between checking `imm` and waiting on `bg_cv`.
+    #[cfg(test)]
+    flusher_window: Duration,
 }
 
 pub struct Db {
@@ -254,6 +275,10 @@ pub struct Db {
 
 impl Db {
     pub fn open(path: impl AsRef<Path>, opts: Options) -> Result<Db> {
+        Self::open_with(path, opts, RacePauses::default())
+    }
+
+    fn open_with(path: impl AsRef<Path>, opts: Options, pauses: RacePauses) -> Result<Db> {
         let dir = path.as_ref().to_path_buf();
         fs::create_dir_all(&dir)?;
         let lock = fs::OpenOptions::new()
@@ -347,6 +372,7 @@ impl Db {
             txn_lock: Mutex::new(()),
             bounds: RwLock::new(versions_bounds),
             compacting: Mutex::new(Vec::new()),
+            pauses,
         });
         let flush_thread = {
             let inner = inner.clone();
@@ -665,6 +691,8 @@ impl Db {
                 self.inner.rotate(&mut w)?;
             }
         }
+        #[cfg(test)]
+        std::thread::sleep(self.inner.pauses.waiter_before_lock);
         self.wait_flushed()
     }
 
@@ -672,6 +700,8 @@ impl Db {
         let mut bg = self.inner.bg.lock();
         while !self.inner.mem.read().imm.is_empty() {
             self.inner.check_bg_error(&bg)?;
+            #[cfg(test)]
+            std::thread::sleep(self.inner.pauses.waiter_window);
             self.inner.done_cv.wait(&mut bg);
         }
         Ok(())
@@ -960,6 +990,11 @@ impl DbInner {
             let old_mem = std::mem::replace(&mut m.active, Arc::new(MemTable::new(new_log)));
             m.imm.push(old_mem);
         }
+        // Notify under `bg`. The flush thread checks `imm` while holding
+        // `bg` and then waits; without the lock, this notification could
+        // land between its check and its wait and be lost, leaving the
+        // memtable unflushed and `flush()` waiting for good.
+        let _bg = self.bg.lock();
         self.bg_cv.notify_all();
         Ok(())
     }
@@ -1162,10 +1197,14 @@ impl DbInner {
                     if bg.shutdown {
                         break None;
                     }
+                    #[cfg(test)]
+                    std::thread::sleep(self.pauses.flusher_window);
                     self.bg_cv.wait(&mut bg);
                 }
             };
             let Some(imm) = imm else { return };
+            #[cfg(test)]
+            std::thread::sleep(self.pauses.flusher_working);
             if let Err(e) = self.flush_memtable(&imm) {
                 self.set_bg_error(&e);
                 self.done_cv.notify_all();
@@ -1175,8 +1214,13 @@ impl DbInner {
                 }
                 continue;
             }
+            // Under `bg`, for the same reason as in `rotate`: `flush()`,
+            // `checkpoint()` and `split()` check `imm` while holding
+            // `bg` and then wait on `done_cv`.
+            let _bg = self.bg.lock();
             self.done_cv.notify_all();
             self.bg_cv.notify_all(); // compaction may now be needed
+            drop(_bg);
         }
     }
 
@@ -1360,5 +1404,62 @@ impl Checkpoint {
             fs::hard_link(self.source(*n), Self::target(dest, *n))?;
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod race_tests {
+    //! A notification sent without the lock its waiter checks under is
+    //! lost if it lands between the waiter's check and its wait. A macOS CI
+    //! run hung for 45 minutes in `flush()` that way (Dec 6, run
+    //! 47632643868; docs/flakes.md). These tests hold each window open with
+    //! `RacePauses` and fail (time out) without the fix.
+    use super::*;
+    use std::sync::mpsc;
+
+    fn ms(n: u64) -> Duration {
+        Duration::from_millis(n)
+    }
+
+    /// Whether `flush()` of one small write returns within 5 s.
+    fn flush_returns(pauses: RacePauses) -> bool {
+        let dir = tempfile::tempdir().unwrap();
+        let db = Arc::new(Db::open_with(dir.path(), Options::default(), pauses).unwrap());
+        db.put(b"k", b"v").unwrap();
+        let (tx, rx) = mpsc::channel();
+        let d = db.clone();
+        std::thread::spawn(move || {
+            let _ = tx.send(d.flush());
+        });
+        let ok = matches!(rx.recv_timeout(Duration::from_secs(5)), Ok(Ok(())));
+        if !ok {
+            // Threads are stuck holding the engine: do not wait on them.
+            std::mem::forget(db);
+            std::mem::forget(dir);
+        }
+        ok
+    }
+
+    #[test]
+    fn a_flush_finishing_inside_the_waiters_window_still_wakes_it() {
+        // The flush thread takes the memtable first (the waiter starts
+        // 10 ms late), and finishes about 30 ms in, while `flush()` sits
+        // between its check (at 10 ms) and its wait (at 110 ms).
+        assert!(flush_returns(RacePauses {
+            waiter_before_lock: ms(10),
+            flusher_working: ms(30),
+            waiter_window: ms(100),
+            ..Default::default()
+        }));
+    }
+
+    #[test]
+    fn a_rotation_inside_the_flush_threads_window_still_wakes_it() {
+        // The flush thread starts idle: it finds nothing to flush and then
+        // pauses 200 ms before waiting. `flush()` rotates in that pause.
+        assert!(flush_returns(RacePauses {
+            flusher_window: ms(200),
+            ..Default::default()
+        }));
     }
 }
