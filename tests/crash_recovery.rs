@@ -139,6 +139,9 @@ fn kill_mid_write_reopen_verify() {
 /// MANIFEST.tmp beside the last complete MANIFEST (the new one is written
 /// to MANIFEST.tmp, fsynced, renamed over MANIFEST, and the directory
 /// fsynced). Reopening must use the complete one and drop the torn one.
+/// This pins existing behaviour (it passes before the one-write change
+/// too): `Db::open` writes a fresh manifest through MANIFEST.tmp, which
+/// replaces a torn one even without the explicit removal.
 #[test]
 fn a_torn_manifest_tmp_from_a_crash_is_ignored() {
     let dir = tempfile::tempdir().unwrap();

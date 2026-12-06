@@ -453,13 +453,32 @@ fn write_manifest_to(w: &mut impl std::io::Write, doc: &ManifestDoc) -> Result<(
     Ok(())
 }
 
+thread_local! {
+    /// `write` calls that manifest files written on this thread received.
+    static MANIFEST_WRITE_CALLS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
+/// The manifest file, counting the `write` calls it gets, so a test can pin
+/// that writing a manifest is one call on the path compaction takes.
+struct CountedFile(fs::File);
+
+impl std::io::Write for CountedFile {
+    fn write(&mut self, b: &[u8]) -> std::io::Result<usize> {
+        MANIFEST_WRITE_CALLS.with(|c| c.set(c.get() + 1));
+        std::io::Write::write(&mut self.0, b)
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        std::io::Write::flush(&mut self.0)
+    }
+}
+
 fn write_manifest_doc(dir: &Path, doc: &ManifestDoc) -> Result<()> {
     let tmp = dir.join("MANIFEST.tmp");
     let path = dir.join("MANIFEST");
     {
-        let mut f = fs::File::create(&tmp)?;
+        let mut f = CountedFile(fs::File::create(&tmp)?);
         write_manifest_to(&mut f, doc)?;
-        f.sync_all()?;
+        f.0.sync_all()?;
     }
     fs::rename(&tmp, &path)?;
     // Make the rename durable.
@@ -520,6 +539,22 @@ mod tests {
         assert_eq!(w.writes, 1);
         // The same bytes as before: an existing MANIFEST still reads.
         assert_eq!(w.bytes, on_disk);
+    }
+
+    #[test]
+    fn applying_an_edit_writes_the_manifest_file_in_one_call() {
+        let dir = tempfile::tempdir().unwrap();
+        let (vs, _) = VersionSet::open(dir.path(), 7).unwrap();
+        let mut e = VersionEdit::default();
+        for n in 0..40 {
+            e.added
+                .push((1, meta(n + 2, &format!("k{n:03}"), &format!("k{n:03}z"))));
+        }
+        let before = MANIFEST_WRITE_CALLS.with(|c| c.get());
+        vs.log_and_apply(e).unwrap();
+        // The path compaction takes, not only the helper: one manifest, one
+        // `write` (serde_json into the file directly made over 3,000).
+        assert_eq!(MANIFEST_WRITE_CALLS.with(|c| c.get()) - before, 1);
     }
 
     #[test]
