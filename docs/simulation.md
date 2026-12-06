@@ -84,3 +84,22 @@ The bar has five parts:
 - the same 10,000 seeds pass on main, reported with simulated seconds;
 - each failing seed replays 100 of 100, once across two processes;
 - every number is generated from committed results.
+
+## The seams change no measured behaviour
+
+Measured on the seams commits as first pushed (ed264e0; the rebase onto
+later main changed no patch) against main 30fdbee:
+
+- **TPC-C.** Actions run 47628854976 (`tpcc-ab.yml`, 5 nodes over real
+  TCP, 3 interleaved repetitions each, reports in
+  `results/tpcc-profile/ab-47628854976/`). 32 terminals: 459, 443 and 462
+  tx/s before against 467, 466 and 434 after. The medians differ by 1.5%
+  and the repetitions overlap. Client time per read: 1.57 to 1.62 ms
+  before, 1.55 to 1.64 after.
+- **Fault campaigns.** Actions runs 47628855496 (linear) and 47628855621
+  (transactions), 1 h of load each in 8 chunks. Every node runs with the
+  chaos endpoint, which is how the nemesis partitions through `Inbox` and
+  `Peers`. The two runs had 2,298 and 2,260 nemesis events (kill, pause,
+  partition, disk stall), with no anomalous, failed, undecided or invalid
+  chunk. Summaries and chunk lists are in
+  `results/evidence/campaigns/seams-1h-linear/` and `seams-1h-txn/`.
