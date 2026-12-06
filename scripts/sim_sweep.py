@@ -23,6 +23,7 @@ import sys
 import time
 
 REPLAYS = 3  # failing seeds replayed per job, to show the digest repeats
+NO_DIGEST = "no digest (failed before completion)"
 
 
 def passed(row: dict) -> bool:
@@ -122,15 +123,15 @@ def report(
     ]
     for r in failed:
         s = r["seed"]
-        digest = r.get("digest") or "none"
-        lines.append(f"FAIL seed {s} digest {digest} failure: {r.get('failure')}")
+        digest = f"digest {r['digest']}" if r.get("digest") else NO_DIGEST
+        lines.append(f"FAIL seed {s} {digest} failure: {r.get('failure')}")
         lines.append(
             f"  replay at {commit}: {sim_name} --scenario {scenario} --seed {s}"
         )
         if s in replays:
             again = replays[s]
             if again is None and r.get("digest") is None:
-                lines.append("  replayed here: no digest on either run")
+                lines.append(f"  replayed here: {NO_DIGEST}")
             else:
                 same = "same digest" if again == r.get("digest") else "DIFFERENT digest"
                 lines.append(f"  replayed here: digest {again or 'none'} ({same})")
@@ -187,7 +188,10 @@ def main(argv=None) -> int:
         with open(step, "a") as f:
             f.write("```\n" + "\n".join(lines) + "\n```\n")
     if not rows:
-        print("the sweep ran no seeds: the time budget or max seeds is zero")
+        print(
+            f"FAIL: the sweep ran no seeds in {a.start}..{end}"
+            f" (max seeds {a.max_seeds}, budget {a.budget_secs:g} s)"
+        )
         return 1
     return 1 if failed else 0
 

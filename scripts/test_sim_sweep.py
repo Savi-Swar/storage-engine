@@ -117,8 +117,11 @@ class SimSweep(unittest.TestCase):
             "cluster", 5, 6, 1.0, "max seeds", rows, "c", {5: None}
         )
         text = "\n".join(lines)
-        self.assertIn("FAIL seed 5 digest none", text)
-        self.assertIn("replayed here: no digest on either run", text)
+        self.assertIn(
+            "FAIL seed 5 no digest (failed before completion) failure: child exited",
+            text,
+        )
+        self.assertIn("replayed here: no digest (failed before completion)", text)
         self.assertNotIn("DIFFERENT", text)
 
     def test_report_names_each_failing_seed_with_digest_and_replay(self):
@@ -202,7 +205,10 @@ class SimSweep(unittest.TestCase):
                 ["--sim", self.sim, "--start", "0", "--budget-secs", "0"]
             )
         self.assertEqual(rc, 1)
-        self.assertIn("ran no seeds", buf.getvalue())
+        self.assertIn(
+            "FAIL: the sweep ran no seeds in 0..0 (max seeds 1000000, budget 0 s)",
+            buf.getvalue(),
+        )
 
     def test_main_passes_when_no_seed_fails(self):
         with contextlib.redirect_stdout(io.StringIO()):
