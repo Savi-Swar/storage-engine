@@ -167,18 +167,19 @@ pub fn send_raft(to: &str, payload: Vec<u8>) -> bool {
 /// A wall clock a test sets, for pinning the units each caller derives from
 /// it. Only `system_time` and `now` are meant to be called.
 #[cfg(test)]
-pub(crate) struct WallClock(pub std::sync::atomic::AtomicU64);
+pub(crate) struct WallClock(pub std::sync::atomic::AtomicI64);
 
 #[cfg(test)]
 impl WallClock {
     /// Run `f` on a fresh thread whose wall clock reads `ns` nanoseconds
-    /// after the epoch until `f` moves it with [`WallClock::set`].
+    /// from the epoch (negative: before it) until `f` moves it with
+    /// [`WallClock::set`].
     pub(crate) fn run<R: Send + 'static>(
-        ns: u64,
+        ns: i64,
         f: impl FnOnce(&WallClock) -> R + Send + 'static,
     ) -> R {
         std::thread::spawn(move || {
-            let c = Arc::new(WallClock(std::sync::atomic::AtomicU64::new(ns)));
+            let c = Arc::new(WallClock(std::sync::atomic::AtomicI64::new(ns)));
             install(c.clone());
             f(&c)
         })
@@ -186,7 +187,7 @@ impl WallClock {
         .unwrap()
     }
 
-    pub(crate) fn set(&self, ns: u64) {
+    pub(crate) fn set(&self, ns: i64) {
         self.0.store(ns, std::sync::atomic::Ordering::SeqCst);
     }
 }
@@ -197,8 +198,13 @@ impl Hooks for WallClock {
         Instant::now()
     }
     fn system_time(&self) -> SystemTime {
-        SystemTime::UNIX_EPOCH
-            + Duration::from_nanos(self.0.load(std::sync::atomic::Ordering::SeqCst))
+        let ns = self.0.load(std::sync::atomic::Ordering::SeqCst);
+        let d = Duration::from_nanos(ns.unsigned_abs());
+        if ns >= 0 {
+            SystemTime::UNIX_EPOCH + d
+        } else {
+            SystemTime::UNIX_EPOCH - d
+        }
     }
     fn sleep(&self, _: Duration) {
         unreachable!("the wall-clock fake does not sleep")

@@ -2499,22 +2499,6 @@ impl Server {
     }
 }
 
-/// First request id of a server incarnation.
-///
-/// Request ids match a node's own log entries (`Command::req_id`, with
-/// `proposer`) and read-index rounds back to the waiting client. Entries
-/// a node proposed or forwarded before a crash can be applied after its
-/// restart, and read-index answers addressed to the old process can still
-/// arrive; if ids restarted at 1, such a leftover would answer whichever
-/// new request reused its id. For a timestamp request that answer is a
-/// timestamp issued long before: a commit timestamp below the snapshot of
-/// a transaction that already read the key, which breaks snapshot
-/// isolation (found by the 50 h transactional campaign, Dec 4 2026).
-///
-/// Wall-clock nanoseconds start each incarnation above every id the
-/// previous ones used: an incarnation issues far fewer than one id per
-/// nanosecond it runs. (A clock stepped back by more than the earlier
-/// incarnation's lifetime could still overlap.)
 /// The Raft election seed: the node id mixed with the wall clock in
 /// nanoseconds, so that it differs per node and per start.
 fn election_seed(id: NodeId) -> u64 {
@@ -2531,6 +2515,22 @@ fn tso_now_ms() -> u64 {
         .map_or(0, |d| d.as_millis() as u64)
 }
 
+/// First request id of a server incarnation.
+///
+/// Request ids match a node's own log entries (`Command::req_id`, with
+/// `proposer`) and read-index rounds back to the waiting client. Entries
+/// a node proposed or forwarded before a crash can be applied after its
+/// restart, and read-index answers addressed to the old process can still
+/// arrive; if ids restarted at 1, such a leftover would answer whichever
+/// new request reused its id. For a timestamp request that answer is a
+/// timestamp issued long before: a commit timestamp below the snapshot of
+/// a transaction that already read the key, which breaks snapshot
+/// isolation (found by the 50 h transactional campaign, Dec 4 2026).
+///
+/// Wall-clock nanoseconds start each incarnation above every id the
+/// previous ones used: an incarnation issues far fewer than one id per
+/// nanosecond it runs. (A clock stepped back by more than the earlier
+/// incarnation's lifetime could still overlap.)
 fn initial_req_id() -> u64 {
     super::rt::system_time()
         .duration_since(std::time::UNIX_EPOCH)
@@ -2655,7 +2655,7 @@ mod session_tests {
 
     #[test]
     fn each_wall_clock_reading_keeps_its_unit() {
-        super::super::rt::WallClock::run(WALL_NS, |_| {
+        super::super::rt::WallClock::run(WALL_NS as i64, |_| {
             let d = tempfile::tempdir().unwrap();
             // Incarnation and the first request id: nanoseconds.
             assert_eq!(incarnation(d.path(), false).unwrap(), WALL_NS);
@@ -2673,14 +2673,14 @@ mod session_tests {
 
     #[test]
     fn a_later_start_reads_a_later_clock_in_the_same_units() {
-        super::super::rt::WallClock::run(WALL_NS, |clock| {
+        super::super::rt::WallClock::run(WALL_NS as i64, |clock| {
             let d = tempfile::tempdir().unwrap();
             let inc = incarnation(d.path(), false).unwrap();
             let req = initial_req_id();
             let tso = tso_now_ms();
             let seed = election_seed(3);
             // Restart 1 ms later.
-            clock.set(WALL_NS + 1_000_000);
+            clock.set(WALL_NS as i64 + 1_000_000);
             // The replica keeps its incarnation; a re-created one is later
             // by exactly the elapsed nanoseconds.
             assert_eq!(incarnation(d.path(), false).unwrap(), inc);
@@ -2724,12 +2724,22 @@ mod session_tests {
     }
 
     #[test]
-    fn a_wall_clock_before_the_epoch_falls_back_as_before() {
-        super::super::rt::WallClock::run(0, |_| {
+    fn a_wall_clock_at_or_before_the_epoch_falls_back_as_before() {
+        super::super::rt::WallClock::run(0, |clock| {
+            // At the epoch: a reading of 0, raised to 1 where 0 is reserved.
             let d = tempfile::tempdir().unwrap();
             assert_eq!(incarnation(d.path(), false).unwrap(), 1);
             assert_eq!(initial_req_id(), 1);
             assert_eq!(tso_now_ms(), 0);
+            assert_eq!(election_seed(3), 3u64.wrapping_mul(0x9e37_79b9_7f4a_7c15));
+            // A second before it: the clock read fails, and each caller
+            // takes its fallback.
+            clock.set(-1_000_000_000);
+            let d2 = tempfile::tempdir().unwrap();
+            assert_eq!(incarnation(d2.path(), false).unwrap(), 1);
+            assert_eq!(initial_req_id(), 1);
+            assert_eq!(tso_now_ms(), 0);
+            assert_eq!(election_seed(3), 3u64.wrapping_mul(0x9e37_79b9_7f4a_7c15));
         });
     }
 
