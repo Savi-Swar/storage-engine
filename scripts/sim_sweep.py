@@ -48,7 +48,13 @@ def run_chunk(sim: list[str], scenario: str, lo: int, hi: int, jobs: int) -> lis
         text=True,
         check=False,
     ).stdout
-    rows = [r for r in (parse_line(x) for x in out.splitlines()) if r is not None]
+    # A line cut short has no seed to belong to; its seed then has no
+    # outcome line and is counted below.
+    rows = [
+        r
+        for r in (parse_line(x) for x in out.splitlines())
+        if r is not None and isinstance(r.get("seed"), int)
+    ]
     seen = {r["seed"] for r in rows}
     # A sim that died mid-chunk leaves seeds with no line; count them as failed.
     for s in range(lo, hi):

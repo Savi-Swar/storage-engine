@@ -13,8 +13,8 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import sim_sweep
 
-# Fails seeds that are 3 mod 7, digest "d<seed>"; skips seed 50 in range mode
-# (as if the sim died before printing it).
+# Fails seeds that are 3 mod 7, digest "d<seed>". In range mode it skips
+# seed 50 and cuts seed 60's line short, as if the sim died while printing.
 FAKE = """#!{python} -I
 import json, sys
 a = sys.argv[1:]
@@ -27,7 +27,9 @@ else:
     lo, hi = map(int, a[a.index("--seeds") + 1].split(".."))
     print("noise that is not json")
     for s in range(lo, hi):
-        if s != 50:
+        if s == 60:
+            print('{{"seed": 60, "ok": tr')  # cut short, as by a dying process
+        elif s != 50:
             print(json.dumps(row(s)))
 """
 
@@ -78,6 +80,14 @@ class SimSweep(unittest.TestCase):
         self.assertEqual(len(missing), 1)
         self.assertFalse(missing[0]["ok"])
         self.assertEqual(missing[0]["failure"], "no outcome line from sim")
+
+    def test_a_cut_short_outcome_line_counts_once_as_failed(self):
+        rows = sim_sweep.run_chunk([self.sim], "cluster", 58, 62, 1)
+        self.assertEqual(sorted(r["seed"] for r in rows), [58, 59, 60, 61])
+        bad = [r for r in rows if r["seed"] == 60]
+        self.assertFalse(bad[0]["ok"])
+        _lines, s = sim_sweep.report("cluster", 58, 62, 1.0, "max seeds", rows, "c", {})
+        self.assertEqual(s["failed_seeds"], [59, 60])
 
     def test_report_names_each_failing_seed_with_digest_and_replay(self):
         rows = [
