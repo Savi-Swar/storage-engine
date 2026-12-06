@@ -245,27 +245,43 @@ pub(crate) struct DbInner {
     /// Compactions in flight (files and output ranges), so concurrent
     /// picks stay disjoint.
     pub(crate) compacting: Mutex<Vec<crate::compaction::Running>>,
-    /// Test-only pauses (empty outside tests); see `race_tests`.
+    /// Test-only hooks (empty outside tests); see `race_tests`.
     #[cfg_attr(not(test), allow(dead_code))]
-    pauses: RacePauses,
+    race: RaceHooks,
 }
 
-/// Pauses that hold a race window open, so that the tests in `race_tests`
-/// can show a wakeup is never lost. Zero-sized and unused outside tests.
-#[derive(Default, Clone, Copy)]
-pub(crate) struct RacePauses {
-    /// `flush()`, after rotating and before taking `bg`.
+#[cfg(test)]
+type RaceHook = Arc<dyn Fn() + Send + Sync>;
+
+/// Hooks at the edges of the race windows, so that the tests in
+/// `race_tests` can put the other side inside a window and show that no
+/// wakeup is lost. Empty, and never called, outside tests.
+#[derive(Default, Clone)]
+pub(crate) struct RaceHooks {
+    /// `flush()`, between checking `imm` (under `bg`) and waiting on
+    /// `done_cv`.
     #[cfg(test)]
-    waiter_before_lock: Duration,
-    /// `flush()`, between checking `imm` and waiting on `done_cv`.
+    waiter_window: Option<RaceHook>,
+    /// The flush thread, after picking a memtable and before flushing it.
     #[cfg(test)]
-    waiter_window: Duration,
-    /// The flush thread, after taking a memtable and before flushing it.
+    flusher_working: Option<RaceHook>,
+    /// The flush thread, after notifying that a memtable is flushed.
     #[cfg(test)]
-    flusher_working: Duration,
-    /// The flush thread, between checking `imm` and waiting on `bg_cv`.
+    flusher_notified: Option<RaceHook>,
+    /// The flush thread, between checking `imm` (under `bg`) and waiting
+    /// on `bg_cv`.
     #[cfg(test)]
-    flusher_window: Duration,
+    flusher_window: Option<RaceHook>,
+    /// `rotate()`, after notifying the flush thread.
+    #[cfg(test)]
+    rotated: Option<RaceHook>,
+}
+
+#[cfg(test)]
+fn race_hook(h: &Option<RaceHook>) {
+    if let Some(f) = h {
+        f()
+    }
 }
 
 pub struct Db {
@@ -275,10 +291,10 @@ pub struct Db {
 
 impl Db {
     pub fn open(path: impl AsRef<Path>, opts: Options) -> Result<Db> {
-        Self::open_with(path, opts, RacePauses::default())
+        Self::open_with(path, opts, RaceHooks::default())
     }
 
-    fn open_with(path: impl AsRef<Path>, opts: Options, pauses: RacePauses) -> Result<Db> {
+    fn open_with(path: impl AsRef<Path>, opts: Options, race: RaceHooks) -> Result<Db> {
         let dir = path.as_ref().to_path_buf();
         fs::create_dir_all(&dir)?;
         let lock = fs::OpenOptions::new()
@@ -372,7 +388,7 @@ impl Db {
             txn_lock: Mutex::new(()),
             bounds: RwLock::new(versions_bounds),
             compacting: Mutex::new(Vec::new()),
-            pauses,
+            race,
         });
         let flush_thread = {
             let inner = inner.clone();
@@ -691,8 +707,6 @@ impl Db {
                 self.inner.rotate(&mut w)?;
             }
         }
-        #[cfg(test)]
-        std::thread::sleep(self.inner.pauses.waiter_before_lock);
         self.wait_flushed()
     }
 
@@ -701,7 +715,7 @@ impl Db {
         while !self.inner.mem.read().imm.is_empty() {
             self.inner.check_bg_error(&bg)?;
             #[cfg(test)]
-            std::thread::sleep(self.inner.pauses.waiter_window);
+            race_hook(&self.inner.race.waiter_window);
             self.inner.done_cv.wait(&mut bg);
         }
         Ok(())
@@ -994,8 +1008,12 @@ impl DbInner {
         // `bg` and then waits; without the lock, this notification could
         // land between its check and its wait and be lost, leaving the
         // memtable unflushed and `flush()` waiting for good.
-        let _bg = self.bg.lock();
-        self.bg_cv.notify_all();
+        {
+            let _bg = self.bg.lock();
+            self.bg_cv.notify_all();
+        }
+        #[cfg(test)]
+        race_hook(&self.race.rotated);
         Ok(())
     }
 
@@ -1198,13 +1216,13 @@ impl DbInner {
                         break None;
                     }
                     #[cfg(test)]
-                    std::thread::sleep(self.pauses.flusher_window);
+                    race_hook(&self.race.flusher_window);
                     self.bg_cv.wait(&mut bg);
                 }
             };
             let Some(imm) = imm else { return };
             #[cfg(test)]
-            std::thread::sleep(self.pauses.flusher_working);
+            race_hook(&self.race.flusher_working);
             if let Err(e) = self.flush_memtable(&imm) {
                 self.set_bg_error(&e);
                 self.done_cv.notify_all();
@@ -1217,10 +1235,13 @@ impl DbInner {
             // Under `bg`, for the same reason as in `rotate`: `flush()`,
             // `checkpoint()` and `split()` check `imm` while holding
             // `bg` and then wait on `done_cv`.
-            let _bg = self.bg.lock();
-            self.done_cv.notify_all();
-            self.bg_cv.notify_all(); // compaction may now be needed
-            drop(_bg);
+            {
+                let _bg = self.bg.lock();
+                self.done_cv.notify_all();
+                self.bg_cv.notify_all(); // compaction may now be needed
+            }
+            #[cfg(test)]
+            race_hook(&self.race.flusher_notified);
         }
     }
 
@@ -1271,6 +1292,12 @@ impl DbInner {
             let r = self.compact_once();
             self.bg.lock().compactions_running -= 1;
             // Another thread may have been waiting for this one's files.
+            // These notify outside `bg`, unlike rotate() and the flush
+            // thread, and a lost one does no lasting harm: compact_all()
+            // waits on `compactions_running`, which changed under `bg`
+            // just above; a compaction thread that misses this wakeup is
+            // woken by the next flush or rotation; and a stalled writer's
+            // wait is timed (10 ms).
             self.bg_cv.notify_all();
             self.done_cv.notify_all();
             if let Err(e) = r {
@@ -1412,54 +1439,135 @@ mod race_tests {
     //! A notification sent without the lock its waiter checks under is
     //! lost if it lands between the waiter's check and its wait. A macOS CI
     //! run hung for 45 minutes in `flush()` that way (Dec 6, run
-    //! 47632643868; docs/flakes.md). These tests hold each window open with
-    //! `RacePauses` and fail (time out) without the fix.
+    //! 47632643868; docs/flakes.md). Each test uses `RaceHooks` to hold one
+    //! side inside the other's window, and checks that it got there: the
+    //! notifier is held until the waiter has checked, so without the fix
+    //! the notification always lands in the window and the waiter hangs.
     use super::*;
+    use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::mpsc;
+    use std::sync::Mutex as StdMutex;
 
-    fn ms(n: u64) -> Duration {
-        Duration::from_millis(n)
+    /// How long a side inside a window waits for the other side's
+    /// notification. With the fix the notifier blocks on `bg` meanwhile,
+    /// so this always runs out; without it, the notification arrives.
+    const WINDOW: Duration = Duration::from_millis(300);
+
+    /// A one-shot signal between the two sides.
+    #[derive(Clone)]
+    struct Signal(
+        Arc<StdMutex<Option<mpsc::Sender<()>>>>,
+        Arc<StdMutex<mpsc::Receiver<()>>>,
+    );
+
+    impl Signal {
+        fn new() -> Signal {
+            let (tx, rx) = mpsc::channel();
+            Signal(
+                Arc::new(StdMutex::new(Some(tx))),
+                Arc::new(StdMutex::new(rx)),
+            )
+        }
+        /// Send once; later calls do nothing.
+        fn send(&self) {
+            if let Some(tx) = self.0.lock().unwrap().take() {
+                let _ = tx.send(());
+            }
+        }
+        /// Whether the signal came within `d`.
+        fn wait(&self, d: Duration) -> bool {
+            self.1.lock().unwrap().recv_timeout(d).is_ok()
+        }
     }
 
-    /// Whether `flush()` of one small write returns within 5 s.
-    fn flush_returns(pauses: RacePauses) -> bool {
-        let dir = tempfile::tempdir().unwrap();
-        let db = Arc::new(Db::open_with(dir.path(), Options::default(), pauses).unwrap());
-        db.put(b"k", b"v").unwrap();
+    fn hook(f: impl Fn() + Send + Sync + 'static) -> Option<RaceHook> {
+        Some(Arc::new(f))
+    }
+
+    /// Run `f(db)` on a thread of its own; whether it returned within 5 s.
+    fn returns(db: &Arc<Db>, f: impl FnOnce(&Db) -> Result<()> + Send + 'static) -> bool {
         let (tx, rx) = mpsc::channel();
         let d = db.clone();
         std::thread::spawn(move || {
-            let _ = tx.send(d.flush());
+            let _ = tx.send(f(&d));
         });
-        let ok = matches!(rx.recv_timeout(Duration::from_secs(5)), Ok(Ok(())));
-        if !ok {
-            // Threads are stuck holding the engine: do not wait on them.
-            std::mem::forget(db);
-            std::mem::forget(dir);
-        }
-        ok
+        matches!(rx.recv_timeout(Duration::from_secs(5)), Ok(Ok(())))
     }
 
     #[test]
     fn a_flush_finishing_inside_the_waiters_window_still_wakes_it() {
-        // The flush thread takes the memtable first (the waiter starts
-        // 10 ms late), and finishes about 30 ms in, while `flush()` sits
-        // between its check (at 10 ms) and its wait (at 110 ms).
-        assert!(flush_returns(RacePauses {
-            waiter_before_lock: ms(10),
-            flusher_working: ms(30),
-            waiter_window: ms(100),
+        // The flush thread may not flush until `flush()` has checked
+        // `imm` and is inside its window; `flush()` then waits there for
+        // the flush thread's notification before it waits on `done_cv`.
+        let checked = Signal::new();
+        let notified = Signal::new();
+        let held = Arc::new(AtomicBool::new(false));
+        let race = RaceHooks {
+            flusher_working: hook({
+                let (checked, held) = (checked.clone(), held.clone());
+                move || held.store(checked.wait(Duration::from_secs(5)), Ordering::SeqCst)
+            }),
+            waiter_window: hook({
+                let (checked, notified) = (checked.clone(), notified.clone());
+                move || {
+                    checked.send();
+                    notified.wait(WINDOW);
+                }
+            }),
+            flusher_notified: hook({
+                let notified = notified.clone();
+                move || notified.send()
+            }),
             ..Default::default()
-        }));
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let db = Arc::new(Db::open_with(dir.path(), Options::default(), race).unwrap());
+        db.put(b"k", b"v").unwrap();
+        let ok = returns(&db, |d| d.flush());
+        assert!(
+            held.load(Ordering::SeqCst),
+            "the flush thread finished before flush() checked imm: the window was missed"
+        );
+        if !ok {
+            // Threads are stuck holding the engine: do not wait on them.
+            std::mem::forget(db);
+            std::mem::forget(dir);
+            panic!("flush() never returned: its wakeup was lost");
+        }
     }
 
     #[test]
     fn a_rotation_inside_the_flush_threads_window_still_wakes_it() {
-        // The flush thread starts idle: it finds nothing to flush and then
-        // pauses 200 ms before waiting. `flush()` rotates in that pause.
-        assert!(flush_returns(RacePauses {
-            flusher_window: ms(200),
+        // The flush thread starts idle. Once it has checked `imm` and is
+        // inside its window, `flush()` rotates; the flush thread waits
+        // there for the rotation's notification before waiting on `bg_cv`.
+        let checked = Signal::new();
+        let rotated = Signal::new();
+        let race = RaceHooks {
+            flusher_window: hook({
+                let (checked, rotated) = (checked.clone(), rotated.clone());
+                move || {
+                    checked.send();
+                    rotated.wait(WINDOW);
+                }
+            }),
+            rotated: hook({
+                let rotated = rotated.clone();
+                move || rotated.send()
+            }),
             ..Default::default()
-        }));
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let db = Arc::new(Db::open_with(dir.path(), Options::default(), race).unwrap());
+        assert!(
+            checked.wait(Duration::from_secs(5)),
+            "the flush thread never reached its window"
+        );
+        db.put(b"k", b"v").unwrap();
+        if !returns(&db, |d| d.flush()) {
+            std::mem::forget(db);
+            std::mem::forget(dir);
+            panic!("flush() never returned: the flush thread missed the rotation");
+        }
     }
 }
