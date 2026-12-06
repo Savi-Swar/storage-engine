@@ -14,6 +14,8 @@ name: repro-flaky
 #   trace-restart       tests/cluster.rs the_trace_records_timestamps_replies_and_reads_across_a_restart
 #                       (failed once: CI run 47598872054, node 2 had not applied
 #                       the commit's timestamp entry before it was stopped)
+#   cluster-all         the whole cluster binary, all tests at once (where
+#                       trace-restart failed)
 #   joiner              tests/rebalance.rs a_joiner_catches_up_from_a_leader_it_was_not_told_about
 #                       (failed once: CI run 47558135505, commit 48681d0)
 # Four jobs of ITERS runs each. A failing run's output is uploaded; the
@@ -53,6 +55,7 @@ jobs:
             joiner-*) t=rebalance f=a_joiner_catches_up_from_a_leader_it_was_not_told_about ;;
             txn-all-*) t=txn f="" ;;
             trace-restart-*) t=cluster f=the_trace_records_timestamps_replies_and_reads_across_a_restart ;;
+            cluster-all-*) t=cluster f="" ;;
             *) echo "unknown case: $GITHUB_REF_NAME"; exit 1 ;;
           esac
           { echo "TARGET=$t"; echo "FILTER=$f"; } >> "$GITHUB_ENV"
