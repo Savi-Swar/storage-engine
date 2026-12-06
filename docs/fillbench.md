@@ -8,9 +8,11 @@ amplification within 20% of RocksDB's on the same machine.
 `ycsb --workload fillseq` and `ycsb --workload fillrandom`
 (`src/bin/ycsb.rs`) load every record once into a fresh database, from
 8 writer threads. Then they flush and wait until compaction is idle, and
-measure. Last, they read everything back: a full scan must count every
-record, and 1,000 point reads spread over the ids must each return a value
-of the right length. A run that loses a record fails.
+measure. Last, they read everything back. A full scan must count every
+record. Then 1,000 point reads spread over the ids must each return the
+value written: every value carries its record id and a CRC-32 of the rest of
+the value, so a value that is stale, belongs to another record or is
+corrupt fails the run, not only a missing one.
 
 - **fillseq:** keys are `user` followed by the record id as 16 hex digits.
   Threads take ids from one shared counter, so keys reach the engine in
@@ -19,8 +21,9 @@ of the right length. A run that loses a record fails.
   of the id, so they arrive in random order. Each id is written once.
   Unlike `db_bench`'s fillrandom, which draws keys with replacement, nothing
   is overwritten, so all the data written is live.
-- **Values:** random bytes, so neither engine can compress them, and
-  compression is off in both. Keys are 20 bytes.
+- **Values:** random bytes, except the first 12, which hold the id and the
+  checksum. Neither engine can compress them, and compression is off in
+  both. Keys are 20 bytes.
 
 `scripts/fillbench.sh` runs the matrix as timed steps under the bench
 protocol (`~/Projects/BENCH-PROTOCOL.md`):
@@ -58,7 +61,12 @@ Neither engine fsyncs, so both are durable across a process crash only.
 - **Write amplification:** bytes the engine wrote (WAL, flushes and
   compaction outputs) up to the end of the settle, divided by user bytes
   (records × (20 + value size)). It comes from the engine's own counters
-  and RocksDB's statistics, and it is the headline figure.
+  and RocksDB's statistics, and it is the figure the README quotes.
+  - It includes the settle: the last flush, and every compaction until
+    the tree is idle. So each engine pays its full compaction debt for
+    the data it was given.
+  - `load.write_amplification` stops at the end of the load phase and is
+    reported beside it.
   - Beside it, `process_write_amplification` comes from the operating
     system's count of this process's disk writes (macOS
     `proc_pid_rusage`, Linux `/proc/self/io`), taken after a `sync()`.
@@ -67,8 +75,19 @@ Neither engine fsyncs, so both are durable across a process crash only.
     processes add to it. It is a sanity bound, not a result.
 - **Space amplification:** bytes in the database directory after the
   settle, divided by user bytes.
-- **Gaps:** a throughput gap is called only when the two engines' ranges
-  over their 3 runs do not overlap.
+- **Gaps:** a throughput gap is called only when both engines have at
+  least 3 runs, the same number each, and their ranges do not overlap.
+  Otherwise the cell says "not called".
+- **Flags:** `scripts/fillbench_summary.py` flags a run, and keeps it,
+  when any of these apply:
+  - its step missed the quiet gate;
+  - it ran without the HARD lock;
+  - it failed;
+  - swap grew more than 1 GB;
+  - it has no slot record.
+
+  It also flags duplicate runs, slot records with no run, and a mix of
+  commits.
 
 ## Limits
 
@@ -76,6 +95,11 @@ Neither engine fsyncs, so both are durable across a process crash only.
   writes/s measures the engine and the page cache more than the device.
 - Results from one machine are relative, not absolute.
 - One thread count (8) and two value sizes.
+- The load's wall time includes the client building each value (random
+  bytes and a CRC-32 of them), the same work for both engines.
 - `fillrandom` never overwrites, so it has no garbage for compaction to
   drop, and space amplification shows only table overhead and levels
   waiting to merge.
+- If `scripts/fillbench.sh` is killed with SIGKILL, it leaves its HARD lock
+  line behind, and nothing expires it. It removes the line on any other
+  exit.

@@ -52,16 +52,43 @@ class FillbenchSummary(unittest.TestCase):
         self.assertEqual(c["throughput"], "rocksdb faster")
 
     def test_overlapping_ranges_are_within_noise(self):
-        rows = [row("lsm", w, seed=i) for i, w in enumerate([100, 300])]
-        rows += [row("rocksdb", w, seed=i) for i, w in enumerate([250, 400])]
+        rows = [row("lsm", w, seed=i) for i, w in enumerate([100, 200, 300])]
+        rows += [row("rocksdb", w, seed=i) for i, w in enumerate([250, 300, 400])]
+        self.assertEqual(
+            fs.summarise(rows, [])["cells"][0]["throughput"],
+            "within noise (ranges overlap)",
+        )
+
+    def test_touching_ranges_count_as_overlap(self):
+        rows = [row("lsm", w, seed=i) for i, w in enumerate([100, 200, 300])]
+        rows += [row("rocksdb", w, seed=i) for i, w in enumerate([300, 350, 400])]
         self.assertEqual(
             fs.summarise(rows, [])["cells"][0]["throughput"],
             "within noise (ranges overlap)",
         )
 
     def test_lsm_faster_when_its_minimum_beats_rocksdbs_maximum(self):
-        rows = [row("lsm", 500), row("rocksdb", 400)]
+        rows = [row("lsm", w, seed=i) for i, w in enumerate([500, 510, 520])]
+        rows += [row("rocksdb", w, seed=i) for i, w in enumerate([400, 410, 420])]
         self.assertEqual(fs.summarise(rows, [])["cells"][0]["throughput"], "lsm faster")
+
+    def test_no_verdict_from_too_few_or_unequal_runs(self):
+        one_each = [row("lsm", 500), row("rocksdb", 400)]
+        c = fs.summarise(one_each, [])["cells"][0]
+        self.assertTrue(
+            c["throughput"].startswith("not called: 1 lsm and 1 rocksdb runs"),
+            c["throughput"],
+        )
+        self.assertAlmostEqual(c["lsm_over_rocksdb"]["writes_per_sec"], 500 / 400)
+        unequal = [row("lsm", w, seed=i) for i, w in enumerate([500, 510, 520])]
+        unequal += [
+            row("rocksdb", w, seed=i) for i, w in enumerate([400, 410, 420, 430])
+        ]
+        c = fs.summarise(unequal, [])["cells"][0]
+        self.assertTrue(
+            c["throughput"].startswith("not called: 3 lsm and 4 rocksdb runs"),
+            c["throughput"],
+        )
 
     def test_cells_split_by_workload_and_value_size(self):
         rows = [row("lsm", 1, wl="fillseq"), row("lsm", 2, vs=1000), row("lsm", 3)]
@@ -94,6 +121,32 @@ class FillbenchSummary(unittest.TestCase):
         self.assertIn("start load 3.4", why["fillrandom-100-lsm-r2"])
         self.assertEqual(why["fillrandom-100-lsm-r3"], "bg_work")
         self.assertEqual(why["fillrandom-100-lsm-r4"], "no slot record")
+
+    def test_duplicates_orphans_failures_swap_and_commit_mix_are_flagged(self):
+        a = row("lsm", 1, seed=1)
+        b = dict(row("lsm", 2, seed=1), commit="def")
+        c = row("lsm", 3, seed=2)
+        slots = [
+            slot("fillrandom-100-lsm-r1"),
+            dict(
+                slot("fillrandom-100-lsm-r2"),
+                exit_code=3,
+                swap_growth_ok=False,
+                swap_growth_mb=2048,
+            ),
+            dict(slot("fillseq-1000-rocksdb-r1"), exit_code=101),
+        ]
+        s = fs.summarise([a, b, c], slots)
+        why = [(f["step"], f["why"]) for f in s["flagged_runs"]]
+        self.assertIn(
+            ("fillrandom-100-lsm-r1", "duplicate: 2 runs with this name"), why
+        )
+        self.assertIn(
+            ("fillseq-1000-rocksdb-r1", "slot record with no run (exit code 101)"), why
+        )
+        self.assertIn(("fillrandom-100-lsm-r2", "exit code 3"), why)
+        self.assertIn(("fillrandom-100-lsm-r2", "swap grew 2048 MB"), why)
+        self.assertEqual(s["flags"], ["runs from 2 commits: abc, def"])
 
     def test_a_missing_os_counter_leaves_that_metric_out(self):
         rows = [row("lsm", 1, pwa=None), row("rocksdb", 1)]

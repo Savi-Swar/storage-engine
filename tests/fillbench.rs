@@ -50,7 +50,11 @@ fn check(r: &serde_json::Value, workload: &str) {
     let sa = r["space_amplification"].as_f64().unwrap();
     assert!(sa > 0.9 && sa < 3.0, "space amplification {sa}");
     let at_load_end = r["load"]["write_amplification"].as_f64().unwrap();
-    assert!(wa >= at_load_end);
+    // The settle flushes the last memtable, so it adds bytes.
+    assert!(
+        wa > at_load_end,
+        "{wa} after the settle vs {at_load_end} at load end"
+    );
     if cfg!(any(target_os = "macos", target_os = "linux")) {
         // The OS saw at least the tables that are still on disk.
         let p = r["process_disk_bytes_written"].as_u64().unwrap();

@@ -584,6 +584,25 @@ fn random_value(rng: &mut impl RngCore, buf: &mut [u8]) {
     rng.fill_bytes(buf);
 }
 
+/// A loaded value: random bytes, then (when it is 12 bytes or more) the
+/// record id in bytes 0..8 and a CRC-32 of bytes 12.. in bytes 8..12, so a
+/// read can tell a value that is wrong from one that is only the right size.
+fn load_value(rng: &mut impl RngCore, id: u64, buf: &mut [u8]) {
+    rng.fill_bytes(buf);
+    if buf.len() >= 12 {
+        buf[..8].copy_from_slice(&id.to_le_bytes());
+        let crc = crc32fast::hash(&buf[12..]);
+        buf[8..12].copy_from_slice(&crc.to_le_bytes());
+    }
+}
+
+/// Whether `v` is the value `load_value` wrote for `id`.
+fn value_matches(id: u64, v: &[u8]) -> bool {
+    v.len() >= 12
+        && v[..8] == id.to_le_bytes()
+        && v[8..12] == crc32fast::hash(&v[12..]).to_le_bytes()
+}
+
 /// Load phase: `records` inserts split evenly across threads, hashed keys.
 /// With `seq`, threads instead take ids from one shared counter and write
 /// sequential keys, so the keys reach the engine in ascending order (out of
@@ -606,7 +625,7 @@ fn load(store: &dyn Store, args: &Args, seq: bool) -> (Duration, Hists) {
                             if id >= args.records {
                                 break;
                             }
-                            random_value(&mut rng, &mut val);
+                            load_value(&mut rng, id, &mut val);
                             let k = make_seq_key(id);
                             let t = Instant::now();
                             store.put(&k, &val);
@@ -621,7 +640,7 @@ fn load(store: &dyn Store, args: &Args, seq: bool) -> (Duration, Hists) {
                         start + per
                     };
                     for id in start..end {
-                        random_value(&mut rng, &mut val);
+                        load_value(&mut rng, id, &mut val);
                         let k = make_key(id);
                         let t = Instant::now();
                         store.put(&k, &val);
@@ -757,10 +776,37 @@ fn machine() -> Value {
     })
 }
 
+/// Every record must read back: a full scan counts them, and a sample of
+/// point reads checks each value's id and checksum (`load_value`). Returns
+/// the rows counted and the point reads made.
+fn read_back(
+    store: &dyn Store,
+    records: u64,
+    value_size: usize,
+    seq: bool,
+) -> Result<(u64, u64), String> {
+    let rows = store.scan(b"", records as usize + 1) as u64;
+    if rows != records {
+        return Err(format!("scan found {rows} rows, not {records}"));
+    }
+    let samples = records.min(1000);
+    for i in 0..samples {
+        let id = i * records / samples;
+        let k = if seq { make_seq_key(id) } else { make_key(id) };
+        match store.get(&k) {
+            Some(v) if v.len() == value_size && value_matches(id, &v) => {}
+            Some(_) => return Err(format!("record {id} read back a wrong value")),
+            None => return Err(format!("record {id} is missing")),
+        }
+    }
+    Ok((rows, samples))
+}
+
 /// One `fillseq` or `fillrandom` run: load every record once into a fresh
 /// database, flush and wait for compaction, measure, then read it all back.
 fn one_fill(args: &Args, wl: &str, run_index: usize) {
     let seq = wl == "fillseq";
+    assert!(args.value_size >= 12, "{wl} needs --value-size 12 or more");
     let path = args.dir.join(format!("{}-{}", args.engine, wl));
     let _ = std::fs::remove_dir_all(&path);
     std::fs::create_dir_all(&path).unwrap();
@@ -785,21 +831,10 @@ fn one_fill(args: &Args, wl: &str, run_index: usize) {
     let proc1 = process_disk_written();
     let dev1 = device_disk_written();
 
-    // Every record must read back: a full scan counts them, and a sample of
-    // point reads checks keys and value lengths.
-    let rows = store.scan(b"", args.records as usize + 1) as u64;
-    assert_eq!(rows, args.records, "{wl}: scan found {rows} rows");
-    let samples = args.records.min(1000);
-    for i in 0..samples {
-        let id = i * args.records / samples;
-        let k = if seq { make_seq_key(id) } else { make_key(id) };
-        let v = store.get(&k);
-        assert_eq!(
-            v.map(|v| v.len()),
-            Some(args.value_size),
-            "{wl}: record {id} did not read back"
-        );
-    }
+    let (rows, samples) = match read_back(store.as_ref(), args.records, args.value_size, seq) {
+        Ok(v) => v,
+        Err(e) => panic!("{wl}: {e}"),
+    };
 
     let delta = |a: Option<u64>, b: Option<u64>| Some(b?.saturating_sub(a?));
     let amp = |w: Option<u64>| w.map(|w| w as f64 / user_bytes as f64);
@@ -1024,6 +1059,111 @@ mod tests {
             );
         }
         assert_eq!(&make_seq_key(0x1f), b"user000000000000001f");
+    }
+
+    /// An in-memory store whose reads can be made to go wrong.
+    #[derive(Default)]
+    struct Fake {
+        map: parking_lot::Mutex<std::collections::BTreeMap<Vec<u8>, Vec<u8>>>,
+    }
+
+    impl Store for Fake {
+        fn put(&self, k: &[u8], v: &[u8]) {
+            self.map.lock().insert(k.to_vec(), v.to_vec());
+        }
+        fn get(&self, k: &[u8]) -> Option<Vec<u8>> {
+            self.map.lock().get(k).cloned()
+        }
+        fn scan(&self, start: &[u8], n: usize) -> usize {
+            self.map.lock().range(start.to_vec()..).take(n).count()
+        }
+        fn settle(&self) {}
+        fn bytes_written(&self) -> Option<u64> {
+            None
+        }
+        fn extra(&self) -> Value {
+            Value::Null
+        }
+    }
+
+    fn filled(records: u64, seq: bool) -> Fake {
+        let f = Fake::default();
+        let mut rng = StdRng::seed_from_u64(3);
+        let mut v = vec![0u8; 40];
+        for id in 0..records {
+            load_value(&mut rng, id, &mut v);
+            let k = if seq { make_seq_key(id) } else { make_key(id) };
+            f.put(&k, &v);
+        }
+        f
+    }
+
+    #[test]
+    fn read_back_passes_an_intact_store_and_fails_a_wrong_one() {
+        for seq in [false, true] {
+            let key = |id| if seq { make_seq_key(id) } else { make_key(id) };
+            assert_eq!(
+                read_back(&filled(2000, seq), 2000, 40, seq),
+                Ok((2000, 1000))
+            );
+
+            let lost = filled(2000, seq);
+            lost.map.lock().remove(&key(1998).to_vec());
+            assert!(read_back(&lost, 2000, 40, seq)
+                .unwrap_err()
+                .contains("scan found 1999"));
+
+            let extra = filled(2000, seq);
+            extra.put(b"user~", &[0u8; 40]);
+            assert!(read_back(&extra, 2000, 40, seq)
+                .unwrap_err()
+                .contains("scan found 2001"));
+
+            // Record 2's value swapped for record 4's (both are sampled):
+            // the count is right and the length is right.
+            let swapped = filled(2000, seq);
+            let four = swapped.get(&key(4)).unwrap();
+            swapped.put(&key(2), &four);
+            assert!(read_back(&swapped, 2000, 40, seq)
+                .unwrap_err()
+                .contains("record 2 read back a wrong value"));
+
+            let flipped = filled(2000, seq);
+            let mut v = flipped.get(&key(6)).unwrap();
+            v[30] ^= 0x40;
+            flipped.put(&key(6), &v);
+            assert!(read_back(&flipped, 2000, 40, seq)
+                .unwrap_err()
+                .contains("record 6 read back a wrong value"));
+
+            // A missing sampled key, with an extra row keeping the count.
+            let moved = filled(2000, seq);
+            let v = moved.map.lock().remove(&key(8).to_vec()).unwrap();
+            moved.put(b"user~", &v);
+            assert!(read_back(&moved, 2000, 40, seq)
+                .unwrap_err()
+                .contains("record 8 is missing"));
+
+            assert!(read_back(&filled(2000, seq), 2000, 41, seq)
+                .unwrap_err()
+                .contains("record 0 read back a wrong value"));
+        }
+    }
+
+    #[test]
+    fn a_loaded_value_is_recognised_and_a_changed_one_is_not() {
+        let mut rng = StdRng::seed_from_u64(1);
+        let mut v = vec![0u8; 100];
+        load_value(&mut rng, 42, &mut v);
+        assert!(value_matches(42, &v));
+        assert!(!value_matches(43, &v));
+        let mut w = v.clone();
+        w[50] ^= 1;
+        assert!(!value_matches(42, &w));
+        let mut other = vec![0u8; 100];
+        load_value(&mut rng, 42, &mut other);
+        assert_ne!(v, other, "values are random beyond the header");
+        assert!(value_matches(42, &other));
     }
 
     #[test]

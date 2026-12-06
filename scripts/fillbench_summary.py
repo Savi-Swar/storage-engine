@@ -6,9 +6,11 @@ and engine it reports the runs' median, min and max of writes/s, write
 amplification (engine counters; the OS's per-process count beside it) and
 space amplification, and this engine against RocksDB as a ratio of medians.
 
-A throughput gap is called only when the two engines' min-max ranges do not
-overlap. Runs whose step did not meet the quiet gate, or ran while the lock
-was not HARD, are counted and named, not dropped.
+A throughput gap is called only when both engines have at least MIN_RUNS runs,
+the same number each, and their min-max ranges do not overlap. Runs are
+flagged, never dropped, when their step missed the quiet gate, ran without
+our HARD lock (bg_work), failed, grew swap past the limit, or has no slot
+record; so are duplicate runs, slot records with no run, and a mix of commits.
 
 usage: python3 -I scripts/fillbench_summary.py <dir>
 """
@@ -20,6 +22,9 @@ import json
 import os
 import statistics
 import sys
+from collections import Counter
+
+MIN_RUNS = 3
 
 METRICS = {
     "writes_per_sec": lambda r: r["load"]["writes_per_sec"],
@@ -48,20 +53,43 @@ def summarise(rows: list[dict], slots: list[dict]) -> dict:
     for r in rows:
         key = (r["workload"], r["value_size"])
         cells.setdefault(key, {}).setdefault(r["engine"], []).append(r)
-    out = {"cells": [], "runs": len(rows), "flagged_runs": []}
+    out = {"cells": [], "runs": len(rows), "flagged_runs": [], "flags": []}
+    flag = out["flagged_runs"].append
     commits = sorted({r.get("commit") or "unknown" for r in rows})
     out["commits"] = commits
+    if len(commits) > 1:
+        out["flags"].append(f"runs from {len(commits)} commits: {', '.join(commits)}")
+    names = Counter(step_name(r) for r in rows)
+    for name, n in sorted(names.items()):
+        if n > 1:
+            flag({"step": name, "why": f"duplicate: {n} runs with this name"})
+    for name in sorted(set(by_step) - set(names)):
+        flag(
+            {
+                "step": name,
+                "why": f"slot record with no run (exit code {by_step[name].get('exit_code')})",
+            }
+        )
     for r in rows:
         s = by_step.get(step_name(r))
         if s is None:
-            out["flagged_runs"].append({"step": step_name(r), "why": "no slot record"})
-        elif s.get("bg_work") or not s.get("quiet_gate_met", False):
-            why = (
-                "bg_work"
-                if s.get("bg_work")
-                else f"quiet gate not met (start load {s.get('start_load1')})"
+            flag({"step": step_name(r), "why": "no slot record"})
+            continue
+        if s.get("bg_work"):
+            flag({"step": step_name(r), "why": "bg_work"})
+        if not s.get("quiet_gate_met", False):
+            flag(
+                {
+                    "step": step_name(r),
+                    "why": f"quiet gate not met (start load {s.get('start_load1')})",
+                }
             )
-            out["flagged_runs"].append({"step": step_name(r), "why": why})
+        if s.get("exit_code", 0) != 0:
+            flag({"step": step_name(r), "why": f"exit code {s['exit_code']}"})
+        if s.get("swap_growth_ok") is False:
+            flag(
+                {"step": step_name(r), "why": f"swap grew {s.get('swap_growth_mb')} MB"}
+            )
     for (wl, vs), engines in sorted(cells.items()):
         cell = {"workload": wl, "value_size": vs, "records": None, "engines": {}}
         for engine, rs in sorted(engines.items()):
@@ -81,7 +109,12 @@ def summarise(rows: list[dict], slots: list[dict]) -> dict:
             cell["lsm_over_rocksdb"] = ratios
             a, b = lsm["writes_per_sec"], rocks["writes_per_sec"]
             overlap = a["min"] <= b["max"] and b["min"] <= a["max"]
-            if overlap:
+            if lsm["runs"] < MIN_RUNS or lsm["runs"] != rocks["runs"]:
+                cell["throughput"] = (
+                    f"not called: {lsm['runs']} lsm and {rocks['runs']} rocksdb runs "
+                    f"(need {MIN_RUNS} or more each, the same number)"
+                )
+            elif overlap:
                 cell["throughput"] = "within noise (ranges overlap)"
             else:
                 cell["throughput"] = (
@@ -118,6 +151,8 @@ def main(argv: list[str]) -> int:
         print(line, c.get("throughput", ""))
     for f in s["flagged_runs"]:
         print(f"flagged: {f['step']}: {f['why']}")
+    for f in s["flags"]:
+        print(f"flagged: {f}")
     return 0
 
 
