@@ -24,7 +24,7 @@ use std::fmt;
 use std::fs::{self, File};
 use std::io::{self, BufWriter, Write};
 use std::path::{Path, PathBuf};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::UNIX_EPOCH;
 
 use super::command::{Op, ResponseBody};
 use super::txn::{KeyStatus, Outcome, Read, TxnOp, TxnReply};
@@ -61,7 +61,7 @@ impl Trace {
 
     /// Append one line, prefixed with the wall clock in milliseconds.
     pub fn line(&mut self, args: fmt::Arguments) {
-        let ms = SystemTime::now()
+        let ms = super::rt::system_time()
             .duration_since(UNIX_EPOCH)
             .map_or(0, |d| d.as_millis());
         let s = format!("{ms} {args}\n");

@@ -64,7 +64,7 @@ impl Client {
             cur: 0,
             conn: None,
             next_id: 1,
-            session_id: rand::random(),
+            session_id: super::rt::random_u64(),
             seq: 0,
             timeout: Duration::from_secs(10),
             rpc_timeout: Duration::from_secs(2),
@@ -237,10 +237,10 @@ impl Client {
         kind: RequestKind,
         session: Option<Session>,
     ) -> Result<ResponseBody, ClientError> {
-        let deadline = Instant::now() + self.timeout;
+        let deadline = super::rt::now() + self.timeout;
         let mut last = String::from("no attempt");
         let mut backoff = Duration::from_millis(10);
-        while Instant::now() < deadline {
+        while super::rt::now() < deadline {
             let req = Request {
                 id: self.next_id,
                 kind: kind.clone(),
@@ -253,17 +253,17 @@ impl Client {
                     ResponseBody::NotLeader(Some(hint)) => {
                         last = format!("redirected to {hint}");
                         self.switch_to(&hint);
-                        std::thread::sleep(Duration::from_millis(5));
+                        super::rt::sleep(Duration::from_millis(5));
                     }
                     ResponseBody::NotLeader(None) => {
                         last = format!("{} has no leader", self.current_addr());
                         self.rotate();
-                        std::thread::sleep(backoff);
+                        super::rt::sleep(backoff);
                         backoff = (backoff * 2).min(Duration::from_millis(200));
                     }
                     ResponseBody::Timeout => {
                         last = format!("{} timed out", self.current_addr());
-                        std::thread::sleep(backoff);
+                        super::rt::sleep(backoff);
                         backoff = (backoff * 2).min(Duration::from_millis(200));
                     }
                     ResponseBody::Error(e) => return Err(ClientError::Rejected(e)),
@@ -272,7 +272,7 @@ impl Client {
                 Err(e) => {
                     last = format!("{}: {e}", self.current_addr());
                     self.rotate();
-                    std::thread::sleep(backoff);
+                    super::rt::sleep(backoff);
                     backoff = (backoff * 2).min(Duration::from_millis(200));
                 }
             }
@@ -298,7 +298,7 @@ struct Settle {
 impl Settle {
     fn new(timeout: Duration, epoch: u64) -> Settle {
         Settle {
-            deadline: Instant::now() + timeout,
+            deadline: super::rt::now() + timeout,
             timeout,
             epoch,
             extensions: 0,
@@ -309,12 +309,12 @@ impl Settle {
     /// Sleep before retrying a shard that said "not now" (frozen, merging,
     /// or no answer in time), so writers do not spin on it.
     fn pause(&mut self) {
-        std::thread::sleep(self.backoff);
+        super::rt::sleep(self.backoff);
         self.backoff = (self.backoff * 2).min(Duration::from_millis(100));
     }
 
     fn check(&mut self, epoch: u64) -> Result<(), ClientError> {
-        let now = Instant::now();
+        let now = super::rt::now();
         if epoch != self.epoch && self.extensions < 8 {
             self.epoch = epoch;
             self.extensions += 1;
@@ -387,7 +387,7 @@ impl TxnStats {
 /// learn splits as they happen. One [`Client`] per shard, created lazily.
 pub struct ShardedClient {
     map: super::ShardMap,
-    clients: std::collections::HashMap<u64, Client>,
+    clients: std::collections::HashMap<u64, Client>, // rt-ok: only looked up
     /// One session across all shards: a write retried on another shard
     /// after a split or merge keeps its number, and the split copy (or the
     /// merge's session copy) lets that shard recognise it.
@@ -404,8 +404,8 @@ impl ShardedClient {
     pub fn new(map: super::ShardMap) -> ShardedClient {
         ShardedClient {
             map,
-            clients: std::collections::HashMap::new(),
-            session_id: rand::random(),
+            clients: std::collections::HashMap::new(), // rt-ok: only looked up
+            session_id: super::rt::random_u64(),
             seq: 0,
             timeout: Duration::from_secs(10),
             cluster: 0,
@@ -580,7 +580,7 @@ impl ShardedClient {
     /// committed and applied on the leader.
     pub fn split(&mut self, at: &[u8]) -> Result<u64, ClientError> {
         let new_shard = self.map.next_shard_id();
-        let deadline = Instant::now() + self.timeout;
+        let deadline = super::rt::now() + self.timeout;
         loop {
             let shard =
                 self.map.locate(at).map(|d| d.id).ok_or_else(|| {
@@ -605,7 +605,7 @@ impl ShardedClient {
                     addrs,
                 } => {
                     self.learn(s, start, end, addrs);
-                    if Instant::now() > deadline {
+                    if super::rt::now() > deadline {
                         return Err(ClientError::Unavailable("shard map did not settle".into()));
                     }
                 }
@@ -764,7 +764,7 @@ impl ShardedClient {
 
     /// A timestamp counted under `stats.tso`.
     fn timed_timestamp(&mut self) -> Result<u64, ClientError> {
-        let t0 = Instant::now();
+        let t0 = super::rt::now();
         let r = self.timestamp();
         self.stats.tso += t0.elapsed();
         self.stats.tso_calls += 1;
@@ -785,7 +785,7 @@ impl ShardedClient {
         if let Some(v) = t.writes.get(key) {
             return Ok(v.clone());
         }
-        let t0 = Instant::now();
+        let t0 = super::rt::now();
         let r = self.txn_get_remote(t, key);
         self.stats.read += t0.elapsed();
         self.stats.reads += 1;
@@ -793,7 +793,7 @@ impl ShardedClient {
     }
 
     fn txn_get_remote(&mut self, t: &Transaction, key: &[u8]) -> Result<Option<Vec<u8>>, TxnError> {
-        let deadline = Instant::now() + self.timeout;
+        let deadline = super::rt::now() + self.timeout;
         loop {
             let op = TxnOp::Get {
                 key: key.to_vec(),
@@ -802,7 +802,7 @@ impl ShardedClient {
             match self.txn_call(key, op)? {
                 TxnReply::Read(Read::Value(v)) => return Ok(v),
                 TxnReply::Read(Read::Locked(l)) => {
-                    let w0 = Instant::now();
+                    let w0 = super::rt::now();
                     self.stats.lock_waits += 1;
                     let settled = self.resolve(key, &l);
                     let settled = match settled {
@@ -813,14 +813,14 @@ impl ShardedClient {
                         }
                     };
                     if !settled {
-                        if Instant::now() > deadline {
+                        if super::rt::now() > deadline {
                             self.stats.lock_wait += w0.elapsed();
                             return Err(TxnError::Conflict(format!(
                                 "key locked by transaction {}",
                                 l.start_ts
                             )));
                         }
-                        std::thread::sleep(Duration::from_millis(5));
+                        super::rt::sleep(Duration::from_millis(5));
                     }
                     self.stats.lock_wait += w0.elapsed();
                 }
@@ -938,7 +938,7 @@ impl ShardedClient {
         let mut locked: Vec<Vec<Vec<u8>>> = Vec::new();
         for g in &groups {
             let keys: Vec<Vec<u8>> = g.iter().map(|m| m.0.clone()).collect();
-            let p0 = Instant::now();
+            let p0 = super::rt::now();
             let reply = self.prewrite_group(start_ts, &primary, ttl, g);
             self.stats.prewrite += p0.elapsed();
             self.stats.prewrite_groups += 1;
@@ -950,7 +950,7 @@ impl ShardedClient {
                     // The failed group may be half done after a per-key
                     // fallback; roll it back too.
                     locked.push(keys);
-                    let r0 = Instant::now();
+                    let r0 = super::rt::now();
                     for ks in locked.iter().rev() {
                         let r = self.finish_group(ks, |keys| TxnOp::Rollback { keys, start_ts });
                         if let Err(e) = r {
@@ -965,7 +965,7 @@ impl ShardedClient {
         }
         // Phase 2. The primary's commit entry is the commit point.
         let commit_ts = self.timed_timestamp()?;
-        let c0 = Instant::now();
+        let c0 = super::rt::now();
         let r = self.commit_phase2(&primary, &locked, start_ts, commit_ts);
         self.stats.commit += c0.elapsed();
         r
@@ -1024,7 +1024,7 @@ impl ShardedClient {
     /// gets a rollback marker, so a delayed prewrite cannot commit it later.
     /// For harnesses settling commits that returned no answer.
     pub fn txn_outcome(&mut self, primary: &[u8], start_ts: u64) -> Result<Option<u64>, TxnError> {
-        let deadline = Instant::now() + self.timeout;
+        let deadline = super::rt::now() + self.timeout;
         loop {
             let check = TxnOp::Check {
                 key: primary.to_vec(),
@@ -1042,12 +1042,12 @@ impl ShardedClient {
                 }
                 TxnReply::Status(KeyStatus::Locked(l)) => {
                     if !self.resolve(primary, &l)? {
-                        if Instant::now() > deadline {
+                        if super::rt::now() > deadline {
                             return Err(TxnError::Conflict(format!(
                                 "transaction {start_ts} still locked"
                             )));
                         }
-                        std::thread::sleep(Duration::from_millis(20));
+                        super::rt::sleep(Duration::from_millis(20));
                     }
                 }
                 other => return Err(ClientError::Rejected(format!("{other:?}")).into()),

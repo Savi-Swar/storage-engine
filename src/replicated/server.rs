@@ -13,7 +13,7 @@ use super::command::{
 };
 use super::shard::shard_addr;
 use super::trace::{self, Trace};
-use super::transport::{spawn_listener, Chaos, Event, Peers, Replier};
+use super::transport::{spawn_listener, Chaos, Event, Inbox, Peers, Replier};
 use super::txn::{self, TxnOp};
 use super::KvPair;
 use crate::coding::{get_varint, put_varint};
@@ -24,7 +24,7 @@ use crate::raft::{
     NodeId, RawNode, ReadState, Role, Snapshot, SnapshotMeta, Storage,
 };
 use crate::version::Bounds;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::BTreeMap;
 use std::net::TcpListener;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicU8, Ordering};
@@ -179,7 +179,7 @@ fn incarnation(dir: &std::path::Path, sync: bool) -> crate::Result<u64> {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
         Err(e) => return Err(e.into()),
     }
-    let inc = std::time::SystemTime::now()
+    let inc = super::rt::system_time()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(1, |d| d.as_nanos() as u64)
         .max(1);
@@ -254,11 +254,26 @@ macro_rules! tr {
     };
 }
 
+/// A replica's inbound side.
+pub enum Listener {
+    /// A bound socket for both peer and client traffic.
+    Tcp(TcpListener),
+    /// No socket: the address a simulation delivers to (see [`super::rt`]).
+    /// Starting a server with one outside a simulation fails.
+    Simulated(String),
+}
+
+impl From<TcpListener> for Listener {
+    fn from(l: TcpListener) -> Listener {
+        Listener::Tcp(l)
+    }
+}
+
 pub struct ServerConfig {
     pub id: NodeId,
     pub dir: PathBuf,
-    /// Bound listener for both peer and client traffic.
-    pub listener: TcpListener,
+    /// Where peer and client traffic arrives.
+    pub listener: Listener,
     /// Every member's address, this node included.
     pub peers: BTreeMap<NodeId, String>,
     pub tick: Duration,
@@ -303,13 +318,13 @@ impl ServerConfig {
     pub fn new(
         id: NodeId,
         dir: PathBuf,
-        listener: TcpListener,
+        listener: impl Into<Listener>,
         peers: BTreeMap<NodeId, String>,
     ) -> ServerConfig {
         ServerConfig {
             id,
             dir,
-            listener,
+            listener: listener.into(),
             peers: peers.clone(),
             tick: Duration::from_millis(10),
             election_tick: 15,
@@ -465,7 +480,9 @@ pub struct Server {
     status: Arc<Status>,
     ticks: u64,
     next_req: u64,
-    writes: HashMap<u64, PendingWrite>,
+    /// Ordered, so timeouts and step-down failures reply in request order
+    /// (a `HashMap`'s order differs per process; a simulation must replay).
+    writes: BTreeMap<u64, PendingWrite>,
     reads: BTreeMap<u64, PendingRead>,
     applied: u64,
     was_leader: bool,
@@ -550,7 +567,7 @@ impl Server {
         // Election jitter must differ per node *and* per start: wall-clock
         // nanoseconds mixed with the id. (`Instant::now().elapsed()` here
         // was ~0, so the jitter was a constant per node id.)
-        let nanos = std::time::SystemTime::now()
+        let nanos = super::rt::system_time()
             .duration_since(std::time::UNIX_EPOCH)
             .map_or(0, |d| d.as_nanos() as u64);
         rcfg.seed = cfg.id.wrapping_mul(0x9e37_79b9_7f4a_7c15) ^ nanos;
@@ -580,21 +597,33 @@ impl Server {
         node.set_applied(applied);
         let applied = node.applied_index();
 
-        let addr = cfg.listener.local_addr()?.to_string();
+        let addr = match &cfg.listener {
+            Listener::Tcp(l) => l.local_addr()?.to_string(),
+            Listener::Simulated(a) => a.clone(),
+        };
         let stop = Arc::new(AtomicBool::new(false));
         let (tx, rx) = mpsc::channel::<Event>();
         let chaos = Arc::new(Chaos {
             enabled: cfg.chaos,
             ..Default::default()
         });
-        let accept = spawn_listener(
-            cfg.listener,
-            tx.clone(),
-            stop.clone(),
-            chaos.clone(),
-            cfg.shard,
+        let inbox = Inbox {
+            events: tx.clone(),
+            chaos: chaos.clone(),
+            shard: cfg.shard,
             cluster,
-        );
+        };
+        let accept = match cfg.listener {
+            Listener::Tcp(l) => Some(spawn_listener(l, inbox, stop.clone())),
+            Listener::Simulated(a) => {
+                if !super::rt::listen(&a, inbox) {
+                    return Err(crate::Error::InvalidArgument(format!(
+                        "{a}: a simulated listener outside a simulation"
+                    )));
+                }
+                None
+            }
+        };
         let peers = Peers::new(
             cfg.id,
             &peer_addrs,
@@ -632,7 +661,7 @@ impl Server {
             status: status.clone(),
             ticks: 0,
             next_req,
-            writes: HashMap::new(),
+            writes: BTreeMap::new(),
             reads: BTreeMap::new(),
             applied,
             was_leader: false,
@@ -657,7 +686,9 @@ impl Server {
             .and_then(|()| server.check_engine_covers_snapshot())
         {
             stop.store(true, Ordering::Relaxed);
-            let _ = accept.join();
+            if let Some(a) = accept {
+                let _ = a.join();
+            }
             return Err(e);
         }
         if server.trace.is_some() {
@@ -681,9 +712,7 @@ impl Server {
         }
         let tick = cfg.tick;
         let id = cfg.id;
-        let join = std::thread::Builder::new()
-            .name(format!("rkv-{id}"))
-            .spawn(move || server.run(rx, tick))?;
+        let join = super::rt::spawn(format!("rkv-{id}"), move || server.run(rx, tick))?;
         Ok(ServerHandle {
             id,
             addr,
@@ -691,7 +720,7 @@ impl Server {
             tx,
             stop,
             join: Some(join),
-            accept: Some(accept),
+            accept,
         })
     }
 
@@ -742,9 +771,9 @@ impl Server {
     }
 
     fn run(&mut self, rx: mpsc::Receiver<Event>, tick: Duration) {
-        let mut next_tick = Instant::now() + tick;
+        let mut next_tick = super::rt::now() + tick;
         loop {
-            let now = Instant::now();
+            let now = super::rt::now();
             if now >= next_tick {
                 self.node.tick();
                 self.ticks += 1;
@@ -754,7 +783,7 @@ impl Server {
                 }
                 self.expire();
             } else {
-                let first = match rx.recv_timeout(next_tick - now) {
+                let first = match super::rt::recv_timeout(&rx, next_tick - now) {
                     Ok(ev) => Some(ev),
                     Err(RecvTimeoutError::Disconnected) => break,
                     Err(RecvTimeoutError::Timeout) => None,
@@ -1170,7 +1199,7 @@ impl Server {
                     .collect(),
                 RequestKind::MergeEnd { right } => vec![Op::MergeEnd { right }],
                 RequestKind::Txn(TxnOp::Tso { .. }) => {
-                    let now_ms = std::time::SystemTime::now()
+                    let now_ms = super::rt::system_time()
                         .duration_since(std::time::UNIX_EPOCH)
                         .map_or(0, |d| d.as_millis() as u64);
                     vec![Op::Txn(TxnOp::Tso { now_ms })]
@@ -1219,7 +1248,7 @@ impl Server {
                     deadline,
                     index: None,
                     received,
-                    issued: Instant::now(),
+                    issued: super::rt::now(),
                     confirmed: None,
                 },
             );
@@ -1295,7 +1324,7 @@ impl Server {
             return;
         }
         self.retired = true;
-        for (_, w) in self.writes.drain() {
+        for (_, w) in std::mem::take(&mut self.writes) {
             w.replier.reply(&Response {
                 id: w.client_id,
                 body: ResponseBody::Error("replica retired".into()),
@@ -1755,7 +1784,7 @@ impl Server {
         }
         let stall = self.chaos.disk_stall_ms.load(Ordering::Relaxed);
         if stall > 0 {
-            std::thread::sleep(Duration::from_millis(stall));
+            super::rt::sleep(Duration::from_millis(stall));
         }
         if let Err(e) = self.storage.sync() {
             eprintln!("rkv-{}: sync: {e:?}", self.id);
@@ -1793,7 +1822,7 @@ impl Server {
             }
             if self.was_leader && !is_leader {
                 let hint = ss.leader.and_then(|l| self.peers.addr(l).cloned());
-                for (_, w) in self.writes.drain() {
+                for (_, w) in std::mem::take(&mut self.writes) {
                     w.replier.reply(&Response {
                         id: w.client_id,
                         body: ResponseBody::NotLeader(hint.clone()),
@@ -2015,7 +2044,7 @@ impl Server {
                 let req_id = u64::from_le_bytes(context[..].try_into().unwrap());
                 if let Some(r) = self.reads.get_mut(&req_id) {
                     r.index = Some(*index);
-                    r.confirmed = Some(Instant::now());
+                    r.confirmed = Some(super::rt::now());
                 }
             }
         }
@@ -2077,7 +2106,7 @@ impl Server {
         let behind = self.engine_behind();
         for k in ready {
             let r = self.reads.remove(&k).unwrap();
-            let serving = Instant::now();
+            let serving = super::rt::now();
             let body = match &r.request.kind {
                 _ if behind.is_some() => ResponseBody::Error(behind.clone().unwrap_or_default()),
                 // Admitted before the freeze applied: refuse like new ones.
@@ -2449,7 +2478,7 @@ impl Server {
         self.children = children;
         // Nothing we proposed can still be pending on a node that needed a
         // snapshot; drop stale waiters rather than answer them wrongly.
-        for (_, w) in self.writes.drain() {
+        for (_, w) in std::mem::take(&mut self.writes) {
             w.replier.reply(&Response {
                 id: w.client_id,
                 body: ResponseBody::Timeout,
@@ -2491,7 +2520,7 @@ impl Server {
 /// nanosecond it runs. (A clock stepped back by more than the earlier
 /// incarnation's lifetime could still overlap.)
 fn initial_req_id() -> u64 {
-    std::time::SystemTime::now()
+    super::rt::system_time()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(1, |d| d.as_nanos() as u64)
         .max(1)
@@ -2500,6 +2529,7 @@ fn initial_req_id() -> u64 {
 /// Crash-test hook: `RKV_FAILPOINT=<name>` aborts the process (no unwinding,
 /// no destructors, like `kill -9`) when execution reaches `name`.
 fn failpoint(name: &str) {
+    super::rt::failpoint(name);
     static WANT: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
     let want = WANT.get_or_init(|| std::env::var("RKV_FAILPOINT").ok());
     if want.as_deref() == Some(name) {
