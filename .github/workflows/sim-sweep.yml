@@ -13,7 +13,12 @@ name: sim-sweep
 # Ranges: job k starts at base + k * 1,000,000, where base is the input
 # `base` or, by default, the run number times 4,000,000, so each run covers
 # new seeds and a re-run repeats the same ones.
+#
+# Push a branch named check/sim-sweep-<anything> to try a change to the
+# sweep before it reaches main: the same four jobs, 10 minutes each.
 on:
+  push:
+    branches: ["check/sim-sweep-**"]
   schedule:
     - cron: "17 */6 * * *"
   workflow_dispatch:
@@ -59,7 +64,7 @@ jobs:
       - name: sweep
         env:
           BASE: ${{ inputs.base }}
-          BUDGET_MINUTES: ${{ inputs.budget_minutes || '45' }}
+          BUDGET_MINUTES: ${{ inputs.budget_minutes || (github.event_name == 'push' && '10') || '45' }}
           JOB: ${{ matrix.job }}
           SCENARIO: ${{ matrix.scenario }}
         run: |

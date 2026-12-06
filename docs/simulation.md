@@ -193,7 +193,8 @@ two controls, of which only `install-cut-short` is on the list (the
 ## Scheduled sweep
 
 `.github/workflows/sim-sweep.yml` runs every six hours, and by hand with a
-chosen first seed and time budget. Four jobs each run seeds from a range of
+chosen first seed and time budget. A push to a `check/sim-sweep-*` branch
+runs the same jobs for 10 minutes each, to try a change before it merges. Four jobs each run seeds from a range of
 their own until their budget (45 minutes by default) runs out: three on the
 cluster scenario, one on the engine scenario. Job `k` starts at
 `base + k * 1,000,000`, where `base` is the run number times 4,000,000, so
