@@ -11,6 +11,9 @@ the same number each, and their min-max ranges do not overlap. Runs are
 flagged, never dropped, when their step missed the quiet gate, ran without
 our HARD lock (bg_work), failed, grew swap past the limit, or has no slot
 record; so are duplicate runs, slot records with no run, and a mix of commits.
+A run whose step lost AC power or changed thermal or performance warning
+state is flagged and also left out of the medians, ranges and gap calls (it
+is not a headline number); each engine's `excluded` says how many.
 
 usage: python3 -I scripts/fillbench_summary.py <dir>
 """
@@ -90,18 +93,29 @@ def summarise(rows: list[dict], slots: list[dict]) -> dict:
             flag(
                 {"step": step_name(r), "why": f"swap grew {s.get('swap_growth_mb')} MB"}
             )
+    unsteady = set()
+    for r in rows:
+        s = by_step.get(step_name(r))
+        if s and (s.get("therm_changed") or s.get("ac_lost")):
+            unsteady.add(id(r))
+            why = "thermal or performance state changed" if s.get("therm_changed") else "AC power lost"
+            flag({"step": step_name(r), "why": f"{why} during the step (left out of the medians)"})
     for (wl, vs), engines in sorted(cells.items()):
         cell = {"workload": wl, "value_size": vs, "records": None, "engines": {}}
-        for engine, rs in sorted(engines.items()):
-            cell["records"] = rs[0]["records"]
-            m = {"runs": len(rs)}
+        for engine, all_rs in sorted(engines.items()):
+            cell["records"] = all_rs[0]["records"]
+            rs = [r for r in all_rs if id(r) not in unsteady]
+            m = {"runs": len(rs), "excluded": len(all_rs) - len(rs)}
+            if not rs:
+                cell["engines"][engine] = m
+                continue
             for name, get in METRICS.items():
                 vals = [get(r) for r in rs]
                 if all(v is not None for v in vals):
                     m[name] = spread(vals)
             cell["engines"][engine] = m
         lsm, rocks = cell["engines"].get("lsm"), cell["engines"].get("rocksdb")
-        if lsm and rocks:
+        if lsm and rocks and lsm["runs"] and rocks["runs"]:
             ratios = {}
             for name in METRICS:
                 if name in lsm and name in rocks:
@@ -146,6 +160,9 @@ def main(argv: list[str]) -> int:
     for c in s["cells"]:
         line = f"{c['workload']} {c['value_size']} B:"
         for e, m in c["engines"].items():
+            if "writes_per_sec" not in m:
+                line += f" {e} no steady runs ({m['excluded']} excluded);"
+                continue
             w = m["writes_per_sec"]
             line += f" {e} {w['median']:.0f} w/s ({w['min']:.0f}-{w['max']:.0f}), wa {m['write_amplification']['median']:.2f}, sa {m['space_amplification']['median']:.2f};"
         print(line, c.get("throughput", ""))

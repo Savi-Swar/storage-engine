@@ -4,13 +4,17 @@
 # 8 writer threads, REPS runs of each, the two engines in alternating order.
 # Each run is one timed step under the bench protocol (~/Projects/BENCH-PROTOCOL.md):
 #   gate      memory_pressure free >= 20%, compressor <= 4 GB, no foreign
-#             process over 50% CPU, on AC power with the battery >= 80%;
+#             process over 50% CPU, on AC power with the battery >= MIN_BATTERY
+#             (default 40: on AC the Mac runs at full speed whatever the charge);
 #             gives up after 30 min and releases the lock;
 #   lock      HARD in ~/Projects/.bench-lock, held across steps;
 #   cooldown  1-minute load <= 2.5, at most 180 s (the wait, the start load
 #             and whether the gate was met are recorded);
-#   record    top 10 processes by CPU, power, thermal limit and swap before
-#             and after, in a sidecar JSON per step.
+#   record    top 10 processes by CPU, power, battery, charging, thermal and
+#             performance warning levels and swap before and after, in a
+#             sidecar JSON per step; a step whose power source or thermal
+#             state changed is marked (fillbench_summary.py keeps it out of
+#             the medians).
 # The lock is removed when the last step ends, or on exit.
 #
 # usage: scripts/fillbench.sh <ycsb built with --features rocksdb-bench> <out dir> <data dir> [reps]
@@ -19,6 +23,7 @@ BIN=$1
 OUT=$2
 DATA=$3
 REPS=${4:-3}
+MIN_BATTERY=${MIN_BATTERY:-40}
 LOCK=$HOME/Projects/.bench-lock
 OWNER=${GUARDED_OWNER:-storage-engine}
 SHA=$(git rev-parse HEAD)
@@ -50,10 +55,11 @@ free_pct() { memory_pressure | sed -nE 's/.*free percentage: ([0-9]+)%.*/\1/p'; 
 compressor_mb() { top -l 1 | sed -nE 's/.*\(.*, ([0-9]+)([MG]) compressor\).*/\1 \2/p' | awk '{print ($2=="G") ? $1*1024 : $1}'; }
 on_ac() { grep -q "AC Power" <<< "$(pmset -g batt | head -1)"; }
 battery() { pmset -g batt | grep -Eo '[0-9]+%' | head -1 | tr -d %; }
+charging() { if grep -Eq '; (charging|charged|finishing charge);' <<< "$(pmset -g batt | sed -n 2p)"; then echo true; else echo false; fi; }
 top10() { ps -Ao pcpu,rss,comm -r | head -11; }
 state() {
-  python3 -I -c 'import json,sys; print(json.dumps(dict(zip(["uptime","load1","free_pct","compressor_mb","swap_used_mb","power","therm","top10"], sys.argv[1:]))))' \
-    "$(uptime)" "$(load1)" "$(free_pct)" "$(compressor_mb)" "$(swap_mb)" "$(pmset -g batt | tr '\n' ' ')" "$(pmset -g therm 2>/dev/null | tr '\n' ' ')" "$(top10)"
+  python3 -I -c 'import json,sys; print(json.dumps(dict(zip(["uptime","load1","free_pct","compressor_mb","swap_used_mb","power","on_ac","battery_pct","charging","therm","top10"], sys.argv[1:]))))' \
+    "$(uptime)" "$(load1)" "$(free_pct)" "$(compressor_mb)" "$(swap_mb)" "$(pmset -g batt | tr '\n' ' ')" "$(on_ac && echo true || echo false)" "$(battery)" "$(charging)" "$(pmset -g therm 2>/dev/null | tr '\n' ' ')" "$(top10)"
 }
 gate() {
   local t0=$SECONDS f c b busy
@@ -62,7 +68,7 @@ gate() {
     # Only the Claude app and CLI are exempt; a build or bench run from a
     # Claude session's scratch directory counts as busy.
     busy=$(ps -Ao pid,pcpu,comm -r | awk 'NR>1 && $2>50 && $0 !~ /\/Claude\.app\/|\/claude$/ {sub(/^ *[0-9]+ +[0-9.]+ +/, ""); print}' | head -3)
-    if ! others_lock && [ "${f:-0}" -ge 20 ] && [ "${c:-0}" -le 4096 ] && on_ac && [ "${b:-0}" -ge 80 ] && [ -z "$busy" ]; then return 0; fi
+    if ! others_lock && [ "${f:-0}" -ge 20 ] && [ "${c:-0}" -le 4096 ] && on_ac && [ "${b:-0}" -ge "$MIN_BATTERY" ] && [ -z "$busy" ]; then return 0; fi
     echo "gate not met: free ${f}%, compressor ${c} MB, battery ${b}% $(on_ac && echo AC || echo 'not on AC'); busy: ${busy:-none}; lock: $(cat "$LOCK" 2>/dev/null || echo none)"
     if [ $((SECONDS - t0)) -ge 1800 ]; then return 1; fi
     release; sleep 30
@@ -94,9 +100,11 @@ run_step() { # name order cmd...
   python3 -I -c 'import json,sys
 n,o,s,t0,t1,rc,bg,mode,b,a,w,l,q,out=sys.argv[1:]; b=json.loads(b); a=json.loads(a)
 g=int(a["swap_used_mb"])-int(b["swap_used_mb"])
+tc=b["therm"]!=a["therm"]; lost=not (b["on_ac"]=="true" and a["on_ac"]=="true")
 json.dump({"step":n,"order":int(o),"commit":s,"start":t0,"end":t1,"exit_code":int(rc),"bg_work":bg=="true","lock_mode_at_end":mode,
  "cooldown_wait_s":int(w),"start_load1":float(l),"quiet_gate_load1_max":2.5,"quiet_gate_met":q=="true",
- "swap_growth_mb":g,"swap_growth_ok":g<=1024,"before":b,"after":a}, open(f"{out}/slot/{n}-{t0}.json","w"), indent=2)' \
+ "swap_growth_mb":g,"swap_growth_ok":g<=1024,"therm_changed":tc,"ac_lost":lost,
+ "battery_pct":[int(b["battery_pct"] or 0),int(a["battery_pct"] or 0)],"charging":[b["charging"]=="true",a["charging"]=="true"],"before":b,"after":a}, open(f"{out}/slot/{n}-{t0}.json","w"), indent=2)' \
     "$name" "$order" "$SHA" "$t0" "$t1" "$rc" "$bg" "$mode" "$before" "$after" "$WAIT_S" "$START_LOAD" "$QUIET" "$OUT"
   echo "== $t1 done $name rc=$rc bg_work=$bg"
   return $rc

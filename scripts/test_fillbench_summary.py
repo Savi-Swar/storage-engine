@@ -148,6 +148,32 @@ class FillbenchSummary(unittest.TestCase):
         self.assertIn(("fillrandom-100-lsm-r2", "swap grew 2048 MB"), why)
         self.assertEqual(s["flags"], ["runs from 2 commits: abc, def"])
 
+    def test_runs_whose_power_or_thermal_state_changed_stay_out_of_the_medians(self):
+        rows = [row("lsm", w, seed=i) for i, w in ((1, 100), (2, 110), (3, 999))] + [
+            row("rocksdb", w, seed=i) for i, w in ((1, 200), (2, 210), (3, 220))
+        ]
+        slots = [slot(f"fillrandom-100-{e}-r{i}") for e in ("lsm", "rocksdb") for i in (1, 2, 3)]
+        slots[2]["therm_changed"] = True  # lsm r3, the 999 outlier
+        slots[5]["ac_lost"] = True  # rocksdb r3
+        out = fs.summarise(rows, slots)
+        c = out["cells"][0]
+        lsm, rocks = c["engines"]["lsm"], c["engines"]["rocksdb"]
+        self.assertEqual((lsm["runs"], lsm["excluded"]), (2, 1))
+        self.assertEqual(lsm["writes_per_sec"]["values"], [100, 110])
+        self.assertEqual(rocks["writes_per_sec"]["values"], [200, 210])
+        self.assertIn("not called: 2 lsm and 2 rocksdb runs", c["throughput"])
+        whys = {(f["step"], f["why"]) for f in out["flagged_runs"]}
+        self.assertIn(("fillrandom-100-lsm-r3", "thermal or performance state changed during the step (left out of the medians)"), whys)
+        self.assertIn(("fillrandom-100-rocksdb-r3", "AC power lost during the step (left out of the medians)"), whys)
+
+    def test_an_engine_with_only_unsteady_runs_has_no_numbers(self):
+        rows = [row("lsm", 100), row("rocksdb", 200)]
+        slots = [slot("fillrandom-100-lsm-r1"), slot("fillrandom-100-rocksdb-r1")]
+        slots[0]["therm_changed"] = True
+        c = fs.summarise(rows, slots)["cells"][0]
+        self.assertEqual(c["engines"]["lsm"], {"runs": 0, "excluded": 1})
+        self.assertNotIn("lsm_over_rocksdb", c)
+
     def test_a_missing_os_counter_leaves_that_metric_out(self):
         rows = [row("lsm", 1, pwa=None), row("rocksdb", 1)]
         c = fs.summarise(rows, [])["cells"][0]

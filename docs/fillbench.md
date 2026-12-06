@@ -35,6 +35,13 @@ protocol (`~/Projects/BENCH-PROTOCOL.md`):
 
 Each cell runs for both workloads, both engines and 3 reps. The engine
 that goes first alternates from cell to cell and rep to rep.
+
+Every step waits for its gate: memory free 20% or more, the compressor at
+4 GB or less, no other process over 50% CPU, and the Mac on AC power with
+the battery at `MIN_BATTERY` (default 40%) or more. On AC power the Mac
+runs at full speed whatever the charge. Each step's sidecar records the
+battery level, whether it was charging, and `pmset -g therm` (thermal,
+performance and CPU power warning levels) before and after.
 `scripts/fillbench_summary.py` writes the medians and ranges to
 `summary.json`.
 
@@ -88,6 +95,10 @@ Neither engine fsyncs, so both are durable across a process crash only.
 
   It also flags duplicate runs, slot records with no run, and a mix of
   commits.
+- **Unsteady runs:** a run whose step lost AC power, or whose thermal or
+  performance warning state changed, is flagged and also left out of the
+  medians, ranges and gap calls, so it is never a headline number. Each
+  engine's `excluded` counts them.
 
 ## Limits
 
