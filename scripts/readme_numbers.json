@@ -2150,7 +2150,7 @@
    ]
   },
   {
-   "text": "ran 304 chunks, 50 h of load with 112,816 nemesis events (faults and their recoveries). The checker found 0 SI violations and no anomalous, failed or undecided chunk, and 0 chunks had a node down outside the nemesis's kill windows (the node check reads every chunk's resource log). That is 50 hours of this fault mix at one commit, not a proof of snapshot isolation.",
+   "text": "ran 304 chunks, 50 h of load with 56,408 injected faults (112,816 nemesis events, recoveries included). The checker found 0 SI violations and no anomalous, failed or undecided chunk, and 0 chunks had a node down outside the nemesis's kill windows (the node check reads every chunk's resource log). That is 50 hours of this fault mix at one commit, not a proof of snapshot isolation.",
    "checks": [
     {
      "value": "304",
@@ -2159,10 +2159,6 @@
     {
      "value": "50",
      "expr": "f(load('results/evidence/campaigns/txn-50h/summary.json')['load_hours'], '.0f')"
-    },
-    {
-     "value": "112,816",
-     "expr": "f(load('results/evidence/campaigns/txn-50h/summary.json')['nemesis_events'], ',')"
     },
     {
      "value": "0",
@@ -2175,6 +2171,14 @@
     {
      "value": "50",
      "expr": "f(load('results/evidence/campaigns/txn-50h/summary.json')['load_hours'], '.0f')"
+    },
+    {
+     "value": "56,408",
+     "expr": "f(load('results/evidence/campaigns/txn-50h/nemesis.json')['faults'], ',') if load('results/evidence/campaigns/txn-50h/nemesis.json')['events'] == load('results/evidence/campaigns/txn-50h/summary.json')['nemesis_events'] else 'counts disagree'"
+    },
+    {
+     "value": "112,816",
+     "expr": "f(load('results/evidence/campaigns/txn-50h/summary.json')['nemesis_events'], ',')"
     }
    ]
   },

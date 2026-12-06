@@ -534,13 +534,13 @@ Not yet done: version garbage collection and batched
 timestamps (each one is a log entry today).
 
 The restarted campaign (GitHub Actions run 47528535976, on main's code at
-`c468b48`) ran 304 chunks, 50 h of load with 112,816 nemesis events (faults and
-their recoveries). The checker
+`c468b48`) ran 304 chunks, 50 h of load with 56,408 injected faults (112,816
+nemesis events, recoveries included). The checker
 found 0 SI violations and no anomalous, failed or undecided chunk, and 0
 chunks had a node down outside the nemesis's kill windows (the node check
 reads every chunk's resource log). That is 50 hours of this fault mix at
-one commit, not a proof of snapshot isolation. The summary and chunk list
-are in `results/evidence/campaigns/txn-50h/`.
+one commit, not a proof of snapshot isolation. The summary, chunk list and
+nemesis counts are in `results/evidence/campaigns/txn-50h/`.
 
 Open issue: one unexplained stale read in the crash tests (CI run
 47555405024). In `crash_after_the_log_records_the_snapshot`, a follower
@@ -549,10 +549,9 @@ leader's commit index, and then served a key's value from before the
 crash. It has not reproduced in 1,200 reruns
 (`results/evidence/repro/snapshot-crash-stale-read.json`). Startup and
 apply invariants now fail-stop if it recurs: a replica whose engine is
-behind the snapshot its log records rebuilds the engine from that snapshot
-when it starts, and does not start if the snapshot is unusable or the
-engine is still behind afterwards; reads and status refuse while the
-engine is behind the applied index; and a batch that would skip entries stops the process with a message naming both indexes
+behind the snapshot its log records rebuilds it at start, and refuses to
+start only if it can't; reads and status refuse while the engine is behind
+the applied index; and a batch that would skip entries stops the process with a message naming both indexes
 ([PR 35](https://github.com/Savi-Swar/storage-engine/pull/35)).
 
 ## How to run
