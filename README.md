@@ -397,6 +397,9 @@ What is checked:
   no node down in any chunk. Its negative-control chunk, the same chunk on
   the `RKV_BREAK=learner-read-quorum` build, came out not linearizable, as
   the campaign requires (`results/evidence/campaigns/learner-10h/`).
+  Its per-action counts come from the run's artifacts, which predate the
+  per-chunk nemesis log lines, and were not rechecked from the public job
+  logs; only the totals were.
 
 ### Range sharding
 
