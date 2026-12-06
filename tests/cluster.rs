@@ -620,6 +620,22 @@ fn read_trace(c: &Cluster, id: u64) -> String {
     segs.into_iter().map(|(_, t)| t).collect()
 }
 
+/// Waits until node `id`, possibly a follower, has applied and traced a
+/// line containing `want`. Comparing applied counters raced: the leader can
+/// answer before it publishes its applied index, and the trace is flushed
+/// once per Raft ready batch, so this polls the file itself.
+fn wait_traced(c: &Cluster, id: u64, want: &str) {
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while !read_trace(c, id).contains(want) {
+        assert!(
+            Instant::now() < deadline,
+            "node {id} never traced {want}:\n{}",
+            read_trace(c, id)
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
 /// The trace ring holds what the Dec 4 anomaly's node logs lacked: which
 /// timestamp each applied oracle entry handed out and which client the
 /// proposer answered with it, which reads were served at what index, and
@@ -636,26 +652,17 @@ fn the_trace_records_timestamps_replies_and_reads_across_a_restart() {
         ts: commit_ts,
     }))
     .unwrap();
+    // Node 2 may be a follower that has not applied the commit's oracle
+    // entry yet; stopped before it does, it applies the entry in its second
+    // life (CI run 47598872054: restarted at applied=5, the entry was 7).
+    wait_traced(&c, 2, &format!("-> ts={commit_ts}"));
     c.stop(2);
     c.restart(2);
     c.wait_leader();
     let mut n2 = c.client_for(2);
     let after = tso(&mut n2);
     assert!(after > commit_ts);
-    // Wait until node 2, possibly a follower, has applied and traced that
-    // entry. Comparing applied counters raced: the leader can answer before
-    // it publishes its applied index, and the trace is flushed once per
-    // Raft ready batch, so poll the file itself.
-    let want = format!("-> ts={after}");
-    let deadline = Instant::now() + Duration::from_secs(20);
-    while !read_trace(&c, 2).contains(&want) {
-        assert!(
-            Instant::now() < deadline,
-            "node 2 never traced {want}:\n{}",
-            read_trace(&c, 2)
-        );
-        std::thread::sleep(Duration::from_millis(20));
-    }
+    wait_traced(&c, 2, &format!("-> ts={after}"));
     let ids: Vec<u64> = c.handles.keys().copied().collect();
     for id in ids {
         c.stop(id);
