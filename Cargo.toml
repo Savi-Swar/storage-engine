@@ -30,6 +30,10 @@ name = "sql"
 path = "src/bin/sql.rs"
 
 [[bin]]
+name = "sim"
+path = "src/bin/sim.rs"
+
+[[bin]]
 name = "tickload"
 path = "src/bin/tickload.rs"
 

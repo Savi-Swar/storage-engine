@@ -27,6 +27,7 @@ pub mod raft;
 pub mod replicated;
 pub mod rt;
 pub mod si_check;
+pub mod sim;
 pub mod sql;
 pub mod sstable;
 pub mod ts;

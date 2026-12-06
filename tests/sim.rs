@@ -1,0 +1,207 @@
+//! The deterministic simulation (docs/simulation.md): the world's
+//! scheduler on small programs, then whole clusters through the `sim`
+//! binary, one process per seed.
+
+use lsm::rt;
+use lsm::sim::{World, WorldConfig};
+use std::process::Command;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::mpsc;
+use std::sync::Arc;
+use std::time::Duration;
+
+/// Two threads bounce a counter over channels with random sleeps; returns
+/// the digest, the final clock and the order the messages arrived in.
+fn ping_pong(seed: u64) -> (u64, u64, Vec<u64>) {
+    let world = World::new(WorldConfig::new(seed));
+    let w = world.clone();
+    let order = world.run(move || {
+        let (to_b, from_a) = mpsc::channel::<u64>();
+        let (to_a, from_b) = mpsc::channel::<u64>();
+        let (log_tx, log_rx) = mpsc::channel::<u64>();
+        let log_b = log_tx.clone();
+        let a = rt::spawn("a".into(), move || {
+            for i in 0..20 {
+                rt::sleep(Duration::from_micros(rt::random_u64() % 1000));
+                to_b.send(i).unwrap();
+                let x = rt::recv(&from_b).unwrap();
+                log_tx.send(x).unwrap();
+            }
+        })
+        .unwrap();
+        let b = rt::spawn("b".into(), move || {
+            while let Ok(x) = rt::recv(&from_a) {
+                rt::sleep(Duration::from_micros(rt::random_u64() % 1000));
+                to_a.send(x * 10).unwrap();
+                log_b.send(x).unwrap();
+            }
+        })
+        .unwrap();
+        rt::join(a).unwrap();
+        rt::join(b).unwrap();
+        assert!(w.failure().is_none(), "{:?}", w.failure());
+        let mut order = Vec::new();
+        while let Ok(x) = log_rx.try_recv() {
+            order.push(x);
+        }
+        order
+    });
+    (world.digest(), world.now_ns(), order)
+}
+
+#[test]
+fn the_same_seed_gives_the_same_run() {
+    let a = ping_pong(1);
+    assert_eq!(a.2.len(), 40);
+    assert_eq!(a, ping_pong(1));
+    // Another seed differs at least in time.
+    assert_ne!(a.1, ping_pong(2).1);
+}
+
+#[test]
+fn sleeping_passes_simulated_time_only() {
+    let world = World::new(WorldConfig::new(3));
+    let t = std::time::Instant::now();
+    let w = world.clone();
+    world.run(move || {
+        let t0 = w.now_ns();
+        rt::sleep(Duration::from_secs(3600));
+        assert!(w.now_ns() - t0 >= 3_600_000_000_000);
+    });
+    assert!(t.elapsed() < Duration::from_secs(5));
+}
+
+#[test]
+fn a_thread_nobody_can_wake_is_a_deadlock() {
+    let world = World::new(WorldConfig::new(4));
+    let w = world.clone();
+    world.run(move || {
+        let (_tx, rx) = mpsc::channel::<()>();
+        let h = rt::spawn("stuck".into(), move || {
+            let _ = rt::recv(&rx);
+        })
+        .unwrap();
+        assert!(rt::join(h).is_err());
+        let f = w.failure().expect("a deadlock");
+        assert!(f.starts_with("deadlock"), "{f}");
+        std::mem::forget(_tx);
+    });
+}
+
+#[test]
+fn a_panic_on_any_thread_fails_the_run() {
+    let world = World::new(WorldConfig::new(5));
+    let w = world.clone();
+    world.run(move || {
+        let h = rt::spawn("boom".into(), || panic!("boom")).unwrap();
+        let _ = rt::join(h);
+        let f = w.failure().expect("a failure");
+        assert!(f.contains("thread boom panicked: boom"), "{f}");
+    });
+}
+
+#[test]
+fn a_crashed_node_never_runs_again() {
+    let world = World::new(WorldConfig::new(6));
+    let w = world.clone();
+    let ticks = Arc::new(AtomicU64::new(0));
+    let t = ticks.clone();
+    world.run(move || {
+        let k = w.boot(1);
+        rt::with_hooks(w.hooks(Some(k)), || {
+            rt::spawn("n1-ticker".into(), move || loop {
+                rt::sleep(Duration::from_millis(10));
+                t.fetch_add(1, Ordering::SeqCst);
+            })
+            .unwrap();
+        });
+        rt::sleep(Duration::from_millis(105));
+        let before = ticks.load(Ordering::SeqCst);
+        assert!((9..=10).contains(&before), "{before}");
+        w.crash(1);
+        rt::sleep(Duration::from_secs(1));
+        assert_eq!(ticks.load(Ordering::SeqCst), before);
+        assert!(!w.is_alive(1));
+        assert!(w.failure().is_none());
+    });
+}
+
+#[test]
+fn a_paused_node_runs_again_after_the_pause() {
+    let world = World::new(WorldConfig::new(7));
+    let w = world.clone();
+    let ticks = Arc::new(AtomicU64::new(0));
+    let t = ticks.clone();
+    world.run(move || {
+        let k = w.boot(1);
+        rt::with_hooks(w.hooks(Some(k)), || {
+            rt::spawn("n1-ticker".into(), move || loop {
+                rt::sleep(Duration::from_millis(10));
+                t.fetch_add(1, Ordering::SeqCst);
+            })
+            .unwrap();
+        });
+        rt::sleep(Duration::from_millis(55));
+        w.pause(1, Duration::from_millis(500));
+        let at_pause = ticks.load(Ordering::SeqCst);
+        rt::sleep(Duration::from_millis(400));
+        // At most the tick already due when the pause began.
+        assert!(ticks.load(Ordering::SeqCst) <= at_pause + 1);
+        rt::sleep(Duration::from_millis(400));
+        assert!(ticks.load(Ordering::SeqCst) > at_pause + 20);
+    });
+}
+
+fn sim(args: &[&str]) -> (bool, Vec<serde_json::Value>) {
+    let out = Command::new(env!("CARGO_BIN_EXE_sim"))
+        .args(args)
+        .output()
+        .expect("run sim");
+    let rows = String::from_utf8_lossy(&out.stdout)
+        .lines()
+        .map(|l| serde_json::from_str(l).expect("one JSON outcome per line"))
+        .collect();
+    (out.status.success(), rows)
+}
+
+#[test]
+fn fifty_cluster_seeds_pass_with_faults() {
+    let jobs = std::thread::available_parallelism()
+        .map_or(2, |n| n.get())
+        .clamp(1, 4)
+        .to_string();
+    let (ok, rows) = sim(&["--seeds", "1..51", "--jobs", &jobs]);
+    let failed: Vec<_> = rows.iter().filter(|r| r["ok"] != true).collect();
+    assert!(ok && failed.is_empty(), "failed seeds: {failed:#?}");
+    assert_eq!(rows.len(), 50);
+    // The nemesis did its job: crashes, including at install failpoints.
+    let crashes: u64 = rows
+        .iter()
+        .map(|r| r["world"]["crashes"].as_u64().unwrap())
+        .sum();
+    let at_failpoints: u64 = rows
+        .iter()
+        .flat_map(|r| {
+            r["world"]["failpoint_crashes"]
+                .as_object()
+                .unwrap()
+                .values()
+                .map(|v| v.as_u64().unwrap())
+                .collect::<Vec<_>>()
+        })
+        .sum();
+    assert!(crashes >= 50, "{crashes} crashes");
+    assert!(at_failpoints >= 5, "{at_failpoints} failpoint crashes");
+}
+
+#[test]
+fn a_seed_replays_exactly_in_another_process() {
+    let (_, a) = sim(&["--seed", "11"]);
+    let (_, b) = sim(&["--seed", "11"]);
+    assert_eq!(a.len(), 1);
+    for k in [
+        "digest", "ops", "ok_ops", "sim_secs", "world", "nemesis", "check",
+    ] {
+        assert_eq!(a[0][k], b[0][k], "{k} differs");
+    }
+}
