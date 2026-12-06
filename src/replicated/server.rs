@@ -567,10 +567,7 @@ impl Server {
         // Election jitter must differ per node *and* per start: wall-clock
         // nanoseconds mixed with the id. (`Instant::now().elapsed()` here
         // was ~0, so the jitter was a constant per node id.)
-        let nanos = super::rt::system_time()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map_or(0, |d| d.as_nanos() as u64);
-        rcfg.seed = cfg.id.wrapping_mul(0x9e37_79b9_7f4a_7c15) ^ nanos;
+        rcfg.seed = election_seed(cfg.id);
         rcfg.incarnation = incarnation(&cfg.dir, cfg.sync)?;
         let mut node = RawNode::new(rcfg, storage.clone());
         // Membership changes already applied to the engine live in the log
@@ -1199,10 +1196,9 @@ impl Server {
                     .collect(),
                 RequestKind::MergeEnd { right } => vec![Op::MergeEnd { right }],
                 RequestKind::Txn(TxnOp::Tso { .. }) => {
-                    let now_ms = super::rt::system_time()
-                        .duration_since(std::time::UNIX_EPOCH)
-                        .map_or(0, |d| d.as_millis() as u64);
-                    vec![Op::Txn(TxnOp::Tso { now_ms })]
+                    vec![Op::Txn(TxnOp::Tso {
+                        now_ms: tso_now_ms(),
+                    })]
                 }
                 RequestKind::Txn(op) => vec![Op::Txn(op)],
                 _ => unreachable!(),
@@ -2519,6 +2515,22 @@ impl Server {
 /// previous ones used: an incarnation issues far fewer than one id per
 /// nanosecond it runs. (A clock stepped back by more than the earlier
 /// incarnation's lifetime could still overlap.)
+/// The Raft election seed: the node id mixed with the wall clock in
+/// nanoseconds, so that it differs per node and per start.
+fn election_seed(id: NodeId) -> u64 {
+    let nanos = super::rt::system_time()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_nanos() as u64);
+    id.wrapping_mul(0x9e37_79b9_7f4a_7c15) ^ nanos
+}
+
+/// The leader's wall clock in milliseconds, proposed with a TSO request.
+fn tso_now_ms() -> u64 {
+    super::rt::system_time()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis() as u64)
+}
+
 fn initial_req_id() -> u64 {
     super::rt::system_time()
         .duration_since(std::time::UNIX_EPOCH)
@@ -2637,6 +2649,89 @@ fn session_to_evict(rows: &[(u64, u64, u64)], max: usize) -> Option<u64> {
 #[cfg(test)]
 mod session_tests {
     use super::*;
+
+    /// 2026-01-01T00:00:00.123456789Z in nanoseconds since the epoch.
+    const WALL_NS: u64 = 1_767_225_600_123_456_789;
+
+    #[test]
+    fn each_wall_clock_reading_keeps_its_unit() {
+        super::super::rt::WallClock::run(WALL_NS, |_| {
+            let d = tempfile::tempdir().unwrap();
+            // Incarnation and the first request id: nanoseconds.
+            assert_eq!(incarnation(d.path(), false).unwrap(), WALL_NS);
+            assert_eq!(initial_req_id(), WALL_NS);
+            // The TSO's clock: milliseconds.
+            assert_eq!(tso_now_ms(), 1_767_225_600_123);
+            // The election seed: the id mixed with nanoseconds.
+            assert_eq!(
+                election_seed(3),
+                3u64.wrapping_mul(0x9e37_79b9_7f4a_7c15) ^ WALL_NS
+            );
+            assert_ne!(election_seed(3), election_seed(4));
+        });
+    }
+
+    #[test]
+    fn a_later_start_reads_a_later_clock_in_the_same_units() {
+        super::super::rt::WallClock::run(WALL_NS, |clock| {
+            let d = tempfile::tempdir().unwrap();
+            let inc = incarnation(d.path(), false).unwrap();
+            let req = initial_req_id();
+            let tso = tso_now_ms();
+            let seed = election_seed(3);
+            // Restart 1 ms later.
+            clock.set(WALL_NS + 1_000_000);
+            // The replica keeps its incarnation; a re-created one is later
+            // by exactly the elapsed nanoseconds.
+            assert_eq!(incarnation(d.path(), false).unwrap(), inc);
+            let d2 = tempfile::tempdir().unwrap();
+            assert_eq!(incarnation(d2.path(), false).unwrap(), inc + 1_000_000);
+            // Request ids start 1 ms of nanoseconds higher, so they never
+            // reuse the last incarnation's unless it issued over 10^6 per ms.
+            assert_eq!(initial_req_id(), req + 1_000_000);
+            // The TSO clock moved by one millisecond.
+            assert_eq!(tso_now_ms(), tso + 1);
+            // The election seed differs per start.
+            assert_ne!(election_seed(3), seed);
+        });
+    }
+
+    #[test]
+    fn a_simulated_listener_outside_a_simulation_is_refused_and_harmless() {
+        let d = tempfile::tempdir().unwrap();
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = l.local_addr().unwrap().to_string();
+        let peers: BTreeMap<NodeId, String> = [(1, addr.clone())].into();
+        let cfg = ServerConfig::new(
+            1,
+            d.path().to_path_buf(),
+            Listener::Simulated(addr.clone()),
+            peers.clone(),
+        );
+        match Server::start(cfg) {
+            Err(crate::Error::InvalidArgument(m)) => {
+                assert!(
+                    m.contains("a simulated listener outside a simulation"),
+                    "{m}"
+                )
+            }
+            Err(e) => panic!("unexpected error {e}"),
+            Ok(_) => panic!("a simulated listener started outside a simulation"),
+        }
+        // What that start left behind does not stop a real one.
+        let h = Server::start(ServerConfig::new(1, d.path().to_path_buf(), l, peers)).unwrap();
+        h.stop();
+    }
+
+    #[test]
+    fn a_wall_clock_before_the_epoch_falls_back_as_before() {
+        super::super::rt::WallClock::run(0, |_| {
+            let d = tempfile::tempdir().unwrap();
+            assert_eq!(incarnation(d.path(), false).unwrap(), 1);
+            assert_eq!(initial_req_id(), 1);
+            assert_eq!(tso_now_ms(), 0);
+        });
+    }
 
     #[test]
     fn a_replica_keeps_its_incarnation_across_restarts() {

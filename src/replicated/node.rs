@@ -317,3 +317,13 @@ fn start_shard(
     sc.cluster_id = cfg.cluster_id;
     Server::start(sc)
 }
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn a_retired_directory_name_uses_wall_clock_nanoseconds() {
+        let ns = 1_767_225_600_123_456_789u64;
+        let u = super::super::rt::WallClock::run(ns, |_| super::unique());
+        assert_eq!(u, ns as u128);
+    }
+}

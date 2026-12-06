@@ -164,6 +164,63 @@ pub fn send_raft(to: &str, payload: Vec<u8>) -> bool {
     }
 }
 
+/// A wall clock a test sets, for pinning the units each caller derives from
+/// it. Only `system_time` and `now` are meant to be called.
+#[cfg(test)]
+pub(crate) struct WallClock(pub std::sync::atomic::AtomicU64);
+
+#[cfg(test)]
+impl WallClock {
+    /// Run `f` on a fresh thread whose wall clock reads `ns` nanoseconds
+    /// after the epoch until `f` moves it with [`WallClock::set`].
+    pub(crate) fn run<R: Send + 'static>(
+        ns: u64,
+        f: impl FnOnce(&WallClock) -> R + Send + 'static,
+    ) -> R {
+        std::thread::spawn(move || {
+            let c = Arc::new(WallClock(std::sync::atomic::AtomicU64::new(ns)));
+            install(c.clone());
+            f(&c)
+        })
+        .join()
+        .unwrap()
+    }
+
+    pub(crate) fn set(&self, ns: u64) {
+        self.0.store(ns, std::sync::atomic::Ordering::SeqCst);
+    }
+}
+
+#[cfg(test)]
+impl Hooks for WallClock {
+    fn now(&self) -> Instant {
+        Instant::now()
+    }
+    fn system_time(&self) -> SystemTime {
+        SystemTime::UNIX_EPOCH
+            + Duration::from_nanos(self.0.load(std::sync::atomic::Ordering::SeqCst))
+    }
+    fn sleep(&self, _: Duration) {
+        unreachable!("the wall-clock fake does not sleep")
+    }
+    fn wait(&self, _: Duration, _: &mut dyn FnMut() -> bool) -> bool {
+        unreachable!("the wall-clock fake does not wait")
+    }
+    fn random_u64(&self) -> u64 {
+        unreachable!()
+    }
+    fn failpoint(&self, _: &str) {}
+    fn spawn(&self, _: String, _: Box<dyn FnOnce() + Send>) -> io::Result<JoinHandle<()>> {
+        unreachable!()
+    }
+    fn listen(&self, _: &str, _: Inbox) {
+        unreachable!()
+    }
+    fn send_raft(&self, _: &str, _: Vec<u8>) {
+        unreachable!()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

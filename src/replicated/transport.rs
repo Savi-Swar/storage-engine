@@ -513,4 +513,77 @@ mod tests {
         assert!(rx.recv_timeout(Duration::from_millis(300)).is_err());
         stop.store(true, Ordering::Relaxed);
     }
+
+    fn inbox(chaos_on: bool) -> (Inbox, Receiver<Event>) {
+        let (tx, rx) = mpsc::channel();
+        let chaos = Arc::new(Chaos {
+            enabled: chaos_on,
+            ..Chaos::default()
+        });
+        (
+            Inbox {
+                events: tx,
+                chaos,
+                shard: 0,
+                cluster: 7,
+            },
+            rx,
+        )
+    }
+
+    #[test]
+    fn an_inbox_drops_foreign_and_partitioned_frames_but_keeps_the_connection() {
+        let (ib, rx) = inbox(true);
+        // A frame for another shard: dropped, the connection stays.
+        let mut other = Vec::new();
+        put_varint(&mut other, 3);
+        put_bytes(&mut other, b"127.0.0.1:1");
+        other.extend_from_slice(&encode_message(&Message::new(MsgType::Heartbeat, 2, 1, 1)));
+        assert!(ib.raft(&other));
+        assert!(rx.try_recv().is_err());
+        // From a partitioned peer: dropped, the connection stays.
+        ib.chaos.partition.lock().insert(2);
+        assert!(ib.raft(&raft_frame()));
+        assert!(rx.try_recv().is_err());
+        // Healed: delivered.
+        ib.chaos.partition.lock().clear();
+        assert!(ib.raft(&raft_frame()));
+        assert!(matches!(rx.try_recv(), Ok(Event::Raft(m, _)) if m.from == 2));
+        // The server is gone: the connection should close.
+        drop(rx);
+        assert!(!ib.raft(&raft_frame()));
+    }
+
+    #[test]
+    fn a_chaos_request_is_answered_here_and_keeps_the_connection() {
+        use super::super::command::{RequestKind, ResponseBody};
+        for chaos_on in [true, false] {
+            let (ib, rx) = inbox(chaos_on);
+            let got = Arc::new(Mutex::new(Vec::new()));
+            let g = got.clone();
+            let replier = Replier::from_fn(move |r: &Response| g.lock().push(r.clone()));
+            let req = Request {
+                id: 9,
+                session: None,
+                kind: RequestKind::Chaos {
+                    partition_from: vec![2],
+                    disk_stall_ms: 5,
+                },
+            };
+            assert!(ib.request(req, replier), "chaos_on={chaos_on}");
+            let body = if chaos_on {
+                ResponseBody::Ok
+            } else {
+                ResponseBody::Error("chaos disabled".into())
+            };
+            assert_eq!(*got.lock(), vec![Response { id: 9, body }]);
+            assert_eq!(ib.chaos.blocks(2), chaos_on);
+            assert_eq!(
+                ib.chaos.disk_stall_ms.load(Ordering::Relaxed),
+                if chaos_on { 5 } else { 0 }
+            );
+            // Answered off the server loop: nothing reaches it.
+            assert!(rx.try_recv().is_err());
+        }
+    }
 }

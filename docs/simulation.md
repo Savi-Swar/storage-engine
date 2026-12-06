@@ -95,7 +95,11 @@ later main changed no patch) against main 30fdbee:
   `results/tpcc-profile/ab-47628854976/`). 32 terminals: 459, 443 and 462
   tx/s before against 467, 466 and 434 after. The medians differ by 1.5%
   and the repetitions overlap. Client time per read: 1.57 to 1.62 ms
-  before, 1.55 to 1.64 after.
+  before, 1.55 to 1.64 after. With one terminal, the latency-bound case,
+  one run each: 116.2 tx/s before and 108.7 after, 6.4% lower. One pair
+  cannot tell that from noise (PR 43's one-terminal pair was 79 and 77,
+  docs/tpcc.md), but this is the case where the seams' thread-local reads
+  in every loop iteration would show, so it is stated here.
 - **Fault campaigns.** Actions runs 47628855496 (linear) and 47628855621
   (transactions), 1 h of load each in 8 chunks. Every node runs with the
   chaos endpoint, which is how the nemesis partitions through `Inbox` and
