@@ -254,15 +254,29 @@ behaviour). Actions run 47623697354 compared it with main
 | before (30fdbee) | 293, 295, 287 | 61.6%, 60.6%, 59.2% |
 | after | 288, 275, 287 | 58.6%, 55.3%, 55.2% |
 
-No change in throughput is detectable with three repetitions: the
-repetitions overlap, but the after side is lower (median 293 to 287 tx/s,
--1.8%; mean -2.7%; one after run, 275, is below every before run). CPU
+No measurable throughput change in three repetitions (median 293 to 287
+tx/s, -1.8%; mean -2.7%; within noise: the repetitions overlap, though one
+after run, 275, is below every before run). CPU
 pressure falls by 3.0, 5.3 and 4.0 points in the three pairs, and the
 repetitions do not overlap, though narrowly (the lowest before run is
 59.2%, the highest after run 58.6%). With one terminal: 79 and 77 tx/s, 25.1% and
-19.1% CPU pressure (one run each). This runner was not short of CPU (about
-60% pressure, against 86% on the runner of the lazy-reads comparison), so
-CPU freed here does not turn into transactions.
+19.1% CPU pressure (one run each). Why removing that much CPU did not move throughput: each of the 32
+terminals runs its next transaction as soon as the last one finishes, so
+throughput is 32 divided by a transaction's latency, and that latency is
+made of read and commit rounds through Raft. The per-read split did not
+move: 2.32 to 2.44 ms per read before and 2.34 to 2.44 after, of which the
+ReadIndex round is 1.64 to 1.70 ms before and 1.60 to 1.77 after, queueing
+0.45 to 0.47 and 0.43 to 0.49, and applying and serving under 0.1 ms on
+both sides. Compaction runs on its own thread. The manifest write holds only
+the lock that orders version edits (readers take the current version
+without it), and a write waits for background work only when level 0 or
+the immutable memtables back up past their triggers (the tpcc reports do
+not record whether that happened). This runner
+was not short of CPU (about 60% pressure, against 86% on the runner of the
+lazy-reads comparison), so the compaction CPU was not taking cores from
+the shard and transport threads that carry those rounds; removing it left
+more idle time, not shorter rounds. Compaction is off the critical path
+here. On a runner short of CPU it might not be; that is not measured.
 
 Two `tpcc-perf.yml` profiles show where the CPU went, one of main (run
 47626470554) and one of this change (run 47623697446), in
