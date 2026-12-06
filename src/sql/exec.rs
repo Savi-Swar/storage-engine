@@ -13,7 +13,7 @@ use super::value::{
 use crate::error::{Error, Result};
 use crate::txn::{Txn, TxnIter};
 use std::cmp::Ordering;
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::{BTreeMap, HashMap, VecDeque};
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct QueryResult {
@@ -677,7 +677,9 @@ impl Op for Limit {
 
 /// Index nested-loop join: for every outer row, probe the inner table with
 /// the `ON` equalities that bind an inner column to an outer expression,
-/// then apply the rest of `ON` to the combined row.
+/// then apply the rest of `ON` to the combined row. Chosen only when those
+/// equalities give the inner table a primary-key or index access path;
+/// otherwise [`HashJoin`] reads the inner table once.
 struct NestedLoopJoin {
     outer: Box<dyn Op>,
     inner: Table,
@@ -686,6 +688,8 @@ struct NestedLoopJoin {
     eq: Vec<(usize, Expr)>,
     residual: Option<Expr>,
     outer_width: usize,
+    /// `LEFT JOIN`: an outer row with no match is emitted NULL-padded.
+    left: bool,
     current: Option<Row>,
     matches: VecDeque<Row>,
 }
@@ -713,6 +717,12 @@ impl Op for NestedLoopJoin {
                     Some(v.coerce(self.inner.columns[*col].ty).unwrap_or(Value::Null));
             }
             if skip {
+                // A NULL join key matches nothing.
+                if self.left {
+                    self.matches
+                        .push_back(vec![Value::Null; self.inner.columns.len()]);
+                    self.current = Some(outer);
+                }
                 continue;
             }
             let access = plan_access(&self.inner, &self.inner_indexes, &bounds);
@@ -735,6 +745,120 @@ impl Op for NestedLoopJoin {
                     }
                 }
                 self.matches.push_back(inner);
+            }
+            if self.left && self.matches.is_empty() {
+                self.matches
+                    .push_back(vec![Value::Null; self.inner.columns.len()]);
+            }
+            self.current = Some(outer);
+        }
+    }
+}
+
+/// Hash join: reads the inner table once into a map from its join-key
+/// values (the `ON` equalities' inner columns, encoded like index keys) to
+/// rows, then probes it with each outer row. Used when the equalities give
+/// the inner table no primary-key or index access path, so an index
+/// nested loop would scan the whole inner table once per outer row. With no
+/// equalities at all the key is empty and every outer row is checked
+/// against every inner row, but the inner table is still read only once.
+/// Inner rows with a NULL key never match and are not stored. The map
+/// holds the whole inner table in memory.
+struct HashJoin {
+    outer: Box<dyn Op>,
+    /// Taken on the first `next`, when the map is built.
+    inner: Option<Table>,
+    inner_types: Vec<Type>,
+    /// (inner column, expression over the outer row)
+    eq: Vec<(usize, Expr)>,
+    residual: Option<Expr>,
+    outer_width: usize,
+    inner_width: usize,
+    left: bool,
+    map: HashMap<Vec<u8>, Vec<Row>>,
+    current: Option<Row>,
+    matches: VecDeque<Row>,
+}
+
+impl HashJoin {
+    fn build(&mut self, txn: &mut Txn<'_>) -> Result<()> {
+        let Some(inner) = self.inner.take() else {
+            return Ok(());
+        };
+        let mut scan = scan_op(&inner, Access::Full);
+        'rows: while let Some(row) = scan.next(txn)? {
+            let mut key = Vec::new();
+            for (c, _) in &self.eq {
+                if row[*c].is_null() {
+                    continue 'rows;
+                }
+                encode_key(&mut key, &row[*c]);
+            }
+            self.map.entry(key).or_default().push(row);
+        }
+        Ok(())
+    }
+}
+
+impl Op for HashJoin {
+    fn next(&mut self, txn: &mut Txn<'_>) -> Result<Option<Row>> {
+        self.build(txn)?;
+        loop {
+            if let Some(inner) = self.matches.pop_front() {
+                let mut row = self.current.clone().unwrap();
+                row.extend(inner);
+                return Ok(Some(row));
+            }
+            let Some(outer) = self.outer.next(txn)? else {
+                return Ok(None);
+            };
+            // The probe key: each outer value coerced to its inner column's
+            // type, as the index nested loop does. NULL matches nothing.
+            let mut key = Vec::new();
+            let mut probe = Vec::with_capacity(self.eq.len());
+            let mut null_key = false;
+            for (c, e) in &self.eq {
+                let v = eval(e, &outer)?;
+                let k = if v.is_null() {
+                    Value::Null
+                } else {
+                    v.clone()
+                        .coerce(self.inner_types[*c])
+                        .unwrap_or(Value::Null)
+                };
+                if k.is_null() {
+                    null_key = true;
+                    break;
+                }
+                encode_key(&mut key, &k);
+                probe.push(v);
+            }
+            if !null_key {
+                if let Some(bucket) = self.map.get(&key) {
+                    let mut combined = outer.clone();
+                    combined.resize(self.outer_width, Value::Null);
+                    for inner in bucket {
+                        let eq_ok = self
+                            .eq
+                            .iter()
+                            .zip(&probe)
+                            .all(|((c, _), v)| compare(v, &inner[*c]) == Some(Ordering::Equal));
+                        if !eq_ok {
+                            continue;
+                        }
+                        if let Some(r) = &self.residual {
+                            combined.truncate(self.outer_width);
+                            combined.extend(inner.iter().cloned());
+                            if !eval(r, &combined)?.truthy() {
+                                continue;
+                            }
+                        }
+                        self.matches.push_back(inner.clone());
+                    }
+                }
+            }
+            if self.left && self.matches.is_empty() {
+                self.matches.push_back(vec![Value::Null; self.inner_width]);
             }
             self.current = Some(outer);
         }
@@ -999,16 +1123,46 @@ fn build_source(txn: &mut Txn<'_>, sel: &Select) -> Result<Source> {
             left: Box::new(a),
             right: Box::new(b),
         });
-        op = Box::new(NestedLoopJoin {
-            outer: op,
-            inner,
-            inner_indexes,
-            eq,
-            residual,
-            outer_width: scope.cols.len(),
-            current: None,
-            matches: VecDeque::new(),
-        });
+        let left = j.kind == JoinKind::Left;
+        // An index nested loop only pays off if the equalities reach a
+        // primary-key or index prefix of the inner table; the probe values
+        // do not change which path the planner picks.
+        let mut probe_bounds = vec![ColBounds::default(); inner.columns.len()];
+        for (c, _) in &eq {
+            probe_bounds[*c].eq = Some(Value::Null);
+        }
+        let indexed = !eq.is_empty()
+            && !matches!(
+                plan_access(&inner, &inner_indexes, &probe_bounds),
+                Access::Full
+            );
+        op = if indexed {
+            Box::new(NestedLoopJoin {
+                outer: op,
+                inner,
+                inner_indexes,
+                eq,
+                residual,
+                outer_width: scope.cols.len(),
+                left,
+                current: None,
+                matches: VecDeque::new(),
+            })
+        } else {
+            Box::new(HashJoin {
+                outer: op,
+                inner_types: inner.columns.iter().map(|c| c.ty).collect(),
+                inner_width: inner.columns.len(),
+                inner: Some(inner),
+                eq,
+                residual,
+                outer_width: scope.cols.len(),
+                left,
+                map: HashMap::new(),
+                current: None,
+                matches: VecDeque::new(),
+            })
+        };
         scope = combined;
     }
     if let Some(w) = &sel.where_ {

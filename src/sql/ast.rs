@@ -92,8 +92,17 @@ impl TableRef {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum JoinKind {
+    Inner,
+    /// `LEFT [OUTER] JOIN`: every left row appears, NULL-padded when no
+    /// right row satisfies `ON`.
+    Left,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Join {
+    pub kind: JoinKind,
     pub table: TableRef,
     pub on: Expr,
 }
