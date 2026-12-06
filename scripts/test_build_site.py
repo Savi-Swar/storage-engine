@@ -87,8 +87,38 @@ class Details(unittest.TestCase):
         if rec is not None:
             self.assertEqual(rec["step"], "columnar-duckdb")
 
-    def test_an_open_anomaly_is_stated_not_claimed_away(self):
+    def test_the_first_campaigns_anomaly_stays_on_the_page(self):
         page = build_site.build(Path(tempfile.mkdtemp()) / "site", "0" * 16).read_text()
-        if (ROOT / "results/evidence/campaigns/txn/summary.json").exists():
-            self.assertIn("open anomaly", page)
-            self.assertNotIn("with 0 anomalies", page)
+        first = json.loads((ROOT / "results/evidence/campaigns/txn/summary.json").read_text())
+        if build_site.nbad(first):
+            self.assertIn(f"the first campaign (run {first['run_id']}) found a stale read", page)
+            self.assertIn("these hours do not count toward the target", page)
+        self.assertNotIn("with 0 anomalies", page)
+
+    def test_the_50_hour_campaign_row_comes_from_its_summary(self):
+        page = build_site.build(Path(tempfile.mkdtemp()) / "site", "0" * 16).read_text()
+        full = json.loads((ROOT / "results/evidence/campaigns/txn-50h/summary.json").read_text())
+        self.assertIn(f"{full['load_hours']:.0f} h in {full['chunks']} chunks", page)
+        n = build_site.load("results/evidence/campaigns/txn-50h/nemesis.json")
+        self.assertIn(
+            f"{n['faults']:,} faults ({full['nemesis_events']:,} nemesis events with recoveries), "
+            f"{build_site.nbad(full)} bad chunks",
+            page,
+        )
+        self.assertEqual(n["run_id"], full["run_id"])
+
+    def test_an_unexplained_failure_is_listed_under_misses(self):
+        page = build_site.build(Path(tempfile.mkdtemp()) / "site", "0" * 16).read_text()
+        crash = json.loads((ROOT / "results/evidence/repro/snapshot-crash-stale-read.json").read_text())
+        misses = page.split("<h2>What it misses</h2>", 1)[1].split("</ul>", 1)[0]
+        self.assertIn(f"CI run {crash['failing_run']}", misses)
+
+    def test_dst_and_sweep_numbers_come_from_results(self):
+        page = build_site.build(Path(tempfile.mkdtemp()) / "site", "0" * 16).read_text()
+        d = json.loads(sorted(ROOT.glob("results/sim/*/summary.json"))[-1].read_text())
+        e = d["engine_nc"]
+        self.assertIn(f"deadlocks on {e['failed']} of {e['seeds']} seeds, first at seed {e['first_failing_seed']}", page)
+        sweeps = [json.loads(p.read_text()) for p in ROOT.glob("results/sim/sweeps/*.json")]
+        if sweeps:
+            total = sum(s["runs"] for s in sweeps)
+            self.assertIn(f"{len(sweeps)} run{'s' if len(sweeps) != 1 else ''}, {total:,} seeds", page)
