@@ -1622,7 +1622,7 @@
    ]
   },
   {
-   "text": "readers finish transactions whose client died; Jepsen transaction mode on real processes: 0 anomalies in the first 8 minutes of fault injection, then the 50-hour campaign found one (run 47379305915, seed 591500001: a stale read; the final total was 814 against 800, 14 too high, consistent with a lost update; 592 audits flagged) | open until a clean 50-hour run: the cause, a snapshot install cut short by a kill, is fixed; a replay of the seed on the fixed code was clean 24 of 24, and the 50-hour campaign restarts from zero |",
+   "text": "readers finish transactions whose client died; Jepsen transaction mode on real processes: 0 anomalies in the first 8 minutes of fault injection, then the 50-hour campaign found one (run 47379305915, seed 591500001: a stale read; the final total was 814 against 800, 14 too high, consistent with a lost update; 592 audits flagged) | the cause, a snapshot install cut short by a kill, is fixed; a replay of the seed on the fixed code was clean 24 of 24; 50 h of transactional fault campaigns (304 chunks, run 47528535976) at `c468b48`: 0 SI violations, 0 chunks with an unplanned node outage; one open issue, a stale read in a crash test (below) |",
    "checks": [
     {
      "value": "0",
@@ -1661,16 +1661,32 @@
      "expr": "str(sum(p.startswith('audit') for p in load('results/evidence/jepsen-txn/1796404492.json')['txn']['problems']))"
     },
     {
-     "value": "50",
-     "why": "roadmap target (50 hours)"
-    },
-    {
      "value": "24",
      "expr": "str(len(load('results/evidence/repro/txn-591500001-after-pr20.json')['attempts']))"
     },
     {
      "value": "24",
      "expr": "str(sum(1 for a in load('results/evidence/repro/txn-591500001-after-pr20.json')['attempts'] if a['seed'] == 591500001 and a['exit_code'] == 0 and a['problems'] == 0 and not a['si_violation'] and a['final_total'] == a['expected_total']))"
+    },
+    {
+     "value": "50",
+     "expr": "f(load('results/evidence/campaigns/txn-50h/summary.json')['load_hours'], '.0f')"
+    },
+    {
+     "value": "304",
+     "expr": "str(load('results/evidence/campaigns/txn-50h/summary.json')['chunks'])"
+    },
+    {
+     "value": "47528535976",
+     "expr": "load('results/evidence/campaigns/txn-50h/summary.json')['run_id']"
+    },
+    {
+     "value": "0",
+     "expr": "str(len(load('results/evidence/campaigns/txn-50h/summary.json')['anomalous_chunks']))"
+    },
+    {
+     "value": "0",
+     "expr": "str(len(load('results/evidence/campaigns/txn-50h/summary.json')['invalid_chunks']))"
     }
    ]
   },
@@ -2121,6 +2137,71 @@
     {
      "value": "50",
      "why": "roadmap target (50 hours)"
+    }
+   ]
+  },
+  {
+   "text": "The restarted campaign (GitHub Actions run 47528535976, on main's code at",
+   "checks": [
+    {
+     "value": "47528535976",
+     "expr": "load('results/evidence/campaigns/txn-50h/summary.json')['run_id']"
+    }
+   ]
+  },
+  {
+   "text": "ran 304 chunks, 50 h of load with 112,816 faults. The checker found 0 SI violations and no anomalous, failed or undecided chunk, and 0 chunks had a node down outside the nemesis's kill windows (the node check reads every chunk's resource log). That is 50 hours of this fault mix at one commit, not a proof of snapshot isolation.",
+   "checks": [
+    {
+     "value": "304",
+     "expr": "str(load('results/evidence/campaigns/txn-50h/summary.json')['chunks'])"
+    },
+    {
+     "value": "50",
+     "expr": "f(load('results/evidence/campaigns/txn-50h/summary.json')['load_hours'], '.0f')"
+    },
+    {
+     "value": "112,816",
+     "expr": "f(load('results/evidence/campaigns/txn-50h/summary.json')['nemesis_events'], ',')"
+    },
+    {
+     "value": "0",
+     "expr": "str(len(load('results/evidence/campaigns/txn-50h/summary.json')['anomalous_chunks']))"
+    },
+    {
+     "value": "0",
+     "expr": "str(len(load('results/evidence/campaigns/txn-50h/summary.json')['invalid_chunks']))"
+    },
+    {
+     "value": "50",
+     "expr": "f(load('results/evidence/campaigns/txn-50h/summary.json')['load_hours'], '.0f')"
+    }
+   ]
+  },
+  {
+   "text": "Open issue: one unexplained stale read in the crash tests (CI run 47555405024).",
+   "checks": [
+    {
+     "value": "47555405024",
+     "expr": "load('results/evidence/repro/snapshot-crash-stale-read.json')['failing_run']"
+    }
+   ]
+  },
+  {
+   "text": "It has not reproduced in 1,200 reruns",
+   "checks": [
+    {
+     "value": "1,200",
+     "expr": "f(load('results/evidence/repro/snapshot-crash-stale-read.json')['total_pass'], ',') if load('results/evidence/repro/snapshot-crash-stale-read.json')['total_fail'] == 0 else 'a rerun failed'"
+    }
+   ]
+  },
+  {
+   "text": "would skip entries stops the process with a message naming both indexes ([PR 35](https://github.com/Savi-Swar/storage-engine/pull/35)).",
+   "checks": [
+    {
+     "value": "35",
+     "why": "pull request number"
     }
    ]
   }

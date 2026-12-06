@@ -1,0 +1,23 @@
+{
+  "mode": "txn",
+  "run_id": "47528535976",
+  "commit": "c468b48adce19f87b888b715cdb19c0232a3aadf",
+  "chunks": 304,
+  "load_seconds": 180000,
+  "load_hours": 50.0,
+  "planned_seconds": 180000,
+  "nemesis_events": 112816,
+  "anomalous_chunks": [],
+  "failed_chunks": [],
+  "unknown_chunks": [],
+  "invalid_chunks": [],
+  "killed_jobs": [],
+  "unrun_seconds": 0,
+  "peak_node_rss_mb": {
+    "n1": 688,
+    "n2": 708,
+    "n3": 700
+  },
+  "checker_max_seconds": 0.0,
+  "jepsen_peak_rss_mb": 59
+}
