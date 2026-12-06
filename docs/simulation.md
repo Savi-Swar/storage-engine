@@ -1,7 +1,10 @@
 # Deterministic simulation of the replicated server
 
-Status: in progress (December 2026). This change adds the seams; the
-simulator itself comes next. Nothing below is measured yet.
+Status: in progress (December 2026). The simulator runs one shard group of
+real nodes with register clients (`src/sim/`, `src/bin/sim.rs`). Several
+shards, transactions, the full negative-control table and a sweep workflow
+come next. The first numbers are under "First runs" below; they are not yet
+the pre-registered table.
 
 ## Why
 
@@ -42,16 +45,78 @@ are. The seams are at their leaf calls, in `src/rt.rs`:
 | `rand::random` (client session ids) | `rt::random_u64`                                           |
 | `failpoint(name)`                   | `rt::failpoint` (the simulation may crash the node there)  |
 | peer send, listener, reply          | `rt::send_raft`, `rt::listen`, `Replier::from_fn`          |
+| client request (socket)             | `rt::call`                                                 |
+| blocking `recv`, thread `join`      | `rt::recv`, `rt::join`                                     |
+| engine condition variables          | `rt::Cv` (`parking_lot::Condvar` and a notify count)       |
+| engine `LOCK` file                  | `rt::lock_file` (a crashed node's lock is released)        |
 
 A thread with no hooks installed calls std directly. Production never
 installs hooks, so there each seam costs one thread-local read.
 
 `scripts/check_rt_seams.py` (run in CI) fails on any direct clock, sleep,
-thread, randomness or `HashMap`/`HashSet` use in the covered files. Each
+thread, join, blocking receive, condition variable, file lock, randomness
+or `HashMap`/`HashSet` use in the covered files (the engine's `db.rs` and
+the replicated server's). Each
 exception is marked `rt-ok` with its reason: code that runs only over real
 TCP, or a hash map that is only looked up. `Server.writes` is a `BTreeMap`
 now, so timeout and step-down replies go out in request order rather than
 in an order that differs per process.
+
+## The simulator
+
+`src/sim/world.rs` runs each simulated thread on a real OS thread and lets
+one run at a time. The running thread holds the baton until it enters a
+seam that would block: a wait, a sleep, a receive, a join, or the end of
+the thread. Then:
+
+- the scheduler delivers every message due by now, in (time, sequence)
+  order;
+- it evaluates every waiting thread's condition itself (the waiter is
+  blocked, so nothing runs concurrently with it), and wakes those whose
+  condition holds or whose deadline passed;
+- it picks one runnable thread at random from the seed and hands it the
+  baton;
+- if nothing can run, it moves the virtual clock to the next deadline or
+  delivery. If there is none, the run fails as a deadlock.
+
+Each hand-off moves the clock on by up to 20 µs, standing for CPU time. A
+thread whose wait is already satisfied still yields one time in ten, so a
+busy thread does not run unopposed.
+
+The network delays each message by 0.1 to 5 ms and can drop or duplicate
+it. A partition cuts links between nodes. A crash marks every thread of a
+node dead and removes its listeners and file locks; a restart is a new
+incarnation on the same directory. A failpoint can crash its node right
+there. A pause stops scheduling a node's threads. A skew offsets one node's
+wall clock. A panic on any thread fails the run.
+
+The run's digest folds in every scheduling decision, delivery, fault,
+failpoint, random draw and client result. Two runs of a seed agree only if
+the digests do.
+
+`src/sim/cluster.rs` is the first scenario:
+
+- three nodes form one shard group;
+- three clients use the real `Client` on four register keys;
+- 10 simulated seconds of load with a nemesis every 0.1 to 1.5 s (crash
+  while a majority stays up, restart, pause, partition, heal, skew);
+- a failpoint crash chance of 5% per failpoint reached;
+- 0.5% message loss and 0.5% duplication;
+- then everything is healed and restarted for 5 more seconds, and at least
+  one operation must succeed;
+- the history is checked with `src/linearizability.rs`.
+
+To run it:
+
+```bash
+cargo run --release --bin sim -- --seed 18
+cargo run --release --bin sim -- --seeds 1..201 --jobs 4
+```
+
+Each seed runs in a process of its own, because a crashed node's threads
+stay blocked in it. `tests/sim.rs` runs 50 seeds and a replay in CI.
+`scripts/sim-negative-control.sh` builds in a bug and requires the
+simulator to catch it, in CI too.
 
 ## The model, and its limits
 
@@ -64,6 +129,11 @@ in an order that differs per process.
 - No kernel, TCP or file-system bugs: connection resets, partial frames
   and fsync semantics are outside the model.
 - A seed replays on the same binary only.
+- Interleavings are explored only at seams. Two threads that race between
+  seams (for example on a `parking_lot` mutex and a flag) run one after the
+  other here, so such a race is never seen. A lost wakeup in the engine
+  that hung a macOS CI run on Dec 6 is of this kind, and the simulator
+  cannot find it.
 
 ## Acceptance (fixed before the table is run)
 
