@@ -1,0 +1,107 @@
+#!/usr/bin/env bash
+# Write-path comparison against RocksDB on this machine: fillseq and
+# fillrandom, 100 B and 1000 B values, about 1 GB of user data per run,
+# 8 writer threads, REPS runs of each, the two engines in alternating order.
+# Each run is one timed step under the bench protocol (~/Projects/BENCH-PROTOCOL.md):
+#   gate      memory_pressure free >= 20%, compressor <= 4 GB, no foreign
+#             process over 50% CPU, on AC power with the battery >= 80%;
+#             gives up after 30 min and releases the lock;
+#   lock      HARD in ~/Projects/.bench-lock, held across steps;
+#   cooldown  1-minute load <= 2.5, at most 180 s (the wait, the start load
+#             and whether the gate was met are recorded);
+#   record    top 10 processes by CPU, power, thermal limit and swap before
+#             and after, in a sidecar JSON per step.
+# The lock is removed when the last step ends, or on exit.
+#
+# usage: scripts/fillbench.sh <ycsb built with --features rocksdb-bench> <out dir> <data dir> [reps]
+set -uo pipefail
+BIN=$1
+OUT=$2
+DATA=$3
+REPS=${4:-3}
+LOCK=$HOME/Projects/.bench-lock
+OWNER=${GUARDED_OWNER:-storage-engine}
+SHA=$(git rev-parse HEAD)
+WHAT="fillseq/fillrandom x 100/1000 B x lsm/rocksdb x $REPS"
+mkdir -p "$OUT/slot" "$DATA"
+echo "$SHA" > "$OUT/commit"
+{ sysctl -n machdep.cpu.brand_string hw.ncpu hw.memsize; sw_vers -productVersion; rustc --version; } > "$OUT/machine.txt"
+# Only ever remove our own lock line.
+release() { if grep -q "^$OWNER " "$LOCK" 2>/dev/null; then rm -f "$LOCK"; fi; }
+trap release EXIT
+others_lock() { [ -f "$LOCK" ] && ! grep -q "^$OWNER " "$LOCK"; }
+
+lock() { echo "$OWNER $(date -u +%Y-%m-%dT%H:%M:%SZ) $1 $2" > "$LOCK"; }
+load1() { sysctl -n vm.loadavg | awk '{print $2}'; }
+swap_mb() { sysctl -n vm.swapusage | sed -E 's/.*used = ([0-9.]+)M.*/\1/' | cut -d. -f1; }
+free_pct() { memory_pressure | sed -nE 's/.*free percentage: ([0-9]+)%.*/\1/p'; }
+compressor_mb() { top -l 1 | sed -nE 's/.*\(.*, ([0-9]+)([MG]) compressor\).*/\1 \2/p' | awk '{print ($2=="G") ? $1*1024 : $1}'; }
+on_ac() { grep -q "AC Power" <<< "$(pmset -g batt | head -1)"; }
+battery() { pmset -g batt | grep -Eo '[0-9]+%' | head -1 | tr -d %; }
+top10() { ps -Ao pcpu,rss,comm -r | head -11; }
+state() {
+  python3 -I -c 'import json,sys; print(json.dumps(dict(zip(["uptime","load1","free_pct","compressor_mb","swap_used_mb","power","therm","top10"], sys.argv[1:]))))' \
+    "$(uptime)" "$(load1)" "$(free_pct)" "$(compressor_mb)" "$(swap_mb)" "$(pmset -g batt | tr '\n' ' ')" "$(pmset -g therm 2>/dev/null | tr '\n' ' ')" "$(top10)"
+}
+gate() {
+  local t0=$SECONDS f c b busy
+  while :; do
+    f=$(free_pct); c=$(compressor_mb); b=$(battery)
+    busy=$(ps -Ao pid,pcpu,comm -r | awk 'NR>1 && $2>50 && $0 !~ /Claude|claude|ycsb/ {print $1" "$2"% "$3}' | head -3)
+    if ! others_lock && [ "${f:-0}" -ge 20 ] && [ "${c:-0}" -le 4096 ] && on_ac && [ "${b:-0}" -ge 80 ] && [ -z "$busy" ]; then return 0; fi
+    echo "gate not met: free ${f}%, compressor ${c} MB, battery ${b}% $(on_ac && echo AC || echo 'not on AC'); busy: ${busy:-none}; lock: $(cat "$LOCK" 2>/dev/null || echo none)"
+    if [ $((SECONDS - t0)) -ge 1800 ]; then return 1; fi
+    release; sleep 30
+  done
+}
+cooldown() { # sets WAIT_S, START_LOAD, QUIET
+  local t0=$SECONDS
+  while awk -v l="$(load1)" 'BEGIN{exit !(l > 2.5)}' && [ $((SECONDS - t0)) -lt 180 ]; do sleep 5; done
+  WAIT_S=$((SECONDS - t0)); START_LOAD=$(load1)
+  if awk -v l="$START_LOAD" 'BEGIN{exit !(l <= 2.5)}'; then QUIET=true; else QUIET=false; fi
+}
+run_step() { # name order cmd...
+  local name=$1 order=$2; shift 2
+  gate || { echo "GATE FAILED for $name after 30 min"; return 2; }
+  lock HARD "timing: $name ($WHAT)"
+  cooldown
+  local before t0 t1 rc bg after
+  before=$(state)
+  t0=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+  echo "== $t0 HARD $name (cooldown ${WAIT_S}s, load $START_LOAD, quiet $QUIET)"
+  "$@"; rc=$?
+  t1=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+  bg=false; grep -q "^$OWNER .* HARD " "$LOCK" || bg=true
+  after=$(state)
+  python3 -I -c 'import json,sys
+n,o,s,t0,t1,rc,bg,b,a,w,l,q,out=sys.argv[1:]; b=json.loads(b); a=json.loads(a)
+g=int(a["swap_used_mb"])-int(b["swap_used_mb"])
+json.dump({"step":n,"order":int(o),"commit":s,"start":t0,"end":t1,"exit_code":int(rc),"bg_work":bg=="true","lock_mode":"HARD",
+ "cooldown_wait_s":int(w),"start_load1":float(l),"quiet_gate_load1_max":2.5,"quiet_gate_met":q=="true",
+ "swap_growth_mb":g,"swap_growth_ok":g<=1024,"before":b,"after":a}, open(f"{out}/slot/{n}-{t0}.json","w"), indent=2)' \
+    "$name" "$order" "$SHA" "$t0" "$t1" "$rc" "$bg" "$before" "$after" "$WAIT_S" "$START_LOAD" "$QUIET" "$OUT"
+  echo "== $t1 done $name rc=$rc bg_work=$bg"
+  return $rc
+}
+
+rc=0
+order=0
+cell=0
+for rep in $(seq 1 "$REPS"); do
+  for wl in fillseq fillrandom; do
+    for vs in 100 1000; do
+      if [ "$vs" = 100 ]; then records=8000000; else records=1000000; fi
+      if [ $(((rep + cell) % 2)) -eq 0 ]; then engines="lsm rocksdb"; else engines="rocksdb lsm"; fi
+      cell=$((cell + 1))
+      for engine in $engines; do
+        order=$((order + 1))
+        run_step "$wl-$vs-$engine-r$rep" "$order" env BENCH_COMMIT="$SHA" "$BIN" --engine "$engine" \
+          --workload "$wl" --records "$records" --value-size "$vs" --threads 8 --seed "$rep" \
+          --dir "$DATA" --json "$OUT/fill.jsonl" || { rc=$?; break 4; }
+      done
+    done
+  done
+done
+release; rm -rf "$DATA"
+echo "== slot done $(date -u +%H:%M:%SZ) rc=$rc; lock released"
+exit $rc

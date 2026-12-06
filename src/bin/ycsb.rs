@@ -8,6 +8,13 @@
 //! 1..=100. Keys are `user` + 16 hex digits of a 64-bit hash of the record
 //! id, so the load phase writes in random key order (YCSB's default
 //! hashed-key behaviour).
+//!
+//! `fillseq` and `fillrandom` are write-only loads for the write-path
+//! comparison (scripts/fillbench.sh): every record once, keys in ascending
+//! order or in hashed (random) order, then flush and wait for compaction.
+//! They report writes/s, write amplification from the engine's own counters
+//! and from the operating system's disk-write counters, and space
+//! amplification, and then check that every record reads back.
 
 use clap::Parser;
 use hdrhistogram::Histogram;
@@ -26,7 +33,7 @@ struct Args {
     /// lsm | rocksdb
     #[arg(long, default_value = "lsm")]
     engine: String,
-    /// a | b | c | d | e | f | load | scan1m | all
+    /// a | b | c | d | e | f | load | scan1m | fillseq | fillrandom | all
     #[arg(long, default_value = "a")]
     workload: String,
     #[arg(long, default_value_t = 1_000_000)]
@@ -280,6 +287,92 @@ fn make_key(id: u64) -> [u8; 20] {
     k
 }
 
+/// `user` + the id as 16 hex digits: keys sort in id order (fillseq).
+fn make_seq_key(id: u64) -> [u8; 20] {
+    let mut k = *b"user0000000000000000";
+    const HEX: &[u8; 16] = b"0123456789abcdef";
+    for i in 0..16 {
+        k[4 + i] = HEX[((id >> (60 - 4 * i)) & 0xf) as usize];
+    }
+    k
+}
+
+/// RocksDB built into this binary (Cargo.lock; a unit test keeps it in step).
+#[allow(dead_code)]
+const ROCKSDB_VERSION: &str = "8.10.0 (librocksdb-sys 0.16.0+8.10.0, rocksdb crate 0.22.0)";
+
+/// Bytes this process has written to storage devices, as the OS counts them
+/// (macOS `proc_pid_rusage` ri_diskio_byteswritten, Linux /proc/self/io
+/// write_bytes). Page-cache writes count once the kernel writes them back.
+fn process_disk_written() -> Option<u64> {
+    #[cfg(target_os = "macos")]
+    {
+        let mut info: libc::rusage_info_v4 = unsafe { std::mem::zeroed() };
+        let rc = unsafe {
+            libc::proc_pid_rusage(
+                std::process::id() as libc::c_int,
+                libc::RUSAGE_INFO_V4,
+                &mut info as *mut libc::rusage_info_v4 as *mut libc::rusage_info_t,
+            )
+        };
+        (rc == 0).then_some(info.ri_diskio_byteswritten)
+    }
+    #[cfg(target_os = "linux")]
+    {
+        let s = std::fs::read_to_string("/proc/self/io").ok()?;
+        s.lines()
+            .find_map(|l| l.strip_prefix("write_bytes: "))
+            .and_then(|v| v.trim().parse().ok())
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+    {
+        None
+    }
+}
+
+/// Bytes written to the machine's block devices by everything on it
+/// (macOS IOBlockStorageDriver statistics, Linux /proc/diskstats).
+fn device_disk_written() -> Option<u64> {
+    #[cfg(target_os = "macos")]
+    {
+        let out = std::process::Command::new("ioreg")
+            .args(["-c", "IOBlockStorageDriver", "-r", "-w", "0"])
+            .output()
+            .ok()?;
+        let text = String::from_utf8_lossy(&out.stdout);
+        let mut total = None;
+        for part in text.split("\"Bytes (Write)\"=").skip(1) {
+            let digits: String = part.chars().take_while(|c| c.is_ascii_digit()).collect();
+            *total.get_or_insert(0u64) += digits.parse::<u64>().ok()?;
+        }
+        total
+    }
+    #[cfg(target_os = "linux")]
+    {
+        // Whole disks only, so partitions are not counted twice.
+        let s = std::fs::read_to_string("/proc/diskstats").ok()?;
+        let mut total = 0u64;
+        for l in s.lines() {
+            let f: Vec<&str> = l.split_whitespace().collect();
+            if f.len() < 10 {
+                continue;
+            }
+            let name = f[2];
+            let whole = (name.starts_with("nvme") && !name.contains('p'))
+                || ((name.starts_with("sd") || name.starts_with("vd"))
+                    && !name.ends_with(|c: char| c.is_ascii_digit()));
+            if whole {
+                total += f[9].parse::<u64>().ok()? * 512;
+            }
+        }
+        Some(total)
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+    {
+        None
+    }
+}
+
 /// YCSB's ZipfianGenerator (Gray et al. "Quickly generating billion-record
 /// synthetic databases") over `items` elements, theta 0.99.
 struct Zipfian {
@@ -492,9 +585,14 @@ fn random_value(rng: &mut impl RngCore, buf: &mut [u8]) {
 }
 
 /// Load phase: `records` inserts split evenly across threads, hashed keys.
-fn load(store: &dyn Store, args: &Args) -> (Duration, Hists) {
+/// With `seq`, threads instead take ids from one shared counter and write
+/// sequential keys, so the keys reach the engine in ascending order (out of
+/// order only among the writes in flight at once).
+fn load(store: &dyn Store, args: &Args, seq: bool) -> (Duration, Hists) {
     let t0 = Instant::now();
     let per = args.records / args.threads as u64;
+    let next = AtomicU64::new(0);
+    let next = &next;
     let hists: Vec<Hists> = std::thread::scope(|s| {
         let handles: Vec<_> = (0..args.threads)
             .map(|t| {
@@ -502,6 +600,20 @@ fn load(store: &dyn Store, args: &Args) -> (Duration, Hists) {
                     let mut rng = StdRng::seed_from_u64(args.seed * 7919 + t as u64);
                     let mut h = Hists::new();
                     let mut val = vec![0u8; args.value_size];
+                    if seq {
+                        loop {
+                            let id = next.fetch_add(1, Ordering::Relaxed);
+                            if id >= args.records {
+                                break;
+                            }
+                            random_value(&mut rng, &mut val);
+                            let k = make_seq_key(id);
+                            let t = Instant::now();
+                            store.put(&k, &val);
+                            h.record(Op::Insert, t.elapsed().as_nanos() as u64);
+                        }
+                        return h;
+                    }
                     let start = t as u64 * per;
                     let end = if t + 1 == args.threads {
                         args.records
@@ -645,7 +757,120 @@ fn machine() -> Value {
     })
 }
 
+/// One `fillseq` or `fillrandom` run: load every record once into a fresh
+/// database, flush and wait for compaction, measure, then read it all back.
+fn one_fill(args: &Args, wl: &str, run_index: usize) {
+    let seq = wl == "fillseq";
+    let path = args.dir.join(format!("{}-{}", args.engine, wl));
+    let _ = std::fs::remove_dir_all(&path);
+    std::fs::create_dir_all(&path).unwrap();
+    let user_bytes = args.records * (20 + args.value_size) as u64;
+    let proc0 = process_disk_written();
+    let dev0 = device_disk_written();
+    let store = open_store(&args.engine, &path, args);
+    eprintln!(
+        "[{} {}] run {}: {} records x {} B on {} threads",
+        args.engine, wl, run_index, args.records, args.value_size, args.threads
+    );
+    let (load_d, load_h) = load(store.as_ref(), args, seq);
+    let written_at_load_end = store.bytes_written();
+    let t = Instant::now();
+    store.settle();
+    let settle_d = t.elapsed();
+    let written = store.bytes_written();
+    let disk = dir_bytes(&path);
+    // Write the page cache back, so the OS counters include every byte the
+    // engine wrote and has not deleted since.
+    unsafe { libc::sync() };
+    let proc1 = process_disk_written();
+    let dev1 = device_disk_written();
+
+    // Every record must read back: a full scan counts them, and a sample of
+    // point reads checks keys and value lengths.
+    let rows = store.scan(b"", args.records as usize + 1) as u64;
+    assert_eq!(rows, args.records, "{wl}: scan found {rows} rows");
+    let samples = args.records.min(1000);
+    for i in 0..samples {
+        let id = i * args.records / samples;
+        let k = if seq { make_seq_key(id) } else { make_key(id) };
+        let v = store.get(&k);
+        assert_eq!(
+            v.map(|v| v.len()),
+            Some(args.value_size),
+            "{wl}: record {id} did not read back"
+        );
+    }
+
+    let delta = |a: Option<u64>, b: Option<u64>| Some(b?.saturating_sub(a?));
+    let amp = |w: Option<u64>| w.map(|w| w as f64 / user_bytes as f64);
+    let proc_written = delta(proc0, proc1);
+    let dev_written = delta(dev0, dev1);
+    let writes_per_sec = ops_per_sec(args.records, load_d);
+    eprintln!(
+        "[{} {}] {:.0} writes/s, write amp {} (OS: process {}, device {}), space amp {:.2}",
+        args.engine,
+        wl,
+        writes_per_sec,
+        amp(written).map_or("n/a".into(), |a| format!("{a:.2}")),
+        amp(proc_written).map_or("n/a".into(), |a| format!("{a:.2}")),
+        amp(dev_written).map_or("n/a".into(), |a| format!("{a:.2}")),
+        disk as f64 / user_bytes as f64
+    );
+    let mut rec = json!({
+        "engine": args.engine,
+        "workload": wl,
+        "run_index": run_index,
+        "records": args.records,
+        "threads": args.threads,
+        "value_size": args.value_size,
+        "key_size": 20,
+        "seed": args.seed,
+        "commit": std::env::var("BENCH_COMMIT").ok(),
+        "machine": machine(),
+        "settings": {
+            "wal": "on, written with write(2) per write group, no fsync",
+            "compression": "none",
+            "memtable_mib": args.memtable_mib,
+            "cache_mib": args.cache_mib,
+            "compaction_threads": (args.engine == "lsm").then_some(args.compaction_threads),
+            "compaction_pick": (args.engine == "lsm").then_some(args.compaction_pick.as_str()),
+            "rocksdb": (args.engine == "rocksdb").then_some(ROCKSDB_VERSION),
+        },
+        "user_bytes": user_bytes,
+        "load": {
+            "secs": load_d.as_secs_f64(),
+            "writes_per_sec": writes_per_sec,
+            "latency": hist_json(&load_h.all),
+            "engine_bytes_written": written_at_load_end,
+            "write_amplification": amp(written_at_load_end),
+        },
+        "settle_secs": settle_d.as_secs_f64(),
+        "engine_bytes_written": written,
+        "write_amplification": amp(written),
+        "process_disk_bytes_written": proc_written,
+        "process_write_amplification": amp(proc_written),
+        "device_bytes_written": dev_written,
+        "device_write_amplification": amp(dev_written),
+        "disk_bytes": disk,
+        "space_amplification": disk as f64 / user_bytes as f64,
+        "verified": { "rows": rows, "point_reads": samples },
+    });
+    rec["engine_stats"] = store.extra();
+    append_json(&args.json, &rec);
+    drop(store);
+    if !args.keep {
+        let _ = std::fs::remove_dir_all(&path);
+    }
+}
+
 fn one_workload(args: &Args, wl: &str, run_index: usize) {
+    if wl.starts_with("fill") {
+        assert!(
+            wl == "fillseq" || wl == "fillrandom",
+            "unknown workload {wl}"
+        );
+        return one_fill(args, wl, run_index);
+    }
     let path = args.dir.join(format!("{}-{}", args.engine, wl));
     let _ = std::fs::remove_dir_all(&path);
     std::fs::create_dir_all(&path).unwrap();
@@ -656,7 +881,7 @@ fn one_workload(args: &Args, wl: &str, run_index: usize) {
         "[{} {}] run {} load {} records x {} B on {} threads",
         args.engine, wl, run_index, args.records, args.value_size, args.threads
     );
-    let (load_d, load_h) = load(store.as_ref(), args);
+    let (load_d, load_h) = load(store.as_ref(), args, false);
     let load_written = store.bytes_written();
     eprintln!(
         "[{} {}] load: {:.1}s, {:.0} ops/s, p99 {:.1} us",
@@ -780,5 +1005,68 @@ fn main() {
         for wl in &workloads {
             one_workload(&args, wl, r);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sequential_keys_sort_in_id_order() {
+        let ids = [0u64, 1, 15, 16, 255, 256, 1 << 32, u64::MAX];
+        for w in ids.windows(2) {
+            assert!(
+                make_seq_key(w[0]) < make_seq_key(w[1]),
+                "{} vs {}",
+                w[0],
+                w[1]
+            );
+        }
+        assert_eq!(&make_seq_key(0x1f), b"user000000000000001f");
+    }
+
+    #[test]
+    fn the_rocksdb_version_named_in_results_is_the_one_in_cargo_lock() {
+        let lock = include_str!("../../Cargo.lock");
+        let sys = lock
+            .split("[[package]]")
+            .find(|p| p.contains("name = \"librocksdb-sys\""))
+            .expect("librocksdb-sys in Cargo.lock");
+        let version = sys
+            .lines()
+            .find_map(|l| l.strip_prefix("version = "))
+            .unwrap();
+        let version = version.trim_matches('"');
+        assert!(
+            ROCKSDB_VERSION.contains(version),
+            "{ROCKSDB_VERSION} vs {version}"
+        );
+        let rocks = lock
+            .split("[[package]]")
+            .find(|p| p.contains("name = \"rocksdb\""))
+            .expect("rocksdb in Cargo.lock");
+        let version = rocks
+            .lines()
+            .find_map(|l| l.strip_prefix("version = "))
+            .unwrap();
+        assert!(ROCKSDB_VERSION.contains(&format!("crate {}", version.trim_matches('"'))));
+    }
+
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    #[test]
+    fn the_process_disk_counter_sees_a_synced_write() {
+        let dir = tempfile::tempdir().unwrap();
+        let before = process_disk_written().expect("counter available");
+        let mut f = std::fs::File::create(dir.path().join("f")).unwrap();
+        f.write_all(&vec![7u8; 8 << 20]).unwrap();
+        f.sync_all().unwrap();
+        let after = process_disk_written().unwrap();
+        assert!(
+            after - before >= 8 << 20,
+            "counted {} of 8 MiB",
+            after - before
+        );
+        assert!(device_disk_written().is_some());
     }
 }
