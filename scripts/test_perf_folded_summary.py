@@ -31,6 +31,19 @@ class Summary(unittest.TestCase):
         s = p.summarize([(["apply", "x"], 1)], ["apply"])
         self.assertEqual(s["frames_pct"], {"apply": 0.0})
 
+    def test_within_counts_frames_only_below_the_named_frame(self):
+        lines = [
+            (["lsm-compact-0", "loop", "write_manifest", "rename", "sys"], 30),
+            (["lsm-compact-0", "loop", "write_manifest", "fsync"], 10),
+            # rename outside write_manifest does not count, nor above it.
+            (["rkv-1", "run", "rename"], 40),
+            (["rkv-1", "rename", "write_manifest", "fsync"], 20),
+        ]
+        s = p.summarize(lines, ["rename", "fsync", "loop"], within="write_manifest")
+        self.assertEqual(s["samples_weight"], 100)
+        self.assertEqual(s["within_pct"], 60.0)
+        self.assertEqual(s["frames_pct"], {"rename": 30.0, "fsync": 30.0, "loop": 0.0})
+
 
 if __name__ == "__main__":
     unittest.main()

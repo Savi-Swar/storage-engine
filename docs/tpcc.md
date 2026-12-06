@@ -239,10 +239,13 @@ each): a short run does not build up enough history per key to matter.
 `write_manifest_doc` now serializes the manifest into a buffer and hands it
 to the file in one `write_all`, instead of letting serde_json write each
 number and comma into the `File` as its own system call. The bytes on disk
-are unchanged (a unit test compares them and counts the calls: 1), and the
-manifest is still written to `MANIFEST.tmp`, synced, renamed over
-`MANIFEST` and the directory synced; a test opens a database with a torn
-`MANIFEST.tmp` left behind. Actions run 47623697354 compared it with main
+are unchanged (a unit test compares them), and applying a version edit,
+the path compaction takes, makes one `write` call (a unit test counts
+them; serializing into the file directly made over 3,000). The manifest is
+still written to `MANIFEST.tmp`, synced, renamed over `MANIFEST` and the
+directory synced; a test opens a database with a torn `MANIFEST.tmp` left
+behind (that test passes before this change too: it pins existing
+behaviour). Actions run 47623697354 compared it with main
 (30fdbee) on one runner (`tpcc-ab.yml`, reports in
 `results/tpcc-profile/ab-47623697354/`):
 
@@ -251,9 +254,12 @@ manifest is still written to `MANIFEST.tmp`, synced, renamed over
 | before (30fdbee) | 293, 295, 287 | 61.6%, 60.6%, 59.2% |
 | after | 288, 275, 287 | 58.6%, 55.3%, 55.2% |
 
-Throughput does not change: the medians are 293 and 287 tx/s and the
-repetitions overlap. CPU pressure falls by 3 to 5 points and the
-repetitions do not overlap. With one terminal: 79 and 77 tx/s, 25.1% and
+No change in throughput is detectable with three repetitions: the
+repetitions overlap, but the after side is lower (median 293 to 287 tx/s,
+-1.8%; mean -2.7%; one after run, 275, is below every before run). CPU
+pressure falls by 3.0, 5.3 and 4.0 points in the three pairs, and the
+repetitions do not overlap, though narrowly (the lowest before run is
+59.2%, the highest after run 58.6%). With one terminal: 79 and 77 tx/s, 25.1% and
 19.1% CPU pressure (one run each). This runner was not short of CPU (about
 60% pressure, against 86% on the runner of the lazy-reads comparison), so
 CPU freed here does not turn into transactions.
@@ -262,8 +268,9 @@ Two `tpcc-perf.yml` profiles show where the CPU went, one of main (run
 47626470554) and one of this change (run 47623697446), in
 `results/tpcc-profile/perf-<run>/` with `perf-summary.json` computed as
 above (percent of all samples). They ran on two different runners (221
-tx/s at 86% CPU pressure, and 265 tx/s at 58%), so only the shares of the
-code this change touches are comparable, not throughput or idle time:
+tx/s at 86% CPU pressure with an `sda` disk, and 265 tx/s at 58% with an
+NVMe disk), so throughput and idle time are not comparable, and neither,
+fully, are the shares of code that waits on the disk:
 
 | | main (30fdbee) | this change |
 | --- | --- | --- |
@@ -271,8 +278,14 @@ code this change touches are comparable, not throughput or idle time:
 | rewriting the manifest | 14.5% | 4.2% |
 | serde_json writing into the file | 8.7% | 0.0% |
 
-The manifest is still rewritten whole after every compaction. Of the 4.2%
-left, serializing and writing it are 0.4%; the rest is the file system
-calls around it (create, sync, rename, directory sync). Appending each change to a manifest
+The part that does not depend on the runner is serde_json writing into
+the file: 8.7% to 0. The manifest is still rewritten whole after every
+compaction. Of the 4.2% left (`manifest-breakdown.json` beside the change's
+profile, computed with `--within`), serializing it is 0.1% and writing it
+0.3%; the rest is the file system calls around it: rename 1.6%, sync 1.0%
+(the file and the directory), create and open 1.0%. Those depend on the
+runner's disk (the journal thread `jbd2` took 3.8% of samples on the main
+run's runner and 2.3% on the change's), so part of the drop from 14.5% is
+the runner. Appending each change to a manifest
 log instead (as LevelDB does) would remove most of the rest. That is not
 done.

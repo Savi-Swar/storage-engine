@@ -54,11 +54,12 @@ class TableTest(unittest.TestCase):
             self.assertEqual(tpcc_profile_table.row(p)["config"], "after-t32-r1")
 
     def test_committed_profile_reports_parse(self):
-        # Every tpcc report; perf-summary.json is perf_folded_summary.py's.
+        # Every tpcc report; perf_folded_summary.py's outputs
+        # (perf-summary.json, manifest-breakdown.json) carry samples_weight.
         paths = [
             p
             for p in glob.glob(os.path.join(ROOT, "results/tpcc-profile/*/*.json"))
-            if not p.endswith("perf-summary.json")
+            if "samples_weight" not in json.loads(Path(p).read_text())
         ]
         self.assertTrue(paths)
         rows = tpcc_profile_table.table(paths).splitlines()
