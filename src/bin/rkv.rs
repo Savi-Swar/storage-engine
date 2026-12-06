@@ -259,8 +259,11 @@ enum Cmd {
     },
 }
 
-fn admin(map: &std::path::Path) -> Admin {
-    Admin::new(ShardMap::load(map).unwrap_or_else(|e| panic!("load {}: {e}", map.display())))
+fn admin(map: &std::path::Path, cluster: u64) -> Admin {
+    let mut a =
+        Admin::new(ShardMap::load(map).unwrap_or_else(|e| panic!("load {}: {e}", map.display())));
+    a.cluster = cluster;
+    a
 }
 
 fn save(a: &Admin, map: &std::path::Path) {
@@ -384,6 +387,7 @@ fn main() {
         Cmd::Split { map, at } => {
             let m = ShardMap::load(&map).expect("load map");
             let mut c = ShardedClient::new(m);
+            c.cluster = cli.cluster_id;
             let id = c.split(at.as_bytes()).expect("split");
             c.map().save(&map).expect("save map");
             println!(
@@ -410,14 +414,14 @@ fn main() {
             }
         }
         Cmd::AddNode { map, node } => {
-            let mut a = admin(&map);
+            let mut a = admin(&map, cli.cluster_id);
             let (id, base) = node.split_once('=').expect("id=host:port");
             a.add_node(id.parse().expect("node id"), base);
             save(&a, &map);
             println!("node {id} at {base} added; run `rkv rebalance` to give it replicas");
         }
         Cmd::Status { map } => {
-            let a = admin(&map);
+            let a = admin(&map, cli.cluster_id);
             for d in &a.map.shards {
                 println!("shard {} [{}, {}):", d.id, show(&d.start), show(&d.end));
                 for n in &d.replicas {
@@ -445,7 +449,7 @@ fn main() {
             from,
             to,
         } => {
-            let mut a = admin(&map);
+            let mut a = admin(&map, cli.cluster_id);
             a.move_replica(shard, from, to).expect("move");
             save(&a, &map);
             println!("shard {shard}: replica moved from node {from} to node {to}");
@@ -456,7 +460,7 @@ fn main() {
             max_bytes,
             min_bytes,
         } => {
-            let mut a = admin(&map);
+            let mut a = admin(&map, cli.cluster_id);
             match watch {
                 None => {
                     let moves = a.rebalance().expect("rebalance");
@@ -488,7 +492,7 @@ fn main() {
             }
         }
         Cmd::SplitLarge { map, max_bytes } => {
-            let mut a = admin(&map);
+            let mut a = admin(&map, cli.cluster_id);
             let splits = a.split_large(max_bytes).expect("split");
             save(&a, &map);
             for (old, new) in &splits {
@@ -498,7 +502,7 @@ fn main() {
             println!("{} splits", splits.len());
         }
         Cmd::Merge { map, left } => {
-            let mut a = admin(&map);
+            let mut a = admin(&map, cli.cluster_id);
             let right = a.merge(left).expect("merge");
             save(&a, &map);
             println!("shard {right} merged into shard {left}");

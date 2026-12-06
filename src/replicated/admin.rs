@@ -47,6 +47,11 @@ pub struct Admin {
     pub timeout: Duration,
     /// Rows per `Ingest` request during a merge.
     pub ingest_batch: usize,
+    /// The cluster this admin acts on (0: unchecked). Every connection
+    /// checks it first, so a stale map or reused port cannot point a
+    /// membership change, split or merge at another cluster's node; see
+    /// [`Client::cluster`].
+    pub cluster: u64,
 }
 
 fn err(s: impl Into<String>) -> ClientError {
@@ -66,7 +71,17 @@ impl Admin {
             map,
             timeout: Duration::from_secs(20),
             ingest_batch: 2000,
+            cluster: 0,
         }
+    }
+
+    /// Every client this admin uses comes from here, checked against
+    /// [`Admin::cluster`].
+    fn client(&self, addrs: Vec<String>, timeout: Duration) -> Client {
+        let mut c = Client::new(addrs);
+        c.timeout = timeout;
+        c.cluster = self.cluster;
+        c
     }
 
     pub fn add_node(&mut self, id: NodeId, base: &str) {
@@ -82,9 +97,7 @@ impl Admin {
 
     /// One replica, no redirects.
     fn replica(&self, node: NodeId, shard: u64) -> Result<Client, ClientError> {
-        let mut c = Client::new(vec![self.addr(node, shard)?]);
-        c.timeout = Duration::from_secs(2);
-        Ok(c)
+        Ok(self.client(vec![self.addr(node, shard)?], Duration::from_secs(2)))
     }
 
     pub fn status(&self, node: NodeId, shard: u64) -> Result<StatusInfo, ClientError> {
@@ -132,9 +145,7 @@ impl Admin {
             .map
             .get(shard)
             .ok_or_else(|| err(format!("no shard {shard}")))?;
-        let mut c = Client::new(self.map.shard_addrs(d));
-        c.timeout = self.timeout;
-        Ok(c)
+        Ok(self.client(self.map.shard_addrs(d), self.timeout))
     }
 
     /// Propose a membership change and wait for it to apply, retrying while
@@ -199,10 +210,10 @@ impl Admin {
             .cloned()
             .ok_or_else(|| err(format!("unknown node {to}")))?;
         // Via the destination's shard-0 port.
-        let mut admin0 = Client::new(vec![
-            shard_addr(&base, 0).ok_or_else(|| err("bad base address"))?
-        ]);
-        admin0.timeout = self.timeout;
+        let mut admin0 = self.client(
+            vec![shard_addr(&base, 0).ok_or_else(|| err("bad base address"))?],
+            self.timeout,
+        );
         expect_ok(admin0.call(RequestKind::HostShard { shard })?, "host shard")?;
         self.wait("destination replica to listen", || {
             Ok(self.status(to, shard).is_ok())

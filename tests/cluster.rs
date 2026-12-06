@@ -5,7 +5,8 @@
 mod common;
 
 use lsm::replicated::{
-    Client, ClientError, RequestKind, ResponseBody, Server, ServerConfig, ServerHandle, Session,
+    Admin, Client, ClientError, RequestKind, ResponseBody, Server, ServerConfig, ServerHandle,
+    Session, ShardMap,
 };
 use lsm::Options;
 use std::collections::BTreeMap;
@@ -737,4 +738,32 @@ fn a_peer_address_that_reaches_another_cluster_is_refused() {
         Err(ClientError::WrongCluster(why)) => assert!(why.contains("is in cluster"), "{why}"),
         other => panic!("expected a refusal, got {other:?}"),
     }
+}
+
+/// An admin tool given the wrong cluster id (a stale map, a reused port)
+/// is refused before it can ask a node anything, so a membership change,
+/// split or merge cannot land on another cluster.
+#[test]
+fn an_admin_of_another_cluster_is_refused() {
+    let c = Cluster::start(3, 10_000);
+    let leader = c.wait_leader();
+    let mut wrong = Admin::new(ShardMap::single(c.addrs.clone()));
+    wrong.cluster = c.cluster ^ 0xff;
+    wrong.timeout = Duration::from_millis(500);
+    match wrong.status(leader, 0) {
+        Err(ClientError::WrongCluster(why)) => assert!(why.contains("is in cluster"), "{why}"),
+        other => panic!("expected a refusal, got {other:?}"),
+    }
+    assert!(
+        wrong.leader(0).is_err(),
+        "found a leader in another cluster"
+    );
+    assert!(
+        wrong.split_large(0).is_err(),
+        "split another cluster's shard"
+    );
+
+    let mut right = Admin::new(ShardMap::single(c.addrs.clone()));
+    right.cluster = c.cluster;
+    assert_eq!(right.leader(0).unwrap().0, leader);
 }
