@@ -2,6 +2,7 @@
 
 import json
 import os
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -83,6 +84,68 @@ class NemesisCounts(unittest.TestCase):
             self.assertEqual(from_log["events"], 8)
             self.assertEqual(from_log["faults"], 4)
             self.assertEqual(from_log["recoveries"], 4)
+
+    def test_the_command_line_tags_the_negative_control_from_the_environment(self):
+        """`--chunk` as campaign_chunk.sh runs it: RKV_BREAK set means the
+        negative-control chunk, which `--log` leaves out of the totals."""
+        script = os.path.join(
+            os.path.dirname(os.path.abspath(__file__)), "nemesis_counts.py"
+        )
+
+        def run(args, env_break=None, stdin=None):
+            env = {k: v for k, v in os.environ.items() if k != "RKV_BREAK"}
+            if env_break is not None:
+                env["RKV_BREAK"] = env_break
+            r = subprocess.run(
+                [sys.executable, "-I", script, *args],
+                env=env,
+                input=stdin,
+                capture_output=True,
+                text=True,
+                check=True,
+            )
+            return r.stdout
+
+        with tempfile.TemporaryDirectory() as d:
+            # A real chunk with two jepsen reports, one action repeated across
+            # them (events count actions, not distinct names), and the
+            # control's chunk.
+            real = os.path.join(d, "real")
+            os.makedirs(real)
+            for ts, actions in (
+                ("1796000000", ["kill -9 node 1", "restart node 1"]),
+                (
+                    "1796000600",
+                    ["kill -9 node 1", "restart node 1", "isolate node 2", "heal partition"],
+                ),
+            ):
+                with open(os.path.join(real, ts + ".json"), "w") as f:
+                    json.dump({"nemesis_schedule": [{"action": a} for a in actions]}, f)
+            neg = os.path.join(d, "neg")
+            os.makedirs(neg)
+            with open(os.path.join(neg, "1796000001.json"), "w") as f:
+                json.dump({"nemesis_schedule": [{"action": "SIGSTOP node 3"}]}, f)
+
+            plain = run(["--chunk", real, "3", "0"]).strip()
+            control = run(
+                ["--chunk", neg, "99", "0"], env_break="learner-read-quorum"
+            ).strip()
+            self.assertTrue(plain.startswith(nemesis_counts.MARKER), plain)
+            rec = json.loads(plain[len(nemesis_counts.MARKER) :])
+            self.assertEqual(
+                (rec["job"], rec["chunk"], rec["negative_control"]), (3, 0, False)
+            )
+            self.assertEqual(rec["reports"], 2)
+            ctl = json.loads(control[len(nemesis_counts.MARKER) :])
+            self.assertEqual((ctl["job"], ctl["negative_control"]), (99, True))
+
+            log = f"run (3)\tchunk 0\tT {plain}\nnegative-control\tc\tT {control}\n"
+            got = json.loads(run(["--log", "-", "8"], stdin=log))
+            self.assertEqual(got["reports"], 2)
+            self.assertEqual(got["events"], 6)
+            self.assertEqual((got["faults"], got["recoveries"]), (3, 3))
+            self.assertEqual(got["by_action"]["kill -9 node 1"], 2)
+            self.assertNotIn("SIGSTOP node 3", got["by_action"])
 
 
 if __name__ == "__main__":
