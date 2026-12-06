@@ -2189,7 +2189,7 @@ impl Server {
                 r.issued.duration_since(r.received),
                 confirmed.duration_since(r.issued),
                 serving.duration_since(confirmed),
-                serving.elapsed(),
+                super::rt::elapsed(serving),
             ];
             for (sum, d) in self.read_ns.iter_mut().zip(parts) {
                 *sum += d.as_nanos() as u64;

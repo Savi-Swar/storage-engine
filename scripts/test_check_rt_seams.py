@@ -26,10 +26,11 @@ class RtSeams(unittest.TestCase):
                 "let _ = handle.join();",
                 "cv: Condvar,",
                 "if lock.try_lock().is_err() {",
+                "stats.read += t0.elapsed();",
             ]
         )
         errors = check_rt_seams.check_text("f.rs", src)
-        self.assertEqual([e.split(":")[1] for e in errors], [str(n) for n in range(1, 14)])
+        self.assertEqual([e.split(":")[1] for e in errors], [str(n) for n in range(1, 15)])
 
     def test_seams_markers_comments_and_tests_pass(self):
         src = "\n".join(
@@ -38,6 +39,7 @@ class RtSeams(unittest.TestCase):
                 "super::rt::sleep(d);",
                 "let x = super::rt::recv_timeout(&rx, d);",
                 "let _ = rt::join(h);",
+                "stats.read += rt::elapsed(t0);",
                 "let p = dir.join(\"LOCK\");",
                 "let m = self.writer.try_lock_for(d);",
                 "let t = Instant::now(); // rt-ok: TCP only",
@@ -49,6 +51,21 @@ class RtSeams(unittest.TestCase):
             ]
         )
         self.assertEqual(check_rt_seams.check_text("f.rs", src), [])
+
+    def test_a_test_only_item_does_not_hide_the_code_after_it(self):
+        src = "\n".join(
+            [
+                "#[cfg(test)]",
+                "pauses: RacePauses,",
+                "let t = Instant::now();",
+                "#[cfg(test)]",
+                "mod tests {",
+                "    let u = Instant::now();",
+                "}",
+            ]
+        )
+        errors = check_rt_seams.check_text("f.rs", src)
+        self.assertEqual([e.split(":")[1] for e in errors], ["3"])
 
     def test_a_marker_two_lines_up_does_not_count(self):
         src = "// rt-ok: TCP only\nlet a = 1;\nlet t = Instant::now();"

@@ -104,6 +104,12 @@ pub fn now() -> Instant {
     })
 }
 
+/// Time since `t`, a reading of [`now`]. Under a simulation this is virtual
+/// time, where `Instant::elapsed` would read the real clock.
+pub fn elapsed(t: Instant) -> Duration {
+    now().saturating_duration_since(t)
+}
+
 pub fn system_time() -> SystemTime {
     HOOKS.with(|h| match &*h.borrow() {
         Some(h) => h.system_time(),

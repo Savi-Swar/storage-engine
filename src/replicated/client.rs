@@ -769,7 +769,7 @@ impl ShardedClient {
     fn timed_timestamp(&mut self) -> Result<u64, ClientError> {
         let t0 = super::rt::now();
         let r = self.timestamp();
-        self.stats.tso += t0.elapsed();
+        self.stats.tso += super::rt::elapsed(t0);
         self.stats.tso_calls += 1;
         r
     }
@@ -790,7 +790,7 @@ impl ShardedClient {
         }
         let t0 = super::rt::now();
         let r = self.txn_get_remote(t, key);
-        self.stats.read += t0.elapsed();
+        self.stats.read += super::rt::elapsed(t0);
         self.stats.reads += 1;
         r
     }
@@ -811,13 +811,13 @@ impl ShardedClient {
                     let settled = match settled {
                         Ok(s) => s,
                         Err(e) => {
-                            self.stats.lock_wait += w0.elapsed();
+                            self.stats.lock_wait += super::rt::elapsed(w0);
                             return Err(e.into());
                         }
                     };
                     if !settled {
                         if super::rt::now() > deadline {
-                            self.stats.lock_wait += w0.elapsed();
+                            self.stats.lock_wait += super::rt::elapsed(w0);
                             return Err(TxnError::Conflict(format!(
                                 "key locked by transaction {}",
                                 l.start_ts
@@ -825,7 +825,7 @@ impl ShardedClient {
                         }
                         super::rt::sleep(Duration::from_millis(5));
                     }
-                    self.stats.lock_wait += w0.elapsed();
+                    self.stats.lock_wait += super::rt::elapsed(w0);
                 }
                 other => return Err(ClientError::Rejected(format!("{other:?}")).into()),
             }
@@ -943,7 +943,7 @@ impl ShardedClient {
             let keys: Vec<Vec<u8>> = g.iter().map(|m| m.0.clone()).collect();
             let p0 = super::rt::now();
             let reply = self.prewrite_group(start_ts, &primary, ttl, g);
-            self.stats.prewrite += p0.elapsed();
+            self.stats.prewrite += super::rt::elapsed(p0);
             self.stats.prewrite_groups += 1;
             match reply? {
                 TxnReply::Outcome(Outcome::Ok) => locked.push(keys),
@@ -957,11 +957,11 @@ impl ShardedClient {
                     for ks in locked.iter().rev() {
                         let r = self.finish_group(ks, |keys| TxnOp::Rollback { keys, start_ts });
                         if let Err(e) = r {
-                            self.stats.rollback += r0.elapsed();
+                            self.stats.rollback += super::rt::elapsed(r0);
                             return Err(e.into());
                         }
                     }
-                    self.stats.rollback += r0.elapsed();
+                    self.stats.rollback += super::rt::elapsed(r0);
                     return Err(TxnError::Conflict(format!("{other:?}")));
                 }
             }
@@ -970,7 +970,7 @@ impl ShardedClient {
         let commit_ts = self.timed_timestamp()?;
         let c0 = super::rt::now();
         let r = self.commit_phase2(&primary, &locked, start_ts, commit_ts);
-        self.stats.commit += c0.elapsed();
+        self.stats.commit += super::rt::elapsed(c0);
         r
     }
 

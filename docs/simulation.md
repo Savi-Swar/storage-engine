@@ -40,6 +40,7 @@ are. The seams are at their leaf calls, in `src/rt.rs`:
 | Call                                | Seam                                                       |
 | ----------------------------------- | ---------------------------------------------------------- |
 | `Instant::now`, `SystemTime::now`   | `rt::now`, `rt::system_time`                               |
+| `Instant::elapsed`                  | `rt::elapsed` (time since an `rt::now` reading)            |
 | `thread::sleep`, `recv_timeout`     | `rt::sleep`, `rt::recv_timeout`                            |
 | thread start                        | `rt::spawn` (a simulated thread's children stay simulated) |
 | `rand::random` (client session ids) | `rt::random_u64`                                           |
@@ -53,8 +54,8 @@ are. The seams are at their leaf calls, in `src/rt.rs`:
 A thread with no hooks installed calls std directly. Production never
 installs hooks, so there each seam costs one thread-local read.
 
-`scripts/check_rt_seams.py` (run in CI) fails on any direct clock, sleep,
-thread, join, blocking receive, condition variable, file lock, randomness
+`scripts/check_rt_seams.py` (run in CI) fails on any direct clock (including
+`.elapsed()`), sleep, thread, join, blocking receive, condition variable, file lock, randomness
 or `HashMap`/`HashSet` use in the covered files (the engine's `db.rs` and
 the replicated server's). Each
 exception is marked `rt-ok` with its reason: code that runs only over real
@@ -129,6 +130,10 @@ simulator to catch it, in CI too.
 - No kernel, TCP or file-system bugs: connection resets, partial frames
   and fsync semantics are outside the model.
 - A seed replays on the same binary only.
+- Simulated messages go straight into a node's `Inbox`, without a TCP
+  connection, so the connection hello and its cluster-id check (a node
+  refusing a peer from another cluster) are not run. The `Inbox`'s own
+  drop rules still apply; `transport.rs` tests the hello over real TCP.
 - Interleavings are explored only at seams. Two threads that race between
   seams (for example on a `parking_lot` mutex and a flag) run one after the
   other here, so such a race is never seen. A lost wakeup in the engine

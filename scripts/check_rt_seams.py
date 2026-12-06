@@ -4,10 +4,10 @@ hash-ordered maps without going through `src/rt.rs`.
 A deterministic simulation replays a run from its seed only if every such
 call goes through the seams in `rt.rs` (docs/simulation.md). This check
 covers the files the simulation runs. Test modules (from the first
-`#[cfg(test)]` on) are skipped. A line may opt out with an `rt-ok` comment
-saying why (on the line, or alone on the line above), for code that only
-runs over real TCP (never under a simulation) or a hash map that is only
-looked up, never iterated.
+`#[cfg(test)]` followed by `mod` on) are skipped. A line may opt out
+with an `rt-ok` comment saying why (on the line, or alone on the line
+above), for code that only runs over real TCP (never under a simulation)
+or a hash map that is only looked up, never iterated.
 
 Usage: check_rt_seams.py [FILE ...]   (default: the covered files)
 """
@@ -35,7 +35,8 @@ FORBIDDEN = [
     (re.compile(r"\.recv\(\)"), "recv: use rt::recv"),
     (re.compile(r"\.join\(\)"), "thread join: use rt::join"),
     (re.compile(r"\bCondvar\b"), "Condvar: use rt::Cv"),
-    (re.compile(r"\.try_lock\(\)"), "file lock: use rt::try_lock_file"),
+    (re.compile(r"\.try_lock\(\)"), "file lock: use rt::lock_file"),
+    (re.compile(r"\.elapsed\(\)"), "Instant::elapsed reads the real clock: use rt::elapsed"),
     (
         re.compile(r"\bHash(Map|Set)\b"),
         "HashMap/HashSet: iteration order differs per process",
@@ -43,10 +44,15 @@ FORBIDDEN = [
 ]
 
 
+TEST_MOD = re.compile(r"#\[cfg\(test\)\]\s*\n\s*mod\s")
+
+
 def check_text(path: str, text: str) -> list[str]:
-    cut = text.find("#[cfg(test)]")
-    if cut >= 0:
-        text = text[:cut]
+    # Only a test module ends the checked part: a `#[cfg(test)]` on a single
+    # field or function must not hide the production code after it.
+    m = TEST_MOD.search(text)
+    if m:
+        text = text[: m.start()]
     errors = []
     lines = text.splitlines()
     for n, line in enumerate(lines, 1):
