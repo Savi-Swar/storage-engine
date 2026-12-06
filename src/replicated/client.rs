@@ -195,6 +195,9 @@ impl Client {
     }
 
     fn attempt(&mut self, req: &Request) -> io::Result<Response> {
+        if let Some(r) = super::rt::call(&self.addrs[self.cur], req, self.rpc_timeout) {
+            return r;
+        }
         self.ensure_conn()?;
         let s = self.conn.as_mut().unwrap();
         write_frame(s, TAG_REQUEST, &req.encode())?;

@@ -32,7 +32,7 @@ failpoint. The seeded scheduler decides who runs next, so a run's
 interleaving is a function of its seed.
 
 `Server::run`, `Server::start` and the client's coordinator stay as they
-are. The seams are at their leaf calls, in `src/replicated/rt.rs`:
+are. The seams are at their leaf calls, in `src/rt.rs`:
 
 | Call                                | Seam                                                       |
 | ----------------------------------- | ---------------------------------------------------------- |

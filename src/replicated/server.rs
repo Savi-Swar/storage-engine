@@ -427,10 +427,10 @@ impl ServerHandle {
         self.stop.store(true, Ordering::Relaxed);
         let _ = self.tx.send(Event::Shutdown);
         if let Some(j) = self.join.take() {
-            let _ = j.join();
+            let _ = super::rt::join(j);
         }
         if let Some(a) = self.accept.take() {
-            let _ = a.join();
+            let _ = super::rt::join(a);
         }
     }
 }
@@ -440,10 +440,10 @@ impl Drop for ServerHandle {
         self.stop.store(true, Ordering::Relaxed);
         let _ = self.tx.send(Event::Shutdown);
         if let Some(j) = self.join.take() {
-            let _ = j.join();
+            let _ = super::rt::join(j);
         }
         if let Some(a) = self.accept.take() {
-            let _ = a.join();
+            let _ = super::rt::join(a);
         }
     }
 }
@@ -684,7 +684,7 @@ impl Server {
         {
             stop.store(true, Ordering::Relaxed);
             if let Some(a) = accept {
-                let _ = a.join();
+                let _ = super::rt::join(a);
             }
             return Err(e);
         }

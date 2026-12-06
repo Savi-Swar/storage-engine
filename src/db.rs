@@ -7,11 +7,12 @@ use crate::error::{corrupt, Error, Result};
 use crate::iterator::{InternalIterator, LevelIter, MergeIterator, TableSource};
 use crate::key::{decode_trailer, make_internal_key, seek_key, user_key, Kind, MAX_SEQ};
 use crate::memtable::MemTable;
+use crate::rt::{self, Cv};
 use crate::sstable::reader::BlockCache;
 use crate::sstable::{Compression, Table, TableBuilder};
 use crate::version::{table_path, wal_path, Bounds, FileMeta, VersionEdit, VersionSet};
 use crate::wal::{read_wal, SyncPolicy, WalWriter};
-use parking_lot::{Condvar, Mutex, RwLock};
+use parking_lot::{Mutex, RwLock};
 use serde::Serialize;
 use std::collections::BTreeMap;
 use std::fs;
@@ -19,7 +20,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering as AO};
 use std::sync::Arc;
 use std::thread::JoinHandle;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 #[derive(Clone, Debug)]
 pub struct Options {
@@ -193,7 +194,7 @@ struct Pending {
     /// becomes visible to readers all at once.
     ops: Vec<(Kind, Vec<u8>, Vec<u8>)>,
     done: Mutex<Option<Result<()>>>,
-    cv: Condvar,
+    cv: Cv,
 }
 
 fn clone_result(r: &Result<()>) -> Result<()> {
@@ -218,7 +219,7 @@ struct BgState {
 pub(crate) struct DbInner {
     pub(crate) opts: Options,
     pub(crate) dir: PathBuf,
-    _lock: fs::File,
+    _lock: rt::FileLock,
     writer: Mutex<Writer>,
     /// Writers waiting to be committed by the next group leader.
     queue: Mutex<Vec<Arc<Pending>>>,
@@ -227,9 +228,9 @@ pub(crate) struct DbInner {
     pub(crate) opener: Arc<TableOpener>,
     bg: Mutex<BgState>,
     /// Signalled when there may be background work.
-    bg_cv: Condvar,
+    bg_cv: Cv,
     /// Signalled when a flush or compaction finished.
-    done_cv: Condvar,
+    done_cv: Cv,
     pub(crate) stats: Stats,
     /// Highest sequence number whose write group is fully in the memtable.
     /// Readers never look above it, so a batch is all-or-nothing to them.
@@ -297,14 +298,9 @@ impl Db {
     fn open_with(path: impl AsRef<Path>, opts: Options, race: RaceHooks) -> Result<Db> {
         let dir = path.as_ref().to_path_buf();
         fs::create_dir_all(&dir)?;
-        let lock = fs::OpenOptions::new()
-            .create(true)
-            .write(true)
-            .truncate(false)
-            .open(dir.join("LOCK"))?;
-        if lock.try_lock().is_err() {
+        let Some(lock) = rt::lock_file(&dir.join("LOCK"))? else {
             return Err(Error::Locked);
-        }
+        };
         let (versions, _existed) = VersionSet::open(&dir, opts.num_levels)?;
         let opener = Arc::new(TableOpener {
             dir: dir.clone(),
@@ -380,8 +376,8 @@ impl Db {
             versions,
             opener,
             bg: Mutex::new(BgState::default()),
-            bg_cv: Condvar::new(),
-            done_cv: Condvar::new(),
+            bg_cv: Cv::new(),
+            done_cv: Cv::new(),
             stats: Stats::default(),
             visible_seq: AtomicU64::new(last_seq),
             snapshots: Mutex::new(BTreeMap::new()),
@@ -392,18 +388,14 @@ impl Db {
         });
         let flush_thread = {
             let inner = inner.clone();
-            std::thread::Builder::new()
-                .name("lsm-flush".into())
-                .spawn(move || inner.flush_loop())?
+            rt::spawn("lsm-flush".into(), move || inner.flush_loop())?
         };
         let mut threads = vec![flush_thread];
         for i in 0..inner.opts.compaction_threads.max(1) {
             let inner = inner.clone();
-            threads.push(
-                std::thread::Builder::new()
-                    .name(format!("lsm-compact-{i}"))
-                    .spawn(move || inner.compaction_loop())?,
-            );
+            threads.push(rt::spawn(format!("lsm-compact-{i}"), move || {
+                inner.compaction_loop()
+            })?);
         }
         Ok(Db {
             inner,
@@ -797,7 +789,7 @@ impl Db {
         }
         self.inner.bg_cv.notify_all();
         for t in self.threads.lock().drain(..) {
-            let _ = t.join();
+            let _ = rt::join(t);
         }
     }
 }
@@ -891,7 +883,7 @@ impl DbInner {
         let me = Arc::new(Pending {
             ops,
             done: Mutex::new(None),
-            cv: Condvar::new(),
+            cv: Cv::new(),
         });
         let leader = {
             let mut q = self.queue.lock();
@@ -968,7 +960,7 @@ impl DbInner {
             let imm = self.mem.read().imm.len();
             let l0 = self.versions.l0_count();
             if imm >= self.opts.max_immutable_memtables || l0 >= self.opts.l0_stop_trigger {
-                let t = Instant::now();
+                let t = rt::now();
                 let mut bg = self.bg.lock();
                 self.check_bg_error(&bg)?;
                 self.bg_cv.notify_all();
@@ -977,12 +969,12 @@ impl DbInner {
                 self.stats.stalls.fetch_add(1, AO::Relaxed);
                 self.stats
                     .stall_micros
-                    .fetch_add(t.elapsed().as_micros() as u64, AO::Relaxed);
+                    .fetch_add((rt::now() - t).as_micros() as u64, AO::Relaxed);
                 continue;
             }
             if l0 >= self.opts.l0_slowdown_trigger && !delayed {
                 delayed = true;
-                std::thread::sleep(Duration::from_millis(1));
+                rt::sleep(Duration::from_millis(1));
                 continue;
             }
             return Ok(());
@@ -1226,7 +1218,7 @@ impl DbInner {
             if let Err(e) = self.flush_memtable(&imm) {
                 self.set_bg_error(&e);
                 self.done_cv.notify_all();
-                std::thread::sleep(Duration::from_millis(100));
+                rt::sleep(Duration::from_millis(100));
                 if self.bg.lock().shutdown {
                     return;
                 }
@@ -1302,7 +1294,7 @@ impl DbInner {
             self.done_cv.notify_all();
             if let Err(e) = r {
                 self.set_bg_error(&e);
-                std::thread::sleep(Duration::from_millis(100));
+                rt::sleep(Duration::from_millis(100));
             }
         }
     }

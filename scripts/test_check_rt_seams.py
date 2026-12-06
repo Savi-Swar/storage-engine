@@ -22,10 +22,14 @@ class RtSeams(unittest.TestCase):
                 "let x = rx.recv_timeout(d);",
                 "let m: HashMap<u64, u64> = HashMap::new();",
                 "let s: HashSet<u64> = HashSet::new();",
+                "while let Ok(ev) = rx.recv() {",
+                "let _ = handle.join();",
+                "cv: Condvar,",
+                "if lock.try_lock().is_err() {",
             ]
         )
         errors = check_rt_seams.check_text("f.rs", src)
-        self.assertEqual([e.split(":")[1] for e in errors], [str(n) for n in range(1, 10)])
+        self.assertEqual([e.split(":")[1] for e in errors], [str(n) for n in range(1, 14)])
 
     def test_seams_markers_comments_and_tests_pass(self):
         src = "\n".join(
@@ -33,6 +37,9 @@ class RtSeams(unittest.TestCase):
                 "let t = super::rt::now();",
                 "super::rt::sleep(d);",
                 "let x = super::rt::recv_timeout(&rx, d);",
+                "let _ = rt::join(h);",
+                "let p = dir.join(\"LOCK\");",
+                "let m = self.writer.try_lock_for(d);",
                 "let t = Instant::now(); // rt-ok: TCP only",
                 "// rt-ok: TCP only",
                 "let x = rx.recv_timeout(d);",

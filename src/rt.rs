@@ -1,20 +1,26 @@
-//! Where the replicated server meets time, threads, randomness and the
-//! network: the seams a deterministic simulation drives.
+//! Where the engine and the replicated server meet time, threads, blocking,
+//! randomness, file locks and the network: the seams a deterministic
+//! simulation drives (`docs/simulation.md`).
 //!
 //! Each function here is exactly the std call it is named after unless the
 //! calling thread has [`Hooks`] installed ([`install`]). Production never
 //! installs any, so there the only cost is one thread-local read per call.
 //! A simulation installs hooks on the threads it starts; a thread started
 //! through [`spawn`] inherits its parent's hooks, so a simulated server's own
-//! threads stay inside the simulation.
+//! threads (and its engine's) stay inside the simulation.
 //!
 //! Callers keep their own units and fallbacks: [`system_time`] returns a
 //! `SystemTime`, and each caller converts it exactly as it did before.
 
-use super::transport::Inbox;
+use crate::replicated::transport::Inbox;
+use crate::replicated::{Request, Response};
+use parking_lot::MutexGuard;
 use std::cell::RefCell;
+use std::fs::File;
 use std::io;
-use std::sync::mpsc::{Receiver, RecvTimeoutError, TryRecvError};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::mpsc::{Receiver, RecvError, RecvTimeoutError, TryRecvError};
 use std::sync::Arc;
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant, SystemTime};
@@ -28,9 +34,12 @@ pub trait Hooks: Send + Sync {
     /// Pass `d` of simulated time on this thread.
     fn sleep(&self, d: Duration);
     /// Block this thread until `ready()` returns true or `timeout` of
-    /// simulated time has passed; `ready` is called first and then whenever
-    /// something may have changed. Returns whether `ready` returned true.
-    fn wait(&self, timeout: Duration, ready: &mut dyn FnMut() -> bool) -> bool;
+    /// simulated time has passed (`None`: no timeout). Returns whether
+    /// `ready` returned true. `ready` is called first on this thread; after
+    /// that the simulation may call it from whichever of its threads is
+    /// running while this one is blocked here, never at the same time as
+    /// this thread runs.
+    fn wait(&self, timeout: Option<Duration>, ready: &mut dyn FnMut() -> bool) -> bool;
     /// A random number from the simulation's seed.
     fn random_u64(&self) -> u64;
     /// Execution reached the named failpoint. A simulation may crash the
@@ -38,11 +47,22 @@ pub trait Hooks: Send + Sync {
     fn failpoint(&self, name: &str);
     /// Start a thread that runs `f` under the simulation's scheduler.
     fn spawn(&self, name: String, f: Box<dyn FnOnce() + Send>) -> io::Result<JoinHandle<()>>;
+    /// Wait for a thread started by [`Hooks::spawn`] to finish.
+    fn join(&self, h: JoinHandle<()>) -> std::thread::Result<()>;
+    /// Take the lock on `path` for this node; false if another live
+    /// process (node) holds it. A crashed node's locks are released.
+    fn lock_file(&self, path: &Path) -> bool;
+    /// The holder of the lock on `path` closed it.
+    fn unlock_file(&self, path: &Path);
     /// A replica listens on `addr`: deliver its traffic through `inbox`.
     fn listen(&self, addr: &str, inbox: Inbox);
-    /// A Raft frame payload (as [`super::transport`] lays it out) for the
-    /// replica listening on `to`.
+    /// A Raft frame payload (as [`crate::replicated::transport`] lays it
+    /// out) for the replica listening on `to`.
     fn send_raft(&self, to: &str, payload: Vec<u8>);
+    /// One client request to the replica at `to` and its response, or an
+    /// error after `timeout` (as a socket read timeout would give) or when
+    /// nothing listens there (as a refused connection would).
+    fn call(&self, to: &str, req: &Request, timeout: Duration) -> io::Result<Response>;
 }
 
 thread_local! {
@@ -52,6 +72,20 @@ thread_local! {
 /// Run this thread under `hooks` from now on.
 pub fn install(hooks: Arc<dyn Hooks>) {
     HOOKS.with(|h| *h.borrow_mut() = Some(hooks));
+}
+
+/// Run `f` on this thread under `hooks`, then put back the hooks it had.
+pub fn with_hooks<R>(hooks: Arc<dyn Hooks>, f: impl FnOnce() -> R) -> R {
+    let old = HOOKS.with(|h| h.borrow_mut().replace(hooks));
+    struct Restore(Option<Arc<dyn Hooks>>);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            let old = self.0.take();
+            HOOKS.with(|h| *h.borrow_mut() = old);
+        }
+    }
+    let _restore = Restore(old);
+    f()
 }
 
 fn hooks() -> Option<Arc<dyn Hooks>> {
@@ -84,11 +118,11 @@ pub fn sleep(d: Duration) {
     }
 }
 
-/// `rx.recv_timeout(timeout)`.
-pub fn recv_timeout<T>(rx: &Receiver<T>, timeout: Duration) -> Result<T, RecvTimeoutError> {
-    let Some(h) = hooks() else {
-        return rx.recv_timeout(timeout);
-    };
+fn recv_sim<T>(
+    h: &dyn Hooks,
+    rx: &Receiver<T>,
+    timeout: Option<Duration>,
+) -> Option<Result<T, ()>> {
     let mut got = None;
     h.wait(timeout, &mut || match rx.try_recv() {
         Ok(v) => {
@@ -97,11 +131,34 @@ pub fn recv_timeout<T>(rx: &Receiver<T>, timeout: Duration) -> Result<T, RecvTim
         }
         Err(TryRecvError::Empty) => false,
         Err(TryRecvError::Disconnected) => {
-            got = Some(Err(RecvTimeoutError::Disconnected));
+            got = Some(Err(()));
             true
         }
     });
-    got.unwrap_or(Err(RecvTimeoutError::Timeout))
+    got
+}
+
+/// `rx.recv_timeout(timeout)`.
+pub fn recv_timeout<T>(rx: &Receiver<T>, timeout: Duration) -> Result<T, RecvTimeoutError> {
+    let Some(h) = hooks() else {
+        return rx.recv_timeout(timeout);
+    };
+    match recv_sim(&*h, rx, Some(timeout)) {
+        Some(Ok(v)) => Ok(v),
+        Some(Err(())) => Err(RecvTimeoutError::Disconnected),
+        None => Err(RecvTimeoutError::Timeout),
+    }
+}
+
+/// `rx.recv()`.
+pub fn recv<T>(rx: &Receiver<T>) -> Result<T, RecvError> {
+    let Some(h) = hooks() else {
+        return rx.recv();
+    };
+    match recv_sim(&*h, rx, None) {
+        Some(Ok(v)) => Ok(v),
+        _ => Err(RecvError),
+    }
 }
 
 /// `rand::random::<u64>()`.
@@ -141,6 +198,51 @@ where
     }
 }
 
+/// `h.join()`.
+pub fn join(h: JoinHandle<()>) -> std::thread::Result<()> {
+    match hooks() {
+        None => h.join(),
+        Some(hooks) => hooks.join(h),
+    }
+}
+
+/// An exclusive lock on a file, held until dropped: `try_lock` on the
+/// open file, or under a simulation the simulation's lock, so that a
+/// crashed node (whose threads never run again and whose files are never
+/// closed) gives it up.
+pub struct FileLock {
+    _file: File,
+    sim: Option<(Arc<dyn Hooks>, PathBuf)>,
+}
+
+impl Drop for FileLock {
+    fn drop(&mut self) {
+        if let Some((h, path)) = &self.sim {
+            h.unlock_file(path);
+        }
+    }
+}
+
+/// Open (creating if needed) and lock the file at `path`; `None` if
+/// another process holds the lock.
+pub fn lock_file(path: &Path) -> io::Result<Option<FileLock>> {
+    let file = std::fs::OpenOptions::new()
+        .create(true)
+        .write(true)
+        .truncate(false)
+        .open(path)?;
+    match hooks() {
+        None => Ok(file.try_lock().is_ok().then_some(FileLock {
+            _file: file,
+            sim: None,
+        })),
+        Some(h) => Ok(h.lock_file(path).then(|| FileLock {
+            _file: file,
+            sim: Some((h, path.to_path_buf())),
+        })),
+    }
+}
+
 /// Under a simulation, register `addr`'s inbox and return true; otherwise
 /// return false (the caller listens on its socket).
 pub fn listen(addr: &str, inbox: Inbox) -> bool {
@@ -161,6 +263,71 @@ pub fn send_raft(to: &str, payload: Vec<u8>) -> bool {
             true
         }
         None => false,
+    }
+}
+
+/// Under a simulation, send `req` to `to` through it and wait for the
+/// response; `None` otherwise (the caller uses its socket).
+pub fn call(to: &str, req: &Request, timeout: Duration) -> Option<io::Result<Response>> {
+    hooks().map(|h| h.call(to, req, timeout))
+}
+
+/// A condition variable for `parking_lot` mutexes whose waits the
+/// simulation can schedule: `parking_lot::Condvar` plus a count of
+/// notifications. Waits may wake spuriously, as with any condition
+/// variable, so callers re-check their condition in a loop.
+#[derive(Default)]
+pub struct Cv {
+    cv: parking_lot::Condvar,
+    notified: AtomicU64,
+}
+
+impl Cv {
+    pub const fn new() -> Cv {
+        Cv {
+            cv: parking_lot::Condvar::new(),
+            notified: AtomicU64::new(0),
+        }
+    }
+
+    pub fn wait<T: ?Sized>(&self, g: &mut MutexGuard<'_, T>) {
+        match hooks() {
+            None => self.cv.wait(g),
+            Some(h) => {
+                self.wait_sim(&*h, g, None);
+            }
+        }
+    }
+
+    /// Wait at most `d`. Returns whether the wait timed out.
+    pub fn wait_for<T: ?Sized>(&self, g: &mut MutexGuard<'_, T>, d: Duration) -> bool {
+        match hooks() {
+            None => self.cv.wait_for(g, d).timed_out(),
+            Some(h) => !self.wait_sim(&*h, g, Some(d)),
+        }
+    }
+
+    fn wait_sim<T: ?Sized>(
+        &self,
+        h: &dyn Hooks,
+        g: &mut MutexGuard<'_, T>,
+        d: Option<Duration>,
+    ) -> bool {
+        // Read under the mutex: a notification after this point is seen.
+        let seen = self.notified.load(Ordering::SeqCst);
+        MutexGuard::unlocked(g, || {
+            h.wait(d, &mut || self.notified.load(Ordering::SeqCst) != seen)
+        })
+    }
+
+    pub fn notify_all(&self) {
+        self.notified.fetch_add(1, Ordering::SeqCst);
+        self.cv.notify_all();
+    }
+
+    pub fn notify_one(&self) {
+        self.notified.fetch_add(1, Ordering::SeqCst);
+        self.cv.notify_one();
     }
 }
 
@@ -209,7 +376,7 @@ impl Hooks for WallClock {
     fn sleep(&self, _: Duration) {
         unreachable!("the wall-clock fake does not sleep")
     }
-    fn wait(&self, _: Duration, _: &mut dyn FnMut() -> bool) -> bool {
+    fn wait(&self, _: Option<Duration>, _: &mut dyn FnMut() -> bool) -> bool {
         unreachable!("the wall-clock fake does not wait")
     }
     fn random_u64(&self) -> u64 {
@@ -219,10 +386,22 @@ impl Hooks for WallClock {
     fn spawn(&self, _: String, _: Box<dyn FnOnce() + Send>) -> io::Result<JoinHandle<()>> {
         unreachable!()
     }
+    fn join(&self, _: JoinHandle<()>) -> std::thread::Result<()> {
+        unreachable!()
+    }
+    fn lock_file(&self, _: &Path) -> bool {
+        unreachable!()
+    }
+    fn unlock_file(&self, _: &Path) {
+        unreachable!()
+    }
     fn listen(&self, _: &str, _: Inbox) {
         unreachable!()
     }
     fn send_raft(&self, _: &str, _: Vec<u8>) {
+        unreachable!()
+    }
+    fn call(&self, _: &str, _: &Request, _: Duration) -> io::Result<Response> {
         unreachable!()
     }
 }
@@ -230,7 +409,6 @@ impl Hooks for WallClock {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::atomic::{AtomicU64, Ordering};
     use std::sync::mpsc;
     use std::sync::Mutex;
 
@@ -251,11 +429,11 @@ mod tests {
         fn sleep(&self, d: Duration) {
             self.t.fetch_add(d.as_nanos() as u64, Ordering::SeqCst);
         }
-        fn wait(&self, timeout: Duration, ready: &mut dyn FnMut() -> bool) -> bool {
+        fn wait(&self, timeout: Option<Duration>, ready: &mut dyn FnMut() -> bool) -> bool {
             if ready() {
                 return true;
             }
-            self.sleep(timeout);
+            self.sleep(timeout.expect("the fake cannot wait forever"));
             ready()
         }
         fn random_u64(&self) -> u64 {
@@ -268,6 +446,19 @@ mod tests {
             self.log.lock().unwrap().push(format!("spawn {name}"));
             std::thread::Builder::new().name(name).spawn(f)
         }
+        fn join(&self, h: JoinHandle<()>) -> std::thread::Result<()> {
+            self.log.lock().unwrap().push("join".into());
+            h.join()
+        }
+        fn lock_file(&self, path: &Path) -> bool {
+            assert!(path.ends_with("LOCK"));
+            self.log.lock().unwrap().push("lock".into());
+            true
+        }
+        fn unlock_file(&self, path: &Path) {
+            assert!(path.ends_with("LOCK"));
+            self.log.lock().unwrap().push("unlock".into());
+        }
         fn listen(&self, addr: &str, _inbox: Inbox) {
             self.log.lock().unwrap().push(format!("listen {addr}"));
         }
@@ -276,6 +467,10 @@ mod tests {
                 .lock()
                 .unwrap()
                 .push(format!("send {to} {}", payload.len()));
+        }
+        fn call(&self, to: &str, _req: &Request, _timeout: Duration) -> io::Result<Response> {
+            self.log.lock().unwrap().push(format!("call {to}"));
+            Err(io::ErrorKind::ConnectionRefused.into())
         }
     }
 
@@ -300,17 +495,30 @@ mod tests {
         );
         tx.send(7).unwrap();
         assert_eq!(recv_timeout(&rx, Duration::from_millis(1)), Ok(7));
+        tx.send(8).unwrap();
+        assert_eq!(recv(&rx), Ok(8));
         drop(tx);
         assert_eq!(
             recv_timeout(&rx, Duration::from_millis(1)),
             Err(RecvTimeoutError::Disconnected)
         );
+        assert_eq!(recv(&rx), Err(RecvError));
         assert!(!send_raft("a", vec![1]));
-        let name = spawn("rt-plain".into(), || {
+        let req = Request {
+            id: 1,
+            kind: crate::replicated::RequestKind::Get { key: vec![] },
+            session: None,
+        };
+        assert!(call("a", &req, Duration::from_millis(1)).is_none());
+        let h = spawn("rt-plain".into(), || {
             assert!(!simulated());
         })
         .unwrap();
-        name.join().unwrap();
+        join(h).unwrap();
+        let cv = Cv::new();
+        let m = parking_lot::Mutex::new(());
+        assert!(cv.wait_for(&mut m.lock(), Duration::from_millis(1)));
+        cv.notify_all();
     }
 
     #[test]
@@ -341,20 +549,58 @@ mod tests {
                 failpoint("x");
                 assert!(send_raft("n2", vec![1, 2, 3]));
                 // A child thread inherits the hooks.
-                spawn("child".into(), || {
+                let h = spawn("child".into(), || {
                     assert!(simulated());
                     assert_eq!(random_u64(), 42);
                 })
-                .unwrap()
-                .join()
                 .unwrap();
+                join(h).unwrap();
+                // A condition variable wait passes simulated time.
+                let cv = Cv::new();
+                let m = parking_lot::Mutex::new(());
+                assert!(cv.wait_for(&mut m.lock(), Duration::from_secs(1)));
+                assert_eq!(now() - t0, Duration::from_secs(3606));
+                let dir = tempfile::tempdir().unwrap();
+                let lock = lock_file(&dir.path().join("LOCK")).unwrap();
+                assert!(lock.is_some());
+                drop(lock);
             }
         })
         .join()
         .unwrap();
         assert_eq!(
             *f.log.lock().unwrap(),
-            vec!["failpoint x", "send n2 3", "spawn child"]
+            vec![
+                "failpoint x",
+                "send n2 3",
+                "spawn child",
+                "join",
+                "lock",
+                "unlock"
+            ]
         );
+    }
+
+    #[test]
+    fn without_hooks_a_second_file_lock_fails_until_the_first_drops() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path().join("LOCK");
+        let a = lock_file(&p).unwrap();
+        assert!(a.is_some());
+        assert!(lock_file(&p).unwrap().is_none());
+        drop(a);
+        assert!(lock_file(&p).unwrap().is_some());
+    }
+
+    #[test]
+    fn with_hooks_restores_the_previous_hooks() {
+        let f = fake();
+        assert!(!simulated());
+        let r = with_hooks(f.clone(), || {
+            assert!(simulated());
+            random_u64()
+        });
+        assert_eq!(r, 42);
+        assert!(!simulated());
     }
 }

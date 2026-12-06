@@ -121,7 +121,7 @@ impl Node {
             let shards = shards.clone();
             let tx = tx.clone();
             super::rt::spawn(format!("rkv-node-{}", cfg.id), move || {
-                while let Ok(Some(ev)) = rx.recv() {
+                while let Ok(Some(ev)) = super::rt::recv(&rx) {
                     handle_event(&cfg, &shards, &tx, ev);
                 }
             })?
@@ -150,7 +150,7 @@ impl Node {
     fn shutdown(&mut self) {
         let _ = self.tx.send(None);
         if let Some(j) = self.spawner.take() {
-            let _ = j.join();
+            let _ = super::rt::join(j);
         }
         let handles: Vec<ServerHandle> = {
             let mut s = self.shards.lock();
@@ -287,7 +287,7 @@ fn start_shard(
     let (split_tx, split_rx) = mpsc::channel::<NodeEvent>();
     // Forward split announcements into the node's channel.
     super::rt::spawn(format!("rkv-split-{}-{shard}", cfg.id), move || {
-        while let Ok(ev) = split_rx.recv() {
+        while let Ok(ev) = super::rt::recv(&split_rx) {
             if tx.send(Some(ev)).is_err() {
                 break;
             }

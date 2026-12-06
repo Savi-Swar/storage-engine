@@ -1,5 +1,5 @@
 """Fail if the replicated server reaches time, threads, sleep, randomness or
-hash-ordered maps without going through `src/replicated/rt.rs`.
+hash-ordered maps without going through `src/rt.rs`.
 
 A deterministic simulation replays a run from its seed only if every such
 call goes through the seams in `rt.rs` (docs/simulation.md). This check
@@ -16,6 +16,7 @@ import re
 import sys
 
 COVERED = [
+    "src/db.rs",
     "src/replicated/server.rs",
     "src/replicated/node.rs",
     "src/replicated/trace.rs",
@@ -31,6 +32,10 @@ FORBIDDEN = [
     (re.compile(r"\bthread::Builder\b"), "thread::Builder: use rt::spawn"),
     (re.compile(r"\brand::random\b|\bthread_rng\b"), "randomness: use rt::random_u64"),
     (re.compile(r"\.recv_timeout\("), "recv_timeout: use rt::recv_timeout"),
+    (re.compile(r"\.recv\(\)"), "recv: use rt::recv"),
+    (re.compile(r"\.join\(\)"), "thread join: use rt::join"),
+    (re.compile(r"\bCondvar\b"), "Condvar: use rt::Cv"),
+    (re.compile(r"\.try_lock\(\)"), "file lock: use rt::try_lock_file"),
     (
         re.compile(r"\bHash(Map|Set)\b"),
         "HashMap/HashSet: iteration order differs per process",
@@ -66,7 +71,7 @@ def main() -> int:
     for e in errors:
         print(e)
     if errors:
-        print(f"{len(errors)} call(s) bypass src/replicated/rt.rs")
+        print(f"{len(errors)} call(s) bypass src/rt.rs")
         return 1
     print(f"rt seams: {len(files)} files clean")
     return 0

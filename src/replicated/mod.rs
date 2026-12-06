@@ -6,7 +6,7 @@ pub mod admin;
 pub mod client;
 pub mod command;
 pub mod node;
-pub mod rt;
+pub use crate::rt;
 pub mod server;
 pub mod shard;
 pub mod trace;
