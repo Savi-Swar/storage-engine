@@ -159,9 +159,12 @@ scenario.
 - Interleavings are explored only at seams. Two threads that race between
   seams (on an atomic, or on a mutex that is not an `rt::lock`) run one
   after the other here, so such a race is never seen. Condition variables
-  are the exception made on purpose: the window between a check and its
-  wait is a seam, which is how the engine scenario finds the Dec 6 lost
-  wakeup.
+  are the one exception made on purpose: the window between a check and
+  its wait is a seam. That was added after the fact. CI found the Dec 6
+  lost wakeup first, as a 45-minute macOS hang (`docs/flakes.md`); the
+  simulator could not see it until this seam existed. With it, the engine
+  scenario reproduces that bug from a seed. It still cannot see a race of
+  any other kind between seams.
 
 ## Acceptance (fixed before the table is run)
 

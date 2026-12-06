@@ -1,9 +1,9 @@
 //! One engine, several writers that put and call `flush()` on a tiny
 //! memtable, so that rotations, the flush thread and `flush()` waiters
-//! interleave under the scheduler. It is there to find lost wakeups on the
-//! engine's condition variables, like the one that hung a macOS CI run on
-//! Dec 6 (`docs/flakes.md`): with the `lost-wakeup` negative control a
-//! seed must end in a deadlock, and without it every seed must finish.
+//! interleave under the scheduler. It reproduces a lost wakeup on the
+//! engine's condition variables that CI found first, as a macOS hang on
+//! Dec 6 (`docs/flakes.md`): with the `lost-wakeup` negative control some
+//! seeds must end in a deadlock, and without it every seed must finish.
 
 use super::world::{Stats, World, WorldConfig};
 use crate::rt;
