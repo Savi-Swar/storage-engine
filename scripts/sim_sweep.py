@@ -25,6 +25,11 @@ import time
 REPLAYS = 3  # failing seeds replayed per job, to show the digest repeats
 
 
+def passed(row: dict) -> bool:
+    """Only a JSON true passes; a missing or malformed `ok` is a failure."""
+    return row.get("ok") is True
+
+
 def parse_line(line: str, seed_hint: int | None = None) -> dict | None:
     line = line.strip()
     if not line.startswith("{"):
@@ -107,7 +112,7 @@ def report(
     replays,
     sim_name="target/release/sim",
 ):
-    failed = sorted((r for r in rows if not r.get("ok")), key=lambda r: r["seed"])
+    failed = sorted((r for r in rows if not passed(r)), key=lambda r: r["seed"])
     runs = len(rows)
     per_hour = round(runs / wall * 3600) if wall > 0 else 0
     lines = [
@@ -123,9 +128,12 @@ def report(
             f"  replay at {commit}: {sim_name} --scenario {scenario} --seed {s}"
         )
         if s in replays:
-            again = replays[s] or "none"
-            same = "same digest" if again == r.get("digest") else "DIFFERENT digest"
-            lines.append(f"  replayed here: digest {again} ({same})")
+            again = replays[s]
+            if again is None and r.get("digest") is None:
+                lines.append("  replayed here: no digest on either run")
+            else:
+                same = "same digest" if again == r.get("digest") else "DIFFERENT digest"
+                lines.append(f"  replayed here: digest {again or 'none'} ({same})")
     summary = {
         "scenario": scenario,
         "commit": commit,
@@ -160,7 +168,7 @@ def main(argv=None) -> int:
     rows, end, wall, stopped = sweep(
         sim, a.scenario, a.start, a.budget_secs, a.jobs, chunk, a.max_seeds
     )
-    failed = sorted(r["seed"] for r in rows if not r.get("ok"))
+    failed = sorted(r["seed"] for r in rows if not passed(r))
     replays = {s: replay(sim, a.scenario, s) for s in failed[:REPLAYS]}
     lines, summary = report(
         a.scenario, a.start, end, wall, stopped, rows, a.commit, replays
@@ -178,6 +186,9 @@ def main(argv=None) -> int:
     if step:
         with open(step, "a") as f:
             f.write("```\n" + "\n".join(lines) + "\n```\n")
+    if not rows:
+        print("the sweep ran no seeds: the time budget or max seeds is zero")
+        return 1
     return 1 if failed else 0
 
 

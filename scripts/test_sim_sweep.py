@@ -14,7 +14,8 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sim_sweep
 
 # Fails seeds that are 3 mod 7, digest "d<seed>". In range mode it skips
-# seed 50 and cuts seed 60's line short, as if the sim died while printing.
+# seed 50, cuts seed 60's line short (as if the sim died while printing), and
+# prints seed 80 with no "ok" and seed 81 with "ok" as a string.
 FAKE = """#!{python} -I
 import json, sys
 a = sys.argv[1:]
@@ -29,6 +30,10 @@ else:
     for s in range(lo, hi):
         if s == 60:
             print('{{"seed": 60, "ok": tr')  # cut short, as by a dying process
+        elif s == 80:
+            print(json.dumps({{"seed": 80, "digest": "d80"}}))  # no ok at all
+        elif s == 81:
+            print(json.dumps({{"seed": 81, "ok": "false", "digest": "d81"}}))
         elif s != 50:
             print(json.dumps(row(s)))
 """
@@ -89,6 +94,33 @@ class SimSweep(unittest.TestCase):
         _lines, s = sim_sweep.report("cluster", 58, 62, 1.0, "max seeds", rows, "c", {})
         self.assertEqual(s["failed_seeds"], [59, 60])
 
+    def test_the_last_seed_of_a_chunk_with_no_line_counts_as_failed(self):
+        rows = sim_sweep.run_chunk([self.sim], "cluster", 48, 51, 1)
+        self.assertEqual(sorted(r["seed"] for r in rows), [48, 49, 50])
+        last = next(r for r in rows if r["seed"] == 50)
+        self.assertEqual(last["failure"], "no outcome line from sim")
+
+    def test_a_row_whose_ok_is_not_true_counts_as_failed(self):
+        rows = sim_sweep.run_chunk([self.sim], "cluster", 79, 83, 1)
+        _lines, s = sim_sweep.report("cluster", 79, 83, 1.0, "max seeds", rows, "c", {})
+        self.assertEqual(s["failed_seeds"], [80, 81])
+
+    def test_a_failure_with_no_digest_says_so_rather_than_different(self):
+        rows = [
+            {
+                "seed": 5,
+                "ok": False,
+                "failure": "child exited with Some(3) and no outcome",
+            }
+        ]
+        lines, _s = sim_sweep.report(
+            "cluster", 5, 6, 1.0, "max seeds", rows, "c", {5: None}
+        )
+        text = "\n".join(lines)
+        self.assertIn("FAIL seed 5 digest none", text)
+        self.assertIn("replayed here: no digest on either run", text)
+        self.assertNotIn("DIFFERENT", text)
+
     def test_report_names_each_failing_seed_with_digest_and_replay(self):
         rows = [
             {"seed": 3, "ok": False, "digest": "d3", "failure": "deadlock: test"},
@@ -140,6 +172,37 @@ class SimSweep(unittest.TestCase):
         self.assertEqual((last["runs"], last["failed"], last["end"]), (8, 1, 8))
         with open(out) as f:
             self.assertEqual([json.loads(x)["seed"] for x in f], list(range(8)))
+
+    def test_main_replays_the_first_three_failures_only(self):
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            rc = sim_sweep.main(
+                [
+                    "--sim",
+                    self.sim,
+                    "--start",
+                    "0",
+                    "--budget-secs",
+                    "1e9",
+                    "--max-seeds",
+                    "25",
+                ]
+            )
+        self.assertEqual(rc, 1)
+        text = buf.getvalue()
+        # Seeds 3, 10, 17 and 24 fail; the first three are replayed.
+        self.assertIn("FAIL seed 24 digest d24", text)
+        self.assertEqual(text.count("replayed here: digest"), 3)
+        self.assertIn("replayed here: digest d17 (same digest)", text)
+
+    def test_main_fails_a_sweep_that_ran_no_seeds(self):
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            rc = sim_sweep.main(
+                ["--sim", self.sim, "--start", "0", "--budget-secs", "0"]
+            )
+        self.assertEqual(rc, 1)
+        self.assertIn("ran no seeds", buf.getvalue())
 
     def test_main_passes_when_no_seed_fails(self):
         with contextlib.redirect_stdout(io.StringIO()):
