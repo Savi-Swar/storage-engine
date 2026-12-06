@@ -2,9 +2,9 @@
 
 Status: in progress (December 2026). The simulator runs one shard group of
 real nodes with register clients, and one engine under concurrent writers
-and flushes (`src/sim/`, `src/bin/sim.rs`). Several
-shards, transactions, the full negative-control table and a sweep workflow
-come next. The first numbers are under "First runs" below; they are not yet
+and flushes (`src/sim/`, `src/bin/sim.rs`), and a scheduled seed sweep
+runs it on Actions. Several shards, transactions and the full
+negative-control table come next. The first numbers are under "First runs" below; they are not yet
 the pre-registered table.
 
 ## Why
@@ -189,6 +189,34 @@ slows a sweep but cannot change its outcomes.
 Against the bar below, this is not the table yet: 200 seeds, not 10,000;
 two controls, of which only `install-cut-short` is on the list (the
 `lost-wakeup` control was added for the Dec 6 hang); and replays of 2, not 100.
+
+## Scheduled sweep
+
+`.github/workflows/sim-sweep.yml` runs every six hours, and by hand with a
+chosen first seed and time budget. Four jobs each run seeds from a range of
+their own until their budget (45 minutes by default) runs out: three on the
+cluster scenario, one on the engine scenario. Job `k` starts at
+`base + k * 1,000,000`, where `base` is the run number times 4,000,000, so
+every run covers new seeds and a re-run repeats the same ones.
+
+`scripts/sim_sweep.py` drives each job and prints into the job log:
+
+- the commit, scenario and seed range;
+- the run count, failures and seeds per hour;
+- each failing seed with its digest, failure and replay command;
+- for up to three failing seeds, a fresh replay's digest and whether it
+  matches.
+
+A failure can therefore be replayed from the log alone:
+
+```
+git checkout <commit> && cargo build --release --bin sim
+target/release/sim --scenario <scenario> --seed <seed>
+```
+
+The full outcome lines are uploaded only when a job fails. The sweep runs
+no negative controls. CI requires both of them to be caught on every push,
+so a quiet sweep is from a simulator that can still find those two bugs.
 
 ## Acceptance (fixed before the table is run)
 
