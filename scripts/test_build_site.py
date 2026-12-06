@@ -6,6 +6,7 @@ Run: python3 -I -m unittest discover -s scripts -p 'test_*.py'
 import json
 import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
 
 import build_site
@@ -87,38 +88,116 @@ class Details(unittest.TestCase):
         if rec is not None:
             self.assertEqual(rec["step"], "columnar-duckdb")
 
-    def test_the_first_campaigns_anomaly_stays_on_the_page(self):
-        page = build_site.build(Path(tempfile.mkdtemp()) / "site", "0" * 16).read_text()
-        first = json.loads((ROOT / "results/evidence/campaigns/txn/summary.json").read_text())
-        if build_site.nbad(first):
-            self.assertIn(f"the first campaign (run {first['run_id']}) found a stale read", page)
-            self.assertIn("these hours do not count toward the target", page)
-        self.assertNotIn("with 0 anomalies", page)
+    # The tests below pin literal values from committed, immutable evidence
+    # files, so a formula that reads the wrong field or adds the wrong
+    # things fails here, not only a change of layout.
 
-    def test_the_50_hour_campaign_row_comes_from_its_summary(self):
-        page = build_site.build(Path(tempfile.mkdtemp()) / "site", "0" * 16).read_text()
-        full = json.loads((ROOT / "results/evidence/campaigns/txn-50h/summary.json").read_text())
-        self.assertIn(f"{full['load_hours']:.0f} h in {full['chunks']} chunks", page)
-        n = build_site.load("results/evidence/campaigns/txn-50h/nemesis.json")
+    def page(self) -> str:
+        return build_site.build(Path(tempfile.mkdtemp()) / "site", "0" * 16).read_text()
+
+    def row(self, page: str, target: str) -> str:
+        i = page.index(f"<td class=l>{target}</td>")
+        return page[i : page.index("</tr>", i)]
+
+    def test_the_50_hour_campaign_row(self):
+        r = self.row(self.page(), "Transactional Jepsen, 50 h, 0 anomalies at SI")
         self.assertIn(
-            f"{n['faults']:,} faults ({full['nemesis_events']:,} nemesis events with recoveries), "
-            f"{build_site.nbad(full)} bad chunks",
+            "50 h in 304 chunks at <code>c468b48</code> (run 47528535976), "
+            "56,408 faults (112,816 nemesis events: 56,408 recoveries), 0 bad chunks",
+            r,
+        )
+        self.assertTrue(r.endswith("<td><span class=met>met</span></td>"), r[-80:])
+
+    def test_the_first_campaigns_anomaly_is_told_without_overstating_it(self):
+        r = self.row(self.page(), "Transactional Jepsen, 50 h, 0 anomalies at SI")
+        self.assertIn(
+            "the first campaign (run 47379305915) found a stale read at seed 591500001 in chunk 2 of its job, "
+            "between 10 and 20 minutes into its job, and was stopped "
+            "(4.83 load-hours summed over 29 chunks from 11 parallel jobs)",
+            r,
+        )
+        self.assertIn("Its suspected source is a snapshot install cut short by a kill", r)
+        self.assertIn("one unexplained stale read in the same area is still open", r)
+        self.assertIn(
+            "0 of 24 replays failed on the code it failed on, 1 of 23 after PR 14's fixes, "
+            "0 of 24 after PR 19 and PR 20",
+            r,
+        )
+        self.assertNotIn("since fixed", r)
+
+    def test_the_first_campaign_keeps_its_own_section(self):
+        page = self.page()
+        self.assertIn(
+            "<h3>First transactional campaign, stopped at its anomaly</h3><p>4.83 h of client load under faults "
+            "in 29 chunks with distinct seeds (run 47379305915), 10,916 nemesis events, 1 bad chunk",
             page,
         )
-        self.assertEqual(n["run_id"], full["run_id"])
+        self.assertIn("these hours do not count toward the target", page)
+
+    def test_the_linearizability_row_says_it_ran_before_the_fixes(self):
+        r = self.row(self.page(), "Linearizable, 0 violations over 10 h of fault injection")
+        self.assertIn(
+            "10.0 h of load in 60 chunks at <code>eade949</code>, 11,369 faults "
+            "(22,738 nemesis events: 11,369 recoveries), 0 bad chunks; it ran before the snapshot-install fixes",
+            r,
+        )
+
+    def test_the_learner_campaign_names_its_other_actions_and_its_control(self):
+        page = self.page()
+        self.assertIn(
+            "<h3>10 h learner campaign (a leader isolated together with a learner)</h3><p>10.0 h of client load "
+            "under faults in 64 chunks with distinct seeds (run 47623620255), 9,188 faults "
+            "(36,752 nemesis events: 9,188 recoveries and 18,376 other actions), 0 bad chunks",
+            page,
+        )
+        self.assertIn("(seed 2025599000) was caught: not linearizable, as required.", page)
 
     def test_an_unexplained_failure_is_listed_under_misses(self):
-        page = build_site.build(Path(tempfile.mkdtemp()) / "site", "0" * 16).read_text()
-        crash = json.loads((ROOT / "results/evidence/repro/snapshot-crash-stale-read.json").read_text())
-        misses = page.split("<h2>What it misses</h2>", 1)[1].split("</ul>", 1)[0]
-        self.assertIn(f"CI run {crash['failing_run']}", misses)
+        misses = self.page().split("<h2>What it misses</h2>", 1)[1].split("</ul>", 1)[0]
+        self.assertIn(
+            "Open: one unexplained stale read in a crash test (crash_after_the_log_records_the_snapshot, "
+            "CI run 47555405024). 1,200 reruns passed and none reproduced it.",
+            misses,
+        )
 
-    def test_dst_and_sweep_numbers_come_from_results(self):
-        page = build_site.build(Path(tempfile.mkdtemp()) / "site", "0" * 16).read_text()
-        d = json.loads(sorted(ROOT.glob("results/sim/*/summary.json"))[-1].read_text())
-        e = d["engine_nc"]
-        self.assertIn(f"deadlocks on {e['failed']} of {e['seeds']} seeds, first at seed {e['first_failing_seed']}", page)
+    def test_the_dst_table(self):
+        page = self.page()
+        for target, cells in (
+            ("cluster", "<td>200</td><td>0</td><td>200 linearizable; 396 crashes, 155 at snapshot-install failpoints</td>"),
+            ("cluster, install cut short (negative control)", "<td>200</td><td>15</td><td>first at seed 16</td>"),
+            ("engine", "<td>200</td><td>0</td><td>every write and flush returned</td>"),
+            ("engine, lost wakeup (negative control)", "<td>200</td><td>10</td><td>all deadlocks; first at seed 8</td>"),
+        ):
+            self.assertIn(cells, self.row(page, target), target)
+        self.assertIn("deadlocks on 10 of 200 seeds, first at seed 8", page)
+        self.assertIn("seed 11: identical, seed 8: identical", page)
+        self.assertIn("a process crash, not a power loss, and a seed replays on the same binary only", page)
+
+    def test_the_first_sweep_is_shown_per_job_and_per_scenario(self):
+        page = self.page()
+        self.assertIn(
+            "<td class=l>47671665674</td><td class=l><code>19d6998</code></td><td class=l>sweep 0 (cluster)</td>"
+            "<td>4,000,000..4,002,464</td><td>2,464</td><td>0</td><td>14,678</td><td>time budget</td>",
+            page,
+        )
         sweeps = [json.loads(p.read_text()) for p in ROOT.glob("results/sim/sweeps/*.json")]
-        if sweeps:
-            total = sum(s["runs"] for s in sweeps)
-            self.assertIn(f"{len(sweeps)} run{'s' if len(sweeps) != 1 else ''}, {total:,} seeds", page)
+        if len(sweeps) == 1:
+            self.assertIn("1 run. cluster: 8,768 seeds, 0 failed; engine: 20,640 seeds, 0 failed.", page)
+
+    def test_the_page_does_not_claim_its_sentences_are_computed(self):
+        self.assertNotIn("nothing on this page is typed by hand", self.page())
+
+    def test_the_50_hour_row_is_missed_with_a_bad_chunk_or_short_hours(self):
+        real = build_site.campaign
+        for change in (
+            {"failed_chunks": [{"artifact": "campaign-txn-job0", "chunk": 3, "seed": 1, "exit_code": 1}]},
+            {"load_hours": 49.9},
+        ):
+
+            def doctored(mode, change=change):
+                c = real(mode)
+                return dict(c, **change) if mode == "txn-50h" else c
+
+            with mock.patch.object(build_site, "campaign", doctored):
+                r = self.row(self.page(), "Transactional Jepsen, 50 h, 0 anomalies at SI")
+            self.assertTrue(r.endswith("<td><span class=miss>missed</span></td>"), (change, r[-80:]))

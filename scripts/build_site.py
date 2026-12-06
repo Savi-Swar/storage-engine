@@ -293,18 +293,29 @@ def norm_result(xs):
     ]
 
 
+def clean_replays(r) -> int:
+    """Replays in a repro summary (scripts/repro_summary.py) that ended clean."""
+    return sum(
+        1
+        for a in r["attempts"]
+        if a["exit_code"] == 0 and a["problems"] == 0 and not a["si_violation"] and a["final_total"] == a["expected_total"]
+    )
+
+
 def campaign(mode):
     return load(f"results/evidence/campaigns/{mode}/summary.json")
 
 
 def faults(c) -> str:
     """A campaign's fault count from its nemesis.json (scripts/nemesis_counts.py),
-    else its nemesis events, which count each fault and its recovery."""
+    which splits its nemesis events into faults, recoveries and other actions
+    (a learner's adds and removes); without one, only the event total."""
     for p in files("results/evidence/campaigns/*/nemesis.json"):
         n = load(rel(p))
         if str(n["run_id"]) == str(c["run_id"]):
-            return f"{n['faults']:,} faults ({n['events']:,} nemesis events with recoveries)"
-    return f"{c['nemesis_events']:,} nemesis events (faults and recoveries)"
+            other = f" and {n['other']:,} other actions" if n.get("other") else ""
+            return f"{n['faults']:,} faults ({n['events']:,} nemesis events: {n['recoveries']:,} recoveries{other})"
+    return f"{c['nemesis_events']:,} nemesis events"
 
 
 # ---- page ------------------------------------------------------------------------
@@ -390,7 +401,8 @@ def scorecard() -> tuple[str, list[str]]:
         R.append(
             [
                 "Linearizable, 0 violations over 10 h of fault injection",
-                f"{lin['load_hours']} h of load in {lin['chunks']} chunks, {faults(lin)}, {bad} bad chunks",
+                f"{lin['load_hours']} h of load in {lin['chunks']} chunks at <code>{esc(lin['commit'][:7])}</code>, {faults(lin)}, {bad} bad chunks; "
+                "it ran before the snapshot-install fixes",
                 status("met" if bad == 0 and lin["load_hours"] >= 10 else "miss"),
             ]
         )
@@ -467,14 +479,45 @@ def scorecard() -> tuple[str, list[str]]:
         bad = nbad(full)
         history = ""
         if first and nbad(first):
-            fixed = load("results/evidence/repro/txn-591500001-after-pr20.json")
             seed = first["failed_chunks"][0]["seed"] if first["failed_chunks"] else None
-            clean = [a for a in (fixed or {}).get("attempts", []) if a["exit_code"] == 0 and a["problems"] == 0 and not a["si_violation"]]
+            chunks = jsonl("results/evidence/campaigns/txn/chunks.jsonl")
+            jobs = len({ch["artifact"] for ch in chunks})
+            bad_chunk = next((ch for ch in chunks if seed is not None and ch["seed"] == seed), None)
+            replays = [
+                (label, r)
+                for label, f in (
+                    ("on the code it failed on", "txn-591500001"),
+                    ("after PR 14's fixes", "txn-591500001-after-pr14"),
+                    ("after PR 19 and PR 20", "txn-591500001-after-pr20"),
+                )
+                for r in [load(f"results/evidence/repro/{f}.json")]
+                if r
+            ]
             history = (
-                f"; the first campaign (run {first['run_id']}) found a stale read after {first['load_hours']} h"
+                f"; the first campaign (run {first['run_id']}) found a stale read"
                 + (f" at seed {seed}" if seed else "")
-                + ": a snapshot install cut short by a kill, since fixed"
-                + (f"; that seed replayed clean {len(clean)} of {len(fixed['attempts'])} times on the fix" if fixed else "")
+                + (
+                    f" in chunk {bad_chunk['chunk'] + 1} of its job, between {bad_chunk['chunk'] * bad_chunk['duration_s'] // 60} and "
+                    f"{(bad_chunk['chunk'] + 1) * bad_chunk['duration_s'] // 60} minutes into its job"
+                    if bad_chunk
+                    else ""
+                )
+                + f", and was stopped ({first['load_hours']} load-hours summed over {len(chunks)} chunks from {jobs} parallel jobs). "
+                "Its suspected source is a snapshot install cut short by a kill; fixes for that landed"
+                + (
+                    ", and one unexplained stale read in the same area is still open (below)"
+                    if (load("results/evidence/repro/snapshot-crash-stale-read.json") or {}).get("total_fail") == 0
+                    else ""
+                )
+                + (
+                    ". Replays of that seed are weak evidence either way: "
+                    + ", ".join(
+                        f"{len(r['attempts']) - clean_replays(r)} of {len(r['attempts'])}{' replays failed' if i == 0 else ''} {label}"
+                        for i, (label, r) in enumerate(replays)
+                    )
+                    if replays
+                    else ""
+                )
             )
         R.append(
             [
@@ -998,7 +1041,7 @@ def section_correctness() -> str:
         if c:
             nc = c.get("negative_control")
             parts.append(
-                f"<h3>{label}</h3><p>{c['load_hours']} h of client load under faults in {c['chunks']} chunks with distinct seeds (run {c['run_id']}), {c['nemesis_events']:,} nemesis events (faults and their recoveries), "
+                f"<h3>{label}</h3><p>{c['load_hours']} h of client load under faults in {c['chunks']} chunks with distinct seeds (run {c['run_id']}), {faults(c)}, "
                 f"{nbad(c)} bad chunk{'' if nbad(c) == 1 else 's'} (an anomaly or a non-zero exit), {c['unrun_seconds']} s not run. Commit <code>{esc(c['commit'][:10])}</code>."
                 + (
                     f" Negative control: the same chunk on a server built to confirm reads through a learner (seed {nc['seed']}) "
@@ -1044,7 +1087,8 @@ def section_dst() -> str:
             if replays
             else ""
         )
-        + "Interleavings are explored only at its seams: a race between two seams is still invisible to it.</p>"
+        + "Interleavings are explored only at its seams: a race between two seams is still invisible to it. "
+        "A crash here is a process crash, not a power loss, and a seed replays on the same binary only.</p>"
         + src(path),
     ]
     sweeps = [(p, load(rel(p))) for p in sorted(files("results/sim/sweeps/*.json"))]
@@ -1062,14 +1106,22 @@ def section_dst() -> str:
                         f"{w['runs']:,}" if w else "",
                         (w["failed"] if not w["failed"] else f"<span class=miss>{w['failed']}</span>") if w else "",
                         f"{w['seeds_per_hour']:,}" if w else "",
+                        esc(w.get("stopped", "")) if w else "",
                     ]
                 )
-        total = sum(s["runs"] for _, s in sweeps)
-        failed = sum(s["failed"] for _, s in sweeps)
+        by = {}
+        for _, s in sweeps:
+            for j in s["jobs"]:
+                if j["sweep"]:
+                    t = by.setdefault(j["sweep"]["scenario"], [0, 0])
+                    t[0] += j["sweep"]["runs"]
+                    t[1] += j["sweep"]["failed"]
+        totals = "; ".join(f"{sc}: {n:,} seeds, {f} failed" for sc, (n, f) in sorted(by.items()))
         parts.append(
-            f"<h3>Seed sweeps on GitHub Actions</h3><p>{len(sweeps)} run{'s' if len(sweeps) != 1 else ''}, {total:,} seeds, {failed} failed. "
-            "Each job prints any failing seed with its digest and replay command in its log.</p>"
-            + table(["Run", "Commit", "Job", "Seeds", "Runs", "Failed", "Seeds/hour"], rows, left=3)
+            f"<h3>Seed sweeps on GitHub Actions</h3><p>{len(sweeps)} run{'s' if len(sweeps) != 1 else ''}. {totals}. "
+            "An engine seed is far cheaper than a cluster seed, so the two counts do not add up to one figure. "
+            "Each job runs fresh seeds until its time budget runs out, and prints any failing seed with its digest and replay command in its log.</p>"
+            + table(["Run", "Commit", "Job", "Seeds", "Runs", "Failed", "Seeds/hour", "Stopped"], rows, left=3)
             + src(*[rel(p) for p, _ in sweeps])
         )
     return "".join(parts)
@@ -1091,7 +1143,7 @@ def build(out: Path, commit: str) -> Path:
         f"<style>{STYLE}</style></head><body>"
         "<h1>storage-engine: results</h1>"
         "<p>A storage engine written from scratch in Rust: LSM tree, Raft replication, range sharding, MVCC with cross-shard snapshot-isolation transactions, a SQL subset and a columnar path for tick data. "
-        f"Every number below is computed from JSON committed in <a href='{REPO}'>the repository</a> at <code>{esc(commit[:10])}</code>; nothing on this page is typed by hand.</p>"
+        f"Every number below is computed from JSON committed in <a href='{REPO}'>the repository</a> at <code>{esc(commit[:10])}</code>; the sentences around the numbers, such as the suspected cause of a bug, are written by hand and follow the README.</p>"
         "<h2>Roadmap scorecard</h2>"
         + card
         + miss_html
