@@ -224,6 +224,24 @@ impl DbInner {
         }
     }
 
+    /// Can `inputs` move down a level unchanged (the caller has checked
+    /// that no file of the next level overlaps them)? Each must hold only
+    /// this shard's keys. Several files (an L0 compaction) also need key
+    /// ranges that do not overlap one another: then no key has versions in
+    /// two of them, newer files shadow nothing, and the files keep the
+    /// next level's rule that its files do not overlap.
+    fn movable(&self, inputs: &[Arc<LiveFile>]) -> bool {
+        let bounds = self.versions.bounds();
+        if inputs.iter().any(|f| straddles(f, &bounds)) {
+            return false;
+        }
+        let mut by_start: Vec<&Arc<LiveFile>> = inputs.iter().collect();
+        by_start.sort_by(|a, b| a.meta.smallest_user().cmp(b.meta.smallest_user()));
+        by_start
+            .windows(2)
+            .all(|w| w[0].meta.largest_user() < w[1].meta.smallest_user())
+    }
+
     /// Run one compaction if one is due. Returns whether work was done.
     pub(crate) fn compact_once(&self) -> Result<bool> {
         // Pick and register under one lock so concurrent threads never
@@ -255,23 +273,21 @@ impl DbInner {
             self.versions.set_compact_pointer(c.level, hi);
         }
 
-        // Trivial move: nothing to merge with, so just re-point the file.
-        let bounds = self.versions.bounds();
-        if c.level > 0
-            && out_level > c.level
-            && c.inputs.len() == 1
-            && c.parents.is_empty()
-            && !straddles(&c.inputs[0], &bounds)
-        {
-            let f = &c.inputs[0];
+        // Trivial move: nothing to merge with, so just re-point the files.
+        if out_level > c.level && c.parents.is_empty() && self.movable(&c.inputs) {
             let mut edit = VersionEdit::default();
-            edit.deleted.push((c.level, f.meta.number));
-            edit.added.push((out_level, f.meta.clone()));
+            for f in &c.inputs {
+                edit.deleted.push((c.level, f.meta.number));
+                edit.added.push((out_level, f.meta.clone()));
+            }
             self.versions.log_and_apply(edit)?;
-            self.stats.trivial_moves.fetch_add(1, AO::Relaxed);
+            self.stats
+                .trivial_moves
+                .fetch_add(c.inputs.len() as u64, AO::Relaxed);
             return Ok(true);
         }
 
+        let bounds = self.versions.bounds();
         let mut children: Vec<Box<dyn InternalIterator>> = Vec::new();
         let mut read_bytes = 0u64;
         for f in c.inputs.iter().chain(c.parents.iter()) {

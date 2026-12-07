@@ -1,0 +1,125 @@
+//! L0 to L1 trivial moves: L0 files whose key ranges overlap neither each
+//! other nor any L1 file are moved down without being rewritten.
+
+use lsm::{Db, Options};
+
+fn opts() -> Options {
+    Options {
+        disable_auto_compaction: true,
+        l0_compaction_trigger: 4,
+        // Large enough that L1 is never due: only L0 to L1 runs.
+        level_base_size: 1 << 30,
+        ..Options::default()
+    }
+}
+
+fn key(i: u32) -> Vec<u8> {
+    format!("key{i:06}").into_bytes()
+}
+
+/// One L0 file holding `keys`, each set to `tag`.
+fn l0_file(db: &Db, keys: impl IntoIterator<Item = u32>, tag: &str) {
+    for i in keys {
+        db.put(&key(i), format!("{tag}-{i}").as_bytes()).unwrap();
+    }
+    db.flush().unwrap();
+}
+
+fn check(db: &Db, keys: impl IntoIterator<Item = u32>, tag: &str) {
+    for i in keys {
+        assert_eq!(
+            db.get(&key(i)).unwrap(),
+            Some(format!("{tag}-{i}").into_bytes()),
+            "key {i}"
+        );
+    }
+}
+
+#[test]
+fn disjoint_l0_files_move_to_l1_without_a_rewrite() {
+    let dir = tempfile::tempdir().unwrap();
+    {
+        let db = Db::open(dir.path(), opts()).unwrap();
+        for f in 0..4 {
+            l0_file(&db, f * 100..f * 100 + 100, "a");
+        }
+        assert_eq!(db.stats().levels[0].0, 4);
+        db.compact_all().unwrap();
+        let s = db.stats();
+        assert_eq!(s.levels[0].0, 0, "levels {:?}", s.levels);
+        assert_eq!(s.levels[1].0, 4, "levels {:?}", s.levels);
+        assert_eq!(s.compaction_write_bytes, 0, "{s:?}");
+        assert_eq!(s.trivial_moves, 4, "{s:?}");
+        db.check_level_invariants().unwrap();
+        check(&db, 0..400, "a");
+    }
+    // The move is in the manifest: a reopen finds the files in L1.
+    let db = Db::open(dir.path(), opts()).unwrap();
+    assert_eq!(db.stats().levels[1].0, 4);
+    db.check_level_invariants().unwrap();
+    check(&db, 0..400, "a");
+}
+
+#[test]
+fn overlapping_l0_files_are_merged_and_the_newest_wins() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = Db::open(dir.path(), opts()).unwrap();
+    // Files 1 and 2 overlap (100..200 is in both); 0 and 3 do not.
+    l0_file(&db, 0..100, "a");
+    l0_file(&db, 100..300, "a");
+    let snap = db.snapshot();
+    l0_file(&db, 150..250, "b");
+    l0_file(&db, 300..400, "a");
+    db.compact_all().unwrap();
+    let s = db.stats();
+    assert_eq!(s.trivial_moves, 0, "{s:?}");
+    assert!(s.compaction_write_bytes > 0, "{s:?}");
+    assert_eq!(s.levels[0].0, 0, "levels {:?}", s.levels);
+    db.check_level_invariants().unwrap();
+    check(&db, 0..150, "a");
+    check(&db, 150..250, "b");
+    check(&db, 250..400, "a");
+    // The older versions a snapshot reads survive the merge.
+    for i in 150..250 {
+        assert_eq!(
+            db.get_at(&snap, &key(i)).unwrap(),
+            Some(format!("a-{i}").into_bytes()),
+            "key {i} at the snapshot"
+        );
+    }
+}
+
+#[test]
+fn disjoint_l0_files_that_overlap_l1_are_merged() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = Db::open(dir.path(), opts()).unwrap();
+    // Build an L1 that covers 0..400.
+    l0_file(&db, 0..400, "a");
+    for f in 0..3 {
+        // Three more L0 files so the trigger fires (these overlap the
+        // first, so this compaction merges).
+        l0_file(&db, f * 100..f * 100 + 50, "a");
+    }
+    db.compact_all().unwrap();
+    assert_eq!(db.stats().levels[0].0, 0);
+    // Now L1 holds 0..400. New disjoint L0 files inside that range must
+    // merge with it, not move past it.
+    let before = db.stats();
+    for f in 0..4 {
+        l0_file(&db, f * 100 + 10..f * 100 + 20, "b");
+    }
+    db.compact_all().unwrap();
+    let s = db.stats();
+    assert_eq!(s.trivial_moves, before.trivial_moves, "{s:?}");
+    assert!(
+        s.compaction_write_bytes > before.compaction_write_bytes,
+        "{s:?}"
+    );
+    assert_eq!(s.levels[0].0, 0, "levels {:?}", s.levels);
+    db.check_level_invariants().unwrap();
+    for f in 0..4u32 {
+        check(&db, f * 100..f * 100 + 10, "a");
+        check(&db, f * 100 + 10..f * 100 + 20, "b");
+        check(&db, f * 100 + 20..f * 100 + 100, "a");
+    }
+}
