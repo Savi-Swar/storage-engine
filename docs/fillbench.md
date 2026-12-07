@@ -124,6 +124,93 @@ Neither engine fsyncs, so both are durable across a process crash only.
   medians, ranges and gap calls, so it is never a headline number. Each
   engine's `excluded` counts them.
 
+## Where the fillseq gap comes from: a profile (Dec 7, 15:33Z)
+
+Data in `results/fillbench/2026-12-07-profile/`. The setup is fillseq, 100 B
+values, 8M records and 8 writer threads, on both engines. There are two
+builds: `5ab14eb` (main before PR 57) and `5df677f` (main after it).
+Everything ran under `guarded` with no slot held. The runs used AC power
+and a start load of 2.1 to 3.1, but the memory compressor was at 5.1 to
+8.3 GB, above the slot's 4 GB gate. `state.jsonl` records the machine
+before and after each run.
+
+macOS `sample` took 12 s of the load phase in each of 8 runs, 2 per build
+and engine, in alternating order, about 3,900 ticks each. `sample` keeps
+every thread's stack, blocked threads included (inferno's collapser drops
+blocked stacks). `scripts/sample_stacks.py` folds the raw call graph and
+expands inlined frames with `atos -i` against dSYMs.
+`scripts/fillprofile_breakdown.py` sorts each writer thread's samples into
+the rows below and writes `breakdown.json`. A test regenerates that file
+from the committed stacks. The profiler slows both engines by about 30%:
+this engine ran at 260k to 274k writes/s under it, against about 365k
+without it. So the shares are shares under the profiler.
+
+Share of the 8 writer threads' time (range over the 4 profiled runs per
+engine; the two builds overlap in every row):
+
+| where the writer threads are | this engine | RocksDB |
+|---|---|---|
+| follower waiting for its group to commit | 75.4 to 76.1% | 53.5 to 55.0% (spin, then yield, in `AwaitState`) |
+| waiting for the group's parallel memtable writers | n/a | 32.8 to 34.3% |
+| next leader waiting for the writer lock | 8.7 to 9.1% | n/a |
+| WAL write(2) | 4.8 to 5.1% | 2.4 to 2.7% |
+| memtable insert | 0.8 to 1.1% (leader only, serial) | 7.3 to 7.6% (every thread, in parallel) |
+| leader waking followers, one `notify_one` each | 3.4 to 3.8% | none (followers spin) |
+| outside the engine (value generation, histogram) | 3.9 to 4.2% | 0.8% |
+| write stall | 0 samples, stall counters 0 | 0 samples, `rocksdb.stall.micros` 0 |
+
+As fractions of wall time, this engine's writer lock is held 0.515 to 0.528
+of the time. Inside it, write(2) takes about 75% and memtable inserts about
+15%. For the other half, nobody holds the lock. In that time the next leader
+is woken through the OS, and the old leader wakes its followers one at a
+time (0.27 to 0.31 thread-equivalents go to that). Groups average 3.65
+records, so 8M records make about 2.2M write(2) calls, one every ~10 µs.
+Neither engine fsyncs. These are inferences from one profile method, so the
+fix below is measured, not assumed.
+
+## The 1% at 100 B: did not reproduce (Dec 7, 15:33Z)
+
+The 14:25Z slot measured fillseq 100 B 1% lower after PR 57, on a machine
+over the compressor gate. The rerun was an unprofiled paired A/B with the
+same two builds: 6 rounds, b and a in alternating order, and RocksDB in
+every round as the drift control (`ab.jsonl`, `ab-summary.json`, from
+`scripts/fillprofile_ab.py`). A run is flagged if it starts at load above
+3.0 or with a foreign process over 50% CPU. Round 6 (load 4.4 to 5.9) is
+flagged, and so is round 5's RocksDB run (airportd).
+
+In the 5 clean pairs, main after PR 57 was faster in all 5. The median was
+366.7k against 359.1k writes/s (+2.1%), with paired differences of +0.4% to
++3.1% (mean 1.7%, sd 1.0). The ranges overlap (360.7k to 369.0k against
+353.1k to 363.2k), so this is not called a gain. The clean RocksDB runs
+spread 1.5%. The −1% did not reproduce, and nothing here says PR 57 cost
+throughput. Unprofiled, this engine wrote at 0.70x RocksDB (366.7k against
+526.2k, the clean medians).
+
+## Group-commit hand-off: prediction, written before measuring
+
+The profile above puts most of the gap in hand-off, not in the commit itself. Two changes:
+
+- **Spin, then park.** A follower polls its own `done` flag, first in a busy spin of 200 checks, then with `yield_now` for up to 100 µs, and only then parks on a condition variable. A writer about to lead polls the writer lock the same way. RocksDB's `AwaitState` does the same.
+- **One broadcast.** The leader stores every follower's result and sets its flag, then wakes all parked writers with one `notify_all`, skipped when none is parked. Before, it took each follower's mutex and called `notify_one` on each, one at a time.
+
+Memtable inserts by the followers themselves (RocksDB's parallel memtable write) are left out unless these two leave a gap.
+
+Prediction, from the profile: a group holds the writer lock for about half of each ~10 µs cycle, and write(2) is three quarters of that. If most of the other half (the OS wake-ups) goes away, a cycle shrinks to 6 to 8 µs.
+
+| measure                              | before (main)                | predicted after                                                                                         |
+| ------------------------------------ | ---------------------------- | ------------------------------------------------------------------------------------------------------- |
+| fillseq 100 B, this engine, writes/s | ~365k unprofiled (Dec 7 A/B) | +15% to +40% (420k to 510k)                                                                             |
+| fillseq 100 B, ratio to RocksDB      | 0.70                         | 0.80 to 0.95                                                                                            |
+| fillrandom 100 B, writes/s           |                              | +10% to +30%; random inserts make the serialized memtable work larger, so less of the cycle is hand-off |
+| YCSB read p99 (A, B, C, D, F)        |                              | unchanged within run-to-run spread; spinning writers could cost readers CPU on A and F                  |
+| write amplification                  |                              | unchanged (same bytes)                                                                                  |
+
+The prediction is wrong if:
+
+- fillseq gains less than 10%;
+- or a YCSB read p99 moves beyond its run-to-run spread;
+- or group size falls enough that more write(2) calls cancel the gain. Groups were 3.65 records each.
+
 ## Results (Dec 7, full slot): a loss on every cell
 
 Slot `results/fillbench/2026-12-07T1300Z/` (harness `5ab14eb`, engine code
