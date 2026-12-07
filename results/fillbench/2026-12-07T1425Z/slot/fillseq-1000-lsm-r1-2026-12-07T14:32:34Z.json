@@ -1,0 +1,54 @@
+{
+  "step": "fillseq-1000-lsm-r1",
+  "order": 3,
+  "commit": "56103a50f93b9100fc641a1e9f7ebbc9c2af49f3",
+  "start": "2026-12-07T14:32:34Z",
+  "end": "2026-12-07T14:32:38Z",
+  "exit_code": 0,
+  "bg_work": false,
+  "lock_mode_at_end": "HARD",
+  "gate_met": false,
+  "gate_busy": "free 57%, compressor 4799 MB; busy: none",
+  "cooldown_wait_s": 0,
+  "start_load1": 1.3,
+  "quiet_gate_load1_max": 2.5,
+  "quiet_gate_met": true,
+  "swap_growth_mb": 0,
+  "swap_growth_ok": true,
+  "therm_changed": false,
+  "ac_lost": false,
+  "battery_pct": [
+    100,
+    100
+  ],
+  "charging": [
+    true,
+    true
+  ],
+  "before": {
+    "uptime": " 9:32  up 3 days, 20:14, 1 user, load averages: 1.30 1.88 2.06",
+    "load1": "1.30",
+    "free_pct": "57",
+    "compressor_mb": "4799",
+    "swap_used_mb": "4214",
+    "power": "Now drawing from 'AC Power'  -InternalBattery-0 (id=23724131)\t100%; charged; 0:00 remaining present: true ",
+    "on_ac": "true",
+    "battery_pct": "100",
+    "charging": "true",
+    "therm": "Note: No thermal warning level has been recorded Note: No performance warning level has been recorded Note: No CPU power status has been recorded ",
+    "top10": " %CPU    RSS COMM\n  0.3   8064 bash\n  0.3 280800 /Users/savi/Library/Application Support/Claude/claude-code/2.1.334/0a42002829ef/claude.app/Contents/MacOS/claude\n  0.1  26640 /System/Library/CoreServices/ControlCenter.app/Contents/MacOS/ControlCenter\n  0.1  20304 /System/Library/CoreServices/Finder.app/Contents/MacOS/Finder\n  0.1   1952 /usr/libexec/clocksyncd\n  0.1   3728 /usr/sbin/notifyd\n  0.1   7040 /usr/libexec/opendirectoryd\n  0.0  15056 /System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/Metadata.framework/Versions/A/Support/mdworker_shared\n  0.0    976 sleep\n  0.0    976 sleep"
+  },
+  "after": {
+    "uptime": " 9:32  up 3 days, 20:14, 1 user, load averages: 1.44 1.90 2.06",
+    "load1": "1.44",
+    "free_pct": "50",
+    "compressor_mb": "5976",
+    "swap_used_mb": "4214",
+    "power": "Now drawing from 'AC Power'  -InternalBattery-0 (id=23724131)\t100%; charged; 0:00 remaining present: true ",
+    "on_ac": "true",
+    "battery_pct": "100",
+    "charging": "true",
+    "therm": "Note: No thermal warning level has been recorded Note: No performance warning level has been recorded Note: No CPU power status has been recorded ",
+    "top10": " %CPU    RSS COMM\n  0.9   5888 /usr/libexec/opendirectoryd\n  0.8  15264 /usr/sbin/bluetoothd\n  0.5 316352 /Applications/Google Chrome.app/Contents/MacOS/Google Chrome\n  0.4   2416 /bin/zsh\n  0.4  21424 /usr/libexec/sharingd\n  0.3  13568 /usr/libexec/logd\n  0.3   7984 /usr/libexec/rapportd\n  0.3   3728 /usr/sbin/notifyd\n  0.2  15040 /usr/libexec/locationd\n  0.2   2352 bash"
+  }
+}

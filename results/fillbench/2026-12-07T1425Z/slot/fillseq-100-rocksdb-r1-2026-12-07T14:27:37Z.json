@@ -1,0 +1,54 @@
+{
+  "step": "fillseq-100-rocksdb-r1",
+  "order": 1,
+  "commit": "56103a50f93b9100fc641a1e9f7ebbc9c2af49f3",
+  "start": "2026-12-07T14:27:37Z",
+  "end": "2026-12-07T14:27:54Z",
+  "exit_code": 0,
+  "bg_work": false,
+  "lock_mode_at_end": "HARD",
+  "gate_met": false,
+  "gate_busy": "free 61%, compressor 4139 MB; busy: none",
+  "cooldown_wait_s": 0,
+  "start_load1": 1.83,
+  "quiet_gate_load1_max": 2.5,
+  "quiet_gate_met": true,
+  "swap_growth_mb": 0,
+  "swap_growth_ok": true,
+  "therm_changed": false,
+  "ac_lost": false,
+  "battery_pct": [
+    100,
+    100
+  ],
+  "charging": [
+    true,
+    true
+  ],
+  "before": {
+    "uptime": " 9:27  up 3 days, 20:09, 1 user, load averages: 1.83 2.21 2.18",
+    "load1": "1.83",
+    "free_pct": "61",
+    "compressor_mb": "4139",
+    "swap_used_mb": "4334",
+    "power": "Now drawing from 'AC Power'  -InternalBattery-0 (id=23724131)\t100%; charged; 0:00 remaining present: true ",
+    "on_ac": "true",
+    "battery_pct": "100",
+    "charging": "true",
+    "therm": "Note: No thermal warning level has been recorded Note: No performance warning level has been recorded Note: No CPU power status has been recorded ",
+    "top10": " %CPU    RSS COMM\n  1.2   7456 /usr/libexec/opendirectoryd\n  0.5  38352 /System/Library/DriverExtensions/com.apple.DriverKit-AppleBCMWLAN.dext/com.apple.DriverKit-AppleBCMWLAN\n  0.3   7984 bash\n  0.3 968416 /Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Versions/158.0.8127.108/Helpers/Google Chrome Helper (Aperitif Renderer).app/Contents/MacOS/Google Chrome Helper (Aperitif Renderer)\n  0.2  16432 /usr/libexec/logd\n  0.1  25456 /System/Library/CoreServices/ControlCenter.app/Contents/MacOS/ControlCenter\n  0.1   3568 /usr/sbin/notifyd\n  0.1   1936 /usr/libexec/clocksyncd\n  0.1  18992 /sbin/launchd\n  0.1 354912 /Users/savi/Library/Application Support/Claude/claude-code/2.1.334/0a42002829ef/claude.app/Contents/MacOS/claude"
+  },
+  "after": {
+    "uptime": " 9:27  up 3 days, 20:09, 1 user, load averages: 3.28 2.51 2.29",
+    "load1": "3.28",
+    "free_pct": "49",
+    "compressor_mb": "6033",
+    "swap_used_mb": "4334",
+    "power": "Now drawing from 'AC Power'  -InternalBattery-0 (id=23724131)\t100%; charged; 0:00 remaining present: true ",
+    "on_ac": "true",
+    "battery_pct": "100",
+    "charging": "true",
+    "therm": "Note: No thermal warning level has been recorded Note: No performance warning level has been recorded Note: No CPU power status has been recorded ",
+    "top10": " %CPU    RSS COMM\n  0.7  13760 /usr/libexec/locationd\n  0.4 270384 /Applications/Google Chrome.app/Contents/MacOS/Google Chrome\n  0.1   6352 /usr/libexec/syspolicyd\n  0.1  36720 /Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Versions/158.0.8127.108/Helpers/Google Chrome Helper (Aperitif Renderer).app/Contents/MacOS/Google Chrome Helper (Aperitif Renderer)\n  0.1  15552 /usr/sbin/bluetoothd\n  0.1  22784 /System/Library/CoreServices/ControlCenter.app/Contents/MacOS/ControlCenter\n  0.1  10992 /usr/libexec/searchpartyd\n  0.1  38064 /System/Library/DriverExtensions/com.apple.DriverKit-AppleBCMWLAN.dext/com.apple.DriverKit-AppleBCMWLAN\n  0.1  29904 /Applications/Raycast.app/Contents/MacOS/Raycast\n  0.1   1936 /usr/libexec/clocksyncd"
+  }
+}

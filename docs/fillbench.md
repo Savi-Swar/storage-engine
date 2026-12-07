@@ -167,6 +167,40 @@ noise. The three runs more than 3% off their cell's median are all RocksDB
 runs below it (412k, 390k and 316k): one flagged, two not, and two of them
 the steps where the sampler saw another process at about 100% CPU.
 
+## After PR 57 (Dec 7, 14:25Z): write amplification down, throughput not up
+
+Slot `results/fillbench/2026-12-07T1425Z/` (harness `56103a5`: the engine
+of main `21b23b7`, which includes PR 57's L0 trivial move, and the
+`HOLD_LOCK` harness), same settings as the full slot above. It stopped at
+its 45-minute cap after 19 of 24 steps (`slot.json`: `partial: true`), so
+both fillseq cells have 3 runs of this engine and the other cells 2. This
+engine's numbers, before (full slot, 3 runs) and after:
+
+| Cell | write amp before | write amp after | compaction writes / user bytes, after (before) | trivial moves, after (before) | writes/s before | writes/s after |
+|---|---|---|---|---|---|---|
+| fillseq, 100 B | 3.34 (3.335 to 3.344) | 2.50 (2.463 to 2.608) | 0.15 to 0.29 (1.02 to 1.03) | 40 to 44 (14 to 16) | 358k (358k to 363k) | 354k (351k to 358k) |
+| fillseq, 1000 B | 3.00 (3.003 to 3.080) | 2.29 (2.288 to 2.348) | 0.24 to 0.30 (0.95 to 1.03) | 24 (12) | 257k (254k to 260k) | 256k (247k to 267k) |
+| fillrandom, 100 B | 6.03 | 6.07 (6.03 and 6.10) | 3.71 and 3.79 (3.71) | 6 (6) | 296k | 273k (252k and 294k) |
+| fillrandom, 1000 B | 4.17 | 4.17 | 2.12 (2.05 to 2.18) | 9 (9) | 231k | 224k |
+
+- Write amplification on fillseq fell by 0.84 (100 B) and 0.71 (1000 B),
+  against this engine's fillseq run-to-run spread of 0.009 to 0.145 within a slot; the
+  before and after ranges do not overlap. Compaction now rewrites 0.15 to
+  0.30 of the user bytes, not about 1.0. It is not 0: with 8 writer
+  threads, some flushed L0 files' key ranges still overlap, and those
+  merge. Fillrandom, whose L0 files overlap, did not change, as predicted.
+- Throughput did not improve. At 1000 B the ranges overlap. At 100 B the
+  after runs are 1% lower and their range just misses the before range;
+  the after slot ran with more memory pressure (17 of 19 steps over the
+  4,096 MB compressor gate, at 4,139 to 5,854 MB when the gate last read it), so this is not read as
+  a regression. RocksDB is still 1.5x to 1.6x faster on fillseq. The
+  write-amplification gap was not what limited this engine's write rate.
+- 17 of 19 steps ran with the gate not met, so a flagged-against-unflagged
+  comparison has 2 unflagged runs and says nothing. Write amplification
+  comes from the engine's own counters and does not depend on the machine
+  being quiet; the fillrandom cells, which PR 57 does not change, repeat
+  the full slot's medians to within 0.072.
+
 ## First slot (Dec 7, 00:27Z): cut short
 
 Slot `results/fillbench/2026-12-07T0027Z/` (harness `f0a8396`, the engine
@@ -214,8 +248,9 @@ flush, compaction; from each run's `engine_stats`):
   nor any L1 file moves them down unchanged (`tests/trivial_move.rs`).
   Prediction, written before any measurement: fillseq write amplification
   falls from 3.34 to about 2.3 (100 B) and from 3.00 to about 2.05
-  (1000 B), and fillrandom barely changes (its L0 files overlap). Not
-  measured yet; the next slot on AC power reruns all four cells.
+  (1000 B), and fillrandom barely changes (its L0 files overlap).
+  Measured (below, "After PR 57"): 2.50 and 2.29, so the prediction was
+  about 0.2 too low; fillrandom did not change.
 - 100 B values: the WAL writes 1.21x the user bytes (RocksDB 1.05x) and
   flushed tables are 1.11x (RocksDB 0.97x on fillseq, 1.05x on
   fillrandom): per-record overhead.

@@ -2426,7 +2426,7 @@
    ]
   },
   {
-   "text": "`fillseq` and `fillrandom` against RocksDB (8 client threads; 100 B and 1000 B values; `scripts/fillbench.sh`, method and per-cell table in [docs/fillbench.md](docs/fillbench.md)): this engine, as it was before PR 57's trivial-move change, writes at 0.59x to 0.69x RocksDB's rate, with 1.06x to 1.65x its write amplification. Each engine has 3 runs per cell, and the summary script calls RocksDB faster in all 4 cells (the throughput ranges do not overlap). 13 of 24 runs started with the memory compressor above the harness's 4 GB gate and are flagged; in every cell each unflagged RocksDB run (4 of 12) is still faster than every run of this engine. On fillseq most of the extra writes were L0 to L1 compactions that merged files a trivial move could pass down unchanged; PR 57 adds that move, and its effect is not measured yet. Runs in `results/fillbench/2026-12-07T1300Z/`. An earlier slot that day, cut short at 2 runs when the Mac lost AC power, agrees (0.63x to 0.71x, `results/fillbench/2026-12-07T0027Z/`).",
+   "text": "`fillseq` and `fillrandom` against RocksDB (8 client threads; 100 B and 1000 B values; `scripts/fillbench.sh`, method and per-cell table in [docs/fillbench.md](docs/fillbench.md)): this engine, as it was before PR 57's trivial-move change, writes at 0.59x to 0.69x RocksDB's rate, with 1.06x to 1.65x its write amplification. Each engine has 3 runs per cell, and the summary script calls RocksDB faster in all 4 cells (the throughput ranges do not overlap). 13 of 24 runs started with the memory compressor above the harness's 4 GB gate and are flagged; in every cell each unflagged RocksDB run (4 of 12) is still faster than every run of this engine. On fillseq most of the extra writes were L0 to L1 compactions that merged files a trivial move could pass down unchanged. PR 57 adds that move: in a later slot, fillseq write amplification fell from 3.34 to 2.50 at 100 B and from 3.00 to 2.29 at 1000 B, 3 runs each with no overlap. Throughput did not improve: at 1000 B it did not change beyond the noise, and at 100 B it was 1% lower (358k to 354k writes/s; the ranges just miss overlapping, and the later slot ran under more memory pressure), so the throughput loss stands (`results/fillbench/2026-12-07T1425Z/`, a slot stopped at its 45-minute cap after 19 of 24 steps). Runs in `results/fillbench/2026-12-07T1300Z/`. An earlier slot that day, cut short at 2 runs when the Mac lost AC power, agrees (0.63x to 0.71x, `results/fillbench/2026-12-07T0027Z/`).",
    "checks": [
     {
      "value": "8",
@@ -2491,6 +2491,38 @@
     {
      "value": "PR 57",
      "why": "the pull request that changes the engine after this slot"
+    },
+    {
+     "value": "from 3.34 to 2.50 at 100 B",
+     "expr": "'from ' + f([c for c in load('results/fillbench/2026-12-07T1300Z/summary.json')['cells'] if c['workload'] == 'fillseq' and c['value_size'] == 100][0]['engines']['lsm']['write_amplification']['median'], '.2f') + ' to ' + f([c for c in load('results/fillbench/2026-12-07T1425Z/summary.json')['cells'] if c['workload'] == 'fillseq' and c['value_size'] == 100][0]['engines']['lsm']['write_amplification']['median'], '.2f') + ' at 100 B'"
+    },
+    {
+     "value": "from 3.00 to 2.29 at 1000 B",
+     "expr": "'from ' + f([c for c in load('results/fillbench/2026-12-07T1300Z/summary.json')['cells'] if c['workload'] == 'fillseq' and c['value_size'] == 1000][0]['engines']['lsm']['write_amplification']['median'], '.2f') + ' to ' + f([c for c in load('results/fillbench/2026-12-07T1425Z/summary.json')['cells'] if c['workload'] == 'fillseq' and c['value_size'] == 1000][0]['engines']['lsm']['write_amplification']['median'], '.2f') + ' at 1000 B'"
+    },
+    {
+     "value": "3 runs each with no overlap",
+     "expr": "'3 runs each with no overlap' if [c for c in load('results/fillbench/2026-12-07T1425Z/summary.json')['cells'] if c['workload'] == 'fillseq' and c['value_size'] == 100][0]['engines']['lsm']['runs'] == 3 and [c for c in load('results/fillbench/2026-12-07T1300Z/summary.json')['cells'] if c['workload'] == 'fillseq' and c['value_size'] == 100][0]['engines']['lsm']['runs'] == 3 and [c for c in load('results/fillbench/2026-12-07T1425Z/summary.json')['cells'] if c['workload'] == 'fillseq' and c['value_size'] == 1000][0]['engines']['lsm']['runs'] == 3 and [c for c in load('results/fillbench/2026-12-07T1300Z/summary.json')['cells'] if c['workload'] == 'fillseq' and c['value_size'] == 1000][0]['engines']['lsm']['runs'] == 3 and [c for c in load('results/fillbench/2026-12-07T1425Z/summary.json')['cells'] if c['workload'] == 'fillseq' and c['value_size'] == 100][0]['engines']['lsm']['write_amplification']['max'] < [c for c in load('results/fillbench/2026-12-07T1300Z/summary.json')['cells'] if c['workload'] == 'fillseq' and c['value_size'] == 100][0]['engines']['lsm']['write_amplification']['min'] and [c for c in load('results/fillbench/2026-12-07T1425Z/summary.json')['cells'] if c['workload'] == 'fillseq' and c['value_size'] == 1000][0]['engines']['lsm']['write_amplification']['max'] < [c for c in load('results/fillbench/2026-12-07T1300Z/summary.json')['cells'] if c['workload'] == 'fillseq' and c['value_size'] == 1000][0]['engines']['lsm']['write_amplification']['min'] else 'no'"
+    },
+    {
+     "value": "at 1000 B it did not change beyond",
+     "expr": "'at 1000 B it did not change beyond' if ([c for c in load('results/fillbench/2026-12-07T1425Z/summary.json')['cells'] if c['workload'] == 'fillseq' and c['value_size'] == 1000][0]['engines']['lsm']['writes_per_sec']['min'] <= [c for c in load('results/fillbench/2026-12-07T1300Z/summary.json')['cells'] if c['workload'] == 'fillseq' and c['value_size'] == 1000][0]['engines']['lsm']['writes_per_sec']['max'] and [c for c in load('results/fillbench/2026-12-07T1300Z/summary.json')['cells'] if c['workload'] == 'fillseq' and c['value_size'] == 1000][0]['engines']['lsm']['writes_per_sec']['min'] <= [c for c in load('results/fillbench/2026-12-07T1425Z/summary.json')['cells'] if c['workload'] == 'fillseq' and c['value_size'] == 1000][0]['engines']['lsm']['writes_per_sec']['max']) else 'changed'"
+    },
+    {
+     "value": "at 100 B it was 1% lower (358k to 354k",
+     "expr": "'at 100 B it was ' + f(100 * (1 - [c for c in load('results/fillbench/2026-12-07T1425Z/summary.json')['cells'] if c['workload'] == 'fillseq' and c['value_size'] == 100][0]['engines']['lsm']['writes_per_sec']['median'] / [c for c in load('results/fillbench/2026-12-07T1300Z/summary.json')['cells'] if c['workload'] == 'fillseq' and c['value_size'] == 100][0]['engines']['lsm']['writes_per_sec']['median']), '.0f') + '% lower (' + f([c for c in load('results/fillbench/2026-12-07T1300Z/summary.json')['cells'] if c['workload'] == 'fillseq' and c['value_size'] == 100][0]['engines']['lsm']['writes_per_sec']['median'] / 1000, '.0f') + 'k to ' + f([c for c in load('results/fillbench/2026-12-07T1425Z/summary.json')['cells'] if c['workload'] == 'fillseq' and c['value_size'] == 100][0]['engines']['lsm']['writes_per_sec']['median'] / 1000, '.0f') + 'k' if not ([c for c in load('results/fillbench/2026-12-07T1425Z/summary.json')['cells'] if c['workload'] == 'fillseq' and c['value_size'] == 100][0]['engines']['lsm']['writes_per_sec']['min'] <= [c for c in load('results/fillbench/2026-12-07T1300Z/summary.json')['cells'] if c['workload'] == 'fillseq' and c['value_size'] == 100][0]['engines']['lsm']['writes_per_sec']['max'] and [c for c in load('results/fillbench/2026-12-07T1300Z/summary.json')['cells'] if c['workload'] == 'fillseq' and c['value_size'] == 100][0]['engines']['lsm']['writes_per_sec']['min'] <= [c for c in load('results/fillbench/2026-12-07T1425Z/summary.json')['cells'] if c['workload'] == 'fillseq' and c['value_size'] == 100][0]['engines']['lsm']['writes_per_sec']['max']) and [c for c in load('results/fillbench/2026-12-07T1425Z/summary.json')['cells'] if c['workload'] == 'fillseq' and c['value_size'] == 100][0]['engines']['lsm']['writes_per_sec']['max'] < [c for c in load('results/fillbench/2026-12-07T1300Z/summary.json')['cells'] if c['workload'] == 'fillseq' and c['value_size'] == 100][0]['engines']['lsm']['writes_per_sec']['min'] else 'overlap or higher'"
+    },
+    {
+     "value": "2026-12-07T1425Z",
+     "why": "directory name of the later slot (its UTC start)"
+    },
+    {
+     "value": "45-minute cap",
+     "expr": "str(load('results/fillbench/2026-12-07T1425Z/slot.json')['cap_s'] // 60) + '-minute cap' if load('results/fillbench/2026-12-07T1425Z/slot.json')['partial'] else 'not partial'"
+    },
+    {
+     "value": "19 of 24 steps",
+     "expr": "str(len(jsonl('results/fillbench/2026-12-07T1425Z/fill.jsonl'))) + ' of ' + str(len(jsonl('results/fillbench/2026-12-07T1300Z/fill.jsonl'))) + ' steps'"
     }
    ]
   },
@@ -2504,7 +2536,7 @@
    ]
   },
   {
-   "text": "a loss: this engine (before PR 57's trivial-move change) writes at 0.59x to 0.69x RocksDB's rate, with 1.06x to 1.65x its write amplification (3 runs per engine in each cell; the summary script calls RocksDB faster in all 4 cells, with no overlap between the engines' throughput ranges)",
+   "text": "a loss: this engine (before PR 57's trivial-move change) writes at 0.59x to 0.69x RocksDB's rate, with 1.06x to 1.65x its write amplification (3 runs per engine in each cell; the summary script calls RocksDB faster in all 4 cells, with no overlap between the engines' throughput ranges); PR 57 then cut fillseq write amplification to 2.50 and 2.29 without improving throughput",
    "checks": [
     {
      "value": "0.59x to 0.69x",
@@ -2525,6 +2557,14 @@
     {
      "value": "PR 57",
      "why": "the pull request that changes the engine after this slot"
+    },
+    {
+     "value": "2.50 and 2.29",
+     "expr": "f([c for c in load('results/fillbench/2026-12-07T1425Z/summary.json')['cells'] if c['workload'] == 'fillseq' and c['value_size'] == 100][0]['engines']['lsm']['write_amplification']['median'], '.2f') + ' and ' + f([c for c in load('results/fillbench/2026-12-07T1425Z/summary.json')['cells'] if c['workload'] == 'fillseq' and c['value_size'] == 1000][0]['engines']['lsm']['write_amplification']['median'], '.2f')"
+    },
+    {
+     "value": "without improving throughput",
+     "expr": "'without improving throughput' if [c for c in load('results/fillbench/2026-12-07T1425Z/summary.json')['cells'] if c['workload'] == 'fillseq' and c['value_size'] == 100][0]['engines']['lsm']['writes_per_sec']['min'] <= [c for c in load('results/fillbench/2026-12-07T1300Z/summary.json')['cells'] if c['workload'] == 'fillseq' and c['value_size'] == 100][0]['engines']['lsm']['writes_per_sec']['max'] and [c for c in load('results/fillbench/2026-12-07T1425Z/summary.json')['cells'] if c['workload'] == 'fillseq' and c['value_size'] == 1000][0]['engines']['lsm']['writes_per_sec']['min'] <= [c for c in load('results/fillbench/2026-12-07T1300Z/summary.json')['cells'] if c['workload'] == 'fillseq' and c['value_size'] == 1000][0]['engines']['lsm']['writes_per_sec']['max'] else 'improved'"
     }
    ]
   }
