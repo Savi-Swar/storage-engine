@@ -81,6 +81,9 @@ Neither engine fsyncs, so both are durable across a process crash only.
   - Beside it, `process_write_amplification` comes from the operating
     system's count of this process's disk writes (macOS
     `proc_pid_rusage`, Linux `/proc/self/io`), taken after a `sync()`.
+    It can lag the engine's own count when read: the fill test has seen
+    0.80 and 0.86 times it on macOS (Dec 7), so it is a cross-check, and
+    the headline write amplification is the engine's own count.
   - `device_write_amplification` counts the whole machine's block-device
     writes (macOS IOBlockStorageDriver, Linux `/proc/diskstats`), so other
     processes add to it. It is a sanity bound, not a result.
@@ -121,33 +124,44 @@ over runs:
 This engine writes at 0.63x to 0.71x RocksDB's rate, and its write
 amplification is 1.06x to 1.57x RocksDB's. Where both engines have 2 runs,
 the throughput ranges do not overlap. The slot was cut short: the Mac went
-off AC power during the 16th step and the gate gave up 30 minutes later, so
-each cell has 2 runs, not 3, and fillrandom at 1000 B has 1 (its second
+off AC power during the 15th step, and the gate before the 16th gave up
+after 30 minutes, so each cell has 2 runs, not 3, and fillrandom at 1000 B has 1 (its second
 RocksDB run lost AC power during the step and is flagged and left out).
 With 2 runs the summary script does not call a gap, so "no overlap" here is
 a reading of the ranges, not the script's verdict.
 
 A second slot (`results/fillbench/2026-12-07T0336Z/`, harness `c8eae81`)
-ran 6 steps with the compressor cap raised to 6 GB, at 4.3 to 6.1 GB
-compressed and 3.6 GB of swap. RocksDB ran slower there (fillseq 1000 B:
-195k against 398k to 441k above) while this engine's numbers stayed close
-to the first slot's. It is committed as recorded and not used above.
+ran 6 steps, one run per engine on three cells, with the compressor cap
+raised to 6 GB, at 4.3 to 6.1 GB compressed and 3.6 GB of swap. RocksDB's
+numbers swung there while this engine's stayed close to the first slot's:
+fillseq 100 B 336k against RocksDB's 441k (0.76x), fillseq 1000 B 252k
+against 195k (1.29x, RocksDB at under half its first-slot median), and
+fillrandom 100 B 275k against 248k (1.11x). Two of the three cells reverse
+the first slot's result, which is why a slot under memory pressure is not
+used: it is committed as recorded and left out above.
 
 Where the extra writes come from, in bytes written per user byte (WAL,
 flush, compaction; from each run's `engine_stats`):
 
 - fillseq: compaction rewrites 1.02x (100 B) and 0.95x (1000 B) of the
-  data here, against 0.00x to 0.22x (100 B) and 0.00x (1000 B) for RocksDB. `src/compaction.rs` moves a file
-  down without rewriting it (a trivial move) only from level 1 and below;
-  every L0 to L1 compaction merges, even when the L0 files overlap nothing.
+  data here, against 0.00x to 0.22x (100 B) and 0.00x (1000 B) for RocksDB.
+  By the code and the counters (there is no per-level byte counter):
+  `src/compaction.rs` moves a file down without rewriting it (a trivial
+  move) only from level 1 and below, so every L0 to L1 compaction merges,
+  even when the L0 files overlap nothing; at 100 B, 16 trivial moves match
+  the 16 files on L2, and 7 compactions wrote every byte once.
 - 100 B values: the WAL writes 1.21x the user bytes (RocksDB 1.05x) and
-  flushed tables are 1.11x (RocksDB 0.97x): per-record overhead.
+  flushed tables are 1.11x (RocksDB 0.97x on fillseq, 1.05x on
+  fillrandom): per-record overhead.
 - fillrandom, 100 B: compaction writes 3.71x the user bytes against
   RocksDB's 1.81x. Not explained yet.
 
 Neither engine stalled writes in any run (stall time 0).
 
 ## Limits
+
+- AC power and the thermal state are sampled before and after each step,
+  so a dropout that recovers within a step is not seen.
 
 - One laptop SSD with the page cache warm. Neither engine fsyncs, so
   writes/s measures the engine and the page cache more than the device.

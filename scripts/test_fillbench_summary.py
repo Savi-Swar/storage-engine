@@ -207,3 +207,19 @@ class FillbenchSummary(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class CommittedSlots(unittest.TestCase):
+    """Every committed slot's summary.json is what its raw runs give, so a
+    README number checked against summary.json is a number from fill.jsonl."""
+
+    def test_each_committed_summary_regenerates_from_its_runs(self):
+        root = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "results", "fillbench")
+        slots = sorted(d for d in os.listdir(root) if os.path.isfile(os.path.join(root, d, "summary.json")))
+        self.assertTrue(slots)
+        for d in slots:
+            with self.subTest(slot=d):
+                rows, sidecars = fs.read(os.path.join(root, d))
+                want = json.loads(json.dumps(fs.summarise(rows, sidecars), sort_keys=True))
+                with open(os.path.join(root, d, "summary.json")) as f:
+                    self.assertEqual(json.load(f), want)

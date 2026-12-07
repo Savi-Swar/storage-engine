@@ -77,13 +77,16 @@ fn check(r: &serde_json::Value, workload: &str) {
         // The OS saw at least the tables that are still on disk.
         let p = r["process_disk_bytes_written"].as_u64().unwrap();
         assert!(p >= r["disk_bytes"].as_u64().unwrap(), "process wrote {p}");
-        // The OS's count covers the engine's own count (1.07 to 1.16 times
-        // it at this size on an M4, Dec 6). It did with the sync() before the
-        // read taken out too (a surviving mutant), so on macOS the process
-        // counter counts bytes as they are written; the sync matters for the
-        // device counter, which no test can check on a shared machine.
+        // The OS has usually seen at least the engine's own count by the
+        // time it is read (1.07 to 1.16 times it at this size on the M4
+        // laptop, Dec 6, with or without the sync() before the read: a
+        // surviving mutant). It can lag: 0.80 times on GitHub's macOS runner
+        // (run 47745936323) and 0.86 times in 2 of 20 runs on the M4 (Dec 7).
+        // So the check is a floor that catches a counter reading the wrong
+        // process or nothing at all, not a tight bound. The device counter
+        // needs the sync, and no test can check it on a shared machine.
         let e = r["engine_bytes_written"].as_u64().unwrap();
-        assert!(p as f64 >= 0.95 * e as f64, "process wrote {p}, engine {e}");
+        assert!(p as f64 >= 0.5 * e as f64, "process wrote {p}, engine {e}");
     }
 }
 

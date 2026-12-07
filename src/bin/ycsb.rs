@@ -303,10 +303,12 @@ const ROCKSDB_VERSION: &str = "8.10.0 (librocksdb-sys 0.16.0+8.10.0, rocksdb cra
 
 /// Bytes this process has written to storage devices, as the OS counts them
 /// (macOS `proc_pid_rusage` ri_diskio_byteswritten, Linux /proc/self/io
-/// write_bytes). On macOS this counter includes bytes as soon as the process
-/// writes them, before the kernel writes them back (64 MiB written with no
-/// fsync showed all 64 MiB at once, Dec 6); the device counter is the one
-/// that needs the sync() before it is read.
+/// write_bytes). On macOS it usually includes bytes soon after the process
+/// writes them, before write-back (64 MiB written with no fsync showed all
+/// 64 MiB at once on the M4 laptop, Dec 6), but it can lag: in the fill test
+/// it read 0.80 times the engine's own count on GitHub's macOS runner and
+/// 0.86 times in 2 of 20 runs on the M4 (Dec 7). The device counter needs the
+/// sync() before it is read.
 fn process_disk_written() -> Option<u64> {
     #[cfg(target_os = "macos")]
     {

@@ -160,7 +160,8 @@ before each run. Both are kept as samples of a noisy machine.
 0.71x RocksDB's rate, with 1.06x to 1.57x its write amplification. The slot
 was cut short when the Mac went off AC power, so each engine has 2 runs per
 cell and 1 on fillrandom at 1000 B; where both have 2, the throughput
-ranges do not overlap. On fillseq most of the extra writes are L0 to L1
+ranges do not overlap (a reading of the ranges: the summary script calls no
+gap below 3 runs). On fillseq most of the extra writes are L0 to L1
 compactions that merge files a trivial move could pass down unchanged. Runs
 in `results/fillbench/2026-12-07T0027Z/`.
 
