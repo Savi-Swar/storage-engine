@@ -1,0 +1,54 @@
+{
+  "step": "fillseq-100-rocksdb-r3",
+  "order": 17,
+  "commit": "5ab14eb9eb67cfee2b3227f4fead5b9d5a42c244",
+  "start": "2026-12-07T13:27:05Z",
+  "end": "2026-12-07T13:27:22Z",
+  "exit_code": 0,
+  "bg_work": false,
+  "lock_mode_at_end": "HARD",
+  "gate_met": false,
+  "gate_busy": "free 60%, compressor 4335 MB; busy: none",
+  "cooldown_wait_s": 1,
+  "start_load1": 1.42,
+  "quiet_gate_load1_max": 2.5,
+  "quiet_gate_met": true,
+  "swap_growth_mb": -8,
+  "swap_growth_ok": true,
+  "therm_changed": false,
+  "ac_lost": false,
+  "battery_pct": [
+    100,
+    100
+  ],
+  "charging": [
+    true,
+    true
+  ],
+  "before": {
+    "uptime": " 8:27  up 3 days, 19:09, 1 user, load averages: 1.42 1.84 2.03",
+    "load1": "1.42",
+    "free_pct": "60",
+    "compressor_mb": "4335",
+    "swap_used_mb": "4114",
+    "power": "Now drawing from 'AC Power'  -InternalBattery-0 (id=23724131)\t100%; charged; 0:00 remaining present: true ",
+    "on_ac": "true",
+    "battery_pct": "100",
+    "charging": "true",
+    "therm": "Note: No thermal warning level has been recorded Note: No performance warning level has been recorded Note: No CPU power status has been recorded ",
+    "top10": " %CPU    RSS COMM\n  1.1   7040 /usr/libexec/opendirectoryd\n  1.0   3808 /usr/sbin/notifyd\n  0.7  17616 /usr/libexec/logd\n  0.3  18560 /sbin/launchd\n  0.3   7440 bash\n  0.1 316976 /Applications/Google Chrome.app/Contents/MacOS/Google Chrome\n  0.1   4464 /usr/libexec/configd\n  0.1   4592 /usr/sbin/cfprefsd\n  0.1   4976 /System/Library/CoreServices/powerd.bundle/powerd\n  0.1  39872 /System/Library/DriverExtensions/com.apple.DriverKit-AppleBCMWLAN.dext/com.apple.DriverKit-AppleBCMWLAN"
+  },
+  "after": {
+    "uptime": " 8:27  up 3 days, 19:09, 1 user, load averages: 3.29 2.23 2.17",
+    "load1": "3.29",
+    "free_pct": "61",
+    "compressor_mb": "4196",
+    "swap_used_mb": "4106",
+    "power": "Now drawing from 'AC Power'  -InternalBattery-0 (id=23724131)\t100%; charged; 0:00 remaining present: true ",
+    "on_ac": "true",
+    "battery_pct": "100",
+    "charging": "true",
+    "therm": "Note: No thermal warning level has been recorded Note: No performance warning level has been recorded Note: No CPU power status has been recorded ",
+    "top10": " %CPU    RSS COMM\n  0.2   5120 /usr/libexec/syspolicyd\n  0.2  13440 /usr/libexec/locationd\n  0.1   7440 bash\n  0.1  29376 /System/Library/CoreServices/ControlCenter.app/Contents/MacOS/ControlCenter\n  0.1   1952 /usr/libexec/clocksyncd\n  0.0    976 sleep\n  0.0    976 sleep\n  0.0   4880 /System/Library/PrivateFrameworks/MobileSoftwareUpdate.framework/Versions/A/XPCServices/com.apple.MobileSoftwareUpdate.CleanupPreparePathService.xpc/Contents/MacOS/com.apple.MobileSoftwareUpdate.CleanupPreparePathService\n  0.0  12048 /System/Library/PrivateFrameworks/MobileSoftwareUpdate.framework/Support/softwareupdated\n  0.0  25360 /System/Library/PrivateFrameworks/SoftwareUpdate.framework/Resources/SoftwareUpdateNotificationManager.app/Contents/MacOS/SoftwareUpdateNotificationManager"
+  }
+}

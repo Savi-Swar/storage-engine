@@ -1,0 +1,54 @@
+{
+  "step": "fillrandom-1000-rocksdb-r1",
+  "order": 8,
+  "commit": "5ab14eb9eb67cfee2b3227f4fead5b9d5a42c244",
+  "start": "2026-12-07T13:12:48Z",
+  "end": "2026-12-07T13:12:52Z",
+  "exit_code": 0,
+  "bg_work": false,
+  "lock_mode_at_end": "HARD",
+  "gate_met": false,
+  "gate_busy": "free 60%, compressor 4365 MB; busy: none",
+  "cooldown_wait_s": 0,
+  "start_load1": 2.04,
+  "quiet_gate_load1_max": 2.5,
+  "quiet_gate_met": true,
+  "swap_growth_mb": 0,
+  "swap_growth_ok": true,
+  "therm_changed": false,
+  "ac_lost": false,
+  "battery_pct": [
+    100,
+    100
+  ],
+  "charging": [
+    true,
+    true
+  ],
+  "before": {
+    "uptime": " 8:12  up 3 days, 18:54, 1 user, load averages: 2.04 2.02 2.22",
+    "load1": "2.04",
+    "free_pct": "60",
+    "compressor_mb": "4365",
+    "swap_used_mb": "4186",
+    "power": "Now drawing from 'AC Power'  -InternalBattery-0 (id=23724131)\t100%; charged; 0:00 remaining present: true ",
+    "on_ac": "true",
+    "battery_pct": "100",
+    "charging": "true",
+    "therm": "Note: No thermal warning level has been recorded Note: No performance warning level has been recorded Note: No CPU power status has been recorded ",
+    "top10": " %CPU    RSS COMM\n  0.6 263056 /Users/savi/Library/Application Support/Claude/claude-code/2.1.334/0a42002829ef/claude.app/Contents/MacOS/claude\n  0.5  18272 /sbin/launchd\n  0.3 259824 /Users/savi/Library/Application Support/Claude/claude-code/2.1.334/0a42002829ef/claude.app/Contents/MacOS/claude\n  0.2  15872 /usr/sbin/bluetoothd\n  0.2   7504 bash\n  0.1  17664 /usr/libexec/sharingd\n  0.1   7792 /usr/libexec/rapportd\n  0.1 104576 /Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Versions/158.0.8127.108/Helpers/Google Chrome Helper (Aperitif).app/Contents/MacOS/Google Chrome Helper (Aperitif)\n  0.1  27536 /System/Library/CoreServices/ControlCenter.app/Contents/MacOS/ControlCenter\n  0.1   3680 /usr/sbin/notifyd"
+  },
+  "after": {
+    "uptime": " 8:12  up 3 days, 18:54, 1 user, load averages: 2.52 2.12 2.25",
+    "load1": "2.52",
+    "free_pct": "53",
+    "compressor_mb": "4365",
+    "swap_used_mb": "4186",
+    "power": "Now drawing from 'AC Power'  -InternalBattery-0 (id=23724131)\t100%; charged; 0:00 remaining present: true ",
+    "on_ac": "true",
+    "battery_pct": "100",
+    "charging": "true",
+    "therm": "Note: No thermal warning level has been recorded Note: No performance warning level has been recorded Note: No CPU power status has been recorded ",
+    "top10": " %CPU    RSS COMM\n  0.5 194800 /Users/savi/Library/Application Support/Claude/claude-code/2.1.334/0a42002829ef/claude.app/Contents/MacOS/claude\n  0.3  58256 /opt/homebrew/Cellar/python@3.13/3.13.18/Frameworks/Python.framework/Versions/3.13/Resources/Python.app/Contents/MacOS/Python\n  0.2   4320 /usr/libexec/syspolicyd\n  0.1  40240 /opt/homebrew/bin/tailscaled\n  0.1  27584 /System/Library/CoreServices/ControlCenter.app/Contents/MacOS/ControlCenter\n  0.1   2928 /System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/FSEvents.framework/Versions/A/Support/fseventsd\n  0.1   1968 /usr/libexec/clocksyncd\n  0.0    976 sleep\n  0.0    976 sleep\n  0.0    976 sleep"
+  }
+}

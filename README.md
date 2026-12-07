@@ -9,7 +9,7 @@ on the same machine with the same harness, and grown into a replicated
 | Result | Number | Source |
 |---|---|---|
 | YCSB A to F against RocksDB, same machine and harness | within noise on A, B, D, E and F (median of 3 runs each; the two engines' ranges overlap; on A RocksDB's median is 1.23x ahead and ours ranged over 62% of its median, 246k to 402k); on C (read-only) RocksDB is 1.28x faster and the ranges do not overlap | [Results](#results), [`results/2026-12-03/ycsb.jsonl`](results/2026-12-03/ycsb.jsonl) |
-| Write throughput against RocksDB (`fillseq`, `fillrandom`) | a loss: this engine writes at 0.63x to 0.71x RocksDB's rate, with 1.06x to 1.57x its write amplification (2 runs per cell and 1 on fillrandom at 1000 B, from a slot cut short when the Mac lost AC power; no throughput ranges overlap, a reading of the ranges rather than the summary script's verdict) | [Write throughput](#write-throughput-against-rocksdb-dec-7-a-loss), [`results/fillbench/2026-12-07T0027Z/`](results/fillbench/2026-12-07T0027Z/) |
+| Write throughput against RocksDB (`fillseq`, `fillrandom`) | a loss: this engine writes at 0.59x to 0.69x RocksDB's rate, with 1.06x to 1.65x its write amplification (3 runs per engine in each cell; the summary script calls RocksDB faster in all 4 cells, with no overlap between the engines' throughput ranges) | [Write throughput](#write-throughput-against-rocksdb-dec-7-a-loss), [`results/fillbench/2026-12-07T1300Z/`](results/fillbench/2026-12-07T1300Z/) |
 | Point-read p99 | this engine's reads' own p99 14 to 22 us, RocksDB's 11 to 22 us (median of 3 runs on A, B, C, D and F); worst single run here 112 us, on A | [Status and limits](#status-and-limits), same file |
 | Snapshot isolation under fault injection (`jepsen --txn`: `kill -9`, pauses, partitions, disk stalls) | 0 SI violations in 50 h of load, summed over 304 short chunks run in parallel on GitHub's runners, all at one commit (`c468b48`, run 47528535976); not 50 continuous hours. A separate stale read in a crash-recovery test has one possible cause fixed, not shown to be its cause ([below](#cross-shard-transactions)) | [Cross-shard transactions](#cross-shard-transactions), [`results/evidence/campaigns/txn-50h/`](results/evidence/campaigns/txn-50h/) |
 | Raft learner campaign (leader isolated together with a learner) | every chunk linearizable, with check-quorum off: 10 h of load summed over 64 chunks (run 47623620255); its negative-control chunk, on a deliberately broken build, was caught | [Replicated key-value store](#replicated-key-value-store), [`results/evidence/campaigns/learner-10h/`](results/evidence/campaigns/learner-10h/) |
@@ -193,14 +193,17 @@ before each run. Both are kept as samples of a noisy machine.
 
 `fillseq` and `fillrandom` against RocksDB (8 client threads; 100 B and
 1000 B values; `scripts/fillbench.sh`, method and per-cell table in
-[docs/fillbench.md](docs/fillbench.md)): this engine writes at 0.63x to
-0.71x RocksDB's rate, with 1.06x to 1.57x its write amplification. The slot
-was cut short when the Mac went off AC power, so each engine has 2 runs per
-cell and 1 on fillrandom at 1000 B; where both have 2, the throughput
-ranges do not overlap (a reading of the ranges: the summary script calls no
-gap below 3 runs). On fillseq most of the extra writes are L0 to L1
-compactions that merge files a trivial move could pass down unchanged. Runs
-in `results/fillbench/2026-12-07T0027Z/`.
+[docs/fillbench.md](docs/fillbench.md)): this engine writes at 0.59x to
+0.69x RocksDB's rate, with 1.06x to 1.65x its write amplification. Each
+engine has 3 runs per cell, and the summary script calls RocksDB faster in
+all 4 cells (the throughput ranges do not overlap). 13 of 24 runs started
+with the memory compressor above the harness's 4 GB gate and are flagged;
+in every cell each unflagged RocksDB run is still faster than every run of
+this engine. On fillseq most of the extra writes are L0 to L1 compactions
+that merge files a trivial move could pass down unchanged. Runs in
+`results/fillbench/2026-12-07T1300Z/`. An earlier slot that day, cut short
+at 2 runs when the Mac lost AC power, agrees (0.63x to 0.71x,
+`results/fillbench/2026-12-07T0027Z/`).
 
 ## Benchmark slot of Dec 4: columnar, backup, compaction, TPC-C
 

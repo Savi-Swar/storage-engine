@@ -9,7 +9,7 @@ space amplification, and this engine against RocksDB as a ratio of medians.
 A throughput gap is called only when both engines have at least MIN_RUNS runs,
 the same number each, and their min-max ranges do not overlap. Runs are
 flagged, never dropped, when their step missed the quiet gate, ran without
-our HARD lock (bg_work), failed, grew swap past the limit, or has no slot
+our HARD lock (bg_work), ran with the gate not met (HOLD_LOCK), failed, grew swap past the limit, or has no slot
 record; so are duplicate runs, slot records with no run, and a mix of commits.
 A run whose step lost AC power or changed thermal or performance warning
 state is flagged and also left out of the medians, ranges and gap calls (it
@@ -85,6 +85,13 @@ def summarise(rows: list[dict], slots: list[dict]) -> dict:
                 {
                     "step": step_name(r),
                     "why": f"quiet gate not met (start load {s.get('start_load1')})",
+                }
+            )
+        if s.get("gate_met") is False:
+            flag(
+                {
+                    "step": step_name(r),
+                    "why": f"ran with the gate not met ({s.get('gate_busy')})",
                 }
             )
         if s.get("exit_code", 0) != 0:

@@ -43,7 +43,18 @@ raised to 6 GB for one slot on Dec 7, when other projects' idle servers held
 it above 4 GB; that slot ran with the compressor at 4.3 to 6.1 GB and swap
 near 3.6 GB, and RocksDB ran up to 2x slower in it than in the slot before
 (below). The cap is back at 4 GB. On AC power the Mac
-runs at full speed whatever the charge. Each step's sidecar records the
+runs at full speed whatever the charge.
+
+A gate that is not met releases the lock while it waits, and gives up after
+30 minutes. On a busy afternoon that starves the slot: other sessions'
+builds and tests start in each gap (the 12:34Z attempt on Dec 7 finished 2
+of 24 steps in 17 minutes and was stopped). For a window the other sessions
+agree to keep clear, `HOLD_LOCK=1` keeps the lock while a gate waits; a gate
+still not met after `GATE_WAIT_S` (120 s) runs the step anyway and records
+`gate_met: false` with what was over the limit, which the summary flags; and
+no step starts later than `CAP_S` (45 minutes) after the first lock, a
+stopped slot saying `partial: true` in `slot.json`. Losing AC power or a low
+battery still stops the slot. Each step's sidecar records the
 battery level, whether it was charging, and `pmset -g therm` (thermal,
 performance and CPU power warning levels) before and after.
 `scripts/fillbench_summary.py` writes the medians and ranges to
@@ -107,7 +118,38 @@ Neither engine fsyncs, so both are durable across a process crash only.
   medians, ranges and gap calls, so it is never a headline number. Each
   engine's `excluded` counts them.
 
-## Results (Dec 7): a loss on every cell
+## Results (Dec 7, full slot): a loss on every cell
+
+Slot `results/fillbench/2026-12-07T1300Z/` (harness `5ab14eb`, engine code
+as merged at `69cfffe`), M4 laptop on AC power, 3 runs per engine in each
+cell, run with `HOLD_LOCK=1` in a window the other sessions kept clear (see
+Method). Medians, with the range over runs:
+
+| Workload, value | this engine writes/s | RocksDB writes/s | ratio | write amp (this / RocksDB) | space amp (this / RocksDB) | runs each |
+|---|---|---|---|---|---|---|
+| fillseq, 100 B (8M records) | 358k (358k to 363k) | 515k (514k to 519k) | 0.69x | 3.34 / 2.02 | 1.11 / 0.97 | 3 |
+| fillseq, 1000 B (1M) | 257k (254k to 260k) | 436k (390k to 438k) | 0.59x | 3.00 / 2.02 | 1.03 / 1.01 | 3 |
+| fillrandom, 100 B (8M) | 296k (295k to 299k) | 456k (412k to 465k) | 0.65x | 6.03 / 3.91 | 1.11 / 1.05 | 3 |
+| fillrandom, 1000 B (1M) | 231k (230k to 236k) | 342k (316k to 342k) | 0.68x | 4.17 / 3.94 | 1.03 / 1.02 | 3 |
+
+The summary script calls RocksDB faster in all four cells: 3 runs each and
+no overlap between the engines' throughput ranges. Every step started at a
+1-minute load of 2.49 or less with no background work, no swap growth, and
+no change of power or thermal state. 13 of the 24 steps ran with the gate
+not met, all for the same reason: the memory compressor held 4,132 to 5,152 MB
+against the gate's 4,096 MB, with 51% or more of memory free and no other
+process over 50% CPU. They are flagged, not dropped. In every cell each
+unflagged RocksDB run is faster than every run of this engine, so the
+result does not rest on the flagged runs. A separate sampler
+(`sampler.jsonl`: load, processes over 50% CPU and over 1 GB resident,
+every 15 s) saw another process at about 100% CPU during two steps, both
+RocksDB runs: a Chrome renderer in `fillseq-1000-rocksdb-r2` and
+`spotlightknowledged` in `fillrandom-100-rocksdb-r3`. Those are the two
+slowest RocksDB runs in their cells (390k and 412k), so if anything they
+narrow the gap. This engine's write and space amplification match the first
+slot's to two decimals.
+
+## First slot (Dec 7, 00:27Z): cut short
 
 Slot `results/fillbench/2026-12-07T0027Z/` (harness `f0a8396`, the engine
 code as merged in PR 51), M4 laptop on AC power, every step at a start load

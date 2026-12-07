@@ -122,6 +122,17 @@ class FillbenchSummary(unittest.TestCase):
         self.assertEqual(why["fillrandom-100-lsm-r3"], "bg_work")
         self.assertEqual(why["fillrandom-100-lsm-r4"], "no slot record")
 
+    def test_a_step_run_with_the_gate_not_met_is_flagged_and_kept(self):
+        rows = [row("lsm", 1, seed=1), row("lsm", 2, seed=2)]
+        held = slot("fillrandom-100-lsm-r2")
+        held["gate_met"] = False
+        held["gate_busy"] = "free 60%, compressor 4400 MB; busy: none"
+        s = fs.summarise(rows, [slot("fillrandom-100-lsm-r1"), held])
+        self.assertEqual(s["cells"][0]["engines"]["lsm"]["runs"], 2)
+        why = [f["why"] for f in s["flagged_runs"] if f["step"] == "fillrandom-100-lsm-r2"]
+        self.assertEqual(len(why), 1)
+        self.assertIn("compressor 4400 MB", why[0])
+
     def test_duplicates_orphans_failures_swap_and_commit_mix_are_flagged(self):
         a = row("lsm", 1, seed=1)
         b = dict(row("lsm", 2, seed=1), commit="def")
