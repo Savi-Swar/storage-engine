@@ -205,10 +205,6 @@ class FillbenchSummary(unittest.TestCase):
             )
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class CommittedSlots(unittest.TestCase):
     """Every committed slot's summary.json is what its raw runs give, so a
     README number checked against summary.json is a number from fill.jsonl."""
@@ -223,3 +219,7 @@ class CommittedSlots(unittest.TestCase):
                 want = json.loads(json.dumps(fs.summarise(rows, sidecars), sort_keys=True))
                 with open(os.path.join(root, d, "summary.json")) as f:
                     self.assertEqual(json.load(f), want)
+
+
+if __name__ == "__main__":
+    unittest.main()
