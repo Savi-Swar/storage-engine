@@ -3,11 +3,83 @@
  "_doc": "Every README number outside the generated block and code must sit in one of these passages. Each check is either expr (evaluated by scripts/check_readme_numbers.py against committed files; result must equal value) or why (not a measurement).",
  "claims": [
   {
-   "text": "## Status (Dec 3, 2026)",
+   "text": "Roadmap status (Dec 3, 2026)",
    "checks": [
     {
      "value": "3, 2026",
      "why": "date of the status snapshot"
+    }
+   ]
+  },
+  {
+   "text": "within noise on A, B, D, E and F (median of 3 runs each; the two engines' ranges overlap); on C (read-only) RocksDB is 1.28x faster and the ranges do not overlap",
+   "checks": [
+    {
+     "value": "3",
+     "expr": "str(len(cell(jsonl('results/2026-12-03/ycsb.jsonl'), 'lsm', 'a', 'run.per_op.read.p99_us')))"
+    },
+    {
+     "value": "1.28",
+     "expr": "f(cellmed(jsonl('results/2026-12-03/ycsb.jsonl'), 'rocksdb', 'c', 'run.ops_per_sec') / cellmed(jsonl('results/2026-12-03/ycsb.jsonl'), 'lsm', 'c', 'run.ops_per_sec'), '.2f')"
+    }
+   ]
+  },
+  {
+   "text": "0 SI violations in 50 h of load, summed over 304 short chunks run in parallel on GitHub's runners, all at one commit (`c468b48`, run 47528535976); not 50 continuous hours",
+   "checks": [
+    {
+     "value": "0",
+     "expr": "str(len(load('results/evidence/campaigns/txn-50h/summary.json')['anomalous_chunks']))"
+    },
+    {
+     "value": "0",
+     "expr": "str(len(load('results/evidence/campaigns/txn-50h/summary.json')['invalid_chunks']))"
+    },
+    {
+     "value": "50",
+     "expr": "f(load('results/evidence/campaigns/txn-50h/summary.json')['load_hours'], '.0f')"
+    },
+    {
+     "value": "304",
+     "expr": "str(load('results/evidence/campaigns/txn-50h/summary.json')['chunks'])"
+    },
+    {
+     "value": "47528535976",
+     "expr": "load('results/evidence/campaigns/txn-50h/summary.json')['run_id']"
+    }
+   ]
+  },
+  {
+   "text": "every chunk linearizable: 10 h of load summed over 64 chunks (run 47623620255); its negative-control chunk, on a deliberately broken build, was caught",
+   "checks": [
+    {
+     "value": "10",
+     "expr": "f(load('results/evidence/campaigns/learner-10h/summary.json')['load_hours'], '.0f') if load('results/evidence/campaigns/learner-10h/summary.json')['mode'] == 'learner' and not load('results/evidence/campaigns/learner-10h/summary.json')['anomalous_chunks'] and not load('results/evidence/campaigns/learner-10h/summary.json')['failed_chunks'] and not load('results/evidence/campaigns/learner-10h/summary.json')['unknown_chunks'] and not load('results/evidence/campaigns/learner-10h/summary.json')['invalid_chunks'] and not load('results/evidence/campaigns/learner-10h/summary.json')['killed_jobs'] and load('results/evidence/campaigns/learner-10h/summary.json')['negative_control']['caught'] else 'not clean'"
+    },
+    {
+     "value": "64",
+     "expr": "str(load('results/evidence/campaigns/learner-10h/summary.json')['chunks'])"
+    },
+    {
+     "value": "47623620255",
+     "expr": "load('results/evidence/campaigns/learner-10h/summary.json')['run_id']"
+    }
+   ]
+  },
+  {
+   "text": "200 of 200 cluster seeds linearizable; reproduces the engine's lost wakeup of Dec 6 from a seed (caught in 10 of 200 seeds). CI found that bug first: the simulator reproduces it, it did not find it",
+   "checks": [
+    {
+     "value": "200",
+     "expr": "str(load('results/sim/2026-12-06/summary.json')['cluster']['seeds']) if load('results/sim/2026-12-06/summary.json')['cluster']['linearizable'] == load('results/sim/2026-12-06/summary.json')['cluster']['seeds'] == load('results/sim/2026-12-06/summary.json')['cluster_nc']['seeds'] == load('results/sim/2026-12-06/summary.json')['engine']['seeds'] == load('results/sim/2026-12-06/summary.json')['engine_nc']['seeds'] and load('results/sim/2026-12-06/summary.json')['engine']['failed'] == 0 and load('results/sim/2026-12-06/summary.json')['cluster_replay']['identical'] and load('results/sim/2026-12-06/summary.json')['engine_nc_replay']['identical'] else 'not all clean'"
+    },
+    {
+     "value": "6",
+     "why": "date of the CI hang (docs/flakes.md)"
+    },
+    {
+     "value": "10",
+     "expr": "str(load('results/sim/2026-12-06/summary.json')['engine_nc']['failed'])"
     }
    ]
   },
