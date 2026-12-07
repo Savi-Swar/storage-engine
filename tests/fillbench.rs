@@ -49,6 +49,24 @@ fn check(r: &serde_json::Value, workload: &str) {
     assert!(r["engine_stats"]["flushes"].as_u64().unwrap() >= 3);
     let sa = r["space_amplification"].as_f64().unwrap();
     assert!(sa > 0.9 && sa < 3.0, "space amplification {sa}");
+    // Each ratio is its byte count over the user bytes, not the other way up.
+    let user = r["user_bytes"].as_f64().unwrap();
+    let ratio = |bytes: &str| r[bytes].as_f64().unwrap() / user;
+    assert!(
+        (sa - ratio("disk_bytes")).abs() < 1e-9,
+        "space amplification {sa}"
+    );
+    assert!(
+        (wa - ratio("engine_bytes_written")).abs() < 1e-9,
+        "write amplification {wa}"
+    );
+    if cfg!(any(target_os = "macos", target_os = "linux")) {
+        let pwa = r["process_write_amplification"].as_f64().unwrap();
+        assert!(
+            (pwa - ratio("process_disk_bytes_written")).abs() < 1e-9,
+            "process write amplification {pwa}"
+        );
+    }
     let at_load_end = r["load"]["write_amplification"].as_f64().unwrap();
     // The settle flushes the last memtable, so it adds bytes.
     assert!(
@@ -59,6 +77,13 @@ fn check(r: &serde_json::Value, workload: &str) {
         // The OS saw at least the tables that are still on disk.
         let p = r["process_disk_bytes_written"].as_u64().unwrap();
         assert!(p >= r["disk_bytes"].as_u64().unwrap(), "process wrote {p}");
+        // The OS's count covers the engine's own count (1.07 to 1.16 times
+        // it at this size on an M4, Dec 6). It did with the sync() before the
+        // read taken out too (a surviving mutant), so on macOS the process
+        // counter counts bytes as they are written; the sync matters for the
+        // device counter, which no test can check on a shared machine.
+        let e = r["engine_bytes_written"].as_u64().unwrap();
+        assert!(p as f64 >= 0.95 * e as f64, "process wrote {p}, engine {e}");
     }
 }
 

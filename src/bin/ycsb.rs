@@ -802,6 +802,14 @@ fn read_back(
     Ok((rows, samples))
 }
 
+/// A failed read-back fails the run.
+fn verified(wl: &str, r: Result<(u64, u64), String>) -> (u64, u64) {
+    match r {
+        Ok(v) => v,
+        Err(e) => panic!("{wl}: {e}"),
+    }
+}
+
 /// One `fillseq` or `fillrandom` run: load every record once into a fresh
 /// database, flush and wait for compaction, measure, then read it all back.
 fn one_fill(args: &Args, wl: &str, run_index: usize) {
@@ -831,10 +839,10 @@ fn one_fill(args: &Args, wl: &str, run_index: usize) {
     let proc1 = process_disk_written();
     let dev1 = device_disk_written();
 
-    let (rows, samples) = match read_back(store.as_ref(), args.records, args.value_size, seq) {
-        Ok(v) => v,
-        Err(e) => panic!("{wl}: {e}"),
-    };
+    let (rows, samples) = verified(
+        wl,
+        read_back(store.as_ref(), args.records, args.value_size, seq),
+    );
 
     let delta = |a: Option<u64>, b: Option<u64>| Some(b?.saturating_sub(a?));
     let amp = |w: Option<u64>| w.map(|w| w as f64 / user_bytes as f64);
@@ -1065,11 +1073,14 @@ mod tests {
     #[derive(Default)]
     struct Fake {
         map: parking_lot::Mutex<std::collections::BTreeMap<Vec<u8>, Vec<u8>>>,
+        arrivals: parking_lot::Mutex<Vec<Vec<u8>>>,
     }
 
     impl Store for Fake {
         fn put(&self, k: &[u8], v: &[u8]) {
-            self.map.lock().insert(k.to_vec(), v.to_vec());
+            let mut map = self.map.lock();
+            self.arrivals.lock().push(k.to_vec());
+            map.insert(k.to_vec(), v.to_vec());
         }
         fn get(&self, k: &[u8]) -> Option<Vec<u8>> {
             self.map.lock().get(k).cloned()
@@ -1148,6 +1159,79 @@ mod tests {
                 .unwrap_err()
                 .contains("record 0 read back a wrong value"));
         }
+    }
+
+    /// Arrivals below the largest key already written.
+    fn late_arrivals(f: &Fake) -> usize {
+        let mut max: Option<Vec<u8>> = None;
+        let mut late = 0;
+        for k in f.arrivals.lock().iter() {
+            if max.as_ref().is_some_and(|m| k < m) {
+                late += 1;
+            } else {
+                max = Some(k.clone());
+            }
+        }
+        late
+    }
+
+    #[test]
+    fn fillseq_keys_reach_the_store_nearly_in_order_and_fillrandom_keys_do_not() {
+        let n = 80_000u64;
+        let args = Args::parse_from([
+            "ycsb",
+            "--records",
+            "80000",
+            "--threads",
+            "8",
+            "--value-size",
+            "40",
+        ]);
+        let seq = Fake::default();
+        load(&seq, &args, true);
+        assert_eq!(seq.map.lock().len() as u64, n);
+        // A writer that took its id and then waited (for the store's lock,
+        // or the CPU) arrives behind ids taken after it, but only by about
+        // the number of writes in flight. Contiguous ranges per thread would
+        // put most keys tens of thousands of ids behind.
+        let mut max = 0u64;
+        let mut lags: Vec<u64> = seq
+            .arrivals
+            .lock()
+            .iter()
+            .map(|k| {
+                let id = u64::from_str_radix(std::str::from_utf8(&k[4..]).unwrap(), 16).unwrap();
+                max = max.max(id);
+                max - id
+            })
+            .collect();
+        lags.sort_unstable();
+        let p99 = lags[lags.len() * 99 / 100];
+        // 84 to 149 on a loaded M4 (Dec 6); contiguous ranges give tens of thousands.
+        assert!(
+            p99 <= 1000,
+            "fillseq: 99% of keys arrive within {p99} ids of the newest"
+        );
+
+        let random = Fake::default();
+        load(&random, &args, false);
+        assert_eq!(random.map.lock().len() as u64, n);
+        let late = late_arrivals(&random);
+        assert!(
+            late * 2 > n as usize,
+            "fillrandom: only {late} of {n} arrived late"
+        );
+    }
+
+    #[test]
+    #[should_panic(expected = "fillseq: record 5 is missing")]
+    fn a_failed_read_back_fails_the_run() {
+        verified("fillseq", Err("record 5 is missing".into()));
+    }
+
+    #[test]
+    fn a_passed_read_back_returns_its_counts() {
+        assert_eq!(verified("fillseq", Ok((7, 3))), (7, 3));
     }
 
     #[test]
