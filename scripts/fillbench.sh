@@ -38,7 +38,9 @@ echo "$SHA" > "$OUT/commit"
 # Only ever remove our own lock line.
 release() { if grep -q "^$OWNER " "$LOCK" 2>/dev/null; then rm -f "$LOCK"; fi; }
 trap release EXIT
-others_lock() { [ -f "$LOCK" ] && ! grep -q "^$OWNER " "$LOCK"; }
+# An empty lock file names no holder and no mode (guarded reads it as no
+# HARD lock too), so it does not count as someone else's.
+others_lock() { [ -s "$LOCK" ] && ! grep -q "^$OWNER " "$LOCK"; }
 
 # Rewrite our own line; otherwise create the file only if it does not exist,
 # so a peer that wrote its line since the gate's check is never clobbered.
@@ -46,6 +48,7 @@ lock() {
   local line
   line="$OWNER $(date -u +%Y-%m-%dT%H:%M:%SZ) $1 $2"
   if grep -q "^$OWNER " "$LOCK" 2>/dev/null; then echo "$line" > "$LOCK"; return 0; fi
+  if [ -f "$LOCK" ] && [ ! -s "$LOCK" ]; then echo "$line" > "$LOCK"; return 0; fi
   ( set -o noclobber; echo "$line" > "$LOCK" ) 2>/dev/null
 }
 lock_mode() { if grep -q "^$OWNER " "$LOCK" 2>/dev/null; then awk '{print $3}' "$LOCK"; else echo lost; fi; }
