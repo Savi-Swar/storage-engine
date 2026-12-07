@@ -150,6 +150,16 @@ slowest RocksDB runs in their cells (390k and 412k), so if anything they
 narrow the gap. This engine's write and space amplification match the first
 slot's to two decimals.
 
+Do the 13 runs with the gate not met differ from the 11 others? Measured
+as each run's writes/s against the median of its engine's runs in its cell,
+the flagged runs sit at -0.1% on average (median +0.2%, range -9.5% to
++2.1%) and the others at -1.8% (median 0.0%, range -10.6% to +0.9%). The
+noise floor, the spread of one engine's 3 runs in a cell, is 2.5% at the
+median and 11.5% at most. So the flagged runs do not differ beyond the
+noise. The three runs more than 3% off their cell's median are all RocksDB
+runs below it (412k, 390k and 316k): one flagged, two not, and two of them
+the steps where the sampler saw another process at about 100% CPU.
+
 ## First slot (Dec 7, 00:27Z): cut short
 
 Slot `results/fillbench/2026-12-07T0027Z/` (harness `f0a8396`, the engine
