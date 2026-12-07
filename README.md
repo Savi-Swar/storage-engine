@@ -29,7 +29,7 @@ replicated, sharded, transactional database. Full design in
 | Raft replication (Mar to May item, pulled forward) | 3 and 5 nodes | 3-node TCP cluster, first write after a leader stop: median 120 ms over 10 runs; 2,500-seed fault-injection sweep with 0 safety or linearizability violations across 10,555 partitions and 8,983 crashes | implemented |
 | Tick-stream ingest (Dec to Feb item) | 1B tick rows, bytes per row and compression reported | 1B rows at 869k rows/s, 25.5 B/row on disk, 1.61x with LZ4 (one run; 100M rows: 2.73M rows/s median of 3) | done |
 | MVCC snapshots + SI transactions (Jun to Aug item, pulled forward) | zero anomalies at SI | snapshots, atomic batches, optimistic SI and serializable modes, 10 tests incl. write skew and phantoms | single shard implemented |
-| Cross-shard transactions (Jun to Aug item) | zero anomalies at SI | two-phase commit over Raft groups (Percolator-style, timestamp oracle in the leftmost shard); concurrent transfers across two shards keep every snapshot total exact; readers finish transactions whose client died; Jepsen transaction mode on real processes: 0 anomalies in the first 8 minutes of fault injection, then the 50-hour campaign found one (run 47379305915, seed 591500001: a stale read; the final total was 814 against 800, 14 too high, consistent with a lost update; 592 audits flagged) | 50 h clean at one commit, one issue open: 50 h of transactional fault campaigns (304 chunks, run 47528535976) at `c468b48` found 0 SI violations and 0 chunks with an unplanned node outage; open: an unexplained stale read in a crash test (below). The first campaign's anomaly is attributed to a snapshot install cut short by a kill (the suspected source; fixes in PR 19 and PR 20). Replays of its seed are weak evidence either way: 24 of 24 clean on the code it failed on, 1 failure in 23 after PR 14's fixes, and 24 of 24 clean after PR 19 and PR 20 |
+| Cross-shard transactions (Jun to Aug item) | zero anomalies at SI | two-phase commit over Raft groups (Percolator-style, timestamp oracle in the leftmost shard); concurrent transfers across two shards keep every snapshot total exact; readers finish transactions whose client died; Jepsen transaction mode on real processes: 0 anomalies in the first 8 minutes of fault injection, then the 50-hour campaign found one (run 47379305915, seed 591500001: a stale read; the final total was 814 against 800, 14 too high, consistent with a lost update; 592 audits flagged) | 50 h clean at one commit, one issue open: 50 h of transactional fault campaigns (304 chunks, run 47528535976) at `c468b48` found 0 SI violations and 0 chunks with an unplanned node outage; a crash-test stale read has a likely cause, fixed but not confirmed (below). The first campaign's anomaly is attributed to a snapshot install cut short by a kill (the suspected source; fixes in PR 19 and PR 20). Replays of its seed are weak evidence either way: 24 of 24 clean on the code it failed on, 1 failure in 23 after PR 14's fixes, and 24 of 24 clean after PR 19 and PR 20 |
 | SQL subset (Sep to Nov item, pulled forward) | DDL, DML, SELECT with WHERE/GROUP BY/ORDER BY/LIMIT/JOIN, indexes | all of it on the row path, every statement one MVCC transaction; 1,500-step randomized differential test vs an in-memory model | row path done; columnar path and performance not measured |
 | Range sharding (Mar to May item) | split and merge under load | online split through the shard's Raft log, no data copied; stale clients redirected; cross-shard scans; membership change over the wire; node join, replica moves and rebalance; split by size; merge under concurrent writes with 0 acknowledged writes lost | split, merge, rebalance done (3 to 4 nodes, functional); 10-node throughput target not measured |
 | Tick aggregates within 1.5x of DuckDB (Jun to Aug item) | 1.5x on the 1B-row set | 4 of 5 queries faster than DuckDB; q4 8.26x slower | not met (q4); see the Dec 4 slot |
@@ -554,13 +554,23 @@ reads every chunk's resource log). That is 50 hours of this fault mix at
 one commit, not a proof of snapshot isolation. The summary, chunk list and
 nemesis counts are in `results/evidence/campaigns/txn-50h/`.
 
-Open issue: one unexplained stale read in the crash tests (CI run
-47555405024). In `crash_after_the_log_records_the_snapshot`, a follower
-killed mid-install was restarted, reported that it had applied through the
-leader's commit index, and then served a key's value from before the
-crash. It has not reproduced in 1,200 reruns
-(`results/evidence/repro/snapshot-crash-stale-read.json`). Startup and
-apply invariants now fail-stop if it recurs: a replica whose engine is
+Stale read in the crash tests (CI run 47555405024): a likely cause is
+fixed, not confirmed. In `crash_after_the_log_records_the_snapshot`, a
+follower killed mid-install was restarted, reported that it had applied
+through the leader's commit index, and then served a key's value from
+before the crash. It has not reproduced in 1,200 reruns
+(`results/evidence/repro/snapshot-crash-stale-read.json`), and that run's
+logs were lost. One cause of this kind of stale read is now reproduced and
+fixed: a replica whose engine failed a write during apply printed the error
+and went on, so it missed a write its log had and could serve the value
+from before it. With that apply path put back
+(`RKV_BREAK=apply-ignores-errors`) and engine write failures injected, 50
+of 200 simulator seeds fail, all 50 with a read the linearizability check
+rejects; [PR 56](https://github.com/Savi-Swar/storage-engine/pull/56) stops
+the replica instead, and the same 200 seeds pass
+(`results/sim/2026-12-07-apply-errors/`).
+Startup and
+apply invariants also fail-stop if it recurs: a replica whose engine is
 behind the snapshot its log records rebuilds it at start, and refuses to
 start only if it can't; reads and status refuse while the engine is behind
 the applied index; and a batch that would skip entries stops the process with a message naming both indexes
@@ -589,6 +599,10 @@ CI found that lost wakeup first, as a 45-minute macOS hang
 reproduce it: it reproduces a bug CI found, it did not find it. It
 explores interleavings only at its seams, so any other race between two
 seams is still invisible to it.
+
+The simulator also injects engine write failures now, and CI requires a third
+control to be caught: a replica that ignored a failed engine write during
+apply (the crash-test stale read, above).
 
 ## How to run
 

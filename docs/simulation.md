@@ -16,7 +16,9 @@ state machine. Every bug found since has been above that layer:
 - a snapshot install cut short by a kill left the engine behind its log (PR 19);
 - the server could hand out an old timestamp (PR 14);
 - a joiner could not reach a leader it had not been told about (PR 20);
-- the stale read still open from CI run 47555405024.
+- the stale read from CI run 47555405024, whose likely cause (a replica
+  ignoring a failed engine write during apply) the simulator now
+  reproduces (below).
 
 The real-process harness (`src/bin/jepsen.rs` and the campaigns) finds this
 class of bug in hours of fault injection, but it cannot replay one. Seed
@@ -46,6 +48,8 @@ are. The seams are at their leaf calls, in `src/rt.rs`:
 | thread start                        | `rt::spawn` (a simulated thread's children stay simulated) |
 | `rand::random` (client session ids) | `rt::random_u64`                                           |
 | `failpoint(name)`                   | `rt::failpoint` (the simulation may crash the node there)  |
+| engine flush and WAL write          | `rt::io_fault` (the simulation may fail the I/O there)     |
+| a replica that can no longer be trusted | `rt::fail_stop` (a panic; in the simulation, a crash)  |
 | peer send, listener, reply          | `rt::send_raft`, `rt::listen`, `Replier::from_fn`          |
 | client request (socket)             | `rt::call`                                                 |
 | blocking `recv`, thread `join`      | `rt::recv`, `rt::join`                                     |
@@ -135,12 +139,13 @@ cargo run --release --bin sim -- --scenario engine --seeds 0..200 --jobs 4
 
 Each seed runs in a process of its own, because a crashed node's threads
 stay blocked in it. `tests/sim.rs` runs 50 cluster seeds, 20 engine seeds
-and a replay in CI. `scripts/sim-negative-control.sh` builds in two bugs
+and a replay in CI. `scripts/sim-negative-control.sh` builds in three bugs
 this project has had and requires the simulator to catch each, in CI too:
-`install-cut-short` (PR 19's snapshot install cut short by a crash) in the
-cluster scenario, and `lost-wakeup` (the engine notifying flush waiters
-without the lock they check under; `docs/flakes.md`) in the engine
-scenario.
+`install-cut-short` (PR 19's snapshot install cut short by a crash) and
+`apply-ignores-errors` (a replica printing a failed engine write during
+apply and going on) in the cluster scenario, and `lost-wakeup` (the engine
+notifying flush waiters without the lock they check under;
+`docs/flakes.md`) in the engine scenario.
 
 ## The model, and its limits
 
@@ -190,6 +195,31 @@ Against the bar below, this is not the table yet: 200 seeds, not 10,000;
 two controls, of which only `install-cut-short` is on the list (the
 `lost-wakeup` control was added for the Dec 6 hang); and replays of 2, not 100.
 
+## Engine write failures (Dec 7)
+
+The cluster scenario injects engine I/O failures through `rt::io_fault`: a
+flush fails with probability 2% and then fails for 0.1 to 2 simulated
+seconds (writes stall and then fail with the engine's background error),
+and a WAL write fails on its own with probability 0.2%. Injection stops at
+the final heal, like the network's faults. A node that fails to start on an
+injected error stays down until the nemesis restarts it.
+
+Before PR 56, a replica whose engine failed a write during apply printed the
+error and went on: its state missed a write its log had, so a later read
+could return the value from before it. That is one cause of the stale read
+in CI run 47555405024; that run's logs were lost, so it is not confirmed as
+its cause. PR 56 stops the replica instead (`rt::fail_stop`) when an apply,
+a session row, the applied marker, a snapshot record or a snapshot install
+fails with an error only that replica can have; a rejection that every
+replica makes alike (`InvalidArgument`, `Conflict`) still goes on.
+
+At commit `aa2cccc` (`results/sim/2026-12-07-apply-errors/`):
+
+| Sweep                                   | Seeds | Failed | Notes                                                    |
+| --------------------------------------- | ----- | ------ | -------------------------------------------------------- |
+| cluster, with the fix                   | 200   | 0      | 578 WAL and 189 flush faults injected; 596 fail-stops     |
+| cluster, `apply-ignores-errors`         | 200   | 50     | all 50 not linearizable (a stale read); first at seed 6   |
+
 ## Scheduled sweep
 
 `.github/workflows/sim-sweep.yml` runs every six hours, and by hand with a
@@ -216,8 +246,8 @@ target/release/sim --scenario <scenario> --seed <seed>
 ```
 
 The full outcome lines are uploaded only when a job fails. The sweep runs
-no negative controls. CI requires both of them to be caught on every push,
-so a quiet sweep is from a simulator that can still find those two bugs.
+no negative controls. CI requires all three to be caught on every push,
+so a quiet sweep is from a simulator that can still find those bugs.
 
 ## Acceptance (fixed before the table is run)
 

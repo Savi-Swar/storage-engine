@@ -1622,7 +1622,7 @@
    ]
   },
   {
-   "text": "readers finish transactions whose client died; Jepsen transaction mode on real processes: 0 anomalies in the first 8 minutes of fault injection, then the 50-hour campaign found one (run 47379305915, seed 591500001: a stale read; the final total was 814 against 800, 14 too high, consistent with a lost update; 592 audits flagged) | 50 h clean at one commit, one issue open: 50 h of transactional fault campaigns (304 chunks, run 47528535976) at `c468b48` found 0 SI violations and 0 chunks with an unplanned node outage; open: an unexplained stale read in a crash test (below). The first campaign's anomaly is attributed to a snapshot install cut short by a kill (the suspected source; fixes in PR 19 and PR 20). Replays of its seed are weak evidence either way: 24 of 24 clean on the code it failed on, 1 failure in 23 after PR 14's fixes, and 24 of 24 clean after PR 19 and PR 20 |",
+   "text": "readers finish transactions whose client died; Jepsen transaction mode on real processes: 0 anomalies in the first 8 minutes of fault injection, then the 50-hour campaign found one (run 47379305915, seed 591500001: a stale read; the final total was 814 against 800, 14 too high, consistent with a lost update; 592 audits flagged) | 50 h clean at one commit, one issue open: 50 h of transactional fault campaigns (304 chunks, run 47528535976) at `c468b48` found 0 SI violations and 0 chunks with an unplanned node outage; a crash-test stale read has a likely cause, fixed but not confirmed (below). The first campaign's anomaly is attributed to a snapshot install cut short by a kill (the suspected source; fixes in PR 19 and PR 20). Replays of its seed are weak evidence either way: 24 of 24 clean on the code it failed on, 1 failure in 23 after PR 14's fixes, and 24 of 24 clean after PR 19 and PR 20 |",
    "checks": [
     {
      "value": "0",
@@ -2240,7 +2240,7 @@
    ]
   },
   {
-   "text": "Open issue: one unexplained stale read in the crash tests (CI run 47555405024).",
+   "text": "Stale read in the crash tests (CI run 47555405024): a likely cause is fixed, not confirmed.",
    "checks": [
     {
      "value": "47555405024",
@@ -2309,6 +2309,35 @@
     {
      "value": "45",
      "expr": "grep('docs/flakes.md', r'the job hung (\\d+) minutes')"
+    }
+   ]
+  },
+  {
+   "text": "One cause of this kind of stale read is now reproduced and fixed: a replica whose engine failed a write during apply printed the error and went on, so it missed a write its log had and could serve the value from before it. With that apply path put back (`RKV_BREAK=apply-ignores-errors`) and engine write failures injected, 50 of 200 simulator seeds fail, all 50 with a read the linearizability check rejects; [PR 56](https://github.com/Savi-Swar/storage-engine/pull/56) stops the replica instead, and the same 200 seeds pass (`results/sim/2026-12-07-apply-errors/`).",
+   "checks": [
+    {
+     "value": "50 of 200",
+     "expr": "str(len([r for r in jsonl('results/sim/2026-12-07-apply-errors/cluster-apply-nc.jsonl') if not r['ok']])) + ' of ' + str(len(jsonl('results/sim/2026-12-07-apply-errors/cluster-apply-nc.jsonl')))"
+    },
+    {
+     "value": "all 50",
+     "expr": "'all ' + str(len([r for r in jsonl('results/sim/2026-12-07-apply-errors/cluster-apply-nc.jsonl') if not r['ok'] and (r['check'] or '').startswith('not linearizable')])) if len([r for r in jsonl('results/sim/2026-12-07-apply-errors/cluster-apply-nc.jsonl') if not r['ok'] and (r['check'] or '').startswith('not linearizable')]) == len([r for r in jsonl('results/sim/2026-12-07-apply-errors/cluster-apply-nc.jsonl') if not r['ok']]) else 'not all'"
+    },
+    {
+     "value": "PR 56",
+     "why": "the pull request that makes this change"
+    },
+    {
+     "value": "same 200 seeds pass",
+     "expr": "'same ' + str(len(jsonl('results/sim/2026-12-07-apply-errors/cluster.jsonl'))) + ' seeds pass' if len([r for r in jsonl('results/sim/2026-12-07-apply-errors/cluster.jsonl') if r['ok']]) == len(jsonl('results/sim/2026-12-07-apply-errors/cluster.jsonl')) and [r['seed'] for r in jsonl('results/sim/2026-12-07-apply-errors/cluster.jsonl')] == [r['seed'] for r in jsonl('results/sim/2026-12-07-apply-errors/cluster-apply-nc.jsonl')] else 'not all pass'"
+    },
+    {
+     "value": "2026-12-07",
+     "why": "directory name: the date of the runs"
+    },
+    {
+     "value": "pull/56",
+     "why": "link to the pull request that makes this change"
     }
    ]
   }

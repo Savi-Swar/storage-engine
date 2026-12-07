@@ -505,7 +505,11 @@ def scorecard() -> tuple[str, list[str]]:
                 + f", and was stopped ({first['load_hours']} load-hours summed over {len(chunks)} chunks from {jobs} parallel jobs). "
                 "Its suspected source is a snapshot install cut short by a kill; fixes for that landed"
                 + (
-                    ", and one unexplained stale read in the same area is still open (below)"
+                    (
+                        ", and one stale read in the same area has a likely cause, fixed but not confirmed (below)"
+                        if apply_errors()
+                        else ", and one unexplained stale read in the same area is still open (below)"
+                    )
                     if (load("results/evidence/repro/snapshot-crash-stale-read.json") or {}).get("total_fail") == 0
                     else ""
                 )
@@ -529,9 +533,20 @@ def scorecard() -> tuple[str, list[str]]:
         )
         crash = load("results/evidence/repro/snapshot-crash-stale-read.json")
         if crash and crash["total_fail"] == 0:
+            a = apply_errors()
             misses.append(
-                f"Open: one unexplained stale read in a crash test ({crash['failing_test']}, CI run {crash['failing_run']}). "
-                f"{crash['total_pass']:,} reruns passed and none reproduced it."
+                (
+                    f"Not confirmed: one stale read in a crash test ({crash['failing_test']}, CI run {crash['failing_run']}). "
+                    f"{crash['total_pass']:,} reruns passed and none reproduced it. "
+                    f"A cause of this kind of stale read, a replica that ignored a failed engine write during apply, is reproduced in the simulator "
+                    f"({a['nc_stale']} of {a['nc_seeds']} seeds not linearizable) and fixed in PR 56 ({a['fix_ok']} of {a['seeds']} pass); "
+                    "the run's logs were lost, so it is not confirmed that this was its cause."
+                )
+                if a
+                else (
+                    f"Open: one unexplained stale read in a crash test ({crash['failing_test']}, CI run {crash['failing_run']}). "
+                    f"{crash['total_pass']:,} reruns passed and none reproduced it."
+                )
             )
     txn = first
     if not full and txn:
@@ -1056,6 +1071,26 @@ def section_correctness() -> str:
     return "".join(parts)
 
 
+def apply_errors() -> dict | None:
+    """The simulator's engine-write-failure runs: the fix and the old apply."""
+    d = "results/sim/2026-12-07-apply-errors"
+    fix, nc = jsonl(f"{d}/cluster.jsonl"), jsonl(f"{d}/cluster-apply-nc.jsonl")
+    if not fix or not nc:
+        return None
+    bad = [r for r in nc if not r["ok"]]
+    return {
+        "path": d,
+        "commit": (ROOT / d / "commit").read_text().strip(),
+        "seeds": len(fix),
+        "fix_ok": sum(1 for r in fix if r["ok"]),
+        "nc_seeds": len(nc),
+        "nc_failed": len(bad),
+        "nc_stale": sum(1 for r in bad if (r.get("check") or "").startswith("not linearizable")),
+        "faults": sum(sum(r["world"]["io_faults"].values()) for r in fix),
+        "stops": sum(sum(r["world"]["fail_stops"].values()) for r in fix),
+    }
+
+
 def section_dst() -> str:
     runs = sorted(files("results/sim/*/summary.json"))
     if not runs:
@@ -1087,6 +1122,16 @@ def section_dst() -> str:
             if replays
             else ""
         )
+        + (
+            lambda a: (
+                f"Engine write failures (single WAL write errors and flush outages) are injected too: with a replica that prints a failed write during apply and goes on, "
+                f"as before PR 56, {a['nc_failed']} of {a['nc_seeds']} cluster seeds fail, {a['nc_stale']} of them with a read the linearizability check rejects; "
+                f"with the fix, which stops that replica instead, {a['fix_ok']} of {a['seeds']} pass through {a['faults']} injected faults and {a['stops']} stops "
+                f"(at <code>{esc(a['commit'][:7])}</code>, in <code>{esc(a['path'])}/</code>). "
+                if a
+                else ""
+            )
+        )(apply_errors())
         + "Interleavings are explored only at its seams: a race between two seams is still invisible to it. "
         "A crash here is a process crash, not a power loss, and a seed replays on the same binary only.</p>"
         + src(path),

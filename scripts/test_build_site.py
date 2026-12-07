@@ -117,7 +117,7 @@ class Details(unittest.TestCase):
             r,
         )
         self.assertIn("Its suspected source is a snapshot install cut short by a kill", r)
-        self.assertIn("one unexplained stale read in the same area is still open", r)
+        self.assertIn("one stale read in the same area has a likely cause, fixed but not confirmed", r)
         self.assertIn(
             "0 of 24 replays failed on the code it failed on, 1 of 23 after PR 14's fixes, "
             "0 of 24 after PR 19 and PR 20",
@@ -152,12 +152,24 @@ class Details(unittest.TestCase):
         )
         self.assertIn("(seed 2025599000) was caught: not linearizable, as required.", page)
 
-    def test_an_unexplained_failure_is_listed_under_misses(self):
+    def test_an_unconfirmed_failure_stays_under_misses(self):
         misses = self.page().split("<h2>What it misses</h2>", 1)[1].split("</ul>", 1)[0]
         self.assertIn(
-            "Open: one unexplained stale read in a crash test (crash_after_the_log_records_the_snapshot, "
-            "CI run 47555405024). 1,200 reruns passed and none reproduced it.",
+            "Not confirmed: one stale read in a crash test (crash_after_the_log_records_the_snapshot, "
+            "CI run 47555405024). 1,200 reruns passed and none reproduced it. "
+            "A cause of this kind of stale read, a replica that ignored a failed engine write during apply, "
+            "is reproduced in the simulator (50 of 200 seeds not linearizable) and fixed in PR 56 (200 of 200 pass); "
+            "the run&#x27;s logs were lost, so it is not confirmed that this was its cause.",
             misses,
+        )
+
+    def test_the_dst_section_reports_engine_write_failures(self):
+        page = self.page()
+        self.assertIn(
+            "as before PR 56, 50 of 200 cluster seeds fail, 50 of them with a read the linearizability check rejects; "
+            "with the fix, which stops that replica instead, 200 of 200 pass through 767 injected faults and 596 stops "
+            "(at <code>aa2cccc</code>, in <code>results/sim/2026-12-07-apply-errors/</code>).",
+            page,
         )
 
     def test_the_dst_table(self):
