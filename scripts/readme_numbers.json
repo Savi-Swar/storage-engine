@@ -2449,6 +2449,31 @@
      "why": "date of the benchmark slot"
     }
    ]
+  },
+  {
+   "text": "a loss: this engine writes at 0.63x to 0.71x RocksDB's rate, with 1.06x to 1.57x its write amplification (2 runs per cell and 1 on fillrandom at 1000 B, from a slot cut short when the Mac lost AC power; no throughput ranges overlap)",
+   "checks": [
+    {
+     "value": "0.63x to 0.71x",
+     "expr": "f(min(c['lsm_over_rocksdb']['writes_per_sec'] for c in load('results/fillbench/2026-12-07T0027Z/summary.json')['cells']), '.2f')+'x to '+f(max(c['lsm_over_rocksdb']['writes_per_sec'] for c in load('results/fillbench/2026-12-07T0027Z/summary.json')['cells']), '.2f')+'x'"
+    },
+    {
+     "value": "1.06x to 1.57x",
+     "expr": "f(min(c['lsm_over_rocksdb']['write_amplification'] for c in load('results/fillbench/2026-12-07T0027Z/summary.json')['cells']), '.2f')+'x to '+f(max(c['lsm_over_rocksdb']['write_amplification'] for c in load('results/fillbench/2026-12-07T0027Z/summary.json')['cells']), '.2f')+'x'"
+    },
+    {
+     "value": "2 runs per cell",
+     "expr": "(str(min(c['engines'][e]['runs'] for c in load('results/fillbench/2026-12-07T0027Z/summary.json')['cells'] for e in ('lsm','rocksdb') if not (c['workload']=='fillrandom' and c['value_size']==1000))) if max(c['engines']['lsm']['writes_per_sec']['max'] - c['engines']['rocksdb']['writes_per_sec']['min'] for c in load('results/fillbench/2026-12-07T0027Z/summary.json')['cells']) < 0 else 'overlap') + ' runs per cell'"
+    },
+    {
+     "value": "no throughput ranges overlap",
+     "expr": "'no throughput ranges overlap' if max(c['engines']['lsm']['writes_per_sec']['max'] - c['engines']['rocksdb']['writes_per_sec']['min'] for c in load('results/fillbench/2026-12-07T0027Z/summary.json')['cells']) < 0 else 'overlap'"
+    },
+    {
+     "value": "1 on fillrandom at 1000 B",
+     "expr": "str(min(c['engines'][e]['runs'] for c in load('results/fillbench/2026-12-07T0027Z/summary.json')['cells'] for e in ('lsm','rocksdb') if (c['workload'],c['value_size'])==('fillrandom',1000))) + ' on fillrandom at 1000 B'"
+    }
+   ]
   }
  ]
 }
