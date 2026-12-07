@@ -9,7 +9,7 @@ on the same machine with the same harness, and grown into a replicated
 | Result | Number | Source |
 |---|---|---|
 | YCSB A to F against RocksDB, same machine and harness | within noise on A, B, D, E and F (median of 3 runs each; the two engines' ranges overlap; on A RocksDB's median is 1.23x ahead and ours ranged over 62% of its median, 246k to 402k); on C (read-only) RocksDB is 1.28x faster and the ranges do not overlap | [Results](#results), [`results/2026-12-03/ycsb.jsonl`](results/2026-12-03/ycsb.jsonl) |
-| Write throughput against RocksDB (`fillseq`, `fillrandom`) | a loss: this engine (before PR 57's trivial-move change) writes at 0.59x to 0.69x RocksDB's rate, with 1.06x to 1.65x its write amplification (3 runs per engine in each cell; the summary script calls RocksDB faster in all 4 cells, with no overlap between the engines' throughput ranges); PR 57 then cut fillseq write amplification to 2.50 and 2.29 without improving throughput | [Write throughput](#write-throughput-against-rocksdb-dec-7-a-loss), [`results/fillbench/2026-12-07T1300Z/`](results/fillbench/2026-12-07T1300Z/) |
+| Write throughput against RocksDB (`fillseq`, `fillrandom`) | a loss: this engine (before PR 57's trivial-move change) writes at 0.59x to 0.69x RocksDB's rate, with 1.06x to 1.65x its write amplification (3 runs per engine in each cell; the summary script calls RocksDB faster in all 4 cells, with no overlap between the engines' throughput ranges); PR 57 then cut fillseq write amplification to 2.50 and 2.29 in a partial slot (19 of 24 steps), but throughput did not improve (0.68x and 0.62x RocksDB's on fillseq) | [Write throughput](#write-throughput-against-rocksdb-dec-7-a-loss), [`results/fillbench/2026-12-07T1300Z/`](results/fillbench/2026-12-07T1300Z/) |
 | Point-read p99 | this engine's reads' own p99 14 to 22 us, RocksDB's 11 to 22 us (median of 3 runs on A, B, C, D and F); worst single run here 112 us, on A | [Status and limits](#status-and-limits), same file |
 | Snapshot isolation under fault injection (`jepsen --txn`: `kill -9`, pauses, partitions, disk stalls) | 0 SI violations in 50 h of load, summed over 304 short chunks run in parallel on GitHub's runners, all at one commit (`c468b48`, run 47528535976); not 50 continuous hours. A separate stale read in a crash-recovery test has one possible cause fixed, not shown to be its cause ([below](#cross-shard-transactions)) | [Cross-shard transactions](#cross-shard-transactions), [`results/evidence/campaigns/txn-50h/`](results/evidence/campaigns/txn-50h/) |
 | Raft learner campaign (leader isolated together with a learner) | every chunk linearizable, with check-quorum off: 10 h of load summed over 64 chunks (run 47623620255); its negative-control chunk, on a deliberately broken build, was caught | [Replicated key-value store](#replicated-key-value-store), [`results/evidence/campaigns/learner-10h/`](results/evidence/campaigns/learner-10h/) |
@@ -201,14 +201,19 @@ with the memory compressor above the harness's 4 GB gate and are flagged;
 in every cell each unflagged RocksDB run (4 of 12) is still faster than
 every run of this engine. On fillseq most of the extra writes were L0 to L1 compactions
 that merged files a trivial move could pass down unchanged. PR 57 adds
-that move: in a later slot, fillseq write amplification fell from 3.34
-to 2.50 at 100 B and from 3.00 to 2.29 at 1000 B, 3 runs each with no
-overlap. Throughput did not improve: at 1000 B it did not change beyond
-the noise, and at 100 B it was 1% lower (358k to 354k writes/s; the
-ranges just miss overlapping, and the later slot ran under more memory
-pressure), so the throughput loss stands
-(`results/fillbench/2026-12-07T1425Z/`, a slot stopped at its 45-minute
-cap after 19 of 24 steps). Runs in
+that move. In a later, partial slot (`results/fillbench/2026-12-07T1425Z/`:
+19 of 24 steps, stopped at its 45-minute cap; the 5 steps not run are
+fillseq 1000 B RocksDB rep 3 and rep 3 of both engines on both fillrandom
+cells), fillseq write amplification fell from 3.34 to 2.50 at 100 B and
+from 3.00 to 2.29 at 1000 B, 3 runs each, ranges not overlapping. The
+prediction of about 2.3 and 2.05 missed by about 0.2: with 8 writer
+threads some L0 files still overlap and are merged. Throughput did not
+improve, a negative result: this engine still writes at 0.68x (100 B) and
+0.62x (1000 B, 2 RocksDB runs) RocksDB's rate on fillseq. At 100 B it measured 358k to
+354k writes/s (1% lower, ranges not overlapping); 17 of 19 steps ran
+with the memory compressor over the 4 GB gate, so this slot can neither
+call that a regression nor rule one out, and it leaves too few unflagged
+runs to compare flagged against unflagged. The full slot's runs are in
 `results/fillbench/2026-12-07T1300Z/`. An earlier slot that day, cut short
 at 2 runs when the Mac lost AC power, agrees (0.63x to 0.71x,
 `results/fillbench/2026-12-07T0027Z/`).
