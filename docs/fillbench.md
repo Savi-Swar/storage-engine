@@ -113,6 +113,7 @@ Neither engine fsyncs, so both are durable across a process crash only.
 
   It also flags duplicate runs, slot records with no run, and a mix of
   commits.
+
 - **Unsteady runs:** a run whose step lost AC power, or whose thermal or
   performance warning state changed, is flagged and also left out of the
   medians, ranges and gap calls, so it is never a headline number. Each
@@ -156,12 +157,12 @@ code as merged in PR 51), M4 laptop on AC power, every step at a start load
 of 2.5 or less with no background work recorded. Medians, with the range
 over runs:
 
-| Workload, value | this engine writes/s | RocksDB writes/s | ratio | write amp (this / RocksDB) | space amp (this / RocksDB) | runs each |
-|---|---|---|---|---|---|---|
-| fillseq, 100 B (8M records) | 347k (343k to 351k) | 488k (468k to 507k) | 0.71x | 3.34 / 2.13 | 1.11 / 0.97 | 2 |
-| fillseq, 1000 B (1M) | 265k (257k to 273k) | 420k (398k to 441k) | 0.63x | 3.00 / 2.02 | 1.03 / 1.01 | 2 |
-| fillrandom, 100 B (8M) | 288k (285k to 290k) | 416k (400k to 432k) | 0.69x | 6.03 / 3.90 | 1.11 / 1.05 | 2 |
-| fillrandom, 1000 B (1M) | 222k | 316k | 0.70x | 4.17 / 3.94 | 1.03 / 1.02 | 1 |
+| Workload, value             | this engine writes/s | RocksDB writes/s    | ratio | write amp (this / RocksDB) | space amp (this / RocksDB) | runs each |
+| --------------------------- | -------------------- | ------------------- | ----- | -------------------------- | -------------------------- | --------- |
+| fillseq, 100 B (8M records) | 347k (343k to 351k)  | 488k (468k to 507k) | 0.71x | 3.34 / 2.13                | 1.11 / 0.97                | 2         |
+| fillseq, 1000 B (1M)        | 265k (257k to 273k)  | 420k (398k to 441k) | 0.63x | 3.00 / 2.02                | 1.03 / 1.01                | 2         |
+| fillrandom, 100 B (8M)      | 288k (285k to 290k)  | 416k (400k to 432k) | 0.69x | 6.03 / 3.90                | 1.11 / 1.05                | 2         |
+| fillrandom, 1000 B (1M)     | 222k                 | 316k                | 0.70x | 4.17 / 3.94                | 1.03 / 1.02                | 1         |
 
 This engine writes at 0.63x to 0.71x RocksDB's rate, and its write
 amplification is 1.06x to 1.57x RocksDB's. Where both engines have 2 runs,
@@ -192,6 +193,12 @@ flush, compaction; from each run's `engine_stats`):
   move) only from level 1 and below, so every L0 to L1 compaction merges,
   even when the L0 files overlap nothing; at 100 B, 16 trivial moves match
   the 16 files on L2, and 7 compactions wrote every byte once.
+  Since PR 57, an L0 compaction whose files overlap neither one another
+  nor any L1 file moves them down unchanged (`tests/trivial_move.rs`).
+  Prediction, written before any measurement: fillseq write amplification
+  falls from 3.34 to about 2.3 (100 B) and from 3.00 to about 2.05
+  (1000 B), and fillrandom barely changes (its L0 files overlap). Not
+  measured yet; the next slot on AC power reruns all four cells.
 - 100 B values: the WAL writes 1.21x the user bytes (RocksDB 1.05x) and
   flushed tables are 1.11x (RocksDB 0.97x on fillseq, 1.05x on
   fillrandom): per-record overhead.

@@ -120,6 +120,8 @@ pub struct Stats {
     pub compaction_write_bytes: AtomicU64,
     pub flushes: AtomicU64,
     pub compactions: AtomicU64,
+    /// Files moved down a level without a rewrite (one L0 compaction can
+    /// move several).
     pub trivial_moves: AtomicU64,
     pub stalls: AtomicU64,
     pub stall_micros: AtomicU64,
