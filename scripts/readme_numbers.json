@@ -12,7 +12,7 @@
    ]
   },
   {
-   "text": "within noise on A, B, D, E and F (median of 3 runs each; the two engines' ranges overlap); on C (read-only) RocksDB is 1.28x faster and the ranges do not overlap",
+   "text": "within noise on A, B, D, E and F (median of 3 runs each; the two engines' ranges overlap; on A RocksDB's median is 1.23x ahead and ours spread ±62%); on C (read-only) RocksDB is 1.28x faster and the ranges do not overlap",
    "checks": [
     {
      "value": "3",
@@ -21,11 +21,19 @@
     {
      "value": "1.28",
      "expr": "f(cellmed(jsonl('results/2026-12-03/ycsb.jsonl'), 'rocksdb', 'c', 'run.ops_per_sec') / cellmed(jsonl('results/2026-12-03/ycsb.jsonl'), 'lsm', 'c', 'run.ops_per_sec'), '.2f')"
+    },
+    {
+     "value": "1.23",
+     "expr": "f(cellmed(jsonl('results/2026-12-03/ycsb.jsonl'), 'rocksdb', 'a', 'run.ops_per_sec') / cellmed(jsonl('results/2026-12-03/ycsb.jsonl'), 'lsm', 'a', 'run.ops_per_sec'), '.2f')"
+    },
+    {
+     "value": "±62%",
+     "expr": "'±' + f(spread(cell(jsonl('results/2026-12-03/ycsb.jsonl'), 'lsm', 'a', 'run.ops_per_sec')) * 100, '.0f') + '%'"
     }
    ]
   },
   {
-   "text": "0 SI violations in 50 h of load, summed over 304 short chunks run in parallel on GitHub's runners, all at one commit (`c468b48`, run 47528535976); not 50 continuous hours",
+   "text": "0 SI violations in 50 h of load, summed over 304 short chunks run in parallel on GitHub's runners, all at one commit (`c468b48`, run 47528535976); not 50 continuous hours. A separate stale read in a crash-recovery test is still open ([below](#cross-shard-transactions))",
    "checks": [
     {
      "value": "0",
@@ -50,7 +58,7 @@
    ]
   },
   {
-   "text": "every chunk linearizable: 10 h of load summed over 64 chunks (run 47623620255); its negative-control chunk, on a deliberately broken build, was caught",
+   "text": "every chunk linearizable, with check-quorum off: 10 h of load summed over 64 chunks (run 47623620255); its negative-control chunk, on a deliberately broken build, was caught",
    "checks": [
     {
      "value": "10",

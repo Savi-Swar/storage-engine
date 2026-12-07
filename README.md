@@ -8,10 +8,10 @@ on the same machine with the same harness, and grown into a replicated
 
 | Result | Number | Source |
 |---|---|---|
-| YCSB A to F against RocksDB, same machine and harness | within noise on A, B, D, E and F (median of 3 runs each; the two engines' ranges overlap); on C (read-only) RocksDB is 1.28x faster and the ranges do not overlap | [Results](#results), [`results/2026-12-03/ycsb.jsonl`](results/2026-12-03/ycsb.jsonl) |
+| YCSB A to F against RocksDB, same machine and harness | within noise on A, B, D, E and F (median of 3 runs each; the two engines' ranges overlap; on A RocksDB's median is 1.23x ahead and ours spread ±62%); on C (read-only) RocksDB is 1.28x faster and the ranges do not overlap | [Results](#results), [`results/2026-12-03/ycsb.jsonl`](results/2026-12-03/ycsb.jsonl) |
 | Point-read p99 | this engine's reads' own p99 14 to 22 us, RocksDB's 11 to 22 us (median of 3 runs on A, B, C, D and F); worst single run here 112 us, on A | [Status and limits](#status-and-limits), same file |
-| Snapshot isolation under fault injection (`jepsen --txn`: `kill -9`, pauses, partitions, disk stalls) | 0 SI violations in 50 h of load, summed over 304 short chunks run in parallel on GitHub's runners, all at one commit (`c468b48`, run 47528535976); not 50 continuous hours | [Cross-shard transactions](#cross-shard-transactions), [`results/evidence/campaigns/txn-50h/`](results/evidence/campaigns/txn-50h/) |
-| Raft learner campaign (leader isolated together with a learner) | every chunk linearizable: 10 h of load summed over 64 chunks (run 47623620255); its negative-control chunk, on a deliberately broken build, was caught | [Replicated key-value store](#replicated-key-value-store), [`results/evidence/campaigns/learner-10h/`](results/evidence/campaigns/learner-10h/) |
+| Snapshot isolation under fault injection (`jepsen --txn`: `kill -9`, pauses, partitions, disk stalls) | 0 SI violations in 50 h of load, summed over 304 short chunks run in parallel on GitHub's runners, all at one commit (`c468b48`, run 47528535976); not 50 continuous hours. A separate stale read in a crash-recovery test is still open ([below](#cross-shard-transactions)) | [Cross-shard transactions](#cross-shard-transactions), [`results/evidence/campaigns/txn-50h/`](results/evidence/campaigns/txn-50h/) |
+| Raft learner campaign (leader isolated together with a learner) | every chunk linearizable, with check-quorum off: 10 h of load summed over 64 chunks (run 47623620255); its negative-control chunk, on a deliberately broken build, was caught | [Replicated key-value store](#replicated-key-value-store), [`results/evidence/campaigns/learner-10h/`](results/evidence/campaigns/learner-10h/) |
 | Deterministic simulator (`sim`) | 200 of 200 cluster seeds linearizable; reproduces the engine's lost wakeup of Dec 6 from a seed (caught in 10 of 200 seeds). CI found that bug first: the simulator reproduces it, it did not find it | [Deterministic simulation](#deterministic-simulation), [`results/sim/2026-12-06/`](results/sim/2026-12-06/) |
 
 Not every roadmap target is met: single-node write throughput, one tick
@@ -26,6 +26,7 @@ targets are not measured yet. The full table, misses included, is in
 cargo build --release
 cargo test                                                   # unit, integration, crash-recovery, simulation, cluster
 cargo run --release --bin ycsb -- --engine lsm --workload a  # one YCSB workload on this engine
+#   (full size by default, 1M records x 1000 B; add --records 100000 --ops 100000 for a quick look)
 cargo run --release --bin sim -- --seed 18                   # one deterministic-simulation seed
 cargo run --bin jepsen -- --duration 60                      # real rkv processes under faults, checked for linearizability
 ```
