@@ -37,8 +37,10 @@ Each cell runs for both workloads, both engines and 3 reps. The engine
 that goes first alternates from cell to cell and rep to rep.
 
 Every step waits for its gate: memory free 20% or more, the compressor at
-4 GB or less, no other process over 50% CPU, and the Mac on AC power with
-the battery at `MIN_BATTERY` (default 40%) or more. On AC power the Mac
+6 GB or less, no other process over 50% CPU, and the Mac on AC power with
+the battery at `MIN_BATTERY` (default 40%) or more. The compressor cap was
+4 GB until other projects' idle servers kept it at 4.2-5.3 GB with memory
+58% free (Dec 7); each sidecar records the value. On AC power the Mac
 runs at full speed whatever the charge. Each step's sidecar records the
 battery level, whether it was charging, and `pmset -g therm` (thermal,
 performance and CPU power warning levels) before and after.
