@@ -82,6 +82,10 @@ pub struct WorldConfig {
     pub preempt_per_million: u64,
     /// Each failpoint reached crashes its node with this probability.
     pub failpoint_crash_per_million: u64,
+    /// Each flush (`rt::io_fault("flush")`) fails with this probability.
+    pub io_fault_per_million: u64,
+    /// Each engine WAL write (`rt::io_fault("wal")`) fails with this probability.
+    pub wal_fault_per_million: u64,
 }
 
 impl WorldConfig {
@@ -97,6 +101,8 @@ impl WorldConfig {
             slice_cost_max: Duration::from_micros(20),
             preempt_per_million: 100_000,
             failpoint_crash_per_million: 0,
+            io_fault_per_million: 0,
+            wal_fault_per_million: 0,
         }
     }
 }
@@ -170,6 +176,10 @@ pub struct Stats {
     pub crashes: u64,
     pub failpoints: BTreeMap<String, u64>,
     pub failpoint_crashes: BTreeMap<String, u64>,
+    /// Injected I/O failures, by point.
+    pub io_faults: BTreeMap<String, u64>,
+    /// Nodes that stopped themselves (`rt::fail_stop`), by reason.
+    pub fail_stops: BTreeMap<String, u64>,
     pub restarts: u64,
     pub pauses: u64,
     pub partitions: u64,
@@ -195,6 +205,11 @@ struct State {
     digest: u64,
     stats: Stats,
     over: bool,
+    /// A failing I/O point keeps failing until this simulated time, by
+    /// (node, point): a full or broken disk does not heal at the next try.
+    io_down: BTreeMap<(u64, String), u64>,
+    /// Set by [`World::stop_io_faults`]: no more injected I/O errors.
+    io_quiet: bool,
 }
 
 impl State {
@@ -263,6 +278,8 @@ impl World {
             digest: 0xcbf2_9ce4_8422_2325,
             stats: Stats::default(),
             over: false,
+            io_down: BTreeMap::new(),
+            io_quiet: false,
         };
         Arc::new(World {
             cfg,
@@ -472,6 +489,14 @@ impl World {
         let mut st = self.lock();
         st.blocked.clear();
         st.mix(0x4ea1);
+    }
+
+    /// End I/O fault injection, and any outage in progress, for the rest of
+    /// the run (the final heal).
+    pub fn stop_io_faults(&self) {
+        let mut st = self.lock();
+        st.io_quiet = true;
+        st.io_down.clear();
     }
 
     pub fn unpause_all(&self) {
@@ -799,6 +824,50 @@ impl Hooks for SimHooks {
         let me = World::me();
         self.world.block(me, TState::Dead);
         unreachable!("a crashed node's thread ran again");
+    }
+
+    fn io_fault(&self, name: &str) -> bool {
+        let Some(k) = self.node else { return false };
+        let now = self.world.now_ns();
+        let mut st = self.world.lock();
+        if st.io_quiet {
+            return false;
+        }
+        let key = (k.0, name.to_string());
+        if st.io_down.get(&key).is_some_and(|&until| now < until) {
+            *st.stats.io_faults.entry(name.to_string()).or_default() += 1;
+            return true;
+        }
+        st.mix(0x10fa ^ hash_bytes(name.as_bytes()));
+        let rate = if name == "wal" {
+            self.world.cfg.wal_fault_per_million
+        } else {
+            self.world.cfg.io_fault_per_million
+        };
+        if !st.fault.chance(rate) {
+            return false;
+        }
+        // A failed flush means the disk is down for 0.1 to 2 simulated
+        // seconds; a failed WAL write is one transient error.
+        if name != "wal" {
+            let for_ns = 100_000_000 + st.fault.next_u64() % 1_900_000_000;
+            st.io_down.insert(key, now + for_ns);
+        }
+        *st.stats.io_faults.entry(name.to_string()).or_default() += 1;
+        true
+    }
+
+    fn fail_stop(&self, why: &str) {
+        let Some(k) = self.node else { return };
+        let mut st = self.world.lock();
+        // The reason without its numbers, so the counts group.
+        let what: String = why.chars().filter(|c| !c.is_ascii_digit()).collect();
+        *st.stats.fail_stops.entry(what).or_default() += 1;
+        World::crash_locked(&mut st, k.0);
+        drop(st);
+        let me = World::me();
+        self.world.block(me, TState::Dead);
+        unreachable!("a stopped node's thread ran again");
     }
 
     fn spawn(&self, name: String, f: Box<dyn FnOnce() + Send>) -> io::Result<JoinHandle<()>> {

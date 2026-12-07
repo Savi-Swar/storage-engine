@@ -925,6 +925,12 @@ impl DbInner {
             ));
         }
         let flat = batch.iter().flat_map(|p| p.ops.iter());
+        if rt::io_fault("wal") {
+            // Nothing reached the log or the memtable: the group fails whole.
+            return Err(Error::Io(std::io::Error::other(
+                "injected WAL write failure",
+            )));
+        }
         w.wal.append_batch(
             flat.clone()
                 .enumerate()
@@ -1242,6 +1248,11 @@ impl DbInner {
     }
 
     fn flush_memtable(&self, imm: &Arc<MemTable>) -> Result<()> {
+        // A simulation can fail the flush here, as a full or failing disk
+        // would: the error stops later writes (`check_bg_error`).
+        if rt::io_fault("flush") {
+            return Err(Error::Io(std::io::Error::other("injected flush failure")));
+        }
         let number = self.versions.new_file_number();
         let meta = write_memtable(&self.dir, &self.opts, number, imm)?;
         self.stats.flush_bytes.fetch_add(meta.size, AO::Relaxed);

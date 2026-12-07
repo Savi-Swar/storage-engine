@@ -45,6 +45,15 @@ pub trait Hooks: Send + Sync {
     /// Execution reached the named failpoint. A simulation may crash the
     /// node here, by never returning.
     fn failpoint(&self, name: &str);
+    /// Whether the I/O at the named point fails this time. Only a
+    /// simulation injects failures.
+    fn io_fault(&self, _name: &str) -> bool {
+        false
+    }
+    /// This node stops: its state can no longer be trusted. A simulation
+    /// crashes the node here, by never returning; if it returns, the
+    /// caller panics.
+    fn fail_stop(&self, _why: &str) {}
     /// Start a thread that runs `f` under the simulation's scheduler.
     fn spawn(&self, name: String, f: Box<dyn FnOnce() + Send>) -> io::Result<JoinHandle<()>>;
     /// Wait for a thread started by [`Hooks::spawn`] to finish.
@@ -198,6 +207,24 @@ pub fn failpoint(name: &str) {
     if let Some(h) = hooks() {
         h.failpoint(name);
     }
+}
+
+/// Whether the I/O at the named point should fail now. Always false
+/// outside a simulation.
+pub fn io_fault(name: &str) -> bool {
+    hooks().is_some_and(|h| h.io_fault(name))
+}
+
+/// Stop this node because its state can no longer be trusted. Outside a
+/// simulation this panics with `why`, ending the replica's server thread
+/// (what the server's stop-on-failure tests check), so it serves nothing
+/// more. Under a simulation, the node crashes instead (and restarts from its
+/// storage like any crashed node).
+pub fn fail_stop(why: &str) -> ! {
+    if let Some(h) = hooks() {
+        h.fail_stop(why);
+    }
+    panic!("{why}")
 }
 
 /// Start a named thread. Under a simulation the thread inherits this

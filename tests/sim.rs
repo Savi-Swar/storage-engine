@@ -261,6 +261,31 @@ fn fifty_cluster_seeds_pass_with_faults() {
         .sum();
     assert!(crashes >= 50, "{crashes} crashes");
     assert!(at_failpoints >= 5, "{at_failpoints} failpoint crashes");
+    // Engine I/O failed at both points, and replicas stopped themselves
+    // rather than serve state that missed a write.
+    let count = |field: &str, key: Option<&str>| -> u64 {
+        rows.iter()
+            .flat_map(|r| {
+                r["world"][field]
+                    .as_object()
+                    .unwrap()
+                    .iter()
+                    .filter(|(k, _)| key.is_none_or(|want| k.as_str() == want))
+                    .map(|(_, v)| v.as_u64().unwrap())
+                    .collect::<Vec<_>>()
+            })
+            .sum()
+    };
+    let (wal, flush) = (
+        count("io_faults", Some("wal")),
+        count("io_faults", Some("flush")),
+    );
+    let stops = count("fail_stops", None);
+    assert!(
+        wal >= 20 && flush >= 20,
+        "{wal} WAL and {flush} flush faults"
+    );
+    assert!(stops >= 20, "{stops} fail-stops");
 }
 
 #[test]

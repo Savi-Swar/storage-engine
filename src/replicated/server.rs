@@ -1748,17 +1748,17 @@ impl Server {
             // log or engine did not follow would serve state older than
             // the index it reports, so a failure here stops it.
             if let Err(e) = self.storage.apply_snapshot(snap.clone()) {
-                panic!(
+                super::rt::fail_stop(&format!(
                     "rkv-{} shard {}: recording the snapshot at {} failed: {e:?}",
                     self.id, self.shard, snap.meta.index
-                );
+                ));
             }
             failpoint("install-after-log");
             if let Err(e) = self.restore_engine(snap.meta.index, &snap.data) {
-                panic!(
+                super::rt::fail_stop(&format!(
                     "rkv-{} shard {}: installing the snapshot at {} failed: {e}",
                     self.id, self.shard, snap.meta.index
-                );
+                ));
             }
             self.status
                 .snapshots_installed
@@ -1842,10 +1842,10 @@ impl Server {
             let first = rd.committed_entries[0].index;
             let marker = match self.engine_marker() {
                 Ok(m) => m,
-                Err(e) => panic!(
+                Err(e) => super::rt::fail_stop(&format!(
                     "rkv-{} shard {}: engine marker unreadable before applying {first}: {e}",
                     self.id, self.shard
-                ),
+                )),
             };
             if marker.saturating_add(1) < first {
                 panic!(
@@ -1953,6 +1953,17 @@ impl Server {
                                         Op::SessionMax { .. } => "session",
                                         Op::Txn(_) => "txn",
                                     };
+                                    // The other replicas applied this entry: an
+                                    // engine that failed it (a failed flush stops
+                                    // all later writes) no longer matches the log,
+                                    // and acknowledging the write would lie.
+                                    if engine_failed(&err) && !crate::broken("apply-ignores-errors")
+                                    {
+                                        super::rt::fail_stop(&format!(
+                                            "rkv-{} shard {}: apply {what} at {}: {err}; stopping, the engine no longer matches the log",
+                                            self.id, self.shard, e.index
+                                        ));
+                                    }
                                     eprintln!(
                                         "rkv-{} shard {}: apply {what}: {err}",
                                         self.id, self.shard
@@ -1965,6 +1976,13 @@ impl Server {
                             // marker without a session row to skip it.
                             if let Some(s) = cmd.session {
                                 if let Err(err) = self.record_session(s.id, s.seq, e.index) {
+                                    if engine_failed(&err) && !crate::broken("apply-ignores-errors")
+                                    {
+                                        super::rt::fail_stop(&format!(
+                                            "rkv-{} shard {}: session row at {}: {err}; stopping, the engine no longer matches the log",
+                                            self.id, self.shard, e.index
+                                        ));
+                                    }
                                     eprintln!("rkv-{}: session: {err}", self.id);
                                 }
                             }
@@ -2024,10 +2042,10 @@ impl Server {
             // The marker must cover what `applied` claims: without it a
             // restart would start past entries the engine never recorded.
             if let Err(err) = self.db().put(META_APPLIED, &last.to_le_bytes()) {
-                panic!(
+                super::rt::fail_stop(&format!(
                     "rkv-{} shard {}: cannot record the applied marker at {last}: {err}",
                     self.id, self.shard
-                );
+                ));
             }
             tr!(
                 self,
@@ -2548,6 +2566,13 @@ use crate::broken;
 
 /// Crash-test hook: `RKV_FAILPOINT=<name>` aborts the process (no unwinding,
 /// no destructors, like `kill -9`) when execution reaches `name`.
+/// An apply error that only this replica's engine can have: the entry is
+/// valid (the others applied it), so the engine fell behind the log. A
+/// rejection that every replica makes the same way is not one.
+fn engine_failed(e: &crate::Error) -> bool {
+    !matches!(e, crate::Error::InvalidArgument(_) | crate::Error::Conflict)
+}
+
 fn failpoint(name: &str) {
     super::rt::failpoint(name);
     static WANT: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
@@ -2657,6 +2682,23 @@ fn session_to_evict(rows: &[(u64, u64, u64)], max: usize) -> Option<u64> {
 #[cfg(test)]
 mod session_tests {
     use super::*;
+
+    /// A rejection every replica makes alike (a bad key, a write conflict)
+    /// keeps the replica in step with the log; an I/O or corruption error is
+    /// this replica's alone and stops it.
+    #[test]
+    fn only_a_replica_local_error_counts_as_an_engine_failure() {
+        assert!(!engine_failed(&crate::Error::InvalidArgument(
+            "empty key".into()
+        )));
+        assert!(!engine_failed(&crate::Error::Conflict));
+        assert!(engine_failed(&crate::Error::Io(std::io::Error::other(
+            "disk"
+        ))));
+        assert!(engine_failed(&crate::Error::Corruption(
+            "background error".into()
+        )));
+    }
 
     /// 2026-01-01T00:00:00.123456789Z in nanoseconds since the epoch.
     const WALL_NS: u64 = 1_767_225_600_123_456_789;

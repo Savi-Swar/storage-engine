@@ -28,6 +28,10 @@ pub struct ClusterConfig {
     pub snapshot_threshold: u64,
     pub memtable_size: usize,
     pub failpoint_crash_per_million: u64,
+    /// Each engine flush fails with this probability (`rt::io_fault`).
+    pub io_fault_per_million: u64,
+    /// Each engine WAL write fails once with this probability.
+    pub wal_fault_per_million: u64,
     pub drop_per_million: u64,
     pub dup_per_million: u64,
 }
@@ -44,6 +48,8 @@ impl Default for ClusterConfig {
             snapshot_threshold: 64,
             memtable_size: 16 << 10,
             failpoint_crash_per_million: 50_000,
+            io_fault_per_million: 20_000,
+            wal_fault_per_million: 2_000,
             drop_per_million: 5_000,
             dup_per_million: 5_000,
         }
@@ -111,6 +117,13 @@ fn boot(world: &Arc<World>, dir: &Path, id: u64, cfg: &ClusterConfig) -> mpsc::R
                 let _ = rt::recv(&never);
                 drop(_never_tx);
                 drop(node);
+            }
+            // An injected I/O error stops the start the way it stops a real
+            // process: the node stays down until the nemesis restarts it.
+            // Any other start error fails the run.
+            Err(e) if e.to_string().contains("injected") => {
+                drop(tx);
+                rt::fail_stop(&format!("node {id} failed to start: {e}"));
             }
             Err(e) => {
                 let _ = tx.send(format!("node {id} failed to start: {e}"));
@@ -217,6 +230,8 @@ fn client_loop(sh: Shared, me: u64, mut rng: Rng) {
 pub fn run(seed: u64, cfg: &ClusterConfig, dir: &Path) -> Outcome {
     let mut wc = WorldConfig::new(seed);
     wc.failpoint_crash_per_million = cfg.failpoint_crash_per_million;
+    wc.io_fault_per_million = cfg.io_fault_per_million;
+    wc.wal_fault_per_million = cfg.wal_fault_per_million;
     wc.net.drop_per_million = cfg.drop_per_million;
     wc.net.dup_per_million = cfg.dup_per_million;
     let world = World::new(wc);
@@ -361,6 +376,7 @@ fn drive(world: &Arc<World>, cfg: &ClusterConfig, dir: &Path) -> Driven {
     }
     // Heal everything and bring every node back.
     world.heal();
+    world.stop_io_faults();
     world.unpause_all();
     for &n in &ids {
         if !world.is_alive(n) {

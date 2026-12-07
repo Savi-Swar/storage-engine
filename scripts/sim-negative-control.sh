@@ -1,8 +1,11 @@
 #!/bin/bash
-# The simulation must keep finding two bugs this project has had, brought
+# The simulation must keep finding three bugs this project has had, brought
 # back by the negative-controls feature:
 #   install-cut-short  PR 19's snapshot install cut short by a crash
 #                      (cluster scenario);
+#   apply-ignores-errors  a replica printing an engine write error during apply
+#                      and going on, so it serves reads that miss the write
+#                      (cluster scenario, with injected WAL write failures);
 #   lost-wakeup        the engine notifying flush waiters without the lock
 #                      they check under, which hung a macOS CI run on Dec 6
 #                      (engine scenario; docs/flakes.md).
@@ -14,7 +17,7 @@ bin=$1
 seeds=${2:-1..201}
 jobs=${3:-4}
 status=0
-for control in "install-cut-short cluster" "lost-wakeup engine"; do
+for control in "install-cut-short cluster" "apply-ignores-errors cluster" "lost-wakeup engine"; do
     set -- $control
     out=$(RKV_BREAK=$1 "$bin" --scenario "$2" --seeds "$seeds" --jobs "$jobs")
     rc=$?
