@@ -123,3 +123,47 @@ fn disjoint_l0_files_that_overlap_l1_are_merged() {
         check(&db, f * 100 + 20..f * 100 + 100, "a");
     }
 }
+
+#[test]
+fn l0_files_that_share_a_boundary_key_are_merged() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = Db::open(dir.path(), opts()).unwrap();
+    // The first file ends at key 100 and the second starts there: the same
+    // key written in two flushes. Moving both would put two versions of
+    // that key in two L1 files.
+    l0_file(&db, 0..101, "a");
+    l0_file(&db, 100..200, "b");
+    l0_file(&db, 200..300, "a");
+    l0_file(&db, 300..400, "a");
+    db.compact_all().unwrap();
+    let s = db.stats();
+    assert_eq!(s.trivial_moves, 0, "{s:?}");
+    assert!(s.compaction_write_bytes > 0, "{s:?}");
+    db.check_level_invariants().unwrap();
+    check(&db, 0..100, "a");
+    check(&db, 100..200, "b");
+    check(&db, 200..400, "a");
+}
+
+#[test]
+fn l0_files_holding_the_other_shards_keys_after_a_split_are_rewritten() {
+    let dir = tempfile::tempdir().unwrap();
+    let right = tempfile::tempdir().unwrap();
+    let db = Db::open(dir.path(), opts()).unwrap();
+    for f in 0..4 {
+        l0_file(&db, f * 100..f * 100 + 100, "a");
+    }
+    // This side keeps [start, key000250): the third file straddles the
+    // split and the fourth holds only the other side's keys. Moving them
+    // would keep those keys in this side's files for good.
+    db.split(&key(250), right.path()).unwrap();
+    db.compact_all().unwrap();
+    let s = db.stats();
+    assert_eq!(s.trivial_moves, 0, "{s:?}");
+    assert!(s.compaction_write_bytes > 0, "{s:?}");
+    assert_eq!(s.levels[0].0, 0, "levels {:?}", s.levels);
+    db.check_level_invariants().unwrap();
+    check(&db, 0..250, "a");
+    let other = Db::open(right.path(), opts()).unwrap();
+    check(&other, 250..400, "a");
+}
