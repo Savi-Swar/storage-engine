@@ -4,6 +4,11 @@
 //! engine's condition variables that CI found first, as a macOS hang on
 //! Dec 6 (`docs/flakes.md`): with the `lost-wakeup` negative control some
 //! seeds must end in a deadlock, and without it every seed must finish.
+//! The writers' puts meet in group commit, so the same holds for the
+//! `group-commit-lost-wakeup` control (a leader broadcasting to parked
+//! writers without the lock they check under). Every put's value is
+//! distinct, and after the writers finish each key must read back as the
+//! last value its writer was told was written.
 
 use super::world::{Stats, World, WorldConfig};
 use crate::rt;
@@ -14,21 +19,44 @@ use std::sync::{mpsc, Arc};
 
 #[derive(Clone, Debug)]
 pub struct EngineConfig {
+    /// The outcome's `scenario`.
+    pub name: &'static str,
     pub writers: u64,
     /// Puts per writer.
     pub puts: u64,
     /// Chance, per million, that a put is followed by `flush()`.
     pub flush_per_million: u64,
     pub memtable_size: usize,
+    /// After every put, the writers wait for each other at a barrier, so
+    /// they enter group commit together, and a writer left parked by a lost
+    /// wakeup stops them all: a deadlock, not a stall that a later group's
+    /// broadcast happens to end.
+    pub lockstep: bool,
+}
+
+impl EngineConfig {
+    /// The `group-commit` scenario: writers in lockstep, no `flush()` calls.
+    pub fn group_commit() -> Self {
+        EngineConfig {
+            name: "group-commit",
+            writers: 4,
+            puts: 40,
+            flush_per_million: 0,
+            memtable_size: 1 << 10,
+            lockstep: true,
+        }
+    }
 }
 
 impl Default for EngineConfig {
     fn default() -> Self {
         EngineConfig {
+            name: "engine",
             writers: 3,
             puts: 60,
             flush_per_million: 250_000,
             memtable_size: 1 << 10,
+            lockstep: false,
         }
     }
 }
@@ -58,6 +86,7 @@ pub fn run(seed: u64, cfg: &EngineConfig, dir: &Path) -> EngineOutcome {
     wc.failpoint_crash_per_million = 0;
     let world = World::new(wc);
     let w = world.clone();
+    let name = cfg.name;
     let cfg = cfg.clone();
     let dir: PathBuf = dir.to_path_buf();
     let counts = Arc::new(Counts::default());
@@ -71,7 +100,7 @@ pub fn run(seed: u64, cfg: &EngineConfig, dir: &Path) -> EngineOutcome {
     }
     EngineOutcome {
         seed,
-        scenario: "engine",
+        scenario: name,
         ok: failure.is_none(),
         failure,
         digest: format!("{:016x}", world.digest()),
@@ -80,6 +109,13 @@ pub fn run(seed: u64, cfg: &EngineConfig, dir: &Path) -> EngineOutcome {
         flushes: counts.flushes.load(Ordering::SeqCst),
         world: world.stats(),
     }
+}
+
+/// 64 bytes naming the writer and the put.
+fn value(writer: usize, n: u64) -> Vec<u8> {
+    let mut v = format!("w{writer:03}-n{n:010}").into_bytes();
+    v.resize(64, b'v');
+    v
 }
 
 fn drive(
@@ -99,6 +135,8 @@ fn drive(
     let cfg = cfg.clone();
     let w = world.clone();
     let rngs: Vec<_> = (0..cfg.writers).map(|_| rng.fork()).collect();
+    // (arrived, generation) for the lockstep barrier.
+    let barrier = Arc::new((parking_lot::Mutex::new((0u64, 0u64)), rt::Cv::new()));
     rt::with_hooks(world.hooks(Some(k)), move || {
         rt::spawn("engine".into(), move || {
             let r = (|| {
@@ -106,11 +144,26 @@ fn drive(
                 let mut writers = Vec::new();
                 for (i, mut rng) in rngs.into_iter().enumerate() {
                     let (db, cfg, counts, w) = (db.clone(), cfg.clone(), counts.clone(), w.clone());
+                    let barrier = barrier.clone();
                     let h = rt::spawn(format!("writer-{i}"), move || {
                         for n in 0..cfg.puts {
                             let key = format!("w{i}-k{}", n % 16);
-                            db.put(key.as_bytes(), &[b'v'; 64]).expect("put");
+                            db.put(key.as_bytes(), &value(i, n)).expect("put");
                             counts.puts.fetch_add(1, Ordering::SeqCst);
+                            if cfg.lockstep {
+                                let (m, cv) = &*barrier;
+                                let mut g = rt::lock(m);
+                                let gen = g.1;
+                                g.0 += 1;
+                                if g.0 == cfg.writers {
+                                    *g = (0, gen + 1);
+                                    cv.notify_all();
+                                } else {
+                                    while g.1 == gen {
+                                        cv.wait(&mut g);
+                                    }
+                                }
+                            }
                             if rng.chance(cfg.flush_per_million) {
                                 db.flush().expect("flush");
                                 counts.flushes.fetch_add(1, Ordering::SeqCst);
@@ -125,6 +178,21 @@ fn drive(
                     rt::join(h).map_err(|_| "a writer panicked or the run stopped".to_string())?;
                 }
                 db.flush().map_err(|e| e.to_string())?;
+                // Every acknowledged put is there: each key holds the last
+                // value its writer wrote to it.
+                for i in 0..cfg.writers as usize {
+                    for k in 0..16u64.min(cfg.puts) {
+                        let last = (0..cfg.puts).rev().find(|n| n % 16 == k).unwrap();
+                        let key = format!("w{i}-k{k}");
+                        let got = db.get(key.as_bytes()).map_err(|e| e.to_string())?;
+                        if got.as_deref() != Some(&value(i, last)[..]) {
+                            return Err(format!(
+                                "lost write: {key} reads {:?}, want put {last}",
+                                got.map(|v| String::from_utf8_lossy(&v[..16]).into_owned())
+                            ));
+                        }
+                    }
+                }
                 Ok(())
             })();
             let _ = tx.send(r);

@@ -17,7 +17,7 @@ use serde::Serialize;
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering as AO};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering as AO};
 use std::sync::Arc;
 use std::thread::JoinHandle;
 use std::time::Duration;
@@ -189,14 +189,51 @@ struct Writer {
 }
 
 /// One queued write. Writers that arrive while another group is being
-/// committed park here; the group leader writes all of them with one WAL
-/// `write(2)` (group commit) and wakes them with the result.
+/// committed wait here; the group leader writes all of them with one WAL
+/// `write(2)` (group commit), stores each one's result, sets `done`, and
+/// wakes every parked writer with one broadcast on `DbInner::commit_cv`.
 struct Pending {
     /// `(kind, key, value)`; a batch gets consecutive sequence numbers and
     /// becomes visible to readers all at once.
     ops: Vec<(Kind, Vec<u8>, Vec<u8>)>,
-    done: Mutex<Option<Result<()>>>,
-    cv: Cv,
+    /// Filled by the leader before it sets `done`.
+    result: Mutex<Option<Result<()>>>,
+    /// Set (SeqCst) once `result` is filled; a waiter reads `result` only
+    /// after seeing it.
+    done: AtomicBool,
+}
+
+/// How long a waiting writer polls before it parks in the OS: a busy spin
+/// of `SPIN_ITERS` checks, then `thread::yield_now` for up to `YIELD_FOR`.
+/// A group commits in about 10 us at 8 writers (docs/fillbench.md), so most
+/// waits end inside this window; parking and waking through the OS cost
+/// about as much as the commit itself. Like RocksDB's `AwaitState`.
+const SPIN_ITERS: u32 = 200;
+const YIELD_FOR: Duration = Duration::from_micros(100);
+
+/// Poll `ready` for the spin-then-yield window. Returns its last answer.
+/// Never polls under a simulation, where a thread that does not reach a
+/// seam would keep the scheduler's baton forever.
+fn spin_until(ready: impl Fn() -> bool) -> bool {
+    if rt::simulated() {
+        return ready();
+    }
+    for _ in 0..SPIN_ITERS {
+        if ready() {
+            return true;
+        }
+        std::hint::spin_loop();
+    }
+    // rt-ok: real time on purpose; a simulation returned above.
+    let t = std::time::Instant::now();
+    // rt-ok: as above.
+    while t.elapsed() < YIELD_FOR {
+        if ready() {
+            return true;
+        }
+        std::thread::yield_now();
+    }
+    ready()
 }
 
 fn clone_result(r: &Result<()>) -> Result<()> {
@@ -225,6 +262,11 @@ pub(crate) struct DbInner {
     writer: Mutex<Writer>,
     /// Writers waiting to be committed by the next group leader.
     queue: Mutex<Vec<Arc<Pending>>>,
+    /// Writers that stopped spinning park on `commit_cv` under this mutex;
+    /// `parked` counts them so a leader with nobody parked skips the lock.
+    commit_mu: Mutex<()>,
+    commit_cv: Cv,
+    parked: AtomicUsize,
     mem: RwLock<MemState>,
     pub(crate) versions: VersionSet,
     pub(crate) opener: Arc<TableOpener>,
@@ -371,6 +413,9 @@ impl Db {
             _lock: lock,
             writer: Mutex::new(Writer { wal, last_seq }),
             queue: Mutex::new(Vec::new()),
+            commit_mu: Mutex::new(()),
+            commit_cv: Cv::new(),
+            parked: AtomicUsize::new(0),
             mem: RwLock::new(MemState {
                 active: Arc::new(MemTable::new(new_log)),
                 imm: Vec::new(),
@@ -884,8 +929,8 @@ impl DbInner {
         }
         let me = Arc::new(Pending {
             ops,
-            done: Mutex::new(None),
-            cv: Cv::new(),
+            result: Mutex::new(None),
+            done: AtomicBool::new(false),
         });
         let leader = {
             let mut q = self.queue.lock();
@@ -894,23 +939,42 @@ impl DbInner {
         };
         if !leader {
             // Someone ahead of us will commit this write; wait for the result.
-            let mut d = rt::lock(&me.done);
-            while d.is_none() {
-                me.cv.wait(&mut d);
+            if !spin_until(|| me.done.load(AO::SeqCst)) {
+                let mut g = rt::lock(&self.commit_mu);
+                self.parked.fetch_add(1, AO::SeqCst);
+                // Checked after counting ourselves in: either the leader sees
+                // `parked` > 0 and broadcasts under `commit_mu` (which we hold
+                // until the wait registers), or we see `done` here.
+                while !me.done.load(AO::SeqCst) {
+                    self.commit_cv.wait(&mut g);
+                }
+                self.parked.fetch_sub(1, AO::SeqCst);
             }
-            return d.take().unwrap();
+            return me.result.lock().take().expect("result set before done");
         }
         // Leader: wait for the previous group to finish, then take everyone
-        // who queued up meanwhile and commit them together.
+        // who queued up meanwhile and commit them together. The previous
+        // leader holds the writer lock for one commit; poll for it first so
+        // the hand-off does not go through an OS wake-up.
+        spin_until(|| !self.writer.is_locked());
         let mut w = rt::lock(&self.writer);
         let batch: Vec<Arc<Pending>> = std::mem::take(&mut *self.queue.lock());
         let result = self.write_group(&mut w, &batch);
         drop(w);
         for p in &batch {
             if !Arc::ptr_eq(p, &me) {
-                *rt::lock(&p.done) = Some(clone_result(&result));
-                p.cv.notify_one();
+                *p.result.lock() = Some(clone_result(&result));
+                p.done.store(true, AO::SeqCst);
             }
+        }
+        // One broadcast wakes every parked writer of this group (and any of
+        // later groups, which re-check their own `done` and park again).
+        if self.parked.load(AO::SeqCst) > 0 {
+            // The `group-commit-lost-wakeup` negative control broadcasts
+            // without the lock its waiters check under.
+            let _g =
+                (!crate::broken("group-commit-lost-wakeup")).then(|| rt::lock(&self.commit_mu));
+            self.commit_cv.notify_all();
         }
         result
     }
