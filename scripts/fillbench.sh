@@ -3,7 +3,7 @@
 # fillrandom, 100 B and 1000 B values, about 1 GB of user data per run,
 # 8 writer threads, REPS runs of each, the two engines in alternating order.
 # Each run is one timed step under the bench protocol (~/Projects/BENCH-PROTOCOL.md):
-#   gate      memory_pressure free >= 20%, compressor <= 6 GB, no foreign
+#   gate      memory_pressure free >= 20%, compressor <= 4 GB, no foreign
 #             process over 50% CPU, on AC power with the battery >= MIN_BATTERY
 #             (default 40: on AC the Mac runs at full speed whatever the charge);
 #             gives up after 30 min and releases the lock;
@@ -71,7 +71,7 @@ gate() {
     # Only the Claude app and CLI are exempt; a build or bench run from a
     # Claude session's scratch directory counts as busy.
     busy=$(ps -Ao pid,pcpu,comm -r | awk 'NR>1 && $2>50 && $0 !~ /\/Claude\.app\/|\/claude$/ {sub(/^ *[0-9]+ +[0-9.]+ +/, ""); print}' | head -3)
-    if ! others_lock && [ "${f:-0}" -ge 20 ] && [ "${c:-0}" -le 6144 ] && on_ac && [ "${b:-0}" -ge "$MIN_BATTERY" ] && [ -z "$busy" ]; then return 0; fi
+    if ! others_lock && [ "${f:-0}" -ge 20 ] && [ "${c:-0}" -le 4096 ] && on_ac && [ "${b:-0}" -ge "$MIN_BATTERY" ] && [ -z "$busy" ]; then return 0; fi
     echo "gate not met: free ${f}%, compressor ${c} MB, battery ${b}% $(on_ac && echo AC || echo 'not on AC'); busy: ${busy:-none}; lock: $(cat "$LOCK" 2>/dev/null || echo none)"
     if [ $((SECONDS - t0)) -ge 1800 ]; then return 1; fi
     release; sleep 30

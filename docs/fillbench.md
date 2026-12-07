@@ -37,10 +37,12 @@ Each cell runs for both workloads, both engines and 3 reps. The engine
 that goes first alternates from cell to cell and rep to rep.
 
 Every step waits for its gate: memory free 20% or more, the compressor at
-6 GB or less, no other process over 50% CPU, and the Mac on AC power with
+4 GB or less, no other process over 50% CPU, and the Mac on AC power with
 the battery at `MIN_BATTERY` (default 40%) or more. The compressor cap was
-4 GB until other projects' idle servers kept it at 4.2-5.3 GB with memory
-58% free (Dec 7); each sidecar records the value. On AC power the Mac
+raised to 6 GB for one slot on Dec 7, when other projects' idle servers held
+it above 4 GB; that slot ran with the compressor at 4.3 to 6.1 GB and swap
+near 3.6 GB, and RocksDB ran up to 2x slower in it than in the slot before
+(below). The cap is back at 4 GB. On AC power the Mac
 runs at full speed whatever the charge. Each step's sidecar records the
 battery level, whether it was charging, and `pmset -g therm` (thermal,
 performance and CPU power warning levels) before and after.
@@ -101,6 +103,49 @@ Neither engine fsyncs, so both are durable across a process crash only.
   performance warning state changed, is flagged and also left out of the
   medians, ranges and gap calls, so it is never a headline number. Each
   engine's `excluded` counts them.
+
+## Results (Dec 7): a loss on every cell
+
+Slot `results/fillbench/2026-12-07T0027Z/` (harness `f0a8396`, the engine
+code as merged in PR 51), M4 laptop on AC power, every step at a start load
+of 2.5 or less with no background work recorded. Medians, with the range
+over runs:
+
+| Workload, value | this engine writes/s | RocksDB writes/s | ratio | write amp (this / RocksDB) | space amp (this / RocksDB) | runs each |
+|---|---|---|---|---|---|---|
+| fillseq, 100 B (8M records) | 347k (343k to 351k) | 488k (468k to 507k) | 0.71x | 3.34 / 2.13 | 1.11 / 0.97 | 2 |
+| fillseq, 1000 B (1M) | 265k (257k to 273k) | 420k (398k to 441k) | 0.63x | 3.00 / 2.02 | 1.03 / 1.01 | 2 |
+| fillrandom, 100 B (8M) | 288k (285k to 290k) | 416k (400k to 432k) | 0.69x | 6.03 / 3.90 | 1.11 / 1.05 | 2 |
+| fillrandom, 1000 B (1M) | 222k | 316k | 0.70x | 4.17 / 3.94 | 1.03 / 1.02 | 1 |
+
+This engine writes at 0.63x to 0.71x RocksDB's rate, and its write
+amplification is 1.06x to 1.57x RocksDB's. Where both engines have 2 runs,
+the throughput ranges do not overlap. The slot was cut short: the Mac went
+off AC power during the 16th step and the gate gave up 30 minutes later, so
+each cell has 2 runs, not 3, and fillrandom at 1000 B has 1 (its second
+RocksDB run lost AC power during the step and is flagged and left out).
+With 2 runs the summary script does not call a gap, so "no overlap" here is
+a reading of the ranges, not the script's verdict.
+
+A second slot (`results/fillbench/2026-12-07T0336Z/`, harness `c8eae81`)
+ran 6 steps with the compressor cap raised to 6 GB, at 4.3 to 6.1 GB
+compressed and 3.6 GB of swap. RocksDB ran slower there (fillseq 1000 B:
+195k against 398k to 441k above) while this engine's numbers stayed close
+to the first slot's. It is committed as recorded and not used above.
+
+Where the extra writes come from, in bytes written per user byte (WAL,
+flush, compaction; from each run's `engine_stats`):
+
+- fillseq: compaction rewrites 1.02x (100 B) and 0.95x (1000 B) of the
+  data here, against 0.00x to 0.22x (100 B) and 0.00x (1000 B) for RocksDB. `src/compaction.rs` moves a file
+  down without rewriting it (a trivial move) only from level 1 and below;
+  every L0 to L1 compaction merges, even when the L0 files overlap nothing.
+- 100 B values: the WAL writes 1.21x the user bytes (RocksDB 1.05x) and
+  flushed tables are 1.11x (RocksDB 0.97x): per-record overhead.
+- fillrandom, 100 B: compaction writes 3.71x the user bytes against
+  RocksDB's 1.81x. Not explained yet.
+
+Neither engine stalled writes in any run (stall time 0).
 
 ## Limits
 
