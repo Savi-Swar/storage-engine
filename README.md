@@ -188,6 +188,19 @@ before each run. Both are kept as samples of a noisy machine.
   records at 1000 B and 100 B values, `records / group_commits`) is in,
   client write batches are not.
 
+### Write throughput against RocksDB (Dec 7): a loss
+
+`fillseq` and `fillrandom` against RocksDB (8 client threads; 100 B and
+1000 B values; `scripts/fillbench.sh`, method and per-cell table in
+[docs/fillbench.md](docs/fillbench.md)): this engine writes at 0.63x to
+0.71x RocksDB's rate, with 1.06x to 1.57x its write amplification. The slot
+was cut short when the Mac went off AC power, so each engine has 2 runs per
+cell and 1 on fillrandom at 1000 B; where both have 2, the throughput
+ranges do not overlap (a reading of the ranges: the summary script calls no
+gap below 3 runs). On fillseq most of the extra writes are L0 to L1
+compactions that merge files a trivial move could pass down unchanged. Runs
+in `results/fillbench/2026-12-07T0027Z/`.
+
 ## Benchmark slot of Dec 4: columnar, backup, compaction, TPC-C
 
 These steps ran in a benchmark slot with the other sessions on this laptop
