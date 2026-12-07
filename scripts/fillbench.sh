@@ -20,8 +20,10 @@
 # For a window the other sessions have agreed to keep clear (they wait on
 # the lock), set HOLD_LOCK=1: the lock is taken once and kept while a gate
 # waits, a gate that is not met within GATE_WAIT_S (default 120) runs the
-# step anyway and marks it `gate_met: false` with what was busy, and no step
-# starts after CAP_S (default 2700) from the first lock. A slot that stops at
+# step anyway and marks it `gate_met: false` with what was busy, and no step's
+# gate starts after CAP_S (default 2700) from the first lock; a step whose
+# gate starts just inside the cap can begin up to GATE_WAIT_S plus its
+# cooldown later. A slot that stops at
 # the cap says so in `slot.json` (`partial: true`). Another session's lock
 # is never overridden: the gate waits for it, up to 30 minutes.
 #

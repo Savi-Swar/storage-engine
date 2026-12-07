@@ -206,11 +206,13 @@ that move. In a later, partial slot (`results/fillbench/2026-12-07T1425Z/`:
 fillseq 1000 B RocksDB rep 3 and rep 3 of both engines on both fillrandom
 cells), fillseq write amplification fell from 3.34 to 2.50 at 100 B and
 from 3.00 to 2.29 at 1000 B, 3 runs each, ranges not overlapping. The
-prediction of about 2.3 and 2.05 missed by about 0.2: with 8 writer
-threads some L0 files still overlap and are merged. Throughput did not
+prediction of about 2.3 and 2.05 missed by about 0.2, likely because with
+8 writer threads some L0 files still overlap and are merged (inferred from
+the counters; there is no overlap counter). Throughput did not
 improve, a negative result: this engine still writes at 0.68x (100 B) and
 0.62x (1000 B, 2 RocksDB runs) RocksDB's rate on fillseq. At 100 B it measured 358k to
-354k writes/s (1% lower, ranges not overlapping); 17 of 19 steps ran
+354k writes/s (1% lower; the ranges miss overlapping by only 80
+writes/s); 17 of 19 steps ran
 with the memory compressor over the 4 GB gate, so this slot can neither
 call that a regression nor rule one out, and it leaves too few unflagged
 runs to compare flagged against unflagged. The full slot's runs are in

@@ -52,8 +52,11 @@ was stopped for this after its first steps; its runs are not kept). For a window
 agree to keep clear, `HOLD_LOCK=1` keeps the lock while a gate waits; a gate
 still not met after `GATE_WAIT_S` (120 s) runs the step anyway and records
 `gate_met: false` with what was over the limit, which the summary flags; and
-no step starts later than `CAP_S` (45 minutes) after the first lock, a
-stopped slot saying `partial: true` in `slot.json`. Losing AC power or a low
+no step's gate starts later than `CAP_S` (45 minutes) after the first lock, a
+stopped slot saying `partial: true` in `slot.json`. A step whose gate starts
+just inside the cap can begin up to `GATE_WAIT_S` plus its cooldown later:
+in the Dec 7 14:25Z slot the last step began 46 minutes 5 seconds after the
+first, so the lock was held about 46 minutes. Losing AC power or a low
 battery still stops the slot. Without `HOLD_LOCK` the gate behaves as
 before; every slot now writes `slot.json`, and every sidecar has `gate_met`
 and `gate_busy`. Each step's sidecar records the
@@ -188,17 +191,17 @@ engine's numbers, before (full slot, 3 runs) and after:
 - Write amplification on fillseq fell by 0.84 (100 B) and 0.71 (1000 B),
   against this engine's fillseq run-to-run spread of 0.009 to 0.145 within a slot; the
   before and after ranges do not overlap. Compaction now rewrites 0.15 to
-  0.30 of the user bytes, not about 1.0. It is not 0: with 8 writer
-  threads, some flushed L0 files' key ranges still overlap, and those
-  merge. Fillrandom, whose L0 files overlap, did not change, as predicted.
+  0.30 of the user bytes, not about 1.0. It is not 0. By the counters
+  (there is no overlap counter), the likely cause is that with 8 writer
+  threads some flushed L0 files' key ranges still overlap, and those merge. Fillrandom, whose L0 files overlap, did not change, as predicted.
 - Throughput did not improve, a negative result. This engine writes at
   0.68x (100 B) and 0.62x (1000 B, 2 RocksDB runs) RocksDB's fillseq rate,
   against 0.69x and 0.59x before. At 1000 B its own range overlaps the
-  before range. At 100 B it measured 358k to 354k writes/s, 1% lower, and
-  the ranges do not overlap. 17 of 19 steps ran over the 4,096 MB
+  before range. At 100 B it measured 358k to 354k writes/s, 1% lower; the
+  ranges do not overlap, but they miss by only 80 writes/s. 17 of 19 steps ran over the 4,096 MB
   compressor gate (4,139 to 5,854 MB when the gate last read it), so this
-  slot can neither call the 1% a regression nor rule one out. The
-  write-amplification gap was not what limited this engine's write rate.
+  slot can neither call the 1% a regression nor rule one out. This slot gives no sign that the
+  write-amplification gap was what limited this engine's write rate.
 - 17 of 19 steps ran with the gate not met, which leaves 2 unflagged runs:
   too few for a flagged-against-unflagged comparison. Write amplification
   comes from the engine's own counters and does not depend on the machine
@@ -254,8 +257,9 @@ flush, compaction; from each run's `engine_stats`):
   falls from 3.34 to about 2.3 (100 B) and from 3.00 to about 2.05
   (1000 B), and fillrandom barely changes (its L0 files overlap).
   Measured (below, "After PR 57"): 2.50 and 2.29, so the prediction
-  missed by about 0.2. It assumed every L0 file would move; with 8 writer
-  threads some flushed L0 files' key ranges overlap, and those still merge.
+  missed by about 0.2. It assumed every L0 file would move; by the counters
+  (there is no overlap counter), with 8 writer threads some flushed L0
+  files' key ranges overlap, and those still merge.
   fillrandom did not change.
 - 100 B values: the WAL writes 1.21x the user bytes (RocksDB 1.05x) and
   flushed tables are 1.11x (RocksDB 0.97x on fillseq, 1.05x on
