@@ -17,6 +17,13 @@
 #             the medians).
 # The lock is removed when the last step ends, or on exit.
 #
+# For a window the other sessions have agreed to keep clear (they wait on
+# the lock), set HOLD_LOCK=1: the lock is taken once and kept while a gate
+# waits, a gate that is not met within GATE_WAIT_S (default 120) runs the
+# step anyway and marks it `gate_met: false` with what was busy, and no step
+# starts after CAP_S (default 2700) from the first lock. A slot that stops at
+# the cap says so in `slot.json` (`partial: true`).
+#
 # usage: scripts/fillbench.sh <ycsb built with --features rocksdb-bench> <out dir> <data dir> [reps]
 set -uo pipefail
 BIN=$1
@@ -24,6 +31,9 @@ OUT=$2
 DATA=$3
 REPS=${4:-3}
 MIN_BATTERY=${MIN_BATTERY:-40}
+HOLD_LOCK=${HOLD_LOCK:-0}
+GATE_WAIT_S=${GATE_WAIT_S:-120}
+CAP_S=${CAP_S:-2700}
 LOCK=$HOME/Projects/.bench-lock
 OWNER=${GUARDED_OWNER:-storage-engine}
 SHA=$(git rev-parse HEAD)
@@ -64,8 +74,9 @@ state() {
   python3 -I -c 'import json,sys; print(json.dumps(dict(zip(["uptime","load1","free_pct","compressor_mb","swap_used_mb","power","on_ac","battery_pct","charging","therm","top10"], sys.argv[1:]))))' \
     "$(uptime)" "$(load1)" "$(free_pct)" "$(compressor_mb)" "$(swap_mb)" "$(pmset -g batt | tr '\n' ' ')" "$(on_ac && echo true || echo false)" "$(battery)" "$(charging)" "$(pmset -g therm 2>/dev/null | tr '\n' ' ')" "$(top10)"
 }
-gate() {
+gate() { # sets GATE_MET and GATE_BUSY
   local t0=$SECONDS f c b busy
+  GATE_MET=true; GATE_BUSY=""
   while :; do
     f=$(free_pct); c=$(compressor_mb); b=$(battery)
     # Only the Claude app and CLI are exempt; a build or bench run from a
@@ -73,6 +84,15 @@ gate() {
     busy=$(ps -Ao pid,pcpu,comm -r | awk 'NR>1 && $2>50 && $0 !~ /\/Claude\.app\/|\/claude$/ {sub(/^ *[0-9]+ +[0-9.]+ +/, ""); print}' | head -3)
     if ! others_lock && [ "${f:-0}" -ge 20 ] && [ "${c:-0}" -le 4096 ] && on_ac && [ "${b:-0}" -ge "$MIN_BATTERY" ] && [ -z "$busy" ]; then return 0; fi
     echo "gate not met: free ${f}%, compressor ${c} MB, battery ${b}% $(on_ac && echo AC || echo 'not on AC'); busy: ${busy:-none}; lock: $(cat "$LOCK" 2>/dev/null || echo none)"
+    if [ "$HOLD_LOCK" = 1 ]; then
+      # Power and the battery still stop the slot; contention only marks it.
+      on_ac && [ "${b:-0}" -ge "$MIN_BATTERY" ] || return 1
+      if ! others_lock && [ $((SECONDS - t0)) -ge "$GATE_WAIT_S" ]; then
+        GATE_MET=false; GATE_BUSY="free ${f}%, compressor ${c} MB; busy: ${busy:-none}"
+        return 0
+      fi
+      sleep 10; continue
+    fi
     if [ $((SECONDS - t0)) -ge 1800 ]; then return 1; fi
     release; sleep 30
   done
@@ -85,30 +105,35 @@ cooldown() { # sets WAIT_S, START_LOAD, QUIET
 }
 run_step() { # name order cmd...
   local name=$1 order=$2; shift 2
+  if [ "$HOLD_LOCK" = 1 ] && [ -n "${FIRST_LOCK_S:-}" ] && [ $((SECONDS - FIRST_LOCK_S)) -ge "$CAP_S" ]; then
+    echo "== cap of ${CAP_S}s reached before $name; stopping (partial slot)"
+    PARTIAL=true
+    return 4
+  fi
   while :; do
     gate || { echo "GATE FAILED for $name after 30 min"; return 2; }
-    lock HARD "timing: $name ($WHAT)" && break
+    lock HARD "timing: $name ($WHAT)" && { FIRST_LOCK_S=${FIRST_LOCK_S:-$SECONDS}; break; }
     echo "another session took the lock first; back to the gate"
   done
   cooldown
   local before t0 t1 rc bg mode after
   before=$(state)
   t0=$(date -u +%Y-%m-%dT%H:%M:%SZ)
-  echo "== $t0 HARD $name (cooldown ${WAIT_S}s, load $START_LOAD, quiet $QUIET)"
+  echo "== $t0 HARD $name (cooldown ${WAIT_S}s, load $START_LOAD, quiet $QUIET, gate met $GATE_MET${GATE_BUSY:+: $GATE_BUSY})"
   "$@"; rc=$?
   t1=$(date -u +%Y-%m-%dT%H:%M:%SZ)
   bg=false; grep -q "^$OWNER .* HARD " "$LOCK" || bg=true
   mode=$(lock_mode)
   after=$(state)
   python3 -I -c 'import json,sys
-n,o,s,t0,t1,rc,bg,mode,b,a,w,l,q,out=sys.argv[1:]; b=json.loads(b); a=json.loads(a)
+n,o,s,t0,t1,rc,bg,mode,b,a,w,l,q,out,gm,gb=sys.argv[1:]; b=json.loads(b); a=json.loads(a)
 g=int(a["swap_used_mb"])-int(b["swap_used_mb"])
 tc=b["therm"]!=a["therm"]; lost=not (b["on_ac"]=="true" and a["on_ac"]=="true")
 json.dump({"step":n,"order":int(o),"commit":s,"start":t0,"end":t1,"exit_code":int(rc),"bg_work":bg=="true","lock_mode_at_end":mode,
- "cooldown_wait_s":int(w),"start_load1":float(l),"quiet_gate_load1_max":2.5,"quiet_gate_met":q=="true",
+ "gate_met":gm=="true","gate_busy":gb,"cooldown_wait_s":int(w),"start_load1":float(l),"quiet_gate_load1_max":2.5,"quiet_gate_met":q=="true",
  "swap_growth_mb":g,"swap_growth_ok":g<=1024,"therm_changed":tc,"ac_lost":lost,
  "battery_pct":[int(b["battery_pct"] or 0),int(a["battery_pct"] or 0)],"charging":[b["charging"]=="true",a["charging"]=="true"],"before":b,"after":a}, open(f"{out}/slot/{n}-{t0}.json","w"), indent=2)' \
-    "$name" "$order" "$SHA" "$t0" "$t1" "$rc" "$bg" "$mode" "$before" "$after" "$WAIT_S" "$START_LOAD" "$QUIET" "$OUT"
+    "$name" "$order" "$SHA" "$t0" "$t1" "$rc" "$bg" "$mode" "$before" "$after" "$WAIT_S" "$START_LOAD" "$QUIET" "$OUT" "$GATE_MET" "${GATE_BUSY:-}"
   echo "== $t1 done $name rc=$rc bg_work=$bg"
   return $rc
 }
@@ -132,5 +157,7 @@ for rep in $(seq 1 "$REPS"); do
   done
 done
 release; rm -rf "$DATA"
+python3 -I -c 'import json,sys; json.dump({"partial":sys.argv[1]=="true","hold_lock":sys.argv[2]=="1","cap_s":int(sys.argv[3]),"exit_code":int(sys.argv[4])}, open(sys.argv[5]+"/slot.json","w"), indent=2)' \
+  "${PARTIAL:-false}" "$HOLD_LOCK" "$CAP_S" "$rc" "$OUT"
 echo "== slot done $(date -u +%H:%M:%SZ) rc=$rc; lock released"
 exit $rc
