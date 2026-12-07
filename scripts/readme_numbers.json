@@ -12,7 +12,7 @@
    ]
   },
   {
-   "text": "within noise on A, B, D, E and F (median of 3 runs each; the two engines' ranges overlap; on A RocksDB's median is 1.23x ahead and ours spread ±62%); on C (read-only) RocksDB is 1.28x faster and the ranges do not overlap",
+   "text": "within noise on A, B, D, E and F (median of 3 runs each; the two engines' ranges overlap; on A RocksDB's median is 1.23x ahead and ours ranged over 62% of its median, 246k to 402k); on C (read-only) RocksDB is 1.28x faster and the ranges do not overlap",
    "checks": [
     {
      "value": "3",
@@ -27,8 +27,12 @@
      "expr": "f(cellmed(jsonl('results/2026-12-03/ycsb.jsonl'), 'rocksdb', 'a', 'run.ops_per_sec') / cellmed(jsonl('results/2026-12-03/ycsb.jsonl'), 'lsm', 'a', 'run.ops_per_sec'), '.2f')"
     },
     {
-     "value": "±62%",
-     "expr": "'±' + f(spread(cell(jsonl('results/2026-12-03/ycsb.jsonl'), 'lsm', 'a', 'run.ops_per_sec')) * 100, '.0f') + '%'"
+     "value": "62% of its median",
+     "expr": "f(spread(cell(jsonl('results/2026-12-03/ycsb.jsonl'), 'lsm', 'a', 'run.ops_per_sec')) * 100, '.0f') + '% of its median'"
+    },
+    {
+     "value": "246k to 402k",
+     "expr": "k(min(cell(jsonl('results/2026-12-03/ycsb.jsonl'), 'lsm', 'a', 'run.ops_per_sec'))) + ' to ' + k(max(cell(jsonl('results/2026-12-03/ycsb.jsonl'), 'lsm', 'a', 'run.ops_per_sec')))"
     }
    ]
   },
