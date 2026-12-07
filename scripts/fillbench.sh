@@ -22,7 +22,8 @@
 # waits, a gate that is not met within GATE_WAIT_S (default 120) runs the
 # step anyway and marks it `gate_met: false` with what was busy, and no step
 # starts after CAP_S (default 2700) from the first lock. A slot that stops at
-# the cap says so in `slot.json` (`partial: true`).
+# the cap says so in `slot.json` (`partial: true`). Another session's lock
+# is never overridden: the gate waits for it, up to 30 minutes.
 #
 # usage: scripts/fillbench.sh <ycsb built with --features rocksdb-bench> <out dir> <data dir> [reps]
 set -uo pipefail
@@ -87,6 +88,9 @@ gate() { # sets GATE_MET and GATE_BUSY
     if [ "$HOLD_LOCK" = 1 ]; then
       # Power and the battery still stop the slot; contention only marks it.
       on_ac && [ "${b:-0}" -ge "$MIN_BATTERY" ] || return 1
+      # Another session's lock is never overridden; wait for it at most
+      # as long as the default gate does.
+      if others_lock && [ $((SECONDS - t0)) -ge 1800 ]; then return 1; fi
       if ! others_lock && [ $((SECONDS - t0)) -ge "$GATE_WAIT_S" ]; then
         GATE_MET=false; GATE_BUSY="free ${f}%, compressor ${c} MB; busy: ${busy:-none}"
         return 0
@@ -111,7 +115,7 @@ run_step() { # name order cmd...
     return 4
   fi
   while :; do
-    gate || { echo "GATE FAILED for $name after 30 min"; return 2; }
+    gate || { echo "GATE FAILED for $name (30 min without the gate, or off AC power or below the battery minimum)"; return 2; }
     lock HARD "timing: $name ($WHAT)" && { FIRST_LOCK_S=${FIRST_LOCK_S:-$SECONDS}; break; }
     echo "another session took the lock first; back to the gate"
   done

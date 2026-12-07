@@ -2426,7 +2426,7 @@
    ]
   },
   {
-   "text": "`fillseq` and `fillrandom` against RocksDB (8 client threads; 100 B and 1000 B values; `scripts/fillbench.sh`, method and per-cell table in [docs/fillbench.md](docs/fillbench.md)): this engine writes at 0.59x to 0.69x RocksDB's rate, with 1.06x to 1.65x its write amplification. Each engine has 3 runs per cell, and the summary script calls RocksDB faster in all 4 cells (the throughput ranges do not overlap). 13 of 24 runs started with the memory compressor above the harness's 4 GB gate and are flagged; in every cell each unflagged RocksDB run is still faster than every run of this engine. On fillseq most of the extra writes are L0 to L1 compactions that merge files a trivial move could pass down unchanged. Runs in `results/fillbench/2026-12-07T1300Z/`. An earlier slot that day, cut short at 2 runs when the Mac lost AC power, agrees (0.63x to 0.71x, `results/fillbench/2026-12-07T0027Z/`).",
+   "text": "`fillseq` and `fillrandom` against RocksDB (8 client threads; 100 B and 1000 B values; `scripts/fillbench.sh`, method and per-cell table in [docs/fillbench.md](docs/fillbench.md)): this engine, as it was before PR 57's trivial-move change, writes at 0.59x to 0.69x RocksDB's rate, with 1.06x to 1.65x its write amplification. Each engine has 3 runs per cell, and the summary script calls RocksDB faster in all 4 cells (the throughput ranges do not overlap). 13 of 24 runs started with the memory compressor above the harness's 4 GB gate and are flagged; in every cell each unflagged RocksDB run (4 of 12) is still faster than every run of this engine. On fillseq most of the extra writes were L0 to L1 compactions that merged files a trivial move could pass down unchanged; PR 57 adds that move, and its effect is not measured yet. Runs in `results/fillbench/2026-12-07T1300Z/`. An earlier slot that day, cut short at 2 runs when the Mac lost AC power, agrees (0.63x to 0.71x, `results/fillbench/2026-12-07T0027Z/`).",
    "checks": [
     {
      "value": "8",
@@ -2483,6 +2483,14 @@
     {
      "value": "2026-12-07T0027Z",
      "why": "directory name of the earlier slot (its UTC start)"
+    },
+    {
+     "value": "4 of 12",
+     "expr": "str(len([r for r in jsonl('results/fillbench/2026-12-07T1300Z/fill.jsonl') if r['engine'] == 'rocksdb' and (r['workload'] + '-' + str(r['value_size']) + '-rocksdb-r' + str(r['seed'])) not in [x['step'] for x in load('results/fillbench/2026-12-07T1300Z/summary.json')['flagged_runs']]])) + ' of ' + str(len([r for r in jsonl('results/fillbench/2026-12-07T1300Z/fill.jsonl') if r['engine'] == 'rocksdb']))"
+    },
+    {
+     "value": "PR 57",
+     "why": "the pull request that changes the engine after this slot"
     }
    ]
   },
@@ -2496,7 +2504,7 @@
    ]
   },
   {
-   "text": "a loss: this engine writes at 0.59x to 0.69x RocksDB's rate, with 1.06x to 1.65x its write amplification (3 runs per engine in each cell; the summary script calls RocksDB faster in all 4 cells, with no overlap between the engines' throughput ranges)",
+   "text": "a loss: this engine (before PR 57's trivial-move change) writes at 0.59x to 0.69x RocksDB's rate, with 1.06x to 1.65x its write amplification (3 runs per engine in each cell; the summary script calls RocksDB faster in all 4 cells, with no overlap between the engines' throughput ranges)",
    "checks": [
     {
      "value": "0.59x to 0.69x",
@@ -2513,6 +2521,10 @@
     {
      "value": "all 4",
      "expr": "('all ' + str(len(load('results/fillbench/2026-12-07T1300Z/summary.json')['cells']))) if len([c for c in load('results/fillbench/2026-12-07T1300Z/summary.json')['cells'] if c['throughput'] == 'rocksdb faster']) == len(load('results/fillbench/2026-12-07T1300Z/summary.json')['cells']) else 'not all'"
+    },
+    {
+     "value": "PR 57",
+     "why": "the pull request that changes the engine after this slot"
     }
    ]
   }

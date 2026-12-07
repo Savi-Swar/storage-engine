@@ -47,14 +47,16 @@ runs at full speed whatever the charge.
 
 A gate that is not met releases the lock while it waits, and gives up after
 30 minutes. On a busy afternoon that starves the slot: other sessions'
-builds and tests start in each gap (the 12:34Z attempt on Dec 7 finished 2
-of 24 steps in 17 minutes and was stopped). For a window the other sessions
+builds and tests start in each gap (an attempt on the afternoon of Dec 7
+was stopped for this after its first steps; its runs are not kept). For a window the other sessions
 agree to keep clear, `HOLD_LOCK=1` keeps the lock while a gate waits; a gate
 still not met after `GATE_WAIT_S` (120 s) runs the step anyway and records
 `gate_met: false` with what was over the limit, which the summary flags; and
 no step starts later than `CAP_S` (45 minutes) after the first lock, a
 stopped slot saying `partial: true` in `slot.json`. Losing AC power or a low
-battery still stops the slot. Each step's sidecar records the
+battery still stops the slot. Without `HOLD_LOCK` the gate behaves as
+before; every slot now writes `slot.json`, and every sidecar has `gate_met`
+and `gate_busy`. Each step's sidecar records the
 battery level, whether it was charging, and `pmset -g therm` (thermal,
 performance and CPU power warning levels) before and after.
 `scripts/fillbench_summary.py` writes the medians and ranges to
@@ -137,14 +139,19 @@ The summary script calls RocksDB faster in all four cells: 3 runs each and
 no overlap between the engines' throughput ranges. Every step started at a
 1-minute load of 2.49 or less with no background work, no swap growth, and
 no change of power or thermal state. 13 of the 24 steps ran with the gate
-not met, all for the same reason: the memory compressor held 4,132 to 5,152 MB
-against the gate's 4,096 MB, with 51% or more of memory free and no other
-process over 50% CPU. They are flagged, not dropped. In every cell each
-unflagged RocksDB run is faster than every run of this engine, so the
-result does not rest on the flagged runs. A separate sampler
+not met. In all 13 the memory compressor held 4,132 to 5,152 MB against the
+gate's 4,096 MB, with 51% or more of memory free; in 12 that was the only
+reason, and in one (`fillrandom-100-rocksdb-r3`) `signpost_reporter` and
+`spotlightknowledged` were also over 50% CPU. They are flagged, not dropped.
+In every cell each unflagged RocksDB run (4 of 12) is faster than every run
+of this engine, so the result does not rest on the flagged runs. (Several
+medians are flagged runs; neither of the two runs the sampler saw
+contended, below, is a median.) A separate sampler
 (`sampler.jsonl`: load, processes over 50% CPU and over 1 GB resident,
-every 15 s) saw another process at about 100% CPU during two steps, both
-RocksDB runs: a Chrome renderer in `fillseq-1000-rocksdb-r2` and
+every 15 s) took at least one sample in 15 of the 24 steps; the 1000 B
+steps last 3 to 5 s, so 9 steps have none and could have been contended
+unseen. Of the 15 it saw, it found another process at about 100% CPU in two,
+both RocksDB runs: a Chrome renderer in `fillseq-1000-rocksdb-r2` and
 `spotlightknowledged` in `fillrandom-100-rocksdb-r3`. Those are the two
 slowest RocksDB runs in their cells (390k and 412k), so if anything they
 narrow the gap. This engine's write and space amplification match the first
