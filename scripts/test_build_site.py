@@ -213,3 +213,18 @@ class Details(unittest.TestCase):
             with mock.patch.object(build_site, "campaign", doctored):
                 r = self.row(self.page(), "Transactional Jepsen, 50 h, 0 anomalies at SI")
             self.assertTrue(r.endswith("<td><span class=miss>missed</span></td>"), (change, r[-80:]))
+
+    def test_faults_recoveries_and_other_actions_are_not_mixed_up(self):
+        # In every committed campaign faults equal recoveries, so only a
+        # doctored nemesis.json tells the two fields apart.
+        real = build_site.load
+
+        def doctored(path):
+            d = real(path)
+            if path.endswith("txn-50h/nemesis.json"):
+                d = dict(d, faults=7, recoveries=5, other=3, events=15)
+            return d
+
+        with mock.patch.object(build_site, "load", doctored):
+            r = self.row(self.page(), "Transactional Jepsen, 50 h, 0 anomalies at SI")
+        self.assertIn("7 faults (15 nemesis events: 5 recoveries and 3 other actions)", r)

@@ -49,6 +49,24 @@ fn check(r: &serde_json::Value, workload: &str) {
     assert!(r["engine_stats"]["flushes"].as_u64().unwrap() >= 3);
     let sa = r["space_amplification"].as_f64().unwrap();
     assert!(sa > 0.9 && sa < 3.0, "space amplification {sa}");
+    // Each ratio is its byte count over the user bytes, not the other way up.
+    let user = r["user_bytes"].as_f64().unwrap();
+    let ratio = |bytes: &str| r[bytes].as_f64().unwrap() / user;
+    assert!(
+        (sa - ratio("disk_bytes")).abs() < 1e-9,
+        "space amplification {sa}"
+    );
+    assert!(
+        (wa - ratio("engine_bytes_written")).abs() < 1e-9,
+        "write amplification {wa}"
+    );
+    if cfg!(any(target_os = "macos", target_os = "linux")) {
+        let pwa = r["process_write_amplification"].as_f64().unwrap();
+        assert!(
+            (pwa - ratio("process_disk_bytes_written")).abs() < 1e-9,
+            "process write amplification {pwa}"
+        );
+    }
     let at_load_end = r["load"]["write_amplification"].as_f64().unwrap();
     // The settle flushes the last memtable, so it adds bytes.
     assert!(
@@ -59,6 +77,16 @@ fn check(r: &serde_json::Value, workload: &str) {
         // The OS saw at least the tables that are still on disk.
         let p = r["process_disk_bytes_written"].as_u64().unwrap();
         assert!(p >= r["disk_bytes"].as_u64().unwrap(), "process wrote {p}");
+        // The OS has usually seen at least the engine's own count by the
+        // time it is read (1.07 to 1.16 times it at this size on the M4
+        // laptop, Dec 6, with or without the sync() before the read: a
+        // surviving mutant). It can lag: 0.80 times on GitHub's macOS runner
+        // (run 47745936323) and 0.86 times in 2 of 20 runs on the M4 (Dec 7).
+        // So the check is a floor that catches a counter reading the wrong
+        // process or nothing at all, not a tight bound. The device counter
+        // needs the sync, and no test can check it on a shared machine.
+        let e = r["engine_bytes_written"].as_u64().unwrap();
+        assert!(p as f64 >= 0.5 * e as f64, "process wrote {p}, engine {e}");
     }
 }
 

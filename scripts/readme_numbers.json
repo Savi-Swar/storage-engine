@@ -3,11 +3,95 @@
  "_doc": "Every README number outside the generated block and code must sit in one of these passages. Each check is either expr (evaluated by scripts/check_readme_numbers.py against committed files; result must equal value) or why (not a measurement).",
  "claims": [
   {
-   "text": "## Status (Dec 3, 2026)",
+   "text": "Roadmap status (Dec 3, 2026)",
    "checks": [
     {
      "value": "3, 2026",
      "why": "date of the status snapshot"
+    }
+   ]
+  },
+  {
+   "text": "within noise on A, B, D, E and F (median of 3 runs each; the two engines' ranges overlap; on A RocksDB's median is 1.23x ahead and ours ranged over 62% of its median, 246k to 402k); on C (read-only) RocksDB is 1.28x faster and the ranges do not overlap",
+   "checks": [
+    {
+     "value": "3",
+     "expr": "str(len(cell(jsonl('results/2026-12-03/ycsb.jsonl'), 'lsm', 'a', 'run.per_op.read.p99_us')))"
+    },
+    {
+     "value": "1.28",
+     "expr": "f(cellmed(jsonl('results/2026-12-03/ycsb.jsonl'), 'rocksdb', 'c', 'run.ops_per_sec') / cellmed(jsonl('results/2026-12-03/ycsb.jsonl'), 'lsm', 'c', 'run.ops_per_sec'), '.2f')"
+    },
+    {
+     "value": "1.23",
+     "expr": "f(cellmed(jsonl('results/2026-12-03/ycsb.jsonl'), 'rocksdb', 'a', 'run.ops_per_sec') / cellmed(jsonl('results/2026-12-03/ycsb.jsonl'), 'lsm', 'a', 'run.ops_per_sec'), '.2f')"
+    },
+    {
+     "value": "62% of its median",
+     "expr": "f(spread(cell(jsonl('results/2026-12-03/ycsb.jsonl'), 'lsm', 'a', 'run.ops_per_sec')) * 100, '.0f') + '% of its median'"
+    },
+    {
+     "value": "246k to 402k",
+     "expr": "k(min(cell(jsonl('results/2026-12-03/ycsb.jsonl'), 'lsm', 'a', 'run.ops_per_sec'))) + ' to ' + k(max(cell(jsonl('results/2026-12-03/ycsb.jsonl'), 'lsm', 'a', 'run.ops_per_sec')))"
+    }
+   ]
+  },
+  {
+   "text": "0 SI violations in 50 h of load, summed over 304 short chunks run in parallel on GitHub's runners, all at one commit (`c468b48`, run 47528535976); not 50 continuous hours. A separate stale read in a crash-recovery test has one possible cause fixed, not shown to be its cause ([below](#cross-shard-transactions))",
+   "checks": [
+    {
+     "value": "0",
+     "expr": "str(len(load('results/evidence/campaigns/txn-50h/summary.json')['anomalous_chunks']))"
+    },
+    {
+     "value": "0",
+     "expr": "str(len(load('results/evidence/campaigns/txn-50h/summary.json')['invalid_chunks']))"
+    },
+    {
+     "value": "50",
+     "expr": "f(load('results/evidence/campaigns/txn-50h/summary.json')['load_hours'], '.0f')"
+    },
+    {
+     "value": "304",
+     "expr": "str(load('results/evidence/campaigns/txn-50h/summary.json')['chunks'])"
+    },
+    {
+     "value": "47528535976",
+     "expr": "load('results/evidence/campaigns/txn-50h/summary.json')['run_id']"
+    }
+   ]
+  },
+  {
+   "text": "every chunk linearizable, with check-quorum off: 10 h of load summed over 64 chunks (run 47623620255); its negative-control chunk, on a deliberately broken build, was caught",
+   "checks": [
+    {
+     "value": "10",
+     "expr": "f(load('results/evidence/campaigns/learner-10h/summary.json')['load_hours'], '.0f') if load('results/evidence/campaigns/learner-10h/summary.json')['mode'] == 'learner' and not load('results/evidence/campaigns/learner-10h/summary.json')['anomalous_chunks'] and not load('results/evidence/campaigns/learner-10h/summary.json')['failed_chunks'] and not load('results/evidence/campaigns/learner-10h/summary.json')['unknown_chunks'] and not load('results/evidence/campaigns/learner-10h/summary.json')['invalid_chunks'] and not load('results/evidence/campaigns/learner-10h/summary.json')['killed_jobs'] and load('results/evidence/campaigns/learner-10h/summary.json')['negative_control']['caught'] else 'not clean'"
+    },
+    {
+     "value": "64",
+     "expr": "str(load('results/evidence/campaigns/learner-10h/summary.json')['chunks'])"
+    },
+    {
+     "value": "47623620255",
+     "expr": "load('results/evidence/campaigns/learner-10h/summary.json')['run_id']"
+    }
+   ]
+  },
+  {
+   "text": "200 of 200 cluster seeds linearizable; reproduces the engine's lost wakeup of Dec 6 from a seed (caught in 10 of 200 seeds). CI found that bug first: the simulator reproduces it, it did not find it",
+   "checks": [
+    {
+     "value": "200",
+     "expr": "str(load('results/sim/2026-12-06/summary.json')['cluster']['seeds']) if load('results/sim/2026-12-06/summary.json')['cluster']['linearizable'] == load('results/sim/2026-12-06/summary.json')['cluster']['seeds'] == load('results/sim/2026-12-06/summary.json')['cluster_nc']['seeds'] == load('results/sim/2026-12-06/summary.json')['engine']['seeds'] == load('results/sim/2026-12-06/summary.json')['engine_nc']['seeds'] and load('results/sim/2026-12-06/summary.json')['engine']['failed'] == 0 and load('results/sim/2026-12-06/summary.json')['cluster_replay']['identical'] and load('results/sim/2026-12-06/summary.json')['engine_nc_replay']['identical'] else 'not all clean'"
+    },
+    {
+     "value": "6",
+     "why": "date of the CI hang (docs/flakes.md)"
+    },
+    {
+     "value": "10",
+     "expr": "str(load('results/sim/2026-12-06/summary.json')['engine_nc']['failed'])"
     }
    ]
   },
@@ -1622,7 +1706,7 @@
    ]
   },
   {
-   "text": "readers finish transactions whose client died; Jepsen transaction mode on real processes: 0 anomalies in the first 8 minutes of fault injection, then the 50-hour campaign found one (run 47379305915, seed 591500001: a stale read; the final total was 814 against 800, 14 too high, consistent with a lost update; 592 audits flagged) | 50 h clean at one commit, one issue open: 50 h of transactional fault campaigns (304 chunks, run 47528535976) at `c468b48` found 0 SI violations and 0 chunks with an unplanned node outage; one possible cause of a crash-test stale read is fixed, not shown to be its cause (below). The first campaign's anomaly is attributed to a snapshot install cut short by a kill (the suspected source; fixes in PR 19 and PR 20). Replays of its seed are weak evidence either way: 24 of 24 clean on the code it failed on, 1 failure in 23 after PR 14's fixes, and 24 of 24 clean after PR 19 and PR 20 |",
+   "text": "readers finish transactions whose client died; Jepsen transaction mode on real processes: 0 anomalies in the first 8 minutes of fault injection, then the 50-hour campaign found one (run 47379305915, seed 591500001: a stale read; the final total was 814 against 800, 14 too high, consistent with a lost update; 592 audits flagged) | 50 h clean at one commit, one issue open: 50 h of transactional fault campaigns (304 chunks, run 47528535976) at `c468b48` found 0 SI violations and 0 chunks with an unplanned node outage; one possible cause of a crash-test stale read is fixed, not shown to be its cause (below). The first campaign's anomaly is attributed to a snapshot install cut short by a kill (the suspected source; PR 19 repairs an install that a crash interrupted, and PR 20 fixes a separate bug in peer-address learning). Replays of its seed are weak evidence either way: 24 of 24 clean on the code it failed on, 1 failure in 23 after PR 14's fixes, and 24 of 24 clean after PR 19 and PR 20 |",
    "checks": [
     {
      "value": "0",
@@ -2338,6 +2422,85 @@
     {
      "value": "pull/56",
      "why": "link to the pull request that makes this change"
+    }
+   ]
+  },
+  {
+   "text": "`fillseq` and `fillrandom` against RocksDB (8 client threads; 100 B and 1000 B values; `scripts/fillbench.sh`, method and per-cell table in [docs/fillbench.md](docs/fillbench.md)): this engine writes at 0.63x to 0.71x RocksDB's rate, with 1.06x to 1.57x its write amplification. The slot was cut short when the Mac went off AC power, so each engine has 2 runs per cell and 1 on fillrandom at 1000 B; where both have 2, the throughput ranges do not overlap (a reading of the ranges: the summary script calls no gap below 3 runs). On fillseq most of the extra writes are L0 to L1 compactions that merge files a trivial move could pass down unchanged. Runs in `results/fillbench/2026-12-07T0027Z/`.",
+   "checks": [
+    {
+     "value": "8",
+     "expr": "str(jsonl('results/fillbench/2026-12-07T0027Z/fill.jsonl')[0]['threads'])"
+    },
+    {
+     "value": "100 B and 1000 B",
+     "expr": "str(min(c['value_size'] for c in load('results/fillbench/2026-12-07T0027Z/summary.json')['cells']))+' B and '+str(max(c['value_size'] for c in load('results/fillbench/2026-12-07T0027Z/summary.json')['cells']))+' B'"
+    },
+    {
+     "value": "0.63x to 0.71x",
+     "expr": "f(min(c['lsm_over_rocksdb']['writes_per_sec'] for c in load('results/fillbench/2026-12-07T0027Z/summary.json')['cells']), '.2f')+'x to '+f(max(c['lsm_over_rocksdb']['writes_per_sec'] for c in load('results/fillbench/2026-12-07T0027Z/summary.json')['cells']), '.2f')+'x'"
+    },
+    {
+     "value": "1.06x to 1.57x",
+     "expr": "f(min(c['lsm_over_rocksdb']['write_amplification'] for c in load('results/fillbench/2026-12-07T0027Z/summary.json')['cells']), '.2f')+'x to '+f(max(c['lsm_over_rocksdb']['write_amplification'] for c in load('results/fillbench/2026-12-07T0027Z/summary.json')['cells']), '.2f')+'x'"
+    },
+    {
+     "value": "2 runs per cell",
+     "expr": "(str(min(c['engines'][e]['runs'] for c in load('results/fillbench/2026-12-07T0027Z/summary.json')['cells'] for e in ('lsm','rocksdb') if not (c['workload']=='fillrandom' and c['value_size']==1000))) if max(c['engines']['lsm']['writes_per_sec']['max'] - c['engines']['rocksdb']['writes_per_sec']['min'] for c in load('results/fillbench/2026-12-07T0027Z/summary.json')['cells']) < 0 else 'overlap') + ' runs per cell'"
+    },
+    {
+     "value": "1 on fillrandom at 1000 B",
+     "expr": "str(min(c['engines'][e]['runs'] for c in load('results/fillbench/2026-12-07T0027Z/summary.json')['cells'] for e in ('lsm','rocksdb') if (c['workload'],c['value_size'])==('fillrandom',1000))) + ' on fillrandom at 1000 B'"
+    },
+    {
+     "value": "where both have 2",
+     "expr": "'where both have ' + (str(min(c['engines'][e]['runs'] for c in load('results/fillbench/2026-12-07T0027Z/summary.json')['cells'] for e in ('lsm','rocksdb') if not (c['workload']=='fillrandom' and c['value_size']==1000))) if max(c['engines']['lsm']['writes_per_sec']['max'] - c['engines']['rocksdb']['writes_per_sec']['min'] for c in load('results/fillbench/2026-12-07T0027Z/summary.json')['cells']) < 0 else 'overlap')"
+    },
+    {
+     "value": "L0 to L1",
+     "why": "level names, not measurements"
+    },
+    {
+     "value": "2026-12-07T0027Z",
+     "why": "directory name of the slot (its UTC start)"
+    },
+    {
+     "value": "below 3 runs",
+     "expr": "'below ' + grep('scripts/fillbench_summary.py', r'MIN_RUNS = (\\d+)') + ' runs'"
+    }
+   ]
+  },
+  {
+   "text": "### Write throughput against RocksDB (Dec 7): a loss",
+   "checks": [
+    {
+     "value": "7",
+     "why": "date of the benchmark slot"
+    }
+   ]
+  },
+  {
+   "text": "a loss: this engine writes at 0.63x to 0.71x RocksDB's rate, with 1.06x to 1.57x its write amplification (2 runs per cell and 1 on fillrandom at 1000 B, from a slot cut short when the Mac lost AC power; no throughput ranges overlap, a reading of the ranges rather than the summary script's verdict)",
+   "checks": [
+    {
+     "value": "0.63x to 0.71x",
+     "expr": "f(min(c['lsm_over_rocksdb']['writes_per_sec'] for c in load('results/fillbench/2026-12-07T0027Z/summary.json')['cells']), '.2f')+'x to '+f(max(c['lsm_over_rocksdb']['writes_per_sec'] for c in load('results/fillbench/2026-12-07T0027Z/summary.json')['cells']), '.2f')+'x'"
+    },
+    {
+     "value": "1.06x to 1.57x",
+     "expr": "f(min(c['lsm_over_rocksdb']['write_amplification'] for c in load('results/fillbench/2026-12-07T0027Z/summary.json')['cells']), '.2f')+'x to '+f(max(c['lsm_over_rocksdb']['write_amplification'] for c in load('results/fillbench/2026-12-07T0027Z/summary.json')['cells']), '.2f')+'x'"
+    },
+    {
+     "value": "2 runs per cell",
+     "expr": "(str(min(c['engines'][e]['runs'] for c in load('results/fillbench/2026-12-07T0027Z/summary.json')['cells'] for e in ('lsm','rocksdb') if not (c['workload']=='fillrandom' and c['value_size']==1000))) if max(c['engines']['lsm']['writes_per_sec']['max'] - c['engines']['rocksdb']['writes_per_sec']['min'] for c in load('results/fillbench/2026-12-07T0027Z/summary.json')['cells']) < 0 else 'overlap') + ' runs per cell'"
+    },
+    {
+     "value": "no throughput ranges overlap",
+     "expr": "'no throughput ranges overlap' if max(c['engines']['lsm']['writes_per_sec']['max'] - c['engines']['rocksdb']['writes_per_sec']['min'] for c in load('results/fillbench/2026-12-07T0027Z/summary.json')['cells']) < 0 else 'overlap'"
+    },
+    {
+     "value": "1 on fillrandom at 1000 B",
+     "expr": "str(min(c['engines'][e]['runs'] for c in load('results/fillbench/2026-12-07T0027Z/summary.json')['cells'] for e in ('lsm','rocksdb') if (c['workload'],c['value_size'])==('fillrandom',1000))) + ' on fillrandom at 1000 B'"
     }
    ]
   }

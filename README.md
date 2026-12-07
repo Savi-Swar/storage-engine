@@ -1,5 +1,41 @@
 # storage-engine
 
+An LSM storage engine built from scratch in Rust, measured against RocksDB
+on the same machine with the same harness, and grown into a replicated
+(Raft), sharded, transactional key-value store.
+
+## Headline results
+
+| Result | Number | Source |
+|---|---|---|
+| YCSB A to F against RocksDB, same machine and harness | within noise on A, B, D, E and F (median of 3 runs each; the two engines' ranges overlap; on A RocksDB's median is 1.23x ahead and ours ranged over 62% of its median, 246k to 402k); on C (read-only) RocksDB is 1.28x faster and the ranges do not overlap | [Results](#results), [`results/2026-12-03/ycsb.jsonl`](results/2026-12-03/ycsb.jsonl) |
+| Write throughput against RocksDB (`fillseq`, `fillrandom`) | a loss: this engine writes at 0.63x to 0.71x RocksDB's rate, with 1.06x to 1.57x its write amplification (2 runs per cell and 1 on fillrandom at 1000 B, from a slot cut short when the Mac lost AC power; no throughput ranges overlap, a reading of the ranges rather than the summary script's verdict) | [Write throughput](#write-throughput-against-rocksdb-dec-7-a-loss), [`results/fillbench/2026-12-07T0027Z/`](results/fillbench/2026-12-07T0027Z/) |
+| Point-read p99 | this engine's reads' own p99 14 to 22 us, RocksDB's 11 to 22 us (median of 3 runs on A, B, C, D and F); worst single run here 112 us, on A | [Status and limits](#status-and-limits), same file |
+| Snapshot isolation under fault injection (`jepsen --txn`: `kill -9`, pauses, partitions, disk stalls) | 0 SI violations in 50 h of load, summed over 304 short chunks run in parallel on GitHub's runners, all at one commit (`c468b48`, run 47528535976); not 50 continuous hours. A separate stale read in a crash-recovery test has one possible cause fixed, not shown to be its cause ([below](#cross-shard-transactions)) | [Cross-shard transactions](#cross-shard-transactions), [`results/evidence/campaigns/txn-50h/`](results/evidence/campaigns/txn-50h/) |
+| Raft learner campaign (leader isolated together with a learner) | every chunk linearizable, with check-quorum off: 10 h of load summed over 64 chunks (run 47623620255); its negative-control chunk, on a deliberately broken build, was caught | [Replicated key-value store](#replicated-key-value-store), [`results/evidence/campaigns/learner-10h/`](results/evidence/campaigns/learner-10h/) |
+| Deterministic simulator (`sim`) | 200 of 200 cluster seeds linearizable; reproduces the engine's lost wakeup of Dec 6 from a seed (caught in 10 of 200 seeds). CI found that bug first: the simulator reproduces it, it did not find it | [Deterministic simulation](#deterministic-simulation), [`results/sim/2026-12-06/`](results/sim/2026-12-06/) |
+
+Not every roadmap target is met: single-node write throughput, one tick
+aggregate against DuckDB, backup at the target size and TPC-C throughput
+miss theirs, write amplification meets its target only partly, and some
+targets are not measured yet. The full table, misses included, is in
+[Status and limits](#status-and-limits).
+
+## Quickstart
+
+```bash
+cargo build --release
+cargo test                                                   # unit, integration, crash-recovery, simulation, cluster
+cargo run --release --bin ycsb -- --engine lsm --workload a  # one YCSB workload on this engine
+#   (full size by default, 1M records x 1000 B; add --records 100000 --ops 100000 for a quick look)
+cargo run --release --bin sim -- --seed 18                   # one deterministic-simulation seed
+cargo run --bin jepsen -- --duration 60                      # real rkv processes under faults, checked for linearizability
+```
+
+More in [How to run](#how-to-run).
+
+## Problem
+
 A time-series and key-value storage engine built from scratch in Rust on a
 log-structured merge tree, now replicated with Raft: write-ahead log,
 skiplist memtable, SSTables with block index and Bloom filters, leveled
@@ -8,8 +44,6 @@ durable log, a deterministic fault-injection simulator with a
 linearizability checker, and a three-node replicated key-value server over
 TCP.
 
-## Problem
-
 The other systems in this portfolio (an exchange engine's tick stream and a
 search engine's postings) need a store. Instead of adopting RocksDB, this
 project builds the engine and measures it against RocksDB on the same
@@ -17,7 +51,10 @@ machine with the same harness, then grows it over four quarters into a
 replicated, sharded, transactional database. Full design in
 [DESIGN.md](DESIGN.md); replication in [docs/raft.md](docs/raft.md).
 
-## Status (Dec 3, 2026)
+## Status and limits
+
+Roadmap status (Dec 3, 2026), every row including the targets not met.
+Further limits are listed under [Limits](#limits) and in each section below.
 
 | Roadmap item (Dec to Feb) | Target | Measured | Status |
 |---|---|---|---|
@@ -29,7 +66,7 @@ replicated, sharded, transactional database. Full design in
 | Raft replication (Mar to May item, pulled forward) | 3 and 5 nodes | 3-node TCP cluster, first write after a leader stop: median 120 ms over 10 runs; 2,500-seed fault-injection sweep with 0 safety or linearizability violations across 10,555 partitions and 8,983 crashes | implemented |
 | Tick-stream ingest (Dec to Feb item) | 1B tick rows, bytes per row and compression reported | 1B rows at 869k rows/s, 25.5 B/row on disk, 1.61x with LZ4 (one run; 100M rows: 2.73M rows/s median of 3) | done |
 | MVCC snapshots + SI transactions (Jun to Aug item, pulled forward) | zero anomalies at SI | snapshots, atomic batches, optimistic SI and serializable modes, 10 tests incl. write skew and phantoms | single shard implemented |
-| Cross-shard transactions (Jun to Aug item) | zero anomalies at SI | two-phase commit over Raft groups (Percolator-style, timestamp oracle in the leftmost shard); concurrent transfers across two shards keep every snapshot total exact; readers finish transactions whose client died; Jepsen transaction mode on real processes: 0 anomalies in the first 8 minutes of fault injection, then the 50-hour campaign found one (run 47379305915, seed 591500001: a stale read; the final total was 814 against 800, 14 too high, consistent with a lost update; 592 audits flagged) | 50 h clean at one commit, one issue open: 50 h of transactional fault campaigns (304 chunks, run 47528535976) at `c468b48` found 0 SI violations and 0 chunks with an unplanned node outage; one possible cause of a crash-test stale read is fixed, not shown to be its cause (below). The first campaign's anomaly is attributed to a snapshot install cut short by a kill (the suspected source; fixes in PR 19 and PR 20). Replays of its seed are weak evidence either way: 24 of 24 clean on the code it failed on, 1 failure in 23 after PR 14's fixes, and 24 of 24 clean after PR 19 and PR 20 |
+| Cross-shard transactions (Jun to Aug item) | zero anomalies at SI | two-phase commit over Raft groups (Percolator-style, timestamp oracle in the leftmost shard); concurrent transfers across two shards keep every snapshot total exact; readers finish transactions whose client died; Jepsen transaction mode on real processes: 0 anomalies in the first 8 minutes of fault injection, then the 50-hour campaign found one (run 47379305915, seed 591500001: a stale read; the final total was 814 against 800, 14 too high, consistent with a lost update; 592 audits flagged) | 50 h clean at one commit, one issue open: 50 h of transactional fault campaigns (304 chunks, run 47528535976) at `c468b48` found 0 SI violations and 0 chunks with an unplanned node outage; one possible cause of a crash-test stale read is fixed, not shown to be its cause (below). The first campaign's anomaly is attributed to a snapshot install cut short by a kill (the suspected source; PR 19 repairs an install that a crash interrupted, and PR 20 fixes a separate bug in peer-address learning). Replays of its seed are weak evidence either way: 24 of 24 clean on the code it failed on, 1 failure in 23 after PR 14's fixes, and 24 of 24 clean after PR 19 and PR 20 |
 | SQL subset (Sep to Nov item, pulled forward) | DDL, DML, SELECT with WHERE/GROUP BY/ORDER BY/LIMIT/JOIN, indexes | all of it on the row path, every statement one MVCC transaction; 1,500-step randomized differential test vs an in-memory model | row path done; columnar path and performance not measured |
 | Range sharding (Mar to May item) | split and merge under load | online split through the shard's Raft log, no data copied; stale clients redirected; cross-shard scans; membership change over the wire; node join, replica moves and rebalance; split by size; merge under concurrent writes with 0 acknowledged writes lost | split, merge, rebalance done (3 to 4 nodes, functional); 10-node throughput target not measured |
 | Tick aggregates within 1.5x of DuckDB (Jun to Aug item) | 1.5x on the 1B-row set | 4 of 5 queries faster than DuckDB; q4 8.26x slower | not met (q4); see the Dec 4 slot |
@@ -151,6 +188,19 @@ before each run. Both are kept as samples of a noisy machine.
   concurrent writers; 3.9 and 4.1 writes per syscall in the 8-thread load
   records at 1000 B and 100 B values, `records / group_commits`) is in,
   client write batches are not.
+
+### Write throughput against RocksDB (Dec 7): a loss
+
+`fillseq` and `fillrandom` against RocksDB (8 client threads; 100 B and
+1000 B values; `scripts/fillbench.sh`, method and per-cell table in
+[docs/fillbench.md](docs/fillbench.md)): this engine writes at 0.63x to
+0.71x RocksDB's rate, with 1.06x to 1.57x its write amplification. The slot
+was cut short when the Mac went off AC power, so each engine has 2 runs per
+cell and 1 on fillrandom at 1000 B; where both have 2, the throughput
+ranges do not overlap (a reading of the ranges: the summary script calls no
+gap below 3 runs). On fillseq most of the extra writes are L0 to L1
+compactions that merge files a trivial move could pass down unchanged. Runs
+in `results/fillbench/2026-12-07T0027Z/`.
 
 ## Benchmark slot of Dec 4: columnar, backup, compaction, TPC-C
 

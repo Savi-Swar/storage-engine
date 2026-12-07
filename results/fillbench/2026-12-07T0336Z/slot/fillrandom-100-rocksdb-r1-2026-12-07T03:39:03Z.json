@@ -1,0 +1,52 @@
+{
+  "step": "fillrandom-100-rocksdb-r1",
+  "order": 5,
+  "commit": "c8eae81c5242448ce9b4ae5198aea87f258ac39f",
+  "start": "2026-12-07T03:39:03Z",
+  "end": "2026-12-07T03:39:37Z",
+  "exit_code": 0,
+  "bg_work": false,
+  "lock_mode_at_end": "HARD",
+  "cooldown_wait_s": 0,
+  "start_load1": 2.43,
+  "quiet_gate_load1_max": 2.5,
+  "quiet_gate_met": true,
+  "swap_growth_mb": -32,
+  "swap_growth_ok": true,
+  "therm_changed": false,
+  "ac_lost": false,
+  "battery_pct": [
+    94,
+    95
+  ],
+  "charging": [
+    true,
+    true
+  ],
+  "before": {
+    "uptime": "22:39  up 3 days,  9:20, 1 user, load averages: 2.43 3.06 4.07",
+    "load1": "2.43",
+    "free_pct": "54",
+    "compressor_mb": "4804",
+    "swap_used_mb": "3576",
+    "power": "Now drawing from 'AC Power'  -InternalBattery-0 (id=23724131)\t94%; charging; 0:23 remaining present: true ",
+    "on_ac": "true",
+    "battery_pct": "94",
+    "charging": "true",
+    "therm": "Note: No thermal warning level has been recorded Note: No performance warning level has been recorded Note: No CPU power status has been recorded ",
+    "top10": " %CPU    RSS COMM\n 37.5  47504 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer\n 17.2 1008240 /Applications/Claude.app/Contents/Frameworks/Claude Helper (Renderer).app/Contents/MacOS/Claude Helper (Renderer)\n  9.2  45584 gh\n  7.6  72144 /Applications/Claude.app/Contents/Frameworks/Claude Helper.app/Contents/MacOS/Claude Helper\n  5.5 478000 /Applications/Claude.app/Contents/MacOS/Claude\n  2.1 293040 /Users/savi/Library/Application Support/Claude/claude-code/2.1.334/0a42002829ef/claude.app/Contents/MacOS/claude\n  1.4  22336 /System/Library/CoreServices/loginwindow.app/Contents/MacOS/loginwindow\n  1.2  25072 /System/Library/CoreServices/MenuBarAgent.app/Contents/MacOS/MenuBarAgent\n  0.8   4880 /usr/sbin/securityd\n  0.5  38816 /System/Library/DriverExtensions/com.apple.DriverKit-AppleBCMWLAN.dext/com.apple.DriverKit-AppleBCMWLAN"
+  },
+  "after": {
+    "uptime": "22:39  up 3 days,  9:21, 1 user, load averages: 4.44 3.52 4.20",
+    "load1": "4.44",
+    "free_pct": "42",
+    "compressor_mb": "6934",
+    "swap_used_mb": "3544",
+    "power": "Now drawing from 'AC Power'  -InternalBattery-0 (id=23724131)\t95%; charging; 0:23 remaining present: true ",
+    "on_ac": "true",
+    "battery_pct": "95",
+    "charging": "true",
+    "therm": "Note: No thermal warning level has been recorded Note: No performance warning level has been recorded Note: No CPU power status has been recorded ",
+    "top10": " %CPU    RSS COMM\n  8.0  51472 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer\n  3.5 826816 /Applications/Claude.app/Contents/Frameworks/Claude Helper (Renderer).app/Contents/MacOS/Claude Helper (Renderer)\n  2.0   7424 /usr/libexec/AirPlayXPCHelper\n  2.0  12944 /usr/sbin/coreaudiod\n  1.4  55696 /Applications/Claude.app/Contents/Frameworks/Claude Helper.app/Contents/MacOS/Claude Helper\n  1.1   5664 /System/Library/PrivateFrameworks/MediaRemote.framework/Support/mediaremoted\n  1.0   5088 /usr/libexec/opendirectoryd\n  1.0   3024 /usr/sbin/cfprefsd\n  0.9   3072 /usr/sbin/cfprefsd\n  0.9 475072 /Applications/Claude.app/Contents/MacOS/Claude"
+  }
+}

@@ -1,0 +1,52 @@
+{
+  "step": "fillrandom-100-rocksdb-r1",
+  "order": 5,
+  "commit": "f0a8396232156e181a575be5668a9e3fc052377a",
+  "start": "2026-12-07T00:33:29Z",
+  "end": "2026-12-07T00:33:50Z",
+  "exit_code": 0,
+  "bg_work": false,
+  "lock_mode_at_end": "HARD",
+  "cooldown_wait_s": 40,
+  "start_load1": 2.39,
+  "quiet_gate_load1_max": 2.5,
+  "quiet_gate_met": true,
+  "swap_growth_mb": 0,
+  "swap_growth_ok": true,
+  "therm_changed": false,
+  "ac_lost": false,
+  "battery_pct": [
+    81,
+    81
+  ],
+  "charging": [
+    true,
+    true
+  ],
+  "before": {
+    "uptime": "19:33  up 3 days,  6:15, 1 user, load averages: 2.39 2.65 2.48",
+    "load1": "2.39",
+    "free_pct": "70",
+    "compressor_mb": "2727",
+    "swap_used_mb": "2807",
+    "power": "Now drawing from 'AC Power'  -InternalBattery-0 (id=23724131)\t81%; charging; 1:02 remaining present: true ",
+    "on_ac": "true",
+    "battery_pct": "81",
+    "charging": "true",
+    "therm": "Note: No thermal warning level has been recorded Note: No performance warning level has been recorded Note: No CPU power status has been recorded ",
+    "top10": " %CPU    RSS COMM\n 20.1 372064 /Users/savi/Library/Application Support/Claude/claude-code/2.1.334/0a42002829ef/claude.app/Contents/MacOS/claude\n  9.6  60704 /System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/Metadata.framework/Versions/A/Support/mds_stores\n  7.9 229600 /Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Versions/158.0.8127.108/Helpers/Google Chrome Helper (Aperitif Renderer).app/Contents/MacOS/Google Chrome Helper (Aperitif Renderer)\n  3.0  22336 /System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/Metadata.framework/Versions/A/Support/mdworker_shared\n  1.0 315888 /Users/savi/Library/Application Support/Claude/claude-code/2.1.334/0a42002829ef/claude.app/Contents/MacOS/claude\n  1.0 419552 /Applications/Google Chrome.app/Contents/MacOS/Google Chrome\n  0.8 139600 /Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Versions/158.0.8127.108/Helpers/Google Chrome Helper (Aperitif Renderer).app/Contents/MacOS/Google Chrome Helper (Aperitif Renderer)\n  0.7  41872 /System/Library/DriverExtensions/com.apple.DriverKit-AppleBCMWLAN.dext/com.apple.DriverKit-AppleBCMWLAN\n  0.7  99376 /Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Versions/158.0.8127.108/Helpers/Google Chrome Helper (Aperitif).app/Contents/MacOS/Google Chrome Helper (Aperitif)\n  0.6 369952 /Users/savi/Library/Application Support/Claude/claude-code/2.1.334/0a42002829ef/claude.app/Contents/MacOS/claude"
+  },
+  "after": {
+    "uptime": "19:33  up 3 days,  6:15, 1 user, load averages: 4.32 3.08 2.63",
+    "load1": "4.32",
+    "free_pct": "69",
+    "compressor_mb": "2759",
+    "swap_used_mb": "2807",
+    "power": "Now drawing from 'AC Power'  -InternalBattery-0 (id=23724131)\t81%; charging; 1:00 remaining present: true ",
+    "on_ac": "true",
+    "battery_pct": "81",
+    "charging": "true",
+    "therm": "Note: No thermal warning level has been recorded Note: No performance warning level has been recorded Note: No CPU power status has been recorded ",
+    "top10": " %CPU    RSS COMM\n 11.3  61408 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer\n  2.2 529648 /Applications/Claude.app/Contents/MacOS/Claude\n  1.2  41856 /System/Library/DriverExtensions/com.apple.DriverKit-AppleBCMWLAN.dext/com.apple.DriverKit-AppleBCMWLAN\n  1.1  20544 /System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/Metadata.framework/Versions/A/Support/mdworker_shared\n  0.9 376176 /Users/savi/Library/Application Support/Claude/claude-code/2.1.334/0a42002829ef/claude.app/Contents/MacOS/claude\n  0.9 224848 /Users/savi/Library/Application Support/Claude/claude-code/2.1.334/0a42002829ef/claude.app/Contents/MacOS/claude\n  0.5 427744 /Applications/Google Chrome.app/Contents/MacOS/Google Chrome\n  0.5 317728 /Users/savi/Library/Application Support/Claude/claude-code/2.1.334/0a42002829ef/claude.app/Contents/MacOS/claude\n  0.5 264064 /Users/savi/Library/Application Support/Claude/claude-code/2.1.334/0a42002829ef/claude.app/Contents/MacOS/claude\n  0.4  59536 /System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/Metadata.framework/Versions/A/Support/mds_stores"
+  }
+}
