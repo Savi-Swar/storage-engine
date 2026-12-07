@@ -117,7 +117,7 @@ class Details(unittest.TestCase):
             r,
         )
         self.assertIn("Its suspected source is a snapshot install cut short by a kill", r)
-        self.assertIn("one stale read in the same area has a likely cause, fixed but not confirmed", r)
+        self.assertIn("one stale read in the same area has one possible cause fixed, not shown to be its cause", r)
         self.assertIn(
             "0 of 24 replays failed on the code it failed on, 1 of 23 after PR 14's fixes, "
             "0 of 24 after PR 19 and PR 20",

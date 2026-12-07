@@ -286,6 +286,32 @@ fn fifty_cluster_seeds_pass_with_faults() {
         "{wal} WAL and {flush} flush faults"
     );
     assert!(stops >= 20, "{stops} fail-stops");
+    // Each stop site fires on its own. A missed session row or applied
+    // marker harms only rarely (a retried request reaching that replica, a
+    // restart replaying from the wrong index), so the linearizability check
+    // alone would not notice one of these stops going missing. Seeds 1..51
+    // gave 52, 51 and 45 (Dec 7).
+    let stops_at = |site: &str| -> u64 {
+        rows.iter()
+            .flat_map(|r| {
+                r["world"]["fail_stops"]
+                    .as_object()
+                    .unwrap()
+                    .iter()
+                    .filter(|(k, _)| k.contains(site))
+                    .map(|(_, v)| v.as_u64().unwrap())
+                    .collect::<Vec<_>>()
+            })
+            .sum()
+    };
+    for site in [
+        ": apply ",
+        ": session row at",
+        ": cannot record the applied marker",
+    ] {
+        let n = stops_at(site);
+        assert!(n >= 10, "{n} fail-stops at {site:?}");
+    }
 }
 
 #[test]

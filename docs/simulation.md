@@ -16,9 +16,9 @@ state machine. Every bug found since has been above that layer:
 - a snapshot install cut short by a kill left the engine behind its log (PR 19);
 - the server could hand out an old timestamp (PR 14);
 - a joiner could not reach a leader it had not been told about (PR 20);
-- the stale read from CI run 47555405024, whose likely cause (a replica
-  ignoring a failed engine write during apply) the simulator now
-  reproduces (below).
+- the stale read from CI run 47555405024: one way to produce it (a replica
+  ignoring a failed engine write during apply) is now reproduced in the
+  simulator, though it is not shown to have happened in that run (below).
 
 The real-process harness (`src/bin/jepsen.rs` and the campaigns) finds this
 class of bug in hours of fault injection, but it cannot replay one. Seed
@@ -200,18 +200,49 @@ two controls, of which only `install-cut-short` is on the list (the
 The cluster scenario injects engine I/O failures through `rt::io_fault`: a
 flush fails with probability 2% and then fails for 0.1 to 2 simulated
 seconds (writes stall and then fail with the engine's background error),
-and a WAL write fails on its own with probability 0.2%. Injection stops at
-the final heal, like the network's faults. A node that fails to start on an
+and a WAL write fails on its own with probability 0.2%. An injected WAL
+failure writes nothing: a record half written to the file is not modelled.
+Injection stops at the final heal, like the network's faults. A node that fails to start on an
 injected error stays down until the nemesis restarts it.
 
 Before PR 56, a replica whose engine failed a write during apply printed the
 error and went on: its state missed a write its log had, so a later read
-could return the value from before it. That is one cause of the stale read
-in CI run 47555405024; that run's logs were lost, so it is not confirmed as
-its cause. PR 56 stops the replica instead (`rt::fail_stop`) when an apply,
-a session row, the applied marker, a snapshot record or a snapshot install
-fails with an error only that replica can have; a rejection that every
-replica makes alike (`InvalidArgument`, `Conflict`) still goes on.
+could return the value from before it. That is one way to produce the stale
+read in CI run 47555405024, not shown to be what happened there: that test
+injects no write failures, and the run's logs were lost. PR 56 stops the
+replica instead (`rt::fail_stop`) when an apply (splits included: a failed
+file operation during a split now stops the replica rather than leave it
+half split), a session row, the applied marker, a snapshot record or a
+snapshot install fails with an error only that replica can have; a rejection
+that every replica makes alike (`InvalidArgument`, `Conflict`) still goes on.
+Under the simulator the node crashes and restarts; outside it, `fail_stop`
+panics and ends the replica's server thread. Only the simulator injects
+these failures, so the stop on a real server is not exercised by a test
+beyond the existing failed-install one.
+
+What each part is shown by:
+
+- The op path: the `apply-ignores-errors` control below. Without its stop
+  (and the session row's), 50 of 200 seeds serve a stale read.
+- The session row and the applied marker: `tests/sim.rs` asserts each stop
+  fires at least 10 times in seeds 1 to 50 (51 and 45 on Dec 7). No run
+  shows harm when either is missing: a missed session row matters only if a
+  retry of the same request later reaches that replica, and the simulated
+  clients rarely do that. So the test checks that the stop happens, not
+  that skipping it breaks linearizability.
+- The snapshot record and install: they fired 5 times in 200 seeds and are
+  not asserted.
+
+Not covered, and still logged and ignored: a failed Raft log append, hard
+state write or sync, and a failed write of the member list. The simulator
+injects no Raft-log faults. A WAL write that fails halfway leaves a torn
+record; the engine keeps accepting writes, and a restart's log replay stops
+at the torn record, so later acknowledged writes in that file would be lost.
+The injected failure is all or nothing, so the simulator cannot show this.
+A node whose start fails is treated as an injected failure when the error's
+text contains "injected", which a wrapped error also matches; injection
+stops before the last restart, so a start failure there still fails the
+run.
 
 At commit `aa2cccc` (`results/sim/2026-12-07-apply-errors/`):
 

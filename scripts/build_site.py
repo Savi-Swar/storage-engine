@@ -506,7 +506,7 @@ def scorecard() -> tuple[str, list[str]]:
                 "Its suspected source is a snapshot install cut short by a kill; fixes for that landed"
                 + (
                     (
-                        ", and one stale read in the same area has a likely cause, fixed but not confirmed (below)"
+                        ", and one stale read in the same area has one possible cause fixed, not shown to be its cause (below)"
                         if apply_errors()
                         else ", and one unexplained stale read in the same area is still open (below)"
                     )
