@@ -2,9 +2,11 @@
 
 Status: both layers exist, December 2026. Layer 1 is `tests/raft_sim.rs`
 with the checker in `src/linearizability.rs`; layer 2 is `src/bin/jepsen.rs`
-driving real `rkv` processes. The long runs (10 hours, then 50) are still
-to be scheduled on a quiet machine; so far only smoke runs of 6 to 8
-seconds have been done, both clean.
+driving real `rkv` processes. The long runs now run as campaigns on
+GitHub's runners (`.github/workflows/campaign.yml`): 10 hours of the
+linear mode, 50 hours of the transactional mode and 10 hours of the
+learner mode, each summarised under `results/evidence/campaigns/` and in
+the README with the numbers checked against those files.
 
 ## Layer 1: deterministic simulation (in process, virtual time)
 
@@ -57,15 +59,74 @@ after which the op is recorded as unresponded), and runs a seeded nemesis:
   on every node (`RequestKind::Chaos { partition_from, .. }` makes the
   transport drop Raft messages to and from those peers in both
   directions); healed 1 to 4 s later. No root, no `pf`;
-- `stall`: 200 ms sleep before every log sync on one node for 1 to 3 s.
+- `stall`: 200 ms sleep before every log sync on one node for 1 to 3 s;
+- `learner` (not in the default set): a spare node, started empty with
+  `--join`, is added to shard 0 as a Raft learner; the shard's leader and
+  the learner are cut off from the other voters for 1 to 4 s; then the cut
+  heals and the learner is removed and its replica retired, and the cycle
+  repeats. With this nemesis, one extra client per voter only reads and
+  never leaves its node. A client that follows the leader hangs on its next
+  write to the cut-off leader and moves on, so without these pinned
+  readers nobody reads from the old leader after the new one takes
+  writes. `--no-check-quorum` (test-only, never a production setting) starts
+  the nodes with Raft check-quorum off, so the cut-off leader stays leader
+  for the whole cut instead of about 150 ms. Reads must stay linearizable either way: check-quorum
+  bounds how long a deposed leader leads, and read safety must not rest
+  on that timing.
+
+Actions run 47560422215 (one runner, 60 s runs, 4 clients plus the
+pinned readers; reports in `results/evidence/jepsen-learner/run-47560422215/`.
+Each report's `params` records `check_quorum`, `negative_controls_build`
+and `rkv_break`, and `scripts/test_jepsen_learner_evidence.py` checks them
+against the file names):
+
+| Build | check-quorum | Seeds | Learner cycles | Verdict |
+| --- | --- | --- | --- | --- |
+| normal | off | 1, 2, 3 | 16, 16, 13 | linearizable, every run |
+| normal | on | 1, 2 | 16, 16 | linearizable, every run |
+| `RKV_BREAK=learner-read-quorum` | off | 1 (30 s) | | stale read, exit 1 (`results/evidence/jepsen/negative-learner-read-quorum.json`) |
+| `RKV_BREAK=learner-read-quorum` | on | 1, 2, 3 | 16, 16, 13 | linearizable: not caught |
+
+With check-quorum on, the broken server passed all three runs: the
+cut-off leader steps down within about 150 ms, before the majority has
+elected a new leader and taken writes, so this workload never sees the
+stale read. A campaign that is meant to cover this class of bug has to
+run the learner nemesis with `--no-check-quorum`.
+
+The campaign workflow has a learner mode for that
+(`campaign/learner-<hours>h-<jobs>j`): every chunk runs
+`--nemesis learner --no-check-quorum`, and after the matrix one more chunk
+of the same length runs on the `RKV_BREAK=learner-read-quorum` build. The
+campaign fails unless that chunk comes out not linearizable (exit 1), so
+its result shows the nemesis and checker would have caught the bug at the
+campaign's own chunk length. The node-liveness check covers the spare
+(node 4) as well. The first 10-hour learner campaign (Actions run
+47623620255) was clean, and its negative-control chunk was caught
+(`results/evidence/campaigns/learner-10h/`; counts in the README).
+
+The learner nemesis is checked against a broken server
+(`scripts/negative-controls.sh`, `RKV_BREAK=learner-read-quorum`, built
+only with the `negative-controls` feature). That server counts learners'
+heartbeat replies toward a read quorum, the stale-read bug fixed in
+67b627e, and the checker must flag it. The nemesis also found that a
+retired replica re-created at the same address could be killed by a
+heartbeat meant for its previous incarnation ("commit 256 beyond last
+index 0").
 
 At the end everything is healed and restarted, the clients drain, each key
 is read from every node and the values must agree, and the full history
 goes through the linearizability checker. The report
 (`results/jepsen/<timestamp>.json`) records machine and load average
 before and after, parameters, the nemesis schedule with timestamps, op
-counts, and the verdict; the process exits 1 on a violation and 2 on a
-final-state disagreement. Clock skew is not injected at this layer yet (the
+counts, and the verdict; the process exits 1 on a violation, 2 on a
+final-state disagreement, and 3 when the run is inconclusive: too few
+operations, a nemesis that never fired, or a register whose check ran out of
+search budget (2 million states in one segment). The last is reported as
+`"linearizable": null` with the history in `checker_unknown`, never as a
+violation. In a campaign such a chunk is listed under `unknown_chunks`, not
+`anomalous_chunks`, but like any non-zero exit it stops that job's later
+chunks, keeps its node logs, and fails the summary: deliberately, since an
+undecided check needs a person to rerun it offline with a larger budget. Clock skew is not injected at this layer yet (the
 server's tick is wall-clock; the simulator covers skew).
 
 ### Transaction mode (`--txn`)

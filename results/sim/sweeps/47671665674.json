@@ -1,0 +1,77 @@
+{
+ "_doc": "One sim-sweep run, from its public job logs (scripts/sweep_record.py).",
+ "conclusion": "success",
+ "created_at": "2026-12-06T16:13:05Z",
+ "event": "push",
+ "failed": 0,
+ "head_sha": "19d69985f2e1568fa4619aa110f54f1338b7f63d",
+ "jobs": [
+  {
+   "conclusion": "success",
+   "name": "sweep 0 (cluster)",
+   "sweep": {
+    "commit": "19d69985f2e1568fa4619aa110f54f1338b7f63d",
+    "end": 4002464,
+    "failed": 0,
+    "failed_seeds": [],
+    "runs": 2464,
+    "scenario": "cluster",
+    "seeds_per_hour": 14678,
+    "start": 4000000,
+    "stopped": "time budget",
+    "wall_secs": 604.3
+   }
+  },
+  {
+   "conclusion": "success",
+   "name": "sweep 1 (cluster)",
+   "sweep": {
+    "commit": "19d69985f2e1568fa4619aa110f54f1338b7f63d",
+    "end": 5003104,
+    "failed": 0,
+    "failed_seeds": [],
+    "runs": 3104,
+    "scenario": "cluster",
+    "seeds_per_hour": 18531,
+    "start": 5000000,
+    "stopped": "time budget",
+    "wall_secs": 603.0
+   }
+  },
+  {
+   "conclusion": "success",
+   "name": "sweep 2 (cluster)",
+   "sweep": {
+    "commit": "19d69985f2e1568fa4619aa110f54f1338b7f63d",
+    "end": 6003200,
+    "failed": 0,
+    "failed_seeds": [],
+    "runs": 3200,
+    "scenario": "cluster",
+    "seeds_per_hour": 19138,
+    "start": 6000000,
+    "stopped": "time budget",
+    "wall_secs": 601.9
+   }
+  },
+  {
+   "conclusion": "success",
+   "name": "sweep 3 (engine)",
+   "sweep": {
+    "commit": "19d69985f2e1568fa4619aa110f54f1338b7f63d",
+    "end": 7020640,
+    "failed": 0,
+    "failed_seeds": [],
+    "runs": 20640,
+    "scenario": "engine",
+    "seeds_per_hour": 123808,
+    "start": 7000000,
+    "stopped": "time budget",
+    "wall_secs": 600.2
+   }
+  }
+ ],
+ "jobs_without_summary": [],
+ "run_id": 47671665674,
+ "runs": 29408
+}

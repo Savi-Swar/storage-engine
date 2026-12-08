@@ -1,0 +1,54 @@
+{
+  "step": "fillrandom-100-rocksdb-r2",
+  "order": 14,
+  "commit": "56103a50f93b9100fc641a1e9f7ebbc9c2af49f3",
+  "start": "2026-12-07T15:00:47Z",
+  "end": "2026-12-07T15:01:07Z",
+  "exit_code": 0,
+  "bg_work": false,
+  "lock_mode_at_end": "HARD",
+  "gate_met": false,
+  "gate_busy": "free 45%, compressor 5854 MB; busy: none",
+  "cooldown_wait_s": 141,
+  "start_load1": 2.49,
+  "quiet_gate_load1_max": 2.5,
+  "quiet_gate_met": true,
+  "swap_growth_mb": 0,
+  "swap_growth_ok": true,
+  "therm_changed": false,
+  "ac_lost": false,
+  "battery_pct": [
+    100,
+    100
+  ],
+  "charging": [
+    true,
+    true
+  ],
+  "before": {
+    "uptime": "10:00  up 3 days, 20:42, 1 user, load averages: 2.49 2.62 2.24",
+    "load1": "2.49",
+    "free_pct": "57",
+    "compressor_mb": "4740",
+    "swap_used_mb": "3865",
+    "power": "Now drawing from 'AC Power'  -InternalBattery-0 (id=23724131)\t100%; charged; 0:00 remaining present: true ",
+    "on_ac": "true",
+    "battery_pct": "100",
+    "charging": "true",
+    "therm": "Note: No thermal warning level has been recorded Note: No performance warning level has been recorded Note: No CPU power status has been recorded ",
+    "top10": " %CPU    RSS COMM\n  8.5  16672 /sbin/launchd\n  0.6 222112 /Users/savi/Library/Application Support/Claude/claude-code/2.1.334/0a42002829ef/claude.app/Contents/MacOS/claude\n  0.5  93776 /Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Versions/158.0.8127.108/Helpers/Google Chrome Helper (Aperitif).app/Contents/MacOS/Google Chrome Helper (Aperitif)\n  0.4  16480 /usr/sbin/bluetoothd\n  0.4  47744 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer\n  0.4 401488 /Applications/Google Chrome.app/Contents/MacOS/Google Chrome\n  0.2   7024 bash\n  0.2   3984 /usr/libexec/configd\n  0.1   2368 bash\n  0.1  11536 /usr/libexec/locationd"
+  },
+  "after": {
+    "uptime": "10:01  up 3 days, 20:43, 1 user, load averages: 3.56 2.87 2.34",
+    "load1": "3.56",
+    "free_pct": "45",
+    "compressor_mb": "6552",
+    "swap_used_mb": "3865",
+    "power": "Now drawing from 'AC Power'  -InternalBattery-0 (id=23724131)\t100%; charged; 0:00 remaining present: true ",
+    "on_ac": "true",
+    "battery_pct": "100",
+    "charging": "true",
+    "therm": "Note: No thermal warning level has been recorded Note: No performance warning level has been recorded Note: No CPU power status has been recorded ",
+    "top10": " %CPU    RSS COMM\n  1.0   5344 /usr/libexec/opendirectoryd\n  0.7   3728 /usr/sbin/notifyd\n  0.3  15616 /sbin/launchd\n  0.3  46272 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer\n  0.3  12576 /usr/libexec/logd\n  0.3   2384 bash\n  0.2  15792 /usr/sbin/bluetoothd\n  0.1   3040 /usr/sbin/cfprefsd\n  0.1  90432 /Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Versions/158.0.8127.108/Helpers/Google Chrome Helper (Aperitif).app/Contents/MacOS/Google Chrome Helper (Aperitif)\n  0.1  21344 /usr/libexec/sharingd"
+  }
+}

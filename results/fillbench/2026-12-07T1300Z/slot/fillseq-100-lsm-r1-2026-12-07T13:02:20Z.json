@@ -1,0 +1,54 @@
+{
+  "step": "fillseq-100-lsm-r1",
+  "order": 2,
+  "commit": "5ab14eb9eb67cfee2b3227f4fead5b9d5a42c244",
+  "start": "2026-12-07T13:02:20Z",
+  "end": "2026-12-07T13:02:44Z",
+  "exit_code": 0,
+  "bg_work": false,
+  "lock_mode_at_end": "HARD",
+  "gate_met": true,
+  "gate_busy": "",
+  "cooldown_wait_s": 45,
+  "start_load1": 2.44,
+  "quiet_gate_load1_max": 2.5,
+  "quiet_gate_met": true,
+  "swap_growth_mb": 0,
+  "swap_growth_ok": true,
+  "therm_changed": false,
+  "ac_lost": false,
+  "battery_pct": [
+    100,
+    100
+  ],
+  "charging": [
+    true,
+    true
+  ],
+  "before": {
+    "uptime": " 8:02  up 3 days, 18:44, 1 user, load averages: 2.44 2.43 2.49",
+    "load1": "2.44",
+    "free_pct": "64",
+    "compressor_mb": "3697",
+    "swap_used_mb": "4322",
+    "power": "Now drawing from 'AC Power'  -InternalBattery-0 (id=23724131)\t100%; charged; 0:00 remaining present: true ",
+    "on_ac": "true",
+    "battery_pct": "100",
+    "charging": "true",
+    "therm": "Note: No thermal warning level has been recorded Note: No performance warning level has been recorded Note: No CPU power status has been recorded ",
+    "top10": " %CPU    RSS COMM\n  1.4  39296 /opt/homebrew/bin/tailscaled\n  0.6  12576 /usr/libexec/dasd\n  0.2   7872 bash\n  0.2   3584 /usr/sbin/notifyd\n  0.1 278768 /Users/savi/Library/Application Support/Claude/claude-code/2.1.334/0a42002829ef/claude.app/Contents/MacOS/claude\n  0.1   2288 bash\n  0.1 437936 /Applications/Claude.app/Contents/MacOS/Claude\n  0.1  31088 /System/Library/CoreServices/ControlCenter.app/Contents/MacOS/ControlCenter\n  0.1   1968 /usr/libexec/clocksyncd\n  0.0  11600 /usr/libexec/ReportMemoryException"
+  },
+  "after": {
+    "uptime": " 8:02  up 3 days, 18:44, 1 user, load averages: 3.24 2.63 2.56",
+    "load1": "3.24",
+    "free_pct": "52",
+    "compressor_mb": "5663",
+    "swap_used_mb": "4322",
+    "power": "Now drawing from 'AC Power'  -InternalBattery-0 (id=23724131)\t100%; charged; 0:00 remaining present: true ",
+    "on_ac": "true",
+    "battery_pct": "100",
+    "charging": "true",
+    "therm": "Note: No thermal warning level has been recorded Note: No performance warning level has been recorded Note: No CPU power status has been recorded ",
+    "top10": " %CPU    RSS COMM\n  1.9  60688 /Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Versions/158.0.8127.108/Helpers/Google Chrome Helper (Aperitif Renderer).app/Contents/MacOS/Google Chrome Helper (Aperitif Renderer)\n  1.1  37824 /System/Library/DriverExtensions/com.apple.DriverKit-AppleBCMWLAN.dext/com.apple.DriverKit-AppleBCMWLAN\n  1.0   4992 /usr/libexec/opendirectoryd\n  1.0  81008 /Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Versions/158.0.8127.108/Helpers/Google Chrome Helper (Aperitif).app/Contents/MacOS/Google Chrome Helper (Aperitif)\n  0.9 266544 /Applications/Google Chrome.app/Contents/MacOS/Google Chrome\n  0.4  29728 /Applications/Raycast.app/Contents/MacOS/Raycast\n  0.3   9888 /usr/libexec/logd\n  0.3  21232 /usr/libexec/sharingd\n  0.3  14704 /usr/sbin/bluetoothd\n  0.2   6672 /usr/libexec/rapportd"
+  }
+}

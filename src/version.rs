@@ -443,13 +443,42 @@ fn sort_level(level: usize, files: &mut [Arc<LiveFile>]) {
     }
 }
 
+/// Serialize `doc` and hand it to `w` in one `write_all`. Serializing
+/// straight into a `File` made each of serde_json's small writes (a
+/// number, a comma) its own system call: most of the compaction
+/// thread's time under TPC-C (docs/tpcc.md, "Where the CPU goes").
+fn write_manifest_to(w: &mut impl std::io::Write, doc: &ManifestDoc) -> Result<()> {
+    let bytes = serde_json::to_vec(doc).map_err(std::io::Error::other)?;
+    w.write_all(&bytes)?;
+    Ok(())
+}
+
+thread_local! {
+    /// `write` calls that manifest files written on this thread received.
+    static MANIFEST_WRITE_CALLS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
+/// The manifest file, counting the `write` calls it gets, so a test can pin
+/// that writing a manifest is one call on the path compaction takes.
+struct CountedFile(fs::File);
+
+impl std::io::Write for CountedFile {
+    fn write(&mut self, b: &[u8]) -> std::io::Result<usize> {
+        MANIFEST_WRITE_CALLS.with(|c| c.set(c.get() + 1));
+        std::io::Write::write(&mut self.0, b)
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        std::io::Write::flush(&mut self.0)
+    }
+}
+
 fn write_manifest_doc(dir: &Path, doc: &ManifestDoc) -> Result<()> {
     let tmp = dir.join("MANIFEST.tmp");
     let path = dir.join("MANIFEST");
     {
-        let mut f = fs::File::create(&tmp)?;
-        serde_json::to_writer(&mut f, doc).map_err(std::io::Error::other)?;
-        f.sync_all()?;
+        let mut f = CountedFile(fs::File::create(&tmp)?);
+        write_manifest_to(&mut f, doc)?;
+        f.0.sync_all()?;
     }
     fs::rename(&tmp, &path)?;
     // Make the rename durable.
@@ -469,6 +498,75 @@ mod tests {
             smallest: make_internal_key(lo.as_bytes(), 1, Kind::Put),
             largest: make_internal_key(hi.as_bytes(), 1, Kind::Put),
             num_entries: 10,
+        }
+    }
+
+    /// Counts the calls a writer gets, as the file would count system calls.
+    struct CountingWriter {
+        writes: usize,
+        bytes: Vec<u8>,
+    }
+
+    impl std::io::Write for CountingWriter {
+        fn write(&mut self, b: &[u8]) -> std::io::Result<usize> {
+            self.writes += 1;
+            self.bytes.extend_from_slice(b);
+            Ok(b.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn the_manifest_reaches_the_file_in_one_write_and_unchanged() {
+        let dir = tempfile::tempdir().unwrap();
+        let (vs, _) = VersionSet::open(dir.path(), 7).unwrap();
+        let mut e = VersionEdit::default();
+        for n in 0..40 {
+            e.added
+                .push((1, meta(n + 2, &format!("k{n:03}"), &format!("k{n:03}z"))));
+        }
+        vs.log_and_apply(e).unwrap();
+        let on_disk = fs::read(dir.path().join("MANIFEST")).unwrap();
+        let doc: ManifestDoc = serde_json::from_slice(&on_disk).unwrap();
+        let mut w = CountingWriter {
+            writes: 0,
+            bytes: Vec::new(),
+        };
+        write_manifest_to(&mut w, &doc).unwrap();
+        // Serializing into the writer directly made thousands of calls here.
+        assert_eq!(w.writes, 1);
+        // The same bytes as before: an existing MANIFEST still reads.
+        assert_eq!(w.bytes, on_disk);
+    }
+
+    #[test]
+    fn applying_an_edit_writes_the_manifest_file_in_one_call() {
+        // 40 files is a small manifest; 400 is several times a `BufWriter`'s
+        // 8 KiB, so a buffered writer would reach the file in several calls.
+        for files in [40u64, 400] {
+            let dir = tempfile::tempdir().unwrap();
+            let (vs, _) = VersionSet::open(dir.path(), 7).unwrap();
+            let mut e = VersionEdit::default();
+            for n in 0..files {
+                e.added
+                    .push((1, meta(n + 2, &format!("k{n:04}"), &format!("k{n:04}z"))));
+            }
+            let before = MANIFEST_WRITE_CALLS.with(|c| c.get());
+            vs.log_and_apply(e).unwrap();
+            // The path compaction takes, not only the helper: one manifest,
+            // one `write` (serde_json into the file directly made over 3,000
+            // for 40 files).
+            assert_eq!(
+                MANIFEST_WRITE_CALLS.with(|c| c.get()) - before,
+                1,
+                "{files} files"
+            );
+            if files == 400 {
+                let len = fs::metadata(dir.path().join("MANIFEST")).unwrap().len();
+                assert!(len > 4 * 8192, "manifest of {len} bytes");
+            }
         }
     }
 

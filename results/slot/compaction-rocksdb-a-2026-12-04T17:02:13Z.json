@@ -1,0 +1,26 @@
+{
+  "step": "compaction-rocksdb-a",
+  "commit": "c907db7",
+  "start": "2026-12-04T17:02:13Z",
+  "end": "2026-12-04T17:03:46Z",
+  "exit_code": 0,
+  "bg_work": false,
+  "lock_mode": "HARD",
+  "swap_growth_mb": -56,
+  "swap_growth_ok": true,
+  "before": {
+    "uptime": "12:02  up 22:44, 1 user, load averages: 2.48 3.07 3.97",
+    "free_pct": "79",
+    "swap_used_mb": "4464",
+    "foreign": ""
+  },
+  "after": {
+    "uptime": "12:03  up 22:45, 1 user, load averages: 4.21 3.49 4.08",
+    "free_pct": "80",
+    "swap_used_mb": "4408",
+    "foreign": "71574 99.6% 86MB /usr/bin/grep; "
+  },
+  "quiet_gate_load1_max": 2.5,
+  "quiet_gate_met": true,
+  "quiet_gate_note": "added after the slot (Dec 4 review): 1-minute load at the step's start against the 2.5 quiet gate"
+}

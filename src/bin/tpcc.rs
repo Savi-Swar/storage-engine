@@ -20,7 +20,10 @@
 
 use clap::Parser;
 use hdrhistogram::Histogram;
-use lsm::replicated::{Admin, ClientError, ShardMap, ShardedClient, Transaction, TxnError};
+use lsm::replicated::{
+    Admin, Client, ClientError, ReadStats, RequestKind, ResponseBody, ShardMap, ShardedClient,
+    Transaction, TxnError, TxnStats,
+};
 use rand::rngs::StdRng;
 use rand::{Rng, SeedableRng};
 use std::collections::{BTreeMap, BTreeSet};
@@ -61,6 +64,10 @@ struct Args {
     no_sync: bool,
     #[arg(long, default_value_t = 1)]
     seed: u64,
+    /// Run the terminal threads at this nice value (Linux, where nice is
+    /// per thread), so the servers get the CPU first.
+    #[arg(long, default_value_t = 0)]
+    terminal_nice: u32,
     #[arg(long)]
     dir: Option<PathBuf>,
     #[arg(long, default_value = "results/tpcc")]
@@ -180,6 +187,9 @@ fn spawn(
 }
 
 fn loadavg() -> String {
+    if let Ok(s) = fs::read_to_string("/proc/loadavg") {
+        return s.split_whitespace().take(3).collect::<Vec<_>>().join(" ");
+    }
     Command::new("sysctl")
         .args(["-n", "vm.loadavg"])
         .output()
@@ -187,6 +197,104 @@ fn loadavg() -> String {
         .filter(|o| o.status.success())
         .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
         .unwrap_or_else(|| "unknown".into())
+}
+
+/// Lower the calling thread's CPU priority. Linux only: nice is per thread
+/// there, and `/proc/thread-self` names the thread.
+fn renice_self(n: u32) {
+    let tid = fs::read_link("/proc/thread-self")
+        .ok()
+        .and_then(|p| p.file_name()?.to_str()?.parse::<u64>().ok())
+        .expect("--terminal-nice needs Linux");
+    let ok = Command::new("renice")
+        .args(["-n", &n.to_string(), "-p", &tid.to_string()])
+        .stdout(Stdio::null())
+        .status()
+        .is_ok_and(|s| s.success());
+    assert!(ok, "renice of terminal thread {tid} failed");
+}
+
+/// Every replica's read stats (`ReadStats`), summed over all shards.
+fn server_reads(map: &ShardMap) -> ReadStats {
+    let mut sum = ReadStats::default();
+    for s in &map.shards {
+        for a in map.shard_addrs(s) {
+            let mut c = Client::new(vec![a]);
+            c.timeout = Duration::from_secs(2);
+            if let Ok(ResponseBody::Status(st)) = c.call(RequestKind::Status) {
+                sum.add(&st.reads);
+            }
+        }
+    }
+    sum
+}
+
+fn server_reads_json(r: &ReadStats, secs: f64) -> serde_json::Value {
+    let ms = |us: u64| (r.reads > 0).then(|| us as f64 / 1000.0 / r.reads as f64);
+    serde_json::json!({
+        "reads": r.reads,
+        "reads_per_sec": r.reads as f64 / secs,
+        "ms_per_read": {
+            "queue": ms(r.queue_us),
+            "index": ms(r.index_us),
+            "apply": ms(r.apply_us),
+            "serve": ms(r.serve_us),
+        },
+        "raft_msgs_in_per_sec": r.msgs_in as f64 / secs,
+        "raft_msgs_out_per_sec": r.msgs_out as f64 / secs,
+    })
+}
+
+/// Linux run queue: runnable tasks (`/proc/loadavg` field 4, which counts
+/// the reader itself) and the CPU pressure stall total (`/proc/pressure/cpu`
+/// "some", microseconds). None elsewhere.
+fn run_queue_sample() -> Option<(u64, Option<u64>)> {
+    let la = fs::read_to_string("/proc/loadavg").ok()?;
+    let running = la
+        .split_whitespace()
+        .nth(3)?
+        .split('/')
+        .next()?
+        .parse()
+        .ok()?;
+    let stall = fs::read_to_string("/proc/pressure/cpu").ok().and_then(|p| {
+        p.lines()
+            .find(|l| l.starts_with("some"))?
+            .split_whitespace()
+            .find_map(|f| f.strip_prefix("total="))?
+            .parse()
+            .ok()
+    });
+    Some((running, stall))
+}
+
+/// Sample the run queue every 250 ms until `stop`.
+fn run_queue(stop: Arc<AtomicBool>) -> serde_json::Value {
+    let t0 = Instant::now();
+    let mut running = Vec::new();
+    let mut stall = (None, None);
+    while !stop.load(Ordering::Relaxed) {
+        if let Some((r, s)) = run_queue_sample() {
+            running.push(r);
+            stall = (stall.0.or(s), s);
+        }
+        thread::sleep(Duration::from_millis(250));
+    }
+    let cpus = thread::available_parallelism().map_or(0, |n| n.get());
+    running.sort_unstable();
+    let q = |f: f64| running.get(((running.len() as f64 - 1.0) * f).round() as usize);
+    let stall_pct = match stall {
+        (Some(a), Some(b)) => Some((b - a) as f64 / 1e4 / t0.elapsed().as_secs_f64()),
+        _ => None,
+    };
+    serde_json::json!({
+        "cpus": cpus,
+        "samples": running.len(),
+        "runnable_p50": q(0.5),
+        "runnable_p90": q(0.9),
+        "runnable_max": running.last(),
+        "cpu_pressure_some_pct": stall_pct,
+    })
 }
 
 // ---- transactions --------------------------------------------------------------
@@ -639,6 +747,61 @@ struct TermStats {
     lat: BTreeMap<Kind, Histogram<u64>>,
     /// New-Order commits per (w, d), for the consistency check.
     new_orders: BTreeMap<(u32, u32), u64>,
+    /// Where each kind's time went, over every attempt of the run.
+    phases: BTreeMap<Kind, Phases>,
+}
+
+/// Client-side time of one kind, summed over all its attempts (committed
+/// or not) and the backoff between them.
+#[derive(Default)]
+struct Phases {
+    attempts: u64,
+    commits: u64,
+    /// Wall time of all attempts, and the backoff sleeps between them.
+    wall: Duration,
+    backoff: Duration,
+    txn: TxnStats,
+}
+
+impl Phases {
+    fn add(&mut self, o: &Phases) {
+        self.attempts += o.attempts;
+        self.commits += o.commits;
+        self.wall += o.wall;
+        self.backoff += o.backoff;
+        self.txn.add(&o.txn);
+    }
+
+    /// Mean milliseconds per committed transaction, by phase. `other` is
+    /// what the phases do not cover: the driver's own work and routing.
+    fn json(&self) -> serde_json::Value {
+        let n = self.commits.max(1) as f64;
+        let ms = |d: Duration| (d.as_secs_f64() * 1000.0 / n * 1000.0).round() / 1000.0;
+        let t = &self.txn;
+        let covered = t.tso + t.read + t.prewrite + t.commit + t.rollback;
+        let other = self.wall.saturating_sub(covered);
+        serde_json::json!({
+            "commits": self.commits,
+            "attempts": self.attempts,
+            "ms_per_commit": {
+                "total": ms(self.wall + self.backoff),
+                "tso": ms(t.tso),
+                "read_excluding_lock_wait": ms(t.read.saturating_sub(t.lock_wait)),
+                "lock_wait": ms(t.lock_wait),
+                "prewrite": ms(t.prewrite),
+                "commit": ms(t.commit),
+                "rollback": ms(t.rollback),
+                "backoff": ms(self.backoff),
+                "other": ms(other),
+            },
+            "per_commit": {
+                "tso_calls": t.tso_calls as f64 / n,
+                "reads": t.reads as f64 / n,
+                "lock_waits": t.lock_waits as f64 / n,
+                "prewrite_groups": t.prewrite_groups as f64 / n,
+            },
+        })
+    }
 }
 
 fn hist() -> Histogram<u64> {
@@ -653,7 +816,11 @@ fn terminal(
     seed: u64,
     stop: Arc<AtomicBool>,
     window: Arc<Mutex<Option<(Instant, Instant)>>>,
+    nice: u32,
 ) -> TermStats {
+    if nice > 0 {
+        renice_self(nice);
+    }
     let mut rng = StdRng::seed_from_u64(seed ^ (term as u64).wrapping_mul(0x9e37_79b9));
     let mut cl = ShardedClient::new(map);
     cl.timeout = Duration::from_secs(10);
@@ -668,7 +835,16 @@ fn terminal(
         loop {
             seq += 1;
             tries += 1;
-            match attempt(&mut cl, &input, term, seq) {
+            let (before, a0) = (cl.stats, Instant::now());
+            let result = attempt(&mut cl, &input, term, seq);
+            let ph = st.phases.entry(kind).or_default();
+            ph.attempts += 1;
+            ph.wall += a0.elapsed();
+            ph.txn.add(&cl.stats.since(&before));
+            if result.is_ok() {
+                ph.commits += 1;
+            }
+            match result {
                 Ok(_) => {
                     let us = t0.elapsed().as_micros() as u64;
                     st.lat
@@ -695,9 +871,11 @@ fn terminal(
                         st.gave_up += 1;
                         break;
                     }
+                    let b0 = Instant::now();
                     thread::sleep(Duration::from_micros(
                         rng.gen_range(0..(200 * tries.min(20))),
                     ));
+                    st.phases.entry(kind).or_default().backoff += b0.elapsed();
                 }
                 Err(Fail::UserAbort) => {
                     st.user_aborts += 1;
@@ -883,11 +1061,17 @@ fn main() {
     let handles: Vec<_> = (0..args.terminals)
         .map(|term| {
             let (map, wl, stop, window) = (map.clone(), wl.clone(), stop.clone(), window.clone());
-            let seed = args.seed;
-            thread::spawn(move || terminal(term, map, wl, seed, stop, window))
+            let (seed, nice) = (args.seed, args.terminal_nice);
+            thread::spawn(move || terminal(term, map, wl, seed, stop, window, nice))
         })
         .collect();
     thread::sleep(Duration::from_secs(args.warmup));
+    let reads0 = server_reads(&map);
+    let rq_stop = Arc::new(AtomicBool::new(false));
+    let rq = {
+        let s = rq_stop.clone();
+        thread::spawn(move || run_queue(s))
+    };
     let w0 = Instant::now();
     *window.lock().unwrap() = Some((w0, w0 + Duration::from_secs(args.duration)));
     let load_during = {
@@ -896,7 +1080,11 @@ fn main() {
         thread::sleep(Duration::from_secs(args.duration - args.duration / 2));
         l
     };
+    let window_secs = w0.elapsed().as_secs_f64();
+    let reads = server_reads(&map).since(&reads0);
+    rq_stop.store(true, Ordering::Relaxed);
     stop.store(true, Ordering::Relaxed);
+    let run_queue = rq.join().unwrap();
     let mut all = TermStats::default();
     for h in handles {
         let s = h.join().unwrap();
@@ -914,6 +1102,9 @@ fn main() {
         }
         for (k, h) in s.lat {
             all.lat.entry(k).or_insert_with(hist).add(&h).unwrap();
+        }
+        for (k, p) in &s.phases {
+            all.phases.entry(*k).or_default().add(p);
         }
         all.user_aborts += s.user_aborts;
         all.unknown += s.unknown;
@@ -953,6 +1144,7 @@ fn main() {
         "replication": 3.min(args.nodes),
         "warehouses": args.warehouses,
         "terminals": args.terminals,
+        "terminal_nice": args.terminal_nice,
         "customers_per_district": args.customers,
         "items": args.items,
         "fsync": !args.no_sync,
@@ -962,6 +1154,15 @@ fn main() {
         "tpmc_equivalent": tpmc,
         "transactions_per_sec": all.committed_in_window.values().sum::<u64>() as f64 / args.duration as f64,
         "per_kind": per_kind,
+        // Client-side breakdown over the whole run (warmup included).
+        "phases": KINDS
+            .iter()
+            .filter_map(|k| all.phases.get(k).map(|p| (k.name().to_string(), p.json())))
+            .collect::<serde_json::Map<_, _>>(),
+        // Server-side, over the measured window: where every replica's
+        // reads spent their time (`ReadStats`), and the run queue.
+        "server_reads": server_reads_json(&reads, window_secs),
+        "run_queue": run_queue,
         "new_order_user_rollbacks": all.user_aborts,
         "unknown_outcomes": all.unknown,
         "gave_up_after_retries": all.gave_up,

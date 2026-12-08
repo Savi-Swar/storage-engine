@@ -139,19 +139,35 @@ pub enum KeyStatus {
     Missing,
 }
 
-/// Newest write record of `k` with `commit_ts <= at`: `(commit_ts, value)`.
-fn write_records(db: &Db, k: &[u8], at: u64) -> Result<Vec<(u64, Vec<u8>)>> {
+#[cfg(test)]
+thread_local! {
+    /// Write records `write_records` has read on this thread.
+    static RECORDS_READ: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// Write records of `k` with `commit_ts <= at`, newest first:
+/// `(commit_ts, value)`. Lazy: every caller stops at the first record or
+/// the first few, and a hot key has one record per transaction that ever
+/// wrote it, so reading them all made each call cost the key's history
+/// (docs/tpcc.md, "Where the CPU goes").
+fn write_records(
+    db: &Db,
+    k: &[u8],
+    at: u64,
+) -> Result<impl Iterator<Item = Result<(u64, Vec<u8>)>>> {
     let start = write_key(k, at);
     let end = row(k, AFTER_WRITE);
-    let mut out = Vec::new();
-    for kv in db.scan(Some(&start), Some(&end))? {
-        let (rk, v) = kv?;
-        let ts = rk[rk.len() - 8..].try_into().map(u64::from_be_bytes);
-        if let Ok(t) = ts {
-            out.push((!t, v));
+    Ok(db.scan(Some(&start), Some(&end))?.filter_map(|kv| {
+        #[cfg(test)]
+        RECORDS_READ.with(|c| c.set(c.get() + 1));
+        match kv {
+            Err(e) => Some(Err(e)),
+            Ok((rk, v)) => {
+                let ts = rk[rk.len() - 8..].try_into().map(u64::from_be_bytes);
+                ts.ok().map(|t| Ok((!t, v)))
+            }
         }
-    }
-    Ok(out)
+    }))
 }
 
 fn committed_start_ts(v: &[u8]) -> Option<u64> {
@@ -170,7 +186,8 @@ pub fn status(db: &Db, k: &[u8], start_ts: u64) -> Result<KeyStatus> {
     }
     // A commit record of start_ts has commit_ts > start_ts; a rollback
     // marker sits at commit_ts == start_ts. Both are newer than start_ts - 1.
-    for (commit_ts, v) in write_records(db, k, u64::MAX)? {
+    for r in write_records(db, k, u64::MAX)? {
+        let (commit_ts, v) = r?;
         if commit_ts < start_ts {
             break;
         }
@@ -197,7 +214,8 @@ pub fn prewrite(
         // own rollback marker. Other transactions' rollback markers are
         // not writes and do not conflict.
         let fcw = !broken("no-first-committer-wins");
-        for (commit_ts, v) in write_records(db, k, u64::MAX)? {
+        for r in write_records(db, k, u64::MAX)? {
+            let (commit_ts, v) = r?;
             if commit_ts < start_ts || !fcw {
                 break;
             }
@@ -313,7 +331,8 @@ pub fn get(db: &Db, k: &[u8], ts: u64) -> Result<Read> {
             return Ok(Read::Locked(l));
         }
     }
-    for (_, v) in write_records(db, k, ts)? {
+    for r in write_records(db, k, ts)? {
+        let (_, v) = r?;
         if let Some(s) = committed_start_ts(&v) {
             let data = db.get(&data_key(k, s))?;
             return Ok(Read::Value(match data.as_deref() {
@@ -728,6 +747,49 @@ mod tests {
         assert_eq!(commit(&db, &[b"a".to_vec()], 20, 21).unwrap(), Outcome::Ok);
         assert_eq!(val(&db, "a", 20).as_deref(), Some("1"));
         assert_eq!(val(&db, "a", 21), None);
+    }
+
+    #[test]
+    fn reads_and_writes_of_a_hot_key_do_not_read_its_whole_history() {
+        let (_d, db) = db();
+        let k = vec![b"w".to_vec()];
+        // 300 committed versions, as a TPC-C warehouse row gains them.
+        for i in 0..300u64 {
+            let (s, c) = (10 + 2 * i, 11 + 2 * i);
+            let v = format!("v{i}");
+            assert_eq!(
+                prewrite(&db, s, b"w", 100, &[m("w", Some(&v))]).unwrap(),
+                Outcome::Ok
+            );
+            assert_eq!(commit(&db, &k, s, c).unwrap(), Outcome::Ok);
+        }
+        let last = 11 + 2 * 299;
+        let read = |f: &mut dyn FnMut()| {
+            RECORDS_READ.with(|c| c.set(0));
+            f();
+            RECORDS_READ.with(|c| c.get())
+        };
+        // The newest version, and one from the middle of the history.
+        assert_eq!(
+            read(&mut || assert_eq!(val(&db, "w", u64::MAX).as_deref(), Some("v299"))),
+            1
+        );
+        assert!(read(&mut || assert_eq!(val(&db, "w", 311).as_deref(), Some("v150"))) <= 2);
+        // First committer wins looks at the records newer than its start.
+        assert_eq!(
+            read(&mut || assert_eq!(
+                prewrite(&db, last + 1, b"w", 100, &[m("w", Some("x"))]).unwrap(),
+                Outcome::Ok
+            )),
+            1
+        );
+        // Another transaction's status stops below its start too.
+        assert!(
+            read(&mut || assert_eq!(
+                status(&db, b"w", last - 1).unwrap(),
+                KeyStatus::Committed { commit_ts: last }
+            )) <= 3
+        );
     }
 
     #[test]

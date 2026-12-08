@@ -1,0 +1,29 @@
+[
+  {
+    "mutant": "no-snapshot-barrier",
+    "file": "src/sql/online.rs",
+    "test_target": "sql_schema",
+    "must_fail": "online_build_waits_for_transactions_older_than_the_index",
+    "baseline_exit": 0,
+    "mutant_exit": 101,
+    "failing_tests": [
+      "online_build_waits_for_transactions_older_than_the_index"
+    ],
+    "caught": true
+  },
+  {
+    "mutant": "cut-output-inside-user-key",
+    "file": "src/compaction.rs",
+    "test_target": "compaction_parallel",
+    "must_fail": "versions_of_one_key_never_straddle_two_files_of_a_level",
+    "baseline_exit": 0,
+    "mutant_exit": 101,
+    "failing_tests": [
+      "four_threads_min_overlap",
+      "four_threads_round_robin",
+      "one_thread_min_overlap",
+      "versions_of_one_key_never_straddle_two_files_of_a_level"
+    ],
+    "caught": true
+  }
+]

@@ -40,15 +40,19 @@ enum Target {
 }
 
 impl Target {
-    fn open(addr: Vec<String>, map: Option<PathBuf>) -> Target {
+    fn open(addr: Vec<String>, map: Option<PathBuf>, cluster: u64) -> Target {
         match map {
             Some(p) => {
                 let m = ShardMap::load(&p).unwrap_or_else(|e| panic!("load {}: {e}", p.display()));
-                Target::Map(p, ShardedClient::new(m))
+                let mut c = ShardedClient::new(m);
+                c.cluster = cluster;
+                Target::Map(p, c)
             }
             None => {
                 assert!(!addr.is_empty(), "give --addr or --map");
-                Target::Addrs(Client::new(addr))
+                let mut c = Client::new(addr);
+                c.cluster = cluster;
+                Target::Addrs(c)
             }
         }
     }
@@ -101,8 +105,17 @@ fn parse_nodes(specs: Vec<String>) -> BTreeMap<u64, String> {
 #[derive(Parser)]
 #[command(about = "Replicated key-value store on Raft + LSM")]
 struct Cli {
+    /// Cluster id in hex, the same for every member. A server records it
+    /// and refuses peers and checked clients of another cluster; a client
+    /// refuses nodes of another cluster. Omitted: unchecked.
+    #[arg(long, global = true, value_parser = parse_cluster_id, default_value = "0")]
+    cluster_id: u64,
     #[command(subcommand)]
     cmd: Cmd,
+}
+
+fn parse_cluster_id(s: &str) -> Result<u64, String> {
+    u64::from_str_radix(s.trim_start_matches("0x"), 16).map_err(|e| format!("{s}: {e}"))
 }
 
 #[derive(Subcommand)]
@@ -132,6 +145,17 @@ enum Cmd {
         /// (`rkv add-node` then `rkv rebalance`). Only on a fresh --dir.
         #[arg(long)]
         join: bool,
+        /// Keep the most recent this-many MiB of request handling per
+        /// shard in `trace.*` files (0: none).
+        #[arg(long, default_value_t = 0)]
+        trace_mb: u64,
+        /// Turn off Raft check-quorum. Test-only, never in production: a
+        /// leader cut off from its quorum then keeps leading, and taking
+        /// requests it cannot serve, until the partition heals. Reads must
+        /// stay linearizable without it (it only bounds how long a cut-off
+        /// leader leads), which is what the jepsen learner nemesis checks.
+        #[arg(long)]
+        no_check_quorum: bool,
     },
     Put {
         #[arg(long, value_delimiter = ',')]
@@ -235,8 +259,11 @@ enum Cmd {
     },
 }
 
-fn admin(map: &std::path::Path) -> Admin {
-    Admin::new(ShardMap::load(map).unwrap_or_else(|e| panic!("load {}: {e}", map.display())))
+fn admin(map: &std::path::Path, cluster: u64) -> Admin {
+    let mut a =
+        Admin::new(ShardMap::load(map).unwrap_or_else(|e| panic!("load {}: {e}", map.display())));
+    a.cluster = cluster;
+    a
 }
 
 fn save(a: &Admin, map: &std::path::Path) {
@@ -264,7 +291,17 @@ fn main() {
             no_sync,
             chaos,
             join,
+            trace_mb,
+            no_check_quorum,
         } => {
+            // A replica that breaks an invariant on any thread stops whole:
+            // a panicked shard thread would otherwise leave the process up
+            // with its listeners and peers still running.
+            let report = std::panic::take_hook();
+            std::panic::set_hook(Box::new(move |info| {
+                report(info);
+                std::process::abort();
+            }));
             let nodes = parse_nodes(peers);
             assert!(nodes.contains_key(&id), "this node's id must be in --peer");
             let mut cfg = NodeConfig::new(id, dir, nodes);
@@ -274,6 +311,9 @@ fn main() {
             cfg.sync = !no_sync;
             cfg.chaos = chaos;
             cfg.join = join;
+            cfg.trace_mb = trace_mb;
+            cfg.check_quorum = !no_check_quorum;
+            cfg.cluster_id = cli.cluster_id;
             let node = Node::start(cfg).expect("start node");
             eprintln!("rkv node {id} hosting shards {:?}", node.shards());
             loop {
@@ -298,13 +338,13 @@ fn main() {
             key,
             value,
         } => {
-            let mut t = Target::open(addr, map);
+            let mut t = Target::open(addr, map, cli.cluster_id);
             t.put(key.as_bytes(), value.as_bytes());
             t.close();
             println!("OK");
         }
         Cmd::Get { addr, map, key } => {
-            let mut t = Target::open(addr, map);
+            let mut t = Target::open(addr, map, cli.cluster_id);
             match t.get(key.as_bytes()) {
                 Some(v) => println!("{}", String::from_utf8_lossy(&v)),
                 None => println!("(nil)"),
@@ -312,7 +352,7 @@ fn main() {
             t.close();
         }
         Cmd::Del { addr, map, key } => {
-            let mut t = Target::open(addr, map);
+            let mut t = Target::open(addr, map, cli.cluster_id);
             t.delete(key.as_bytes());
             t.close();
             println!("OK");
@@ -324,7 +364,7 @@ fn main() {
             end,
             limit,
         } => {
-            let mut t = Target::open(addr, map);
+            let mut t = Target::open(addr, map, cli.cluster_id);
             let kvs = t.scan(
                 start.as_bytes(),
                 end.as_deref().map(|e| e.as_bytes()),
@@ -347,6 +387,7 @@ fn main() {
         Cmd::Split { map, at } => {
             let m = ShardMap::load(&map).expect("load map");
             let mut c = ShardedClient::new(m);
+            c.cluster = cli.cluster_id;
             let id = c.split(at.as_bytes()).expect("split");
             c.map().save(&map).expect("save map");
             println!(
@@ -373,14 +414,14 @@ fn main() {
             }
         }
         Cmd::AddNode { map, node } => {
-            let mut a = admin(&map);
+            let mut a = admin(&map, cli.cluster_id);
             let (id, base) = node.split_once('=').expect("id=host:port");
             a.add_node(id.parse().expect("node id"), base);
             save(&a, &map);
             println!("node {id} at {base} added; run `rkv rebalance` to give it replicas");
         }
         Cmd::Status { map } => {
-            let a = admin(&map);
+            let a = admin(&map, cli.cluster_id);
             for d in &a.map.shards {
                 println!("shard {} [{}, {}):", d.id, show(&d.start), show(&d.end));
                 for n in &d.replicas {
@@ -408,7 +449,7 @@ fn main() {
             from,
             to,
         } => {
-            let mut a = admin(&map);
+            let mut a = admin(&map, cli.cluster_id);
             a.move_replica(shard, from, to).expect("move");
             save(&a, &map);
             println!("shard {shard}: replica moved from node {from} to node {to}");
@@ -419,7 +460,7 @@ fn main() {
             max_bytes,
             min_bytes,
         } => {
-            let mut a = admin(&map);
+            let mut a = admin(&map, cli.cluster_id);
             match watch {
                 None => {
                     let moves = a.rebalance().expect("rebalance");
@@ -451,7 +492,7 @@ fn main() {
             }
         }
         Cmd::SplitLarge { map, max_bytes } => {
-            let mut a = admin(&map);
+            let mut a = admin(&map, cli.cluster_id);
             let splits = a.split_large(max_bytes).expect("split");
             save(&a, &map);
             for (old, new) in &splits {
@@ -461,7 +502,7 @@ fn main() {
             println!("{} splits", splits.len());
         }
         Cmd::Merge { map, left } => {
-            let mut a = admin(&map);
+            let mut a = admin(&map, cli.cluster_id);
             let right = a.merge(left).expect("merge");
             save(&a, &map);
             println!("shard {right} merged into shard {left}");

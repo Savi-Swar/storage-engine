@@ -1,0 +1,54 @@
+{
+  "step": "fillrandom-1000-rocksdb-r2",
+  "order": 15,
+  "commit": "56103a50f93b9100fc641a1e9f7ebbc9c2af49f3",
+  "start": "2026-12-07T15:03:14Z",
+  "end": "2026-12-07T15:03:19Z",
+  "exit_code": 0,
+  "bg_work": false,
+  "lock_mode_at_end": "HARD",
+  "gate_met": false,
+  "gate_busy": "free 53%, compressor 5408 MB; busy: none",
+  "cooldown_wait_s": 0,
+  "start_load1": 1.69,
+  "quiet_gate_load1_max": 2.5,
+  "quiet_gate_met": true,
+  "swap_growth_mb": 0,
+  "swap_growth_ok": true,
+  "therm_changed": false,
+  "ac_lost": false,
+  "battery_pct": [
+    100,
+    100
+  ],
+  "charging": [
+    true,
+    true
+  ],
+  "before": {
+    "uptime": "10:03  up 3 days, 20:45, 1 user, load averages: 1.69 2.42 2.23",
+    "load1": "1.69",
+    "free_pct": "53",
+    "compressor_mb": "5405",
+    "swap_used_mb": "3849",
+    "power": "Now drawing from 'AC Power'  -InternalBattery-0 (id=23724131)\t100%; charged; 0:00 remaining present: true ",
+    "on_ac": "true",
+    "battery_pct": "100",
+    "charging": "true",
+    "therm": "Note: No thermal warning level has been recorded Note: No performance warning level has been recorded Note: No CPU power status has been recorded ",
+    "top10": " %CPU    RSS COMM\n  2.7  16192 /usr/sbin/bluetoothd\n  1.1   7184 /usr/libexec/opendirectoryd\n  0.9   9712 /usr/libexec/searchpartyd\n  0.8  21728 /usr/libexec/sharingd\n  0.6  11984 /usr/libexec/locationd\n  0.6   3200 /usr/libexec/milod\n  0.6   9184 /usr/libexec/rapportd\n  0.5   6032 /usr/libexec/nearbyd\n  0.5  18144 /usr/libexec/logd\n  0.4   7312 bash"
+  },
+  "after": {
+    "uptime": "10:03  up 3 days, 20:45, 1 user, load averages: 1.63 2.39 2.22",
+    "load1": "1.63",
+    "free_pct": "50",
+    "compressor_mb": "5799",
+    "swap_used_mb": "3849",
+    "power": "Now drawing from 'AC Power'  -InternalBattery-0 (id=23724131)\t100%; charged; 0:00 remaining present: true ",
+    "on_ac": "true",
+    "battery_pct": "100",
+    "charging": "true",
+    "therm": "Note: No thermal warning level has been recorded Note: No performance warning level has been recorded Note: No CPU power status has been recorded ",
+    "top10": " %CPU    RSS COMM\n  0.1  37776 /System/Library/CoreServices/ControlCenter.app/Contents/MacOS/ControlCenter\n  0.1   2176 /opt/homebrew/opt/postgresql@17/bin/postgres\n  0.1   1952 /usr/libexec/clocksyncd\n  0.1   3728 /usr/libexec/syspolicyd\n  0.1  42368 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer\n  0.0    976 sleep\n  0.0    976 sleep\n  0.0    976 sleep\n  0.0    976 sleep\n  0.0    224 sleep"
+  }
+}

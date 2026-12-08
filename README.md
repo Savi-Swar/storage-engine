@@ -1,5 +1,41 @@
 # storage-engine
 
+An LSM storage engine built from scratch in Rust, measured against RocksDB
+on the same machine with the same harness, and grown into a replicated
+(Raft), sharded, transactional key-value store.
+
+## Headline results
+
+| Result | Number | Source |
+|---|---|---|
+| YCSB A to F against RocksDB, same machine and harness | within noise on A, B, D, E and F (median of 3 runs each; the two engines' ranges overlap; on A RocksDB's median is 1.23x ahead and ours ranged over 62% of its median, 246k to 402k); on C (read-only) RocksDB is 1.28x faster and the ranges do not overlap | [Results](#results), [`results/2026-12-03/ycsb.jsonl`](results/2026-12-03/ycsb.jsonl) |
+| Write throughput against RocksDB (`fillseq`, `fillrandom`) | a loss: this engine (before PR 57's trivial-move change) writes at 0.59x to 0.69x RocksDB's rate, with 1.06x to 1.65x its write amplification (3 runs per engine in each cell; the summary script calls RocksDB faster in all 4 cells, with no overlap between the engines' throughput ranges); PR 57 then cut fillseq write amplification to 2.50 and 2.29 in a partial slot (19 of 24 steps), but throughput did not improve (0.68x and 0.62x RocksDB's on fillseq) | [Write throughput](#write-throughput-against-rocksdb-dec-7-a-loss), [`results/fillbench/2026-12-07T1300Z/`](results/fillbench/2026-12-07T1300Z/) |
+| Point-read p99 | this engine's reads' own p99 14 to 22 us, RocksDB's 11 to 22 us (median of 3 runs on A, B, C, D and F); worst single run here 112 us, on A | [Status and limits](#status-and-limits), same file |
+| Snapshot isolation under fault injection (`jepsen --txn`: `kill -9`, pauses, partitions, disk stalls) | 0 SI violations in 50 h of load, summed over 304 short chunks run in parallel on GitHub's runners, all at one commit (`c468b48`, run 47528535976); not 50 continuous hours. A separate stale read in a crash-recovery test has one possible cause fixed, not shown to be its cause ([below](#cross-shard-transactions)) | [Cross-shard transactions](#cross-shard-transactions), [`results/evidence/campaigns/txn-50h/`](results/evidence/campaigns/txn-50h/) |
+| Raft learner campaign (leader isolated together with a learner) | every chunk linearizable, with check-quorum off: 10 h of load summed over 64 chunks (run 47623620255); its negative-control chunk, on a deliberately broken build, was caught | [Replicated key-value store](#replicated-key-value-store), [`results/evidence/campaigns/learner-10h/`](results/evidence/campaigns/learner-10h/) |
+| Deterministic simulator (`sim`) | 200 of 200 cluster seeds linearizable; reproduces the engine's lost wakeup of Dec 6 from a seed (caught in 10 of 200 seeds). CI found that bug first: the simulator reproduces it, it did not find it | [Deterministic simulation](#deterministic-simulation), [`results/sim/2026-12-06/`](results/sim/2026-12-06/) |
+
+Not every roadmap target is met: single-node write throughput, one tick
+aggregate against DuckDB, backup at the target size and TPC-C throughput
+miss theirs, write amplification meets its target only partly, and some
+targets are not measured yet. The full table, misses included, is in
+[Status and limits](#status-and-limits).
+
+## Quickstart
+
+```bash
+cargo build --release
+cargo test                                                   # unit, integration, crash-recovery, simulation, cluster
+cargo run --release --bin ycsb -- --engine lsm --workload a  # one YCSB workload on this engine
+#   (full size by default, 1M records x 1000 B; add --records 100000 --ops 100000 for a quick look)
+cargo run --release --bin sim -- --seed 18                   # one deterministic-simulation seed
+cargo run --bin jepsen -- --duration 60                      # real rkv processes under faults, checked for linearizability
+```
+
+More in [How to run](#how-to-run).
+
+## Problem
+
 A time-series and key-value storage engine built from scratch in Rust on a
 log-structured merge tree, now replicated with Raft: write-ahead log,
 skiplist memtable, SSTables with block index and Bloom filters, leveled
@@ -8,8 +44,6 @@ durable log, a deterministic fault-injection simulator with a
 linearizability checker, and a three-node replicated key-value server over
 TCP.
 
-## Problem
-
 The other systems in this portfolio (an exchange engine's tick stream and a
 search engine's postings) need a store. Instead of adopting RocksDB, this
 project builds the engine and measures it against RocksDB on the same
@@ -17,23 +51,33 @@ machine with the same harness, then grows it over four quarters into a
 replicated, sharded, transactional database. Full design in
 [DESIGN.md](DESIGN.md); replication in [docs/raft.md](docs/raft.md).
 
-## Status (Dec 3, 2026)
+## Status and limits
+
+Roadmap status (Dec 3, 2026), every row including the targets not met.
+Further limits are listed under [Limits](#limits) and in each section below.
 
 | Roadmap item (Dec to Feb) | Target | Measured | Status |
 |---|---|---|---|
 | Single-node LSM with WAL, memtable, SSTables, Bloom, leveled compaction | works, crash-safe | 6 kill-mid-write rounds, 0 acknowledged keys lost | done |
-| YCSB A to F within 2x of RocksDB | every workload | every workload within 1.28x on medians (C is the largest gap, D is 0.89x), against a noise floor of 55% | met |
-| 500k writes/s single node | 500k | 228k at 1000 B values, 326k at 100 B (RocksDB: 285k and 476k) | not met; see gaps |
-| Point-read p99 under 1 ms | 1 ms | 15 to 51 us on read-mostly workloads; 93 us on A (write-heavy) | met |
+| YCSB A to F within 2x of RocksDB | every workload | every workload within 1.28x on medians; only C's gap is outside run-to-run noise (RocksDB 1.28x faster, ranges do not overlap) | met |
+| 500k writes/s single node | 500k | 228k at 1000 B values, 326k at 100 B (RocksDB: 285k and 476k), one run each; the 1000 B load phases before the YCSB runs ranged 128k to 247k (RocksDB 184k to 356k) | not met; see gaps |
+| Point-read p99 under 1 ms | 1 ms | this engine's reads' own p99 14 to 22 us, RocksDB's 11 to 22 us (median of 3 runs on A, B, C, D and F); worst single run here 112 us, on A | met |
 | 1M-row range scan under 500 ms | 500 ms | 438 ms best of 3 (RocksDB 470 ms) | met |
 | Raft replication (Mar to May item, pulled forward) | 3 and 5 nodes | 3-node TCP cluster, first write after a leader stop: median 120 ms over 10 runs; 2,500-seed fault-injection sweep with 0 safety or linearizability violations across 10,555 partitions and 8,983 crashes | implemented |
 | Tick-stream ingest (Dec to Feb item) | 1B tick rows, bytes per row and compression reported | 1B rows at 869k rows/s, 25.5 B/row on disk, 1.61x with LZ4 (one run; 100M rows: 2.73M rows/s median of 3) | done |
 | MVCC snapshots + SI transactions (Jun to Aug item, pulled forward) | zero anomalies at SI | snapshots, atomic batches, optimistic SI and serializable modes, 10 tests incl. write skew and phantoms | single shard implemented |
-| Cross-shard transactions (Jun to Aug item) | zero anomalies at SI | two-phase commit over Raft groups (Percolator-style, timestamp oracle in the leftmost shard); concurrent transfers across two shards keep every snapshot total exact; readers finish transactions whose client died; Jepsen transaction mode on real processes: 0 snapshot-isolation anomalies over 6 minutes of fault injection | implemented; the 50-hour run is not done |
+| Cross-shard transactions (Jun to Aug item) | zero anomalies at SI | two-phase commit over Raft groups (Percolator-style, timestamp oracle in the leftmost shard); concurrent transfers across two shards keep every snapshot total exact; readers finish transactions whose client died; Jepsen transaction mode on real processes: 0 anomalies in the first 8 minutes of fault injection, then the 50-hour campaign found one (run 47379305915, seed 591500001: a stale read; the final total was 814 against 800, 14 too high, consistent with a lost update; 592 audits flagged) | 50 h clean at one commit, one issue open: 50 h of transactional fault campaigns (304 chunks, run 47528535976) at `c468b48` found 0 SI violations and 0 chunks with an unplanned node outage; one possible cause of a crash-test stale read is fixed, not shown to be its cause (below). The first campaign's anomaly is attributed to a snapshot install cut short by a kill (the suspected source; PR 19 repairs an install that a crash interrupted, and PR 20 fixes a separate bug in peer-address learning). Replays of its seed are weak evidence either way: 24 of 24 clean on the code it failed on, 1 failure in 23 after PR 14's fixes, and 24 of 24 clean after PR 19 and PR 20 |
 | SQL subset (Sep to Nov item, pulled forward) | DDL, DML, SELECT with WHERE/GROUP BY/ORDER BY/LIMIT/JOIN, indexes | all of it on the row path, every statement one MVCC transaction; 1,500-step randomized differential test vs an in-memory model | row path done; columnar path and performance not measured |
 | Range sharding (Mar to May item) | split and merge under load | online split through the shard's Raft log, no data copied; stale clients redirected; cross-shard scans; membership change over the wire; node join, replica moves and rebalance; split by size; merge under concurrent writes with 0 acknowledged writes lost | split, merge, rebalance done (3 to 4 nodes, functional); 10-node throughput target not measured |
+| Tick aggregates within 1.5x of DuckDB (Jun to Aug item) | 1.5x on the 1B-row set | 4 of 5 queries faster than DuckDB; q4 8.26x slower | not met (q4); see the Dec 4 slot |
+| Write and space amplification within 20% of RocksDB (Mar to May item) | 20% | workload A: 1.19x write, 1.05x space with 4 compaction threads (medians of 3, either picker; one round-robin run 1.28x); 1.23x with the defaults; F not studied | partly met: on A with 4 threads, narrowly; not on the defaults; F not studied |
+| Backup and restore of 1TB under 30 minutes (Sep to Nov item) | 30 min | projected from 29.3 GiB: backup 52 and 59 min over 2 runs; a third, started at a one-minute load of 8.73, is excluded | not met; 1 TB not run |
+| TPC-C-style 10k tpmC-equivalent on 5 nodes (Jun to Aug item) | 10k | 377 tpmC-equivalent (median of 3 seeds, 356 to 418; 10 warehouses, 32 terminals, fsync on); 0 consistency violations, 0 unknown outcomes | not met: about 27x short |
 
 ## Results
+
+Results page, generated from the committed JSON by `scripts/build_site.py`:
+**https://saviturswarup.com/storage-engine/**
 
 YCSB core workloads A to F, this engine versus RocksDB, same binary, same
 key generator, same threads. Produced by `scripts/bench.sh` from
@@ -43,7 +87,7 @@ the machine's load average at the start of the run.
 
 <!-- ycsb-table:start -->
 Machine: Apple M4, 10 cores, 16 GiB RAM, macOS 27.2.1, rustc 1.100.1 (20ddd0171 2026-11-25).
-1,000,000 records x 1000 B values, 1,000,000 operations per workload, 8 client threads, `sync=false`, compression off, 64 MiB memtable, 256 MiB block cache, both engines. Median of 3 runs from a fresh load each; noise floor (largest RocksDB run-to-run throughput spread) **54.6%**.
+1,000,000 records x 1000 B values, 1,000,000 operations per workload, 8 client threads, `sync=false`, compression off, 64 MiB memtable, 256 MiB block cache, both engines. Median of 3 runs from a fresh load each; ± is the run-to-run spread (max - min) / median. "Within noise" means the two engines' throughput ranges overlap.
 
 | Workload | Engine | Throughput (ops/s) | p50 (us) | p99 (us) | p99.9 (us) | Space amp | Write amp | vs RocksDB |
 |---|---|---|---|---|---|---|---|---|
@@ -51,7 +95,7 @@ Machine: Apple M4, 10 cores, 16 GiB RAM, macOS 27.2.1, rustc 1.100.1 (20ddd0171 
 |  | rocksdb | 311k (±15%) | 14 | 105 | 196 | 1.20 | 3.37 | reference |
 | B 95/5 read/update | lsm | 1752k (±19%) | 2 | 51 | 103 | 1.08 | 4.02 | within noise (1.00x) |
 |  | rocksdb | 1743k (±19%) | 2 | 29 | 111 | 1.07 | 3.80 | reference |
-| C read-only | lsm | 1700k (±23%) | 4 | 15 | 53 | 1.03 | 4.17 | within noise (1.28x) |
+| C read-only | lsm | 1700k (±23%) | 4 | 15 | 53 | 1.03 | 4.17 | RocksDB 1.28x faster |
 |  | rocksdb | 2175k (±1%) | 3 | 11 | 29 | 1.02 | 3.94 | reference |
 | D 95/5 read/insert (latest) | lsm | 2029k (±5%) | 1 | 51 | 98 | 1.03 | 4.02 | within noise (0.89x) |
 |  | rocksdb | 1810k (±26%) | 2 | 47 | 108 | 1.02 | 3.80 | reference |
@@ -64,11 +108,11 @@ Roadmap target checks (same machine, same build):
 
 | Check | Engine | Result | | |
 |---|---|---|---|---|
-| Load 1,000,000 x 1000 B, 8 threads | lsm | 228k writes/s | p99 88 us | write amp 3.40 |
-| Load 1,000,000 x 100 B, 8 threads | lsm | 326k writes/s | p99 84 us | write amp 2.08 |
+| Load 1,000,000 x 1000 B, 8 threads (one run) | lsm | 228k writes/s | p99 88 us | write amp 3.40 |
+| Load 1,000,000 x 100 B, 8 threads (one run) | lsm | 326k writes/s | p99 84 us | write amp 2.08 |
 | Full scan of 1,000,000 rows | lsm | 438 ms best of 3 | 442 ms median | |
-| Load 1,000,000 x 1000 B, 8 threads | rocksdb | 285k writes/s | p99 91 us | write amp 3.27 |
-| Load 1,000,000 x 100 B, 8 threads | rocksdb | 476k writes/s | p99 33 us | write amp 2.00 |
+| Load 1,000,000 x 1000 B, 8 threads (one run) | rocksdb | 285k writes/s | p99 91 us | write amp 3.27 |
+| Load 1,000,000 x 100 B, 8 threads (one run) | rocksdb | 476k writes/s | p99 33 us | write amp 2.00 |
 | Full scan of 1,000,000 rows | rocksdb | 470 ms best of 3 | 479 ms median | |
 <!-- ycsb-table:end -->
 
@@ -82,19 +126,29 @@ Roadmap target checks (same machine, same build):
 - Write amplification is bytes the engine wrote (WAL + flushes +
   compaction outputs, from engine counters and RocksDB statistics) divided
   by the logical bytes the client submitted during load and run.
-- "Within noise" means the gap is smaller than the noise floor, the
-  largest run-to-run throughput spread RocksDB itself showed.
+- "Within noise" means the two engines' throughput ranges (min to max
+  over their three runs) overlap on that workload. A gap is reported only
+  when they do not.
 
-### The noise floor, and why it is 55%
+### Run-to-run noise
 
 The pass above ran on Dec 3 in a benchmark slot, with the other
 sessions on this laptop holding off builds and benchmarks (1-minute load
 average 2.6 just before it started, `results/2026-12-03/box-before.txt`).
+The same file shows 3,622 MB of 5,120 MB swap in use and a Chrome renderer
+holding about 1 GB, so the slot was quiet on CPU but not on memory.
 The load average recorded at the start of each run was 5.3 to 7.5, most
-of it the benchmark's own client and compaction threads. RocksDB's F
-varied by 55% across its three runs, so that is the floor. Every median
-gap is below it: the table cannot rank the two engines on any workload,
-and it shows no gap larger than 1.28x either way.
+of it the benchmark's own client and compaction threads. The records
+carry the machine and compiler but not the commit, so the build is not
+pinned to a hash.
+
+Spreads were wide: RocksDB's F varied by 55% across its three runs and
+this engine's A by 62%. A gap counts only when the two engines' ranges do
+not overlap. By that rule C is a real gap (this engine 1314k to 1700k,
+RocksDB 2157k to 2186k), and A, B, D, E and F are within noise: the table
+cannot rank the engines on those five. An earlier version of this README
+compared every gap with one floor, RocksDB's largest spread on any
+workload, and so called C within noise too.
 
 The previous pass (`results/2026-12-02/`) ran while four other sessions
 were building and benchmarking: the 1-minute load average at each run was
@@ -112,18 +166,21 @@ before each run. Both are kept as samples of a noisy machine.
   compaction here rewrites the whole of L1 for every L0 pick because L0
   files span the full key range and the picker takes every overlapping
   L1 file; RocksDB subdivides. A single compaction thread also lets L0
-  back up under write-heavy A and F, which is where the p99.9 gap sits
-  (about twice RocksDB's on both).
+  back up under write-heavy A and F, which is where the p99.9 gap sits:
+  2.24x RocksDB's on A and 2.21x on F (medians of 3). E (scan/insert) shows
+  2.29x too, so the scan path below may share the cause; not yet profiled.
   Fix: sub-range L0 picks and a second compaction thread.
 - **Scans allocate per step.** The merging iterator clones the current
   key and value out of the block at every advance; RocksDB returns slices
-  into pinned blocks. E is at parity and the full scan is ahead of
-  RocksDB's anyway, so this is headroom rather than a measured gap. Fix:
+  into pinned blocks. E is within noise and the full 1M-row scan took
+  438 ms best of 3 against RocksDB's 470 ms, so this is headroom rather
+  than a measured gap. Fix:
   pinned block handles and an allocation-free heap.
-- **Point reads: D ahead, C behind.** D (reads skewed to recent
-  inserts) is 0.89x; read-only C is
-  1.28x behind on the median, with a run-to-run spread of 23% here
-  against RocksDB's 1%. Both engines keep a Bloom filter per table and
+- **Point reads: C behind, D within noise.** Read-only C is 1.28x
+  behind on the median and the ranges do not overlap; its run-to-run
+  spread is 23% here against RocksDB's 1%. D (reads skewed to recent
+  inserts) is 0.89x on the median, but the ranges overlap, so it is not
+  a win. Both engines keep a Bloom filter per table and
   the 1 GB data set fits in the page cache, so the C gap is CPU per
   lookup; it has not been profiled yet.
 - **Load is bounded by the WAL syscall.** Profiling showed `write(2)` as
@@ -131,6 +188,138 @@ before each run. Both are kept as samples of a noisy machine.
   concurrent writers; 3.9 and 4.1 writes per syscall in the 8-thread load
   records at 1000 B and 100 B values, `records / group_commits`) is in,
   client write batches are not.
+
+### Write throughput against RocksDB (Dec 7): a loss
+
+`fillseq` and `fillrandom` against RocksDB (8 client threads; 100 B and
+1000 B values; `scripts/fillbench.sh`, method and per-cell table in
+[docs/fillbench.md](docs/fillbench.md)): this engine, as it was before
+PR 57's trivial-move change, writes at 0.59x to 0.69x RocksDB's rate, with 1.06x to 1.65x its write amplification. Each
+engine has 3 runs per cell, and the summary script calls RocksDB faster in
+all 4 cells (the throughput ranges do not overlap). 13 of 24 runs started
+with the memory compressor above the harness's 4 GB gate and are flagged;
+in every cell each unflagged RocksDB run (4 of 12) is still faster than
+every run of this engine. On fillseq most of the extra writes were L0 to L1 compactions
+that merged files a trivial move could pass down unchanged. PR 57 adds
+that move. In a later, partial slot (`results/fillbench/2026-12-07T1425Z/`:
+19 of 24 steps, stopped at its 45-minute cap; the 5 steps not run are
+fillseq 1000 B RocksDB rep 3 and rep 3 of both engines on both fillrandom
+cells), fillseq write amplification fell from 3.34 to 2.50 at 100 B and
+from 3.00 to 2.29 at 1000 B, 3 runs each, ranges not overlapping. The
+prediction of about 2.3 and 2.05 missed by about 0.2, likely because with
+8 writer threads some L0 files still overlap and are merged (inferred from
+the counters; there is no overlap counter). Throughput did not
+improve, a negative result: this engine still writes at 0.68x (100 B) and
+0.62x (1000 B, 2 RocksDB runs) RocksDB's rate on fillseq. At 100 B it measured 358k to
+354k writes/s (1% lower; the ranges miss overlapping by only 80
+writes/s); 17 of 19 steps ran
+with the memory compressor over the 4 GB gate, so this slot can neither
+call that a regression nor rule one out, and it leaves too few unflagged
+runs to compare flagged against unflagged. The full slot's runs are in
+`results/fillbench/2026-12-07T1300Z/`. An earlier slot that day, cut short
+at 2 runs when the Mac lost AC power, agrees (0.63x to 0.71x,
+`results/fillbench/2026-12-07T0027Z/`).
+
+## Benchmark slot of Dec 4: columnar, backup, compaction, TPC-C
+
+These steps ran in a benchmark slot with the other sessions on this laptop
+holding off timed work. Each step has a record of the machine before and
+after it in `results/slot/`. Four records list a foreign process:
+Claude.app (1.4 GB, 5.2% CPU) before the columnar load and again after
+the TPC-C attempt, Spotlight's mds_stores at 59% CPU right after the
+statistics query step, and a grep of this session's own at 99.6% CPU
+after the RocksDB compaction run (stopped then). Nor was the machine
+fully quiet: 15 of the 19 steps started with the one-minute load above
+2.5, the quiet gate; the worst were backup run 1 (8.73) and the DuckDB
+queries (7.76). Each record now carries `quiet_gate_met`. Records from an
+earlier columnar attempt that overlapped another session's test are kept
+in `results/slot/contended/` and not used.
+
+### Columnar ticks against DuckDB
+
+The same 1B synthetic tick rows over 64 symbols were loaded into the
+engine's columnar chunks and into DuckDB, and five aggregate queries were
+timed five times each after a warm-up (medians, `results/columnar/`). Both
+systems returned the same answer to every query. Four of the five are
+faster here, at 0.09x to 0.75x of DuckDB's time; q1 is answered from
+per-chunk statistics without decoding a row. DuckDB's shell timer reports
+whole milliseconds, so its small times are coarse.
+
+q4 (count and sum of size per symbol over every row) takes 3006 ms against
+DuckDB's 364 ms, 8.26x, and misses the 1.5x target. Every chunk is answered
+from its statistics there too, but the statistics sit in the header of each
+chunk's value and the scan returns whole values, so the query still reads
+all 10.5 GB of chunks. Storing the statistics under their own key is the
+fix; it is not built yet.
+
+The engine's chunks take 10.49 bytes per row (no compression), DuckDB's
+file 7.57. DuckDB's load time is not reported: that step grew swap by
+1,918 MB, over the slot's 1 GB limit. DuckDB's queries ran right after
+its load, starting at a one-minute load of 7.76, three times the quiet
+gate; this engine's query steps started at 4.09 and 3.39. Both ran in a
+noisy window, so the ratios stand with that caveat and the absolute times
+are likely high for both.
+
+### Backup and restore
+
+Three runs on a 3B-row engine directory of 29.3 GiB in 470 files, about
+twice RAM, on the laptop's SSD. The first started at a one-minute load of
+8.73 with 5.4 GiB of swap in use, far from quiet, so it is not used; its
+record is kept in `results/backup/excluded/`. The other two: backup at 334
+and 297 MiB/s, restore at 323 and 338 MiB/s, writers paused for 114 and
+117 ms. Projected to 1 TiB, a backup takes 52 and 59 minutes, so the
+30-minute target is missed. Of these two only the last started inside
+the quiet gate (2.44); the other started at 3.06. Dropping run 1 also drops
+the only run that met the target (594 MiB/s, 29 minutes projected). The
+rule used: a timed run that started above three times the quiet gate is
+dropped when quieter repeats exist; a comparison whose two sides ran in
+the same noisy window, as with DuckDB below, is kept with that caveat. Throughput fell run by run
+while each run wrote about 63 GB to the same SSD; sustained-write slowdown
+is the likely cause but was not measured on its own. A 1 TB run was not
+done: the laptop cannot hold the data and two copies.
+
+### Compaction study
+
+Write and space amplification with 1 or 4 compaction threads and
+round-robin or min-overlap file picking, three runs each, against RocksDB
+(`results/compaction/ycsb.jsonl`). On workload A, 4 compaction
+threads give write amplification 4.01 against RocksDB's 3.37 (1.19x,
+medians of three) with either file picker, and space amplification 1.26
+against 1.20: inside the 20% target, narrowly. Min-overlap picking makes
+the result steadier, not lower: one of the three round-robin runs reached
+4.32 (1.28x) with space amplification 2.09. One thread with min-overlap
+is at 4.04 (1.20x), on the edge; the default, 1 thread with round-robin,
+is at 4.16 (1.23x), outside it. On the load phase 4 threads with min-overlap write 3.00
+against RocksDB's 3.26. Workload F was not part of the study. Both
+engines ran about half as fast as on Dec 3 (RocksDB's load 159k writes/s
+against 285k), consistent with the SSD slowdown above, so the study's
+throughput is not compared with the Dec 3 pass.
+
+### TPC-C-style workload
+
+Measured in a second HARD slot on Dec 4, at commit eade949: 5 rkv
+processes on this laptop, 10 warehouses in 6 shards of 3 replicas each,
+32 terminals with no think time, a 10 s warmup and 60 s measured, the
+Raft log fsynced. All 3 seeds started at a one-minute load at or under
+the 2.5 quiet gate (2.46, 2.50 and 2.05) with no other session's work
+running, and recorded the top 10 processes before and after
+(`results/slot/tpcc-seed*-2026-12-04T21*`).
+
+New-Order commits per minute: 356, 377 and 418, median 377, about 27x
+below the 10k target. Every run passed the consistency check with 0
+violations and 0 unknown outcomes, and cluster setup finished every
+time. That fits the lost-snapshot resend (`912491c`) as the fix for
+the earlier setup failure, but does not prove it: one failed setup
+before the fix and three clean ones after is consistent with it, not a
+demonstration (that failure's node logs are in
+`results/tpcc/failed-2026-12-04/`).
+
+The latencies point at contention, not yet profiled: New-Order's median
+is 2.8 to 3.0 s (p99 13 to 16 s) with 185 to 208 conflict retries per
+run, and Payment's median is 0.6 to 0.7 s with 123 to 148 retries. Both
+update rows every terminal of a warehouse shares (a district's next
+order id, a warehouse's year-to-date). This is the baseline the
+throughput work starts from.
 
 ## Tick-stream ingest
 
@@ -232,10 +421,13 @@ What is checked:
   full client history (`src/linearizability.rs`, Wing-Gong with
   memoisation). 40 three-node and 21 five-node seeds of 1,500 steps run in
   `cargo test`. The ignored 2,500-seed sweep (2,000 steps each; 2,000 three-node and
-  500 five-node seeds) ran clean on the current code: 0 violations over
+  500 five-node seeds) ran clean: 0 violations over
   10,555 partitions, 8,983 crashes, 10,530 elections and 706,940
-  completed operations, in 100.5 s (`results/evidence/raft-sweep.jsonl`,
-  with the load average before and after). Half of the simulated reads go through followers, which
+  completed operations, in 100.5 s; 78,997 more operations timed out
+  under faults (timed-out writes stay in the checked history as possibly
+  applied, timed-out reads are dropped). The record
+  (`results/evidence/raft-sweep.jsonl`) has the load average before and
+  after but no commit hash or timestamp. Half of the simulated reads go through followers, which
   is how two forwarding bugs were found.
 - `tests/cluster.rs`: three real servers on localhost TCP. Writes and
   linearizable reads through the client, reads through a follower, leader
@@ -260,8 +452,22 @@ What is checked:
   events, and was linearizable with all nodes agreeing on the final state.
   A run with fewer completed operations than `--min-ops` (default 10 per
   second) or with no nemesis event exits non-zero instead of passing.
-  The 10-hour run waits for a
-  quiet machine.
+  A 10-hour campaign of it on GitHub's runners (run 47437751803, on code
+  from before the snapshot-install fix) ran 60 chunks with 11,369 injected
+  faults (22,738 nemesis events, recoveries included): every chunk was
+  linearizable, none failed or was undecided, and no job died
+  (`results/evidence/campaigns/linear/`).
+  A 10-hour learner campaign (run 47623620255, on main after PR 42), every
+  chunk under `--nemesis learner --no-check-quorum`, ran 64 chunks with
+  9,188 isolations of the leader together with a learner (36,752 nemesis
+  events, counting the learner's adds, removes and the heals): every chunk
+  was linearizable, none failed or was undecided, and the node check found
+  no node down in any chunk. Its negative-control chunk, the same chunk on
+  the `RKV_BREAK=learner-read-quorum` build, came out not linearizable, as
+  the campaign requires (`results/evidence/campaigns/learner-10h/`).
+  Its per-action counts come from the run's artifacts, which predate the
+  per-chunk nemesis log lines, and were not rechecked from the public job
+  logs; only the totals were.
 
 ### Range sharding
 
@@ -365,14 +571,111 @@ described in `docs/jepsen.md`). Two recorded runs, in
 committed, 895 audits and 12,620 reads checked; and 60 s with a 300 ms
 client timeout, so that commits lose their answers (9 did; settled
 afterwards at their primary keys, 2 had committed and 7 were rolled
-back). Both found 0 anomalies, and every audit saw the starting total.
+back). Both found 0 anomalies, and every audit saw the starting total. A
+third run, 120 s with 68 nemesis events, after prewrites and commits
+were batched per shard, committed 673 transfers over 371 audits, also
+with 0 anomalies.
 The checker's unit tests (`src/si_check.rs`) feed it a lost update, a
 read of an aborted write, a fractured read and a read from the future,
-and it flags each. Runs against servers deliberately broken to ignore
-locks or to skip first-committer-wins also failed, but those were done
-by hand and their output is not committed yet. The roadmap metric is 50 hours of this;
-6 minutes have run. Not yet done: version garbage collection and batched
+and it flags each. Two negative controls (`scripts/negative-controls.sh`, output in
+`results/evidence/jepsen-txn/negative-*.json`) run 30 s each against a
+server built with one deliberate bug, and the check must fail: with reads
+that ignore locks it reported a stale read, and with first-committer-wins
+turned off a lost update; the final totals were 792 and 859 instead of
+800. Those 0-anomaly results cover only these three runs.
+
+The roadmap metric is 50 hours of this. The first campaign toward it
+(GitHub Actions run 47379305915, on main's code at `8dfca14`) ran 29 chunks,
+4.83 h of load with 10,916 faults, and one chunk found an anomaly. With
+seed 591500001 a transaction read a stale version of a balance whose newer
+write was inside its snapshot, and the final total was 814 against 800, 14
+too high, which is consistent with a lost update; 592 audits flagged it. The chunk's record is
+`results/evidence/jepsen-txn/1796404492.json` and the campaign's summary,
+chunk list and log are in `results/evidence/campaigns/txn/`. Two server
+defects that can hand a client an old timestamp were found and fixed (PR
+14), each with a test that fails without its fix; which one caused this
+chunk is not proven (it kept no node logs). Run 47390563045 replayed seed
+591500001 on the same code 24 times with node logs kept, and all 24 were
+clean: the seed fixes the order of the faults, not their timing, and event
+times drifted from the original by a median of 0.23 to 4.89 s per replay
+(`results/evidence/repro/txn-591500001.json`). Campaign chunks now keep a
+trace ring per replica and upload it with any chunk the checker flags.
+The two fixes did not remove it. Run 47432045612 replayed seed 591500001
+on main after them 23 times, and 1 replay reproduced it: a stale read of
+the same kind, with a final total of 881 against 800 (the summary is in
+`results/evidence/repro/`, the report in `results/evidence/jepsen-txn/`).
+Its trace rings show a replica that restarted saying it had applied through
+entry 21503 although the last entry it had applied was 21480, and that then
+refused writes the other replicas applied (excerpt in
+`results/evidence/repro/`); a snapshot install cut short by the kill is the
+suspected source. The trace fits it, and tests that kill a follower at each step of the install reproduce the mechanism: a follower records an installed snapshot in its Raft log before it rebuilds its engine from it, and a kill between the two left the engine behind while the log said the snapshot was applied, so the entries in between were never applied. A replica now rebuilds its engine from the logged snapshot when it starts and finds it behind (PR 19), and tests kill a follower at each step of the install and during that rebuild. A second fix lets a node that joins later reach a leader it was not told about (PR 20). Run 47520384704 replayed seed 591500001 on main after both 24 times, and all 24 were clean. Against 1 reproduction in 23 replays before the fixes, that is weak evidence on its own; the 50-hour campaign restarts from zero on this code. The replay summary is in
+`results/evidence/repro/`.
+Not yet done: version garbage collection and batched
 timestamps (each one is a log entry today).
+
+The restarted campaign (GitHub Actions run 47528535976, on main's code at
+`c468b48`) ran 304 chunks, 50 h of load with 56,408 injected faults (112,816
+nemesis events, recoveries included). The checker
+found 0 SI violations and no anomalous, failed or undecided chunk, and 0
+chunks had a node down outside the nemesis's kill windows (the node check
+reads every chunk's resource log). That is 50 hours of this fault mix at
+one commit, not a proof of snapshot isolation. The summary, chunk list and
+nemesis counts are in `results/evidence/campaigns/txn-50h/`.
+
+Stale read in the crash tests (CI run 47555405024): one possible cause is
+fixed; it is not shown to be this run's cause. In `crash_after_the_log_records_the_snapshot`, a
+follower killed mid-install was restarted, reported that it had applied
+through the leader's commit index, and then served a key's value from
+before the crash. It has not reproduced in 1,200 reruns
+(`results/evidence/repro/snapshot-crash-stale-read.json`), and that run's
+logs were lost. One way to produce this kind of stale read is now reproduced
+and fixed: a replica whose engine failed a write during apply printed the error
+and went on, so it missed a write its log had and could serve the value
+from before it. With that apply path put back
+(`RKV_BREAK=apply-ignores-errors`) and engine write failures injected, 50
+of 200 simulator seeds fail, all 50 with a read the linearizability check
+rejects; [PR 56](https://github.com/Savi-Swar/storage-engine/pull/56) stops
+the replica instead, and the same 200 seeds pass
+(`results/sim/2026-12-07-apply-errors/`). The crash test injects no write
+failures, so this is not shown to have happened in that run. Other writes of
+the same kind still log an error and go on: the Raft log append, its hard
+state and sync, and the member list; and a WAL write that fails halfway
+leaves a torn record that a restart stops at, dropping the writes after it
+(the simulator's injected WAL failure writes nothing, so it cannot show
+this). Startup and
+apply invariants also fail-stop if it recurs: a replica whose engine is
+behind the snapshot its log records rebuilds it at start, and refuses to
+start only if it can't; reads and status refuse while the engine is behind
+the applied index; and a batch that would skip entries stops the process with a message naming both indexes
+([PR 35](https://github.com/Savi-Swar/storage-engine/pull/35)).
+
+### Deterministic simulation
+
+`sim` runs three nodes (each a server, its Raft core and its engine with
+the engine's flush and compaction threads) and three real clients as
+threads under one seeded scheduler, on a virtual clock and network. It
+injects crashes (also at the snapshot-install failpoints), restarts,
+pauses, partitions, clock skew, message loss and duplication
+(`docs/simulation.md`). The sweep below ran at commit `7f3753a` and is in
+`results/sim/2026-12-06/`.
+
+200 seeds were all linearizable, through 396 crashes, 155 of them at
+install failpoints, and a seed replays with an identical digest. Two bugs
+this project had come back as negative controls, and CI requires each to
+be caught: PR 19's snapshot install cut short, caught in 15 of 200 seeds,
+and the engine's lost wakeup of Dec 6, caught in 10 of 200 seeds of a
+one-engine scenario, the first at seed 8, while with the fix the same 200
+pass.
+
+CI found that lost wakeup first, as a 45-minute macOS hang
+(`docs/flakes.md`). The simulator was then extended until it could
+reproduce it: it reproduces a bug CI found, it did not find it. It
+explores interleavings only at its seams, so any other race between two
+seams is still invisible to it.
+
+The simulator also injects engine write failures now, and CI requires a third
+control to be caught: a replica that ignored a failed engine write during
+apply (the crash-test stale read, above).
 
 ## How to run
 
@@ -398,9 +701,9 @@ scripts/bench.sh 3 1000000 1000000 8    # full A-F x {lsm, rocksdb} x 3 runs -> 
 
 ## Limits
 
-Single process per node; transactions are single-shard (no cross-shard
-2PC yet); no compression tuning; the benchmark pass above is noisy for the
-reason given.
+Single process per node; no compression tuning; the YCSB pass above is
+noisy (only C's gap is outside run-to-run noise) and its records do not
+name the commit they ran.
 See DESIGN.md sections 10 and 11 and the design notes in `docs/`.
 
 ## License

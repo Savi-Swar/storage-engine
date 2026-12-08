@@ -8,23 +8,25 @@
 //! (and re-applying is harmless: every operation is idempotent).
 
 use super::command::{
-    decode_kvs, encode_kvs, Command, Op, Request, RequestKind, Response, ResponseBody, StatusInfo,
+    decode_kvs, encode_kvs, Command, Op, ReadStats, Request, RequestKind, Response, ResponseBody,
+    StatusInfo,
 };
 use super::shard::shard_addr;
-use super::transport::{spawn_listener, Chaos, Event, Peers, Replier};
+use super::trace::{self, Trace};
+use super::transport::{spawn_listener, Chaos, Event, Inbox, Peers, Replier};
 use super::txn::{self, TxnOp};
 use super::KvPair;
 use crate::coding::{get_varint, put_varint};
 use crate::db::{Db, Options, WriteOp};
 use crate::raft::codec::{get_bytes, put_bytes};
 use crate::raft::{
-    ConfChange, ConfChangeKind, ConfState, Config, EntryKind, FileStorage, NodeId, RawNode,
-    ReadState, Role, Snapshot, SnapshotMeta, Storage,
+    ConfChange, ConfChangeKind, ConfState, Config, EntryKind, FileStorage, Message, MsgType,
+    NodeId, RawNode, ReadState, Role, Snapshot, SnapshotMeta, Storage,
 };
 use crate::version::Bounds;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::BTreeMap;
 use std::net::TcpListener;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicU8, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError, Sender};
 use std::sync::Arc;
@@ -159,6 +161,44 @@ fn decode_merging(b: &[u8]) -> Option<(Vec<u8>, u64)> {
     decode_merging_phase(b).map(|(e, r, _)| (e, r))
 }
 
+/// This replica's Raft incarnation (`raft::Config::incarnation`): the
+/// wall-clock time in nanoseconds when its directory first started, kept in
+/// `dir/incarnation`. A restart keeps it; a replica retired and re-created
+/// starts in a fresh directory and gets a later one. A clock rather than a
+/// counter, so that a node whose disk was wiped still comes back later than
+/// its old replicas.
+fn incarnation(dir: &std::path::Path, sync: bool) -> crate::Result<u64> {
+    let path = dir.join("incarnation");
+    match std::fs::read(&path) {
+        Ok(b) => {
+            let a: [u8; 8] = b.as_slice().try_into().map_err(|_| {
+                crate::Error::Corruption(format!("{}: {} bytes", path.display(), b.len()))
+            })?;
+            return Ok(u64::from_le_bytes(a));
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        Err(e) => return Err(e.into()),
+    }
+    let inc = super::rt::system_time()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(1, |d| d.as_nanos() as u64)
+        .max(1);
+    let tmp = dir.join("incarnation.tmp");
+    {
+        use std::io::Write;
+        let mut f = std::fs::File::create(&tmp)?;
+        f.write_all(&inc.to_le_bytes())?;
+        if sync {
+            f.sync_all()?;
+        }
+    }
+    std::fs::rename(&tmp, &path)?;
+    if sync {
+        std::fs::File::open(dir)?.sync_all()?;
+    }
+    Ok(inc)
+}
+
 /// Write the founding membership into a fresh log as committed `AddVoter`
 /// entries at indices `1..=n`, term 1, identical on every founding replica
 /// (as etcd does). Without them the membership lives only in each founder's
@@ -205,11 +245,35 @@ pub enum NodeEvent {
     Retired { shard: u64 },
 }
 
+/// Append a line to the server's trace ring, if it has one.
+macro_rules! tr {
+    ($s:expr, $($a:tt)*) => {
+        if let Some(t) = $s.trace.as_mut() {
+            t.line(format_args!($($a)*));
+        }
+    };
+}
+
+/// A replica's inbound side.
+pub enum Listener {
+    /// A bound socket for both peer and client traffic.
+    Tcp(TcpListener),
+    /// No socket: the address a simulation delivers to (see [`super::rt`]).
+    /// Starting a server with one outside a simulation fails.
+    Simulated(String),
+}
+
+impl From<TcpListener> for Listener {
+    fn from(l: TcpListener) -> Listener {
+        Listener::Tcp(l)
+    }
+}
+
 pub struct ServerConfig {
     pub id: NodeId,
     pub dir: PathBuf,
-    /// Bound listener for both peer and client traffic.
-    pub listener: TcpListener,
+    /// Where peer and client traffic arrives.
+    pub listener: Listener,
     /// Every member's address, this node included.
     pub peers: BTreeMap<NodeId, String>,
     pub tick: Duration,
@@ -239,19 +303,28 @@ pub struct ServerConfig {
     /// A fresh log starts with no members: this replica waits to be added
     /// to an existing group instead of forming one from `peers`.
     pub join: bool,
+    /// Keep the most recent this-many MiB of request handling in
+    /// `dir/trace.*` (see [`super::trace`]); 0 keeps none.
+    pub trace_mb: u64,
+    /// Raft check-quorum; see [`super::NodeConfig::check_quorum`].
+    pub check_quorum: bool,
+    /// This cluster's id, the same on every member (0: none). Recorded in
+    /// `dir/CLUSTER` on first start; a later start with another id fails.
+    /// See [`super::transport`] for how connections are checked.
+    pub cluster_id: u64,
 }
 
 impl ServerConfig {
     pub fn new(
         id: NodeId,
         dir: PathBuf,
-        listener: TcpListener,
+        listener: impl Into<Listener>,
         peers: BTreeMap<NodeId, String>,
     ) -> ServerConfig {
         ServerConfig {
             id,
             dir,
-            listener,
+            listener: listener.into(),
             peers: peers.clone(),
             tick: Duration::from_millis(10),
             election_tick: 15,
@@ -266,7 +339,47 @@ impl ServerConfig {
             shard_root: None,
             on_split: None,
             join: false,
+            trace_mb: 0,
+            check_quorum: true,
+            cluster_id: 0,
         }
+    }
+}
+
+/// The file in a replica's directory that names its cluster.
+const CLUSTER_FILE: &str = "CLUSTER";
+
+/// The cluster this replica's directory belongs to: the recorded id, or
+/// `configured` (recorded now) for a directory that has none. 0 on both
+/// sides means an unnamed cluster. A directory of one cluster never starts
+/// as a member of another.
+fn adopt_cluster_id(dir: &Path, configured: u64) -> crate::Result<u64> {
+    let path = dir.join(CLUSTER_FILE);
+    match std::fs::read_to_string(&path) {
+        Ok(s) => {
+            let recorded = u64::from_str_radix(s.trim(), 16).map_err(|_| {
+                crate::Error::Corruption(format!("{}: not a cluster id", path.display()))
+            })?;
+            if configured != 0 && configured != recorded {
+                return Err(crate::Error::InvalidArgument(format!(
+                    "{} belongs to cluster {recorded:x}, not {configured:x}",
+                    dir.display()
+                )));
+            }
+            Ok(recorded)
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            if configured != 0 {
+                let tmp = dir.join("CLUSTER.tmp");
+                let mut f = std::fs::File::create(&tmp)?;
+                std::io::Write::write_all(&mut f, format!("{configured:x}\n").as_bytes())?;
+                f.sync_all()?;
+                std::fs::rename(&tmp, &path)?;
+                std::fs::File::open(dir)?.sync_all()?;
+            }
+            Ok(configured)
+        }
+        Err(e) => Err(e.into()),
     }
 }
 
@@ -280,6 +393,9 @@ pub struct Status {
     pub applied: AtomicU64,
     pub snapshots_taken: AtomicU64,
     pub snapshots_installed: AtomicU64,
+    /// First request id this incarnation handed out (see
+    /// `initial_req_id`).
+    pub first_req_id: AtomicU64,
 }
 
 impl Status {
@@ -311,10 +427,10 @@ impl ServerHandle {
         self.stop.store(true, Ordering::Relaxed);
         let _ = self.tx.send(Event::Shutdown);
         if let Some(j) = self.join.take() {
-            let _ = j.join();
+            let _ = super::rt::join(j);
         }
         if let Some(a) = self.accept.take() {
-            let _ = a.join();
+            let _ = super::rt::join(a);
         }
     }
 }
@@ -324,10 +440,10 @@ impl Drop for ServerHandle {
         self.stop.store(true, Ordering::Relaxed);
         let _ = self.tx.send(Event::Shutdown);
         if let Some(j) = self.join.take() {
-            let _ = j.join();
+            let _ = super::rt::join(j);
         }
         if let Some(a) = self.accept.take() {
-            let _ = a.join();
+            let _ = super::rt::join(a);
         }
     }
 }
@@ -344,6 +460,11 @@ struct PendingRead {
     deadline: u64,
     /// Set once Raft confirms the read index.
     index: Option<u64>,
+    /// When its frame was read off the socket, when we asked Raft for a
+    /// read index, and when Raft confirmed it (`ReadStats`).
+    received: Instant,
+    issued: Instant,
+    confirmed: Option<Instant>,
 }
 
 pub struct Server {
@@ -359,12 +480,15 @@ pub struct Server {
     status: Arc<Status>,
     ticks: u64,
     next_req: u64,
-    writes: HashMap<u64, PendingWrite>,
+    /// Ordered, so timeouts and step-down failures reply in request order
+    /// (a `HashMap`'s order differs per process; a simulation must replay).
+    writes: BTreeMap<u64, PendingWrite>,
     reads: BTreeMap<u64, PendingRead>,
     applied: u64,
     was_leader: bool,
     chaos: Arc<Chaos>,
     shard: u64,
+    cluster: u64,
     bases: BTreeMap<NodeId, String>,
     shard_root: Option<PathBuf>,
     on_split: Option<Sender<NodeEvent>>,
@@ -375,12 +499,25 @@ pub struct Server {
     merging: Option<(Vec<u8>, u64)>,
     /// Removed from the group; answers nothing but `Status`.
     retired: bool,
+    /// This incarnation's first request id.
+    first_req: u64,
+    trace: Option<Trace>,
+    /// The one peer whose address came from its own messages
+    /// (`learn_peer`) rather than a conf change, and the term it led in.
+    learned: Option<(NodeId, u64)>,
+    /// Where served reads spent their time, and Raft message counts.
+    read_stats: ReadStats,
+    /// The read split's times in nanoseconds (queue, index, apply, serve),
+    /// reported in `read_stats` as whole microseconds of the sum: rounding
+    /// each read down to a microsecond counted a sub-microsecond serve as 0.
+    read_ns: [u64; 4],
 }
 
 impl Server {
     /// Open storage, start network threads and the server loop.
     pub fn start(cfg: ServerConfig) -> crate::Result<ServerHandle> {
         std::fs::create_dir_all(&cfg.dir)?;
+        let cluster = adopt_cluster_id(&cfg.dir, cfg.cluster_id)?;
         let db_dir = cfg.dir.join("db");
         let mut db_options = cfg.db_options.clone();
         db_options.bounds_exempt_prefix = Some(META_PREFIX[..2].to_vec());
@@ -426,13 +563,12 @@ impl Server {
         let mut rcfg = Config::new(cfg.id);
         rcfg.election_tick = cfg.election_tick;
         rcfg.heartbeat_tick = cfg.heartbeat_tick;
+        rcfg.check_quorum = cfg.check_quorum;
         // Election jitter must differ per node *and* per start: wall-clock
         // nanoseconds mixed with the id. (`Instant::now().elapsed()` here
         // was ~0, so the jitter was a constant per node id.)
-        let nanos = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map_or(0, |d| d.as_nanos() as u64);
-        rcfg.seed = cfg.id.wrapping_mul(0x9e37_79b9_7f4a_7c15) ^ nanos;
+        rcfg.seed = election_seed(cfg.id);
+        rcfg.incarnation = incarnation(&cfg.dir, cfg.sync)?;
         let mut node = RawNode::new(rcfg, storage.clone());
         // Membership changes already applied to the engine live in the log
         // between the snapshot and `applied`; replay them into the core.
@@ -448,26 +584,66 @@ impl Server {
                 }
             }
         }
+        // The engine's marker can be behind the log's snapshot: the log
+        // records an installed snapshot (and drops the entries before it)
+        // before the engine is rebuilt from it, and a crash in between
+        // leaves the engine at its old index. `RawNode` starts at the
+        // snapshot, so those entries would never be applied; the engine is
+        // rebuilt from the stored snapshot below instead.
+        let marker = applied;
         node.set_applied(applied);
         let applied = node.applied_index();
 
-        let addr = cfg.listener.local_addr()?.to_string();
+        let addr = match &cfg.listener {
+            Listener::Tcp(l) => l.local_addr()?.to_string(),
+            Listener::Simulated(a) => a.clone(),
+        };
         let stop = Arc::new(AtomicBool::new(false));
         let (tx, rx) = mpsc::channel::<Event>();
         let chaos = Arc::new(Chaos {
             enabled: cfg.chaos,
             ..Default::default()
         });
-        let accept = spawn_listener(
-            cfg.listener,
-            tx.clone(),
+        let inbox = Inbox {
+            events: tx.clone(),
+            chaos: chaos.clone(),
+            shard: cfg.shard,
+            cluster,
+        };
+        let accept = match cfg.listener {
+            Listener::Tcp(l) => Some(spawn_listener(l, inbox, stop.clone())),
+            Listener::Simulated(a) => {
+                if !super::rt::listen(&a, inbox) {
+                    return Err(crate::Error::InvalidArgument(format!(
+                        "{a}: a simulated listener outside a simulation"
+                    )));
+                }
+                None
+            }
+        };
+        let peers = Peers::new(
+            cfg.id,
+            &peer_addrs,
             stop.clone(),
             chaos.clone(),
             cfg.shard,
+            cluster,
         );
-        let peers = Peers::new(cfg.id, &peer_addrs, stop.clone(), chaos.clone(), cfg.shard);
         let status = Arc::new(Status::default());
         status.applied.store(applied, Ordering::Relaxed);
+        let next_req = initial_req_id();
+        status.first_req_id.store(next_req, Ordering::Relaxed);
+        let trace = if cfg.trace_mb > 0 {
+            match Trace::open(&cfg.dir, cfg.trace_mb << 20) {
+                Ok(t) => Some(t),
+                Err(e) => {
+                    eprintln!("rkv-{}: trace: {e}", cfg.id);
+                    None
+                }
+            }
+        } else {
+            None
+        };
 
         let mut server = Server {
             id: cfg.id,
@@ -481,13 +657,14 @@ impl Server {
             peers,
             status: status.clone(),
             ticks: 0,
-            next_req: 1,
-            writes: HashMap::new(),
+            next_req,
+            writes: BTreeMap::new(),
             reads: BTreeMap::new(),
             applied,
             was_leader: false,
             chaos,
             shard: cfg.shard,
+            cluster,
             bases,
             shard_root: cfg.shard_root,
             on_split: cfg.on_split,
@@ -495,7 +672,42 @@ impl Server {
             frozen,
             merging,
             retired: false,
+            first_req: next_req,
+            trace,
+            learned: None,
+            read_stats: ReadStats::default(),
+            read_ns: [0; 4],
         };
+        // The negative control brings back the bug of PR 19: an install cut
+        // short by a crash is neither repaired nor refused.
+        let repaired = if broken("install-cut-short") {
+            Ok(())
+        } else {
+            server
+                .repair_interrupted_install(marker)
+                .and_then(|()| server.check_engine_covers_snapshot())
+        };
+        if let Err(e) = repaired {
+            stop.store(true, Ordering::Relaxed);
+            if let Some(a) = accept {
+                let _ = super::rt::join(a);
+            }
+            return Err(e);
+        }
+        if server.trace.is_some() {
+            let (keys, digest) = server.engine_digest();
+            tr!(
+                server,
+                "shard={} start node={} first_req={} applied={} marker={marker} keys={keys} digest={digest:016x}",
+                server.shard,
+                server.id,
+                server.first_req,
+                server.applied
+            );
+            if let Some(t) = server.trace.as_mut() {
+                t.flush();
+            }
+        }
         // Children that exist on disk but whose server never started (a
         // crash between the split and the hosting node noticing).
         for c in server.children.clone() {
@@ -503,9 +715,7 @@ impl Server {
         }
         let tick = cfg.tick;
         let id = cfg.id;
-        let join = std::thread::Builder::new()
-            .name(format!("rkv-{id}"))
-            .spawn(move || server.run(rx, tick))?;
+        let join = super::rt::spawn(format!("rkv-{id}"), move || server.run(rx, tick))?;
         Ok(ServerHandle {
             id,
             addr,
@@ -513,7 +723,7 @@ impl Server {
             tx,
             stop,
             join: Some(join),
-            accept: Some(accept),
+            accept,
         })
     }
 
@@ -564,9 +774,9 @@ impl Server {
     }
 
     fn run(&mut self, rx: mpsc::Receiver<Event>, tick: Duration) {
-        let mut next_tick = Instant::now() + tick;
+        let mut next_tick = super::rt::now() + tick;
         loop {
-            let now = Instant::now();
+            let now = super::rt::now();
             if now >= next_tick {
                 self.node.tick();
                 self.ticks += 1;
@@ -576,7 +786,7 @@ impl Server {
                 }
                 self.expire();
             } else {
-                let first = match rx.recv_timeout(next_tick - now) {
+                let first = match super::rt::recv_timeout(&rx, next_tick - now) {
                     Ok(ev) => Some(ev),
                     Err(RecvTimeoutError::Disconnected) => break,
                     Err(RecvTimeoutError::Timeout) => None,
@@ -588,10 +798,12 @@ impl Server {
                 let mut next = first;
                 while let Some(ev) = next {
                     match ev {
-                        Event::Raft(m) => {
+                        Event::Raft(m, from_addr) => {
+                            self.read_stats.msgs_in += 1;
+                            self.learn_peer(&m, &from_addr);
                             self.node.step(m);
                         }
-                        Event::Client(req, replier) => self.handle_client(req, replier),
+                        Event::Client(req, replier, at) => self.handle_client(req, replier, at),
                         Event::Shutdown => {
                             shutdown = true;
                             break;
@@ -614,7 +826,7 @@ impl Server {
         self.db.take();
     }
 
-    fn handle_client(&mut self, req: Request, replier: Replier) {
+    fn handle_client(&mut self, req: Request, replier: Replier, received: Instant) {
         let id = req.id;
         if let RequestKind::Chaos {
             partition_from,
@@ -643,7 +855,14 @@ impl Server {
         // Requests answered locally, whatever the role.
         match &req.kind {
             RequestKind::Status => {
-                reject(ResponseBody::Status(Box::new(self.status_info())));
+                // A replica never reports an applied index its engine
+                // does not hold: that is the shape of "caught up, serving
+                // old data".
+                let body = match self.engine_behind() {
+                    None => ResponseBody::Status(Box::new(self.status_info())),
+                    Some(why) => ResponseBody::Error(why),
+                };
+                reject(body);
                 return;
             }
             // Clients rotate to another replica on NotLeader(None).
@@ -983,10 +1202,9 @@ impl Server {
                     .collect(),
                 RequestKind::MergeEnd { right } => vec![Op::MergeEnd { right }],
                 RequestKind::Txn(TxnOp::Tso { .. }) => {
-                    let now_ms = std::time::SystemTime::now()
-                        .duration_since(std::time::UNIX_EPOCH)
-                        .map_or(0, |d| d.as_millis() as u64);
-                    vec![Op::Txn(TxnOp::Tso { now_ms })]
+                    vec![Op::Txn(TxnOp::Tso {
+                        now_ms: tso_now_ms(),
+                    })]
                 }
                 RequestKind::Txn(op) => vec![Op::Txn(op)],
                 _ => unreachable!(),
@@ -997,6 +1215,16 @@ impl Server {
                 ops,
                 session,
             };
+            if self.trace.is_some() {
+                let what: Vec<String> = cmd.ops.iter().map(trace::op).collect();
+                let leader = self.node.is_leader();
+                tr!(
+                    self,
+                    "shard={} propose req={req_id} client={id} leader={leader} {}",
+                    self.shard,
+                    what.join("; ")
+                );
+            }
             if !self.node.propose(cmd.encode()) {
                 replier.reply(&Response {
                     id,
@@ -1021,6 +1249,9 @@ impl Server {
                     request: req,
                     deadline,
                     index: None,
+                    received,
+                    issued: super::rt::now(),
+                    confirmed: None,
                 },
             );
         }
@@ -1084,7 +1315,9 @@ impl Server {
             approx_bytes,
             split_key,
             frozen: self.frozen.is_some(),
+            reads: self.read_stats,
             merging: self.merging.is_some(),
+            cluster: self.cluster,
         }
     }
 
@@ -1093,7 +1326,7 @@ impl Server {
             return;
         }
         self.retired = true;
-        for (_, w) in self.writes.drain() {
+        for (_, w) in std::mem::take(&mut self.writes) {
             w.replier.reply(&Response {
                 id: w.client_id,
                 body: ResponseBody::Error("replica retired".into()),
@@ -1111,6 +1344,53 @@ impl Server {
     }
 
     /// Apply a membership change; `ctx` is `proposer | req id | address`.
+    /// Reach a sender we have no address for at the address its message
+    /// named. A replica that joins knowing only some members (`rkv server
+    /// --join` with the founders as peers) is sent appends by whoever
+    /// leads, but could not answer a leader it had no address for, and the
+    /// conf-change entries that carry the address never arrived: the
+    /// learner stayed at applied 0 (Dec 4 TPC-C setups, 7 of 8). Addresses
+    /// from conf changes still win: this only fills a gap.
+    ///
+    /// The peer port is unauthenticated, so this is bounded. A replica
+    /// that has a membership only learns addresses of its members. A
+    /// joiner with none yet (it cannot apply the entries that would give
+    /// it one) keeps a single learned address: the current leader's, taken
+    /// from a leader message (append, heartbeat, snapshot) at its term or
+    /// newer. It never replaces an address it already has, a newer-term
+    /// leader replaces the learned one, and a conf change for that peer
+    /// supersedes it. So spoofed frames cannot redirect a known peer or
+    /// make this replica start more than one extra sender thread.
+    fn learn_peer(&mut self, m: &Message, addr: &str) {
+        let cs = self.node.conf_state();
+        let members: Vec<NodeId> = cs
+            .voters
+            .iter()
+            .chain(&cs.learners)
+            .copied()
+            .filter(|id| *id != self.id)
+            .collect();
+        let known = self.peers.addr(m.from).is_some();
+        match may_learn(
+            m,
+            self.id,
+            self.node.term(),
+            addr,
+            known,
+            &members,
+            self.learned,
+        ) {
+            Learn::No => return,
+            Learn::Replace(old) => {
+                self.peers.remove(old);
+            }
+            Learn::Yes => {}
+        }
+        tr!(self, "shard={} learn peer {} at {addr}", self.shard, m.from);
+        self.peers.set(m.from, addr);
+        self.learned = Some((m.from, m.term));
+    }
+
     fn apply_membership(&mut self, cc: ConfChange, ctx: &[u8]) {
         let mut p = 0;
         let proposer = get_varint(ctx, &mut p).unwrap_or(0);
@@ -1121,6 +1401,9 @@ impl Server {
         self.node.apply_conf_change(cc);
         match cc.kind {
             ConfChangeKind::AddVoter | ConfChangeKind::AddLearner => {
+                if self.learned.is_some_and(|(id, _)| id == cc.node) {
+                    self.learned = None;
+                }
                 if !addr.is_empty() {
                     self.bases.insert(cc.node, addr.clone());
                     if let Some(a) = shard_addr(&addr, self.shard) {
@@ -1129,6 +1412,9 @@ impl Server {
                 }
             }
             ConfChangeKind::RemoveNode => {
+                if self.learned.is_some_and(|(id, _)| id == cc.node) {
+                    self.learned = None;
+                }
                 self.bases.remove(&cc.node);
                 if cc.node != self.id {
                     self.peers.remove(cc.node);
@@ -1386,6 +1672,10 @@ impl Server {
 
     /// Build a real snapshot from the engine, replacing the split placeholder.
     fn materialise_snapshot(&mut self) -> Option<Snapshot> {
+        // The payload is the engine; it must hold what `applied` claims.
+        if self.engine_behind().is_some() {
+            return None;
+        }
         let kvs = match self.dump_engine() {
             Ok(k) => k,
             Err(e) => {
@@ -1397,12 +1687,22 @@ impl Server {
         let conf = self.node.conf_state();
         let cur = self.storage.snapshot().ok()?;
         if self.applied <= cur.meta.index {
+            // The payload is the engine now (applied), under an index that
+            // may be older: the trace records both.
+            self.trace_snapshot("snap-redata", cur.meta.index, &kvs);
+            tr!(
+                self,
+                "shard={} snap-redata applied={}",
+                self.shard,
+                self.applied
+            );
             return self.storage.set_snapshot_data(data).ok();
         }
         let snap = self
             .storage
             .create_snapshot(self.applied, conf, data)
             .ok()?;
+        self.trace_snapshot("snap-create", self.applied, &kvs);
         if let Err(e) = self.storage.compact(self.applied) {
             eprintln!("rkv-{}: compact: {e:?}", self.id);
         }
@@ -1444,13 +1744,35 @@ impl Server {
 
         // 1. Persist, in order: snapshot, entries, hard state; then sync.
         if let Some(snap) = &rd.snapshot {
+            // The core has moved to the snapshot already: a replica whose
+            // log or engine did not follow would serve state older than
+            // the index it reports, so a failure here stops it.
             if let Err(e) = self.storage.apply_snapshot(snap.clone()) {
-                eprintln!("rkv-{}: apply_snapshot: {e:?}", self.id);
-            } else {
-                self.restore_engine(snap.meta.index, &snap.data);
-                self.status
-                    .snapshots_installed
-                    .fetch_add(1, Ordering::Relaxed);
+                super::rt::fail_stop(&format!(
+                    "rkv-{} shard {}: recording the snapshot at {} failed: {e:?}",
+                    self.id, self.shard, snap.meta.index
+                ));
+            }
+            failpoint("install-after-log");
+            if let Err(e) = self.restore_engine(snap.meta.index, &snap.data) {
+                super::rt::fail_stop(&format!(
+                    "rkv-{} shard {}: installing the snapshot at {} failed: {e}",
+                    self.id, self.shard, snap.meta.index
+                ));
+            }
+            self.status
+                .snapshots_installed
+                .fetch_add(1, Ordering::Relaxed);
+            if self.trace.is_some() {
+                let tso = self.db().get(txn::TSO_KEY).ok().flatten().map_or(0, |v| {
+                    u64::from_le_bytes(v[..8].try_into().unwrap_or([0; 8]))
+                });
+                tr!(
+                    self,
+                    "shard={} snap-install index={} tso={tso}",
+                    self.shard,
+                    snap.meta.index
+                );
             }
         }
         if let Err(e) = self.storage.append(&rd.entries) {
@@ -1464,7 +1786,7 @@ impl Server {
         }
         let stall = self.chaos.disk_stall_ms.load(Ordering::Relaxed);
         if stall > 0 {
-            std::thread::sleep(Duration::from_millis(stall));
+            super::rt::sleep(Duration::from_millis(stall));
         }
         if let Err(e) = self.storage.sync() {
             eprintln!("rkv-{}: sync: {e:?}", self.id);
@@ -1481,6 +1803,7 @@ impl Server {
                 }
             }
             self.peers.send(m);
+            self.read_stats.msgs_out += 1;
         }
 
         // 3. Role changes.
@@ -1490,9 +1813,18 @@ impl Server {
                 .leader
                 .store(ss.leader.unwrap_or(0), Ordering::Relaxed);
             let is_leader = ss.role == Role::Leader;
+            if is_leader != self.was_leader {
+                tr!(
+                    self,
+                    "shard={} role leader={is_leader} term={} applied={}",
+                    self.shard,
+                    self.status.term.load(Ordering::Relaxed),
+                    self.applied
+                );
+            }
             if self.was_leader && !is_leader {
                 let hint = ss.leader.and_then(|l| self.peers.addr(l).cloned());
-                for (_, w) in self.writes.drain() {
+                for (_, w) in std::mem::take(&mut self.writes) {
                     w.replier.reply(&Response {
                         id: w.client_id,
                         body: ResponseBody::NotLeader(hint.clone()),
@@ -1504,6 +1836,26 @@ impl Server {
 
         // 4. Apply.
         if !rd.committed_entries.is_empty() {
+            // Entries go onto the engine in order with no gap: a batch
+            // that starts past the engine's marker would leave the entries
+            // in between unapplied while the marker then claims them.
+            let first = rd.committed_entries[0].index;
+            let marker = match self.engine_marker() {
+                Ok(m) => m,
+                Err(e) => super::rt::fail_stop(&format!(
+                    "rkv-{} shard {}: engine marker unreadable before applying {first}: {e}",
+                    self.id, self.shard
+                )),
+            };
+            if marker.saturating_add(1) < first {
+                panic!(
+                    "rkv-{} shard {}: engine at {marker} would apply from {first}: entries {}..{} were never applied",
+                    self.id,
+                    self.shard,
+                    marker + 1,
+                    first - 1
+                );
+            }
             let mut last = self.applied;
             for e in &rd.committed_entries {
                 match e.kind {
@@ -1525,6 +1877,14 @@ impl Server {
                                     )
                                 });
                             if refused {
+                                tr!(
+                                    self,
+                                    "shard={} apply idx={} prop={} req={} refused: frozen",
+                                    self.shard,
+                                    e.index,
+                                    cmd.proposer,
+                                    cmd.req_id
+                                );
                                 if cmd.proposer == self.id {
                                     if let Some(w) = self.writes.remove(&cmd.req_id) {
                                         w.replier.reply(&Response {
@@ -1542,6 +1902,16 @@ impl Server {
                             // already applied is acknowledged, not reapplied.
                             if let Some(s) = cmd.session {
                                 if self.session_seq(s.id) >= s.seq {
+                                    tr!(
+                                        self,
+                                        "shard={} apply idx={} prop={} req={} duplicate session {}/{}",
+                                        self.shard,
+                                        e.index,
+                                        cmd.proposer,
+                                        cmd.req_id,
+                                        s.id,
+                                        s.seq
+                                    );
                                     if cmd.proposer == self.id {
                                         if let Some(w) = self.writes.remove(&cmd.req_id) {
                                             w.replier.reply(&Response {
@@ -1583,6 +1953,17 @@ impl Server {
                                         Op::SessionMax { .. } => "session",
                                         Op::Txn(_) => "txn",
                                     };
+                                    // The other replicas applied this entry: an
+                                    // engine that failed it (a failed flush stops
+                                    // all later writes) no longer matches the log,
+                                    // and acknowledging the write would lie.
+                                    if engine_failed(&err) && !crate::broken("apply-ignores-errors")
+                                    {
+                                        super::rt::fail_stop(&format!(
+                                            "rkv-{} shard {}: apply {what} at {}: {err}; stopping, the engine no longer matches the log",
+                                            self.id, self.shard, e.index
+                                        ));
+                                    }
                                     eprintln!(
                                         "rkv-{} shard {}: apply {what}: {err}",
                                         self.id, self.shard
@@ -1595,15 +1976,56 @@ impl Server {
                             // marker without a session row to skip it.
                             if let Some(s) = cmd.session {
                                 if let Err(err) = self.record_session(s.id, s.seq, e.index) {
+                                    if engine_failed(&err) && !crate::broken("apply-ignores-errors")
+                                    {
+                                        super::rt::fail_stop(&format!(
+                                            "rkv-{} shard {}: session row at {}: {err}; stopping, the engine no longer matches the log",
+                                            self.id, self.shard, e.index
+                                        ));
+                                    }
                                     eprintln!("rkv-{}: session: {err}", self.id);
                                 }
                             }
+                            if self.trace.is_some() {
+                                let what: Vec<String> = cmd.ops.iter().map(trace::op).collect();
+                                tr!(
+                                    self,
+                                    "shard={} apply idx={} term={} prop={} req={} {} -> {}",
+                                    self.shard,
+                                    e.index,
+                                    e.term,
+                                    cmd.proposer,
+                                    cmd.req_id,
+                                    what.join("; "),
+                                    trace::body(&body)
+                                );
+                            }
                             if cmd.proposer == self.id {
                                 if let Some(w) = self.writes.remove(&cmd.req_id) {
+                                    tr!(
+                                        self,
+                                        "shard={} reply req={} client={} idx={}",
+                                        self.shard,
+                                        cmd.req_id,
+                                        w.client_id,
+                                        e.index
+                                    );
                                     w.replier.reply(&Response {
                                         id: w.client_id,
                                         body,
                                     });
+                                } else {
+                                    // Its client was answered already (timeout,
+                                    // leadership loss) or belongs to an earlier
+                                    // incarnation of this node.
+                                    let earlier = cmd.req_id < self.first_req;
+                                    tr!(
+                                        self,
+                                        "shard={} unclaimed req={} idx={} earlier_incarnation={earlier}",
+                                        self.shard,
+                                        cmd.req_id,
+                                        e.index
+                                    );
                                 }
                             }
                         }
@@ -1617,9 +2039,21 @@ impl Server {
                 }
                 last = e.index;
             }
+            // The marker must cover what `applied` claims: without it a
+            // restart would start past entries the engine never recorded.
             if let Err(err) = self.db().put(META_APPLIED, &last.to_le_bytes()) {
-                eprintln!("rkv-{}: applied marker: {err}", self.id);
+                super::rt::fail_stop(&format!(
+                    "rkv-{} shard {}: cannot record the applied marker at {last}: {err}",
+                    self.id, self.shard
+                ));
             }
+            tr!(
+                self,
+                "shard={} marker applied={last} batch={}..{}",
+                self.shard,
+                rd.committed_entries.first().map_or(0, |e| e.index),
+                rd.committed_entries.last().map_or(0, |e| e.index)
+            );
             self.applied = last;
             self.status.applied.store(last, Ordering::Relaxed);
         }
@@ -1630,6 +2064,7 @@ impl Server {
                 let req_id = u64::from_le_bytes(context[..].try_into().unwrap());
                 if let Some(r) = self.reads.get_mut(&req_id) {
                     r.index = Some(*index);
+                    r.confirmed = Some(super::rt::now());
                 }
             }
         }
@@ -1637,6 +2072,45 @@ impl Server {
 
         self.node.advance(rd);
         self.maybe_snapshot();
+        if let Some(t) = self.trace.as_mut() {
+            t.flush();
+        }
+    }
+
+    /// The engine's applied marker (0 if absent).
+    fn engine_marker(&self) -> crate::Result<u64> {
+        Ok(match self.db().get(META_APPLIED)? {
+            Some(v) if v.len() >= 8 => u64::from_le_bytes(v[..8].try_into().unwrap()),
+            _ => 0,
+        })
+    }
+
+    /// Why this replica must not report, serve or snapshot at
+    /// `self.applied`: its engine's own marker is behind it (or
+    /// unreadable). One point read of the marker; a refusal is logged, and
+    /// the caller answers with an error (or skips the snapshot) instead.
+    fn engine_behind(&mut self) -> Option<String> {
+        let marker = match self.db.as_ref().map(|d| d.get(META_APPLIED)) {
+            Some(Ok(v)) => v.map_or(0, |v| {
+                u64::from_le_bytes(v[..8].try_into().unwrap_or([0; 8]))
+            }),
+            Some(Err(e)) => {
+                let why = format!("engine marker unreadable: {e}");
+                eprintln!("rkv-{} shard {}: refusing: {why}", self.id, self.shard);
+                return Some(why);
+            }
+            None => return Some("engine closed".into()),
+        };
+        if marker >= self.applied {
+            return None;
+        }
+        let why = format!(
+            "engine at {marker} is behind applied index {}",
+            self.applied
+        );
+        eprintln!("rkv-{} shard {}: refusing: {why}", self.id, self.shard);
+        tr!(self, "shard={} refuse {why}", self.shard);
+        Some(why)
     }
 
     fn serve_reads(&mut self) {
@@ -1646,9 +2120,15 @@ impl Server {
             .filter(|(_, r)| r.index.is_some_and(|i| i <= self.applied))
             .map(|(k, _)| *k)
             .collect();
+        if ready.is_empty() {
+            return;
+        }
+        let behind = self.engine_behind();
         for k in ready {
             let r = self.reads.remove(&k).unwrap();
+            let serving = super::rt::now();
             let body = match &r.request.kind {
+                _ if behind.is_some() => ResponseBody::Error(behind.clone().unwrap_or_default()),
                 // Admitted before the freeze applied: refuse like new ones.
                 RequestKind::Get { .. } | RequestKind::Scan { .. } | RequestKind::Txn(_)
                     if self.frozen.is_some() =>
@@ -1722,6 +2202,35 @@ impl Server {
                 },
                 _ => ResponseBody::Error("not a read".into()),
             };
+            let confirmed = r.confirmed.unwrap_or(serving);
+            let parts = [
+                r.issued.duration_since(r.received),
+                confirmed.duration_since(r.issued),
+                serving.duration_since(confirmed),
+                super::rt::elapsed(serving),
+            ];
+            for (sum, d) in self.read_ns.iter_mut().zip(parts) {
+                *sum += d.as_nanos() as u64;
+            }
+            let st = &mut self.read_stats;
+            st.reads += 1;
+            [st.queue_us, st.index_us, st.apply_us, st.serve_us] = self.read_ns.map(|ns| ns / 1000);
+            if self.trace.is_some() {
+                let what = match &r.request.kind {
+                    RequestKind::Txn(op) => trace::txn_op(op),
+                    RequestKind::Get { key } => format!("get {}", trace::b(key)),
+                    _ => "read".into(),
+                };
+                tr!(
+                    self,
+                    "shard={} read req={k} client={} index={} applied={} {what} -> {}",
+                    self.shard,
+                    r.request.id,
+                    r.index.unwrap_or(0),
+                    self.applied,
+                    trace::body(&body)
+                );
+            }
             r.replier.reply(&Response {
                 id: r.request.id,
                 body,
@@ -1729,9 +2238,42 @@ impl Server {
         }
     }
 
+    /// Count and digest of the engine's user keys (not this replica's own
+    /// `\0\0` rows), for comparing replicas and snapshots in the trace.
+    fn engine_digest(&self) -> (usize, u64) {
+        let mut rows = Vec::new();
+        match self.db().scan(None, None) {
+            Ok(it) => {
+                for kv in it {
+                    match kv {
+                        Ok(kv) => rows.push(kv),
+                        Err(_) => return (usize::MAX, 0),
+                    }
+                }
+            }
+            Err(_) => return (usize::MAX, 0),
+        }
+        user_digest(rows.iter().map(|(k, v)| (k.as_slice(), v.as_slice())))
+    }
+
+    fn trace_snapshot(&mut self, what: &str, index: u64, kvs: &[KvPair]) {
+        if self.trace.is_none() {
+            return;
+        }
+        let (keys, digest) = user_digest(kvs.iter().map(|(k, v)| (k.as_slice(), v.as_slice())));
+        tr!(
+            self,
+            "shard={} {what} index={index} keys={keys} digest={digest:016x}",
+            self.shard
+        );
+    }
+
     fn maybe_snapshot(&mut self) {
         let first = self.storage.first_index();
         if self.applied < first || self.applied - first + 1 < self.cfg_snapshot_threshold {
+            return;
+        }
+        if self.engine_behind().is_some() {
             return;
         }
         let kvs = match self.dump_engine() {
@@ -1747,6 +2289,7 @@ impl Server {
             eprintln!("rkv-{}: create_snapshot: {e:?}", self.id);
             return;
         }
+        self.trace_snapshot("snap-create", self.applied, &kvs);
         if let Err(e) = self.storage.compact(self.applied) {
             eprintln!("rkv-{}: compact: {e:?}", self.id);
         }
@@ -1785,26 +2328,94 @@ impl Server {
         for kv in self.db().scan_exempt(META_SESSION, META_SESSION_END)? {
             out.push(kv?);
         }
+        // So is the timestamp oracle's last value (shard 0). Without it a
+        // restored replica restarts the oracle from zero: its answer to a
+        // timestamp request it proposed in the same millisecond as the
+        // previous allocation would repeat a timestamp already handed out.
+        if let Some(v) = self.db().get(txn::TSO_KEY)? {
+            out.push((txn::TSO_KEY.to_vec(), v));
+        }
         Ok(out)
     }
 
-    /// Replace the engine's contents with a snapshot received from the leader.
-    fn restore_engine(&mut self, index: u64, data: &[u8]) {
-        let kvs = match decode_kvs(data) {
-            Some(k) => k,
-            None => {
-                eprintln!("rkv-{}: snapshot payload undecodable", self.id);
-                return;
-            }
-        };
+    /// Finish a snapshot install that a crash interrupted: the log holds
+    /// the snapshot (written first) but the engine's marker is older, so
+    /// the engine is rebuilt from the stored payload. Rebuilding wipes the
+    /// engine and writes the marker last, so a crash during this repair
+    /// leaves the same condition and the next start repeats it.
+    fn repair_interrupted_install(&mut self, marker: u64) -> crate::Result<()> {
+        let snap = self.storage.snapshot().map_err(|e| {
+            crate::Error::Corruption(format!("raft log snapshot unreadable: {e:?}"))
+        })?;
+        let index = snap.meta.index;
+        if index == 0 || marker >= index {
+            return Ok(());
+        }
+        if snap.data == PLACEHOLDER {
+            eprintln!(
+                "rkv-{} shard {}: engine at {marker} is behind the log's snapshot at {index}, which is a split placeholder",
+                self.id, self.shard
+            );
+            return Ok(());
+        }
+        eprintln!(
+            "rkv-{} shard {}: engine at {marker} is behind the log's snapshot at {index}: rebuilding it from the snapshot",
+            self.id, self.shard
+        );
+        tr!(
+            self,
+            "shard={} repair engine marker={marker} snapshot={index}",
+            self.shard
+        );
+        self.restore_engine(index, &snap.data)
+    }
+
+    /// Start-up check, after the repair: the engine holds at least the
+    /// log's snapshot. The core starts at that snapshot, so an engine
+    /// behind it would serve older state under a newer applied index.
+    /// (A split placeholder carries no data and is filled in later.)
+    fn check_engine_covers_snapshot(&self) -> crate::Result<()> {
+        let snap = self.storage.snapshot().map_err(|e| {
+            crate::Error::Corruption(format!("raft log snapshot unreadable: {e:?}"))
+        })?;
+        if snap.data == PLACEHOLDER {
+            return Ok(());
+        }
+        let marker = self
+            .db()
+            .get(META_APPLIED)?
+            .map_or(0, |v| u64::from_le_bytes(v[..8].try_into().unwrap()));
+        if marker < snap.meta.index {
+            return Err(crate::Error::Corruption(format!(
+                "shard {}: engine at {marker} is behind the log's snapshot at {} after the start-up repair",
+                self.shard, snap.meta.index
+            )));
+        }
+        Ok(())
+    }
+
+    /// Replace the engine's contents with a snapshot received from the
+    /// leader. An error leaves the engine closed or partial, with its
+    /// marker behind `index`: the caller must not serve from it.
+    fn restore_engine(&mut self, index: u64, data: &[u8]) -> crate::Result<()> {
+        let kvs = decode_kvs(data).ok_or_else(|| {
+            crate::Error::Corruption(format!("snapshot payload at {index} undecodable"))
+        })?;
         self.db.take();
-        let _ = std::fs::remove_dir_all(&self.db_dir);
-        let db = match Db::open(&self.db_dir, self.db_options.clone()) {
-            Ok(d) => d,
-            Err(e) => panic!("rkv-{}: reopen engine after snapshot: {e}", self.id),
-        };
+        failpoint("install-after-close");
+        match std::fs::remove_dir_all(&self.db_dir) {
+            Ok(()) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => return Err(e.into()),
+        }
+        failpoint("install-after-wipe");
+        let db = Db::open(&self.db_dir, self.db_options.clone())?;
         let mut children = Vec::new();
-        for (k, v) in &kvs {
+        let half = kvs.len() / 2;
+        for (i, (k, v)) in kvs.iter().enumerate() {
+            if i == half {
+                failpoint("install-mid-data");
+            }
             if k == META_BOUNDS {
                 let mut p = 0;
                 if let (Some(s), Some(e)) = (get_bytes(v, &mut p), get_bytes(v, &mut p)) {
@@ -1812,23 +2423,43 @@ impl Server {
                         start: s.to_vec(),
                         end: e.to_vec(),
                     };
-                    if let Err(e) = db.set_bounds(b) {
-                        eprintln!("rkv-{}: restore bounds: {e}", self.id);
-                    }
+                    db.set_bounds(b)?;
                 }
                 continue;
             }
             if k == META_CHILDREN {
                 children = decode_children(v);
             }
-            if let Err(e) = db.put(k, v) {
-                eprintln!("rkv-{}: restore put: {e}", self.id);
+            db.put(k, v)?;
+        }
+        failpoint("install-before-marker");
+        db.put(META_APPLIED, &index.to_le_bytes())?;
+        failpoint("install-after-marker");
+        self.db = Some(db);
+        if self.trace.is_some() {
+            let want = user_digest(kvs.iter().map(|(k, v)| (k.as_slice(), v.as_slice())));
+            let got = self.engine_digest();
+            tr!(
+                self,
+                "shard={} snap-restore index={index} payload keys={} digest={:016x} engine keys={} digest={:016x}{}",
+                self.shard,
+                want.0,
+                want.1,
+                got.0,
+                got.1,
+                if want == got { "" } else { " MISMATCH" }
+            );
+            if want != got {
+                eprintln!(
+                    "rkv-{} shard {}: restored engine differs from the snapshot at {index}",
+                    self.id, self.shard
+                );
+            }
+            // A kill right after an install must not lose these lines.
+            if let Some(t) = self.trace.as_mut() {
+                t.flush();
             }
         }
-        if let Err(e) = db.put(META_APPLIED, &index.to_le_bytes()) {
-            eprintln!("rkv-{}: restore marker: {e}", self.id);
-        }
-        self.db = Some(db);
         self.applied = index;
         self.status.applied.store(index, Ordering::Relaxed);
         self.frozen = None;
@@ -1867,12 +2498,13 @@ impl Server {
         self.children = children;
         // Nothing we proposed can still be pending on a node that needed a
         // snapshot; drop stale waiters rather than answer them wrongly.
-        for (_, w) in self.writes.drain() {
+        for (_, w) in std::mem::take(&mut self.writes) {
             w.replier.reply(&Response {
                 id: w.client_id,
                 body: ResponseBody::Timeout,
             });
         }
+        Ok(())
     }
 
     fn bootstrap_empty_child(&self, c: &ChildShard, dir: &std::path::Path) -> crate::Result<()> {
@@ -1888,6 +2520,132 @@ impl Server {
         }
         std::fs::rename(&tmp, dir)?;
         Ok(())
+    }
+}
+
+/// The Raft election seed: the node id mixed with the wall clock in
+/// nanoseconds, so that it differs per node and per start.
+fn election_seed(id: NodeId) -> u64 {
+    let nanos = super::rt::system_time()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_nanos() as u64);
+    id.wrapping_mul(0x9e37_79b9_7f4a_7c15) ^ nanos
+}
+
+/// The leader's wall clock in milliseconds, proposed with a TSO request.
+fn tso_now_ms() -> u64 {
+    super::rt::system_time()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis() as u64)
+}
+
+/// First request id of a server incarnation.
+///
+/// Request ids match a node's own log entries (`Command::req_id`, with
+/// `proposer`) and read-index rounds back to the waiting client. Entries
+/// a node proposed or forwarded before a crash can be applied after its
+/// restart, and read-index answers addressed to the old process can still
+/// arrive; if ids restarted at 1, such a leftover would answer whichever
+/// new request reused its id. For a timestamp request that answer is a
+/// timestamp issued long before: a commit timestamp below the snapshot of
+/// a transaction that already read the key, which breaks snapshot
+/// isolation (found by the 50 h transactional campaign, Dec 4 2026).
+///
+/// Wall-clock nanoseconds start each incarnation above every id the
+/// previous ones used: an incarnation issues far fewer than one id per
+/// nanosecond it runs. (A clock stepped back by more than the earlier
+/// incarnation's lifetime could still overlap.)
+fn initial_req_id() -> u64 {
+    super::rt::system_time()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(1, |d| d.as_nanos() as u64)
+        .max(1)
+}
+
+use crate::broken;
+
+/// Crash-test hook: `RKV_FAILPOINT=<name>` aborts the process (no unwinding,
+/// no destructors, like `kill -9`) when execution reaches `name`.
+/// An apply error that only this replica's engine can have: the entry is
+/// valid (the others applied it), so the engine fell behind the log. A
+/// rejection that every replica makes the same way is not one.
+fn engine_failed(e: &crate::Error) -> bool {
+    !matches!(e, crate::Error::InvalidArgument(_) | crate::Error::Conflict)
+}
+
+fn failpoint(name: &str) {
+    super::rt::failpoint(name);
+    static WANT: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
+    let want = WANT.get_or_init(|| std::env::var("RKV_FAILPOINT").ok());
+    if want.as_deref() == Some(name) {
+        eprintln!("failpoint {name}: abort");
+        std::process::abort();
+    }
+    // `panic:<name>` panics the thread instead, to show that a panic on
+    // any thread still stops the process (see `rkv server`'s hook).
+    if want.as_deref().and_then(|w| w.strip_prefix("panic:")) == Some(name) {
+        panic!("failpoint {name}: panic");
+    }
+}
+
+/// FNV-1a over the user rows in order (each key and value length-prefixed),
+/// skipping keys under `\0\0` (markers, sessions, the oracle).
+fn user_digest<'a>(rows: impl IntoIterator<Item = (&'a [u8], &'a [u8])>) -> (usize, u64) {
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+    let mut n = 0;
+    let mut eat = |b: &[u8]| {
+        for x in (b.len() as u64).to_le_bytes().iter().chain(b) {
+            h ^= u64::from(*x);
+            h = h.wrapping_mul(0x0100_0000_01b3);
+        }
+    };
+    for (k, v) in rows {
+        if k.starts_with(b"\x00\x00") {
+            continue;
+        }
+        eat(k);
+        eat(v);
+        n += 1;
+    }
+    (n, h)
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum Learn {
+    No,
+    Yes,
+    /// Yes, in place of this previously learned peer.
+    Replace(NodeId),
+}
+
+/// Whether `m`, naming `addr` as its sender's address, may teach this
+/// replica (`me`, at `term`) that address. `known`: we already have one for
+/// the sender. `members`: the other members of our configuration (empty
+/// for a joiner that has applied none). `learned`: the address learned
+/// earlier, if any, and its leader's term. See `Server::learn_peer`.
+fn may_learn(
+    m: &Message,
+    me: NodeId,
+    term: u64,
+    addr: &str,
+    known: bool,
+    members: &[NodeId],
+    learned: Option<(NodeId, u64)>,
+) -> Learn {
+    let from_leader = matches!(
+        m.typ,
+        MsgType::AppendEntries | MsgType::Heartbeat | MsgType::InstallSnapshot
+    );
+    if m.from == me || addr.is_empty() || known || !from_leader || m.term < term {
+        return Learn::No;
+    }
+    if !members.is_empty() && !members.contains(&m.from) {
+        return Learn::No;
+    }
+    match learned {
+        None => Learn::Yes,
+        Some((old, t)) if old != m.from && m.term > t => Learn::Replace(old),
+        Some(_) => Learn::No,
     }
 }
 
@@ -1925,6 +2683,206 @@ fn session_to_evict(rows: &[(u64, u64, u64)], max: usize) -> Option<u64> {
 mod session_tests {
     use super::*;
 
+    /// A rejection every replica makes alike (a bad key, a write conflict)
+    /// keeps the replica in step with the log; an I/O or corruption error is
+    /// this replica's alone and stops it.
+    #[test]
+    fn only_a_replica_local_error_counts_as_an_engine_failure() {
+        assert!(!engine_failed(&crate::Error::InvalidArgument(
+            "empty key".into()
+        )));
+        assert!(!engine_failed(&crate::Error::Conflict));
+        assert!(engine_failed(&crate::Error::Io(std::io::Error::other(
+            "disk"
+        ))));
+        assert!(engine_failed(&crate::Error::Corruption(
+            "background error".into()
+        )));
+    }
+
+    /// 2026-01-01T00:00:00.123456789Z in nanoseconds since the epoch.
+    const WALL_NS: u64 = 1_767_225_600_123_456_789;
+
+    #[test]
+    fn each_wall_clock_reading_keeps_its_unit() {
+        super::super::rt::WallClock::run(WALL_NS as i64, |_| {
+            let d = tempfile::tempdir().unwrap();
+            // Incarnation and the first request id: nanoseconds.
+            assert_eq!(incarnation(d.path(), false).unwrap(), WALL_NS);
+            assert_eq!(initial_req_id(), WALL_NS);
+            // The TSO's clock: milliseconds.
+            assert_eq!(tso_now_ms(), 1_767_225_600_123);
+            // The election seed: the id mixed with nanoseconds.
+            assert_eq!(
+                election_seed(3),
+                3u64.wrapping_mul(0x9e37_79b9_7f4a_7c15) ^ WALL_NS
+            );
+            assert_ne!(election_seed(3), election_seed(4));
+        });
+    }
+
+    #[test]
+    fn a_later_start_reads_a_later_clock_in_the_same_units() {
+        super::super::rt::WallClock::run(WALL_NS as i64, |clock| {
+            let d = tempfile::tempdir().unwrap();
+            let inc = incarnation(d.path(), false).unwrap();
+            let req = initial_req_id();
+            let tso = tso_now_ms();
+            let seed = election_seed(3);
+            // Restart 1 ms later.
+            clock.set(WALL_NS as i64 + 1_000_000);
+            // The replica keeps its incarnation; a re-created one is later
+            // by exactly the elapsed nanoseconds.
+            assert_eq!(incarnation(d.path(), false).unwrap(), inc);
+            let d2 = tempfile::tempdir().unwrap();
+            assert_eq!(incarnation(d2.path(), false).unwrap(), inc + 1_000_000);
+            // Request ids start 1 ms of nanoseconds higher, so they never
+            // reuse the last incarnation's unless it issued over 10^6 per ms.
+            assert_eq!(initial_req_id(), req + 1_000_000);
+            // The TSO clock moved by one millisecond.
+            assert_eq!(tso_now_ms(), tso + 1);
+            // The election seed differs per start.
+            assert_ne!(election_seed(3), seed);
+        });
+    }
+
+    #[test]
+    fn a_simulated_listener_outside_a_simulation_is_refused_and_harmless() {
+        let d = tempfile::tempdir().unwrap();
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = l.local_addr().unwrap().to_string();
+        let peers: BTreeMap<NodeId, String> = [(1, addr.clone())].into();
+        let cfg = ServerConfig::new(
+            1,
+            d.path().to_path_buf(),
+            Listener::Simulated(addr.clone()),
+            peers.clone(),
+        );
+        match Server::start(cfg) {
+            Err(crate::Error::InvalidArgument(m)) => {
+                assert!(
+                    m.contains("a simulated listener outside a simulation"),
+                    "{m}"
+                )
+            }
+            Err(e) => panic!("unexpected error {e}"),
+            Ok(_) => panic!("a simulated listener started outside a simulation"),
+        }
+        // What that start left behind does not stop a real one.
+        let h = Server::start(ServerConfig::new(1, d.path().to_path_buf(), l, peers)).unwrap();
+        h.stop();
+    }
+
+    #[test]
+    fn a_wall_clock_at_or_before_the_epoch_falls_back_as_before() {
+        super::super::rt::WallClock::run(0, |clock| {
+            // At the epoch: a reading of 0, raised to 1 where 0 is reserved.
+            let d = tempfile::tempdir().unwrap();
+            assert_eq!(incarnation(d.path(), false).unwrap(), 1);
+            assert_eq!(initial_req_id(), 1);
+            assert_eq!(tso_now_ms(), 0);
+            assert_eq!(election_seed(3), 3u64.wrapping_mul(0x9e37_79b9_7f4a_7c15));
+            // A second before it: the clock read fails, and each caller
+            // takes its fallback.
+            clock.set(-1_000_000_000);
+            let d2 = tempfile::tempdir().unwrap();
+            assert_eq!(incarnation(d2.path(), false).unwrap(), 1);
+            assert_eq!(initial_req_id(), 1);
+            assert_eq!(tso_now_ms(), 0);
+            assert_eq!(election_seed(3), 3u64.wrapping_mul(0x9e37_79b9_7f4a_7c15));
+        });
+    }
+
+    #[test]
+    fn a_replica_keeps_its_incarnation_across_restarts() {
+        let d = tempfile::tempdir().unwrap();
+        let first = incarnation(d.path(), true).unwrap();
+        assert!(first > 0);
+        // A restart reads the same value back, however much later.
+        std::thread::sleep(std::time::Duration::from_millis(2));
+        assert_eq!(incarnation(d.path(), true).unwrap(), first);
+        assert_eq!(incarnation(d.path(), false).unwrap(), first);
+        // A re-created replica, in a fresh directory, gets a later one.
+        let d2 = tempfile::tempdir().unwrap();
+        assert!(incarnation(d2.path(), false).unwrap() > first);
+        // A torn file is corruption, not a new incarnation.
+        std::fs::write(d.path().join("incarnation"), [1, 2, 3]).unwrap();
+        assert!(matches!(
+            incarnation(d.path(), true),
+            Err(crate::Error::Corruption(_))
+        ));
+    }
+
+    #[test]
+    fn the_user_digest_skips_replica_rows_and_sees_every_user_byte() {
+        let rows = |r: &[(&[u8], &[u8])]| user_digest(r.iter().copied());
+        let base = rows(&[(b"a", b"1"), (b"b", b"2")]);
+        assert_eq!(base.0, 2);
+        assert_eq!(
+            rows(&[(b"a", b"1"), (META_APPLIED, b"x"), (b"b", b"2")]),
+            base,
+            "a replica row changed the digest"
+        );
+        assert_ne!(rows(&[(b"a", b"1"), (b"b", b"3")]).1, base.1);
+        assert_ne!(rows(&[(b"a", b"1")]), base);
+        // Length prefixes: moving a byte from key to value is a change.
+        assert_ne!(rows(&[(b"ab", b"")]).1, rows(&[(b"a", b"b")]).1);
+    }
+
+    #[test]
+    fn a_peer_address_is_learned_only_from_a_current_leader_one_at_a_time() {
+        let msg = |typ, from, term| Message::new(typ, from, 5, term);
+        let a = "127.0.0.1:7400";
+        let hb = msg(MsgType::Heartbeat, 4, 3);
+        let none: &[NodeId] = &[];
+        // A joiner (no members yet) learns the leader's address.
+        assert_eq!(may_learn(&hb, 5, 3, a, false, none, None), Learn::Yes);
+        for typ in [MsgType::AppendEntries, MsgType::InstallSnapshot] {
+            assert_eq!(
+                may_learn(&msg(typ, 4, 3), 5, 3, a, false, none, None),
+                Learn::Yes
+            );
+        }
+        // Never overrides an address we already have.
+        assert_eq!(may_learn(&hb, 5, 3, a, true, none, None), Learn::No);
+        // Nothing to learn, or it is us.
+        assert_eq!(may_learn(&hb, 5, 3, "", false, none, None), Learn::No);
+        let me = msg(MsgType::Heartbeat, 5, 3);
+        assert_eq!(may_learn(&me, 5, 3, a, false, none, None), Learn::No);
+        // Only a leader's messages, and not from an older term.
+        assert_eq!(may_learn(&hb, 5, 4, a, false, none, None), Learn::No);
+        for typ in [
+            MsgType::RequestVote,
+            MsgType::RequestPreVote,
+            MsgType::AppendResponse,
+            MsgType::HeartbeatResponse,
+            MsgType::ReadIndex,
+            MsgType::TimeoutNow,
+        ] {
+            let m = msg(typ, 4, 3);
+            assert_eq!(
+                may_learn(&m, 5, 3, a, false, none, None),
+                Learn::No,
+                "{typ:?}"
+            );
+        }
+        // With a membership, only members.
+        assert_eq!(may_learn(&hb, 5, 3, a, false, &[1, 4], None), Learn::Yes);
+        assert_eq!(may_learn(&hb, 5, 3, a, false, &[1, 2], None), Learn::No);
+        // One at a time: a second sender is refused unless it leads a newer
+        // term, and then it replaces the first.
+        let other = msg(MsgType::Heartbeat, 6, 3);
+        assert_eq!(
+            may_learn(&other, 5, 3, a, false, none, Some((4, 3))),
+            Learn::No
+        );
+        let newer = msg(MsgType::Heartbeat, 6, 4);
+        assert_eq!(
+            may_learn(&newer, 5, 3, a, false, none, Some((4, 3))),
+            Learn::Replace(4)
+        );
+    }
+
     #[test]
     fn session_rows_round_trip_and_reject_other_keys() {
         let k = session_key(0x0102_0304_0506_0708);
@@ -1951,5 +2909,181 @@ mod session_tests {
         let mut rev = rows;
         rev.reverse();
         assert_eq!(session_to_evict(&rev, 4), Some(6));
+    }
+
+    #[test]
+    fn a_directory_keeps_the_cluster_it_was_first_started_in() {
+        let d = tempfile::tempdir().unwrap();
+        // Unnamed stays unnamed, and records nothing.
+        assert_eq!(adopt_cluster_id(d.path(), 0).unwrap(), 0);
+        assert!(!d.path().join(CLUSTER_FILE).exists());
+        // The first named start records the id; the same id starts again,
+        // and a start with none takes the recorded one.
+        assert_eq!(adopt_cluster_id(d.path(), 0xabc).unwrap(), 0xabc);
+        assert_eq!(adopt_cluster_id(d.path(), 0xabc).unwrap(), 0xabc);
+        assert_eq!(adopt_cluster_id(d.path(), 0).unwrap(), 0xabc);
+        // Another cluster's start is refused and changes nothing.
+        let e = adopt_cluster_id(d.path(), 0xdef).unwrap_err();
+        assert!(
+            e.to_string().contains("belongs to cluster abc, not def"),
+            "{e}"
+        );
+        assert_eq!(adopt_cluster_id(d.path(), 0).unwrap(), 0xabc);
+    }
+
+    /// A node whose log holds a snapshot its engine never received (a
+    /// crash between the two), with `payload` as that snapshot's data and
+    /// an older value of `k` in the engine. Returns the start's result.
+    fn start_behind_a_snapshot(
+        dir: &std::path::Path,
+        payload: Vec<u8>,
+    ) -> crate::Result<ServerHandle> {
+        start_behind_a_snapshot_with(dir, payload, vec![1])
+    }
+
+    /// The same, as one of `voters` (1 is this node; the others never
+    /// start, so with any of them it cannot elect a leader).
+    fn start_behind_a_snapshot_with(
+        dir: &std::path::Path,
+        payload: Vec<u8>,
+        voters: Vec<NodeId>,
+    ) -> crate::Result<ServerHandle> {
+        {
+            let db = Db::open(dir.join("db"), Options::default()).unwrap();
+            db.put(META_APPLIED, &3u64.to_le_bytes()).unwrap();
+            db.put(b"k", b"old").unwrap();
+        }
+        let conf = ConfState {
+            voters: voters.clone(),
+            learners: vec![],
+        };
+        let st = FileStorage::open(&dir.join("raft"), conf.clone(), true).unwrap();
+        st.apply_snapshot(Snapshot {
+            meta: SnapshotMeta {
+                index: 10,
+                term: 1,
+                conf,
+            },
+            data: payload,
+        })
+        .unwrap();
+        st.sync().unwrap();
+        drop(st);
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap().to_string();
+        let mut peers = BTreeMap::from([(1, addr)]);
+        for v in voters.into_iter().filter(|v| *v != 1) {
+            peers.insert(v, "127.0.0.1:1".to_string());
+        }
+        Server::start(ServerConfig::new(1, dir.to_path_buf(), listener, peers))
+    }
+
+    #[test]
+    fn a_start_rebuilds_an_engine_behind_the_logs_snapshot() {
+        let tmp = tempfile::tempdir().unwrap();
+        let payload = encode_kvs(&[(b"k".to_vec(), b"new".to_vec())]);
+        let h = start_behind_a_snapshot(tmp.path(), payload).unwrap();
+        let mut c = crate::replicated::Client::new(vec![h.addr.clone()]);
+        c.timeout = Duration::from_secs(20);
+        assert_eq!(c.get(b"k").unwrap().as_deref(), Some(&b"new"[..]));
+        assert!(h.status.applied.load(Ordering::Relaxed) >= 10);
+    }
+
+    /// A snapshot the engine cannot be rebuilt from stops the start: the
+    /// core would begin at its index over the old engine.
+    #[test]
+    fn a_start_over_an_unusable_snapshot_fails_instead_of_serving() {
+        let tmp = tempfile::tempdir().unwrap();
+        let err = match start_behind_a_snapshot(tmp.path(), b"not a payload".to_vec()) {
+            Ok(_) => panic!("started over an engine behind its log"),
+            Err(e) => e.to_string(),
+        };
+        assert!(err.contains("undecodable"), "{err}");
+    }
+
+    /// The run-time guard behind the start-up check: a replica whose
+    /// engine marker is behind its applied index does not report that
+    /// index. A split placeholder is the one snapshot the start-up check
+    /// lets through, so it builds that state here; with a second voter
+    /// that never starts, nothing is elected or applied, so the state
+    /// stays.
+    #[test]
+    fn a_replica_whose_engine_is_behind_applied_refuses_status() {
+        let tmp = tempfile::tempdir().unwrap();
+        let h = start_behind_a_snapshot_with(tmp.path(), PLACEHOLDER.to_vec(), vec![1, 2]).unwrap();
+        let mut c = crate::replicated::Client::new(vec![h.addr.clone()]);
+        c.timeout = Duration::from_secs(5);
+        for _ in 0..3 {
+            match c.call(RequestKind::Status) {
+                Err(crate::replicated::ClientError::Rejected(e)) => {
+                    assert!(e.contains("engine at 3 is behind applied index 10"), "{e}")
+                }
+                other => panic!("status answered: {other:?}"),
+            }
+        }
+    }
+
+    /// The same replica alone in its group elects itself and applies its
+    /// no-op at 11, which would leave 4..10 unapplied under a marker of 11:
+    /// the apply stops the shard instead, and nothing is served.
+    #[test]
+    fn an_apply_that_would_skip_entries_stops_the_replica() {
+        let tmp = tempfile::tempdir().unwrap();
+        let h = start_behind_a_snapshot(tmp.path(), PLACEHOLDER.to_vec()).unwrap();
+        let mut c = crate::replicated::Client::new(vec![h.addr.clone()]);
+        c.timeout = Duration::from_secs(5);
+        for _ in 0..3 {
+            if let Ok(v) = c.get(b"k") {
+                panic!("served {v:?} from an engine behind applied");
+            }
+            if let Ok(ResponseBody::Status(s)) = c.call(RequestKind::Status) {
+                panic!("reported applied {}", s.applied);
+            }
+        }
+        assert!(h.status.applied.load(Ordering::Relaxed) <= 10);
+    }
+
+    /// A snapshot that arrives while the replica runs and cannot be
+    /// installed stops the replica. Its log already records the snapshot,
+    /// so going on would serve the old engine as the snapshot's state.
+    #[test]
+    fn a_live_install_that_fails_stops_the_replica() {
+        let tmp = tempfile::tempdir().unwrap();
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap().to_string();
+        // Two voters and no second node: node 1 never leads, so the only
+        // thing that moves it is the snapshot below.
+        let peers = BTreeMap::from([(1, addr), (2, "127.0.0.1:1".to_string())]);
+        let h = Server::start(ServerConfig::new(
+            1,
+            tmp.path().to_path_buf(),
+            listener,
+            peers,
+        ))
+        .unwrap();
+        let mut m = Message::new(MsgType::InstallSnapshot, 2, 1, 5);
+        m.snapshot = Some(Snapshot {
+            meta: SnapshotMeta {
+                index: 20,
+                term: 5,
+                conf: ConfState {
+                    voters: vec![1, 2],
+                    learners: vec![],
+                },
+            },
+            data: b"not a snapshot payload".to_vec(),
+        });
+        h.tx.send(Event::Raft(m, "127.0.0.1:1".into())).unwrap();
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while !h.join.as_ref().unwrap().is_finished() {
+            assert!(
+                Instant::now() < deadline,
+                "the replica kept running after a failed install (applied {})",
+                h.status.applied.load(Ordering::Relaxed)
+            );
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert!(h.status.applied.load(Ordering::Relaxed) < 20);
+        h.stop();
     }
 }

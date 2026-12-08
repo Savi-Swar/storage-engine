@@ -1,0 +1,52 @@
+{
+  "step": "fillrandom-100-lsm-r1",
+  "order": 6,
+  "commit": "c8eae81c5242448ce9b4ae5198aea87f258ac39f",
+  "start": "2026-12-07T03:42:27Z",
+  "end": "2026-12-07T03:42:57Z",
+  "exit_code": 0,
+  "bg_work": false,
+  "lock_mode_at_end": "HARD",
+  "cooldown_wait_s": 45,
+  "start_load1": 2.49,
+  "quiet_gate_load1_max": 2.5,
+  "quiet_gate_met": true,
+  "swap_growth_mb": 0,
+  "swap_growth_ok": true,
+  "therm_changed": false,
+  "ac_lost": false,
+  "battery_pct": [
+    96,
+    96
+  ],
+  "charging": [
+    true,
+    true
+  ],
+  "before": {
+    "uptime": "22:42  up 3 days,  9:24, 1 user, load averages: 2.49 3.13 3.92",
+    "load1": "2.49",
+    "free_pct": "50",
+    "compressor_mb": "5580",
+    "swap_used_mb": "3528",
+    "power": "Now drawing from 'AC Power'  -InternalBattery-0 (id=23724131)\t96%; charging; 0:22 remaining present: true ",
+    "on_ac": "true",
+    "battery_pct": "96",
+    "charging": "true",
+    "therm": "Note: No thermal warning level has been recorded Note: No performance warning level has been recorded Note: No CPU power status has been recorded ",
+    "top10": " %CPU    RSS COMM\n  9.8  55072 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer\n  2.9   7440 /System/Library/PrivateFrameworks/GeoServices.framework/Versions/A/XPCServices/com.apple.geod.xpc/Contents/MacOS/com.apple.geod\n  2.7  64880 /Applications/Claude.app/Contents/Frameworks/Claude Helper.app/Contents/MacOS/Claude Helper\n  1.8  16736 /usr/libexec/airportd\n  1.4 1109696 /Applications/Claude.app/Contents/Frameworks/Claude Helper (Renderer).app/Contents/MacOS/Claude Helper (Renderer)\n  0.3   7232 bash\n  0.3   3792 /System/Library/PrivateFrameworks/PowerLog.framework/Versions/A/XPCServices/PerfPowerTelemetryClientRegistrationService.xpc/Contents/MacOS/PerfPowerTelemetryClientRegistrationService\n  0.2  40528 /System/Library/DriverExtensions/com.apple.DriverKit-AppleBCMWLAN.dext/com.apple.DriverKit-AppleBCMWLAN\n  0.2 346688 /Users/savi/Library/Application Support/Claude/claude-code/2.1.334/0a42002829ef/claude.app/Contents/MacOS/claude\n  0.2 364288 /Applications/Claude.app/Contents/MacOS/Claude"
+  },
+  "after": {
+    "uptime": "22:42  up 3 days,  9:24, 1 user, load averages: 3.33 3.29 3.94",
+    "load1": "3.33",
+    "free_pct": "44",
+    "compressor_mb": "6456",
+    "swap_used_mb": "3528",
+    "power": "Now drawing from 'AC Power'  -InternalBattery-0 (id=23724131)\t96%; charging; 0:20 remaining present: true ",
+    "on_ac": "true",
+    "battery_pct": "96",
+    "charging": "true",
+    "therm": "Note: No thermal warning level has been recorded Note: No performance warning level has been recorded Note: No CPU power status has been recorded ",
+    "top10": " %CPU    RSS COMM\n 93.0 226800 /Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Versions/158.0.8127.108/Helpers/Google Chrome Helper (Aperitif Renderer).app/Contents/MacOS/Google Chrome Helper (Aperitif Renderer)\n 12.8  35856 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer\n  2.1 457088 /Applications/Claude.app/Contents/Frameworks/Claude Helper (Renderer).app/Contents/MacOS/Claude Helper (Renderer)\n  1.7  51024 /Applications/Claude.app/Contents/Frameworks/Claude Helper.app/Contents/MacOS/Claude Helper\n  1.6 276080 /Applications/Google Chrome.app/Contents/MacOS/Google Chrome\n  1.4  95376 /Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Versions/158.0.8127.108/Helpers/Google Chrome Helper (Aperitif Renderer).app/Contents/MacOS/Google Chrome Helper (Aperitif Renderer)\n  1.2  37760 /System/Library/DriverExtensions/com.apple.DriverKit-AppleBCMWLAN.dext/com.apple.DriverKit-AppleBCMWLAN\n  1.2  72960 /Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Versions/158.0.8127.108/Helpers/Google Chrome Helper (Aperitif).app/Contents/MacOS/Google Chrome Helper (Aperitif)\n  0.9  65840 /Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Versions/158.0.8127.108/Helpers/Google Chrome Helper (Aperitif Renderer).app/Contents/MacOS/Google Chrome Helper (Aperitif Renderer)\n  0.6   2384 /usr/libexec/sysmond"
+  }
+}

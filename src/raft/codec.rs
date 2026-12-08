@@ -128,6 +128,7 @@ fn msg_type_to_u8(t: MsgType) -> u8 {
         MsgType::ReadIndex => 13,
         MsgType::ReadIndexResponse => 14,
         MsgType::TimeoutNow => 15,
+        MsgType::WrongIncarnation => 16,
     }
 }
 
@@ -149,6 +150,7 @@ fn msg_type_from_u8(b: u8) -> Option<MsgType> {
         13 => MsgType::ReadIndex,
         14 => MsgType::ReadIndexResponse,
         15 => MsgType::TimeoutNow,
+        16 => MsgType::WrongIncarnation,
         _ => return None,
     })
 }
@@ -176,6 +178,8 @@ pub fn encode_message(m: &Message) -> Vec<u8> {
             put_snapshot(&mut buf, s);
         }
     }
+    put_varint(&mut buf, m.from_inc);
+    put_varint(&mut buf, m.to_inc);
     buf
 }
 
@@ -201,6 +205,11 @@ pub fn decode_message(buf: &[u8]) -> Option<Message> {
         1 => Some(get_snapshot(buf, &mut pos)?),
         _ => return None,
     };
+    // Incarnations came later: a message from an older binary ends here.
+    if pos < buf.len() {
+        m.from_inc = get_varint(buf, &mut pos)?;
+        m.to_inc = get_varint(buf, &mut pos)?;
+    }
     if pos != buf.len() {
         return None;
     }
@@ -237,9 +246,17 @@ mod tests {
             },
             data: vec![9; 100],
         });
+        m.from_inc = 1_796_000_000_123_456_789;
+        m.to_inc = 5;
         let bytes = encode_message(&m);
-        assert_eq!(decode_message(&bytes), Some(m));
+        assert_eq!(decode_message(&bytes), Some(m.clone()));
         assert_eq!(decode_message(&bytes[..bytes.len() - 1]), None);
+        // An older binary's message stops before the incarnations (here
+        // the last 10 bytes: a 9-byte varint and a 1-byte one).
+        let legacy = &bytes[..bytes.len() - 10];
+        m.from_inc = 0;
+        m.to_inc = 0;
+        assert_eq!(decode_message(legacy), Some(m));
     }
 
     #[test]

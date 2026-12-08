@@ -1,0 +1,54 @@
+{
+  "step": "fillrandom-100-lsm-r2",
+  "order": 13,
+  "commit": "5ab14eb9eb67cfee2b3227f4fead5b9d5a42c244",
+  "start": "2026-12-07T13:19:13Z",
+  "end": "2026-12-07T13:19:41Z",
+  "exit_code": 0,
+  "bg_work": false,
+  "lock_mode_at_end": "HARD",
+  "gate_met": true,
+  "gate_busy": "",
+  "cooldown_wait_s": 0,
+  "start_load1": 1.84,
+  "quiet_gate_load1_max": 2.5,
+  "quiet_gate_met": true,
+  "swap_growth_mb": -24,
+  "swap_growth_ok": true,
+  "therm_changed": false,
+  "ac_lost": false,
+  "battery_pct": [
+    100,
+    100
+  ],
+  "charging": [
+    true,
+    true
+  ],
+  "before": {
+    "uptime": " 8:19  up 3 days, 19:01, 1 user, load averages: 1.84 2.00 2.14",
+    "load1": "1.84",
+    "free_pct": "63",
+    "compressor_mb": "3946",
+    "swap_used_mb": "4170",
+    "power": "Now drawing from 'AC Power'  -InternalBattery-0 (id=23724131)\t100%; charged; 0:00 remaining present: true ",
+    "on_ac": "true",
+    "battery_pct": "100",
+    "charging": "true",
+    "therm": "Note: No thermal warning level has been recorded Note: No performance warning level has been recorded Note: No CPU power status has been recorded ",
+    "top10": " %CPU    RSS COMM\n  2.4   5728 /usr/libexec/eligibilityd\n  1.9   2336 /usr/libexec/sysmond\n  1.6  15968 /usr/sbin/bluetoothd\n  1.1  16608 /usr/libexec/locationd\n  0.9   8848 /usr/libexec/rapportd\n  0.8  18160 /usr/libexec/sharingd\n  0.6   5360 /usr/libexec/nearbyd\n  0.4   9024 /System/Library/PrivateFrameworks/GeoServices.framework/Versions/A/XPCServices/com.apple.geod.xpc/Contents/MacOS/com.apple.geod\n  0.4  16160 /usr/libexec/airportd\n  0.4   9904 /usr/libexec/searchpartyd"
+  },
+  "after": {
+    "uptime": " 8:19  up 3 days, 19:01, 1 user, load averages: 3.18 2.29 2.23",
+    "load1": "3.18",
+    "free_pct": "47",
+    "compressor_mb": "6377",
+    "swap_used_mb": "4146",
+    "power": "Now drawing from 'AC Power'  -InternalBattery-0 (id=23724131)\t100%; charged; 0:00 remaining present: true ",
+    "on_ac": "true",
+    "battery_pct": "100",
+    "charging": "true",
+    "therm": "Note: No thermal warning level has been recorded Note: No performance warning level has been recorded Note: No CPU power status has been recorded ",
+    "top10": " %CPU    RSS COMM\n  1.4  85136 /Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Versions/158.0.8127.108/Helpers/Google Chrome Helper (Aperitif).app/Contents/MacOS/Google Chrome Helper (Aperitif)\n  1.1 251568 /Applications/Google Chrome.app/Contents/MacOS/Google Chrome\n  1.0   3872 /usr/libexec/ospredictiond\n  0.9 141728 /Users/savi/Library/Application Support/Claude/claude-code/2.1.334/0a42002829ef/claude.app/Contents/MacOS/claude\n  0.6   3232 /System/Library/PrivateFrameworks/BiomeStreams.framework/Support/biomed\n  0.5  15104 /usr/sbin/bluetoothd\n  0.5  33872 /opt/homebrew/bin/tailscaled\n  0.4  39440 /System/Library/DriverExtensions/com.apple.DriverKit-AppleBCMWLAN.dext/com.apple.DriverKit-AppleBCMWLAN\n  0.4 157296 /Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Versions/158.0.8127.108/Helpers/Google Chrome Helper (Aperitif Renderer).app/Contents/MacOS/Google Chrome Helper (Aperitif Renderer)\n  0.3  92640 /Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Versions/158.0.8127.108/Helpers/Google Chrome Helper (Aperitif Renderer).app/Contents/MacOS/Google Chrome Helper (Aperitif Renderer)"
+  }
+}

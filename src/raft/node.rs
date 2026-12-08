@@ -25,6 +25,12 @@ pub struct Config {
     pub max_inflight: usize,
     /// Seed for the election-timeout randomization (mixed with `id`).
     pub seed: u64,
+    /// This replica's incarnation, 0 for untracked. A replica removed and
+    /// later re-created on the same node (same `id`, fresh state) must get
+    /// a larger one: messages still in flight for the old replica, or from
+    /// it, are then recognised and dropped instead of being applied to
+    /// state they were never about. The owner keeps it across restarts.
+    pub incarnation: u64,
 }
 
 impl Config {
@@ -38,6 +44,7 @@ impl Config {
             max_entries_per_msg: 256,
             max_inflight: 64,
             seed: 0x5eed,
+            incarnation: 0,
         }
     }
 }
@@ -68,6 +75,10 @@ struct Progress {
     /// Probe: an append is outstanding. Replicate: count of outstanding appends.
     inflight: usize,
     pending_snapshot: u64,
+    /// Snapshot: heartbeat responses received since the snapshot was sent.
+    /// The follower answers in order, so enough of them without an
+    /// acknowledgement mean the snapshot (or its reply) was lost.
+    beats_since_snapshot: usize,
     recent_active: bool,
     is_learner: bool,
 }
@@ -80,6 +91,7 @@ impl Progress {
             state: ProgressState::Probe,
             inflight: 0,
             pending_snapshot: 0,
+            beats_since_snapshot: 0,
             recent_active: false,
             is_learner,
         }
@@ -105,6 +117,7 @@ impl Progress {
     fn become_snapshot(&mut self, index: u64) {
         self.state = ProgressState::Snapshot;
         self.pending_snapshot = index;
+        self.beats_since_snapshot = 0;
         self.inflight = 0;
     }
 
@@ -155,6 +168,22 @@ struct ReadIndexReq {
     acks: HashMap<NodeId, ()>,
 }
 
+/// Negative control for the Jepsen learner nemesis
+/// (`scripts/negative-controls.sh`): only with the `negative-controls`
+/// feature and `RKV_BREAK=learner-read-quorum`, learners' heartbeat replies
+/// count toward a read quorum again, the stale-read bug fixed in 67b627e.
+#[cfg(feature = "negative-controls")]
+fn learners_confirm_reads() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var("RKV_BREAK").is_ok_and(|v| v == "learner-read-quorum"))
+}
+
+#[cfg(not(feature = "negative-controls"))]
+#[inline(always)]
+fn learners_confirm_reads() -> bool {
+    false
+}
+
 /// Volatile state the owner may want to observe.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SoftState {
@@ -189,6 +218,8 @@ pub struct RawNode<S: Storage> {
     prs: BTreeMap<NodeId, Progress>,
     votes: HashMap<NodeId, bool>,
     msgs: Vec<Message>,
+    /// Each peer's latest incarnation seen (see `Config::incarnation`).
+    peer_inc: HashMap<NodeId, u64>,
     read_states: Vec<ReadState>,
     pending_reads: Vec<ReadIndexReq>,
     election_elapsed: usize,
@@ -230,6 +261,7 @@ impl<S: Storage> RawNode<S> {
             prs,
             votes: HashMap::new(),
             msgs: Vec::new(),
+            peer_inc: HashMap::new(),
             read_states: Vec::new(),
             pending_reads: Vec::new(),
             election_elapsed: 0,
@@ -672,6 +704,10 @@ impl<S: Storage> RawNode<S> {
 
     fn send(&mut self, mut m: Message) {
         m.from = self.id;
+        if !m.is_local() {
+            m.from_inc = self.cfg.incarnation;
+            m.to_inc = self.peer_inc.get(&m.to).copied().unwrap_or(0);
+        }
         if m.term == 0 && !m.is_local() {
             // Responses to pre-votes carry the candidate's proposed term;
             // everything else our current term.
@@ -813,6 +849,9 @@ impl<S: Storage> RawNode<S> {
 
     /// Feed one message. Returns false if a proposal was dropped.
     pub fn step(&mut self, m: Message) -> bool {
+        if !m.is_local() && !self.check_incarnation(&m) {
+            return true;
+        }
         if m.term == 0 {
             // local
         } else if m.term > self.term {
@@ -899,6 +938,45 @@ impl<S: Storage> RawNode<S> {
                 Role::Follower => self.step_follower(m),
             },
         }
+    }
+
+    /// Whether `m` is for this incarnation and from the sender's latest
+    /// one; learns the sender's incarnation on the way. A dropped message
+    /// addressed to an earlier incarnation of this replica is answered with
+    /// `WrongIncarnation`, so its sender learns ours and starts over.
+    fn check_incarnation(&mut self, m: &Message) -> bool {
+        if m.from_inc != 0 {
+            match self.peer_inc.get(&m.from).copied() {
+                // From an earlier incarnation of the sender, still in flight.
+                Some(k) if m.from_inc < k => return false,
+                Some(k) if m.from_inc == k => {}
+                known => {
+                    self.peer_inc.insert(m.from, m.from_inc);
+                    if known.is_some() {
+                        // The peer was re-created: whatever we knew of its
+                        // log is gone. Find its log again from scratch.
+                        let next = self.log.last_index() + 1;
+                        if let Some(pr) = self.prs.get_mut(&m.from) {
+                            *pr = Progress::new(next, pr.is_learner);
+                            pr.recent_active = true;
+                        }
+                    }
+                }
+            }
+        }
+        let me = self.cfg.incarnation;
+        if m.to_inc != 0 && me != 0 && m.to_inc != me {
+            // Meant for another incarnation of this replica, whose log and
+            // vote this one does not have: acting on it could commit, vote
+            // or append on a belief about state that is gone.
+            if m.typ != MsgType::WrongIncarnation {
+                let r = Message::new(MsgType::WrongIncarnation, self.id, m.from, self.term);
+                self.send(r);
+            }
+            return false;
+        }
+        // A WrongIncarnation only carried the sender's incarnation.
+        m.typ != MsgType::WrongIncarnation
     }
 
     fn step_leader(&mut self, m: Message) -> bool {
@@ -1033,6 +1111,17 @@ impl<S: Storage> RawNode<S> {
                     ProgressState::Replicate if pr.inflight >= self.cfg.max_inflight => {
                         pr.inflight = 0
                     }
+                    // Nothing else un-pauses a follower whose snapshot was
+                    // dropped: there is no transport failure report. After
+                    // an election timeout's worth of heartbeat replies with
+                    // no acknowledgement, probe again; the probe's rejection
+                    // leads back to a fresh snapshot.
+                    ProgressState::Snapshot => {
+                        pr.beats_since_snapshot += 1;
+                        if pr.beats_since_snapshot >= self.cfg.election_tick {
+                            pr.become_probe();
+                        }
+                    }
                     _ => {}
                 }
                 if pr.matched < self.log.last_index() {
@@ -1052,6 +1141,11 @@ impl<S: Storage> RawNode<S> {
     }
 
     fn ack_read_index(&mut self, from: NodeId, ctx: &[u8]) {
+        // Only voters make a quorum. Learners get heartbeats too, and their
+        // replies must not count: leader plus learner is not a majority.
+        if !self.is_voter(from) && !learners_confirm_reads() {
+            return;
+        }
         let q = self.quorum();
         let mut ready = Vec::new();
         for r in &mut self.pending_reads {
@@ -1239,7 +1333,15 @@ impl<S: Storage> RawNode<S> {
     }
 
     fn handle_heartbeat(&mut self, m: Message) {
-        self.log.commit_to(m.commit);
+        // A heartbeat carries min(what the leader believes we matched, its
+        // commit). If our log is shorter than that, the belief is stale: this
+        // replica lost its log (a removed replica re-created empty at the
+        // same address, say, while the leader still has messages in flight
+        // for the old one). Leave our commit alone; the next append finds
+        // where the logs really diverge.
+        if m.commit <= self.log.last_index() {
+            self.log.commit_to(m.commit);
+        }
         let mut r = Message::new(MsgType::HeartbeatResponse, self.id, m.from, self.term);
         r.context = m.context;
         self.send(r);
@@ -1472,6 +1574,275 @@ mod tests {
         assert_eq!(leader.role, Role::Follower, "check quorum");
     }
 
+    /// Voters 1, 2, 3 and learner 4; the leader's heartbeats reach only the
+    /// learner for now. Leader plus learner is two acks, which is not a
+    /// majority of the voters, so the read must wait for a voter.
+    #[test]
+    fn a_learner_does_not_count_toward_a_read_index_quorum() {
+        let mut nodes: BTreeMap<NodeId, RawNode<MemStorage>> =
+            (1..=3).map(|i| (i, node(i, &[1, 2, 3]))).collect();
+        let mut applied: BTreeMap<NodeId, Vec<Entry>> = BTreeMap::new();
+        nodes.get_mut(&1).unwrap().campaign();
+        settle(&mut nodes, &mut applied);
+        nodes.insert(4, node(4, &[1, 2, 3]));
+        let cc = ConfChange {
+            kind: ConfChangeKind::AddLearner,
+            node: 4,
+        };
+        assert!(nodes.get_mut(&1).unwrap().propose_conf_change(cc));
+        settle(&mut nodes, &mut applied);
+        for n in nodes.values_mut() {
+            n.apply_conf_change(cc);
+        }
+        settle(&mut nodes, &mut applied);
+        assert_eq!(nodes[&1].role, Role::Leader);
+
+        READS.with(|r| r.borrow_mut().clear());
+        nodes.get_mut(&1).unwrap().read_index(b"r".to_vec());
+        // Deliver only between the leader and the learner; hold the rest.
+        let mut held = Vec::new();
+        for _ in 0..5 {
+            for id in [1, 2, 3, 4] {
+                let msgs = drain(nodes.get_mut(&id).unwrap(), applied.entry(id).or_default());
+                for m in msgs {
+                    if [m.from, m.to].iter().all(|x| [1, 4].contains(x)) {
+                        nodes.get_mut(&m.to).unwrap().step(m);
+                    } else {
+                        held.push(m);
+                    }
+                }
+            }
+        }
+        assert!(
+            READS.with(|r| r.borrow().is_empty()),
+            "a read was confirmed by the leader and a learner alone"
+        );
+        // The voters' heartbeats arrive late: now a voter majority acks.
+        for m in held {
+            nodes.get_mut(&m.to).unwrap().step(m);
+        }
+        settle(&mut nodes, &mut applied);
+        let got = READS.with(|r| r.borrow().clone());
+        assert_eq!(got.len(), 1);
+        assert_eq!(got[0].context, b"r");
+    }
+
+    #[test]
+    fn a_heartbeat_commit_beyond_the_log_is_ignored_not_fatal() {
+        // An empty replica (a removed learner re-created at the same address)
+        // gets a heartbeat sent for its previous incarnation, which had
+        // matched 256 entries. It is in no group: it waits to be added.
+        let mut n = node(4, &[]);
+        // It already holds 3 entries nobody has told it are committed, so
+        // ignoring the heartbeat's commit (0) differs from clamping it to
+        // the log's end (3): those entries were never checked against the
+        // leader's log, and must not be committed on the old belief.
+        let mut app = Message::new(MsgType::AppendEntries, 1, 4, 2);
+        app.entries = (1..=3)
+            .map(|i| Entry {
+                term: 2,
+                index: i,
+                kind: EntryKind::Normal,
+                data: vec![],
+            })
+            .collect();
+        n.step(app);
+        drain(&mut n, &mut Vec::new());
+        assert_eq!((n.log.last_index(), n.committed_index()), (3, 0));
+        let mut hb = Message::new(MsgType::Heartbeat, 1, 4, 2);
+        hb.commit = 256;
+        n.step(hb);
+        assert_eq!(n.committed_index(), 0, "the stale commit was applied");
+        let out = drain(&mut n, &mut Vec::new());
+        assert!(
+            out.iter()
+                .any(|m| m.typ == MsgType::HeartbeatResponse && m.to == 1),
+            "it still answers the heartbeat"
+        );
+        // The leader's next append, from where it thinks we are, is refused
+        // with our real last index, so it backs off to what we have.
+        let mut app = Message::new(MsgType::AppendEntries, 1, 4, 2);
+        app.index = 256;
+        app.log_term = 2;
+        app.commit = 256;
+        n.step(app);
+        let out = drain(&mut n, &mut Vec::new());
+        let r = out
+            .iter()
+            .find(|m| m.typ == MsgType::AppendResponse)
+            .expect("an append response");
+        assert!(r.reject);
+        assert_eq!(n.committed_index(), 0);
+    }
+
+    /// Hand each message to its target and return what the targets send back.
+    fn deliver(
+        nodes: &mut BTreeMap<NodeId, RawNode<MemStorage>>,
+        applied: &mut BTreeMap<NodeId, Vec<Entry>>,
+        msgs: Vec<Message>,
+    ) -> Vec<Message> {
+        let mut out = Vec::new();
+        for m in msgs {
+            let to = m.to;
+            if let Some(t) = nodes.get_mut(&to) {
+                t.step(m);
+                out.extend(drain(t, applied.entry(to).or_default()));
+            }
+        }
+        out
+    }
+
+    /// Three voters with incarnations 10, 20, 30; node 1 elected and settled.
+    fn three_with_incarnations() -> (
+        BTreeMap<NodeId, RawNode<MemStorage>>,
+        BTreeMap<NodeId, Vec<Entry>>,
+    ) {
+        let mut nodes: BTreeMap<NodeId, RawNode<MemStorage>> = (1..=3)
+            .map(|i| {
+                let mut n = node(i, &[1, 2, 3]);
+                n.cfg.incarnation = 10 * i;
+                (i, n)
+            })
+            .collect();
+        let mut applied: BTreeMap<NodeId, Vec<Entry>> = BTreeMap::new();
+        nodes.get_mut(&1).unwrap().campaign();
+        settle(&mut nodes, &mut applied);
+        for _ in 0..20 {
+            assert!(nodes.get_mut(&1).unwrap().propose(b"x".to_vec()));
+        }
+        settle(&mut nodes, &mut applied);
+        assert_eq!(nodes[&1].peer_inc.get(&2), Some(&20));
+        (nodes, applied)
+    }
+
+    #[test]
+    fn a_message_for_an_earlier_incarnation_is_dropped_and_answered() {
+        let (nodes, _) = three_with_incarnations();
+        let term = nodes[&1].term;
+        let commit = nodes[&1].committed_index();
+        // Node 2 is retired and re-created: same id, empty, incarnation 21.
+        let mut n2 = node(2, &[1, 2, 3]);
+        n2.cfg.incarnation = 21;
+        let before = (
+            n2.term,
+            n2.vote,
+            n2.log.last_index(),
+            n2.committed_index(),
+            n2.role,
+        );
+        for typ in [
+            MsgType::AppendEntries,
+            MsgType::Heartbeat,
+            MsgType::InstallSnapshot,
+            MsgType::RequestVote,
+            MsgType::RequestPreVote,
+            MsgType::TimeoutNow,
+            MsgType::AppendResponse,
+            MsgType::HeartbeatResponse,
+            MsgType::RequestVoteResponse,
+            MsgType::RequestPreVoteResponse,
+            MsgType::ReadIndex,
+            MsgType::ReadIndexResponse,
+        ] {
+            // What node 1 had in flight for the old node 2.
+            let mut m = Message::new(typ, 1, 2, term + 1);
+            m.from_inc = 10;
+            m.to_inc = 20;
+            m.index = commit;
+            m.log_term = term;
+            m.commit = commit;
+            m.context = b"r".to_vec();
+            m.entries = vec![Entry {
+                term,
+                index: 1,
+                kind: EntryKind::Normal,
+                data: vec![],
+            }];
+            if typ == MsgType::InstallSnapshot {
+                m.snapshot = Some(Snapshot {
+                    meta: crate::raft::SnapshotMeta {
+                        index: commit,
+                        term,
+                        conf: ConfState {
+                            voters: vec![1, 2, 3],
+                            learners: vec![],
+                        },
+                    },
+                    data: vec![],
+                });
+            }
+            n2.step(m);
+            let after = (
+                n2.term,
+                n2.vote,
+                n2.log.last_index(),
+                n2.committed_index(),
+                n2.role,
+            );
+            assert_eq!(after, before, "{typ:?} changed the new replica");
+            let out = drain(&mut n2, &mut Vec::new());
+            assert_eq!(out.len(), 1, "{typ:?}: {out:?}");
+            assert_eq!(
+                (out[0].typ, out[0].to, out[0].from_inc, out[0].to_inc),
+                (MsgType::WrongIncarnation, 1, 21, 10),
+                "{typ:?}"
+            );
+            assert!(n2.read_states.is_empty());
+        }
+    }
+
+    #[test]
+    fn a_leader_starts_over_with_a_new_incarnation_and_ignores_the_old_one() {
+        let (mut nodes, mut applied) = three_with_incarnations();
+        let commit = nodes[&1].committed_index();
+        assert!(nodes[&1].prs[&2].matched >= commit);
+        let mut n2 = node(2, &[1, 2, 3]);
+        n2.cfg.incarnation = 21;
+        nodes.insert(2, n2);
+        applied.remove(&2);
+        // The leader's heartbeat (to incarnation 20) is refused; the
+        // refusal tells the leader about 21, and it forgets what it knew.
+        let l = nodes.get_mut(&1).unwrap();
+        l.step(Message::new(MsgType::Beat, 1, 1, 0));
+        let beats = drain(l, applied.entry(1).or_default());
+        let to2: Vec<Message> = beats.into_iter().filter(|m| m.to == 2).collect();
+        assert!(to2.iter().all(|m| m.to_inc == 20));
+        let refusals = deliver(&mut nodes, &mut applied, to2);
+        assert!(refusals.iter().all(|m| m.typ == MsgType::WrongIncarnation));
+        deliver(&mut nodes, &mut applied, refusals);
+        assert_eq!(nodes[&1].peer_inc.get(&2), Some(&21));
+        assert_eq!(nodes[&1].prs[&2].matched, 0);
+        // A reply the old node 2 sent before it went, arriving late: it
+        // must not restore what the leader believed about the old log.
+        let mut late = Message::new(MsgType::AppendResponse, 2, 1, nodes[&1].term);
+        late.from_inc = 20;
+        late.to_inc = 10;
+        late.index = commit;
+        nodes.get_mut(&1).unwrap().step(late);
+        assert_eq!(nodes[&1].prs[&2].matched, 0);
+        // From here the new node 2 is caught up like any empty replica.
+        settle(&mut nodes, &mut applied);
+        assert_eq!(nodes[&2].committed_index(), nodes[&1].committed_index());
+        assert_eq!(nodes[&1].prs[&2].matched, nodes[&1].log.last_index());
+    }
+
+    #[test]
+    fn a_wrong_incarnation_reply_only_carries_the_senders_incarnation() {
+        let (mut nodes, _) = three_with_incarnations();
+        let l = nodes.get_mut(&1).unwrap();
+        let term = l.term;
+        assert!(l.is_leader());
+        // From a re-created node 2 whose term is far ahead: it must not
+        // depose the leader or move its term, only teach it incarnation 21.
+        let mut r = Message::new(MsgType::WrongIncarnation, 2, 1, term + 5);
+        r.from_inc = 21;
+        r.to_inc = 10;
+        l.step(r);
+        assert_eq!(l.term, term);
+        assert!(l.is_leader());
+        assert_eq!(l.peer_inc.get(&2), Some(&21));
+    }
+
     #[test]
     fn read_index_round_trip() {
         let mut nodes: BTreeMap<NodeId, RawNode<MemStorage>> =
@@ -1576,5 +1947,63 @@ mod tests {
         assert!(nodes.get_mut(&1).unwrap().propose(b"z".to_vec()));
         settle(&mut nodes, &mut applied);
         assert_eq!(nodes[&3].committed_index(), nodes[&1].committed_index());
+    }
+
+    /// A lost InstallSnapshot must not stall the follower forever: the
+    /// leader gives up waiting after an election timeout of heartbeat
+    /// replies and sends a new one. (Seen as a learner stuck at applied 0
+    /// while a 5-node TPC-C cluster rebalanced.)
+    #[test]
+    fn a_lost_snapshot_is_sent_again() {
+        let mut nodes: BTreeMap<NodeId, RawNode<MemStorage>> =
+            (1..=3).map(|i| (i, node(i, &[1, 2, 3]))).collect();
+        let mut applied: BTreeMap<NodeId, Vec<Entry>> = BTreeMap::new();
+        nodes.get_mut(&1).unwrap().campaign();
+        settle(&mut nodes, &mut applied);
+        let n3 = nodes.remove(&3).unwrap();
+        for i in 0..20u8 {
+            assert!(nodes.get_mut(&1).unwrap().propose(vec![i]));
+        }
+        settle(&mut nodes, &mut applied);
+        let (idx, conf) = {
+            let l = &nodes[&1];
+            (l.applied_index(), l.conf_state())
+        };
+        nodes[&1]
+            .log
+            .storage
+            .create_snapshot(idx, conf, b"state".to_vec())
+            .unwrap();
+        nodes[&1].log.storage.compact(idx).unwrap();
+        nodes.insert(3, n3);
+        // Deliver everything except InstallSnapshot to node 3, for a while.
+        let mut dropped = 0;
+        let mut empty = Vec::new();
+        for _ in 0..30 {
+            nodes.get_mut(&1).unwrap().tick();
+            loop {
+                let mut any = false;
+                let ids: Vec<NodeId> = nodes.keys().copied().collect();
+                for id in &ids {
+                    empty.clear();
+                    for m in drain(nodes.get_mut(id).unwrap(), &mut empty) {
+                        any = true;
+                        if m.typ == MsgType::InstallSnapshot && dropped == 0 {
+                            dropped += 1;
+                            continue;
+                        }
+                        if let Some(t) = nodes.get_mut(&m.to) {
+                            t.step(m);
+                        }
+                    }
+                }
+                if !any {
+                    break;
+                }
+            }
+        }
+        assert_eq!(dropped, 1, "the leader sent a snapshot");
+        assert_eq!(nodes[&3].committed_index(), nodes[&1].committed_index());
+        assert_eq!(nodes[&3].log.storage.snapshot().unwrap().data, b"state");
     }
 }

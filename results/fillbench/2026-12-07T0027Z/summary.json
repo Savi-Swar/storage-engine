@@ -1,0 +1,383 @@
+{
+ "cells": [
+  {
+   "engines": {
+    "lsm": {
+     "excluded": 0,
+     "process_write_amplification": {
+      "max": 6.032768,
+      "median": 6.030786133333333,
+      "min": 6.028804266666667,
+      "values": [
+       6.028804266666667,
+       6.032768
+      ]
+     },
+     "runs": 2,
+     "space_amplification": {
+      "max": 1.1091869447916667,
+      "median": 1.1091869088541668,
+      "min": 1.1091868729166667,
+      "values": [
+       1.1091869447916667,
+       1.1091868729166667
+      ]
+     },
+     "write_amplification": {
+      "max": 6.031851464583333,
+      "median": 6.031851330729166,
+      "min": 6.031851196875,
+      "values": [
+       6.031851196875,
+       6.031851464583333
+      ]
+     },
+     "writes_per_sec": {
+      "max": 289942.93996586977,
+      "median": 287540.848007004,
+      "min": 285138.7560481383,
+      "values": [
+       285138.7560481383,
+       289942.93996586977
+      ]
+     }
+    },
+    "rocksdb": {
+     "excluded": 0,
+     "process_write_amplification": {
+      "max": 3.9219925333333334,
+      "median": 3.9212800000000003,
+      "min": 3.920567466666667,
+      "values": [
+       3.920567466666667,
+       3.9219925333333334
+      ]
+     },
+     "runs": 2,
+     "space_amplification": {
+      "max": 1.0461261010416667,
+      "median": 1.0461234651041666,
+      "min": 1.0461208291666666,
+      "values": [
+       1.0461261010416667,
+       1.0461208291666666
+      ]
+     },
+     "write_amplification": {
+      "max": 3.9055157479166667,
+      "median": 3.90485638125,
+      "min": 3.904197014583333,
+      "values": [
+       3.904197014583333,
+       3.9055157479166667
+      ]
+     },
+     "writes_per_sec": {
+      "max": 432326.10456118616,
+      "median": 416247.3073402217,
+      "min": 400168.5101192573,
+      "values": [
+       432326.10456118616,
+       400168.5101192573
+      ]
+     }
+    }
+   },
+   "lsm_over_rocksdb": {
+    "process_write_amplification": 1.5379636581252378,
+    "space_amplification": 1.060282983656925,
+    "write_amplification": 1.544705039522679,
+    "writes_per_sec": 0.6907932926806446
+   },
+   "records": 8000000,
+   "throughput": "not called: 2 lsm and 2 rocksdb runs (need 3 or more each, the same number)",
+   "value_size": 100,
+   "workload": "fillrandom"
+  },
+  {
+   "engines": {
+    "lsm": {
+     "excluded": 0,
+     "process_write_amplification": {
+      "max": 4.165913098039216,
+      "median": 4.165913098039216,
+      "min": 4.165913098039216,
+      "values": [
+       4.165913098039216
+      ]
+     },
+     "runs": 1,
+     "space_amplification": {
+      "max": 1.0255574715686275,
+      "median": 1.0255574715686275,
+      "min": 1.0255574715686275,
+      "values": [
+       1.0255574715686275
+      ]
+     },
+     "write_amplification": {
+      "max": 4.165412078431372,
+      "median": 4.165412078431372,
+      "min": 4.165412078431372,
+      "values": [
+       4.165412078431372
+      ]
+     },
+     "writes_per_sec": {
+      "max": 221578.21130601162,
+      "median": 221578.21130601162,
+      "min": 221578.21130601162,
+      "values": [
+       221578.21130601162
+      ]
+     }
+    },
+    "rocksdb": {
+     "excluded": 1,
+     "process_write_amplification": {
+      "max": 3.9456928627450982,
+      "median": 3.9456928627450982,
+      "min": 3.9456928627450982,
+      "values": [
+       3.9456928627450982
+      ]
+     },
+     "runs": 1,
+     "space_amplification": {
+      "max": 1.0155868392156864,
+      "median": 1.0155868392156864,
+      "min": 1.0155868392156864,
+      "values": [
+       1.0155868392156864
+      ]
+     },
+     "write_amplification": {
+      "max": 3.9419307725490196,
+      "median": 3.9419307725490196,
+      "min": 3.9419307725490196,
+      "values": [
+       3.9419307725490196
+      ]
+     },
+     "writes_per_sec": {
+      "max": 315634.34352422715,
+      "median": 315634.34352422715,
+      "min": 315634.34352422715,
+      "values": [
+       315634.34352422715
+      ]
+     }
+    }
+   },
+   "lsm_over_rocksdb": {
+    "process_write_amplification": 1.055812817407411,
+    "space_amplification": 1.00981760689282,
+    "write_amplification": 1.0566933613950404,
+    "writes_per_sec": 0.702009194664851
+   },
+   "records": 1000000,
+   "throughput": "not called: 1 lsm and 1 rocksdb runs (need 3 or more each, the same number)",
+   "value_size": 1000,
+   "workload": "fillrandom"
+  },
+  {
+   "engines": {
+    "lsm": {
+     "excluded": 0,
+     "process_write_amplification": {
+      "max": 3.3377792,
+      "median": 3.3360618666666664,
+      "min": 3.3343445333333332,
+      "values": [
+       3.3343445333333332,
+       3.3377792
+      ]
+     },
+     "runs": 2,
+     "space_amplification": {
+      "max": 1.1091890072916666,
+      "median": 1.1091889723958333,
+      "min": 1.1091889375,
+      "values": [
+       1.1091890072916666,
+       1.1091889375
+      ]
+     },
+     "write_amplification": {
+      "max": 3.3352029791666666,
+      "median": 3.335202196875,
+      "min": 3.3352014145833335,
+      "values": [
+       3.3352029791666666,
+       3.3352014145833335
+      ]
+     },
+     "writes_per_sec": {
+      "max": 351013.8106058218,
+      "median": 346795.6094107796,
+      "min": 342577.40821573744,
+      "values": [
+       342577.40821573744,
+       351013.8106058218
+      ]
+     }
+    },
+    "rocksdb": {
+     "excluded": 0,
+     "process_write_amplification": {
+      "max": 2.2375509333333334,
+      "median": 2.1361749333333333,
+      "min": 2.034798933333333,
+      "values": [
+       2.2375509333333334,
+       2.034798933333333
+      ]
+     },
+     "runs": 2,
+     "space_amplification": {
+      "max": 0.9705991020833333,
+      "median": 0.9705931640625001,
+      "min": 0.9705872260416667,
+      "values": [
+       0.9705991020833333,
+       0.9705872260416667
+      ]
+     },
+     "write_amplification": {
+      "max": 2.2388203427083333,
+      "median": 2.128719373958333,
+      "min": 2.018618405208333,
+      "values": [
+       2.2388203427083333,
+       2.018618405208333
+      ]
+     },
+     "writes_per_sec": {
+      "max": 507076.3575307609,
+      "median": 487559.0639108329,
+      "min": 468041.7702909049,
+      "values": [
+       468041.7702909049,
+       507076.3575307609
+      ]
+     }
+    }
+   },
+   "lsm_over_rocksdb": {
+    "process_write_amplification": 1.5616988171755222,
+    "space_amplification": 1.1427949561824944,
+    "write_amplification": 1.5667646180497827,
+    "writes_per_sec": 0.7112894315389103
+   },
+   "records": 8000000,
+   "throughput": "not called: 2 lsm and 2 rocksdb runs (need 3 or more each, the same number)",
+   "value_size": 100,
+   "workload": "fillseq"
+  },
+  {
+   "engines": {
+    "lsm": {
+     "excluded": 0,
+     "process_write_amplification": {
+      "max": 3.004275450980392,
+      "median": 3.0039622274509803,
+      "min": 3.0036490039215686,
+      "values": [
+       3.004275450980392,
+       3.0036490039215686
+      ]
+     },
+     "runs": 2,
+     "space_amplification": {
+      "max": 1.025557774509804,
+      "median": 1.025557749509804,
+      "min": 1.025557724509804,
+      "values": [
+       1.025557724509804,
+       1.025557774509804
+      ]
+     },
+     "write_amplification": {
+      "max": 3.0026732960784313,
+      "median": 3.002671272549019,
+      "min": 3.0026692490196076,
+      "values": [
+       3.0026732960784313,
+       3.0026692490196076
+      ]
+     },
+     "writes_per_sec": {
+      "max": 273021.30115604383,
+      "median": 265213.2804489499,
+      "min": 257405.259741856,
+      "values": [
+       257405.259741856,
+       273021.30115604383
+      ]
+     }
+    },
+    "rocksdb": {
+     "excluded": 0,
+     "process_write_amplification": {
+      "max": 2.020203419607843,
+      "median": 2.020040784313726,
+      "min": 2.019878149019608,
+      "values": [
+       2.019878149019608,
+       2.020203419607843
+      ]
+     },
+     "runs": 2,
+     "space_amplification": {
+      "max": 1.010232212745098,
+      "median": 1.010204355392157,
+      "min": 1.0101764980392156,
+      "values": [
+       1.0101764980392156,
+       1.010232212745098
+      ]
+     },
+     "write_amplification": {
+      "max": 2.0169568862745098,
+      "median": 2.0169171240196078,
+      "min": 2.016877361764706,
+      "values": [
+       2.016877361764706,
+       2.0169568862745098
+      ]
+     },
+     "writes_per_sec": {
+      "max": 440939.83834350953,
+      "median": 419526.24948250427,
+      "min": 398112.660621499,
+      "values": [
+       398112.660621499,
+       440939.83834350953
+      ]
+     }
+    }
+   },
+   "lsm_over_rocksdb": {
+    "process_write_amplification": 1.4870799890664212,
+    "space_amplification": 1.0151983052099265,
+    "write_amplification": 1.4887430111976323,
+    "writes_per_sec": 0.6321732687194112
+   },
+   "records": 1000000,
+   "throughput": "not called: 2 lsm and 2 rocksdb runs (need 3 or more each, the same number)",
+   "value_size": 1000,
+   "workload": "fillseq"
+  }
+ ],
+ "commits": [
+  "f0a8396232156e181a575be5668a9e3fc052377a"
+ ],
+ "flagged_runs": [
+  {
+   "step": "fillrandom-1000-rocksdb-r2",
+   "why": "AC power lost during the step (left out of the medians)"
+  }
+ ],
+ "flags": [],
+ "runs": 15
+}

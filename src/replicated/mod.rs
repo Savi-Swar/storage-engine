@@ -6,17 +6,21 @@ pub mod admin;
 pub mod client;
 pub mod command;
 pub mod node;
+pub use crate::rt;
 pub mod server;
 pub mod shard;
+pub mod trace;
 pub mod transport;
 pub mod txn;
 
 pub use admin::{Admin, Move, TickReport};
-pub use client::{Client, ClientError, ShardedClient, Transaction, TxnError};
+pub use client::{Client, ClientError, ShardedClient, Transaction, TxnError, TxnStats};
 pub use node::{Node, NodeConfig};
 pub use shard::{ShardDesc, ShardMap};
 
 /// A key and its value, as returned by scans and snapshots.
 pub type KvPair = (Vec<u8>, Vec<u8>);
-pub use command::{Command, Op, Request, RequestKind, Response, ResponseBody, Session, StatusInfo};
-pub use server::{ChildShard, NodeEvent, Server, ServerConfig, ServerHandle, Status};
+pub use command::{
+    Command, Op, ReadStats, Request, RequestKind, Response, ResponseBody, Session, StatusInfo,
+};
+pub use server::{ChildShard, Listener, NodeEvent, Server, ServerConfig, ServerHandle, Status};

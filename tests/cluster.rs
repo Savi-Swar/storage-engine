@@ -2,8 +2,11 @@
 //! through the client, leader failover, restart from disk, snapshot
 //! install for a node that fell behind the compacted log.
 
+mod common;
+
 use lsm::replicated::{
-    Client, RequestKind, ResponseBody, Server, ServerConfig, ServerHandle, Session,
+    Admin, Client, ClientError, RequestKind, ResponseBody, Server, ServerConfig, ServerHandle,
+    Session, ShardMap,
 };
 use lsm::Options;
 use std::collections::BTreeMap;
@@ -16,28 +19,36 @@ struct Cluster {
     addrs: BTreeMap<u64, String>,
     handles: BTreeMap<u64, ServerHandle>,
     snapshot_threshold: u64,
+    /// Random per cluster: servers refuse peers of another cluster, and
+    /// this cluster's clients refuse its servers.
+    cluster: u64,
 }
 
 impl Cluster {
     fn start(n: u64, snapshot_threshold: u64) -> Cluster {
-        let dir = tempfile::tempdir().unwrap();
-        let mut listeners = BTreeMap::new();
-        let mut addrs = BTreeMap::new();
+        let mut c = Cluster::unstarted(n, snapshot_threshold);
         for id in 1..=n {
-            let l = TcpListener::bind("127.0.0.1:0").unwrap();
-            addrs.insert(id, l.local_addr().unwrap().to_string());
-            listeners.insert(id, l);
-        }
-        let mut c = Cluster {
-            dir,
-            addrs,
-            handles: BTreeMap::new(),
-            snapshot_threshold,
-        };
-        for (id, l) in listeners {
-            c.start_node(id, l);
+            c.start_node(id, c.bind(id));
         }
         c
+    }
+
+    /// Ports for `n` nodes, none started. The ports come from
+    /// `common::free_bases` (below the ephemeral range, never shared with
+    /// another test in this process), so a stopped node's port is still
+    /// free when it restarts.
+    fn unstarted(n: u64, snapshot_threshold: u64) -> Cluster {
+        Cluster {
+            dir: common::test_dir(),
+            addrs: common::free_bases(n as usize, 1),
+            handles: BTreeMap::new(),
+            snapshot_threshold,
+            cluster: rand::random::<u64>() | 1,
+        }
+    }
+
+    fn bind(&self, id: u64) -> TcpListener {
+        TcpListener::bind(&self.addrs[&id]).unwrap()
     }
 
     fn start_node(&mut self, id: u64, listener: TcpListener) {
@@ -53,6 +64,11 @@ impl Cluster {
         cfg.sync = false;
         cfg.db_options = Options::small_for_tests();
         cfg.request_timeout_ticks = 400;
+        // Fault injection is honoured only when a test asks for it.
+        cfg.chaos = true;
+        // Every test runs with the trace ring on (1 MiB per replica).
+        cfg.trace_mb = 1;
+        cfg.cluster_id = self.cluster;
         let h = Server::start(cfg).unwrap();
         self.handles.insert(id, h);
     }
@@ -80,12 +96,14 @@ impl Cluster {
     fn client(&self) -> Client {
         let mut c = Client::new(self.addrs.values().cloned().collect());
         c.timeout = Duration::from_secs(15);
+        c.cluster = self.cluster;
         c
     }
 
     fn client_for(&self, id: u64) -> Client {
         let mut c = Client::new(vec![self.addrs[&id].clone()]);
         c.timeout = Duration::from_secs(15);
+        c.cluster = self.cluster;
         c
     }
 
@@ -278,6 +296,16 @@ fn lagging_node_catches_up_by_snapshot() {
         assert_eq!(n3.get(&key(i)).unwrap(), Some(val(i, 0)));
     }
     assert_eq!(n3.scan(b"", None, 1000).unwrap().len(), 300);
+    // The install traced the payload and the rebuilt engine, and they agree.
+    let t = read_trace(&c, 3);
+    assert!(
+        t.contains("snap-restore index="),
+        "no restore line in node 3's trace"
+    );
+    assert!(
+        !t.contains("MISMATCH"),
+        "restored engine differs from the snapshot"
+    );
 }
 
 fn put(k: &[u8], v: &[u8]) -> RequestKind {
@@ -400,4 +428,368 @@ fn loadavg() -> String {
         .take(3)
         .collect::<Vec<_>>()
         .join(" ")
+}
+
+fn tso(cl: &mut Client) -> u64 {
+    use lsm::replicated::txn::{TxnOp, TxnReply};
+    match cl.call(RequestKind::Txn(TxnOp::Tso { now_ms: 0 })).unwrap() {
+        ResponseBody::Txn(TxnReply::Ts(ts)) => ts,
+        other => panic!("timestamp: {other:?}"),
+    }
+}
+
+/// The oracle's last timestamp is replicated state: a replica restored
+/// from a snapshot must hold the same value as the others, or its next
+/// allocation in the same millisecond repeats a timestamp already issued.
+#[test]
+fn a_snapshot_carries_the_timestamp_oracle() {
+    let mut c = Cluster::start(3, 50);
+    c.wait_leader();
+    let mut cl = c.client();
+    tso(&mut cl);
+    c.stop(3);
+    let mut last = 0;
+    for _ in 0..300 {
+        let ts = tso(&mut cl);
+        assert!(ts > last, "timestamp {ts} after {last}");
+        last = ts;
+    }
+    // Plain writes past the snapshot threshold, so the snapshot node 3
+    // installs comes after the last allocation: no oracle entry replays
+    // on top of it to paper over a missing value.
+    for i in 0..150 {
+        cl.put(&key(i), &val(i, 0)).unwrap();
+    }
+    let leader = c.wait_leader();
+    c.restart(3);
+    c.wait_applied_at_least(3, c.applied(leader));
+    let installed = c.handles[&3]
+        .status
+        .snapshots_installed
+        .load(Ordering::Relaxed);
+    assert!(
+        installed >= 1,
+        "node 3 caught up without a snapshot install"
+    );
+    // Nothing allocated since: every replica's oracle must read `last`.
+    let ids: Vec<u64> = c.handles.keys().copied().collect();
+    for id in ids {
+        c.stop(id);
+    }
+    for id in [leader, 3] {
+        let db = lsm::db::Db::open(
+            c.dir.path().join(format!("n{id}")).join("db"),
+            Options::small_for_tests(),
+        )
+        .unwrap();
+        let v = db.get(lsm::replicated::txn::TSO_KEY).unwrap();
+        let got = v.map(|v| u64::from_le_bytes(v[..8].try_into().unwrap()));
+        assert_eq!(got, Some(last), "node {id}'s oracle state");
+    }
+}
+
+/// Request ids match a node's own log entries and read-index rounds to
+/// waiting clients. Entries from before a crash can apply after the
+/// restart, so a restarted node must not reuse its earlier ids, or a
+/// leftover entry's reply (an old timestamp) answers a new request.
+#[test]
+fn a_restarted_node_does_not_reuse_request_ids() {
+    let mut c = Cluster::start(3, 10_000);
+    c.wait_leader();
+    let first = c.handles[&2].status.first_req_id.load(Ordering::Relaxed);
+    let mut n2 = c.client_for(2);
+    let sent = 50;
+    for i in 0..sent {
+        n2.put(&key(i), &val(i, 0)).unwrap();
+        n2.get(&key(i)).unwrap();
+    }
+    c.stop(2);
+    c.restart(2);
+    let again = c.handles[&2].status.first_req_id.load(Ordering::Relaxed);
+    assert!(
+        again > first + 2 * sent,
+        "restarted node 2 starts its request ids at {again}; its first life used {first}..{}",
+        first + 2 * sent
+    );
+}
+
+/// Commit `key = value` as a one-key transaction through `cl`; returns
+/// the commit timestamp.
+fn txn_put(cl: &mut Client, key: &[u8], value: &[u8]) -> u64 {
+    use lsm::replicated::txn::{self, Outcome, TxnOp, TxnReply};
+    let start_ts = tso(cl);
+    let pre = TxnOp::Prewrite {
+        start_ts,
+        primary: key.to_vec(),
+        ttl: txn::ms(60_000),
+        muts: vec![(key.to_vec(), Some(value.to_vec()))],
+    };
+    let ok = ResponseBody::Txn(TxnReply::Outcome(Outcome::Ok));
+    assert_eq!(cl.call(RequestKind::Txn(pre)).unwrap(), ok);
+    let commit_ts = tso(cl);
+    let commit = TxnOp::Commit {
+        keys: vec![key.to_vec()],
+        start_ts,
+        commit_ts,
+    };
+    assert_eq!(cl.call(RequestKind::Txn(commit)).unwrap(), ok);
+    commit_ts
+}
+
+/// Guard for the read path: a snapshot read sent to a replica cut off
+/// from the leader must not answer from the replica's own, stale state.
+/// It waits for a read index, so it returns the newer version, is
+/// redirected, or times out, but never returns the older version.
+#[test]
+fn a_cut_off_replica_does_not_serve_a_stale_snapshot_read() {
+    use lsm::replicated::txn::{Read, TxnOp, TxnReply};
+    let c = Cluster::start(3, 10_000);
+    let leader = c.wait_leader();
+    let f = *c.handles.keys().find(|id| **id != leader).unwrap();
+    let others: Vec<u64> = c.handles.keys().copied().filter(|id| *id != f).collect();
+    let k = b"guard/key";
+    let mut cl = c.client();
+    txn_put(&mut cl, k, b"old");
+    c.wait_applied_at_least(f, c.applied(leader));
+
+    c.client_for(f).chaos(others.clone(), 0).unwrap();
+    let mut rest = Client::new(others.iter().map(|id| c.addrs[id].clone()).collect());
+    rest.timeout = Duration::from_secs(15);
+    txn_put(&mut rest, k, b"new");
+    let read_ts = tso(&mut rest);
+
+    let mut cut = Client::new(vec![c.addrs[&f].clone()]);
+    cut.timeout = Duration::from_secs(2);
+    let get = || {
+        RequestKind::Txn(TxnOp::Get {
+            key: k.to_vec(),
+            ts: read_ts,
+        })
+    };
+    if let Ok(ResponseBody::Txn(TxnReply::Read(Read::Value(v)))) = cut.call(get()) {
+        assert_eq!(
+            v.as_deref(),
+            Some(&b"new"[..]),
+            "cut-off replica {f} served a stale read"
+        );
+    }
+
+    // Healed, the same replica answers with the newer version.
+    c.client_for(f).chaos(vec![], 0).unwrap();
+    let mut healed = Client::new(vec![c.addrs[&f].clone()]);
+    healed.timeout = Duration::from_secs(15);
+    match healed.call(get()).unwrap() {
+        ResponseBody::Txn(TxnReply::Read(Read::Value(v))) => {
+            assert_eq!(v.as_deref(), Some(&b"new"[..]))
+        }
+        other => panic!("read after heal: {other:?}"),
+    }
+}
+
+/// A test that fails with `RKV_TEST_KEEP` set leaves the cluster's
+/// directory (every node's data and trace ring) for CI to upload.
+impl Drop for Cluster {
+    fn drop(&mut self) {
+        // Stop the nodes before their directory goes (or is kept).
+        let ids: Vec<u64> = self.handles.keys().copied().collect();
+        for id in ids {
+            self.stop(id);
+        }
+        if std::thread::panicking() && common::keep_root().is_some() {
+            self.dir.disable_cleanup(true);
+            eprintln!(
+                "kept the cluster's directory: {}",
+                self.dir.path().display()
+            );
+        }
+    }
+}
+
+/// Every `trace.*` segment of node `id`, oldest first, concatenated.
+fn read_trace(c: &Cluster, id: u64) -> String {
+    let dir = c.dir.path().join(format!("n{id}"));
+    let mut segs: Vec<(u64, String)> = std::fs::read_dir(&dir)
+        .unwrap()
+        .filter_map(|e| {
+            let name = e.unwrap().file_name().into_string().unwrap();
+            let n = name.strip_prefix("trace.")?.parse().ok()?;
+            Some((n, std::fs::read_to_string(dir.join(&name)).unwrap()))
+        })
+        .collect();
+    segs.sort();
+    segs.into_iter().map(|(_, t)| t).collect()
+}
+
+/// Waits until node `id`, possibly a follower, has applied and traced a
+/// line containing `want`. Comparing applied counters raced: the leader can
+/// answer before it publishes its applied index, and the trace is flushed
+/// once per Raft ready batch, so this polls the file itself.
+fn wait_traced(c: &Cluster, id: u64, want: &str) {
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while !read_trace(c, id).contains(want) {
+        assert!(
+            Instant::now() < deadline,
+            "node {id} never traced {want}:\n{}",
+            read_trace(c, id)
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+/// The trace ring holds what the Dec 4 anomaly's node logs lacked: which
+/// timestamp each applied oracle entry handed out and which client the
+/// proposer answered with it, which reads were served at what index, and
+/// a killed incarnation's last lines.
+#[test]
+fn the_trace_records_timestamps_replies_and_reads_across_a_restart() {
+    use lsm::replicated::txn::TxnOp;
+    let mut c = Cluster::start(3, 10_000);
+    c.wait_leader();
+    let mut n2 = c.client_for(2);
+    let commit_ts = txn_put(&mut n2, b"acct1", b"100");
+    n2.call(RequestKind::Txn(TxnOp::Get {
+        key: b"acct1".to_vec(),
+        ts: commit_ts,
+    }))
+    .unwrap();
+    // Node 2 may be a follower that has not applied the commit's oracle
+    // entry yet; stopped before it does, it applies the entry in its second
+    // life (CI run 47598872054: restarted at applied=5, the entry was 7).
+    wait_traced(&c, 2, &format!("-> ts={commit_ts}"));
+    c.stop(2);
+    c.restart(2);
+    c.wait_leader();
+    let mut n2 = c.client_for(2);
+    let after = tso(&mut n2);
+    assert!(after > commit_ts);
+    wait_traced(&c, 2, &format!("-> ts={after}"));
+    let ids: Vec<u64> = c.handles.keys().copied().collect();
+    for id in ids {
+        c.stop(id);
+    }
+    let traces: Vec<String> = (1..=3).map(|id| read_trace(&c, id)).collect();
+    let all = traces.concat();
+
+    // The oracle entry that produced the commit timestamp, and the reply
+    // that carried it: the proposer answers the request id it applied.
+    let ts_line = all
+        .lines()
+        .find(|l| l.contains(&format!("-> ts={commit_ts}")))
+        .unwrap_or_else(|| panic!("no oracle entry for {commit_ts}:\n{all}"));
+    let field = |l: &str, k: &str| -> String {
+        l.split(' ')
+            .find_map(|w| w.strip_prefix(k))
+            .unwrap_or_else(|| panic!("no {k} in {l}"))
+            .to_string()
+    };
+    let (prop, req) = (field(ts_line, "prop="), field(ts_line, "req="));
+    let proposer = &traces[prop.parse::<usize>().unwrap() - 1];
+    assert!(
+        proposer.contains(&format!(" reply req={req} ")),
+        "node {prop} applied req {req} but no reply is traced:\n{proposer}"
+    );
+    assert!(
+        all.contains("commit start=") && all.contains(" read req="),
+        "{all}"
+    );
+    assert!(all.contains(&format!("get acct1 ts={commit_ts}")), "{all}");
+
+    // Node 2 kept its first life's lines across the restart, and its
+    // second life applied the later oracle entry.
+    let t2 = &traces[1];
+    let lives: Vec<usize> = t2
+        .match_indices(" start node=2 first_req=")
+        .map(|(i, _)| i)
+        .collect();
+    assert_eq!(lives.len(), 2, "one start line per incarnation:\n{t2}");
+    assert!(
+        t2[..lives[1]].contains(&format!("-> ts={commit_ts}")),
+        "{t2}"
+    );
+    assert!(t2[lives[1]..].contains(&format!("-> ts={after}")), "{t2}");
+}
+
+fn status_of(c: &Cluster, id: u64) -> lsm::replicated::StatusInfo {
+    match c.client_for(id).call(RequestKind::Status) {
+        Ok(ResponseBody::Status(s)) => *s,
+        other => panic!("status of node {id}: {other:?}"),
+    }
+}
+
+/// Cluster A's configuration sends node 3's traffic to cluster B's node 3
+/// (the port A's node 3 had was taken over while it was down). B's node
+/// must ignore A's leader: A never matches anything on it, and B's node
+/// keeps following B.
+#[test]
+fn a_peer_address_that_reaches_another_cluster_is_refused() {
+    let b = Cluster::start(3, 10_000);
+    let b_leader = b.wait_leader();
+    let mut bl = b.client();
+    for i in 0..10 {
+        bl.put(&key(i), &val(i, 0)).unwrap();
+    }
+
+    let mut a = Cluster::unstarted(3, 10_000);
+    a.addrs.insert(3, b.addrs[&3].clone());
+    a.start_node(1, a.bind(1));
+    a.start_node(2, a.bind(2));
+    let a_leader = a.wait_leader();
+    // A's client is told about all three addresses; it refuses B's node.
+    let mut al = a.client();
+    for i in 0..50 {
+        al.put(&key(i), &val(i, 1)).unwrap();
+    }
+    std::thread::sleep(Duration::from_millis(300)); // many heartbeats
+
+    let s = status_of(&a, a_leader);
+    let matched3 = s.progress.iter().find(|(n, _)| *n == 3).map(|p| p.1);
+    assert_eq!(matched3, Some(0), "A matched entries on B's node: {s:?}");
+    let b3 = status_of(&b, 3);
+    assert_eq!(b3.cluster, b.cluster);
+    assert_eq!(
+        b3.leader, b_leader,
+        "B's node 3 follows someone else: {b3:?}"
+    );
+    // B still serves B's data, through node 3 too.
+    bl.put(&key(99), &val(99, 0)).unwrap();
+    let target = b.handles[&b_leader].status.applied.load(Ordering::Relaxed);
+    b.wait_applied_at_least(3, target);
+    for i in 0..10 {
+        assert_eq!(bl.get(&key(i)).unwrap(), Some(val(i, 0)));
+    }
+    // A client of A pointed only at B's node gets a refusal, not B's data.
+    let mut wrong = a.client_for(3);
+    wrong.timeout = Duration::from_millis(500);
+    match wrong.get(&key(0)) {
+        Err(ClientError::WrongCluster(why)) => assert!(why.contains("is in cluster"), "{why}"),
+        other => panic!("expected a refusal, got {other:?}"),
+    }
+}
+
+/// An admin tool given the wrong cluster id (a stale map, a reused port)
+/// is refused before it can ask a node anything, so a membership change,
+/// split or merge cannot land on another cluster.
+#[test]
+fn an_admin_of_another_cluster_is_refused() {
+    let c = Cluster::start(3, 10_000);
+    let leader = c.wait_leader();
+    let mut wrong = Admin::new(ShardMap::single(c.addrs.clone()));
+    wrong.cluster = c.cluster ^ 0xff;
+    wrong.timeout = Duration::from_millis(500);
+    match wrong.status(leader, 0) {
+        Err(ClientError::WrongCluster(why)) => assert!(why.contains("is in cluster"), "{why}"),
+        other => panic!("expected a refusal, got {other:?}"),
+    }
+    assert!(
+        wrong.leader(0).is_err(),
+        "found a leader in another cluster"
+    );
+    assert!(
+        wrong.split_large(0).is_err(),
+        "split another cluster's shard"
+    );
+
+    let mut right = Admin::new(ShardMap::single(c.addrs.clone()));
+    right.cluster = c.cluster;
+    assert_eq!(right.leader(0).unwrap().0, leader);
 }
