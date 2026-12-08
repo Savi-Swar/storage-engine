@@ -6,12 +6,17 @@
 #   scripts/rkv-cluster.sh addrs          print them again
 #   scripts/rkv-cluster.sh kill <n>       SIGKILL node n (a crash: no shutdown)
 #   scripts/rkv-cluster.sh restart <n>    start node n again on its data directory
+#   scripts/rkv-cluster.sh pause <n>      SIGSTOP node n; `cont <n>` lets it run again
 #   scripts/rkv-cluster.sh status         `rkv status` of every shard
+#   scripts/rkv-cluster.sh halt           kill every node and keep the cluster's data
+#   scripts/rkv-cluster.sh resume         start every node of a halted cluster again
 #   scripts/rkv-cluster.sh down           stop every node and delete the cluster
 #
 # Environment: RKV (binary, default target/release/rkv), RKV_CLUSTER_DIR (state,
 # default $TMPDIR/rkv-cluster), RKV_CLUSTER_PORT (first port, default 24100; node i
-# listens on port + (i-1)*100), RKV_CLUSTER_SYNC=1 to fsync (off by default: tests).
+# listens on port + (i-1)*100), RKV_CLUSTER_SYNC=1 to fsync (off by default: tests),
+# RKV_CLUSTER_CHAOS=1 to let nodes take fault-injection requests (soaks only),
+# RKV_CLUSTER_READY_S (how long up and resume wait for a leader, default 10).
 #
 # There is deliberately no "wipe": a founding node restarted on an empty
 # directory would forget its Raft term and vote. A lost disk is a membership
@@ -34,11 +39,25 @@ addrs() {
 }
 alive() { [ -f "$D/n$1.pid" ] && kill -0 "$(cat "$D/n$1.pid")" 2>/dev/null; }
 start() {
-  local sync=--no-sync
+  local sync=--no-sync chaos=
   [ "${RKV_CLUSTER_SYNC:-0}" = 1 ] && sync=
-  # shellcheck disable=SC2046
-  "$RKV" server --id "$1" --dir "$D/n$1" $(peers) $sync >>"$D/n$1.log" 2>&1 &
+  [ "${RKV_CLUSTER_CHAOS:-0}" = 1 ] && chaos=--chaos
+  # shellcheck disable=SC2046,SC2086
+  "$RKV" server --id "$1" --dir "$D/n$1" $(peers) $sync $chaos >>"$D/n$1.log" 2>&1 &
   echo $! >"$D/n$1.pid"
+}
+# Ready when a write goes through (a leader is elected and a quorum is up).
+ready() {
+  local tries=$((${RKV_CLUSTER_READY_S:-10} * 10))
+  for _ in $(seq "$tries"); do
+    if "$RKV" put --map "$D/shards.json" rkv-cluster/ready 1 >/dev/null 2>&1; then
+      addrs
+      return 0
+    fi
+    sleep 0.1
+  done
+  echo "no leader after ${RKV_CLUSTER_READY_S:-10} s; logs in $D" >&2
+  return 1
 }
 stop() {
   if alive "$1"; then
@@ -61,16 +80,27 @@ case ${1:-} in
     echo "$n" >"$D/nodes"
     for i in $(seq 1 "$n"); do start "$i"; done
     map
-    # Ready when a write goes through (a leader is elected and a quorum is up).
-    for _ in $(seq 100); do
-      if "$RKV" put --map "$D/shards.json" rkv-cluster/ready 1 >/dev/null 2>&1; then
-        addrs
-        exit 0
-      fi
-      sleep 0.1
+    ready
+    ;;
+  resume)
+    [ -e "$D/nodes" ] || { echo "no cluster in $D" >&2; exit 1; }
+    for i in $(seq 1 "$(nodes)"); do
+      alive "$i" && { echo "node $i is running" >&2; exit 1; }
     done
-    echo "no leader after 10 s; logs in $D" >&2
-    exit 1
+    for i in $(seq 1 "$(nodes)"); do start "$i"; done
+    ready
+    ;;
+  halt)
+    [ -e "$D/nodes" ] || exit 0
+    for i in $(seq 1 "$(nodes)"); do stop "$i"; done
+    ;;
+  pause)
+    alive "$2" || { echo "node $2 is not running" >&2; exit 1; }
+    kill -STOP "$(cat "$D/n$2.pid")"
+    ;;
+  cont)
+    alive "$2" || { echo "node $2 is not running" >&2; exit 1; }
+    kill -CONT "$(cat "$D/n$2.pid")"
     ;;
   addrs) addrs ;;
   kill) stop "$2" ;;
@@ -85,7 +115,7 @@ case ${1:-} in
     rm -rf "$D"
     ;;
   *)
-    sed -n '2,18p' "$0"
+    sed -n '2,23p' "$0"
     exit 2
     ;;
 esac

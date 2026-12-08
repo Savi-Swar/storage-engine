@@ -1,0 +1,99 @@
+name: soak segment
+
+# One job of the soak chain (soak.yml): restart the cluster on the previous
+# segment's checkpoint, soak, upload the new checkpoint and the report.
+on:
+  workflow_call:
+    inputs:
+      segment:
+        type: number
+        required: true
+      # The segment whose checkpoint this one starts from; -1 for the first.
+      # (An expression cannot subtract, so the caller says it.)
+      previous:
+        type: number
+        required: true
+      minutes:
+        type: number
+        required: true
+      seed:
+        type: number
+        required: true
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: never
+  STATE: /home/runner/soak-state
+
+jobs:
+  run:
+    name: segment ${{ inputs.segment }}
+    runs-on: ubuntu-latest
+    # A job may run 360 minutes. soak.yml keeps the load to 300; the build,
+    # the two read-backs and the checkpoint take the rest.
+    timeout-minutes: 355
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo build --release --bin rkv --bin rkv-client-driver
+      - if: inputs.previous >= 0
+        uses: actions/download-artifact@v4
+        with:
+          name: soak-checkpoint-${{ inputs.previous }}
+          path: checkpoint
+      - name: restore the checkpoint
+        if: inputs.previous >= 0
+        run: |
+          mkdir -p "$STATE"
+          zstd -d -c checkpoint/soak-state.tar.zst | tar -x -C "$STATE"
+          rm -rf checkpoint
+          du -sh "$STATE"
+      - name: soak
+        run: |
+          nproc; free -m; df -h /home/runner
+          python3 -I scripts/rkv_soak.py --state "$STATE" --out out \
+            --minutes "${{ inputs.minutes }}" --seed "${{ inputs.seed }}" --segment "${{ inputs.segment }}"
+      - name: move the node logs into the report
+        if: always()
+        run: |
+          mkdir -p out/logs
+          for f in "$STATE"/cluster/n*.log; do
+            [ -e "$f" ] || continue
+            tail -c 20000000 "$f" > "out/logs/$(basename "$f")"
+            : > "$f"
+          done
+      - name: pack the checkpoint
+        run: |
+          tar -c -C "$STATE" . | zstd -3 -T0 -q -o soak-state.tar.zst
+          ls -l soak-state.tar.zst
+      - uses: actions/upload-artifact@v4
+        with:
+          name: soak-checkpoint-${{ inputs.segment }}
+          path: soak-state.tar.zst
+          retention-days: 3
+          compression-level: 0
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: soak-report-${{ inputs.segment }}
+          path: out/
+          retention-days: 30
+      # A failed segment's data is the evidence: keep it, and stop the chain.
+      - name: pack the failed state
+        if: failure()
+        run: |
+          [ -d "$STATE" ] || exit 0
+          tar -c -C "$STATE" . | zstd -3 -T0 -q -o soak-failed-state.tar.zst
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: soak-failed-state-${{ inputs.segment }}
+          path: soak-failed-state.tar.zst
+          retention-days: 14
+          compression-level: 0
+          if-no-files-found: ignore

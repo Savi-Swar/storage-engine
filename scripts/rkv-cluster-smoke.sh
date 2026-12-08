@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Smoke of scripts/rkv-cluster.sh, the cluster other projects' CI starts:
 # up, write and read, crash one node and keep writing on the other two,
-# restart it, read everything back through each node, down.
+# restart it, read everything back through each node, pause and continue a
+# node, halt the cluster and resume it on its data, down.
 # Usage: RKV=target/release/rkv scripts/rkv-cluster-smoke.sh
 set -euo pipefail
 here=$(dirname "$0")
@@ -38,4 +39,15 @@ for i in 1 2 3; do
   done
 done
 "$C" status >/dev/null || fail status
+# A paused node runs again, and a halted cluster resumes with its data.
+"$C" pause 2 || fail "pause 2"
+"$C" cont 2 || fail "cont 2"
+"$RKV" put --map "$M" k3 v3 >/dev/null || fail "put k3 after pause and cont"
+"$C" halt || fail halt
+"$RKV" get --map "$M" k1 >/dev/null 2>&1 && fail "a halted cluster answered"
+"$C" resume >/dev/null || fail resume
+for kv in k1=v1 k2=v2 k3=v3; do
+  [ "$("$RKV" get --map "$M" "${kv%=*}")" = "${kv#*=}" ] || fail "after resume: ${kv%=*}"
+done
+"$C" resume >/dev/null 2>&1 && fail "resume started a running cluster twice"
 echo "rkv-cluster smoke: ok"

@@ -1,0 +1,165 @@
+name: soak
+
+# A long soak of one rkv cluster under seeded faults, as a chain of jobs: a
+# job may run 6 hours, and the soak runs 48. Push a branch named
+#
+#   soak/<hours>h-s<seed>      soak/48h-s1; soak/1h-s7 to try the chain itself
+#
+# The hours are split evenly over 10 segments, one job each, run one after
+# another. A segment builds rkv, takes the previous segment's checkpoint (the
+# cluster's data directories and the ledger of what every key must hold),
+# restarts the cluster on it, reads every key back, runs its share of the
+# load with the nemesis on, settles, reads every key back again, and uploads
+# the new checkpoint and its report. A failed segment keeps its state and
+# stops the chain. The summary job adds up what ran and fails unless every
+# segment ran and passed. scripts/rkv_soak.py says what is checked.
+#
+# The ten segment jobs differ only in their numbers (an expression cannot
+# count, so they are written out); scripts/test_rkv_soak.py checks that.
+on:
+  push:
+    branches: ["soak/**"]
+
+permissions:
+  contents: read
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      minutes: ${{ steps.p.outputs.minutes }}
+      seed: ${{ steps.p.outputs.seed }}
+    steps:
+      - id: p
+        run: |
+          name="${GITHUB_REF_NAME#soak/}"
+          if [[ ! "$name" =~ ^([0-9]+)h-s([0-9]+)$ ]]; then
+            echo "branch must be soak/<hours>h-s<seed>, got $GITHUB_REF_NAME"; exit 1
+          fi
+          hours=${BASH_REMATCH[1]} seed=${BASH_REMATCH[2]}
+          minutes=$(( hours * 60 / 10 ))
+          if [ "$minutes" -lt 1 ] || [ "$minutes" -gt 300 ]; then
+            echo "$minutes minutes a segment: a soak is 1 to 50 hours"; exit 1
+          fi
+          { echo "minutes=$minutes"; echo "seed=$seed"; } >> "$GITHUB_OUTPUT"
+          echo "$hours h as 10 segments of $minutes min, seed $seed"
+
+  seg0:
+    needs: plan
+    uses: ./.github/workflows/soak-segment.yml
+    with:
+      segment: 0
+      previous: -1
+      minutes: ${{ fromJSON(needs.plan.outputs.minutes) }}
+      seed: ${{ fromJSON(needs.plan.outputs.seed) }}
+
+  seg1:
+    needs: [plan, seg0]
+    uses: ./.github/workflows/soak-segment.yml
+    with:
+      segment: 1
+      previous: 0
+      minutes: ${{ fromJSON(needs.plan.outputs.minutes) }}
+      seed: ${{ fromJSON(needs.plan.outputs.seed) }}
+
+  seg2:
+    needs: [plan, seg1]
+    uses: ./.github/workflows/soak-segment.yml
+    with:
+      segment: 2
+      previous: 1
+      minutes: ${{ fromJSON(needs.plan.outputs.minutes) }}
+      seed: ${{ fromJSON(needs.plan.outputs.seed) }}
+
+  seg3:
+    needs: [plan, seg2]
+    uses: ./.github/workflows/soak-segment.yml
+    with:
+      segment: 3
+      previous: 2
+      minutes: ${{ fromJSON(needs.plan.outputs.minutes) }}
+      seed: ${{ fromJSON(needs.plan.outputs.seed) }}
+
+  seg4:
+    needs: [plan, seg3]
+    uses: ./.github/workflows/soak-segment.yml
+    with:
+      segment: 4
+      previous: 3
+      minutes: ${{ fromJSON(needs.plan.outputs.minutes) }}
+      seed: ${{ fromJSON(needs.plan.outputs.seed) }}
+
+  seg5:
+    needs: [plan, seg4]
+    uses: ./.github/workflows/soak-segment.yml
+    with:
+      segment: 5
+      previous: 4
+      minutes: ${{ fromJSON(needs.plan.outputs.minutes) }}
+      seed: ${{ fromJSON(needs.plan.outputs.seed) }}
+
+  seg6:
+    needs: [plan, seg5]
+    uses: ./.github/workflows/soak-segment.yml
+    with:
+      segment: 6
+      previous: 5
+      minutes: ${{ fromJSON(needs.plan.outputs.minutes) }}
+      seed: ${{ fromJSON(needs.plan.outputs.seed) }}
+
+  seg7:
+    needs: [plan, seg6]
+    uses: ./.github/workflows/soak-segment.yml
+    with:
+      segment: 7
+      previous: 6
+      minutes: ${{ fromJSON(needs.plan.outputs.minutes) }}
+      seed: ${{ fromJSON(needs.plan.outputs.seed) }}
+
+  seg8:
+    needs: [plan, seg7]
+    uses: ./.github/workflows/soak-segment.yml
+    with:
+      segment: 8
+      previous: 7
+      minutes: ${{ fromJSON(needs.plan.outputs.minutes) }}
+      seed: ${{ fromJSON(needs.plan.outputs.seed) }}
+
+  seg9:
+    needs: [plan, seg8]
+    uses: ./.github/workflows/soak-segment.yml
+    with:
+      segment: 9
+      previous: 8
+      minutes: ${{ fromJSON(needs.plan.outputs.minutes) }}
+      seed: ${{ fromJSON(needs.plan.outputs.seed) }}
+
+  summary:
+    needs: [plan, seg0, seg1, seg2, seg3, seg4, seg5, seg6, seg7, seg8, seg9]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: soak-report-*
+          path: reports
+      - name: add up the segments
+        run: |
+          mkdir -p reports
+          python3 -I scripts/rkv_soak.py --summarize reports --planned 10 > soak-summary.json || rc=$?
+          cat soak-summary.json
+          {
+            echo '```json'
+            python3 -I -c "import json; d = json.load(open('soak-summary.json')); d.pop('failures'); print(json.dumps(d, indent=1))"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          exit "${rc:-0}"
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: soak-summary
+          path: soak-summary.json
+          retention-days: 90
