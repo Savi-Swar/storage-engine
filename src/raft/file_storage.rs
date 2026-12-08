@@ -20,7 +20,7 @@ use super::codec::{
 };
 use super::storage::{Result, Storage, StorageError};
 use super::{ConfState, Entry, EntryKind, HardState, Snapshot, SnapshotMeta};
-use crate::coding::{get_u32, get_varint, put_u32, put_varint};
+use crate::coding::{claimed, get_u32, get_varint, put_u32, put_varint};
 use parking_lot::Mutex;
 use std::fs::{self, File, OpenOptions};
 use std::io::{Read, Write};
@@ -360,7 +360,7 @@ fn replay(
             },
             KIND_ENTRIES => match get_varint(payload, &mut p) {
                 Some(n) => {
-                    let mut batch = Vec::with_capacity(n as usize);
+                    let mut batch = Vec::with_capacity(claimed(n, payload.len() - p));
                     let mut good = true;
                     for _ in 0..n {
                         match get_entry(payload, &mut p) {
@@ -563,6 +563,29 @@ mod tests {
         drop(s);
         let s = FileStorage::open(dir.path(), ConfState::default(), false).unwrap();
         assert_eq!(s.last_index(), 3);
+    }
+
+    /// A record with a good checksum whose entry count is absurd (written
+    /// by a bug, say) is not replayed, and replay must not try to reserve
+    /// room for that many entries first.
+    #[test]
+    fn a_record_claiming_more_entries_than_it_holds_is_not_replayed_or_allocated_for() {
+        for count in [1u64 << 40, u64::MAX] {
+            let dir = tempfile::tempdir().unwrap();
+            {
+                let s = FileStorage::open(dir.path(), conf(), false).unwrap();
+                s.append(&[ent(1, 1), ent(1, 2)]).unwrap();
+                s.sync().unwrap();
+            }
+            let path = dir.path().join(LOG_NAME);
+            let mut bytes = fs::read(&path).unwrap();
+            let mut payload = Vec::new();
+            put_varint(&mut payload, count);
+            bytes.extend_from_slice(&frame(KIND_ENTRIES, &payload));
+            fs::write(&path, &bytes).unwrap();
+            let s = FileStorage::open(dir.path(), ConfState::default(), false).unwrap();
+            assert_eq!(s.last_index(), 2);
+        }
     }
 
     #[test]

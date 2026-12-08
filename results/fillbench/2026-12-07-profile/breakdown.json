@@ -1,0 +1,144 @@
+{
+ "p1-b-lsm": {
+  "engine": "lsm",
+  "client_threads": 8,
+  "ticks": 3836,
+  "shares_pct": {
+   "wait: follower, for its leader to commit": 75.9,
+   "wait: next leader, for the writer lock": 9.1,
+   "engine: WAL write(2)": 4.9,
+   "client: outside the engine (value gen, histogram, loop)": 3.9,
+   "engine: leader waking followers": 3.4,
+   "engine: memtable insert": 1.1,
+   "contention: queue mutex, joining": 0.6,
+   "engine: other (alloc, Arc, return)": 0.5,
+   "engine: WAL encode + CRC": 0.3,
+   "engine: write_group other": 0.2,
+   "contention: queue mutex, leader taking the batch": 0.1
+  },
+  "writer_lock_held": 0.528,
+  "waking_followers_threads": 0.274
+ },
+ "p2-b-lsm": {
+  "engine": "lsm",
+  "client_threads": 8,
+  "ticks": 3880,
+  "shares_pct": {
+   "wait: follower, for its leader to commit": 75.4,
+   "wait: next leader, for the writer lock": 9.1,
+   "engine: WAL write(2)": 5.1,
+   "client: outside the engine (value gen, histogram, loop)": 4.2,
+   "engine: leader waking followers": 3.5,
+   "engine: memtable insert": 1.0,
+   "contention: queue mutex, joining": 0.7,
+   "engine: other (alloc, Arc, return)": 0.5,
+   "engine: WAL encode + CRC": 0.3,
+   "engine: write_group other": 0.2,
+   "contention: queue mutex, leader taking the batch": 0.1,
+   "engine: memtable rotate": 0.0
+  },
+  "writer_lock_held": 0.528,
+  "waking_followers_threads": 0.279
+ },
+ "p1-a-lsm": {
+  "engine": "lsm",
+  "client_threads": 8,
+  "ticks": 3873,
+  "shares_pct": {
+   "wait: follower, for its leader to commit": 76.1,
+   "wait: next leader, for the writer lock": 8.7,
+   "engine: WAL write(2)": 5.0,
+   "client: outside the engine (value gen, histogram, loop)": 3.9,
+   "engine: leader waking followers": 3.6,
+   "engine: memtable insert": 0.8,
+   "contention: queue mutex, joining": 0.7,
+   "engine: other (alloc, Arc, return)": 0.6,
+   "engine: WAL encode + CRC": 0.3,
+   "engine: write_group other": 0.2,
+   "contention: queue mutex, leader taking the batch": 0.1
+  },
+  "writer_lock_held": 0.515,
+  "waking_followers_threads": 0.288
+ },
+ "p2-a-lsm": {
+  "engine": "lsm",
+  "client_threads": 8,
+  "ticks": 3900,
+  "shares_pct": {
+   "wait: follower, for its leader to commit": 75.6,
+   "wait: next leader, for the writer lock": 9.0,
+   "engine: WAL write(2)": 4.8,
+   "client: outside the engine (value gen, histogram, loop)": 4.0,
+   "engine: leader waking followers": 3.8,
+   "engine: memtable insert": 1.1,
+   "contention: queue mutex, joining": 0.7,
+   "engine: other (alloc, Arc, return)": 0.4,
+   "engine: WAL encode + CRC": 0.3,
+   "engine: write_group other": 0.2,
+   "contention: queue mutex, leader taking the batch": 0.1
+  },
+  "writer_lock_held": 0.522,
+  "waking_followers_threads": 0.308
+ },
+ "p1-b-rocksdb": {
+  "engine": "rocksdb",
+  "client_threads": 8,
+  "ticks": 4203,
+  "shares_pct": {
+   "wait: follower, for its leader / group": 53.5,
+   "wait: for the group's parallel memtable writers": 34.3,
+   "engine: memtable insert": 7.5,
+   "engine: WAL write(2)": 2.7,
+   "client: outside the engine (value gen, histogram, loop)": 0.8,
+   "engine: WAL encode + CRC": 0.6,
+   "engine: other": 0.6,
+   "engine: stall (DelayWrite)": 0.0
+  }
+ },
+ "p2-b-rocksdb": {
+  "engine": "rocksdb",
+  "client_threads": 8,
+  "ticks": 4249,
+  "shares_pct": {
+   "wait: follower, for its leader / group": 55.0,
+   "wait: for the group's parallel memtable writers": 32.8,
+   "engine: memtable insert": 7.6,
+   "engine: WAL write(2)": 2.7,
+   "client: outside the engine (value gen, histogram, loop)": 0.8,
+   "engine: WAL encode + CRC": 0.7,
+   "engine: other": 0.5,
+   "engine: stall (DelayWrite)": 0.0
+  }
+ },
+ "p1-a-rocksdb": {
+  "engine": "rocksdb",
+  "client_threads": 8,
+  "ticks": 4239,
+  "shares_pct": {
+   "wait: follower, for its leader / group": 54.2,
+   "wait: for the group's parallel memtable writers": 33.9,
+   "engine: memtable insert": 7.6,
+   "engine: WAL write(2)": 2.4,
+   "client: outside the engine (value gen, histogram, loop)": 0.8,
+   "engine: WAL encode + CRC": 0.6,
+   "engine: other": 0.5,
+   "engine: stall (DelayWrite)": 0.0
+  }
+ },
+ "p2-a-rocksdb": {
+  "engine": "rocksdb",
+  "client_threads": 8,
+  "ticks": 4137,
+  "shares_pct": {
+   "wait: follower, for its leader / group": 54.1,
+   "wait: for the group's parallel memtable writers": 34.2,
+   "engine: memtable insert": 7.3,
+   "engine: WAL write(2)": 2.5,
+   "client: outside the engine (value gen, histogram, loop)": 0.8,
+   "engine: WAL encode + CRC": 0.6,
+   "engine: other": 0.5,
+   "engine: stall (DelayWrite)": 0.0,
+   "engine: group bookkeeping": 0.0
+  }
+ }
+}

@@ -1,0 +1,340 @@
+repo Savi-Swar/storage-engine commit 30305cf0004b09e98c75b5b7e4634f79705a341e
+runner x86_64 nproc 4 mem 15G
+cmd: set -eu
+git fetch -q origin 5df677f08c1f008c343541bc5bdffa2cb224a12e 4c2d31816b77f26490563aefc7021861df1887eb
+git worktree add -q ../base 5df677f08c1f008c343541bc5bdffa2cb224a12e
+git worktree add -q ../v3 4c2d31816b77f26490563aefc7021861df1887eb
+cargo build --release --bin ycsb 2>&1 | tail -n 3
+(cd ../base && CARGO_TARGET_DIR=../target-base cargo build --release --bin ycsb 2>&1 | tail -n 1)
+(cd ../v3 && CARGO_TARGET_DIR=../target-v3 cargo build --release --bin ycsb 2>&1 | tail -n 1)
+K=target/release/ycsb; B=../target-base/release/ycsb; A=../target-v3/release/ycsb
+test -x $K; test -x $B; test -x $A
+if cmp -s $A $B || cmp -s $A $K; then echo "same binary"; exit 1; fi
+nproc; mkdir -p out
+run() { # label, command...
+  label=$1; shift
+  if [ -x /usr/bin/time ]; then /usr/bin/time -a -o out/cs.txt -f "$label invol %c vol %w" "$@" > /dev/null 2>&1
+  else "$@" > /dev/null 2>&1; fi
+}
+one() { # arm
+  x=$1; bin=$K
+  unset SE_GC_YIELD_US SE_GC_YIELDERS SE_GC_SPIN SE_GC_WAKE_EACH
+  case $x in
+    a) bin=$A ;;
+    b) bin=$B ;;
+    g) export SE_GC_SPIN=0 SE_GC_YIELD_US=0 ;;
+    d) export SE_GC_YIELD_US=0 ;;
+    i) export SE_GC_SPIN=0 SE_GC_YIELD_US=0 SE_GC_WAKE_EACH=1 ;;
+    k) export SE_GC_YIELD_US=0 SE_GC_WAKE_EACH=1 ;;
+    j) export SE_GC_WAKE_EACH=1 ;;
+  esac
+  for wl in a f; do
+    rm -rf d; run $x-$wl $bin --engine lsm --workload $wl --records 1000000 --ops 1000000 --value-size 1000 --threads 8 --seed 1 --dir d --json out/$x-$wl.jsonl
+  done
+  rm -rf d; run $x-fill $bin --engine lsm --workload fillseq --records 4000000 --value-size 100 --threads 8 --seed 1 --dir d --json out/$x-fill.jsonl
+}
+for r in 1 2 3 4 5 6; do
+  case $r in
+    1) order="b a g d i k j" ;;
+    2) order="j k i d g a b" ;;
+    3) order="i b k a j g d" ;;
+    4) order="d g j a k b i" ;;
+    5) order="k j b i d a g" ;;
+    6) order="g a d j b i k" ;;
+  esac
+  for x in $order; do one $x; done
+  echo "round $r ($order) done, load $(cut -d' ' -f1-3 /proc/loadavg)"
+done
+echo "arms: b = main 5df677f, a = v3 4c2d318, g = no spin no yield broadcast, d = spin no yield broadcast, i = no spin no yield wake each, k = spin no yield wake each, j = spin yield wake each"
+for wl in a f; do for x in b a g d i k j; do echo "== $x-$wl: ops/s, read p99 us, read p999 us"; jq -r '[.run.ops_per_sec, .run.per_op.read.p99_us, .run.per_op.read.p999_us] | @tsv' out/$x-$wl.jsonl; done; done
+for x in b a g d i k j; do echo "== $x-fill: writes/s"; jq -r '.load.writes_per_sec' out/$x-fill.jsonl; done
+echo "== context switches"; cat out/cs.txt 2>/dev/null || echo "no /usr/bin/time"
+---
+   Compiling hdrhistogram v7.6.0
+   Compiling storage-engine v0.1.0 (/home/runner/work/offload/offload)
+    Finished `release` profile [optimized + debuginfo] target(s) in 32.63s
+    Finished `release` profile [optimized + debuginfo] target(s) in 20.89s
+    Finished `release` profile [optimized + debuginfo] target(s) in 20.96s
+4
+round 1 (b a g d i k j) done, load 3.94 2.93 1.41
+round 2 (j k i d g a b) done, load 4.51 3.81 2.23
+round 3 (i b k a j g d) done, load 3.60 3.65 2.60
+round 4 (d g j a k b i) done, load 3.81 3.77 2.94
+round 5 (k j b i d a g) done, load 3.50 3.84 3.24
+round 6 (g a d j b i k) done, load 3.60 3.93 3.45
+arms: b = main 5df677f, a = v3 4c2d318, g = no spin no yield broadcast, d = spin no yield broadcast, i = no spin no yield wake each, k = spin no yield wake each, j = spin yield wake each
+== b-a: ops/s, read p99 us, read p999 us
+190483.92822361615	34.207	105.983
+275017.7952120762	29.103	83.583
+254863.1339350268	30.751	90.943
+244627.61778845362	30.383	88.639
+244930.39888538368	30.383	81.087
+232577.01781141947	30.463	87.487
+== a-a: ops/s, read p99 us, read p999 us
+307616.71339325065	26.527	122.303
+260660.78954732342	25.983	100.159
+329223.8492017471	23.343	91.647
+325354.43476869166	23.503	91.391
+259567.21578372465	27.311	106.431
+255094.45715746077	23.983	101.247
+== g-a: ops/s, read p99 us, read p999 us
+235006.9444693095	33.695	105.279
+250619.338340762	31.519	95.487
+238396.15852778495	31.055	98.239
+257025.88705567064	29.775	89.215
+242525.51167086602	30.063	87.615
+242641.06807086663	29.759	85.119
+== d-a: ops/s, read p99 us, read p999 us
+230804.78919420575	40.703	154.367
+238138.85265910535	37.023	126.079
+239856.79436440917	35.455	120.127
+236985.11478506864	36.895	123.391
+240108.3490269591	35.135	117.247
+254189.21905862083	35.839	122.431
+== i-a: ops/s, read p99 us, read p999 us
+249176.05967738922	31.535	95.679
+244159.41180302252	32.479	89.471
+227197.14745656864	30.799	89.023
+239506.27523050865	30.575	88.255
+240055.59011470512	30.431	83.455
+242145.56358168228	29.615	83.455
+== k-a: ops/s, read p99 us, read p999 us
+293799.3105803507	34.175	122.687
+230333.12041324328	35.775	146.047
+245282.10540034028	34.399	117.311
+293837.2570909579	33.663	114.751
+237609.0511670719	34.879	112.959
+241335.34512826032	36.671	129.215
+== j-a: ops/s, read p99 us, read p999 us
+322578.3249906734	24.367	96.703
+247743.3374643767	28.591	125.119
+270843.3339187395	25.679	100.287
+245311.9027939221	26.415	118.015
+264037.3338904563	26.159	104.319
+251967.92556149873	26.623	110.463
+== b-f: ops/s, read p99 us, read p999 us
+209842.0692640772	36.895	129.407
+242374.1112320092	33.151	98.047
+257049.39542949985	33.087	91.583
+234322.11889815726	34.303	97.279
+232587.15802824995	33.791	102.591
+249135.92647522062	32.575	93.759
+== a-f: ops/s, read p99 us, read p999 us
+225481.27881997701	32.895	197.759
+240436.6327519632	30.031	147.199
+252792.79322449912	29.727	133.247
+239230.44156345827	30.927	152.447
+260359.91579885338	28.303	124.095
+261115.016738974	28.207	126.719
+== g-f: ops/s, read p99 us, read p999 us
+223352.94292211835	36.159	121.215
+239813.9389166079	35.551	107.519
+240052.18010398085	35.071	96.895
+247636.6987289792	34.015	91.327
+240691.42787208382	34.943	97.407
+239231.23227238856	34.783	96.639
+== d-f: ops/s, read p99 us, read p999 us
+228890.0032759836	45.567	261.247
+243398.28945348485	41.855	219.263
+242611.8662080482	43.871	207.615
+237679.09736466585	41.759	209.407
+232647.18378366905	44.639	216.319
+234627.60752435517	44.895	204.031
+== i-f: ops/s, read p99 us, read p999 us
+222668.7839240805	35.743	119.871
+242385.8315855812	34.239	109.119
+238185.2132968009	33.023	98.559
+250815.597960286	33.695	94.207
+235364.63300186602	34.175	96.895
+231457.28583693175	33.471	93.439
+== k-f: ops/s, read p99 us, read p999 us
+227602.15024509467	43.103	244.479
+241207.16754315275	45.311	224.127
+251571.07051772726	42.687	201.087
+254945.45455384458	40.287	206.975
+237834.32297051323	45.567	193.535
+233282.79989315983	43.231	218.879
+== j-f: ops/s, read p99 us, read p999 us
+292286.67008358554	29.199	173.951
+244466.1889676894	31.759	190.079
+272351.1447537668	28.463	136.319
+238011.03160567337	34.239	184.319
+230043.10708080526	33.919	173.311
+235802.51030051627	30.591	150.271
+== b-fill: writes/s
+474873.6736542046
+514604.1225945142
+511382.89813802793
+506314.22097964736
+515848.3415367491
+518434.59498872596
+== a-fill: writes/s
+570075.307119093
+595004.2254626699
+597982.4004741036
+576605.0139462792
+585004.1384370074
+597155.8851784914
+== g-fill: writes/s
+495846.4844051877
+508102.19564282446
+511576.6507915198
+511015.9054865699
+509172.87861079135
+507732.57648630394
+== d-fill: writes/s
+520393.6897693457
+553034.596429552
+536784.9369158774
+548122.1230072655
+557766.1446940952
+567974.9132307884
+== i-fill: writes/s
+484688.10748747474
+501960.587907374
+513874.9869289473
+483976.3726243714
+514762.9302166032
+514642.61403473845
+== k-fill: writes/s
+498577.28137102484
+506905.6063770963
+531719.511232105
+519296.12781145616
+530822.4859291653
+529195.6997671743
+== j-fill: writes/s
+560867.1220631377
+558526.5012934979
+587335.5474508129
+580211.2795481491
+568961.4873631893
+587486.253550517
+== context switches
+b-a invol 384959 vol 1184346
+b-f invol 398156 vol 1133663
+b-fill invol 989493 vol 2847116
+a-a invol 4839337 vol 167025
+a-f invol 4463350 vol 150925
+a-fill invol 6802576 vol 15802
+g-a invol 242048 vol 1207385
+g-f invol 240650 vol 1175435
+g-fill invol 527729 vol 2791332
+d-a invol 193662 vol 944050
+d-f invol 184223 vol 840697
+d-fill invol 297002 vol 1500667
+i-a invol 394623 vol 1186008
+i-f invol 410736 vol 1147778
+i-fill invol 992112 vol 2784666
+k-a invol 316106 vol 983005
+k-f invol 287519 vol 861848
+k-fill invol 611520 vol 1886774
+j-a invol 5213835 vol 125540
+j-f invol 4582459 vol 152330
+j-fill invol 5852348 vol 14018
+j-a invol 4710121 vol 173421
+j-f invol 4216518 vol 175124
+j-fill invol 6121528 vol 13414
+k-a invol 307075 vol 940171
+k-f invol 297174 vol 894191
+k-fill invol 601217 vol 1874180
+i-a invol 400670 vol 1197636
+i-f invol 403345 vol 1144607
+i-fill invol 999784 vol 2821730
+d-a invol 200200 vol 982102
+d-f invol 180254 vol 856538
+d-fill invol 267197 vol 1390253
+g-a invol 234567 vol 1247898
+g-f invol 240888 vol 1203512
+g-fill invol 518941 vol 2766248
+a-a invol 5495832 vol 112928
+a-f invol 5265674 vol 65313
+a-fill invol 6524514 vol 15285
+b-a invol 389662 vol 1189499
+b-f invol 409228 vol 1155690
+b-fill invol 990079 vol 2780064
+i-a invol 405483 vol 1194059
+i-f invol 410183 vol 1150991
+i-fill invol 999594 vol 2795643
+b-a invol 385090 vol 1187285
+b-f invol 400450 vol 1141359
+b-fill invol 995294 vol 2821458
+k-a invol 314095 vol 948330
+k-f invol 307526 vol 907847
+k-fill invol 573164 vol 1741575
+a-a invol 5671122 vol 111762
+a-f invol 5164328 vol 82066
+a-fill invol 6396209 vol 13559
+j-a invol 5566836 vol 97337
+j-f invol 5346930 vol 55473
+j-fill invol 5504725 vol 11199
+g-a invol 224594 vol 1248434
+g-f invol 235365 vol 1208198
+g-fill invol 521349 vol 2772832
+d-a invol 199152 vol 966482
+d-f invol 192903 vol 868099
+d-fill invol 274178 vol 1406981
+d-a invol 204342 vol 975795
+d-f invol 190037 vol 881999
+d-fill invol 266295 vol 1364432
+g-a invol 225163 vol 1251816
+g-f invol 235058 vol 1207703
+g-fill invol 517713 vol 2770885
+j-a invol 5386565 vol 86259
+j-f invol 5001586 vol 122422
+j-fill invol 5940308 vol 14675
+a-a invol 5674031 vol 104520
+a-f invol 5869096 vol 69428
+a-fill invol 6632992 vol 13656
+k-a invol 321670 vol 983901
+k-f invol 301594 vol 919094
+k-fill invol 598194 vol 1862052
+b-a invol 387867 vol 1207760
+b-f invol 415436 vol 1171815
+b-fill invol 993764 vol 2855982
+i-a invol 392996 vol 1189642
+i-f invol 420223 vol 1177361
+i-fill invol 1002781 vol 2842640
+k-a invol 313769 vol 973204
+k-f invol 301793 vol 909591
+k-fill invol 583134 vol 1810072
+j-a invol 5518003 vol 83927
+j-f invol 4868935 vol 97600
+j-fill invol 5625196 vol 14880
+b-a invol 404173 vol 1201032
+b-f invol 415898 vol 1177463
+b-fill invol 992535 vol 2819198
+i-a invol 405967 vol 1203450
+i-f invol 413200 vol 1174224
+i-fill invol 1003096 vol 2815331
+d-a invol 196939 vol 963604
+d-f invol 193032 vol 875917
+d-fill invol 261159 vol 1394031
+a-a invol 5826729 vol 91619
+a-f invol 5710685 vol 57733
+a-fill invol 6324505 vol 11062
+g-a invol 212804 vol 1246093
+g-f invol 239098 vol 1194378
+g-fill invol 512882 vol 2756596
+g-a invol 231859 vol 1252284
+g-f invol 236956 vol 1200817
+g-fill invol 521215 vol 2789116
+a-a invol 6053222 vol 47067
+a-f invol 5806888 vol 60897
+a-fill invol 6654363 vol 12788
+d-a invol 207238 vol 960198
+d-f invol 195278 vol 886766
+d-fill invol 254526 vol 1340992
+j-a invol 5777759 vol 113129
+j-f invol 5144961 vol 84785
+j-fill invol 5700631 vol 14123
+b-a invol 407042 vol 1208756
+b-f invol 412401 vol 1163250
+b-fill invol 978445 vol 2795423
+i-a invol 429808 vol 1226073
+i-f invol 408541 vol 1155880
+i-fill invol 989314 vol 2752229
+k-a invol 328850 vol 1001735
+k-f invol 308735 vol 918101
+k-fill invol 570181 vol 1728529
+--- rc=0 seconds=1891

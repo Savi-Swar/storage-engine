@@ -1,0 +1,31 @@
+{
+  "chunk_rows": 16384,
+  "chunks": 61056,
+  "compact_secs": 7.601164875,
+  "compression": "none",
+  "encoded_bytes": 10479886912,
+  "encoded_bytes_per_row": 10.479886912,
+  "kind": "load",
+  "load_secs": 40.823979916,
+  "machine_after": {
+    "cores": 10,
+    "cpu": "Apple M4",
+    "load": "{ 5.45 5.68 5.52 }",
+    "os": "macos"
+  },
+  "machine_before": {
+    "cores": 10,
+    "cpu": "Apple M4",
+    "load": "{ 2.28 5.28 5.37 }",
+    "os": "macos"
+  },
+  "on_disk_bytes": 10493854728,
+  "on_disk_bytes_per_row": 10.493854728,
+  "rows": 1000000000,
+  "rows_per_sec": 24495406.916660607,
+  "source": "synthetic (270000 messages per day)",
+  "symbols": 64,
+  "threads": 8,
+  "timestamp": 1796746818,
+  "write_amplification": 3.5169287410180394
+}

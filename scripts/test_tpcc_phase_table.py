@@ -85,6 +85,15 @@ class TableTest(unittest.TestCase):
         self.assertEqual(r["read requests"], "3.0")
         self.assertEqual(r["tso calls"], "2.3")
 
+    def test_the_hold_phase_is_its_own_column_and_zero_in_an_older_report(self):
+        self.assertEqual(self.rows(report())["new-order"]["hold ms"], "0.00")
+        d = report()
+        d["phases"]["new_order"]["ms_per_commit"]["hold"] = 4.5
+        r = self.rows(d)["new-order"]
+        self.assertEqual(r["hold ms"], "4.50")
+        self.assertEqual(r["rollback ms"], "1.00")
+        self.assertEqual(r["backoff ms"], "3.00")
+
     def test_types_come_in_tpcc_order_and_absent_ones_are_left_out(self):
         rows = self.rows(report())
         self.assertEqual(list(rows), ["new-order", "payment"])
@@ -109,6 +118,26 @@ class TableTest(unittest.TestCase):
         )
         h = tpcc_phase_table.header(report(fsync=True, batched_reads=False), "x")
         self.assertIn("fsync on, single reads,", h)
+        h = tpcc_phase_table.header(report(row_holds=True), "x")
+        self.assertIn("batched reads, row holds, 1234 tpmC-equivalent", h)
+        h = tpcc_phase_table.header(report(row_holds=False), "x")
+        self.assertIn("batched reads, no row holds, 1234 tpmC-equivalent", h)
+
+    def test_conflict_causes_are_listed_per_type_most_frequent_first(self):
+        d = report()
+        self.assertEqual(tpcc_phase_table.causes(d), "")
+        d["per_kind"]["payment"]["conflict_causes"] = {
+            "district: locked": 3,
+            "warehouse: newer commit": 40,
+            "warehouse: locked": 40,
+        }
+        d["per_kind"]["new_order"]["conflict_causes"] = {"district: newer commit": 70}
+        self.assertEqual(
+            tpcc_phase_table.causes(d),
+            "new-order conflicts: district: newer commit 70\n"
+            "payment conflicts: warehouse: locked 40, warehouse: newer commit 40, "
+            "district: locked 3",
+        )
 
     def test_a_report_is_named_by_its_directory_when_its_file_is_a_timestamp(self):
         self.assertEqual(
