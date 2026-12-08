@@ -22,6 +22,10 @@ name = "rkv"
 path = "src/bin/rkv.rs"
 
 [[bin]]
+name = "rkv-client-driver"
+path = "src/bin/rkv-client-driver.rs"
+
+[[bin]]
 name = "jepsen"
 path = "src/bin/jepsen.rs"
 

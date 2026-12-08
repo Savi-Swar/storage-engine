@@ -816,6 +816,136 @@ pub fn decode_kvs(b: &[u8]) -> Option<Vec<KvPair>> {
 mod tests {
     use super::*;
 
+    /// The client frames in docs/protocol-vectors.json, written by an
+    /// independent encoder (scripts/protocol_vectors.py), are exactly what
+    /// this code encodes, and decode back to the same values. A client in
+    /// another language that matches the vectors speaks the protocol.
+    #[test]
+    fn golden_protocol_vectors() {
+        use super::super::transport::{write_frame, TAG_HELLO, TAG_REQUEST, TAG_RESPONSE};
+        let doc: serde_json::Value = serde_json::from_str(include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/docs/protocol-vectors.json"
+        )))
+        .unwrap();
+        let big: Vec<u8> = (0..512).map(|i| i as u8).collect();
+        let s = |id, seq| Some(Session { id, seq });
+        let req = |id, kind, session| Request { id, kind, session };
+        let resp = |id, body| Response { id, body };
+        let k = |b: &[u8]| b.to_vec();
+        enum F {
+            Hello(u64),
+            Req(Request),
+            Resp(Response),
+        }
+        let case = |name: &str| -> F {
+            match name {
+                "hello, no cluster id" => F::Hello(0),
+                "hello, cluster id" => F::Hello(0xFEED_F00D_DEAD_BEEF),
+                "get" => F::Req(req(1, RequestKind::Get { key: k(b"k") }, None)),
+                "get, id needing two varint bytes" => {
+                    F::Req(req(300, RequestKind::Get { key: k(b"user/7") }, None))
+                }
+                "put, no session" => F::Req(req(
+                    2,
+                    RequestKind::Put {
+                        key: k(b"a"),
+                        value: k(b"1"),
+                    },
+                    None,
+                )),
+                "put with a session" => F::Req(req(
+                    3,
+                    RequestKind::Put {
+                        key: k(b"a"),
+                        value: k(b"2"),
+                    },
+                    s(0xABCDEF, 7),
+                )),
+                "put, 512-byte value" => F::Req(req(
+                    4,
+                    RequestKind::Put {
+                        key: k(b"big"),
+                        value: big.clone(),
+                    },
+                    s(1, 1),
+                )),
+                "delete with a session" => {
+                    F::Req(req(5, RequestKind::Delete { key: k(b"a") }, s(0xABCDEF, 8)))
+                }
+                "scan, bounded" => F::Req(req(
+                    6,
+                    RequestKind::Scan {
+                        start: k(b"a"),
+                        end: k(b"m"),
+                        limit: 100,
+                    },
+                    None,
+                )),
+                "scan, unbounded end" => F::Req(req(
+                    7,
+                    RequestKind::Scan {
+                        start: vec![],
+                        end: vec![],
+                        limit: 1000,
+                    },
+                    None,
+                )),
+                "ok" => F::Resp(resp(3, ResponseBody::Ok)),
+                "value, missing" => F::Resp(resp(1, ResponseBody::Value(None))),
+                "value, present" => F::Resp(resp(1, ResponseBody::Value(Some(k(b"v1"))))),
+                "value, empty" => F::Resp(resp(1, ResponseBody::Value(Some(vec![])))),
+                "kvs" => F::Resp(resp(
+                    6,
+                    ResponseBody::Kvs(vec![(k(b"a"), k(b"1")), (k(b"b"), vec![])]),
+                )),
+                "not leader, with hint" => F::Resp(resp(
+                    2,
+                    ResponseBody::NotLeader(Some("127.0.0.1:7200".into())),
+                )),
+                // An empty hint decodes as "no hint".
+                "not leader, no hint" => F::Resp(resp(2, ResponseBody::NotLeader(None))),
+                "timeout" => F::Resp(resp(2, ResponseBody::Timeout)),
+                "error" => F::Resp(resp(2, ResponseBody::Error("an example error".into()))),
+                "wrong shard" => F::Resp(resp(
+                    1,
+                    ResponseBody::WrongShard {
+                        shard: 1,
+                        start: k(b"m"),
+                        end: vec![],
+                        addrs: vec!["127.0.0.1:7101".into(), "127.0.0.1:7201".into()],
+                    },
+                )),
+                "frozen" => F::Resp(resp(1, ResponseBody::Frozen { into: 0 })),
+                other => panic!("vector {other:?} has no Rust case: add one"),
+            }
+        };
+        let hex = |b: &[u8]| b.iter().map(|x| format!("{x:02x}")).collect::<String>();
+        let frames = doc["frames"].as_array().unwrap();
+        assert_eq!(frames.len(), 21);
+        for f in frames {
+            let name = f["name"].as_str().unwrap();
+            let want = f["frame_hex"].as_str().unwrap();
+            let mut got = Vec::new();
+            match case(name) {
+                F::Hello(c) => {
+                    let mut p = Vec::new();
+                    put_varint(&mut p, c);
+                    write_frame(&mut got, TAG_HELLO, &p).unwrap();
+                }
+                F::Req(r) => {
+                    write_frame(&mut got, TAG_REQUEST, &r.encode()).unwrap();
+                    assert_eq!(Request::decode(&got[5..]), Some(r), "{name}: decode");
+                }
+                F::Resp(r) => {
+                    write_frame(&mut got, TAG_RESPONSE, &r.encode()).unwrap();
+                    assert_eq!(Response::decode(&got[5..]), Some(r), "{name}: decode");
+                }
+            }
+            assert_eq!(hex(&got), want, "{name}: encode");
+        }
+    }
+
     #[test]
     fn command_round_trip() {
         let c = Command {
