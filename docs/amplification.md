@@ -91,7 +91,7 @@ with the range.
 | Run | What it is |
 | --- | --- |
 | 48085255273, `same-binary/` | Both arms ran the base's binary by a build mistake (211d4e9 fixed it, and the workflow now fails when the two binaries are identical). Kept as the noise floor: what the order of two runs alone does. |
-| 48092590847, `paired-1/` | Base against head. The runner stalled writes: 220 to 560 stalls a run, where the other runs had almost none. |
+| 48092590847, `paired-1/` | Base against head. The runner stalled writes: 211 to 562 stalls a run of ours, where the other runs had almost none. |
 | 48098900302, `paired-2/` | Base against head, on a runner like the "before" run's. |
 
 The noise floor: with one binary in both arms, the medians of write
@@ -100,11 +100,12 @@ amplification by up to 0.22 (workload F, 1 thread, min-overlap, both).
 
 The two paired runs are not comparable with each other. On paired-1's runner
 compaction wrote 1.3 to 1.7 of the client's bytes where paired-2's wrote 1.9
-to 2.1, every run ended with one memtable not yet flushed (25 flushes, not
-26), and RocksDB's own space amplification was 1.48 on A against 1.20. So
+to 2.1, most runs ended with one memtable not yet flushed (25 flushes where
+paired-2 always made 26: 23 of 24 base runs and 9 of 24 head runs), and
+RocksDB's own space amplification was 1.48 on A against 1.20. So
 each run is read on its own, base against head.
 
-### paired-2 (no stalls)
+### paired-2 (few stalls)
 
 | Workload | Configuration          | write amp, base     | write amp, head        | space amp, base     | space amp, head        | flush, base | flush, head |
 | -------- | ---------------------- | ------------------- | ---------------------- | ------------------- | ---------------------- | ----------- | ----------- |
@@ -140,13 +141,13 @@ each run is read on its own, base against head.
 
 | Predicted | paired-2 | paired-1 |
 | --- | --- | --- |
-| Flush bytes fall from 1.00 to between 0.78 and 0.85 | 1.00 to 0.81: held | 0.96 to 0.80 or 0.81: held (both builds with one memtable unflushed) |
+| Flush bytes fall from 1.00 to between 0.78 and 0.85 | 1.00 to 0.81: held | 0.96 to 0.80 or 0.81: held (one memtable unflushed in 23 of 24 base runs and 9 of 24 head runs) |
 | Compaction's written bytes change by less than 0.15 | 7 of 8 configurations; A with 1 thread and min-overlap rose 0.17, ranges apart | 7 of 8; A with 4 threads and min-overlap fell 0.31, ranges overlapping |
 | Write amplification falls by 0.15 to 0.22 in every configuration | fell in all 8, by 0.02 to 0.29; inside the band in 1 of 8 | fell in all 8, by 0.15 to 0.46; inside the band in 3 of 8 |
 | Workload A with the defaults ends between 3.56 and 3.63 | 3.93: missed | 3.19: missed |
 | Every configuration inside 20% of RocksDB on write amplification | by medians yes (worst 3.93, 1.16x); one run of 24 outside (F, 1 thread, round-robin, 4.11, 1.22x) | yes (worst median 3.37, 1.01x; worst run 3.66, 1.08x) |
-| The load phase does not change | held: within 0.07 | held: 2.69 and 2.69 |
-| Space amplification does not improve beyond the spread | medians fell in 7 of 8, by 0.07 to 0.28; ranges apart in 2 | missed: fell in all 8, by 0.21 to 0.93; ranges apart in 6 |
+| The load phase does not change | held within the noise floor: within 0.07 in 7 of 8; F with 1 thread and round-robin base 3.14, head 3.27 (0.13) | held: 2.69 and 2.69 |
+| Space amplification does not improve beyond the spread | medians fell in 7 of 8, by 0.07 to 0.28, ranges apart in 2; F with 4 threads and round-robin rose 0.60 (1.26 to 1.86), ranges overlapping | missed: fell in all 8, by 0.21 to 0.93; ranges apart in 6 |
 | The default stays outside the target on space | missed: 1.18 on A and on F against RocksDB's 1.20 (0.98x); one run of three on each at 1.51 and 1.55 | A 1.44 against 1.48 (0.97x); F 1.50 against 1.18 (1.27x), outside |
 
 What held is what was reasoned from the bytes: the flush writes 0.19 less
@@ -159,8 +160,8 @@ configuration is the flush's 0.19 plus or minus a change in compaction's
 bytes that is as large as the noise floor's 0.17.
 
 The fall in space amplification was not predicted and is not explained. The
-run phase of these studies is 1,000,000 operations, which takes 3 to 5
-seconds, so the space amplification read at its end is a reading of how far
+run phase of these studies is 1,000,000 operations, which takes 2.7 to 6.2
+seconds for ours, so the space amplification read at its end is a reading of how far
 compaction had got at one moment a few seconds after the load. A longer run
 phase is the next section.
 
@@ -222,5 +223,8 @@ configuration on F, at 1.22x on a reading whose spread is as large as the
 gap.
 
 Limits: one runner, one run of the workflow, three runs per configuration;
+the committed rows' machine fields are empty (the harness did not fill them
+on Linux; this PR's `ycsb.rs` change does, for later runs), so "one runner"
+rests on the workflow being one job;
 1,000,000 records, so the tree has three levels; the figures are for
 zipfian A and F only.
