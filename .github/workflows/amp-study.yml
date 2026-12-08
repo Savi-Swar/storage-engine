@@ -35,6 +35,10 @@ jobs:
         with:
           key: rocksdb-bench
       - name: build (compiles RocksDB from source)
+        env:
+          # RocksDB 8.10 leaves <cstdint> out of some headers, which GCC 13
+          # and later no longer forgive.
+          CXXFLAGS: -include cstdint
         run: |
           sudo apt-get update -q && sudo apt-get install -y -q libclang-dev
           cargo build --release --features rocksdb-bench --bin ycsb
