@@ -1,0 +1,2 @@
+# Probe: memory of a node whose log syncs are stalled.
+!cargo build --release --bin rkv --bin rkv-client-driver && scripts/probe-stall.sh
