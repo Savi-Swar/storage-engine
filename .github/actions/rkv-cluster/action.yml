@@ -31,15 +31,22 @@ runs:
     - shell: bash
       working-directory: .rkv/storage-engine
       run: cargo build --release --bin rkv --bin rkv-client-driver
+    # Inputs reach the shell only as environment variables.
     - shell: bash
+      env:
+        NODES: ${{ inputs.nodes }}
+        RKV_CLUSTER_PORT: ${{ inputs.port }}
+        RKV_CLUSTER_DIR: ${{ runner.temp }}/rkv-cluster
       run: |
         se=$PWD/.rkv/storage-engine
-        echo "RKV=$se/target/release/rkv" >> "$GITHUB_ENV"
-        echo "RKV_DRIVER=$se/target/release/rkv-client-driver" >> "$GITHUB_ENV"
-        echo "RKV_CLUSTER=$se/scripts/rkv-cluster.sh" >> "$GITHUB_ENV"
-        echo "RKV_CLUSTER_DIR=${{ runner.temp }}/rkv-cluster" >> "$GITHUB_ENV"
-        echo "RKV_CLUSTER_PORT=${{ inputs.port }}" >> "$GITHUB_ENV"
-        export RKV=$se/target/release/rkv RKV_CLUSTER_DIR=${{ runner.temp }}/rkv-cluster RKV_CLUSTER_PORT=${{ inputs.port }}
-        addrs=$("$se/scripts/rkv-cluster.sh" up "${{ inputs.nodes }}")
+        export RKV=$se/target/release/rkv
+        {
+          echo "RKV=$RKV"
+          echo "RKV_DRIVER=$se/target/release/rkv-client-driver"
+          echo "RKV_CLUSTER=$se/scripts/rkv-cluster.sh"
+          echo "RKV_CLUSTER_DIR=$RKV_CLUSTER_DIR"
+          echo "RKV_CLUSTER_PORT=$RKV_CLUSTER_PORT"
+        } >> "$GITHUB_ENV"
+        addrs=$("$se/scripts/rkv-cluster.sh" up "$NODES")
         echo "RKV_ADDRS=$addrs" >> "$GITHUB_ENV"
         echo "rkv cluster up: $addrs"

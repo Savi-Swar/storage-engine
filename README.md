@@ -391,7 +391,7 @@ cargo run --release --bin sql -- --dir /tmp/sqldb -e "SELECT sym, COUNT(*), AVG(
 transaction isolation and conflicts, reopen, and runs 1,500 random
 statements against the engine and an in-memory model of the same table,
 comparing every query. Planner unit tests pin the access path chosen for
-each predicate shape. There are no performance numbers for this layer
+each predicate shape and the join operator chosen for each shape of `ON`. There are no performance numbers for this layer
 yet. The columnar time-series path in `docs/sql.md` is not built. Scope
 and deviations are listed there.
 
