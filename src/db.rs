@@ -1712,6 +1712,21 @@ mod race_tests {
     /// anything; once it is released, a compaction merges the two files
     /// and drops the old version under a floor above the read's sequence.
     #[test]
+    fn the_drop_floor_never_goes_down() {
+        // A compaction computes its floor when it starts and publishes it
+        // when it installs; a flush that started later can publish a higher
+        // one first. The lower one arriving second must not lower the
+        // floor, or a read pinned between the two would not read again.
+        let dir = tempfile::tempdir().unwrap();
+        let db = Db::open(dir.path(), Options::small_for_tests()).unwrap();
+        db.inner.raise_drop_floor(100);
+        db.inner.raise_drop_floor(90);
+        assert_eq!(db.inner.drop_floor.load(AO::Acquire), 100);
+        db.inner.raise_drop_floor(120);
+        assert_eq!(db.inner.drop_floor.load(AO::Acquire), 120);
+    }
+
+    #[test]
     fn a_read_that_pins_after_a_compaction_dropped_its_version_reads_again() {
         let (loaded, go) = (Signal::new(), Signal::new());
         let (armed, race) = hold_first_read(&loaded, &go);
