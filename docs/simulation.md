@@ -130,7 +130,10 @@ the digests do.
   any stop of a node the heal itself started. Sweep seed 18008659 (Dec 7) had both: one node
   stopped on such an error 23 ms after the heal and another crashed at a
   snapshot-install failpoint 0.2 s after it, which left one of three nodes
-  and no operation could succeed;
+  and no operation could succeed. `tests/sim.rs` keeps that seed, and pins
+  seed 1256 for the restart itself: a later change to Raft's resends moved
+  18008659's schedule off that path, and 1256 was the one seed of 2,000
+  searched (18008600 to 18009099 and 1 to 1500, all passing) that takes it;
 - the history is checked with `src/linearizability.rs`.
 
 `src/sim/engine.rs` is the second scenario: one engine with 1 KiB
@@ -148,14 +151,17 @@ cargo run --release --bin sim -- --scenario engine --seeds 0..200 --jobs 4
 ```
 
 Each seed runs in a process of its own, because a crashed node's threads
-stay blocked in it. `tests/sim.rs` runs 50 cluster seeds, 20 engine seeds
-and a replay in CI. `scripts/sim-negative-control.sh` builds in three bugs
-this project has had and requires the simulator to catch each, in CI too:
-`install-cut-short` (PR 19's snapshot install cut short by a crash) and
-`apply-ignores-errors` (a replica printing a failed engine write during
-apply and going on) in the cluster scenario, and `lost-wakeup` (the engine
-notifying flush waiters without the lock they check under;
-`docs/flakes.md`) in the engine scenario.
+stay blocked in it. `tests/sim.rs` runs 50 cluster seeds, 20 engine seeds,
+20 group-commit seeds (writers in lockstep, so their puts meet in one
+commit group) and a replay in CI. `scripts/sim-negative-control.sh` builds
+in four bugs, three this project has had and one it could have, and
+requires the simulator to catch each, in CI too: `install-cut-short` (PR
+19's snapshot install cut short by a crash) and `apply-ignores-errors` (a
+replica printing a failed engine write during apply and going on) in the
+cluster scenario, `lost-wakeup` (the engine notifying flush waiters without
+the lock they check under; `docs/flakes.md`) in the engine scenario, and
+`group-commit-lost-wakeup` (a group-commit leader waking a follower before
+it stores the follower's result) in the group-commit scenario.
 
 ## The model, and its limits
 

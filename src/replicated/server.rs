@@ -11,12 +11,13 @@ use super::command::{
     decode_kvs, encode_kvs, Command, Op, ReadStats, Request, RequestKind, Response, ResponseBody,
     StatusInfo,
 };
+use super::rowhold::{RowHolds, Settled};
 use super::shard::shard_addr;
 use super::trace::{self, Trace};
 use super::transport::{spawn_listener, Chaos, Event, Inbox, Peers, Replier};
-use super::txn::{self, TxnOp};
+use super::txn::{self, Outcome, TxnOp, TxnReply};
 use super::KvPair;
-use crate::coding::{get_varint, put_varint};
+use crate::coding::{claimed, get_varint, put_varint};
 use crate::db::{Db, Options, WriteOp};
 use crate::raft::codec::{get_bytes, put_bytes};
 use crate::raft::{
@@ -57,6 +58,19 @@ pub const META_SESSION_END: &[u8] = b"\x00\x00rkv/s0";
 /// applied again. A constant, not a setting: every replica must evict the
 /// same session at the same entry.
 pub const MAX_SESSIONS: usize = 10_000;
+
+/// The longest a row hold lasts, whatever its request asks for.
+pub const MAX_HOLD_MS: u64 = 10_000;
+
+/// In ticks of `tick_ms`: how long a hold lasts once granted, and how long
+/// its request may wait. A hold lasts `MAX_HOLD_MS` at most and one tick at
+/// least. A request is answered before any other request would time out.
+fn hold_ticks(ttl_ms: u64, wait_ms: u64, tick_ms: u64, request_timeout_ticks: u64) -> (u64, u64) {
+    let ticks = |ms: u64| ms.div_ceil(tick_ms);
+    let ttl = ticks(ttl_ms.min(MAX_HOLD_MS)).max(1);
+    let wait = ticks(wait_ms).min(request_timeout_ticks);
+    (ttl, wait)
+}
 /// Snapshot payload of a shard that was just split off: the real payload
 /// is produced from the engine when a replica actually needs it.
 const PLACEHOLDER: &[u8] = b"\x00rkv-placeholder";
@@ -102,7 +116,7 @@ fn decode_children(b: &[u8]) -> Vec<ChildShard> {
         let Some(n) = get_varint(b, &mut p) else {
             break;
         };
-        let mut members = Vec::with_capacity(n as usize);
+        let mut members = Vec::with_capacity(claimed(n, b.len() - p));
         for _ in 0..n {
             match get_varint(b, &mut p) {
                 Some(m) => members.push(m),
@@ -484,6 +498,11 @@ pub struct Server {
     /// (a `HashMap`'s order differs per process; a simulation must replay).
     writes: BTreeMap<u64, PendingWrite>,
     reads: BTreeMap<u64, PendingRead>,
+    /// Row holds granted and waited for while this replica leads
+    /// (`rowhold`): memory only, emptied when leadership moves.
+    holds: RowHolds<(Replier, u64)>,
+    /// Milliseconds per tick, to turn a hold's times into ticks.
+    tick_ms: u64,
     applied: u64,
     was_leader: bool,
     chaos: Arc<Chaos>,
@@ -660,6 +679,8 @@ impl Server {
             next_req,
             writes: BTreeMap::new(),
             reads: BTreeMap::new(),
+            holds: RowHolds::default(),
+            tick_ms: (cfg.tick.as_millis() as u64).max(1),
             applied,
             was_leader: false,
             chaos,
@@ -1172,6 +1193,14 @@ impl Server {
             | RequestKind::TransferLeader { .. }
             | RequestKind::ConfChange { .. } => {}
         }
+        let hold = match &req.kind {
+            RequestKind::Txn(op) if op.is_hold() => Some(op.clone()),
+            _ => None,
+        };
+        if let Some(op) = hold {
+            self.handle_hold(id, op, replier);
+            return;
+        }
         if !is_write && self.node.soft_state().leader.is_none() {
             replier.reply(&Response {
                 id,
@@ -1254,6 +1283,58 @@ impl Server {
                     confirmed: None,
                 },
             );
+        }
+    }
+
+    /// A row-hold request (`rowhold`). Only the leader keeps holds, and it
+    /// answers from memory: nothing is logged and no read index is taken,
+    /// because a hold is advice and prewrite still decides.
+    fn handle_hold(&mut self, id: u64, op: TxnOp, replier: Replier) {
+        if !self.node.is_leader() {
+            replier.reply(&Response {
+                id,
+                body: ResponseBody::NotLeader(self.leader_hint()),
+            });
+            return;
+        }
+        let now = self.ticks;
+        let settled = match op {
+            TxnOp::Hold {
+                owner,
+                keys,
+                ttl_ms,
+                wait_ms,
+            } => {
+                let (ttl, wait) =
+                    hold_ticks(ttl_ms, wait_ms, self.tick_ms, self.request_timeout_ticks);
+                self.holds
+                    .acquire(owner, keys, ttl, now + wait, now, (replier, id))
+            }
+            TxnOp::Release { owner, keys } => {
+                let settled = self.holds.release(owner, &keys, now);
+                replier.reply(&Response {
+                    id,
+                    body: ResponseBody::Txn(TxnReply::Outcome(Outcome::Ok)),
+                });
+                settled
+            }
+            _ => return,
+        };
+        self.answer_holds(settled);
+    }
+
+    /// Answer the hold requests a step of the table settled.
+    fn answer_holds(&self, settled: Settled<(Replier, u64)>) {
+        for (outcome, who) in [
+            (Outcome::Ok, settled.granted),
+            (Outcome::Aborted, settled.timed_out),
+        ] {
+            for (replier, id) in who {
+                replier.reply(&Response {
+                    id,
+                    body: ResponseBody::Txn(TxnReply::Outcome(outcome.clone())),
+                });
+            }
         }
     }
 
@@ -1737,6 +1818,8 @@ impl Server {
                 body: ResponseBody::Timeout,
             });
         }
+        let settled = self.holds.tick(now);
+        self.answer_holds(settled);
     }
 
     fn process_ready(&mut self) {
@@ -1827,6 +1910,14 @@ impl Server {
                 for (_, w) in std::mem::take(&mut self.writes) {
                     w.replier.reply(&Response {
                         id: w.client_id,
+                        body: ResponseBody::NotLeader(hint.clone()),
+                    });
+                }
+                // Holds stay with the replica that granted them: the new
+                // leader starts with none, and the waiters ask it.
+                for (replier, id) in self.holds.clear() {
+                    replier.reply(&Response {
+                        id,
                         body: ResponseBody::NotLeader(hint.clone()),
                     });
                 }
@@ -2684,6 +2775,37 @@ fn session_to_evict(rows: &[(u64, u64, u64)], max: usize) -> Option<u64> {
 #[cfg(test)]
 mod session_tests {
     use super::*;
+
+    #[test]
+    fn a_hold_lasts_the_cap_at_most_and_its_request_waits_no_longer_than_any_other() {
+        // 10 ms ticks; a request times out after 500 of them.
+        assert_eq!(hold_ticks(3_000, 1_000, 10, 500), (300, 100));
+        // Asked for an hour, and to wait a minute for it.
+        assert_eq!(
+            hold_ticks(3_600_000, 60_000, 10, 500),
+            (MAX_HOLD_MS / 10, 500)
+        );
+        // A hold is never zero ticks, and part of a tick is a whole one.
+        assert_eq!(hold_ticks(0, 0, 10, 500), (1, 0));
+        assert_eq!(hold_ticks(11, 11, 10, 500), (2, 2));
+    }
+
+    /// The list of child shards is read from our own replicated state,
+    /// but a count in it still must not size an allocation.
+    #[test]
+    fn a_child_shard_with_an_absurd_member_count_does_not_allocate_for_it() {
+        for count in [1u64 << 40, u64::MAX] {
+            let mut b = Vec::new();
+            put_varint(&mut b, 3);
+            put_bytes(&mut b, b"a");
+            put_bytes(&mut b, b"m");
+            put_varint(&mut b, count);
+            put_varint(&mut b, 9);
+            let got = decode_children(&b);
+            assert_eq!(got.len(), 1);
+            assert_eq!(got[0].members, vec![9]);
+        }
+    }
 
     /// A rejection every replica makes alike (a bad key, a write conflict)
     /// keeps the replica in step with the log; an I/O or corruption error is

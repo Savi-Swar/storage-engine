@@ -151,3 +151,14 @@ The action builds `rkv` from this repository, starts the cluster, and exports `R
 `.rkv/storage-engine` inside the calling job's workspace, so a later step that walks the tree
 (`ruff check .`, a test discovery from the root) will see it: exclude `.rkv`. This repository's CI job `rkv-sidecar` uses it
 the same way.
+
+If the calling repository's root `Cargo.toml` is a cargo workspace, cargo refuses to build the
+checkout ("current package believes it's in a workspace when it's not"), because `.rkv/` sits
+inside the workspace without being a member of it. Exclude the path in that `Cargo.toml`:
+
+```toml
+[workspace]
+exclude = [".rkv"]
+```
+
+(search-engine's CI met this first; the line above is its fix.)

@@ -401,6 +401,7 @@ impl DbInner {
         for m in outputs {
             edit.added.push((out_level, m));
         }
+        self.raise_drop_floor(smallest_snapshot);
         self.versions.log_and_apply(edit)?;
         self.stats
             .compaction_read_bytes

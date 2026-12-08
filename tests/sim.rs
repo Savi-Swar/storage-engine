@@ -276,6 +276,29 @@ fn twenty_engine_seeds_finish_every_write_and_flush() {
     }
 }
 
+#[test]
+fn twenty_group_commit_seeds_keep_every_write() {
+    let jobs = std::thread::available_parallelism()
+        .map_or(2, |n| n.get())
+        .clamp(1, 4)
+        .to_string();
+    let (ok, rows) = sim(&[
+        "--scenario",
+        "group-commit",
+        "--seeds",
+        "0..20",
+        "--jobs",
+        &jobs,
+    ]);
+    let failed: Vec<_> = rows.iter().filter(|r| r["ok"] != true).collect();
+    assert!(ok && failed.is_empty(), "failed seeds: {failed:#?}");
+    assert_eq!(rows.len(), 20);
+    for r in &rows {
+        assert_eq!(r["scenario"], "group-commit", "{r}");
+        assert_eq!(r["puts"], 160, "{r}");
+    }
+}
+
 /// Sim-sweep seed 18008659 (scheduled run 47902449846, main 62d1119):
 /// after the final heal one node stopped on a sticky engine error from an
 /// injected flush failure and another crashed at a snapshot-install
@@ -287,8 +310,21 @@ fn sweep_seed_18008659_serves_after_the_heal() {
     let r = &rows[0];
     assert!(ok && r["ok"] == true, "{r:#}");
     assert!(r["ok_ops_after_heal"].as_u64().unwrap() > 0, "{r:#}");
-    // The seed still takes the restart path; if a change to the schedule
-    // makes this fail, pin a seed that does (see docs/simulation.md).
+}
+
+/// A seed whose schedule takes the restart path: a node that was up through
+/// the heal stops on damage from before it and is restarted once. Seed
+/// 18008659 took it until the leader stopped resending its log for every
+/// heartbeat reply (Dec 8), which moved that seed's schedule; 1256 is the
+/// one seed in 18008600..18009100 and 1..1501 that takes it since. If a
+/// change to the schedule makes this fail, pin a seed that does (see
+/// docs/simulation.md).
+#[test]
+fn seed_1256_restarts_a_node_that_stops_after_the_heal() {
+    let (ok, rows) = sim(&["--scenario", "cluster", "--seed", "1256"]);
+    let r = &rows[0];
+    assert!(ok && r["ok"] == true, "{r:#}");
+    assert!(r["ok_ops_after_heal"].as_u64().unwrap() > 0, "{r:#}");
     assert!(r["nemesis"]["heal_restarts"].as_u64().unwrap() > 0, "{r:#}");
 }
 

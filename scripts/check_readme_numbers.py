@@ -105,6 +105,46 @@ def sim_seeds(nodes=None, steps=None):
     return n
 
 
+def amp_ratios(directory, field, build="head"):
+    """Each of our configurations' median of `field` over RocksDB's on the
+    same workload, in a paired amp study (scripts/amp_pair_table.py),
+    smallest first."""
+    import amp_pair_table
+
+    s = amp_pair_table.summarize(ROOT / directory)
+    return sorted(
+        builds[build][field]["median"] / s[(w, "rocksdb")]["head"][field]["median"]
+        for (w, cfg), builds in s.items()
+        if cfg != "rocksdb"
+    )
+
+
+def amp_figures(directory, field, build="head", engine="lsm"):
+    """Every summary of `field` (median, min, max) in a paired amp study, for
+    our configurations or for RocksDB's."""
+    import amp_pair_table
+
+    s = amp_pair_table.summarize(ROOT / directory)
+    return [
+        builds[build][field]
+        for (w, cfg), builds in s.items()
+        if (cfg == "rocksdb") == (engine == "rocksdb")
+    ]
+
+
+def amp_apart(directory, field):
+    """In how many of our configurations the two builds' ranges of `field`
+    do not overlap."""
+    import amp_pair_table
+
+    s = amp_pair_table.summarize(ROOT / directory)
+    return sum(
+        amp_pair_table.apart(builds["base"][field], builds["head"][field])
+        for (w, cfg), builds in s.items()
+        if cfg != "rocksdb"
+    )
+
+
 def f(x, spec):
     return format(x, spec)
 
@@ -135,6 +175,9 @@ HELPERS = {
     "count": count,
     "sim_seeds": sim_seeds,
     "ticks": ticks,
+    "amp_ratios": amp_ratios,
+    "amp_figures": amp_figures,
+    "amp_apart": amp_apart,
     "median": report.median,
     "round": round,
     "float": float,

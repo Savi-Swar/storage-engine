@@ -66,8 +66,11 @@ def main():
     runs = max((len(v) for k, v in cells.items() if k[1] in workloads), default=0)
 
     out = []
+    os_name = machine.get("os", "?")
+    if not os_name.startswith("Linux"):
+        os_name = f"macOS {os_name}"
     out.append(f"Machine: {machine.get('cpu', '?')}, {machine.get('ncpu', '?')} cores, "
-               f"{int(machine.get('mem_bytes', 0) or 0) >> 30} GiB RAM, macOS {machine.get('os', '?')}, "
+               f"{int(machine.get('mem_bytes', 0) or 0) >> 30} GiB RAM, {os_name}, "
                f"{machine.get('rustc', '?')}.")
     out.append(f"{meta.get('records', '?'):,} records x {meta.get('value_size', '?')} B values, "
                f"{meta.get('ops', '?'):,} operations per workload, {meta.get('threads', '?')} client threads, "

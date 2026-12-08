@@ -1,0 +1,93 @@
+name: amp-study
+
+# Write and space amplification on YCSB workloads against RocksDB, by
+# compaction threads and file picker (the README's "Compaction study").
+# Push a branch named profile/amp-<anything>, or dispatch it. One Linux
+# runner; every configuration runs RUNS times from a fresh load, in
+# rotating order. The amplification figures are byte counts (the engine's
+# own counters and the directory size), not timings, so a shared runner is
+# good enough for them; its throughput is not a headline number.
+on:
+  push:
+    branches: ["profile/amp-**"]
+  workflow_dispatch:
+    inputs:
+      workloads:
+        description: "YCSB workloads, space-separated"
+        default: "a f"
+      runs:
+        description: "runs per configuration"
+        default: "3"
+      ops:
+        description: "operations in the run phase (empty: the harness's 1,000,000)"
+        default: ""
+
+env:
+  CARGO_TERM_COLOR: always
+  WORKLOADS: ${{ inputs.workloads || 'a f' }}
+  RUNS: ${{ inputs.runs || '3' }}
+  AMP_OPS: ${{ inputs.ops || '' }}
+  # A commit to pair every run with, on the same runner (a profile branch
+  # sets it; see scripts/amp_study.sh). Empty: this commit alone.
+  AMP_BASE: ""
+
+jobs:
+  study:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: rocksdb-bench
+      - name: build (compiles RocksDB from source)
+        env:
+          # RocksDB 8.10 leaves <cstdint> out of some headers, which GCC 13
+          # and later no longer forgive.
+          CXXFLAGS: -include cstdint
+        run: |
+          set -eu
+          sudo apt-get update -q && sudo apt-get install -y -q libclang-dev
+          mkdir -p bin
+          if [ -n "$AMP_BASE" ]; then
+            base=$(git rev-parse "$AMP_BASE")
+            echo "base $base head $(git rev-parse HEAD)" | tee amp-commits.txt
+            git worktree add -q base-src "$base"
+            (cd base-src && CARGO_TARGET_DIR=../target cargo build --release --features rocksdb-bench --bin ycsb)
+            cp target/release/ycsb bin/ycsb-base
+            # The two checkouts are one package to cargo, and the head's
+            # sources are older than the base's artifacts, so without this
+            # the next build is "fresh" and the head binary is the base's.
+            cargo clean --release -p storage-engine
+          fi
+          cargo build --release --features rocksdb-bench --bin ycsb
+          cp target/release/ycsb bin/ycsb
+          if [ -n "$AMP_BASE" ] && [ "$base" != "$(git rev-parse HEAD)" ] && cmp -s bin/ycsb bin/ycsb-base; then
+            echo "the head and base binaries are identical"; exit 1
+          fi
+      - name: runs
+        run: |
+          set -eu
+          if [ -n "$AMP_BASE" ]; then export BASE_BIN=bin/ycsb-base; fi
+          scripts/amp_study.sh bin/ycsb out "$RUNS" $WORKLOADS
+          [ ! -f amp-commits.txt ] || cp amp-commits.txt out/
+      - name: table
+        if: always()
+        run: |
+          {
+            if [ -f out/base/ycsb.jsonl ]; then
+              echo "## Base ($(cut -d' ' -f2 out/amp-commits.txt))"
+              python3 -I scripts/amp_study_table.py out/base/ycsb.jsonl
+              echo "## Head"
+            fi
+            python3 -I scripts/amp_study_table.py out/ycsb.jsonl
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: amp-study
+          path: out/
+          retention-days: 30

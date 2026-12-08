@@ -21,6 +21,12 @@ pub struct Config {
     pub check_quorum: bool,
     /// Max entries per AppendEntries message.
     pub max_entries_per_msg: usize,
+    /// Max bytes of entry data per AppendEntries message. An append
+    /// stops before the entry that would take it past this, but always
+    /// carries at least one, so an entry larger than the cap still goes
+    /// out (alone). The transport rejects a frame over 256 MiB, and 256
+    /// entries of a large value each could reach that.
+    pub max_bytes_per_msg: u64,
     /// Max in-flight append messages per follower in Replicate state.
     pub max_inflight: usize,
     /// Seed for the election-timeout randomization (mixed with `id`).
@@ -42,6 +48,7 @@ impl Config {
             pre_vote: true,
             check_quorum: true,
             max_entries_per_msg: 256,
+            max_bytes_per_msg: 1 << 20,
             max_inflight: 64,
             seed: 0x5eed,
             incarnation: 0,
@@ -79,6 +86,10 @@ struct Progress {
     /// The follower answers in order, so enough of them without an
     /// acknowledgement mean the snapshot (or its reply) was lost.
     beats_since_snapshot: usize,
+    /// The leader's heartbeat count when it last sent this follower a
+    /// probe, an append (empty ones too) or a snapshot. Only the reply to
+    /// a later heartbeat says that one was lost.
+    sent_at_beat: u64,
     recent_active: bool,
     is_learner: bool,
 }
@@ -92,6 +103,7 @@ impl Progress {
             inflight: 0,
             pending_snapshot: 0,
             beats_since_snapshot: 0,
+            sent_at_beat: 0,
             recent_active: false,
             is_learner,
         }
@@ -224,6 +236,9 @@ pub struct RawNode<S: Storage> {
     pending_reads: Vec<ReadIndexReq>,
     election_elapsed: usize,
     heartbeat_elapsed: usize,
+    /// Heartbeat broadcasts this node has sent. Each heartbeat carries the
+    /// count in `index` and the follower's reply carries it back.
+    beat_seq: u64,
     randomized_timeout: usize,
     rng: u64,
     lead_transferee: Option<NodeId>,
@@ -266,6 +281,7 @@ impl<S: Storage> RawNode<S> {
             pending_reads: Vec::new(),
             election_elapsed: 0,
             heartbeat_elapsed: 0,
+            beat_seq: 0,
             randomized_timeout: 0,
             rng: cfg.seed ^ cfg.id.wrapping_mul(0x9e37_79b9_7f4a_7c15) | 1,
             lead_transferee: None,
@@ -735,9 +751,11 @@ impl<S: Storage> RawNode<S> {
             .copied()
             .filter(|id| *id != self.id)
             .collect();
+        self.beat_seq += 1;
         for to in peers {
             let commit = self.prs[&to].matched.min(self.log.committed);
             let mut m = Message::new(MsgType::Heartbeat, self.id, to, self.term);
+            m.index = self.beat_seq;
             m.commit = commit;
             m.context = ctx.clone();
             self.send(m);
@@ -760,10 +778,13 @@ impl<S: Storage> RawNode<S> {
         }
         let prev_index = next - 1;
         let prev_term = self.log.term(prev_index);
-        let ents = self.log.entries(
-            next,
-            (next + self.cfg.max_entries_per_msg as u64).min(self.log.last_index() + 1),
-        );
+        let ents = self
+            .log
+            .entries(
+                next,
+                (next + self.cfg.max_entries_per_msg as u64).min(self.log.last_index() + 1),
+            )
+            .map(|ents| limit_bytes(ents, self.cfg.max_bytes_per_msg));
         match (prev_term, ents) {
             (Some(pt), Ok(ents)) => {
                 let mut m = Message::new(MsgType::AppendEntries, self.id, to, self.term);
@@ -773,6 +794,7 @@ impl<S: Storage> RawNode<S> {
                 m.commit = self.log.committed;
                 let n = m.entries.len();
                 let last = m.entries.last().map(|e| e.index);
+                let beat = self.beat_seq;
                 let pr = self.prs.get_mut(&to).unwrap();
                 match pr.state {
                     ProgressState::Replicate => {
@@ -782,8 +804,12 @@ impl<S: Storage> RawNode<S> {
                         if n > 0 {
                             pr.inflight += 1;
                         }
+                        pr.sent_at_beat = beat;
                     }
-                    ProgressState::Probe => pr.inflight = 1,
+                    ProgressState::Probe => {
+                        pr.inflight = 1;
+                        pr.sent_at_beat = beat;
+                    }
                     ProgressState::Snapshot => unreachable!(),
                 }
                 self.send(m);
@@ -796,7 +822,10 @@ impl<S: Storage> RawNode<S> {
                         let idx = snap.meta.index;
                         let mut m = Message::new(MsgType::InstallSnapshot, self.id, to, self.term);
                         m.snapshot = Some(snap);
-                        self.prs.get_mut(&to).unwrap().become_snapshot(idx);
+                        let beat = self.beat_seq;
+                        let pr = self.prs.get_mut(&to).unwrap();
+                        pr.become_snapshot(idx);
+                        pr.sent_at_beat = beat;
                         self.send(m);
                         true
                     }
@@ -1104,19 +1133,27 @@ impl<S: Storage> RawNode<S> {
                     return true;
                 };
                 pr.recent_active = true;
-                // A heartbeat response proves the follower is reachable: clear a
-                // probe or pipeline that is waiting on a reply that was lost.
+                // The follower answers in the order it was sent to. A reply
+                // to a heartbeat that went out after the last probe, append
+                // or snapshot, with no acknowledgement before it, means that
+                // message or its acknowledgement was lost: clear the probe
+                // or pipeline that waits on it. A reply to an earlier
+                // heartbeat means nothing of the kind. The follower may only
+                // be slow, with the append still in its queue, and sending
+                // the same entries again for every such reply fills that
+                // queue with copies. (0: a peer that does not echo.)
+                let fresh = m.index == 0 || m.index > pr.sent_at_beat;
                 match pr.state {
-                    ProgressState::Probe => pr.inflight = 0,
-                    ProgressState::Replicate if pr.inflight >= self.cfg.max_inflight => {
+                    ProgressState::Probe if fresh => pr.inflight = 0,
+                    ProgressState::Replicate if fresh && pr.inflight >= self.cfg.max_inflight => {
                         pr.inflight = 0
                     }
                     // Nothing else un-pauses a follower whose snapshot was
                     // dropped: there is no transport failure report. After
-                    // an election timeout's worth of heartbeat replies with
-                    // no acknowledgement, probe again; the probe's rejection
+                    // an election timeout's worth of such replies with no
+                    // acknowledgement, probe again; the probe's rejection
                     // leads back to a fresh snapshot.
-                    ProgressState::Snapshot => {
+                    ProgressState::Snapshot if fresh => {
                         pr.beats_since_snapshot += 1;
                         if pr.beats_since_snapshot >= self.cfg.election_tick {
                             pr.become_probe();
@@ -1125,7 +1162,9 @@ impl<S: Storage> RawNode<S> {
                     _ => {}
                 }
                 if pr.matched < self.log.last_index() {
-                    self.send_append(m.from, true);
+                    // With nothing new to send, an empty append asks the
+                    // follower where it is: only worth it after a loss.
+                    self.send_append(m.from, fresh);
                 }
                 if !m.context.is_empty() {
                     self.ack_read_index(m.from, &m.context);
@@ -1343,6 +1382,8 @@ impl<S: Storage> RawNode<S> {
             self.log.commit_to(m.commit);
         }
         let mut r = Message::new(MsgType::HeartbeatResponse, self.id, m.from, self.term);
+        // Say which heartbeat this answers (see `Progress::sent_at_beat`).
+        r.index = m.index;
         r.context = m.context;
         self.send(r);
     }
@@ -1386,6 +1427,22 @@ impl<S: Storage> RawNode<S> {
     pub fn log_entries(&self, lo: u64, hi: u64) -> Result<Vec<Entry>, StorageError> {
         self.log.entries(lo, hi)
     }
+}
+
+/// The longest prefix of `ents` whose data fits in `max_bytes`, and never
+/// fewer than one entry.
+fn limit_bytes(mut ents: Vec<Entry>, max_bytes: u64) -> Vec<Entry> {
+    let mut total = 0u64;
+    let keep = ents
+        .iter()
+        .position(|e| {
+            total += e.data.len() as u64;
+            total > max_bytes
+        })
+        .unwrap_or(ents.len())
+        .max(1);
+    ents.truncate(keep);
+    ents
 }
 
 #[cfg(test)]
@@ -2005,5 +2062,377 @@ mod tests {
         assert_eq!(dropped, 1, "the leader sent a snapshot");
         assert_eq!(nodes[&3].committed_index(), nodes[&1].committed_index());
         assert_eq!(nodes[&3].log.storage.snapshot().unwrap().data, b"state");
+    }
+
+    /// Node 3 is slow, not cut off: what is sent to it waits in `queue`
+    /// and it handles `per_round` of those, oldest first, for each tick of
+    /// the leader. What it is sent, heartbeats aside, is also copied to
+    /// `sent`.
+    fn run_with_a_slow_third_node(
+        nodes: &mut BTreeMap<NodeId, RawNode<MemStorage>>,
+        queue: &mut std::collections::VecDeque<Message>,
+        sent: &mut Vec<Message>,
+        rounds: usize,
+        per_round: usize,
+    ) {
+        let mut sink = Vec::new();
+        for _ in 0..rounds {
+            nodes.get_mut(&1).unwrap().tick();
+            let mut handled = 0;
+            loop {
+                let mut any = false;
+                for id in [1, 2, 3] {
+                    sink.clear();
+                    for m in drain(nodes.get_mut(&id).unwrap(), &mut sink) {
+                        any = true;
+                        if m.to == 3 {
+                            if m.typ != MsgType::Heartbeat {
+                                sent.push(m.clone());
+                            }
+                            queue.push_back(m);
+                        } else {
+                            nodes.get_mut(&m.to).unwrap().step(m);
+                        }
+                    }
+                }
+                while handled < per_round {
+                    let Some(m) = queue.pop_front() else { break };
+                    nodes.get_mut(&3).unwrap().step(m);
+                    handled += 1;
+                    any = true;
+                }
+                if !any {
+                    break;
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn late_heartbeat_replies_do_not_make_the_leader_send_the_log_again() {
+        let mut nodes: BTreeMap<NodeId, RawNode<MemStorage>> =
+            (1..=3).map(|i| (i, node(i, &[1, 2, 3]))).collect();
+        let mut applied: BTreeMap<NodeId, Vec<Entry>> = BTreeMap::new();
+        nodes.get_mut(&1).unwrap().campaign();
+        settle(&mut nodes, &mut applied);
+        // Node 3 misses 40 entries.
+        let n3 = nodes.remove(&3).unwrap();
+        for i in 0..40u8 {
+            assert!(nodes.get_mut(&1).unwrap().propose(vec![i]));
+            settle(&mut nodes, &mut applied);
+        }
+        nodes.insert(3, n3);
+        // It comes back with 50 heartbeats waiting, then handles one
+        // message for each heartbeat the leader sends: it never gets ahead
+        // of its queue, so every heartbeat it answers is older than the
+        // append the leader has waiting for it further back.
+        let mut queue: std::collections::VecDeque<Message> = Default::default();
+        let mut sent = Vec::new();
+        run_with_a_slow_third_node(&mut nodes, &mut queue, &mut sent, 50, 0);
+        run_with_a_slow_third_node(&mut nodes, &mut queue, &mut sent, 400, 1);
+        let mut times_sent: BTreeMap<u64, usize> = BTreeMap::new();
+        for e in sent.iter().flat_map(|m| &m.entries) {
+            *times_sent.entry(e.index).or_default() += 1;
+        }
+        assert_eq!(times_sent.len(), 40, "all 40 entries were sent to it");
+        let worst = times_sent.values().copied().max().unwrap();
+        assert_eq!(
+            worst,
+            1,
+            "an entry went to the slow follower {worst} times ({} messages in all)",
+            sent.len()
+        );
+        // Slow is not stuck: it has everything once it gets through its queue.
+        for m in queue {
+            nodes.get_mut(&3).unwrap().step(m);
+        }
+        settle(&mut nodes, &mut applied);
+        assert_eq!(nodes[&3].committed_index(), nodes[&1].committed_index());
+        assert_eq!(nodes[&3].log.last_index(), nodes[&1].log.last_index());
+    }
+
+    #[test]
+    fn a_slow_follower_is_sent_one_window_of_appends_and_no_more() {
+        let mut nodes: BTreeMap<NodeId, RawNode<MemStorage>> =
+            (1..=3).map(|i| (i, node(i, &[1, 2, 3]))).collect();
+        let mut applied: BTreeMap<NodeId, Vec<Entry>> = BTreeMap::new();
+        nodes.get_mut(&1).unwrap().campaign();
+        settle(&mut nodes, &mut applied);
+        // Node 3 is caught up and falls 200 heartbeats behind. All it
+        // answers below are those heartbeats, each older than every append.
+        let mut queue: std::collections::VecDeque<Message> = Default::default();
+        let mut sent = Vec::new();
+        run_with_a_slow_third_node(&mut nodes, &mut queue, &mut sent, 200, 0);
+        assert!(sent.is_empty(), "{sent:?}");
+
+        // Five appends in flight, far from a full window: a late reply is
+        // no reason to ask the follower where it is.
+        for i in 0..5u8 {
+            assert!(nodes.get_mut(&1).unwrap().propose(vec![i]));
+        }
+        run_with_a_slow_third_node(&mut nodes, &mut queue, &mut sent, 30, 1);
+        assert_eq!(sent.len(), 5, "{sent:?}");
+        assert!(sent.iter().all(|m| m.entries.len() == 1), "{sent:?}");
+
+        // 300 more proposals while it answers 60 more of the old
+        // heartbeats: the window fills and stays shut.
+        for i in 0..60u8 {
+            for j in 0..5u8 {
+                assert!(nodes.get_mut(&1).unwrap().propose(vec![i, j]));
+            }
+            run_with_a_slow_third_node(&mut nodes, &mut queue, &mut sent, 1, 1);
+        }
+        let window = Config::new(1).max_inflight;
+        assert!(sent.iter().all(|m| m.typ == MsgType::AppendEntries));
+        assert_eq!(sent.len(), window, "appends sent to the slow follower");
+        let entries: usize = sent.iter().map(|m| m.entries.len()).sum();
+        assert_eq!(entries, window, "one entry each, none twice");
+
+        // It gets the rest once it gets through its queue.
+        for m in queue {
+            nodes.get_mut(&3).unwrap().step(m);
+        }
+        settle(&mut nodes, &mut applied);
+        assert_eq!(nodes[&3].committed_index(), nodes[&1].committed_index());
+        assert_eq!(nodes[&3].log.last_index(), nodes[&1].log.last_index());
+    }
+
+    #[test]
+    fn late_heartbeat_replies_do_not_count_against_a_snapshot_in_flight() {
+        let mut nodes: BTreeMap<NodeId, RawNode<MemStorage>> =
+            (1..=3).map(|i| (i, node(i, &[1, 2, 3]))).collect();
+        let mut applied: BTreeMap<NodeId, Vec<Entry>> = BTreeMap::new();
+        nodes.get_mut(&1).unwrap().campaign();
+        settle(&mut nodes, &mut applied);
+        // Node 3 misses 20 entries, which the leader then compacts away.
+        let n3 = nodes.remove(&3).unwrap();
+        for i in 0..20u8 {
+            assert!(nodes.get_mut(&1).unwrap().propose(vec![i]));
+        }
+        settle(&mut nodes, &mut applied);
+        let (idx, conf) = {
+            let l = &nodes[&1];
+            (l.applied_index(), l.conf_state())
+        };
+        nodes[&1]
+            .log
+            .storage
+            .create_snapshot(idx, conf, b"state".to_vec())
+            .unwrap();
+        nodes[&1].log.storage.compact(idx).unwrap();
+        nodes.insert(3, n3);
+        // It comes back 100 heartbeats behind and handles one message a
+        // round. When the leader finds out that it needs the snapshot, the
+        // snapshot joins the queue behind 100 heartbeats sent before it.
+        let mut queue: std::collections::VecDeque<Message> = Default::default();
+        let mut sent = Vec::new();
+        run_with_a_slow_third_node(&mut nodes, &mut queue, &mut sent, 100, 0);
+        let mut rounds = 0;
+        while !sent.iter().any(|m| m.typ == MsgType::InstallSnapshot) {
+            run_with_a_slow_third_node(&mut nodes, &mut queue, &mut sent, 1, 1);
+            rounds += 1;
+            assert!(rounds < 400, "the leader never sent a snapshot: {sent:?}");
+        }
+        let before = sent.len();
+        // More entries for the leader to send once the snapshot is in.
+        for i in 0..5u8 {
+            assert!(nodes.get_mut(&1).unwrap().propose(vec![i]));
+        }
+        // 40 more of the heartbeats queued ahead of the snapshot, twice
+        // the replies that used to make the leader give up on it.
+        assert!(queue.iter().take(40).all(|m| m.typ == MsgType::Heartbeat));
+        run_with_a_slow_third_node(&mut nodes, &mut queue, &mut sent, 40, 1);
+        assert_eq!(
+            sent.len(),
+            before,
+            "sent while the snapshot was on its way: {:?}",
+            &sent[before..]
+        );
+        for m in queue {
+            nodes.get_mut(&3).unwrap().step(m);
+        }
+        settle(&mut nodes, &mut applied);
+        assert_eq!(nodes[&3].committed_index(), nodes[&1].committed_index());
+        assert_eq!(nodes[&3].log.storage.snapshot().unwrap().data, b"state");
+    }
+
+    /// Every append to node 3 is lost for four rounds while heartbeats get
+    /// through; then it must catch up. With `echo` off, node 3's replies
+    /// carry no heartbeat count, as a peer built before the count would.
+    fn a_lost_append_is_sent_again(echo: bool) {
+        let mut nodes: BTreeMap<NodeId, RawNode<MemStorage>> =
+            (1..=3).map(|i| (i, node(i, &[1, 2, 3]))).collect();
+        let mut applied: BTreeMap<NodeId, Vec<Entry>> = BTreeMap::new();
+        nodes.get_mut(&1).unwrap().campaign();
+        settle(&mut nodes, &mut applied);
+        assert!(nodes.get_mut(&1).unwrap().propose(b"lost".to_vec()));
+        let mut dropped = 0;
+        let mut sink = Vec::new();
+        for round in 0..12 {
+            nodes.get_mut(&1).unwrap().tick();
+            loop {
+                let mut any = false;
+                for id in [1, 2, 3] {
+                    sink.clear();
+                    for mut m in drain(nodes.get_mut(&id).unwrap(), &mut sink) {
+                        any = true;
+                        if m.to == 3 && m.typ == MsgType::AppendEntries && round < 4 {
+                            dropped += 1;
+                            continue;
+                        }
+                        if m.typ == MsgType::HeartbeatResponse {
+                            assert!(m.index > 0, "a reply names its heartbeat");
+                            if !echo {
+                                m.index = 0;
+                            }
+                        }
+                        nodes.get_mut(&m.to).unwrap().step(m);
+                    }
+                }
+                if !any {
+                    break;
+                }
+            }
+        }
+        assert!(dropped >= 1, "an append to node 3 was lost");
+        assert_eq!(nodes[&3].committed_index(), nodes[&1].committed_index());
+        assert_eq!(nodes[&3].log.last_index(), nodes[&1].log.last_index());
+    }
+
+    #[test]
+    fn a_lost_append_is_sent_again_after_a_later_heartbeat() {
+        a_lost_append_is_sent_again(true);
+    }
+
+    #[test]
+    fn a_reply_without_a_heartbeat_count_still_gets_a_lost_append_sent_again() {
+        a_lost_append_is_sent_again(false);
+    }
+
+    #[test]
+    fn limit_bytes_keeps_the_longest_prefix_that_fits_and_at_least_one() {
+        let ents = |sizes: &[usize]| -> Vec<Entry> {
+            sizes
+                .iter()
+                .enumerate()
+                .map(|(i, &n)| Entry {
+                    index: i as u64 + 1,
+                    data: vec![0; n],
+                    ..Default::default()
+                })
+                .collect()
+        };
+        let lens = |v: Vec<Entry>| v.iter().map(|e| e.data.len()).collect::<Vec<_>>();
+        assert_eq!(lens(limit_bytes(ents(&[400, 400, 400]), 1000)), [400, 400]);
+        // Exactly the cap fits.
+        assert_eq!(lens(limit_bytes(ents(&[500, 500, 1]), 1000)), [500, 500]);
+        // One entry over the cap still goes, alone.
+        assert_eq!(lens(limit_bytes(ents(&[3000, 1]), 1000)), [3000]);
+        assert_eq!(lens(limit_bytes(ents(&[10, 10, 10]), 1000)), [10, 10, 10]);
+        assert!(limit_bytes(Vec::new(), 1000).is_empty());
+    }
+
+    /// Node 3 misses `sizes.len()` entries of those sizes, then comes back;
+    /// returns the appends the leader sent it while it caught up. Every
+    /// node's `max_bytes_per_msg` is `cap`.
+    fn catch_up_after_missing(sizes: &[usize], cap: u64) -> Vec<Message> {
+        let mut nodes: BTreeMap<NodeId, RawNode<MemStorage>> = (1..=3)
+            .map(|i| {
+                let mut n = node(i, &[1, 2, 3]);
+                n.cfg.max_bytes_per_msg = cap;
+                (i, n)
+            })
+            .collect();
+        let mut applied: BTreeMap<NodeId, Vec<Entry>> = BTreeMap::new();
+        nodes.get_mut(&1).unwrap().campaign();
+        settle(&mut nodes, &mut applied);
+        let n3 = nodes.remove(&3).unwrap();
+        for (i, &n) in sizes.iter().enumerate() {
+            assert!(nodes.get_mut(&1).unwrap().propose(vec![i as u8; n]));
+            settle(&mut nodes, &mut applied);
+        }
+        nodes.insert(3, n3);
+        let mut sent = Vec::new();
+        let mut sink = Vec::new();
+        for _ in 0..50 {
+            nodes.get_mut(&1).unwrap().tick();
+            loop {
+                let mut any = false;
+                for id in [1, 2, 3] {
+                    sink.clear();
+                    for m in drain(nodes.get_mut(&id).unwrap(), &mut sink) {
+                        any = true;
+                        if m.to == 3 && m.typ == MsgType::AppendEntries {
+                            sent.push(m.clone());
+                        }
+                        nodes.get_mut(&m.to).unwrap().step(m);
+                    }
+                }
+                if !any {
+                    break;
+                }
+            }
+        }
+        assert_eq!(nodes[&3].log.last_index(), nodes[&1].log.last_index());
+        assert_eq!(nodes[&3].committed_index(), nodes[&1].committed_index());
+        let leader = nodes[&1].log.entries(1, nodes[&1].log.last_index() + 1);
+        let follower = nodes[&3].log.entries(1, nodes[&3].log.last_index() + 1);
+        assert_eq!(leader.unwrap(), follower.unwrap(), "same log");
+        sent
+    }
+
+    #[test]
+    fn a_lagging_follower_is_sent_large_entries_a_few_at_a_time() {
+        let cap = Config::new(1).max_bytes_per_msg as usize;
+        // 12 entries of 300 KiB: 3 fit in 1 MiB.
+        let sent = catch_up_after_missing(&[300 << 10; 12], cap as u64);
+        let big: Vec<&Message> = sent
+            .iter()
+            .filter(|m| m.entries.iter().any(|e| e.data.len() == 300 << 10))
+            .collect();
+        assert!(!big.is_empty());
+        for m in &big {
+            let bytes: usize = m.entries.iter().map(|e| e.data.len()).sum();
+            assert!(bytes <= cap, "an append carried {bytes} bytes");
+        }
+        assert!(
+            big.iter().any(|m| m.entries.len() == 3),
+            "appends of {:?} entries",
+            big.iter().map(|m| m.entries.len()).collect::<Vec<_>>()
+        );
+    }
+
+    #[test]
+    fn an_entry_larger_than_the_cap_is_sent_alone() {
+        let cap = Config::new(1).max_bytes_per_msg as usize;
+        let sent = catch_up_after_missing(&[100, cap * 3, 100, 100], cap as u64);
+        let m = sent
+            .iter()
+            .find(|m| m.entries.iter().any(|e| e.data.len() == cap * 3))
+            .expect("the large entry was sent");
+        assert_eq!(
+            m.entries.len(),
+            1,
+            "{:?}",
+            m.entries.iter().map(|e| e.data.len()).collect::<Vec<_>>()
+        );
+    }
+
+    #[test]
+    fn the_cap_is_read_from_the_config() {
+        // 64 KiB: 12 entries of 20 KiB go 3 to an append, where the default
+        // 1 MiB would send them all at once.
+        let cap = 64 << 10;
+        let sent = catch_up_after_missing(&[20 << 10; 12], cap);
+        let big: Vec<usize> = sent
+            .iter()
+            .filter(|m| m.entries.iter().any(|e| e.data.len() == 20 << 10))
+            .map(|m| m.entries.iter().map(|e| e.data.len()).sum())
+            .collect();
+        assert!(big.len() >= 4, "appends of {big:?} bytes");
+        assert!(
+            big.iter().all(|&b| b <= cap as usize),
+            "appends of {big:?} bytes"
+        );
     }
 }
