@@ -547,6 +547,35 @@ fn outer_and_hash_joins() {
     // The same LEFT JOIN through a secondary index gives the same rows.
     s.execute("CREATE INDEX emp_dept ON emp (dept)").unwrap();
     assert_eq!(q(&mut s, by_dept), want);
+    // A probe value is coerced to the inner column's type to find its
+    // bucket, and then compared as it is: TEXT never equals BYTES, so the
+    // bucket 'ab' finds must not match. The same join through an index
+    // (index nested loop) agrees.
+    s.execute(
+        "CREATE TABLE raw (id INT PRIMARY KEY, b BYTES);
+         CREATE TABLE txt (id INT PRIMARY KEY, t TEXT);
+         INSERT INTO raw VALUES (1, 'ab'), (2, 'cd');
+         INSERT INTO txt VALUES (1, 'ab'), (2, 'zz');",
+    )
+    .unwrap();
+    let mixed = "SELECT t.id, r.id FROM txt t LEFT JOIN raw r ON r.b = t.t ORDER BY 1";
+    assert_eq!(q(&mut s, mixed), ["1|NULL", "2|NULL"]);
+    s.execute("CREATE INDEX raw_b ON raw (b)").unwrap();
+    assert_eq!(q(&mut s, mixed), ["1|NULL", "2|NULL"]);
+    // -0.0 equals 0.0: a hash join on FLOAT keys finds one from the other,
+    // and so does the same join through an index.
+    s.execute(
+        "CREATE TABLE fa (id INT PRIMARY KEY, x FLOAT);
+         CREATE TABLE fb (id INT PRIMARY KEY, y FLOAT);
+         INSERT INTO fa VALUES (1, 0.0), (2, 1.5), (3, -0.0);
+         INSERT INTO fb VALUES (1, -0.0), (2, 1.5);",
+    )
+    .unwrap();
+    let zeros = "SELECT a.id, b.id FROM fa a LEFT JOIN fb b ON b.y = a.x ORDER BY 1";
+    assert_eq!(q(&mut s, zeros), ["1|1", "2|2", "3|1"]);
+    s.execute("CREATE INDEX fb_y ON fb (y)").unwrap();
+    assert_eq!(q(&mut s, zeros), ["1|1", "2|2", "3|1"]);
+    assert_eq!(q(&mut s, "SELECT id FROM fb WHERE y = 0.0"), ["1"]);
     // No equality in ON: the inner table is read once, each row checked.
     assert_eq!(
         q(

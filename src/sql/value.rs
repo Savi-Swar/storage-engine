@@ -184,7 +184,7 @@ const K_VALUE: u8 = 0x01;
 /// Append `v` in an encoding whose byte order equals the value order within
 /// a type (NULL sorts first). INT/TIMESTAMP: sign-flipped big-endian.
 /// FLOAT: IEEE bits, all bits flipped for negatives, sign bit flipped for
-/// positives. TEXT/BYTES: `0x00` escaped as `0x00 0xff`, terminated by
+/// positives; -0.0 is encoded as 0.0. TEXT/BYTES: `0x00` escaped as `0x00 0xff`, terminated by
 /// `0x00 0x00` so a prefix sorts before its extensions. BOOL: one byte.
 pub fn encode_key(buf: &mut Vec<u8>, v: &Value) {
     match v {
@@ -195,7 +195,9 @@ pub fn encode_key(buf: &mut Vec<u8>, v: &Value) {
         }
         Value::Float(f) => {
             buf.push(K_VALUE);
-            let bits = f.to_bits();
+            // -0.0 equals 0.0, so they are one key: a lookup, a uniqueness
+            // check or a hash join on either must find the other.
+            let bits = if *f == 0.0 { 0 } else { f.to_bits() };
             let enc = if bits >> 63 == 1 {
                 !bits
             } else {
@@ -412,6 +414,9 @@ mod tests {
                 "{w:?}"
             );
         }
+        // Equal values are one key.
+        assert_eq!(enc(&Value::Float(-0.0)), enc(&Value::Float(0.0)));
+        assert!(enc(&Value::Float(-1e-300)) < enc(&Value::Float(-0.0)));
         let texts = ["", "a", "a\u{0}", "a\u{0}b", "aa", "ab", "b"];
         for w in texts.windows(2) {
             assert!(
