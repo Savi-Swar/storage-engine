@@ -68,7 +68,9 @@ jobs:
           exit $rc
       - name: table
         if: always()
-        run: python3 -I scripts/tpcc_profile_table.py out/*/[0-9]*.json
+        run: |
+          python3 -I scripts/tpcc_profile_table.py out/*/[0-9]*.json
+          python3 -I scripts/tpcc_phase_table.py out/*/[0-9]*.json | tee -a "$GITHUB_STEP_SUMMARY"
       - if: always()
         uses: actions/upload-artifact@v4
         with:

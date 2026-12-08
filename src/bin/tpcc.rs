@@ -26,7 +26,7 @@ use lsm::replicated::{
 };
 use rand::rngs::StdRng;
 use rand::{Rng, SeedableRng};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fs;
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
@@ -68,6 +68,10 @@ struct Args {
     /// per thread), so the servers get the CPU first.
     #[arg(long, default_value_t = 0)]
     terminal_nice: u32,
+    /// Read every row with its own request, as before batched reads (for
+    /// comparing the two in one build).
+    #[arg(long)]
+    single_reads: bool,
     #[arg(long)]
     dir: Option<PathBuf>,
     #[arg(long, default_value = "results/tpcc")]
@@ -358,11 +362,35 @@ impl From<ClientError> for Fail {
 struct Ctx<'a> {
     c: &'a mut ShardedClient,
     t: Transaction,
+    /// Rows `fetch` read ahead, at the transaction's snapshot.
+    seen: HashMap<Vec<u8>, Option<Vec<u8>>>,
+    /// False under `--single-reads`: `fetch` does nothing and every `get`
+    /// is its own request.
+    batch: bool,
 }
 
 impl Ctx<'_> {
+    /// Read `keys` ahead in one request per shard. The reads that follow
+    /// find them here; a snapshot read gives the same answer whenever it
+    /// is made, so this changes the number of round trips and nothing else.
+    fn fetch(&mut self, keys: Vec<Vec<u8>>) -> Result<(), Fail> {
+        if !self.batch {
+            return Ok(());
+        }
+        let vals = self.c.txn_get_many(&self.t, &keys)?;
+        self.seen.extend(keys.into_iter().zip(vals));
+        Ok(())
+    }
+
     fn get(&mut self, k: &[u8]) -> Result<Option<Vec<i64>>, Fail> {
-        Ok(self.c.txn_get(&self.t, k)?.map(|v| dec(&v)))
+        // The transaction's own write wins over what was read ahead (a
+        // New-Order can name one item twice and update its stock twice).
+        let v = match (self.t.written(k), self.seen.get(k)) {
+            (Some(own), _) => own.clone(),
+            (None, Some(seen)) => seen.clone(),
+            (None, None) => self.c.txn_get(&self.t, k)?,
+        };
+        Ok(v.map(|v| dec(&v)))
     }
 
     fn need(&mut self, k: &[u8]) -> Result<Vec<i64>, Fail> {
@@ -528,12 +556,27 @@ fn attempt(
     input: &Input,
     term: usize,
     seq: u64,
+    batch: bool,
 ) -> Result<Option<(Vec<u8>, u64)>, Fail> {
     let t = cl.begin()?;
-    let mut x = Ctx { c: cl, t };
+    let mut x = Ctx {
+        c: cl,
+        t,
+        seen: HashMap::new(),
+        batch,
+    };
     match input {
         Input::NewOrder { w, d, c, lines } => {
             let (w, d, c) = (*w, *d, *c);
+            // Every row a New-Order reads is named by its input.
+            let mut keys = vec![k_ware(w), k_dist(w, d), k_cust(w, d, c)];
+            for &(i, sw, _) in lines {
+                keys.push(k_item(i));
+                keys.push(k_stock(sw, i));
+            }
+            keys.sort();
+            keys.dedup();
+            x.fetch(keys)?;
             let _wh = x.need(&k_ware(w))?;
             let mut dist = x.need(&k_dist(w, d))?;
             let o = dist[0];
@@ -578,6 +621,7 @@ fn attempt(
             c,
             amount,
         } => {
+            x.fetch(vec![k_ware(*w), k_dist(*w, *d), k_cust(*cw, *cd, *c)])?;
             let mut wh = x.need(&k_ware(*w))?;
             wh[0] += amount;
             x.put(&k_ware(*w), &wh);
@@ -595,9 +639,11 @@ fn attempt(
             );
         }
         Input::OrderStatus { w, d, c } => {
+            x.fetch(vec![k_cust(*w, *d, *c), k_last(*w, *d, *c)])?;
             let _cust = x.need(&k_cust(*w, *d, *c))?;
             if let Some(last) = x.get(&k_last(*w, *d, *c))? {
                 let ord = x.need(&k_order(*w, *d, last[0]))?;
+                x.fetch((1..=ord[1]).map(|n| k_line(*w, *d, last[0], n)).collect())?;
                 for n in 1..=ord[1] {
                     x.need(&k_line(*w, *d, last[0], n))?;
                 }
@@ -607,12 +653,16 @@ fn attempt(
             let (w, d) = (*w, *d);
             let mut q = x.need(&k_deliv(w, d))?;
             let o = q[0];
+            x.fetch(vec![k_new(w, d, o), k_order(w, d, o)])?;
             // Is there an undelivered order?
             if x.get(&k_new(w, d, o))?.is_some() {
                 x.t.delete(&k_new(w, d, o));
                 let mut ord = x.need(&k_order(w, d, o))?;
                 ord[2] = *carrier;
                 x.put(&k_order(w, d, o), &ord);
+                let mut keys: Vec<Vec<u8>> = (1..=ord[1]).map(|n| k_line(w, d, o, n)).collect();
+                keys.push(k_cust(w, d, ord[0] as u32));
+                x.fetch(keys)?;
                 let mut total = 0;
                 for n in 1..=ord[1] {
                     let mut l = x.need(&k_line(w, d, o, n))?;
@@ -633,15 +683,25 @@ fn attempt(
             let dist = x.need(&k_dist(*w, *d))?;
             let next = dist[0];
             let mut items = BTreeSet::new();
-            for o in (next - 20).max(1)..next {
+            let orders = (next - 20).max(1)..next;
+            x.fetch(orders.clone().map(|o| k_order(*w, *d, o)).collect())?;
+            let mut lines = Vec::new();
+            for o in orders.clone() {
                 // An order whose New-Order is still committing may not be
                 // visible yet at this snapshot.
+                if let Some(ord) = x.get(&k_order(*w, *d, o))? {
+                    lines.extend((1..=ord[1]).map(|n| k_line(*w, *d, o, n)));
+                }
+            }
+            x.fetch(lines)?;
+            for o in orders {
                 if let Some(ord) = x.get(&k_order(*w, *d, o))? {
                     for n in 1..=ord[1] {
                         items.insert(x.need(&k_line(*w, *d, o, n))?[0] as u32);
                     }
                 }
             }
+            x.fetch(items.iter().map(|&i| k_stock(*w, i)).collect())?;
             let mut low = 0;
             for i in items {
                 if x.need(&k_stock(*w, i))?[0] < *threshold {
@@ -651,7 +711,7 @@ fn attempt(
             let _ = low;
         }
     }
-    let Ctx { c, t } = x;
+    let Ctx { c, t, .. } = x;
     let start_ts = t.start_ts;
     let Some(primary) = t.primary().map(|p| p.to_vec()) else {
         return Ok(None);
@@ -797,6 +857,7 @@ impl Phases {
             "per_commit": {
                 "tso_calls": t.tso_calls as f64 / n,
                 "reads": t.reads as f64 / n,
+                "read_rounds": t.read_rounds as f64 / n,
                 "lock_waits": t.lock_waits as f64 / n,
                 "prewrite_groups": t.prewrite_groups as f64 / n,
             },
@@ -817,6 +878,7 @@ fn terminal(
     stop: Arc<AtomicBool>,
     window: Arc<Mutex<Option<(Instant, Instant)>>>,
     nice: u32,
+    batch: bool,
 ) -> TermStats {
     if nice > 0 {
         renice_self(nice);
@@ -836,7 +898,7 @@ fn terminal(
             seq += 1;
             tries += 1;
             let (before, a0) = (cl.stats, Instant::now());
-            let result = attempt(&mut cl, &input, term, seq);
+            let result = attempt(&mut cl, &input, term, seq, batch);
             let ph = st.phases.entry(kind).or_default();
             ph.attempts += 1;
             ph.wall += a0.elapsed();
@@ -1061,8 +1123,8 @@ fn main() {
     let handles: Vec<_> = (0..args.terminals)
         .map(|term| {
             let (map, wl, stop, window) = (map.clone(), wl.clone(), stop.clone(), window.clone());
-            let (seed, nice) = (args.seed, args.terminal_nice);
-            thread::spawn(move || terminal(term, map, wl, seed, stop, window, nice))
+            let (seed, nice, batch) = (args.seed, args.terminal_nice, !args.single_reads);
+            thread::spawn(move || terminal(term, map, wl, seed, stop, window, nice, batch))
         })
         .collect();
     thread::sleep(Duration::from_secs(args.warmup));
@@ -1145,6 +1207,7 @@ fn main() {
         "warehouses": args.warehouses,
         "terminals": args.terminals,
         "terminal_nice": args.terminal_nice,
+        "batched_reads": !args.single_reads,
         "customers_per_district": args.customers,
         "items": args.items,
         "fsync": !args.no_sync,
