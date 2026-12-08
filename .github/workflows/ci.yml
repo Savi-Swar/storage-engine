@@ -9,11 +9,13 @@ on:
   pull_request:
 
 # A wave of pushes (a chain of PRs merged forward) cancels the runs of the
-# heads it replaced instead of queueing behind them. Main's runs are never
-# cancelled, and a PR's run and its branch's push run do not cancel each
-# other.
+# heads it replaced instead of queueing behind them. A PR's run and its
+# branch's push run do not cancel each other. Each commit pushed to main
+# gets a group of its own: a group holds one pending run and a newer one
+# cancels it, so a shared main group would drop the middle commit's run
+# when merges land close together.
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  group: ci-${{ github.workflow }}-${{ github.event_name }}-${{ github.ref == 'refs/heads/main' && github.sha || github.ref }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 env:
