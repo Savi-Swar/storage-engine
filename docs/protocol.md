@@ -95,6 +95,28 @@ avoid that pair; for example, write integers as fixed-width hex.
 
 Bodies 8 (Status) and 10 (Txn) answer admin and transaction requests.
 
+## Edges
+
+What the server and the reference client do at the edges, so two clients do not each guess:
+
+- **Frame length.** `len` counts the tag and the payload, and it is `len` that must be from 1 to
+  256 MiB (268,435,456). On a `len` of 0, or over that, the server closes the connection
+  without a reply. A client should refuse to send such a frame instead of retrying it: no replica will
+  take it.
+- **A request the server cannot decode** (unknown kind, truncated fields, a count with too few
+  items behind it) closes the connection without a reply.
+- **Varints.** A decoder reads at most 10 bytes. Encoders write the shortest form; the server
+  also accepts longer encodings of the same number (`80 00` for 0), and a client should too.
+- **Trailing bytes.** After a request's fields, any bytes left are read as the session
+  trailer, on a read too. Bytes after the trailer make the request undecodable.
+- **Hints.** A `NotLeader` hint is the address a node believes leads, and it can be stale. The
+  reference client follows a hint after a 5 ms pause, including to an address that was not in
+  its replica list (it adds it), and stops at its deadline: two nodes that each name the other
+  cannot hold it longer than that. A client should pause between hints, or back off once it
+  has followed more hints in a row than it knows replicas.
+- **Text.** A hint and an `Error` message are UTF-8. The reference client refuses a response
+  in which either is not.
+
 ## A minimal client
 
 For one shard, which is what a fresh cluster serves:
