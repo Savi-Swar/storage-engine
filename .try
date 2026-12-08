@@ -1,0 +1,9 @@
+# Split shard compaction comes to rest with reserved keys.
+--test split_reserved_keys
+--test trivial_move
+--lib compaction::
+--lib version::
+--test db_basic
+--test compaction_parallel
+--lib replicated::
+--test sharding
