@@ -323,11 +323,13 @@ fn main() {
                         continue;
                     };
                     eprintln!(
-                        "node {id} shard {shard}: term {} leader {:?} applied {} leader={}",
+                        "node {id} shard {shard}: term {} leader {:?} applied {} leader={} snapshots taken {} installed {}",
                         s.term.load(std::sync::atomic::Ordering::Relaxed),
                         s.leader(),
                         s.applied.load(std::sync::atomic::Ordering::Relaxed),
-                        s.is_leader()
+                        s.is_leader(),
+                        s.snapshots_taken.load(std::sync::atomic::Ordering::Relaxed),
+                        s.snapshots_installed.load(std::sync::atomic::Ordering::Relaxed)
                     );
                 }
             }
