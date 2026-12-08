@@ -18,7 +18,10 @@ its answers through normal operation and faults:
 usage: python3 scripts/rkv_conformance.py --driver "<command>" [--rkv target/release/rkv]
        [--port 26100] [--only basic,scan,...] [--json out.json]
 The driver command gets `--addrs a,b,c --timeout-ms N` appended. Exit 0 iff
-every case passes. The golden frames (docs/protocol-vectors.json) are the
+every case passes. With --json, each failed case carries a `code` that does
+not change with the wording: "retry-applied-twice" (the retry case caught a
+client without a session), "inconclusive" (rerun), "driver-error" (the
+driver crashed or said something unreadable), or "failed". The golden frames (docs/protocol-vectors.json) are the
 other half of the kit: a client's own unit tests encode and decode each one.
 """
 
@@ -200,12 +203,18 @@ class Cluster:
 
 
 class Fail(Exception):
-    pass
+    """A failed case. `code` is a stable name for the reason, for a caller
+    that checks why a case failed (a negative control); the message is for
+    people and may be reworded."""
+
+    def __init__(self, what, code="failed"):
+        super().__init__(what)
+        self.code = code
 
 
-def expect(cond, what):
+def expect(cond, what, code="failed"):
     if not cond:
-        raise Fail(what)
+        raise Fail(what, code)
 
 
 def ok(r, what):
@@ -440,12 +449,13 @@ def case_retry(cl, cmd):
         px.release.set()  # now the driver's retry goes through
         r = d.recv()
         if px.passed_not_leader:
-            raise Fail("inconclusive: leadership moved during the case (rerun)")
+            raise Fail("inconclusive: leadership moved during the case (rerun)", "inconclusive")
         ok(r, "the retried put succeeds")
         got = cl.rkv_get("x/k")
         expect(
             got == "new",
             f"x/k is {got!r}: the retry was applied again, so the client does not keep its session number across retries",
+            "retry-applied-twice",
         )
     finally:
         d.close()
@@ -495,9 +505,14 @@ def main():
                     CASES[n](cl, a.driver)
                     res = {"case": n, "ok": True}
                 except Fail as e:
-                    res = {"case": n, "ok": False, "why": str(e)}
+                    res = {"case": n, "ok": False, "code": e.code, "why": str(e)}
                 except Exception as e:  # a driver that crashed fails its case
-                    res = {"case": n, "ok": False, "why": f"{type(e).__name__}: {e}"}
+                    res = {
+                        "case": n,
+                        "ok": False,
+                        "code": "driver-error",
+                        "why": f"{type(e).__name__}: {e}",
+                    }
                 res["secs"] = round(time.time() - t, 2)
                 results.append(res)
                 print(

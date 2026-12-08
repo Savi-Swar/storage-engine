@@ -13,5 +13,5 @@ if RKV_DRIVER_BREAK=no-session python3 -I "$here/rkv_conformance.py" --driver "$
   exit 1
 fi
 # Caught for the right reason, not an inconclusive run.
-grep -q "applied again" "$out" || { echo "FAIL: negative control failed for another reason:"; cat "$out"; exit 1; }
+grep -q '"code": "retry-applied-twice"' "$out" || { echo "FAIL: negative control failed for another reason:"; cat "$out"; exit 1; }
 echo "conformance kit: reference passes, negative control caught"

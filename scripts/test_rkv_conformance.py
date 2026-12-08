@@ -254,5 +254,15 @@ class ProxyTest(unittest.TestCase):
         px.ls.close()
 
 
+
+class ReasonCodes(unittest.TestCase):
+    def test_a_failure_has_a_code_that_does_not_depend_on_its_wording(self):
+        self.assertEqual(kit.Fail("anything").code, "failed")
+        with self.assertRaises(kit.Fail) as e:
+            kit.expect(False, "the retry was applied again", "retry-applied-twice")
+        self.assertEqual(e.exception.code, "retry-applied-twice")
+        self.assertEqual(str(e.exception), "the retry was applied again")
+        kit.expect(True, "not raised", "retry-applied-twice")
+
 if __name__ == "__main__":
     unittest.main()

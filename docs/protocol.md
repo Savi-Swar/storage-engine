@@ -156,7 +156,10 @@ A client passes the kit when it passes both halves:
 | retry       | a proxy drops the reply to a committed put; while the client retries, another client overwrites the key. The newer value must survive, which it does only if the retry keeps its session number |
 
 CI runs the kit against the reference driver, and runs its negative control: the reference driver
-with `RKV_DRIVER_BREAK=no-session` (puts without the session trailer) must fail `retry`.
+with `RKV_DRIVER_BREAK=no-session` (puts without the session trailer) must fail `retry`. A
+project's own negative control should check the reason by its code, not its wording: with
+`--json out.json`, a failed case has `"code": "retry-applied-twice"` when the kit caught the
+missing session, and `"inconclusive"` when leadership moved mid-case and the run says nothing.
 
 ## A cluster in another project's CI
 
