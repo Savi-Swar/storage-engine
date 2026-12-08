@@ -4,6 +4,8 @@ on:
   push:
     # Work in progress pushed for try.yml, which reports instead of failing.
     branches-ignore: ["profile/try-**"]
+    # A push filter that names only branches would leave tag pushes out.
+    tags: ["**"]
   pull_request:
 
 env:

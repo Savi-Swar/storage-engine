@@ -10,9 +10,19 @@ name: try
 # branch lists what to run, one check per line: a `cargo test --release`
 # argument list, or, after a leading `!`, a shell command. Without the
 # file the whole suite runs.
+#
+# Not run here, and run by CI: the README number check, the rt seam check,
+# the protocol vectors check, `cargo build --all-targets`, macOS, and the
+# rkv-sidecar job. scripts/test_try_workflow.py runs the step below against
+# stub tools.
 on:
   push:
     branches: ["profile/try-**"]
+
+# The job runs whatever the branch's .try says, so it gets a read-only
+# token and the checkout does not keep it.
+permissions:
+  contents: read
 
 env:
   CARGO_TERM_COLOR: never
@@ -24,6 +34,8 @@ jobs:
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
@@ -38,10 +50,14 @@ jobs:
             name=$1
             shift
             log="try-logs/$n.txt"
-            if "$@" > "$log" 2>&1; then verdict=ok; else verdict=FAILED; fi
+            # No stdin: a check that reads it would eat the rest of .try.
+            if "$@" > "$log" 2>&1 < /dev/null; then verdict=ok; else verdict=FAILED; fi
             echo "TRY $verdict $name" | tee -a "$GITHUB_STEP_SUMMARY"
             if [ "$verdict" = FAILED ]; then
-              grep -E -A12 "^error|^warning|panicked at|^test result|^failures:|^Diff in" "$log" | head -200
+              # cargo's and unittest's failure lines; for anything else,
+              # the end of the log.
+              found=$(grep -E -A12 "^error|^warning|panicked at|^test result|^failures:|^Diff in|^FAIL:|^ERROR:|^Traceback" "$log" | head -200)
+              if [ -n "$found" ]; then echo "$found"; else tail -n 40 "$log"; fi
             else
               grep -E "^test result" "$log" || true
             fi
@@ -50,7 +66,8 @@ jobs:
           check clippy cargo clippy --all-targets -- -D warnings
           check "script tests" python3 -I -m unittest discover -s scripts -p 'test_*.py'
           if [ -f .try ]; then
-            while IFS= read -r line; do
+            # `|| [ -n "$line" ]`: a last line without a newline still runs.
+            while IFS= read -r line || [ -n "$line" ]; do
               case $line in
                 "" | \#*) continue ;;
                 !*) check "${line#!}" bash -c "${line#!}" ;;
