@@ -10,7 +10,9 @@ use crate::memtable::MemTable;
 use crate::rt::{self, Cv};
 use crate::sstable::reader::BlockCache;
 use crate::sstable::{Compression, Table, TableBuilder};
-use crate::version::{table_path, wal_path, Bounds, FileMeta, VersionEdit, VersionSet};
+use crate::version::{
+    table_path, wal_path, Bounds, FileMeta, PlainTracker, VersionEdit, VersionSet,
+};
 use crate::wal::{read_wal, SyncPolicy, WalWriter};
 use parking_lot::{Mutex, RwLock};
 use serde::Serialize;
@@ -829,9 +831,11 @@ pub(crate) fn write_memtable(
         opts.bloom_bits_per_key,
         opts.compression,
     )?;
+    let mut plain = PlainTracker::new(opts.bounds_exempt_prefix.as_deref());
     let mut it = mem.iter();
     it.seek_to_first();
     while it.valid() {
+        plain.add(user_key(it.key()));
         b.add(it.key(), it.value())?;
         it.next();
     }
@@ -842,6 +846,7 @@ pub(crate) fn write_memtable(
         smallest: props.smallest,
         largest: props.largest,
         num_entries: props.num_entries,
+        plain: plain.finish(),
     })
 }
 

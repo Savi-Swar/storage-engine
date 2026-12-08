@@ -6,7 +6,7 @@ use crate::error::{corrupt, Result};
 use crate::iterator::{InternalIterator, MergeIterator, TableSource};
 use crate::key::{decode_trailer, user_key, Kind};
 use crate::sstable::TableBuilder;
-use crate::version::{table_path, Bounds, FileMeta, LiveFile, Version, VersionEdit};
+use crate::version::{table_path, Bounds, FileMeta, LiveFile, PlainTracker, Version, VersionEdit};
 use std::sync::atomic::Ordering as AO;
 use std::sync::Arc;
 
@@ -70,10 +70,19 @@ impl Drop for RunningGuard<'_> {
 
 static NEXT_RUN_ID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
 
-/// Does `f` hold keys outside `b` (left behind by a split)?
+/// Does `f` hold keys outside `b` (left behind by a split)? Keys under the
+/// exempt prefix do not count: they are this shard's own wherever they
+/// sort, compaction keeps them, and a file would hold them outside `b`
+/// however often it was rewritten.
 fn straddles(f: &LiveFile, b: &Bounds) -> bool {
-    f.meta.smallest_user() < b.start.as_slice()
-        || (!b.end.is_empty() && f.meta.largest_user() >= b.end.as_slice())
+    meta_straddles(&f.meta, b)
+}
+
+fn meta_straddles(m: &FileMeta, b: &Bounds) -> bool {
+    let Some((lo, hi)) = m.plain_range() else {
+        return false;
+    };
+    lo < b.start.as_slice() || (!b.end.is_empty() && hi >= b.end.as_slice())
 }
 
 impl DbInner {
@@ -298,7 +307,7 @@ impl DbInner {
         merge.seek_to_first()?;
 
         let mut outputs: Vec<FileMeta> = Vec::new();
-        let mut builder: Option<(u64, TableBuilder)> = None;
+        let mut builder: Option<(u64, TableBuilder, PlainTracker)> = None;
         // User key of the last entry added to the current output. An output
         // that reached its target size is closed only at the next user key:
         // versions of one key (kept for snapshots) must not straddle two
@@ -353,11 +362,11 @@ impl DbInner {
             }
             if builder
                 .as_ref()
-                .is_some_and(|(_, b)| b.estimated_size() >= self.opts.target_file_size)
+                .is_some_and(|(_, b, _)| b.estimated_size() >= self.opts.target_file_size)
                 && out_last_uk.as_slice() != uk
             {
-                let (n, b) = builder.take().unwrap();
-                outputs.push(finish_output(n, b)?);
+                let (n, b, plain) = builder.take().unwrap();
+                outputs.push(finish_output(n, b, plain)?);
             }
             if builder.is_none() {
                 let n = self.versions.new_file_number();
@@ -367,16 +376,18 @@ impl DbInner {
                     self.opts.bloom_bits_per_key,
                     self.opts.compression,
                 )?;
-                builder = Some((n, b));
+                let plain = PlainTracker::new(self.opts.bounds_exempt_prefix.as_deref());
+                builder = Some((n, b, plain));
             }
-            let (_, b) = builder.as_mut().unwrap();
+            let (_, b, plain) = builder.as_mut().unwrap();
+            plain.add(uk);
             b.add(ikey, merge.value())?;
             out_last_uk.clear();
             out_last_uk.extend_from_slice(uk);
             merge.next()?;
         }
-        if let Some((n, b)) = builder.take() {
-            outputs.push(finish_output(n, b)?);
+        if let Some((n, b, plain)) = builder.take() {
+            outputs.push(finish_output(n, b, plain)?);
         }
 
         let write_bytes: u64 = outputs.iter().map(|m| m.size).sum();
@@ -402,7 +413,7 @@ impl DbInner {
     }
 }
 
-fn finish_output(number: u64, b: TableBuilder) -> Result<FileMeta> {
+fn finish_output(number: u64, b: TableBuilder, plain: PlainTracker) -> Result<FileMeta> {
     let props = b.finish()?;
     Ok(FileMeta {
         number,
@@ -410,5 +421,78 @@ fn finish_output(number: u64, b: TableBuilder) -> Result<FileMeta> {
         smallest: props.smallest,
         largest: props.largest,
         num_entries: props.num_entries,
+        plain: plain.finish(),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::key::make_internal_key;
+    use crate::version::PlainKeys;
+
+    fn meta(lo: &[u8], hi: &[u8], plain: PlainKeys) -> FileMeta {
+        FileMeta {
+            number: 1,
+            size: 1,
+            smallest: make_internal_key(lo, 1, Kind::Put),
+            largest: make_internal_key(hi, 1, Kind::Put),
+            num_entries: 2,
+            plain,
+        }
+    }
+
+    fn bounds(start: &[u8], end: &[u8]) -> Bounds {
+        Bounds {
+            start: start.to_vec(),
+            end: end.to_vec(),
+        }
+    }
+
+    fn range(lo: &[u8], hi: &[u8]) -> PlainKeys {
+        PlainKeys::Range(lo.to_vec(), hi.to_vec())
+    }
+
+    #[test]
+    fn a_file_straddles_by_its_plain_keys_not_its_reserved_ones() {
+        let b = bounds(b"k", b"p");
+        // Reserved keys below the range, plain keys inside it.
+        assert!(!meta_straddles(
+            &meta(b"\x00\x00a", b"n", range(b"k", b"n")),
+            &b
+        ));
+        // Only reserved keys.
+        assert!(!meta_straddles(
+            &meta(b"\x00\x00a", b"\x00\x00z", PlainKeys::None),
+            &b
+        ));
+        // A plain key below the start, at the end, past the end.
+        assert!(meta_straddles(
+            &meta(b"\x00\x00a", b"n", range(b"j", b"n")),
+            &b
+        ));
+        assert!(meta_straddles(
+            &meta(b"\x00\x00a", b"p", range(b"k", b"p")),
+            &b
+        ));
+        assert!(meta_straddles(&meta(b"l", b"q", range(b"l", b"q")), &b));
+        // The last key before the end is inside.
+        assert!(!meta_straddles(&meta(b"k", b"o", range(b"k", b"o")), &b));
+    }
+
+    #[test]
+    fn a_file_with_no_record_straddles_by_its_whole_range() {
+        let b = bounds(b"k", b"p");
+        assert!(meta_straddles(
+            &meta(b"\x00\x00a", b"n", PlainKeys::Unknown),
+            &b
+        ));
+        assert!(meta_straddles(&meta(b"k", b"p", PlainKeys::Unknown), &b));
+        assert!(!meta_straddles(&meta(b"k", b"o", PlainKeys::Unknown), &b));
+        // No end: nothing is past it.
+        assert!(!meta_straddles(
+            &meta(b"k", b"zzz", PlainKeys::Unknown),
+            &bounds(b"k", b"")
+        ));
+    }
 }

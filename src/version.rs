@@ -15,6 +15,70 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering as AO};
 use std::sync::Arc;
 
+/// Which user keys of a file are not under
+/// [`Options::bounds_exempt_prefix`](crate::Options::bounds_exempt_prefix).
+/// Compaction asks this to tell a file that holds another shard's keys
+/// after a split from one that only holds this shard's reserved keys, which
+/// sort outside its range and stay.
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
+pub enum PlainKeys {
+    /// Not recorded: the store has no exempt prefix, or the file was
+    /// written before this was recorded. Any key of the file may be one.
+    #[default]
+    Unknown,
+    /// Every key of the file is under the prefix.
+    None,
+    /// The smallest and the largest user key that are not.
+    Range(Vec<u8>, Vec<u8>),
+}
+
+impl PlainKeys {
+    fn is_unknown(&self) -> bool {
+        *self == PlainKeys::Unknown
+    }
+}
+
+/// Follows the keys added to one table, in order, and reports its
+/// [`PlainKeys`].
+pub(crate) struct PlainTracker {
+    prefix: Option<Vec<u8>>,
+    lo: Option<Vec<u8>>,
+    hi: Vec<u8>,
+}
+
+impl PlainTracker {
+    pub(crate) fn new(prefix: Option<&[u8]>) -> PlainTracker {
+        PlainTracker {
+            prefix: prefix.map(<[u8]>::to_vec),
+            lo: None,
+            hi: Vec::new(),
+        }
+    }
+
+    /// The next user key of the table (keys come in ascending order).
+    pub(crate) fn add(&mut self, user_key: &[u8]) {
+        let Some(p) = &self.prefix else { return };
+        if user_key.starts_with(p) {
+            return;
+        }
+        if self.lo.is_none() {
+            self.lo = Some(user_key.to_vec());
+        }
+        if self.hi.as_slice() != user_key {
+            self.hi.clear();
+            self.hi.extend_from_slice(user_key);
+        }
+    }
+
+    pub(crate) fn finish(self) -> PlainKeys {
+        match (self.prefix, self.lo) {
+            (None, _) => PlainKeys::Unknown,
+            (Some(_), None) => PlainKeys::None,
+            (Some(_), Some(lo)) => PlainKeys::Range(lo, self.hi),
+        }
+    }
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 pub struct FileMeta {
     pub number: u64,
@@ -23,9 +87,22 @@ pub struct FileMeta {
     pub smallest: Vec<u8>,
     pub largest: Vec<u8>,
     pub num_entries: u64,
+    /// Left out of the manifest when unknown, so a store with no exempt
+    /// prefix writes the manifest it always did.
+    #[serde(default, skip_serializing_if = "PlainKeys::is_unknown")]
+    pub plain: PlainKeys,
 }
 
 impl FileMeta {
+    /// The range of user keys that count against the shard's bounds:
+    /// `None` when every key is under the exempt prefix.
+    pub fn plain_range(&self) -> Option<(&[u8], &[u8])> {
+        match &self.plain {
+            PlainKeys::Unknown => Some((self.smallest_user(), self.largest_user())),
+            PlainKeys::None => None,
+            PlainKeys::Range(lo, hi) => Some((lo, hi)),
+        }
+    }
     pub fn smallest_user(&self) -> &[u8] {
         user_key(&self.smallest)
     }
@@ -498,6 +575,7 @@ mod tests {
             smallest: make_internal_key(lo.as_bytes(), 1, Kind::Put),
             largest: make_internal_key(hi.as_bytes(), 1, Kind::Put),
             num_entries: 10,
+            plain: PlainKeys::Unknown,
         }
     }
 
@@ -630,5 +708,47 @@ mod tests {
             VersionSet::open(dir.path(), 3),
             Err(crate::Error::Corruption(_))
         ));
+    }
+
+    #[test]
+    fn the_tracker_reports_the_first_and_last_key_outside_the_prefix() {
+        let mut t = PlainTracker::new(Some(b"\x00\x00"));
+        for k in [&b"\x00\x00a"[..], b"\x00\x00b", b"k1", b"k1", b"k2", b"k9"] {
+            t.add(k);
+        }
+        assert_eq!(t.finish(), PlainKeys::Range(b"k1".to_vec(), b"k9".to_vec()));
+
+        let mut t = PlainTracker::new(Some(b"\x00\x00"));
+        t.add(b"\x00\x00a");
+        assert_eq!(t.finish(), PlainKeys::None);
+
+        // A prefix that sorts in the middle: the keys around it count.
+        let mut t = PlainTracker::new(Some(b"m"));
+        for k in [&b"a"[..], b"m1", b"m2", b"z"] {
+            t.add(k);
+        }
+        assert_eq!(t.finish(), PlainKeys::Range(b"a".to_vec(), b"z".to_vec()));
+
+        // No prefix configured: nothing is recorded.
+        let mut t = PlainTracker::new(None);
+        t.add(b"a");
+        assert_eq!(t.finish(), PlainKeys::Unknown);
+    }
+
+    #[test]
+    fn a_file_entry_without_the_plain_keys_reads_as_unknown_and_writes_as_before() {
+        let old = meta(7, "a", "b");
+        let json = serde_json::to_string(&old).unwrap();
+        assert!(!json.contains("plain"), "{json}");
+        assert_eq!(serde_json::from_str::<FileMeta>(&json).unwrap(), old);
+
+        let mut new = meta(8, "a", "b");
+        new.plain = PlainKeys::Range(b"a".to_vec(), b"b".to_vec());
+        let json = serde_json::to_string(&new).unwrap();
+        assert_eq!(serde_json::from_str::<FileMeta>(&json).unwrap(), new);
+        new.plain = PlainKeys::None;
+        let json = serde_json::to_string(&new).unwrap();
+        assert_eq!(serde_json::from_str::<FileMeta>(&json).unwrap(), new);
+        assert_eq!(new.plain_range(), None);
     }
 }
