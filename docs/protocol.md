@@ -42,8 +42,9 @@ Hello is served without the check. Id 0 means "none".
 
 ## Requests
 
-`id` is chosen by the client; the response to a request carries the same id. The reference client keeps one request in flight per connection and reads frames until the response with that id arrives; do the same.
-one request at a time: send a request, then read frames until the response with its id arrives.
+`id` is chosen by the client; the response to a request carries the same id. The reference client
+keeps one request in flight per connection: it sends a request, then reads frames until the
+response with that id arrives. Do the same.
 
 | kind | request | fields                                                                                                                    |
 | ---- | ------- | ------------------------------------------------------------------------------------------------------------------------- |
