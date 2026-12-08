@@ -23,10 +23,13 @@ other half of the kit: a client's own unit tests encode and decode each one.
 """
 
 import argparse
+import contextlib
 import json
 import os
+import queue
 import re
 import shlex
+import signal
 import socket
 import subprocess
 import sys
@@ -40,7 +43,17 @@ CLUSTER = HERE / "rkv-cluster.sh"
 
 
 class Driver:
-    """One driver process: send a request line, read its reply line."""
+    """One driver process: send a request line, read its reply line.
+
+    A reply is waited for `GRACE_S` past the timeout the driver was given;
+    a driver that says nothing by then fails its case and is killed, so a
+    hung driver cannot hold the kit until the job's own limit.
+
+    The command may be a wrapper (`uv run ...`, `cargo run -- ...`, a shell
+    script) whose child is the real driver and holds the pipe. So the
+    driver gets its own process group, and killing it kills the group."""
+
+    GRACE_S = 15
 
     def __init__(self, cmd, addrs, timeout_ms=10_000):
         argv = shlex.split(cmd) + [
@@ -49,16 +62,42 @@ class Driver:
             "--timeout-ms",
             str(timeout_ms),
         ]
+        self.wait_s = timeout_ms / 1000 + self.GRACE_S
         self.p = subprocess.Popen(
-            argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, bufsize=1
+            argv,
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            text=True,
+            bufsize=1,
+            start_new_session=True,
         )
+        # A thread owns the pipe, so a read can time out.
+        self.lines = queue.Queue()
+        self.reader = threading.Thread(target=self._read, daemon=True)
+        self.reader.start()
+
+    def _read(self):
+        for line in self.p.stdout:
+            self.lines.put(line)
+        self.lines.put("")  # end of output
+
+    def kill(self):
+        """Kill the driver and whatever it started."""
+        try:
+            os.killpg(self.p.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass  # the whole group has gone
 
     def send(self, req):
         self.p.stdin.write(json.dumps(req) + "\n")
         self.p.stdin.flush()
 
     def recv(self):
-        line = self.p.stdout.readline()
+        try:
+            line = self.lines.get(timeout=self.wait_s)
+        except queue.Empty:
+            self.kill()
+            raise Fail(f"the driver gave no reply in {self.wait_s:.0f} s") from None
         if not line:
             raise RuntimeError("driver exited")
         return json.loads(line)
@@ -74,11 +113,20 @@ class Driver:
         return self.call("get", key=k.hex())
 
     def close(self):
-        try:
+        # A driver that has died already, or does not exit when its input
+        # ends, is killed below like any other.
+        with contextlib.suppress(OSError, subprocess.TimeoutExpired):
             self.p.stdin.close()
             self.p.wait(timeout=5)
-        except Exception:
-            self.p.kill()
+        # Even after a clean exit: a wrapper can exit and leave its child.
+        self.kill()
+        self.p.wait()
+        # Closing the pipe would wait for the reader's read, and that read
+        # ends only when every holder of the pipe has gone. If one outlived
+        # the group, leave the pipe to the daemon thread.
+        self.reader.join(timeout=2)
+        if not self.reader.is_alive():
+            self.p.stdout.close()
 
 
 class Cluster:
@@ -207,6 +255,7 @@ def case_scan(cl, cmd):
         expect(scan(b"s/", b"s0", 100) == keys, "every key, in key order")
         expect(scan(b"s/05", None, 100)[:5] == keys[5:], "unbounded end")
         expect(scan(b"s/", b"s0", 3) == keys[:3], "limit 3")
+        expect(scan(b"s/", b"s0", 0) == [], "limit 0 returns no rows")
         expect(scan(b"s/x", b"s/y", 10) == [], "empty range")
         r = ok(d.call("scan", start=b"s/09".hex(), end=b"s0".hex(), limit=1), "scan")
         expect(r["kvs"] == [[b"s/09".hex(), b"0".hex()]], "values come with keys")
@@ -283,9 +332,11 @@ def case_unavailable(cl, cmd):
 
 
 class DropFirstPutReply:
-    """A TCP proxy to one server. It forwards frames both ways, but the reply
-    to the first Put it carries is dropped and the client's connection
-    closed; then new connections wait until `release` is set."""
+    """A TCP proxy to one server. It forwards frames both ways, but the first
+    `Ok` reply to a Put is dropped and the client's connection closed; then
+    new connections wait until `release` is set. Only an `Ok` is dropped: a
+    Put answered `Timeout` or `NotLeader` may not have been applied, and
+    the case needs a put that was."""
 
     def __init__(self, target):
         self.target = target
@@ -342,7 +393,8 @@ class DropFirstPutReply:
                     return
                 if r[4] == 3 and self._body(r[5:]) == 4:
                     self.passed_not_leader = True
-                if is_put and not self.dropped:
+                put_ok = is_put and r[4] == 3 and self._body(r[5:]) == 0
+                if put_ok and not self.dropped:
                     self.dropped = True
                     self.applied.set()
                     return  # drop the reply, close the client's connection
@@ -373,8 +425,8 @@ def case_retry(cl, cmd):
     d = Driver(cmd, [px.addr], timeout_ms=20_000)
     try:
         d.send({"op": "put", "key": b"x/k".hex(), "value": b"old".hex()})
-        expect(px.applied.wait(10), "the put reached the server")
-        time.sleep(0.3)  # the put commits; its reply was dropped
+        # Set once the server answered Ok: the put is applied, its reply dropped.
+        expect(px.applied.wait(10), "the put was applied")
         cl.rkv_put("x/k", "new")  # another client overwrites it
         expect(cl.rkv_get("x/k") == "new", "the overwrite is in")
         px.release.set()  # now the driver's retry goes through
