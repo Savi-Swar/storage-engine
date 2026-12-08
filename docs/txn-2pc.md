@@ -155,6 +155,12 @@ committed, reads that commit, and finds nothing newer at prewrite.
   for two.
 - **Cost.** One request to get the rows and one to give them back, each
   answered by the leader without a log entry or a read index round.
+- **A holder that goes away** (a crashed client, a dropped connection)
+  keeps its rows until the hold's time runs out, and a waiter whose client
+  has gone is still granted the row in its turn. Others wait their second
+  and go ahead without the hold, so for up to the hold's time the row is
+  back to conflicts and retries. Nothing bounds the number of rows held
+  but that time.
 
 What a hold does not do: it does not make the row's writers faster than one
 at a time. If a row's writers arrive faster than one of them can finish,
