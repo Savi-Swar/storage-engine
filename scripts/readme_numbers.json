@@ -1267,7 +1267,7 @@
    ]
   },
   {
-   "text": "so the query still reads all 10.5 GB of chunks.",
+   "text": "so the query still read all 10.5 GB of chunks.",
    "checks": [
     {
      "value": "10.5",
