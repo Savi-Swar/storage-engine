@@ -1824,6 +1824,44 @@ mod race_tests {
         assert_eq!(db.get(b"d").unwrap().as_deref(), Some(&b"4"[..]));
     }
 
+    /// A flushed file records its first and last user key outside the
+    /// exempt prefix, which compaction reads after a split to decide
+    /// whether the file holds the other side's keys. Only keys the flush
+    /// writes count, and a file of exempt keys alone records none.
+    #[test]
+    fn a_flush_records_the_first_and_last_plain_key_it_writes() {
+        use crate::version::PlainKeys;
+        let dir = tempfile::tempdir().unwrap();
+        let opts = Options {
+            disable_auto_compaction: true,
+            bounds_exempt_prefix: Some(b"\x00\x00".to_vec()),
+            ..Options::small_for_tests()
+        };
+        let db = Db::open(dir.path(), opts).unwrap();
+        let newest = |db: &Db| db.inner.versions.current().levels[0][0].meta.plain.clone();
+        // An exempt key below the plain ones (the prefix sorts first), and
+        // the plain keys at both ends overwritten, so the flush drops two
+        // versions of each.
+        db.put(b"\x00\x00a", b"r").unwrap();
+        for v in [&b"1"[..], b"2", b"3"] {
+            db.put(b"b", v).unwrap();
+        }
+        db.put(b"m", b"1").unwrap();
+        for v in [&b"1"[..], b"2", b"3"] {
+            db.put(b"y", v).unwrap();
+        }
+        db.flush().unwrap();
+        assert_eq!(entries(&db, 0), [4], "one version of each key");
+        assert_eq!(newest(&db), PlainKeys::Range(b"b".to_vec(), b"y".to_vec()));
+
+        // Only exempt keys: none recorded, not Unknown.
+        db.put(b"\x00\x00b", b"r").unwrap();
+        db.put(b"\x00\x00c", b"r").unwrap();
+        db.put(b"\x00\x00c", b"s").unwrap();
+        db.flush().unwrap();
+        assert_eq!(newest(&db), PlainKeys::None);
+    }
+
     /// Recovery flushes what the write-ahead log held: the newest version
     /// of each key is enough, since no reader predates the restart.
     #[test]
