@@ -422,12 +422,9 @@ impl Ctx<'_> {
     }
 
     fn get(&mut self, k: &[u8]) -> Result<Option<Vec<i64>>, Fail> {
-        // The transaction's own write wins over what was read ahead (a
-        // New-Order can name one item twice and update its stock twice).
-        let v = match (self.t.written(k), self.seen.get(k)) {
-            (Some(own), _) => own.clone(),
-            (None, Some(seen)) => seen.clone(),
-            (None, None) => self.c.txn_get(&self.t, k)?,
+        let v = match known(self.t.written(k), self.seen.get(k)) {
+            Some(v) => v.clone(),
+            None => self.c.txn_get(&self.t, k)?,
         };
         Ok(v.map(|v| dec(&v)))
     }
@@ -440,6 +437,17 @@ impl Ctx<'_> {
     fn put(&mut self, k: &[u8], v: &[i64]) {
         self.t.put(k, &enc(v));
     }
+}
+
+/// What a transaction already knows about a row without asking the store:
+/// its own write (a delete included) wins over what was read ahead. A
+/// New-Order can name one item twice, and its second stock update must
+/// start from the first, not from the snapshot.
+fn known<'a>(
+    own: Option<&'a Option<Vec<u8>>>,
+    ahead: Option<&'a Option<Vec<u8>>>,
+) -> Option<&'a Option<Vec<u8>>> {
+    own.or(ahead)
 }
 
 struct Workload {
@@ -1348,6 +1356,24 @@ fn main() {
 mod tests {
     use super::*;
     use lsm::replicated::txn::Lock;
+
+    #[test]
+    fn a_transactions_own_write_wins_over_a_row_read_ahead() {
+        let snapshot = Some(b"10".to_vec());
+        let written = Some(b"9".to_vec());
+        let deleted: Option<Vec<u8>> = None;
+        // Read ahead, then written: the write is what a later read sees.
+        assert_eq!(known(Some(&written), Some(&snapshot)), Some(&written));
+        // A delete is a write too: the row reads as absent, not as the
+        // snapshot's value.
+        assert_eq!(known(Some(&deleted), Some(&snapshot)), Some(&deleted));
+        // Not written: the row read ahead, present or absent.
+        assert_eq!(known(None, Some(&snapshot)), Some(&snapshot));
+        assert_eq!(known(None, Some(&deleted)), Some(&deleted));
+        // Written but never read ahead, and neither: ask the store.
+        assert_eq!(known(Some(&written), None), Some(&written));
+        assert_eq!(known(None, None), None);
+    }
 
     #[test]
     fn a_conflict_is_counted_under_its_table_and_cause() {
