@@ -591,8 +591,8 @@ impl ShardedClient {
             if let Some(d) = self.map.get(new_shard) {
                 if d.start.as_slice() == at {
                     if !self.clients.contains_key(&new_shard) {
-                        let mut c = Client::new(self.map.shard_addrs(d));
-                        c.timeout = self.timeout;
+                        let addrs = self.map.shard_addrs(d);
+                        let c = self.shard_client(addrs, self.timeout);
                         self.clients.insert(new_shard, c);
                     }
                     return Ok(new_shard);
