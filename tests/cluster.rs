@@ -168,6 +168,7 @@ fn put_get_scan_delete() {
     assert_eq!(kvs[9].0, key(19));
     let kvs = cl.scan(b"", None, 7).unwrap();
     assert_eq!(kvs.len(), 7);
+    assert!(cl.scan(b"", None, 0).unwrap().is_empty(), "limit 0");
     for i in 0..50 {
         cl.delete(&key(i)).unwrap();
     }
