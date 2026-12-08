@@ -174,6 +174,32 @@ fn split_routes_scans_and_survives_restart() {
     assert_eq!(c.map().shards.len(), 3);
 }
 
+/// A split retried after a lost reply reaches the parent, which redirects
+/// it to the child the split already made. The client picked that child's
+/// id, so it reports the split done instead of asking the child to split at
+/// its own start (`Rejected("split key equals shard start")`, CI run
+/// 47376633611). A second client built from the same pre-split map picks
+/// the same id, so it takes that path without losing a reply.
+#[test]
+fn split_redirected_to_its_own_child_returns_success() {
+    let cl = Cluster::start(3, 10_000);
+    let mut a = cl.client();
+    let mut b = cl.client();
+    for i in 0..50 {
+        a.put(&key(i), &val(i, 0)).unwrap();
+    }
+    let id = a.split(&key(25)).unwrap();
+    for n in 1..=3 {
+        cl.wait_shards(n, &[0, 1]);
+    }
+    assert_eq!(b.map().shards.len(), 1, "b has not seen the split");
+    assert_eq!(b.split(&key(25)).unwrap(), id);
+    assert_eq!(b.map().locate(&key(25)).unwrap().id, id);
+    assert_eq!(b.get(&key(30)).unwrap(), Some(val(30, 0)));
+    b.put(&key(30), &val(30, 1)).unwrap();
+    assert_eq!(a.get(&key(30)).unwrap(), Some(val(30, 1)));
+}
+
 #[test]
 fn replica_down_during_split_bootstraps_child_from_snapshots() {
     // Small threshold so the parent compacts its log past the split and
