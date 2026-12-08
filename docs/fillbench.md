@@ -175,8 +175,10 @@ over the compressor gate. The rerun was an unprofiled paired A/B with the
 same two builds: 6 rounds, b and a in alternating order, and RocksDB in
 every round as the drift control (`ab.jsonl`, `ab-summary.json`, from
 `scripts/fillprofile_ab.py`). A run is flagged if it starts at load above
-3.0 or with a foreign process over 50% CPU. Round 6 (load 4.4 to 5.9) is
-flagged, and so is round 5's RocksDB run (airportd).
+3.0 or with a foreign process over 50% CPU, or (a rule added afterwards) on
+battery. Round 6 (load 4.4 to 5.9) is flagged, and so is round 5's RocksDB
+run (airportd). The machine left AC power at 15:51Z, so those same runs,
+and no others, also ran on battery. The profiled runs all ran on AC.
 
 In the 5 clean pairs, main after PR 57 was faster in all 5. The median was
 366.7k against 359.1k writes/s (+2.1%), with paired differences of +0.4% to

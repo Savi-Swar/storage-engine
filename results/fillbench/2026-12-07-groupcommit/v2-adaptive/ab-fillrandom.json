@@ -10,9 +10,12 @@
    "a_over_b_pct": 8.840629657743415,
    "clean": false,
    "flags": {
-    "a": [],
+    "a": [
+     "on battery"
+    ],
     "b": [
-     "busy: Claude Helper (Renderer)"
+     "busy: Claude Helper (Renderer)",
+     "on battery"
     ]
    }
   },
@@ -21,10 +24,14 @@
    "a": 261938.96556902135,
    "b": 266267.85807109426,
    "a_over_b_pct": -1.6257660738447366,
-   "clean": true,
+   "clean": false,
    "flags": {
-    "a": [],
-    "b": []
+    "a": [
+     "on battery"
+    ],
+    "b": [
+     "on battery"
+    ]
    }
   },
   {
@@ -35,35 +42,17 @@
    "clean": false,
    "flags": {
     "a": [
-     "start load 3.05"
+     "start load 3.05",
+     "on battery"
     ],
     "b": [
-     "busy: Google Chrome Helper (Aperitif Renderer)"
+     "busy: Google Chrome Helper (Aperitif Renderer)",
+     "on battery"
     ]
    }
   }
  ],
- "clean": {
-  "pairs": 1,
-  "a_median": 261938.96556902135,
-  "b_median": 266267.85807109426,
-  "median_ratio_pct": -1.6257660738447366,
-  "a_faster": 0,
-  "a_range": [
-   261938.96556902135,
-   261938.96556902135
-  ],
-  "b_range": [
-   266267.85807109426,
-   266267.85807109426
-  ],
-  "ranges_overlap": false,
-  "paired_pct": [
-   -1.6257660738447366
-  ],
-  "paired_mean_pct": -1.6257660738447366,
-  "paired_sd_pct": null
- },
+ "clean": null,
  "all": {
   "pairs": 3,
   "a_median": 261938.96556902135,
@@ -93,22 +82,26 @@
     "round": 1,
     "writes_per_sec": 434318.1518382116,
     "flags": [
-     "busy: Claude Helper (Renderer)"
+     "busy: Claude Helper (Renderer)",
+     "on battery"
     ]
    },
    {
     "round": 2,
     "writes_per_sec": 460610.35272407247,
-    "flags": []
+    "flags": [
+     "on battery"
+    ]
    },
    {
     "round": 3,
     "writes_per_sec": 383112.86920976784,
     "flags": [
-     "start load 3.27"
+     "start load 3.27",
+     "on battery"
     ]
    }
   ],
-  "unflagged_spread_pct": 0.0
+  "unflagged_spread_pct": null
  }
 }

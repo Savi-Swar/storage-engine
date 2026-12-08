@@ -66,10 +66,12 @@
    "clean": false,
    "flags": {
     "a": [
-     "start load 4.42"
+     "start load 4.42",
+     "on battery"
     ],
     "b": [
-     "busy: Claude Helper (Renderer)"
+     "busy: Claude Helper (Renderer)",
+     "on battery"
     ]
    }
   }
@@ -151,7 +153,8 @@
     "round": 5,
     "writes_per_sec": 314645.1625314582,
     "flags": [
-     "busy: airportd"
+     "busy: airportd",
+     "on battery"
     ]
    },
    {
@@ -159,7 +162,8 @@
     "writes_per_sec": 450612.1915057483,
     "flags": [
      "start load 5.92",
-     "busy: Claude Helper (Renderer)"
+     "busy: Claude Helper (Renderer)",
+     "on battery"
     ]
    }
   ],

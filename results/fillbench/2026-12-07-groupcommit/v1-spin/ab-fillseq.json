@@ -8,10 +8,14 @@
    "a": 469296.4955582608,
    "b": 353184.31076791056,
    "a_over_b_pct": 32.87580485608024,
-   "clean": true,
+   "clean": false,
    "flags": {
-    "a": [],
-    "b": []
+    "a": [
+     "on battery"
+    ],
+    "b": [
+     "on battery"
+    ]
    }
   },
   {
@@ -23,10 +27,12 @@
    "flags": {
     "a": [
      "start load 4.1",
-     "busy: Claude Helper (Renderer)"
+     "busy: Claude Helper (Renderer)",
+     "on battery"
     ],
     "b": [
-     "busy: Claude Helper (Renderer)"
+     "busy: Claude Helper (Renderer)",
+     "on battery"
     ]
    }
   },
@@ -38,10 +44,12 @@
    "clean": false,
    "flags": {
     "a": [
-     "busy: Claude Helper (Renderer)"
+     "busy: Claude Helper (Renderer)",
+     "on battery"
     ],
     "b": [
-     "busy: Claude Helper (Renderer)"
+     "busy: Claude Helper (Renderer)",
+     "on battery"
     ]
    }
   },
@@ -53,10 +61,12 @@
    "clean": false,
    "flags": {
     "a": [
-     "busy: Google Chrome Helper (Aperitif Renderer)"
+     "busy: Google Chrome Helper (Aperitif Renderer)",
+     "on battery"
     ],
     "b": [
-     "start load 3.97"
+     "start load 3.97",
+     "on battery"
     ]
    }
   },
@@ -65,10 +75,14 @@
    "a": 462513.222626474,
    "b": 332571.5147576217,
    "a_over_b_pct": 39.071809250877635,
-   "clean": true,
+   "clean": false,
    "flags": {
-    "a": [],
-    "b": []
+    "a": [
+     "on battery"
+    ],
+    "b": [
+     "on battery"
+    ]
    }
   },
   {
@@ -79,9 +93,12 @@
    "clean": false,
    "flags": {
     "a": [
-     "start load 3.9"
+     "start load 3.9",
+     "on battery"
     ],
-    "b": []
+    "b": [
+     "on battery"
+    ]
    }
   },
   {
@@ -91,35 +108,17 @@
    "a_over_b_pct": 37.869365735565495,
    "clean": false,
    "flags": {
-    "a": [],
+    "a": [
+     "on battery"
+    ],
     "b": [
-     "start load 3.21"
+     "start load 3.21",
+     "on battery"
     ]
    }
   }
  ],
- "clean": {
-  "pairs": 2,
-  "a_median": 465904.8590923674,
-  "b_median": 342877.9127627661,
-  "median_ratio_pct": 35.88068573396923,
-  "a_faster": 2,
-  "a_range": [
-   462513.222626474,
-   469296.4955582608
-  ],
-  "b_range": [
-   332571.5147576217,
-   353184.31076791056
-  ],
-  "ranges_overlap": false,
-  "paired_pct": [
-   32.87580485608024,
-   39.071809250877635
-  ],
-  "paired_mean_pct": 35.973807053478936,
-  "paired_sd_pct": 4.381236723822891
- },
+ "clean": null,
  "all": {
   "pairs": 7,
   "a_median": 469296.4955582608,
@@ -152,28 +151,33 @@
    {
     "round": 1,
     "writes_per_sec": 497606.3308338645,
-    "flags": []
+    "flags": [
+     "on battery"
+    ]
    },
    {
     "round": 2,
     "writes_per_sec": 383982.784515839,
     "flags": [
      "start load 3.72",
-     "busy: Claude Helper (Renderer)"
+     "busy: Claude Helper (Renderer)",
+     "on battery"
     ]
    },
    {
     "round": 3,
     "writes_per_sec": 441181.333525704,
     "flags": [
-     "busy: Google Chrome Helper (Aperitif Renderer)"
+     "busy: Google Chrome Helper (Aperitif Renderer)",
+     "on battery"
     ]
    },
    {
     "round": 4,
     "writes_per_sec": 422079.7691839561,
     "flags": [
-     "busy: Claude Helper (Renderer)"
+     "busy: Claude Helper (Renderer)",
+     "on battery"
     ]
    },
    {
@@ -181,7 +185,8 @@
     "writes_per_sec": 429064.1234867297,
     "flags": [
      "start load 3.25",
-     "busy: Google Chrome Helper (Aperitif Renderer)"
+     "busy: Google Chrome Helper (Aperitif Renderer)",
+     "on battery"
     ]
    },
    {
@@ -189,17 +194,19 @@
     "writes_per_sec": 421625.5004263776,
     "flags": [
      "start load 3.97",
-     "busy: duetexpertd"
+     "busy: duetexpertd",
+     "on battery"
     ]
    },
    {
     "round": 7,
     "writes_per_sec": 339477.4976651109,
     "flags": [
-     "start load 3.35"
+     "start load 3.35",
+     "on battery"
     ]
    }
   ],
-  "unflagged_spread_pct": 0.0
+  "unflagged_spread_pct": null
  }
 }

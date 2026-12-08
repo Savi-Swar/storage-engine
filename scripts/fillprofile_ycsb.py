@@ -4,8 +4,8 @@ Usage: fillprofile_ycsb.py DIR [NEW] > DIR/ycsb-summary.json
 
 Reads DIR/y<round>-<build>-lsm.ycsb.jsonl (one file per run of all
 workloads) and DIR/state.jsonl. For each workload with reads, gives each
-build's read p99 per round, the median and range over clean rounds (no
-foreign CPU over 50%, start load at most 3.0; see fillprofile_ab.py), and
+build's read p99 per round, the median and range over clean rounds (see
+fillprofile_ab.flagged: load, foreign CPU, battery, sleep), and
 whether the two builds' ranges overlap. Builds are `a` (new) and `b`
 (old), and optionally `c`; NEW picks the build compared with `b` (default
 `a`), and the summary calls it `a`. `paired` gives each round where both
@@ -41,7 +41,7 @@ def summarize(runs: dict, state: dict, new: str = "a") -> dict:
                         "round": int(m.group(1)),
                         "read_p99_us": read["p99_us"],
                         "ops_per_sec": r["run"]["ops_per_sec"],
-                        "flags": flagged(state[tag]["before"]),
+                        "flags": flagged(state[tag]["before"], state[tag].get("after")),
                     }
                 )
         if not per["a"] or not per["b"]:

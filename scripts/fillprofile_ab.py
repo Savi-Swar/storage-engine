@@ -5,8 +5,10 @@ Usage: fillprofile_ab.py DIR [ENGINE WORKLOAD VALUE_SIZE [NEW]] > DIR/ab-summary
 DIR holds `ab.jsonl` (unprofiled runs, in order), `run.log` (whose `== ...
 abN-<build>-<engine>... profiled=0` lines name those runs in the same
 order) and `state.jsonl` (machine state before and after each run). A run
-is flagged when its start load was over 3.0 or any process other than it
-used more than 50% CPU or 1 GB at its start. A pair is clean when neither
+is flagged when its start load was over 3.0, any process other than it
+used more than 50% CPU or 1 GB at its start, the machine was on battery at
+its start or end, or the machine slept during it (`kern.waketime` changed;
+recorded from Dec 8 on). A pair is clean when neither
 of its runs is flagged. Builds are `a` (new) and `b` (old), and optionally
 a third, `c`; NEW picks the build compared with `b` (default `a`), and the
 summary calls it `a`. The drift control is the other engine's runs in the
@@ -20,11 +22,19 @@ import sys
 from pathlib import Path
 
 
-def flagged(before: dict) -> list[str]:
+def flagged(before: dict, after: dict | None = None) -> list[str]:
     why = []
     if before["load1"] > 3.0:
         why.append(f"start load {before['load1']}")
     why += [f"busy: {b.split('/')[-1].strip()}" for b in before["busy"]]
+    after = after or {}
+    if before.get("on_ac") is False or after.get("on_ac") is False:
+        why.append("on battery")
+    if before.get("waketime") and after.get("waketime") not in (
+        None,
+        before["waketime"],
+    ):
+        why.append("slept during the run")
     return why
 
 
@@ -49,7 +59,7 @@ def summarize(
                 "engine": r["engine"],
                 "commit": r["commit"],
                 "writes_per_sec": r["load"]["writes_per_sec"],
-                "flags": flagged(state[tag]["before"]),
+                "flags": flagged(state[tag]["before"], state[tag].get("after")),
             }
         )
     pick = {(x["round"], x["build"], x["engine"]): x for x in runs}

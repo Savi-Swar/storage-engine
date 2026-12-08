@@ -173,6 +173,19 @@ class AB(unittest.TestCase):
         self.assertEqual(s["pairs"][2]["flags"]["a"], ["busy: other"])
         self.assertAlmostEqual(s["control"]["unflagged_spread_pct"], 100 * 10 / 505)
 
+    def test_battery_and_sleep_are_flagged(self):
+        on = {"load1": 1.0, "busy": [], "on_ac": True, "waketime": "w1"}
+        self.assertEqual(ab.flagged(on, dict(on)), [])
+        self.assertEqual(ab.flagged(on), [])
+        self.assertEqual(ab.flagged({**on, "on_ac": False}), ["on battery"])
+        self.assertEqual(ab.flagged(on, {**on, "on_ac": False}), ["on battery"])
+        self.assertEqual(
+            ab.flagged(on, {**on, "waketime": "w2"}), ["slept during the run"]
+        )
+        # Records from before waketime was kept carry no sleep information.
+        old = {"load1": 1.0, "busy": [], "on_ac": True}
+        self.assertEqual(ab.flagged(old, dict(old)), [])
+
     def test_a_tag_that_names_the_wrong_engine_is_an_error(self):
         with self.assertRaises(SystemExit):
             ab.summarize([frow("rocksdb", 1)], ["ab1-a-lsm"], {"ab1-a-lsm": state()})

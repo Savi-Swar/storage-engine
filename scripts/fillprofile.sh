@@ -40,6 +40,7 @@ print(json.dumps({"tag": sys.argv[1], "phase": sys.argv[2], "t": time.strftime("
   "free_pct": sh("memory_pressure | awk -F': ' '/free percentage/ {print $2}'"),
   "swap": sh("sysctl -n vm.swapusage"),
   "on_ac": "AC Power" in sh("pmset -g batt | head -1"),
+  "waketime": sh("sysctl -n kern.waketime"),
   "busy": [l for l in sh("ps -A -o %cpu=,rss=,comm= -r | head -8").splitlines() if float(l.split()[0]) > 50 or int(l.split()[1]) > 1048576]}))
 PY
 }
