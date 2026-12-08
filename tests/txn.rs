@@ -493,6 +493,51 @@ fn holders_of_a_row_take_turns_instead_of_conflicting() {
 }
 
 #[test]
+fn rows_in_two_shards_are_held_and_given_back_shard_by_shard() {
+    let (_cl, admin) = two_shards();
+    // The split is at "m": one row in each shard.
+    let (left, right) = (b"a/two".to_vec(), b"z/two".to_vec());
+    let mut a = client(&admin.map);
+    let held = a.hold_rows(&[right.clone(), left.clone()]);
+    assert_eq!(held.len(), 2);
+    assert_eq!(a.stats.holds, 2, "one request to each shard");
+
+    // Each shard's leader holds its row: nobody else gets either.
+    let mut b = client(&admin.map);
+    b.hold_wait_ms = 100;
+    for k in [&left, &right] {
+        assert!(b.hold_rows(std::slice::from_ref(k)).is_empty(), "{k:?}");
+    }
+
+    // Giving the hold back frees the rows of both shards, long before the
+    // 3 s they would otherwise last.
+    let t0 = Instant::now();
+    a.release_rows(held);
+    for k in [&left, &right] {
+        let h = b.hold_rows(std::slice::from_ref(k));
+        assert_eq!(h.len(), 1, "{k:?} was not given back");
+        b.release_rows(h);
+    }
+    assert!(t0.elapsed() < Duration::from_secs(2), "{:?}", t0.elapsed());
+
+    // A shard that says no ends the request: the next shard is not asked,
+    // so its row stays free for others.
+    let first = a.hold_rows(std::slice::from_ref(&left));
+    assert_eq!(first.len(), 1);
+    let (holds, missed) = (b.stats.holds, b.stats.holds_missed);
+    let none = b.hold_rows(&[left.clone(), right.clone()]);
+    assert!(none.is_empty());
+    assert_eq!((b.stats.holds, b.stats.holds_missed), (holds, missed + 1));
+    let mut c = client(&admin.map);
+    c.hold_wait_ms = 100;
+    let free = c.hold_rows(std::slice::from_ref(&right));
+    assert_eq!(free.len(), 1, "a refused request took the next shard's row");
+    c.release_rows(free);
+    b.release_rows(none);
+    a.release_rows(first);
+}
+
+#[test]
 fn a_hold_ends_when_its_owner_gives_it_back_or_its_time_runs_out() {
     let (_cl, admin) = two_shards();
     let key = b"a/row".to_vec();
