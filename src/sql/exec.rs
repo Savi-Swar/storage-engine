@@ -533,8 +533,9 @@ fn plan_access(table: &Table, indexes: &[Index], bounds: &[ColBounds]) -> Access
 trait Op {
     fn next(&mut self, txn: &mut Txn<'_>) -> Result<Option<Row>>;
 
-    /// Append the join operators of this plan, outermost first. Tests use
-    /// it to pin which operator the planner built.
+    /// Append the join operators of this plan, outermost first: tests pin
+    /// which operator the planner built with it.
+    #[cfg(test)]
     fn joins(&self, _out: &mut Vec<&'static str>) {}
 }
 
@@ -646,6 +647,7 @@ struct Filter {
 }
 
 impl Op for Filter {
+    #[cfg(test)]
     fn joins(&self, out: &mut Vec<&'static str>) {
         self.input.joins(out);
     }
@@ -669,6 +671,7 @@ struct Limit {
 }
 
 impl Op for Limit {
+    #[cfg(test)]
     fn joins(&self, out: &mut Vec<&'static str>) {
         self.input.joins(out);
     }
@@ -708,6 +711,7 @@ struct NestedLoopJoin {
 }
 
 impl Op for NestedLoopJoin {
+    #[cfg(test)]
     fn joins(&self, out: &mut Vec<&'static str>) {
         out.push("index nested loop");
         self.outer.joins(out);
@@ -823,6 +827,7 @@ impl HashJoin {
 }
 
 impl Op for HashJoin {
+    #[cfg(test)]
     fn joins(&self, out: &mut Vec<&'static str>) {
         out.push("hash");
         self.outer.joins(out);
