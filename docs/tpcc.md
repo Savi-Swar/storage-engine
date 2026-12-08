@@ -364,3 +364,71 @@ above. The laptop's fsync-on result (377 tpmC-equivalent, a New-Order
 median of 3 s) has no such split yet, and its order may differ, since
 there every timestamp, prewrite and commit also waits for a disk sync
 that a read does not.
+
+## Reading in batches
+
+`TxnOp::MultiGet` reads several keys of one shard at one read index and
+answers with one result per key. `ShardedClient::txn_get_many` groups keys
+by shard and sends one request per shard; a locked key, or a batch its
+shard would not answer whole, goes through the single-key path. The TPC-C
+driver names the rows a transaction will read and fetches them ahead
+(`--single-reads` keeps one request per row, for comparison). TPC-C
+semantics and the consistency check are unchanged.
+
+The prediction was written before any run with the change
+(`results/tpcc-profile/ab-48075418558/prediction.md`). The measurement is
+Actions run 48075418558: before is main at 07c1e45, after is 28a427b; 5
+nodes, 10 warehouses, `--no-sync`, one 4-vCPU runner for the five nodes and
+the client, 10 s warmup, 60 s measured, three repetitions at 32 terminals
+and one with 1 terminal. All eight runs passed the consistency check with
+no violations, no unknown outcomes and no transaction given up.
+
+| 32 terminals, three repetitions | before | after | predicted | |
+| --- | --- | --- | --- | --- |
+| transactions/s | 246.3, 260.2, 260.0 | 447.7, 483.2, 489.2 | 1.8x to 3.0x | 1.86x by medians: inside, at the low end |
+| tpmC-equivalent | 6,676, 7,007, 7,044 | 12,033, 12,960, 13,333 | | |
+| New-Order read requests per commit | 31.2 | 2.7 | under 4 | met |
+| New-Order read ms per commit | 122 to 131 | 21 to 22 | under 15 | missed |
+| New-Order attempts per commit | 1.32 to 1.33 | 1.17 | conflict retries per commit under 0.25 | met (0.16; before 0.31 to 0.32) |
+| New-Order total ms per commit | 155 to 166 | 60 to 63 | | |
+| Stock-Level total ms per commit | 686 to 742 | 40 to 43 | under 40 | missed, just |
+| Payment attempts per commit | 1.19 to 1.22 | 1.72 to 1.75 | not predicted | worse |
+| Payment conflict retries | 1,512 to 1,815 | 11,686 to 11,870 | not predicted | worse |
+| Payment total ms per commit | 40 to 43 | 74 to 81 | not predicted | worse |
+| Payment p99 | 164 to 171 ms | 424 to 498 ms | not predicted | worse |
+
+With 1 terminal (one run each): 62.0 to 105.8 transactions/s, 1.71x
+against a predicted 1.4x. New-Order fell from 14.8 to 10.0 ms and
+Stock-Level from 141.6 to 6.3 ms.
+
+What the runs say:
+
+- **Throughput is 1.86x, and reads are no longer most of the time.** Reads
+  were 76% of client time in each before run and are 34% to 36% after.
+  Timestamps are now 20%, prewrite 17% to 18% and commit 19%.
+- **A read request costs more than before, which is why New-Order's read
+  time missed.** A New-Order sends 2.7 read requests where it sent 31.2,
+  but each takes about 8 ms against about 4 ms. On the server the ReadIndex
+  round is 4.2 to 4.6 ms per request against 2.0 ms, and the wait in the
+  queue 1.5 ms against 0.5 ms. The runner is out of CPU in both arms (some
+  task was waiting for a CPU 84% to 87% of the time), and the CPU that reads
+  gave up went to the writes of 1.86x the transactions.
+- **Payment got worse, and this change caused it.** A Payment is attempted
+  1.72 to 1.75 times per commit where it was attempted 1.19 to 1.22 times,
+  it takes 74 to 81 ms where it took 40 to 43 ms, and its p99 is 2.5 to 3
+  times higher. Payment is now half of all client time (50% to 52%; it was
+  14% to 15%). The likely mechanism, from the numbers and not from a
+  measurement per row: every Payment of a warehouse writes that warehouse's
+  year-to-date, and there are 32 terminals on 10 warehouses. Before, a
+  terminal spent most of its time reading inside New-Order and Stock-Level
+  and about a seventh of it in Payment, so two Payments of one warehouse
+  seldom overlapped. After, a terminal spends half its time in Payment. The
+  reports do not record which row a conflict was on, so this is not
+  confirmed.
+- **With one terminal the write phases' mean times rose** (a Payment's
+  timestamps, prewrite and commit: 4.85 ms to 7.23 ms in total) while the median
+  Payment did not (6.0 to 5.8 ms); p99 rose from 10.7 to 51.6 ms. That is
+  one run per arm, and it is not explained.
+
+So the next cost on this configuration is the conflict on the warehouse
+and district rows, then timestamps.
