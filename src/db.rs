@@ -908,6 +908,14 @@ impl DbInner {
         drop(w);
         for p in &batch {
             if !Arc::ptr_eq(p, &me) {
+                if crate::broken("group-commit-lost-wakeup") {
+                    // Negative control: the wake-up goes out before the
+                    // result is there. A follower it wakes finds nothing
+                    // and parks again, for good.
+                    p.cv.notify_one();
+                    *rt::lock(&p.done) = Some(clone_result(&result));
+                    continue;
+                }
                 *rt::lock(&p.done) = Some(clone_result(&result));
                 p.cv.notify_one();
             }
