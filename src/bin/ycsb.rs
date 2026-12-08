@@ -8,6 +8,13 @@
 //! 1..=100. Keys are `user` + 16 hex digits of a 64-bit hash of the record
 //! id, so the load phase writes in random key order (YCSB's default
 //! hashed-key behaviour).
+//!
+//! `fillseq` and `fillrandom` are write-only loads for the write-path
+//! comparison (scripts/fillbench.sh): every record once, keys in ascending
+//! order or in hashed (random) order, then flush and wait for compaction.
+//! They report writes/s, write amplification from the engine's own counters
+//! and from the operating system's disk-write counters, and space
+//! amplification, and then check that every record reads back.
 
 use clap::Parser;
 use hdrhistogram::Histogram;
@@ -26,7 +33,7 @@ struct Args {
     /// lsm | rocksdb
     #[arg(long, default_value = "lsm")]
     engine: String,
-    /// a | b | c | d | e | f | load | scan1m | all
+    /// a | b | c | d | e | f | load | scan1m | fillseq | fillrandom | all
     #[arg(long, default_value = "a")]
     workload: String,
     #[arg(long, default_value_t = 1_000_000)]
@@ -280,6 +287,97 @@ fn make_key(id: u64) -> [u8; 20] {
     k
 }
 
+/// `user` + the id as 16 hex digits: keys sort in id order (fillseq).
+fn make_seq_key(id: u64) -> [u8; 20] {
+    let mut k = *b"user0000000000000000";
+    const HEX: &[u8; 16] = b"0123456789abcdef";
+    for i in 0..16 {
+        k[4 + i] = HEX[((id >> (60 - 4 * i)) & 0xf) as usize];
+    }
+    k
+}
+
+/// RocksDB built into this binary (Cargo.lock; a unit test keeps it in step).
+#[allow(dead_code)]
+const ROCKSDB_VERSION: &str = "8.10.0 (librocksdb-sys 0.16.0+8.10.0, rocksdb crate 0.22.0)";
+
+/// Bytes this process has written to storage devices, as the OS counts them
+/// (macOS `proc_pid_rusage` ri_diskio_byteswritten, Linux /proc/self/io
+/// write_bytes). On macOS it usually includes bytes soon after the process
+/// writes them, before write-back (64 MiB written with no fsync showed all
+/// 64 MiB at once on the M4 laptop, Dec 6), but it can lag: in the fill test
+/// it read 0.80 times the engine's own count on GitHub's macOS runner and
+/// 0.86 times in 2 of 20 runs on the M4 (Dec 7). The device counter needs the
+/// sync() before it is read.
+fn process_disk_written() -> Option<u64> {
+    #[cfg(target_os = "macos")]
+    {
+        let mut info: libc::rusage_info_v4 = unsafe { std::mem::zeroed() };
+        let rc = unsafe {
+            libc::proc_pid_rusage(
+                std::process::id() as libc::c_int,
+                libc::RUSAGE_INFO_V4,
+                &mut info as *mut libc::rusage_info_v4 as *mut libc::rusage_info_t,
+            )
+        };
+        (rc == 0).then_some(info.ri_diskio_byteswritten)
+    }
+    #[cfg(target_os = "linux")]
+    {
+        let s = std::fs::read_to_string("/proc/self/io").ok()?;
+        s.lines()
+            .find_map(|l| l.strip_prefix("write_bytes: "))
+            .and_then(|v| v.trim().parse().ok())
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+    {
+        None
+    }
+}
+
+/// Bytes written to the machine's block devices by everything on it
+/// (macOS IOBlockStorageDriver statistics, Linux /proc/diskstats).
+fn device_disk_written() -> Option<u64> {
+    #[cfg(target_os = "macos")]
+    {
+        let out = std::process::Command::new("ioreg")
+            .args(["-c", "IOBlockStorageDriver", "-r", "-w", "0"])
+            .output()
+            .ok()?;
+        let text = String::from_utf8_lossy(&out.stdout);
+        let mut total = None;
+        for part in text.split("\"Bytes (Write)\"=").skip(1) {
+            let digits: String = part.chars().take_while(|c| c.is_ascii_digit()).collect();
+            *total.get_or_insert(0u64) += digits.parse::<u64>().ok()?;
+        }
+        total
+    }
+    #[cfg(target_os = "linux")]
+    {
+        // Whole disks only, so partitions are not counted twice.
+        let s = std::fs::read_to_string("/proc/diskstats").ok()?;
+        let mut total = 0u64;
+        for l in s.lines() {
+            let f: Vec<&str> = l.split_whitespace().collect();
+            if f.len() < 10 {
+                continue;
+            }
+            let name = f[2];
+            let whole = (name.starts_with("nvme") && !name.contains('p'))
+                || ((name.starts_with("sd") || name.starts_with("vd"))
+                    && !name.ends_with(|c: char| c.is_ascii_digit()));
+            if whole {
+                total += f[9].parse::<u64>().ok()? * 512;
+            }
+        }
+        Some(total)
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+    {
+        None
+    }
+}
+
 /// YCSB's ZipfianGenerator (Gray et al. "Quickly generating billion-record
 /// synthetic databases") over `items` elements, theta 0.99.
 struct Zipfian {
@@ -491,10 +589,34 @@ fn random_value(rng: &mut impl RngCore, buf: &mut [u8]) {
     rng.fill_bytes(buf);
 }
 
+/// A loaded value: random bytes, then (when it is 12 bytes or more) the
+/// record id in bytes 0..8 and a CRC-32 of bytes 12.. in bytes 8..12, so a
+/// read can tell a value that is wrong from one that is only the right size.
+fn load_value(rng: &mut impl RngCore, id: u64, buf: &mut [u8]) {
+    rng.fill_bytes(buf);
+    if buf.len() >= 12 {
+        buf[..8].copy_from_slice(&id.to_le_bytes());
+        let crc = crc32fast::hash(&buf[12..]);
+        buf[8..12].copy_from_slice(&crc.to_le_bytes());
+    }
+}
+
+/// Whether `v` is the value `load_value` wrote for `id`.
+fn value_matches(id: u64, v: &[u8]) -> bool {
+    v.len() >= 12
+        && v[..8] == id.to_le_bytes()
+        && v[8..12] == crc32fast::hash(&v[12..]).to_le_bytes()
+}
+
 /// Load phase: `records` inserts split evenly across threads, hashed keys.
-fn load(store: &dyn Store, args: &Args) -> (Duration, Hists) {
+/// With `seq`, threads instead take ids from one shared counter and write
+/// sequential keys, so the keys reach the engine in ascending order (out of
+/// order only among the writes in flight at once).
+fn load(store: &dyn Store, args: &Args, seq: bool) -> (Duration, Hists) {
     let t0 = Instant::now();
     let per = args.records / args.threads as u64;
+    let next = AtomicU64::new(0);
+    let next = &next;
     let hists: Vec<Hists> = std::thread::scope(|s| {
         let handles: Vec<_> = (0..args.threads)
             .map(|t| {
@@ -502,6 +624,20 @@ fn load(store: &dyn Store, args: &Args) -> (Duration, Hists) {
                     let mut rng = StdRng::seed_from_u64(args.seed * 7919 + t as u64);
                     let mut h = Hists::new();
                     let mut val = vec![0u8; args.value_size];
+                    if seq {
+                        loop {
+                            let id = next.fetch_add(1, Ordering::Relaxed);
+                            if id >= args.records {
+                                break;
+                            }
+                            load_value(&mut rng, id, &mut val);
+                            let k = make_seq_key(id);
+                            let t = Instant::now();
+                            store.put(&k, &val);
+                            h.record(Op::Insert, t.elapsed().as_nanos() as u64);
+                        }
+                        return h;
+                    }
                     let start = t as u64 * per;
                     let end = if t + 1 == args.threads {
                         args.records
@@ -509,7 +645,7 @@ fn load(store: &dyn Store, args: &Args) -> (Duration, Hists) {
                         start + per
                     };
                     for id in start..end {
-                        random_value(&mut rng, &mut val);
+                        load_value(&mut rng, id, &mut val);
                         let k = make_key(id);
                         let t = Instant::now();
                         store.put(&k, &val);
@@ -645,7 +781,144 @@ fn machine() -> Value {
     })
 }
 
+/// Every record must read back: a full scan counts them, and a sample of
+/// point reads checks each value's id and checksum (`load_value`). Returns
+/// the rows counted and the point reads made.
+fn read_back(
+    store: &dyn Store,
+    records: u64,
+    value_size: usize,
+    seq: bool,
+) -> Result<(u64, u64), String> {
+    let rows = store.scan(b"", records as usize + 1) as u64;
+    if rows != records {
+        return Err(format!("scan found {rows} rows, not {records}"));
+    }
+    let samples = records.min(1000);
+    for i in 0..samples {
+        let id = i * records / samples;
+        let k = if seq { make_seq_key(id) } else { make_key(id) };
+        match store.get(&k) {
+            Some(v) if v.len() == value_size && value_matches(id, &v) => {}
+            Some(_) => return Err(format!("record {id} read back a wrong value")),
+            None => return Err(format!("record {id} is missing")),
+        }
+    }
+    Ok((rows, samples))
+}
+
+/// A failed read-back fails the run.
+fn verified(wl: &str, r: Result<(u64, u64), String>) -> (u64, u64) {
+    match r {
+        Ok(v) => v,
+        Err(e) => panic!("{wl}: {e}"),
+    }
+}
+
+/// One `fillseq` or `fillrandom` run: load every record once into a fresh
+/// database, flush and wait for compaction, measure, then read it all back.
+fn one_fill(args: &Args, wl: &str, run_index: usize) {
+    let seq = wl == "fillseq";
+    assert!(args.value_size >= 12, "{wl} needs --value-size 12 or more");
+    let path = args.dir.join(format!("{}-{}", args.engine, wl));
+    let _ = std::fs::remove_dir_all(&path);
+    std::fs::create_dir_all(&path).unwrap();
+    let user_bytes = args.records * (20 + args.value_size) as u64;
+    let proc0 = process_disk_written();
+    let dev0 = device_disk_written();
+    let store = open_store(&args.engine, &path, args);
+    eprintln!(
+        "[{} {}] run {}: {} records x {} B on {} threads",
+        args.engine, wl, run_index, args.records, args.value_size, args.threads
+    );
+    let (load_d, load_h) = load(store.as_ref(), args, seq);
+    let written_at_load_end = store.bytes_written();
+    let t = Instant::now();
+    store.settle();
+    let settle_d = t.elapsed();
+    let written = store.bytes_written();
+    let disk = dir_bytes(&path);
+    // Write the page cache back, so the OS counters include every byte the
+    // engine wrote and has not deleted since.
+    unsafe { libc::sync() };
+    let proc1 = process_disk_written();
+    let dev1 = device_disk_written();
+
+    let (rows, samples) = verified(
+        wl,
+        read_back(store.as_ref(), args.records, args.value_size, seq),
+    );
+
+    let delta = |a: Option<u64>, b: Option<u64>| Some(b?.saturating_sub(a?));
+    let amp = |w: Option<u64>| w.map(|w| w as f64 / user_bytes as f64);
+    let proc_written = delta(proc0, proc1);
+    let dev_written = delta(dev0, dev1);
+    let writes_per_sec = ops_per_sec(args.records, load_d);
+    eprintln!(
+        "[{} {}] {:.0} writes/s, write amp {} (OS: process {}, device {}), space amp {:.2}",
+        args.engine,
+        wl,
+        writes_per_sec,
+        amp(written).map_or("n/a".into(), |a| format!("{a:.2}")),
+        amp(proc_written).map_or("n/a".into(), |a| format!("{a:.2}")),
+        amp(dev_written).map_or("n/a".into(), |a| format!("{a:.2}")),
+        disk as f64 / user_bytes as f64
+    );
+    let mut rec = json!({
+        "engine": args.engine,
+        "workload": wl,
+        "run_index": run_index,
+        "records": args.records,
+        "threads": args.threads,
+        "value_size": args.value_size,
+        "key_size": 20,
+        "seed": args.seed,
+        "commit": std::env::var("BENCH_COMMIT").ok(),
+        "machine": machine(),
+        "settings": {
+            "wal": "on, written with write(2) per write group, no fsync",
+            "compression": "none",
+            "memtable_mib": args.memtable_mib,
+            "cache_mib": args.cache_mib,
+            "compaction_threads": (args.engine == "lsm").then_some(args.compaction_threads),
+            "compaction_pick": (args.engine == "lsm").then_some(args.compaction_pick.as_str()),
+            "rocksdb": (args.engine == "rocksdb").then_some(ROCKSDB_VERSION),
+        },
+        "user_bytes": user_bytes,
+        "load": {
+            "secs": load_d.as_secs_f64(),
+            "writes_per_sec": writes_per_sec,
+            "latency": hist_json(&load_h.all),
+            "engine_bytes_written": written_at_load_end,
+            "write_amplification": amp(written_at_load_end),
+        },
+        "settle_secs": settle_d.as_secs_f64(),
+        "engine_bytes_written": written,
+        "write_amplification": amp(written),
+        "process_disk_bytes_written": proc_written,
+        "process_write_amplification": amp(proc_written),
+        "device_bytes_written": dev_written,
+        "device_write_amplification": amp(dev_written),
+        "disk_bytes": disk,
+        "space_amplification": disk as f64 / user_bytes as f64,
+        "verified": { "rows": rows, "point_reads": samples },
+    });
+    rec["engine_stats"] = store.extra();
+    append_json(&args.json, &rec);
+    drop(store);
+    if !args.keep {
+        let _ = std::fs::remove_dir_all(&path);
+    }
+}
+
 fn one_workload(args: &Args, wl: &str, run_index: usize) {
+    if wl.starts_with("fill") {
+        assert!(
+            wl == "fillseq" || wl == "fillrandom",
+            "unknown workload {wl}"
+        );
+        return one_fill(args, wl, run_index);
+    }
     let path = args.dir.join(format!("{}-{}", args.engine, wl));
     let _ = std::fs::remove_dir_all(&path);
     std::fs::create_dir_all(&path).unwrap();
@@ -656,7 +929,7 @@ fn one_workload(args: &Args, wl: &str, run_index: usize) {
         "[{} {}] run {} load {} records x {} B on {} threads",
         args.engine, wl, run_index, args.records, args.value_size, args.threads
     );
-    let (load_d, load_h) = load(store.as_ref(), args);
+    let (load_d, load_h) = load(store.as_ref(), args, false);
     let load_written = store.bytes_written();
     eprintln!(
         "[{} {}] load: {:.1}s, {:.0} ops/s, p99 {:.1} us",
@@ -780,5 +1053,249 @@ fn main() {
         for wl in &workloads {
             one_workload(&args, wl, r);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sequential_keys_sort_in_id_order() {
+        let ids = [0u64, 1, 15, 16, 255, 256, 1 << 32, u64::MAX];
+        for w in ids.windows(2) {
+            assert!(
+                make_seq_key(w[0]) < make_seq_key(w[1]),
+                "{} vs {}",
+                w[0],
+                w[1]
+            );
+        }
+        assert_eq!(&make_seq_key(0x1f), b"user000000000000001f");
+    }
+
+    /// An in-memory store whose reads can be made to go wrong.
+    #[derive(Default)]
+    struct Fake {
+        map: parking_lot::Mutex<std::collections::BTreeMap<Vec<u8>, Vec<u8>>>,
+        arrivals: parking_lot::Mutex<Vec<Vec<u8>>>,
+    }
+
+    impl Store for Fake {
+        fn put(&self, k: &[u8], v: &[u8]) {
+            let mut map = self.map.lock();
+            self.arrivals.lock().push(k.to_vec());
+            map.insert(k.to_vec(), v.to_vec());
+        }
+        fn get(&self, k: &[u8]) -> Option<Vec<u8>> {
+            self.map.lock().get(k).cloned()
+        }
+        fn scan(&self, start: &[u8], n: usize) -> usize {
+            self.map.lock().range(start.to_vec()..).take(n).count()
+        }
+        fn settle(&self) {}
+        fn bytes_written(&self) -> Option<u64> {
+            None
+        }
+        fn extra(&self) -> Value {
+            Value::Null
+        }
+    }
+
+    fn filled(records: u64, seq: bool) -> Fake {
+        let f = Fake::default();
+        let mut rng = StdRng::seed_from_u64(3);
+        let mut v = vec![0u8; 40];
+        for id in 0..records {
+            load_value(&mut rng, id, &mut v);
+            let k = if seq { make_seq_key(id) } else { make_key(id) };
+            f.put(&k, &v);
+        }
+        f
+    }
+
+    #[test]
+    fn read_back_passes_an_intact_store_and_fails_a_wrong_one() {
+        for seq in [false, true] {
+            let key = |id| if seq { make_seq_key(id) } else { make_key(id) };
+            assert_eq!(
+                read_back(&filled(2000, seq), 2000, 40, seq),
+                Ok((2000, 1000))
+            );
+
+            let lost = filled(2000, seq);
+            lost.map.lock().remove(&key(1998).to_vec());
+            assert!(read_back(&lost, 2000, 40, seq)
+                .unwrap_err()
+                .contains("scan found 1999"));
+
+            let extra = filled(2000, seq);
+            extra.put(b"user~", &[0u8; 40]);
+            assert!(read_back(&extra, 2000, 40, seq)
+                .unwrap_err()
+                .contains("scan found 2001"));
+
+            // Record 2's value swapped for record 4's (both are sampled):
+            // the count is right and the length is right.
+            let swapped = filled(2000, seq);
+            let four = swapped.get(&key(4)).unwrap();
+            swapped.put(&key(2), &four);
+            assert!(read_back(&swapped, 2000, 40, seq)
+                .unwrap_err()
+                .contains("record 2 read back a wrong value"));
+
+            let flipped = filled(2000, seq);
+            let mut v = flipped.get(&key(6)).unwrap();
+            v[30] ^= 0x40;
+            flipped.put(&key(6), &v);
+            assert!(read_back(&flipped, 2000, 40, seq)
+                .unwrap_err()
+                .contains("record 6 read back a wrong value"));
+
+            // A missing sampled key, with an extra row keeping the count.
+            let moved = filled(2000, seq);
+            let v = moved.map.lock().remove(&key(8).to_vec()).unwrap();
+            moved.put(b"user~", &v);
+            assert!(read_back(&moved, 2000, 40, seq)
+                .unwrap_err()
+                .contains("record 8 is missing"));
+
+            assert!(read_back(&filled(2000, seq), 2000, 41, seq)
+                .unwrap_err()
+                .contains("record 0 read back a wrong value"));
+        }
+    }
+
+    /// Arrivals below the largest key already written.
+    fn late_arrivals(f: &Fake) -> usize {
+        let mut max: Option<Vec<u8>> = None;
+        let mut late = 0;
+        for k in f.arrivals.lock().iter() {
+            if max.as_ref().is_some_and(|m| k < m) {
+                late += 1;
+            } else {
+                max = Some(k.clone());
+            }
+        }
+        late
+    }
+
+    #[test]
+    fn fillseq_keys_reach_the_store_nearly_in_order_and_fillrandom_keys_do_not() {
+        let n = 80_000u64;
+        let args = Args::parse_from([
+            "ycsb",
+            "--records",
+            "80000",
+            "--threads",
+            "8",
+            "--value-size",
+            "40",
+        ]);
+        let seq = Fake::default();
+        load(&seq, &args, true);
+        assert_eq!(seq.map.lock().len() as u64, n);
+        // A writer that took its id and then waited (for the store's lock,
+        // or the CPU) arrives behind ids taken after it, but only by about
+        // the number of writes in flight. Contiguous ranges per thread would
+        // put most keys tens of thousands of ids behind.
+        let mut max = 0u64;
+        let mut lags: Vec<u64> = seq
+            .arrivals
+            .lock()
+            .iter()
+            .map(|k| {
+                let id = u64::from_str_radix(std::str::from_utf8(&k[4..]).unwrap(), 16).unwrap();
+                max = max.max(id);
+                max - id
+            })
+            .collect();
+        lags.sort_unstable();
+        let p99 = lags[lags.len() * 99 / 100];
+        // 84 to 149 on a loaded M4 (Dec 6); contiguous ranges give tens of thousands.
+        assert!(
+            p99 <= 1000,
+            "fillseq: 99% of keys arrive within {p99} ids of the newest"
+        );
+
+        let random = Fake::default();
+        load(&random, &args, false);
+        assert_eq!(random.map.lock().len() as u64, n);
+        let late = late_arrivals(&random);
+        assert!(
+            late * 2 > n as usize,
+            "fillrandom: only {late} of {n} arrived late"
+        );
+    }
+
+    #[test]
+    #[should_panic(expected = "fillseq: record 5 is missing")]
+    fn a_failed_read_back_fails_the_run() {
+        verified("fillseq", Err("record 5 is missing".into()));
+    }
+
+    #[test]
+    fn a_passed_read_back_returns_its_counts() {
+        assert_eq!(verified("fillseq", Ok((7, 3))), (7, 3));
+    }
+
+    #[test]
+    fn a_loaded_value_is_recognised_and_a_changed_one_is_not() {
+        let mut rng = StdRng::seed_from_u64(1);
+        let mut v = vec![0u8; 100];
+        load_value(&mut rng, 42, &mut v);
+        assert!(value_matches(42, &v));
+        assert!(!value_matches(43, &v));
+        let mut w = v.clone();
+        w[50] ^= 1;
+        assert!(!value_matches(42, &w));
+        let mut other = vec![0u8; 100];
+        load_value(&mut rng, 42, &mut other);
+        assert_ne!(v, other, "values are random beyond the header");
+        assert!(value_matches(42, &other));
+    }
+
+    #[test]
+    fn the_rocksdb_version_named_in_results_is_the_one_in_cargo_lock() {
+        let lock = include_str!("../../Cargo.lock");
+        let sys = lock
+            .split("[[package]]")
+            .find(|p| p.contains("name = \"librocksdb-sys\""))
+            .expect("librocksdb-sys in Cargo.lock");
+        let version = sys
+            .lines()
+            .find_map(|l| l.strip_prefix("version = "))
+            .unwrap();
+        let version = version.trim_matches('"');
+        assert!(
+            ROCKSDB_VERSION.contains(version),
+            "{ROCKSDB_VERSION} vs {version}"
+        );
+        let rocks = lock
+            .split("[[package]]")
+            .find(|p| p.contains("name = \"rocksdb\""))
+            .expect("rocksdb in Cargo.lock");
+        let version = rocks
+            .lines()
+            .find_map(|l| l.strip_prefix("version = "))
+            .unwrap();
+        assert!(ROCKSDB_VERSION.contains(&format!("crate {}", version.trim_matches('"'))));
+    }
+
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    #[test]
+    fn the_process_disk_counter_sees_a_synced_write() {
+        let dir = tempfile::tempdir().unwrap();
+        let before = process_disk_written().expect("counter available");
+        let mut f = std::fs::File::create(dir.path().join("f")).unwrap();
+        f.write_all(&vec![7u8; 8 << 20]).unwrap();
+        f.sync_all().unwrap();
+        let after = process_disk_written().unwrap();
+        assert!(
+            after - before >= 8 << 20,
+            "counted {} of 8 MiB",
+            after - before
+        );
+        assert!(device_disk_written().is_some());
     }
 }

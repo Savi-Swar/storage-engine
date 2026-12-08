@@ -1,0 +1,288 @@
+# Write path against RocksDB: fillseq and fillrandom
+
+Roadmap targets: 500k writes/s on one node, and write and space
+amplification within 20% of RocksDB's on the same machine.
+
+## What runs
+
+`ycsb --workload fillseq` and `ycsb --workload fillrandom`
+(`src/bin/ycsb.rs`) load every record once into a fresh database, from
+8 writer threads. Then they flush and wait until compaction is idle, and
+measure. Last, they read everything back. A full scan must count every
+record. Then 1,000 point reads spread over the ids must each return the
+value written: every value carries its record id and a CRC-32 of the rest of
+the value, so a value that is stale, belongs to another record or is
+corrupt fails the run, not only a missing one.
+
+- **fillseq:** keys are `user` followed by the record id as 16 hex digits.
+  Threads take ids from one shared counter, so keys reach the engine in
+  ascending order, out of order only among the writes in flight at once.
+- **fillrandom:** keys are `user` followed by 16 hex digits of a 64-bit hash
+  of the id, so they arrive in random order. Each id is written once.
+  Unlike `db_bench`'s fillrandom, which draws keys with replacement, nothing
+  is overwritten, so all the data written is live.
+- **Values:** random bytes, except the first 12, which hold the id and the
+  checksum. Neither engine can compress them, and compression is off in
+  both. Keys are 20 bytes.
+
+`scripts/fillbench.sh` runs the matrix as timed steps under the bench
+protocol (`~/Projects/BENCH-PROTOCOL.md`):
+
+| Value size | Records   | User data |
+| ---------- | --------- | --------- |
+| 100 B      | 8,000,000 | 960 MB    |
+| 1000 B     | 1,000,000 | 1,020 MB  |
+
+Each cell runs for both workloads, both engines and 3 reps. The engine
+that goes first alternates from cell to cell and rep to rep.
+
+Every step waits for its gate: memory free 20% or more, the compressor at
+4 GB or less, no other process over 50% CPU, and the Mac on AC power with
+the battery at `MIN_BATTERY` (default 40%) or more. The compressor cap was
+raised to 6 GB for one slot on Dec 7, when other projects' idle servers held
+it above 4 GB; that slot ran with the compressor at 4.3 to 6.1 GB and swap
+near 3.6 GB, and RocksDB ran up to 2x slower in it than in the slot before
+(below). The cap is back at 4 GB. On AC power the Mac
+runs at full speed whatever the charge.
+
+A gate that is not met releases the lock while it waits, and gives up after
+30 minutes. On a busy afternoon that starves the slot: other sessions'
+builds and tests start in each gap (an attempt on the afternoon of Dec 7
+was stopped for this after its first steps; its runs are not kept). For a window the other sessions
+agree to keep clear, `HOLD_LOCK=1` keeps the lock while a gate waits; a gate
+still not met after `GATE_WAIT_S` (120 s) runs the step anyway and records
+`gate_met: false` with what was over the limit, which the summary flags; and
+no step's gate starts later than `CAP_S` (45 minutes) after the first lock, a
+stopped slot saying `partial: true` in `slot.json`. A step whose gate starts
+just inside the cap can begin up to `GATE_WAIT_S` plus its cooldown later:
+in the Dec 7 14:25Z slot the last step began 46 minutes 5 seconds after the
+first, so the lock was held about 46 minutes. Losing AC power or a low
+battery still stops the slot. Without `HOLD_LOCK` the gate behaves as
+before; every slot now writes `slot.json`, and every sidecar has `gate_met`
+and `gate_busy`. Each step's sidecar records the
+battery level, whether it was charging, and `pmset -g therm` (thermal,
+performance and CPU power warning levels) before and after.
+`scripts/fillbench_summary.py` writes the medians and ranges to
+`summary.json`.
+
+## Settings, matched
+
+| Setting         | This engine                              | RocksDB 8.10.0 (rocksdb crate 0.22.0)                      |
+| --------------- | ---------------------------------------- | ---------------------------------------------------------- |
+| WAL             | on, one `write(2)` per write group       | on, one write per write group (`manual_wal_flush` off)     |
+| Sync            | none (`SyncPolicy::Never`)               | none (`WriteOptions::set_sync(false)`)                     |
+| Memtable        | 64 MiB, at most 2 immutable              | 64 MiB write buffer, `max_write_buffer_number` 3           |
+| L0 triggers     | compaction 4, slowdown 20, stop 36       | the same                                                   |
+| Levels          | base 256 MiB, ×10, 64 MiB files, 7       | the same, static level targets (`dynamic_level_bytes` off) |
+| Blocks          | 4 KiB, Bloom 10 bits/key, no compression | the same                                                   |
+| Block cache     | 256 MiB                                  | 256 MiB LRU                                                |
+| Background work | 1 flush thread, 1 compaction thread      | `max_background_jobs` 2 (1 flush, 1 compaction)            |
+
+Neither engine fsyncs, so both are durable across a process crash only.
+
+## What is reported
+
+- **writes/s:** records divided by the load phase's wall time, as the
+  client threads see it. It does not include the flush and compaction
+  that follow (`settle_secs`, reported beside it).
+- **Write amplification:** bytes the engine wrote (WAL, flushes and
+  compaction outputs) up to the end of the settle, divided by user bytes
+  (records × (20 + value size)). It comes from the engine's own counters
+  and RocksDB's statistics, and it is the figure the README quotes.
+  - It includes the settle: the last flush, and every compaction until
+    the tree is idle. So each engine pays its full compaction debt for
+    the data it was given.
+  - `load.write_amplification` stops at the end of the load phase and is
+    reported beside it.
+  - Beside it, `process_write_amplification` comes from the operating
+    system's count of this process's disk writes (macOS
+    `proc_pid_rusage`, Linux `/proc/self/io`), taken after a `sync()`.
+    It can lag the engine's own count when read: the fill test has seen
+    0.80 and 0.86 times it on macOS (Dec 7), so it is a cross-check, and
+    the headline write amplification is the engine's own count.
+  - `device_write_amplification` counts the whole machine's block-device
+    writes (macOS IOBlockStorageDriver, Linux `/proc/diskstats`), so other
+    processes add to it. It is a sanity bound, not a result.
+- **Space amplification:** bytes in the database directory after the
+  settle, divided by user bytes.
+- **Gaps:** a throughput gap is called only when both engines have at
+  least 3 runs, the same number each, and their ranges do not overlap.
+  Otherwise the cell says "not called".
+- **Flags:** `scripts/fillbench_summary.py` flags a run, and keeps it,
+  when any of these apply:
+  - its step missed the quiet gate;
+  - it ran without the HARD lock;
+  - it failed;
+  - swap grew more than 1 GB;
+  - it has no slot record.
+
+  It also flags duplicate runs, slot records with no run, and a mix of
+  commits.
+
+- **Unsteady runs:** a run whose step lost AC power, or whose thermal or
+  performance warning state changed, is flagged and also left out of the
+  medians, ranges and gap calls, so it is never a headline number. Each
+  engine's `excluded` counts them.
+
+## Results (Dec 7, full slot): a loss on every cell
+
+Slot `results/fillbench/2026-12-07T1300Z/` (harness `5ab14eb`, engine code
+as merged at `69cfffe`), M4 laptop on AC power, 3 runs per engine in each
+cell, run with `HOLD_LOCK=1` in a window the other sessions kept clear (see
+Method). Medians, with the range over runs:
+
+| Workload, value | this engine writes/s | RocksDB writes/s | ratio | write amp (this / RocksDB) | space amp (this / RocksDB) | runs each |
+|---|---|---|---|---|---|---|
+| fillseq, 100 B (8M records) | 358k (358k to 363k) | 515k (514k to 519k) | 0.69x | 3.34 / 2.02 | 1.11 / 0.97 | 3 |
+| fillseq, 1000 B (1M) | 257k (254k to 260k) | 436k (390k to 438k) | 0.59x | 3.00 / 2.02 | 1.03 / 1.01 | 3 |
+| fillrandom, 100 B (8M) | 296k (295k to 299k) | 456k (412k to 465k) | 0.65x | 6.03 / 3.91 | 1.11 / 1.05 | 3 |
+| fillrandom, 1000 B (1M) | 231k (230k to 236k) | 342k (316k to 342k) | 0.68x | 4.17 / 3.94 | 1.03 / 1.02 | 3 |
+
+The summary script calls RocksDB faster in all four cells: 3 runs each and
+no overlap between the engines' throughput ranges. Every step started at a
+1-minute load of 2.49 or less with no background work, no swap growth, and
+no change of power or thermal state. 13 of the 24 steps ran with the gate
+not met. In all 13 the memory compressor held 4,132 to 5,152 MB against the
+gate's 4,096 MB, with 51% or more of memory free; in 12 that was the only
+reason, and in one (`fillrandom-100-rocksdb-r3`) `signpost_reporter` and
+`spotlightknowledged` were also over 50% CPU. They are flagged, not dropped.
+In every cell each unflagged RocksDB run (4 of 12) is faster than every run
+of this engine, so the result does not rest on the flagged runs. (Several
+medians are flagged runs; neither of the two runs the sampler saw
+contended, below, is a median.) A separate sampler
+(`sampler.jsonl`: load, processes over 50% CPU and over 1 GB resident,
+every 15 s) took at least one sample in 15 of the 24 steps; the 1000 B
+steps last 3 to 5 s, so 9 steps have none and could have been contended
+unseen. Of the 15 it saw, it found another process at about 100% CPU in two,
+both RocksDB runs: a Chrome renderer in `fillseq-1000-rocksdb-r2` and
+`spotlightknowledged` in `fillrandom-100-rocksdb-r3`. Those are the two
+slowest RocksDB runs in their cells (390k and 412k), so if anything they
+narrow the gap. This engine's write and space amplification match the first
+slot's to two decimals.
+
+Do the 13 runs with the gate not met differ from the 11 others? Measured
+as each run's writes/s against the median of its engine's runs in its cell,
+the flagged runs sit at -0.1% on average (median +0.2%, range -9.5% to
++2.1%) and the others at -1.8% (median 0.0%, range -10.6% to +0.9%). The
+noise floor, the spread of one engine's 3 runs in a cell, is 2.5% at the
+median and 11.5% at most. So the flagged runs do not differ beyond the
+noise. The three runs more than 3% off their cell's median are all RocksDB
+runs below it (412k, 390k and 316k): one flagged, two not, and two of them
+the steps where the sampler saw another process at about 100% CPU.
+
+## After PR 57 (Dec 7, 14:25Z): write amplification down, throughput not up
+
+Slot `results/fillbench/2026-12-07T1425Z/` (harness `56103a5`: the engine
+of main `21b23b7`, which includes PR 57's L0 trivial move, and the
+`HOLD_LOCK` harness), same settings as the full slot above. It stopped at
+its 45-minute cap after 19 of 24 steps (`slot.json`: `partial: true`), so it
+is a partial slot. The 5 steps not run are fillseq 1000 B RocksDB rep 3,
+and rep 3 of both engines on fillrandom 100 B and on fillrandom 1000 B.
+Both fillseq cells have 3 runs of this engine; the other cells have 2. This
+engine's numbers, before (full slot, 3 runs) and after:
+
+| Cell | write amp before | write amp after | compaction writes / user bytes, after (before) | trivial moves, after (before) | writes/s before | writes/s after |
+|---|---|---|---|---|---|---|
+| fillseq, 100 B | 3.34 (3.335 to 3.344) | 2.50 (2.463 to 2.608) | 0.15 to 0.29 (1.02 to 1.03) | 40 to 44 (14 to 16) | 358k (358k to 363k) | 354k (351k to 358k) |
+| fillseq, 1000 B | 3.00 (3.003 to 3.080) | 2.29 (2.288 to 2.348) | 0.24 to 0.30 (0.95 to 1.03) | 24 (12) | 257k (254k to 260k) | 256k (247k to 267k) |
+| fillrandom, 100 B | 6.03 | 6.07 (6.03 and 6.10) | 3.71 and 3.79 (3.71) | 6 (6) | 296k | 273k (252k and 294k) |
+| fillrandom, 1000 B | 4.17 | 4.17 | 2.12 (2.05 to 2.18) | 9 (9) | 231k | 224k |
+
+- Write amplification on fillseq fell by 0.84 (100 B) and 0.71 (1000 B),
+  against this engine's fillseq run-to-run spread of 0.009 to 0.145 within a slot; the
+  before and after ranges do not overlap. Compaction now rewrites 0.15 to
+  0.30 of the user bytes, not about 1.0. It is not 0. By the counters
+  (there is no overlap counter), the likely cause is that with 8 writer
+  threads some flushed L0 files' key ranges still overlap, and those merge. Fillrandom, whose L0 files overlap, did not change, as predicted.
+- Throughput did not improve, a negative result. This engine writes at
+  0.68x (100 B) and 0.62x (1000 B, 2 RocksDB runs) RocksDB's fillseq rate,
+  against 0.69x and 0.59x before. At 1000 B its own range overlaps the
+  before range. At 100 B it measured 358k to 354k writes/s, 1% lower; the
+  ranges do not overlap, but they miss by only 80 writes/s. 17 of 19 steps ran over the 4,096 MB
+  compressor gate (4,139 to 5,854 MB when the gate last read it), so this
+  slot can neither call the 1% a regression nor rule one out. This slot gives no sign that the
+  write-amplification gap was what limited this engine's write rate.
+- 17 of 19 steps ran with the gate not met, which leaves 2 unflagged runs:
+  too few for a flagged-against-unflagged comparison. Write amplification
+  comes from the engine's own counters and does not depend on the machine
+  being quiet; the fillrandom cells, which PR 57 does not change, repeat
+  the full slot's medians to within 0.072.
+
+## First slot (Dec 7, 00:27Z): cut short
+
+Slot `results/fillbench/2026-12-07T0027Z/` (harness `f0a8396`, the engine
+code as merged in PR 51), M4 laptop on AC power, every step at a start load
+of 2.5 or less with no background work recorded. Medians, with the range
+over runs:
+
+| Workload, value             | this engine writes/s | RocksDB writes/s    | ratio | write amp (this / RocksDB) | space amp (this / RocksDB) | runs each |
+| --------------------------- | -------------------- | ------------------- | ----- | -------------------------- | -------------------------- | --------- |
+| fillseq, 100 B (8M records) | 347k (343k to 351k)  | 488k (468k to 507k) | 0.71x | 3.34 / 2.13                | 1.11 / 0.97                | 2         |
+| fillseq, 1000 B (1M)        | 265k (257k to 273k)  | 420k (398k to 441k) | 0.63x | 3.00 / 2.02                | 1.03 / 1.01                | 2         |
+| fillrandom, 100 B (8M)      | 288k (285k to 290k)  | 416k (400k to 432k) | 0.69x | 6.03 / 3.90                | 1.11 / 1.05                | 2         |
+| fillrandom, 1000 B (1M)     | 222k                 | 316k                | 0.70x | 4.17 / 3.94                | 1.03 / 1.02                | 1         |
+
+This engine writes at 0.63x to 0.71x RocksDB's rate, and its write
+amplification is 1.06x to 1.57x RocksDB's. Where both engines have 2 runs,
+the throughput ranges do not overlap. The slot was cut short: the Mac went
+off AC power during the 15th step, and the gate before the 16th gave up
+after 30 minutes, so each cell has 2 runs, not 3, and fillrandom at 1000 B has 1 (its second
+RocksDB run lost AC power during the step and is flagged and left out).
+With 2 runs the summary script does not call a gap, so "no overlap" here is
+a reading of the ranges, not the script's verdict.
+
+A second slot (`results/fillbench/2026-12-07T0336Z/`, harness `c8eae81`)
+ran 6 steps, one run per engine on three cells, with the compressor cap
+raised to 6 GB, at 4.3 to 6.1 GB compressed and 3.6 GB of swap. RocksDB's
+numbers swung there while this engine's stayed close to the first slot's:
+fillseq 100 B 336k against RocksDB's 441k (0.76x), fillseq 1000 B 252k
+against 195k (1.29x, RocksDB at under half its first-slot median), and
+fillrandom 100 B 275k against 248k (1.11x). Two of the three cells reverse
+the first slot's result, which is why a slot under memory pressure is not
+used: it is committed as recorded and left out above.
+
+Where the extra writes come from, in bytes written per user byte (WAL,
+flush, compaction; from each run's `engine_stats`):
+
+- fillseq: compaction rewrites 1.02x (100 B) and 0.95x (1000 B) of the
+  data here, against 0.00x to 0.22x (100 B) and 0.00x (1000 B) for RocksDB.
+  By the code and the counters (there is no per-level byte counter):
+  `src/compaction.rs` moves a file down without rewriting it (a trivial
+  move) only from level 1 and below, so every L0 to L1 compaction merges,
+  even when the L0 files overlap nothing; at 100 B, 16 trivial moves match
+  the 16 files on L2, and 7 compactions wrote every byte once.
+  Since PR 57, an L0 compaction whose files overlap neither one another
+  nor any L1 file moves them down unchanged (`tests/trivial_move.rs`).
+  Prediction, written before any measurement: fillseq write amplification
+  falls from 3.34 to about 2.3 (100 B) and from 3.00 to about 2.05
+  (1000 B), and fillrandom barely changes (its L0 files overlap).
+  Measured (below, "After PR 57"): 2.50 and 2.29, so the prediction
+  missed by about 0.2. It assumed every L0 file would move; by the counters
+  (there is no overlap counter), with 8 writer threads some flushed L0
+  files' key ranges overlap, and those still merge.
+  fillrandom did not change.
+- 100 B values: the WAL writes 1.21x the user bytes (RocksDB 1.05x) and
+  flushed tables are 1.11x (RocksDB 0.97x on fillseq, 1.05x on
+  fillrandom): per-record overhead.
+- fillrandom, 100 B: compaction writes 3.71x the user bytes against
+  RocksDB's 1.81x. Not explained yet.
+
+Neither engine stalled writes in any run (stall time 0).
+
+## Limits
+
+- AC power and the thermal state are sampled before and after each step,
+  so a dropout that recovers within a step is not seen.
+
+- One laptop SSD with the page cache warm. Neither engine fsyncs, so
+  writes/s measures the engine and the page cache more than the device.
+- Results from one machine are relative, not absolute.
+- One thread count (8) and two value sizes.
+- The load's wall time includes the client building each value (random
+  bytes and a CRC-32 of them), the same work for both engines.
+- `fillrandom` never overwrites, so it has no garbage for compaction to
+  drop, and space amplification shows only table overhead and levels
+  waiting to merge.
+- If `scripts/fillbench.sh` is killed with SIGKILL, it leaves its HARD lock
+  line behind, and nothing expires it. It removes the line on any other
+  exit.

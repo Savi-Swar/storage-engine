@@ -1,0 +1,165 @@
+{"t": "2026-12-07T13:00:37Z", "load1": 1.99, "over_50pct_cpu": [{"pid": 14653, "pcpu": 99.9, "rss_mb": 261, "comm": "/Users/savi/.rustup/toolchains/stable-aarch64-apple-darwin/bin/rustc"}], "over_1gb_rss": []}
+{"t": "2026-12-07T13:00:52Z", "load1": 2.21, "over_50pct_cpu": [{"pid": 14766, "pcpu": 200.1, "rss_mb": 28, "comm": "/Users/savi/Projects/search-engine-shardcheck/target/debug/build/searchcore/e6c14ed1c104bfba/out/searchcore-e6c14ed1c104bfba"}], "over_1gb_rss": []}
+{"t": "2026-12-07T13:01:07Z", "load1": 2.23, "over_50pct_cpu": [{"pid": 14766, "pcpu": 197.0, "rss_mb": 24, "comm": "/Users/savi/Projects/search-engine-shardcheck/target/debug/build/searchcore/e6c14ed1c104bfba/out/searchcore-e6c14ed1c104bfba"}], "over_1gb_rss": [{"pid": 10850, "pcpu": 6.8, "rss_mb": 1081, "comm": "/Applications/Claude.app/Contents/Frameworks/Claude Helper (Renderer).app/Contents/MacOS/Claude Helper (Renderer)"}]}
+{"t": "2026-12-07T13:01:22Z", "load1": 2.73, "over_50pct_cpu": [{"pid": 15098, "pcpu": 605.0, "rss_mb": 109, "comm": "/private/tmp/claude-501/s/623662082720/scratchpad/target-wtfill/release/ycsb"}], "over_1gb_rss": [{"pid": 10850, "pcpu": 7.1, "rss_mb": 1097, "comm": "/Applications/Claude.app/Contents/Frameworks/Claude Helper (Renderer).app/Contents/MacOS/Claude Helper (Renderer)"}]}
+{"t": "2026-12-07T13:01:37Z", "load1": 3.62, "over_50pct_cpu": [], "over_1gb_rss": [{"pid": 10850, "pcpu": 0.7, "rss_mb": 1063, "comm": "/Applications/Claude.app/Contents/Frameworks/Claude Helper (Renderer).app/Contents/MacOS/Claude Helper (Renderer)"}]}
+{"t": "2026-12-07T13:01:52Z", "load1": 3.02, "over_50pct_cpu": [{"pid": 24688, "pcpu": 83.7, "rss_mb": 181, "comm": "/Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Versions/158.0.8127.108/Helpers/Google Chrome Helper (Aperitif Renderer).app/Contents/MacOS/Google Chrome Helper (Aperitif Renderer)"}], "over_1gb_rss": [{"pid": 10850, "pcpu": 0.0, "rss_mb": 1063, "comm": "/Applications/Claude.app/Contents/Frameworks/Claude Helper (Renderer).app/Contents/MacOS/Claude Helper (Renderer)"}]}
+{"t": "2026-12-07T13:02:07Z", "load1": 2.66, "over_50pct_cpu": [], "over_1gb_rss": [{"pid": 10850, "pcpu": 0.0, "rss_mb": 1063, "comm": "/Applications/Claude.app/Contents/Frameworks/Claude Helper (Renderer).app/Contents/MacOS/Claude Helper (Renderer)"}]}
+{"t": "2026-12-07T13:02:22Z", "load1": 2.44, "over_50pct_cpu": [{"pid": 15636, "pcpu": 269.6, "rss_mb": 90, "comm": "/private/tmp/claude-501/s/623662082720/scratchpad/target-wtfill/release/ycsb"}], "over_1gb_rss": [{"pid": 10850, "pcpu": 0.0, "rss_mb": 1064, "comm": "/Applications/Claude.app/Contents/Frameworks/Claude Helper (Renderer).app/Contents/MacOS/Claude Helper (Renderer)"}]}
+{"t": "2026-12-07T13:02:37Z", "load1": 3.04, "over_50pct_cpu": [{"pid": 15636, "pcpu": 275.1, "rss_mb": 429, "comm": "/private/tmp/claude-501/s/623662082720/scratchpad/target-wtfill/release/ycsb"}], "over_1gb_rss": []}
+{"t": "2026-12-07T13:02:52Z", "load1": 3.06, "over_50pct_cpu": [{"pid": 49289, "pcpu": 50.6, "rss_mb": 386, "comm": "/Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Versions/158.0.8127.108/Helpers/Google Chrome Helper (Aperitif Renderer).app/Contents/MacOS/Google Chrome Helper (Aperitif Renderer)"}], "over_1gb_rss": []}
+{"t": "2026-12-07T13:03:07Z", "load1": 2.6, "over_50pct_cpu": [], "over_1gb_rss": []}
+{"t": "2026-12-07T13:03:23Z", "load1": 2.41, "over_50pct_cpu": [], "over_1gb_rss": []}
+{"t": "2026-12-07T13:03:38Z", "load1": 2.39, "over_50pct_cpu": [{"pid": 16121, "pcpu": 68.7, "rss_mb": 3, "comm": "top"}], "over_1gb_rss": []}
+{"t": "2026-12-07T13:03:53Z", "load1": 2.08, "over_50pct_cpu": [], "over_1gb_rss": []}
+{"t": "2026-12-07T13:04:08Z", "load1": 1.91, "over_50pct_cpu": [], "over_1gb_rss": []}
+{"t": "2026-12-07T13:04:23Z", "load1": 1.93, "over_50pct_cpu": [], "over_1gb_rss": []}
+{"t": "2026-12-07T13:04:38Z", "load1": 1.95, "over_50pct_cpu": [], "over_1gb_rss": []}
+{"t": "2026-12-07T13:04:53Z", "load1": 1.96, "over_50pct_cpu": [{"pid": 16512, "pcpu": 256.7, "rss_mb": 397, "comm": "/private/tmp/claude-501/s/623662082720/scratchpad/target-wtfill/release/ycsb"}], "over_1gb_rss": []}
+{"t": "2026-12-07T13:05:08Z", "load1": 2.17, "over_50pct_cpu": [], "over_1gb_rss": []}
+{"t": "2026-12-07T13:05:23Z", "load1": 1.91, "over_50pct_cpu": [], "over_1gb_rss": []}
+{"t": "2026-12-07T13:05:38Z", "load1": 1.79, "over_50pct_cpu": [], "over_1gb_rss": []}
+{"t": "2026-12-07T13:05:53Z", "load1": 1.89, "over_50pct_cpu": [], "over_1gb_rss": []}
+{"t": "2026-12-07T13:06:08Z", "load1": 1.7, "over_50pct_cpu": [], "over_1gb_rss": []}
+{"t": "2026-12-07T13:06:24Z", "load1": 1.83, "over_50pct_cpu": [], "over_1gb_rss": []}
+{"t": "2026-12-07T13:06:39Z", "load1": 1.65, "over_50pct_cpu": [], "over_1gb_rss": []}
+{"t": "2026-12-07T13:06:54Z", "load1": 1.65, "over_50pct_cpu": [], "over_1gb_rss": []}
+{"t": "2026-12-07T13:07:09Z", "load1": 1.58, "over_50pct_cpu": [], "over_1gb_rss": []}
+{"t": "2026-12-07T13:07:24Z", "load1": 1.53, "over_50pct_cpu": [{"pid": 24522, "pcpu": 85.9, "rss_mb": 748, "comm": "/Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Versions/158.0.8127.108/Helpers/Google Chrome Helper (Aperitif Renderer).app/Contents/MacOS/Google Chrome Helper (Aperitif Renderer)"}], "over_1gb_rss": []}
+{"t": "2026-12-07T13:07:39Z", "load1": 1.63, "over_50pct_cpu": [{"pid": 17688, "pcpu": 61.6, "rss_mb": 3, "comm": "top"}], "over_1gb_rss": [{"pid": 24522, "pcpu": 0.0, "rss_mb": 1953, "comm": "/Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Versions/158.0.8127.108/Helpers/Google Chrome Helper (Aperitif Renderer).app/Contents/MacOS/Google Chrome Helper (Aperitif Renderer)"}]}
+{"t": "2026-12-07T13:07:54Z", "load1": 3.17, "over_50pct_cpu": [{"pid": 17760, "pcpu": 800.0, "rss_mb": 131, "comm": "/private/tmp/claude-501/s/623662082720/scratchpad/target-wtfill/release/ycsb"}], "over_1gb_rss": [{"pid": 24522, "pcpu": 0.0, "rss_mb": 1950, "comm": "/Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Versions/158.0.8127.108/Helpers/Google Chrome Helper (Aperitif Renderer).app/Contents/MacOS/Google Chrome Helper (Aperitif Renderer)"}]}
+{"t": "2026-12-07T13:08:09Z", "load1": 2.76, "over_50pct_cpu": [], "over_1gb_rss": [{"pid": 24522, "pcpu": 0.0, "rss_mb": 1950, "comm": "/Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Versions/158.0.8127.108/Helpers/Google Chrome Helper (Aperitif Renderer).app/Contents/MacOS/Google Chrome Helper (Aperitif Renderer)"}]}
+{"t": "2026-12-07T13:08:24Z", "load1": 2.45, "over_50pct_cpu": [{"pid": 18113, "pcpu": 253.4, "rss_mb": 272, "comm": "/private/tmp/claude-501/s/623662082720/scratchpad/target-wtfill/release/ycsb"}], "over_1gb_rss": [{"pid": 24522, "pcpu": 0.0, "rss_mb": 1950, "comm": "/Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Versions/158.0.8127.108/Helpers/Google Chrome Helper (Aperitif Renderer).app/Contents/MacOS/Google Chrome Helper (Aperitif Renderer)"}]}
+{"t": "2026-12-07T13:08:39Z", "load1": 2.42, "over_50pct_cpu": [{"pid": 18113, "pcpu": 246.9, "rss_mb": 451, "comm": "/private/tmp/claude-501/s/623662082720/scratchpad/target-wtfill/release/ycsb"}], "over_1gb_rss": []}
+{"t": "2026-12-07T13:08:54Z", "load1": 2.34, "over_50pct_cpu": [], "over_1gb_rss": []}
+{"t": "2026-12-07T13:09:09Z", "load1": 2.18, "over_50pct_cpu": [], "over_1gb_rss": []}
+{"t": "2026-12-07T13:09:25Z", "load1": 2.0, "over_50pct_cpu": [], "over_1gb_rss": []}
+{"t": "2026-12-07T13:09:40Z", "load1": 2.22, "over_50pct_cpu": [], "over_1gb_rss": []}
+{"t": "2026-12-07T13:09:55Z", "load1": 1.95, "over_50pct_cpu": [], "over_1gb_rss": []}
+{"t": "2026-12-07T13:10:10Z", "load1": 1.66, "over_50pct_cpu": [], "over_1gb_rss": []}
+{"t": "2026-12-07T13:10:25Z", "load1": 1.51, "over_50pct_cpu": [{"pid": 60859, "pcpu": 53.9, "rss_mb": 1813, "comm": "/Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Versions/158.0.8127.108/Helpers/Google Chrome Helper (Aperitif Renderer).app/Contents/MacOS/Google Chrome Helper (Aperitif Renderer)"}], "over_1gb_rss": [{"pid": 60859, "pcpu": 53.9, "rss_mb": 1813, "comm": "/Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Versions/158.0.8127.108/Helpers/Google Chrome Helper (Aperitif Renderer).app/Contents/MacOS/Google Chrome Helper (Aperitif Renderer)"}]}
+{"t": "2026-12-07T13:10:40Z", "load1": 1.78, "over_50pct_cpu": [{"pid": 18880, "pcpu": 80.8, "rss_mb": 447, "comm": "/private/tmp/claude-501/s/623662082720/scratchpad/target-wtfill/release/ycsb"}], "over_1gb_rss": []}
+{"t": "2026-12-07T13:10:55Z", "load1": 1.82, "over_50pct_cpu": [], "over_1gb_rss": []}
+{"t": "2026-12-07T13:11:10Z", "load1": 1.79, "over_50pct_cpu": [], "over_1gb_rss": []}
+{"t": "2026-12-07T13:11:25Z", "load1": 1.77, "over_50pct_cpu": [], "over_1gb_rss": []}
+{"t": "2026-12-07T13:11:40Z", "load1": 1.67, "over_50pct_cpu": [], "over_1gb_rss": []}
+{"t": "2026-12-07T13:11:55Z", "load1": 1.82, "over_50pct_cpu": [], "over_1gb_rss": []}
+{"t": "2026-12-07T13:12:10Z", "load1": 2.01, "over_50pct_cpu": [], "over_1gb_rss": []}
+{"t": "2026-12-07T13:12:26Z", "load1": 1.79, "over_50pct_cpu": [], "over_1gb_rss": []}
+{"t": "2026-12-07T13:12:41Z", "load1": 2.04, "over_50pct_cpu": [], "over_1gb_rss": []}
+{"t": "2026-12-07T13:12:56Z", "load1": 2.48, "over_50pct_cpu": [], "over_1gb_rss": []}
+{"t": "2026-12-07T13:13:11Z", "load1": 2.22, "over_50pct_cpu": [], "over_1gb_rss": []}
+{"t": "2026-12-07T13:13:26Z", "load1": 1.95, "over_50pct_cpu": [], "over_1gb_rss": []}
+{"t": "2026-12-07T13:13:41Z", "load1": 1.96, "over_50pct_cpu": [], "over_1gb_rss": []}
+{"t": "2026-12-07T13:13:56Z", "load1": 1.98, "over_50pct_cpu": [{"pid": 20170, "pcpu": 65.2, "rss_mb": 4, "comm": "top"}], "over_1gb_rss": []}
+{"t": "2026-12-07T13:14:11Z", "load1": 1.83, "over_50pct_cpu": [], "over_1gb_rss": []}
+{"t": "2026-12-07T13:14:26Z", "load1": 1.73, "over_50pct_cpu": [], "over_1gb_rss": []}
+{"t": "2026-12-07T13:14:41Z", "load1": 1.7, "over_50pct_cpu": [], "over_1gb_rss": []}
+{"t": "2026-12-07T13:14:56Z", "load1": 1.71, "over_50pct_cpu": [], "over_1gb_rss": []}
+{"t": "2026-12-07T13:15:11Z", "load1": 2.46, "over_50pct_cpu": [{"pid": 20523, "pcpu": 261.5, "rss_mb": 442, "comm": "/private/tmp/claude-501/s/623662082720/scratchpad/target-wtfill/release/ycsb"}], "over_1gb_rss": []}
+{"t": "2026-12-07T13:15:27Z", "load1": 2.91, "over_50pct_cpu": [], "over_1gb_rss": []}
+{"t": "2026-12-07T13:15:42Z", "load1": 2.56, "over_50pct_cpu": [], "over_1gb_rss": []}
+{"t": "2026-12-07T13:15:57Z", "load1": 2.21, "over_50pct_cpu": [], "over_1gb_rss": []}
+{"t": "2026-12-07T13:16:12Z", "load1": 2.01, "over_50pct_cpu": [], "over_1gb_rss": []}
+{"t": "2026-12-07T13:16:27Z", "load1": 1.93, "over_50pct_cpu": [{"pid": 21015, "pcpu": 54.9, "rss_mb": 3, "comm": "top"}], "over_1gb_rss": []}
+{"t": "2026-12-07T13:16:42Z", "load1": 1.73, "over_50pct_cpu": [], "over_1gb_rss": []}
+{"t": "2026-12-07T13:16:57Z", "load1": 1.56, "over_50pct_cpu": [], "over_1gb_rss": []}
+{"t": "2026-12-07T13:17:12Z", "load1": 1.52, "over_50pct_cpu": [], "over_1gb_rss": []}
+{"t": "2026-12-07T13:17:27Z", "load1": 1.47, "over_50pct_cpu": [], "over_1gb_rss": []}
+{"t": "2026-12-07T13:17:42Z", "load1": 2.51, "over_50pct_cpu": [{"pid": 21389, "pcpu": 805.9, "rss_mb": 124, "comm": "/private/tmp/claude-501/s/623662082720/scratchpad/target-wtfill/release/ycsb"}], "over_1gb_rss": []}
+{"t": "2026-12-07T13:17:57Z", "load1": 2.65, "over_50pct_cpu": [], "over_1gb_rss": []}
+{"t": "2026-12-07T13:18:12Z", "load1": 2.36, "over_50pct_cpu": [], "over_1gb_rss": []}
+{"t": "2026-12-07T13:18:28Z", "load1": 2.13, "over_50pct_cpu": [], "over_1gb_rss": []}
+{"t": "2026-12-07T13:18:43Z", "load1": 1.95, "over_50pct_cpu": [{"pid": 21906, "pcpu": 730.2, "rss_mb": 118, "comm": "/private/tmp/claude-501/s/623662082720/scratchpad/target-wtfill/release/ycsb"}, {"pid": 49289, "pcpu": 99.4, "rss_mb": 1416, "comm": "/Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Versions/158.0.8127.108/Helpers/Google Chrome Helper (Aperitif Renderer).app/Contents/MacOS/Google Chrome Helper (Aperitif Renderer)"}], "over_1gb_rss": [{"pid": 49289, "pcpu": 99.4, "rss_mb": 1416, "comm": "/Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Versions/158.0.8127.108/Helpers/Google Chrome Helper (Aperitif Renderer).app/Contents/MacOS/Google Chrome Helper (Aperitif Renderer)"}]}
+{"t": "2026-12-07T13:18:58Z", "load1": 2.08, "over_50pct_cpu": [{"pid": 49289, "pcpu": 96.6, "rss_mb": 1454, "comm": "/Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Versions/158.0.8127.108/Helpers/Google Chrome Helper (Aperitif Renderer).app/Contents/MacOS/Google Chrome Helper (Aperitif Renderer)"}], "over_1gb_rss": [{"pid": 49289, "pcpu": 96.6, "rss_mb": 1454, "comm": "/Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Versions/158.0.8127.108/Helpers/Google Chrome Helper (Aperitif Renderer).app/Contents/MacOS/Google Chrome Helper (Aperitif Renderer)"}]}
+{"t": "2026-12-07T13:19:13Z", "load1": 1.84, "over_50pct_cpu": [{"pid": 22495, "pcpu": 63.9, "rss_mb": 3, "comm": "top"}], "over_1gb_rss": [{"pid": 49289, "pcpu": 0.0, "rss_mb": 1456, "comm": "/Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Versions/158.0.8127.108/Helpers/Google Chrome Helper (Aperitif Renderer).app/Contents/MacOS/Google Chrome Helper (Aperitif Renderer)"}]}
+{"t": "2026-12-07T13:19:28Z", "load1": 2.26, "over_50pct_cpu": [{"pid": 22531, "pcpu": 271.0, "rss_mb": 470, "comm": "/private/tmp/claude-501/s/623662082720/scratchpad/target-wtfill/release/ycsb"}], "over_1gb_rss": []}
+{"t": "2026-12-07T13:19:43Z", "load1": 3.18, "over_50pct_cpu": [], "over_1gb_rss": []}
+{"t": "2026-12-07T13:19:58Z", "load1": 2.86, "over_50pct_cpu": [], "over_1gb_rss": []}
+{"t": "2026-12-07T13:20:13Z", "load1": 2.75, "over_50pct_cpu": [], "over_1gb_rss": []}
+{"t": "2026-12-07T13:20:28Z", "load1": 2.5, "over_50pct_cpu": [], "over_1gb_rss": []}
+{"t": "2026-12-07T13:20:43Z", "load1": 2.02, "over_50pct_cpu": [{"pid": 10452, "pcpu": 73.4, "rss_mb": 23, "comm": "/usr/libexec/duetexpertd"}], "over_1gb_rss": []}
+{"t": "2026-12-07T13:20:58Z", "load1": 1.94, "over_50pct_cpu": [{"pid": 524, "pcpu": 54.8, "rss_mb": 38, "comm": "/System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/Metadata.framework/Versions/A/Support/mds_stores"}], "over_1gb_rss": []}
+{"t": "2026-12-07T13:21:13Z", "load1": 1.8, "over_50pct_cpu": [], "over_1gb_rss": []}
+{"t": "2026-12-07T13:21:29Z", "load1": 1.69, "over_50pct_cpu": [], "over_1gb_rss": []}
+{"t": "2026-12-07T13:21:44Z", "load1": 1.54, "over_50pct_cpu": [], "over_1gb_rss": []}
+{"t": "2026-12-07T13:21:59Z", "load1": 2.56, "over_50pct_cpu": [{"pid": 23389, "pcpu": 810.9, "rss_mb": 123, "comm": "/private/tmp/claude-501/s/623662082720/scratchpad/target-wtfill/release/ycsb"}], "over_1gb_rss": []}
+{"t": "2026-12-07T13:22:14Z", "load1": 2.92, "over_50pct_cpu": [], "over_1gb_rss": []}
+{"t": "2026-12-07T13:22:29Z", "load1": 2.5, "over_50pct_cpu": [], "over_1gb_rss": []}
+{"t": "2026-12-07T13:22:44Z", "load1": 2.17, "over_50pct_cpu": [], "over_1gb_rss": []}
+{"t": "2026-12-07T13:22:59Z", "load1": 2.18, "over_50pct_cpu": [], "over_1gb_rss": []}
+{"t": "2026-12-07T13:23:14Z", "load1": 2.0, "over_50pct_cpu": [], "over_1gb_rss": []}
+{"t": "2026-12-07T13:23:29Z", "load1": 1.78, "over_50pct_cpu": [], "over_1gb_rss": []}
+{"t": "2026-12-07T13:23:44Z", "load1": 1.61, "over_50pct_cpu": [], "over_1gb_rss": []}
+{"t": "2026-12-07T13:23:59Z", "load1": 1.77, "over_50pct_cpu": [], "over_1gb_rss": []}
+{"t": "2026-12-07T13:24:14Z", "load1": 1.67, "over_50pct_cpu": [], "over_1gb_rss": []}
+{"t": "2026-12-07T13:24:30Z", "load1": 1.99, "over_50pct_cpu": [], "over_1gb_rss": []}
+{"t": "2026-12-07T13:24:45Z", "load1": 1.85, "over_50pct_cpu": [], "over_1gb_rss": []}
+{"t": "2026-12-07T13:25:00Z", "load1": 2.11, "over_50pct_cpu": [], "over_1gb_rss": []}
+{"t": "2026-12-07T13:25:15Z", "load1": 1.93, "over_50pct_cpu": [], "over_1gb_rss": []}
+{"t": "2026-12-07T13:25:30Z", "load1": 1.73, "over_50pct_cpu": [], "over_1gb_rss": []}
+{"t": "2026-12-07T13:25:45Z", "load1": 1.8, "over_50pct_cpu": [], "over_1gb_rss": []}
+{"t": "2026-12-07T13:26:00Z", "load1": 1.76, "over_50pct_cpu": [], "over_1gb_rss": []}
+{"t": "2026-12-07T13:26:15Z", "load1": 1.59, "over_50pct_cpu": [], "over_1gb_rss": []}
+{"t": "2026-12-07T13:26:30Z", "load1": 1.6, "over_50pct_cpu": [], "over_1gb_rss": []}
+{"t": "2026-12-07T13:26:45Z", "load1": 1.54, "over_50pct_cpu": [], "over_1gb_rss": [{"pid": 10850, "pcpu": 0.1, "rss_mb": 1032, "comm": "/Applications/Claude.app/Contents/Frameworks/Claude Helper (Renderer).app/Contents/MacOS/Claude Helper (Renderer)"}]}
+{"t": "2026-12-07T13:27:00Z", "load1": 1.42, "over_50pct_cpu": [], "over_1gb_rss": [{"pid": 10850, "pcpu": 0.0, "rss_mb": 1032, "comm": "/Applications/Claude.app/Contents/Frameworks/Claude Helper (Renderer).app/Contents/MacOS/Claude Helper (Renderer)"}]}
+{"t": "2026-12-07T13:27:16Z", "load1": 2.88, "over_50pct_cpu": [{"pid": 25525, "pcpu": 797.2, "rss_mb": 121, "comm": "/private/tmp/claude-501/s/623662082720/scratchpad/target-wtfill/release/ycsb"}], "over_1gb_rss": [{"pid": 10850, "pcpu": 0.0, "rss_mb": 1032, "comm": "/Applications/Claude.app/Contents/Frameworks/Claude Helper (Renderer).app/Contents/MacOS/Claude Helper (Renderer)"}]}
+{"t": "2026-12-07T13:27:31Z", "load1": 3.17, "over_50pct_cpu": [], "over_1gb_rss": [{"pid": 10850, "pcpu": 0.0, "rss_mb": 1032, "comm": "/Applications/Claude.app/Contents/Frameworks/Claude Helper (Renderer).app/Contents/MacOS/Claude Helper (Renderer)"}]}
+{"t": "2026-12-07T13:27:46Z", "load1": 2.84, "over_50pct_cpu": [], "over_1gb_rss": [{"pid": 10850, "pcpu": 0.0, "rss_mb": 1035, "comm": "/Applications/Claude.app/Contents/Frameworks/Claude Helper (Renderer).app/Contents/MacOS/Claude Helper (Renderer)"}]}
+{"t": "2026-12-07T13:28:01Z", "load1": 2.71, "over_50pct_cpu": [], "over_1gb_rss": [{"pid": 10850, "pcpu": 0.0, "rss_mb": 1035, "comm": "/Applications/Claude.app/Contents/Frameworks/Claude Helper (Renderer).app/Contents/MacOS/Claude Helper (Renderer)"}]}
+{"t": "2026-12-07T13:28:16Z", "load1": 2.33, "over_50pct_cpu": [], "over_1gb_rss": [{"pid": 10850, "pcpu": 0.0, "rss_mb": 1035, "comm": "/Applications/Claude.app/Contents/Frameworks/Claude Helper (Renderer).app/Contents/MacOS/Claude Helper (Renderer)"}]}
+{"t": "2026-12-07T13:28:31Z", "load1": 2.19, "over_50pct_cpu": [{"pid": 10451, "pcpu": 166.6, "rss_mb": 18, "comm": "/System/Library/Frameworks/Contacts.framework/Support/contactsd"}], "over_1gb_rss": [{"pid": 10850, "pcpu": 0.0, "rss_mb": 1035, "comm": "/Applications/Claude.app/Contents/Frameworks/Claude Helper (Renderer).app/Contents/MacOS/Claude Helper (Renderer)"}]}
+{"t": "2026-12-07T13:28:46Z", "load1": 2.27, "over_50pct_cpu": [], "over_1gb_rss": [{"pid": 10850, "pcpu": 0.0, "rss_mb": 1036, "comm": "/Applications/Claude.app/Contents/Frameworks/Claude Helper (Renderer).app/Contents/MacOS/Claude Helper (Renderer)"}]}
+{"t": "2026-12-07T13:29:01Z", "load1": 2.14, "over_50pct_cpu": [], "over_1gb_rss": [{"pid": 10850, "pcpu": 0.0, "rss_mb": 1036, "comm": "/Applications/Claude.app/Contents/Frameworks/Claude Helper (Renderer).app/Contents/MacOS/Claude Helper (Renderer)"}]}
+{"t": "2026-12-07T13:29:16Z", "load1": 2.27, "over_50pct_cpu": [{"pid": 26281, "pcpu": 270.3, "rss_mb": 436, "comm": "/private/tmp/claude-501/s/623662082720/scratchpad/target-wtfill/release/ycsb"}], "over_1gb_rss": [{"pid": 10850, "pcpu": 0.0, "rss_mb": 1036, "comm": "/Applications/Claude.app/Contents/Frameworks/Claude Helper (Renderer).app/Contents/MacOS/Claude Helper (Renderer)"}]}
+{"t": "2026-12-07T13:29:31Z", "load1": 2.21, "over_50pct_cpu": [{"pid": 26281, "pcpu": 77.3, "rss_mb": 444, "comm": "/private/tmp/claude-501/s/623662082720/scratchpad/target-wtfill/release/ycsb"}], "over_1gb_rss": []}
+{"t": "2026-12-07T13:29:46Z", "load1": 2.15, "over_50pct_cpu": [], "over_1gb_rss": []}
+{"t": "2026-12-07T13:30:02Z", "load1": 1.89, "over_50pct_cpu": [], "over_1gb_rss": []}
+{"t": "2026-12-07T13:30:17Z", "load1": 1.76, "over_50pct_cpu": [], "over_1gb_rss": []}
+{"t": "2026-12-07T13:30:32Z", "load1": 1.67, "over_50pct_cpu": [], "over_1gb_rss": []}
+{"t": "2026-12-07T13:30:47Z", "load1": 1.75, "over_50pct_cpu": [], "over_1gb_rss": []}
+{"t": "2026-12-07T13:31:02Z", "load1": 1.65, "over_50pct_cpu": [], "over_1gb_rss": []}
+{"t": "2026-12-07T13:31:17Z", "load1": 1.43, "over_50pct_cpu": [], "over_1gb_rss": []}
+{"t": "2026-12-07T13:31:32Z", "load1": 1.88, "over_50pct_cpu": [], "over_1gb_rss": []}
+{"t": "2026-12-07T13:31:47Z", "load1": 1.85, "over_50pct_cpu": [], "over_1gb_rss": []}
+{"t": "2026-12-07T13:32:02Z", "load1": 1.66, "over_50pct_cpu": [], "over_1gb_rss": []}
+{"t": "2026-12-07T13:32:17Z", "load1": 1.51, "over_50pct_cpu": [], "over_1gb_rss": []}
+{"t": "2026-12-07T13:32:32Z", "load1": 1.4, "over_50pct_cpu": [], "over_1gb_rss": []}
+{"t": "2026-12-07T13:32:47Z", "load1": 2.0, "over_50pct_cpu": [], "over_1gb_rss": []}
+{"t": "2026-12-07T13:33:03Z", "load1": 1.86, "over_50pct_cpu": [], "over_1gb_rss": []}
+{"t": "2026-12-07T13:33:18Z", "load1": 1.75, "over_50pct_cpu": [], "over_1gb_rss": []}
+{"t": "2026-12-07T13:33:33Z", "load1": 1.72, "over_50pct_cpu": [], "over_1gb_rss": []}
+{"t": "2026-12-07T13:33:48Z", "load1": 1.56, "over_50pct_cpu": [], "over_1gb_rss": []}
+{"t": "2026-12-07T13:34:03Z", "load1": 1.58, "over_50pct_cpu": [], "over_1gb_rss": []}
+{"t": "2026-12-07T13:34:18Z", "load1": 2.27, "over_50pct_cpu": [], "over_1gb_rss": []}
+{"t": "2026-12-07T13:34:33Z", "load1": 2.14, "over_50pct_cpu": [{"pid": 10452, "pcpu": 92.9, "rss_mb": 28, "comm": "/usr/libexec/duetexpertd"}], "over_1gb_rss": []}
+{"t": "2026-12-07T13:34:48Z", "load1": 1.95, "over_50pct_cpu": [], "over_1gb_rss": []}
+{"t": "2026-12-07T13:35:03Z", "load1": 1.89, "over_50pct_cpu": [{"pid": 28614, "pcpu": 98.8, "rss_mb": 18, "comm": "/System/Library/Frameworks/CoreSpotlight.framework/spotlightknowledged"}], "over_1gb_rss": []}
+{"t": "2026-12-07T13:35:18Z", "load1": 1.85, "over_50pct_cpu": [{"pid": 28614, "pcpu": 100.0, "rss_mb": 21, "comm": "/System/Library/Frameworks/CoreSpotlight.framework/spotlightknowledged"}], "over_1gb_rss": []}
+{"t": "2026-12-07T13:35:33Z", "load1": 1.81, "over_50pct_cpu": [{"pid": 28614, "pcpu": 100.0, "rss_mb": 23, "comm": "/System/Library/Frameworks/CoreSpotlight.framework/spotlightknowledged"}, {"pid": 28775, "pcpu": 98.0, "rss_mb": 37, "comm": "/usr/libexec/signpost_reporter"}], "over_1gb_rss": []}
+{"t": "2026-12-07T13:35:49Z", "load1": 1.99, "over_50pct_cpu": [{"pid": 28614, "pcpu": 99.8, "rss_mb": 26, "comm": "/System/Library/Frameworks/CoreSpotlight.framework/spotlightknowledged"}, {"pid": 28775, "pcpu": 100.0, "rss_mb": 56, "comm": "/usr/libexec/signpost_reporter"}], "over_1gb_rss": []}
+{"t": "2026-12-07T13:36:04Z", "load1": 2.06, "over_50pct_cpu": [{"pid": 28614, "pcpu": 95.3, "rss_mb": 28, "comm": "/System/Library/Frameworks/CoreSpotlight.framework/spotlightknowledged"}, {"pid": 29006, "pcpu": 719.2, "rss_mb": 67, "comm": "/private/tmp/claude-501/s/623662082720/scratchpad/target-wtfill/release/ycsb"}], "over_1gb_rss": []}
+{"t": "2026-12-07T13:36:19Z", "load1": 3.68, "over_50pct_cpu": [{"pid": 29006, "pcpu": 795.1, "rss_mb": 125, "comm": "/private/tmp/claude-501/s/623662082720/scratchpad/target-wtfill/release/ycsb"}, {"pid": 29046, "pcpu": 97.8, "rss_mb": 27, "comm": "/System/Library/Frameworks/CoreSpotlight.framework/spotlightknowledged"}], "over_1gb_rss": []}
+{"t": "2026-12-07T13:36:34Z", "load1": 3.69, "over_50pct_cpu": [], "over_1gb_rss": []}
+{"t": "2026-12-07T13:36:49Z", "load1": 3.32, "over_50pct_cpu": [], "over_1gb_rss": []}
+{"t": "2026-12-07T13:37:04Z", "load1": 2.96, "over_50pct_cpu": [], "over_1gb_rss": []}
+{"t": "2026-12-07T13:37:19Z", "load1": 2.82, "over_50pct_cpu": [], "over_1gb_rss": []}
+{"t": "2026-12-07T13:37:34Z", "load1": 2.89, "over_50pct_cpu": [], "over_1gb_rss": []}
+{"t": "2026-12-07T13:37:49Z", "load1": 2.47, "over_50pct_cpu": [], "over_1gb_rss": []}
+{"t": "2026-12-07T13:38:04Z", "load1": 2.14, "over_50pct_cpu": [], "over_1gb_rss": []}
+{"t": "2026-12-07T13:38:19Z", "load1": 2.49, "over_50pct_cpu": [], "over_1gb_rss": []}
+{"t": "2026-12-07T13:38:35Z", "load1": 2.39, "over_50pct_cpu": [{"pid": 29949, "pcpu": 242.0, "rss_mb": 95, "comm": "/private/tmp/claude-501/s/623662082720/scratchpad/target-wtfill/release/ycsb"}], "over_1gb_rss": []}
+{"t": "2026-12-07T13:38:50Z", "load1": 2.89, "over_50pct_cpu": [{"pid": 29949, "pcpu": 276.9, "rss_mb": 451, "comm": "/private/tmp/claude-501/s/623662082720/scratchpad/target-wtfill/release/ycsb"}], "over_1gb_rss": []}
+{"t": "2026-12-07T13:39:05Z", "load1": 3.15, "over_50pct_cpu": [], "over_1gb_rss": []}
+{"t": "2026-12-07T13:39:20Z", "load1": 2.96, "over_50pct_cpu": [], "over_1gb_rss": []}
+{"t": "2026-12-07T13:39:35Z", "load1": 2.6, "over_50pct_cpu": [], "over_1gb_rss": []}
+{"t": "2026-12-07T13:39:50Z", "load1": 2.88, "over_50pct_cpu": [], "over_1gb_rss": []}
+{"t": "2026-12-07T13:40:05Z", "load1": 2.54, "over_50pct_cpu": [], "over_1gb_rss": []}
+{"t": "2026-12-07T13:40:20Z", "load1": 2.28, "over_50pct_cpu": [], "over_1gb_rss": []}
+{"t": "2026-12-07T13:40:35Z", "load1": 2.07, "over_50pct_cpu": [], "over_1gb_rss": []}
+{"t": "2026-12-07T13:40:50Z", "load1": 2.03, "over_50pct_cpu": [], "over_1gb_rss": []}
+{"t": "2026-12-07T13:41:05Z", "load1": 1.88, "over_50pct_cpu": [], "over_1gb_rss": []}
+{"t": "2026-12-07T13:41:20Z", "load1": 2.03, "over_50pct_cpu": [], "over_1gb_rss": []}
+{"t": "2026-12-07T13:41:36Z", "load1": 2.11, "over_50pct_cpu": [], "over_1gb_rss": []}
+{"t": "2026-12-07T13:41:51Z", "load1": 2.09, "over_50pct_cpu": [{"pid": 60859, "pcpu": 95.3, "rss_mb": 1928, "comm": "/Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Versions/158.0.8127.108/Helpers/Google Chrome Helper (Aperitif Renderer).app/Contents/MacOS/Google Chrome Helper (Aperitif Renderer)"}], "over_1gb_rss": [{"pid": 49289, "pcpu": 0.0, "rss_mb": 1548, "comm": "/Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Versions/158.0.8127.108/Helpers/Google Chrome Helper (Aperitif Renderer).app/Contents/MacOS/Google Chrome Helper (Aperitif Renderer)"}, {"pid": 60859, "pcpu": 95.3, "rss_mb": 1928, "comm": "/Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Versions/158.0.8127.108/Helpers/Google Chrome Helper (Aperitif Renderer).app/Contents/MacOS/Google Chrome Helper (Aperitif Renderer)"}]}

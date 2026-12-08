@@ -1,0 +1,29 @@
+{
+  "step": "tpcc-seed1",
+  "commit": "eade949",
+  "start": "2026-12-04T21:52:44Z",
+  "end": "2026-12-04T21:54:18Z",
+  "exit_code": 0,
+  "bg_work": false,
+  "lock_mode": "HARD",
+  "cooldown_wait_s": 50,
+  "start_load1": 2.46,
+  "quiet_gate_load1_max": 2.5,
+  "quiet_gate_met": true,
+  "swap_growth_mb": 0,
+  "swap_growth_ok": true,
+  "before": {
+    "uptime": "16:52  up 1 day,  3:34, 1 user, load averages: 2.46 3.36 4.04",
+    "load1": "2.46",
+    "free_pct": "69",
+    "swap_used_mb": "2523",
+    "top10": " %CPU    RSS COMM\n  4.2 407520 /Users/savi/Library/Application Support/Claude/claude-code/2.1.334/0a42002829ef/claude.app/Contents/MacOS/claude\n  1.2 101744 /Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Versions/158.0.8127.108/Helpers/Google Chrome Helper (Aperitif).app/Contents/MacOS/Google Chrome Helper (Aperitif)\n  1.1  10928 /usr/libexec/searchpartyd\n  0.9 423472 /Users/savi/Library/Application Support/Claude/claude-code/2.1.334/0a42002829ef/claude.app/Contents/MacOS/claude\n  0.9  16976 /usr/libexec/locationd\n  0.9 214384 /Users/savi/Library/Application Support/Claude/claude-code/2.1.334/0a42002829ef/claude.app/Contents/MacOS/claude\n  0.8  31328 /usr/sbin/bluetoothd\n  0.5 382752 /Applications/Claude.app/Contents/MacOS/Claude\n  0.4 410848 /Users/savi/Library/Application Support/Claude/claude-code/2.1.334/0a42002829ef/claude.app/Contents/MacOS/claude\n  0.4 387808 /Users/savi/Library/Application Support/Claude/claude-code/2.1.334/0a42002829ef/claude.app/Contents/MacOS/claude"
+  },
+  "after": {
+    "uptime": "16:54  up 1 day,  3:36, 1 user, load averages: 4.10 3.39 3.96",
+    "load1": "4.10",
+    "free_pct": "69",
+    "swap_used_mb": "2523",
+    "top10": " %CPU    RSS COMM\n  7.3  21904 /System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/Metadata.framework/Versions/A/Support/mds\n  5.7  70384 /System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/Metadata.framework/Versions/A/Support/mds_stores\n  3.7 370128 /Applications/Google Chrome.app/Contents/MacOS/Google Chrome\n  2.4   5360 /System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/FSEvents.framework/Versions/A/Support/fseventsd\n  1.4  15584 /System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/Metadata.framework/Versions/A/Support/mdworker_shared\n  0.9  20528 /System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/Metadata.framework/Versions/A/Support/mdworker_shared\n  0.6  84496 /Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Versions/158.0.8127.108/Helpers/Google Chrome Helper (Aperitif).app/Contents/MacOS/Google Chrome Helper (Aperitif)\n  0.5  15536 /System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/Metadata.framework/Versions/A/Support/mdworker_shared\n  0.5   5520 /System/Library/PrivateFrameworks/CoreDuetContext.framework/Resources/contextstored\n  0.4  15632 /System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/Metadata.framework/Versions/A/Support/mdworker_shared"
+  }
+}

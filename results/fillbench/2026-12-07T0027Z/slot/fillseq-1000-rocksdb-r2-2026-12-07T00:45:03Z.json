@@ -1,0 +1,52 @@
+{
+  "step": "fillseq-1000-rocksdb-r2",
+  "order": 11,
+  "commit": "f0a8396232156e181a575be5668a9e3fc052377a",
+  "start": "2026-12-07T00:45:03Z",
+  "end": "2026-12-07T00:45:05Z",
+  "exit_code": 0,
+  "bg_work": false,
+  "lock_mode_at_end": "HARD",
+  "cooldown_wait_s": 35,
+  "start_load1": 2.41,
+  "quiet_gate_load1_max": 2.5,
+  "quiet_gate_met": true,
+  "swap_growth_mb": 0,
+  "swap_growth_ok": true,
+  "therm_changed": false,
+  "ac_lost": false,
+  "battery_pct": [
+    89,
+    89
+  ],
+  "charging": [
+    true,
+    true
+  ],
+  "before": {
+    "uptime": "19:45  up 3 days,  6:26, 1 user, load averages: 2.41 2.93 2.81",
+    "load1": "2.41",
+    "free_pct": "68",
+    "compressor_mb": "2872",
+    "swap_used_mb": "2783",
+    "power": "Now drawing from 'AC Power'  -InternalBattery-0 (id=23724131)\t89%; charging; 0:34 remaining present: true ",
+    "on_ac": "true",
+    "battery_pct": "89",
+    "charging": "true",
+    "therm": "Note: No thermal warning level has been recorded Note: No performance warning level has been recorded Note: No CPU power status has been recorded ",
+    "top10": " %CPU    RSS COMM\n  1.0   7200 /usr/libexec/opendirectoryd\n  0.8 358992 /Users/savi/Library/Application Support/Claude/claude-code/2.1.334/0a42002829ef/claude.app/Contents/MacOS/claude\n  0.5   3920 /usr/sbin/notifyd\n  0.5 479232 /Applications/Claude.app/Contents/MacOS/Claude\n  0.3   2384 bash\n  0.3   7472 bash\n  0.3  42288 /System/Library/DriverExtensions/com.apple.DriverKit-AppleBCMWLAN.dext/com.apple.DriverKit-AppleBCMWLAN\n  0.2 384352 /Applications/Google Chrome.app/Contents/MacOS/Google Chrome\n  0.2  18416 /sbin/launchd\n  0.1  41136 /Users/savi/Projects/search-engine-diskserve/.venv/bin/python"
+  },
+  "after": {
+    "uptime": "19:45  up 3 days,  6:27, 1 user, load averages: 2.41 2.93 2.81",
+    "load1": "2.41",
+    "free_pct": "69",
+    "compressor_mb": "2868",
+    "swap_used_mb": "2783",
+    "power": "Now drawing from 'AC Power'  -InternalBattery-0 (id=23724131)\t89%; charging; 0:34 remaining present: true ",
+    "on_ac": "true",
+    "battery_pct": "89",
+    "charging": "true",
+    "therm": "Note: No thermal warning level has been recorded Note: No performance warning level has been recorded Note: No CPU power status has been recorded ",
+    "top10": " %CPU    RSS COMM\n  1.0   7200 /usr/libexec/opendirectoryd\n  0.8 241232 /Users/savi/Library/Application Support/Claude/claude-code/2.1.334/0a42002829ef/claude.app/Contents/MacOS/claude\n  0.8 384448 /Applications/Google Chrome.app/Contents/MacOS/Google Chrome\n  0.8 358832 /Users/savi/Library/Application Support/Claude/claude-code/2.1.334/0a42002829ef/claude.app/Contents/MacOS/claude\n  0.7 109440 /Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Versions/158.0.8127.108/Helpers/Google Chrome Helper (Aperitif).app/Contents/MacOS/Google Chrome Helper (Aperitif)\n  0.7   3920 /usr/sbin/notifyd\n  0.4 479296 /Applications/Claude.app/Contents/MacOS/Claude\n  0.4  42288 /System/Library/DriverExtensions/com.apple.DriverKit-AppleBCMWLAN.dext/com.apple.DriverKit-AppleBCMWLAN\n  0.4   2384 bash\n  0.3  18416 /sbin/launchd"
+  }
+}

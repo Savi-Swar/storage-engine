@@ -1,0 +1,54 @@
+{
+  "step": "fillrandom-1000-rocksdb-r1",
+  "order": 8,
+  "commit": "56103a50f93b9100fc641a1e9f7ebbc9c2af49f3",
+  "start": "2026-12-07T14:44:13Z",
+  "end": "2026-12-07T14:44:18Z",
+  "exit_code": 0,
+  "bg_work": false,
+  "lock_mode_at_end": "HARD",
+  "gate_met": false,
+  "gate_busy": "free 57%, compressor 4799 MB; busy: /System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/Metadata.framework/Versions/A/Support/mds",
+  "cooldown_wait_s": 0,
+  "start_load1": 1.49,
+  "quiet_gate_load1_max": 2.5,
+  "quiet_gate_met": true,
+  "swap_growth_mb": 0,
+  "swap_growth_ok": true,
+  "therm_changed": false,
+  "ac_lost": false,
+  "battery_pct": [
+    100,
+    100
+  ],
+  "charging": [
+    true,
+    true
+  ],
+  "before": {
+    "uptime": " 9:44  up 3 days, 20:26, 1 user, load averages: 1.49 1.77 1.89",
+    "load1": "1.49",
+    "free_pct": "57",
+    "compressor_mb": "4799",
+    "swap_used_mb": "4134",
+    "power": "Now drawing from 'AC Power'  -InternalBattery-0 (id=23724131)\t100%; charged; 0:00 remaining present: true ",
+    "on_ac": "true",
+    "battery_pct": "100",
+    "charging": "true",
+    "therm": "Note: No thermal warning level has been recorded Note: No performance warning level has been recorded Note: No CPU power status has been recorded ",
+    "top10": " %CPU    RSS COMM\n 51.4  12592 /System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/Metadata.framework/Versions/A/Support/mds\n  6.3  56960 /System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/Metadata.framework/Versions/A/Support/mds_stores\n  0.7  17280 /usr/libexec/locationd\n  0.3   7456 bash\n  0.2  40400 /System/Library/DriverExtensions/com.apple.DriverKit-AppleBCMWLAN.dext/com.apple.DriverKit-AppleBCMWLAN\n  0.2 295664 /Applications/Google Chrome.app/Contents/MacOS/Google Chrome\n  0.2  99344 /Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Versions/158.0.8127.108/Helpers/Google Chrome Helper (Aperitif).app/Contents/MacOS/Google Chrome Helper (Aperitif)\n  0.2  86928 /Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Versions/158.0.8127.108/Helpers/Google Chrome Helper (Aperitif Renderer).app/Contents/MacOS/Google Chrome Helper (Aperitif Renderer)\n  0.2  10288 /usr/libexec/rapportd\n  0.1   1968 /usr/libexec/clocksyncd"
+  },
+  "after": {
+    "uptime": " 9:44  up 3 days, 20:26, 1 user, load averages: 1.94 1.85 1.92",
+    "load1": "1.94",
+    "free_pct": "45",
+    "compressor_mb": "6681",
+    "swap_used_mb": "4134",
+    "power": "Now drawing from 'AC Power'  -InternalBattery-0 (id=23724131)\t100%; charged; 0:00 remaining present: true ",
+    "on_ac": "true",
+    "battery_pct": "100",
+    "charging": "true",
+    "therm": "Note: No thermal warning level has been recorded Note: No performance warning level has been recorded Note: No CPU power status has been recorded ",
+    "top10": " %CPU    RSS COMM\n  1.0   7744 /usr/libexec/opendirectoryd\n  0.9 291664 /Users/savi/Library/Application Support/Claude/claude-code/2.1.334/0a42002829ef/claude.app/Contents/MacOS/claude\n  0.5 261568 /Applications/Google Chrome.app/Contents/MacOS/Google Chrome\n  0.4 113536 /Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Versions/158.0.8127.108/Helpers/Google Chrome Helper (Aperitif Renderer).app/Contents/MacOS/Google Chrome Helper (Aperitif Renderer)\n  0.4  16048 /usr/libexec/logd\n  0.4  15376 /usr/libexec/locationd\n  0.3   4048 /usr/sbin/notifyd\n  0.3  35056 /opt/homebrew/bin/tailscaled\n  0.2  19584 /sbin/launchd\n  0.2   2384 bash"
+  }
+}

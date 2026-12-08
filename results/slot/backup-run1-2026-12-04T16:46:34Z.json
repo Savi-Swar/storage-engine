@@ -1,0 +1,26 @@
+{
+  "step": "backup-run1",
+  "commit": "c907db7",
+  "start": "2026-12-04T16:46:34Z",
+  "end": "2026-12-04T16:48:55Z",
+  "exit_code": 0,
+  "bg_work": false,
+  "lock_mode": "HARD",
+  "swap_growth_mb": -662,
+  "swap_growth_ok": true,
+  "before": {
+    "uptime": "11:46  up 22:28, 1 user, load averages: 8.73 8.08 6.36",
+    "free_pct": "82",
+    "swap_used_mb": "5542",
+    "foreign": ""
+  },
+  "after": {
+    "uptime": "11:48  up 22:30, 1 user, load averages: 3.06 6.12 5.83",
+    "free_pct": "76",
+    "swap_used_mb": "4880",
+    "foreign": ""
+  },
+  "quiet_gate_load1_max": 2.5,
+  "quiet_gate_met": false,
+  "quiet_gate_note": "added after the slot (Dec 4 review): 1-minute load at the step's start against the 2.5 quiet gate"
+}

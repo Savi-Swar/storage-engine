@@ -1,0 +1,22 @@
+{
+  "mode": "txn",
+  "run_id": "47379305915",
+  "commit": "0fc180d5965b89990686f0976bdfea84c56149f8",
+  "chunks": 29,
+  "load_seconds": 17400,
+  "load_hours": 4.83,
+  "nemesis_events": 10916,
+  "anomalous_chunks": [
+    "arts/campaign-txn-job0/1/1796404492.json"
+  ],
+  "failed_chunks": [
+    {
+      "artifact": "campaign-txn-job0",
+      "chunk": 1,
+      "seed": 591500001,
+      "duration_s": 600,
+      "exit_code": 1
+    }
+  ],
+  "unrun_seconds": 14400
+}

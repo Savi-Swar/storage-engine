@@ -1,0 +1,22 @@
+{
+  "kind": "load",
+  "system": "duckdb",
+  "rows": 1000000000,
+  "load_secs": 48.157955169677734,
+  "rows_per_sec": 20765001.26462267,
+  "db_bytes": 7567847424,
+  "bytes_per_row": 7.567847424,
+  "machine_before": {
+    "load": "{ 17.42 7.32 5.73 }",
+    "cpu": "Apple M4",
+    "cores": 10,
+    "duckdb": "v2.0.1 (Cyanoptera) 8d78114e90"
+  },
+  "machine_after": {
+    "load": "{ 13.94 7.88 6.02 }",
+    "cpu": "Apple M4",
+    "cores": 10,
+    "duckdb": "v2.0.1 (Cyanoptera) 8d78114e90"
+  },
+  "timestamp": 1796402662
+}

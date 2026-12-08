@@ -1,0 +1,26 @@
+{
+  "step": "compaction-lsm-load-t1-rr",
+  "commit": "c907db7",
+  "start": "2026-12-04T16:56:10Z",
+  "end": "2026-12-04T16:56:45Z",
+  "exit_code": 0,
+  "bg_work": false,
+  "lock_mode": "HARD",
+  "swap_growth_mb": -8,
+  "swap_growth_ok": true,
+  "before": {
+    "uptime": "11:56  up 22:38, 1 user, load averages: 2.46 3.32 4.50",
+    "free_pct": "73",
+    "swap_used_mb": "4528",
+    "foreign": ""
+  },
+  "after": {
+    "uptime": "11:56  up 22:38, 1 user, load averages: 2.55 3.25 4.42",
+    "free_pct": "78",
+    "swap_used_mb": "4520",
+    "foreign": ""
+  },
+  "quiet_gate_load1_max": 2.5,
+  "quiet_gate_met": true,
+  "quiet_gate_note": "added after the slot (Dec 4 review): 1-minute load at the step's start against the 2.5 quiet gate"
+}

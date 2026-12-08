@@ -7,11 +7,12 @@ use crate::error::{corrupt, Error, Result};
 use crate::iterator::{InternalIterator, LevelIter, MergeIterator, TableSource};
 use crate::key::{decode_trailer, make_internal_key, seek_key, user_key, Kind, MAX_SEQ};
 use crate::memtable::MemTable;
+use crate::rt::{self, Cv};
 use crate::sstable::reader::BlockCache;
 use crate::sstable::{Compression, Table, TableBuilder};
 use crate::version::{table_path, wal_path, Bounds, FileMeta, VersionEdit, VersionSet};
 use crate::wal::{read_wal, SyncPolicy, WalWriter};
-use parking_lot::{Condvar, Mutex, RwLock};
+use parking_lot::{Mutex, RwLock};
 use serde::Serialize;
 use std::collections::BTreeMap;
 use std::fs;
@@ -19,7 +20,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering as AO};
 use std::sync::Arc;
 use std::thread::JoinHandle;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 #[derive(Clone, Debug)]
 pub struct Options {
@@ -119,6 +120,8 @@ pub struct Stats {
     pub compaction_write_bytes: AtomicU64,
     pub flushes: AtomicU64,
     pub compactions: AtomicU64,
+    /// Files moved down a level without a rewrite (one L0 compaction can
+    /// move several).
     pub trivial_moves: AtomicU64,
     pub stalls: AtomicU64,
     pub stall_micros: AtomicU64,
@@ -193,7 +196,7 @@ struct Pending {
     /// becomes visible to readers all at once.
     ops: Vec<(Kind, Vec<u8>, Vec<u8>)>,
     done: Mutex<Option<Result<()>>>,
-    cv: Condvar,
+    cv: Cv,
 }
 
 fn clone_result(r: &Result<()>) -> Result<()> {
@@ -218,7 +221,7 @@ struct BgState {
 pub(crate) struct DbInner {
     pub(crate) opts: Options,
     pub(crate) dir: PathBuf,
-    _lock: fs::File,
+    _lock: rt::FileLock,
     writer: Mutex<Writer>,
     /// Writers waiting to be committed by the next group leader.
     queue: Mutex<Vec<Arc<Pending>>>,
@@ -227,9 +230,9 @@ pub(crate) struct DbInner {
     pub(crate) opener: Arc<TableOpener>,
     bg: Mutex<BgState>,
     /// Signalled when there may be background work.
-    bg_cv: Condvar,
+    bg_cv: Cv,
     /// Signalled when a flush or compaction finished.
-    done_cv: Condvar,
+    done_cv: Cv,
     pub(crate) stats: Stats,
     /// Highest sequence number whose write group is fully in the memtable.
     /// Readers never look above it, so a batch is all-or-nothing to them.
@@ -245,6 +248,43 @@ pub(crate) struct DbInner {
     /// Compactions in flight (files and output ranges), so concurrent
     /// picks stay disjoint.
     pub(crate) compacting: Mutex<Vec<crate::compaction::Running>>,
+    /// Test-only hooks (empty outside tests); see `race_tests`.
+    #[cfg_attr(not(test), allow(dead_code))]
+    race: RaceHooks,
+}
+
+#[cfg(test)]
+type RaceHook = Arc<dyn Fn() + Send + Sync>;
+
+/// Hooks at the edges of the race windows, so that the tests in
+/// `race_tests` can put the other side inside a window and show that no
+/// wakeup is lost. Empty, and never called, outside tests.
+#[derive(Default, Clone)]
+pub(crate) struct RaceHooks {
+    /// `flush()`, between checking `imm` (under `bg`) and waiting on
+    /// `done_cv`.
+    #[cfg(test)]
+    waiter_window: Option<RaceHook>,
+    /// The flush thread, after picking a memtable and before flushing it.
+    #[cfg(test)]
+    flusher_working: Option<RaceHook>,
+    /// The flush thread, after notifying that a memtable is flushed.
+    #[cfg(test)]
+    flusher_notified: Option<RaceHook>,
+    /// The flush thread, between checking `imm` (under `bg`) and waiting
+    /// on `bg_cv`.
+    #[cfg(test)]
+    flusher_window: Option<RaceHook>,
+    /// `rotate()`, after notifying the flush thread.
+    #[cfg(test)]
+    rotated: Option<RaceHook>,
+}
+
+#[cfg(test)]
+fn race_hook(h: &Option<RaceHook>) {
+    if let Some(f) = h {
+        f()
+    }
 }
 
 pub struct Db {
@@ -254,16 +294,15 @@ pub struct Db {
 
 impl Db {
     pub fn open(path: impl AsRef<Path>, opts: Options) -> Result<Db> {
+        Self::open_with(path, opts, RaceHooks::default())
+    }
+
+    fn open_with(path: impl AsRef<Path>, opts: Options, race: RaceHooks) -> Result<Db> {
         let dir = path.as_ref().to_path_buf();
         fs::create_dir_all(&dir)?;
-        let lock = fs::OpenOptions::new()
-            .create(true)
-            .write(true)
-            .truncate(false)
-            .open(dir.join("LOCK"))?;
-        if lock.try_lock().is_err() {
+        let Some(lock) = rt::lock_file(&dir.join("LOCK"))? else {
             return Err(Error::Locked);
-        }
+        };
         let (versions, _existed) = VersionSet::open(&dir, opts.num_levels)?;
         let opener = Arc::new(TableOpener {
             dir: dir.clone(),
@@ -339,29 +378,26 @@ impl Db {
             versions,
             opener,
             bg: Mutex::new(BgState::default()),
-            bg_cv: Condvar::new(),
-            done_cv: Condvar::new(),
+            bg_cv: Cv::new(),
+            done_cv: Cv::new(),
             stats: Stats::default(),
             visible_seq: AtomicU64::new(last_seq),
             snapshots: Mutex::new(BTreeMap::new()),
             txn_lock: Mutex::new(()),
             bounds: RwLock::new(versions_bounds),
             compacting: Mutex::new(Vec::new()),
+            race,
         });
         let flush_thread = {
             let inner = inner.clone();
-            std::thread::Builder::new()
-                .name("lsm-flush".into())
-                .spawn(move || inner.flush_loop())?
+            rt::spawn("lsm-flush".into(), move || inner.flush_loop())?
         };
         let mut threads = vec![flush_thread];
         for i in 0..inner.opts.compaction_threads.max(1) {
             let inner = inner.clone();
-            threads.push(
-                std::thread::Builder::new()
-                    .name(format!("lsm-compact-{i}"))
-                    .spawn(move || inner.compaction_loop())?,
-            );
+            threads.push(rt::spawn(format!("lsm-compact-{i}"), move || {
+                inner.compaction_loop()
+            })?);
         }
         Ok(Db {
             inner,
@@ -492,12 +528,12 @@ impl Db {
             ));
         }
         let inner = &self.inner;
-        let mut w = inner.writer.lock();
+        let mut w = rt::lock(&inner.writer);
         if !inner.mem.read().active.is_empty() {
             inner.rotate(&mut w)?;
         }
         {
-            let mut bg = inner.bg.lock();
+            let mut bg = rt::lock(&inner.bg);
             while !inner.mem.read().imm.is_empty() {
                 inner.check_bg_error(&bg)?;
                 inner.done_cv.wait(&mut bg);
@@ -554,12 +590,12 @@ impl Db {
         fs::create_dir_all(dest)?;
         let inner = &self.inner;
         let (version, last_sequence) = {
-            let mut w = inner.writer.lock();
+            let mut w = rt::lock(&inner.writer);
             if !inner.mem.read().active.is_empty() {
                 inner.rotate(&mut w)?;
             }
             {
-                let mut bg = inner.bg.lock();
+                let mut bg = rt::lock(&inner.bg);
                 while !inner.mem.read().imm.is_empty() {
                     inner.check_bg_error(&bg)?;
                     inner.done_cv.wait(&mut bg);
@@ -636,7 +672,7 @@ impl Db {
     /// a replica rebuilds its engine from a snapshot that carries bounds.
     pub fn set_bounds(&self, bounds: Bounds) -> Result<()> {
         let inner = &self.inner;
-        let _w = inner.writer.lock();
+        let _w = rt::lock(&inner.writer);
         let edit = VersionEdit {
             bounds: Some(bounds),
             ..Default::default()
@@ -647,7 +683,7 @@ impl Db {
     }
 
     pub(crate) fn inner_txn_lock(&self) -> parking_lot::MutexGuard<'_, ()> {
-        self.inner.txn_lock.lock()
+        rt::lock(&self.inner.txn_lock)
     }
 
     /// Sequence number of the newest committed version of `key`, if any
@@ -660,7 +696,7 @@ impl Db {
     /// immutable memtable is on disk as an L0 table.
     pub fn flush(&self) -> Result<()> {
         {
-            let mut w = self.inner.writer.lock();
+            let mut w = rt::lock(&self.inner.writer);
             if !self.inner.mem.read().active.is_empty() {
                 self.inner.rotate(&mut w)?;
             }
@@ -669,9 +705,11 @@ impl Db {
     }
 
     fn wait_flushed(&self) -> Result<()> {
-        let mut bg = self.inner.bg.lock();
+        let mut bg = rt::lock(&self.inner.bg);
         while !self.inner.mem.read().imm.is_empty() {
             self.inner.check_bg_error(&bg)?;
+            #[cfg(test)]
+            race_hook(&self.inner.race.waiter_window);
             self.inner.done_cv.wait(&mut bg);
         }
         Ok(())
@@ -702,7 +740,7 @@ impl Db {
             return Ok(());
         }
         self.flush()?;
-        let mut bg = self.inner.bg.lock();
+        let mut bg = rt::lock(&self.inner.bg);
         loop {
             self.inner.check_bg_error(&bg)?;
             if bg.compactions_running == 0 && self.inner.pick_compaction().is_none() {
@@ -748,12 +786,12 @@ impl Db {
 
     fn shutdown(&self) {
         {
-            let mut bg = self.inner.bg.lock();
+            let mut bg = rt::lock(&self.inner.bg);
             bg.shutdown = true;
         }
         self.inner.bg_cv.notify_all();
         for t in self.threads.lock().drain(..) {
-            let _ = t.join();
+            let _ = rt::join(t);
         }
     }
 }
@@ -816,7 +854,7 @@ impl DbInner {
     }
 
     pub(crate) fn set_bg_error(&self, e: &Error) {
-        let mut bg = self.bg.lock();
+        let mut bg = rt::lock(&self.bg);
         if bg.error.is_none() {
             bg.error = Some(e.to_string());
         }
@@ -847,7 +885,7 @@ impl DbInner {
         let me = Arc::new(Pending {
             ops,
             done: Mutex::new(None),
-            cv: Condvar::new(),
+            cv: Cv::new(),
         });
         let leader = {
             let mut q = self.queue.lock();
@@ -856,7 +894,7 @@ impl DbInner {
         };
         if !leader {
             // Someone ahead of us will commit this write; wait for the result.
-            let mut d = me.done.lock();
+            let mut d = rt::lock(&me.done);
             while d.is_none() {
                 me.cv.wait(&mut d);
             }
@@ -864,13 +902,13 @@ impl DbInner {
         }
         // Leader: wait for the previous group to finish, then take everyone
         // who queued up meanwhile and commit them together.
-        let mut w = self.writer.lock();
+        let mut w = rt::lock(&self.writer);
         let batch: Vec<Arc<Pending>> = std::mem::take(&mut *self.queue.lock());
         let result = self.write_group(&mut w, &batch);
         drop(w);
         for p in &batch {
             if !Arc::ptr_eq(p, &me) {
-                *p.done.lock() = Some(clone_result(&result));
+                *rt::lock(&p.done) = Some(clone_result(&result));
                 p.cv.notify_one();
             }
         }
@@ -889,6 +927,12 @@ impl DbInner {
             ));
         }
         let flat = batch.iter().flat_map(|p| p.ops.iter());
+        if rt::io_fault("wal") {
+            // Nothing reached the log or the memtable: the group fails whole.
+            return Err(Error::Io(std::io::Error::other(
+                "injected WAL write failure",
+            )));
+        }
         w.wal.append_batch(
             flat.clone()
                 .enumerate()
@@ -924,8 +968,8 @@ impl DbInner {
             let imm = self.mem.read().imm.len();
             let l0 = self.versions.l0_count();
             if imm >= self.opts.max_immutable_memtables || l0 >= self.opts.l0_stop_trigger {
-                let t = Instant::now();
-                let mut bg = self.bg.lock();
+                let t = rt::now();
+                let mut bg = rt::lock(&self.bg);
                 self.check_bg_error(&bg)?;
                 self.bg_cv.notify_all();
                 self.done_cv.wait_for(&mut bg, Duration::from_millis(10));
@@ -933,12 +977,12 @@ impl DbInner {
                 self.stats.stalls.fetch_add(1, AO::Relaxed);
                 self.stats
                     .stall_micros
-                    .fetch_add(t.elapsed().as_micros() as u64, AO::Relaxed);
+                    .fetch_add((rt::now() - t).as_micros() as u64, AO::Relaxed);
                 continue;
             }
             if l0 >= self.opts.l0_slowdown_trigger && !delayed {
                 delayed = true;
-                std::thread::sleep(Duration::from_millis(1));
+                rt::sleep(Duration::from_millis(1));
                 continue;
             }
             return Ok(());
@@ -960,7 +1004,18 @@ impl DbInner {
             let old_mem = std::mem::replace(&mut m.active, Arc::new(MemTable::new(new_log)));
             m.imm.push(old_mem);
         }
-        self.bg_cv.notify_all();
+        // Notify under `bg`. The flush thread checks `imm` while holding
+        // `bg` and then waits; without the lock, this notification could
+        // land between its check and its wait and be lost, leaving the
+        // memtable unflushed and `flush()` waiting for good.
+        {
+            // The `lost-wakeup` negative control notifies without the lock,
+            // as before the fix, so that the simulation must find the hang.
+            let _bg = (!crate::broken("lost-wakeup")).then(|| rt::lock(&self.bg));
+            self.bg_cv.notify_all();
+        }
+        #[cfg(test)]
+        race_hook(&self.race.rotated);
         Ok(())
     }
 
@@ -1154,7 +1209,7 @@ impl DbInner {
     fn flush_loop(self: Arc<Self>) {
         loop {
             let imm = {
-                let mut bg = self.bg.lock();
+                let mut bg = rt::lock(&self.bg);
                 loop {
                     if let Some(m) = self.mem.read().imm.first().cloned() {
                         break Some(m);
@@ -1162,25 +1217,44 @@ impl DbInner {
                     if bg.shutdown {
                         break None;
                     }
+                    #[cfg(test)]
+                    race_hook(&self.race.flusher_window);
                     self.bg_cv.wait(&mut bg);
                 }
             };
             let Some(imm) = imm else { return };
+            #[cfg(test)]
+            race_hook(&self.race.flusher_working);
             if let Err(e) = self.flush_memtable(&imm) {
                 self.set_bg_error(&e);
                 self.done_cv.notify_all();
-                std::thread::sleep(Duration::from_millis(100));
-                if self.bg.lock().shutdown {
+                rt::sleep(Duration::from_millis(100));
+                if rt::lock(&self.bg).shutdown {
                     return;
                 }
                 continue;
             }
-            self.done_cv.notify_all();
-            self.bg_cv.notify_all(); // compaction may now be needed
+            // Under `bg`, for the same reason as in `rotate`: `flush()`,
+            // `checkpoint()` and `split()` check `imm` while holding
+            // `bg` and then wait on `done_cv`.
+            {
+                // The `lost-wakeup` negative control notifies without the lock,
+                // as before the fix, so that the simulation must find the hang.
+                let _bg = (!crate::broken("lost-wakeup")).then(|| rt::lock(&self.bg));
+                self.done_cv.notify_all();
+                self.bg_cv.notify_all(); // compaction may now be needed
+            }
+            #[cfg(test)]
+            race_hook(&self.race.flusher_notified);
         }
     }
 
     fn flush_memtable(&self, imm: &Arc<MemTable>) -> Result<()> {
+        // A simulation can fail the flush here, as a full or failing disk
+        // would: the error stops later writes (`check_bg_error`).
+        if rt::io_fault("flush") {
+            return Err(Error::Io(std::io::Error::other("injected flush failure")));
+        }
         let number = self.versions.new_file_number();
         let meta = write_memtable(&self.dir, &self.opts, number, imm)?;
         self.stats.flush_bytes.fetch_add(meta.size, AO::Relaxed);
@@ -1209,7 +1283,7 @@ impl DbInner {
     fn compaction_loop(self: Arc<Self>) {
         loop {
             {
-                let mut bg = self.bg.lock();
+                let mut bg = rt::lock(&self.bg);
                 loop {
                     if bg.shutdown {
                         return;
@@ -1225,13 +1299,19 @@ impl DbInner {
                 bg.compactions_running += 1;
             }
             let r = self.compact_once();
-            self.bg.lock().compactions_running -= 1;
+            rt::lock(&self.bg).compactions_running -= 1;
             // Another thread may have been waiting for this one's files.
+            // These notify outside `bg`, unlike rotate() and the flush
+            // thread, and a lost one does no lasting harm: compact_all()
+            // waits on `compactions_running`, which changed under `bg`
+            // just above; a compaction thread that misses this wakeup is
+            // woken by the next flush or rotation; and a stalled writer's
+            // wait is timed (10 ms).
             self.bg_cv.notify_all();
             self.done_cv.notify_all();
             if let Err(e) = r {
                 self.set_bg_error(&e);
-                std::thread::sleep(Duration::from_millis(100));
+                rt::sleep(Duration::from_millis(100));
             }
         }
     }
@@ -1360,5 +1440,143 @@ impl Checkpoint {
             fs::hard_link(self.source(*n), Self::target(dest, *n))?;
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod race_tests {
+    //! A notification sent without the lock its waiter checks under is
+    //! lost if it lands between the waiter's check and its wait. A macOS CI
+    //! run hung for 45 minutes in `flush()` that way (Dec 6, run
+    //! 47632643868; docs/flakes.md). Each test uses `RaceHooks` to hold one
+    //! side inside the other's window, and checks that it got there: the
+    //! notifier is held until the waiter has checked, so without the fix
+    //! the notification always lands in the window and the waiter hangs.
+    use super::*;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::mpsc;
+    use std::sync::Mutex as StdMutex;
+
+    /// How long a side inside a window waits for the other side's
+    /// notification. With the fix the notifier blocks on `bg` meanwhile,
+    /// so this always runs out; without it, the notification arrives.
+    const WINDOW: Duration = Duration::from_millis(300);
+
+    /// A one-shot signal between the two sides.
+    #[derive(Clone)]
+    struct Signal(
+        Arc<StdMutex<Option<mpsc::Sender<()>>>>,
+        Arc<StdMutex<mpsc::Receiver<()>>>,
+    );
+
+    impl Signal {
+        fn new() -> Signal {
+            let (tx, rx) = mpsc::channel();
+            Signal(
+                Arc::new(StdMutex::new(Some(tx))),
+                Arc::new(StdMutex::new(rx)),
+            )
+        }
+        /// Send once; later calls do nothing.
+        fn send(&self) {
+            if let Some(tx) = self.0.lock().unwrap().take() {
+                let _ = tx.send(());
+            }
+        }
+        /// Whether the signal came within `d`.
+        fn wait(&self, d: Duration) -> bool {
+            self.1.lock().unwrap().recv_timeout(d).is_ok()
+        }
+    }
+
+    fn hook(f: impl Fn() + Send + Sync + 'static) -> Option<RaceHook> {
+        Some(Arc::new(f))
+    }
+
+    /// Run `f(db)` on a thread of its own; whether it returned within 5 s.
+    fn returns(db: &Arc<Db>, f: impl FnOnce(&Db) -> Result<()> + Send + 'static) -> bool {
+        let (tx, rx) = mpsc::channel();
+        let d = db.clone();
+        std::thread::spawn(move || {
+            let _ = tx.send(f(&d));
+        });
+        matches!(rx.recv_timeout(Duration::from_secs(5)), Ok(Ok(())))
+    }
+
+    #[test]
+    fn a_flush_finishing_inside_the_waiters_window_still_wakes_it() {
+        // The flush thread may not flush until `flush()` has checked
+        // `imm` and is inside its window; `flush()` then waits there for
+        // the flush thread's notification before it waits on `done_cv`.
+        let checked = Signal::new();
+        let notified = Signal::new();
+        let held = Arc::new(AtomicBool::new(false));
+        let race = RaceHooks {
+            flusher_working: hook({
+                let (checked, held) = (checked.clone(), held.clone());
+                move || held.store(checked.wait(Duration::from_secs(5)), Ordering::SeqCst)
+            }),
+            waiter_window: hook({
+                let (checked, notified) = (checked.clone(), notified.clone());
+                move || {
+                    checked.send();
+                    notified.wait(WINDOW);
+                }
+            }),
+            flusher_notified: hook({
+                let notified = notified.clone();
+                move || notified.send()
+            }),
+            ..Default::default()
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let db = Arc::new(Db::open_with(dir.path(), Options::default(), race).unwrap());
+        db.put(b"k", b"v").unwrap();
+        let ok = returns(&db, |d| d.flush());
+        assert!(
+            held.load(Ordering::SeqCst),
+            "the flush thread finished before flush() checked imm: the window was missed"
+        );
+        if !ok {
+            // Threads are stuck holding the engine: do not wait on them.
+            std::mem::forget(db);
+            std::mem::forget(dir);
+            panic!("flush() never returned: its wakeup was lost");
+        }
+    }
+
+    #[test]
+    fn a_rotation_inside_the_flush_threads_window_still_wakes_it() {
+        // The flush thread starts idle. Once it has checked `imm` and is
+        // inside its window, `flush()` rotates; the flush thread waits
+        // there for the rotation's notification before waiting on `bg_cv`.
+        let checked = Signal::new();
+        let rotated = Signal::new();
+        let race = RaceHooks {
+            flusher_window: hook({
+                let (checked, rotated) = (checked.clone(), rotated.clone());
+                move || {
+                    checked.send();
+                    rotated.wait(WINDOW);
+                }
+            }),
+            rotated: hook({
+                let rotated = rotated.clone();
+                move || rotated.send()
+            }),
+            ..Default::default()
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let db = Arc::new(Db::open_with(dir.path(), Options::default(), race).unwrap());
+        assert!(
+            checked.wait(Duration::from_secs(5)),
+            "the flush thread never reached its window"
+        );
+        db.put(b"k", b"v").unwrap();
+        if !returns(&db, |d| d.flush()) {
+            std::mem::forget(db);
+            std::mem::forget(dir);
+            panic!("flush() never returned: the flush thread missed the rotation");
+        }
     }
 }

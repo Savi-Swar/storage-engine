@@ -1,0 +1,54 @@
+{
+  "step": "fillseq-1000-rocksdb-r2",
+  "order": 11,
+  "commit": "56103a50f93b9100fc641a1e9f7ebbc9c2af49f3",
+  "start": "2026-12-07T14:51:22Z",
+  "end": "2026-12-07T14:51:25Z",
+  "exit_code": 0,
+  "bg_work": false,
+  "lock_mode_at_end": "HARD",
+  "gate_met": false,
+  "gate_busy": "free 57%, compressor 4817 MB; busy: none",
+  "cooldown_wait_s": 0,
+  "start_load1": 1.64,
+  "quiet_gate_load1_max": 2.5,
+  "quiet_gate_met": true,
+  "swap_growth_mb": 0,
+  "swap_growth_ok": true,
+  "therm_changed": false,
+  "ac_lost": false,
+  "battery_pct": [
+    100,
+    100
+  ],
+  "charging": [
+    true,
+    true
+  ],
+  "before": {
+    "uptime": " 9:51  up 3 days, 20:33, 1 user, load averages: 1.64 1.92 1.94",
+    "load1": "1.64",
+    "free_pct": "57",
+    "compressor_mb": "4817",
+    "swap_used_mb": "4118",
+    "power": "Now drawing from 'AC Power'  -InternalBattery-0 (id=23724131)\t100%; charged; 0:00 remaining present: true ",
+    "on_ac": "true",
+    "battery_pct": "100",
+    "charging": "true",
+    "therm": "Note: No thermal warning level has been recorded Note: No performance warning level has been recorded Note: No CPU power status has been recorded ",
+    "top10": " %CPU    RSS COMM\n  1.8   6864 /usr/libexec/PerfPowerServices\n  1.7 340192 /Applications/Google Chrome.app/Contents/MacOS/Google Chrome\n  0.4  42368 /System/Library/DriverExtensions/com.apple.DriverKit-AppleBCMWLAN.dext/com.apple.DriverKit-AppleBCMWLAN\n  0.3 403888 /Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Versions/158.0.8127.108/Helpers/Google Chrome Helper (Aperitif Renderer).app/Contents/MacOS/Google Chrome Helper (Aperitif Renderer)\n  0.3  16368 /usr/sbin/bluetoothd\n  0.2   7536 bash\n  0.2  39264 /opt/homebrew/bin/tailscaled\n  0.1   6304 /usr/libexec/opendirectoryd\n  0.1  25024 /System/Library/CoreServices/Finder.app/Contents/MacOS/Finder\n  0.1  10384 /usr/libexec/rapportd"
+  },
+  "after": {
+    "uptime": " 9:51  up 3 days, 20:33, 1 user, load averages: 1.67 1.92 1.94",
+    "load1": "1.67",
+    "free_pct": "46",
+    "compressor_mb": "6568",
+    "swap_used_mb": "4118",
+    "power": "Now drawing from 'AC Power'  -InternalBattery-0 (id=23724131)\t100%; charged; 0:00 remaining present: true ",
+    "on_ac": "true",
+    "battery_pct": "100",
+    "charging": "true",
+    "therm": "Note: No thermal warning level has been recorded Note: No performance warning level has been recorded Note: No CPU power status has been recorded ",
+    "top10": " %CPU    RSS COMM\n  4.2  16288 /System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/Metadata.framework/Versions/A/Support/mdworker_shared\n  1.1   5664 /usr/libexec/opendirectoryd\n  0.9  19104 /System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/Metadata.framework/Versions/A/Support/mdworker_shared\n  0.7  15936 /usr/sbin/bluetoothd\n  0.5  16720 /sbin/launchd\n  0.5   3696 /usr/sbin/notifyd\n  0.5  13232 /usr/libexec/searchpartyd\n  0.5  15072 /usr/libexec/locationd\n  0.5  11792 /usr/libexec/logd\n  0.3   2368 bash"
+  }
+}

@@ -7,7 +7,7 @@
 //! added. Admin requests make it host an empty replica of any shard (so a
 //! leader can add it as a learner) and retire a replica that was removed.
 
-use super::server::{NodeEvent, Server, ServerConfig, ServerHandle, Status};
+use super::server::{Listener, NodeEvent, Server, ServerConfig, ServerHandle, Status};
 use super::shard::shard_addr;
 use crate::db::Options;
 use crate::raft::NodeId;
@@ -36,6 +36,16 @@ pub struct NodeConfig {
     pub request_timeout_ticks: u64,
     /// Join an existing cluster instead of forming one (fresh nodes only).
     pub join: bool,
+    /// Per-shard trace ring size in MiB (0: none); see [`super::trace`].
+    pub trace_mb: u64,
+    /// Raft check-quorum (a leader that cannot reach a quorum steps down).
+    /// On by default; off only in fault tests (`rkv server
+    /// --no-check-quorum`), never in production: read safety must not
+    /// depend on it, but without it a cut-off leader keeps taking requests
+    /// it cannot serve.
+    pub check_quorum: bool,
+    /// See [`super::ServerConfig::cluster_id`].
+    pub cluster_id: u64,
 }
 
 impl NodeConfig {
@@ -53,6 +63,9 @@ impl NodeConfig {
             db_options: Options::default(),
             request_timeout_ticks: 500,
             join: false,
+            trace_mb: 0,
+            check_quorum: true,
+            cluster_id: 0,
         }
     }
 }
@@ -107,13 +120,11 @@ impl Node {
             let cfg = cfg.clone();
             let shards = shards.clone();
             let tx = tx.clone();
-            std::thread::Builder::new()
-                .name(format!("rkv-node-{}", cfg.id))
-                .spawn(move || {
-                    while let Ok(Some(ev)) = rx.recv() {
-                        handle_event(&cfg, &shards, &tx, ev);
-                    }
-                })?
+            super::rt::spawn(format!("rkv-node-{}", cfg.id), move || {
+                while let Ok(Some(ev)) = super::rt::recv(&rx) {
+                    handle_event(&cfg, &shards, &tx, ev);
+                }
+            })?
         };
         Ok(Node {
             id: cfg.id,
@@ -139,7 +150,7 @@ impl Node {
     fn shutdown(&mut self) {
         let _ = self.tx.send(None);
         if let Some(j) = self.spawner.take() {
-            let _ = j.join();
+            let _ = super::rt::join(j);
         }
         let handles: Vec<ServerHandle> = {
             let mut s = self.shards.lock();
@@ -216,7 +227,7 @@ fn handle_event(cfg: &NodeConfig, shards: &Shards, tx: &Sender<Option<NodeEvent>
 }
 
 fn unique() -> u128 {
-    std::time::SystemTime::now()
+    super::rt::system_time()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_nanos())
         .unwrap_or(0)
@@ -257,26 +268,31 @@ fn start_shard(
         .get(&cfg.id)
         .ok_or_else(|| crate::Error::InvalidArgument("node id not in node list".into()))?
         .clone();
-    // The port may still be in TIME_WAIT right after a restart.
-    let deadline = Instant::now() + Duration::from_secs(5);
-    let listener = loop {
-        match TcpListener::bind(&addr) {
-            Ok(l) => break l,
-            Err(_) if Instant::now() < deadline => {
-                std::thread::sleep(Duration::from_millis(20));
+    let listener = if super::rt::simulated() {
+        Listener::Simulated(addr.clone())
+    } else {
+        // The port may still be in TIME_WAIT right after a restart.
+        let deadline = Instant::now() + Duration::from_secs(5); // rt-ok: TCP only
+        loop {
+            match TcpListener::bind(&addr) {
+                Ok(l) => break Listener::Tcp(l),
+                // rt-ok: TCP only
+                Err(_) if Instant::now() < deadline => {
+                    std::thread::sleep(Duration::from_millis(20)); // rt-ok: TCP only
+                }
+                Err(e) => return Err(e.into()),
             }
-            Err(e) => return Err(e.into()),
         }
     };
     let (split_tx, split_rx) = mpsc::channel::<NodeEvent>();
     // Forward split announcements into the node's channel.
-    std::thread::spawn(move || {
-        while let Ok(ev) = split_rx.recv() {
+    super::rt::spawn(format!("rkv-split-{}-{shard}", cfg.id), move || {
+        while let Ok(ev) = super::rt::recv(&split_rx) {
             if tx.send(Some(ev)).is_err() {
                 break;
             }
         }
-    });
+    })?;
     let mut sc = ServerConfig::new(
         cfg.id,
         cfg.dir.join(format!("shard-{shard}")),
@@ -285,6 +301,7 @@ fn start_shard(
     );
     sc.tick = cfg.tick;
     sc.election_tick = cfg.election_tick;
+    sc.check_quorum = cfg.check_quorum;
     sc.heartbeat_tick = cfg.heartbeat_tick;
     sc.snapshot_threshold = cfg.snapshot_threshold;
     sc.sync = cfg.sync;
@@ -296,5 +313,20 @@ fn start_shard(
     sc.shard_root = Some(cfg.dir.clone());
     sc.on_split = Some(split_tx);
     sc.join = join;
+    sc.trace_mb = cfg.trace_mb;
+    sc.cluster_id = cfg.cluster_id;
     Server::start(sc)
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn a_retired_directory_name_uses_wall_clock_nanoseconds() {
+        let ns = 1_767_225_600_123_456_789i64;
+        let u = super::super::rt::WallClock::run(ns, |_| super::unique());
+        assert_eq!(u, ns as u128);
+        // Before the epoch the read fails, and the name falls back to 0.
+        let u = super::super::rt::WallClock::run(-1, |_| super::unique());
+        assert_eq!(u, 0);
+    }
 }

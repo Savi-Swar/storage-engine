@@ -7,7 +7,16 @@
 //!          address cannot feed one group's log into another's
 //!   tag 2  client Request      (client -> server)
 //!   tag 3  client Response     (server -> client)
+//!   tag 4  Hello               (either way): varint cluster id
 //! ```
+//!
+//! A cluster id (random, the same on every member; 0 for none) keeps one
+//! cluster's traffic out of another's. A connection that opens with a
+//! Hello gets the listener's id back and is closed if the two differ, so
+//! a client or peer pointed at the wrong cluster's port (a port reused
+//! after a restart, a stale map) is refused instead of served. A listener
+//! with an id takes Raft frames only after a matching Hello; clients may
+//! skip the Hello and go unchecked.
 //!
 //! Peers get one outbound connection each, owned by a sender thread with a
 //! bounded queue; when the queue is full or the peer is down, messages are
@@ -16,22 +25,23 @@
 
 use super::command::{Request, Response};
 use crate::coding::{get_varint, put_varint};
-use crate::raft::codec::{decode_message, encode_message};
+use crate::raft::codec::{decode_message, encode_message, get_bytes, put_bytes};
 use crate::raft::{Message, NodeId};
 use parking_lot::Mutex;
 use std::collections::BTreeMap;
-use std::collections::HashSet;
+use std::collections::HashSet; // rt-ok: only looked up
 use std::io::{self, Read, Write};
 use std::net::{Shutdown, SocketAddr, TcpListener, TcpStream, ToSocketAddrs};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender, SyncSender, TrySendError};
 use std::sync::Arc;
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 pub const TAG_RAFT: u8 = 1;
 pub const TAG_REQUEST: u8 = 2;
 pub const TAG_RESPONSE: u8 = 3;
+pub const TAG_HELLO: u8 = 4;
 const MAX_FRAME: usize = 256 << 20;
 
 pub fn write_frame(w: &mut impl Write, tag: u8, payload: &[u8]) -> io::Result<()> {
@@ -60,22 +70,129 @@ pub fn read_frame(r: &mut impl Read) -> io::Result<(u8, Vec<u8>)> {
     Ok((tag, body))
 }
 
-/// Writes responses back on the connection a request came in on.
+/// Open a connection's identity check: send our cluster id and read the
+/// other side's. `Ok(theirs)`; the caller decides what a mismatch means.
+/// Uses the stream's read timeout.
+pub fn hello(s: &mut TcpStream, cluster: u64) -> io::Result<u64> {
+    let mut b = Vec::new();
+    put_varint(&mut b, cluster);
+    write_frame(s, TAG_HELLO, &b)?;
+    match read_frame(s)? {
+        (TAG_HELLO, payload) => get_varint(&payload, &mut 0)
+            .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "bad hello")),
+        _ => Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "expected a hello",
+        )),
+    }
+}
+
+/// Writes responses back on the connection a request came in on, or (in a
+/// simulation) hands them to whoever sent the request.
 #[derive(Clone)]
 pub struct Replier {
-    stream: Arc<Mutex<TcpStream>>,
+    to: ReplyTo,
+}
+
+#[derive(Clone)]
+enum ReplyTo {
+    Tcp(Arc<Mutex<TcpStream>>),
+    Fn(Arc<dyn Fn(&Response) + Send + Sync>),
 }
 
 impl Replier {
+    /// A replier that calls `f` with each response.
+    pub fn from_fn(f: impl Fn(&Response) + Send + Sync + 'static) -> Replier {
+        Replier {
+            to: ReplyTo::Fn(Arc::new(f)),
+        }
+    }
+
     pub fn reply(&self, resp: &Response) {
-        let mut s = self.stream.lock();
-        let _ = write_frame(&mut *s, TAG_RESPONSE, &resp.encode());
+        match &self.to {
+            ReplyTo::Tcp(stream) => {
+                let mut s = stream.lock();
+                let _ = write_frame(&mut *s, TAG_RESPONSE, &resp.encode());
+            }
+            ReplyTo::Fn(f) => f(resp),
+        }
+    }
+}
+
+/// Where one replica's inbound traffic goes: its server loop's events,
+/// filtered by shard, cluster and fault injection the same way for a TCP
+/// connection and for a simulated network.
+#[derive(Clone)]
+pub struct Inbox {
+    pub events: Sender<Event>,
+    pub chaos: Arc<Chaos>,
+    pub shard: u64,
+    pub cluster: u64,
+}
+
+impl Inbox {
+    /// A Raft frame's payload (`varint shard | bytes from_addr | message`).
+    /// Frames for another shard, undecodable ones and ones from a peer the
+    /// chaos partition blocks are dropped. False if the server is gone.
+    pub fn raft(&self, payload: &[u8]) -> bool {
+        let mut p = 0;
+        if get_varint(payload, &mut p) != Some(self.shard) {
+            return true;
+        }
+        let Some(from_addr) = get_bytes(payload, &mut p) else {
+            return true;
+        };
+        let from_addr = String::from_utf8_lossy(from_addr).into_owned();
+        if let Some(m) = decode_message(&payload[p..]) {
+            if self.chaos.blocks(m.from) {
+                return true;
+            }
+            return self.events.send(Event::Raft(m, from_addr)).is_ok();
+        }
+        true
+    }
+
+    /// A client request. Fault injection is applied here, off the server
+    /// loop, so a heal gets through even when that loop is buried under the
+    /// backlog the fault itself created (a stalled disk at 10 ms heartbeats
+    /// queues thousands of messages). False if the server is gone.
+    pub fn request(&self, r: Request, replier: Replier) -> bool {
+        match r {
+            Request {
+                id,
+                session: _,
+                kind:
+                    super::command::RequestKind::Chaos {
+                        partition_from,
+                        disk_stall_ms,
+                    },
+            } => {
+                let body = if self.chaos.enabled {
+                    *self.chaos.partition.lock() = partition_from.into_iter().collect();
+                    self.chaos
+                        .disk_stall_ms
+                        .store(disk_stall_ms, Ordering::Relaxed);
+                    super::command::ResponseBody::Ok
+                } else {
+                    super::command::ResponseBody::Error("chaos disabled".into())
+                };
+                replier.reply(&Response { id, body });
+                true
+            }
+            r => self
+                .events
+                .send(Event::Client(r, replier, super::rt::now()))
+                .is_ok(),
+        }
     }
 }
 
 pub enum Event {
-    Raft(Message),
-    Client(Request, Replier),
+    /// A Raft message and the address its sender listens on for this
+    /// shard (empty if it did not say).
+    Raft(Message, String),
+    /// A client request and when its frame was read off the socket.
+    Client(Request, Replier, Instant),
     Shutdown,
 }
 
@@ -84,7 +201,7 @@ pub enum Event {
 pub struct Chaos {
     pub enabled: bool,
     /// Peers whose Raft messages are dropped in both directions.
-    pub partition: Mutex<HashSet<NodeId>>,
+    pub partition: Mutex<HashSet<NodeId>>, // rt-ok: only looked up
     pub disk_stall_ms: AtomicU64,
 }
 
@@ -101,6 +218,7 @@ pub struct Peers {
     addrs: BTreeMap<NodeId, String>,
     chaos: Arc<Chaos>,
     shard: u64,
+    cluster: u64,
     stop: Arc<AtomicBool>,
 }
 
@@ -111,6 +229,7 @@ impl Peers {
         stop: Arc<AtomicBool>,
         chaos: Arc<Chaos>,
         shard: u64,
+        cluster: u64,
     ) -> Peers {
         let mut p = Peers {
             self_id,
@@ -118,6 +237,7 @@ impl Peers {
             addrs: BTreeMap::new(),
             chaos,
             shard,
+            cluster,
             stop,
         };
         for (id, addr) in addrs {
@@ -133,16 +253,17 @@ impl Peers {
             return;
         }
         self.addrs.insert(id, addr.to_string());
-        if id == self.self_id {
+        if id == self.self_id || super::rt::simulated() {
             return;
         }
         let (tx, rx) = mpsc::sync_channel::<Vec<u8>>(1024);
         let a = addr.to_string();
         let stop = self.stop.clone();
-        thread::Builder::new()
-            .name(format!("rkv-peer-{id}"))
-            .spawn(move || sender_loop(&a, rx, stop))
-            .expect("spawn peer sender");
+        let cluster = self.cluster;
+        super::rt::spawn(format!("rkv-peer-{id}"), move || {
+            sender_loop(&a, rx, stop, cluster)
+        })
+        .expect("spawn peer sender");
         self.queues.insert(id, tx);
     }
 
@@ -155,12 +276,31 @@ impl Peers {
         if self.chaos.blocks(m.to) {
             return;
         }
-        if let Some(q) = self.queues.get(&m.to) {
+        let q = self.queues.get(&m.to);
+        // Under a simulation there are no queues: a known peer other than
+        // this replica gets the same payload through the simulated network.
+        let simulated = q.is_none() && m.to != self.self_id && super::rt::simulated();
+        let to = if simulated {
+            self.addrs.get(&m.to)
+        } else {
+            None
+        };
+        if q.is_some() || to.is_some() {
+            // The frame names our address: a replica that joined knowing
+            // only some members learns the others' addresses from their
+            // conf-change entries, which it cannot receive before it can
+            // answer whoever leads (see `Server::learn_peer`).
             let mut payload = Vec::new();
             put_varint(&mut payload, self.shard);
+            let me = self.addrs.get(&self.self_id).map_or("", |a| a.as_str());
+            put_bytes(&mut payload, me.as_bytes());
             payload.extend_from_slice(&encode_message(m));
-            match q.try_send(payload) {
-                Ok(()) | Err(TrySendError::Full(_)) | Err(TrySendError::Disconnected(_)) => {}
+            if let Some(q) = q {
+                match q.try_send(payload) {
+                    Ok(()) | Err(TrySendError::Full(_)) | Err(TrySendError::Disconnected(_)) => {}
+                }
+            } else if let Some(to) = to {
+                super::rt::send_raft(to, payload);
             }
         }
     }
@@ -170,9 +310,10 @@ impl Peers {
     }
 }
 
-fn sender_loop(addr: &str, rx: Receiver<Vec<u8>>, stop: Arc<AtomicBool>) {
+fn sender_loop(addr: &str, rx: Receiver<Vec<u8>>, stop: Arc<AtomicBool>, cluster: u64) {
     let mut conn: Option<TcpStream> = None;
     while !stop.load(Ordering::Relaxed) {
+        // rt-ok: TCP sender thread
         let payload = match rx.recv_timeout(Duration::from_millis(100)) {
             Ok(p) => p,
             Err(mpsc::RecvTimeoutError::Timeout) => continue,
@@ -180,11 +321,25 @@ fn sender_loop(addr: &str, rx: Receiver<Vec<u8>>, stop: Arc<AtomicBool>) {
         };
         if conn.is_none() {
             conn = connect(addr, Duration::from_millis(200));
+            if cluster != 0 {
+                if let Some(c) = conn.as_mut() {
+                    match hello(c, cluster) {
+                        Ok(theirs) if theirs == cluster => {}
+                        Ok(theirs) => {
+                            eprintln!(
+                                "rkv: peer {addr} belongs to cluster {theirs:x}, not {cluster:x}; not sending to it"
+                            );
+                            conn = None;
+                        }
+                        Err(_) => conn = None,
+                    }
+                }
+            }
             if conn.is_none() {
                 // Peer down: drop what is queued and back off, so a dead
                 // peer does not burn a core on reconnects.
                 while rx.try_recv().is_ok() {}
-                thread::sleep(Duration::from_millis(50));
+                thread::sleep(Duration::from_millis(50)); // rt-ok: TCP only
                 continue;
             }
         }
@@ -200,21 +355,21 @@ fn connect(addr: &str, timeout: Duration) -> Option<TcpStream> {
     let sa: SocketAddr = addr.to_socket_addrs().ok()?.next()?;
     let s = TcpStream::connect_timeout(&sa, timeout).ok()?;
     s.set_nodelay(true).ok()?;
+    // Bounds the hello's wait only; nothing else reads this stream.
+    s.set_read_timeout(Some(Duration::from_secs(1))).ok()?;
     Some(s)
 }
 
 /// Inbound side: accept loop plus one reader thread per connection.
 pub fn spawn_listener(
     listener: TcpListener,
-    events: Sender<Event>,
+    inbox: Inbox,
     stop: Arc<AtomicBool>,
-    chaos: Arc<Chaos>,
-    shard: u64,
 ) -> thread::JoinHandle<()> {
     listener
         .set_nonblocking(true)
         .expect("listener nonblocking");
-    thread::Builder::new()
+    thread::Builder::new() // rt-ok: TCP only
         .name("rkv-accept".into())
         .spawn(move || {
             while !stop.load(Ordering::Relaxed) {
@@ -223,76 +378,53 @@ pub fn spawn_listener(
                         let _ = stream.set_nodelay(true);
                         let _ = stream.set_nonblocking(false);
                         let _ = stream.set_read_timeout(Some(Duration::from_millis(500)));
-                        let events = events.clone();
+                        let inbox = inbox.clone();
                         let stop = stop.clone();
-                        let chaos = chaos.clone();
-                        thread::Builder::new()
+                        thread::Builder::new() // rt-ok: TCP only
                             .name("rkv-conn".into())
-                            .spawn(move || reader_loop(stream, events, stop, chaos, shard))
+                            .spawn(move || reader_loop(stream, inbox, stop))
                             .expect("spawn reader");
                     }
                     Err(e) if e.kind() == io::ErrorKind::WouldBlock => {
-                        thread::sleep(Duration::from_millis(5));
+                        thread::sleep(Duration::from_millis(5)); // rt-ok: TCP only
                     }
-                    Err(_) => thread::sleep(Duration::from_millis(50)),
+                    Err(_) => thread::sleep(Duration::from_millis(50)), // rt-ok: TCP only
                 }
             }
         })
         .expect("spawn acceptor")
 }
 
-fn reader_loop(
-    stream: TcpStream,
-    events: Sender<Event>,
-    stop: Arc<AtomicBool>,
-    chaos: Arc<Chaos>,
-    shard: u64,
-) {
+fn reader_loop(stream: TcpStream, inbox: Inbox, stop: Arc<AtomicBool>) {
+    let cluster = inbox.cluster;
+    let out = Arc::new(Mutex::new(stream.try_clone().expect("clone stream")));
     let writer = Replier {
-        stream: Arc::new(Mutex::new(stream.try_clone().expect("clone stream"))),
+        to: ReplyTo::Tcp(out.clone()),
     };
     let mut reader = stream;
+    // A peer of a named cluster must say which cluster it is in first.
+    let mut peer_ok = cluster == 0;
     while !stop.load(Ordering::Relaxed) {
         match read_frame(&mut reader) {
-            Ok((TAG_RAFT, payload)) => {
-                let mut p = 0;
-                if get_varint(&payload, &mut p) != Some(shard) {
-                    continue;
+            Ok((TAG_HELLO, payload)) => {
+                let theirs = get_varint(&payload, &mut 0);
+                let mut b = Vec::new();
+                put_varint(&mut b, cluster);
+                let _ = write_frame(&mut *out.lock(), TAG_HELLO, &b);
+                if theirs != Some(cluster) {
+                    break;
                 }
-                if let Some(m) = decode_message(&payload[p..]) {
-                    if chaos.blocks(m.from) {
-                        continue;
-                    }
-                    if events.send(Event::Raft(m)).is_err() {
-                        break;
-                    }
+                peer_ok = true;
+            }
+            Ok((TAG_RAFT, _)) if !peer_ok => break,
+            Ok((TAG_RAFT, payload)) => {
+                if !inbox.raft(&payload) {
+                    break;
                 }
             }
             Ok((TAG_REQUEST, payload)) => match Request::decode(&payload) {
-                // Fault injection is applied here, off the server loop, so a
-                // heal gets through even when that loop is buried under the
-                // backlog the fault itself created (a stalled disk at 10 ms
-                // heartbeats queues thousands of messages).
-                Some(Request {
-                    id,
-                    session: _,
-                    kind:
-                        super::command::RequestKind::Chaos {
-                            partition_from,
-                            disk_stall_ms,
-                        },
-                }) => {
-                    let body = if chaos.enabled {
-                        *chaos.partition.lock() = partition_from.into_iter().collect();
-                        chaos.disk_stall_ms.store(disk_stall_ms, Ordering::Relaxed);
-                        super::command::ResponseBody::Ok
-                    } else {
-                        super::command::ResponseBody::Error("chaos disabled".into())
-                    };
-                    writer.reply(&Response { id, body });
-                }
                 Some(r) => {
-                    if events.send(Event::Client(r, writer.clone())).is_err() {
+                    if !inbox.request(r, writer.clone()) {
                         break;
                     }
                 }
@@ -308,4 +440,150 @@ fn reader_loop(
         }
     }
     let _ = reader.shutdown(Shutdown::Both);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::raft::MsgType;
+
+    /// A listener of cluster 7 and the events it delivers.
+    fn listener() -> (String, Receiver<Event>, Arc<AtomicBool>) {
+        let l = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = l.local_addr().unwrap().to_string();
+        let (tx, rx) = mpsc::channel();
+        let stop = Arc::new(AtomicBool::new(false));
+        spawn_listener(
+            l,
+            Inbox {
+                events: tx,
+                chaos: Arc::new(Chaos::default()),
+                shard: 0,
+                cluster: 7,
+            },
+            stop.clone(),
+        );
+        (addr, rx, stop)
+    }
+
+    fn raft_frame() -> Vec<u8> {
+        let mut b = Vec::new();
+        put_varint(&mut b, 0);
+        put_bytes(&mut b, b"127.0.0.1:1");
+        b.extend_from_slice(&encode_message(&Message::new(MsgType::Heartbeat, 2, 1, 1)));
+        b
+    }
+
+    fn open(addr: &str) -> TcpStream {
+        let s = TcpStream::connect(addr).unwrap();
+        s.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
+        s
+    }
+
+    /// The connection is closed by the other side (EOF, or a reset).
+    fn closed(s: &mut TcpStream) -> bool {
+        let mut b = [0u8; 1];
+        matches!(s.read(&mut b), Ok(0) | Err(_))
+    }
+
+    #[test]
+    fn a_listener_takes_raft_frames_only_from_its_own_cluster() {
+        let (addr, rx, stop) = listener();
+
+        // Same cluster: the hello is answered and the frame delivered.
+        let mut s = open(&addr);
+        assert_eq!(hello(&mut s, 7).unwrap(), 7);
+        write_frame(&mut s, TAG_RAFT, &raft_frame()).unwrap();
+        match rx.recv_timeout(Duration::from_secs(2)) {
+            Ok(Event::Raft(m, _)) => assert_eq!(m.from, 2),
+            _ => panic!("the frame was not delivered"),
+        }
+
+        // Another cluster: told which cluster this is, then cut off.
+        let mut s = open(&addr);
+        assert_eq!(hello(&mut s, 8).unwrap(), 7);
+        let _ = write_frame(&mut s, TAG_RAFT, &raft_frame());
+        assert!(closed(&mut s));
+
+        // No hello at all: cut off at the first Raft frame.
+        let mut s = open(&addr);
+        write_frame(&mut s, TAG_RAFT, &raft_frame()).unwrap();
+        assert!(closed(&mut s));
+
+        assert!(rx.recv_timeout(Duration::from_millis(300)).is_err());
+        stop.store(true, Ordering::Relaxed);
+    }
+
+    fn inbox(chaos_on: bool) -> (Inbox, Receiver<Event>) {
+        let (tx, rx) = mpsc::channel();
+        let chaos = Arc::new(Chaos {
+            enabled: chaos_on,
+            ..Chaos::default()
+        });
+        (
+            Inbox {
+                events: tx,
+                chaos,
+                shard: 0,
+                cluster: 7,
+            },
+            rx,
+        )
+    }
+
+    #[test]
+    fn an_inbox_drops_foreign_and_partitioned_frames_but_keeps_the_connection() {
+        let (ib, rx) = inbox(true);
+        // A frame for another shard: dropped, the connection stays.
+        let mut other = Vec::new();
+        put_varint(&mut other, 3);
+        put_bytes(&mut other, b"127.0.0.1:1");
+        other.extend_from_slice(&encode_message(&Message::new(MsgType::Heartbeat, 2, 1, 1)));
+        assert!(ib.raft(&other));
+        assert!(rx.try_recv().is_err());
+        // From a partitioned peer: dropped, the connection stays.
+        ib.chaos.partition.lock().insert(2);
+        assert!(ib.raft(&raft_frame()));
+        assert!(rx.try_recv().is_err());
+        // Healed: delivered.
+        ib.chaos.partition.lock().clear();
+        assert!(ib.raft(&raft_frame()));
+        assert!(matches!(rx.try_recv(), Ok(Event::Raft(m, _)) if m.from == 2));
+        // The server is gone: the connection should close.
+        drop(rx);
+        assert!(!ib.raft(&raft_frame()));
+    }
+
+    #[test]
+    fn a_chaos_request_is_answered_here_and_keeps_the_connection() {
+        use super::super::command::{RequestKind, ResponseBody};
+        for chaos_on in [true, false] {
+            let (ib, rx) = inbox(chaos_on);
+            let got = Arc::new(Mutex::new(Vec::new()));
+            let g = got.clone();
+            let replier = Replier::from_fn(move |r: &Response| g.lock().push(r.clone()));
+            let req = Request {
+                id: 9,
+                session: None,
+                kind: RequestKind::Chaos {
+                    partition_from: vec![2],
+                    disk_stall_ms: 5,
+                },
+            };
+            assert!(ib.request(req, replier), "chaos_on={chaos_on}");
+            let body = if chaos_on {
+                ResponseBody::Ok
+            } else {
+                ResponseBody::Error("chaos disabled".into())
+            };
+            assert_eq!(*got.lock(), vec![Response { id: 9, body }]);
+            assert_eq!(ib.chaos.blocks(2), chaos_on);
+            assert_eq!(
+                ib.chaos.disk_stall_ms.load(Ordering::Relaxed),
+                if chaos_on { 5 } else { 0 }
+            );
+            // Answered off the server loop: nothing reaches it.
+            assert!(rx.try_recv().is_err());
+        }
+    }
 }

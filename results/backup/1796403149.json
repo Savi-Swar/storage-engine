@@ -1,0 +1,41 @@
+{
+  "backup": {
+    "bytes": 31458601200,
+    "files": 470,
+    "pause_secs": 0.117194292,
+    "secs": 89.823582,
+    "threads": 8
+  },
+  "backup_mib_s": 334.002044079102,
+  "count_secs": 10.356387583,
+  "keys": 183168,
+  "last_sequence": 183168,
+  "machine": {
+    "arch": "aarch64",
+    "load_after": "{ 2.44 4.43 5.17 }",
+    "load_before": "{ 3.06 6.12 5.83 }",
+    "os": "macos"
+  },
+  "projected_1tib_minutes": {
+    "backup": 52.32383147489884,
+    "restore": 54.02482067807265
+  },
+  "restore": {
+    "bytes": 31458601200,
+    "files": 470,
+    "pause_secs": 0.0,
+    "secs": 92.743646125,
+    "threads": 8
+  },
+  "restore_mib_s": 323.4858801439734,
+  "restored_open_secs": 0.122989583,
+  "source_dir": "/Users/savi/Projects/storage-engine/bench-data/ts3b",
+  "timestamp": 1796403149,
+  "verify": {
+    "bytes": 31458601200,
+    "files": 470,
+    "pause_secs": 0.0,
+    "secs": 8.947785625,
+    "threads": 8
+  }
+}

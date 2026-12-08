@@ -83,4 +83,223 @@ Reported numbers are not comparable with audited TPC-C results:
 
 ## Results
 
-Not run yet.
+Dec 4, second HARD slot, commit eade949: 5 nodes, 10 warehouses (6 shards
+of 3 replicas), 32 terminals, 10 s warmup, 60 s measured, fsync on. Each
+seed started at or under the 2.5 one-minute-load quiet gate with no other
+session's work running (`results/slot/tpcc-seed*-2026-12-04T21*`).
+
+| Seed | tpmC-equivalent | New-Order p50 / p99 | New-Order retries | Payment p50 / p99 | Payment retries |
+| ---- | --------------- | ------------------- | ----------------- | ----------------- | --------------- |
+| 1    | 356             | 2.97 s / 15.8 s     | 205               | 0.69 s / 3.58 s   | 140             |
+| 2    | 377             | 2.95 s / 15.7 s     | 185               | 0.68 s / 4.16 s   | 148             |
+| 3    | 418             | 2.77 s / 13.3 s     | 208               | 0.63 s / 3.00 s   | 123             |
+
+Median 377 tpmC-equivalent, about 27x below the 10k target. Every run
+passed the consistency check (no violations, no unknown outcomes) and
+cluster setup finished each time. That fits the lost-snapshot resend
+(`912491c`) as the fix for the Dec 4 setup failure but does not prove
+it: one failed setup before the fix and three clean ones after is
+consistent with it, not a demonstration (node logs of that failure in
+`results/tpcc/failed-2026-12-04/`).
+
+Contention on rows every terminal of a warehouse writes (a district's
+next order id, a warehouse's year-to-date) shows in the retries; the
+read path is profiled below. The latencies also include each commit's
+Raft round trips and fsyncs on one laptop's disk.
+
+## Where a read's time goes
+
+Actions run 47535889348, branch `claude/read-split` (73dedcd): one
+4-vCPU Linux runner, 10 warehouses, `--no-sync`, two repetitions per
+configuration, reports in `results/tpcc-profile/run-47535889348/`, table
+from `scripts/tpcc_profile_table.py`. Client time is the transactions'
+read time (lock waits excluded) over their reads. The servers split each
+read into queue (event loop until the ReadIndex is issued), index (the
+ReadIndex quorum round), apply (waiting for the applied index) and serve. These runs rounded each part of
+each read down to a whole microsecond, which undercounts each column by
+under 0.001 ms per read; the servers now sum nanoseconds.
+
+| Config (2 reps) | tx/s | client ms/read | queue | index | apply | serve | Raft msgs per read | runnable p50 | CPU pressure |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 5 nodes, 1 terminal | 71, 73 | 0.24 | 0.02 | 0.14 | 0.00 | 0.02 | 5.9 | 4, 6 | 27%, 28% |
+| 5 nodes, 32 terminals | 283, 284 | 2.51, 2.50 | 0.45, 0.47 | 1.71, 1.75 | 0.08 | 0.03 | 6.3 | 16, 18 | 66% |
+| same, terminals at nice 10 | 281, 278 | 2.59, 2.58 | 0.48, 0.51 | 1.50, 1.56 | 0.06 | 0.03 | 6.2 | 21 | 68%, 70% |
+| 3 nodes, 32 terminals | 276, 272 | 2.63, 2.66 | 0.48, 0.50 | 1.85, 1.86 | 0.07, 0.08 | 0.03 | 6.4 | 16, 17 | 67% |
+
+- The ReadIndex round is most of a read: 1.71 of 2.51 ms at 32
+  terminals. It is 0.14 ms with one terminal, so the round itself is
+  cheap and the 12x comes from waiting for CPU: a median of 16 to 18
+  runnable threads on 4 vCPUs, and some task stalled for CPU two thirds
+  of the time.
+- Each read costs about 6 Raft messages, because every read sends its own
+  heartbeat round to its group's replicas. The count is all Raft messages
+  the servers received divided by reads served, so it includes write
+  traffic; with one terminal it is still 5.9. Both cluster sizes run 6
+  shards of 3 replicas (replication is min(3, nodes)), which is why 3 and
+  5 nodes give the same count.
+- Waiting for apply and serving the read are under 0.1 ms each.
+- Lowering the terminals' priority shortens the round by about 12% but
+  does not raise throughput: the terminals, which also take CPU, get
+  slower by about as much (client time minus server time goes from
+  0.2 to 0.4-0.5 ms). Three nodes instead of five do not help either:
+  every node runs on the same 4 vCPUs, so fewer processes do the same
+  work.
+
+The fix this pointed to was fewer messages per read rather than more
+CPU: confirm reads in batched heartbeat rounds, one round in flight at a
+time, instead of one round per read.
+
+### Batching the ReadIndex round: fewer messages, not faster
+
+Branch `claude/batched-readindex` (49e9e15) does that: one heartbeat
+round in flight confirms every read that arrived before it, and reads
+that arrive meanwhile share the next round. Actions run 47540830619
+compared it with the code above on one runner
+(`.github/workflows/tpcc-ab.yml`: both builds in one job, three
+interleaved repetitions at 32 terminals alternating which goes first,
+one at 1 terminal; reports in `results/tpcc-profile/ab-47540830619/`).
+
+| 32 terminals (3 reps each) | tx/s | client ms/read | queue | index | Raft msgs per read | CPU pressure |
+| --- | --- | --- | --- | --- | --- | --- |
+| before (149165e) | 263, 275, 286 | 2.69, 2.58, 2.49 | 0.52, 0.54, 0.49 | 1.84, 1.85, 1.78 | 6.3-6.4 | 68%, 64%, 65% |
+| after (batched) | 276, 274, 279 | 2.75, 2.64, 2.52 | 0.47, 0.48, 0.47 | 1.97, 1.92, 1.89 | 4.0 | 67%, 61%, 60% |
+
+Raft messages per read fall by about a third (6.4 to 4.0), and CPU
+pressure by about 3 points. Throughput and client read time do not
+change: the repetitions overlap. The round itself gets about 0.1 ms
+longer (the ranges do not overlap), because a read that arrives just
+after a round was sent waits for that round and then its own. With one
+terminal there is nothing to batch and both sides match (5.9 messages
+per read, 0.12 to 0.13 ms rounds). So on this machine the round's time
+is waiting for CPU, and fewer heartbeat messages do not shorten that
+wait enough to show. The batched change is not merged; what would
+help has to cut CPU per transaction or the number of runnable threads,
+not messages.
+
+### Where the CPU goes
+
+`.github/workflows/tpcc-perf.yml` (run 47549805061, on b2dd9dd plus that
+workflow) builds with frame pointers and records every CPU of one 4-vCPU
+runner with `perf record -a -g` for 40 s of the measured window of the same
+32-terminal run (260 tx/s here). The folded stacks and the tpcc report are
+in `results/tpcc-profile/perf-47549805061/`, with `perf-summary.json`, which
+`scripts/perf_folded_summary.py` computes from the stacks: the shares below
+(percent of all samples, idle included).
+
+| Threads | Share of all CPU | Inside it |
+| --- | --- | --- |
+| idle | 18.5% | |
+| shard threads (`rkv-<shard>`) | 28.1% | applying committed commands 11.7%, serving reads 6.1%; `txn::write_records` 10.6% across both |
+| compaction (`lsm-compact`) | 15.2% | rewriting the manifest 10.6%, of which serde_json writing into an unbuffered file 6.9% |
+| peer senders (`rkv-peer`) | 14.2% | sockets |
+| connection readers (`rkv-conn`) | 12.9% | sockets |
+| tpcc client | 5.8% | |
+
+Two of these are waste, not work:
+
+- Every compaction rewrites the whole manifest as JSON, and
+  `write_manifest_doc` hands serde_json the `File` itself, so the
+  serializer's small writes each become a `write` system call. Most of
+  the compaction thread's time is those calls, not merging tables.
+- `txn::write_records` collects every commit record of a key into a
+  vector, newest first, although each caller (`get`, `prewrite`,
+  `status`) stops at the first record or the first few. A hot TPC-C row
+  (a warehouse or district) gains a record with every transaction that
+  writes it, so this cost grows with the run's length.
+
+Each is fixed in its own change and measured with `tpcc-ab.yml` against
+this code.
+
+### Reading a key's commit records lazily
+
+`txn::write_records` now returns the scan as an iterator, so `get`,
+`prewrite` and `status` read only the records they look at (a unit test
+counts them: 1 for the newest version of a key with 300, where the old
+code read all 300). Actions run 47556885183 compared it with the profiled
+commit (0eab346) on one runner (`tpcc-ab.yml`, reports in
+`results/tpcc-profile/ab-47556885183/`):
+
+| 32 terminals (3 reps each) | tx/s | client ms/read | queue | index | serve | CPU pressure |
+| --- | --- | --- | --- | --- | --- | --- |
+| before (0eab346) | 221, 223, 221 | 3.50, 3.47, 3.45 | 0.59, 0.61, 0.57 | 2.33, 2.36, 2.28 | 0.03 | 85.5%, 85.5%, 85.8% |
+| after | 248, 251, 248 | 2.99, 3.13, 3.07 | 0.49, 0.50, 0.50 | 2.04, 2.05, 2.04 | 0.01 | 86.5%, 86.1%, 86.5% |
+
+Throughput rises 12.5% (median of three repetitions each) and the
+repetitions do not overlap. The serve step
+itself shrinks (0.03 to 0.01 ms), and the shorter queue and ReadIndex
+round follow from the CPU the servers no longer spend. This runner was
+slower than the one in the profile above (221 against 260 tx/s before the
+change, 86% CPU pressure against 65%), which is why each change is
+measured against its base on the same runner. With one terminal the two
+did not separate (51 and 54 tx/s, 0.43 and 0.42 ms per read, one run
+each): a short run does not build up enough history per key to matter.
+
+### Writing the manifest in one call
+
+`write_manifest_doc` now serializes the manifest into a buffer and hands it
+to the file in one `write_all`, instead of letting serde_json write each
+number and comma into the `File` as its own system call. The bytes on disk
+are unchanged (a unit test compares them), and applying a version edit,
+the path compaction takes, makes one `write` call (a unit test counts
+them; serializing into the file directly made over 3,000). The manifest is
+still written to `MANIFEST.tmp`, synced, renamed over `MANIFEST` and the
+directory synced; a test opens a database with a torn `MANIFEST.tmp` left
+behind (that test passes before this change too: it pins existing
+behaviour). Actions run 47623697354 compared it with main
+(30fdbee) on one runner (`tpcc-ab.yml`, reports in
+`results/tpcc-profile/ab-47623697354/`):
+
+| 32 terminals (3 reps each) | tx/s | CPU pressure |
+| --- | --- | --- |
+| before (30fdbee) | 293, 295, 287 | 61.6%, 60.6%, 59.2% |
+| after | 288, 275, 287 | 58.6%, 55.3%, 55.2% |
+
+No measurable throughput change in three repetitions (median 293 to 287
+tx/s, -1.8%; mean -2.7%; within noise: the repetitions overlap, though one
+after run, 275, is below every before run). CPU
+pressure falls by 3.0, 5.3 and 4.0 points in the three pairs, and the
+repetitions do not overlap, though narrowly (the lowest before run is
+59.2%, the highest after run 58.6%). With one terminal: 79 and 77 tx/s, 25.1% and
+19.1% CPU pressure (one run each). Why removing that much CPU did not move throughput: each of the 32
+terminals runs its next transaction as soon as the last one finishes, so
+throughput is 32 divided by a transaction's latency, and that latency is
+made of read and commit rounds through Raft. The per-read split did not
+move: 2.32 to 2.44 ms per read before and 2.34 to 2.44 after, of which the
+ReadIndex round is 1.64 to 1.70 ms before and 1.60 to 1.77 after, queueing
+0.45 to 0.47 and 0.43 to 0.49, and applying and serving under 0.1 ms on
+both sides. Compaction runs on its own thread. The manifest write holds only
+the lock that orders version edits (readers take the current version
+without it), and a write waits for background work only when level 0 or
+the immutable memtables back up past their triggers (the tpcc reports do
+not record whether that happened). This runner
+was not short of CPU (about 60% pressure, against 86% on the runner of the
+lazy-reads comparison), so the compaction CPU was not taking cores from
+the shard and transport threads that carry those rounds; removing it left
+more idle time, not shorter rounds. Compaction is off the critical path
+here. On a runner short of CPU it might not be; that is not measured.
+
+Two `tpcc-perf.yml` profiles show where the CPU went, one of main (run
+47626470554) and one of this change (run 47623697446), in
+`results/tpcc-profile/perf-<run>/` with `perf-summary.json` computed as
+above (percent of all samples). They ran on two different runners (221
+tx/s at 86% CPU pressure with an `sda` disk, and 265 tx/s at 58% with an
+NVMe disk), so throughput and idle time are not comparable, and neither,
+fully, are the shares of code that waits on the disk:
+
+| | main (30fdbee) | this change |
+| --- | --- | --- |
+| compaction threads (`lsm-compact`) | 21.8% | 9.4% |
+| rewriting the manifest | 14.5% | 4.2% |
+| serde_json writing into the file | 8.7% | 0.0% |
+
+The part that does not depend on the runner is serde_json writing into
+the file: 8.7% to 0. The manifest is still rewritten whole after every
+compaction. Of the 4.2% left (`manifest-breakdown.json` beside the change's
+profile, computed with `--within`), serializing it is 0.1% and writing it
+0.3%; the rest is the file system calls around it: rename 1.6%, sync 1.0%
+(the file and the directory), create and open 1.0%. Those depend on the
+runner's disk (the journal thread `jbd2` took 3.8% of samples on the main
+run's runner and 2.3% on the change's), so part of the drop from 14.5% is
+the runner. Appending each change to a manifest
+log instead (as LevelDB does) would remove most of the rest. That is not
+done.

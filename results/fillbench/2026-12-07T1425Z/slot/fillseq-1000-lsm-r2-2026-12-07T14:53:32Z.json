@@ -1,0 +1,54 @@
+{
+  "step": "fillseq-1000-lsm-r2",
+  "order": 12,
+  "commit": "56103a50f93b9100fc641a1e9f7ebbc9c2af49f3",
+  "start": "2026-12-07T14:53:32Z",
+  "end": "2026-12-07T14:53:37Z",
+  "exit_code": 0,
+  "bg_work": false,
+  "lock_mode_at_end": "HARD",
+  "gate_met": false,
+  "gate_busy": "free 59%, compressor 4388 MB; busy: none",
+  "cooldown_wait_s": 0,
+  "start_load1": 1.41,
+  "quiet_gate_load1_max": 2.5,
+  "quiet_gate_met": true,
+  "swap_growth_mb": 0,
+  "swap_growth_ok": true,
+  "therm_changed": false,
+  "ac_lost": false,
+  "battery_pct": [
+    100,
+    100
+  ],
+  "charging": [
+    true,
+    true
+  ],
+  "before": {
+    "uptime": " 9:53  up 3 days, 20:35, 1 user, load averages: 1.41 1.74 1.86",
+    "load1": "1.41",
+    "free_pct": "59",
+    "compressor_mb": "4388",
+    "swap_used_mb": "4118",
+    "power": "Now drawing from 'AC Power'  -InternalBattery-0 (id=23724131)\t100%; charged; 0:00 remaining present: true ",
+    "on_ac": "true",
+    "battery_pct": "100",
+    "charging": "true",
+    "therm": "Note: No thermal warning level has been recorded Note: No performance warning level has been recorded Note: No CPU power status has been recorded ",
+    "top10": " %CPU    RSS COMM\n  0.7 291392 /Users/savi/Library/Application Support/Claude/claude-code/2.1.334/0a42002829ef/claude.app/Contents/MacOS/claude\n  0.7  17488 /usr/libexec/locationd\n  0.5  17216 /usr/sbin/bluetoothd\n  0.4  13584 /usr/libexec/searchpartyd\n  0.4 264992 /Users/savi/Library/Application Support/Claude/claude-code/2.1.334/0a42002829ef/claude.app/Contents/MacOS/claude\n  0.2   7552 bash\n  0.2  21248 /usr/libexec/sharingd\n  0.2   6496 /usr/libexec/opendirectoryd\n  0.1   3808 /usr/sbin/notifyd\n  0.1   6208 /usr/libexec/nearbyd"
+  },
+  "after": {
+    "uptime": " 9:53  up 3 days, 20:35, 1 user, load averages: 1.62 1.77 1.87",
+    "load1": "1.62",
+    "free_pct": "46",
+    "compressor_mb": "6470",
+    "swap_used_mb": "4118",
+    "power": "Now drawing from 'AC Power'  -InternalBattery-0 (id=23724131)\t100%; charged; 0:00 remaining present: true ",
+    "on_ac": "true",
+    "battery_pct": "100",
+    "charging": "true",
+    "therm": "Note: No thermal warning level has been recorded Note: No performance warning level has been recorded Note: No CPU power status has been recorded ",
+    "top10": " %CPU    RSS COMM\n  1.5  14400 /usr/libexec/locationd\n  0.4   9664 /usr/libexec/searchpartyd\n  0.2  16016 /usr/sbin/bluetoothd\n  0.2  42160 /System/Library/DriverExtensions/com.apple.DriverKit-AppleBCMWLAN.dext/com.apple.DriverKit-AppleBCMWLAN\n  0.2   4192 /usr/libexec/syspolicyd\n  0.2   5504 /usr/libexec/PerfPowerServices\n  0.1 192544 /Applications/Claude.app/Contents/MacOS/Claude\n  0.1   1952 /usr/libexec/clocksyncd\n  0.1   5824 /usr/libexec/opendirectoryd\n  0.1  12640 /usr/libexec/logd"
+  }
+}

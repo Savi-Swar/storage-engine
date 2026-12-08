@@ -1,0 +1,54 @@
+{
+  "step": "fillrandom-100-lsm-r1",
+  "order": 6,
+  "commit": "56103a50f93b9100fc641a1e9f7ebbc9c2af49f3",
+  "start": "2026-12-07T14:39:24Z",
+  "end": "2026-12-07T14:39:52Z",
+  "exit_code": 0,
+  "bg_work": false,
+  "lock_mode_at_end": "HARD",
+  "gate_met": false,
+  "gate_busy": "free 54%, compressor 5301 MB; busy: none",
+  "cooldown_wait_s": 0,
+  "start_load1": 1.41,
+  "quiet_gate_load1_max": 2.5,
+  "quiet_gate_met": true,
+  "swap_growth_mb": -8,
+  "swap_growth_ok": true,
+  "therm_changed": false,
+  "ac_lost": false,
+  "battery_pct": [
+    100,
+    100
+  ],
+  "charging": [
+    true,
+    true
+  ],
+  "before": {
+    "uptime": " 9:39  up 3 days, 20:21, 1 user, load averages: 1.41 1.75 1.92",
+    "load1": "1.41",
+    "free_pct": "54",
+    "compressor_mb": "5301",
+    "swap_used_mb": "4182",
+    "power": "Now drawing from 'AC Power'  -InternalBattery-0 (id=23724131)\t100%; charged; 0:00 remaining present: true ",
+    "on_ac": "true",
+    "battery_pct": "100",
+    "charging": "true",
+    "therm": "Note: No thermal warning level has been recorded Note: No performance warning level has been recorded Note: No CPU power status has been recorded ",
+    "top10": " %CPU    RSS COMM\n  2.6  15248 /usr/libexec/runningboardd\n  0.3  22112 /System/Library/CoreServices/Finder.app/Contents/MacOS/Finder\n  0.2   6384 /usr/libexec/opendirectoryd\n  0.2    976 sleep\n  0.2   7808 bash\n  0.1  25776 /System/Library/CoreServices/ControlCenter.app/Contents/MacOS/ControlCenter\n  0.1   2480 /bin/zsh\n  0.1 331616 /Applications/Google Chrome.app/Contents/MacOS/Google Chrome\n  0.1   2480 /usr/libexec/sysmond\n  0.1   3520 /usr/sbin/notifyd"
+  },
+  "after": {
+    "uptime": " 9:39  up 3 days, 20:21, 1 user, load averages: 2.75 2.06 2.02",
+    "load1": "2.75",
+    "free_pct": "41",
+    "compressor_mb": "7319",
+    "swap_used_mb": "4174",
+    "power": "Now drawing from 'AC Power'  -InternalBattery-0 (id=23724131)\t100%; charged; 0:00 remaining present: true ",
+    "on_ac": "true",
+    "battery_pct": "100",
+    "charging": "true",
+    "therm": "Note: No thermal warning level has been recorded Note: No performance warning level has been recorded Note: No CPU power status has been recorded ",
+    "top10": " %CPU    RSS COMM\n  7.0  45536 gh\n  6.1 277744 /Users/savi/Library/Application Support/Claude/claude-code/2.1.334/0a42002829ef/claude.app/Contents/MacOS/claude\n  2.7   2352 /usr/libexec/sysmond\n  2.0   4736 /usr/sbin/securityd\n  1.9 117056 /Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Versions/158.0.8127.108/Helpers/Google Chrome Helper (Aperitif Renderer).app/Contents/MacOS/Google Chrome Helper (Aperitif Renderer)\n  1.8   3616 /usr/sbin/notifyd\n  1.2   8064 /usr/libexec/dasd\n  1.0   9216 /usr/libexec/logd\n  1.0   4864 /usr/libexec/opendirectoryd\n  0.9 209152 /Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
+  }
+}

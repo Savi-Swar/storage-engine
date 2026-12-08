@@ -1,0 +1,26 @@
+{
+  "step": "columnar-lsm-stats",
+  "commit": "c907db7",
+  "start": "2026-12-04T17:11:56Z",
+  "end": "2026-12-04T17:12:14Z",
+  "exit_code": 0,
+  "bg_work": false,
+  "lock_mode": "HARD",
+  "swap_growth_mb": 0,
+  "swap_growth_ok": true,
+  "before": {
+    "uptime": "12:11  up 22:53, 1 user, load averages: 4.09 3.94 4.14",
+    "free_pct": "70",
+    "swap_used_mb": "4146",
+    "foreign": ""
+  },
+  "after": {
+    "uptime": "12:12  up 22:54, 1 user, load averages: 3.87 3.90 4.12",
+    "free_pct": "73",
+    "swap_used_mb": "4146",
+    "foreign": "524 59.1% 31MB /System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/Metadata.framework/Versions/A/Support/mds_stores; "
+  },
+  "quiet_gate_load1_max": 2.5,
+  "quiet_gate_met": false,
+  "quiet_gate_note": "added after the slot (Dec 4 review): 1-minute load at the step's start against the 2.5 quiet gate"
+}

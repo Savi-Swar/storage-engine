@@ -82,4 +82,9 @@ order the columnar store keeps.
 
 ## Results
 
-Not run yet.
+The 1B-row run of Dec 4 is in the README, section "Benchmark slot of Dec 4",
+with the records in `results/columnar/`. Four of the five queries are
+faster than DuckDB; q4 (a per-symbol aggregate over every row) misses the
+1.5x target because the scan returns whole chunk values to read their
+headers. Next step: keep chunk statistics under their own key so q4 reads
+only headers.

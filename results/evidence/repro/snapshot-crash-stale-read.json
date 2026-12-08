@@ -1,0 +1,159 @@
+{
+ "_doc": "Reruns of tests/snapshot_crash.rs after its one unexplained failure in CI run 47555405024 (crash_after_the_log_records_the_snapshot read a pre-crash value from the restarted node). Per-job counts copied from each repro run's result.json artifacts.",
+ "failing_run": "47555405024",
+ "failing_test": "crash_after_the_log_records_the_snapshot",
+ "runs": [
+  {
+   "run_id": "47561260949",
+   "what": "the failing test alone, on main",
+   "commit": "d58b1592815fdf0cb4f817c71ce32847f9d89cd3",
+   "filter": "crash_after_the_log_records_the_snapshot",
+   "jobs": [
+    {
+     "job": 0,
+     "pass": 50,
+     "fail": 0
+    },
+    {
+     "job": 1,
+     "pass": 50,
+     "fail": 0
+    },
+    {
+     "job": 2,
+     "pass": 50,
+     "fail": 0
+    },
+    {
+     "job": 3,
+     "pass": 50,
+     "fail": 0
+    }
+   ],
+   "pass": 200,
+   "fail": 0
+  },
+  {
+   "run_id": "47562231879",
+   "what": "the whole snapshot_crash binary, on main",
+   "commit": "377e241656cdec5a1fbd803d375b2ce834c0c299",
+   "filter": "",
+   "jobs": [
+    {
+     "job": 0,
+     "pass": 50,
+     "fail": 0
+    },
+    {
+     "job": 1,
+     "pass": 50,
+     "fail": 0
+    },
+    {
+     "job": 2,
+     "pass": 50,
+     "fail": 0
+    },
+    {
+     "job": 3,
+     "pass": 50,
+     "fail": 0
+    }
+   ],
+   "pass": 200,
+   "fail": 0
+  },
+  {
+   "run_id": "47564484146",
+   "what": "the whole binary on one CPU (taskset), on main",
+   "commit": "a328f397aa5efec75264542a66685e7184eca6d1",
+   "filter": "",
+   "jobs": [
+    {
+     "job": 0,
+     "pass": 100,
+     "fail": 0
+    },
+    {
+     "job": 1,
+     "pass": 100,
+     "fail": 0
+    },
+    {
+     "job": 2,
+     "pass": 100,
+     "fail": 0
+    },
+    {
+     "job": 3,
+     "pass": 100,
+     "fail": 0
+    }
+   ],
+   "pass": 400,
+   "fail": 0
+  },
+  {
+   "run_id": "47566218377",
+   "what": "the failing test alone, on the failing run's merge tree",
+   "commit": "b76ab20060db6d07736b6a7d2b449bdaba323f0b",
+   "filter": "crash_after_the_log_records_the_snapshot",
+   "jobs": [
+    {
+     "job": 0,
+     "pass": 50,
+     "fail": 0
+    },
+    {
+     "job": 1,
+     "pass": 50,
+     "fail": 0
+    },
+    {
+     "job": 2,
+     "pass": 50,
+     "fail": 0
+    },
+    {
+     "job": 3,
+     "pass": 50,
+     "fail": 0
+    }
+   ],
+   "pass": 200,
+   "fail": 0
+  },
+  {
+   "run_id": "47566865806",
+   "what": "the whole binary, on the failing run's merge tree",
+   "commit": "b76ab20060db6d07736b6a7d2b449bdaba323f0b",
+   "filter": "",
+   "jobs": [
+    {
+     "job": 0,
+     "pass": 50,
+     "fail": 0
+    },
+    {
+     "job": 1,
+     "pass": 50,
+     "fail": 0
+    },
+    {
+     "job": 2,
+     "pass": 50,
+     "fail": 0
+    },
+    {
+     "job": 3,
+     "pass": 50,
+     "fail": 0
+    }
+   ],
+   "pass": 200,
+   "fail": 0
+  }
+ ],
+ "total_pass": 1200,
+ "total_fail": 0
+}

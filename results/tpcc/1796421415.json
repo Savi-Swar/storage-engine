@@ -1,0 +1,74 @@
+{
+  "consistency_violations": [],
+  "customers_per_district": 300,
+  "duration_secs": 60,
+  "fsync": true,
+  "gave_up_after_retries": 0,
+  "items": 10000,
+  "load_secs": 8.24920475,
+  "machine": {
+    "arch": "aarch64",
+    "load_after": "{ 2.05 2.73 3.58 }",
+    "load_before": "{ 2.50 3.04 3.78 }",
+    "load_mid_run": "{ 2.15 2.83 3.65 }",
+    "os": "macos"
+  },
+  "new_order_user_rollbacks": 2,
+  "nodes": 5,
+  "per_kind": {
+    "delivery": {
+      "committed": 40,
+      "committed_in_window": 35,
+      "conflict_retries": 1,
+      "p50_ms": 585.727,
+      "p90_ms": 1057.791,
+      "p99_ms": 1687.551
+    },
+    "new_order": {
+      "committed": 477,
+      "committed_in_window": 377,
+      "conflict_retries": 185,
+      "p50_ms": 2953.215,
+      "p90_ms": 7114.751,
+      "p99_ms": 15695.871
+    },
+    "order_status": {
+      "committed": 38,
+      "committed_in_window": 31,
+      "conflict_retries": 0,
+      "p50_ms": 203.007,
+      "p90_ms": 319.231,
+      "p99_ms": 356.351
+    },
+    "payment": {
+      "committed": 441,
+      "committed_in_window": 358,
+      "conflict_retries": 148,
+      "p50_ms": 681.983,
+      "p90_ms": 1542.143,
+      "p99_ms": 4159.487
+    },
+    "stock_level": {
+      "committed": 30,
+      "committed_in_window": 28,
+      "conflict_retries": 0,
+      "p50_ms": 228.607,
+      "p90_ms": 743.935,
+      "p99_ms": 1156.095
+    }
+  },
+  "replication": 3,
+  "shards": 6,
+  "terminals": 32,
+  "timestamp": 1796421415,
+  "totals": {
+    "delivered": 32,
+    "orders": 477
+  },
+  "tpmc_equivalent": 377.0,
+  "transactions_per_sec": 13.816666666666666,
+  "unknown_outcomes": 0,
+  "warehouses": 10,
+  "warmup_secs": 10,
+  "workload_errors": []
+}

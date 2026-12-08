@@ -214,38 +214,66 @@ fn merge_while_writing_loses_no_acknowledged_write() {
     // A follower redirects admin writes rather than judging them against
     // its own, possibly lagging, state (it rejected Ingest with "no merge
     // in progress" before the leader check moved ahead of validation).
-    let (leader, _) = admin.leader(0).unwrap();
-    let follower = *[1u64, 2, 3].iter().find(|n| **n != leader).unwrap();
-    let mut s = std::net::TcpStream::connect(admin.map.shard_addr(follower, 0).unwrap()).unwrap();
-    for (rid, kind) in [
-        (
-            1,
+    //
+    // Leadership can move between finding the leader and the request
+    // arriving (the "follower" then answers as leader). That is not a
+    // follower judging admin writes, so look the leader up again and retry.
+    // The probes must leave no trace if a leader takes them: Ingest without
+    // a merge in progress is rejected, and MergeEnd names a shard that does
+    // not exist (MergeEnd { right: 1 } on a new leader removed shard 1 from
+    // shard 0's children, and the merge below then found no neighbour).
+    let mut rid = 0u64;
+    let mut checked = false;
+    for _attempt in 0..20 {
+        let (leader, _) = admin.leader(0).unwrap();
+        let follower = *[1u64, 2, 3].iter().find(|n| **n != leader).unwrap();
+        let mut s =
+            std::net::TcpStream::connect(admin.map.shard_addr(follower, 0).unwrap()).unwrap();
+        let mut moved = false;
+        for kind in [
             RequestKind::Ingest {
                 kvs: vec![(key(200), b"x".to_vec())],
             },
-        ),
-        (2, RequestKind::MergeEnd { right: 1 }),
-    ] {
-        write_frame(
-            &mut s,
-            TAG_REQUEST,
-            &Request {
-                id: rid,
-                kind,
-                session: None,
+            RequestKind::MergeEnd { right: 99 },
+        ] {
+            rid += 1;
+            write_frame(
+                &mut s,
+                TAG_REQUEST,
+                &Request {
+                    id: rid,
+                    kind,
+                    session: None,
+                }
+                .encode(),
+            )
+            .unwrap();
+            let (tag, payload) = read_frame(&mut s).unwrap();
+            assert_eq!(tag, TAG_RESPONSE);
+            let r = Response::decode(&payload).unwrap();
+            if matches!(r.body, ResponseBody::NotLeader(Some(_))) {
+                continue;
             }
-            .encode(),
-        )
-        .unwrap();
-        let (tag, payload) = read_frame(&mut s).unwrap();
-        assert_eq!(tag, TAG_RESPONSE);
-        let r = Response::decode(&payload).unwrap();
-        assert!(
-            matches!(r.body, ResponseBody::NotLeader(Some(_))),
-            "follower answered {:?}",
-            r.body
-        );
+            // Only acceptable if this node has become the leader since.
+            let now = admin.leader(0).unwrap().0;
+            assert_eq!(
+                now, follower,
+                "follower {follower} answered {:?} while {now} leads",
+                r.body
+            );
+            moved = true;
+            break;
+        }
+        if !moved {
+            checked = true;
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(50));
     }
+    assert!(
+        checked,
+        "shard 0's leadership kept moving; follower check never ran"
+    );
 
     // A writer on the two-shard map: per key, increasing values; it records
     // what was acknowledged and what was attempted without an answer.
@@ -502,4 +530,91 @@ fn merge_does_not_resurrect_rows_deleted_after_the_split() {
     assert_eq!(c.scan(b"", None, 1000).unwrap().len(), 90);
     // A retired id is never handed out again.
     assert_eq!(admin.map.next_shard_id(), 2);
+}
+
+/// Dec 4 TPC-C setups (7 of 8): a node that joins knowing only the
+/// founders is made a learner of a group led by a later joiner. It
+/// received the leader's appends but had no address to answer them at, and
+/// the conf-change entries that carry the address were among those it
+/// could not get, so it never caught up.
+#[test]
+fn a_joiner_catches_up_from_a_leader_it_was_not_told_about() {
+    let all = free_bases(5, 6);
+    let first3: BTreeMap<u64, String> = all
+        .iter()
+        .filter(|(id, _)| **id <= 3)
+        .map(|(k, v)| (*k, v.clone()))
+        .collect();
+    let mut cl = Cluster::new(10_000);
+    for id in 1..=3 {
+        cl.start_node(id, first3.clone(), false);
+    }
+    let mut admin = Admin::new(ShardMap::single(first3.clone()));
+    let mut c = client(&admin.map);
+    for i in 0..50 {
+        c.put(&key(i), &big(i)).unwrap();
+    }
+
+    // Node 4 joins and takes shard 0's leadership from the current leader.
+    let mut with4 = first3.clone();
+    with4.insert(4, all[&4].clone());
+    cl.start_node(4, with4, true);
+    admin.add_node(4, &all[&4]);
+    let (leader, _) = admin.leader(0).unwrap();
+    admin.move_replica(0, leader, 4).unwrap();
+    // What this test checks needs node 4 leading when node 5 joins: node 5
+    // knows only the founders, so it must catch up from a leader it was
+    // not told about. The move only takes leadership off its source (the
+    // transfer can expire and an election hand it to another founder), so
+    // ask whoever leads to transfer to 4 until it does.
+    let deadline = Instant::now() + Duration::from_secs(30);
+    loop {
+        let now = admin.leader(0).unwrap().0;
+        if now == 4 {
+            break;
+        }
+        if Instant::now() >= deadline {
+            // Every replica's view, to tell a transfer that never reached
+            // node 4 from one it could not win.
+            let views: Vec<String> = (1..=4)
+                .map(|n| match admin.status(n, 0) {
+                    Ok(s) => format!(
+                        "node {n}: leader {} term {} commit {} applied {} voters {:?} learners {:?}",
+                        s.is_leader, s.term, s.commit, s.applied, s.voters, s.learners
+                    ),
+                    Err(e) => format!("node {n}: {e}"),
+                })
+                .collect();
+            panic!(
+                "moved shard 0's replica from leader {leader} to 4; {now} still leads after 30 s of transfers\n{}",
+                views.join("\n")
+            );
+        }
+        let mut c = Client::new(vec![all[&now].clone()]);
+        c.timeout = Duration::from_secs(5);
+        let _ = c.call(RequestKind::TransferLeader { to: 4 });
+        std::thread::sleep(Duration::from_millis(500));
+    }
+
+    // Node 5 joins knowing the founders and itself, not node 4.
+    let mut with5 = first3.clone();
+    with5.insert(5, all[&5].clone());
+    cl.start_node(5, with5, true);
+    admin.add_node(5, &all[&5]);
+    let from = *admin
+        .map
+        .get(0)
+        .unwrap()
+        .replicas
+        .iter()
+        .find(|r| **r != 4)
+        .unwrap();
+    admin.move_replica(0, from, 5).unwrap();
+
+    let st = admin.status(5, 0).unwrap();
+    assert!(st.voters.contains(&5), "{st:?}");
+    let mut c = client(&admin.map);
+    for i in 0..50 {
+        assert_eq!(c.get(&key(i)).unwrap(), Some(big(i)));
+    }
 }

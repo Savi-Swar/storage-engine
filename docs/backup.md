@@ -55,6 +55,11 @@ against the source, and records throughput and a projection to 1 TiB in
 next to two copies of itself is far below 1 TB (about 270 GB free), so the
 1 TB figure is a projection from measured throughput, not a run.
 
+The Dec 4 runs (three, on a 29.3 GiB directory) are in the README, section
+"Benchmark slot of Dec 4", with the records in `results/backup/`: the
+median projection misses the 30-minute target, and throughput fell from
+run to run on the same SSD.
+
 ## Not yet done
 
 - Cluster backup: a consistent backup of a replicated, sharded store
