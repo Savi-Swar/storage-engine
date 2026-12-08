@@ -6,11 +6,25 @@
 # so a drift of the machine does not land on one of them.
 #
 # usage: scripts/amp_study.sh <ycsb built with --features rocksdb-bench> <out dir> <runs> <workload>...
+#
+# BASE_BIN=<ycsb of another commit> makes it a paired study: every run of
+# this engine is done with both binaries back to back, alternating which
+# goes first, and the base's lines go to <out>/base/ycsb.jsonl. Two commits
+# measured in separate jobs land on machines whose disks differ, and that
+# changes how far compaction falls behind; pairing puts both on one machine
+# minutes apart. RocksDB is the same in both, so its line is copied.
 set -euo pipefail
 BIN=$1 OUT=$2 RUNS=$3
 shift 3
 WORKLOADS=("$@")
+BASE_BIN=${BASE_BIN:-}
 mkdir -p "$OUT"
+[ -z "$BASE_BIN" ] || mkdir -p "$OUT/base"
+one() { # binary, jsonl, label; reads engine, wl, run, extra
+  echo "== run $run workload $wl $3 $engine ${threads:-} ${pick:-} load $(cut -d' ' -f1-3 /proc/loadavg 2>/dev/null || sysctl -n vm.loadavg)"
+  "$1" --engine "$engine" --workload "$wl" ${extra[@]+"${extra[@]}"} --seed "$run" \
+    --dir "$OUT/work" --json "$2"
+}
 CONFIGS=("lsm 1 rr" "lsm 1 min" "lsm 4 rr" "lsm 4 min" "rocksdb")
 n=${#CONFIGS[@]}
 for run in $(seq 1 "$RUNS"); do
@@ -21,9 +35,18 @@ for run in $(seq 1 "$RUNS"); do
       if [ "$engine" = lsm ]; then
         extra=(--compaction-threads "$threads" --compaction-pick "$pick")
       fi
-      echo "== run $run workload $wl $engine ${threads:-} ${pick:-} load $(cut -d' ' -f1-3 /proc/loadavg 2>/dev/null || sysctl -n vm.loadavg)"
-      "$BIN" --engine "$engine" --workload "$wl" ${extra[@]+"${extra[@]}"} --seed "$run" \
-        --dir "$OUT/work" --json "$OUT/ycsb.jsonl"
+      if [ -z "$BASE_BIN" ]; then
+        one "$BIN" "$OUT/ycsb.jsonl" head
+      elif [ "$engine" != lsm ]; then
+        one "$BIN" "$OUT/ycsb.jsonl" both
+        tail -n 1 "$OUT/ycsb.jsonl" >>"$OUT/base/ycsb.jsonl"
+      elif [ $(((run + i) % 2)) -eq 0 ]; then
+        one "$BIN" "$OUT/ycsb.jsonl" head
+        one "$BASE_BIN" "$OUT/base/ycsb.jsonl" base
+      else
+        one "$BASE_BIN" "$OUT/base/ycsb.jsonl" base
+        one "$BIN" "$OUT/ycsb.jsonl" head
+      fi
     done
   done
 done
