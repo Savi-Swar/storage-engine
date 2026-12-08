@@ -1246,7 +1246,7 @@
    ]
   },
   {
-   "text": "q4 (count and sum of size per symbol over every row) takes 3006 ms against DuckDB's 364 ms, 8.26x, and misses the 1.5x target.",
+   "text": "In that slot q4 (count and sum of size per symbol over every row) took 3006 ms against DuckDB's 364 ms, 8.26x, and missed the 1.5x target.",
    "checks": [
     {
      "value": "3006",
@@ -1267,7 +1267,101 @@
    ]
   },
   {
-   "text": "so the query still reads all 10.5 GB of chunks.",
+   "text": "were timed again on Dec 8 over the same rows",
+   "checks": [
+    {
+     "value": "8",
+     "why": "date of the slot"
+    }
+   ]
+  },
+  {
+   "text": "q4 takes 2.0 ms, and 2.9 ms in a second pass, against DuckDB's 445 ms: all 61,056 chunks are answered from their statistics and no row is decoded.",
+   "checks": [
+    {
+     "value": "2.0",
+     "expr": "f([r for r in jsonl('results/columnar/2026-12-08/query-lsm-stats-1796746818.jsonl') if r['query'] == 'q4'][0]['median_ms'], '.1f')"
+    },
+    {
+     "value": "2.9",
+     "expr": "f([r for r in jsonl('results/columnar/2026-12-08/query-lsm-stats-1796746844.jsonl') if r['query'] == 'q4'][0]['median_ms'], '.1f')"
+    },
+    {
+     "value": "445",
+     "expr": "f([r for r in jsonl('results/columnar/2026-12-08/query-duckdb-1796746839.jsonl') if r['query'] == 'q4'][0]['median_ms'], '.0f')"
+    },
+    {
+     "value": "61,056",
+     "expr": "f(min([r['chunks_from_stats'] for r in [[r for r in jsonl('results/columnar/2026-12-08/query-lsm-stats-1796746818.jsonl') if r['query'] == 'q4'][0], [r for r in jsonl('results/columnar/2026-12-08/query-lsm-stats-1796746844.jsonl') if r['query'] == 'q4'][0]] if r['chunks_from_stats'] == r['chunks'] and r['rows_decoded'] == 0]), ',')"
+    }
+   ]
+  },
+  {
+   "text": "q4 takes 3178 ms, 7.14x DuckDB's time. So q4 meets the 1.5x target as the query is asked, and the scan under it still misses it.",
+   "checks": [
+    {
+     "value": "3178",
+     "expr": "f([r for r in jsonl('results/columnar/2026-12-08/query-lsm-nostats-1796746818.jsonl') if r['query'] == 'q4'][0]['median_ms'], '.0f')"
+    },
+    {
+     "value": "7.14",
+     "expr": "f([r for r in jsonl('results/columnar/2026-12-08/query-lsm-nostats-1796746818.jsonl') if r['query'] == 'q4'][0]['median_ms'] / [r for r in jsonl('results/columnar/2026-12-08/query-duckdb-1796746839.jsonl') if r['query'] == 'q4'][0]['median_ms'], '.2f')"
+    },
+    {
+     "value": "1.5",
+     "why": "roadmap target"
+    }
+   ]
+  },
+  {
+   "text": "The other four queries are at 0.01x to 0.67x of DuckDB's time over the two passes.",
+   "checks": [
+    {
+     "value": "0.01",
+     "expr": "f(min([a['median_ms'] / b['median_ms'] for a in jsonl('results/columnar/2026-12-08/query-lsm-stats-1796746818.jsonl') for b in jsonl('results/columnar/2026-12-08/query-duckdb-1796746839.jsonl') if a['query'] == b['query'] and a['query'] != 'q4'] + [a['median_ms'] / b['median_ms'] for a in jsonl('results/columnar/2026-12-08/query-lsm-stats-1796746844.jsonl') for b in jsonl('results/columnar/2026-12-08/query-duckdb-1796746839.jsonl') if a['query'] == b['query'] and a['query'] != 'q4']), '.2f')"
+    },
+    {
+     "value": "0.67",
+     "expr": "f(max([a['median_ms'] / b['median_ms'] for a in jsonl('results/columnar/2026-12-08/query-lsm-stats-1796746818.jsonl') for b in jsonl('results/columnar/2026-12-08/query-duckdb-1796746839.jsonl') if a['query'] == b['query'] and a['query'] != 'q4'] + [a['median_ms'] / b['median_ms'] for a in jsonl('results/columnar/2026-12-08/query-lsm-stats-1796746844.jsonl') for b in jsonl('results/columnar/2026-12-08/query-duckdb-1796746839.jsonl') if a['query'] == b['query'] and a['query'] != 'q4']), '.2f')"
+    }
+   ]
+  },
+  {
+   "text": "The Dec 8 steps were not quiet. The first statistics pass started at a one-minute load of 5.45 and the second at 7.34, right after the 41 s load step, and a process of a Google app (the log cuts its path at",
+   "checks": [
+    {
+     "value": "8",
+     "why": "date of the slot"
+    },
+    {
+     "value": "5.45",
+     "expr": "grep('results/columnar/2026-12-08/query-stats.steps.txt', r'before columnar-lsm-stats \\S+ load averages: ([\\d.]+)')"
+    },
+    {
+     "value": "7.34",
+     "expr": "grep('results/columnar/2026-12-08/query-stats-2.steps.txt', r'before columnar-lsm-stats-2 \\S+ load averages: ([\\d.]+)')"
+    },
+    {
+     "value": "41",
+     "expr": "f(load('results/columnar/2026-12-08/load-1796746818.json')['load_secs'], '.0f')"
+    }
+   ]
+  },
+  {
+   "text": "was using 38% of a core before the first pass and 70% before the second.",
+   "checks": [
+    {
+     "value": "38",
+     "expr": "f(float(grep('results/columnar/2026-12-08/query-stats.steps.txt', r'cpu ([\\d.]+)% rss [\\d.]+ GB /Applications/Google')), '.0f')"
+    },
+    {
+     "value": "70",
+     "expr": "f(float(grep('results/columnar/2026-12-08/query-stats-2.steps.txt', r'cpu ([\\d.]+)% rss [\\d.]+ GB /Applications/Google')), '.0f')"
+    }
+   ]
+  },
+  {
+   "text": "so the query still read all 10.5 GB of chunks.",
    "checks": [
     {
      "value": "10.5",
@@ -1350,7 +1444,7 @@
    ]
   },
   {
-   "text": "| Tick aggregates within 1.5x of DuckDB (Jun to Aug item) | 1.5x on the 1B-row set | 4 of 5 queries faster than DuckDB; q4 8.26x slower |",
+   "text": "| Tick aggregates within 1.5x of DuckDB (Jun to Aug item) | 1.5x on the 1B-row set | all 5 queries faster than DuckDB with chunk statistics (q4 2.0 ms against 445 ms); with statistics off q4 is 7.14x slower |",
    "checks": [
     {
      "value": "1.5",
@@ -1362,19 +1456,23 @@
     },
     {
      "value": "1",
-     "expr": "str(load('results/columnar/load-1796404315.json')['rows'] // 1000000000)"
-    },
-    {
-     "value": "4",
-     "expr": "str(len([x for x in [a['median_ms'] / b['median_ms'] for a in jsonl('results/columnar/query-lsm-stats-1796404316.jsonl') for b in jsonl('results/columnar/query-duckdb-1796404422.jsonl') if a['query'] == b['query']] if x < 1]))"
+     "expr": "str(load('results/columnar/2026-12-08/load-1796746818.json')['rows'] // 1000000000)"
     },
     {
      "value": "5",
-     "expr": "str(len([a['median_ms'] / b['median_ms'] for a in jsonl('results/columnar/query-lsm-stats-1796404316.jsonl') for b in jsonl('results/columnar/query-duckdb-1796404422.jsonl') if a['query'] == b['query']]))"
+     "expr": "str(min(len([x for x in [a['median_ms'] / b['median_ms'] for a in jsonl('results/columnar/2026-12-08/query-lsm-stats-1796746818.jsonl') for b in jsonl('results/columnar/2026-12-08/query-duckdb-1796746839.jsonl') if a['query'] == b['query'] and a['query'] != ''] if x < 1]), len([x for x in [a['median_ms'] / b['median_ms'] for a in jsonl('results/columnar/2026-12-08/query-lsm-stats-1796746844.jsonl') for b in jsonl('results/columnar/2026-12-08/query-duckdb-1796746839.jsonl') if a['query'] == b['query'] and a['query'] != ''] if x < 1])))"
     },
     {
-     "value": "8.26",
-     "expr": "f(([r for r in jsonl('results/columnar/query-lsm-stats-1796404316.jsonl') if r['query'] == 'q4'][0]['median_ms'] / [r for r in jsonl('results/columnar/query-duckdb-1796404422.jsonl') if r['query'] == 'q4'][0]['median_ms']), '.2f')"
+     "value": "2.0",
+     "expr": "f([r for r in jsonl('results/columnar/2026-12-08/query-lsm-stats-1796746818.jsonl') if r['query'] == 'q4'][0]['median_ms'], '.1f')"
+    },
+    {
+     "value": "445",
+     "expr": "f([r for r in jsonl('results/columnar/2026-12-08/query-duckdb-1796746839.jsonl') if r['query'] == 'q4'][0]['median_ms'], '.0f')"
+    },
+    {
+     "value": "7.14",
+     "expr": "f([r for r in jsonl('results/columnar/2026-12-08/query-lsm-nostats-1796746818.jsonl') if r['query'] == 'q4'][0]['median_ms'] / [r for r in jsonl('results/columnar/2026-12-08/query-duckdb-1796746839.jsonl') if r['query'] == 'q4'][0]['median_ms'], '.2f')"
     }
    ]
   },
@@ -1396,10 +1494,10 @@
    ]
   },
   {
-   "text": "| not met (q4); see the Dec 4 slot |",
+   "text": "| met as the query is asked; the scan under q4 is not (Dec 8 slot, not quiet) |",
    "checks": [
     {
-     "value": "4",
+     "value": "8",
      "why": "date of the slot"
     }
    ]
