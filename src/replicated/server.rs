@@ -2259,7 +2259,9 @@ impl Server {
                     match it {
                         Ok(it) => {
                             let mut out = Vec::new();
-                            for kv in it {
+                            // A limit of 0 asks for no rows (the loop
+                            // tests the limit after it adds one).
+                            for kv in it.take_while(|_| *limit > 0) {
                                 match kv {
                                     Ok((k, v)) => {
                                         if k.starts_with(&META_PREFIX[..2])
