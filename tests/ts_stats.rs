@@ -1,7 +1,8 @@
 //! The columnar tick path through a real engine: queries answered from the
 //! statistics keys agree with queries that decode every chunk and with a
 //! brute-force model of the rows, each chunk has exactly one statistics key,
-//! and a chunk set from before the statistics keys is refused, not answered.
+//! and a chunk set from before the statistics keys is refused, not answered
+//! or added to.
 
 use lsm::ts::gen::Day;
 use lsm::ts::{chunk_key, encode_chunk, Query, QueryStats, Summary, Tick, TsWriter};
@@ -146,4 +147,62 @@ fn chunks_without_statistics_keys_are_refused() {
     assert_eq!(old.summary(&db, &mut qs).unwrap().rows, 100);
     // A symbol with no chunks at all is simply empty.
     assert_eq!(Query::all(6).summary(&db, &mut qs).unwrap().rows, 0);
+}
+
+#[test]
+fn a_writer_refuses_to_add_to_chunks_without_statistics_keys() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = Db::open(dir.path(), Options::small_for_tests()).unwrap();
+    let t: Vec<Tick> = Day::synthetic().symbol_ticks(5, 200).collect();
+    // The first 100 ticks written the old way: the chunk key only.
+    db.put(
+        &chunk_key(5, t[99].ts, t[0].ts, 1),
+        &encode_chunk(&t[..100]),
+    )
+    .unwrap();
+    // Adding the next 100 with statistics would leave a symbol whose
+    // statistics cover only some of its chunks.
+    let mut w = TsWriter::new(&db, 100);
+    let e = t[100..]
+        .iter()
+        .try_for_each(|x| w.append(5, *x))
+        .and_then(|()| w.finish().map(|_| ()))
+        .unwrap_err()
+        .to_string();
+    assert!(e.contains("reload"), "{e}");
+    // Nothing was added: still refused by a statistics query, still the old
+    // rows only without statistics.
+    assert!(db
+        .scan(Some(b"ts/"), Some(b"ts0"))
+        .unwrap()
+        .next()
+        .is_none());
+    let mut qs = QueryStats::default();
+    let e = Query::all(5).summary(&db, &mut qs).unwrap_err().to_string();
+    assert!(e.contains("reload"), "{e}");
+    let old = Query {
+        use_stats: false,
+        ..Query::all(5)
+    };
+    assert_eq!(old.summary(&db, &mut qs).unwrap().rows, 100);
+}
+
+#[test]
+fn a_second_writer_adds_to_a_symbol_that_has_statistics_keys() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = Db::open(dir.path(), Options::small_for_tests()).unwrap();
+    let t: Vec<Tick> = Day::synthetic().symbol_ticks(5, 300).collect();
+    for part in [&t[..150], &t[150..]] {
+        let mut w = TsWriter::new(&db, 100);
+        for x in part {
+            w.append(5, *x).unwrap();
+        }
+        w.finish().unwrap();
+    }
+    let mut qs = QueryStats::default();
+    assert_eq!(
+        Query::all(5).summary(&db, &mut qs).unwrap(),
+        model(&t, i64::MIN, i64::MAX)
+    );
+    assert_eq!(Query::all(5).ticks(&db).unwrap(), t);
 }

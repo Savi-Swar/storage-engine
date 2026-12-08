@@ -44,7 +44,13 @@ the chunk. A query that uses statistics scans the `ts/` keys, which are
 outside the query's range or the query needs its rows. Chunks written
 before this (with no `ts/` keys) are refused by such a query, with an
 error that says to reload them, so an old data set cannot silently return
-an empty answer.
+an empty answer. A writer also refuses to add chunks to a symbol that has
+chunks but no `ts/` keys: otherwise a statistics query would find the new
+chunks' statistics, answer from them and miss the old chunks' rows without
+an error (`tests/ts_stats.rs` covers both). The refusal is checked once
+per symbol per writer, before its first chunk. A query reads the
+statistics and every chunk it then loads through one snapshot, so a
+chunk read for its rows is the version its statistics came from.
 
 ## Queries
 

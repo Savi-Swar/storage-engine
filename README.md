@@ -263,10 +263,10 @@ query is asked, and the scan under it still misses it. The other four
 queries are at 0.01x to 0.67x of DuckDB's time over the two passes.
 
 The Dec 8 steps were not quiet. The first statistics pass started at a
-one-minute load of 5.45 and the second at 7.34, right after the 41 s load
-step, and a process of a Google app (the log cuts its path at
-`/Applications/Google`) was using 38% of a core before the first pass and
-70% before the second.
+one-minute load of 5.45, right after the 41 s load step, and the second at
+7.34, right after DuckDB's run. A process of a Google app (the log cuts
+its path at `/Applications/Google`) was using 38% of a core before the
+first pass and 70% before the second.
 
 The engine's chunks take 10.49 bytes per row (no compression), DuckDB's
 file 7.57. DuckDB's load time is not reported: that step grew swap by

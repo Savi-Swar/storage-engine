@@ -29,14 +29,17 @@
 //! per-symbol count over all time) reads about 100 bytes per chunk instead
 //! of the whole chunk. Chunk sets written before the statistics keys
 //! existed must be reloaded; a query that finds chunks but no statistics
-//! keys for its symbol says so instead of answering.
+//! keys for its symbol says so instead of answering, and a writer refuses
+//! to add chunks to such a symbol, so no symbol has statistics for only
+//! some of its chunks. A query reads the statistics and any chunk it loads
+//! from one snapshot.
 //!
 //! Design and measurements: `docs/columnar.md`.
 
 pub mod encode;
 pub mod gen;
 
-use crate::db::{Db, WriteOp};
+use crate::db::{Db, Snapshot, WriteOp};
 use crate::error::{corrupt, Result};
 use encode::{get_varint, put_varint, unzigzag, zigzag};
 
@@ -287,6 +290,8 @@ pub struct TsWriter<'db> {
     chunk_rows: usize,
     bufs: std::collections::HashMap<u32, Vec<Tick>>,
     seq: std::collections::HashMap<u32, u32>,
+    /// Symbols checked for chunks written before the statistics keys.
+    checked: std::collections::HashSet<u32>,
     pending: Vec<WriteOp>,
     pub chunks: u64,
     pub encoded_bytes: u64,
@@ -299,6 +304,7 @@ impl<'db> TsWriter<'db> {
             chunk_rows: chunk_rows.max(1),
             bufs: Default::default(),
             seq: Default::default(),
+            checked: Default::default(),
             pending: Vec::new(),
             chunks: 0,
             encoded_bytes: 0,
@@ -325,6 +331,9 @@ impl<'db> TsWriter<'db> {
     }
 
     fn emit(&mut self, symbol: u32, ticks: &[Tick]) -> Result<()> {
+        if self.checked.insert(symbol) {
+            refuse_chunks_without_statistics(self.db, symbol)?;
+        }
         let v = encode_chunk(ticks);
         self.encoded_bytes += v.len() as u64;
         self.chunks += 1;
@@ -426,22 +435,24 @@ impl Query {
         }
     }
 
-    /// Call `f(stats, chunk, inside_range, chunk_key)` for every chunk that
+    /// Call `f(stats, chunk, inside_range, chunk_key, snapshot)` for every chunk that
     /// may hold rows in range; returns how many. `chunk` is `None` when the
     /// chunk is inside the range and `use_stats` is set: `f` then has only
     /// the statistics, read from their own key, and reads the chunk at
-    /// `chunk_key` (`load_chunk`) if it needs the rows after all. Otherwise
-    /// it is the parsed chunk.
+    /// `chunk_key` (`load_chunk`, through `snapshot`) if it needs the rows
+    /// after all. Otherwise it is the parsed chunk.
     fn for_each_chunk(
         &self,
         db: &Db,
-        mut f: impl FnMut(&ChunkStats, Option<&Chunk<'_>>, bool, &[u8]) -> Result<()>,
+        mut f: impl FnMut(&ChunkStats, Option<&Chunk<'_>>, bool, &[u8], &Snapshot) -> Result<()>,
     ) -> Result<u64> {
         let mut n = 0;
         let start = chunk_key(self.symbol, self.t0, i64::MIN, 0);
         let end = symbol_end(self.symbol);
+        // One view for the statistics and every chunk loaded after them.
+        let snap = db.snapshot();
         if !self.use_stats {
-            for kv in db.scan(Some(&start), Some(&end))? {
+            for kv in db.scan_at(&snap, Some(&start), Some(&end))? {
                 let (k, v) = kv?;
                 let c = Chunk::parse(&v)?;
                 if c.stats.ts_min > self.t1 {
@@ -449,12 +460,12 @@ impl Query {
                 }
                 n += 1;
                 let inside = self.t0 <= c.stats.ts_min && c.stats.ts_max <= self.t1;
-                f(&c.stats, Some(&c), inside, &k)?;
+                f(&c.stats, Some(&c), inside, &k, &snap)?;
             }
             return Ok(n);
         }
         let (sstart, send) = (stats_key(&start), stats_key(&end));
-        for kv in db.scan(Some(&sstart), Some(&send))? {
+        for kv in db.scan_at(&snap, Some(&sstart), Some(&send))? {
             let (k, v) = kv?;
             let st = ChunkStats::parse(&v)?;
             if st.ts_min > self.t1 {
@@ -464,16 +475,16 @@ impl Query {
             let inside = self.t0 <= st.ts_min && st.ts_max <= self.t1;
             let ck = chunk_key_of(&k);
             if inside {
-                f(&st, None, true, &ck)?;
+                f(&st, None, true, &ck, &snap)?;
                 continue;
             }
-            let cv = load_chunk(db, &ck)?;
-            f(&st, Some(&Chunk::parse(&cv)?), false, &ck)?;
+            let cv = load_chunk(db, &snap, &ck)?;
+            f(&st, Some(&Chunk::parse(&cv)?), false, &ck, &snap)?;
         }
         if n == 0 {
             // A chunk set from before the statistics keys has chunks but no
             // statistics: answering from the (empty) statistics would be wrong.
-            if let Some(kv) = db.scan(Some(&start), Some(&end))?.next() {
+            if let Some(kv) = db.scan_at(&snap, Some(&start), Some(&end))?.next() {
                 let (_, v) = kv?;
                 if Chunk::parse(&v)?.stats.ts_min <= self.t1 {
                     return Err(crate::Error::InvalidArgument(format!(
@@ -490,7 +501,7 @@ impl Query {
     pub fn summary(&self, db: &Db, qs: &mut QueryStats) -> Result<Summary> {
         let mut s = Summary::new();
         let (mut ts, mut px, mut sz) = (Vec::new(), Vec::new(), Vec::new());
-        qs.chunks += self.for_each_chunk(db, |st, chunk, inside, _| {
+        qs.chunks += self.for_each_chunk(db, |st, chunk, inside, _, _| {
             let Some(c) = chunk else {
                 debug_assert!(inside && self.use_stats);
                 qs.from_stats += 1;
@@ -528,7 +539,7 @@ impl Query {
     pub fn bars(&self, db: &Db, width: i64, qs: &mut QueryStats) -> Result<Vec<Bar>> {
         let mut out: Vec<Bar> = Vec::new();
         let (mut ts, mut px, mut sz) = (Vec::new(), Vec::new(), Vec::new());
-        qs.chunks += self.for_each_chunk(db, |st, chunk, inside, ck| {
+        qs.chunks += self.for_each_chunk(db, |st, chunk, inside, ck, snap| {
             let b0 = st.ts_min.div_euclid(width);
             let b1 = st.ts_max.div_euclid(width);
             if inside && self.use_stats && b0 == b1 {
@@ -553,7 +564,7 @@ impl Query {
             let c = match chunk {
                 Some(c) => c,
                 None => {
-                    fetched = load_chunk(db, ck)?;
+                    fetched = load_chunk(db, snap, ck)?;
                     parsed = Chunk::parse(&fetched)?;
                     &parsed
                 }
@@ -577,12 +588,12 @@ impl Query {
     /// Every tick in range (for tests and export).
     pub fn ticks(&self, db: &Db) -> Result<Vec<Tick>> {
         let mut out = Vec::new();
-        self.for_each_chunk(db, |_, chunk, _, ck| {
+        self.for_each_chunk(db, |_, chunk, _, ck, snap| {
             let fetched;
             let ticks = match chunk {
                 Some(c) => c.ticks()?,
                 None => {
-                    fetched = load_chunk(db, ck)?;
+                    fetched = load_chunk(db, snap, ck)?;
                     Chunk::parse(&fetched)?.ticks()?
                 }
             };
@@ -597,10 +608,27 @@ impl Query {
     }
 }
 
-/// Read the chunk at `key`, whose statistics were just read.
-fn load_chunk(db: &Db, key: &[u8]) -> Result<Vec<u8>> {
-    db.get(key)?
+/// Read the chunk at `key`, whose statistics were just read through `snap`.
+fn load_chunk(db: &Db, snap: &Snapshot, key: &[u8]) -> Result<Vec<u8>> {
+    db.get_at(snap, key)?
         .map_or_else(|| corrupt("tick chunk statistics without their chunk"), Ok)
+}
+
+/// A symbol whose chunks were written before the statistics keys existed
+/// must be reloaded, not added to: a statistics query would answer from the
+/// new chunks' statistics alone and miss the old chunks' rows.
+fn refuse_chunks_without_statistics(db: &Db, symbol: u32) -> Result<()> {
+    let (start, end) = (chunk_key(symbol, i64::MIN, i64::MIN, 0), symbol_end(symbol));
+    if db.scan(Some(&start), Some(&end))?.next().is_none() {
+        return Ok(());
+    }
+    let (sstart, send) = (stats_key(&start), stats_key(&end));
+    if db.scan(Some(&sstart), Some(&send))?.next().is_some() {
+        return Ok(());
+    }
+    Err(crate::Error::InvalidArgument(format!(
+        "symbol {symbol}: has tick chunks without statistics keys (written before they existed); reload the symbol instead of adding to it"
+    )))
 }
 
 #[allow(clippy::too_many_arguments)]

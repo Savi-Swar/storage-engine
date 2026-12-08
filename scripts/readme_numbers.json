@@ -1327,7 +1327,7 @@
    ]
   },
   {
-   "text": "The Dec 8 steps were not quiet. The first statistics pass started at a one-minute load of 5.45 and the second at 7.34, right after the 41 s load step, and a process of a Google app (the log cuts its path at",
+   "text": "The Dec 8 steps were not quiet. The first statistics pass started at a one-minute load of 5.45, right after the 41 s load step, and the second at 7.34, right after DuckDB's run. A process of a Google app (the log cuts its path at",
    "checks": [
     {
      "value": "8",
