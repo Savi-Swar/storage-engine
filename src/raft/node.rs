@@ -79,9 +79,9 @@ struct Progress {
     /// The follower answers in order, so enough of them without an
     /// acknowledgement mean the snapshot (or its reply) was lost.
     beats_since_snapshot: usize,
-    /// The leader's heartbeat count when it last sent this follower
-    /// something it waits on: a probe, an append with entries, a snapshot.
-    /// Only the reply to a later heartbeat says that one was lost.
+    /// The leader's heartbeat count when it last sent this follower a
+    /// probe, an append (empty ones too) or a snapshot. Only the reply to
+    /// a later heartbeat says that one was lost.
     sent_at_beat: u64,
     recent_active: bool,
     is_learner: bool,
@@ -793,8 +793,8 @@ impl<S: Storage> RawNode<S> {
                         }
                         if n > 0 {
                             pr.inflight += 1;
-                            pr.sent_at_beat = beat;
                         }
+                        pr.sent_at_beat = beat;
                     }
                     ProgressState::Probe => {
                         pr.inflight = 1;
@@ -2040,7 +2040,8 @@ mod tests {
 
     /// Node 3 is slow, not cut off: what is sent to it waits in `queue`
     /// and it handles `per_round` of those, oldest first, for each tick of
-    /// the leader. Appends sent to it are also copied to `sent`.
+    /// the leader. What it is sent, heartbeats aside, is also copied to
+    /// `sent`.
     fn run_with_a_slow_third_node(
         nodes: &mut BTreeMap<NodeId, RawNode<MemStorage>>,
         queue: &mut std::collections::VecDeque<Message>,
@@ -2059,7 +2060,7 @@ mod tests {
                     for m in drain(nodes.get_mut(&id).unwrap(), &mut sink) {
                         any = true;
                         if m.to == 3 {
-                            if m.typ == MsgType::AppendEntries {
+                            if m.typ != MsgType::Heartbeat {
                                 sent.push(m.clone());
                             }
                             queue.push_back(m);
@@ -2099,7 +2100,8 @@ mod tests {
         // message for each heartbeat the leader sends: it never gets ahead
         // of its queue, so every heartbeat it answers is older than the
         // append the leader has waiting for it further back.
-        let (mut queue, mut sent) = (Default::default(), Vec::new());
+        let mut queue: std::collections::VecDeque<Message> = Default::default();
+        let mut sent = Vec::new();
         run_with_a_slow_third_node(&mut nodes, &mut queue, &mut sent, 50, 0);
         run_with_a_slow_third_node(&mut nodes, &mut queue, &mut sent, 400, 1);
         let mut times_sent: BTreeMap<u64, usize> = BTreeMap::new();
@@ -2108,26 +2110,136 @@ mod tests {
         }
         assert_eq!(times_sent.len(), 40, "all 40 entries were sent to it");
         let worst = times_sent.values().copied().max().unwrap();
-        assert!(
-            worst <= 2,
-            "an entry went to the slow follower {worst} times ({} appends in all)",
+        assert_eq!(
+            worst,
+            1,
+            "an entry went to the slow follower {worst} times ({} messages in all)",
             sent.len()
         );
-        // Slow is not stuck: it has everything in the end.
+        // Slow is not stuck: it has everything once it gets through its queue.
+        for m in queue {
+            nodes.get_mut(&3).unwrap().step(m);
+        }
         settle(&mut nodes, &mut applied);
         assert_eq!(nodes[&3].committed_index(), nodes[&1].committed_index());
         assert_eq!(nodes[&3].log.last_index(), nodes[&1].log.last_index());
     }
 
     #[test]
-    fn a_lost_append_is_sent_again_after_a_later_heartbeat() {
+    fn a_slow_follower_is_sent_one_window_of_appends_and_no_more() {
+        let mut nodes: BTreeMap<NodeId, RawNode<MemStorage>> =
+            (1..=3).map(|i| (i, node(i, &[1, 2, 3]))).collect();
+        let mut applied: BTreeMap<NodeId, Vec<Entry>> = BTreeMap::new();
+        nodes.get_mut(&1).unwrap().campaign();
+        settle(&mut nodes, &mut applied);
+        // Node 3 is caught up and falls 200 heartbeats behind. All it
+        // answers below are those heartbeats, each older than every append.
+        let mut queue: std::collections::VecDeque<Message> = Default::default();
+        let mut sent = Vec::new();
+        run_with_a_slow_third_node(&mut nodes, &mut queue, &mut sent, 200, 0);
+        assert!(sent.is_empty(), "{sent:?}");
+
+        // Five appends in flight, far from a full window: a late reply is
+        // no reason to ask the follower where it is.
+        for i in 0..5u8 {
+            assert!(nodes.get_mut(&1).unwrap().propose(vec![i]));
+        }
+        run_with_a_slow_third_node(&mut nodes, &mut queue, &mut sent, 30, 1);
+        assert_eq!(sent.len(), 5, "{sent:?}");
+        assert!(sent.iter().all(|m| m.entries.len() == 1), "{sent:?}");
+
+        // 300 more proposals while it answers 60 more of the old
+        // heartbeats: the window fills and stays shut.
+        for i in 0..60u8 {
+            for j in 0..5u8 {
+                assert!(nodes.get_mut(&1).unwrap().propose(vec![i, j]));
+            }
+            run_with_a_slow_third_node(&mut nodes, &mut queue, &mut sent, 1, 1);
+        }
+        let window = Config::new(1).max_inflight;
+        assert!(sent.iter().all(|m| m.typ == MsgType::AppendEntries));
+        assert_eq!(sent.len(), window, "appends sent to the slow follower");
+        let entries: usize = sent.iter().map(|m| m.entries.len()).sum();
+        assert_eq!(entries, window, "one entry each, none twice");
+
+        // It gets the rest once it gets through its queue.
+        for m in queue {
+            nodes.get_mut(&3).unwrap().step(m);
+        }
+        settle(&mut nodes, &mut applied);
+        assert_eq!(nodes[&3].committed_index(), nodes[&1].committed_index());
+        assert_eq!(nodes[&3].log.last_index(), nodes[&1].log.last_index());
+    }
+
+    #[test]
+    fn late_heartbeat_replies_do_not_count_against_a_snapshot_in_flight() {
+        let mut nodes: BTreeMap<NodeId, RawNode<MemStorage>> =
+            (1..=3).map(|i| (i, node(i, &[1, 2, 3]))).collect();
+        let mut applied: BTreeMap<NodeId, Vec<Entry>> = BTreeMap::new();
+        nodes.get_mut(&1).unwrap().campaign();
+        settle(&mut nodes, &mut applied);
+        // Node 3 misses 20 entries, which the leader then compacts away.
+        let n3 = nodes.remove(&3).unwrap();
+        for i in 0..20u8 {
+            assert!(nodes.get_mut(&1).unwrap().propose(vec![i]));
+        }
+        settle(&mut nodes, &mut applied);
+        let (idx, conf) = {
+            let l = &nodes[&1];
+            (l.applied_index(), l.conf_state())
+        };
+        nodes[&1]
+            .log
+            .storage
+            .create_snapshot(idx, conf, b"state".to_vec())
+            .unwrap();
+        nodes[&1].log.storage.compact(idx).unwrap();
+        nodes.insert(3, n3);
+        // It comes back 100 heartbeats behind and handles one message a
+        // round. When the leader finds out that it needs the snapshot, the
+        // snapshot joins the queue behind 100 heartbeats sent before it.
+        let mut queue: std::collections::VecDeque<Message> = Default::default();
+        let mut sent = Vec::new();
+        run_with_a_slow_third_node(&mut nodes, &mut queue, &mut sent, 100, 0);
+        let mut rounds = 0;
+        while !sent.iter().any(|m| m.typ == MsgType::InstallSnapshot) {
+            run_with_a_slow_third_node(&mut nodes, &mut queue, &mut sent, 1, 1);
+            rounds += 1;
+            assert!(rounds < 400, "the leader never sent a snapshot: {sent:?}");
+        }
+        let before = sent.len();
+        // More entries for the leader to send once the snapshot is in.
+        for i in 0..5u8 {
+            assert!(nodes.get_mut(&1).unwrap().propose(vec![i]));
+        }
+        // 40 more of the heartbeats queued ahead of the snapshot, twice
+        // the replies that used to make the leader give up on it.
+        assert!(queue.iter().take(40).all(|m| m.typ == MsgType::Heartbeat));
+        run_with_a_slow_third_node(&mut nodes, &mut queue, &mut sent, 40, 1);
+        assert_eq!(
+            sent.len(),
+            before,
+            "sent while the snapshot was on its way: {:?}",
+            &sent[before..]
+        );
+        for m in queue {
+            nodes.get_mut(&3).unwrap().step(m);
+        }
+        settle(&mut nodes, &mut applied);
+        assert_eq!(nodes[&3].committed_index(), nodes[&1].committed_index());
+        assert_eq!(nodes[&3].log.storage.snapshot().unwrap().data, b"state");
+    }
+
+    /// Every append to node 3 is lost for four rounds while heartbeats get
+    /// through; then it must catch up. With `echo` off, node 3's replies
+    /// carry no heartbeat count, as a peer built before the count would.
+    fn a_lost_append_is_sent_again(echo: bool) {
         let mut nodes: BTreeMap<NodeId, RawNode<MemStorage>> =
             (1..=3).map(|i| (i, node(i, &[1, 2, 3]))).collect();
         let mut applied: BTreeMap<NodeId, Vec<Entry>> = BTreeMap::new();
         nodes.get_mut(&1).unwrap().campaign();
         settle(&mut nodes, &mut applied);
         assert!(nodes.get_mut(&1).unwrap().propose(b"lost".to_vec()));
-        // Every append to node 3 is lost for a while; heartbeats get through.
         let mut dropped = 0;
         let mut sink = Vec::new();
         for round in 0..12 {
@@ -2136,11 +2248,17 @@ mod tests {
                 let mut any = false;
                 for id in [1, 2, 3] {
                     sink.clear();
-                    for m in drain(nodes.get_mut(&id).unwrap(), &mut sink) {
+                    for mut m in drain(nodes.get_mut(&id).unwrap(), &mut sink) {
                         any = true;
                         if m.to == 3 && m.typ == MsgType::AppendEntries && round < 4 {
                             dropped += 1;
                             continue;
+                        }
+                        if m.typ == MsgType::HeartbeatResponse {
+                            assert!(m.index > 0, "a reply names its heartbeat");
+                            if !echo {
+                                m.index = 0;
+                            }
                         }
                         nodes.get_mut(&m.to).unwrap().step(m);
                     }
@@ -2153,5 +2271,15 @@ mod tests {
         assert!(dropped >= 1, "an append to node 3 was lost");
         assert_eq!(nodes[&3].committed_index(), nodes[&1].committed_index());
         assert_eq!(nodes[&3].log.last_index(), nodes[&1].log.last_index());
+    }
+
+    #[test]
+    fn a_lost_append_is_sent_again_after_a_later_heartbeat() {
+        a_lost_append_is_sent_again(true);
+    }
+
+    #[test]
+    fn a_reply_without_a_heartbeat_count_still_gets_a_lost_append_sent_again() {
+        a_lost_append_is_sent_again(false);
     }
 }

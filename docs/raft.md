@@ -49,7 +49,7 @@ is (10 ms in production, "one simulated step" in tests).
 `Vote{term, last_log_index, last_log_term, pre_vote}`, `VoteResp{term,
 granted, pre_vote}`, `Append{term, prev_log_index, prev_log_term, entries,
 leader_commit}`, `AppendResp{term, success, match_index, hint_index,
-hint_term}`, `Heartbeat{term, commit}`, `HeartbeatResp{term}`,
+hint_term}`, `Heartbeat{term, commit, count}`, `HeartbeatResp{term, count}`,
 `Snapshot{term, last_index, last_term, data}`, `ReadIndex{ctx}` and
 `ReadIndexResp{ctx, index}` for linearizable reads, `TimeoutNow` for leader
 transfer. All carry `from`, `to`, `term`.
@@ -79,6 +79,19 @@ largest `N` such that a majority has `match_index >= N` and
 `log[N].term == current_term` (the figure-8 rule). A new leader appends an
 empty entry in its term at once so earlier terms' entries become
 committable.
+
+The leader sends a follower one append at a time while it looks for where
+the two logs agree (a probe), then up to 64 appends ahead of the
+acknowledgements, then nothing more until one comes back. No transport
+failure is reported to it, so a lost append or a lost acknowledgement has
+to be noticed some other way, and heartbeats do that. Each heartbeat
+carries a count, and the follower's reply carries it back. A follower
+answers in the order it was sent to, so the reply to a heartbeat that the
+leader sent after an append, arriving with no acknowledgement of that
+append before it, means the append or its acknowledgement was lost: the
+leader sends again. The reply to an earlier heartbeat means nothing of the
+kind, and the leader does nothing. The same rule decides when to give up
+on a snapshot in flight.
 
 ## Reads
 
