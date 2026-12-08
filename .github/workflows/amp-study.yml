@@ -25,7 +25,7 @@ env:
   RUNS: ${{ inputs.runs || '3' }}
   # A commit to pair every run with, on the same runner (a profile branch
   # sets it; see scripts/amp_study.sh). Empty: this commit alone.
-  AMP_BASE: ""
+  AMP_BASE: 5ee9a5578978d3c5fadabd44bae9e8180b000eff
 
 jobs:
   study:
