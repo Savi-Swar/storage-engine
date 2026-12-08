@@ -704,6 +704,11 @@ scripts/bench.sh 3 1000000 1000000 8    # full A-F x {lsm, rocksdb} x 3 runs -> 
 Single process per node; no compression tuning; the YCSB pass above is
 noisy (only C's gap is outside run-to-run noise) and its records do not
 name the commit they ran.
+Row holds are advice kept in the shard leader's memory: a leader change
+drops them without telling their owners, who must ask the new leader
+again if they want their turn back. Prewrite still decides, so a lost
+hold costs conflicts and retries, not correctness ("Row holds" in
+`docs/txn-2pc.md`).
 See DESIGN.md sections 10 and 11 and the design notes in `docs/`.
 
 ## License
