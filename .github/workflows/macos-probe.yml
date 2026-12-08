@@ -1,0 +1,15 @@
+# Throwaway: which hosted macOS label hands out a runner right now?
+name: macos-probe
+on:
+  push:
+    branches: ['profile/try-macos-labels']
+jobs:
+  probe:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, macos-15, macos-15-intel]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 5
+    steps:
+      - run: sw_vers; uname -m; sysctl -n hw.ncpu; date -u
