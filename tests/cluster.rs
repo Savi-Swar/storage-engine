@@ -125,6 +125,27 @@ impl Cluster {
         }
     }
 
+    /// The leader and term every running node reports, once they all agree.
+    /// Leadership can move after `wait_leader` (CI saw a node win a later
+    /// election under load), so a test that needs the current leader asks
+    /// here instead of comparing with one read earlier.
+    fn agreed_leader(&self) -> (u64, u64) {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        loop {
+            let all: Vec<_> = self.handles.keys().map(|&id| status_of(self, id)).collect();
+            if let Some(l) = all.iter().find(|s| s.is_leader) {
+                if all.iter().all(|s| s.leader == l.id && s.term == l.term) {
+                    return (l.id, l.term);
+                }
+            }
+            assert!(
+                Instant::now() < deadline,
+                "the nodes never agreed on a leader: {all:?}"
+            );
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+
     fn applied(&self, id: u64) -> u64 {
         self.handles[&id].status.applied.load(Ordering::Relaxed)
     }
@@ -724,7 +745,7 @@ fn status_of(c: &Cluster, id: u64) -> lsm::replicated::StatusInfo {
 #[test]
 fn a_peer_address_that_reaches_another_cluster_is_refused() {
     let b = Cluster::start(3, 10_000);
-    let b_leader = b.wait_leader();
+    b.wait_leader();
     let mut bl = b.client();
     for i in 0..10 {
         bl.put(&key(i), &val(i, 0)).unwrap();
@@ -747,10 +768,13 @@ fn a_peer_address_that_reaches_another_cluster_is_refused() {
     assert_eq!(matched3, Some(0), "A matched entries on B's node: {s:?}");
     let b3 = status_of(&b, 3);
     assert_eq!(b3.cluster, b.cluster);
-    assert_eq!(
-        b3.leader, b_leader,
-        "B's node 3 follows someone else: {b3:?}"
-    );
+    // B's three nodes, node 3 included, agree on one leader and term. Which
+    // node leads B can change after `wait_leader` (a CI run saw B's node 3
+    // win a term-3 election here), so this asks B now instead of comparing
+    // with the leader read at the start. Both clusters number their nodes
+    // 1 to 3, so an id cannot tell A's leader from B's: that A reached
+    // nothing on B's node is the matched index above and B's data below.
+    let (b_leader, _) = b.agreed_leader();
     // B still serves B's data, through node 3 too.
     bl.put(&key(99), &val(99, 0)).unwrap();
     let target = b.handles[&b_leader].status.applied.load(Ordering::Relaxed);
@@ -790,7 +814,14 @@ fn an_admin_of_another_cluster_is_refused() {
         "split another cluster's shard"
     );
 
+    // With the right id the same admin finds this cluster's leader. (Not
+    // necessarily `leader`: leadership can move in between.)
     let mut right = Admin::new(ShardMap::single(c.addrs.clone()));
     right.cluster = c.cluster;
-    assert_eq!(right.leader(0).unwrap().0, leader);
+    let (found, s) = right.leader(0).unwrap();
+    assert!(s.is_leader && s.cluster == c.cluster, "{s:?}");
+    assert!(
+        c.addrs.contains_key(&found),
+        "leader {found} is not one of this cluster's nodes"
+    );
 }
