@@ -386,7 +386,12 @@ fn batched_reads_answer_like_single_reads() {
     // per shard, then one each for the 4 keys that were locked.
     assert_eq!((d.reads, d.read_rounds), (12, 6), "{d:?}");
     for (k, w) in keys.iter().zip(&want) {
-        assert_eq!(&c.txn_get(&r, k).unwrap(), w, "{}", String::from_utf8_lossy(k));
+        assert_eq!(
+            &c.txn_get(&r, k).unwrap(),
+            w,
+            "{}",
+            String::from_utf8_lossy(k)
+        );
     }
     // The locks are settled now: the same batch is two requests.
     let before = c.stats;
@@ -400,7 +405,10 @@ fn batched_reads_answer_like_single_reads() {
         c.txn_get_many(&old, &first).unwrap(),
         [v(b"v1-0"), v(b"v1-1"), v(b"v1-2")]
     );
-    assert_eq!(c.txn_get_many(&old, &[]).unwrap(), Vec::<Option<Vec<u8>>>::new());
+    assert_eq!(
+        c.txn_get_many(&old, &[]).unwrap(),
+        Vec::<Option<Vec<u8>>>::new()
+    );
 
     // A shard refuses a batch that holds a key it does not own, and a
     // client whose map predates the split still gets every answer.
