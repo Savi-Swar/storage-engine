@@ -435,8 +435,11 @@ and district rows, then timestamps.
 
 ## The split shards' endless compaction (Dec 8)
 
-With fsync off the laptop ran this workload at 868 to 1,111 tpmC-equivalent
-and one 4-vCPU runner ran it at 12,000 to 13,300. No sync was asked for, so
+With fsync off the laptop ran this workload at 868 tpmC-equivalent in a
+40 s run at 16:55Z and 1,084 to 1,111 in 60 s runs at 17:24Z and 17:29Z, and one 4-vCPU
+runner ran it at 12,033 to 13,333 in Actions run 48075418558 (at 28a427b,
+`results/tpcc-profile/ab-48075418558/`; the before arm of the runner A/B
+below, at 7d67f59, ran at 18,776 to 19,962). No sync was asked for, so
 the disk should not have mattered, and the laptop has more and faster
 cores. One terminal on the laptop managed 156 to 176 with a timestamp call
 at 28 ms and a New-Order at 173 ms.
@@ -444,7 +447,8 @@ at 28 ms and a New-Order at 173 ms.
 **What the node was doing.** A sample of one node (`sample`, 3 s) showed
 four of its five compaction threads working in every sample and the fifth
 idle, 20 s after the load and again 140 s after it, with 180 MB of data and
-one terminal. The directory held 23 tables the whole time while the highest
+one terminal. Only the 140 s sample is committed
+(`samples/warmup150-node1-at140s.sample.txt`). The directory held 23 tables the whole time while the highest
 table number passed 600 in a minute: the tables were being rewritten in
 place, without rest.
 
@@ -491,7 +495,7 @@ settled.
 5 nodes, 10 warehouses, seed 1, 10 s warmup; 60 s measured with 32
 terminals and 30 s with 1 (`results/tpcc/2026-12-08-laptop-compaction/`).
 These are diagnostic runs, not a benchmark slot: one or two runs per cell,
-the one-minute load between 3 and 16 (other sessions' work, and this
+the one-minute load between 2.9 and 16.4 (other sessions' work, and this
 workload itself once it runs unhindered), and the laptop was on battery for
 all but the last two. They are here because the effect is far larger than
 anything those conditions do. All 12 runs passed the consistency check with
@@ -531,9 +535,12 @@ comparison is in the next paragraph.
 **On a runner.** Actions run 48116440260 compared the same two commits on
 one 4-vCPU runner (`tpcc-ab.yml`'s steps, fsync off, 60 s measured after a
 10 s warmup, the two builds alternating; reports and the run's own lines in
-`results/tpcc-profile/ab-48116440260/`). The prediction, written before the
-run (`results/tpcc/2026-12-08-laptop-compaction/prediction.md`), was a gain of
+`results/tpcc-profile/ab-48116440260/`). The prediction
+(`results/tpcc/2026-12-08-laptop-compaction/prediction.md`) was a gain of
 15% to 100% at 32 terminals with the ranges apart, and 10% or more with one.
+Its header says it was written at 17:17Z, when the run was dispatched, but
+it was committed with the results, after every run (e2095c0), so the
+repository cannot show that it came first.
 
 | terminals (reps) | tpmC-equivalent, before | after | New-Order p50 ms, before | after | ReadIndex round ms, before | after | CPU pressure, before | after |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -541,20 +548,23 @@ run (`results/tpcc/2026-12-08-laptop-compaction/prediction.md`), was a gain of
 | 1 (1 each) | 5,297 | 17,740 | 2.7 | 1.6 | 0.23 | 0.08 | 13.5% | 8.2% |
 
 At 32 terminals the median rises from 19,561 to 38,156, 95%, and the
-slowest run after is about twice the fastest before. That is inside the
+slowest run after is 1.86 times the fastest before. That is inside the
 predicted range, near its top. One terminal gains 3.3x in one run each. All
 eight runs passed the consistency check with no violation, no unknown
 outcome, no workload error and no transaction given up. Before, a run wrote
 up to table 4,380 to 4,622 at 32 terminals (6,973 at one) and left 31 to 37
-files; after, it reached table 35 and left 36 to 41 files. The work
-directory after is larger (1,442 to 1,486 MB against 949 to 965) because
-twice as many transactions wrote into it. CPU pressure rises from about
+files at 32 terminals (26 at one); after, it reached table 35 and left 36
+to 40 files at 32 terminals (table 27 and 41 files at one). The work
+directory after is larger (1,442 to 1,486 MB against 949 to 965), likely
+because twice as many transactions wrote into it (not measured
+separately). CPU pressure rises from about
 52% to about 83% and the ReadIndex round halves: before, the servers were
 waiting rather than computing. Which resource the compaction took from them
-here, the disk's syncs or the CPU, these runs do not separate. Five of the eight
-runs hit the 120 s cap waiting for the load to settle and started with a
-one-minute load of 1.9 to 3.2, which is the previous run's cluster winding
-down; the arms alternate, so both saw it.
+here, the disk's syncs or the CPU, these runs do not separate. Each run
+waited for the one-minute load to fall under 2, for at most 120 s: three
+of the eight hit that cap and the others waited 35 to 115 s. The runs
+started at a one-minute load of 1.9 to 3.2, the previous run's cluster
+winding down; the arms alternate, so both saw it.
 
 So the fix is not only a laptop fix: where a sync is cheap the endless
 compaction cost half of TPC-C's throughput on four vCPUs. The check has

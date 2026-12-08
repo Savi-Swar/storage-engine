@@ -47,6 +47,9 @@ pub struct Options {
     /// Keys with this prefix belong to every shard: they bypass the bounds
     /// check on reads and writes and are kept by compaction on both sides
     /// of a split. The replicated server uses it for its own markers.
+    /// It must not change over a store's life: each table's manifest entry
+    /// records its first and last key outside this prefix
+    /// (`FileMeta::plain`), and those would be wrong under another one.
     pub bounds_exempt_prefix: Option<Vec<u8>>,
     /// Never compact in the background (`compact_all` still does). For
     /// tests that need data to stay where a split left it.

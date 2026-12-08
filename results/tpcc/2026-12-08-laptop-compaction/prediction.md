@@ -15,7 +15,8 @@ Runner A/B (tpcc-ab.yml, 4 vCPUs, 5 nodes, 10 warehouses, fsync off, before = ma
 
 Laptop (same command as the Dec 8 slot, fsync off, 32 terminals, 60 s, oracle build plus the fix):
 
-4. tpmC at least 5 times the slot's 781 to 804 (so 4,000 or more), since a timestamp call was
+4. tpmC at least 5 times the slot's 781 to 804 (so 4,000 or more; those two figures are from
+   a slot whose files are not in this repository), since a timestamp call was
    about 200 ms against 1.4 ms on the runner and the stall is in appends waiting on full syncs.
 5. A node's compaction threads idle after the load settles: less than 5% of samples in
    `compaction_loop`'s work.
