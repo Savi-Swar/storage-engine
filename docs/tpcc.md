@@ -432,3 +432,38 @@ What the runs say:
 
 So the next cost on this configuration is the conflict on the warehouse
 and district rows, then timestamps.
+
+## Which rows the conflicts are on
+
+The reports now count each conflict retry under the table of the row that
+refused the attempt and under what refused it: a commit newer than the
+transaction's snapshot, or another transaction's lock. Actions run
+48084101976 ran one commit (c0e2c3f) both ways on one runner, with single
+reads and with batched reads; the configuration is the one above.
+
+| 32 terminals, three repetitions | single reads | batched reads |
+| --- | --- | --- |
+| transactions/s | 468.0, 424.3, 428.0 | 718.5, 697.5, 684.4 |
+| Payment conflict retries | 2,855 to 3,013 | 15,254 to 17,095 |
+| on the warehouse row | 80.0% to 80.8% | 77.7% to 78.3% |
+| on the district row | 19.1% to 19.8% | 21.5% to 22.0% |
+| on a customer row | 0.1% to 0.3% | 0.2% to 0.3% |
+| refused by a newer commit (the rest by a lock) | 75.6% to 77.9% | 82.4% to 83.1% |
+| New-Order conflict retries | 4,207 to 4,578 | 3,532 to 3,738 |
+| on the district row | 72.4% to 73.5% | 73.8% to 74.8% |
+| on a stock row | 26.5% to 27.6% | 25.2% to 26.2% |
+| refused by a newer commit | 96.3% to 96.9% | 85.2% to 86.3% |
+
+- **Payment's conflicts are on the two rows every Payment of a district
+  writes**: the warehouse's and the district's year-to-date. Together they
+  are 99.7% or more. This confirms the mechanism the section above could
+  only argue for. I had predicted at least 80% on the warehouse row alone;
+  it is 78% with batched reads.
+- **A quarter of New-Order's conflicts are on stock rows**, not the district
+  row. I had predicted at least 80% on the district row; it is 74% to 75%.
+- **Most refusals are a newer commit, not a lock.** The loser had already
+  read a snapshot older than the winner's commit, so waiting at the lock
+  could not have saved it; only starting later could.
+- This runner was faster than the one in the section above (698 against 483
+  transactions/s by medians with batched reads, on the same code path), so
+  figures are compared inside a run and not between runs.
