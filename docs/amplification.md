@@ -142,7 +142,7 @@ each run is read on its own, base against head.
 | --- | --- | --- |
 | Flush bytes fall from 1.00 to between 0.78 and 0.85 | 1.00 to 0.81: held | 0.96 to 0.80 or 0.81: held (both builds with one memtable unflushed) |
 | Compaction's written bytes change by less than 0.15 | 7 of 8 configurations; A with 1 thread and min-overlap rose 0.17, ranges apart | 7 of 8; A with 4 threads and min-overlap fell 0.31, ranges overlapping |
-| Write amplification falls by 0.15 to 0.22 in every configuration | fell in all 8, by 0.02 to 0.29; inside the band in 1 of 8 | fell in all 8, by 0.15 to 0.46; inside the band in 4 of 8 |
+| Write amplification falls by 0.15 to 0.22 in every configuration | fell in all 8, by 0.02 to 0.29; inside the band in 1 of 8 | fell in all 8, by 0.15 to 0.46; inside the band in 3 of 8 |
 | Workload A with the defaults ends between 3.56 and 3.63 | 3.93: missed | 3.19: missed |
 | Every configuration inside 20% of RocksDB on write amplification | by medians yes (worst 3.93, 1.17x); one run of 24 outside (F, 1 thread, round-robin, 4.11, 1.22x) | yes (worst median 3.37, 1.02x; worst run 3.66, 1.08x) |
 | The load phase does not change | held: within 0.07 | held: 2.69 and 2.69 |
