@@ -1,0 +1,72 @@
+name: try
+
+# Compile and test work in progress on a runner instead of the laptop.
+# Push a branch named profile/try-<anything>. Each check's verdict is one
+# line in the log and the run summary ("TRY ok <check>" or "TRY FAILED
+# <check>"), with the failing output after it and every check's full
+# output in the try-logs artifact. The run stays green whatever the
+# verdicts: this is a look at unfinished work, not a gate, and CI does not
+# run on these branches (see ci.yml). A file named .try at the root of the
+# branch lists what to run, one check per line: a `cargo test --release`
+# argument list, or, after a leading `!`, a shell command. Without the
+# file the whole suite runs.
+on:
+  push:
+    branches: ["profile/try-**"]
+
+env:
+  CARGO_TERM_COLOR: never
+  RUSTFLAGS: "-D warnings"
+
+jobs:
+  try:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+      - name: checks
+        run: |
+          set -u
+          mkdir -p try-logs
+          n=0
+          check() { # name, command...
+            n=$((n + 1))
+            name=$1
+            shift
+            log="try-logs/$n.txt"
+            if "$@" > "$log" 2>&1; then verdict=ok; else verdict=FAILED; fi
+            echo "TRY $verdict $name" | tee -a "$GITHUB_STEP_SUMMARY"
+            if [ "$verdict" = FAILED ]; then
+              grep -E -A12 "^error|^warning|panicked at|^test result|^failures:|^Diff in" "$log" | head -200
+            else
+              grep -E "^test result" "$log" || true
+            fi
+          }
+          check fmt cargo fmt --all -- --check
+          check clippy cargo clippy --all-targets -- -D warnings
+          check "script tests" python3 -I -m unittest discover -s scripts -p 'test_*.py'
+          if [ -f .try ]; then
+            while IFS= read -r line; do
+              case $line in
+                "" | \#*) continue ;;
+                !*) check "${line#!}" bash -c "${line#!}" ;;
+                *)
+                  # shellcheck disable=SC2086
+                  check "cargo test --release $line" cargo test --release $line
+                  ;;
+              esac
+            done < .try
+          else
+            check "cargo test --release" cargo test --release
+          fi
+          exit 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: try-logs
+          path: try-logs/
+          retention-days: 7

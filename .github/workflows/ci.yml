@@ -2,6 +2,8 @@ name: CI
 
 on:
   push:
+    # Work in progress pushed for try.yml, which reports instead of failing.
+    branches-ignore: ["profile/try-**"]
   pull_request:
 
 env:
