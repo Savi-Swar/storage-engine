@@ -527,3 +527,38 @@ The Dec 4 laptop results above (356 to 418) were measured with this
 compaction running. With fsync on it was one cost among several. The
 read-path and batching conclusions were drawn on runners, where the
 comparison is in the next paragraph.
+
+**On a runner.** Actions run 48116440260 compared the same two commits on
+one 4-vCPU runner (`tpcc-ab.yml`'s steps, fsync off, 60 s measured after a
+10 s warmup, the two builds alternating; reports and the run's own lines in
+`results/tpcc-profile/ab-48116440260/`). The prediction, written before the
+run (`results/tpcc/2026-12-08-laptop-compaction/prediction.md`), was a gain of
+15% to 100% at 32 terminals with the ranges apart, and 10% or more with one.
+
+| terminals (reps) | tpmC-equivalent, before | after | New-Order p50 ms, before | after | ReadIndex round ms, before | after | CPU pressure, before | after |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 32 (3 each) | 19,962, 19,561, 18,776 | 38,156, 38,197, 37,118 | 19.3, 19.3, 19.8 | 11.6, 11.8, 11.7 | 2.43, 2.38, 2.37 | 1.23, 1.32, 1.27 | 54.6%, 51.5%, 50.6% | 82.0%, 85.3%, 82.4% |
+| 1 (1 each) | 5,297 | 17,740 | 2.7 | 1.6 | 0.23 | 0.08 | 13.5% | 8.2% |
+
+At 32 terminals the median rises from 19,561 to 38,156, 95%, and the
+slowest run after is about twice the fastest before. That is inside the
+predicted range, near its top. One terminal gains 3.3x in one run each. All
+eight runs passed the consistency check with no violation, no unknown
+outcome, no workload error and no transaction given up. Before, a run wrote
+up to table 4,380 to 4,622 at 32 terminals (6,973 at one) and left 31 to 37
+files; after, it reached table 35 and left 36 to 41 files. The work
+directory after is larger (1,442 to 1,486 MB against 949 to 965) because
+twice as many transactions wrote into it. CPU pressure rises from about
+52% to about 83% and the ReadIndex round halves: before, the servers were
+waiting rather than computing. Which resource the compaction took from them
+here, the disk's syncs or the CPU, these runs do not separate. Five of the eight
+runs hit the 120 s cap waiting for the load to settle and started with a
+one-minute load of 1.9 to 3.2, which is the previous run's cluster winding
+down; the arms alternate, so both saw it.
+
+So the fix is not only a laptop fix: where a sync is cheap the endless
+compaction cost half of TPC-C's throughput on four vCPUs. The check has
+been in the code since sharding arrived (Dec 3), so the earlier runner
+comparisons in this document ran with it on both sides. Their absolute
+numbers are lower than today's; whether each relative gain would be the
+same without it is not measured.
