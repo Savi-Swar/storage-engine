@@ -597,6 +597,43 @@ fn outer_and_hash_joins() {
         .is_err());
 }
 
+/// A join key of two numeric types: 1.0 equals 1 whichever side is the
+/// FLOAT, with the inner table read through a hash join, a secondary index
+/// or its primary key.
+#[test]
+fn a_join_matches_int_against_float() {
+    let (_d, db) = open();
+    let mut s = Session::new(&db);
+    s.execute(
+        "CREATE TABLE fa (id INT PRIMARY KEY, f FLOAT);
+         CREATE TABLE ib (id INT PRIMARY KEY, n INT);
+         INSERT INTO fa VALUES (1, 1.0), (2, 2.5), (3, 2.0), (4, NULL);
+         INSERT INTO ib VALUES (10, 1), (20, 2), (30, 3)",
+    )
+    .unwrap();
+    // FLOAT probe, INT inner column.
+    let f_into_i = "SELECT a.id, b.id FROM fa a JOIN ib b ON b.n = a.f ORDER BY 1";
+    let f_into_i_left = "SELECT a.id, b.id FROM fa a LEFT JOIN ib b ON b.n = a.f ORDER BY 1";
+    // INT probe, FLOAT inner column.
+    let i_into_f = "SELECT b.id, a.id FROM ib b JOIN fa a ON a.f = b.n ORDER BY 1";
+    // FLOAT probe, INT primary key.
+    let f_into_pk = "SELECT a.id, b.id FROM fa a JOIN ib b ON b.id = a.f * 10 ORDER BY 1";
+    let check = |s: &mut Session<'_>, what: &str| {
+        assert_eq!(q(s, f_into_i), ["1|10", "3|20"], "{what}");
+        assert_eq!(
+            q(s, f_into_i_left),
+            ["1|10", "2|NULL", "3|20", "4|NULL"],
+            "{what}"
+        );
+        assert_eq!(q(s, i_into_f), ["10|1", "20|3"], "{what}");
+        assert_eq!(q(s, f_into_pk), ["1|10", "3|20"], "{what}");
+    };
+    check(&mut s, "hash join");
+    s.execute("CREATE INDEX ib_n ON ib (n); CREATE INDEX fa_f ON fa (f)")
+        .unwrap();
+    check(&mut s, "through the indexes");
+}
+
 /// The stored keys under `prefix`, read below the SQL layer.
 fn raw_keys(db: &Db, prefix: &[u8]) -> Vec<Vec<u8>> {
     let mut end = prefix.to_vec();
@@ -687,6 +724,23 @@ fn a_row_stored_under_negative_zero_can_be_deleted_and_rewritten() {
         assert_eq!(q(&mut s, "SELECT x, n FROM z"), ["-0.0|7"]);
         assert_eq!(q(&mut s, "SELECT n FROM z WHERE n = 7"), ["7"]);
         assert!(q(&mut s, "SELECT n FROM z WHERE x = 0.0").is_empty());
+        // A row with 0.0 can be inserted beside it: the duplicate check is
+        // a lookup too. Deleting the old row by another column then takes
+        // that row and leaves the new one.
+        s.execute("INSERT INTO z VALUES (0.0, 8)").unwrap();
+        assert_eq!(
+            q(&mut s, "SELECT x, n FROM z ORDER BY n"),
+            ["-0.0|7", "0.0|8"]
+        );
+        assert_eq!(s.query("DELETE FROM z WHERE n = 8").unwrap().affected, 1);
+        assert_eq!(raw_keys(&db, b"t/"), [old_key.clone()]);
+        s.execute("INSERT INTO z VALUES (0.0, 8)").unwrap();
+        assert_eq!(s.query("DELETE FROM z WHERE n = 7").unwrap().affected, 1);
+        assert_eq!(q(&mut s, "SELECT x, n FROM z"), ["0.0|8"]);
+        assert_eq!(raw_keys(&db, b"t/"), [keys[0].clone()]);
+        // Put the old row back for the rest of the test.
+        assert_eq!(s.query("DELETE FROM z WHERE n = 8").unwrap().affected, 1);
+        db.put(&old_key, &value).unwrap();
         if by_update {
             // The rewrite moves it to the 0.0 key and leaves nothing behind.
             assert_eq!(s.query("UPDATE z SET n = 8").unwrap().affected, 1);
