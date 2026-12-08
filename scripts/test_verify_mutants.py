@@ -6,6 +6,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from unittest import mock
 
@@ -111,11 +112,15 @@ class VerifyMutants(unittest.TestCase):
         self.assertEqual((r["baseline"], r["mutants"]), ("BUILD_FAILED", []))
         self.assertFalse(vm.all_killed(r))
 
-    def test_a_test_that_times_out_under_the_mutant_is_named(self):
-        slow = 'test "$(cat value)" = 1 || sleep 30'
+    def test_a_timeout_under_the_mutant_is_named_and_stops_the_whole_tree(self):
+        # The hang is in a child of the shell. Left running, it would write
+        # its file two seconds in, under the next mutant.
+        slow = 'test "$(cat value)" = 1 || { (sleep 2; touch late) & wait; }'
         r = vm.run(self.repo, [("breaks", self.breaks)], slow, "", 1, self.log.append)
         self.assertEqual(self.verdicts(r), {"breaks": "KILLED"})
         self.assertTrue(any("timed out after 1 s" in line for line in self.log))
+        time.sleep(2.5)
+        self.assertFalse(os.path.exists(os.path.join(self.repo, "late")))
 
     def test_a_tree_with_uncommitted_changes_is_refused(self):
         write("value", "1\n\n")(self.repo)

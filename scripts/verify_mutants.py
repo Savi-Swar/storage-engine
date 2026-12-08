@@ -30,6 +30,7 @@ import binascii
 import json
 import os
 import re
+import signal
 import subprocess
 import sys
 import tempfile
@@ -71,22 +72,25 @@ def split_mutants(text: str) -> list[tuple[str, str]]:
 def sh(cmd: str, cwd: str, timeout_s: float) -> tuple[bool, str, float]:
     """Run `cmd` under bash. (passed, last lines of its output, seconds)."""
     t0 = time.monotonic()
+    # Its own process group, so a timeout stops the whole tree: a test that
+    # hangs under a mutant usually hangs in a child of the test runner.
+    p = subprocess.Popen(
+        ["bash", "-o", "pipefail", "-c", cmd],
+        cwd=cwd,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        start_new_session=True,
+    )
     try:
-        p = subprocess.run(
-            ["bash", "-o", "pipefail", "-c", cmd],
-            cwd=cwd,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.STDOUT,
-            timeout=timeout_s,
-            check=False,
-        )
-        ok, raw = p.returncode == 0, p.stdout
+        raw, _ = p.communicate(timeout=timeout_s)
+        ok = p.returncode == 0
         note = "" if ok else f"\n[exit status {p.returncode}]"
-    except subprocess.TimeoutExpired as e:
-        # A timeout counts as a failure of the command, and is named: a test
-        # that hangs under a mutant is a kill worth reading before trusting.
-        ok, raw = False, e.stdout or b""
-        note = f"\n[timed out after {timeout_s:.0f} s]"
+    except subprocess.TimeoutExpired:
+        # A timeout counts as a failure of the command, and is named: a kill
+        # by timeout is worth reading before it is trusted.
+        os.killpg(p.pid, signal.SIGKILL)
+        raw, _ = p.communicate()
+        ok, note = False, f"\n[timed out after {timeout_s:.0f} s]"
     text = raw.decode("utf-8", "replace") + note
     tail = "\n".join(text.splitlines()[-TAIL_LINES:])
     return ok, tail, time.monotonic() - t0
