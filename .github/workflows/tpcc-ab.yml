@@ -15,7 +15,7 @@ env:
   CARGO_TERM_COLOR: always
   # The commit to compare against. A profile branch may point it at an
   # unmerged base.
-  AB_BASE: origin/main
+  AB_BASE: HEAD
 
 jobs:
   ab:
@@ -52,7 +52,8 @@ jobs:
             done
             echo "== $1 t$2 rep $3 waited ${waited}s load $(cut -d' ' -f1-3 /proc/loadavg)"
             # tpcc starts the rkv next to its own binary.
-            "bin/$1/tpcc" --nodes 5 --warehouses 10 --terminals "$2" --warmup 10 \
+            extra=""; [ "$1" = before ] && extra="--single-reads"
+            "bin/$1/tpcc" --nodes 5 --warehouses 10 --terminals "$2" --warmup 10 $extra \
               --duration 60 --seed 1 --no-sync --dir work --out "$out" > "$out/log.txt" 2>&1 || {
                 echo "$1 t$2 r$3 failed"; tail -20 "$out/log.txt"; rc=1
                 mkdir -p "$out/nodes"; cp work/*.log "$out/nodes/" 2>/dev/null || true
