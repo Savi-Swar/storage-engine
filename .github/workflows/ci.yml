@@ -92,3 +92,25 @@ jobs:
           name: evidence-${{ matrix.os }}
           path: ${{ runner.temp }}/evidence
           if-no-files-found: warn
+
+  # The action other projects' CI uses to get an rkv cluster
+  # (.github/actions/rkv-cluster), used here the way they use it.
+  rkv-sidecar:
+    name: rkv-sidecar action
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/rkv-cluster
+        with:
+          ref: ${{ github.sha }}
+      - name: write and read through the cluster, crash a node, read again
+        run: |
+          d() { echo "$1" | "$RKV_DRIVER" --addrs "$RKV_ADDRS" --timeout-ms 20000; }
+          d '{"op":"put","key":"73696465","value":"636172"}' | grep -q '"ok":true'
+          "$RKV_CLUSTER" kill 1
+          d '{"op":"get","key":"73696465"}' | grep -q '"value":"636172"'
+          "$RKV_CLUSTER" restart 1
+      - if: always()
+        run: '"$RKV_CLUSTER" down'
+

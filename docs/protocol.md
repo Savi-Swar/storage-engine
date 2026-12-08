@@ -121,3 +121,17 @@ A client passes the kit when it passes both halves:
 
 CI runs the kit against the reference driver, and runs its negative control: the reference driver
 with `RKV_DRIVER_BREAK=no-session` (puts without the session trailer) must fail `retry`.
+
+## A cluster in another project's CI
+
+```yaml
+- uses: Savi-Swar/storage-engine/.github/actions/rkv-cluster@main
+  with:
+    nodes: 3
+- run: SEARCH_STORE="rkv://$RKV_ADDRS" uv run pytest -q   # for example
+- run: '"$RKV_CLUSTER" kill 2'                            # faults, between steps
+```
+
+The action builds `rkv` from this repository, starts the cluster, and exports `RKV_ADDRS`, `RKV`,
+`RKV_DRIVER`, `RKV_CLUSTER` and `RKV_CLUSTER_DIR`. This repository's CI job `rkv-sidecar` uses it
+the same way.
