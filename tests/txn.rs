@@ -482,13 +482,14 @@ fn holders_of_a_row_take_turns_instead_of_conflicting() {
     );
     eprintln!("holds: {holds} granted, {missed} missed, {conflicts} conflicts");
     // One hold per attempt. A transaction that held its row started after
-    // the previous holder committed, so nothing refused its prewrite: only
-    // an attempt that went ahead without the hold can have conflicted.
+    // the previous holder committed, so nothing refused its prewrite: there
+    // is a conflict only if some attempt went ahead without the hold (its
+    // wait ran out). One such attempt can refuse more than one holder, so
+    // the count of misses does not bound the count of conflicts.
     assert_eq!(holds + missed, WORKERS * EACH + conflicts);
-    assert!(
-        conflicts <= missed,
-        "{conflicts} conflicts, {missed} holds missed"
-    );
+    if missed == 0 {
+        assert_eq!(conflicts, 0, "every attempt held its row");
+    }
 }
 
 #[test]

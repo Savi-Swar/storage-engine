@@ -146,7 +146,10 @@ committed, reads that commit, and finds nothing newer at prewrite.
   retry back. That is why none of this needs the log.
 - **Never an error.** A request waits up to a second for a row someone
   else holds. If it does not get it, or the leader cannot be asked, the
-  transaction goes ahead without the hold.
+  transaction goes ahead without the hold. "Cannot be asked" is not
+  bounded by that second: the request is retried like any other while the
+  shard has no leader or does not answer, so it can take the client's whole
+  timeout (10 s by default) before the transaction goes ahead.
 - **Order.** A request names all its rows of a shard at once and gets all
   or none. Waiters of a row are served in arrival order, and a request
   waits behind any earlier one still waiting for one of its rows. Shards
@@ -161,6 +164,12 @@ committed, reads that commit, and finds nothing newer at prewrite.
   and go ahead without the hold, so for up to the hold's time the row is
   back to conflicts and retries. Nothing bounds the number of rows held
   but that time.
+- **No limit on the queue.** Nothing bounds the number of waiting
+  requests or of rows in one request either; a waiter leaves when it is
+  granted or its wait runs out. Every hold request, release and tick
+  walks all waiters and their rows on the server's loop, so the cost of a
+  step grows with the queue. With TPC-C's 32 terminals that is at most 31
+  waiters of one or two rows each.
 
 What a hold does not do: it does not make the row's writers faster than one
 at a time. If a row's writers arrive faster than one of them can finish,

@@ -496,8 +496,15 @@ above existed):
 
 Actions run 48091143043 ran one commit both ways on one runner (5 nodes,
 10 warehouses, fsync off, batched reads): three repetitions at 32
-terminals and one at 1 terminal for each arm, in alternating order.
-Results in `results/tpcc-profile/ab-48091143043/`. No run reported a
+terminals and one at 1 terminal for each arm. The order at 32 terminals
+was none, holds, holds, none, none, holds (three pairs, the arm without
+holds first in two of them), then none before holds at 1 terminal.
+Results in `results/tpcc-profile/ab-48091143043/`. Its `ab-commits.txt`
+names 6e9660a, a commit of the profile branch only: this branch at 5bfd40b
+plus changes to two workflow files. The source measured differs from this
+branch's by two later changes, neither of them measured: `known()` pulled
+out as a function in `tpcc.rs`, and a holder's repeated request being
+granted while others wait (`rowhold.rs`). No run reported a
 consistency violation, a transaction that gave up, or an unknown outcome.
 
 | 32 terminals, three repetitions | no holds | holds |
@@ -509,7 +516,7 @@ consistency violation, a transaction that gave up, or an unknown outcome.
 | of which waiting for the hold | 0 | 40.1 to 42.7 |
 | of which timestamps, reads, prewrite, commit, rollback | 75.2 to 86.5 | 41.2 to 43.1 |
 | Payment p50 / p99, ms | 24 to 25 / 891 to 1,036 | 29 to 31 / 1,021 to 1,141 |
-| Payment hold requests that timed out | | 0.39% to 0.49% |
+| Payment holds that timed out, per commit | | 0.39% to 0.49% |
 | New-Order attempts per commit | 1.159 to 1.172 | 1.051 to 1.055 |
 | New-Order conflict retries | 2,081 to 2,275 | 634 to 700 |
 | of which on a stock row | 24.3% to 26.7% | 93.4% to 94.3% |

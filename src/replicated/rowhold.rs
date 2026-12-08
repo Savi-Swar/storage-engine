@@ -139,9 +139,18 @@ impl<W> RowHolds<W> {
         let mut wanted: BTreeSet<Vec<u8>> = BTreeSet::new();
         let mut still = VecDeque::with_capacity(self.waiting.len());
         for w in self.waiting.drain(..) {
-            let free = w.keys.iter().all(|k| {
-                !wanted.contains(k) && self.held.get(k).is_none_or(|h| h.owner == w.owner)
-            });
+            // A request for rows its owner already holds is that owner's
+            // request again (a client resends after a lost answer): renew,
+            // whoever is waiting. Queued behind a waiter it would wait for
+            // the one that waits for it.
+            let owned = w
+                .keys
+                .iter()
+                .all(|k| self.held.get(k).is_some_and(|h| h.owner == w.owner));
+            let free = owned
+                || w.keys.iter().all(|k| {
+                    !wanted.contains(k) && self.held.get(k).is_none_or(|h| h.owner == w.owner)
+                });
             if free {
                 for k in &w.keys {
                     self.held.insert(
@@ -279,6 +288,24 @@ mod tests {
         t.acquire(2, vec![k("a")], 100, 500, 91, 20);
         assert!(t.tick(189).granted.is_empty());
         assert_eq!(t.tick(190).granted, vec![20]);
+    }
+
+    #[test]
+    fn the_holders_own_request_again_is_granted_though_someone_waits() {
+        let mut t = RowHolds::default();
+        ask(&mut t, 1, &["a"], 0, 10);
+        assert!(ask(&mut t, 2, &["a"], 1, 20).granted.is_empty());
+        // Owner 1's request arrives a second time (its first answer was
+        // lost). Owner 2 waits for owner 1, so queued behind owner 2 it
+        // would never be granted and its holder would never be told.
+        let s = ask(&mut t, 1, &["a"], 2, 11);
+        assert_eq!(s.granted, vec![11]);
+        assert_eq!((t.holds(), t.waiters()), (1, 1));
+        // Owner 2 is still next.
+        assert_eq!(t.release(1, &[k("a")], 3).granted, vec![20]);
+        // Rows the owner holds only in part are not a renewal: "b" is
+        // wanted by nobody, but "a" is owner 2's now.
+        assert!(ask(&mut t, 1, &["a", "b"], 4, 12).granted.is_empty());
     }
 
     #[test]
