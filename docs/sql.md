@@ -131,7 +131,9 @@ Order-preserving key encoding so that a range scan on the engine is a range
 scan on the SQL key:
 
 - `INT`: 8 bytes big-endian with the sign bit flipped.
-- `FLOAT`: IEEE bits, sign-flipped for negatives, big-endian.
+- `FLOAT`: IEEE bits, sign-flipped for negatives, big-endian. -0.0 is
+  written as 0.0: the two compare equal, so they are one key (a FLOAT key
+  column that was given -0.0 reads back as 0.0).
 - `TEXT`/`BYTES`: bytes with `0x00` escaped as `0x00 0xff`, terminated by
   `0x00 0x00` (so a prefix sorts before its extensions).
 - `BOOL`: one byte.
