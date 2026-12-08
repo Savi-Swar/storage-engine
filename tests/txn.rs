@@ -537,74 +537,119 @@ fn rows_in_two_shards_are_held_and_given_back_shard_by_shard() {
     a.release_rows(first);
 }
 
+/// Return an error from an attempt run by [`under_one_leader`].
+macro_rules! check {
+    ($cond:expr, $($msg:tt)+) => {
+        if !$cond {
+            return Err(format!($($msg)+));
+        }
+    };
+}
+
+/// Holds live in the shard leader's memory and are dropped when it stops
+/// leading (`rowhold.rs`), so what a hold keeps out can be checked only
+/// while one leader serves it. Runs `attempt` until it passes. A failed
+/// check is retried only if shard 0's leader or term changed during the
+/// attempt, and fails the test otherwise. A CI run lost shard 0's leader
+/// 400 ms into this test (run 48148327131: n1 at term 2, then n3 at term 3).
+fn under_one_leader(admin: &Admin, mut attempt: impl FnMut() -> Result<(), String>) {
+    let leader = || {
+        let (id, s) = admin.leader(0).unwrap();
+        (id, s.term)
+    };
+    for n in 1..=5 {
+        let before = leader();
+        let Err(e) = attempt() else { return };
+        let after = leader();
+        assert_ne!(
+            before, after,
+            "{e}; shard 0 kept leader {} at term {}",
+            before.0, before.1
+        );
+        eprintln!("attempt {n}: {e}; shard 0's leader moved from {before:?} to {after:?}, dropping its holds: again");
+    }
+    panic!("shard 0's leader moved during each of 5 attempts");
+}
+
 #[test]
 fn a_hold_ends_when_its_owner_gives_it_back_or_its_time_runs_out() {
     let (_cl, admin) = two_shards();
     let key = b"a/row".to_vec();
-    let mut a = client(&admin.map);
-    let held = a.hold_rows(std::slice::from_ref(&key));
-    assert_eq!(held.len(), 1);
+    under_one_leader(&admin, || {
+        let mut a = client(&admin.map);
+        let held = a.hold_rows(std::slice::from_ref(&key));
+        check!(held.len() == 1, "A did not get a free row");
 
-    // B waits for the row and gets it only once A has given it back.
-    let released = Arc::new(AtomicBool::new(false));
-    let waiter = {
-        let (map, key, released) = (admin.map.clone(), key.clone(), released.clone());
-        std::thread::spawn(move || {
-            let mut b = client(&map);
-            b.hold_wait_ms = 1_500;
-            let h = b.hold_rows(&[key]);
-            let after_release = released.load(Ordering::SeqCst);
-            (h.len(), after_release, b.stats, b, h)
-        })
-    };
-    std::thread::sleep(Duration::from_millis(200));
-    released.store(true, Ordering::SeqCst);
-    a.release_rows(held);
-    let (got, after_release, stats, mut b, b_hold) = waiter.join().unwrap();
-    assert_eq!(got, 1, "B never got the row A released");
-    assert!(after_release, "B held the row while A still did");
-    assert_eq!((stats.holds, stats.holds_missed), (1, 0));
+        // B waits for the row and gets it only once A has given it back.
+        let released = Arc::new(AtomicBool::new(false));
+        let waiter = {
+            let (map, key, released) = (admin.map.clone(), key.clone(), released.clone());
+            std::thread::spawn(move || {
+                let mut b = client(&map);
+                b.hold_wait_ms = 1_500;
+                let h = b.hold_rows(&[key]);
+                let after_release = released.load(Ordering::SeqCst);
+                (h.len(), after_release, b.stats, b, h)
+            })
+        };
+        std::thread::sleep(Duration::from_millis(200));
+        released.store(true, Ordering::SeqCst);
+        a.release_rows(held);
+        let (got, after_release, stats, mut b, b_hold) = waiter.join().unwrap();
+        check!(got == 1, "B never got the row A released");
+        check!(after_release, "B held the row while A still did");
+        check!(
+            (stats.holds, stats.holds_missed) == (1, 0),
+            "B's holds and misses: {:?}",
+            (stats.holds, stats.holds_missed)
+        );
 
-    // A hold is advice: a transaction that never asked is not held up by
-    // B's hold, and commits.
-    let mut c = client(&admin.map);
-    if let Err(e) = bump(&mut c, &key, false) {
-        panic!("a transaction that did not ask for the row: {e}");
-    }
+        // A hold is advice: a transaction that never asked is not held up by
+        // B's hold, and commits.
+        let mut c = client(&admin.map);
+        if let Err(e) = bump(&mut c, &key, false) {
+            panic!("a transaction that did not ask for the row: {e}");
+        }
 
-    // A request that cannot have the row in its wait goes ahead without
-    // it (the wait is counted in the server's 10 ms ticks).
-    c.hold_wait_ms = 100;
-    let t0 = Instant::now();
-    let none = c.hold_rows(std::slice::from_ref(&key));
-    assert!(none.is_empty());
-    assert_eq!((c.stats.holds, c.stats.holds_missed), (0, 1));
-    assert!(
-        t0.elapsed() >= Duration::from_millis(70),
-        "{:?}",
-        t0.elapsed()
-    );
-    c.release_rows(none);
-    b.release_rows(b_hold);
+        // A request that cannot have the row in its wait goes ahead without
+        // it (the wait is counted in the server's 10 ms ticks).
+        c.hold_wait_ms = 100;
+        let t0 = Instant::now();
+        let none = c.hold_rows(std::slice::from_ref(&key));
+        let (got, waited) = (none.len(), t0.elapsed());
+        c.release_rows(none);
+        b.release_rows(b_hold);
+        check!(got == 0, "C got the row B holds");
+        check!(
+            (c.stats.holds, c.stats.holds_missed) == (0, 1),
+            "C's holds and misses: {:?}",
+            (c.stats.holds, c.stats.holds_missed)
+        );
+        check!(waited >= Duration::from_millis(70), "C waited {waited:?}");
 
-    // An owner that never gives the row back loses it when its time is up.
-    a.hold_ttl_ms = 300;
-    let t0 = Instant::now();
-    let kept = a.hold_rows(std::slice::from_ref(&key));
-    assert_eq!(kept.len(), 1);
-    c.hold_wait_ms = 1_500;
-    let late = c.hold_rows(std::slice::from_ref(&key));
-    assert_eq!(late.len(), 1, "the row never came free");
-    assert!(
-        t0.elapsed() >= Duration::from_millis(250),
-        "{:?}",
-        t0.elapsed()
-    );
-    // A's late release must not take the row from its new owner.
-    a.release_rows(kept);
-    b.hold_wait_ms = 0;
-    assert!(b.hold_rows(std::slice::from_ref(&key)).is_empty());
-    c.release_rows(late);
+        // An owner that never gives the row back loses it when its time is up.
+        a.hold_ttl_ms = 300;
+        let t0 = Instant::now();
+        let kept = a.hold_rows(std::slice::from_ref(&key));
+        check!(kept.len() == 1, "A did not get the free row back");
+        c.hold_wait_ms = 1_500;
+        let late = c.hold_rows(std::slice::from_ref(&key));
+        let (got, waited) = (late.len(), t0.elapsed());
+        check!(got == 1, "the row never came free");
+        check!(
+            waited >= Duration::from_millis(250),
+            "C had the row after {waited:?}"
+        );
+        // A's late release must not take the row from its new owner.
+        a.release_rows(kept);
+        b.hold_wait_ms = 0;
+        let taken = b.hold_rows(std::slice::from_ref(&key));
+        let stolen = taken.len();
+        b.release_rows(taken);
+        c.release_rows(late);
+        check!(stolen == 0, "A's late release freed the row C holds");
+        Ok(())
+    });
 }
 
 /// Move shard 0's leadership to `to` and wait until it leads.
