@@ -55,7 +55,8 @@ def run_step(try_file):
             STUB_CALLS=str(d / "calls"),
         )
         p = subprocess.run(
-            ["bash", "-c", step_script()],
+            # -e: the runner runs a `run:` block with `bash -e`.
+            ["bash", "-e", "-c", step_script()],
             cwd=d / "work",
             env=env,
             stdin=subprocess.DEVNULL,
