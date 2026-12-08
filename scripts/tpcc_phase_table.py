@@ -5,8 +5,10 @@ Usage: python3 -I scripts/tpcc_phase_table.py <report.json>...
 One table per report: per transaction type, the commits, attempts per
 commit (above 1 means conflicts were retried), conflict retries, latency,
 and the client's mean milliseconds per committed transaction by phase
-(timestamps, reads, lock waits, prewrite, commit, rollback, backoff),
-with the reads, read requests and timestamp calls per commit.
+(timestamps, reads, lock waits, prewrite, commit, rollback, row holds,
+backoff), with the reads, read requests and timestamp calls per commit.
+Under a table, when the report has them: each type's conflict retries by
+the table of the key that refused the attempt and by what refused it.
 """
 
 import json
@@ -22,6 +24,7 @@ PHASES = [
     ("prewrite", "prewrite"),
     ("commit", "commit"),
     ("rollback", "rollback"),
+    ("hold", "hold"),
     ("backoff", "backoff"),
     ("other", "other"),
 ]
@@ -34,6 +37,7 @@ COUNTS = [
 
 def header(d: dict, name: str) -> str:
     reads = {True: "batched reads", False: "single reads"}.get(d.get("batched_reads"))
+    holds = {True: "row holds", False: "no row holds"}.get(d.get("row_holds"))
     parts = [
         name,
         f"{d['nodes']} nodes",
@@ -41,6 +45,7 @@ def header(d: dict, name: str) -> str:
         f"{d['terminals']} terminals",
         "fsync on" if d["fsync"] else "fsync off",
         reads,
+        holds,
         f"{d['tpmc_equivalent']:.0f} tpmC-equivalent",
         f"{d['transactions_per_sec']:.1f} tx/s",
     ]
@@ -78,12 +83,29 @@ def table(d: dict, name: str) -> str:
             f"{pk['p50_ms']:.1f}",
             f"{pk['p99_ms']:.1f}",
         ]
-        cells += [f"{ph['ms_per_commit'][key]:.2f}" for _, key in PHASES]
+        # Reports from before row holds have no hold phase.
+        cells += [f"{ph['ms_per_commit'].get(key, 0.0):.2f}" for _, key in PHASES]
         # Reports from before batched reads have no read_rounds: one request per read.
         counts = dict(ph["per_commit"])
         counts.setdefault("read_rounds", counts["reads"])
         cells += [f"{counts[key]:.1f}" for _, key in COUNTS]
         lines.append("| " + " | ".join(cells) + " |")
+    return "\n".join(lines)
+
+
+def causes(d: dict) -> str:
+    """Conflict retries by what refused the attempt, most frequent first.
+
+    One line per transaction type that had any; empty for a report from
+    before tpcc recorded them.
+    """
+    lines = []
+    for kind in KINDS:
+        c = (d["per_kind"].get(kind) or {}).get("conflict_causes") or {}
+        if c:
+            ranked = sorted(c.items(), key=lambda kv: (-kv[1], kv[0]))
+            parts = ", ".join(f"{cause} {n}" for cause, n in ranked)
+            lines.append(f"{kind.replace('_', '-')} conflicts: {parts}")
     return "\n".join(lines)
 
 
@@ -94,5 +116,9 @@ def name_of(path: Path) -> str:
 
 if __name__ == "__main__":
     for p in sys.argv[1:]:
-        print(table(json.loads(Path(p).read_text()), name_of(Path(p))))
+        report = json.loads(Path(p).read_text())
+        print(table(report, name_of(Path(p))))
         print()
+        if causes(report):
+            print(causes(report))
+            print()

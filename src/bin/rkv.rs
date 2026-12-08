@@ -36,7 +36,8 @@ use std::time::Duration;
 /// or a shard map file that routes by key.
 enum Target {
     Addrs(Client),
-    Map(PathBuf, ShardedClient),
+    // Boxed: the sharded client is several times the size of `Client`.
+    Map(PathBuf, Box<ShardedClient>),
 }
 
 impl Target {
@@ -46,7 +47,7 @@ impl Target {
                 let m = ShardMap::load(&p).unwrap_or_else(|e| panic!("load {}: {e}", p.display()));
                 let mut c = ShardedClient::new(m);
                 c.cluster = cluster;
-                Target::Map(p, c)
+                Target::Map(p, Box::new(c))
             }
             None => {
                 assert!(!addr.is_empty(), "give --addr or --map");

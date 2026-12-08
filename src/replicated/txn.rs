@@ -408,6 +408,23 @@ pub enum TxnOp {
         keys: Vec<Vec<u8>>,
         ts: u64,
     },
+    /// Ask the leader for a hold on `keys` (see [`super::rowhold`]): advice
+    /// to other writers of those rows to wait, asked for before a
+    /// transaction takes its start timestamp. Never logged and not a read:
+    /// the leader answers from its memory, `Outcome::Ok` once `owner` holds
+    /// every key, or `Outcome::Aborted` if it waited `wait_ms` without
+    /// getting them. A hold ends `ttl_ms` after it was granted.
+    Hold {
+        owner: u64,
+        keys: Vec<Vec<u8>>,
+        ttl_ms: u64,
+        wait_ms: u64,
+    },
+    /// Give back `owner`'s holds on `keys`. Answered `Outcome::Ok`.
+    Release {
+        owner: u64,
+        keys: Vec<Vec<u8>>,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -420,12 +437,22 @@ pub enum TxnReply {
 }
 
 impl TxnOp {
-    /// Goes through the log (otherwise a read).
+    /// Goes through the log (otherwise a read, or a hold request).
     pub fn is_write(&self) -> bool {
         !matches!(
             self,
-            TxnOp::Get { .. } | TxnOp::Check { .. } | TxnOp::MultiGet { .. }
+            TxnOp::Get { .. }
+                | TxnOp::Check { .. }
+                | TxnOp::MultiGet { .. }
+                | TxnOp::Hold { .. }
+                | TxnOp::Release { .. }
         )
+    }
+
+    /// A row-hold request: answered by the leader from memory, neither
+    /// logged nor served at a read index.
+    pub fn is_hold(&self) -> bool {
+        matches!(self, TxnOp::Hold { .. } | TxnOp::Release { .. })
     }
 
     /// User keys it touches; all must live in the receiving shard.
@@ -434,7 +461,9 @@ impl TxnOp {
             TxnOp::Prewrite { muts, .. } => muts.iter().map(|(k, _)| k.as_slice()).collect(),
             TxnOp::Commit { keys, .. }
             | TxnOp::Rollback { keys, .. }
-            | TxnOp::MultiGet { keys, .. } => keys.iter().map(|k| k.as_slice()).collect(),
+            | TxnOp::MultiGet { keys, .. }
+            | TxnOp::Hold { keys, .. }
+            | TxnOp::Release { keys, .. } => keys.iter().map(|k| k.as_slice()).collect(),
             TxnOp::Tso { .. } => Vec::new(),
             TxnOp::Get { key, .. } | TxnOp::Check { key, .. } => vec![key.as_slice()],
         }
@@ -504,6 +533,23 @@ impl TxnOp {
                 b.push(7);
                 put_keys(&mut b, keys);
                 put_varint(&mut b, *ts);
+            }
+            TxnOp::Hold {
+                owner,
+                keys,
+                ttl_ms,
+                wait_ms,
+            } => {
+                b.push(8);
+                put_varint(&mut b, *owner);
+                put_keys(&mut b, keys);
+                put_varint(&mut b, *ttl_ms);
+                put_varint(&mut b, *wait_ms);
+            }
+            TxnOp::Release { owner, keys } => {
+                b.push(9);
+                put_varint(&mut b, *owner);
+                put_keys(&mut b, keys);
             }
         }
         b
@@ -577,6 +623,23 @@ impl TxnOp {
                 let ts = get_varint(b, &mut p)?;
                 TxnOp::MultiGet { keys, ts }
             }
+            8 => {
+                let owner = get_varint(b, &mut p)?;
+                let keys = get_keys(b, &mut p)?;
+                let ttl_ms = get_varint(b, &mut p)?;
+                let wait_ms = get_varint(b, &mut p)?;
+                TxnOp::Hold {
+                    owner,
+                    keys,
+                    ttl_ms,
+                    wait_ms,
+                }
+            }
+            9 => {
+                let owner = get_varint(b, &mut p)?;
+                let keys = get_keys(b, &mut p)?;
+                TxnOp::Release { owner, keys }
+            }
             _ => return None,
         };
         (p == b.len()).then_some(op)
@@ -599,6 +662,8 @@ impl TxnOp {
             TxnOp::Rollback { keys, start_ts } => TxnReply::Outcome(rollback(db, keys, *start_ts)?),
             TxnOp::Tso { now_ms } => TxnReply::Ts(tso_alloc(db, *now_ms)?),
             TxnOp::Get { .. } | TxnOp::Check { .. } | TxnOp::MultiGet { .. } => self.read(db)?,
+            // Holds are never logged; one that arrived in a log changes nothing.
+            TxnOp::Hold { .. } | TxnOp::Release { .. } => TxnReply::Outcome(Outcome::Aborted),
         })
     }
 
@@ -971,9 +1036,27 @@ mod tests {
                 keys: vec![],
                 ts: 0,
             },
+            TxnOp::Hold {
+                owner: u64::MAX,
+                keys: vec![b"a".to_vec(), b"c".to_vec()],
+                ttl_ms: 3000,
+                wait_ms: 700,
+            },
+            TxnOp::Release {
+                owner: 77,
+                keys: vec![b"a".to_vec()],
+            },
         ];
         for op in ops {
-            assert_eq!(TxnOp::decode(&op.encode()), Some(op));
+            assert_eq!(TxnOp::decode(&op.encode()), Some(op.clone()));
+            // A hold request is neither logged nor a read, and names its rows
+            // so the server can check them against its bounds.
+            let hold = matches!(op, TxnOp::Hold { .. } | TxnOp::Release { .. });
+            assert_eq!(op.is_hold(), hold);
+            if hold {
+                assert!(!op.is_write());
+                assert_eq!(op.keys().first(), Some(&&b"a"[..]));
+            }
         }
         let replies = [
             TxnReply::Outcome(Outcome::Ok),

@@ -6,6 +6,7 @@ pub mod admin;
 pub mod client;
 pub mod command;
 pub mod node;
+pub mod rowhold;
 pub use crate::rt;
 pub mod server;
 pub mod shard;
@@ -14,7 +15,7 @@ pub mod transport;
 pub mod txn;
 
 pub use admin::{Admin, Move, TickReport};
-pub use client::{Client, ClientError, ShardedClient, Transaction, TxnError, TxnStats};
+pub use client::{Client, ClientError, RowHold, ShardedClient, Transaction, TxnError, TxnStats};
 pub use node::{Node, NodeConfig};
 pub use shard::{ShardDesc, ShardMap};
 
