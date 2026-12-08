@@ -22,6 +22,15 @@
 //! without decoding anything (`Query::use_stats`, on by default; the
 //! benchmark reports both).
 //!
+//! The statistics are also stored on their own, under `ts/` and the same
+//! key suffix, written in the same batch as the chunk. A query with
+//! `use_stats` scans those small values and reads a chunk only when it
+//! has to decode it, so an aggregate answered from statistics alone (a
+//! per-symbol count over all time) reads about 100 bytes per chunk instead
+//! of the whole chunk. Chunk sets written before the statistics keys
+//! existed must be reloaded; a query that finds chunks but no statistics
+//! keys for its symbol says so instead of answering.
+//!
 //! Design and measurements: `docs/columnar.md`.
 
 pub mod encode;
@@ -44,6 +53,8 @@ pub struct Tick {
 }
 
 const PREFIX: &[u8] = b"tc/";
+/// Statistics keys: `STATS_PREFIX` and the chunk key's suffix.
+const STATS_PREFIX: &[u8] = b"ts/";
 const MAGIC: u8 = 0xC1;
 
 fn flip(ts: i64) -> [u8; 8] {
@@ -71,6 +82,20 @@ fn symbol_end(symbol: u32) -> Vec<u8> {
     k
 }
 
+/// The statistics key of a chunk key (or of a seek or end bound).
+fn stats_key(chunk_key: &[u8]) -> Vec<u8> {
+    let mut k = STATS_PREFIX.to_vec();
+    k.extend_from_slice(&chunk_key[PREFIX.len()..]);
+    k
+}
+
+/// The chunk key of a statistics key.
+fn chunk_key_of(stats_key: &[u8]) -> Vec<u8> {
+    let mut k = PREFIX.to_vec();
+    k.extend_from_slice(&stats_key[STATS_PREFIX.len()..]);
+    k
+}
+
 /// Per-chunk statistics stored in the header.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct ChunkStats {
@@ -85,7 +110,32 @@ pub struct ChunkStats {
     pub pv_sum: i128,
 }
 
-const HEADER: usize = 1 + 4 + 8 * 8 + 16 + 4 * 6;
+/// Magic, rows, eight i64 fields (one reserved) and the i128: the part of
+/// the header a statistics key stores.
+const STATS_LEN: usize = 1 + 4 + 8 * 8 + 16;
+const HEADER: usize = STATS_LEN + 4 * 6;
+
+impl ChunkStats {
+    /// Parse the statistics at the start of `b` (a chunk value or a
+    /// statistics value).
+    pub fn parse(b: &[u8]) -> Result<ChunkStats> {
+        if b.len() < STATS_LEN || b[0] != MAGIC {
+            return corrupt("bad tick chunk statistics");
+        }
+        let f = |i: usize| i64_at(b, 5 + 8 * i);
+        Ok(ChunkStats {
+            rows: u32::from_le_bytes(b[1..5].try_into().unwrap()),
+            ts_min: f(0),
+            ts_max: f(1),
+            price_min: f(2),
+            price_max: f(3),
+            first_price: f(4),
+            last_price: f(5),
+            size_sum: f(6) as u64,
+            pv_sum: i128::from_le_bytes(b[5 + 64..STATS_LEN].try_into().unwrap()),
+        })
+    }
+}
 
 /// Encode a chunk; `ticks` must be in time order.
 pub fn encode_chunk(ticks: &[Tick]) -> Vec<u8> {
@@ -158,20 +208,8 @@ impl<'a> Chunk<'a> {
         if b.len() < HEADER || b[0] != MAGIC {
             return corrupt("bad tick chunk header");
         }
-        let rows = u32::from_le_bytes(b[1..5].try_into().unwrap());
-        let f = |i: usize| i64_at(b, 5 + 8 * i);
-        let stats = ChunkStats {
-            rows,
-            ts_min: f(0),
-            ts_max: f(1),
-            price_min: f(2),
-            price_max: f(3),
-            first_price: f(4),
-            last_price: f(5),
-            size_sum: f(6) as u64,
-            pv_sum: i128::from_le_bytes(b[5 + 64..5 + 80].try_into().unwrap()),
-        };
-        let mut at = 5 + 80;
+        let stats = ChunkStats::parse(b)?;
+        let mut at = STATS_LEN;
         let mut lens = [0usize; 6];
         for l in &mut lens {
             *l = u32::from_le_bytes(b[at..at + 4].try_into().unwrap()) as usize;
@@ -293,8 +331,12 @@ impl<'db> TsWriter<'db> {
         let n = self.seq.entry(symbol).or_insert(0);
         *n += 1;
         let k = chunk_key(symbol, ticks[ticks.len() - 1].ts, ticks[0].ts, *n);
+        // The statistics and the chunk go in one batch, so neither is ever
+        // visible without the other.
+        self.pending
+            .push(WriteOp::Put(stats_key(&k), v[..STATS_LEN].to_vec()));
         self.pending.push(WriteOp::Put(k, v));
-        if self.pending.len() >= 16 {
+        if self.pending.len() >= 32 {
             self.db.write_batch(std::mem::take(&mut self.pending))?;
         }
         Ok(())
@@ -384,25 +426,62 @@ impl Query {
         }
     }
 
-    /// Call `f(chunk, inside_range)` for every chunk that may hold rows in
-    /// range; returns how many.
+    /// Call `f(stats, chunk, inside_range, chunk_key)` for every chunk that
+    /// may hold rows in range; returns how many. `chunk` is `None` when the
+    /// chunk is inside the range and `use_stats` is set: `f` then has only
+    /// the statistics, read from their own key, and reads the chunk at
+    /// `chunk_key` (`load_chunk`) if it needs the rows after all. Otherwise
+    /// it is the parsed chunk.
     fn for_each_chunk(
         &self,
         db: &Db,
-        mut f: impl FnMut(&Chunk<'_>, bool) -> Result<()>,
+        mut f: impl FnMut(&ChunkStats, Option<&Chunk<'_>>, bool, &[u8]) -> Result<()>,
     ) -> Result<u64> {
         let mut n = 0;
         let start = chunk_key(self.symbol, self.t0, i64::MIN, 0);
         let end = symbol_end(self.symbol);
-        for kv in db.scan(Some(&start), Some(&end))? {
-            let (_, v) = kv?;
-            let c = Chunk::parse(&v)?;
-            if c.stats.ts_min > self.t1 {
+        if !self.use_stats {
+            for kv in db.scan(Some(&start), Some(&end))? {
+                let (k, v) = kv?;
+                let c = Chunk::parse(&v)?;
+                if c.stats.ts_min > self.t1 {
+                    break;
+                }
+                n += 1;
+                let inside = self.t0 <= c.stats.ts_min && c.stats.ts_max <= self.t1;
+                f(&c.stats, Some(&c), inside, &k)?;
+            }
+            return Ok(n);
+        }
+        let (sstart, send) = (stats_key(&start), stats_key(&end));
+        for kv in db.scan(Some(&sstart), Some(&send))? {
+            let (k, v) = kv?;
+            let st = ChunkStats::parse(&v)?;
+            if st.ts_min > self.t1 {
                 break;
             }
             n += 1;
-            let inside = self.t0 <= c.stats.ts_min && c.stats.ts_max <= self.t1;
-            f(&c, inside)?;
+            let inside = self.t0 <= st.ts_min && st.ts_max <= self.t1;
+            let ck = chunk_key_of(&k);
+            if inside {
+                f(&st, None, true, &ck)?;
+                continue;
+            }
+            let cv = load_chunk(db, &ck)?;
+            f(&st, Some(&Chunk::parse(&cv)?), false, &ck)?;
+        }
+        if n == 0 {
+            // A chunk set from before the statistics keys has chunks but no
+            // statistics: answering from the (empty) statistics would be wrong.
+            if let Some(kv) = db.scan(Some(&start), Some(&end))?.next() {
+                let (_, v) = kv?;
+                if Chunk::parse(&v)?.stats.ts_min <= self.t1 {
+                    return Err(crate::Error::InvalidArgument(format!(
+                        "symbol {}: tick chunks have no statistics keys (written before they existed); reload the chunks",
+                        self.symbol
+                    )));
+                }
+            }
         }
         Ok(n)
     }
@@ -411,10 +490,10 @@ impl Query {
     pub fn summary(&self, db: &Db, qs: &mut QueryStats) -> Result<Summary> {
         let mut s = Summary::new();
         let (mut ts, mut px, mut sz) = (Vec::new(), Vec::new(), Vec::new());
-        qs.chunks += self.for_each_chunk(db, |c, inside| {
-            if inside && self.use_stats {
+        qs.chunks += self.for_each_chunk(db, |st, chunk, inside, _| {
+            let Some(c) = chunk else {
+                debug_assert!(inside && self.use_stats);
                 qs.from_stats += 1;
-                let st = &c.stats;
                 s.rows += st.rows as u64;
                 s.size_sum += st.size_sum;
                 s.pv_sum += st.pv_sum;
@@ -423,7 +502,7 @@ impl Query {
                 s.first_price.get_or_insert(st.first_price);
                 s.last_price = Some(st.last_price);
                 return Ok(());
-            }
+            };
             c.timestamps(&mut ts)?;
             c.prices(&mut px)?;
             c.sizes(&mut sz)?;
@@ -449,13 +528,12 @@ impl Query {
     pub fn bars(&self, db: &Db, width: i64, qs: &mut QueryStats) -> Result<Vec<Bar>> {
         let mut out: Vec<Bar> = Vec::new();
         let (mut ts, mut px, mut sz) = (Vec::new(), Vec::new(), Vec::new());
-        qs.chunks += self.for_each_chunk(db, |c, inside| {
-            let b0 = c.stats.ts_min.div_euclid(width);
-            let b1 = c.stats.ts_max.div_euclid(width);
+        qs.chunks += self.for_each_chunk(db, |st, chunk, inside, ck| {
+            let b0 = st.ts_min.div_euclid(width);
+            let b1 = st.ts_max.div_euclid(width);
             if inside && self.use_stats && b0 == b1 {
                 // The whole chunk falls in one bar.
                 qs.from_stats += 1;
-                let st = &c.stats;
                 push_bar(
                     &mut out,
                     b0 * width,
@@ -468,6 +546,18 @@ impl Query {
                 );
                 return Ok(());
             }
+            // Spans bars: decode, reading the chunk if only its statistics
+            // came with it.
+            let fetched;
+            let parsed;
+            let c = match chunk {
+                Some(c) => c,
+                None => {
+                    fetched = load_chunk(db, ck)?;
+                    parsed = Chunk::parse(&fetched)?;
+                    &parsed
+                }
+            };
             c.timestamps(&mut ts)?;
             c.prices(&mut px)?;
             c.sizes(&mut sz)?;
@@ -487,9 +577,17 @@ impl Query {
     /// Every tick in range (for tests and export).
     pub fn ticks(&self, db: &Db) -> Result<Vec<Tick>> {
         let mut out = Vec::new();
-        self.for_each_chunk(db, |c, _| {
+        self.for_each_chunk(db, |_, chunk, _, ck| {
+            let fetched;
+            let ticks = match chunk {
+                Some(c) => c.ticks()?,
+                None => {
+                    fetched = load_chunk(db, ck)?;
+                    Chunk::parse(&fetched)?.ticks()?
+                }
+            };
             out.extend(
-                c.ticks()?
+                ticks
                     .into_iter()
                     .filter(|t| self.t0 <= t.ts && t.ts <= self.t1),
             );
@@ -497,6 +595,12 @@ impl Query {
         })?;
         Ok(out)
     }
+}
+
+/// Read the chunk at `key`, whose statistics were just read.
+fn load_chunk(db: &Db, key: &[u8]) -> Result<Vec<u8>> {
+    db.get(key)?
+        .map_or_else(|| corrupt("tick chunk statistics without their chunk"), Ok)
 }
 
 #[allow(clippy::too_many_arguments)]
