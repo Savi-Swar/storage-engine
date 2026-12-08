@@ -72,7 +72,12 @@ impl Table {
     /// Read, verify and (if needed) decompress a block's bytes.
     fn read_raw(file: &File, file_size: u64, h: BlockHandle) -> Result<Vec<u8>> {
         let total = h.len as usize + BLOCK_TRAILER_LEN;
-        if h.offset + total as u64 > file_size {
+        // A corrupt handle can name any offset, so the end is a checked sum:
+        // wrapped, it would pass for a block at the start of the file.
+        if h.offset
+            .checked_add(total as u64)
+            .is_none_or(|end| end > file_size)
+        {
             return corrupt("block handle out of range");
         }
         let mut buf = vec![0u8; total];
@@ -259,6 +264,22 @@ mod tests {
         assert_eq!(props.largest, keys[n as usize - 1]);
         assert_eq!(props.file_size, std::fs::metadata(&p).unwrap().len());
         (Arc::new(Table::open(&p, 1, cache).unwrap()), keys)
+    }
+
+    #[test]
+    fn a_block_handle_whose_end_wraps_is_out_of_range() {
+        let dir = tempfile::tempdir().unwrap();
+        let (t, _) = build(dir.path(), 100, Compression::None, None);
+        // offset + len + trailer wraps to a small number, inside the file.
+        for offset in [u64::MAX, u64::MAX - 4, t.file_size() + 1] {
+            let h = BlockHandle { offset, len: 8 };
+            match Table::read_raw(&t.file, t.file_size, h) {
+                Err(crate::error::Error::Corruption(why)) => {
+                    assert!(why.contains("out of range"), "{why}")
+                }
+                other => panic!("offset {offset}: {other:?}"),
+            }
+        }
     }
 
     #[test]
