@@ -120,6 +120,53 @@ A reader that meets a lock looks at the primary's status:
    plain key could alias a transactional row: the server's `bad_key`
    rejects it.
 
+## Row holds: taking turns on a contended row
+
+Two transactions that overwrite the same row cannot both commit if they
+overlap. The second to prewrite finds the first's lock, or its commit above
+its own start timestamp, and starts again from `begin`. When every
+transaction of a kind overwrites one row (a counter, a running total), the
+loser repeats all of its reads and round trips, and it loses again as often
+as it overlaps someone. Waiting at the lock does not help: once the holder
+commits, the waiter's snapshot is older than that commit and its prewrite is
+still refused.
+
+A row hold moves the wait to before the snapshot. A client asks the row's
+shard leader for the row with `hold_rows` before `begin`, and gives it back
+with `release_rows` after it commits or rolls back. Holders of a row run
+one after another, so each takes its start timestamp after the previous one
+committed, reads that commit, and finds nothing newer at prewrite.
+
+- **Holds are advice, not isolation.** They live in the leader's memory
+  (`src/replicated/rowhold.rs`): never logged, not served at a read index,
+  gone when leadership moves, over after a time (3 s by default, 10 s at
+  most). Prewrite's first-committer-wins check is unchanged and still
+  decides. A transaction that never asks, or whose hold was lost, is
+  checked like any other, so the worst a missing hold does is bring the
+  retry back. That is why none of this needs the log.
+- **Never an error.** A request waits up to a second for a row someone
+  else holds. If it does not get it, or the leader cannot be asked, the
+  transaction goes ahead without the hold.
+- **Order.** A request names all its rows of a shard at once and gets all
+  or none. Waiters of a row are served in arrival order, and a request
+  waits behind any earlier one still waiting for one of its rows. Shards
+  are asked in key order. So two requests cannot each hold a row the other
+  waits for, and a stream of requests for one row cannot starve a request
+  for two.
+- **Cost.** One request to get the rows and one to give them back, each
+  answered by the leader without a log entry or a read index round.
+- **A holder that goes away** (a crashed client, a dropped connection)
+  keeps its rows until the hold's time runs out, and a waiter whose client
+  has gone is still granted the row in its turn. Others wait their second
+  and go ahead without the hold, so for up to the hold's time the row is
+  back to conflicts and retries. Nothing bounds the number of rows held
+  but that time.
+
+What a hold does not do: it does not make the row's writers faster than one
+at a time. If a row's writers arrive faster than one of them can finish,
+they queue, and the queue is the row's throughput. A hold only stops the
+work of the transactions that would have lost.
+
 ## How it is tested
 
 - Unit (`src/replicated/txn.rs`): visibility at a snapshot,
@@ -132,6 +179,15 @@ A reader that meets a lock looks at the primary's status:
   and the dead client's late commit is refused) or after committing only
   the primary (a reader rolls the secondary forward at the primary's
   commit timestamp). Making reads ignore locks fails both tests.
+- Row holds: the table's rules as unit tests (`rowhold.rs`: all or none,
+  arrival order, a later request not passing an earlier waiter, expiry,
+  a waiter's deadline, renewal, clearing). On the cluster: four clients
+  bump one counter 15 times each behind a hold, and no attempt that held
+  the row conflicts; a waiter gets a row only after its owner gave it
+  back; an owner that never gives it back loses it when its time is up,
+  and its late release does not take it from the next owner; a
+  transaction that never asked commits while the row is held; and after
+  leadership moves, the new leader grants a row the old one still held.
 - Jepsen (`jepsen --txn`): transfers and read-only audits on real
   processes under kill, pause, partition and stall, with a
   snapshot-isolation checker over the whole history (`src/si_check.rs`):

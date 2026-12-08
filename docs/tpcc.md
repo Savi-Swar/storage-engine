@@ -432,3 +432,113 @@ What the runs say:
 
 So the next cost on this configuration is the conflict on the warehouse
 and district rows, then timestamps.
+
+## Which rows the conflicts are on
+
+The reports now count each conflict retry under the table of the row that
+refused the attempt and under what refused it: a commit newer than the
+transaction's snapshot, or another transaction's lock. Actions run
+48084101976 ran one commit (c0e2c3f) both ways on one runner, with single
+reads and with batched reads; the configuration is the one above.
+
+| 32 terminals, three repetitions | single reads | batched reads |
+| --- | --- | --- |
+| transactions/s | 468.0, 424.3, 428.0 | 718.5, 697.5, 684.4 |
+| Payment conflict retries | 2,855 to 3,013 | 15,254 to 17,095 |
+| on the warehouse row | 80.0% to 80.8% | 77.7% to 78.3% |
+| on the district row | 19.1% to 19.8% | 21.5% to 22.0% |
+| on a customer row | 0.1% to 0.3% | 0.2% to 0.3% |
+| refused by a newer commit (the rest by a lock) | 75.6% to 77.9% | 82.4% to 83.1% |
+| New-Order conflict retries | 4,207 to 4,578 | 3,532 to 3,738 |
+| on the district row | 72.4% to 73.5% | 73.8% to 74.8% |
+| on a stock row | 26.5% to 27.6% | 25.2% to 26.2% |
+| refused by a newer commit | 96.3% to 96.9% | 85.2% to 86.3% |
+
+- **Payment's conflicts are on the two rows every Payment of a district
+  writes**: the warehouse's and the district's year-to-date. Together they
+  are 99.7% or more. This confirms the mechanism the section above could
+  only argue for. I had predicted at least 80% on the warehouse row alone;
+  it is 78% with batched reads.
+- **A quarter of New-Order's conflicts are on stock rows**, not the district
+  row. I had predicted at least 80% on the district row; it is 74% to 75%.
+- **Most refusals are a newer commit, not a lock.** The loser had already
+  read a snapshot older than the winner's commit, so waiting at the lock
+  could not have saved it; only starting later could.
+- This runner was faster than the one in the section above (698 against 483
+  transactions/s by medians with batched reads, on the same code path), so
+  figures are compared inside a run and not between runs.
+
+## Taking turns on the warehouse and district rows
+
+A Payment that loses to a newer commit has done all its work for nothing,
+and the table above says the row is nearly always the warehouse's or the
+district's. Row holds (docs/txn-2pc.md, "Row holds") make those
+transactions queue instead: before it takes its snapshot, a Payment asks
+the shard leader for its warehouse and district rows, and a New-Order for
+its district row, and each gives them back after its commit. A hold is
+advice kept in the leader's memory. Prewrite still decides, so a lost or
+expired hold costs a retry and nothing else. `tpcc --no-row-holds` runs
+without them.
+
+Prediction, written before any run with holds (and before the table
+above existed):
+
+1. Payment attempts per commit fall from about 1.7 to under 1.10, and
+   New-Order's from 1.17 to under 1.08.
+2. Transactions/s at 32 terminals: 0.95x to 1.20x. The retries wasted about
+   a fifth of client time, but every Payment of a warehouse still follows
+   the previous one, so the wait moves into the hold. The hold wait becomes
+   the largest phase of a Payment, over 30 ms per commit.
+3. Payment p99 falls to under 300 ms. (Less sure.)
+4. Under 1% of hold requests wait out their second and go ahead without.
+5. With 1 terminal, 3% to 10% fewer transactions/s: two more round trips
+   per Payment and New-Order.
+
+Actions run 48091143043 ran one commit both ways on one runner (5 nodes,
+10 warehouses, fsync off, batched reads): three repetitions at 32
+terminals and one at 1 terminal for each arm, in alternating order.
+Results in `results/tpcc-profile/ab-48091143043/`. No run reported a
+consistency violation, a transaction that gave up, or an unknown outcome.
+
+| 32 terminals, three repetitions | no holds | holds |
+| --- | --- | --- |
+| transactions/s | 319.2, 361.5, 316.5 | 347.7, 341.8, 338.3 |
+| Payment attempts per commit | 1.651 to 1.683 | 1.005 to 1.007 |
+| Payment conflict retries | 8,470 to 9,896 | 77 to 101 |
+| Payment ms per commit, all phases | 79.1 to 89.7 | 81.9 to 85.7 |
+| of which waiting for the hold | 0 | 40.1 to 42.7 |
+| of which timestamps, reads, prewrite, commit, rollback | 75.2 to 86.5 | 41.2 to 43.1 |
+| Payment p50 / p99, ms | 24 to 25 / 891 to 1,036 | 29 to 31 / 1,021 to 1,141 |
+| Payment hold requests that timed out | | 0.39% to 0.49% |
+| New-Order attempts per commit | 1.159 to 1.172 | 1.051 to 1.055 |
+| New-Order conflict retries | 2,081 to 2,275 | 634 to 700 |
+| of which on a stock row | 24.3% to 26.7% | 93.4% to 94.3% |
+| New-Order ms per commit, all phases | 66.3 to 75.3 | 63.8 to 65.2 |
+| of which waiting for the hold | 0 | 9.9 to 11.2 |
+| New-Order p99, ms | 738 to 873 | 738 to 881 |
+
+- **The retries are gone and the throughput did not move.** Payment's
+  conflict retries fall by 99%, and New-Order's by 70% (what is left is on
+  stock rows, which nobody holds). Transactions/s is 1.07x by medians
+  (341.8 against 319.2) and the ranges overlap, so it is not a gain.
+  Predictions 1, 2 and 4 held.
+- **A Payment takes as long as before.** The half of its time that went to
+  attempts that lost now goes to waiting for the hold. The work a Payment
+  does while it has its rows (timestamps, reads, prewrite, commit) is 41
+  to 43 ms on this runner, and the Payments of one warehouse do it one after
+  another. That serial section is the limit, with or without holds. What
+  holds bought is the CPU the losing attempts used; on this runner that did
+  not become throughput.
+- **The p99 did not improve** (prediction 3 missed): 1,021 to 1,141 ms
+  against 891 to 1,036 ms. A Payment at the back of a warehouse's queue
+  waits for every one ahead of it.
+- **One terminal** (one run each, so no range): 97.9 transactions/s with
+  holds against 91.8 without. A hold costs 0.3 to 0.4 ms per commit. The
+  predicted 3% to 10% loss did not show; one run each cannot tell a 7%
+  difference from noise.
+- This runner was slower than the one in the section above (319 against
+  698 transactions/s by medians without holds, same code path).
+
+What would move the limit is a shorter serial section: less time between
+a Payment taking its warehouse row and committing. Timestamps are 12 to 13
+ms of it here, and the reads 12 to 14 ms.
