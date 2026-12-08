@@ -240,6 +240,28 @@ the number of unresponded writes, which the follower reads made visible
 (fixed by dropping unresponded writes that no read ever observed, sound
 because write values are unique).
 
+A soak probe on a runner (Dec 8, three nodes, 180 s of client load, one
+node at a time stopped for up to 13.7 s, 11 stops) found the leader sending
+a slow follower the same entries once per heartbeat reply. A stopped node
+does not read its socket, so heartbeats queue; when it wakes it answers all
+of them at once, and the leader treated every reply as a reason to send
+from its `next` again: it cleared a probe that was still waiting, reset a
+full pipeline, and counted the reply against a snapshot in flight. Each
+reply cost up to 256 entries (about 100 KB). In the probe the three nodes
+received 1,493, 1,846 and 2,919 MB of appends, one node's unread inbox
+reached 931 MB, and the largest resident size was 920 MB. The fix is the
+heartbeat count above. With it, on the same seed and fault schedule, the
+nodes received 156, 154 and 161 MB of appends, the largest inbox was
+4.4 MB and the largest resident size 157 MB. Both runs passed every check.
+The two runs were on different runners, one run each, so the client's
+write counts (398,518 before, 342,076 after) are not a throughput
+comparison; none was measured. The unit tests in `src/raft/node.rs` hold a
+follower's replies back and count what the leader sends: each of 40
+entries goes out once (53 times without the fix), a full window is sent
+once, a snapshot in flight is not given up on, and a lost append is still
+sent again after the next heartbeat, with or without a count in the reply.
+The probe's files are in `results/evidence/repro/2026-12-08-raft-resend/`.
+
 Measured so far (Dec 3, 2026, Apple M4, debug build for the simulator,
 release for the sweep):
 
