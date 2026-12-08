@@ -1,0 +1,457 @@
+{
+ "a": {
+  "rounds": {
+   "a": [
+    {
+     "round": 1,
+     "read_p99_us": 16.295,
+     "ops_per_sec": 415282.50688461366,
+     "flags": [
+      "on battery"
+     ]
+    },
+    {
+     "round": 2,
+     "read_p99_us": 15.959,
+     "ops_per_sec": 411643.07746011287,
+     "flags": [
+      "on battery"
+     ]
+    },
+    {
+     "round": 3,
+     "read_p99_us": 146.175,
+     "ops_per_sec": 330462.0586596591,
+     "flags": [
+      "start load 3.54",
+      "resident: Google Chrome Helper (Aperitif Renderer)",
+      "on battery"
+     ]
+    },
+    {
+     "round": 4,
+     "read_p99_us": 127.359,
+     "ops_per_sec": 361277.190737467,
+     "flags": [
+      "resident: Google Chrome Helper (Aperitif Renderer)",
+      "on battery"
+     ]
+    }
+   ],
+   "b": [
+    {
+     "round": 1,
+     "read_p99_us": 92.223,
+     "ops_per_sec": 409711.55691825616,
+     "flags": [
+      "on battery"
+     ]
+    },
+    {
+     "round": 2,
+     "read_p99_us": 29.839,
+     "ops_per_sec": 410675.3483084856,
+     "flags": [
+      "on battery"
+     ]
+    },
+    {
+     "round": 3,
+     "read_p99_us": 119.551,
+     "ops_per_sec": 375819.9276044468,
+     "flags": [
+      "on battery"
+     ]
+    },
+    {
+     "round": 4,
+     "read_p99_us": 159.359,
+     "ops_per_sec": 383503.2804151538,
+     "flags": [
+      "on battery"
+     ]
+    }
+   ]
+  },
+  "a": {
+   "clean_runs": 0
+  },
+  "b": {
+   "clean_runs": 0
+  },
+  "paired": [],
+  "cpu_clean": {
+   "a": {
+    "clean_runs": 0
+   },
+   "b": {
+    "clean_runs": 0
+   },
+   "paired": []
+  }
+ },
+ "b": {
+  "rounds": {
+   "a": [
+    {
+     "round": 1,
+     "read_p99_us": 10.167,
+     "ops_per_sec": 2292180.855361669,
+     "flags": [
+      "on battery"
+     ]
+    },
+    {
+     "round": 2,
+     "read_p99_us": 10.167,
+     "ops_per_sec": 2292769.4648962663,
+     "flags": [
+      "on battery"
+     ]
+    },
+    {
+     "round": 3,
+     "read_p99_us": 16.167,
+     "ops_per_sec": 1831065.303521312,
+     "flags": [
+      "start load 3.54",
+      "resident: Google Chrome Helper (Aperitif Renderer)",
+      "on battery"
+     ]
+    },
+    {
+     "round": 4,
+     "read_p99_us": 17.135,
+     "ops_per_sec": 1916713.526319232,
+     "flags": [
+      "resident: Google Chrome Helper (Aperitif Renderer)",
+      "on battery"
+     ]
+    }
+   ],
+   "b": [
+    {
+     "round": 1,
+     "read_p99_us": 13.127,
+     "ops_per_sec": 2002367.46713689,
+     "flags": [
+      "on battery"
+     ]
+    },
+    {
+     "round": 2,
+     "read_p99_us": 13.959,
+     "ops_per_sec": 1956984.5021504813,
+     "flags": [
+      "on battery"
+     ]
+    },
+    {
+     "round": 3,
+     "read_p99_us": 15.295,
+     "ops_per_sec": 1909307.875894988,
+     "flags": [
+      "on battery"
+     ]
+    },
+    {
+     "round": 4,
+     "read_p99_us": 21.583,
+     "ops_per_sec": 1756223.1962142405,
+     "flags": [
+      "on battery"
+     ]
+    }
+   ]
+  },
+  "a": {
+   "clean_runs": 0
+  },
+  "b": {
+   "clean_runs": 0
+  },
+  "paired": [],
+  "cpu_clean": {
+   "a": {
+    "clean_runs": 0
+   },
+   "b": {
+    "clean_runs": 0
+   },
+   "paired": []
+  }
+ },
+ "c": {
+  "rounds": {
+   "a": [
+    {
+     "round": 1,
+     "read_p99_us": 10.631,
+     "ops_per_sec": 1743522.7232915517,
+     "flags": [
+      "on battery"
+     ]
+    },
+    {
+     "round": 2,
+     "read_p99_us": 9.919,
+     "ops_per_sec": 1783915.770504538,
+     "flags": [
+      "on battery"
+     ]
+    },
+    {
+     "round": 3,
+     "read_p99_us": 25.919,
+     "ops_per_sec": 1628504.254539019,
+     "flags": [
+      "start load 3.54",
+      "resident: Google Chrome Helper (Aperitif Renderer)",
+      "on battery"
+     ]
+    },
+    {
+     "round": 4,
+     "read_p99_us": 21.631,
+     "ops_per_sec": 1560051.044058935,
+     "flags": [
+      "resident: Google Chrome Helper (Aperitif Renderer)",
+      "on battery"
+     ]
+    }
+   ],
+   "b": [
+    {
+     "round": 1,
+     "read_p99_us": 9.631,
+     "ops_per_sec": 1807298.3235394119,
+     "flags": [
+      "on battery"
+     ]
+    },
+    {
+     "round": 2,
+     "read_p99_us": 10.375,
+     "ops_per_sec": 1725300.6498129237,
+     "flags": [
+      "on battery"
+     ]
+    },
+    {
+     "round": 3,
+     "read_p99_us": 18.639,
+     "ops_per_sec": 1572772.0643320018,
+     "flags": [
+      "on battery"
+     ]
+    },
+    {
+     "round": 4,
+     "read_p99_us": 98.367,
+     "ops_per_sec": 1203792.9102200042,
+     "flags": [
+      "on battery"
+     ]
+    }
+   ]
+  },
+  "a": {
+   "clean_runs": 0
+  },
+  "b": {
+   "clean_runs": 0
+  },
+  "paired": [],
+  "cpu_clean": {
+   "a": {
+    "clean_runs": 0
+   },
+   "b": {
+    "clean_runs": 0
+   },
+   "paired": []
+  }
+ },
+ "d": {
+  "rounds": {
+   "a": [
+    {
+     "round": 1,
+     "read_p99_us": 11.007,
+     "ops_per_sec": 2334057.5089083156,
+     "flags": [
+      "on battery"
+     ]
+    },
+    {
+     "round": 2,
+     "read_p99_us": 11.423,
+     "ops_per_sec": 2350831.1920826603,
+     "flags": [
+      "on battery"
+     ]
+    },
+    {
+     "round": 3,
+     "read_p99_us": 12.959,
+     "ops_per_sec": 2177640.8711415376,
+     "flags": [
+      "start load 3.54",
+      "resident: Google Chrome Helper (Aperitif Renderer)",
+      "on battery"
+     ]
+    },
+    {
+     "round": 4,
+     "read_p99_us": 15.711,
+     "ops_per_sec": 1975423.5891912896,
+     "flags": [
+      "resident: Google Chrome Helper (Aperitif Renderer)",
+      "on battery"
+     ]
+    }
+   ],
+   "b": [
+    {
+     "round": 1,
+     "read_p99_us": 12.335,
+     "ops_per_sec": 2166850.9558958984,
+     "flags": [
+      "on battery"
+     ]
+    },
+    {
+     "round": 2,
+     "read_p99_us": 24.879,
+     "ops_per_sec": 1873143.5379759446,
+     "flags": [
+      "on battery"
+     ]
+    },
+    {
+     "round": 3,
+     "read_p99_us": 19.055,
+     "ops_per_sec": 1884812.659837297,
+     "flags": [
+      "on battery"
+     ]
+    },
+    {
+     "round": 4,
+     "read_p99_us": 21.679,
+     "ops_per_sec": 1846566.6259528887,
+     "flags": [
+      "on battery"
+     ]
+    }
+   ]
+  },
+  "a": {
+   "clean_runs": 0
+  },
+  "b": {
+   "clean_runs": 0
+  },
+  "paired": [],
+  "cpu_clean": {
+   "a": {
+    "clean_runs": 0
+   },
+   "b": {
+    "clean_runs": 0
+   },
+   "paired": []
+  }
+ },
+ "f": {
+  "rounds": {
+   "a": [
+    {
+     "round": 1,
+     "read_p99_us": 17.919,
+     "ops_per_sec": 220044.06107267903,
+     "flags": [
+      "on battery"
+     ]
+    },
+    {
+     "round": 2,
+     "read_p99_us": 16.671,
+     "ops_per_sec": 388745.6577110033,
+     "flags": [
+      "on battery"
+     ]
+    },
+    {
+     "round": 3,
+     "read_p99_us": 36.191,
+     "ops_per_sec": 217553.31455128707,
+     "flags": [
+      "start load 3.54",
+      "resident: Google Chrome Helper (Aperitif Renderer)",
+      "on battery"
+     ]
+    },
+    {
+     "round": 4,
+     "read_p99_us": 108.927,
+     "ops_per_sec": 206021.35524658876,
+     "flags": [
+      "resident: Google Chrome Helper (Aperitif Renderer)",
+      "on battery"
+     ]
+    }
+   ],
+   "b": [
+    {
+     "round": 1,
+     "read_p99_us": 18.511,
+     "ops_per_sec": 396505.2947966967,
+     "flags": [
+      "on battery"
+     ]
+    },
+    {
+     "round": 2,
+     "read_p99_us": 85.055,
+     "ops_per_sec": 317584.1122513748,
+     "flags": [
+      "on battery"
+     ]
+    },
+    {
+     "round": 3,
+     "read_p99_us": 123.007,
+     "ops_per_sec": 200529.97565942092,
+     "flags": [
+      "on battery"
+     ]
+    },
+    {
+     "round": 4,
+     "read_p99_us": 78.335,
+     "ops_per_sec": 222115.38886633143,
+     "flags": [
+      "on battery"
+     ]
+    }
+   ]
+  },
+  "a": {
+   "clean_runs": 0
+  },
+  "b": {
+   "clean_runs": 0
+  },
+  "paired": [],
+  "cpu_clean": {
+   "a": {
+    "clean_runs": 0
+   },
+   "b": {
+    "clean_runs": 0
+   },
+   "paired": []
+  }
+ }
+}

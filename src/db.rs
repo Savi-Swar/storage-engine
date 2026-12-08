@@ -240,6 +240,11 @@ pub(crate) struct DbInner {
     /// Live snapshot sequence numbers with reference counts; compaction
     /// keeps every version the oldest of them can still see.
     snapshots: Mutex<BTreeMap<u64, usize>>,
+    /// The highest snapshot floor (`smallest_snapshot`) under which an
+    /// installed flush or compaction dropped shadowed versions; raised
+    /// before the new files become visible. A read that holds no snapshot
+    /// checks it after pinning what it reads (`Db::get`).
+    pub(crate) drop_floor: AtomicU64,
     /// Serialises transaction validation + write.
     pub(crate) txn_lock: Mutex<()>,
     /// Key range this instance serves (see `Db::split`); cached from the
@@ -278,6 +283,10 @@ pub(crate) struct RaceHooks {
     /// `rotate()`, after notifying the flush thread.
     #[cfg(test)]
     rotated: Option<RaceHook>,
+    /// A read without a snapshot, between loading its sequence and
+    /// pinning the memtables and files it will read.
+    #[cfg(test)]
+    read_seq_loaded: Option<RaceHook>,
 }
 
 #[cfg(test)]
@@ -338,7 +347,9 @@ impl Db {
         }
         if !recovered.is_empty() {
             let number = versions.new_file_number();
-            let meta = write_memtable(&dir, &opts, number, &recovered)?;
+            // Nothing reads yet, so only the newest version of a key is
+            // needed.
+            let meta = write_memtable(&dir, &opts, number, &recovered, u64::MAX)?;
             edit.added.push((0, meta));
         }
         let new_log = versions.new_file_number();
@@ -383,6 +394,7 @@ impl Db {
             stats: Stats::default(),
             visible_seq: AtomicU64::new(last_seq),
             snapshots: Mutex::new(BTreeMap::new()),
+            drop_floor: AtomicU64::new(0),
             txn_lock: Mutex::new(()),
             bounds: RwLock::new(versions_bounds),
             compacting: Mutex::new(Vec::new()),
@@ -427,14 +439,14 @@ impl Db {
     }
 
     pub fn get(&self, key: &[u8]) -> Result<Option<Vec<u8>>> {
-        let seq = self.inner.visible_seq.load(AO::Acquire);
-        Ok(self.inner.lookup(key, seq)?.and_then(|(_, v)| v))
+        self.inner
+            .read_latest(|seq| Ok(self.inner.lookup(key, seq)?.and_then(|(_, v)| v)))
     }
 
     /// Ordered scan over `[start, end)` of live user keys. `None` = unbounded.
     pub fn scan(&self, start: Option<&[u8]>, end: Option<&[u8]>) -> Result<DbIterator> {
-        let seq = self.inner.visible_seq.load(AO::Acquire);
-        self.inner.scan_at(start, end, seq)
+        self.inner
+            .read_latest(|seq| self.inner.scan_at(start, end, seq))
     }
 
     /// Scan `[start, end)` inside `Options::bounds_exempt_prefix` without
@@ -448,9 +460,10 @@ impl Db {
                 "scan_exempt range is outside the exempt prefix".into(),
             ));
         }
-        let seq = self.inner.visible_seq.load(AO::Acquire);
-        self.inner
-            .scan_range(Some(start.to_vec()), Some(end.to_vec()), seq)
+        self.inner.read_latest(|seq| {
+            self.inner
+                .scan_range(Some(start.to_vec()), Some(end.to_vec()), seq)
+        })
     }
 
     /// A consistent point-in-time view. Writes after this call are invisible
@@ -817,11 +830,18 @@ fn list_files(dir: &Path, ext: &str) -> Result<Vec<u64>> {
 }
 
 /// Write a memtable to a new L0 table file and return its metadata.
+///
+/// A version is left out when a newer version of its key, at or below
+/// `floor`, has been written: every reader at `floor` or above sees the
+/// newer one. `floor` is `smallest_snapshot()`, as in a compaction, so a
+/// key overwritten many times inside one memtable reaches the disk once.
+/// Tombstones are kept: an older version may sit in a file below.
 pub(crate) fn write_memtable(
     dir: &Path,
     opts: &Options,
     number: u64,
     mem: &Arc<MemTable>,
+    floor: u64,
 ) -> Result<FileMeta> {
     let mut b = TableBuilder::create(
         &table_path(dir, number),
@@ -831,8 +851,25 @@ pub(crate) fn write_memtable(
     )?;
     let mut it = mem.iter();
     it.seek_to_first();
+    // The key of the last entry seen, and the sequence of the last version
+    // of it written (versions of a key come newest first).
+    let mut last_ukey: Vec<u8> = Vec::new();
+    let mut written: Option<u64> = None;
     while it.valid() {
-        b.add(it.key(), it.value())?;
+        let ikey = it.key();
+        let uk = user_key(ikey);
+        let Some((seq, _)) = decode_trailer(ikey) else {
+            return corrupt("bad key trailer during flush");
+        };
+        if written.is_none() || uk != last_ukey.as_slice() {
+            last_ukey.clear();
+            last_ukey.extend_from_slice(uk);
+            written = None;
+        }
+        if written.is_none_or(|s| s > floor) {
+            written = Some(seq);
+            b.add(ikey, it.value())?;
+        }
         it.next();
     }
     let props = b.finish()?;
@@ -908,6 +945,14 @@ impl DbInner {
         drop(w);
         for p in &batch {
             if !Arc::ptr_eq(p, &me) {
+                if crate::broken("group-commit-lost-wakeup") {
+                    // Negative control: the wake-up goes out before the
+                    // result is there. A follower it wakes finds nothing
+                    // and parks again, for good.
+                    p.cv.notify_one();
+                    *rt::lock(&p.done) = Some(clone_result(&result));
+                    continue;
+                }
                 *rt::lock(&p.done) = Some(clone_result(&result));
                 p.cv.notify_one();
             }
@@ -1064,6 +1109,37 @@ impl DbInner {
             }
         }
         Ok(None)
+    }
+
+    /// Run a read that holds no snapshot at the newest visible sequence.
+    ///
+    /// Such a read loads its sequence and then pins the memtables and
+    /// files, in two steps. A flush or compaction that starts after the
+    /// first step has a floor above the read's sequence, and may drop the
+    /// very version the read should return; if it also installs its files
+    /// before the second step, the read would pin files without that
+    /// version and answer with an older one, or with nothing. The floor of
+    /// every such install is published in `drop_floor` before its files
+    /// are visible, so a read that finds it above its own sequence may have
+    /// pinned them: it runs again, at a sequence that is now at or above
+    /// that floor. A read whose sequence is at or above the floor loses
+    /// nothing, because every dropped version had a newer one at or below
+    /// the floor.
+    fn read_latest<T>(&self, mut read: impl FnMut(u64) -> Result<T>) -> Result<T> {
+        loop {
+            let seq = self.visible_seq.load(AO::Acquire);
+            #[cfg(test)]
+            race_hook(&self.race.read_seq_loaded);
+            let out = read(seq)?;
+            if self.drop_floor.load(AO::Acquire) <= seq {
+                return Ok(out);
+            }
+        }
+    }
+
+    /// Publish `floor` before installing files written under it.
+    pub(crate) fn raise_drop_floor(&self, floor: u64) {
+        self.drop_floor.fetch_max(floor, AO::AcqRel);
     }
 
     /// Smallest live snapshot sequence, or the current visible sequence when
@@ -1256,7 +1332,8 @@ impl DbInner {
             return Err(Error::Io(std::io::Error::other("injected flush failure")));
         }
         let number = self.versions.new_file_number();
-        let meta = write_memtable(&self.dir, &self.opts, number, imm)?;
+        let floor = self.smallest_snapshot();
+        let meta = write_memtable(&self.dir, &self.opts, number, imm, floor)?;
         self.stats.flush_bytes.fetch_add(meta.size, AO::Relaxed);
         self.stats.flushes.fetch_add(1, AO::Relaxed);
         let mut edit = VersionEdit::default();
@@ -1274,6 +1351,7 @@ impl DbInner {
                     .unwrap(),
             )
         };
+        self.raise_drop_floor(floor);
         self.versions.log_and_apply(edit)?;
         self.mem.write().imm.retain(|x| !Arc::ptr_eq(x, imm));
         let _ = fs::remove_file(wal_path(&self.dir, imm.log_number));
@@ -1578,5 +1656,182 @@ mod race_tests {
             std::mem::forget(dir);
             panic!("flush() never returned: the flush thread missed the rotation");
         }
+    }
+    /// A hook that holds the first read to reach it, after that read has
+    /// loaded its sequence: it signals `loaded` and waits for `go`.
+    fn hold_first_read(loaded: &Signal, go: &Signal) -> (Arc<AtomicBool>, RaceHooks) {
+        let armed = Arc::new(AtomicBool::new(false));
+        let race = RaceHooks {
+            read_seq_loaded: hook({
+                let (armed, loaded, go) = (armed.clone(), loaded.clone(), go.clone());
+                move || {
+                    if armed.swap(false, Ordering::SeqCst) {
+                        loaded.send();
+                        go.wait(Duration::from_secs(5));
+                    }
+                }
+            }),
+            ..Default::default()
+        };
+        (armed, race)
+    }
+
+    fn entries(db: &Db, level: usize) -> Vec<u64> {
+        let v = db.inner.versions.current();
+        v.levels[level].iter().map(|f| f.meta.num_entries).collect()
+    }
+
+    /// A read loads its sequence, then pins the memtables and files. Here
+    /// a key is overwritten and flushed between the two steps: the flush
+    /// keeps only the new version, which is above the read's sequence, so
+    /// the files the read pins hold nothing it may see. It must notice and
+    /// read again, not answer that the key is absent.
+    #[test]
+    fn a_read_that_pins_after_a_flush_dropped_its_version_reads_again() {
+        for scan in [false, true] {
+            let (loaded, go) = (Signal::new(), Signal::new());
+            let (armed, race) = hold_first_read(&loaded, &go);
+            let dir = tempfile::tempdir().unwrap();
+            let db = Arc::new(Db::open_with(dir.path(), Options::small_for_tests(), race).unwrap());
+            db.put(b"k", b"old").unwrap();
+            armed.store(true, Ordering::SeqCst);
+            let reader = std::thread::spawn({
+                let db = db.clone();
+                move || -> Result<Option<Vec<u8>>> {
+                    if scan {
+                        let mut it = db.scan(None, None)?;
+                        Ok(it.next().transpose()?.map(|(_, v)| v))
+                    } else {
+                        db.get(b"k")
+                    }
+                }
+            });
+            assert!(loaded.wait(Duration::from_secs(5)), "the read never ran");
+            db.put(b"k", b"new").unwrap();
+            db.flush().unwrap();
+            assert_eq!(entries(&db, 0), [1], "the flush kept one version");
+            go.send();
+            let got = reader.join().unwrap().unwrap();
+            assert_eq!(got.as_deref(), Some(&b"new"[..]), "scan: {scan}");
+        }
+    }
+
+    /// The same for a compaction. A snapshot keeps the flush from dropping
+    /// anything; once it is released, a compaction merges the two files
+    /// and drops the old version under a floor above the read's sequence.
+    #[test]
+    fn a_read_that_pins_after_a_compaction_dropped_its_version_reads_again() {
+        let (loaded, go) = (Signal::new(), Signal::new());
+        let (armed, race) = hold_first_read(&loaded, &go);
+        let dir = tempfile::tempdir().unwrap();
+        let opts = Options {
+            l0_compaction_trigger: 2,
+            disable_auto_compaction: true,
+            ..Options::small_for_tests()
+        };
+        let db = Arc::new(Db::open_with(dir.path(), opts, race).unwrap());
+        db.put(b"k", b"old").unwrap();
+        db.flush().unwrap();
+        let snap = db.snapshot();
+        armed.store(true, Ordering::SeqCst);
+        let reader = std::thread::spawn({
+            let db = db.clone();
+            move || db.get(b"k")
+        });
+        assert!(loaded.wait(Duration::from_secs(5)), "the read never ran");
+        db.put(b"k", b"new").unwrap();
+        db.flush().unwrap();
+        assert_eq!(entries(&db, 0), [1, 1]);
+        assert_eq!(
+            db.inner.drop_floor.load(AO::Acquire),
+            snap.sequence(),
+            "the flushes ran under the snapshot's floor"
+        );
+        drop(snap);
+        db.compact_all().unwrap();
+        assert!(entries(&db, 0).is_empty());
+        assert_eq!(entries(&db, 1), [1], "the compaction kept one version");
+        go.send();
+        let got = reader.join().unwrap().unwrap();
+        assert_eq!(got.as_deref(), Some(&b"new"[..]));
+    }
+
+    #[test]
+    fn the_drop_floor_never_goes_down() {
+        // A compaction computes its floor when it starts and publishes it
+        // when it installs; a flush that started later can publish a higher
+        // one first. The lower one arriving second must not lower the
+        // floor, or a read pinned between the two would not read again.
+        let dir = tempfile::tempdir().unwrap();
+        let db = Db::open(dir.path(), Options::small_for_tests()).unwrap();
+        db.inner.raise_drop_floor(100);
+        db.inner.raise_drop_floor(90);
+        assert_eq!(db.inner.drop_floor.load(AO::Acquire), 100);
+        db.inner.raise_drop_floor(120);
+        assert_eq!(db.inner.drop_floor.load(AO::Acquire), 120);
+    }
+
+    /// What a flush writes: one version of a key overwritten in the
+    /// memtable, unless a snapshot can still see an older one.
+    #[test]
+    fn a_flush_writes_only_the_versions_a_reader_can_see() {
+        let dir = tempfile::tempdir().unwrap();
+        let opts = Options {
+            disable_auto_compaction: true,
+            ..Options::small_for_tests()
+        };
+        let db = Db::open(dir.path(), opts).unwrap();
+        // No snapshot: three writes of one key and a delete of another
+        // reach the disk as one put and one tombstone.
+        for v in [&b"1"[..], b"2", b"3"] {
+            db.put(b"a", v).unwrap();
+        }
+        db.put(b"b", b"x").unwrap();
+        db.delete(b"b").unwrap();
+        db.flush().unwrap();
+        assert_eq!(entries(&db, 0), [2]);
+        assert_eq!(db.get(b"a").unwrap().as_deref(), Some(&b"3"[..]));
+        assert_eq!(db.get(b"b").unwrap(), None);
+
+        // The tombstone is kept even when it is all that is left of a key
+        // in its memtable: it hides the put in the file below.
+        db.put(b"c", b"below").unwrap();
+        db.flush().unwrap();
+        db.put(b"c", b"above").unwrap();
+        db.delete(b"c").unwrap();
+        db.flush().unwrap();
+        assert_eq!(entries(&db, 0)[0], 1, "newest file: the tombstone alone");
+        assert_eq!(db.get(b"c").unwrap(), None);
+
+        // A snapshot between the writes: the version it sees is kept, the
+        // one before it is dropped, and so is nothing after it.
+        db.put(b"d", b"1").unwrap();
+        db.put(b"d", b"2").unwrap();
+        let snap = db.snapshot();
+        db.put(b"d", b"3").unwrap();
+        db.put(b"d", b"4").unwrap();
+        db.flush().unwrap();
+        assert_eq!(entries(&db, 0)[0], 3, "4, 3 and 2: not 1");
+        assert_eq!(db.get_at(&snap, b"d").unwrap().as_deref(), Some(&b"2"[..]));
+        assert_eq!(db.get(b"d").unwrap().as_deref(), Some(&b"4"[..]));
+    }
+
+    /// Recovery flushes what the write-ahead log held: the newest version
+    /// of each key is enough, since no reader predates the restart.
+    #[test]
+    fn recovery_writes_the_newest_version_of_each_key() {
+        let dir = tempfile::tempdir().unwrap();
+        {
+            let db = Db::open(dir.path(), Options::small_for_tests()).unwrap();
+            for v in [&b"1"[..], b"2", b"3"] {
+                db.put(b"a", v).unwrap();
+            }
+            db.put(b"b", b"x").unwrap();
+            // Dropped without a flush: the writes are only in the log.
+        }
+        let db = Db::open(dir.path(), Options::small_for_tests()).unwrap();
+        assert_eq!(entries(&db, 0), [2]);
+        assert_eq!(db.get(b"a").unwrap().as_deref(), Some(&b"3"[..]));
+        assert_eq!(db.get(b"b").unwrap().as_deref(), Some(&b"x"[..]));
     }
 }
