@@ -27,8 +27,9 @@ struct Args {
     heal_secs: u64,
     #[arg(long)]
     no_nemesis: bool,
-    /// `cluster` (three nodes under a nemesis) or `engine` (one engine's
-    /// writers and flushes, for lost wakeups).
+    /// `cluster` (three nodes under a nemesis), `engine` (one engine's
+    /// writers and flushes, for lost wakeups) or `group-commit` (writers in
+    /// lockstep through group commit).
     #[arg(long, default_value = "cluster")]
     scenario: String,
 }
@@ -56,8 +57,12 @@ fn main() {
                 let out = engine::run(seed, &EngineConfig::default(), dir.path());
                 (serde_json::to_value(&out).unwrap(), out.ok)
             }
+            "group-commit" => {
+                let out = engine::run(seed, &EngineConfig::group_commit(), dir.path());
+                (serde_json::to_value(&out).unwrap(), out.ok)
+            }
             other => {
-                eprintln!("unknown --scenario {other}: give cluster or engine");
+                eprintln!("unknown --scenario {other}: give cluster, engine or group-commit");
                 std::process::exit(2);
             }
         };

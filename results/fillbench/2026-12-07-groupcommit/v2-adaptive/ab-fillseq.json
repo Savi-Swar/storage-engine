@@ -1,0 +1,106 @@
+{
+ "engine": "lsm",
+ "workload": "fillseq",
+ "value_size": 100,
+ "pairs": [
+  {
+   "round": 1,
+   "a": 471635.9340719413,
+   "b": 351420.22585712024,
+   "a_over_b_pct": 34.20853421900028,
+   "clean": false,
+   "flags": {
+    "a": [
+     "on battery"
+    ],
+    "b": [
+     "on battery"
+    ]
+   }
+  },
+  {
+   "round": 2,
+   "a": 496128.91153169563,
+   "b": 362058.2600350338,
+   "a_over_b_pct": 37.030131969282735,
+   "clean": false,
+   "flags": {
+    "a": [
+     "on battery"
+    ],
+    "b": [
+     "on battery"
+    ]
+   }
+  },
+  {
+   "round": 3,
+   "a": 413215.9227491874,
+   "b": 324662.1457112241,
+   "a_over_b_pct": 27.275670480145475,
+   "clean": false,
+   "flags": {
+    "a": [
+     "busy: duetexpertd",
+     "on battery"
+    ],
+    "b": [
+     "start load 3.81",
+     "busy: Claude Helper (Renderer)",
+     "on battery"
+    ]
+   }
+  }
+ ],
+ "clean": null,
+ "all": {
+  "pairs": 3,
+  "a_median": 471635.9340719413,
+  "b_median": 351420.22585712024,
+  "median_ratio_pct": 34.20853421900028,
+  "a_faster": 3,
+  "a_range": [
+   413215.9227491874,
+   496128.91153169563
+  ],
+  "b_range": [
+   324662.1457112241,
+   362058.2600350338
+  ],
+  "ranges_overlap": false,
+  "paired_pct": [
+   34.20853421900028,
+   37.030131969282735,
+   27.275670480145475
+  ],
+  "paired_mean_pct": 32.8381122228095,
+  "paired_sd_pct": 5.019553971370177
+ },
+ "control": {
+  "runs": [
+   {
+    "round": 1,
+    "writes_per_sec": 511182.4774615039,
+    "flags": [
+     "on battery"
+    ]
+   },
+   {
+    "round": 2,
+    "writes_per_sec": 515903.4077274108,
+    "flags": [
+     "busy: Claude Helper (Renderer)",
+     "on battery"
+    ]
+   },
+   {
+    "round": 3,
+    "writes_per_sec": 493091.314268435,
+    "flags": [
+     "on battery"
+    ]
+   }
+  ],
+  "unflagged_spread_pct": null
+ }
+}
