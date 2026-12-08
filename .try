@@ -1,4 +1,4 @@
 # Row holds after the verifier findings.
---lib replicated::rowhold
+--lib replicated::
 --test txn
 --bin tpcc
