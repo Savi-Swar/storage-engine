@@ -799,11 +799,22 @@ impl Server {
                 while let Some(ev) = next {
                     match ev {
                         Event::Raft(m, from_addr) => {
+                            {
+                                use super::transport as t;
+                                t::INBOX_BYTES.fetch_sub(t::raft_msg_bytes(&m), Ordering::Relaxed);
+                                t::INBOX_MSGS.fetch_sub(1, Ordering::Relaxed);
+                                if m.snapshot.is_some() {
+                                    t::INBOX_SNAPS.fetch_sub(1, Ordering::Relaxed);
+                                }
+                            }
                             self.read_stats.msgs_in += 1;
                             self.learn_peer(&m, &from_addr);
                             self.node.step(m);
                         }
-                        Event::Client(req, replier, at) => self.handle_client(req, replier, at),
+                        Event::Client(req, replier, at) => {
+                            super::transport::CLIENT_QUEUED.fetch_sub(1, Ordering::Relaxed);
+                            self.handle_client(req, replier, at)
+                        }
                         Event::Shutdown => {
                             shutdown = true;
                             break;

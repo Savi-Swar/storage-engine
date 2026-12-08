@@ -119,6 +119,22 @@ impl Replier {
     }
 }
 
+/// Probe only: what waits in the server loop's queue, and what came in.
+pub static INBOX_BYTES: AtomicU64 = AtomicU64::new(0);
+pub static INBOX_MSGS: AtomicU64 = AtomicU64::new(0);
+pub static INBOX_SNAPS: AtomicU64 = AtomicU64::new(0);
+pub static SNAPS_IN: AtomicU64 = AtomicU64::new(0);
+pub static SNAP_BYTES_IN: AtomicU64 = AtomicU64::new(0);
+pub static APPEND_BYTES_IN: AtomicU64 = AtomicU64::new(0);
+pub static CLIENT_QUEUED: AtomicU64 = AtomicU64::new(0);
+
+/// Probe only: the bytes a queued Raft message holds.
+pub fn raft_msg_bytes(m: &Message) -> u64 {
+    let e: usize = m.entries.iter().map(|e| e.data.len() + 32).sum();
+    let s = m.snapshot.as_ref().map_or(0, |s| s.data.len());
+    (e + s + m.context.len() + 96) as u64
+}
+
 /// Where one replica's inbound traffic goes: its server loop's events,
 /// filtered by shard, cluster and fault injection the same way for a TCP
 /// connection and for a simulated network.
@@ -146,6 +162,16 @@ impl Inbox {
         if let Some(m) = decode_message(&payload[p..]) {
             if self.chaos.blocks(m.from) {
                 return true;
+            }
+            let b = raft_msg_bytes(&m);
+            INBOX_BYTES.fetch_add(b, Ordering::Relaxed);
+            INBOX_MSGS.fetch_add(1, Ordering::Relaxed);
+            if let Some(s) = &m.snapshot {
+                INBOX_SNAPS.fetch_add(1, Ordering::Relaxed);
+                SNAPS_IN.fetch_add(1, Ordering::Relaxed);
+                SNAP_BYTES_IN.fetch_add(s.data.len() as u64, Ordering::Relaxed);
+            } else {
+                APPEND_BYTES_IN.fetch_add(b, Ordering::Relaxed);
             }
             return self.events.send(Event::Raft(m, from_addr)).is_ok();
         }
@@ -179,10 +205,12 @@ impl Inbox {
                 replier.reply(&Response { id, body });
                 true
             }
-            r => self
-                .events
-                .send(Event::Client(r, replier, super::rt::now()))
-                .is_ok(),
+            r => {
+                CLIENT_QUEUED.fetch_add(1, Ordering::Relaxed);
+                self.events
+                    .send(Event::Client(r, replier, super::rt::now()))
+                    .is_ok()
+            }
         }
     }
 }

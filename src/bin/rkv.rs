@@ -323,13 +323,20 @@ fn main() {
                         continue;
                     };
                     eprintln!(
-                        "node {id} shard {shard}: term {} leader {:?} applied {} leader={} snapshots taken {} installed {}",
+                        "node {id} shard {shard}: term {} leader {:?} applied {} leader={} snapshots taken {} installed {} inbox_kb {} inbox_msgs {} inbox_snaps {} client_queued {} snaps_in {} snap_mb_in {} append_mb_in {}",
                         s.term.load(std::sync::atomic::Ordering::Relaxed),
                         s.leader(),
                         s.applied.load(std::sync::atomic::Ordering::Relaxed),
                         s.is_leader(),
                         s.snapshots_taken.load(std::sync::atomic::Ordering::Relaxed),
-                        s.snapshots_installed.load(std::sync::atomic::Ordering::Relaxed)
+                        s.snapshots_installed.load(std::sync::atomic::Ordering::Relaxed),
+                        lsm::replicated::transport::INBOX_BYTES.load(std::sync::atomic::Ordering::Relaxed) / 1024,
+                        lsm::replicated::transport::INBOX_MSGS.load(std::sync::atomic::Ordering::Relaxed),
+                        lsm::replicated::transport::INBOX_SNAPS.load(std::sync::atomic::Ordering::Relaxed),
+                        lsm::replicated::transport::CLIENT_QUEUED.load(std::sync::atomic::Ordering::Relaxed),
+                        lsm::replicated::transport::SNAPS_IN.load(std::sync::atomic::Ordering::Relaxed),
+                        lsm::replicated::transport::SNAP_BYTES_IN.load(std::sync::atomic::Ordering::Relaxed) >> 20,
+                        lsm::replicated::transport::APPEND_BYTES_IN.load(std::sync::atomic::Ordering::Relaxed) >> 20
                     );
                 }
             }
