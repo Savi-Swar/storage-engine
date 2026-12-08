@@ -1,0 +1,65 @@
+guarded: waiting (lock: none; load 3.52; slots: 1 )
+guarded: waiting (lock: none; load 3.69; slots: 1 )
+guarded: waiting (lock: none; load 2.91; slots: 1 )
+guarded: waiting (lock: none; load 3.23; slots: 1 )
+guarded: waiting (lock: none; load 3.83; slots: 1 )
+guarded: waiting (lock: none; load 3.48; slots: 1 )
+guarded: waiting (lock: none; load 3.73; slots: 1 )
+guarded: waiting (lock: none; load 3.27; slots: 1 )
+guarded: waiting (lock: none; load 3.25; slots: 1 )
+guarded: waiting (lock: none; load 2.73; slots: 1 )
+guarded: waiting (lock: none; load 2.39; slots: 1 )
+== start 15:32:58Z
+== 15:32:59Z p1-b-lsm (b 5ab14eb lsm profiled=1)
+   rc=0 [lsm fillseq] 259985 writes/s, write amp 3.34 (OS: process 3.33, device 3.41), space amp 1.11
+== 15:33:41Z p1-a-lsm (a 5df677f lsm profiled=1)
+   rc=0 [lsm fillseq] 265410 writes/s, write amp 2.46 (OS: process 2.46, device 2.53), space amp 1.11
+== 15:34:23Z p1-a-rocksdb (a 5df677f rocksdb profiled=1)
+   rc=0 [rocksdb fillseq] 359362 writes/s, write amp 2.24 (OS: process 2.26, device 2.27), space amp 0.97
+== 15:35:32Z p1-b-rocksdb (b 5ab14eb rocksdb profiled=1)
+   rc=0 [rocksdb fillseq] 358120 writes/s, write amp 2.13 (OS: process 2.14, device 2.16), space amp 0.97
+== 15:36:16Z p2-b-rocksdb (b 5ab14eb rocksdb profiled=1)
+   rc=0 [rocksdb fillseq] 355200 writes/s, write amp 2.13 (OS: process 2.14, device 2.16), space amp 0.97
+== 15:37:11Z p2-a-rocksdb (a 5df677f rocksdb profiled=1)
+   rc=0 [rocksdb fillseq] 334977 writes/s, write amp 2.13 (OS: process 2.14, device 2.43), space amp 0.97
+== 15:39:07Z p2-a-lsm (a 5df677f lsm profiled=1)
+   rc=0 [lsm fillseq] 274260 writes/s, write amp 2.46 (OS: process 2.46, device 2.51), space amp 1.11
+== 15:40:33Z p2-b-lsm (b 5ab14eb lsm profiled=1)
+   rc=0 [lsm fillseq] 269894 writes/s, write amp 3.34 (OS: process 3.34, device 3.39), space amp 1.11
+== 15:41:19Z ab1-b-lsm (b 5ab14eb lsm profiled=0)
+   rc=0 [lsm fillseq] 362571 writes/s, write amp 3.34 (OS: process 3.34, device 3.37), space amp 1.11
+== 15:42:08Z ab1-a-lsm (a 5df677f lsm profiled=0)
+   rc=0 [lsm fillseq] 366685 writes/s, write amp 2.50 (OS: process 2.49, device 2.54), space amp 1.11
+== 15:42:37Z ab1-a-rocksdb (a 5df677f rocksdb profiled=0)
+   rc=0 [rocksdb fillseq] 528764 writes/s, write amp 2.02 (OS: process 2.03, device 2.05), space amp 0.97
+== 15:43:29Z ab2-a-rocksdb (a 5df677f rocksdb profiled=0)
+   rc=0 [rocksdb fillseq] 520779 writes/s, write amp 2.13 (OS: process 2.15, device 2.20), space amp 0.97
+== 15:44:21Z ab2-a-lsm (a 5df677f lsm profiled=0)
+   rc=0 [lsm fillseq] 360651 writes/s, write amp 2.64 (OS: process 2.65, device 2.68), space amp 1.11
+== 15:45:15Z ab2-b-lsm (b 5ab14eb lsm profiled=0)
+   rc=0 [lsm fillseq] 359121 writes/s, write amp 3.34 (OS: process 3.33, device 3.37), space amp 1.11
+== 15:46:04Z ab3-b-lsm (b 5ab14eb lsm profiled=0)
+   rc=0 [lsm fillseq] 358760 writes/s, write amp 3.34 (OS: process 3.34, device 3.38), space amp 1.11
+== 15:46:48Z ab3-a-lsm (a 5df677f lsm profiled=0)
+   rc=0 [lsm fillseq] 367246 writes/s, write amp 2.75 (OS: process 2.76, device 2.79), space amp 1.11
+== 15:47:17Z ab3-a-rocksdb (a 5df677f rocksdb profiled=0)
+   rc=0 [rocksdb fillseq] 526225 writes/s, write amp 2.13 (OS: process 2.14, device 2.15), space amp 0.97
+== 15:48:04Z ab4-a-rocksdb (a 5df677f rocksdb profiled=0)
+   rc=0 [rocksdb fillseq] 526088 writes/s, write amp 2.24 (OS: process 2.24, device 2.27), space amp 0.97
+== 15:48:51Z ab4-a-lsm (a 5df677f lsm profiled=0)
+   rc=0 [lsm fillseq] 364065 writes/s, write amp 2.46 (OS: process 2.47, device 2.50), space amp 1.11
+== 15:49:19Z ab4-b-lsm (b 5ab14eb lsm profiled=0)
+   rc=0 [lsm fillseq] 353112 writes/s, write amp 3.34 (OS: process 3.34, device 3.38), space amp 1.11
+== 15:49:54Z ab5-b-lsm (b 5ab14eb lsm profiled=0)
+   rc=0 [lsm fillseq] 363166 writes/s, write amp 3.34 (OS: process 3.34, device 3.40), space amp 1.11
+== 15:50:37Z ab5-a-lsm (a 5df677f lsm profiled=0)
+   rc=0 [lsm fillseq] 368950 writes/s, write amp 2.46 (OS: process 2.46, device 2.50), space amp 1.11
+== 15:53:06Z ab5-a-rocksdb (a 5df677f rocksdb profiled=0)
+   rc=0 [rocksdb fillseq] 314645 writes/s, write amp 2.35 (OS: process 2.35, device 2.42), space amp 0.97
+== 16:04:46Z ab6-a-rocksdb (a 5df677f rocksdb profiled=0)
+   rc=0 [rocksdb fillseq] 450612 writes/s, write amp 2.24 (OS: process 2.25, device 2.27), space amp 0.97
+== 16:06:36Z ab6-a-lsm (a 5df677f lsm profiled=0)
+   rc=0 [lsm fillseq] 322596 writes/s, write amp 2.32 (OS: process 2.32, device 2.38), space amp 1.11
+== 16:08:33Z ab6-b-lsm (b 5ab14eb lsm profiled=0)
+   rc=0 [lsm fillseq] 336742 writes/s, write amp 3.34 (OS: process 3.34, device 3.57), space amp 1.11
+== done 16:08:58Z

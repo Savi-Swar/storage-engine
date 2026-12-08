@@ -70,7 +70,7 @@ Further limits are listed under [Limits](#limits) and in each section below.
 | Cross-shard transactions (Jun to Aug item) | zero anomalies at SI | two-phase commit over Raft groups (Percolator-style, timestamp oracle in the leftmost shard); concurrent transfers across two shards keep every snapshot total exact; readers finish transactions whose client died; Jepsen transaction mode on real processes: 0 anomalies in the first 8 minutes of fault injection, then the 50-hour campaign found one (run 47379305915, seed 591500001: a stale read; the final total was 814 against 800, 14 too high, consistent with a lost update; 592 audits flagged) | 50 h clean at one commit, one issue open: 50 h of transactional fault campaigns (304 chunks, run 47528535976) at `c468b48` found 0 SI violations and 0 chunks with an unplanned node outage; one possible cause of a crash-test stale read is fixed, not shown to be its cause (below). The first campaign's anomaly is attributed to a snapshot install cut short by a kill (the suspected source; PR 19 repairs an install that a crash interrupted, and PR 20 fixes a separate bug in peer-address learning). Replays of its seed are weak evidence either way: 24 of 24 clean on the code it failed on, 1 failure in 23 after PR 14's fixes, and 24 of 24 clean after PR 19 and PR 20 |
 | SQL subset (Sep to Nov item, pulled forward) | DDL, DML, SELECT with WHERE/GROUP BY/ORDER BY/LIMIT/JOIN, indexes | all of it on the row path, every statement one MVCC transaction; 1,500-step randomized differential test vs an in-memory model | row path done; columnar path and performance not measured |
 | Range sharding (Mar to May item) | split and merge under load | online split through the shard's Raft log, no data copied; stale clients redirected; cross-shard scans; membership change over the wire; node join, replica moves and rebalance; split by size; merge under concurrent writes with 0 acknowledged writes lost | split, merge, rebalance done (3 to 4 nodes, functional); 10-node throughput target not measured |
-| Tick aggregates within 1.5x of DuckDB (Jun to Aug item) | 1.5x on the 1B-row set | 4 of 5 queries faster than DuckDB; q4 8.26x slower | not met (q4); see the Dec 4 slot |
+| Tick aggregates within 1.5x of DuckDB (Jun to Aug item) | 1.5x on the 1B-row set | all 5 queries faster than DuckDB with chunk statistics (q4 2.0 ms against 445 ms); with statistics off q4 is 7.14x slower | met as the query is asked; the scan under q4 is not (Dec 8 slot, not quiet) |
 | Write and space amplification within 20% of RocksDB (Mar to May item) | 20% | laptop study, workload A: 1.19x write, 1.05x space with 4 compaction threads (medians of 3, either picker; one round-robin run 1.28x); 1.23x with the defaults. After the flush change, on a Linux runner with a 10,000,000-operation run phase, A and F: write 0.96x to 1.09x in all 8 configurations; space 1.05x to 1.18x in 7 of 8 and 1.22x with the defaults on F | write: met on A and F in the runner study; space: met in 7 of 8 configurations, not with the defaults on F |
 | Backup and restore of 1TB under 30 minutes (Sep to Nov item) | 30 min | projected from 29.3 GiB: backup 52 and 59 min over 2 runs; a third, started at a one-minute load of 8.73, is excluded | not met; 1 TB not run |
 | TPC-C-style 10k tpmC-equivalent on 5 nodes (Jun to Aug item) | 10k | 377 tpmC-equivalent (median of 3 seeds, 356 to 418; 10 warehouses, 32 terminals, fsync on); 0 consistency violations, 0 unknown outcomes | not met: about 27x short |
@@ -246,12 +246,28 @@ faster here, at 0.09x to 0.75x of DuckDB's time; q1 is answered from
 per-chunk statistics without decoding a row. DuckDB's shell timer reports
 whole milliseconds, so its small times are coarse.
 
-q4 (count and sum of size per symbol over every row) takes 3006 ms against
-DuckDB's 364 ms, 8.26x, and misses the 1.5x target. Every chunk is answered
-from its statistics there too, but the statistics sit in the header of each
-chunk's value and the scan returns whole values, so the query still reads
-all 10.5 GB of chunks. Storing the statistics under their own key is the
-fix; it is not built yet.
+In that slot q4 (count and sum of size per symbol over every row) took
+3006 ms against DuckDB's 364 ms, 8.26x, and missed the 1.5x target. Every
+chunk was answered from its statistics there too, but the statistics sat in
+the header of each chunk's value and the scan returned whole values, so the
+query still read all 10.5 GB of chunks.
+
+The statistics now have their own key (`docs/columnar.md`), and the queries
+were timed again on Dec 8 over the same rows (`results/columnar/2026-12-08/`,
+five runs each, medians). q4 takes 2.0 ms, and 2.9 ms in a second pass,
+against DuckDB's 445 ms: all 61,056 chunks are answered from their
+statistics and no row is decoded. This is a query the store already holds
+the answer to, not a faster scan: the sums were written with the chunks.
+With statistics off, so that every row is decoded, q4
+takes 3178 ms, 7.14x DuckDB's time. So q4 meets the 1.5x target as the
+query is asked, and the scan under it still misses it. The other four
+queries are at 0.01x to 0.67x of DuckDB's time over the two passes.
+
+The Dec 8 steps were not quiet. The first statistics pass started at a
+one-minute load of 5.45, right after the 41 s load step, and the second at
+7.34, right after DuckDB's run. A process of a Google app (the log cuts
+its path at `/Applications/Google`) was using 38% of a core before the
+first pass and 70% before the second.
 
 The engine's chunks take 10.49 bytes per row (no compression), DuckDB's
 file 7.57. DuckDB's load time is not reported: that step grew swap by

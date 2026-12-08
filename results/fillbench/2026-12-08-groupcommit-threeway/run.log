@@ -1,0 +1,160 @@
+== start 06:42:52Z
+== 06:42:52Z ab1-fillseq-a-lsm (a 7ad8033 lsm fillseq profiled=0)
+   rc=0 [lsm fillseq] 490841 writes/s, write amp 2.46 (OS: process 2.46, device 2.51), space amp 1.11
+== 06:43:15Z ab1-fillseq-c-lsm (c d6426ba lsm fillseq profiled=0)
+   rc=0 [lsm fillseq] 500473 writes/s, write amp 2.32 (OS: process 2.32, device 2.35), space amp 1.11
+== 06:44:13Z ab1-fillseq-b-lsm (b 5df677f lsm fillseq profiled=0)
+   rc=0 [lsm fillseq] 365174 writes/s, write amp 2.79 (OS: process 2.79, device 2.82), space amp 1.11
+== 06:44:51Z ab1-fillseq-a-rocksdb (a 7ad8033 rocksdb fillseq profiled=0)
+   rc=0 [rocksdb fillseq] 518963 writes/s, write amp 2.24 (OS: process 2.25, device 2.27), space amp 0.97
+== 06:45:48Z ab1-fillrandom-a-lsm (a 7ad8033 lsm fillrandom profiled=0)
+   rc=0 [lsm fillrandom] 350778 writes/s, write amp 6.03 (OS: process 6.02, device 6.07), space amp 1.11
+== 06:47:23Z ab1-fillrandom-c-lsm (c d6426ba lsm fillrandom profiled=0)
+   rc=0 [lsm fillrandom] 370178 writes/s, write amp 6.03 (OS: process 6.03, device 6.09), space amp 1.11
+== 06:48:26Z ab1-fillrandom-b-lsm (b 5df677f lsm fillrandom profiled=0)
+   rc=0 [lsm fillrandom] 302492 writes/s, write amp 6.03 (OS: process 6.03, device 6.08), space amp 1.11
+== 06:49:14Z ab1-fillrandom-a-rocksdb (a 7ad8033 rocksdb fillrandom profiled=0)
+   rc=0 [rocksdb fillrandom] 463630 writes/s, write amp 3.91 (OS: process 3.92, device 3.93), space amp 1.05
+== 06:50:14Z ab2-fillseq-a-rocksdb (a 7ad8033 rocksdb fillseq profiled=0)
+   rc=0 [rocksdb fillseq] 528058 writes/s, write amp 2.02 (OS: process 2.03, device 2.04), space amp 0.97
+== 06:51:05Z ab2-fillseq-c-lsm (c d6426ba lsm fillseq profiled=0)
+   rc=0 [lsm fillseq] 504662 writes/s, write amp 2.50 (OS: process 2.50, device 2.53), space amp 1.11
+== 06:52:23Z ab2-fillseq-b-lsm (b 5df677f lsm fillseq profiled=0)
+   rc=0 [lsm fillseq] 362604 writes/s, write amp 2.46 (OS: process 2.46, device 2.50), space amp 1.11
+== 06:53:06Z ab2-fillseq-a-lsm (a 7ad8033 lsm fillseq profiled=0)
+   rc=0 [lsm fillseq] 494831 writes/s, write amp 2.83 (OS: process 2.83, device 2.86), space amp 1.11
+== 06:53:59Z ab2-fillrandom-a-rocksdb (a 7ad8033 rocksdb fillrandom profiled=0)
+   rc=0 [rocksdb fillrandom] 467751 writes/s, write amp 3.91 (OS: process 3.91, device 3.93), space amp 1.05
+== 06:54:53Z ab2-fillrandom-c-lsm (c d6426ba lsm fillrandom profiled=0)
+   rc=0 [lsm fillrandom] 375805 writes/s, write amp 6.10 (OS: process 6.10, device 6.14), space amp 1.11
+== 06:56:01Z ab2-fillrandom-b-lsm (b 5df677f lsm fillrandom profiled=0)
+   rc=0 [lsm fillrandom] 301551 writes/s, write amp 6.03 (OS: process 6.03, device 6.08), space amp 1.11
+== 06:56:34Z ab2-fillrandom-a-lsm (a 7ad8033 lsm fillrandom profiled=0)
+   rc=0 [lsm fillrandom] 363748 writes/s, write amp 6.03 (OS: process 6.04, device 6.07), space amp 1.11
+== 06:57:23Z ab3-fillseq-b-lsm (b 5df677f lsm fillseq profiled=0)
+   rc=0 [lsm fillseq] 367339 writes/s, write amp 2.46 (OS: process 2.46, device 2.50), space amp 1.11
+== 06:58:01Z ab3-fillseq-a-lsm (a 7ad8033 lsm fillseq profiled=0)
+   rc=0 [lsm fillseq] 500203 writes/s, write amp 2.64 (OS: process 2.64, device 2.69), space amp 1.11
+== 06:58:54Z ab3-fillseq-c-lsm (c d6426ba lsm fillseq profiled=0)
+   rc=0 [lsm fillseq] 495756 writes/s, write amp 2.46 (OS: process 2.46, device 2.50), space amp 1.11
+== 06:59:31Z ab3-fillseq-a-rocksdb (a 7ad8033 rocksdb fillseq profiled=0)
+   rc=0 [rocksdb fillseq] 523818 writes/s, write amp 2.13 (OS: process 2.14, device 2.15), space amp 0.97
+== 07:00:18Z ab3-fillrandom-b-lsm (b 5df677f lsm fillrandom profiled=0)
+   rc=0 [lsm fillrandom] 299791 writes/s, write amp 6.03 (OS: process 6.03, device 6.08), space amp 1.11
+== 07:00:52Z ab3-fillrandom-a-lsm (a 7ad8033 lsm fillrandom profiled=0)
+   rc=0 [lsm fillrandom] 358693 writes/s, write amp 5.96 (OS: process 5.95, device 6.00), space amp 1.11
+== 07:01:56Z ab3-fillrandom-c-lsm (c d6426ba lsm fillrandom profiled=0)
+   rc=0 [lsm fillrandom] 369120 writes/s, write amp 6.03 (OS: process 6.03, device 6.08), space amp 1.11
+== 07:02:59Z ab3-fillrandom-a-rocksdb (a 7ad8033 rocksdb fillrandom profiled=0)
+   rc=0 [rocksdb fillrandom] 457511 writes/s, write amp 3.91 (OS: process 3.91, device 3.94), space amp 1.05
+== 07:03:43Z ab4-fillseq-a-rocksdb (a 7ad8033 rocksdb fillseq profiled=0)
+   rc=0 [rocksdb fillseq] 522829 writes/s, write amp 2.02 (OS: process 2.03, device 2.05), space amp 0.97
+== 07:04:25Z ab4-fillseq-a-lsm (a 7ad8033 lsm fillseq profiled=0)
+   rc=0 [lsm fillseq] 501745 writes/s, write amp 2.32 (OS: process 2.32, device 2.35), space amp 1.11
+== 07:05:13Z ab4-fillseq-c-lsm (c d6426ba lsm fillseq profiled=0)
+   rc=0 [lsm fillseq] 506529 writes/s, write amp 2.32 (OS: process 2.32, device 2.35), space amp 1.11
+== 07:05:40Z ab4-fillseq-b-lsm (b 5df677f lsm fillseq profiled=0)
+   rc=0 [lsm fillseq] 365727 writes/s, write amp 2.75 (OS: process 2.76, device 2.79), space amp 1.11
+== 07:06:08Z ab4-fillrandom-a-rocksdb (a 7ad8033 rocksdb fillrandom profiled=0)
+   rc=0 [rocksdb fillrandom] 468030 writes/s, write amp 3.91 (OS: process 3.92, device 3.93), space amp 1.05
+== 07:07:02Z ab4-fillrandom-a-lsm (a 7ad8033 lsm fillrandom profiled=0)
+   rc=0 [lsm fillrandom] 351813 writes/s, write amp 6.03 (OS: process 6.03, device 6.08), space amp 1.11
+== 07:07:56Z ab4-fillrandom-c-lsm (c d6426ba lsm fillrandom profiled=0)
+   rc=0 [lsm fillrandom] 361357 writes/s, write amp 5.96 (OS: process 5.96, device 6.01), space amp 1.11
+== 07:09:10Z ab4-fillrandom-b-lsm (b 5df677f lsm fillrandom profiled=0)
+   rc=0 [lsm fillrandom] 303489 writes/s, write amp 6.03 (OS: process 6.03, device 6.08), space amp 1.11
+== 07:09:43Z ab5-fillseq-c-lsm (c d6426ba lsm fillseq profiled=0)
+   rc=0 [lsm fillseq] 495307 writes/s, write amp 2.32 (OS: process 2.32, device 2.35), space amp 1.11
+== 07:10:31Z ab5-fillseq-b-lsm (b 5df677f lsm fillseq profiled=0)
+   rc=0 [lsm fillseq] 362698 writes/s, write amp 2.75 (OS: process 2.75, device 2.79), space amp 1.11
+== 07:11:25Z ab5-fillseq-a-lsm (a 7ad8033 lsm fillseq profiled=0)
+   rc=0 [lsm fillseq] 505113 writes/s, write amp 2.46 (OS: process 2.46, device 2.50), space amp 1.11
+== 07:12:17Z ab5-fillseq-a-rocksdb (a 7ad8033 rocksdb fillseq profiled=0)
+   rc=0 [rocksdb fillseq] 531456 writes/s, write amp 2.13 (OS: process 2.15, device 2.15), space amp 0.97
+== 07:13:09Z ab5-fillrandom-c-lsm (c d6426ba lsm fillrandom profiled=0)
+   rc=0 [lsm fillrandom] 371959 writes/s, write amp 5.96 (OS: process 5.96, device 6.00), space amp 1.11
+== 07:14:07Z ab5-fillrandom-b-lsm (b 5df677f lsm fillrandom profiled=0)
+   rc=0 [lsm fillrandom] 302116 writes/s, write amp 6.03 (OS: process 6.03, device 6.09), space amp 1.11
+== 07:14:35Z ab5-fillrandom-a-lsm (a 7ad8033 lsm fillrandom profiled=0)
+   rc=0 [lsm fillrandom] 359168 writes/s, write amp 5.96 (OS: process 5.96, device 6.00), space amp 1.11
+== 07:15:34Z ab5-fillrandom-a-rocksdb (a 7ad8033 rocksdb fillrandom profiled=0)
+   rc=0 [rocksdb fillrandom] 465023 writes/s, write amp 3.91 (OS: process 3.92, device 3.93), space amp 1.05
+== 07:16:28Z ab6-fillseq-a-rocksdb (a 7ad8033 rocksdb fillseq profiled=0)
+   rc=0 [rocksdb fillseq] 533314 writes/s, write amp 2.02 (OS: process 2.03, device 2.05), space amp 0.97
+== 07:17:20Z ab6-fillseq-b-lsm (b 5df677f lsm fillseq profiled=0)
+   rc=0 [lsm fillseq] 366700 writes/s, write amp 2.50 (OS: process 2.50, device 2.54), space amp 1.11
+== 07:18:08Z ab6-fillseq-a-lsm (a 7ad8033 lsm fillseq profiled=0)
+   rc=0 [lsm fillseq] 499196 writes/s, write amp 2.32 (OS: process 2.32, device 2.35), space amp 1.11
+== 07:18:51Z ab6-fillseq-c-lsm (c d6426ba lsm fillseq profiled=0)
+   rc=0 [lsm fillseq] 494891 writes/s, write amp 2.50 (OS: process 2.50, device 2.53), space amp 1.11
+== 07:19:53Z ab6-fillrandom-a-rocksdb (a 7ad8033 rocksdb fillrandom profiled=0)
+   rc=0 [rocksdb fillrandom] 467974 writes/s, write amp 3.90 (OS: process 3.91, device 3.93), space amp 1.05
+== 07:20:42Z ab6-fillrandom-b-lsm (b 5df677f lsm fillrandom profiled=0)
+   rc=0 [lsm fillrandom] 300300 writes/s, write amp 6.03 (OS: process 6.03, device 6.09), space amp 1.11
+== 07:21:21Z ab6-fillrandom-a-lsm (a 7ad8033 lsm fillrandom profiled=0)
+   rc=0 [lsm fillrandom] 356987 writes/s, write amp 6.03 (OS: process 6.03, device 6.08), space amp 1.11
+== 07:22:15Z ab6-fillrandom-c-lsm (c d6426ba lsm fillrandom profiled=0)
+   rc=0 [lsm fillrandom] 371865 writes/s, write amp 6.03 (OS: process 6.03, device 6.08), space amp 1.11
+== 07:23:08Z ab7-fillseq-a-lsm (a 7ad8033 lsm fillseq profiled=0)
+   rc=0 [lsm fillseq] 485297 writes/s, write amp 2.75 (OS: process 2.76, device 2.79), space amp 1.11
+== 07:24:11Z ab7-fillseq-c-lsm (c d6426ba lsm fillseq profiled=0)
+   rc=0 [lsm fillseq] 498354 writes/s, write amp 2.64 (OS: process 2.65, device 2.68), space amp 1.11
+== 07:25:04Z ab7-fillseq-b-lsm (b 5df677f lsm fillseq profiled=0)
+   rc=0 [lsm fillseq] 366655 writes/s, write amp 2.46 (OS: process 2.47, device 2.50), space amp 1.11
+== 07:26:12Z ab7-fillseq-a-rocksdb (a 7ad8033 rocksdb fillseq profiled=0)
+   rc=0 [rocksdb fillseq] 514571 writes/s, write amp 2.02 (OS: process 2.04, device 2.05), space amp 0.97
+== 07:27:14Z ab7-fillrandom-a-lsm (a 7ad8033 lsm fillrandom profiled=0)
+   rc=0 [lsm fillrandom] 364395 writes/s, write amp 6.03 (OS: process 6.03, device 6.08), space amp 1.11
+== 07:27:58Z ab7-fillrandom-c-lsm (c d6426ba lsm fillrandom profiled=0)
+   rc=0 [lsm fillrandom] 366786 writes/s, write amp 5.96 (OS: process 5.96, device 6.01), space amp 1.11
+== 07:28:52Z ab7-fillrandom-b-lsm (b 5df677f lsm fillrandom profiled=0)
+   rc=0 [lsm fillrandom] 302254 writes/s, write amp 5.96 (OS: process 5.96, device 6.01), space amp 1.11
+== 07:29:30Z ab7-fillrandom-a-rocksdb (a 7ad8033 rocksdb fillrandom profiled=0)
+   rc=0 [rocksdb fillrandom] 464018 writes/s, write amp 3.91 (OS: process 3.92, device 3.93), space amp 1.05
+== 07:30:19Z ab8-fillseq-a-rocksdb (a 7ad8033 rocksdb fillseq profiled=0)
+   rc=0 [rocksdb fillseq] 523388 writes/s, write amp 2.24 (OS: process 2.25, device 2.27), space amp 0.97
+== 07:31:06Z ab8-fillseq-c-lsm (c d6426ba lsm fillseq profiled=0)
+   rc=0 [lsm fillseq] 513373 writes/s, write amp 2.32 (OS: process 2.32, device 2.35), space amp 1.11
+== 07:31:58Z ab8-fillseq-b-lsm (b 5df677f lsm fillseq profiled=0)
+   rc=0 [lsm fillseq] 367472 writes/s, write amp 2.76 (OS: process 2.76, device 2.80), space amp 1.11
+== 07:32:36Z ab8-fillseq-a-lsm (a 7ad8033 lsm fillseq profiled=0)
+   rc=0 [lsm fillseq] 485886 writes/s, write amp 2.61 (OS: process 2.61, device 2.64), space amp 1.11
+== 07:33:29Z ab8-fillrandom-a-rocksdb (a 7ad8033 rocksdb fillrandom profiled=0)
+   rc=0 [rocksdb fillrandom] 463250 writes/s, write amp 3.90 (OS: process 3.91, device 3.93), space amp 1.05
+== 07:34:33Z ab8-fillrandom-c-lsm (c d6426ba lsm fillrandom profiled=0)
+   rc=0 [lsm fillrandom] 374253 writes/s, write amp 5.96 (OS: process 5.96, device 6.00), space amp 1.11
+== 07:35:31Z ab8-fillrandom-b-lsm (b 5df677f lsm fillrandom profiled=0)
+   rc=0 [lsm fillrandom] 303924 writes/s, write amp 6.03 (OS: process 6.03, device 6.08), space amp 1.11
+== 07:36:19Z ab8-fillrandom-a-lsm (a 7ad8033 lsm fillrandom profiled=0)
+   rc=0 [lsm fillrandom] 364663 writes/s, write amp 6.03 (OS: process 6.03, device 6.08), space amp 1.11
+== 07:37:08Z y1-a-lsm (a 7ad8033 lsm ycsb profiled=0)
+   rc=0 
+== 07:38:15Z y1-c-lsm (c d6426ba lsm ycsb profiled=0)
+   rc=0 
+== 07:39:52Z y1-b-lsm (b 5df677f lsm ycsb profiled=0)
+   rc=0 
+== 07:40:59Z y2-c-lsm (c d6426ba lsm ycsb profiled=0)
+   rc=0 
+== 07:42:30Z y2-b-lsm (b 5df677f lsm ycsb profiled=0)
+   rc=0 
+== 07:43:47Z y2-a-lsm (a 7ad8033 lsm ycsb profiled=0)
+   rc=0 
+== 07:45:09Z y3-b-lsm (b 5df677f lsm ycsb profiled=0)
+   rc=0 
+== 07:45:56Z y3-a-lsm (a 7ad8033 lsm ycsb profiled=0)
+   rc=0 
+== 07:47:49Z y3-c-lsm (c d6426ba lsm ycsb profiled=0)
+   rc=0 
+== 07:49:01Z y4-a-lsm (a 7ad8033 lsm ycsb profiled=0)
+   rc=0 
+== 07:50:23Z y4-c-lsm (c d6426ba lsm ycsb profiled=0)
+   rc=0 
+== 07:51:45Z y4-b-lsm (b 5df677f lsm ycsb profiled=0)
+   rc=0 
+== 07:52:47Z y5-c-lsm (c d6426ba lsm ycsb profiled=0)
+   rc=0 
+== 07:54:08Z y5-b-lsm (b 5df677f lsm ycsb profiled=0)
+   rc=0 
+== 07:55:24Z y5-a-lsm (a 7ad8033 lsm ycsb profiled=0)
+   rc=0 
+== done 07:56:15Z
