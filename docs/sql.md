@@ -38,8 +38,9 @@ Status: row path implemented, December 2026 (`src/sql/`, `tests/sql.rs`,
   has no spelling in the inner column's type, as a FLOAT has none in an INT
   column, neither operator can look it up: the hash join checks every inner
   row for that outer row, and the index nested loop scans the inner table.
-  `LEFT` and `OUTER` are now keywords, so neither can be a bare alias
-  (`FROM t left`); `AS left` still works.
+  `LEFT` and `OUTER` are now keywords, so neither can be a bare alias of a
+  table or of a column (`FROM t left`, `SELECT n outer`); `AS left` still
+  works, and so does a table or column of either name.
 - `GROUP BY` hashes into an ordered map keyed by the encoded group values,
   so groups come out in key order. `ORDER BY` sorts in memory. Without
   `ORDER BY` or aggregates, `LIMIT` stops the pull pipeline early.
@@ -143,8 +144,9 @@ scan on the SQL key:
   of zero. -0.0 is stored as 0.0 (it reads back as 0.0), and a lookup on
   -0.0 looks for 0.0. A row written with -0.0 before this rule existed still
   reads, updates and deletes correctly, but a primary-key or index lookup on
-  zero does not find it until an `UPDATE` rewrites it; a query that scans the
-  table does. The duplicate-key check is such a lookup, so a row with 0.0
+  zero, or a range over either that starts at zero (`x >= 0.0`), does not
+  find it until an `UPDATE` rewrites it; a query that scans the table does,
+  and so does a range that starts below zero. The duplicate-key check is such a lookup, so a row with 0.0
   can be inserted beside it, and the rewriting `UPDATE` then fails as a
   duplicate until one of the two is deleted.
 - `TEXT`/`BYTES`: bytes with `0x00` escaped as `0x00 0xff`, terminated by

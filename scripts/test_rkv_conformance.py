@@ -62,12 +62,16 @@ class DriverTest(unittest.TestCase):
         # The driver's child starts its own session, so the group kill
         # misses it, and it keeps the pipe open for a few seconds more.
         # close() must not wait for it: it leaves the pipe to the reader.
+        # The child answers one request once it has left the group, so the
+        # kill below cannot come before the setsid.
         escapee = (
             f"{sys.executable} -I -c "
-            '"import os, time\nif os.fork() == 0:\n    os.setsid()\n    time.sleep(6)\n'
+            '"import os, time\nif os.fork() == 0:\n    os.setsid()\n'
+            "    print('{}', flush=True)\n    time.sleep(6)\n"
             'else:\n    time.sleep(60)" --'
         )
         d = kit.Driver(escapee, ["127.0.0.1:1"], timeout_ms=100)
+        self.assertEqual(d.call("get", key="6b"), {})
         d.wait_s = 0.3
         with self.assertRaises(kit.Fail):
             d.call("get", key="6b")
@@ -138,6 +142,33 @@ class SignalTest(unittest.TestCase):
                 check=False,
             )
             self.assertEqual((p.returncode, p.stdout), (code, "unwound\n"), p.stderr)
+
+    def test_main_installs_the_handlers(self):
+        # main() with the cluster's start replaced by a SIGTERM to itself:
+        # with the handlers in, it unwinds and exits 143; without them the
+        # signal kills it and nothing is printed.
+        prog = (
+            "import os, signal, sys, time\n"
+            f"sys.path.insert(0, {HERE!r})\n"
+            "import rkv_conformance as kit\n"
+            "def up(self):\n"
+            "    os.kill(os.getpid(), signal.SIGTERM)\n"
+            "    time.sleep(10)\n"
+            "kit.Cluster.up = up\n"
+            "sys.argv = ['kit', '--driver', 'x']\n"
+            "try:\n"
+            "    kit.main()\n"
+            "finally:\n"
+            "    print('unwound', flush=True)\n"
+        )
+        p = subprocess.run(
+            [sys.executable, "-I", "-c", prog],
+            capture_output=True,
+            text=True,
+            timeout=30,
+            check=False,
+        )
+        self.assertEqual((p.returncode, p.stdout), (143, "unwound\n"), p.stderr)
 
 
 class Upstream:
