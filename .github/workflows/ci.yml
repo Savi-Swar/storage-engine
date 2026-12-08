@@ -81,6 +81,9 @@ jobs:
       - run: scripts/rkv-smoke.sh target/release/rkv
       # The local cluster other projects' CI starts (scripts/rkv-cluster.sh).
       - run: RKV=target/release/rkv scripts/rkv-cluster-smoke.sh
+      # The client conformance kit (docs/protocol.md) against the Rust
+      # reference driver, and its negative control.
+      - run: scripts/rkv-conformance-ci.sh target/release
       # Keep every run's evidence (failover timing, jepsen and tickload
       # reports), pass or fail.
       - uses: actions/upload-artifact@v4

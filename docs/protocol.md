@@ -97,3 +97,27 @@ A sharded cluster adds `WrongShard` and `Frozen` handling on top: keep a map of 
 `[start, end)` ranges, and route each key to its shard. `ShardedClient` in `client.rs` does this.
 
 `scripts/rkv-cluster.sh` starts a local three-node cluster for tests.
+
+## Conformance kit
+
+A client passes the kit when it passes both halves:
+
+1. **Golden frames.** Its own unit tests encode every frame in `protocol-vectors.json` to the same
+   bytes and decode each one back to the same fields.
+2. **Live cases.** `scripts/rkv_conformance.py --driver "<command>"` starts a local cluster and
+   drives the client through a small driver program that the client project provides. The driver
+   contract (JSON lines on stdin and stdout, byte strings in hex) is in the header of
+   `src/bin/rkv-client-driver.rs`, which is the reference driver over the Rust client. The cases:
+
+| case        | what the client must do |
+| ----------- | ----------------------- |
+| basic       | put, get, overwrite, delete; a missing key reads as null and an empty value as empty; binary keys and values; a 1 MiB value |
+| scan        | bounded and unbounded ranges, limit, empty range, keys in order with their values |
+| redirect    | given followers first, follow `NotLeader` to the leader |
+| crash       | the leader is killed mid-run: every later write still succeeds, and nothing written before is lost |
+| rejected    | a key containing `00 00` returns "rejected" within 2 s (an `Error` is not retried) |
+| unavailable | with nothing listening, return "unavailable" near the client's timeout |
+| retry       | a proxy drops the reply to a committed put; while the client retries, another client overwrites the key. The newer value must survive, which it does only if the retry keeps its session number |
+
+CI runs the kit against the reference driver, and runs its negative control: the reference driver
+with `RKV_DRIVER_BREAK=no-session` (puts without the session trailer) must fail `retry`.
