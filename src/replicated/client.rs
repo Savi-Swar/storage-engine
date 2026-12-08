@@ -406,6 +406,10 @@ pub struct ShardedClient {
     pub cluster: u64,
     /// Running totals of transactional time, by phase.
     pub stats: TxnStats,
+    /// What refused the last prewrite that ended in
+    /// [`TxnError::Conflict`]: a newer commit on a key, or another
+    /// transaction's lock on it. For harnesses that count conflicts by row.
+    pub last_conflict: Option<Outcome>,
 }
 
 impl ShardedClient {
@@ -418,6 +422,7 @@ impl ShardedClient {
             timeout: Duration::from_secs(10),
             cluster: 0,
             stats: TxnStats::default(),
+            last_conflict: None,
         }
     }
 
@@ -1072,6 +1077,9 @@ impl ShardedClient {
                         }
                     }
                     self.stats.rollback += super::rt::elapsed(r0);
+                    if let TxnReply::Outcome(o) = &other {
+                        self.last_conflict = Some(o.clone());
+                    }
                     return Err(TxnError::Conflict(format!("{other:?}")));
                 }
             }

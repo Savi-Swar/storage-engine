@@ -20,6 +20,7 @@
 
 use clap::Parser;
 use hdrhistogram::Histogram;
+use lsm::replicated::txn::Outcome;
 use lsm::replicated::{
     Admin, Client, ClientError, ReadStats, RequestKind, ResponseBody, ShardMap, ShardedClient,
     Transaction, TxnError, TxnStats,
@@ -114,6 +115,39 @@ fn k_line(w: u32, d: u32, o: i64, n: i64) -> Vec<u8> {
 fn k_hist(w: u32, term: usize, seq: u64) -> Vec<u8> {
     format!("w{w:04}/h/{term:04}/{seq:010}").into_bytes()
 }
+/// The table a key belongs to, for the report's conflict counts.
+fn table_of(key: &[u8]) -> &'static str {
+    if key.starts_with(b"item/") {
+        return "item";
+    }
+    match key.get(6) {
+        Some(b'w') => "warehouse",
+        Some(b'd') => "district",
+        Some(b'q') => "delivery cursor",
+        Some(b'c') => "customer",
+        Some(b'x') => "customer by name",
+        Some(b's') => "stock",
+        Some(b'o') => "order",
+        Some(b'n') => "new-order",
+        Some(b'l') => "order line",
+        Some(b'h') => "history",
+        _ => "other",
+    }
+}
+
+/// What made an attempt fail with a conflict: the table of the key a
+/// prewrite was refused at, and whether a newer commit or another
+/// transaction's lock refused it. "other": the conflict was not a refused
+/// prewrite (a read that waited out its deadline on a lock, or a commit
+/// whose primary lock had been rolled back).
+fn conflict_cause(o: Option<Outcome>) -> String {
+    match o {
+        Some(Outcome::Conflict { key, .. }) => format!("{}: newer commit", table_of(&key)),
+        Some(Outcome::Locked { key, .. }) => format!("{}: locked", table_of(&key)),
+        _ => "other".to_string(),
+    }
+}
+
 fn k_item(i: u32) -> Vec<u8> {
     format!("item/{i:06}").into_bytes()
 }
@@ -800,6 +834,8 @@ struct TermStats {
     committed: BTreeMap<Kind, u64>,
     committed_in_window: BTreeMap<Kind, u64>,
     conflicts: BTreeMap<Kind, u64>,
+    /// Conflicts by what refused the attempt ([`conflict_cause`]).
+    conflict_causes: BTreeMap<(Kind, String), u64>,
     user_aborts: u64,
     unknown: u64,
     gave_up: u64,
@@ -898,6 +934,7 @@ fn terminal(
             seq += 1;
             tries += 1;
             let (before, a0) = (cl.stats, Instant::now());
+            cl.last_conflict = None;
             let result = attempt(&mut cl, &input, term, seq, batch);
             let ph = st.phases.entry(kind).or_default();
             ph.attempts += 1;
@@ -929,6 +966,8 @@ fn terminal(
                 }
                 Err(Fail::Conflict) => {
                     *st.conflicts.entry(kind).or_default() += 1;
+                    let cause = conflict_cause(cl.last_conflict.take());
+                    *st.conflict_causes.entry((kind, cause)).or_default() += 1;
                     if tries > 200 {
                         st.gave_up += 1;
                         break;
@@ -1159,6 +1198,9 @@ fn main() {
         for (k, v) in s.conflicts {
             *all.conflicts.entry(k).or_default() += v;
         }
+        for (k, v) in s.conflict_causes {
+            *all.conflict_causes.entry(k).or_default() += v;
+        }
         for (k, v) in s.new_orders {
             *all.new_orders.entry(k).or_default() += v;
         }
@@ -1187,6 +1229,12 @@ fn main() {
                     "committed_in_window": all.committed_in_window.get(k).unwrap_or(&0),
                     "committed": all.committed.get(k).unwrap_or(&0),
                     "conflict_retries": all.conflicts.get(k).unwrap_or(&0),
+                    "conflict_causes": all
+                        .conflict_causes
+                        .iter()
+                        .filter(|((kind, _), _)| kind == k)
+                        .map(|((_, cause), n)| (cause.clone(), serde_json::json!(n)))
+                        .collect::<serde_json::Map<_, _>>(),
                     "p50_ms": h.map(|h| pct(h, 0.5)),
                     "p90_ms": h.map(|h| pct(h, 0.9)),
                     "p99_ms": h.map(|h| pct(h, 0.99)),
@@ -1250,5 +1298,49 @@ fn main() {
     if !ok {
         eprintln!("CONSISTENCY VIOLATIONS");
         std::process::exit(2);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use lsm::replicated::txn::Lock;
+
+    #[test]
+    fn a_conflict_is_counted_under_its_table_and_cause() {
+        let keys: [(Vec<u8>, &str); 11] = [
+            (k_ware(3), "warehouse"),
+            (k_dist(3, 7), "district"),
+            (k_deliv(3, 7), "delivery cursor"),
+            (k_cust(3, 7, 42), "customer"),
+            (k_last(3, 7, 42), "customer by name"),
+            (k_stock(3, 99), "stock"),
+            (k_order(3, 7, 5), "order"),
+            (k_new(3, 7, 5), "new-order"),
+            (k_line(3, 7, 5, 1), "order line"),
+            (k_hist(3, 2, 9), "history"),
+            (k_item(99), "item"),
+        ];
+        for (key, table) in keys {
+            assert_eq!(table_of(&key), table);
+            let newer = Outcome::Conflict {
+                key: key.clone(),
+                commit_ts: 9,
+            };
+            assert_eq!(
+                conflict_cause(Some(newer)),
+                format!("{table}: newer commit")
+            );
+            let lock = Lock {
+                start_ts: 1,
+                ttl: 1,
+                primary: key.clone(),
+            };
+            let locked = Outcome::Locked { key, lock };
+            assert_eq!(conflict_cause(Some(locked)), format!("{table}: locked"));
+        }
+        assert_eq!(table_of(b"zz"), "other");
+        assert_eq!(conflict_cause(None), "other");
+        assert_eq!(conflict_cause(Some(Outcome::Aborted)), "other");
     }
 }

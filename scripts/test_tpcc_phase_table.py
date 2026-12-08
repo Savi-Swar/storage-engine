@@ -110,6 +110,22 @@ class TableTest(unittest.TestCase):
         h = tpcc_phase_table.header(report(fsync=True, batched_reads=False), "x")
         self.assertIn("fsync on, single reads,", h)
 
+    def test_conflict_causes_are_listed_per_type_most_frequent_first(self):
+        d = report()
+        self.assertEqual(tpcc_phase_table.causes(d), "")
+        d["per_kind"]["payment"]["conflict_causes"] = {
+            "district: locked": 3,
+            "warehouse: newer commit": 40,
+            "warehouse: locked": 40,
+        }
+        d["per_kind"]["new_order"]["conflict_causes"] = {"district: newer commit": 70}
+        self.assertEqual(
+            tpcc_phase_table.causes(d),
+            "new-order conflicts: district: newer commit 70\n"
+            "payment conflicts: warehouse: locked 40, warehouse: newer commit 40, "
+            "district: locked 3",
+        )
+
     def test_a_report_is_named_by_its_directory_when_its_file_is_a_timestamp(self):
         self.assertEqual(
             tpcc_phase_table.name_of(Path("out/after-t32-r1/1765200000.json")),

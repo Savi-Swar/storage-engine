@@ -6,7 +6,9 @@ One table per report: per transaction type, the commits, attempts per
 commit (above 1 means conflicts were retried), conflict retries, latency,
 and the client's mean milliseconds per committed transaction by phase
 (timestamps, reads, lock waits, prewrite, commit, rollback, backoff),
-with the reads, read requests and timestamp calls per commit.
+with the reads, read requests and timestamp calls per commit. Under a
+table, when the report has them: each type's conflict retries by the
+table of the key that refused the attempt and by what refused it.
 """
 
 import json
@@ -87,6 +89,22 @@ def table(d: dict, name: str) -> str:
     return "\n".join(lines)
 
 
+def causes(d: dict) -> str:
+    """Conflict retries by what refused the attempt, most frequent first.
+
+    One line per transaction type that had any; empty for a report from
+    before tpcc recorded them.
+    """
+    lines = []
+    for kind in KINDS:
+        c = (d["per_kind"].get(kind) or {}).get("conflict_causes") or {}
+        if c:
+            ranked = sorted(c.items(), key=lambda kv: (-kv[1], kv[0]))
+            parts = ", ".join(f"{cause} {n}" for cause, n in ranked)
+            lines.append(f"{kind.replace('_', '-')} conflicts: {parts}")
+    return "\n".join(lines)
+
+
 def name_of(path: Path) -> str:
     # tpcc names a report by its timestamp; the directory names the run.
     return path.parent.name if path.stem.isdigit() else path.stem
@@ -94,5 +112,9 @@ def name_of(path: Path) -> str:
 
 if __name__ == "__main__":
     for p in sys.argv[1:]:
-        print(table(json.loads(Path(p).read_text()), name_of(Path(p))))
+        report = json.loads(Path(p).read_text())
+        print(table(report, name_of(Path(p))))
         print()
+        if causes(report):
+            print(causes(report))
+            print()
