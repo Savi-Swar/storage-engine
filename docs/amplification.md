@@ -76,3 +76,90 @@ key is visible to every snapshot (the rule compaction already applies).
 - Space amplification does not improve by more than the spread between
   runs. It is measured when the run ends and depends on how much compaction
   is still owed. The default would stay outside the target on space.
+
+## Results: the flush writes 0.81 of the client's bytes; the totals moved less than runners differ
+
+Three runs of the `amp-study` workflow. In each, every configuration of ours
+ran on two builds back to back on one runner, alternating which went first
+(`scripts/amp_study.sh` with a base commit): the base is main before the
+change (5ee9a55) and the head is the change. The first unpaired "after" run
+was thrown away: it had landed on a runner whose RocksDB figures differed
+from the "before" run's, so its difference could not be told from the
+runner's. Tables below are by `scripts/amp_pair_table.py`, medians of three
+with the range.
+
+| Run | What it is |
+| --- | --- |
+| 48085255273, `same-binary/` | Both arms ran the base's binary by a build mistake (211d4e9 fixed it, and the workflow now fails when the two binaries are identical). Kept as the noise floor: what the order of two runs alone does. |
+| 48092590847, `paired-1/` | Base against head. The runner stalled writes: 220 to 560 stalls a run, where the other runs had almost none. |
+| 48098900302, `paired-2/` | Base against head, on a runner like the "before" run's. |
+
+The noise floor: with one binary in both arms, the medians of write
+amplification differed between the arms by up to 0.17 and of space
+amplification by up to 0.22 (workload F, 1 thread, min-overlap, both).
+
+The two paired runs are not comparable with each other. On paired-1's runner
+compaction wrote 1.3 to 1.7 of the client's bytes where paired-2's wrote 1.9
+to 2.1, every run ended with one memtable not yet flushed (25 flushes, not
+26), and RocksDB's own space amplification was 1.48 on A against 1.20. So
+each run is read on its own, base against head.
+
+### paired-2 (no stalls)
+
+| Workload | Configuration          | write amp, base     | write amp, head        | space amp, base     | space amp, head        | flush, base | flush, head |
+| -------- | ---------------------- | ------------------- | ---------------------- | ------------------- | ---------------------- | ----------- | ----------- |
+| A        | 1 thread, round-robin  | 4.04 (4.04 to 4.12) | 3.93 (3.86 to 3.97) \* | 1.38 (1.25 to 1.58) | 1.18 (1.18 to 1.51)    | 1.00        | 0.81        |
+| A        | 1 thread, min-overlap  | 3.91 (3.87 to 3.96) | 3.89 (3.77 to 3.89)    | 1.45 (1.41 to 1.48) | 1.17 (1.17 to 1.44)    | 1.00        | 0.81        |
+| A        | 4 threads, round-robin | 4.07 (4.01 to 4.11) | 3.78 (3.73 to 3.83) \* | 1.82 (1.26 to 1.99) | 1.54 (1.19 to 1.63)    | 1.00        | 0.81        |
+| A        | 4 threads, min-overlap | 4.01 (4.01 to 4.07) | 3.89 (3.78 to 3.92) \* | 1.26 (1.26 to 1.26) | 1.19 (1.19 to 1.73)    | 1.00        | 0.81        |
+| A        | RocksDB                | 3.37 (3.37 to 3.38) |                        | 1.20 (1.20 to 1.20) |                        | 0.80        |             |
+| F        | 1 thread, round-robin  | 4.16 (4.13 to 4.34) | 3.93 (3.90 to 4.11) \* | 1.25 (1.19 to 1.43) | 1.18 (1.15 to 1.55)    | 1.00        | 0.81        |
+| F        | 1 thread, min-overlap  | 4.12 (3.87 to 4.13) | 3.85 (3.80 to 3.89)    | 1.24 (1.24 to 1.46) | 1.17 (1.17 to 1.17) \* | 1.00        | 0.81        |
+| F        | 4 threads, round-robin | 4.01 (4.01 to 4.13) | 3.83 (3.79 to 3.93) \* | 1.26 (1.26 to 1.77) | 1.86 (1.19 to 1.91)    | 1.00        | 0.81        |
+| F        | 4 threads, min-overlap | 3.97 (3.97 to 4.01) | 3.83 (3.78 to 3.88) \* | 1.26 (1.26 to 1.26) | 1.19 (1.19 to 1.19) \* | 1.00        | 0.81        |
+| F        | RocksDB                | 3.37 (3.37 to 3.38) |                        | 1.20 (1.20 to 1.20) |                        | 0.80        |             |
+
+\* the two builds' ranges do not overlap.
+
+### paired-1 (a stalling runner)
+
+| Workload | Configuration          | write amp, base     | write amp, head        | space amp, base     | space amp, head        | flush, base | flush, head |
+| -------- | ---------------------- | ------------------- | ---------------------- | ------------------- | ---------------------- | ----------- | ----------- |
+| A        | 1 thread, round-robin  | 3.35 (3.35 to 3.62) | 3.19 (3.19 to 3.46)    | 1.69 (1.55 to 1.72) | 1.44 (1.38 to 1.48) \* | 0.96        | 0.80        |
+| A        | 1 thread, min-overlap  | 3.26 (3.26 to 3.26) | 3.12 (3.12 to 3.12) \* | 1.69 (1.69 to 1.75) | 1.38 (1.38 to 1.38) \* | 0.96        | 0.81        |
+| A        | 4 threads, round-robin | 3.53 (3.19 to 4.16) | 3.37 (3.16 to 3.42)    | 1.70 (1.37 to 2.13) | 1.49 (1.20 to 1.71)    | 0.96        | 0.81        |
+| A        | 4 threads, min-overlap | 3.62 (3.19 to 3.65) | 3.16 (3.16 to 3.47)    | 1.76 (1.70 to 2.26) | 1.20 (1.20 to 1.52) \* | 0.96        | 0.81        |
+| A        | RocksDB                | 3.32 (3.32 to 3.39) |                        | 1.48 (1.32 to 1.48) |                        | 0.80        |             |
+| F        | 1 thread, round-robin  | 3.35 (3.35 to 3.35) | 3.15 (3.15 to 3.21) \* | 1.75 (1.74 to 1.75) | 1.50 (1.45 to 1.56) \* | 0.96        | 0.80        |
+| F        | 1 thread, min-overlap  | 3.26 (3.26 to 3.26) | 3.12 (3.12 to 3.12) \* | 1.75 (1.69 to 1.75) | 1.45 (1.40 to 1.45) \* | 0.96        | 0.81        |
+| F        | 4 threads, round-robin | 3.61 (3.53 to 3.62) | 3.37 (3.16 to 3.66)    | 2.13 (1.79 to 2.20) | 1.20 (1.19 to 1.69) \* | 0.96        | 0.81        |
+| F        | 4 threads, min-overlap | 3.66 (3.19 to 3.84) | 3.37 (3.16 to 3.64)    | 1.70 (1.59 to 2.02) | 1.40 (1.20 to 1.60)    | 0.96        | 0.80        |
+| F        | RocksDB                | 3.39 (3.32 to 3.39) |                        | 1.18 (1.17 to 1.18) |                        | 0.80        |             |
+
+### Against the prediction
+
+| Predicted | paired-2 | paired-1 |
+| --- | --- | --- |
+| Flush bytes fall from 1.00 to between 0.78 and 0.85 | 1.00 to 0.81: held | 0.96 to 0.80 or 0.81: held (both builds with one memtable unflushed) |
+| Compaction's written bytes change by less than 0.15 | 7 of 8 configurations; A with 1 thread and min-overlap rose 0.17, ranges apart | 7 of 8; A with 4 threads and min-overlap fell 0.31, ranges overlapping |
+| Write amplification falls by 0.15 to 0.22 in every configuration | fell in all 8, by 0.02 to 0.29; inside the band in 1 of 8 | fell in all 8, by 0.15 to 0.46; inside the band in 4 of 8 |
+| Workload A with the defaults ends between 3.56 and 3.63 | 3.93: missed | 3.19: missed |
+| Every configuration inside 20% of RocksDB on write amplification | by medians yes (worst 3.93, 1.17x); one run of 24 outside (F, 1 thread, round-robin, 4.11, 1.22x) | yes (worst median 3.37, 1.02x; worst run 3.66, 1.08x) |
+| The load phase does not change | held: within 0.07 | held: 2.69 and 2.69 |
+| Space amplification does not improve beyond the spread | medians fell in 7 of 8, by 0.07 to 0.28; ranges apart in 2 | missed: fell in all 8, by 0.21 to 0.93; ranges apart in 6 |
+| The default stays outside the target on space | missed: 1.18 on A and on F against RocksDB's 1.20 (0.98x); one run of three on each at 1.51 and 1.55 | A 1.44 against 1.48 (0.97x); F 1.50 against 1.18 (1.27x), outside |
+
+What held is what was reasoned from the bytes: the flush writes 0.19 less
+of the client's bytes (0.16 where one memtable is left unflushed) and the
+load is untouched. What missed is everything predicted about totals. The
+absolute levels were predicted from the "before" run's 3.78, and the same
+commit measured 4.04 and 3.35 in the paired runs, so the base moves between
+runs by more than the change is worth. The size of the fall in a
+configuration is the flush's 0.19 plus or minus a change in compaction's
+bytes that is as large as the noise floor's 0.17.
+
+The fall in space amplification was not predicted and is not explained. The
+run phase of these studies is 1,000,000 operations, which takes 3 to 5
+seconds, so the space amplification read at its end is a reading of how far
+compaction had got at one moment a few seconds after the load. A longer run
+phase is the next section.

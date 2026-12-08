@@ -46,6 +46,24 @@ class Table(unittest.TestCase):
             self.assertLess(head["max"], 0.86, (workload, cfg))
             self.assertGreater(head["min"], 0.75, (workload, cfg))
 
+    def test_the_second_paired_run_flushed_every_memtable_in_both_builds(self):
+        # No stalls on this runner: 26 flushes in every run, so the base's
+        # flush is all of the client's bytes and the head's 0.81 of them.
+        s = t.summarize(ROOT / "paired-2")
+        self.assertEqual(len(s), 10)
+        for (workload, cfg), builds in s.items():
+            if cfg == "rocksdb":
+                continue
+            base, head = builds["base"]["flush"], builds["head"]["flush"]
+            self.assertAlmostEqual(base["median"], 1.00, places=2, msg=(workload, cfg))
+            self.assertAlmostEqual(head["median"], 0.81, places=2, msg=(workload, cfg))
+            # Write amplification fell in every configuration.
+            self.assertLess(
+                builds["head"]["write_amp"]["median"],
+                builds["base"]["write_amp"]["median"],
+                (workload, cfg),
+            )
+
     def test_the_same_binary_run_is_a_noise_floor_not_a_change(self):
         # Both arms ran the base's binary (the head build was not rebuilt).
         s = t.summarize(ROOT / "same-binary")
