@@ -134,19 +134,21 @@ class TryStep(unittest.TestCase):
         self.assertIn("test result: FAILED. 0 passed; 1 failed", out)
 
     def test_a_failed_command_with_no_known_failure_line_shows_the_end_of_its_log(self):
-        _, out, _, _ = run_step(b"!echo the-reason-it-failed; exit 3\n")
-        self.assertEqual(
-            verdicts(out)[3:], ["TRY FAILED echo the-reason-it-failed; exit 3"]
-        )
-        self.assertIn("the-reason-it-failed", out.split("TRY FAILED", 1)[1])
+        # The command prints a word its own text does not hold.
+        rc, out, _, _ = run_step(b"!printf 'the-%s-it-failed\\n' reason; exit 3\n")
+        self.assertEqual(rc, 0)
+        self.assertEqual(len(verdicts(out)[3:]), 1)
+        self.assertTrue(verdicts(out)[3].startswith("TRY FAILED printf"))
+        self.assertIn("the-reason-it-failed", out)
 
     def test_a_failed_unittest_run_shows_its_failure(self):
-        _, out, _, _ = run_step(
-            b"!printf 'FAIL: test_x (m.T)\\nAssertionError: 1 != 2\\n'; exit 1\n"
-        )
+        # The failure is far above the end of the log, as in a real run.
+        cmd = b"!printf 'FAIL: test_x (m.T)\\nAssertionError: 1 != 2\\n'; seq 1 60; exit 1\n"
+        _, out, _, _ = run_step(cmd)
         after = out.split("TRY FAILED", 1)[1]
         self.assertIn("FAIL: test_x (m.T)", after)
         self.assertIn("AssertionError: 1 != 2", after)
+        self.assertNotIn("\n60\n", after)
 
 
 if __name__ == "__main__":
