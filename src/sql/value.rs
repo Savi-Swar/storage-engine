@@ -77,9 +77,16 @@ impl Value {
 
     /// Coerce a literal into a column's type where SQL allows it (integer
     /// literals into FLOAT and TIMESTAMP columns, text into BYTES).
+    ///
+    /// A FLOAT -0.0 becomes 0.0. Every value written to a column and every
+    /// constant a lookup is built from passes through here, and the key
+    /// encoding spells the two zeros differently, so letting -0.0 through
+    /// would give one value two keys: a second primary-key row, and index
+    /// entries a lookup on 0.0 does not find.
     pub fn coerce(self, ty: Type) -> Result<Value> {
         Ok(match (self, ty) {
             (Value::Null, _) => Value::Null,
+            (Value::Float(f), Type::Float) if f == 0.0 => Value::Float(0.0),
             (Value::Int(i), Type::Float) => Value::Float(i as f64),
             (Value::Int(i), Type::Timestamp) => Value::Timestamp(i),
             (Value::Timestamp(i), Type::Int) => Value::Int(i),
@@ -184,8 +191,15 @@ const K_VALUE: u8 = 0x01;
 /// Append `v` in an encoding whose byte order equals the value order within
 /// a type (NULL sorts first). INT/TIMESTAMP: sign-flipped big-endian.
 /// FLOAT: IEEE bits, all bits flipped for negatives, sign bit flipped for
-/// positives; -0.0 is encoded as 0.0. TEXT/BYTES: `0x00` escaped as `0x00 0xff`, terminated by
+/// positives. TEXT/BYTES: `0x00` escaped as `0x00 0xff`, terminated by
 /// `0x00 0x00` so a prefix sorts before its extensions. BOOL: one byte.
+///
+/// The encoding is exact: -0.0 and 0.0 get different bytes although they
+/// compare equal. Stored keys rely on that (a row is deleted under the
+/// bytes it was written with). The two zeros are kept apart from keys one
+/// step earlier: [`Value::coerce`] turns -0.0 into 0.0 on the way into a
+/// FLOAT column or a lookup on one. For hashing and grouping, where the
+/// value may be computed, use [`encode_eq_key`].
 pub fn encode_key(buf: &mut Vec<u8>, v: &Value) {
     match v {
         Value::Null => buf.push(K_NULL),
@@ -195,9 +209,7 @@ pub fn encode_key(buf: &mut Vec<u8>, v: &Value) {
         }
         Value::Float(f) => {
             buf.push(K_VALUE);
-            // -0.0 equals 0.0, so they are one key: a lookup, a uniqueness
-            // check or a hash join on either must find the other.
-            let bits = if *f == 0.0 { 0 } else { f.to_bits() };
+            let bits = f.to_bits();
             let enc = if bits >> 63 == 1 {
                 !bits
             } else {
@@ -229,6 +241,15 @@ fn encode_bytes(buf: &mut Vec<u8>, b: &[u8]) {
     }
     buf.push(0);
     buf.push(0);
+}
+
+/// [`encode_key`] for a hash or group key: values that compare equal get
+/// equal bytes, so -0.0 is written as 0.0. Not for stored keys.
+pub fn encode_eq_key(buf: &mut Vec<u8>, v: &Value) {
+    match v {
+        Value::Float(f) if *f == 0.0 => encode_key(buf, &Value::Float(0.0)),
+        v => encode_key(buf, v),
+    }
 }
 
 /// Inverse of [`encode_key`] for one value of type `ty`.
@@ -414,9 +435,35 @@ mod tests {
                 "{w:?}"
             );
         }
-        // Equal values are one key.
-        assert_eq!(enc(&Value::Float(-0.0)), enc(&Value::Float(0.0)));
+        // The stored encoding is exact, so a row written with -0.0 in its
+        // key can still be addressed; in order, -0.0 sits just below 0.0.
+        assert!(enc(&Value::Float(-0.0)) < enc(&Value::Float(0.0)));
         assert!(enc(&Value::Float(-1e-300)) < enc(&Value::Float(-0.0)));
+        let mut p = 0;
+        match decode_key(&enc(&Value::Float(-0.0)), &mut p, Type::Float).unwrap() {
+            Value::Float(f) => assert!(f == 0.0 && f.is_sign_negative()),
+            v => panic!("{v:?}"),
+        }
+        // A hash or group key has one spelling for the two zeros.
+        let eq = |v: &Value| {
+            let mut b = Vec::new();
+            encode_eq_key(&mut b, v);
+            b
+        };
+        assert_eq!(eq(&Value::Float(-0.0)), eq(&Value::Float(0.0)));
+        assert_eq!(eq(&Value::Float(0.0)), enc(&Value::Float(0.0)));
+        assert_eq!(eq(&Value::Float(-1.5)), enc(&Value::Float(-1.5)));
+        assert_eq!(eq(&Value::Int(0)), enc(&Value::Int(0)));
+        // A value on its way into a FLOAT column loses the sign of zero,
+        // and nothing else changes.
+        match Value::Float(-0.0).coerce(Type::Float).unwrap() {
+            Value::Float(f) => assert!(f == 0.0 && f.is_sign_positive()),
+            v => panic!("{v:?}"),
+        }
+        match Value::Float(-1.5).coerce(Type::Float).unwrap() {
+            Value::Float(f) => assert_eq!(f, -1.5),
+            v => panic!("{v:?}"),
+        }
         let texts = ["", "a", "a\u{0}", "a\u{0}b", "aa", "ab", "b"];
         for w in texts.windows(2) {
             assert!(

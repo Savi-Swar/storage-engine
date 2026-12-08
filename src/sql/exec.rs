@@ -8,7 +8,8 @@
 use super::ast::*;
 use super::catalog::{self, Index, Table};
 use super::value::{
-    compare, decode_key, decode_tuple_prefix, encode_key, encode_tuple, total_cmp, Type, Value,
+    compare, decode_key, decode_tuple_prefix, encode_eq_key, encode_key, encode_tuple, total_cmp,
+    Type, Value,
 };
 use crate::error::{Error, Result};
 use crate::txn::{Txn, TxnIter};
@@ -792,7 +793,7 @@ impl HashJoin {
                 if row[*c].is_null() {
                     continue 'rows;
                 }
-                encode_key(&mut key, &row[*c]);
+                encode_eq_key(&mut key, &row[*c]);
             }
             self.map.entry(key).or_default().push(row);
         }
@@ -830,7 +831,7 @@ impl Op for HashJoin {
                     null_key = true;
                     break;
                 }
-                encode_key(&mut key, &k);
+                encode_eq_key(&mut key, &k);
                 probe.push(v);
             }
             if !null_key {
@@ -1255,7 +1256,7 @@ pub fn select(txn: &mut Txn<'_>, sel: &Select) -> Result<QueryResult> {
                 .collect::<Result<_>>()?;
             let mut kb = Vec::new();
             for k in &keys {
-                encode_key(&mut kb, k);
+                encode_eq_key(&mut kb, k);
             }
             let entry = states
                 .entry(kb)

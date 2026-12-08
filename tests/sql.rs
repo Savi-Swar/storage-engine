@@ -576,6 +576,9 @@ fn outer_and_hash_joins() {
     s.execute("CREATE INDEX fb_y ON fb (y)").unwrap();
     assert_eq!(q(&mut s, zeros), ["1|1", "2|2", "3|1"]);
     assert_eq!(q(&mut s, "SELECT id FROM fb WHERE y = 0.0"), ["1"]);
+    assert_eq!(q(&mut s, "SELECT id FROM fb WHERE y = -0.0"), ["1"]);
+    // A FLOAT column does not keep the sign of zero.
+    assert_eq!(q(&mut s, "SELECT y FROM fb WHERE id = 1"), ["0.0"]);
     // No equality in ON: the inner table is read once, each row checked.
     assert_eq!(
         q(
@@ -592,6 +595,177 @@ fn outer_and_hash_joins() {
     assert!(s
         .query("SELECT * FROM emp LEFT dept ON dept.id = emp.dept")
         .is_err());
+}
+
+/// The stored keys under `prefix`, read below the SQL layer.
+fn raw_keys(db: &Db, prefix: &[u8]) -> Vec<Vec<u8>> {
+    let mut end = prefix.to_vec();
+    *end.last_mut().unwrap() += 1;
+    db.scan(Some(prefix), Some(&end))
+        .unwrap()
+        .map(|kv| kv.unwrap().0)
+        .collect()
+}
+
+/// Respell the 0.0 that ends `key` as -0.0, the way the key encoding
+/// writes it (IEEE bits, every bit flipped for a negative).
+fn with_negative_zero(key: &[u8]) -> Vec<u8> {
+    let (head, zero) = key.split_at(key.len() - 8);
+    assert_eq!(zero, [0x80, 0, 0, 0, 0, 0, 0, 0], "the key ends in 0.0");
+    let mut k = head.to_vec();
+    k.extend_from_slice(&[0x7f, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff]);
+    k
+}
+
+#[test]
+fn float_zero_is_one_key() {
+    let (_d, db) = open();
+    let mut s = Session::new(&db);
+    // Primary key: the second zero is a duplicate, whichever comes first.
+    s.execute("CREATE TABLE z (x FLOAT PRIMARY KEY, n INT)")
+        .unwrap();
+    s.execute("INSERT INTO z VALUES (-0.0, 1)").unwrap();
+    assert!(s.execute("INSERT INTO z VALUES (0.0, 2)").is_err());
+    assert!(s.execute("INSERT INTO z VALUES (-0.0, 2)").is_err());
+    assert_eq!(q(&mut s, "SELECT x, n FROM z WHERE x = 0.0"), ["0.0|1"]);
+    assert_eq!(q(&mut s, "SELECT x, n FROM z WHERE x = -0.0"), ["0.0|1"]);
+    assert_eq!(q(&mut s, "SELECT n FROM z WHERE x >= -0.0"), ["1"]);
+    assert_eq!(
+        q(&mut s, "SELECT n FROM z WHERE x BETWEEN -0.0 AND 1"),
+        ["1"]
+    );
+    // An UPDATE that sets -0.0 keeps the row where it is.
+    assert_eq!(s.query("UPDATE z SET x = -0.0, n = 3").unwrap().affected, 1);
+    assert_eq!(q(&mut s, "SELECT x, n FROM z"), ["0.0|3"]);
+    // Unique index: the same.
+    s.execute(
+        "CREATE TABLE u (id INT PRIMARY KEY, y FLOAT);
+         CREATE UNIQUE INDEX u_y ON u (y);
+         INSERT INTO u VALUES (1, 0.0)",
+    )
+    .unwrap();
+    assert!(s.execute("INSERT INTO u VALUES (2, -0.0)").is_err());
+    // A default of -0.0 is 0.0 too.
+    s.execute("ALTER TABLE u ADD COLUMN d FLOAT DEFAULT -0.0")
+        .unwrap();
+    assert_eq!(q(&mut s, "SELECT d FROM u"), ["0.0"]);
+    // Grouping on a computed value: 0.0 * 1.0 and 0.0 * -1.0 are one group.
+    s.execute(
+        "CREATE TABLE g (id INT PRIMARY KEY, a FLOAT, b FLOAT);
+         INSERT INTO g VALUES (1, 0.0, 1.0), (2, 0.0, -1.0), (3, 2.0, 1.0)",
+    )
+    .unwrap();
+    assert_eq!(
+        q(&mut s, "SELECT COUNT(*) FROM g GROUP BY a * b ORDER BY 1"),
+        ["1", "2"]
+    );
+}
+
+/// A row whose key spells a FLOAT zero as -0.0 (written before -0.0 was
+/// turned into 0.0 on the way in) is deleted and rewritten under the key it
+/// has, not under the one its values would get today.
+#[test]
+fn a_row_stored_under_negative_zero_can_be_deleted_and_rewritten() {
+    for by_update in [false, true] {
+        let (_d, db) = open();
+        let mut s = Session::new(&db);
+        s.execute(
+            "CREATE TABLE z (x FLOAT PRIMARY KEY, n INT);
+             INSERT INTO z VALUES (0.0, 7)",
+        )
+        .unwrap();
+        // Move the row to the -0.0 spelling of its key.
+        let keys = raw_keys(&db, b"t/");
+        assert_eq!(keys.len(), 1);
+        let value = db.get(&keys[0]).unwrap().unwrap();
+        let old_key = with_negative_zero(&keys[0]);
+        db.delete(&keys[0]).unwrap();
+        db.put(&old_key, &value).unwrap();
+        assert_eq!(raw_keys(&db, b"t/"), [old_key.clone()]);
+        // A scan reads it, as -0.0; a primary-key lookup on zero does not
+        // find it (docs/sql.md, "Row encoding").
+        assert_eq!(q(&mut s, "SELECT x, n FROM z"), ["-0.0|7"]);
+        assert_eq!(q(&mut s, "SELECT n FROM z WHERE n = 7"), ["7"]);
+        assert!(q(&mut s, "SELECT n FROM z WHERE x = 0.0").is_empty());
+        if by_update {
+            // The rewrite moves it to the 0.0 key and leaves nothing behind.
+            assert_eq!(s.query("UPDATE z SET n = 8").unwrap().affected, 1);
+            assert_eq!(raw_keys(&db, b"t/"), [keys[0].clone()]);
+            assert_eq!(q(&mut s, "SELECT x, n FROM z WHERE x = 0.0"), ["0.0|8"]);
+        } else {
+            assert_eq!(s.query("DELETE FROM z").unwrap().affected, 1);
+            assert!(raw_keys(&db, b"t/").is_empty(), "the stored row is gone");
+            assert!(q(&mut s, "SELECT n FROM z").is_empty());
+        }
+    }
+}
+
+/// The same for a FLOAT that is not in the primary key. A stored -0.0
+/// joins with 0.0 through a hash join; an index built over it spells its
+/// entry -0.0, and that entry goes when the row is deleted or rewritten.
+#[test]
+fn a_stored_negative_zero_joins_and_its_index_entry_goes_with_the_row() {
+    const NEG_ZERO_KEY: [u8; 8] = [0x7f, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff];
+    const ZERO_KEY: [u8; 8] = [0x80, 0, 0, 0, 0, 0, 0, 0];
+    let holds = |k: &[u8], f: &[u8; 8]| k.windows(8).any(|w| w == f);
+    for by_update in [false, true] {
+        let (_d, db) = open();
+        let mut s = Session::new(&db);
+        s.execute(
+            "CREATE TABLE fb (id INT PRIMARY KEY, y FLOAT);
+             INSERT INTO fb VALUES (1, 0.0)",
+        )
+        .unwrap();
+        // Respell the stored y as -0.0: the row value ends with the
+        // FLOAT's eight little-endian bytes.
+        let keys = raw_keys(&db, b"t/");
+        assert_eq!(keys.len(), 1);
+        let mut value = db.get(&keys[0]).unwrap().unwrap();
+        let at = value.len() - 8;
+        assert_eq!(value[at..], 0f64.to_le_bytes());
+        value[at..].copy_from_slice(&(-0.0f64).to_le_bytes());
+        db.put(&keys[0], &value).unwrap();
+        assert_eq!(q(&mut s, "SELECT y FROM fb"), ["-0.0"]);
+
+        s.execute(
+            "CREATE TABLE fa (id INT PRIMARY KEY, x FLOAT);
+             INSERT INTO fa VALUES (1, 0.0), (2, -0.0), (3, 1.5)",
+        )
+        .unwrap();
+        // No index on fb.y yet: this is the hash join.
+        let join = "SELECT a.id, b.id FROM fa a LEFT JOIN fb b ON b.y = a.x ORDER BY 1";
+        assert_eq!(q(&mut s, join), ["1|1", "2|1", "3|NULL"]);
+        assert_eq!(
+            q(&mut s, "SELECT COUNT(*) FROM fa GROUP BY x ORDER BY 1"),
+            ["1", "2"]
+        );
+
+        // The index is built from the stored value, so its entry says -0.0.
+        s.execute("CREATE INDEX fb_y ON fb (y)").unwrap();
+        let entries = raw_keys(&db, b"i/");
+        assert_eq!(entries.len(), 1);
+        assert!(holds(&entries[0], &NEG_ZERO_KEY), "{:02x?}", entries[0]);
+        // A lookup on zero does not find that entry (docs/sql.md, "Row
+        // encoding"); a scan finds the row.
+        assert!(q(&mut s, "SELECT id FROM fb WHERE y = 0.0").is_empty());
+        assert_eq!(
+            q(&mut s, "SELECT id FROM fb WHERE id = 1 AND y = 0.0"),
+            ["1"]
+        );
+        if by_update {
+            assert_eq!(s.query("UPDATE fb SET y = y").unwrap().affected, 1);
+            let entries = raw_keys(&db, b"i/");
+            assert_eq!(entries.len(), 1, "the -0.0 entry is gone");
+            assert!(holds(&entries[0], &ZERO_KEY), "{:02x?}", entries[0]);
+            assert!(!holds(&entries[0], &NEG_ZERO_KEY));
+            assert_eq!(q(&mut s, "SELECT id, y FROM fb WHERE y = 0.0"), ["1|0.0"]);
+            assert_eq!(q(&mut s, join), ["1|1", "2|1", "3|NULL"]);
+        } else {
+            assert_eq!(s.query("DELETE FROM fb").unwrap().affected, 1);
+            assert!(raw_keys(&db, b"i/").is_empty(), "the entry is gone");
+            assert_eq!(q(&mut s, join), ["1|NULL", "2|NULL", "3|NULL"]);
+        }
+    }
 }
 
 type JoinRow = (i64, Option<i64>, Option<i64>);
