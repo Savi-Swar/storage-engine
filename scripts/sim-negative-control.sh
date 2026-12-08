@@ -9,8 +9,8 @@
 #   lost-wakeup        the engine notifying flush waiters without the lock
 #                      they check under, which hung a macOS CI run on Dec 6
 #                      (engine scenario; docs/flakes.md);
-#   group-commit-lost-wakeup  a group-commit leader broadcasting to parked
-#                      writers without the lock they check under
+#   group-commit-lost-wakeup  a group-commit leader waking a follower
+#                      before it stores the follower's result
 #                      (group-commit scenario; docs/fillbench.md).
 # Fails unless each control makes at least one seed fail.
 #

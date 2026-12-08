@@ -5,8 +5,8 @@
 //! Dec 6 (`docs/flakes.md`): with the `lost-wakeup` negative control some
 //! seeds must end in a deadlock, and without it every seed must finish.
 //! The writers' puts meet in group commit, so the same holds for the
-//! `group-commit-lost-wakeup` control (a leader broadcasting to parked
-//! writers without the lock they check under). Every put's value is
+//! `group-commit-lost-wakeup` control (a leader waking a follower before
+//! it stores the follower's result). Every put's value is
 //! distinct, and after the writers finish each key must read back as the
 //! last value its writer was told was written.
 

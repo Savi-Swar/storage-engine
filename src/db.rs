@@ -17,7 +17,7 @@ use serde::Serialize;
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU64, AtomicUsize, Ordering as AO};
+use std::sync::atomic::{AtomicU64, Ordering as AO};
 use std::sync::Arc;
 use std::thread::JoinHandle;
 use std::time::Duration;
@@ -189,123 +189,14 @@ struct Writer {
 }
 
 /// One queued write. Writers that arrive while another group is being
-/// committed wait here; the group leader writes all of them with one WAL
-/// `write(2)` (group commit), stores each one's result, sets `done`, and
-/// wakes the group's parked writers with one broadcast on its `GroupWait`.
+/// committed park here; the group leader writes all of them with one WAL
+/// `write(2)` (group commit) and wakes them with the result.
 struct Pending {
     /// `(kind, key, value)`; a batch gets consecutive sequence numbers and
     /// becomes visible to readers all at once.
     ops: Vec<(Kind, Vec<u8>, Vec<u8>)>,
-    /// Filled by the leader before it sets `done`.
-    result: Mutex<Option<Result<()>>>,
-    /// Set (SeqCst) once `result` is filled; a waiter reads `result` only
-    /// after seeing it.
-    done: AtomicBool,
-    /// The wait object of the group this write joined, current in the
-    /// queue when it was pushed.
-    group: Arc<GroupWait>,
-}
-
-/// Where the writers of one group park once they stop spinning. Each group
-/// gets its own, so a leader's broadcast wakes only the writers it just
-/// committed, not those of later groups still waiting on theirs.
-struct GroupWait {
-    mu: Mutex<()>,
+    done: Mutex<Option<Result<()>>>,
     cv: Cv,
-    /// Writers parked (or about to park) on `cv`; a leader that sees none
-    /// skips the lock and the broadcast.
-    parked: AtomicUsize,
-}
-
-impl GroupWait {
-    fn new() -> Arc<Self> {
-        Arc::new(GroupWait {
-            mu: Mutex::new(()),
-            cv: Cv::new(),
-            parked: AtomicUsize::new(0),
-        })
-    }
-}
-
-/// Writers waiting for the next group leader, and the wait object they
-/// park on. The leader takes both at once and puts a fresh `GroupWait` in.
-struct WriteQueue {
-    pending: Vec<Arc<Pending>>,
-    group: Arc<GroupWait>,
-}
-
-/// How a waiting writer polls before it parks in the OS, after RocksDB's
-/// `WriteThread::AwaitState`: a busy spin of `SPIN_ITERS` checks, then
-/// `thread::yield_now` for up to `YIELD_FOR`, then park. A group commits in
-/// about 10 us at 8 writers (docs/fillbench.md), so most waits end inside
-/// the window, and parking and waking through the OS cost about as much as
-/// the commit itself. The yield phase is adaptive, as RocksDB's is: it
-/// stops after `MAX_SLOW_YIELDS` yields that took `SLOW_YIELD` or more (or
-/// did not move the clock), since then the CPU is wanted by other threads;
-/// and a per-call-site credit, updated on one wait in `CREDIT_SAMPLE`,
-/// skips it altogether while yielding has mostly not paid off.
-const SPIN_ITERS: u32 = 200;
-const YIELD_FOR: Duration = Duration::from_micros(100);
-const SLOW_YIELD: Duration = Duration::from_micros(3);
-const MAX_SLOW_YIELDS: u32 = 3;
-const CREDIT_SAMPLE: u32 = 256;
-
-thread_local! {
-    static WAITS: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
-}
-
-/// Poll `ready` for the spin-then-yield window. Returns its last answer.
-/// `credit` is the call site's yield credit (see `SPIN_ITERS`). Never polls
-/// under a simulation, where a thread that does not reach a seam would keep
-/// the scheduler's baton forever.
-fn spin_until(credit: &AtomicI32, ready: impl Fn() -> bool) -> bool {
-    if rt::simulated() {
-        return ready();
-    }
-    for _ in 0..SPIN_ITERS {
-        if ready() {
-            return true;
-        }
-        std::hint::spin_loop();
-    }
-    let mut sampled = WAITS.with(|w| {
-        let n = w.get().wrapping_add(1);
-        w.set(n);
-        n % CREDIT_SAMPLE == 0
-    });
-    if !sampled && credit.load(AO::Relaxed) < 0 {
-        return ready();
-    }
-    let mut paid = false;
-    let mut slow = 0;
-    // rt-ok: real time on purpose; a simulation returned above.
-    let start = std::time::Instant::now();
-    let mut last = start;
-    while last.duration_since(start) <= YIELD_FOR {
-        std::thread::yield_now();
-        if ready() {
-            paid = true;
-            break;
-        }
-        // rt-ok: as above.
-        let now = std::time::Instant::now();
-        if now == last || now.duration_since(last) >= SLOW_YIELD {
-            slow += 1;
-            if slow >= MAX_SLOW_YIELDS {
-                sampled = true;
-                break;
-            }
-        }
-        last = now;
-    }
-    if sampled {
-        // Fixed-point decay by 1/1024 plus or minus 2^17, as RocksDB; the
-        // credit stays within +-2^27. Racy updates only lose a sample.
-        let v = credit.load(AO::Relaxed);
-        let v = v - v / 1024 + if paid { 131_072 } else { -131_072 };
-        credit.store(v, AO::Relaxed);
-    }
-    paid || ready()
 }
 
 fn clone_result(r: &Result<()>) -> Result<()> {
@@ -333,11 +224,7 @@ pub(crate) struct DbInner {
     _lock: rt::FileLock,
     writer: Mutex<Writer>,
     /// Writers waiting to be committed by the next group leader.
-    queue: Mutex<WriteQueue>,
-    /// Yield credits of the two waits (see `spin_until`): a follower for
-    /// its group, and a new leader for the writer lock.
-    follower_credit: AtomicI32,
-    leader_credit: AtomicI32,
+    queue: Mutex<Vec<Arc<Pending>>>,
     mem: RwLock<MemState>,
     pub(crate) versions: VersionSet,
     pub(crate) opener: Arc<TableOpener>,
@@ -483,12 +370,7 @@ impl Db {
             dir,
             _lock: lock,
             writer: Mutex::new(Writer { wal, last_seq }),
-            queue: Mutex::new(WriteQueue {
-                pending: Vec::new(),
-                group: GroupWait::new(),
-            }),
-            follower_credit: AtomicI32::new(0),
-            leader_credit: AtomicI32::new(0),
+            queue: Mutex::new(Vec::new()),
             mem: RwLock::new(MemState {
                 active: Arc::new(MemTable::new(new_log)),
                 imm: Vec::new(),
@@ -1000,63 +882,43 @@ impl DbInner {
                 ));
             }
         }
-        let (me, leader) = {
+        let me = Arc::new(Pending {
+            ops,
+            done: Mutex::new(None),
+            cv: Cv::new(),
+        });
+        let leader = {
             let mut q = self.queue.lock();
-            let me = Arc::new(Pending {
-                ops,
-                result: Mutex::new(None),
-                done: AtomicBool::new(false),
-                group: q.group.clone(),
-            });
-            q.pending.push(me.clone());
-            let leader = q.pending.len() == 1;
-            (me, leader)
+            q.push(me.clone());
+            q.len() == 1
         };
         if !leader {
             // Someone ahead of us will commit this write; wait for the result.
-            if !spin_until(&self.follower_credit, || me.done.load(AO::SeqCst)) {
-                let gw = &me.group;
-                let mut g = rt::lock(&gw.mu);
-                gw.parked.fetch_add(1, AO::SeqCst);
-                // Checked after counting ourselves in: either the leader sees
-                // `parked` > 0 and broadcasts under `mu` (which we hold until
-                // the wait registers), or we see `done` here.
-                while !me.done.load(AO::SeqCst) {
-                    gw.cv.wait(&mut g);
-                }
-                gw.parked.fetch_sub(1, AO::SeqCst);
+            let mut d = rt::lock(&me.done);
+            while d.is_none() {
+                me.cv.wait(&mut d);
             }
-            return me.result.lock().take().expect("result set before done");
+            return d.take().unwrap();
         }
         // Leader: wait for the previous group to finish, then take everyone
-        // who queued up meanwhile and commit them together. The previous
-        // leader holds the writer lock for one commit; poll for it first so
-        // the hand-off does not go through an OS wake-up.
-        spin_until(&self.leader_credit, || !self.writer.is_locked());
+        // who queued up meanwhile and commit them together.
         let mut w = rt::lock(&self.writer);
-        // Take the queued writers and their wait object together, so that
-        // exactly this batch parks on `group`; later writers get a new one.
-        let fresh = GroupWait::new();
-        let (batch, group) = {
-            let mut q = self.queue.lock();
-            let group = std::mem::replace(&mut q.group, fresh);
-            (std::mem::take(&mut q.pending), group)
-        };
+        let batch: Vec<Arc<Pending>> = std::mem::take(&mut *self.queue.lock());
         let result = self.write_group(&mut w, &batch);
         drop(w);
         for p in &batch {
             if !Arc::ptr_eq(p, &me) {
-                *p.result.lock() = Some(clone_result(&result));
-                p.done.store(true, AO::SeqCst);
+                if crate::broken("group-commit-lost-wakeup") {
+                    // Negative control: the wake-up goes out before the
+                    // result is there. A follower it wakes finds nothing
+                    // and parks again, for good.
+                    p.cv.notify_one();
+                    *rt::lock(&p.done) = Some(clone_result(&result));
+                    continue;
+                }
+                *rt::lock(&p.done) = Some(clone_result(&result));
+                p.cv.notify_one();
             }
-        }
-        // One broadcast wakes the parked writers of this group, and only
-        // them: later groups park on their own `GroupWait`.
-        if group.parked.load(AO::SeqCst) > 0 {
-            // The `group-commit-lost-wakeup` negative control broadcasts
-            // without the lock its waiters check under.
-            let _g = (!crate::broken("group-commit-lost-wakeup")).then(|| rt::lock(&group.mu));
-            group.cv.notify_all();
         }
         result
     }
