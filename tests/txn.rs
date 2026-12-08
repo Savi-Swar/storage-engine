@@ -637,3 +637,35 @@ fn holds_stay_behind_when_leadership_moves() {
     b.release_rows(b_held);
     a.release_rows(held);
 }
+
+/// A batch whose shard cannot answer is an error, never rows read as
+/// missing. Once the shard answers again, the same batch at the same
+/// snapshot reads its values.
+#[test]
+fn a_batch_that_cannot_be_answered_is_an_error_not_missing_rows() {
+    let (mut cl, admin) = two_shards();
+    let mut c = client(&admin.map);
+    // Three rows of one shard, so they travel as one batch.
+    let keys = vec![acct(0), acct(2), acct(4)];
+    let mut t = c.begin().unwrap();
+    for k in &keys {
+        t.put(k, b"v");
+    }
+    c.commit(t).unwrap();
+    let r = c.begin().unwrap();
+
+    // One node of three: no read index round can finish.
+    cl.stop(2);
+    cl.stop(3);
+    let mut short = ShardedClient::new(admin.map.clone());
+    short.timeout = Duration::from_secs(2);
+    let got = short.txn_get_many(&r, &keys);
+    assert!(got.is_err(), "a batch nobody answered read as {got:?}");
+
+    cl.restart(2);
+    cl.restart(3);
+    assert_eq!(
+        c.txn_get_many(&r, &keys).unwrap(),
+        vec![Some(b"v".to_vec()); 3]
+    );
+}
