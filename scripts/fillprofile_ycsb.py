@@ -10,6 +10,8 @@ whether the two builds' ranges overlap. Builds are `a` (new) and `b`
 (old), and optionally `c`; NEW picks the build compared with `b` (default
 `a`), and the summary calls it `a`. `paired` gives each round where both
 ran clean: the new build's read p99 over the old one's, minus 1, in %.
+`cpu_clean` repeats all of that over the runs whose only flag, if any, is
+`resident:` (a process over 1 GB that was not using CPU).
 """
 
 import json
@@ -19,7 +21,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from fillprofile_ab import flagged
+from fillprofile_ab import cpu_flags, flagged
 
 
 def summarize(runs: dict, state: dict, new: str = "a") -> dict:
@@ -46,27 +48,35 @@ def summarize(runs: dict, state: dict, new: str = "a") -> dict:
                 )
         if not per["a"] or not per["b"]:
             continue
-        row = {"rounds": per}
-        for b in ("a", "b"):
-            clean = [x["read_p99_us"] for x in per[b] if not x["flags"]]
-            row[b] = {"clean_runs": len(clean)}
-            if clean:
-                row[b].update(median=st.median(clean), range=[min(clean), max(clean)])
-        if "range" in row["a"] and "range" in row["b"]:
-            (a0, a1), (b0, b1) = row["a"]["range"], row["b"]["range"]
-            row["ranges_overlap"] = a0 <= b1 and b0 <= a1
-        olds = {x["round"]: x for x in per["b"] if not x["flags"]}
-        row["paired"] = [
-            {
-                "round": x["round"],
-                "p99_pct": 100
-                * (x["read_p99_us"] / olds[x["round"]]["read_p99_us"] - 1),
-            }
-            for x in per["a"]
-            if not x["flags"] and x["round"] in olds
-        ]
+        row = {"rounds": per, **over(per, lambda x: not x["flags"])}
+        # The same over runs with no flag but `resident:` (see fillprofile_ab).
+        row["cpu_clean"] = over(per, lambda x: not cpu_flags(x["flags"]))
         out[wl] = row
     return out
+
+
+def over(per: dict, ok) -> dict:
+    """Each build's median and range over the runs `ok` accepts, whether
+    the ranges overlap, and the paired difference per round."""
+    row = {}
+    for b in ("a", "b"):
+        clean = [x["read_p99_us"] for x in per[b] if ok(x)]
+        row[b] = {"clean_runs": len(clean)}
+        if clean:
+            row[b].update(median=st.median(clean), range=[min(clean), max(clean)])
+    if "range" in row["a"] and "range" in row["b"]:
+        (a0, a1), (b0, b1) = row["a"]["range"], row["b"]["range"]
+        row["ranges_overlap"] = a0 <= b1 and b0 <= a1
+    olds = {x["round"]: x for x in per["b"] if ok(x)}
+    row["paired"] = [
+        {
+            "round": x["round"],
+            "p99_pct": 100 * (x["read_p99_us"] / olds[x["round"]]["read_p99_us"] - 1),
+        }
+        for x in per["a"]
+        if ok(x) and x["round"] in olds
+    ]
+    return row
 
 
 def main():

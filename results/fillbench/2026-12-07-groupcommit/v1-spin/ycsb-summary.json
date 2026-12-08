@@ -52,7 +52,7 @@
      "ops_per_sec": 395309.8006974405,
      "flags": [
       "start load 3.43",
-      "busy: Claude Helper (Renderer)",
+      "resident: Claude Helper (Renderer)",
       "on battery"
      ]
     },
@@ -80,7 +80,16 @@
   "b": {
    "clean_runs": 0
   },
-  "paired": []
+  "paired": [],
+  "cpu_clean": {
+   "a": {
+    "clean_runs": 0
+   },
+   "b": {
+    "clean_runs": 0
+   },
+   "paired": []
+  }
  },
  "b": {
   "rounds": {
@@ -135,7 +144,7 @@
      "ops_per_sec": 1905860.3482811893,
      "flags": [
       "start load 3.43",
-      "busy: Claude Helper (Renderer)",
+      "resident: Claude Helper (Renderer)",
       "on battery"
      ]
     },
@@ -163,7 +172,16 @@
   "b": {
    "clean_runs": 0
   },
-  "paired": []
+  "paired": [],
+  "cpu_clean": {
+   "a": {
+    "clean_runs": 0
+   },
+   "b": {
+    "clean_runs": 0
+   },
+   "paired": []
+  }
  },
  "c": {
   "rounds": {
@@ -218,7 +236,7 @@
      "ops_per_sec": 1813603.2942290239,
      "flags": [
       "start load 3.43",
-      "busy: Claude Helper (Renderer)",
+      "resident: Claude Helper (Renderer)",
       "on battery"
      ]
     },
@@ -246,7 +264,16 @@
   "b": {
    "clean_runs": 0
   },
-  "paired": []
+  "paired": [],
+  "cpu_clean": {
+   "a": {
+    "clean_runs": 0
+   },
+   "b": {
+    "clean_runs": 0
+   },
+   "paired": []
+  }
  },
  "d": {
   "rounds": {
@@ -301,7 +328,7 @@
      "ops_per_sec": 2182866.1591920503,
      "flags": [
       "start load 3.43",
-      "busy: Claude Helper (Renderer)",
+      "resident: Claude Helper (Renderer)",
       "on battery"
      ]
     },
@@ -329,7 +356,16 @@
   "b": {
    "clean_runs": 0
   },
-  "paired": []
+  "paired": [],
+  "cpu_clean": {
+   "a": {
+    "clean_runs": 0
+   },
+   "b": {
+    "clean_runs": 0
+   },
+   "paired": []
+  }
  },
  "f": {
   "rounds": {
@@ -384,7 +420,7 @@
      "ops_per_sec": 379771.38237495255,
      "flags": [
       "start load 3.43",
-      "busy: Claude Helper (Renderer)",
+      "resident: Claude Helper (Renderer)",
       "on battery"
      ]
     },
@@ -412,6 +448,15 @@
   "b": {
    "clean_runs": 0
   },
-  "paired": []
+  "paired": [],
+  "cpu_clean": {
+   "a": {
+    "clean_runs": 0
+   },
+   "b": {
+    "clean_runs": 0
+   },
+   "paired": []
+  }
  }
 }

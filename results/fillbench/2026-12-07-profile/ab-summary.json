@@ -9,6 +9,7 @@
    "b": 362571.3480747363,
    "a_over_b_pct": 1.1344889767709976,
    "clean": true,
+   "cpu_clean": true,
    "flags": {
     "a": [],
     "b": []
@@ -20,6 +21,7 @@
    "b": 359121.2726669842,
    "a_over_b_pct": 0.4260260190585008,
    "clean": true,
+   "cpu_clean": true,
    "flags": {
     "a": [],
     "b": []
@@ -31,6 +33,7 @@
    "b": 358759.802789288,
    "a_over_b_pct": 2.3654872285973294,
    "clean": true,
+   "cpu_clean": true,
    "flags": {
     "a": [],
     "b": []
@@ -42,6 +45,7 @@
    "b": 353111.6157933181,
    "a_over_b_pct": 3.102057221742327,
    "clean": true,
+   "cpu_clean": true,
    "flags": {
     "a": [],
     "b": []
@@ -53,6 +57,7 @@
    "b": 363165.781950508,
    "a_over_b_pct": 1.592679633755023,
    "clean": true,
+   "cpu_clean": true,
    "flags": {
     "a": [],
     "b": []
@@ -64,19 +69,45 @@
    "b": 336741.9895018511,
    "a_over_b_pct": -4.20088928878255,
    "clean": false,
+   "cpu_clean": false,
    "flags": {
     "a": [
      "start load 4.42",
      "on battery"
     ],
     "b": [
-     "busy: Claude Helper (Renderer)",
+     "resident: Claude Helper (Renderer)",
      "on battery"
     ]
    }
   }
  ],
  "clean": {
+  "pairs": 5,
+  "a_median": 366684.6800515742,
+  "b_median": 359121.2726669842,
+  "median_ratio_pct": 2.10608726362016,
+  "a_faster": 5,
+  "a_range": [
+   360651.2227285195,
+   368949.84939640097
+  ],
+  "b_range": [
+   353111.6157933181,
+   363165.781950508
+  ],
+  "ranges_overlap": true,
+  "paired_pct": [
+   1.1344889767709976,
+   0.4260260190585008,
+   2.3654872285973294,
+   3.102057221742327,
+   1.592679633755023
+  ],
+  "paired_mean_pct": 1.7241478159848356,
+  "paired_sd_pct": 1.044036900916603
+ },
+ "cpu_clean": {
   "pairs": 5,
   "a_median": 366684.6800515742,
   "b_median": 359121.2726669842,
@@ -162,11 +193,12 @@
     "writes_per_sec": 450612.1915057483,
     "flags": [
      "start load 5.92",
-     "busy: Claude Helper (Renderer)",
+     "resident: Claude Helper (Renderer)",
      "on battery"
     ]
    }
   ],
-  "unflagged_spread_pct": 1.5177143747677542
+  "unflagged_spread_pct": 1.5177143747677542,
+  "cpu_unflagged_spread_pct": 1.5177143747677542
  }
 }

@@ -9,7 +9,9 @@ is flagged when its start load was over 3.0, any process other than it
 used more than 50% CPU or 1 GB at its start, the machine was on battery at
 its start or end, or the machine slept during it (`kern.waketime` changed;
 recorded from Dec 8 on). A pair is clean when neither
-of its runs is flagged. Builds are `a` (new) and `b` (old), and optionally
+of its runs is flagged. A process over 1 GB that was using 50% CPU or less
+is flagged `resident:` and not `busy:`; a pair is `cpu_clean` when its runs
+have no flag other than that one, and the summary gives both sets. Builds are `a` (new) and `b` (old), and optionally
 a third, `c`; NEW picks the build compared with `b` (default `a`), and the
 summary calls it `a`. The drift control is the other engine's runs in the
 same rounds.
@@ -26,7 +28,10 @@ def flagged(before: dict, after: dict | None = None) -> list[str]:
     why = []
     if before["load1"] > 3.0:
         why.append(f"start load {before['load1']}")
-    why += [f"busy: {b.split('/')[-1].strip()}" for b in before["busy"]]
+    for b in before["busy"]:
+        # "<%cpu> <rss KB> <path>": listed for CPU over 50% or 1 GB resident.
+        kind = "busy" if float(b.split()[0]) > 50 else "resident"
+        why.append(f"{kind}: {b.split('/')[-1].strip()}")
     after = after or {}
     if before.get("on_ac") is False or after.get("on_ac") is False:
         why.append("on battery")
@@ -36,6 +41,12 @@ def flagged(before: dict, after: dict | None = None) -> list[str]:
     ):
         why.append("slept during the run")
     return why
+
+
+def cpu_flags(flags: list[str]) -> list[str]:
+    """The flags that say something else may have taken CPU or time: all
+    but `resident:` (a process over 1 GB that was not using CPU)."""
+    return [f for f in flags if not f.startswith("resident: ")]
 
 
 TAG = re.compile(r"^ab(\d+)-(?:[a-z]+-)?([abc])-(lsm|rocksdb)$")
@@ -75,6 +86,7 @@ def summarize(
                     "a_over_b_pct": 100
                     * (a["writes_per_sec"] / b["writes_per_sec"] - 1),
                     "clean": not a["flags"] and not b["flags"],
+                    "cpu_clean": not cpu_flags(a["flags"] + b["flags"]),
                     "flags": {"a": a["flags"], "b": b["flags"]},
                 }
             )
@@ -105,6 +117,7 @@ def summarize(
         }
 
     ctl = [c["writes_per_sec"] for c in control if not c["flags"]]
+    cpu_ctl = [c["writes_per_sec"] for c in control if not cpu_flags(c["flags"])]
     named = {"new": new} if new != "a" else {}
     return {
         **named,
@@ -113,11 +126,17 @@ def summarize(
         "value_size": value_size,
         "pairs": pairs,
         "clean": side([p for p in pairs if p["clean"]]),
+        "cpu_clean": side([p for p in pairs if p["cpu_clean"]]),
         "all": side(pairs),
         "control": {
             "runs": control,
             "unflagged_spread_pct": 100 * (max(ctl) - min(ctl)) / st.median(ctl)
             if ctl
+            else None,
+            "cpu_unflagged_spread_pct": 100
+            * (max(cpu_ctl) - min(cpu_ctl))
+            / st.median(cpu_ctl)
+            if cpu_ctl
             else None,
         },
     }

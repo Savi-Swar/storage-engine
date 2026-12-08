@@ -173,6 +173,35 @@ class AB(unittest.TestCase):
         self.assertEqual(s["pairs"][2]["flags"]["a"], ["busy: other"])
         self.assertAlmostEqual(s["control"]["unflagged_spread_pct"], 100 * 10 / 505)
 
+    def test_a_large_idle_process_is_flagged_resident_not_busy(self):
+        rows, tags, st = [], [], {}
+        for k, (a, b) in enumerate([(110, 100), (120, 100)], 1):
+            for build, v in (("b", b), ("a", a)):
+                tags.append(f"ab{k}-fillseq-{build}-lsm")
+                rows.append(frow("lsm", v))
+                st[tags[-1]] = state()
+            tags.append(f"ab{k}-fillseq-a-rocksdb")
+            rows.append(frow("rocksdb", 500 + 10 * k))
+            st[tags[-1]] = state()
+        # 2 GB resident at 30% CPU in round 1; 60% CPU in round 2.
+        st["ab1-fillseq-a-lsm"] = state(busy=["30.0 2097152 /Apps/Big Helper"])
+        st["ab1-fillseq-a-rocksdb"] = state(busy=["30.0 2097152 /Apps/Big Helper"])
+        st["ab2-fillseq-b-lsm"] = state(busy=["60.0 2097152 /Apps/Big Helper"])
+        s = ab.summarize(rows, tags, st)
+        self.assertEqual(s["pairs"][0]["flags"]["a"], ["resident: Big Helper"])
+        self.assertEqual(s["pairs"][1]["flags"]["b"], ["busy: Big Helper"])
+        self.assertEqual([p["clean"] for p in s["pairs"]], [False, False])
+        self.assertEqual([p["cpu_clean"] for p in s["pairs"]], [True, False])
+        self.assertIsNone(s["clean"])
+        self.assertEqual(s["cpu_clean"]["pairs"], 1)
+        self.assertAlmostEqual(s["cpu_clean"]["paired_pct"][0], 10.0)
+        # The control: round 2 is unflagged, round 1 only resident.
+        self.assertAlmostEqual(s["control"]["unflagged_spread_pct"], 0.0)
+        self.assertAlmostEqual(s["control"]["cpu_unflagged_spread_pct"], 100 * 10 / 515)
+        self.assertEqual(
+            ab.cpu_flags(["resident: x", "start load 3.5"]), ["start load 3.5"]
+        )
+
     def test_battery_and_sleep_are_flagged(self):
         on = {"load1": 1.0, "busy": [], "on_ac": True, "waketime": "w1"}
         self.assertEqual(ab.flagged(on, dict(on)), [])
