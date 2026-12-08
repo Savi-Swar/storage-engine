@@ -105,6 +105,28 @@ fn node_config(dir: &Path, id: u64, cfg: &ClusterConfig) -> NodeConfig {
     nc
 }
 
+/// Whether the heal loop may restart node `n`, found down after the final
+/// heal with `why` as the reason it stopped itself (`None`: it did not).
+/// Only a node that was running while faults were still injected, and only
+/// once: its stop must name an injected fault, the damage it carried over
+/// from before the heal. A node started after the heal has seen no injected
+/// fault, so any stop of it is a bug, as is any other reason.
+fn heal_restart(n: u64, started_after_heal: bool, why: Option<&str>) -> Result<(), String> {
+    match why {
+        _ if started_after_heal => Err(format!(
+            "node {n} stopped after the heal, with no fault injected since it started: {}",
+            why.unwrap_or("it did not stop itself")
+        )),
+        Some(w) if w.contains("injected") => Ok(()),
+        Some(w) => Err(format!(
+            "node {n} stopped after the heal, not on an injected fault: {w}"
+        )),
+        None => Err(format!(
+            "node {n} went down after the heal without stopping itself"
+        )),
+    }
+}
+
 /// Boot `id` in a thread of its own (so a crash during start is a crash of
 /// that node, not of the driver). The thread keeps the node, and parks.
 fn boot(world: &Arc<World>, dir: &Path, id: u64, cfg: &ClusterConfig) -> mpsc::Receiver<String> {
@@ -381,15 +403,16 @@ fn drive(world: &Arc<World>, cfg: &ClusterConfig, dir: &Path) -> Driven {
     world.heal();
     world.stop_io_faults();
     world.unpause_all();
+    // Nodes started with injection over: none of them may stop again.
+    let mut started_after_heal = BTreeSet::new();
     for &n in &ids {
         if !world.is_alive(n) {
             booting.insert(n, boot(world, dir, n, cfg));
+            started_after_heal.insert(n);
             nem.restarts += 1;
         }
     }
     healed.store(true, Ordering::SeqCst);
-    // Nodes started with injection over: none of them may stop again.
-    let mut started_after_heal: BTreeSet<u64> = booting.keys().copied().collect();
     let heal_end = world.now_ns() + Duration::from_secs(cfg.heal_secs).as_nanos() as u64;
     while world.now_ns() < heal_end {
         rt::sleep(Duration::from_millis(100));
@@ -400,18 +423,17 @@ fn drive(world: &Arc<World>, cfg: &ClusterConfig, dir: &Path) -> Driven {
         // A node that was up through the heal can still stop itself on
         // damage from before it: an engine keeps an injected flush failure
         // as its background error, and the replica stops at its next write
-        // (PR 56). Restart it once, as a supervisor would. A node started
-        // after the heal has seen no injected fault, so it must not stop.
+        // (PR 56). Restart it once, as a supervisor would (`heal_restart`).
         for &n in &ids {
             if world.is_alive(n) || booting.contains_key(&n) {
                 continue;
             }
-            if !started_after_heal.insert(n) {
-                world.fail(format!(
-                    "node {n} stopped after the heal, with no fault injected since it started"
-                ));
+            let why = world.stop_reason(n);
+            if let Err(msg) = heal_restart(n, started_after_heal.contains(&n), why.as_deref()) {
+                world.fail(msg);
                 return done(nem, &history, &stats);
             }
+            started_after_heal.insert(n);
             booting.insert(n, boot(world, dir, n, cfg));
             nem.heal_restarts += 1;
         }
@@ -424,4 +446,29 @@ fn drive(world: &Arc<World>, cfg: &ClusterConfig, dir: &Path) -> Driven {
         }
     }
     done(nem, &history, &stats)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::heal_restart;
+
+    #[test]
+    fn heal_restarts_only_an_injected_stop_of_a_node_up_through_the_heal() {
+        let inj = "rkv-2 shard 0: cannot record the applied marker at 9: io error: injected WAL write failure";
+        assert!(heal_restart(2, false, Some(inj)).is_ok());
+        // Started after the heal: no injected fault could have stopped it.
+        let e = heal_restart(2, true, Some(inj)).unwrap_err();
+        assert!(e.contains("no fault injected since it started"), "{e}");
+        assert!(heal_restart(2, true, None).is_err());
+        // Up through the heal, but the stop is not an injected fault's.
+        let e = heal_restart(
+            2,
+            false,
+            Some("rkv-2 shard 0: apply put at 9: corruption: bad block"),
+        )
+        .unwrap_err();
+        assert!(e.contains("not on an injected fault"), "{e}");
+        // Down without stopping itself (crashes end at the heal).
+        assert!(heal_restart(2, false, None).is_err());
+    }
 }

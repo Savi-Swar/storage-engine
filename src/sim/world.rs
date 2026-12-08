@@ -165,6 +165,8 @@ struct NodeState {
     alive: bool,
     paused_until: u64,
     skew_ns: i64,
+    /// Why this incarnation stopped itself (`rt::fail_stop`), if it did.
+    stopped_why: Option<String>,
 }
 
 #[derive(Clone, Debug, Default, serde::Serialize)]
@@ -405,17 +407,28 @@ impl World {
             alive: false,
             paused_until: 0,
             skew_ns: 0,
+            stopped_why: None,
         });
         assert!(!n.alive, "node {node} is already running");
         n.incarnation += 1;
         n.alive = true;
         n.paused_until = 0;
+        n.stopped_why = None;
         let k = (node, n.incarnation);
         if k.1 > 1 {
             st.stats.restarts += 1;
         }
         st.mix(0xb007 ^ (node << 8) ^ k.1 as u64);
         k
+    }
+
+    /// The reason `node`'s current incarnation stopped itself with
+    /// (`rt::fail_stop`), or `None` if it is running, crashed, or never ran.
+    pub fn stop_reason(&self, node: u64) -> Option<String> {
+        self.lock()
+            .nodes
+            .get(&node)
+            .and_then(|n| n.stopped_why.clone())
     }
 
     pub fn is_alive(&self, node: u64) -> bool {
@@ -866,6 +879,9 @@ impl Hooks for SimHooks {
         // The reason without its numbers, so the counts group.
         let what: String = why.chars().filter(|c| !c.is_ascii_digit()).collect();
         *st.stats.fail_stops.entry(what).or_default() += 1;
+        if let Some(n) = st.nodes.get_mut(&k.0).filter(|n| n.incarnation == k.1) {
+            n.stopped_why = Some(why.to_string());
+        }
         World::crash_locked(&mut st, k.0);
         drop(st);
         let me = World::me();

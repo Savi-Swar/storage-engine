@@ -154,6 +154,34 @@ fn failpoints_crash_until_the_final_heal_and_not_after() {
 }
 
 #[test]
+fn a_fail_stop_records_its_reason_until_the_next_boot() {
+    let world = World::new(WorldConfig::new(7));
+    let w = world.clone();
+    world.run(move || {
+        assert_eq!(w.stop_reason(1), None);
+        let k = w.boot(1);
+        rt::with_hooks(w.hooks(Some(k)), || {
+            rt::spawn("n1".into(), || {
+                rt::sleep(Duration::from_millis(5));
+                rt::fail_stop("node 1: injected test stop");
+            })
+            .unwrap();
+        });
+        rt::sleep(Duration::from_millis(1));
+        assert_eq!(w.stop_reason(1), None, "running");
+        rt::sleep(Duration::from_millis(20));
+        assert!(!w.is_alive(1));
+        assert_eq!(
+            w.stop_reason(1).as_deref(),
+            Some("node 1: injected test stop")
+        );
+        w.boot(1);
+        assert_eq!(w.stop_reason(1), None, "a new incarnation has not stopped");
+        assert!(w.failure().is_none());
+    });
+}
+
+#[test]
 fn a_paused_node_runs_again_after_the_pause() {
     let world = World::new(WorldConfig::new(7));
     let w = world.clone();
