@@ -25,6 +25,17 @@ pub fn get_varint(buf: &[u8], pos: &mut usize) -> Option<u64> {
     None
 }
 
+/// How much room to reserve for `n` items a decoder was told to expect,
+/// with `left` bytes still unread. The count comes off the wire or the
+/// disk, so it is not trusted: every item takes at least one byte, and
+/// past a modest size the vector can grow as items really arrive. A frame
+/// of a few bytes that claims 2^60 items then fails at its first missing
+/// item, without asking the allocator for the lot first.
+pub fn claimed(n: u64, left: usize) -> usize {
+    const MOST: usize = 1024;
+    usize::try_from(n).unwrap_or(usize::MAX).min(left).min(MOST)
+}
+
 pub fn put_u32(buf: &mut Vec<u8>, v: u32) {
     buf.extend_from_slice(&v.to_le_bytes());
 }
@@ -44,6 +55,18 @@ pub fn get_u64(buf: &[u8]) -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn room_reserved_for_a_claimed_count_is_bounded() {
+        assert_eq!(claimed(0, 100), 0);
+        assert_eq!(claimed(3, 100), 3);
+        // No more items than bytes left.
+        assert_eq!(claimed(50, 7), 7);
+        assert_eq!(claimed(u64::MAX, 0), 0);
+        // And never more than a fixed amount up front.
+        assert_eq!(claimed(1 << 40, 1 << 30), 1024);
+        assert_eq!(claimed(u64::MAX, usize::MAX), 1024);
+    }
 
     #[test]
     fn varint_round_trip() {

@@ -1,0 +1,212 @@
+{
+ "engine": "lsm",
+ "workload": "fillseq",
+ "value_size": 100,
+ "pairs": [
+  {
+   "round": 1,
+   "a": 469296.4955582608,
+   "b": 353184.31076791056,
+   "a_over_b_pct": 32.87580485608024,
+   "clean": false,
+   "flags": {
+    "a": [
+     "on battery"
+    ],
+    "b": [
+     "on battery"
+    ]
+   }
+  },
+  {
+   "round": 2,
+   "a": 478142.38455184235,
+   "b": 340385.66032637167,
+   "a_over_b_pct": 40.47077779169237,
+   "clean": false,
+   "flags": {
+    "a": [
+     "start load 4.1",
+     "busy: Claude Helper (Renderer)",
+     "on battery"
+    ],
+    "b": [
+     "busy: Claude Helper (Renderer)",
+     "on battery"
+    ]
+   }
+  },
+  {
+   "round": 3,
+   "a": 480167.7778336951,
+   "b": 349348.60640293045,
+   "a_over_b_pct": 37.446598908106395,
+   "clean": false,
+   "flags": {
+    "a": [
+     "busy: Claude Helper (Renderer)",
+     "on battery"
+    ],
+    "b": [
+     "busy: Claude Helper (Renderer)",
+     "on battery"
+    ]
+   }
+  },
+  {
+   "round": 4,
+   "a": 447788.02162844135,
+   "b": 329481.360460586,
+   "a_over_b_pct": 35.90693598037626,
+   "clean": false,
+   "flags": {
+    "a": [
+     "busy: Google Chrome Helper (Aperitif Renderer)",
+     "on battery"
+    ],
+    "b": [
+     "start load 3.97",
+     "on battery"
+    ]
+   }
+  },
+  {
+   "round": 5,
+   "a": 462513.222626474,
+   "b": 332571.5147576217,
+   "a_over_b_pct": 39.071809250877635,
+   "clean": false,
+   "flags": {
+    "a": [
+     "on battery"
+    ],
+    "b": [
+     "on battery"
+    ]
+   }
+  },
+  {
+   "round": 6,
+   "a": 453720.8233938343,
+   "b": 314970.71042244224,
+   "a_over_b_pct": 44.051750966081535,
+   "clean": false,
+   "flags": {
+    "a": [
+     "start load 3.9",
+     "on battery"
+    ],
+    "b": [
+     "on battery"
+    ]
+   }
+  },
+  {
+   "round": 7,
+   "a": 471523.6781661987,
+   "b": 342007.57771714474,
+   "a_over_b_pct": 37.869365735565495,
+   "clean": false,
+   "flags": {
+    "a": [
+     "on battery"
+    ],
+    "b": [
+     "start load 3.21",
+     "on battery"
+    ]
+   }
+  }
+ ],
+ "clean": null,
+ "all": {
+  "pairs": 7,
+  "a_median": 469296.4955582608,
+  "b_median": 340385.66032637167,
+  "median_ratio_pct": 37.87199352296031,
+  "a_faster": 7,
+  "a_range": [
+   447788.02162844135,
+   480167.7778336951
+  ],
+  "b_range": [
+   314970.71042244224,
+   353184.31076791056
+  ],
+  "ranges_overlap": false,
+  "paired_pct": [
+   32.87580485608024,
+   40.47077779169237,
+   37.446598908106395,
+   35.90693598037626,
+   39.071809250877635,
+   44.051750966081535,
+   37.869365735565495
+  ],
+  "paired_mean_pct": 38.24186335553999,
+  "paired_sd_pct": 3.522057483090251
+ },
+ "control": {
+  "runs": [
+   {
+    "round": 1,
+    "writes_per_sec": 497606.3308338645,
+    "flags": [
+     "on battery"
+    ]
+   },
+   {
+    "round": 2,
+    "writes_per_sec": 383982.784515839,
+    "flags": [
+     "start load 3.72",
+     "busy: Claude Helper (Renderer)",
+     "on battery"
+    ]
+   },
+   {
+    "round": 3,
+    "writes_per_sec": 441181.333525704,
+    "flags": [
+     "busy: Google Chrome Helper (Aperitif Renderer)",
+     "on battery"
+    ]
+   },
+   {
+    "round": 4,
+    "writes_per_sec": 422079.7691839561,
+    "flags": [
+     "busy: Claude Helper (Renderer)",
+     "on battery"
+    ]
+   },
+   {
+    "round": 5,
+    "writes_per_sec": 429064.1234867297,
+    "flags": [
+     "start load 3.25",
+     "busy: Google Chrome Helper (Aperitif Renderer)",
+     "on battery"
+    ]
+   },
+   {
+    "round": 6,
+    "writes_per_sec": 421625.5004263776,
+    "flags": [
+     "start load 3.97",
+     "busy: duetexpertd",
+     "on battery"
+    ]
+   },
+   {
+    "round": 7,
+    "writes_per_sec": 339477.4976651109,
+    "flags": [
+     "start load 3.35",
+     "on battery"
+    ]
+   }
+  ],
+  "unflagged_spread_pct": null
+ }
+}
