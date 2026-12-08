@@ -75,6 +75,7 @@ class Driver:
         self.lines = queue.Queue()
         self.reader = threading.Thread(target=self._read, daemon=True)
         self.reader.start()
+        self.closed = False
 
     def _read(self):
         for line in self.p.stdout:
@@ -83,10 +84,12 @@ class Driver:
 
     def kill(self):
         """Kill the driver and whatever it started."""
-        try:
+        if self.closed:
+            return  # reaped: its group id may belong to someone else by now
+        # ProcessLookupError: the whole group has gone. PermissionError:
+        # macOS's answer when the group holds only a dead, unreaped leader.
+        with contextlib.suppress(ProcessLookupError, PermissionError):
             os.killpg(self.p.pid, signal.SIGKILL)
-        except ProcessLookupError:
-            pass  # the whole group has gone
 
     def send(self, req):
         self.p.stdin.write(json.dumps(req) + "\n")
@@ -113,14 +116,19 @@ class Driver:
         return self.call("get", key=k.hex())
 
     def close(self):
-        # A driver that has died already, or does not exit when its input
-        # ends, is killed below like any other.
-        with contextlib.suppress(OSError, subprocess.TimeoutExpired):
+        if self.closed:
+            return
+        # Closing its input asks the driver to exit. A driver that died
+        # mid-case leaves the failed request in the buffer, and the close
+        # fails on it again.
+        with contextlib.suppress(OSError):
             self.p.stdin.close()
+        with contextlib.suppress(subprocess.TimeoutExpired):
             self.p.wait(timeout=5)
         # Even after a clean exit: a wrapper can exit and leave its child.
         self.kill()
         self.p.wait()
+        self.closed = True
         # Closing the pipe would wait for the reader's read, and that read
         # ends only when every holder of the pipe has gone. If one outlived
         # the group, leave the pipe to the daemon thread.
@@ -454,7 +462,20 @@ CASES = {
 }
 
 
+def exit_on_signals():
+    """A closed terminal or a cancelled job unwinds like Ctrl-C does, so each
+    case's `finally` closes its driver and the cluster comes down. A driver
+    has its own process group and would not get the signal itself."""
+
+    def leave(signum, _frame):
+        sys.exit(128 + signum)
+
+    for sig in (signal.SIGTERM, signal.SIGHUP):
+        signal.signal(sig, leave)
+
+
 def main():
+    exit_on_signals()
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--driver", required=True)
     ap.add_argument("--rkv", default="target/release/rkv")
