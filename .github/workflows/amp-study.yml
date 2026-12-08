@@ -54,9 +54,16 @@ jobs:
             git worktree add -q base-src "$base"
             (cd base-src && CARGO_TARGET_DIR=../target cargo build --release --features rocksdb-bench --bin ycsb)
             cp target/release/ycsb bin/ycsb-base
+            # The two checkouts are one package to cargo, and the head's
+            # sources are older than the base's artifacts, so without this
+            # the next build is "fresh" and the head binary is the base's.
+            cargo clean --release -p storage-engine
           fi
           cargo build --release --features rocksdb-bench --bin ycsb
           cp target/release/ycsb bin/ycsb
+          if [ -n "$AMP_BASE" ] && [ "$base" != "$(git rev-parse HEAD)" ] && cmp -s bin/ycsb bin/ycsb-base; then
+            echo "the head and base binaries are identical"; exit 1
+          fi
       - name: runs
         run: |
           set -eu
