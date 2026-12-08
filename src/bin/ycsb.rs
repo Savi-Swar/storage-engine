@@ -769,6 +769,18 @@ fn machine() -> Value {
             .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
             .unwrap_or_default()
     };
+    if cfg!(target_os = "linux") {
+        let read = |p: &str| std::fs::read_to_string(p).unwrap_or_default();
+        return json!({
+            "cpu": cpuinfo_model(&read("/proc/cpuinfo")),
+            "ncpu": std::thread::available_parallelism().map_or(String::new(), |n| n.to_string()),
+            "mem_bytes": meminfo_total_bytes(&read("/proc/meminfo"))
+                .map_or(String::new(), |b| b.to_string()),
+            "os": out(&["uname", "-sr"]),
+            "rustc": out(&["rustc", "--version"]),
+            "loadavg": proc_loadavg(&read("/proc/loadavg")),
+        });
+    }
     json!({
         "cpu": out(&["sysctl", "-n", "machdep.cpu.brand_string"]),
         "ncpu": out(&["sysctl", "-n", "hw.ncpu"]),
@@ -779,6 +791,34 @@ fn machine() -> Value {
         // the machine shows up here and in the run-to-run spread.
         "loadavg": out(&["sysctl", "-n", "vm.loadavg"]),
     })
+}
+
+/// The first `model name` of /proc/cpuinfo; empty where there is none (some
+/// ARM kernels).
+fn cpuinfo_model(text: &str) -> String {
+    text.lines()
+        .filter_map(|l| l.strip_prefix("model name"))
+        .find_map(|rest| rest.trim_start().strip_prefix(':'))
+        .map_or(String::new(), |v| v.trim().to_string())
+}
+
+/// `MemTotal` of /proc/meminfo, in bytes.
+fn meminfo_total_bytes(text: &str) -> Option<u64> {
+    let kb = text.lines().find_map(|l| l.strip_prefix("MemTotal:"))?;
+    let kb: u64 = kb.trim().strip_suffix("kB")?.trim().parse().ok()?;
+    kb.checked_mul(1024)
+}
+
+/// The 1/5/15-minute load averages of /proc/loadavg, in the shape
+/// `sysctl -n vm.loadavg` prints them (`{ 1.00 2.00 3.00 }`), so the
+/// scripts read both.
+fn proc_loadavg(text: &str) -> String {
+    let f: Vec<&str> = text.split_whitespace().take(3).collect();
+    if f.len() == 3 && f.iter().all(|x| x.parse::<f64>().is_ok()) {
+        format!("{{ {} {} {} }}", f[0], f[1], f[2])
+    } else {
+        String::new()
+    }
 }
 
 /// Every record must read back: a full scan counts them, and a sample of
@@ -1059,6 +1099,43 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_machine_is_read_from_proc_on_linux() {
+        let cpuinfo = "processor\t: 0\nvendor_id\t: AuthenticAMD\n\
+                       model name\t: AMD EPYC 7763 64-Core Processor\n\
+                       processor\t: 1\nmodel name\t: another\n";
+        assert_eq!(cpuinfo_model(cpuinfo), "AMD EPYC 7763 64-Core Processor");
+        assert_eq!(cpuinfo_model("processor\t: 0\nBogoMIPS\t: 50.00\n"), "");
+
+        let meminfo = "MemTotal:       16373292 kB\nMemFree:         1000 kB\n";
+        assert_eq!(meminfo_total_bytes(meminfo), Some(16_373_292 * 1024));
+        assert_eq!(meminfo_total_bytes("MemFree: 1000 kB\n"), None);
+        assert_eq!(meminfo_total_bytes("MemTotal: lots\n"), None);
+
+        assert_eq!(
+            proc_loadavg("4.76 3.25 1.55 9/412 20311\n"),
+            "{ 4.76 3.25 1.55 }"
+        );
+        assert_eq!(proc_loadavg(""), "");
+        assert_eq!(proc_loadavg("a b c d"), "");
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_linux_run_records_its_machine() {
+        let m = machine();
+        assert!(m["ncpu"].as_str().unwrap().parse::<u32>().unwrap() >= 1);
+        assert!(m["mem_bytes"].as_str().unwrap().parse::<u64>().unwrap() > 1 << 28);
+        let load = m["loadavg"].as_str().unwrap();
+        assert_eq!(
+            load.trim_matches(|c| c == '{' || c == '}' || c == ' ')
+                .split(' ')
+                .count(),
+            3
+        );
+        assert!(m["os"].as_str().unwrap().starts_with("Linux"));
+    }
 
     #[test]
     fn sequential_keys_sort_in_id_order() {

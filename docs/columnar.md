@@ -37,6 +37,34 @@ The header holds per-chunk statistics: row count, first and last
 timestamp, minimum and maximum price, first and last price, sum of size
 and sum of price × size (i128).
 
+The writer also stores those statistics (the first 85 bytes of the header)
+under a second key, `ts/` plus the same suffix, in the same write batch as
+the chunk. A query that uses statistics scans the `ts/` keys, which are
+85-byte values, and loads a chunk only when the chunk is partly
+outside the query's range or the query needs its rows. Chunks written
+before this (with no `ts/` keys) are refused by such a query, with an
+error that says to reload them, so an old data set cannot silently return
+an empty answer. A writer also refuses to add chunks to a symbol that has
+chunks but no `ts/` keys: otherwise a statistics query would find the new
+chunks' statistics, answer from them and miss the old chunks' rows without
+an error (`tests/ts_stats.rs` covers both). The refusal is checked at a
+symbol's first tick in each writer, and again at the next tick after a
+refusal.
+
+A query stops at the first chunk that starts after its range, which is
+right only if a symbol's chunks do not overlap in time. So a writer takes
+a symbol's ticks in time order across chunks too, and after the chunks
+already stored: before its first tick of a symbol it reads the symbol's
+statistics keys for the last stored tick time and the largest chunk
+number, refuses a tick earlier than that time, and numbers its own chunks
+after that number, so two writers' chunks with the same first and last
+time do not share a key. Before this a tick earlier than the last chunk's
+end was accepted once a chunk had been cut, and a query could miss it.
+
+A query reads the
+statistics and every chunk it then loads through one snapshot, so a
+chunk read for its rows is the version its statistics came from.
+
 ## Queries
 
 `lsm::ts::Query { symbol, t0, t1, use_stats }`:
@@ -83,8 +111,36 @@ order the columnar store keeps.
 ## Results
 
 The 1B-row run of Dec 4 is in the README, section "Benchmark slot of Dec 4",
-with the records in `results/columnar/`. Four of the five queries are
-faster than DuckDB; q4 (a per-symbol aggregate over every row) misses the
-1.5x target because the scan returns whole chunk values to read their
-headers. Next step: keep chunk statistics under their own key so q4 reads
-only headers.
+with the records in `results/columnar/`. Four of the five queries were
+faster than DuckDB; q4 (a per-symbol aggregate over every row) missed the
+1.5x target, at 3006 ms against 364 ms, because the scan returned whole
+chunk values to read their headers.
+
+The statistics now have their own key (above), so q4 reads only those. The
+re-measure of Dec 8 is in `results/columnar/2026-12-08/` (same 1B rows,
+five runs per query, medians; ms):
+
+| Query | statistics, pass 1 | statistics, pass 2 | statistics off | DuckDB |
+| --- | --- | --- | --- | --- |
+| q1 | 0.114 | 0.129 | 200.2 | 15 |
+| q2 | 0.373 | 0.371 | 0.692 | 5 |
+| q3 | 3.56 | 4.03 | 3.91 | 6 |
+| q4 | 2.04 | 2.95 | 3178 | 445 |
+| q5 | 4.68 | 5.11 | 8.03 | 8 |
+
+q4 with statistics decodes no row: all 61,056 chunks are answered from
+their statistics, in 2.0 to 2.9 ms against DuckDB's 445 ms. That is not a
+faster scan: this store wrote the sums when it wrote the chunks, and the
+query reads those. With statistics off every row is decoded, and q4 takes
+3178 ms, 7.14x DuckDB's
+time: the scan itself is still far from the 1.5x target, and so is q1's
+(200 ms against 15 ms) when it cannot use statistics. A query that filters
+inside chunks or asks for an aggregate the statistics do not hold runs at
+the scan's speed.
+
+Both systems returned the same answer to every query. DuckDB's times are
+whole milliseconds, so the ratios of the small queries are coarse. The
+steps were not quiet: one-minute loads of 5.45 to 7.34 (the 41 s load step
+ran just before), a process of a Google app at 34% to 73% of a core (the
+log cuts its path at `/Applications/Google`) and WindowServer at 41% to
+50% (`*.steps.txt`, the state before and after each step).

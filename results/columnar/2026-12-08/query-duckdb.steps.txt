@@ -1,0 +1,17 @@
+-- before columnar-duckdb 16:20:39Z load averages: 6.85 5.99 5.63 swap 3980.69M
+   pid 419 cpu 41.2% rss 0.0 GB /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+   pid 38841 cpu 37.0% rss 0.4 GB /Applications/Google
+   public server :8000 pid 29672 cpu 0.0% rss 0.0 GB
+   public server :8790 pid 17820 cpu 0.0% rss 0.0 GB
+q1: 15.0 ms  [15625000, 2351251919, 9122126, 9239057]
+q2: 5.0 ms  [36191, 5459383, 50321265347988]
+q3: 6.0 ms  [450, 4130434955, 4131111280, 4129650417, 4130321910, 40629740]
+q4: 445.0 ms  [1000000000, 150480122816]
+q5: 8.0 ms  [1825536, 2316224]
+results: /private/tmp/claude-501/s/623662082720/scratchpad/slot-2026-12-08/columnar/query-duckdb-1796746839.jsonl
+-- after columnar-duckdb rc=0 16:20:44Z load averages: 7.34 6.10 5.67 swap 4734.25M
+   pid 38841 cpu 73.1% rss 0.5 GB /Applications/Google
+   pid 419 cpu 45.2% rss 0.0 GB /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+   pid 23930 cpu 26.7% rss 0.1 GB /Applications/Google
+   public server :8000 pid 29672 cpu 0.0% rss 0.0 GB
+   public server :8790 pid 17820 cpu 0.0% rss 0.0 GB

@@ -3,7 +3,7 @@
 
 use super::txn::{TxnOp, TxnReply};
 use super::KvPair;
-use crate::coding::{get_varint, put_varint};
+use crate::coding::{claimed, get_varint, put_varint};
 use crate::raft::codec::{get_bytes, put_bytes};
 use crate::raft::NodeId;
 
@@ -142,7 +142,7 @@ impl Command {
         let proposer = get_varint(b, &mut p)?;
         let req_id = get_varint(b, &mut p)?;
         let n = get_varint(b, &mut p)?;
-        let mut ops = Vec::with_capacity(n as usize);
+        let mut ops = Vec::with_capacity(claimed(n, b.len() - p));
         for _ in 0..n {
             let tag = *b.get(p)?;
             p += 1;
@@ -397,7 +397,7 @@ impl Request {
             },
             5 => {
                 let n = get_varint(b, &mut p)?;
-                let mut partition_from = Vec::with_capacity(n as usize);
+                let mut partition_from = Vec::with_capacity(claimed(n, b.len() - p));
                 for _ in 0..n {
                     partition_from.push(get_varint(b, &mut p)?);
                 }
@@ -681,7 +681,7 @@ impl Response {
             2 => ResponseBody::Value(Some(get_bytes(b, &mut p)?.to_vec())),
             3 => {
                 let n = get_varint(b, &mut p)?;
-                let mut kvs = Vec::with_capacity(n as usize);
+                let mut kvs = Vec::with_capacity(claimed(n, b.len() - p));
                 for _ in 0..n {
                     let k = get_bytes(b, &mut p)?.to_vec();
                     let v = get_bytes(b, &mut p)?.to_vec();
@@ -700,7 +700,7 @@ impl Response {
                 let start = get_bytes(b, &mut p)?.to_vec();
                 let end = get_bytes(b, &mut p)?.to_vec();
                 let n = get_varint(b, &mut p)?;
-                let mut addrs = Vec::with_capacity(n as usize);
+                let mut addrs = Vec::with_capacity(claimed(n, b.len() - p));
                 for _ in 0..n {
                     addrs.push(String::from_utf8(get_bytes(b, &mut p)?.to_vec()).ok()?);
                 }
@@ -724,7 +724,7 @@ impl Response {
                     }
                 }
                 let n = get_varint(b, &mut p)?;
-                let mut progress = Vec::with_capacity(n as usize);
+                let mut progress = Vec::with_capacity(claimed(n, b.len() - p));
                 for _ in 0..n {
                     progress.push((get_varint(b, &mut p)?, get_varint(b, &mut p)?));
                 }
@@ -800,7 +800,7 @@ pub fn encode_kvs(kvs: &[KvPair]) -> Vec<u8> {
 pub fn decode_kvs(b: &[u8]) -> Option<Vec<KvPair>> {
     let mut p = 0;
     let n = get_varint(b, &mut p)?;
-    let mut out = Vec::with_capacity(n as usize);
+    let mut out = Vec::with_capacity(claimed(n, b.len() - p));
     for _ in 0..n {
         let k = get_bytes(b, &mut p)?.to_vec();
         let v = get_bytes(b, &mut p)?.to_vec();
@@ -815,6 +815,62 @@ pub fn decode_kvs(b: &[u8]) -> Option<Vec<KvPair>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A count in a frame is a claim, not a size. A few bytes that announce
+    /// 2^40 or 2^64 - 1 items are refused when the items are not there,
+    /// and the decoder must not ask the allocator for them first: that
+    /// aborted the process (2^40) or panicked on overflow (2^64 - 1), so
+    /// any client that could connect could take a node down.
+    #[test]
+    fn a_count_far_past_the_end_of_the_frame_is_refused_not_allocated() {
+        for count in [1u64 << 40, u64::MAX] {
+            // Request kind 5 (chaos): `count` node ids, none present. The
+            // server decodes this before it looks at whether chaos is on.
+            let mut b = Vec::new();
+            put_varint(&mut b, 7);
+            b.push(5);
+            put_varint(&mut b, count);
+            assert!(Request::decode(&b).is_none());
+
+            // Response body 3 (rows).
+            let mut b = Vec::new();
+            put_varint(&mut b, 7);
+            b.push(3);
+            put_varint(&mut b, count);
+            assert!(Response::decode(&b).is_none());
+
+            // Response body 7 (wrong shard): shard, start, end, addresses.
+            let mut b = Vec::new();
+            put_varint(&mut b, 7);
+            b.push(7);
+            put_varint(&mut b, 2);
+            put_bytes(&mut b, b"a");
+            put_bytes(&mut b, b"m");
+            put_varint(&mut b, count);
+            assert!(Response::decode(&b).is_none());
+
+            // Response body 8 (status): seven numbers, two empty lists,
+            // then the progress pairs.
+            let mut b = Vec::new();
+            put_varint(&mut b, 7);
+            b.push(8);
+            for _ in 0..9 {
+                put_varint(&mut b, 0);
+            }
+            put_varint(&mut b, count);
+            assert!(Response::decode(&b).is_none());
+
+            // A scan's rows on their own, and a log entry's operations.
+            let mut b = Vec::new();
+            put_varint(&mut b, count);
+            assert!(decode_kvs(&b).is_none());
+            let mut b = Vec::new();
+            put_varint(&mut b, 1);
+            put_varint(&mut b, 2);
+            put_varint(&mut b, count);
+            assert!(Command::decode(&b).is_none());
+        }
+    }
 
     /// The client frames in docs/protocol-vectors.json, written by an
     /// independent encoder (scripts/protocol_vectors.py), are exactly what

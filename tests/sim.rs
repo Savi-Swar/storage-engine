@@ -276,6 +276,29 @@ fn twenty_engine_seeds_finish_every_write_and_flush() {
     }
 }
 
+#[test]
+fn twenty_group_commit_seeds_keep_every_write() {
+    let jobs = std::thread::available_parallelism()
+        .map_or(2, |n| n.get())
+        .clamp(1, 4)
+        .to_string();
+    let (ok, rows) = sim(&[
+        "--scenario",
+        "group-commit",
+        "--seeds",
+        "0..20",
+        "--jobs",
+        &jobs,
+    ]);
+    let failed: Vec<_> = rows.iter().filter(|r| r["ok"] != true).collect();
+    assert!(ok && failed.is_empty(), "failed seeds: {failed:#?}");
+    assert_eq!(rows.len(), 20);
+    for r in &rows {
+        assert_eq!(r["scenario"], "group-commit", "{r}");
+        assert_eq!(r["puts"], 160, "{r}");
+    }
+}
+
 /// Sim-sweep seed 18008659 (scheduled run 47902449846, main 62d1119):
 /// after the final heal one node stopped on a sticky engine error from an
 /// injected flush failure and another crashed at a snapshot-install

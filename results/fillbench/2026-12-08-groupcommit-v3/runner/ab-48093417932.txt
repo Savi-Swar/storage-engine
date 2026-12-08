@@ -1,0 +1,74 @@
+repo Savi-Swar/storage-engine commit 4c2d31816b77f26490563aefc7021861df1887eb
+runner x86_64 nproc 4 mem 15G
+cmd: set -eu
+git fetch -q origin 5df677f08c1f008c343541bc5bdffa2cb224a12e
+git worktree add -q ../base 5df677f08c1f008c343541bc5bdffa2cb224a12e
+cargo build --release --bin ycsb 2>&1 | tail -n 1
+(cd ../base && CARGO_TARGET_DIR=../target-base cargo build --release --bin ycsb 2>&1 | tail -n 1)
+A=target/release/ycsb; B=../target-base/release/ycsb
+if cmp -s $A $B; then echo "same binary"; exit 1; fi
+nproc; mkdir -p out
+for r in 1 2 3 4 5; do
+  if [ $((r % 2)) = 1 ]; then order="b a"; else order="a b"; fi
+  for x in $order; do
+    bin=$A; [ $x = b ] && bin=$B
+    for wl in a f; do
+      rm -rf d; $bin --engine lsm --workload $wl --records 1000000 --ops 1000000 --value-size 1000 --threads 8 --seed 1 --dir d --json out/$x-$wl.jsonl > /dev/null 2>&1
+    done
+    rm -rf d; $bin --engine lsm --workload fillseq --records 4000000 --value-size 100 --threads 8 --seed 1 --dir d --json out/$x-fill.jsonl > /dev/null 2>&1
+    echo "round $r $x done, load $(cut -d' ' -f1-3 /proc/loadavg)"
+  done
+done
+for f in a-a b-a a-f b-f; do echo "== $f (a = 4c2d318, b = main 5df677f): ops/s, read p99 us, read p999 us"; jq -r '[.run.ops_per_sec, .run.per_op.read.p99_us, .run.per_op.read.p999_us] | @tsv' out/$f.jsonl; done
+for f in a-fill b-fill; do echo "== $f: writes/s"; jq -r '.load.writes_per_sec' out/$f.jsonl; done
+---
+    Finished `release` profile [optimized + debuginfo] target(s) in 28.05s
+    Finished `release` profile [optimized + debuginfo] target(s) in 21.53s
+4
+round 1 b done, load 3.30 1.30 0.49
+round 1 a done, load 4.22 1.77 0.68
+round 2 a done, load 4.46 2.14 0.86
+round 2 b done, load 4.45 2.50 1.05
+round 3 b done, load 4.14 2.72 1.21
+round 3 a done, load 4.53 3.04 1.39
+round 4 a done, load 4.43 3.28 1.56
+round 4 b done, load 4.57 3.45 1.69
+round 5 b done, load 3.83 3.44 1.78
+round 5 a done, load 4.71 3.72 1.95
+== a-a (a = 4c2d318, b = main 5df677f): ops/s, read p99 us, read p999 us
+296502.04780859035	31.519	141.439
+219540.33939026468	34.463	137.983
+298906.107158983	30.751	125.311
+242833.74919385905	37.823	195.583
+243753.38317660525	35.807	169.855
+== b-a (a = 4c2d318, b = main 5df677f): ops/s, read p99 us, read p999 us
+223003.85056980015	35.007	116.159
+293151.463720898	32.735	109.247
+293204.48067581333	32.271	95.103
+226020.67582490647	34.079	106.239
+288006.2200403816	34.271	101.823
+== a-f (a = 4c2d318, b = main 5df677f): ops/s, read p99 us, read p999 us
+227034.51126018877	41.183	241.791
+290453.8166554861	33.311	178.175
+223721.7877032285	37.279	215.423
+290655.96765305084	34.879	191.871
+242673.27026322338	38.047	185.471
+== b-f (a = 4c2d318, b = main 5df677f): ops/s, read p99 us, read p999 us
+220926.70122207564	36.831	128.383
+289180.3932321545	33.759	108.415
+290095.05784669076	33.119	102.591
+222771.8227842326	37.951	126.079
+213023.26675502665	39.679	138.623
+== a-fill: writes/s
+498227.730101767
+519577.828242955
+519236.0630071892
+519183.11716404196
+498090.2217247278
+== b-fill: writes/s
+455302.740553885
+479752.63453301723
+465862.525940591
+472866.7968043378
+452985.05296987
+--- rc=0 seconds=516

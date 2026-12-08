@@ -1,0 +1,390 @@
+{
+ "engine": "lsm",
+ "workload": "fillseq",
+ "value_size": 100,
+ "pairs": [
+  {
+   "round": 1,
+   "a": 471141.69977709634,
+   "b": 324753.62008442014,
+   "a_over_b_pct": 45.07665831550158,
+   "clean": false,
+   "cpu_clean": false,
+   "flags": {
+    "a": [],
+    "b": [
+     "start load 3.71",
+     "busy: Python"
+    ]
+   }
+  },
+  {
+   "round": 2,
+   "a": 469366.1220941047,
+   "b": 337148.0635819315,
+   "a_over_b_pct": 39.21661512970323,
+   "clean": false,
+   "cpu_clean": true,
+   "flags": {
+    "a": [
+     "resident: Claude Helper (Renderer)"
+    ],
+    "b": [
+     "resident: Claude Helper (Renderer)"
+    ]
+   }
+  },
+  {
+   "round": 3,
+   "a": 461306.8178812086,
+   "b": 327378.9362540677,
+   "a_over_b_pct": 40.909132138911964,
+   "clean": false,
+   "cpu_clean": false,
+   "flags": {
+    "a": [
+     "resident: Claude Helper (Renderer)"
+    ],
+    "b": [
+     "busy: spotlightknowledged",
+     "busy: signpost_reporter"
+    ]
+   }
+  },
+  {
+   "round": 4,
+   "a": 461343.02176500135,
+   "b": 335051.25572291465,
+   "a_over_b_pct": 37.69326748816284,
+   "clean": false,
+   "cpu_clean": false,
+   "flags": {
+    "a": [
+     "busy: Google Chrome Helper (Aperitif Renderer)"
+    ],
+    "b": [
+     "resident: Claude Helper (Renderer)"
+    ]
+   }
+  },
+  {
+   "round": 5,
+   "a": 453368.8411265661,
+   "b": 342575.52557784365,
+   "a_over_b_pct": 32.34128163763024,
+   "clean": false,
+   "cpu_clean": true,
+   "flags": {
+    "a": [],
+    "b": [
+     "resident: Claude Helper (Renderer)"
+    ]
+   }
+  },
+  {
+   "round": 6,
+   "a": 480279.3100540679,
+   "b": 351331.7181302027,
+   "a_over_b_pct": 36.7025193768806,
+   "clean": true,
+   "cpu_clean": true,
+   "flags": {
+    "a": [],
+    "b": []
+   }
+  },
+  {
+   "round": 7,
+   "a": 465417.800560103,
+   "b": 348131.1658914739,
+   "a_over_b_pct": 33.69035758929779,
+   "clean": false,
+   "cpu_clean": false,
+   "flags": {
+    "a": [
+     "busy: Google Chrome Helper (Aperitif Renderer)"
+    ],
+    "b": []
+   }
+  },
+  {
+   "round": 8,
+   "a": 469459.0172143946,
+   "b": 344733.29780141666,
+   "a_over_b_pct": 36.18035165399836,
+   "clean": false,
+   "cpu_clean": false,
+   "flags": {
+    "a": [],
+    "b": [
+     "start load 3.51",
+     "resident: Claude Helper (Renderer)"
+    ]
+   }
+  },
+  {
+   "round": 9,
+   "a": 450064.79527443333,
+   "b": 362116.46413483395,
+   "a_over_b_pct": 24.287305287188452,
+   "clean": true,
+   "cpu_clean": true,
+   "flags": {
+    "a": [],
+    "b": []
+   }
+  },
+  {
+   "round": 10,
+   "a": 446736.315486922,
+   "b": 336194.4319982464,
+   "a_over_b_pct": 32.88034332741483,
+   "clean": false,
+   "cpu_clean": false,
+   "flags": {
+    "a": [
+     "start load 3.72",
+     "resident: Claude Helper (Renderer)",
+     "on battery"
+    ],
+    "b": [
+     "start load 3.67",
+     "on battery"
+    ]
+   }
+  },
+  {
+   "round": 11,
+   "a": 389780.9551493865,
+   "b": 353763.8751719403,
+   "a_over_b_pct": 10.181107372803622,
+   "clean": false,
+   "cpu_clean": true,
+   "flags": {
+    "a": [],
+    "b": [
+     "resident: Claude Helper (Renderer)"
+    ]
+   }
+  },
+  {
+   "round": 12,
+   "a": 470954.8239804073,
+   "b": 360336.8674516429,
+   "a_over_b_pct": 30.698484257542514,
+   "clean": false,
+   "cpu_clean": false,
+   "flags": {
+    "a": [
+     "busy: spotlightknowledged.updater"
+    ],
+    "b": []
+   }
+  },
+  {
+   "round": 13,
+   "a": 412160.0905268423,
+   "b": 338478.8643484073,
+   "a_over_b_pct": 21.768338865197933,
+   "clean": true,
+   "cpu_clean": true,
+   "flags": {
+    "a": [],
+    "b": []
+   }
+  },
+  {
+   "round": 14,
+   "a": 451864.10853525734,
+   "b": 356182.0196996642,
+   "a_over_b_pct": 26.863256296955452,
+   "clean": false,
+   "cpu_clean": false,
+   "flags": {
+    "a": [],
+    "b": [
+     "start load 4.41"
+    ]
+   }
+  }
+ ],
+ "clean": {
+  "pairs": 3,
+  "a_median": 450064.79527443333,
+  "b_median": 351331.7181302027,
+  "median_ratio_pct": 28.102523071270326,
+  "a_faster": 3,
+  "a_range": [
+   412160.0905268423,
+   480279.3100540679
+  ],
+  "b_range": [
+   338478.8643484073,
+   362116.46413483395
+  ],
+  "ranges_overlap": false,
+  "paired_pct": [
+   36.7025193768806,
+   24.287305287188452,
+   21.768338865197933
+  ],
+  "paired_mean_pct": 27.586054509755662,
+  "paired_sd_pct": 7.99492005675613
+ },
+ "cpu_clean": {
+  "pairs": 6,
+  "a_median": 451716.81820049975,
+  "b_median": 346953.6218540232,
+  "median_ratio_pct": 30.195158588243377,
+  "a_faster": 6,
+  "a_range": [
+   389780.9551493865,
+   480279.3100540679
+  ],
+  "b_range": [
+   337148.0635819315,
+   362116.46413483395
+  ],
+  "ranges_overlap": false,
+  "paired_pct": [
+   39.21661512970323,
+   32.34128163763024,
+   36.7025193768806,
+   24.287305287188452,
+   10.181107372803622,
+   21.768338865197933
+  ],
+  "paired_mean_pct": 27.416194611567345,
+  "paired_sd_pct": 10.84876665183478
+ },
+ "all": {
+  "pairs": 14,
+  "a_median": 461324.919823105,
+  "b_median": 343654.4116896301,
+  "median_ratio_pct": 34.240942100795266,
+  "a_faster": 14,
+  "a_range": [
+   389780.9551493865,
+   480279.3100540679
+  ],
+  "b_range": [
+   324753.62008442014,
+   362116.46413483395
+  ],
+  "ranges_overlap": false,
+  "paired_pct": [
+   45.07665831550158,
+   39.21661512970323,
+   40.909132138911964,
+   37.69326748816284,
+   32.34128163763024,
+   36.7025193768806,
+   33.69035758929779,
+   36.18035165399836,
+   24.287305287188452,
+   32.88034332741483,
+   10.181107372803622,
+   30.698484257542514,
+   21.768338865197933,
+   26.863256296955452
+  ],
+  "paired_mean_pct": 32.034929909799246,
+  "paired_sd_pct": 8.972187341779552
+ },
+ "control": {
+  "runs": [
+   {
+    "round": 1,
+    "writes_per_sec": 476394.8651839005,
+    "flags": [
+     "resident: Claude Helper (Renderer)"
+    ]
+   },
+   {
+    "round": 2,
+    "writes_per_sec": 449058.34218094836,
+    "flags": []
+   },
+   {
+    "round": 3,
+    "writes_per_sec": 500596.3836870436,
+    "flags": [
+     "resident: Claude Helper (Renderer)"
+    ]
+   },
+   {
+    "round": 4,
+    "writes_per_sec": 493854.5117723859,
+    "flags": [
+     "resident: Claude Helper (Renderer)"
+    ]
+   },
+   {
+    "round": 5,
+    "writes_per_sec": 438333.21594641963,
+    "flags": [
+     "resident: Claude Helper (Renderer)"
+    ]
+   },
+   {
+    "round": 6,
+    "writes_per_sec": 478881.2519664383,
+    "flags": [
+     "busy: photolibraryd",
+     "resident: Claude Helper (Renderer)"
+    ]
+   },
+   {
+    "round": 7,
+    "writes_per_sec": 498151.97163196484,
+    "flags": []
+   },
+   {
+    "round": 8,
+    "writes_per_sec": 420017.4993801846,
+    "flags": [
+     "resident: Claude Helper (Renderer)"
+    ]
+   },
+   {
+    "round": 9,
+    "writes_per_sec": 497974.07417807804,
+    "flags": []
+   },
+   {
+    "round": 10,
+    "writes_per_sec": 462447.8418836962,
+    "flags": [
+     "start load 3.56",
+     "on battery"
+    ]
+   },
+   {
+    "round": 11,
+    "writes_per_sec": 402083.5786691314,
+    "flags": [
+     "resident: Claude Helper (Renderer)"
+    ]
+   },
+   {
+    "round": 12,
+    "writes_per_sec": 488212.6062765421,
+    "flags": []
+   },
+   {
+    "round": 13,
+    "writes_per_sec": 339366.76296732074,
+    "flags": []
+   },
+   {
+    "round": 14,
+    "writes_per_sec": 448802.9401921669,
+    "flags": [
+     "on battery"
+    ]
+   }
+  ],
+  "unflagged_spread_pct": 32.523783004222985,
+  "cpu_unflagged_spread_pct": 33.843694066157525
+ }
+}

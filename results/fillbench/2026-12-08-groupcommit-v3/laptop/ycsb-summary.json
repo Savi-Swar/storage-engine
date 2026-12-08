@@ -1,0 +1,697 @@
+{
+ "a": {
+  "rounds": {
+   "a": [
+    {
+     "round": 1,
+     "read_p99_us": 88.127,
+     "ops_per_sec": 361584.2197461101,
+     "flags": []
+    },
+    {
+     "round": 2,
+     "read_p99_us": 124.927,
+     "ops_per_sec": 298825.1278913575,
+     "flags": [
+      "start load 3.43"
+     ]
+    },
+    {
+     "round": 3,
+     "read_p99_us": 412.415,
+     "ops_per_sec": 253069.6371401651,
+     "flags": [
+      "start load 3.5",
+      "resident: Claude Helper (Renderer)"
+     ]
+    },
+    {
+     "round": 4,
+     "read_p99_us": 173.695,
+     "ops_per_sec": 306964.3064206726,
+     "flags": [
+      "resident: Claude Helper (Renderer)"
+     ]
+    },
+    {
+     "round": 5,
+     "read_p99_us": 18.719,
+     "ops_per_sec": 385264.1038714064,
+     "flags": []
+    }
+   ],
+   "b": [
+    {
+     "round": 1,
+     "read_p99_us": 21.791,
+     "ops_per_sec": 375236.90929362393,
+     "flags": []
+    },
+    {
+     "round": 2,
+     "read_p99_us": 19.583,
+     "ops_per_sec": 405090.4132858744,
+     "flags": [
+      "start load 3.89",
+      "resident: Claude Helper (Renderer)"
+     ]
+    },
+    {
+     "round": 3,
+     "read_p99_us": 19.503,
+     "ops_per_sec": 389925.43158458703,
+     "flags": [
+      "resident: Claude Helper (Renderer)"
+     ]
+    },
+    {
+     "round": 4,
+     "read_p99_us": 20.175,
+     "ops_per_sec": 395665.5171786786,
+     "flags": [
+      "start load 3.43",
+      "resident: Claude Helper (Renderer)"
+     ]
+    },
+    {
+     "round": 5,
+     "read_p99_us": 19.919,
+     "ops_per_sec": 250818.16628754378,
+     "flags": []
+    }
+   ]
+  },
+  "a": {
+   "clean_runs": 2,
+   "median": 53.423,
+   "range": [
+    18.719,
+    88.127
+   ]
+  },
+  "b": {
+   "clean_runs": 2,
+   "median": 20.855,
+   "range": [
+    19.919,
+    21.791
+   ]
+  },
+  "ranges_overlap": true,
+  "paired": [
+   {
+    "round": 1,
+    "p99_pct": 304.41925565600474
+   },
+   {
+    "round": 5,
+    "p99_pct": -6.024398815201559
+   }
+  ],
+  "cpu_clean": {
+   "a": {
+    "clean_runs": 3,
+    "median": 88.127,
+    "range": [
+     18.719,
+     173.695
+    ]
+   },
+   "b": {
+    "clean_runs": 3,
+    "median": 19.919,
+    "range": [
+     19.503,
+     21.791
+    ]
+   },
+   "ranges_overlap": true,
+   "paired": [
+    {
+     "round": 1,
+     "p99_pct": 304.41925565600474
+    },
+    {
+     "round": 5,
+     "p99_pct": -6.024398815201559
+    }
+   ]
+  }
+ },
+ "b": {
+  "rounds": {
+   "a": [
+    {
+     "round": 1,
+     "read_p99_us": 15.295,
+     "ops_per_sec": 1855065.2955807336,
+     "flags": []
+    },
+    {
+     "round": 2,
+     "read_p99_us": 14.839,
+     "ops_per_sec": 1862866.1931081968,
+     "flags": [
+      "start load 3.43"
+     ]
+    },
+    {
+     "round": 3,
+     "read_p99_us": 15.423,
+     "ops_per_sec": 1861000.1910540017,
+     "flags": [
+      "start load 3.5",
+      "resident: Claude Helper (Renderer)"
+     ]
+    },
+    {
+     "round": 4,
+     "read_p99_us": 23.807,
+     "ops_per_sec": 1699039.2660139496,
+     "flags": [
+      "resident: Claude Helper (Renderer)"
+     ]
+    },
+    {
+     "round": 5,
+     "read_p99_us": 10.335,
+     "ops_per_sec": 2255546.8797949753,
+     "flags": []
+    }
+   ],
+   "b": [
+    {
+     "round": 1,
+     "read_p99_us": 20.847,
+     "ops_per_sec": 1641472.2319143408,
+     "flags": []
+    },
+    {
+     "round": 2,
+     "read_p99_us": 12.423,
+     "ops_per_sec": 2073869.145078553,
+     "flags": [
+      "start load 3.89",
+      "resident: Claude Helper (Renderer)"
+     ]
+    },
+    {
+     "round": 3,
+     "read_p99_us": 14.295,
+     "ops_per_sec": 1937557.369862748,
+     "flags": [
+      "resident: Claude Helper (Renderer)"
+     ]
+    },
+    {
+     "round": 4,
+     "read_p99_us": 14.127,
+     "ops_per_sec": 1926298.6909773678,
+     "flags": [
+      "start load 3.43",
+      "resident: Claude Helper (Renderer)"
+     ]
+    },
+    {
+     "round": 5,
+     "read_p99_us": 14.423,
+     "ops_per_sec": 1961294.9887924546,
+     "flags": []
+    }
+   ]
+  },
+  "a": {
+   "clean_runs": 2,
+   "median": 12.815000000000001,
+   "range": [
+    10.335,
+    15.295
+   ]
+  },
+  "b": {
+   "clean_runs": 2,
+   "median": 17.635,
+   "range": [
+    14.423,
+    20.847
+   ]
+  },
+  "ranges_overlap": true,
+  "paired": [
+   {
+    "round": 1,
+    "p99_pct": -26.632129323164012
+   },
+   {
+    "round": 5,
+    "p99_pct": -28.343617832628432
+   }
+  ],
+  "cpu_clean": {
+   "a": {
+    "clean_runs": 3,
+    "median": 15.295,
+    "range": [
+     10.335,
+     23.807
+    ]
+   },
+   "b": {
+    "clean_runs": 3,
+    "median": 14.423,
+    "range": [
+     14.295,
+     20.847
+    ]
+   },
+   "ranges_overlap": true,
+   "paired": [
+    {
+     "round": 1,
+     "p99_pct": -26.632129323164012
+    },
+    {
+     "round": 5,
+     "p99_pct": -28.343617832628432
+    }
+   ]
+  }
+ },
+ "c": {
+  "rounds": {
+   "a": [
+    {
+     "round": 1,
+     "read_p99_us": 14.503,
+     "ops_per_sec": 1670660.3551858333,
+     "flags": []
+    },
+    {
+     "round": 2,
+     "read_p99_us": 14.255,
+     "ops_per_sec": 1658351.9910508164,
+     "flags": [
+      "start load 3.43"
+     ]
+    },
+    {
+     "round": 3,
+     "read_p99_us": 47.167,
+     "ops_per_sec": 1096820.0034741773,
+     "flags": [
+      "start load 3.5",
+      "resident: Claude Helper (Renderer)"
+     ]
+    },
+    {
+     "round": 4,
+     "read_p99_us": 31.551,
+     "ops_per_sec": 1192582.1983553397,
+     "flags": [
+      "resident: Claude Helper (Renderer)"
+     ]
+    },
+    {
+     "round": 5,
+     "read_p99_us": 10.335,
+     "ops_per_sec": 1763726.3657911161,
+     "flags": []
+    }
+   ],
+   "b": [
+    {
+     "round": 1,
+     "read_p99_us": 102.463,
+     "ops_per_sec": 869915.4847007537,
+     "flags": []
+    },
+    {
+     "round": 2,
+     "read_p99_us": 9.711,
+     "ops_per_sec": 1815193.4882445836,
+     "flags": [
+      "start load 3.89",
+      "resident: Claude Helper (Renderer)"
+     ]
+    },
+    {
+     "round": 3,
+     "read_p99_us": 9.839,
+     "ops_per_sec": 1791947.7037982123,
+     "flags": [
+      "resident: Claude Helper (Renderer)"
+     ]
+    },
+    {
+     "round": 4,
+     "read_p99_us": 27.503,
+     "ops_per_sec": 1330719.9466245037,
+     "flags": [
+      "start load 3.43",
+      "resident: Claude Helper (Renderer)"
+     ]
+    },
+    {
+     "round": 5,
+     "read_p99_us": 15.255,
+     "ops_per_sec": 1623485.889775169,
+     "flags": []
+    }
+   ]
+  },
+  "a": {
+   "clean_runs": 2,
+   "median": 12.419,
+   "range": [
+    10.335,
+    14.503
+   ]
+  },
+  "b": {
+   "clean_runs": 2,
+   "median": 58.858999999999995,
+   "range": [
+    15.255,
+    102.463
+   ]
+  },
+  "ranges_overlap": false,
+  "paired": [
+   {
+    "round": 1,
+    "p99_pct": -85.84562232220412
+   },
+   {
+    "round": 5,
+    "p99_pct": -32.25172074729596
+   }
+  ],
+  "cpu_clean": {
+   "a": {
+    "clean_runs": 3,
+    "median": 14.503,
+    "range": [
+     10.335,
+     31.551
+    ]
+   },
+   "b": {
+    "clean_runs": 3,
+    "median": 15.255,
+    "range": [
+     9.839,
+     102.463
+    ]
+   },
+   "ranges_overlap": true,
+   "paired": [
+    {
+     "round": 1,
+     "p99_pct": -85.84562232220412
+    },
+    {
+     "round": 5,
+     "p99_pct": -32.25172074729596
+    }
+   ]
+  }
+ },
+ "d": {
+  "rounds": {
+   "a": [
+    {
+     "round": 1,
+     "read_p99_us": 19.551,
+     "ops_per_sec": 1582761.4060604668,
+     "flags": []
+    },
+    {
+     "round": 2,
+     "read_p99_us": 14.879,
+     "ops_per_sec": 2040117.8984133492,
+     "flags": [
+      "start load 3.43"
+     ]
+    },
+    {
+     "round": 3,
+     "read_p99_us": 15.631,
+     "ops_per_sec": 1939701.4702452219,
+     "flags": [
+      "start load 3.5",
+      "resident: Claude Helper (Renderer)"
+     ]
+    },
+    {
+     "round": 4,
+     "read_p99_us": 15.047,
+     "ops_per_sec": 1968703.0356662546,
+     "flags": [
+      "resident: Claude Helper (Renderer)"
+     ]
+    },
+    {
+     "round": 5,
+     "read_p99_us": 15.127,
+     "ops_per_sec": 2044901.434472795,
+     "flags": []
+    }
+   ],
+   "b": [
+    {
+     "round": 1,
+     "read_p99_us": 17.631,
+     "ops_per_sec": 1774839.300192791,
+     "flags": []
+    },
+    {
+     "round": 2,
+     "read_p99_us": 11.839,
+     "ops_per_sec": 2200637.431356837,
+     "flags": [
+      "start load 3.89",
+      "resident: Claude Helper (Renderer)"
+     ]
+    },
+    {
+     "round": 3,
+     "read_p99_us": 15.127,
+     "ops_per_sec": 1920740.6375898544,
+     "flags": [
+      "resident: Claude Helper (Renderer)"
+     ]
+    },
+    {
+     "round": 4,
+     "read_p99_us": 17.679,
+     "ops_per_sec": 1829257.5569487894,
+     "flags": [
+      "start load 3.43",
+      "resident: Claude Helper (Renderer)"
+     ]
+    },
+    {
+     "round": 5,
+     "read_p99_us": 13.047,
+     "ops_per_sec": 2073024.712649908,
+     "flags": []
+    }
+   ]
+  },
+  "a": {
+   "clean_runs": 2,
+   "median": 17.339,
+   "range": [
+    15.127,
+    19.551
+   ]
+  },
+  "b": {
+   "clean_runs": 2,
+   "median": 15.339,
+   "range": [
+    13.047,
+    17.631
+   ]
+  },
+  "ranges_overlap": true,
+  "paired": [
+   {
+    "round": 1,
+    "p99_pct": 10.889909817934317
+   },
+   {
+    "round": 5,
+    "p99_pct": 15.94236222886487
+   }
+  ],
+  "cpu_clean": {
+   "a": {
+    "clean_runs": 3,
+    "median": 15.127,
+    "range": [
+     15.047,
+     19.551
+    ]
+   },
+   "b": {
+    "clean_runs": 3,
+    "median": 15.127,
+    "range": [
+     13.047,
+     17.631
+    ]
+   },
+   "ranges_overlap": true,
+   "paired": [
+    {
+     "round": 1,
+     "p99_pct": 10.889909817934317
+    },
+    {
+     "round": 5,
+     "p99_pct": 15.94236222886487
+    }
+   ]
+  }
+ },
+ "f": {
+  "rounds": {
+   "a": [
+    {
+     "round": 1,
+     "read_p99_us": 19.967,
+     "ops_per_sec": 215493.50537344682,
+     "flags": []
+    },
+    {
+     "round": 2,
+     "read_p99_us": 16.375,
+     "ops_per_sec": 230011.90549443243,
+     "flags": [
+      "start load 3.43"
+     ]
+    },
+    {
+     "round": 3,
+     "read_p99_us": 44.127,
+     "ops_per_sec": 201199.4640450286,
+     "flags": [
+      "start load 3.5",
+      "resident: Claude Helper (Renderer)"
+     ]
+    },
+    {
+     "round": 4,
+     "read_p99_us": 21.807,
+     "ops_per_sec": 200604.816822519,
+     "flags": [
+      "resident: Claude Helper (Renderer)"
+     ]
+    },
+    {
+     "round": 5,
+     "read_p99_us": 15.335,
+     "ops_per_sec": 239204.84484210605,
+     "flags": []
+    }
+   ],
+   "b": [
+    {
+     "round": 1,
+     "read_p99_us": 23.679,
+     "ops_per_sec": 218604.72294546437,
+     "flags": []
+    },
+    {
+     "round": 2,
+     "read_p99_us": 25.919,
+     "ops_per_sec": 337360.49462079233,
+     "flags": [
+      "start load 3.89",
+      "resident: Claude Helper (Renderer)"
+     ]
+    },
+    {
+     "round": 3,
+     "read_p99_us": 19.007,
+     "ops_per_sec": 357792.69288219715,
+     "flags": [
+      "resident: Claude Helper (Renderer)"
+     ]
+    },
+    {
+     "round": 4,
+     "read_p99_us": 37.759,
+     "ops_per_sec": 201041.49211260056,
+     "flags": [
+      "start load 3.43",
+      "resident: Claude Helper (Renderer)"
+     ]
+    },
+    {
+     "round": 5,
+     "read_p99_us": 20.591,
+     "ops_per_sec": 225403.6824988523,
+     "flags": []
+    }
+   ]
+  },
+  "a": {
+   "clean_runs": 2,
+   "median": 17.651,
+   "range": [
+    15.335,
+    19.967
+   ]
+  },
+  "b": {
+   "clean_runs": 2,
+   "median": 22.134999999999998,
+   "range": [
+    20.591,
+    23.679
+   ]
+  },
+  "ranges_overlap": false,
+  "paired": [
+   {
+    "round": 1,
+    "p99_pct": -15.676337683179186
+   },
+   {
+    "round": 5,
+    "p99_pct": -25.525715118255544
+   }
+  ],
+  "cpu_clean": {
+   "a": {
+    "clean_runs": 3,
+    "median": 19.967,
+    "range": [
+     15.335,
+     21.807
+    ]
+   },
+   "b": {
+    "clean_runs": 3,
+    "median": 20.591,
+    "range": [
+     19.007,
+     23.679
+    ]
+   },
+   "ranges_overlap": true,
+   "paired": [
+    {
+     "round": 1,
+     "p99_pct": -15.676337683179186
+    },
+    {
+     "round": 5,
+     "p99_pct": -25.525715118255544
+    }
+   ]
+  }
+ }
+}
