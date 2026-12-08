@@ -16,7 +16,7 @@ use super::trace::{self, Trace};
 use super::transport::{spawn_listener, Chaos, Event, Inbox, Peers, Replier};
 use super::txn::{self, TxnOp};
 use super::KvPair;
-use crate::coding::{get_varint, put_varint};
+use crate::coding::{claimed, get_varint, put_varint};
 use crate::db::{Db, Options, WriteOp};
 use crate::raft::codec::{get_bytes, put_bytes};
 use crate::raft::{
@@ -102,7 +102,7 @@ fn decode_children(b: &[u8]) -> Vec<ChildShard> {
         let Some(n) = get_varint(b, &mut p) else {
             break;
         };
-        let mut members = Vec::with_capacity(n as usize);
+        let mut members = Vec::with_capacity(claimed(n, b.len() - p));
         for _ in 0..n {
             match get_varint(b, &mut p) {
                 Some(m) => members.push(m),
@@ -2682,6 +2682,23 @@ fn session_to_evict(rows: &[(u64, u64, u64)], max: usize) -> Option<u64> {
 #[cfg(test)]
 mod session_tests {
     use super::*;
+
+    /// The list of child shards is read from our own replicated state,
+    /// but a count in it still must not size an allocation.
+    #[test]
+    fn a_child_shard_with_an_absurd_member_count_does_not_allocate_for_it() {
+        for count in [1u64 << 40, u64::MAX] {
+            let mut b = Vec::new();
+            put_varint(&mut b, 3);
+            put_bytes(&mut b, b"a");
+            put_bytes(&mut b, b"m");
+            put_varint(&mut b, count);
+            put_varint(&mut b, 9);
+            let got = decode_children(&b);
+            assert_eq!(got.len(), 1);
+            assert_eq!(got[0].members, vec![9]);
+        }
+    }
 
     /// A rejection every replica makes alike (a bad key, a write conflict)
     /// keeps the replica in step with the log; an I/O or corruption error is
