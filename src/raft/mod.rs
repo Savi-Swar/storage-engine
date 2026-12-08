@@ -149,6 +149,8 @@ pub struct Message {
     /// Append: term of the entry at `index` (prev_log_term). Vote: last log term.
     pub log_term: u64,
     /// Append: prev_log_index. Vote: last log index. Response: match index.
+    /// Heartbeat: the leader's heartbeat count, which the response carries
+    /// back (0 from a peer that does not).
     pub index: u64,
     pub entries: Vec<Entry>,
     pub commit: u64,
