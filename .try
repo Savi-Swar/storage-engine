@@ -1,0 +1,6 @@
+# Group commit: main hand-off kept; simulator scenario, crash test, negative control.
+--test sim
+--test crash_recovery
+--lib db::
+--lib sim::
+!scripts/sim-negative-control.sh
