@@ -718,7 +718,7 @@ fn a_row_stored_under_negative_zero_can_be_deleted_and_rewritten() {
         let old_key = with_negative_zero(&keys[0]);
         db.delete(&keys[0]).unwrap();
         db.put(&old_key, &value).unwrap();
-        assert_eq!(raw_keys(&db, b"t/"), [old_key.clone()]);
+        assert_eq!(raw_keys(&db, b"t/"), std::slice::from_ref(&old_key));
         // A scan reads it, as -0.0; a primary-key lookup on zero does not
         // find it (docs/sql.md, "Row encoding").
         assert_eq!(q(&mut s, "SELECT x, n FROM z"), ["-0.0|7"]);
@@ -733,7 +733,7 @@ fn a_row_stored_under_negative_zero_can_be_deleted_and_rewritten() {
             ["-0.0|7", "0.0|8"]
         );
         assert_eq!(s.query("DELETE FROM z WHERE n = 8").unwrap().affected, 1);
-        assert_eq!(raw_keys(&db, b"t/"), [old_key.clone()]);
+        assert_eq!(raw_keys(&db, b"t/"), std::slice::from_ref(&old_key));
         s.execute("INSERT INTO z VALUES (0.0, 8)").unwrap();
         assert_eq!(s.query("DELETE FROM z WHERE n = 7").unwrap().affected, 1);
         assert_eq!(q(&mut s, "SELECT x, n FROM z"), ["0.0|8"]);
