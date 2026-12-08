@@ -2,6 +2,7 @@
 //! real nodes with two shards: a bank-transfer invariant under concurrent
 //! transfers, and recovery from clients that die mid-commit.
 
+use lsm::replicated::client::ROW_HOLD_TTL_MS;
 use lsm::replicated::command::{Request, Response};
 use lsm::replicated::transport::{read_frame, write_frame, TAG_REQUEST, TAG_RESPONSE};
 use lsm::replicated::txn::{self, Read, TxnOp, TxnReply};
@@ -567,8 +568,22 @@ fn under_one_leader(admin: &Admin, mut attempt: impl FnMut() -> Result<(), Strin
             before.0, before.1
         );
         eprintln!("attempt {n}: {e}; shard 0's leader moved from {before:?} to {after:?}, dropping its holds: again");
+        // A failed attempt can leave holds the new leader granted (it
+        // returns before its releases). Let them run out, so the next
+        // attempt starts with the row free: these tests' holds last the
+        // client's default time at most.
+        std::thread::sleep(Duration::from_millis(ROW_HOLD_TTL_MS + 200));
     }
     panic!("shard 0's leader moved during each of 5 attempts");
+}
+
+/// `under_one_leader` retries a failed attempt only when shard 0's leader
+/// or term moved during it. Under one leader the failure is the test's.
+#[test]
+#[should_panic(expected = "kept leader")]
+fn a_check_that_fails_under_one_leader_fails_the_test() {
+    let (_cl, admin) = two_shards();
+    under_one_leader(&admin, || Err("this attempt always fails".to_string()));
 }
 
 #[test]
