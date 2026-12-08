@@ -432,3 +432,98 @@ What the runs say:
 
 So the next cost on this configuration is the conflict on the warehouse
 and district rows, then timestamps.
+
+## The split shards' endless compaction (Dec 8)
+
+With fsync off the laptop ran this workload at 868 to 1,111 tpmC-equivalent
+and one 4-vCPU runner ran it at 12,000 to 13,300. No sync was asked for, so
+the disk should not have mattered, and the laptop has more and faster
+cores. One terminal on the laptop managed 156 to 176 with a timestamp call
+at 28 ms and a New-Order at 173 ms.
+
+**What the node was doing.** A sample of one node (`sample`, 3 s) showed
+four of its five compaction threads working in every sample and the fifth
+idle, 20 s after the load and again 140 s after it, with 180 MB of data and
+one terminal. The directory held 23 tables the whole time while the highest
+table number passed 600 in a minute: the tables were being rewritten in
+place, without rest.
+
+**Why.** After a split, a shard rewrites the files that still hold the
+other side's keys, and `straddles()` decided that from a file's smallest
+and largest key. The replicated layer keeps its own records in the same
+engine under a reserved prefix that sorts below every shard's start but the
+first's, and compaction keeps them. So in every shard but the leftmost, a
+file with one such record straddled, was rewritten, and straddled again.
+Four of a node's five engines here are not the leftmost shard.
+
+**Why it cost 50x on the laptop and was not noticed on Linux.** Each turn
+ends by writing the manifest: a temporary file, a sync, a rename and a sync
+of the directory. On macOS that sync is `F_FULLFSYNC`, and a full sync of
+one file holds up appends to other files on the volume. A probe that
+appends 200-byte records to a file while other threads write, sync and
+rename a 4 KiB file (`fsync-probe.py`, in the same directory as the
+reports; the first row was run at the start and again at the end):
+
+| Other threads | Append mean | Append p50 | Append p99 |
+| --- | --- | --- | --- |
+| none | 27.3 us, 16.6 us | 8.7 us, 10.5 us | 130 us, 89 us |
+| 5, rename only | 18.7 us | 13.4 us | 108 us |
+| 5, `fsync` | 20.6 us | 15.5 us | 99 us |
+| 1, `F_FULLFSYNC` | 824 us | 28.5 us | 3.9 ms |
+| 5, `F_FULLFSYNC` | 3,216 us | 3.5 ms | 8.2 ms |
+
+So with `--no-sync` every Raft log append on the machine still waited
+behind 20 compaction threads' full syncs. A Linux `fsync` does not ask the
+drive to empty its whole cache, which is the likely reason the runners did
+not show the stall (not measured there); they still pay for the wasted CPU
+and writes, and the runner A/B below measures what the fix is worth there.
+
+**The fix.** A file's manifest entry records the first and last key outside
+the reserved prefix, and `straddles()` reads those (`docs/sharding.md`). A
+file with only reserved records never straddles. Files recorded before the
+field existed straddle by their whole range, as before, until one rewrite.
+`tests/split_reserved_keys.rs` checks that such a shard comes to rest, that
+the other side's keys are still dropped, that it stays at rest after a
+restart and that a second split still cleans the files the first one
+settled.
+
+**Laptop, before and after.** Before is main at 7d67f59, after is 834deca;
+5 nodes, 10 warehouses, seed 1, 10 s warmup; 60 s measured with 32
+terminals and 30 s with 1 (`results/tpcc/2026-12-08-laptop-compaction/`).
+These are diagnostic runs, not a benchmark slot: one or two runs per cell,
+the one-minute load between 3 and 16 (other sessions' work, and this
+workload itself once it runs unhindered), and the laptop was on battery for
+all but the last two. They are here because the effect is far larger than
+anything those conditions do. All 12 runs passed the consistency check with
+no violation, no unknown outcome, no workload error and no transaction
+given up.
+
+| fsync | terminals | tpmC-equivalent, before | after | New-Order p50 ms, before | after | ms per timestamp call, before | after | ReadIndex round ms, before | after |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| off | 1 | 176 | 24,972 | 172.9 | 0.9 | 27.5 | 0.1 | 2.30 | 0.05 |
+| off | 32 | 1,111, 1,084 | 54,103, 56,849 | 795.6, 802.8 | 5.4, 5.1 | 149.0, 146.4 | 0.9, 0.9 | 43.27, 45.58 | 0.75, 0.81 |
+| on | 1 | 104 | 448 | 220.0 | 62.3 | 43.1 | 11.4 | 3.51 | 1.13 |
+| on | 32 | 580, 368 | 669, 626 | 1,168.4, 1,910.8 | 1,008.1, 1,130.5 | 214.5, 376.7 | 193.3, 210.2 | 94.96, 140.55 | 76.61, 87.11 |
+
+- **fsync off: 176 to 24,972 with one terminal and 1,084 to 1,111 against
+  54,103 to 56,849 with 32**, about 140x and 50x. A New-Order's median fell
+  from 173 ms to 0.9 ms and from about 800 ms to about 5 ms. In the sample
+  taken 25 s into each 32-terminal run the compaction threads were working
+  in 80.0% of samples before and in none after (`compact-busy.py`).
+- **fsync on: 104 to 448 with one terminal (4.3x), and 368 to 580 against
+  626 to 669 with 32.** The two arms' runs at 32 terminals do not overlap,
+  with two runs each on a loaded machine: the direction is likely and the
+  size is not established.
+- **With fsync on the next cost is the logs' own full syncs, and 32
+  terminals get little more done than one.** After the fix one terminal
+  commits 448 a minute and 32 terminals 626 to 669. A timestamp call takes
+  11 ms with one terminal and 193 to 210 ms with 32, and a ReadIndex round,
+  which writes nothing, 1.1 ms and 77 to 87 ms. The probe above says this
+  disk completes 228 to 274 full syncs a second in total, whether one
+  thread asks or five. Five nodes' shard logs share them, and each call waits its
+  turn.
+
+The Dec 4 laptop results above (356 to 418) were measured with this
+compaction running. With fsync on it was one cost among several. The
+read-path and batching conclusions were drawn on runners, where the
+comparison is in the next paragraph.
