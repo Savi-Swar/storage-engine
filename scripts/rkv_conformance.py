@@ -23,11 +23,13 @@ other half of the kit: a client's own unit tests encode and decode each one.
 """
 
 import argparse
+import contextlib
 import json
 import os
 import queue
 import re
 import shlex
+import signal
 import socket
 import subprocess
 import sys
@@ -45,7 +47,11 @@ class Driver:
 
     A reply is waited for `GRACE_S` past the timeout the driver was given;
     a driver that says nothing by then fails its case and is killed, so a
-    hung driver cannot hold the kit until the job's own limit."""
+    hung driver cannot hold the kit until the job's own limit.
+
+    The command may be a wrapper (`uv run ...`, `cargo run -- ...`, a shell
+    script) whose child is the real driver and holds the pipe. So the
+    driver gets its own process group, and killing it kills the group."""
 
     GRACE_S = 15
 
@@ -58,16 +64,29 @@ class Driver:
         ]
         self.wait_s = timeout_ms / 1000 + self.GRACE_S
         self.p = subprocess.Popen(
-            argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, bufsize=1
+            argv,
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            text=True,
+            bufsize=1,
+            start_new_session=True,
         )
         # A thread owns the pipe, so a read can time out.
         self.lines = queue.Queue()
-        threading.Thread(target=self._read, daemon=True).start()
+        self.reader = threading.Thread(target=self._read, daemon=True)
+        self.reader.start()
 
     def _read(self):
         for line in self.p.stdout:
             self.lines.put(line)
         self.lines.put("")  # end of output
+
+    def kill(self):
+        """Kill the driver and whatever it started."""
+        try:
+            os.killpg(self.p.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass  # the whole group has gone
 
     def send(self, req):
         self.p.stdin.write(json.dumps(req) + "\n")
@@ -77,7 +96,7 @@ class Driver:
         try:
             line = self.lines.get(timeout=self.wait_s)
         except queue.Empty:
-            self.p.kill()
+            self.kill()
             raise Fail(f"the driver gave no reply in {self.wait_s:.0f} s") from None
         if not line:
             raise RuntimeError("driver exited")
@@ -94,13 +113,20 @@ class Driver:
         return self.call("get", key=k.hex())
 
     def close(self):
-        try:
+        # A driver that has died already, or does not exit when its input
+        # ends, is killed below like any other.
+        with contextlib.suppress(OSError, subprocess.TimeoutExpired):
             self.p.stdin.close()
             self.p.wait(timeout=5)
-        except Exception:
-            self.p.kill()
-            self.p.wait()
-        self.p.stdout.close()
+        # Even after a clean exit: a wrapper can exit and leave its child.
+        self.kill()
+        self.p.wait()
+        # Closing the pipe would wait for the reader's read, and that read
+        # ends only when every holder of the pipe has gone. If one outlived
+        # the group, leave the pipe to the daemon thread.
+        self.reader.join(timeout=2)
+        if not self.reader.is_alive():
+            self.p.stdout.close()
 
 
 class Cluster:

@@ -34,6 +34,35 @@ class DriverTest(unittest.TestCase):
         self.assertIn("no reply", str(e.exception))
         self.assertIsNotNone(d.p.wait(timeout=5))
 
+    def test_a_wrapped_driver_is_killed_with_its_child(self):
+        # The shape of `uv run ...` or a shell script: the process started
+        # is a wrapper, and its child holds the pipe.
+        d = kit.Driver("sh -c 'sleep 60; true'", ["127.0.0.1:1"], timeout_ms=100)
+        d.wait_s = 0.3
+        with self.assertRaises(kit.Fail):
+            d.call("get", key="6b")
+        t = time.monotonic()
+        d.close()
+        self.assertLess(time.monotonic() - t, 3)
+        # The child has gone too: the reader saw the pipe's end.
+        self.assertFalse(d.reader.is_alive())
+        self.assertTrue(d.p.stdout.closed)
+
+    def test_a_wrapper_that_exits_does_not_leave_its_child(self):
+        # The wrapper exits at once; its child holds the pipe for a minute.
+        d = kit.Driver("sh -c 'sleep 60 & exit 0'", ["127.0.0.1:1"])
+        self.assertEqual(d.p.wait(timeout=5), 0)
+        t = time.monotonic()
+        d.close()
+        self.assertLess(time.monotonic() - t, 3)
+        self.assertFalse(d.reader.is_alive())
+
+    def test_the_wait_is_the_drivers_timeout_plus_the_grace(self):
+        d = kit.Driver(ECHO, ["127.0.0.1:1"], timeout_ms=4_000)
+        self.addCleanup(d.close)
+        self.assertEqual(d.wait_s, 4 + kit.Driver.GRACE_S)
+        self.assertGreater(kit.Driver.GRACE_S, 0)
+
     def test_a_driver_that_exits_is_an_error_not_a_hang(self):
         d = kit.Driver(f'{sys.executable} -I -c "pass" --', ["127.0.0.1:1"])
         self.addCleanup(d.close)
