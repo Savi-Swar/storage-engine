@@ -61,6 +61,16 @@ pub const MAX_SESSIONS: usize = 10_000;
 
 /// The longest a row hold lasts, whatever its request asks for.
 pub const MAX_HOLD_MS: u64 = 10_000;
+
+/// In ticks of `tick_ms`: how long a hold lasts once granted, and how long
+/// its request may wait. A hold lasts `MAX_HOLD_MS` at most and one tick at
+/// least. A request is answered before any other request would time out.
+fn hold_ticks(ttl_ms: u64, wait_ms: u64, tick_ms: u64, request_timeout_ticks: u64) -> (u64, u64) {
+    let ticks = |ms: u64| ms.div_ceil(tick_ms);
+    let ttl = ticks(ttl_ms.min(MAX_HOLD_MS)).max(1);
+    let wait = ticks(wait_ms).min(request_timeout_ticks);
+    (ttl, wait)
+}
 /// Snapshot payload of a shard that was just split off: the real payload
 /// is produced from the engine when a replica actually needs it.
 const PLACEHOLDER: &[u8] = b"\x00rkv-placeholder";
@@ -1288,8 +1298,6 @@ impl Server {
             return;
         }
         let now = self.ticks;
-        let tick_ms = self.tick_ms;
-        let ticks = |ms: u64| ms.div_ceil(tick_ms);
         let settled = match op {
             TxnOp::Hold {
                 owner,
@@ -1297,9 +1305,8 @@ impl Server {
                 ttl_ms,
                 wait_ms,
             } => {
-                let ttl = ticks(ttl_ms.min(MAX_HOLD_MS)).max(1);
-                // Answered before any other request would time out.
-                let wait = ticks(wait_ms).min(self.request_timeout_ticks);
+                let (ttl, wait) =
+                    hold_ticks(ttl_ms, wait_ms, self.tick_ms, self.request_timeout_ticks);
                 self.holds
                     .acquire(owner, keys, ttl, now + wait, now, (replier, id))
             }
@@ -2766,6 +2773,20 @@ fn session_to_evict(rows: &[(u64, u64, u64)], max: usize) -> Option<u64> {
 #[cfg(test)]
 mod session_tests {
     use super::*;
+
+    #[test]
+    fn a_hold_lasts_the_cap_at_most_and_its_request_waits_no_longer_than_any_other() {
+        // 10 ms ticks; a request times out after 500 of them.
+        assert_eq!(hold_ticks(3_000, 1_000, 10, 500), (300, 100));
+        // Asked for an hour, and to wait a minute for it.
+        assert_eq!(
+            hold_ticks(3_600_000, 60_000, 10, 500),
+            (MAX_HOLD_MS / 10, 500)
+        );
+        // A hold is never zero ticks, and part of a tick is a whole one.
+        assert_eq!(hold_ticks(0, 0, 10, 500), (1, 0));
+        assert_eq!(hold_ticks(11, 11, 10, 500), (2, 2));
+    }
 
     /// A rejection every replica makes alike (a bad key, a write conflict)
     /// keeps the replica in step with the log; an I/O or corruption error is
