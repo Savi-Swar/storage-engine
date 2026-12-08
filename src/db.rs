@@ -17,7 +17,7 @@ use serde::Serialize;
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering as AO};
+use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU64, AtomicUsize, Ordering as AO};
 use std::sync::Arc;
 use std::thread::JoinHandle;
 use std::time::Duration;
@@ -203,18 +203,31 @@ struct Pending {
     done: AtomicBool,
 }
 
-/// How long a waiting writer polls before it parks in the OS: a busy spin
-/// of `SPIN_ITERS` checks, then `thread::yield_now` for up to `YIELD_FOR`.
-/// A group commits in about 10 us at 8 writers (docs/fillbench.md), so most
-/// waits end inside this window; parking and waking through the OS cost
-/// about as much as the commit itself. Like RocksDB's `AwaitState`.
+/// How a waiting writer polls before it parks in the OS, after RocksDB's
+/// `WriteThread::AwaitState`: a busy spin of `SPIN_ITERS` checks, then
+/// `thread::yield_now` for up to `YIELD_FOR`, then park. A group commits in
+/// about 10 us at 8 writers (docs/fillbench.md), so most waits end inside
+/// the window, and parking and waking through the OS cost about as much as
+/// the commit itself. The yield phase is adaptive, as RocksDB's is: it
+/// stops after `MAX_SLOW_YIELDS` yields that took `SLOW_YIELD` or more (or
+/// did not move the clock), since then the CPU is wanted by other threads;
+/// and a per-call-site credit, updated on one wait in `CREDIT_SAMPLE`,
+/// skips it altogether while yielding has mostly not paid off.
 const SPIN_ITERS: u32 = 200;
 const YIELD_FOR: Duration = Duration::from_micros(100);
+const SLOW_YIELD: Duration = Duration::from_micros(3);
+const MAX_SLOW_YIELDS: u32 = 3;
+const CREDIT_SAMPLE: u32 = 256;
+
+thread_local! {
+    static WAITS: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+}
 
 /// Poll `ready` for the spin-then-yield window. Returns its last answer.
-/// Never polls under a simulation, where a thread that does not reach a
-/// seam would keep the scheduler's baton forever.
-fn spin_until(ready: impl Fn() -> bool) -> bool {
+/// `credit` is the call site's yield credit (see `SPIN_ITERS`). Never polls
+/// under a simulation, where a thread that does not reach a seam would keep
+/// the scheduler's baton forever.
+fn spin_until(credit: &AtomicI32, ready: impl Fn() -> bool) -> bool {
     if rt::simulated() {
         return ready();
     }
@@ -224,16 +237,44 @@ fn spin_until(ready: impl Fn() -> bool) -> bool {
         }
         std::hint::spin_loop();
     }
-    // rt-ok: real time on purpose; a simulation returned above.
-    let t = std::time::Instant::now();
-    // rt-ok: as above.
-    while t.elapsed() < YIELD_FOR {
-        if ready() {
-            return true;
-        }
-        std::thread::yield_now();
+    let mut sampled = WAITS.with(|w| {
+        let n = w.get().wrapping_add(1);
+        w.set(n);
+        n % CREDIT_SAMPLE == 0
+    });
+    if !sampled && credit.load(AO::Relaxed) < 0 {
+        return ready();
     }
-    ready()
+    let mut paid = false;
+    let mut slow = 0;
+    // rt-ok: real time on purpose; a simulation returned above.
+    let start = std::time::Instant::now();
+    let mut last = start;
+    while last.duration_since(start) <= YIELD_FOR {
+        std::thread::yield_now();
+        if ready() {
+            paid = true;
+            break;
+        }
+        // rt-ok: as above.
+        let now = std::time::Instant::now();
+        if now == last || now.duration_since(last) >= SLOW_YIELD {
+            slow += 1;
+            if slow >= MAX_SLOW_YIELDS {
+                sampled = true;
+                break;
+            }
+        }
+        last = now;
+    }
+    if sampled {
+        // Fixed-point decay by 1/1024 plus or minus 2^17, as RocksDB; the
+        // credit stays within +-2^27. Racy updates only lose a sample.
+        let v = credit.load(AO::Relaxed);
+        let v = v - v / 1024 + if paid { 131_072 } else { -131_072 };
+        credit.store(v, AO::Relaxed);
+    }
+    paid || ready()
 }
 
 fn clone_result(r: &Result<()>) -> Result<()> {
@@ -267,6 +308,10 @@ pub(crate) struct DbInner {
     commit_mu: Mutex<()>,
     commit_cv: Cv,
     parked: AtomicUsize,
+    /// Yield credits of the two waits (see `spin_until`): a follower for
+    /// its group, and a new leader for the writer lock.
+    follower_credit: AtomicI32,
+    leader_credit: AtomicI32,
     mem: RwLock<MemState>,
     pub(crate) versions: VersionSet,
     pub(crate) opener: Arc<TableOpener>,
@@ -416,6 +461,8 @@ impl Db {
             commit_mu: Mutex::new(()),
             commit_cv: Cv::new(),
             parked: AtomicUsize::new(0),
+            follower_credit: AtomicI32::new(0),
+            leader_credit: AtomicI32::new(0),
             mem: RwLock::new(MemState {
                 active: Arc::new(MemTable::new(new_log)),
                 imm: Vec::new(),
@@ -939,7 +986,7 @@ impl DbInner {
         };
         if !leader {
             // Someone ahead of us will commit this write; wait for the result.
-            if !spin_until(|| me.done.load(AO::SeqCst)) {
+            if !spin_until(&self.follower_credit, || me.done.load(AO::SeqCst)) {
                 let mut g = rt::lock(&self.commit_mu);
                 self.parked.fetch_add(1, AO::SeqCst);
                 // Checked after counting ourselves in: either the leader sees
@@ -956,7 +1003,7 @@ impl DbInner {
         // who queued up meanwhile and commit them together. The previous
         // leader holds the writer lock for one commit; poll for it first so
         // the hand-off does not go through an OS wake-up.
-        spin_until(|| !self.writer.is_locked());
+        spin_until(&self.leader_credit, || !self.writer.is_locked());
         let mut w = rt::lock(&self.writer);
         let batch: Vec<Arc<Pending>> = std::mem::take(&mut *self.queue.lock());
         let result = self.write_group(&mut w, &batch);

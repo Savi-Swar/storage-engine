@@ -12,13 +12,15 @@
 #                 as the drift control (default 6)
 #   profile reps  `sample`d fillseq 100 B runs per build and engine (default 0)
 #   ycsb rounds   rounds of YCSB A-F, 1M x 1000 B, a and b alternating (default 0)
+#   R0=<n>        number rounds from n+1, to add rounds to an earlier run's OUT
 # Output: ab.jsonl, prof.jsonl, y<round>-<build>-lsm.ycsb.jsonl, state.jsonl,
 # run.log, *.sample.txt.
 # Summaries: scripts/fillprofile_ab.py, scripts/fillprofile_ycsb.py,
 # scripts/sample_stacks.py + scripts/fillprofile_breakdown.py.
 set -u
-A=$1 B=$2 OUT=$3 D=$4 ROUNDS=${5:-6} PREPS=${6:-0} YROUNDS=${7:-0}
+A=$1 B=$2 OUT=$3 D=$4 ROUNDS=${5:-6} PREPS=${6:-0} YROUNDS=${7:-0} R0=${R0:-0}
 mkdir -p "$OUT"
+exec > >(tee -a "$OUT/run.log") 2>&1
 bin() { if [ "$1" = a ]; then echo "$A"; else echo "$B"; fi; }
 : "${A_SHA:?set A_SHA}" "${B_SHA:?set B_SHA}"
 sha() { if [ "$1" = a ]; then echo "$A_SHA"; else echo "$B_SHA"; fi; }
@@ -55,11 +57,11 @@ run() { # $1 build $2 engine $3 workload $4 profiled $5 tag
   [ $rc = 0 ] || exit 4
 }
 echo "== start $(date -u +%H:%M:%SZ)"
-for r in $(seq 1 "$PREPS"); do
+for ((r = 1; r <= PREPS; r++)); do  # not seq: BSD `seq 1 0` prints 1 and 0
   if [ $((r % 2)) = 1 ]; then order="b-lsm a-lsm a-rocksdb b-rocksdb"; else order="b-rocksdb a-rocksdb a-lsm b-lsm"; fi
   for x in $order; do run "${x%%-*}" "${x#*-}" fillseq 1 "p$r-$x"; done
 done
-for r in $(seq 1 "$ROUNDS"); do
+for ((r = R0 + 1; r <= R0 + ROUNDS; r++)); do  # not seq: BSD `seq 1 0` prints 1 and 0
   for wl in fillseq fillrandom; do
     if [ $((r % 2)) = 1 ]; then
       run b lsm $wl 0 "ab$r-$wl-b-lsm"; run a lsm $wl 0 "ab$r-$wl-a-lsm"; run a rocksdb $wl 0 "ab$r-$wl-a-rocksdb"
@@ -68,7 +70,7 @@ for r in $(seq 1 "$ROUNDS"); do
     fi
   done
 done
-for r in $(seq 1 "$YROUNDS"); do
+for ((r = R0 + 1; r <= R0 + YROUNDS; r++)); do  # not seq: BSD `seq 1 0` prints 1 and 0
   if [ $((r % 2)) = 1 ]; then order="b a"; else order="a b"; fi
   for x in $order; do run "$x" lsm ycsb 0 "y$r-$x-lsm"; done
 done

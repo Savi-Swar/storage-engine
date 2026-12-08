@@ -110,11 +110,13 @@ def summarize(rows, tags, state, engine="lsm", workload="fillseq", value_size=10
 def load(dirpath):
     d = Path(dirpath)
     rows = [json.loads(line) for line in (d / "ab.jsonl").read_text().splitlines()]
+    # YCSB runs (y<round>-...) are also profiled=0 but go to their own files.
     tags = [
         line.split()[2]
         for line in (d / "run.log").read_text().splitlines()
         if line.startswith("== ") and "profiled=0" in line
     ]
+    tags = [t for t in tags if t.startswith("ab")]
     state = {}
     for line in (d / "state.jsonl").read_text().splitlines():
         r = json.loads(line)
