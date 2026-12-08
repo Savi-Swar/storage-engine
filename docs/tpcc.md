@@ -303,3 +303,64 @@ run's runner and 2.3% on the change's), so part of the drop from 14.5% is
 the runner. Appending each change to a manifest
 log instead (as LevelDB does) would remove most of the rest. That is not
 done.
+
+## Where each transaction type's time goes
+
+The same run's `after` reports (Actions run 47623697354, the commit that
+is now main's manifest write; 5 nodes, 10 warehouses, `--no-sync`, one
+4-vCPU runner), split by transaction type with
+`scripts/tpcc_phase_table.py`. Each row is the client's mean time per
+committed transaction, retried attempts included. Repetition 1 of 3 at 32
+terminals (288.5 tx/s; the other two, 275.5 and 287.4 tx/s, are in the same
+directory, and the shares below are given for all three):
+
+| type | commits | attempts per commit | conflict retries | p50 ms | p99 ms | total ms | timestamps | reads | lock waits | prewrite | commit | rollback | reads per commit | timestamp calls |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| New-Order | 10201 | 1.35 | 3438 | 89.9 | 879.1 | 146.60 | 12.73 | 114.65 | 1.61 | 6.89 | 8.76 | 1.78 | 31.7 | 2.3 |
+| Payment | 9821 | 1.21 | 2047 | 22.7 | 269.3 | 39.27 | 12.05 | 10.93 | 1.12 | 6.29 | 7.89 | 0.91 | 3.6 | 2.2 |
+| Order-Status | 887 | 1.00 | 0 | 9.6 | 174.6 | 18.93 | 5.44 | 13.48 | 0.00 | 0.00 | 0.00 | 0.00 | 6.2 | 1.0 |
+| Delivery | 909 | 1.00 | 4 | 34.9 | 244.4 | 48.62 | 12.66 | 23.42 | 0.12 | 4.04 | 8.32 | 0.02 | 13.7 | 2.0 |
+| Stock-Level | 934 | 1.00 | 0 | 410.9 | 1197.1 | 411.89 | 5.18 | 405.59 | 0.86 | 0.00 | 0.00 | 0.00 | 368.6 | 1.0 |
+
+With one terminal (77.5 tx/s, one run), where nothing conflicts and nothing
+waits for CPU:
+
+| type | commits | total ms | timestamps | reads | prewrite | commit | reads per commit | timestamp calls |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| New-Order | 2642 | 13.44 | 3.04 | 4.72 | 3.04 | 2.60 | 23.4 | 2.0 |
+| Payment | 2529 | 7.69 | 2.94 | 0.83 | 2.04 | 1.86 | 3.0 | 2.0 |
+| Order-Status | 261 | 3.41 | 1.28 | 2.11 | 0.00 | 0.00 | 8.7 | 1.0 |
+| Delivery | 235 | 10.31 | 3.11 | 2.64 | 2.60 | 1.93 | 14.3 | 2.0 |
+| Stock-Level | 223 | 55.35 | 1.35 | 53.77 | 0.00 | 0.00 | 384.1 | 1.0 |
+
+What the tables say, for this configuration (no fsync, a runner short of
+CPU at 32 terminals):
+
+- **Reads are 73% of all client time** at 32 terminals (72.6%, 72.9% and
+  73.9% in the three repetitions). A transaction sends its reads one
+  after another, each a full request with its own ReadIndex round: 31.7
+  for a New-Order, 368.6 for a Stock-Level. New-Order alone is 64% of
+  client time, and 78% of a New-Order is reads.
+- **Timestamps are 11%** (11.6%, 11.2%, 10.5%). Each one is a Raft log
+  entry on shard 0: about 1.5 ms with one terminal and 5 ms at 32 (4.8 to
+  5.4), against 0.2 ms and 3.7 ms for a read. A read-write transaction takes two (start and commit), so a
+  Payment spends more on its two timestamps (12.05 ms) than on its reads
+  (10.93 ms).
+- **Conflicts cost less than their count suggests.** A New-Order is
+  attempted 1.35 times per commit and a Payment 1.21 times: 3,438 and
+  2,047 retries of the run's 5,489. They are the district and
+  warehouse rows: every New-Order of a district writes its next order id,
+  and every Payment writes its warehouse's and district's year-to-date.
+  But waiting on another transaction's lock is 1.0% to 1.2% of client
+  time, rolling back 1.1% to 1.2% and backing off 0.1%. The larger cost of a conflict is
+  the reads its retry repeats: a New-Order reads 31.7 rows per commit at
+  32 terminals against 23.4 with one. That cost shrinks with the cost of
+  a read.
+- Prewrite and commit together are 13%: one or two log rounds each.
+
+So the order of work for this configuration is reads first, then
+timestamps, then the conflicts themselves. Fsync is off in every run
+above. The laptop's fsync-on result (377 tpmC-equivalent, a New-Order
+median of 3 s) has no such split yet, and its order may differ, since
+there every timestamp, prewrite and commit also waits for a disk sync
+that a read does not.
