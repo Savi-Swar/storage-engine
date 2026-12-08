@@ -352,11 +352,14 @@ pub fn ms(ms: u64) -> u64 {
     ms << LOGICAL_BITS
 }
 
-/// Next timestamp: above the last one and at least the proposing
-/// leader's clock (`now_ms`, carried in the log entry so every replica
-/// computes the same value). Physical time in the high bits lets a lock
-/// TTL mean milliseconds; the counter keeps it strictly increasing even
-/// if a new leader's clock is behind.
+/// Raise the oracle's bound: above the last one and at least `ms(now_ms)`
+/// (`now_ms` is carried in the log entry, so every replica computes the
+/// same value). Returns the new bound.
+///
+/// The bound is the highest timestamp any leader may have handed out. A
+/// leader reserves a window with one such entry (its clock plus
+/// [`TSO_WINDOW_MS`]) and then hands out timestamps below the bound from
+/// memory ([`TsoLeader`]), so a timestamp costs no log entry of its own.
 pub fn tso_alloc(db: &Db, now_ms: u64) -> Result<u64> {
     let last = db
         .get(TSO_KEY)?
@@ -365,6 +368,105 @@ pub fn tso_alloc(db: &Db, now_ms: u64) -> Result<u64> {
     let ts = (last + 1).max(ms(now_ms));
     db.put(TSO_KEY, &ts.to_le_bytes())?;
     Ok(ts)
+}
+
+/// The oracle's bound in `db` (0: none yet).
+pub fn tso_bound(db: &Db) -> Result<u64> {
+    Ok(db
+        .get(TSO_KEY)?
+        .and_then(|v| v.as_slice().try_into().ok().map(u64::from_le_bytes))
+        .unwrap_or(0))
+}
+
+/// How far past its clock a leader reserves timestamps with one log entry.
+///
+/// A new leader starts at the last leader's bound, so after a change of
+/// the oracle's leader timestamps run ahead of the clock by up to a
+/// window (more if the two clocks disagree) until the clock catches up. Lock TTLs are measured in timestamps: a lock younger
+/// than that lead can look expired right after the change, and a reader
+/// may then roll its transaction back (the owner's commit fails and it
+/// retries; nothing is lost). Keeping the window well under
+/// `TXN_LOCK_TTL_MS` keeps that rare.
+pub const TSO_WINDOW_MS: u64 = 1_000;
+
+/// The `now_ms` of a log entry that raises `bound` by a window past
+/// `clock_ms`, or past `bound` itself when the clock is behind it (a new
+/// leader with a slow clock must still get a whole window, not one
+/// timestamp per entry).
+pub fn tso_extension(bound: u64, clock_ms: u64) -> u64 {
+    clock_ms.max((bound >> LOGICAL_BITS) + 1) + TSO_WINDOW_MS
+}
+
+/// The oracle on the leader: the last timestamp it handed out, in memory.
+///
+/// Timestamps must be unique and increase in real time across leaders: a
+/// timestamp handed out after another request's answer was received is
+/// above that answer. Three rules give that:
+///
+/// 1. The caller hands one out only after a ReadIndex round, begun after
+///    the request arrived, confirmed it was still the leader. A leader
+///    that was deposed before the request arrived cannot finish such a
+///    round, so every timestamp answered before the request arrived came
+///    from this leader or an earlier one.
+/// 2. A leader never goes past the bound in its applied state. An applied
+///    bound is committed, so every later leader has it in its log.
+/// 3. A leader hands nothing out until a bound-raising entry it appended
+///    in its own term has applied ([`TsoLeader::arm`]), and then starts
+///    above the bound that entry found. That bound is the last one any
+///    earlier leader could have seen applied, so by rule 2 it is above
+///    everything earlier leaders handed out. The bound a node happens to
+///    have applied when it wins an election is not enough: it may not
+///    have applied the last leader's entries yet.
+///
+/// Physical time in the high bits lets a lock TTL mean milliseconds; the
+/// counter in the low bits keeps timestamps increasing when the clock
+/// stands still or is behind.
+#[derive(Debug, Default)]
+pub struct TsoLeader {
+    /// The term `last` belongs to: the one this node was armed in.
+    term: u64,
+    last: u64,
+}
+
+impl TsoLeader {
+    /// A bound-raising entry appended in `entry_term` has applied on this
+    /// node; `before` is the bound it found, and `leading` the term this
+    /// node leads now, if it leads one. Only the leader of a term appends
+    /// entries in it, so an entry of the term this node still leads is its
+    /// own: the first such entry starts the term's timestamps above
+    /// `before`. Any other entry (an earlier leader's, or this node's from
+    /// a term it has since lost) arms nothing.
+    pub fn arm(&mut self, entry_term: u64, leading: Option<u64>, before: u64) {
+        if leading == Some(entry_term) && self.term != entry_term {
+            self.term = entry_term;
+            self.last = before;
+        }
+    }
+
+    /// The next timestamp for the leader of `term`, whose applied state
+    /// holds `bound`, at clock `clock_ms`. `None`: the bound must be
+    /// raised (a log entry, [`tso_extension`]) before another is due,
+    /// because the window is used up or this term is not armed yet.
+    pub fn next(&mut self, term: u64, bound: u64, clock_ms: u64) -> Option<u64> {
+        if self.term != term {
+            return None;
+        }
+        let ts = (self.last + 1).max(ms(clock_ms));
+        if ts > bound {
+            return None;
+        }
+        self.last = ts;
+        Some(ts)
+    }
+
+    /// Room left below `bound` after the last timestamp handed out in
+    /// `term` (none before the term is armed).
+    pub fn room(&self, term: u64, bound: u64) -> u64 {
+        if self.term != term {
+            return 0;
+        }
+        bound.saturating_sub(self.last)
+    }
 }
 
 /// A transactional request, carried whole in the request and (for the
@@ -386,8 +488,10 @@ pub enum TxnOp {
         keys: Vec<Vec<u8>>,
         start_ts: u64,
     },
-    /// Next timestamp (shard 0 only). The leader fills in its clock when
-    /// it proposes; whatever the client sent is ignored.
+    /// From a client: the next timestamp (shard 0 only; `now_ms` is
+    /// ignored). The leader answers it like a read, from [`TsoLeader`].
+    /// In the log: raise the oracle's bound to at least `ms(now_ms)`
+    /// ([`tso_alloc`]); only the leader proposes that.
     Tso {
         now_ms: u64,
     },
@@ -1023,16 +1127,113 @@ mod tests {
         }
         assert!(write_key(b"k", 9) < write_key(b"k", 8), "newest first");
         let (_d, db) = db();
+        assert_eq!(tso_bound(&db).unwrap(), 0);
         assert_eq!(tso_alloc(&db, 0).unwrap(), 1);
+        assert_eq!(tso_bound(&db).unwrap(), 1);
         assert_eq!(tso_alloc(&db, 0).unwrap(), 2);
         assert_eq!(tso_alloc(&db, 5).unwrap(), ms(5));
         // A leader whose clock is behind still moves forward.
         assert_eq!(tso_alloc(&db, 1).unwrap(), ms(5) + 1);
+        // A window reserved from a clock behind the bound is still a whole window.
+        let bound = tso_bound(&db).unwrap();
+        let ext = tso_extension(bound, 0);
+        assert_eq!(tso_alloc(&db, ext).unwrap(), ms(ext));
+        assert_eq!(tso_bound(&db).unwrap(), ms(ext));
+        assert!(ms(ext) >= bound + ms(TSO_WINDOW_MS));
         let l = Lock {
             start_ts: 3,
             ttl: 4,
             primary: b"p".to_vec(),
         };
         assert_eq!(Lock::decode(&l.encode()), Some(l));
+    }
+
+    #[test]
+    fn a_leader_hands_out_timestamps_inside_its_window() {
+        let mut o = TsoLeader::default();
+        // Not armed: nothing may be handed out, whatever bound is applied.
+        assert_eq!(o.next(1, 0, 10), None);
+        assert_eq!(o.next(1, ms(5_000), 10), None);
+        assert_eq!(o.room(1, ms(5_000)), 0);
+        // Its own entry raised the bound from 0.
+        let bound = ms(tso_extension(0, 10));
+        assert_eq!(bound, ms(10 + TSO_WINDOW_MS));
+        o.arm(1, Some(1), 0);
+        // The clock in the high bits; the counter while the clock stands still.
+        assert_eq!(o.next(1, bound, 10), Some(ms(10)));
+        assert_eq!(o.next(1, bound, 10), Some(ms(10) + 1));
+        assert_eq!(o.next(1, bound, 12), Some(ms(12)));
+        // A clock that steps back does not move timestamps back.
+        assert_eq!(o.next(1, bound, 11), Some(ms(12) + 1));
+        assert_eq!(o.room(1, bound), bound - ms(12) - 1);
+        // A later entry of the same term raises the bound and nothing else.
+        o.arm(1, Some(1), bound);
+        assert_eq!(o.next(1, bound, 11), Some(ms(12) + 2));
+        // Up to the bound, and not past it however far the clock has moved.
+        assert_eq!(o.next(1, bound, 10 + TSO_WINDOW_MS), Some(bound));
+        assert_eq!(o.next(1, bound, 10 + TSO_WINDOW_MS), None);
+        assert_eq!(o.next(1, bound, 20 + TSO_WINDOW_MS), None);
+        assert_eq!(o.room(1, bound), 0);
+    }
+
+    #[test]
+    fn a_new_leader_starts_above_everything_an_earlier_one_could_hand_out() {
+        // The leader of term 1 has a fast clock.
+        let mut a = TsoLeader::default();
+        let bound = ms(tso_extension(0, 1_000));
+        a.arm(1, Some(1), 0);
+        let first = a.next(1, bound, 1_000).unwrap();
+        let second = a.next(1, bound, 1_001).unwrap();
+        assert!(first < second && second <= bound);
+        // Term 2's leader has a clock 900 ms behind. Its clock would repeat
+        // or undercut `second`, and it does not know what term 1 handed
+        // out, only the bound: it must wait for its own entry.
+        let mut b = TsoLeader::default();
+        assert_eq!(b.next(2, bound, 100), None);
+        let bound2 = ms(tso_extension(bound, 100));
+        assert!(
+            bound2 >= bound + ms(TSO_WINDOW_MS),
+            "a whole window, not one timestamp per log entry"
+        );
+        b.arm(2, Some(2), bound);
+        assert_eq!(b.next(2, bound2, 100), Some(bound + 1));
+        assert_eq!(b.next(2, bound2, 100), Some(bound + 2));
+        // The first node leads again in term 3. What it remembers from
+        // term 1 is stale: nothing until its own entry of term 3 applies.
+        assert_eq!(a.next(3, bound2, 1_002), None);
+        assert_eq!(a.room(3, bound2), 0);
+        let bound3 = ms(tso_extension(bound2, 1_002));
+        a.arm(3, Some(3), bound2);
+        assert_eq!(a.next(3, bound3, 1_002), Some(bound2 + 1));
+    }
+
+    #[test]
+    fn a_leader_that_has_not_applied_its_predecessors_bound_waits() {
+        // Term 1's leader raised the bound to `seen` and then, in entries
+        // the next leader-to-be has not applied yet, on to `late`, and
+        // handed out timestamps up to `late`.
+        let seen = ms(tso_extension(0, 1_000));
+        let late = ms(tso_extension(seen, 5_000));
+        // Term 2's leader still has `seen` applied when the first request
+        // comes, and a slow clock. `seen + 1` would repeat a timestamp of
+        // term 1.
+        let mut b = TsoLeader::default();
+        assert_eq!(b.next(2, seen, 100), None);
+        // Term 1's last entry applies on it now. That is not its own
+        // entry: it still does not know what term 1 handed out.
+        b.arm(1, Some(2), seen);
+        assert_eq!(b.next(2, late, 100), None);
+        // Its own entry applies after term 1's, so it found `late`.
+        let bound = ms(tso_extension(late, 100));
+        b.arm(2, Some(2), late);
+        assert_eq!(b.next(2, bound, 100), Some(late + 1));
+        // An entry of term 2 applying on a follower, or on a node that
+        // leads a later term by then, arms nothing.
+        let mut c = TsoLeader::default();
+        c.arm(2, None, late);
+        assert_eq!(c.next(2, bound, 100), None);
+        c.arm(2, Some(3), late);
+        assert_eq!(c.next(2, bound, 100), None);
+        assert_eq!(c.next(3, bound, 100), None);
     }
 }

@@ -22,6 +22,8 @@ struct Cluster {
     /// Random per cluster: servers refuse peers of another cluster, and
     /// this cluster's clients refuse its servers.
     cluster: u64,
+    /// Nodes whose timestamp-oracle clock runs ahead, in milliseconds.
+    tso_ahead: BTreeMap<u64, u64>,
 }
 
 impl Cluster {
@@ -44,6 +46,7 @@ impl Cluster {
             handles: BTreeMap::new(),
             snapshot_threshold,
             cluster: rand::random::<u64>() | 1,
+            tso_ahead: BTreeMap::new(),
         }
     }
 
@@ -69,6 +72,7 @@ impl Cluster {
         // Every test runs with the trace ring on (1 MiB per replica).
         cfg.trace_mb = 1;
         cfg.cluster_id = self.cluster;
+        cfg.tso_clock_ahead_ms = self.tso_ahead.get(&id).copied().unwrap_or(0);
         let h = Server::start(cfg).unwrap();
         self.handles.insert(id, h);
     }
@@ -432,15 +436,113 @@ fn loadavg() -> String {
 
 fn tso(cl: &mut Client) -> u64 {
     use lsm::replicated::txn::{TxnOp, TxnReply};
-    match cl.call(RequestKind::Txn(TxnOp::Tso { now_ms: 0 })).unwrap() {
-        ResponseBody::Txn(TxnReply::Ts(ts)) => ts,
-        other => panic!("timestamp: {other:?}"),
+    let deadline = Instant::now() + Duration::from_secs(20);
+    loop {
+        match cl.call(RequestKind::Txn(TxnOp::Tso { now_ms: 0 })).unwrap() {
+            ResponseBody::Txn(TxnReply::Ts(ts)) => return ts,
+            // A leader that has not committed in its term yet answers
+            // "not now": ask again, as `ShardedClient::timestamp` does.
+            ResponseBody::Timeout if Instant::now() < deadline => {
+                std::thread::sleep(Duration::from_millis(5))
+            }
+            other => panic!("timestamp: {other:?}"),
+        }
     }
 }
 
-/// The oracle's last timestamp is replicated state: a replica restored
-/// from a snapshot must hold the same value as the others, or its next
-/// allocation in the same millisecond repeats a timestamp already issued.
+/// Timestamps increase in real time whoever leads: each is above every
+/// timestamp whose request had been answered before its own was sent,
+/// and none is handed out twice, through leadership transfers and a
+/// stopped leader. The nodes' clocks differ by 10 and 20 s, and
+/// leadership moves from a faster clock to a slower one at least once
+/// (node 1 to node 2), where a leader going by its own clock would hand
+/// out timestamps below the earlier leader's.
+#[test]
+fn timestamps_increase_across_leader_changes() {
+    use std::sync::atomic::AtomicBool;
+    use std::sync::Arc;
+    let mut c = Cluster::unstarted(3, 10_000);
+    c.tso_ahead = [(1, 20_000), (2, 10_000)].into();
+    for id in 1..=3 {
+        let l = c.bind(id);
+        c.start_node(id, l);
+    }
+    let mut leaders = vec![c.wait_leader()];
+    let stop = Arc::new(AtomicBool::new(false));
+    let t0 = Instant::now();
+    let workers: Vec<_> = (0..4)
+        .map(|_| {
+            let mut cl = c.client();
+            cl.timeout = Duration::from_secs(20);
+            let stop = stop.clone();
+            std::thread::spawn(move || {
+                // (sent, answered, timestamp)
+                let mut got: Vec<(Duration, Duration, u64)> = Vec::new();
+                while !stop.load(Ordering::Relaxed) {
+                    let sent = t0.elapsed();
+                    let ts = tso(&mut cl);
+                    got.push((sent, t0.elapsed(), ts));
+                }
+                got
+            })
+        })
+        .collect();
+    // From node 1 the transfer goes to node 2, from the others to node 1:
+    // a few rounds always include 1 to 2. A transfer may not take (the
+    // target was behind), so go on until one did.
+    for round in 0..12 {
+        if round >= 3 && leaders.windows(2).any(|w| w == [1, 2]) {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(300));
+        let from = c.wait_leader();
+        let to = *c.handles.keys().find(|id| **id != from).unwrap();
+        let _ = c.client_for(from).call(RequestKind::TransferLeader { to });
+        std::thread::sleep(Duration::from_millis(300));
+        leaders.push(c.wait_leader());
+    }
+    let down = c.wait_leader();
+    c.stop(down);
+    std::thread::sleep(Duration::from_millis(1500));
+    leaders.push(c.wait_leader());
+    c.restart(down);
+    std::thread::sleep(Duration::from_millis(500));
+    stop.store(true, Ordering::Relaxed);
+    let mut by_answer: Vec<(Duration, Duration, u64)> = workers
+        .into_iter()
+        .flat_map(|w| w.join().unwrap())
+        .collect();
+    assert!(
+        leaders.windows(2).any(|w| w == [1, 2]),
+        "leadership never moved from node 1 to node 2: {leaders:?}"
+    );
+    assert!(by_answer.len() > 200, "only {} timestamps", by_answer.len());
+
+    let mut seen: Vec<u64> = by_answer.iter().map(|x| x.2).collect();
+    seen.sort_unstable();
+    let n = seen.len();
+    seen.dedup();
+    assert_eq!(seen.len(), n, "a timestamp was handed out twice");
+
+    by_answer.sort_by_key(|x| x.1);
+    let mut by_send = by_answer.clone();
+    by_send.sort_by_key(|x| x.0);
+    let (mut i, mut done_max) = (0, 0u64);
+    for (sent, _, ts) in by_send {
+        while i < by_answer.len() && by_answer[i].1 < sent {
+            done_max = done_max.max(by_answer[i].2);
+            i += 1;
+        }
+        assert!(
+            ts > done_max,
+            "timestamp {ts}, asked for at {sent:?}, is not above {done_max}, answered before that"
+        );
+    }
+}
+
+/// The oracle's bound is replicated state: a replica restored from a
+/// snapshot must hold the same value as the others, or as leader it would
+/// start below timestamps already handed out.
 #[test]
 fn a_snapshot_carries_the_timestamp_oracle() {
     let mut c = Cluster::start(3, 50);
@@ -471,21 +573,23 @@ fn a_snapshot_carries_the_timestamp_oracle() {
         installed >= 1,
         "node 3 caught up without a snapshot install"
     );
-    // Nothing allocated since: every replica's oracle must read `last`.
+    // Nothing allocated since: every replica holds the same bound, at or
+    // above the last timestamp handed out.
     let ids: Vec<u64> = c.handles.keys().copied().collect();
     for id in ids {
         c.stop(id);
     }
-    for id in [leader, 3] {
+    let bound = |id: u64| {
         let db = lsm::db::Db::open(
             c.dir.path().join(format!("n{id}")).join("db"),
             Options::small_for_tests(),
         )
         .unwrap();
-        let v = db.get(lsm::replicated::txn::TSO_KEY).unwrap();
-        let got = v.map(|v| u64::from_le_bytes(v[..8].try_into().unwrap()));
-        assert_eq!(got, Some(last), "node {id}'s oracle state");
-    }
+        lsm::replicated::txn::tso_bound(&db).unwrap()
+    };
+    let on_leader = bound(leader);
+    assert!(on_leader >= last, "bound {on_leader} below {last}");
+    assert_eq!(bound(3), on_leader, "node 3's oracle state");
 }
 
 /// Request ids match a node's own log entries and read-index rounds to
@@ -637,9 +741,9 @@ fn wait_traced(c: &Cluster, id: u64, want: &str) {
 }
 
 /// The trace ring holds what the Dec 4 anomaly's node logs lacked: which
-/// timestamp each applied oracle entry handed out and which client the
-/// proposer answered with it, which reads were served at what index, and
-/// a killed incarnation's last lines.
+/// timestamp the oracle's leader handed out to which client request, the
+/// entries that raised the oracle's bound, which reads were served at
+/// what index, and a killed incarnation's last lines.
 #[test]
 fn the_trace_records_timestamps_replies_and_reads_across_a_restart() {
     use lsm::replicated::txn::TxnOp;
@@ -647,22 +751,27 @@ fn the_trace_records_timestamps_replies_and_reads_across_a_restart() {
     c.wait_leader();
     let mut n2 = c.client_for(2);
     let commit_ts = txn_put(&mut n2, b"acct1", b"100");
-    n2.call(RequestKind::Txn(TxnOp::Get {
-        key: b"acct1".to_vec(),
-        ts: commit_ts,
-    }))
-    .unwrap();
-    // Node 2 may be a follower that has not applied the commit's oracle
-    // entry yet; stopped before it does, it applies the entry in its second
-    // life (CI run 47598872054: restarted at applied=5, the entry was 7).
-    wait_traced(&c, 2, &format!("-> ts={commit_ts}"));
+    let get = |n2: &mut Client, ts: u64| {
+        n2.call(RequestKind::Txn(TxnOp::Get {
+            key: b"acct1".to_vec(),
+            ts,
+        }))
+        .unwrap()
+    };
+    get(&mut n2, commit_ts);
+    // Node 2 may be a follower that has not applied the commit yet;
+    // stopped before it does, it applies the entry in its second life.
+    wait_traced(&c, 2, &format!("commit={commit_ts} acct1"));
     c.stop(2);
     c.restart(2);
     c.wait_leader();
     let mut n2 = c.client_for(2);
     let after = tso(&mut n2);
     assert!(after > commit_ts);
-    wait_traced(&c, 2, &format!("-> ts={after}"));
+    get(&mut n2, after);
+    let second = txn_put(&mut n2, b"acct2", b"7");
+    assert!(second > after);
+    wait_traced(&c, 2, &format!("commit={second} acct2"));
     let ids: Vec<u64> = c.handles.keys().copied().collect();
     for id in ids {
         c.stop(id);
@@ -670,32 +779,35 @@ fn the_trace_records_timestamps_replies_and_reads_across_a_restart() {
     let traces: Vec<String> = (1..=3).map(|id| read_trace(&c, id)).collect();
     let all = traces.concat();
 
-    // The oracle entry that produced the commit timestamp, and the reply
-    // that carried it: the proposer answers the request id it applied.
-    let ts_line = all
+    // Each timestamp was handed out once, by one node (the oracle's
+    // leader then), on a line that names the client request it answered.
+    for ts in [commit_ts, after] {
+        let lines: Vec<&str> = all
+            .lines()
+            .filter(|l| l.ends_with(&format!("-> ts={ts}")) && l.contains(" tso req="))
+            .collect();
+        assert_eq!(lines.len(), 1, "timestamp {ts}: {lines:?}\n{all}");
+        assert!(lines[0].contains(" client="), "{}", lines[0]);
+    }
+    // The entries that raised the oracle's bound are applied by every
+    // replica: a bound at or above the timestamps handed out under it.
+    let raised: Vec<u64> = all
         .lines()
-        .find(|l| l.contains(&format!("-> ts={commit_ts}")))
-        .unwrap_or_else(|| panic!("no oracle entry for {commit_ts}:\n{all}"));
-    let field = |l: &str, k: &str| -> String {
-        l.split(' ')
-            .find_map(|w| w.strip_prefix(k))
-            .unwrap_or_else(|| panic!("no {k} in {l}"))
-            .to_string()
-    };
-    let (prop, req) = (field(ts_line, "prop="), field(ts_line, "req="));
-    let proposer = &traces[prop.parse::<usize>().unwrap() - 1];
-    assert!(
-        proposer.contains(&format!(" reply req={req} ")),
-        "node {prop} applied req {req} but no reply is traced:\n{proposer}"
-    );
+        .filter(|l| l.contains(" apply ") && l.contains("tso now_ms="))
+        .filter_map(|l| l.rsplit("-> ts=").next()?.trim().parse().ok())
+        .collect();
+    assert!(raised.iter().any(|b| *b >= after), "{raised:?}\n{all}");
     assert!(
         all.contains("commit start=") && all.contains(" read req="),
         "{all}"
     );
-    assert!(all.contains(&format!("get acct1 ts={commit_ts}")), "{all}");
+    // The reads, on whichever node led when they were served.
+    for ts in [commit_ts, after] {
+        assert!(all.contains(&format!("get acct1 ts={ts}")), "{all}");
+    }
 
     // Node 2 kept its first life's lines across the restart, and its
-    // second life applied the later oracle entry.
+    // second life applied the later commit.
     let t2 = &traces[1];
     let lives: Vec<usize> = t2
         .match_indices(" start node=2 first_req=")
@@ -703,10 +815,13 @@ fn the_trace_records_timestamps_replies_and_reads_across_a_restart() {
         .collect();
     assert_eq!(lives.len(), 2, "one start line per incarnation:\n{t2}");
     assert!(
-        t2[..lives[1]].contains(&format!("-> ts={commit_ts}")),
+        t2[..lives[1]].contains(&format!("commit={commit_ts} acct1")),
         "{t2}"
     );
-    assert!(t2[lives[1]..].contains(&format!("-> ts={after}")), "{t2}");
+    assert!(
+        t2[lives[1]..].contains(&format!("commit={second} acct2")),
+        "{t2}"
+    );
 }
 
 fn status_of(c: &Cluster, id: u64) -> lsm::replicated::StatusInfo {

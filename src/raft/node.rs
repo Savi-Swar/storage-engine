@@ -525,11 +525,13 @@ impl<S: Storage> RawNode<S> {
     }
 
     /// Ask for a linearizable read; the answer comes back in
-    /// `Ready::read_states` with the same `context`.
-    pub fn read_index(&mut self, context: Vec<u8>) {
+    /// `Ready::read_states` with the same `context`. False: the request
+    /// was dropped and no answer will come (no leader known, or a leader
+    /// that has not committed an entry in its term yet).
+    pub fn read_index(&mut self, context: Vec<u8>) -> bool {
         let mut m = Message::new(MsgType::ReadIndex, self.id, self.id, 0);
         m.context = context;
-        self.step(m);
+        self.step(m)
     }
 
     pub fn transfer_leader(&mut self, to: NodeId) {

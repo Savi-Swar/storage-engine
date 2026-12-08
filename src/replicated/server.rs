@@ -312,6 +312,10 @@ pub struct ServerConfig {
     /// `dir/CLUSTER` on first start; a later start with another id fails.
     /// See [`super::transport`] for how connections are checked.
     pub cluster_id: u64,
+    /// Run this node's timestamp-oracle clock this far ahead of the
+    /// machine's. For tests: nodes on one machine share a clock, and the
+    /// oracle must not depend on that.
+    pub tso_clock_ahead_ms: u64,
 }
 
 impl ServerConfig {
@@ -342,6 +346,7 @@ impl ServerConfig {
             trace_mb: 0,
             check_quorum: true,
             cluster_id: 0,
+            tso_clock_ahead_ms: 0,
         }
     }
 }
@@ -460,6 +465,9 @@ struct PendingRead {
     deadline: u64,
     /// Set once Raft confirms the read index.
     index: Option<u64>,
+    /// A timestamp request waiting for the oracle's bound to be raised:
+    /// it gets a fresh read index when the entry that raises it applies.
+    parked: bool,
     /// When its frame was read off the socket, when we asked Raft for a
     /// read index, and when Raft confirmed it (`ReadStats`).
     received: Instant,
@@ -484,6 +492,15 @@ pub struct Server {
     /// (a `HashMap`'s order differs per process; a simulation must replay).
     writes: BTreeMap<u64, PendingWrite>,
     reads: BTreeMap<u64, PendingRead>,
+    /// The timestamp oracle's leader state (shard 0), and the bound-raising
+    /// entry in flight: the bound it was proposed against and the tick
+    /// after which another may be proposed.
+    tso: txn::TsoLeader,
+    tso_extending: Option<(u64, u64)>,
+    tso_clock_ahead_ms: u64,
+    /// An entry raised the oracle's bound in this batch: wake parked
+    /// timestamp requests.
+    tso_raised: bool,
     applied: u64,
     was_leader: bool,
     chaos: Arc<Chaos>,
@@ -660,6 +677,10 @@ impl Server {
             next_req,
             writes: BTreeMap::new(),
             reads: BTreeMap::new(),
+            tso: txn::TsoLeader::default(),
+            tso_extending: None,
+            tso_clock_ahead_ms: cfg.tso_clock_ahead_ms,
+            tso_raised: false,
             applied,
             was_leader: false,
             chaos,
@@ -976,7 +997,12 @@ impl Server {
                 | RequestKind::Ingest { .. }
                 | RequestKind::MergeEnd { .. }
         ) || matches!(&req.kind, RequestKind::Txn(op) if op.is_write());
-        if is_write && !self.node.is_leader() {
+        // A timestamp request is answered like a read, by the leader only
+        // (`serve_timestamp`); the log holds the oracle's bound, which the
+        // leader raises itself.
+        let tso = matches!(&req.kind, RequestKind::Txn(TxnOp::Tso { .. }));
+        let is_write = is_write && !tso;
+        if (is_write || tso) && !self.node.is_leader() {
             replier.reply(&Response {
                 id,
                 body: ResponseBody::NotLeader(self.leader_hint()),
@@ -1201,11 +1227,6 @@ impl Server {
                     })
                     .collect(),
                 RequestKind::MergeEnd { right } => vec![Op::MergeEnd { right }],
-                RequestKind::Txn(TxnOp::Tso { .. }) => {
-                    vec![Op::Txn(TxnOp::Tso {
-                        now_ms: tso_now_ms(),
-                    })]
-                }
                 RequestKind::Txn(op) => vec![Op::Txn(op)],
                 _ => unreachable!(),
             };
@@ -1241,7 +1262,17 @@ impl Server {
                 },
             );
         } else {
-            self.node.read_index(req_id.to_le_bytes().to_vec());
+            let asked = self.node.read_index(req_id.to_le_bytes().to_vec());
+            if tso && !asked {
+                // A leader that has not committed in its term yet: no
+                // answer would come. The client retries in milliseconds
+                // instead of waiting out the request timeout.
+                replier.reply(&Response {
+                    id,
+                    body: ResponseBody::Timeout,
+                });
+                return;
+            }
             self.reads.insert(
                 req_id,
                 PendingRead {
@@ -1249,6 +1280,7 @@ impl Server {
                     request: req,
                     deadline,
                     index: None,
+                    parked: false,
                     received,
                     issued: super::rt::now(),
                     confirmed: None,
@@ -1830,6 +1862,22 @@ impl Server {
                         body: ResponseBody::NotLeader(hint.clone()),
                     });
                 }
+                // Timestamp requests waiting for a bound this node will
+                // no longer raise.
+                let parked: Vec<u64> = self
+                    .reads
+                    .iter()
+                    .filter(|(_, r)| r.parked)
+                    .map(|(k, _)| *k)
+                    .collect();
+                for k in parked {
+                    let r = self.reads.remove(&k).unwrap();
+                    r.replier.reply(&Response {
+                        id: r.request.id,
+                        body: ResponseBody::NotLeader(hint.clone()),
+                    });
+                }
+                self.tso_extending = None;
             }
             self.was_leader = is_leader;
         }
@@ -1937,6 +1985,11 @@ impl Server {
                                     Op::MergeEnd { right } => self.apply_merge_end(*right),
                                     Op::SessionMax { id, seq } => {
                                         self.record_session(*id, *seq, e.index)
+                                    }
+                                    Op::Txn(t @ TxnOp::Tso { .. }) => {
+                                        self.apply_tso_bound(t, e.term).map(|r| {
+                                            body = ResponseBody::Txn(r);
+                                        })
                                     }
                                     Op::Txn(t) => t.apply(self.db()).map(|r| {
                                         body = ResponseBody::Txn(r);
@@ -2068,6 +2121,7 @@ impl Server {
                 }
             }
         }
+        self.wake_timestamps();
         self.serve_reads();
 
         self.node.advance(rd);
@@ -2113,6 +2167,100 @@ impl Server {
         Some(why)
     }
 
+    /// Apply an entry that raises the oracle's bound, and tell the oracle:
+    /// an entry of the term this node still leads lets it hand out
+    /// timestamps above the bound the entry found ([`txn::TsoLeader::arm`]).
+    fn apply_tso_bound(&mut self, op: &TxnOp, entry_term: u64) -> crate::Result<txn::TxnReply> {
+        let before = txn::tso_bound(self.db())?;
+        let reply = op.apply(self.db())?;
+        self.tso_raised = true;
+        let leading = self.node.is_leader().then(|| self.node.term());
+        self.tso.arm(entry_term, leading, before);
+        Ok(reply)
+    }
+
+    /// A timestamp for a request whose read index is confirmed and
+    /// applied (see [`txn::TsoLeader`] for why that makes it safe).
+    /// `Ok(None)`: the bound must be raised first, and the entry that
+    /// raises it has been proposed.
+    fn serve_timestamp(&mut self) -> Result<Option<u64>, ResponseBody> {
+        if !self.node.is_leader() {
+            return Err(ResponseBody::NotLeader(self.leader_hint()));
+        }
+        let term = self.node.term();
+        let bound = txn::tso_bound(self.db()).map_err(|e| ResponseBody::Error(e.to_string()))?;
+        let ts = self.tso.next(term, bound, self.tso_clock_ms());
+        // Raise the bound when it is reached, and ahead of time once half
+        // the window is used, so requests rarely wait for it.
+        if ts.is_none() || self.tso.room(term, bound) < txn::ms(txn::TSO_WINDOW_MS / 2) {
+            self.raise_tso_bound(bound);
+        }
+        Ok(ts)
+    }
+
+    /// The oracle's clock on this node, in milliseconds.
+    fn tso_clock_ms(&self) -> u64 {
+        tso_now_ms() + self.tso_clock_ahead_ms
+    }
+
+    /// Propose the entry that raises the oracle's bound, unless one
+    /// proposed against the same bound is still in flight.
+    fn raise_tso_bound(&mut self, bound: u64) {
+        if self
+            .tso_extending
+            .is_some_and(|(b, until)| b == bound && self.ticks < until)
+        {
+            return;
+        }
+        let req_id = self.next_req;
+        self.next_req += 1;
+        let cmd = Command {
+            proposer: self.id,
+            req_id,
+            ops: vec![Op::Txn(TxnOp::Tso {
+                now_ms: txn::tso_extension(bound, self.tso_clock_ms()),
+            })],
+            session: None,
+        };
+        tr!(
+            self,
+            "shard={} propose req={req_id} raise tso bound from {bound}",
+            self.shard
+        );
+        if self.node.propose(cmd.encode()) {
+            self.tso_extending = Some((bound, self.ticks + self.request_timeout_ticks));
+        }
+    }
+
+    /// The oracle's bound was raised: give the timestamp requests that
+    /// waited for it a fresh read index (and a fresh request id, so no
+    /// earlier round's answer can be taken for the new one).
+    fn wake_timestamps(&mut self) {
+        if !std::mem::take(&mut self.tso_raised) {
+            return;
+        }
+        let parked: Vec<u64> = self
+            .reads
+            .iter()
+            .filter(|(_, r)| r.parked)
+            .map(|(k, _)| *k)
+            .collect();
+        for k in parked {
+            let mut r = self.reads.remove(&k).unwrap();
+            r.parked = false;
+            let req_id = self.next_req;
+            self.next_req += 1;
+            if self.node.read_index(req_id.to_le_bytes().to_vec()) {
+                self.reads.insert(req_id, r);
+            } else {
+                r.replier.reply(&Response {
+                    id: r.request.id,
+                    body: ResponseBody::Timeout,
+                });
+            }
+        }
+    }
+
     fn serve_reads(&mut self) {
         let ready: Vec<u64> = self
             .reads
@@ -2125,8 +2273,37 @@ impl Server {
         }
         let behind = self.engine_behind();
         for k in ready {
-            let r = self.reads.remove(&k).unwrap();
+            let mut r = self.reads.remove(&k).unwrap();
             let serving = super::rt::now();
+            let tso = matches!(r.request.kind, RequestKind::Txn(TxnOp::Tso { .. }));
+            if tso && behind.is_none() && self.frozen.is_none() {
+                let body = match self.serve_timestamp() {
+                    Ok(Some(ts)) => ResponseBody::Txn(txn::TxnReply::Ts(ts)),
+                    // The bound must be raised first: wait for that entry.
+                    Ok(None) => {
+                        r.index = None;
+                        r.confirmed = None;
+                        r.parked = true;
+                        self.reads.insert(k, r);
+                        continue;
+                    }
+                    Err(body) => body,
+                };
+                tr!(
+                    self,
+                    "shard={} tso req={k} client={} index={} applied={} -> {}",
+                    self.shard,
+                    r.request.id,
+                    r.index.unwrap_or(0),
+                    self.applied,
+                    trace::body(&body)
+                );
+                r.replier.reply(&Response {
+                    id: r.request.id,
+                    body,
+                });
+                continue;
+            }
             let body = match &r.request.kind {
                 _ if behind.is_some() => ResponseBody::Error(behind.clone().unwrap_or_default()),
                 // Admitted before the freeze applied: refuse like new ones.
@@ -2532,7 +2709,7 @@ fn election_seed(id: NodeId) -> u64 {
     id.wrapping_mul(0x9e37_79b9_7f4a_7c15) ^ nanos
 }
 
-/// The leader's wall clock in milliseconds, proposed with a TSO request.
+/// The machine's wall clock in milliseconds, for the timestamp oracle.
 fn tso_now_ms() -> u64 {
     super::rt::system_time()
         .duration_since(std::time::UNIX_EPOCH)

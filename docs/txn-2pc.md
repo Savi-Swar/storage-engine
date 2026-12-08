@@ -22,16 +22,47 @@ shard's Raft state machine instead of Bigtable's single-row transactions.
 
 ## Timestamps
 
-A timestamp oracle (TSO) hands out strictly increasing 64-bit timestamps.
-It is a reserved row (`\x00\x00rkv/tso`) of shard 0, which always exists
-(a merge keeps the left id, and shard 0 is leftmost). Each timestamp is
-one `TxnOp::Tso` entry through shard 0's log: `ts = max(last + 1, now_ms
-<< 18)`, where `now_ms` is the proposing leader's clock, written into the
-entry so every replica computes the same value. The physical high bits
-make a lock TTL mean milliseconds (`txn::ms`); the `last + 1` keeps
-timestamps strictly increasing across failover even if a new leader's
-clock is behind. One log entry per timestamp costs a round trip; batching
-(reserving blocks) is a later optimization.
+A timestamp oracle (TSO) hands out strictly increasing 64-bit timestamps:
+`ts = max(last + 1, now_ms << 18)`, where `now_ms` is the leader's clock.
+The physical high bits make a lock TTL mean milliseconds (`txn::ms`); the
+`last + 1` keeps timestamps increasing when the clock stands still or is
+behind. The oracle lives in shard 0, which always exists (a merge keeps
+the left id, and shard 0 is leftmost).
+
+A timestamp does not cost a log entry. The log holds only a **bound**, a
+reserved row (`\x00\x00rkv/tso`): the highest timestamp any leader may
+have handed out. Shard 0's leader raises it one window (1 s past its
+clock, `TSO_WINDOW_MS`) at a time with a `TxnOp::Tso` entry, and hands out
+timestamps below it from memory (`txn::TsoLeader`). Three rules keep
+timestamps unique and increasing in real time across leader changes, which
+snapshot isolation needs (a commit timestamp fetched after a reader's
+snapshot timestamp must be above it):
+
+1. A timestamp request is answered like a read: only after a ReadIndex
+   round, begun after the request arrived, has confirmed that this node
+   was still the leader. A leader deposed before the request arrived cannot
+   finish that round.
+2. No leader goes past the bound in its applied state. An applied bound is
+   committed, so every later leader has it in its log.
+3. A leader hands nothing out until a bound-raising entry it appended in
+   its own term has applied, and then starts just above the bound that
+   entry found. By rule 2 that is above everything earlier leaders handed
+   out. The bound a node has applied when it wins an election is not
+   enough for this: it may not have applied the last leader's entries yet.
+
+The bound is raised when half a window is left, so a request rarely waits
+for that entry; one that does is parked and gets a fresh read index when
+the entry applies.
+
+A consequence: after a change of shard 0's leader, timestamps run ahead of
+the clock by up to a window until the clock catches up. Lock
+TTLs are measured in timestamps, so a lock younger than that lead can look
+expired right after the change, and a reader may roll its transaction
+back. The owner's commit then fails and it retries: an abort, not an
+anomaly. The window is a third of the lock TTL (3 s) to keep that rare.
+
+Before this, each timestamp was its own entry through shard 0's log (two
+per read-write transaction); `docs/tpcc.md` has the measurement.
 
 ## Data layout (per user key `k`, inside the shard that owns `k`)
 
