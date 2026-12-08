@@ -1,0 +1,51 @@
+name: amp-study
+
+# Write and space amplification on YCSB workloads against RocksDB, by
+# compaction threads and file picker (the README's "Compaction study").
+# Push a branch named profile/amp-<anything>, or dispatch it. One Linux
+# runner; every configuration runs RUNS times from a fresh load, in
+# rotating order. The amplification figures are byte counts (the engine's
+# own counters and the directory size), not timings, so a shared runner is
+# good enough for them; its throughput is not a headline number.
+on:
+  push:
+    branches: ["profile/amp-**"]
+  workflow_dispatch:
+    inputs:
+      workloads:
+        description: "YCSB workloads, space-separated"
+        default: "a f"
+      runs:
+        description: "runs per configuration"
+        default: "3"
+
+env:
+  CARGO_TERM_COLOR: always
+  WORKLOADS: ${{ inputs.workloads || 'a f' }}
+  RUNS: ${{ inputs.runs || '3' }}
+
+jobs:
+  study:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: rocksdb-bench
+      - name: build (compiles RocksDB from source)
+        run: |
+          sudo apt-get update -q && sudo apt-get install -y -q libclang-dev
+          cargo build --release --features rocksdb-bench --bin ycsb
+      - name: runs
+        run: scripts/amp_study.sh target/release/ycsb out "$RUNS" $WORKLOADS
+      - name: table
+        if: always()
+        run: python3 -I scripts/amp_study_table.py out/ycsb.jsonl | tee -a "$GITHUB_STEP_SUMMARY"
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: amp-study
+          path: out/
+          retention-days: 30
