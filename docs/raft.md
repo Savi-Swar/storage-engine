@@ -88,7 +88,11 @@ first, and always at least one entry, so a larger entry goes alone. Each
 Raft message is one frame on the wire and the transport refuses a frame
 over 256 MiB, so without the byte limit a follower that had fallen behind
 256 large writes could be sent an append it would never accept, again and
-again. A snapshot is still sent as one message, whatever its size. No transport
+again. The cap limits what is sent, not what is read: the leader still
+reads up to 256 entries from its log and drops those that do not fit, so
+with large entries an append reads far more than it sends (a byte limit
+on `Storage::entries` would fix that). A snapshot is still sent as one
+message, whatever its size. No transport
 failure is reported to it, so a lost append or a lost acknowledgement has
 to be noticed some other way, and heartbeats do that. Each heartbeat
 carries a count, and the follower's reply carries it back. A follower

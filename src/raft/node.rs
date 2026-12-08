@@ -2333,10 +2333,16 @@ mod tests {
     }
 
     /// Node 3 misses `sizes.len()` entries of those sizes, then comes back;
-    /// returns the appends the leader sent it while it caught up.
-    fn catch_up_after_missing(sizes: &[usize]) -> Vec<Message> {
-        let mut nodes: BTreeMap<NodeId, RawNode<MemStorage>> =
-            (1..=3).map(|i| (i, node(i, &[1, 2, 3]))).collect();
+    /// returns the appends the leader sent it while it caught up. Every
+    /// node's `max_bytes_per_msg` is `cap`.
+    fn catch_up_after_missing(sizes: &[usize], cap: u64) -> Vec<Message> {
+        let mut nodes: BTreeMap<NodeId, RawNode<MemStorage>> = (1..=3)
+            .map(|i| {
+                let mut n = node(i, &[1, 2, 3]);
+                n.cfg.max_bytes_per_msg = cap;
+                (i, n)
+            })
+            .collect();
         let mut applied: BTreeMap<NodeId, Vec<Entry>> = BTreeMap::new();
         nodes.get_mut(&1).unwrap().campaign();
         settle(&mut nodes, &mut applied);
@@ -2379,7 +2385,7 @@ mod tests {
     fn a_lagging_follower_is_sent_large_entries_a_few_at_a_time() {
         let cap = Config::new(1).max_bytes_per_msg as usize;
         // 12 entries of 300 KiB: 3 fit in 1 MiB.
-        let sent = catch_up_after_missing(&[300 << 10; 12]);
+        let sent = catch_up_after_missing(&[300 << 10; 12], cap as u64);
         let big: Vec<&Message> = sent
             .iter()
             .filter(|m| m.entries.iter().any(|e| e.data.len() == 300 << 10))
@@ -2399,7 +2405,7 @@ mod tests {
     #[test]
     fn an_entry_larger_than_the_cap_is_sent_alone() {
         let cap = Config::new(1).max_bytes_per_msg as usize;
-        let sent = catch_up_after_missing(&[100, cap * 3, 100, 100]);
+        let sent = catch_up_after_missing(&[100, cap * 3, 100, 100], cap as u64);
         let m = sent
             .iter()
             .find(|m| m.entries.iter().any(|e| e.data.len() == cap * 3))
@@ -2409,6 +2415,24 @@ mod tests {
             1,
             "{:?}",
             m.entries.iter().map(|e| e.data.len()).collect::<Vec<_>>()
+        );
+    }
+
+    #[test]
+    fn the_cap_is_read_from_the_config() {
+        // 64 KiB: 12 entries of 20 KiB go 3 to an append, where the default
+        // 1 MiB would send them all at once.
+        let cap = 64 << 10;
+        let sent = catch_up_after_missing(&[20 << 10; 12], cap);
+        let big: Vec<usize> = sent
+            .iter()
+            .filter(|m| m.entries.iter().any(|e| e.data.len() == 20 << 10))
+            .map(|m| m.entries.iter().map(|e| e.data.len()).sum())
+            .collect();
+        assert!(big.len() >= 4, "appends of {big:?} bytes");
+        assert!(
+            big.iter().all(|&b| b <= cap as usize),
+            "appends of {big:?} bytes"
         );
     }
 }
