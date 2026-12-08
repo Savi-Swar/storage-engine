@@ -356,6 +356,13 @@ pub struct TxnStats {
     pub commit: Duration,
     /// Rolling back what a failed prewrite had locked.
     pub rollback: Duration,
+    /// Asking for row holds, waiting for them and giving them back
+    /// ([`ShardedClient::hold_rows`]); outside the transaction itself.
+    pub hold: Duration,
+    /// Hold requests that were granted, and those that were not (the wait
+    /// ran out, or the leader could not be asked).
+    pub holds: u64,
+    pub holds_missed: u64,
 }
 
 impl TxnStats {
@@ -373,6 +380,9 @@ impl TxnStats {
             prewrite_groups: self.prewrite_groups - before.prewrite_groups,
             commit: self.commit - before.commit,
             rollback: self.rollback - before.rollback,
+            hold: self.hold - before.hold,
+            holds: self.holds - before.holds,
+            holds_missed: self.holds_missed - before.holds_missed,
         }
     }
 
@@ -388,6 +398,9 @@ impl TxnStats {
         self.prewrite_groups += o.prewrite_groups;
         self.commit += o.commit;
         self.rollback += o.rollback;
+        self.hold += o.hold;
+        self.holds += o.holds;
+        self.holds_missed += o.holds_missed;
     }
 }
 
@@ -410,6 +423,11 @@ pub struct ShardedClient {
     /// [`TxnError::Conflict`]: a newer commit on a key, or another
     /// transaction's lock on it. For harnesses that count conflicts by row.
     pub last_conflict: Option<Outcome>,
+    /// How long a row hold of this client lasts if it is never given back,
+    /// and how long a request for one waits ([`ShardedClient::hold_rows`]).
+    /// The wait must stay under a per-shard client's reply timeout.
+    pub hold_ttl_ms: u64,
+    pub hold_wait_ms: u64,
 }
 
 impl ShardedClient {
@@ -423,6 +441,8 @@ impl ShardedClient {
             cluster: 0,
             stats: TxnStats::default(),
             last_conflict: None,
+            hold_ttl_ms: ROW_HOLD_TTL_MS,
+            hold_wait_ms: ROW_HOLD_WAIT_MS,
         }
     }
 
@@ -771,6 +791,31 @@ impl Transaction {
 /// Lock lifetime before readers may roll its transaction back.
 pub const TXN_LOCK_TTL_MS: u64 = 3_000;
 
+/// How long a row hold lasts if its owner never gives it back.
+pub const ROW_HOLD_TTL_MS: u64 = 3_000;
+/// How long a request waits for a row another transaction holds before it
+/// goes ahead without the hold.
+pub const ROW_HOLD_WAIT_MS: u64 = 1_000;
+
+/// Rows held for one transaction: see [`ShardedClient::hold_rows`].
+#[must_use = "give the rows back with release_rows"]
+pub struct RowHold {
+    owner: u64,
+    /// The keys granted, grouped by the shard that granted them.
+    groups: Vec<Vec<Vec<u8>>>,
+}
+
+impl RowHold {
+    /// The rows actually held (fewer than asked if a wait ran out).
+    pub fn len(&self) -> usize {
+        self.groups.iter().map(Vec::len).sum()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+}
+
 impl ShardedClient {
     fn txn_call(&mut self, key: &[u8], op: TxnOp) -> Result<TxnReply, ClientError> {
         match self.routed(key, RequestKind::Txn(op))? {
@@ -801,6 +846,93 @@ impl ShardedClient {
         self.stats.tso += super::rt::elapsed(t0);
         self.stats.tso_calls += 1;
         r
+    }
+
+    /// Queue behind the other transactions that will overwrite `keys`.
+    ///
+    /// Call it before [`ShardedClient::begin`] with the contended rows the
+    /// transaction is going to overwrite, and give the rows back with
+    /// [`ShardedClient::release_rows`] once it has committed or rolled
+    /// back. Holders of a row run one after another: each takes its start
+    /// timestamp after the previous one committed, so its prewrite does not
+    /// find a newer commit there and the transaction is not thrown away.
+    ///
+    /// A hold is advice (`rowhold`): it never fails the caller, and nothing
+    /// depends on it for isolation. If a row cannot be had within
+    /// `hold_wait_ms`, or its shard's leader cannot be asked, the
+    /// transaction goes ahead without it and prewrite decides as usual.
+    /// Shards are asked in key order, so two callers cannot each hold a
+    /// row the other is waiting for.
+    pub fn hold_rows(&mut self, keys: &[Vec<u8>]) -> RowHold {
+        let t0 = super::rt::now();
+        let owner = super::rt::random_u64();
+        let mut keys = keys.to_vec();
+        keys.sort();
+        keys.dedup();
+        let mut groups: Vec<(Option<u64>, Vec<Vec<u8>>)> = Vec::new();
+        for k in keys {
+            let shard = self.map.locate(&k).map(|d| d.id);
+            match groups.last_mut() {
+                Some((s, g)) if *s == shard && shard.is_some() => g.push(k),
+                _ => groups.push((shard, vec![k])),
+            }
+        }
+        let mut hold = RowHold {
+            owner,
+            groups: Vec::new(),
+        };
+        for (_, group) in groups {
+            let op = TxnOp::Hold {
+                owner,
+                keys: group.clone(),
+                ttl_ms: self.hold_ttl_ms,
+                wait_ms: self.hold_wait_ms,
+            };
+            if !self.hold_call(&group[0], op) {
+                // Keep the order: nothing further is asked for once a
+                // shard said no.
+                self.stats.holds_missed += 1;
+                break;
+            }
+            self.stats.holds += 1;
+            hold.groups.push(group);
+        }
+        self.stats.hold += super::rt::elapsed(t0);
+        hold
+    }
+
+    /// Give back the rows of [`ShardedClient::hold_rows`], so the next
+    /// transaction waiting for them starts. A release that does not arrive
+    /// costs the waiters the rest of `hold_ttl_ms`, nothing else.
+    pub fn release_rows(&mut self, hold: RowHold) {
+        let t0 = super::rt::now();
+        let owner = hold.owner;
+        for group in hold.groups.into_iter().rev() {
+            let key = group[0].clone();
+            self.hold_call(&key, TxnOp::Release { owner, keys: group });
+        }
+        self.stats.hold += super::rt::elapsed(t0);
+    }
+
+    /// One hold request to the shard that owns `key`; true if it answered
+    /// `Ok`. A shard that moved is asked once more; anything else is a no.
+    fn hold_call(&mut self, key: &[u8], op: TxnOp) -> bool {
+        for _ in 0..2 {
+            let Some(shard) = self.map.locate(key).map(|d| d.id) else {
+                return false;
+            };
+            match self.call_shard(shard, RequestKind::Txn(op.clone()), None) {
+                Ok(ResponseBody::Txn(TxnReply::Outcome(Outcome::Ok))) => return true,
+                Ok(ResponseBody::WrongShard {
+                    shard: s,
+                    start,
+                    end,
+                    addrs,
+                }) => self.learn(s, start, end, addrs),
+                _ => return false,
+            }
+        }
+        false
     }
 
     pub fn begin(&mut self) -> Result<Transaction, ClientError> {

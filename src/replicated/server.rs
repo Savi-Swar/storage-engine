@@ -11,10 +11,11 @@ use super::command::{
     decode_kvs, encode_kvs, Command, Op, ReadStats, Request, RequestKind, Response, ResponseBody,
     StatusInfo,
 };
+use super::rowhold::{RowHolds, Settled};
 use super::shard::shard_addr;
 use super::trace::{self, Trace};
 use super::transport::{spawn_listener, Chaos, Event, Inbox, Peers, Replier};
-use super::txn::{self, TxnOp};
+use super::txn::{self, Outcome, TxnOp, TxnReply};
 use super::KvPair;
 use crate::coding::{get_varint, put_varint};
 use crate::db::{Db, Options, WriteOp};
@@ -57,6 +58,9 @@ pub const META_SESSION_END: &[u8] = b"\x00\x00rkv/s0";
 /// applied again. A constant, not a setting: every replica must evict the
 /// same session at the same entry.
 pub const MAX_SESSIONS: usize = 10_000;
+
+/// The longest a row hold lasts, whatever its request asks for.
+pub const MAX_HOLD_MS: u64 = 10_000;
 /// Snapshot payload of a shard that was just split off: the real payload
 /// is produced from the engine when a replica actually needs it.
 const PLACEHOLDER: &[u8] = b"\x00rkv-placeholder";
@@ -484,6 +488,11 @@ pub struct Server {
     /// (a `HashMap`'s order differs per process; a simulation must replay).
     writes: BTreeMap<u64, PendingWrite>,
     reads: BTreeMap<u64, PendingRead>,
+    /// Row holds granted and waited for while this replica leads
+    /// (`rowhold`): memory only, emptied when leadership moves.
+    holds: RowHolds<(Replier, u64)>,
+    /// Milliseconds per tick, to turn a hold's times into ticks.
+    tick_ms: u64,
     applied: u64,
     was_leader: bool,
     chaos: Arc<Chaos>,
@@ -660,6 +669,8 @@ impl Server {
             next_req,
             writes: BTreeMap::new(),
             reads: BTreeMap::new(),
+            holds: RowHolds::default(),
+            tick_ms: (cfg.tick.as_millis() as u64).max(1),
             applied,
             was_leader: false,
             chaos,
@@ -1172,6 +1183,14 @@ impl Server {
             | RequestKind::TransferLeader { .. }
             | RequestKind::ConfChange { .. } => {}
         }
+        let hold = match &req.kind {
+            RequestKind::Txn(op) if op.is_hold() => Some(op.clone()),
+            _ => None,
+        };
+        if let Some(op) = hold {
+            self.handle_hold(id, op, replier);
+            return;
+        }
         if !is_write && self.node.soft_state().leader.is_none() {
             replier.reply(&Response {
                 id,
@@ -1254,6 +1273,61 @@ impl Server {
                     confirmed: None,
                 },
             );
+        }
+    }
+
+    /// A row-hold request (`rowhold`). Only the leader keeps holds, and it
+    /// answers from memory: nothing is logged and no read index is taken,
+    /// because a hold is advice and prewrite still decides.
+    fn handle_hold(&mut self, id: u64, op: TxnOp, replier: Replier) {
+        if !self.node.is_leader() {
+            replier.reply(&Response {
+                id,
+                body: ResponseBody::NotLeader(self.leader_hint()),
+            });
+            return;
+        }
+        let now = self.ticks;
+        let tick_ms = self.tick_ms;
+        let ticks = |ms: u64| ms.div_ceil(tick_ms);
+        let settled = match op {
+            TxnOp::Hold {
+                owner,
+                keys,
+                ttl_ms,
+                wait_ms,
+            } => {
+                let ttl = ticks(ttl_ms.min(MAX_HOLD_MS)).max(1);
+                // Answered before any other request would time out.
+                let wait = ticks(wait_ms).min(self.request_timeout_ticks);
+                self.holds
+                    .acquire(owner, keys, ttl, now + wait, now, (replier, id))
+            }
+            TxnOp::Release { owner, keys } => {
+                let settled = self.holds.release(owner, &keys, now);
+                replier.reply(&Response {
+                    id,
+                    body: ResponseBody::Txn(TxnReply::Outcome(Outcome::Ok)),
+                });
+                settled
+            }
+            _ => return,
+        };
+        self.answer_holds(settled);
+    }
+
+    /// Answer the hold requests a step of the table settled.
+    fn answer_holds(&self, settled: Settled<(Replier, u64)>) {
+        for (outcome, who) in [
+            (Outcome::Ok, settled.granted),
+            (Outcome::Aborted, settled.timed_out),
+        ] {
+            for (replier, id) in who {
+                replier.reply(&Response {
+                    id,
+                    body: ResponseBody::Txn(TxnReply::Outcome(outcome.clone())),
+                });
+            }
         }
     }
 
@@ -1737,6 +1811,8 @@ impl Server {
                 body: ResponseBody::Timeout,
             });
         }
+        let settled = self.holds.tick(now);
+        self.answer_holds(settled);
     }
 
     fn process_ready(&mut self) {
@@ -1827,6 +1903,14 @@ impl Server {
                 for (_, w) in std::mem::take(&mut self.writes) {
                     w.replier.reply(&Response {
                         id: w.client_id,
+                        body: ResponseBody::NotLeader(hint.clone()),
+                    });
+                }
+                // Holds stay with the replica that granted them: the new
+                // leader starts with none, and the waiters ask it.
+                for (replier, id) in self.holds.clear() {
+                    replier.reply(&Response {
+                        id,
                         body: ResponseBody::NotLeader(hint.clone()),
                     });
                 }

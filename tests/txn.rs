@@ -427,3 +427,165 @@ fn batched_reads_answer_like_single_reads() {
         [v(b"v2-0"), v(b"v2-1"), None]
     );
 }
+
+/// Read a counter and write it back plus one, in one transaction; with
+/// `hold`, queue for the row first.
+fn bump(c: &mut ShardedClient, key: &[u8], hold: bool) -> Result<u64, TxnError> {
+    let held = hold.then(|| c.hold_rows(&[key.to_vec()]));
+    let mut t = c.begin()?;
+    let n = c.txn_get(&t, key)?.map_or(0, |v| balance(Some(v)));
+    t.put(key, (n + 1).to_string().as_bytes());
+    let r = c.commit(t);
+    if let Some(h) = held {
+        c.release_rows(h);
+    }
+    r
+}
+
+#[test]
+fn holders_of_a_row_take_turns_instead_of_conflicting() {
+    let (_cl, admin) = two_shards();
+    let key = b"a/counter".to_vec();
+    const WORKERS: u64 = 4;
+    const EACH: u64 = 15;
+    let mut workers = Vec::new();
+    for _ in 0..WORKERS {
+        let (map, key) = (admin.map.clone(), key.clone());
+        workers.push(std::thread::spawn(move || {
+            let mut c = client(&map);
+            c.hold_wait_ms = 1_500;
+            let (mut done, mut conflicts) = (0, 0u64);
+            while done < EACH {
+                match bump(&mut c, &key, true) {
+                    Ok(_) => done += 1,
+                    Err(TxnError::Conflict(_)) => conflicts += 1,
+                    Err(e) => panic!("bump: {e}"),
+                }
+            }
+            (conflicts, c.stats)
+        }));
+    }
+    let (mut conflicts, mut holds, mut missed) = (0, 0, 0);
+    for w in workers {
+        let (c, stats) = w.join().unwrap();
+        conflicts += c;
+        holds += stats.holds;
+        missed += stats.holds_missed;
+    }
+    let mut c = client(&admin.map);
+    let t = c.begin().unwrap();
+    assert_eq!(
+        balance(c.txn_get(&t, &key).unwrap()),
+        (WORKERS * EACH) as i64
+    );
+    eprintln!("holds: {holds} granted, {missed} missed, {conflicts} conflicts");
+    // One hold per attempt. A transaction that held its row started after
+    // the previous holder committed, so nothing refused its prewrite: only
+    // an attempt that went ahead without the hold can have conflicted.
+    assert_eq!(holds + missed, WORKERS * EACH + conflicts);
+    assert!(
+        conflicts <= missed,
+        "{conflicts} conflicts, {missed} holds missed"
+    );
+}
+
+#[test]
+fn a_hold_ends_when_its_owner_gives_it_back_or_its_time_runs_out() {
+    let (_cl, admin) = two_shards();
+    let key = b"a/row".to_vec();
+    let mut a = client(&admin.map);
+    let held = a.hold_rows(std::slice::from_ref(&key));
+    assert_eq!(held.len(), 1);
+
+    // B waits for the row and gets it only once A has given it back.
+    let released = Arc::new(AtomicBool::new(false));
+    let waiter = {
+        let (map, key, released) = (admin.map.clone(), key.clone(), released.clone());
+        std::thread::spawn(move || {
+            let mut b = client(&map);
+            b.hold_wait_ms = 1_500;
+            let h = b.hold_rows(&[key]);
+            let after_release = released.load(Ordering::SeqCst);
+            (h.len(), after_release, b.stats, b, h)
+        })
+    };
+    std::thread::sleep(Duration::from_millis(200));
+    released.store(true, Ordering::SeqCst);
+    a.release_rows(held);
+    let (got, after_release, stats, mut b, b_hold) = waiter.join().unwrap();
+    assert_eq!(got, 1, "B never got the row A released");
+    assert!(after_release, "B held the row while A still did");
+    assert_eq!((stats.holds, stats.holds_missed), (1, 0));
+
+    // A hold is advice: a transaction that never asked is not held up by
+    // B's hold, and commits.
+    let mut c = client(&admin.map);
+    if let Err(e) = bump(&mut c, &key, false) {
+        panic!("a transaction that did not ask for the row: {e}");
+    }
+
+    // A request that cannot have the row in its wait goes ahead without
+    // it (the wait is counted in the server's 10 ms ticks).
+    c.hold_wait_ms = 100;
+    let t0 = Instant::now();
+    let none = c.hold_rows(std::slice::from_ref(&key));
+    assert!(none.is_empty());
+    assert_eq!((c.stats.holds, c.stats.holds_missed), (0, 1));
+    assert!(
+        t0.elapsed() >= Duration::from_millis(70),
+        "{:?}",
+        t0.elapsed()
+    );
+    c.release_rows(none);
+    b.release_rows(b_hold);
+
+    // An owner that never gives the row back loses it when its time is up.
+    a.hold_ttl_ms = 300;
+    let t0 = Instant::now();
+    let kept = a.hold_rows(std::slice::from_ref(&key));
+    assert_eq!(kept.len(), 1);
+    c.hold_wait_ms = 1_500;
+    let late = c.hold_rows(std::slice::from_ref(&key));
+    assert_eq!(late.len(), 1, "the row never came free");
+    assert!(
+        t0.elapsed() >= Duration::from_millis(250),
+        "{:?}",
+        t0.elapsed()
+    );
+    // A's late release must not take the row from its new owner.
+    a.release_rows(kept);
+    b.hold_wait_ms = 0;
+    assert!(b.hold_rows(std::slice::from_ref(&key)).is_empty());
+    c.release_rows(late);
+}
+
+#[test]
+fn holds_stay_behind_when_leadership_moves() {
+    let (_cl, admin) = two_shards();
+    let key = b"a/row".to_vec();
+    let mut a = client(&admin.map);
+    a.hold_ttl_ms = 10_000;
+    let held = a.hold_rows(std::slice::from_ref(&key));
+    assert_eq!(held.len(), 1);
+    let mut b = client(&admin.map);
+    b.hold_wait_ms = 0;
+    assert!(b.hold_rows(std::slice::from_ref(&key)).is_empty());
+
+    // Move shard 0's leadership to another node.
+    let (old, _) = admin.leader(0).unwrap();
+    let to = (1..=3).find(|n| *n != old).unwrap();
+    let deadline = Instant::now() + Duration::from_secs(20);
+    loop {
+        let _ = group(&admin.map, 0).call(RequestKind::TransferLeader { to });
+        if admin.leader(0).unwrap().0 != old {
+            break;
+        }
+        assert!(Instant::now() < deadline, "leadership did not move");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    // The new leader knows of no hold: B gets the row at once, ten seconds
+    // before A's hold would have run out. Holds are advice, so this costs
+    // at most a retried transaction.
+    assert_eq!(b.hold_rows(std::slice::from_ref(&key)).len(), 1);
+    a.release_rows(held);
+}

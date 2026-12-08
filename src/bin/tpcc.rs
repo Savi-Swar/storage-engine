@@ -73,6 +73,11 @@ struct Args {
     /// comparing the two in one build).
     #[arg(long)]
     single_reads: bool,
+    /// Do not queue for the warehouse and district rows before a Payment
+    /// or a New-Order (for comparing with and without row holds in one
+    /// build): every transaction starts at once and conflicts are retried.
+    #[arg(long)]
+    no_row_holds: bool,
     #[arg(long)]
     dir: Option<PathBuf>,
     #[arg(long, default_value = "results/tpcc")]
@@ -585,7 +590,39 @@ impl Workload {
 }
 
 /// Run one attempt. `Ok(true)` if it wrote (a commit was attempted).
+/// The contended rows a transaction of this input overwrites: every
+/// Payment of a warehouse adds to its year-to-date and to its district's,
+/// and every New-Order of a district takes its next order number. A
+/// transaction queues for these before it starts (`hold_rows`), so two of
+/// them do not start together and throw one away.
+fn hot_rows(input: &Input) -> Vec<Vec<u8>> {
+    match input {
+        Input::Payment { w, d, .. } => vec![k_ware(*w), k_dist(*w, *d)],
+        Input::NewOrder { w, d, .. } => vec![k_dist(*w, *d)],
+        _ => Vec::new(),
+    }
+}
+
+/// One attempt at a transaction, holding its hot rows around it if `hold`.
 fn attempt(
+    cl: &mut ShardedClient,
+    input: &Input,
+    term: usize,
+    seq: u64,
+    batch: bool,
+    hold: bool,
+) -> Result<Option<(Vec<u8>, u64)>, Fail> {
+    let rows = if hold { hot_rows(input) } else { Vec::new() };
+    if rows.is_empty() {
+        return run_txn(cl, input, term, seq, batch);
+    }
+    let held = cl.hold_rows(&rows);
+    let result = run_txn(cl, input, term, seq, batch);
+    cl.release_rows(held);
+    result
+}
+
+fn run_txn(
     cl: &mut ShardedClient,
     input: &Input,
     term: usize,
@@ -874,7 +911,7 @@ impl Phases {
         let n = self.commits.max(1) as f64;
         let ms = |d: Duration| (d.as_secs_f64() * 1000.0 / n * 1000.0).round() / 1000.0;
         let t = &self.txn;
-        let covered = t.tso + t.read + t.prewrite + t.commit + t.rollback;
+        let covered = t.tso + t.read + t.prewrite + t.commit + t.rollback + t.hold;
         let other = self.wall.saturating_sub(covered);
         serde_json::json!({
             "commits": self.commits,
@@ -887,6 +924,7 @@ impl Phases {
                 "prewrite": ms(t.prewrite),
                 "commit": ms(t.commit),
                 "rollback": ms(t.rollback),
+                "hold": ms(t.hold),
                 "backoff": ms(self.backoff),
                 "other": ms(other),
             },
@@ -896,6 +934,8 @@ impl Phases {
                 "read_rounds": t.read_rounds as f64 / n,
                 "lock_waits": t.lock_waits as f64 / n,
                 "prewrite_groups": t.prewrite_groups as f64 / n,
+                "holds": t.holds as f64 / n,
+                "holds_missed": t.holds_missed as f64 / n,
             },
         })
     }
@@ -915,6 +955,7 @@ fn terminal(
     window: Arc<Mutex<Option<(Instant, Instant)>>>,
     nice: u32,
     batch: bool,
+    hold: bool,
 ) -> TermStats {
     if nice > 0 {
         renice_self(nice);
@@ -935,7 +976,7 @@ fn terminal(
             tries += 1;
             let (before, a0) = (cl.stats, Instant::now());
             cl.last_conflict = None;
-            let result = attempt(&mut cl, &input, term, seq, batch);
+            let result = attempt(&mut cl, &input, term, seq, batch, hold);
             let ph = st.phases.entry(kind).or_default();
             ph.attempts += 1;
             ph.wall += a0.elapsed();
@@ -1163,7 +1204,8 @@ fn main() {
         .map(|term| {
             let (map, wl, stop, window) = (map.clone(), wl.clone(), stop.clone(), window.clone());
             let (seed, nice, batch) = (args.seed, args.terminal_nice, !args.single_reads);
-            thread::spawn(move || terminal(term, map, wl, seed, stop, window, nice, batch))
+            let hold = !args.no_row_holds;
+            thread::spawn(move || terminal(term, map, wl, seed, stop, window, nice, batch, hold))
         })
         .collect();
     thread::sleep(Duration::from_secs(args.warmup));
@@ -1256,6 +1298,7 @@ fn main() {
         "terminals": args.terminals,
         "terminal_nice": args.terminal_nice,
         "batched_reads": !args.single_reads,
+        "row_holds": !args.no_row_holds,
         "customers_per_district": args.customers,
         "items": args.items,
         "fsync": !args.no_sync,
@@ -1340,6 +1383,24 @@ mod tests {
             assert_eq!(conflict_cause(Some(locked)), format!("{table}: locked"));
         }
         assert_eq!(table_of(b"zz"), "other");
+        let payment = Input::Payment {
+            w: 3,
+            d: 7,
+            cw: 4,
+            cd: 1,
+            c: 42,
+            amount: 5,
+        };
+        assert_eq!(hot_rows(&payment), vec![k_ware(3), k_dist(3, 7)]);
+        let new_order = Input::NewOrder {
+            w: 3,
+            d: 7,
+            c: 42,
+            lines: vec![(1, 4, 1)],
+        };
+        assert_eq!(hot_rows(&new_order), vec![k_dist(3, 7)]);
+        let status = Input::OrderStatus { w: 3, d: 7, c: 42 };
+        assert!(hot_rows(&status).is_empty());
         assert_eq!(conflict_cause(None), "other");
         assert_eq!(conflict_cause(Some(Outcome::Aborted)), "other");
     }

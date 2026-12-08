@@ -5,10 +5,10 @@ Usage: python3 -I scripts/tpcc_phase_table.py <report.json>...
 One table per report: per transaction type, the commits, attempts per
 commit (above 1 means conflicts were retried), conflict retries, latency,
 and the client's mean milliseconds per committed transaction by phase
-(timestamps, reads, lock waits, prewrite, commit, rollback, backoff),
-with the reads, read requests and timestamp calls per commit. Under a
-table, when the report has them: each type's conflict retries by the
-table of the key that refused the attempt and by what refused it.
+(timestamps, reads, lock waits, prewrite, commit, rollback, row holds,
+backoff), with the reads, read requests and timestamp calls per commit.
+Under a table, when the report has them: each type's conflict retries by
+the table of the key that refused the attempt and by what refused it.
 """
 
 import json
@@ -24,6 +24,7 @@ PHASES = [
     ("prewrite", "prewrite"),
     ("commit", "commit"),
     ("rollback", "rollback"),
+    ("hold", "hold"),
     ("backoff", "backoff"),
     ("other", "other"),
 ]
@@ -36,6 +37,7 @@ COUNTS = [
 
 def header(d: dict, name: str) -> str:
     reads = {True: "batched reads", False: "single reads"}.get(d.get("batched_reads"))
+    holds = {True: "row holds", False: "no row holds"}.get(d.get("row_holds"))
     parts = [
         name,
         f"{d['nodes']} nodes",
@@ -43,6 +45,7 @@ def header(d: dict, name: str) -> str:
         f"{d['terminals']} terminals",
         "fsync on" if d["fsync"] else "fsync off",
         reads,
+        holds,
         f"{d['tpmc_equivalent']:.0f} tpmC-equivalent",
         f"{d['transactions_per_sec']:.1f} tx/s",
     ]
@@ -80,7 +83,8 @@ def table(d: dict, name: str) -> str:
             f"{pk['p50_ms']:.1f}",
             f"{pk['p99_ms']:.1f}",
         ]
-        cells += [f"{ph['ms_per_commit'][key]:.2f}" for _, key in PHASES]
+        # Reports from before row holds have no hold phase.
+        cells += [f"{ph['ms_per_commit'].get(key, 0.0):.2f}" for _, key in PHASES]
         # Reports from before batched reads have no read_rounds: one request per read.
         counts = dict(ph["per_commit"])
         counts.setdefault("read_rounds", counts["reads"])
