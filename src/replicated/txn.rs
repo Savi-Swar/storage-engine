@@ -401,6 +401,13 @@ pub enum TxnOp {
         key: Vec<u8>,
         start_ts: u64,
     },
+    /// Snapshot reads of several keys of one shard at one read index: one
+    /// round trip instead of one per key. Answered with
+    /// [`TxnReply::Reads`], one [`Read`] per key in the order asked.
+    MultiGet {
+        keys: Vec<Vec<u8>>,
+        ts: u64,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -409,21 +416,25 @@ pub enum TxnReply {
     Read(Read),
     Status(KeyStatus),
     Ts(u64),
+    Reads(Vec<Read>),
 }
 
 impl TxnOp {
     /// Goes through the log (otherwise a read).
     pub fn is_write(&self) -> bool {
-        !matches!(self, TxnOp::Get { .. } | TxnOp::Check { .. })
+        !matches!(
+            self,
+            TxnOp::Get { .. } | TxnOp::Check { .. } | TxnOp::MultiGet { .. }
+        )
     }
 
     /// User keys it touches; all must live in the receiving shard.
     pub fn keys(&self) -> Vec<&[u8]> {
         match self {
             TxnOp::Prewrite { muts, .. } => muts.iter().map(|(k, _)| k.as_slice()).collect(),
-            TxnOp::Commit { keys, .. } | TxnOp::Rollback { keys, .. } => {
-                keys.iter().map(|k| k.as_slice()).collect()
-            }
+            TxnOp::Commit { keys, .. }
+            | TxnOp::Rollback { keys, .. }
+            | TxnOp::MultiGet { keys, .. } => keys.iter().map(|k| k.as_slice()).collect(),
             TxnOp::Tso { .. } => Vec::new(),
             TxnOp::Get { key, .. } | TxnOp::Check { key, .. } => vec![key.as_slice()],
         }
@@ -488,6 +499,11 @@ impl TxnOp {
                 b.push(6);
                 put_bytes(&mut b, key);
                 put_varint(&mut b, *start_ts);
+            }
+            TxnOp::MultiGet { keys, ts } => {
+                b.push(7);
+                put_keys(&mut b, keys);
+                put_varint(&mut b, *ts);
             }
         }
         b
@@ -556,6 +572,11 @@ impl TxnOp {
                 let start_ts = get_varint(b, &mut p)?;
                 TxnOp::Check { key, start_ts }
             }
+            7 => {
+                let keys = get_keys(b, &mut p)?;
+                let ts = get_varint(b, &mut p)?;
+                TxnOp::MultiGet { keys, ts }
+            }
             _ => return None,
         };
         (p == b.len()).then_some(op)
@@ -577,7 +598,7 @@ impl TxnOp {
             } => TxnReply::Outcome(commit(db, keys, *start_ts, *commit_ts)?),
             TxnOp::Rollback { keys, start_ts } => TxnReply::Outcome(rollback(db, keys, *start_ts)?),
             TxnOp::Tso { now_ms } => TxnReply::Ts(tso_alloc(db, *now_ms)?),
-            TxnOp::Get { .. } | TxnOp::Check { .. } => self.read(db)?,
+            TxnOp::Get { .. } | TxnOp::Check { .. } | TxnOp::MultiGet { .. } => self.read(db)?,
         })
     }
 
@@ -586,6 +607,11 @@ impl TxnOp {
         Ok(match self {
             TxnOp::Get { key, ts } => TxnReply::Read(get(db, key, *ts)?),
             TxnOp::Check { key, start_ts } => TxnReply::Status(status(db, key, *start_ts)?),
+            TxnOp::MultiGet { keys, ts } => TxnReply::Reads(
+                keys.iter()
+                    .map(|k| get(db, k, *ts))
+                    .collect::<Result<_>>()?,
+            ),
             _ => TxnReply::Outcome(Outcome::Aborted),
         })
     }
@@ -645,6 +671,23 @@ impl TxnReply {
                 b.push(6);
                 put_varint(&mut b, *ts);
             }
+            TxnReply::Reads(reads) => {
+                b.push(7);
+                put_varint(&mut b, reads.len() as u64);
+                for r in reads {
+                    match r {
+                        Read::Value(None) => b.push(0),
+                        Read::Value(Some(v)) => {
+                            b.push(1);
+                            put_bytes(&mut b, v);
+                        }
+                        Read::Locked(l) => {
+                            b.push(2);
+                            put_lock(&mut b, l);
+                        }
+                    }
+                }
+            }
         }
         b
     }
@@ -690,6 +733,21 @@ impl TxnReply {
                 })
             }
             6 => TxnReply::Ts(get_varint(b, &mut p)?),
+            7 => {
+                let n = get_varint(b, &mut p)?;
+                let mut reads = Vec::new();
+                for _ in 0..n {
+                    let tag = *b.get(p)?;
+                    p += 1;
+                    reads.push(match tag {
+                        0 => Read::Value(None),
+                        1 => Read::Value(Some(get_bytes(b, &mut p)?.to_vec())),
+                        2 => Read::Locked(get_lock(b, &mut p)?),
+                        _ => return None,
+                    });
+                }
+                TxnReply::Reads(reads)
+            }
             _ => return None,
         };
         (p == b.len()).then_some(r)
@@ -905,6 +963,14 @@ mod tests {
                 key: b"k".to_vec(),
                 start_ts: 5,
             },
+            TxnOp::MultiGet {
+                keys: vec![b"a".to_vec(), b"".to_vec(), b"c".to_vec()],
+                ts: 9,
+            },
+            TxnOp::MultiGet {
+                keys: vec![],
+                ts: 0,
+            },
         ];
         for op in ops {
             assert_eq!(TxnOp::decode(&op.encode()), Some(op));
@@ -926,9 +992,16 @@ mod tests {
             TxnReply::Read(Read::Locked(lock.clone())),
             TxnReply::Status(KeyStatus::Committed { commit_ts: 3 }),
             TxnReply::Status(KeyStatus::RolledBack),
-            TxnReply::Status(KeyStatus::Locked(lock)),
+            TxnReply::Status(KeyStatus::Locked(lock.clone())),
             TxnReply::Status(KeyStatus::Missing),
             TxnReply::Ts(99),
+            TxnReply::Reads(vec![]),
+            TxnReply::Reads(vec![
+                Read::Value(None),
+                Read::Value(Some(b"v".to_vec())),
+                Read::Value(Some(vec![])),
+                Read::Locked(lock),
+            ]),
         ];
         for r in replies {
             assert_eq!(TxnReply::decode(&r.encode()), Some(r));

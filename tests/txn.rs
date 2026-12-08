@@ -295,3 +295,135 @@ fn readers_finish_transactions_whose_client_died() {
     // 3. Plain keys may not alias transactional rows.
     assert!(c.put(b"a/x\x00\x00l", b"v").is_err());
 }
+
+/// `txn_get_many` gives the answers `txn_get` gives, key by key, in one
+/// request per shard: own writes, missing keys, an older snapshot, and
+/// keys locked by a client that died (rolled forward or back).
+#[test]
+fn batched_reads_answer_like_single_reads() {
+    let (_cl, admin) = two_shards();
+    let mut c = client(&admin.map);
+    let mut g0 = group(&admin.map, 0);
+    let mut g1 = group(&admin.map, 1);
+    let ok = TxnReply::Outcome(txn::Outcome::Ok);
+
+    let mut t = c.begin().unwrap();
+    for i in 0..6 {
+        t.put(&acct(i), format!("v1-{i}").as_bytes());
+    }
+    c.commit(t).unwrap();
+    let old = c.begin().unwrap();
+    let mut t = c.begin().unwrap();
+    t.put(&acct(0), b"v2-0");
+    t.put(&acct(1), b"v2-1");
+    t.delete(&acct(2));
+    c.commit(t).unwrap();
+
+    // A client that died after committing its primary: two secondaries
+    // (one per shard) still locked. And one that died before committing.
+    let (p, s0, s1) = (b"a/p".to_vec(), b"a/s".to_vec(), b"z/s".to_vec());
+    let t2 = c.timestamp().unwrap();
+    let pre = |start_ts: u64, primary: &[u8], ttl: u64, ks: &[&[u8]]| TxnOp::Prewrite {
+        start_ts,
+        primary: primary.to_vec(),
+        ttl: txn::ms(ttl),
+        muts: ks.iter().map(|k| (k.to_vec(), Some(k.to_vec()))).collect(),
+    };
+    assert_eq!(raw(&mut g0, pre(t2, &p, 60_000, &[&p, &s0])), ok);
+    assert_eq!(raw(&mut g1, pre(t2, &p, 60_000, &[&s1])), ok);
+    let commit_p = TxnOp::Commit {
+        keys: vec![p.clone()],
+        start_ts: t2,
+        commit_ts: c.timestamp().unwrap(),
+    };
+    assert_eq!(raw(&mut g0, commit_p), ok);
+    let (dp, ds) = (b"z/dead-p".to_vec(), b"a/dead-s".to_vec());
+    let t3 = c.timestamp().unwrap();
+    assert_eq!(raw(&mut g1, pre(t3, &dp, 50, &[&dp])), ok);
+    assert_eq!(raw(&mut g0, pre(t3, &dp, 50, &[&ds])), ok);
+    std::thread::sleep(Duration::from_millis(100));
+
+    let mut r = c.begin().unwrap();
+    r.put(&acct(3), b"mine");
+    r.delete(&acct(5));
+    let keys = vec![
+        acct(0),
+        acct(1),
+        acct(2),
+        acct(3),
+        acct(4),
+        acct(5),
+        b"a/none".to_vec(),
+        b"z/none".to_vec(),
+        s0.clone(),
+        s1.clone(),
+        p.clone(),
+        ds.clone(),
+        dp.clone(),
+        acct(0),
+    ];
+    let v = |s: &[u8]| Some(s.to_vec());
+    let want = vec![
+        v(b"v2-0"),
+        v(b"v2-1"),
+        None,
+        v(b"mine"),
+        v(b"v1-4"),
+        None,
+        None,
+        None,
+        v(&s0),
+        v(&s1),
+        v(&p),
+        None,
+        None,
+        v(b"v2-0"),
+    ];
+    let before = c.stats;
+    assert_eq!(c.txn_get_many(&r, &keys).unwrap(), want);
+    let d = c.stats.since(&before);
+    // 12 keys go to the shards (2 are the reader's own writes): one request
+    // per shard, then one each for the 4 keys that were locked.
+    assert_eq!((d.reads, d.read_rounds), (12, 6), "{d:?}");
+    for (k, w) in keys.iter().zip(&want) {
+        assert_eq!(
+            &c.txn_get(&r, k).unwrap(),
+            w,
+            "{}",
+            String::from_utf8_lossy(k)
+        );
+    }
+    // The locks are settled now: the same batch is two requests.
+    let before = c.stats;
+    assert_eq!(c.txn_get_many(&r, &keys).unwrap(), want);
+    let d = c.stats.since(&before);
+    assert_eq!((d.reads, d.read_rounds), (12, 2), "{d:?}");
+
+    // An older snapshot reads the older versions.
+    let first: Vec<Vec<u8>> = (0..3).map(acct).collect();
+    assert_eq!(
+        c.txn_get_many(&old, &first).unwrap(),
+        [v(b"v1-0"), v(b"v1-1"), v(b"v1-2")]
+    );
+    assert_eq!(
+        c.txn_get_many(&old, &[]).unwrap(),
+        Vec::<Option<Vec<u8>>>::new()
+    );
+
+    // A shard refuses a batch that holds a key it does not own, and a
+    // client whose map predates the split still gets every answer.
+    let stray = TxnOp::MultiGet {
+        keys: vec![acct(0), acct(1)],
+        ts: r.start_ts,
+    };
+    match g0.call(RequestKind::Txn(stray)).unwrap() {
+        ResponseBody::WrongShard { shard: 1, .. } => {}
+        other => panic!("{other:?}"),
+    }
+    let mut stale = client(&ShardMap::single(admin.map.nodes.clone()));
+    let fresh = stale.begin().unwrap();
+    assert_eq!(
+        stale.txn_get_many(&fresh, &first).unwrap(),
+        [v(b"v2-0"), v(b"v2-1"), None]
+    );
+}
