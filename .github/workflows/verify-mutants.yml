@@ -68,13 +68,18 @@ jobs:
     steps:
       # The driver comes from the ref the workflow was dispatched on: the
       # commit under test may predate it.
+      # It is checked out into its own directory and removed again: a
+      # second checkout on top of a sparse one leaves the tree empty.
       - name: The driver
         uses: actions/checkout@v4
         with:
+          path: .verify-driver
           sparse-checkout: scripts/verify_mutants.py
           sparse-checkout-cone-mode: false
           persist-credentials: false
-      - run: cp scripts/verify_mutants.py "$RUNNER_TEMP/verify_mutants.py"
+      - run: |
+          cp .verify-driver/scripts/verify_mutants.py "$RUNNER_TEMP/verify_mutants.py"
+          rm -rf .verify-driver
       - name: The commit under test
         uses: actions/checkout@v4
         with:
