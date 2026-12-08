@@ -1624,7 +1624,7 @@
    ]
   },
   {
-   "text": "| Write and space amplification within 20% of RocksDB (Mar to May item) | 20% | workload A: 1.19x write, 1.05x space with 4 compaction threads (medians of 3, either picker; one round-robin run 1.28x); 1.23x with the defaults; F not studied | partly met: on A with 4 threads, narrowly; not on the defaults; F not studied |",
+   "text": "| Write and space amplification within 20% of RocksDB (Mar to May item) | 20% | laptop study, workload A: 1.19x write, 1.05x space with 4 compaction threads (medians of 3, either picker; one round-robin run 1.28x); 1.23x with the defaults. After the flush change, on a Linux runner with a 10,000,000-operation run phase, A and F: write 0.96x to 1.09x in all 8 configurations; space 1.05x to 1.18x in 7 of 8 and 1.22x with the defaults on F | write: met on A and F in the runner study; space: met in 7 of 8 configurations, not with the defaults on F |",
    "checks": [
     {
      "value": "20",
@@ -1661,6 +1661,50 @@
     {
      "value": "4",
      "why": "configuration"
+    },
+    {
+     "value": "10,000,000",
+     "expr": "f(jsonl('results/compaction/2026-12-08-linux/paired-3/ycsb.jsonl')[0]['ops'], ',')"
+    },
+    {
+     "value": "0.96",
+     "expr": "f(amp_ratios('results/compaction/2026-12-08-linux/paired-3', 'write_amp')[0], '.2f')"
+    },
+    {
+     "value": "1.09",
+     "expr": "f(amp_ratios('results/compaction/2026-12-08-linux/paired-3', 'write_amp')[-1], '.2f')"
+    },
+    {
+     "value": "8",
+     "expr": "str(len([x for x in amp_ratios('results/compaction/2026-12-08-linux/paired-3', 'write_amp') if x <= 1.2]))"
+    },
+    {
+     "value": "1.05",
+     "expr": "f(amp_ratios('results/compaction/2026-12-08-linux/paired-3', 'space_amp')[0], '.2f')"
+    },
+    {
+     "value": "1.18",
+     "expr": "f(amp_ratios('results/compaction/2026-12-08-linux/paired-3', 'space_amp')[-2], '.2f')"
+    },
+    {
+     "value": "7",
+     "expr": "str(len([x for x in amp_ratios('results/compaction/2026-12-08-linux/paired-3', 'space_amp') if x <= 1.2]))"
+    },
+    {
+     "value": "8",
+     "expr": "str(len(amp_ratios('results/compaction/2026-12-08-linux/paired-3', 'space_amp')))"
+    },
+    {
+     "value": "1.22",
+     "expr": "f(amp_ratios('results/compaction/2026-12-08-linux/paired-3', 'space_amp')[-1], '.2f')"
+    },
+    {
+     "value": "7",
+     "expr": "str(len([x for x in amp_ratios('results/compaction/2026-12-08-linux/paired-3', 'space_amp') if x <= 1.2]))"
+    },
+    {
+     "value": "8",
+     "expr": "str(len(amp_ratios('results/compaction/2026-12-08-linux/paired-3', 'space_amp')))"
     }
    ]
   },
@@ -2601,6 +2645,92 @@
     {
      "value": "0.68x and 0.62x RocksDB's",
      "expr": "f([c for c in load('results/fillbench/2026-12-07T1425Z/summary.json')['cells'] if c['workload'] == 'fillseq' and c['value_size'] == 100][0]['lsm_over_rocksdb']['writes_per_sec'], '.2f') + 'x and ' + f([c for c in load('results/fillbench/2026-12-07T1425Z/summary.json')['cells'] if c['workload'] == 'fillseq' and c['value_size'] == 1000][0]['lsm_over_rocksdb']['writes_per_sec'], '.2f') + \"x RocksDB's\""
+    }
+   ]
+  },
+  {
+   "text": "On Dec 8 the study was repeated on a GitHub Linux runner with workload F added, before and after a change to the flush: it now leaves out a version that a newer version in the same memtable hides, as compaction does. Every configuration ran on both builds back to back on one runner (",
+   "checks": [
+    {
+     "value": "8",
+     "why": "date"
+    }
+   ]
+  },
+  {
+   "text": "). With a run phase of 10,000,000 operations the flush writes 0.52 of the client's bytes where it wrote 1.01, write amplification fell in all 8 configurations with the two builds' ranges apart, and it is 0.96x to 1.09x RocksDB's. Space amplification is inside the 20% target in 7 of 8 configurations (1.05x to 1.18x) and at 1.22x with the defaults on F, on a reading where RocksDB's own runs span 1.36 to 1.67. With the harness's 1,000,000-operation run phase the flush writes 0.81 of the client's bytes and write amplification is 1.12x to 1.16x RocksDB's by medians. These are byte counts from one runner; its throughput is not a result.",
+   "checks": [
+    {
+     "value": "10,000,000",
+     "expr": "f(jsonl('results/compaction/2026-12-08-linux/paired-3/ycsb.jsonl')[0]['ops'], ',')"
+    },
+    {
+     "value": "0.52",
+     "expr": "f(max(x['median'] for x in amp_figures('results/compaction/2026-12-08-linux/paired-3', 'flush')), '.2f')"
+    },
+    {
+     "value": "1.01",
+     "expr": "f(min(x['median'] for x in amp_figures('results/compaction/2026-12-08-linux/paired-3', 'flush', 'base')), '.2f')"
+    },
+    {
+     "value": "8",
+     "expr": "str(amp_apart('results/compaction/2026-12-08-linux/paired-3', 'write_amp'))"
+    },
+    {
+     "value": "0.96",
+     "expr": "f(amp_ratios('results/compaction/2026-12-08-linux/paired-3', 'write_amp')[0], '.2f')"
+    },
+    {
+     "value": "1.09",
+     "expr": "f(amp_ratios('results/compaction/2026-12-08-linux/paired-3', 'write_amp')[-1], '.2f')"
+    },
+    {
+     "value": "20",
+     "why": "roadmap target"
+    },
+    {
+     "value": "7",
+     "expr": "str(len([x for x in amp_ratios('results/compaction/2026-12-08-linux/paired-3', 'space_amp') if x <= 1.2]))"
+    },
+    {
+     "value": "8",
+     "expr": "str(len(amp_ratios('results/compaction/2026-12-08-linux/paired-3', 'space_amp')))"
+    },
+    {
+     "value": "1.05",
+     "expr": "f(amp_ratios('results/compaction/2026-12-08-linux/paired-3', 'space_amp')[0], '.2f')"
+    },
+    {
+     "value": "1.18",
+     "expr": "f(amp_ratios('results/compaction/2026-12-08-linux/paired-3', 'space_amp')[-2], '.2f')"
+    },
+    {
+     "value": "1.22",
+     "expr": "f(amp_ratios('results/compaction/2026-12-08-linux/paired-3', 'space_amp')[-1], '.2f')"
+    },
+    {
+     "value": "1.36",
+     "expr": "f(min(x['min'] for x in amp_figures('results/compaction/2026-12-08-linux/paired-3', 'space_amp', 'head', 'rocksdb')), '.2f')"
+    },
+    {
+     "value": "1.67",
+     "expr": "f(max(x['max'] for x in amp_figures('results/compaction/2026-12-08-linux/paired-3', 'space_amp', 'head', 'rocksdb')), '.2f')"
+    },
+    {
+     "value": "1,000,000",
+     "expr": "f(jsonl('results/compaction/2026-12-08-linux/paired-2/ycsb.jsonl')[0]['ops'], ',')"
+    },
+    {
+     "value": "0.81",
+     "expr": "f(max(x['median'] for x in amp_figures('results/compaction/2026-12-08-linux/paired-2', 'flush')), '.2f')"
+    },
+    {
+     "value": "1.12",
+     "expr": "f(amp_ratios('results/compaction/2026-12-08-linux/paired-2', 'write_amp')[0], '.2f')"
+    },
+    {
+     "value": "1.16",
+     "expr": "f(amp_ratios('results/compaction/2026-12-08-linux/paired-2', 'write_amp')[-1], '.2f')"
     }
    ]
   }

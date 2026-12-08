@@ -17,7 +17,8 @@ on the same machine with the same harness, and grown into a replicated
 
 Not every roadmap target is met: single-node write throughput, one tick
 aggregate against DuckDB, backup at the target size and TPC-C throughput
-miss theirs, write amplification meets its target only partly, and some
+miss theirs, space amplification misses its target with the defaults on
+workload F, and some
 targets are not measured yet. The full table, misses included, is in
 [Status and limits](#status-and-limits).
 
@@ -70,7 +71,7 @@ Further limits are listed under [Limits](#limits) and in each section below.
 | SQL subset (Sep to Nov item, pulled forward) | DDL, DML, SELECT with WHERE/GROUP BY/ORDER BY/LIMIT/JOIN, indexes | all of it on the row path, every statement one MVCC transaction; 1,500-step randomized differential test vs an in-memory model | row path done; columnar path and performance not measured |
 | Range sharding (Mar to May item) | split and merge under load | online split through the shard's Raft log, no data copied; stale clients redirected; cross-shard scans; membership change over the wire; node join, replica moves and rebalance; split by size; merge under concurrent writes with 0 acknowledged writes lost | split, merge, rebalance done (3 to 4 nodes, functional); 10-node throughput target not measured |
 | Tick aggregates within 1.5x of DuckDB (Jun to Aug item) | 1.5x on the 1B-row set | 4 of 5 queries faster than DuckDB; q4 8.26x slower | not met (q4); see the Dec 4 slot |
-| Write and space amplification within 20% of RocksDB (Mar to May item) | 20% | workload A: 1.19x write, 1.05x space with 4 compaction threads (medians of 3, either picker; one round-robin run 1.28x); 1.23x with the defaults; F not studied | partly met: on A with 4 threads, narrowly; not on the defaults; F not studied |
+| Write and space amplification within 20% of RocksDB (Mar to May item) | 20% | laptop study, workload A: 1.19x write, 1.05x space with 4 compaction threads (medians of 3, either picker; one round-robin run 1.28x); 1.23x with the defaults. After the flush change, on a Linux runner with a 10,000,000-operation run phase, A and F: write 0.96x to 1.09x in all 8 configurations; space 1.05x to 1.18x in 7 of 8 and 1.22x with the defaults on F | write: met on A and F in the runner study; space: met in 7 of 8 configurations, not with the defaults on F |
 | Backup and restore of 1TB under 30 minutes (Sep to Nov item) | 30 min | projected from 29.3 GiB: backup 52 and 59 min over 2 runs; a third, started at a one-minute load of 8.73, is excluded | not met; 1 TB not run |
 | TPC-C-style 10k tpmC-equivalent on 5 nodes (Jun to Aug item) | 10k | 377 tpmC-equivalent (median of 3 seeds, 356 to 418; 10 warehouses, 32 terminals, fsync on); 0 consistency violations, 0 unknown outcomes | not met: about 27x short |
 
@@ -294,6 +295,21 @@ against RocksDB's 3.26. Workload F was not part of the study. Both
 engines ran about half as fast as on Dec 3 (RocksDB's load 159k writes/s
 against 285k), consistent with the SSD slowdown above, so the study's
 throughput is not compared with the Dec 3 pass.
+
+On Dec 8 the study was repeated on a GitHub Linux runner with workload F
+added, before and after a change to the flush: it now leaves out a version
+that a newer version in the same memtable hides, as compaction does. Every
+configuration ran on both builds back to back on one runner
+([docs/amplification.md](docs/amplification.md)). With a run phase of
+10,000,000 operations the flush writes 0.52 of the client's bytes where it
+wrote 1.01, write amplification fell in all 8 configurations with the two
+builds' ranges apart, and it is 0.96x to 1.09x RocksDB's. Space
+amplification is inside the 20% target in 7 of 8 configurations (1.05x to
+1.18x) and at 1.22x with the defaults on F, on a reading where RocksDB's
+own runs span 1.36 to 1.67. With the harness's 1,000,000-operation run
+phase the flush writes 0.81 of the client's bytes and write amplification is
+1.12x to 1.16x RocksDB's by medians. These are byte counts from one runner;
+its throughput is not a result.
 
 ### TPC-C-style workload
 

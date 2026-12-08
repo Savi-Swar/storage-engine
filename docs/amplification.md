@@ -144,7 +144,7 @@ each run is read on its own, base against head.
 | Compaction's written bytes change by less than 0.15 | 7 of 8 configurations; A with 1 thread and min-overlap rose 0.17, ranges apart | 7 of 8; A with 4 threads and min-overlap fell 0.31, ranges overlapping |
 | Write amplification falls by 0.15 to 0.22 in every configuration | fell in all 8, by 0.02 to 0.29; inside the band in 1 of 8 | fell in all 8, by 0.15 to 0.46; inside the band in 3 of 8 |
 | Workload A with the defaults ends between 3.56 and 3.63 | 3.93: missed | 3.19: missed |
-| Every configuration inside 20% of RocksDB on write amplification | by medians yes (worst 3.93, 1.17x); one run of 24 outside (F, 1 thread, round-robin, 4.11, 1.22x) | yes (worst median 3.37, 1.02x; worst run 3.66, 1.08x) |
+| Every configuration inside 20% of RocksDB on write amplification | by medians yes (worst 3.93, 1.16x); one run of 24 outside (F, 1 thread, round-robin, 4.11, 1.22x) | yes (worst median 3.37, 1.01x; worst run 3.66, 1.08x) |
 | The load phase does not change | held: within 0.07 | held: 2.69 and 2.69 |
 | Space amplification does not improve beyond the spread | medians fell in 7 of 8, by 0.07 to 0.28; ranges apart in 2 | missed: fell in all 8, by 0.21 to 0.93; ranges apart in 6 |
 | The default stays outside the target on space | missed: 1.18 on A and on F against RocksDB's 1.20 (0.98x); one run of three on each at 1.51 and 1.55 | A 1.44 against 1.48 (0.97x); F 1.50 against 1.18 (1.27x), outside |
