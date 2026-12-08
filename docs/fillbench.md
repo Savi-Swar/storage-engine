@@ -135,7 +135,7 @@ and a start load of 2.1 to 3.1, but the memory compressor was at 5.1 to
 before and after each run.
 
 macOS `sample` took 12 s of the load phase in each of 8 runs, 2 per build
-and engine, in alternating order, about 3,900 ticks each. `sample` keeps
+and engine, in alternating order: 3,836 to 3,900 ticks each for this engine and 4,137 to 4,249 for RocksDB. `sample` keeps
 every thread's stack, blocked threads included (inferno's collapser drops
 blocked stacks). `scripts/sample_stacks.py` folds the raw call graph and
 expands inlined frames with `atos -i` against dSYMs.
@@ -176,7 +176,7 @@ same two builds: 6 rounds, b and a in alternating order, and RocksDB in
 every round as the drift control (`ab.jsonl`, `ab-summary.json`, from
 `scripts/fillprofile_ab.py`). A run is flagged if it starts at load above
 3.0 or with a foreign process over 50% CPU, or (a rule added afterwards) on
-battery. Round 6 (load 4.4 to 5.9) is flagged, and so is round 5's RocksDB
+battery. Round 6 is flagged (start loads 5.92 and 4.42; its third run started at 2.94 and is flagged for battery), and so is round 5's RocksDB
 run (airportd). The machine left AC power at 15:51Z, so those same runs,
 and no others, also ran on battery. The profiled runs all ran on AC.
 
@@ -217,7 +217,7 @@ The prediction is wrong if:
 
 Three versions of the hand-off were measured against main's (`5df677f`). All three write a third faster in fillseq on the laptop. None of them is the default, and main's hand-off is unchanged:
 
-- on a 4-vCPU runner with 8 client threads, v3 and every setting of it that spins raise the YCSB read p999 on A and F, by 15% to 117%;
+- on a 4-vCPU runner with 8 client threads, v3 and every setting of it that spins raise the YCSB read p999 on A and F, by 14% to 118%;
 - on the laptop, YCSB F lost about a third of its throughput in some rounds (4 of 5 for one version, 1 of 5 for another);
 - the last experiment showed that the write gain comes only from the spin and the yield. The single broadcast, taken alone, changes nothing that was measured.
 
@@ -250,10 +250,11 @@ Against the prediction: the fillseq gain (+36%) and the fillrandom gain (+19%, +
 
 Data in `results/fillbench/2026-12-08-groupcommit-v3/laptop/`. 14 fill rounds and 5 YCSB rounds. The task asked for 5 clean pairs and this run has 3, so it confirms nothing. Other sessions were working on the machine, the RocksDB control spread 32.5% over its unflagged runs, and the laptop was off AC power in round 10 and from 16:00Z to 16:03Z.
 
-- fillseq: v3 was faster in all 14 pairs, median 461k against 344k (+34.2%). The 3 clean pairs give +36.7%, +24.3% and +21.8%; the 6 pairs with no foreign CPU give a median of +30.2%.
+- fillseq: v3 was faster in all 14 pairs, median 461k against 344k (+34.2%). The 3 clean pairs give +36.7%, +24.3% and +21.8%; in the 6 pairs with no foreign CPU the medians differ by +30.2% and the median of the six paired differences is +28.3%.
 - fillrandom: +3.4% over the 14 pairs, v3 faster in 9, ranges overlapping. No gain shown.
 - YCSB A read p99, rounds 1 to 5: v3 88, 125, 412, 174 and 19 µs, main 22, 20, 20, 20 and 20. Rounds 1 and 5 are unflagged for both builds. On a busy machine v3's read p99 was 4 to 21 times main's in 4 rounds of 5.
-- YCSB F read p99: medians 20.0 (v3) and 23.7 (main), ranges overlapping.
+- YCSB F read p99: over all 5 rounds, medians 20.0 (v3) and 23.7 (main), ranges overlapping. Over the 2 clean rounds that `ycsb-summary.json` uses, 17.65 against 22.13, ranges apart. Two rounds are too few to say v3 lowers it.
+- The run also had v2 (`7ad8033`) as a third arm in fill rounds 1 to 8 and in all 5 YCSB rounds (the `y*-c` files). It is not reported here.
 
 ### A 4-vCPU runner, 8 client threads
 
@@ -271,7 +272,7 @@ With twice as many client threads as CPUs the write gain is a third of the lapto
 
 ### Which part costs the reads
 
-Two more runs on the same kind of runner used one build with knobs (`30305cf`: v3 with the spin count, the yield budget, the number of yielders and the way of waking set from the environment). The predictions were written before each run (`runner/prediction-variants.md`, `runner/prediction-wake.md`).
+Two more runs on the same kind of runner used a build with knobs: v3 with the spin count, the yield budget and the number of yielders set from the environment (`0d9b88f`, the variants run), and the same plus the way of waking (`30305cf`, its child, the wake run). The predictions (`runner/prediction-variants.md`, `runner/prediction-wake.md`) carry the minutes the runs were dispatched (15:42Z and 16:20Z), but they were first committed in 7f627a0 at 16:26Z, after the variants run had finished and five minutes into the wake run, so the repository cannot show that they came first.
 
 Run 48096916727 (`runner/variants-48096916727.txt`, 6 rounds) asked whether the yield phase is the cost:
 
@@ -301,7 +302,7 @@ Against the five predictions written before the run:
 
 1. Held. The knob build with no spin, no yield and one wake-up per writer is main again: p999 89 against 88 on A and 98 against 98 on F, fillseq 1.0% lower.
 2. Wrong. The broadcast alone leaves the read p999 within 5% of main's (92 against 88, 97 against 98). It takes the involuntary context switches from 389k to 229k and changes neither reads nor writes.
-3. Wrong. Spin with one wake-up per writer has a p999 36% higher on A and 117% higher on F.
+3. Wrong. Spin with one wake-up per writer has a p999 36% higher on A and 118% higher on F.
 4. Wrong. Spin and yield with one wake-up per writer: 22% and 78% higher.
 5. Wrong. The two arms with the highest p999 (spin, no yield) have fewer involuntary context switches than main. The yield arms count 14 to 15 times main's, since a yield that gives up the CPU is counted as one.
 
@@ -309,7 +310,7 @@ So the write gain is in the spin and the yield, and every arm that spins has a h
 
 ### Decision
 
-The rule was written before the last run: ship the arm with the largest fillseq gain among those whose read p999 medians on A and F are within 15% of main's and not higher than main's in every round. The two arms without a spin qualify and neither has a gain (−1.0%, −0.8%). v3 does not: on A its median is 14.9% over main's and it is higher than main's in all 6 rounds, and on F it is 43% over. Nothing ships, and `src/db.rs` is as it was. The third step in the task, memtable inserts by the followers themselves, was to follow the first two if they left a gap; they did not ship, so it was not tried.
+The rule was written before the last run: ship the arm with the largest fillseq gain among those whose read p999 medians on A and F are within 15% of main's and not higher than main's in every round. The two arms without a spin qualify and neither has a gain (−1.0%, −0.8%). v3 does not: on A its median is 14.35% over main's (from the raw values; 14.8% from the rounded table) and it is higher than main's in all 6 rounds, and on F it is 43.6% over. Nothing ships, and `src/db.rs` is as it was. The third step in the task, memtable inserts by the followers themselves, was to follow the first two if they left a gap; they did not ship, so it was not tried.
 
 What this work leaves in the tree: the profile and the A/B above, the scripts that made them (`scripts/fillprofile.sh`, `fillprofile_ab.py`, `fillprofile_ycsb.py`, with the rules that flag a run on battery or across a sleep), and two tests of the hand-off main has: the simulator's group-commit stress and a crash-recovery test that no acknowledged write is lost (`tests/sim.rs`, `tests/crash_recovery.rs`).
 
@@ -319,7 +320,7 @@ Open:
 - The two levels of YCSB F throughput on the laptop.
 - Why a spin raises the read p999 on a runner with fewer CPUs than client threads.
 
-Limits of these runs: the runner arms ran 8 client threads on 4 vCPUs and nothing else; the laptop runs are the only ones with more cores than threads; v1 and v2 were not run on the runner; a p999 over a run of 1M operations rests on the slowest thousandth of its reads, a thousand at most; and the v3 laptop run has 3 clean pairs.
+Limits of these runs: the runner arms ran 8 client threads on 4 vCPUs and nothing else; the laptop runs are the only ones with more cores than threads; v1 and v2 were not run on the runner; a p999 over a run of 1M operations rests on the slowest thousandth of its reads, a thousand at most; and the v3 laptop run has 3 clean pairs. The only measured noise floor is the wake run's arm with no spin, no yield and one wake-up per writer, which is main's behaviour from another binary: p999 +0.7% on A and +0.1% on F, fillseq −1.0%. No other comparison has a same-binary floor.
 
 ## Results (Dec 7, full slot): a loss on every cell
 
