@@ -21,6 +21,12 @@ pub struct Config {
     pub check_quorum: bool,
     /// Max entries per AppendEntries message.
     pub max_entries_per_msg: usize,
+    /// Max bytes of entry data per AppendEntries message. An append
+    /// stops before the entry that would take it past this, but always
+    /// carries at least one, so an entry larger than the cap still goes
+    /// out (alone). The transport rejects a frame over 256 MiB, and 256
+    /// entries of a large value each could reach that.
+    pub max_bytes_per_msg: u64,
     /// Max in-flight append messages per follower in Replicate state.
     pub max_inflight: usize,
     /// Seed for the election-timeout randomization (mixed with `id`).
@@ -42,6 +48,7 @@ impl Config {
             pre_vote: true,
             check_quorum: true,
             max_entries_per_msg: 256,
+            max_bytes_per_msg: 1 << 20,
             max_inflight: 64,
             seed: 0x5eed,
             incarnation: 0,
@@ -771,10 +778,13 @@ impl<S: Storage> RawNode<S> {
         }
         let prev_index = next - 1;
         let prev_term = self.log.term(prev_index);
-        let ents = self.log.entries(
-            next,
-            (next + self.cfg.max_entries_per_msg as u64).min(self.log.last_index() + 1),
-        );
+        let ents = self
+            .log
+            .entries(
+                next,
+                (next + self.cfg.max_entries_per_msg as u64).min(self.log.last_index() + 1),
+            )
+            .map(|ents| limit_bytes(ents, self.cfg.max_bytes_per_msg));
         match (prev_term, ents) {
             (Some(pt), Ok(ents)) => {
                 let mut m = Message::new(MsgType::AppendEntries, self.id, to, self.term);
@@ -1417,6 +1427,22 @@ impl<S: Storage> RawNode<S> {
     pub fn log_entries(&self, lo: u64, hi: u64) -> Result<Vec<Entry>, StorageError> {
         self.log.entries(lo, hi)
     }
+}
+
+/// The longest prefix of `ents` whose data fits in `max_bytes`, and never
+/// fewer than one entry.
+fn limit_bytes(mut ents: Vec<Entry>, max_bytes: u64) -> Vec<Entry> {
+    let mut total = 0u64;
+    let keep = ents
+        .iter()
+        .position(|e| {
+            total += e.data.len() as u64;
+            total > max_bytes
+        })
+        .unwrap_or(ents.len())
+        .max(1);
+    ents.truncate(keep);
+    ents
 }
 
 #[cfg(test)]
@@ -2281,5 +2307,108 @@ mod tests {
     #[test]
     fn a_reply_without_a_heartbeat_count_still_gets_a_lost_append_sent_again() {
         a_lost_append_is_sent_again(false);
+    }
+
+    #[test]
+    fn limit_bytes_keeps_the_longest_prefix_that_fits_and_at_least_one() {
+        let ents = |sizes: &[usize]| -> Vec<Entry> {
+            sizes
+                .iter()
+                .enumerate()
+                .map(|(i, &n)| Entry {
+                    index: i as u64 + 1,
+                    data: vec![0; n],
+                    ..Default::default()
+                })
+                .collect()
+        };
+        let lens = |v: Vec<Entry>| v.iter().map(|e| e.data.len()).collect::<Vec<_>>();
+        assert_eq!(lens(limit_bytes(ents(&[400, 400, 400]), 1000)), [400, 400]);
+        // Exactly the cap fits.
+        assert_eq!(lens(limit_bytes(ents(&[500, 500, 1]), 1000)), [500, 500]);
+        // One entry over the cap still goes, alone.
+        assert_eq!(lens(limit_bytes(ents(&[3000, 1]), 1000)), [3000]);
+        assert_eq!(lens(limit_bytes(ents(&[10, 10, 10]), 1000)), [10, 10, 10]);
+        assert!(limit_bytes(Vec::new(), 1000).is_empty());
+    }
+
+    /// Node 3 misses `sizes.len()` entries of those sizes, then comes back;
+    /// returns the appends the leader sent it while it caught up.
+    fn catch_up_after_missing(sizes: &[usize]) -> Vec<Message> {
+        let mut nodes: BTreeMap<NodeId, RawNode<MemStorage>> =
+            (1..=3).map(|i| (i, node(i, &[1, 2, 3]))).collect();
+        let mut applied: BTreeMap<NodeId, Vec<Entry>> = BTreeMap::new();
+        nodes.get_mut(&1).unwrap().campaign();
+        settle(&mut nodes, &mut applied);
+        let n3 = nodes.remove(&3).unwrap();
+        for (i, &n) in sizes.iter().enumerate() {
+            assert!(nodes.get_mut(&1).unwrap().propose(vec![i as u8; n]));
+            settle(&mut nodes, &mut applied);
+        }
+        nodes.insert(3, n3);
+        let mut sent = Vec::new();
+        let mut sink = Vec::new();
+        for _ in 0..50 {
+            nodes.get_mut(&1).unwrap().tick();
+            loop {
+                let mut any = false;
+                for id in [1, 2, 3] {
+                    sink.clear();
+                    for m in drain(nodes.get_mut(&id).unwrap(), &mut sink) {
+                        any = true;
+                        if m.to == 3 && m.typ == MsgType::AppendEntries {
+                            sent.push(m.clone());
+                        }
+                        nodes.get_mut(&m.to).unwrap().step(m);
+                    }
+                }
+                if !any {
+                    break;
+                }
+            }
+        }
+        assert_eq!(nodes[&3].log.last_index(), nodes[&1].log.last_index());
+        assert_eq!(nodes[&3].committed_index(), nodes[&1].committed_index());
+        let leader = nodes[&1].log.entries(1, nodes[&1].log.last_index() + 1);
+        let follower = nodes[&3].log.entries(1, nodes[&3].log.last_index() + 1);
+        assert_eq!(leader.unwrap(), follower.unwrap(), "same log");
+        sent
+    }
+
+    #[test]
+    fn a_lagging_follower_is_sent_large_entries_a_few_at_a_time() {
+        let cap = Config::new(1).max_bytes_per_msg as usize;
+        // 12 entries of 300 KiB: 3 fit in 1 MiB.
+        let sent = catch_up_after_missing(&[300 << 10; 12]);
+        let big: Vec<&Message> = sent
+            .iter()
+            .filter(|m| m.entries.iter().any(|e| e.data.len() == 300 << 10))
+            .collect();
+        assert!(!big.is_empty());
+        for m in &big {
+            let bytes: usize = m.entries.iter().map(|e| e.data.len()).sum();
+            assert!(bytes <= cap, "an append carried {bytes} bytes");
+        }
+        assert!(
+            big.iter().any(|m| m.entries.len() == 3),
+            "appends of {:?} entries",
+            big.iter().map(|m| m.entries.len()).collect::<Vec<_>>()
+        );
+    }
+
+    #[test]
+    fn an_entry_larger_than_the_cap_is_sent_alone() {
+        let cap = Config::new(1).max_bytes_per_msg as usize;
+        let sent = catch_up_after_missing(&[100, cap * 3, 100, 100]);
+        let m = sent
+            .iter()
+            .find(|m| m.entries.iter().any(|e| e.data.len() == cap * 3))
+            .expect("the large entry was sent");
+        assert_eq!(
+            m.entries.len(),
+            1,
+            "{:?}",
+            m.entries.iter().map(|e| e.data.len()).collect::<Vec<_>>()
+        );
     }
 }

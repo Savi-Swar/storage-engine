@@ -82,7 +82,13 @@ committable.
 
 The leader sends a follower one append at a time while it looks for where
 the two logs agree (a probe), then up to 64 appends ahead of the
-acknowledgements, then nothing more until one comes back. No transport
+acknowledgements, then nothing more until one comes back. An append
+carries up to 256 entries and up to 1 MiB of entry data, whichever comes
+first, and always at least one entry, so a larger entry goes alone. Each
+Raft message is one frame on the wire and the transport refuses a frame
+over 256 MiB, so without the byte limit a follower that had fallen behind
+256 large writes could be sent an append it would never accept, again and
+again. A snapshot is still sent as one message, whatever its size. No transport
 failure is reported to it, so a lost append or a lost acknowledgement has
 to be noticed some other way, and heartbeats do that. Each heartbeat
 carries a count, and the follower's reply carries it back. A follower
