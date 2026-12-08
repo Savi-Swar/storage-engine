@@ -245,7 +245,6 @@ struct WriteQueue {
 /// and a per-call-site credit, updated on one wait in `CREDIT_SAMPLE`,
 /// skips it altogether while yielding has mostly not paid off.
 const SPIN_ITERS: u32 = 200;
-const YIELD_FOR: Duration = Duration::from_micros(100);
 const SLOW_YIELD: Duration = Duration::from_micros(3);
 const MAX_SLOW_YIELDS: u32 = 3;
 const CREDIT_SAMPLE: u32 = 256;
@@ -258,11 +257,33 @@ thread_local! {
 /// `credit` is the call site's yield credit (see `SPIN_ITERS`). Never polls
 /// under a simulation, where a thread that does not reach a seam would keep
 /// the scheduler's baton forever.
-fn spin_until(credit: &AtomicI32, ready: impl Fn() -> bool) -> bool {
+static KNOB_YIELD_US: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
+static KNOB_YIELDERS: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
+static KNOB_SPIN: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
+static YIELDING: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+fn knob(name: &str, default: u64) -> u64 {
+    std::env::var(name)
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(default)
+}
+
+struct Yielding(bool);
+impl Drop for Yielding {
+    fn drop(&mut self) {
+        if self.0 {
+            YIELDING.fetch_sub(1, AO::Relaxed);
+        }
+    }
+}
+
+fn spin_until(credit: &AtomicI32, capped: bool, ready: impl Fn() -> bool) -> bool {
     if rt::simulated() {
         return ready();
     }
-    for _ in 0..SPIN_ITERS {
+    let spin = *KNOB_SPIN.get_or_init(|| knob("SE_GC_SPIN", SPIN_ITERS as u64));
+    for _ in 0..spin {
         if ready() {
             return true;
         }
@@ -276,12 +297,26 @@ fn spin_until(credit: &AtomicI32, ready: impl Fn() -> bool) -> bool {
     if !sampled && credit.load(AO::Relaxed) < 0 {
         return ready();
     }
+    let yield_for = Duration::from_micros(*KNOB_YIELD_US.get_or_init(|| knob("SE_GC_YIELD_US", 100)));
+    if yield_for.is_zero() {
+        return ready();
+    }
+    let cap = *KNOB_YIELDERS.get_or_init(|| knob("SE_GC_YIELDERS", u64::MAX));
+    let _y = if capped {
+        if YIELDING.fetch_add(1, AO::Relaxed) as u64 >= cap {
+            YIELDING.fetch_sub(1, AO::Relaxed);
+            return ready();
+        }
+        Yielding(true)
+    } else {
+        Yielding(false)
+    };
     let mut paid = false;
     let mut slow = 0;
     // rt-ok: real time on purpose; a simulation returned above.
     let start = std::time::Instant::now();
     let mut last = start;
-    while last.duration_since(start) <= YIELD_FOR {
+    while last.duration_since(start) <= yield_for {
         std::thread::yield_now();
         if ready() {
             paid = true;
@@ -1014,7 +1049,7 @@ impl DbInner {
         };
         if !leader {
             // Someone ahead of us will commit this write; wait for the result.
-            if !spin_until(&self.follower_credit, || me.done.load(AO::SeqCst)) {
+            if !spin_until(&self.follower_credit, true, || me.done.load(AO::SeqCst)) {
                 let gw = &me.group;
                 let mut g = rt::lock(&gw.mu);
                 gw.parked.fetch_add(1, AO::SeqCst);
@@ -1032,7 +1067,7 @@ impl DbInner {
         // who queued up meanwhile and commit them together. The previous
         // leader holds the writer lock for one commit; poll for it first so
         // the hand-off does not go through an OS wake-up.
-        spin_until(&self.leader_credit, || !self.writer.is_locked());
+        spin_until(&self.leader_credit, false, || !self.writer.is_locked());
         let mut w = rt::lock(&self.writer);
         // Take the queued writers and their wait object together, so that
         // exactly this batch parks on `group`; later writers get a new one.
