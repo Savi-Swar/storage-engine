@@ -92,9 +92,36 @@ order the columnar store keeps.
 ## Results
 
 The 1B-row run of Dec 4 is in the README, section "Benchmark slot of Dec 4",
-with the records in `results/columnar/`. Four of the five queries are
-faster than DuckDB; q4 (a per-symbol aggregate over every row) misses the
-1.5x target because the scan returned whole chunk values to read their
-headers. The statistics now have their own key (above), so q4 reads only
-those; it has not been re-measured with them yet, and the Dec 4 numbers
-are from before the change.
+with the records in `results/columnar/`. Four of the five queries were
+faster than DuckDB; q4 (a per-symbol aggregate over every row) missed the
+1.5x target, at 3006 ms against 364 ms, because the scan returned whole
+chunk values to read their headers.
+
+The statistics now have their own key (above), so q4 reads only those. The
+re-measure of Dec 8 is in `results/columnar/2026-12-08/` (same 1B rows,
+five runs per query, medians; ms):
+
+| Query | statistics, pass 1 | statistics, pass 2 | statistics off | DuckDB |
+| --- | --- | --- | --- | --- |
+| q1 | 0.114 | 0.129 | 200.2 | 15 |
+| q2 | 0.373 | 0.371 | 0.692 | 5 |
+| q3 | 3.56 | 4.03 | 3.91 | 6 |
+| q4 | 2.04 | 2.95 | 3178 | 445 |
+| q5 | 4.68 | 5.11 | 8.03 | 8 |
+
+q4 with statistics decodes no row: all 61,056 chunks are answered from
+their statistics, in 2.0 to 2.9 ms against DuckDB's 445 ms. That is not a
+faster scan: this store wrote the sums when it wrote the chunks, and the
+query reads those. With statistics off every row is decoded, and q4 takes
+3178 ms, 7.14x DuckDB's
+time: the scan itself is still far from the 1.5x target, and so is q1's
+(200 ms against 15 ms) when it cannot use statistics. A query that filters
+inside chunks or asks for an aggregate the statistics do not hold runs at
+the scan's speed.
+
+Both systems returned the same answer to every query. DuckDB's times are
+whole milliseconds, so the ratios of the small queries are coarse. The
+steps were not quiet: one-minute loads of 5.45 to 7.34 (the 41 s load step
+ran just before), a process of a Google app at 34% to 73% of a core (the
+log cuts its path at `/Applications/Google`) and WindowServer at 41% to
+50% (`*.steps.txt`, the state before and after each step).

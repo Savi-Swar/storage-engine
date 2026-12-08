@@ -1,0 +1,18 @@
+-- before columnar-lsm-stats-2 16:20:44Z load averages: 7.34 6.10 5.67 swap 4734.25M
+   pid 38841 cpu 69.7% rss 0.5 GB /Applications/Google
+   pid 419 cpu 48.0% rss 0.0 GB /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+   pid 23930 cpu 26.4% rss 0.1 GB /Applications/Google
+   public server :8000 pid 29672 cpu 0.0% rss 0.0 GB
+   public server :8790 pid 17820 cpu 0.0% rss 0.0 GB
+q1: 0.128708 ms  [15625000,2351251919,9122126,9239057]
+q2: 0.37066699999999997 ms  [36191,5459383,"50321265347988"]
+q3: 4.034417 ms  [450,4130434955,4131111280,4129650417,4130321910,40629740]
+q4: 2.9493750000000003 ms  [1000000000,150480122816]
+q5: 5.110542 ms  [1825536,2316224]
+results: /private/tmp/claude-501/s/623662082720/scratchpad/slot-2026-12-08/columnar/query-lsm-stats-1796746844.jsonl
+-- after columnar-lsm-stats-2 rc=0 16:20:44Z load averages: 7.34 6.10 5.67 swap 4734.25M
+   pid 38841 cpu 64.3% rss 0.5 GB /Applications/Google
+   pid 419 cpu 47.7% rss 0.0 GB /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+   pid 23930 cpu 25.4% rss 0.1 GB /Applications/Google
+   public server :8000 pid 29672 cpu 0.0% rss 0.0 GB
+   public server :8790 pid 17820 cpu 0.0% rss 0.0 GB
