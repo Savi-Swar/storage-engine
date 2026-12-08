@@ -1,12 +1,15 @@
 """Read p99s of YCSB A-F for two builds from scripts/fillprofile.sh output.
 
-Usage: fillprofile_ycsb.py DIR > DIR/ycsb-summary.json
+Usage: fillprofile_ycsb.py DIR [NEW] > DIR/ycsb-summary.json
 
 Reads DIR/y<round>-<build>-lsm.ycsb.jsonl (one file per run of all
 workloads) and DIR/state.jsonl. For each workload with reads, gives each
 build's read p99 per round, the median and range over clean rounds (no
 foreign CPU over 50%, start load at most 3.0; see fillprofile_ab.py), and
-whether the two builds' ranges overlap.
+whether the two builds' ranges overlap. Builds are `a` (new) and `b`
+(old), and optionally `c`; NEW picks the build compared with `b` (default
+`a`), and the summary calls it `a`. `paired` gives each round where both
+ran clean: the new build's read p99 over the old one's, minus 1, in %.
 """
 
 import json
@@ -19,21 +22,21 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from fillprofile_ab import flagged
 
 
-def summarize(runs: dict, state: dict) -> dict:
+def summarize(runs: dict, state: dict, new: str = "a") -> dict:
     """runs: tag -> list of ycsb result rows."""
     out = {}
     workloads = sorted({r["workload"] for rows in runs.values() for r in rows})
     for wl in workloads:
         per = {"a": [], "b": []}
         for tag, rows in sorted(runs.items()):
-            m = re.match(r"^y(\d+)-([ab])-lsm$", tag)
-            if not m:
+            m = re.match(r"^y(\d+)-([abc])-lsm$", tag)
+            if not m or m.group(2) not in (new, "b"):
                 continue
             for r in rows:
                 read = r["run"].get("per_op", {}).get("read")
                 if r["workload"] != wl or not read:
                     continue
-                per[m.group(2)].append(
+                per["a" if m.group(2) == new else "b"].append(
                     {
                         "round": int(m.group(1)),
                         "read_p99_us": read["p99_us"],
@@ -52,6 +55,16 @@ def summarize(runs: dict, state: dict) -> dict:
         if "range" in row["a"] and "range" in row["b"]:
             (a0, a1), (b0, b1) = row["a"]["range"], row["b"]["range"]
             row["ranges_overlap"] = a0 <= b1 and b0 <= a1
+        olds = {x["round"]: x for x in per["b"] if not x["flags"]}
+        row["paired"] = [
+            {
+                "round": x["round"],
+                "p99_pct": 100
+                * (x["read_p99_us"] / olds[x["round"]]["read_p99_us"] - 1),
+            }
+            for x in per["a"]
+            if not x["flags"] and x["round"] in olds
+        ]
         out[wl] = row
     return out
 
@@ -68,7 +81,8 @@ def main():
     for line in (d / "state.jsonl").read_text().splitlines():
         r = json.loads(line)
         state.setdefault(r["tag"], {})[r["phase"]] = r
-    json.dump(summarize(runs, state), sys.stdout, indent=1)
+    new = sys.argv[2] if len(sys.argv) > 2 else "a"
+    json.dump(summarize(runs, state, new), sys.stdout, indent=1)
     print()
 
 

@@ -1,0 +1,114 @@
+{
+ "engine": "lsm",
+ "workload": "fillrandom",
+ "value_size": 100,
+ "pairs": [
+  {
+   "round": 1,
+   "a": 321531.67616293544,
+   "b": 295415.11949536967,
+   "a_over_b_pct": 8.840629657743415,
+   "clean": false,
+   "flags": {
+    "a": [],
+    "b": [
+     "busy: Claude Helper (Renderer)"
+    ]
+   }
+  },
+  {
+   "round": 2,
+   "a": 261938.96556902135,
+   "b": 266267.85807109426,
+   "a_over_b_pct": -1.6257660738447366,
+   "clean": true,
+   "flags": {
+    "a": [],
+    "b": []
+   }
+  },
+  {
+   "round": 3,
+   "a": 260775.02505581285,
+   "b": 286167.10939401307,
+   "a_over_b_pct": -8.873166588560943,
+   "clean": false,
+   "flags": {
+    "a": [
+     "start load 3.05"
+    ],
+    "b": [
+     "busy: Google Chrome Helper (Aperitif Renderer)"
+    ]
+   }
+  }
+ ],
+ "clean": {
+  "pairs": 1,
+  "a_median": 261938.96556902135,
+  "b_median": 266267.85807109426,
+  "median_ratio_pct": -1.6257660738447366,
+  "a_faster": 0,
+  "a_range": [
+   261938.96556902135,
+   261938.96556902135
+  ],
+  "b_range": [
+   266267.85807109426,
+   266267.85807109426
+  ],
+  "ranges_overlap": false,
+  "paired_pct": [
+   -1.6257660738447366
+  ],
+  "paired_mean_pct": -1.6257660738447366,
+  "paired_sd_pct": null
+ },
+ "all": {
+  "pairs": 3,
+  "a_median": 261938.96556902135,
+  "b_median": 286167.10939401307,
+  "median_ratio_pct": -8.466432035567328,
+  "a_faster": 1,
+  "a_range": [
+   260775.02505581285,
+   321531.67616293544
+  ],
+  "b_range": [
+   266267.85807109426,
+   295415.11949536967
+  ],
+  "ranges_overlap": true,
+  "paired_pct": [
+   8.840629657743415,
+   -1.6257660738447366,
+   -8.873166588560943
+  ],
+  "paired_mean_pct": -0.552767668220755,
+  "paired_sd_pct": 8.905511694885943
+ },
+ "control": {
+  "runs": [
+   {
+    "round": 1,
+    "writes_per_sec": 434318.1518382116,
+    "flags": [
+     "busy: Claude Helper (Renderer)"
+    ]
+   },
+   {
+    "round": 2,
+    "writes_per_sec": 460610.35272407247,
+    "flags": []
+   },
+   {
+    "round": 3,
+    "writes_per_sec": 383112.86920976784,
+    "flags": [
+     "start load 3.27"
+    ]
+   }
+  ],
+  "unflagged_spread_pct": 0.0
+ }
+}

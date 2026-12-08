@@ -1,14 +1,16 @@
 """Paired A/B of two builds from scripts/fillprofile.sh output.
 
-Usage: fillprofile_ab.py DIR [ENGINE WORKLOAD VALUE_SIZE] > DIR/ab-summary.json
+Usage: fillprofile_ab.py DIR [ENGINE WORKLOAD VALUE_SIZE [NEW]] > DIR/ab-summary.json
 
 DIR holds `ab.jsonl` (unprofiled runs, in order), `run.log` (whose `== ...
 abN-<build>-<engine>... profiled=0` lines name those runs in the same
 order) and `state.jsonl` (machine state before and after each run). A run
 is flagged when its start load was over 3.0 or any process other than it
 used more than 50% CPU or 1 GB at its start. A pair is clean when neither
-of its runs is flagged. Builds are `a` (new) and `b` (old); the drift
-control is the other engine's runs in the same rounds.
+of its runs is flagged. Builds are `a` (new) and `b` (old), and optionally
+a third, `c`; NEW picks the build compared with `b` (default `a`), and the
+summary calls it `a`. The drift control is the other engine's runs in the
+same rounds.
 """
 
 import json
@@ -26,10 +28,12 @@ def flagged(before: dict) -> list[str]:
     return why
 
 
-TAG = re.compile(r"^ab(\d+)-(?:[a-z]+-)?([ab])-(lsm|rocksdb)$")
+TAG = re.compile(r"^ab(\d+)-(?:[a-z]+-)?([abc])-(lsm|rocksdb)$")
 
 
-def summarize(rows, tags, state, engine="lsm", workload="fillseq", value_size=100):
+def summarize(
+    rows, tags, state, engine="lsm", workload="fillseq", value_size=100, new="a"
+):
     runs = []
     for tag, r in zip(tags, rows, strict=True):
         m = TAG.match(tag)
@@ -51,7 +55,7 @@ def summarize(rows, tags, state, engine="lsm", workload="fillseq", value_size=10
     pick = {(x["round"], x["build"], x["engine"]): x for x in runs}
     pairs, control = [], []
     for k in sorted({x["round"] for x in runs}):
-        a, b = pick.get((k, "a", engine)), pick.get((k, "b", engine))
+        a, b = pick.get((k, new, engine)), pick.get((k, "b", engine))
         if a and b:
             pairs.append(
                 {
@@ -91,7 +95,9 @@ def summarize(rows, tags, state, engine="lsm", workload="fillseq", value_size=10
         }
 
     ctl = [c["writes_per_sec"] for c in control if not c["flags"]]
+    named = {"new": new} if new != "a" else {}
     return {
+        **named,
         "engine": engine,
         "workload": workload,
         "value_size": value_size,
@@ -131,6 +137,8 @@ def main():
     kw = {}
     if args:
         kw = {"engine": args[0], "workload": args[1], "value_size": int(args[2])}
+        if len(args) > 3:
+            kw["new"] = args[3]
     json.dump(summarize(rows, tags, state, **kw), sys.stdout, indent=1)
     print()
 

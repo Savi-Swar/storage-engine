@@ -13,6 +13,8 @@
 #   profile reps  `sample`d fillseq 100 B runs per build and engine (default 0)
 #   ycsb rounds   rounds of YCSB A-F, 1M x 1000 B, a and b alternating (default 0)
 #   R0=<n>        number rounds from n+1, to add rounds to an earlier run's OUT
+#   C=<ycsb> C_SHA=<sha>  a third build, `c`, run in every A/B and YCSB round
+#                 (this engine only), with a, b and c in rotating order
 # Output: ab.jsonl, prof.jsonl, y<round>-<build>-lsm.ycsb.jsonl, state.jsonl,
 # run.log, *.sample.txt.
 # Summaries: scripts/fillprofile_ab.py, scripts/fillprofile_ycsb.py,
@@ -21,9 +23,11 @@ set -u
 A=$1 B=$2 OUT=$3 D=$4 ROUNDS=${5:-6} PREPS=${6:-0} YROUNDS=${7:-0} R0=${R0:-0}
 mkdir -p "$OUT"
 exec > >(tee -a "$OUT/run.log") 2>&1
-bin() { if [ "$1" = a ]; then echo "$A"; else echo "$B"; fi; }
+C=${C:-}
+bin() { case $1 in a) echo "$A" ;; c) echo "$C" ;; *) echo "$B" ;; esac; }
 : "${A_SHA:?set A_SHA}" "${B_SHA:?set B_SHA}"
-sha() { if [ "$1" = a ]; then echo "$A_SHA"; else echo "$B_SHA"; fi; }
+[ -z "$C" ] || : "${C_SHA:?set C_SHA with C}"
+sha() { case $1 in a) echo "$A_SHA" ;; c) echo "$C_SHA" ;; *) echo "$B_SHA" ;; esac; }
 state() { # $1 tag $2 phase
   python3 -I - "$1" "$2" >> "$OUT/state.jsonl" <<'PY'
 import json, subprocess, sys, time
@@ -61,9 +65,19 @@ for ((r = 1; r <= PREPS; r++)); do  # not seq: BSD `seq 1 0` prints 1 and 0
   if [ $((r % 2)) = 1 ]; then order="b-lsm a-lsm a-rocksdb b-rocksdb"; else order="b-rocksdb a-rocksdb a-lsm b-lsm"; fi
   for x in $order; do run "${x%%-*}" "${x#*-}" fillseq 1 "p$r-$x"; done
 done
+# With a third build: b, a and c rotate one place each round; RocksDB comes
+# first in even rounds and last in odd ones.
+rot() { # $1 round: "b a c" rotated by round mod 3
+  local x=(b a c) k=$(($1 % 3))
+  echo "${x[@]:k} ${x[@]:0:k}"
+}
 for ((r = R0 + 1; r <= R0 + ROUNDS; r++)); do  # not seq: BSD `seq 1 0` prints 1 and 0
   for wl in fillseq fillrandom; do
-    if [ $((r % 2)) = 1 ]; then
+    if [ -n "$C" ]; then
+      [ $((r % 2)) = 0 ] && run a rocksdb $wl 0 "ab$r-$wl-a-rocksdb"
+      for x in $(rot $r); do run $x lsm $wl 0 "ab$r-$wl-$x-lsm"; done
+      [ $((r % 2)) = 1 ] && run a rocksdb $wl 0 "ab$r-$wl-a-rocksdb"
+    elif [ $((r % 2)) = 1 ]; then
       run b lsm $wl 0 "ab$r-$wl-b-lsm"; run a lsm $wl 0 "ab$r-$wl-a-lsm"; run a rocksdb $wl 0 "ab$r-$wl-a-rocksdb"
     else
       run a rocksdb $wl 0 "ab$r-$wl-a-rocksdb"; run a lsm $wl 0 "ab$r-$wl-a-lsm"; run b lsm $wl 0 "ab$r-$wl-b-lsm"
@@ -71,7 +85,7 @@ for ((r = R0 + 1; r <= R0 + ROUNDS; r++)); do  # not seq: BSD `seq 1 0` prints 1
   done
 done
 for ((r = R0 + 1; r <= R0 + YROUNDS; r++)); do  # not seq: BSD `seq 1 0` prints 1 and 0
-  if [ $((r % 2)) = 1 ]; then order="b a"; else order="a b"; fi
+  if [ -n "$C" ]; then order=$(rot $r); elif [ $((r % 2)) = 1 ]; then order="b a"; else order="a b"; fi
   for x in $order; do run "$x" lsm ycsb 0 "y$r-$x-lsm"; done
 done
 rm -rf "$D"

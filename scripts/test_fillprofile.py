@@ -177,6 +177,44 @@ class AB(unittest.TestCase):
         with self.assertRaises(SystemExit):
             ab.summarize([frow("rocksdb", 1)], ["ab1-a-lsm"], {"ab1-a-lsm": state()})
 
+    def test_load_skips_ycsb_runs_in_the_log(self):
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as d:
+            d = Path(d)
+            log = [
+                "== start 00:00:00Z",
+                "== 00:00:01Z ab1-fillseq-b-lsm (b x lsm fillseq profiled=0)",
+                "== 00:00:02Z y1-b-lsm (b x lsm ycsb profiled=0)",
+                "== 00:00:03Z ab1-fillseq-a-lsm (a x lsm fillseq profiled=0)",
+            ]
+            (d / "run.log").write_text("\n".join(log) + "\n")
+            rows = [frow("lsm", 100), frow("lsm", 110)]
+            (d / "ab.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
+            (d / "state.jsonl").write_text("")
+            _, tags, _ = ab.load(d)
+        self.assertEqual(tags, ["ab1-fillseq-b-lsm", "ab1-fillseq-a-lsm"])
+
+    def test_a_third_build_is_compared_with_b_on_request(self):
+        tags, rows = [], []
+        for k, a, b, c in [(1, 110, 100, 130), (2, 120, 100, 140)]:
+            for tag, row in [
+                (f"ab{k}-fillseq-a-lsm", frow("lsm", a)),
+                (f"ab{k}-fillseq-c-lsm", frow("lsm", c)),
+                (f"ab{k}-fillseq-b-lsm", frow("lsm", b)),
+                (f"ab{k}-fillseq-a-rocksdb", frow("rocksdb", 500)),
+            ]:
+                tags.append(tag)
+                rows.append(row)
+        st = {t: state() for t in tags}
+        sa = ab.summarize(rows, tags, st)
+        sc = ab.summarize(rows, tags, st, new="c")
+        self.assertNotIn("new", sa)
+        self.assertEqual(sc["new"], "c")
+        self.assertEqual([p["a"] for p in sa["pairs"]], [110, 120])
+        self.assertEqual([p["a"] for p in sc["pairs"]], [130, 140])
+        self.assertAlmostEqual(sc["clean"]["paired_pct"][0], 30.0)
+
     def test_committed_ab_summary_regenerates(self):
         rows, tags, st = ab.load(PROFILE)
         got = json.loads(json.dumps(ab.summarize(rows, tags, st)))
@@ -211,6 +249,23 @@ class Ycsb(unittest.TestCase):
         self.assertTrue(
             s["c"]["ranges_overlap"] is False or s["c"]["ranges_overlap"] is True
         )
+
+    def test_paired_rounds_and_a_third_build(self):
+        runs = {
+            "y1-a-lsm": [yrow("a", 110)],
+            "y1-b-lsm": [yrow("a", 100)],
+            "y1-c-lsm": [yrow("a", 150)],
+            "y2-a-lsm": [yrow("a", 90)],
+            "y2-b-lsm": [yrow("a", 100)],
+            "y2-c-lsm": [yrow("a", 200)],
+        }
+        st = {t: state() for t in runs}
+        st["y2-c-lsm"] = state(load=5.0)
+        pa = yc.summarize(runs, st)["a"]["paired"]
+        self.assertEqual([round(x["p99_pct"]) for x in pa], [10, -10])
+        sc = yc.summarize(runs, st, new="c")["a"]
+        self.assertEqual([round(x["p99_pct"]) for x in sc["paired"]], [50])
+        self.assertEqual(sc["a"]["median"], 150)
 
 
 if __name__ == "__main__":
