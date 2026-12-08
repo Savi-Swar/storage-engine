@@ -25,7 +25,7 @@ Wrong if: the runner gain at 32 terminals is under 15% or the ranges overlap (th
 compaction costs little where a sync is cheap, and the fix is a laptop fix); or the laptop stays
 under 4,000 (then something else also stalls appends).
 
-## Outcome (added after the runs, 2026-12-08 18:10Z)
+## Outcome (added after the runs, 2026-12-08 17:58Z)
 
 1. Held: 32 terminals 19,561 to 38,156 tpmC-equivalent (median of 3 each), +95%, ranges apart
    (`results/tpcc-profile/ab-48116440260/`). Inside the range, near its top.
