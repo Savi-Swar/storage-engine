@@ -127,6 +127,61 @@ fn a_crashed_node_never_runs_again() {
 }
 
 #[test]
+fn failpoints_crash_until_the_final_heal_and_not_after() {
+    let mut wc = WorldConfig::new(7);
+    wc.failpoint_crash_per_million = 1_000_000;
+    let world = World::new(wc);
+    let w = world.clone();
+    world.run(move || {
+        let hit = |w: &Arc<World>, n: u64| {
+            let k = w.boot(n);
+            rt::with_hooks(w.hooks(Some(k)), || {
+                rt::spawn(format!("n{n}"), || {
+                    rt::failpoint("fp");
+                    // Keep the node up until the driver looks.
+                    rt::sleep(Duration::from_secs(10));
+                })
+                .unwrap();
+            });
+            rt::sleep(Duration::from_millis(10));
+            w.is_alive(n)
+        };
+        assert!(!hit(&w, 1), "a sure failpoint crash before the heal");
+        w.stop_io_faults();
+        assert!(hit(&w, 2), "a failpoint crashed its node after the heal");
+        assert!(w.failure().is_none());
+    });
+}
+
+#[test]
+fn a_fail_stop_records_its_reason_until_the_next_boot() {
+    let world = World::new(WorldConfig::new(7));
+    let w = world.clone();
+    world.run(move || {
+        assert_eq!(w.stop_reason(1), None);
+        let k = w.boot(1);
+        rt::with_hooks(w.hooks(Some(k)), || {
+            rt::spawn("n1".into(), || {
+                rt::sleep(Duration::from_millis(5));
+                rt::fail_stop("node 1: injected test stop");
+            })
+            .unwrap();
+        });
+        rt::sleep(Duration::from_millis(1));
+        assert_eq!(w.stop_reason(1), None, "running");
+        rt::sleep(Duration::from_millis(20));
+        assert!(!w.is_alive(1));
+        assert_eq!(
+            w.stop_reason(1).as_deref(),
+            Some("node 1: injected test stop")
+        );
+        w.boot(1);
+        assert_eq!(w.stop_reason(1), None, "a new incarnation has not stopped");
+        assert!(w.failure().is_none());
+    });
+}
+
+#[test]
 fn a_paused_node_runs_again_after_the_pause() {
     let world = World::new(WorldConfig::new(7));
     let w = world.clone();
@@ -242,6 +297,22 @@ fn twenty_group_commit_seeds_keep_every_write() {
         assert_eq!(r["scenario"], "group-commit", "{r}");
         assert_eq!(r["puts"], 160, "{r}");
     }
+}
+
+/// Sim-sweep seed 18008659 (scheduled run 47902449846, main 62d1119):
+/// after the final heal one node stopped on a sticky engine error from an
+/// injected flush failure and another crashed at a snapshot-install
+/// failpoint, so no operation succeeded. Faults now stop at the heal and a
+/// node that stops on earlier damage is restarted once.
+#[test]
+fn sweep_seed_18008659_serves_after_the_heal() {
+    let (ok, rows) = sim(&["--scenario", "cluster", "--seed", "18008659"]);
+    let r = &rows[0];
+    assert!(ok && r["ok"] == true, "{r:#}");
+    assert!(r["ok_ops_after_heal"].as_u64().unwrap() > 0, "{r:#}");
+    // The seed still takes the restart path; if a change to the schedule
+    // makes this fail, pin a seed that does (see docs/simulation.md).
+    assert!(r["nemesis"]["heal_restarts"].as_u64().unwrap() > 0, "{r:#}");
 }
 
 fn sim(args: &[&str]) -> (bool, Vec<serde_json::Value>) {

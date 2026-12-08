@@ -164,6 +164,7 @@ pub fn txn_op(op: &TxnOp) -> String {
         TxnOp::Tso { now_ms } => format!("tso now_ms={now_ms}"),
         TxnOp::Get { key, ts } => format!("get {} ts={ts}", b(key)),
         TxnOp::Check { key, start_ts } => format!("check {} start={start_ts}", b(key)),
+        TxnOp::MultiGet { keys: ks, ts } => format!("multi-get ts={ts} {}", keys(ks)),
     }
 }
 
@@ -210,6 +211,10 @@ pub fn body(r: &ResponseBody) -> String {
             }
             TxnReply::Status(KeyStatus::Locked(l)) => format!("locked by start={}", l.start_ts),
             TxnReply::Status(s) => format!("{s:?}"),
+            TxnReply::Reads(v) => {
+                let locked = v.iter().filter(|r| matches!(r, Read::Locked(_))).count();
+                format!("{} reads, {locked} locked", v.len())
+            }
         },
     }
 }

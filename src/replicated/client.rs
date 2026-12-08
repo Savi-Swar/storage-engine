@@ -342,6 +342,9 @@ pub struct TxnStats {
     /// transaction's own writes), including any lock waits.
     pub read: Duration,
     pub reads: u64,
+    /// Requests those reads took: one per `txn_get`, one per shard for a
+    /// `txn_get_many` (more when a batch falls back to single reads).
+    pub read_rounds: u64,
     /// Inside reads: settling or waiting on another transaction's lock.
     pub lock_wait: Duration,
     pub lock_waits: u64,
@@ -363,6 +366,7 @@ impl TxnStats {
             tso_calls: self.tso_calls - before.tso_calls,
             read: self.read - before.read,
             reads: self.reads - before.reads,
+            read_rounds: self.read_rounds - before.read_rounds,
             lock_wait: self.lock_wait - before.lock_wait,
             lock_waits: self.lock_waits - before.lock_waits,
             prewrite: self.prewrite - before.prewrite,
@@ -377,6 +381,7 @@ impl TxnStats {
         self.tso_calls += o.tso_calls;
         self.read += o.read;
         self.reads += o.reads;
+        self.read_rounds += o.read_rounds;
         self.lock_wait += o.lock_wait;
         self.lock_waits += o.lock_waits;
         self.prewrite += o.prewrite;
@@ -585,6 +590,19 @@ impl ShardedClient {
         let new_shard = self.map.next_shard_id();
         let deadline = super::rt::now() + self.timeout;
         loop {
+            // A retry after a lost reply: the split already applied, and the
+            // map has since learned the child it created (this client picked
+            // its id). Asking again would reach the child and be refused.
+            if let Some(d) = self.map.get(new_shard) {
+                if d.start.as_slice() == at {
+                    if !self.clients.contains_key(&new_shard) {
+                        let addrs = self.map.shard_addrs(d);
+                        let c = self.shard_client(addrs, self.timeout);
+                        self.clients.insert(new_shard, c);
+                    }
+                    return Ok(new_shard);
+                }
+            }
             let shard =
                 self.map.locate(at).map(|d| d.id).ok_or_else(|| {
                     ClientError::Rejected("key not covered by the shard map".into())
@@ -732,6 +750,12 @@ impl Transaction {
         self.writes.insert(key.to_vec(), None);
     }
 
+    /// This transaction's own buffered write to `key`, if it made one
+    /// (`Some(None)` is a delete).
+    pub fn written(&self, key: &[u8]) -> Option<&Option<Vec<u8>>> {
+        self.writes.get(key)
+    }
+
     /// The key whose commit entry decides the transaction (the smallest
     /// written key), if it writes anything.
     pub fn primary(&self) -> Option<&[u8]> {
@@ -792,7 +816,93 @@ impl ShardedClient {
         let r = self.txn_get_remote(t, key);
         self.stats.read += super::rt::elapsed(t0);
         self.stats.reads += 1;
+        self.stats.read_rounds += 1;
         r
+    }
+
+    /// Snapshot reads of `keys` inside `t`, in the order asked: the same
+    /// answers as [`ShardedClient::txn_get`] on each key, in one request
+    /// per shard instead of one per key. A key another transaction holds
+    /// locked, and a batch its shard would not answer whole (the map
+    /// changed under it, or no answer in time), go through the single-key
+    /// path, which resolves locks and re-routes.
+    pub fn txn_get_many(
+        &mut self,
+        t: &Transaction,
+        keys: &[Vec<u8>],
+    ) -> Result<Vec<Option<Vec<u8>>>, TxnError> {
+        let mut out: Vec<Option<Vec<u8>>> = vec![None; keys.len()];
+        // Positions still to read, grouped by owning shard.
+        let mut groups: Vec<(u64, Vec<usize>)> = Vec::new();
+        let mut single: Vec<usize> = Vec::new();
+        for (i, k) in keys.iter().enumerate() {
+            if let Some(v) = t.writes.get(k) {
+                out[i] = v.clone();
+                continue;
+            }
+            match self.map.locate(k).map(|d| d.id) {
+                Some(shard) => match groups.iter_mut().find(|(s, _)| *s == shard) {
+                    Some((_, g)) => g.push(i),
+                    None => groups.push((shard, vec![i])),
+                },
+                None => single.push(i),
+            }
+        }
+        let t0 = super::rt::now();
+        let r = self.txn_get_groups(t, keys, groups, single, &mut out);
+        self.stats.read += super::rt::elapsed(t0);
+        r.map(|()| out)
+    }
+
+    fn txn_get_groups(
+        &mut self,
+        t: &Transaction,
+        keys: &[Vec<u8>],
+        groups: Vec<(u64, Vec<usize>)>,
+        mut single: Vec<usize>,
+        out: &mut [Option<Vec<u8>>],
+    ) -> Result<(), TxnError> {
+        for (shard, at) in groups {
+            if at.len() == 1 {
+                single.push(at[0]);
+                continue;
+            }
+            let op = TxnOp::MultiGet {
+                keys: at.iter().map(|&i| keys[i].clone()).collect(),
+                ts: t.start_ts,
+            };
+            self.stats.read_rounds += 1;
+            match self.call_shard(shard, RequestKind::Txn(op), None) {
+                Ok(ResponseBody::Txn(TxnReply::Reads(reads))) if reads.len() == at.len() => {
+                    for (&i, r) in at.iter().zip(reads) {
+                        match r {
+                            Read::Value(v) => {
+                                out[i] = v;
+                                self.stats.reads += 1;
+                            }
+                            Read::Locked(_) => single.push(i),
+                        }
+                    }
+                }
+                Ok(ResponseBody::WrongShard {
+                    shard: s,
+                    start,
+                    end,
+                    addrs,
+                }) => {
+                    self.learn(s, start, end, addrs);
+                    single.extend(at);
+                }
+                // Anything else: let the single-key path retry or report it.
+                _ => single.extend(at),
+            }
+        }
+        for i in single {
+            out[i] = self.txn_get_remote(t, &keys[i])?;
+            self.stats.reads += 1;
+            self.stats.read_rounds += 1;
+        }
+        Ok(())
     }
 
     fn txn_get_remote(&mut self, t: &Transaction, key: &[u8]) -> Result<Option<Vec<u8>>, TxnError> {
