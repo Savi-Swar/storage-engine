@@ -206,3 +206,98 @@ fn a_second_writer_adds_to_a_symbol_that_has_statistics_keys() {
     );
     assert_eq!(Query::all(5).ticks(&db).unwrap(), t);
 }
+
+fn tick(ts: i64) -> Tick {
+    Tick {
+        ts,
+        typ: 1,
+        order_id: ts as u64,
+        size: 10,
+        price: 100 + ts,
+        direction: 1,
+    }
+}
+
+fn write(db: &Db, symbol: u32, chunk_rows: usize, ts: &[i64]) -> lsm::Result<()> {
+    let mut w = TsWriter::new(db, chunk_rows);
+    for &t in ts {
+        w.append(symbol, tick(t))?;
+    }
+    w.finish().map(|_| ())
+}
+
+#[test]
+fn a_tick_before_the_last_chunk_is_refused() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = Db::open(dir.path(), Options::small_for_tests()).unwrap();
+    // Chunks of 2: 10 and 20 form a chunk, then 5 would start one that
+    // overlaps it, and a query up to 7 would stop at the first chunk and
+    // miss the tick at 5.
+    let e = write(&db, 1, 2, &[10, 20, 5, 30]).unwrap_err().to_string();
+    assert!(e.contains("tick at 5 after 20"), "{e}");
+    // A tick at the same time as the last one is in order.
+    write(&db, 2, 2, &[10, 20, 20, 30]).unwrap();
+    let mut qs = QueryStats::default();
+    assert_eq!(Query::all(2).summary(&db, &mut qs).unwrap().rows, 4);
+}
+
+#[test]
+fn a_second_writer_continues_after_the_stored_chunks() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = Db::open(dir.path(), Options::small_for_tests()).unwrap();
+    write(&db, 1, 2, &[10, 20, 30]).unwrap();
+    let e = write(&db, 1, 2, &[15]).unwrap_err().to_string();
+    assert!(e.contains("tick at 15 after 30"), "{e}");
+    write(&db, 1, 2, &[30, 40]).unwrap();
+    let ticks: Vec<i64> = Query::all(1)
+        .ticks(&db)
+        .unwrap()
+        .iter()
+        .map(|t| t.ts)
+        .collect();
+    assert_eq!(ticks, [10, 20, 30, 30, 40]);
+    // Chunks with the same first and last time from two writers get
+    // different chunk numbers, so the second does not overwrite the first.
+    write(&db, 3, 2, &[100, 100]).unwrap();
+    write(&db, 3, 2, &[100, 100]).unwrap();
+    let mut qs = QueryStats::default();
+    assert_eq!(Query::all(3).summary(&db, &mut qs).unwrap().rows, 4);
+}
+
+#[test]
+fn a_refusal_is_repeated_and_looks_only_at_its_own_symbol() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = Db::open(dir.path(), Options::small_for_tests()).unwrap();
+    // Symbol 5 the old way; symbol 6 next to it with statistics keys.
+    let t: Vec<Tick> = Day::synthetic().symbol_ticks(5, 100).collect();
+    db.put(&chunk_key(5, t[99].ts, t[0].ts, 1), &encode_chunk(&t))
+        .unwrap();
+    write(&db, 6, 10, &[1, 2, 3]).unwrap();
+    let mut w = TsWriter::new(&db, 10);
+    let later = t[99].ts + 1;
+    for _ in 0..3 {
+        let e = w.append(5, tick(later)).unwrap_err().to_string();
+        assert!(e.contains("reload"), "{e}");
+    }
+    w.finish().unwrap();
+    assert!(db
+        .scan(Some(b"ts/\0\0\0\x05"), Some(b"ts/\0\0\0\x06"))
+        .unwrap()
+        .next()
+        .is_none());
+}
+
+#[test]
+fn the_last_symbol_is_answered_from_its_statistics() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = Db::open(dir.path(), Options::small_for_tests()).unwrap();
+    write(&db, u32::MAX, 2, &[1, 2, 3]).unwrap();
+    write(&db, u32::MAX, 2, &[4, 5]).unwrap();
+    let mut qs = QueryStats::default();
+    let s = Query::all(u32::MAX).summary(&db, &mut qs).unwrap();
+    assert_eq!(s.rows, 5);
+    assert_eq!(
+        qs.from_stats, qs.chunks,
+        "every chunk answered from statistics"
+    );
+}

@@ -47,8 +47,21 @@ error that says to reload them, so an old data set cannot silently return
 an empty answer. A writer also refuses to add chunks to a symbol that has
 chunks but no `ts/` keys: otherwise a statistics query would find the new
 chunks' statistics, answer from them and miss the old chunks' rows without
-an error (`tests/ts_stats.rs` covers both). The refusal is checked once
-per symbol per writer, before its first chunk. A query reads the
+an error (`tests/ts_stats.rs` covers both). The refusal is checked at a
+symbol's first tick in each writer, and again at the next tick after a
+refusal.
+
+A query stops at the first chunk that starts after its range, which is
+right only if a symbol's chunks do not overlap in time. So a writer takes
+a symbol's ticks in time order across chunks too, and after the chunks
+already stored: before its first tick of a symbol it reads the symbol's
+statistics keys for the last stored tick time and the largest chunk
+number, refuses a tick earlier than that time, and numbers its own chunks
+after that number, so two writers' chunks with the same first and last
+time do not share a key. Before this a tick earlier than the last chunk's
+end was accepted once a chunk had been cut, and a query could miss it.
+
+A query reads the
 statistics and every chunk it then loads through one snapshot, so a
 chunk read for its rows is the version its statistics came from.
 

@@ -77,10 +77,22 @@ pub fn chunk_key(symbol: u32, last: i64, first: i64, n: u32) -> Vec<u8> {
 }
 
 fn symbol_end(symbol: u32) -> Vec<u8> {
-    let mut k = PREFIX.to_vec();
+    range_end(PREFIX, symbol)
+}
+
+/// The end of the statistics keys of `symbol`. Not `stats_key(&symbol_end(..))`:
+/// for the last symbol that bound is `tc0`, which has no chunk-key suffix.
+fn stats_end(symbol: u32) -> Vec<u8> {
+    range_end(STATS_PREFIX, symbol)
+}
+
+/// `prefix` and the next symbol, or past every key under `prefix` for the
+/// last symbol (`tc/` becomes `tc0`).
+fn range_end(prefix: &[u8], symbol: u32) -> Vec<u8> {
+    let mut k = prefix.to_vec();
     match symbol.checked_add(1) {
         Some(s) => k.extend_from_slice(&s.to_be_bytes()),
-        None => k = b"tc0".to_vec(),
+        None => *k.last_mut().unwrap() += 1,
     }
     k
 }
@@ -290,8 +302,10 @@ pub struct TsWriter<'db> {
     chunk_rows: usize,
     bufs: std::collections::HashMap<u32, Vec<Tick>>,
     seq: std::collections::HashMap<u32, u32>,
-    /// Symbols checked for chunks written before the statistics keys.
-    checked: std::collections::HashSet<u32>,
+    /// The last tick time of each symbol this writer has seen, in a chunk
+    /// already stored or one it wrote; a symbol is here once it passed
+    /// `refuse_chunks_without_statistics`.
+    last_ts: std::collections::HashMap<u32, Option<i64>>,
     pending: Vec<WriteOp>,
     pub chunks: u64,
     pub encoded_bytes: u64,
@@ -304,21 +318,31 @@ impl<'db> TsWriter<'db> {
             chunk_rows: chunk_rows.max(1),
             bufs: Default::default(),
             seq: Default::default(),
-            checked: Default::default(),
+            last_ts: Default::default(),
             pending: Vec::new(),
             chunks: 0,
             encoded_bytes: 0,
         }
     }
 
-    /// Append one tick; ticks of one symbol must arrive in time order.
+    /// Append one tick; ticks of one symbol must arrive in time order, also
+    /// across chunks and after the chunks already stored for it: a query
+    /// stops at the first chunk that starts after its range, which is right
+    /// only if a symbol's chunks do not overlap in time.
     pub fn append(&mut self, symbol: u32, t: Tick) -> Result<()> {
+        if !self.last_ts.contains_key(&symbol) {
+            refuse_chunks_without_statistics(self.db, symbol)?;
+            let (last, n) = stored_end(self.db, symbol)?;
+            self.last_ts.insert(symbol, last);
+            self.seq.insert(symbol, n);
+        }
         let buf = self.bufs.entry(symbol).or_default();
-        if let Some(last) = buf.last() {
-            if t.ts < last.ts {
+        let prev = buf.last().map(|x| x.ts).or(self.last_ts[&symbol]);
+        if let Some(prev) = prev {
+            if t.ts < prev {
                 return Err(crate::Error::InvalidArgument(format!(
-                    "symbol {symbol}: tick at {} after {}",
-                    t.ts, last.ts
+                    "symbol {symbol}: tick at {} after {prev}",
+                    t.ts
                 )));
             }
         }
@@ -331,9 +355,7 @@ impl<'db> TsWriter<'db> {
     }
 
     fn emit(&mut self, symbol: u32, ticks: &[Tick]) -> Result<()> {
-        if self.checked.insert(symbol) {
-            refuse_chunks_without_statistics(self.db, symbol)?;
-        }
+        self.last_ts.insert(symbol, Some(ticks[ticks.len() - 1].ts));
         let v = encode_chunk(ticks);
         self.encoded_bytes += v.len() as u64;
         self.chunks += 1;
@@ -464,7 +486,7 @@ impl Query {
             }
             return Ok(n);
         }
-        let (sstart, send) = (stats_key(&start), stats_key(&end));
+        let (sstart, send) = (stats_key(&start), stats_end(self.symbol));
         for kv in db.scan_at(&snap, Some(&sstart), Some(&send))? {
             let (k, v) = kv?;
             let st = ChunkStats::parse(&v)?;
@@ -614,6 +636,23 @@ fn load_chunk(db: &Db, snap: &Snapshot, key: &[u8]) -> Result<Vec<u8>> {
         .map_or_else(|| corrupt("tick chunk statistics without their chunk"), Ok)
 }
 
+/// The last tick time among `symbol`'s stored chunks and the largest chunk
+/// number they use (0 when there are none), read from the statistics keys:
+/// a writer continues after both, so its chunks neither overlap the stored
+/// ones in time nor reuse a key.
+fn stored_end(db: &Db, symbol: u32) -> Result<(Option<i64>, u32)> {
+    let start = stats_key(&chunk_key(symbol, i64::MIN, i64::MIN, 0));
+    let (mut last, mut n) = (None, 0);
+    for kv in db.scan(Some(&start), Some(&stats_end(symbol)))? {
+        let (k, _) = kv?;
+        let at = STATS_PREFIX.len() + 4;
+        let flipped = u64::from_be_bytes(k[at..at + 8].try_into().unwrap());
+        last = Some((flipped ^ (1u64 << 63)) as i64);
+        n = n.max(u32::from_be_bytes(k[at + 16..at + 20].try_into().unwrap()));
+    }
+    Ok((last, n))
+}
+
 /// A symbol whose chunks were written before the statistics keys existed
 /// must be reloaded, not added to: a statistics query would answer from the
 /// new chunks' statistics alone and miss the old chunks' rows.
@@ -622,7 +661,7 @@ fn refuse_chunks_without_statistics(db: &Db, symbol: u32) -> Result<()> {
     if db.scan(Some(&start), Some(&end))?.next().is_none() {
         return Ok(());
     }
-    let (sstart, send) = (stats_key(&start), stats_key(&end));
+    let (sstart, send) = (stats_key(&start), stats_end(symbol));
     if db.scan(Some(&sstart), Some(&send))?.next().is_some() {
         return Ok(());
     }
