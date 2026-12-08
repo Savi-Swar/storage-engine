@@ -204,6 +204,12 @@ struct Pending {
     /// The wait object of the group this write joined, current in the
     /// queue when it was pushed.
     group: Arc<GroupWait>,
+    /// Experiment (SE_GC_WAKE_EACH=1): each writer parks on its own
+    /// condition variable and the leader wakes the parked ones one by one,
+    /// as main does, instead of one broadcast per group.
+    own_mu: Mutex<()>,
+    own_cv: Cv,
+    own_parked: AtomicBool,
 }
 
 /// Where the writers of one group park once they stop spinning. Each group
@@ -261,6 +267,12 @@ static KNOB_YIELD_US: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
 static KNOB_YIELDERS: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
 static KNOB_SPIN: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
 static YIELDING: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+static KNOB_WAKE_EACH: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
+
+fn wake_each() -> bool {
+    *KNOB_WAKE_EACH.get_or_init(|| knob("SE_GC_WAKE_EACH", 0)) != 0
+}
 
 fn knob(name: &str, default: u64) -> u64 {
     std::env::var(name)
@@ -1042,6 +1054,9 @@ impl DbInner {
                 result: Mutex::new(None),
                 done: AtomicBool::new(false),
                 group: q.group.clone(),
+                own_mu: Mutex::new(()),
+                own_cv: Cv::new(),
+                own_parked: AtomicBool::new(false),
             });
             q.pending.push(me.clone());
             let leader = q.pending.len() == 1;
@@ -1049,7 +1064,17 @@ impl DbInner {
         };
         if !leader {
             // Someone ahead of us will commit this write; wait for the result.
-            if !spin_until(&self.follower_credit, true, || me.done.load(AO::SeqCst)) {
+            if wake_each() {
+                if !spin_until(&self.follower_credit, true, || me.done.load(AO::SeqCst)) {
+                    let mut g = rt::lock(&me.own_mu);
+                    // Stored before the check: the leader sets `done` and
+                    // then reads this, so one of the two sees the other.
+                    me.own_parked.store(true, AO::SeqCst);
+                    while !me.done.load(AO::SeqCst) {
+                        me.own_cv.wait(&mut g);
+                    }
+                }
+            } else if !spin_until(&self.follower_credit, true, || me.done.load(AO::SeqCst)) {
                 let gw = &me.group;
                 let mut g = rt::lock(&gw.mu);
                 gw.parked.fetch_add(1, AO::SeqCst);
@@ -1083,6 +1108,10 @@ impl DbInner {
             if !Arc::ptr_eq(p, &me) {
                 *p.result.lock() = Some(clone_result(&result));
                 p.done.store(true, AO::SeqCst);
+                if wake_each() && p.own_parked.load(AO::SeqCst) {
+                    let _g = rt::lock(&p.own_mu);
+                    p.own_cv.notify_one();
+                }
             }
         }
         // One broadcast wakes the parked writers of this group, and only
