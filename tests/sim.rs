@@ -287,8 +287,21 @@ fn sweep_seed_18008659_serves_after_the_heal() {
     let r = &rows[0];
     assert!(ok && r["ok"] == true, "{r:#}");
     assert!(r["ok_ops_after_heal"].as_u64().unwrap() > 0, "{r:#}");
-    // The seed still takes the restart path; if a change to the schedule
-    // makes this fail, pin a seed that does (see docs/simulation.md).
+}
+
+/// A seed whose schedule takes the restart path: a node that was up through
+/// the heal stops on damage from before it and is restarted once. Seed
+/// 18008659 took it until the leader stopped resending its log for every
+/// heartbeat reply (Dec 8), which moved that seed's schedule; 1256 is the
+/// one seed in 18008600..18009100 and 1..1501 that takes it since. If a
+/// change to the schedule makes this fail, pin a seed that does (see
+/// docs/simulation.md).
+#[test]
+fn seed_1256_restarts_a_node_that_stops_after_the_heal() {
+    let (ok, rows) = sim(&["--scenario", "cluster", "--seed", "1256"]);
+    let r = &rows[0];
+    assert!(ok && r["ok"] == true, "{r:#}");
+    assert!(r["ok_ops_after_heal"].as_u64().unwrap() > 0, "{r:#}");
     assert!(r["nemesis"]["heal_restarts"].as_u64().unwrap() > 0, "{r:#}");
 }
 
