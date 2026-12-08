@@ -163,3 +163,64 @@ run phase of these studies is 1,000,000 operations, which takes 3 to 5
 seconds, so the space amplification read at its end is a reading of how far
 compaction had got at one moment a few seconds after the load. A longer run
 phase is the next section.
+
+## A longer run phase: 10,000,000 operations (paired-3)
+
+Run 48103477576: the same pairing (base 5ee9a55, the head with the flush
+change) with a run phase of 10,000,000 operations instead of 1,000,000, so
+the run phase takes 34 to 61 seconds for ours and 105 to 143 for RocksDB. Each
+run flushed 103 memtables. No prediction was written for this run before
+it; it was started to see whether the short run phase explained the space
+figures above.
+
+| Workload | Configuration          | write amp, base     | write amp, head        | space amp, base     | space amp, head        | flush, base | flush, head | compaction, base | compaction, head |
+| -------- | ---------------------- | ------------------- | ---------------------- | ------------------- | ---------------------- | ----------- | ----------- | ---------------- | ---------------- |
+| A        | 1 thread, round-robin  | 3.26 (3.24 to 3.27) | 2.72 (2.60 to 2.77) \* | 2.35 (2.12 to 2.38) | 1.68 (1.63 to 1.86) \* | 1.01        | 0.52        | 1.22             | 1.18             |
+| A        | 1 thread, min-overlap  | 3.25 (3.12 to 3.25) | 2.74 (2.57 to 2.74) \* | 2.00 (1.73 to 2.30) | 1.69 (1.50 to 2.05)    | 1.01        | 0.52        | 1.21             | 1.20             |
+| A        | 4 threads, round-robin | 3.46 (3.35 to 3.62) | 3.04 (2.87 to 3.08) \* | 1.87 (1.87 to 2.38) | 1.73 (1.50 to 1.76) \* | 1.01        | 0.52        | 1.42             | 1.49             |
+| A        | 4 threads, min-overlap | 3.45 (3.44 to 3.46) | 2.96 (2.93 to 2.97) \* | 2.07 (1.70 to 2.16) | 1.70 (1.59 to 1.72)    | 1.01        | 0.52        | 1.41             | 1.41             |
+| A        | RocksDB                | 2.84 (2.84 to 2.85) |                        | 1.60 (1.42 to 1.64) |                        | 0.51        |             | 1.32             |                  |
+| F        | 1 thread, round-robin  | 3.28 (3.26 to 3.33) | 2.77 (2.73 to 2.97) \* | 2.12 (1.90 to 2.15) | 1.77 (1.64 to 1.78) \* | 1.01        | 0.52        | 1.24             | 1.23             |
+| F        | 1 thread, min-overlap  | 3.27 (3.26 to 3.33) | 2.78 (2.75 to 2.85) \* | 1.97 (1.83 to 2.38) | 1.60 (1.57 to 1.67) \* | 1.01        | 0.52        | 1.23             | 1.23             |
+| F        | 4 threads, round-robin | 3.40 (3.35 to 3.41) | 3.12 (2.90 to 3.24) \* | 1.72 (1.66 to 2.08) | 1.53 (1.37 to 1.63) \* | 1.01        | 0.52        | 1.36             | 1.58             |
+| F        | 4 threads, min-overlap | 3.48 (3.44 to 3.49) | 2.94 (2.93 to 3.03) \* | 1.66 (1.56 to 1.74) | 1.71 (1.40 to 1.92)    | 1.01        | 0.52        | 1.44             | 1.40             |
+| F        | RocksDB                | 2.85 (2.81 to 2.86) |                        | 1.45 (1.36 to 1.67) |                        | 0.51        |             | 1.34             |                  |
+
+\* the two builds' ranges do not overlap.
+
+What it shows:
+
+- **The flush writes half of the client's bytes, as RocksDB's does.** 0.52
+  against the base's 1.01 and RocksDB's 0.51. With ten operations per record
+  on a zipfian key choice, about half the versions in a memtable have a
+  newer version in the same memtable. In the short run it was a fifth.
+- **Write amplification fell in all eight configurations, by 0.27 to 0.54,
+  ranges apart in every one.** Compaction's written bytes did not move
+  beyond the ranges in any configuration (largest change: F with 4 threads
+  and round-robin, 1.36 to 1.58, ranges overlapping).
+- **Against RocksDB's 2.84 (A) and 2.85 (F), every configuration is inside
+  20% on write amplification**: 0.96x to 0.97x with 1 compaction thread, the
+  setting matched to this harness's RocksDB (`max_background_jobs = 2`), and
+  1.03x to 1.09x with 4 threads. The worst single run of 24 is 1.13x (F, 4
+  threads, round-robin). The base was 1.14x to 1.22x.
+- **Space amplification is inside 20% in seven of eight configurations by
+  medians, and the default on F is the one outside**: 1.77 against 1.45,
+  1.22x. On A the four are 1.05x to 1.08x; on F the other three are 1.05x,
+  1.10x and 1.18x. The base was 1.15x to 1.47x (1.145 at the low end). Space amplification fell in
+  seven of eight (by 0.14 to 0.67, ranges apart in five) and rose by 0.05
+  in one, ranges overlapping. RocksDB's own three runs span 1.42 to 1.64 on
+  A and 1.36 to 1.67 on F, so a median of three is a coarse reading here.
+- **Write stalls fell.** The base stalled writers 1,806 to 3,727 times a run
+  on A and 387 to 1,868 on F; the head 545 to 1,649 and 117 to 852. The
+  runner's throughput is not a result, and none is reported.
+
+So with a run phase long enough for a memtable to hold several versions of
+a key, the flush leaves out 0.49 of the client's bytes, not the 0.19 of the
+short runs, and write amplification meets the target in every
+configuration. Space amplification meets it everywhere but the default
+configuration on F, at 1.22x on a reading whose spread is as large as the
+gap.
+
+Limits: one runner, one run of the workflow, three runs per configuration;
+1,000,000 records, so the tree has three levels; the figures are for
+zipfian A and F only.

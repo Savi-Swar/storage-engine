@@ -64,6 +64,41 @@ class Table(unittest.TestCase):
                 (workload, cfg),
             )
 
+    def test_the_long_run_flushes_half_and_meets_the_write_target(self):
+        # 10,000,000 operations: 103 flushes a run, and about half the
+        # versions in a memtable have a newer one in the same memtable.
+        s = t.summarize(ROOT / "paired-3")
+        self.assertEqual(len(s), 10)
+        for (workload, cfg), builds in s.items():
+            rocks = s[(workload, "rocksdb")]["head"]
+            if cfg == "rocksdb":
+                self.assertAlmostEqual(rocks["flush"]["median"], 0.51, places=2)
+                continue
+            base, head = builds["base"], builds["head"]
+            self.assertAlmostEqual(base["flush"]["median"], 1.01, places=2)
+            self.assertAlmostEqual(head["flush"]["median"], 0.52, places=2)
+            # Write amplification fell, with the two builds' ranges apart,
+            # and every run of the head is inside 20% of RocksDB's median.
+            self.assertLess(head["write_amp"]["max"], base["write_amp"]["min"])
+            self.assertLess(
+                head["write_amp"]["max"],
+                1.2 * rocks["write_amp"]["median"],
+                (workload, cfg),
+            )
+            # Compaction's written bytes did not move beyond the ranges.
+            self.assertFalse(t.apart(base["compaction"], head["compaction"]))
+
+    def test_the_long_runs_space_target_misses_on_f_with_the_defaults_only(self):
+        s = t.summarize(ROOT / "paired-3")
+        outside = [
+            (workload, cfg)
+            for (workload, cfg), builds in s.items()
+            if cfg != "rocksdb"
+            and builds["head"]["space_amp"]["median"]
+            > 1.2 * s[(workload, "rocksdb")]["head"]["space_amp"]["median"]
+        ]
+        self.assertEqual(outside, [("f", "1 thread, rr")])
+
     def test_the_same_binary_run_is_a_noise_floor_not_a_change(self):
         # Both arms ran the base's binary (the head build was not rebuilt).
         s = t.summarize(ROOT / "same-binary")
