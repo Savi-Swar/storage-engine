@@ -127,6 +127,33 @@ fn a_crashed_node_never_runs_again() {
 }
 
 #[test]
+fn failpoints_crash_until_the_final_heal_and_not_after() {
+    let mut wc = WorldConfig::new(7);
+    wc.failpoint_crash_per_million = 1_000_000;
+    let world = World::new(wc);
+    let w = world.clone();
+    world.run(move || {
+        let hit = |w: &Arc<World>, n: u64| {
+            let k = w.boot(n);
+            rt::with_hooks(w.hooks(Some(k)), || {
+                rt::spawn(format!("n{n}"), || {
+                    rt::failpoint("fp");
+                    // Keep the node up until the driver looks.
+                    rt::sleep(Duration::from_secs(10));
+                })
+                .unwrap();
+            });
+            rt::sleep(Duration::from_millis(10));
+            w.is_alive(n)
+        };
+        assert!(!hit(&w, 1), "a sure failpoint crash before the heal");
+        w.stop_io_faults();
+        assert!(hit(&w, 2), "a failpoint crashed its node after the heal");
+        assert!(w.failure().is_none());
+    });
+}
+
+#[test]
 fn a_paused_node_runs_again_after_the_pause() {
     let world = World::new(WorldConfig::new(7));
     let w = world.clone();
@@ -219,6 +246,22 @@ fn twenty_engine_seeds_finish_every_write_and_flush() {
         assert_eq!(r["puts"], 180, "{r}");
         assert!(r["flushes"].as_u64().unwrap() > 0, "{r}");
     }
+}
+
+/// Sim-sweep seed 18008659 (scheduled run 47902449846, main 62d1119):
+/// after the final heal one node stopped on a sticky engine error from an
+/// injected flush failure and another crashed at a snapshot-install
+/// failpoint, so no operation succeeded. Faults now stop at the heal and a
+/// node that stops on earlier damage is restarted once.
+#[test]
+fn sweep_seed_18008659_serves_after_the_heal() {
+    let (ok, rows) = sim(&["--scenario", "cluster", "--seed", "18008659"]);
+    let r = &rows[0];
+    assert!(ok && r["ok"] == true, "{r:#}");
+    assert!(r["ok_ops_after_heal"].as_u64().unwrap() > 0, "{r:#}");
+    // The seed still takes the restart path; if a change to the schedule
+    // makes this fail, pin a seed that does (see docs/simulation.md).
+    assert!(r["nemesis"]["heal_restarts"].as_u64().unwrap() > 0, "{r:#}");
 }
 
 fn sim(args: &[&str]) -> (bool, Vec<serde_json::Value>) {

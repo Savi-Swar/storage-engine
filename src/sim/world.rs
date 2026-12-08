@@ -491,8 +491,9 @@ impl World {
         st.mix(0x4ea1);
     }
 
-    /// End I/O fault injection, and any outage in progress, for the rest of
-    /// the run (the final heal).
+    /// End fault injection, and any outage in progress, for the rest of the
+    /// run (the final heal): no more injected I/O failures, and no more
+    /// crashes at failpoints.
     pub fn stop_io_faults(&self) {
         let mut st = self.lock();
         st.io_quiet = true;
@@ -811,7 +812,9 @@ impl Hooks for SimHooks {
         let mut st = self.world.lock();
         *st.stats.failpoints.entry(name.to_string()).or_default() += 1;
         st.mix(0xf417 ^ hash_bytes(name.as_bytes()));
-        if !st.fault.chance(self.world.cfg.failpoint_crash_per_million) {
+        // After the final heal a failpoint is only counted: a crash there is
+        // injected like an I/O fault, and injection has stopped.
+        if st.io_quiet || !st.fault.chance(self.world.cfg.failpoint_crash_per_million) {
             return;
         }
         *st.stats

@@ -60,6 +60,9 @@ impl Default for ClusterConfig {
 pub struct Nemesis {
     pub crashes: u64,
     pub restarts: u64,
+    /// Nodes up through the final heal that then stopped on damage from
+    /// before it, and were restarted.
+    pub heal_restarts: u64,
     pub pauses: u64,
     pub partitions: u64,
     pub heals: u64,
@@ -385,6 +388,8 @@ fn drive(world: &Arc<World>, cfg: &ClusterConfig, dir: &Path) -> Driven {
         }
     }
     healed.store(true, Ordering::SeqCst);
+    // Nodes started with injection over: none of them may stop again.
+    let mut started_after_heal: BTreeSet<u64> = booting.keys().copied().collect();
     let heal_end = world.now_ns() + Duration::from_secs(cfg.heal_secs).as_nanos() as u64;
     while world.now_ns() < heal_end {
         rt::sleep(Duration::from_millis(100));
@@ -392,6 +397,24 @@ fn drive(world: &Arc<World>, cfg: &ClusterConfig, dir: &Path) -> Driven {
             return done(nem, &history, &stats);
         }
         check_boots(&mut booting);
+        // A node that was up through the heal can still stop itself on
+        // damage from before it: an engine keeps an injected flush failure
+        // as its background error, and the replica stops at its next write
+        // (PR 56). Restart it once, as a supervisor would. A node started
+        // after the heal has seen no injected fault, so it must not stop.
+        for &n in &ids {
+            if world.is_alive(n) || booting.contains_key(&n) {
+                continue;
+            }
+            if !started_after_heal.insert(n) {
+                world.fail(format!(
+                    "node {n} stopped after the heal, with no fault injected since it started"
+                ));
+                return done(nem, &history, &stats);
+            }
+            booting.insert(n, boot(world, dir, n, cfg));
+            nem.heal_restarts += 1;
+        }
     }
     stop.store(true, Ordering::SeqCst);
     for c in clients {

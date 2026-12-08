@@ -120,7 +120,15 @@ the digests do.
 - a failpoint crash chance of 5% per failpoint reached;
 - 0.5% message loss and 0.5% duplication;
 - then everything is healed and restarted for 5 more seconds, and at least
-  one operation must succeed;
+  one operation must succeed. Injection stops at the heal: no I/O faults,
+  and no failpoint crashes (counted, not taken). A node that was up through
+  the heal can still stop on damage from before it, an engine's sticky
+  background error from an injected flush failure, and is restarted once,
+  as a supervisor would (`heal_restarts`); a node started after the heal
+  that stops fails the run. Sweep seed 18008659 (Dec 7) had both: one node
+  stopped on such an error 23 ms after the heal and another crashed at a
+  snapshot-install failpoint 0.2 s after it, which left one of three nodes
+  and no operation could succeed;
 - the history is checked with `src/linearizability.rs`.
 
 `src/sim/engine.rs` is the second scenario: one engine with 1 KiB
