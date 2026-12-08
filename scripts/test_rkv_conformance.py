@@ -1,6 +1,7 @@
 """Tests for the parts of the conformance kit that need no cluster."""
 
 import os
+import signal
 import socket
 import subprocess
 import sys
@@ -81,6 +82,28 @@ class DriverTest(unittest.TestCase):
         self.assertTrue(d.reader.is_alive())
         self.assertFalse(d.p.stdout.closed)
         d.reader.join(timeout=10)  # the child exits and the pipe ends
+        self.assertFalse(d.reader.is_alive())
+
+    def test_a_second_interrupt_during_close_still_kills_the_driver(self):
+        # The driver ignores the end of its input, so close() is inside its
+        # 5-second wait when the second Ctrl-C lands. The wait raises, and
+        # the driver (its own process group: the terminal's signal never
+        # reaches it) must be killed on the way out.
+        d = kit.Driver("sh -c 'sleep 60; true'", ["127.0.0.1:1"], timeout_ms=100)
+        wait = d.p.wait
+
+        def interrupted(timeout=None):
+            if timeout is not None:
+                raise KeyboardInterrupt
+            return wait()
+
+        d.p.wait = interrupted
+        with self.assertRaises(KeyboardInterrupt):
+            d.close()
+        d.p.wait = wait
+        self.assertEqual(d.p.wait(timeout=5), -signal.SIGKILL)
+        # Its child went with it: the reader saw the pipe's end.
+        d.reader.join(timeout=5)
         self.assertFalse(d.reader.is_alive())
 
     def test_closing_a_driver_that_died_mid_case_does_not_raise(self):

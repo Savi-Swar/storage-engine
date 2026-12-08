@@ -126,10 +126,15 @@ class Driver:
         # fails on it again.
         with contextlib.suppress(OSError):
             self.p.stdin.close()
-        with contextlib.suppress(subprocess.TimeoutExpired):
-            self.p.wait(timeout=5)
-        # Even after a clean exit: a wrapper can exit and leave its child.
-        self.kill()
+        try:
+            with contextlib.suppress(subprocess.TimeoutExpired):
+                self.p.wait(timeout=5)
+        finally:
+            # Even after a clean exit: a wrapper can exit and leave its
+            # child. And when a second Ctrl-C or signal ends the wait
+            # early: the driver has its own process group, so nothing else
+            # would stop it.
+            self.kill()
         self.p.wait()
         self.closed = True
         # Closing the pipe would wait for the reader's read, and that read
