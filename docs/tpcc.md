@@ -303,3 +303,132 @@ run's runner and 2.3% on the change's), so part of the drop from 14.5% is
 the runner. Appending each change to a manifest
 log instead (as LevelDB does) would remove most of the rest. That is not
 done.
+
+## Where each transaction type's time goes
+
+The same run's `after` reports (Actions run 47623697354, the commit that
+is now main's manifest write; 5 nodes, 10 warehouses, `--no-sync`, one
+4-vCPU runner), split by transaction type with
+`scripts/tpcc_phase_table.py`. Each row is the client's mean time per
+committed transaction, retried attempts included. Repetition 1 of 3 at 32
+terminals (288.5 tx/s; the other two, 275.5 and 287.4 tx/s, are in the same
+directory, and the shares below are given for all three):
+
+| type | commits | attempts per commit | conflict retries | p50 ms | p99 ms | total ms | timestamps | reads | lock waits | prewrite | commit | rollback | reads per commit | timestamp calls |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| New-Order | 10201 | 1.35 | 3438 | 89.9 | 879.1 | 146.60 | 12.73 | 114.65 | 1.61 | 6.89 | 8.76 | 1.78 | 31.7 | 2.3 |
+| Payment | 9821 | 1.21 | 2047 | 22.7 | 269.3 | 39.27 | 12.05 | 10.93 | 1.12 | 6.29 | 7.89 | 0.91 | 3.6 | 2.2 |
+| Order-Status | 887 | 1.00 | 0 | 9.6 | 174.6 | 18.93 | 5.44 | 13.48 | 0.00 | 0.00 | 0.00 | 0.00 | 6.2 | 1.0 |
+| Delivery | 909 | 1.00 | 4 | 34.9 | 244.4 | 48.62 | 12.66 | 23.42 | 0.12 | 4.04 | 8.32 | 0.02 | 13.7 | 2.0 |
+| Stock-Level | 934 | 1.00 | 0 | 410.9 | 1197.1 | 411.89 | 5.18 | 405.59 | 0.86 | 0.00 | 0.00 | 0.00 | 368.6 | 1.0 |
+
+With one terminal (77.5 tx/s, one run), where nothing conflicts and nothing
+waits for CPU:
+
+| type | commits | total ms | timestamps | reads | prewrite | commit | reads per commit | timestamp calls |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| New-Order | 2642 | 13.44 | 3.04 | 4.72 | 3.04 | 2.60 | 23.4 | 2.0 |
+| Payment | 2529 | 7.69 | 2.94 | 0.83 | 2.04 | 1.86 | 3.0 | 2.0 |
+| Order-Status | 261 | 3.41 | 1.28 | 2.11 | 0.00 | 0.00 | 8.7 | 1.0 |
+| Delivery | 235 | 10.31 | 3.11 | 2.64 | 2.60 | 1.93 | 14.3 | 2.0 |
+| Stock-Level | 223 | 55.35 | 1.35 | 53.77 | 0.00 | 0.00 | 384.1 | 1.0 |
+
+What the tables say, for this configuration (no fsync, a runner short of
+CPU at 32 terminals):
+
+- **Reads are 73% of all client time** at 32 terminals (72.6%, 72.9% and
+  73.9% in the three repetitions). A transaction sends its reads one
+  after another, each a full request with its own ReadIndex round: 31.7
+  for a New-Order, 368.6 for a Stock-Level. New-Order alone is 64% of
+  client time, and 78% of a New-Order is reads.
+- **Timestamps are 11%** (11.6%, 11.2%, 10.5%). Each one is a Raft log
+  entry on shard 0: about 1.5 ms with one terminal and 5 ms at 32 (4.8 to
+  5.4), against 0.2 ms and 3.7 ms for a read. A read-write transaction takes two (start and commit), so a
+  Payment spends more on its two timestamps (12.05 ms) than on its reads
+  (10.93 ms).
+- **Conflicts cost less than their count suggests.** A New-Order is
+  attempted 1.35 times per commit and a Payment 1.21 times: 3,438 and
+  2,047 retries of the run's 5,489. They are the district and
+  warehouse rows: every New-Order of a district writes its next order id,
+  and every Payment writes its warehouse's and district's year-to-date.
+  But waiting on another transaction's lock is 1.0% to 1.2% of client
+  time, rolling back 1.1% to 1.2% and backing off 0.1%. The larger cost of a conflict is
+  the reads its retry repeats: a New-Order reads 31.7 rows per commit at
+  32 terminals against 23.4 with one. That cost shrinks with the cost of
+  a read.
+- Prewrite and commit together are 13%: one or two log rounds each.
+
+So the order of work for this configuration is reads first, then
+timestamps, then the conflicts themselves. Fsync is off in every run
+above. The laptop's fsync-on result (377 tpmC-equivalent, a New-Order
+median of 3 s) has no such split yet, and its order may differ, since
+there every timestamp, prewrite and commit also waits for a disk sync
+that a read does not.
+
+## Reading in batches
+
+`TxnOp::MultiGet` reads several keys of one shard at one read index and
+answers with one result per key. `ShardedClient::txn_get_many` groups keys
+by shard and sends one request per shard; a locked key, or a batch its
+shard would not answer whole, goes through the single-key path. The TPC-C
+driver names the rows a transaction will read and fetches them ahead
+(`--single-reads` keeps one request per row, for comparison). TPC-C
+semantics and the consistency check are unchanged.
+
+The prediction was written before any run with the change
+(`results/tpcc-profile/ab-48075418558/prediction.md`). The measurement is
+Actions run 48075418558: before is main at 07c1e45, after is 28a427b; 5
+nodes, 10 warehouses, `--no-sync`, one 4-vCPU runner for the five nodes and
+the client, 10 s warmup, 60 s measured, three repetitions at 32 terminals
+and one with 1 terminal. All eight runs passed the consistency check with
+no violations, no unknown outcomes and no transaction given up.
+
+| 32 terminals, three repetitions | before | after | predicted | |
+| --- | --- | --- | --- | --- |
+| transactions/s | 246.3, 260.2, 260.0 | 447.7, 483.2, 489.2 | 1.8x to 3.0x | 1.86x by medians: inside, at the low end |
+| tpmC-equivalent | 6,676, 7,007, 7,044 | 12,033, 12,960, 13,333 | | |
+| New-Order read requests per commit | 31.2 | 2.7 | under 4 | met |
+| New-Order read ms per commit | 122 to 131 | 21 to 22 | under 15 | missed |
+| New-Order attempts per commit | 1.32 to 1.33 | 1.17 | conflict retries per commit under 0.25 | met (0.16; before 0.31 to 0.32) |
+| New-Order total ms per commit | 155 to 166 | 60 to 63 | | |
+| Stock-Level total ms per commit | 686 to 742 | 40 to 43 | under 40 | missed, just |
+| Payment attempts per commit | 1.19 to 1.22 | 1.72 to 1.75 | not predicted | worse |
+| Payment conflict retries | 1,512 to 1,815 | 11,686 to 11,870 | not predicted | worse |
+| Payment total ms per commit | 40 to 43 | 74 to 81 | not predicted | worse |
+| Payment p99 | 164 to 171 ms | 424 to 498 ms | not predicted | worse |
+
+With 1 terminal (one run each): 62.0 to 105.8 transactions/s, 1.71x
+against a predicted 1.4x. New-Order fell from 14.8 to 10.0 ms and
+Stock-Level from 141.6 to 6.3 ms.
+
+What the runs say:
+
+- **Throughput is 1.86x, and reads are no longer most of the time.** Reads
+  were 76% of client time in each before run and are 34% to 36% after.
+  Timestamps are now 20%, prewrite 17% to 18% and commit 19%.
+- **A read request costs more than before, which is why New-Order's read
+  time missed.** A New-Order sends 2.7 read requests where it sent 31.2,
+  but each takes about 8 ms against about 4 ms. On the server the ReadIndex
+  round is 4.2 to 4.6 ms per request against 2.0 ms, and the wait in the
+  queue 1.5 ms against 0.5 ms. The runner is out of CPU in both arms (some
+  task was waiting for a CPU 84% to 87% of the time), and the CPU that reads
+  gave up went to the writes of 1.86x the transactions.
+- **Payment got worse, and this change caused it.** A Payment is attempted
+  1.72 to 1.75 times per commit where it was attempted 1.19 to 1.22 times,
+  it takes 74 to 81 ms where it took 40 to 43 ms, and its p99 is 2.5 to 3
+  times higher. Payment is now half of all client time (50% to 52%; it was
+  14% to 15%). The likely mechanism, from the numbers and not from a
+  measurement per row: every Payment of a warehouse writes that warehouse's
+  year-to-date, and there are 32 terminals on 10 warehouses. Before, a
+  terminal spent most of its time reading inside New-Order and Stock-Level
+  and about a seventh of it in Payment, so two Payments of one warehouse
+  seldom overlapped. After, a terminal spends half its time in Payment. The
+  reports do not record which row a conflict was on, so this is not
+  confirmed.
+- **With one terminal the write phases' mean times rose** (a Payment's
+  timestamps, prewrite and commit: 4.85 ms to 7.23 ms in total) while the median
+  Payment did not (6.0 to 5.8 ms); p99 rose from 10.7 to 51.6 ms. That is
+  one run per arm, and it is not explained.
+
+So the next cost on this configuration is the conflict on the warehouse
+and district rows, then timestamps.
