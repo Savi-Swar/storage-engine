@@ -25,7 +25,11 @@ PHASES = [
     ("backoff", "backoff"),
     ("other", "other"),
 ]
-COUNTS = [("reads", "reads"), ("read requests", "read_rounds"), ("tso calls", "tso_calls")]
+COUNTS = [
+    ("reads", "reads"),
+    ("read requests", "read_rounds"),
+    ("tso calls", "tso_calls"),
+]
 
 
 def header(d: dict, name: str) -> str:
@@ -45,11 +49,23 @@ def header(d: dict, name: str) -> str:
 
 def table(d: dict, name: str) -> str:
     cols = (
-        ["type", "commits", "attempts per commit", "conflict retries", "p50 ms", "p99 ms"]
+        [
+            "type",
+            "commits",
+            "attempts per commit",
+            "conflict retries",
+            "p50 ms",
+            "p99 ms",
+        ]
         + [f"{label} ms" for label, _ in PHASES]
         + [label for label, _ in COUNTS]
     )
-    lines = [header(d, name), "", "| " + " | ".join(cols) + " |", "|" + " --- |" * len(cols)]
+    lines = [
+        header(d, name),
+        "",
+        "| " + " | ".join(cols) + " |",
+        "|" + " --- |" * len(cols),
+    ]
     for kind in KINDS:
         ph, pk = d["phases"].get(kind), d["per_kind"].get(kind)
         if not ph or not pk:
