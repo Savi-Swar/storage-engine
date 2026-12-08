@@ -2,6 +2,7 @@
 
 import os
 import socket
+import subprocess
 import sys
 import threading
 import time
@@ -57,6 +58,30 @@ class DriverTest(unittest.TestCase):
         self.assertLess(time.monotonic() - t, 3)
         self.assertFalse(d.reader.is_alive())
 
+    def test_closing_a_driver_that_died_mid_case_does_not_raise(self):
+        # The driver answers once and exits; the kit sends again. The failed
+        # send stays in the pipe's buffer, so close() meets it again, and
+        # the driver is dead but not yet reaped. On macOS, killing a group
+        # that holds only such a process is refused (EPERM, not ESRCH), so
+        # this test bites there; on Linux it passes either way.
+        once = f"{sys.executable} -I -c \"import sys; sys.stdin.readline(); print('{{}}', flush=True)\" --"
+        d = kit.Driver(once, ["127.0.0.1:1"])
+        self.assertEqual(d.call("get", key="6b"), {})
+        d.reader.join(timeout=5)  # the driver has exited; nobody reaped it
+        self.assertFalse(d.reader.is_alive())
+        with self.assertRaises(OSError):
+            for _ in range(3):  # the first write may still fit the pipe
+                d.send({"op": "get", "key": "6b"})
+                time.sleep(0.1)
+        # Killing it now, and again, is not an error either.
+        d.kill()
+        d.kill()
+        d.close()
+        self.assertIsNotNone(d.p.returncode)
+        # Once closed, both do nothing: the group id is no longer ours.
+        d.kill()
+        d.close()
+
     def test_the_wait_is_the_drivers_timeout_plus_the_grace(self):
         d = kit.Driver(ECHO, ["127.0.0.1:1"], timeout_ms=4_000)
         self.addCleanup(d.close)
@@ -68,6 +93,30 @@ class DriverTest(unittest.TestCase):
         self.addCleanup(d.close)
         with self.assertRaises(RuntimeError):
             d.recv()
+
+
+class SignalTest(unittest.TestCase):
+    def test_sigterm_and_sighup_unwind_through_finally(self):
+        prog = (
+            "import os, signal, sys, time\n"
+            f"sys.path.insert(0, {HERE!r})\n"
+            "import rkv_conformance as kit\n"
+            "kit.exit_on_signals()\n"
+            "try:\n"
+            "    os.kill(os.getpid(), getattr(signal, sys.argv[1]))\n"
+            "    time.sleep(10)\n"
+            "finally:\n"
+            "    print('unwound', flush=True)\n"
+        )
+        for name, code in (("SIGTERM", 143), ("SIGHUP", 129)):
+            p = subprocess.run(
+                [sys.executable, "-I", "-c", prog, name],
+                capture_output=True,
+                text=True,
+                timeout=30,
+                check=False,
+            )
+            self.assertEqual((p.returncode, p.stdout), (code, "unwound\n"), p.stderr)
 
 
 class Upstream:
