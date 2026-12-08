@@ -1,0 +1,8 @@
+# Raft: late heartbeat replies do not re-send the log.
+--lib raft::
+--test raft_sim
+--test cluster
+--lib replicated::
+--test sim
+--test sharded
+--test snapshot_crash
