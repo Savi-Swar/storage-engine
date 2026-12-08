@@ -13,16 +13,23 @@
 # measured in separate jobs land on machines whose disks differ, and that
 # changes how far compaction falls behind; pairing puts both on one machine
 # minutes apart. RocksDB is the same in both, so its line is copied.
+#
+# AMP_OPS=<n> sets the operations of the run phase (the harness's default
+# is 1,000,000, which at 250k ops/s is a 4-second run: the space
+# amplification read at its end then depends on whether one compaction
+# happened to finish).
 set -euo pipefail
 BIN=$1 OUT=$2 RUNS=$3
 shift 3
 WORKLOADS=("$@")
 BASE_BIN=${BASE_BIN:-}
+AMP_OPS=${AMP_OPS:-}
 mkdir -p "$OUT"
 [ -z "$BASE_BIN" ] || mkdir -p "$OUT/base"
 one() { # binary, jsonl, label; reads engine, wl, run, extra
   echo "== run $run workload $wl $3 $engine ${threads:-} ${pick:-} load $(cut -d' ' -f1-3 /proc/loadavg 2>/dev/null || sysctl -n vm.loadavg)"
   "$1" --engine "$engine" --workload "$wl" ${extra[@]+"${extra[@]}"} --seed "$run" \
+    ${AMP_OPS:+--ops "$AMP_OPS"} \
     --dir "$OUT/work" --json "$2"
 }
 CONFIGS=("lsm 1 rr" "lsm 1 min" "lsm 4 rr" "lsm 4 min" "rocksdb")

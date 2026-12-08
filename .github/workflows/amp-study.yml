@@ -18,11 +18,15 @@ on:
       runs:
         description: "runs per configuration"
         default: "3"
+      ops:
+        description: "operations in the run phase (empty: the harness's 1,000,000)"
+        default: ""
 
 env:
   CARGO_TERM_COLOR: always
   WORKLOADS: ${{ inputs.workloads || 'a f' }}
   RUNS: ${{ inputs.runs || '3' }}
+  AMP_OPS: ${{ inputs.ops || '' }}
   # A commit to pair every run with, on the same runner (a profile branch
   # sets it; see scripts/amp_study.sh). Empty: this commit alone.
   AMP_BASE: ""
