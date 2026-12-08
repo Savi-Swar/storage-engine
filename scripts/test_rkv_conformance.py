@@ -58,6 +58,27 @@ class DriverTest(unittest.TestCase):
         self.assertLess(time.monotonic() - t, 3)
         self.assertFalse(d.reader.is_alive())
 
+    def test_a_child_that_left_the_group_does_not_hold_close(self):
+        # The driver's child starts its own session, so the group kill
+        # misses it, and it keeps the pipe open for a few seconds more.
+        # close() must not wait for it: it leaves the pipe to the reader.
+        escapee = (
+            f"{sys.executable} -I -c "
+            '"import os, time\nif os.fork() == 0:\n    os.setsid()\n    time.sleep(6)\n'
+            'else:\n    time.sleep(60)" --'
+        )
+        d = kit.Driver(escapee, ["127.0.0.1:1"], timeout_ms=100)
+        d.wait_s = 0.3
+        with self.assertRaises(kit.Fail):
+            d.call("get", key="6b")
+        t = time.monotonic()
+        d.close()
+        self.assertLess(time.monotonic() - t, 4)
+        self.assertTrue(d.reader.is_alive())
+        self.assertFalse(d.p.stdout.closed)
+        d.reader.join(timeout=10)  # the child exits and the pipe ends
+        self.assertFalse(d.reader.is_alive())
+
     def test_closing_a_driver_that_died_mid_case_does_not_raise(self):
         # The driver answers once and exits; the kit sends again. The failed
         # send stays in the pipe's buffer, so close() meets it again, and
