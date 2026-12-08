@@ -502,9 +502,10 @@ holds first in two of them), then none before holds at 1 terminal.
 Results in `results/tpcc-profile/ab-48091143043/`. Its `ab-commits.txt`
 names 6e9660a, a commit of the profile branch only: this branch at 5bfd40b
 plus changes to two workflow files. The source measured differs from this
-branch's by two later changes, neither of them measured: `known()` pulled
-out as a function in `tpcc.rs`, and a holder's repeated request being
-granted while others wait (`rowhold.rs`). No run reported a
+branch's by three later changes, none of them measured: `known()` pulled
+out as a function in `tpcc.rs`, a holder's repeated request being granted
+while others wait (`rowhold.rs`), and the hold's time arithmetic moved into
+its own function in `server.rs`, which changes no behaviour. No run reported a
 consistency violation, a transaction that gave up, or an unknown outcome.
 
 | 32 terminals, three repetitions | no holds | holds |

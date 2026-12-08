@@ -163,7 +163,10 @@ committed, reads that commit, and finds nothing newer at prewrite.
   has gone is still granted the row in its turn. Others wait their second
   and go ahead without the hold, so for up to the hold's time the row is
   back to conflicts and retries. Nothing bounds the number of rows held
-  but that time.
+  but that time, with one exception: a holder that keeps asking again for
+  rows it alone holds renews them, so it keeps them past the hold's time
+  from the first grant even while others wait (they give up after their
+  own wait and go ahead without the hold).
 - **No limit on the queue.** Nothing bounds the number of waiting
   requests or of rows in one request either; a waiter leaves when it is
   granted or its wait runs out. Every hold request, release and tick
