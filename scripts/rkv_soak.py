@@ -602,14 +602,19 @@ class Nemesis(threading.Thread):
     def run(self):
         try:
             while not self.stop.wait(self.rng.uniform(*self.quiet)):
+                leader = self.cluster.leader()
                 kind, node, secs = plan_fault(
-                    self.rng, self.cluster.nodes, self.cluster.leader(), self.faults
+                    self.rng, self.cluster.nodes, leader, self.faults
                 )
                 ev = {
                     "at_s": round(time.monotonic() - self.t0, 1),
                     "fault": kind,
                     "node": node,
                     "secs": secs,
+                    # Whether the fault hit the leader, and the node's memory
+                    # around it: a leader that falls behind must not grow.
+                    "on_leader": leader == node,
+                    "rss_kb_before": self.cluster.rss_kb().get(node),
                 }
                 try:
                     ev["not_injected_on"] = self.inject(kind, node)
@@ -622,6 +627,7 @@ class Nemesis(threading.Thread):
                     )
                 took = self.cluster.wait_whole(self.bound_s)
                 ev["whole_after_s"] = None if took is None else round(took, 2)
+                ev["rss_kb_after"] = self.cluster.rss_kb().get(node)
                 if took is None:
                     self.stats.fail(
                         "heal",

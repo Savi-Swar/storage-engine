@@ -1,0 +1,39 @@
+{
+ "segments": [
+  0,
+  1
+ ],
+ "segments_planned": 2,
+ "segments_missing": [],
+ "load_hours": 0.13,
+ "counts": {
+  "scan": 190799,
+  "write": 860697,
+  "own read": 476491,
+  "other read": 381211,
+  "fault stall": 8,
+  "fault pause": 9,
+  "fault partition": 3,
+  "fault kill": 6,
+  "read back at the end": 32000,
+  "read back after the restart": 16000
+ },
+ "failed": {
+  "data": 0,
+  "harness": 0,
+  "heal": 0
+ },
+ "failures": [],
+ "faults": 26,
+ "restarts_read_back": 1,
+ "slowest_whole_after_s": 1.36,
+ "longest_write_gap_s": 10.46,
+ "versions_acknowledged": 860697,
+ "dropped_keys": 0,
+ "node_rss_peak_kb": 918316,
+ "cluster_dir_kb": [
+  68328,
+  91512
+ ],
+ "verdict": "pass"
+}

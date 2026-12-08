@@ -1,0 +1,13 @@
+{"at_s": 6.9, "fault": "stall", "node": 3, "secs": 14.3, "not_injected_on": [], "whole_after_s": 0.47}
+{"at_s": 33.4, "fault": "pause", "node": 1, "secs": 6.1, "not_injected_on": [], "whole_after_s": 0.64}
+{"at_s": 50.2, "fault": "partition", "node": 2, "secs": 12.1, "not_injected_on": [], "whole_after_s": 0.58}
+{"at_s": 71.9, "fault": "stall", "node": 2, "secs": 14.3, "not_injected_on": [], "whole_after_s": 0.69}
+{"at_s": 94.0, "fault": "pause", "node": 3, "secs": 2.7, "not_injected_on": [], "whole_after_s": 0.55}
+{"at_s": 107.3, "fault": "pause", "node": 3, "secs": 14.2, "not_injected_on": [], "whole_after_s": 1.0}
+{"at_s": 130.9, "fault": "partition", "node": 2, "secs": 3.2, "not_injected_on": [], "whole_after_s": 0.69}
+{"at_s": 141.8, "fault": "stall", "node": 1, "secs": 8.8, "not_injected_on": [], "whole_after_s": 0.67}
+{"at_s": 157.4, "fault": "pause", "node": 1, "secs": 12.0, "not_injected_on": [], "whole_after_s": 0.76}
+{"at_s": 179.4, "fault": "kill", "node": 3, "secs": 2.1, "not_injected_on": [], "whole_after_s": 0.62}
+{"at_s": 190.7, "fault": "kill", "node": 3, "secs": 8.4, "not_injected_on": [], "whole_after_s": 0.52}
+{"at_s": 210.6, "fault": "partition", "node": 1, "secs": 12.6, "not_injected_on": [], "whole_after_s": 0.65}
+{"at_s": 237.2, "fault": "pause", "node": 2, "secs": 14.2, "not_injected_on": [], "whole_after_s": 0.62}

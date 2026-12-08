@@ -1,0 +1,157 @@
+{
+ "segment": 1,
+ "params": {
+  "seed": 7,
+  "workers": 8,
+  "keys": 2000,
+  "value_size": 256,
+  "minutes": 4.0,
+  "faults": "kill,pause,partition,stall",
+  "drivers": [
+   "target/release/rkv-client-driver"
+  ],
+  "heal_bound_s": 30,
+  "quiet_s": [
+   5.0,
+   15.0
+  ]
+ },
+ "started": 1796746242,
+ "load_s": 240.1,
+ "read_back_after_restart": true,
+ "read_back_after_restart_s": 2.1,
+ "counts": {
+  "read back after the restart": 16000,
+  "own read": 232122,
+  "write": 419412,
+  "other read": 185409,
+  "scan": 92946,
+  "fault kill": 4,
+  "fault pause": 4,
+  "fault stall": 5,
+  "read back at the end": 16000
+ },
+ "failed": {
+  "data": 0,
+  "harness": 0,
+  "heal": 0
+ },
+ "failures": [],
+ "faults": [
+  {
+   "at_s": 14.2,
+   "fault": "kill",
+   "node": 1,
+   "secs": 8.5,
+   "not_injected_on": [],
+   "whole_after_s": 0.67
+  },
+  {
+   "at_s": 33.3,
+   "fault": "pause",
+   "node": 2,
+   "secs": 9.6,
+   "not_injected_on": [],
+   "whole_after_s": 1.27
+  },
+  {
+   "at_s": 50.9,
+   "fault": "stall",
+   "node": 3,
+   "secs": 4.7,
+   "not_injected_on": [],
+   "whole_after_s": 0.7
+  },
+  {
+   "at_s": 63.6,
+   "fault": "pause",
+   "node": 3,
+   "secs": 8.1,
+   "not_injected_on": [],
+   "whole_after_s": 1.24
+  },
+  {
+   "at_s": 87.0,
+   "fault": "pause",
+   "node": 3,
+   "secs": 12.2,
+   "not_injected_on": [],
+   "whole_after_s": 1.26
+  },
+  {
+   "at_s": 106.9,
+   "fault": "kill",
+   "node": 2,
+   "secs": 2.9,
+   "not_injected_on": [],
+   "whole_after_s": 0.62
+  },
+  {
+   "at_s": 119.5,
+   "fault": "stall",
+   "node": 1,
+   "secs": 4.9,
+   "not_injected_on": [],
+   "whole_after_s": 0.71
+  },
+  {
+   "at_s": 137.6,
+   "fault": "stall",
+   "node": 3,
+   "secs": 11.8,
+   "not_injected_on": [],
+   "whole_after_s": 0.68
+  },
+  {
+   "at_s": 164.6,
+   "fault": "kill",
+   "node": 1,
+   "secs": 2.3,
+   "not_injected_on": [],
+   "whole_after_s": 1.36
+  },
+  {
+   "at_s": 175.7,
+   "fault": "stall",
+   "node": 2,
+   "secs": 14.0,
+   "not_injected_on": [],
+   "whole_after_s": 0.57
+  },
+  {
+   "at_s": 196.8,
+   "fault": "kill",
+   "node": 1,
+   "secs": 4.2,
+   "not_injected_on": [],
+   "whole_after_s": 0.98
+  },
+  {
+   "at_s": 213.9,
+   "fault": "pause",
+   "node": 3,
+   "secs": 14.3,
+   "not_injected_on": [],
+   "whole_after_s": 0.69
+  },
+  {
+   "at_s": 235.7,
+   "fault": "stall",
+   "node": 2,
+   "secs": 11.7,
+   "not_injected_on": [],
+   "whole_after_s": 0.66
+  }
+ ],
+ "slowest_whole_after_s": 1.36,
+ "longest_write_gap_s": 10.46,
+ "dropped_keys": 0,
+ "versions_acknowledged": 860697,
+ "node_rss_peak_kb": {
+  "1": 312716,
+  "2": 255364,
+  "3": 385268
+ },
+ "cluster_dir_kb": 91512,
+ "verdict": "pass"
+}
