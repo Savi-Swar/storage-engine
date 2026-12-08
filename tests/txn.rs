@@ -2,6 +2,8 @@
 //! real nodes with two shards: a bank-transfer invariant under concurrent
 //! transfers, and recovery from clients that die mid-commit.
 
+use lsm::replicated::command::{Request, Response};
+use lsm::replicated::transport::{read_frame, write_frame, TAG_REQUEST, TAG_RESPONSE};
 use lsm::replicated::txn::{self, Read, TxnOp, TxnReply};
 use lsm::replicated::{
     Admin, Client, RequestKind, ResponseBody, ShardMap, ShardedClient, TxnError,
@@ -559,33 +561,79 @@ fn a_hold_ends_when_its_owner_gives_it_back_or_its_time_runs_out() {
     c.release_rows(late);
 }
 
+/// Move shard 0's leadership to `to` and wait until it leads.
+fn lead_with(admin: &Admin, to: u64) {
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while admin.leader(0).unwrap().0 != to {
+        let _ = group(&admin.map, 0).call(RequestKind::TransferLeader { to });
+        assert!(Instant::now() < deadline, "leadership did not move to {to}");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
+/// One request to one replica, with no redirect followed.
+fn ask_replica(addr: &str, kind: RequestKind) -> ResponseBody {
+    let mut s = std::net::TcpStream::connect(addr).unwrap();
+    s.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+    let req = Request {
+        id: 1,
+        kind,
+        session: None,
+    };
+    write_frame(&mut s, TAG_REQUEST, &req.encode()).unwrap();
+    let (tag, payload) = read_frame(&mut s).unwrap();
+    assert_eq!(tag, TAG_RESPONSE);
+    Response::decode(&payload).unwrap().body
+}
+
 #[test]
 fn holds_stay_behind_when_leadership_moves() {
     let (_cl, admin) = two_shards();
     let key = b"a/row".to_vec();
+    let one = std::slice::from_ref(&key);
+    let (first, _) = admin.leader(0).unwrap();
+    let second = (1..=3).find(|n| *n != first).unwrap();
+
     let mut a = client(&admin.map);
     a.hold_ttl_ms = 10_000;
-    let held = a.hold_rows(std::slice::from_ref(&key));
+    let held = a.hold_rows(one);
     assert_eq!(held.len(), 1);
     let mut b = client(&admin.map);
     b.hold_wait_ms = 0;
-    assert!(b.hold_rows(std::slice::from_ref(&key)).is_empty());
+    assert!(b.hold_rows(one).is_empty());
 
-    // Move shard 0's leadership to another node.
-    let (old, _) = admin.leader(0).unwrap();
-    let to = (1..=3).find(|n| *n != old).unwrap();
-    let deadline = Instant::now() + Duration::from_secs(20);
-    loop {
-        let _ = group(&admin.map, 0).call(RequestKind::TransferLeader { to });
-        if admin.leader(0).unwrap().0 != old {
-            break;
-        }
-        assert!(Instant::now() < deadline, "leadership did not move");
-        std::thread::sleep(Duration::from_millis(50));
-    }
     // The new leader knows of no hold: B gets the row at once, ten seconds
     // before A's hold would have run out. Holds are advice, so this costs
     // at most a retried transaction.
-    assert_eq!(b.hold_rows(std::slice::from_ref(&key)).len(), 1);
+    lead_with(&admin, second);
+    let b_held = b.hold_rows(one);
+    assert_eq!(b_held.len(), 1);
+
+    // Only the leader keeps holds. The first leader is a follower now and
+    // says so, instead of answering from a table of its own.
+    let hold = RequestKind::Txn(TxnOp::Hold {
+        owner: 99,
+        keys: vec![key.clone()],
+        ttl_ms: 1_000,
+        wait_ms: 0,
+    });
+    let reply = ask_replica(&admin.map.shard_addr(first, 0).unwrap(), hold);
+    if admin.leader(0).unwrap().0 == second {
+        assert!(matches!(reply, ResponseBody::NotLeader(_)), "{reply:?}");
+    }
+
+    // And it forgot A's hold when it stepped down: leading again, it
+    // grants the row although A never gave it back.
+    lead_with(&admin, first);
+    let mut c = client(&admin.map);
+    c.hold_wait_ms = 0;
+    let c_held = c.hold_rows(one);
+    assert_eq!(
+        c_held.len(),
+        1,
+        "the first leader kept a hold across its step-down"
+    );
+    c.release_rows(c_held);
+    b.release_rows(b_held);
     a.release_rows(held);
 }
