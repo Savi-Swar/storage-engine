@@ -248,9 +248,9 @@ whole milliseconds, so its small times are coarse.
 q4 (count and sum of size per symbol over every row) takes 3006 ms against
 DuckDB's 364 ms, 8.26x, and misses the 1.5x target. Every chunk is answered
 from its statistics there too, but the statistics sit in the header of each
-chunk's value and the scan returns whole values, so the query still reads
-all 10.5 GB of chunks. Storing the statistics under their own key is the
-fix; it is not built yet.
+chunk's value and the scan returned whole values, so the query still read
+all 10.5 GB of chunks. The statistics are now also stored under their own
+key (`docs/columnar.md`); q4 has not been re-measured with them yet.
 
 The engine's chunks take 10.49 bytes per row (no compression), DuckDB's
 file 7.57. DuckDB's load time is not reported: that step grew swap by

@@ -37,6 +37,15 @@ The header holds per-chunk statistics: row count, first and last
 timestamp, minimum and maximum price, first and last price, sum of size
 and sum of price × size (i128).
 
+The writer also stores those statistics (the first 85 bytes of the header)
+under a second key, `ts/` plus the same suffix, in the same write batch as
+the chunk. A query that uses statistics scans the `ts/` keys, which are
+85-byte values, and loads a chunk only when the chunk is partly
+outside the query's range or the query needs its rows. Chunks written
+before this (with no `ts/` keys) are refused by such a query, with an
+error that says to reload them, so an old data set cannot silently return
+an empty answer.
+
 ## Queries
 
 `lsm::ts::Query { symbol, t0, t1, use_stats }`:
@@ -85,6 +94,7 @@ order the columnar store keeps.
 The 1B-row run of Dec 4 is in the README, section "Benchmark slot of Dec 4",
 with the records in `results/columnar/`. Four of the five queries are
 faster than DuckDB; q4 (a per-symbol aggregate over every row) misses the
-1.5x target because the scan returns whole chunk values to read their
-headers. Next step: keep chunk statistics under their own key so q4 reads
-only headers.
+1.5x target because the scan returned whole chunk values to read their
+headers. The statistics now have their own key (above), so q4 reads only
+those; it has not been re-measured with them yet, and the Dec 4 numbers
+are from before the change.
