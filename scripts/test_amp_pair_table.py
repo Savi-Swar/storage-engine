@@ -1,0 +1,80 @@
+"""Tests for scripts/amp_pair_table.py, on the committed paired study."""
+
+import os
+import sys
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+import amp_pair_table as t
+
+ROOT = (
+    Path(__file__).resolve().parent.parent
+    / "results"
+    / "compaction"
+    / "2026-12-08-linux"
+)
+
+
+class Table(unittest.TestCase):
+    def test_ranges_apart_only_when_they_do_not_touch(self):
+        a = {"min": 1.0, "max": 2.0}
+        self.assertTrue(t.apart(a, {"min": 2.1, "max": 3.0}))
+        self.assertTrue(t.apart({"min": 2.1, "max": 3.0}, a))
+        self.assertFalse(t.apart(a, {"min": 2.0, "max": 3.0}))
+        self.assertFalse(t.apart(a, {"min": 1.5, "max": 1.6}))
+
+    def test_the_paired_study_has_both_builds_for_every_configuration(self):
+        s = t.summarize(ROOT / "paired-1")
+        self.assertEqual(len(s), 10)  # 2 workloads x (4 of ours + RocksDB)
+        for key, builds in s.items():
+            self.assertEqual(set(builds), {"base", "head"}, key)
+            for build in builds.values():
+                self.assertEqual(build["write_amp"]["n"], 3, key)
+
+    def test_the_flush_change_shows_in_the_heads_flush_bytes_only(self):
+        s = t.summarize(ROOT / "paired-1")
+        for (workload, cfg), builds in s.items():
+            base, head = builds["base"]["flush"], builds["head"]["flush"]
+            if cfg == "rocksdb":
+                self.assertEqual(base, head)
+                continue
+            # The base wrote nearly all the client's bytes at flush; the
+            # head leaves out versions no reader can see.
+            self.assertGreater(base["min"], 0.93, (workload, cfg))
+            self.assertLess(head["max"], 0.86, (workload, cfg))
+            self.assertGreater(head["min"], 0.75, (workload, cfg))
+
+    def test_the_same_binary_run_is_a_noise_floor_not_a_change(self):
+        # Both arms ran the base's binary (the head build was not rebuilt).
+        s = t.summarize(ROOT / "same-binary")
+        for (workload, cfg), builds in s.items():
+            if cfg != "rocksdb":
+                self.assertAlmostEqual(
+                    builds["base"]["flush"]["median"],
+                    builds["head"]["flush"]["median"],
+                    places=2,
+                    msg=(workload, cfg),
+                )
+
+    def test_a_row_is_starred_only_where_the_ranges_are_apart(self):
+        s = t.summarize(ROOT / "paired-1")
+        lines = {
+            (c[1].strip(), c[2].strip()): c
+            for c in (
+                line.split("|")
+                for line in t.table(s).splitlines()
+                if line.startswith("| ")
+            )
+        }
+        row = lines[("A", "1 thread, min")]
+        # write amp: 3.26 to 3.26 against 3.12 to 3.12.
+        self.assertIn("\\*", row[4])
+        row = lines[("A", "4 threads, rr")]
+        self.assertNotIn("\\*", row[4])
+        self.assertNotIn("\\*", row[6])
+
+
+if __name__ == "__main__":
+    unittest.main()
