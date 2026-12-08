@@ -1,0 +1,204 @@
+{
+ "engine": "lsm",
+ "workload": "fillseq",
+ "value_size": 100,
+ "pairs": [
+  {
+   "round": 1,
+   "a": 366684.6800515742,
+   "b": 362571.3480747363,
+   "a_over_b_pct": 1.1344889767709976,
+   "clean": true,
+   "cpu_clean": true,
+   "flags": {
+    "a": [],
+    "b": []
+   }
+  },
+  {
+   "round": 2,
+   "a": 360651.2227285195,
+   "b": 359121.2726669842,
+   "a_over_b_pct": 0.4260260190585008,
+   "clean": true,
+   "cpu_clean": true,
+   "flags": {
+    "a": [],
+    "b": []
+   }
+  },
+  {
+   "round": 3,
+   "a": 367246.22010560957,
+   "b": 358759.802789288,
+   "a_over_b_pct": 2.3654872285973294,
+   "clean": true,
+   "cpu_clean": true,
+   "flags": {
+    "a": [],
+    "b": []
+   }
+  },
+  {
+   "round": 4,
+   "a": 364065.3401718457,
+   "b": 353111.6157933181,
+   "a_over_b_pct": 3.102057221742327,
+   "clean": true,
+   "cpu_clean": true,
+   "flags": {
+    "a": [],
+    "b": []
+   }
+  },
+  {
+   "round": 5,
+   "a": 368949.84939640097,
+   "b": 363165.781950508,
+   "a_over_b_pct": 1.592679633755023,
+   "clean": true,
+   "cpu_clean": true,
+   "flags": {
+    "a": [],
+    "b": []
+   }
+  },
+  {
+   "round": 6,
+   "a": 322595.83133403456,
+   "b": 336741.9895018511,
+   "a_over_b_pct": -4.20088928878255,
+   "clean": false,
+   "cpu_clean": false,
+   "flags": {
+    "a": [
+     "start load 4.42",
+     "on battery"
+    ],
+    "b": [
+     "resident: Claude Helper (Renderer)",
+     "on battery"
+    ]
+   }
+  }
+ ],
+ "clean": {
+  "pairs": 5,
+  "a_median": 366684.6800515742,
+  "b_median": 359121.2726669842,
+  "median_ratio_pct": 2.10608726362016,
+  "a_faster": 5,
+  "a_range": [
+   360651.2227285195,
+   368949.84939640097
+  ],
+  "b_range": [
+   353111.6157933181,
+   363165.781950508
+  ],
+  "ranges_overlap": true,
+  "paired_pct": [
+   1.1344889767709976,
+   0.4260260190585008,
+   2.3654872285973294,
+   3.102057221742327,
+   1.592679633755023
+  ],
+  "paired_mean_pct": 1.7241478159848356,
+  "paired_sd_pct": 1.044036900916603
+ },
+ "cpu_clean": {
+  "pairs": 5,
+  "a_median": 366684.6800515742,
+  "b_median": 359121.2726669842,
+  "median_ratio_pct": 2.10608726362016,
+  "a_faster": 5,
+  "a_range": [
+   360651.2227285195,
+   368949.84939640097
+  ],
+  "b_range": [
+   353111.6157933181,
+   363165.781950508
+  ],
+  "ranges_overlap": true,
+  "paired_pct": [
+   1.1344889767709976,
+   0.4260260190585008,
+   2.3654872285973294,
+   3.102057221742327,
+   1.592679633755023
+  ],
+  "paired_mean_pct": 1.7241478159848356,
+  "paired_sd_pct": 1.044036900916603
+ },
+ "all": {
+  "pairs": 6,
+  "a_median": 365375.01011170994,
+  "b_median": 358940.53772813606,
+  "median_ratio_pct": 1.7926290589243443,
+  "a_faster": 5,
+  "a_range": [
+   322595.83133403456,
+   368949.84939640097
+  ],
+  "b_range": [
+   336741.9895018511,
+   363165.781950508
+  ],
+  "ranges_overlap": true,
+  "paired_pct": [
+   1.1344889767709976,
+   0.4260260190585008,
+   2.3654872285973294,
+   3.102057221742327,
+   1.592679633755023,
+   -4.20088928878255
+  ],
+  "paired_mean_pct": 0.736641631856938,
+  "paired_sd_pct": 2.5928789448266736
+ },
+ "control": {
+  "runs": [
+   {
+    "round": 1,
+    "writes_per_sec": 528764.2389613219,
+    "flags": []
+   },
+   {
+    "round": 2,
+    "writes_per_sec": 520778.6871712859,
+    "flags": []
+   },
+   {
+    "round": 3,
+    "writes_per_sec": 526224.6450110055,
+    "flags": []
+   },
+   {
+    "round": 4,
+    "writes_per_sec": 526088.2173822161,
+    "flags": []
+   },
+   {
+    "round": 5,
+    "writes_per_sec": 314645.1625314582,
+    "flags": [
+     "busy: airportd",
+     "on battery"
+    ]
+   },
+   {
+    "round": 6,
+    "writes_per_sec": 450612.1915057483,
+    "flags": [
+     "start load 5.92",
+     "resident: Claude Helper (Renderer)",
+     "on battery"
+    ]
+   }
+  ],
+  "unflagged_spread_pct": 1.5177143747677542,
+  "cpu_unflagged_spread_pct": 1.5177143747677542
+ }
+}

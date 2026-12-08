@@ -165,6 +165,10 @@ pub fn txn_op(op: &TxnOp) -> String {
         TxnOp::Get { key, ts } => format!("get {} ts={ts}", b(key)),
         TxnOp::Check { key, start_ts } => format!("check {} start={start_ts}", b(key)),
         TxnOp::MultiGet { keys: ks, ts } => format!("multi-get ts={ts} {}", keys(ks)),
+        TxnOp::Hold {
+            owner, keys: ks, ..
+        } => format!("hold owner={owner} {}", keys(ks)),
+        TxnOp::Release { owner, keys: ks } => format!("release owner={owner} {}", keys(ks)),
     }
 }
 

@@ -20,6 +20,7 @@
 
 use clap::Parser;
 use hdrhistogram::Histogram;
+use lsm::replicated::txn::Outcome;
 use lsm::replicated::{
     Admin, Client, ClientError, ReadStats, RequestKind, ResponseBody, ShardMap, ShardedClient,
     Transaction, TxnError, TxnStats,
@@ -72,6 +73,11 @@ struct Args {
     /// comparing the two in one build).
     #[arg(long)]
     single_reads: bool,
+    /// Do not queue for the warehouse and district rows before a Payment
+    /// or a New-Order (for comparing with and without row holds in one
+    /// build): every transaction starts at once and conflicts are retried.
+    #[arg(long)]
+    no_row_holds: bool,
     #[arg(long)]
     dir: Option<PathBuf>,
     #[arg(long, default_value = "results/tpcc")]
@@ -114,6 +120,39 @@ fn k_line(w: u32, d: u32, o: i64, n: i64) -> Vec<u8> {
 fn k_hist(w: u32, term: usize, seq: u64) -> Vec<u8> {
     format!("w{w:04}/h/{term:04}/{seq:010}").into_bytes()
 }
+/// The table a key belongs to, for the report's conflict counts.
+fn table_of(key: &[u8]) -> &'static str {
+    if key.starts_with(b"item/") {
+        return "item";
+    }
+    match key.get(6) {
+        Some(b'w') => "warehouse",
+        Some(b'd') => "district",
+        Some(b'q') => "delivery cursor",
+        Some(b'c') => "customer",
+        Some(b'x') => "customer by name",
+        Some(b's') => "stock",
+        Some(b'o') => "order",
+        Some(b'n') => "new-order",
+        Some(b'l') => "order line",
+        Some(b'h') => "history",
+        _ => "other",
+    }
+}
+
+/// What made an attempt fail with a conflict: the table of the key a
+/// prewrite was refused at, and whether a newer commit or another
+/// transaction's lock refused it. "other": the conflict was not a refused
+/// prewrite (a read that waited out its deadline on a lock, or a commit
+/// whose primary lock had been rolled back).
+fn conflict_cause(o: Option<Outcome>) -> String {
+    match o {
+        Some(Outcome::Conflict { key, .. }) => format!("{}: newer commit", table_of(&key)),
+        Some(Outcome::Locked { key, .. }) => format!("{}: locked", table_of(&key)),
+        _ => "other".to_string(),
+    }
+}
+
 fn k_item(i: u32) -> Vec<u8> {
     format!("item/{i:06}").into_bytes()
 }
@@ -383,12 +422,9 @@ impl Ctx<'_> {
     }
 
     fn get(&mut self, k: &[u8]) -> Result<Option<Vec<i64>>, Fail> {
-        // The transaction's own write wins over what was read ahead (a
-        // New-Order can name one item twice and update its stock twice).
-        let v = match (self.t.written(k), self.seen.get(k)) {
-            (Some(own), _) => own.clone(),
-            (None, Some(seen)) => seen.clone(),
-            (None, None) => self.c.txn_get(&self.t, k)?,
+        let v = match known(self.t.written(k), self.seen.get(k)) {
+            Some(v) => v.clone(),
+            None => self.c.txn_get(&self.t, k)?,
         };
         Ok(v.map(|v| dec(&v)))
     }
@@ -401,6 +437,17 @@ impl Ctx<'_> {
     fn put(&mut self, k: &[u8], v: &[i64]) {
         self.t.put(k, &enc(v));
     }
+}
+
+/// What a transaction already knows about a row without asking the store:
+/// its own write (a delete included) wins over what was read ahead. A
+/// New-Order can name one item twice, and its second stock update must
+/// start from the first, not from the snapshot.
+fn known<'a>(
+    own: Option<&'a Option<Vec<u8>>>,
+    ahead: Option<&'a Option<Vec<u8>>>,
+) -> Option<&'a Option<Vec<u8>>> {
+    own.or(ahead)
 }
 
 struct Workload {
@@ -551,7 +598,39 @@ impl Workload {
 }
 
 /// Run one attempt. `Ok(true)` if it wrote (a commit was attempted).
+/// The contended rows a transaction of this input overwrites: every
+/// Payment of a warehouse adds to its year-to-date and to its district's,
+/// and every New-Order of a district takes its next order number. A
+/// transaction queues for these before it starts (`hold_rows`), so two of
+/// them do not start together and throw one away.
+fn hot_rows(input: &Input) -> Vec<Vec<u8>> {
+    match input {
+        Input::Payment { w, d, .. } => vec![k_ware(*w), k_dist(*w, *d)],
+        Input::NewOrder { w, d, .. } => vec![k_dist(*w, *d)],
+        _ => Vec::new(),
+    }
+}
+
+/// One attempt at a transaction, holding its hot rows around it if `hold`.
 fn attempt(
+    cl: &mut ShardedClient,
+    input: &Input,
+    term: usize,
+    seq: u64,
+    batch: bool,
+    hold: bool,
+) -> Result<Option<(Vec<u8>, u64)>, Fail> {
+    let rows = if hold { hot_rows(input) } else { Vec::new() };
+    if rows.is_empty() {
+        return run_txn(cl, input, term, seq, batch);
+    }
+    let held = cl.hold_rows(&rows);
+    let result = run_txn(cl, input, term, seq, batch);
+    cl.release_rows(held);
+    result
+}
+
+fn run_txn(
     cl: &mut ShardedClient,
     input: &Input,
     term: usize,
@@ -800,6 +879,8 @@ struct TermStats {
     committed: BTreeMap<Kind, u64>,
     committed_in_window: BTreeMap<Kind, u64>,
     conflicts: BTreeMap<Kind, u64>,
+    /// Conflicts by what refused the attempt ([`conflict_cause`]).
+    conflict_causes: BTreeMap<(Kind, String), u64>,
     user_aborts: u64,
     unknown: u64,
     gave_up: u64,
@@ -838,7 +919,7 @@ impl Phases {
         let n = self.commits.max(1) as f64;
         let ms = |d: Duration| (d.as_secs_f64() * 1000.0 / n * 1000.0).round() / 1000.0;
         let t = &self.txn;
-        let covered = t.tso + t.read + t.prewrite + t.commit + t.rollback;
+        let covered = t.tso + t.read + t.prewrite + t.commit + t.rollback + t.hold;
         let other = self.wall.saturating_sub(covered);
         serde_json::json!({
             "commits": self.commits,
@@ -851,6 +932,7 @@ impl Phases {
                 "prewrite": ms(t.prewrite),
                 "commit": ms(t.commit),
                 "rollback": ms(t.rollback),
+                "hold": ms(t.hold),
                 "backoff": ms(self.backoff),
                 "other": ms(other),
             },
@@ -860,6 +942,8 @@ impl Phases {
                 "read_rounds": t.read_rounds as f64 / n,
                 "lock_waits": t.lock_waits as f64 / n,
                 "prewrite_groups": t.prewrite_groups as f64 / n,
+                "holds": t.holds as f64 / n,
+                "holds_missed": t.holds_missed as f64 / n,
             },
         })
     }
@@ -879,6 +963,7 @@ fn terminal(
     window: Arc<Mutex<Option<(Instant, Instant)>>>,
     nice: u32,
     batch: bool,
+    hold: bool,
 ) -> TermStats {
     if nice > 0 {
         renice_self(nice);
@@ -898,7 +983,8 @@ fn terminal(
             seq += 1;
             tries += 1;
             let (before, a0) = (cl.stats, Instant::now());
-            let result = attempt(&mut cl, &input, term, seq, batch);
+            cl.last_conflict = None;
+            let result = attempt(&mut cl, &input, term, seq, batch, hold);
             let ph = st.phases.entry(kind).or_default();
             ph.attempts += 1;
             ph.wall += a0.elapsed();
@@ -929,6 +1015,8 @@ fn terminal(
                 }
                 Err(Fail::Conflict) => {
                     *st.conflicts.entry(kind).or_default() += 1;
+                    let cause = conflict_cause(cl.last_conflict.take());
+                    *st.conflict_causes.entry((kind, cause)).or_default() += 1;
                     if tries > 200 {
                         st.gave_up += 1;
                         break;
@@ -1124,7 +1212,8 @@ fn main() {
         .map(|term| {
             let (map, wl, stop, window) = (map.clone(), wl.clone(), stop.clone(), window.clone());
             let (seed, nice, batch) = (args.seed, args.terminal_nice, !args.single_reads);
-            thread::spawn(move || terminal(term, map, wl, seed, stop, window, nice, batch))
+            let hold = !args.no_row_holds;
+            thread::spawn(move || terminal(term, map, wl, seed, stop, window, nice, batch, hold))
         })
         .collect();
     thread::sleep(Duration::from_secs(args.warmup));
@@ -1159,6 +1248,9 @@ fn main() {
         for (k, v) in s.conflicts {
             *all.conflicts.entry(k).or_default() += v;
         }
+        for (k, v) in s.conflict_causes {
+            *all.conflict_causes.entry(k).or_default() += v;
+        }
         for (k, v) in s.new_orders {
             *all.new_orders.entry(k).or_default() += v;
         }
@@ -1187,6 +1279,12 @@ fn main() {
                     "committed_in_window": all.committed_in_window.get(k).unwrap_or(&0),
                     "committed": all.committed.get(k).unwrap_or(&0),
                     "conflict_retries": all.conflicts.get(k).unwrap_or(&0),
+                    "conflict_causes": all
+                        .conflict_causes
+                        .iter()
+                        .filter(|((kind, _), _)| kind == k)
+                        .map(|((_, cause), n)| (cause.clone(), serde_json::json!(n)))
+                        .collect::<serde_json::Map<_, _>>(),
                     "p50_ms": h.map(|h| pct(h, 0.5)),
                     "p90_ms": h.map(|h| pct(h, 0.9)),
                     "p99_ms": h.map(|h| pct(h, 0.99)),
@@ -1208,6 +1306,7 @@ fn main() {
         "terminals": args.terminals,
         "terminal_nice": args.terminal_nice,
         "batched_reads": !args.single_reads,
+        "row_holds": !args.no_row_holds,
         "customers_per_district": args.customers,
         "items": args.items,
         "fsync": !args.no_sync,
@@ -1250,5 +1349,85 @@ fn main() {
     if !ok {
         eprintln!("CONSISTENCY VIOLATIONS");
         std::process::exit(2);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use lsm::replicated::txn::Lock;
+
+    #[test]
+    fn a_transactions_own_write_wins_over_a_row_read_ahead() {
+        let snapshot = Some(b"10".to_vec());
+        let written = Some(b"9".to_vec());
+        let deleted: Option<Vec<u8>> = None;
+        // Read ahead, then written: the write is what a later read sees.
+        assert_eq!(known(Some(&written), Some(&snapshot)), Some(&written));
+        // A delete is a write too: the row reads as absent, not as the
+        // snapshot's value.
+        assert_eq!(known(Some(&deleted), Some(&snapshot)), Some(&deleted));
+        // Not written: the row read ahead, present or absent.
+        assert_eq!(known(None, Some(&snapshot)), Some(&snapshot));
+        assert_eq!(known(None, Some(&deleted)), Some(&deleted));
+        // Written but never read ahead, and neither: ask the store.
+        assert_eq!(known(Some(&written), None), Some(&written));
+        assert_eq!(known(None, None), None);
+    }
+
+    #[test]
+    fn a_conflict_is_counted_under_its_table_and_cause() {
+        let keys: [(Vec<u8>, &str); 11] = [
+            (k_ware(3), "warehouse"),
+            (k_dist(3, 7), "district"),
+            (k_deliv(3, 7), "delivery cursor"),
+            (k_cust(3, 7, 42), "customer"),
+            (k_last(3, 7, 42), "customer by name"),
+            (k_stock(3, 99), "stock"),
+            (k_order(3, 7, 5), "order"),
+            (k_new(3, 7, 5), "new-order"),
+            (k_line(3, 7, 5, 1), "order line"),
+            (k_hist(3, 2, 9), "history"),
+            (k_item(99), "item"),
+        ];
+        for (key, table) in keys {
+            assert_eq!(table_of(&key), table);
+            let newer = Outcome::Conflict {
+                key: key.clone(),
+                commit_ts: 9,
+            };
+            assert_eq!(
+                conflict_cause(Some(newer)),
+                format!("{table}: newer commit")
+            );
+            let lock = Lock {
+                start_ts: 1,
+                ttl: 1,
+                primary: key.clone(),
+            };
+            let locked = Outcome::Locked { key, lock };
+            assert_eq!(conflict_cause(Some(locked)), format!("{table}: locked"));
+        }
+        assert_eq!(table_of(b"zz"), "other");
+        let payment = Input::Payment {
+            w: 3,
+            d: 7,
+            cw: 4,
+            cd: 1,
+            c: 42,
+            amount: 5,
+        };
+        assert_eq!(hot_rows(&payment), vec![k_ware(3), k_dist(3, 7)]);
+        let new_order = Input::NewOrder {
+            w: 3,
+            d: 7,
+            c: 42,
+            lines: vec![(1, 4, 1)],
+        };
+        assert_eq!(hot_rows(&new_order), vec![k_dist(3, 7)]);
+        let status = Input::OrderStatus { w: 3, d: 7, c: 42 };
+        assert!(hot_rows(&status).is_empty());
+        assert_eq!(conflict_cause(None), "other");
+        assert_eq!(conflict_cause(Some(Outcome::Aborted)), "other");
     }
 }

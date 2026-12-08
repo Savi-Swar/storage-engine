@@ -1,0 +1,199 @@
+repo Savi-Swar/storage-engine commit 0d9b88f24b7df0c86996b5eba74d3f8f31034b9f
+runner x86_64 nproc 4 mem 15G
+cmd: set -eu
+git fetch -q origin 5df677f08c1f008c343541bc5bdffa2cb224a12e 4c2d31816b77f26490563aefc7021861df1887eb
+git worktree add -q ../base 5df677f08c1f008c343541bc5bdffa2cb224a12e
+git worktree add -q ../v3 4c2d31816b77f26490563aefc7021861df1887eb
+cargo build --release --bin ycsb 2>&1 | tail -n 3
+(cd ../base && CARGO_TARGET_DIR=../target-base cargo build --release --bin ycsb 2>&1 | tail -n 1)
+(cd ../v3 && CARGO_TARGET_DIR=../target-v3 cargo build --release --bin ycsb 2>&1 | tail -n 1)
+K=target/release/ycsb; B=../target-base/release/ycsb; A=../target-v3/release/ycsb
+test -x $K; test -x $B; test -x $A
+if cmp -s $A $B || cmp -s $A $K; then echo "same binary"; exit 1; fi
+nproc; mkdir -p out
+one() { # arm
+  x=$1; bin=$K
+  unset SE_GC_YIELD_US SE_GC_YIELDERS
+  case $x in
+    a) bin=$A ;;
+    b) bin=$B ;;
+    d) export SE_GC_YIELD_US=0 ;;
+    e) export SE_GC_YIELDERS=1 ;;
+    f) export SE_GC_YIELD_US=20 ;;
+  esac
+  for wl in a f; do
+    rm -rf d; $bin --engine lsm --workload $wl --records 1000000 --ops 1000000 --value-size 1000 --threads 8 --seed 1 --dir d --json out/$x-$wl.jsonl > /dev/null 2>&1
+  done
+  rm -rf d; $bin --engine lsm --workload a --records 1000000 --ops 1000000 --value-size 1000 --threads 4 --seed 1 --dir d --json out/$x-a4.jsonl > /dev/null 2>&1
+  rm -rf d; $bin --engine lsm --workload fillseq --records 4000000 --value-size 100 --threads 8 --seed 1 --dir d --json out/$x-fill.jsonl > /dev/null 2>&1
+}
+for r in 1 2 3 4 5 6; do
+  case $r in
+    1) order="b a d e f" ;;
+    2) order="f e d a b" ;;
+    3) order="d b f a e" ;;
+    4) order="e a f b d" ;;
+    5) order="a f b e d" ;;
+    6) order="d e b f a" ;;
+  esac
+  for x in $order; do one $x; done
+  echo "round $r ($order) done, load $(cut -d' ' -f1-3 /proc/loadavg)"
+done
+echo "arms: a = v3 4c2d318, b = main 5df677f, d = knobs yield 0, e = knobs one yielder, f = knobs yield 20us"
+for wl in a f a4; do for x in b a d e f; do echo "== $x-$wl: ops/s, read p99 us, read p999 us"; jq -r '[.run.ops_per_sec, .run.per_op.read.p99_us, .run.per_op.read.p999_us] | @tsv' out/$x-$wl.jsonl; done; done
+for x in b a d e f; do echo "== $x-fill: writes/s"; jq -r '.load.writes_per_sec' out/$x-fill.jsonl; done
+---
+   Compiling lz4_flex v0.11.7
+   Compiling storage-engine v0.1.0 (/home/runner/work/offload/offload)
+    Finished `release` profile [optimized + debuginfo] target(s) in 33.27s
+    Finished `release` profile [optimized + debuginfo] target(s) in 20.26s
+    Finished `release` profile [optimized + debuginfo] target(s) in 20.37s
+4
+round 1 (b a d e f) done, load 4.76 3.25 1.55
+round 2 (f e d a b) done, load 3.91 3.83 2.29
+round 3 (d b f a e) done, load 3.37 3.66 2.65
+round 4 (e a f b d) done, load 2.91 3.35 2.81
+round 5 (a f b e d) done, load 4.02 3.61 3.07
+round 6 (d e b f a) done, load 4.64 3.89 3.33
+arms: a = v3 4c2d318, b = main 5df677f, d = knobs yield 0, e = knobs one yielder, f = knobs yield 20us
+== b-a: ops/s, read p99 us, read p999 us
+195887.32930183708	32.031	97.407
+244009.96588430784	30.959	90.367
+230629.1325302734	33.023	97.791
+233311.76605589557	34.143	109.759
+237432.08818128417	33.439	96.575
+296434.6024932526	32.495	91.839
+== a-a: ops/s, read p99 us, read p999 us
+242803.7990324581	32.719	153.855
+245120.71540516274	30.351	131.455
+237490.78142127118	29.887	113.535
+254077.5551964922	31.215	123.775
+234036.2240453131	30.719	133.631
+272538.63414537563	29.663	136.063
+== d-a: ops/s, read p99 us, read p999 us
+293653.5125676913	39.071	167.423
+259589.90371722987	34.367	147.583
+303018.34069262614	35.071	124.927
+296354.0282562156	36.447	115.455
+233031.04167543366	40.223	139.775
+238375.53452152884	40.415	135.167
+== e-a: ops/s, read p99 us, read p999 us
+246331.93016285918	40.607	169.215
+244610.81015426878	39.871	167.807
+250359.7592128363	40.575	147.839
+258609.991806982	38.175	126.015
+304321.97376327723	36.447	122.687
+234706.9120448852	43.391	152.703
+== f-a: ops/s, read p99 us, read p999 us
+249658.16280067188	37.567	161.023
+248998.5775829266	35.263	150.143
+256531.1402639387	34.687	130.687
+257922.91924192008	35.647	138.751
+263656.68280841253	33.119	124.159
+247773.05971896407	37.791	155.647
+== b-f: ops/s, read p99 us, read p999 us
+219720.36795198967	34.687	122.687
+225959.04437231936	34.687	112.703
+214034.4276551473	34.495	105.919
+234537.5321277427	35.839	100.799
+232428.66309408643	34.271	100.223
+218268.4284594007	40.639	123.135
+== a-f: ops/s, read p99 us, read p999 us
+315930.5764938677	27.135	138.239
+243887.19399280183	34.207	175.615
+230657.17063150858	32.959	158.591
+239758.67401394364	36.895	177.407
+233836.4526725223	35.903	169.599
+237830.39249183686	36.191	183.295
+== d-f: ops/s, read p99 us, read p999 us
+227463.60682204238	45.727	256.511
+237238.13349084635	41.567	216.575
+271318.98649613064	38.687	212.223
+237888.3296229415	48.607	248.191
+252463.22996005224	44.959	212.735
+297528.2991854937	42.239	217.855
+== e-f: ops/s, read p99 us, read p999 us
+225598.7394549512	47.103	233.343
+234695.09569041248	48.575	210.687
+232972.56435219193	51.039	212.095
+267578.58268219075	46.015	193.791
+233762.86352506152	51.967	227.455
+240015.2145452488	53.663	233.599
+== f-f: ops/s, read p99 us, read p999 us
+291162.080391393	34.687	191.999
+229380.90476640276	37.823	211.199
+249396.2624008669	36.735	184.831
+240000.76542964115	39.647	201.599
+244594.24036561346	36.991	176.639
+241928.85587877387	39.999	179.327
+== b-a4: ops/s, read p99 us, read p999 us
+225734.99870887707	26.063	80.191
+292996.0053525272	25.951	79.103
+259290.51690393238	24.991	70.719
+289129.1921725947	26.175	84.095
+254564.4287967469	24.559	61.279
+295951.68620685453	26.735	82.175
+== a-a4: ops/s, read p99 us, read p999 us
+244656.44488647362	23.567	89.727
+259792.303021364	23.535	97.663
+276601.3901446496	21.215	58.303
+258846.55724198694	24.575	71.935
+252510.69738780393	23.151	82.367
+256740.9300384529	25.247	89.599
+== d-a4: ops/s, read p99 us, read p999 us
+242123.6570270574	33.311	177.535
+245758.49547545597	29.919	172.287
+257686.5587745586	28.495	124.351
+250999.35588068396	29.807	142.847
+264806.35380114964	29.951	136.319
+250928.51076839629	32.511	140.671
+== e-a4: ops/s, read p99 us, read p999 us
+243019.53512411588	28.927	137.727
+337747.26680050825	24.687	103.359
+279161.09700730315	23.839	109.119
+258523.2632245018	25.839	115.519
+262198.47113219916	27.887	119.487
+284504.7479190775	27.743	120.191
+== f-a4: ops/s, read p99 us, read p999 us
+248189.3899620029	22.415	94.463
+333794.329003851	24.479	89.535
+268164.365793793	22.751	73.791
+244691.9594149952	25.999	106.943
+347195.2095910388	23.311	74.751
+291153.85173436964	24.063	97.983
+== b-fill: writes/s
+529474.2644631842
+511450.28825479536
+530634.2875708014
+487312.95208531956
+525919.2400003332
+454737.899572879
+== a-fill: writes/s
+554205.28564108
+598002.0828451415
+596816.4289499507
+527475.4084156867
+586669.3732227976
+538620.2693888136
+== d-fill: writes/s
+512890.04736264294
+575361.6627938246
+550471.3580548523
+517408.03467645054
+499452.12698820455
+498409.2760201367
+== e-fill: writes/s
+527787.0894594237
+566986.4925869509
+567123.8728447941
+491043.8575877875
+523744.5634657995
+480017.6785710841
+== f-fill: writes/s
+613943.3652940978
+557177.0768933849
+575060.4897539206
+547967.7027063391
+560027.4795963771
+544818.2125419171
+--- rc=0 seconds=1928
