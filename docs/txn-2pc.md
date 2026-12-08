@@ -144,6 +144,14 @@ committed, reads that commit, and finds nothing newer at prewrite.
   decides. A transaction that never asks, or whose hold was lost, is
   checked like any other, so the worst a missing hold does is bring the
   retry back. That is why none of this needs the log.
+- **A leader change drops every hold, and the owner is not told.** The new
+  leader starts with none; requests still waiting are answered "not
+  leader" and the client asks the new leader. An owner that already had
+  its rows keeps running as if it held them, so another transaction can
+  overwrite the row in that time; prewrite still decides, and the cost is
+  the conflict and retry the hold was there to save. An owner that wants
+  its turn back must ask the new leader again with `hold_rows` (a
+  transaction sent back to `begin` should ask again before it starts).
 - **Never an error.** A request waits up to a second for a row someone
   else holds. If it does not get it, or the leader cannot be asked, the
   transaction goes ahead without the hold. "Cannot be asked" is not
@@ -200,6 +208,9 @@ work of the transactions that would have lost.
   and its late release does not take it from the next owner; a
   transaction that never asked commits while the row is held; and after
   leadership moves, the new leader grants a row the old one still held.
+  The checks of what a hold keeps out run again when shard 0's leader or
+  term changed during them (`under_one_leader`), since that drops the
+  holds they check; under one leader a failed check fails the test.
 - Jepsen (`jepsen --txn`): transfers and read-only audits on real
   processes under kill, pause, partition and stall, with a
   snapshot-isolation checker over the whole history (`src/si_check.rs`):
