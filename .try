@@ -1,0 +1,5 @@
+# Shakedown of the soak harness: two short segments on one state directory.
+!cargo build --release --bin rkv --bin rkv-client-driver && RKV=target/release/rkv scripts/rkv-cluster-smoke.sh
+!python3 -I scripts/rkv_soak.py --state /tmp/soak-state --out try-logs/soak-0 --minutes 4 --seed 7 --segment 0 --keys 2000 --quiet-lo 5 --quiet-hi 15
+!python3 -I scripts/rkv_soak.py --state /tmp/soak-state --out try-logs/soak-1 --minutes 4 --seed 7 --segment 1 --keys 2000 --quiet-lo 5 --quiet-hi 15
+!cp /tmp/soak-state/cluster/n*.log try-logs/; python3 -I scripts/rkv_soak.py --summarize try-logs --planned 2
