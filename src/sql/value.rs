@@ -86,7 +86,7 @@ impl Value {
     pub fn coerce(self, ty: Type) -> Result<Value> {
         Ok(match (self, ty) {
             (Value::Null, _) => Value::Null,
-            (Value::Float(f), Type::Float) if f == 0.0 => Value::Float(0.0),
+            (Value::Float(f), Type::Float) => Value::Float(if f == 0.0 { 0.0 } else { f }),
             (Value::Int(i), Type::Float) => Value::Float(i as f64),
             (Value::Int(i), Type::Timestamp) => Value::Timestamp(i),
             (Value::Timestamp(i), Type::Int) => Value::Int(i),
