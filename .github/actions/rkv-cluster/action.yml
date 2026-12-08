@@ -1,0 +1,45 @@
+name: rkv cluster
+description: >
+  Build rkv from Savi-Swar/storage-engine and start a local cluster for the
+  calling job (scripts/rkv-cluster.sh). Exports RKV_ADDRS (comma-separated
+  client addresses), RKV (the binary), RKV_DRIVER (the reference client
+  driver), RKV_CLUSTER (the cluster script) and RKV_CLUSTER_DIR, so later
+  steps can run tests against it and kill or restart nodes:
+  "$RKV_CLUSTER" kill 2, "$RKV_CLUSTER" restart 2. Protocol: docs/protocol.md.
+inputs:
+  ref:
+    description: storage-engine ref to build
+    default: main
+  nodes:
+    description: number of nodes
+    default: "3"
+  port:
+    description: first port (node i listens on port + (i-1)*100)
+    default: "24100"
+runs:
+  using: composite
+  steps:
+    - uses: actions/checkout@v4
+      with:
+        repository: Savi-Swar/storage-engine
+        ref: ${{ inputs.ref }}
+        path: .rkv/storage-engine
+    - uses: dtolnay/rust-toolchain@stable
+    - uses: Swatinem/rust-cache@v2
+      with:
+        workspaces: .rkv/storage-engine
+    - shell: bash
+      working-directory: .rkv/storage-engine
+      run: cargo build --release --bin rkv --bin rkv-client-driver
+    - shell: bash
+      run: |
+        se=$PWD/.rkv/storage-engine
+        echo "RKV=$se/target/release/rkv" >> "$GITHUB_ENV"
+        echo "RKV_DRIVER=$se/target/release/rkv-client-driver" >> "$GITHUB_ENV"
+        echo "RKV_CLUSTER=$se/scripts/rkv-cluster.sh" >> "$GITHUB_ENV"
+        echo "RKV_CLUSTER_DIR=${{ runner.temp }}/rkv-cluster" >> "$GITHUB_ENV"
+        echo "RKV_CLUSTER_PORT=${{ inputs.port }}" >> "$GITHUB_ENV"
+        export RKV=$se/target/release/rkv RKV_CLUSTER_DIR=${{ runner.temp }}/rkv-cluster RKV_CLUSTER_PORT=${{ inputs.port }}
+        addrs=$("$se/scripts/rkv-cluster.sh" up "${{ inputs.nodes }}")
+        echo "RKV_ADDRS=$addrs" >> "$GITHUB_ENV"
+        echo "rkv cluster up: $addrs"
