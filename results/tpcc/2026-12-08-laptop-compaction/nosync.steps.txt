@@ -1,0 +1,7 @@
+== start 17:21:30Z load { 8.70 6.52 5.86 } Now drawing from 'Battery Power'
+== before t1 rc 0 17:22:29Z load { 7.29 6.54 5.91 } tables 23 highest 000605
+== after t1 rc 0 17:23:16Z load { 7.32 6.67 6.00 } tables 38 highest 000027
+== before t32 rc 0 17:24:47Z load { 7.72 7.13 6.25 } tables 23 highest 000845
+== after t32 rc 0 17:26:10Z load { 15.95 10.20 7.51 } tables 49 highest 000039
+== after t32 rc 0 17:27:33Z load { 16.37 12.17 8.54 } tables 37 highest 000039
+== before t32 rc 0 17:29:02Z load { 9.46 10.63 8.29 } tables 23 highest 000815

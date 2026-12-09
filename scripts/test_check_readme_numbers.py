@@ -66,5 +66,30 @@ class CheckReadmeNumbers(unittest.TestCase):
         self.assertEqual(errors(text), [])
 
 
+class AmpHelpers(unittest.TestCase):
+    P3 = "results/compaction/2026-12-08-linux/paired-3"
+
+    def test_ratios_are_ours_over_rocksdb_per_workload_smallest_first(self):
+        r = c.amp_ratios(self.P3, "write_amp")
+        self.assertEqual(len(r), 8)
+        self.assertEqual(r, sorted(r))
+        # A, 1 thread, round-robin: 2.72 against RocksDB's 2.84 on A.
+        self.assertAlmostEqual(r[0], 0.957, places=3)
+        # The base build's are the larger ones.
+        self.assertGreater(c.amp_ratios(self.P3, "write_amp", "base")[0], r[-1])
+
+    def test_figures_are_split_by_engine(self):
+        ours = c.amp_figures(self.P3, "flush")
+        rocks = c.amp_figures(self.P3, "flush", "head", "rocksdb")
+        self.assertEqual((len(ours), len(rocks)), (8, 2))
+        self.assertTrue(all(0.51 < x["median"] < 0.53 for x in ours))
+        self.assertTrue(all(0.50 < x["median"] < 0.52 for x in rocks))
+
+    def test_apart_counts_configurations_whose_ranges_do_not_overlap(self):
+        self.assertEqual(c.amp_apart(self.P3, "write_amp"), 8)
+        self.assertEqual(c.amp_apart(self.P3, "space_amp"), 5)
+        self.assertEqual(c.amp_apart(self.P3, "compaction"), 0)
+
+
 if __name__ == "__main__":
     unittest.main()

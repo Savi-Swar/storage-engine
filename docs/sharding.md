@@ -183,6 +183,19 @@ first; a bottom-level file is rewritten in place), so the shared blocks are
 released without waiting for organic compaction: in the test, 47 KB of
 linked tables became 23 KB + 24 KB after one `compact_all` per side.
 
+A file straddles by the keys the bounds apply to. The replicated layer
+keeps its own records in each shard's engine under a reserved prefix
+(`Options::bounds_exempt_prefix`), which sorts below every shard's start
+but the first's and which compaction keeps. A file's entry in the manifest
+therefore records the first and last key outside that prefix (`plain`), and
+`straddles()` reads those. Until Dec 8 it read the file's smallest and
+largest key, so in every shard but the leftmost a file holding one reserved
+record straddled forever: the shard rewrote its tables without rest, one
+table and one manifest per turn (`docs/tpcc.md`, "The split shards'
+endless compaction"). A manifest written before the field exists reads as
+"not known" and such a file straddles by its whole range, as before, until
+a compaction rewrites it.
+
 A **shard** is a half-open user-key range `[start, end)` served by one Raft
 group of three (or five) replicas. Every replica of a shard runs one engine
 instance in its own directory. The whole key space is covered by a sorted,

@@ -130,7 +130,10 @@ the digests do.
   any stop of a node the heal itself started. Sweep seed 18008659 (Dec 7) had both: one node
   stopped on such an error 23 ms after the heal and another crashed at a
   snapshot-install failpoint 0.2 s after it, which left one of three nodes
-  and no operation could succeed;
+  and no operation could succeed. `tests/sim.rs` keeps that seed, and pins
+  seed 1256 for the restart itself: a later change to Raft's resends moved
+  18008659's schedule off that path, and 1256 was the one seed of 2,000
+  searched (18008600 to 18009099 and 1 to 1500, all passing) that takes it;
 - the history is checked with `src/linearizability.rs`.
 
 `src/sim/engine.rs` is the second scenario: one engine with 1 KiB

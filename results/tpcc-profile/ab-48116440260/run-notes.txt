@@ -1,0 +1,19 @@
+Run lines from Savi-Swar/offload run 48116440260 (runner x86_64, 4 vCPUs, 15 GB).
+Each run waited up to 120 s for the one-minute load to fall under 2; the load is printed as the run started.
+The second line counts the .sst files left in the work dir after the run and the highest table number the run reached.
+== before t32 rep 1 waited 35s load 1.87 0.98 0.38
+   tables 31, highest table number 004407, work dir 949 MB
+== after t32 rep 1 waited 120s load 3.18 5.51 2.62
+   tables 40, highest table number 000035, work dir 1463 MB
+== after t32 rep 2 waited 110s load 1.89 5.60 3.40
+   tables 36, highest table number 000035, work dir 1486 MB
+== before t32 rep 2 waited 110s load 1.88 5.62 4.00
+   tables 34, highest table number 004622, work dir 965 MB
+== before t32 rep 3 waited 120s load 3.03 7.66 5.45
+   tables 37, highest table number 004380, work dir 949 MB
+== after t32 rep 3 waited 120s load 2.88 8.44 6.50
+   tables 36, highest table number 000035, work dir 1442 MB
+== before t1 rep 1 waited 105s load 1.89 6.88 6.38
+   tables 26, highest table number 006973, work dir 351 MB
+== after t1 rep 1 waited 115s load 1.91 6.23 6.37
+   tables 41, highest table number 000027, work dir 636 MB

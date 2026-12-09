@@ -1,0 +1,10 @@
+# python3 -I fsync-probe.py <dir on the data volume>, 2026-12-08 17:00Z, AC power,
+# load { 6.69 6.74 5.83 } (other sessions' work; not a quiet machine).
+# One thread appends 200 B records to a file, 4 s per row, while N threads write a 4 KiB
+# file, sync it the way named, and rename it.
+none         x0: appends  13923 p50      8.7 us p99     130.3 us max    8.36 ms mean     27.3 us; manifest writes/s 0
+rename-only  x5: appends  13580 p50     13.4 us p99     108.0 us max    3.61 ms mean     18.7 us; manifest writes/s 17255
+fsync        x5: appends  13487 p50     15.5 us p99      99.2 us max    3.86 ms mean     20.6 us; manifest writes/s 17193
+full         x1: appends   3663 p50     28.5 us p99    3927.4 us max    7.29 ms mean    824.4 us; manifest writes/s 228
+full         x5: appends   1141 p50   3528.2 us p99    8184.4 us max   12.37 ms mean   3216.0 us; manifest writes/s 274
+none         x0: appends  14518 p50     10.5 us p99      89.1 us max    3.77 ms mean     16.6 us; manifest writes/s 0

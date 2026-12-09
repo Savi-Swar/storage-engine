@@ -1,0 +1,4 @@
+   1.0 min  last minute {'own read': 65800, 'other read': 52407, 'write': 117382, 'scan': 26134}  failures {'data': 0, 'harness': 0, 'heal': 0}  rss kB {1: 101884, 2: 108624, 3: 107412}  dir kB 129644
+   2.0 min  last minute {'own read': 66158, 'other read': 52765, 'write': 118533, 'scan': 26119}  failures {'data': 0, 'harness': 0, 'heal': 0}  rss kB {1: 156860, 2: 142184, 3: 119436}  dir kB 77392
+   3.0 min  last minute {'own read': 58549, 'other read': 46906, 'write': 105984, 'scan': 23705}  failures {'data': 0, 'harness': 0, 'heal': 0}  rss kB {1: 156912, 2: 147828, 3: 135540}  dir kB 125836
+SOAK segment 0: pass  load 180 s  {'own read': 190605, 'other read': 152166, 'write': 342076, 'scan': 75996, 'fault stall': 11, 'read back at the end': 16000}  failures {'data': 0, 'harness': 0, 'heal': 0}

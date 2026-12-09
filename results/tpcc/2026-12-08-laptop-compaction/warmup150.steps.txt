@@ -1,0 +1,7 @@
+== start 17:01:40Z load { 6.76 6.76 5.89 }
+== sampled at +20 s 17:02:09Z dir 166092 KB files 23
+== sampled at +60 s 17:02:49Z dir 169208 KB files 23
+== sampled at +100 s 17:03:29Z dir 181724 KB files 23
+== sampled at +140 s 17:04:09Z dir 188104 KB files 23
+== sampled at +155 s 17:04:23Z dir 191172 KB files 23
+== t1 rc 0 17:04:48Z load { 6.73 6.45 5.90 }
