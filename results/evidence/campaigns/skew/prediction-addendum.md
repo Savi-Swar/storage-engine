@@ -57,3 +57,20 @@ passes its start plus its TTL. Two things follow:
 10. **Correctness is unchanged:** 0 SI violations and 0 wrong totals in
     txn-skew on the correct build, and 0 anomalous chunks in linear-skew
     (predictions 5 and 6 stand).
+
+## Added the same day, before the first short run
+
+11. **Negative control for linear mode:** `RKV_BREAK=local-reads`, a node
+    (follower or deposed leader) that serves a read from its own applied
+    state with no ReadIndex round. Skew is not what makes it visible: linear
+    reads never read the wall clock. It shows the linear-skew campaign's
+    checker still catches a stale read under this nemesis mix. Expected:
+    not linearizable within one 90 s local run.
+12. **Short runs before any long one.** Six 90 s local runs at one seed: the
+    correct build in txn and linear mode with skew (both pass), the
+    `commit-ignores-rollback` build with the full mix plus skew, with skew
+    alone, and without skew, and the `local-reads` build. Expected: both
+    with-skew control runs caught, `local-reads` caught, and the no-skew
+    control run caught less surely; one seed settles nothing about rates.
+    No long campaign counts until each control has been caught at least
+    once in a short run.
