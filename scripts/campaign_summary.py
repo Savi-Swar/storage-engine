@@ -104,6 +104,8 @@ FAULT_STARTS = [
 def fault_type(action: str) -> str | None:
     """Which fault a nemesis schedule line starts, or None for the lines
     that end or follow one."""
+    if "not stepped" in action:
+        return None
     for kind, marker in FAULT_STARTS:
         if marker in action:
             return kind

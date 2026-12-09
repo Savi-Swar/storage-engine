@@ -1,0 +1,1382 @@
+{
+  "checker": {
+    "peak_rss_mb_after": 2510,
+    "peak_rss_mb_before": 1171,
+    "seconds": 1.034062358
+  },
+  "checker_unknown": null,
+  "final_state_mismatch": [],
+  "history_len": 19128105,
+  "linearizable": false,
+  "machine": {
+    "arch": "x86_64",
+    "load_after": "4.26 4.12 2.37 1/252 7152",
+    "load_before": "1.67 0.48 0.17 2/258 3589",
+    "os": "linux"
+  },
+  "min_ops": 6000,
+  "mode": "register",
+  "nemesis_schedule": [
+    {
+      "action": "isolate node 2",
+      "at_ms": 1683
+    },
+    {
+      "action": "heal partition",
+      "at_ms": 4147
+    },
+    {
+      "action": "clock of node 2 at +0.000 s",
+      "at_ms": 5488
+    },
+    {
+      "action": "SIGSTOP node 2",
+      "at_ms": 8730
+    },
+    {
+      "action": "SIGCONT node 2",
+      "at_ms": 9693
+    },
+    {
+      "action": "isolate node 1",
+      "at_ms": 10799
+    },
+    {
+      "action": "heal partition",
+      "at_ms": 13303
+    },
+    {
+      "action": "kill -9 node 1",
+      "at_ms": 15095
+    },
+    {
+      "action": "restart node 1",
+      "at_ms": 16763
+    },
+    {
+      "action": "SIGSTOP node 1",
+      "at_ms": 18348
+    },
+    {
+      "action": "SIGCONT node 1",
+      "at_ms": 19683
+    },
+    {
+      "action": "isolate node 2",
+      "at_ms": 20848
+    },
+    {
+      "action": "heal partition",
+      "at_ms": 24466
+    },
+    {
+      "action": "kill -9 node 2",
+      "at_ms": 25484
+    },
+    {
+      "action": "restart node 2",
+      "at_ms": 26887
+    },
+    {
+      "action": "SIGSTOP node 1",
+      "at_ms": 27969
+    },
+    {
+      "action": "SIGCONT node 1",
+      "at_ms": 29900
+    },
+    {
+      "action": "kill -9 node 1",
+      "at_ms": 30570
+    },
+    {
+      "action": "restart node 1",
+      "at_ms": 31513
+    },
+    {
+      "action": "clock of node 3 at +145.972 s",
+      "at_ms": 32550
+    },
+    {
+      "action": "kill -9 node 1",
+      "at_ms": 36338
+    },
+    {
+      "action": "restart node 1",
+      "at_ms": 38165
+    },
+    {
+      "action": "kill -9 node 1",
+      "at_ms": 39206
+    },
+    {
+      "action": "restart node 1",
+      "at_ms": 41367
+    },
+    {
+      "action": "clock of node 1 at -238.873 s",
+      "at_ms": 42636
+    },
+    {
+      "action": "disk stall 200 ms on node 2",
+      "at_ms": 47904
+    },
+    {
+      "action": "stall off on node 2",
+      "at_ms": 50638
+    },
+    {
+      "action": "kill -9 node 1",
+      "at_ms": 52113
+    },
+    {
+      "action": "restart node 1",
+      "at_ms": 54627
+    },
+    {
+      "action": "SIGSTOP node 1",
+      "at_ms": 55882
+    },
+    {
+      "action": "SIGCONT node 1",
+      "at_ms": 57981
+    },
+    {
+      "action": "disk stall 200 ms on node 3",
+      "at_ms": 58991
+    },
+    {
+      "action": "stall off on node 3",
+      "at_ms": 61197
+    },
+    {
+      "action": "kill -9 node 2",
+      "at_ms": 63046
+    },
+    {
+      "action": "restart node 2",
+      "at_ms": 65771
+    },
+    {
+      "action": "disk stall 200 ms on node 3",
+      "at_ms": 66414
+    },
+    {
+      "action": "stall off on node 3",
+      "at_ms": 68809
+    },
+    {
+      "action": "SIGSTOP node 2",
+      "at_ms": 69695
+    },
+    {
+      "action": "SIGCONT node 2",
+      "at_ms": 71328
+    },
+    {
+      "action": "clock of node 2 at +0.000 s",
+      "at_ms": 72688
+    },
+    {
+      "action": "disk stall 200 ms on node 2",
+      "at_ms": 78038
+    },
+    {
+      "action": "stall off on node 2",
+      "at_ms": 80710
+    },
+    {
+      "action": "SIGSTOP node 3",
+      "at_ms": 82476
+    },
+    {
+      "action": "SIGCONT node 3",
+      "at_ms": 83210
+    },
+    {
+      "action": "clock of node 3 at -117.024 s",
+      "at_ms": 84997
+    },
+    {
+      "action": "kill -9 node 3",
+      "at_ms": 88827
+    },
+    {
+      "action": "restart node 3",
+      "at_ms": 90595
+    },
+    {
+      "action": "SIGSTOP node 1",
+      "at_ms": 91670
+    },
+    {
+      "action": "SIGCONT node 1",
+      "at_ms": 93501
+    },
+    {
+      "action": "SIGSTOP node 1",
+      "at_ms": 94235
+    },
+    {
+      "action": "SIGCONT node 1",
+      "at_ms": 94825
+    },
+    {
+      "action": "disk stall 200 ms on node 2",
+      "at_ms": 96736
+    },
+    {
+      "action": "stall off on node 2",
+      "at_ms": 98467
+    },
+    {
+      "action": "clock of node 3 at -551.514 s",
+      "at_ms": 99899
+    },
+    {
+      "action": "SIGSTOP node 3",
+      "at_ms": 104749
+    },
+    {
+      "action": "SIGCONT node 3",
+      "at_ms": 105411
+    },
+    {
+      "action": "SIGSTOP node 3",
+      "at_ms": 106380
+    },
+    {
+      "action": "SIGCONT node 3",
+      "at_ms": 108247
+    },
+    {
+      "action": "clock of node 3 at -586.468 s",
+      "at_ms": 110093
+    },
+    {
+      "action": "disk stall 200 ms on node 3",
+      "at_ms": 115183
+    },
+    {
+      "action": "stall off on node 3",
+      "at_ms": 116722
+    },
+    {
+      "action": "kill -9 node 3",
+      "at_ms": 117851
+    },
+    {
+      "action": "restart node 3",
+      "at_ms": 118801
+    },
+    {
+      "action": "SIGSTOP node 3",
+      "at_ms": 120011
+    },
+    {
+      "action": "SIGCONT node 3",
+      "at_ms": 120595
+    },
+    {
+      "action": "clock of node 3 at +0.000 s",
+      "at_ms": 121401
+    },
+    {
+      "action": "clock of node 2 at -364.880 s",
+      "at_ms": 123513
+    },
+    {
+      "action": "SIGSTOP node 1",
+      "at_ms": 126981
+    },
+    {
+      "action": "SIGCONT node 1",
+      "at_ms": 127982
+    },
+    {
+      "action": "kill -9 node 2",
+      "at_ms": 129175
+    },
+    {
+      "action": "restart node 2",
+      "at_ms": 131288
+    },
+    {
+      "action": "SIGSTOP node 3",
+      "at_ms": 132355
+    },
+    {
+      "action": "SIGCONT node 3",
+      "at_ms": 134602
+    },
+    {
+      "action": "SIGSTOP node 1",
+      "at_ms": 135887
+    },
+    {
+      "action": "SIGCONT node 1",
+      "at_ms": 136297
+    },
+    {
+      "action": "SIGSTOP node 3",
+      "at_ms": 137192
+    },
+    {
+      "action": "SIGCONT node 3",
+      "at_ms": 139664
+    },
+    {
+      "action": "kill -9 node 1",
+      "at_ms": 141375
+    },
+    {
+      "action": "restart node 1",
+      "at_ms": 143958
+    },
+    {
+      "action": "disk stall 200 ms on node 3",
+      "at_ms": 144754
+    },
+    {
+      "action": "stall off on node 3",
+      "at_ms": 146822
+    },
+    {
+      "action": "isolate node 3",
+      "at_ms": 147486
+    },
+    {
+      "action": "heal partition",
+      "at_ms": 148865
+    },
+    {
+      "action": "isolate node 1",
+      "at_ms": 150342
+    },
+    {
+      "action": "heal partition",
+      "at_ms": 151529
+    },
+    {
+      "action": "clock of node 2 at -546.102 s",
+      "at_ms": 152258
+    },
+    {
+      "action": "isolate node 2",
+      "at_ms": 156191
+    },
+    {
+      "action": "heal partition",
+      "at_ms": 158153
+    },
+    {
+      "action": "isolate node 3",
+      "at_ms": 159695
+    },
+    {
+      "action": "heal partition",
+      "at_ms": 162088
+    },
+    {
+      "action": "clock of node 2 at -80.858 s",
+      "at_ms": 162884
+    },
+    {
+      "action": "kill -9 node 2",
+      "at_ms": 167000
+    },
+    {
+      "action": "restart node 2",
+      "at_ms": 168812
+    },
+    {
+      "action": "SIGSTOP node 3",
+      "at_ms": 169740
+    },
+    {
+      "action": "SIGCONT node 3",
+      "at_ms": 170239
+    },
+    {
+      "action": "disk stall 200 ms on node 1",
+      "at_ms": 171592
+    },
+    {
+      "action": "stall off on node 1",
+      "at_ms": 173477
+    },
+    {
+      "action": "clock of node 1 at +34.851 s",
+      "at_ms": 174436
+    },
+    {
+      "action": "isolate node 2",
+      "at_ms": 178483
+    },
+    {
+      "action": "heal partition",
+      "at_ms": 182107
+    },
+    {
+      "action": "isolate node 1",
+      "at_ms": 182711
+    },
+    {
+      "action": "heal partition",
+      "at_ms": 185660
+    },
+    {
+      "action": "disk stall 200 ms on node 3",
+      "at_ms": 187492
+    },
+    {
+      "action": "stall off on node 3",
+      "at_ms": 189858
+    },
+    {
+      "action": "isolate node 1",
+      "at_ms": 190607
+    },
+    {
+      "action": "heal partition",
+      "at_ms": 192314
+    },
+    {
+      "action": "isolate node 1",
+      "at_ms": 194308
+    },
+    {
+      "action": "heal partition",
+      "at_ms": 197596
+    },
+    {
+      "action": "clock of node 2 at +473.444 s",
+      "at_ms": 198356
+    },
+    {
+      "action": "clock of node 1 at +0.000 s",
+      "at_ms": 201340
+    },
+    {
+      "action": "disk stall 200 ms on node 1",
+      "at_ms": 204832
+    },
+    {
+      "action": "stall off on node 1",
+      "at_ms": 206412
+    },
+    {
+      "action": "isolate node 2",
+      "at_ms": 208013
+    },
+    {
+      "action": "heal partition",
+      "at_ms": 209179
+    },
+    {
+      "action": "disk stall 200 ms on node 2",
+      "at_ms": 211114
+    },
+    {
+      "action": "stall off on node 2",
+      "at_ms": 213825
+    },
+    {
+      "action": "clock of node 1 at -90.673 s",
+      "at_ms": 215366
+    },
+    {
+      "action": "clock of node 3 at +387.641 s",
+      "at_ms": 219715
+    },
+    {
+      "action": "kill -9 node 2",
+      "at_ms": 224290
+    },
+    {
+      "action": "restart node 2",
+      "at_ms": 226799
+    },
+    {
+      "action": "disk stall 200 ms on node 3",
+      "at_ms": 228529
+    },
+    {
+      "action": "stall off on node 3",
+      "at_ms": 231512
+    },
+    {
+      "action": "clock of node 1 at +0.000 s",
+      "at_ms": 233216
+    },
+    {
+      "action": "clock of node 2 at +109.438 s",
+      "at_ms": 237643
+    },
+    {
+      "action": "clock of node 1 at +0.000 s",
+      "at_ms": 242050
+    },
+    {
+      "action": "kill -9 node 1",
+      "at_ms": 247685
+    },
+    {
+      "action": "restart node 1",
+      "at_ms": 248855
+    },
+    {
+      "action": "SIGSTOP node 1",
+      "at_ms": 249688
+    },
+    {
+      "action": "SIGCONT node 1",
+      "at_ms": 250204
+    },
+    {
+      "action": "SIGSTOP node 3",
+      "at_ms": 251106
+    },
+    {
+      "action": "SIGCONT node 3",
+      "at_ms": 251448
+    },
+    {
+      "action": "isolate node 1",
+      "at_ms": 252214
+    },
+    {
+      "action": "heal partition",
+      "at_ms": 254403
+    },
+    {
+      "action": "kill -9 node 1",
+      "at_ms": 254974
+    },
+    {
+      "action": "restart node 1",
+      "at_ms": 256421
+    },
+    {
+      "action": "kill -9 node 3",
+      "at_ms": 257374
+    },
+    {
+      "action": "restart node 3",
+      "at_ms": 259489
+    },
+    {
+      "action": "SIGSTOP node 3",
+      "at_ms": 260591
+    },
+    {
+      "action": "SIGCONT node 3",
+      "at_ms": 261986
+    },
+    {
+      "action": "disk stall 200 ms on node 1",
+      "at_ms": 263174
+    },
+    {
+      "action": "stall off on node 1",
+      "at_ms": 265269
+    },
+    {
+      "action": "SIGSTOP node 1",
+      "at_ms": 266302
+    },
+    {
+      "action": "SIGCONT node 1",
+      "at_ms": 266973
+    },
+    {
+      "action": "isolate node 1",
+      "at_ms": 268836
+    },
+    {
+      "action": "heal partition",
+      "at_ms": 271481
+    },
+    {
+      "action": "clock of node 1 at +394.799 s",
+      "at_ms": 272382
+    },
+    {
+      "action": "disk stall 200 ms on node 2",
+      "at_ms": 275659
+    },
+    {
+      "action": "stall off on node 2",
+      "at_ms": 277040
+    },
+    {
+      "action": "SIGSTOP node 2",
+      "at_ms": 277554
+    },
+    {
+      "action": "SIGCONT node 2",
+      "at_ms": 279003
+    },
+    {
+      "action": "kill -9 node 3",
+      "at_ms": 280542
+    },
+    {
+      "action": "restart node 3",
+      "at_ms": 282119
+    },
+    {
+      "action": "kill -9 node 2",
+      "at_ms": 283594
+    },
+    {
+      "action": "restart node 2",
+      "at_ms": 284168
+    },
+    {
+      "action": "SIGSTOP node 2",
+      "at_ms": 285215
+    },
+    {
+      "action": "SIGCONT node 2",
+      "at_ms": 287494
+    },
+    {
+      "action": "isolate node 3",
+      "at_ms": 289016
+    },
+    {
+      "action": "heal partition",
+      "at_ms": 291431
+    },
+    {
+      "action": "disk stall 200 ms on node 2",
+      "at_ms": 292547
+    },
+    {
+      "action": "stall off on node 2",
+      "at_ms": 294764
+    },
+    {
+      "action": "disk stall 200 ms on node 3",
+      "at_ms": 296229
+    },
+    {
+      "action": "stall off on node 3",
+      "at_ms": 298340
+    },
+    {
+      "action": "isolate node 1",
+      "at_ms": 300307
+    },
+    {
+      "action": "heal partition",
+      "at_ms": 304093
+    },
+    {
+      "action": "kill -9 node 3",
+      "at_ms": 305086
+    },
+    {
+      "action": "restart node 3",
+      "at_ms": 306119
+    },
+    {
+      "action": "SIGSTOP node 1",
+      "at_ms": 307199
+    },
+    {
+      "action": "SIGCONT node 1",
+      "at_ms": 309517
+    },
+    {
+      "action": "clock of node 3 at -196.657 s",
+      "at_ms": 311303
+    },
+    {
+      "action": "SIGSTOP node 1",
+      "at_ms": 314261
+    },
+    {
+      "action": "SIGCONT node 1",
+      "at_ms": 315630
+    },
+    {
+      "action": "SIGSTOP node 2",
+      "at_ms": 316741
+    },
+    {
+      "action": "SIGCONT node 2",
+      "at_ms": 317198
+    },
+    {
+      "action": "disk stall 200 ms on node 3",
+      "at_ms": 318471
+    },
+    {
+      "action": "stall off on node 3",
+      "at_ms": 319953
+    },
+    {
+      "action": "SIGSTOP node 2",
+      "at_ms": 320462
+    },
+    {
+      "action": "SIGCONT node 2",
+      "at_ms": 321133
+    },
+    {
+      "action": "SIGSTOP node 1",
+      "at_ms": 321955
+    },
+    {
+      "action": "SIGCONT node 1",
+      "at_ms": 322547
+    },
+    {
+      "action": "SIGSTOP node 2",
+      "at_ms": 323574
+    },
+    {
+      "action": "SIGCONT node 2",
+      "at_ms": 325445
+    },
+    {
+      "action": "clock of node 1 at -72.585 s",
+      "at_ms": 326375
+    },
+    {
+      "action": "SIGSTOP node 2",
+      "at_ms": 330296
+    },
+    {
+      "action": "SIGCONT node 2",
+      "at_ms": 331379
+    },
+    {
+      "action": "clock of node 1 at -288.476 s",
+      "at_ms": 332471
+    },
+    {
+      "action": "SIGSTOP node 1",
+      "at_ms": 336709
+    },
+    {
+      "action": "SIGCONT node 1",
+      "at_ms": 338655
+    },
+    {
+      "action": "SIGSTOP node 3",
+      "at_ms": 339561
+    },
+    {
+      "action": "SIGCONT node 3",
+      "at_ms": 341323
+    },
+    {
+      "action": "isolate node 3",
+      "at_ms": 342642
+    },
+    {
+      "action": "heal partition",
+      "at_ms": 344117
+    },
+    {
+      "action": "clock of node 2 at +0.000 s",
+      "at_ms": 345947
+    },
+    {
+      "action": "disk stall 200 ms on node 1",
+      "at_ms": 351142
+    },
+    {
+      "action": "stall off on node 1",
+      "at_ms": 353942
+    },
+    {
+      "action": "kill -9 node 2",
+      "at_ms": 355828
+    },
+    {
+      "action": "restart node 2",
+      "at_ms": 358603
+    },
+    {
+      "action": "disk stall 200 ms on node 2",
+      "at_ms": 360371
+    },
+    {
+      "action": "stall off on node 2",
+      "at_ms": 363309
+    },
+    {
+      "action": "clock of node 1 at +0.000 s",
+      "at_ms": 363862
+    },
+    {
+      "action": "isolate node 1",
+      "at_ms": 367502
+    },
+    {
+      "action": "heal partition",
+      "at_ms": 369885
+    },
+    {
+      "action": "kill -9 node 1",
+      "at_ms": 371021
+    },
+    {
+      "action": "restart node 1",
+      "at_ms": 372674
+    },
+    {
+      "action": "isolate node 3",
+      "at_ms": 374333
+    },
+    {
+      "action": "heal partition",
+      "at_ms": 375600
+    },
+    {
+      "action": "clock of node 3 at +0.000 s",
+      "at_ms": 377596
+    },
+    {
+      "action": "SIGSTOP node 2",
+      "at_ms": 381839
+    },
+    {
+      "action": "SIGCONT node 2",
+      "at_ms": 382327
+    },
+    {
+      "action": "SIGSTOP node 2",
+      "at_ms": 383039
+    },
+    {
+      "action": "SIGCONT node 2",
+      "at_ms": 385324
+    },
+    {
+      "action": "kill -9 node 3",
+      "at_ms": 386761
+    },
+    {
+      "action": "restart node 3",
+      "at_ms": 387382
+    },
+    {
+      "action": "kill -9 node 3",
+      "at_ms": 389225
+    },
+    {
+      "action": "restart node 3",
+      "at_ms": 389996
+    },
+    {
+      "action": "SIGSTOP node 3",
+      "at_ms": 391678
+    },
+    {
+      "action": "SIGCONT node 3",
+      "at_ms": 393622
+    },
+    {
+      "action": "disk stall 200 ms on node 1",
+      "at_ms": 395227
+    },
+    {
+      "action": "stall off on node 1",
+      "at_ms": 398200
+    },
+    {
+      "action": "isolate node 1",
+      "at_ms": 400069
+    },
+    {
+      "action": "heal partition",
+      "at_ms": 402942
+    },
+    {
+      "action": "clock of node 3 at -213.979 s",
+      "at_ms": 403581
+    },
+    {
+      "action": "kill -9 node 1",
+      "at_ms": 406437
+    },
+    {
+      "action": "restart node 1",
+      "at_ms": 408426
+    },
+    {
+      "action": "isolate node 1",
+      "at_ms": 410149
+    },
+    {
+      "action": "heal partition",
+      "at_ms": 412248
+    },
+    {
+      "action": "disk stall 200 ms on node 2",
+      "at_ms": 413703
+    },
+    {
+      "action": "stall off on node 2",
+      "at_ms": 416401
+    },
+    {
+      "action": "SIGSTOP node 1",
+      "at_ms": 417812
+    },
+    {
+      "action": "SIGCONT node 1",
+      "at_ms": 418548
+    },
+    {
+      "action": "SIGSTOP node 2",
+      "at_ms": 419744
+    },
+    {
+      "action": "SIGCONT node 2",
+      "at_ms": 421218
+    },
+    {
+      "action": "isolate node 3",
+      "at_ms": 422398
+    },
+    {
+      "action": "heal partition",
+      "at_ms": 426170
+    },
+    {
+      "action": "kill -9 node 1",
+      "at_ms": 428172
+    },
+    {
+      "action": "restart node 1",
+      "at_ms": 429231
+    },
+    {
+      "action": "clock of node 1 at -133.977 s",
+      "at_ms": 431215
+    },
+    {
+      "action": "disk stall 200 ms on node 1",
+      "at_ms": 434899
+    },
+    {
+      "action": "stall off on node 1",
+      "at_ms": 436120
+    },
+    {
+      "action": "kill -9 node 2",
+      "at_ms": 436651
+    },
+    {
+      "action": "restart node 2",
+      "at_ms": 437273
+    },
+    {
+      "action": "isolate node 1",
+      "at_ms": 438978
+    },
+    {
+      "action": "heal partition",
+      "at_ms": 441593
+    },
+    {
+      "action": "isolate node 1",
+      "at_ms": 442912
+    },
+    {
+      "action": "heal partition",
+      "at_ms": 446692
+    },
+    {
+      "action": "clock of node 3 at +401.092 s",
+      "at_ms": 448107
+    },
+    {
+      "action": "disk stall 200 ms on node 1",
+      "at_ms": 451532
+    },
+    {
+      "action": "stall off on node 1",
+      "at_ms": 453821
+    },
+    {
+      "action": "SIGSTOP node 1",
+      "at_ms": 454349
+    },
+    {
+      "action": "SIGCONT node 1",
+      "at_ms": 456751
+    },
+    {
+      "action": "isolate node 2",
+      "at_ms": 457966
+    },
+    {
+      "action": "heal partition",
+      "at_ms": 461174
+    },
+    {
+      "action": "disk stall 200 ms on node 1",
+      "at_ms": 462095
+    },
+    {
+      "action": "stall off on node 1",
+      "at_ms": 463729
+    },
+    {
+      "action": "SIGSTOP node 1",
+      "at_ms": 464976
+    },
+    {
+      "action": "SIGCONT node 1",
+      "at_ms": 467049
+    },
+    {
+      "action": "kill -9 node 1",
+      "at_ms": 468521
+    },
+    {
+      "action": "restart node 1",
+      "at_ms": 471184
+    },
+    {
+      "action": "SIGSTOP node 3",
+      "at_ms": 472256
+    },
+    {
+      "action": "SIGCONT node 3",
+      "at_ms": 472628
+    },
+    {
+      "action": "kill -9 node 2",
+      "at_ms": 474159
+    },
+    {
+      "action": "restart node 2",
+      "at_ms": 476083
+    },
+    {
+      "action": "SIGSTOP node 3",
+      "at_ms": 477012
+    },
+    {
+      "action": "SIGCONT node 3",
+      "at_ms": 479110
+    },
+    {
+      "action": "isolate node 2",
+      "at_ms": 479977
+    },
+    {
+      "action": "heal partition",
+      "at_ms": 481948
+    },
+    {
+      "action": "kill -9 node 1",
+      "at_ms": 482984
+    },
+    {
+      "action": "restart node 1",
+      "at_ms": 485280
+    },
+    {
+      "action": "SIGSTOP node 2",
+      "at_ms": 486822
+    },
+    {
+      "action": "SIGCONT node 2",
+      "at_ms": 488752
+    },
+    {
+      "action": "isolate node 2",
+      "at_ms": 490402
+    },
+    {
+      "action": "heal partition",
+      "at_ms": 492408
+    },
+    {
+      "action": "disk stall 200 ms on node 1",
+      "at_ms": 493819
+    },
+    {
+      "action": "stall off on node 1",
+      "at_ms": 496385
+    },
+    {
+      "action": "clock of node 2 at +0.000 s",
+      "at_ms": 498246
+    },
+    {
+      "action": "clock of node 1 at -519.902 s",
+      "at_ms": 501468
+    },
+    {
+      "action": "kill -9 node 2",
+      "at_ms": 506860
+    },
+    {
+      "action": "restart node 2",
+      "at_ms": 507381
+    },
+    {
+      "action": "disk stall 200 ms on node 3",
+      "at_ms": 508228
+    },
+    {
+      "action": "stall off on node 3",
+      "at_ms": 510901
+    },
+    {
+      "action": "isolate node 2",
+      "at_ms": 512760
+    },
+    {
+      "action": "heal partition",
+      "at_ms": 515345
+    },
+    {
+      "action": "clock of node 2 at -262.529 s",
+      "at_ms": 517027
+    },
+    {
+      "action": "isolate node 3",
+      "at_ms": 519539
+    },
+    {
+      "action": "heal partition",
+      "at_ms": 522723
+    },
+    {
+      "action": "isolate node 1",
+      "at_ms": 523266
+    },
+    {
+      "action": "heal partition",
+      "at_ms": 526728
+    },
+    {
+      "action": "kill -9 node 3",
+      "at_ms": 527418
+    },
+    {
+      "action": "restart node 3",
+      "at_ms": 528665
+    },
+    {
+      "action": "isolate node 1",
+      "at_ms": 530539
+    },
+    {
+      "action": "heal partition",
+      "at_ms": 531568
+    },
+    {
+      "action": "disk stall 200 ms on node 1",
+      "at_ms": 533148
+    },
+    {
+      "action": "stall off on node 1",
+      "at_ms": 534544
+    },
+    {
+      "action": "isolate node 3",
+      "at_ms": 535386
+    },
+    {
+      "action": "heal partition",
+      "at_ms": 537754
+    },
+    {
+      "action": "SIGSTOP node 3",
+      "at_ms": 538358
+    },
+    {
+      "action": "SIGCONT node 3",
+      "at_ms": 539561
+    },
+    {
+      "action": "isolate node 2",
+      "at_ms": 540261
+    },
+    {
+      "action": "heal partition",
+      "at_ms": 543673
+    },
+    {
+      "action": "kill -9 node 1",
+      "at_ms": 545508
+    },
+    {
+      "action": "restart node 1",
+      "at_ms": 548088
+    },
+    {
+      "action": "disk stall 200 ms on node 3",
+      "at_ms": 549123
+    },
+    {
+      "action": "stall off on node 3",
+      "at_ms": 551722
+    },
+    {
+      "action": "SIGSTOP node 1",
+      "at_ms": 552664
+    },
+    {
+      "action": "SIGCONT node 1",
+      "at_ms": 555133
+    },
+    {
+      "action": "SIGSTOP node 2",
+      "at_ms": 557125
+    },
+    {
+      "action": "SIGCONT node 2",
+      "at_ms": 557721
+    },
+    {
+      "action": "SIGSTOP node 3",
+      "at_ms": 559683
+    },
+    {
+      "action": "SIGCONT node 3",
+      "at_ms": 560111
+    },
+    {
+      "action": "clock of node 3 at +341.048 s",
+      "at_ms": 561655
+    },
+    {
+      "action": "disk stall 200 ms on node 3",
+      "at_ms": 566105
+    },
+    {
+      "action": "stall off on node 3",
+      "at_ms": 568425
+    },
+    {
+      "action": "SIGSTOP node 2",
+      "at_ms": 569261
+    },
+    {
+      "action": "SIGCONT node 2",
+      "at_ms": 569719
+    },
+    {
+      "action": "clock of node 3 at +0.000 s",
+      "at_ms": 571168
+    },
+    {
+      "action": "isolate node 1",
+      "at_ms": 574809
+    },
+    {
+      "action": "heal partition",
+      "at_ms": 578666
+    },
+    {
+      "action": "clock of node 3 at +0.000 s",
+      "at_ms": 579875
+    },
+    {
+      "action": "kill -9 node 3",
+      "at_ms": 583199
+    },
+    {
+      "action": "restart node 3",
+      "at_ms": 585969
+    },
+    {
+      "action": "SIGSTOP node 2",
+      "at_ms": 587138
+    },
+    {
+      "action": "SIGCONT node 2",
+      "at_ms": 588571
+    },
+    {
+      "action": "SIGSTOP node 3",
+      "at_ms": 590304
+    },
+    {
+      "action": "SIGCONT node 3",
+      "at_ms": 592406
+    },
+    {
+      "action": "SIGSTOP node 3",
+      "at_ms": 593650
+    },
+    {
+      "action": "SIGCONT node 3",
+      "at_ms": 594008
+    },
+    {
+      "action": "disk stall 200 ms on node 2",
+      "at_ms": 595814
+    },
+    {
+      "action": "stall off on node 2",
+      "at_ms": 597799
+    },
+    {
+      "action": "kill -9 node 2",
+      "at_ms": 598388
+    },
+    {
+      "action": "restart node 2",
+      "at_ms": 600603
+    }
+  ],
+  "node_problems": [],
+  "ok_ops": 19128105,
+  "params": {
+    "accounts": null,
+    "check_quorum": true,
+    "clients": 4,
+    "duration_s": 600,
+    "keys": 5,
+    "lock_ttl_ms": null,
+    "negative_controls_build": true,
+    "nemesis": [
+      "kill",
+      "pause",
+      "partition",
+      "stall",
+      "skew"
+    ],
+    "nodes": 3,
+    "op_timeout_ms": 3000,
+    "pinned_readers": true,
+    "rkv_break": "local-reads",
+    "seed": 4053899000,
+    "tick_ms": 10
+  },
+  "rkv_break_fired": {
+    "local-reads (follower)": 2097152,
+    "local-reads (leader)": 1048576
+  },
+  "sanity_failures": [],
+  "stats": {
+    "reads_ok": 17666071,
+    "reads_unresponded": 11,
+    "rejected": 0,
+    "txn_audits": 0,
+    "txn_begin_failed": 0,
+    "txn_committed": 0,
+    "txn_conflicts": 0,
+    "txn_read_failed": 0,
+    "txn_unknown": 0,
+    "writes_ok": 1462034,
+    "writes_unresponded": 0
+  },
+  "timestamp": 1796857267,
+  "txn": null,
+  "violation": "key 0: 13 events, 2 states searched, starting from any of [7]:\n  [0] Read invoke=18720 respond=Some(18975) result=Some(10)\n  [1] Read invoke=18748 respond=Some(18972) result=Some(10)\n  [2] Write(16) invoke=18769 respond=Some(19876) result=None\n  [3] Read invoke=19045 respond=Some(19278) result=Some(10)\n  [4] Read invoke=19592 respond=Some(19629) result=Some(10)\n  [5] Read invoke=19664 respond=Some(19973) result=Some(16)\n  [6] Read invoke=19743 respond=Some(19794) result=Some(10)\n  [7] Read invoke=19838 respond=Some(19889) result=Some(10)\n  [8] Read invoke=19920 respond=Some(19959) result=Some(10)\n  [9] Read invoke=19939 respond=Some(19976) result=Some(10)\n  [10] Read invoke=19942 respond=Some(19985) result=Some(16)\n  [11] Read invoke=19973 respond=Some(20264) result=Some(16)\n  [12] Read invoke=20155 respond=Some(20187) result=Some(10)\n"
+}

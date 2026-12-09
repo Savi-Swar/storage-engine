@@ -29,6 +29,9 @@ class NemesisCounts(unittest.TestCase):
                 "isolate leader 1 with learner 4",
                 'heal partition (not acked by ["a"]; final heal retries)',
                 "add node 4 as a learner of shard 0",
+                "clock of node 2 at -12.500 s",
+                "clock of node 3 at +0.000 s (from its restart)",
+                "clock of node 1 not stepped: paused",
             ]
             with open(os.path.join(chunk, "1796400000.json"), "w") as f:
                 json.dump(
@@ -45,10 +48,11 @@ class NemesisCounts(unittest.TestCase):
                 )
             got = nemesis_counts.count(d, "1")
         self.assertEqual(got["reports"], 1)
-        self.assertEqual(got["events"], 11)
-        self.assertEqual(got["faults"], 5)
+        self.assertEqual(got["events"], 14)
+        # Clock steps are faults with no recovery; a skipped one is not.
+        self.assertEqual(got["faults"], 7)
         self.assertEqual(got["recoveries"], 5)
-        self.assertEqual(got["other"], 1)
+        self.assertEqual(got["other"], 2)
 
     def test_job_log_lines_add_up_to_the_artifact_counts(self):
         with tempfile.TemporaryDirectory() as d:

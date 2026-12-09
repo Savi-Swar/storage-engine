@@ -12,6 +12,7 @@ on the same machine with the same harness, and grown into a replicated
 | Write throughput against RocksDB (`fillseq`, `fillrandom`) | a loss: this engine (before PR 57's trivial-move change) writes at 0.59x to 0.69x RocksDB's rate, with 1.06x to 1.65x its write amplification (3 runs per engine in each cell; the summary script calls RocksDB faster in all 4 cells, with no overlap between the engines' throughput ranges); PR 57 then cut fillseq write amplification to 2.50 and 2.29 in a partial slot (19 of 24 steps), but throughput did not improve (0.68x and 0.62x RocksDB's on fillseq) | [Write throughput](#write-throughput-against-rocksdb-dec-7-a-loss), [`results/fillbench/2026-12-07T1300Z/`](results/fillbench/2026-12-07T1300Z/) |
 | Point-read p99 | this engine's reads' own p99 14 to 22 us, RocksDB's 11 to 22 us (median of 3 runs on A, B, C, D and F); worst single run here 112 us, on A | [Status and limits](#status-and-limits), same file |
 | Snapshot isolation under fault injection (`jepsen --txn`: `kill -9`, pauses, partitions, disk stalls) | 0 SI violations in 50 h of load, summed over 304 short chunks run in parallel on GitHub's runners, all at one commit (`c468b48`, run 47528535976); not 50 continuous hours. A separate stale read in a crash-recovery test has one possible cause fixed, not shown to be its cause ([below](#cross-shard-transactions)) | [Cross-shard transactions](#cross-shard-transactions), [`results/evidence/campaigns/txn-50h/`](results/evidence/campaigns/txn-50h/) |
+| Linearizability under clock skew (`jepsen`: `kill -9`, pauses, partitions, disk stalls, wall-clock steps of up to ±600 s; a reader pinned to every node) | every chunk linearizable: 10 h of load summed over 60 chunks (run 48375940538, commit `bddd6ef`), with 2,223 clock steps among 10,978 faults; its negative-control chunk, a build whose nodes serve reads without the ReadIndex round, was caught | [Replicated key-value store](#replicated-key-value-store), [`results/evidence/campaigns/linear-skew-10h/`](results/evidence/campaigns/linear-skew-10h/) |
 | Raft learner campaign (leader isolated together with a learner) | every chunk linearizable, with check-quorum off: 10 h of load summed over 64 chunks (run 47623620255); its negative-control chunk, on a deliberately broken build, was caught | [Replicated key-value store](#replicated-key-value-store), [`results/evidence/campaigns/learner-10h/`](results/evidence/campaigns/learner-10h/) |
 | Deterministic simulator (`sim`) | 200 of 200 cluster seeds linearizable; reproduces the engine's lost wakeup of Dec 6 from a seed (caught in 10 of 200 seeds). CI found that bug first: the simulator reproduces it, it did not find it | [Deterministic simulation](#deterministic-simulation), [`results/sim/2026-12-06/`](results/sim/2026-12-06/) |
 
@@ -507,6 +508,24 @@ What is checked:
   Its per-action counts come from the run's artifacts, which predate the
   per-chunk nemesis log lines, and were not rechecked from the public job
   logs; only the totals were.
+- **A 10-hour campaign under clock skew** (run 48375940538, on main at
+  `bddd6ef`) ran 60 chunks with readers pinned to every node and
+  `--nemesis kill,pause,partition,stall,skew`. It injected 10,978
+  faults (19,733 nemesis events): 2,249 kills, 2,140 pauses, 2,196
+  partitions, 2,170 disk stalls and 2,223 wall-clock steps. Each step
+  set one node's clock to a new offset from -600 to +600 s, inside the
+  process, with no drift. Every chunk was linearizable, none failed or
+  was undecided, and no job died. Its negative-control chunk ran the
+  same flags on the `RKV_BREAK=local-reads` build, whose nodes serve
+  reads with no ReadIndex round. That bug fired at least 2,097,152 times
+  on followers, and the chunk came out not linearizable, as the campaign
+  requires (`results/evidence/campaigns/linear-skew-10h/`). The skew
+  touches only the wall clock: request ids, the timestamp oracle and
+  lock expiry read it, while Raft's timers use the monotonic clock. So
+  in linear mode, this campaign tests that reads stay linearizable while
+  the wall clocks disagree. It makes no claim about the replica
+  incarnation, which also reads the wall clock: no chunk re-created a
+  replica (`results/evidence/campaigns/skew/prediction-addendum.md`).
 
 ### Range sharding
 

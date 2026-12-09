@@ -1,0 +1,45 @@
+{
+  "mode": "linear-skew",
+  "negative_control": {
+    "artifact": "campaign-linear-skew-negative-control",
+    "seed": 4053899000,
+    "duration_s": 600,
+    "exit_code": 1,
+    "linearizable": [
+      false
+    ],
+    "fired": {
+      "local-reads (follower)": 2097152,
+      "local-reads (leader)": 1048576
+    },
+    "caught": true
+  },
+  "run_id": "48375940538",
+  "commit": "bddd6ef21d4a3c59168b176a55aac1c4fbabc60b",
+  "chunks": 60,
+  "load_seconds": 36000,
+  "load_hours": 10.0,
+  "planned_seconds": 36000,
+  "nemesis_events": 19733,
+  "faults_by_type": {
+    "kill": 2249,
+    "partition": 2196,
+    "pause": 2140,
+    "skew": 2223,
+    "stall": 2170
+  },
+  "anomalous_chunks_by_fault": {},
+  "anomalous_chunks": [],
+  "failed_chunks": [],
+  "unknown_chunks": [],
+  "invalid_chunks": [],
+  "killed_jobs": [],
+  "unrun_seconds": 0,
+  "peak_node_rss_mb": {
+    "n1": 102,
+    "n2": 109,
+    "n3": 95
+  },
+  "checker_max_seconds": 225.857,
+  "jepsen_peak_rss_mb": 546
+}

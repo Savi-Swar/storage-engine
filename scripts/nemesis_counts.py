@@ -19,10 +19,13 @@ two events. Here each entry is classed by the action src/bin/jepsen.rs
 notes for it:
 
   fault:     kill -9, SIGSTOP, isolate (a node, or a leader with a
-             learner), disk stall
+             learner), disk stall, a clock step ("clock of node N at
+             +S s"; it has no recovery: the clock stays until the next
+             step, and the final heal sets every clock back)
   recovery:  restart, SIGCONT, heal partition (and its retried form),
              stall off
-  other:     anything else (learner membership changes, failed steps)
+  other:     anything else (learner membership changes, failed steps,
+             a clock step skipped because its node was paused)
 """
 
 import glob
@@ -33,9 +36,13 @@ from collections import Counter
 
 FAULT = ("kill -9 ", "SIGSTOP ", "isolate ", "disk stall ")
 RECOVERY = ("restart ", "SIGCONT ", "heal partition", "stall off ")
+CLOCK = "clock of node "
+SKIPPED = "not stepped: paused"
 
 
 def kind(action: str) -> str:
+    if action.startswith(CLOCK) and not action.endswith(SKIPPED):
+        return "fault"
     if action.startswith(FAULT):
         return "fault"
     if action.startswith(RECOVERY):

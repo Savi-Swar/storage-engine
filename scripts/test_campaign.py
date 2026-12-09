@@ -242,7 +242,8 @@ class Summary(unittest.TestCase):
                 "kill -9 node 2",
                 "restart node 2",
                 "clock of node 1 at -594.843 s",
-                "clock of node 3 at +0.000 s (from its next start)",
+                "clock of node 3 at +0.000 s (from its restart)",
+                "clock of node 2 not stepped: paused",
                 "isolate node 1",
                 "heal partition",
             ),
@@ -279,7 +280,7 @@ class Summary(unittest.TestCase):
         self.assertEqual(
             s["anomalous_chunks_by_fault"], {"pause": 1, "skew": 1, "stall": 1}
         )
-        self.assertEqual(s["nemesis_events"], 11)
+        self.assertEqual(s["nemesis_events"], 12)
 
     def test_counts_load_flags_anomalies_and_jobs_that_died(self):
         with tempfile.TemporaryDirectory() as arts:
