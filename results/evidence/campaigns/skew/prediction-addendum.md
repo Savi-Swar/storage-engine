@@ -113,3 +113,32 @@ Predictions 8 and 11 failed, and here is why.
 14. **`local-reads` gets a chunk-length run:** 600 s at seeds 1 and 2. If it
     is still not caught, linear-skew gets no planted bug of its own and
     says so, rather than carrying a control that cannot be caught.
+
+## Missed controls: fired or not, before any new control counts (same day)
+
+A swapped control shows only that the checker catches the bugs it can
+already see. So for each control that was missed, the next runs record
+whether its bug fired. The negative-controls build now logs each firing
+(`RKV_BREAK <what> fired <n> times`), and jepsen adds the counts into its
+report (`rkv_break_fired`).
+
+15. **`commit-ignores-rollback`, unforced (default 3 s TTL):** predicted to
+    fire 0 times in 90 s. That would make the earlier miss "never
+    triggered", not a checker gap.
+16. **The same, forced** with `--lock-ttl-ms 1`, so every lock a reader
+    meets has expired and readers roll back live transactions: predicted to
+    fire, and to be caught at seeds 1 and 2. If it fires and is not
+    caught, that is a gap in the transaction checker, and the claim says so.
+    The correct build under the same forcing must still pass.
+17. **`local-reads`, unforced (clients follow the leader):** predicted to
+    fire almost only as `(leader)`, with few or no `(follower)` firings.
+    That explains the earlier miss.
+18. **The same, forced** with `--pinned-readers` (one reader pinned to each
+    node, so followers serve reads): predicted to fire as `(follower)` and
+    to come out not linearizable at seeds 1 and 2. The correct build with
+    pinned readers must pass. **No linear-skew hours count until this is
+    caught.** linear-skew campaigns run with pinned readers, so the
+    control's workload is the campaign's workload.
+19. **`tso-trusts-clock`:** predicted to fire 0 times without skew and more
+    than 0 times with it. If it fires without skew and is still not caught,
+    that is a transaction-checker gap.
