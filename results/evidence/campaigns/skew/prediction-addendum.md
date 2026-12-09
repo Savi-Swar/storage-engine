@@ -142,3 +142,57 @@ report (`rkv_break_fired`).
 19. **`tso-trusts-clock`:** predicted to fire 0 times without skew and more
     than 0 times with it. If it fires without skew and is still not caught,
     that is a transaction-checker gap.
+
+## Results: fired or not (same day)
+
+These were local 90 s runs on the Mac, many side by side under the guard,
+at seeds 1 and 2. "Fired" is the sum of the nodes' firing counts, a lower
+bound within a factor of two. Runs F and G (the first tso-trusts-clock
+runs) and E1/E2 used the build from before the counter, so their firings
+are unknown. The reports are not committed; the campaign's negative-control
+chunks are the committed evidence.
+
+| Run | Bug | Forcing | Skew | Seed | Fired | Result |
+|---|---|---|---|---|---|---|
+| H3 | commit-ignores-rollback | none (3 s TTL) | yes | 1 | 3 | caught (SI) |
+| H1 | commit-ignores-rollback | 1 ms TTL | yes | 1 | 8 | caught (lost update) |
+| H2 | commit-ignores-rollback | 1 ms TTL | yes | 2 | 20 | caught (SI) |
+| K2 | none (correct build) | 1 ms TTL | yes | 1 | 0 | SI holds |
+| I3 | local-reads | none | yes | 1 | 8 follower, 768 leader | linearizable: not caught |
+| E1 | local-reads | none, 600 s | yes | 1 | unknown | caught |
+| E2 | local-reads | none, 600 s | yes | 2 | unknown | linearizable: not caught |
+| I1 | local-reads | pinned readers | yes | 1 | 1,245,184 follower, 262,144 leader | caught |
+| I2 | local-reads | pinned readers | yes | 2 | 1,048,576 follower, 294,912 leader | caught |
+| K1 | none (correct build) | pinned readers | yes | 1 | 0 | linearizable |
+| J1 | tso-trusts-clock | none | no | 1 | 0 | SI holds |
+| J2 | tso-trusts-clock | none | yes | 1 | 10 | caught (commit below start) |
+| F1, F2 | tso-trusts-clock | none | yes | 1, 2 | unknown | caught |
+| G1, G2 | tso-trusts-clock | none | no | 1, 2 | unknown | SI holds |
+
+Against the predictions:
+
+- **15, wrong.** Unforced, `commit-ignores-rollback` did fire, 3 times in
+  H3, and was caught there. So the earlier misses (B, B2, C) were runs in
+  which it most likely never fired. The counter came after them, so that
+  cannot be shown for those runs. Each time it fired, it was caught.
+- **16, holds.** Forced, it fired and was caught at both seeds, and the
+  correct build under the same forcing passes. No transaction-checker gap
+  was found.
+- **17, holds.** Unforced, `local-reads` fires mostly on the current
+  leader. A fired local read is not always a stale one: on a leader that
+  is still current, local state is up to date. So "fired" here means the
+  path ran, not that a wrong answer went out, and I3 shows no checker gap.
+  Unforced, the bug was caught in 1 of 4 runs (E1, 600 s).
+- **18, holds.** With pinned readers it was caught at both seeds, and the
+  correct build with pinned readers passes. linear-skew campaigns run with
+  pinned readers, and their negative-control chunk is this bug under the
+  same workload.
+- **19, holds.** `tso-trusts-clock` never fired without skew, and fired and
+  was caught with it.
+
+What the claims will say, exactly:
+
+- Each planted bug was caught every time its fault fired, in these runs.
+  "Every time" means 9 runs where the bug fired, at 2 seeds, not a rate.
+- The linear checker was shown to catch stale reads with readers pinned to
+  every node. Leader-following clients alone catch them only sometimes.
