@@ -312,3 +312,12 @@ list:
    sequence, not by stamp. A retired replica's directory is named
    `retired-<shard>-<wall ns>`, and only an identical nanosecond for one
    shard could collide. Nothing compares either across nodes.
+
+**After merge: what the `commit-ignores-rollback` counts mean.** Runs H1,
+H2, H3, NC1 and NC2 were made before the counting moved: then, a firing
+was counted for each rolled-back key a commit passed over, even if that
+commit then aborted at a later key and wrote nothing. Since bddd6ef a
+firing is counted only once its batch is written. So those runs' fired
+counts (8, 20, 3, 6 and 6) are upper bounds on firings under the current
+definition. Their verdicts are unchanged: a violation there needed at
+least one real firing.

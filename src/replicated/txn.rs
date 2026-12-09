@@ -259,6 +259,25 @@ pub fn prewrite(
 /// `commit_ts`. Idempotent. Refused (nothing applied) if any key has
 /// neither our lock nor our commit record.
 pub fn commit(db: &Db, keys: &[Vec<u8>], start_ts: u64, commit_ts: u64) -> Result<Outcome> {
+    let ignore_rollback = broken("commit-ignores-rollback");
+    let (outcome, fired) = commit_with(db, keys, start_ts, commit_ts, ignore_rollback)?;
+    for _ in 0..fired {
+        crate::broken_fired("commit-ignores-rollback");
+    }
+    Ok(outcome)
+}
+
+/// `commit`, with the `commit-ignores-rollback` negative control as an
+/// argument (always false without the `negative-controls` feature), and
+/// the number of times that bug changed what was written: 0 unless the
+/// batch it was part of was written.
+fn commit_with(
+    db: &Db,
+    keys: &[Vec<u8>],
+    start_ts: u64,
+    commit_ts: u64,
+    ignore_rollback: bool,
+) -> Result<(Outcome, u32)> {
     let mut ops = Vec::new();
     let mut fired = 0;
     for k in keys {
@@ -270,13 +289,13 @@ pub fn commit(db: &Db, keys: &[Vec<u8>], start_ts: u64, commit_ts: u64) -> Resul
                 ops.push(WriteOp::Delete(lock_key(k)));
             }
             KeyStatus::Committed { .. } => {}
-            KeyStatus::RolledBack if broken("commit-ignores-rollback") => {
+            KeyStatus::RolledBack if ignore_rollback => {
                 fired += 1;
                 let mut rec = vec![b'c'];
                 rec.extend_from_slice(&start_ts.to_be_bytes());
                 ops.push(WriteOp::Put(write_key(k, commit_ts), rec));
             }
-            KeyStatus::RolledBack | KeyStatus::Missing => return Ok(Outcome::Aborted),
+            KeyStatus::RolledBack | KeyStatus::Missing => return Ok((Outcome::Aborted, 0)),
         }
     }
     if !ops.is_empty() {
@@ -284,10 +303,7 @@ pub fn commit(db: &Db, keys: &[Vec<u8>], start_ts: u64, commit_ts: u64) -> Resul
     }
     // Counted once the batch is written: a commit that went on to abort
     // at a later key changed nothing.
-    for _ in 0..fired {
-        crate::broken_fired("commit-ignores-rollback");
-    }
-    Ok(Outcome::Ok)
+    Ok((Outcome::Ok, fired))
 }
 
 /// Abort `start_ts` at `keys`: drop its locks and staged data and leave a
@@ -981,6 +997,46 @@ mod tests {
         let r = prewrite(&db, 6, b"p", 100, &[m("p", Some("1")), m("q", Some("2"))]).unwrap();
         assert!(matches!(r, Outcome::Locked { .. }));
         assert_eq!(db.get(&lock_key(b"p")).unwrap(), None, "partial prewrite");
+    }
+
+    /// The planted `commit-ignores-rollback` bug counts a firing only when
+    /// its write lands: a commit that aborts at a later key wrote nothing,
+    /// so it fired nothing. Without the bug a rolled-back key aborts.
+    #[test]
+    fn a_planted_commit_over_a_rollback_counts_only_what_it_wrote() {
+        let (_d, db) = db();
+        let a = b"a".to_vec();
+        assert_eq!(
+            prewrite(&db, 10, b"a", 100, &[m("a", Some("1"))]).unwrap(),
+            Outcome::Ok
+        );
+        assert_eq!(
+            rollback(&db, std::slice::from_ref(&a), 10).unwrap(),
+            Outcome::Ok
+        );
+
+        // "a" rolled back, then "zz" never prewritten: aborts, counts 0.
+        let both = [a.clone(), b"zz".to_vec()];
+        assert_eq!(
+            commit_with(&db, &both, 10, 12, true).unwrap(),
+            (Outcome::Aborted, 0)
+        );
+        assert_eq!(status(&db, b"a", 10).unwrap(), KeyStatus::RolledBack);
+
+        // The correct build refuses outright.
+        assert_eq!(
+            commit_with(&db, std::slice::from_ref(&a), 10, 12, false).unwrap(),
+            (Outcome::Aborted, 0)
+        );
+        // The planted bug writes over the rollback, and counts it once.
+        assert_eq!(
+            commit_with(&db, &[a], 10, 12, true).unwrap(),
+            (Outcome::Ok, 1)
+        );
+        assert_eq!(
+            status(&db, b"a", 10).unwrap(),
+            KeyStatus::Committed { commit_ts: 12 }
+        );
     }
 
     #[test]

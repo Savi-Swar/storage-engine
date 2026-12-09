@@ -62,7 +62,8 @@ default = []
 rocksdb-bench = ["rocksdb"]
 # Deliberately broken servers for negative-control runs of the
 # Jepsen checkers (RKV_BREAK=ignore-locks | no-first-committer-wins |
-# learner-read-quorum | tso-trusts-clock | local-reads).
+# learner-read-quorum | tso-trusts-clock | commit-ignores-rollback |
+# local-reads).
 negative-controls = []
 
 [dev-dependencies]
