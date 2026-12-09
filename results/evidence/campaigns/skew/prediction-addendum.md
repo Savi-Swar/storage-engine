@@ -192,7 +192,12 @@ Against the predictions:
 
 What the claims will say, exactly:
 
-- Each planted bug was caught every time its fault fired, in these runs.
-  "Every time" means 9 runs where the bug fired, at 2 seeds, not a rate.
-- The linear checker was shown to catch stale reads with readers pinned to
-  every node. Leader-following clients alone catch them only sometimes.
+- The two transaction bugs, `commit-ignores-rollback` and
+  `tso-trusts-clock`, were caught in every run where they fired: H1, H2,
+  H3 and J2. That is 4 runs at 2 seeds, not a rate.
+- `local-reads` fired without being caught in I3. Its counter counts reads
+  served without the round, not stale answers, so I3 shows the path ran,
+  not that a stale value went out. With readers pinned to every node it
+  was caught at both seeds (I1, I2). The linear checker is claimed to
+  catch stale reads under that workload, not under leader-following
+  clients alone.
