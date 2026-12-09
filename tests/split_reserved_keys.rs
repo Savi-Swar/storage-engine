@@ -49,11 +49,17 @@ fn check(db: &Db, keys: impl IntoIterator<Item = u32>, tag: &str) {
 
 /// `compact_all`, failing the test if compaction is still finding work
 /// after 20 seconds.
+///
+/// The thread drops its handle before it answers: a test that drops `db`
+/// and reopens the directory once this returns must find the database
+/// closed, not still open (and its lock file held) through this thread.
 fn settle(db: &Arc<Db>) {
     let (tx, rx) = mpsc::channel();
     let d = db.clone();
     std::thread::spawn(move || {
-        let _ = tx.send(d.compact_all());
+        let done = d.compact_all();
+        drop(d);
+        let _ = tx.send(done);
     });
     rx.recv_timeout(Duration::from_secs(20))
         .expect("compaction never came to rest")
