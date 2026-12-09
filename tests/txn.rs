@@ -445,52 +445,68 @@ fn bump(c: &mut ShardedClient, key: &[u8], hold: bool) -> Result<u64, TxnError> 
     r
 }
 
+/// Retried, under `under_one_leader`, only if shard 0's leader moved: a
+/// leader that steps down drops its holds, so a holder that took its start
+/// timestamp before can conflict with the next holder the new leader lets
+/// in. In run 48428079181 shard 0's leader stepped down 65 ms after the
+/// first transaction (term 3, back at term 4), and one holder conflicted
+/// that way with no hold missed.
 #[test]
 fn holders_of_a_row_take_turns_instead_of_conflicting() {
     let (_cl, admin) = two_shards();
-    let key = b"a/counter".to_vec();
     const WORKERS: u64 = 4;
     const EACH: u64 = 15;
-    let mut workers = Vec::new();
-    for _ in 0..WORKERS {
-        let (map, key) = (admin.map.clone(), key.clone());
-        workers.push(std::thread::spawn(move || {
-            let mut c = client(&map);
-            c.hold_wait_ms = 1_500;
-            let (mut done, mut conflicts) = (0, 0u64);
-            while done < EACH {
-                match bump(&mut c, &key, true) {
-                    Ok(_) => done += 1,
-                    Err(TxnError::Conflict(_)) => conflicts += 1,
-                    Err(e) => panic!("bump: {e}"),
+    let mut round = 0;
+    under_one_leader(&admin, || {
+        // A fresh row per attempt, so each counts from 0.
+        round += 1;
+        let key = format!("a/counter{round}").into_bytes();
+        let mut workers = Vec::new();
+        for _ in 0..WORKERS {
+            let (map, key) = (admin.map.clone(), key.clone());
+            workers.push(std::thread::spawn(move || {
+                let mut c = client(&map);
+                c.hold_wait_ms = 1_500;
+                let (mut done, mut conflicts) = (0, 0u64);
+                while done < EACH {
+                    match bump(&mut c, &key, true) {
+                        Ok(_) => done += 1,
+                        Err(TxnError::Conflict(_)) => conflicts += 1,
+                        Err(e) => panic!("bump: {e}"),
+                    }
                 }
-            }
-            (conflicts, c.stats)
-        }));
-    }
-    let (mut conflicts, mut holds, mut missed) = (0, 0, 0);
-    for w in workers {
-        let (c, stats) = w.join().unwrap();
-        conflicts += c;
-        holds += stats.holds;
-        missed += stats.holds_missed;
-    }
-    let mut c = client(&admin.map);
-    let t = c.begin().unwrap();
-    assert_eq!(
-        balance(c.txn_get(&t, &key).unwrap()),
-        (WORKERS * EACH) as i64
-    );
-    eprintln!("holds: {holds} granted, {missed} missed, {conflicts} conflicts");
-    // One hold per attempt. A transaction that held its row started after
-    // the previous holder committed, so nothing refused its prewrite: there
-    // is a conflict only if some attempt went ahead without the hold (its
-    // wait ran out). One such attempt can refuse more than one holder, so
-    // the count of misses does not bound the count of conflicts.
-    assert_eq!(holds + missed, WORKERS * EACH + conflicts);
-    if missed == 0 {
-        assert_eq!(conflicts, 0, "every attempt held its row");
-    }
+                (conflicts, c.stats)
+            }));
+        }
+        let (mut conflicts, mut holds, mut missed) = (0, 0, 0);
+        for w in workers {
+            let (c, stats) = w.join().unwrap();
+            conflicts += c;
+            holds += stats.holds;
+            missed += stats.holds_missed;
+        }
+        // Whatever the leader did, every increment landed exactly once.
+        let mut c = client(&admin.map);
+        let t = c.begin().unwrap();
+        assert_eq!(
+            balance(c.txn_get(&t, &key).unwrap()),
+            (WORKERS * EACH) as i64
+        );
+        eprintln!("holds: {holds} granted, {missed} missed, {conflicts} conflicts");
+        // One hold per attempt. A transaction that held its row started after
+        // the previous holder committed, so nothing refused its prewrite: there
+        // is a conflict only if some attempt went ahead without the hold (its
+        // wait ran out) or lost it with its leader. One such attempt can
+        // refuse more than one holder, so the count of misses does not bound
+        // the count of conflicts.
+        assert_eq!(holds + missed, WORKERS * EACH + conflicts);
+        if missed == 0 && conflicts != 0 {
+            return Err(format!(
+                "every attempt held its row, yet {conflicts} conflicted"
+            ));
+        }
+        Ok(())
+    });
 }
 
 #[test]
