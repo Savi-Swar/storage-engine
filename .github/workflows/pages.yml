@@ -3,6 +3,12 @@ name: pages
 # Publish saviturswarup.com/storage-engine/ from the committed results.
 # scripts/build_site.py computes every number on the page from results/;
 # nothing is typed by hand.
+#
+# Two jobs, as in GitHub's Pages starter workflow. With build and deploy in
+# one job, deploy-pages listed the run's artifacts a fraction of a second
+# after upload-pages-artifact finished and found none ("No artifacts named
+# github-pages"), failing two of three push runs in a row. The job
+# boundary gives the artifact listing time to catch up.
 on:
   push:
     branches: [main]
@@ -23,12 +29,9 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  deploy:
+  build:
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
       - name: Build site from results/
@@ -37,5 +40,14 @@ jobs:
       - uses: actions/upload-pages-artifact@v3
         with:
           path: _site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
       - id: deployment
         uses: actions/deploy-pages@v4
