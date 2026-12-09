@@ -142,6 +142,11 @@ enum Cmd {
         /// Honour fault-injection requests from the jepsen harness.
         #[arg(long)]
         chaos: bool,
+        /// Start with this node's wall clock stepped by this many
+        /// milliseconds from the host's (negative: back), as a host whose
+        /// clock was stepped would. Needs --chaos.
+        #[arg(long, default_value_t = 0, allow_negative_numbers = true)]
+        clock_skew_ms: i64,
         /// Start empty, as a member of no group, and wait to be added
         /// (`rkv add-node` then `rkv rebalance`). Only on a fresh --dir.
         #[arg(long)]
@@ -291,6 +296,7 @@ fn main() {
             snapshot_threshold,
             no_sync,
             chaos,
+            clock_skew_ms,
             join,
             trace_mb,
             no_check_quorum,
@@ -303,6 +309,12 @@ fn main() {
                 report(info);
                 std::process::abort();
             }));
+            assert!(
+                clock_skew_ms == 0 || chaos,
+                "--clock-skew-ms is fault injection and needs --chaos"
+            );
+            // Before the node starts: its first request id reads the clock.
+            lsm::rt::set_wall_skew(clock_skew_ms.saturating_mul(1_000_000));
             let nodes = parse_nodes(peers);
             assert!(nodes.contains_key(&id), "this node's id must be in --peer");
             let mut cfg = NodeConfig::new(id, dir, nodes);

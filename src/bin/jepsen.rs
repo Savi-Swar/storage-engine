@@ -18,6 +18,15 @@
 //! 150 ms, so such a bug cannot hide in the step-down race; reads must be
 //! linearizable either way.
 //!
+//! The `skew` nemesis (not in the default set) steps one node's wall clock
+//! to a new offset from the host's, anywhere in ±10 minutes, through its
+//! chaos endpoint; the monotonic clock is untouched. The offset is the
+//! node's until the next step, as a host's stepped clock would be: a
+//! restart after a kill starts with it (`rkv --clock-skew-ms`). The final
+//! heal sets every offset back to zero. Shard 0's leader puts its clock
+//! into each timestamp it hands out, so a step forward on that leader
+//! makes every open transaction's lock look expired at once.
+//!
 //! `--txn` switches to cross-shard transactions: the cluster is split into
 //! two shards at "m", clients run bank transfers between accounts on both
 //! shards and read-only audits of every balance, and the history is checked
@@ -64,8 +73,8 @@ struct Args {
     keys: u64,
     #[arg(long, default_value_t = 7100)]
     base_port: u16,
-    /// Comma-separated subset of kill,pause,partition,stall,learner; "none"
-    /// for a control run.
+    /// Comma-separated subset of kill,pause,partition,stall,learner,skew;
+    /// "none" for a control run.
     #[arg(long, default_value = "kill,pause,partition,stall")]
     nemesis: String,
     #[arg(long, default_value_t = 1)]
@@ -100,6 +109,16 @@ struct Args {
     /// Start every node with Raft check-quorum off (see the module docs).
     #[arg(long)]
     no_check_quorum: bool,
+    /// `--txn`: how long a transaction's locks live before a reader may roll
+    /// it back. Short TTLs make readers roll back live transactions, so
+    /// their commits must see the rollback and abort.
+    #[arg(long, default_value_t = lsm::replicated::client::TXN_LOCK_TTL_MS)]
+    lock_ttl_ms: u64,
+    /// Register mode: add one reader per voter that never leaves its node
+    /// (always on with the learner nemesis), so followers and deposed
+    /// leaders serve reads too, not only the current leader.
+    #[arg(long)]
+    pinned_readers: bool,
 }
 
 struct Node {
@@ -110,6 +129,9 @@ struct Node {
     paused: bool,
     /// The learner nemesis's spare: starts empty and waits to be added.
     join: bool,
+    /// This node's wall clock, in milliseconds from the host's (the skew
+    /// nemesis); a restart keeps it.
+    skew_ms: i64,
 }
 
 struct Cluster {
@@ -153,6 +175,9 @@ impl Cluster {
             .stderr(log);
         if !self.check_quorum {
             cmd.arg("--no-check-quorum");
+        }
+        if n.skew_ms != 0 {
+            cmd.arg(format!("--clock-skew-ms={}", n.skew_ms));
         }
         for p in &self.peers {
             cmd.arg("--peer").arg(p);
@@ -265,6 +290,35 @@ fn clear_chaos_all(addrs: &[String], attempts: u32) -> Vec<String> {
     failed
 }
 
+/// Firings of the negative control's bug, per kind, added up over the
+/// nodes: each node logs `RKV_BREAK <what> fired <n> times` at powers of
+/// two (`lsm::broken_fired`), so its last line per kind is a lower bound
+/// within a factor of two, and a kind absent from every log never fired.
+fn break_fired(dirs: &[(u64, PathBuf)]) -> BTreeMap<String, u64> {
+    let mut total = BTreeMap::new();
+    for (id, dir) in dirs {
+        let log = fs::read_to_string(dir.join(format!("node{id}.log"))).unwrap_or_default();
+        let mut node: BTreeMap<String, u64> = BTreeMap::new();
+        for line in log.lines() {
+            let Some(rest) = line.strip_prefix("RKV_BREAK ") else {
+                continue;
+            };
+            let Some((what, n)) = rest.rsplit_once(" fired ") else {
+                continue;
+            };
+            let Some(n) = n.strip_suffix(" times").and_then(|n| n.parse::<u64>().ok()) else {
+                continue;
+            };
+            let e = node.entry(what.to_string()).or_insert(0);
+            *e = (*e).max(n);
+        }
+        for (what, n) in node {
+            *total.entry(what).or_insert(0) += n;
+        }
+    }
+    total
+}
+
 fn loadavg() -> String {
     if let Ok(o) = Command::new("sysctl").args(["-n", "vm.loadavg"]).output() {
         if o.status.success() {
@@ -330,6 +384,7 @@ fn main() {
             child: None,
             paused: false,
             join: false,
+            skew_ms: 0,
         });
     }
     let learner_nemesis = nemeses.iter().any(|x| x == "learner");
@@ -345,6 +400,7 @@ fn main() {
             child: None,
             paused: false,
             join: true,
+            skew_ms: 0,
         });
     }
     let mut cluster = Cluster {
@@ -398,11 +454,13 @@ fn main() {
     let mut workers = Vec::new();
     if let Some((map, _)) = &txn_setup {
         for w in 0..args.clients {
+            let mut client = ShardedClient::new(map.clone());
+            client.timeout = Duration::from_millis(args.op_timeout_ms);
+            client.lock_ttl_ms = args.lock_ttl_ms;
             workers.push(spawn_txn_worker(
-                map.clone(),
+                client,
                 args.seed * 1000 + w as u64,
                 args.accounts,
-                Duration::from_millis(args.op_timeout_ms),
                 stop.clone(),
                 txn_hist.clone(),
                 stats.clone(),
@@ -470,7 +528,7 @@ fn main() {
     // client in another datacenter would keep reaching it. (A client that
     // follows the leader hangs on its next write there and moves on, so it
     // stops reading from the old leader before the new one takes writes.)
-    let pinned: Vec<String> = if learner_nemesis && !args.txn {
+    let pinned: Vec<String> = if (learner_nemesis || args.pinned_readers) && !args.txn {
         addrs.clone()
     } else {
         Vec::new()
@@ -599,6 +657,40 @@ fn main() {
                             note(&schedule, format!("stall off on node {}", idx + 1));
                         }
                     }
+                    "skew" => {
+                        // Back, forward, or straight again, as NTP or an
+                        // operator stepping a host's clock would.
+                        let ms: i64 = match rng.gen_range(0..4) {
+                            0 => 0,
+                            1 => rng.gen_range(1_000..=600_000),
+                            _ => -rng.gen_range(1_000..=600_000),
+                        };
+                        let mut c = cluster.lock().unwrap();
+                        c.nodes[idx].skew_ms = ms;
+                        let alive = c.alive(idx) && !c.nodes[idx].paused;
+                        drop(c);
+                        // The offset is per process: one server takes it.
+                        let applied = alive
+                            && chaos_addrs[idx].iter().any(|a| {
+                                let mut cl = Client::new(vec![a.clone()]);
+                                cl.rpc_timeout = Duration::from_millis(300);
+                                cl.clock_skew(ms * 1_000_000).is_ok()
+                            });
+                        note(
+                            &schedule,
+                            format!(
+                                "clock of node {} at {:+.3} s{}",
+                                idx + 1,
+                                ms as f64 / 1000.0,
+                                if applied {
+                                    ""
+                                } else {
+                                    " (from its next start)"
+                                }
+                            ),
+                        );
+                        thread::sleep(Duration::from_millis(rng.gen_range(1000..4000)));
+                    }
                     "learner" => {
                         let Some((sid, saddr)) = &spare else { continue };
                         let mut admin = Admin::new(ShardMap::single(voters.clone()));
@@ -670,6 +762,33 @@ fn main() {
         }
     }
     thread::sleep(Duration::from_millis(500));
+    // Straighten every clock the skew nemesis moved (the oracle keeps any
+    // timestamps it already handed out ahead of real time).
+    let skewed: Vec<usize> = {
+        let mut c = cluster.lock().unwrap();
+        let v: Vec<usize> = (0..c.nodes.len())
+            .filter(|&i| c.nodes[i].skew_ms != 0)
+            .collect();
+        for &i in &v {
+            c.nodes[i].skew_ms = 0;
+        }
+        v
+    };
+    for i in skewed {
+        let ok = (0..25).any(|attempt| {
+            if attempt > 0 {
+                thread::sleep(Duration::from_millis(200));
+            }
+            chaos_addrs[i].iter().any(|a| {
+                let mut cl = Client::new(vec![a.clone()]);
+                cl.rpc_timeout = Duration::from_millis(300);
+                cl.clock_skew(0).is_ok()
+            })
+        });
+        if !ok {
+            eprintln!("warning: clock of node {} not set back", i + 1);
+        }
+    }
     let not_cleared = clear_chaos_all(&all_chaos, 25);
     if !not_cleared.is_empty() {
         eprintln!("warning: chaos not cleared on {not_cleared:?}");
@@ -756,6 +875,13 @@ fn main() {
     }
     fs::create_dir_all(&args.out).unwrap();
     let out_path = args.out.join(format!("{ts}.json"));
+    let dirs: Vec<(u64, PathBuf)> = cluster
+        .lock()
+        .unwrap()
+        .nodes
+        .iter()
+        .map(|n| (n.id, n.dir.clone()))
+        .collect();
     let report = serde_json::json!({
         "timestamp": ts,
         "machine": { "load_before": load_before, "load_after": load_after,
@@ -769,8 +895,13 @@ fn main() {
                     // Which servers ran: check-quorum, and the negative
                     // control (if any) the nodes inherited.
                     "check_quorum": !args.no_check_quorum,
+                    "pinned_readers": (learner_nemesis || args.pinned_readers) && !args.txn,
+                    "lock_ttl_ms": args.txn.then_some(args.lock_ttl_ms),
                     "negative_controls_build": cfg!(feature = "negative-controls"),
                     "rkv_break": std::env::var("RKV_BREAK").ok() },
+        // How often the negative control's bug fired, from the node logs
+        // (empty for a correct build).
+        "rkv_break_fired": break_fired(&dirs),
         "stats": *stats,
         "history_len": history.len(),
         "checker": { "seconds": check_s, "peak_rss_mb_before": rss_before_check,
@@ -991,18 +1122,15 @@ fn read_register(
 }
 
 fn spawn_txn_worker(
-    map: ShardMap,
+    mut c: ShardedClient,
     seed: u64,
     accounts: usize,
-    op_timeout: Duration,
     stop: Arc<AtomicBool>,
     hist: Arc<Mutex<Vec<TxnDone>>>,
     stats: Arc<Mutex<Stats>>,
 ) -> thread::JoinHandle<()> {
     thread::spawn(move || {
         let mut rng = StdRng::seed_from_u64(seed);
-        let mut c = ShardedClient::new(map);
-        c.timeout = op_timeout;
         while !stop.load(Ordering::Relaxed) {
             let audit = rng.gen_bool(0.25);
             let keys: Vec<usize> = if audit {
@@ -1165,4 +1293,45 @@ fn finish_txn(map: &ShardMap, init: TxnRecord, hist: Vec<TxnDone>, accounts: usi
         "problems": problems,
     });
     TxnResult { report, verdict }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn break_fired_adds_each_nodes_last_count_per_kind() {
+        let d = tempfile::tempdir().unwrap();
+        let n1 = d.path().join("n1");
+        let n2 = d.path().join("n2");
+        let n3 = d.path().join("n3");
+        for n in [&n1, &n2, &n3] {
+            fs::create_dir_all(n).unwrap();
+        }
+        fs::write(
+            n1.join("node1.log"),
+            "rkv node 1 hosting shards [0]\n\
+             RKV_BREAK local-reads (follower) fired 1 times\n\
+             RKV_BREAK local-reads (follower) fired 2 times\n\
+             RKV_BREAK local-reads (leader) fired 1 times\n\
+             RKV_BREAK local-reads (follower) fired 4 times\n",
+        )
+        .unwrap();
+        // A restart starts counting again; the larger count stands.
+        fs::write(
+            n2.join("node2.log"),
+            "RKV_BREAK local-reads (follower) fired 8 times\n\
+             RKV_BREAK local-reads (follower) fired 1 times\n\
+             RKV_BREAK not a count\n",
+        )
+        .unwrap();
+        // n3 has no log at all.
+        let got = break_fired(&[(1, n1), (2, n2), (3, n3)]);
+        let want: BTreeMap<String, u64> = [
+            ("local-reads (follower)".to_string(), 12),
+            ("local-reads (leader)".to_string(), 1),
+        ]
+        .into();
+        assert_eq!(got, want);
+    }
 }

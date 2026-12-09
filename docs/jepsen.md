@@ -60,6 +60,34 @@ after which the op is recorded as unresponded), and runs a seeded nemesis:
   transport drop Raft messages to and from those peers in both
   directions); healed 1 to 4 s later. No root, no `pf`;
 - `stall`: 200 ms sleep before every log sync on one node for 1 to 3 s;
+- `skew` (not in the default set): step one node's wall clock to a new
+  offset from the host's, through its chaos endpoint
+  (`RequestKind::ClockSkew`). How, exactly: an offset added inside the
+  process to every wall-clock read (`rt::system_time`, via
+  `rt::set_wall_skew`), not libfaketime and not the host clock. Steps
+  only, no drift: the skewed clock runs at the host's rate. Each step
+  draws the node's new offset uniformly from +1 to +600 s (a quarter of
+  steps), -1 to -600 s (half) or exactly 0 (a quarter). The monotonic
+  clock that drives Raft's timers is untouched. The offset stays with the node
+  through kills, as a stepped host clock would: the restart gets
+  `rkv server --clock-skew-ms`. The final heal sets every clock straight.
+  The wall clock feeds the timestamp oracle (shard 0's leader puts its
+  clock into each timestamp, never below the last one). Its negative
+  control, `RKV_BREAK=tso-trusts-clock`, keeps the counter only within
+  one millisecond and otherwise takes the leader's clock even when it is
+  behind: timestamps then go backwards whenever shard 0's leader has a
+  clock behind the last timestamp, which must show as an SI violation or
+  a wrong total. Prediction, addendum and short-run results:
+  `results/evidence/campaigns/skew/`;
+- two switches for forcing a negative control's path. `--pinned-readers`
+  (register mode) adds one reader per voter that never leaves its node, as
+  the learner nemesis always does, so followers and deposed leaders serve
+  reads, not only the current leader. `--lock-ttl-ms` (txn mode, default
+  3000) shortens how long a transaction's locks live, so readers roll back
+  live transactions. A negative-controls build logs each firing of its
+  planted bug (`RKV_BREAK <what> fired <n> times`), and the report adds
+  them up as `rkv_break_fired`: a control that was not caught then shows
+  whether its bug ever fired;
 - `learner` (not in the default set): a spare node, started empty with
   `--join`, is added to shard 0 as a Raft learner; the shard's leader and
   the learner are cut off from the other voters for 1 to 4 s; then the cut

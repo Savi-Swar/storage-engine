@@ -179,6 +179,20 @@ impl Inbox {
                 replier.reply(&Response { id, body });
                 true
             }
+            Request {
+                id,
+                session: _,
+                kind: super::command::RequestKind::ClockSkew { ns },
+            } => {
+                let body = if self.chaos.enabled {
+                    super::rt::set_wall_skew(ns);
+                    super::command::ResponseBody::Ok
+                } else {
+                    super::command::ResponseBody::Error("chaos disabled".into())
+                };
+                replier.reply(&Response { id, body });
+                true
+            }
             r => self
                 .events
                 .send(Event::Client(r, replier, super::rt::now()))
@@ -583,6 +597,35 @@ mod tests {
                 if chaos_on { 5 } else { 0 }
             );
             // Answered off the server loop: nothing reaches it.
+            assert!(rx.try_recv().is_err());
+        }
+    }
+
+    /// A clock step is answered by the inbox like the other faults, and
+    /// refused without chaos. (Only a zero step is applied here: the
+    /// offset is per process, and other tests in this binary read the
+    /// wall clock; tests/clock_skew.rs moves it in a process of its own.)
+    #[test]
+    fn a_clock_step_is_honoured_only_with_chaos() {
+        use super::super::command::{RequestKind, ResponseBody};
+        for (chaos_on, ns) in [(false, 5_000_000_000), (true, 0)] {
+            let (ib, rx) = inbox(chaos_on);
+            let got = Arc::new(Mutex::new(Vec::new()));
+            let g = got.clone();
+            let replier = Replier::from_fn(move |r: &Response| g.lock().push(r.clone()));
+            let req = Request {
+                id: 4,
+                session: None,
+                kind: RequestKind::ClockSkew { ns },
+            };
+            assert!(ib.request(req, replier));
+            let body = if chaos_on {
+                ResponseBody::Ok
+            } else {
+                ResponseBody::Error("chaos disabled".into())
+            };
+            assert_eq!(*got.lock(), vec![Response { id: 4, body }]);
+            assert_eq!(super::super::rt::wall_skew(), 0);
             assert!(rx.try_recv().is_err());
         }
     }

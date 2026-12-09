@@ -114,6 +114,32 @@ impl Client {
         }
     }
 
+    /// Step the wall clock of the node this client is connected to by `ns`
+    /// nanoseconds from its host's (the server must run with chaos
+    /// enabled), replacing any earlier step. Does not follow leader hints.
+    pub fn clock_skew(&mut self, ns: i64) -> Result<(), ClientError> {
+        let req = Request {
+            id: self.next_id,
+            kind: RequestKind::ClockSkew { ns },
+            session: None,
+        };
+        self.next_id += 1;
+        match self.attempt(&req) {
+            Ok(Response {
+                body: ResponseBody::Ok,
+                ..
+            }) => Ok(()),
+            Ok(r) => Err(ClientError::Rejected(format!("{:?}", r.body))),
+            Err(e) => {
+                self.conn = None;
+                match self.foreign.take() {
+                    Some(why) => Err(ClientError::WrongCluster(why)),
+                    None => Err(ClientError::Unavailable(e.to_string())),
+                }
+            }
+        }
+    }
+
     /// Fault injection on the node this client is connected to (the server
     /// must run with chaos enabled). Does not follow leader hints.
     pub fn chaos(
@@ -428,6 +454,9 @@ pub struct ShardedClient {
     /// The wait must stay under a per-shard client's reply timeout.
     pub hold_ttl_ms: u64,
     pub hold_wait_ms: u64,
+    /// How long this client's transactions' locks live before readers may
+    /// roll them back ([`TXN_LOCK_TTL_MS`] unless a harness shortens it).
+    pub lock_ttl_ms: u64,
 }
 
 impl ShardedClient {
@@ -443,6 +472,7 @@ impl ShardedClient {
             last_conflict: None,
             hold_ttl_ms: ROW_HOLD_TTL_MS,
             hold_wait_ms: ROW_HOLD_WAIT_MS,
+            lock_ttl_ms: TXN_LOCK_TTL_MS,
         }
     }
 
@@ -1183,7 +1213,7 @@ impl ShardedClient {
             return Ok(t.start_ts);
         };
         let start_ts = t.start_ts;
-        let ttl = txn::ms(TXN_LOCK_TTL_MS);
+        let ttl = txn::ms(self.lock_ttl_ms);
         let groups = self.by_shard(muts);
         let mut locked: Vec<Vec<Vec<u8>>> = Vec::new();
         for g in &groups {

@@ -19,7 +19,7 @@ use std::cell::RefCell;
 use std::fs::File;
 use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicI64, AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, RecvError, RecvTimeoutError, TryRecvError};
 use std::sync::Arc;
 use std::thread::JoinHandle;
@@ -136,11 +136,41 @@ pub fn elapsed(t: Instant) -> Duration {
     now().saturating_duration_since(t)
 }
 
+/// Offset added to the operating system's wall clock, in nanoseconds: the
+/// harness's clock-skew fault (`rkv --chaos`), so a node can read a host
+/// clock stepped forward or back without root. Zero unless set. A
+/// simulation's clock does not see it; it skews its own (`sim::world`).
+static WALL_SKEW_NS: AtomicI64 = AtomicI64::new(0);
+
+/// Step this process's wall clock (`system_time`) by `ns` from the
+/// operating system's, replacing any earlier offset. The monotonic clock
+/// (`now`) is not touched.
+pub fn set_wall_skew(ns: i64) {
+    WALL_SKEW_NS.store(ns, Ordering::SeqCst);
+}
+
+/// The offset [`set_wall_skew`] last set.
+pub fn wall_skew() -> i64 {
+    WALL_SKEW_NS.load(Ordering::SeqCst)
+}
+
 pub fn system_time() -> SystemTime {
     HOOKS.with(|h| match &*h.borrow() {
         Some(h) => h.system_time(),
-        None => SystemTime::now(),
+        None => skewed(SystemTime::now(), wall_skew()),
     })
+}
+
+/// `t` moved by `ns` nanoseconds (negative: earlier). If the platform's
+/// `SystemTime` cannot hold the result, `t` unmoved.
+fn skewed(t: SystemTime, ns: i64) -> SystemTime {
+    let d = Duration::from_nanos(ns.unsigned_abs());
+    let moved = if ns >= 0 {
+        t.checked_add(d)
+    } else {
+        t.checked_sub(d)
+    };
+    moved.unwrap_or(t)
 }
 
 pub fn sleep(d: Duration) {
@@ -481,6 +511,20 @@ mod tests {
     use super::*;
     use std::sync::mpsc;
     use std::sync::Mutex;
+
+    #[test]
+    fn a_skewed_wall_clock_moves_by_the_offset_either_way() {
+        let t = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000);
+        assert_eq!(skewed(t, 0), t);
+        assert_eq!(skewed(t, 2_000_000_000), t + Duration::from_secs(2));
+        assert_eq!(skewed(t, -600_000_000_000), t - Duration::from_secs(600));
+        // Behind the epoch is a reading like any other; callers that need
+        // time since the epoch take their own fallback for it.
+        assert_eq!(
+            skewed(SystemTime::UNIX_EPOCH, -1),
+            SystemTime::UNIX_EPOCH - Duration::from_nanos(1)
+        );
+    }
 
     /// A clock that only moves when asked to, and a log of the hooks used.
     struct Fake {

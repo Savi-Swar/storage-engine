@@ -219,6 +219,13 @@ pub enum RequestKind {
         partition_from: Vec<u64>,
         disk_stall_ms: u64,
     },
+    /// Fault injection (only honoured with chaos enabled): this node's
+    /// wall clock reads `ns` nanoseconds from the host's, replacing any
+    /// earlier offset; `rt::set_wall_skew`. Separate from `Chaos` so a
+    /// skew outlives the partitions and stalls set and healed around it.
+    ClockSkew {
+        ns: i64,
+    },
     /// Admin: split the shard that owns `at` there; the upper half becomes
     /// `new_shard`. Goes through the shard's log.
     Split {
@@ -329,6 +336,11 @@ impl Request {
                 b.push(*kind);
                 put_varint(&mut b, *node);
                 put_bytes(&mut b, addr.as_bytes());
+            }
+            RequestKind::ClockSkew { ns } => {
+                b.push(19);
+                // Zigzag, so a step back is as short as a step forward.
+                put_varint(&mut b, ((ns << 1) ^ (ns >> 63)) as u64);
             }
             RequestKind::Status => b.push(8),
             RequestKind::TransferLeader { to } => {
@@ -448,6 +460,12 @@ impl Request {
                 limit: get_varint(b, &mut p)?,
             },
             18 => RequestKind::Txn(TxnOp::decode(get_bytes(b, &mut p)?)?),
+            19 => {
+                let z = get_varint(b, &mut p)?;
+                RequestKind::ClockSkew {
+                    ns: ((z >> 1) as i64) ^ -((z & 1) as i64),
+                }
+            }
             _ => return None,
         };
         let session = get_session(b, &mut p)?;
@@ -1083,6 +1101,12 @@ mod tests {
                 end: vec![],
                 limit: 500,
             },
+            RequestKind::ClockSkew { ns: 0 },
+            RequestKind::ClockSkew {
+                ns: -600_000_000_000,
+            },
+            RequestKind::ClockSkew { ns: i64::MAX },
+            RequestKind::ClockSkew { ns: i64::MIN },
         ];
         for (i, kind) in reqs.into_iter().enumerate() {
             let r = Request {

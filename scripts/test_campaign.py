@@ -59,15 +59,33 @@ class Workflow(unittest.TestCase):
         self.assertIn(f"timeout-minutes: {gen_campaign.BUDGET_MIN}", text)
         self.assertIn(f"max-parallel: {gen_campaign.MAX_PARALLEL}", text)
 
-    def test_only_a_learner_campaign_runs_the_negative_control_after_the_matrix(self):
+    def test_only_learner_and_skew_campaigns_run_the_negative_control(self):
         text = gen_campaign.render()
-        self.assertIn("^(linear|txn|learner)-([0-9]+)h-([0-9]+)j$", text)
+        self.assertIn(
+            "^(linear|txn|learner|linear-skew|txn-skew)-([0-9]+)h-([0-9]+)j$", text
+        )
         job = text[text.index("  negative-control:\n") : text.index("  summary:\n")]
         self.assertIn("needs: [plan, run]\n", job)
-        self.assertIn("if: always() && needs.plan.outputs.mode == 'learner'", job)
+        self.assertIn(
+            "if: always() && contains(fromJSON("
+            "'[\"learner\", \"linear-skew\", \"txn-skew\"]'),"
+            " needs.plan.outputs.mode)",
+            job,
+        )
         self.assertIn("--features negative-controls", job)
-        self.assertIn("RKV_BREAK: learner-read-quorum", job)
-        self.assertIn("name: campaign-learner-negative-control", job)
+        # Each mode's own bug: learner-read-quorum for learner, the
+        # clock-trusting oracle for txn-skew, local reads for linear-skew.
+        self.assertIn(
+            "RKV_BREAK: ${{ needs.plan.outputs.mode == 'learner'"
+            " && 'learner-read-quorum'"
+            " || needs.plan.outputs.mode == 'txn-skew'"
+            " && 'tso-trusts-clock' || 'local-reads' }}",
+            job,
+        )
+        self.assertIn("MODE: ${{ needs.plan.outputs.mode }}", job)
+        self.assertIn(
+            "name: campaign-${{ needs.plan.outputs.mode }}-negative-control", job
+        )
         self.assertIn("campaign_summary.py --negative-control out/0", job)
         # The matrix itself builds without the broken code.
         run = text[text.index("  run:\n") : text.index("  negative-control:\n")]
@@ -149,6 +167,8 @@ class Chunk(unittest.TestCase):
             ("linear", ""),
             ("txn", "--txn"),
             ("learner", "--nemesis learner --no-check-quorum"),
+            ("linear-skew", "--nemesis kill,pause,partition,stall,skew --pinned-readers"),
+            ("txn-skew", "--txn --nemesis kill,pause,partition,stall,skew"),
         ]:
             self.state("left", "1500")
             self.run_chunk(0, MODE=mode)
@@ -211,6 +231,55 @@ class Summary(unittest.TestCase):
         for fname, obj in files.items():
             with open(os.path.join(root, name, fname), "w") as f:
                 json.dump(obj, f) if not isinstance(obj, str) else f.write(obj)
+
+    def test_faults_and_anomalous_chunks_are_counted_by_fault_type(self):
+        def sched(*actions):
+            return [{"at_ms": i, "action": a} for i, a in enumerate(actions)]
+
+        clean = {
+            "params": {"duration_s": 600},
+            "nemesis_schedule": sched(
+                "kill -9 node 2",
+                "restart node 2",
+                "clock of node 1 at -594.843 s",
+                "clock of node 3 at +0.000 s (from its next start)",
+                "isolate node 1",
+                "heal partition",
+            ),
+        }
+        bad = {
+            "params": {"duration_s": 600},
+            "txn": {"problems": ["total 790 != 800"]},
+            "nemesis_schedule": sched(
+                "clock of node 2 at +147.941 s",
+                "disk stall 200 ms on node 3",
+                "stall off on node 3",
+                "SIGSTOP node 1",
+                "SIGCONT node 1",
+            ),
+        }
+        row = {"chunk": 0, "seed": 1, "duration_s": 600, "exit_code": 0}
+        with tempfile.TemporaryDirectory() as arts:
+            self.write(
+                arts,
+                "campaign-txn-skew-job0-chunk0",
+                {"1.json": clean, "chunk.json": row},
+            )
+            self.write(
+                arts,
+                "campaign-txn-skew-job0-chunk1",
+                {"2.json": bad, "chunk.json": {**row, "chunk": 1, "exit_code": 1}},
+            )
+            self.write(arts, "campaign-txn-skew-job0-state", {"left_s": "0"})
+            s = campaign_summary.summarize(arts, "txn-skew", 1200, 1, {})
+        self.assertEqual(
+            s["faults_by_type"],
+            {"kill": 1, "partition": 1, "pause": 1, "skew": 3, "stall": 1},
+        )
+        self.assertEqual(
+            s["anomalous_chunks_by_fault"], {"pause": 1, "skew": 1, "stall": 1}
+        )
+        self.assertEqual(s["nemesis_events"], 11)
 
     def test_counts_load_flags_anomalies_and_jobs_that_died(self):
         with tempfile.TemporaryDirectory() as arts:
@@ -386,6 +455,7 @@ class Summary(unittest.TestCase):
                 "duration_s": 600,
                 "exit_code": 1,
                 "linearizable": [False],
+                "fired": None,
                 "caught": True,
             },
         )
@@ -432,6 +502,50 @@ class Summary(unittest.TestCase):
                     check=False,
                 )
             self.assertEqual(p.returncode, want, p.stdout + p.stderr)
+
+    def txn_skew_arts(self, arts, neg_rc, neg_txn):
+        ok = {"params": {"duration_s": 600}, "txn": {"problems": []}}
+        row = {"chunk": 0, "seed": 1, "duration_s": 600, "exit_code": 0}
+        self.write(
+            arts, "campaign-txn-skew-job0-chunk0", {"1.json": ok, "chunk.json": row}
+        )
+        self.write(arts, "campaign-txn-skew-job0-state", {"left_s": "0"})
+        self.write(
+            arts,
+            "campaign-txn-skew-negative-control",
+            {
+                "2.json": {**ok, "txn": neg_txn},
+                "chunk.json": {**row, "seed": 99000, "exit_code": neg_rc},
+            },
+        )
+
+    def test_a_txn_skew_campaign_needs_an_si_violation_from_its_control(self):
+        caught = [
+            ("audit problem", 1, {"problems": ["total 790 != 800"]}),
+            ("SI violation", 1, {"problems": [], "si_violation": "cycle"}),
+        ]
+        for why, rc, txn in caught:
+            with tempfile.TemporaryDirectory() as arts:
+                self.txn_skew_arts(arts, rc, txn)
+                s = campaign_summary.summarize(arts, "txn-skew", 600, 1, {})
+            self.assertTrue(s["negative_control"]["caught"], why)
+            self.assertEqual(s["negative_control"]["linearizable"], [None], why)
+            self.assertEqual(campaign_summary.problems(s), [], why)
+        missed = [
+            ("passed", 0, {"problems": []}),
+            # Exit 1 with a clean report is not a detection either.
+            ("exit 1, clean report", 1, {"problems": []}),
+            ("invalid", 4, {"problems": ["total 790 != 800"]}),
+        ]
+        for why, rc, txn in missed:
+            with tempfile.TemporaryDirectory() as arts:
+                self.txn_skew_arts(arts, rc, txn)
+                s = campaign_summary.summarize(arts, "txn-skew", 600, 1, {})
+            self.assertEqual(
+                campaign_summary.problems(s),
+                ["negative_control (missing or not caught)"],
+                why,
+            )
 
 
 if __name__ == "__main__":

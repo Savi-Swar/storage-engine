@@ -7,9 +7,11 @@ ARTS_DIR holds one directory per downloaded artifact:
   campaign-<mode>-job<J>-chunk<N>/  a chunk: <ts>.json (the jepsen result),
                                     chunk.json, log.txt.gz, resources.log
   campaign-<mode>-job<J>-state/     written by the job's last step: left_s
-  campaign-learner-negative-control/  a learner campaign's chunk on a build
-                                    whose leader lets a learner confirm a
-                                    read (RKV_BREAK=learner-read-quorum)
+  campaign-<mode>-negative-control/  a learner or -skew campaign's chunk
+                                    on a broken build (learner:
+                                    RKV_BREAK=learner-read-quorum;
+                                    linear-skew: RKV_BREAK=local-reads;
+                                    txn-skew: tso-trusts-clock)
 
 A job without a state artifact died before its last step (runner killed or
 timed out); it is listed under killed_jobs. Load that never ran is planned
@@ -24,10 +26,11 @@ are listed under invalid_chunks, not under failed_chunks.
 A chunk whose linearizability check ran out of search budget reports
 "linearizable": null and exits 3. It is listed under unknown_chunks, never
 under anomalous_chunks: it is not a violation, only undecided.
-A learner campaign's negative control must have been caught: jepsen exited
-1 and its report says not linearizable. It is reported under
-negative_control and never counted as load or as an anomaly; a learner
-campaign without one, or with one not caught, fails. With
+A learner, linear-skew or txn-skew campaign's negative control must have been caught:
+jepsen exited 1 and its report records the violation (not linearizable, or
+an SI violation or audit problem). It is reported under negative_control
+and never counted as load or as an anomaly; such a campaign without one,
+or with one not caught, fails. With
 --negative-control, only that check, on one chunk directory.
 
 Exits non-zero if any chunk is anomalous, failed or unknown, if any job
@@ -47,6 +50,10 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import campaign_node_check
 
 
+# Modes whose campaign must include a caught negative-control chunk.
+NEGATIVE_CONTROL_MODES = ("learner", "linear-skew", "txn-skew")
+
+
 def is_bad(d: dict) -> bool:
     t = d.get("txn") or {}
     return bool(
@@ -61,24 +68,52 @@ def is_bad(d: dict) -> bool:
 
 def negative_control(cdir: str) -> dict:
     """Whether a negative-control chunk was caught: jepsen exited 1 (a
-    violation, not a node problem or an undecided check) and its report
-    says not linearizable."""
+    violation, not a node problem or an undecided check) and its one
+    report records the violation."""
     cj = os.path.join(cdir, "chunk.json")
     row = json.loads(Path(cj).read_text()) if os.path.exists(cj) else {}
     reports = sorted(glob.glob(os.path.join(cdir, "[0-9]*.json")))
-    lin = [json.loads(Path(f).read_text()).get("linearizable") for f in reports]
+    docs = [json.loads(Path(f).read_text()) for f in reports]
+    lin = [d.get("linearizable") for d in docs]
     return {
         "artifact": os.path.basename(os.path.normpath(cdir)),
         "seed": row.get("seed"),
         "duration_s": row.get("duration_s"),
         "exit_code": row.get("exit_code"),
         "linearizable": lin,
-        "caught": row.get("exit_code") == 1 and lin == [False],
+        # Whether the planted bug fired at all (jepsen counts it from the
+        # node logs): a control that is not caught and never fired was not
+        # exercised; one that fired and was not caught is a checker gap.
+        "fired": docs[0].get("rkv_break_fired") if len(docs) == 1 else None,
+        "caught": row.get("exit_code") == 1 and len(docs) == 1 and is_bad(docs[0]),
     }
+
+
+# The nemesis line that starts each kind of fault (heals and restarts are
+# not counted again).
+FAULT_STARTS = [
+    ("kill", "kill -9 node"),
+    ("pause", "SIGSTOP node"),
+    ("partition", "isolate node"),
+    ("stall", "disk stall"),
+    ("learner", "as a learner"),
+    ("skew", "clock of node"),
+]
+
+
+def fault_type(action: str) -> str | None:
+    """Which fault a nemesis schedule line starts, or None for the lines
+    that end or follow one."""
+    for kind, marker in FAULT_STARTS:
+        if marker in action:
+            return kind
+    return None
 
 
 def summarize(arts: str, mode: str, planned: int, jobs: int, env: dict) -> dict:
     chunks, secs, faults, anomalies, failed, rows = 0, 0, 0, [], [], []
+    by_type: dict[str, int] = {}
+    bad_by_type: dict[str, int] = {}
     unknown, invalid = [], []
     checker_s, checker_mb = 0.0, 0
     peak: dict[str, int] = {}
@@ -109,7 +144,15 @@ def summarize(arts: str, mode: str, planned: int, jobs: int, env: dict) -> dict:
             checker_s = max(checker_s, ck.get("seconds") or 0.0)
             checker_mb = max(checker_mb, ck.get("peak_rss_mb_after") or 0)
             faults += len(d.get("nemesis_schedule", []))
+            kinds = set()
+            for ev in d.get("nemesis_schedule", []):
+                k = fault_type(ev.get("action", "") if isinstance(ev, dict) else "")
+                if k:
+                    kinds.add(k)
+                    by_type[k] = by_type.get(k, 0) + 1
             if is_bad(d) and row.get("exit_code") != 4:
+                for k in kinds:
+                    bad_by_type[k] = bad_by_type.get(k, 0) + 1
                 # arts/<artifact>/<chunk>/<file>, the layout build_site.py's
                 # nbad() pairs with failed_chunks' (artifact, chunk).
                 anomalies.append(f"arts/{name}/{idx}/{os.path.basename(f)}")
@@ -143,6 +186,11 @@ def summarize(arts: str, mode: str, planned: int, jobs: int, env: dict) -> dict:
         "load_hours": round(secs / 3600, 2),
         "planned_seconds": planned,
         "nemesis_events": faults,
+        # Faults started, by kind; and for each kind, how many anomalous
+        # chunks had it in their schedule (a chunk mixes kinds, so a
+        # violation cannot be pinned on one).
+        "faults_by_type": dict(sorted(by_type.items())),
+        "anomalous_chunks_by_fault": dict(sorted(bad_by_type.items())),
         "anomalous_chunks": anomalies,
         "failed_chunks": failed,
         "unknown_chunks": unknown,
@@ -165,7 +213,9 @@ def problems(s: dict) -> list[str]:
     out = [k for k in keys if s[k]]
     if s["invalid_chunks"] and s["unrun_seconds"] > 0:
         out.append("invalid_chunks (load not made up)")
-    if s["mode"] == "learner" and not s.get("negative_control", {}).get("caught"):
+    if s["mode"] in NEGATIVE_CONTROL_MODES and not s.get("negative_control", {}).get(
+        "caught"
+    ):
         out.append("negative_control (missing or not caught)")
     return out
 

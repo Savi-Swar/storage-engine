@@ -269,6 +269,12 @@ pub fn commit(db: &Db, keys: &[Vec<u8>], start_ts: u64, commit_ts: u64) -> Resul
                 ops.push(WriteOp::Delete(lock_key(k)));
             }
             KeyStatus::Committed { .. } => {}
+            KeyStatus::RolledBack if broken("commit-ignores-rollback") => {
+                crate::broken_fired("commit-ignores-rollback");
+                let mut rec = vec![b'c'];
+                rec.extend_from_slice(&start_ts.to_be_bytes());
+                ops.push(WriteOp::Put(write_key(k, commit_ts), rec));
+            }
             KeyStatus::RolledBack | KeyStatus::Missing => return Ok(Outcome::Aborted),
         }
     }
@@ -312,7 +318,9 @@ pub enum Read {
 
 /// Deliberate bugs for negative-control runs of the checker, compiled in
 /// only with the `negative-controls` feature and chosen at run time by
-/// `RKV_BREAK=ignore-locks` or `RKV_BREAK=no-first-committer-wins`.
+/// `RKV_BREAK=ignore-locks`, `no-first-committer-wins`,
+/// `commit-ignores-rollback` (a commit that lands on a key a reader
+/// already rolled back) or `tso-trusts-clock` (see [`tso_alloc`]).
 #[cfg(feature = "negative-controls")]
 fn broken(what: &str) -> bool {
     std::env::var("RKV_BREAK").is_ok_and(|v| v == what)
@@ -362,7 +370,20 @@ pub fn tso_alloc(db: &Db, now_ms: u64) -> Result<u64> {
         .get(TSO_KEY)?
         .and_then(|v| v.as_slice().try_into().ok().map(u64::from_le_bytes))
         .unwrap_or(0);
-    let ts = (last + 1).max(ms(now_ms));
+    let ts = if broken("tso-trusts-clock") {
+        // The bug: the counter orders timestamps only within one
+        // millisecond; otherwise the leader's clock wins, even behind.
+        if last >> LOGICAL_BITS == now_ms {
+            last + 1
+        } else {
+            if ms(now_ms) <= last {
+                crate::broken_fired("tso-trusts-clock");
+            }
+            ms(now_ms)
+        }
+    } else {
+        (last + 1).max(ms(now_ms))
+    };
     db.put(TSO_KEY, &ts.to_le_bytes())?;
     Ok(ts)
 }

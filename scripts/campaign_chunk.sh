@@ -3,10 +3,12 @@
 # once per chunk step, and uploads out/<chunk>/ right after it, so a job
 # that dies keeps every chunk it finished).
 #
-# Inputs (env): CHUNK (index), JOB (matrix index), MODE (linear|txn|learner;
-# learner is register mode under the learner nemesis alone, with Raft
-# check-quorum off, the setting under which the nemesis is shown to catch a
-# learner confirming a read: docs/jepsen.md),
+# Inputs (env): CHUNK (index), JOB (matrix index), MODE (linear|txn|learner|
+# linear-skew|txn-skew; learner is register mode under the learner nemesis
+# alone, with Raft check-quorum off, the setting under which the nemesis is
+# shown to catch a learner confirming a read: docs/jepsen.md; the -skew
+# modes add the clock-skew nemesis to the default four, and linear-skew a
+# reader pinned to each node, so followers serve reads too),
 # CHUNK_SECS, BUDGET_MIN (the job's wall-clock limit), GITHUB_RUN_ID, and
 # optionally SEED_BASE, TRACE_MB (each shard replica's trace ring, default
 # 128; a node hosts two shards, so twice that per node),
@@ -50,6 +52,8 @@ echo "ran=true" >>"$GITHUB_OUTPUT"
 case "$MODE" in
   txn) flag="--txn" ;;
   learner) flag="--nemesis learner --no-check-quorum" ;;
+  linear-skew) flag="--nemesis kill,pause,partition,stall,skew --pinned-readers" ;;
+  txn-skew) flag="--txn --nemesis kill,pause,partition,stall,skew" ;;
   *) flag="" ;;
 esac
 mon_from=$(wc -l <out/resources.log 2>/dev/null || echo 0)

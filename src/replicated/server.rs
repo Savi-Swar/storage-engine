@@ -650,7 +650,7 @@ impl Server {
         );
         let status = Arc::new(Status::default());
         status.applied.store(applied, Ordering::Relaxed);
-        let next_req = initial_req_id();
+        let next_req = initial_req_id(&cfg.dir, cfg.sync)?;
         status.first_req_id.store(next_req, Ordering::Relaxed);
         let trace = if cfg.trace_mb > 0 {
             match Trace::open(&cfg.dir, cfg.trace_mb << 20) {
@@ -859,6 +859,16 @@ impl Server {
                 self.chaos
                     .disk_stall_ms
                     .store(*disk_stall_ms, Ordering::Relaxed);
+                ResponseBody::Ok
+            } else {
+                ResponseBody::Error("chaos disabled".into())
+            };
+            replier.reply(&Response { id, body });
+            return;
+        }
+        if let RequestKind::ClockSkew { ns } = &req.kind {
+            let body = if self.chaos.enabled {
+                super::rt::set_wall_skew(*ns);
                 ResponseBody::Ok
             } else {
                 ResponseBody::Error("chaos disabled".into())
@@ -1186,6 +1196,7 @@ impl Server {
                 }
             }
             RequestKind::Chaos { .. }
+            | RequestKind::ClockSkew { .. }
             | RequestKind::Status
             | RequestKind::Describe
             | RequestKind::HostShard { .. }
@@ -1270,19 +1281,34 @@ impl Server {
                 },
             );
         } else {
-            self.node.read_index(req_id.to_le_bytes().to_vec());
+            // Negative control for the linear campaigns: serve from this
+            // node's own applied state, with no ReadIndex round, so a
+            // lagging follower or a deposed leader answers stale reads.
+            let local = crate::broken("local-reads");
+            if !local {
+                self.node.read_index(req_id.to_le_bytes().to_vec());
+            }
             self.reads.insert(
                 req_id,
                 PendingRead {
                     replier,
                     request: req,
                     deadline,
-                    index: None,
+                    index: local.then_some(self.applied),
                     received,
                     issued: super::rt::now(),
-                    confirmed: None,
+                    confirmed: local.then(super::rt::now),
                 },
             );
+            if local {
+                // Fired: served without the round the correct path takes.
+                crate::broken_fired(if self.node.is_leader() {
+                    "local-reads (leader)"
+                } else {
+                    "local-reads (follower)"
+                });
+                self.serve_reads();
+            }
         }
     }
 
@@ -2644,16 +2670,56 @@ fn tso_now_ms() -> u64 {
 /// a transaction that already read the key, which breaks snapshot
 /// isolation (found by the 50 h transactional campaign, Dec 4 2026).
 ///
-/// Wall-clock nanoseconds start each incarnation above every id the
-/// previous ones used: an incarnation issues far fewer than one id per
-/// nanosecond it runs. (A clock stepped back by more than the earlier
-/// incarnation's lifetime could still overlap.)
-fn initial_req_id() -> u64 {
-    super::rt::system_time()
+/// So each incarnation starts above every id an earlier incarnation of
+/// this replica could have used, whatever the wall clock does: at the
+/// larger of the wall clock in nanoseconds and a floor kept in `dir`, and
+/// the floor is raised by [`REQ_ID_SPAN`] (written, and synced when `sync`
+/// is set) before any id is handed out. The wall clock alone guaranteed
+/// that only while it moved forward: after a step back, the new range
+/// starts below the old one, and the two collide if the new start lands
+/// within the old incarnation's few thousand ids. That window is
+/// nanoseconds wide, so no campaign is expected to hit it; the floor
+/// closes it rather than leaving it to chance.
+fn initial_req_id(dir: &std::path::Path, sync: bool) -> crate::Result<u64> {
+    let wall = super::rt::system_time()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(1, |d| d.as_nanos() as u64)
-        .max(1)
+        .max(1);
+    let path = dir.join("req-id-floor");
+    let floor = match std::fs::read(&path) {
+        Ok(b) => {
+            let a: [u8; 8] = b.as_slice().try_into().map_err(|_| {
+                crate::Error::Corruption(format!("{}: {} bytes", path.display(), b.len()))
+            })?;
+            u64::from_le_bytes(a)
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => 0,
+        Err(e) => return Err(e.into()),
+    };
+    let first = wall.max(floor);
+    let next_floor = first.checked_add(REQ_ID_SPAN).ok_or_else(|| {
+        crate::Error::Corruption(format!("{}: request ids exhausted", path.display()))
+    })?;
+    let tmp = dir.join("req-id-floor.tmp");
+    {
+        use std::io::Write;
+        let mut f = std::fs::File::create(&tmp)?;
+        f.write_all(&next_floor.to_le_bytes())?;
+        if sync {
+            f.sync_all()?;
+        }
+    }
+    std::fs::rename(&tmp, &path)?;
+    if sync {
+        std::fs::File::open(dir)?.sync_all()?;
+    }
+    Ok(first)
 }
+
+/// Request ids one incarnation may use before the next one's floor: 2^44,
+/// about 200 days of one id per microsecond. From today's wall clock that
+/// leaves room for about 900,000 restarts.
+const REQ_ID_SPAN: u64 = 1 << 44;
 
 use crate::broken;
 
@@ -2833,7 +2899,7 @@ mod session_tests {
             let d = tempfile::tempdir().unwrap();
             // Incarnation and the first request id: nanoseconds.
             assert_eq!(incarnation(d.path(), false).unwrap(), WALL_NS);
-            assert_eq!(initial_req_id(), WALL_NS);
+            assert_eq!(initial_req_id(d.path(), false).unwrap(), WALL_NS);
             // The TSO's clock: milliseconds.
             assert_eq!(tso_now_ms(), 1_767_225_600_123);
             // The election seed: the id mixed with nanoseconds.
@@ -2850,7 +2916,7 @@ mod session_tests {
         super::super::rt::WallClock::run(WALL_NS as i64, |clock| {
             let d = tempfile::tempdir().unwrap();
             let inc = incarnation(d.path(), false).unwrap();
-            let req = initial_req_id();
+            let req = initial_req_id(d.path(), false).unwrap();
             let tso = tso_now_ms();
             let seed = election_seed(3);
             // Restart 1 ms later.
@@ -2860,14 +2926,53 @@ mod session_tests {
             assert_eq!(incarnation(d.path(), false).unwrap(), inc);
             let d2 = tempfile::tempdir().unwrap();
             assert_eq!(incarnation(d2.path(), false).unwrap(), inc + 1_000_000);
-            // Request ids start 1 ms of nanoseconds higher, so they never
-            // reuse the last incarnation's unless it issued over 10^6 per ms.
-            assert_eq!(initial_req_id(), req + 1_000_000);
+            // A fresh replica's request ids start 1 ms of nanoseconds
+            // higher; the same replica's start above its last span.
+            assert_eq!(initial_req_id(d2.path(), false).unwrap(), req + 1_000_000);
+            assert_eq!(initial_req_id(d.path(), false).unwrap(), req + REQ_ID_SPAN);
             // The TSO clock moved by one millisecond.
             assert_eq!(tso_now_ms(), tso + 1);
             // The election seed differs per start.
             assert_ne!(election_seed(3), seed);
         });
+    }
+
+    /// After a host clock is stepped back, the next incarnation still
+    /// starts above every id the last one could have used. From the wall
+    /// clock alone it started 600 s of nanoseconds below the last one's
+    /// first id, with nothing but distance keeping the ranges apart.
+    #[test]
+    fn a_clock_stepped_back_does_not_reuse_an_earlier_incarnations_ids() {
+        super::super::rt::WallClock::run(WALL_NS as i64, |clock| {
+            let d = tempfile::tempdir().unwrap();
+            let first = initial_req_id(d.path(), false).unwrap();
+            // The incarnation hands out five million ids, then the clock is
+            // stepped back ten minutes and the replica restarts, twice.
+            let last_used = first + 5_000_000;
+            clock.set(WALL_NS as i64 - 600_000_000_000);
+            let second = initial_req_id(d.path(), false).unwrap();
+            assert!(second > last_used, "{second} is not above {last_used}");
+            assert_eq!(second, first + REQ_ID_SPAN);
+            let third = initial_req_id(d.path(), false).unwrap();
+            assert_eq!(third, second + REQ_ID_SPAN);
+            // Once the clock is ahead of the floor again, it leads.
+            clock.set(WALL_NS as i64 + 3 * REQ_ID_SPAN as i64);
+            assert_eq!(
+                initial_req_id(d.path(), false).unwrap(),
+                WALL_NS + 3 * REQ_ID_SPAN
+            );
+        });
+    }
+
+    /// A floor file of the wrong size is corruption, not a fresh start.
+    #[test]
+    fn a_damaged_request_id_floor_is_refused() {
+        let d = tempfile::tempdir().unwrap();
+        std::fs::write(d.path().join("req-id-floor"), [1, 2, 3]).unwrap();
+        match initial_req_id(d.path(), false) {
+            Err(crate::Error::Corruption(m)) => assert!(m.contains("3 bytes"), "{m}"),
+            r => panic!("expected corruption, got {r:?}"),
+        }
     }
 
     #[test]
@@ -2903,7 +3008,7 @@ mod session_tests {
             // At the epoch: a reading of 0, raised to 1 where 0 is reserved.
             let d = tempfile::tempdir().unwrap();
             assert_eq!(incarnation(d.path(), false).unwrap(), 1);
-            assert_eq!(initial_req_id(), 1);
+            assert_eq!(initial_req_id(d.path(), false).unwrap(), 1);
             assert_eq!(tso_now_ms(), 0);
             assert_eq!(election_seed(3), 3u64.wrapping_mul(0x9e37_79b9_7f4a_7c15));
             // A second before it: the clock read fails, and each caller
@@ -2911,7 +3016,7 @@ mod session_tests {
             clock.set(-1_000_000_000);
             let d2 = tempfile::tempdir().unwrap();
             assert_eq!(incarnation(d2.path(), false).unwrap(), 1);
-            assert_eq!(initial_req_id(), 1);
+            assert_eq!(initial_req_id(d2.path(), false).unwrap(), 1);
             assert_eq!(tso_now_ms(), 0);
             assert_eq!(election_seed(3), 3u64.wrapping_mul(0x9e37_79b9_7f4a_7c15));
         });
