@@ -250,3 +250,65 @@ checker passing a stale answer. They show runs that rarely give a
 stale-read bug a chance to surface. That campaign is therefore weaker
 evidence against stale reads than its README entry said, and the README
 now says so. linear-skew campaigns run with pinned readers.
+
+## Review corrections, unpredicted runs and the full list of clock readers (same day)
+
+**When the predictions reached the remote.** Only `prediction.md`
+(c438582) was pushed before any code. The addenda were committed locally
+before their runs, but reached the remote together with the code, at the
+first code push. The ordering rests on the local commit times and on the
+run outputs' modification times, which the reviewer checked:
+
+- the addendum (17:24Z) came before the first runs;
+- 8fc9ee5 (17:29) came before runs A to E;
+- 355e5cf (17:38) came before F, G, E1 and E2;
+- 34e5c7e (17:44) came before H, I, J and K;
+- the results (d1eb3db, 17:49) came after all of them.
+
+**Corrections to earlier sections.**
+
+- "The reports are not committed" no longer holds: every named run's
+  report is in `local-runs/`.
+- "A lower bound within a factor of two" holds for one process only. A
+  node killed and restarted mid-run counts only its largest process, so
+  across restarts the sum is a looser lower bound.
+
+**Runs that were not predicted: NC1 to NC4.** These were four 30 s runs
+with no faults at all, run after the results commit to see whether the
+forced controls could join `scripts/negative-controls.sh`. They were not
+predicted, so they show only what they show. The reports are in
+`local-runs/`.
+
+| Run | Bug | Forcing | Seed | Fired | Result |
+|---|---|---|---|---|---|
+| NC1 | commit-ignores-rollback | 1 ms TTL | 1 | 6 | caught (SI) |
+| NC2 | commit-ignores-rollback | 1 ms TTL | 2 | 6 | caught (SI) |
+| NC3 | local-reads | pinned readers | 1 | 212,992 follower, 36,864 leader | caught |
+| NC4 | local-reads | pinned readers | 2 | 270,336 follower, 33,792 leader | caught |
+
+**Every reader of the wall clock, not three.** The prediction named the
+oracle, lock TTLs (through the oracle) and the first request id. The full
+list:
+
+1. **The timestamp oracle** (`tso_now_ms`). It never moves back; the
+   `max` is the defence that `tso-trusts-clock` removes.
+2. **The first request id** of an incarnation. It now starts above a floor
+   persisted in the data directory.
+3. **The replica incarnation** (`incarnation()`). It is read once, when a
+   replica directory is created, and persisted. Raft drops a message
+   whose sender incarnation is lower than the one it already knows for
+   that peer (`raft/node.rs`). So a replica retired and re-created on a
+   node whose clock was stepped back could start with a lower incarnation
+   than its old self, and its peers would ignore it. None of the -skew
+   campaign modes re-creates a replica: there is no learner nemesis and no
+   rebalance under skew. So these campaigns cannot hit it, and they make no
+   claim about it. Giving the incarnation a floor, kept beside the replica
+   directories so it survives a replica being re-created, is a follow-up.
+4. **The election seed.** It mixes the wall clock with the node id only for
+   jitter, so a skewed seed is still a valid seed.
+5. **Trace line stamps and retired-directory names.** Each trace line is
+   prefixed with the node's wall clock in milliseconds, so under skew
+   traces from different nodes do not line up in time; read them by
+   sequence, not by stamp. A retired replica's directory is named
+   `retired-<shard>-<wall ns>`, and only an identical nanosecond for one
+   shard could collide. Nothing compares either across nodes.

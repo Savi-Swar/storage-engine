@@ -866,14 +866,14 @@ impl Server {
             replier.reply(&Response { id, body });
             return;
         }
-        if let RequestKind::ClockSkew { ns } = &req.kind {
-            let body = if self.chaos.enabled {
-                super::rt::set_wall_skew(*ns);
-                ResponseBody::Ok
-            } else {
-                ResponseBody::Error("chaos disabled".into())
-            };
-            replier.reply(&Response { id, body });
+        if let RequestKind::ClockSkew { .. } = &req.kind {
+            // Only the transport applies a clock step (`Inbox::request`,
+            // and only with chaos on); it answers the request before it
+            // reaches a server. Anything else is refused here, never applied.
+            replier.reply(&Response {
+                id,
+                body: ResponseBody::Error("a clock step is applied by the transport".into()),
+            });
             return;
         }
         // No separator inside either: a plain key must not alias a

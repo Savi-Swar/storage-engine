@@ -67,7 +67,8 @@ after which the op is recorded as unresponded), and runs a seeded nemesis:
   `rt::set_wall_skew`), not libfaketime and not the host clock. Steps
   only, no drift: the skewed clock runs at the host's rate. Each step
   draws the node's new offset uniformly from +1 to +600 s (a quarter of
-  steps), -1 to -600 s (half) or exactly 0 (a quarter). The monotonic
+  steps), -1 to -600 s (half) or exactly 0 (a quarter). A paused
+  node is not stepped (a resumed process would keep its old clock). The monotonic
   clock that drives Raft's timers is untouched. The offset stays with the node
   through kills, as a stepped host clock would: the restart gets
   `rkv server --clock-skew-ms`. The final heal sets every clock straight.

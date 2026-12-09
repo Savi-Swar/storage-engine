@@ -260,6 +260,7 @@ pub fn prewrite(
 /// neither our lock nor our commit record.
 pub fn commit(db: &Db, keys: &[Vec<u8>], start_ts: u64, commit_ts: u64) -> Result<Outcome> {
     let mut ops = Vec::new();
+    let mut fired = 0;
     for k in keys {
         match status(db, k, start_ts)? {
             KeyStatus::Locked(_) => {
@@ -270,7 +271,7 @@ pub fn commit(db: &Db, keys: &[Vec<u8>], start_ts: u64, commit_ts: u64) -> Resul
             }
             KeyStatus::Committed { .. } => {}
             KeyStatus::RolledBack if broken("commit-ignores-rollback") => {
-                crate::broken_fired("commit-ignores-rollback");
+                fired += 1;
                 let mut rec = vec![b'c'];
                 rec.extend_from_slice(&start_ts.to_be_bytes());
                 ops.push(WriteOp::Put(write_key(k, commit_ts), rec));
@@ -280,6 +281,11 @@ pub fn commit(db: &Db, keys: &[Vec<u8>], start_ts: u64, commit_ts: u64) -> Resul
     }
     if !ops.is_empty() {
         db.write_batch(ops)?;
+    }
+    // Counted once the batch is written: a commit that went on to abort
+    // at a later key changed nothing.
+    for _ in 0..fired {
+        crate::broken_fired("commit-ignores-rollback");
     }
     Ok(Outcome::Ok)
 }

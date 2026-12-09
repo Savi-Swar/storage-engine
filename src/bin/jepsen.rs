@@ -292,8 +292,10 @@ fn clear_chaos_all(addrs: &[String], attempts: u32) -> Vec<String> {
 
 /// Firings of the negative control's bug, per kind, added up over the
 /// nodes: each node logs `RKV_BREAK <what> fired <n> times` at powers of
-/// two (`lsm::broken_fired`), so its last line per kind is a lower bound
-/// within a factor of two, and a kind absent from every log never fired.
+/// two (`lsm::broken_fired`), and this takes the largest per node and
+/// kind. A lower bound: within a factor of two for one process, looser
+/// for a node restarted mid-run, whose earlier processes' counts are
+/// dropped. A kind absent from every log never fired.
 fn break_fired(dirs: &[(u64, PathBuf)]) -> BTreeMap<String, u64> {
     let mut total = BTreeMap::new();
     for (id, dir) in dirs {
@@ -666,8 +668,19 @@ fn main() {
                             _ => -rng.gen_range(1_000..=600_000),
                         };
                         let mut c = cluster.lock().unwrap();
+                        if c.nodes[idx].paused {
+                            // A resumed process keeps its clock: the step
+                            // would reach it only at a restart, so the
+                            // record would disagree with its clock.
+                            drop(c);
+                            note(
+                                &schedule,
+                                format!("clock of node {} not stepped: paused", idx + 1),
+                            );
+                            continue;
+                        }
                         c.nodes[idx].skew_ms = ms;
-                        let alive = c.alive(idx) && !c.nodes[idx].paused;
+                        let alive = c.alive(idx);
                         drop(c);
                         // The offset is per process: one server takes it.
                         let applied = alive
@@ -682,11 +695,7 @@ fn main() {
                                 "clock of node {} at {:+.3} s{}",
                                 idx + 1,
                                 ms as f64 / 1000.0,
-                                if applied {
-                                    ""
-                                } else {
-                                    " (from its next start)"
-                                }
+                                if applied { "" } else { " (from its restart)" }
                             ),
                         );
                         thread::sleep(Duration::from_millis(rng.gen_range(1000..4000)));

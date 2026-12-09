@@ -155,10 +155,17 @@ pub fn wall_skew() -> i64 {
 }
 
 pub fn system_time() -> SystemTime {
-    HOOKS.with(|h| match &*h.borrow() {
-        Some(h) => h.system_time(),
-        None => skewed(SystemTime::now(), wall_skew()),
-    })
+    HOOKS.with(|h| wall_reading(h.borrow().as_ref().map(|h| h.system_time()), wall_skew()))
+}
+
+/// The wall-clock reading `system_time` returns: a hooked clock's own
+/// reading untouched (a simulation or test clock never sees the harness's
+/// skew), otherwise the operating system's moved by `skew_ns`.
+fn wall_reading(hooked: Option<SystemTime>, skew_ns: i64) -> SystemTime {
+    match hooked {
+        Some(t) => t,
+        None => skewed(SystemTime::now(), skew_ns),
+    }
 }
 
 /// `t` moved by `ns` nanoseconds (negative: earlier). If the platform's
@@ -511,6 +518,22 @@ mod tests {
     use super::*;
     use std::sync::mpsc;
     use std::sync::Mutex;
+
+    /// The harness's skew moves only the operating system's clock: a
+    /// hooked clock (a simulation's, a test's) reads exactly what the hook
+    /// says, whatever the offset.
+    #[test]
+    fn a_hooked_wall_clock_never_sees_the_skew() {
+        let t = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000);
+        for skew in [0, 5_000_000_000, -600_000_000_000, i64::MAX, i64::MIN] {
+            assert_eq!(wall_reading(Some(t), skew), t, "skew {skew}");
+        }
+        // Unhooked, the offset applies (no global state touched here).
+        let before = SystemTime::now();
+        let back = wall_reading(None, -600_000_000_000);
+        let moved = before.duration_since(back).unwrap();
+        assert!(moved >= Duration::from_secs(599), "{moved:?}");
+    }
 
     #[test]
     fn a_skewed_wall_clock_moves_by_the_offset_either_way() {
