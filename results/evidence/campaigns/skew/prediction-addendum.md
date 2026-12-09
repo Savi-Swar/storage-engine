@@ -201,3 +201,52 @@ What the claims will say, exactly:
   was caught at both seeds (I1, I2). The linear checker is claimed to
   catch stale reads under that workload, not under leader-following
   clients alone.
+
+## Twelve seeds of the stale-read control, and what it says about older runs (same day)
+
+Control's review asked for more than 2 seeds behind "pinned readers catch
+it". It also asked that the unforced misses be read as a finding about
+older linear campaigns. Seeds 1 to 12, 90 s each, full mix plus skew, with
+readers pinned to every node, both builds, 8 runs at a time on the Mac.
+The reports are in `local-runs/S<seed>-lr.json` and `S<seed>-ok.json`, and
+this table is generated from them. Every run named in this file has its
+report in `local-runs/`.
+
+| Seed | Build | Follower firings | Leader firings | Nemesis events | Result |
+|---|---|---|---|---|---|
+| 1 | `local-reads` | 327,680 | 114,688 | 48 | not linearizable |
+| 1 | correct | 0 | 0 | 48 | linearizable |
+| 2 | `local-reads` | 393,216 | 163,840 | 43 | not linearizable |
+| 2 | correct | 0 | 0 | 43 | linearizable |
+| 3 | `local-reads` | 589,824 | 131,072 | 45 | not linearizable |
+| 3 | correct | 0 | 0 | 43 | linearizable |
+| 4 | `local-reads` | 327,680 | 114,688 | 47 | not linearizable |
+| 4 | correct | 0 | 0 | 47 | linearizable |
+| 5 | `local-reads` | 458,752 | 131,072 | 44 | not linearizable |
+| 5 | correct | 0 | 0 | 44 | linearizable |
+| 6 | `local-reads` | 229,376 | 99,328 | 48 | not linearizable |
+| 6 | correct | 0 | 0 | 48 | linearizable |
+| 7 | `local-reads` | 327,680 | 163,840 | 48 | not linearizable |
+| 7 | correct | 0 | 0 | 50 | linearizable |
+| 8 | `local-reads` | 524,288 | 53,248 | 46 | not linearizable |
+| 8 | correct | 0 | 0 | 46 | linearizable |
+| 9 | `local-reads` | 327,680 | 167,936 | 47 | not linearizable |
+| 9 | correct | 0 | 0 | 49 | linearizable |
+| 10 | `local-reads` | 262,144 | 131,072 | 50 | not linearizable |
+| 10 | correct | 0 | 0 | 50 | linearizable |
+| 11 | `local-reads` | 524,288 | 114,688 | 43 | not linearizable |
+| 11 | correct | 0 | 0 | 43 | linearizable |
+| 12 | `local-reads` | 458,752 | 102,400 | 50 | not linearizable |
+| 12 | correct | 0 | 0 | 50 | linearizable |
+
+`local-reads` caught at 12 of 12 seeds; the correct build linearizable, with every node agreeing on the final state, at 12 of 12.
+
+**What it says about older linear campaigns.** The Dec 4 10 h linear
+campaign (run 47437751803) ran with clients that follow the leader and no
+pinned readers. Without pinned readers, the same planted bug was caught in
+1 of 4 runs (E, E1, E2, I3). "Fired" counts reads served without the
+ReadIndex round, not stale answers, so those misses do not show the
+checker passing a stale answer. They show runs that rarely give a
+stale-read bug a chance to surface. That campaign is therefore weaker
+evidence against stale reads than its README entry said, and the README
+now says so. linear-skew campaigns run with pinned readers.

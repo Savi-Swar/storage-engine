@@ -1,0 +1,263 @@
+{
+  "checker": {
+    "peak_rss_mb_after": null,
+    "peak_rss_mb_before": null,
+    "seconds": 0.011477834
+  },
+  "checker_unknown": null,
+  "final_state_mismatch": [],
+  "history_len": 4811,
+  "linearizable": true,
+  "machine": {
+    "arch": "aarch64",
+    "load_after": "{ 20.09 14.85 10.52 }",
+    "load_before": "{ 16.67 12.79 9.36 }",
+    "os": "macos"
+  },
+  "min_ops": 900,
+  "mode": "register",
+  "nemesis_schedule": [
+    {
+      "action": "kill -9 node 2",
+      "at_ms": 751
+    },
+    {
+      "action": "restart node 2",
+      "at_ms": 1590
+    },
+    {
+      "action": "kill -9 node 1",
+      "at_ms": 2270
+    },
+    {
+      "action": "restart node 1",
+      "at_ms": 5138
+    },
+    {
+      "action": "SIGSTOP node 1",
+      "at_ms": 7187
+    },
+    {
+      "action": "SIGCONT node 1",
+      "at_ms": 9303
+    },
+    {
+      "action": "disk stall 200 ms on node 2",
+      "at_ms": 10950
+    },
+    {
+      "action": "stall off on node 2",
+      "at_ms": 12968
+    },
+    {
+      "action": "SIGSTOP node 3",
+      "at_ms": 13761
+    },
+    {
+      "action": "SIGCONT node 3",
+      "at_ms": 15855
+    },
+    {
+      "action": "SIGSTOP node 3",
+      "at_ms": 18184
+    },
+    {
+      "action": "SIGCONT node 3",
+      "at_ms": 20055
+    },
+    {
+      "action": "disk stall 200 ms on node 3",
+      "at_ms": 22089
+    },
+    {
+      "action": "stall off on node 3",
+      "at_ms": 24320
+    },
+    {
+      "action": "disk stall 200 ms on node 1",
+      "at_ms": 26019
+    },
+    {
+      "action": "stall off on node 1",
+      "at_ms": 27593
+    },
+    {
+      "action": "SIGSTOP node 1",
+      "at_ms": 28351
+    },
+    {
+      "action": "SIGCONT node 1",
+      "at_ms": 29880
+    },
+    {
+      "action": "kill -9 node 3",
+      "at_ms": 31149
+    },
+    {
+      "action": "restart node 3",
+      "at_ms": 32392
+    },
+    {
+      "action": "clock of node 2 at -594.877 s",
+      "at_ms": 33444
+    },
+    {
+      "action": "clock of node 2 at -392.336 s",
+      "at_ms": 37568
+    },
+    {
+      "action": "kill -9 node 1",
+      "at_ms": 39468
+    },
+    {
+      "action": "restart node 1",
+      "at_ms": 42423
+    },
+    {
+      "action": "isolate node 2",
+      "at_ms": 43510
+    },
+    {
+      "action": "heal partition",
+      "at_ms": 49228
+    },
+    {
+      "action": "isolate node 1",
+      "at_ms": 50109
+    },
+    {
+      "action": "heal partition",
+      "at_ms": 53083
+    },
+    {
+      "action": "SIGSTOP node 1",
+      "at_ms": 54114
+    },
+    {
+      "action": "SIGCONT node 1",
+      "at_ms": 56048
+    },
+    {
+      "action": "SIGSTOP node 2",
+      "at_ms": 58049
+    },
+    {
+      "action": "SIGCONT node 2",
+      "at_ms": 58461
+    },
+    {
+      "action": "disk stall 200 ms on node 2",
+      "at_ms": 59400
+    },
+    {
+      "action": "stall off on node 2",
+      "at_ms": 61152
+    },
+    {
+      "action": "disk stall 200 ms on node 2",
+      "at_ms": 62431
+    },
+    {
+      "action": "stall off on node 2",
+      "at_ms": 63982
+    },
+    {
+      "action": "disk stall 200 ms on node 1",
+      "at_ms": 65700
+    },
+    {
+      "action": "stall off on node 1",
+      "at_ms": 67788
+    },
+    {
+      "action": "kill -9 node 3",
+      "at_ms": 69389
+    },
+    {
+      "action": "restart node 3",
+      "at_ms": 72259
+    },
+    {
+      "action": "kill -9 node 3",
+      "at_ms": 73586
+    },
+    {
+      "action": "restart node 3",
+      "at_ms": 75128
+    },
+    {
+      "action": "kill -9 node 1",
+      "at_ms": 76257
+    },
+    {
+      "action": "restart node 1",
+      "at_ms": 77455
+    },
+    {
+      "action": "isolate node 3",
+      "at_ms": 79128
+    },
+    {
+      "action": "heal partition",
+      "at_ms": 82002
+    },
+    {
+      "action": "isolate node 3",
+      "at_ms": 83170
+    },
+    {
+      "action": "heal partition",
+      "at_ms": 87188
+    },
+    {
+      "action": "SIGSTOP node 2",
+      "at_ms": 88358
+    },
+    {
+      "action": "SIGCONT node 2",
+      "at_ms": 90536
+    }
+  ],
+  "node_problems": [],
+  "ok_ops": 4808,
+  "params": {
+    "accounts": null,
+    "check_quorum": true,
+    "clients": 4,
+    "duration_s": 90,
+    "keys": 5,
+    "lock_ttl_ms": null,
+    "negative_controls_build": false,
+    "nemesis": [
+      "kill",
+      "pause",
+      "partition",
+      "stall",
+      "skew"
+    ],
+    "nodes": 3,
+    "op_timeout_ms": 3000,
+    "pinned_readers": true,
+    "rkv_break": null,
+    "seed": 10,
+    "tick_ms": 10
+  },
+  "rkv_break_fired": {},
+  "sanity_failures": [],
+  "stats": {
+    "reads_ok": 3514,
+    "reads_unresponded": 13,
+    "rejected": 0,
+    "txn_audits": 0,
+    "txn_begin_failed": 0,
+    "txn_committed": 0,
+    "txn_conflicts": 0,
+    "txn_read_failed": 0,
+    "txn_unknown": 0,
+    "writes_ok": 1294,
+    "writes_unresponded": 3
+  },
+  "timestamp": 1796839462,
+  "txn": null,
+  "violation": null
+}

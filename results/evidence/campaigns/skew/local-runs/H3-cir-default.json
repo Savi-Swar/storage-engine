@@ -1,0 +1,337 @@
+{
+  "checker": {
+    "peak_rss_mb_after": null,
+    "peak_rss_mb_before": null,
+    "seconds": 4.59e-7
+  },
+  "checker_unknown": null,
+  "final_state_mismatch": [],
+  "history_len": 0,
+  "linearizable": true,
+  "machine": {
+    "arch": "aarch64",
+    "load_after": "{ 5.91 5.43 5.15 }",
+    "load_before": "{ 5.85 5.66 5.21 }",
+    "os": "macos"
+  },
+  "min_ops": 180,
+  "mode": "txn",
+  "nemesis_schedule": [
+    {
+      "action": "disk stall 200 ms on node 2",
+      "at_ms": 2027
+    },
+    {
+      "action": "stall off on node 2",
+      "at_ms": 3482
+    },
+    {
+      "action": "SIGSTOP node 1",
+      "at_ms": 5453
+    },
+    {
+      "action": "SIGCONT node 1",
+      "at_ms": 7870
+    },
+    {
+      "action": "clock of node 2 at +147.941 s",
+      "at_ms": 9133
+    },
+    {
+      "action": "isolate node 1",
+      "at_ms": 12617
+    },
+    {
+      "action": "heal partition",
+      "at_ms": 15059
+    },
+    {
+      "action": "SIGSTOP node 1",
+      "at_ms": 16120
+    },
+    {
+      "action": "SIGCONT node 1",
+      "at_ms": 17026
+    },
+    {
+      "action": "clock of node 1 at -594.843 s",
+      "at_ms": 18887
+    },
+    {
+      "action": "SIGSTOP node 2",
+      "at_ms": 23792
+    },
+    {
+      "action": "SIGCONT node 2",
+      "at_ms": 24587
+    },
+    {
+      "action": "clock of node 1 at -99.375 s",
+      "at_ms": 26384
+    },
+    {
+      "action": "disk stall 200 ms on node 3",
+      "at_ms": 29837
+    },
+    {
+      "action": "stall off on node 3",
+      "at_ms": 31059
+    },
+    {
+      "action": "clock of node 3 at +152.876 s",
+      "at_ms": 32855
+    },
+    {
+      "action": "disk stall 200 ms on node 3",
+      "at_ms": 36047
+    },
+    {
+      "action": "stall off on node 3",
+      "at_ms": 37675
+    },
+    {
+      "action": "disk stall 200 ms on node 2",
+      "at_ms": 38999
+    },
+    {
+      "action": "stall off on node 2",
+      "at_ms": 41722
+    },
+    {
+      "action": "kill -9 node 2",
+      "at_ms": 43902
+    },
+    {
+      "action": "restart node 2",
+      "at_ms": 46599
+    },
+    {
+      "action": "kill -9 node 1",
+      "at_ms": 48321
+    },
+    {
+      "action": "restart node 1",
+      "at_ms": 50099
+    },
+    {
+      "action": "SIGSTOP node 3",
+      "at_ms": 51833
+    },
+    {
+      "action": "SIGCONT node 3",
+      "at_ms": 54244
+    },
+    {
+      "action": "disk stall 200 ms on node 1",
+      "at_ms": 55845
+    },
+    {
+      "action": "stall off on node 1",
+      "at_ms": 58528
+    },
+    {
+      "action": "clock of node 2 at +0.000 s",
+      "at_ms": 60953
+    },
+    {
+      "action": "SIGSTOP node 1",
+      "at_ms": 63075
+    },
+    {
+      "action": "SIGCONT node 1",
+      "at_ms": 64889
+    },
+    {
+      "action": "disk stall 200 ms on node 3",
+      "at_ms": 66858
+    },
+    {
+      "action": "stall off on node 3",
+      "at_ms": 68019
+    },
+    {
+      "action": "isolate node 2",
+      "at_ms": 68927
+    },
+    {
+      "action": "heal partition",
+      "at_ms": 70622
+    },
+    {
+      "action": "clock of node 2 at +0.000 s",
+      "at_ms": 72337
+    },
+    {
+      "action": "disk stall 200 ms on node 2",
+      "at_ms": 75719
+    },
+    {
+      "action": "stall off on node 2",
+      "at_ms": 77014
+    },
+    {
+      "action": "kill -9 node 1",
+      "at_ms": 77799
+    },
+    {
+      "action": "restart node 1",
+      "at_ms": 81027
+    },
+    {
+      "action": "kill -9 node 1",
+      "at_ms": 82962
+    },
+    {
+      "action": "restart node 1",
+      "at_ms": 85065
+    },
+    {
+      "action": "disk stall 200 ms on node 2",
+      "at_ms": 87063
+    },
+    {
+      "action": "stall off on node 2",
+      "at_ms": 88224
+    },
+    {
+      "action": "kill -9 node 1",
+      "at_ms": 89401
+    },
+    {
+      "action": "restart node 1",
+      "at_ms": 91610
+    }
+  ],
+  "node_problems": [],
+  "ok_ops": 254,
+  "params": {
+    "accounts": 8,
+    "check_quorum": true,
+    "clients": 4,
+    "duration_s": 90,
+    "keys": 5,
+    "lock_ttl_ms": 3000,
+    "negative_controls_build": true,
+    "nemesis": [
+      "kill",
+      "pause",
+      "partition",
+      "stall",
+      "skew"
+    ],
+    "nodes": 3,
+    "op_timeout_ms": 3000,
+    "pinned_readers": false,
+    "rkv_break": "commit-ignores-rollback",
+    "seed": 1,
+    "tick_ms": 10
+  },
+  "rkv_break_fired": {
+    "commit-ignores-rollback": 3
+  },
+  "sanity_failures": [],
+  "stats": {
+    "reads_ok": 0,
+    "reads_unresponded": 0,
+    "rejected": 0,
+    "txn_audits": 85,
+    "txn_begin_failed": 0,
+    "txn_committed": 169,
+    "txn_conflicts": 109,
+    "txn_read_failed": 2,
+    "txn_unknown": 2,
+    "writes_ok": 0,
+    "writes_unresponded": 0
+  },
+  "timestamp": 1796838519,
+  "txn": {
+    "accounts": 8,
+    "audits": 85,
+    "expected_total": 800,
+    "final_total": 707,
+    "problems": [
+      "audit at 471030453925052417 saw a total of 707, not 800",
+      "audit at 471030453896216576 saw a total of 707, not 800",
+      "audit at 471030454215507968 saw a total of 707, not 800",
+      "audit at 471030454671376384 saw a total of 707, not 800",
+      "audit at 471030455072456704 saw a total of 707, not 800",
+      "audit at 471030455344824321 saw a total of 707, not 800",
+      "audit at 471030455622434816 saw a total of 707, not 800",
+      "audit at 471030455935959040 saw a total of 707, not 800",
+      "audit at 471030456166645760 saw a total of 707, not 800",
+      "audit at 471030456310300672 saw a total of 707, not 800",
+      "audit at 471030456449761280 saw a total of 707, not 800",
+      "audit at 471030456882298880 saw a total of 707, not 800",
+      "audit at 471030457189269511 saw a total of 707, not 800",
+      "audit at 471030457189269528 saw a total of 707, not 800",
+      "audit at 471030457189269534 saw a total of 707, not 800",
+      "audit at 471030457189269542 saw a total of 707, not 800",
+      "audit at 471030457189269543 saw a total of 707, not 800",
+      "audit at 471030457189269546 saw a total of 707, not 800",
+      "audit at 471030457189269548 saw a total of 707, not 800",
+      "audit at 471030457189269550 saw a total of 707, not 800",
+      "audit at 471030457189269553 saw a total of 707, not 800",
+      "audit at 471030457189269557 saw a total of 707, not 800",
+      "audit at 471030459196768256 saw a total of 707, not 800",
+      "audit at 471030457189269569 saw a total of 707, not 800",
+      "audit at 471030457189269564 saw a total of 707, not 800",
+      "audit at 471030459361132544 saw a total of 707, not 800",
+      "audit at 471030459690123264 saw a total of 707, not 800",
+      "audit at 471030460032483328 saw a total of 707, not 800",
+      "audit at 471030460719824896 saw a total of 707, not 800",
+      "audit at 471030463637487616 saw a total of 707, not 800",
+      "audit at 471030463830425612 saw a total of 707, not 800",
+      "audit at 471030463830425614 saw a total of 707, not 800",
+      "audit at 471030464348946432 saw a total of 707, not 800",
+      "audit at 471030464336887808 saw a total of 707, not 800",
+      "audit at 471030465247838208 saw a total of 707, not 800",
+      "audit at 471030465323597824 saw a total of 707, not 800",
+      "audit at 471030465468825600 saw a total of 707, not 800",
+      "audit at 471030465534885888 saw a total of 707, not 800",
+      "audit at 471030465714978816 saw a total of 707, not 800",
+      "audit at 471030466002026496 saw a total of 707, not 800",
+      "audit at 471030466229567488 saw a total of 707, not 800",
+      "audit at 471030466811527171 saw a total of 707, not 800",
+      "audit at 471030466811527176 saw a total of 707, not 800",
+      "audit at 471030466811527196 saw a total of 707, not 800",
+      "audit at 471030466811527226 saw a total of 707, not 800",
+      "audit at 471030466811527236 saw a total of 707, not 800",
+      "audit at 471030466811527241 saw a total of 707, not 800",
+      "audit at 471030471128514560 saw a total of 707, not 800",
+      "audit at 471030471485554688 saw a total of 707, not 800",
+      "audit at 471030471622656001 saw a total of 707, not 800",
+      "audit at 471030471682424833 saw a total of 707, not 800",
+      "audit at 471030471720960000 saw a total of 707, not 800",
+      "audit at 471030471739310080 saw a total of 707, not 800",
+      "audit at 471030471787282432 saw a total of 707, not 800",
+      "audit at 471030471834468352 saw a total of 707, not 800",
+      "audit at 471030471895547904 saw a total of 707, not 800",
+      "audit at 471030471926218752 saw a total of 707, not 800",
+      "audit at 471030472066990080 saw a total of 707, not 800",
+      "audit at 471030472258093056 saw a total of 707, not 800",
+      "audit at 471030472410923008 saw a total of 707, not 800",
+      "audit at 471030472665989120 saw a total of 707, not 800",
+      "audit at 471030473030369280 saw a total of 707, not 800",
+      "audit at 471030473250832384 saw a total of 707, not 800",
+      "audit at 471030473625174016 saw a total of 707, not 800",
+      "audit at 471030473825189888 saw a total of 707, not 800",
+      "audit at 471030473984835584 saw a total of 707, not 800",
+      "audit at 471030473991651328 saw a total of 707, not 800",
+      "audit at 471030474481598464 saw a total of 707, not 800",
+      "audit at 471030474733256704 saw a total of 707, not 800",
+      "audit at 471030474775986176 saw a total of 707, not 800",
+      "audit at 471030475182571520 saw a total of 707, not 800",
+      "audit at 471030475343265792 saw a total of 707, not 800",
+      "audit at 471030475311022080 saw a total of 707, not 800",
+      "audit at 471030475478532096 saw a total of 707, not 800",
+      "audit at 471030475818008576 saw a total of 707, not 800",
+      "final total 707, not 800"
+    ],
+    "si_summary": null,
+    "si_violation": "transaction 471030453925052417 read nothing of key \"a/acct0\", but its snapshot holds the write of 471030413437960192",
+    "start_balance": 100,
+    "unknown_settled_aborted": 1,
+    "unknown_settled_committed": 1
+  },
+  "violation": null
+}

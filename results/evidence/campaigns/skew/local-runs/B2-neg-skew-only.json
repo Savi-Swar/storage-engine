@@ -1,0 +1,160 @@
+{
+  "checker": {
+    "peak_rss_mb_after": null,
+    "peak_rss_mb_before": null,
+    "seconds": 3.34e-7
+  },
+  "checker_unknown": null,
+  "final_state_mismatch": [],
+  "history_len": 0,
+  "linearizable": true,
+  "machine": {
+    "arch": "aarch64",
+    "load_after": "{ 5.58 5.48 4.68 }",
+    "load_before": "{ 5.06 5.23 4.50 }",
+    "os": "macos"
+  },
+  "min_ops": 180,
+  "mode": "txn",
+  "nemesis_schedule": [
+    {
+      "action": "clock of node 1 at -311.222 s",
+      "at_ms": 2095
+    },
+    {
+      "action": "clock of node 1 at -247.477 s",
+      "at_ms": 7615
+    },
+    {
+      "action": "clock of node 2 at +147.941 s",
+      "at_ms": 12855
+    },
+    {
+      "action": "clock of node 2 at -211.465 s",
+      "at_ms": 16400
+    },
+    {
+      "action": "clock of node 1 at +49.656 s",
+      "at_ms": 19763
+    },
+    {
+      "action": "clock of node 3 at -594.843 s",
+      "at_ms": 25223
+    },
+    {
+      "action": "clock of node 2 at +0.000 s",
+      "at_ms": 30145
+    },
+    {
+      "action": "clock of node 1 at -191.232 s",
+      "at_ms": 34247
+    },
+    {
+      "action": "clock of node 3 at -378.870 s",
+      "at_ms": 37630
+    },
+    {
+      "action": "clock of node 2 at -299.876 s",
+      "at_ms": 42507
+    },
+    {
+      "action": "clock of node 2 at -427.895 s",
+      "at_ms": 47297
+    },
+    {
+      "action": "clock of node 3 at -447.757 s",
+      "at_ms": 49335
+    },
+    {
+      "action": "clock of node 3 at -508.711 s",
+      "at_ms": 54121
+    },
+    {
+      "action": "clock of node 1 at +0.000 s",
+      "at_ms": 57764
+    },
+    {
+      "action": "clock of node 1 at +192.203 s",
+      "at_ms": 60448
+    },
+    {
+      "action": "clock of node 1 at +0.000 s",
+      "at_ms": 63778
+    },
+    {
+      "action": "clock of node 3 at -522.405 s",
+      "at_ms": 67159
+    },
+    {
+      "action": "clock of node 1 at -395.939 s",
+      "at_ms": 71251
+    },
+    {
+      "action": "clock of node 2 at -3.937 s",
+      "at_ms": 74586
+    },
+    {
+      "action": "clock of node 1 at -131.369 s",
+      "at_ms": 79122
+    },
+    {
+      "action": "clock of node 1 at -110.840 s",
+      "at_ms": 83538
+    },
+    {
+      "action": "clock of node 3 at +0.000 s",
+      "at_ms": 87468
+    }
+  ],
+  "node_problems": [],
+  "ok_ops": 341,
+  "params": {
+    "accounts": 8,
+    "check_quorum": true,
+    "clients": 4,
+    "duration_s": 90,
+    "keys": 5,
+    "negative_controls_build": true,
+    "nemesis": [
+      "skew"
+    ],
+    "nodes": 3,
+    "op_timeout_ms": 3000,
+    "rkv_break": "commit-ignores-rollback",
+    "seed": 1,
+    "tick_ms": 10
+  },
+  "sanity_failures": [],
+  "stats": {
+    "reads_ok": 0,
+    "reads_unresponded": 0,
+    "rejected": 0,
+    "txn_audits": 110,
+    "txn_begin_failed": 0,
+    "txn_committed": 231,
+    "txn_conflicts": 123,
+    "txn_read_failed": 0,
+    "txn_unknown": 0,
+    "writes_ok": 0,
+    "writes_unresponded": 0
+  },
+  "timestamp": 1796837804,
+  "txn": {
+    "accounts": 8,
+    "audits": 110,
+    "expected_total": 800,
+    "final_total": 800,
+    "problems": [],
+    "si_summary": {
+      "committed": 232,
+      "not_committed": 234,
+      "reads_checked": 1596,
+      "write_pairs_checked": 462
+    },
+    "si_violation": null,
+    "start_balance": 100,
+    "unknown_settled_aborted": 0,
+    "unknown_settled_committed": 0
+  },
+  "violation": null
+}

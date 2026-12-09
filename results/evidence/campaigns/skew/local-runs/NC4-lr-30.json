@@ -1,0 +1,59 @@
+{
+  "checker": {
+    "peak_rss_mb_after": null,
+    "peak_rss_mb_before": null,
+    "seconds": 0.026117541
+  },
+  "checker_unknown": null,
+  "final_state_mismatch": [],
+  "history_len": 419057,
+  "linearizable": false,
+  "machine": {
+    "arch": "aarch64",
+    "load_after": "{ 6.22 5.59 5.24 }",
+    "load_before": "{ 5.73 5.45 5.17 }",
+    "os": "macos"
+  },
+  "min_ops": 300,
+  "mode": "register",
+  "nemesis_schedule": [],
+  "node_problems": [],
+  "ok_ops": 419057,
+  "params": {
+    "accounts": null,
+    "check_quorum": true,
+    "clients": 4,
+    "duration_s": 30,
+    "keys": 5,
+    "lock_ttl_ms": null,
+    "negative_controls_build": true,
+    "nemesis": [],
+    "nodes": 3,
+    "op_timeout_ms": 3000,
+    "pinned_readers": true,
+    "rkv_break": "local-reads",
+    "seed": 2,
+    "tick_ms": 10
+  },
+  "rkv_break_fired": {
+    "local-reads (follower)": 270336,
+    "local-reads (leader)": 33792
+  },
+  "sanity_failures": [],
+  "stats": {
+    "reads_ok": 418785,
+    "reads_unresponded": 0,
+    "rejected": 0,
+    "txn_audits": 0,
+    "txn_begin_failed": 0,
+    "txn_committed": 0,
+    "txn_conflicts": 0,
+    "txn_read_failed": 0,
+    "txn_unknown": 0,
+    "writes_ok": 272,
+    "writes_unresponded": 0
+  },
+  "timestamp": 1796838624,
+  "txn": null,
+  "violation": "key 0: 1 events, 1 states searched, starting from any of [1]:\n  [0] Read invoke=350091 respond=Some(389719) result=Some(0)\n"
+}

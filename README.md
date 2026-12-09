@@ -488,7 +488,14 @@ What is checked:
   from before the snapshot-install fix) ran 60 chunks with 11,369 injected
   faults (22,738 nemesis events, recoveries included): every chunk was
   linearizable, none failed or was undecided, and no job died
-  (`results/evidence/campaigns/linear/`).
+  (`results/evidence/campaigns/linear/`). Read that as weaker evidence
+  against stale reads than it sounds: its clients follow the leader, so
+  almost every read went to the current leader. A deliberately planted
+  stale-read bug (a node serving reads from its own state, skipping the
+  ReadIndex round) was caught only now and then by runs with clients like
+  these, and reliably once a reader was pinned to every node
+  (`results/evidence/campaigns/skew/`). Linear campaigns from the
+  clock-skew work on run with those pinned readers.
   A 10-hour learner campaign (run 47623620255, on main after PR 42), every
   chunk under `--nemesis learner --no-check-quorum`, ran 64 chunks with
   9,188 isolations of the leader together with a learner (36,752 nemesis

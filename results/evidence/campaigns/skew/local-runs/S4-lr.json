@@ -1,0 +1,254 @@
+{
+  "checker": {
+    "peak_rss_mb_after": null,
+    "peak_rss_mb_before": null,
+    "seconds": 0.057318417
+  },
+  "checker_unknown": null,
+  "final_state_mismatch": [],
+  "history_len": 848654,
+  "linearizable": false,
+  "machine": {
+    "arch": "aarch64",
+    "load_after": "{ 16.50 12.20 8.80 }",
+    "load_before": "{ 8.90 8.71 7.23 }",
+    "os": "macos"
+  },
+  "min_ops": 900,
+  "mode": "register",
+  "nemesis_schedule": [
+    {
+      "action": "disk stall 200 ms on node 2",
+      "at_ms": 1369
+    },
+    {
+      "action": "stall off on node 2",
+      "at_ms": 3625
+    },
+    {
+      "action": "disk stall 200 ms on node 2",
+      "at_ms": 5667
+    },
+    {
+      "action": "stall off on node 2",
+      "at_ms": 7426
+    },
+    {
+      "action": "clock of node 1 at -404.421 s",
+      "at_ms": 8602
+    },
+    {
+      "action": "kill -9 node 3",
+      "at_ms": 13588
+    },
+    {
+      "action": "restart node 3",
+      "at_ms": 15505
+    },
+    {
+      "action": "clock of node 2 at -210.795 s",
+      "at_ms": 16629
+    },
+    {
+      "action": "kill -9 node 3",
+      "at_ms": 20898
+    },
+    {
+      "action": "restart node 3",
+      "at_ms": 21939
+    },
+    {
+      "action": "SIGSTOP node 1",
+      "at_ms": 22600
+    },
+    {
+      "action": "SIGCONT node 1",
+      "at_ms": 24779
+    },
+    {
+      "action": "clock of node 3 at +205.755 s",
+      "at_ms": 26462
+    },
+    {
+      "action": "SIGSTOP node 3",
+      "at_ms": 30049
+    },
+    {
+      "action": "SIGCONT node 3",
+      "at_ms": 32485
+    },
+    {
+      "action": "kill -9 node 2",
+      "at_ms": 33859
+    },
+    {
+      "action": "restart node 2",
+      "at_ms": 36008
+    },
+    {
+      "action": "SIGSTOP node 1",
+      "at_ms": 37298
+    },
+    {
+      "action": "SIGCONT node 1",
+      "at_ms": 38631
+    },
+    {
+      "action": "clock of node 3 at -125.013 s",
+      "at_ms": 39303
+    },
+    {
+      "action": "clock of node 3 at -435.446 s",
+      "at_ms": 43828
+    },
+    {
+      "action": "kill -9 node 1",
+      "at_ms": 48224
+    },
+    {
+      "action": "restart node 1",
+      "at_ms": 49273
+    },
+    {
+      "action": "isolate node 3",
+      "at_ms": 51404
+    },
+    {
+      "action": "heal partition",
+      "at_ms": 54593
+    },
+    {
+      "action": "disk stall 200 ms on node 3",
+      "at_ms": 56046
+    },
+    {
+      "action": "stall off on node 3",
+      "at_ms": 58577
+    },
+    {
+      "action": "isolate node 3",
+      "at_ms": 59180
+    },
+    {
+      "action": "heal partition",
+      "at_ms": 63057
+    },
+    {
+      "action": "SIGSTOP node 2",
+      "at_ms": 63625
+    },
+    {
+      "action": "SIGCONT node 2",
+      "at_ms": 65760
+    },
+    {
+      "action": "kill -9 node 3",
+      "at_ms": 67568
+    },
+    {
+      "action": "restart node 3",
+      "at_ms": 69392
+    },
+    {
+      "action": "isolate node 3",
+      "at_ms": 70380
+    },
+    {
+      "action": "heal partition",
+      "at_ms": 74274
+    },
+    {
+      "action": "kill -9 node 3",
+      "at_ms": 75680
+    },
+    {
+      "action": "restart node 3",
+      "at_ms": 76599
+    },
+    {
+      "action": "SIGSTOP node 2",
+      "at_ms": 78025
+    },
+    {
+      "action": "SIGCONT node 2",
+      "at_ms": 79641
+    },
+    {
+      "action": "disk stall 200 ms on node 2",
+      "at_ms": 81494
+    },
+    {
+      "action": "stall off on node 2",
+      "at_ms": 82653
+    },
+    {
+      "action": "isolate node 1",
+      "at_ms": 84665
+    },
+    {
+      "action": "heal partition",
+      "at_ms": 86952
+    },
+    {
+      "action": "SIGSTOP node 2",
+      "at_ms": 88400
+    },
+    {
+      "action": "SIGCONT node 2",
+      "at_ms": 89113
+    },
+    {
+      "action": "kill -9 node 1",
+      "at_ms": 89852
+    },
+    {
+      "action": "restart node 1",
+      "at_ms": 92718
+    }
+  ],
+  "node_problems": [],
+  "ok_ops": 848654,
+  "params": {
+    "accounts": null,
+    "check_quorum": true,
+    "clients": 4,
+    "duration_s": 90,
+    "keys": 5,
+    "lock_ttl_ms": null,
+    "negative_controls_build": true,
+    "nemesis": [
+      "kill",
+      "pause",
+      "partition",
+      "stall",
+      "skew"
+    ],
+    "nodes": 3,
+    "op_timeout_ms": 3000,
+    "pinned_readers": true,
+    "rkv_break": "local-reads",
+    "seed": 4,
+    "tick_ms": 10
+  },
+  "rkv_break_fired": {
+    "local-reads (follower)": 327680,
+    "local-reads (leader)": 114688
+  },
+  "sanity_failures": [],
+  "stats": {
+    "reads_ok": 846383,
+    "reads_unresponded": 4,
+    "rejected": 0,
+    "txn_audits": 0,
+    "txn_begin_failed": 0,
+    "txn_committed": 0,
+    "txn_conflicts": 0,
+    "txn_read_failed": 0,
+    "txn_unknown": 0,
+    "writes_ok": 2271,
+    "writes_unresponded": 0
+  },
+  "timestamp": 1796839268,
+  "txn": null,
+  "violation": "key 0: 522 events, 4 states searched, starting from any of [1]:\n  [0] Write(5) invoke=610088 respond=Some(895881) result=None\n  [1] Read invoke=610135 respond=Some(615622) result=Some(0)\n  [2] Read invoke=610507 respond=Some(625323) result=Some(1)\n  [3] Read invoke=622475 respond=Some(622516) result=Some(0)\n  [4] Read invoke=622774 respond=Some(622821) result=Some(0)\n  [5] Read invoke=622864 respond=Some(622907) result=Some(0)\n  [6] Read invoke=622985 respond=Some(623037) result=Some(0)\n  [7] Read invoke=623085 respond=Some(623133) result=Some(0)\n  [8] Read invoke=623538 respond=Some(623579) result=Some(0)\n  [9] Read invoke=623637 respond=Some(623681) result=Some(0)\n  [10] Read invoke=623682 respond=Some(623766) result=Some(0)\n  [11] Read invoke=623851 respond=Some(623903) result=Some(0)\n  [12] Read invoke=624273 respond=Some(624315) result=Some(0)\n  [13] Read invoke=624420 respond=Some(624474) result=Some(0)\n  [14] Read invoke=624516 respond=Some(624577) result=Some(0)\n  [15] Read invoke=624628 respond=Some(624671) result=Some(0)\n  [16] Write(7) invoke=625264 respond=Some(920720) result=None\n  [17] Read invoke=676740 respond=Some(676798) result=Some(1)\n  [18] Read invoke=676878 respond=Some(676898) result=Some(1)\n  [19] Read invoke=676898 respond=Some(676914) result=Some(1)\n  [20] Read invoke=676970 respond=Some(676985) result=Some(1)\n  [21] Read invoke=676985 respond=Some(677001) result=Some(1)\n  [22] Read invoke=677018 respond=Some(712036) result=Some(1)\n  [23] Read invoke=712453 respond=Some(712496) result=Some(1)\n  [24] Read invoke=712589 respond=Some(712609) result=Some(1)\n  [25] Read invoke=712748 respond=Some(712766) result=Some(1)\n  [26] Read invoke=712766 respond=Some(712797) result=Some(1)\n  [27] Read invoke=712818 respond=Some(712840) result=Some(1)\n  [28] Read invoke=712930 respond=Some(712950) result=Some(1)\n  [29] Read invoke=712950 respond=Some(712981) result=Some(1)\n  [30] Read invoke=713041 respond=Some(713065) result=Some(1)\n  [31] Read invoke=713097 respond=Some(713125) result=Some(1)\n  [32] Read invoke=736320 respond=Some(736375) result=Some(1)\n  [33] Read invoke=736775 respond=Some(736851) result=Some(1)\n  [34] Read invoke=736978 respond=Some(737032) result=Some(1)\n  [35] Read invoke=737032 respond=Some(737103) result=Some(1)\n  [36] Read invoke=737188 respond=Some(737211) result=Some(1)\n  [37] Read invoke=737851 respond=Some(737918) result=Some(1)\n  [38] Read invoke=738360 respond=Some(738423) result=Some(1)\n  [39] Read invoke=738741 respond=Some(738762) result=Some(1)\n  [40] Read invoke=769015 respond=Some(769070) result=Some(1)\n  [41] Read invoke=769196 respond=Some(769245) result=Some(1)\n  [42] Read invoke=769245 respond=Some(769279) result=Some(1)\n  [43] Read invoke=769327 respond=Some(769370) result=Some(1)\n  [44] Read invoke=769649 respond=Some(769691) result=Some(1)\n  [45] Read invoke=770012 respond=Some(770047) result=Some(1)\n  [46] Read invoke=770091 respond=Some(770126) result=Some(1)\n  [47] Read invoke=770355 respond=Some(770377) result=Some(1)\n  [48] Read invoke=770761 respond=Some(770809) result=Some(1)\n  [49] Read invoke=825812 respond=Some(943935) result=Some(7)\n  [50] Read invoke=839108 respond=Some(839126) result=Some(1)\n  [51] Read invoke=839160 respond=Some(839179) result=Some(1)\n  [52] Read invoke=839309 respond=Some(839324) result=Some(1)\n  [53] Read invoke=839508 respond=Some(839522) result=Some(1)\n  [54] Read invoke=839893 respond=Some(839909) result=Some(1)\n  [55] Read invoke=840071 respond=Some(840088) result=Some(1)\n  [56] Read invoke=840103 respond=Some(840119) result=Some(1)\n  [57] Read invoke=840135 respond=Some(840151) result=Some(1)\n  [58] Read invoke=840166 respond=Some(840182) result=Some(1)\n  [59] Read invoke=840182 respond=Some(840199) result=Some(1)\n  [60] Read invoke=840218 respond=Some(840234) result=Some(1)\n  [61] Read invoke=840326 respond=Some(840353) result=Some(1)\n  [62] Read invoke=840456 respond=Some(840472) result=Some(1)\n  [63] Read invoke=840473 respond=Some(840490) result=Some(1)\n  [64] Read invoke=840581 respond=Some(840596) result=Some(1)\n  [65] Read invoke=840615 respond=Some(840653) result=Some(1)\n  [66] Read invoke=840810 respond=Some(840833) result=Some(1)\n  [67] Read invoke=841249 respond=Some(841277) result=Some(1)\n  [68] Read invoke=860296 respond=Some(860351) result=Some(1)\n  [69] Read invoke=860599 respond=Some(860633) result=Some(1)\n  [70] Read invoke=860678 respond=Some(860732) result=Some(1)\n  [71] Read invoke=861039 respond=Some(861084) result=Some(1)\n  [72] Read invoke=861206 respond=Some(861248) result=Some(1)\n  [73] Read invoke=861618 respond=Some(861660) result=Some(1)\n  [74] Read invoke=861992 respond=Some(862052) result=Some(1)\n  [75] Read invoke=862268 respond=Some(862324) result=Some(1)\n  [76] Read invoke=862324 respond=Some(862362) result=Some(1)\n  [77] Read invoke=862717 respond=Some(862777) result=Some(1)\n  [78] Read invoke=862777 respond=Some(862821) result=Some(1)\n  [79] Read invoke=863424 respond=Some(863472) result=Some(1)\n  [80] Read invoke=863839 respond=Some(863921) result=Some(1)\n  [81] Read invoke=863922 respond=Some(863973) result=Some(1)\n  [82] Read invoke=864096 respond=Some(864138) result=Some(1)\n  [83] Read invoke=864138 respond=Some(864203) result=Some(1)\n  [84] Read invoke=864496 respond=Some(864550) result=Some(1)\n  [85] Read invoke=864592 respond=Some(864634) result=Some(1)\n  [86] Read invoke=864667 respond=Some(864694) result=Some(1)\n  [87] Read invoke=865090 respond=Some(865111) result=Some(1)\n  [88] Read invoke=865111 respond=Some(865143) result=Some(1)\n  [89] Read invoke=865190 respond=Some(865211) result=Some(1)\n  [90] Read invoke=865344 respond=Some(865363) result=Some(1)\n  [91] Read invoke=865431 respond=Some(865450) result=Some(1)\n  [92] Read invoke=865714 respond=Some(865732) result=Some(1)\n  [93] Read invoke=865733 respond=Some(865756) result=Some(1)\n  [94] Read invoke=865756 respond=Some(865789) result=Some(1)\n  [95] Read invoke=865888 respond=Some(865919) result=Some(1)\n  [96] Read invoke=865920 respond=Some(865969) result=Some(1)\n  [97] Read invoke=865990 respond=Some(866032) result=Some(1)\n  [98] Read invoke=866272 respond=Some(866295) result=Some(1)\n  [99] Read invoke=866316 respond=Some(866369) result=Some(1)\n  [100] Read invoke=866507 respond=Some(866527) result=Some(1)\n  [101] Read invoke=866787 respond=Some(866827) result=Some(1)\n  [102] Read invoke=867212 respond=Some(867232) result=Some(1)\n  [103] Read invoke=867597 respond=Some(867656) result=Some(1)\n  [104] Read invoke=867775 respond=Some(867794) result=Some(1)\n  [105] Read invoke=867896 respond=Some(867926) result=Some(1)\n  [106] Read invoke=867986 respond=Some(868025) result=Some(1)\n  [107] Read invoke=868067 respond=Some(868091) result=Some(1)\n  [108] Read invoke=868185 respond=Some(868227) result=Some(1)\n  [109] Read invoke=868311 respond=Some(868345) result=Some(1)\n  [110] Read invoke=868345 respond=Some(868376) result=Some(1)\n  [111] Read invoke=868504 respond=Some(868554) result=Some(1)\n  [112] Read invoke=868687 respond=Some(868731) result=Some(1)\n  [113] Read invoke=868968 respond=Some(868994) result=Some(1)\n  [114] Read invoke=869301 respond=Some(869326) result=Some(1)\n  [115] Read invoke=877045 respond=Some(877082) result=Some(1)\n  [116] Read invoke=877666 respond=Some(877683) result=Some(1)\n  [117] Read invoke=877715 respond=Some(877729) result=Some(1)\n  [118] Read invoke=877827 respond=Some(877845) result=Some(1)\n  [119] Read invoke=877993 respond=Some(878008) result=Some(1)\n  [120] Read invoke=878008 respond=Some(878023) result=Some(1)\n  [121] Read invoke=878051 respond=Some(878078) result=Some(1)\n  [122] Read invoke=878437 respond=Some(878453) result=Some(1)\n  [123] Read invoke=878486 respond=Some(878501) result=Some(1)\n  [124] Read invoke=878501 respond=Some(878526) result=Some(1)\n  [125] Read invoke=878795 respond=Some(878810) result=Some(1)\n  [126] Read invoke=878888 respond=Some(878904) result=Some(1)\n  [127] Read invoke=878954 respond=Some(878970) result=Some(1)\n  [128] Read invoke=878999 respond=Some(879014) result=Some(1)\n  [129] Read invoke=879030 respond=Some(879046) result=Some(1)\n  [130] Read invoke=879062 respond=Some(879102) result=Some(1)\n  [131] Read invoke=879102 respond=Some(879119) result=Some(1)\n  [132] Read invoke=879252 respond=Some(879267) result=Some(1)\n  [133] Read invoke=879446 respond=Some(879462) result=Some(1)\n  [134] Read invoke=879462 respond=Some(879478) result=Some(1)\n  [135] Read invoke=879478 respond=Some(879494) result=Some(1)\n  [136] Read invoke=879523 respond=Some(879539) result=Some(1)\n  [137] Read invoke=879539 respond=Some(879574) result=Some(1)\n  [138] Read invoke=879574 respond=Some(879613) result=Some(1)\n  [139] Read invoke=879702 respond=Some(879725) result=Some(1)\n  [140] Read invoke=879761 respond=Some(879782) result=Some(1)\n  [141] Read invoke=879825 respond=Some(879849) result=Some(1)\n  [142] Read invoke=880108 respond=Some(880122) result=Some(1)\n  [143] Read invoke=880276 respond=Some(880291) result=Some(1)\n  [144] Read invoke=880306 respond=Some(880321) result=Some(1)\n  [145] Read invoke=880337 respond=Some(880355) result=Some(1)\n  [146] Read invoke=880474 respond=Some(880489) result=Some(1)\n  [147] Read invoke=880704 respond=Some(880721) result=Some(1)\n  [148] Read invoke=880736 respond=Some(880751) result=Some(1)\n  [149] Read invoke=880823 respond=Some(880837) result=Some(1)\n  [150] Read invoke=880852 respond=Some(880879) result=Some(1)\n  [151] Read invoke=880966 respond=Some(880981) result=Some(1)\n  [152] Read invoke=880996 respond=Some(881013) result=Some(1)\n  [153] Read invoke=881028 respond=Some(881043) result=Some(1)\n  [154] Read invoke=881107 respond=Some(881123) result=Some(1)\n  [155] Read invoke=881171 respond=Some(881185) result=Some(1)\n  [156] Read invoke=881201 respond=Some(881216) result=Some(1)\n  [157] Read invoke=881437 respond=Some(881452) result=Some(1)\n  [158] Read invoke=881562 respond=Some(881576) result=Some(1)\n  [159] Read invoke=881668 respond=Some(881685) result=Some(1)\n  [160] Read invoke=881701 respond=Some(881716) result=Some(1)\n  [161] Read invoke=881739 respond=Some(895862) result=Some(1)\n  [162] Read invoke=895943 respond=Some(895998) result=Some(1)\n  [163] Read invoke=896041 respond=Some(896087) result=Some(1)\n  [164] Read invoke=896170 respond=Some(896223) result=Some(1)\n  [165] Read invoke=896268 respond=Some(896325) result=Some(1)\n  [166] Read invoke=896387 respond=Some(896438) result=Some(1)\n  [167] Read invoke=896500 respond=Some(896550) result=Some(1)\n  [168] Read invoke=896740 respond=Some(896775) result=Some(1)\n  [169] Read invoke=896823 respond=Some(896863) result=Some(1)\n  [170] Read invoke=896986 respond=Some(897038) result=Some(1)\n  [171] Read invoke=897022 respond=Some(897085) result=Some(1)\n  [172] Read invoke=897039 respond=Some(897070) result=Some(1)\n  [173] Read invoke=897070 respond=Some(897097) result=Some(1)\n  [174] Read invoke=897365 respond=Some(897388) result=Some(1)\n  [175] Read invoke=897550 respond=Some(897583) result=Some(1)\n  [176] Read invoke=897673 respond=Some(897699) result=Some(1)\n  [177] Read invoke=897700 respond=Some(897723) result=Some(1)\n  [178] Read invoke=897723 respond=Some(897757) result=Some(1)\n  [179] Read invoke=897739 respond=Some(897759) result=Some(1)\n  [180] Read invoke=897758 respond=Some(897787) result=Some(1)\n  [181] Read invoke=897886 respond=Some(897905) result=Some(1)\n  [182] Read invoke=898124 respond=Some(898147) result=Some(1)\n  [183] Read invoke=898255 respond=Some(898274) result=Some(1)\n  [184] Read invoke=898275 respond=Some(898307) result=Some(1)\n  [185] Read invoke=898396 respond=Some(898417) result=Some(1)\n  [186] Read invoke=898477 respond=Some(898505) result=Some(1)\n  [187] Read invoke=898601 respond=Some(898672) result=Some(1)\n  [188] Read invoke=898649 respond=Some(898706) result=Some(1)\n  [189] Read invoke=898740 respond=Some(898779) result=Some(1)\n  [190] Read invoke=898779 respond=Some(898881) result=Some(1)\n  [191] Read invoke=898977 respond=Some(899025) result=Some(1)\n  [192] Read invoke=899025 respond=Some(899056) result=Some(1)\n  [193] Read invoke=899040 respond=Some(899057) result=Some(1)\n  [194] Read invoke=899163 respond=Some(899197) result=Some(1)\n  [195] Read invoke=899249 respond=Some(899291) result=Some(1)\n  [196] Read invoke=899294 respond=Some(899362) result=Some(1)\n  [197] Read invoke=899649 respond=Some(899693) result=Some(1)\n  [198] Read invoke=899673 respond=Some(899696) result=Some(1)\n  [199] Read invoke=899693 respond=Some(899712) result=Some(1)\n  [200] Read invoke=899697 respond=Some(899718) result=Some(1)\n  [201] Read invoke=899744 respond=Some(899767) result=Some(1)\n  [202] Read invoke=899783 respond=Some(899803) result=Some(1)\n  [203] Read invoke=899803 respond=Some(899821) result=Some(1)\n  [204] Read invoke=899826 respond=Some(899869) result=Some(1)\n  [205] Read invoke=899857 respond=Some(899882) result=Some(1)\n  [206] Read invoke=899869 respond=Some(899894) result=Some(1)\n  [207] Read invoke=899894 respond=Some(899921) result=Some(1)\n  [208] Read invoke=899925 respond=Some(899946) result=Some(1)\n  [209] Read invoke=900237 respond=Some(900282) result=Some(1)\n  [210] Read invoke=900278 respond=Some(900295) result=Some(1)\n  [211] Read invoke=900398 respond=Some(900416) result=Some(1)\n  [212] Read invoke=900459 respond=Some(900480) result=Some(1)\n  [213] Read invoke=900501 respond=Some(900541) result=Some(1)\n  [214] Read invoke=900605 respond=Some(900639) result=Some(1)\n  [215] Read invoke=900671 respond=Some(900691) result=Some(1)\n  [216] Read invoke=900672 respond=Some(900710) result=Some(1)\n  [217] Read invoke=900760 respond=Some(900790) result=Some(1)\n  [218] Read invoke=900832 respond=Some(900857) result=Some(1)\n  [219] Read invoke=900862 respond=Some(900896) result=Some(1)\n  [220] Read invoke=900897 respond=Some(900932) result=Some(1)\n  [221] Read invoke=901008 respond=Some(901042) result=Some(1)\n  [222] Read invoke=901047 respond=Some(901067) result=Some(1)\n  [223] Read invoke=901067 respond=Some(901087) result=Some(1)\n  [224] Read invoke=901088 respond=Some(901111) result=Some(1)\n  [225] Read invoke=901111 respond=Some(901142) result=Some(1)\n  [226] Read invoke=901155 respond=Some(901176) result=Some(1)\n  [227] Read invoke=901257 respond=Some(901298) result=Some(1)\n  [228] Read invoke=901534 respond=Some(901555) result=Some(1)\n  [229] Read invoke=901577 respond=Some(901602) result=Some(1)\n  [230] Read invoke=901761 respond=Some(901815) result=Some(1)\n  [231] Read invoke=901860 respond=Some(901888) result=Some(1)\n  [232] Read invoke=902046 respond=Some(902070) result=Some(1)\n  [233] Read invoke=902320 respond=Some(902362) result=Some(1)\n  [234] Read invoke=902328 respond=Some(902362) result=Some(1)\n  [235] Read invoke=902362 respond=Some(902382) result=Some(1)\n  [236] Read invoke=902506 respond=Some(902573) result=Some(1)\n  [237] Read invoke=902577 respond=Some(902626) result=Some(1)\n  [238] Read invoke=902994 respond=Some(903009) result=Some(1)\n  [239] Read invoke=903063 respond=Some(903077) result=Some(1)\n  [240] Read invoke=903134 respond=Some(903159) result=Some(1)\n  [241] Read invoke=903171 respond=Some(903185) result=Some(1)\n  [242] Read invoke=903259 respond=Some(903274) result=Some(1)\n  [243] Read invoke=903308 respond=Some(903332) result=Some(1)\n  [244] Read invoke=903328 respond=Some(903342) result=Some(1)\n  [245] Read invoke=903416 respond=Some(903462) result=Some(1)\n  [246] Read invoke=903462 respond=Some(903517) result=Some(1)\n  [247] Read invoke=903622 respond=Some(903638) result=Some(1)\n  [248] Read invoke=903688 respond=Some(903713) result=Some(1)\n  [249] Read invoke=903713 respond=Some(903729) result=Some(1)\n  [250] Read invoke=903744 respond=Some(903759) result=Some(1)\n  [251] Read invoke=903775 respond=Some(903794) result=Some(1)\n  [252] Read invoke=903794 respond=Some(903812) result=Some(1)\n  [253] Read invoke=903831 respond=Some(903847) result=Some(1)\n  [254] Read invoke=903873 respond=Some(903889) result=Some(1)\n  [255] Read invoke=903884 respond=Some(903900) result=Some(1)\n  [256] Read invoke=903900 respond=Some(903915) result=Some(1)\n  [257] Read invoke=903904 respond=Some(903930) result=Some(1)\n  [258] Read invoke=903915 respond=Some(903931) result=Some(1)\n  [259] Read invoke=903931 respond=Some(903946) result=Some(1)\n  [260] Read invoke=903946 respond=Some(903961) result=Some(1)\n  [261] Read invoke=903993 respond=Some(904009) result=Some(1)\n  [262] Read invoke=904008 respond=Some(904024) result=Some(1)\n  [263] Read invoke=904025 respond=Some(904040) result=Some(1)\n  [264] Read invoke=904039 respond=Some(904054) result=Some(1)\n  [265] Read invoke=904131 respond=Some(904159) result=Some(1)\n  [266] Read invoke=904160 respond=Some(904174) result=Some(1)\n  [267] Read invoke=904174 respond=Some(904190) result=Some(1)\n  [268] Read invoke=904190 respond=Some(904205) result=Some(1)\n  [269] Read invoke=904206 respond=Some(904222) result=Some(1)\n  [270] Read invoke=904222 respond=Some(904237) result=Some(1)\n  [271] Read invoke=904253 respond=Some(904268) result=Some(1)\n  [272] Read invoke=904322 respond=Some(904363) result=Some(1)\n  [273] Read invoke=904363 respond=Some(904378) result=Some(1)\n  [274] Read invoke=904372 respond=Some(904388) result=Some(1)\n  [275] Read invoke=904494 respond=Some(904509) result=Some(1)\n  [276] Read invoke=904508 respond=Some(904523) result=Some(1)\n  [277] Read invoke=904523 respond=Some(904539) result=Some(1)\n  [278] Read invoke=904540 respond=Some(904554) result=Some(1)\n  [279] Read invoke=904669 respond=Some(904726) result=Some(1)\n  [280] Read invoke=904868 respond=Some(904894) result=Some(1)\n  [281] Read invoke=904941 respond=Some(904955) result=Some(1)\n  [282] Read invoke=904955 respond=Some(904969) result=Some(1)\n  [283] Read invoke=904959 respond=Some(904973) result=Some(1)\n  [284] Read invoke=905000 respond=Some(905016) result=Some(1)\n  [285] Read invoke=905004 respond=Some(905017) result=Some(1)\n  [286] Read invoke=905032 respond=Some(905048) result=Some(1)\n  [287] Read invoke=905048 respond=Some(905068) result=Some(1)\n  [288] Read invoke=905114 respond=Some(905128) result=Some(1)\n  [289] Read invoke=905128 respond=Some(905144) result=Some(1)\n  [290] Read invoke=905171 respond=Some(905207) result=Some(1)\n  [291] Read invoke=905205 respond=Some(905253) result=Some(1)\n  [292] Read invoke=905292 respond=Some(905336) result=Some(1)\n  [293] Read invoke=905319 respond=Some(905349) result=Some(1)\n  [294] Read invoke=905394 respond=Some(905419) result=Some(1)\n  [295] Read invoke=905664 respond=Some(905709) result=Some(1)\n  [296] Read invoke=905799 respond=Some(905818) result=Some(1)\n  [297] Read invoke=905840 respond=Some(905857) result=Some(1)\n  [298] Read invoke=905928 respond=Some(905954) result=Some(1)\n  [299] Read invoke=905980 respond=Some(905995) result=Some(1)\n  [300] Read invoke=906172 respond=Some(906187) result=Some(1)\n  [301] Read invoke=906220 respond=Some(906235) result=Some(1)\n  [302] Read invoke=906250 respond=Some(906266) result=Some(1)\n  [303] Read invoke=906251 respond=Some(906266) result=Some(1)\n  [304] Read invoke=906266 respond=Some(906281) result=Some(1)\n  [305] Read invoke=906266 respond=Some(906282) result=Some(1)\n  [306] Read invoke=906297 respond=Some(906313) result=Some(1)\n  [307] Read invoke=906313 respond=Some(906328) result=Some(1)\n  [308] Read invoke=906361 respond=Some(906377) result=Some(1)\n  [309] Read invoke=906391 respond=Some(906407) result=Some(1)\n  [310] Read invoke=906423 respond=Some(906440) result=Some(1)\n  [311] Read invoke=906440 respond=Some(906455) result=Some(1)\n  [312] Read invoke=906489 respond=Some(906505) result=Some(1)\n  [313] Read invoke=906493 respond=Some(906509) result=Some(1)\n  [314] Read invoke=906505 respond=Some(906529) result=Some(1)\n  [315] Read invoke=906529 respond=Some(906544) result=Some(1)\n  [316] Read invoke=906533 respond=Some(906550) result=Some(1)\n  [317] Read invoke=906550 respond=Some(906567) result=Some(1)\n  [318] Read invoke=906568 respond=Some(906584) result=Some(1)\n  [319] Read invoke=906605 respond=Some(906620) result=Some(1)\n  [320] Read invoke=906624 respond=Some(906640) result=Some(1)\n  [321] Read invoke=906781 respond=Some(906797) result=Some(1)\n  [322] Read invoke=906834 respond=Some(906851) result=Some(1)\n  [323] Read invoke=906889 respond=Some(906907) result=Some(1)\n  [324] Read invoke=906907 respond=Some(906922) result=Some(1)\n  [325] Read invoke=907055 respond=Some(907073) result=Some(1)\n  [326] Read invoke=907087 respond=Some(907104) result=Some(1)\n  [327] Read invoke=907138 respond=Some(907166) result=Some(1)\n  [328] Read invoke=907222 respond=Some(907239) result=Some(1)\n  [329] Read invoke=907239 respond=Some(907257) result=Some(1)\n  [330] Read invoke=907257 respond=Some(907273) result=Some(1)\n  [331] Read invoke=907326 respond=Some(907342) result=Some(1)\n  [332] Read invoke=907343 respond=Some(907361) result=Some(1)\n  [333] Read invoke=907361 respond=Some(907390) result=Some(1)\n  [334] Read invoke=907472 respond=Some(907489) result=Some(1)\n  [335] Read invoke=907508 respond=Some(907540) result=Some(1)\n  [336] Read invoke=907558 respond=Some(907573) result=Some(1)\n  [337] Read invoke=907639 respond=Some(907674) result=Some(1)\n  [338] Read invoke=907674 respond=Some(907692) result=Some(1)\n  [339] Read invoke=907710 respond=Some(907733) result=Some(1)\n  [340] Read invoke=907755 respond=Some(907780) result=Some(1)\n  [341] Read invoke=907780 respond=Some(907800) result=Some(1)\n  [342] Read invoke=907780 respond=Some(907806) result=Some(1)\n  [343] Read invoke=907817 respond=Some(907844) result=Some(1)\n  [344] Read invoke=907844 respond=Some(907862) result=Some(1)\n  [345] Read invoke=907880 respond=Some(907896) result=Some(1)\n  [346] Read invoke=907935 respond=Some(907965) result=Some(1)\n  [347] Read invoke=907965 respond=Some(907980) result=Some(1)\n  [348] Read invoke=908058 respond=Some(908073) result=Some(1)\n  [349] Read invoke=908099 respond=Some(908116) result=Some(1)\n  [350] Read invoke=908132 respond=Some(908147) result=Some(1)\n  [351] Read invoke=908180 respond=Some(908200) result=Some(1)\n  [352] Read invoke=908244 respond=Some(908265) result=Some(1)\n  [353] Read invoke=908346 respond=Some(908363) result=Some(1)\n  [354] Read invoke=908415 respond=Some(908430) result=Some(1)\n  [355] Read invoke=908464 respond=Some(908478) result=Some(1)\n  [356] Read invoke=908528 respond=Some(908545) result=Some(1)\n  [357] Read invoke=908855 respond=Some(908921) result=Some(1)\n  [358] Read invoke=908874 respond=Some(908896) result=Some(1)\n  [359] Read invoke=908926 respond=Some(908950) result=Some(1)\n  [360] Read invoke=908985 respond=Some(909002) result=Some(1)\n  [361] Read invoke=909026 respond=Some(909042) result=Some(1)\n  [362] Read invoke=932869 respond=Some(932887) result=Some(1)\n  [363] Read invoke=932969 respond=Some(932981) result=Some(1)\n  [364] Read invoke=933031 respond=Some(933043) result=Some(1)\n  [365] Read invoke=933105 respond=Some(933117) result=Some(1)\n  [366] Read invoke=933272 respond=Some(933284) result=Some(1)\n  [367] Read invoke=933284 respond=Some(933297) result=Some(1)\n  [368] Read invoke=933373 respond=Some(933384) result=Some(1)\n  [369] Read invoke=933422 respond=Some(933434) result=Some(1)\n  [370] Read invoke=933446 respond=Some(933459) result=Some(1)\n  [371] Read invoke=933559 respond=Some(933573) result=Some(1)\n  [372] Read invoke=933711 respond=Some(933723) result=Some(1)\n  [373] Read invoke=933925 respond=Some(933938) result=Some(1)\n  [374] Read invoke=934041 respond=Some(934059) result=Some(1)\n  [375] Read invoke=934150 respond=Some(934163) result=Some(1)\n  [376] Read invoke=934223 respond=Some(934235) result=Some(1)\n  [377] Read invoke=934271 respond=Some(934283) result=Some(1)\n  [378] Read invoke=934307 respond=Some(934319) result=Some(1)\n  [379] Read invoke=934319 respond=Some(934331) result=Some(1)\n  [380] Read invoke=934331 respond=Some(934344) result=Some(1)\n  [381] Read invoke=934356 respond=Some(934368) result=Some(1)\n  [382] Read invoke=934452 respond=Some(934464) result=Some(1)\n  [383] Read invoke=934501 respond=Some(934513) result=Some(1)\n  [384] Read invoke=934549 respond=Some(934561) result=Some(1)\n  [385] Read invoke=934561 respond=Some(934573) result=Some(1)\n  [386] Read invoke=934585 respond=Some(934597) result=Some(1)\n  [387] Read invoke=934657 respond=Some(934669) result=Some(1)\n  [388] Read invoke=934741 respond=Some(934753) result=Some(1)\n  [389] Read invoke=934837 respond=Some(934850) result=Some(1)\n  [390] Read invoke=934952 respond=Some(934964) result=Some(1)\n  [391] Read invoke=935039 respond=Some(935051) result=Some(1)\n  [392] Read invoke=935195 respond=Some(935207) result=Some(1)\n  [393] Read invoke=935224 respond=Some(935236) result=Some(1)\n  [394] Read invoke=935236 respond=Some(935248) result=Some(1)\n  [395] Read invoke=935248 respond=Some(935260) result=Some(1)\n  [396] Read invoke=935308 respond=Some(935320) result=Some(1)\n  [397] Read invoke=935320 respond=Some(935332) result=Some(1)\n  [398] Read invoke=935344 respond=Some(935356) result=Some(1)\n  [399] Read invoke=935440 respond=Some(935452) result=Some(1)\n  [400] Read invoke=935537 respond=Some(935548) result=Some(1)\n  [401] Read invoke=935548 respond=Some(935560) result=Some(1)\n  [402] Read invoke=935620 respond=Some(935632) result=Some(1)\n  [403] Read invoke=935668 respond=Some(935680) result=Some(1)\n  [404] Read invoke=935704 respond=Some(935716) result=Some(1)\n  [405] Read invoke=935764 respond=Some(935776) result=Some(1)\n  [406] Read invoke=935788 respond=Some(935799) result=Some(1)\n  [407] Read invoke=935835 respond=Some(935847) result=Some(1)\n  [408] Read invoke=936031 respond=Some(936045) result=Some(1)\n  [409] Read invoke=936117 respond=Some(936129) result=Some(1)\n  [410] Read invoke=936178 respond=Some(936190) result=Some(1)\n  [411] Read invoke=936226 respond=Some(936238) result=Some(1)\n  [412] Read invoke=936286 respond=Some(936298) result=Some(1)\n  [413] Read invoke=936310 respond=Some(936323) result=Some(1)\n  [414] Read invoke=936368 respond=Some(936383) result=Some(1)\n  [415] Read invoke=936460 respond=Some(936472) result=Some(1)\n  [416] Read invoke=936531 respond=Some(936543) result=Some(1)\n  [417] Read invoke=936543 respond=Some(936555) result=Some(1)\n  [418] Read invoke=936569 respond=Some(936583) result=Some(1)\n  [419] Read invoke=936774 respond=Some(936786) result=Some(1)\n  [420] Read invoke=936810 respond=Some(936836) result=Some(1)\n  [421] Read invoke=936932 respond=Some(936944) result=Some(1)\n  [422] Read invoke=936944 respond=Some(936956) result=Some(1)\n  [423] Read invoke=936956 respond=Some(936968) result=Some(1)\n  [424] Read invoke=936992 respond=Some(937004) result=Some(1)\n  [425] Read invoke=937053 respond=Some(937065) result=Some(1)\n  [426] Read invoke=937221 respond=Some(937234) result=Some(1)\n  [427] Read invoke=937306 respond=Some(937319) result=Some(1)\n  [428] Read invoke=937355 respond=Some(937367) result=Some(1)\n  [429] Read invoke=937367 respond=Some(937378) result=Some(1)\n  [430] Read invoke=937378 respond=Some(937390) result=Some(1)\n  [431] Read invoke=937476 respond=Some(937487) result=Some(1)\n  [432] Read invoke=937499 respond=Some(937511) result=Some(1)\n  [433] Read invoke=937667 respond=Some(937765) result=Some(1)\n  [434] Read invoke=938112 respond=Some(938128) result=Some(1)\n  [435] Read invoke=938228 respond=Some(938242) result=Some(1)\n  [436] Read invoke=938326 respond=Some(938338) result=Some(1)\n  [437] Read invoke=938350 respond=Some(938363) result=Some(1)\n  [438] Read invoke=938363 respond=Some(938375) result=Some(1)\n  [439] Read invoke=938388 respond=Some(938400) result=Some(1)\n  [440] Read invoke=938437 respond=Some(938450) result=Some(1)\n  [441] Read invoke=938501 respond=Some(938515) result=Some(1)\n  [442] Read invoke=938515 respond=Some(938541) result=Some(1)\n  [443] Read invoke=938568 respond=Some(938582) result=Some(1)\n  [444] Read invoke=938780 respond=Some(938794) result=Some(1)\n  [445] Read invoke=938851 respond=Some(938864) result=Some(1)\n  [446] Read invoke=938864 respond=Some(938878) result=Some(1)\n  [447] Read invoke=938903 respond=Some(938915) result=Some(1)\n  [448] Read invoke=938968 respond=Some(938981) result=Some(1)\n  [449] Read invoke=939006 respond=Some(939018) result=Some(1)\n  [450] Read invoke=939091 respond=Some(939103) result=Some(1)\n  [451] Read invoke=939103 respond=Some(939115) result=Some(1)\n  [452] Read invoke=939188 respond=Some(939200) result=Some(1)\n  [453] Read invoke=939212 respond=Some(939227) result=Some(1)\n  [454] Read invoke=939259 respond=Some(939271) result=Some(1)\n  [455] Read invoke=939286 respond=Some(939299) result=Some(1)\n  [456] Read invoke=939380 respond=Some(939393) result=Some(1)\n  [457] Read invoke=939500 respond=Some(939515) result=Some(1)\n  [458] Read invoke=939531 respond=Some(939545) result=Some(1)\n  [459] Read invoke=939560 respond=Some(939575) result=Some(1)\n  [460] Read invoke=939590 respond=Some(939606) result=Some(1)\n  [461] Read invoke=939619 respond=Some(939632) result=Some(1)\n  [462] Read invoke=939646 respond=Some(939659) result=Some(1)\n  [463] Read invoke=939738 respond=Some(939752) result=Some(1)\n  [464] Read invoke=939753 respond=Some(939768) result=Some(1)\n  [465] Read invoke=939768 respond=Some(939781) result=Some(1)\n  [466] Read invoke=939864 respond=Some(939877) result=Some(1)\n  [467] Read invoke=939931 respond=Some(939945) result=Some(1)\n  [468] Read invoke=939978 respond=Some(939993) result=Some(1)\n  [469] Read invoke=940054 respond=Some(940068) result=Some(1)\n  [470] Read invoke=940124 respond=Some(940137) result=Some(1)\n  [471] Read invoke=940204 respond=Some(940217) result=Some(1)\n  [472] Read invoke=940217 respond=Some(940231) result=Some(1)\n  [473] Read invoke=940260 respond=Some(940273) result=Some(1)\n  [474] Read invoke=940286 respond=Some(940299) result=Some(1)\n  [475] Read invoke=940612 respond=Some(940625) result=Some(1)\n  [476] Read invoke=940714 respond=Some(940726) result=Some(1)\n  [477] Read invoke=940754 respond=Some(940768) result=Some(1)\n  [478] Read invoke=940825 respond=Some(940838) result=Some(1)\n  [479] Read invoke=940883 respond=Some(940898) result=Some(1)\n  [480] Read invoke=940924 respond=Some(940938) result=Some(1)\n  [481] Read invoke=940967 respond=Some(940981) result=Some(1)\n  [482] Read invoke=940982 respond=Some(940995) result=Some(1)\n  [483] Read invoke=941025 respond=Some(941114) result=Some(1)\n  [484] Read invoke=941114 respond=Some(941134) result=Some(1)\n  [485] Read invoke=941533 respond=Some(941548) result=Some(1)\n  [486] Read invoke=941664 respond=Some(941678) result=Some(1)\n  [487] Read invoke=941722 respond=Some(941736) result=Some(1)\n  [488] Read invoke=941762 respond=Some(941775) result=Some(1)\n  [489] Read invoke=941816 respond=Some(941829) result=Some(1)\n  [490] Read invoke=941830 respond=Some(941842) result=Some(1)\n  [491] Read invoke=942026 respond=Some(942039) result=Some(1)\n  [492] Read invoke=942053 respond=Some(942067) result=Some(1)\n  [493] Read invoke=942067 respond=Some(942081) result=Some(1)\n  [494] Read invoke=942095 respond=Some(942110) result=Some(1)\n  [495] Read invoke=942235 respond=Some(942248) result=Some(1)\n  [496] Read invoke=942261 respond=Some(942274) result=Some(1)\n  [497] Read invoke=942449 respond=Some(942462) result=Some(1)\n  [498] Read invoke=942475 respond=Some(942488) result=Some(1)\n  [499] Read invoke=942652 respond=Some(942665) result=Some(1)\n  [500] Read invoke=942679 respond=Some(942692) result=Some(1)\n  [501] Read invoke=942723 respond=Some(942736) result=Some(1)\n  [502] Read invoke=942736 respond=Some(942752) result=Some(1)\n  [503] Read invoke=942753 respond=Some(942767) result=Some(1)\n  [504] Read invoke=942781 respond=Some(942796) result=Some(1)\n  [505] Read invoke=942909 respond=Some(942923) result=Some(1)\n  [506] Read invoke=942936 respond=Some(942950) result=Some(1)\n  [507] Read invoke=942963 respond=Some(942978) result=Some(1)\n  [508] Read invoke=942979 respond=Some(942992) result=Some(1)\n  [509] Read invoke=943073 respond=Some(943086) result=Some(1)\n  [510] Read invoke=943112 respond=Some(943127) result=Some(1)\n  [511] Read invoke=943205 respond=Some(943218) result=Some(1)\n  [512] Read invoke=943234 respond=Some(943248) result=Some(1)\n  [513] Read invoke=943248 respond=Some(943264) result=Some(1)\n  [514] Read invoke=943405 respond=Some(943418) result=Some(1)\n  [515] Read invoke=943418 respond=Some(943431) result=Some(1)\n  [516] Read invoke=943515 respond=Some(943529) result=Some(1)\n  [517] Read invoke=943544 respond=Some(943556) result=Some(1)\n  [518] Read invoke=943557 respond=Some(943569) result=Some(1)\n  [519] Read invoke=943582 respond=Some(943595) result=Some(1)\n  [520] Read invoke=943595 respond=Some(943607) result=Some(1)\n  [521] Read invoke=943607 respond=Some(943620) result=Some(1)\n"
+}

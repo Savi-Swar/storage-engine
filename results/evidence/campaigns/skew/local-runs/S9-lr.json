@@ -1,0 +1,254 @@
+{
+  "checker": {
+    "peak_rss_mb_after": null,
+    "peak_rss_mb_before": null,
+    "seconds": 0.040922041
+  },
+  "checker_unknown": null,
+  "final_state_mismatch": [],
+  "history_len": 1005462,
+  "linearizable": false,
+  "machine": {
+    "arch": "aarch64",
+    "load_after": "{ 20.09 14.85 10.52 }",
+    "load_before": "{ 16.67 12.79 9.36 }",
+    "os": "macos"
+  },
+  "min_ops": 900,
+  "mode": "register",
+  "nemesis_schedule": [
+    {
+      "action": "kill -9 node 3",
+      "at_ms": 1526
+    },
+    {
+      "action": "restart node 3",
+      "at_ms": 3682
+    },
+    {
+      "action": "kill -9 node 3",
+      "at_ms": 5299
+    },
+    {
+      "action": "restart node 3",
+      "at_ms": 7573
+    },
+    {
+      "action": "clock of node 1 at -131.087 s",
+      "at_ms": 9261
+    },
+    {
+      "action": "isolate node 3",
+      "at_ms": 14427
+    },
+    {
+      "action": "heal partition",
+      "at_ms": 16356
+    },
+    {
+      "action": "clock of node 2 at -81.624 s",
+      "at_ms": 18688
+    },
+    {
+      "action": "disk stall 200 ms on node 1",
+      "at_ms": 21297
+    },
+    {
+      "action": "stall off on node 1",
+      "at_ms": 23323
+    },
+    {
+      "action": "clock of node 1 at +0.000 s",
+      "at_ms": 24902
+    },
+    {
+      "action": "SIGSTOP node 2",
+      "at_ms": 27647
+    },
+    {
+      "action": "SIGCONT node 2",
+      "at_ms": 28087
+    },
+    {
+      "action": "kill -9 node 3",
+      "at_ms": 28698
+    },
+    {
+      "action": "restart node 3",
+      "at_ms": 31061
+    },
+    {
+      "action": "disk stall 200 ms on node 3",
+      "at_ms": 32582
+    },
+    {
+      "action": "stall off on node 3",
+      "at_ms": 34278
+    },
+    {
+      "action": "disk stall 200 ms on node 2",
+      "at_ms": 35732
+    },
+    {
+      "action": "stall off on node 2",
+      "at_ms": 37379
+    },
+    {
+      "action": "kill -9 node 1",
+      "at_ms": 38883
+    },
+    {
+      "action": "restart node 1",
+      "at_ms": 41482
+    },
+    {
+      "action": "SIGSTOP node 3",
+      "at_ms": 42402
+    },
+    {
+      "action": "SIGCONT node 3",
+      "at_ms": 43046
+    },
+    {
+      "action": "kill -9 node 3",
+      "at_ms": 45117
+    },
+    {
+      "action": "restart node 3",
+      "at_ms": 49992
+    },
+    {
+      "action": "kill -9 node 1",
+      "at_ms": 51091
+    },
+    {
+      "action": "restart node 1",
+      "at_ms": 52617
+    },
+    {
+      "action": "disk stall 200 ms on node 2",
+      "at_ms": 54761
+    },
+    {
+      "action": "stall off on node 2",
+      "at_ms": 56057
+    },
+    {
+      "action": "clock of node 3 at -569.709 s",
+      "at_ms": 58084
+    },
+    {
+      "action": "kill -9 node 3",
+      "at_ms": 61149
+    },
+    {
+      "action": "restart node 3",
+      "at_ms": 63848
+    },
+    {
+      "action": "clock of node 2 at -154.909 s",
+      "at_ms": 65644
+    },
+    {
+      "action": "isolate node 2",
+      "at_ms": 70538
+    },
+    {
+      "action": "heal partition",
+      "at_ms": 71663
+    },
+    {
+      "action": "isolate node 1",
+      "at_ms": 72822
+    },
+    {
+      "action": "heal partition",
+      "at_ms": 74233
+    },
+    {
+      "action": "kill -9 node 3",
+      "at_ms": 75313
+    },
+    {
+      "action": "restart node 3",
+      "at_ms": 76152
+    },
+    {
+      "action": "SIGSTOP node 2",
+      "at_ms": 77487
+    },
+    {
+      "action": "SIGCONT node 2",
+      "at_ms": 78548
+    },
+    {
+      "action": "disk stall 200 ms on node 2",
+      "at_ms": 80925
+    },
+    {
+      "action": "stall off on node 2",
+      "at_ms": 83328
+    },
+    {
+      "action": "isolate node 3",
+      "at_ms": 84400
+    },
+    {
+      "action": "heal partition",
+      "at_ms": 87028
+    },
+    {
+      "action": "isolate node 1",
+      "at_ms": 88572
+    },
+    {
+      "action": "heal partition",
+      "at_ms": 89648
+    }
+  ],
+  "node_problems": [],
+  "ok_ops": 1005458,
+  "params": {
+    "accounts": null,
+    "check_quorum": true,
+    "clients": 4,
+    "duration_s": 90,
+    "keys": 5,
+    "lock_ttl_ms": null,
+    "negative_controls_build": true,
+    "nemesis": [
+      "kill",
+      "pause",
+      "partition",
+      "stall",
+      "skew"
+    ],
+    "nodes": 3,
+    "op_timeout_ms": 3000,
+    "pinned_readers": true,
+    "rkv_break": "local-reads",
+    "seed": 9,
+    "tick_ms": 10
+  },
+  "rkv_break_fired": {
+    "local-reads (follower)": 327680,
+    "local-reads (leader)": 167936
+  },
+  "sanity_failures": [],
+  "stats": {
+    "reads_ok": 1003926,
+    "reads_unresponded": 3,
+    "rejected": 0,
+    "txn_audits": 0,
+    "txn_begin_failed": 0,
+    "txn_committed": 0,
+    "txn_conflicts": 0,
+    "txn_read_failed": 0,
+    "txn_unknown": 0,
+    "writes_ok": 1532,
+    "writes_unresponded": 4
+  },
+  "timestamp": 1796839462,
+  "txn": null,
+  "violation": "key 0: 25 events, 44 states searched, starting from any of [0]:\n  [0] Read invoke=173415 respond=Some(173543) result=Some(0)\n  [1] Write(7) invoke=173470 respond=Some(220299) result=None\n  [2] Read invoke=202856 respond=Some(202919) result=Some(0)\n  [3] Read invoke=203097 respond=Some(203133) result=Some(0)\n  [4] Read invoke=203342 respond=Some(203369) result=Some(0)\n  [5] Read invoke=203369 respond=Some(203425) result=Some(0)\n  [6] Read invoke=214083 respond=Some(214231) result=Some(0)\n  [7] Read invoke=214129 respond=Some(220312) result=Some(7)\n  [8] Read invoke=214262 respond=Some(214367) result=Some(0)\n  [9] Read invoke=214367 respond=Some(214460) result=Some(0)\n  [10] Read invoke=214460 respond=Some(214574) result=Some(0)\n  [11] Read invoke=214574 respond=Some(214631) result=Some(0)\n  [12] Read invoke=214692 respond=Some(214753) result=Some(0)\n  [13] Read invoke=220306 respond=Some(227141) result=Some(0)\n  [14] Read invoke=220312 respond=Some(230351) result=Some(7)\n  [15] Read invoke=227209 respond=Some(234731) result=Some(0)\n  [16] Read invoke=227598 respond=Some(227631) result=Some(0)\n  [17] Read invoke=227715 respond=Some(227757) result=Some(0)\n  [18] Read invoke=227943 respond=Some(227981) result=Some(0)\n  [19] Read invoke=228019 respond=Some(228067) result=Some(0)\n  [20] Read invoke=228127 respond=Some(228163) result=Some(0)\n  [21] Read invoke=228259 respond=Some(228294) result=Some(0)\n  [22] Read invoke=228294 respond=Some(228325) result=Some(0)\n  [23] Read invoke=228326 respond=Some(228360) result=Some(0)\n  [24] Read invoke=228360 respond=Some(228391) result=Some(0)\n"
+}

@@ -1,0 +1,92 @@
+{
+  "checker": {
+    "peak_rss_mb_after": null,
+    "peak_rss_mb_before": null,
+    "seconds": 3.33e-7
+  },
+  "checker_unknown": null,
+  "final_state_mismatch": [],
+  "history_len": 0,
+  "linearizable": true,
+  "machine": {
+    "arch": "aarch64",
+    "load_after": "{ 7.80 5.93 5.36 }",
+    "load_before": "{ 5.73 5.45 5.17 }",
+    "os": "macos"
+  },
+  "min_ops": 60,
+  "mode": "txn",
+  "nemesis_schedule": [],
+  "node_problems": [],
+  "ok_ops": 57,
+  "params": {
+    "accounts": 8,
+    "check_quorum": true,
+    "clients": 4,
+    "duration_s": 30,
+    "keys": 5,
+    "lock_ttl_ms": 1,
+    "negative_controls_build": true,
+    "nemesis": [],
+    "nodes": 3,
+    "op_timeout_ms": 3000,
+    "pinned_readers": false,
+    "rkv_break": "commit-ignores-rollback",
+    "seed": 2,
+    "tick_ms": 10
+  },
+  "rkv_break_fired": {
+    "commit-ignores-rollback": 6
+  },
+  "sanity_failures": [
+    "only 57 operations completed (minimum 60)"
+  ],
+  "stats": {
+    "reads_ok": 0,
+    "reads_unresponded": 0,
+    "rejected": 0,
+    "txn_audits": 21,
+    "txn_begin_failed": 0,
+    "txn_committed": 36,
+    "txn_conflicts": 21,
+    "txn_read_failed": 0,
+    "txn_unknown": 0,
+    "writes_ok": 0,
+    "writes_unresponded": 0
+  },
+  "timestamp": 1796838626,
+  "txn": {
+    "accounts": 8,
+    "audits": 21,
+    "expected_total": 800,
+    "final_total": 577,
+    "problems": [
+      "audit at 471030456896192513 saw a total of 691, not 800",
+      "audit at 471030457210765312 saw a total of 691, not 800",
+      "audit at 471030457379848192 saw a total of 691, not 800",
+      "audit at 471030457385877504 saw a total of 691, not 800",
+      "audit at 471030458235224064 saw a total of 691, not 800",
+      "audit at 471030457575931904 saw a total of 691, not 800",
+      "audit at 471030458432618496 saw a total of 691, not 800",
+      "audit at 471030458665664513 saw a total of 691, not 800",
+      "audit at 471030458665664514 saw a total of 691, not 800",
+      "audit at 471030460712222720 saw a total of 573, not 800",
+      "audit at 471030461183819776 saw a total of 573, not 800",
+      "audit at 471030461183819777 saw a total of 573, not 800",
+      "audit at 471030462252318720 saw a total of 573, not 800",
+      "audit at 471030463750733824 saw a total of 573, not 800",
+      "audit at 471030463761219584 saw a total of 573, not 800",
+      "audit at 471030463954157568 saw a total of 573, not 800",
+      "audit at 471030464297566208 saw a total of 573, not 800",
+      "audit at 471030464160464896 saw a total of 573, not 800",
+      "audit at 471030464418414592 saw a total of 573, not 800",
+      "final total 577, not 800"
+    ],
+    "si_summary": null,
+    "si_violation": "transaction 471030456883085313 read nothing of key \"a/acct6\", but its snapshot holds the write of 471030456573755393",
+    "start_balance": 100,
+    "unknown_settled_aborted": 0,
+    "unknown_settled_committed": 0
+  },
+  "violation": null
+}
