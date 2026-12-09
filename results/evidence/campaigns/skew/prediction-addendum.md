@@ -74,3 +74,42 @@ passes its start plus its TTL. Two things follow:
     control run caught less surely; one seed settles nothing about rates.
     No long campaign counts until each control has been caught at least
     once in a short run.
+
+## Short-run results, and what they changed (same day)
+
+Six 90 s local runs at seed 1, run side by side on the Mac. Reports are
+not committed; these are smoke runs, and the counts come from their logs.
+
+| Run | Build | Nemesis | Clock steps | Result |
+|---|---|---|---|---|
+| A | correct | full mix + skew, txn | 6 | SI holds, 176 committed |
+| B | `commit-ignores-rollback` | full mix + skew, txn | 6 | SI holds: not caught |
+| B2 | `commit-ignores-rollback` | skew alone, txn | 22 | SI holds: not caught |
+| C | `commit-ignores-rollback` | full mix, txn | 0 | SI holds: not caught |
+| D | correct | full mix + skew, linear | 6 | linearizable |
+| E | `local-reads` | full mix + skew, linear | 6 | linearizable: not caught |
+
+Predictions 8 and 11 failed, and here is why.
+
+- **Prediction 8.** A forward step only expires the locks that are open at
+  that instant, and a transaction holds its locks for milliseconds. A
+  reader has to meet one inside that window. Every run also settled with
+  0 unknown transactions, so no lock was left behind for later. The
+  rollback path stays as rarely reached with skew as without it. The
+  `commit-ignores-rollback` control is dropped.
+- **Prediction 11.** Clients follow the leader, so a node's local reads are
+  only stale on a deposed leader, in the window before check-quorum steps
+  it down. 90 s did not hit that window.
+
+13. **New txn-skew control:** `RKV_BREAK=tso-trusts-clock`. The oracle keeps
+    its counter only within one millisecond and otherwise takes the
+    leader's clock, even when that clock is behind the last timestamp. On
+    one host the nodes share a clock that never goes back, so without skew
+    the bug should stay invisible. With skew, timestamps go backwards
+    whenever shard 0's leader reads a clock behind the last one, which
+    should be an SI violation or a wrong total. Expected: caught at
+    seeds 1 and 2 with skew in the mix, and not caught at the same seeds
+    without skew.
+14. **`local-reads` gets a chunk-length run:** 600 s at seeds 1 and 2. If it
+    is still not caught, linear-skew gets no planted bug of its own and
+    says so, rather than carrying a control that cannot be caught.
