@@ -216,7 +216,7 @@ class VerifyMutants(unittest.TestCase):
         self.assertLess(r["peak_mb"]["harmless: test"], 100)
         self.assertTrue(
             any(
-                line.startswith("--- breaks: test: FAILED") and "peak" in line
+                line.startswith("--- breaks: test: FAILED") and "peak seen" in line
                 for line in self.log
             )
         )
