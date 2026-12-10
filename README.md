@@ -62,9 +62,9 @@ Further limits are listed under [Limits](#limits) and in each section below.
 | Roadmap item (Dec to Feb) | Target | Measured | Status |
 |---|---|---|---|
 | Single-node LSM with WAL, memtable, SSTables, Bloom, leveled compaction | works, crash-safe | 6 kill-mid-write rounds, 0 acknowledged keys lost | done |
-| YCSB A to F within 2x of RocksDB | every workload | every workload within 1.28x on medians; only C's gap is outside run-to-run noise (RocksDB 1.28x faster, ranges do not overlap) | unverified: RocksDB ran with its statistics on ([note](#rocksdb-ran-with-statistics-on)) |
+| YCSB A to F within 2x of RocksDB | every workload | as measured, RocksDB with statistics on: every workload within 1.28x on medians; only C's gap is outside run-to-run noise (RocksDB 1.28x faster, ranges do not overlap) | unverified: RocksDB ran with its statistics on ([note](#rocksdb-ran-with-statistics-on)) |
 | 500k writes/s single node | 500k | 228k at 1000 B values, 326k at 100 B (RocksDB: 285k and 476k), one run each; the 1000 B load phases before the YCSB runs ranged 128k to 247k (RocksDB 184k to 356k); RocksDB ran with its statistics on ([note](#rocksdb-ran-with-statistics-on)) | not met; see gaps |
-| Point-read p99 under 1 ms | 1 ms | this engine's reads' own p99 14 to 22 us, RocksDB's 11 to 22 us (median of 3 runs on A, B, C, D and F); worst single run here 112 us, on A | met |
+| Point-read p99 under 1 ms | 1 ms | this engine's reads' own p99 14 to 22 us, RocksDB's 11 to 22 us (median of 3 runs on A, B, C, D and F); worst single run here 112 us, on A | met; RocksDB's side ran with its statistics on and is unverified ([note](#rocksdb-ran-with-statistics-on)) |
 | 1M-row range scan under 500 ms | 500 ms | 438 ms best of 3 (RocksDB 470 ms) | met; the RocksDB figure ran with its statistics on ([note](#rocksdb-ran-with-statistics-on)) |
 | Raft replication (Mar to May item, pulled forward) | 3 and 5 nodes | 3-node TCP cluster, first write after a leader stop: median 120 ms over 10 runs; 2,500-seed fault-injection sweep with 0 safety or linearizability violations across 10,555 partitions and 8,983 crashes | implemented |
 | Tick-stream ingest (Dec to Feb item) | 1B tick rows, bytes per row and compression reported | 1B rows at 869k rows/s, 25.5 B/row on disk, 1.61x with LZ4 (one run; 100M rows: 2.73M rows/s median of 3) | done |
@@ -84,7 +84,7 @@ Results page, generated from the committed JSON by `scripts/build_site.py`:
 
 ### RocksDB ran with statistics on
 
-RocksDB ran with its statistics on in every RocksDB run in this README. `src/bin/ycsb.rs` calls `enable_statistics()` to read RocksDB's byte counters for write amplification; this engine's own counters are plain atomic adds. On one Linux runner, statistics made RocksDB 2.8x slower on fillseq and 3.6x slower on YCSB A, with a read p99 of 115 us against 17 us without them (Dec 10, run 48518439895, `results/fillbench/2026-12-10-rocksdb-runner/`). The figures here were measured on the M4 laptop (macOS), where that cost has not been measured. Until a statistics-off rerun there, the YCSB comparison below is unverified, the write-throughput loss may be larger than shown, and RocksDB's latency and scan figures may understate it. Its write and space amplification are byte counts, which do not depend on speed directly, but were measured with RocksDB running slower than it otherwise would.
+RocksDB ran with its statistics on in every RocksDB run in this README. `src/bin/ycsb.rs` calls `enable_statistics()` to read RocksDB's byte counters for write amplification; this engine's own counters are plain atomic adds. On one Linux runner, statistics made RocksDB 2.8x slower on fillseq and 3.6x slower on YCSB A, with a read p99 of 115 us against 17 us without them (Dec 10, run 48518439895, `results/fillbench/2026-12-10-rocksdb-runner/`). The throughput and latency figures here were measured on the M4 laptop (macOS), where that cost has not been measured; the runner amplification ratios were measured on Linux, where it is 2.8x. Until a statistics-off rerun there, the YCSB comparison below is unverified, the write-throughput loss may be larger than shown, and RocksDB's latency and scan figures may make RocksDB look slower than it is. Its write and space amplification are byte counts, which do not depend on speed directly, but were measured with RocksDB running slower than it otherwise would.
 
 YCSB core workloads A to F, this engine versus RocksDB, same binary, same
 key generator, same threads. Produced by `scripts/bench.sh` from
@@ -198,6 +198,8 @@ before each run. Both are kept as samples of a noisy machine.
 
 ### Write throughput against RocksDB (Dec 7): a loss
 
+RocksDB ran with its statistics on in these runs ([note](#rocksdb-ran-with-statistics-on)).
+
 `fillseq` and `fillrandom` against RocksDB (8 client threads; 100 B and
 1000 B values; `scripts/fillbench.sh`, method and per-cell table in
 [docs/fillbench.md](docs/fillbench.md)): this engine, as it was before
@@ -302,6 +304,8 @@ is the likely cause but was not measured on its own. A 1 TB run was not
 done: the laptop cannot hold the data and two copies.
 
 ### Compaction study
+
+RocksDB ran with its statistics on in these runs ([note](#rocksdb-ran-with-statistics-on)).
 
 Write and space amplification with 1 or 4 compaction threads and
 round-robin or min-overlap file picking, three runs each, against RocksDB

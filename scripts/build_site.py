@@ -103,6 +103,7 @@ def status(kind: str) -> str:
         "partial": "partly met",
         "notmeasured": "not measured",
         "notrun": "not run",
+        "unverified": "unverified: RocksDB ran with its statistics on",
     }[kind]
     return f"<span class={'met' if kind == 'met' else 'miss' if kind == 'miss' else 'pending'}>{label}</span>"
 
@@ -358,7 +359,7 @@ def scorecard() -> tuple[str, list[str]]:
             [
                 label,
                 f"largest median gap {worst['ratio']:.2f}x ({worst['w']}); gaps outside run-to-run noise: {gap_txt}",
-                status("met" if ok else "miss"),
+                status("unverified" if ok else "miss"),
             ]
         )
 
@@ -370,7 +371,7 @@ def scorecard() -> tuple[str, list[str]]:
     R.append(
         [
             "500k writes/s, single node",
-            txt + "; one run each",
+            txt + "; one run each; RocksDB ran with its statistics on",
             status("met" if best >= 500_000 else "miss"),
         ]
     )
@@ -391,7 +392,7 @@ def scorecard() -> tuple[str, list[str]]:
     R.append(
         [
             "1M-row range scan under 500 ms",
-            f"{s:.0f} ms best of {len(scans['lsm'])} (RocksDB {min(scans['rocksdb']) * 1000:.0f} ms)",
+            f"{s:.0f} ms best of {len(scans['lsm'])} (RocksDB {min(scans['rocksdb']) * 1000:.0f} ms, with its statistics on)",
             status("met" if s < 500 else "miss"),
         ]
     )
@@ -476,7 +477,7 @@ def scorecard() -> tuple[str, list[str]]:
         [
             "Write and space amplification within 20% of RocksDB",
             f"Dec 3 defaults: worst write amp {worst_w['wamp'][0]:.2f} vs {worst_w['wamp'][1]:.2f} ({wr:.2f}x, {worst_w['w']}), "
-            f"worst space amp {sr:.2f}x ({worst_s['w']}){tuned}",
+            f"worst space amp {sr:.2f}x ({worst_s['w']}){tuned}; RocksDB's bytes were counted with its statistics on, which slowed it, and are not re-checked",
             status("met" if ok else "partial" if partial else "miss")
             + (" on A with 4 threads, narrowly; not on the defaults; F not studied" if partial and not ok else ""),
         ]
@@ -880,7 +881,8 @@ def section_compaction() -> str:
         "<h2>Compaction study</h2>"
         "<p>Write and space amplification for each compaction configuration against RocksDB, three runs each, medians. "
         "The target is within 20% of RocksDB's write and space amplification. Both engines ran slower than in the YCSB pass above "
-        "(the same SSD had just taken the backup runs), so compare the configurations with each other, not with that pass.</p>"
+        "(the same SSD had just taken the backup runs), so compare the configurations with each other, not with that pass. "
+        "RocksDB ran with its statistics on, which slowed it, so its figures here are not re-checked.</p>"
         + table(["Phase", "Configuration", "Write amp", "vs RocksDB", "Space amp", "ops/s", "p99.9 µs"], rows, left=2)
         + src("results/compaction/ycsb.jsonl")
     )
