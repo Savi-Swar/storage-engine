@@ -12,31 +12,6 @@
    ]
   },
   {
-   "text": "within noise on A, B, D, E and F (median of 3 runs each; the two engines' ranges overlap; on A RocksDB's median is 1.23x ahead and ours ranged over 62% of its median, 246k to 402k); on C (read-only) RocksDB is 1.28x faster and the ranges do not overlap",
-   "checks": [
-    {
-     "value": "3",
-     "expr": "str(len(cell(jsonl('results/2026-12-03/ycsb.jsonl'), 'lsm', 'a', 'run.per_op.read.p99_us')))"
-    },
-    {
-     "value": "1.28",
-     "expr": "f(cellmed(jsonl('results/2026-12-03/ycsb.jsonl'), 'rocksdb', 'c', 'run.ops_per_sec') / cellmed(jsonl('results/2026-12-03/ycsb.jsonl'), 'lsm', 'c', 'run.ops_per_sec'), '.2f')"
-    },
-    {
-     "value": "1.23",
-     "expr": "f(cellmed(jsonl('results/2026-12-03/ycsb.jsonl'), 'rocksdb', 'a', 'run.ops_per_sec') / cellmed(jsonl('results/2026-12-03/ycsb.jsonl'), 'lsm', 'a', 'run.ops_per_sec'), '.2f')"
-    },
-    {
-     "value": "62% of its median",
-     "expr": "f(spread(cell(jsonl('results/2026-12-03/ycsb.jsonl'), 'lsm', 'a', 'run.ops_per_sec')) * 100, '.0f') + '% of its median'"
-    },
-    {
-     "value": "246k to 402k",
-     "expr": "k(min(cell(jsonl('results/2026-12-03/ycsb.jsonl'), 'lsm', 'a', 'run.ops_per_sec'))) + ' to ' + k(max(cell(jsonl('results/2026-12-03/ycsb.jsonl'), 'lsm', 'a', 'run.ops_per_sec')))"
-    }
-   ]
-  },
-  {
    "text": "0 SI violations in 50 h of load, summed over 304 short chunks run in parallel on GitHub's runners, all at one commit (`c468b48`, run 47528535976); not 50 continuous hours. A separate stale read in a crash-recovery test has one possible cause fixed, not shown to be its cause ([below](#cross-shard-transactions))",
    "checks": [
     {
@@ -1722,7 +1697,7 @@
    ]
   },
   {
-   "text": "| Write and space amplification within 20% of RocksDB (Mar to May item) | 20% | laptop study, workload A: 1.19x write, 1.05x space with 4 compaction threads (medians of 3, either picker; one round-robin run 1.28x); 1.23x with the defaults. After the flush change, on a Linux runner with a 10,000,000-operation run phase, A and F: write 0.96x to 1.09x in all 8 configurations; space 1.05x to 1.18x in 7 of 8 and 1.22x with the defaults on F | write: met on A and F in the runner study; space: met in 7 of 8 configurations, not with the defaults on F |",
+   "text": "| Write and space amplification within 20% of RocksDB (Mar to May item) | 20% | laptop study, workload A: 1.19x write, 1.05x space with 4 compaction threads (medians of 3, either picker; one round-robin run 1.28x); 1.23x with the defaults. After the flush change, on a Linux runner with a 10,000,000-operation run phase, A and F: write 0.96x to 1.09x in all 8 configurations; space 1.05x to 1.18x in 7 of 8 and 1.22x with the defaults on F | write: met on A and F in the runner study; space: met in 7 of 8 configurations, not with the defaults on F; RocksDB's bytes were counted with its statistics on, while they slowed it ([note](#rocksdb-ran-with-statistics-on)) |",
    "checks": [
     {
      "value": "20",
@@ -3167,6 +3142,51 @@
     {
      "value": "09",
      "why": "in the results directory's name"
+    }
+   ]
+  },
+  {
+   "text": "RocksDB ran with its statistics on in every RocksDB run in this README. `src/bin/ycsb.rs` calls `enable_statistics()` to read RocksDB's byte counters for write amplification; this engine's own counters are plain atomic adds. On one Linux runner, statistics made RocksDB 2.8x slower on fillseq and 3.6x slower on YCSB A, with a read p99 of 115 us against 17 us without them (Dec 10, run 48518439895, `results/fillbench/2026-12-10-rocksdb-runner/`). The figures here were measured on the M4 laptop (macOS), where that cost has not been measured. Until a statistics-off rerun there, the YCSB comparison below is unverified, the write-throughput loss may be larger than shown, and RocksDB's latency and scan figures may understate it. Its write and space amplification are byte counts, which do not depend on speed directly, but were measured with RocksDB running slower than it otherwise would.",
+   "checks": [
+    {
+     "value": "2.8",
+     "expr": "f(load('results/fillbench/2026-12-10-rocksdb-runner/runner/summary.json')['cells']['o-fillseq']['writes_per_sec']['median'] / load('results/fillbench/2026-12-10-rocksdb-runner/runner/summary.json')['cells']['r-fillseq']['writes_per_sec']['median'], '.1f')"
+    },
+    {
+     "value": "3.6",
+     "expr": "f(load('results/fillbench/2026-12-10-rocksdb-runner/runner/summary.json')['cells']['o-a']['ops_per_sec']['median'] / load('results/fillbench/2026-12-10-rocksdb-runner/runner/summary.json')['cells']['r-a']['ops_per_sec']['median'], '.1f')"
+    },
+    {
+     "value": "115",
+     "expr": "f(load('results/fillbench/2026-12-10-rocksdb-runner/runner/summary.json')['cells']['r-a']['read_p99_us']['median'], '.0f')"
+    },
+    {
+     "value": "17",
+     "expr": "f(load('results/fillbench/2026-12-10-rocksdb-runner/runner/summary.json')['cells']['o-a']['read_p99_us']['median'], '.0f')"
+    },
+    {
+     "value": "10",
+     "why": "date of the runner run (Dec 10)"
+    },
+    {
+     "value": "48518439895",
+     "expr": "str(load('results/fillbench/2026-12-10-rocksdb-runner/runner/summary.json')['run'])"
+    },
+    {
+     "value": "2026",
+     "why": "year in the results directory name"
+    },
+    {
+     "value": "12",
+     "why": "month in the results directory name"
+    },
+    {
+     "value": "10",
+     "why": "day in the results directory name"
+    },
+    {
+     "value": "4",
+     "why": "the laptop's chip name, M4"
     }
    ]
   }

@@ -753,6 +753,9 @@ def section_ycsb() -> str:
         )
     return (
         "<h2>YCSB A to F against RocksDB</h2>"
+        "<p><strong>Unverified.</strong> RocksDB ran with its statistics on (<code>enable_statistics()</code>), a cost this engine does not pay. "
+        "On a Linux runner that cost made RocksDB several times slower (<code>results/fillbench/2026-12-10-rocksdb-runner/</code>); "
+        "on this laptop it is not measured, so the verdicts below do not compare the engines until a statistics-off rerun.</p>"
         f"<p>{esc(m['cpu'])}, {m['ncpu']} cores, {int(m['mem_bytes']) // 2**30} GiB, macOS {esc(m['os'])}. "
         f"{rows[0]['records']:,} records of {rows[0]['value_size']} B, {rows[0]['ops']:,} operations, {rows[0]['threads']} client threads, sync off, both engines in one binary. "
         "Three runs per cell from a fresh load; median shown with the min-to-max range. "
