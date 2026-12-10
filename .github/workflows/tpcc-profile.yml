@@ -1,6 +1,8 @@
 name: tpcc-profile
 
-# Where a TPC-C-style transaction's time goes, on one GitHub runner. Push a
+# Where a TPC-C-style transaction's time goes, on one GitHub runner.
+# (profile/tpcc-sync-1: fsync on against off, 3 reps each at 32 terminals
+# alternating, one each at 1; and a 4 KiB append+fsync probe first.) Push a
 # branch named profile/tpcc-<anything>. One job runs every configuration
 # back to back on the same machine, so they compare with each other; the
 # numbers are not headline throughput (that is timed on the Mac in a HARD
@@ -26,35 +28,45 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - run: cargo build --release --bin rkv --bin tpcc
+      - name: fsync probe
+        run: |
+          mkdir -p work-probe out
+          python3 -I - work-probe <<'PY2' | tee out/fsync-probe.txt
+          import os, sys, threading, time, statistics as st
+          d = sys.argv[1]
+          def w(n, secs, out):
+              fd = os.open(os.path.join(d, f"f{n}"), os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o644)
+              end = time.perf_counter() + secs
+              while time.perf_counter() < end:
+                  t = time.perf_counter(); os.write(fd, b"x" * 4096); os.fsync(fd); out.append(time.perf_counter() - t)
+              os.close(fd)
+          for k in (1, 5, 1):
+              out = []; ts = [threading.Thread(target=w, args=(n, 5, out)) for n in range(k)]
+              [t.start() for t in ts]; [t.join() for t in ts]
+              print(f"threads {k}: fsyncs/s {len(out)/5:.0f} p50 {st.median(out)*1e3:.2f} ms p99 {sorted(out)[int(len(out)*.99)]*1e3:.2f} ms")
+          PY2
+          rm -rf work-probe
       - name: runs
         run: |
           set -u
-          echo "nproc $(nproc); $(free -m | sed -n 2p)"
+          echo "nproc $(nproc); $(free -m | sed -n 2p); $(df -h . | tail -1)"
           rc=0
-          for rep in 1 2; do
-            for cfg in t32 t1 t32-nice t32-3n; do
-              t=${cfg%%-*}; t=${t#t}
-              extra="--nodes 5"
-              case "$cfg" in
-                *-nice) extra="--nodes 5 --terminal-nice 10" ;;
-                *-3n) extra="--nodes 3" ;;
-              esac
-              out="out/$cfg-r$rep"; mkdir -p "$out"
+          for cfg in sync-t32-r1 nosync-t32-r1 nosync-t32-r2 sync-t32-r2 sync-t32-r3 nosync-t32-r3 sync-t1-r1 nosync-t1-r1; do
+              t=${cfg#*-t}; t=${t%%-*}
+              extra=""; case "$cfg" in nosync-*) extra="--no-sync" ;; esac
+              out="out/$cfg"; mkdir -p "$out"
               rm -rf work
-              # Let the previous config's load decay (1-min average under
-              # 2, at most 120 s) so configs do not inherit each other's.
               waited=0
               while [ "$waited" -lt 120 ] && awk '{exit !($1 >= 2)}' /proc/loadavg; do
                 sleep 5; waited=$((waited + 5))
               done
-              echo "== $cfg rep $rep waited ${waited}s load $(cut -d' ' -f1-3 /proc/loadavg)"
-              target/release/tpcc $extra --warehouses 10 --terminals "$t" --warmup 10 \
-                --duration 60 --seed 1 --no-sync --dir work --out "$out" > "$out/log.txt" 2>&1 || {
+              echo "== $cfg waited ${waited}s load $(cut -d' ' -f1-3 /proc/loadavg)"
+              target/release/tpcc --nodes 5 --warehouses 10 --terminals "$t" --warmup 10 \
+                --duration 60 --seed 1 $extra --dir work --out "$out" > "$out/log.txt" 2>&1 || {
                   echo "$cfg failed"; tail -20 "$out/log.txt"; rc=1
-                  # The servers' own logs say why setup stalled.
                   mkdir -p "$out/nodes"; cp work/*.log "$out/nodes/" 2>/dev/null || true
                 }
-            done
+              grep -h '"tpmc_equivalent"' "$out"/[0-9]*.json 2>/dev/null | head -1 || true
           done
           rm -rf work
           exit $rc
