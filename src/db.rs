@@ -134,6 +134,12 @@ pub struct Stats {
     pub table_reads: AtomicU64,
     /// Number of WAL writes; writes / group_commits is the mean group size.
     pub group_commits: AtomicU64,
+    /// Groups a leader committed after its own: groups that needed no
+    /// thread woken to start (`DbInner::lead`).
+    pub combined_groups: AtomicU64,
+    /// Leaders that made the next waiting writer the leader after
+    /// `COMBINE_GROUPS` groups.
+    pub leader_handoffs: AtomicU64,
     /// Bytes in the active WAL, kept here so `stats()` never takes the
     /// writer lock (a writer stalled at the L0 stop trigger holds it).
     pub wal_active_bytes: AtomicU64,
@@ -154,6 +160,8 @@ pub struct StatsSnapshot {
     pub bloom_rejects: u64,
     pub table_reads: u64,
     pub group_commits: u64,
+    pub combined_groups: u64,
+    pub leader_handoffs: u64,
     /// (wal + flush + compaction writes) / user bytes.
     pub write_amplification: f64,
     /// Per level: (file count, bytes).
@@ -193,16 +201,39 @@ struct Writer {
     last_seq: u64,
 }
 
-/// One queued write. Writers that arrive while another group is being
-/// committed park here; the group leader writes all of them with one WAL
-/// `write(2)` (group commit) and wakes them with the result.
+/// One queued write. Writers that arrive while a leader is committing park
+/// here; the leader writes a group of them with one WAL `write(2)` (group
+/// commit) and hands them the result.
 struct Pending {
     /// `(kind, key, value)`; a batch gets consecutive sequence numbers and
     /// becomes visible to readers all at once.
     ops: Vec<(Kind, Vec<u8>, Vec<u8>)>,
-    done: Mutex<Option<Result<()>>>,
+    slot: Mutex<Slot>,
     cv: Cv,
 }
+
+/// Where a queued write stands.
+enum Slot {
+    /// Queued, or in a group being committed.
+    Waiting,
+    /// The previous leader made this writer the leader: commit the queue.
+    Lead,
+    /// Committed, or failed, with this result. Before returning, wake the
+    /// next follower of the same group, if any: the leader wakes only the
+    /// first.
+    Done(Result<()>, Option<Arc<Pending>>),
+}
+
+/// Writers waiting to be committed, and whether some writer is leading.
+#[derive(Default)]
+struct WriteQueue {
+    waiting: Vec<Arc<Pending>>,
+    leading: bool,
+}
+
+/// A leader commits up to this many groups, the queue's waiting writers
+/// each time, before it makes the next waiting writer the leader.
+const COMBINE_GROUPS: usize = 8;
 
 fn clone_result(r: &Result<()>) -> Result<()> {
     match r {
@@ -228,8 +259,8 @@ pub(crate) struct DbInner {
     pub(crate) dir: PathBuf,
     _lock: rt::FileLock,
     writer: Mutex<Writer>,
-    /// Writers waiting to be committed by the next group leader.
-    queue: Mutex<Vec<Arc<Pending>>>,
+    /// Writers waiting to be committed by the leader.
+    queue: Mutex<WriteQueue>,
     mem: RwLock<MemState>,
     pub(crate) versions: VersionSet,
     pub(crate) opener: Arc<TableOpener>,
@@ -386,7 +417,7 @@ impl Db {
             dir,
             _lock: lock,
             writer: Mutex::new(Writer { wal, last_seq }),
-            queue: Mutex::new(Vec::new()),
+            queue: Mutex::new(WriteQueue::default()),
             mem: RwLock::new(MemState {
                 active: Arc::new(MemTable::new(new_log)),
                 imm: Vec::new(),
@@ -929,43 +960,119 @@ impl DbInner {
         }
         let me = Arc::new(Pending {
             ops,
-            done: Mutex::new(None),
+            slot: Mutex::new(Slot::Waiting),
             cv: Cv::new(),
         });
-        let leader = {
+        let first = {
             let mut q = self.queue.lock();
-            q.push(me.clone());
-            q.len() == 1
+            q.waiting.push(me.clone());
+            if q.leading {
+                None
+            } else {
+                q.leading = true;
+                Some(std::mem::take(&mut q.waiting))
+            }
         };
-        if !leader {
-            // Someone ahead of us will commit this write; wait for the result.
-            let mut d = rt::lock(&me.done);
-            while d.is_none() {
-                me.cv.wait(&mut d);
-            }
-            return d.take().unwrap();
-        }
-        // Leader: wait for the previous group to finish, then take everyone
-        // who queued up meanwhile and commit them together.
-        let mut w = rt::lock(&self.writer);
-        let batch: Vec<Arc<Pending>> = std::mem::take(&mut *self.queue.lock());
-        let result = self.write_group(&mut w, &batch);
-        drop(w);
-        for p in &batch {
-            if !Arc::ptr_eq(p, &me) {
-                if crate::broken("group-commit-lost-wakeup") {
-                    // Negative control: the wake-up goes out before the
-                    // result is there. A follower it wakes finds nothing
-                    // and parks again, for good.
-                    p.cv.notify_one();
-                    *rt::lock(&p.done) = Some(clone_result(&result));
-                    continue;
+        let batch = match first {
+            Some(batch) => batch,
+            None => {
+                // A leader will commit this write, or make this writer the
+                // leader; wait for either.
+                let mut s = rt::lock(&me.slot);
+                loop {
+                    match std::mem::replace(&mut *s, Slot::Waiting) {
+                        Slot::Waiting => me.cv.wait(&mut s),
+                        Slot::Lead => break,
+                        Slot::Done(result, next) => {
+                            drop(s);
+                            if let Some(n) = next {
+                                n.cv.notify_one();
+                            }
+                            return result;
+                        }
+                    }
                 }
-                *rt::lock(&p.done) = Some(clone_result(&result));
-                p.cv.notify_one();
+                drop(s);
+                // The previous leader left this writer first in the queue.
+                std::mem::take(&mut self.queue.lock().waiting)
+            }
+        };
+        self.lead(&me, batch)
+    }
+
+    /// Commit `batch`, which holds `me`, then whatever queued meanwhile, up
+    /// to `COMBINE_GROUPS` groups in all, without letting go of the writer
+    /// lock: no thread has to be woken between two groups. Then make the
+    /// first waiting writer the leader, or stop leading if none waits.
+    fn lead(&self, me: &Arc<Pending>, mut batch: Vec<Arc<Pending>>) -> Result<()> {
+        enum Next {
+            Idle,
+            More(Vec<Arc<Pending>>),
+            HandTo(Arc<Pending>),
+        }
+        let mut mine = None;
+        let mut w = rt::lock(&self.writer);
+        for round in 1.. {
+            let result = self.write_group(&mut w, &batch);
+            let next = {
+                let mut q = self.queue.lock();
+                if q.waiting.is_empty() {
+                    q.leading = false;
+                    Next::Idle
+                } else if round < COMBINE_GROUPS {
+                    Next::More(std::mem::take(&mut q.waiting))
+                } else {
+                    Next::HandTo(q.waiting[0].clone())
+                }
+            };
+            if batch.iter().any(|p| Arc::ptr_eq(p, me)) {
+                mine = Some(clone_result(&result));
+            }
+            match next {
+                Next::More(more) => {
+                    self.stats.combined_groups.fetch_add(1, AO::Relaxed);
+                    Self::finish_group(me, &batch, &result);
+                    batch = more;
+                }
+                Next::Idle => {
+                    drop(w);
+                    Self::finish_group(me, &batch, &result);
+                    break;
+                }
+                Next::HandTo(p) => {
+                    drop(w);
+                    self.stats.leader_handoffs.fetch_add(1, AO::Relaxed);
+                    *rt::lock(&p.slot) = Slot::Lead;
+                    p.cv.notify_one();
+                    Self::finish_group(me, &batch, &result);
+                    break;
+                }
             }
         }
-        result
+        mine.expect("the leader's own write is in its first group")
+    }
+
+    /// Give every follower in `batch` the group's result, then wake the
+    /// first; each wakes the next (`Slot::Done`), so the leader pays for one
+    /// wake-up per group, not one per follower.
+    fn finish_group(me: &Arc<Pending>, batch: &[Arc<Pending>], result: &Result<()>) {
+        let followers: Vec<&Arc<Pending>> = batch.iter().filter(|p| !Arc::ptr_eq(p, me)).collect();
+        let Some(first) = followers.first() else {
+            return;
+        };
+        if crate::broken("group-commit-lost-wakeup") {
+            // Negative control: the wake-up goes out before the result is
+            // there. The follower it wakes finds nothing and parks again,
+            // for good, and so does the rest of its group.
+            first.cv.notify_one();
+        }
+        for (i, p) in followers.iter().enumerate() {
+            let next = followers.get(i + 1).map(|n| Arc::clone(n));
+            *rt::lock(&p.slot) = Slot::Done(clone_result(result), next);
+        }
+        if !crate::broken("group-commit-lost-wakeup") {
+            first.cv.notify_one();
+        }
     }
 
     /// Commit a group: one WAL write, then memtable inserts in sequence
@@ -1277,6 +1384,8 @@ impl DbInner {
             bloom_rejects: s.bloom_rejects.load(AO::Relaxed),
             table_reads: s.table_reads.load(AO::Relaxed),
             group_commits: s.group_commits.load(AO::Relaxed),
+            combined_groups: s.combined_groups.load(AO::Relaxed),
+            leader_handoffs: s.leader_handoffs.load(AO::Relaxed),
             write_amplification: if user == 0 {
                 0.0
             } else {

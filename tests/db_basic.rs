@@ -289,3 +289,38 @@ fn scan_exempt_reaches_reserved_keys_below_the_bounds() {
     );
     assert!(db.scan_exempt(b"a", b"z").is_err());
 }
+
+/// Many concurrent writers: a leader commits the groups that queue behind
+/// its own (`combined_groups`) and, after `COMBINE_GROUPS`, makes the next
+/// waiting writer the leader (`leader_handoffs`). Every write must be
+/// acknowledged once and read back, and every put must be counted in a group.
+#[test]
+fn concurrent_writers_combine_groups_and_hand_off_leadership() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = std::sync::Arc::new(Db::open(dir.path(), Options::default()).unwrap());
+    let (threads, per) = (16u32, 5_000u32);
+    std::thread::scope(|s| {
+        for t in 0..threads {
+            let db = db.clone();
+            s.spawn(move || {
+                for i in 0..per {
+                    let k = format!("t{t:02}-{i:06}");
+                    db.put(k.as_bytes(), k.as_bytes()).unwrap();
+                }
+            });
+        }
+    });
+    for t in 0..threads {
+        for i in (0..per).step_by(97) {
+            let k = format!("t{t:02}-{i:06}");
+            assert_eq!(db.get(k.as_bytes()).unwrap().as_deref(), Some(k.as_bytes()));
+        }
+    }
+    let st = db.stats();
+    assert!(st.group_commits <= (threads * per) as u64, "{st:?}");
+    assert!(
+        st.combined_groups > 0,
+        "no leader committed a second group: {st:?}"
+    );
+    assert!(st.leader_handoffs > 0, "no leader handed over: {st:?}");
+}
