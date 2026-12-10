@@ -322,6 +322,32 @@ Open:
 
 Limits of these runs: the runner arms ran 8 client threads on 4 vCPUs and nothing else; the laptop runs are the only ones with more cores than threads; v1 and v2 were not run on the runner; a p999 over a run of 1M operations rests on the slowest thousandth of its reads, a thousand at most; and the v3 laptop run has 3 clean pairs. The only measured noise floor is the wake run's arm with no spin, no yield and one wake-up per writer, which is main's behaviour from another binary: p999 +0.7% on A and +0.1% on F, fillseq −1.0%. No other comparison has a same-binary floor.
 
+## Group commit without a hand-off (Dec 10): not shipped
+
+A leader that had committed its group went on committing whatever queued
+behind it, up to 8 groups, still holding the writer lock, and woke only
+each group's first follower; nothing spun. The prediction
+(`results/fillbench/2026-12-10-combining/prediction.md`) was committed
+before the code and the run. One GitHub runner job (Intel Xeon 6975P-C,
+4 vCPUs, run 48507091865) ran main, this change and RocksDB, 6 rounds in
+rotating order:
+
+- fillseq 100 B: 461.3k against 458.9k writes/s (-0.5%, ranges overlap).
+  The predicted +5% to +20% did not happen. Groups shrank from 2.70 to 1.77
+  puts.
+- fillrandom 100 B: 218.6k against 267.9k (+22.5%, ranges apart).
+- YCSB read p999: A 103.8 to 180.1 µs (+73.5%), F 108.7 to 225.7 µs
+  (+107.7%), higher in all 6 rounds, with A and F completing 21% and 14%
+  more operations.
+
+The decision rule fixed beforehand (read p999 within 15% of main's, and a
+fillseq gain of 5% with the ranges apart) fails on both counts, so
+`src/db.rs` is unchanged; the code is kept on branch
+`claude/group-commit-combining`. RocksDB in the same job ran at 0.29x this
+engine's fillseq rate, the reverse of the laptop, for reasons not found;
+those numbers are recorded in the outcome and not used. Details:
+`results/fillbench/2026-12-10-combining/outcome.md`.
+
 ## Results (Dec 7, full slot): a loss on every cell
 
 Slot `results/fillbench/2026-12-07T1300Z/` (harness `5ab14eb`, engine code
