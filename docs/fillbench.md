@@ -365,6 +365,17 @@ README's RocksDB figures come from, is not measured yet. Prediction,
 results and what they touch:
 `results/fillbench/2026-12-10-rocksdb-runner/`.
 
+Counting only RocksDB's bytes does not avoid the cost. In a second run
+(48530280920, AMD EPYC 9V45), statistics at `ExceptHistogramOrTimers`, which
+keeps the byte counters and drops the histograms, left RocksDB 2.34x slower
+in fillseq than with statistics off and 1.87x slower on YCSB A. The
+operating system's per-process write count read 1.008 times RocksDB's own
+count there, so the bench now runs RocksDB with `--rocksdb-stats off` and
+reads that count (`process_write_amplification`, now also in the YCSB
+workloads), and records the statistics level in every row (`rocksdb_stats`;
+the default stays `on`, as in every earlier run). The process count can lag
+on macOS. `outcome-counters.md` in the same directory has the numbers.
+
 ## Results (Dec 7, full slot): a loss on every cell
 
 Slot `results/fillbench/2026-12-07T1300Z/` (harness `5ab14eb`, engine code

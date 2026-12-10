@@ -75,6 +75,16 @@ struct Args {
     /// overlapping bytes below, RocksDB's default).
     #[arg(long, default_value = "rr")]
     compaction_pick: String,
+    /// RocksDB's statistics (rocksdb only): `on` (`enable_statistics()` at
+    /// its default level, as every run before Dec 10), `counters`
+    /// (`ExceptHistogramOrTimers`) or `off`. On a Linux runner `on` made
+    /// RocksDB 2.8x slower in fillseq and `counters` 2.3x
+    /// (`results/fillbench/2026-12-10-rocksdb-runner/`). With `off`
+    /// RocksDB reports no byte counts of its own; use
+    /// `process_write_amplification`, which matched its own count within 1%
+    /// on Linux (it lags on macOS).
+    #[arg(long, default_value = "on")]
+    rocksdb_stats: String,
 }
 
 // ---------------------------------------------------------------------------
@@ -232,7 +242,15 @@ mod rocks {
         opts.set_compression_type(DBCompressionType::None);
         opts.set_max_background_jobs(2);
         opts.set_max_open_files(1000);
-        opts.enable_statistics();
+        match args.rocksdb_stats.as_str() {
+            "on" => opts.enable_statistics(),
+            "counters" => {
+                opts.enable_statistics();
+                opts.set_statistics_level(rocksdb::statistics::StatsLevel::ExceptHistogramOrTimers);
+            }
+            "off" => {}
+            other => panic!("--rocksdb-stats must be on, counters or off, not {other}"),
+        }
         let mut bbo = BlockBasedOptions::default();
         bbo.set_block_size(4096);
         bbo.set_block_cache(&Cache::new_lru_cache(args.cache_mib << 20));
@@ -915,6 +933,7 @@ fn one_fill(args: &Args, wl: &str, run_index: usize) {
         "seed": args.seed,
         "commit": std::env::var("BENCH_COMMIT").ok(),
         "machine": machine(),
+        "rocksdb_stats": (args.engine == "rocksdb").then_some(args.rocksdb_stats.as_str()),
         "settings": {
             "wal": "on, written with write(2) per write group, no fsync",
             "compression": "none",
@@ -963,6 +982,7 @@ fn one_workload(args: &Args, wl: &str, run_index: usize) {
     let _ = std::fs::remove_dir_all(&path);
     std::fs::create_dir_all(&path).unwrap();
     let logical_record = (20 + args.value_size) as u64;
+    let proc0 = process_disk_written();
     let store = open_store(&args.engine, &path, args);
 
     eprintln!(
@@ -1000,6 +1020,7 @@ fn one_workload(args: &Args, wl: &str, run_index: usize) {
         "settled": !args.no_settle,
         "compaction_threads": (args.engine == "lsm").then_some(args.compaction_threads),
         "compaction_pick": (args.engine == "lsm").then_some(args.compaction_pick.as_str()),
+        "rocksdb_stats": (args.engine == "rocksdb").then_some(args.rocksdb_stats.as_str()),
         "machine": machine(),
         "load": {
             "secs": load_d.as_secs_f64(),
@@ -1035,6 +1056,12 @@ fn one_workload(args: &Args, wl: &str, run_index: usize) {
             let (run_d, run_h, inserted) = run(store.as_ref(), args, sp);
             let total_written = store.bytes_written();
             let disk = dir_bytes(&path);
+            // As in the fill path: write the page cache back so the OS
+            // counter has every byte, then read it.
+            unsafe { libc::sync() };
+            let proc_written = process_disk_written()
+                .zip(proc0)
+                .map(|(a, b)| a.saturating_sub(b));
             let logical_live = (args.records + inserted) * logical_record;
             let logical_written = (args.records
                 + run_h.per_op[1].len()
@@ -1072,6 +1099,8 @@ fn one_workload(args: &Args, wl: &str, run_index: usize) {
                 "bytes_written_total": total_written,
                 "logical_bytes_written_total": logical_written,
                 "write_amplification": total_written.map(|w| w as f64 / logical_written as f64),
+                "process_bytes_written_total": proc_written,
+                "process_write_amplification": proc_written.map(|w| w as f64 / logical_written as f64),
             });
         }
     }
@@ -1135,6 +1164,36 @@ mod tests {
             3
         );
         assert!(m["os"].as_str().unwrap().starts_with("Linux"));
+    }
+
+    #[cfg(feature = "rocksdb-bench")]
+    #[test]
+    fn rocksdb_counts_its_own_bytes_only_with_statistics_on() {
+        for (level, counted) in [("on", true), ("counters", true), ("off", false)] {
+            let dir =
+                std::env::temp_dir().join(format!("ycsb-rdb-stats-{level}-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&dir);
+            let args = Args::parse_from(["ycsb", "--engine", "rocksdb", "--rocksdb-stats", level]);
+            let store = open_store("rocksdb", &dir, &args);
+            store.put(b"k", &[7u8; 100]);
+            store.settle();
+            let written = store.bytes_written();
+            assert_eq!(written.is_some(), counted, "{level}: {written:?}");
+            if counted {
+                assert!(written.unwrap() >= 100, "{level}: {written:?}");
+            }
+            drop(store);
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+    }
+
+    #[cfg(feature = "rocksdb-bench")]
+    #[test]
+    #[should_panic(expected = "--rocksdb-stats must be on, counters or off")]
+    fn an_unknown_rocksdb_statistics_level_is_refused() {
+        let dir = std::env::temp_dir().join(format!("ycsb-rdb-stats-bad-{}", std::process::id()));
+        let args = Args::parse_from(["ycsb", "--rocksdb-stats", "most"]);
+        let _ = open_store("rocksdb", &dir, &args);
     }
 
     #[test]
