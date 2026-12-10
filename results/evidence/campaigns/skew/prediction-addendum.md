@@ -324,6 +324,8 @@ least one real firing.
 
 ## The campaigns, scored against the predictions (Dec 9 to 10)
 
+<!-- numbers-checked: scripts/readme_numbers.json other_files -->
+
 All three ran on GitHub's runners at `bddd6ef`, 10 h of load each in 60
 chunks of 600 s:
 
@@ -345,3 +347,5 @@ A fair test of it needs the same number of disruptive faults in both runs,
 for example the skew steps added on top of the plain mix rather than
 taking a share of it. It also needs the client to count the locks it
 rolls back.
+
+<!-- /numbers-checked -->

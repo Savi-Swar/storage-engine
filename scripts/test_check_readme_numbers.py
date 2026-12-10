@@ -18,9 +18,40 @@ def errors(text, manifest=MANIFEST):
     return c.check(text, manifest)[0]
 
 
+OTHER = MANIFEST["other_files"][0]
+OTHER_TEXT = (ROOT / OTHER["path"]).read_text()
+
+
+def other_errors(text, entry=OTHER):
+    errs = []
+    c.check_other(entry["path"], text, entry, errs)
+    return errs
+
+
 class CheckReadmeNumbers(unittest.TestCase):
     def test_committed_readme_passes(self):
         self.assertEqual(errors(README), [])
+
+    def test_committed_other_files_pass(self):
+        self.assertEqual(other_errors(OTHER_TEXT), [])
+
+    def test_a_number_changed_in_the_checked_region_fails(self):
+        text = OTHER_TEXT.replace("was 0.481 with skew", "was 0.401 with skew")
+        errs = other_errors(text)
+        self.assertTrue(any("manifest passage not in" in e for e in errs), errs)
+        self.assertTrue(any("unmapped number '0.401'" in e for e in errs), errs)
+
+    def test_a_new_number_in_the_checked_region_fails_and_outside_it_does_not(self):
+        start, end = OTHER["region"]
+        inside = OTHER_TEXT.replace(end, "It took 42 tries.\n\n" + end)
+        self.assertTrue(any("unmapped number '42'" in e for e in other_errors(inside)))
+        outside = OTHER_TEXT.replace(start, "It took 42 tries.\n\n" + start)
+        self.assertEqual(other_errors(outside), [])
+
+    def test_a_missing_region_marker_fails(self):
+        start, _ = OTHER["region"]
+        errs = other_errors(OTHER_TEXT.replace(start, ""))
+        self.assertTrue(any("needs exactly one" in e for e in errs), errs)
 
     def test_new_unmapped_number_fails(self):
         text = README.replace("## Limits", "Reads are 7x faster now.\n\n## Limits")

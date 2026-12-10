@@ -97,7 +97,8 @@ jobs:
       - if: matrix.os == 'ubuntu-latest'
         run: |
           out=$(RKV_BREAK=commit-ignores-rollback cargo test --release --features negative-controls --target-dir target/nc --lib -- \
-            --ignored --exact replicated::txn::tests::negative_controls::a_planted_commit_counts_its_firing_through_commit 2>&1)
+            --ignored --exact replicated::txn::tests::negative_controls::a_planted_commit_counts_its_firing_through_commit 2>&1) \
+            || { echo "$out"; exit 1; }
           echo "$out"
           # --exact runs nothing, and exits 0, if the test is renamed.
           grep -q 'test result: ok. 1 passed' <<<"$out" || { echo "expected exactly 1 test to run and pass"; exit 1; }

@@ -17,6 +17,11 @@ It fails on a number outside all three, a passage that no longer occurs,
 a number in a passage with no check, and an expression whose value
 differs from the README. Standard library only.
 
+Other files: the manifest's `other_files` lists files with a region
+between two marker comments. Every number inside the region must sit in
+one of that file's own claims, checked the same way; numbers outside it
+are not checked. The skew prediction addendum's scoring section is one.
+
 Usage: python3 -I scripts/check_readme_numbers.py [README.md]
 """
 
@@ -247,16 +252,46 @@ def evaluate(expr):
 def check(text, manifest):
     errors = []
     check_generated_block(text, manifest, errors)
+    n_checks, n_exprs = check_claims(text, manifest["claims"], "README.md", None, errors)
+    return errors, n_checks, n_exprs
+
+
+def region_of(text, markers, label, errors):
+    """The span between a file's two region markers, or None (an error)."""
+    start, end = markers
+    if text.count(start) != 1 or text.count(end) != 1:
+        errors.append(f"{label}: needs exactly one {start!r} and one {end!r}")
+        return None
+    a = text.index(start) + len(start)
+    b = text.index(end)
+    if b < a:
+        errors.append(f"{label}: {end!r} comes before {start!r}")
+        return None
+    return a, b
+
+
+def check_other(path, text, entry, errors):
+    """One of manifest["other_files"]: every number between its region
+    markers must sit in one of its own claims, checked as README claims are."""
+    region = region_of(text, entry["region"], path, errors)
+    if region is None:
+        return 0, 0
+    return check_claims(text, entry["claims"], path, region, errors)
+
+
+def check_claims(text, claims, label, region, errors):
+    """Check `claims` against `text`; every number outside exempt spans
+    (and inside `region`, if given) must be covered by one of them."""
     spans = exempt_spans(text)
     norm, idx = normalise(text)
     covered = bytearray(len(text))
     n_checks = n_exprs = 0
 
-    for entry in manifest["claims"]:
+    for entry in claims:
         passage = " ".join(entry["text"].split())
         hits = [m.start() for m in re.finditer(re.escape(passage), norm)]
         if not hits:
-            errors.append(f"manifest passage not in README: {passage[:70]!r}")
+            errors.append(f"manifest passage not in {label}: {passage[:70]!r}")
             continue
         nums = [(m.start(), m.end(), m.group()) for m in NUMBER.finditer(passage)]
         vouched = [False] * len(nums)
@@ -295,18 +330,24 @@ def check(text, manifest):
                 covered[i] = 1
 
     for m in NUMBER.finditer(text):
+        if region and not region[0] <= m.start() < region[1]:
+            continue
         if covered[m.start()] or any(a <= m.start() < b for a, b in spans):
             continue
         line = text.count("\n", 0, m.start()) + 1
         ctx = " ".join(text[max(0, m.start() - 30) : m.end() + 30].split())
-        errors.append(f"README.md:{line}: unmapped number {m.group()!r} in ...{ctx}...")
-    return errors, n_checks, n_exprs
+        errors.append(f"{label}:{line}: unmapped number {m.group()!r} in ...{ctx}...")
+    return n_checks, n_exprs
 
 
 def main():
     readme = Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / "README.md"
     manifest = json.loads(read("scripts/readme_numbers.json"))
     errors, n_checks, n_exprs = check(readme.read_text(), manifest)
+    for entry in manifest.get("other_files", []):
+        a, b = check_other(entry["path"], read(entry["path"]), entry, errors)
+        n_checks += a
+        n_exprs += b
     if errors:
         print(f"{len(errors)} README number problem(s):")
         for e in errors:
