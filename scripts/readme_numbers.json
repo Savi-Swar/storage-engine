@@ -2105,43 +2105,67 @@
    ]
   },
   {
-   "text": " 377 tpmC-equivalent (median of 3 seeds, 356 to 418; 10 warehouses, 32 terminals, fsync on); 0 consistency violations, 0 unknown outcomes | not met: about 27x short |",
+   "text": " 24,035 tpmC-equivalent with the Raft log fsynced, on one 4-vCPU GitHub runner (median of 3, 23,679 to 24,039; 10 warehouses, 32 terminals; there a 4 KiB append and fsync takes 0.26 ms at the median); 0 consistency violations, 0 unknown outcomes. On the laptop, where every sync is a full cache flush: 377 on Dec 4, 626 to 669 after the compaction fix | met on a runner; not on the laptop |",
    "checks": [
     {
-     "value": "377",
-     "expr": "f(median([r['tpmc_equivalent'] for r in [load(p) for p in ['results/tpcc/1796421258.json', 'results/tpcc/1796421415.json', 'results/tpcc/1796421507.json']]]), '.0f')"
+     "value": "24,035",
+     "expr": "f(median([load(p)['tpmc_equivalent'] for p in ['results/tpcc/2026-12-09-runner-fsync/baseline-48469969385/sync-t32-r1/1796876020.json', 'results/tpcc/2026-12-09-runner-fsync/baseline-48469969385/sync-t32-r2/1796876629.json', 'results/tpcc/2026-12-09-runner-fsync/baseline-48469969385/sync-t32-r3/1796876816.json']]), ',.0f')"
+    },
+    {
+     "value": "4",
+     "expr": "str(load('results/tpcc/2026-12-09-runner-fsync/baseline-48469969385/sync-t32-r1/1796876020.json')['run_queue']['cpus'])"
     },
     {
      "value": "3",
-     "expr": "str(len([load(p) for p in ['results/tpcc/1796421258.json', 'results/tpcc/1796421415.json', 'results/tpcc/1796421507.json']]))"
+     "expr": "str(len(['results/tpcc/2026-12-09-runner-fsync/baseline-48469969385/sync-t32-r1/1796876020.json', 'results/tpcc/2026-12-09-runner-fsync/baseline-48469969385/sync-t32-r2/1796876629.json', 'results/tpcc/2026-12-09-runner-fsync/baseline-48469969385/sync-t32-r3/1796876816.json']))"
     },
     {
-     "value": "356",
-     "expr": "f(min(r['tpmc_equivalent'] for r in [load(p) for p in ['results/tpcc/1796421258.json', 'results/tpcc/1796421415.json', 'results/tpcc/1796421507.json']]), '.0f')"
+     "value": "23,679",
+     "expr": "f(min([load(p)['tpmc_equivalent'] for p in ['results/tpcc/2026-12-09-runner-fsync/baseline-48469969385/sync-t32-r1/1796876020.json', 'results/tpcc/2026-12-09-runner-fsync/baseline-48469969385/sync-t32-r2/1796876629.json', 'results/tpcc/2026-12-09-runner-fsync/baseline-48469969385/sync-t32-r3/1796876816.json']]), ',.0f')"
     },
     {
-     "value": "418",
-     "expr": "f(max(r['tpmc_equivalent'] for r in [load(p) for p in ['results/tpcc/1796421258.json', 'results/tpcc/1796421415.json', 'results/tpcc/1796421507.json']]), '.0f')"
+     "value": "24,039",
+     "expr": "f(max([load(p)['tpmc_equivalent'] for p in ['results/tpcc/2026-12-09-runner-fsync/baseline-48469969385/sync-t32-r1/1796876020.json', 'results/tpcc/2026-12-09-runner-fsync/baseline-48469969385/sync-t32-r2/1796876629.json', 'results/tpcc/2026-12-09-runner-fsync/baseline-48469969385/sync-t32-r3/1796876816.json']]), ',.0f')"
     },
     {
      "value": "10",
-     "expr": "str([load(p) for p in ['results/tpcc/1796421258.json', 'results/tpcc/1796421415.json', 'results/tpcc/1796421507.json']][0]['warehouses'])"
+     "expr": "str(load('results/tpcc/2026-12-09-runner-fsync/baseline-48469969385/sync-t32-r1/1796876020.json')['warehouses'])"
     },
     {
      "value": "32",
-     "expr": "str([load(p) for p in ['results/tpcc/1796421258.json', 'results/tpcc/1796421415.json', 'results/tpcc/1796421507.json']][0]['terminals'])"
+     "expr": "str(load('results/tpcc/2026-12-09-runner-fsync/baseline-48469969385/sync-t32-r1/1796876020.json')['terminals'])"
+    },
+    {
+     "value": "4",
+     "why": "the probe's record size, 4 KiB (the workflow on profile/tpcc-sync-1)"
+    },
+    {
+     "value": "0.26",
+     "expr": "grep('results/tpcc/2026-12-09-runner-fsync/baseline-48469969385/fsync-probe.txt', r'threads 1: fsyncs/s \\d+ p50 ([0-9.]+) ms')"
     },
     {
      "value": "0",
-     "expr": "str(sum(len(r['consistency_violations']) for r in [load(p) for p in ['results/tpcc/1796421258.json', 'results/tpcc/1796421415.json', 'results/tpcc/1796421507.json']]))"
+     "expr": "str(sum(len(load(p)['consistency_violations']) for p in ['results/tpcc/2026-12-09-runner-fsync/baseline-48469969385/sync-t32-r1/1796876020.json', 'results/tpcc/2026-12-09-runner-fsync/baseline-48469969385/sync-t32-r2/1796876629.json', 'results/tpcc/2026-12-09-runner-fsync/baseline-48469969385/sync-t32-r3/1796876816.json']))"
     },
     {
      "value": "0",
-     "expr": "str(sum(r['unknown_outcomes'] for r in [load(p) for p in ['results/tpcc/1796421258.json', 'results/tpcc/1796421415.json', 'results/tpcc/1796421507.json']]))"
+     "expr": "str(sum(load(p)['unknown_outcomes'] + load(p)['gave_up_after_retries'] for p in ['results/tpcc/2026-12-09-runner-fsync/baseline-48469969385/sync-t32-r1/1796876020.json', 'results/tpcc/2026-12-09-runner-fsync/baseline-48469969385/sync-t32-r2/1796876629.json', 'results/tpcc/2026-12-09-runner-fsync/baseline-48469969385/sync-t32-r3/1796876816.json']))"
     },
     {
-     "value": "27",
-     "expr": "f(10000 / median([r['tpmc_equivalent'] for r in [load(p) for p in ['results/tpcc/1796421258.json', 'results/tpcc/1796421415.json', 'results/tpcc/1796421507.json']]]), '.0f')"
+     "value": "377",
+     "expr": "f(median([load(p)['tpmc_equivalent'] for p in ['results/tpcc/1796421258.json', 'results/tpcc/1796421415.json', 'results/tpcc/1796421507.json']]), '.0f')"
+    },
+    {
+     "value": "626",
+     "expr": "f(min([load(p)['tpmc_equivalent'] for p in ['results/tpcc/2026-12-08-laptop-compaction/fsync/after-t32-run1.json', 'results/tpcc/2026-12-08-laptop-compaction/fsync/after-t32-run2.json']]), '.0f')"
+    },
+    {
+     "value": "669",
+     "expr": "f(max([load(p)['tpmc_equivalent'] for p in ['results/tpcc/2026-12-08-laptop-compaction/fsync/after-t32-run1.json', 'results/tpcc/2026-12-08-laptop-compaction/fsync/after-t32-run2.json']]), '.0f')"
+    },
+    {
+     "value": "4",
+     "why": "Dec 4, the date of the laptop slot"
     }
    ]
   },
@@ -3038,6 +3062,107 @@
     {
      "value": "8,787",
      "expr": "f(sum(v for k, v in load('results/evidence/campaigns/txn-skew-10h/summary.json')['faults_by_type'].items() if k != 'skew'), ',') if sum(v for k, v in load('results/evidence/campaigns/txn-skew-10h/summary.json')['faults_by_type'].items() if k != 'skew') == load('results/evidence/campaigns/txn-skew-10h/nemesis.json')['recoveries'] else 'counts disagree'"
+    }
+   ]
+  },
+  {
+   "text": "**fsync on, on a runner (Dec 10).** The same workload on one 4-vCPU GitHub runner at main `eecc3d2`, fsync on and off alternating (`results/tpcc/2026-12-09-runner-fsync/`, Actions run 48469969385, the prediction pushed before the run): with the Raft log fsynced, 24,039, 23,679 and 24,035 tpmC-equivalent, median 24,035, 2.4x the target; with it off, 34,094 to 35,974. One terminal: 5,150 fsynced and 14,698 not. Every run passed the consistency check with 0 violations, 0 unknown outcomes and no transaction given up. That runner's disk completes a 4 KiB append and fsync in 0.26 ms at the median; the laptop's full cache flush allows about 250 a second for the whole disk, which is why the same code commits 626 to 669 there. The prediction put the median at 2,000 to 20,000 and was too low (`outcome.md` in that directory).",
+   "checks": [
+    {
+     "value": "10",
+     "why": "Dec 10, the date of the run"
+    },
+    {
+     "value": "4",
+     "expr": "str(load('results/tpcc/2026-12-09-runner-fsync/baseline-48469969385/sync-t32-r1/1796876020.json')['run_queue']['cpus'])"
+    },
+    {
+     "value": "48469969385",
+     "why": "the Actions run id, the directory's name baseline-48469969385"
+    },
+    {
+     "value": "24,039",
+     "expr": "f(load('results/tpcc/2026-12-09-runner-fsync/baseline-48469969385/sync-t32-r1/1796876020.json')['tpmc_equivalent'], ',.0f')"
+    },
+    {
+     "value": "23,679",
+     "expr": "f(load('results/tpcc/2026-12-09-runner-fsync/baseline-48469969385/sync-t32-r2/1796876629.json')['tpmc_equivalent'], ',.0f')"
+    },
+    {
+     "value": "24,035",
+     "expr": "f(load('results/tpcc/2026-12-09-runner-fsync/baseline-48469969385/sync-t32-r3/1796876816.json')['tpmc_equivalent'], ',.0f')"
+    },
+    {
+     "value": "24,035",
+     "expr": "f(median([load(p)['tpmc_equivalent'] for p in ['results/tpcc/2026-12-09-runner-fsync/baseline-48469969385/sync-t32-r1/1796876020.json', 'results/tpcc/2026-12-09-runner-fsync/baseline-48469969385/sync-t32-r2/1796876629.json', 'results/tpcc/2026-12-09-runner-fsync/baseline-48469969385/sync-t32-r3/1796876816.json']]), ',.0f')"
+    },
+    {
+     "value": "2.4",
+     "expr": "f(median([load(p)['tpmc_equivalent'] for p in ['results/tpcc/2026-12-09-runner-fsync/baseline-48469969385/sync-t32-r1/1796876020.json', 'results/tpcc/2026-12-09-runner-fsync/baseline-48469969385/sync-t32-r2/1796876629.json', 'results/tpcc/2026-12-09-runner-fsync/baseline-48469969385/sync-t32-r3/1796876816.json']]) / 10000, '.1f')"
+    },
+    {
+     "value": "34,094",
+     "expr": "f(min([load(p)['tpmc_equivalent'] for p in ['results/tpcc/2026-12-09-runner-fsync/baseline-48469969385/nosync-t32-r1/1796876221.json', 'results/tpcc/2026-12-09-runner-fsync/baseline-48469969385/nosync-t32-r2/1796876425.json', 'results/tpcc/2026-12-09-runner-fsync/baseline-48469969385/nosync-t32-r3/1796877024.json']]), ',.0f')"
+    },
+    {
+     "value": "35,974",
+     "expr": "f(max([load(p)['tpmc_equivalent'] for p in ['results/tpcc/2026-12-09-runner-fsync/baseline-48469969385/nosync-t32-r1/1796876221.json', 'results/tpcc/2026-12-09-runner-fsync/baseline-48469969385/nosync-t32-r2/1796876425.json', 'results/tpcc/2026-12-09-runner-fsync/baseline-48469969385/nosync-t32-r3/1796877024.json']]), ',.0f')"
+    },
+    {
+     "value": "5,150",
+     "expr": "f(load('results/tpcc/2026-12-09-runner-fsync/baseline-48469969385/sync-t1-r1/1796877221.json')['tpmc_equivalent'], ',.0f')"
+    },
+    {
+     "value": "14,698",
+     "expr": "f(load('results/tpcc/2026-12-09-runner-fsync/baseline-48469969385/nosync-t1-r1/1796877300.json')['tpmc_equivalent'], ',.0f')"
+    },
+    {
+     "value": "0",
+     "expr": "str(sum(len(load(p)['consistency_violations']) for p in ['results/tpcc/2026-12-09-runner-fsync/baseline-48469969385/sync-t32-r1/1796876020.json', 'results/tpcc/2026-12-09-runner-fsync/baseline-48469969385/sync-t32-r2/1796876629.json', 'results/tpcc/2026-12-09-runner-fsync/baseline-48469969385/sync-t32-r3/1796876816.json', 'results/tpcc/2026-12-09-runner-fsync/baseline-48469969385/nosync-t32-r1/1796876221.json', 'results/tpcc/2026-12-09-runner-fsync/baseline-48469969385/nosync-t32-r2/1796876425.json', 'results/tpcc/2026-12-09-runner-fsync/baseline-48469969385/nosync-t32-r3/1796877024.json', 'results/tpcc/2026-12-09-runner-fsync/baseline-48469969385/sync-t1-r1/1796877221.json', 'results/tpcc/2026-12-09-runner-fsync/baseline-48469969385/nosync-t1-r1/1796877300.json']))"
+    },
+    {
+     "value": "0",
+     "expr": "str(sum(load(p)['unknown_outcomes'] for p in ['results/tpcc/2026-12-09-runner-fsync/baseline-48469969385/sync-t32-r1/1796876020.json', 'results/tpcc/2026-12-09-runner-fsync/baseline-48469969385/sync-t32-r2/1796876629.json', 'results/tpcc/2026-12-09-runner-fsync/baseline-48469969385/sync-t32-r3/1796876816.json', 'results/tpcc/2026-12-09-runner-fsync/baseline-48469969385/nosync-t32-r1/1796876221.json', 'results/tpcc/2026-12-09-runner-fsync/baseline-48469969385/nosync-t32-r2/1796876425.json', 'results/tpcc/2026-12-09-runner-fsync/baseline-48469969385/nosync-t32-r3/1796877024.json', 'results/tpcc/2026-12-09-runner-fsync/baseline-48469969385/sync-t1-r1/1796877221.json', 'results/tpcc/2026-12-09-runner-fsync/baseline-48469969385/nosync-t1-r1/1796877300.json']))"
+    },
+    {
+     "value": "4",
+     "why": "the probe's record size, 4 KiB"
+    },
+    {
+     "value": "0.26",
+     "expr": "grep('results/tpcc/2026-12-09-runner-fsync/baseline-48469969385/fsync-probe.txt', r'threads 1: fsyncs/s \\d+ p50 ([0-9.]+) ms')"
+    },
+    {
+     "value": "250",
+     "why": "rounded from the Dec 8 probe's 228 to 274 full syncs a second (docs/tpcc.md)"
+    },
+    {
+     "value": "626",
+     "expr": "f(min([load(p)['tpmc_equivalent'] for p in ['results/tpcc/2026-12-08-laptop-compaction/fsync/after-t32-run1.json', 'results/tpcc/2026-12-08-laptop-compaction/fsync/after-t32-run2.json']]), '.0f')"
+    },
+    {
+     "value": "669",
+     "expr": "f(max([load(p)['tpmc_equivalent'] for p in ['results/tpcc/2026-12-08-laptop-compaction/fsync/after-t32-run1.json', 'results/tpcc/2026-12-08-laptop-compaction/fsync/after-t32-run2.json']]), '.0f')"
+    },
+    {
+     "value": "2,000",
+     "why": "the prediction's lower bound (prediction.md)"
+    },
+    {
+     "value": "20,000",
+     "why": "the prediction's upper bound (prediction.md)"
+    },
+    {
+     "value": "2026",
+     "why": "in the results directory's name"
+    },
+    {
+     "value": "12",
+     "why": "in the results directory's name"
+    },
+    {
+     "value": "09",
+     "why": "in the results directory's name"
     }
    ]
   }
