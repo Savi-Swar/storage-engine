@@ -65,3 +65,24 @@ not ship, and the result is recorded as it falls.
 Correctness first, before any run: the simulator's group-commit seeds,
 `kill_mid_group_commit_keeps_every_acknowledged_write`, and the
 `group-commit-lost-wakeup` negative control must still catch a lost wake.
+
+## Addendum (Dec 10, before any run): RocksDB in the same job
+
+The first runner job (offload run 48503298577, two arms) was cancelled
+before it finished and nothing from it is used: control asked for both
+engines in one job, with the CPU model recorded. The run that decides is
+now one job on one runner with three arms, main, this change and RocksDB
+(the same `ycsb` binary built with `rocksdb-bench`, settings as in
+`docs/fillbench.md`), in rotating order over 6 rounds, with `lscpu`
+recorded. The predictions and the decision rule above are unchanged.
+Added for RocksDB:
+
+| measure | predicted |
+| --- | --- |
+| runner fillseq 100 B, main / RocksDB | 0.60 to 0.85 (laptop 0.70) |
+| runner fillrandom 100 B, main / RocksDB | 0.55 to 0.85 (laptop 0.65) |
+| the same ratios for this change | main's ratio times its own gain over main |
+
+On the runner, 8 client threads share 4 vCPUs. RocksDB's followers spin and
+yield, so on this runner its lead may be smaller than on the laptop's 10
+cores; a ratio above 0.85 for main would say so.
