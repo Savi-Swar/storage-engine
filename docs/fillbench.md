@@ -370,10 +370,10 @@ Counting only RocksDB's bytes does not avoid the cost. In a second run
 keeps the byte counters and drops the histograms, left RocksDB 2.34x slower
 in fillseq than with statistics off and 1.87x slower on YCSB A. The
 operating system's per-process write count read 1.008 times RocksDB's own
-count there, so the bench now runs RocksDB with `--rocksdb-stats off` and
-reads that count (`process_write_amplification`, now also in the YCSB
-workloads), and records the statistics level in every row (`rocksdb_stats`;
-the default stays `on`, as in every earlier run). The process count can lag
+count there, so the bench can now run RocksDB with `--rocksdb-stats off`
+and read that count (`process_write_amplification`, now also in the YCSB
+workloads); it records the statistics level in every row (`rocksdb_stats`).
+The default and every script still use `on`, as in every earlier run. The process count can lag
 on macOS. `outcome-counters.md` in the same directory has the numbers.
 
 ## Results (Dec 7, full slot): a loss on every cell

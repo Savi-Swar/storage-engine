@@ -203,6 +203,9 @@ mod rocks {
                 "rocksdb.compact.read.bytes",
                 "rocksdb.bloom.filter.useful",
                 "rocksdb.stall.micros",
+                // A histogram: its count is 0 when the statistics level
+                // drops histograms (`--rocksdb-stats counters`).
+                "rocksdb.db.get.micros",
             ] {
                 if let Some(v) = stat_count(&s, name) {
                     m.insert(name.to_string(), json!(v));
@@ -261,6 +264,12 @@ mod rocks {
         wo.set_sync(false);
         Box::new(RocksStore { db, opts, wo })
     }
+}
+
+/// The `rocksdb_stats` field of a row: the statistics level for RocksDB,
+/// null for this engine.
+fn rocksdb_stats_field(args: &Args) -> Option<&str> {
+    (args.engine == "rocksdb").then_some(args.rocksdb_stats.as_str())
 }
 
 fn open_store(engine: &str, path: &Path, args: &Args) -> Box<dyn Store> {
@@ -327,6 +336,16 @@ const ROCKSDB_VERSION: &str = "8.10.0 (librocksdb-sys 0.16.0+8.10.0, rocksdb cra
 /// it read 0.80 times the engine's own count on GitHub's macOS runner and
 /// 0.86 times in 2 of 20 runs on the M4 (Dec 7). The device counter needs the
 /// sync() before it is read.
+/// Bytes this process has written to disk since `before` (a reading of
+/// `process_disk_written`). Writes the page cache back first, as the fill
+/// path does, so the counter has every byte on Linux.
+fn process_written_since(before: Option<u64>) -> Option<u64> {
+    unsafe { libc::sync() };
+    process_disk_written()
+        .zip(before)
+        .map(|(a, b)| a.saturating_sub(b))
+}
+
 fn process_disk_written() -> Option<u64> {
     #[cfg(target_os = "macos")]
     {
@@ -933,7 +952,7 @@ fn one_fill(args: &Args, wl: &str, run_index: usize) {
         "seed": args.seed,
         "commit": std::env::var("BENCH_COMMIT").ok(),
         "machine": machine(),
-        "rocksdb_stats": (args.engine == "rocksdb").then_some(args.rocksdb_stats.as_str()),
+        "rocksdb_stats": rocksdb_stats_field(args),
         "settings": {
             "wal": "on, written with write(2) per write group, no fsync",
             "compression": "none",
@@ -1020,7 +1039,7 @@ fn one_workload(args: &Args, wl: &str, run_index: usize) {
         "settled": !args.no_settle,
         "compaction_threads": (args.engine == "lsm").then_some(args.compaction_threads),
         "compaction_pick": (args.engine == "lsm").then_some(args.compaction_pick.as_str()),
-        "rocksdb_stats": (args.engine == "rocksdb").then_some(args.rocksdb_stats.as_str()),
+        "rocksdb_stats": rocksdb_stats_field(args),
         "machine": machine(),
         "load": {
             "secs": load_d.as_secs_f64(),
@@ -1056,12 +1075,7 @@ fn one_workload(args: &Args, wl: &str, run_index: usize) {
             let (run_d, run_h, inserted) = run(store.as_ref(), args, sp);
             let total_written = store.bytes_written();
             let disk = dir_bytes(&path);
-            // As in the fill path: write the page cache back so the OS
-            // counter has every byte, then read it.
-            unsafe { libc::sync() };
-            let proc_written = process_disk_written()
-                .zip(proc0)
-                .map(|(a, b)| a.saturating_sub(b));
+            let proc_written = process_written_since(proc0);
             let logical_live = (args.records + inserted) * logical_record;
             let logical_written = (args.records
                 + run_h.per_op[1].len()
@@ -1168,7 +1182,7 @@ mod tests {
 
     #[cfg(feature = "rocksdb-bench")]
     #[test]
-    fn rocksdb_counts_its_own_bytes_only_with_statistics_on() {
+    fn rocksdb_counts_its_own_bytes_with_statistics_at_any_level() {
         for (level, counted) in [("on", true), ("counters", true), ("off", false)] {
             let dir =
                 std::env::temp_dir().join(format!("ycsb-rdb-stats-{level}-{}", std::process::id()));
@@ -1185,6 +1199,38 @@ mod tests {
             drop(store);
             let _ = std::fs::remove_dir_all(&dir);
         }
+    }
+
+    #[cfg(feature = "rocksdb-bench")]
+    #[test]
+    fn the_counters_level_keeps_byte_counters_and_drops_histograms() {
+        for (level, histograms) in [("on", true), ("counters", false)] {
+            let dir = tempfile::tempdir().unwrap();
+            let args = Args::parse_from(["ycsb", "--engine", "rocksdb", "--rocksdb-stats", level]);
+            let store = open_store("rocksdb", dir.path(), &args);
+            store.put(b"k", &[7u8; 100]);
+            for _ in 0..10 {
+                assert!(store.get(b"k").is_some());
+            }
+            store.settle();
+            let e = store.extra();
+            let gets = e["rocksdb.db.get.micros"].as_u64();
+            assert_eq!(gets.map(|n| n > 0), Some(histograms), "{level}: {e}");
+            assert!(
+                e["rocksdb.flush.write.bytes"].as_u64().unwrap() > 0,
+                "{level}: {e}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_row_records_the_rocksdb_statistics_level_and_null_for_this_engine() {
+        let r = Args::parse_from(["ycsb", "--engine", "rocksdb", "--rocksdb-stats", "off"]);
+        assert_eq!(rocksdb_stats_field(&r), Some("off"));
+        let r = Args::parse_from(["ycsb", "--engine", "rocksdb"]);
+        assert_eq!(rocksdb_stats_field(&r), Some("on"));
+        let l = Args::parse_from(["ycsb", "--engine", "lsm", "--rocksdb-stats", "off"]);
+        assert_eq!(rocksdb_stats_field(&l), None);
     }
 
     #[cfg(feature = "rocksdb-bench")]
@@ -1433,5 +1479,30 @@ mod tests {
             after - before
         );
         assert!(device_disk_written().is_some());
+    }
+
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    #[test]
+    fn the_process_count_since_a_reading_includes_an_unsynced_write_and_nothing_before() {
+        let dir = tempfile::tempdir().unwrap();
+        // Something written before the reading, so a count that ignores
+        // the reading is larger than the bytes written since.
+        let mut f = std::fs::File::create(dir.path().join("before")).unwrap();
+        f.write_all(&vec![1u8; 1 << 20]).unwrap();
+        f.sync_all().unwrap();
+        let before = process_disk_written();
+        assert!(before.unwrap() >= 1 << 20);
+        // Not synced: the helper's own sync() has to write it back.
+        let mut g = std::fs::File::create(dir.path().join("after")).unwrap();
+        g.write_all(&vec![7u8; 8 << 20]).unwrap();
+        drop(g);
+        let since = process_written_since(before).unwrap();
+        let after = process_disk_written().unwrap();
+        assert!(since >= 8 << 20, "counted {since} of 8 MiB");
+        assert!(
+            since <= after - before.unwrap(),
+            "{since} > {}",
+            after - before.unwrap()
+        );
     }
 }
