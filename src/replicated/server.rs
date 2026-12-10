@@ -175,42 +175,87 @@ fn decode_merging(b: &[u8]) -> Option<(Vec<u8>, u64)> {
     decode_merging_phase(b).map(|(e, r, _)| (e, r))
 }
 
-/// This replica's Raft incarnation (`raft::Config::incarnation`): the
-/// wall-clock time in nanoseconds when its directory first started, kept in
-/// `dir/incarnation`. A restart keeps it; a replica retired and re-created
-/// starts in a fresh directory and gets a later one. A clock rather than a
-/// counter, so that a node whose disk was wiped still comes back later than
-/// its old replicas.
-fn incarnation(dir: &std::path::Path, sync: bool) -> crate::Result<u64> {
-    let path = dir.join("incarnation");
-    match std::fs::read(&path) {
+/// This replica's Raft incarnation (`raft::Config::incarnation`), kept in
+/// `dir/incarnation`: a restart keeps it. A replica retired and re-created
+/// starts in a fresh directory and must get a larger one, or its peers drop
+/// its messages as coming from its old self (`raft/node.rs`).
+///
+/// A fresh incarnation is the wall clock in nanoseconds, so a node whose
+/// disk was wiped still comes back later than its old replicas. But a clock
+/// stepped back would give a re-created replica a smaller one. So when
+/// `floor` names a file (`incarnation-floor-<shard>` in the node's
+/// directory, which outlives the replica's), the new incarnation is also
+/// above every one this node gave that shard before: the floor is raised
+/// past it, and synced when `sync` is set, before the incarnation is
+/// written. A crash between the two leaves the floor higher, never lower.
+fn incarnation(
+    dir: &std::path::Path,
+    floor: Option<&std::path::Path>,
+    sync: bool,
+) -> crate::Result<u64> {
+    if let Some(inc) = read_u64(&dir.join("incarnation"))? {
+        return Ok(inc);
+    }
+    let mut inc = wall_ns();
+    if let Some(floor) = floor {
+        inc = inc.max(read_u64(floor)?.unwrap_or(0));
+        let next = inc.checked_add(1).ok_or_else(|| {
+            crate::Error::Corruption(format!("{}: incarnations exhausted", floor.display()))
+        })?;
+        let (fdir, name) = (
+            floor.parent().unwrap_or(std::path::Path::new(".")),
+            floor
+                .file_name()
+                .and_then(|n| n.to_str())
+                .unwrap_or("incarnation-floor"),
+        );
+        write_u64(fdir, name, next, sync)?;
+    }
+    write_u64(dir, "incarnation", inc, sync)?;
+    Ok(inc)
+}
+
+/// The wall clock in nanoseconds since the epoch, at least 1 (0 is
+/// reserved, and a clock before the epoch reads as 1).
+fn wall_ns() -> u64 {
+    super::rt::system_time()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(1, |d| d.as_nanos() as u64)
+        .max(1)
+}
+
+/// The 8-byte little-endian number in `path`, `None` if there is no file;
+/// any other length is corruption.
+fn read_u64(path: &std::path::Path) -> crate::Result<Option<u64>> {
+    match std::fs::read(path) {
         Ok(b) => {
             let a: [u8; 8] = b.as_slice().try_into().map_err(|_| {
                 crate::Error::Corruption(format!("{}: {} bytes", path.display(), b.len()))
             })?;
-            return Ok(u64::from_le_bytes(a));
+            Ok(Some(u64::from_le_bytes(a)))
         }
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-        Err(e) => return Err(e.into()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(e.into()),
     }
-    let inc = super::rt::system_time()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(1, |d| d.as_nanos() as u64)
-        .max(1);
-    let tmp = dir.join("incarnation.tmp");
+}
+
+/// Replace `dir/name` with `v` all at once: a temporary file, synced when
+/// `sync` is set, renamed over it, and the directory synced.
+fn write_u64(dir: &std::path::Path, name: &str, v: u64, sync: bool) -> crate::Result<()> {
+    let tmp = dir.join(format!("{name}.tmp"));
     {
         use std::io::Write;
         let mut f = std::fs::File::create(&tmp)?;
-        f.write_all(&inc.to_le_bytes())?;
+        f.write_all(&v.to_le_bytes())?;
         if sync {
             f.sync_all()?;
         }
     }
-    std::fs::rename(&tmp, &path)?;
+    std::fs::rename(&tmp, dir.join(name))?;
     if sync {
         std::fs::File::open(dir)?.sync_all()?;
     }
-    Ok(inc)
+    Ok(())
 }
 
 /// Write the founding membership into a fresh log as committed `AddVoter`
@@ -587,7 +632,11 @@ impl Server {
         // nanoseconds mixed with the id. (`Instant::now().elapsed()` here
         // was ~0, so the jitter was a constant per node id.)
         rcfg.seed = election_seed(cfg.id);
-        rcfg.incarnation = incarnation(&cfg.dir, cfg.sync)?;
+        let floor = cfg
+            .shard_root
+            .as_ref()
+            .map(|r| r.join(format!("incarnation-floor-{}", cfg.shard)));
+        rcfg.incarnation = incarnation(&cfg.dir, floor.as_deref(), cfg.sync)?;
         let mut node = RawNode::new(rcfg, storage.clone());
         // Membership changes already applied to the engine live in the log
         // between the snapshot and `applied`; replay them into the core.
@@ -2681,38 +2730,12 @@ fn tso_now_ms() -> u64 {
 /// nanoseconds wide, so no campaign is expected to hit it; the floor
 /// closes it rather than leaving it to chance.
 fn initial_req_id(dir: &std::path::Path, sync: bool) -> crate::Result<u64> {
-    let wall = super::rt::system_time()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(1, |d| d.as_nanos() as u64)
-        .max(1);
     let path = dir.join("req-id-floor");
-    let floor = match std::fs::read(&path) {
-        Ok(b) => {
-            let a: [u8; 8] = b.as_slice().try_into().map_err(|_| {
-                crate::Error::Corruption(format!("{}: {} bytes", path.display(), b.len()))
-            })?;
-            u64::from_le_bytes(a)
-        }
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => 0,
-        Err(e) => return Err(e.into()),
-    };
-    let first = wall.max(floor);
+    let first = wall_ns().max(read_u64(&path)?.unwrap_or(0));
     let next_floor = first.checked_add(REQ_ID_SPAN).ok_or_else(|| {
         crate::Error::Corruption(format!("{}: request ids exhausted", path.display()))
     })?;
-    let tmp = dir.join("req-id-floor.tmp");
-    {
-        use std::io::Write;
-        let mut f = std::fs::File::create(&tmp)?;
-        f.write_all(&next_floor.to_le_bytes())?;
-        if sync {
-            f.sync_all()?;
-        }
-    }
-    std::fs::rename(&tmp, &path)?;
-    if sync {
-        std::fs::File::open(dir)?.sync_all()?;
-    }
+    write_u64(dir, "req-id-floor", next_floor, sync)?;
     Ok(first)
 }
 
@@ -2898,7 +2921,7 @@ mod session_tests {
         super::super::rt::WallClock::run(WALL_NS as i64, |_| {
             let d = tempfile::tempdir().unwrap();
             // Incarnation and the first request id: nanoseconds.
-            assert_eq!(incarnation(d.path(), false).unwrap(), WALL_NS);
+            assert_eq!(incarnation(d.path(), None, false).unwrap(), WALL_NS);
             assert_eq!(initial_req_id(d.path(), false).unwrap(), WALL_NS);
             // The TSO's clock: milliseconds.
             assert_eq!(tso_now_ms(), 1_767_225_600_123);
@@ -2915,7 +2938,7 @@ mod session_tests {
     fn a_later_start_reads_a_later_clock_in_the_same_units() {
         super::super::rt::WallClock::run(WALL_NS as i64, |clock| {
             let d = tempfile::tempdir().unwrap();
-            let inc = incarnation(d.path(), false).unwrap();
+            let inc = incarnation(d.path(), None, false).unwrap();
             let req = initial_req_id(d.path(), false).unwrap();
             let tso = tso_now_ms();
             let seed = election_seed(3);
@@ -2923,9 +2946,12 @@ mod session_tests {
             clock.set(WALL_NS as i64 + 1_000_000);
             // The replica keeps its incarnation; a re-created one is later
             // by exactly the elapsed nanoseconds.
-            assert_eq!(incarnation(d.path(), false).unwrap(), inc);
+            assert_eq!(incarnation(d.path(), None, false).unwrap(), inc);
             let d2 = tempfile::tempdir().unwrap();
-            assert_eq!(incarnation(d2.path(), false).unwrap(), inc + 1_000_000);
+            assert_eq!(
+                incarnation(d2.path(), None, false).unwrap(),
+                inc + 1_000_000
+            );
             // A fresh replica's request ids start 1 ms of nanoseconds
             // higher; the same replica's start above its last span.
             assert_eq!(initial_req_id(d2.path(), false).unwrap(), req + 1_000_000);
@@ -3007,7 +3033,7 @@ mod session_tests {
         super::super::rt::WallClock::run(0, |clock| {
             // At the epoch: a reading of 0, raised to 1 where 0 is reserved.
             let d = tempfile::tempdir().unwrap();
-            assert_eq!(incarnation(d.path(), false).unwrap(), 1);
+            assert_eq!(incarnation(d.path(), None, false).unwrap(), 1);
             assert_eq!(initial_req_id(d.path(), false).unwrap(), 1);
             assert_eq!(tso_now_ms(), 0);
             assert_eq!(election_seed(3), 3u64.wrapping_mul(0x9e37_79b9_7f4a_7c15));
@@ -3015,29 +3041,94 @@ mod session_tests {
             // takes its fallback.
             clock.set(-1_000_000_000);
             let d2 = tempfile::tempdir().unwrap();
-            assert_eq!(incarnation(d2.path(), false).unwrap(), 1);
+            assert_eq!(incarnation(d2.path(), None, false).unwrap(), 1);
             assert_eq!(initial_req_id(d2.path(), false).unwrap(), 1);
             assert_eq!(tso_now_ms(), 0);
             assert_eq!(election_seed(3), 3u64.wrapping_mul(0x9e37_79b9_7f4a_7c15));
         });
     }
 
+    /// A replica retired and re-created after its node's clock stepped back
+    /// still gets a larger incarnation than its old self, so its peers do
+    /// not drop its messages. Without the floor it would get a smaller one.
+    #[test]
+    fn a_replica_re_created_after_a_clock_step_back_gets_a_larger_incarnation() {
+        super::super::rt::WallClock::run(WALL_NS as i64, |clock| {
+            let root = tempfile::tempdir().unwrap();
+            let dir = root.path().join("shard-3");
+            let floor = root.path().join("incarnation-floor-3");
+            std::fs::create_dir(&dir).unwrap();
+            let old = incarnation(&dir, Some(&floor), false).unwrap();
+            assert_eq!(old, WALL_NS);
+
+            // Retired (its directory goes), the clock steps back 600 s, and
+            // the shard is hosted here again.
+            std::fs::remove_dir_all(&dir).unwrap();
+            clock.set(WALL_NS as i64 - 600_000_000_000);
+            std::fs::create_dir(&dir).unwrap();
+            let new = incarnation(&dir, Some(&floor), false).unwrap();
+            assert_eq!(new, old + 1);
+            // And it keeps that one across restarts.
+            assert_eq!(incarnation(&dir, Some(&floor), false).unwrap(), new);
+
+            // Without a floor the same steps give a smaller incarnation:
+            // what the floor closes.
+            let bare = tempfile::tempdir().unwrap();
+            assert!(incarnation(bare.path(), None, false).unwrap() < old);
+
+            // Another shard's floor is its own: it gets the clock.
+            let dir4 = root.path().join("shard-4");
+            std::fs::create_dir(&dir4).unwrap();
+            let floor4 = root.path().join("incarnation-floor-4");
+            assert_eq!(
+                incarnation(&dir4, Some(&floor4), false).unwrap(),
+                WALL_NS - 600_000_000_000
+            );
+        });
+    }
+
+    /// The floor is raised before the incarnation is written, so a crash
+    /// between the two leaves a floor the next start honours; a damaged
+    /// floor is refused rather than read as none.
+    #[test]
+    fn an_incarnation_floor_is_honoured_and_a_damaged_one_refused() {
+        super::super::rt::WallClock::run(WALL_NS as i64, |_| {
+            let root = tempfile::tempdir().unwrap();
+            let dir = root.path().join("shard-1");
+            std::fs::create_dir(&dir).unwrap();
+            let floor = root.path().join("incarnation-floor-1");
+            write_u64(root.path(), "incarnation-floor-1", WALL_NS + 50, true).unwrap();
+            assert_eq!(incarnation(&dir, Some(&floor), true).unwrap(), WALL_NS + 50);
+            assert_eq!(read_u64(&floor).unwrap(), Some(WALL_NS + 51));
+
+            let dir2 = root.path().join("shard-2");
+            std::fs::create_dir(&dir2).unwrap();
+            let floor2 = root.path().join("incarnation-floor-2");
+            std::fs::write(&floor2, [1, 2, 3]).unwrap();
+            assert!(matches!(
+                incarnation(&dir2, Some(&floor2), false),
+                Err(crate::Error::Corruption(_))
+            ));
+            assert!(!dir2.join("incarnation").exists());
+        });
+    }
+
     #[test]
     fn a_replica_keeps_its_incarnation_across_restarts() {
         let d = tempfile::tempdir().unwrap();
-        let first = incarnation(d.path(), true).unwrap();
+        let first = incarnation(d.path(), None, true).unwrap();
         assert!(first > 0);
         // A restart reads the same value back, however much later.
         std::thread::sleep(std::time::Duration::from_millis(2));
-        assert_eq!(incarnation(d.path(), true).unwrap(), first);
-        assert_eq!(incarnation(d.path(), false).unwrap(), first);
+        assert_eq!(incarnation(d.path(), None, true).unwrap(), first);
+        assert_eq!(incarnation(d.path(), None, false).unwrap(), first);
         // A re-created replica, in a fresh directory, gets a later one.
         let d2 = tempfile::tempdir().unwrap();
-        assert!(incarnation(d2.path(), false).unwrap() > first);
+        assert!(incarnation(d2.path(), None, false).unwrap() > first);
         // A torn file is corruption, not a new incarnation.
         std::fs::write(d.path().join("incarnation"), [1, 2, 3]).unwrap();
         assert!(matches!(
-            incarnation(d.path(), true),
+            incarnation(d.path(), None, true),
             Err(crate::Error::Corruption(_))
         ));
     }
