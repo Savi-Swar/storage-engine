@@ -1,0 +1,13 @@
+2026-12-10T05:02:18Z
+ 0:02  up 6 days, 10:44, 1 user, load averages: 2.76 2.41 2.71
+  PID  %CPU    RSS COMM
+36474  90.0 221856 /opt/homebrew/Cellar/python@3.13/3.13.18/Frameworks/Python.framework/Versions/3.13/Resources/Python.app/Contents/MacOS/Python
+33711  44.3   4656 find
+  351  37.3   7136 /System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/FSEvents.framework/Versions/A/Support/fseventsd
+  524   7.7  43120 /System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/Metadata.framework/Versions/A/Support/mds_stores
+  376   7.0  16768 /System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/Metadata.framework/Versions/A/Support/mds
+28293   1.5  17712 /usr/sbin/bluetoothd
+23908   0.8 368368 /Applications/Google Chrome.app/Contents/MacOS/Google Chrome
+45955   0.7  76896 /Applications/Grok Bot.app/Contents/Frameworks/Grok Bot Helper.app/Contents/MacOS/Grok Bot Helper
+38946   0.7 353216 /Applications/Claude.app/Contents/Frameworks/Claude Helper (Renderer).app/Contents/MacOS/Claude Helper (Renderer)
+  726   0.6  21776 /usr/libexec/sharingd

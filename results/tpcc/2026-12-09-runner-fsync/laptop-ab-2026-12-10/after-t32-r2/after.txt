@@ -1,0 +1,13 @@
+2026-12-10T05:07:50Z
+ 0:07  up 6 days, 10:49, 1 user, load averages: 4.53 3.98 3.34
+  PID  %CPU    RSS COMM
+  419  43.6  46592 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+37722  24.9 393232 /Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Versions/158.0.8127.108/Helpers/Google Chrome Helper (Aperitif Renderer).app/Contents/MacOS/Google Chrome Helper (Aperitif Renderer)
+23930  17.2 103232 /Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Versions/158.0.8127.108/Helpers/Google Chrome Helper (Aperitif).app/Contents/MacOS/Google Chrome Helper (Aperitif)
+  524  11.4  33872 /System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/Metadata.framework/Versions/A/Support/mds_stores
+  720   8.9  37344 /System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/Metadata.framework/Versions/A/Support/corespotlightd
+39536   4.5  21600 /System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/Metadata.framework/Versions/A/Support/mdworker_shared
+  584   3.0  17920 /usr/sbin/coreaudiod
+23931   1.4 105744 /Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Versions/158.0.8127.108/Helpers/Google Chrome Helper (Aperitif).app/Contents/MacOS/Google Chrome Helper (Aperitif)
+23908   1.2 389664 /Applications/Google Chrome.app/Contents/MacOS/Google Chrome
+  603   0.8  38848 /System/Library/DriverExtensions/com.apple.DriverKit-AppleBCMWLAN.dext/com.apple.DriverKit-AppleBCMWLAN

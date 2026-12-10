@@ -1,0 +1,14 @@
+2026-12-10T05:02:18Z
+ 0:02  up 6 days, 10:44, 1 user, load averages: 2.76 2.41 2.71
+  PID  %CPU    RSS COMM
+36474  93.0 222176 /opt/homebrew/Cellar/python@3.13/3.13.18/Frameworks/Python.framework/Versions/3.13/Resources/Python.app/Contents/MacOS/Python
+33711  47.2   4656 find
+  351  39.7   7152 /System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/FSEvents.framework/Versions/A/Support/fseventsd
+  376  14.3  16880 /System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/Metadata.framework/Versions/A/Support/mds
+  524   8.0  43216 /System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/Metadata.framework/Versions/A/Support/mds_stores
+28293   0.7  17712 /usr/sbin/bluetoothd
+  603   0.6  42576 /System/Library/DriverExtensions/com.apple.DriverKit-AppleBCMWLAN.dext/com.apple.DriverKit-AppleBCMWLAN
+30976   0.6   7152 bash
+ 5253   0.5 342112 /Users/savi/Library/Application Support/Claude/claude-code/2.1.334/0a42002829ef/claude.app/Contents/MacOS/claude
+  510   0.4   6320 /usr/libexec/syspolicyd
+Now drawing from 'Battery Power'

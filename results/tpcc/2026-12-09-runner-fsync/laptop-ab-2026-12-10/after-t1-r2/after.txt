@@ -1,0 +1,13 @@
+2026-12-10T05:01:28Z
+ 0:01  up 6 days, 10:43, 1 user, load averages: 2.76 2.32 2.70
+  PID  %CPU    RSS COMM
+33711  22.8   3456 find
+32972  14.4 327232 /private/tmp/claude-501/s/494295464672/scratchpad/wt-admit-res/.venv/bin/python
+  351   7.6   6976 /System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/FSEvents.framework/Versions/A/Support/fseventsd
+  524   3.1  43984 /System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/Metadata.framework/Versions/A/Support/mds_stores
+ 5253   2.8 348080 /Users/savi/Library/Application Support/Claude/claude-code/2.1.334/0a42002829ef/claude.app/Contents/MacOS/claude
+  376   2.8  17152 /System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/Metadata.framework/Versions/A/Support/mds
+  589   2.5   3280 /usr/sbin/cfprefsd
+  388   2.4   5936 /usr/libexec/opendirectoryd
+  413   1.8   3792 /usr/sbin/notifyd
+  422   1.6   2896 /usr/sbin/cfprefsd

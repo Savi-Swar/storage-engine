@@ -1,0 +1,14 @@
+2026-12-10T04:58:56Z
+23:58  up 6 days, 10:40, 1 user, load averages: 3.09 2.19 2.75
+  PID  %CPU    RSS COMM
+31024  46.7 465232 /opt/homebrew/Cellar/python@3.13/3.13.18/Frameworks/Python.framework/Versions/3.13/Resources/Python.app/Contents/MacOS/Python
+  351   7.9   3584 /System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/FSEvents.framework/Versions/A/Support/fseventsd
+  376   3.2  15120 /System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/Metadata.framework/Versions/A/Support/mds
+  524   2.8  38000 /System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/Metadata.framework/Versions/A/Support/mds_stores
+59891   1.4 264624 /Users/savi/Library/Application Support/Claude/claude-code/2.1.334/0a42002829ef/claude.app/Contents/MacOS/claude
+  346   1.3   9072 /usr/libexec/logd
+  388   1.2   4560 /usr/libexec/opendirectoryd
+  510   0.9   7584 /usr/libexec/syspolicyd
+  413   0.8   3648 /usr/sbin/notifyd
+  589   0.7   2560 /usr/sbin/cfprefsd
+Now drawing from 'Battery Power'
