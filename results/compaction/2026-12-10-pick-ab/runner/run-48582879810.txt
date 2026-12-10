@@ -1,0 +1,226 @@
+# Offload run 48582879810 (https://github.com/Savi-Swar/offload/actions/runs/48582879810), storage-engine 63948c434c1d978625cd763cfb4f35d6a23b7940. Copied from the local offload log; the raw rows are pick-1m.jsonl and pick-10m.jsonl here.
+repo Savi-Swar/storage-engine commit 63948c434c1d978625cd763cfb4f35d6a23b7940
+runner x86_64 nproc 4 mem 15G
+cmd: set -euo pipefail
+echo "== machine"; lscpu | grep -E 'Model name|^CPU\(s\)|Hypervisor'; uname -r; nproc; df -h . | tail -1
+mkdir -p bin out
+export CARGO_TARGET_DIR=$PWD/../tgt
+cargo build --release --bin ycsb 2>&1 | tail -n 1
+cp ../tgt/release/ycsb bin/ycsb
+export BENCH_COMMIT=$(git rev-parse HEAD); echo "commit $BENCH_COMMIT"
+one() { # pick workload round ops file extra...
+  local p=$1 wl=$2 rd=$3 ops=$4 f=$5; shift 5
+  echo "== round $rd $wl $p ops $ops load $(cut -d' ' -f1-3 /proc/loadavg)"
+  bin/ycsb --engine lsm --compaction-threads 1 --compaction-pick "$p" --workload "$wl" --seed "$rd" --ops "$ops" "$@" --dir work --json "out/$f" 2>&1 | grep -E '\] run:|panicked|error' || true
+  rm -rf work
+}
+echo "== pass 1M"
+for rd in 1 2 3 4 5 6; do
+  if [ $((rd % 2)) -eq 1 ]; then order="rr min"; else order="min rr"; fi
+  for wl in a b c d e f; do for p in $order; do one $p $wl $rd 1000000 pick-1m.jsonl --settle-after-run; done; done
+done
+echo "== pass 10M"
+for rd in 1 2 3 4; do
+  if [ $((rd % 2)) -eq 1 ]; then order="rr min"; else order="min rr"; fi
+  for wl in a f; do for p in $order; do one $p $wl $rd 10000000 pick-10m.jsonl; done; done
+done
+echo "== rows"; wc -l out/*.jsonl
+echo "== raw 1m"; cat out/pick-1m.jsonl
+echo "== raw 10m"; cat out/pick-10m.jsonl
+---
+== machine
+CPU(s):                                  4
+Model name:                              AMD EPYC 9V45 96-Core Processor
+Hypervisor vendor:                       Microsoft
+7.0.0-1020-azure
+4
+/dev/root       145G   60G   85G  42% /
+    Finished `release` profile [optimized + debuginfo] target(s) in 28.71s
+commit 63948c434c1d978625cd763cfb4f35d6a23b7940
+== pass 1M
+== round 1 a rr ops 1000000 load 1.65 0.44 0.15
+[lsm a] run: 3.6s, 274330 ops/s, p50 9.0 us, p99 105.2 us, p99.9 651.3 us, space amp 1.53, write amp 3.34
+== round 1 a min ops 1000000 load 2.13 0.70 0.25
+[lsm a] run: 3.3s, 302935 ops/s, p50 9.4 us, p99 106.4 us, p99.9 647.2 us, space amp 1.52, write amp 3.28
+== round 1 b rr ops 1000000 load 2.79 0.97 0.35
+[lsm b] run: 0.9s, 1060044 ops/s, p50 1.5 us, p99 147.3 us, p99.9 552.4 us, space amp 1.08, write amp 4.07
+== round 1 b min ops 1000000 load 2.86 1.12 0.41
+[lsm b] run: 0.9s, 1124355 ops/s, p50 1.3 us, p99 140.4 us, p99.9 530.9 us, space amp 1.08, write amp 4.07
+== round 1 c rr ops 1000000 load 3.16 1.30 0.49
+[lsm c] run: 0.8s, 1308237 ops/s, p50 2.2 us, p99 56.5 us, p99.9 594.4 us, space amp 1.03, write amp 4.22
+== round 1 c min ops 1000000 load 3.14 1.43 0.55
+[lsm c] run: 0.8s, 1296132 ops/s, p50 2.3 us, p99 57.9 us, p99.9 615.9 us, space amp 1.03, write amp 4.23
+== round 1 d rr ops 1000000 load 3.11 1.53 0.60
+[lsm d] run: 0.8s, 1187890 ops/s, p50 1.1 us, p99 133.6 us, p99.9 501.2 us, space amp 1.03, write amp 3.60
+== round 1 d min ops 1000000 load 3.11 1.64 0.66
+[lsm d] run: 0.9s, 1145049 ops/s, p50 1.1 us, p99 139.9 us, p99.9 516.1 us, space amp 1.03, write amp 4.08
+== round 1 e rr ops 1000000 load 3.30 1.79 0.73
+[lsm e] run: 9.9s, 100839 ops/s, p50 41.0 us, p99 503.6 us, p99.9 851.5 us, space amp 1.03, write amp 4.14
+== round 1 e min ops 1000000 load 4.05 2.10 0.87
+[lsm e] run: 9.7s, 102751 ops/s, p50 40.1 us, p99 497.4 us, p99.9 836.1 us, space amp 1.03, write amp 4.07
+== round 1 f rr ops 1000000 load 4.14 2.29 0.97
+[lsm f] run: 3.5s, 289700 ops/s, p50 8.4 us, p99 143.5 us, p99.9 911.9 us, space amp 1.58, write amp 3.32
+== round 1 f min ops 1000000 load 3.59 2.34 1.03
+[lsm f] run: 3.5s, 282289 ops/s, p50 9.2 us, p99 139.3 us, p99.9 784.4 us, space amp 1.58, write amp 3.27
+== round 2 a min ops 1000000 load 3.50 2.43 1.10
+[lsm a] run: 3.3s, 301108 ops/s, p50 9.7 us, p99 105.7 us, p99.9 605.7 us, space amp 1.58, write amp 3.29
+== round 2 a rr ops 1000000 load 3.40 2.50 1.16
+[lsm a] run: 3.3s, 303362 ops/s, p50 9.9 us, p99 106.5 us, p99.9 602.6 us, space amp 1.58, write amp 3.32
+== round 2 b min ops 1000000 load 2.93 2.48 1.20
+[lsm b] run: 0.9s, 1064827 ops/s, p50 1.4 us, p99 146.2 us, p99.9 554.5 us, space amp 1.08, write amp 4.07
+== round 2 b rr ops 1000000 load 3.33 2.61 1.27
+[lsm b] run: 1.0s, 1040850 ops/s, p50 1.5 us, p99 154.5 us, p99.9 555.5 us, space amp 1.08, write amp 4.14
+== round 2 c min ops 1000000 load 3.17 2.63 1.30
+[lsm c] run: 1.0s, 1048862 ops/s, p50 3.1 us, p99 70.7 us, p99.9 760.8 us, space amp 1.03, write amp 3.59
+== round 2 c rr ops 1000000 load 2.83 2.58 1.31
+[lsm c] run: 0.8s, 1257455 ops/s, p50 2.5 us, p99 65.2 us, p99.9 618.5 us, space amp 1.03, write amp 4.30
+== round 2 d min ops 1000000 load 2.84 2.61 1.35
+[lsm d] run: 0.9s, 1167851 ops/s, p50 1.2 us, p99 133.0 us, p99.9 504.8 us, space amp 1.03, write amp 4.07
+== round 2 d rr ops 1000000 load 2.65 2.58 1.37
+[lsm d] run: 0.8s, 1187768 ops/s, p50 1.1 us, p99 134.0 us, p99.9 493.3 us, space amp 1.03, write amp 4.07
+== round 2 e min ops 1000000 load 2.72 2.61 1.40
+[lsm e] run: 9.8s, 101540 ops/s, p50 40.7 us, p99 498.9 us, p99.9 839.7 us, space amp 1.03, write amp 4.07
+== round 2 e rr ops 1000000 load 3.81 2.87 1.53
+[lsm e] run: 10.1s, 99364 ops/s, p50 41.6 us, p99 513.3 us, p99.9 866.8 us, space amp 1.03, write amp 4.07
+== round 2 f min ops 1000000 load 4.05 2.98 1.60
+[lsm f] run: 3.5s, 285826 ops/s, p50 8.9 us, p99 142.6 us, p99.9 841.7 us, space amp 1.25, write amp 3.51
+== round 2 f rr ops 1000000 load 3.80 3.02 1.65
+[lsm f] run: 3.7s, 269089 ops/s, p50 9.3 us, p99 154.1 us, p99.9 923.1 us, space amp 1.44, write amp 3.19
+== round 3 a rr ops 1000000 load 3.88 3.09 1.70
+[lsm a] run: 3.1s, 318393 ops/s, p50 10.0 us, p99 115.6 us, p99.9 849.4 us, space amp 1.58, write amp 3.34
+== round 3 a min ops 1000000 load 3.56 3.08 1.74
+[lsm a] run: 3.2s, 312025 ops/s, p50 9.7 us, p99 105.1 us, p99.9 787.5 us, space amp 1.22, write amp 3.47
+== round 3 b rr ops 1000000 load 3.39 3.08 1.77
+[lsm b] run: 0.9s, 1054694 ops/s, p50 1.5 us, p99 152.3 us, p99.9 538.1 us, space amp 1.08, write amp 4.07
+== round 3 b min ops 1000000 load 3.30 3.09 1.80
+[lsm b] run: 1.0s, 989754 ops/s, p50 1.7 us, p99 156.4 us, p99.9 587.8 us, space amp 1.08, write amp 4.08
+== round 3 c rr ops 1000000 load 3.07 3.05 1.81
+[lsm c] run: 0.8s, 1244039 ops/s, p50 2.6 us, p99 84.4 us, p99.9 584.2 us, space amp 1.03, write amp 4.50
+== round 3 c min ops 1000000 load 3.10 3.06 1.83
+[lsm c] run: 0.8s, 1282903 ops/s, p50 2.4 us, p99 68.7 us, p99.9 598.0 us, space amp 1.03, write amp 4.23
+== round 3 d rr ops 1000000 load 3.67 3.19 1.90
+[lsm d] run: 0.8s, 1190591 ops/s, p50 1.1 us, p99 135.9 us, p99.9 478.0 us, space amp 1.03, write amp 4.14
+== round 3 d min ops 1000000 load 3.69 3.23 1.93
+[lsm d] run: 0.8s, 1275369 ops/s, p50 1.1 us, p99 126.9 us, p99.9 465.7 us, space amp 1.03, write amp 4.08
+== round 3 e rr ops 1000000 load 3.61 3.23 1.96
+[lsm e] run: 9.7s, 102978 ops/s, p50 39.5 us, p99 495.6 us, p99.9 847.9 us, space amp 1.03, write amp 4.14
+== round 3 e min ops 1000000 load 3.96 3.35 2.04
+[lsm e] run: 10.0s, 99665 ops/s, p50 41.3 us, p99 505.9 us, p99.9 871.9 us, space amp 1.03, write amp 4.08
+== round 3 f rr ops 1000000 load 4.21 3.44 2.10
+[lsm f] run: 3.3s, 303707 ops/s, p50 8.8 us, p99 138.6 us, p99.9 846.3 us, space amp 1.58, write amp 3.32
+== round 3 f min ops 1000000 load 3.67 3.39 2.12
+[lsm f] run: 3.2s, 312858 ops/s, p50 8.5 us, p99 135.4 us, p99.9 842.8 us, space amp 1.58, write amp 3.28
+== round 4 a min ops 1000000 load 3.69 3.41 2.15
+[lsm a] run: 3.1s, 327281 ops/s, p50 9.9 us, p99 108.8 us, p99.9 707.1 us, space amp 1.57, write amp 3.28
+== round 4 a rr ops 1000000 load 3.58 3.40 2.18
+[lsm a] run: 3.2s, 313196 ops/s, p50 9.7 us, p99 113.8 us, p99.9 683.5 us, space amp 1.58, write amp 3.32
+== round 4 b min ops 1000000 load 3.22 3.33 2.19
+[lsm b] run: 0.9s, 1095780 ops/s, p50 1.4 us, p99 142.3 us, p99.9 520.7 us, space amp 1.08, write amp 4.08
+== round 4 b rr ops 1000000 load 3.51 3.39 2.23
+[lsm b] run: 0.9s, 1123183 ops/s, p50 1.4 us, p99 143.0 us, p99.9 503.6 us, space amp 1.08, write amp 4.14
+== round 4 c min ops 1000000 load 3.30 3.36 2.24
+[lsm c] run: 0.8s, 1321105 ops/s, p50 2.4 us, p99 80.0 us, p99.9 568.3 us, space amp 1.03, write amp 4.22
+== round 4 c rr ops 1000000 load 3.67 3.43 2.29
+[lsm c] run: 0.8s, 1230220 ops/s, p50 2.5 us, p99 82.2 us, p99.9 615.4 us, space amp 1.03, write amp 4.22
+== round 4 d min ops 1000000 load 3.36 3.38 2.29
+[lsm d] run: 0.8s, 1261323 ops/s, p50 1.1 us, p99 127.7 us, p99.9 456.4 us, space amp 1.03, write amp 4.08
+== round 4 d rr ops 1000000 load 3.27 3.36 2.30
+[lsm d] run: 0.9s, 1140510 ops/s, p50 1.2 us, p99 141.2 us, p99.9 514.8 us, space amp 1.03, write amp 4.14
+== round 4 e min ops 1000000 load 3.48 3.41 2.33
+[lsm e] run: 11.5s, 86759 ops/s, p50 50.4 us, p99 548.4 us, p99.9 927.7 us, space amp 1.03, write amp 3.89
+== round 4 e rr ops 1000000 load 4.12 3.55 2.41
+[lsm e] run: 9.5s, 105184 ops/s, p50 39.6 us, p99 477.4 us, p99.9 811.0 us, space amp 1.03, write amp 4.14
+== round 4 f min ops 1000000 load 4.44 3.66 2.47
+[lsm f] run: 3.2s, 313500 ops/s, p50 8.7 us, p99 132.6 us, p99.9 836.1 us, space amp 1.28, write amp 3.47
+== round 4 f rr ops 1000000 load 4.06 3.64 2.50
+[lsm f] run: 3.1s, 326780 ops/s, p50 8.3 us, p99 127.0 us, p99.9 784.9 us, space amp 1.58, write amp 3.32
+== round 5 a rr ops 1000000 load 3.34 3.50 2.49
+[lsm a] run: 3.0s, 329976 ops/s, p50 9.3 us, p99 102.3 us, p99.9 785.9 us, space amp 1.59, write amp 3.32
+== round 5 a min ops 1000000 load 3.44 3.52 2.52
+[lsm a] run: 3.0s, 335373 ops/s, p50 9.9 us, p99 111.2 us, p99.9 731.6 us, space amp 1.58, write amp 3.33
+== round 5 b rr ops 1000000 load 3.47 3.52 2.54
+[lsm b] run: 0.9s, 1162396 ops/s, p50 1.3 us, p99 136.4 us, p99.9 487.7 us, space amp 1.08, write amp 4.14
+== round 5 b min ops 1000000 load 2.96 3.41 2.53
+[lsm b] run: 0.8s, 1189520 ops/s, p50 1.3 us, p99 133.0 us, p99.9 468.5 us, space amp 1.08, write amp 4.08
+== round 5 c rr ops 1000000 load 3.26 3.45 2.56
+[lsm c] run: 0.7s, 1392140 ops/s, p50 2.0 us, p99 51.1 us, p99.9 564.7 us, space amp 1.03, write amp 4.30
+== round 5 c min ops 1000000 load 2.97 3.38 2.55
+[lsm c] run: 0.8s, 1222860 ops/s, p50 2.5 us, p99 54.4 us, p99.9 679.9 us, space amp 1.03, write amp 4.10
+== round 5 d rr ops 1000000 load 2.96 3.36 2.55
+[lsm d] run: 0.8s, 1240567 ops/s, p50 1.0 us, p99 129.0 us, p99.9 447.5 us, space amp 1.03, write amp 4.14
+== round 5 d min ops 1000000 load 3.53 3.47 2.60
+[lsm d] run: 0.8s, 1238571 ops/s, p50 1.1 us, p99 130.6 us, p99.9 455.9 us, space amp 1.03, write amp 4.08
+== round 5 e rr ops 1000000 load 3.40 3.45 2.61
+[lsm e] run: 9.5s, 105118 ops/s, p50 38.9 us, p99 482.8 us, p99.9 831.5 us, space amp 1.03, write amp 4.14
+== round 5 e min ops 1000000 load 3.96 3.56 2.67
+[lsm e] run: 9.6s, 104234 ops/s, p50 39.9 us, p99 482.6 us, p99.9 822.3 us, space amp 1.03, write amp 4.07
+== round 5 f rr ops 1000000 load 4.44 3.69 2.74
+[lsm f] run: 3.2s, 316023 ops/s, p50 8.7 us, p99 136.2 us, p99.9 852.5 us, space amp 1.59, write amp 3.32
+== round 5 f min ops 1000000 load 3.90 3.64 2.74
+[lsm f] run: 3.1s, 318345 ops/s, p50 7.6 us, p99 127.6 us, p99.9 801.3 us, space amp 1.22, write amp 3.46
+== round 6 a min ops 1000000 load 3.78 3.63 2.76
+[lsm a] run: 2.9s, 344715 ops/s, p50 8.8 us, p99 97.1 us, p99.9 678.9 us, space amp 1.58, write amp 3.27
+== round 6 a rr ops 1000000 load 3.57 3.60 2.78
+[lsm a] run: 2.9s, 342670 ops/s, p50 8.5 us, p99 97.1 us, p99.9 646.7 us, space amp 1.58, write amp 3.32
+== round 6 b min ops 1000000 load 3.20 3.52 2.77
+[lsm b] run: 1.0s, 1043305 ops/s, p50 1.3 us, p99 154.9 us, p99.9 663.0 us, space amp 1.08, write amp 4.02
+== round 6 b rr ops 1000000 load 3.29 3.53 2.79
+[lsm b] run: 0.8s, 1285550 ops/s, p50 1.1 us, p99 121.9 us, p99.9 451.3 us, space amp 1.08, write amp 4.07
+== round 6 c min ops 1000000 load 2.97 3.45 2.77
+[lsm c] run: 0.7s, 1444789 ops/s, p50 1.9 us, p99 52.4 us, p99.9 545.3 us, space amp 1.03, write amp 4.23
+== round 6 c rr ops 1000000 load 3.17 3.47 2.79
+[lsm c] run: 0.7s, 1349495 ops/s, p50 2.3 us, p99 69.8 us, p99.9 556.0 us, space amp 1.03, write amp 4.30
+== round 6 d min ops 1000000 load 3.06 3.43 2.79
+[lsm d] run: 0.8s, 1177987 ops/s, p50 1.1 us, p99 135.3 us, p99.9 501.0 us, space amp 1.03, write amp 4.08
+== round 6 d rr ops 1000000 load 2.95 3.39 2.79
+[lsm d] run: 0.8s, 1253946 ops/s, p50 1.0 us, p99 126.8 us, p99.9 450.8 us, space amp 1.03, write amp 4.34
+== round 6 e min ops 1000000 load 3.12 3.41 2.81
+[lsm e] run: 9.0s, 110631 ops/s, p50 36.1 us, p99 474.4 us, p99.9 814.1 us, space amp 1.03, write amp 4.08
+== round 6 e rr ops 1000000 load 3.46 3.47 2.84
+[lsm e] run: 9.1s, 109991 ops/s, p50 36.3 us, p99 472.8 us, p99.9 807.4 us, space amp 1.03, write amp 4.21
+== round 6 f min ops 1000000 load 3.76 3.52 2.87
+[lsm f] run: 3.3s, 307532 ops/s, p50 8.4 us, p99 130.8 us, p99.9 832.0 us, space amp 1.58, write amp 3.28
+== round 6 f rr ops 1000000 load 3.35 3.44 2.87
+[lsm f] run: 3.3s, 299161 ops/s, p50 8.4 us, p99 136.1 us, p99.9 875.0 us, space amp 1.24, write amp 3.53
+== pass 10M
+== round 1 a rr ops 10000000 load 3.13 3.39 2.86
+[lsm a] run: 35.3s, 283152 ops/s, p50 8.5 us, p99 117.4 us, p99.9 925.2 us, space amp 1.62, write amp 2.78
+== round 1 a min ops 10000000 load 4.35 3.62 2.97
+[lsm a] run: 36.5s, 274285 ops/s, p50 9.1 us, p99 123.1 us, p99.9 939.5 us, space amp 1.73, write amp 2.77
+== round 1 f rr ops 10000000 load 4.28 3.72 3.04
+[lsm f] run: 35.8s, 279244 ops/s, p50 7.6 us, p99 139.4 us, p99.9 976.4 us, space amp 1.66, write amp 2.80
+== round 1 f min ops 10000000 load 5.60 4.13 3.21
+[lsm f] run: 35.6s, 280842 ops/s, p50 7.8 us, p99 143.9 us, p99.9 965.6 us, space amp 1.78, write amp 2.77
+== round 2 a min ops 10000000 load 5.38 4.27 3.31
+[lsm a] run: 34.9s, 286218 ops/s, p50 8.9 us, p99 125.8 us, p99.9 983.6 us, space amp 1.77, write amp 2.73
+== round 2 a rr ops 10000000 load 5.14 4.37 3.40
+[lsm a] run: 36.6s, 273145 ops/s, p50 9.5 us, p99 124.5 us, p99.9 965.1 us, space amp 1.67, write amp 2.79
+== round 2 f min ops 10000000 load 4.06 4.21 3.40
+[lsm f] run: 38.3s, 260774 ops/s, p50 8.4 us, p99 159.5 us, p99.9 1001.5 us, space amp 1.69, write amp 2.79
+== round 2 f rr ops 10000000 load 4.80 4.43 3.52
+[lsm f] run: 38.4s, 260537 ops/s, p50 8.5 us, p99 159.1 us, p99.9 997.4 us, space amp 1.99, write amp 2.76
+== round 3 a rr ops 10000000 load 5.36 4.65 3.65
+[lsm a] run: 36.2s, 275927 ops/s, p50 9.6 us, p99 124.4 us, p99.9 955.9 us, space amp 1.98, write amp 2.75
+== round 3 a min ops 10000000 load 5.69 4.81 3.76
+[lsm a] run: 34.8s, 286952 ops/s, p50 8.5 us, p99 118.0 us, p99.9 874.5 us, space amp 1.78, write amp 2.73
+== round 3 f rr ops 10000000 load 5.11 4.80 3.81
+[lsm f] run: 36.0s, 277443 ops/s, p50 8.0 us, p99 147.2 us, p99.9 987.1 us, space amp 1.85, write amp 2.75
+== round 3 f min ops 10000000 load 5.09 4.82 3.87
+[lsm f] run: 37.4s, 267122 ops/s, p50 8.2 us, p99 154.2 us, p99.9 1002.0 us, space amp 1.58, write amp 2.82
+== round 4 a min ops 10000000 load 6.03 5.08 4.01
+[lsm a] run: 36.5s, 273707 ops/s, p50 9.6 us, p99 125.5 us, p99.9 998.9 us, space amp 1.80, write amp 2.76
+== round 4 a rr ops 10000000 load 5.36 5.04 4.06
+[lsm a] run: 36.8s, 271908 ops/s, p50 10.0 us, p99 128.6 us, p99.9 982.0 us, space amp 1.97, write amp 2.75
+== round 4 f min ops 10000000 load 5.47 5.09 4.13
+[lsm f] run: 38.2s, 261739 ops/s, p50 8.6 us, p99 161.0 us, p99.9 996.4 us, space amp 1.50, write amp 2.81
+== round 4 f rr ops 10000000 load 5.37 5.04 4.16
+[lsm f] run: 39.1s, 255582 ops/s, p50 9.2 us, p99 172.4 us, p99.9 1027.1 us, space amp 1.81, write amp 2.82
+== rows
+    16 out/pick-10m.jsonl
+    72 out/pick-1m.jsonl
+    88 total
+== raw 1m
+(72 rows: see pick-1m.jsonl)
+== raw 10m
+(16 rows: see pick-10m.jsonl)
+--- rc=0 seconds=2422

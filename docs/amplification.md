@@ -325,3 +325,30 @@ Limits: one runner, 5 runs per configuration. A settle compacts until
 nothing is left to pick, more than a store under load would have done by
 then, so settled and end-of-run figures bound the comparison from two
 sides. The 10,000,000-operation figures above had 6 to 38 MB outside the tree in every run, so no large compaction output was on disk outside the tree when they were read.
+
+## Round-robin or min-overlap as the default (Dec 10)
+
+Run 48582879810 (`results/compaction/2026-12-10-pick-ab/`, prediction and
+decision rule committed before it), on an AMD EPYC 9V45 runner: 1
+compaction thread, round-robin against min-overlap picking, A to F at
+1,000,000 operations with a settle after each run (6 rounds) and A and F at
+10,000,000 operations (4 rounds), the order alternating by round and every
+ratio reported for both orders.
+
+- After the settle at 1M operations, min-overlap's write amplification is
+  0.83x round-robin's on A and F (3.76 against 4.53) and 0.98x to 1.00x on
+  B to E; space amplification is 1.00x on B to E and 1.06x to 1.07x on A
+  and F.
+- That difference is the settle's: at the end of the run phase the two are
+  within 2% (3.49 to 3.51 against 3.53), and round-robin's settle then
+  compacts 0.64 to 0.99 of the client's bytes against min-overlap's 0.28 to
+  0.45.
+- At 10M operations, read at the end of the run, the two write the same
+  (0.988x to 1.005x by order). On this runner compaction was behind the
+  client there (339 to 473 write stalls a run for both).
+- Throughput and read p99 are within 10% on every workload in both orders.
+
+By the decision rule the default stays round-robin: the 10M pass shows no
+write saving. A 10M pass with a settle, or one on a runner where
+compaction keeps up, could still separate the two.
+

@@ -1,0 +1,289 @@
+{
+ "run": 48582879810,
+ "run_created": "2026-12-10T15:38:30Z",
+ "prediction_pushed": "2026-12-10T15:38:19Z",
+ "commit": "63948c434c1d978625cd763cfb4f35d6a23b7940",
+ "cpu": "AMD EPYC 9V45 96-Core Processor",
+ "ncpu": 4,
+ "ratios": "min-overlap median over round-robin median, by the rounds where each ran first and all rounds",
+ "pass_1M": {
+  "a": {
+   "write_settled": {
+    "rr_first": 0.8299,
+    "min_first": 0.8372,
+    "all": 0.8335
+   },
+   "write_end": {
+    "rr_first": 0.9953,
+    "min_first": 0.9938,
+    "all": 0.9936
+   },
+   "space_settled": {
+    "rr_first": 1.07,
+    "min_first": 1.0628,
+    "all": 1.0697
+   },
+   "ops_per_sec": {
+    "rr_first": 0.98,
+    "min_first": 1.045,
+    "all": 1.0122
+   },
+   "read_p99_us": {
+    "rr_first": 1.0297,
+    "min_first": 0.9987,
+    "all": 1.014
+   }
+  },
+  "b": {
+   "write_settled": {
+    "rr_first": 1.0014,
+    "min_first": 0.9833,
+    "all": 0.9923
+   },
+   "write_end": {
+    "rr_first": 1.0013,
+    "min_first": 0.9833,
+    "all": 0.9923
+   },
+   "space_settled": {
+    "rr_first": 1.0,
+    "min_first": 1.0,
+    "all": 1.0
+   },
+   "ops_per_sec": {
+    "rr_first": 1.0607,
+    "min_first": 0.948,
+    "all": 0.9896
+   },
+   "read_p99_us": {
+    "rr_first": 0.9607,
+    "min_first": 0.9263,
+    "all": 0.9433
+   }
+  },
+  "c": {
+   "write_settled": {
+    "rr_first": 0.9845,
+    "min_first": 0.9829,
+    "all": 0.9837
+   },
+   "write_end": {
+    "rr_first": 0.9845,
+    "min_first": 0.9829,
+    "all": 0.9837
+   },
+   "space_settled": {
+    "rr_first": 1.0,
+    "min_first": 1.0,
+    "all": 1.0
+   },
+   "ops_per_sec": {
+    "rr_first": 0.9806,
+    "min_first": 1.0506,
+    "all": 1.0052
+   },
+   "read_p99_us": {
+    "rr_first": 1.0249,
+    "min_first": 1.0128,
+    "all": 0.9372
+   }
+  },
+  "d": {
+   "write_settled": {
+    "rr_first": 0.985,
+    "min_first": 0.9849,
+    "all": 0.9849
+   },
+   "write_end": {
+    "rr_first": 0.9848,
+    "min_first": 0.9847,
+    "all": 0.9847
+   },
+   "space_settled": {
+    "rr_first": 1.0,
+    "min_first": 1.0,
+    "all": 1.0
+   },
+   "ops_per_sec": {
+    "rr_first": 1.0403,
+    "min_first": 0.9918,
+    "all": 1.016
+   },
+   "read_p99_us": {
+    "rr_first": 0.9584,
+    "min_first": 1.0128,
+    "all": 0.9857
+   }
+  },
+  "e": {
+   "write_settled": {
+    "rr_first": 0.9833,
+    "min_first": 0.9834,
+    "all": 0.9834
+   },
+   "write_end": {
+    "rr_first": 0.9831,
+    "min_first": 0.9833,
+    "all": 0.9832
+   },
+   "space_settled": {
+    "rr_first": 1.0,
+    "min_first": 1.0,
+    "all": 1.0
+   },
+   "ops_per_sec": {
+    "rr_first": 0.9978,
+    "min_first": 0.9654,
+    "all": 0.9817
+   }
+  },
+  "f": {
+   "write_settled": {
+    "rr_first": 0.8299,
+    "min_first": 0.83,
+    "all": 0.8299
+   },
+   "write_end": {
+    "rr_first": 0.9841,
+    "min_first": 0.9938,
+    "all": 0.989
+   },
+   "space_settled": {
+    "rr_first": 1.0701,
+    "min_first": 1.0699,
+    "all": 1.07
+   },
+   "ops_per_sec": {
+    "rr_first": 1.0301,
+    "min_first": 1.028,
+    "all": 1.0291
+   },
+   "read_p99_us": {
+    "rr_first": 0.9709,
+    "min_first": 1.014,
+    "all": 0.992
+   }
+  }
+ },
+ "pass_10M": {
+  "a": {
+   "write_end": {
+    "rr_first": 0.9949,
+    "min_first": 0.9882,
+    "all": 0.9926
+   },
+   "space_end": {
+    "rr_first": 0.977,
+    "min_first": 0.9808,
+    "all": 0.9769
+   },
+   "ops_per_sec": {
+    "rr_first": 1.0039,
+    "min_first": 1.0273,
+    "all": 1.0208
+   },
+   "read_p99_us": {
+    "rr_first": 0.9694,
+    "min_first": 0.9564,
+    "all": 0.9616
+   }
+  },
+  "f": {
+   "write_end": {
+    "rr_first": 1.0053,
+    "min_first": 0.9955,
+    "all": 1.005
+   },
+   "space_end": {
+    "rr_first": 0.9579,
+    "min_first": 0.8392,
+    "all": 0.8925
+   },
+   "ops_per_sec": {
+    "rr_first": 0.9843,
+    "min_first": 1.0124,
+    "all": 0.9831
+   },
+   "read_p99_us": {
+    "rr_first": 1.0496,
+    "min_first": 0.9354,
+    "all": 1.016
+   }
+  }
+ },
+ "verdicts": {
+  "write_settled_1M_A_F": {
+   "predicted": [
+    0.84,
+    0.92
+   ],
+   "measured": [
+    0.8299,
+    0.8372
+   ],
+   "held": false,
+   "note": "below the range: min-overlap wrote less than predicted"
+  },
+  "write_settled_1M_B_to_E": {
+   "predicted": [
+    0.9,
+    1.02
+   ],
+   "measured": [
+    0.9829,
+    1.0014
+   ],
+   "held": true
+  },
+  "write_end_10M_A_F": {
+   "predicted": [
+    0.88,
+    0.97
+   ],
+   "measured": [
+    0.9882,
+    1.0053
+   ],
+   "held": false
+  },
+  "space_settled_1M": {
+   "predicted": [
+    0.95,
+    1.1
+   ],
+   "measured": [
+    1.0,
+    1.0701
+   ],
+   "held": true
+  },
+  "ops_per_sec_both_passes": {
+   "predicted": [
+    0.9,
+    1.1
+   ],
+   "measured": [
+    0.948,
+    1.0607
+   ],
+   "held": true
+  },
+  "read_p99_1M": {
+   "predicted": [
+    0.8,
+    1.25
+   ],
+   "measured": [
+    0.9263,
+    1.0297
+   ],
+   "held": true
+  }
+ },
+ "decision": {
+  "rule": "min-overlap becomes the default if write amp is below 0.95x on A and F in both passes and both orders, and no workload's ops/s or read p99 is worse by more than 10% in both orders",
+  "write_below_0.95_everywhere": false,
+  "why": "10M operations, A and F: 0.988x to 1.005x by order",
+  "default": "stays round-robin"
+ }
+}
