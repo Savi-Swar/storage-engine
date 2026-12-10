@@ -321,3 +321,27 @@ firing is counted only once its batch is written. So those runs' fired
 counts (8, 20, 3, 6 and 6) are upper bounds on firings under the current
 definition. Their verdicts are unchanged: a violation there needed at
 least one real firing.
+
+## The campaigns, scored against the predictions (Dec 9 to 10)
+
+All three ran on GitHub's runners at `bddd6ef`, 10 h of load each in 60
+chunks of 600 s:
+
+- linear-skew: run 48375940538, in `linear-skew-10h/`;
+- txn-skew: run 48428114133, in `txn-skew-10h/`;
+- txn without skew, the comparison: run 48428118208, in `txn-10h/`.
+
+| Prediction | Result |
+|---|---|
+| 5: linear-skew gives 0 anomalous, failed or undecided chunks and 0 dead jobs | **Held.** |
+| 10: 0 SI violations and 0 wrong totals in txn-skew | **Held.** The comparison was clean too. |
+| 13: `tso-trusts-clock` is caught with skew in the mix | **Held.** It fired at least 16 times in the negative-control chunk, which was caught: a transaction committed below its own start, and audits saw wrong totals. |
+| 11 and 18: `local-reads` is caught with pinned readers | **Held.** It fired at least 2,097,152 times on followers, and the chunk was not linearizable. |
+| 6: skew raises the abort or lock-resolution count above the unskewed run's | **Not supported.** The median over chunks of conflicts per committed transaction was 0.481 with skew and 0.485 without. The harness does not count lock resolutions, so that half is unmeasured. |
+| 9: a forward jump costs liveness, with more aborts, fewer operations, or a chunk under `--min-ops` | **Not seen.** No chunk failed. The skewed run committed more transactions (6,344,104 against 5,386,893), but its fault mix differs: 2,163 of its 10,950 faults are clock steps, which interrupt nothing. Every one of the comparison's 11,345 faults (a kill, pause, partition or disk stall) interrupts some node's work. So the difference is not an effect of skew. |
+
+Prediction 6 was wrong, or at least not shown, and it stays here as made.
+A fair test of it needs the same number of disruptive faults in both runs,
+for example the skew steps added on top of the plain mix rather than
+taking a share of it. It also needs the client to count the locks it
+rolls back.

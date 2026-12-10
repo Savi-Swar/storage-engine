@@ -92,6 +92,10 @@ jobs:
         run: |
           cargo build --release --features negative-controls --bin sim --target-dir target/nc
           scripts/sim-negative-control.sh target/nc/release/sim 1..201 4
+      # A planted bug's firing count reaches the counter jepsen reads
+      # (src/replicated/txn.rs, ignored without RKV_BREAK).
+      - if: matrix.os == 'ubuntu-latest'
+        run: RKV_BREAK=commit-ignores-rollback cargo test --release --features negative-controls --target-dir target/nc --lib -- --ignored negative_controls::
       # Tick ingest smoke on the built-in generator (no LOBSTER data here).
       - run: target/release/tickload --rows 200000 --symbols 4 --compression lz4 --out ${{ runner.temp }}/evidence/tickload
       # Real-process admin CLI: join, rebalance, membership agreement, merge.

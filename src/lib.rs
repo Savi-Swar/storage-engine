@@ -57,10 +57,11 @@ pub(crate) fn broken(_: &str) -> bool {
 /// `RKV_BREAK <what> fired <n> times`; `jepsen` adds the counts up, so a
 /// control that was not caught shows whether its bug ever fired.
 #[cfg(feature = "negative-controls")]
+static FIRED: std::sync::Mutex<std::collections::BTreeMap<&'static str, u64>> =
+    std::sync::Mutex::new(std::collections::BTreeMap::new());
+
+#[cfg(feature = "negative-controls")]
 pub(crate) fn broken_fired(what: &'static str) {
-    use std::collections::BTreeMap;
-    use std::sync::Mutex;
-    static FIRED: Mutex<BTreeMap<&'static str, u64>> = Mutex::new(BTreeMap::new());
     let n = {
         let mut m = FIRED.lock().unwrap_or_else(|e| e.into_inner());
         let n = m.entry(what).or_insert(0);
@@ -70,6 +71,13 @@ pub(crate) fn broken_fired(what: &'static str) {
     if n.is_power_of_two() {
         eprintln!("RKV_BREAK {what} fired {n} times");
     }
+}
+
+/// How many times [`broken_fired`] counted `what` in this process.
+#[cfg(all(test, feature = "negative-controls"))]
+pub(crate) fn fired_count(what: &str) -> u64 {
+    let m = FIRED.lock().unwrap_or_else(|e| e.into_inner());
+    m.get(what).copied().unwrap_or(0)
 }
 
 #[cfg(not(feature = "negative-controls"))]

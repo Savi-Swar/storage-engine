@@ -1039,6 +1039,41 @@ mod tests {
         );
     }
 
+    /// `commit` passes on `commit_with`'s firings to the counter `jepsen`
+    /// reads. Needs `RKV_BREAK=commit-ignores-rollback` set for the whole
+    /// process, so it is ignored by default; CI runs it alone, with
+    /// `--features negative-controls -- --ignored negative_controls::`.
+    #[cfg(feature = "negative-controls")]
+    mod negative_controls {
+        use super::*;
+
+        #[test]
+        #[ignore = "needs RKV_BREAK=commit-ignores-rollback"]
+        fn a_planted_commit_counts_its_firing_through_commit() {
+            assert_eq!(
+                std::env::var("RKV_BREAK").as_deref(),
+                Ok("commit-ignores-rollback")
+            );
+            let what = "commit-ignores-rollback";
+            let (_d, db) = db();
+            let a = b"a".to_vec();
+            assert_eq!(
+                prewrite(&db, 10, b"a", 100, &[m("a", Some("1"))]).unwrap(),
+                Outcome::Ok
+            );
+            assert_eq!(
+                rollback(&db, std::slice::from_ref(&a), 10).unwrap(),
+                Outcome::Ok
+            );
+            let before = crate::fired_count(what);
+            let both = [a.clone(), b"zz".to_vec()];
+            assert_eq!(commit(&db, &both, 10, 12).unwrap(), Outcome::Aborted);
+            assert_eq!(crate::fired_count(what), before, "an abort fired nothing");
+            assert_eq!(commit(&db, &[a], 10, 12).unwrap(), Outcome::Ok);
+            assert_eq!(crate::fired_count(what), before + 1);
+        }
+    }
+
     #[test]
     fn rollback_wins_over_a_late_commit_and_loses_to_an_earlier_one() {
         let (_d, db) = db();

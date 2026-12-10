@@ -1051,6 +1051,8 @@ def section_correctness() -> str:
         ("linear-skew-10h", "10 h linearizability campaign with clock skew, a reader pinned to every node"),
         ("learner-10h", "10 h learner campaign (a leader isolated together with a learner)"),
         ("txn-50h", "50 h transactional campaign"),
+        ("txn-skew-10h", "10 h transactional campaign with clock skew"),
+        ("txn-10h", "10 h transactional campaign without skew, the comparison at the same commit"),
         ("txn", "First transactional campaign, stopped at its anomaly"),
     ):
         c = campaign(mode)

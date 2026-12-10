@@ -2858,7 +2858,7 @@
    ]
   },
   {
-   "text": "**A 10-hour campaign under clock skew** (run 48375940538, on main at `bddd6ef`) ran 60 chunks with readers pinned to every node and `--nemesis kill,pause,partition,stall,skew`. It injected 10,978 faults (19,733 nemesis events): 2,249 kills, 2,140 pauses, 2,196 partitions, 2,170 disk stalls and 2,223 wall-clock steps. Each step set one node's clock to a new offset from -600 to +600 s, inside the process, with no drift. Every chunk was linearizable, none failed or was undecided, and no job died. Its negative-control chunk ran the same flags on the `RKV_BREAK=local-reads` build, whose nodes serve reads with no ReadIndex round. That bug fired at least 2,097,152 times on followers, and the chunk came out not linearizable, as the campaign requires (`results/evidence/campaigns/linear-skew-10h/`). The skew touches only the wall clock: request ids, the timestamp oracle and lock expiry read it, while Raft's timers use the monotonic clock. So in linear mode, this campaign tests that reads stay linearizable while the wall clocks disagree. It makes no claim about the replica incarnation, which also reads the wall clock: no chunk re-created a replica (`results/evidence/campaigns/skew/prediction-addendum.md`).",
+   "text": "**A 10-hour campaign under clock skew** (run 48375940538, on main at `bddd6ef`) ran 60 chunks with readers pinned to every node and `--nemesis kill,pause,partition,stall,skew`. It injected 10,978 faults (19,733 nemesis events): 2,249 kills, 2,140 pauses, 2,196 partitions, 2,170 disk stalls and 2,223 wall-clock steps. Each step set one node's clock to a new offset from -600 to +600 s (530 of them back to 0, true time), inside the process, with no drift. Every chunk was linearizable, none failed or was undecided, and no job died. Its negative-control chunk ran the same flags on the `RKV_BREAK=local-reads` build, whose nodes serve reads with no ReadIndex round. That bug fired at least 2,097,152 times on followers, and the chunk came out not linearizable, as the campaign requires (`results/evidence/campaigns/linear-skew-10h/`). The skew touches only the wall clock: request ids, the timestamp oracle and lock expiry read it, among others (the addendum lists every reader, the Raft election seed's jitter included), while Raft's timers use the monotonic clock. So in linear mode, this campaign tests that reads stay linearizable while the wall clocks disagree. It makes no claim about the replica incarnation, which also reads the wall clock: no chunk re-created a replica (`results/evidence/campaigns/skew/prediction-addendum.md`).",
    "checks": [
     {
      "value": "10",
@@ -2907,6 +2907,14 @@
     {
      "value": "600",
      "why": "the skew nemesis's offset range in seconds, a parameter of src/bin/jepsen.rs, not a measurement"
+    },
+    {
+     "value": "530",
+     "expr": "f(sum(n for a, n in load('results/evidence/campaigns/linear-skew-10h/nemesis.json')['by_action'].items() if a.startswith('clock of node') and a.endswith(' at +0.000 s')), ',')"
+    },
+    {
+     "value": "0",
+     "why": "an offset of zero, true time: not a measurement"
     }
    ]
   },
@@ -2916,6 +2924,112 @@
     {
      "value": "600",
      "why": "the skew nemesis's offset range in seconds, a parameter of src/bin/jepsen.rs, not a measurement"
+    }
+   ]
+  },
+  {
+   "text": "0 SI violations in 10 h of load over 60 chunks (run 48428114133, commit `bddd6ef`), with 2,163 clock steps among 10,950 faults; a 10 h run without skew at the same commit, its comparison, was clean too; its negative-control chunk, a timestamp oracle that trusts the leader's clock, was caught",
+   "checks": [
+    {
+     "value": "10",
+     "expr": "f(load('results/evidence/campaigns/txn-skew-10h/summary.json')['load_hours'], '.0f') if load('results/evidence/campaigns/txn-skew-10h/summary.json')['mode'] == 'txn-skew' and not load('results/evidence/campaigns/txn-skew-10h/summary.json')['anomalous_chunks'] and not load('results/evidence/campaigns/txn-skew-10h/summary.json')['failed_chunks'] and not load('results/evidence/campaigns/txn-skew-10h/summary.json')['unknown_chunks'] and not load('results/evidence/campaigns/txn-skew-10h/summary.json')['invalid_chunks'] and not load('results/evidence/campaigns/txn-skew-10h/summary.json')['killed_jobs'] and load('results/evidence/campaigns/txn-skew-10h/summary.json')['unrun_seconds'] == 0 and load('results/evidence/campaigns/txn-skew-10h/summary.json')['negative_control']['caught'] else 'not clean' if load('results/evidence/campaigns/txn-10h/summary.json')['load_hours'] == 10 and load('results/evidence/campaigns/txn-skew-10h/summary.json')['commit'] == load('results/evidence/campaigns/txn-10h/summary.json')['commit'] and not load('results/evidence/campaigns/txn-10h/summary.json')['anomalous_chunks'] and not load('results/evidence/campaigns/txn-10h/summary.json')['failed_chunks'] else 'comparison not clean'"
+    },
+    {
+     "value": "60",
+     "expr": "str(load('results/evidence/campaigns/txn-skew-10h/summary.json')['chunks'])"
+    },
+    {
+     "value": "48428114133",
+     "expr": "load('results/evidence/campaigns/txn-skew-10h/summary.json')['run_id']"
+    },
+    {
+     "value": "2,163",
+     "expr": "f(load('results/evidence/campaigns/txn-skew-10h/summary.json')['faults_by_type']['skew'], ',')"
+    },
+    {
+     "value": "10,950",
+     "expr": "f(load('results/evidence/campaigns/txn-skew-10h/nemesis.json')['faults'], ',') if load('results/evidence/campaigns/txn-skew-10h/nemesis.json')['faults'] == sum(load('results/evidence/campaigns/txn-skew-10h/summary.json')['faults_by_type'].values()) and load('results/evidence/campaigns/txn-skew-10h/nemesis.json')['run_id'] == load('results/evidence/campaigns/txn-skew-10h/summary.json')['run_id'] and load('results/evidence/campaigns/txn-skew-10h/nemesis.json')['events'] == load('results/evidence/campaigns/txn-skew-10h/summary.json')['nemesis_events'] else 'counts disagree'"
+    },
+    {
+     "value": "0",
+     "expr": "str(sum(1 for r in [load('results/evidence/campaigns/txn-skew-10h/summary.json'), load('results/evidence/campaigns/txn-10h/summary.json')] if r['anomalous_chunks']))"
+    }
+   ]
+  },
+  {
+   "text": "Under clock skew, two 10-hour campaigns ran at one commit (`bddd6ef`): one with the skew nemesis, and one without it as the comparison. The skewed campaign (run 48428114133) injected 10,950 faults: 2,192 kills, 2,194 pauses, 2,221 partitions, 2,180 disk stalls and 2,163 wall-clock steps of up to 600 s either way. The plain one (run 48428118208) injected 11,345. Each ran 60 chunks, with 0 SI violations and no anomalous, failed or undecided chunk. The skewed campaign's negative-control chunk ran a timestamp oracle that takes the leader's clock even when it is behind the last timestamp (`RKV_BREAK=tso-trusts-clock`). That bug fired at least 16 times, and the chunk was caught: a transaction committed at a timestamp below its own start. The prediction was that skew would cost aborts, because a forward step makes live locks look expired and readers roll them back. That did not show. The median over chunks of conflicts per committed transaction was 0.481 with skew and 0.485 without. The harness does not count lock resolutions, so that part of the prediction is unmeasured. The two fault mixes differ: about a fifth of the skewed campaign's faults are clock steps, which stop nothing. So its higher commit count (6,344,104 against 5,386,893) is not an effect of skew (`results/evidence/campaigns/txn-skew-10h/`, `txn-10h/`).",
+   "checks": [
+    {
+     "value": "10",
+     "expr": "f(load('results/evidence/campaigns/txn-skew-10h/summary.json')['load_hours'], '.0f') if load('results/evidence/campaigns/txn-skew-10h/summary.json')['mode'] == 'txn-skew' and not load('results/evidence/campaigns/txn-skew-10h/summary.json')['anomalous_chunks'] and not load('results/evidence/campaigns/txn-skew-10h/summary.json')['failed_chunks'] and not load('results/evidence/campaigns/txn-skew-10h/summary.json')['unknown_chunks'] and not load('results/evidence/campaigns/txn-skew-10h/summary.json')['invalid_chunks'] and not load('results/evidence/campaigns/txn-skew-10h/summary.json')['killed_jobs'] and load('results/evidence/campaigns/txn-skew-10h/summary.json')['unrun_seconds'] == 0 and load('results/evidence/campaigns/txn-skew-10h/summary.json')['negative_control']['caught'] else 'not clean' if load('results/evidence/campaigns/txn-10h/summary.json')['load_hours'] == 10 and load('results/evidence/campaigns/txn-skew-10h/summary.json')['commit'] == load('results/evidence/campaigns/txn-10h/summary.json')['commit'] and load('results/evidence/campaigns/txn-10h/summary.json')['mode'] == 'txn' and not load('results/evidence/campaigns/txn-10h/summary.json')['anomalous_chunks'] and not load('results/evidence/campaigns/txn-10h/summary.json')['failed_chunks'] and not load('results/evidence/campaigns/txn-10h/summary.json')['unknown_chunks'] and not load('results/evidence/campaigns/txn-10h/summary.json')['invalid_chunks'] and not load('results/evidence/campaigns/txn-10h/summary.json')['killed_jobs'] else 'comparison not clean'"
+    },
+    {
+     "value": "48428114133",
+     "expr": "load('results/evidence/campaigns/txn-skew-10h/summary.json')['run_id']"
+    },
+    {
+     "value": "48428118208",
+     "expr": "load('results/evidence/campaigns/txn-10h/summary.json')['run_id']"
+    },
+    {
+     "value": "10,950",
+     "expr": "f(load('results/evidence/campaigns/txn-skew-10h/nemesis.json')['faults'], ',') if load('results/evidence/campaigns/txn-skew-10h/nemesis.json')['faults'] == sum(load('results/evidence/campaigns/txn-skew-10h/summary.json')['faults_by_type'].values()) and load('results/evidence/campaigns/txn-skew-10h/nemesis.json')['run_id'] == load('results/evidence/campaigns/txn-skew-10h/summary.json')['run_id'] and load('results/evidence/campaigns/txn-skew-10h/nemesis.json')['events'] == load('results/evidence/campaigns/txn-skew-10h/summary.json')['nemesis_events'] else 'counts disagree'"
+    },
+    {
+     "value": "2,192",
+     "expr": "f(load('results/evidence/campaigns/txn-skew-10h/summary.json')['faults_by_type']['kill'], ',')"
+    },
+    {
+     "value": "2,194",
+     "expr": "f(load('results/evidence/campaigns/txn-skew-10h/summary.json')['faults_by_type']['pause'], ',')"
+    },
+    {
+     "value": "2,221",
+     "expr": "f(load('results/evidence/campaigns/txn-skew-10h/summary.json')['faults_by_type']['partition'], ',')"
+    },
+    {
+     "value": "2,180",
+     "expr": "f(load('results/evidence/campaigns/txn-skew-10h/summary.json')['faults_by_type']['stall'], ',')"
+    },
+    {
+     "value": "2,163",
+     "expr": "f(load('results/evidence/campaigns/txn-skew-10h/summary.json')['faults_by_type']['skew'], ',')"
+    },
+    {
+     "value": "600",
+     "why": "the skew nemesis's offset range in seconds, a parameter of src/bin/jepsen.rs, not a measurement"
+    },
+    {
+     "value": "11,345",
+     "expr": "f(load('results/evidence/campaigns/txn-10h/nemesis.json')['faults'], ',') if load('results/evidence/campaigns/txn-10h/nemesis.json')['faults'] == sum(load('results/evidence/campaigns/txn-10h/summary.json')['faults_by_type'].values()) and load('results/evidence/campaigns/txn-10h/nemesis.json')['run_id'] == load('results/evidence/campaigns/txn-10h/summary.json')['run_id'] and load('results/evidence/campaigns/txn-10h/nemesis.json')['events'] == load('results/evidence/campaigns/txn-10h/summary.json')['nemesis_events'] else 'counts disagree'"
+    },
+    {
+     "value": "60",
+     "expr": "str(load('results/evidence/campaigns/txn-skew-10h/summary.json')['chunks']) if load('results/evidence/campaigns/txn-skew-10h/summary.json')['chunks'] == load('results/evidence/campaigns/txn-10h/summary.json')['chunks'] == load('results/evidence/campaigns/txn-skew-10h/txn-stats.json')['chunks'] == load('results/evidence/campaigns/txn-10h/txn-stats.json')['chunks'] else 'chunks differ'"
+    },
+    {
+     "value": "0",
+     "expr": "str(sum(1 for r in [load('results/evidence/campaigns/txn-skew-10h/summary.json'), load('results/evidence/campaigns/txn-10h/summary.json')] if r['anomalous_chunks']))"
+    },
+    {
+     "value": "16",
+     "expr": "str(load('results/evidence/campaigns/txn-skew-10h/summary.json')['negative_control']['fired']['tso-trusts-clock'])"
+    },
+    {
+     "value": "0.481",
+     "expr": "f(load('results/evidence/campaigns/txn-skew-10h/txn-stats.json')['conflicts_per_commit_median'], '.3f') if load('results/evidence/campaigns/txn-skew-10h/txn-stats.json')['run_id'] == load('results/evidence/campaigns/txn-skew-10h/summary.json')['run_id'] else 'wrong run'"
+    },
+    {
+     "value": "0.485",
+     "expr": "f(load('results/evidence/campaigns/txn-10h/txn-stats.json')['conflicts_per_commit_median'], '.3f') if load('results/evidence/campaigns/txn-10h/txn-stats.json')['run_id'] == load('results/evidence/campaigns/txn-10h/summary.json')['run_id'] else 'wrong run'"
+    },
+    {
+     "value": "6,344,104",
+     "expr": "f(load('results/evidence/campaigns/txn-skew-10h/txn-stats.json')['committed'], ',')"
+    },
+    {
+     "value": "5,386,893",
+     "expr": "f(load('results/evidence/campaigns/txn-10h/txn-stats.json')['committed'], ',')"
     }
    ]
   }
