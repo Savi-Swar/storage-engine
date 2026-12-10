@@ -3001,6 +3001,53 @@ mod session_tests {
         }
     }
 
+    /// A node-hosted replica (one with a shard root) takes its
+    /// incarnation through the shard's floor: the floor is left one above
+    /// it, and a replica re-created below a raised floor (as after its
+    /// node's clock stepped back) starts above it.
+    #[test]
+    fn a_node_hosted_replica_keeps_and_honours_its_incarnation_floor() {
+        let root = tempfile::tempdir().unwrap();
+        let dir = root.path().join("shard-0");
+        let floor = root.path().join("incarnation-floor-0");
+        let start = || {
+            std::fs::create_dir_all(&dir).unwrap();
+            let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+            let addr = l.local_addr().unwrap().to_string();
+            let mut cfg = ServerConfig::new(1, dir.clone(), l, [(1, addr)].into());
+            cfg.shard_root = Some(root.path().to_path_buf());
+            Server::start(cfg).unwrap().stop();
+            read_u64(&dir.join("incarnation")).unwrap().unwrap()
+        };
+        let first = start();
+        assert_eq!(read_u64(&floor).unwrap(), Some(first + 1));
+
+        // Retired, and the floor raised past anything the clock can read.
+        std::fs::remove_dir_all(&dir).unwrap();
+        let raised = first + 1_000_000_000_000_000;
+        write_u64(root.path(), "incarnation-floor-0", raised, false).unwrap();
+        let second = start();
+        assert_eq!(second, raised);
+        assert_eq!(read_u64(&floor).unwrap(), Some(raised + 1));
+    }
+
+    /// The floor is raised before the incarnation is written: when writing
+    /// the incarnation fails, the floor already stands above it.
+    #[test]
+    fn the_floor_is_raised_before_the_incarnation_is_written() {
+        super::super::rt::WallClock::run(WALL_NS as i64, |_| {
+            let root = tempfile::tempdir().unwrap();
+            let dir = root.path().join("shard-5");
+            std::fs::create_dir(&dir).unwrap();
+            // A directory where the temporary file must go: the write fails.
+            std::fs::create_dir(dir.join("incarnation.tmp")).unwrap();
+            let floor = root.path().join("incarnation-floor-5");
+            assert!(incarnation(&dir, Some(&floor), false).is_err());
+            assert_eq!(read_u64(&floor).unwrap(), Some(WALL_NS + 1));
+            assert!(!dir.join("incarnation").exists());
+        });
+    }
+
     #[test]
     fn a_simulated_listener_outside_a_simulation_is_refused_and_harmless() {
         let d = tempfile::tempdir().unwrap();
