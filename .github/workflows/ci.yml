@@ -95,7 +95,9 @@ jobs:
       # A planted bug's firing count reaches the counter jepsen reads
       # (src/replicated/txn.rs, ignored without RKV_BREAK).
       - if: matrix.os == 'ubuntu-latest'
-        run: RKV_BREAK=commit-ignores-rollback cargo test --release --features negative-controls --target-dir target/nc --lib -- --ignored negative_controls::
+        run: |
+          RKV_BREAK=commit-ignores-rollback cargo test --release --features negative-controls --target-dir target/nc --lib -- \
+            --ignored --exact replicated::txn::tests::negative_controls::a_planted_commit_counts_its_firing_through_commit
       # Tick ingest smoke on the built-in generator (no LOBSTER data here).
       - run: target/release/tickload --rows 200000 --symbols 4 --compression lz4 --out ${{ runner.temp }}/evidence/tickload
       # Real-process admin CLI: join, rebalance, membership agreement, merge.

@@ -1041,8 +1041,8 @@ mod tests {
 
     /// `commit` passes on `commit_with`'s firings to the counter `jepsen`
     /// reads. Needs `RKV_BREAK=commit-ignores-rollback` set for the whole
-    /// process, so it is ignored by default; CI runs it alone, with
-    /// `--features negative-controls -- --ignored negative_controls::`.
+    /// process, so it is ignored by default; CI runs it alone, by its full
+    /// name with `--features negative-controls -- --ignored --exact`.
     #[cfg(feature = "negative-controls")]
     mod negative_controls {
         use super::*;
