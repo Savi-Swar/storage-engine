@@ -1,0 +1,130 @@
+{
+ "run": 48569308608,
+ "run_created": "2026-12-10T14:33:50Z",
+ "prediction_pushed": "2026-12-10T14:33:33Z",
+ "commit": "b28285a0c3b193226d5b9133326d05c3e07a94df",
+ "cpu": "Intel(R) Xeon(R) 6975P-C",
+ "ncpu": 4,
+ "off_tree": "disk_bytes minus the bytes of engine_stats.levels",
+ "ratios": "this engine's medians over RocksDB's (statistics off) per workload; write amp is the OS per-process count",
+ "end_of_run": {
+  "write": [
+   1.0938,
+   1.1291,
+   1.1397,
+   1.1809,
+   1.1859,
+   1.1869,
+   1.199,
+   1.23
+  ],
+  "space": [
+   0.9196,
+   0.9761,
+   1.0487,
+   1.0864,
+   1.0947,
+   1.2297,
+   1.2304,
+   1.3043
+  ]
+ },
+ "after_settle": {
+  "write": [
+   1.1114,
+   1.1157,
+   1.1457,
+   1.2039,
+   1.2075,
+   1.218,
+   1.2773,
+   1.2824
+  ],
+  "space": [
+   0.956,
+   0.9595,
+   0.9971,
+   1.0068,
+   1.0091,
+   1.0098,
+   1.0154,
+   1.0264
+  ]
+ },
+ "settled_ratios_by_run_order": {
+  "ran_before_rocksdb": {
+   "runs": 20,
+   "write_ratio_median": 1.1787,
+   "space_ratio_median": 1.0202
+  },
+  "ran_after_rocksdb": {
+   "runs": 20,
+   "write_ratio_median": 1.237,
+   "space_ratio_median": 0.9973
+  }
+ },
+ "verdicts": {
+  "end_runs_over_100MB_off_tree": {
+   "predicted": "at least 1 of 40, most with 4 threads and round-robin",
+   "measured": "37 of 40",
+   "by_configuration": {
+    "1 rr": 10,
+    "1 min": 10,
+    "4 rr": 10,
+    "4 min": 7
+   },
+   "held": "first part yes; 'most with 4 threads and round-robin' no: every configuration"
+  },
+  "end_excess_is_table_files": {
+   "predicted": "sst bytes beyond the levels over 100 MB, not .log",
+   "measured_sst_excess_MB": [
+    99.3,
+    725.3
+   ],
+   "log_MB": [
+    36.4,
+    37.8
+   ],
+   "held": "36 of 37; the other's table excess is 99.3 MB, its log 37 MB: the readings are taken a few milliseconds apart while a compaction runs",
+   "runs_with_sst_excess_over_100MB": "36 of 37"
+  },
+  "settled_off_tree_under_60MB": {
+   "measured_max_MB": 0.0056,
+   "held": true
+  },
+  "settled_process_over_own_under_1.005": {
+   "measured": [
+    1.00008,
+    1.00011
+   ],
+   "held": true
+  },
+  "settled_space_inside_20pct_all_8": {
+   "measured": [
+    0.956,
+    0.9595,
+    0.9971,
+    1.0068,
+    1.0091,
+    1.0098,
+    1.0154,
+    1.0264
+   ],
+   "held": true
+  },
+  "settled_write_1.05_to_1.30": {
+   "measured": [
+    1.1114,
+    1.1157,
+    1.1457,
+    1.2039,
+    1.2075,
+    1.218,
+    1.2773,
+    1.2824
+   ],
+   "inside_20pct": 3,
+   "held": true
+  }
+ }
+}

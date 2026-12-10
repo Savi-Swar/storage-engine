@@ -284,10 +284,8 @@ per-process count, so both engines are counted the same way. A and F, a
   at 1M operations, the directory held 830 to 928 MB more than the tree's
   levels (6 to 38 MB in every other run), and the process wrote 5.3% to
   6.5% more than the engine counted. That is F's 1.28x write and 1.66x
-  space at 1M operations, outside the 20% target. Not explained yet; a
-  compaction still running when the run phase was measured would show as
-  both (the engine counts a compaction's bytes when it installs the
-  result), and a rerun that settles before measuring is the first test.
+  space at 1M operations, outside the 20% target. They were compactions
+  still running when the run phase was measured (next section).
 
 The run phase's figures, here and on Dec 8, for both engines, are read
 right after the last operation, with no settle (the load phase settles;
@@ -295,3 +293,38 @@ the run phase does not), so they include whatever compaction has not yet
 done; the two studies are measured the same way.
 
 Limits: one runner, one run, three runs per configuration, A and F only.
+
+## Bytes outside the tree: compactions still running (Dec 10)
+
+Run 48569308608 (`results/compaction/2026-12-10-offtree/`, prediction
+committed before it), on another runner (Intel Xeon 6975P-C, 4 vCPUs): A
+and F at 1,000,000 operations, this engine's 4 configurations and RocksDB
+with statistics off, 5 runs each, every run measured at the end of the run
+phase as before and again after a settle (`ycsb --settle-after-run`, which
+flushes and waits until no compaction runs or is picked).
+
+- **At the end of the run phase, 37 of 40 runs of ours had more than 100 MB
+  outside the tree's levels**, in every configuration, all of it table
+  files (the write-ahead logs were 36 to 38 MB in every run). The process
+  had written up to 14% more than the engine's count.
+- **After the settle, none had any** (under 0.01 MB), and the operating
+  system's count matched the engine's to 0.01% in all 40. So the bytes were
+  compactions still running: outputs on disk, not yet in a level, and not
+  yet in the engine's count, which adds a compaction's bytes when it
+  installs the result. No file was left behind.
+- **How many compactions are running at the end depends on the runner**: 37
+  of 40 runs here, 4 of 24 at the same size on the EPYC 7763 runner above.
+  RocksDB has the same effect: 3.13 and 3.25 at the end against 3.40 and
+  3.41 settled. At 1,000,000 operations the end-of-run figures are a
+  reading of a moment.
+- **Settled, at 1,000,000 operations**: space amplification 0.96x to 1.03x
+  RocksDB's, all 8 configurations inside 20%; write amplification 1.11x to
+  1.28x, inside 20% in 3 of 8 (the default, 1 thread with round-robin, is at
+  1.28x on both workloads). Runs of ours before RocksDB's in a round give a
+  median of 1.18x write, those after it 1.24x.
+
+Limits: one runner, 5 runs per configuration. A settle compacts until
+nothing is left to pick, more than a store under load would have done by
+then, so settled and end-of-run figures bound the comparison from two
+sides. The 10,000,000-operation figures above had 6 to 38 MB outside the
+tree in every run, so they were not caught mid-compaction.
