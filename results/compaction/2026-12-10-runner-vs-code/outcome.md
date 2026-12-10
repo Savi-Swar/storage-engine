@@ -87,9 +87,11 @@ spans 1.63 to 2.29 in the head's own four runs.
 ## The same code on two runners
 
 The rule above compares two builds on one runner. A second comparison was not
-part of that rule, so it is reported as an observation. The head's engine
-code is the code that ran on Dec 10. Here are its medians on the two runners,
-with write amplification from the operating system's count in both:
+part of that rule, so it is reported as an observation. It is not paired,
+and the runners differ in model: this one is an AMD EPYC 9V74, Dec 10's an
+EPYC 7763, and Dec 8's model was not recorded. The head's engine code is the
+code that ran on Dec 10. Here are its medians on the two runners, with write
+amplification from the operating system's count in both:
 
 | configuration             | write amp, this runner | write amp, Dec 10 runner | space amp, this runner | space amp, Dec 10 runner |
 | ------------------------- | ---------------------- | ------------------------ | ---------------------- | ------------------------ |
@@ -111,12 +113,14 @@ with write amplification from the operating system's count in both:
 
 These are Dec 8's figures (paired-3 head: write 2.72 to 3.12, space 1.53 to
 1.77, 117 to 1,649 stalls), produced by Dec 10's code. The Dec 8 build sits
-within 5% of it on write amplification on the same runner. So the move from
-Dec 8 to Dec 10 came with the runner, and the code did not cause it: on a
-runner where compaction falls behind the writers, compaction writes less
-during the run phase and leaves more on disk at its end.
+within 5% of it on write amplification on the same runner. So a runner
+change alone can produce a move of the size seen between Dec 8 and Dec 10:
+on a runner where compaction falls behind the writers, compaction writes
+less during the run phase and leaves more on disk at its end. Whether the
+code also contributes on a stall-free runner like Dec 10's was not
+measured, since the Dec 8 build has not run on one (see "Not measured").
 
-RocksDB was steady across all three runners:
+RocksDB's write amplification was steady across all three runners:
 
 | runner                                         | RocksDB write amp, A | RocksDB write amp, F |
 | ---------------------------------------------- | -------------------- | -------------------- |
@@ -124,13 +128,17 @@ RocksDB was steady across all three runners:
 | Dec 10                                         | 2.89                 | 2.89                 |
 | Dec 8 (statistics on, its own count)           | 2.84                 | 2.85                 |
 
-Only this engine's figures depend on the runner.
+Its space amplification was not steady on A. Here it was 1.36, 1.58, 1.64
+and 1.65 (median 1.61), against 1.33 to 1.34 (median 1.33, 6 runs) on Dec
+10's runner, about 21% higher. On F it was steady, 1.32 to 1.34 here
+against 1.33.
 
 Against RocksDB on this runner (medians):
 
 - **Write amplification** is inside the 20% target in every configuration:
   0.96x to 1.08x.
-- **Space amplification** is inside on A (1.03x to 1.13x). On F it is
+- **Space amplification** is inside on A (1.03x to 1.13x), against a
+  RocksDB whose own A space amplification was higher here. On F it is
   outside in the two round-robin configurations: 1.39x with 1 thread and
   1.25x with 4. Min-overlap on F is 1.13x to 1.16x.
 

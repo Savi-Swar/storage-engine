@@ -279,8 +279,10 @@ per-process count, so both engines are counted the same way. A and F, a
   writes 1.58 to 1.83 of them against 1.18 to 1.58, and no run stalled a
   writer where Dec 8's stalled 482 to 827 times. The runner differs and main
   has compaction changes since Dec 8's build (834deca, d2867d9); this run
-  does not separate the two. A later paired run did: the difference came
-  with the runner
+  does not separate the two. A later paired run did not separate them by
+  its pre-set rule either, but showed that main's code gives Dec 8-like
+  figures on a stalling runner, so a runner change alone can produce a
+  move of that size
   ([The Dec 8 build against main on one runner](#the-dec-8-build-against-main-on-one-runner-dec-10)).
 - **Bytes outside the tree.** In 4 runs, all with 4 threads and round-robin
   at 1M operations, the directory held 830 to 928 MB more than the tree's
@@ -371,22 +373,30 @@ mode: every configuration, A and F, 10,000,000 operations, 4 rounds.
   in both orders. By the rule fixed before the run, the result is "not
   separated": a code effect of up to about 14% on space amplification at
   the end of the run phase is not ruled out.
-- **Main's code on this runner gives Dec 8's figures.** Write amplification
-  is 2.76 to 3.10 from the operating system's count, against 3.13 to 3.39
-  on the statistics-off runner. Space amplification is 1.50 to 1.84 against
-  1.26 to 1.37. Every run here stalled writers (339 to 1,023 times); none
-  did there.
-- **RocksDB was steady.** Its write amplification was 2.84 to 2.89 on all
-  three runners.
+- **Main's code on this runner gives Dec 8's figures.** This runner is an
+  AMD EPYC 9V74; the statistics-off runner was an EPYC 7763, and Dec 8's
+  model was not recorded. Write amplification here is 2.76 to 3.10 from the
+  operating system's count, against 3.13 to 3.39 on the statistics-off
+  runner. Space amplification is 1.50 to 1.84 against 1.26 to 1.37. Every
+  run here stalled writers (339 to 1,023 times); none did there.
+- **RocksDB.** Its write amplification was 2.84 to 2.89 on all three
+  runners. Its space amplification on F was steady (1.33 here and on the
+  statistics-off runner), but on A it rose with this runner: 1.36 to 1.65,
+  median 1.61, against 1.33.
 
-So the move between Dec 8 and Dec 10 came with the runner, not the code.
-Where compaction falls behind the writers, it writes less during the run
-phase and leaves more on disk at its end. This comparison is an
-observation: it was not part of the decision rule.
+So a runner change alone can move this engine's figures by as much as
+they moved between Dec 8 and Dec 10: where compaction falls behind the
+writers, it writes less during the run phase and leaves more on disk at
+its end. Whether the code also contributes on a stall-free runner like
+the statistics-off one was not measured: the Dec 8 build has not run on
+one. This comparison is an observation across runners of different
+models, not paired, and not part of the decision rule.
 
 On this runner, space amplification on F is outside the 20% target in both
-round-robin configurations: 1.39x with 1 thread, 1.25x with 4. Write
-amplification is inside it everywhere (0.96x to 1.08x).
+round-robin configurations: 1.39x with 1 thread, 1.25x with 4. On A it is
+1.03x to 1.13x, against a RocksDB whose own A space amplification was
+higher here than on the statistics-off runner. Write amplification is
+inside the target everywhere (0.96x to 1.08x).
 
 `amp_study.sh`'s alternation did not balance the orders over 4 rounds:
 both 4-thread min-overlap configurations ran the head first every time.
