@@ -19,7 +19,7 @@ on the same machine with the same harness, and grown into a replicated
 
 Not every roadmap target is met: single-node write throughput, one tick
 aggregate against DuckDB, backup at the target size and TPC-C throughput
-miss theirs, space amplification misses its target with the defaults on
+on the laptop miss theirs, space amplification misses its target with the defaults on
 workload F, and some
 targets are not measured yet. The full table, misses included, is in
 [Status and limits](#status-and-limits).
@@ -75,7 +75,7 @@ Further limits are listed under [Limits](#limits) and in each section below.
 | Tick aggregates within 1.5x of DuckDB (Jun to Aug item) | 1.5x on the 1B-row set | all 5 queries faster than DuckDB with chunk statistics (q4 2.0 ms against 445 ms); with statistics off q4 is 7.14x slower | met as the query is asked; the scan under q4 is not (Dec 8 slot, not quiet) |
 | Write and space amplification within 20% of RocksDB (Mar to May item) | 20% | laptop study, workload A: 1.19x write, 1.05x space with 4 compaction threads (medians of 3, either picker; one round-robin run 1.28x); 1.23x with the defaults. After the flush change, on a Linux runner with a 10,000,000-operation run phase, A and F: write 0.96x to 1.09x in all 8 configurations; space 1.05x to 1.18x in 7 of 8 and 1.22x with the defaults on F | write: met on A and F in the runner study; space: met in 7 of 8 configurations, not with the defaults on F |
 | Backup and restore of 1TB under 30 minutes (Sep to Nov item) | 30 min | projected from 29.3 GiB: backup 52 and 59 min over 2 runs; a third, started at a one-minute load of 8.73, is excluded | not met; 1 TB not run |
-| TPC-C-style 10k tpmC-equivalent on 5 nodes (Jun to Aug item) | 10k | 377 tpmC-equivalent (median of 3 seeds, 356 to 418; 10 warehouses, 32 terminals, fsync on); 0 consistency violations, 0 unknown outcomes | not met: about 27x short |
+| TPC-C-style 10k tpmC-equivalent on 5 nodes (Jun to Aug item) | 10k | 24,035 tpmC-equivalent with the Raft log fsynced, with all 5 nodes and the 32 terminals on one 4-vCPU GitHub runner (median of 3, 23,679 to 24,039; 10 warehouses; there a 4 KiB append and fsync takes 0.26 ms at the median, so the provider's cache acknowledges it, and whether that is stable media is not measured); 0 consistency violations, 0 unknown outcomes. On the laptop, where every sync is a full cache flush: 377 on Dec 4, 626 to 669 after the compaction fix | met on a runner; not on the laptop |
 
 ## Results
 
@@ -354,6 +354,19 @@ run, and Payment's median is 0.6 to 0.7 s with 123 to 148 retries. Both
 update rows every terminal of a warehouse shares (a district's next
 order id, a warehouse's year-to-date). This is the baseline the
 throughput work starts from.
+
+**fsync on, on a runner (Dec 10).** The same workload on one 4-vCPU
+GitHub runner at main `eecc3d2`, fsync on and off alternating
+(`results/tpcc/2026-12-09-runner-fsync/`, Actions run 48469969385, the
+prediction pushed before the run): with the Raft log fsynced, 24,039,
+23,679 and 24,035 tpmC-equivalent, median 24,035, 2.4x the target; with
+it off, 34,094 to 35,974. One terminal: 5,150 fsynced and 14,698 not.
+Every run passed the consistency check with 0 violations, 0 unknown
+outcomes and no transaction given up. That runner's disk completes a
+4 KiB append and fsync in 0.26 ms at the median; the laptop's full
+cache flush allows about 250 a second for the whole disk, which is why
+the same code commits 626 to 669 there. The prediction put the median
+at 2,000 to 20,000 and was too low (`outcome.md` in that directory).
 
 ## Tick-stream ingest
 

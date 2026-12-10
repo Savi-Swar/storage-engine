@@ -183,6 +183,20 @@ def tpcc():
     return [load(rel(p)) for p in files("results/tpcc/*.json")]
 
 
+def tpcc_runner():
+    """(configuration, report) for each run of the latest fsync on/off
+    comparison on one GitHub runner, e.g. ("sync-t32-r1", {...}). Only
+    baselines live in `baseline-*` directories; A/B runs of a change go
+    elsewhere, so they are never read as the baseline."""
+    dirs = files("results/tpcc/*-runner-fsync/baseline-*")
+    if not dirs:
+        return []
+    out = []
+    for p in files(f"{rel(dirs[-1])}/*/[0-9]*.json"):
+        out.append((Path(p).parent.name, load(rel(p))))
+    return out
+
+
 def columnar():
     lsm = [
         r
@@ -591,7 +605,22 @@ def scorecard() -> tuple[str, list[str]]:
         )
 
     tp = tpcc()
-    if tp:
+    runner = [r for _, r in tpcc_runner() if r["fsync"] and r["terminals"] == 32]
+    if runner:
+        v = [t["tpmc_equivalent"] for t in runner]
+        viol = sum(len(t["consistency_violations"]) for t in runner)
+        unknown = sum(t["unknown_outcomes"] for t in runner)
+        ok = med(v) >= 10_000 and viol == 0 and unknown == 0
+        R.append(
+            [
+                "TPC-C-style 10k tpmC-equivalent on 5 nodes",
+                f"median {med(v):,.0f} ({min(v):,.0f} to {max(v):,.0f}) over {len(v)} runs with the Raft log fsynced, {viol} consistency violations; all 5 nodes on one 4-vCPU GitHub runner (the laptop, where a sync is a full cache flush, is far slower)",
+                status("met" if ok else "miss"),
+            ]
+        )
+        if not ok:
+            misses.append(f"TPC-C-style: median {med(v):,.0f} tpmC-equivalent against 10k.")
+    elif tp:
         v = [t["tpmc_equivalent"] for t in tp]
         viol = sum(len(t["consistency_violations"]) for t in tp)
         ok = med(v) >= 10_000 and viol == 0
@@ -903,6 +932,34 @@ def section_tpcc() -> str:
             rows,
         )
         + src(*[rel(p) for p in files("results/tpcc/*.json")])
+        + section_tpcc_runner()
+    )
+
+
+def section_tpcc_runner() -> str:
+    runs = tpcc_runner()
+    if not runs:
+        return ""
+    rows = [
+        [
+            cfg,
+            "on" if r["fsync"] else "off",
+            r["terminals"],
+            f"{r['tpmc_equivalent']:,.0f}",
+            f"{r['transactions_per_sec']:,.0f}",
+            r["unknown_outcomes"],
+            len(r["consistency_violations"]),
+        ]
+        for cfg, r in runs
+    ]
+    d = rel(files("results/tpcc/*-runner-fsync/baseline-*")[-1])
+    return (
+        "<h3>fsync on and off on one GitHub runner</h3>"
+        "<p>The same workload (5 nodes, 10 warehouses) on one 4-vCPU runner, fsync on and off alternating. "
+        "The runner's disk completes a 4 KiB append and fsync in about a quarter of a millisecond (probe in the source directory); "
+        "the laptop above pays a full cache flush per sync.</p>"
+        + table(["Run", "fsync", "Terminals", "tpmC-equiv.", "Txn/s", "Unknown outcomes", "Consistency violations"], rows)
+        + src(d)
     )
 
 
