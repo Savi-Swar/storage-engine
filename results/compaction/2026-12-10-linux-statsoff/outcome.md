@@ -75,9 +75,17 @@ tree's levels; in every other run of ours the difference is 6 to 38 MB.
 In the same 4 runs the operating system counted this process writing
 5.3% to 6.5% more than the engine's own count, against 0.01% to 0.2% in
 the others. So bytes were written and left on disk that the engine's
-counters and its current version do not include, after `compact_all()`
-returned with no compaction running. That is what puts F's 4-thread
-round-robin at 1.28x write and 1.66x space at 1M operations; by the engines' own counts (RocksDB's with statistics on) it is 1.21x. It is not explained here. It may also be
+counters and its current version do not include. The run phase's bytes and
+directory size are read right after its last operation, with no settle
+(`one_workload` in `src/bin/ycsb.rs`; the rows' `settled` is the load
+phase's), so background compaction may still have been running, and the
+engine adds a compaction's written bytes to its count only when it installs
+the result (`src/compaction.rs`). A compaction in flight would show as
+both, but that is not tested; the first test is a rerun of 4 threads and
+round-robin at 1M operations that settles before measuring. That is what
+puts F's 4-thread round-robin at 1.28x write and 1.66x space at 1M
+operations, outside the 20% target; by the engines' own counts (RocksDB's
+with statistics on) it is 1.21x. It is not explained here. It may also be
 the 1.04x to 1.08x gap between the OS count and this engine's own count
 on YCSB A and F in run 48542473646, which this run does not show
 otherwise (0.01% to 0.2%).

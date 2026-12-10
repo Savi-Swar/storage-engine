@@ -1697,7 +1697,7 @@
    ]
   },
   {
-   "text": "| Write and space amplification within 20% of RocksDB (Mar to May item) | 20% | laptop study, workload A: 1.19x write, 1.05x space with 4 compaction threads (medians of 3, either picker; one round-robin run 1.28x); 1.23x with the defaults. After the flush change, on a Linux runner with a 10,000,000-operation run phase, A and F: write 0.96x to 1.09x in all 8 configurations; space 1.05x to 1.18x in 7 of 8 and 1.22x with the defaults on F. Rerun on Dec 10 on another runner, RocksDB with its statistics off: write 1.09x to 1.17x and space 0.95x to 1.03x, all 8 | write: met on A and F in both runner studies; space: met in all 8 configurations on Dec 10, in 7 of 8 on Dec 8 (not with the defaults on F); RocksDB's bytes are the same with its statistics on and off ([Compaction study](#compaction-study)) |",
+   "text": "| Write and space amplification within 20% of RocksDB (Mar to May item) | 20% | laptop study, workload A: 1.19x write, 1.05x space with 4 compaction threads (medians of 3, either picker; one round-robin run 1.28x); 1.23x with the defaults. After the flush change, on a Linux runner with a 10,000,000-operation run phase, A and F: write 0.96x to 1.09x in all 8 configurations; space 1.05x to 1.18x in 7 of 8 and 1.22x with the defaults on F. Rerun on Dec 10 on another runner, RocksDB with its statistics off, 10,000,000 operations: write 1.09x to 1.17x and space 0.95x to 1.03x, all 8; at 1,000,000 operations one configuration was outside (1.28x write, 1.66x space), where unexplained bytes were left on disk | write: met on A and F at 10,000,000 operations in both runner studies; space: met at 10,000,000 operations in all 8 configurations on Dec 10, in 7 of 8 on Dec 8 (not with the defaults on F); RocksDB's bytes are the same with its statistics on and off ([Compaction study](#compaction-study)) |",
    "checks": [
     {
      "value": "20",
@@ -1776,6 +1776,10 @@
      "why": "date of the rerun (Dec 10)"
     },
     {
+     "value": "10,000,000",
+     "expr": "f(jsonl('results/compaction/2026-12-10-linux-statsoff/runner/ycsb-10m.jsonl')[0]['ops'], ',')"
+    },
+    {
      "value": "1.09",
      "expr": "f(amp_study_ratios('results/compaction/2026-12-10-linux-statsoff/runner/ycsb-10m.jsonl', 'write')[0], '.2f')"
     },
@@ -1794,6 +1798,26 @@
     {
      "value": "8",
      "expr": "str(len([x for x in amp_study_ratios('results/compaction/2026-12-10-linux-statsoff/runner/ycsb-10m.jsonl', 'write') if x <= 1.2]) if [x for x in amp_study_ratios('results/compaction/2026-12-10-linux-statsoff/runner/ycsb-10m.jsonl', 'write') if x <= 1.2] == [x for x in amp_study_ratios('results/compaction/2026-12-10-linux-statsoff/runner/ycsb-10m.jsonl', 'write')] and [x for x in amp_study_ratios('results/compaction/2026-12-10-linux-statsoff/runner/ycsb-10m.jsonl', 'space') if x <= 1.2] == amp_study_ratios('results/compaction/2026-12-10-linux-statsoff/runner/ycsb-10m.jsonl', 'space') else 0)"
+    },
+    {
+     "value": "1,000,000",
+     "expr": "f(jsonl('results/compaction/2026-12-10-linux-statsoff/runner/ycsb-1m.jsonl')[0]['ops'], ',')"
+    },
+    {
+     "value": "1.28",
+     "expr": "f(amp_study_ratios('results/compaction/2026-12-10-linux-statsoff/runner/ycsb-1m.jsonl', 'write')[-1], '.2f') if len([x for x in amp_study_ratios('results/compaction/2026-12-10-linux-statsoff/runner/ycsb-1m.jsonl', 'write') if x > 1.2]) == 1 else 'not one'"
+    },
+    {
+     "value": "1.66",
+     "expr": "f(amp_study_ratios('results/compaction/2026-12-10-linux-statsoff/runner/ycsb-1m.jsonl', 'space')[-1], '.2f')"
+    },
+    {
+     "value": "10,000,000",
+     "expr": "f(jsonl('results/compaction/2026-12-10-linux-statsoff/runner/ycsb-10m.jsonl')[0]['ops'], ',')"
+    },
+    {
+     "value": "10,000,000",
+     "expr": "f(jsonl('results/compaction/2026-12-10-linux-statsoff/runner/ycsb-10m.jsonl')[0]['ops'], ',')"
     },
     {
      "value": "8",
@@ -3231,7 +3255,7 @@
    ]
   },
   {
-   "text": "On Dec 10 the study ran again on another runner with main's code, RocksDB with its statistics on and off, and both engines' bytes from the operating system's count. RocksDB's write amplification (2.89 at 10,000,000 operations, 3.38 at 1,000,000) and space amplification (1.33, 1.20) were the same to two decimals with its statistics on and off, so these ratios do not depend on them. This engine's were not the Dec 8 ones: at 10,000,000 operations its write amplification is 1.09x to 1.17x RocksDB's and its space amplification 0.95x to 1.03x, all 8 configurations inside the target. Its compaction wrote more and left less on disk than on Dec 8, and no run stalled a writer; the runner and the code have both changed since, and the run does not separate the two. In 4 of its 72 runs, all with 4 threads and round-robin at 1,000,000 operations, the directory held 830 to 928 MB that the tree's levels do not include, which is not explained yet.",
+   "text": "On Dec 10 the study ran again on another runner with main's code, RocksDB with its statistics on and off, and both engines' bytes from the operating system's count. RocksDB's write amplification (2.89 at 10,000,000 operations, 3.38 at 1,000,000) and space amplification (1.33, 1.20) were the same to two decimals with its statistics on and off, so these ratios do not depend on them. This engine's were not the Dec 8 ones: at 10,000,000 operations its write amplification is 1.09x to 1.17x RocksDB's and its space amplification 0.95x to 1.03x, all 8 configurations inside the target. Its compaction wrote more and left less on disk than on Dec 8, and no run stalled a writer; the runner and the code have both changed since, and the run does not separate the two. In 4 of its 72 runs, all with 4 threads and round-robin at 1,000,000 operations, the directory held 830 to 928 MB that the tree's levels do not include, which is not explained yet; it put F with 4 threads and round-robin outside the target at 1,000,000 operations (1.28x write, 1.66x space). The run phase is measured right after its last operation, without a settle, as on Dec 8, so a compaction still running then is the first thing to test.",
    "checks": [
     {
      "value": "10",
@@ -3316,6 +3340,26 @@
     {
      "value": "928",
      "expr": "f(max(r['run']['disk_bytes'] - sum(b for _, b in r['engine_stats']['levels']) for r in jsonl('results/compaction/2026-12-10-linux-statsoff/runner/ycsb-1m.jsonl') if r['engine'] == 'lsm') / 1e6, '.0f')"
+    },
+    {
+     "value": "4",
+     "why": "configuration: 4 compaction threads"
+    },
+    {
+     "value": "1,000,000",
+     "expr": "f(jsonl('results/compaction/2026-12-10-linux-statsoff/runner/ycsb-1m.jsonl')[0]['ops'], ',')"
+    },
+    {
+     "value": "1.28",
+     "expr": "f(amp_study_ratios('results/compaction/2026-12-10-linux-statsoff/runner/ycsb-1m.jsonl', 'write')[-1], '.2f') if len([x for x in amp_study_ratios('results/compaction/2026-12-10-linux-statsoff/runner/ycsb-1m.jsonl', 'write') if x > 1.2]) == 1 else 'not one'"
+    },
+    {
+     "value": "1.66",
+     "expr": "f(amp_study_ratios('results/compaction/2026-12-10-linux-statsoff/runner/ycsb-1m.jsonl', 'space')[-1], '.2f')"
+    },
+    {
+     "value": "8",
+     "why": "date of the first runner study (Dec 8)"
     }
    ]
   }

@@ -283,8 +283,15 @@ per-process count, so both engines are counted the same way. A and F, a
 - **Bytes outside the tree.** In 4 runs, all with 4 threads and round-robin
   at 1M operations, the directory held 830 to 928 MB more than the tree's
   levels (6 to 38 MB in every other run), and the process wrote 5.3% to
-  6.5% more than the engine counted, after `compact_all()` had returned.
-  That is F's 1.28x write and 1.66x space at 1M operations. Not explained
-  yet.
+  6.5% more than the engine counted. That is F's 1.28x write and 1.66x
+  space at 1M operations, outside the 20% target. Not explained yet; a
+  compaction still running when the run phase was measured would show as
+  both (the engine counts a compaction's bytes when it installs the
+  result), and a rerun that settles before measuring is the first test.
+
+The run phase's figures, here and on Dec 8, for both engines, are read
+right after the last operation, with no settle (the load phase settles;
+the run phase does not), so they include whatever compaction has not yet
+done; the two studies are measured the same way.
 
 Limits: one runner, one run, three runs per configuration, A and F only.
