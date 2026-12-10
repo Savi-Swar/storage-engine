@@ -232,7 +232,17 @@ mod rocks {
         opts.set_compression_type(DBCompressionType::None);
         opts.set_max_background_jobs(2);
         opts.set_max_open_files(1000);
-        opts.enable_statistics();
+        // Experiment only (profile/rocksdb-baseline): SE_RDB_STATS picks the
+        // statistics level, to test whether RocksDB's per-operation timers
+        // cost it on a runner whose clock is slow to read.
+        match std::env::var("SE_RDB_STATS").as_deref() {
+            Ok("off") => {}
+            Ok("except_timers") => {
+                opts.enable_statistics();
+                opts.set_statistics_level(rocksdb::statistics::StatsLevel::ExceptTimers);
+            }
+            _ => opts.enable_statistics(),
+        }
         let mut bbo = BlockBasedOptions::default();
         bbo.set_block_size(4096);
         bbo.set_block_cache(&Cache::new_lru_cache(args.cache_mib << 20));
