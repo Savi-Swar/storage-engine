@@ -316,7 +316,8 @@ is at 4.16 (1.23x), outside it. On the load phase 4 threads with min-overlap wri
 against RocksDB's 3.26. Workload F was not part of the study. Both
 engines ran about half as fast as on Dec 3 (RocksDB's load 159k writes/s
 against 285k), consistent with the SSD slowdown above, so the study's
-throughput is not compared with the Dec 3 pass.
+throughput is not compared with the Dec 3 pass. RocksDB ran with its statistics on in both
+([note](#rocksdb-ran-with-statistics-on)).
 
 On Dec 8 the study was repeated on a GitHub Linux runner with workload F
 added, before and after a change to the flush: it now leaves out a version
@@ -331,7 +332,10 @@ amplification is inside the 20% target in 7 of 8 configurations (1.05x to
 own runs span 1.36 to 1.67. With the harness's 1,000,000-operation run
 phase the flush writes 0.81 of the client's bytes and write amplification is
 1.12x to 1.16x RocksDB's by medians. These are byte counts from one runner;
-its throughput is not a result.
+its throughput is not a result. RocksDB's byte counts here came from its statistics, which on a
+Linux runner made it several times slower ([note](#rocksdb-ran-with-statistics-on)),
+which changes how its compaction keeps up with the writes; these ratios are
+not yet re-checked with a RocksDB that runs at full speed.
 
 ### TPC-C-style workload
 

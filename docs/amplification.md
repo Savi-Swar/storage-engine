@@ -12,6 +12,13 @@ counts (the engines' own counters and the directory size at the end of the
 run), not timings, so a shared runner is good enough for them. Its
 throughput is not a result.
 
+RocksDB's byte counts here come from its statistics (`enable_statistics()`),
+which on a Linux runner made RocksDB several times slower (Dec 10,
+`results/fillbench/2026-12-10-rocksdb-runner/`). Bytes do not depend on speed
+directly, but a slower RocksDB changes how its compaction keeps up with the
+writes, so the ratios to RocksDB below are not yet re-checked against a
+RocksDB running at full speed.
+
 ## Before: no configuration is inside 20% on both workloads
 
 Run 48072710195, commit ae901de
