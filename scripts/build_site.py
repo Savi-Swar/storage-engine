@@ -484,7 +484,7 @@ def scorecard() -> tuple[str, list[str]]:
     )
     if not ok:
         misses.append(
-            f"Write amplification is more than 20% above RocksDB's on {', '.join(over)} with the default compaction settings (Dec 3 pass)."
+            f"Write amplification is more than 20% above RocksDB's on {', '.join(over)} with the default compaction settings (Dec 3 pass; RocksDB ran with its statistics on, not re-checked)."
             + (" The Dec 4 study brings A inside the target with 4 compaction threads, narrowly; F was not studied." if partial else "")
         )
 
