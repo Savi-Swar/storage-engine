@@ -18,12 +18,20 @@
 # is 1,000,000, which at 250k ops/s is a 4-second run: the space
 # amplification read at its end then depends on whether one compaction
 # happened to finish).
+#
+# AMP_ROCKSDB_STATS="<level>..." runs RocksDB once per level of its
+# statistics (`--rocksdb-stats`: on, counters, off), each as its own
+# configuration. The default is "off": statistics made RocksDB 2x to 3.6x
+# slower on a Linux runner (results/fillbench/2026-12-10-rocksdb-runner/),
+# and its byte count then comes from the operating system. Before Dec 10
+# every study ran RocksDB with statistics on.
 set -euo pipefail
 BIN=$1 OUT=$2 RUNS=$3
 shift 3
 WORKLOADS=("$@")
 BASE_BIN=${BASE_BIN:-}
 AMP_OPS=${AMP_OPS:-}
+AMP_ROCKSDB_STATS=${AMP_ROCKSDB_STATS:-off}
 mkdir -p "$OUT"
 [ -z "$BASE_BIN" ] || mkdir -p "$OUT/base"
 one() { # binary, jsonl, label; reads engine, wl, run, extra
@@ -32,7 +40,8 @@ one() { # binary, jsonl, label; reads engine, wl, run, extra
     ${AMP_OPS:+--ops "$AMP_OPS"} \
     --dir "$OUT/work" --json "$2"
 }
-CONFIGS=("lsm 1 rr" "lsm 1 min" "lsm 4 rr" "lsm 4 min" "rocksdb")
+CONFIGS=("lsm 1 rr" "lsm 1 min" "lsm 4 rr" "lsm 4 min")
+for level in $AMP_ROCKSDB_STATS; do CONFIGS+=("rocksdb $level"); done
 n=${#CONFIGS[@]}
 for run in $(seq 1 "$RUNS"); do
   for wl in "${WORKLOADS[@]}"; do
@@ -41,6 +50,8 @@ for run in $(seq 1 "$RUNS"); do
       extra=()
       if [ "$engine" = lsm ]; then
         extra=(--compaction-threads "$threads" --compaction-pick "$pick")
+      else
+        extra=(--rocksdb-stats "$threads")
       fi
       if [ -z "$BASE_BIN" ]; then
         one "$BIN" "$OUT/ycsb.jsonl" head

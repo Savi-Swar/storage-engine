@@ -57,6 +57,39 @@ class Table(unittest.TestCase):
         text = amp_study_table.table(amp_study_table.summarize([self.write([r])]))
         self.assertIn("| rocksdb | 1 | 3.25, 3.25 to 3.25 | 1.02, 1.02 to 1.02 | 2k |", text)
 
+    def test_statistics_levels_ratio_to_rocksdb_off_on_the_os_count(self):
+        def r(engine, own, proc, stats=None, threads=None, pick=None):
+            x = row("a", engine, own, 1.2, threads, pick)
+            x["run"]["process_write_amplification"] = proc
+            if engine == "rocksdb":
+                x["rocksdb_stats"] = stats
+            return x
+
+        rs = [
+            r("lsm", 3.0, 3.3, threads=1, pick="rr"),
+            r("rocksdb", None, 3.0, "off"),
+            r("rocksdb", 2.9, 3.15, "on"),
+        ]
+        path = self.write(rs)
+        self.assertTrue(amp_study_table.os_count([path]))
+        s = amp_study_table.summarize([path])
+        self.assertEqual(list(s["a"]), ["lsm, 1 thread(s), round-robin", "rocksdb, statistics off", "rocksdb, statistics on"])
+        text = amp_study_table.table(s, by_os=True)
+        self.assertIn("the operating system's per-process count", text)
+        self.assertIn("| lsm, 1 thread(s), round-robin | 1 | 3.30 (1.10x), ", text)
+        self.assertIn("| rocksdb, statistics off | 1 | 3.00, ", text)
+        self.assertIn("| rocksdb, statistics on | 1 | 3.15 (1.05x), ", text)
+
+    def test_a_row_without_the_os_count_keeps_every_engine_on_its_own_count(self):
+        a = row("a", "lsm", 3.0, 1.2, 1, "rr")
+        a["run"]["process_write_amplification"] = 3.3
+        b = row("a", "rocksdb", 2.5, 1.0)
+        path = self.write([a, b])
+        self.assertFalse(amp_study_table.os_count([path]))
+        text = amp_study_table.table(amp_study_table.summarize([path]))
+        self.assertNotIn("per-process", text)
+        self.assertIn("| lsm, 1 thread(s), round-robin | 1 | 3.00 (1.20x), ", text)
+
     def test_committed_dec_4_study(self):
         s = amp_study_table.summarize([os.path.join(ROOT, "results", "compaction", "ycsb.jsonl")])
         a = s["a"]

@@ -25,6 +25,25 @@ class Table(unittest.TestCase):
         self.assertFalse(t.apart(a, {"min": 2.0, "max": 3.0}))
         self.assertFalse(t.apart(a, {"min": 1.5, "max": 1.6}))
 
+    def test_rocksdb_without_statistics_is_left_out(self):
+        import json
+        import tempfile
+
+        src = (ROOT / "paired-1" / "ycsb.jsonl").read_text().splitlines()
+        lsm = next(json.loads(x) for x in src if json.loads(x)["engine"] == "lsm")
+        rdb = next(json.loads(x) for x in src if json.loads(x)["engine"] == "rocksdb")
+        off = dict(rdb, rocksdb_stats="off", engine_stats={"levelstats": "x"})
+        on = dict(rdb, rocksdb_stats="on")
+        with tempfile.TemporaryDirectory() as d:
+            Path(d, "base").mkdir()
+            for p in (Path(d, "ycsb.jsonl"), Path(d, "base", "ycsb.jsonl")):
+                p.write_text("".join(json.dumps(r) + "\n" for r in (lsm, off, on)))
+            s = t.summarize(d)
+        self.assertEqual(
+            sorted(c for _, c in s),
+            sorted([t.config(lsm), "rocksdb, statistics on"]),
+        )
+
     def test_the_paired_study_has_both_builds_for_every_configuration(self):
         s = t.summarize(ROOT / "paired-1")
         self.assertEqual(len(s), 10)  # 2 workloads x (4 of ours + RocksDB)

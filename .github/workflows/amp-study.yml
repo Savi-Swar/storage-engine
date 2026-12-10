@@ -21,12 +21,16 @@ on:
       ops:
         description: "operations in the run phase (empty: the harness's 1,000,000)"
         default: ""
+      rocksdb_stats:
+        description: "RocksDB statistics levels to run, space-separated (on, counters, off)"
+        default: "off"
 
 env:
   CARGO_TERM_COLOR: always
   WORKLOADS: ${{ inputs.workloads || 'a f' }}
   RUNS: ${{ inputs.runs || '3' }}
   AMP_OPS: ${{ inputs.ops || '' }}
+  AMP_ROCKSDB_STATS: ${{ inputs.rocksdb_stats || 'off' }}
   # A commit to pair every run with, on the same runner (a profile branch
   # sets it; see scripts/amp_study.sh). Empty: this commit alone.
   AMP_BASE: ""

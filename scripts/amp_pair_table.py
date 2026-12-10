@@ -7,6 +7,10 @@ per workload and configuration, the median and range of each build's write
 and space amplification and where the bytes were written, as fractions of
 the bytes the client wrote.
 
+RocksDB rows without its statistics (`rocksdb_stats` off) have no
+breakdown of where its bytes went and are left out; a paired study
+compares two builds of this engine, and RocksDB's row is the same in both.
+
 usage: python3 scripts/amp_pair_table.py <dir> [<dir> ...] [--json]
 """
 
@@ -24,6 +28,8 @@ def rows(path):
 
 def config(r):
     if r["engine"] != "lsm":
+        if "rocksdb_stats" in r:
+            return f"{r['engine']}, statistics {r['rocksdb_stats']}"
         return r["engine"]
     return f"{r['compaction_threads']} thread{'s' if r['compaction_threads'] > 1 else ''}, {r['compaction_pick']}"
 
@@ -63,6 +69,8 @@ def summarize(directory):
     ):
         groups = {}
         for r in rows(path):
+            if r["engine"] != "lsm" and "rocksdb.wal.bytes" not in r["engine_stats"]:
+                continue
             groups.setdefault((r["workload"], config(r)), []).append(parts(r))
         for key, runs in groups.items():
             figures = {}

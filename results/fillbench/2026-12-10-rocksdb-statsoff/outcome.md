@@ -36,8 +36,8 @@ p99.9 28.2 against 105.5 µs.
 What this says, on this runner only: with its statistics off, RocksDB
 writes random keys 1.41x faster than this engine, and this engine writes
 sequential keys 1.26x faster. On YCSB A and F the two are within each
-other's run-to-run range, and RocksDB's reads have half this engine's p99
-and under half its p99.9. This engine writes more bytes per byte of user
+other's run-to-run range, and RocksDB's reads have under half this engine's
+p99 and p99.9. This engine writes more bytes per byte of user
 data on every workload, 1.54x RocksDB's in fillrandom.
 
 Not covered: one runner, one CPU type (the AMD EPYC 9V45 runner gave

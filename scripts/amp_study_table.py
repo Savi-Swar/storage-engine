@@ -2,6 +2,13 @@
 configuration, the median and range of write and space amplification over
 its runs, and the ratio of each median to RocksDB's.
 
+Rows that record `rocksdb_stats` (Dec 10 on) name RocksDB's statistics
+level ("rocksdb, statistics off"); the ratios are to RocksDB with statistics
+off when it ran, else on. When every row has the operating system's
+per-process byte count, write amplification is that count for every
+configuration (RocksDB with statistics off has no count of its own), and
+the table says so; otherwise it is each engine's own count.
+
 usage: python3 scripts/amp_study_table.py <ycsb.jsonl>...
 """
 
@@ -20,14 +27,29 @@ def rows(paths):
 
 def config(r):
     if r["engine"] != "lsm":
+        if "rocksdb_stats" in r:
+            return f"{r['engine']}, statistics {r['rocksdb_stats']}"
         return r["engine"]
     pick = {"rr": "round-robin", "min": "min-overlap"}[r["compaction_pick"]]
     return f"lsm, {r['compaction_threads']} thread(s), {pick}"
 
 
+def process_write(r):
+    if "run" in r:
+        return r["run"].get("process_write_amplification")
+    return r.get("process_write_amplification")
+
+
+def os_count(paths):
+    """True when every row has the OS per-process write count."""
+    rs = list(rows(paths))
+    return bool(rs) and all(process_write(r) is not None for r in rs)
+
+
 def summarize(paths):
     """{workload: {config: {"write": [..], "space": [..], "ops": [..]}}}, in first-seen order."""
     out = {}
+    by_os = os_count(paths)
     for r in rows(paths):
         c = out.setdefault(r["workload"], {}).setdefault(
             config(r), {"write": [], "space": [], "ops": []}
@@ -36,7 +58,7 @@ def summarize(paths):
             ph, space = r["run"], r["run"]["space_amplification"]
         else:  # the load-only workload reports its load phase
             ph, space = r["load"], r["load"]["space_amplification_after_settle"]
-        c["write"].append(ph["write_amplification"])
+        c["write"].append(process_write(r) if by_os else ph["write_amplification"])
         c["space"].append(space)
         c["ops"].append(ph["ops_per_sec"])
     return out
@@ -48,10 +70,19 @@ def cell(xs, base):
     return f"{m:.2f}{ratio}, {min(xs):.2f} to {max(xs):.2f}"
 
 
-def table(summary):
+BASES = ("rocksdb, statistics off", "rocksdb, statistics on", "rocksdb")
+
+
+def table(summary, by_os=False):
     lines = []
+    if by_os:
+        lines += [
+            "Write amplification: the operating system's per-process count, for every configuration.",
+            "",
+        ]
     for wl, configs in summary.items():
-        base = configs.get("rocksdb")
+        base_name = next((b for b in BASES if b in configs), None)
+        base = configs.get(base_name) if base_name else None
         bw = median(base["write"]) if base else None
         bs = median(base["space"]) if base else None
         lines += [
@@ -61,7 +92,7 @@ def table(summary):
             "| --- | --- | --- | --- | --- |",
         ]
         for name, c in configs.items():
-            is_base = name == "rocksdb"
+            is_base = name == base_name
             lines.append(
                 f"| {name} | {len(c['write'])} | {cell(c['write'], None if is_base else bw)} "
                 f"| {cell(c['space'], None if is_base else bs)} | {median(c['ops']) / 1000:.0f}k |"
@@ -71,4 +102,4 @@ def table(summary):
 
 
 if __name__ == "__main__":
-    print(table(summarize(sys.argv[1:])))
+    print(table(summarize(sys.argv[1:]), by_os=os_count(sys.argv[1:])))

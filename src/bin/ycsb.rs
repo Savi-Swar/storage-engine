@@ -1038,6 +1038,7 @@ fn one_workload(args: &Args, wl: &str, run_index: usize) {
         "value_size": args.value_size,
         "key_size": 20,
         "seed": args.seed,
+        "commit": std::env::var("BENCH_COMMIT").ok(),
         "settled": !args.no_settle,
         "compaction_threads": (args.engine == "lsm").then_some(args.compaction_threads),
         "compaction_pick": (args.engine == "lsm").then_some(args.compaction_pick.as_str()),
