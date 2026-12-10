@@ -477,14 +477,14 @@ def scorecard() -> tuple[str, list[str]]:
         [
             "Write and space amplification within 20% of RocksDB",
             f"Dec 3 defaults: worst write amp {worst_w['wamp'][0]:.2f} vs {worst_w['wamp'][1]:.2f} ({wr:.2f}x, {worst_w['w']}), "
-            f"worst space amp {sr:.2f}x ({worst_s['w']}){tuned}; RocksDB's bytes were counted with its statistics on, which slowed it, and are not re-checked",
+            f"worst space amp {sr:.2f}x ({worst_s['w']}){tuned}; RocksDB's bytes were counted with its statistics on, which slowed it; on a Linux runner its bytes were the same with them off (Dec 10)",
             status("met" if ok else "partial" if partial else "miss")
             + (" on A with 4 threads, narrowly; not on the defaults; F not studied" if partial and not ok else ""),
         ]
     )
     if not ok:
         misses.append(
-            f"Write amplification is more than 20% above RocksDB's on {', '.join(over)} with the default compaction settings (Dec 3 pass; RocksDB ran with its statistics on, not re-checked)."
+            f"Write amplification is more than 20% above RocksDB's on {', '.join(over)} with the default compaction settings (Dec 3 pass; RocksDB ran with its statistics on, which on a Linux runner did not change its bytes)."
             + (" The Dec 4 study brings A inside the target with 4 compaction threads, narrowly; F was not studied." if partial else "")
         )
 
@@ -882,7 +882,8 @@ def section_compaction() -> str:
         "<p>Write and space amplification for each compaction configuration against RocksDB, three runs each, medians. "
         "The target is within 20% of RocksDB's write and space amplification. Both engines ran slower than in the YCSB pass above "
         "(the same SSD had just taken the backup runs), so compare the configurations with each other, not with that pass. "
-        "RocksDB ran with its statistics on, which slowed it, so its figures here are not re-checked.</p>"
+        "RocksDB ran with its statistics on, which slowed it; on a Linux runner its write and space amplification were the same with them off "
+        "(Dec 10, <code>results/compaction/2026-12-10-linux-statsoff/</code>).</p>"
         + table(["Phase", "Configuration", "Write amp", "vs RocksDB", "Space amp", "ops/s", "p99.9 µs"], rows, left=2)
         + src("results/compaction/ycsb.jsonl")
     )

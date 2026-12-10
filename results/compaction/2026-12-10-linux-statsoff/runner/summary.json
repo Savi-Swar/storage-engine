@@ -1,0 +1,441 @@
+{
+ "run": 48547698810,
+ "run_created": "2026-12-10T12:38:34Z",
+ "prediction_pushed": "2026-12-10T12:38:26Z",
+ "commit": "b6c0f441e6ebb2865efd13ff299dfa7347d80110",
+ "cpu": "AMD EPYC 7763 64-Core Processor",
+ "ncpu": 4,
+ "write_amp": "operating system per-process count (run.process_write_amplification), every configuration",
+ "base": "rocksdb, statistics off",
+ "passes": {
+  "10M": {
+   "a": {
+    "lsm, 1 thread(s), round-robin": {
+     "runs": 3,
+     "write_median": 3.3864,
+     "write_range": [
+      3.384,
+      3.4578
+     ],
+     "space_median": 1.3665,
+     "space_range": [
+      1.3574,
+      1.3733
+     ],
+     "write_vs_rocksdb_off": 1.1731,
+     "space_vs_rocksdb_off": 1.0263
+    },
+    "lsm, 1 thread(s), min-overlap": {
+     "runs": 3,
+     "write_median": 3.1334,
+     "write_range": [
+      3.1156,
+      3.1435
+     ],
+     "space_median": 1.3239,
+     "space_range": [
+      1.3227,
+      1.3818
+     ],
+     "write_vs_rocksdb_off": 1.0855,
+     "space_vs_rocksdb_off": 0.9943
+    },
+    "lsm, 4 thread(s), round-robin": {
+     "runs": 3,
+     "write_median": 3.3136,
+     "write_range": [
+      3.188,
+      3.4306
+     ],
+     "space_median": 1.2619,
+     "space_range": [
+      1.2478,
+      1.3122
+     ],
+     "write_vs_rocksdb_off": 1.1479,
+     "space_vs_rocksdb_off": 0.9477
+    },
+    "lsm, 4 thread(s), min-overlap": {
+     "runs": 3,
+     "write_median": 3.1634,
+     "write_range": [
+      3.1241,
+      3.1643
+     ],
+     "space_median": 1.3153,
+     "space_range": [
+      1.2998,
+      1.385
+     ],
+     "write_vs_rocksdb_off": 1.0959,
+     "space_vs_rocksdb_off": 0.9879
+    },
+    "rocksdb, statistics on": {
+     "runs": 3,
+     "write_median": 2.8865,
+     "write_range": [
+      2.8864,
+      2.887
+     ],
+     "space_median": 1.3347,
+     "space_range": [
+      1.3319,
+      1.3348
+     ],
+     "write_vs_rocksdb_off": 0.9999,
+     "space_vs_rocksdb_off": 1.0024
+    },
+    "rocksdb, statistics off": {
+     "runs": 3,
+     "write_median": 2.8866,
+     "write_range": [
+      2.8865,
+      2.8932
+     ],
+     "space_median": 1.3315,
+     "space_range": [
+      1.328,
+      1.3346
+     ],
+     "write_vs_rocksdb_off": 1.0,
+     "space_vs_rocksdb_off": 1.0
+    }
+   },
+   "f": {
+    "lsm, 1 thread(s), round-robin": {
+     "runs": 3,
+     "write_median": 3.3852,
+     "write_range": [
+      3.3791,
+      3.4495
+     ],
+     "space_median": 1.3717,
+     "space_range": [
+      1.3698,
+      1.3897
+     ],
+     "write_vs_rocksdb_off": 1.1727,
+     "space_vs_rocksdb_off": 1.0301
+    },
+    "lsm, 1 thread(s), min-overlap": {
+     "runs": 3,
+     "write_median": 3.1454,
+     "write_range": [
+      3.1453,
+      3.1467
+     ],
+     "space_median": 1.3312,
+     "space_range": [
+      1.3253,
+      1.333
+     ],
+     "write_vs_rocksdb_off": 1.0896,
+     "space_vs_rocksdb_off": 0.9997
+    },
+    "lsm, 4 thread(s), round-robin": {
+     "runs": 3,
+     "write_median": 3.3832,
+     "write_range": [
+      3.2753,
+      3.417
+     ],
+     "space_median": 1.3237,
+     "space_range": [
+      1.3159,
+      1.3243
+     ],
+     "write_vs_rocksdb_off": 1.172,
+     "space_vs_rocksdb_off": 0.9941
+    },
+    "lsm, 4 thread(s), min-overlap": {
+     "runs": 3,
+     "write_median": 3.1531,
+     "write_range": [
+      3.1375,
+      3.1569
+     ],
+     "space_median": 1.3149,
+     "space_range": [
+      1.3049,
+      1.3339
+     ],
+     "write_vs_rocksdb_off": 1.0922,
+     "space_vs_rocksdb_off": 0.9875
+    },
+    "rocksdb, statistics on": {
+     "runs": 3,
+     "write_median": 2.8871,
+     "write_range": [
+      2.8869,
+      2.8876
+     ],
+     "space_median": 1.3347,
+     "space_range": [
+      1.3317,
+      1.3347
+     ],
+     "write_vs_rocksdb_off": 1.0001,
+     "space_vs_rocksdb_off": 1.0023
+    },
+    "rocksdb, statistics off": {
+     "runs": 3,
+     "write_median": 2.8868,
+     "write_range": [
+      2.8867,
+      2.8935
+     ],
+     "space_median": 1.3316,
+     "space_range": [
+      1.328,
+      1.3345
+     ],
+     "write_vs_rocksdb_off": 1.0,
+     "space_vs_rocksdb_off": 1.0
+    }
+   }
+  },
+  "1M": {
+   "a": {
+    "lsm, 1 thread(s), round-robin": {
+     "runs": 3,
+     "write_median": 3.9717,
+     "write_range": [
+      3.9295,
+      3.9729
+     ],
+     "space_median": 1.1786,
+     "space_range": [
+      1.1784,
+      1.1789
+     ],
+     "write_vs_rocksdb_off": 1.1759,
+     "space_vs_rocksdb_off": 0.9808
+    },
+    "lsm, 1 thread(s), min-overlap": {
+     "runs": 3,
+     "write_median": 3.8491,
+     "write_range": [
+      3.8065,
+      3.8501
+     ],
+     "space_median": 1.1686,
+     "space_range": [
+      1.1681,
+      1.1687
+     ],
+     "write_vs_rocksdb_off": 1.1396,
+     "space_vs_rocksdb_off": 0.9725
+    },
+    "lsm, 4 thread(s), round-robin": {
+     "runs": 3,
+     "write_median": 3.8843,
+     "write_range": [
+      3.8833,
+      4.3621
+     ],
+     "space_median": 1.1937,
+     "space_range": [
+      1.1936,
+      2.0364
+     ],
+     "write_vs_rocksdb_off": 1.15,
+     "space_vs_rocksdb_off": 0.9934
+    },
+    "lsm, 4 thread(s), min-overlap": {
+     "runs": 3,
+     "write_median": 3.7828,
+     "write_range": [
+      3.7809,
+      4.0913
+     ],
+     "space_median": 1.1935,
+     "space_range": [
+      1.1579,
+      1.1939
+     ],
+     "write_vs_rocksdb_off": 1.12,
+     "space_vs_rocksdb_off": 0.9932
+    },
+    "rocksdb, statistics on": {
+     "runs": 3,
+     "write_median": 3.3771,
+     "write_range": [
+      3.3765,
+      3.3781
+     ],
+     "space_median": 1.2017,
+     "space_range": [
+      1.2011,
+      1.2017
+     ],
+     "write_vs_rocksdb_off": 0.9999,
+     "space_vs_rocksdb_off": 1.0
+    },
+    "rocksdb, statistics off": {
+     "runs": 3,
+     "write_median": 3.3775,
+     "write_range": [
+      3.3768,
+      3.3784
+     ],
+     "space_median": 1.2017,
+     "space_range": [
+      1.2011,
+      1.2018
+     ],
+     "write_vs_rocksdb_off": 1.0,
+     "space_vs_rocksdb_off": 1.0
+    }
+   },
+   "f": {
+    "lsm, 1 thread(s), round-robin": {
+     "runs": 3,
+     "write_median": 3.9296,
+     "write_range": [
+      3.9274,
+      4.1061
+     ],
+     "space_median": 1.1785,
+     "space_range": [
+      1.1611,
+      1.1787
+     ],
+     "write_vs_rocksdb_off": 1.1634,
+     "space_vs_rocksdb_off": 0.9807
+    },
+    "lsm, 1 thread(s), min-overlap": {
+     "runs": 3,
+     "write_median": 3.8961,
+     "write_range": [
+      3.8948,
+      3.9377
+     ],
+     "space_median": 1.1717,
+     "space_range": [
+      1.1688,
+      1.1718
+     ],
+     "write_vs_rocksdb_off": 1.1535,
+     "space_vs_rocksdb_off": 0.975
+    },
+    "lsm, 4 thread(s), round-robin": {
+     "runs": 3,
+     "write_median": 4.3103,
+     "write_range": [
+      4.2748,
+      4.3622
+     ],
+     "space_median": 1.9985,
+     "space_range": [
+      1.9406,
+      1.9988
+     ],
+     "write_vs_rocksdb_off": 1.2762,
+     "space_vs_rocksdb_off": 1.663
+    },
+    "lsm, 4 thread(s), min-overlap": {
+     "runs": 3,
+     "write_median": 3.8271,
+     "write_range": [
+      3.7818,
+      4.0308
+     ],
+     "space_median": 1.1934,
+     "space_range": [
+      1.1723,
+      1.1938
+     ],
+     "write_vs_rocksdb_off": 1.1331,
+     "space_vs_rocksdb_off": 0.9931
+    },
+    "rocksdb, statistics on": {
+     "runs": 3,
+     "write_median": 3.3774,
+     "write_range": [
+      3.3767,
+      3.3784
+     ],
+     "space_median": 1.2017,
+     "space_range": [
+      1.2012,
+      1.2018
+     ],
+     "write_vs_rocksdb_off": 1.0,
+     "space_vs_rocksdb_off": 1.0
+    },
+    "rocksdb, statistics off": {
+     "runs": 3,
+     "write_median": 3.3776,
+     "write_range": [
+      3.3771,
+      3.3787
+     ],
+     "space_median": 1.2017,
+     "space_range": [
+      1.2012,
+      1.2018
+     ],
+     "write_vs_rocksdb_off": 1.0,
+     "space_vs_rocksdb_off": 1.0
+    }
+   }
+  }
+ },
+ "verdicts": {
+  "rocksdb_write_off_over_on": {
+   "predicted": [
+    0.95,
+    1.05
+   ],
+   "measured": [
+    0.9999,
+    1.0001
+   ],
+   "held": true
+  },
+  "rocksdb_space_off_over_on": {
+   "predicted": [
+    0.85,
+    1.15
+   ],
+   "measured": [
+    0.9976,
+    1.0
+   ],
+   "held": true
+  },
+  "ours_write_over_rocksdb_off_10M": {
+   "predicted": [
+    0.98,
+    1.2
+   ],
+   "measured": [
+    1.0855,
+    1.1731
+   ],
+   "inside_20pct": 8,
+   "held": true
+  },
+  "ours_write_over_rocksdb_off_1M": {
+   "predicted": [
+    1.1,
+    1.25
+   ],
+   "measured": [
+    1.12,
+    1.2762
+   ],
+   "inside_prediction": 7,
+   "held": false
+  },
+  "ours_space_inside_20pct_10M": {
+   "predicted": "6 to 8 of 8",
+   "measured": 8,
+   "range": [
+    0.9477,
+    1.0301
+   ],
+   "held": true
+  }
+ }
+}

@@ -73,7 +73,7 @@ Further limits are listed under [Limits](#limits) and in each section below.
 | SQL subset (Sep to Nov item, pulled forward) | DDL, DML, SELECT with WHERE/GROUP BY/ORDER BY/LIMIT/JOIN, indexes | all of it on the row path, every statement one MVCC transaction; 1,500-step randomized differential test vs an in-memory model | row path done; columnar path and performance not measured |
 | Range sharding (Mar to May item) | split and merge under load | online split through the shard's Raft log, no data copied; stale clients redirected; cross-shard scans; membership change over the wire; node join, replica moves and rebalance; split by size; merge under concurrent writes with 0 acknowledged writes lost | split, merge, rebalance done (3 to 4 nodes, functional); 10-node throughput target not measured |
 | Tick aggregates within 1.5x of DuckDB (Jun to Aug item) | 1.5x on the 1B-row set | all 5 queries faster than DuckDB with chunk statistics (q4 2.0 ms against 445 ms); with statistics off q4 is 7.14x slower | met as the query is asked; the scan under q4 is not (Dec 8 slot, not quiet) |
-| Write and space amplification within 20% of RocksDB (Mar to May item) | 20% | laptop study, workload A: 1.19x write, 1.05x space with 4 compaction threads (medians of 3, either picker; one round-robin run 1.28x); 1.23x with the defaults. After the flush change, on a Linux runner with a 10,000,000-operation run phase, A and F: write 0.96x to 1.09x in all 8 configurations; space 1.05x to 1.18x in 7 of 8 and 1.22x with the defaults on F | write: met on A and F in the runner study; space: met in 7 of 8 configurations, not with the defaults on F; RocksDB's bytes were counted with its statistics on, while they slowed it ([note](#rocksdb-ran-with-statistics-on)) |
+| Write and space amplification within 20% of RocksDB (Mar to May item) | 20% | laptop study, workload A: 1.19x write, 1.05x space with 4 compaction threads (medians of 3, either picker; one round-robin run 1.28x); 1.23x with the defaults. After the flush change, on a Linux runner with a 10,000,000-operation run phase, A and F: write 0.96x to 1.09x in all 8 configurations; space 1.05x to 1.18x in 7 of 8 and 1.22x with the defaults on F. Rerun on Dec 10 on another runner, RocksDB with its statistics off: write 1.09x to 1.17x and space 0.95x to 1.03x, all 8 | write: met on A and F in both runner studies; space: met in all 8 configurations on Dec 10, in 7 of 8 on Dec 8 (not with the defaults on F); RocksDB's bytes are the same with its statistics on and off ([Compaction study](#compaction-study)) |
 | Backup and restore of 1TB under 30 minutes (Sep to Nov item) | 30 min | projected from 29.3 GiB: backup 52 and 59 min over 2 runs; a third, started at a one-minute load of 8.73, is excluded | not met; 1 TB not run |
 | TPC-C-style 10k tpmC-equivalent on 5 nodes (Jun to Aug item) | 10k | 24,035 tpmC-equivalent with the Raft log fsynced, with all 5 nodes and the 32 terminals on one 4-vCPU GitHub runner (median of 3, 23,679 to 24,039; 10 warehouses; there a 4 KiB append and fsync takes 0.26 ms at the median, so the provider's cache acknowledges it, and whether that is stable media is not measured); 0 consistency violations, 0 unknown outcomes. On the laptop, where every sync is a full cache flush: 377 on Dec 4, 626 to 669 after the compaction fix | met on a runner; not on the laptop |
 
@@ -84,7 +84,7 @@ Results page, generated from the committed JSON by `scripts/build_site.py`:
 
 ### RocksDB ran with statistics on
 
-RocksDB ran with its statistics on in every RocksDB run in this README. `src/bin/ycsb.rs` calls `enable_statistics()` to read RocksDB's byte counters for write amplification; this engine's own counters are plain atomic adds. On one Linux runner, statistics made RocksDB 2.8x slower on fillseq and 3.6x slower on YCSB A, with a read p99 of 115 us against 17 us without them (Dec 10, run 48518439895, `results/fillbench/2026-12-10-rocksdb-runner/`). The throughput and latency figures here were measured on the M4 laptop (macOS), where that cost has not been measured; the runner amplification ratios were measured on Linux, where it was 2.8x to 3.6x. Until a statistics-off rerun there, the YCSB comparison below is unverified, the write-throughput loss may be larger than shown, and RocksDB's latency and scan figures may make RocksDB look slower than it is. Its write and space amplification are byte counts, which do not depend on speed directly, but were measured with RocksDB running slower than it otherwise would.
+RocksDB ran with its statistics on in every RocksDB run in this README except the Dec 10 amplification rerun, which ran it both ways. `src/bin/ycsb.rs` calls `enable_statistics()` to read RocksDB's byte counters for write amplification; this engine's own counters are plain atomic adds. On one Linux runner, statistics made RocksDB 2.8x slower on fillseq and 3.6x slower on YCSB A, with a read p99 of 115 us against 17 us without them (Dec 10, run 48518439895, `results/fillbench/2026-12-10-rocksdb-runner/`). The throughput and latency figures here were measured on the M4 laptop (macOS), where that cost has not been measured; the runner amplification ratios were measured on Linux, where it was 2.8x to 3.6x. Until a statistics-off rerun there, the YCSB comparison below is unverified, the write-throughput loss may be larger than shown, and RocksDB's latency and scan figures may make RocksDB look slower than it is. Its write and space amplification do not depend on them: on a Linux runner they were the same to two decimals with its statistics on and off ([Compaction study](#compaction-study)).
 
 YCSB core workloads A to F, this engine versus RocksDB, same binary, same
 key generator, same threads. Produced by `scripts/bench.sh` from
@@ -305,7 +305,7 @@ done: the laptop cannot hold the data and two copies.
 
 ### Compaction study
 
-RocksDB ran with its statistics on in these runs ([note](#rocksdb-ran-with-statistics-on)).
+RocksDB ran with its statistics on in these runs except the last one below, which ran it both ways ([note](#rocksdb-ran-with-statistics-on)).
 
 Write and space amplification with 1 or 4 compaction threads and
 round-robin or min-overlap file picking, three runs each, against RocksDB
@@ -336,10 +336,9 @@ amplification is inside the 20% target in 7 of 8 configurations (1.05x to
 own runs span 1.36 to 1.67. With the harness's 1,000,000-operation run
 phase the flush writes 0.81 of the client's bytes and write amplification is
 1.12x to 1.16x RocksDB's by medians. These are byte counts from one runner;
-its throughput is not a result. RocksDB's byte counts here came from its statistics, which on a
-Linux runner made it several times slower ([note](#rocksdb-ran-with-statistics-on)),
-which changes how its compaction keeps up with the writes; these ratios are
-not yet re-checked with a RocksDB that runs at full speed.
+its throughput is not a result.
+
+On Dec 10 the study ran again on another runner with main's code, RocksDB with its statistics on and off, and both engines' bytes from the operating system's count. RocksDB's write amplification (2.89 at 10,000,000 operations, 3.38 at 1,000,000) and space amplification (1.33, 1.20) were the same to two decimals with its statistics on and off, so these ratios do not depend on them. This engine's were not the Dec 8 ones: at 10,000,000 operations its write amplification is 1.09x to 1.17x RocksDB's and its space amplification 0.95x to 1.03x, all 8 configurations inside the target. Its compaction wrote more and left less on disk than on Dec 8, and no run stalled a writer; the runner and the code have both changed since, and the run does not separate the two. In 4 of its 72 runs, all with 4 threads and round-robin at 1,000,000 operations, the directory held 830 to 928 MB that the tree's levels do not include, which is not explained yet. Details: [docs/amplification.md](docs/amplification.md#with-rocksdbs-statistics-off-dec-10).
 
 ### TPC-C-style workload
 

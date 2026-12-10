@@ -12,12 +12,13 @@ counts (the engines' own counters and the directory size at the end of the
 run), not timings, so a shared runner is good enough for them. Its
 throughput is not a result.
 
-RocksDB's byte counts here come from its statistics (`enable_statistics()`),
-which on a Linux runner made RocksDB several times slower (Dec 10,
-`results/fillbench/2026-12-10-rocksdb-runner/`). Bytes do not depend on speed
-directly, but a slower RocksDB changes how its compaction keeps up with the
-writes, so the ratios to RocksDB below are not yet re-checked against a
-RocksDB running at full speed.
+RocksDB's byte counts up to Dec 8 come from its statistics
+(`enable_statistics()`), which on a Linux runner made RocksDB several times
+slower (Dec 10, `results/fillbench/2026-12-10-rocksdb-runner/`). The Dec 10
+rerun at the end of this page ran RocksDB with statistics on and off on one
+runner: its write and space amplification were the same to two decimals
+either way, so the ratios do not depend on them. Its ratios differ from
+Dec 8's for another reason, on this engine's side.
 
 ## Before: no configuration is inside 20% on both workloads
 
@@ -235,3 +236,55 @@ on Linux; this PR's `ycsb.rs` change does, for later runs), so "one runner"
 rests on the workflow being one job;
 1,000,000 records, so the tree has three levels; the figures are for
 zipfian A and F only.
+
+## With RocksDB's statistics off (Dec 10)
+
+Run 48547698810 (`results/compaction/2026-12-10-linux-statsoff/`, prediction
+committed before it): main's code at b6c0f44 on one runner (AMD EPYC 7763,
+4 vCPUs), RocksDB twice, with statistics on and off, and every
+configuration's write amplification from the operating system's
+per-process count, so both engines are counted the same way. A and F, a
+10,000,000-operation pass and a 1,000,000-operation pass, three runs each.
+
+| Workload | Configuration | write amp (vs RocksDB off) | space amp (vs RocksDB off) |
+| --- | --- | --- | --- |
+| A | 1 thread, round-robin | 3.39 (1.17x) | 1.37 (1.03x) |
+| A | 1 thread, min-overlap | 3.13 (1.09x) | 1.32 (0.99x) |
+| A | 4 threads, round-robin | 3.31 (1.15x) | 1.26 (0.95x) |
+| A | 4 threads, min-overlap | 3.16 (1.10x) | 1.32 (0.99x) |
+| A | RocksDB, statistics on | 2.89 (1.00x) | 1.33 (1.00x) |
+| A | RocksDB, statistics off | 2.89 | 1.33 |
+| F | 1 thread, round-robin | 3.39 (1.17x) | 1.37 (1.03x) |
+| F | 1 thread, min-overlap | 3.15 (1.09x) | 1.33 (1.00x) |
+| F | 4 threads, round-robin | 3.38 (1.17x) | 1.32 (0.99x) |
+| F | 4 threads, min-overlap | 3.15 (1.09x) | 1.31 (0.99x) |
+| F | RocksDB, statistics on | 2.89 (1.00x) | 1.33 (1.00x) |
+| F | RocksDB, statistics off | 2.89 | 1.33 |
+
+(10,000,000 operations, medians of 3.)
+
+- **Statistics do not change RocksDB's bytes.** Write amplification 2.89 at
+  10M operations and 3.38 at 1M, space 1.33 and 1.20, the same to two
+  decimals with statistics on and off, while statistics off ran it about
+  twice as fast.
+- **At 10M operations every configuration is inside 20% on both write
+  (1.09x to 1.17x) and space (0.95x to 1.03x).** At 1M operations write is
+  1.12x to 1.18x on A and 1.13x to 1.16x on F, except F with 4 threads and
+  round-robin.
+- **These are not the Dec 8 ratios, and the difference is this engine's.**
+  RocksDB's write amplification moved from 2.84 and 2.85 to 2.88 (its own
+  count, statistics on). Ours rose from 2.72 to 3.12 (paired-3, head) to
+  3.13 to 3.39, and its space amplification fell from 1.53 to 1.77 to 1.26 to
+  1.37. The flush writes the same 0.52 of the client's bytes; compaction
+  writes 1.58 to 1.83 of them against 1.18 to 1.58, and no run stalled a
+  writer where Dec 8's stalled 482 to 827 times. The runner differs and main
+  has compaction changes since Dec 8's build (834deca, d2867d9); this run
+  does not separate the two.
+- **Bytes outside the tree.** In 4 runs, all with 4 threads and round-robin
+  at 1M operations, the directory held 830 to 928 MB more than the tree's
+  levels (6 to 38 MB in every other run), and the process wrote 5.3% to
+  6.5% more than the engine counted, after `compact_all()` had returned.
+  That is F's 1.28x write and 1.66x space at 1M operations. Not explained
+  yet.
+
+Limits: one runner, one run, three runs per configuration, A and F only.

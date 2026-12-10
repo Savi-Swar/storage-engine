@@ -137,6 +137,30 @@ def amp_figures(directory, field, build="head", engine="lsm"):
     ]
 
 
+def amp_study_medians(path, field, config):
+    """Per workload, the median of `field` ("write" or "space") for one
+    configuration of a compaction study's rows (scripts/amp_study_table.py,
+    which uses the OS write count when every row has it)."""
+    import amp_study_table
+
+    s = amp_study_table.summarize([ROOT / path])
+    return [report.median(configs[config][field]) for configs in s.values()]
+
+
+def amp_study_ratios(path, field, base="rocksdb, statistics off"):
+    """Each of our configurations' median of `field` over `base`'s on the
+    same workload, in a compaction study's rows, smallest first."""
+    import amp_study_table
+
+    s = amp_study_table.summarize([ROOT / path])
+    return sorted(
+        report.median(c[field]) / report.median(configs[base][field])
+        for configs in s.values()
+        for name, c in configs.items()
+        if name.startswith("lsm")
+    )
+
+
 def amp_apart(directory, field):
     """In how many of our configurations the two builds' ranges of `field`
     do not overlap."""
@@ -183,6 +207,8 @@ HELPERS = {
     "amp_ratios": amp_ratios,
     "amp_figures": amp_figures,
     "amp_apart": amp_apart,
+    "amp_study_medians": amp_study_medians,
+    "amp_study_ratios": amp_study_ratios,
     "median": report.median,
     "round": round,
     "float": float,

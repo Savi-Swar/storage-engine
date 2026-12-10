@@ -121,6 +121,24 @@ class AmpHelpers(unittest.TestCase):
         self.assertEqual(c.amp_apart(self.P3, "space_amp"), 5)
         self.assertEqual(c.amp_apart(self.P3, "compaction"), 0)
 
+    S10 = "results/compaction/2026-12-10-linux-statsoff/runner/ycsb-10m.jsonl"
+
+    def test_study_ratios_are_ours_over_rocksdb_off_on_the_os_count(self):
+        r = c.amp_study_ratios(self.S10, "write")
+        self.assertEqual(len(r), 8)
+        self.assertEqual(r, sorted(r))
+        # A, 1 thread, min-overlap: 3.1334 against RocksDB's 2.8866 (off), OS counts.
+        self.assertAlmostEqual(r[0], 3.1334 / 2.8866, places=3)
+        on = c.amp_study_ratios(self.S10, "write", "rocksdb, statistics on")
+        self.assertNotEqual(on, r)
+
+    def test_study_medians_are_one_per_workload(self):
+        off = c.amp_study_medians(self.S10, "write", "rocksdb, statistics off")
+        self.assertEqual(len(off), 2)
+        self.assertTrue(all(2.88 < x < 2.89 for x in off))
+        space = c.amp_study_medians(self.S10, "space", "lsm, 4 thread(s), round-robin")
+        self.assertTrue(all(1.2 < x < 1.4 for x in space))
+
 
 if __name__ == "__main__":
     unittest.main()

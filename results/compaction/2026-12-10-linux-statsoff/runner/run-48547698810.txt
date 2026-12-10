@@ -1,0 +1,367 @@
+# Offload run 48547698810 (https://github.com/Savi-Swar/offload/actions/runs/48547698810), storage-engine b6c0f441e6ebb2865efd13ff299dfa7347d80110.
+# Copied from the local offload log. Left out: lines 14-158, the shell's variable listing (the offload tool joins its arguments with spaces, so the script's first line ran as `bash -c set -eu`: a child shell ran a bare `set`, which prints every variable, and the remaining lines ran in the outer shell without `set -eu`; every step's output is below, and the job's rc is 0), and the raw rows after '== raw', which are ycsb-10m.jsonl and ycsb-1m.jsonl here.
+repo Savi-Swar/storage-engine commit b6c0f441e6ebb2865efd13ff299dfa7347d80110
+runner x86_64 nproc 4 mem 15G
+cmd: bash -c set -eu
+echo "== machine"; lscpu | grep -E 'Model name|^CPU\(s\)|Hypervisor'; uname -r; nproc; df -h . | tail -1
+mkdir -p bin
+CARGO_TARGET_DIR=$PWD/../tgt cargo build --release --features rocksdb-bench --bin ycsb 2>&1 | tail -n 1; cp ../tgt/release/ycsb bin/ycsb
+export BENCH_COMMIT=$(git rev-parse HEAD); echo "commit $BENCH_COMMIT"
+export AMP_ROCKSDB_STATS="on off"
+echo "== pass 10M"; AMP_OPS=10000000 scripts/amp_study.sh bin/ycsb out10m 3 a f
+echo "== pass 1M"; AMP_OPS= scripts/amp_study.sh bin/ycsb out1m 3 a f
+for d in out10m out1m; do echo "== table $d"; python3 -I scripts/amp_study_table.py $d/ycsb.jsonl; done
+for d in out10m out1m; do echo "== raw $d"; cat $d/ycsb.jsonl; done
+---
+== machine
+CPU(s):                                  4
+Model name:                              AMD EPYC 7763 64-Core Processor
+Hypervisor vendor:                       Microsoft
+7.0.0-1020-azure
+4
+/dev/root       145G   60G   85G  42% /
+    Finished `release` profile [optimized + debuginfo] target(s) in 8m 04s
+commit b6c0f441e6ebb2865efd13ff299dfa7347d80110
+== pass 10M
+== run 1 workload a head lsm 1 rr load 4.36 4.32 2.28
+[lsm a] run 0 load 1000000 records x 1000 B on 8 threads
+[lsm a] load: 8.4s, 119299 ops/s, p99 133.6 us
+[lsm a] run: 46.3s, 216085 ops/s, p50 10.1 us, p99 169.6 us, p99.9 1856.5 us, space amp 1.37, write amp 3.38
+== run 1 workload a head lsm 1 min load 4.69 4.38 2.42
+[lsm a] run 0 load 1000000 records x 1000 B on 8 threads
+[lsm a] load: 7.6s, 131823 ops/s, p99 123.1 us
+[lsm a] run: 42.9s, 233182 ops/s, p50 11.2 us, p99 148.1 us, p99.9 1050.6 us, space amp 1.32, write amp 3.13
+== run 1 workload a head lsm 4 rr load 4.47 4.40 2.55
+[lsm a] run 0 load 1000000 records x 1000 B on 8 threads
+[lsm a] load: 7.5s, 133351 ops/s, p99 123.6 us
+[lsm a] run: 44.2s, 226225 ops/s, p50 11.3 us, p99 149.8 us, p99.9 1055.7 us, space amp 1.31, write amp 3.19
+== run 1 workload a head lsm 4 min load 4.28 4.35 2.64
+[lsm a] run 0 load 1000000 records x 1000 B on 8 threads
+[lsm a] load: 7.2s, 138180 ops/s, p99 122.8 us
+[lsm a] run: 44.2s, 226345 ops/s, p50 11.4 us, p99 150.3 us, p99.9 1057.8 us, space amp 1.38, write amp 3.12
+== run 1 workload a head rocksdb on  load 4.23 4.32 2.73
+[rocksdb a] run 0 load 1000000 records x 1000 B on 8 threads
+[rocksdb a] load: 21.4s, 46770 ops/s, p99 394.2 us
+[rocksdb a] run: 160.1s, 62480 ops/s, p50 68.5 us, p99 653.3 us, p99.9 3022.8 us, space amp 1.33, write amp 2.88
+== run 1 workload a head rocksdb off  load 5.10 4.64 3.15
+[rocksdb a] run 0 load 1000000 records x 1000 B on 8 threads
+[rocksdb a] load: 14.7s, 68222 ops/s, p99 247.9 us
+[rocksdb a] run: 87.7s, 114046 ops/s, p50 17.5 us, p99 262.7 us, p99.9 1735.7 us, space amp 1.33, write amp n/a
+== run 1 workload f head lsm 1 rr load 4.65 4.61 3.30
+[lsm f] run 0 load 1000000 records x 1000 B on 8 threads
+[lsm f] load: 8.1s, 123978 ops/s, p99 126.0 us
+[lsm f] run: 47.9s, 208972 ops/s, p50 11.0 us, p99 190.3 us, p99.9 1074.2 us, space amp 1.39, write amp 3.37
+== run 1 workload f head lsm 1 min load 5.11 4.76 3.43
+[lsm f] run 0 load 1000000 records x 1000 B on 8 threads
+[lsm f] load: 7.8s, 127725 ops/s, p99 123.1 us
+[lsm f] run: 46.8s, 213576 ops/s, p50 11.0 us, p99 181.1 us, p99.9 1003.5 us, space amp 1.33, write amp 3.14
+== run 1 workload f head lsm 4 rr load 4.67 4.69 3.49
+[lsm f] run 0 load 1000000 records x 1000 B on 8 threads
+[lsm f] load: 8.1s, 123672 ops/s, p99 129.2 us
+[lsm f] run: 50.1s, 199645 ops/s, p50 11.1 us, p99 196.7 us, p99.9 1119.2 us, space amp 1.32, write amp 3.38
+== run 1 workload f head lsm 4 min load 5.50 4.92 3.65
+[lsm f] run 0 load 1000000 records x 1000 B on 8 threads
+[lsm f] load: 7.6s, 132440 ops/s, p99 120.6 us
+[lsm f] run: 48.3s, 206940 ops/s, p50 11.1 us, p99 184.6 us, p99.9 997.9 us, space amp 1.31, write amp 3.15
+== run 1 workload f head rocksdb on  load 5.23 4.89 3.71
+[rocksdb f] run 0 load 1000000 records x 1000 B on 8 threads
+[rocksdb f] load: 21.5s, 46532 ops/s, p99 413.2 us
+[rocksdb f] run: 204.0s, 49014 ops/s, p50 70.0 us, p99 976.9 us, p99.9 3147.8 us, space amp 1.33, write amp 2.88
+== run 1 workload f head rocksdb off  load 5.93 5.33 4.14
+[rocksdb f] run 0 load 1000000 records x 1000 B on 8 threads
+[rocksdb f] load: 15.0s, 66846 ops/s, p99 253.7 us
+[rocksdb f] run: 94.0s, 106401 ops/s, p50 16.7 us, p99 302.3 us, p99.9 1891.3 us, space amp 1.33, write amp n/a
+== run 2 workload a head lsm 1 min load 5.50 5.40 4.31
+[lsm a] run 0 load 1000000 records x 1000 B on 8 threads
+[lsm a] load: 8.1s, 123740 ops/s, p99 129.3 us
+[lsm a] run: 44.5s, 224931 ops/s, p50 11.8 us, p99 154.0 us, p99.9 1072.1 us, space amp 1.38, write amp 3.12
+== run 2 workload a head lsm 4 rr load 4.92 5.22 4.30
+[lsm a] run 0 load 1000000 records x 1000 B on 8 threads
+[lsm a] load: 7.7s, 129957 ops/s, p99 123.8 us
+[lsm a] run: 48.8s, 204730 ops/s, p50 11.6 us, p99 165.6 us, p99.9 1260.5 us, space amp 1.26, write amp 3.43
+== run 2 workload a head lsm 4 min load 4.89 5.15 4.34
+[lsm a] run 0 load 1000000 records x 1000 B on 8 threads
+[lsm a] load: 7.7s, 129369 ops/s, p99 124.9 us
+[lsm a] run: 46.1s, 217017 ops/s, p50 11.7 us, p99 152.2 us, p99.9 1123.3 us, space amp 1.30, write amp 3.16
+== run 2 workload a head rocksdb on  load 5.47 5.29 4.44
+[rocksdb a] run 0 load 1000000 records x 1000 B on 8 threads
+[rocksdb a] load: 21.6s, 46402 ops/s, p99 394.0 us
+[rocksdb a] run: 160.0s, 62496 ops/s, p50 68.0 us, p99 662.0 us, p99.9 3035.1 us, space amp 1.33, write amp 2.88
+== run 2 workload a head rocksdb off  load 5.37 5.24 4.57
+[rocksdb a] run 0 load 1000000 records x 1000 B on 8 threads
+[rocksdb a] load: 14.8s, 67607 ops/s, p99 251.4 us
+[rocksdb a] run: 87.5s, 114251 ops/s, p50 17.8 us, p99 264.4 us, p99.9 1637.4 us, space amp 1.33, write amp n/a
+== run 2 workload a head lsm 1 rr load 4.94 5.04 4.56
+[lsm a] run 0 load 1000000 records x 1000 B on 8 threads
+[lsm a] load: 8.1s, 123553 ops/s, p99 122.9 us
+[lsm a] run: 43.4s, 230479 ops/s, p50 10.7 us, p99 153.1 us, p99.9 1101.8 us, space amp 1.36, write amp 3.46
+== run 2 workload f head lsm 1 min load 5.04 5.03 4.58
+[lsm f] run 0 load 1000000 records x 1000 B on 8 threads
+[lsm f] load: 7.5s, 132971 ops/s, p99 120.2 us
+[lsm f] run: 45.8s, 218437 ops/s, p50 10.5 us, p99 175.2 us, p99.9 992.8 us, space amp 1.33, write amp 3.14
+== run 2 workload f head lsm 4 rr load 4.58 4.89 4.56
+[lsm f] run 0 load 1000000 records x 1000 B on 8 threads
+[lsm f] load: 7.4s, 135924 ops/s, p99 119.0 us
+[lsm f] run: 48.5s, 206123 ops/s, p50 10.7 us, p99 182.8 us, p99.9 1022.5 us, space amp 1.32, write amp 3.27
+== run 2 workload f head lsm 4 min load 5.47 5.12 4.66
+[lsm f] run 0 load 1000000 records x 1000 B on 8 threads
+[lsm f] load: 7.4s, 134959 ops/s, p99 120.5 us
+[lsm f] run: 48.4s, 206507 ops/s, p50 11.1 us, p99 185.9 us, p99.9 1039.9 us, space amp 1.30, write amp 3.14
+== run 2 workload f head rocksdb on  load 5.55 5.18 4.71
+[rocksdb f] run 0 load 1000000 records x 1000 B on 8 threads
+[rocksdb f] load: 21.4s, 46625 ops/s, p99 453.4 us
+[rocksdb f] run: 204.5s, 48897 ops/s, p50 69.9 us, p99 989.2 us, p99.9 3186.7 us, space amp 1.33, write amp 2.88
+== run 2 workload f head rocksdb off  load 4.68 5.02 4.75
+[rocksdb f] run 0 load 1000000 records x 1000 B on 8 threads
+[rocksdb f] load: 15.0s, 66522 ops/s, p99 249.1 us
+[rocksdb f] run: 96.0s, 104148 ops/s, p50 18.1 us, p99 320.5 us, p99.9 2111.5 us, space amp 1.33, write amp n/a
+== run 2 workload f head lsm 1 rr load 4.57 4.88 4.73
+[lsm f] run 0 load 1000000 records x 1000 B on 8 threads
+[lsm f] load: 8.8s, 113480 ops/s, p99 136.8 us
+[lsm f] run: 51.1s, 195762 ops/s, p50 12.2 us, p99 218.8 us, p99.9 1177.6 us, space amp 1.37, write amp 3.45
+== run 3 workload a head lsm 4 rr load 4.09 4.73 4.69
+[lsm a] run 0 load 1000000 records x 1000 B on 8 threads
+[lsm a] load: 8.4s, 118661 ops/s, p99 133.4 us
+[lsm a] run: 51.0s, 196091 ops/s, p50 13.5 us, p99 179.1 us, p99.9 1252.4 us, space amp 1.25, write amp 3.31
+== run 3 workload a head lsm 4 min load 4.53 4.69 4.67
+[lsm a] run 0 load 1000000 records x 1000 B on 8 threads
+[lsm a] load: 8.5s, 117901 ops/s, p99 134.5 us
+[lsm a] run: 49.2s, 203450 ops/s, p50 13.6 us, p99 172.3 us, p99.9 1120.3 us, space amp 1.32, write amp 3.16
+== run 3 workload a head rocksdb on  load 4.22 4.60 4.65
+[rocksdb a] run 0 load 1000000 records x 1000 B on 8 threads
+[rocksdb a] load: 21.8s, 45941 ops/s, p99 447.0 us
+[rocksdb a] run: 165.3s, 60490 ops/s, p50 71.5 us, p99 686.1 us, p99.9 3070.0 us, space amp 1.33, write amp 2.88
+== run 3 workload a head rocksdb off  load 5.72 5.21 4.88
+[rocksdb a] run 0 load 1000000 records x 1000 B on 8 threads
+[rocksdb a] load: 15.2s, 65903 ops/s, p99 250.6 us
+[rocksdb a] run: 89.5s, 111711 ops/s, p50 19.2 us, p99 272.4 us, p99.9 1843.2 us, space amp 1.33, write amp n/a
+== run 3 workload a head lsm 1 rr load 5.52 5.20 4.91
+[lsm a] run 0 load 1000000 records x 1000 B on 8 threads
+[lsm a] load: 8.7s, 114578 ops/s, p99 136.2 us
+[lsm a] run: 47.4s, 211091 ops/s, p50 12.7 us, p99 169.2 us, p99.9 1264.6 us, space amp 1.37, write amp 3.38
+== run 3 workload a head lsm 1 min load 5.22 5.15 4.91
+[lsm a] run 0 load 1000000 records x 1000 B on 8 threads
+[lsm a] load: 8.7s, 115523 ops/s, p99 134.8 us
+[lsm a] run: 47.9s, 208799 ops/s, p50 13.4 us, p99 171.5 us, p99.9 1160.2 us, space amp 1.32, write amp 3.14
+== run 3 workload f head lsm 4 rr load 4.26 4.88 4.83
+[lsm f] run 0 load 1000000 records x 1000 B on 8 threads
+[lsm f] load: 8.4s, 119061 ops/s, p99 134.4 us
+[lsm f] run: 53.7s, 186143 ops/s, p50 12.4 us, p99 224.3 us, p99.9 1124.4 us, space amp 1.32, write amp 3.42
+== run 3 workload f head lsm 4 min load 5.36 5.02 4.88
+[lsm f] run 0 load 1000000 records x 1000 B on 8 threads
+[lsm f] load: 8.5s, 117523 ops/s, p99 135.0 us
+[lsm f] run: 51.4s, 194399 ops/s, p50 12.3 us, p99 206.5 us, p99.9 1082.4 us, space amp 1.33, write amp 3.15
+== run 3 workload f head rocksdb on  load 5.26 4.99 4.88
+[rocksdb f] run 0 load 1000000 records x 1000 B on 8 threads
+[rocksdb f] load: 21.8s, 45792 ops/s, p99 434.7 us
+[rocksdb f] run: 208.0s, 48076 ops/s, p50 71.7 us, p99 1002.5 us, p99.9 3174.4 us, space amp 1.33, write amp 2.88
+== run 3 workload f head rocksdb off  load 5.13 5.15 4.97
+[rocksdb f] run 0 load 1000000 records x 1000 B on 8 threads
+[rocksdb f] load: 15.0s, 66843 ops/s, p99 251.1 us
+[rocksdb f] run: 95.9s, 104254 ops/s, p50 17.9 us, p99 319.0 us, p99.9 1916.9 us, space amp 1.33, write amp n/a
+== run 3 workload f head lsm 1 rr load 5.22 5.10 4.97
+[lsm f] run 0 load 1000000 records x 1000 B on 8 threads
+[lsm f] load: 8.8s, 113837 ops/s, p99 138.6 us
+[lsm f] run: 50.8s, 196880 ops/s, p50 12.2 us, p99 210.7 us, p99.9 1103.9 us, space amp 1.37, write amp 3.38
+== run 3 workload f head lsm 1 min load 4.78 4.99 4.94
+[lsm f] run 0 load 1000000 records x 1000 B on 8 threads
+[lsm f] load: 8.9s, 112992 ops/s, p99 133.8 us
+[lsm f] run: 50.2s, 199053 ops/s, p50 12.3 us, p99 204.4 us, p99.9 1089.5 us, space amp 1.33, write amp 3.14
+== pass 1M
+== run 1 workload a head lsm 1 rr load 4.69 4.95 4.93
+[lsm a] run 0 load 1000000 records x 1000 B on 8 threads
+[lsm a] load: 8.7s, 114680 ops/s, p99 134.8 us
+[lsm a] run: 5.1s, 197761 ops/s, p50 13.1 us, p99 198.7 us, p99.9 1479.7 us, space amp 1.18, write amp 3.97
+== run 1 workload a head lsm 1 min load 4.56 4.90 4.91
+[lsm a] run 0 load 1000000 records x 1000 B on 8 threads
+[lsm a] load: 8.5s, 117123 ops/s, p99 143.2 us
+[lsm a] run: 5.0s, 198476 ops/s, p50 13.8 us, p99 185.3 us, p99.9 1456.1 us, space amp 1.17, write amp 3.85
+== run 1 workload a head lsm 4 rr load 4.22 4.81 4.88
+[lsm a] run 0 load 1000000 records x 1000 B on 8 threads
+[lsm a] load: 8.3s, 120399 ops/s, p99 134.7 us
+[lsm a] run: 4.9s, 205957 ops/s, p50 15.7 us, p99 160.1 us, p99.9 880.6 us, space amp 1.19, write amp 3.88
+== run 1 workload a head lsm 4 min load 4.01 4.72 4.85
+[lsm a] run 0 load 1000000 records x 1000 B on 8 threads
+[lsm a] load: 8.2s, 121343 ops/s, p99 133.9 us
+[lsm a] run: 5.3s, 187152 ops/s, p50 13.6 us, p99 190.0 us, p99.9 1370.1 us, space amp 1.16, write amp 4.09
+== run 1 workload a head rocksdb on  load 4.37 4.77 4.87
+[rocksdb a] run 0 load 1000000 records x 1000 B on 8 threads
+[rocksdb a] load: 21.9s, 45673 ops/s, p99 403.5 us
+[rocksdb a] run: 16.0s, 62540 ops/s, p50 74.3 us, p99 594.4 us, p99.9 2951.2 us, space amp 1.20, write amp 3.37
+== run 1 workload a head rocksdb off  load 4.24 4.69 4.83
+[rocksdb a] run 0 load 1000000 records x 1000 B on 8 threads
+[rocksdb a] load: 15.0s, 66614 ops/s, p99 255.4 us
+[rocksdb a] run: 8.9s, 112360 ops/s, p50 20.4 us, p99 259.6 us, p99.9 1175.6 us, space amp 1.20, write amp n/a
+== run 1 workload f head lsm 1 rr load 4.18 4.65 4.82
+[lsm f] run 0 load 1000000 records x 1000 B on 8 threads
+[lsm f] load: 8.8s, 113989 ops/s, p99 133.5 us
+[lsm f] run: 5.4s, 185434 ops/s, p50 12.9 us, p99 230.3 us, p99.9 1247.2 us, space amp 1.16, write amp 4.11
+== run 1 workload f head lsm 1 min load 3.91 4.57 4.79
+[lsm f] run 0 load 1000000 records x 1000 B on 8 threads
+[lsm f] load: 8.7s, 114864 ops/s, p99 132.4 us
+[lsm f] run: 5.3s, 187241 ops/s, p50 12.9 us, p99 228.7 us, p99.9 1265.7 us, space amp 1.17, write amp 3.89
+== run 1 workload f head lsm 4 rr load 4.03 4.56 4.78
+[lsm f] run 0 load 1000000 records x 1000 B on 8 threads
+[lsm f] load: 8.5s, 117009 ops/s, p99 138.5 us
+[lsm f] run: 6.3s, 159450 ops/s, p50 12.8 us, p99 276.2 us, p99.9 1537.0 us, space amp 2.00, write amp 4.14
+== run 1 workload f head lsm 4 min load 4.38 4.60 4.79
+[lsm f] run 0 load 1000000 records x 1000 B on 8 threads
+[lsm f] load: 8.6s, 116402 ops/s, p99 137.3 us
+[lsm f] run: 5.0s, 199355 ops/s, p50 13.4 us, p99 197.0 us, p99.9 983.6 us, space amp 1.19, write amp 3.78
+== run 1 workload f head rocksdb on  load 3.84 4.47 4.75
+[rocksdb f] run 0 load 1000000 records x 1000 B on 8 threads
+[rocksdb f] load: 21.8s, 45834 ops/s, p99 471.6 us
+[rocksdb f] run: 20.2s, 49430 ops/s, p50 72.6 us, p99 900.6 us, p99.9 3119.1 us, space amp 1.20, write amp 3.37
+== run 1 workload f head rocksdb off  load 3.51 4.28 4.66
+[rocksdb f] run 0 load 1000000 records x 1000 B on 8 threads
+[rocksdb f] load: 14.9s, 66926 ops/s, p99 251.9 us
+[rocksdb f] run: 9.5s, 105083 ops/s, p50 18.8 us, p99 296.2 us, p99.9 1301.5 us, space amp 1.20, write amp n/a
+== run 2 workload a head lsm 1 min load 3.83 4.29 4.66
+[lsm a] run 0 load 1000000 records x 1000 B on 8 threads
+[lsm a] load: 8.4s, 118382 ops/s, p99 135.9 us
+[lsm a] run: 4.9s, 203030 ops/s, p50 13.5 us, p99 177.4 us, p99.9 1334.3 us, space amp 1.17, write amp 3.85
+== run 2 workload a head lsm 4 rr load 3.51 4.19 4.62
+[lsm a] run 0 load 1000000 records x 1000 B on 8 threads
+[lsm a] load: 8.6s, 116159 ops/s, p99 135.0 us
+[lsm a] run: 4.7s, 214514 ops/s, p50 14.8 us, p99 153.5 us, p99.9 943.1 us, space amp 1.19, write amp 3.88
+== run 2 workload a head lsm 4 min load 3.25 4.10 4.58
+[lsm a] run 0 load 1000000 records x 1000 B on 8 threads
+[lsm a] load: 8.3s, 120692 ops/s, p99 131.8 us
+[lsm a] run: 4.6s, 216558 ops/s, p50 14.6 us, p99 151.8 us, p99.9 942.1 us, space amp 1.19, write amp 3.78
+== run 2 workload a head rocksdb on  load 3.36 4.08 4.56
+[rocksdb a] run 0 load 1000000 records x 1000 B on 8 threads
+[rocksdb a] load: 21.7s, 46019 ops/s, p99 432.1 us
+[rocksdb a] run: 15.8s, 63173 ops/s, p50 73.2 us, p99 592.4 us, p99.9 2848.8 us, space amp 1.20, write amp 3.37
+== run 2 workload a head rocksdb off  load 3.90 4.10 4.55
+[rocksdb a] run 0 load 1000000 records x 1000 B on 8 threads
+[rocksdb a] load: 15.1s, 66287 ops/s, p99 251.6 us
+[rocksdb a] run: 8.9s, 112704 ops/s, p50 20.9 us, p99 256.5 us, p99.9 1112.1 us, space amp 1.20, write amp n/a
+== run 2 workload a head lsm 1 rr load 4.06 4.13 4.55
+[lsm a] run 0 load 1000000 records x 1000 B on 8 threads
+[lsm a] load: 8.8s, 113624 ops/s, p99 135.9 us
+[lsm a] run: 4.9s, 205676 ops/s, p50 13.2 us, p99 178.3 us, p99.9 1213.4 us, space amp 1.18, write amp 3.97
+== run 2 workload f head lsm 1 min load 3.72 4.05 4.51
+[lsm f] run 0 load 1000000 records x 1000 B on 8 threads
+[lsm f] load: 8.7s, 114569 ops/s, p99 138.9 us
+[lsm f] run: 5.5s, 183216 ops/s, p50 13.4 us, p99 231.8 us, p99.9 1262.6 us, space amp 1.17, write amp 3.94
+== run 2 workload f head lsm 4 rr load 3.80 4.05 4.50
+[lsm f] run 0 load 1000000 records x 1000 B on 8 threads
+[lsm f] load: 8.6s, 116081 ops/s, p99 137.7 us
+[lsm f] run: 6.1s, 164197 ops/s, p50 12.8 us, p99 273.4 us, p99.9 1640.4 us, space amp 1.94, write amp 4.09
+== run 2 workload f head lsm 4 min load 4.10 4.11 4.52
+[lsm f] run 0 load 1000000 records x 1000 B on 8 threads
+[lsm f] load: 8.5s, 118256 ops/s, p99 137.0 us
+[lsm f] run: 5.6s, 179819 ops/s, p50 13.1 us, p99 224.1 us, p99.9 1095.7 us, space amp 1.17, write amp 4.03
+== run 2 workload f head rocksdb on  load 4.60 4.22 4.55
+[rocksdb f] run 0 load 1000000 records x 1000 B on 8 threads
+[rocksdb f] load: 22.1s, 45245 ops/s, p99 428.5 us
+[rocksdb f] run: 20.6s, 48599 ops/s, p50 74.3 us, p99 908.8 us, p99.9 3074.0 us, space amp 1.20, write amp 3.37
+== run 2 workload f head rocksdb off  load 5.06 4.41 4.60
+[rocksdb f] run 0 load 1000000 records x 1000 B on 8 threads
+[rocksdb f] load: 15.1s, 66238 ops/s, p99 254.3 us
+[rocksdb f] run: 9.6s, 103828 ops/s, p50 19.2 us, p99 301.6 us, p99.9 1415.2 us, space amp 1.20, write amp n/a
+== run 2 workload f head lsm 1 rr load 5.05 4.46 4.61
+[lsm f] run 0 load 1000000 records x 1000 B on 8 threads
+[lsm f] load: 8.7s, 115400 ops/s, p99 134.5 us
+[lsm f] run: 5.2s, 191436 ops/s, p50 12.7 us, p99 224.9 us, p99.9 1116.2 us, space amp 1.18, write amp 3.93
+== run 3 workload a head lsm 4 rr load 5.00 4.47 4.61
+[lsm a] run 0 load 1000000 records x 1000 B on 8 threads
+[lsm a] load: 8.3s, 120315 ops/s, p99 133.2 us
+[lsm a] run: 6.1s, 164133 ops/s, p50 13.1 us, p99 200.7 us, p99.9 1692.7 us, space amp 2.04, write amp 4.10
+== run 3 workload a head lsm 4 min load 4.78 4.46 4.60
+[lsm a] run 0 load 1000000 records x 1000 B on 8 threads
+[lsm a] load: 8.4s, 119476 ops/s, p99 130.9 us
+[lsm a] run: 4.8s, 209390 ops/s, p50 15.4 us, p99 158.8 us, p99.9 886.3 us, space amp 1.19, write amp 3.78
+== run 3 workload a head rocksdb on  load 4.63 4.44 4.59
+[rocksdb a] run 0 load 1000000 records x 1000 B on 8 threads
+[rocksdb a] load: 21.9s, 45573 ops/s, p99 426.2 us
+[rocksdb a] run: 15.8s, 63241 ops/s, p50 73.1 us, p99 585.7 us, p99.9 2885.6 us, space amp 1.20, write amp 3.38
+== run 3 workload a head rocksdb off  load 4.50 4.43 4.58
+[rocksdb a] run 0 load 1000000 records x 1000 B on 8 threads
+[rocksdb a] load: 15.1s, 66249 ops/s, p99 252.8 us
+[rocksdb a] run: 8.9s, 112067 ops/s, p50 21.0 us, p99 260.5 us, p99.9 1140.7 us, space amp 1.20, write amp n/a
+== run 3 workload a head lsm 1 rr load 4.75 4.50 4.60
+[lsm a] run 0 load 1000000 records x 1000 B on 8 threads
+[lsm a] load: 9.0s, 111277 ops/s, p99 135.9 us
+[lsm a] run: 5.0s, 199179 ops/s, p50 13.7 us, p99 180.5 us, p99.9 1447.9 us, space amp 1.18, write amp 3.93
+== run 3 workload a head lsm 1 min load 4.58 4.47 4.59
+[lsm a] run 0 load 1000000 records x 1000 B on 8 threads
+[lsm a] load: 8.9s, 112873 ops/s, p99 136.4 us
+[lsm a] run: 5.0s, 198464 ops/s, p50 14.0 us, p99 179.7 us, p99.9 1327.1 us, space amp 1.17, write amp 3.81
+== run 3 workload f head lsm 4 rr load 4.82 4.53 4.61
+[lsm f] run 0 load 1000000 records x 1000 B on 8 threads
+[lsm f] load: 8.5s, 118172 ops/s, p99 134.5 us
+[lsm f] run: 6.2s, 161624 ops/s, p50 12.9 us, p99 271.6 us, p99.9 1485.8 us, space amp 2.00, write amp 4.05
+== run 3 workload f head lsm 4 min load 4.31 4.43 4.57
+[lsm f] run 0 load 1000000 records x 1000 B on 8 threads
+[lsm f] load: 8.7s, 115294 ops/s, p99 134.9 us
+[lsm f] run: 5.0s, 199415 ops/s, p50 13.5 us, p99 196.9 us, p99.9 963.1 us, space amp 1.19, write amp 3.83
+== run 3 workload f head rocksdb on  load 4.54 4.48 4.59
+[rocksdb f] run 0 load 1000000 records x 1000 B on 8 threads
+[rocksdb f] load: 21.8s, 45960 ops/s, p99 418.6 us
+[rocksdb f] run: 20.3s, 49200 ops/s, p50 73.6 us, p99 901.1 us, p99.9 3047.4 us, space amp 1.20, write amp 3.38
+== run 3 workload f head rocksdb off  load 5.38 4.70 4.65
+[rocksdb f] run 0 load 1000000 records x 1000 B on 8 threads
+[rocksdb f] load: 15.0s, 66774 ops/s, p99 253.4 us
+[rocksdb f] run: 9.5s, 104779 ops/s, p50 19.0 us, p99 298.2 us, p99.9 1386.5 us, space amp 1.20, write amp n/a
+== run 3 workload f head lsm 1 rr load 4.58 4.57 4.61
+[lsm f] run 0 load 1000000 records x 1000 B on 8 threads
+[lsm f] load: 8.6s, 116007 ops/s, p99 139.1 us
+[lsm f] run: 5.2s, 191238 ops/s, p50 12.8 us, p99 222.2 us, p99.9 1103.9 us, space amp 1.18, write amp 3.93
+== run 3 workload f head lsm 1 min load 4.17 4.47 4.58
+[lsm f] run 0 load 1000000 records x 1000 B on 8 threads
+[lsm f] load: 8.5s, 117560 ops/s, p99 131.2 us
+[lsm f] run: 5.2s, 190739 ops/s, p50 12.7 us, p99 221.3 us, p99.9 1202.2 us, space amp 1.17, write amp 3.90
+== table out10m
+Write amplification: the operating system's per-process count, for every configuration.
+
+### Workload A
+
+| Configuration | runs | write amp: median (vs RocksDB), range | space amp: median (vs RocksDB), range | ops/s median |
+| --- | --- | --- | --- | --- |
+| lsm, 1 thread(s), round-robin | 3 | 3.39 (1.17x), 3.38 to 3.46 | 1.37 (1.03x), 1.36 to 1.37 | 216k |
+| lsm, 1 thread(s), min-overlap | 3 | 3.13 (1.09x), 3.12 to 3.14 | 1.32 (0.99x), 1.32 to 1.38 | 225k |
+| lsm, 4 thread(s), round-robin | 3 | 3.31 (1.15x), 3.19 to 3.43 | 1.26 (0.95x), 1.25 to 1.31 | 205k |
+| lsm, 4 thread(s), min-overlap | 3 | 3.16 (1.10x), 3.12 to 3.16 | 1.32 (0.99x), 1.30 to 1.38 | 217k |
+| rocksdb, statistics on | 3 | 2.89 (1.00x), 2.89 to 2.89 | 1.33 (1.00x), 1.33 to 1.33 | 62k |
+| rocksdb, statistics off | 3 | 2.89, 2.89 to 2.89 | 1.33, 1.33 to 1.33 | 114k |
+
+### Workload F
+
+| Configuration | runs | write amp: median (vs RocksDB), range | space amp: median (vs RocksDB), range | ops/s median |
+| --- | --- | --- | --- | --- |
+| lsm, 1 thread(s), round-robin | 3 | 3.39 (1.17x), 3.38 to 3.45 | 1.37 (1.03x), 1.37 to 1.39 | 197k |
+| lsm, 1 thread(s), min-overlap | 3 | 3.15 (1.09x), 3.15 to 3.15 | 1.33 (1.00x), 1.33 to 1.33 | 214k |
+| lsm, 4 thread(s), round-robin | 3 | 3.38 (1.17x), 3.28 to 3.42 | 1.32 (0.99x), 1.32 to 1.32 | 200k |
+| lsm, 4 thread(s), min-overlap | 3 | 3.15 (1.09x), 3.14 to 3.16 | 1.31 (0.99x), 1.30 to 1.33 | 207k |
+| rocksdb, statistics on | 3 | 2.89 (1.00x), 2.89 to 2.89 | 1.33 (1.00x), 1.33 to 1.33 | 49k |
+| rocksdb, statistics off | 3 | 2.89, 2.89 to 2.89 | 1.33, 1.33 to 1.33 | 104k |
+
+== table out1m
+Write amplification: the operating system's per-process count, for every configuration.
+
+### Workload A
+
+| Configuration | runs | write amp: median (vs RocksDB), range | space amp: median (vs RocksDB), range | ops/s median |
+| --- | --- | --- | --- | --- |
+| lsm, 1 thread(s), round-robin | 3 | 3.97 (1.18x), 3.93 to 3.97 | 1.18 (0.98x), 1.18 to 1.18 | 199k |
+| lsm, 1 thread(s), min-overlap | 3 | 3.85 (1.14x), 3.81 to 3.85 | 1.17 (0.97x), 1.17 to 1.17 | 198k |
+| lsm, 4 thread(s), round-robin | 3 | 3.88 (1.15x), 3.88 to 4.36 | 1.19 (0.99x), 1.19 to 2.04 | 206k |
+| lsm, 4 thread(s), min-overlap | 3 | 3.78 (1.12x), 3.78 to 4.09 | 1.19 (0.99x), 1.16 to 1.19 | 209k |
+| rocksdb, statistics on | 3 | 3.38 (1.00x), 3.38 to 3.38 | 1.20 (1.00x), 1.20 to 1.20 | 63k |
+| rocksdb, statistics off | 3 | 3.38, 3.38 to 3.38 | 1.20, 1.20 to 1.20 | 112k |
+
+### Workload F
+
+| Configuration | runs | write amp: median (vs RocksDB), range | space amp: median (vs RocksDB), range | ops/s median |
+| --- | --- | --- | --- | --- |
+| lsm, 1 thread(s), round-robin | 3 | 3.93 (1.16x), 3.93 to 4.11 | 1.18 (0.98x), 1.16 to 1.18 | 191k |
+| lsm, 1 thread(s), min-overlap | 3 | 3.90 (1.15x), 3.89 to 3.94 | 1.17 (0.98x), 1.17 to 1.17 | 187k |
+| lsm, 4 thread(s), round-robin | 3 | 4.31 (1.28x), 4.27 to 4.36 | 2.00 (1.66x), 1.94 to 2.00 | 162k |
+| lsm, 4 thread(s), min-overlap | 3 | 3.83 (1.13x), 3.78 to 4.03 | 1.19 (0.99x), 1.17 to 1.19 | 199k |
+| rocksdb, statistics on | 3 | 3.38 (1.00x), 3.38 to 3.38 | 1.20 (1.00x), 1.20 to 1.20 | 49k |
+| rocksdb, statistics off | 3 | 3.38, 3.38 to 3.38 | 1.20, 1.20 to 1.20 | 105k |
+
+== raw out10m: see ycsb-10m.jsonl (36 rows)
+== raw out1m: see ycsb-1m.jsonl (36 rows)
+--- rc=0 seconds=4655
