@@ -687,7 +687,7 @@ Under clock skew, two 10-hour campaigns ran at one commit (`bddd6ef`):
 one with the skew nemesis, and one without it as the comparison. The
 skewed campaign (run 48428114133) injected 10,950 faults: 2,192 kills,
 2,194 pauses, 2,221 partitions, 2,180 disk stalls and 2,163 wall-clock
-steps of up to 600 s either way. The plain one (run 48428118208)
+steps of up to 600 s either way (569 of them back to 0, true time). The plain one (run 48428118208)
 injected 11,345. Each ran 60 chunks, with 0 SI violations and no
 anomalous, failed or undecided chunk. The skewed campaign's
 negative-control chunk ran a timestamp oracle that takes the leader's
@@ -700,8 +700,10 @@ That did not show. The median over chunks of conflicts per committed
 transaction was 0.481 with skew and 0.485 without. The harness does not
 count lock resolutions, so that part of the prediction is unmeasured.
 The two fault mixes differ: about a fifth of the skewed campaign's
-faults are clock steps, which stop nothing. So its higher commit count
-(6,344,104 against 5,386,893) is not an effect of skew
+faults are clock steps, which stop no process, so it had 8,787 kills,
+pauses, partitions and disk stalls against the plain one's 11,345. So
+its higher commit count (6,344,104 against 5,386,893) cannot be
+credited to skew, and skew may still have moved it either way
 (`results/evidence/campaigns/txn-skew-10h/`, `txn-10h/`).
 
 Stale read in the crash tests (CI run 47555405024): one possible cause is

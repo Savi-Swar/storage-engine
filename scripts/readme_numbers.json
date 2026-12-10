@@ -2957,7 +2957,7 @@
    ]
   },
   {
-   "text": "Under clock skew, two 10-hour campaigns ran at one commit (`bddd6ef`): one with the skew nemesis, and one without it as the comparison. The skewed campaign (run 48428114133) injected 10,950 faults: 2,192 kills, 2,194 pauses, 2,221 partitions, 2,180 disk stalls and 2,163 wall-clock steps of up to 600 s either way. The plain one (run 48428118208) injected 11,345. Each ran 60 chunks, with 0 SI violations and no anomalous, failed or undecided chunk. The skewed campaign's negative-control chunk ran a timestamp oracle that takes the leader's clock even when it is behind the last timestamp (`RKV_BREAK=tso-trusts-clock`). That bug fired at least 16 times, and the chunk was caught: a transaction committed at a timestamp below its own start. The prediction was that skew would cost aborts, because a forward step makes live locks look expired and readers roll them back. That did not show. The median over chunks of conflicts per committed transaction was 0.481 with skew and 0.485 without. The harness does not count lock resolutions, so that part of the prediction is unmeasured. The two fault mixes differ: about a fifth of the skewed campaign's faults are clock steps, which stop nothing. So its higher commit count (6,344,104 against 5,386,893) is not an effect of skew (`results/evidence/campaigns/txn-skew-10h/`, `txn-10h/`).",
+   "text": "Under clock skew, two 10-hour campaigns ran at one commit (`bddd6ef`): one with the skew nemesis, and one without it as the comparison. The skewed campaign (run 48428114133) injected 10,950 faults: 2,192 kills, 2,194 pauses, 2,221 partitions, 2,180 disk stalls and 2,163 wall-clock steps of up to 600 s either way (569 of them back to 0, true time). The plain one (run 48428118208) injected 11,345. Each ran 60 chunks, with 0 SI violations and no anomalous, failed or undecided chunk. The skewed campaign's negative-control chunk ran a timestamp oracle that takes the leader's clock even when it is behind the last timestamp (`RKV_BREAK=tso-trusts-clock`). That bug fired at least 16 times, and the chunk was caught: a transaction committed at a timestamp below its own start. The prediction was that skew would cost aborts, because a forward step makes live locks look expired and readers roll them back. That did not show. The median over chunks of conflicts per committed transaction was 0.481 with skew and 0.485 without. The harness does not count lock resolutions, so that part of the prediction is unmeasured. The two fault mixes differ: about a fifth of the skewed campaign's faults are clock steps, which stop no process, so it had 8,787 kills, pauses, partitions and disk stalls against the plain one's 11,345. So its higher commit count (6,344,104 against 5,386,893) cannot be credited to skew, and skew may still have moved it either way (`results/evidence/campaigns/txn-skew-10h/`, `txn-10h/`).",
    "checks": [
     {
      "value": "10",
@@ -3030,6 +3030,14 @@
     {
      "value": "5,386,893",
      "expr": "f(load('results/evidence/campaigns/txn-10h/txn-stats.json')['committed'], ',')"
+    },
+    {
+     "value": "569",
+     "expr": "f(sum(n for a, n in load('results/evidence/campaigns/txn-skew-10h/nemesis.json')['by_action'].items() if a.startswith('clock of node') and a.endswith(' at +0.000 s')), ',')"
+    },
+    {
+     "value": "8,787",
+     "expr": "f(sum(v for k, v in load('results/evidence/campaigns/txn-skew-10h/summary.json')['faults_by_type'].items() if k != 'skew'), ',') if sum(v for k, v in load('results/evidence/campaigns/txn-skew-10h/summary.json')['faults_by_type'].items() if k != 'skew') == load('results/evidence/campaigns/txn-skew-10h/nemesis.json')['recoveries'] else 'counts disagree'"
     }
    ]
   }

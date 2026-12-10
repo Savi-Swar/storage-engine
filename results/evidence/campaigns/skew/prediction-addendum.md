@@ -338,7 +338,7 @@ chunks of 600 s:
 | 13: `tso-trusts-clock` is caught with skew in the mix | **Held.** It fired at least 16 times in the negative-control chunk, which was caught: a transaction committed below its own start, and audits saw wrong totals. |
 | 11 and 18: `local-reads` is caught with pinned readers | **Held.** It fired at least 2,097,152 times on followers, and the chunk was not linearizable. |
 | 6: skew raises the abort or lock-resolution count above the unskewed run's | **Not supported.** The median over chunks of conflicts per committed transaction was 0.481 with skew and 0.485 without. The harness does not count lock resolutions, so that half is unmeasured. |
-| 9: a forward jump costs liveness, with more aborts, fewer operations, or a chunk under `--min-ops` | **Not seen.** No chunk failed. The skewed run committed more transactions (6,344,104 against 5,386,893), but its fault mix differs: 2,163 of its 10,950 faults are clock steps, which interrupt nothing. Every one of the comparison's 11,345 faults (a kill, pause, partition or disk stall) interrupts some node's work. So the difference is not an effect of skew. |
+| 9: a forward jump costs liveness, with more aborts, fewer operations, or a chunk under `--min-ops` | **Not seen.** No chunk failed. The skewed run committed more transactions (6,344,104 against 5,386,893), but its fault mix differs: 2,163 of its 10,950 faults are clock steps, which stop no process, so it had 8,787 kills, pauses, partitions and disk stalls against the comparison's 11,345. So the difference cannot be credited to skew, and skew may still have moved it either way. |
 
 Prediction 6 was wrong, or at least not shown, and it stays here as made.
 A fair test of it needs the same number of disruptive faults in both runs,
