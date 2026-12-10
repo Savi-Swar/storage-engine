@@ -241,6 +241,10 @@ mod rocks {
                 opts.enable_statistics();
                 opts.set_statistics_level(rocksdb::statistics::StatsLevel::ExceptTimers);
             }
+            Ok("counters") => {
+                opts.enable_statistics();
+                opts.set_statistics_level(rocksdb::statistics::StatsLevel::ExceptHistogramOrTimers);
+            }
             _ => opts.enable_statistics(),
         }
         let mut bbo = BlockBasedOptions::default();
