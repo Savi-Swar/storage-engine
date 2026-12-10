@@ -32,6 +32,9 @@ pub struct ClusterConfig {
     pub io_fault_per_million: u64,
     /// Each engine WAL write fails once with this probability.
     pub wal_fault_per_million: u64,
+    /// Each Raft log append, hard-state write and sync fails once with this
+    /// probability; the replica stops itself (`Server::process_ready`).
+    pub raft_log_fault_per_million: u64,
     pub drop_per_million: u64,
     pub dup_per_million: u64,
 }
@@ -50,6 +53,7 @@ impl Default for ClusterConfig {
             failpoint_crash_per_million: 50_000,
             io_fault_per_million: 20_000,
             wal_fault_per_million: 2_000,
+            raft_log_fault_per_million: 500,
             drop_per_million: 5_000,
             dup_per_million: 5_000,
         }
@@ -257,6 +261,7 @@ pub fn run(seed: u64, cfg: &ClusterConfig, dir: &Path) -> Outcome {
     wc.failpoint_crash_per_million = cfg.failpoint_crash_per_million;
     wc.io_fault_per_million = cfg.io_fault_per_million;
     wc.wal_fault_per_million = cfg.wal_fault_per_million;
+    wc.raft_log_fault_per_million = cfg.raft_log_fault_per_million;
     wc.net.drop_per_million = cfg.drop_per_million;
     wc.net.dup_per_million = cfg.dup_per_million;
     let world = World::new(wc);

@@ -86,6 +86,10 @@ pub struct WorldConfig {
     pub io_fault_per_million: u64,
     /// Each engine WAL write (`rt::io_fault("wal")`) fails with this probability.
     pub wal_fault_per_million: u64,
+    /// Each Raft log append, hard-state write and sync
+    /// (`rt::io_fault("raft-log-append")`, `"raft-log-hard-state"`,
+    /// `"raft-log-sync"`) fails with this probability.
+    pub raft_log_fault_per_million: u64,
 }
 
 impl WorldConfig {
@@ -103,6 +107,7 @@ impl WorldConfig {
             failpoint_crash_per_million: 0,
             io_fault_per_million: 0,
             wal_fault_per_million: 0,
+            raft_log_fault_per_million: 0,
         }
     }
 }
@@ -855,8 +860,15 @@ impl Hooks for SimHooks {
             return true;
         }
         st.mix(0x10fa ^ hash_bytes(name.as_bytes()));
+        // Per-write points (the engine's WAL, the Raft log's sync, once per
+        // Ready) run far more often than a flush: they fail once, without
+        // taking the disk down.
+        let raft_log = name.starts_with("raft-log");
+        let per_write = name == "wal" || raft_log;
         let rate = if name == "wal" {
             self.world.cfg.wal_fault_per_million
+        } else if raft_log {
+            self.world.cfg.raft_log_fault_per_million
         } else {
             self.world.cfg.io_fault_per_million
         };
@@ -865,7 +877,7 @@ impl Hooks for SimHooks {
         }
         // A failed flush means the disk is down for 0.1 to 2 simulated
         // seconds; a failed WAL write is one transient error.
-        if name != "wal" {
+        if !per_write {
             let for_ns = 100_000_000 + st.fault.next_u64() % 1_900_000_000;
             st.io_down.insert(key, now + for_ns);
         }

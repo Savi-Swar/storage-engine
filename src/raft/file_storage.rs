@@ -141,6 +141,11 @@ impl FileStorage {
         if s.hard == hs {
             return Ok(());
         }
+        if crate::rt::io_fault("raft-log-hard-state") {
+            return Err(StorageError::Other(
+                "raft hard state write failed (injected)".into(),
+            ));
+        }
         s.hard = hs;
         let mut p = Vec::new();
         put_hard_state(&mut p, &hs);
@@ -156,6 +161,11 @@ impl FileStorage {
     pub fn append(&self, entries: &[Entry]) -> Result<()> {
         if entries.is_empty() {
             return Ok(());
+        }
+        if crate::rt::io_fault("raft-log-append") {
+            return Err(StorageError::Other(
+                "raft log append failed (injected)".into(),
+            ));
         }
         let mut s = self.inner.lock();
         let first = s.entries[0].index + 1;
@@ -254,8 +264,15 @@ impl FileStorage {
         s.rewrite()
     }
 
-    /// Make every mutation since the last `sync` durable.
+    /// Make every mutation since the last `sync` durable. Under a
+    /// simulation it may fail (`rt::io_fault("raft-log-sync")`), as a disk
+    /// can; so may `append` and `set_hard_state`, each at its own point.
     pub fn sync(&self) -> Result<()> {
+        if crate::rt::io_fault("raft-log-sync") {
+            return Err(StorageError::Other(
+                "raft log sync failed (injected)".into(),
+            ));
+        }
         self.inner.lock().sync_now()
     }
 

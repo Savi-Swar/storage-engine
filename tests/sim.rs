@@ -314,14 +314,14 @@ fn sweep_seed_18008659_serves_after_the_heal() {
 
 /// A seed whose schedule takes the restart path: a node that was up through
 /// the heal stops on damage from before it and is restarted once. Seed
-/// 18008659 took it until the leader stopped resending its log for every
-/// heartbeat reply (Dec 8), which moved that seed's schedule; 1256 is the
-/// one seed in 18008600..18009100 and 1..1501 that takes it since. If a
+/// 18008659 took it until Dec 8, then 1256 until the Raft log's own write
+/// failures were injected (Dec 10), which moved every schedule; 18008662 is
+/// the one seed in 18008600..18009100 and 1..1501 that takes it since. If a
 /// change to the schedule makes this fail, pin a seed that does (see
 /// docs/simulation.md).
 #[test]
-fn seed_1256_restarts_a_node_that_stops_after_the_heal() {
-    let (ok, rows) = sim(&["--scenario", "cluster", "--seed", "1256"]);
+fn a_pinned_seed_restarts_a_node_that_stops_after_the_heal() {
+    let (ok, rows) = sim(&["--scenario", "cluster", "--seed", "18008662"]);
     let r = &rows[0];
     assert!(ok && r["ok"] == true, "{r:#}");
     assert!(r["ok_ops_after_heal"].as_u64().unwrap() > 0, "{r:#}");
@@ -415,9 +415,43 @@ fn fifty_cluster_seeds_pass_with_faults() {
         ": apply ",
         ": session row at",
         ": cannot record the applied marker",
+        ": raft log sync failed",
     ] {
         let n = stops_at(site);
         assert!(n >= 10, "{n} fail-stops at {site:?}");
+    }
+}
+
+/// A failed Raft log append, hard-state write or sync stops the replica
+/// (`Server::process_ready`) instead of being reported to Raft as done.
+/// Until Dec 10 these failures were only logged and `advance` then counted
+/// the write durable; with the stops put back to logging, this test fails.
+#[test]
+fn a_failed_raft_log_write_stops_the_replica() {
+    let cfg = lsm::sim::cluster::ClusterConfig {
+        raft_log_fault_per_million: 20_000,
+        ..Default::default()
+    };
+    let mut stops = std::collections::BTreeMap::<String, u64>::new();
+    for seed in 1..=4 {
+        let dir = tempfile::tempdir().unwrap();
+        let out = lsm::sim::cluster::run(seed, &cfg, dir.path());
+        assert!(out.ok, "seed {seed}: {:?}, {}", out.failure, out.check);
+        for (k, v) in &out.world.fail_stops {
+            *stops.entry(k.clone()).or_default() += v;
+        }
+    }
+    for site in [
+        ": raft log append failed",
+        ": raft hard state write failed",
+        ": raft log sync failed",
+    ] {
+        let n: u64 = stops
+            .iter()
+            .filter(|(k, _)| k.contains(site))
+            .map(|(_, v)| v)
+            .sum();
+        assert!(n > 0, "no fail-stop at {site:?}: {stops:?}");
     }
 }
 

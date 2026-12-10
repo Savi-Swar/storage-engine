@@ -48,7 +48,7 @@ are. The seams are at their leaf calls, in `src/rt.rs`:
 | thread start                        | `rt::spawn` (a simulated thread's children stay simulated) |
 | `rand::random` (client session ids) | `rt::random_u64`                                           |
 | `failpoint(name)`                   | `rt::failpoint` (the simulation may crash the node there)  |
-| engine flush and WAL write          | `rt::io_fault` (the simulation may fail the I/O there)     |
+| engine flush and WAL write; Raft log append, hard-state write and sync | `rt::io_fault` (the simulation may fail the I/O there) |
 | a replica that can no longer be trusted | `rt::fail_stop` (a panic; in the simulation, a crash)  |
 | peer send, listener, reply          | `rt::send_raft`, `rt::listen`, `Replier::from_fn`          |
 | client request (socket)             | `rt::call`                                                 |
@@ -131,9 +131,12 @@ the digests do.
   stopped on such an error 23 ms after the heal and another crashed at a
   snapshot-install failpoint 0.2 s after it, which left one of three nodes
   and no operation could succeed. `tests/sim.rs` keeps that seed, and pins
-  seed 1256 for the restart itself: a later change to Raft's resends moved
+  another for the restart itself: a later change to Raft's resends moved
   18008659's schedule off that path, and 1256 was the one seed of 2,000
-  searched (18008600 to 18009099 and 1 to 1500, all passing) that takes it;
+  searched (18008600 to 18009099 and 1 to 1500, all passing) that took it.
+  Injecting the Raft log's own write failures (Dec 10) moved every
+  schedule again; 18008662 is now the one seed of those 2,000 (all
+  passing) that takes it;
 - the history is checked with `src/linearizability.rs`.
 
 `src/sim/engine.rs` is the second scenario: one engine with 1 KiB
@@ -249,9 +252,19 @@ What each part is shown by:
 - The snapshot record and install: they fired 5 times in 200 seeds and are
   not asserted.
 
-Not covered, and still logged and ignored: a failed Raft log append, hard
-state write or sync, and a failed write of the member list. The simulator
-injects no Raft-log faults. A WAL write that fails halfway leaves a torn
+A failed Raft log append, hard-state write or sync was also only logged
+until Dec 10, and the server then reported the write to Raft as done, so a
+vote or entries could count as durable that were not. Found in review, not
+by a run: no simulation or campaign injected those failures. Now each
+stops the replica (`Server::process_ready`), and the cluster scenario fails
+each with probability 0.05% (once, without taking the disk down).
+`a_failed_raft_log_write_stops_the_replica` raises that to 2% for four
+seeds and needs a stop at all three points; with the stops put back to
+logging, one of its seeds breaks Raft's own check ("appending 63 below
+committed 63").
+
+Not covered, and still logged and ignored: a failed write of the member
+list. A WAL write that fails halfway leaves a torn
 record; the engine keeps accepting writes, and a restart's log replay stops
 at the torn record, so later acknowledged writes in that file would be lost.
 The injected failure is all or nothing, so the simulator cannot show this.

@@ -1933,12 +1933,21 @@ impl Server {
                 );
             }
         }
+        // A write that failed must not be reported to the core as done
+        // (`advance` below): it would count entries or a vote as durable
+        // that may not be. Stop instead, as for a snapshot.
         if let Err(e) = self.storage.append(&rd.entries) {
-            eprintln!("rkv-{}: append: {e:?}", self.id);
+            super::rt::fail_stop(&format!(
+                "rkv-{} shard {}: raft log append failed: {e:?}",
+                self.id, self.shard
+            ));
         }
         if let Some(hs) = rd.hard_state {
             if let Err(e) = self.storage.set_hard_state(hs) {
-                eprintln!("rkv-{}: hard state: {e:?}", self.id);
+                super::rt::fail_stop(&format!(
+                    "rkv-{} shard {}: raft hard state write failed: {e:?}",
+                    self.id, self.shard
+                ));
             }
             self.status.term.store(hs.term, Ordering::Relaxed);
         }
@@ -1947,7 +1956,10 @@ impl Server {
             super::rt::sleep(Duration::from_millis(stall));
         }
         if let Err(e) = self.storage.sync() {
-            eprintln!("rkv-{}: sync: {e:?}", self.id);
+            super::rt::fail_stop(&format!(
+                "rkv-{} shard {}: raft log sync failed: {e:?}",
+                self.id, self.shard
+            ));
         }
 
         // 2. Send. A snapshot that is still the split placeholder is
