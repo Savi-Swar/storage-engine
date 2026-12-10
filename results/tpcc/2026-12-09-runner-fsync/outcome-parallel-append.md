@@ -50,8 +50,9 @@ measured with 1 terminal, 60 s with 32, two runs each, alternating.
 
 Not a quiet slot: the one-minute load was 2.3 to 6.0, other sessions'
 processes ran throughout (the top ten by CPU are in each run's
-`before.txt` and `after.txt`), and the laptop was on battery. No process
-was 1 GB or more resident when it started.
+`before.txt` and `after.txt`), and the laptop was on battery. A check
+at 04:57Z, before the first build, found no process 1 GB or more
+resident; the runs themselves record only the top ten by CPU.
 
 1. **Wrong.** 1 terminal: 270 and 300 after against 272 and 278 before,
    no gain, where at least 1.3x was predicted.

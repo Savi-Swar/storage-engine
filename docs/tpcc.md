@@ -690,3 +690,30 @@ been in the code since sharding arrived (Dec 3), so the earlier runner
 comparisons in this document ran with it on both sides. Their absolute
 numbers are lower than today's; whether each relative gain would be the
 same without it is not measured.
+
+## A leader's appends before its own fsync (Dec 10)
+
+Before, a leader synced its log and then sent the new entries, so every
+commit round, timestamps included, waited for the leader's fsync and
+then a follower's. Now (`raft::Ready::take_early_messages`, Raft thesis
+section 10.2.1) a leader sends its appends and heartbeats first and
+counts its own copy toward commit only after its write, in `advance`.
+The core simulator crashes nodes between a Ready's early messages and
+its write; a planted bug that sends acknowledgements early too is caught
+there (`tests/raft_sim.rs`).
+
+Measured with fsync on, against predictions pushed before each run
+(`results/tpcc/2026-12-09-runner-fsync/outcome-parallel-append.md`):
+
+- **On a runner** (Actions run 48471892388): no gain beyond noise.
+  32 terminals 21,848 against 20,759 on the medians, ranges overlapping;
+  1 terminal 4,858 against 4,309. That disk's fsync takes about 0.26 ms,
+  so there is little to overlap. Three of four predictions were wrong.
+- **On the laptop** (loaded, on battery; not a benchmark slot): no gain
+  at 1 terminal (270 and 300 against 272 and 278), and about 30% at 32
+  terminals (740 and 769 against 577 and 583). Both predictions were
+  wrong, in opposite directions, and neither result is explained.
+
+The change stays because it costs nothing measured and removes no
+safety check; its throughput claim is limited to the above.
+
