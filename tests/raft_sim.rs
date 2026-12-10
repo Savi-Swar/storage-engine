@@ -75,7 +75,16 @@ struct Sim {
     /// Per node: (client seq, read index) answered by ReadIndex, not yet served.
     ready_reads: HashMap<NodeId, Vec<(u64, u64)>>,
     stats: Stats,
+    /// Faults are on (the main loop, not the final heal).
+    faults: bool,
+    /// Planted bug for the negative control: every message of a Ready goes
+    /// out before its write, acknowledgements included.
+    early_acks: bool,
 }
+
+/// Chance that a node crashes after sending a Ready's early messages but
+/// before its write lands (the write is lost; what was sent stays sent).
+const CRASH_MID_WRITE: f64 = 0.01;
 
 #[derive(Default, Debug)]
 struct Stats {
@@ -88,6 +97,7 @@ struct Stats {
     ops_timeout: u32,
     elections: u32,
     ops_ok_after_heal: u32,
+    crashes_mid_write: u32,
 }
 
 impl Stats {
@@ -101,6 +111,7 @@ impl Stats {
         self.ops_timeout += s.ops_timeout;
         self.elections += s.elections;
         self.ops_ok_after_heal += s.ops_ok_after_heal;
+        self.crashes_mid_write += s.crashes_mid_write;
     }
 }
 
@@ -142,6 +153,8 @@ impl Sim {
             leaders_per_term: HashMap::new(),
             ready_reads: HashMap::new(),
             stats: Stats::default(),
+            faults: false,
+            early_acks: false,
         }
     }
 
@@ -448,6 +461,7 @@ impl Sim {
     }
 
     fn run(&mut self, steps: u64) {
+        self.faults = true;
         for _ in 0..steps {
             self.now += 1;
             let ids: Vec<NodeId> = self.nodes.keys().copied().collect();
@@ -478,6 +492,7 @@ impl Sim {
         }
         // Heal everything and let the group converge, so the final checks
         // see a quiescent system.
+        self.faults = false;
         let ids: Vec<NodeId> = self.nodes.keys().copied().collect();
         self.partition = vec![ids.clone()];
         for id in &ids {
@@ -598,7 +613,24 @@ impl Sim {
         }
         // Peek read states before process_ready consumes the Ready.
         // We do this by taking the Ready here and replicating process_ready.
-        let rd = node.raft.ready();
+        let mut rd = node.raft.ready();
+        // A leader's appends go out before its write, as the server sends
+        // them; then the node may crash before the write lands.
+        let early = if self.early_acks {
+            std::mem::take(&mut rd.messages)
+        } else {
+            rd.take_early_messages()
+        };
+        for m in early {
+            self.enqueue(m);
+        }
+        if self.faults && !rd.entries.is_empty() && self.rng.gen_bool(CRASH_MID_WRITE) {
+            self.nodes.get_mut(&id).unwrap().alive = false;
+            self.stats.crashes += 1;
+            self.stats.crashes_mid_write += 1;
+            return;
+        }
+        let node = self.nodes.get_mut(&id).unwrap();
         if let Some(ss) = rd.soft_state {
             if ss.role == Role::Leader {
                 self.stats.elections += 1;
@@ -646,7 +678,12 @@ impl Sim {
 }
 
 fn run_seed(seed: u64, nodes: usize, steps: u64) -> Stats {
+    run_seed_with(seed, nodes, steps, false)
+}
+
+fn run_seed_with(seed: u64, nodes: usize, steps: u64, early_acks: bool) -> Stats {
     let mut sim = Sim::new(seed, nodes);
+    sim.early_acks = early_acks;
     sim.run(steps);
     // Final: every alive node converged to the same committed state.
     let max_commit = sim
@@ -697,6 +734,29 @@ fn three_nodes_many_seeds() {
         "nemesis never fired: {total:?}"
     );
     assert!(total.ops_ok > 0, "no client operation completed: {total:?}");
+}
+
+/// Negative control for the crash between a Ready's early messages and its
+/// write: with every message sent early (a follower acknowledging entries
+/// it has not written), some seed loses a committed entry and a check
+/// fails. The same seeds pass with only a leader's appends sent early
+/// (`three_nodes_many_seeds`, `five_nodes_many_seeds`).
+#[test]
+fn acknowledging_before_the_write_is_caught() {
+    let mut caught = 0;
+    let mut mid_write = 0;
+    for seed in 1..=40 {
+        let r = std::panic::catch_unwind(|| run_seed_with(seed, 3, 1500, true));
+        match r {
+            Ok(s) => mid_write += s.crashes_mid_write,
+            Err(_) => caught += 1,
+        }
+    }
+    eprintln!("early acks: {caught} of 40 seeds caught; {mid_write} mid-write crashes in the rest");
+    assert!(
+        caught > 0,
+        "the planted early acknowledgement was never caught"
+    );
 }
 
 #[test]

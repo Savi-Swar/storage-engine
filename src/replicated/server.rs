@@ -1851,6 +1851,15 @@ impl Server {
     fn process_ready(&mut self) {
         let mut rd = self.node.ready();
 
+        // 0. A leader's appends and heartbeats go out before its own write,
+        // so the followers' fsyncs overlap the leader's instead of following
+        // it. The leader counts its own copy only after the write
+        // (`raft::Ready::take_early_messages`).
+        for m in rd.take_early_messages() {
+            self.peers.send(&m);
+            self.read_stats.msgs_out += 1;
+        }
+
         // 1. Persist, in order: snapshot, entries, hard state; then sync.
         if let Some(snap) = &rd.snapshot {
             // The core has moved to the snapshot already: a replica whose

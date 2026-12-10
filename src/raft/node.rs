@@ -206,6 +206,12 @@ pub struct SoftState {
 /// What the owner must do next. Persist `entries` and `hard_state` (and
 /// apply `snapshot`) before sending `messages`; apply `committed_entries`
 /// to the state machine; then call `advance`.
+///
+/// The one exception is [`Ready::take_early_messages`]: a leader's appends
+/// and heartbeats may go out before its own write, so the followers' disk
+/// writes overlap the leader's (Raft thesis, section 10.2.1). That is safe
+/// because a leader counts its own log toward commit only from `advance`,
+/// that is, once its write is durable.
 #[derive(Default, Debug)]
 pub struct Ready {
     pub soft_state: Option<SoftState>,
@@ -217,6 +223,26 @@ pub struct Ready {
     pub read_states: Vec<ReadState>,
     /// Index the owner will have applied after processing `committed_entries`.
     pub(crate) committed_through: u64,
+    /// This Ready changes neither term nor vote and installs no snapshot.
+    early_ok: bool,
+}
+
+impl Ready {
+    /// Remove and return the messages that may be sent before this Ready
+    /// is persisted: appends and heartbeats, when this Ready changes
+    /// neither the term nor the vote and installs no snapshot. A message
+    /// that answers another node (an append or vote response) always waits
+    /// for the write, as does anything sent in a term not yet durable.
+    pub fn take_early_messages(&mut self) -> Vec<Message> {
+        if !self.early_ok {
+            return Vec::new();
+        }
+        let (early, rest) = std::mem::take(&mut self.messages)
+            .into_iter()
+            .partition(|m| matches!(m.typ, MsgType::AppendEntries | MsgType::Heartbeat));
+        self.messages = rest;
+        early
+    }
 }
 
 pub struct RawNode<S: Storage> {
@@ -411,6 +437,10 @@ impl<S: Storage> RawNode<S> {
         if hs != self.prev_hard {
             rd.hard_state = Some(hs);
         }
+        rd.early_ok = self.role == Role::Leader
+            && hs.term == self.prev_hard.term
+            && hs.vote == self.prev_hard.vote
+            && self.log.pending_snapshot.is_none();
         rd.entries = self.log.unstable.clone();
         rd.snapshot = self.log.pending_snapshot.clone();
         rd.committed_entries = self.log.next_committed_entries();
@@ -438,6 +468,18 @@ impl<S: Storage> RawNode<S> {
         }
         if let Some(last) = rd.entries.last() {
             self.log.stable_to(last.index);
+            // Only now does a leader's own log count toward commit.
+            if self.role == Role::Leader && self.log.term(last.index) == Some(last.term) {
+                let me = self.id;
+                if self
+                    .prs
+                    .get_mut(&me)
+                    .is_some_and(|p| p.maybe_update(last.index))
+                    && self.maybe_commit()
+                {
+                    self.bcast_append();
+                }
+            }
         }
         if rd.committed_through > self.log.applied {
             self.log.applied_to(rd.committed_through);
@@ -624,12 +666,14 @@ impl<S: Storage> RawNode<S> {
         self.votes.clear();
         self.pending_reads.clear();
         let last = self.log.last_index();
+        // What this node's own log holds durably (see `advance`).
+        let durable = last.min(self.log.unstable_offset.saturating_sub(1));
         let me = self.id;
         for (id, p) in self.prs.iter_mut() {
             let learner = p.is_learner;
             *p = Progress::new(last + 1, learner);
             if *id == me {
-                p.matched = last;
+                p.matched = durable;
             }
         }
         self.pending_conf_index = 0;
@@ -844,13 +888,10 @@ impl<S: Storage> RawNode<S> {
             e.term = self.term;
             e.index = idx;
         }
+        // The leader's own progress moves in `advance`, once these are
+        // durable: counting them now would let a quorum include a copy
+        // that a crash before the write loses.
         self.log.append(&entries);
-        let last = self.log.last_index();
-        let me = self.id;
-        if let Some(p) = self.prs.get_mut(&me) {
-            p.maybe_update(last);
-        }
-        self.maybe_commit();
     }
 
     /// Advance commit index to the largest N replicated on a quorum with
@@ -1485,6 +1526,17 @@ mod tests {
         msgs
     }
 
+    /// `drain` until the node has nothing more to do. A lone leader needs
+    /// two rounds: its entry commits in `advance`, once written.
+    fn drain_all(n: &mut RawNode<MemStorage>, applied: &mut Vec<Entry>) {
+        for _ in 0..8 {
+            if !n.has_ready() {
+                return;
+            }
+            drain(n, applied);
+        }
+    }
+
     #[test]
     fn single_node_elects_itself_and_commits() {
         let mut n = node(1, &[1]);
@@ -1494,7 +1546,7 @@ mod tests {
         }
         assert_eq!(n.role, Role::Leader);
         assert!(n.propose(b"x".to_vec()));
-        drain(&mut n, &mut applied);
+        drain_all(&mut n, &mut applied);
         assert_eq!(
             applied
                 .iter()
@@ -1547,11 +1599,125 @@ mod tests {
         // Elected, no-op appended, nothing applied yet.
         assert!(!n.leader_caught_up());
         let mut applied = Vec::new();
-        drain(&mut n, &mut applied);
+        drain_all(&mut n, &mut applied);
         assert!(applied.iter().any(|e| e.kind == EntryKind::Noop));
         assert!(n.leader_caught_up());
         n.become_follower(n.term + 1, None);
         assert!(!n.leader_caught_up());
+    }
+
+    /// A lone leader's entry is not committed while it is only in memory:
+    /// it commits in `advance`, after the owner has written it.
+    #[test]
+    fn a_lone_leader_commits_only_what_it_has_written() {
+        let mut n = node(1, &[1]);
+        for _ in 0..25 {
+            n.tick();
+        }
+        let mut applied = Vec::new();
+        drain_all(&mut n, &mut applied);
+        let before = n.committed_index();
+        assert!(n.propose(b"x".to_vec()));
+        assert_eq!(n.committed_index(), before);
+        let rd = n.ready();
+        assert!(rd.committed_entries.is_empty());
+        n.log.storage.append(&rd.entries).unwrap();
+        assert_eq!(n.committed_index(), before);
+        n.advance(rd);
+        assert_eq!(n.committed_index(), before + 1);
+    }
+
+    /// A follower's acknowledgement that arrives while the leader's own
+    /// write is still pending makes one durable copy of three, not two:
+    /// nothing commits until the leader's `advance`.
+    #[test]
+    fn a_leader_counts_its_own_copy_only_once_written() {
+        let mut nodes: BTreeMap<NodeId, RawNode<MemStorage>> = [1, 2, 3]
+            .iter()
+            .map(|&i| (i, node(i, &[1, 2, 3])))
+            .collect();
+        let mut applied = BTreeMap::new();
+        for _ in 0..25 {
+            nodes.get_mut(&1).unwrap().tick();
+        }
+        settle(&mut nodes, &mut applied);
+        assert!(nodes[&1].is_leader());
+        let before = nodes[&1].committed_index();
+
+        let leader = nodes.get_mut(&1).unwrap();
+        assert!(leader.propose(b"x".to_vec()));
+        let mut rd = leader.ready();
+        let early = rd.take_early_messages();
+        assert!(early
+            .iter()
+            .any(|m| m.typ == MsgType::AppendEntries && m.to == 2 && !m.entries.is_empty()));
+        assert!(rd.messages.iter().all(|m| m.typ != MsgType::AppendEntries));
+        // Follower 2 writes the entry and answers before the leader's write.
+        let to2: Vec<Message> = early.into_iter().filter(|m| m.to == 2).collect();
+        let f = nodes.get_mut(&2).unwrap();
+        for m in to2 {
+            f.step(m);
+        }
+        let acks = drain(f, applied.entry(2).or_default());
+        assert!(acks
+            .iter()
+            .any(|m| m.typ == MsgType::AppendResponse && !m.reject));
+        let leader = nodes.get_mut(&1).unwrap();
+        for m in acks {
+            leader.step(m);
+        }
+        assert_eq!(
+            leader.committed_index(),
+            before,
+            "committed on one durable copy"
+        );
+        // The leader's write completes.
+        leader.log.storage.append(&rd.entries).unwrap();
+        leader.advance(rd);
+        assert_eq!(leader.committed_index(), before + 1);
+    }
+
+    /// No early messages from a Ready that changes the term or vote, or
+    /// from a node that is not leader.
+    #[test]
+    fn early_messages_only_from_a_leader_in_a_durable_term() {
+        let mut n = node(1, &[1, 2, 3]);
+        for _ in 0..25 {
+            n.tick();
+        }
+        assert_ne!(n.role, Role::Leader);
+        let mut rd = n.ready();
+        assert!(rd
+            .messages
+            .iter()
+            .any(|m| matches!(m.typ, MsgType::RequestVote | MsgType::RequestPreVote)));
+        assert!(rd.take_early_messages().is_empty());
+        n.advance(rd);
+
+        // A lone node elects itself: the Ready that makes it leader also
+        // changes the term, so nothing in it may go out early.
+        let mut solo = node(1, &[1]);
+        for _ in 0..25 {
+            solo.tick();
+        }
+        assert_eq!(solo.role, Role::Leader);
+        let rd = solo.ready();
+        assert!(rd.hard_state.is_some_and(|hs| hs.term > 0));
+        assert!(!rd.early_ok);
+
+        // A follower's answers wait for its write.
+        let mut f = node(2, &[1, 2, 3]);
+        let mut app = Message::new(MsgType::AppendEntries, 1, 2, 1);
+        app.entries = vec![Entry {
+            term: 1,
+            index: 1,
+            kind: EntryKind::Normal,
+            data: b"x".to_vec(),
+        }];
+        f.step(app);
+        let mut rd = f.ready();
+        assert!(rd.messages.iter().any(|m| m.typ == MsgType::AppendResponse));
+        assert!(rd.take_early_messages().is_empty());
     }
 
     #[test]
