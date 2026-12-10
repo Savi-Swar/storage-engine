@@ -328,6 +328,18 @@ fn make_seq_key(id: u64) -> [u8; 20] {
 #[allow(dead_code)]
 const ROCKSDB_VERSION: &str = "8.10.0 (librocksdb-sys 0.16.0+8.10.0, rocksdb crate 0.22.0)";
 
+/// Bytes this process has written to disk since `before` (a reading of
+/// `process_disk_written`). It calls sync() first, as the fill path does
+/// before it reads the device counter; the process counter does not need
+/// it: Linux charges a write when its page is dirtied, and a test without
+/// the sync() still passed on a Linux runner (run 48537671149, Dec 10).
+fn process_written_since(before: Option<u64>) -> Option<u64> {
+    unsafe { libc::sync() };
+    process_disk_written()
+        .zip(before)
+        .map(|(a, b)| a.saturating_sub(b))
+}
+
 /// Bytes this process has written to storage devices, as the OS counts them
 /// (macOS `proc_pid_rusage` ri_diskio_byteswritten, Linux /proc/self/io
 /// write_bytes). On macOS it usually includes bytes soon after the process
@@ -336,16 +348,6 @@ const ROCKSDB_VERSION: &str = "8.10.0 (librocksdb-sys 0.16.0+8.10.0, rocksdb cra
 /// it read 0.80 times the engine's own count on GitHub's macOS runner and
 /// 0.86 times in 2 of 20 runs on the M4 (Dec 7). The device counter needs the
 /// sync() before it is read.
-/// Bytes this process has written to disk since `before` (a reading of
-/// `process_disk_written`). Writes the page cache back first, as the fill
-/// path does, so the counter has every byte on Linux.
-fn process_written_since(before: Option<u64>) -> Option<u64> {
-    unsafe { libc::sync() };
-    process_disk_written()
-        .zip(before)
-        .map(|(a, b)| a.saturating_sub(b))
-}
-
 fn process_disk_written() -> Option<u64> {
     #[cfg(target_os = "macos")]
     {
@@ -1492,7 +1494,7 @@ mod tests {
         f.sync_all().unwrap();
         let before = process_disk_written();
         assert!(before.unwrap() >= 1 << 20);
-        // Not synced: the helper's own sync() has to write it back.
+        // Not synced: the OS counts it when the process writes it.
         let mut g = std::fs::File::create(dir.path().join("after")).unwrap();
         g.write_all(&vec![7u8; 8 << 20]).unwrap();
         drop(g);
