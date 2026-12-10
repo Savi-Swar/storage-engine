@@ -284,8 +284,7 @@ per-process count, so both engines are counted the same way. A and F, a
   at 1M operations, the directory held 830 to 928 MB more than the tree's
   levels (6 to 38 MB in every other run), and the process wrote 5.3% to
   6.5% more than the engine counted. That is F's 1.28x write and 1.66x
-  space at 1M operations, outside the 20% target. They were compactions
-  still running when the run phase was measured (next section).
+  space at 1M operations, outside the 20% target. These runs were not measured again, but they have the signature that a settle removed in all 40 runs of a follow-up on another runner, compactions still running when the run phase was measured (next section), so that is very likely what they were.
 
 The run phase's figures, here and on Dec 8, for both engines, are read
 right after the last operation, with no settle (the load phase settles;
@@ -304,8 +303,7 @@ phase as before and again after a settle (`ycsb --settle-after-run`, which
 flushes and waits until no compaction runs or is picked).
 
 - **At the end of the run phase, 37 of 40 runs of ours had more than 100 MB
-  outside the tree's levels**, in every configuration, all of it table
-  files (the write-ahead logs were 36 to 38 MB in every run). The process
+  outside the tree's levels**, in every configuration, in table files (more than 100 MB beyond the levels in 36 of 37 of those runs, 99 MB in the other; the write-ahead logs were 36 to 38 MB in every run). The process
   had written up to 14% more than the engine's count.
 - **After the settle, none had any** (under 0.01 MB), and the operating
   system's count matched the engine's to 0.01% in all 40. So the bytes were
@@ -326,5 +324,4 @@ flushes and waits until no compaction runs or is picked).
 Limits: one runner, 5 runs per configuration. A settle compacts until
 nothing is left to pick, more than a store under load would have done by
 then, so settled and end-of-run figures bound the comparison from two
-sides. The 10,000,000-operation figures above had 6 to 38 MB outside the
-tree in every run, so they were not caught mid-compaction.
+sides. The 10,000,000-operation figures above had 6 to 38 MB outside the tree in every run, so no large compaction output was on disk outside the tree when they were read.
