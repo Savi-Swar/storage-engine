@@ -279,7 +279,9 @@ per-process count, so both engines are counted the same way. A and F, a
   writes 1.58 to 1.83 of them against 1.18 to 1.58, and no run stalled a
   writer where Dec 8's stalled 482 to 827 times. The runner differs and main
   has compaction changes since Dec 8's build (834deca, d2867d9); this run
-  does not separate the two.
+  does not separate the two. A later paired run did: the difference came
+  with the runner
+  ([The Dec 8 build against main on one runner](#the-dec-8-build-against-main-on-one-runner-dec-10)).
 - **Bytes outside the tree.** In 4 runs, all with 4 threads and round-robin
   at 1M operations, the directory held 830 to 928 MB more than the tree's
   levels (6 to 38 MB in every other run), and the process wrote 5.3% to
@@ -355,3 +357,36 @@ statistics-off runner above, 1 thread with min-overlap wrote 3.14 against
 round-robin's 3.39 at 10M operations (0.93x), but that was not an A/B in
 one job with alternating order, so it does not change the decision.
 
+## The Dec 8 build against main on one runner (Dec 10)
+
+Run 48661006649 (`results/compaction/2026-12-10-runner-vs-code/`, prediction
+and decision rule committed before it), on an AMD EPYC 9V74 runner. The
+Dec 8 paired-3 head (787ea63) and main (792e0c4, whose engine code is the
+statistics-off run's) ran back to back in `scripts/amp_study.sh`'s paired
+mode: every configuration, A and F, 10,000,000 operations, 4 rounds.
+
+- **Head over base, medians by order.** Write amplification is 0.954x to
+  1.044x in all 14 order cells. Space amplification is 0.892x to 1.140x,
+  with 3 cells outside the predicted 0.90x to 1.10x, never on the same side
+  in both orders. By the rule fixed before the run, the result is "not
+  separated": a code effect of up to about 14% on space amplification at
+  the end of the run phase is not ruled out.
+- **Main's code on this runner gives Dec 8's figures.** Write amplification
+  is 2.76 to 3.10 from the operating system's count, against 3.13 to 3.39
+  on the statistics-off runner. Space amplification is 1.50 to 1.84 against
+  1.26 to 1.37. Every run here stalled writers (339 to 1,023 times); none
+  did there.
+- **RocksDB was steady.** Its write amplification was 2.84 to 2.89 on all
+  three runners.
+
+So the move between Dec 8 and Dec 10 came with the runner, not the code.
+Where compaction falls behind the writers, it writes less during the run
+phase and leaves more on disk at its end. This comparison is an
+observation: it was not part of the decision rule.
+
+On this runner, space amplification on F is outside the 20% target in both
+round-robin configurations: 1.39x with 1 thread, 1.25x with 4. Write
+amplification is inside it everywhere (0.96x to 1.08x).
+
+`amp_study.sh`'s alternation did not balance the orders over 4 rounds:
+both 4-thread min-overlap configurations ran the head first every time.
