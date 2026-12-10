@@ -350,5 +350,8 @@ ratio reported for both orders.
 
 By the decision rule the default stays round-robin: the 10M pass shows no
 write saving. A 10M pass with a settle, or one on a runner where
-compaction keeps up, could still separate the two.
+compaction keeps up, could still separate the two: on the stall-free
+statistics-off runner above, 1 thread with min-overlap wrote 3.14 against
+round-robin's 3.39 at 10M operations (0.93x), but that was not an A/B in
+one job with alternating order, so it does not change the decision.
 

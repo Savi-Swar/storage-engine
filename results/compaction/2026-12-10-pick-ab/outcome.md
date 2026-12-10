@@ -30,8 +30,7 @@ operations on A or F, in either order.
 
 At 1,000,000 operations the two picks end the run phase close together
 (write amp 3.53 round-robin, 3.51 and 3.49 min-overlap on A and F; ratio
-0.98x to 1.00x). The difference is in the settle that follows: round-robin's
-compacts 0.64 to 0.99 of the client's bytes more, in 3.9 to 9.8 seconds;
+0.98x to 1.00x). The difference is in the settle that follows: round-robin's compacts 0.64 to 0.99 of the client's bytes, in 3.9 to 9.8 seconds;
 min-overlap's 0.28 to 0.45, in 1.9 to 3.1 seconds. Settled, round-robin is at
 4.53 and min-overlap at 3.76 to 3.77. So min-overlap leaves less compaction
 owed at that moment; how much of that a store under steady load would ever
