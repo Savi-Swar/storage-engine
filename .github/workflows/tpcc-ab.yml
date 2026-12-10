@@ -5,7 +5,7 @@ name: tpcc-ab
 # and at the pushed commit (after), then runs them interleaved, alternating
 # which goes first, so both see the same machine and the same drift.
 # Every run is 10 warehouses, 32 terminals (plus one 1-terminal run each),
-# 5 nodes, no fsync of the Raft log; reports include the servers' read
+# 5 nodes, the Raft log FSYNCED (profile/ab-parallel-append-sync only); reports include the servers' read
 # split. These are profile numbers, not headline throughput.
 on:
   push:
@@ -53,7 +53,7 @@ jobs:
             echo "== $1 t$2 rep $3 waited ${waited}s load $(cut -d' ' -f1-3 /proc/loadavg)"
             # tpcc starts the rkv next to its own binary.
             "bin/$1/tpcc" --nodes 5 --warehouses 10 --terminals "$2" --warmup 10 \
-              --duration 60 --seed 1 --no-sync --dir work --out "$out" > "$out/log.txt" 2>&1 || {
+              --duration 60 --seed 1 --dir work --out "$out" > "$out/log.txt" 2>&1 || {
                 echo "$1 t$2 r$3 failed"; tail -20 "$out/log.txt"; rc=1
                 mkdir -p "$out/nodes"; cp work/*.log "$out/nodes/" 2>/dev/null || true
               }
