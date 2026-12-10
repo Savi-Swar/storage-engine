@@ -7,7 +7,9 @@ reports are in `baseline-48469969385/`, one directory per run, in the
 order they ran: sync-t32-r1, nosync-t32-r1, nosync-t32-r2, sync-t32-r2,
 sync-t32-r3, nosync-t32-r3, sync-t1-r1, nosync-t1-r1. Each run waited for
 the one-minute load to fall below 2, for at most 120 s; the waits and
-loads are in the run's log.
+loads are in the run's log. Three waited the full 120 s; two of them
+started under the gate (sync-t32-r2 and nosync-t32-r3, both at 1.89),
+and sync-t1-r1 started above it, at 2.09.
 
 | run | fsync | terminals | tpmC-equivalent | New-Order ms per commit | timestamps + prewrite + commit, share of it |
 | --- | --- | --- | --- | --- | --- |

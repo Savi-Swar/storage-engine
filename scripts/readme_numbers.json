@@ -2105,7 +2105,7 @@
    ]
   },
   {
-   "text": " 24,035 tpmC-equivalent with the Raft log fsynced, on one 4-vCPU GitHub runner (median of 3, 23,679 to 24,039; 10 warehouses, 32 terminals; there a 4 KiB append and fsync takes 0.26 ms at the median); 0 consistency violations, 0 unknown outcomes. On the laptop, where every sync is a full cache flush: 377 on Dec 4, 626 to 669 after the compaction fix | met on a runner; not on the laptop |",
+   "text": " 24,035 tpmC-equivalent with the Raft log fsynced, with all 5 nodes and the 32 terminals on one 4-vCPU GitHub runner (median of 3, 23,679 to 24,039; 10 warehouses; there a 4 KiB append and fsync takes 0.26 ms at the median, so the provider's cache acknowledges it, and whether that is stable media is not measured); 0 consistency violations, 0 unknown outcomes. On the laptop, where every sync is a full cache flush: 377 on Dec 4, 626 to 669 after the compaction fix | met on a runner; not on the laptop |",
    "checks": [
     {
      "value": "24,035",
@@ -2166,6 +2166,10 @@
     {
      "value": "4",
      "why": "Dec 4, the date of the laptop slot"
+    },
+    {
+     "value": "5",
+     "expr": "str(load('results/tpcc/2026-12-09-runner-fsync/baseline-48469969385/sync-t32-r1/1796876020.json')['nodes'])"
     }
    ]
   },

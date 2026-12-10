@@ -185,7 +185,9 @@ def tpcc():
 
 def tpcc_runner():
     """(configuration, report) for each run of the latest fsync on/off
-    comparison on one GitHub runner, e.g. ("sync-t32-r1", {...})."""
+    comparison on one GitHub runner, e.g. ("sync-t32-r1", {...}). Only
+    baselines live in `baseline-*` directories; A/B runs of a change go
+    elsewhere, so they are never read as the baseline."""
     dirs = files("results/tpcc/*-runner-fsync/baseline-*")
     if not dirs:
         return []
@@ -603,11 +605,12 @@ def scorecard() -> tuple[str, list[str]]:
         )
 
     tp = tpcc()
-    runner = [r for c, r in tpcc_runner() if c.startswith("sync-t32")]
+    runner = [r for _, r in tpcc_runner() if r["fsync"] and r["terminals"] == 32]
     if runner:
         v = [t["tpmc_equivalent"] for t in runner]
         viol = sum(len(t["consistency_violations"]) for t in runner)
-        ok = med(v) >= 10_000 and viol == 0
+        unknown = sum(t["unknown_outcomes"] for t in runner)
+        ok = med(v) >= 10_000 and viol == 0 and unknown == 0
         R.append(
             [
                 "TPC-C-style 10k tpmC-equivalent on 5 nodes",
