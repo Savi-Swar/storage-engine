@@ -25,6 +25,10 @@
 # slower on a Linux runner (results/fillbench/2026-12-10-rocksdb-runner/),
 # and its byte count then comes from the operating system. Before Dec 10
 # every study ran RocksDB with statistics on.
+#
+# AMP_ARGS="<flag>..." adds harness flags to every run, for example
+# "--settle-after-run" to measure the run phase again after compaction has
+# settled (run.after_settle in each line).
 set -euo pipefail
 BIN=$1 OUT=$2 RUNS=$3
 shift 3
@@ -32,12 +36,13 @@ WORKLOADS=("$@")
 BASE_BIN=${BASE_BIN:-}
 AMP_OPS=${AMP_OPS:-}
 AMP_ROCKSDB_STATS=${AMP_ROCKSDB_STATS:-off}
+read -r -a AMP_ARGS_A <<<"${AMP_ARGS:-}"
 mkdir -p "$OUT"
 [ -z "$BASE_BIN" ] || mkdir -p "$OUT/base"
 one() { # binary, jsonl, label; reads engine, wl, run, extra
   echo "== run $run workload $wl $3 $engine ${threads:-} ${pick:-} load $(cut -d' ' -f1-3 /proc/loadavg 2>/dev/null || sysctl -n vm.loadavg)"
   "$1" --engine "$engine" --workload "$wl" ${extra[@]+"${extra[@]}"} --seed "$run" \
-    ${AMP_OPS:+--ops "$AMP_OPS"} \
+    ${AMP_OPS:+--ops "$AMP_OPS"} ${AMP_ARGS_A[@]+"${AMP_ARGS_A[@]}"} \
     --dir "$OUT/work" --json "$2"
 }
 CONFIGS=("lsm 1 rr" "lsm 1 min" "lsm 4 rr" "lsm 4 min")

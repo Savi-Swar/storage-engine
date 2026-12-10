@@ -9,7 +9,11 @@ per-process byte count, write amplification is that count for every
 configuration (RocksDB with statistics off has no count of its own), and
 the table says so; otherwise it is each engine's own count.
 
-usage: python3 scripts/amp_study_table.py <ycsb.jsonl>...
+With --after-settle the figures are the run phase's as read again after
+the store settled (`run.after_settle`, from `--settle-after-run`); without
+it, as read right after the run phase's last operation.
+
+usage: python3 scripts/amp_study_table.py [--after-settle] <ycsb.jsonl>...
 """
 
 import json
@@ -34,33 +38,44 @@ def config(r):
     return f"lsm, {r['compaction_threads']} thread(s), {pick}"
 
 
-def process_write(r):
+def figures(r, phase="run"):
+    """The run phase's figures, or those read after its settle."""
+    if phase == "after_settle":
+        return r["run"]["after_settle"]
+    return r["run"]
+
+
+def process_write(r, phase="run"):
     if "run" in r:
-        return r["run"].get("process_write_amplification")
+        return figures(r, phase).get("process_write_amplification")
     return r.get("process_write_amplification")
 
 
-def os_count(paths):
+def os_count(paths, phase="run"):
     """True when every row has the OS per-process write count."""
     rs = list(rows(paths))
-    return bool(rs) and all(process_write(r) is not None for r in rs)
+    return bool(rs) and all(process_write(r, phase) is not None for r in rs)
 
 
-def summarize(paths):
+def summarize(paths, phase="run"):
     """{workload: {config: {"write": [..], "space": [..], "ops": [..]}}}, in first-seen order."""
     out = {}
-    by_os = os_count(paths)
+    by_os = os_count(paths, phase)
     for r in rows(paths):
         c = out.setdefault(r["workload"], {}).setdefault(
             config(r), {"write": [], "space": [], "ops": []}
         )
         if "run" in r:
-            ph, space = r["run"], r["run"]["space_amplification"]
+            ph = figures(r, phase)
+            space, ops = ph["space_amplification"], r["run"]["ops_per_sec"]
         else:  # the load-only workload reports its load phase
-            ph, space = r["load"], r["load"]["space_amplification_after_settle"]
-        c["write"].append(process_write(r) if by_os else ph["write_amplification"])
+            ph = r["load"]
+            space, ops = ph["space_amplification_after_settle"], ph["ops_per_sec"]
+        c["write"].append(
+            process_write(r, phase) if by_os else ph["write_amplification"]
+        )
         c["space"].append(space)
-        c["ops"].append(ph["ops_per_sec"])
+        c["ops"].append(ops)
     return out
 
 
@@ -102,4 +117,8 @@ def table(summary, by_os=False):
 
 
 if __name__ == "__main__":
-    print(table(summarize(sys.argv[1:]), by_os=os_count(sys.argv[1:])))
+    args = sys.argv[1:]
+    phase = "run"
+    if args and args[0] == "--after-settle":
+        phase, args = "after_settle", args[1:]
+    print(table(summarize(args, phase), by_os=os_count(args, phase)))

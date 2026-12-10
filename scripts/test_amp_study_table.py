@@ -90,6 +90,32 @@ class Table(unittest.TestCase):
         self.assertNotIn("per-process", text)
         self.assertIn("| lsm, 1 thread(s), round-robin | 1 | 3.00 (1.20x), ", text)
 
+    def test_after_settle_reads_the_settled_figures_and_their_os_count(self):
+        def settled(wl, engine, end, after, threads=None, pick=None):
+            r = row(wl, engine, end[0], end[1], threads, pick)
+            r["run"]["process_write_amplification"] = end[0]
+            r["run"]["after_settle"] = {
+                "write_amplification": after[0] + 1,
+                "process_write_amplification": after[0],
+                "space_amplification": after[1],
+            }
+            return r
+
+        path = self.write(
+            [
+                settled("a", "lsm", (4.0, 2.0), (4.4, 1.2), 4, "rr"),
+                settled("a", "rocksdb", (3.0, 1.0), (3.3, 1.1)),
+            ]
+        )
+        end = amp_study_table.summarize([path])
+        after = amp_study_table.summarize([path], "after_settle")
+        self.assertEqual(end["a"]["lsm, 4 thread(s), round-robin"]["space"], [2.0])
+        self.assertEqual(after["a"]["lsm, 4 thread(s), round-robin"]["space"], [1.2])
+        # The OS count, not the engine's own, when every row has it.
+        self.assertEqual(after["a"]["rocksdb"]["write"], [3.3])
+        self.assertTrue(amp_study_table.os_count([path], "after_settle"))
+        self.assertEqual(after["a"]["rocksdb"]["ops"], [1000.0])
+
     def test_committed_dec_4_study(self):
         s = amp_study_table.summarize([os.path.join(ROOT, "results", "compaction", "ycsb.jsonl")])
         a = s["a"]

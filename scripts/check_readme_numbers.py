@@ -137,22 +137,23 @@ def amp_figures(directory, field, build="head", engine="lsm"):
     ]
 
 
-def amp_study_medians(path, field, config):
+def amp_study_medians(path, field, config, phase="run"):
     """Per workload, the median of `field` ("write" or "space") for one
     configuration of a compaction study's rows (scripts/amp_study_table.py,
     which uses the OS write count when every row has it)."""
     import amp_study_table
 
-    s = amp_study_table.summarize([ROOT / path])
+    s = amp_study_table.summarize([ROOT / path], phase)
     return [report.median(configs[config][field]) for configs in s.values()]
 
 
-def amp_study_ratios(path, field, base="rocksdb, statistics off"):
+def amp_study_ratios(path, field, base="rocksdb, statistics off", phase="run"):
     """Each of our configurations' median of `field` over `base`'s on the
-    same workload, in a compaction study's rows, smallest first."""
+    same workload, in a compaction study's rows, smallest first. `phase`
+    "after_settle" reads the figures measured again after a settle."""
     import amp_study_table
 
-    s = amp_study_table.summarize([ROOT / path])
+    s = amp_study_table.summarize([ROOT / path], phase)
     return sorted(
         report.median(c[field]) / report.median(configs[base][field])
         for configs in s.values()

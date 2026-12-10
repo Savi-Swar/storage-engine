@@ -58,6 +58,11 @@ struct Args {
     /// Skip the flush + wait-for-compaction between load and run phases.
     #[arg(long, default_value_t = false)]
     no_settle: bool,
+    /// After the run phase is measured, settle (flush and wait for
+    /// compaction) and measure again into `run.after_settle`. The run
+    /// phase's own figures stay as read right after its last operation.
+    #[arg(long, default_value_t = false)]
+    settle_after_run: bool,
     /// Keep the database directory after the run.
     #[arg(long, default_value_t = false)]
     keep: bool,
@@ -608,6 +613,37 @@ fn hist_json(h: &Histogram<u64>) -> Value {
     })
 }
 
+/// Files and bytes in a store's directory by extension ("sst", "log",
+/// "" for none), subdirectories included, so bytes outside the tree's
+/// levels can be told apart: table files, write-ahead logs, the rest.
+fn dir_files(p: &Path) -> Value {
+    fn walk(p: &Path, m: &mut std::collections::BTreeMap<String, (u64, u64)>) {
+        if let Ok(rd) = std::fs::read_dir(p) {
+            for e in rd.flatten() {
+                let Ok(md) = e.metadata() else { continue };
+                if md.is_dir() {
+                    walk(&e.path(), m);
+                } else {
+                    let ext = e
+                        .path()
+                        .extension()
+                        .map(|x| x.to_string_lossy().into_owned());
+                    let c = m.entry(ext.unwrap_or_default()).or_default();
+                    c.0 += 1;
+                    c.1 += md.len();
+                }
+            }
+        }
+    }
+    let mut m = std::collections::BTreeMap::new();
+    walk(p, &mut m);
+    Value::Object(
+        m.into_iter()
+            .map(|(k, (files, bytes))| (k, json!({"files": files, "bytes": bytes})))
+            .collect(),
+    )
+}
+
 fn dir_bytes(p: &Path) -> u64 {
     let mut total = 0;
     if let Ok(rd) = std::fs::read_dir(p) {
@@ -991,6 +1027,32 @@ fn one_fill(args: &Args, wl: &str, run_index: usize) {
     }
 }
 
+/// The run phase's figures read again after a settle, with the engine's
+/// statistics then (for this engine, its levels).
+fn settled_figures(
+    store: &dyn Store,
+    path: &Path,
+    proc0: Option<u64>,
+    logical_live: u64,
+    logical_written: u64,
+    secs: f64,
+) -> Value {
+    let written = store.bytes_written();
+    let disk = dir_bytes(path);
+    let proc_written = process_written_since(proc0);
+    json!({
+        "settle_secs": secs,
+        "disk_bytes": disk,
+        "space_amplification": disk as f64 / logical_live as f64,
+        "bytes_written_total": written,
+        "write_amplification": written.map(|w| w as f64 / logical_written as f64),
+        "process_bytes_written_total": proc_written,
+        "process_write_amplification": proc_written.map(|w| w as f64 / logical_written as f64),
+        "dir_files": dir_files(path),
+        "engine_stats": store.extra(),
+    })
+}
+
 fn one_workload(args: &Args, wl: &str, run_index: usize) {
     if wl.starts_with("fill") {
         assert!(
@@ -1103,6 +1165,7 @@ fn one_workload(args: &Args, wl: &str, run_index: usize) {
                 disk as f64 / logical_live as f64,
                 total_written.map(|w| format!("{:.2}", w as f64 / logical_written as f64)).unwrap_or("n/a".into())
             );
+            let files = dir_files(&path);
             rec["run"] = json!({
                 "spec": format!("{sp:?}"),
                 "secs": run_d.as_secs_f64(),
@@ -1118,10 +1181,27 @@ fn one_workload(args: &Args, wl: &str, run_index: usize) {
                 "write_amplification": total_written.map(|w| w as f64 / logical_written as f64),
                 "process_bytes_written_total": proc_written,
                 "process_write_amplification": proc_written.map(|w| w as f64 / logical_written as f64),
+                "dir_files": files,
             });
+            if args.settle_after_run {
+                rec["engine_stats"] = store.extra();
+                let t = Instant::now();
+                store.settle();
+                let secs = t.elapsed().as_secs_f64();
+                rec["run"]["after_settle"] = settled_figures(
+                    store.as_ref(),
+                    &path,
+                    proc0,
+                    logical_live,
+                    logical_written,
+                    secs,
+                );
+            }
         }
     }
-    rec["engine_stats"] = store.extra();
+    if rec.get("engine_stats").is_none() {
+        rec["engine_stats"] = store.extra();
+    }
     append_json(&args.json, &rec);
     drop(store);
     if !args.keep {
@@ -1243,6 +1323,77 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("ycsb-rdb-stats-bad-{}", std::process::id()));
         let args = Args::parse_from(["ycsb", "--rocksdb-stats", "most"]);
         let _ = open_store("rocksdb", &dir, &args);
+    }
+
+    #[test]
+    fn dir_files_counts_files_and_bytes_by_extension_in_subdirectories_too() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("000001.sst"), [0u8; 10]).unwrap();
+        std::fs::write(dir.path().join("000002.sst"), [0u8; 5]).unwrap();
+        std::fs::write(dir.path().join("000003.log"), [0u8; 7]).unwrap();
+        std::fs::write(dir.path().join("MANIFEST"), [0u8; 3]).unwrap();
+        std::fs::create_dir(dir.path().join("sub")).unwrap();
+        std::fs::write(dir.path().join("sub/000004.sst"), [0u8; 1]).unwrap();
+        let f = dir_files(dir.path());
+        assert_eq!(f["sst"], json!({"files": 3, "bytes": 16}));
+        assert_eq!(f["log"], json!({"files": 1, "bytes": 7}));
+        assert_eq!(f[""], json!({"files": 1, "bytes": 3}));
+        let total: u64 = f
+            .as_object()
+            .unwrap()
+            .values()
+            .map(|v| v["bytes"].as_u64().unwrap())
+            .sum();
+        assert_eq!(total, dir_bytes(dir.path()));
+    }
+
+    #[test]
+    fn a_run_settled_after_measuring_keeps_the_end_of_run_figures_and_adds_the_settled_ones() {
+        let dir = tempfile::tempdir().unwrap();
+        let json = dir.path().join("rows.jsonl");
+        let common = [
+            "ycsb",
+            "--engine",
+            "lsm",
+            "--records",
+            "3000",
+            "--ops",
+            "3000",
+            "--threads",
+            "2",
+            "--value-size",
+            "100",
+            "--memtable-mib",
+            "1",
+        ];
+        let mut with = common.to_vec();
+        with.extend(["--settle-after-run", "--dir"]);
+        let d = dir.path().join("w");
+        let j = json.to_str().unwrap();
+        with.extend([d.to_str().unwrap(), "--json", j]);
+        one_workload(&Args::parse_from(&with), "a", 0);
+        let mut without = common.to_vec();
+        without.extend(["--dir", d.to_str().unwrap(), "--json", j]);
+        one_workload(&Args::parse_from(&without), "a", 1);
+        let rows: Vec<Value> = std::fs::read_to_string(&json)
+            .unwrap()
+            .lines()
+            .map(|l| serde_json::from_str(l).unwrap())
+            .collect();
+        let (r, plain) = (&rows[0]["run"], &rows[1]["run"]);
+        let s = &r["after_settle"];
+        assert!(r["dir_files"]["sst"]["files"].as_u64().unwrap() >= 1, "{r}");
+        assert!(s["dir_files"]["sst"]["bytes"].as_u64().is_some(), "{s}");
+        // Settling flushes, so the engine's count can only grow.
+        assert!(
+            s["bytes_written_total"].as_u64().unwrap()
+                >= r["bytes_written_total"].as_u64().unwrap(),
+            "{s} {r}"
+        );
+        assert!(s["engine_stats"]["levels"].is_array(), "{s}");
+        assert!(rows[0]["engine_stats"]["levels"].is_array());
+        assert!(plain.get("after_settle").is_none(), "{plain}");
+        assert!(plain["dir_files"].is_object(), "{plain}");
     }
 
     #[test]
