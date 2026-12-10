@@ -1,0 +1,1092 @@
+repo Savi-Swar/storage-engine commit f687e70976502ed01e859db7eb3440915dcd8a55
+runner x86_64 nproc 4 mem 15G
+cmd: bash -c set -eu
+echo "== machine"; lscpu | grep -E 'Model name|^CPU\(s\)|Thread|Hypervisor|Virtualization type|L3'; uname -r; nproc
+echo "clocksource: $(cat /sys/devices/system/clocksource/clocksource0/current_clocksource) (available: $(cat /sys/devices/system/clocksource/clocksource0/available_clocksource))"
+echo "cpu flags sse4_2: $(grep -c -w sse4_2 /proc/cpuinfo) of $(nproc) cpus"
+cat > /tmp/clk.c <<'C'
+#include <time.h>
+#include <stdio.h>
+int main(void){struct timespec t,a,b;long n=5000000;clock_gettime(CLOCK_MONOTONIC,&a);for(long i=0;i<n;i++)clock_gettime(CLOCK_MONOTONIC,&t);clock_gettime(CLOCK_MONOTONIC,&b);printf("clock_gettime(CLOCK_MONOTONIC): %.1f ns per call\n",((b.tv_sec-a.tv_sec)*1e9+(b.tv_nsec-a.tv_nsec))/n);return 0;}
+C
+cc -O2 -o /tmp/clk /tmp/clk.c && /tmp/clk && /tmp/clk
+mkdir -p ../bin
+CARGO_TARGET_DIR=$PWD/../tgt-def cargo build --release --features rocksdb-bench --bin ycsb 2>&1 | tail -n 1; cp ../tgt-def/release/ycsb ../bin/ycsb-def
+RUSTFLAGS="-C target-cpu=native" CARGO_TARGET_DIR=$PWD/../tgt-nat cargo build --release --features rocksdb-bench --bin ycsb 2>&1 | tail -n 1; cp ../tgt-nat/release/ycsb ../bin/ycsb-nat
+sha256sum ../bin/ycsb-def ../bin/ycsb-nat
+echo "arms: r = RocksDB, stats default; t = RocksDB, ExceptTimers; o = RocksDB, stats off; n = RocksDB, stats default, target-cpu=native build; l = this engine ($(git rev-parse --short HEAD), lsm code as main f78ed36)"
+arm() { case $1 in r) echo "env SE_RDB_STATS=default ../bin/ycsb-def --engine rocksdb";; t) echo "env SE_RDB_STATS=except_timers ../bin/ycsb-def --engine rocksdb";; o) echo "env SE_RDB_STATS=off ../bin/ycsb-def --engine rocksdb";; n) echo "env SE_RDB_STATS=default ../bin/ycsb-nat --engine rocksdb";; l) echo "../bin/ycsb-def --engine lsm";; esac; }
+orders=("r t o n l" "t o n l r" "o n l r t" "n l r t o")
+mkdir -p out
+for rd in 1 2 3 4; do
+  for x in ${orders[$((rd-1))]}; do
+    cmd=$(arm $x)
+    rm -rf d; $cmd --workload fillseq --records 4000000 --value-size 100 --threads 8 --seed 1 --dir d --keep --json out/$x-fillseq.jsonl > /dev/null 2>&1
+    if [ $rd = 1 ] && [ $x != l ]; then echo "== OPTIONS $x fillseq"; cat d/*/OPTIONS-* | grep -v '^\s*#' | grep -v '^\s*$'; fi
+    rm -rf d; $cmd --workload a --records 1000000 --ops 1000000 --value-size 1000 --threads 8 --seed 1 --dir d --json out/$x-a.jsonl > /dev/null 2>&1
+    echo "round $rd $x done, load $(cut -d' ' -f1-3 /proc/loadavg)"
+  done
+done
+for x in r t o n l; do echo "== $x fillseq writes/s"; jq -r '.load.writes_per_sec' out/$x-fillseq.jsonl; echo "== $x a: ops/s, read p99, read p999"; jq -r '[.run.ops_per_sec, .run.per_op.read.p99_us, .run.per_op.read.p999_us] | @tsv' out/$x-a.jsonl; done
+echo "== raw jsonl"; for f in out/*.jsonl; do echo "-- $f"; cat $f; done
+---
+ACCEPT_EULA=Y
+ACTIONS_ORCHESTRATION_ID=5a1cbb96-20a3-4eb5-bd9c-412a1dd492c0.run.__default
+ACTIONS_RUNNER_ACTION_ARCHIVE_CACHE=/opt/actionarchivecache
+ACTIONS_RUNNER_RETURN_JOB_RESULT_FOR_HOSTED=1
+AGENT_TOOLSDIRECTORY=/opt/hostedtoolcache
+ANDROID_HOME=/usr/local/lib/android/sdk
+ANDROID_NDK=/usr/local/lib/android/sdk/ndk/27.3.13750724
+ANDROID_NDK_HOME=/usr/local/lib/android/sdk/ndk/27.3.13750724
+ANDROID_NDK_LATEST_HOME=/usr/local/lib/android/sdk/ndk/30.0.16248370
+ANDROID_NDK_ROOT=/usr/local/lib/android/sdk/ndk/27.3.13750724
+ANDROID_SDK_ROOT=/usr/local/lib/android/sdk
+ANT_HOME=/usr/share/ant
+AZURE_EXTENSION_DIR=/opt/az/azcliextensions
+BASH=/usr/bin/bash
+BASHOPTS=checkwinsize:cmdhist:complete_fullquote:extquote:force_fignore:globasciiranges:globskipdots:hostcomplete:interactive_comments:patsub_replacement:progcomp:promptvars:sourcepath
+BASH_ALIASES=()
+BASH_ARGC=()
+BASH_ARGV=()
+BASH_CMDS=()
+BASH_EXECUTION_STRING=set
+BASH_LINENO=()
+BASH_LOADABLES_PATH=/usr/local/lib/bash:/usr/lib/bash:/opt/local/lib/bash:/usr/pkg/lib/bash:/opt/pkg/lib/bash:.
+BASH_SOURCE=()
+BASH_VERSINFO=([0]="5" [1]="2" [2]="21" [3]="1" [4]="release" [5]="x86_64-pc-linux-gnu")
+BASH_VERSION='5.2.21(1)-release'
+BOOTSTRAP_HASKELL_NONINTERACTIVE=1
+CHROMEWEBDRIVER=/usr/local/share/chromedriver-linux64
+CHROME_BIN=/usr/bin/google-chrome
+CI=true
+CMD=$'bash -c set -eu\necho "== machine"; lscpu | grep -E \'Model name|^CPU\\(s\\)|Thread|Hypervisor|Virtualization type|L3\'; uname -r; nproc\necho "clocksource: $(cat /sys/devices/system/clocksource/clocksource0/current_clocksource) (available: $(cat /sys/devices/system/clocksource/clocksource0/available_clocksource))"\necho "cpu flags sse4_2: $(grep -c -w sse4_2 /proc/cpuinfo) of $(nproc) cpus"\ncat > /tmp/clk.c <<\'C\'\n#include <time.h>\n#include <stdio.h>\nint main(void){struct timespec t,a,b;long n=5000000;clock_gettime(CLOCK_MONOTONIC,&a);for(long i=0;i<n;i++)clock_gettime(CLOCK_MONOTONIC,&t);clock_gettime(CLOCK_MONOTONIC,&b);printf("clock_gettime(CLOCK_MONOTONIC): %.1f ns per call\\n",((b.tv_sec-a.tv_sec)*1e9+(b.tv_nsec-a.tv_nsec))/n);return 0;}\nC\ncc -O2 -o /tmp/clk /tmp/clk.c && /tmp/clk && /tmp/clk\nmkdir -p ../bin\nCARGO_TARGET_DIR=$PWD/../tgt-def cargo build --release --features rocksdb-bench --bin ycsb 2>&1 | tail -n 1; cp ../tgt-def/release/ycsb ../bin/ycsb-def\nRUSTFLAGS="-C target-cpu=native" CARGO_TARGET_DIR=$PWD/../tgt-nat cargo build --release --features rocksdb-bench --bin ycsb 2>&1 | tail -n 1; cp ../tgt-nat/release/ycsb ../bin/ycsb-nat\nsha256sum ../bin/ycsb-def ../bin/ycsb-nat\necho "arms: r = RocksDB, stats default; t = RocksDB, ExceptTimers; o = RocksDB, stats off; n = RocksDB, stats default, target-cpu=native build; l = this engine ($(git rev-parse --short HEAD), lsm code as main f78ed36)"\narm() { case $1 in r) echo "env SE_RDB_STATS=default ../bin/ycsb-def --engine rocksdb";; t) echo "env SE_RDB_STATS=except_timers ../bin/ycsb-def --engine rocksdb";; o) echo "env SE_RDB_STATS=off ../bin/ycsb-def --engine rocksdb";; n) echo "env SE_RDB_STATS=default ../bin/ycsb-nat --engine rocksdb";; l) echo "../bin/ycsb-def --engine lsm";; esac; }\norders=("r t o n l" "t o n l r" "o n l r t" "n l r t o")\nmkdir -p out\nfor rd in 1 2 3 4; do\n  for x in ${orders[$((rd-1))]}; do\n    cmd=$(arm $x)\n    rm -rf d; $cmd --workload fillseq --records 4000000 --value-size 100 --threads 8 --seed 1 --dir d --keep --json out/$x-fillseq.jsonl > /dev/null 2>&1\n    if [ $rd = 1 ] && [ $x != l ]; then echo "== OPTIONS $x fillseq"; cat d/*/OPTIONS-* | grep -v \'^\\s*#\' | grep -v \'^\\s*$\'; fi\n    rm -rf d; $cmd --workload a --records 1000000 --ops 1000000 --value-size 1000 --threads 8 --seed 1 --dir d --json out/$x-a.jsonl > /dev/null 2>&1\n    echo "round $rd $x done, load $(cut -d\' \' -f1-3 /proc/loadavg)"\n  done\ndone\nfor x in r t o n l; do echo "== $x fillseq writes/s"; jq -r \'.load.writes_per_sec\' out/$x-fillseq.jsonl; echo "== $x a: ops/s, read p99, read p999"; jq -r \'[.run.ops_per_sec, .run.per_op.read.p99_us, .run.per_op.read.p999_us] | @tsv\' out/$x-a.jsonl; done\necho "== raw jsonl"; for f in out/*.jsonl; do echo "-- $f"; cat $f; done'
+CONDA=/usr/share/miniconda
+DEBIAN_FRONTEND=noninteractive
+DIRSTACK=()
+DOTNET_MULTILEVEL_LOOKUP=0
+DOTNET_NOLOGO=1
+DOTNET_SKIP_FIRST_TIME_EXPERIENCE=1
+EDGEWEBDRIVER=/usr/local/share/edge_driver
+ENABLE_RUNNER_TRACING=true
+EUID=1001
+GECKOWEBDRIVER=/usr/local/share/gecko_driver
+GHCUP_INSTALL_BASE_PREFIX=/usr/local
+GITHUB_ACTION=run
+GITHUB_ACTIONS=true
+GITHUB_ACTION_REF=
+GITHUB_ACTION_REPOSITORY=
+GITHUB_ACTOR=Savi-Swar
+GITHUB_ACTOR_ID=105158159
+GITHUB_API_URL=https://api.github.com
+GITHUB_ARTIFACTS=/home/runner/work/_temp/_runner_file_commands/artifacts_63852187-14f3-49e6-99be-06cfcaecd196
+GITHUB_ARTIFACTS_LIST=/home/runner/work/_temp/_runner_file_commands/artifacts_list_63852187-14f3-49e6-99be-06cfcaecd196
+GITHUB_BASE_REF=
+GITHUB_ENV=/home/runner/work/_temp/_runner_file_commands/set_env_63852187-14f3-49e6-99be-06cfcaecd196
+GITHUB_EVENT_NAME=workflow_dispatch
+GITHUB_EVENT_PATH=/home/runner/work/_temp/_github_workflow/event.json
+GITHUB_GRAPHQL_URL=https://api.github.com/graphql
+GITHUB_HEAD_REF=
+GITHUB_JOB=run
+GITHUB_OUTPUT=/home/runner/work/_temp/_runner_file_commands/set_output_63852187-14f3-49e6-99be-06cfcaecd196
+GITHUB_PATH=/home/runner/work/_temp/_runner_file_commands/add_path_63852187-14f3-49e6-99be-06cfcaecd196
+GITHUB_REF=refs/heads/main
+GITHUB_REF_NAME=main
+GITHUB_REF_PROTECTED=false
+GITHUB_REF_TYPE=branch
+GITHUB_REPOSITORY=Savi-Swar/offload
+GITHUB_REPOSITORY_ID=1488553557
+GITHUB_REPOSITORY_OWNER=Savi-Swar
+GITHUB_REPOSITORY_OWNER_ID=105158159
+GITHUB_RETENTION_DAYS=90
+GITHUB_RUN_ATTEMPT=1
+GITHUB_RUN_ID=48518439895
+GITHUB_RUN_NUMBER=151
+GITHUB_SERVER_URL=https://github.com
+GITHUB_SHA=67c6d2d2dba9c572b06d5444d4b034aba7c788ea
+GITHUB_STATE=/home/runner/work/_temp/_runner_file_commands/save_state_63852187-14f3-49e6-99be-06cfcaecd196
+GITHUB_STEP_SUMMARY=/home/runner/work/_temp/_runner_file_commands/step_summary_63852187-14f3-49e6-99be-06cfcaecd196
+GITHUB_TRIGGERING_ACTOR=Savi-Swar
+GITHUB_WORKFLOW=run
+GITHUB_WORKFLOW_REF=Savi-Swar/offload/.github/workflows/run.yml@refs/heads/main
+GITHUB_WORKFLOW_SHA=67c6d2d2dba9c572b06d5444d4b034aba7c788ea
+GITHUB_WORKSPACE=/home/runner/work/offload/offload
+GOROOT_1_25_X64=/opt/hostedtoolcache/go/1.25.14/x64
+GOROOT_1_26_X64=/opt/hostedtoolcache/go/1.26.11/x64
+GOROOT_1_27_X64=/opt/hostedtoolcache/go/1.27.4/x64
+GRADLE_HOME=/usr/share/gradle-9.9.3
+GROUPS=()
+HCA_CLOUD_PROVIDER=aws
+HOME=/home/runner
+HOMEBREW_CLEANUP_PERIODIC_FULL_DAYS=3650
+HOMEBREW_NO_AUTO_UPDATE=1
+HOSTNAME=ip-10-0-130-249
+HOSTTYPE=x86_64
+IFS=$' \t\n'
+INVOCATION_ID=609338be764b428aa03af8de0a9236bf
+ImageOS=ubuntu24
+ImageVersion=20261129.29.1
+JAVA_HOME=/usr/lib/jvm/temurin-17-jdk-amd64
+JAVA_HOME_11_X64=/usr/lib/jvm/temurin-11-jdk-amd64
+JAVA_HOME_17_X64=/usr/lib/jvm/temurin-17-jdk-amd64
+JAVA_HOME_21_X64=/usr/lib/jvm/temurin-21-jdk-amd64
+JAVA_HOME_25_X64=/usr/lib/jvm/temurin-25-jdk-amd64
+JAVA_HOME_8_X64=/usr/lib/jvm/temurin-8-jdk-amd64
+JOURNAL_STREAM=10:11650
+LANG=C.UTF-8
+LOGNAME=runner
+MACHTYPE=x86_64-pc-linux-gnu
+MEMORY_PRESSURE_WATCH=/sys/fs/cgroup/system.slice/hosted-compute-agent.service/memory.pressure
+MEMORY_PRESSURE_WRITE=c29tZSAyMDAwMDAgMjAwMDAwMAA=
+NVM_DIR=/home/runner/.nvm
+OPTERR=1
+OPTIND=1
+OSTYPE=linux-gnu
+OUT=/home/runner/work/_temp/offload
+PATH=/opt/hostedtoolcache/uv/0.13.13/x86_64:/home/runner/.local/bin:/snap/bin:/home/runner/.local/bin:/opt/pipx_bin:/home/runner/.cargo/bin:/home/runner/.config/composer/vendor/bin:/usr/local/.ghcup/bin:/home/runner/.dotnet/tools:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/usr/games:/usr/local/games:/snap/bin
+PIPX_BIN_DIR=/opt/pipx_bin
+PIPX_HOME=/opt/pipx
+POWERSHELL_DISTRIBUTION_CHANNEL=GitHub-Actions-Linux
+PPID=2352
+PS4='+ '
+PSModulePath=/root/.local/share/powershell/Modules:/usr/local/share/powershell/Modules:/opt/microsoft/powershell/7/Modules:/usr/share/az_15.6.1
+PWD=/home/runner/work/offload/offload
+RUNNER_ARCH=X64
+RUNNER_ENVIRONMENT=github-hosted
+RUNNER_NAME='GitHub Actions 1000011368'
+RUNNER_OS=Linux
+RUNNER_TEMP=/home/runner/work/_temp
+RUNNER_TOOL_CACHE=/opt/hostedtoolcache
+RUNNER_TRACKING_ID=github_e2f3f50d-8337-4bba-bd94-e2e39d6f18b4
+RUNNER_WORKSPACE=/home/runner/work/offload
+SELENIUM_JAR_PATH=/usr/share/java/selenium-server.jar
+SHELL=/bin/bash
+SHELLOPTS=braceexpand:hashall:interactive-comments
+SHLVL=3
+SWIFT_PATH=/usr/share/swift/usr/bin
+SYSTEMD_EXEC_PID=1924
+TERM=dumb
+TMO=180
+UID=1001
+USER=runner
+USE_BAZEL_FALLBACK_VERSION=silent:
+UV_CACHE_DIR=/home/runner/work/_temp/setup-uv-cache
+VCPKG_INSTALLATION_ROOT=/usr/local/share/vcpkg
+XDG_CONFIG_HOME=/home/runner/.config
+XDG_RUNTIME_DIR=/run/user/1001
+_=/usr/bin/bash
+== machine
+CPU(s):                                  4
+Model name:                              Intel(R) Xeon(R) 6975P-C
+Thread(s) per core:                      2
+Hypervisor vendor:                       KVM
+Virtualization type:                     full
+L3 cache:                                480 MiB (1 instance)
+7.0.0-1018-aws
+4
+clocksource: tsc (available: tsc kvm-clock hpet acpi_pm )
+cpu flags sse4_2: 4 of 4 cpus
+clock_gettime(CLOCK_MONOTONIC): 21.1 ns per call
+clock_gettime(CLOCK_MONOTONIC): 21.2 ns per call
+    Finished `release` profile [optimized + debuginfo] target(s) in 6m 17s
+    Finished `release` profile [optimized + debuginfo] target(s) in 6m 02s
+06a4b2e3c1ba5a85b41eae8ecb421a64e3e36539850156471d7c7c816a3db275  ../bin/ycsb-def
+cc1588fce4156c66067402ff732913deab0cfa1d1d1f0f41581aa8ef2df06e44  ../bin/ycsb-nat
+arms: r = RocksDB, stats default; t = RocksDB, ExceptTimers; o = RocksDB, stats off; n = RocksDB, stats default, target-cpu=native build; l = this engine (f687e70, lsm code as main f78ed36)
+== OPTIONS r fillseq
+[Version]
+  rocksdb_version=8.10.0
+  options_file_version=1.1
+[DBOptions]
+  compaction_readahead_size=2097152
+  strict_bytes_per_sync=false
+  bytes_per_sync=0
+  max_background_jobs=2
+  avoid_flush_during_shutdown=false
+  max_background_flushes=-1
+  delayed_write_rate=16777216
+  max_open_files=1000
+  max_subcompactions=1
+  writable_file_max_buffer_size=1048576
+  wal_bytes_per_sync=0
+  max_background_compactions=-1
+  max_total_wal_size=0
+  delete_obsolete_files_period_micros=21600000000
+  stats_dump_period_sec=600
+  stats_history_buffer_size=1048576
+  stats_persist_period_sec=600
+  enforce_single_del_contracts=true
+  lowest_used_cache_tier=kNonVolatileBlockTier
+  bgerror_resume_retry_interval=1000000
+  best_efforts_recovery=false
+  log_readahead_size=0
+  write_dbid_to_manifest=false
+  wal_compression=kNoCompression
+  manual_wal_flush=false
+  db_host_id=__hostname__
+  two_write_queues=false
+  random_access_max_buffer_size=1048576
+  avoid_unnecessary_blocking_io=false
+  skip_checking_sst_file_sizes_on_db_open=false
+  flush_verify_memtable_count=true
+  fail_if_options_file_error=true
+  atomic_flush=false
+  verify_sst_unique_id_in_manifest=true
+  skip_stats_update_on_db_open=false
+  track_and_verify_wals_in_manifest=false
+  compaction_verify_record_count=true
+  paranoid_checks=true
+  create_if_missing=true
+  max_write_batch_group_size_bytes=1048576
+  avoid_flush_during_recovery=false
+  file_checksum_gen_factory=nullptr
+  enable_thread_tracking=false
+  allow_fallocate=true
+  allow_data_in_errors=false
+  error_if_exists=false
+  use_direct_io_for_flush_and_compaction=false
+  create_missing_column_families=false
+  WAL_size_limit_MB=0
+  use_direct_reads=false
+  persist_stats_to_disk=false
+  allow_2pc=false
+  is_fd_close_on_exec=true
+  max_log_file_size=0
+  access_hint_on_compaction_start=NORMAL
+  max_file_opening_threads=16
+  wal_filter=nullptr
+  allow_mmap_reads=false
+  allow_mmap_writes=false
+  use_adaptive_mutex=false
+  use_fsync=false
+  table_cache_numshardbits=6
+  dump_malloc_stats=false
+  db_write_buffer_size=0
+  allow_ingest_behind=false
+  keep_log_file_num=1000
+  max_bgerror_resume_count=2147483647
+  allow_concurrent_memtable_write=true
+  recycle_log_file_num=0
+  log_file_time_to_roll=0
+  manifest_preallocation_size=4194304
+  enable_write_thread_adaptive_yield=true
+  WAL_ttl_seconds=0
+  max_manifest_file_size=1073741824
+  wal_recovery_mode=kPointInTimeRecovery
+  enable_pipelined_write=false
+  write_thread_slow_yield_usec=3
+  unordered_write=false
+  write_thread_max_yield_usec=100
+  advise_random_on_open=true
+  info_log_level=INFO_LEVEL
+[CFOptions "default"]
+  memtable_max_range_deletions=0
+  compression_opts={checksum=false;max_dict_buffer_bytes=0;enabled=false;max_dict_bytes=0;max_compressed_bytes_per_kb=896;parallel_threads=1;zstd_max_train_bytes=0;level=32767;use_zstd_dict_trainer=true;strategy=0;window_bits=-14;}
+  block_protection_bytes_per_key=0
+  bottommost_file_compaction_delay=0
+  memtable_protection_bytes_per_key=0
+  target_file_size_multiplier=1
+  report_bg_io_stats=false
+  write_buffer_size=67108864
+  memtable_huge_page_size=0
+  max_successive_merges=0
+  max_write_buffer_number=3
+  prefix_extractor=nullptr
+  bottommost_compression_opts={checksum=false;max_dict_buffer_bytes=0;enabled=false;max_dict_bytes=0;max_compressed_bytes_per_kb=896;parallel_threads=1;zstd_max_train_bytes=0;level=32767;use_zstd_dict_trainer=true;strategy=0;window_bits=-14;}
+  paranoid_file_checks=false
+  blob_garbage_collection_force_threshold=1.000000
+  enable_blob_files=false
+  blob_file_starting_level=0
+  memtable_prefix_bloom_size_ratio=0.000000
+  inplace_update_num_locks=10000
+  blob_compaction_readahead_size=0
+  ignore_max_compaction_bytes_for_input=true
+  arena_block_size=1048576
+  level0_stop_writes_trigger=36
+  blob_compression_type=kNoCompression
+  level0_slowdown_writes_trigger=20
+  hard_pending_compaction_bytes_limit=274877906944
+  soft_pending_compaction_bytes_limit=68719476736
+  target_file_size_base=67108864
+  level0_file_num_compaction_trigger=4
+  max_compaction_bytes=1677721600
+  disable_auto_compactions=false
+  check_flush_compaction_key_order=true
+  min_blob_size=0
+  memtable_whole_key_filtering=false
+  max_bytes_for_level_base=268435456
+  last_level_temperature=kUnknown
+  compaction_options_fifo={file_temperature_age_thresholds=;allow_compaction=false;age_for_warm=0;max_table_files_size=1073741824;}
+  max_bytes_for_level_multiplier=10.000000
+  max_bytes_for_level_multiplier_additional=1:1:1:1:1:1:1
+  max_sequential_skip_in_iterations=8
+  prepopulate_blob_cache=kDisable
+  compression=kNoCompression
+  compaction_options_universal={incremental=false;compression_size_percent=-1;allow_trivial_move=false;max_size_amplification_percent=200;max_merge_width=4294967295;stop_style=kCompactionStopStyleTotalSize;min_merge_width=2;size_ratio=1;}
+  blob_garbage_collection_age_cutoff=0.250000
+  ttl=2592000
+  periodic_compaction_seconds=0
+  sample_for_compression=0
+  blob_file_size=268435456
+  enable_blob_garbage_collection=false
+  experimental_mempurge_threshold=0.000000
+  bottommost_compression=kDisableCompressionOption
+  persist_user_defined_timestamps=true
+  preserve_internal_time_seconds=0
+  preclude_last_level_data_seconds=0
+  sst_partitioner_factory=nullptr
+  num_levels=7
+  force_consistency_checks=true
+  memtable_insert_with_hint_prefix_extractor=nullptr
+  memtable_factory=SkipListFactory
+  compaction_pri=kMinOverlappingRatio
+  max_write_buffer_size_to_maintain=0
+  level_compaction_dynamic_file_size=true
+  max_write_buffer_number_to_maintain=0
+  optimize_filters_for_hits=false
+  level_compaction_dynamic_level_bytes=false
+  default_temperature=kUnknown
+  inplace_update_support=false
+  merge_operator=nullptr
+  table_factory=BlockBasedTable
+  min_write_buffer_number_to_merge=1
+  compaction_filter=nullptr
+  compaction_style=kCompactionStyleLevel
+  bloom_locality=0
+  comparator=leveldb.BytewiseComparator
+  compaction_filter_factory=nullptr
+[TableOptions/BlockBasedTable "default"]
+  initial_auto_readahead_size=8192
+  pin_top_level_index_and_filter=true
+  block_align=false
+  block_size_deviation=10
+  checksum=kXXH3
+  index_shortening=kShortenSeparators
+  num_file_reads_for_auto_readahead=2
+  whole_key_filtering=true
+  data_block_index_type=kDataBlockBinarySearch
+  index_type=kBinarySearch
+  no_block_cache=false
+  index_block_restart_interval=1
+  data_block_hash_table_util_ratio=0.750000
+  prepopulate_block_cache=kDisable
+  pin_l0_filter_and_index_blocks_in_cache=false
+  filter_policy=bloomfilter
+  cache_index_and_filter_blocks_with_high_priority=true
+  verify_compression=false
+  block_restart_interval=16
+  max_auto_readahead_size=262144
+  flush_block_policy_factory=FlushBlockBySizePolicyFactory
+  partition_filters=false
+  cache_index_and_filter_blocks=false
+  block_size=4096
+  metadata_block_size=4096
+  optimize_filters_for_memory=false
+  detect_filter_construct_corruption=false
+  format_version=5
+  metadata_cache_options={unpartitioned_pinning=kFallback;partition_pinning=kFallback;top_level_index_pinning=kFallback;}
+  read_amp_bytes_per_bit=0
+  enable_index_compression=true
+round 1 r done, load 5.59 4.69 2.92
+== OPTIONS t fillseq
+[Version]
+  rocksdb_version=8.10.0
+  options_file_version=1.1
+[DBOptions]
+  compaction_readahead_size=2097152
+  strict_bytes_per_sync=false
+  bytes_per_sync=0
+  max_background_jobs=2
+  avoid_flush_during_shutdown=false
+  max_background_flushes=-1
+  delayed_write_rate=16777216
+  max_open_files=1000
+  max_subcompactions=1
+  writable_file_max_buffer_size=1048576
+  wal_bytes_per_sync=0
+  max_background_compactions=-1
+  max_total_wal_size=0
+  delete_obsolete_files_period_micros=21600000000
+  stats_dump_period_sec=600
+  stats_history_buffer_size=1048576
+  stats_persist_period_sec=600
+  enforce_single_del_contracts=true
+  lowest_used_cache_tier=kNonVolatileBlockTier
+  bgerror_resume_retry_interval=1000000
+  best_efforts_recovery=false
+  log_readahead_size=0
+  write_dbid_to_manifest=false
+  wal_compression=kNoCompression
+  manual_wal_flush=false
+  db_host_id=__hostname__
+  two_write_queues=false
+  random_access_max_buffer_size=1048576
+  avoid_unnecessary_blocking_io=false
+  skip_checking_sst_file_sizes_on_db_open=false
+  flush_verify_memtable_count=true
+  fail_if_options_file_error=true
+  atomic_flush=false
+  verify_sst_unique_id_in_manifest=true
+  skip_stats_update_on_db_open=false
+  track_and_verify_wals_in_manifest=false
+  compaction_verify_record_count=true
+  paranoid_checks=true
+  create_if_missing=true
+  max_write_batch_group_size_bytes=1048576
+  avoid_flush_during_recovery=false
+  file_checksum_gen_factory=nullptr
+  enable_thread_tracking=false
+  allow_fallocate=true
+  allow_data_in_errors=false
+  error_if_exists=false
+  use_direct_io_for_flush_and_compaction=false
+  create_missing_column_families=false
+  WAL_size_limit_MB=0
+  use_direct_reads=false
+  persist_stats_to_disk=false
+  allow_2pc=false
+  is_fd_close_on_exec=true
+  max_log_file_size=0
+  access_hint_on_compaction_start=NORMAL
+  max_file_opening_threads=16
+  wal_filter=nullptr
+  allow_mmap_reads=false
+  allow_mmap_writes=false
+  use_adaptive_mutex=false
+  use_fsync=false
+  table_cache_numshardbits=6
+  dump_malloc_stats=false
+  db_write_buffer_size=0
+  allow_ingest_behind=false
+  keep_log_file_num=1000
+  max_bgerror_resume_count=2147483647
+  allow_concurrent_memtable_write=true
+  recycle_log_file_num=0
+  log_file_time_to_roll=0
+  manifest_preallocation_size=4194304
+  enable_write_thread_adaptive_yield=true
+  WAL_ttl_seconds=0
+  max_manifest_file_size=1073741824
+  wal_recovery_mode=kPointInTimeRecovery
+  enable_pipelined_write=false
+  write_thread_slow_yield_usec=3
+  unordered_write=false
+  write_thread_max_yield_usec=100
+  advise_random_on_open=true
+  info_log_level=INFO_LEVEL
+[CFOptions "default"]
+  memtable_max_range_deletions=0
+  compression_opts={checksum=false;max_dict_buffer_bytes=0;enabled=false;max_dict_bytes=0;max_compressed_bytes_per_kb=896;parallel_threads=1;zstd_max_train_bytes=0;level=32767;use_zstd_dict_trainer=true;strategy=0;window_bits=-14;}
+  block_protection_bytes_per_key=0
+  bottommost_file_compaction_delay=0
+  memtable_protection_bytes_per_key=0
+  target_file_size_multiplier=1
+  report_bg_io_stats=false
+  write_buffer_size=67108864
+  memtable_huge_page_size=0
+  max_successive_merges=0
+  max_write_buffer_number=3
+  prefix_extractor=nullptr
+  bottommost_compression_opts={checksum=false;max_dict_buffer_bytes=0;enabled=false;max_dict_bytes=0;max_compressed_bytes_per_kb=896;parallel_threads=1;zstd_max_train_bytes=0;level=32767;use_zstd_dict_trainer=true;strategy=0;window_bits=-14;}
+  paranoid_file_checks=false
+  blob_garbage_collection_force_threshold=1.000000
+  enable_blob_files=false
+  blob_file_starting_level=0
+  memtable_prefix_bloom_size_ratio=0.000000
+  inplace_update_num_locks=10000
+  blob_compaction_readahead_size=0
+  ignore_max_compaction_bytes_for_input=true
+  arena_block_size=1048576
+  level0_stop_writes_trigger=36
+  blob_compression_type=kNoCompression
+  level0_slowdown_writes_trigger=20
+  hard_pending_compaction_bytes_limit=274877906944
+  soft_pending_compaction_bytes_limit=68719476736
+  target_file_size_base=67108864
+  level0_file_num_compaction_trigger=4
+  max_compaction_bytes=1677721600
+  disable_auto_compactions=false
+  check_flush_compaction_key_order=true
+  min_blob_size=0
+  memtable_whole_key_filtering=false
+  max_bytes_for_level_base=268435456
+  last_level_temperature=kUnknown
+  compaction_options_fifo={file_temperature_age_thresholds=;allow_compaction=false;age_for_warm=0;max_table_files_size=1073741824;}
+  max_bytes_for_level_multiplier=10.000000
+  max_bytes_for_level_multiplier_additional=1:1:1:1:1:1:1
+  max_sequential_skip_in_iterations=8
+  prepopulate_blob_cache=kDisable
+  compression=kNoCompression
+  compaction_options_universal={incremental=false;compression_size_percent=-1;allow_trivial_move=false;max_size_amplification_percent=200;max_merge_width=4294967295;stop_style=kCompactionStopStyleTotalSize;min_merge_width=2;size_ratio=1;}
+  blob_garbage_collection_age_cutoff=0.250000
+  ttl=2592000
+  periodic_compaction_seconds=0
+  sample_for_compression=0
+  blob_file_size=268435456
+  enable_blob_garbage_collection=false
+  experimental_mempurge_threshold=0.000000
+  bottommost_compression=kDisableCompressionOption
+  persist_user_defined_timestamps=true
+  preserve_internal_time_seconds=0
+  preclude_last_level_data_seconds=0
+  sst_partitioner_factory=nullptr
+  num_levels=7
+  force_consistency_checks=true
+  memtable_insert_with_hint_prefix_extractor=nullptr
+  memtable_factory=SkipListFactory
+  compaction_pri=kMinOverlappingRatio
+  max_write_buffer_size_to_maintain=0
+  level_compaction_dynamic_file_size=true
+  max_write_buffer_number_to_maintain=0
+  optimize_filters_for_hits=false
+  level_compaction_dynamic_level_bytes=false
+  default_temperature=kUnknown
+  inplace_update_support=false
+  merge_operator=nullptr
+  table_factory=BlockBasedTable
+  min_write_buffer_number_to_merge=1
+  compaction_filter=nullptr
+  compaction_style=kCompactionStyleLevel
+  bloom_locality=0
+  comparator=leveldb.BytewiseComparator
+  compaction_filter_factory=nullptr
+[TableOptions/BlockBasedTable "default"]
+  initial_auto_readahead_size=8192
+  pin_top_level_index_and_filter=true
+  block_align=false
+  block_size_deviation=10
+  checksum=kXXH3
+  index_shortening=kShortenSeparators
+  num_file_reads_for_auto_readahead=2
+  whole_key_filtering=true
+  data_block_index_type=kDataBlockBinarySearch
+  index_type=kBinarySearch
+  no_block_cache=false
+  index_block_restart_interval=1
+  data_block_hash_table_util_ratio=0.750000
+  prepopulate_block_cache=kDisable
+  pin_l0_filter_and_index_blocks_in_cache=false
+  filter_policy=bloomfilter
+  cache_index_and_filter_blocks_with_high_priority=true
+  verify_compression=false
+  block_restart_interval=16
+  max_auto_readahead_size=262144
+  flush_block_policy_factory=FlushBlockBySizePolicyFactory
+  partition_filters=false
+  cache_index_and_filter_blocks=false
+  block_size=4096
+  metadata_block_size=4096
+  optimize_filters_for_memory=false
+  detect_filter_construct_corruption=false
+  format_version=5
+  metadata_cache_options={unpartitioned_pinning=kFallback;partition_pinning=kFallback;top_level_index_pinning=kFallback;}
+  read_amp_bytes_per_bit=0
+  enable_index_compression=true
+round 1 t done, load 6.21 5.08 3.17
+== OPTIONS o fillseq
+[Version]
+  rocksdb_version=8.10.0
+  options_file_version=1.1
+[DBOptions]
+  compaction_readahead_size=2097152
+  strict_bytes_per_sync=false
+  bytes_per_sync=0
+  max_background_jobs=2
+  avoid_flush_during_shutdown=false
+  max_background_flushes=-1
+  delayed_write_rate=16777216
+  max_open_files=1000
+  max_subcompactions=1
+  writable_file_max_buffer_size=1048576
+  wal_bytes_per_sync=0
+  max_background_compactions=-1
+  max_total_wal_size=0
+  delete_obsolete_files_period_micros=21600000000
+  stats_dump_period_sec=600
+  stats_history_buffer_size=1048576
+  stats_persist_period_sec=600
+  enforce_single_del_contracts=true
+  lowest_used_cache_tier=kNonVolatileBlockTier
+  bgerror_resume_retry_interval=1000000
+  best_efforts_recovery=false
+  log_readahead_size=0
+  write_dbid_to_manifest=false
+  wal_compression=kNoCompression
+  manual_wal_flush=false
+  db_host_id=__hostname__
+  two_write_queues=false
+  random_access_max_buffer_size=1048576
+  avoid_unnecessary_blocking_io=false
+  skip_checking_sst_file_sizes_on_db_open=false
+  flush_verify_memtable_count=true
+  fail_if_options_file_error=true
+  atomic_flush=false
+  verify_sst_unique_id_in_manifest=true
+  skip_stats_update_on_db_open=false
+  track_and_verify_wals_in_manifest=false
+  compaction_verify_record_count=true
+  paranoid_checks=true
+  create_if_missing=true
+  max_write_batch_group_size_bytes=1048576
+  avoid_flush_during_recovery=false
+  file_checksum_gen_factory=nullptr
+  enable_thread_tracking=false
+  allow_fallocate=true
+  allow_data_in_errors=false
+  error_if_exists=false
+  use_direct_io_for_flush_and_compaction=false
+  create_missing_column_families=false
+  WAL_size_limit_MB=0
+  use_direct_reads=false
+  persist_stats_to_disk=false
+  allow_2pc=false
+  is_fd_close_on_exec=true
+  max_log_file_size=0
+  access_hint_on_compaction_start=NORMAL
+  max_file_opening_threads=16
+  wal_filter=nullptr
+  allow_mmap_reads=false
+  allow_mmap_writes=false
+  use_adaptive_mutex=false
+  use_fsync=false
+  table_cache_numshardbits=6
+  dump_malloc_stats=false
+  db_write_buffer_size=0
+  allow_ingest_behind=false
+  keep_log_file_num=1000
+  max_bgerror_resume_count=2147483647
+  allow_concurrent_memtable_write=true
+  recycle_log_file_num=0
+  log_file_time_to_roll=0
+  manifest_preallocation_size=4194304
+  enable_write_thread_adaptive_yield=true
+  WAL_ttl_seconds=0
+  max_manifest_file_size=1073741824
+  wal_recovery_mode=kPointInTimeRecovery
+  enable_pipelined_write=false
+  write_thread_slow_yield_usec=3
+  unordered_write=false
+  write_thread_max_yield_usec=100
+  advise_random_on_open=true
+  info_log_level=INFO_LEVEL
+[CFOptions "default"]
+  memtable_max_range_deletions=0
+  compression_opts={checksum=false;max_dict_buffer_bytes=0;enabled=false;max_dict_bytes=0;max_compressed_bytes_per_kb=896;parallel_threads=1;zstd_max_train_bytes=0;level=32767;use_zstd_dict_trainer=true;strategy=0;window_bits=-14;}
+  block_protection_bytes_per_key=0
+  bottommost_file_compaction_delay=0
+  memtable_protection_bytes_per_key=0
+  target_file_size_multiplier=1
+  report_bg_io_stats=false
+  write_buffer_size=67108864
+  memtable_huge_page_size=0
+  max_successive_merges=0
+  max_write_buffer_number=3
+  prefix_extractor=nullptr
+  bottommost_compression_opts={checksum=false;max_dict_buffer_bytes=0;enabled=false;max_dict_bytes=0;max_compressed_bytes_per_kb=896;parallel_threads=1;zstd_max_train_bytes=0;level=32767;use_zstd_dict_trainer=true;strategy=0;window_bits=-14;}
+  paranoid_file_checks=false
+  blob_garbage_collection_force_threshold=1.000000
+  enable_blob_files=false
+  blob_file_starting_level=0
+  memtable_prefix_bloom_size_ratio=0.000000
+  inplace_update_num_locks=10000
+  blob_compaction_readahead_size=0
+  ignore_max_compaction_bytes_for_input=true
+  arena_block_size=1048576
+  level0_stop_writes_trigger=36
+  blob_compression_type=kNoCompression
+  level0_slowdown_writes_trigger=20
+  hard_pending_compaction_bytes_limit=274877906944
+  soft_pending_compaction_bytes_limit=68719476736
+  target_file_size_base=67108864
+  level0_file_num_compaction_trigger=4
+  max_compaction_bytes=1677721600
+  disable_auto_compactions=false
+  check_flush_compaction_key_order=true
+  min_blob_size=0
+  memtable_whole_key_filtering=false
+  max_bytes_for_level_base=268435456
+  last_level_temperature=kUnknown
+  compaction_options_fifo={file_temperature_age_thresholds=;allow_compaction=false;age_for_warm=0;max_table_files_size=1073741824;}
+  max_bytes_for_level_multiplier=10.000000
+  max_bytes_for_level_multiplier_additional=1:1:1:1:1:1:1
+  max_sequential_skip_in_iterations=8
+  prepopulate_blob_cache=kDisable
+  compression=kNoCompression
+  compaction_options_universal={incremental=false;compression_size_percent=-1;allow_trivial_move=false;max_size_amplification_percent=200;max_merge_width=4294967295;stop_style=kCompactionStopStyleTotalSize;min_merge_width=2;size_ratio=1;}
+  blob_garbage_collection_age_cutoff=0.250000
+  ttl=2592000
+  periodic_compaction_seconds=0
+  sample_for_compression=0
+  blob_file_size=268435456
+  enable_blob_garbage_collection=false
+  experimental_mempurge_threshold=0.000000
+  bottommost_compression=kDisableCompressionOption
+  persist_user_defined_timestamps=true
+  preserve_internal_time_seconds=0
+  preclude_last_level_data_seconds=0
+  sst_partitioner_factory=nullptr
+  num_levels=7
+  force_consistency_checks=true
+  memtable_insert_with_hint_prefix_extractor=nullptr
+  memtable_factory=SkipListFactory
+  compaction_pri=kMinOverlappingRatio
+  max_write_buffer_size_to_maintain=0
+  level_compaction_dynamic_file_size=true
+  max_write_buffer_number_to_maintain=0
+  optimize_filters_for_hits=false
+  level_compaction_dynamic_level_bytes=false
+  default_temperature=kUnknown
+  inplace_update_support=false
+  merge_operator=nullptr
+  table_factory=BlockBasedTable
+  min_write_buffer_number_to_merge=1
+  compaction_filter=nullptr
+  compaction_style=kCompactionStyleLevel
+  bloom_locality=0
+  comparator=leveldb.BytewiseComparator
+  compaction_filter_factory=nullptr
+[TableOptions/BlockBasedTable "default"]
+  initial_auto_readahead_size=8192
+  pin_top_level_index_and_filter=true
+  block_align=false
+  block_size_deviation=10
+  checksum=kXXH3
+  index_shortening=kShortenSeparators
+  num_file_reads_for_auto_readahead=2
+  whole_key_filtering=true
+  data_block_index_type=kDataBlockBinarySearch
+  index_type=kBinarySearch
+  no_block_cache=false
+  index_block_restart_interval=1
+  data_block_hash_table_util_ratio=0.750000
+  prepopulate_block_cache=kDisable
+  pin_l0_filter_and_index_blocks_in_cache=false
+  filter_policy=bloomfilter
+  cache_index_and_filter_blocks_with_high_priority=true
+  verify_compression=false
+  block_restart_interval=16
+  max_auto_readahead_size=262144
+  flush_block_policy_factory=FlushBlockBySizePolicyFactory
+  partition_filters=false
+  cache_index_and_filter_blocks=false
+  block_size=4096
+  metadata_block_size=4096
+  optimize_filters_for_memory=false
+  detect_filter_construct_corruption=false
+  format_version=5
+  metadata_cache_options={unpartitioned_pinning=kFallback;partition_pinning=kFallback;top_level_index_pinning=kFallback;}
+  read_amp_bytes_per_bit=0
+  enable_index_compression=true
+round 1 o done, load 6.89 5.34 3.31
+== OPTIONS n fillseq
+[Version]
+  rocksdb_version=8.10.0
+  options_file_version=1.1
+[DBOptions]
+  compaction_readahead_size=2097152
+  strict_bytes_per_sync=false
+  bytes_per_sync=0
+  max_background_jobs=2
+  avoid_flush_during_shutdown=false
+  max_background_flushes=-1
+  delayed_write_rate=16777216
+  max_open_files=1000
+  max_subcompactions=1
+  writable_file_max_buffer_size=1048576
+  wal_bytes_per_sync=0
+  max_background_compactions=-1
+  max_total_wal_size=0
+  delete_obsolete_files_period_micros=21600000000
+  stats_dump_period_sec=600
+  stats_history_buffer_size=1048576
+  stats_persist_period_sec=600
+  enforce_single_del_contracts=true
+  lowest_used_cache_tier=kNonVolatileBlockTier
+  bgerror_resume_retry_interval=1000000
+  best_efforts_recovery=false
+  log_readahead_size=0
+  write_dbid_to_manifest=false
+  wal_compression=kNoCompression
+  manual_wal_flush=false
+  db_host_id=__hostname__
+  two_write_queues=false
+  random_access_max_buffer_size=1048576
+  avoid_unnecessary_blocking_io=false
+  skip_checking_sst_file_sizes_on_db_open=false
+  flush_verify_memtable_count=true
+  fail_if_options_file_error=true
+  atomic_flush=false
+  verify_sst_unique_id_in_manifest=true
+  skip_stats_update_on_db_open=false
+  track_and_verify_wals_in_manifest=false
+  compaction_verify_record_count=true
+  paranoid_checks=true
+  create_if_missing=true
+  max_write_batch_group_size_bytes=1048576
+  avoid_flush_during_recovery=false
+  file_checksum_gen_factory=nullptr
+  enable_thread_tracking=false
+  allow_fallocate=true
+  allow_data_in_errors=false
+  error_if_exists=false
+  use_direct_io_for_flush_and_compaction=false
+  create_missing_column_families=false
+  WAL_size_limit_MB=0
+  use_direct_reads=false
+  persist_stats_to_disk=false
+  allow_2pc=false
+  is_fd_close_on_exec=true
+  max_log_file_size=0
+  access_hint_on_compaction_start=NORMAL
+  max_file_opening_threads=16
+  wal_filter=nullptr
+  allow_mmap_reads=false
+  allow_mmap_writes=false
+  use_adaptive_mutex=false
+  use_fsync=false
+  table_cache_numshardbits=6
+  dump_malloc_stats=false
+  db_write_buffer_size=0
+  allow_ingest_behind=false
+  keep_log_file_num=1000
+  max_bgerror_resume_count=2147483647
+  allow_concurrent_memtable_write=true
+  recycle_log_file_num=0
+  log_file_time_to_roll=0
+  manifest_preallocation_size=4194304
+  enable_write_thread_adaptive_yield=true
+  WAL_ttl_seconds=0
+  max_manifest_file_size=1073741824
+  wal_recovery_mode=kPointInTimeRecovery
+  enable_pipelined_write=false
+  write_thread_slow_yield_usec=3
+  unordered_write=false
+  write_thread_max_yield_usec=100
+  advise_random_on_open=true
+  info_log_level=INFO_LEVEL
+[CFOptions "default"]
+  memtable_max_range_deletions=0
+  compression_opts={checksum=false;max_dict_buffer_bytes=0;enabled=false;max_dict_bytes=0;max_compressed_bytes_per_kb=896;parallel_threads=1;zstd_max_train_bytes=0;level=32767;use_zstd_dict_trainer=true;strategy=0;window_bits=-14;}
+  block_protection_bytes_per_key=0
+  bottommost_file_compaction_delay=0
+  memtable_protection_bytes_per_key=0
+  target_file_size_multiplier=1
+  report_bg_io_stats=false
+  write_buffer_size=67108864
+  memtable_huge_page_size=0
+  max_successive_merges=0
+  max_write_buffer_number=3
+  prefix_extractor=nullptr
+  bottommost_compression_opts={checksum=false;max_dict_buffer_bytes=0;enabled=false;max_dict_bytes=0;max_compressed_bytes_per_kb=896;parallel_threads=1;zstd_max_train_bytes=0;level=32767;use_zstd_dict_trainer=true;strategy=0;window_bits=-14;}
+  paranoid_file_checks=false
+  blob_garbage_collection_force_threshold=1.000000
+  enable_blob_files=false
+  blob_file_starting_level=0
+  memtable_prefix_bloom_size_ratio=0.000000
+  inplace_update_num_locks=10000
+  blob_compaction_readahead_size=0
+  ignore_max_compaction_bytes_for_input=true
+  arena_block_size=1048576
+  level0_stop_writes_trigger=36
+  blob_compression_type=kNoCompression
+  level0_slowdown_writes_trigger=20
+  hard_pending_compaction_bytes_limit=274877906944
+  soft_pending_compaction_bytes_limit=68719476736
+  target_file_size_base=67108864
+  level0_file_num_compaction_trigger=4
+  max_compaction_bytes=1677721600
+  disable_auto_compactions=false
+  check_flush_compaction_key_order=true
+  min_blob_size=0
+  memtable_whole_key_filtering=false
+  max_bytes_for_level_base=268435456
+  last_level_temperature=kUnknown
+  compaction_options_fifo={file_temperature_age_thresholds=;allow_compaction=false;age_for_warm=0;max_table_files_size=1073741824;}
+  max_bytes_for_level_multiplier=10.000000
+  max_bytes_for_level_multiplier_additional=1:1:1:1:1:1:1
+  max_sequential_skip_in_iterations=8
+  prepopulate_blob_cache=kDisable
+  compression=kNoCompression
+  compaction_options_universal={incremental=false;compression_size_percent=-1;allow_trivial_move=false;max_size_amplification_percent=200;max_merge_width=4294967295;stop_style=kCompactionStopStyleTotalSize;min_merge_width=2;size_ratio=1;}
+  blob_garbage_collection_age_cutoff=0.250000
+  ttl=2592000
+  periodic_compaction_seconds=0
+  sample_for_compression=0
+  blob_file_size=268435456
+  enable_blob_garbage_collection=false
+  experimental_mempurge_threshold=0.000000
+  bottommost_compression=kDisableCompressionOption
+  persist_user_defined_timestamps=true
+  preserve_internal_time_seconds=0
+  preclude_last_level_data_seconds=0
+  sst_partitioner_factory=nullptr
+  num_levels=7
+  force_consistency_checks=true
+  memtable_insert_with_hint_prefix_extractor=nullptr
+  memtable_factory=SkipListFactory
+  compaction_pri=kMinOverlappingRatio
+  max_write_buffer_size_to_maintain=0
+  level_compaction_dynamic_file_size=true
+  max_write_buffer_number_to_maintain=0
+  optimize_filters_for_hits=false
+  level_compaction_dynamic_level_bytes=false
+  default_temperature=kUnknown
+  inplace_update_support=false
+  merge_operator=nullptr
+  table_factory=BlockBasedTable
+  min_write_buffer_number_to_merge=1
+  compaction_filter=nullptr
+  compaction_style=kCompactionStyleLevel
+  bloom_locality=0
+  comparator=leveldb.BytewiseComparator
+  compaction_filter_factory=nullptr
+[TableOptions/BlockBasedTable "default"]
+  initial_auto_readahead_size=8192
+  pin_top_level_index_and_filter=true
+  block_align=false
+  block_size_deviation=10
+  checksum=kXXH3
+  index_shortening=kShortenSeparators
+  num_file_reads_for_auto_readahead=2
+  whole_key_filtering=true
+  data_block_index_type=kDataBlockBinarySearch
+  index_type=kBinarySearch
+  no_block_cache=false
+  index_block_restart_interval=1
+  data_block_hash_table_util_ratio=0.750000
+  prepopulate_block_cache=kDisable
+  pin_l0_filter_and_index_blocks_in_cache=false
+  filter_policy=bloomfilter
+  cache_index_and_filter_blocks_with_high_priority=true
+  verify_compression=false
+  block_restart_interval=16
+  max_auto_readahead_size=262144
+  flush_block_policy_factory=FlushBlockBySizePolicyFactory
+  partition_filters=false
+  cache_index_and_filter_blocks=false
+  block_size=4096
+  metadata_block_size=4096
+  optimize_filters_for_memory=false
+  detect_filter_construct_corruption=false
+  format_version=5
+  metadata_cache_options={unpartitioned_pinning=kFallback;partition_pinning=kFallback;top_level_index_pinning=kFallback;}
+  read_amp_bytes_per_bit=0
+  enable_index_compression=true
+round 1 n done, load 6.90 5.71 3.58
+round 1 l done, load 5.88 5.55 3.59
+round 2 t done, load 6.13 5.72 3.78
+round 2 o done, load 6.13 5.77 3.85
+round 2 n done, load 6.33 5.95 4.04
+round 2 l done, load 6.06 5.91 4.07
+round 2 r done, load 5.93 5.97 4.21
+round 3 o done, load 6.40 6.10 4.31
+round 3 n done, load 6.27 6.17 4.46
+round 3 l done, load 5.35 5.95 4.43
+round 3 r done, load 5.50 5.92 4.52
+round 3 t done, load 6.35 6.11 4.68
+round 4 n done, load 6.77 6.29 4.83
+round 4 l done, load 5.42 6.02 4.79
+round 4 r done, load 6.27 6.21 4.94
+round 4 t done, load 6.44 6.30 5.05
+round 4 o done, load 5.85 6.19 5.05
+== r fillseq writes/s
+125645.68582525695
+130854.24773928871
+131458.8610091535
+132260.97509359845
+== r a: ops/s, read p99, read p999
+79522.47052907063	115.583	299.775
+79110.66855899912	114.879	297.215
+79084.15788728927	115.775	295.679
+81321.1688007976	114.943	289.791
+== t fillseq writes/s
+132867.25846385778
+131640.07816274447
+130909.69496593441
+131820.23280498976
+== t a: ops/s, read p99, read p999
+83878.58397851093	110.463	276.223
+80094.94263553673	116.671	296.191
+80585.3380692334	115.263	293.631
+81271.07335871525	114.495	286.463
+== o fillseq writes/s
+371207.49796263996
+369339.5269252546
+370762.54472669394
+367502.08752555307
+== o a: ops/s, read p99, read p999
+284297.0890126518	16.511	44.383
+289345.6734510075	18.063	47.135
+285940.87367741915	18.143	48.127
+315722.37433794624	15.391	41.087
+== n fillseq writes/s
+126924.24909158333
+133964.76270744836
+132533.06963414015
+133441.55685568354
+== n a: ops/s, read p99, read p999
+82540.34996357268	109.247	287.999
+79892.57386943857	114.687	302.335
+83937.48579610915	109.183	282.111
+84821.52616162377	111.807	284.927
+== l fillseq writes/s
+454163.7515366757
+456923.1458831483
+460449.0241649843
+454053.4839322279
+== l a: ops/s, read p99, read p999
+315356.4226926598	33.151	104.831
+306236.0986955681	35.135	126.399
+323093.99461799714	33.055	103.679
+336842.81145588495	30.687	99.391
+== raw jsonl
+-- out/l-a.jsonl
+{"compaction_pick":"rr","compaction_threads":1,"engine":"lsm","engine_stats":{"bloom_rejects":342023,"compaction_read_bytes":2549783227,"compaction_write_bytes":2506330168,"compactions":7,"flush_bytes":1246893130,"flushes":26,"group_commits":526365,"levels":[[4,100382596],[5,288546255],[12,814511220],[0,0],[0,0],[0,0],[0,0]],"stall_micros":2122783,"stalls":211,"table_reads":192821,"trivial_moves":10,"user_bytes":1530107100,"wal_bytes":1567609725,"write_amplification":3.47742522271807},"key_size":20,"load":{"bytes_written":2745435560,"disk_bytes_after_settle":1046068225,"latency":{"count":1000000,"max_us":341049.343,"mean_us":58.15969412300005,"p50_us":38.495,"p90_us":66.047,"p999_us":1311.743,"p99_us":101.311},"ops_per_sec":133044.72275125675,"secs":7.516269562,"settle_secs":6.344200358,"space_amplification_after_settle":1.0255570833333334,"write_amplification":2.6916034901960786},"machine":{"cpu":"Intel(R) Xeon(R) 6975P-C","loadavg":"{ 5.70 5.51 3.56 }","mem_bytes":"16464277504","ncpu":"4","os":"Linux 7.0.0-1018-aws","rustc":"rustc 1.100.1 (20ddd0171 2026-11-25)"},"ops":1000000,"records":1000000,"run":{"bytes_written_total":5320833023,"disk_bytes":1512218540,"inserted":0,"latency":{"count":1000000,"max_us":9281.535,"mean_us":24.94530601700003,"p50_us":10.319,"p90_us":58.047,"p999_us":948.735,"p99_us":129.343},"logical_bytes_written_total":1530107100,"logical_live_bytes":1020000000,"ops_per_sec":315356.4226926598,"per_op":{"read":{"count":499895,"max_us":2289.663,"mean_us":5.576386045069458,"p50_us":2.305,"p90_us":12.231,"p999_us":104.831,"p99_us":33.151},"update":{"count":500105,"max_us":9281.535,"mean_us":44.306092750522296,"p50_us":35.199,"p90_us":72.831,"p999_us":1636.351,"p99_us":193.663}},"secs":3.171015169,"space_amplification":1.4825671960784315,"spec":"Spec { name: \"A\", read: 0.5, update: 0.5, insert: 0.0, scan: 0.0, rmw: 0.0, dist: Zipfian }","write_amplification":3.47742522271807},"run_index":0,"seed":1,"settled":true,"threads":8,"value_size":1000,"workload":"a"}
+{"compaction_pick":"rr","compaction_threads":1,"engine":"lsm","engine_stats":{"bloom_rejects":634982,"compaction_read_bytes":2100019624,"compaction_write_bytes":2091026115,"compactions":5,"flush_bytes":1246926714,"flushes":26,"group_commits":517870,"levels":[[7,175707769],[6,383466086],[10,678759350],[0,0],[0,0],[0,0],[0,0]],"stall_micros":2164959,"stalls":216,"table_reads":182011,"trivial_moves":9,"user_bytes":1530107100,"wal_bytes":1567609725,"write_amplification":3.2060256135011724},"key_size":20,"load":{"bytes_written":2745411600,"disk_bytes_after_settle":1046068635,"latency":{"count":1000000,"max_us":403177.471,"mean_us":58.36668640599993,"p50_us":38.431,"p90_us":65.791,"p999_us":1105.919,"p99_us":101.119},"ops_per_sec":132905.55179320168,"secs":7.524140162,"settle_secs":4.228526746,"space_amplification_after_settle":1.0255574852941176,"write_amplification":2.69158},"machine":{"cpu":"Intel(R) Xeon(R) 6975P-C","loadavg":"{ 5.71 5.84 4.04 }","mem_bytes":"16464277504","ncpu":"4","os":"Linux 7.0.0-1018-aws","rustc":"rustc 1.100.1 (20ddd0171 2026-11-25)"},"ops":1000000,"records":1000000,"run":{"bytes_written_total":4905562554,"disk_bytes":1474810835,"inserted":0,"latency":{"count":1000000,"max_us":5079.039,"mean_us":25.645885737000068,"p50_us":11.167,"p90_us":58.879,"p999_us":976.383,"p99_us":135.295},"logical_bytes_written_total":1530107100,"logical_live_bytes":1020000000,"ops_per_sec":306236.0986955681,"per_op":{"read":{"count":499895,"max_us":3014.655,"mean_us":6.115933063943456,"p50_us":2.397,"p90_us":13.559,"p999_us":126.399,"p99_us":35.135},"update":{"count":500105,"max_us":5079.039,"mean_us":45.1676375521142,"p50_us":35.391,"p90_us":73.983,"p999_us":1691.647,"p99_us":236.927}},"secs":3.265454348,"space_amplification":1.4458929754901961,"spec":"Spec { name: \"A\", read: 0.5, update: 0.5, insert: 0.0, scan: 0.0, rmw: 0.0, dist: Zipfian }","write_amplification":3.2060256135011724},"run_index":0,"seed":1,"settled":true,"threads":8,"value_size":1000,"workload":"a"}
+{"compaction_pick":"rr","compaction_threads":1,"engine":"lsm","engine_stats":{"bloom_rejects":332745,"compaction_read_bytes":2549765571,"compaction_write_bytes":2506309248,"compactions":7,"flush_bytes":1221903799,"flushes":25,"group_commits":529385,"levels":[[3,75382665],[5,288553591],[12,814511220],[0,0],[0,0],[0,0],[0,0]],"stall_micros":2254056,"stalls":224,"table_reads":189387,"trivial_moves":10,"user_bytes":1530107100,"wal_bytes":1567609725,"write_amplification":3.4610797976167813},"key_size":20,"load":{"bytes_written":2745403232,"disk_bytes_after_settle":1046068219,"latency":{"count":1000000,"max_us":342884.351,"mean_us":58.20090398799998,"p50_us":36.895,"p90_us":64.159,"p999_us":1133.567,"p99_us":104.063},"ops_per_sec":133914.5395223556,"secs":7.467449043,"settle_secs":6.355108449,"space_amplification_after_settle":1.0255570774509803,"write_amplification":2.6915717960784313},"machine":{"cpu":"Intel(R) Xeon(R) 6975P-C","loadavg":"{ 5.20 5.93 4.41 }","mem_bytes":"16464277504","ncpu":"4","os":"Linux 7.0.0-1018-aws","rustc":"rustc 1.100.1 (20ddd0171 2026-11-25)"},"ops":1000000,"records":1000000,"run":{"bytes_written_total":5295822772,"disk_bytes":1505131129,"inserted":0,"latency":{"count":1000000,"max_us":6463.487,"mean_us":24.27664919400004,"p50_us":10.295,"p90_us":57.599,"p999_us":824.319,"p99_us":128.831},"logical_bytes_written_total":1530107100,"logical_live_bytes":1020000000,"ops_per_sec":323093.99461799714,"per_op":{"read":{"count":499895,"max_us":5148.671,"mean_us":5.662239756348828,"p50_us":2.331,"p90_us":12.439,"p999_us":103.679,"p99_us":33.055},"update":{"count":500105,"max_us":6463.487,"mean_us":42.88324222113335,"p50_us":34.751,"p90_us":72.127,"p999_us":1201.151,"p99_us":193.407}},"secs":3.09507455,"space_amplification":1.4756187539215686,"spec":"Spec { name: \"A\", read: 0.5, update: 0.5, insert: 0.0, scan: 0.0, rmw: 0.0, dist: Zipfian }","write_amplification":3.4610797976167813},"run_index":0,"seed":1,"settled":true,"threads":8,"value_size":1000,"workload":"a"}
+{"compaction_pick":"rr","compaction_threads":1,"engine":"lsm","engine_stats":{"bloom_rejects":339056,"compaction_read_bytes":2657561310,"compaction_write_bytes":2616104031,"compactions":8,"flush_bytes":1246944478,"flushes":26,"group_commits":494616,"levels":[[4,100464156],[4,262587104],[13,842435939],[0,0],[0,0],[0,0],[0,0]],"stall_micros":2293955,"stalls":231,"table_reads":199591,"trivial_moves":10,"user_bytes":1530107100,"wal_bytes":1567609725,"write_amplification":3.5492013820470474},"key_size":20,"load":{"bytes_written":2745412632,"disk_bytes_after_settle":1046068221,"latency":{"count":1000000,"max_us":384565.247,"mean_us":58.30039246500002,"p50_us":37.823,"p90_us":63.999,"p999_us":921.087,"p99_us":90.175},"ops_per_sec":133219.83468799206,"secs":7.506389738,"settle_secs":6.794223674,"space_amplification_after_settle":1.0255570794117648,"write_amplification":2.691581011764706},"machine":{"cpu":"Intel(R) Xeon(R) 6975P-C","loadavg":"{ 5.81 6.10 4.81 }","mem_bytes":"16464277504","ncpu":"4","os":"Linux 7.0.0-1018-aws","rustc":"rustc 1.100.1 (20ddd0171 2026-11-25)"},"ops":1000000,"records":1000000,"run":{"bytes_written_total":5430658234,"disk_bytes":1350415143,"inserted":0,"latency":{"count":1000000,"max_us":5656.575,"mean_us":23.370347087999967,"p50_us":10.543,"p90_us":55.455,"p999_us":803.839,"p99_us":106.303},"logical_bytes_written_total":1530107100,"logical_live_bytes":1020000000,"ops_per_sec":336842.81145588495,"per_op":{"read":{"count":499895,"max_us":5656.575,"mean_us":5.461425527360731,"p50_us":2.253,"p90_us":11.647,"p999_us":99.391,"p99_us":30.687},"update":{"count":500105,"max_us":5558.271,"mean_us":41.27174848081911,"p50_us":34.975,"p90_us":68.031,"p999_us":1171.455,"p99_us":135.423}},"secs":2.968743776,"space_amplification":1.3239364147058823,"spec":"Spec { name: \"A\", read: 0.5, update: 0.5, insert: 0.0, scan: 0.0, rmw: 0.0, dist: Zipfian }","write_amplification":3.5492013820470474},"run_index":0,"seed":1,"settled":true,"threads":8,"value_size":1000,"workload":"a"}
+-- out/l-fillseq.jsonl
+{"commit":null,"device_bytes_written":539947008,"device_write_amplification":1.1248896,"disk_bytes":532412216,"engine":"lsm","engine_bytes_written":1112407792,"engine_stats":{"bloom_rejects":0,"compaction_read_bytes":0,"compaction_write_bytes":0,"compactions":0,"flush_bytes":532407792,"flushes":16,"group_commits":1498212,"levels":[[0,0],[8,253270683],[8,279137109],[0,0],[0,0],[0,0],[0,0]],"stall_micros":0,"stalls":0,"table_reads":1000,"trivial_moves":24,"user_bytes":480000000,"wal_bytes":580000000,"write_amplification":2.3175162333333335},"key_size":20,"load":{"engine_bytes_written":1103381008,"latency":{"count":4000000,"max_us":3606.527,"mean_us":17.36679111975004,"p50_us":15.783,"p90_us":26.895,"p999_us":430.591,"p99_us":44.607},"secs":8.807395980999999,"write_amplification":2.2987104333333335,"writes_per_sec":454163.7515366757},"machine":{"cpu":"Intel(R) Xeon(R) 6975P-C","loadavg":"{ 6.75 5.69 3.59 }","mem_bytes":"16464277504","ncpu":"4","os":"Linux 7.0.0-1018-aws","rustc":"rustc 1.100.1 (20ddd0171 2026-11-25)"},"process_disk_bytes_written":1112616960,"process_write_amplification":2.317952,"records":4000000,"run_index":0,"seed":1,"settings":{"cache_mib":256,"compaction_pick":"rr","compaction_threads":1,"compression":"none","memtable_mib":64,"rocksdb":null,"wal":"on, written with write(2) per write group, no fsync"},"settle_secs":0.065840387,"space_amplification":1.1091921166666667,"threads":8,"user_bytes":480000000,"value_size":100,"verified":{"point_reads":1000,"rows":4000000},"workload":"fillseq","write_amplification":2.3175162333333335}
+{"commit":null,"device_bytes_written":537976832,"device_write_amplification":1.1207850666666668,"disk_bytes":532412277,"engine":"lsm","engine_bytes_written":1112407851,"engine_stats":{"bloom_rejects":0,"compaction_read_bytes":0,"compaction_write_bytes":0,"compactions":0,"flush_bytes":532407851,"flushes":16,"group_commits":1486346,"levels":[[0,0],[8,253270873],[8,279136978],[0,0],[0,0],[0,0],[0,0]],"stall_micros":0,"stalls":0,"table_reads":1000,"trivial_moves":24,"user_bytes":480000000,"wal_bytes":580000000,"write_amplification":2.31751635625},"key_size":20,"load":{"engine_bytes_written":1103381461,"latency":{"count":4000000,"max_us":4988.927,"mean_us":17.26007092075002,"p50_us":15.671,"p90_us":26.623,"p999_us":432.127,"p99_us":44.159},"secs":8.754207433,"write_amplification":2.2987113770833334,"writes_per_sec":456923.1458831483},"machine":{"cpu":"Intel(R) Xeon(R) 6975P-C","loadavg":"{ 5.95 5.89 4.04 }","mem_bytes":"16464277504","ncpu":"4","os":"Linux 7.0.0-1018-aws","rustc":"rustc 1.100.1 (20ddd0171 2026-11-25)"},"process_disk_bytes_written":1112621056,"process_write_amplification":2.3179605333333333,"records":4000000,"run_index":0,"seed":1,"settings":{"cache_mib":256,"compaction_pick":"rr","compaction_threads":1,"compression":"none","memtable_mib":64,"rocksdb":null,"wal":"on, written with write(2) per write group, no fsync"},"settle_secs":0.055594725,"space_amplification":1.10919224375,"threads":8,"user_bytes":480000000,"value_size":100,"verified":{"point_reads":1000,"rows":4000000},"workload":"fillseq","write_amplification":2.31751635625}
+{"commit":null,"device_bytes_written":539000832,"device_write_amplification":1.1229184,"disk_bytes":532412123,"engine":"lsm","engine_bytes_written":1112407678,"engine_stats":{"bloom_rejects":0,"compaction_read_bytes":0,"compaction_write_bytes":0,"compactions":0,"flush_bytes":532407678,"flushes":16,"group_commits":1498997,"levels":[[0,0],[8,253272262],[8,279135416],[0,0],[0,0],[0,0],[0,0]],"stall_micros":0,"stalls":0,"table_reads":1000,"trivial_moves":24,"user_bytes":480000000,"wal_bytes":580000000,"write_amplification":2.3175159958333333},"key_size":20,"load":{"engine_bytes_written":1103379971,"latency":{"count":4000000,"max_us":5373.951,"mean_us":17.12927371825007,"p50_us":15.623,"p90_us":26.527,"p999_us":371.455,"p99_us":43.807},"secs":8.687172282,"write_amplification":2.2987082729166666,"writes_per_sec":460449.0241649843},"machine":{"cpu":"Intel(R) Xeon(R) 6975P-C","loadavg":"{ 5.61 6.04 4.43 }","mem_bytes":"16464277504","ncpu":"4","os":"Linux 7.0.0-1018-aws","rustc":"rustc 1.100.1 (20ddd0171 2026-11-25)"},"process_disk_bytes_written":1112616960,"process_write_amplification":2.317952,"records":4000000,"run_index":0,"seed":1,"settings":{"cache_mib":256,"compaction_pick":"rr","compaction_threads":1,"compression":"none","memtable_mib":64,"rocksdb":null,"wal":"on, written with write(2) per write group, no fsync"},"settle_secs":0.072137496,"space_amplification":1.1091919229166667,"threads":8,"user_bytes":480000000,"value_size":100,"verified":{"point_reads":1000,"rows":4000000},"workload":"fillseq","write_amplification":2.3175159958333333}
+{"commit":null,"device_bytes_written":536358912,"device_write_amplification":1.1174144,"disk_bytes":532411923,"engine":"lsm","engine_bytes_written":1112407499,"engine_stats":{"bloom_rejects":0,"compaction_read_bytes":0,"compaction_write_bytes":0,"compactions":0,"flush_bytes":532407499,"flushes":16,"group_commits":1483744,"levels":[[0,0],[8,253272203],[8,279135296],[0,0],[0,0],[0,0],[0,0]],"stall_micros":0,"stalls":0,"table_reads":1000,"trivial_moves":24,"user_bytes":480000000,"wal_bytes":580000000,"write_amplification":2.3175156229166665},"key_size":20,"load":{"engine_bytes_written":1103378742,"latency":{"count":4000000,"max_us":4325.375,"mean_us":17.373967258499974,"p50_us":15.855,"p90_us":26.943,"p999_us":358.399,"p99_us":44.383},"secs":8.809534871,"write_amplification":2.2987057125,"writes_per_sec":454053.4839322279},"machine":{"cpu":"Intel(R) Xeon(R) 6975P-C","loadavg":"{ 6.34 6.21 4.82 }","mem_bytes":"16464277504","ncpu":"4","os":"Linux 7.0.0-1018-aws","rustc":"rustc 1.100.1 (20ddd0171 2026-11-25)"},"process_disk_bytes_written":1112604672,"process_write_amplification":2.3179264,"records":4000000,"run_index":0,"seed":1,"settings":{"cache_mib":256,"compaction_pick":"rr","compaction_threads":1,"compression":"none","memtable_mib":64,"rocksdb":null,"wal":"on, written with write(2) per write group, no fsync"},"settle_secs":0.058663319,"space_amplification":1.10919150625,"threads":8,"user_bytes":480000000,"value_size":100,"verified":{"point_reads":1000,"rows":4000000},"workload":"fillseq","write_amplification":2.3175156229166665}
+-- out/n-a.jsonl
+{"compaction_pick":null,"compaction_threads":null,"engine":"rocksdb","engine_stats":{"levelstats":"Level Files Size(MB)\n--------------------\n  0        1       25\n  1        4      250\n  2       10      812\n  3        0        0\n  4        0        0\n  5        0        0\n  6        0        0\n","rocksdb.bloom.filter.useful":447681,"rocksdb.compact.read.bytes":2202310209,"rocksdb.compact.write.bytes":2319828596,"rocksdb.flush.write.bytes":1223951919,"rocksdb.stall.micros":0,"rocksdb.wal.bytes":1541373036},"key_size":20,"load":{"bytes_written":2914676266,"disk_bytes_after_settle":1035916122,"latency":{"count":1000000,"max_us":8544.255,"mean_us":87.38993390400003,"p50_us":79.807,"p90_us":113.535,"p999_us":2314.239,"p99_us":170.495},"ops_per_sec":90753.26312589445,"secs":11.018887537,"settle_secs":3.990419211,"space_amplification_after_settle":1.0156040411764706,"write_amplification":2.857525750980392},"machine":{"cpu":"Intel(R) Xeon(R) 6975P-C","loadavg":"{ 6.94 5.66 3.53 }","mem_bytes":"16464277504","ncpu":"4","os":"Linux 7.0.0-1018-aws","rustc":"rustc 1.100.1 (20ddd0171 2026-11-25)"},"ops":1000000,"records":1000000,"run":{"bytes_written_total":5085153551,"disk_bytes":1513837731,"inserted":0,"latency":{"count":1000000,"max_us":6991.871,"mean_us":96.42063843200016,"p50_us":58.399,"p90_us":215.039,"p999_us":2807.807,"p99_us":549.375},"logical_bytes_written_total":1530107100,"logical_live_bytes":1020000000,"ops_per_sec":82540.34996357268,"per_op":{"read":{"count":499895,"max_us":5935.103,"mean_us":32.43153142159856,"p50_us":15.511,"p90_us":66.879,"p999_us":287.999,"p99_us":109.247},"update":{"count":500105,"max_us":6991.871,"mean_us":160.38287566011135,"p50_us":115.455,"p90_us":287.743,"p999_us":3112.959,"p99_us":933.375}},"secs":12.11528665,"space_amplification":1.4841546382352941,"spec":"Spec { name: \"A\", read: 0.5, update: 0.5, insert: 0.0, scan: 0.0, rmw: 0.0, dist: Zipfian }","write_amplification":3.323397134096038},"run_index":0,"seed":1,"settled":true,"threads":8,"value_size":1000,"workload":"a"}
+{"compaction_pick":null,"compaction_threads":null,"engine":"rocksdb","engine_stats":{"levelstats":"Level Files Size(MB)\n--------------------\n  0        2       51\n  1        3      204\n  2       11      843\n  3        0        0\n  4        0        0\n  5        0        0\n  6        0        0\n","rocksdb.bloom.filter.useful":475283,"rocksdb.compact.read.bytes":2311636989,"rocksdb.compact.write.bytes":2426519102,"rocksdb.flush.write.bytes":1223909263,"rocksdb.stall.micros":0,"rocksdb.wal.bytes":1541458668},"key_size":20,"load":{"bytes_written":2935567272,"disk_bytes_after_settle":1035947643,"latency":{"count":1000000,"max_us":6963.199,"mean_us":87.57767848800009,"p50_us":80.703,"p90_us":112.511,"p999_us":2355.199,"p99_us":171.775},"ops_per_sec":90208.14230018936,"secs":11.085473822,"settle_secs":3.376662322,"space_amplification_after_settle":1.015634944117647,"write_amplification":2.8780071294117646},"machine":{"cpu":"Intel(R) Xeon(R) 6975P-C","loadavg":"{ 6.63 5.99 4.02 }","mem_bytes":"16464277504","ncpu":"4","os":"Linux 7.0.0-1018-aws","rustc":"rustc 1.100.1 (20ddd0171 2026-11-25)"},"ops":1000000,"records":1000000,"run":{"bytes_written_total":5191887033,"disk_bytes":1345684511,"inserted":0,"latency":{"count":1000000,"max_us":6926.335,"mean_us":99.44017908800012,"p50_us":58.687,"p90_us":223.487,"p999_us":2748.415,"p99_us":586.239},"logical_bytes_written_total":1530107100,"logical_live_bytes":1020000000,"ops_per_sec":79892.57386943857,"per_op":{"read":{"count":499895,"max_us":5267.455,"mean_us":32.95859476089984,"p50_us":15.591,"p90_us":68.159,"p999_us":302.335,"p99_us":114.687},"update":{"count":500105,"max_us":6926.335,"mean_us":165.89384701212742,"p50_us":118.847,"p90_us":300.287,"p999_us":3051.519,"p99_us":991.743}},"secs":12.516807903,"space_amplification":1.3192985401960784,"spec":"Spec { name: \"A\", read: 0.5, update: 0.5, insert: 0.0, scan: 0.0, rmw: 0.0, dist: Zipfian }","write_amplification":3.3931526969582717},"run_index":0,"seed":1,"settled":true,"threads":8,"value_size":1000,"workload":"a"}
+{"compaction_pick":null,"compaction_threads":null,"engine":"rocksdb","engine_stats":{"levelstats":"Level Files Size(MB)\n--------------------\n  0        1       25\n  1        4      250\n  2       10      812\n  3        0        0\n  4        0        0\n  5        0        0\n  6        0        0\n","rocksdb.bloom.filter.useful":452651,"rocksdb.compact.read.bytes":2202284196,"rocksdb.compact.write.bytes":2319737559,"rocksdb.flush.write.bytes":1223954104,"rocksdb.stall.micros":0,"rocksdb.wal.bytes":1541350608},"key_size":20,"load":{"bytes_written":2876389837,"disk_bytes_after_settle":1035915054,"latency":{"count":1000000,"max_us":6938.623,"mean_us":86.09619827200001,"p50_us":79.679,"p90_us":110.911,"p999_us":2092.031,"p99_us":173.183},"ops_per_sec":92058.37473278613,"secs":10.862672765,"settle_secs":4.262566718,"space_amplification_after_settle":1.015602994117647,"write_amplification":2.81999003627451},"machine":{"cpu":"Intel(R) Xeon(R) 6975P-C","loadavg":"{ 6.61 6.23 4.45 }","mem_bytes":"16464277504","ncpu":"4","os":"Linux 7.0.0-1018-aws","rustc":"rustc 1.100.1 (20ddd0171 2026-11-25)"},"ops":1000000,"records":1000000,"run":{"bytes_written_total":5085042271,"disk_bytes":1513914355,"inserted":0,"latency":{"count":1000000,"max_us":6639.615,"mean_us":94.71837801199949,"p50_us":58.143,"p90_us":212.479,"p999_us":2668.543,"p99_us":526.335},"logical_bytes_written_total":1530107100,"logical_live_bytes":1020000000,"ops_per_sec":83937.48579610915,"per_op":{"read":{"count":499895,"max_us":6639.615,"mean_us":32.08712347192915,"p50_us":15.311,"p90_us":66.559,"p999_us":282.111,"p99_us":109.183},"update":{"count":500105,"max_us":6602.751,"mean_us":157.32333294808066,"p50_us":115.135,"p90_us":284.671,"p999_us":3078.143,"p99_us":845.311}},"secs":11.913628226,"space_amplification":1.4842297598039216,"spec":"Spec { name: \"A\", read: 0.5, update: 0.5, insert: 0.0, scan: 0.0, rmw: 0.0, dist: Zipfian }","write_amplification":3.3233244071607797},"run_index":0,"seed":1,"settled":true,"threads":8,"value_size":1000,"workload":"a"}
+{"compaction_pick":null,"compaction_threads":null,"engine":"rocksdb","engine_stats":{"levelstats":"Level Files Size(MB)\n--------------------\n  0        1       25\n  1        4      250\n  2       10      812\n  3        0        0\n  4        0        0\n  5        0        0\n  6        0        0\n","rocksdb.bloom.filter.useful":452790,"rocksdb.compact.read.bytes":2202700734,"rocksdb.compact.write.bytes":2319768706,"rocksdb.flush.write.bytes":1223974669,"rocksdb.stall.micros":0,"rocksdb.wal.bytes":1541310444},"key_size":20,"load":{"bytes_written":2894533996,"disk_bytes_after_settle":1035915577,"latency":{"count":1000000,"max_us":6066.175,"mean_us":84.68692531199974,"p50_us":79.487,"p90_us":105.983,"p999_us":2109.439,"p99_us":158.079},"ops_per_sec":93717.23852983254,"secs":10.670395497,"settle_secs":4.087327465,"space_amplification_after_settle":1.0156035068627451,"write_amplification":2.8377784274509805},"machine":{"cpu":"Intel(R) Xeon(R) 6975P-C","loadavg":"{ 6.18 6.16 4.77 }","mem_bytes":"16464277504","ncpu":"4","os":"Linux 7.0.0-1018-aws","rustc":"rustc 1.100.1 (20ddd0171 2026-11-25)"},"ops":1000000,"records":1000000,"run":{"bytes_written_total":5085053819,"disk_bytes":1513823532,"inserted":0,"latency":{"count":1000000,"max_us":5763.071,"mean_us":93.87173051199936,"p50_us":58.975,"p90_us":211.967,"p999_us":2559.999,"p99_us":505.087},"logical_bytes_written_total":1530107100,"logical_live_bytes":1020000000,"ops_per_sec":84821.52616162377,"per_op":{"read":{"count":499895,"max_us":5353.471,"mean_us":32.348280995008906,"p50_us":15.391,"p90_us":66.879,"p999_us":284.927,"p99_us":111.807},"update":{"count":500105,"max_us":5763.071,"mean_us":155.36934560542252,"p50_us":115.711,"p90_us":281.343,"p999_us":2932.735,"p99_us":772.607}},"secs":11.78946012,"space_amplification":1.484140717647059,"spec":"Spec { name: \"A\", read: 0.5, update: 0.5, insert: 0.0, scan: 0.0, rmw: 0.0, dist: Zipfian }","write_amplification":3.323331954344895},"run_index":0,"seed":1,"settled":true,"threads":8,"value_size":1000,"workload":"a"}
+-- out/n-fillseq.jsonl
+{"commit":null,"device_bytes_written":470073344,"device_write_amplification":0.9793194666666667,"disk_bytes":465901951,"engine":"rocksdb","engine_bytes_written":969864347,"engine_stats":{"levelstats":"Level Files Size(MB)\n--------------------\n  0        0        0\n  1        5      242\n  2        4      202\n  3        0        0\n  4        0        0\n  5        0        0\n  6        0        0\n","rocksdb.bloom.filter.useful":0,"rocksdb.compact.read.bytes":0,"rocksdb.compact.write.bytes":0,"rocksdb.flush.write.bytes":465814583,"rocksdb.stall.micros":0,"rocksdb.wal.bytes":504049764},"key_size":20,"load":{"engine_bytes_written":928424953,"latency":{"count":4000000,"max_us":8351.743,"mean_us":62.80079821899986,"p50_us":62.175,"p90_us":75.967,"p999_us":184.063,"p99_us":105.471},"secs":31.514860467,"write_amplification":1.9342186520833333,"writes_per_sec":126924.24909158333},"machine":{"cpu":"Intel(R) Xeon(R) 6975P-C","loadavg":"{ 7.26 5.64 3.49 }","mem_bytes":"16464277504","ncpu":"4","os":"Linux 7.0.0-1018-aws","rustc":"rustc 1.100.1 (20ddd0171 2026-11-25)"},"process_disk_bytes_written":977207296,"process_write_amplification":2.035848533333333,"records":4000000,"run_index":0,"seed":1,"settings":{"cache_mib":256,"compaction_pick":null,"compaction_threads":null,"compression":"none","memtable_mib":64,"rocksdb":"8.10.0 (librocksdb-sys 0.16.0+8.10.0, rocksdb crate 0.22.0)","wal":"on, written with write(2) per write group, no fsync"},"settle_secs":0.166415083,"space_amplification":0.9706290645833333,"threads":8,"user_bytes":480000000,"value_size":100,"verified":{"point_reads":1000,"rows":4000000},"workload":"fillseq","write_amplification":2.0205507229166666}
+{"commit":null,"device_bytes_written":469962752,"device_write_amplification":0.9790890666666666,"disk_bytes":465902112,"engine":"rocksdb","engine_bytes_written":969803978,"engine_stats":{"levelstats":"Level Files Size(MB)\n--------------------\n  0        0        0\n  1        5      242\n  2        4      202\n  3        0        0\n  4        0        0\n  5        0        0\n  6        0        0\n","rocksdb.bloom.filter.useful":0,"rocksdb.compact.read.bytes":0,"rocksdb.compact.write.bytes":0,"rocksdb.flush.write.bytes":465814742,"rocksdb.stall.micros":0,"rocksdb.wal.bytes":503989236},"key_size":20,"load":{"engine_bytes_written":928368680,"latency":{"count":4000000,"max_us":6991.871,"mean_us":59.49619451100008,"p50_us":59.967,"p90_us":69.759,"p999_us":143.103,"p99_us":80.767},"secs":29.858598031,"write_amplification":1.9341014166666666,"writes_per_sec":133964.76270744836},"machine":{"cpu":"Intel(R) Xeon(R) 6975P-C","loadavg":"{ 6.94 6.00 3.99 }","mem_bytes":"16464277504","ncpu":"4","os":"Linux 7.0.0-1018-aws","rustc":"rustc 1.100.1 (20ddd0171 2026-11-25)"},"process_disk_bytes_written":977113088,"process_write_amplification":2.0356522666666668,"records":4000000,"run_index":0,"seed":1,"settings":{"cache_mib":256,"compaction_pick":null,"compaction_threads":null,"compression":"none","memtable_mib":64,"rocksdb":"8.10.0 (librocksdb-sys 0.16.0+8.10.0, rocksdb crate 0.22.0)","wal":"on, written with write(2) per write group, no fsync"},"settle_secs":0.165524116,"space_amplification":0.9706294,"threads":8,"user_bytes":480000000,"value_size":100,"verified":{"point_reads":1000,"rows":4000000},"workload":"fillseq","write_amplification":2.020424954166667}
+{"commit":null,"device_bytes_written":470802432,"device_write_amplification":0.9808384,"disk_bytes":465902020,"engine":"rocksdb","engine_bytes_written":969785022,"engine_stats":{"levelstats":"Level Files Size(MB)\n--------------------\n  0        0        0\n  1        5      242\n  2        4      202\n  3        0        0\n  4        0        0\n  5        0        0\n  6        0        0\n","rocksdb.bloom.filter.useful":0,"rocksdb.compact.read.bytes":0,"rocksdb.compact.write.bytes":0,"rocksdb.flush.write.bytes":465814650,"rocksdb.stall.micros":0,"rocksdb.wal.bytes":503970372},"key_size":20,"load":{"engine_bytes_written":928332889,"latency":{"count":4000000,"max_us":5099.519,"mean_us":60.133472563000154,"p50_us":60.159,"p90_us":70.655,"p999_us":158.591,"p99_us":91.903},"secs":30.18114657,"write_amplification":1.9340268520833332,"writes_per_sec":132533.06963414015},"machine":{"cpu":"Intel(R) Xeon(R) 6975P-C","loadavg":"{ 7.03 6.28 4.43 }","mem_bytes":"16464277504","ncpu":"4","os":"Linux 7.0.0-1018-aws","rustc":"rustc 1.100.1 (20ddd0171 2026-11-25)"},"process_disk_bytes_written":977076224,"process_write_amplification":2.0355754666666668,"records":4000000,"run_index":0,"seed":1,"settings":{"cache_mib":256,"compaction_pick":null,"compaction_threads":null,"compression":"none","memtable_mib":64,"rocksdb":"8.10.0 (librocksdb-sys 0.16.0+8.10.0, rocksdb crate 0.22.0)","wal":"on, written with write(2) per write group, no fsync"},"settle_secs":0.168521676,"space_amplification":0.9706292083333333,"threads":8,"user_bytes":480000000,"value_size":100,"verified":{"point_reads":1000,"rows":4000000},"workload":"fillseq","write_amplification":2.0203854625}
+{"commit":null,"device_bytes_written":467550208,"device_write_amplification":0.9740629333333334,"disk_bytes":465901958,"engine":"rocksdb","engine_bytes_written":969793852,"engine_stats":{"levelstats":"Level Files Size(MB)\n--------------------\n  0        0        0\n  1        5      242\n  2        4      202\n  3        0        0\n  4        0        0\n  5        0        0\n  6        0        0\n","rocksdb.bloom.filter.useful":0,"rocksdb.compact.read.bytes":0,"rocksdb.compact.write.bytes":0,"rocksdb.flush.write.bytes":465814588,"rocksdb.stall.micros":0,"rocksdb.wal.bytes":503979264},"key_size":20,"load":{"engine_bytes_written":928273119,"latency":{"count":4000000,"max_us":4526.079,"mean_us":59.72644002999991,"p50_us":60.095,"p90_us":70.207,"p999_us":136.191,"p99_us":82.303},"secs":29.975669456,"write_amplification":1.93390233125,"writes_per_sec":133441.55685568354},"machine":{"cpu":"Intel(R) Xeon(R) 6975P-C","loadavg":"{ 6.59 6.22 4.77 }","mem_bytes":"16464277504","ncpu":"4","os":"Linux 7.0.0-1018-aws","rustc":"rustc 1.100.1 (20ddd0171 2026-11-25)"},"process_disk_bytes_written":977088512,"process_write_amplification":2.0356010666666666,"records":4000000,"run_index":0,"seed":1,"settings":{"cache_mib":256,"compaction_pick":null,"compaction_threads":null,"compression":"none","memtable_mib":64,"rocksdb":"8.10.0 (librocksdb-sys 0.16.0+8.10.0, rocksdb crate 0.22.0)","wal":"on, written with write(2) per write group, no fsync"},"settle_secs":0.160331323,"space_amplification":0.9706290791666666,"threads":8,"user_bytes":480000000,"value_size":100,"verified":{"point_reads":1000,"rows":4000000},"workload":"fillseq","write_amplification":2.0204038583333332}
+-- out/o-a.jsonl
+{"compaction_pick":null,"compaction_threads":null,"engine":"rocksdb","engine_stats":{"levelstats":"Level Files Size(MB)\n--------------------\n  0        4      102\n  1        4      246\n  2        9      781\n  3        0        0\n  4        0        0\n  5        0        0\n  6        0        0\n"},"key_size":20,"load":{"bytes_written":null,"disk_bytes_after_settle":1035859295,"latency":{"count":1000000,"max_us":776994.815,"mean_us":52.77734609400001,"p50_us":37.279,"p90_us":69.375,"p999_us":1110.015,"p99_us":134.399},"ops_per_sec":149125.59450847562,"secs":6.705757005,"settle_secs":4.011567812,"space_amplification_after_settle":1.0155483284313727,"write_amplification":null},"machine":{"cpu":"Intel(R) Xeon(R) 6975P-C","loadavg":"{ 6.80 5.29 3.28 }","mem_bytes":"16464277504","ncpu":"4","os":"Linux 7.0.0-1018-aws","rustc":"rustc 1.100.1 (20ddd0171 2026-11-25)"},"ops":1000000,"records":1000000,"run":{"bytes_written_total":null,"disk_bytes":1394577847,"inserted":0,"latency":{"count":1000000,"max_us":75038.719,"mean_us":27.703850022000072,"p50_us":10.399,"p90_us":62.879,"p999_us":464.895,"p99_us":118.143},"logical_bytes_written_total":1530107100,"logical_live_bytes":1020000000,"ops_per_sec":284297.0890126518,"per_op":{"read":{"count":499895,"max_us":2447.359,"mean_us":4.164390411986529,"p50_us":2.073,"p90_us":9.103,"p999_us":44.383,"p99_us":16.511},"update":{"count":500105,"max_us":75038.719,"mean_us":51.23342513472175,"p50_us":42.047,"p90_us":77.119,"p999_us":964.607,"p99_us":151.807}},"secs":3.517447201,"space_amplification":1.3672331833333333,"spec":"Spec { name: \"A\", read: 0.5, update: 0.5, insert: 0.0, scan: 0.0, rmw: 0.0, dist: Zipfian }","write_amplification":null},"run_index":0,"seed":1,"settled":true,"threads":8,"value_size":1000,"workload":"a"}
+{"compaction_pick":null,"compaction_threads":null,"engine":"rocksdb","engine_stats":{"levelstats":"Level Files Size(MB)\n--------------------\n  0        5      128\n  1        5      265\n  2        9      750\n  3        0        0\n  4        0        0\n  5        0        0\n  6        0        0\n"},"key_size":20,"load":{"bytes_written":null,"disk_bytes_after_settle":1035894881,"latency":{"count":1000000,"max_us":777519.103,"mean_us":52.52390588800015,"p50_us":37.023,"p90_us":69.695,"p999_us":1095.679,"p99_us":141.183},"ops_per_sec":149090.5510008865,"secs":6.707333183,"settle_secs":3.599914095,"space_amplification_after_settle":1.0155832166666667,"write_amplification":null},"machine":{"cpu":"Intel(R) Xeon(R) 6975P-C","loadavg":"{ 6.40 5.82 3.85 }","mem_bytes":"16464277504","ncpu":"4","os":"Linux 7.0.0-1018-aws","rustc":"rustc 1.100.1 (20ddd0171 2026-11-25)"},"ops":1000000,"records":1000000,"run":{"bytes_written_total":null,"disk_bytes":1387178301,"inserted":0,"latency":{"count":1000000,"max_us":7053.311,"mean_us":27.30341150899981,"p50_us":11.415,"p90_us":63.519,"p999_us":496.383,"p99_us":121.343},"logical_bytes_written_total":1530107100,"logical_live_bytes":1020000000,"ops_per_sec":289345.6734510075,"per_op":{"read":{"count":499895,"max_us":4972.543,"mean_us":4.378899786955264,"p50_us":2.061,"p90_us":9.703,"p999_us":47.135,"p99_us":18.063},"update":{"count":500105,"max_us":7053.311,"mean_us":50.218296957638906,"p50_us":42.495,"p90_us":77.823,"p999_us":961.535,"p99_us":171.263}},"secs":3.456073796,"space_amplification":1.3599787264705883,"spec":"Spec { name: \"A\", read: 0.5, update: 0.5, insert: 0.0, scan: 0.0, rmw: 0.0, dist: Zipfian }","write_amplification":null},"run_index":0,"seed":1,"settled":true,"threads":8,"value_size":1000,"workload":"a"}
+{"compaction_pick":null,"compaction_threads":null,"engine":"rocksdb","engine_stats":{"levelstats":"Level Files Size(MB)\n--------------------\n  0        5      128\n  1        5      265\n  2        9      750\n  3        0        0\n  4        0        0\n  5        0        0\n  6        0        0\n"},"key_size":20,"load":{"bytes_written":null,"disk_bytes_after_settle":1035894641,"latency":{"count":1000000,"max_us":770179.071,"mean_us":52.53029069800031,"p50_us":37.855,"p90_us":71.231,"p999_us":1141.759,"p99_us":144.255},"ops_per_sec":149634.34530636552,"secs":6.682957699,"settle_secs":3.710122922,"space_amplification_after_settle":1.015582981372549,"write_amplification":null},"machine":{"cpu":"Intel(R) Xeon(R) 6975P-C","loadavg":"{ 6.34 6.08 4.30 }","mem_bytes":"16464277504","ncpu":"4","os":"Linux 7.0.0-1018-aws","rustc":"rustc 1.100.1 (20ddd0171 2026-11-25)"},"ops":1000000,"records":1000000,"run":{"bytes_written_total":null,"disk_bytes":1387175509,"inserted":0,"latency":{"count":1000000,"max_us":5775.359,"mean_us":27.51225687800006,"p50_us":10.807,"p90_us":63.679,"p999_us":606.207,"p99_us":128.127},"logical_bytes_written_total":1530107100,"logical_live_bytes":1020000000,"ops_per_sec":285940.87367741915,"per_op":{"read":{"count":499895,"max_us":4587.519,"mean_us":4.357353136158606,"p50_us":2.079,"p90_us":9.775,"p999_us":48.127,"p99_us":18.143},"update":{"count":500105,"max_us":5775.359,"mean_us":50.657437602103535,"p50_us":42.335,"p90_us":78.079,"p999_us":1018.367,"p99_us":184.703}},"secs":3.4972264969999998,"space_amplification":1.3599759892156862,"spec":"Spec { name: \"A\", read: 0.5, update: 0.5, insert: 0.0, scan: 0.0, rmw: 0.0, dist: Zipfian }","write_amplification":null},"run_index":0,"seed":1,"settled":true,"threads":8,"value_size":1000,"workload":"a"}
+{"compaction_pick":null,"compaction_threads":null,"engine":"rocksdb","engine_stats":{"levelstats":"Level Files Size(MB)\n--------------------\n  0        3       77\n  1        4      236\n  2        9      802\n  3        0        0\n  4        0        0\n  5        0        0\n  6        0        0\n"},"key_size":20,"load":{"bytes_written":null,"disk_bytes_after_settle":1035832062,"latency":{"count":1000000,"max_us":714080.255,"mean_us":49.67724224099996,"p50_us":36.383,"p90_us":67.199,"p999_us":1031.167,"p99_us":110.079},"ops_per_sec":156759.00076185266,"secs":6.379219025,"settle_secs":4.519752646,"space_amplification_after_settle":1.0155216294117646,"write_amplification":null},"machine":{"cpu":"Intel(R) Xeon(R) 6975P-C","loadavg":"{ 5.85 6.19 5.05 }","mem_bytes":"16464277504","ncpu":"4","os":"Linux 7.0.0-1018-aws","rustc":"rustc 1.100.1 (20ddd0171 2026-11-25)"},"ops":1000000,"records":1000000,"run":{"bytes_written_total":null,"disk_bytes":1224645664,"inserted":0,"latency":{"count":1000000,"max_us":5693.439,"mean_us":24.99821732399994,"p50_us":11.367,"p90_us":59.647,"p999_us":220.799,"p99_us":104.767},"logical_bytes_written_total":1530107100,"logical_live_bytes":1020000000,"ops_per_sec":315722.37433794624,"per_op":{"read":{"count":499895,"max_us":3090.431,"mean_us":4.206082949419382,"p50_us":2.091,"p90_us":9.367,"p999_us":41.087,"p99_us":15.391},"update":{"count":500105,"max_us":5693.439,"mean_us":45.781620835624466,"p50_us":40.351,"p90_us":72.575,"p999_us":358.655,"p99_us":123.327}},"secs":3.167339667,"space_amplification":1.2006330039215687,"spec":"Spec { name: \"A\", read: 0.5, update: 0.5, insert: 0.0, scan: 0.0, rmw: 0.0, dist: Zipfian }","write_amplification":null},"run_index":0,"seed":1,"settled":true,"threads":8,"value_size":1000,"workload":"a"}
+-- out/o-fillseq.jsonl
+{"commit":null,"device_bytes_written":471195648,"device_write_amplification":0.9816576,"disk_bytes":465885742,"engine":"rocksdb","engine_bytes_written":null,"engine_stats":{"levelstats":"Level Files Size(MB)\n--------------------\n  0        0        0\n  1        5      242\n  2        4      202\n  3        0        0\n  4        0        0\n  5        0        0\n  6        0        0\n"},"key_size":20,"load":{"engine_bytes_written":null,"latency":{"count":4000000,"max_us":5378.047,"mean_us":21.33718748574995,"p50_us":20.031,"p90_us":33.855,"p999_us":82.175,"p99_us":45.983},"secs":10.775644409,"write_amplification":null,"writes_per_sec":371207.49796263996},"machine":{"cpu":"Intel(R) Xeon(R) 6975P-C","loadavg":"{ 6.48 5.18 3.23 }","mem_bytes":"16464277504","ncpu":"4","os":"Linux 7.0.0-1018-aws","rustc":"rustc 1.100.1 (20ddd0171 2026-11-25)"},"process_disk_bytes_written":974315520,"process_write_amplification":2.029824,"records":4000000,"run_index":0,"seed":1,"settings":{"cache_mib":256,"compaction_pick":null,"compaction_threads":null,"compression":"none","memtable_mib":64,"rocksdb":"8.10.0 (librocksdb-sys 0.16.0+8.10.0, rocksdb crate 0.22.0)","wal":"on, written with write(2) per write group, no fsync"},"settle_secs":0.089739838,"space_amplification":0.9705952958333334,"threads":8,"user_bytes":480000000,"value_size":100,"verified":{"point_reads":1000,"rows":4000000},"workload":"fillseq","write_amplification":null}
+{"commit":null,"device_bytes_written":468828160,"device_write_amplification":0.9767253333333333,"disk_bytes":465885759,"engine":"rocksdb","engine_bytes_written":null,"engine_stats":{"levelstats":"Level Files Size(MB)\n--------------------\n  0        0        0\n  1        5      242\n  2        4      202\n  3        0        0\n  4        0        0\n  5        0        0\n  6        0        0\n"},"key_size":20,"load":{"engine_bytes_written":null,"latency":{"count":4000000,"max_us":4165.631,"mean_us":21.442735016000007,"p50_us":20.095,"p90_us":34.047,"p999_us":74.495,"p99_us":45.791},"secs":10.830143292,"write_amplification":null,"writes_per_sec":369339.5269252546},"machine":{"cpu":"Intel(R) Xeon(R) 6975P-C","loadavg":"{ 6.42 5.80 3.83 }","mem_bytes":"16464277504","ncpu":"4","os":"Linux 7.0.0-1018-aws","rustc":"rustc 1.100.1 (20ddd0171 2026-11-25)"},"process_disk_bytes_written":974290944,"process_write_amplification":2.0297728,"records":4000000,"run_index":0,"seed":1,"settings":{"cache_mib":256,"compaction_pick":null,"compaction_threads":null,"compression":"none","memtable_mib":64,"rocksdb":"8.10.0 (librocksdb-sys 0.16.0+8.10.0, rocksdb crate 0.22.0)","wal":"on, written with write(2) per write group, no fsync"},"settle_secs":0.089678198,"space_amplification":0.97059533125,"threads":8,"user_bytes":480000000,"value_size":100,"verified":{"point_reads":1000,"rows":4000000},"workload":"fillseq","write_amplification":null}
+{"commit":null,"device_bytes_written":470188032,"device_write_amplification":0.9795584,"disk_bytes":465885690,"engine":"rocksdb","engine_bytes_written":null,"engine_stats":{"levelstats":"Level Files Size(MB)\n--------------------\n  0        0        0\n  1        5      242\n  2        4      202\n  3        0        0\n  4        0        0\n  5        0        0\n  6        0        0\n"},"key_size":20,"load":{"engine_bytes_written":null,"latency":{"count":4000000,"max_us":4497.407,"mean_us":21.369226951250056,"p50_us":20.031,"p90_us":33.887,"p999_us":74.495,"p99_us":45.567},"secs":10.788576292,"write_amplification":null,"writes_per_sec":370762.54472669394},"machine":{"cpu":"Intel(R) Xeon(R) 6975P-C","loadavg":"{ 6.52 6.10 4.29 }","mem_bytes":"16464277504","ncpu":"4","os":"Linux 7.0.0-1018-aws","rustc":"rustc 1.100.1 (20ddd0171 2026-11-25)"},"process_disk_bytes_written":974307328,"process_write_amplification":2.0298069333333335,"records":4000000,"run_index":0,"seed":1,"settings":{"cache_mib":256,"compaction_pick":null,"compaction_threads":null,"compression":"none","memtable_mib":64,"rocksdb":"8.10.0 (librocksdb-sys 0.16.0+8.10.0, rocksdb crate 0.22.0)","wal":"on, written with write(2) per write group, no fsync"},"settle_secs":0.087961204,"space_amplification":0.9705951875,"threads":8,"user_bytes":480000000,"value_size":100,"verified":{"point_reads":1000,"rows":4000000},"workload":"fillseq","write_amplification":null}
+{"commit":null,"device_bytes_written":469053440,"device_write_amplification":0.9771946666666667,"disk_bytes":465885746,"engine":"rocksdb","engine_bytes_written":null,"engine_stats":{"levelstats":"Level Files Size(MB)\n--------------------\n  0        0        0\n  1        5      242\n  2        4      202\n  3        0        0\n  4        0        0\n  5        0        0\n  6        0        0\n"},"key_size":20,"load":{"engine_bytes_written":null,"latency":{"count":4000000,"max_us":5160.959,"mean_us":21.554555519249952,"p50_us":20.271,"p90_us":34.271,"p999_us":72.255,"p99_us":46.367},"secs":10.884291915,"write_amplification":null,"writes_per_sec":367502.08752555307},"machine":{"cpu":"Intel(R) Xeon(R) 6975P-C","loadavg":"{ 6.68 6.36 5.08 }","mem_bytes":"16464277504","ncpu":"4","os":"Linux 7.0.0-1018-aws","rustc":"rustc 1.100.1 (20ddd0171 2026-11-25)"},"process_disk_bytes_written":974368768,"process_write_amplification":2.029934933333333,"records":4000000,"run_index":0,"seed":1,"settings":{"cache_mib":256,"compaction_pick":null,"compaction_threads":null,"compression":"none","memtable_mib":64,"rocksdb":"8.10.0 (librocksdb-sys 0.16.0+8.10.0, rocksdb crate 0.22.0)","wal":"on, written with write(2) per write group, no fsync"},"settle_secs":0.108555796,"space_amplification":0.9705953041666666,"threads":8,"user_bytes":480000000,"value_size":100,"verified":{"point_reads":1000,"rows":4000000},"workload":"fillseq","write_amplification":null}
+-- out/r-a.jsonl
+{"compaction_pick":null,"compaction_threads":null,"engine":"rocksdb","engine_stats":{"levelstats":"Level Files Size(MB)\n--------------------\n  0        2       51\n  1        4      204\n  2       11      843\n  3        0        0\n  4        0        0\n  5        0        0\n  6        0        0\n","rocksdb.bloom.filter.useful":470863,"rocksdb.compact.read.bytes":2311407536,"rocksdb.compact.write.bytes":2426502855,"rocksdb.flush.write.bytes":1223926058,"rocksdb.stall.micros":0,"rocksdb.wal.bytes":1541394948},"key_size":20,"load":{"bytes_written":2956927671,"disk_bytes_after_settle":1035947381,"latency":{"count":1000000,"max_us":6193.151,"mean_us":91.70708561600021,"p50_us":85.567,"p90_us":115.583,"p999_us":2355.199,"p99_us":172.415},"ops_per_sec":86275.26985183218,"secs":11.59080698,"settle_secs":3.273415475,"space_amplification_after_settle":1.015634687254902,"write_amplification":2.8989486970588234},"machine":{"cpu":"Intel(R) Xeon(R) 6975P-C","loadavg":"{ 5.68 4.66 2.88 }","mem_bytes":"16464277504","ncpu":"4","os":"Linux 7.0.0-1018-aws","rustc":"rustc 1.100.1 (20ddd0171 2026-11-25)"},"ops":1000000,"records":1000000,"run":{"bytes_written_total":5191823861,"disk_bytes":1207357352,"inserted":0,"latency":{"count":1000000,"max_us":6295.551,"mean_us":100.01140666399945,"p50_us":59.903,"p90_us":221.311,"p999_us":2928.639,"p99_us":562.175},"logical_bytes_written_total":1530107100,"logical_live_bytes":1020000000,"ops_per_sec":79522.47052907063,"per_op":{"read":{"count":499895,"max_us":4657.151,"mean_us":32.650939913381855,"p50_us":15.359,"p90_us":67.455,"p999_us":299.775,"p99_us":115.583},"update":{"count":500105,"max_us":6295.551,"mean_us":167.34358795852796,"p50_us":120.895,"p90_us":296.703,"p999_us":3209.215,"p99_us":966.143}},"secs":12.575062034,"space_amplification":1.1836836784313725,"spec":"Spec { name: \"A\", read: 0.5, update: 0.5, insert: 0.0, scan: 0.0, rmw: 0.0, dist: Zipfian }","write_amplification":3.3931114109594027},"run_index":0,"seed":1,"settled":true,"threads":8,"value_size":1000,"workload":"a"}
+{"compaction_pick":null,"compaction_threads":null,"engine":"rocksdb","engine_stats":{"levelstats":"Level Files Size(MB)\n--------------------\n  0        2       51\n  1        3      204\n  2       11      843\n  3        0        0\n  4        0        0\n  5        0        0\n  6        0        0\n","rocksdb.bloom.filter.useful":467697,"rocksdb.compact.read.bytes":2312956946,"rocksdb.compact.write.bytes":2426513982,"rocksdb.flush.write.bytes":1223962966,"rocksdb.stall.micros":0,"rocksdb.wal.bytes":1541464452},"key_size":20,"load":{"bytes_written":2968007622,"disk_bytes_after_settle":1035945348,"latency":{"count":1000000,"max_us":9003.007,"mean_us":95.63640600799982,"p50_us":87.295,"p90_us":120.703,"p999_us":2459.647,"p99_us":196.351},"ops_per_sec":82819.16023236446,"secs":12.074500601,"settle_secs":3.164776789,"space_amplification_after_settle":1.015632694117647,"write_amplification":2.909811394117647},"machine":{"cpu":"Intel(R) Xeon(R) 6975P-C","loadavg":"{ 6.37 6.06 4.22 }","mem_bytes":"16464277504","ncpu":"4","os":"Linux 7.0.0-1018-aws","rustc":"rustc 1.100.1 (20ddd0171 2026-11-25)"},"ops":1000000,"records":1000000,"run":{"bytes_written_total":5191941400,"disk_bytes":1345598725,"inserted":0,"latency":{"count":1000000,"max_us":7200.767,"mean_us":100.50485634799992,"p50_us":59.839,"p90_us":222.335,"p999_us":2873.343,"p99_us":582.655},"logical_bytes_written_total":1530107100,"logical_live_bytes":1020000000,"ops_per_sec":79110.66855899912,"per_op":{"read":{"count":499895,"max_us":7200.767,"mean_us":32.6405112353595,"p50_us":15.455,"p90_us":67.263,"p999_us":297.215,"p99_us":114.879},"update":{"count":500105,"max_us":5812.223,"mean_us":168.34070442007229,"p50_us":121.023,"p90_us":298.239,"p999_us":3172.351,"p99_us":1029.119}},"secs":12.64052015,"space_amplification":1.3192144362745097,"spec":"Spec { name: \"A\", read: 0.5, update: 0.5, insert: 0.0, scan: 0.0, rmw: 0.0, dist: Zipfian }","write_amplification":3.393188228457995},"run_index":0,"seed":1,"settled":true,"threads":8,"value_size":1000,"workload":"a"}
+{"compaction_pick":null,"compaction_threads":null,"engine":"rocksdb","engine_stats":{"levelstats":"Level Files Size(MB)\n--------------------\n  0        2       51\n  1        3      204\n  2       11      843\n  3        0        0\n  4        0        0\n  5        0        0\n  6        0        0\n","rocksdb.bloom.filter.useful":470373,"rocksdb.compact.read.bytes":2312355651,"rocksdb.compact.write.bytes":2426514557,"rocksdb.flush.write.bytes":1223958452,"rocksdb.stall.micros":0,"rocksdb.wal.bytes":1541467392},"key_size":20,"load":{"bytes_written":2979339722,"disk_bytes_after_settle":1035944500,"latency":{"count":1000000,"max_us":5451.775,"mean_us":95.88588198399997,"p50_us":87.167,"p90_us":122.687,"p999_us":2467.839,"p99_us":185.855},"ops_per_sec":82565.24632991702,"secs":12.111633459,"settle_secs":3.066999696,"space_amplification_after_settle":1.015631862745098,"write_amplification":2.9209212960784314},"machine":{"cpu":"Intel(R) Xeon(R) 6975P-C","loadavg":"{ 5.39 5.92 4.50 }","mem_bytes":"16464277504","ncpu":"4","os":"Linux 7.0.0-1018-aws","rustc":"rustc 1.100.1 (20ddd0171 2026-11-25)"},"ops":1000000,"records":1000000,"run":{"bytes_written_total":5191940401,"disk_bytes":1345624787,"inserted":0,"latency":{"count":1000000,"max_us":5922.815,"mean_us":100.61997459600052,"p50_us":60.415,"p90_us":224.511,"p999_us":2791.423,"p99_us":580.095},"logical_bytes_written_total":1530107100,"logical_live_bytes":1020000000,"ops_per_sec":79084.15788728927,"per_op":{"read":{"count":499895,"max_us":5533.695,"mean_us":32.788210652236955,"p50_us":15.535,"p90_us":67.839,"p999_us":295.679,"p99_us":115.775},"update":{"count":500105,"max_us":5922.815,"mean_us":168.42325518041244,"p50_us":122.495,"p90_us":300.799,"p999_us":3110.911,"p99_us":976.895}},"secs":12.644757518,"space_amplification":1.3192399872549019,"spec":"Spec { name: \"A\", read: 0.5, update: 0.5, insert: 0.0, scan: 0.0, rmw: 0.0, dist: Zipfian }","write_amplification":3.393187575562521},"run_index":0,"seed":1,"settled":true,"threads":8,"value_size":1000,"workload":"a"}
+{"compaction_pick":null,"compaction_threads":null,"engine":"rocksdb","engine_stats":{"levelstats":"Level Files Size(MB)\n--------------------\n  0        2       51\n  1        3      204\n  2       11      843\n  3        0        0\n  4        0        0\n  5        0        0\n  6        0        0\n","rocksdb.bloom.filter.useful":473732,"rocksdb.compact.read.bytes":2311826498,"rocksdb.compact.write.bytes":2426711266,"rocksdb.flush.write.bytes":1223921195,"rocksdb.stall.micros":0,"rocksdb.wal.bytes":1541391516},"key_size":20,"load":{"bytes_written":2997570919,"disk_bytes_after_settle":1035946943,"latency":{"count":1000000,"max_us":5951.487,"mean_us":96.98628262399997,"p50_us":88.319,"p90_us":123.583,"p999_us":2482.175,"p99_us":182.783},"ops_per_sec":81684.69726915867,"secs":12.242195092,"settle_secs":2.860281513,"space_amplification_after_settle":1.0156342578431372,"write_amplification":2.938795018627451},"machine":{"cpu":"Intel(R) Xeon(R) 6975P-C","loadavg":"{ 6.63 6.27 4.94 }","mem_bytes":"16464277504","ncpu":"4","os":"Linux 7.0.0-1018-aws","rustc":"rustc 1.100.1 (20ddd0171 2026-11-25)"},"ops":1000000,"records":1000000,"run":{"bytes_written_total":5192023977,"disk_bytes":1345689157,"inserted":0,"latency":{"count":1000000,"max_us":7426.047,"mean_us":97.70236286799975,"p50_us":60.383,"p90_us":220.671,"p999_us":2613.247,"p99_us":535.551},"logical_bytes_written_total":1530107100,"logical_live_bytes":1020000000,"ops_per_sec":81321.1688007976,"per_op":{"read":{"count":499895,"max_us":7426.047,"mean_us":32.48320969003486,"p50_us":15.367,"p90_us":67.199,"p999_us":289.791,"p99_us":114.943},"update":{"count":500105,"max_us":6143.999,"mean_us":162.89412975275232,"p50_us":121.343,"p90_us":293.631,"p999_us":2998.271,"p99_us":823.295}},"secs":12.296921143,"space_amplification":1.3193030950980391,"spec":"Spec { name: \"A\", read: 0.5, update: 0.5, insert: 0.0, scan: 0.0, rmw: 0.0, dist: Zipfian }","write_amplification":3.3932421965756516},"run_index":0,"seed":1,"settled":true,"threads":8,"value_size":1000,"workload":"a"}
+-- out/r-fillseq.jsonl
+{"commit":null,"device_bytes_written":1902227456,"device_write_amplification":3.9629738666666667,"disk_bytes":465902101,"engine":"rocksdb","engine_bytes_written":969848495,"engine_stats":{"levelstats":"Level Files Size(MB)\n--------------------\n  0        0        0\n  1        5      242\n  2        4      202\n  3        0        0\n  4        0        0\n  5        0        0\n  6        0        0\n","rocksdb.bloom.filter.useful":0,"rocksdb.compact.read.bytes":0,"rocksdb.compact.write.bytes":0,"rocksdb.flush.write.bytes":465814715,"rocksdb.stall.micros":0,"rocksdb.wal.bytes":504033780},"key_size":20,"load":{"engine_bytes_written":928251666,"latency":{"count":4000000,"max_us":7172.095,"mean_us":63.439644294000004,"p50_us":62.847,"p90_us":75.647,"p999_us":227.711,"p99_us":102.783},"secs":31.835553873,"write_amplification":1.9338576375,"writes_per_sec":125645.68582525695},"machine":{"cpu":"Intel(R) Xeon(R) 6975P-C","loadavg":"{ 5.31 4.54 2.82 }","mem_bytes":"16464277504","ncpu":"4","os":"Linux 7.0.0-1018-aws","rustc":"rustc 1.100.1 (20ddd0171 2026-11-25)"},"process_disk_bytes_written":977182720,"process_write_amplification":2.0357973333333335,"records":4000000,"run_index":0,"seed":1,"settings":{"cache_mib":256,"compaction_pick":null,"compaction_threads":null,"compression":"none","memtable_mib":64,"rocksdb":"8.10.0 (librocksdb-sys 0.16.0+8.10.0, rocksdb crate 0.22.0)","wal":"on, written with write(2) per write group, no fsync"},"settle_secs":0.161908949,"space_amplification":0.9706293770833333,"threads":8,"user_bytes":480000000,"value_size":100,"verified":{"point_reads":1000,"rows":4000000},"workload":"fillseq","write_amplification":2.0205176979166666}
+{"commit":null,"device_bytes_written":470593536,"device_write_amplification":0.9804032,"disk_bytes":465902032,"engine":"rocksdb","engine_bytes_written":969787298,"engine_stats":{"levelstats":"Level Files Size(MB)\n--------------------\n  0        0        0\n  1        5      242\n  2        4      202\n  3        0        0\n  4        0        0\n  5        0        0\n  6        0        0\n","rocksdb.bloom.filter.useful":0,"rocksdb.compact.read.bytes":0,"rocksdb.compact.write.bytes":0,"rocksdb.flush.write.bytes":465814658,"rocksdb.stall.micros":0,"rocksdb.wal.bytes":503972640},"key_size":20,"load":{"engine_bytes_written":928361670,"latency":{"count":4000000,"max_us":7532.543,"mean_us":60.89268781299989,"p50_us":61.151,"p90_us":71.423,"p999_us":150.911,"p99_us":84.031},"secs":30.568361892,"write_amplification":1.9340868125,"writes_per_sec":130854.24773928871},"machine":{"cpu":"Intel(R) Xeon(R) 6975P-C","loadavg":"{ 6.36 6.03 4.18 }","mem_bytes":"16464277504","ncpu":"4","os":"Linux 7.0.0-1018-aws","rustc":"rustc 1.100.1 (20ddd0171 2026-11-25)"},"process_disk_bytes_written":977084416,"process_write_amplification":2.0355925333333333,"records":4000000,"run_index":0,"seed":1,"settings":{"cache_mib":256,"compaction_pick":null,"compaction_threads":null,"compression":"none","memtable_mib":64,"rocksdb":"8.10.0 (librocksdb-sys 0.16.0+8.10.0, rocksdb crate 0.22.0)","wal":"on, written with write(2) per write group, no fsync"},"settle_secs":0.165312428,"space_amplification":0.9706292333333333,"threads":8,"user_bytes":480000000,"value_size":100,"verified":{"point_reads":1000,"rows":4000000},"workload":"fillseq","write_amplification":2.0203902041666666}
+{"commit":null,"device_bytes_written":469516288,"device_write_amplification":0.9781589333333334,"disk_bytes":465901951,"engine":"rocksdb","engine_bytes_written":969792725,"engine_stats":{"levelstats":"Level Files Size(MB)\n--------------------\n  0        0        0\n  1        5      242\n  2        4      202\n  3        0        0\n  4        0        0\n  5        0        0\n  6        0        0\n","rocksdb.bloom.filter.useful":0,"rocksdb.compact.read.bytes":0,"rocksdb.compact.write.bytes":0,"rocksdb.flush.write.bytes":465814577,"rocksdb.stall.micros":0,"rocksdb.wal.bytes":503978148},"key_size":20,"load":{"engine_bytes_written":928355452,"latency":{"count":4000000,"max_us":4411.391,"mean_us":60.62097370000009,"p50_us":60.863,"p90_us":71.103,"p999_us":146.431,"p99_us":85.887},"secs":30.427770097,"write_amplification":1.9340738583333332,"writes_per_sec":131458.8610091535},"machine":{"cpu":"Intel(R) Xeon(R) 6975P-C","loadavg":"{ 5.69 6.00 4.50 }","mem_bytes":"16464277504","ncpu":"4","os":"Linux 7.0.0-1018-aws","rustc":"rustc 1.100.1 (20ddd0171 2026-11-25)"},"process_disk_bytes_written":977092608,"process_write_amplification":2.0356096,"records":4000000,"run_index":0,"seed":1,"settings":{"cache_mib":256,"compaction_pick":null,"compaction_threads":null,"compression":"none","memtable_mib":64,"rocksdb":"8.10.0 (librocksdb-sys 0.16.0+8.10.0, rocksdb crate 0.22.0)","wal":"on, written with write(2) per write group, no fsync"},"settle_secs":0.161645336,"space_amplification":0.9706290645833333,"threads":8,"user_bytes":480000000,"value_size":100,"verified":{"point_reads":1000,"rows":4000000},"workload":"fillseq","write_amplification":2.020401510416667}
+{"commit":null,"device_bytes_written":469065728,"device_write_amplification":0.9772202666666666,"disk_bytes":465902043,"engine":"rocksdb","engine_bytes_written":969801039,"engine_stats":{"levelstats":"Level Files Size(MB)\n--------------------\n  0        0        0\n  1        5      242\n  2        4      202\n  3        0        0\n  4        0        0\n  5        0        0\n  6        0        0\n","rocksdb.bloom.filter.useful":0,"rocksdb.compact.read.bytes":0,"rocksdb.compact.write.bytes":0,"rocksdb.flush.write.bytes":465814671,"rocksdb.stall.micros":0,"rocksdb.wal.bytes":503986368},"key_size":20,"load":{"engine_bytes_written":928260001,"latency":{"count":4000000,"max_us":6041.599,"mean_us":60.25193724200007,"p50_us":60.607,"p90_us":70.463,"p999_us":148.991,"p99_us":82.303},"secs":30.243236882,"write_amplification":1.9338750020833333,"writes_per_sec":132260.97509359845},"machine":{"cpu":"Intel(R) Xeon(R) 6975P-C","loadavg":"{ 6.56 6.24 4.90 }","mem_bytes":"16464277504","ncpu":"4","os":"Linux 7.0.0-1018-aws","rustc":"rustc 1.100.1 (20ddd0171 2026-11-25)"},"process_disk_bytes_written":977108992,"process_write_amplification":2.0356437333333335,"records":4000000,"run_index":0,"seed":1,"settings":{"cache_mib":256,"compaction_pick":null,"compaction_threads":null,"compression":"none","memtable_mib":64,"rocksdb":"8.10.0 (librocksdb-sys 0.16.0+8.10.0, rocksdb crate 0.22.0)","wal":"on, written with write(2) per write group, no fsync"},"settle_secs":0.165703522,"space_amplification":0.97062925625,"threads":8,"user_bytes":480000000,"value_size":100,"verified":{"point_reads":1000,"rows":4000000},"workload":"fillseq","write_amplification":2.02041883125}
+-- out/t-a.jsonl
+{"compaction_pick":null,"compaction_threads":null,"engine":"rocksdb","engine_stats":{"levelstats":"Level Files Size(MB)\n--------------------\n  0        1       25\n  1        4      250\n  2       10      812\n  3        0        0\n  4        0        0\n  5        0        0\n  6        0        0\n","rocksdb.bloom.filter.useful":454838,"rocksdb.compact.read.bytes":2202620505,"rocksdb.compact.write.bytes":2319717622,"rocksdb.flush.write.bytes":1223930640,"rocksdb.stall.micros":0,"rocksdb.wal.bytes":1541298852},"key_size":20,"load":{"bytes_written":2926372084,"disk_bytes_after_settle":1035914281,"latency":{"count":1000000,"max_us":5206.015,"mean_us":90.36864910399979,"p50_us":84.479,"p90_us":115.135,"p999_us":2022.399,"p99_us":173.951},"ops_per_sec":87562.70371780434,"secs":11.42038742,"settle_secs":3.933678531,"space_amplification_after_settle":1.0156022362745099,"write_amplification":2.8689922392156864},"machine":{"cpu":"Intel(R) Xeon(R) 6975P-C","loadavg":"{ 6.25 5.05 3.14 }","mem_bytes":"16464277504","ncpu":"4","os":"Linux 7.0.0-1018-aws","rustc":"rustc 1.100.1 (20ddd0171 2026-11-25)"},"ops":1000000,"records":1000000,"run":{"bytes_written_total":5084947114,"disk_bytes":1513728280,"inserted":0,"latency":{"count":1000000,"max_us":5324.799,"mean_us":94.89803649999978,"p50_us":59.711,"p90_us":213.887,"p999_us":2539.519,"p99_us":509.183},"logical_bytes_written_total":1530107100,"logical_live_bytes":1020000000,"ops_per_sec":83878.58397851093,"per_op":{"read":{"count":499895,"max_us":5324.799,"mean_us":31.845612594644816,"p50_us":15.175,"p90_us":66.175,"p999_us":276.223,"p99_us":110.463},"update":{"count":500105,"max_us":5296.127,"mean_us":157.92398394737108,"p50_us":118.911,"p90_us":283.647,"p999_us":2861.055,"p99_us":761.855}},"secs":11.921994299,"space_amplification":1.4840473333333333,"spec":"Spec { name: \"A\", read: 0.5, update: 0.5, insert: 0.0, scan: 0.0, rmw: 0.0, dist: Zipfian }","write_amplification":3.323262217396416},"run_index":0,"seed":1,"settled":true,"threads":8,"value_size":1000,"workload":"a"}
+{"compaction_pick":null,"compaction_threads":null,"engine":"rocksdb","engine_stats":{"levelstats":"Level Files Size(MB)\n--------------------\n  0        2       51\n  1        3      204\n  2       11      843\n  3        0        0\n  4        0        0\n  5        0        0\n  6        0        0\n","rocksdb.bloom.filter.useful":472561,"rocksdb.compact.read.bytes":2311742785,"rocksdb.compact.write.bytes":2426528903,"rocksdb.flush.write.bytes":1223927458,"rocksdb.stall.micros":0,"rocksdb.wal.bytes":1541366352},"key_size":20,"load":{"bytes_written":2958036181,"disk_bytes_after_settle":1035946853,"latency":{"count":1000000,"max_us":5992.447,"mean_us":94.13020549599993,"p50_us":86.207,"p90_us":120.831,"p999_us":2361.343,"p99_us":179.071},"ops_per_sec":84160.96493347174,"secs":11.881993045,"settle_secs":3.230092846,"space_amplification_after_settle":1.015634169607843,"write_amplification":2.9000354715686276},"machine":{"cpu":"Intel(R) Xeon(R) 6975P-C","loadavg":"{ 5.86 5.66 3.73 }","mem_bytes":"16464277504","ncpu":"4","os":"Linux 7.0.0-1018-aws","rustc":"rustc 1.100.1 (20ddd0171 2026-11-25)"},"ops":1000000,"records":1000000,"run":{"bytes_written_total":5191822713,"disk_bytes":1345709687,"inserted":0,"latency":{"count":1000000,"max_us":6529.023,"mean_us":99.2161961120001,"p50_us":60.223,"p90_us":222.463,"p999_us":2779.135,"p99_us":557.055},"logical_bytes_written_total":1530107100,"logical_live_bytes":1020000000,"ops_per_sec":80094.94263553673,"per_op":{"read":{"count":499895,"max_us":6152.191,"mean_us":32.698567611198406,"p50_us":15.359,"p90_us":67.519,"p999_us":296.191,"p99_us":116.671},"update":{"count":500105,"max_us":6529.023,"mean_us":165.70589307445476,"p50_us":121.663,"p90_us":296.703,"p999_us":3112.959,"p99_us":920.575}},"secs":12.485182798,"space_amplification":1.3193232225490197,"spec":"Spec { name: \"A\", read: 0.5, update: 0.5, insert: 0.0, scan: 0.0, rmw: 0.0, dist: Zipfian }","write_amplification":3.3931106606851245},"run_index":0,"seed":1,"settled":true,"threads":8,"value_size":1000,"workload":"a"}
+{"compaction_pick":null,"compaction_threads":null,"engine":"rocksdb","engine_stats":{"levelstats":"Level Files Size(MB)\n--------------------\n  0        2       51\n  1        3      204\n  2       11      843\n  3        0        0\n  4        0        0\n  5        0        0\n  6        0        0\n","rocksdb.bloom.filter.useful":473290,"rocksdb.compact.read.bytes":2311577299,"rocksdb.compact.write.bytes":2426600117,"rocksdb.flush.write.bytes":1223933194,"rocksdb.stall.micros":0,"rocksdb.wal.bytes":1541400336},"key_size":20,"load":{"bytes_written":2969573591,"disk_bytes_after_settle":1035947543,"latency":{"count":1000000,"max_us":6463.487,"mean_us":94.47558055999994,"p50_us":86.527,"p90_us":121.023,"p999_us":2359.295,"p99_us":175.871},"ops_per_sec":83924.97704799166,"secs":11.915403914,"settle_secs":3.12662116,"space_amplification_after_settle":1.0156348460784315,"write_amplification":2.9113466578431373},"machine":{"cpu":"Intel(R) Xeon(R) 6975P-C","loadavg":"{ 5.87 6.01 4.63 }","mem_bytes":"16464277504","ncpu":"4","os":"Linux 7.0.0-1018-aws","rustc":"rustc 1.100.1 (20ddd0171 2026-11-25)"},"ops":1000000,"records":1000000,"run":{"bytes_written_total":5191933647,"disk_bytes":1207473279,"inserted":0,"latency":{"count":1000000,"max_us":7471.103,"mean_us":98.56381502400042,"p50_us":60.031,"p90_us":219.647,"p999_us":2818.047,"p99_us":537.599},"logical_bytes_written_total":1530107100,"logical_live_bytes":1020000000,"ops_per_sec":80585.3380692334,"per_op":{"read":{"count":499895,"max_us":6230.015,"mean_us":32.62619247642011,"p50_us":15.359,"p90_us":67.391,"p999_us":293.631,"p99_us":115.263},"update":{"count":500105,"max_us":7471.103,"mean_us":164.47374958458724,"p50_us":120.831,"p90_us":292.351,"p999_us":3155.967,"p99_us":898.047}},"secs":12.409205247,"space_amplification":1.1837973323529412,"spec":"Spec { name: \"A\", read: 0.5, update: 0.5, insert: 0.0, scan: 0.0, rmw: 0.0, dist: Zipfian }","write_amplification":3.393183161492421},"run_index":0,"seed":1,"settled":true,"threads":8,"value_size":1000,"workload":"a"}
+{"compaction_pick":null,"compaction_threads":null,"engine":"rocksdb","engine_stats":{"levelstats":"Level Files Size(MB)\n--------------------\n  0        2       51\n  1        3      204\n  2       11      843\n  3        0        0\n  4        0        0\n  5        0        0\n  6        0        0\n","rocksdb.bloom.filter.useful":473782,"rocksdb.compact.read.bytes":2312290645,"rocksdb.compact.write.bytes":2426492825,"rocksdb.flush.write.bytes":1223960302,"rocksdb.stall.micros":0,"rocksdb.wal.bytes":1541337492},"key_size":20,"load":{"bytes_written":2966442158,"disk_bytes_after_settle":1035947647,"latency":{"count":1000000,"max_us":5931.007,"mean_us":93.43188557600017,"p50_us":86.591,"p90_us":120.447,"p999_us":2228.223,"p99_us":167.423},"ops_per_sec":84663.70665454971,"secs":11.811436559,"settle_secs":3.097644864,"space_amplification_after_settle":1.0156349480392157,"write_amplification":2.908276625490196},"machine":{"cpu":"Intel(R) Xeon(R) 6975P-C","loadavg":"{ 6.16 6.24 5.02 }","mem_bytes":"16464277504","ncpu":"4","os":"Linux 7.0.0-1018-aws","rustc":"rustc 1.100.1 (20ddd0171 2026-11-25)"},"ops":1000000,"records":1000000,"run":{"bytes_written_total":5191790619,"disk_bytes":1345644941,"inserted":0,"latency":{"count":1000000,"max_us":5529.599,"mean_us":97.85153212799995,"p50_us":60.223,"p90_us":219.647,"p999_us":2715.647,"p99_us":528.383},"logical_bytes_written_total":1530107100,"logical_live_bytes":1020000000,"ops_per_sec":81271.07335871525,"per_op":{"read":{"count":499895,"max_us":5414.911,"mean_us":32.506808221726615,"p50_us":15.319,"p90_us":67.327,"p999_us":286.463,"p99_us":114.495},"update":{"count":500105,"max_us":5529.599,"mean_us":163.1688170124276,"p50_us":121.215,"p90_us":292.607,"p999_us":3057.663,"p99_us":847.359}},"secs":12.304500958,"space_amplification":1.3192597460784314,"spec":"Spec { name: \"A\", read: 0.5, update: 0.5, insert: 0.0, scan: 0.0, rmw: 0.0, dist: Zipfian }","write_amplification":3.3930896856827863},"run_index":0,"seed":1,"settled":true,"threads":8,"value_size":1000,"workload":"a"}
+-- out/t-fillseq.jsonl
+{"commit":null,"device_bytes_written":469454848,"device_write_amplification":0.9780309333333334,"disk_bytes":465901916,"engine":"rocksdb","engine_bytes_written":969803010,"engine_stats":{"levelstats":"Level Files Size(MB)\n--------------------\n  0        0        0\n  1        5      242\n  2        4      202\n  3        0        0\n  4        0        0\n  5        0        0\n  6        0        0\n","rocksdb.bloom.filter.useful":0,"rocksdb.compact.read.bytes":0,"rocksdb.compact.write.bytes":0,"rocksdb.flush.write.bytes":465814542,"rocksdb.stall.micros":0,"rocksdb.wal.bytes":503988468},"key_size":20,"load":{"engine_bytes_written":928350543,"latency":{"count":4000000,"max_us":4157.439,"mean_us":59.98029304699997,"p50_us":60.383,"p90_us":70.271,"p999_us":146.047,"p99_us":81.663},"secs":30.1052347,"write_amplification":1.93406363125,"writes_per_sec":132867.25846385778},"machine":{"cpu":"Intel(R) Xeon(R) 6975P-C","loadavg":"{ 6.60 5.02 3.09 }","mem_bytes":"16464277504","ncpu":"4","os":"Linux 7.0.0-1018-aws","rustc":"rustc 1.100.1 (20ddd0171 2026-11-25)"},"process_disk_bytes_written":977100800,"process_write_amplification":2.0356266666666665,"records":4000000,"run_index":0,"seed":1,"settings":{"cache_mib":256,"compaction_pick":null,"compaction_threads":null,"compression":"none","memtable_mib":64,"rocksdb":"8.10.0 (librocksdb-sys 0.16.0+8.10.0, rocksdb crate 0.22.0)","wal":"on, written with write(2) per write group, no fsync"},"settle_secs":0.163547069,"space_amplification":0.9706289916666667,"threads":8,"user_bytes":480000000,"value_size":100,"verified":{"point_reads":1000,"rows":4000000},"workload":"fillseq","write_amplification":2.0204229375}
+{"commit":null,"device_bytes_written":469610496,"device_write_amplification":0.9783552,"disk_bytes":465902230,"engine":"rocksdb","engine_bytes_written":969800432,"engine_stats":{"levelstats":"Level Files Size(MB)\n--------------------\n  0        0        0\n  1        5      242\n  2        4      202\n  3        0        0\n  4        0        0\n  5        0        0\n  6        0        0\n","rocksdb.bloom.filter.useful":0,"rocksdb.compact.read.bytes":0,"rocksdb.compact.write.bytes":0,"rocksdb.flush.write.bytes":465814856,"rocksdb.stall.micros":0,"rocksdb.wal.bytes":503985576},"key_size":20,"load":{"engine_bytes_written":928361460,"latency":{"count":4000000,"max_us":4214.783,"mean_us":60.52774973099986,"p50_us":60.703,"p90_us":70.847,"p999_us":148.351,"p99_us":82.815},"secs":30.3858829,"write_amplification":1.934086375,"writes_per_sec":131640.07816274447},"machine":{"cpu":"Intel(R) Xeon(R) 6975P-C","loadavg":"{ 6.26 5.71 3.71 }","mem_bytes":"16464277504","ncpu":"4","os":"Linux 7.0.0-1018-aws","rustc":"rustc 1.100.1 (20ddd0171 2026-11-25)"},"process_disk_bytes_written":977108992,"process_write_amplification":2.0356437333333335,"records":4000000,"run_index":0,"seed":1,"settings":{"cache_mib":256,"compaction_pick":null,"compaction_threads":null,"compression":"none","memtable_mib":64,"rocksdb":"8.10.0 (librocksdb-sys 0.16.0+8.10.0, rocksdb crate 0.22.0)","wal":"on, written with write(2) per write group, no fsync"},"settle_secs":0.161925754,"space_amplification":0.9706296458333333,"threads":8,"user_bytes":480000000,"value_size":100,"verified":{"point_reads":1000,"rows":4000000},"workload":"fillseq","write_amplification":2.0204175666666666}
+{"commit":null,"device_bytes_written":469323776,"device_write_amplification":0.9777578666666666,"disk_bytes":465902023,"engine":"rocksdb","engine_bytes_written":969781231,"engine_stats":{"levelstats":"Level Files Size(MB)\n--------------------\n  0        0        0\n  1        5      242\n  2        4      202\n  3        0        0\n  4        0        0\n  5        0        0\n  6        0        0\n","rocksdb.bloom.filter.useful":0,"rocksdb.compact.read.bytes":0,"rocksdb.compact.write.bytes":0,"rocksdb.flush.write.bytes":465814651,"rocksdb.stall.micros":0,"rocksdb.wal.bytes":503966580},"key_size":20,"load":{"engine_bytes_written":928384615,"latency":{"count":4000000,"max_us":4141.055,"mean_us":60.86964305500013,"p50_us":61.151,"p90_us":71.423,"p999_us":151.679,"p99_us":84.671},"secs":30.555414563,"write_amplification":1.9341346145833334,"writes_per_sec":130909.69496593441},"machine":{"cpu":"Intel(R) Xeon(R) 6975P-C","loadavg":"{ 6.18 6.07 4.63 }","mem_bytes":"16464277504","ncpu":"4","os":"Linux 7.0.0-1018-aws","rustc":"rustc 1.100.1 (20ddd0171 2026-11-25)"},"process_disk_bytes_written":977076224,"process_write_amplification":2.0355754666666668,"records":4000000,"run_index":0,"seed":1,"settings":{"cache_mib":256,"compaction_pick":null,"compaction_threads":null,"compression":"none","memtable_mib":64,"rocksdb":"8.10.0 (librocksdb-sys 0.16.0+8.10.0, rocksdb crate 0.22.0)","wal":"on, written with write(2) per write group, no fsync"},"settle_secs":0.162394051,"space_amplification":0.9706292145833333,"threads":8,"user_bytes":480000000,"value_size":100,"verified":{"point_reads":1000,"rows":4000000},"workload":"fillseq","write_amplification":2.0203775645833333}
+{"commit":null,"device_bytes_written":467628032,"device_write_amplification":0.9742250666666666,"disk_bytes":465901988,"engine":"rocksdb","engine_bytes_written":969775674,"engine_stats":{"levelstats":"Level Files Size(MB)\n--------------------\n  0        0        0\n  1        5      242\n  2        4      202\n  3        0        0\n  4        0        0\n  5        0        0\n  6        0        0\n","rocksdb.bloom.filter.useful":0,"rocksdb.compact.read.bytes":0,"rocksdb.compact.write.bytes":0,"rocksdb.flush.write.bytes":465814614,"rocksdb.stall.micros":0,"rocksdb.wal.bytes":503961060},"key_size":20,"load":{"engine_bytes_written":928373263,"latency":{"count":4000000,"max_us":4077.567,"mean_us":60.44794488000005,"p50_us":60.767,"p90_us":70.975,"p999_us":136.959,"p99_us":83.903},"secs":30.344355452,"write_amplification":1.9341109645833334,"writes_per_sec":131820.23280498976},"machine":{"cpu":"Intel(R) Xeon(R) 6975P-C","loadavg":"{ 6.47 6.29 5.01 }","mem_bytes":"16464277504","ncpu":"4","os":"Linux 7.0.0-1018-aws","rustc":"rustc 1.100.1 (20ddd0171 2026-11-25)"},"process_disk_bytes_written":977059840,"process_write_amplification":2.035541333333333,"records":4000000,"run_index":0,"seed":1,"settings":{"cache_mib":256,"compaction_pick":null,"compaction_threads":null,"compression":"none","memtable_mib":64,"rocksdb":"8.10.0 (librocksdb-sys 0.16.0+8.10.0, rocksdb crate 0.22.0)","wal":"on, written with write(2) per write group, no fsync"},"settle_secs":0.155344653,"space_amplification":0.9706291416666667,"threads":8,"user_bytes":480000000,"value_size":100,"verified":{"point_reads":1000,"rows":4000000},"workload":"fillseq","write_amplification":2.0203659875}
+--- rc=0 seconds=1697

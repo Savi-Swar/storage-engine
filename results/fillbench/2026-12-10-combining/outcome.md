@@ -78,3 +78,9 @@ write threads spin and yield, which on 4 vCPUs shared by 8 client threads
 could cost it, but that was not measured. Until it is explained (for
 example a run with 4 threads, or with RocksDB's adaptive yield off), these
 RocksDB numbers are recorded and not used, in the README or anywhere else.
+
+**Explained later the same day** (`../2026-12-10-rocksdb-runner/outcome.md`,
+run 48518439895): the bench runs RocksDB with statistics on, and on this
+runner that alone made it 2.8x slower in fillseq and 3.6x slower on YCSB A.
+With statistics off it wrote 370k/s against this engine's 456k. The
+numbers above stay as measured and stay unused.

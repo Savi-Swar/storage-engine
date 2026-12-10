@@ -348,6 +348,23 @@ engine's fillseq rate, the reverse of the laptop, for reasons not found;
 those numbers are recorded in the outcome and not used. Details:
 `results/fillbench/2026-12-10-combining/outcome.md`.
 
+### RocksDB's 0.29x on the runner: the bench's statistics (Dec 10)
+
+That number was a configuration error in this benchmark. `src/bin/ycsb.rs`
+runs RocksDB with statistics on, to count its bytes. On the runner (run
+48518439895, Intel Xeon 6975P-C, clock source `tsc` at 21 ns), RocksDB with
+statistics off wrote 370.1k/s in fillseq against 131.2k with them on
+(2.82x), and served YCSB A at 287.6k against 79.3k ops/s, with a read p99
+of 17.3 against 115.3 µs. Dropping only the timers, or building with the
+runner's CPU features, changed nothing. The OPTIONS file RocksDB wrote
+matches the settings table above. No RocksDB throughput or latency from a
+runner has been published; the Linux amplification study's RocksDB byte
+counts came from the same statistics and are not re-checked yet, and
+whether statistics cost RocksDB anything on the laptop, where all the
+README's RocksDB figures come from, is not measured yet. Prediction,
+results and what they touch:
+`results/fillbench/2026-12-10-rocksdb-runner/`.
+
 ## Results (Dec 7, full slot): a loss on every cell
 
 Slot `results/fillbench/2026-12-07T1300Z/` (harness `5ab14eb`, engine code
