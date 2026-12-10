@@ -3041,5 +3041,175 @@
     }
    ]
   }
+ ],
+ "other_files": [
+  {
+   "path": "results/evidence/campaigns/skew/prediction-addendum.md",
+   "region": [
+    "<!-- numbers-checked: scripts/readme_numbers.json other_files -->",
+    "<!-- /numbers-checked -->"
+   ],
+   "claims": [
+    {
+     "text": "All three ran on GitHub's runners at `bddd6ef`, 10 h of load each in 60 chunks of 600 s:",
+     "checks": [
+      {
+       "value": "10",
+       "expr": "f(load('results/evidence/campaigns/linear-skew-10h/summary.json')['load_hours'], '.0f') if sum(1 for s in [load('results/evidence/campaigns/linear-skew-10h/summary.json'), load('results/evidence/campaigns/txn-skew-10h/summary.json'), load('results/evidence/campaigns/txn-10h/summary.json')] if s['load_hours'] == 10 and s['commit'].startswith('bddd6ef')) == 3 else 'differ'"
+      },
+      {
+       "value": "60",
+       "expr": "str(load('results/evidence/campaigns/linear-skew-10h/summary.json')['chunks']) if sum(1 for s in [load('results/evidence/campaigns/linear-skew-10h/summary.json'), load('results/evidence/campaigns/txn-skew-10h/summary.json'), load('results/evidence/campaigns/txn-10h/summary.json')] if s['chunks'] == 60) == 3 else 'differ'"
+      },
+      {
+       "value": "600",
+       "expr": "str(jsonl('results/evidence/campaigns/linear-skew-10h/chunks.jsonl')[0]['duration_s']) if sum(1 for d in ['linear-skew-10h', 'txn-skew-10h', 'txn-10h'] for r in jsonl('results/evidence/campaigns/' + d + '/chunks.jsonl') if r['duration_s'] != 600) == 0 else 'differ'"
+      }
+     ]
+    },
+    {
+     "text": "linear-skew: run 48375940538,",
+     "checks": [
+      {
+       "value": "48375940538",
+       "expr": "load('results/evidence/campaigns/linear-skew-10h/summary.json')['run_id']"
+      }
+     ]
+    },
+    {
+     "text": "txn-skew: run 48428114133,",
+     "checks": [
+      {
+       "value": "48428114133",
+       "expr": "load('results/evidence/campaigns/txn-skew-10h/summary.json')['run_id']"
+      }
+     ]
+    },
+    {
+     "text": "txn without skew, the comparison: run 48428118208,",
+     "checks": [
+      {
+       "value": "48428118208",
+       "expr": "load('results/evidence/campaigns/txn-10h/summary.json')['run_id']"
+      }
+     ]
+    },
+    {
+     "text": "5: linear-skew gives 0 anomalous, failed or undecided chunks and 0 dead jobs",
+     "checks": [
+      {
+       "value": "5",
+       "why": "a prediction's number in prediction.md or this addendum"
+      },
+      {
+       "value": "0",
+       "expr": "str(len(load('results/evidence/campaigns/linear-skew-10h/summary.json')['anomalous_chunks']) + len(load('results/evidence/campaigns/linear-skew-10h/summary.json')['failed_chunks']) + len(load('results/evidence/campaigns/linear-skew-10h/summary.json')['unknown_chunks']) + len(load('results/evidence/campaigns/linear-skew-10h/summary.json')['invalid_chunks']) + len(load('results/evidence/campaigns/linear-skew-10h/summary.json')['killed_jobs']))"
+      }
+     ]
+    },
+    {
+     "text": "10: 0 SI violations and 0 wrong totals in txn-skew",
+     "checks": [
+      {
+       "value": "10",
+       "why": "a prediction's number in prediction.md or this addendum"
+      },
+      {
+       "value": "0",
+       "expr": "str(len(load('results/evidence/campaigns/txn-skew-10h/summary.json')['anomalous_chunks']) + len(load('results/evidence/campaigns/txn-skew-10h/summary.json')['failed_chunks']) + len(load('results/evidence/campaigns/txn-skew-10h/summary.json')['unknown_chunks']) + len(load('results/evidence/campaigns/txn-skew-10h/summary.json')['invalid_chunks']) + len(load('results/evidence/campaigns/txn-skew-10h/summary.json')['killed_jobs']) + len(load('results/evidence/campaigns/txn-10h/summary.json')['anomalous_chunks']) + len(load('results/evidence/campaigns/txn-10h/summary.json')['failed_chunks']) + len(load('results/evidence/campaigns/txn-10h/summary.json')['unknown_chunks']) + len(load('results/evidence/campaigns/txn-10h/summary.json')['invalid_chunks']) + len(load('results/evidence/campaigns/txn-10h/summary.json')['killed_jobs']))"
+      }
+     ]
+    },
+    {
+     "text": "13: `tso-trusts-clock` is caught with skew in the mix | **Held.** It fired at least 16 times in the negative-control chunk, which was caught",
+     "checks": [
+      {
+       "value": "13",
+       "why": "a prediction's number in prediction.md or this addendum"
+      },
+      {
+       "value": "16",
+       "expr": "str(load('results/evidence/campaigns/txn-skew-10h/summary.json')['negative_control']['fired']['tso-trusts-clock']) if load('results/evidence/campaigns/txn-skew-10h/summary.json')['negative_control']['caught'] else 'not caught'"
+      }
+     ]
+    },
+    {
+     "text": "11 and 18: `local-reads` is caught with pinned readers | **Held.** It fired at least 2,097,152 times on followers",
+     "checks": [
+      {
+       "value": "11",
+       "why": "a prediction's number in prediction.md or this addendum"
+      },
+      {
+       "value": "18",
+       "why": "a prediction's number in prediction.md or this addendum"
+      },
+      {
+       "value": "2,097,152",
+       "expr": "f(load('results/evidence/campaigns/linear-skew-10h/summary.json')['negative_control']['fired']['local-reads (follower)'], ',') if load('results/evidence/campaigns/linear-skew-10h/summary.json')['negative_control']['caught'] else 'not caught'"
+      }
+     ]
+    },
+    {
+     "text": "6: skew raises the abort or lock-resolution count above the unskewed run's | **Not supported.** The median over chunks of conflicts per committed transaction was 0.481 with skew and 0.485 without.",
+     "checks": [
+      {
+       "value": "6",
+       "why": "a prediction's number in prediction.md or this addendum"
+      },
+      {
+       "value": "0.481",
+       "expr": "f(load('results/evidence/campaigns/txn-skew-10h/txn-stats.json')['conflicts_per_commit_median'], '.3f')"
+      },
+      {
+       "value": "0.485",
+       "expr": "f(load('results/evidence/campaigns/txn-10h/txn-stats.json')['conflicts_per_commit_median'], '.3f')"
+      }
+     ]
+    },
+    {
+     "text": "9: a forward jump costs liveness, with more aborts, fewer operations, or a chunk under `--min-ops` | **Not seen.** No chunk failed. The skewed run committed more transactions (6,344,104 against 5,386,893), but its fault mix differs: 2,163 of its 10,950 faults are clock steps, which stop no process, so it had 8,787 kills, pauses, partitions and disk stalls against the comparison's 11,345.",
+     "checks": [
+      {
+       "value": "9",
+       "why": "a prediction's number in prediction.md or this addendum"
+      },
+      {
+       "value": "6,344,104",
+       "expr": "f(load('results/evidence/campaigns/txn-skew-10h/txn-stats.json')['committed'], ',')"
+      },
+      {
+       "value": "5,386,893",
+       "expr": "f(load('results/evidence/campaigns/txn-10h/txn-stats.json')['committed'], ',')"
+      },
+      {
+       "value": "2,163",
+       "expr": "f(load('results/evidence/campaigns/txn-skew-10h/summary.json')['faults_by_type']['skew'], ',')"
+      },
+      {
+       "value": "10,950",
+       "expr": "f(load('results/evidence/campaigns/txn-skew-10h/nemesis.json')['faults'], ',')"
+      },
+      {
+       "value": "8,787",
+       "expr": "f(load('results/evidence/campaigns/txn-skew-10h/nemesis.json')['recoveries'], ',')"
+      },
+      {
+       "value": "11,345",
+       "expr": "f(load('results/evidence/campaigns/txn-10h/nemesis.json')['faults'], ',')"
+      }
+     ]
+    },
+    {
+     "text": "Prediction 6 was wrong, or at least not shown",
+     "checks": [
+      {
+       "value": "6",
+       "why": "a prediction's number in prediction.md or this addendum"
+      }
+     ]
+    }
+   ]
+  }
  ]
 }
