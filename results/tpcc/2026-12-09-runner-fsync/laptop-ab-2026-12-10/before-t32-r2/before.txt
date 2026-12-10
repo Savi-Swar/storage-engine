@@ -1,0 +1,14 @@
+2026-12-10T05:05:04Z
+ 0:05  up 6 days, 10:47, 1 user, load averages: 6.02 3.52 3.08
+  PID  %CPU    RSS COMM
+ 8397  88.1 712688 /Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Versions/158.0.8127.108/Helpers/Google Chrome Helper (Aperitif Renderer).app/Contents/MacOS/Google Chrome Helper (Aperitif Renderer)
+37544  61.2  32528 /usr/sbin/spindump
+37431  48.5 444224 /Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Versions/158.0.8127.108/Helpers/Google Chrome Helper (Aperitif Renderer).app/Contents/MacOS/Google Chrome Helper (Aperitif Renderer)
+33711  46.6    896 find
+  419  45.7  51536 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+23930  21.7 103552 /Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Versions/158.0.8127.108/Helpers/Google Chrome Helper (Aperitif).app/Contents/MacOS/Google Chrome Helper (Aperitif)
+  351  19.4   4928 /System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/FSEvents.framework/Versions/A/Support/fseventsd
+23908   8.8 424304 /Applications/Google Chrome.app/Contents/MacOS/Google Chrome
+  524   7.1  34496 /System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/Metadata.framework/Versions/A/Support/mds_stores
+42712   6.4   8240 /usr/libexec/trustd
+Now drawing from 'Battery Power'

@@ -1,0 +1,14 @@
+2026-12-10T05:00:38Z
+ 0:00  up 6 days, 10:42, 1 user, load averages: 2.32 2.17 2.67
+  PID  %CPU    RSS COMM
+32972  48.4 558016 /private/tmp/claude-501/s/494295464672/scratchpad/wt-admit-res/.venv/bin/python
+33711  43.5   3248 find
+  351  26.7   6384 /System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/FSEvents.framework/Versions/A/Support/fseventsd
+  376  11.9  15984 /System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/Metadata.framework/Versions/A/Support/mds
+  524   6.7  40736 /System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/Metadata.framework/Versions/A/Support/mds_stores
+33991   4.3  18816 /private/tmp/claude-501/s/494295464672/scratchpad/wt-admit-res/.venv/bin/python
+34002   3.9  28704 /private/tmp/claude-501/s/494295464672/scratchpad/wt-admit-res/.venv/bin/python
+34012   3.1  28624 /private/tmp/claude-501/s/494295464672/scratchpad/wt-admit-res/.venv/bin/python
+66439   1.9 140704 /Applications/Grok Bot.app/Contents/MacOS/Grok Bot
+  502   1.5   9824 /usr/sbin/mDNSResponder
+Now drawing from 'Battery Power'

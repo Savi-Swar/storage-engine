@@ -1,0 +1,13 @@
+2026-12-10T05:06:28Z
+ 0:06  up 6 days, 10:48, 1 user, load averages: 5.39 3.81 3.22
+  PID  %CPU    RSS COMM
+38093  59.1  32432 /System/Library/PrivateFrameworks/WorkflowKit.framework/XPCServices/BackgroundShortcutRunner.xpc/Contents/MacOS/BackgroundShortcutRunner
+  419  45.7  47952 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+37722  42.4 471552 /Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Versions/158.0.8127.108/Helpers/Google Chrome Helper (Aperitif Renderer).app/Contents/MacOS/Google Chrome Helper (Aperitif Renderer)
+33742  27.8  40560 /System/Library/PrivateFrameworks/VoiceShortcuts.framework/Versions/A/Support/siriactionsd
+23930  26.1 111936 /Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Versions/158.0.8127.108/Helpers/Google Chrome Helper (Aperitif).app/Contents/MacOS/Google Chrome Helper (Aperitif)
+38170  11.2  26464 /usr/libexec/remindd
+ 5253   7.2 391680 /Users/savi/Library/Application Support/Claude/claude-code/2.1.334/0a42002829ef/claude.app/Contents/MacOS/claude
+  524   5.7  37712 /System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/Metadata.framework/Versions/A/Support/mds_stores
+38184   4.0  10368 /System/Library/PrivateFrameworks/AOSKit.framework/Versions/A/XPCServices/com.apple.iCloudHelper.xpc/Contents/MacOS/com.apple.iCloudHelper
+  584   3.9  18320 /usr/sbin/coreaudiod

@@ -690,3 +690,25 @@ been in the code since sharding arrived (Dec 3), so the earlier runner
 comparisons in this document ran with it on both sides. Their absolute
 numbers are lower than today's; whether each relative gain would be the
 same without it is not measured.
+
+## A leader's appends before its own fsync (Dec 10): not merged
+
+Before, as now, a leader syncs its log and then sends the new entries,
+so every commit round, timestamps included, waits for the leader's fsync
+and then a follower's. A change that sent the leader's appends first
+(Raft thesis section 10.2.1), counting the leader's own copy toward
+commit only after its write, was built and tested (branch
+`claude/leader-parallel-append`; the core simulator, with a crash
+between the early messages and the write, caught a planted variant and
+passed the correct one over 2,500 seeds) and measured with fsync on,
+against predictions pushed before each run
+(`results/tpcc/2026-12-09-runner-fsync/outcome-parallel-append.md`).
+
+On a runner (Actions run 48471892388) it showed no gain beyond noise:
+21,848 against 20,759 tpmC-equivalent on the medians at 32 terminals,
+the ranges overlapping, and 4,858 against 4,309 with one terminal. That
+disk's fsync takes about 0.26 ms, so there is little to overlap. Three
+of the four predictions were wrong. Laptop runs were made too, on a
+loaded machine on battery; they are kept as raw data but are not a
+result. With no shown benefit, the change to Raft's write path is not
+merged: a negative result.

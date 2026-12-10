@@ -1,0 +1,14 @@
+2026-12-10T05:03:40Z
+ 0:03  up 6 days, 10:45, 1 user, load averages: 3.18 2.61 2.75
+  PID  %CPU    RSS COMM
+33711  51.7   1152 find
+  351  41.7   7488 /System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/FSEvents.framework/Versions/A/Support/fseventsd
+  376  12.3  16144 /System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/Metadata.framework/Versions/A/Support/mds
+  524   9.1  46976 /System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/Metadata.framework/Versions/A/Support/mds_stores
+33710   0.3    624 sed
+76927   0.3 206896 /Users/savi/Library/Application Support/Claude/claude-code/2.1.334/0a42002829ef/claude.app/Contents/MacOS/claude
+  699   0.1  40720 /System/Library/CoreServices/Finder.app/Contents/MacOS/Finder
+  503   0.1   5056 /usr/libexec/symptomsd
+10789   0.1 335248 /Applications/Claude.app/Contents/MacOS/Claude
+37056   0.1    976 sleep
+Now drawing from 'Battery Power'
