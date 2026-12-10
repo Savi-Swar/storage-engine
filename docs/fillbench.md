@@ -376,6 +376,17 @@ workloads); it records the statistics level in every row (`rocksdb_stats`).
 The default and every script still use `on`, as in every earlier run. The process count can lag
 on macOS. `outcome-counters.md` in the same directory has the numbers.
 
+### With RocksDB's statistics off, on a runner (Dec 10)
+
+One runner (run 48542473646, Intel Xeon 6975P-C), both engines from main
+822c692, RocksDB with `--rocksdb-stats off`, 6 rounds in alternating order,
+medians: RocksDB wrote 1.41x this engine's rate in fillrandom (319.6k
+against 226.5k/s) and 0.79x in fillseq (379.6k against 478.2k/s); on YCSB A
+and F the two were within each other's run-to-run range. This engine's
+write amplification was 1.14x RocksDB's in fillseq and 1.54x in fillrandom,
+by the operating system's count for both. The laptop has not been rerun.
+Prediction, outcome and data: `results/fillbench/2026-12-10-rocksdb-statsoff/`.
+
 ## Results (Dec 7, full slot): a loss on every cell
 
 Slot `results/fillbench/2026-12-07T1300Z/` (harness `5ab14eb`, engine code
