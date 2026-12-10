@@ -37,8 +37,9 @@ reused the first arm's build when both arms shared a target directory.
 | puts per group, fillseq | 2.70 | 1.77 | smaller | lower: held |
 | puts per group, fillrandom | 3.18 | 2.12 | smaller | lower: held |
 
-In fillseq this change combined 1.62M of its 2.26M groups (72%) and handed
-leadership over 97k times; in fillrandom, 1.41M of 1.90M (74%) and 114k.
+Medians over the 6 runs: in fillseq this change combined 1.61M of its 2.26M
+groups (71%) and handed leadership over 95k times; in fillrandom, 1.41M of
+1.89M (75%) and 112k.
 
 ## Against the decision rule
 
@@ -67,9 +68,11 @@ What the run says:
 
 In the same job RocksDB wrote 132.8k/s in fillseq (131.8k to 134.2k) and
 118.1k/s in fillrandom, and served 82.6k ops/s on YCSB A with a read p99
-of 112 µs. That is 0.29x and 0.54x this engine's write rate, the opposite
+of 112 µs. That is 0.29x main's write rate in fillseq (against either arm) and 0.54x
+main's in fillrandom (0.44x this change's), the opposite
 of every laptop slot (RocksDB 1.4x to 1.7x faster), and outside the
-addendum's predicted 0.60 to 0.85 for main / RocksDB by a factor of four.
+addendum's predicted range for main / RocksDB: 3.47 in fillseq, about four
+times the 0.85 bound, and 1.85 in fillrandom, about twice it.
 Its stall counter was 0 in every run. Nothing here explains it: RocksDB's
 write threads spin and yield, which on 4 vCPUs shared by 8 client threads
 could cost it, but that was not measured. Until it is explained (for
