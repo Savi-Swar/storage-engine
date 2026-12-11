@@ -86,3 +86,24 @@ pin, but bucketed none: the script had copied the binaries as
 now keeps each binary named `ycsb` in its own directory; `buckets.py` is
 unchanged. That try is reported with its counts and counted as one of
 the 6; the next try must pass the gate again.
+
+## Third note: the DWARF profile did not unwind; next, a frame-pointer build (Dec 11, before its run)
+
+Gated try 2 (offload 48803100149, Xeon 6975P-C) passed the gate (main's C
+read p99 159.7 us) and bucketed both arms, but 99.6% of main's 180,183
+client switch-outs and all of pin's 93,209 reached no `lsm` frame: the
+DWARF stacks stop in libc's `__sched_yield`. `perf` also lost 708 chunks
+copying the 16 KB stacks, and the profiled run slowed to 724,477
+operations a second. By the rule above (under 80% unwound) the profile
+is inconclusive, and the next step is a frame-pointer build. All eight
+dispatch logs since 7d39a1c are in `runner/`.
+
+Next run, same script, gate, buckets and predictions, with two changes:
+both binaries are built with `RUSTFLAGS="-C force-frame-pointers=yes"`
+(so they differ from the shipped build; this is a profile, not timed),
+and `perf` records `sched:sched_switch` with frame-pointer call stacks
+(`-g`) instead of DWARF. Before any gated try, one ungated smoke run on
+any runner (200,000 records, 2,000,000 operations) must show at least
+80% of each arm's client switch-outs reaching an `lsm` frame, or the
+script stops with PIPELINE FAILED. At most 4 more gated dispatches (2 of
+the 6 allowed after 7d44f51 are used), one in flight.
