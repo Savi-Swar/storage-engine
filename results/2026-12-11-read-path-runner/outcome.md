@@ -71,8 +71,8 @@ with a read p99 of 116.8 us; RocksDB at 1,169,876 and 14.5 us.
   frame pointers, and they show frames that take no lock. So which mutex
   it is cannot be read from the stacks.
 - **RocksDB's are mostly sleeps on a mutex.** 60.7% of RocksDB's
-  switch-outs are futex waits, 49.3% of them under `port::Mutex::Lock`
-  (`__lll_lock_wait`), and 29.0% are under `LRUCacheShard::Lookup`, the
+  switch-outs are futex waits; 49.3% of all its switch-outs are under
+  `port::Mutex::Lock` (`__lll_lock_wait`), and 29.0% are under `LRUCacheShard::Lookup`, the
   block cache's shard. About a quarter (24.4%) are block reads
   (`BlockFetcher::ReadBlockContents`). So both engines' readers wait on
   cache-shard locks; RocksDB's sleep in a futex, this engine's (by the
