@@ -24,6 +24,10 @@ use std::sync::Arc;
 use std::thread::JoinHandle;
 use std::time::Duration;
 
+/// Shards in the block cache. Each has its own mutex and an equal share of
+/// `block_cache_size`.
+pub const BLOCK_CACHE_SHARDS: usize = 128;
+
 #[derive(Clone, Debug)]
 pub struct Options {
     /// Rotate the memtable when its approximate size reaches this.
@@ -321,7 +325,10 @@ impl Db {
         let opener = Arc::new(TableOpener {
             dir: dir.clone(),
             tables: ShardedLru::new(opts.max_open_files, 16),
-            blocks: Arc::new(BlockCache::new(opts.block_cache_size, 16)),
+            // 128 shards: every point read's block lookup takes one shard's
+            // mutex, and with 16 the readers met on the same few shards
+            // (results/2026-12-11-c-offcpu).
+            blocks: Arc::new(BlockCache::new(opts.block_cache_size, BLOCK_CACHE_SHARDS)),
         });
 
         // File numbers handed out before the crash may exist on disk without
