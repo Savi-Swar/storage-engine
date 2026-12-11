@@ -7,7 +7,7 @@ by run order, with no throughput difference that holds in both orders.**
 RocksDB's was 9.6 us on the same runner. Next, by the same rule, m gets
 its own prediction and a YCSB A to F A/B against main before it merges.
 128 block-cache shards (a) and read-locked hits with lazy promotion (b)
-did not move the p99 in both orders, and b was slower.
+did not move the p99 in both orders. b's throughput ratio came out below 0.9x in both orders, but within each post-load LSM shape (see below) b was not slower.
 
 The mechanism test came out half right. Removing the yield did cut the
 tail. But m also cut the switch-outs to 0.21x main's (0.0088 per
@@ -67,12 +67,29 @@ a 11.3x, m 1.86x, b 12.7x; throughput base 0.89x, a 0.83x, m 0.80x, b
   put a thread to sleep. That is what an adaptive mutex does when it
   spins and then finds the lock free, and it means contention as counted
   by sleeps fell too.
-- **Main runs in two modes.** Six of base's runs yielded about 0.04 times
-  per operation with a p99 of 138 to 144 us; four yielded 0.14 to 0.30
-  times with a p99 of 91 to 106 us. a splits the same way, less cleanly: five runs at 0.13 to 0.26 yields per operation and 92 to 113 us, five at 0.017 to 0.023 and 94 to 132 us. In base, more yields went with a shorter tail, not a longer one. That is why a's run-order halves
-  disagree, and it is not explained here.
-- **b is slower.** Read-locked hits with lazy promotion cut yields to 0.7x
-  and lost 11% to 13% of throughput in both orders, with no p99 change.
+- **Main runs in two modes, and they go with the LSM shape the load left
+  behind.** Each row's `engine_stats` records the levels. All six base
+  runs with no L0 files (6 compactions) yielded about 0.04 times per
+  operation with a p99 of 138 to 144 us; all four with 3 L0 files (4
+  compactions, about 2.8 million bloom-filter rejects against 0.36 to 0.49
+  million) yielded 0.14 to 0.30 times per operation with a p99 of 91 to
+  106 us. a splits the same way: 3 L0 files with 0.13 to 0.26 yields per
+  operation, none with 0.017 to 0.023. This is an observed association;
+  the cause is not measured, though most likely it is whether the load's
+  last compaction finished before the run phase. Throughput depends on the
+  shape too: base's median is 1,041 thousand operations a second with no
+  L0 files and 808 thousand with three.
+- **The arms drew the shapes in different proportions,** which moves the
+  pooled ratios: base 6 runs with no L0 files and 4 with three; a 5 and 4,
+  plus one with two; m 5 and 5; b 4 and 6. a's disagreeing halves are
+  probably this mix. b's pooled throughput ratio (0.89x, below 0.9x in
+  both orders) is too: within shape, b's median throughput is 1.01x
+  base's with no L0 files (1,052 against 1,041 thousand) and 1.11x with
+  three (899 against 808 thousand). So b is not shown to be slower; the
+  verdict in the table stays as the pre-registered ratio computed it.
+- **m's gain holds within each shape.** Read p99 median 12.0 against 140.1
+  us with no L0 files (0.09x), 21.4 against 96.7 us with three (0.22x);
+  throughput 0.99x and 1.07x.
 
 ## Limits
 
@@ -80,5 +97,4 @@ One gated run, on one runner model (Xeon 6975P-C, 4 vCPUs, KVM); the two
 smoke runs are not measurements. `perf stat` was attached to every run's
 process for the run phase, the same way for every arm. The `futex` count
 is system calls, waits and wakes together, not sleeps. m changes both
-caches' locks; which cache's change carries the gain is not separated. No
-workload but C was run, and m's effect on writes is not measured.
+caches' locks; which cache's change carries the gain is not separated. No workload but C was run, and m's effect on writes is not measured. The post-load state is not controlled: each run starts from whatever LSM shape its load left (no L0 files or three, mostly), so every pooled ratio mixes the two shapes in proportions that differ by arm; the within-shape figures above are after the fact, with 4 to 6 runs per cell and no order split.
