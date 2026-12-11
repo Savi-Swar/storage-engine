@@ -73,7 +73,9 @@ orders.
   in D or B could wait on a table cache shard that a flush or compaction
   was holding while it opened a new table; with it, a read of an existing
   file no longer touches that cache. This is a reading of the result, not
-  a measurement of it.
+  a measurement of it. D's 0.48x was not the decision measure and was
+  found after the run, so it does not carry the change: keeping tables
+  open for D's sake would need its own prediction and A/B first.
 - **Throughput.** C was 1.08x and 1.13x on the two models, D 1.05x on
   both, all in both orders; only the EPYC's 1.13x is past the 10% noise
   line.
