@@ -64,3 +64,19 @@ bucket is named and the next suspect follows from it, prediction first.
 If the steal prediction holds, the README's tail note says the tail
 appears on runners with steal; if it fails, the switch stays unexplained
 and is reported as such.
+
+## Addendum after the first smoke run, before any measurement (Dec 11)
+
+The first smoke run (offload 48842252441, Xeon 6975P-C, 100,000 records)
+stopped with PIPELINE FAILED, as designed: base's E profile was empty.
+E's run phase lasted 4.8 seconds there, and `offcputime-bpfcc` compiles
+its program before it starts tracing, so the process had exited before
+tracing began. The check that the window lay inside the run phase passed
+wrongly, because it took the end of the run phase as the moment the
+script got past `offcputime`, not the end of the run. The script now takes
+the run phase's end from the row (start plus the run's own seconds), and
+the smoke run's E runs are 6,000,000 operations long. The measured
+dispatches are unchanged (3,000,000 operations of E at 1,000,000 records;
+the 15-second window starts 8 seconds after the load). The smoke run's
+log is in `smoke/`; it is not a measurement, and the predictions and
+decision above are unchanged.

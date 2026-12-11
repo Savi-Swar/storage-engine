@@ -46,12 +46,13 @@ run() {  # $1 arm, $2 workload, $3 ops, $4 profile(0/1)
   local p99 tput l0 op=read
   [[ $wl == e ]] && op=scan
   read p99 tput l0 < <(python3 -I -c "import json,sys; r=json.loads(open(sys.argv[1]).readline()); print(r['run']['per_op'][sys.argv[2]]['p99_us'], r['run']['ops_per_sec'], r['load']['engine_stats_after_settle']['levels'][0][0])" $O/$arm-$wl.jsonl $op)
-  # Run phase = from the load line plus the row's settle time to the exit.
+  # Run phase = from the load line plus the row's settle time, for the row's run seconds.
   local ph=$(python3 -I - $O/$arm-$wl.samples $O/$arm-$wl.jsonl $tload $tend $w0 $w1 <<'PY'
 import json, sys
 f, row, tload, tend, w0, w1 = sys.argv[1], sys.argv[2], *map(float, sys.argv[3:])
 r = json.loads(open(row).readline())
 start = tload + r["load"]["settle_secs"]
+tend = start + r["run"]["secs"]
 s = [list(map(float, l.split())) for l in open(f) if len(l.split()) == 4]
 s = [x for x in s if start <= x[0] <= tend]
 if len(s) < 2:
