@@ -1,0 +1,170 @@
+repo Savi-Swar/storage-engine commit 27797aa8726f69e586d216e2755d4cd834f3e1a1
+runner x86_64 nproc 4 mem 15G
+cmd: export SMOKE=1
+set -euo pipefail
+echo "== machine"; lscpu | grep -E 'Model name|^CPU\(s\)|Hypervisor'; uname -r; echo "nproc $(nproc)"; free -g | head -2
+R=$PWD/results/2026-12-11-e-offcpu/runner
+export CARGO_TARGET_DIR=$PWD/../tgt
+export RUSTFLAGS="-C force-frame-pointers=yes"
+cargo build --release --bin ycsb 2>&1 | tail -n 1
+mkdir -p ../bin/base ../bin/m; cp ../tgt/release/ycsb ../bin/base/ycsb
+BASE=$(git rev-parse HEAD); echo "commit base $BASE"
+M=6dd3704e2a919736272701fbc5a5222e21d4915e
+git config --global --add safe.directory "*" || true
+for t in 1 2 3; do git fetch -q --depth 1 origin refs/heads/profile/try-stdmx2 && break; echo "fetch try $t failed"; sleep 20; done
+[ "$(git rev-parse FETCH_HEAD)" = "$M" ] || { echo "profile/try-stdmx2 is not $M: $(git rev-parse FETCH_HEAD)"; exit 1; }
+git worktree add -q ../m FETCH_HEAD
+(cd ../m && git log --oneline -1 && cargo build --release --bin ycsb 2>&1 | tail -n 1)
+cp ../tgt/release/ycsb ../bin/m/ycsb
+sha256sum ../bin/base/ycsb ../bin/m/ycsb
+sudo apt-get update -qq > /dev/null 2>&1 || true
+sudo apt-get install -y -qq bpfcc-tools "linux-headers-$(uname -r)" > /dev/null 2>&1 || echo "bpfcc install failed"
+OFF=$(command -v offcputime-bpfcc || ls /usr/sbin/offcputime-bpfcc 2>/dev/null || true); echo "offcputime $OFF"
+[ -n "$OFF" ] || { echo "PIPELINE FAILED: no offcputime-bpfcc"; exit 1; }
+# offcputime prints Rust symbols mangled; rustfilt demangles them in place.
+cargo install -q rustfilt --locked 2>&1 | tail -n 2 || true
+command -v rustfilt > /dev/null || export PATH=$HOME/.cargo/bin:$PATH
+command -v rustfilt > /dev/null || { echo "PIPELINE FAILED: no rustfilt"; exit 1; }
+D=$PWD/../ycsbdata; O=$PWD/../out; mkdir -p $O
+# The smoke run is this script with SMOKE=1, which changes the record count only.
+RECORDS=1000000; COPS=3000000; EOPS=6000000; WIN=15
+if [[ -n ${SMOKE:-} ]]; then RECORDS=100000; echo "SMOKE run: 100,000 records, otherwise the measured script; not a measurement"; fi
+# One sample: unix time, steal jiffies, total jiffies, procs_running.
+sample() { awk -v t="$(date +%s.%N)" '/^cpu /{s=$9; tot=0; for(i=2;i<=NF;i++) tot+=$i} /^procs_running/{r=$2} END{print t, s, tot, r}' /proc/stat; }
+run() {  # $1 arm, $2 workload, $3 ops, $4 profile(0/1)
+  local arm=$1 wl=$2 ops=$3 prof=$4 c=$BASE
+  [[ $arm == m ]] && c=$M
+  rm -rf "$D"
+  BENCH_COMMIT=$c ../bin/$arm/ycsb --engine lsm --workload $wl --records $RECORDS --ops $ops --threads 8 --seed 7 \
+    --settle-l0-empty --dir "$D" --json $O/$arm-$wl.jsonl > $O/$arm-$wl.stdout 2> $O/$arm-$wl.stderr &
+  local pid=$!
+  until grep -q '\] load:' $O/$arm-$wl.stderr 2>/dev/null; do sleep 0.05; kill -0 $pid; done
+  local tload=$(date +%s.%N)
+  ( while kill -0 $pid 2>/dev/null; do sample; sleep 0.1; done ) > $O/$arm-$wl.samples &
+  local qpid=$!
+  local w0=0 w1=0
+  if [[ $prof == 1 ]]; then
+    # The run phase starts when the harness spawns its 8 client threads:
+    # wait for the thread count to rise by 8 over its post-load value.
+    local n0=$(ls /proc/$pid/task | wc -l)
+    until [ "$(ls /proc/$pid/task 2>/dev/null | wc -l)" -ge $((n0 + 8)) ]; do sleep 0.05; kill -0 $pid; done
+    local trun=$(date +%s.%N)
+    sleep 2
+    w0=$(date +%s.%N)
+    echo "window: run phase seen $(python3 -I -c "import sys; print('%.2f' % (float(sys.argv[1]) - float(sys.argv[2])))" $trun $tload) s after the load line; offcputime started 2 s later"
+    sudo $OFF -U -f -p $pid $WIN > $O/$arm-$wl.folded 2> $O/$arm-$wl.off.err || echo "offcputime rc=$?"
+    w1=$(date +%s.%N)
+  fi
+  wait $pid || { echo "$arm $wl rc!=0"; cat $O/$arm-$wl.stderr; exit 1; }
+  local tend=$(date +%s.%N)
+  wait $qpid || true
+  local p99 tput l0 op=read
+  [[ $wl == e ]] && op=scan
+  read p99 tput l0 < <(python3 -I -c "import json,sys; r=json.loads(open(sys.argv[1]).readline()); print(r['run']['per_op'][sys.argv[2]]['p99_us'], r['run']['ops_per_sec'], r['load']['engine_stats_after_settle']['levels'][0][0])" $O/$arm-$wl.jsonl $op)
+  # Run phase = from the load line plus the row's settle time, for the row's run seconds.
+  local ph=$(python3 -I - $O/$arm-$wl.samples $O/$arm-$wl.jsonl $tload $tend $w0 $w1 <<'PY'
+import json, sys
+f, row, tload, tend, w0, w1 = sys.argv[1], sys.argv[2], *map(float, sys.argv[3:])
+r = json.loads(open(row).readline())
+start = tload + r["load"]["settle_secs"]
+tend = start + r["run"]["secs"]
+s = [list(map(float, l.split())) for l in open(f) if len(l.split()) == 4]
+s = [x for x in s if start <= x[0] <= tend]
+if len(s) < 2:
+    print("phase_samples=%d steal_share=NA runq_mean=NA runq_max=NA window_inside=NA" % len(s))
+else:
+    steal = (s[-1][1] - s[0][1]) / max(s[-1][2] - s[0][2], 1)
+    q = [x[3] for x in s]
+    inside = "NA" if w0 == 0 else str(start <= w0 and w1 <= tend)
+    print("phase_samples=%d steal_share=%.4f runq_mean=%.2f runq_max=%d window_inside=%s" % (len(s), steal, sum(q) / len(q), max(q), inside))
+PY
+)
+  echo "RUN arm=$arm wl=$wl ops=$ops p99_${op}=$p99 ops_per_sec=$tput l0_after_settle=$l0 threads=8 nproc=$(nproc) $ph"
+  if [[ $prof == 1 && $ph != *"window_inside=True"* ]]; then echo "PIPELINE FAILED: profile window not inside the run phase ($ph)"; exit 1; fi
+  if [[ $ph == *"steal_share=NA"* ]]; then echo "PIPELINE FAILED: no run-phase samples for $arm $wl"; exit 1; fi
+  echo "== row $arm $wl"; cat $O/$arm-$wl.jsonl
+  if [[ $prof == 1 ]]; then
+    echo "== offcputime stderr $arm $wl (head)"; head -5 $O/$arm-$wl.off.err || true
+    echo "== folded lines $arm $wl: $(wc -l < $O/$arm-$wl.folded)"
+    rustfilt < $O/$arm-$wl.folded > $O/$arm-$wl.dem
+    echo "== sample stacks $arm $wl (demangled, first 3, cut)"; sort -t' ' -k2 -rn $O/$arm-$wl.dem 2>/dev/null | head -3 | cut -c1-700 || true
+    python3 -I $R/offbuckets.py $arm 0 < $O/$arm-$wl.dem | tee $O/$arm-$wl.off.json | sed 's/^/OFFBUCKETS /'
+    python3 -I -c "
+import json, sys
+d = json.load(open(sys.argv[1]))
+t = d['client_offcpu_us']; un = d['buckets_us'].get('not_unwound', 0)
+ok = t > 0 and (t - un) >= 0.8 * t and len([s for s, c in d['top_stacks'] if s != '(none)']) > 0
+print(('PIPELINE ok' if ok else 'PIPELINE EMPTY'), d['arm'], 'client_offcpu_us', t, 'unwound share %.3f' % ((t - un) / max(t, 1)))
+sys.exit(0 if ok else 1)
+" $O/$arm-$wl.off.json || { echo "PIPELINE FAILED for $arm $wl"; exit 1; }
+  fi
+}
+run base c $COPS 0
+p99=$(python3 -I -c "import json,sys; print(json.loads(open(sys.argv[1]).readline())['run']['per_op']['read']['p99_us'])" $O/base-c.jsonl)
+cls=$(python3 -I -c "import sys; p=float(sys.argv[1]); print('tail' if p >= 80 else 'notail' if p < 40 else 'neither')" "$p99")
+echo "CLASS $cls: base C read p99 $p99 us"
+run m c $COPS 0
+run base e $EOPS 1
+run m e $EOPS 1
+rm -rf "$D"
+echo "COMPLETE"
+---
+== machine
+CPU(s):                                  4
+Model name:                              AMD EPYC 9V74 80-Core Processor
+Hypervisor vendor:                       Microsoft
+7.0.0-1020-azure
+nproc 4
+               total        used        free      shared  buff/cache   available
+Mem:              15           0          13           0           1          14
+    Finished `release` profile [optimized + debuginfo] target(s) in 32.39s
+commit base 27797aa8726f69e586d216e2755d4cd834f3e1a1
+6dd3704 cache: std::sync::Mutex for the shards (arm m, not yet measured)
+    Finished `release` profile [optimized + debuginfo] target(s) in 14.08s
+7cb8c46da2a2034b8000d58e28e2e364237e7d2ba9a187bd8eae6cc0a7964059  ../bin/base/ycsb
+fc5d4083d0c40fbd51bd6f261360ed0d45b411742332f75aa60c1e098b59ac25  ../bin/m/ycsb
+offcputime /usr/sbin/offcputime-bpfcc
+SMOKE run: 100,000 records, otherwise the measured script; not a measurement
+RUN arm=base wl=c ops=3000000 p99_read=3.747 ops_per_sec=2162996.6938335975 l0_after_settle=0 threads=8 nproc=4 phase_samples=13 steal_share=0.0000 runq_mean=9.00 runq_max=11 window_inside=NA
+== row base c
+{"commit":"27797aa8726f69e586d216e2755d4cd834f3e1a1","compaction_pick":"rr","compaction_threads":1,"engine":"lsm","engine_stats":{"bloom_rejects":0,"compaction_read_bytes":104606382,"compaction_write_bytes":104606434,"compactions":1,"flush_bytes":104606382,"flushes":2,"group_commits":29762,"levels":[[0,0],[2,104606434],[0,0],[0,0],[0,0],[0,0],[0,0]],"stall_micros":0,"stalls":0,"table_reads":3000000,"trivial_moves":0,"user_bytes":102000000,"wal_bytes":104500000,"write_amplification":3.075615843137255},"key_size":20,"load":{"bytes_written":104500000,"disk_bytes_after_settle":104607112,"engine_stats_after_settle":{"bloom_rejects":0,"compaction_read_bytes":104606382,"compaction_write_bytes":104606434,"compactions":1,"flush_bytes":104606382,"flushes":2,"group_commits":29762,"levels":[[0,0],[2,104606434],[0,0],[0,0],[0,0],[0,0],[0,0]],"stall_micros":0,"stalls":0,"table_reads":0,"trivial_moves":0,"user_bytes":102000000,"wal_bytes":104500000,"write_amplification":3.075615843137255},"latency":{"count":100000,"max_us":3661.823,"mean_us":44.44333154999984,"p50_us":44.191,"p90_us":59.679,"p999_us":314.623,"p99_us":85.503},"ops_per_sec":174315.81000992155,"secs":0.57367143,"settle_secs":1.131780495,"space_amplification_after_settle":1.0255599215686275,"write_amplification":1.0245098039215685},"machine":{"cpu":"AMD EPYC 9V74 80-Core Processor","loadavg":"{ 2.51 0.76 0.27 }","mem_bytes":"16760320000","ncpu":"4","os":"Linux 7.0.0-1020-azure","rustc":"rustc 1.100.1 (20ddd0171 2026-11-25)"},"ops":3000000,"records":100000,"rocksdb_stats":null,"run":{"bytes_written_total":313712816,"dir_files":{"":{"bytes":678,"files":2},"log":{"bytes":0,"files":1},"sst":{"bytes":104606434,"files":2}},"disk_bytes":104607112,"inserted":0,"latency":{"count":3000000,"max_us":10010.623,"mean_us":3.290643872666675,"p50_us":1.472,"p90_us":2.153,"p999_us":59.711,"p99_us":3.747},"logical_bytes_written_total":102000000,"logical_live_bytes":102000000,"ops_per_sec":2162996.6938335975,"per_op":{"read":{"count":3000000,"max_us":10010.623,"mean_us":3.290643872666675,"p50_us":1.472,"p90_us":2.153,"p999_us":59.711,"p99_us":3.747}},"process_bytes_written_total":313749504,"process_write_amplification":3.0759755294117648,"secs":1.386964672,"space_amplification":1.0255599215686275,"spec":"Spec { name: \"C\", read: 1.0, update: 0.0, insert: 0.0, scan: 0.0, rmw: 0.0, dist: Zipfian }","write_amplification":3.075615843137255},"run_index":0,"seed":7,"settle_l0_empty":true,"settled":true,"threads":8,"value_size":1000,"workload":"c"}
+CLASS notail: base C read p99 3.747 us
+RUN arm=m wl=c ops=3000000 p99_read=3.777 ops_per_sec=2016757.732084779 l0_after_settle=0 threads=8 nproc=4 phase_samples=13 steal_share=0.0000 runq_mean=6.23 runq_max=10 window_inside=NA
+== row m c
+{"commit":"6dd3704e2a919736272701fbc5a5222e21d4915e","compaction_pick":"rr","compaction_threads":1,"engine":"lsm","engine_stats":{"bloom_rejects":0,"compaction_read_bytes":104606438,"compaction_write_bytes":104606434,"compactions":1,"flush_bytes":104606438,"flushes":2,"group_commits":29527,"levels":[[0,0],[2,104606434],[0,0],[0,0],[0,0],[0,0],[0,0]],"stall_micros":0,"stalls":0,"table_reads":3000000,"trivial_moves":0,"user_bytes":102000000,"wal_bytes":104500000,"write_amplification":3.0756163921568627},"key_size":20,"load":{"bytes_written":104500000,"disk_bytes_after_settle":104607112,"engine_stats_after_settle":{"bloom_rejects":0,"compaction_read_bytes":104606438,"compaction_write_bytes":104606434,"compactions":1,"flush_bytes":104606438,"flushes":2,"group_commits":29527,"levels":[[0,0],[2,104606434],[0,0],[0,0],[0,0],[0,0],[0,0]],"stall_micros":0,"stalls":0,"table_reads":0,"trivial_moves":0,"user_bytes":102000000,"wal_bytes":104500000,"write_amplification":3.0756163921568627},"latency":{"count":100000,"max_us":3117.055,"mean_us":44.642184299999876,"p50_us":44.511,"p90_us":59.487,"p999_us":306.175,"p99_us":84.671},"ops_per_sec":173492.2279715079,"secs":0.576394696,"settle_secs":1.113028537,"space_amplification_after_settle":1.0255599215686275,"write_amplification":1.0245098039215685},"machine":{"cpu":"AMD EPYC 9V74 80-Core Processor","loadavg":"{ 2.39 0.77 0.27 }","mem_bytes":"16760320000","ncpu":"4","os":"Linux 7.0.0-1020-azure","rustc":"rustc 1.100.1 (20ddd0171 2026-11-25)"},"ops":3000000,"records":100000,"rocksdb_stats":null,"run":{"bytes_written_total":313712872,"dir_files":{"":{"bytes":678,"files":2},"log":{"bytes":0,"files":1},"sst":{"bytes":104606434,"files":2}},"disk_bytes":104607112,"inserted":0,"latency":{"count":3000000,"max_us":12402.687,"mean_us":3.556516702666677,"p50_us":1.542,"p90_us":2.313,"p999_us":21.279,"p99_us":3.777},"logical_bytes_written_total":102000000,"logical_live_bytes":102000000,"ops_per_sec":2016757.732084779,"per_op":{"read":{"count":3000000,"max_us":12402.687,"mean_us":3.556516702666677,"p50_us":1.542,"p90_us":2.313,"p999_us":21.279,"p99_us":3.777}},"process_bytes_written_total":313753600,"process_write_amplification":3.0760156862745096,"secs":1.487536134,"space_amplification":1.0255599215686275,"spec":"Spec { name: \"C\", read: 1.0, update: 0.0, insert: 0.0, scan: 0.0, rmw: 0.0, dist: Zipfian }","write_amplification":3.0756163921568627},"run_index":0,"seed":7,"settle_l0_empty":true,"settled":true,"threads":8,"value_size":1000,"workload":"c"}
+window: run phase seen 0.87 s after the load line; offcputime started 2 s later
+RUN arm=base wl=e ops=6000000 p99_scan=943.615 ops_per_sec=135704.2964830567 l0_after_settle=0 threads=8 nproc=4 phase_samples=401 steal_share=0.0000 runq_mean=8.99 runq_max=13 window_inside=True
+== row base e
+{"commit":"27797aa8726f69e586d216e2755d4cd834f3e1a1","compaction_pick":"rr","compaction_threads":1,"engine":"lsm","engine_stats":{"bloom_rejects":0,"compaction_read_bytes":452123636,"compaction_write_bytes":452123508,"compactions":2,"flush_bytes":408244377,"flushes":7,"group_commits":305945,"levels":[[1,60727175],[4,211765204],[2,135751870],[0,0],[0,0],[0,0],[0,0]],"stall_micros":0,"stalls":0,"table_reads":0,"trivial_moves":2,"user_bytes":407942880,"wal_bytes":417941480,"write_amplification":3.1335498857094897},"key_size":20,"load":{"bytes_written":104500000,"disk_bytes_after_settle":104607111,"engine_stats_after_settle":{"bloom_rejects":0,"compaction_read_bytes":104606438,"compaction_write_bytes":104606434,"compactions":1,"flush_bytes":104606438,"flushes":2,"group_commits":28581,"levels":[[0,0],[2,104606434],[0,0],[0,0],[0,0],[0,0],[0,0]],"stall_micros":0,"stalls":0,"table_reads":0,"trivial_moves":0,"user_bytes":102000000,"wal_bytes":104500000,"write_amplification":3.0756163921568627},"latency":{"count":100000,"max_us":2209.791,"mean_us":50.51718236999981,"p50_us":50.303,"p90_us":66.879,"p999_us":364.543,"p99_us":99.135},"ops_per_sec":154020.86801016913,"secs":0.64926267,"settle_secs":0.869732701,"space_amplification_after_settle":1.0255599117647058,"write_amplification":1.0245098039215685},"machine":{"cpu":"AMD EPYC 9V74 80-Core Processor","loadavg":"{ 2.39 0.77 0.27 }","mem_bytes":"16760320000","ncpu":"4","os":"Linux 7.0.0-1020-azure","rustc":"rustc 1.100.1 (20ddd0171 2026-11-25)"},"ops":6000000,"records":100000,"rocksdb_stats":null,"run":{"bytes_written_total":1278309365,"dir_files":{"":{"bytes":2042,"files":2},"log":{"bytes":10112465,"files":1},"sst":{"bytes":408244249,"files":7}},"disk_bytes":418358756,"inserted":299944,"latency":{"count":6000000,"max_us":12394.495,"mean_us":58.09179313883325,"p50_us":24.447,"p90_us":56.895,"p999_us":2797.567,"p99_us":1003.519},"logical_bytes_written_total":407942880,"logical_live_bytes":407942880,"ops_per_sec":135704.2964830567,"per_op":{"insert":{"count":299944,"max_us":10592.255,"mean_us":89.59994201584304,"p50_us":7.483,"p90_us":71.487,"p999_us":3979.263,"p99_us":1803.263},"scan":{"count":5700056,"max_us":12394.495,"mean_us":56.43379535657182,"p50_us":25.327,"p90_us":56.863,"p999_us":2682.879,"p99_us":943.615}},"process_bytes_written_total":1278406656,"process_write_amplification":3.133788377431664,"secs":44.213780665,"space_amplification":1.025532682418676,"spec":"Spec { name: \"E\", read: 0.0, update: 0.0, insert: 0.05, scan: 0.95, rmw: 0.0, dist: Zipfian }","write_amplification":3.1335498857094897},"run_index":0,"seed":7,"settle_l0_empty":true,"settled":true,"threads":8,"value_size":1000,"workload":"e"}
+== offcputime stderr base e (head)
+In file included from /virtual/main.c:3:
+In file included from include/linux/sched.h:12:
+arch/x86/include/asm/current.h:23:10: warning: multiple identical address spaces specified for type [-Wduplicate-decl-specifier]
+   23 |                 return this_cpu_read_const(const_current_task);
+      |                        ^
+== folded lines base e: 3480
+== sample stacks base e (demangled, first 3, cut)
+ycsb;[unknown];[unknown];<std::sys::thread::unix::Thread>::new::thread_start;<std::thread::lifecycle::spawn_unchecked<ycsb::run::{closure#0}::{closure#0}::{closure#0}, ycsb::Hists>::{closure#1} as core::ops::function::FnOnce<()>>::call_once::{shim:vtable#0};std::sys::backtrace::__rust_begin_short_backtrace::<ycsb::run::{closure#0}::{closure#0}::{closure#0}, ycsb::Hists>;rand_chacha::guts::refill_wide::impl_avx2 5
+ycsb;[unknown];[unknown];<std::sys::thread::unix::Thread>::new::thread_start;<std::thread::lifecycle::spawn_unchecked<ycsb::run::{closure#0}::{closure#0}::{closure#0}, ycsb::Hists>::{closure#1} as core::ops::function::FnOnce<()>>::call_once::{shim:vtable#0};std::sys::backtrace::__rust_begin_short_backtrace::<ycsb::run::{closure#0}::{closure#0}::{closure#0}, ycsb::Hists>;rand_chacha::guts::refill_wide::impl_avx2 3000
+ycsb;[unknown];[unknown];<std::sys::thread::unix::Thread>::new::thread_start;<std::thread::lifecycle::spawn_unchecked<ycsb::run::{closure#0}::{closure#0}::{closure#0}, ycsb::Hists>::{closure#1} as core::ops::function::FnOnce<()>>::call_once::{shim:vtable#0};std::sys::backtrace::__rust_begin_short_backtrace::<ycsb::run::{closure#0}::{closure#0}::{closure#0}, ycsb::Hists>;rand_chacha::guts::refill_wide::impl_avx2 23
+OFFBUCKETS {"arm": "base", "ops": 0, "client_offcpu_us": 62512496, "client_offcpu_us_per_op_window": null, "buckets_us": {"lsm_no_lock": 10891917, "block_cache": 50560763, "table_cache": 106335, "not_unwound": 953481}, "bucket_shares": {"lsm_no_lock": 0.17423583598389672, "block_cache": 0.808810497664339, "table_cache": 0.001701019904884297, "not_unwound": 0.015252646446879996}, "op_us": {"scan": 53839432, "put": 8561108, "none": 111956}, "op_shares": {"scan": 0.8612587153774823, "put": 0.1369503466954831, "none": 0.0017909379270346203}, "cells_us": {"scan/block_cache": 50560763, "put/lsm_no_lock": 8560108, "scan/lsm_no_lock": 2331199, "scan/not_unwound": 841135, "none/not_unwound": 111346, "scan/table_cache": 106335, "put/not_unwound": 1000, "none/lsm_no_lock": 610}, "other_comm_us": {"lsm-compact-0": 9008084, "lsm-flush": 8876911}, "top_stacks": [["<lsm::cache::ShardedLru<(u64, u64), lsm::sstable::block::Block>>::get;<lsm::sstable::reader::Table>::block;<lsm::sstable::reader::TableIter>::load_data_block;<lsm::sstable::reader::TableIter>::skip_empty_forward;<lsm::sstable::reader::TableIter>::next", 39889834], ["<lsm::db::DbInner>::write;<ycsb::LsmStore as ycsb::Store>::put", 6973205], ["<lsm::cache::ShardedLru<(u64, u64), lsm::sstable::block::Block>>::get;<lsm::sstable::reader::Table>::block;<lsm::sstable::reader::TableIter>::load_data_block;<lsm::sstable::reader::TableIter as lsm::iterator::InternalIterator>::seek;<lsm::db::DbInner>::scan_range", 6794777], ["<lsm::cache::ShardedLru<(u64, u64), lsm::sstable::block::Block>>::get;<lsm::sstable::reader::Table>::block;<lsm::sstable::reader::TableIter>::load_data_block;<lsm::iterator::LevelIter as lsm::iterator::InternalIterator>::seek;<lsm::db::DbInner>::scan_range", 3725865], ["lsm::rt::lock::<lsm::db::Writer>;<lsm::db::DbInner>::write;<ycsb::LsmStore as ycsb::Store>::put", 1292294], ["<ycsb::LsmStore as ycsb::Store>::scan", 841135], ["<lsm::db::DbIterator as core::iter::traits::iterator::Iterator>::next;<ycsb::LsmStore as ycsb::Store>::scan", 315466], ["<lsm::wal::WalWriter>::append_batch::<core::iter::adapters::map::Map<core::iter::adapters:;<lsm::db::DbInner>::write;<ycsb::LsmStore as ycsb::Store>::put", 232243], ["<lsm::iterator::MergeIterator as lsm::iterator::InternalIterator>::next;<lsm::db::DbIterator as core::iter::traits::iterator::Iterator>::next;<ycsb::LsmStore as ycsb::Store>::scan", 193335], ["<alloc::collections::binary_heap::BinaryHeap<lsm::iterator::HeapItem>>::pop;<lsm::iterator::MergeIterator as lsm::iterator::InternalIterator>::next;<lsm::db::DbIterator as core::iter::traits::iterator::Iterator>::next;<ycsb::LsmStore as ycsb::Store>::scan", 159910], ["<lsm::cache::ShardedLru<(u64, u64), lsm::sstable::block::Block>>::insert;<lsm::sstable::reader::Table>::block;<lsm::sstable::reader::TableIter>::load_data_block;<lsm::sstable::reader::TableIter>::skip_empty_forward;<lsm::sstable::reader::TableIter>::next", 114337], ["<lsm::sstable::reader::Table>::read_raw;<lsm::sstable::reader::Table>::block;<lsm::sstable::reader::TableIter>::load_data_block;<lsm::sstable::reader::TableIter>::skip_empty_forward;<lsm::sstable::reader::TableIter>::next", 114064]]}
+PIPELINE ok base client_offcpu_us 62512496 unwound share 0.985
+window: run phase seen 0.92 s after the load line; offcputime started 2 s later
+RUN arm=m wl=e ops=6000000 p99_scan=108.607 ops_per_sec=135032.0339802496 l0_after_settle=0 threads=8 nproc=4 phase_samples=389 steal_share=0.0000 runq_mean=7.00 runq_max=13 window_inside=True
+== row m e
+{"commit":"6dd3704e2a919736272701fbc5a5222e21d4915e","compaction_pick":"rr","compaction_threads":1,"engine":"lsm","engine_stats":{"bloom_rejects":0,"compaction_read_bytes":452121572,"compaction_write_bytes":452121444,"compactions":2,"flush_bytes":408242313,"flushes":7,"group_commits":293137,"levels":[[1,60727175],[4,211763140],[2,135751870],[0,0],[0,0],[0,0],[0,0]],"stall_micros":0,"stalls":0,"table_reads":0,"trivial_moves":2,"user_bytes":407942880,"wal_bytes":417941480,"write_amplification":3.133539766645762},"key_size":20,"load":{"bytes_written":104500000,"disk_bytes_after_settle":104607110,"engine_stats_after_settle":{"bloom_rejects":0,"compaction_read_bytes":104606438,"compaction_write_bytes":104606434,"compactions":1,"flush_bytes":104606438,"flushes":2,"group_commits":29186,"levels":[[0,0],[2,104606434],[0,0],[0,0],[0,0],[0,0],[0,0]],"stall_micros":0,"stalls":0,"table_reads":0,"trivial_moves":0,"user_bytes":102000000,"wal_bytes":104500000,"write_amplification":3.0756163921568627},"latency":{"count":100000,"max_us":2988.031,"mean_us":45.14762622999989,"p50_us":44.831,"p90_us":60.287,"p999_us":332.287,"p99_us":88.127},"ops_per_sec":171459.3898332304,"secs":0.583228484,"settle_secs":0.855392761,"space_amplification_after_settle":1.0255599019607844,"write_amplification":1.0245098039215685},"machine":{"cpu":"AMD EPYC 9V74 80-Core Processor","loadavg":"{ 5.21 1.83 0.66 }","mem_bytes":"16760320000","ncpu":"4","os":"Linux 7.0.0-1020-azure","rustc":"rustc 1.100.1 (20ddd0171 2026-11-25)"},"ops":6000000,"records":100000,"rocksdb_stats":null,"run":{"bytes_written_total":1278305237,"dir_files":{"":{"bytes":2035,"files":2},"log":{"bytes":10114555,"files":1},"sst":{"bytes":408242185,"files":7}},"disk_bytes":418358775,"inserted":299944,"latency":{"count":6000000,"max_us":57081.855,"mean_us":58.3115780033335,"p50_us":23.871,"p90_us":51.359,"p999_us":5001.215,"p99_us":1021.439},"logical_bytes_written_total":407942880,"logical_live_bytes":407942880,"ops_per_sec":135032.0339802496,"per_op":{"insert":{"count":299944,"max_us":57081.855,"mean_us":270.30469920051684,"p50_us":7.851,"p90_us":710.143,"p999_us":6836.223,"p99_us":4110.335},"scan":{"count":5700056,"max_us":17874.943,"mean_us":47.15623764450731,"p50_us":24.591,"p90_us":51.007,"p999_us":4091.903,"p99_us":108.607}},"process_bytes_written_total":1278394368,"process_write_amplification":3.1337582555675443,"secs":44.43390078,"space_amplification":1.0255327289938239,"spec":"Spec { name: \"E\", read: 0.0, update: 0.0, insert: 0.05, scan: 0.95, rmw: 0.0, dist: Zipfian }","write_amplification":3.133539766645762},"run_index":0,"seed":7,"settle_l0_empty":true,"settled":true,"threads":8,"value_size":1000,"workload":"e"}
+== offcputime stderr m e (head)
+In file included from /virtual/main.c:3:
+In file included from include/linux/sched.h:12:
+arch/x86/include/asm/current.h:23:10: warning: multiple identical address spaces specified for type [-Wduplicate-decl-specifier]
+   23 |                 return this_cpu_read_const(const_current_task);
+      |                        ^
+== folded lines m e: 4948
+== sample stacks m e (demangled, first 3, cut)
+ycsb;[unknown];[unknown];<std::sys::thread::unix::Thread>::new::thread_start;<std::thread::lifecycle::spawn_unchecked<ycsb::run::{closure#0}::{closure#0}::{closure#0}, ycsb::Hists>::{closure#1} as core::ops::function::FnOnce<()>>::call_once::{shim:vtable#0};std::sys::backtrace::__rust_begin_short_backtrace::<ycsb::run::{closure#0}::{closure#0}::{closure#0}, ycsb::Hists>;rand_chacha::guts::refill_wide::impl_avx2 7042
+ycsb;[unknown];[unknown];<std::sys::thread::unix::Thread>::new::thread_start;<std::thread::lifecycle::spawn_unchecked<ycsb::run::{closure#0}::{closure#0}::{closure#0}, ycsb::Hists>::{closure#1} as core::ops::function::FnOnce<()>>::call_once::{shim:vtable#0};std::sys::backtrace::__rust_begin_short_backtrace::<ycsb::run::{closure#0}::{closure#0}::{closure#0}, ycsb::Hists>;rand_chacha::guts::refill_wide::impl_avx2 69
+ycsb;[unknown];[unknown];<std::sys::thread::unix::Thread>::new::thread_start;<std::thread::lifecycle::spawn_unchecked<ycsb::run::{closure#0}::{closure#0}::{closure#0}, ycsb::Hists>::{closure#1} as core::ops::function::FnOnce<()>>::call_once::{shim:vtable#0};std::sys::backtrace::__rust_begin_short_backtrace::<ycsb::run::{closure#0}::{closure#0}::{closure#0}, ycsb::Hists>;rand_chacha::guts::refill_wide::impl_avx2 5
+OFFBUCKETS {"arm": "m", "ops": 0, "client_offcpu_us": 64496271, "client_offcpu_us_per_op_window": null, "buckets_us": {"lsm_no_lock": 45869300, "not_unwound": 6818710, "block_cache": 11304709, "table_cache": 503552}, "bucket_shares": {"lsm_no_lock": 0.7111930548666915, "not_unwound": 0.1057225463469043, "block_cache": 0.17527693965438715, "table_cache": 0.007807459132017106}, "op_us": {"scan": 31563804, "none": 774802, "put": 32157665}, "op_shares": {"scan": 0.48938959587291486, "none": 0.012013128634987285, "put": 0.4985972754920978}, "cells_us": {"put/lsm_no_lock": 32140559, "scan/lsm_no_lock": 13681482, "scan/block_cache": 11304709, "scan/not_unwound": 6074061, "none/not_unwound": 727543, "scan/table_cache": 503552, "none/lsm_no_lock": 47259, "put/not_unwound": 17106}, "other_comm_us": {"lsm-compact-0": 8190868, "lsm-flush": 8118638}, "top_stacks": [["<lsm::db::DbInner>::write;<ycsb::LsmStore as ycsb::Store>::put", 28827961], ["<lsm::cache::ShardedLru<(u64, u64), lsm::sstable::block::Block>>::get;<lsm::sstable::reader::Table>::block;<lsm::sstable::reader::TableIter>::load_data_block;<lsm::sstable::reader::TableIter>::skip_empty_forward;<lsm::sstable::reader::TableIter>::next", 9170420], ["<ycsb::LsmStore as ycsb::Store>::scan", 6074061], ["lsm::rt::lock::<lsm::db::Writer>;<lsm::db::DbInner>::write;<ycsb::LsmStore as ycsb::Store>::put", 2335430], ["<lsm::db::DbIterator as core::iter::traits::iterator::Iterator>::next;<ycsb::LsmStore as ycsb::Store>::scan", 2145320], ["<lsm::iterator::MergeIterator as lsm::iterator::InternalIterator>::next;<lsm::db::DbIterator as core::iter::traits::iterator::Iterator>::next;<ycsb::LsmStore as ycsb::Store>::scan", 1427268], ["<alloc::collections::binary_heap::BinaryHeap<lsm::iterator::HeapItem>>::pop;<lsm::iterator::MergeIterator as lsm::iterator::InternalIterator>::next;<lsm::db::DbIterator as core::iter::traits::iterator::Iterator>::next;<ycsb::LsmStore as ycsb::Store>::scan", 1146245], ["<lsm::cache::ShardedLru<(u64, u64), lsm::sstable::block::Block>>::get;<lsm::sstable::reader::Table>::block;<lsm::sstable::reader::TableIter>::load_data_block;<lsm::sstable::reader::TableIter as lsm::iterator::InternalIterator>::seek;<lsm::db::DbInner>::scan_range", 1089086], ["<lsm::cache::ShardedLru<(u64, u64), lsm::sstable::block::Block>>::get;<lsm::sstable::reader::Table>::block;<lsm::sstable::reader::TableIter>::load_data_block;<lsm::iterator::LevelIter as lsm::iterator::InternalIterator>::seek;<lsm::db::DbInner>::scan_range", 1035798], ["<lsm::wal::WalWriter>::append_batch::<core::iter::adapters::map::Map<core::iter::adapters:;<lsm::db::DbInner>::write;<ycsb::LsmStore as ycsb::Store>::put", 942810], ["<lsm::sstable::reader::Table>::block;<lsm::sstable::reader::TableIter>::load_data_block;<lsm::sstable::reader::TableIter>::skip_empty_forward;<lsm::sstable::reader::TableIter>::next;<lsm::iterator::LevelIter as lsm::iterator::InternalIterator>::next", 940436], ["(none)", 727543]]}
+PIPELINE ok m client_offcpu_us 64496271 unwound share 0.894
+COMPLETE
+--- rc=0 seconds=160

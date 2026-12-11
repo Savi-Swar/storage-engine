@@ -1,0 +1,130 @@
+{
+ "dispatches": {
+  "48848022509": {
+   "cpu": "AMD EPYC 7763 64-Core Processor",
+   "class": "notail",
+   "m_block_cache_share": 0.5741021853880612,
+   "base_block_cache_share": 0.9188087184176288,
+   "m_scan_share": 0.9364652883388717,
+   "offcpu_per_op_m_over_base": 1.0376075075603357,
+   "insert_offcpu_per_insert_m_over_base": 7.6247772523706905,
+   "unwound_share": {
+    "base": 0.9992077295958806,
+    "m": 0.9891379014579497
+   },
+   "client_offcpu_us": {
+    "base": 62093699,
+    "m": 64595713
+   },
+   "bucket_shares": {
+    "base": {
+     "lsm_no_lock": 0.08020907242134181,
+     "not_unwound": 0.000792270404119426,
+     "block_cache": 0.9188087184176288,
+     "table_cache": 0.00018993875690994025
+    },
+    "m": {
+     "lsm_no_lock": 0.4136234087237337,
+     "not_unwound": 0.010862098542050306,
+     "block_cache": 0.5741021853880612,
+     "table_cache": 0.001411765514531901,
+     "mutex_other": 5.418316227889612e-07
+    }
+   },
+   "scan_p99_us": {
+    "base": 937.471,
+    "m": 2174.975
+   },
+   "ops_per_sec": {
+    "base": 67863.01271265958,
+    "m": 68038.72938456136
+   },
+   "runq_mean": {
+    "base": 9.24,
+    "m": 6.98
+   }
+  },
+  "48849521387": {
+   "cpu": "Intel(R) Xeon(R) 6975P-C",
+   "class": "tail",
+   "m_block_cache_share": 0.5155410649125671,
+   "base_block_cache_share": 0.7871382266942198,
+   "m_scan_share": 0.9775850489749792,
+   "offcpu_per_op_m_over_base": 1.0989076036194345,
+   "insert_offcpu_per_insert_m_over_base": 3.99630055427828,
+   "unwound_share": {
+    "base": 0.9993052974162067,
+    "m": 0.996651718870065
+   },
+   "client_offcpu_us": {
+    "base": 61244914,
+    "m": 64799517
+   },
+   "bucket_shares": {
+    "base": {
+     "lsm_no_lock": 0.20993718760059,
+     "not_unwound": 0.0006947025837933253,
+     "block_cache": 0.7871382266942198,
+     "table_cache": 0.0022298831213968234
+    },
+    "m": {
+     "lsm_no_lock": 0.48086333729925795,
+     "block_cache": 0.5155410649125671,
+     "not_unwound": 0.0033482811299349654,
+     "table_cache": 0.00024731665823990635
+    }
+   },
+   "scan_p99_us": {
+    "base": 582.143,
+    "m": 985.087
+   },
+   "ops_per_sec": {
+    "base": 72009.72942349594,
+    "m": 69331.68262146461
+   },
+   "runq_mean": {
+    "base": 9.07,
+    "m": 7.63
+   }
+  }
+ },
+ "c_runs": [
+  {
+   "run": "48848022509",
+   "cpu": "AMD EPYC 7763 64-Core Processor",
+   "class": "notail",
+   "base_c_read_p99_us": 19.487,
+   "m_c_read_p99_us": 11.223,
+   "base_c_steal_share": 0.0,
+   "base_c_runq_mean": 9.04
+  },
+  {
+   "run": "48849521387",
+   "cpu": "Intel(R) Xeon(R) 6975P-C",
+   "class": "tail",
+   "base_c_read_p99_us": 116.095,
+   "m_c_read_p99_us": 10.647,
+   "base_c_steal_share": 0.0,
+   "base_c_runq_mean": 8.96
+  },
+  {
+   "run": "48846125653",
+   "cpu": "AMD EPYC 9V74 80-Core Processor",
+   "class": "neither",
+   "base_c_read_p99_us": 40.575,
+   "m_c_read_p99_us": 9.439,
+   "base_c_steal_share": 0.0,
+   "base_c_runq_mean": 9.55
+  }
+ ],
+ "verdicts": {
+  "m_block_cache_share_ge_0.5": true,
+  "m_scan_share_ge_0.6": true,
+  "offcpu_per_op_ge_1.5x": false,
+  "insert_per_insert_ge_3x": true,
+  "unwound_ge_0.8_each_arm": true,
+  "c_runq_ge_6_every_run": true,
+  "steal_ge_2pct_tail_lt_2pct_notail": false
+ },
+ "decision": "clock_cache"
+}
