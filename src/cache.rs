@@ -1,7 +1,7 @@
 //! A sharded LRU cache. Used for data blocks (keyed by file number and block
 //! offset) and for open table handles (keyed by file number).
 
-use parking_lot::Mutex;
+use parking_lot::RwLock;
 use std::collections::HashMap;
 use std::hash::{BuildHasher, Hash, RandomState};
 use std::sync::Arc;
@@ -14,6 +14,8 @@ struct Entry<K, V> {
     charge: usize,
     prev: usize,
     next: usize,
+    /// `LruShard::pushes` when this entry last went to the front.
+    pushed_at: u64,
 }
 
 /// Single-threaded LRU with an intrusive doubly linked list over a slab.
@@ -25,6 +27,8 @@ struct LruShard<K, V> {
     tail: usize, // least recently used
     usage: usize,
     capacity: usize,
+    /// Moves to the front so far; an entry's age is how many came after it.
+    pushes: u64,
 }
 
 impl<K: Hash + Eq + Clone, V> LruShard<K, V> {
@@ -37,6 +41,7 @@ impl<K: Hash + Eq + Clone, V> LruShard<K, V> {
             tail: NIL,
             usage: 0,
             capacity,
+            pushes: 0,
         }
     }
 
@@ -55,6 +60,8 @@ impl<K: Hash + Eq + Clone, V> LruShard<K, V> {
     }
 
     fn push_front(&mut self, i: usize) {
+        self.pushes += 1;
+        self.slab[i].pushed_at = self.pushes;
         self.slab[i].prev = NIL;
         self.slab[i].next = self.head;
         if self.head != NIL {
@@ -66,11 +73,23 @@ impl<K: Hash + Eq + Clone, V> LruShard<K, V> {
         }
     }
 
-    fn get(&mut self, key: &K) -> Option<Arc<V>> {
+    /// A hit under the read lock: the value, and whether the entry has
+    /// drifted out of the front quarter of the list (more than a quarter of
+    /// the entries went to the front after it), so it is worth moving.
+    fn peek(&self, key: &K) -> Option<(Arc<V>, bool)> {
         let &i = self.map.get(key)?;
-        self.unlink(i);
-        self.push_front(i);
-        Some(self.slab[i].value.clone())
+        let age = self.pushes - self.slab[i].pushed_at;
+        Some((
+            self.slab[i].value.clone(),
+            age > (self.map.len() / 4) as u64,
+        ))
+    }
+
+    fn promote(&mut self, key: &K) {
+        if let Some(&i) = self.map.get(key) {
+            self.unlink(i);
+            self.push_front(i);
+        }
     }
 
     fn insert(&mut self, key: K, value: Arc<V>, charge: usize) {
@@ -88,6 +107,7 @@ impl<K: Hash + Eq + Clone, V> LruShard<K, V> {
                 charge,
                 prev: NIL,
                 next: NIL,
+                pushed_at: 0,
             };
             let i = if let Some(i) = self.free.pop() {
                 self.slab[i] = entry;
@@ -118,8 +138,13 @@ impl<K: Hash + Eq + Clone, V> LruShard<K, V> {
     }
 }
 
+/// Each shard is behind a read-write lock: a hit takes it shared, so readers
+/// do not wait on each other, and moves the entry to the front only if the
+/// entry has aged out of the front quarter and the lock is free for writing
+/// right then (`try_write`, which never waits). Inserts and removes take it
+/// exclusively.
 pub struct ShardedLru<K, V> {
-    shards: Vec<Mutex<LruShard<K, V>>>,
+    shards: Vec<RwLock<LruShard<K, V>>>,
     hasher: RandomState,
 }
 
@@ -130,30 +155,37 @@ impl<K: Hash + Eq + Clone, V> ShardedLru<K, V> {
         let per = capacity.div_ceil(shards);
         ShardedLru {
             shards: (0..shards)
-                .map(|_| Mutex::new(LruShard::new(per)))
+                .map(|_| RwLock::new(LruShard::new(per)))
                 .collect(),
             hasher: RandomState::new(),
         }
     }
 
-    fn shard(&self, key: &K) -> &Mutex<LruShard<K, V>> {
+    fn shard(&self, key: &K) -> &RwLock<LruShard<K, V>> {
         &self.shards[(self.hasher.hash_one(key) as usize) % self.shards.len()]
     }
 
     pub fn get(&self, key: &K) -> Option<Arc<V>> {
-        self.shard(key).lock().get(key)
+        let shard = self.shard(key);
+        let (value, stale) = shard.read().peek(key)?;
+        if stale {
+            if let Some(mut w) = shard.try_write() {
+                w.promote(key);
+            }
+        }
+        Some(value)
     }
 
     pub fn insert(&self, key: K, value: Arc<V>, charge: usize) {
-        self.shard(&key).lock().insert(key, value, charge)
+        self.shard(&key).write().insert(key, value, charge)
     }
 
     pub fn remove(&self, key: &K) {
-        self.shard(key).lock().remove(key)
+        self.shard(key).write().remove(key)
     }
 
     pub fn usage(&self) -> usize {
-        self.shards.iter().map(|s| s.lock().usage).sum()
+        self.shards.iter().map(|s| s.read().usage).sum()
     }
 }
 
@@ -188,5 +220,24 @@ mod tests {
         // An over-capacity single entry is kept (never evict the only entry).
         c.insert(3, Arc::new(3), 1000);
         assert!(c.get(&3).is_some());
+    }
+
+    #[test]
+    fn a_hit_near_the_front_is_not_moved_and_one_further_back_is() {
+        let c: ShardedLru<u32, u32> = ShardedLru::new(8, 1);
+        for k in 0..8 {
+            c.insert(k, Arc::new(k), 1);
+        }
+        // 7 is the newest: a hit leaves the list alone.
+        let pushes = c.shards[0].read().pushes;
+        assert_eq!(*c.get(&7).unwrap(), 7);
+        assert_eq!(c.shards[0].read().pushes, pushes);
+        // 0 is the oldest: a hit moves it to the front, so the next insert
+        // evicts 1 instead.
+        assert_eq!(*c.get(&0).unwrap(), 0);
+        assert_eq!(c.shards[0].read().pushes, pushes + 1);
+        c.insert(8, Arc::new(8), 1);
+        assert!(c.get(&0).is_some());
+        assert!(c.get(&1).is_none());
     }
 }
