@@ -61,7 +61,9 @@ the C predictions). Scored by `runner/score.py`, which writes
 - **Steal and run queue do not explain the switch.** The tail run (Xeon
   6975P-C, 116.1 us) and the no-tail run (EPYC 7763, 19.5 us) both had
   zero steal and a mean run queue of 9.0. m's C read p99 was 10.6 and 11.2
-  us on the two.
+  us on the two. The steal reading is refuted. A run queue of 9 on 4 vCPUs
+  means a thread that yields always has a runnable peer, on both runner
+  types, so oversubscription alone is not the switch either.
 
 ## Limits
 
