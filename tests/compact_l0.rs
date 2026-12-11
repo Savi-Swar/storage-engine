@@ -84,14 +84,17 @@ fn compact_l0_leaves_nothing_due_when_l0_pushes_l1_over_its_size() {
 
     db.compact_l0().unwrap();
     assert_eq!(db.stats().levels[0].0, 0);
-    // Settled: another compact_all finds nothing to do.
-    let before = db.stats().compactions;
+    // Settled: another compact_all finds nothing to do. (Sequential keys
+    // make these moves trivial, so compare the tree, not the compaction
+    // counter.)
+    let before = db.stats().levels;
     db.compact_all().unwrap();
     assert_eq!(
-        db.stats().compactions,
+        db.stats().levels,
         before,
         "compact_l0 left a compaction due"
     );
+    assert!(before[1].1 <= l1_max, "L1 over its size: {before:?}");
     db.check_level_invariants().unwrap();
     for i in 0..n {
         assert!(db.get(&key(i)).unwrap().is_some(), "key {i}");
