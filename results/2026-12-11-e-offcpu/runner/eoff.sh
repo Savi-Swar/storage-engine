@@ -18,6 +18,10 @@ sudo apt-get update -qq > /dev/null 2>&1 || true
 sudo apt-get install -y -qq bpfcc-tools "linux-headers-$(uname -r)" > /dev/null 2>&1 || echo "bpfcc install failed"
 OFF=$(command -v offcputime-bpfcc || ls /usr/sbin/offcputime-bpfcc 2>/dev/null || true); echo "offcputime $OFF"
 [ -n "$OFF" ] || { echo "PIPELINE FAILED: no offcputime-bpfcc"; exit 1; }
+# offcputime prints Rust symbols mangled; rustfilt demangles them in place.
+cargo install -q rustfilt --locked 2>&1 | tail -n 2 || true
+command -v rustfilt > /dev/null || export PATH=$HOME/.cargo/bin:$PATH
+command -v rustfilt > /dev/null || { echo "PIPELINE FAILED: no rustfilt"; exit 1; }
 D=$PWD/../ycsbdata; O=$PWD/../out; mkdir -p $O
 RECORDS=${RECORDS:-1000000}; COPS=${COPS:-3000000}; EOPS=${EOPS:-3000000}; WIN=${WIN:-15}
 # One sample: unix time, steal jiffies, total jiffies, procs_running.
@@ -71,7 +75,9 @@ PY
   if [[ $prof == 1 ]]; then
     echo "== offcputime stderr $arm $wl (head)"; head -5 $O/$arm-$wl.off.err || true
     echo "== folded lines $arm $wl: $(wc -l < $O/$arm-$wl.folded)"
-    python3 -I $R/offbuckets.py $arm 0 < $O/$arm-$wl.folded | tee $O/$arm-$wl.off.json | sed 's/^/OFFBUCKETS /'
+    rustfilt < $O/$arm-$wl.folded > $O/$arm-$wl.dem
+    echo "== sample stacks $arm $wl (demangled, first 3, cut)"; sort -t' ' -k2 -rn $O/$arm-$wl.dem 2>/dev/null | head -3 | cut -c1-700 || true
+    python3 -I $R/offbuckets.py $arm 0 < $O/$arm-$wl.dem | tee $O/$arm-$wl.off.json | sed 's/^/OFFBUCKETS /'
     python3 -I -c "
 import json, sys
 d = json.load(open(sys.argv[1]))

@@ -89,3 +89,12 @@ steal share resting on about ten samples. So C runs are now 3,000,000
 operations, in the smoke run (6,000,000) and in the measured dispatches
 (3,000,000), a change to the setup above made before any measurement.
 Everything else is unchanged; that log is in `smoke/` too.
+
+Third smoke run (offload 48844089020, Xeon 6975P-C): the C runs sampled
+(34 and 37 run-phase samples) and base's E profile recorded 984 stacks,
+but none reached an `lsm` frame, so it stopped with PIPELINE FAILED. The
+likely cause is that `offcputime-bpfcc` prints Rust symbols mangled, so no
+frame contains `lsm::`. The script now demangles the folded stacks with
+`rustfilt` before bucketing and prints three sample stacks to the log.
+The bucket rule and everything else are unchanged; that log is in
+`smoke/`.
