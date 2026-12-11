@@ -11,7 +11,7 @@ use crate::rt::{self, Cv};
 use crate::sstable::reader::BlockCache;
 use crate::sstable::{Compression, Table, TableBuilder};
 use crate::version::{
-    table_path, wal_path, Bounds, FileMeta, PlainTracker, VersionEdit, VersionSet,
+    table_path, wal_path, Bounds, FileMeta, LiveFile, PlainTracker, VersionEdit, VersionSet,
 };
 use crate::wal::{read_wal, SyncPolicy, WalWriter};
 use parking_lot::{Mutex, RwLock};
@@ -1096,6 +1096,10 @@ impl DbInner {
         }
         let v = self.versions.current();
         let target = make_internal_key(key, snapshot, Kind::Put);
+        // Keep each probed table with its file only while the version has no
+        // more files than `max_open_files`, so open tables stay as bounded
+        // as the table cache keeps them.
+        let pin = v.file_count() <= self.opts.max_open_files;
         // L0 files overlap and are newest-first; the first hit is the newest
         // version at or below the snapshot only if no newer L0 file holds
         // one, which the ordering of `levels[0]` (newest first) guarantees
@@ -1105,13 +1109,13 @@ impl DbInner {
             if !f.meta.overlaps(Some(key), Some(key)) {
                 continue;
             }
-            if let Some(r) = self.get_from_table(f.meta.number, key, &target)? {
+            if let Some(r) = self.get_from_table(f, pin, key, &target)? {
                 return Ok(Some(r));
             }
         }
         for level in 1..v.levels.len() {
             if let Some(f) = v.find_file(level, key) {
-                if let Some(r) = self.get_from_table(f.meta.number, key, &target)? {
+                if let Some(r) = self.get_from_table(f, pin, key, &target)? {
                     return Ok(Some(r));
                 }
             }
@@ -1176,11 +1180,25 @@ impl DbInner {
     /// not in this table.
     fn get_from_table(
         &self,
-        number: u64,
+        f: &LiveFile,
+        pin: bool,
         key: &[u8],
         target: &[u8],
     ) -> Result<Option<(u64, Option<Vec<u8>>)>> {
-        let t = self.opener.open_table(number)?;
+        let number = f.meta.number;
+        let held: Arc<Table>;
+        let t: &Table = match f.pinned_table() {
+            Some(t) => t,
+            None => {
+                let opened = self.opener.open_table(number)?;
+                if pin {
+                    f.pin_table(opened)
+                } else {
+                    held = opened;
+                    &held
+                }
+            }
+        };
         if !t.may_contain(key) {
             self.stats.bloom_rejects.fetch_add(1, AO::Relaxed);
             return Ok(None);
@@ -1879,5 +1897,123 @@ mod race_tests {
         assert_eq!(entries(&db, 0), [2]);
         assert_eq!(db.get(b"a").unwrap().as_deref(), Some(&b"3"[..]));
         assert_eq!(db.get(b"b").unwrap().as_deref(), Some(&b"x"[..]));
+    }
+
+    fn sst_numbers_on_disk(dir: &Path) -> Vec<u64> {
+        let mut n: Vec<u64> = fs::read_dir(dir)
+            .unwrap()
+            .filter_map(|e| {
+                let p = e.unwrap().path();
+                (p.extension()? == "sst").then(|| p.file_stem()?.to_str()?.parse().ok())?
+            })
+            .collect();
+        n.sort_unstable();
+        n
+    }
+
+    fn sst_numbers_live(db: &Db) -> Vec<u64> {
+        let v = db.inner.versions.current();
+        let mut n: Vec<u64> = v.levels.iter().flatten().map(|f| f.meta.number).collect();
+        n.sort_unstable();
+        n
+    }
+
+    fn key(i: u32) -> Vec<u8> {
+        format!("k{i:05}").into_bytes()
+    }
+
+    #[test]
+    fn a_point_read_keeps_the_open_table_with_its_live_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = Db::open(dir.path(), Options::small_for_tests()).unwrap();
+        for i in 0..3000 {
+            db.put(&key(i), &[7u8; 100]).unwrap();
+        }
+        db.compact_all().unwrap();
+        let v = db.inner.versions.current();
+        assert!(
+            v.file_count() > 1,
+            "want several tables, got {}",
+            v.file_count()
+        );
+        assert!(v.file_count() <= Options::small_for_tests().max_open_files);
+        assert!(v
+            .levels
+            .iter()
+            .flatten()
+            .all(|f| f.pinned_table().is_none()));
+        for i in 0..3000 {
+            assert_eq!(db.get(&key(i)).unwrap().as_deref(), Some(&[7u8; 100][..]));
+        }
+        // Every table holds some key, so every one was opened by a read
+        // and is now kept with its file.
+        for f in v.levels.iter().flatten() {
+            let t = f.pinned_table().expect("table kept with its file");
+            assert_eq!(t.file_number(), f.meta.number);
+        }
+    }
+
+    #[test]
+    fn with_more_tables_than_max_open_files_reads_leave_them_to_the_table_cache() {
+        let dir = tempfile::tempdir().unwrap();
+        let opts = Options {
+            max_open_files: 2,
+            ..Options::small_for_tests()
+        };
+        let db = Db::open(dir.path(), opts).unwrap();
+        for i in 0..3000 {
+            db.put(&key(i), &[7u8; 100]).unwrap();
+        }
+        db.compact_all().unwrap();
+        let v = db.inner.versions.current();
+        assert!(
+            v.file_count() > 2,
+            "want more than 2 tables, got {}",
+            v.file_count()
+        );
+        for i in 0..3000 {
+            assert_eq!(db.get(&key(i)).unwrap().as_deref(), Some(&[7u8; 100][..]));
+        }
+        assert!(v
+            .levels
+            .iter()
+            .flatten()
+            .all(|f| f.pinned_table().is_none()));
+    }
+
+    #[test]
+    fn a_table_kept_with_its_file_does_not_keep_the_file_on_disk_after_compaction() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = Db::open(dir.path(), Options::small_for_tests()).unwrap();
+        let mut first = Vec::new();
+        for round in 0..6u8 {
+            for i in 0..400 {
+                db.put(&key(i), &[round; 100]).unwrap();
+            }
+            db.flush().unwrap();
+            if round == 0 {
+                // Open (and keep) the first flush's tables.
+                for i in 0..400 {
+                    assert!(db.get(&key(i)).unwrap().is_some());
+                }
+                let v = db.inner.versions.current();
+                first = v.levels.iter().flatten().map(|f| f.meta.number).collect();
+                assert!(v
+                    .levels
+                    .iter()
+                    .flatten()
+                    .all(|f| f.pinned_table().is_some()));
+            }
+        }
+        db.compact_all().unwrap();
+        let live = sst_numbers_live(&db);
+        assert!(
+            first.iter().all(|n| !live.contains(n)),
+            "first flush's tables still live"
+        );
+        assert_eq!(sst_numbers_on_disk(dir.path()), live);
+        for i in 0..400 {
+            assert_eq!(db.get(&key(i)).unwrap().as_deref(), Some(&[5u8; 100][..]));
+        }
     }
 }

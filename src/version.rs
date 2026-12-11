@@ -8,12 +8,13 @@
 
 use crate::error::{corrupt, Result};
 use crate::key::user_key;
+use crate::sstable::Table;
 use parking_lot::{Mutex, RwLock};
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering as AO};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 /// Which user keys of a file are not under
 /// [`Options::bounds_exempt_prefix`](crate::Options::bounds_exempt_prefix).
@@ -132,6 +133,34 @@ pub struct LiveFile {
     pub meta: FileMeta,
     path: PathBuf,
     pub obsolete: AtomicBool,
+    /// The open table, kept with the file after a point read opened it
+    /// (`DbInner::lookup`). Later point reads of the file use it without the
+    /// table cache, whose shard mutex, LRU relink and `Arc` clone on every
+    /// hit were the read path's largest cost and a lock readers queued on.
+    /// It closes with the file: when no version holds the file any more.
+    table: OnceLock<Arc<Table>>,
+}
+
+impl LiveFile {
+    fn new(meta: FileMeta, path: PathBuf) -> LiveFile {
+        LiveFile {
+            meta,
+            path,
+            obsolete: AtomicBool::new(false),
+            table: OnceLock::new(),
+        }
+    }
+
+    /// The table kept with this file, if a read has kept one.
+    pub(crate) fn pinned_table(&self) -> Option<&Arc<Table>> {
+        self.table.get()
+    }
+
+    /// Keep `t` with this file and return the kept table (another reader's,
+    /// if it kept one first).
+    pub(crate) fn pin_table(&self, t: Arc<Table>) -> &Arc<Table> {
+        self.table.get_or_init(|| t)
+    }
 }
 
 impl Drop for LiveFile {
@@ -157,6 +186,11 @@ pub struct Version {
 }
 
 impl Version {
+    /// Number of tables in all levels.
+    pub fn file_count(&self) -> usize {
+        self.levels.iter().map(Vec::len).sum()
+    }
+
     pub fn empty(num_levels: usize) -> Version {
         Version {
             levels: vec![Vec::new(); num_levels],
@@ -329,13 +363,7 @@ impl VersionSet {
         for (li, l) in doc.levels.iter().enumerate() {
             let mut files: Vec<Arc<LiveFile>> = l
                 .iter()
-                .map(|m| {
-                    Arc::new(LiveFile {
-                        meta: m.clone(),
-                        path: table_path(dir, m.number),
-                        obsolete: AtomicBool::new(false),
-                    })
-                })
+                .map(|m| Arc::new(LiveFile::new(m.clone(), table_path(dir, m.number))))
                 .collect();
             sort_level(li, &mut files);
             levels.push(files);
@@ -416,11 +444,10 @@ impl VersionSet {
             }
         }
         for (level, meta) in &edit.added {
-            levels[*level].push(Arc::new(LiveFile {
-                meta: meta.clone(),
-                path: table_path(&self.dir, meta.number),
-                obsolete: AtomicBool::new(false),
-            }));
+            levels[*level].push(Arc::new(LiveFile::new(
+                meta.clone(),
+                table_path(&self.dir, meta.number),
+            )));
         }
         for (li, l) in levels.iter_mut().enumerate() {
             sort_level(li, l);

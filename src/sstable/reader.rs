@@ -25,6 +25,10 @@ pub struct Table {
 }
 
 impl Table {
+    pub fn file_number(&self) -> u64 {
+        self.file_number
+    }
+
     pub fn open(path: &Path, file_number: u64, cache: Option<Arc<BlockCache>>) -> Result<Table> {
         let file = File::open(path)?;
         let file_size = file.metadata()?.len();
