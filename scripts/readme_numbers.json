@@ -3627,7 +3627,7 @@
    ]
   },
   {
-   "text": "On a Linux runner (Dec 11, 6 rounds, both orders) C was 0.77x to 0.91x RocksDB's (0.87x and 0.77x by run order), inside 1.5x, and B and D 1.22x and 1.19x; there this engine's read p99 was 4.8x to 12x RocksDB's (31 to 138 us against 9 to 12 us), and nearly all of its readers' switch-outs were yields, by the code most likely a lock's spin-wait; frame-pointer stacks on that runner model put all of them on the two caches' shard locks (85% the table cache's, 14% the block cache's), and the tail showed there (110 to 161 us) but not on an AMD EPYC 9V74 runner (21 to 28 us) ([profile](results/2026-12-11-c-offcpu/outcome.md))",
+   "text": "On a Linux runner (Dec 11, 6 rounds, both orders) C was 0.77x to 0.91x RocksDB's (0.87x and 0.77x by run order), inside 1.5x, and B and D 1.22x and 1.19x; there this engine's read p99 was 4.8x to 12x RocksDB's (31 to 138 us against 9 to 12 us), and nearly all of its readers' switch-outs were yields, by the code most likely a lock's spin-wait; frame-pointer stacks on that runner model put all of them on the two caches' shard locks (85% the table cache's, 14% the block cache's), and the tail showed there (110 to 161 us) but not on an AMD EPYC 9V74 runner (21 to 28 us)",
    "checks": [
     {
      "value": "11",
