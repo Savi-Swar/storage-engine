@@ -1,0 +1,66 @@
+# Where E's scans and inserts wait under std's Mutex, and what switches C's tail on (prediction, Dec 11, before the run)
+
+`std::sync::Mutex` in the cache shards (arm m) cut C's read p99 to 0.09x
+main's but raised YCSB E's scan p99 2.5x to 2.8x and its insert p99 6.9x
+to 7.7x, on both runner classes (`results/2026-12-11-std-mutex/`). This run
+finds where E's client threads spend their time off CPU under m and under
+main, before choosing the next change. It also logs what control
+suggested for the open question of why main's C tail shows on some runs
+and not others: two EPYC 7763 runs with the same post-load tree gave 135
+and 22 us.
+
+Arms: **base** = this commit (engine as on main, 98a3b62, which has
+`--settle-l0-empty`); **m** = branch `profile/try-stdmx2`, 6dd3704, the
+same one-file change as 5c9bf23 (byte-identical diff of `src/cache.rs`)
+on top of 98a3b62. Both built with frame pointers (`RUSTFLAGS="-C
+force-frame-pointers=yes"`), so they differ from the shipped build; this
+is a profile, not a timing comparison.
+
+Setup, per dispatch, any runner, 1,000,000 records of 1,000 B, 8 client
+threads, every run from a fresh load with `--settle-l0-empty` (L0 empty
+when the run phase starts):
+
+1. base C, 1,000,000 operations, not profiled;
+2. m C, the same;
+3. base E, 3,000,000 operations, with `offcputime-bpfcc` (user stacks,
+   folded, microseconds off CPU per stack) attached to the process for 15 seconds, starting 8 seconds after the load ends (past the settle and its L0 step); the script checks afterwards that the window lay inside the run phase and stops otherwise;
+4. m E, the same.
+
+For every run the script logs nproc and the client thread count, and samples `/proc/stat` every 100 ms (the `steal` column, all CPU time, and `procs_running`). The run phase is taken as starting at the end of the load plus the row's settle time and ending at the process exit; the steal share is the steal column's growth over that interval as a share of all CPU time, and the run queue is the mean of `procs_running` over its samples.
+
+Each client-thread (comm `ycsb`) off-CPU stack is weighted by its off-CPU
+time and put in one bucket by the first `lsm` frame, with the rule of
+`results/2026-12-11-c-offcpu/runner/buckets.py`: the block cache's own
+frame (`ShardedLru<(u64, u64)`), the table cache's (`open_table`), a
+`RwLock` or other mutex below it, or an `lsm` frame with no lock; a stack
+with no `lsm` frame is not unwound. Each stack is also put under the
+harness operation it belongs to (`Store>::scan`, `Store>::put`,
+`Store>::get`, or none).
+
+Dispatches: one ungated smoke run first (100,000 records, E 1,000,000
+operations, 5-second window), which must show, for each E arm, a non-empty
+profile with at least 80% of the client off-CPU time reaching an `lsm`
+frame, and a `steal` and a `procs_running` line for every run. Then up to
+4 dispatches, one in flight, until there is at least one tail run (base's
+C read p99 80 us or more) and one no-tail run (under 40 us); every
+dispatch's E profile is kept. The E predictions are scored on the first
+complete dispatch, the C ones over all of them.
+
+| measure                                                          | predicted                                                   |
+| ---------------------------------------------------------------- | ----------------------------------------------------------- |
+| E, m: block cache share of client off-CPU time                   | 50% or more                                                 |
+| E, m: share of client off-CPU time under scans                   | 60% or more                                                 |
+| E, client off-CPU time per operation, m over base                | 1.5x or more                                                |
+| E, off-CPU time under inserts per insert, m over base            | 3x or more                                                  |
+| profile: client off-CPU time reaching an `lsm` frame, each E arm | 80% or more                                                 |
+| C, base: mean `procs_running` in the run phase, every run        | 6 or more (8 busy clients on 4 vCPUs, in both classes)      |
+| C, base: steal share in the run phase                            | 2% or more in every tail run, under 2% in every no-tail run |
+
+Decision, fixed now. If m's client off-CPU time on E is at least half
+under the block cache, the next change takes the lock off the block
+cache's hit path (a CLOCK cache with lock-free hits, as RocksDB's
+HyperClockCache does), with its own prediction. If not, the largest
+bucket is named and the next suspect follows from it, prediction first.
+If the steal prediction holds, the README's tail note says the tail
+appears on runners with steal; if it fails, the switch stays unexplained
+and is reported as such.
