@@ -10,7 +10,9 @@ const NIL: usize = usize::MAX;
 
 struct Entry<K, V> {
     key: K,
-    value: Arc<V>,
+    /// `None` once the entry is evicted or removed: the value leaves the
+    /// slab at once, so a free slot holds no block.
+    value: Option<Arc<V>>,
     charge: usize,
     prev: usize,
     next: usize,
@@ -70,13 +72,18 @@ impl<K: Hash + Eq + Clone, V> LruShard<K, V> {
         let &i = self.map.get(key)?;
         self.unlink(i);
         self.push_front(i);
-        Some(self.slab[i].value.clone())
+        self.slab[i].value.clone()
     }
 
-    fn insert(&mut self, key: K, value: Arc<V>, charge: usize) {
+    /// Returns the values that left the cache (a replaced value and the
+    /// evicted ones). The caller drops them after releasing the shard's lock,
+    /// so freeing a block never happens inside the critical section.
+    #[must_use]
+    fn insert(&mut self, key: K, value: Arc<V>, charge: usize) -> Vec<Arc<V>> {
+        let mut out = Vec::new();
         if let Some(&i) = self.map.get(&key) {
             self.usage -= self.slab[i].charge;
-            self.slab[i].value = value;
+            out.extend(self.slab[i].value.replace(value));
             self.slab[i].charge = charge;
             self.usage += charge;
             self.unlink(i);
@@ -84,7 +91,7 @@ impl<K: Hash + Eq + Clone, V> LruShard<K, V> {
         } else {
             let entry = Entry {
                 key: key.clone(),
-                value,
+                value: Some(value),
                 charge,
                 prev: NIL,
                 next: NIL,
@@ -105,16 +112,19 @@ impl<K: Hash + Eq + Clone, V> LruShard<K, V> {
             self.unlink(t);
             self.map.remove(&self.slab[t].key);
             self.usage -= self.slab[t].charge;
+            out.extend(self.slab[t].value.take());
             self.free.push(t);
         }
+        out
     }
 
-    fn remove(&mut self, key: &K) {
-        if let Some(i) = self.map.remove(key) {
-            self.unlink(i);
-            self.usage -= self.slab[i].charge;
-            self.free.push(i);
-        }
+    #[must_use]
+    fn remove(&mut self, key: &K) -> Option<Arc<V>> {
+        let i = self.map.remove(key)?;
+        self.unlink(i);
+        self.usage -= self.slab[i].charge;
+        self.free.push(i);
+        self.slab[i].value.take()
     }
 }
 
@@ -145,11 +155,15 @@ impl<K: Hash + Eq + Clone, V> ShardedLru<K, V> {
     }
 
     pub fn insert(&self, key: K, value: Arc<V>, charge: usize) {
-        self.shard(&key).lock().insert(key, value, charge)
+        let gone = self.shard(&key).lock().insert(key, value, charge);
+        // The guard was a temporary and is released: the blocks that left
+        // the cache are freed here, outside the shard's lock.
+        drop(gone);
     }
 
     pub fn remove(&self, key: &K) {
-        self.shard(key).lock().remove(key)
+        let gone = self.shard(key).lock().remove(key);
+        drop(gone);
     }
 
     pub fn usage(&self) -> usize {
@@ -188,5 +202,51 @@ mod tests {
         // An over-capacity single entry is kept (never evict the only entry).
         c.insert(3, Arc::new(3), 1000);
         assert!(c.get(&3).is_some());
+    }
+
+    /// A value that records whether any shard's lock was held when it was
+    /// dropped.
+    struct Probe {
+        cache: &'static ShardedLru<u32, Probe>,
+        dropped: Arc<std::sync::atomic::AtomicUsize>,
+        under_lock: Arc<std::sync::atomic::AtomicUsize>,
+    }
+
+    impl Drop for Probe {
+        fn drop(&mut self) {
+            use std::sync::atomic::Ordering::Relaxed;
+            self.dropped.fetch_add(1, Relaxed);
+            if self.cache.shards.iter().any(|s| s.is_locked()) {
+                self.under_lock.fetch_add(1, Relaxed);
+            }
+        }
+    }
+
+    #[test]
+    fn values_leaving_the_cache_are_dropped_outside_the_shard_lock() {
+        use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
+        let cache: &'static ShardedLru<u32, Probe> = Box::leak(Box::new(ShardedLru::new(4, 1)));
+        let dropped = Arc::new(AtomicUsize::new(0));
+        let under_lock = Arc::new(AtomicUsize::new(0));
+        let probe = || {
+            Arc::new(Probe {
+                cache,
+                dropped: dropped.clone(),
+                under_lock: under_lock.clone(),
+            })
+        };
+        for k in 0..20 {
+            cache.insert(k, probe(), 1); // evicts once full
+        }
+        cache.insert(19, probe(), 1); // replaces a value
+        cache.remove(&18);
+        // 20 inserted, 4 fit: 16 evicted, 1 replaced, 1 removed.
+        assert_eq!(dropped.load(Relaxed), 18);
+        assert_eq!(
+            under_lock.load(Relaxed),
+            0,
+            "a value was dropped under a shard lock"
+        );
+        assert_eq!(cache.usage(), 3);
     }
 }
