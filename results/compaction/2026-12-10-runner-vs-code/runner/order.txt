@@ -1,0 +1,72 @@
+== run 1 workload a base lsm 1 rr load 3.11 3.32 1.72
+== run 1 workload a head lsm 1 rr load 3.95 3.52 1.90
+== run 1 workload a head lsm 1 min load 4.74 3.83 2.11
+== run 1 workload a base lsm 1 min load 4.23 3.81 2.19
+== run 1 workload a base lsm 4 rr load 4.27 3.85 2.30
+== run 1 workload a head lsm 4 rr load 5.43 4.21 2.51
+== run 1 workload a head lsm 4 min load 5.13 4.35 2.67
+== run 1 workload a base lsm 4 min load 4.86 4.39 2.78
+== run 1 workload a both rocksdb off  load 4.61 4.36 2.87
+== run 1 workload f base lsm 1 rr load 4.79 4.52 3.05
+== run 1 workload f head lsm 1 rr load 5.04 4.60 3.17
+== run 1 workload f head lsm 1 min load 4.88 4.61 3.25
+== run 1 workload f base lsm 1 min load 5.55 4.82 3.40
+== run 1 workload f base lsm 4 rr load 6.02 5.03 3.56
+== run 1 workload f head lsm 4 rr load 6.18 5.20 3.70
+== run 1 workload f head lsm 4 min load 5.75 5.25 3.82
+== run 1 workload f base lsm 4 min load 5.10 5.13 3.87
+== run 1 workload f both rocksdb off  load 4.63 4.98 3.89
+== run 2 workload a head lsm 1 min load 5.89 5.31 4.10
+== run 2 workload a base lsm 1 min load 5.62 5.34 4.19
+== run 2 workload a base lsm 4 rr load 5.51 5.35 4.25
+== run 2 workload a head lsm 4 rr load 5.05 5.26 4.29
+== run 2 workload a head lsm 4 min load 5.87 5.42 4.40
+== run 2 workload a base lsm 4 min load 5.89 5.53 4.50
+== run 2 workload a both rocksdb off  load 4.87 5.29 4.48
+== run 2 workload a head lsm 1 rr load 5.12 5.24 4.53
+== run 2 workload a base lsm 1 rr load 4.67 5.08 4.51
+== run 2 workload f head lsm 1 min load 4.59 4.98 4.51
+== run 2 workload f base lsm 1 min load 4.93 5.03 4.56
+== run 2 workload f base lsm 4 rr load 5.22 5.11 4.61
+== run 2 workload f head lsm 4 rr load 6.43 5.45 4.76
+== run 2 workload f head lsm 4 min load 6.20 5.54 4.83
+== run 2 workload f base lsm 4 min load 6.12 5.57 4.88
+== run 2 workload f both rocksdb off  load 5.97 5.64 4.95
+== run 2 workload f head lsm 1 rr load 6.94 6.03 5.15
+== run 2 workload f base lsm 1 rr load 5.66 5.79 5.12
+== run 3 workload a base lsm 4 rr load 5.42 5.66 5.10
+== run 3 workload a head lsm 4 rr load 5.75 5.67 5.14
+== run 3 workload a head lsm 4 min load 5.28 5.52 5.12
+== run 3 workload a base lsm 4 min load 6.29 5.70 5.20
+== run 3 workload a both rocksdb off  load 5.79 5.63 5.20
+== run 3 workload a head lsm 1 rr load 5.95 5.70 5.27
+== run 3 workload a base lsm 1 rr load 4.81 5.43 5.20
+== run 3 workload a base lsm 1 min load 5.12 5.40 5.20
+== run 3 workload a head lsm 1 min load 4.33 5.12 5.11
+== run 3 workload f base lsm 4 rr load 4.70 5.08 5.10
+== run 3 workload f head lsm 4 rr load 5.40 5.19 5.13
+== run 3 workload f head lsm 4 min load 5.70 5.32 5.18
+== run 3 workload f base lsm 4 min load 5.65 5.33 5.19
+== run 3 workload f both rocksdb off  load 5.78 5.37 5.21
+== run 3 workload f head lsm 1 rr load 5.79 5.45 5.25
+== run 3 workload f base lsm 1 rr load 5.54 5.44 5.26
+== run 3 workload f base lsm 1 min load 5.60 5.44 5.27
+== run 3 workload f head lsm 1 min load 5.26 5.36 5.25
+== run 4 workload a head lsm 4 min load 5.12 5.29 5.23
+== run 4 workload a base lsm 4 min load 4.79 5.16 5.18
+== run 4 workload a both rocksdb off  load 4.67 5.03 5.14
+== run 4 workload a head lsm 1 rr load 5.63 5.24 5.20
+== run 4 workload a base lsm 1 rr load 4.78 5.08 5.15
+== run 4 workload a base lsm 1 min load 4.45 4.92 5.09
+== run 4 workload a head lsm 1 min load 4.90 4.90 5.07
+== run 4 workload a head lsm 4 rr load 5.33 5.01 5.10
+== run 4 workload a base lsm 4 rr load 5.33 5.03 5.09
+== run 4 workload f head lsm 4 min load 4.95 5.00 5.08
+== run 4 workload f base lsm 4 min load 5.72 5.16 5.13
+== run 4 workload f both rocksdb off  load 5.96 5.27 5.16
+== run 4 workload f head lsm 1 rr load 6.14 5.43 5.22
+== run 4 workload f base lsm 1 rr load 6.52 5.58 5.28
+== run 4 workload f base lsm 1 min load 5.78 5.51 5.27
+== run 4 workload f head lsm 1 min load 5.78 5.53 5.29
+== run 4 workload f head lsm 4 rr load 6.40 5.71 5.36
+== run 4 workload f base lsm 4 rr load 5.68 5.59 5.34
