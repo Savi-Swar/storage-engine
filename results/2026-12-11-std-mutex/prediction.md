@@ -61,3 +61,25 @@ If 1 fails, m does not merge and the C result of the cache-lock run is
 reported as not reproduced. If 2 fails, m does not merge as is; the
 regression is reported with its workload and runner, and the next step is
 named from it, prediction first.
+
+## Addendum while the first dispatch runs, before any of its output is read (Dec 11)
+
+The cache-lock run's rows show that the LSM shape a load leaves behind
+varies from run to run: the harness's settle step waits until no
+compaction is pending, and three L0 files sit below the trigger, so a run
+starts with no L0 files or with three, by timing. On C, main's p99 and
+throughput differ by shape (138 to 144 us and 1,041 thousand operations a
+second with none; 91 to 106 us and 808 thousand with three), and the arms
+drew the shapes in different proportions, which moved pooled ratios.
+
+Each row's `engine_stats.levels` records the L0 file count at the end of
+the run, which on the read-only workload C is the post-load shape. The
+predictions and the decision above stay as written, on pooled ratios.
+Added, as a check that can only block a merge, never rescue one: for C,
+m and base are also compared within each shape that has at least 2 runs
+of each. If within such a shape m's median throughput is below 0.9x
+base's, or its median read p99 above 1.1x base's, m does not merge on
+this run, and the next step is a rerun with the post-load state fixed (a
+full compaction before the run phase). The shape mix of every arm on every
+workload is reported. A harness option that fixes the post-load state is
+left for a later change.
