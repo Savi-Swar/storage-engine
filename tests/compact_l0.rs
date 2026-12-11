@@ -50,7 +50,12 @@ fn compact_l0_empties_level_zero_below_the_trigger() {
 #[test]
 fn compact_l0_leaves_nothing_due_when_l0_pushes_l1_over_its_size() {
     let dir = tempfile::tempdir().unwrap();
-    let opts = Options::small_for_tests();
+    // No background compaction: otherwise its thread does the cascade on
+    // its own and the test cannot tell whether compact_l0 did.
+    let opts = Options {
+        disable_auto_compaction: true,
+        ..Options::small_for_tests()
+    };
     let l1_max = opts.level_base_size;
     let db = Db::open(dir.path(), opts).unwrap();
     let value = vec![9u8; 100];
