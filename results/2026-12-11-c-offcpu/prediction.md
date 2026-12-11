@@ -54,3 +54,25 @@ If the stacks do not unwind (under 80% reach an `lsm` frame), the result
 is reported as inconclusive and the next step is a frame-pointer build.
 If no bucket holds half, the top folded stacks are reported and the next
 suspect is named from them, prediction first.
+
+## Addendum before the next dispatches (Dec 11, after six without data)
+
+Six dispatches at 7d39a1c produced no profile: five landed on other runner
+models and exited before building (AMD EPYC 7763 twice, 9V45, 9V74; Intel
+Xeon Platinum 8370C), and the one Xeon 6975P-C (offload 48800065130)
+failed in setup, a 403 fetching the pin-tables commit by its SHA. The
+script now fetches `claude/pin-tables` by name, with up to 3 tries, and
+stops unless it resolves to 20d8a1e.
+
+From here the gate is the tail itself, not the runner model. Any x86
+runner; main's C run is profiled as above, and the try counts only if
+main's C read p99 in that profiled run is 80 us or more (the tail this is
+meant to explain; on the EPYC 9V74 it was 23 us, on the Xeon 6975P-C 104
+to 144). If it is below, the try's row, CPU model and read p99 are kept
+and reported, pin is not run, and the next dispatch goes out. At most 6
+more dispatches, one in flight. Every try's CPU model and main's C read
+p99 go in the outcome, whether or not it passed, as a table of which
+runner models show the tail.
+
+The predictions, bucket rule and decision above are unchanged and apply to
+the first try that passes the gate.
