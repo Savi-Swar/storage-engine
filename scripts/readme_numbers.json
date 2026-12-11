@@ -3718,6 +3718,35 @@
      "expr": "[r for r in jsonl('results/2026-12-11-pin-tables/runner/base.jsonl')][0]['machine']['cpu'].split()[2]"
     }
    ]
+  },
+  {
+   "text": "on that runner model, `std::sync::Mutex` in the caches' shards instead of `parking_lot`'s cut C's read p99 to 0.13x main's, 0.16x and 0.14x by run order (18 against 138 us; RocksDB 9.6 us), a candidate not yet merged",
+   "checks": [
+    {
+     "value": "0.13",
+     "expr": "f(load('results/2026-12-11-cache-lock-arms/runner/summary.json')['over_base']['m']['read_p99_us']['all'], '.2f')"
+    },
+    {
+     "value": "0.16",
+     "expr": "f(load('results/2026-12-11-cache-lock-arms/runner/summary.json')['over_base']['m']['read_p99_us']['arm_first'], '.2f')"
+    },
+    {
+     "value": "0.14",
+     "expr": "f(load('results/2026-12-11-cache-lock-arms/runner/summary.json')['over_base']['m']['read_p99_us']['arm_second'], '.2f')"
+    },
+    {
+     "value": "18",
+     "expr": "f(load('results/2026-12-11-cache-lock-arms/runner/summary.json')['medians']['m']['read_p99_us'], '.0f')"
+    },
+    {
+     "value": "138",
+     "expr": "f(load('results/2026-12-11-cache-lock-arms/runner/summary.json')['medians']['base']['read_p99_us'], '.0f')"
+    },
+    {
+     "value": "9.6",
+     "expr": "f(load('results/2026-12-11-cache-lock-arms/runner/summary.json')['medians']['rocks']['read_p99_us'], '.1f')"
+    }
+   ]
   }
  ],
  "other_files": [
