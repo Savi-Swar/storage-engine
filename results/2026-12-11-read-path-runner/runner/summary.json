@@ -1,0 +1,76 @@
+{
+ "workloads": {
+  "b": {
+   "throughput": {
+    "all": 1.218394909943657,
+    "lsm_first": 1.1824641647200507,
+    "lsm_second": 1.2376378013384293,
+    "side": "above"
+   },
+   "read_p99": {
+    "all": 4.777590564448189,
+    "lsm_first": 5.047641376723249,
+    "lsm_second": 3.772781829932601,
+    "side": "above"
+   },
+   "lsm": {
+    "ops_per_sec_median": 946107.1908967942,
+    "fastest_over_slowest": 1.0966347583864045,
+    "read_p99_us_median": 51.039
+   },
+   "rocksdb": {
+    "ops_per_sec_median": 776519.3232303848,
+    "fastest_over_slowest": 1.0842727565014687,
+    "read_p99_us_median": 10.683
+   }
+  },
+  "c": {
+   "throughput": {
+    "all": 0.9125326150302909,
+    "lsm_first": 0.8725339879212424,
+    "lsm_second": 0.7731595743499046,
+    "side": "below"
+   },
+   "read_p99": {
+    "all": 11.981682938168294,
+    "lsm_first": 13.431263515600866,
+    "lsm_second": 10.663694496982798,
+    "side": "above"
+   },
+   "lsm": {
+    "ops_per_sec_median": 1029860.5875819372,
+    "fastest_over_slowest": 1.3279139045133823,
+    "read_p99_us_median": 128.863
+   },
+   "rocksdb": {
+    "ops_per_sec_median": 1128574.004500378,
+    "fastest_over_slowest": 1.0755195121010965,
+    "read_p99_us_median": 10.754999999999999
+   }
+  },
+  "d": {
+   "throughput": {
+    "all": 1.1912485518894087,
+    "lsm_first": 1.1827978299575903,
+    "lsm_second": 1.1967987898302592,
+    "side": "above"
+   },
+   "read_p99": {
+    "all": 6.846621416269882,
+    "lsm_first": 6.877106245585714,
+    "lsm_second": 6.815888515919032,
+    "side": "above"
+   },
+   "lsm": {
+    "ops_per_sec_median": 1014534.3674105869,
+    "fastest_over_slowest": 1.0441113664179833,
+    "read_p99_us_median": 67.583
+   },
+   "rocksdb": {
+    "ops_per_sec_median": 851656.3279774486,
+    "fastest_over_slowest": 1.0593354512373772,
+    "read_p99_us_median": 9.870999999999999
+   }
+  }
+ }
+}

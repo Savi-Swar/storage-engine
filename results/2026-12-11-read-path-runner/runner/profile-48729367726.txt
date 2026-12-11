@@ -1,0 +1,117 @@
+repo Savi-Swar/storage-engine commit 2723d17ce7d5f6b77b4c4407544d1af599e80a12
+runner x86_64 nproc 4 mem 15G
+cmd: set -euo pipefail
+echo "== machine"; lscpu | grep -E 'Model name|^CPU\(s\)|Hypervisor'; uname -r; nproc; free -g | head -2
+export CARGO_TARGET_DIR=$PWD/../tgt
+CARGO_PROFILE_RELEASE_DEBUG=line-tables-only cargo build --release --features rocksdb-bench --bin ycsb 2>&1 | tail -n 1
+B=$(realpath ../tgt/release/ycsb)
+export BENCH_COMMIT=$(git rev-parse HEAD); echo "commit $BENCH_COMMIT"
+sudo apt-get update -qq > /dev/null 2>&1 || true
+sudo apt-get install -y -qq "linux-tools-$(uname -r)" linux-tools-common > /dev/null 2>&1 || sudo apt-get install -y -qq linux-tools-generic linux-tools-common > /dev/null 2>&1 || echo "perf tools install failed"
+sudo apt-get install -y -qq libc6-dbg > /dev/null 2>&1 || echo "libc6-dbg install failed"
+ls /usr/lib/linux-tools/*/perf || true
+PERF="sudo $(command -v perf || ls /usr/lib/linux-tools/*/perf | head -1)"; echo "perf $PERF"; $PERF --version
+sudo sysctl -q kernel.perf_event_paranoid=-1 kernel.kptr_restrict=0
+D=$PWD/../ycsbdata; mkdir -p out
+for eng in lsm rocksdb; do
+  if [[ $eng == lsm ]]; then args=(--engine lsm); else args=(--engine rocksdb --rocksdb-stats off); fi
+  rm -rf "$D"
+  $B "${args[@]}" --workload c --records 1000000 --ops 10000000 --threads 8 --seed 7 --dir "$D" \
+    --json out/prof-$eng.jsonl > out/$eng.stdout 2> out/$eng.stderr &
+  pid=$!
+  until grep -q '\] load:' out/$eng.stderr 2>/dev/null; do sleep 0.05; kill -0 $pid; done
+  echo "== $eng load done at $(date -u +%H:%M:%S.%N), attaching"
+  $PERF record -q -F 999 -g -e cpu-clock -e sched:sched_switch -p $pid -o out/$eng.data > out/$eng.perf.txt 2>&1 &
+  ppid=$!
+  wait $pid || { echo "$eng rc=$?"; cat out/$eng.stderr; }
+  sleep 1; kill -INT $ppid 2>/dev/null || true; wait $ppid || true
+  echo "== $eng stderr"; cat out/$eng.stderr
+  echo "== $eng row"; cat out/prof-$eng.jsonl
+  echo "== $eng samples by comm and event"
+  $PERF report -i out/$eng.data --stdio --sort comm --no-children 2>/dev/null | grep -E '^#.*Samples|^ +[0-9]' | head -20 || true
+  echo "== $eng cpu-clock, comm ycsb, self by symbol"
+  $PERF report -i out/$eng.data --stdio --event cpu-clock --comm ycsb --no-children --sort symbol --percent-limit 0.4 2>/dev/null | grep -E '^ +[0-9]' | head -60 || true
+  echo "== $eng cpu-clock, comm ycsb, children by symbol"
+  $PERF report -i out/$eng.data --stdio --event cpu-clock --comm ycsb --children --sort symbol --percent-limit 3 -g none 2>/dev/null | grep -E '^ +[0-9]' | head -70 || true
+  echo "== $eng sched_switch, comm ycsb, caller stacks"
+  $PERF report -i out/$eng.data --stdio --event sched:sched_switch --comm ycsb --no-children --sort symbol -g caller,0.5,callee,function,percent --percent-limit 1 2>/dev/null | grep -v '^$' | head -150 || true
+  echo "== $eng sched_switch count by comm"
+  $PERF script -i out/$eng.data -F comm,event 2>/dev/null | grep sched_switch | sort | uniq -c | sort -rn | head || true
+done
+rm -rf "$D"
+---
+== machine
+CPU(s):                                  4
+Model name:                              Intel(R) Xeon(R) 6975P-C
+Hypervisor vendor:                       KVM
+7.0.0-1018-aws
+4
+               total        used        free      shared  buff/cache   available
+Mem:              15           0          13           0           0          14
+    Finished `release` profile [optimized + debuginfo] target(s) in 6m 16s
+commit 2723d17ce7d5f6b77b4c4407544d1af599e80a12
+/usr/lib/linux-tools/7.0.0-1018-aws/perf
+perf sudo /usr/bin/perf
+perf version 7.0.14
+== lsm load done at 06:41:33.286294823, attaching
+== lsm stderr
+[lsm c] run 0 load 1000000 records x 1000 B on 8 threads
+[lsm c] load: 9.0s, 111202 ops/s, p99 134.8 us
+[lsm c] run: 10.0s, 998350 ops/s, p50 3.2 us, p99 146.9 us, p99.9 377.6 us, space amp 1.03, write amp 4.22
+== lsm row
+{"commit":"2723d17ce7d5f6b77b4c4407544d1af599e80a12","compaction_pick":"rr","compaction_threads":1,"engine":"lsm","engine_stats":{"bloom_rejects":4849123,"compaction_read_bytes":2217771875,"compaction_write_bytes":2217771417,"compactions":6,"flush_bytes":1046064202,"flushes":18,"group_commits":439310,"levels":[[0,0],[4,231552524],[12,814511220],[0,0],[0,0],[0,0],[0,0]],"stall_micros":3947802,"stalls":395,"table_reads":10041154,"trivial_moves":10,"user_bytes":1020000000,"wal_bytes":1045000000,"write_amplification":4.224348646078432},"key_size":20,"load":{"bytes_written":2745425184,"disk_bytes_after_settle":1046068225,"latency":{"count":1000000,"max_us":879755.263,"mean_us":68.04925165100016,"p50_us":31.839,"p90_us":60.383,"p999_us":2490.367,"p99_us":134.783},"ops_per_sec":111202.33071660493,"secs":8.992617273,"settle_secs":9.160391074,"space_amplification_after_settle":1.0255570833333334,"write_amplification":2.691593317647059},"machine":{"cpu":"Intel(R) Xeon(R) 6975P-C","loadavg":"{ 2.95 3.09 1.63 }","mem_bytes":"16464277504","ncpu":"4","os":"Linux 7.0.0-1018-aws","rustc":"rustc 1.100.1 (20ddd0171 2026-11-25)"},"ops":10000000,"records":1000000,"rocksdb_stats":null,"run":{"bytes_written_total":4308835619,"dir_files":{"":{"bytes":4481,"files":2},"log":{"bytes":0,"files":1},"sst":{"bytes":1046063744,"files":16}},"disk_bytes":1046068225,"inserted":0,"latency":{"count":10000000,"max_us":6987.775,"mean_us":7.806322270600007,"p50_us":3.203,"p90_us":6.739,"p999_us":377.599,"p99_us":146.943},"logical_bytes_written_total":1020000000,"logical_live_bytes":1020000000,"ops_per_sec":998349.9872417562,"per_op":{"read":{"count":10000000,"max_us":6987.775,"mean_us":7.806322270600007,"p50_us":3.203,"p90_us":6.739,"p999_us":377.599,"p99_us":146.943}},"process_bytes_written_total":4309204992,"process_write_amplification":4.224710776470588,"secs":10.016527398,"space_amplification":1.0255570833333334,"spec":"Spec { name: \"C\", read: 1.0, update: 0.0, insert: 0.0, scan: 0.0, rmw: 0.0, dist: Zipfian }","write_amplification":4.224348646078432},"run_index":0,"seed":7,"settled":true,"threads":8,"value_size":1000,"workload":"c"}
+== lsm samples by comm and event
+# Total Lost Samples: 0
+# Samples: 40K of event 'cpu-clock'
+    95.16%  ycsb         
+     4.66%  lsm-compact-0
+     0.16%  lsm-flush    
+     0.02%  rustc        
+# Samples: 60K of event 'sched:sched_switch'
+    98.55%  ycsb           
+                                                0x11
+                                                0x8948000000a0ec81
+     1.33%  lsm-compact-0  
+     0.12%  lsm-flush      
+     0.00%  tokio-rt-worker
+     0.00%  rustc          
+== lsm cpu-clock, comm ycsb, self by symbol
+== lsm cpu-clock, comm ycsb, children by symbol
+== lsm sched_switch, comm ycsb, caller stacks
+== lsm sched_switch count by comm
+  60066             ycsb sched:sched_switch: 
+    389    lsm-compact-0 sched:sched_switch: 
+     89        lsm-flush sched:sched_switch: 
+      4  tokio-rt-worker sched:sched_switch: 
+      1            rustc sched:sched_switch: 
+== rocksdb load done at 06:42:04.885386746, attaching
+== rocksdb stderr
+[rocksdb c] run 0 load 1000000 records x 1000 B on 8 threads
+[rocksdb c] load: 6.7s, 148542 ops/s, p99 157.1 us
+[rocksdb c] run: 8.9s, 1124151 ops/s, p50 2.8 us, p99 15.2 us, p99.9 1331.2 us, space amp 1.02, write amp n/a
+== rocksdb row
+{"commit":"2723d17ce7d5f6b77b4c4407544d1af599e80a12","compaction_pick":null,"compaction_threads":null,"engine":"rocksdb","engine_stats":{"levelstats":"Level Files Size(MB)\n--------------------\n  0        1      106\n  1        4      193\n  2        8      688\n  3        0        0\n  4        0        0\n  5        0        0\n  6        0        0\n"},"key_size":20,"load":{"bytes_written":null,"disk_bytes_after_settle":1035880328,"latency":{"count":1000000,"max_us":938999.807,"mean_us":52.88020109300008,"p50_us":36.799,"p90_us":68.159,"p999_us":1275.903,"p99_us":157.055},"ops_per_sec":148542.02177697993,"secs":6.732101718,"settle_secs":3.840147159,"space_amplification_after_settle":1.0155689490196078,"write_amplification":null},"machine":{"cpu":"Intel(R) Xeon(R) 6975P-C","loadavg":"{ 3.72 3.27 1.73 }","mem_bytes":"16464277504","ncpu":"4","os":"Linux 7.0.0-1018-aws","rustc":"rustc 1.100.1 (20ddd0171 2026-11-25)"},"ops":10000000,"records":1000000,"rocksdb_stats":"off","run":{"bytes_written_total":null,"dir_files":{"":{"bytes":143797,"files":6},"log":{"bytes":0,"files":1},"sst":{"bytes":1035736531,"files":13}},"disk_bytes":1035880328,"inserted":0,"latency":{"count":10000000,"max_us":9527.295,"mean_us":6.869750641900003,"p50_us":2.791,"p90_us":6.043,"p999_us":1331.199,"p99_us":15.199},"logical_bytes_written_total":1020000000,"logical_live_bytes":1020000000,"ops_per_sec":1124150.7994832895,"per_op":{"read":{"count":10000000,"max_us":9527.295,"mean_us":6.869750641900003,"p50_us":2.791,"p90_us":6.043,"p999_us":1331.199,"p99_us":15.199}},"process_bytes_written_total":3512803328,"process_write_amplification":3.443924831372549,"secs":8.89560369,"space_amplification":1.0155689490196078,"spec":"Spec { name: \"C\", read: 1.0, update: 0.0, insert: 0.0, scan: 0.0, rmw: 0.0, dist: Zipfian }","write_amplification":null},"run_index":0,"seed":7,"settled":true,"threads":8,"value_size":1000,"workload":"c"}
+== rocksdb samples by comm and event
+# Total Lost Samples: 0
+# Samples: 36K of event 'cpu-clock'
+    97.30%  ycsb        
+     2.50%  rocksdb:low 
+     0.17%  rocksdb:high
+     0.02%  rustc       
+# Samples: 27K of event 'sched:sched_switch'
+    97.44%  ycsb           
+     2.07%  rocksdb:low    
+                                                0x7fa9b54ecdb4
+     0.48%  rocksdb:high   
+     0.01%  tokio-rt-worker
+     0.00%  rustc          
+== rocksdb cpu-clock, comm ycsb, self by symbol
+== rocksdb cpu-clock, comm ycsb, children by symbol
+== rocksdb sched_switch, comm ycsb, caller stacks
+== rocksdb sched_switch count by comm
+  27293             ycsb sched:sched_switch: 
+    209      rocksdb:low sched:sched_switch: 
+    143     rocksdb:high sched:sched_switch: 
+      5  tokio-rt-worker sched:sched_switch: 
+      1            rustc sched:sched_switch: 
+--- rc=0 seconds=492
