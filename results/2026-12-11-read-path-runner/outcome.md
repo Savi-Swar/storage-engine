@@ -20,7 +20,7 @@ Ratios are this engine's median over RocksDB's, over 6 runs, given as all
 
 | measure                                                                                                   | predicted      | measured                                                              | verdict                                                        |
 | --------------------------------------------------------------------------------------------------------- | -------------- | --------------------------------------------------------------------- | -------------------------------------------------------------- |
-| throughput, C                                                                                             | 0.55x to 0.90x | 0.91 (0.87 / 0.77)                                                    | both orders inside the range; the 6-round median just above it |
+| throughput, C | 0.55x to 0.90x | 0.91 (0.87 / 0.77) | missed, just above (both order halves inside: 0.87 / 0.77) |
 | throughput, B                                                                                             | 0.60x to 1.00x | 1.22 (1.18 / 1.24)                                                    | missed: this engine faster                                     |
 | throughput, D                                                                                             | 0.65x to 1.05x | 1.19 (1.18 / 1.20)                                                    | missed: this engine faster                                     |
 | read p99, B, C, D                                                                                         | 0.9x to 2.0x   | B 4.78, C 11.98, D 6.85, above 1.0 in both orders                     | missed: a far longer tail                                      |
@@ -37,10 +37,16 @@ as measured. The profile picks the next change.
 This engine ran B at 946,107 operations a second against RocksDB's 776,519,
 C at 1,029,861 against 1,128,574, and D at 1,014,534 against 851,656
 (medians). The fastest run in a cell was at most 1.33x the slowest (this
-engine on C); every other cell was within 1.10x.
+engine on C); every other cell was within 1.10x. C's 6-round ratio (0.91)
+is above both of its order halves (0.87 and 0.77) because this engine's
+two slow C runs (rounds 2 and 4, 867,279 and 804,319 operations a second,
+both with this engine second) pull each half's median down but not the
+6-run median; the median of the per-round ratios is 0.87.
 
-The medians of single reads are the same (B and D 1.4 to 1.8 us for both
-engines, C 2.9 to 4.3 us against 2.5 to 2.8 us). The tails are not. This
+The medians of single reads are close on B and D (this engine 1.10x and
+1.08x RocksDB's, about the noise line) and higher on C: 2.9 to 4.3 us
+against 2.5 to 2.8 us, with no overlap (1.10x over 6 runs; 1.16x and 1.37x
+by order). The tails are much further apart. This
 engine's read p99 was 40 to 105 us on B, 101 to 138 us on C and 31 to 84 us
 on D; RocksDB's was 9 to 12 us on all three. That is still under the
 roadmap's 1 ms point-read target, by a wide margin.
@@ -55,16 +61,24 @@ with a read p99 of 116.8 us; RocksDB at 1,169,876 and 14.5 us.
   times, RocksDB's 24,496 (2.82x). In the earlier profile run the counts
   were 60,066 and 27,293 (2.20x).
 - **They are yields, not sleeps.** 98.6% of this engine's switch-outs are
-  in `sched_yield`. Its read path has no `yield_now` of its own. The only
-  caller on that path is `parking_lot`'s spin-wait, which yields before it
-  parks a thread on a contended mutex. With 8 client threads on 4 vCPUs, a
+  in `sched_yield`. The profile does not show who yields; the code does,
+  by inference: the read path has no `yield_now` of its own (the only one
+  in `src/` is in `sql/online.rs`), and the one caller of `sched_yield` it
+  reaches is `parking_lot`'s spin-wait, which yields before it parks a
+  thread on a contended mutex. With 8 client threads on 4 vCPUs, a
   yielding reader can wait a whole time slice before it runs again. The
   stacks above the yield were not usable: the release binary keeps no
   frame pointers, and they show frames that take no lock. So which mutex
   it is cannot be read from the stacks.
-- **RocksDB's are mostly block reads.** 75% of RocksDB's switch-outs are
-  under `TableCache::Get`, mostly reading data blocks
-  (`NewDataBlockIterator`).
+- **RocksDB's are mostly sleeps on a mutex.** 60.7% of RocksDB's
+  switch-outs are futex waits, 49.3% of them under `port::Mutex::Lock`
+  (`__lll_lock_wait`), and 29.0% are under `LRUCacheShard::Lookup`, the
+  block cache's shard. About a quarter (24.4%) are block reads
+  (`BlockFetcher::ReadBlockContents`). So both engines' readers wait on
+  cache-shard locks; RocksDB's sleep in a futex, this engine's (by the
+  inference above) yield and spin. This attribution comes from RocksDB's
+  stacks, which look whole here (an unbroken chain from `DBImpl::Get` to
+  `Mutex::Lock`).
 - **This engine's CPU.** The largest item is the table lookup on every
   read: `TableOpener::open_table` is 16.9% of the client threads' CPU
   samples (self). Under it are the table cache's shard mutex (`lock` on
@@ -92,5 +106,7 @@ order-split A/B of read p99 and throughput on B, C and D.
 One runner model, 6 rounds, 1,000,000 records and operations (10,000,000
 for the profile), 8 client threads on 4 vCPUs. The profile is one run per
 engine and is not timed for the comparison. Its stacks above the kernel
-are unreliable without frame pointers; the symbol shares (self) are not
-affected.
+are unreliable without frame pointers. The symbol shares (self) and the
+frames inlined into a sample's own function (those under `open_table`)
+come from each sample's own address and are not affected. RocksDB's
+attribution above relies on its stacks.
