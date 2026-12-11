@@ -37,3 +37,27 @@ after the largest item in the profile, measured the same way against this
 commit. If C is at or above 0.67x in both orders, the README's YCSB row says
 that on this runner C is inside 1.5x, the laptop figure stays as measured,
 and the profile still picks the next change.
+
+## Addendum before the second run (Dec 11, after the first)
+
+The first run's profile covered the load and the settle as well as the run
+phase (a C run lasts about 1 second after 7 seconds of load and 4 to 6 of
+settle), so it says nothing about C's reads; it is not used. The timed
+rows showed this engine's read p99 at 40 to 138 us on B, C and D against
+RocksDB's 9 to 12 us, with equal medians.
+
+Second run, same runner type, this commit's binary: one C run of each
+engine with 10,000,000 operations, `perf` attached only after the harness
+prints the end of the load, recording CPU samples and `sched_switch`
+events with call stacks; reports are read for the client threads (comm
+`ycsb`; this engine's background threads have their own names) and, for
+RocksDB, the same comm. Not timed for the comparison.
+
+Hypothesis, stated before the run: this engine's client threads block on
+the block cache's or table cache's shard mutexes (`lsm::cache`), whose
+holder can be descheduled with 8 client threads on 4 vCPUs. Predicted: at
+least half of this engine's client-thread `sched_switch` stacks in the run
+phase go through a futex wait reached from `lsm::cache` or `lsm::db`, and
+RocksDB's client threads switch out at most a third as often per
+operation. If neither holds, the change is picked from the CPU profile
+instead.
