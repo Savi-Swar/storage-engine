@@ -1,6 +1,8 @@
 """Order-split analysis of the pin-tables A/B (head, base, RocksDB).
 
-Usage, from this directory: python3 -I analyse.py .  (writes summary.json)
+Usage: python3 -I analyse.py <dir> [head sha]  (writes <dir>/summary.json)
+  runner/:  python3 -I runner/analyse.py runner
+  runner2/: python3 -I runner/analyse.py runner2 ba657781755991d73a4371752eb636223225a703
 """
 
 import json
@@ -9,7 +11,9 @@ from pathlib import Path
 from statistics import median
 
 BASE = "aadf45ab956837f4efb3a4ce8f0ce0d3f91c8cd8"
-HEAD = "644ddcd34bba2febcda27ac33809e95b3a4643ea"
+# The head commit: 644ddcd for runner/ (first run), ba65778 for runner2/
+# (second run; same engine code, only results files differ).
+HEAD = sys.argv[2] if len(sys.argv) > 2 else "644ddcd34bba2febcda27ac33809e95b3a4643ea"
 # Round r ran the three arms of every workload in this order (pinab.sh).
 ORDERS = {
     1: ("head", "base", "rocks"),
