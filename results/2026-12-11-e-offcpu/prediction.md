@@ -111,3 +111,11 @@ dispatch: the window now starts 2 seconds after the run phase is seen to
 begin (the harness spawns its 8 client threads then; the script waits for
 the process's thread count to rise by 8), and E runs are 6,000,000
 operations. Measures, buckets and decision are unchanged.
+
+Before the next smoke run: the smoke run is now the measured script
+(`runner/eoff.sh`) with `SMOKE=1`, which changes only the record count
+(100,000 instead of 1,000,000); the operation counts and the 15-second
+window are the same, and the same check that the window lies inside the
+run phase applies. A smoke run started at eb1ef8c with a 5-second window
+(offload 48847075227) was cancelled before it finished; it is neither a
+measurement nor one of the 4 dispatches.

@@ -23,7 +23,9 @@ cargo install -q rustfilt --locked 2>&1 | tail -n 2 || true
 command -v rustfilt > /dev/null || export PATH=$HOME/.cargo/bin:$PATH
 command -v rustfilt > /dev/null || { echo "PIPELINE FAILED: no rustfilt"; exit 1; }
 D=$PWD/../ycsbdata; O=$PWD/../out; mkdir -p $O
-RECORDS=${RECORDS:-1000000}; COPS=${COPS:-3000000}; EOPS=${EOPS:-6000000}; WIN=${WIN:-15}
+# The smoke run is this script with SMOKE=1, which changes the record count only.
+RECORDS=1000000; COPS=3000000; EOPS=6000000; WIN=15
+if [[ -n ${SMOKE:-} ]]; then RECORDS=100000; echo "SMOKE run: 100,000 records, otherwise the measured script; not a measurement"; fi
 # One sample: unix time, steal jiffies, total jiffies, procs_running.
 sample() { awk -v t="$(date +%s.%N)" '/^cpu /{s=$9; tot=0; for(i=2;i<=NF;i++) tot+=$i} /^procs_running/{r=$2} END{print t, s, tot, r}' /proc/stat; }
 run() {  # $1 arm, $2 workload, $3 ops, $4 profile(0/1)
