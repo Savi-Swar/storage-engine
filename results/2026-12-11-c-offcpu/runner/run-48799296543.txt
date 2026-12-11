@@ -1,0 +1,53 @@
+repo Savi-Swar/storage-engine commit 7d39a1ca2499e807f4e8537625cfc0807741d125
+runner x86_64 nproc 4 mem 15G
+cmd: set -euo pipefail
+echo "== machine"; lscpu | grep -E 'Model name|^CPU\(s\)|Hypervisor'; uname -r; nproc; free -g | head -2
+if ! lscpu | grep -q "Intel(R) Xeon(R) 6975P-C"; then echo "WRONG-RUNNER: not a Xeon 6975P-C, exiting before the build"; exit 0; fi
+R=$PWD/results/2026-12-11-c-offcpu/runner
+export CARGO_TARGET_DIR=$PWD/../tgt
+cargo build --release --bin ycsb 2>&1 | tail -n 1
+mkdir -p ../bin; cp ../tgt/release/ycsb ../bin/ycsb-main
+MAIN=$(git rev-parse HEAD); echo "commit main $MAIN"
+git fetch -q --depth 1 origin 20d8a1e8b41644bcd411abc4deb4082fecc86467
+git worktree add -q ../pin FETCH_HEAD
+(cd ../pin && git log --oneline -1 && git diff --stat 55d7c5f1a2586c826e83f7f5fa3aaac3658700d5 HEAD -- src | tail -n 1; cargo build --release --bin ycsb 2>&1 | tail -n 1)
+cp ../tgt/release/ycsb ../bin/ycsb-pin
+sha256sum ../bin/ycsb-main ../bin/ycsb-pin
+sudo apt-get update -qq > /dev/null 2>&1 || true
+sudo apt-get install -y -qq "linux-tools-$(uname -r)" linux-tools-common > /dev/null 2>&1 || sudo apt-get install -y -qq linux-tools-generic linux-tools-common > /dev/null 2>&1 || echo "perf tools install failed"
+PERF="sudo $(command -v perf || ls /usr/lib/linux-tools/*/perf | head -1)"; echo "perf $PERF"; $PERF --version
+sudo sysctl -q kernel.perf_event_paranoid=-1 kernel.kptr_restrict=0
+D=$PWD/../ycsbdata; O=$PWD/../out; mkdir -p $O
+for arm in main pin; do
+  rm -rf "$D"
+  c=$MAIN; [[ $arm == pin ]] && c=20d8a1e8b41644bcd411abc4deb4082fecc86467
+  BENCH_COMMIT=$c ../bin/ycsb-$arm --engine lsm --workload c --records 1000000 --ops 3000000 --threads 8 --seed 7 \
+    --dir "$D" --json $O/$arm.jsonl > $O/$arm.stdout 2> $O/$arm.stderr &
+  pid=$!
+  until grep -q '\] load:' $O/$arm.stderr 2>/dev/null; do sleep 0.05; kill -0 $pid; done
+  echo "== $arm load done at $(date -u +%H:%M:%S.%N), attaching"
+  $PERF record -q -e sched:sched_switch --call-graph dwarf,16384 -p $pid -o $O/$arm.data > $O/$arm.perf.txt 2>&1 &
+  ppid=$!
+  wait $pid || { echo "$arm rc=$?"; cat $O/$arm.stderr; exit 1; }
+  sleep 1; kill -INT $ppid 2>/dev/null || true; wait $ppid || true
+  echo "== $arm perf record"; cat $O/$arm.perf.txt
+  echo "== $arm stderr"; cat $O/$arm.stderr
+  echo "== $arm row"; cat $O/$arm.jsonl
+  echo "== $arm switch-outs by comm"
+  $PERF script -i $O/$arm.data -F comm 2>/dev/null | sort | uniq -c | sort -rn | head || true
+  echo "== $arm buckets"
+  $PERF script -i $O/$arm.data --no-inline -F comm,tid,event,ip,sym 2>$O/$arm.script.err | python3 -I $R/buckets.py $arm
+  echo "== $arm script stderr (head)"; head -5 $O/$arm.script.err || true
+done
+rm -rf "$D"
+---
+== machine
+CPU(s):                                  4
+Model name:                              AMD EPYC 7763 64-Core Processor
+Hypervisor vendor:                       Microsoft
+7.0.0-1020-azure
+4
+               total        used        free      shared  buff/cache   available
+Mem:              15           0          13           0           1          14
+WRONG-RUNNER: not a Xeon 6975P-C, exiting before the build
+--- rc=0 seconds=0

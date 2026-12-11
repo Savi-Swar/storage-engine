@@ -1,0 +1,116 @@
+repo Savi-Swar/storage-engine commit 7d44f51980eca849d9ce142a40465f1c11b3e33b
+runner x86_64 nproc 4 mem 15G
+cmd: set -euo pipefail
+echo "== machine"; lscpu | grep -E 'Model name|^CPU\(s\)|Hypervisor'; uname -r; nproc; free -g | head -2
+R=$PWD/results/2026-12-11-c-offcpu/runner
+export CARGO_TARGET_DIR=$PWD/../tgt
+cargo build --release --bin ycsb 2>&1 | tail -n 1
+mkdir -p ../bin; cp ../tgt/release/ycsb ../bin/ycsb-main
+MAIN=$(git rev-parse HEAD); echo "commit main $MAIN"
+for t in 1 2 3; do git fetch -q --depth 1 origin refs/heads/claude/pin-tables && break; echo "fetch try $t failed"; sleep 20; done
+[ "$(git rev-parse FETCH_HEAD)" = 20d8a1e8b41644bcd411abc4deb4082fecc86467 ] || { echo "claude/pin-tables is not 20d8a1e: $(git rev-parse FETCH_HEAD)"; exit 1; }
+git worktree add -q ../pin FETCH_HEAD
+(cd ../pin && git log --oneline -1 && git diff --stat 55d7c5f1a2586c826e83f7f5fa3aaac3658700d5 HEAD -- src | tail -n 1; cargo build --release --bin ycsb 2>&1 | tail -n 1)
+cp ../tgt/release/ycsb ../bin/ycsb-pin
+sha256sum ../bin/ycsb-main ../bin/ycsb-pin
+sudo apt-get update -qq > /dev/null 2>&1 || true
+sudo apt-get install -y -qq "linux-tools-$(uname -r)" linux-tools-common > /dev/null 2>&1 || sudo apt-get install -y -qq linux-tools-generic linux-tools-common > /dev/null 2>&1 || echo "perf tools install failed"
+PERF="sudo $(command -v perf || ls /usr/lib/linux-tools/*/perf | head -1)"; echo "perf $PERF"; $PERF --version
+sudo sysctl -q kernel.perf_event_paranoid=-1 kernel.kptr_restrict=0
+D=$PWD/../ycsbdata; O=$PWD/../out; mkdir -p $O
+for arm in main pin; do
+  rm -rf "$D"
+  c=$MAIN; [[ $arm == pin ]] && c=20d8a1e8b41644bcd411abc4deb4082fecc86467
+  BENCH_COMMIT=$c ../bin/ycsb-$arm --engine lsm --workload c --records 1000000 --ops 3000000 --threads 8 --seed 7 \
+    --dir "$D" --json $O/$arm.jsonl > $O/$arm.stdout 2> $O/$arm.stderr &
+  pid=$!
+  until grep -q '\] load:' $O/$arm.stderr 2>/dev/null; do sleep 0.05; kill -0 $pid; done
+  echo "== $arm load done at $(date -u +%H:%M:%S.%N), attaching"
+  $PERF record -q -e sched:sched_switch --call-graph dwarf,16384 -p $pid -o $O/$arm.data > $O/$arm.perf.txt 2>&1 &
+  ppid=$!
+  wait $pid || { echo "$arm rc=$?"; cat $O/$arm.stderr; exit 1; }
+  sleep 1; kill -INT $ppid 2>/dev/null || true; wait $ppid || true
+  echo "== $arm perf record"; cat $O/$arm.perf.txt
+  echo "== $arm stderr"; cat $O/$arm.stderr
+  echo "== $arm row"; cat $O/$arm.jsonl
+  echo "== $arm switch-outs by comm"
+  $PERF script -i $O/$arm.data -F comm 2>/dev/null | sort | uniq -c | sort -rn | head || true
+  echo "== $arm buckets"
+  $PERF script -i $O/$arm.data --no-inline -F comm,tid,event,ip,sym 2>$O/$arm.script.err | python3 -I $R/buckets.py $arm
+  echo "== $arm script stderr (head)"; head -5 $O/$arm.script.err || true
+  if [[ $arm == main ]]; then
+    p99=$(python3 -I -c "import json,sys; r=json.loads(open(sys.argv[1]).readline()); print(r['run']['per_op']['read']['p99_us'])" $O/main.jsonl)
+    model=$(lscpu | grep -m1 'Model name' | sed 's/.*: *//')
+    if python3 -I -c "import sys; sys.exit(0 if float(sys.argv[1]) >= 80 else 1)" "$p99"; then
+      echo "GATE pass: main C read p99 $p99 us on $model"
+    else
+      echo "GATE fail: main C read p99 $p99 us on $model (below 80 us); pin not run"; break
+    fi
+  fi
+done
+rm -rf "$D"
+---
+== machine
+CPU(s):                                  4
+Model name:                              Intel(R) Xeon(R) 6975P-C
+Hypervisor vendor:                       KVM
+7.0.0-1018-aws
+4
+               total        used        free      shared  buff/cache   available
+Mem:              15           0          13           0           0          14
+    Finished `release` profile [optimized + debuginfo] target(s) in 30.15s
+commit main 7d44f51980eca849d9ce142a40465f1c11b3e33b
+20d8a1e pin tables: second A/B on the Xeon 6975P-C and outcome: C's read p99 unchanged (0.98x), does not merge by the rule
+    Finished `release` profile [optimized + debuginfo] target(s) in 13.20s
+43bd488a96d710ae762993b32df0b27f0f6eefb89af01a593b040e5201546de7  ../bin/ycsb-main
+67869bf7ae74d1d56f74d39129bc08afc24977f381560ab806589d57c0c024d8  ../bin/ycsb-pin
+perf sudo /usr/bin/perf
+perf version 7.0.14
+== main load done at 14:26:14.882582132, attaching
+== main perf record
+== main stderr
+[lsm c] run 0 load 1000000 records x 1000 B on 8 threads
+[lsm c] load: 7.6s, 130911 ops/s, p99 105.7 us
+[lsm c] run: 3.2s, 946286 ops/s, p50 3.0 us, p99 160.9 us, p99.9 478.5 us, space amp 1.03, write amp 4.22
+== main row
+{"commit":"7d44f51980eca849d9ce142a40465f1c11b3e33b","compaction_pick":"rr","compaction_threads":1,"engine":"lsm","engine_stats":{"bloom_rejects":1453269,"compaction_read_bytes":2217764539,"compaction_write_bytes":2217764081,"compactions":6,"flush_bytes":1046064202,"flushes":18,"group_commits":391053,"levels":[[0,0],[4,231552524],[12,814511220],[0,0],[0,0],[0,0],[0,0]],"stall_micros":2615287,"stalls":260,"table_reads":3012897,"trivial_moves":10,"user_bytes":1020000000,"wal_bytes":1045000000,"write_amplification":4.224341453921569},"key_size":20,"load":{"bytes_written":2745414752,"disk_bytes_after_settle":1046068220,"latency":{"count":1000000,"max_us":374603.775,"mean_us":59.03984747599991,"p50_us":33.023,"p90_us":61.151,"p999_us":1956.863,"p99_us":105.727},"ops_per_sec":130910.69748706189,"secs":7.638795142,"settle_secs":6.92419145,"space_amplification_after_settle":1.0255570784313726,"write_amplification":2.691583090196078},"machine":{"cpu":"Intel(R) Xeon(R) 6975P-C","loadavg":"{ 2.23 0.87 0.32 }","mem_bytes":"16464269312","ncpu":"4","os":"Linux 7.0.0-1018-aws","rustc":"rustc 1.100.1 (20ddd0171 2026-11-25)"},"ops":3000000,"records":1000000,"rocksdb_stats":null,"run":{"bytes_written_total":4308828283,"dir_files":{"":{"bytes":4476,"files":2},"log":{"bytes":0,"files":1},"sst":{"bytes":1046063744,"files":16}},"disk_bytes":1046068220,"inserted":0,"latency":{"count":3000000,"max_us":7872.511,"mean_us":7.937505703666679,"p50_us":3.033,"p90_us":6.439,"p999_us":478.463,"p99_us":160.895},"logical_bytes_written_total":1020000000,"logical_live_bytes":1020000000,"ops_per_sec":946285.5817797777,"per_op":{"read":{"count":3000000,"max_us":7872.511,"mean_us":7.937505703666679,"p50_us":3.033,"p90_us":6.439,"p999_us":478.463,"p99_us":160.895}},"process_bytes_written_total":4309209088,"process_write_amplification":4.224714792156862,"secs":3.170290299,"space_amplification":1.0255570784313726,"spec":"Spec { name: \"C\", read: 1.0, update: 0.0, insert: 0.0, scan: 0.0, rmw: 0.0, dist: Zipfian }","write_amplification":4.224341453921569},"run_index":0,"seed":7,"settled":true,"threads":8,"value_size":1000,"workload":"c"}
+== main switch-outs by comm
+ 106488        ycsb-main 
+   2543    lsm-compact-0 
+     22        lsm-flush 
+      5  tokio-rt-worker 
+      1           ctrl-c 
+      1            rustc 
+== main buckets
+{"arm": "main", "switch_outs": 0, "sched_yield": 0, "buckets": {}, "shares": {}, "top_stacks": []}
+== main script stderr (head)
+Warning:
+Processed 173852 events and lost 3 chunks!
+
+Check IO/CPU overload!
+
+GATE pass: main C read p99 160.895 us on Intel(R) Xeon(R) 6975P-C
+== pin load done at 14:26:49.016370837, attaching
+== pin perf record
+== pin stderr
+[lsm c] run 0 load 1000000 records x 1000 B on 8 threads
+[lsm c] load: 7.5s, 133178 ops/s, p99 103.7 us
+[lsm c] run: 2.8s, 1062501 ops/s, p50 2.7 us, p99 148.0 us, p99.9 491.0 us, space amp 1.03, write amp 4.22
+== pin row
+{"commit":"20d8a1e8b41644bcd411abc4deb4082fecc86467","compaction_pick":"rr","compaction_threads":1,"engine":"lsm","engine_stats":{"bloom_rejects":1457804,"compaction_read_bytes":2217773827,"compaction_write_bytes":2217773481,"compactions":6,"flush_bytes":1046064090,"flushes":18,"group_commits":372864,"levels":[[0,0],[4,231552524],[12,814511220],[0,0],[0,0],[0,0],[0,0]],"stall_micros":2424059,"stalls":241,"table_reads":3009676,"trivial_moves":10,"user_bytes":1020000000,"wal_bytes":1045000000,"write_amplification":4.224350559803922},"key_size":20,"load":{"bytes_written":2745423008,"disk_bytes_after_settle":1046068215,"latency":{"count":1000000,"max_us":363069.439,"mean_us":58.644749871000094,"p50_us":34.719,"p90_us":63.071,"p999_us":1794.047,"p99_us":103.743},"ops_per_sec":133178.24777875087,"secs":7.5087337210000005,"settle_secs":6.308037925,"space_amplification_after_settle":1.0255570735294117,"write_amplification":2.6915911843137255},"machine":{"cpu":"Intel(R) Xeon(R) 6975P-C","loadavg":"{ 2.36 1.03 0.39 }","mem_bytes":"16464269312","ncpu":"4","os":"Linux 7.0.0-1018-aws","rustc":"rustc 1.100.1 (20ddd0171 2026-11-25)"},"ops":3000000,"records":1000000,"rocksdb_stats":null,"run":{"bytes_written_total":4308837571,"dir_files":{"":{"bytes":4471,"files":2},"log":{"bytes":0,"files":1},"sst":{"bytes":1046063744,"files":16}},"disk_bytes":1046068215,"inserted":0,"latency":{"count":3000000,"max_us":5705.727,"mean_us":7.161353411666694,"p50_us":2.731,"p90_us":6.071,"p999_us":491.007,"p99_us":147.967},"logical_bytes_written_total":1020000000,"logical_live_bytes":1020000000,"ops_per_sec":1062501.2770822642,"per_op":{"read":{"count":3000000,"max_us":5705.727,"mean_us":7.161353411666694,"p50_us":2.731,"p90_us":6.071,"p999_us":491.007,"p99_us":147.967}},"process_bytes_written_total":4309209088,"process_write_amplification":4.224714792156862,"secs":2.823526018,"space_amplification":1.0255570735294117,"spec":"Spec { name: \"C\", read: 1.0, update: 0.0, insert: 0.0, scan: 0.0, rmw: 0.0, dist: Zipfian }","write_amplification":4.224350559803922},"run_index":0,"seed":7,"settled":true,"threads":8,"value_size":1000,"workload":"c"}
+== pin switch-outs by comm
+  87273         ycsb-pin 
+   1539    lsm-compact-0 
+    141        lsm-flush 
+      6  tokio-rt-worker 
+      1           ctrl-c 
+      1            rustc 
+== pin buckets
+{"arm": "pin", "switch_outs": 0, "sched_yield": 0, "buckets": {}, "shares": {}, "top_stacks": []}
+== pin script stderr (head)
+Warning:
+Processed 143120 events and lost 2 chunks!
+
+Check IO/CPU overload!
+
+--- rc=0 seconds=132
