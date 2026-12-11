@@ -75,3 +75,29 @@ the next step is the CLOCK cache (hits with no lock, an atomic reference
 bit), with its own prediction. If the model fails (an arm under 0.01 yields
 per operation with no p99 change, or the reverse), that is reported as the
 main result and the next step is named from it.
+
+## Addendum before any gated run (Dec 11): a contention count that m cannot remove
+
+Arm m removes `sched_yield` by construction, so its yields per operation
+will be near zero whether or not contention fell, and the model's test is
+trivially met for m. So every run also counts `futex` system calls
+(`syscalls:sys_enter_futex`, waits and wakes together) next to
+`sched_yield` and `sched_switch`, all per operation over the run phase.
+For m, the real test is: contention stays (its `sched_switch` per
+operation is at least 0.01, and its `futex` calls per operation are at
+least 0.01), while its read p99 falls. That would show the same contention
+with a cheaper wait, so the yield itself is the cost.
+
+| measure (added) | predicted |
+| --- | --- |
+| m: `futex` calls per operation | 0.01 or more |
+| m: `sched_switch` per operation over base's | 0.3x to 1.5x |
+| base: `futex` calls per operation | under 0.01 (`parking_lot` rarely parks after its yields) |
+
+If m's p99 falls with its `sched_switch` and `futex` counts at or above
+0.01 per operation, the model holds for m in the strong sense. If m's p99
+does not fall, the model fails for m. The smoke run before the gated
+runs now also requires a non-zero `futex` count for m. Smoke run
+48807524367, dispatched at 0adbd84 before this addendum, counts only
+`sched_yield` and `sched_switch`; it checks the build and row pipeline and
+is not a measurement.
