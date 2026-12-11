@@ -253,11 +253,29 @@ impl DbInner {
 
     /// Run one compaction if one is due. Returns whether work was done.
     pub(crate) fn compact_once(&self) -> Result<bool> {
+        self.compact_picked(|running| self.pick_with(running))
+    }
+
+    /// Compact every L0 file into L1 now, due or not, unless L0 is empty or
+    /// a compaction in flight overlaps it. Returns whether it ran.
+    pub(crate) fn compact_l0_now(&self) -> Result<bool> {
+        self.compact_picked(|running| {
+            let v = self.versions.current();
+            if v.levels[0].is_empty() {
+                return None;
+            }
+            let c = self.compaction_for(&v, 0, v.levels[0].clone());
+            c.disjoint_from(running).then_some(c)
+        })
+    }
+
+    /// Run the compaction `pick` chooses, given the ones in flight.
+    fn compact_picked(&self, pick: impl FnOnce(&[Running]) -> Option<Compaction>) -> Result<bool> {
         // Pick and register under one lock so concurrent threads never
         // choose overlapping work.
         let (c, _guard) = {
             let mut running = self.compacting.lock();
-            let Some(c) = self.pick_with(&running) else {
+            let Some(c) = pick(&running) else {
                 return Ok(false);
             };
             let (lo, hi) = c.range();
