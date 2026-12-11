@@ -1,10 +1,13 @@
 //! A sharded LRU cache. Used for data blocks (keyed by file number and block
 //! offset) and for open table handles (keyed by file number).
 
-use parking_lot::Mutex;
+// std's Mutex, not parking_lot's: on Linux it spins briefly and then sleeps
+// on a futex, where parking_lot's spin-wait calls sched_yield up to seven
+// times first (results/2026-12-11-c-offcpu).
 use std::collections::HashMap;
 use std::hash::{BuildHasher, Hash, RandomState};
 use std::sync::Arc;
+use std::sync::{Mutex, MutexGuard};
 
 const NIL: usize = usize::MAX;
 
@@ -140,20 +143,27 @@ impl<K: Hash + Eq + Clone, V> ShardedLru<K, V> {
         &self.shards[(self.hasher.hash_one(key) as usize) % self.shards.len()]
     }
 
+    /// A panic inside a shard leaves it consistent (every method finishes its
+    /// list and map updates before anything can panic), so a poisoned lock is
+    /// used as is.
+    fn lock(m: &Mutex<LruShard<K, V>>) -> MutexGuard<'_, LruShard<K, V>> {
+        m.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
     pub fn get(&self, key: &K) -> Option<Arc<V>> {
-        self.shard(key).lock().get(key)
+        Self::lock(self.shard(key)).get(key)
     }
 
     pub fn insert(&self, key: K, value: Arc<V>, charge: usize) {
-        self.shard(&key).lock().insert(key, value, charge)
+        Self::lock(self.shard(&key)).insert(key, value, charge)
     }
 
     pub fn remove(&self, key: &K) {
-        self.shard(key).lock().remove(key)
+        Self::lock(self.shard(key)).remove(key)
     }
 
     pub fn usage(&self) -> usize {
-        self.shards.iter().map(|s| s.lock().usage).sum()
+        self.shards.iter().map(|s| Self::lock(s).usage).sum()
     }
 }
 
