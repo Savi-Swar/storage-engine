@@ -1,0 +1,112 @@
+{
+ "decision_run": "48804874817",
+ "tries": [
+  {
+   "run": "48799296543",
+   "cpu": "AMD EPYC 7763 64-Core Processor",
+   "smoke": false,
+   "gate": null,
+   "main_read_p99_us": null,
+   "main_ops": null
+  },
+  {
+   "run": "48799683540",
+   "cpu": "AMD EPYC 9V45 96-Core Processor",
+   "smoke": false,
+   "gate": null,
+   "main_read_p99_us": null,
+   "main_ops": null
+  },
+  {
+   "run": "48800065130",
+   "cpu": "Intel(R) Xeon(R) 6975P-C",
+   "smoke": false,
+   "gate": null,
+   "main_read_p99_us": null,
+   "main_ops": null
+  },
+  {
+   "run": "48800523378",
+   "cpu": "AMD EPYC 9V74 80-Core Processor",
+   "smoke": false,
+   "gate": null,
+   "main_read_p99_us": null,
+   "main_ops": null
+  },
+  {
+   "run": "48800909610",
+   "cpu": "AMD EPYC 7763 64-Core Processor",
+   "smoke": false,
+   "gate": null,
+   "main_read_p99_us": null,
+   "main_ops": null
+  },
+  {
+   "run": "48801294837",
+   "cpu": "Intel(R) Xeon(R) Platinum 8370C CPU @ 2.80GHz",
+   "smoke": false,
+   "gate": null,
+   "main_read_p99_us": null,
+   "main_ops": null
+  },
+  {
+   "run": "48802052255",
+   "cpu": "Intel(R) Xeon(R) 6975P-C",
+   "smoke": false,
+   "gate": "pass",
+   "main_read_p99_us": 160.895,
+   "main_ops": 3000000
+  },
+  {
+   "run": "48803100149",
+   "cpu": "Intel(R) Xeon(R) 6975P-C",
+   "smoke": false,
+   "gate": "pass",
+   "main_read_p99_us": 159.743,
+   "main_ops": 3000000
+  },
+  {
+   "run": "48804312401",
+   "cpu": "AMD EPYC 9V74 80-Core Processor",
+   "smoke": true,
+   "gate": null,
+   "main_read_p99_us": 9.975,
+   "main_ops": 2000000
+  },
+  {
+   "run": "48804874817",
+   "cpu": "Intel(R) Xeon(R) 6975P-C",
+   "smoke": false,
+   "gate": "pass",
+   "main_read_p99_us": 109.823,
+   "main_ops": 3000000
+  }
+ ],
+ "gated_main_read_p99_us": [
+  160.895,
+  159.743,
+  109.823
+ ],
+ "decision": {
+  "main": {
+   "switch_outs": 424480,
+   "per_op": 0.14149333333333333,
+   "shares": {
+    "lsm_no_lock": 0.008483320768940822,
+    "not_unwound": 0.0002308707124010554,
+    "table_cache": 0.8541274029400678,
+    "block_cache": 0.13715840557859027
+   }
+  },
+  "pin": {
+   "switch_outs": 85311,
+   "per_op": 0.028437,
+   "shares": {
+    "lsm_no_lock": 0.05380314379153919,
+    "not_unwound": 0.0011135726928532077,
+    "table_cache": 1.172181781950745e-05,
+    "block_cache": 0.945071561697788
+   }
+  }
+ }
+}

@@ -3627,7 +3627,7 @@
    ]
   },
   {
-   "text": "On a Linux runner (Dec 11, 6 rounds, both orders) C was 0.77x to 0.91x RocksDB's (0.87x and 0.77x by run order), inside 1.5x, and B and D 1.22x and 1.19x; there this engine's read p99 was 4.8x to 12x RocksDB's (31 to 138 us against 9 to 12 us), and nearly all of its readers' switch-outs were yields, by the code most likely a lock's spin-wait",
+   "text": "On a Linux runner (Dec 11, 6 rounds, both orders) C was 0.77x to 0.91x RocksDB's (0.87x and 0.77x by run order), inside 1.5x, and B and D 1.22x and 1.19x; there this engine's read p99 was 4.8x to 12x RocksDB's (31 to 138 us against 9 to 12 us), and nearly all of its readers' switch-outs were yields, by the code most likely a lock's spin-wait; frame-pointer stacks on that runner model put all of them on the two caches' shard locks (85% the table cache's, 14% the block cache's), and the tail showed there (110 to 161 us) but not on an AMD EPYC 9V74 runner (21 to 28 us) ([profile](results/2026-12-11-c-offcpu/outcome.md))",
    "checks": [
     {
      "value": "11",
@@ -3688,6 +3688,34 @@
     {
      "value": "0.87",
      "expr": "f(load('results/2026-12-11-read-path-runner/runner/summary.json')['workloads']['c']['throughput']['lsm_first'], '.2f')"
+    },
+    {
+     "value": "85",
+     "expr": "f(load('results/2026-12-11-c-offcpu/runner/summary.json')['decision']['main']['shares']['table_cache']*100, '.0f')"
+    },
+    {
+     "value": "14",
+     "expr": "f(load('results/2026-12-11-c-offcpu/runner/summary.json')['decision']['main']['shares']['block_cache']*100, '.0f')"
+    },
+    {
+     "value": "110",
+     "expr": "f(min(load('results/2026-12-11-c-offcpu/runner/summary.json')['gated_main_read_p99_us']), '.0f')"
+    },
+    {
+     "value": "161",
+     "expr": "f(max(load('results/2026-12-11-c-offcpu/runner/summary.json')['gated_main_read_p99_us']), '.0f')"
+    },
+    {
+     "value": "21",
+     "expr": "f(load('results/2026-12-11-pin-tables/runner/summary.json')['medians']['c']['base']['read_p99_us_range'][0], '.0f')"
+    },
+    {
+     "value": "28",
+     "expr": "f(load('results/2026-12-11-pin-tables/runner/summary.json')['medians']['c']['base']['read_p99_us_range'][1], '.0f')"
+    },
+    {
+     "value": "9V74",
+     "expr": "[r for r in jsonl('results/2026-12-11-pin-tables/runner/base.jsonl')][0]['machine']['cpu'].split()[2]"
     }
    ]
   }
