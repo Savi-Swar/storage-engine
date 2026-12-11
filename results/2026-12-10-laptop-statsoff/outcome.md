@@ -27,19 +27,20 @@ only when both halves are on the same side of 1.0.
 | this engine over RocksDB with statistics off, throughput, A             | 0.35x to 0.85x | 0.78 (0.78 / 0.94)                                                                           | held on the 6-round median; one order outside     |
 | the same, F                                                             | 0.35x to 0.85x | 1.08 (1.22 / 0.69)                                                                           | no measured difference: the orders disagree       |
 | the same, B to D                                                        | 0.5x to 1.05x  | B 0.85, C 0.65, D 0.86, each below 1.0 in both orders                                        | held                                              |
-| the same, E                                                             | 0.5x to 1.05x  | 1.07 (1.07 / 1.06)                                                                           | missed: this engine was faster                    |
+| the same, E                                                             | 0.5x to 1.05x  | 1.07 (1.07 / 1.06)                                                                           | missed: 1.07, above the 1.05 top, but within the noise |
 | this engine over RocksDB with statistics on, throughput, every workload | 0.75x to 1.3x  | A 0.95, B 0.95, C 0.77, D 0.95, F 0.80, each below 1.0 in both orders; E 1.16, above in both | held                                              |
 
 ## What it says
 
 On this laptop RocksDB's statistics cost much less than on the Linux runners:
-statistics off ran 1.08x to 1.22x faster on A to E, against 3.6x on A on one runner
-(run 48518439895). Without them RocksDB's read p99 on A to D is 11% to 16%
+statistics off ran 1.10x to 1.22x faster on A to D (D at the noise line), against 3.6x on A on one runner
+(run 48518439895); on E it was 1.08x, within the noise. Without them RocksDB's read p99 on A to D is 11% to 16%
 lower. With statistics off, this engine's throughput is 0.65x (C) to 0.86x
-(D) RocksDB's on A to D, 1.07x on E (scans), and on F the two orders
-disagree. With statistics on, as on Dec 3, it is 0.77x to 0.95x on A to D
-and F and 1.16x on E, consistent with the Dec 3 pass's "within 1.28x".
-Read p99 against RocksDB with statistics off: 1.10x to 1.47x on A to D
+(D) RocksDB's on A to D; on E (scans) there is no difference beyond the
+noise (1.07x), and on F the two orders disagree. With statistics on, as on Dec 3, it is 0.77x on C and 0.80x on F and
+1.16x on E; A, B and D (0.95x) are within the noise. That is consistent
+with the Dec 3 pass's "within 1.28x".
+Read p99 against RocksDB with statistics off: 1.11x to 1.47x on A to D
 (this engine 10 to 20 us, RocksDB 9 to 15 us), and no measured difference
 on F.
 
@@ -63,6 +64,15 @@ ratios above; treat differences under about 10% as within the noise even
 where both orders agree. 17 of 108 runs started with `cpubusy` above 1.5
 (1.6 to 3.9), most likely the previous run's process still exiting; they are
 logged in `env.log` and kept.
+
+## Bench protocol record
+
+`bg_work`: false; the HARD lock was held for the whole timed set
+(02:26:24Z to 02:42:18Z). Gate figures from `laptop/env.log`: `cpubusy` 1.4
+at the gate; memory_pressure free 67% before and 54% after; swap used 5,520
+MB before and 5,448 MB after (no growth); no foreign process over 50% CPU.
+One foreign process over 1 GB resident: the Claude desktop renderer, 1.35 GB
+at 1.8% CPU. `pmset` sleep events were not recorded.
 
 ## Not measured
 

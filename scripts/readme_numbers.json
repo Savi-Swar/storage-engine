@@ -3250,7 +3250,7 @@
    ]
   },
   {
-   "text": "RocksDB ran with its statistics on in every RocksDB run in this README except the Dec 10 amplification rerun and the Dec 10 laptop YCSB rerun, which ran it both ways. `src/bin/ycsb.rs` calls `enable_statistics()` to read RocksDB's byte counters for write amplification; this engine's own counters are plain atomic adds. On one Linux runner, statistics made RocksDB 2.8x slower on fillseq and 3.6x slower on YCSB A, with a read p99 of 115 us against 17 us without them (Dec 10, run 48518439895, `results/fillbench/2026-12-10-rocksdb-runner/`). The throughput and latency figures here were measured on the M4 laptop (macOS); the runner amplification ratios on Linux, where the cost was 2.8x to 3.6x. On the laptop a statistics-off rerun of YCSB A to F (Dec 10, 6 rounds, each pair of arms in both orders) measured a smaller cost: without statistics RocksDB ran 1.08x to 1.22x faster on A to E, with a read p99 0.84x to 0.89x as high on A to D. On F it ran slower without them (0.74x, in both orders), which is not explained. Against RocksDB with statistics off, this engine's throughput is 0.65x to 0.86x on A to D and 1.07x on E, with no measured difference on F; the YCSB table below is still the Dec 3 pass with statistics on ([details](results/2026-12-10-laptop-statsoff/outcome.md)). The write-throughput benchmark was not rerun, so its loss may be larger than shown, and RocksDB's latency and scan figures elsewhere in this README may make RocksDB look slower than it is. Its write and space amplification do not depend on them: on a Linux runner they were the same to two decimals with its statistics on and off ([Compaction study](#compaction-study)).",
+   "text": "RocksDB ran with its statistics on in every RocksDB run in this README except the Dec 10 amplification rerun and the Dec 10 laptop YCSB rerun, which ran it both ways. `src/bin/ycsb.rs` calls `enable_statistics()` to read RocksDB's byte counters for write amplification; this engine's own counters are plain atomic adds. On one Linux runner, statistics made RocksDB 2.8x slower on fillseq and 3.6x slower on YCSB A, with a read p99 of 115 us against 17 us without them (Dec 10, run 48518439895, `results/fillbench/2026-12-10-rocksdb-runner/`). The throughput and latency figures here were measured on the M4 laptop (macOS); the runner amplification ratios on Linux, where the cost was 2.8x to 3.6x. On the laptop a statistics-off rerun of YCSB A to F (Dec 10, 6 rounds, each pair of arms in both orders) measured a smaller cost: without statistics RocksDB ran 1.10x to 1.22x faster on A to D (D at the noise line) and 1.08x on E, within the noise, with a read p99 0.84x to 0.89x as high on A to D. On F it ran slower without them (0.74x, in both orders), which is not explained. Against RocksDB with statistics off, this engine's throughput is 0.65x to 0.86x on A to D, with no difference beyond the noise on E (1.07x) and no measured difference on F; the YCSB table below is still the Dec 3 pass with statistics on ([details](results/2026-12-10-laptop-statsoff/outcome.md)). The write-throughput benchmark was not rerun, so its loss may be larger than shown, and RocksDB's latency and scan figures elsewhere in this README may make RocksDB look slower than it is. Its write and space amplification do not depend on them: on a Linux runner they were the same to two decimals with its statistics on and off ([Compaction study](#compaction-study)).",
    "checks": [
     {
      "value": "10",
@@ -3302,11 +3302,11 @@
     },
     {
      "value": "1.08",
-     "expr": "f(min(load('results/2026-12-10-laptop-statsoff/laptop/summary.json')['comparisons']['off_over_on_throughput'][w]['all'] for w in 'abcde'), '.2f')"
+     "expr": "f(load('results/2026-12-10-laptop-statsoff/laptop/summary.json')['comparisons']['off_over_on_throughput']['e']['all'], '.2f')"
     },
     {
      "value": "1.22",
-     "expr": "f(max(load('results/2026-12-10-laptop-statsoff/laptop/summary.json')['comparisons']['off_over_on_throughput'][w]['all'] for w in 'abcde'), '.2f')"
+     "expr": "f(max(load('results/2026-12-10-laptop-statsoff/laptop/summary.json')['comparisons']['off_over_on_throughput'][w]['all'] for w in 'abcd'), '.2f')"
     },
     {
      "value": "0.84",
@@ -3335,6 +3335,14 @@
     {
      "value": "3",
      "why": "date of the statistics-on YCSB pass (Dec 3)"
+    },
+    {
+     "value": "1.10",
+     "expr": "f(min(load('results/2026-12-10-laptop-statsoff/laptop/summary.json')['comparisons']['off_over_on_throughput'][w]['all'] for w in 'abcd'), '.2f')"
+    },
+    {
+     "value": "1.10",
+     "expr": "f(load('results/2026-12-10-laptop-statsoff/laptop/summary.json')['comparisons']['off_over_on_throughput']['d']['all'], '.2f')"
     }
    ]
   },
@@ -3520,7 +3528,7 @@
    ]
   },
   {
-   "text": "with RocksDB's statistics off, rerun on the same laptop (Dec 10, 6 rounds, each pair of engines in both orders): this engine's throughput is 0.65x (C) to 0.86x (D) RocksDB's on A to D and 1.07x on E; on F the two orders disagree, so no difference is claimed. Runs of one setup (engine and statistics level) on one workload varied by up to 1.89x, so gaps under about 10% are within the noise",
+   "text": "with RocksDB's statistics off, rerun on the same laptop (Dec 10, 6 rounds, each pair of engines in both orders): this engine's throughput is 0.65x (C) to 0.86x (D) RocksDB's on A to D; on E there is no difference beyond the noise (1.07x), and on F the two orders disagree, so no difference is claimed. Runs of one setup (engine and statistics level) on one workload varied by up to 1.89x, so gaps under about 10% are within the noise",
    "checks": [
     {
      "value": "10",
