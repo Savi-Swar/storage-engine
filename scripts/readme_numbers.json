@@ -3617,6 +3617,59 @@
      "expr": "f(max(load('results/2026-12-10-laptop-statsoff/laptop/summary.json')['medians'][w]['lsm']['read_p99_us'] for w in 'abcdf'), '.0f')"
     }
    ]
+  },
+  {
+   "text": "On a Linux runner (Dec 11, 6 rounds, both orders) C was 0.91x RocksDB's, inside 1.5x, and B and D 1.22x and 1.19x; there this engine's read p99 was 4.8x to 12x RocksDB's (31 to 138 us against 9 to 12 us), and nearly all of its readers' switch-outs were yields in a lock's spin-wait",
+   "checks": [
+    {
+     "value": "11",
+     "why": "date of the runner run (Dec 11)"
+    },
+    {
+     "value": "6",
+     "why": "rounds, a test parameter"
+    },
+    {
+     "value": "0.91",
+     "expr": "f(load('results/2026-12-11-read-path-runner/runner/summary.json')['workloads']['c']['throughput']['all'], '.2f') if min(load('results/2026-12-11-read-path-runner/runner/summary.json')['workloads']['c']['throughput']['lsm_first'], load('results/2026-12-11-read-path-runner/runner/summary.json')['workloads']['c']['throughput']['lsm_second']) >= 0.67 else 'C outside 1.5x in an order'"
+    },
+    {
+     "value": "1.5",
+     "why": "roadmap target, not a measurement"
+    },
+    {
+     "value": "1.22",
+     "expr": "f(load('results/2026-12-11-read-path-runner/runner/summary.json')['workloads']['b']['throughput']['all'], '.2f') if min(load('results/2026-12-11-read-path-runner/runner/summary.json')['workloads']['b']['throughput']['lsm_first'], load('results/2026-12-11-read-path-runner/runner/summary.json')['workloads']['b']['throughput']['lsm_second']) > 1 else 'not above 1.0 in both orders'"
+    },
+    {
+     "value": "1.19",
+     "expr": "f(load('results/2026-12-11-read-path-runner/runner/summary.json')['workloads']['d']['throughput']['all'], '.2f') if min(load('results/2026-12-11-read-path-runner/runner/summary.json')['workloads']['d']['throughput']['lsm_first'], load('results/2026-12-11-read-path-runner/runner/summary.json')['workloads']['d']['throughput']['lsm_second']) > 1 else 'not above 1.0 in both orders'"
+    },
+    {
+     "value": "4.8",
+     "expr": "f(min(load('results/2026-12-11-read-path-runner/runner/summary.json')['workloads'][w]['read_p99']['all'] for w in 'bcd'), '.1f')"
+    },
+    {
+     "value": "12",
+     "expr": "f(max(load('results/2026-12-11-read-path-runner/runner/summary.json')['workloads'][w]['read_p99']['all'] for w in 'bcd'), '.0f')"
+    },
+    {
+     "value": "31",
+     "expr": "f(min(r['run']['per_op']['read']['p99_us'] for r in jsonl('results/2026-12-11-read-path-runner/runner/ycsb.jsonl') if r['engine'] == 'lsm'), '.0f')"
+    },
+    {
+     "value": "138",
+     "expr": "f(max(r['run']['per_op']['read']['p99_us'] for r in jsonl('results/2026-12-11-read-path-runner/runner/ycsb.jsonl') if r['engine'] == 'lsm'), '.0f')"
+    },
+    {
+     "value": "9",
+     "expr": "f(min(r['run']['per_op']['read']['p99_us'] for r in jsonl('results/2026-12-11-read-path-runner/runner/ycsb.jsonl') if r['engine'] == 'rocksdb'), '.0f')"
+    },
+    {
+     "value": "12",
+     "expr": "f(max(r['run']['per_op']['read']['p99_us'] for r in jsonl('results/2026-12-11-read-path-runner/runner/ycsb.jsonl') if r['engine'] == 'rocksdb'), '.0f')"
+    }
+   ]
   }
  ],
  "other_files": [
