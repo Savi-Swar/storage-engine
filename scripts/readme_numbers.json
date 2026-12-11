@@ -3720,7 +3720,7 @@
    ]
   },
   {
-   "text": "on that runner model, `std::sync::Mutex` in the caches' shards instead of `parking_lot`'s cut C's read p99 to 0.13x main's, 0.16x and 0.14x by run order (18 against 138 us; RocksDB 9.6 us), a candidate not yet merged",
+   "text": "on that runner model, `std::sync::Mutex` in the caches' shards instead of `parking_lot`'s cut C's read p99 to 0.13x main's, 0.16x and 0.14x by run order (18 against 138 us; RocksDB 9.6 us), but on YCSB E it raised scan p99 2.5x and 2.8x on two runner models, so it was not merged",
    "checks": [
     {
      "value": "0.13",
@@ -3745,6 +3745,14 @@
     {
      "value": "9.6",
      "expr": "f(load('results/2026-12-11-cache-lock-arms/runner/summary.json')['medians']['rocks']['read_p99_us'], '.1f')"
+    },
+    {
+     "value": "2.5",
+     "expr": "f(load('results/2026-12-11-std-mutex/summary.json')['runner-tail']['comparisons']['m_over_base']['scored_p99']['e']['all'], '.1f')"
+    },
+    {
+     "value": "2.8",
+     "expr": "f(load('results/2026-12-11-std-mutex/summary.json')['runner-notail']['comparisons']['m_over_base']['scored_p99']['e']['all'], '.1f')"
     }
    ]
   }
