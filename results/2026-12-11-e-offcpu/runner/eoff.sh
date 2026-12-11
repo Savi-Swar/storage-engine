@@ -19,7 +19,7 @@ sudo apt-get install -y -qq bpfcc-tools "linux-headers-$(uname -r)" > /dev/null 
 OFF=$(command -v offcputime-bpfcc || ls /usr/sbin/offcputime-bpfcc 2>/dev/null || true); echo "offcputime $OFF"
 [ -n "$OFF" ] || { echo "PIPELINE FAILED: no offcputime-bpfcc"; exit 1; }
 D=$PWD/../ycsbdata; O=$PWD/../out; mkdir -p $O
-RECORDS=${RECORDS:-1000000}; COPS=${COPS:-1000000}; EOPS=${EOPS:-3000000}; WIN=${WIN:-15}
+RECORDS=${RECORDS:-1000000}; COPS=${COPS:-3000000}; EOPS=${EOPS:-3000000}; WIN=${WIN:-15}
 # One sample: unix time, steal jiffies, total jiffies, procs_running.
 sample() { awk -v t="$(date +%s.%N)" '/^cpu /{s=$9; tot=0; for(i=2;i<=NF;i++) tot+=$i} /^procs_running/{r=$2} END{print t, s, tot, r}' /proc/stat; }
 run() {  # $1 arm, $2 workload, $3 ops, $4 profile(0/1)

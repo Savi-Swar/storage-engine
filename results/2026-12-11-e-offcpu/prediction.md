@@ -80,3 +80,12 @@ dispatches are unchanged (3,000,000 operations of E at 1,000,000 records;
 the 15-second window starts 8 seconds after the load). The smoke run's
 log is in `smoke/`; it is not a measurement, and the predictions and
 decision above are unchanged.
+
+Second smoke run (offload 48843198587, Xeon 6975P-C): stopped with
+PIPELINE FAILED on m's C run, which lasted 0.2 seconds at 100,000
+records, too short for two samples at 100 ms. At 1,000,000 records a C
+run of 1,000,000 operations lasts about a second, which would leave the
+steal share resting on about ten samples. So C runs are now 3,000,000
+operations, in the smoke run (6,000,000) and in the measured dispatches
+(3,000,000), a change to the setup above made before any measurement.
+Everything else is unchanged; that log is in `smoke/` too.

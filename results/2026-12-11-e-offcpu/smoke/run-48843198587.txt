@@ -1,0 +1,121 @@
+repo Savi-Swar/storage-engine commit 1cabcb4b79f6bd509ce00550df4fd7f83cff71ec
+runner x86_64 nproc 4 mem 15G
+cmd: export SMOKE=1 RECORDS=100000 COPS=300000 EOPS=6000000 WIN=5 WSTART=3
+echo "SMOKE run: ungated, not a measurement"
+set -euo pipefail
+echo "== machine"; lscpu | grep -E 'Model name|^CPU\(s\)|Hypervisor'; uname -r; echo "nproc $(nproc)"; free -g | head -2
+R=$PWD/results/2026-12-11-e-offcpu/runner
+export CARGO_TARGET_DIR=$PWD/../tgt
+export RUSTFLAGS="-C force-frame-pointers=yes"
+cargo build --release --bin ycsb 2>&1 | tail -n 1
+mkdir -p ../bin/base ../bin/m; cp ../tgt/release/ycsb ../bin/base/ycsb
+BASE=$(git rev-parse HEAD); echo "commit base $BASE"
+M=6dd3704e2a919736272701fbc5a5222e21d4915e
+git config --global --add safe.directory "*" || true
+for t in 1 2 3; do git fetch -q --depth 1 origin refs/heads/profile/try-stdmx2 && break; echo "fetch try $t failed"; sleep 20; done
+[ "$(git rev-parse FETCH_HEAD)" = "$M" ] || { echo "profile/try-stdmx2 is not $M: $(git rev-parse FETCH_HEAD)"; exit 1; }
+git worktree add -q ../m FETCH_HEAD
+(cd ../m && git log --oneline -1 && cargo build --release --bin ycsb 2>&1 | tail -n 1)
+cp ../tgt/release/ycsb ../bin/m/ycsb
+sha256sum ../bin/base/ycsb ../bin/m/ycsb
+sudo apt-get update -qq > /dev/null 2>&1 || true
+sudo apt-get install -y -qq bpfcc-tools "linux-headers-$(uname -r)" > /dev/null 2>&1 || echo "bpfcc install failed"
+OFF=$(command -v offcputime-bpfcc || ls /usr/sbin/offcputime-bpfcc 2>/dev/null || true); echo "offcputime $OFF"
+[ -n "$OFF" ] || { echo "PIPELINE FAILED: no offcputime-bpfcc"; exit 1; }
+D=$PWD/../ycsbdata; O=$PWD/../out; mkdir -p $O
+RECORDS=${RECORDS:-1000000}; COPS=${COPS:-1000000}; EOPS=${EOPS:-3000000}; WIN=${WIN:-15}
+# One sample: unix time, steal jiffies, total jiffies, procs_running.
+sample() { awk -v t="$(date +%s.%N)" '/^cpu /{s=$9; tot=0; for(i=2;i<=NF;i++) tot+=$i} /^procs_running/{r=$2} END{print t, s, tot, r}' /proc/stat; }
+run() {  # $1 arm, $2 workload, $3 ops, $4 profile(0/1)
+  local arm=$1 wl=$2 ops=$3 prof=$4 c=$BASE
+  [[ $arm == m ]] && c=$M
+  rm -rf "$D"
+  BENCH_COMMIT=$c ../bin/$arm/ycsb --engine lsm --workload $wl --records $RECORDS --ops $ops --threads 8 --seed 7 \
+    --settle-l0-empty --dir "$D" --json $O/$arm-$wl.jsonl > $O/$arm-$wl.stdout 2> $O/$arm-$wl.stderr &
+  local pid=$!
+  until grep -q '\] load:' $O/$arm-$wl.stderr 2>/dev/null; do sleep 0.05; kill -0 $pid; done
+  local tload=$(date +%s.%N)
+  ( while kill -0 $pid 2>/dev/null; do sample; sleep 0.1; done ) > $O/$arm-$wl.samples &
+  local qpid=$!
+  local w0=0 w1=0
+  if [[ $prof == 1 ]]; then
+    sleep ${WSTART:-8}  # past the settle (L0 step included), into the run phase
+    w0=$(date +%s.%N)
+    sudo $OFF -U -f -p $pid $WIN > $O/$arm-$wl.folded 2> $O/$arm-$wl.off.err || echo "offcputime rc=$?"
+    w1=$(date +%s.%N)
+  fi
+  wait $pid || { echo "$arm $wl rc!=0"; cat $O/$arm-$wl.stderr; exit 1; }
+  local tend=$(date +%s.%N)
+  wait $qpid || true
+  local p99 tput l0 op=read
+  [[ $wl == e ]] && op=scan
+  read p99 tput l0 < <(python3 -I -c "import json,sys; r=json.loads(open(sys.argv[1]).readline()); print(r['run']['per_op'][sys.argv[2]]['p99_us'], r['run']['ops_per_sec'], r['load']['engine_stats_after_settle']['levels'][0][0])" $O/$arm-$wl.jsonl $op)
+  # Run phase = from the load line plus the row's settle time, for the row's run seconds.
+  local ph=$(python3 -I - $O/$arm-$wl.samples $O/$arm-$wl.jsonl $tload $tend $w0 $w1 <<'PY'
+import json, sys
+f, row, tload, tend, w0, w1 = sys.argv[1], sys.argv[2], *map(float, sys.argv[3:])
+r = json.loads(open(row).readline())
+start = tload + r["load"]["settle_secs"]
+tend = start + r["run"]["secs"]
+s = [list(map(float, l.split())) for l in open(f) if len(l.split()) == 4]
+s = [x for x in s if start <= x[0] <= tend]
+if len(s) < 2:
+    print("phase_samples=%d steal_share=NA runq_mean=NA runq_max=NA window_inside=NA" % len(s))
+else:
+    steal = (s[-1][1] - s[0][1]) / max(s[-1][2] - s[0][2], 1)
+    q = [x[3] for x in s]
+    inside = "NA" if w0 == 0 else str(start <= w0 and w1 <= tend)
+    print("phase_samples=%d steal_share=%.4f runq_mean=%.2f runq_max=%d window_inside=%s" % (len(s), steal, sum(q) / len(q), max(q), inside))
+PY
+)
+  echo "RUN arm=$arm wl=$wl ops=$ops p99_${op}=$p99 ops_per_sec=$tput l0_after_settle=$l0 threads=8 nproc=$(nproc) $ph"
+  if [[ $prof == 1 && $ph != *"window_inside=True"* ]]; then echo "PIPELINE FAILED: profile window not inside the run phase ($ph)"; exit 1; fi
+  if [[ $ph == *"steal_share=NA"* ]]; then echo "PIPELINE FAILED: no run-phase samples for $arm $wl"; exit 1; fi
+  echo "== row $arm $wl"; cat $O/$arm-$wl.jsonl
+  if [[ $prof == 1 ]]; then
+    echo "== offcputime stderr $arm $wl (head)"; head -5 $O/$arm-$wl.off.err || true
+    echo "== folded lines $arm $wl: $(wc -l < $O/$arm-$wl.folded)"
+    python3 -I $R/offbuckets.py $arm 0 < $O/$arm-$wl.folded | tee $O/$arm-$wl.off.json | sed 's/^/OFFBUCKETS /'
+    python3 -I -c "
+import json, sys
+d = json.load(open(sys.argv[1]))
+t = d['client_offcpu_us']; un = d['buckets_us'].get('not_unwound', 0)
+ok = t > 0 and (t - un) >= 0.8 * t and len([s for s, c in d['top_stacks'] if s != '(none)']) > 0
+print(('PIPELINE ok' if ok else 'PIPELINE EMPTY'), d['arm'], 'client_offcpu_us', t, 'unwound share %.3f' % ((t - un) / max(t, 1)))
+sys.exit(0 if ok else 1)
+" $O/$arm-$wl.off.json || { echo "PIPELINE FAILED for $arm $wl"; exit 1; }
+  fi
+}
+run base c $COPS 0
+p99=$(python3 -I -c "import json,sys; print(json.loads(open(sys.argv[1]).readline())['run']['per_op']['read']['p99_us'])" $O/base-c.jsonl)
+cls=$(python3 -I -c "import sys; p=float(sys.argv[1]); print('tail' if p >= 80 else 'notail' if p < 40 else 'neither')" "$p99")
+echo "CLASS $cls: base C read p99 $p99 us"
+run m c $COPS 0
+run base e $EOPS 1
+run m e $EOPS 1
+rm -rf "$D"
+echo "COMPLETE"
+---
+SMOKE run: ungated, not a measurement
+== machine
+CPU(s):                                  4
+Model name:                              Intel(R) Xeon(R) 6975P-C
+Hypervisor vendor:                       KVM
+7.0.0-1018-aws
+nproc 4
+               total        used        free      shared  buff/cache   available
+Mem:              15           0          13           0           0          14
+    Finished `release` profile [optimized + debuginfo] target(s) in 34.33s
+commit base 1cabcb4b79f6bd509ce00550df4fd7f83cff71ec
+6dd3704 cache: std::sync::Mutex for the shards (arm m, not yet measured)
+    Finished `release` profile [optimized + debuginfo] target(s) in 12.94s
+7cb8c46da2a2034b8000d58e28e2e364237e7d2ba9a187bd8eae6cc0a7964059  ../bin/base/ycsb
+fc5d4083d0c40fbd51bd6f261360ed0d45b411742332f75aa60c1e098b59ac25  ../bin/m/ycsb
+offcputime /usr/sbin/offcputime-bpfcc
+RUN arm=base wl=c ops=300000 p99_read=70.527 ops_per_sec=1239111.8877019992 l0_after_settle=0 threads=8 nproc=4 phase_samples=3 steal_share=0.0000 runq_mean=7.00 runq_max=9 window_inside=NA
+== row base c
+{"commit":"1cabcb4b79f6bd509ce00550df4fd7f83cff71ec","compaction_pick":"rr","compaction_threads":1,"engine":"lsm","engine_stats":{"bloom_rejects":0,"compaction_read_bytes":104606438,"compaction_write_bytes":104606434,"compactions":1,"flush_bytes":104606438,"flushes":2,"group_commits":29993,"levels":[[0,0],[2,104606434],[0,0],[0,0],[0,0],[0,0],[0,0]],"stall_micros":0,"stalls":0,"table_reads":300000,"trivial_moves":0,"user_bytes":102000000,"wal_bytes":104500000,"write_amplification":3.0756163921568627},"key_size":20,"load":{"bytes_written":165232391,"disk_bytes_after_settle":104607111,"engine_stats_after_settle":{"bloom_rejects":0,"compaction_read_bytes":104606438,"compaction_write_bytes":104606434,"compactions":1,"flush_bytes":104606438,"flushes":2,"group_commits":29993,"levels":[[0,0],[2,104606434],[0,0],[0,0],[0,0],[0,0],[0,0]],"stall_micros":0,"stalls":0,"table_reads":0,"trivial_moves":0,"user_bytes":102000000,"wal_bytes":104500000,"write_amplification":3.0756163921568627},"latency":{"count":100000,"max_us":2185.215,"mean_us":44.73834932000005,"p50_us":43.263,"p90_us":70.975,"p999_us":291.327,"p99_us":97.599},"ops_per_sec":171628.84826997374,"secs":0.582652631,"settle_secs":0.202388583,"space_amplification_after_settle":1.0255599117647058,"write_amplification":1.6199254019607843},"machine":{"cpu":"Intel(R) Xeon(R) 6975P-C","loadavg":"{ 2.21 0.79 0.28 }","mem_bytes":"16464269312","ncpu":"4","os":"Linux 7.0.0-1018-aws","rustc":"rustc 1.100.1 (20ddd0171 2026-11-25)"},"ops":300000,"records":100000,"rocksdb_stats":null,"run":{"bytes_written_total":313712872,"dir_files":{"":{"bytes":677,"files":2},"log":{"bytes":0,"files":1},"sst":{"bytes":104606434,"files":2}},"disk_bytes":104607111,"inserted":0,"latency":{"count":300000,"max_us":3868.671,"mean_us":5.336205743333349,"p50_us":2.561,"p90_us":4.907,"p999_us":149.759,"p99_us":70.527},"logical_bytes_written_total":102000000,"logical_live_bytes":102000000,"ops_per_sec":1239111.8877019992,"per_op":{"read":{"count":300000,"max_us":3868.671,"mean_us":5.336205743333349,"p50_us":2.561,"p90_us":4.907,"p999_us":149.759,"p99_us":70.527}},"process_bytes_written_total":313753600,"process_write_amplification":3.0760156862745096,"secs":0.242108887,"space_amplification":1.0255599117647058,"spec":"Spec { name: \"C\", read: 1.0, update: 0.0, insert: 0.0, scan: 0.0, rmw: 0.0, dist: Zipfian }","write_amplification":3.0756163921568627},"run_index":0,"seed":7,"settle_l0_empty":true,"settled":true,"threads":8,"value_size":1000,"workload":"c"}
+CLASS neither: base C read p99 70.527 us
+RUN arm=m wl=c ops=300000 p99_read=7.371 ops_per_sec=1401225.5249222019 l0_after_settle=0 threads=8 nproc=4 phase_samples=1 steal_share=NA runq_mean=NA runq_max=NA window_inside=NA
+PIPELINE FAILED: no run-phase samples for m c
+--- rc=1 seconds=66
