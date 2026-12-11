@@ -61,7 +61,8 @@ struct Args {
     /// After the settle, also compact every L0 file into L1 (lsm only), so
     /// every run starts with an empty L0. Without it, L0 holds anywhere
     /// from none to trigger - 1 files after the settle, by timing.
-    #[arg(long, default_value_t = false)]
+    /// Not allowed with --no-settle: emptying L0 settles the tree first.
+    #[arg(long, default_value_t = false, conflicts_with = "no_settle")]
     settle_l0_empty: bool,
     /// After the run phase is measured, settle (flush and wait for
     /// compaction) and measure again into `run.after_settle`. The run
