@@ -8,7 +8,7 @@ branch (`profile/try-pin-tables`, engine change 55d7c5f) and is not on main.
 
 The prediction (`prediction.md`) was committed at 644ddcd (08:03Z, Dec 11)
 and pushed before the first run (offload 48741750340, created 08:05:31Z).
-Its addendum was committed at ba65778 and pushed at 09:29:45Z, before the
+Its addendum was committed at ba65778 and pushed at 09:29:44Z, before the
 second run (offload 48764001210, created 10:28:46Z). Between them, two
 dispatches landed on AMD EPYC runners (9V45 and 9V74) and exited before
 building, as the addendum says; none reached the timed loop, and none is
@@ -73,9 +73,10 @@ orders.
   in D or B could wait on a table cache shard that a flush or compaction
   was holding while it opened a new table; with it, a read of an existing
   file no longer touches that cache. This is a reading of the result, not
-  a measurement of it. D's 0.48x was not the decision measure and was
-  found after the run, so it does not carry the change: keeping tables
-  open for D's sake would need its own prediction and A/B first.
+  a measurement of it. D's 0.48x held its predicted 0.4x to 0.9x, but it
+  was not the decision measure, and the reason given for it is a reading
+  after the run; so it does not carry the change: keeping tables open for
+  D's sake would need its own prediction and A/B first.
 - **Throughput.** C was 1.08x and 1.13x on the two models, D 1.05x on
   both, all in both orders; only the EPYC's 1.13x is past the 10% noise
   line.
