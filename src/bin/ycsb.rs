@@ -58,6 +58,11 @@ struct Args {
     /// Skip the flush + wait-for-compaction between load and run phases.
     #[arg(long, default_value_t = false)]
     no_settle: bool,
+    /// After the settle, also compact every L0 file into L1 (lsm only), so
+    /// every run starts with an empty L0. Without it, L0 holds anywhere
+    /// from none to trigger - 1 files after the settle, by timing.
+    #[arg(long, default_value_t = false)]
+    settle_l0_empty: bool,
     /// After the run phase is measured, settle (flush and wait for
     /// compaction) and measure again into `run.after_settle`. The run
     /// phase's own figures stay as read right after its last operation.
@@ -103,6 +108,11 @@ trait Store: Send + Sync {
     fn scan(&self, start: &[u8], n: usize) -> usize;
     /// Flush and wait for compaction to go quiet.
     fn settle(&self);
+    /// Compact L0 into L1 so it is empty. Returns false if the engine
+    /// has no such step (RocksDB here).
+    fn empty_l0(&self) -> bool {
+        false
+    }
     /// Total bytes the engine wrote to disk (WAL + flush + compaction).
     fn bytes_written(&self) -> Option<u64>;
     fn extra(&self) -> Value;
@@ -127,6 +137,10 @@ impl Store for LsmStore {
     }
     fn settle(&self) {
         self.0.compact_all().unwrap()
+    }
+    fn empty_l0(&self) -> bool {
+        self.0.compact_l0().unwrap();
+        true
     }
     fn bytes_written(&self) -> Option<u64> {
         let s = self.0.stats();
@@ -1087,7 +1101,10 @@ fn one_workload(args: &Args, wl: &str, run_index: usize) {
     if !args.no_settle {
         store.settle();
     }
+    let l0_emptied = args.settle_l0_empty && store.empty_l0();
     let settle_d = settle_t.elapsed();
+    // The tree's shape when the run phase starts (levels, file counts).
+    let stats_after_settle = store.extra();
     let disk_after_load = dir_bytes(&path);
 
     let mut rec = json!({
@@ -1102,6 +1119,7 @@ fn one_workload(args: &Args, wl: &str, run_index: usize) {
         "seed": args.seed,
         "commit": std::env::var("BENCH_COMMIT").ok(),
         "settled": !args.no_settle,
+        "settle_l0_empty": l0_emptied,
         "compaction_threads": (args.engine == "lsm").then_some(args.compaction_threads),
         "compaction_pick": (args.engine == "lsm").then_some(args.compaction_pick.as_str()),
         "rocksdb_stats": rocksdb_stats_field(args),
@@ -1113,6 +1131,7 @@ fn one_workload(args: &Args, wl: &str, run_index: usize) {
             "bytes_written": load_written,
             "write_amplification": load_written.map(|w| w as f64 / (args.records * logical_record) as f64),
             "settle_secs": settle_d.as_secs_f64(),
+            "engine_stats_after_settle": stats_after_settle,
             "disk_bytes_after_settle": disk_after_load,
             "space_amplification_after_settle": disk_after_load as f64 / (args.records * logical_record) as f64,
         },

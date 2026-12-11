@@ -769,6 +769,23 @@ impl Db {
         }
     }
 
+    /// `compact_all`, then compact every L0 file into L1 (even below the L0
+    /// trigger), then `compact_all` again for any level that grew past its
+    /// size. With no writes in between, L0 is empty when this returns. The
+    /// benchmark harness uses it so every run starts from the same shape:
+    /// after `compact_all` alone, L0 holds anywhere from none to
+    /// `l0_compaction_trigger - 1` files, by timing.
+    pub fn compact_l0(&self) -> Result<()> {
+        loop {
+            self.compact_all()?;
+            if self.inner.versions.current().levels[0].is_empty() || self.inner.compact_l0_now()? {
+                break;
+            }
+            // A compaction in flight overlapped L0; `compact_all` waits it out.
+        }
+        self.compact_all()
+    }
+
     /// Check the leveled-tree invariant: in every level below L0, files
     /// are sorted by key and their user-key ranges do not overlap. Tests
     /// call it after concurrent compactions.
