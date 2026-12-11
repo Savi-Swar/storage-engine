@@ -20,7 +20,7 @@ each).
 | throughput, F                                             | 1.3x to 3.0x       | 2.13 (2.13 / 2.12)      | held                                                                |
 | throughput, A                                             | 1.5x to 4.0x       | 1.79 (1.80 / 1.77)      | held                                                                |
 | read p99, F                                               | 0.3x to 1.0x       | 0.28 (0.28 / 0.28)      | missed, just below: statistics cost more on F's tail than predicted |
-| read p99, A                                               | 0.3x to 1.0x       | 0.31 (0.30 / 0.31)      | held                                                                |
+| read p99, A                                               | 0.3x to 1.0x       | 0.30 (0.30 / 0.31)      | held                                                                |
 | `Stalling` plus `Stopping` lines a run, F, off against on | within 2x, medians | 0 and 0, in all 40 runs | held, but untested: no run stalled                                  |
 
 **By the rule fixed before the run: F's ratio is above 1.0 in both orders,
