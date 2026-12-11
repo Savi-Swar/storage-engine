@@ -98,3 +98,16 @@ frame contains `lsm::`. The script now demangles the folded stacks with
 `rustfilt` before bucketing and prints three sample stacks to the log.
 The bucket rule and everything else are unchanged; that log is in
 `smoke/`.
+
+Fourth smoke run (offload 48845003433, Xeon 6975P-C): passed (both E
+profiles unwound, 99.9% and 91.4% of client off-CPU time; every run had
+run-phase samples). The first measured dispatch (offload 48846125653, AMD
+EPYC 9V74, main's C read p99 40.6 us, so neither class) then stopped with
+PIPELINE FAILED: base's 15-second E window did not lie inside the run
+phase, which lasted about 39 seconds there; the fixed 8-second start did
+not account for a longer settle or a slower program compile. It counts as
+one of the 4 dispatches; its log is in `stopped/`. Before the next
+dispatch: the window now starts 2 seconds after the run phase is seen to
+begin (the harness spawns its 8 client threads then; the script waits for
+the process's thread count to rise by 8), and E runs are 6,000,000
+operations. Measures, buckets and decision are unchanged.

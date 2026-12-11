@@ -23,7 +23,7 @@ cargo install -q rustfilt --locked 2>&1 | tail -n 2 || true
 command -v rustfilt > /dev/null || export PATH=$HOME/.cargo/bin:$PATH
 command -v rustfilt > /dev/null || { echo "PIPELINE FAILED: no rustfilt"; exit 1; }
 D=$PWD/../ycsbdata; O=$PWD/../out; mkdir -p $O
-RECORDS=${RECORDS:-1000000}; COPS=${COPS:-3000000}; EOPS=${EOPS:-3000000}; WIN=${WIN:-15}
+RECORDS=${RECORDS:-1000000}; COPS=${COPS:-3000000}; EOPS=${EOPS:-6000000}; WIN=${WIN:-15}
 # One sample: unix time, steal jiffies, total jiffies, procs_running.
 sample() { awk -v t="$(date +%s.%N)" '/^cpu /{s=$9; tot=0; for(i=2;i<=NF;i++) tot+=$i} /^procs_running/{r=$2} END{print t, s, tot, r}' /proc/stat; }
 run() {  # $1 arm, $2 workload, $3 ops, $4 profile(0/1)
@@ -39,8 +39,14 @@ run() {  # $1 arm, $2 workload, $3 ops, $4 profile(0/1)
   local qpid=$!
   local w0=0 w1=0
   if [[ $prof == 1 ]]; then
-    sleep ${WSTART:-8}  # past the settle (L0 step included), into the run phase
+    # The run phase starts when the harness spawns its 8 client threads:
+    # wait for the thread count to rise by 8 over its post-load value.
+    local n0=$(ls /proc/$pid/task | wc -l)
+    until [ "$(ls /proc/$pid/task 2>/dev/null | wc -l)" -ge $((n0 + 8)) ]; do sleep 0.05; kill -0 $pid; done
+    local trun=$(date +%s.%N)
+    sleep 2
     w0=$(date +%s.%N)
+    echo "window: run phase seen $(python3 -I -c "import sys; print('%.2f' % (float(sys.argv[1]) - float(sys.argv[2])))" $trun $tload) s after the load line; offcputime started 2 s later"
     sudo $OFF -U -f -p $pid $WIN > $O/$arm-$wl.folded 2> $O/$arm-$wl.off.err || echo "offcputime rc=$?"
     w1=$(date +%s.%N)
   fi
