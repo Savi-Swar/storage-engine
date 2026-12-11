@@ -76,3 +76,13 @@ runner models show the tail.
 
 The predictions, bucket rule and decision above are unchanged and apply to
 the first try that passes the gate.
+
+Second note, before the next dispatch: the first gated try (offload
+48802052255, Xeon 6975P-C) passed the gate (main's C read p99 160.9 us)
+and recorded 106,488 client-thread switch-outs for main and 87,273 for
+pin, but bucketed none: the script had copied the binaries as
+`ycsb-main` and `ycsb-pin`, so their threads' comm was not `ycsb`, which
+`buckets.py` selects. The profile data stayed on the runner. The script
+now keeps each binary named `ycsb` in its own directory; `buckets.py` is
+unchanged. That try is reported with its counts and counted as one of
+the 6; the next try must pass the gate again.
