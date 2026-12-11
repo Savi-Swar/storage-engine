@@ -44,16 +44,20 @@ does not have; the run is a profile and is not timed against anything.
 | `RwLock` share, each binary                 | 10% or less  | 0.0%, 0.0%             | held          |
 | pin's switch-outs per operation over main's | 0.5x to 1.0x | 0.20x                  | missed: below |
 
-## What it says
+## What it says (switch-outs, most of them yields)
 
-- **All of the yielding is on the two caches' shard locks.** On main,
+- **Nearly all of the switch-outs are on the two caches' shard locks:**
+  99.1% of main's and 94.5% of pin's. On main,
   424,480 client switch-outs (0.14 per operation): 362,560 under the table
   cache's `open_table`, 58,221 under the block cache. With the table cache
   off the read path (pin), 85,311 (0.028 per operation), of which 69,861
   are under the block cache's `get` (a hit, which takes the shard mutex to
   move the entry to the front of the LRU list) and 10,764 under its
   `insert` (after a miss). None are under a `RwLock`, and none under the
-  memtable.
+  memtable. Of pin's remainder, 2,129 are `Arc<Block>::drop_slow` under
+  the block cache's `insert` (see Limits), and 2,032 are under `read_raw`,
+  which takes no lock, so most likely block reads rather than yields; 93.5%
+  of pin's switch-outs are `sched_yield` (98.9% of main's).
 - **Fewer yields did not shorten the tail.** Pin yielded a fifth as often
   as main, and its read p99 in this run was 135.8 us against main's 109.8
   us; in the timed A/B (`results/2026-12-11-pin-tables/`) it was 0.98x
@@ -76,8 +80,11 @@ does not have; the run is a profile and is not timed against anything.
 
 ## Limits
 
-One decision run per binary, 3,000,000 operations, with `perf` attached
-(the profiled runs were slower than unprofiled ones: 819,859 and
-1,128,530 operations a second). Frame-pointer builds, not the shipped
-one. The link between the yield rate and the p99 is a reading, to be
+One decision run per binary, 3,000,000 operations, with `perf` attached,
+from frame-pointer builds, not the shipped one; the runs are not timed
+against anything. The bucket rule takes the first frame containing
+`lsm::`, which also matches generic frames such as `Arc<lsm::...>`: pin's
+2,129 `Arc<Block>::drop_slow` switch-outs under the block cache's `insert`
+were counted as an `lsm` frame with no lock, not as the block cache. The
+shares above are the rule's, as computed. The link between the yield rate and the p99 is a reading, to be
 tested by the next change's prediction.
