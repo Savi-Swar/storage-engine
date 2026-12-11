@@ -3520,7 +3520,7 @@
    ]
   },
   {
-   "text": "with RocksDB's statistics off, rerun on the same laptop (Dec 10, 6 rounds, each pair of engines in both orders): this engine's throughput is 0.65x (C) to 0.86x (D) RocksDB's on A to D and 1.07x on E; on F the two orders disagree, so no difference is claimed. Runs of one engine and workload varied by up to 1.89x, so gaps under about 10% are within the noise",
+   "text": "with RocksDB's statistics off, rerun on the same laptop (Dec 10, 6 rounds, each pair of engines in both orders): this engine's throughput is 0.65x (C) to 0.86x (D) RocksDB's on A to D and 1.07x on E; on F the two orders disagree, so no difference is claimed. Runs of one setup (engine and statistics level) on one workload varied by up to 1.89x, so gaps under about 10% are within the noise",
    "checks": [
     {
      "value": "10",
