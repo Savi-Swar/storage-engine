@@ -40,3 +40,23 @@ below 0.9 in both orders and no workload's throughput is below 0.95 in
 both orders. Otherwise the code stays on its branch, the result is
 written up as negative, and the next candidate (the block cache's shard
 mutex, `ShardedLru::get` at 7.2%) gets its own prediction.
+
+## Addendum before a second run (Dec 11, after the first)
+
+The first A/B (offload 48741750340) landed on an AMD EPYC 9V74 runner.
+There this engine's read p99 on C was 21 to 28 us before the change, not
+the 101 to 138 us measured on the Intel Xeon 6975P-C runners of the
+read-path runs, so the decision's p99 test had no tail to remove. Its
+outcome is written up as measured: by the rule above the change does not
+merge on that run.
+
+Second run, same script and arms, this branch's head (same engine code
+as 644ddcd; only results files differ), on the runner model where the
+tail was measured: the script exits before building unless `lscpu` reports
+`Intel(R) Xeon(R) 6975P-C`, and is dispatched again until one does. The
+runner model is the only condition; no run that reaches the timed loop is
+discarded.
+
+Predictions and the decision rule are the ones above, unchanged: the
+change merges if C's read p99 (head over base) is below 0.9 in both
+orders and no workload's throughput is below 0.95 in both orders.
