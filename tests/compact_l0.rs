@@ -72,7 +72,7 @@ fn compact_l0_leaves_nothing_due_when_l0_pushes_l1_over_its_size() {
         db.flush().unwrap();
         db.compact_all().unwrap();
         let levels = db.stats().levels;
-        if levels[0].0 > 0 && levels[0].1 + levels[1].1 > l1_max as u64 {
+        if levels[0].0 > 0 && levels[0].1 + levels[1].1 > l1_max {
             found = true;
             break;
         }
