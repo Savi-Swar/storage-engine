@@ -54,6 +54,7 @@ tempfile = "3"
 # Disk-write counters for the fill benchmarks (src/bin/ycsb.rs).
 libc = "0.2"
 rocksdb = { version = "0.22", optional = true, default-features = false, features = ["lz4"] }
+papaya = "0.2.5"
 
 [features]
 default = []

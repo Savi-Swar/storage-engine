@@ -1,7 +1,7 @@
 use super::block::{Block, BlockIter};
 use super::{BlockHandle, Compression, BLOCK_TRAILER_LEN, FOOTER_LEN, FORMAT_VERSION, MAGIC};
 use crate::bloom::Bloom;
-use crate::cache::ShardedLru;
+use crate::cache::ClockCache;
 use crate::coding::{get_u32, get_u64};
 use crate::error::{corrupt, Result};
 use std::cmp::Ordering;
@@ -10,7 +10,7 @@ use std::os::unix::fs::FileExt;
 use std::path::Path;
 use std::sync::Arc;
 
-pub type BlockCache = ShardedLru<(u64, u64), Block>;
+pub type BlockCache = ClockCache<(u64, u64), Block>;
 
 /// An open SSTable. Cheap to share (`Arc<Table>`); all reads use `pread`,
 /// so there is no seek state and concurrent readers need no lock.
