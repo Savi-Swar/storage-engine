@@ -1,0 +1,679 @@
+{
+ "run": "48811071411",
+ "cpu": "Intel(R) Xeon(R) 6975P-C",
+ "gate": "GATE pass: base C read p99 143.999 us",
+ "records": 1000000,
+ "ops": 1000000,
+ "threads": 8,
+ "orders": {
+  "1": [
+   "base",
+   "a",
+   "m",
+   "b",
+   "rocks"
+  ],
+  "2": [
+   "a",
+   "m",
+   "b",
+   "rocks",
+   "base"
+  ],
+  "3": [
+   "m",
+   "b",
+   "rocks",
+   "base",
+   "a"
+  ],
+  "4": [
+   "b",
+   "rocks",
+   "base",
+   "a",
+   "m"
+  ],
+  "5": [
+   "rocks",
+   "base",
+   "a",
+   "m",
+   "b"
+  ],
+  "6": [
+   "rocks",
+   "b",
+   "m",
+   "a",
+   "base"
+  ],
+  "7": [
+   "b",
+   "m",
+   "a",
+   "base",
+   "rocks"
+  ],
+  "8": [
+   "m",
+   "a",
+   "base",
+   "rocks",
+   "b"
+  ],
+  "9": [
+   "a",
+   "base",
+   "rocks",
+   "b",
+   "m"
+  ],
+  "10": [
+   "base",
+   "rocks",
+   "b",
+   "m",
+   "a"
+  ]
+ },
+ "medians": {
+  "base": {
+   "read_p99_us": 138.36700000000002,
+   "ops_per_sec": 1024776.7067408073,
+   "yields_per_op": 0.040774000000000005,
+   "switches_per_op": 0.040984999999999994,
+   "futex_per_op": 0.019537
+  },
+  "a": {
+   "read_p99_us": 108.799,
+   "ops_per_sec": 950997.4074172028,
+   "yields_per_op": 0.0746105,
+   "switches_per_op": 0.0740145,
+   "futex_per_op": 0.019344
+  },
+  "m": {
+   "read_p99_us": 17.823,
+   "ops_per_sec": 913985.98804597,
+   "yields_per_op": 1e-06,
+   "switches_per_op": 0.008815,
+   "futex_per_op": 0.049234
+  },
+  "b": {
+   "read_p99_us": 121.727,
+   "ops_per_sec": 909548.6868038953,
+   "yields_per_op": 0.028627,
+   "switches_per_op": 0.029323000000000002,
+   "futex_per_op": 0.0240965
+  },
+  "rocks": {
+   "read_p99_us": 9.595,
+   "ops_per_sec": 1146598.4772824177,
+   "yields_per_op": 0.0,
+   "switches_per_op": 0.0047525,
+   "futex_per_op": 0.04697
+  }
+ },
+ "over_base": {
+  "a": {
+   "read_p99_us": {
+    "all": 0.7863074287944379,
+    "arm_first": 1.1445869686457262,
+    "arm_second": 0.6963614798400556
+   },
+   "ops_per_sec": {
+    "all": 0.9280045117748122,
+    "arm_first": 1.266880472993514,
+    "arm_second": 0.8376458016645741
+   },
+   "yields_per_op": {
+    "all": 1.8298548094373863,
+    "arm_first": 0.11280568926731331,
+    "arm_second": 3.6839145106861646
+   },
+   "switches_per_op": {
+    "all": 1.8058923996584118,
+    "arm_first": 0.13497441049954473,
+    "arm_second": 3.523902118740372
+   },
+   "futex_per_op": {
+    "all": 0.9901213082868404,
+    "arm_first": 1.361692789968652,
+    "arm_second": 0.8666400877105551
+   }
+  },
+  "m": {
+   "read_p99_us": {
+    "all": 0.12880961500935914,
+    "arm_first": 0.15697932716393645,
+    "arm_second": 0.13658701063913742
+   },
+   "ops_per_sec": {
+    "all": 0.89188794205989,
+    "arm_first": 1.0556862117123649,
+    "arm_second": 0.9254097455475904
+   },
+   "switches_per_op": {
+    "all": 0.215078687324631,
+    "arm_first": 0.0592483280479764,
+    "arm_second": 0.20694967044622337
+   },
+   "futex_per_op": {
+    "all": 2.520038900547679,
+    "arm_first": 3.9940438871473356,
+    "arm_second": 1.7299328191092314
+   }
+  },
+  "b": {
+   "read_p99_us": {
+    "all": 0.8797401114427572,
+    "arm_first": 0.8817245602719175,
+    "arm_second": 0.9063354162033417
+   },
+   "ops_per_sec": {
+    "all": 0.8875579243956643,
+    "arm_first": 0.8851383932133948,
+    "arm_second": 0.8703178333989721
+   },
+   "yields_per_op": {
+    "all": 0.7020895668808553,
+    "arm_first": 0.6972205364728729,
+    "arm_second": 0.7070601937898049
+   },
+   "switches_per_op": {
+    "all": 0.7154568744662683,
+    "arm_first": 0.7368988147712803,
+    "arm_second": 0.6868041036612048
+   },
+   "futex_per_op": {
+    "all": 1.2333776936070022,
+    "arm_first": 1.2242652755539485,
+    "arm_second": 1.218711122169694
+   }
+  },
+  "rocks": {
+   "read_p99_us": {
+    "all": 0.0693445691530495,
+    "arm_first": 0.09747540758065626,
+    "arm_second": 0.0636985171209045
+   },
+   "ops_per_sec": {
+    "all": 1.1188764047233777,
+    "arm_first": 1.2831843015135567,
+    "arm_second": 1.155738539036951
+   },
+   "switches_per_op": {
+    "all": 0.11595705746004636,
+    "arm_first": 0.03476810385466149,
+    "arm_second": 0.105176804780096
+   },
+   "futex_per_op": {
+    "all": 2.404156216409889,
+    "arm_first": 2.912664576802508,
+    "arm_second": 2.4369743717342627
+   }
+  }
+ },
+ "runs": {
+  "base": [
+   {
+    "round": 1,
+    "position": 1,
+    "read_p99_us": 143.999,
+    "ops_per_sec": 1037380.7518636509,
+    "yields_per_op": 0.039121,
+    "switches_per_op": 0.041134,
+    "futex_per_op": 0.020124
+   },
+   {
+    "round": 2,
+    "position": 5,
+    "read_p99_us": 91.135,
+    "ops_per_sec": 779842.4367972447,
+    "yields_per_op": 0.302049,
+    "switches_per_op": 0.275693,
+    "futex_per_op": 0.01595
+   },
+   {
+    "round": 3,
+    "position": 4,
+    "read_p99_us": 141.951,
+    "ops_per_sec": 1036036.2413765524,
+    "yields_per_op": 0.040005,
+    "switches_per_op": 0.039291,
+    "futex_per_op": 0.019361
+   },
+   {
+    "round": 4,
+    "position": 3,
+    "read_p99_us": 138.751,
+    "ops_per_sec": 1056651.1209653008,
+    "yields_per_op": 0.039844,
+    "switches_per_op": 0.039064,
+    "futex_per_op": 0.020066
+   },
+   {
+    "round": 5,
+    "position": 2,
+    "read_p99_us": 101.759,
+    "ops_per_sec": 879766.9010440179,
+    "yields_per_op": 0.143502,
+    "switches_per_op": 0.137885,
+    "futex_per_op": 0.014397
+   },
+   {
+    "round": 6,
+    "position": 5,
+    "read_p99_us": 91.711,
+    "ops_per_sec": 822185.3320087885,
+    "yields_per_op": 0.25456,
+    "switches_per_op": 0.236898,
+    "futex_per_op": 0.01581
+   },
+   {
+    "round": 7,
+    "position": 4,
+    "read_p99_us": 137.983,
+    "ops_per_sec": 1060568.321889248,
+    "yields_per_op": 0.041195,
+    "switches_per_op": 0.040836,
+    "futex_per_op": 0.019713
+   },
+   {
+    "round": 8,
+    "position": 3,
+    "read_p99_us": 105.791,
+    "ops_per_sec": 793633.5655037431,
+    "yields_per_op": 0.165364,
+    "switches_per_op": 0.159245,
+    "futex_per_op": 0.015676
+   },
+   {
+    "round": 9,
+    "position": 2,
+    "read_p99_us": 139.391,
+    "ops_per_sec": 1044864.4558309292,
+    "yields_per_op": 0.040353,
+    "switches_per_op": 0.038987,
+    "futex_per_op": 0.02014
+   },
+   {
+    "round": 10,
+    "position": 1,
+    "read_p99_us": 140.799,
+    "ops_per_sec": 1013517.1721050622,
+    "yields_per_op": 0.040129,
+    "switches_per_op": 0.039599,
+    "futex_per_op": 0.020095
+   }
+  ],
+  "a": [
+   {
+    "round": 1,
+    "position": 2,
+    "read_p99_us": 112.767,
+    "ops_per_sec": 867831.4079614144,
+    "yields_per_op": 0.1324,
+    "switches_per_op": 0.124117,
+    "futex_per_op": 0.018682
+   },
+   {
+    "round": 2,
+    "position": 1,
+    "read_p99_us": 94.399,
+    "ops_per_sec": 1093353.1032566782,
+    "yields_per_op": 0.016548,
+    "switches_per_op": 0.019253,
+    "futex_per_op": 0.02004
+   },
+   {
+    "round": 3,
+    "position": 5,
+    "read_p99_us": 91.839,
+    "ops_per_sec": 817464.4598252235,
+    "yields_per_op": 0.262284,
+    "switches_per_op": 0.249529,
+    "futex_per_op": 0.01739
+   },
+   {
+    "round": 4,
+    "position": 4,
+    "read_p99_us": 96.639,
+    "ops_per_sec": 843379.3846252633,
+    "yields_per_op": 0.176757,
+    "switches_per_op": 0.168751,
+    "futex_per_op": 0.016419
+   },
+   {
+    "round": 5,
+    "position": 3,
+    "read_p99_us": 98.047,
+    "ops_per_sec": 892168.4310470592,
+    "yields_per_op": 0.147375,
+    "switches_per_op": 0.139543,
+    "futex_per_op": 0.016293
+   },
+   {
+    "round": 6,
+    "position": 4,
+    "read_p99_us": 126.975,
+    "ops_per_sec": 1096887.6314734588,
+    "yields_per_op": 0.02251,
+    "switches_per_op": 0.024757,
+    "futex_per_op": 0.020006
+   },
+   {
+    "round": 7,
+    "position": 3,
+    "read_p99_us": 132.351,
+    "ops_per_sec": 1041610.5423036233,
+    "yields_per_op": 0.022585,
+    "switches_per_op": 0.025589,
+    "futex_per_op": 0.021719
+   },
+   {
+    "round": 8,
+    "position": 2,
+    "read_p99_us": 121.087,
+    "ops_per_sec": 1020773.240731643,
+    "yields_per_op": 0.018654,
+    "switches_per_op": 0.021494,
+    "futex_per_op": 0.023265
+   },
+   {
+    "round": 9,
+    "position": 1,
+    "read_p99_us": 116.031,
+    "ops_per_sec": 997364.7648131403,
+    "yields_per_op": 0.017587,
+    "switches_per_op": 0.020919,
+    "futex_per_op": 0.023765
+   },
+   {
+    "round": 10,
+    "position": 5,
+    "read_p99_us": 104.831,
+    "ops_per_sec": 904630.0500212653,
+    "yields_per_op": 0.126636,
+    "switches_per_op": 0.12244,
+    "futex_per_op": 0.01836
+   }
+  ],
+  "m": [
+   {
+    "round": 1,
+    "position": 3,
+    "read_p99_us": 21.583,
+    "ops_per_sec": 705676.3673378825,
+    "yields_per_op": 1e-06,
+    "switches_per_op": 0.012677,
+    "futex_per_op": 0.076514
+   },
+   {
+    "round": 2,
+    "position": 2,
+    "read_p99_us": 21.407,
+    "ops_per_sec": 862589.8002130575,
+    "yields_per_op": 0.0,
+    "switches_per_op": 0.011768,
+    "futex_per_op": 0.077201
+   },
+   {
+    "round": 3,
+    "position": 1,
+    "read_p99_us": 16.607,
+    "ops_per_sec": 867969.7184738308,
+    "yields_per_op": 1e-06,
+    "switches_per_op": 0.009435,
+    "futex_per_op": 0.063705
+   },
+   {
+    "round": 4,
+    "position": 5,
+    "read_p99_us": 21.391,
+    "ops_per_sec": 865115.2443677925,
+    "yields_per_op": 0.0,
+    "switches_per_op": 0.011829,
+    "futex_per_op": 0.074372
+   },
+   {
+    "round": 5,
+    "position": 4,
+    "read_p99_us": 10.575,
+    "ops_per_sec": 1096183.9768363347,
+    "yields_per_op": 1e-06,
+    "switches_per_op": 0.007181,
+    "futex_per_op": 0.030233
+   },
+   {
+    "round": 6,
+    "position": 3,
+    "read_p99_us": 11.295,
+    "ops_per_sec": 1046674.0830433499,
+    "yields_per_op": 1e-06,
+    "switches_per_op": 0.006941,
+    "futex_per_op": 0.029633
+   },
+   {
+    "round": 7,
+    "position": 2,
+    "read_p99_us": 12.535,
+    "ops_per_sec": 1022836.196878506,
+    "yields_per_op": 2e-06,
+    "switches_per_op": 0.00808,
+    "futex_per_op": 0.034561
+   },
+   {
+    "round": 8,
+    "position": 1,
+    "read_p99_us": 194.303,
+    "ops_per_sec": 779573.9172958981,
+    "yields_per_op": 1.4e-05,
+    "switches_per_op": 0.045566,
+    "futex_per_op": 0.321722
+   },
+   {
+    "round": 9,
+    "position": 5,
+    "read_p99_us": 19.039,
+    "ops_per_sec": 960002.2576181091,
+    "yields_per_op": 3e-06,
+    "switches_per_op": 0.008195,
+    "futex_per_op": 0.034763
+   },
+   {
+    "round": 10,
+    "position": 4,
+    "read_p99_us": 12.031,
+    "ops_per_sec": 1031069.7984813775,
+    "yields_per_op": 2e-06,
+    "switches_per_op": 0.007353,
+    "futex_per_op": 0.034331
+   }
+  ],
+  "b": [
+   {
+    "round": 1,
+    "position": 4,
+    "read_p99_us": 94.207,
+    "ops_per_sec": 882082.0693391308,
+    "yields_per_op": 0.018984,
+    "switches_per_op": 0.023508,
+    "futex_per_op": 0.017802
+   },
+   {
+    "round": 2,
+    "position": 3,
+    "read_p99_us": 121.791,
+    "ops_per_sec": 917035.4540028864,
+    "yields_per_op": 0.02648,
+    "switches_per_op": 0.028554,
+    "futex_per_op": 0.023662
+   },
+   {
+    "round": 3,
+    "position": 2,
+    "read_p99_us": 137.727,
+    "ops_per_sec": 895942.1147424895,
+    "yields_per_op": 0.028722,
+    "switches_per_op": 0.030092,
+    "futex_per_op": 0.023703
+   },
+   {
+    "round": 4,
+    "position": 1,
+    "read_p99_us": 121.663,
+    "ops_per_sec": 1095576.4541657763,
+    "yields_per_op": 0.029973,
+    "switches_per_op": 0.032914,
+    "futex_per_op": 0.025104
+   },
+   {
+    "round": 5,
+    "position": 5,
+    "read_p99_us": 92.607,
+    "ops_per_sec": 944360.0554330664,
+    "yields_per_op": 0.022315,
+    "switches_per_op": 0.022776,
+    "futex_per_op": 0.021262
+   },
+   {
+    "round": 6,
+    "position": 2,
+    "read_p99_us": 111.935,
+    "ops_per_sec": 902061.919604904,
+    "yields_per_op": 0.023754,
+    "switches_per_op": 0.024625,
+    "futex_per_op": 0.021388
+   },
+   {
+    "round": 7,
+    "position": 1,
+    "read_p99_us": 117.631,
+    "ops_per_sec": 1075595.0926145995,
+    "yields_per_op": 0.029634,
+    "switches_per_op": 0.030427,
+    "futex_per_op": 0.026416
+   },
+   {
+    "round": 8,
+    "position": 5,
+    "read_p99_us": 145.279,
+    "ops_per_sec": 840339.4075404656,
+    "yields_per_op": 0.030417,
+    "switches_per_op": 0.031083,
+    "futex_per_op": 0.024999
+   },
+   {
+    "round": 9,
+    "position": 4,
+    "read_p99_us": 126.335,
+    "ops_per_sec": 1028420.1586616591,
+    "yields_per_op": 0.032255,
+    "switches_per_op": 0.033045,
+    "futex_per_op": 0.027543
+   },
+   {
+    "round": 10,
+    "position": 3,
+    "read_p99_us": 134.655,
+    "ops_per_sec": 847657.9940728786,
+    "yields_per_op": 0.028532,
+    "switches_per_op": 0.028251,
+    "futex_per_op": 0.02449
+   }
+  ],
+  "rocks": [
+   {
+    "round": 1,
+    "position": 5,
+    "read_p99_us": 8.879,
+    "ops_per_sec": 1198940.9145839496,
+    "yields_per_op": 0.0,
+    "switches_per_op": 0.004741,
+    "futex_per_op": 0.046659
+   },
+   {
+    "round": 2,
+    "position": 4,
+    "read_p99_us": 8.911,
+    "ops_per_sec": 1160857.2224786815,
+    "yields_per_op": 0.0,
+    "switches_per_op": 0.004764,
+    "futex_per_op": 0.04667
+   },
+   {
+    "round": 3,
+    "position": 3,
+    "read_p99_us": 9.919,
+    "ops_per_sec": 1128903.0764109143,
+    "yields_per_op": 0.0,
+    "switches_per_op": 0.004928,
+    "futex_per_op": 0.046457
+   },
+   {
+    "round": 4,
+    "position": 2,
+    "read_p99_us": 10.119,
+    "ops_per_sec": 1114383.6820476495,
+    "yields_per_op": 0.0,
+    "switches_per_op": 0.004794,
+    "futex_per_op": 0.04727
+   },
+   {
+    "round": 5,
+    "position": 1,
+    "read_p99_us": 9.271,
+    "ops_per_sec": 1158029.5614699312,
+    "yields_per_op": 0.0,
+    "switches_per_op": 0.004621,
+    "futex_per_op": 0.046399
+   },
+   {
+    "round": 6,
+    "position": 1,
+    "read_p99_us": 10.183,
+    "ops_per_sec": 1119403.2010191996,
+    "yields_per_op": 0.0,
+    "switches_per_op": 0.004868,
+    "futex_per_op": 0.046276
+   },
+   {
+    "round": 7,
+    "position": 5,
+    "read_p99_us": 8.847,
+    "ops_per_sec": 1237862.1350976615,
+    "yields_per_op": 0.0,
+    "switches_per_op": 0.003736,
+    "futex_per_op": 0.048971
+   },
+   {
+    "round": 8,
+    "position": 4,
+    "read_p99_us": 10.279,
+    "ops_per_sec": 1135167.3930949043,
+    "yields_per_op": 0.0,
+    "switches_per_op": 0.004847,
+    "futex_per_op": 0.050567
+   },
+   {
+    "round": 9,
+    "position": 3,
+    "read_p99_us": 8.687,
+    "ops_per_sec": 1206196.4075326493,
+    "yields_per_op": 0.0,
+    "switches_per_op": 0.004295,
+    "futex_per_op": 0.050149
+   },
+   {
+    "round": 10,
+    "position": 2,
+    "read_p99_us": 10.887,
+    "ops_per_sec": 1097272.3307633954,
+    "yields_per_op": 0.0,
+    "switches_per_op": 0.004127,
+    "futex_per_op": 0.048353
+   }
+  ]
+ }
+}
