@@ -4,9 +4,14 @@
 //! offset).
 
 use parking_lot::Mutex;
+// Lock variant: the sharded LRU (table cache) uses std's Mutex; the CLOCK cache's rings keep parking_lot's.
+// std's Mutex on Linux spins briefly, then sleeps on a futex; parking_lot's
+// spin-wait calls sched_yield before it parks.
 use std::collections::{HashMap, VecDeque};
 use std::hash::{BuildHasher, Hash, RandomState};
 use std::sync::atomic::{AtomicBool, Ordering};
+#[allow(unused_imports)]
+use std::sync::Mutex as StdMutex;
 use std::sync::{Arc, Weak};
 
 const NIL: usize = usize::MAX;
@@ -122,7 +127,7 @@ impl<K: Hash + Eq + Clone, V> LruShard<K, V> {
 }
 
 pub struct ShardedLru<K, V> {
-    shards: Vec<Mutex<LruShard<K, V>>>,
+    shards: Vec<StdMutex<LruShard<K, V>>>,
     hasher: RandomState,
 }
 
@@ -133,30 +138,39 @@ impl<K: Hash + Eq + Clone, V> ShardedLru<K, V> {
         let per = capacity.div_ceil(shards);
         ShardedLru {
             shards: (0..shards)
-                .map(|_| Mutex::new(LruShard::new(per)))
+                .map(|_| StdMutex::new(LruShard::new(per)))
                 .collect(),
             hasher: RandomState::new(),
         }
     }
 
-    fn shard(&self, key: &K) -> &Mutex<LruShard<K, V>> {
+    fn shard(&self, key: &K) -> std::sync::MutexGuard<'_, LruShard<K, V>> {
+        // A panic inside a shard leaves it consistent, so a poisoned lock is used as is.
+        let m = self.shard_of(key);
+        m.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    fn shard_of(&self, key: &K) -> &StdMutex<LruShard<K, V>> {
         &self.shards[(self.hasher.hash_one(key) as usize) % self.shards.len()]
     }
 
     pub fn get(&self, key: &K) -> Option<Arc<V>> {
-        self.shard(key).lock().get(key)
+        self.shard(key).get(key)
     }
 
     pub fn insert(&self, key: K, value: Arc<V>, charge: usize) {
-        self.shard(&key).lock().insert(key, value, charge)
+        self.shard(&key).insert(key, value, charge)
     }
 
     pub fn remove(&self, key: &K) {
-        self.shard(key).lock().remove(key)
+        self.shard(key).remove(key)
     }
 
     pub fn usage(&self) -> usize {
-        self.shards.iter().map(|s| s.lock().usage).sum()
+        self.shards
+            .iter()
+            .map(|s| s.lock().unwrap_or_else(|e| e.into_inner()).usage)
+            .sum()
     }
 }
 
