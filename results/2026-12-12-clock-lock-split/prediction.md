@@ -157,3 +157,19 @@ dispatch and reported next to the first dispatch's, not in place of them.
 A smoke run of the changed script (`SMOKE=1`) goes first, after
 `check.sh` passes at the exact commit, and must end COMPLETE with a
 profile line for every arm.
+
+Before any further smoke or dispatch (Dec 12, later): the profile's
+window placement is now in `runner/runphase.sh` and `runner/runphase.py`,
+which future runners that profile a YCSB run are to source. It waits for
+the `] load:` marker and then for the client threads, as before, but no
+longer trusts that cue: after each run it places the traced window from
+the harness's own times (the marker, plus the row's `settle_secs`, plus
+its run seconds) and from the tracer's own wall-clock start and end lines,
+and stops the script if the window starts before the run phase, ends less
+than 0.1 s before its end, or shows the load's signature (any `fsync`, or
+more than 200 writes, counted in the window by the same `bpftrace`
+script). Operations in the window are the run's throughput times the
+traced window's length. `check.sh` tests a good window and each way to
+fail. The smoke run started at 58cbb8e (offload 49006491353) ran without
+these checks; it is reported but is neither a measurement nor the smoke
+this addendum requires. Predictions and decision are unchanged.

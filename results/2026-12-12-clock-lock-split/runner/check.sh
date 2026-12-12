@@ -78,4 +78,19 @@ if python3 -I "$here/waits.py" x "$tmp/empty.out" 1000 > /dev/null 2>&1; then ec
 { cat "$tmp/w.out"; printf '\n@n[pl, _RINvNtCsX_3lsm2rt4lockNtNtB4_2db6WriterEB4_]: 50\n@s[pl, _RINvNtCsX_3lsm2rt4lockNtNtB4_2db6WriterEB4_]: 900\n@w[pl, _RINvNtCsX_3lsm2rt4lockNtNtB4_2db6WriterEB4_]: \n[16, 32)              50 |@@@@|\n'; } > "$tmp/wl.out"
 if python3 -I "$here/waits.py" x "$tmp/wl.out" 100000 > "$tmp/wl.txt" 2>&1; then echo "check: a load-phase window passed"; exit 1; fi
 grep -q "not in C's run phase" "$tmp/wl.txt" || { echo "check: load-phase window failed for another reason"; cat "$tmp/wl.txt"; exit 1; }
-echo "check OK: bash -n, shellcheck, class gate, order balance, arm lookup, waits.py"
+# runphase.sh lints clean; runphase.py places a window from the harness's
+# times (load marker at 1000.0, settle 5 s, run 30 s: run phase 1005 to 1035).
+bash -n "$here/runphase.sh"
+shellcheck -s bash -S warning "$here/runphase.sh"
+echo '{"load":{"settle_secs":5.0},"run":{"secs":30.0,"ops_per_sec":1000000}}' > "$tmp/rp.jsonl"
+rp() { printf 'Attaching 9 probes...\nTRACE_START %s\n%s\nTRACE_END %s\n' "$1" "$3" "$2" > "$tmp/rp.out"; python3 -I "$here/runphase.py" x "$tmp/rp.jsonl" 1000.0 "$tmp/rp.out" 2> "$tmp/rp.err"; }
+[ "$(rp 1008.0 1018.0 '@rp_write: 12')" = 10000000 ] || { echo "check: runphase.py rejected a good window"; cat "$tmp/rp.err"; exit 1; }
+grep -q 'window=\[+3.00, +13.00\] s from run start' "$tmp/rp.err" || { echo "check: RUNPHASE line"; cat "$tmp/rp.err"; exit 1; }
+for bad in "1003.0 1013.0 x|starts" "1026.0 1035.0 x|too late" "1008.0 1018.0 @rp_fsync: 1|fsyncs" "1008.0 1018.0 @rp_write: 201|writes" ; do
+  set -- ${bad%%|*}; why=${bad##*|}
+  if rp "$1" "$2" "${*:3}" > /dev/null; then echo "check: runphase.py passed a window that should fail on: $why"; exit 1; fi
+  grep -q "PIPELINE FAILED.*$why" "$tmp/rp.err" || { echo "check: runphase.py failed for another reason than $why"; cat "$tmp/rp.err"; exit 1; }
+done
+printf 'Attaching 9 probes...\n' > "$tmp/rp.out"
+if python3 -I "$here/runphase.py" x "$tmp/rp.jsonl" 1000.0 "$tmp/rp.out" > /dev/null 2>&1; then echo "check: runphase.py passed with no window lines"; exit 1; fi
+echo "check OK: bash -n, shellcheck, class gate, order balance, arm lookup, waits.py, runphase"

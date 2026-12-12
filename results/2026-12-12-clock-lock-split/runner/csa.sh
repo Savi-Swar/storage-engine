@@ -76,46 +76,36 @@ sudo apt-get install -y -qq bpftrace > /dev/null 2>&1 || echo "bpftrace install 
 BT=$(command -v bpftrace || true); [ -n "$BT" ] || { echo "PIPELINE FAILED: no bpftrace"; exit 1; }
 "$BT" --version
 PN=30000000; WIN=10
+# shellcheck source=runphase.sh
+. results/2026-12-12-clock-lock-split/runner/runphase.sh
 for arm in base clock csm ctc cboth; do
   bin=$PWD/bin/ycsb-$arm
   pl=$(sudo "$BT" -l "uprobe:$bin:*8RawMutex9lock_slow" | head -n 1)
   sd=$(sudo "$BT" -l "uprobe:$bin:*5Mutex14lock_contended" | grep -i 'futex' | head -n 1 || true)
   [ -n "$pl" ] || { echo "PIPELINE FAILED: no parking_lot lock_slow in $arm"; exit 1; }
   echo "probes $arm: $pl ${sd:-(no std futex Mutex::lock_contended)}"
-  {
-    echo "${pl}{ @t[tid] = nsecs; @ra[tid] = *uptr((uint64 *)reg(\"sp\")); }"
-    echo "${pl/uprobe:/uretprobe:} /@t[tid]/ { \$d = (nsecs - @t[tid]) / 1000; @n[\"pl\", usym(@ra[tid])] = count(); @s[\"pl\", usym(@ra[tid])] = sum(\$d); @w[\"pl\", usym(@ra[tid])] = hist(\$d); delete(@t[tid]); delete(@ra[tid]); }"
-    if [ -n "$sd" ]; then
-      echo "${sd}{ @u[tid] = nsecs; @rb[tid] = *uptr((uint64 *)reg(\"sp\")); }"
-      echo "${sd/uprobe:/uretprobe:} /@u[tid]/ { \$d = (nsecs - @u[tid]) / 1000; @n[\"std\", usym(@rb[tid])] = count(); @s[\"std\", usym(@rb[tid])] = sum(\$d); @w[\"std\", usym(@rb[tid])] = hist(\$d); delete(@u[tid]); delete(@rb[tid]); }"
-    fi
-    echo "interval:s:$WIN { clear(@t); clear(@ra); clear(@u); clear(@rb); exit(); }"
-  } > "out/waits-$arm.bt"
   rm -rf "$D"
   "$bin" --engine lsm --settle-l0-empty --workload c --records $N --ops $PN --threads 8 --seed 9 \
     --dir "$D" --json "out/prof-$arm.jsonl" > "out/prof-$arm.txt" 2>&1 &
   pid=$!
-  # The load also runs on 8 threads: wait for its end (the harness prints
-  # "] load:"), then for 8 more threads, the run phase's clients.
-  until grep -q '\] load:' "out/prof-$arm.txt" 2>/dev/null; do sleep 0.05; kill -0 $pid; done
-  tload=$(date +%s.%N)
-  n0=$(ls /proc/$pid/task | wc -l)
-  until [ "$(ls /proc/$pid/task 2>/dev/null | wc -l)" -ge $((n0 + 8)) ]; do sleep 0.05; kill -0 $pid; done
-  tstart=$(date +%s.%N); sleep 2
-  echo "window $arm: run phase seen $(python3 -I -c "import sys; print('%.2f' % (float(sys.argv[1]) - float(sys.argv[2])))" "$tstart" "$tload") s after the load line; bpftrace started 2 s later"
+  rp_wait $pid "out/prof-$arm.txt" 8
+  sleep 2
+  {
+    echo "${pl}/pid == $pid/ { @t[tid] = nsecs; @ra[tid] = *uptr((uint64 *)reg(\"sp\")); }"
+    echo "${pl/uprobe:/uretprobe:} /@t[tid]/ { \$d = (nsecs - @t[tid]) / 1000; @n[\"pl\", usym(@ra[tid])] = count(); @s[\"pl\", usym(@ra[tid])] = sum(\$d); @w[\"pl\", usym(@ra[tid])] = hist(\$d); delete(@t[tid]); delete(@ra[tid]); }"
+    if [ -n "$sd" ]; then
+      echo "${sd}/pid == $pid/ { @u[tid] = nsecs; @rb[tid] = *uptr((uint64 *)reg(\"sp\")); }"
+      echo "${sd/uprobe:/uretprobe:} /@u[tid]/ { \$d = (nsecs - @u[tid]) / 1000; @n[\"std\", usym(@rb[tid])] = count(); @s[\"std\", usym(@rb[tid])] = sum(\$d); @w[\"std\", usym(@rb[tid])] = hist(\$d); delete(@u[tid]); delete(@rb[tid]); }"
+    fi
+    rp_bt_lines $pid $WIN
+    if [ -n "$sd" ]; then echo "END { clear(@t); clear(@ra); clear(@u); clear(@rb); }"; else echo "END { clear(@t); clear(@ra); }"; fi
+  } > "out/waits-$arm.bt"
   # shellcheck disable=SC2024  # the output files are ours; only bpftrace needs root
   sudo "$BT" -p $pid "out/waits-$arm.bt" > "out/waits-$arm.out" 2> "out/waits-$arm.err" || echo "bpftrace rc=$? for $arm"
-  w1=$(date +%s.%N)
   wait $pid || { echo "rc!=0 prof $arm"; cat "out/prof-$arm.txt"; exit 1; }
   head -n 3 "out/waits-$arm.err"
-  python3 -I -c "
-import json, sys
-r = json.loads(open(sys.argv[1]).read().splitlines()[-1])
-tstart, w1 = float(sys.argv[2]), float(sys.argv[3])
-assert r['run']['secs'] >= (w1 - tstart) + 0.5, 'PIPELINE FAILED: run phase %.1f s shorter than the window' % r['run']['secs']
-print('%.0f' % (r['run']['ops_per_sec'] * float(sys.argv[4])))
-print('PROF arm=%s p99_read=%s run_secs=%.1f window_end_after_start_s=%.1f' % (sys.argv[5], r['run']['per_op']['read']['p99_us'], r['run']['secs'], w1 - tstart), file=sys.stderr)
-" "out/prof-$arm.jsonl" "$tstart" "$w1" "$WIN" "$arm" > "out/ops-$arm.txt"
+  python3 -I results/2026-12-12-clock-lock-split/runner/runphase.py "$arm" "out/prof-$arm.jsonl" "$RP_TLOAD" "out/waits-$arm.out" > "out/ops-$arm.txt"
+  python3 -I -c "import json,sys; r=json.loads(open(sys.argv[1]).read().splitlines()[-1]); print('PROF arm=%s p99_read=%s run_secs=%.1f' % (sys.argv[2], r['run']['per_op']['read']['p99_us'], r['run']['secs']))" "out/prof-$arm.jsonl" "$arm"
   python3 -I results/2026-12-12-clock-lock-split/runner/waits.py "$arm" "out/waits-$arm.out" "$(cat "out/ops-$arm.txt")"
 done
 rm -rf "$D"
