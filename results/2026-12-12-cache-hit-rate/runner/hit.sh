@@ -78,7 +78,7 @@ for line in open(f'out/sc-{arm}.counts'):
     if m: c[m[1]] = int(m[2])
 assert c, 'no syscount lines'
 tstart = w0 - 2  # the window starts 2 s after the run phase is seen
-assert r['run']['secs'] >= (w1 - tstart) + 0.5, f"PIPELINE FAILED: run phase {r['run']['secs']:.1f} s shorter than the window"
+assert r['run']['secs'] >= (w1 - tstart) + 0.5, 'PIPELINE FAILED: run phase %.1f s shorter than the window' % r['run']['secs']
 print(f\"SYSCALLS arm={arm} window_s={w1 - w0:.1f} ops_in_window={ops:.0f} futex_per_kop={1000 * c.get('futex', 0) / ops:.2f} sched_yield_per_kop={1000 * c.get('sched_yield', 0) / ops:.2f} p99_read={r['run']['per_op']['read']['p99_us']} run_secs={r['run']['secs']:.1f}\")
 " $arm $w0 $w1
   head -12 out/sc-$arm.counts

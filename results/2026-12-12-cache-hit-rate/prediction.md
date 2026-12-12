@@ -61,3 +61,12 @@ Part 2 now takes the count at launch, as the E profile's driver does.
 Part 1 ran; at 100,000 records the whole table fits the cache, so its
 hit rates are not the measured ones. Nothing else changes; the log is in
 `smoke/`.
+
+Second smoke run (offload 48936711539, AMD EPYC 7763): part 1 ran again;
+part 2 stopped in its first report. The check that a run outlasts its
+window, added before the first smoke run, used double quotes inside the
+shell's double-quoted Python string, which split the code into separate
+words. It now uses single quotes, and the report was run locally on made
+up inputs, once passing and once with a run shorter than its window
+(which stops the script as intended). Nothing else changes; the log is in
+`smoke/`.
