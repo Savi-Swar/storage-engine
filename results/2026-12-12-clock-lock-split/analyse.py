@@ -10,6 +10,7 @@ import json
 import pathlib
 import re
 import statistics
+import sys
 
 here = pathlib.Path(__file__).parent
 SHA = {
@@ -84,7 +85,34 @@ for log in sorted(here.glob("runner-tail/run-*.txt")):
             for w in ("p99", "tput"):
                 run["vs"][f"{a}/{b} {c} {w}"] = [round(ratio(rows, order, a, b, wl, th, w, f), 3) for f in (None, True, False)]
     out["runs"].append(run)
+# Not a measurement: the passing smoke run's profile pass (100,000 records),
+# reported as a lead. Long waits per thousand operations, by arm.
+sys.path.insert(0, str(here / "runner"))
+import waits  # noqa: E402
+
+smoke = (here / "smoke" / "run-49008424592.txt").read_text()
+out["smoke_profile_49008424592"] = {}
+for arm in ARMS:
+    raw = re.search(rf"^== waits {arm}\n(.*?)(?=^== |\Z)", smoke, re.M | re.S)[1]
+    n, s, w = waits.parse(raw)
+    wl = re.search(rf"^WAITS arm={arm} .*waits=(\d+) waits_per_kop=([\d.]+)", smoke, re.M)
+    ops = int(wl[1]) * 1000 / float(wl[2])
+    rp = re.search(rf"^RUNPHASE arm={arm} (.*)$", smoke, re.M)[1]
+    b = [x for k in w for x in w[k]]
+    ge = lambda lo: sum(c for low, _, c in b if low >= lo)  # noqa: E731
+    tot = sum(n.values())
+    out["smoke_profile_49008424592"][arm] = {
+        "p99_read_us": float(re.search(rf"^PROF arm={arm} p99_read=([\d.]+)", smoke, re.M)[1]),
+        "runphase": rp,
+        "waits_per_kop": round(1000 * tot / ops, 1),
+        "waits_ge_32us_per_kop": round(1000 * ge(32) / ops, 2),
+        "share_of_waits_ge_32us": round(ge(32) / tot, 3),
+        "waits_ge_128us_per_kop": round(1000 * ge(128) / ops, 2),
+        "waits_ge_512us_per_kop": round(1000 * ge(512) / ops, 2),
+    }
 (here / "summary.json").write_text(json.dumps(out, indent=1) + "\n")
+for arm, v in out["smoke_profile_49008424592"].items():
+    print("smoke", arm, v)
 for run in out["runs"]:
     print(run["run"], run["model"], run["class"])
     for c, m in run["medians"].items():
