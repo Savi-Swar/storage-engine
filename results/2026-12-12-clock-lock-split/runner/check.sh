@@ -23,6 +23,8 @@ for want in "130.5 tail" "20.1 notail" "60 neither" "80 tail" "40 neither"; do
 done
 echo '{"workload":"e","threads":8,"run":{"per_op":{"read":{"p99_us":1}}}}' > "$tmp/row"
 if (eval "$row" < "$tmp/row") 2>/dev/null; then echo "check: a non-C row passed"; exit 1; fi
+# bpftrace needs a space between a probe and its /filter/ (smoke 49007136686).
+if grep -nE '\{(pl|sd)\}/' "$f"; then echo "check: a probe runs into its filter"; exit 1; fi
 # Order design: every pair of the four CLOCK variants in each order in 4 of 8 rounds.
 eval "$(grep -E '^perms(\+)?=' "$f")"
 [ "${#perms[@]}" = 9 ] || { echo "check: ${#perms[@]} entries in perms"; exit 1; }

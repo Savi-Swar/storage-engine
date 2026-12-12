@@ -91,10 +91,10 @@ for arm in base clock csm ctc cboth; do
   rp_wait $pid "out/prof-$arm.txt" 8
   sleep 2
   {
-    echo "${pl}/pid == $pid/ { @t[tid] = nsecs; @ra[tid] = *uptr((uint64 *)reg(\"sp\")); }"
+    echo "${pl} /pid == $pid/ { @t[tid] = nsecs; @ra[tid] = *uptr((uint64 *)reg(\"sp\")); }"
     echo "${pl/uprobe:/uretprobe:} /@t[tid]/ { \$d = (nsecs - @t[tid]) / 1000; @n[\"pl\", usym(@ra[tid])] = count(); @s[\"pl\", usym(@ra[tid])] = sum(\$d); @w[\"pl\", usym(@ra[tid])] = hist(\$d); delete(@t[tid]); delete(@ra[tid]); }"
     if [ -n "$sd" ]; then
-      echo "${sd}/pid == $pid/ { @u[tid] = nsecs; @rb[tid] = *uptr((uint64 *)reg(\"sp\")); }"
+      echo "${sd} /pid == $pid/ { @u[tid] = nsecs; @rb[tid] = *uptr((uint64 *)reg(\"sp\")); }"
       echo "${sd/uprobe:/uretprobe:} /@u[tid]/ { \$d = (nsecs - @u[tid]) / 1000; @n[\"std\", usym(@rb[tid])] = count(); @s[\"std\", usym(@rb[tid])] = sum(\$d); @w[\"std\", usym(@rb[tid])] = hist(\$d); delete(@u[tid]); delete(@rb[tid]); }"
     fi
     rp_bt_lines $pid $WIN

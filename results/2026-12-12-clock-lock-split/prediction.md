@@ -173,3 +173,11 @@ traced window's length. `check.sh` tests a good window and each way to
 fail. The smoke run started at 58cbb8e (offload 49006491353) ran without
 these checks; it is reported but is neither a measurement nor the smoke
 this addendum requires. Predictions and decision are unchanged.
+
+Smoke runs since (Dec 12): 49006491353 (at 58cbb8e, without the
+position checks; reported, not counted) and 49007136686 (at 7a575b8),
+which stopped on its first profile run, as it should: the `bpftrace`
+script had no space between a probe and its `/pid == .../` filter, so
+`bpftrace` refused it and `runphase.py` found no window lines. Fixed, and
+`check.sh` now fails on that pattern. Both logs are in `smoke/`. Nothing
+else changes.

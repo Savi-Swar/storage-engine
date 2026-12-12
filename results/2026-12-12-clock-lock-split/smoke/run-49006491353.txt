@@ -1,0 +1,294 @@
+repo Savi-Swar/storage-engine commit 58cbb8ed18560a5d7bc25deafb3a056c24757d70
+runner x86_64 nproc 4 mem 15G
+cmd: export SMOKE=1 GATE=clock
+# Which lock carries the CLOCK arm's C tail: a 2x2 of std's Mutex against
+# parking_lot's on the CLOCK cache's rings (the block cache's insert path)
+# and on the sharded LRU (the table cache), plus main as the tail gate.
+# YCSB C at 8 and 4 client threads and E at 8. Run by offload at the
+# prediction's commit (the csm arm); the others are fetched and checked by
+# SHA. SMOKE=1 changes only the record and operation counts.
+set -euo pipefail
+echo "== machine"; lscpu | grep -E 'Model name|^CPU\(s\)|Hypervisor'; uname -r; echo "nproc $(nproc)"; free -g | head -2
+N=1000000
+if [[ -n ${SMOKE:-} ]]; then N=100000; echo "SMOKE run: $N records and operations, otherwise the measured script; not a measurement"; fi
+export CARGO_TARGET_DIR=$PWD/../tgt
+cargo build --release --features rocksdb-bench --bin ycsb 2>&1 | tail -n 1
+mkdir -p bin out; cp ../tgt/release/ycsb bin/ycsb-csm
+CSM=$(git rev-parse HEAD); echo "commit csm $CSM"
+BASE=96ba51e9f0f5f1d07729d5deb9c487aab4e1238a
+CLOCK=404af071f19b275302600e87b560b3d2db6c33a8
+CTC=fa6349caecd26f51b1a95a4f4dcccc498797fb37
+CBOTH=110feaa4044778a115fbfe9de2db286ccfbae6f1
+commit_of() {
+  case $1 in
+    base) echo "$BASE" ;; clock) echo "$CLOCK" ;; csm) echo "$CSM" ;; ctc) echo "$CTC" ;; cboth) echo "$CBOTH" ;;
+    *) echo "PIPELINE FAILED: no commit for $1" >&2; return 1 ;;
+  esac
+}
+fetch_arm() { # name ref sha
+  local _
+  for _ in 1 2 3; do git fetch -q --depth 1 origin "$2" && break; echo "fetch $2 failed"; sleep 20; done
+  [ "$(git rev-parse FETCH_HEAD)" = "$3" ] || { echo "PIPELINE FAILED: $2 is $(git rev-parse FETCH_HEAD), not $3"; exit 1; }
+  git worktree add -q "../$1" FETCH_HEAD
+  (cd "../$1" && git log --oneline -1 && cargo build --release --features rocksdb-bench --bin ycsb 2>&1 | tail -n 1)
+  cp ../tgt/release/ycsb "bin/ycsb-$1"
+}
+fetch_arm base "$BASE" "$BASE"  # main at the prediction, by SHA
+fetch_arm clock refs/heads/profile/try-clock "$CLOCK"
+fetch_arm ctc refs/heads/profile/try-clock-tcstd "$CTC"
+fetch_arm cboth refs/heads/profile/try-clock-bothstd "$CBOTH"
+sha256sum bin/ycsb-*
+[ "$(sha256sum bin/ycsb-* | awk '{print $1}' | sort -u | wc -l)" = 5 ] || { echo "PIPELINE FAILED: two arms built the same binary"; exit 1; }
+D=$PWD/../ycsbdata
+# main first in every round (the gate and a reference, not scored against);
+# the four CLOCK variants in a Williams square, repeated, so each pair runs
+# in each order in 4 of the 8 rounds.
+perms=("" "clock csm cboth ctc" "csm ctc clock cboth" "ctc cboth csm clock" "cboth clock ctc csm")
+perms+=("${perms[@]:1}")
+conds=(c:8 c:4 e:8)
+for rd in 1 2 3 4 5 6 7 8; do
+  for cond in "${conds[@]}"; do
+    wl=${cond%%:*}; th=${cond##*:}
+    for arm in base ${perms[$rd]}; do
+      rm -rf "$D"
+      echo "== run rd=$rd wl=$wl th=$th arm=$arm $(date -u +%H:%M:%SZ) load $(cut -d' ' -f1 /proc/loadavg)" | tee -a out/order.txt
+      c=$(commit_of "$arm")
+      if ! BENCH_COMMIT=$c "bin/ycsb-$arm" --engine lsm --settle-l0-empty --workload "$wl" --records $N --ops $N --threads "$th" --seed $rd \
+          --dir "$D" --json "out/$arm.jsonl" > out/last.txt 2>&1; then
+        echo "rc!=0 on rd=$rd wl=$wl th=$th arm=$arm"; cat out/last.txt; exit 1
+      fi
+    done
+    if [[ $rd == 1 && $cond == c:8 ]]; then
+      # GATE names the arm whose round-1 C read p99 at 8 threads sets the
+      # class: main by the prediction, clock in the dispatches its addendum adds.
+      p99=$(tail -n 1 "out/${GATE:-base}.jsonl" | python3 -I -c "import json,sys; d=json.loads(sys.stdin.read()); assert d['workload']=='c' and d['threads']==8; print(d['run']['per_op']['read']['p99_us'])")
+      cls=$(python3 -I -c "import sys; p=float(sys.argv[1]); print('tail' if p >= 80 else 'notail' if p < 40 else 'neither')" "$p99")
+      echo "CLASS $cls: ${GATE:-base} C read p99 $p99 us in round 1"
+      if [[ -z ${SMOKE:-} && $cls != tail ]]; then
+        echo "STOP: class $cls; only a tail dispatch is scored"; for arm in base clock csm ctc cboth; do echo "== raw $arm"; cat "out/$arm.jsonl"; done; exit 0
+      fi
+    fi
+  done
+done
+# Profile pass, after the timed rounds so the probes touch no timed run:
+# every contended acquisition of a parking_lot RawMutex (lock_slow) or a std
+# futex Mutex (lock_contended), timed from entry to return and keyed by the
+# caller it returns to, during 10 seconds of one long C run at 8 threads
+# per arm. Durations are the measure; counts are context.
+sudo apt-get install -y -qq bpftrace > /dev/null 2>&1 || echo "bpftrace install failed"
+BT=$(command -v bpftrace || true); [ -n "$BT" ] || { echo "PIPELINE FAILED: no bpftrace"; exit 1; }
+"$BT" --version
+PN=30000000; WIN=10
+for arm in base clock csm ctc cboth; do
+  bin=$PWD/bin/ycsb-$arm
+  pl=$(sudo "$BT" -l "uprobe:$bin:*8RawMutex9lock_slow" | head -n 1)
+  sd=$(sudo "$BT" -l "uprobe:$bin:*5Mutex14lock_contended" | grep -i 'futex' | head -n 1 || true)
+  [ -n "$pl" ] || { echo "PIPELINE FAILED: no parking_lot lock_slow in $arm"; exit 1; }
+  echo "probes $arm: $pl ${sd:-(no std futex Mutex::lock_contended)}"
+  {
+    echo "${pl}{ @t[tid] = nsecs; @ra[tid] = *uptr((uint64 *)reg(\"sp\")); }"
+    echo "${pl/uprobe:/uretprobe:} /@t[tid]/ { \$d = (nsecs - @t[tid]) / 1000; @n[\"pl\", usym(@ra[tid])] = count(); @s[\"pl\", usym(@ra[tid])] = sum(\$d); @w[\"pl\", usym(@ra[tid])] = hist(\$d); delete(@t[tid]); delete(@ra[tid]); }"
+    if [ -n "$sd" ]; then
+      echo "${sd}{ @u[tid] = nsecs; @rb[tid] = *uptr((uint64 *)reg(\"sp\")); }"
+      echo "${sd/uprobe:/uretprobe:} /@u[tid]/ { \$d = (nsecs - @u[tid]) / 1000; @n[\"std\", usym(@rb[tid])] = count(); @s[\"std\", usym(@rb[tid])] = sum(\$d); @w[\"std\", usym(@rb[tid])] = hist(\$d); delete(@u[tid]); delete(@rb[tid]); }"
+    fi
+    echo "interval:s:$WIN { clear(@t); clear(@ra); clear(@u); clear(@rb); exit(); }"
+  } > "out/waits-$arm.bt"
+  rm -rf "$D"
+  "$bin" --engine lsm --settle-l0-empty --workload c --records $N --ops $PN --threads 8 --seed 9 \
+    --dir "$D" --json "out/prof-$arm.jsonl" > "out/prof-$arm.txt" 2>&1 &
+  pid=$!
+  # The load also runs on 8 threads: wait for its end (the harness prints
+  # "] load:"), then for 8 more threads, the run phase's clients.
+  until grep -q '\] load:' "out/prof-$arm.txt" 2>/dev/null; do sleep 0.05; kill -0 $pid; done
+  tload=$(date +%s.%N)
+  n0=$(ls /proc/$pid/task | wc -l)
+  until [ "$(ls /proc/$pid/task 2>/dev/null | wc -l)" -ge $((n0 + 8)) ]; do sleep 0.05; kill -0 $pid; done
+  tstart=$(date +%s.%N); sleep 2
+  echo "window $arm: run phase seen $(python3 -I -c "import sys; print('%.2f' % (float(sys.argv[1]) - float(sys.argv[2])))" "$tstart" "$tload") s after the load line; bpftrace started 2 s later"
+  # shellcheck disable=SC2024  # the output files are ours; only bpftrace needs root
+  sudo "$BT" -p $pid "out/waits-$arm.bt" > "out/waits-$arm.out" 2> "out/waits-$arm.err" || echo "bpftrace rc=$? for $arm"
+  w1=$(date +%s.%N)
+  wait $pid || { echo "rc!=0 prof $arm"; cat "out/prof-$arm.txt"; exit 1; }
+  head -n 3 "out/waits-$arm.err"
+  python3 -I -c "
+import json, sys
+r = json.loads(open(sys.argv[1]).read().splitlines()[-1])
+tstart, w1 = float(sys.argv[2]), float(sys.argv[3])
+assert r['run']['secs'] >= (w1 - tstart) + 0.5, 'PIPELINE FAILED: run phase %.1f s shorter than the window' % r['run']['secs']
+print('%.0f' % (r['run']['ops_per_sec'] * float(sys.argv[4])))
+print('PROF arm=%s p99_read=%s run_secs=%.1f window_end_after_start_s=%.1f' % (sys.argv[5], r['run']['per_op']['read']['p99_us'], r['run']['secs'], w1 - tstart), file=sys.stderr)
+" "out/prof-$arm.jsonl" "$tstart" "$w1" "$WIN" "$arm" > "out/ops-$arm.txt"
+  python3 -I results/2026-12-12-clock-lock-split/runner/waits.py "$arm" "out/waits-$arm.out" "$(cat "out/ops-$arm.txt")"
+done
+rm -rf "$D"
+echo "== rows"; wc -l out/*.jsonl
+echo "== order"; cat out/order.txt
+for arm in base clock csm ctc cboth; do echo "== raw $arm"; cat "out/$arm.jsonl"; done
+for arm in base clock csm ctc cboth; do echo "== waits $arm"; cat "out/waits-$arm.out"; done
+echo "COMPLETE"
+---
+== machine
+CPU(s):                                  4
+Model name:                              INTEL(R) XEON(R) PLATINUM 8573C
+CPU(s) scaling MHz:                      130%
+Hypervisor vendor:                       Microsoft
+7.0.0-1020-azure
+nproc 4
+               total        used        free      shared  buff/cache   available
+Mem:              15           0          13           0           1          14
+SMOKE run: 100000 records and operations, otherwise the measured script; not a measurement
+    Finished `release` profile [optimized + debuginfo] target(s) in 7m 57s
+commit csm 58cbb8ed18560a5d7bc25deafb3a056c24757d70
+96ba51e CLOCK outcome: UTC push time; say the ratios are ratios of medians
+    Finished `release` profile [optimized + debuginfo] target(s) in 20.79s
+404af07 CLOCK block cache whose hits take no lock; prediction before the run
+    Finished `release` profile [optimized + debuginfo] target(s) in 20.76s
+fa6349c Lock variant of the CLOCK arm: std's Mutex on the table cache (sharded LRU) (profile arm, not for merge)
+    Finished `release` profile [optimized + debuginfo] target(s) in 21.88s
+110feaa Lock variant of the CLOCK arm: std's Mutex on the rings and table cache (profile arm, not for merge)
+    Finished `release` profile [optimized + debuginfo] target(s) in 20.81s
+370379d5f6a04674e67ab07c1e163a36ec32eb74430d77bb10505465dfecd3e0  bin/ycsb-base
+70315465d418b15c3399616f820fb22d2a0e9f20234fb5cedc02252e9528cce2  bin/ycsb-cboth
+1aeeb567c9be6bdc402a9a104fc9566ad20fff6bc60488cccf8177131fa0b42c  bin/ycsb-clock
+3fc57fd8094748c9ebf24a5a2a06b279d5e4b36c6d66f7b7b2cce49508e233ee  bin/ycsb-csm
+4701ff0f30d78bbde55139d6e75f977f292b82e0f54299bfbaa0d71240ee20d0  bin/ycsb-ctc
+== run rd=1 wl=c th=8 arm=base 18:02:44Z load 3.54
+== run rd=1 wl=c th=8 arm=clock 18:02:50Z load 3.41
+== run rd=1 wl=c th=8 arm=csm 18:02:52Z load 3.22
+== run rd=1 wl=c th=8 arm=cboth 18:02:53Z load 3.22
+== run rd=1 wl=c th=8 arm=ctc 18:02:55Z load 3.22
+CLASS notail: clock C read p99 18.975 us in round 1
+== run rd=1 wl=c th=4 arm=base 18:02:57Z load 3.04
+== run rd=1 wl=c th=4 arm=clock 18:02:59Z load 3.04
+== run rd=1 wl=c th=4 arm=csm 18:03:00Z load 3.04
+== run rd=1 wl=c th=4 arm=cboth 18:03:02Z load 3.12
+== run rd=1 wl=c th=4 arm=ctc 18:03:04Z load 3.12
+== run rd=1 wl=e th=8 arm=base 18:03:06Z load 3.12
+== run rd=1 wl=e th=8 arm=clock 18:03:08Z load 3.11
+== run rd=1 wl=e th=8 arm=csm 18:03:10Z load 3.11
+== run rd=1 wl=e th=8 arm=cboth 18:03:13Z load 3.26
+== run rd=1 wl=e th=8 arm=ctc 18:03:15Z load 3.26
+== run rd=2 wl=c th=8 arm=base 18:03:17Z load 3.08
+== run rd=2 wl=c th=8 arm=csm 18:03:19Z load 3.08
+== run rd=2 wl=c th=8 arm=ctc 18:03:20Z load 3.08
+== run rd=2 wl=c th=8 arm=clock 18:03:22Z load 3.15
+== run rd=2 wl=c th=8 arm=cboth 18:03:24Z load 3.15
+== run rd=2 wl=c th=4 arm=base 18:03:25Z load 3.15
+== run rd=2 wl=c th=4 arm=csm 18:03:27Z load 3.06
+== run rd=2 wl=c th=4 arm=ctc 18:03:29Z load 3.06
+== run rd=2 wl=c th=4 arm=clock 18:03:31Z load 3.06
+== run rd=2 wl=c th=4 arm=cboth 18:03:33Z load 3.22
+== run rd=2 wl=e th=8 arm=base 18:03:34Z load 3.22
+== run rd=2 wl=e th=8 arm=csm 18:03:37Z load 3.68
+== run rd=2 wl=e th=8 arm=ctc 18:03:39Z load 3.68
+== run rd=2 wl=e th=8 arm=clock 18:03:41Z load 3.68
+== run rd=2 wl=e th=8 arm=cboth 18:03:43Z load 3.87
+== run rd=3 wl=c th=8 arm=base 18:03:45Z load 3.87
+== run rd=3 wl=c th=8 arm=ctc 18:03:47Z load 4.04
+== run rd=3 wl=c th=8 arm=cboth 18:03:49Z load 4.04
+== run rd=3 wl=c th=8 arm=csm 18:03:50Z load 4.04
+== run rd=3 wl=c th=8 arm=clock 18:03:52Z load 3.95
+== run rd=3 wl=c th=4 arm=base 18:03:54Z load 3.95
+== run rd=3 wl=c th=4 arm=ctc 18:03:55Z load 3.95
+== run rd=3 wl=c th=4 arm=cboth 18:03:57Z load 4.04
+== run rd=3 wl=c th=4 arm=csm 18:03:59Z load 4.04
+== run rd=3 wl=c th=4 arm=clock 18:04:01Z load 4.04
+== run rd=3 wl=e th=8 arm=base 18:04:02Z load 4.03
+== run rd=3 wl=e th=8 arm=ctc 18:04:05Z load 4.03
+== run rd=3 wl=e th=8 arm=cboth 18:04:07Z load 3.79
+== run rd=3 wl=e th=8 arm=csm 18:04:09Z load 3.79
+== run rd=3 wl=e th=8 arm=clock 18:04:11Z load 4.13
+== run rd=4 wl=c th=8 arm=base 18:04:13Z load 4.13
+== run rd=4 wl=c th=8 arm=cboth 18:04:15Z load 4.13
+== run rd=4 wl=c th=8 arm=clock 18:04:17Z load 3.88
+== run rd=4 wl=c th=8 arm=ctc 18:04:18Z load 3.88
+== run rd=4 wl=c th=8 arm=csm 18:04:20Z load 3.88
+== run rd=4 wl=c th=4 arm=base 18:04:22Z load 3.65
+== run rd=4 wl=c th=4 arm=cboth 18:04:24Z load 3.65
+== run rd=4 wl=c th=4 arm=clock 18:04:25Z load 3.65
+== run rd=4 wl=c th=4 arm=ctc 18:04:27Z load 3.51
+== run rd=4 wl=c th=4 arm=csm 18:04:29Z load 3.51
+== run rd=4 wl=e th=8 arm=base 18:04:31Z load 3.51
+== run rd=4 wl=e th=8 arm=cboth 18:04:33Z load 3.39
+== run rd=4 wl=e th=8 arm=clock 18:04:35Z load 3.39
+== run rd=4 wl=e th=8 arm=ctc 18:04:37Z load 3.20
+== run rd=4 wl=e th=8 arm=csm 18:04:39Z load 3.20
+== run rd=5 wl=c th=8 arm=base 18:04:42Z load 3.59
+== run rd=5 wl=c th=8 arm=clock 18:04:43Z load 3.59
+== run rd=5 wl=c th=8 arm=csm 18:04:45Z load 3.59
+== run rd=5 wl=c th=8 arm=cboth 18:04:47Z load 3.38
+== run rd=5 wl=c th=8 arm=ctc 18:04:48Z load 3.38
+== run rd=5 wl=c th=4 arm=base 18:04:50Z load 3.38
+== run rd=5 wl=c th=4 arm=clock 18:04:52Z load 3.19
+== run rd=5 wl=c th=4 arm=csm 18:04:53Z load 3.19
+== run rd=5 wl=c th=4 arm=cboth 18:04:55Z load 3.19
+== run rd=5 wl=c th=4 arm=ctc 18:04:57Z load 3.09
+== run rd=5 wl=e th=8 arm=base 18:04:59Z load 3.09
+== run rd=5 wl=e th=8 arm=clock 18:05:01Z load 3.09
+== run rd=5 wl=e th=8 arm=csm 18:05:03Z load 3.33
+== run rd=5 wl=e th=8 arm=cboth 18:05:05Z load 3.33
+== run rd=5 wl=e th=8 arm=ctc 18:05:07Z load 3.14
+== run rd=6 wl=c th=8 arm=base 18:05:10Z load 3.14
+== run rd=6 wl=c th=8 arm=csm 18:05:11Z load 2.97
+== run rd=6 wl=c th=8 arm=ctc 18:05:13Z load 2.97
+== run rd=6 wl=c th=8 arm=clock 18:05:15Z load 2.97
+== run rd=6 wl=c th=8 arm=cboth 18:05:16Z load 2.81
+== run rd=6 wl=c th=4 arm=base 18:05:18Z load 2.81
+== run rd=6 wl=c th=4 arm=csm 18:05:20Z load 2.81
+== run rd=6 wl=c th=4 arm=ctc 18:05:22Z load 2.66
+== run rd=6 wl=c th=4 arm=clock 18:05:23Z load 2.66
+== run rd=6 wl=c th=4 arm=cboth 18:05:25Z load 2.66
+== run rd=6 wl=e th=8 arm=base 18:05:27Z load 2.61
+== run rd=6 wl=e th=8 arm=csm 18:05:29Z load 2.61
+== run rd=6 wl=e th=8 arm=ctc 18:05:31Z load 3.12
+== run rd=6 wl=e th=8 arm=clock 18:05:33Z load 3.12
+== run rd=6 wl=e th=8 arm=cboth 18:05:36Z load 3.12
+== run rd=7 wl=c th=8 arm=base 18:05:38Z load 3.35
+== run rd=7 wl=c th=8 arm=ctc 18:05:39Z load 3.35
+== run rd=7 wl=c th=8 arm=cboth 18:05:41Z load 3.16
+== run rd=7 wl=c th=8 arm=csm 18:05:43Z load 3.16
+== run rd=7 wl=c th=8 arm=clock 18:05:45Z load 3.16
+== run rd=7 wl=c th=4 arm=base 18:05:46Z load 2.99
+== run rd=7 wl=c th=4 arm=ctc 18:05:48Z load 2.99
+== run rd=7 wl=c th=4 arm=cboth 18:05:50Z load 2.99
+== run rd=7 wl=c th=4 arm=csm 18:05:51Z load 2.83
+== run rd=7 wl=c th=4 arm=clock 18:05:53Z load 2.83
+== run rd=7 wl=e th=8 arm=base 18:05:55Z load 2.83
+== run rd=7 wl=e th=8 arm=ctc 18:05:57Z load 2.68
+== run rd=7 wl=e th=8 arm=cboth 18:05:59Z load 2.68
+== run rd=7 wl=e th=8 arm=csm 18:06:02Z load 2.55
+== run rd=7 wl=e th=8 arm=clock 18:06:04Z load 2.55
+== run rd=8 wl=c th=8 arm=base 18:06:06Z load 2.42
+== run rd=8 wl=c th=8 arm=cboth 18:06:08Z load 2.42
+== run rd=8 wl=c th=8 arm=clock 18:06:09Z load 2.42
+== run rd=8 wl=c th=8 arm=ctc 18:06:11Z load 3.11
+== run rd=8 wl=c th=8 arm=csm 18:06:13Z load 3.11
+== run rd=8 wl=c th=4 arm=base 18:06:14Z load 3.11
+== run rd=8 wl=c th=4 arm=cboth 18:06:16Z load 3.02
+== run rd=8 wl=c th=4 arm=clock 18:06:18Z load 3.02
+== run rd=8 wl=c th=4 arm=ctc 18:06:19Z load 3.02
+== run rd=8 wl=c th=4 arm=csm 18:06:21Z load 2.86
+== run rd=8 wl=e th=8 arm=base 18:06:23Z load 2.86
+== run rd=8 wl=e th=8 arm=cboth 18:06:25Z load 2.86
+== run rd=8 wl=e th=8 arm=clock 18:06:27Z load 2.71
+== run rd=8 wl=e th=8 arm=ctc 18:06:30Z load 2.71
+== run rd=8 wl=e th=8 arm=csm 18:06:32Z load 2.57
+bpftrace v0.20.2
+probes base: uprobe:/home/runner/work/offload/offload/bin/ycsb-base:_RNvMs1_NtCs7BN66rG0ikk_11parking_lot9raw_mutexNtB5_8RawMutex9lock_slow uprobe:/home/runner/work/offload/offload/bin/ycsb-base:_RNvMNtNtNtNtCs6dJFaLZZr4u_3std3sys4sync5mutex5futexNtB2_5Mutex14lock_contended
+window base: run phase seen 0.86 s after the load line; bpftrace started 2 s later
+PROF arm=base p99_read=95.231 run_secs=22.2 window_end_after_start_s=13.1
+WAITS arm=base site=table kind=pl waits=2556616 waits_per_kop=189.340 mean_us=16.8 p50_le_us=2 p99_le_us=512 wait_us_per_kop=3181.1
+WAITSYM arm=base site=table kind=pl waits=2268900 caller=_RNvXs0_NtCsbisj4A4SZqH_3lsm2dbNtB5_11TableOpenerNtNtB7_8iterator11TableSource10open_table
+WAITSYM arm=base site=table kind=pl waits=287716 caller=_RNvMs_NtCsbisj4A4SZqH_3lsm5cacheINtB4_10ShardedLruTyyENtNtNtB6_7sstable5block5BlockE3getB6_
+probes clock: uprobe:/home/runner/work/offload/offload/bin/ycsb-clock:_RNvMs1_NtCs7BN66rG0ikk_11parking_lot9raw_mutexNtB5_8RawMutex9lock_slow uprobe:/home/runner/work/offload/offload/bin/ycsb-clock:_RNvMNtNtNtNtCs6dJFaLZZr4u_3std3sys4sync5mutex5futexNtB2_5Mutex14lock_contended
+window clock: run phase seen 0.92 s after the load line; bpftrace started 2 s later
+PROF arm=clock p99_read=91.391 run_secs=21.5 window_end_after_start_s=12.5
+Traceback (most recent call last):
+  File "/home/runner/work/offload/offload/results/2026-12-12-clock-lock-split/runner/waits.py", line 103, in <module>
+    main()
+  File "/home/runner/work/offload/offload/results/2026-12-12-clock-lock-split/runner/waits.py", line 78, in main
+    assert hc == n[k], f"PIPELINE FAILED: {arm} {k}: histogram holds {hc} waits, count {n[k]}"
+           ^^^^^^^^^^
+AssertionError: PIPELINE FAILED: clock ('pl', '_RNvXs0_NtCsgJsNxj6Pb8i_3lsm2dbNtB5_11TableOpenerNtNtB7_8iterator11TableSource10open_table'): histogram holds 2869318 waits, count 2869317
+--- rc=1 seconds=850
