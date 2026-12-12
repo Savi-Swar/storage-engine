@@ -75,7 +75,9 @@ def main():
     assert n, f"PIPELINE FAILED: no waits parsed for {arm}"
     for k in n:
         hc = sum(c for *_, c in w.get(k, []))
-        assert hc == n[k], f"PIPELINE FAILED: {arm} {k}: histogram holds {hc} waits, count {n[k]}"
+        # bpftrace prints the maps one after another while probes still
+        # fire, so a histogram can be a few waits ahead of its count.
+        assert abs(hc - n[k]) <= max(10, n[k] // 10000), f"PIPELINE FAILED: {arm} {k}: histogram holds {hc} waits, count {n[k]}"
     # C's run phase writes nothing: waits under the write path's lock mean
     # the window caught the load.
     writer = sum(c for k, c in n.items() if "2db6Writer" in k[1] or "7DbInner5write" in k[1])

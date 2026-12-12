@@ -76,6 +76,11 @@ grep -qx 'WAITS arm=x site=table kind=pl waits=300 waits_per_kop=3.000 mean_us=1
 grep -qx 'WAITS arm=x site=table kind=std waits=100 waits_per_kop=1.000 mean_us=4.0 p50_le_us=4 p99_le_us=2048 wait_us_per_kop=4.0' "$tmp/w.txt" || { echo "check: waits.py table std line"; cat "$tmp/w.txt"; exit 1; }
 printf 'Attaching 2 probes...\n\n' > "$tmp/empty.out"
 if python3 -I "$here/waits.py" x "$tmp/empty.out" 1000 > /dev/null 2>&1; then echo "check: waits.py accepted an empty profile"; exit 1; fi
+# A histogram a few waits ahead of its count passes; one far off fails.
+sed 's/@n\[pl, _RNvMs_NtCsX_3lsm2db6Opener10open_table\]: 300/@n[pl, _RNvMs_NtCsX_3lsm2db6Opener10open_table]: 299/' "$tmp/w.out" > "$tmp/w1.out"
+python3 -I "$here/waits.py" x "$tmp/w1.out" 100000 > /dev/null || { echo "check: waits.py failed on a count one behind its histogram"; exit 1; }
+sed 's/@n\[pl, _RNvMs_NtCsX_3lsm2db6Opener10open_table\]: 300/@n[pl, _RNvMs_NtCsX_3lsm2db6Opener10open_table]: 250/' "$tmp/w.out" > "$tmp/w2.out"
+if python3 -I "$here/waits.py" x "$tmp/w2.out" 100000 > /dev/null 2>&1; then echo "check: waits.py passed a histogram 50 waits off its count"; exit 1; fi
 # A window that caught the load (waits on the write path's lock) must stop the script.
 { cat "$tmp/w.out"; printf '\n@n[pl, _RINvNtCsX_3lsm2rt4lockNtNtB4_2db6WriterEB4_]: 50\n@s[pl, _RINvNtCsX_3lsm2rt4lockNtNtB4_2db6WriterEB4_]: 900\n@w[pl, _RINvNtCsX_3lsm2rt4lockNtNtB4_2db6WriterEB4_]: \n[16, 32)              50 |@@@@|\n'; } > "$tmp/wl.out"
 if python3 -I "$here/waits.py" x "$tmp/wl.out" 100000 > "$tmp/wl.txt" 2>&1; then echo "check: a load-phase window passed"; exit 1; fi

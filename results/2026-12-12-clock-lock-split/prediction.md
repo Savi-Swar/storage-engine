@@ -181,3 +181,8 @@ script had no space between a probe and its `/pid == .../` filter, so
 `bpftrace` refused it and `runphase.py` found no window lines. Fixed, and
 `check.sh` now fails on that pattern. Both logs are in `smoke/`. Nothing
 else changes.
+The 58cbb8e smoke also stopped `waits.py` on a histogram that held one
+wait more than its count (2,869,318 against 2,869,317): `bpftrace` prints
+the maps one after another while probes still fire. The check now allows
+a gap of 0.01% of the count (at least 10) and still fails on a larger one;
+`check.sh` tests both.
