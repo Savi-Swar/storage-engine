@@ -1,0 +1,161 @@
+repo Savi-Swar/storage-engine commit e3769af17988cf0e8bbac9242c427397ffbe8d57
+runner x86_64 nproc 4 mem 15G
+cmd: export GATE=clock
+# Which lock carries the CLOCK arm's C tail: a 2x2 of std's Mutex against
+# parking_lot's on the CLOCK cache's rings (the block cache's insert path)
+# and on the sharded LRU (the table cache), plus main as the tail gate.
+# YCSB C at 8 and 4 client threads and E at 8. Run by offload at the
+# prediction's commit (the csm arm); the others are fetched and checked by
+# SHA. SMOKE=1 changes only the record and operation counts.
+set -euo pipefail
+echo "== machine"; lscpu | grep -E 'Model name|^CPU\(s\)|Hypervisor'; uname -r; echo "nproc $(nproc)"; free -g | head -2
+N=1000000
+if [[ -n ${SMOKE:-} ]]; then N=100000; echo "SMOKE run: $N records and operations, otherwise the measured script; not a measurement"; fi
+export CARGO_TARGET_DIR=$PWD/../tgt
+cargo build --release --features rocksdb-bench --bin ycsb 2>&1 | tail -n 1
+mkdir -p bin out; cp ../tgt/release/ycsb bin/ycsb-csm
+CSM=$(git rev-parse HEAD); echo "commit csm $CSM"
+BASE=96ba51e9f0f5f1d07729d5deb9c487aab4e1238a
+CLOCK=404af071f19b275302600e87b560b3d2db6c33a8
+CTC=fa6349caecd26f51b1a95a4f4dcccc498797fb37
+CBOTH=110feaa4044778a115fbfe9de2db286ccfbae6f1
+commit_of() {
+  case $1 in
+    base) echo "$BASE" ;; clock) echo "$CLOCK" ;; csm) echo "$CSM" ;; ctc) echo "$CTC" ;; cboth) echo "$CBOTH" ;;
+    *) echo "PIPELINE FAILED: no commit for $1" >&2; return 1 ;;
+  esac
+}
+fetch_arm() { # name ref sha
+  local _
+  for _ in 1 2 3; do git fetch -q --depth 1 origin "$2" && break; echo "fetch $2 failed"; sleep 20; done
+  [ "$(git rev-parse FETCH_HEAD)" = "$3" ] || { echo "PIPELINE FAILED: $2 is $(git rev-parse FETCH_HEAD), not $3"; exit 1; }
+  git worktree add -q "../$1" FETCH_HEAD
+  (cd "../$1" && git log --oneline -1 && cargo build --release --features rocksdb-bench --bin ycsb 2>&1 | tail -n 1)
+  cp ../tgt/release/ycsb "bin/ycsb-$1"
+}
+fetch_arm base "$BASE" "$BASE"  # main at the prediction, by SHA
+fetch_arm clock refs/heads/profile/try-clock "$CLOCK"
+fetch_arm ctc refs/heads/profile/try-clock-tcstd "$CTC"
+fetch_arm cboth refs/heads/profile/try-clock-bothstd "$CBOTH"
+sha256sum bin/ycsb-*
+[ "$(sha256sum bin/ycsb-* | awk '{print $1}' | sort -u | wc -l)" = 5 ] || { echo "PIPELINE FAILED: two arms built the same binary"; exit 1; }
+D=$PWD/../ycsbdata
+# main first in every round (the gate and a reference, not scored against);
+# the four CLOCK variants in a Williams square, repeated, so each pair runs
+# in each order in 4 of the 8 rounds.
+perms=("" "clock csm cboth ctc" "csm ctc clock cboth" "ctc cboth csm clock" "cboth clock ctc csm")
+perms+=("${perms[@]:1}")
+conds=(c:8 c:4 e:8)
+for rd in 1 2 3 4 5 6 7 8; do
+  for cond in "${conds[@]}"; do
+    wl=${cond%%:*}; th=${cond##*:}
+    for arm in base ${perms[$rd]}; do
+      rm -rf "$D"
+      echo "== run rd=$rd wl=$wl th=$th arm=$arm $(date -u +%H:%M:%SZ) load $(cut -d' ' -f1 /proc/loadavg)" | tee -a out/order.txt
+      c=$(commit_of "$arm")
+      if ! BENCH_COMMIT=$c "bin/ycsb-$arm" --engine lsm --settle-l0-empty --workload "$wl" --records $N --ops $N --threads "$th" --seed $rd \
+          --dir "$D" --json "out/$arm.jsonl" > out/last.txt 2>&1; then
+        echo "rc!=0 on rd=$rd wl=$wl th=$th arm=$arm"; cat out/last.txt; exit 1
+      fi
+    done
+    if [[ $rd == 1 && $cond == c:8 ]]; then
+      # GATE names the arm whose round-1 C read p99 at 8 threads sets the
+      # class: main by the prediction, clock in the dispatches its addendum adds.
+      p99=$(tail -n 1 "out/${GATE:-base}.jsonl" | python3 -I -c "import json,sys; d=json.loads(sys.stdin.read()); assert d['workload']=='c' and d['threads']==8; print(d['run']['per_op']['read']['p99_us'])")
+      cls=$(python3 -I -c "import sys; p=float(sys.argv[1]); print('tail' if p >= 80 else 'notail' if p < 40 else 'neither')" "$p99")
+      echo "CLASS $cls: ${GATE:-base} C read p99 $p99 us in round 1"
+      if [[ -z ${SMOKE:-} && $cls != tail ]]; then
+        echo "STOP: class $cls; only a tail dispatch is scored"; for arm in base clock csm ctc cboth; do echo "== raw $arm"; cat "out/$arm.jsonl"; done; exit 0
+      fi
+    fi
+  done
+done
+# Profile pass, after the timed rounds so the probes touch no timed run:
+# every contended acquisition of a parking_lot RawMutex (lock_slow) or a std
+# futex Mutex (lock_contended), timed from entry to return and keyed by the
+# caller it returns to, during 10 seconds of one long C run at 8 threads
+# per arm. Durations are the measure; counts are context.
+sudo apt-get install -y -qq bpftrace > /dev/null 2>&1 || echo "bpftrace install failed"
+BT=$(command -v bpftrace || true); [ -n "$BT" ] || { echo "PIPELINE FAILED: no bpftrace"; exit 1; }
+"$BT" --version
+PN=30000000; WIN=10
+# shellcheck source=runphase.sh
+. results/2026-12-12-clock-lock-split/runner/runphase.sh
+for arm in base clock csm ctc cboth; do
+  bin=$PWD/bin/ycsb-$arm
+  pl=$(sudo "$BT" -l "uprobe:$bin:*8RawMutex9lock_slow" | head -n 1)
+  sd=$(sudo "$BT" -l "uprobe:$bin:*5Mutex14lock_contended" | grep -i 'futex' | head -n 1 || true)
+  [ -n "$pl" ] || { echo "PIPELINE FAILED: no parking_lot lock_slow in $arm"; exit 1; }
+  echo "probes $arm: $pl ${sd:-(no std futex Mutex::lock_contended)}"
+  rm -rf "$D"
+  "$bin" --engine lsm --settle-l0-empty --workload c --records $N --ops $PN --threads 8 --seed 9 \
+    --dir "$D" --json "out/prof-$arm.jsonl" > "out/prof-$arm.txt" 2>&1 &
+  pid=$!
+  rp_wait $pid "out/prof-$arm.txt" 8
+  sleep 2
+  {
+    echo "${pl} /pid == $pid/ { @t[tid] = nsecs; @ra[tid] = *uptr((uint64 *)reg(\"sp\")); }"
+    echo "${pl/uprobe:/uretprobe:} /@t[tid]/ { \$d = (nsecs - @t[tid]) / 1000; @n[\"pl\", usym(@ra[tid])] = count(); @s[\"pl\", usym(@ra[tid])] = sum(\$d); @w[\"pl\", usym(@ra[tid])] = hist(\$d); delete(@t[tid]); delete(@ra[tid]); }"
+    if [ -n "$sd" ]; then
+      echo "${sd} /pid == $pid/ { @u[tid] = nsecs; @rb[tid] = *uptr((uint64 *)reg(\"sp\")); }"
+      echo "${sd/uprobe:/uretprobe:} /@u[tid]/ { \$d = (nsecs - @u[tid]) / 1000; @n[\"std\", usym(@rb[tid])] = count(); @s[\"std\", usym(@rb[tid])] = sum(\$d); @w[\"std\", usym(@rb[tid])] = hist(\$d); delete(@u[tid]); delete(@rb[tid]); }"
+    fi
+    rp_bt_lines $pid $WIN
+    if [ -n "$sd" ]; then echo "END { clear(@t); clear(@ra); clear(@u); clear(@rb); }"; else echo "END { clear(@t); clear(@ra); }"; fi
+  } > "out/waits-$arm.bt"
+  # shellcheck disable=SC2024  # the output files are ours; only bpftrace needs root
+  sudo "$BT" -p $pid "out/waits-$arm.bt" > "out/waits-$arm.out" 2> "out/waits-$arm.err" || echo "bpftrace rc=$? for $arm"
+  wait $pid || { echo "rc!=0 prof $arm"; cat "out/prof-$arm.txt"; exit 1; }
+  head -n 3 "out/waits-$arm.err"
+  python3 -I results/2026-12-12-clock-lock-split/runner/runphase.py "$arm" "out/prof-$arm.jsonl" "$RP_TLOAD" "out/waits-$arm.out" > "out/ops-$arm.txt"
+  python3 -I -c "import json,sys; r=json.loads(open(sys.argv[1]).read().splitlines()[-1]); print('PROF arm=%s p99_read=%s run_secs=%.1f' % (sys.argv[2], r['run']['per_op']['read']['p99_us'], r['run']['secs']))" "out/prof-$arm.jsonl" "$arm"
+  python3 -I results/2026-12-12-clock-lock-split/runner/waits.py "$arm" "out/waits-$arm.out" "$(cat "out/ops-$arm.txt")"
+done
+rm -rf "$D"
+echo "== rows"; wc -l out/*.jsonl
+echo "== order"; cat out/order.txt
+for arm in base clock csm ctc cboth; do echo "== raw $arm"; cat "out/$arm.jsonl"; done
+for arm in base clock csm ctc cboth; do echo "== waits $arm"; cat "out/waits-$arm.out"; done
+echo "COMPLETE"
+---
+== machine
+CPU(s):                                  4
+Model name:                              AMD EPYC 9V74 80-Core Processor
+Hypervisor vendor:                       Microsoft
+7.0.0-1020-azure
+nproc 4
+               total        used        free      shared  buff/cache   available
+Mem:              15           0          13           0           1          14
+    Finished `release` profile [optimized + debuginfo] target(s) in 6m 39s
+commit csm e3769af17988cf0e8bbac9242c427397ffbe8d57
+96ba51e CLOCK outcome: UTC push time; say the ratios are ratios of medians
+    Finished `release` profile [optimized + debuginfo] target(s) in 15.78s
+404af07 CLOCK block cache whose hits take no lock; prediction before the run
+    Finished `release` profile [optimized + debuginfo] target(s) in 15.85s
+fa6349c Lock variant of the CLOCK arm: std's Mutex on the table cache (sharded LRU) (profile arm, not for merge)
+    Finished `release` profile [optimized + debuginfo] target(s) in 16.41s
+110feaa Lock variant of the CLOCK arm: std's Mutex on the rings and table cache (profile arm, not for merge)
+    Finished `release` profile [optimized + debuginfo] target(s) in 15.67s
+370379d5f6a04674e67ab07c1e163a36ec32eb74430d77bb10505465dfecd3e0  bin/ycsb-base
+70315465d418b15c3399616f820fb22d2a0e9f20234fb5cedc02252e9528cce2  bin/ycsb-cboth
+1aeeb567c9be6bdc402a9a104fc9566ad20fff6bc60488cccf8177131fa0b42c  bin/ycsb-clock
+3fc57fd8094748c9ebf24a5a2a06b279d5e4b36c6d66f7b7b2cce49508e233ee  bin/ycsb-csm
+4701ff0f30d78bbde55139d6e75f977f292b82e0f54299bfbaa0d71240ee20d0  bin/ycsb-ctc
+== run rd=1 wl=c th=8 arm=base 19:25:40Z load 3.11
+== run rd=1 wl=c th=8 arm=clock 19:26:03Z load 3.54
+== run rd=1 wl=c th=8 arm=csm 19:26:24Z load 3.41
+== run rd=1 wl=c th=8 arm=cboth 19:26:44Z load 3.15
+== run rd=1 wl=c th=8 arm=ctc 19:27:07Z load 2.96
+CLASS notail: clock C read p99 19.919 us in round 1
+STOP: class notail; only a tail dispatch is scored
+== raw base
+{"commit":"96ba51e9f0f5f1d07729d5deb9c487aab4e1238a","compaction_pick":"rr","compaction_threads":1,"engine":"lsm","engine_stats":{"bloom_rejects":365982,"compaction_read_bytes":2292811130,"compaction_write_bytes":2292810732,"compactions":6,"flush_bytes":1046064142,"flushes":18,"group_commits":466946,"levels":[[0,0],[4,231552524],[12,814511220],[0,0],[0,0],[0,0],[0,0]],"stall_micros":5262649,"stalls":523,"table_reads":1001880,"trivial_moves":10,"user_bytes":1020000000,"wal_bytes":1045000000,"write_amplification":4.297916543137255},"key_size":20,"load":{"bytes_written":2745447080,"disk_bytes_after_settle":1046068223,"engine_stats_after_settle":{"bloom_rejects":0,"compaction_read_bytes":2292811130,"compaction_write_bytes":2292810732,"compactions":6,"flush_bytes":1046064142,"flushes":18,"group_commits":466946,"levels":[[0,0],[4,231552524],[12,814511220],[0,0],[0,0],[0,0],[0,0]],"stall_micros":5262649,"stalls":523,"table_reads":0,"trivial_moves":10,"user_bytes":1020000000,"wal_bytes":1045000000,"write_amplification":4.297916543137255},"latency":{"count":1000000,"max_us":628097.023,"mean_us":82.31481842399998,"p50_us":34.431,"p90_us":57.823,"p999_us":3006.463,"p99_us":93.311},"ops_per_sec":93851.6288346942,"secs":10.655116085,"settle_secs":6.733716197,"space_amplification_after_settle":1.025557081372549,"write_amplification":2.6916147843137255},"machine":{"cpu":"AMD EPYC 9V74 80-Core Processor","loadavg":"{ 3.59 3.37 1.85 }","mem_bytes":"16760320000","ncpu":"4","os":"Linux 7.0.0-1020-azure","rustc":"rustc 1.100.1 (20ddd0171 2026-11-25)"},"ops":1000000,"records":1000000,"rocksdb_stats":null,"run":{"bytes_written_total":4383874874,"dir_files":{"":{"bytes":4479,"files":2},"log":{"bytes":0,"files":1},"sst":{"bytes":1046063744,"files":16}},"disk_bytes":1046068223,"inserted":0,"latency":{"count":1000000,"max_us":3192.831,"mean_us":6.012979000000002,"p50_us":2.193,"p90_us":5.619,"p999_us":689.151,"p99_us":29.775},"logical_bytes_written_total":1020000000,"logical_live_bytes":1020000000,"ops_per_sec":1256099.7112651325,"per_op":{"read":{"count":1000000,"max_us":3192.831,"mean_us":6.012979000000002,"p50_us":2.193,"p90_us":5.619,"p999_us":689.151,"p99_us":29.775}},"process_bytes_written_total":4384256000,"process_write_amplification":4.298290196078431,"secs":0.796115142,"space_amplification":1.025557081372549,"spec":"Spec { name: \"C\", read: 1.0, update: 0.0, insert: 0.0, scan: 0.0, rmw: 0.0, dist: Zipfian }","write_amplification":4.297916543137255},"run_index":0,"seed":1,"settle_l0_empty":true,"settled":true,"threads":8,"value_size":1000,"workload":"c"}
+== raw clock
+{"commit":"404af071f19b275302600e87b560b3d2db6c33a8","compaction_pick":"rr","compaction_threads":1,"engine":"lsm","engine_stats":{"bloom_rejects":492861,"compaction_read_bytes":2414257108,"compaction_write_bytes":2414256650,"compactions":6,"flush_bytes":1046064202,"flushes":18,"group_commits":364191,"levels":[[0,0],[4,231552524],[12,814511220],[0,0],[0,0],[0,0],[0,0]],"stall_micros":4029388,"stalls":400,"table_reads":1003686,"trivial_moves":10,"user_bytes":1020000000,"wal_bytes":1045000000,"write_amplification":4.4169812274509805},"key_size":20,"load":{"bytes_written":2745425184,"disk_bytes_after_settle":1046068211,"engine_stats_after_settle":{"bloom_rejects":0,"compaction_read_bytes":2414257108,"compaction_write_bytes":2414256650,"compactions":6,"flush_bytes":1046064202,"flushes":18,"group_commits":364191,"levels":[[0,0],[4,231552524],[12,814511220],[0,0],[0,0],[0,0],[0,0]],"stall_micros":4029388,"stalls":400,"table_reads":0,"trivial_moves":10,"user_bytes":1020000000,"wal_bytes":1045000000,"write_amplification":4.4169812274509805},"latency":{"count":1000000,"max_us":565182.463,"mean_us":74.44515679500006,"p50_us":37.663,"p90_us":58.847,"p999_us":2398.207,"p99_us":92.735},"ops_per_sec":105589.99041423024,"secs":9.470594666,"settle_secs":10.462759408,"space_amplification_after_settle":1.025557069607843,"write_amplification":2.691593317647059},"machine":{"cpu":"AMD EPYC 9V74 80-Core Processor","loadavg":"{ 3.61 3.41 1.90 }","mem_bytes":"16760320000","ncpu":"4","os":"Linux 7.0.0-1020-azure","rustc":"rustc 1.100.1 (20ddd0171 2026-11-25)"},"ops":1000000,"records":1000000,"rocksdb_stats":null,"run":{"bytes_written_total":4505320852,"dir_files":{"":{"bytes":4467,"files":2},"log":{"bytes":0,"files":1},"sst":{"bytes":1046063744,"files":16}},"disk_bytes":1046068211,"inserted":0,"latency":{"count":1000000,"max_us":16875.519,"mean_us":6.3936779689999845,"p50_us":2.043,"p90_us":5.711,"p999_us":1154.047,"p99_us":19.919},"logical_bytes_written_total":1020000000,"logical_live_bytes":1020000000,"ops_per_sec":1176481.0865988727,"per_op":{"read":{"count":1000000,"max_us":16875.519,"mean_us":6.3936779689999845,"p50_us":2.043,"p90_us":5.711,"p999_us":1154.047,"p99_us":19.919}},"process_bytes_written_total":4505735168,"process_write_amplification":4.417387419607843,"secs":0.849992415,"space_amplification":1.025557069607843,"spec":"Spec { name: \"C\", read: 1.0, update: 0.0, insert: 0.0, scan: 0.0, rmw: 0.0, dist: Zipfian }","write_amplification":4.4169812274509805},"run_index":0,"seed":1,"settle_l0_empty":true,"settled":true,"threads":8,"value_size":1000,"workload":"c"}
+== raw csm
+{"commit":"e3769af17988cf0e8bbac9242c427397ffbe8d57","compaction_pick":"rr","compaction_threads":1,"engine":"lsm","engine_stats":{"bloom_rejects":482711,"compaction_read_bytes":2217761331,"compaction_write_bytes":2217760929,"compactions":6,"flush_bytes":1046064146,"flushes":18,"group_commits":444639,"levels":[[0,0],[4,231552524],[12,814511220],[0,0],[0,0],[0,0],[0,0]],"stall_micros":4517656,"stalls":449,"table_reads":1005094,"trivial_moves":10,"user_bytes":1020000000,"wal_bytes":1045000000,"write_amplification":4.22433830882353},"key_size":20,"load":{"bytes_written":2745407360,"disk_bytes_after_settle":1046068202,"engine_stats_after_settle":{"bloom_rejects":0,"compaction_read_bytes":2217761331,"compaction_write_bytes":2217760929,"compactions":6,"flush_bytes":1046064146,"flushes":18,"group_commits":444639,"levels":[[0,0],[4,231552524],[12,814511220],[0,0],[0,0],[0,0],[0,0]],"stall_micros":4517656,"stalls":449,"table_reads":0,"trivial_moves":10,"user_bytes":1020000000,"wal_bytes":1045000000,"write_amplification":4.22433830882353},"latency":{"count":1000000,"max_us":665321.471,"mean_us":78.0018737309999,"p50_us":36.255,"p90_us":59.007,"p999_us":2988.031,"p99_us":98.303},"ops_per_sec":98834.87594249289,"secs":10.117885923,"settle_secs":8.383076505,"space_amplification_after_settle":1.0255570607843136,"write_amplification":2.691575843137255},"machine":{"cpu":"AMD EPYC 9V74 80-Core Processor","loadavg":"{ 3.15 3.31 1.90 }","mem_bytes":"16760320000","ncpu":"4","os":"Linux 7.0.0-1020-azure","rustc":"rustc 1.100.1 (20ddd0171 2026-11-25)"},"ops":1000000,"records":1000000,"rocksdb_stats":null,"run":{"bytes_written_total":4308825075,"dir_files":{"":{"bytes":4458,"files":2},"log":{"bytes":0,"files":1},"sst":{"bytes":1046063744,"files":16}},"disk_bytes":1046068202,"inserted":0,"latency":{"count":1000000,"max_us":7438.335,"mean_us":6.684147462999987,"p50_us":2.183,"p90_us":5.851,"p999_us":1304.575,"p99_us":20.175},"logical_bytes_written_total":1020000000,"logical_live_bytes":1020000000,"ops_per_sec":1140961.506379895,"per_op":{"read":{"count":1000000,"max_us":7438.335,"mean_us":6.684147462999987,"p50_us":2.183,"p90_us":5.851,"p999_us":1304.575,"p99_us":20.175}},"process_bytes_written_total":4309217280,"process_write_amplification":4.224722823529412,"secs":0.876453758,"space_amplification":1.0255570607843136,"spec":"Spec { name: \"C\", read: 1.0, update: 0.0, insert: 0.0, scan: 0.0, rmw: 0.0, dist: Zipfian }","write_amplification":4.22433830882353},"run_index":0,"seed":1,"settle_l0_empty":true,"settled":true,"threads":8,"value_size":1000,"workload":"c"}
+== raw ctc
+{"commit":"fa6349caecd26f51b1a95a4f4dcccc498797fb37","compaction_pick":"rr","compaction_threads":1,"engine":"lsm","engine_stats":{"bloom_rejects":483692,"compaction_read_bytes":2217758179,"compaction_write_bytes":2217757777,"compactions":6,"flush_bytes":1046064146,"flushes":18,"group_commits":404832,"levels":[[0,0],[4,231552524],[12,814511220],[0,0],[0,0],[0,0],[0,0]],"stall_micros":4237255,"stalls":422,"table_reads":1004088,"trivial_moves":10,"user_bytes":1020000000,"wal_bytes":1045000000,"write_amplification":4.224335218627451},"key_size":20,"load":{"bytes_written":2745410456,"disk_bytes_after_settle":1046068232,"engine_stats_after_settle":{"bloom_rejects":0,"compaction_read_bytes":2217758179,"compaction_write_bytes":2217757777,"compactions":6,"flush_bytes":1046064146,"flushes":18,"group_commits":404832,"levels":[[0,0],[4,231552524],[12,814511220],[0,0],[0,0],[0,0],[0,0]],"stall_micros":4237255,"stalls":422,"table_reads":0,"trivial_moves":10,"user_bytes":1020000000,"wal_bytes":1045000000,"write_amplification":4.224335218627451},"latency":{"count":1000000,"max_us":606601.215,"mean_us":75.25431740200001,"p50_us":37.311,"p90_us":59.167,"p999_us":2856.959,"p99_us":96.639},"ops_per_sec":103961.36765637014,"secs":9.618957720000001,"settle_secs":8.870438287,"space_amplification_after_settle":1.0255570901960784,"write_amplification":2.6915788784313723},"machine":{"cpu":"AMD EPYC 9V74 80-Core Processor","loadavg":"{ 3.13 3.30 1.96 }","mem_bytes":"16760320000","ncpu":"4","os":"Linux 7.0.0-1020-azure","rustc":"rustc 1.100.1 (20ddd0171 2026-11-25)"},"ops":1000000,"records":1000000,"rocksdb_stats":null,"run":{"bytes_written_total":4308821923,"dir_files":{"":{"bytes":4488,"files":2},"log":{"bytes":0,"files":1},"sst":{"bytes":1046063744,"files":16}},"disk_bytes":1046068232,"inserted":0,"latency":{"count":1000000,"max_us":13336.575,"mean_us":6.686275909999989,"p50_us":2.163,"p90_us":5.851,"p999_us":1208.319,"p99_us":20.751},"logical_bytes_written_total":1020000000,"logical_live_bytes":1020000000,"ops_per_sec":1147426.7706268367,"per_op":{"read":{"count":1000000,"max_us":13336.575,"mean_us":6.686275909999989,"p50_us":2.163,"p90_us":5.851,"p999_us":1208.319,"p99_us":20.751}},"process_bytes_written_total":4309188608,"process_write_amplification":4.22469471372549,"secs":0.871515312,"space_amplification":1.0255570901960784,"spec":"Spec { name: \"C\", read: 1.0, update: 0.0, insert: 0.0, scan: 0.0, rmw: 0.0, dist: Zipfian }","write_amplification":4.224335218627451},"run_index":0,"seed":1,"settle_l0_empty":true,"settled":true,"threads":8,"value_size":1000,"workload":"c"}
+== raw cboth
+{"commit":"110feaa4044778a115fbfe9de2db286ccfbae6f1","compaction_pick":"rr","compaction_threads":1,"engine":"lsm","engine_stats":{"bloom_rejects":127427,"compaction_read_bytes":2807200410,"compaction_write_bytes":2807200064,"compactions":6,"flush_bytes":1046064090,"flushes":18,"group_commits":522296,"levels":[[0,0],[4,231552524],[12,814511220],[0,0],[0,0],[0,0],[0,0]],"stall_micros":3895531,"stalls":387,"table_reads":1000337,"trivial_moves":10,"user_bytes":1020000000,"wal_bytes":1045000000,"write_amplification":4.802219758823529},"key_size":20,"load":{"bytes_written":2259578632,"disk_bytes_after_settle":1046068209,"engine_stats_after_settle":{"bloom_rejects":0,"compaction_read_bytes":2807200410,"compaction_write_bytes":2807200064,"compactions":6,"flush_bytes":1046064090,"flushes":18,"group_commits":522296,"levels":[[0,0],[4,231552524],[12,814511220],[0,0],[0,0],[0,0],[0,0]],"stall_micros":3895531,"stalls":387,"table_reads":0,"trivial_moves":10,"user_bytes":1020000000,"wal_bytes":1045000000,"write_amplification":4.802219758823529},"latency":{"count":1000000,"max_us":706215.935,"mean_us":72.49339870100003,"p50_us":32.271,"p90_us":58.271,"p999_us":3008.511,"p99_us":99.647},"ops_per_sec":106929.58415870118,"secs":9.351948835,"settle_secs":12.686950304,"space_amplification_after_settle":1.025557067647059,"write_amplification":2.215273168627451},"machine":{"cpu":"AMD EPYC 9V74 80-Core Processor","loadavg":"{ 2.96 3.27 1.93 }","mem_bytes":"16760320000","ncpu":"4","os":"Linux 7.0.0-1020-azure","rustc":"rustc 1.100.1 (20ddd0171 2026-11-25)"},"ops":1000000,"records":1000000,"rocksdb_stats":null,"run":{"bytes_written_total":4898264154,"dir_files":{"":{"bytes":4465,"files":2},"log":{"bytes":0,"files":1},"sst":{"bytes":1046063744,"files":16}},"disk_bytes":1046068209,"inserted":0,"latency":{"count":1000000,"max_us":9289.727,"mean_us":6.668453741999993,"p50_us":2.243,"p90_us":5.859,"p999_us":1292.287,"p99_us":20.319},"logical_bytes_written_total":1020000000,"logical_live_bytes":1020000000,"ops_per_sec":1119163.4736513079,"per_op":{"read":{"count":1000000,"max_us":9289.727,"mean_us":6.668453741999993,"p50_us":2.243,"p90_us":5.859,"p999_us":1292.287,"p99_us":20.319}},"process_bytes_written_total":4898668544,"process_write_amplification":4.8026162196078435,"secs":0.893524515,"space_amplification":1.025557067647059,"spec":"Spec { name: \"C\", read: 1.0, update: 0.0, insert: 0.0, scan: 0.0, rmw: 0.0, dist: Zipfian }","write_amplification":4.802219758823529},"run_index":0,"seed":1,"settle_l0_empty":true,"settled":true,"threads":8,"value_size":1000,"workload":"c"}
+--- rc=0 seconds=574

@@ -1,0 +1,247 @@
+{
+ "runs": [
+  {
+   "run": "48995774669",
+   "model": "INTEL(R) XEON(R) PLATINUM 8573C",
+   "class": "tail",
+   "csm": "b1ddc0c4873e9c6d8624f95ca179eadcb8a0f893",
+   "medians": {
+    "c8": {
+     "base": {
+      "p99": 148.223,
+      "tput": 937940.0858370191
+     },
+     "clock": {
+      "p99": 37.791,
+      "tput": 862128.0834072664
+     },
+     "csm": {
+      "p99": 35.614999999999995,
+      "tput": 851344.0420531952
+     },
+     "ctc": {
+      "p99": 32.623000000000005,
+      "tput": 852725.9830370279
+     },
+     "cboth": {
+      "p99": 29.343,
+      "tput": 844924.4913044884
+     }
+    },
+    "c4": {
+     "base": {
+      "p99": 11.179,
+      "tput": 934916.8463821744
+     },
+     "clock": {
+      "p99": 20.622999999999998,
+      "tput": 889010.5638402388
+     },
+     "csm": {
+      "p99": 21.070999999999998,
+      "tput": 868866.2251548851
+     },
+     "ctc": {
+      "p99": 20.919,
+      "tput": 877191.1393183027
+     },
+     "cboth": {
+      "p99": 20.791,
+      "tput": 885073.3939778076
+     }
+    },
+    "e8": {
+     "base": {
+      "p99": 613.119,
+      "tput": 77273.36725944493
+     },
+     "clock": {
+      "p99": 1233.4070000000002,
+      "tput": 64468.74246242276
+     },
+     "csm": {
+      "p99": 1471.487,
+      "tput": 60591.00349243534
+     },
+     "ctc": {
+      "p99": 1224.703,
+      "tput": 64670.52172776484
+     },
+     "cboth": {
+      "p99": 1451.519,
+      "tput": 61535.56765007443
+     }
+    }
+   },
+   "vs": {
+    "csm/clock c8 p99": [
+     0.942,
+     0.983,
+     0.863
+    ],
+    "csm/clock c8 tput": [
+     0.987,
+     0.964,
+     0.999
+    ],
+    "ctc/clock c8 p99": [
+     0.863,
+     0.867,
+     0.823
+    ],
+    "ctc/clock c8 tput": [
+     0.989,
+     0.978,
+     0.999
+    ],
+    "cboth/clock c8 p99": [
+     0.776,
+     0.737,
+     0.794
+    ],
+    "cboth/clock c8 tput": [
+     0.98,
+     0.973,
+     0.98
+    ],
+    "cboth/ctc c8 p99": [
+     0.899,
+     0.903,
+     0.903
+    ],
+    "cboth/ctc c8 tput": [
+     0.991,
+     0.985,
+     0.984
+    ],
+    "csm/clock c4 p99": [
+     1.022,
+     1.045,
+     1.021
+    ],
+    "csm/clock c4 tput": [
+     0.977,
+     0.97,
+     0.996
+    ],
+    "ctc/clock c4 p99": [
+     1.014,
+     1.007,
+     1.019
+    ],
+    "ctc/clock c4 tput": [
+     0.987,
+     0.993,
+     0.992
+    ],
+    "cboth/clock c4 p99": [
+     1.008,
+     1.011,
+     0.998
+    ],
+    "cboth/clock c4 tput": [
+     0.996,
+     1.009,
+     0.997
+    ],
+    "cboth/ctc c4 p99": [
+     0.994,
+     0.99,
+     0.995
+    ],
+    "cboth/ctc c4 tput": [
+     1.009,
+     0.999,
+     1.006
+    ],
+    "csm/clock e8 p99": [
+     1.193,
+     1.201,
+     1.2
+    ],
+    "csm/clock e8 tput": [
+     0.94,
+     0.944,
+     0.937
+    ],
+    "ctc/clock e8 p99": [
+     0.993,
+     0.986,
+     1.001
+    ],
+    "ctc/clock e8 tput": [
+     1.003,
+     1.021,
+     0.994
+    ],
+    "cboth/clock e8 p99": [
+     1.177,
+     1.173,
+     1.175
+    ],
+    "cboth/clock e8 tput": [
+     0.955,
+     0.969,
+     0.95
+    ],
+    "cboth/ctc e8 p99": [
+     1.185,
+     1.193,
+     1.2
+    ],
+    "cboth/ctc e8 tput": [
+     0.952,
+     0.948,
+     0.947
+    ]
+   }
+  }
+ ],
+ "smoke_profile_49008424592": {
+  "base": {
+   "p99_read_us": 82.623,
+   "runphase": "window=[+2.29, +12.30] s from run start, run_secs=22.4 fsync=0 write=0",
+   "waits_per_kop": 169.2,
+   "waits_ge_32us_per_kop": 12.85,
+   "share_of_waits_ge_32us": 0.076,
+   "waits_ge_128us_per_kop": 7.89,
+   "waits_ge_512us_per_kop": 1.26
+  },
+  "clock": {
+   "p99_read_us": 93.695,
+   "runphase": "window=[+2.20, +12.20] s from run start, run_secs=21.7 fsync=0 write=0",
+   "waits_per_kop": 188.7,
+   "waits_ge_32us_per_kop": 20.05,
+   "share_of_waits_ge_32us": 0.106,
+   "waits_ge_128us_per_kop": 8.32,
+   "waits_ge_512us_per_kop": 0.39
+  },
+  "csm": {
+   "p99_read_us": 73.727,
+   "runphase": "window=[+2.19, +12.19] s from run start, run_secs=21.2 fsync=0 write=0",
+   "waits_per_kop": 178.6,
+   "waits_ge_32us_per_kop": 17.3,
+   "share_of_waits_ge_32us": 0.097,
+   "waits_ge_128us_per_kop": 8.21,
+   "waits_ge_512us_per_kop": 0.56
+  },
+  "ctc": {
+   "p99_read_us": 7.187,
+   "runphase": "window=[+2.33, +12.33] s from run start, run_secs=21.8 fsync=0 write=0",
+   "waits_per_kop": 156.5,
+   "waits_ge_32us_per_kop": 4.57,
+   "share_of_waits_ge_32us": 0.029,
+   "waits_ge_128us_per_kop": 3.12,
+   "waits_ge_512us_per_kop": 1.41
+  },
+  "cboth": {
+   "p99_read_us": 6.839,
+   "runphase": "window=[+2.19, +12.19] s from run start, run_secs=21.1 fsync=0 write=0",
+   "waits_per_kop": 162.9,
+   "waits_ge_32us_per_kop": 4.3,
+   "share_of_waits_ge_32us": 0.026,
+   "waits_ge_128us_per_kop": 2.95,
+   "waits_ge_512us_per_kop": 1.36
+  }
+ }
+}
