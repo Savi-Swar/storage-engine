@@ -50,3 +50,14 @@ against clock-with-std's-Mutex-on-the-ring comparison agreed with
 control. If C hardly misses (under 0.02 misses per read), the insert path
 cannot carry a tail at the p99, and the reading is wrong; the outcome
 then says so before any further arm is built.
+
+## Addendum after the first smoke run, before any measured dispatch (Dec 12)
+
+The first smoke run (offload 48936020555, Xeon 6975P-C, 100,000 records)
+stopped in part 2 before any syscall window: the script took the thread
+count to wait on one second after launch, after the load's own threads
+had started, so the count never rose by 8 more and the run ended first.
+Part 2 now takes the count at launch, as the E profile's driver does.
+Part 1 ran; at 100,000 records the whole table fits the cache, so its
+hit rates are not the measured ones. Nothing else changes; the log is in
+`smoke/`.

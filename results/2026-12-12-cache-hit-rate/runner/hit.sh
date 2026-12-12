@@ -57,7 +57,8 @@ for arm in base m clock; do
   bin/ycsb-$arm --engine lsm --settle-l0-empty --workload c --records $N --ops $NS --threads 8 --seed 7 \
     --dir "$D" --json out/sc-$arm.jsonl > out/sc-$arm.txt 2>&1 &
   pid=$!
-  sleep 1; until [ -d /proc/$pid/task ] && [ "$(ls /proc/$pid/task | wc -l)" -ge 2 ]; do sleep 0.05; done
+  # Thread count at launch, as in the E profile's driver: the run phase
+  # starts when the harness spawns its 8 client threads.
   n0=$(ls /proc/$pid/task | wc -l)
   # Load and settle first: wait for the 8 client threads of the run phase.
   until [ "$(ls /proc/$pid/task 2>/dev/null | wc -l)" -ge $((n0 + 8)) ]; do sleep 0.05; kill -0 $pid; done
