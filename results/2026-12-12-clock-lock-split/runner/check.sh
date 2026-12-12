@@ -1,0 +1,71 @@
+#!/bin/bash
+# p99, perms and the commit variables are read through eval.
+# shellcheck disable=SC2034,SC2154
+# Gate run before every smoke dispatch and after every edit of csa.sh:
+# bash -n, shellcheck with no warnings, the class gate on made-up rows, the
+# order design's balance, and the arm-to-commit lookup.
+set -euo pipefail
+tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
+here=$(cd "$(dirname "$0")" && pwd)
+f=$here/csa.sh
+bash -n "$f"
+shellcheck -s bash -S warning "$f"
+grep -q '^CTC=[0-9a-f]\{40\}$' "$f" && grep -q '^CBOTH=[0-9a-f]\{40\}$' "$f" || { echo "check: arm SHAs not filled in"; exit 1; }
+# Class gate: the two python3 one-liners from the script, on made-up rows.
+gate=$(grep -o 'python3 -I -c "import sys; p=float.*" "\$p99"' "$f")
+row=$(grep -o "python3 -I -c \"import json,sys; d=json.loads.*\")" "$f" | sed 's/)$//')
+for want in "130.5 tail" "20.1 notail" "60 neither" "80 tail" "40 neither"; do
+  set -- $want
+  echo "{\"workload\":\"c\",\"threads\":8,\"run\":{\"per_op\":{\"read\":{\"p99_us\":$1}}}}" > "$tmp/row"
+  p99=$(eval "$row" < "$tmp/row")
+  got=$(eval "$gate")
+  [ "$got" = "$2" ] || { echo "check: p99 $1 gave class $got, not $2"; exit 1; }
+done
+echo '{"workload":"e","threads":8,"run":{"per_op":{"read":{"p99_us":1}}}}' > "$tmp/row"
+if (eval "$row" < "$tmp/row") 2>/dev/null; then echo "check: a non-C row passed"; exit 1; fi
+# Order design: every pair of the four CLOCK variants in each order in 4 of 8 rounds.
+eval "$(grep -E '^perms(\+)?=' "$f")"
+[ "${#perms[@]}" = 9 ] || { echo "check: ${#perms[@]} entries in perms"; exit 1; }
+python3 -I -c '
+import itertools, sys
+seqs = [s.split() for s in sys.argv[1:]]
+assert all(sorted(s) == ["cboth", "clock", "csm", "ctc"] for s in seqs), seqs
+for a, b in itertools.combinations(["clock", "csm", "ctc", "cboth"], 2):
+    n = sum(s.index(a) < s.index(b) for s in seqs)
+    assert n == 4, (a, b, n)
+' "${perms[@]:1}"
+# Arm name to commit, as the script looks it up.
+eval "$(sed -n '/^commit_of() {$/,/^}$/p' "$f")"
+BASE=b CLOCK=k CSM=s CTC=t CBOTH=o
+[ "$(for arm in base clock csm ctc cboth; do commit_of "$arm"; done | tr -d '\n')" = bksto ] || { echo "check: commit_of is wrong"; exit 1; }
+if commit_of rocks 2>/dev/null; then echo "check: commit_of accepted an unknown arm"; exit 1; fi
+# waits.py on made-up bpftrace output: two table-cache callers and a ring caller.
+cat > "$tmp/w.out" <<'BT'
+Attaching 5 probes...
+
+
+@n[pl, _RNvMs_NtCsX_3lsm2db6Opener10open_table]: 300
+@n[pl, _RNvMs0_NtCsX_3lsm5cacheINtB5_10ClockCacheTyyENtNtB7_7sstable5BlockE6insert]: 10
+@n[std, _RNvXs_NtCsX_3lsm5cacheINtB4_10ShardedLruyNtNtB6_7sstable5TableE3get]: 100
+@s[pl, _RNvMs_NtCsX_3lsm2db6Opener10open_table]: 30000
+@s[pl, _RNvMs0_NtCsX_3lsm5cacheINtB5_10ClockCacheTyyENtNtB7_7sstable5BlockE6insert]: 50
+@s[std, _RNvXs_NtCsX_3lsm5cacheINtB4_10ShardedLruyNtNtB6_7sstable5TableE3get]: 400
+@w[pl, _RNvMs_NtCsX_3lsm2db6Opener10open_table]:
+[1]                    3 |@                                                   |
+[64, 128)            197 |@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@|
+[128, 256)           100 |@@@@@@@@@@@@@@@@@@@@@@@@@@                          |
+
+@w[pl, _RNvMs0_NtCsX_3lsm5cacheINtB5_10ClockCacheTyyENtNtB7_7sstable5BlockE6insert]:
+[4, 8)                10 |@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@|
+
+@w[std, _RNvXs_NtCsX_3lsm5cacheINtB4_10ShardedLruyNtNtB6_7sstable5TableE3get]:
+[2, 4)                98 |@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@|
+[1K, 2K)               2 |@                                                   |
+BT
+python3 -I "$here/waits.py" x "$tmp/w.out" 100000 > "$tmp/w.txt"
+grep -qx 'WAITS arm=x site=ring kind=pl waits=10 waits_per_kop=0.100 mean_us=5.0 p50_le_us=8 p99_le_us=8 wait_us_per_kop=0.5' "$tmp/w.txt" || { echo "check: waits.py ring line"; cat "$tmp/w.txt"; exit 1; }
+grep -qx 'WAITS arm=x site=table kind=pl waits=300 waits_per_kop=3.000 mean_us=100.0 p50_le_us=128 p99_le_us=256 wait_us_per_kop=300.0' "$tmp/w.txt" || { echo "check: waits.py table pl line"; cat "$tmp/w.txt"; exit 1; }
+grep -qx 'WAITS arm=x site=table kind=std waits=100 waits_per_kop=1.000 mean_us=4.0 p50_le_us=4 p99_le_us=2048 wait_us_per_kop=4.0' "$tmp/w.txt" || { echo "check: waits.py table std line"; cat "$tmp/w.txt"; exit 1; }
+printf 'Attaching 2 probes...\n\n' > "$tmp/empty.out"
+if python3 -I "$here/waits.py" x "$tmp/empty.out" 1000 > /dev/null 2>&1; then echo "check: waits.py accepted an empty profile"; exit 1; fi
+echo "check OK: bash -n, shellcheck, class gate, order balance, arm lookup, waits.py"

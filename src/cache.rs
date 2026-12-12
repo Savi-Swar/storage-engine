@@ -4,9 +4,14 @@
 //! offset).
 
 use parking_lot::Mutex;
+// Lock variant: the CLOCK cache's rings use std's Mutex; the sharded LRU (table cache) keeps parking_lot's.
+// std's Mutex on Linux spins briefly, then sleeps on a futex; parking_lot's
+// spin-wait calls sched_yield before it parks.
 use std::collections::{HashMap, VecDeque};
 use std::hash::{BuildHasher, Hash, RandomState};
 use std::sync::atomic::{AtomicBool, Ordering};
+#[allow(unused_imports)]
+use std::sync::Mutex as StdMutex;
 use std::sync::{Arc, Weak};
 
 const NIL: usize = usize::MAX;
@@ -185,7 +190,7 @@ struct Ring<K, V> {
 /// it, without keeping its value alive.
 pub struct ClockCache<K, V> {
     map: papaya::HashMap<K, Arc<Slot<V>>>,
-    rings: Vec<Mutex<Ring<K, V>>>,
+    rings: Vec<StdMutex<Ring<K, V>>>,
     hasher: RandomState,
 }
 
@@ -202,7 +207,7 @@ where
             map: papaya::HashMap::new(),
             rings: (0..shards)
                 .map(|_| {
-                    Mutex::new(Ring {
+                    StdMutex::new(Ring {
                         entries: VecDeque::new(),
                         usage: 0,
                         capacity: per,
@@ -214,7 +219,7 @@ where
         }
     }
 
-    fn ring(&self, key: &K) -> &Mutex<Ring<K, V>> {
+    fn ring(&self, key: &K) -> &StdMutex<Ring<K, V>> {
         &self.rings[(self.hasher.hash_one(key) as usize) % self.rings.len()]
     }
 
@@ -236,7 +241,7 @@ where
             referenced: AtomicBool::new(false),
         });
         let weak = Arc::downgrade(&slot);
-        let mut ring = self.ring(&key).lock();
+        let mut ring = self.ring(&key).lock().unwrap();
         let map = self.map.pin();
         match map.insert(key.clone(), slot) {
             Some(old) => ring.usage -= old.charge,
@@ -248,7 +253,7 @@ where
     }
 
     pub fn remove(&self, key: &K) {
-        let mut ring = self.ring(key).lock();
+        let mut ring = self.ring(key).lock().unwrap();
         if let Some(old) = self.map.pin().remove(key) {
             ring.usage -= old.charge;
             ring.live -= 1;
@@ -297,7 +302,7 @@ where
     }
 
     pub fn usage(&self) -> usize {
-        self.rings.iter().map(|r| r.lock().usage).sum()
+        self.rings.iter().map(|r| r.lock().unwrap().usage).sum()
     }
 }
 
@@ -390,7 +395,7 @@ mod tests {
             c.insert(i, Arc::new(i), 1);
             c.remove(&i);
         }
-        let ring = c.rings[0].lock();
+        let ring = c.rings[0].lock().unwrap();
         assert_eq!(ring.live, 0);
         assert!(ring.entries.len() <= 64 + 1, "ring {}", ring.entries.len());
     }
@@ -426,7 +431,7 @@ mod tests {
         // threads stop: eviction runs under the shard's lock after each
         // insert.
         assert!(c.usage() <= 256, "usage {}", c.usage());
-        let live: usize = c.rings.iter().map(|r| r.lock().live).sum();
+        let live: usize = c.rings.iter().map(|r| r.lock().unwrap().live).sum();
         assert_eq!(live, c.map.pin().len());
     }
 }
