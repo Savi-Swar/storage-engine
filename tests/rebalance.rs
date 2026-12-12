@@ -532,6 +532,58 @@ fn merge_does_not_resurrect_rows_deleted_after_the_split() {
     assert_eq!(admin.map.next_shard_id(), 2);
 }
 
+/// Dec 12 (main CI 49019752647): the left leader applied MergeBegin, lost
+/// leadership before replying, and the client's resend reached the new
+/// leader, whose bounds now ran to the end of the key space; it refused the
+/// resend as "shard has no right neighbour". A merge re-run after step 2
+/// resends MergeBegin the same way, so this hits the bug every time when the
+/// right shard is the last one.
+#[test]
+fn merge_resumes_after_merge_begin_when_the_right_shard_is_last() {
+    let nodes = free_bases(3, 6);
+    let mut cl = Cluster::new(10_000);
+    for id in 1..=3 {
+        cl.start_node(id, nodes.clone(), false);
+    }
+    let mut admin = Admin::new(ShardMap::single(nodes.clone()));
+    let mut c = client(&admin.map);
+    for i in 0..100 {
+        c.put(&key(i), b"v").unwrap();
+    }
+    assert_eq!(admin.split(&key(50)).unwrap(), 1);
+    for id in 1..=3 {
+        cl.wait_shards(id, &[0, 1]);
+    }
+    let right_end = admin.map.get(1).unwrap().end.clone();
+    assert!(right_end.is_empty(), "shard 1 must be the last shard");
+
+    // Steps 1 and 2 by hand, as if an admin died right after step 2.
+    let mut right = Client::new(admin.map.shard_addrs(admin.map.get(1).unwrap()));
+    right.timeout = Duration::from_secs(5);
+    assert_eq!(
+        right.call(RequestKind::Freeze { into: 0 }).unwrap(),
+        ResponseBody::Ok
+    );
+    let mut left = Client::new(admin.map.shard_addrs(admin.map.get(0).unwrap()));
+    left.timeout = Duration::from_secs(5);
+    let begin = RequestKind::MergeBegin {
+        right: 1,
+        end: right_end.clone(),
+    };
+    assert_eq!(left.call(begin.clone()).unwrap(), ResponseBody::Ok);
+    // A resend (the reply was lost) is accepted: the merge is in progress.
+    assert_eq!(left.call(begin).unwrap(), ResponseBody::Ok);
+
+    // The re-run merge resumes from step 2 and finishes.
+    assert_eq!(admin.merge(0).unwrap(), 1);
+    assert_eq!(admin.map.shards.len(), 1);
+    let mut c = client(&admin.map);
+    for i in 0..100 {
+        assert_eq!(c.get(&key(i)).unwrap(), Some(b"v".to_vec()), "key {i}");
+    }
+    assert_eq!(c.scan(b"", None, 1000).unwrap().len(), 100);
+}
+
 /// Dec 4 TPC-C setups (7 of 8): a node that joins knowing only the
 /// founders is made a learner of a group led by a later joiner. It
 /// received the leader's appends but had no address to answer them at, and

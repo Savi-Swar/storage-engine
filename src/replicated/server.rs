@@ -1182,11 +1182,15 @@ impl Server {
                     reject(ResponseBody::Error("shard is frozen".into()));
                     return;
                 }
-                if bounds.end.is_empty() {
+                // A resend of the merge in progress (its reply lost to a
+                // leader change, or a re-run admin) is accepted before the
+                // range checks: applying it already widened the bounds, to
+                // the end of the key space when the right shard was the last.
+                let already = self.merging.as_ref().is_some_and(|(_, r)| r == right);
+                if bounds.end.is_empty() && !already {
                     reject(ResponseBody::Error("shard has no right neighbour".into()));
                     return;
                 }
-                let already = self.merging.as_ref().is_some_and(|(_, r)| r == right);
                 if !already && !(end.is_empty() || end.as_slice() > bounds.end.as_slice()) {
                     reject(ResponseBody::Error(
                         "merge end must lie past this shard".into(),
