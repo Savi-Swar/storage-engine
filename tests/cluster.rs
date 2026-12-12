@@ -825,3 +825,54 @@ fn an_admin_of_another_cluster_is_refused() {
         "leader {found} is not one of this cluster's nodes"
     );
 }
+
+/// Diagnostic, not run by default: repeats the failover of
+/// `leader_failover_keeps_every_acknowledged_write` and prints, per run,
+/// when a new leader appeared and at which term, and how long the first
+/// put took. `FAILOVER_RUNS` (default 20) and `FAILOVER_RPC_MS` (the
+/// client's per-attempt read timeout; default the client's own) set it up.
+#[test]
+#[ignore]
+fn failover_timing_diagnostic() {
+    let runs: usize = std::env::var("FAILOVER_RUNS")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(20);
+    let rpc: Option<u64> = std::env::var("FAILOVER_RPC_MS")
+        .ok()
+        .and_then(|v| v.parse().ok());
+    for run in 0..runs {
+        let mut c = Cluster::start(3, 10_000);
+        let leader = c.wait_leader();
+        let old_term = status_of(&c, leader).term;
+        let mut cl = c.client();
+        if let Some(ms) = rpc {
+            cl.rpc_timeout = Duration::from_millis(ms);
+        }
+        for i in 0..50 {
+            cl.put(&key(i), &val(i, 0)).unwrap();
+        }
+        c.stop(leader);
+        let t0 = Instant::now();
+        let put = std::thread::spawn(move || {
+            cl.put(&key(50), &val(50, 0)).unwrap();
+            t0.elapsed()
+        });
+        let mut elected = None;
+        while elected.is_none() && t0.elapsed() < Duration::from_secs(10) {
+            if let Some(l) = c.leader() {
+                elected = Some((t0.elapsed(), l));
+            }
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        let first = put.join().unwrap();
+        let (el, new_leader) = elected.expect("no new leader");
+        let new_term = status_of(&c, new_leader).term;
+        eprintln!(
+            "FAILOVER run={run} rpc_ms={} elect_ms={:.1} old_term={old_term} new_term={new_term} first_put_ms={:.1}",
+            rpc.map_or("default".into(), |v| v.to_string()),
+            el.as_secs_f64() * 1e3,
+            first.as_secs_f64() * 1e3
+        );
+    }
+}
