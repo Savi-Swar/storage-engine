@@ -25,6 +25,10 @@ struct LruShard<K, V> {
     tail: usize, // least recently used
     usage: usize,
     capacity: usize,
+    /// Lookups that found / did not find the key, counted under the
+    /// shard's lock, which `get` already holds.
+    hits: u64,
+    misses: u64,
 }
 
 impl<K: Hash + Eq + Clone, V> LruShard<K, V> {
@@ -37,6 +41,8 @@ impl<K: Hash + Eq + Clone, V> LruShard<K, V> {
             tail: NIL,
             usage: 0,
             capacity,
+            hits: 0,
+            misses: 0,
         }
     }
 
@@ -67,7 +73,11 @@ impl<K: Hash + Eq + Clone, V> LruShard<K, V> {
     }
 
     fn get(&mut self, key: &K) -> Option<Arc<V>> {
-        let &i = self.map.get(key)?;
+        let Some(&i) = self.map.get(key) else {
+            self.misses += 1;
+            return None;
+        };
+        self.hits += 1;
         self.unlink(i);
         self.push_front(i);
         Some(self.slab[i].value.clone())
@@ -155,6 +165,14 @@ impl<K: Hash + Eq + Clone, V> ShardedLru<K, V> {
     pub fn usage(&self) -> usize {
         self.shards.iter().map(|s| s.lock().usage).sum()
     }
+
+    /// Lookups so far: (hits, misses).
+    pub fn lookups(&self) -> (u64, u64) {
+        self.shards.iter().fold((0, 0), |(h, m), s| {
+            let s = s.lock();
+            (h + s.hits, m + s.misses)
+        })
+    }
 }
 
 #[cfg(test)]
@@ -174,6 +192,8 @@ mod tests {
         assert!(c.get(&3).is_some());
         assert!(c.get(&4).is_some());
         assert_eq!(c.usage(), 3);
+        // Four hits after the first insert-and-get, one miss (key 2).
+        assert_eq!(c.lookups(), (4, 1));
     }
 
     #[test]

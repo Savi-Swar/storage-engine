@@ -1,0 +1,52 @@
+# Block cache hit rate on YCSB C and E, and futex and yield counts per operation (prediction, Dec 12, before the run)
+
+The CLOCK block cache (`results/2026-12-11-clock-cache/`) took the lock
+off the cache's hit path and left main's C read p99 tail in place (140.5
+against 130.7 us on a tail runner), while std's Mutex in the cache shards
+(arm m) removed it (13.8 against 154.2 us). CLOCK still takes a
+`parking_lot` mutex for every insert, that is for every miss. Two things
+are not known and decide how to read that: how often C's reads miss the
+block cache, and how often each arm's client threads call `futex` and
+`sched_yield` (`parking_lot` spins, then yields, then parks).
+
+This commit adds hit and miss counters to the sharded LRU, counted under
+the shard lock that `get` already holds, and reports them in the engine
+stats (`block_cache_hits`, `block_cache_misses`). It changes no behaviour.
+
+Setup (`runner/hit.sh`), one runner:
+
+1. main with the counters, YCSB C and E, 1,000,000 records of 1,000 B and
+   1,000,000 operations at 8 client threads, `--settle-l0-empty`, two
+   rounds (seeds 1 and 2). The run phase's hits and misses are the
+   counters at the end minus the counters after the settle.
+2. main, m (6dd3704) and clock (404af07), C with 30,000,000 operations at
+   8 client threads; `syscount-bpfcc` on the process for 10 seconds,
+   starting 2 seconds after the 8 client threads appear. Calls per
+   thousand operations, with operations in the window taken from the
+   run's throughput. The script stops if a run phase is shorter than its
+   window.
+
+Dispatches: one smoke run (the same script with `SMOKE=1`, 100,000
+records; nothing else changes), which must end COMPLETE. Then up to 3
+dispatches, one in flight, until one is on a tail runner (main's C read
+p99 80 us or more in that dispatch's first C run); dispatches on other
+runners are kept and reported, and the predictions are scored on the
+first tail dispatch.
+
+| measure                                                    | predicted                       |
+| ---------------------------------------------------------- | ------------------------------- |
+| C: block cache hit rate in the run phase, main             | 50% to 90%                      |
+| C: block cache lookups per read, main                      | 1.5 to 3 (index and data block) |
+| E: block cache hit rate in the run phase, main             | at least C's                    |
+| C: `sched_yield` per thousand operations, main             | 10 or more                      |
+| C: `sched_yield` per thousand operations, m                | under 1                         |
+| C: `futex` per thousand operations, m over main            | 2x or more                      |
+| C: `sched_yield` per thousand operations, clock over main  | 0.2x to 1.0x                    |
+
+What it decides, fixed now. If C's misses per read are 0.1 or more and
+clock's yields stay at 0.2x of main's or more, the insert path's lock is
+used often enough to carry the tail, and the next run is the clock
+against clock-with-std's-Mutex-on-the-ring comparison agreed with
+control. If C hardly misses (under 0.02 misses per read), the insert path
+cannot carry a tail at the p99, and the reading is wrong; the outcome
+then says so before any further arm is built.

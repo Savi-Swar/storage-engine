@@ -158,6 +158,9 @@ pub struct StatsSnapshot {
     pub write_amplification: f64,
     /// Per level: (file count, bytes).
     pub levels: Vec<(usize, u64)>,
+    /// Block cache lookups since open.
+    pub block_cache_hits: u64,
+    pub block_cache_misses: u64,
 }
 
 /// Table cache + block cache; implements `TableSource` for iterators.
@@ -1280,6 +1283,7 @@ impl DbInner {
         let flush = s.flush_bytes.load(AO::Relaxed);
         let cw = s.compaction_write_bytes.load(AO::Relaxed);
         let v = self.versions.current();
+        let (block_cache_hits, block_cache_misses) = self.opener.blocks.lookups();
         StatsSnapshot {
             user_bytes: user,
             wal_bytes: wal,
@@ -1302,6 +1306,8 @@ impl DbInner {
             levels: (0..v.levels.len())
                 .map(|l| (v.levels[l].len(), v.level_bytes(l)))
                 .collect(),
+            block_cache_hits,
+            block_cache_misses,
         }
     }
 
