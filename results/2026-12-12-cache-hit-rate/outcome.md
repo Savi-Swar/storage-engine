@@ -1,5 +1,33 @@
 # Block cache hit rate on YCSB C and E, and futex and yield counts per operation (outcome)
 
+> **Correction (Dec 12, after merge): the syscall part is not valid. The
+> hit rates stand.** Part 2 opened each `syscount` window 2 seconds after
+> the process's thread count rose by 8 over its value at launch. The load
+> also runs on 8 client threads, so the window opened 2 seconds into the
+> load, not the run phase; the check that a window lay inside the run
+> phase compared lengths, not positions. How far into the run phase a
+> window reached depended on how long `syscount` took to attach. The
+> committed `syscount` tables show it: m's and clock's windows (attach 0.6
+> to 1.6 seconds) hold 150,883 to 219,607 `write` calls on every runner,
+> which a read-only run phase does not make; main's (attach 7.4 to 10.2
+> seconds) hold mostly `pread64` (925,303 to 2,122,706) but up to 1,260
+> `write` and 51 `fsync`, so they are not clean either.
+>
+> So every futex and yield figure below, the "same counts, 15x p99" finding
+> for m and clock, and the clock-over-main yield ratio are withdrawn: they
+> count load work as well as C's reads. The prediction cells that used them
+> (rows 4 to 7 of the table) are not scored, so the scored result is 1 of 3
+> (the hit-rate cells). The decision rule's second input (clock's yields)
+> is withdrawn with them; its first (0.195 misses per read) stands. The
+> next run, `results/2026-12-12-clock-lock-split/`, was designed from the
+> hit rate and the earlier profiles, not from these counts. Its first
+> profile pass had the same fault, and its driver now waits for the
+> harness's `] load:` line before it counts threads, as the E profile's
+> driver (`results/2026-12-11-e-offcpu/runner/eoff.sh`) did. The addendum
+> in `prediction.md` that says part 2 "takes the count at launch, as the E
+> profile's driver does" is wrong: that driver took it after the load. The
+> text below is left as it was merged.
+
 **3 of 7 predictions held.** C's reads hit the block cache 80.6% of the
 time (0.195 misses per read), so the rule fixed before the run sends the
 work to the next step: CLOCK against CLOCK with std's Mutex on its ring.
