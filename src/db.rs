@@ -2,7 +2,7 @@
 //! background flush and compaction threads. Compaction logic itself lives in
 //! `compaction.rs`.
 
-use crate::cache::ShardedLru;
+use crate::cache::{ShardedLru, StdMutex};
 use crate::error::{corrupt, Error, Result};
 use crate::iterator::{InternalIterator, LevelIter, MergeIterator, TableSource};
 use crate::key::{decode_trailer, make_internal_key, seek_key, user_key, Kind, MAX_SEQ};
@@ -163,7 +163,9 @@ pub struct StatsSnapshot {
 /// Table cache + block cache; implements `TableSource` for iterators.
 pub struct TableOpener {
     dir: PathBuf,
-    tables: ShardedLru<u64, Table>,
+    // std's Mutex: under contention it waits less often for long than
+    // parking_lot's here (results/2026-12-12-table-cache-std/).
+    tables: ShardedLru<u64, Table, StdMutex>,
     blocks: Arc<BlockCache>,
 }
 
