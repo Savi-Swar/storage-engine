@@ -1,0 +1,292 @@
+{
+ "commit": "44d1daa558b657180e23b1bad4f597c894272b6a",
+ "scored_on": "48970646904",
+ "runs": [
+  {
+   "run": "48960308385",
+   "dir": "runner-notail",
+   "model": "AMD EPYC 9V45 96-Core Processor",
+   "class": "notail",
+   "base_c_p99_round1_us": 22.015,
+   "hit": [
+    {
+     "wl": "c",
+     "seed": "1",
+     "hits": "807002",
+     "misses": "194519",
+     "hit_rate": "0.8058",
+     "lookups_per_read": "1.00",
+     "misses_per_read": "0.195",
+     "p99_read": "22.015"
+    },
+    {
+     "wl": "e",
+     "seed": "1",
+     "hits": "8561518",
+     "misses": "5021123",
+     "hit_rate": "0.6303",
+     "lookups_per_scan": "14.30",
+     "misses_per_scan": "5.285",
+     "p99_scan": "466.431"
+    },
+    {
+     "wl": "c",
+     "seed": "2",
+     "hits": "806638",
+     "misses": "194872",
+     "hit_rate": "0.8054",
+     "lookups_per_read": "1.00",
+     "misses_per_read": "0.195",
+     "p99_read": "33.055"
+    },
+    {
+     "wl": "e",
+     "seed": "2",
+     "hits": "8581751",
+     "misses": "5015296",
+     "hit_rate": "0.6311",
+     "lookups_per_scan": "14.31",
+     "misses_per_scan": "5.276",
+     "p99_scan": "457.471"
+    }
+   ],
+   "syscalls": {
+    "base": {
+     "window_s": 10.0,
+     "attach_s": 8.4,
+     "ops_in_window": 16415850.0,
+     "futex_per_kop": 2.52,
+     "sched_yield_per_kop": 3.27,
+     "p99_read": 49.087,
+     "run_secs": 36.6
+    },
+    "m": {
+     "window_s": 10.0,
+     "attach_s": 0.6,
+     "ops_in_window": 17002001.0,
+     "futex_per_kop": 51.97,
+     "sched_yield_per_kop": 30.39,
+     "p99_read": 5.239,
+     "run_secs": 35.3
+    },
+    "clock": {
+     "window_s": 10.0,
+     "attach_s": 0.7,
+     "ops_in_window": 15251399.0,
+     "futex_per_kop": 59.24,
+     "sched_yield_per_kop": 35.35,
+     "p99_read": 16.463,
+     "run_secs": 39.3
+    }
+   }
+  },
+  {
+   "run": "48969064950",
+   "dir": "runner-notail",
+   "model": "AMD EPYC 7763 64-Core Processor",
+   "class": "notail",
+   "base_c_p99_round1_us": 18.847,
+   "hit": [
+    {
+     "wl": "c",
+     "seed": "1",
+     "hits": "808473",
+     "misses": "195298",
+     "hit_rate": "0.8054",
+     "lookups_per_read": "1.00",
+     "misses_per_read": "0.195",
+     "p99_read": "18.847"
+    },
+    {
+     "wl": "e",
+     "seed": "1",
+     "hits": "8598790",
+     "misses": "4988260",
+     "hit_rate": "0.6329",
+     "lookups_per_scan": "14.30",
+     "misses_per_scan": "5.250",
+     "p99_scan": "772.095"
+    },
+    {
+     "wl": "c",
+     "seed": "2",
+     "hits": "807617",
+     "misses": "195447",
+     "hit_rate": "0.8052",
+     "lookups_per_read": "1.00",
+     "misses_per_read": "0.195",
+     "p99_read": "18.127"
+    },
+    {
+     "wl": "e",
+     "seed": "2",
+     "hits": "8576303",
+     "misses": "5016768",
+     "hit_rate": "0.6309",
+     "lookups_per_scan": "14.30",
+     "misses_per_scan": "5.278",
+     "p99_scan": "787.455"
+    }
+   ],
+   "syscalls": {
+    "base": {
+     "window_s": 10.0,
+     "attach_s": 10.2,
+     "ops_in_window": 12381538.0,
+     "futex_per_kop": 6.6,
+     "sched_yield_per_kop": 9.09,
+     "p99_read": 15.775,
+     "run_secs": 48.5
+    },
+    "m": {
+     "window_s": 10.0,
+     "attach_s": 1.6,
+     "ops_in_window": 12666094.0,
+     "futex_per_kop": 58.54,
+     "sched_yield_per_kop": 31.16,
+     "p99_read": 7.103,
+     "run_secs": 47.4
+    },
+    "clock": {
+     "window_s": 10.0,
+     "attach_s": 1.5,
+     "ops_in_window": 11421691.0,
+     "futex_per_kop": 65.37,
+     "sched_yield_per_kop": 38.44,
+     "p99_read": 19.167,
+     "run_secs": 52.5
+    }
+   }
+  },
+  {
+   "run": "48970646904",
+   "dir": "runner-tail",
+   "model": "Intel(R) Xeon(R) 6975P-C",
+   "class": "tail",
+   "base_c_p99_round1_us": 128.895,
+   "hit": [
+    {
+     "wl": "c",
+     "seed": "1",
+     "hits": "808734",
+     "misses": "194699",
+     "hit_rate": "0.8060",
+     "lookups_per_read": "1.00",
+     "misses_per_read": "0.195",
+     "p99_read": "128.895"
+    },
+    {
+     "wl": "e",
+     "seed": "1",
+     "hits": "8465596",
+     "misses": "4933561",
+     "hit_rate": "0.6318",
+     "lookups_per_scan": "14.10",
+     "misses_per_scan": "5.193",
+     "p99_scan": "462.847"
+    },
+    {
+     "wl": "c",
+     "seed": "2",
+     "hits": "808393",
+     "misses": "195148",
+     "hit_rate": "0.8055",
+     "lookups_per_read": "1.00",
+     "misses_per_read": "0.195",
+     "p99_read": "121.023"
+    },
+    {
+     "wl": "e",
+     "seed": "2",
+     "hits": "8483768",
+     "misses": "4935061",
+     "hit_rate": "0.6322",
+     "lookups_per_scan": "14.12",
+     "misses_per_scan": "5.192",
+     "p99_scan": "463.359"
+    }
+   ],
+   "syscalls": {
+    "base": {
+     "window_s": 10.0,
+     "attach_s": 7.4,
+     "ops_in_window": 11769445.0,
+     "futex_per_kop": 4.11,
+     "sched_yield_per_kop": 20.24,
+     "p99_read": 123.775,
+     "run_secs": 51.0
+    },
+    "m": {
+     "window_s": 10.0,
+     "attach_s": 0.8,
+     "ops_in_window": 11298122.0,
+     "futex_per_kop": 59.02,
+     "sched_yield_per_kop": 35.64,
+     "p99_read": 9.383,
+     "run_secs": 53.1
+    },
+    "clock": {
+     "window_s": 10.0,
+     "attach_s": 0.8,
+     "ops_in_window": 10694129.0,
+     "futex_per_kop": 58.55,
+     "sched_yield_per_kop": 37.22,
+     "p99_read": 141.695,
+     "run_secs": 56.1
+    }
+   }
+  }
+ ],
+ "cells": [
+  {
+   "measure": "C hit rate, main",
+   "predicted": "50% to 90%",
+   "measured": 0.8057,
+   "held": true
+  },
+  {
+   "measure": "C lookups per read, main",
+   "predicted": "1.5 to 3",
+   "measured": 1.0,
+   "held": false
+  },
+  {
+   "measure": "E hit rate at least C's",
+   "predicted": ">= C",
+   "measured": 0.632,
+   "held": false
+  },
+  {
+   "measure": "C sched_yield per kop, main",
+   "predicted": ">= 10",
+   "measured": 20.24,
+   "held": true
+  },
+  {
+   "measure": "C sched_yield per kop, m",
+   "predicted": "< 1",
+   "measured": 35.64,
+   "held": false
+  },
+  {
+   "measure": "C futex per kop, m over main",
+   "predicted": ">= 2x",
+   "measured": 14.3601,
+   "held": true
+  },
+  {
+   "measure": "C sched_yield per kop, clock over main",
+   "predicted": "0.2x to 1.0x",
+   "measured": 1.8389,
+   "held": false
+  }
+ ],
+ "held": 3,
+ "of": 7,
+ "decision": {
+  "c_misses_per_read": 0.195,
+  "clock_yield_over_main": 1.8389328063241108,
+  "next_is_clock_vs_clock_stdmx": true,
+  "reading_wrong_c_hardly_misses": false
+ }
+}

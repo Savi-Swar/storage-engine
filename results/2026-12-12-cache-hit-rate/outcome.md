@@ -1,0 +1,96 @@
+# Block cache hit rate on YCSB C and E, and futex and yield counts per operation (outcome)
+
+**3 of 7 predictions held.** C's reads hit the block cache 80.6% of the
+time (0.195 misses per read), so the rule fixed before the run sends the
+work to the next step: CLOCK against CLOCK with std's Mutex on its ring.
+But the syscall counts do not separate the tail from its absence. On the
+tail runner arm m and clock made almost the same number of `futex` and
+`sched_yield` calls per operation (59.0 and 58.6 futex, 35.6 and 37.2
+yields per thousand), yet m's C read p99 was 9.4 us and clock's 141.7 us.
+How often a thread parks or yields, counted over the whole process, does
+not identify what produces the tail.
+
+Provenance: counters and prediction pushed at c1568fd (Dec 12), before
+any run. Three addenda, each before any measured dispatch, fixed the
+runner after three smoke runs; the fourth smoke run passed and the
+measured script is the one at 44d1daa. From the third smoke run on, a
+gate (`runner/check.sh`: `bash -n`, `shellcheck`, and the report code on
+made-up inputs) ran on the exact commit before each dispatch. The
+counters stay on branch `profile/hit-counters` (44d1daa); this PR carries
+only the results. `analyse.py` checks that every log is COMPLETE and was
+built at 44d1daa, and writes `summary.json`.
+
+| offload run | runner model       | class (main's C read p99, round 1) | log              |
+| ----------- | ------------------ | ---------------------------------- | ---------------- |
+| 48947992884 | Intel Xeon 6975P-C | (smoke, 100,000 records)           | `smoke/`         |
+| 48960308385 | AMD EPYC 9V45      | no tail (22.0 us)                  | `runner-notail/` |
+| 48969064950 | AMD EPYC 7763      | no tail (18.8 us)                  | `runner-notail/` |
+| 48970646904 | Intel Xeon 6975P-C | tail (128.9 us)                    | `runner-tail/`   |
+
+Scored on the first tail dispatch, 48970646904, as the prediction says.
+The no-tail dispatches are kept and reported below.
+
+## Against the prediction
+
+| measure                                                   | predicted                       | measured | verdict       |
+| --------------------------------------------------------- | ------------------------------- | -------- | ------------- |
+| C: block cache hit rate in the run phase, main            | 50% to 90%                      | 80.6%    | held          |
+| C: block cache lookups per read, main                     | 1.5 to 3 (index and data block) | 1.00     | missed: below |
+| E: block cache hit rate in the run phase, main            | at least C's                    | 63.2%    | missed: below |
+| C: `sched_yield` per thousand operations, main            | 10 or more                      | 20.2     | held          |
+| C: `sched_yield` per thousand operations, m               | under 1                         | 35.6     | missed: above |
+| C: `futex` per thousand operations, m over main           | 2x or more                      | 14.4x    | held          |
+| C: `sched_yield` per thousand operations, clock over main | 0.2x to 1.0x                    | 1.84x    | missed: above |
+
+Hit rates are the median of two rounds. They were the same on all three
+runners to within 0.1 percentage point (C 80.5% to 80.6%, E 63.0% to
+63.3%), as a seeded workload should give.
+
+- **One lookup per read.** Only data blocks go through the block cache;
+  the prediction assumed the index block did too. C's 0.195 misses per
+  read means about one read in five inserts into the cache, and so takes
+  the insert path's lock.
+- **E misses more than C.** A scan's 14.1 lookups include 5.2 misses: a
+  scan walks on into blocks that no recent operation touched.
+
+## Syscalls per thousand operations, C at 8 threads (60,000,000 operations, 10 traced seconds)
+
+| runner (class)       | arm   | futex | sched_yield | C read p99 in that run |
+| -------------------- | ----- | ----- | ----------- | ---------------------- |
+| Xeon 6975P-C (tail)  | main  | 4.1   | 20.2        | 123.8 us               |
+|                      | m     | 59.0  | 35.6        | 9.4 us                 |
+|                      | clock | 58.6  | 37.2        | 141.7 us               |
+| EPYC 9V45 (no tail)  | main  | 2.5   | 3.3         | 49.1 us                |
+|                      | m     | 52.0  | 30.4        | 5.2 us                 |
+|                      | clock | 59.2  | 35.4        | 16.5 us                |
+| EPYC 7763 (no tail)  | main  | 6.6   | 9.1         | 15.8 us                |
+|                      | m     | 58.5  | 31.2        | 7.1 us                 |
+|                      | clock | 65.4  | 38.4        | 19.2 us                |
+
+## What it says
+
+- **The decision rule says go ahead.** C misses on 0.195 of reads, above the
+  0.1 the rule set, and clock's yields are 1.84x main's, above its 0.2x,
+  so the next run is clock against clock with `std::sync::Mutex` on its
+  ring, with its own prediction. The rule's other branch, that C hardly
+  misses (under 0.02 per read), did not happen.
+- **The counts do not carry the explanation.** m and clock have the same
+  profile on every runner: 52 to 65 futex calls and 30 to 38 yields per
+  thousand operations. On the tail runner their p99s differ 15x. Main's
+  yields were higher on the tail runner (20.2) than on the two no-tail
+  runners (3.3 and 9.1), but that is one runner each.
+- **What the counts cannot see.** They are per process, not per lock or
+  per thread, so this run does not say where m's and clock's yields come
+  from. It also cannot tell a yield or a park on the read path from one
+  on another path. The clock against clock-with-std's-Mutex comparison
+  changes one lock and reads its effect on the tail directly, so it does
+  not depend on these counts.
+
+## Limits
+
+One tail dispatch, on one runner model, and two no-tail dispatches on two
+others. Operations in the window are the run's average throughput times
+the 10 traced seconds. The syscall runs are single runs (seed 7) per arm,
+in one order (main, m, clock). The counters add one increment under a
+lock that `get` already holds; their cost was not measured, and they are
+not merged.
