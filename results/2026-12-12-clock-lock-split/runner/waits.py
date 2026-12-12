@@ -20,6 +20,9 @@ def site(caller):
     # v0-mangled names keep identifiers as <len><name>.
     if "10ClockCache" in caller:
         return "ring"
+    # On main the sharded LRU backs the block cache too (values of type Block).
+    if "10ShardedLru" in caller and "5block5Block" in caller:
+        return "block"
     if "10ShardedLru" in caller or "10open_table" in caller:
         return "table"
     return "other"

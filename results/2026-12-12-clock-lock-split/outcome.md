@@ -105,10 +105,16 @@ a runner where clock has a tail.
 One scored dispatch, on one runner model, where the question could not be
 asked; the profile lead is one smoke run at 100,000 records, one run per
 arm, with uretprobes on, and is not timed against anything. A wait is
-keyed by the function its slow path returns to; inlining could put a
-ring's wait under another name, but every recorded wait in the passing
-smoke run returned to `TableSource::open_table`. The table cache's waits
-were nearly all the waits there were, so the rings' lock never had many.
+keyed by the function its slow path returns to, which inlining could
+hide. In the passing smoke run every wait of the four CLOCK variants
+returned to the table cache (`TableSource::open_table`, or for cboth the
+sharded LRU's `get` on table handles), so the rings' lock never had a
+counted wait. In main, 1,926,434 returned to `open_table` and 335,183
+(15%) to the block cache's sharded LRU (`ShardedLru<_, Block>::get`),
+which the bucket rule as written put under the table cache, since on the
+CLOCK variants the sharded LRU holds only table handles; `waits.py` now
+names that site `block`. The long-wait table above counts every wait of
+an arm and does not depend on the buckets.
 
 ## Next, for control to decide
 

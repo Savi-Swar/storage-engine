@@ -76,6 +76,8 @@ grep -qx 'WAITS arm=x site=table kind=pl waits=300 waits_per_kop=3.000 mean_us=1
 grep -qx 'WAITS arm=x site=table kind=std waits=100 waits_per_kop=1.000 mean_us=4.0 p50_le_us=4 p99_le_us=2048 wait_us_per_kop=4.0' "$tmp/w.txt" || { echo "check: waits.py table std line"; cat "$tmp/w.txt"; exit 1; }
 printf 'Attaching 2 probes...\n\n' > "$tmp/empty.out"
 if python3 -I "$here/waits.py" x "$tmp/empty.out" 1000 > /dev/null 2>&1; then echo "check: waits.py accepted an empty profile"; exit 1; fi
+# main's block cache is a sharded LRU of Blocks: its own site, not the table cache's.
+python3 -I -c "import sys; sys.path.insert(0, sys.argv[1]); import waits; assert waits.site('_RNvMs_NtCsX_3lsm5cacheINtB4_10ShardedLruTyyENtNtNtB6_7sstable5block5BlockE3getB6_') == 'block'; assert waits.site('_RNvMs_NtCsX_3lsm5cacheINtB4_10ShardedLruyNtNtNtB6_7sstable6reader5TableE3getB6_') == 'table'" "$here" || { echo "check: waits.site"; exit 1; }
 # A histogram a few waits ahead of its count passes; one far off fails.
 sed 's/@n\[pl, _RNvMs_NtCsX_3lsm2db6Opener10open_table\]: 300/@n[pl, _RNvMs_NtCsX_3lsm2db6Opener10open_table]: 299/' "$tmp/w.out" > "$tmp/w1.out"
 python3 -I "$here/waits.py" x "$tmp/w1.out" 100000 > /dev/null || { echo "check: waits.py failed on a count one behind its histogram"; exit 1; }
