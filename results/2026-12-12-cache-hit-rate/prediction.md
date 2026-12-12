@@ -80,3 +80,15 @@ on the quoting bug (shellcheck SC1083). Three shellcheck warnings in
 `hit.sh` were cleared (an unused loop variable, an unquoted pattern, and a
 note that `sudo` does not cover the redirect, which is intended); none
 changes what the script does.
+
+Third smoke run (offload 48944200729, Xeon 6975P-C): the gate passed;
+part 1 ran; part 2 stopped as designed on its first run, whose run phase
+(17.8 seconds at 100,000 records) ended before the window did.
+`syscount-bpfcc` compiles and attaches its program before its 10 seconds
+of tracing begin, which took about 5 seconds, and the script counted that
+time as part of the window, both for the check and for the operations in
+the window. Now the operations in the window are the run's throughput
+times the 10 traced seconds (the attach time is printed separately), and
+the part 2 runs are 60,000,000 operations long (about 50 seconds at
+1,000,000 records, by this run's throughput). `check.sh` now feeds the
+report a 3-second attach. Nothing else changes; the log is in `smoke/`.

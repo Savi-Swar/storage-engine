@@ -4,7 +4,7 @@
 # record and operation counts.
 set -euo pipefail
 echo "== machine"; lscpu | grep -E 'Model name|^CPU\(s\)|Hypervisor'; uname -r; echo "nproc $(nproc)"
-N=1000000; NS=30000000; WIN=10
+N=1000000; NS=60000000; WIN=10
 if [[ -n ${SMOKE:-} ]]; then N=100000; echo "SMOKE run: 100,000 records for part 1 and part 2 loads, otherwise the measured script; not a measurement"; fi
 sudo apt-get install -y -qq bpfcc-tools > /dev/null 2>&1 || true
 SC=$(command -v syscount-bpfcc || true); [ -n "$SC" ] || { echo "PIPELINE FAILED: no syscount-bpfcc"; exit 1; }
@@ -70,9 +70,10 @@ for arm in base m clock; do
   wait $pid || { echo "rc!=0 sc $arm"; cat out/sc-$arm.txt; exit 1; }
   python3 -I -c "
 import json, re, sys
-arm, w0, w1 = sys.argv[1], float(sys.argv[2]), float(sys.argv[3])
+arm, w0, w1, win = sys.argv[1], float(sys.argv[2]), float(sys.argv[3]), float(sys.argv[4])
 r = json.loads(open(f'out/sc-{arm}.jsonl').read().splitlines()[-1])
-ops = r['run']['ops_per_sec'] * (w1 - w0)
+# syscount traces for win seconds after its program compiles and attaches.
+ops = r['run']['ops_per_sec'] * win
 c = {}
 for line in open(f'out/sc-{arm}.counts'):
     m = re.match(r'\s*(\w+)\s+(\d+)\s*$', line)
@@ -80,8 +81,8 @@ for line in open(f'out/sc-{arm}.counts'):
 assert c, 'no syscount lines'
 tstart = w0 - 2  # the window starts 2 s after the run phase is seen
 assert r['run']['secs'] >= (w1 - tstart) + 0.5, 'PIPELINE FAILED: run phase %.1f s shorter than the window' % r['run']['secs']
-print(f\"SYSCALLS arm={arm} window_s={w1 - w0:.1f} ops_in_window={ops:.0f} futex_per_kop={1000 * c.get('futex', 0) / ops:.2f} sched_yield_per_kop={1000 * c.get('sched_yield', 0) / ops:.2f} p99_read={r['run']['per_op']['read']['p99_us']} run_secs={r['run']['secs']:.1f}\")
-" $arm $w0 $w1
+print(f\"SYSCALLS arm={arm} window_s={win:.1f} attach_s={w1 - w0 - win:.1f} ops_in_window={ops:.0f} futex_per_kop={1000 * c.get('futex', 0) / ops:.2f} sched_yield_per_kop={1000 * c.get('sched_yield', 0) / ops:.2f} p99_read={r['run']['per_op']['read']['p99_us']} run_secs={r['run']['secs']:.1f}\")
+" $arm $w0 $w1 $WIN
   head -12 out/sc-$arm.counts
 done
 rm -rf "$D"
