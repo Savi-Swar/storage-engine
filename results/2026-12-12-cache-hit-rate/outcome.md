@@ -108,7 +108,9 @@ not merged.
 > which a read-only run phase does not make; main's (attach 7.4 to 10.2
 > seconds) hold mostly `pread64` (925,303 to 2,122,706) but still 1,108
 > to 1,260 `write` on two runners and 51 `fsync` on one, which a C run
-> phase does not make, so they are not clean either; the logs hold no
+> phase does not make (the third runner's table is cut after four calls,
+> so its write and fsync counts are not shown), so they are not clean
+> either; the logs hold no
 > load-end time, so how much of each window was load or settle cannot be
 > bounded.
 >
