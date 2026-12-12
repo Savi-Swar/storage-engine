@@ -1,7 +1,10 @@
 //! A sharded LRU cache. Used for data blocks (keyed by file number and block
 //! offset) and for open table handles (keyed by file number).
+//!
+//! Each shard sits behind a lock chosen by a [`LockKind`]: `parking_lot`'s
+//! by default, std's for the table cache (see
+//! `results/2026-12-12-table-cache-std/`).
 
-use parking_lot::Mutex;
 use std::collections::HashMap;
 use std::hash::{BuildHasher, Hash, RandomState};
 use std::sync::Arc;
@@ -118,42 +121,74 @@ impl<K: Hash + Eq + Clone, V> LruShard<K, V> {
     }
 }
 
-pub struct ShardedLru<K, V> {
-    shards: Vec<Mutex<LruShard<K, V>>>,
+/// The kind of lock a [`ShardedLru`] puts each shard behind.
+pub trait LockKind {
+    type Lock<T>;
+    fn new<T>(value: T) -> Self::Lock<T>;
+    fn with<T, R>(lock: &Self::Lock<T>, f: impl FnOnce(&mut T) -> R) -> R;
+}
+
+/// `parking_lot::Mutex`: the default.
+pub struct ParkingLot;
+
+impl LockKind for ParkingLot {
+    type Lock<T> = parking_lot::Mutex<T>;
+    fn new<T>(value: T) -> Self::Lock<T> {
+        parking_lot::Mutex::new(value)
+    }
+    fn with<T, R>(lock: &Self::Lock<T>, f: impl FnOnce(&mut T) -> R) -> R {
+        f(&mut lock.lock())
+    }
+}
+
+/// `std::sync::Mutex`. A poisoned shard is used as is, as `parking_lot`'s
+/// would be.
+pub struct StdMutex;
+
+impl LockKind for StdMutex {
+    type Lock<T> = std::sync::Mutex<T>;
+    fn new<T>(value: T) -> Self::Lock<T> {
+        std::sync::Mutex::new(value)
+    }
+    fn with<T, R>(lock: &Self::Lock<T>, f: impl FnOnce(&mut T) -> R) -> R {
+        f(&mut lock.lock().unwrap_or_else(|e| e.into_inner()))
+    }
+}
+
+pub struct ShardedLru<K, V, M: LockKind = ParkingLot> {
+    shards: Vec<M::Lock<LruShard<K, V>>>,
     hasher: RandomState,
 }
 
-impl<K: Hash + Eq + Clone, V> ShardedLru<K, V> {
+impl<K: Hash + Eq + Clone, V, M: LockKind> ShardedLru<K, V, M> {
     /// `capacity` is the total charge across all shards.
     pub fn new(capacity: usize, shards: usize) -> Self {
         let shards = shards.max(1);
         let per = capacity.div_ceil(shards);
         ShardedLru {
-            shards: (0..shards)
-                .map(|_| Mutex::new(LruShard::new(per)))
-                .collect(),
+            shards: (0..shards).map(|_| M::new(LruShard::new(per))).collect(),
             hasher: RandomState::new(),
         }
     }
 
-    fn shard(&self, key: &K) -> &Mutex<LruShard<K, V>> {
+    fn shard(&self, key: &K) -> &M::Lock<LruShard<K, V>> {
         &self.shards[(self.hasher.hash_one(key) as usize) % self.shards.len()]
     }
 
     pub fn get(&self, key: &K) -> Option<Arc<V>> {
-        self.shard(key).lock().get(key)
+        M::with(self.shard(key), |s| s.get(key))
     }
 
     pub fn insert(&self, key: K, value: Arc<V>, charge: usize) {
-        self.shard(&key).lock().insert(key, value, charge)
+        M::with(self.shard(&key), |s| s.insert(key, value, charge))
     }
 
     pub fn remove(&self, key: &K) {
-        self.shard(key).lock().remove(key)
+        M::with(self.shard(key), |s| s.remove(key))
     }
 
     pub fn usage(&self) -> usize {
-        self.shards.iter().map(|s| s.lock().usage).sum()
+        self.shards.iter().map(|s| M::with(s, |s| s.usage)).sum()
     }
 }
 
@@ -188,5 +223,57 @@ mod tests {
         // An over-capacity single entry is kept (never evict the only entry).
         c.insert(3, Arc::new(3), 1000);
         assert!(c.get(&3).is_some());
+    }
+
+    #[test]
+    fn std_mutex_kind_behaves_the_same() {
+        let c: ShardedLru<u32, u32, StdMutex> = ShardedLru::new(3, 1);
+        c.insert(1, Arc::new(1), 1);
+        c.insert(2, Arc::new(2), 1);
+        c.insert(3, Arc::new(3), 1);
+        assert_eq!(*c.get(&1).unwrap(), 1);
+        c.insert(4, Arc::new(4), 1); // evicts 2
+        assert!(c.get(&2).is_none());
+        assert!(c.get(&1).is_some());
+        c.remove(&1);
+        assert!(c.get(&1).is_none());
+        assert_eq!(c.usage(), 2);
+    }
+
+    #[test]
+    fn std_mutex_kind_survives_a_poisoned_shard() {
+        let c: ShardedLru<u32, u32, StdMutex> = ShardedLru::new(10, 1);
+        c.insert(1, Arc::new(1), 1);
+        let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            StdMutex::with(&c.shards[0], |_| panic!("poison the shard"))
+        }));
+        assert!(r.is_err());
+        assert!(c.shards[0].is_poisoned());
+        assert_eq!(*c.get(&1).unwrap(), 1);
+        c.insert(2, Arc::new(2), 1);
+        assert_eq!(c.usage(), 2);
+    }
+
+    #[test]
+    fn std_mutex_kind_under_concurrent_use() {
+        let c: ShardedLru<u32, u32, StdMutex> = ShardedLru::new(64, 4);
+        std::thread::scope(|s| {
+            for t in 0..8u32 {
+                let c = &c;
+                s.spawn(move || {
+                    for i in 0..20_000u32 {
+                        let k = (i * 7 + t) % 128;
+                        match c.get(&k) {
+                            Some(v) => assert_eq!(*v, k),
+                            None => c.insert(k, Arc::new(k), 1),
+                        }
+                        if i % 97 == 0 {
+                            c.remove(&k);
+                        }
+                    }
+                });
+            }
+        });
+        assert!(c.usage() <= 64);
     }
 }

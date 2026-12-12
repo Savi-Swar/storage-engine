@@ -289,3 +289,57 @@ fn scan_exempt_reaches_reserved_keys_below_the_bounds() {
     );
     assert!(db.scan_exempt(b"a", b"z").is_err());
 }
+
+#[test]
+fn concurrent_readers_through_a_small_table_cache() {
+    // Eight readers check every key while a writer keeps flushing new
+    // tables, with room for only a few open table handles: the table cache
+    // evicts and reopens handles under contention on every shard.
+    let dir = tempfile::tempdir().unwrap();
+    let mut opts = Options::small_for_tests();
+    opts.max_open_files = 4;
+    let db = Db::open(dir.path(), opts).unwrap();
+    let n = 5_000u32;
+    for i in 0..n {
+        let (k, v) = kv(i);
+        db.put(&k, &v).unwrap();
+    }
+    db.flush().unwrap();
+    let tables: usize = db.stats().levels.iter().map(|(n, _)| *n).sum();
+    assert!(tables > 4, "need more tables than open handles: {tables}");
+    let stop = std::sync::atomic::AtomicBool::new(false);
+    std::thread::scope(|s| {
+        let (db, stop) = (&db, &stop);
+        s.spawn(move || {
+            let mut i = n;
+            while !stop.load(std::sync::atomic::Ordering::Relaxed) {
+                let (k, v) = kv(i);
+                db.put(&k, &v).unwrap();
+                i += 1;
+                if i.is_multiple_of(500) {
+                    db.flush().unwrap();
+                }
+            }
+        });
+        let readers: Vec<_> = (0..8u32)
+            .map(|t| {
+                s.spawn(move || {
+                    for r in 0..3 {
+                        for i in (t..n).step_by(3 + r) {
+                            let (k, v) = kv(i);
+                            assert_eq!(db.get(&k).unwrap(), Some(v), "key {i}");
+                        }
+                    }
+                })
+            })
+            .collect();
+        for h in readers {
+            h.join().unwrap();
+        }
+        stop.store(true, std::sync::atomic::Ordering::Relaxed);
+    });
+    for i in 0..n {
+        let (k, v) = kv(i);
+        assert_eq!(db.get(&k).unwrap(), Some(v), "key {i} after the run");
+    }
+}
