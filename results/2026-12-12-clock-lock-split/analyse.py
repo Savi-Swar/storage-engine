@@ -49,6 +49,13 @@ def load(log):
             assert sorted(order[(rd, wl, th)]) == sorted(ARMS)
             for arm in ARMS:
                 assert (arm, (rd, wl, th)) in rows, (arm, rd, wl, th)
+    # The order design: each pair of CLOCK variants in each order in 4 of 8 rounds.
+    variants = [a for a in ARMS if a != "base"]
+    for wl, th in CONDS:
+        for i, a in enumerate(variants):
+            for b in variants[i + 1:]:
+                n = sum(order[(rd, wl, th)].index(a) < order[(rd, wl, th)].index(b) for rd in range(1, 9))
+                assert n == 4, (a, b, wl, th, n)
     return t, csm, order, rows
 
 

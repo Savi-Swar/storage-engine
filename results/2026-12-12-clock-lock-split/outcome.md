@@ -9,7 +9,7 @@ more dispatches, gated on clock's own p99, all landed on AMD runners where
 clock had no tail, and the protocol's cap ended the run. Two results do
 stand: on YCSB E, std's Mutex on the table cache cost nothing (ctc's scan
 p99 0.99x clock's, 0.99x and 1.00x by order), while std's Mutex on the
-CLOCK cache's rings cost 1.18x to 1.20x in both orders; and the passing
+CLOCK cache's rings cost 1.17x to 1.20x in both orders; and the passing
 smoke run's profile, which is not a measurement, points to why std's
 Mutex removes the tail (below).
 
@@ -23,7 +23,8 @@ dispatches were added), then the shared run-phase placement
 `bpftrace` syntax error, and the parser's tolerance for `bpftrace`
 printing a histogram a wait ahead of its count). The measured script for
 the clock-gated dispatches is at e3769af. `analyse.py` checks every row's
-commit, size and settle flag and the run orders, and writes
+commit, size and settle flag, that main ran first in every round and that
+each pair of variants ran in each order in 4 of the 8 rounds, and writes
 `summary.json`.
 
 | offload run | runner model              | class                                   | what happened                                   |
@@ -92,15 +93,22 @@ a runner where clock has a tail.
   | ctc   | 7.2 us   | 156.5                  | 4.57 (2.9%)                                                |
   | cboth | 6.8 us   | 162.9                  | 4.30 (2.6%)                                                |
 
-  With `parking_lot` on the table cache, 1.3% to 2.0% of operations had a
-  wait of 32 us or more; with std's, 0.43% to 0.46%. That is the reading
-  from the pin run (`results/2026-12-11-c-offcpu/`): the p99 is set by
-  whether more than about 1 operation in 100 meets a long wait, not by
+  With `parking_lot` on the table cache there were 1.3 to 2.0 waits of
+  32 us or more per 100 operations; with std's, 0.43 to 0.46 (one
+  operation can wait more than once, so these are waits, not operations).
+  That is the reading from the pin run (`results/2026-12-11-c-offcpu/`):
+  the p99 is set by whether long waits come more often than about 1 per
+  100 operations, not by
   how many waits there are or how long the longest ones last (std's
   Mutex had more waits of 512 us or more than clock: 1.41 against 0.39
   per thousand).
 
 ## Limits
+
+The prediction says a poisoned std lock is used as is; that holds for the
+table cache, but `runner/lockvariant.py` gives the CLOCK cache's rings
+`.unwrap()`, which would panic on a poisoned ring. No run panicked, so it
+has no bearing on the timings.
 
 One scored dispatch, on one runner model, where the question could not be
 asked; the profile lead is one smoke run at 100,000 records, one run per
