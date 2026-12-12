@@ -13,8 +13,8 @@ is no tail to remove, so it is the cost of the new cache itself (a
 `papaya` lookup with its epoch pin and an `Arc` clone per hit), not of
 the tail. That alone would keep clock out regardless of the tail.
 
-Provenance: prediction and code pushed together at 404af07 (Dec 11),
-before any run; no addendum. Main is 11ff992. The clock arm is kept on
+Provenance: prediction and code pushed together at 404af07 (00:29:55Z,
+Dec 12), before any run; no addendum. Main is 11ff992. The clock arm is kept on
 branch `profile/try-clock` (404af07); this PR carries only the results.
 Scored by `analyse.py`, which checks every row's commit, size, settle
 flag and the round orders, and writes `summary.json`.
@@ -29,6 +29,9 @@ flag and the round orders, and writes `summary.json`.
 A fourth dispatch attempt got no run id from offload and never ran.
 
 ## Against the prediction (clock over main, median of 6 runs; by order in brackets: clock first, clock second)
+
+Each ratio is the ratio of medians: of all 6 rounds, or of the 3 rounds
+in each order for the bracketed figures.
 
 | measure                                   | tail: predicted | measured             | verdict       | no tail: predicted | measured             | verdict       |
 | ----------------------------------------- | --------------- | -------------------- | ------------- | ------------------ | -------------------- | ------------- |
