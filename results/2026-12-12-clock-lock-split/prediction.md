@@ -117,3 +117,43 @@ the tail have long waits (p99 64 us or more) at the lock they keep, and
 the arms that lose it have short waits at the lock they changed, the tail
 is the length of `parking_lot`'s waits under more client threads than
 vCPUs, not their number.
+
+## Addendum after the first tail dispatch, before any further dispatch (Dec 12)
+
+The smoke run (offload 48994229387, Xeon 6975P-C) and the first dispatch
+(48995774669, Xeon Platinum 8573C, main's C read p99 157.3 us in round 1,
+so a tail dispatch) both ended COMPLETE. The timed rounds are scored on
+that dispatch as written above, and the outcome reports them. Three
+things are wrong or new:
+
+1. **The profile pass measured the load, not C's run.** The script waited
+   for the thread count to rise by 8 over its value at launch, but the
+   load also runs on 8 threads, so the window opened 2 seconds into the
+   load. In the dispatch, 162,637 of clock's 162,640 timed waits were on
+   the write path's lock. The duration predictions are not scored on that
+   dispatch. The same mistake is in `results/2026-12-12-cache-hit-rate/`
+   (the syscall part), which gets its own correction. The profile now
+   waits for the harness's `] load:` line before it takes the thread
+   count, as the E profile's driver did, prints how long after the load
+   line the run phase was seen, and `waits.py` stops the script when more
+   than 1% of a window's waits are on the write path.
+2. **The wait parser read no histograms.** bpftrace prints a space after a
+   histogram's colon, and one caller can appear under two keys; both are
+   handled now, and `waits.py` stops when a histogram does not hold its
+   count. `check.sh` feeds it both cases and a load-phase window.
+3. **On the dispatch's runner model the CLOCK arm had little tail.**
+   clock's C read p99 at 8 threads was 37.8 us against main's 148.2 (8
+   rounds), and on the same model in `results/2026-12-11-clock-cache/`
+   (48921846669) it was 34.0 against 141.8. On a Xeon 6975P-C it was 140.5
+   against 130.7. A runner where clock has no tail cannot say which lock
+   carries clock's tail, and this run's question is about clock's tail.
+
+Added, before any further dispatch: up to 4 more dispatches, one in
+flight, of the same script with `GATE=clock`, which sets the class from
+clock's round-1 C read p99 at 8 threads instead of main's (80 us or more
+is a tail dispatch; any other stops after that first C run). The
+predictions above, timed and profile, are scored again on the first such
+dispatch and reported next to the first dispatch's, not in place of them.
+A smoke run of the changed script (`SMOKE=1`) goes first, after
+`check.sh` passes at the exact commit, and must end COMPLETE with a
+profile line for every arm.

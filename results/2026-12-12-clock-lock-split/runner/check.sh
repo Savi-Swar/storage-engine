@@ -39,18 +39,21 @@ eval "$(sed -n '/^commit_of() {$/,/^}$/p' "$f")"
 BASE=b CLOCK=k CSM=s CTC=t CBOTH=o
 [ "$(for arm in base clock csm ctc cboth; do commit_of "$arm"; done | tr -d '\n')" = bksto ] || { echo "check: commit_of is wrong"; exit 1; }
 if commit_of rocks 2>/dev/null; then echo "check: commit_of accepted an unknown arm"; exit 1; fi
-# waits.py on made-up bpftrace output: two table-cache callers and a ring caller.
+# waits.py on made-up bpftrace output, in bpftrace's own format (a space after a
+# histogram's colon; one caller under two keys): two table-cache callers, a ring caller.
 cat > "$tmp/w.out" <<'BT'
 Attaching 5 probes...
 
 
 @n[pl, _RNvMs_NtCsX_3lsm2db6Opener10open_table]: 300
 @n[pl, _RNvMs0_NtCsX_3lsm5cacheINtB5_10ClockCacheTyyENtNtB7_7sstable5BlockE6insert]: 10
-@n[std, _RNvXs_NtCsX_3lsm5cacheINtB4_10ShardedLruyNtNtB6_7sstable5TableE3get]: 100
+@n[std, _RNvXs_NtCsX_3lsm5cacheINtB4_10ShardedLruyNtNtB6_7sstable5TableE3get]: 60
+@n[std, _RNvXs_NtCsX_3lsm5cacheINtB4_10ShardedLruyNtNtB6_7sstable5TableE3get]: 40
 @s[pl, _RNvMs_NtCsX_3lsm2db6Opener10open_table]: 30000
 @s[pl, _RNvMs0_NtCsX_3lsm5cacheINtB5_10ClockCacheTyyENtNtB7_7sstable5BlockE6insert]: 50
-@s[std, _RNvXs_NtCsX_3lsm5cacheINtB4_10ShardedLruyNtNtB6_7sstable5TableE3get]: 400
-@w[pl, _RNvMs_NtCsX_3lsm2db6Opener10open_table]:
+@s[std, _RNvXs_NtCsX_3lsm5cacheINtB4_10ShardedLruyNtNtB6_7sstable5TableE3get]: 250
+@s[std, _RNvXs_NtCsX_3lsm5cacheINtB4_10ShardedLruyNtNtB6_7sstable5TableE3get]: 150
+@w[pl, _RNvMs_NtCsX_3lsm2db6Opener10open_table]: 
 [1]                    3 |@                                                   |
 [64, 128)            197 |@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@|
 [128, 256)           100 |@@@@@@@@@@@@@@@@@@@@@@@@@@                          |
@@ -58,9 +61,12 @@ Attaching 5 probes...
 @w[pl, _RNvMs0_NtCsX_3lsm5cacheINtB5_10ClockCacheTyyENtNtB7_7sstable5BlockE6insert]:
 [4, 8)                10 |@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@|
 
-@w[std, _RNvXs_NtCsX_3lsm5cacheINtB4_10ShardedLruyNtNtB6_7sstable5TableE3get]:
-[2, 4)                98 |@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@|
+@w[std, _RNvXs_NtCsX_3lsm5cacheINtB4_10ShardedLruyNtNtB6_7sstable5TableE3get]: 
+[2, 4)                58 |@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@|
 [1K, 2K)               2 |@                                                   |
+
+@w[std, _RNvXs_NtCsX_3lsm5cacheINtB4_10ShardedLruyNtNtB6_7sstable5TableE3get]: 
+[2, 4)                40 |@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@|
 BT
 python3 -I "$here/waits.py" x "$tmp/w.out" 100000 > "$tmp/w.txt"
 grep -qx 'WAITS arm=x site=ring kind=pl waits=10 waits_per_kop=0.100 mean_us=5.0 p50_le_us=8 p99_le_us=8 wait_us_per_kop=0.5' "$tmp/w.txt" || { echo "check: waits.py ring line"; cat "$tmp/w.txt"; exit 1; }
@@ -68,4 +74,8 @@ grep -qx 'WAITS arm=x site=table kind=pl waits=300 waits_per_kop=3.000 mean_us=1
 grep -qx 'WAITS arm=x site=table kind=std waits=100 waits_per_kop=1.000 mean_us=4.0 p50_le_us=4 p99_le_us=2048 wait_us_per_kop=4.0' "$tmp/w.txt" || { echo "check: waits.py table std line"; cat "$tmp/w.txt"; exit 1; }
 printf 'Attaching 2 probes...\n\n' > "$tmp/empty.out"
 if python3 -I "$here/waits.py" x "$tmp/empty.out" 1000 > /dev/null 2>&1; then echo "check: waits.py accepted an empty profile"; exit 1; fi
+# A window that caught the load (waits on the write path's lock) must stop the script.
+{ cat "$tmp/w.out"; printf '\n@n[pl, _RINvNtCsX_3lsm2rt4lockNtNtB4_2db6WriterEB4_]: 50\n@s[pl, _RINvNtCsX_3lsm2rt4lockNtNtB4_2db6WriterEB4_]: 900\n@w[pl, _RINvNtCsX_3lsm2rt4lockNtNtB4_2db6WriterEB4_]: \n[16, 32)              50 |@@@@|\n'; } > "$tmp/wl.out"
+if python3 -I "$here/waits.py" x "$tmp/wl.out" 100000 > "$tmp/wl.txt" 2>&1; then echo "check: a load-phase window passed"; exit 1; fi
+grep -q "not in C's run phase" "$tmp/wl.txt" || { echo "check: load-phase window failed for another reason"; cat "$tmp/wl.txt"; exit 1; }
 echo "check OK: bash -n, shellcheck, class gate, order balance, arm lookup, waits.py"

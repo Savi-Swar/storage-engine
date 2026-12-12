@@ -35,15 +35,18 @@ def parse(text):
     n, s, w = {}, {}, {}
     cur = None
     for line in text.splitlines():
-        m = re.match(r"@(n|s)\[(pl|std), ([^\]]*)\]: (\d+)$", line)
+        m = re.match(r"@(n|s)\[(pl|std), ([^\]]*)\]: (\d+)\s*$", line)
         if m:
-            (n if m[1] == "n" else s)[(m[2], m[3])] = int(m[4])
+            # One caller can appear under two keys (two return addresses in
+            # the same function): add them up.
+            d = n if m[1] == "n" else s
+            d[(m[2], m[3])] = d.get((m[2], m[3]), 0) + int(m[4])
             cur = None
             continue
-        m = re.match(r"@w\[(pl|std), ([^\]]*)\]:$", line)
+        m = re.match(r"@w\[(pl|std), ([^\]]*)\]:\s*$", line)
         if m:
             cur = (m[1], m[2])
-            w[cur] = []
+            w.setdefault(cur, [])
             continue
         m = re.match(r"\[(\d+[KMG]?)(?:, (\d+[KMG]?))?[)\]]\s+(\d+) \|", line)
         if m and cur is not None:
@@ -70,6 +73,15 @@ def main():
     arm, path, ops = sys.argv[1], sys.argv[2], float(sys.argv[3])
     n, s, w = parse(open(path).read())
     assert n, f"PIPELINE FAILED: no waits parsed for {arm}"
+    for k in n:
+        hc = sum(c for *_, c in w.get(k, []))
+        assert hc == n[k], f"PIPELINE FAILED: {arm} {k}: histogram holds {hc} waits, count {n[k]}"
+    # C's run phase writes nothing: waits under the write path's lock mean
+    # the window caught the load.
+    writer = sum(c for k, c in n.items() if "2db6Writer" in k[1] or "7DbInner5write" in k[1])
+    assert writer <= 0.01 * sum(n.values()), (
+        f"PIPELINE FAILED: {arm}: {writer} of {sum(n.values())} waits are on the write path; the window is not in C's run phase"
+    )
     groups = {}
     for key in n:
         g = (site(key[1]), key[0])

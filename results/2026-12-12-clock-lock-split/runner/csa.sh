@@ -56,9 +56,11 @@ for rd in 1 2 3 4 5 6 7 8; do
       fi
     done
     if [[ $rd == 1 && $cond == c:8 ]]; then
-      p99=$(tail -n 1 out/base.jsonl | python3 -I -c "import json,sys; d=json.loads(sys.stdin.read()); assert d['workload']=='c' and d['threads']==8; print(d['run']['per_op']['read']['p99_us'])")
+      # GATE names the arm whose round-1 C read p99 at 8 threads sets the
+      # class: main by the prediction, clock in the dispatches its addendum adds.
+      p99=$(tail -n 1 "out/${GATE:-base}.jsonl" | python3 -I -c "import json,sys; d=json.loads(sys.stdin.read()); assert d['workload']=='c' and d['threads']==8; print(d['run']['per_op']['read']['p99_us'])")
       cls=$(python3 -I -c "import sys; p=float(sys.argv[1]); print('tail' if p >= 80 else 'notail' if p < 40 else 'neither')" "$p99")
-      echo "CLASS $cls: base C read p99 $p99 us in round 1"
+      echo "CLASS $cls: ${GATE:-base} C read p99 $p99 us in round 1"
       if [[ -z ${SMOKE:-} && $cls != tail ]]; then
         echo "STOP: class $cls; only a tail dispatch is scored"; for arm in base clock csm ctc cboth; do echo "== raw $arm"; cat "out/$arm.jsonl"; done; exit 0
       fi
@@ -93,9 +95,14 @@ for arm in base clock csm ctc cboth; do
   "$bin" --engine lsm --settle-l0-empty --workload c --records $N --ops $PN --threads 8 --seed 9 \
     --dir "$D" --json "out/prof-$arm.jsonl" > "out/prof-$arm.txt" 2>&1 &
   pid=$!
+  # The load also runs on 8 threads: wait for its end (the harness prints
+  # "] load:"), then for 8 more threads, the run phase's clients.
+  until grep -q '\] load:' "out/prof-$arm.txt" 2>/dev/null; do sleep 0.05; kill -0 $pid; done
+  tload=$(date +%s.%N)
   n0=$(ls /proc/$pid/task | wc -l)
   until [ "$(ls /proc/$pid/task 2>/dev/null | wc -l)" -ge $((n0 + 8)) ]; do sleep 0.05; kill -0 $pid; done
   tstart=$(date +%s.%N); sleep 2
+  echo "window $arm: run phase seen $(python3 -I -c "import sys; print('%.2f' % (float(sys.argv[1]) - float(sys.argv[2])))" "$tstart" "$tload") s after the load line; bpftrace started 2 s later"
   # shellcheck disable=SC2024  # the output files are ours; only bpftrace needs root
   sudo "$BT" -p $pid "out/waits-$arm.bt" > "out/waits-$arm.out" 2> "out/waits-$arm.err" || echo "bpftrace rc=$? for $arm"
   w1=$(date +%s.%N)
