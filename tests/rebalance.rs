@@ -557,9 +557,18 @@ fn merge_resumes_after_merge_begin_when_the_right_shard_is_last() {
     let right_end = admin.map.get(1).unwrap().end.clone();
     assert!(right_end.is_empty(), "shard 1 must be the last shard");
 
-    // Steps 1 and 2 by hand, as if an admin died right after step 2.
+    let no_neighbour = |r: Result<ResponseBody, lsm::replicated::ClientError>| matches!(r, Err(lsm::replicated::ClientError::Rejected(ref m)) if m == "shard has no right neighbour");
+    // The last shard has nothing to its right: with no merge in progress,
+    // MergeBegin is still refused there.
     let mut right = Client::new(admin.map.shard_addrs(admin.map.get(1).unwrap()));
     right.timeout = Duration::from_secs(5);
+    let stray = RequestKind::MergeBegin {
+        right: 7,
+        end: Vec::new(),
+    };
+    assert!(no_neighbour(right.call(stray.clone())));
+
+    // Steps 1 and 2 by hand, as if an admin died right after step 2.
     assert_eq!(
         right.call(RequestKind::Freeze { into: 0 }).unwrap(),
         ResponseBody::Ok
@@ -573,6 +582,8 @@ fn merge_resumes_after_merge_begin_when_the_right_shard_is_last() {
     assert_eq!(left.call(begin.clone()).unwrap(), ResponseBody::Ok);
     // A resend (the reply was lost) is accepted: the merge is in progress.
     assert_eq!(left.call(begin).unwrap(), ResponseBody::Ok);
+    // A MergeBegin for any other shard is not that merge: still refused.
+    assert!(no_neighbour(left.call(stray)));
 
     // The re-run merge resumes from step 2 and finishes.
     assert_eq!(admin.merge(0).unwrap(), 1);
