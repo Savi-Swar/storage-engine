@@ -1,0 +1,164 @@
+{
+ "cand": "b7ed538bdf7edae3a7998c88b090d6c10972d305",
+ "base": "75bf01f53229c1fba27870df2e9886f20aad7368",
+ "dispatches": {
+  "49032434158": {
+   "model": "Intel(R) Xeon(R) 6975P-C",
+   "round1_base_c_p99_us": 133.887,
+   "base_c_p99_median_us": 133.7,
+   "scored": true,
+   "medians": {
+    "base c read p99": 133.7,
+    "base c tput": 1034452,
+    "cand c read p99": 140.2,
+    "cand c tput": 1038185,
+    "base e insert p99": 138.2,
+    "base e scan p99": 476.8,
+    "base e tput": 87076,
+    "cand e insert p99": 136.4,
+    "cand e scan p99": 473.2,
+    "cand e tput": 87398,
+    "base a read p99": 32.2,
+    "base a update p99": 154.3,
+    "base a tput": 321832,
+    "cand a read p99": 31.1,
+    "cand a update p99": 150.0,
+    "cand a tput": 330280,
+    "base b read p99": 52.1,
+    "base b update p99": 592.1,
+    "base b tput": 962808,
+    "cand b read p99": 35.9,
+    "cand b update p99": 614.4,
+    "cand b tput": 969868,
+    "base d insert p99": 570.6,
+    "base d read p99": 28.0,
+    "base d tput": 1048824,
+    "cand d insert p99": 579.3,
+    "cand d read p99": 26.0,
+    "cand d tput": 1053207,
+    "base f read p99": 34.0,
+    "base f rmw p99": 204.2,
+    "base f tput": 300438,
+    "cand f read p99": 33.0,
+    "cand f rmw p99": 211.8,
+    "cand f tput": 299179
+   },
+   "ratios_all_basefirst_candfirst": {
+    "c read p99": [
+     1.048,
+     1.072,
+     1.029
+    ],
+    "c tput": [
+     1.004,
+     1.011,
+     1.004
+    ],
+    "e insert p99": [
+     0.987,
+     0.971,
+     0.98
+    ],
+    "e scan p99": [
+     0.992,
+     1.0,
+     0.989
+    ],
+    "e tput": [
+     1.004,
+     0.995,
+     1.014
+    ],
+    "a read p99": [
+     0.968,
+     0.996,
+     0.937
+    ],
+    "a update p99": [
+     0.972,
+     1.04,
+     0.924
+    ],
+    "a tput": [
+     1.026,
+     0.991,
+     1.042
+    ],
+    "b read p99": [
+     0.689,
+     0.694,
+     0.689
+    ],
+    "b update p99": [
+     1.038,
+     1.024,
+     1.067
+    ],
+    "b tput": [
+     1.007,
+     1.028,
+     0.98
+    ],
+    "d insert p99": [
+     1.015,
+     1.027,
+     0.99
+    ],
+    "d read p99": [
+     0.928,
+     0.848,
+     0.959
+    ],
+    "d tput": [
+     1.004,
+     1.0,
+     1.01
+    ],
+    "f read p99": [
+     0.969,
+     0.969,
+     0.983
+    ],
+    "f rmw p99": [
+     1.037,
+     0.986,
+     1.064
+    ],
+    "f tput": [
+     0.996,
+     1.001,
+     0.984
+    ]
+   },
+   "profile": {
+    "base": {
+     "runphase": "window=[+2.35, +12.36] s from run start, run_secs=27.0 fsync=0 write=0",
+     "p99_read_us": 105.919,
+     "ge32_per_kop": 6.47,
+     "table_kinds": [
+      "pl"
+     ]
+    },
+    "cand": {
+     "runphase": "window=[+2.17, +12.17] s from run start, run_secs=26.6 fsync=0 write=0",
+     "p99_read_us": 86.207,
+     "ge32_per_kop": 3.82,
+     "table_kinds": [
+      "std"
+     ]
+    }
+   },
+   "verdicts": {
+    "1 C read p99 <= 0.3x": false,
+    "2 E scan p99 0.8x-1.25x": true,
+    "3 throughput >= 0.95x, A-F": true,
+    "4 other p99 <= 1.10x": true,
+    "4 failing cells": {},
+    "3 failing cells": {},
+    "5 ge32 per kop <= 0.5x": false,
+    "5 table kinds cand std, base pl": true,
+    "merge rule (1-4) holds": false
+   }
+  }
+ }
+}
