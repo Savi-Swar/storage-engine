@@ -70,3 +70,13 @@ words. It now uses single quotes, and the report was run locally on made
 up inputs, once passing and once with a run shorter than its window
 (which stops the script as intended). Nothing else changes; the log is in
 `smoke/`.
+
+Before the third smoke run: `runner/check.sh` is a gate run before every
+smoke dispatch and after every edit of `hit.sh`. It runs `bash -n` and
+`shellcheck` (no warnings allowed) and both report snippets on made-up
+inputs, including a run shorter than its window, which must stop the
+script. Run on the version of `hit.sh` the second smoke run used, it fails
+on the quoting bug (shellcheck SC1083). Three shellcheck warnings in
+`hit.sh` were cleared (an unused loop variable, an unquoted pattern, and a
+note that `sudo` does not cover the redirect, which is intended); none
+changes what the script does.

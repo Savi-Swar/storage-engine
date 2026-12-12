@@ -16,9 +16,9 @@ M=6dd3704e2a919736272701fbc5a5222e21d4915e
 CLOCK=404af071f19b275302600e87b560b3d2db6c33a8
 for arm in m clock; do
   ref=$([[ $arm == m ]] && echo refs/heads/profile/try-stdmx2 || echo $CLOCK)
-  for t in 1 2 3; do git fetch -q --depth 1 origin $ref && break; sleep 20; done
+  for _ in 1 2 3; do git fetch -q --depth 1 origin $ref && break; sleep 20; done
   got=$(git rev-parse FETCH_HEAD); want=$([[ $arm == m ]] && echo $M || echo $CLOCK)
-  [[ $got == $want ]] || { echo "$arm is $got, not $want"; exit 1; }
+  [[ $got == "$want" ]] || { echo "$arm is $got, not $want"; exit 1; }
   git worktree add -q ../$arm FETCH_HEAD
   (cd ../$arm && cargo build --release --bin ycsb 2>&1 | tail -n 1)
   cp ../tgt/release/ycsb bin/ycsb-$arm
@@ -64,6 +64,7 @@ for arm in base m clock; do
   until [ "$(ls /proc/$pid/task 2>/dev/null | wc -l)" -ge $((n0 + 8)) ]; do sleep 0.05; kill -0 $pid; done
   sleep 2
   w0=$(date +%s.%N)
+  # shellcheck disable=SC2024  # the output files are ours; only syscount needs root
   sudo $SC -p $pid -d $WIN -T 30 > out/sc-$arm.counts 2> out/sc-$arm.err || echo "syscount rc=$?"
   w1=$(date +%s.%N)
   wait $pid || { echo "rc!=0 sc $arm"; cat out/sc-$arm.txt; exit 1; }
