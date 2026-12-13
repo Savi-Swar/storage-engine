@@ -51,6 +51,10 @@ if python3 -I "$here/waits.py" x "$tmp/w2.out" 100000 > /dev/null 2>&1; then ech
 { cat "$tmp/w.out"; printf '\n@n[pl, _RINvNtCsX_3lsm2rt4lockNtNtB4_2db6WriterEB4_]: 50\n@s[pl, _RINvNtCsX_3lsm2rt4lockNtNtB4_2db6WriterEB4_]: 900\n@w[pl, _RINvNtCsX_3lsm2rt4lockNtNtB4_2db6WriterEB4_]: \n[16, 32)              50 |@@@@|\n'; } > "$tmp/wl.out"
 if python3 -I "$here/waits.py" x "$tmp/wl.out" 100000 > "$tmp/wl.txt" 2>&1; then echo "check: a load-phase window passed"; exit 1; fi
 grep -q "not in C's run phase" "$tmp/wl.txt" || { echo "check: load-phase window failed for another reason"; cat "$tmp/wl.txt"; exit 1; }
+# With --writes-ok (E writes) the same waits pass and are their own site.
+python3 -I "$here/waits.py" x "$tmp/wl.out" 100000 --writes-ok > "$tmp/wlok.txt" || { echo "check: waits.py --writes-ok failed on write-path waits"; exit 1; }
+grep -qx 'WAITS arm=x site=write kind=pl waits=50 waits_per_kop=0.500 mean_us=18.0 p50_le_us=32 p99_le_us=32 wait_us_per_kop=9.0' "$tmp/wlok.txt" || { echo "check: waits.py write line"; cat "$tmp/wlok.txt"; exit 1; }
+if python3 -I "$here/waits.py" x "$tmp/wl.out" 100000 --writes > /dev/null 2>&1; then echo "check: waits.py accepted an unknown flag"; exit 1; fi
 # runphase.sh lints clean; runphase.py places a window from the harness's
 # times (load marker at 1000.0, settle 5 s, run 30 s: run phase 1005 to 1035).
 bash -n "$here/runphase.sh"
@@ -80,6 +84,12 @@ for bad in "1003.0 1013.0 x|starts" "1026.0 1035.0 x|too late" "1008.0 1018.0 @r
   if rp "$1" "$2" "${*:3}" > /dev/null; then echo "check: runphase.py passed a window that should fail on: $why"; exit 1; fi
   grep -q "PIPELINE FAILED.*$why" "$tmp/rp.err" || { echo "check: runphase.py failed for another reason than $why"; cat "$tmp/rp.err"; exit 1; }
 done
+# --writes-ok (E): writes are not capped, but an fsync still stops the script.
+rpw() { printf 'Attaching 9 probes...\nTRACE_START %s\n%s\nTRACE_END %s\n' "$1" "$3" "$2" > "$tmp/rp.out"; python3 -I "$here/runphase.py" x "$tmp/rp.jsonl" 1000.0 "$tmp/rp.out" --writes-ok 2> "$tmp/rp.err"; }
+[ "$(rpw 1008.0 1018.0 '@rp_write: 40000')" = 10000000 ] || { echo "check: runphase.py --writes-ok rejected E's writes"; cat "$tmp/rp.err"; exit 1; }
+grep -q 'write=40000' "$tmp/rp.err" || { echo "check: runphase.py --writes-ok did not print the writes"; cat "$tmp/rp.err"; exit 1; }
+if rpw 1008.0 1018.0 '@rp_fsync: 1' > /dev/null; then echo "check: runphase.py --writes-ok passed an fsync"; exit 1; fi
+if rpw 1003.0 1013.0 x > /dev/null; then echo "check: runphase.py --writes-ok passed a window before the run phase"; exit 1; fi
 printf 'Attaching 9 probes...\n' > "$tmp/rp.out"
 if python3 -I "$here/runphase.py" x "$tmp/rp.jsonl" 1000.0 "$tmp/rp.out" > /dev/null 2>&1; then echo "check: runphase.py passed with no window lines"; exit 1; fi
 # The long-wait rate counts every wait of 32 us or more, whatever the site:
@@ -119,4 +129,14 @@ grep -qx 'OFFCPU arm=x yield=500 yield_per_kop=5.00 yield_ge32=40 yield_ge32_per
 printf 'Attaching 9 probes...\n' > "$tmp/o0.out"
 if python3 -I "$here/offcpu.py" x "$tmp/o0.out" 100000 8 4 > /dev/null 2>&1; then echo "check: offcpu.py passed no switch-outs with 8 threads on 4 CPUs"; exit 1; fi
 python3 -I "$here/offcpu.py" x "$tmp/o0.out" 100000 8 8 > /dev/null || { echo "check: offcpu.py failed no switch-outs with 8 threads on 8 CPUs"; exit 1; }
-echo "profile check OK: waits.py, runphase, rp_wait_start, shards.py, offcpu.py"
+# wake.py: wake-to-run delays, write path and the rest, per thousand operations.
+printf 'Attaching 9 probes...\n@wo: 2000\n@ww32: 30\n@ww512: 2\n@wwn: 400\n@wwt: 12000\n@wx32: 50\n@wx512: 0\n@wxn: 1000\n@wxt: 9000\n' > "$tmp/k.out"
+python3 -I "$here/wake.py" x "$tmp/k.out" 100000 --writes > "$tmp/k.txt"
+grep -qx 'WAKE arm=x write_calls=2000 write=400 write_per_kop=4.00 write_mean_us=30.0 write_ge32=30 write_ge32_per_kop=0.300 write_ge512=2 write_ge512_per_kop=0.020 other=1000 other_per_kop=10.00 other_mean_us=9.0 other_ge32=50 other_ge32_per_kop=0.500 other_ge512=0 other_ge512_per_kop=0.000 write_ge32_per_kwrite=15.00' "$tmp/k.txt" || { echo "check: wake.py line"; cat "$tmp/k.txt"; exit 1; }
+# No wake-up at all: the probes are wrong. In E, no write-path call: its probe did not attach.
+printf 'Attaching 9 probes...\n' > "$tmp/k0.out"
+if python3 -I "$here/wake.py" x "$tmp/k0.out" 100000 > /dev/null 2>&1; then echo "check: wake.py passed no wake-ups"; exit 1; fi
+printf 'Attaching 9 probes...\n@wxn: 10\n@wxt: 50\n' > "$tmp/k1.out"
+python3 -I "$here/wake.py" x "$tmp/k1.out" 100000 > /dev/null || { echo "check: wake.py failed C's profile (no write calls, none expected)"; exit 1; }
+if python3 -I "$here/wake.py" x "$tmp/k1.out" 100000 --writes > /dev/null 2>&1; then echo "check: wake.py --writes passed no write-path calls"; exit 1; fi
+echo "profile check OK: waits.py, runphase, rp_wait_start, shards.py, offcpu.py, wake.py"

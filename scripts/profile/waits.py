@@ -7,7 +7,10 @@ Mutex::lock_contended) and caller is the mangled symbol of the function
 the slow path returns to. Prints WAITS lines per call site class and the
 callers behind them.
 
-usage: waits.py <arm> <bpftrace output> <operations in the window>
+usage: waits.py <arm> <bpftrace output> <operations in the window> [--writes-ok]
+Without --writes-ok, waits under the write path's lock stop the script: C's
+run phase writes nothing, so they mean the window caught the load. With it
+(a workload that writes, such as E) they are reported as site "write".
 """
 
 import re
@@ -20,6 +23,8 @@ def site(caller):
     # v0-mangled names keep identifiers as <len><name>.
     if "10ClockCache" in caller:
         return "ring"
+    if "2db6Writer" in caller or "7DbInner5write" in caller:
+        return "write"
     # On main the sharded LRU backs the block cache too (values of type Block).
     if "10ShardedLru" in caller and "5block5Block" in caller:
         return "block"
@@ -74,6 +79,8 @@ def pct(buckets, q):
 
 def main():
     arm, path, ops = sys.argv[1], sys.argv[2], float(sys.argv[3])
+    writes_ok = sys.argv[4:] == ["--writes-ok"]
+    assert sys.argv[4:] in ([], ["--writes-ok"]), sys.argv[4:]
     n, s, w = parse(open(path).read())
     assert n, f"PIPELINE FAILED: no waits parsed for {arm}"
     for k in n:
@@ -83,8 +90,8 @@ def main():
         assert abs(hc - n[k]) <= max(10, n[k] // 10000), f"PIPELINE FAILED: {arm} {k}: histogram holds {hc} waits, count {n[k]}"
     # C's run phase writes nothing: waits under the write path's lock mean
     # the window caught the load.
-    writer = sum(c for k, c in n.items() if "2db6Writer" in k[1] or "7DbInner5write" in k[1])
-    assert writer <= 0.01 * sum(n.values()), (
+    writer = sum(c for k, c in n.items() if site(k[1]) == "write")
+    assert writes_ok or writer <= 0.01 * sum(n.values()), (
         f"PIPELINE FAILED: {arm}: {writer} of {sum(n.values())} waits are on the write path; the window is not in C's run phase"
     )
     groups = {}
