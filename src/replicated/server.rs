@@ -1152,17 +1152,30 @@ impl Server {
                     reject(ResponseBody::Error("sharding disabled on this node".into()));
                     return;
                 }
-                if !bounds.contains(at) {
-                    reject(self.wrong_shard(at, &bounds));
-                    return;
-                }
-                if at == &bounds.start {
-                    reject(ResponseBody::Error("split key equals shard start".into()));
-                    return;
-                }
-                if *new_shard == self.shard || self.children.iter().any(|c| c.id == *new_shard) {
-                    reject(ResponseBody::Error("shard id already in use".into()));
-                    return;
+                // A resend of a split that already applied (its reply lost
+                // to a leader change or a timeout, so the client sent it
+                // again) is accepted before the range checks: applying it
+                // moved this shard's end to `at`, so `at` now lies in the
+                // new shard. Applying it again changes nothing
+                // (`apply_split`).
+                let already = self
+                    .children
+                    .iter()
+                    .any(|c| c.id == *new_shard && c.start == *at);
+                if !already {
+                    if !bounds.contains(at) {
+                        reject(self.wrong_shard(at, &bounds));
+                        return;
+                    }
+                    if at == &bounds.start {
+                        reject(ResponseBody::Error("split key equals shard start".into()));
+                        return;
+                    }
+                    if *new_shard == self.shard || self.children.iter().any(|c| c.id == *new_shard)
+                    {
+                        reject(ResponseBody::Error("shard id already in use".into()));
+                        return;
+                    }
                 }
             }
             RequestKind::Freeze { into } => {
