@@ -79,11 +79,14 @@ pub struct FailedSegment {
     pub error: CheckError,
     pub starts: Vec<u64>,
     pub events: Vec<Event>,
+    /// How many events of the history come after this segment. The walk
+    /// stops here, so no search has looked at them.
+    pub after: usize,
 }
 
 /// `check_register` with a search budget, returning how many segments the
 /// history was cut into.
-fn check_register_in_segments(
+pub(crate) fn check_register_in_segments(
     events: &[Event],
     initial: u64,
     budget: usize,
@@ -110,8 +113,10 @@ pub struct Comparison {
     pub compared: usize,
     /// Events in the compared segments.
     pub compared_events: usize,
-    /// Segments too long for the reference, and the longest segment.
+    /// Segments too long for the reference, the events in them, and the
+    /// longest segment.
     pub skipped: usize,
+    pub skipped_events: usize,
     pub longest: usize,
     /// Compared segments on which the two differ: in the set of values
     /// the register can end with, or in whether the segment checks.
@@ -133,18 +138,37 @@ fn same_answer(a: &Result<HashSet<u64>, CheckError>, b: &Result<HashSet<u64>, Ch
 
 /// See [`Comparison`].
 pub fn compare_searches(events: &[Event], initial: u64, max_events: usize) -> Comparison {
+    compare_with(
+        events,
+        initial,
+        max_events,
+        &mut |seg, states| check_segment(seg, states, BUDGET),
+        &mut |seg, states| check_segment_cubic(seg, states, BUDGET),
+    )
+}
+
+/// [`compare_searches`] for any two searches: `new` decides the walk, and
+/// `old` is held against it on every segment of at most `max_events`.
+fn compare_with(
+    events: &[Event],
+    initial: u64,
+    max_events: usize,
+    new: &mut SegmentSearch<'_>,
+    old: &mut SegmentSearch<'_>,
+) -> Comparison {
     let mut c = Comparison::default();
     let r = walk_with(events, initial, &mut |seg, states| {
-        let new = check_segment(seg, states, BUDGET);
+        let new = new(seg, states);
         c.segments += 1;
         c.longest = c.longest.max(seg.len());
         if seg.len() > max_events {
             c.skipped += 1;
+            c.skipped_events += seg.len();
             return new;
         }
         c.compared += 1;
         c.compared_events += seg.len();
-        let old = check_segment_cubic(seg, states, BUDGET);
+        let old = old(seg, states);
         if !same_answer(&new, &old) {
             c.disagreements.push(format!(
                 "segment {} ({} events from {}): checker {}, reference {}",
@@ -165,12 +189,12 @@ pub fn compare_searches(events: &[Event], initial: u64, max_events: usize) -> Co
 
 /// One segment and the values it may start from, to the values it may
 /// end with.
-type SegmentSearch<'a> =
+pub(crate) type SegmentSearch<'a> =
     dyn FnMut(&[Event], &HashSet<u64>) -> Result<HashSet<u64>, CheckError> + 'a;
 
 /// Cut one register's history into segments and hand each, with the
 /// values the register may hold when it begins, to `search`.
-fn walk_with(
+pub(crate) fn walk_with(
     events: &[Event],
     initial: u64,
     search: &mut SegmentSearch<'_>,
@@ -231,6 +255,7 @@ fn walk_with(
                     error,
                     starts,
                     events: seg.to_vec(),
+                    after: kept.len() - i,
                 }
             })?;
             segments += 1;
@@ -268,6 +293,23 @@ fn check_segment(
     starts: &HashSet<u64>,
     budget: usize,
 ) -> Result<HashSet<u64>, CheckError> {
+    check_segment_bounded(
+        events,
+        starts,
+        budget,
+        budget.saturating_mul(UNITS_PER_STATE),
+    )
+}
+
+/// [`check_segment`] with its two bounds given apart: `budget` states
+/// visited, and `units` held at once (see `STATE_UNITS`). Passing either
+/// is `Unknown`.
+fn check_segment_bounded(
+    events: &[Event],
+    starts: &HashSet<u64>,
+    budget: usize,
+    units: usize,
+) -> Result<HashSet<u64>, CheckError> {
     let n = events.len();
     debug_assert!(events.windows(2).all(|w| w[0].invoke <= w[1].invoke));
     debug_assert!(events
@@ -288,7 +330,7 @@ fn check_segment(
     // first. With very many, each state is large, and this bound is what
     // keeps a search from taking the machine's memory before it gives up.
     let cost = |holes: usize| holes + STATE_UNITS;
-    let limit = budget.saturating_mul(UNITS_PER_STATE);
+    let limit = units;
     let (mut live, mut over) = (0usize, false);
     let mut ends = HashSet::new();
     let mut seen: HashSet<State> = HashSet::new();
@@ -400,7 +442,7 @@ fn describe(events: &[Event], starts: &[u64], states: usize, furthest: usize) ->
 
 /// The search `check_segment` replaced, kept as its reference: a flag per
 /// event in every state and a predecessor list per event.
-fn check_segment_cubic(
+pub(crate) fn check_segment_cubic(
     events: &[Event],
     starts: &HashSet<u64>,
     budget: usize,
@@ -551,6 +593,47 @@ pub fn check_kv_by_key(
         .collect()
 }
 
+/// Every segment of one register's history that the checker refuses, not
+/// only the first. After a refusal the walk starts again without that
+/// segment's reads; its writes stay, so the segments after it start from
+/// the values the register really could hold. This goes on until the rest
+/// checks. `Err` is a segment the search could not decide.
+pub fn refused_segments(
+    events: &[Event],
+    initial: u64,
+    budget: usize,
+) -> Result<Vec<FailedSegment>, FailedSegment> {
+    let mut rest = events.to_vec();
+    let mut refused = Vec::new();
+    loop {
+        match walk(&rest, initial, budget) {
+            Ok(_) => return Ok(refused),
+            Err(f) if f.error.is_violation() => {
+                let mut drop: HashMap<(u64, Option<u64>, Option<u64>), usize> = HashMap::new();
+                for e in f.events.iter().filter(|e| e.op == Op::Read) {
+                    *drop.entry((e.invoke, e.respond, e.result)).or_default() += 1;
+                }
+                // Only a read can make a segment fail, so this shrinks.
+                assert!(!drop.is_empty(), "a segment of writes was refused");
+                rest.retain(|e| {
+                    if e.op != Op::Read {
+                        return true;
+                    }
+                    match drop.get_mut(&(e.invoke, e.respond, e.result)) {
+                        Some(n) if *n > 0 => {
+                            *n -= 1;
+                            false
+                        }
+                        _ => true,
+                    }
+                });
+                refused.push(f);
+            }
+            Err(f) => return Err(f),
+        }
+    }
+}
+
 /// Violations a register's history shows on its face, found without any
 /// search, so a checker can be held against them. Each is certain: write
 /// values are unique and nothing deletes a register.
@@ -567,6 +650,8 @@ pub struct Definite {
     /// older written value after they were acknowledged) and that no read
     /// ever returned: written, acknowledged, and never seen.
     pub lost_writes: Vec<u64>,
+    /// The reads counted above, as indices into the events given.
+    pub flagged_reads: Vec<usize>,
 }
 
 impl Definite {
@@ -610,11 +695,12 @@ pub fn definite_violations(events: &[Event], starts: Option<&HashSet<u64>>) -> D
         .collect();
     let mut d = Definite::default();
     let mut skipped: HashSet<u64> = HashSet::new();
-    for e in events {
+    for (at, e) in events.iter().enumerate() {
         let (Op::Read, Some(_), Some(u)) = (&e.op, e.respond, e.result) else {
             continue;
         };
         let count = |d: &mut Definite| {
+            d.flagged_reads.push(at);
             if u == 0 {
                 d.absent_reads += 1;
             } else {
@@ -661,6 +747,47 @@ pub fn definite_violations(events: &[Event], starts: Option<&HashSet<u64>>) -> D
         .collect();
     d.lost_writes.sort_unstable();
     d
+}
+
+/// One verdict from three checks of the same history: the search's, the
+/// oracle's counts, and the keys the zone test refuses (`zone_check`).
+/// Returns the verdict to report and whether the three agreed.
+///
+/// - A history the search passed or could not decide, and that the oracle
+///   flags or the zone test refuses, is a violation and is reported as
+///   one: an undecided search must not hide a certain violation.
+/// - A history the search refuses stays a violation; if the zone test
+///   passes it, the checks disagree and that is recorded.
+/// - An undecided search with nothing flagged stays undecided, whatever
+///   the zone test says: it is not a pass.
+pub fn combined_verdict(
+    search: Result<(), CheckError>,
+    on_its_face: &Definite,
+    zone_refused: &[u64],
+) -> (Result<(), CheckError>, bool) {
+    let certain = on_its_face.any() || !zone_refused.is_empty();
+    match search {
+        Ok(()) | Err(CheckError::Unknown(_)) if certain => {
+            let said = if search.is_ok() {
+                "linearizable"
+            } else {
+                "unknown"
+            };
+            let msg = format!(
+                "the search said {said}, and the history is not linearizable: the zone test \
+                 refuses keys {zone_refused:?}; on its face it shows {} absent reads, {} stale \
+                 reads, lost writes {:?}",
+                on_its_face.absent_reads, on_its_face.stale_reads, on_its_face.lost_writes
+            );
+            // An undecided search is not a disagreement; a pass is.
+            (Err(CheckError::NotLinearizable(msg)), search.is_err())
+        }
+        Err(CheckError::NotLinearizable(m)) => (
+            Err(CheckError::NotLinearizable(m)),
+            !zone_refused.is_empty(),
+        ),
+        other => (other, true),
+    }
 }
 
 /// One event as a line of a saved history: `key op value invoke respond
@@ -1368,6 +1495,7 @@ mod tests {
         // With a limit of 3 events the long segment is counted, not compared.
         let c = compare_searches(&h, 0, 3);
         assert_eq!((c.segments, c.compared, c.skipped), (4, 3, 1));
+        assert_eq!(c.compared_events + c.skipped_events, 7);
         // A violation stops the walk at its segment, compared like the rest.
         h.push(rd(1, 50, 51));
         let c = compare_searches(&h, 0, 1_000);
@@ -1575,6 +1703,127 @@ mod tests {
         h.push((7, rd(3, 300, 301)));
         let big = check_kv_by_key(&h, BUDGET).remove(&7).unwrap();
         assert!(big.unwrap_err().error.is_violation());
+    }
+
+    /// Out of states before any end was found: unknown, not a violation.
+    /// The memory bound is set aside so the state budget is what stops it.
+    #[test]
+    fn out_of_states_before_any_end_is_unknown() {
+        // Three writes in flight over 300 reads of the value before them.
+        let mut h = vec![w(1, 0, 1)];
+        h.extend((0..3).map(|i| w(i + 2, 10 + i, 100_000)));
+        h.extend((0..300).map(|i| rd(1, 20 + 2 * i, 21 + 2 * i)));
+        let starts = HashSet::from([0]);
+        let r = check_segment_bounded(&h, &starts, 50, usize::MAX);
+        assert!(matches!(r, Err(CheckError::Unknown(_))), "{r:?}");
+        // With states to spare it checks, and can end on any of the three.
+        let ends = check_segment(&h, &starts, BUDGET).unwrap();
+        assert_eq!(ends, HashSet::from([2, 3, 4]));
+    }
+
+    /// Out of budget after an end was found: still unknown. The ends found
+    /// so far are not all of them, and a later segment could fail for want
+    /// of one that was missed.
+    #[test]
+    fn out_of_budget_after_an_end_is_unknown_not_a_partial_pass() {
+        // Twelve writes in flight together: any of them can be last.
+        let h: Vec<Event> = (0..12).map(|i| w(i + 1, i, 100)).collect();
+        let starts = HashSet::from([0]);
+        assert_eq!(check_segment(&h, &starts, BUDGET).unwrap().len(), 12);
+        // 100 states reach an end (twelve deep) and not the rest.
+        let r = check_segment_bounded(&h, &starts, 100, usize::MAX);
+        assert!(matches!(r, Err(CheckError::Unknown(_))), "{r:?}");
+        // The same through the memory bound.
+        let r = check_segment_bounded(&h, &starts, BUDGET, 3_000);
+        assert!(matches!(r, Err(CheckError::Unknown(_))), "{r:?}");
+        // What a partial pass would cost: a read of a value the cut-short
+        // search had not reached yet would be called a violation.
+        let mut all = h.clone();
+        all.push(rd(1, 200, 201));
+        check_register_in_segments(&all, 0, BUDGET).unwrap();
+        let cut = check_register_in_segments(&all, 0, 100).unwrap_err();
+        assert!(matches!(cut, CheckError::Unknown(_)), "{cut:?}");
+    }
+
+    /// `compare_with` reports a reference that answers differently, so "no
+    /// differences" means the two searches were really held together.
+    #[test]
+    fn a_search_that_answers_differently_is_reported() {
+        let h = vec![w(1, 0, 2), rd(1, 10, 12), w(2, 20, 22), rd(2, 30, 31)];
+        let real = |seg: &[Event], st: &HashSet<u64>| check_segment(seg, st, BUDGET);
+        let same = compare_with(&h, 0, 1_000, &mut { real }, &mut { real });
+        assert!(same.disagreements.is_empty() && same.compared == 4);
+        // One that passes everything and keeps the start values.
+        let lax = compare_with(&h, 0, 1_000, &mut { real }, &mut |_, st| Ok(st.clone()));
+        assert_eq!(lax.disagreements.len(), 2, "{:?}", lax.disagreements);
+        // One that refuses everything.
+        let strict = compare_with(&h, 0, 1_000, &mut { real }, &mut |_, _| {
+            Err(CheckError::NotLinearizable(String::new()))
+        });
+        assert_eq!(strict.disagreements.len(), 4);
+        // Segments over the limit are not compared, whatever the reference.
+        let skipped = compare_with(&h, 0, 0, &mut { real }, &mut |_, st| Ok(st.clone()));
+        assert!(skipped.disagreements.is_empty() && skipped.skipped == 4);
+    }
+
+    /// `refused_segments` goes on past the first refusal and finds each
+    /// bad segment once; the oracle's reads all lie in them.
+    #[test]
+    fn every_refused_segment_is_found_not_only_the_first() {
+        let mut h = vec![w(1, 0, 2), rd(0, 10, 11)]; // absent after write 1
+        h.extend([w(2, 20, 22), rd(2, 30, 31)]); // fine
+        h.extend([w(3, 40, 42), rd(2, 50, 51), rd(3, 60, 61)]); // stale, then fine
+        let first = walk(&h, 0, BUDGET).unwrap_err();
+        assert_eq!((first.events.len(), first.after), (1, 5));
+        let refused = refused_segments(&h, 0, BUDGET).unwrap();
+        let reads: Vec<u64> = refused.iter().map(|f| f.events[0].invoke).collect();
+        assert_eq!(reads, vec![10, 50]);
+        let face = definite_violations(&h, None);
+        assert_eq!(face.flagged_reads, vec![1, 5]);
+        // A clean history has none, and an undecided one is an error.
+        assert!(refused_segments(&h[2..4], 1, BUDGET).unwrap().is_empty());
+        let wide: Vec<Event> = (0..14).map(|i| w(i + 1, i, 100)).collect();
+        assert!(refused_segments(&wide, 0, 50).is_err());
+    }
+
+    /// How the search, the oracle and the zone test make one verdict.
+    #[test]
+    fn three_checks_make_one_verdict() {
+        let clean = Definite::default();
+        let flagged = Definite {
+            absent_reads: 1,
+            ..Definite::default()
+        };
+        let bad = || Err(CheckError::NotLinearizable("search".into()));
+        let unknown = || Err(CheckError::Unknown("budget".into()));
+        // All agree.
+        assert_eq!(combined_verdict(Ok(()), &clean, &[]), (Ok(()), true));
+        let (v, agree) = combined_verdict(bad(), &flagged, &[3]);
+        assert!(v.unwrap_err().is_violation() && agree);
+        // The search passed what another check refuses: a violation, and a
+        // disagreement.
+        for (face, zone) in [
+            (&flagged, &[][..]),
+            (&clean, &[3][..]),
+            (&flagged, &[3][..]),
+        ] {
+            let (v, agree) = combined_verdict(Ok(()), face, zone);
+            assert!(v.unwrap_err().is_violation() && !agree);
+        }
+        // The search could not decide and another check is certain: a
+        // violation, not "unknown".
+        for (face, zone) in [(&flagged, &[][..]), (&clean, &[3][..])] {
+            let (v, agree) = combined_verdict(unknown(), face, zone);
+            assert!(v.unwrap_err().is_violation() && agree);
+        }
+        // The search could not decide and nothing is flagged: still
+        // unknown. The zone test passing does not make it a pass.
+        let (v, agree) = combined_verdict(unknown(), &clean, &[]);
+        assert!(matches!(v, Err(CheckError::Unknown(_))) && agree);
+        // The search refuses and the zone test passes: reported, and a
+        // disagreement.
+        let (v, agree) = combined_verdict(bad(), &clean, &[]);
+        assert!(v.unwrap_err().is_violation() && !agree);
     }
 
     // ---- An exhausted search is Unknown, never a violation.

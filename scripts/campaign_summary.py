@@ -60,6 +60,8 @@ def is_bad(d: dict) -> bool:
     return bool(
         d.get("linearizable", True) is False
         or d.get("violation") is not None
+        # Search, oracle and zone test gave different answers (register mode).
+        or d.get("checkers_agree") is False
         or d.get("sanity_failures")
         or d.get("final_state_mismatch")
         or t.get("problems")

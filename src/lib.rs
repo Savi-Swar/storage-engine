@@ -34,6 +34,7 @@ pub mod ts;
 pub mod txn;
 pub mod version;
 pub mod wal;
+pub mod zone_check;
 
 pub use db::{Db, DbIterator, Options, Snapshot, StatsSnapshot, WriteOp};
 

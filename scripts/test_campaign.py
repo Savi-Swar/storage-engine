@@ -437,6 +437,13 @@ class Summary(unittest.TestCase):
         # Rerun until the planned load was met, the invalid chunks only inform.
         self.assertEqual(campaign_summary.problems({**s, "unrun_seconds": 0}), [])
 
+    def test_checkers_that_disagree_make_a_chunk_anomalous(self):
+        ok = {"params": {"duration_s": 600}, "linearizable": True}
+        self.assertFalse(campaign_summary.is_bad({**ok, "checkers_agree": True}))
+        self.assertFalse(campaign_summary.is_bad(ok))  # older reports
+        # Whatever verdict the report carries.
+        self.assertTrue(campaign_summary.is_bad({**ok, "checkers_agree": False}))
+
     def test_an_undecided_check_is_unknown_not_an_anomaly(self):
         with tempfile.TemporaryDirectory() as arts:
             row = {"chunk": 0, "seed": 1, "duration_s": 600, "exit_code": 0}

@@ -56,17 +56,19 @@
 
 use clap::Parser;
 use lsm::linearizability::{
-    check_kv, check_kv_by_key, compare_searches, definite_violations, format_event, parse_event,
-    CheckError, Definite, Event, FailedSegment, Op, BUDGET,
+    check_kv, check_kv_by_key, combined_verdict, compare_searches, definite_violations,
+    format_event, parse_event, refused_segments, CheckError, Definite, Event, FailedSegment, Op,
+    BUDGET,
 };
 use lsm::replicated::shard::shard_addr;
 use lsm::replicated::{
     Admin, Client, ClientError, RequestKind, ResponseBody, ShardMap, ShardedClient, TxnError,
 };
 use lsm::si_check::{check_si, TxnRecord};
+use lsm::zone_check::zone_check;
 use rand::rngs::StdRng;
 use rand::{Rng, SeedableRng};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
@@ -476,6 +478,9 @@ fn recheck_verdict(r: &Result<usize, FailedSegment>, seconds: f64) -> serde_json
             "seconds": seconds,
             "failed_segment": {
                 "events": f.events.len(),
+                // Events of this key after the segment: the walk stops at
+                // a refusal, so this search did not look at them.
+                "events_after": f.after,
                 "starts": f.starts,
                 // What this segment shows on its face, given the values
                 // the register could hold when it began.
@@ -489,8 +494,8 @@ fn recheck_verdict(r: &Result<usize, FailedSegment>, seconds: f64) -> serde_json
 }
 
 /// One planted violation: `events` with a read or a write's reads changed
-/// so that the history is wrong on its face. None if this pick cannot be
-/// made wrong that way (the oracle must flag the result).
+/// so that the history is no longer linearizable. None if this pick left
+/// it linearizable; the zone test decides, which needs no search.
 fn plant_one(events: &[Event], kind: usize, rng: &mut StdRng) -> Option<Vec<Event>> {
     let mut h = events.to_vec();
     let acked: Vec<usize> = (0..h.len())
@@ -523,7 +528,7 @@ fn plant_one(events: &[Event], kind: usize, rng: &mut StdRng) -> Option<Vec<Even
         }
         // An acknowledged write no read sees: every read of its value
         // answers with the value of a write acknowledged before it began.
-        _ => {
+        2 => {
             let at = rng.gen_range(4..acked.len());
             let (w, old) = (acked[at], acked[at - 3]);
             if h[old].respond.unwrap() >= h[w].invoke {
@@ -536,8 +541,26 @@ fn plant_one(events: &[Event], kind: usize, rng: &mut StdRng) -> Option<Vec<Even
                 }
             }
         }
+        // A read answered with the value of a write invoked near it, before
+        // or after. Often still linearizable (then not planted); when not,
+        // it is usually nothing the oracle's three shapes cover.
+        _ => {
+            let r = reads[rng.gen_range(0..reads.len())];
+            let mut writes: Vec<(u64, u64)> = (0..h.len())
+                .filter(|&i| matches!(h[i].op, Op::Write(_)))
+                .map(|i| (h[i].invoke, value(&h, i)))
+                .collect();
+            writes.sort_unstable();
+            let near = writes.partition_point(|(at, _)| *at <= h[r].invoke);
+            let pick = (near + rng.gen_range(0..9)).saturating_sub(5);
+            let v = writes[pick.min(writes.len() - 1)].1;
+            if h[r].result == Some(v) {
+                return None;
+            }
+            h[r].result = Some(v);
+        }
     }
-    definite_violations(&h, None).any().then_some(h)
+    (!zone_check(&h, 0)).then_some(h)
 }
 
 /// `--recheck --plant N`: the checker must refuse every planted violation.
@@ -547,15 +570,18 @@ fn plant(
     seed: u64,
     reference_max: usize,
 ) -> (serde_json::Value, bool) {
-    const KINDS: [&str; 3] = ["absent read", "stale read", "lost write"];
+    const KINDS: [&str; 4] = ["absent read", "stale read", "lost write", "nearby value"];
     let mut rng = StdRng::seed_from_u64(seed);
     let keys: Vec<u64> = by_key.keys().copied().collect();
-    let (mut planted, mut refused) = ([0usize; 3], [0usize; 3]);
+    let (mut planted, mut refused) = ([0usize; 4], [0usize; 4]);
+    // Planted violations the oracle's three shapes do not cover, and how
+    // many of those sat in segments too long for the replaced search.
+    let (mut unshaped, mut unshaped_long) = (0usize, 0usize);
     let (mut passed, mut long, mut longest, mut tries) = (Vec::new(), 0usize, 0usize, 0usize);
     while planted.iter().sum::<usize>() < n && tries < n * 50 {
         tries += 1;
-        let kind = tries % 3;
-        if planted[kind] > n / 3 {
+        let kind = tries % 4;
+        if planted[kind] > n / 4 {
             continue;
         }
         let key = keys[rng.gen_range(0..keys.len())];
@@ -563,11 +589,14 @@ fn plant(
             continue;
         };
         planted[kind] += 1;
+        let shaped = definite_violations(&h, None).any();
+        unshaped += usize::from(!shaped);
         let keyed: Vec<(u64, Event)> = h.into_iter().map(|e| (key, e)).collect();
         match check_kv_by_key(&keyed, BUDGET).remove(&key).unwrap() {
             Err(f) if f.error.is_violation() => {
                 refused[kind] += 1;
                 long += usize::from(f.events.len() > reference_max);
+                unshaped_long += usize::from(!shaped && f.events.len() > reference_max);
                 longest = longest.max(f.events.len());
             }
             other => passed.push(format!(
@@ -577,7 +606,7 @@ fn plant(
             )),
         }
     }
-    let by_kind: serde_json::Map<String, serde_json::Value> = (0..3)
+    let by_kind: serde_json::Map<String, serde_json::Value> = (0..4)
         .map(|k| {
             (
                 KINDS[k].to_string(),
@@ -598,6 +627,10 @@ fn plant(
             // Refusals whose failing segment the replaced search could
             // not have checked.
             "refused_in_segments_longer_than_reference_max": long,
+            // Planted violations that are not one of the oracle's shapes
+            // (the zone test is what says they are violations).
+            "not_oracle_shaped": unshaped,
+            "not_oracle_shaped_in_long_segments": unshaped_long,
             "longest_failing_segment": longest,
         }),
         ok,
@@ -633,6 +666,7 @@ fn recheck(
         (r, t.elapsed().as_secs_f64())
     };
     let (mut keys, mut missed, mut disagree) = (serde_json::Map::new(), Vec::new(), Vec::new());
+    let mut zone_differs: Vec<u64> = Vec::new();
     for (k, h) in &by_key {
         let plain: Vec<Event> = h.iter().map(|(_, e)| e.clone()).collect();
         let face = definite_violations(&plain, None);
@@ -640,12 +674,51 @@ fn recheck(
         if face.any() && new.is_ok() {
             missed.push(*k);
         }
+        // The second checker. It always answers, so it also says what an
+        // undecided search could not.
+        let zone = zone_check(&plain, 0);
+        match &new {
+            Ok(_) if !zone => zone_differs.push(*k),
+            Err(f) if f.error.is_violation() && zone => zone_differs.push(*k),
+            _ => {}
+        }
         let mut row = serde_json::json!({
             "events": h.len(),
             "definite": { "absent_reads": face.absent_reads, "stale_reads": face.stale_reads,
                           "lost_writes": face.lost_writes },
             "frontier": recheck_verdict(&new, new_s),
+            "zone_test": if zone { "linearizable" } else { "not linearizable" },
         });
+        // Past the first refusal: every segment the search refuses, and
+        // whether the reads the oracle flags all lie in them.
+        if new.as_ref().is_err_and(|f| f.error.is_violation()) {
+            match refused_segments(&plain, 0, budget) {
+                Ok(refused) => {
+                    let mut inside: HashMap<(u64, Option<u64>, Option<u64>), usize> =
+                        HashMap::new();
+                    for e in refused.iter().flat_map(|f| f.events.iter()) {
+                        *inside.entry((e.invoke, e.respond, e.result)).or_default() += 1;
+                    }
+                    let found = face
+                        .flagged_reads
+                        .iter()
+                        .filter(|&&i| {
+                            let e = &plain[i];
+                            inside.contains_key(&(e.invoke, e.respond, e.result))
+                        })
+                        .count();
+                    row["refused_segments"] = serde_json::json!({
+                        "segments": refused.len(),
+                        "oracle_reads": face.flagged_reads.len(),
+                        "oracle_reads_in_them": found,
+                    });
+                }
+                Err(f) => {
+                    row["refused_segments"] =
+                        serde_json::json!({ "undecided": f.error.to_string() });
+                }
+            }
+        }
         if reference {
             // The replaced search recurses once per event of a segment.
             let (plain, started) = (plain.clone(), Instant::now());
@@ -663,6 +736,7 @@ fn recheck(
                 "compared": c.compared,
                 "compared_events": c.compared_events,
                 "skipped_longer_than_max": c.skipped,
+                "skipped_events": c.skipped_events,
                 "longest_segment": c.longest,
                 "disagreements": c.disagreements,
                 "seconds": started.elapsed().as_secs_f64(),
@@ -715,16 +789,22 @@ fn recheck(
         // Keys with a compared segment on which the two searches differ.
         "searches_disagree": if reference { serde_json::json!(disagree) } else { serde_json::Value::Null },
         "planted": planted.0,
+        // Keys where the search gave a verdict and the zone test the other.
+        "zone_test_differs": zone_differs,
         "budget_states": budget,
         // Keys the search could not decide at this budget. Not a pass.
         "unknown_keys": unknown,
     });
     println!("{}", serde_json::to_string_pretty(&report).unwrap());
+    if !missed.is_empty() || !disagree.is_empty() || !zone_differs.is_empty() || !planted.1 {
+        return 1;
+    }
+    // The search left a key undecided at this budget (the zone test's
+    // verdict for it is in its row).
     if !unknown.is_empty() {
-        // Undecided is its own exit code, as in a live run.
         return 3;
     }
-    i32::from(!missed.is_empty() || !disagree.is_empty() || !planted.1)
+    0
 }
 
 fn main() {
@@ -1356,14 +1436,19 @@ fn main() {
         oracle.stale_reads += d.stale_reads;
         oracle.lost_writes.extend(d.lost_writes);
     }
-    let verdict = match verdict {
-        Ok(()) if oracle.any() => Err(CheckError::NotLinearizable(format!(
-            "the search passed a history that is wrong on its face: keys {oracle_keys:?}, \
-             {} absent reads, {} stale reads, lost writes {:?}",
-            oracle.absent_reads, oracle.stale_reads, oracle.lost_writes
-        ))),
-        v => v,
+    // And a second checker that also shares no code with the search and
+    // always answers (`zone_check`).
+    let zone_refused: Vec<u64> = by_key
+        .iter()
+        .filter(|(_, h)| !zone_check(h, 0))
+        .map(|(k, _)| *k)
+        .collect();
+    let search_verdict = match &verdict {
+        Ok(()) => "linearizable",
+        Err(CheckError::NotLinearizable(_)) => "not linearizable",
+        Err(CheckError::Unknown(_)) => "unknown",
     };
+    let (verdict, checkers_agree) = combined_verdict(verdict, &oracle, &zone_refused);
     let rss_after_check = peak_rss_mb();
     let load_after = loadavg();
     let stats = stats.lock().unwrap();
@@ -1427,6 +1512,14 @@ fn main() {
         // `definite_violations`). All zero whenever the search passes.
         "oracle": { "absent_reads": oracle.absent_reads, "stale_reads": oracle.stale_reads,
                     "lost_writes": oracle.lost_writes.len(), "keys": oracle_keys },
+        // Register mode: the search's own verdict, the keys the zone test
+        // refuses, and whether search, oracle and zone test agree. With an
+        // undecided search and nothing refused, `zone_test.decided` is the
+        // zone test's verdict alone; the run still exits 3.
+        "search": search_verdict,
+        "zone_test": { "refused_keys": zone_refused,
+                       "decided": if zone_refused.is_empty() { "linearizable" } else { "not linearizable" } },
+        "checkers_agree": checkers_agree,
         "nemesis_schedule": *schedule,
         "final_state_mismatch": final_mismatch,
         // null when the checker ran out of budget: unknown, not a violation.
