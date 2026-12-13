@@ -136,6 +136,14 @@ fn same_answer(a: &Result<HashSet<u64>, CheckError>, b: &Result<HashSet<u64>, Ch
     }
 }
 
+#[cfg(test)]
+thread_local! {
+    /// How often this thread ran the reference search. The two searches
+    /// give the same answers, so only a count can show a test which one
+    /// `compare_searches` holds the checker against.
+    static CUBIC_CALLS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 /// See [`Comparison`].
 pub fn compare_searches(events: &[Event], initial: u64, max_events: usize) -> Comparison {
     compare_with(
@@ -447,6 +455,8 @@ pub(crate) fn check_segment_cubic(
     starts: &HashSet<u64>,
     budget: usize,
 ) -> Result<HashSet<u64>, CheckError> {
+    #[cfg(test)]
+    CUBIC_CALLS.with(|c| c.set(c.get() + 1));
     let n = events.len();
     // Precompute "a must precede b": a.respond < b.invoke.
     let mut must_precede: Vec<Vec<usize>> = vec![Vec::new(); n]; // predecessors of i
@@ -750,7 +760,8 @@ pub fn definite_violations(events: &[Event], starts: Option<&HashSet<u64>>) -> D
 }
 
 /// One verdict from three checks of the same history: the search's, the
-/// oracle's counts, and the keys the zone test refuses (`zone_check`).
+/// oracle's counts with the keys it flags, and the keys the zone test
+/// refuses (`zone_check`).
 /// Returns the verdict to report and whether the three agreed.
 ///
 /// - A history the search passed or could not decide, and that the oracle
@@ -760,12 +771,21 @@ pub fn definite_violations(events: &[Event], starts: Option<&HashSet<u64>>) -> D
 ///   passes it, the checks disagree and that is recorded.
 /// - An undecided search with nothing flagged stays undecided, whatever
 ///   the zone test says: it is not a pass.
+/// - The oracle flagging a history the zone test passes is a disagreement
+///   between those two, and is recorded as one (and still a violation).
 pub fn combined_verdict(
     search: Result<(), CheckError>,
     on_its_face: &Definite,
+    flagged_keys: &[u64],
     zone_refused: &[u64],
 ) -> (Result<(), CheckError>, bool) {
-    let certain = on_its_face.any() || !zone_refused.is_empty();
+    // `on_its_face` is the oracle's counts over the keys in `flagged_keys`;
+    // the keys decide, the counts go into the message.
+    let certain = !flagged_keys.is_empty() || !zone_refused.is_empty();
+    // The oracle flagging a key the zone test passes is a disagreement
+    // between those two, whatever the search said: the zone test is
+    // complete, so one of them is wrong.
+    let others_agree = flagged_keys.iter().all(|k| zone_refused.contains(k));
     match search {
         Ok(()) | Err(CheckError::Unknown(_)) if certain => {
             let said = if search.is_ok() {
@@ -779,12 +799,16 @@ pub fn combined_verdict(
                  reads, lost writes {:?}",
                 on_its_face.absent_reads, on_its_face.stale_reads, on_its_face.lost_writes
             );
-            // An undecided search is not a disagreement; a pass is.
-            (Err(CheckError::NotLinearizable(msg)), search.is_err())
+            // The search passing it is a disagreement; an undecided search
+            // disagrees with nobody.
+            (
+                Err(CheckError::NotLinearizable(msg)),
+                search.is_err() && others_agree,
+            )
         }
         Err(CheckError::NotLinearizable(m)) => (
             Err(CheckError::NotLinearizable(m)),
-            !zone_refused.is_empty(),
+            !zone_refused.is_empty() && others_agree,
         ),
         other => (other, true),
     }
@@ -1488,14 +1512,19 @@ mod tests {
             rd(2, 25, 26),
             rd(2, 41, 42),
         ]);
+        let cubic = || CUBIC_CALLS.with(|c| c.get());
+        let before = cubic();
         let c = compare_searches(&h, 0, 1_000);
         assert_eq!((c.segments, c.compared, c.skipped, c.longest), (4, 4, 0, 4));
         assert_eq!(c.compared_events, 7);
         assert!(c.disagreements.is_empty() && c.failed.is_none());
+        // The reference is the replaced search, run once per compared segment.
+        assert_eq!(cubic() - before, 4);
         // With a limit of 3 events the long segment is counted, not compared.
         let c = compare_searches(&h, 0, 3);
         assert_eq!((c.segments, c.compared, c.skipped), (4, 3, 1));
         assert_eq!(c.compared_events + c.skipped_events, 7);
+        assert_eq!(cubic() - before, 7);
         // A violation stops the walk at its segment, compared like the rest.
         h.push(rd(1, 50, 51));
         let c = compare_searches(&h, 0, 1_000);
@@ -1796,34 +1825,48 @@ mod tests {
         };
         let bad = || Err(CheckError::NotLinearizable("search".into()));
         let unknown = || Err(CheckError::Unknown("budget".into()));
+        // (oracle's counts, keys the oracle flags, keys the zone test refuses)
+        type Others<'a> = (&'a Definite, &'a [u64], &'a [u64]);
+        let nothing: Others = (&clean, &[], &[]);
+        let both: Others = (&flagged, &[3], &[3]);
+        let zone_only: Others = (&clean, &[], &[3]);
+        let oracle_only: Others = (&flagged, &[3], &[]);
+        let other_keys: Others = (&flagged, &[3], &[4]);
+        let run = |s, o: Others| combined_verdict(s, o.0, o.1, o.2);
         // All agree.
-        assert_eq!(combined_verdict(Ok(()), &clean, &[]), (Ok(()), true));
-        let (v, agree) = combined_verdict(bad(), &flagged, &[3]);
+        assert_eq!(run(Ok(()), nothing), (Ok(()), true));
+        let (v, agree) = run(bad(), both);
         assert!(v.unwrap_err().is_violation() && agree);
         // The search passed what another check refuses: a violation, and a
         // disagreement.
-        for (face, zone) in [
-            (&flagged, &[][..]),
-            (&clean, &[3][..]),
-            (&flagged, &[3][..]),
-        ] {
-            let (v, agree) = combined_verdict(Ok(()), face, zone);
+        for others in [oracle_only, zone_only, both, other_keys] {
+            let (v, agree) = run(Ok(()), others);
             assert!(v.unwrap_err().is_violation() && !agree);
         }
         // The search could not decide and another check is certain: a
-        // violation, not "unknown".
-        for (face, zone) in [(&flagged, &[][..]), (&clean, &[3][..])] {
-            let (v, agree) = combined_verdict(unknown(), face, zone);
+        // violation, not "unknown". No disagreement while the zone test
+        // refuses every key the oracle flags (the oracle is a floor).
+        for others in [both, zone_only] {
+            let (v, agree) = run(unknown(), others);
             assert!(v.unwrap_err().is_violation() && agree);
+        }
+        // The oracle flags a key the zone test passes: still a violation,
+        // and those two disagree.
+        for others in [oracle_only, other_keys] {
+            let (v, agree) = run(unknown(), others);
+            assert!(v.unwrap_err().is_violation() && !agree);
         }
         // The search could not decide and nothing is flagged: still
         // unknown. The zone test passing does not make it a pass.
-        let (v, agree) = combined_verdict(unknown(), &clean, &[]);
+        let (v, agree) = run(unknown(), nothing);
         assert!(matches!(v, Err(CheckError::Unknown(_))) && agree);
         // The search refuses and the zone test passes: reported, and a
         // disagreement.
-        let (v, agree) = combined_verdict(bad(), &clean, &[]);
-        assert!(v.unwrap_err().is_violation() && !agree);
+        // So is the oracle flagging a key the zone test passes.
+        for others in [nothing, oracle_only, other_keys] {
+            let (v, agree) = run(bad(), others);
+            assert!(v.unwrap_err().is_violation() && !agree);
+        }
     }
 
     // ---- An exhausted search is Unknown, never a violation.

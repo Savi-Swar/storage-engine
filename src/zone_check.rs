@@ -551,6 +551,64 @@ mod tests {
             .collect()
     }
 
+    /// The rule the module states first: a read of a value nothing wrote is
+    /// refused. `executed` and `perturb` only hand out written values, so
+    /// this has its own cases, with its own generator state.
+    #[test]
+    fn a_read_of_a_value_nothing_wrote_is_refused() {
+        let w = |v, invoke, respond| Event {
+            op: Op::Write(v),
+            invoke,
+            respond: Some(respond),
+            result: None,
+        };
+        let rd = |v, invoke, respond| Event {
+            op: Op::Read,
+            invoke,
+            respond: Some(respond),
+            result: Some(v),
+        };
+        // One write, then a read of something else.
+        assert!(zone_check(&[w(1, 0, 1), rd(1, 2, 3)], 0));
+        assert!(!zone_check(&[w(1, 0, 1), rd(99, 2, 3)], 0));
+        // The initial value is not "nothing wrote it"; another start is.
+        assert!(zone_check(&[rd(7, 0, 1)], 7));
+        assert!(!zone_check(&[rd(7, 0, 1)], 0));
+        // And in executed histories, all four ways.
+        let mut r = R(0x0126_F00D_5EED_0001);
+        let mut cases = 0;
+        for case in 0..3_000 {
+            let n = 1 + r.below(11) as usize;
+            let (clients, slow, pend) = (1 + r.below(4), r.below(3), r.below(2) * 5);
+            let mut h = executed(&mut r, n, clients, slow, pend);
+            assert!(
+                brute(&h, 0),
+                "case {case}: an executed history\n{}",
+                show(&h)
+            );
+            let reads: Vec<usize> = (0..h.len())
+                .filter(|&i| h[i].op == Op::Read && h[i].respond.is_some())
+                .collect();
+            if reads.is_empty() {
+                continue;
+            }
+            // Write values count up from 1, so this one is nobody's.
+            let phantom = 1_000_000 + r.below(1_000);
+            h[reads[r.below(reads.len() as u64) as usize]].result = Some(phantom);
+            cases += 1;
+            let search = check_register_in_segments(&h, 0, BUDGET);
+            assert!(
+                !zone_check(&h, 0)
+                    && !gk_naive(&h, 0)
+                    && !brute(&h, 0)
+                    && search.is_err_and(|e| e.is_violation()),
+                "case {case}: a read of {phantom}, which nothing wrote, passed\n{}",
+                show(&h)
+            );
+        }
+        assert!(cases > 2_000, "{cases}");
+    }
+
     /// The recorded whole-key histories: refused where the search refuses,
     /// passed where it passes, and refused again once a read is changed.
     #[test]

@@ -698,6 +698,11 @@ fn recheck(
                 Err(f) => Err(f.error.clone()),
             },
             &face,
+            if face.any() {
+                std::slice::from_ref(k)
+            } else {
+                &[]
+            },
             if zone { &[] } else { std::slice::from_ref(k) },
         );
         row["verdict"] = serde_json::json!(match combined {
@@ -1471,7 +1476,7 @@ fn main() {
         Err(CheckError::NotLinearizable(_)) => "not linearizable",
         Err(CheckError::Unknown(_)) => "unknown",
     };
-    let (verdict, checkers_agree) = combined_verdict(verdict, &oracle, &zone_refused);
+    let (verdict, checkers_agree) = combined_verdict(verdict, &oracle, &oracle_keys, &zone_refused);
     let rss_after_check = peak_rss_mb();
     let load_after = loadavg();
     let stats = stats.lock().unwrap();
