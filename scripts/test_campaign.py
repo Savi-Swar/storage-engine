@@ -62,24 +62,29 @@ class Workflow(unittest.TestCase):
     def test_only_learner_and_skew_campaigns_run_the_negative_control(self):
         text = gen_campaign.render()
         self.assertIn(
-            "^(linear|txn|learner|linear-skew|txn-skew)-([0-9]+)h-([0-9]+)j$", text
+            "^(linear|txn|learner|linear-skew|txn-skew|linear-split)"
+            "-([0-9]+)h-([0-9]+)j$",
+            text,
         )
         job = text[text.index("  negative-control:\n") : text.index("  summary:\n")]
         self.assertIn("needs: [plan, run]\n", job)
         self.assertIn(
             "if: always() && contains(fromJSON("
-            "'[\"learner\", \"linear-skew\", \"txn-skew\"]'),"
+            "'[\"learner\", \"linear-skew\", \"txn-skew\", \"linear-split\"]'),"
             " needs.plan.outputs.mode)",
             job,
         )
         self.assertIn("--features negative-controls", job)
         # Each mode's own bug: learner-read-quorum for learner, the
-        # clock-trusting oracle for txn-skew, local reads for linear-skew.
+        # clock-trusting oracle for txn-skew, reads served with no second
+        # bounds check for linear-split, local reads for linear-skew.
         self.assertIn(
             "RKV_BREAK: ${{ needs.plan.outputs.mode == 'learner'"
             " && 'learner-read-quorum'"
             " || needs.plan.outputs.mode == 'txn-skew'"
-            " && 'tso-trusts-clock' || 'local-reads' }}",
+            " && 'tso-trusts-clock'"
+            " || needs.plan.outputs.mode == 'linear-split'"
+            " && 'reads-skip-serve-bounds' || 'local-reads' }}",
             job,
         )
         self.assertIn("MODE: ${{ needs.plan.outputs.mode }}", job)
@@ -169,6 +174,7 @@ class Chunk(unittest.TestCase):
             ("learner", "--nemesis learner --no-check-quorum"),
             ("linear-skew", "--nemesis kill,pause,partition,stall,skew --pinned-readers"),
             ("txn-skew", "--txn --nemesis kill,pause,partition,stall,skew"),
+            ("linear-split", "--nemesis split,kill,pause,partition,stall"),
         ]:
             self.state("left", "1500")
             self.run_chunk(0, MODE=mode)
@@ -281,6 +287,38 @@ class Summary(unittest.TestCase):
             s["anomalous_chunks_by_fault"], {"pause": 1, "skew": 1, "stall": 1}
         )
         self.assertEqual(s["nemesis_events"], 12)
+
+    def test_splits_and_merges_are_counted_apart_from_failed_ones(self):
+        def sched(*actions):
+            return [{"at_ms": i, "action": a} for i, a in enumerate(actions)]
+
+        doc = {
+            "params": {"duration_s": 600},
+            "nemesis_schedule": sched(
+                "split shard 0 at reg2: shard 4 takes [reg2, end)",
+                "merge into shard 0 failed: timed out",
+                "merge shard 4 into shard 0",
+                "split at reg3 failed: no leader",
+                "split shard 0 at reg3: shard 5 takes [reg3, end)",
+                "split skipped: the run's shard ports are used up",
+                "kill -9 node 2",
+            ),
+        }
+        row = {"chunk": 0, "seed": 1, "duration_s": 600, "exit_code": 0}
+        with tempfile.TemporaryDirectory() as arts:
+            self.write(
+                arts,
+                "campaign-linear-split-job0-chunk0",
+                {"1.json": doc, "chunk.json": row},
+            )
+            self.write(arts, "campaign-linear-split-job0-state", {"left_s": "0"})
+            s = campaign_summary.summarize(arts, "linear-split", 600, 1, {})
+        self.assertEqual(
+            s["faults_by_type"],
+            {"kill": 1, "merge": 1, "merge_failed": 1, "split": 2, "split_failed": 1},
+        )
+        # No caught negative control in this fixture: the campaign fails.
+        self.assertNotIn("negative_control", s)
 
     def test_counts_load_flags_anomalies_and_jobs_that_died(self):
         with tempfile.TemporaryDirectory() as arts:

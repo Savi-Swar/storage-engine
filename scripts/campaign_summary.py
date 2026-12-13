@@ -11,7 +11,8 @@ ARTS_DIR holds one directory per downloaded artifact:
                                     on a broken build (learner:
                                     RKV_BREAK=learner-read-quorum;
                                     linear-skew: RKV_BREAK=local-reads;
-                                    txn-skew: tso-trusts-clock)
+                                    txn-skew: tso-trusts-clock;
+                                    linear-split: reads-skip-serve-bounds)
 
 A job without a state artifact died before its last step (runner killed or
 timed out); it is listed under killed_jobs. Load that never ran is planned
@@ -26,7 +27,7 @@ are listed under invalid_chunks, not under failed_chunks.
 A chunk whose linearizability check ran out of search budget reports
 "linearizable": null and exits 3. It is listed under unknown_chunks, never
 under anomalous_chunks: it is not a violation, only undecided.
-A learner, linear-skew or txn-skew campaign's negative control must have been caught:
+A learner, -skew or linear-split campaign's negative control must have been caught:
 jepsen exited 1 and its report records the violation (not linearizable, or
 an SI violation or audit problem). It is reported under negative_control
 and never counted as load or as an anomaly; such a campaign without one,
@@ -51,7 +52,7 @@ import campaign_node_check
 
 
 # Modes whose campaign must include a caught negative-control chunk.
-NEGATIVE_CONTROL_MODES = ("learner", "linear-skew", "txn-skew")
+NEGATIVE_CONTROL_MODES = ("learner", "linear-skew", "txn-skew", "linear-split")
 
 
 def is_bad(d: dict) -> bool:
@@ -98,6 +99,13 @@ FAULT_STARTS = [
     ("stall", "disk stall"),
     ("learner", "as a learner"),
     ("skew", "clock of node"),
+    # The split nemesis: a split or a merge that was acknowledged. One that
+    # failed ("split at reg2 failed: ...") is counted on its own, so the
+    # summary shows how many were attempted and how many went through.
+    ("split", "split shard"),
+    ("merge", "merge shard"),
+    ("split_failed", "split at"),
+    ("merge_failed", "merge into shard"),
 ]
 
 

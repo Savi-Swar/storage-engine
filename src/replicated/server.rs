@@ -2436,7 +2436,18 @@ impl Server {
         for k in ready {
             let r = self.reads.remove(&k).unwrap();
             let serving = super::rt::now();
-            let moved = self.read_outside(&r.request.kind, &bounds);
+            let mut moved = self.read_outside(&r.request.kind, &bounds);
+            // Negative control for the linear-split campaign: serve a read
+            // admitted before a split with no second look at the bounds,
+            // as before PR 125. The engine answers "absent" outside them.
+            if moved.is_some()
+                && behind.is_none()
+                && self.frozen.is_none()
+                && crate::broken("reads-skip-serve-bounds")
+            {
+                crate::broken_fired("reads-skip-serve-bounds");
+                moved = None;
+            }
             let body = match &r.request.kind {
                 _ if behind.is_some() => ResponseBody::Error(behind.clone().unwrap_or_default()),
                 // A frozen shard refuses reads below; its export is the one

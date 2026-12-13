@@ -159,6 +159,18 @@ campaign's own chunk length. The node-liveness check covers the spare
 47623620255) was clean, and its negative-control chunk was caught
 (`results/evidence/campaigns/learner-10h/`; counts in the README).
 
+The split nemesis has a campaign mode too
+(`campaign/linear-split-<hours>h-<jobs>j`): every chunk runs
+`--nemesis split,kill,pause,partition,stall`, and the control chunk runs
+on the `RKV_BREAK=reads-skip-serve-bounds` build, a replica that serves a
+read admitted before a split with no second look at its bounds (main's
+behaviour before PR 125). The summary counts acknowledged splits and
+merges (`faults_by_type.split`, `.merge`) apart from the ones the admin
+gave up on under a fault (`split_failed`, `merge_failed`; one of those may
+still have gone through). The prediction for the first campaign was
+committed before the mode existed
+(`results/evidence/campaigns/split/prediction.md`).
+
 The learner nemesis is checked against a broken server
 (`scripts/negative-controls.sh`, `RKV_BREAK=learner-read-quorum`, built
 only with the `negative-controls` feature). That server counts learners'

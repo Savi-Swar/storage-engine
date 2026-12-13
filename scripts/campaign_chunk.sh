@@ -4,11 +4,13 @@
 # that dies keeps every chunk it finished).
 #
 # Inputs (env): CHUNK (index), JOB (matrix index), MODE (linear|txn|learner|
-# linear-skew|txn-skew; learner is register mode under the learner nemesis
+# linear-skew|txn-skew|linear-split; learner is register mode under the learner nemesis
 # alone, with Raft check-quorum off, the setting under which the nemesis is
 # shown to catch a learner confirming a read: docs/jepsen.md; the -skew
 # modes add the clock-skew nemesis to the default four, and linear-skew a
-# reader pinned to each node, so followers serve reads too),
+# reader pinned to each node, so followers serve reads too; linear-split
+# adds the split nemesis to the default four: it splits shard 0 and merges
+# it back, with stale clients and a reader pinned to each node),
 # CHUNK_SECS, BUDGET_MIN (the job's wall-clock limit), GITHUB_RUN_ID, and
 # optionally SEED_BASE, TRACE_MB (each shard replica's trace ring, default
 # 128; a node hosts two shards, so twice that per node),
@@ -54,6 +56,7 @@ case "$MODE" in
   learner) flag="--nemesis learner --no-check-quorum" ;;
   linear-skew) flag="--nemesis kill,pause,partition,stall,skew --pinned-readers" ;;
   txn-skew) flag="--txn --nemesis kill,pause,partition,stall,skew" ;;
+  linear-split) flag="--nemesis split,kill,pause,partition,stall" ;;
   *) flag="" ;;
 esac
 mon_from=$(wc -l <out/resources.log 2>/dev/null || echo 0)
