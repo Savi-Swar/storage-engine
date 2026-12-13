@@ -61,7 +61,7 @@ us, 0.69x in both orders).
   split's smoke run suggested; the block cache's `parking_lot` waits
   rose, and the read p99 stayed. In the lock split's arms the block cache was the CLOCK cache, which may be why std on the table cache looked sufficient there.
 
-- **Nothing else got worse.** The other 10 per-operation p99s and all 6 throughputs stayed inside the rule in both orders.
+- **Nothing else got worse.** The other 9 per-operation p99s and all 6 throughputs stayed inside the rule in both orders.
 
 ## Limits
 
