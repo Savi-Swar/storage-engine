@@ -308,6 +308,17 @@ pub struct Db {
     threads: Mutex<Vec<JoinHandle<()>>>,
 }
 
+/// Most shards the block cache is split into.
+const BLOCK_CACHE_MAX_SHARDS: usize = 64;
+
+/// The block cache's shard count: one shard per MiB of capacity, never fewer
+/// than 16 (so small caches keep their old split) and never more than
+/// `BLOCK_CACHE_MAX_SHARDS`. More shards put fewer reader threads on each
+/// shard's lock at once.
+fn block_cache_shards(capacity: usize) -> usize {
+    (capacity >> 20).clamp(16, BLOCK_CACHE_MAX_SHARDS)
+}
+
 impl Db {
     pub fn open(path: impl AsRef<Path>, opts: Options) -> Result<Db> {
         Self::open_with(path, opts, RaceHooks::default())
@@ -323,7 +334,10 @@ impl Db {
         let opener = Arc::new(TableOpener {
             dir: dir.clone(),
             tables: ShardedLru::new(opts.max_open_files, 16),
-            blocks: Arc::new(BlockCache::new(opts.block_cache_size, 16)),
+            blocks: Arc::new(BlockCache::new(
+                opts.block_cache_size,
+                block_cache_shards(opts.block_cache_size),
+            )),
         });
 
         // File numbers handed out before the crash may exist on disk without
@@ -1898,5 +1912,25 @@ mod race_tests {
         assert_eq!(entries(&db, 0), [2]);
         assert_eq!(db.get(b"a").unwrap().as_deref(), Some(&b"3"[..]));
         assert_eq!(db.get(b"b").unwrap().as_deref(), Some(&b"x"[..]));
+    }
+}
+
+#[cfg(test)]
+mod block_cache_shard_tests {
+    use super::*;
+
+    #[test]
+    fn the_block_cache_has_one_shard_per_mib_between_16_and_the_cap() {
+        assert_eq!(block_cache_shards(0), 16);
+        assert_eq!(block_cache_shards(1 << 20), 16);
+        assert_eq!(block_cache_shards(16 << 20), 16);
+        assert_eq!(block_cache_shards(17 << 20), 17);
+        assert_eq!(block_cache_shards((17 << 20) - 1), 16);
+        assert_eq!(
+            block_cache_shards(BLOCK_CACHE_MAX_SHARDS << 20),
+            BLOCK_CACHE_MAX_SHARDS
+        );
+        assert_eq!(block_cache_shards(256 << 20), BLOCK_CACHE_MAX_SHARDS);
+        assert_eq!(block_cache_shards(usize::MAX), BLOCK_CACHE_MAX_SHARDS);
     }
 }
