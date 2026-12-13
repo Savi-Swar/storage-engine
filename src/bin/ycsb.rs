@@ -1325,6 +1325,56 @@ mod tests {
         assert!(m["os"].as_str().unwrap().starts_with("Linux"));
     }
 
+    /// Files per level from RocksDB's `rocksdb.levelstats` text.
+    #[cfg(feature = "rocksdb-bench")]
+    fn level_files(store: &dyn Store) -> Vec<u64> {
+        let s = store.extra();
+        let levels = s["levelstats"].as_str().unwrap().to_string();
+        levels
+            .lines()
+            .filter_map(|l| {
+                let f: Vec<&str> = l.split_whitespace().collect();
+                f.first()?.parse::<u32>().ok()?;
+                f.get(1)?.parse().ok()
+            })
+            .collect()
+    }
+
+    /// RocksDB's empty-L0 step on a tree whose L0 is known: three flushes
+    /// below the L0 trigger (4) leave exactly three L0 files and nothing
+    /// else, with no timing involved. The step must move them into L1, and
+    /// leave the trigger at 4 for the run phase.
+    #[cfg(feature = "rocksdb-bench")]
+    #[test]
+    fn rocksdb_empty_l0_moves_known_l0_files_into_l1() {
+        let dir = tempfile::tempdir().unwrap();
+        let args = Args::parse_from(["ycsb", "--engine", "rocksdb", "--rocksdb-stats", "off"]);
+        let store = open_store("rocksdb", dir.path(), &args);
+        for i in 0..3u8 {
+            store.put(&[b'k', i], &[i; 100]);
+            store.settle();
+        }
+        let before = level_files(&*store);
+        assert_eq!(before[0], 3, "{before:?}");
+        assert!(before[1..].iter().all(|&n| n == 0), "{before:?}");
+        assert!(store.empty_l0());
+        let after = level_files(&*store);
+        assert_eq!(after[0], 0, "{after:?}");
+        assert!(after[1] >= 1, "{after:?}");
+        // Into L1 only: no level below it gained files.
+        assert!(after[2..].iter().all(|&n| n == 0), "{after:?}");
+        for i in 0..3u8 {
+            assert_eq!(store.get(&[b'k', i]), Some(vec![i; 100]));
+        }
+        // The trigger is back at 4: three more flushes stay in L0.
+        for i in 3..6u8 {
+            store.put(&[b'k', i], &[i; 100]);
+            store.settle();
+        }
+        let later = level_files(&*store);
+        assert_eq!(later[0], 3, "{later:?}");
+    }
+
     #[cfg(feature = "rocksdb-bench")]
     #[test]
     fn rocksdb_counts_its_own_bytes_with_statistics_at_any_level() {
