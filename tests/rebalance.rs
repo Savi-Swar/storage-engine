@@ -681,3 +681,78 @@ fn a_joiner_catches_up_from_a_leader_it_was_not_told_about() {
         assert_eq!(c.get(&key(i)).unwrap(), Some(big(i)));
     }
 }
+
+/// A Split resent after it applied is accepted, like a resent MergeBegin.
+/// The client resends a request whose reply it lost (a leader change, a
+/// timeout); the leader that answers the resend has already applied the
+/// split, so the split key now lies in the new shard. Main CI 49130334120:
+/// `split_large` in `join_split_by_size_rebalance_and_restart` got
+/// `WrongShard { shard: 1, .. }` back for its own split.
+#[test]
+fn a_resent_split_is_accepted_once_it_has_applied() {
+    let nodes = free_bases(3, 6);
+    let mut cl = Cluster::new(10_000);
+    for id in 1..=3 {
+        cl.start_node(id, nodes.clone(), false);
+    }
+    let map = ShardMap::single(nodes.clone());
+    let mut c = client(&map);
+    for i in 0..100 {
+        c.put(&key(i), b"v").unwrap();
+    }
+    let mut g = Client::new(map.shard_addrs(map.get(0).unwrap()));
+    g.timeout = Duration::from_secs(5);
+    let split = RequestKind::Split {
+        at: key(50),
+        new_shard: 1,
+    };
+    assert_eq!(g.call(split.clone()).unwrap(), ResponseBody::Ok);
+    for id in 1..=3 {
+        cl.wait_shards(id, &[0, 1]);
+    }
+    // The resend, with the split applied: accepted.
+    assert_eq!(g.call(split.clone()).unwrap(), ResponseBody::Ok);
+
+    // Anything that is not that split is still refused.
+    let in_use = |r: Result<ResponseBody, lsm::replicated::ClientError>| matches!(r, Err(lsm::replicated::ClientError::Rejected(ref m)) if m == "shard id already in use");
+    // The same id at another key.
+    assert!(in_use(g.call(RequestKind::Split {
+        at: key(30),
+        new_shard: 1,
+    })));
+    // Another id at the split key: that key is shard 1's now.
+    match g.call(RequestKind::Split {
+        at: key(50),
+        new_shard: 2,
+    }) {
+        Ok(ResponseBody::WrongShard { shard: 1, .. }) => {}
+        other => panic!("a new split at shard 1's start: {other:?}"),
+    }
+
+    // A later split moves this shard's end again; an older resend is still
+    // that same split, accepted, and changes nothing.
+    assert_eq!(
+        g.call(RequestKind::Split {
+            at: key(25),
+            new_shard: 2,
+        })
+        .unwrap(),
+        ResponseBody::Ok
+    );
+    for id in 1..=3 {
+        cl.wait_shards(id, &[0, 1, 2]);
+    }
+    assert_eq!(g.call(split).unwrap(), ResponseBody::Ok);
+    for id in 1..=3 {
+        cl.wait_shards(id, &[0, 1, 2]);
+    }
+    // Read through the map the admin keeps after these two splits.
+    let mut map = map;
+    map.apply_split(0, &key(50), 1);
+    map.apply_split(0, &key(25), 2);
+    let mut c = client(&map);
+    for i in 0..100 {
+        assert_eq!(c.get(&key(i)).unwrap(), Some(b"v".to_vec()), "key {i}");
+    }
+    assert_eq!(c.scan(b"", None, 1000).unwrap().len(), 100);
+}
