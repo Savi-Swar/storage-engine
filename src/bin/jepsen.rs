@@ -689,6 +689,22 @@ fn recheck(
             "frontier": recheck_verdict(&new, new_s),
             "zone_test": if zone { "linearizable" } else { "not linearizable" },
         });
+        // The three checks as one verdict, as a live run reports it: a key
+        // the search could not decide is still a violation if the oracle
+        // flags it or the zone test refuses it.
+        let (combined, _) = combined_verdict(
+            match &new {
+                Ok(_) => Ok(()),
+                Err(f) => Err(f.error.clone()),
+            },
+            &face,
+            if zone { &[] } else { std::slice::from_ref(k) },
+        );
+        row["verdict"] = serde_json::json!(match combined {
+            Ok(()) => "linearizable",
+            Err(e) if e.is_violation() => "not linearizable",
+            Err(_) => "unknown",
+        });
         // Past the first refusal: every segment the search refuses, and
         // whether the reads the oracle flags all lie in them.
         if new.as_ref().is_err_and(|f| f.error.is_violation()) {
@@ -756,11 +772,15 @@ fn recheck(
         }
         keys.insert(k.to_string(), row);
     }
-    let unknown: Vec<&String> = keys
-        .iter()
-        .filter(|(_, r)| r["frontier"]["verdict"] == "unknown")
-        .map(|(k, _)| k)
-        .collect();
+    let with = |field: &str| -> Vec<&String> {
+        keys.iter()
+            .filter(|(_, r)| r[field]["verdict"] == "unknown" || r[field] == "unknown")
+            .map(|(k, _)| k)
+            .collect()
+    };
+    // Undecided by the search; and of those, the ones no other check
+    // decided against either.
+    let (search_undecided, unknown) = (with("frontier"), with("verdict"));
     let mut planted = (serde_json::Value::Null, true);
     if plant_n > 0 {
         let clean = keys
@@ -792,15 +812,18 @@ fn recheck(
         // Keys where the search gave a verdict and the zone test the other.
         "zone_test_differs": zone_differs,
         "budget_states": budget,
-        // Keys the search could not decide at this budget. Not a pass.
+        // Keys the search could not decide at this budget.
+        "search_undecided_keys": search_undecided,
+        // Of those, the keys nothing else refuses either: undecided. Not a
+        // pass. (The others are violations: see each key's `verdict`.)
         "unknown_keys": unknown,
     });
     println!("{}", serde_json::to_string_pretty(&report).unwrap());
     if !missed.is_empty() || !disagree.is_empty() || !zone_differs.is_empty() || !planted.1 {
         return 1;
     }
-    // The search left a key undecided at this budget (the zone test's
-    // verdict for it is in its row).
+    // A key is undecided: the search ran out of budget and neither the
+    // oracle nor the zone test refuses it.
     if !unknown.is_empty() {
         return 3;
     }

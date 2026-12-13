@@ -225,7 +225,9 @@ against other evidence:
   exits 1 if the checker passes anything the oracle flags, if the
   searches differ, if the zone test's verdict differs from the
   checker's, or if a planted violation passes, and 3 if a key is
-  undecided.
+  undecided: the search ran out of budget and neither the oracle nor the
+  zone test refuses the key. Each key's `verdict` is the three checks as
+  one, as a live run reports it.
 - An undecided check ("unknown": the search ran out of budget) is not a
   pass, also when the zone test passes the history. A campaign lists
   such chunks under `unknown_chunks` and fails; `--recheck FILE --budget
