@@ -1,10 +1,13 @@
-# Dose run: main against three arms that all put the table cache on std's
-# Mutex and split the block cache, still on parking_lot, into 16 (s16, the
-# table-cache run's candidate), 32 (s32) or 48 (s48) shards at the
-# harness's 256 MiB. YCSB A to F at 8 client threads, 8 rounds, then two
-# profile passes per arm (C, then E). Every arm is built from its own
-# commit, fetched by SHA. SMOKE=1 changes only the record and operation
-# counts and the E window's length, and lets a non-tail runner finish.
+# Dose run (prediction.md and its addendum): main against four arms that
+# all put the table cache on std's Mutex and split the block cache, still
+# on parking_lot, into 16 (s16, the table-cache run's candidate), 32 (s32),
+# 48 (s48) or 64 (s64) shards at the harness's 256 MiB, and against RocksDB
+# through the same harness (rocks: main plus --settle-l0-empty for RocksDB,
+# statistics off). YCSB A to F at 8 client threads, 8 rounds, then two
+# profile passes (C, then E) per arm of this engine. Every arm is built
+# from its own commit, fetched by SHA. SMOKE=1 changes only the record and
+# operation counts and the E window's length, and lets a non-tail runner
+# finish.
 set -euo pipefail
 echo "== machine"; lscpu | grep -E 'Model name|^CPU\(s\)|Hypervisor'; uname -r; echo "nproc $(nproc)"; free -g | head -2
 N=1000000
@@ -14,10 +17,14 @@ BASE=fffa32f4a9722ae163b953f02d114216a36f37f0
 S16=f9a8045187f14a9ffb53a129fc297d1cf4cd82fe
 S32=44df4b7a2e3cad89305a8af25891f39ce5022af0
 S48=6a034ad23136015ae0829a7f404560d3c1c964cc
-ARMS="base s16 s32 s48"
+S64=2840c71e6e13e34db931caa3b98d0ac090860257
+ROCKS=7c115a3eb91f14c5e72ab804ac94004caa6a93bb
+ARMS="base s16 s32 s48 s64 rocks"
+LSM_ARMS="base s16 s32 s48 s64"
 commit_of() {
   case $1 in
     base) echo "$BASE" ;; s16) echo "$S16" ;; s32) echo "$S32" ;; s48) echo "$S48" ;;
+    s64) echo "$S64" ;; rocks) echo "$ROCKS" ;;
     *) echo "PIPELINE FAILED: no commit for $1" >&2; return 1 ;;
   esac
 }
@@ -25,8 +32,16 @@ commit_of() {
 # shards.py; the table cache has 16 in every arm.
 shards_of() {
   case $1 in
-    base) echo 16 ;; s16) echo 16 ;; s32) echo 32 ;; s48) echo 48 ;;
+    base) echo 16 ;; s16) echo 16 ;; s32) echo 32 ;; s48) echo 48 ;; s64) echo 64 ;;
     *) echo "PIPELINE FAILED: no shard count for $1" >&2; return 1 ;;
+  esac
+}
+# The engine flags of each arm: RocksDB with its statistics off.
+engine_of() {
+  case $1 in
+    rocks) echo "--engine rocksdb --rocksdb-stats off" ;;
+    base | s16 | s32 | s48 | s64) echo "--engine lsm" ;;
+    *) echo "PIPELINE FAILED: no engine for $1" >&2; return 1 ;;
   esac
 }
 export CARGO_TARGET_DIR=$PWD/../tgt
@@ -41,25 +56,28 @@ for arm in $ARMS; do
   echo "commit $arm $c"
 done
 sha256sum bin/ycsb-*
-[ "$(sha256sum bin/ycsb-* | awk '{print $1}' | sort -u | wc -l)" = 4 ] || { echo "PIPELINE FAILED: two arms built the same binary"; exit 1; }
+[ "$(sha256sum bin/ycsb-* | awk '{print $1}' | sort -u | wc -l)" = 6 ] || { echo "PIPELINE FAILED: two arms built the same binary"; exit 1; }
 D=$PWD/../ycsbdata
-# Each round runs the four arms in one of eight orders: the four cyclic
-# shifts of base s16 s32 s48 and their reverses. Each arm comes before each
-# other arm in exactly 4 of the 8 rounds and takes each place twice. Main is
-# first in round 1, and C runs first in each round, so round 1 sets the
-# class early.
-orders=("" "base s16 s32 s48" "s48 s32 s16 base" "s16 s32 s48 base" "base s48 s32 s16" "s32 s48 base s16" "s16 base s48 s32" "s48 base s16 s32" "s32 s16 base s48")
+# Each round runs the six arms in one of eight orders: four orders and
+# their reverses, so each arm comes before each other arm in exactly 4 of
+# the 8 rounds. Main is first in round 1, and C runs first in each round,
+# so round 1 sets the class early.
+orders=("" "base s16 s32 s48 s64 rocks" "rocks s64 s48 s32 s16 base" "s32 s48 s64 rocks base s16" "s16 base rocks s64 s48 s32" "s64 rocks base s16 s32 s48" "s48 s32 s16 base rocks s64" "rocks s48 s16 base s64 s32" "s32 s64 base s16 s48 rocks")
 conds=(c e a b d f)
 for rd in 1 2 3 4 5 6 7 8; do
   for wl in "${conds[@]}"; do
     for arm in ${orders[$rd]}; do
       rm -rf "$D"
       echo "== run rd=$rd wl=$wl th=8 arm=$arm $(date -u +%H:%M:%SZ) load $(cut -d' ' -f1 /proc/loadavg)" | tee -a out/order.txt
-      c=$(commit_of "$arm")
-      if ! BENCH_COMMIT=$c "bin/ycsb-$arm" --engine lsm --settle-l0-empty --workload "$wl" --records $N --ops $N --threads 8 --seed $rd \
+      c=$(commit_of "$arm"); e=$(engine_of "$arm")
+      # shellcheck disable=SC2086  # the engine flags are words
+      if ! BENCH_COMMIT=$c "bin/ycsb-$arm" $e --settle-l0-empty --workload "$wl" --records $N --ops $N --threads 8 --seed $rd \
           --dir "$D" --json "out/$arm.jsonl" > out/last.txt 2>&1; then
         echo "rc!=0 on rd=$rd wl=$wl arm=$arm"; cat out/last.txt; exit 1
       fi
+      # Every arm starts its run phase with an empty L0, RocksDB included.
+      tail -n 1 "out/$arm.jsonl" | python3 -I -c "import json,sys; d=json.loads(sys.stdin.read()); assert d['settle_l0_empty'] is True, d['engine']" \
+        || { echo "PIPELINE FAILED: rd=$rd wl=$wl arm=$arm: L0 not emptied"; exit 1; }
     done
     if [[ $rd == 1 && $wl == c ]]; then
       # The class is main's round-1 C read p99 at 8 threads: the phenomenon
@@ -85,7 +103,10 @@ done
 #   the CPU;
 # - every wake-up of a thread of the harness that slept, with how long it
 #   then waits for a CPU, split by whether it slept inside DbInner::write
-#   (group commit and the writer lock) or anywhere else.
+#   (group commit and the writer lock) or anywhere else. The marker is a
+#   uprobe on the harness's <LsmStore as Store>::put, which wraps Db::put
+#   and DbInner::write (inlined on Linux) and stays a symbol because the
+#   harness calls it through dyn Store.
 # C: 30,000,000 operations, 10 traced seconds. E: 1,000,000 operations, the
 # timed rounds' count (no memtable flush in those runs), WINE traced seconds.
 sudo apt-get install -y -qq bpftrace > /dev/null 2>&1 || echo "bpftrace install failed"
@@ -99,10 +120,10 @@ prof() {
   bin=$PWD/bin/ycsb-$arm
   pl=$(sudo "$BT" -l "uprobe:$bin:*8RawMutex9lock_slow" | head -n 1)
   sd=$(sudo "$BT" -l "uprobe:$bin:*5Mutex14lock_contended" | grep -i 'futex' | head -n 1 || true)
-  wr=$(sudo "$BT" -l "uprobe:$bin:*7DbInner5write" | head -n 1)
+  wr=$(sudo "$BT" -l "uprobe:$bin:*8LsmStore*5Store3put" | head -n 1)
   [ -n "$pl" ] || { echo "PIPELINE FAILED: no parking_lot lock_slow in $arm"; exit 1; }
   if [[ $arm != base && -z $sd ]]; then echo "PIPELINE FAILED: no std futex Mutex::lock_contended in $arm"; exit 1; fi
-  [ -n "$wr" ] || { echo "PIPELINE FAILED: no DbInner::write in $arm"; exit 1; }
+  [ -n "$wr" ] || { echo "PIPELINE FAILED: no <LsmStore as Store>::put in $arm"; exit 1; }
   echo "probes $lab: $pl ${sd:-(no std futex Mutex::lock_contended)} $wr"
   if [[ $wl != c ]]; then wflag=--writes-ok; kflag=--writes; fi
   rm -rf "$D"
@@ -126,7 +147,7 @@ prof() {
     echo "tracepoint:sched:sched_switch /pid == $pid && (args.prev_state & 0xff) == 0/ { @pre[args.prev_pid] = nsecs; @ky[args.prev_pid] = @iy[args.prev_pid]; }"
     echo "tracepoint:sched:sched_switch /@pre[args.next_pid]/ { \$o = (nsecs - @pre[args.next_pid]) / 1000; if (@ky[args.next_pid]) { @yn = count(); if (\$o >= 32) { @y32 = count(); } if (\$o >= 512) { @y512 = count(); } } else { @pn = count(); if (\$o >= 32) { @p32 = count(); } if (\$o >= 512) { @p512 = count(); } } delete(@pre[args.next_pid]); delete(@ky[args.next_pid]); }"
     # Wake-to-run: a thread of the harness (seen switching out) that is
-    # woken, until it is switched in; inside DbInner::write or not.
+    # woken, until it is switched in; inside the write path or not.
     echo "${wr} /pid == $pid/ { @inw[tid] = 1; @wo = count(); }"
     echo "${wr/uprobe:/uretprobe:} /pid == $pid/ { delete(@inw[tid]); }"
     echo "tracepoint:sched:sched_switch /pid == $pid/ { @mine[tid] = 1; }"
@@ -151,7 +172,7 @@ prof() {
   python3 -I scripts/profile/wake.py "$lab" "out/waits-$lab.out" "$ops" $kflag
 }
 LABS=""
-for arm in $ARMS; do
+for arm in $LSM_ARMS; do
   prof "$arm" c 30000000 10 "$arm"
   prof "$arm" e 1000000 "$WINE" "${arm}_e"
   LABS="$LABS $arm ${arm}_e"

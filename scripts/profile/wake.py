@@ -1,10 +1,11 @@
 """Wake-to-run delays of the harness's threads in the traced window: how
 long a thread that slept (parked on a lock or a condition variable) waited
 for a CPU after it was woken, split by whether it slept inside the write
-path (`DbInner::write`: group commit's followers and the writer lock) or
-anywhere else (the cache locks, the memtable's lock, idle threads).
+path (the harness's put, which wraps `DbInner::write`: group commit's
+followers and the writer lock) or anywhere else (the cache locks, the
+memtable's lock, idle threads).
 
-Input: bpftrace output with counts @wo (calls into DbInner::write),
+Input: bpftrace output with counts @wo (calls into the write path),
 @wwn, @ww32, @ww512 (wake-ups inside the write path, those that waited 32
 or 512 us or more for a CPU), @wwt (their total wait in us), and @wxn,
 @wx32, @wx512, @wxt (the same for every other wake-up).
@@ -37,7 +38,7 @@ def main():
     assert c["wwn"] + c["wxn"] > 0, f"PIPELINE FAILED: {arm}: no wake-up counted"
     if sys.argv[4:] == ["--writes"]:
         assert c["wo"] > 0, (
-            f"PIPELINE FAILED: {arm}: no call into DbInner::write counted"
+            f"PIPELINE FAILED: {arm}: no call into the write path counted"
         )
     parts = [f"write_calls={c['wo']}"]
     for side, p in (("write", "ww"), ("other", "wx")):

@@ -217,3 +217,184 @@ comparison has to be measured, not assumed.
   stops if the symbol is not in a binary.
 - `s16` is the table-cache change on current main, not the table-cache
   run's binary (b7ed538 on 75bf01f).
+
+## Addendum, 2026-12-13, before any measured dispatch
+
+Written after the smoke run 49072124290 (AMD EPYC 9V45, not a
+measurement) and before any measured dispatch. The text above stays as
+pushed at 7dde956. This addendum changes the design and adds a second
+rule. Where it differs from the text above, it governs.
+
+### Why
+
+`results/2026-12-12-block-cache-shards/` compared the shard arms with main
+only. RocksDB's committed rows on the same CPU model
+(`results/2026-12-11-std-mutex/runner-tail/rocks.jsonl`, Xeon Platinum
+8573C, statistics off, not settled to an empty L0) put RocksDB's C read
+p99 at 14.7 us. They also put its E scan, E insert, B update and D insert
+p99s above main's: 2,358, 3,205, 1,596 and 1,419 us against 626, 181, 758
+and 712. On that model `s64` sat between main and RocksDB on every one of
+those cells.
+
+The roadmap's target is within 1.5x of RocksDB on every workload. A rule
+that only compares with main cannot see whether an arm moves the engine
+towards that target or away from it. So this run adds RocksDB as a
+matched arm and scores every arm under two rules.
+
+**Rule B was added after the shard run's results were seen.** It is
+scored only on this run's fresh dispatches, never on that run's data.
+
+### Arms (replacing the arms above)
+
+| arm     | commit  | what                                                                    | role            |
+| ------- | ------- | ----------------------------------------------------------------------- | --------------- |
+| `base`  | fffa32f | main                                                                    | reference       |
+| `s16`   | f9a8045 | std table cache, 16 block shards                                        | reference       |
+| `s32`   | 44df4b7 | std table cache, 32 block shards                                        | merge candidate |
+| `s48`   | 6a034ad | std table cache, 48 block shards                                        | merge candidate |
+| `s64`   | 2840c71 | std table cache, 64 block shards (the shard run's `s64`, run afresh)    | merge candidate |
+| `rocks` | 7c115a3 | RocksDB through the same harness (`--engine rocksdb`, statistics off)   | reference       |
+
+`rocks` is main after PR 122, which adds one harness change:
+`--settle-l0-empty` now empties RocksDB's L0 too. RocksDB lowers its L0
+compaction trigger to 1, waits for its own compactions to finish, and
+restores the trigger (4), so its picker moves L0 into L1. That is the
+same step as this engine's `compact_l0`, by each engine's own
+compaction. The row's `settle_l0_empty` is true only if
+`rocksdb.num-files-at-level0` is 0 afterwards, so every arm starts its
+run phase with no L0 files.
+
+A first version used a manual compaction over the whole key range. The
+verifier found that with dynamic level bytes off it pushes every level
+down into one, and a local run confirmed it, so that version was
+replaced before any dispatch. On a runner (offload 49078883011, Xeon
+Platinum 8573C, 600,000 rows of 1 KB), the tree after the step is L1
+77 MB and L2 515 MB for RocksDB (the first version left L2 alone, 593
+MB) and L1 220 MB and L2 407 MB for this engine.
+
+### Provenance
+
+Only dispatches made after this addendum is pushed are scored. The dose
+smoke run 49072124290 and the verifier's checks of PR 122 (49074668216,
+49075129826, 49078883011) came before it and are not scored.
+
+The `rocks` arm gets no profile pass (its locks are not this engine's).
+
+### Order (replacing the order above)
+
+8 rounds over the 6 arms: four orders and their reverses, so each arm
+comes before each other arm in exactly 4 of the 8 rounds. Main is first
+in round 1, where the class is read.
+
+| round | order                              |
+| ----- | ---------------------------------- |
+| 1     | base s16 s32 s48 s64 rocks         |
+| 2     | rocks s64 s48 s32 s16 base         |
+| 3     | s32 s48 s64 rocks base s16         |
+| 4     | s16 base rocks s64 s48 s32         |
+| 5     | s64 rocks base s16 s32 s48         |
+| 6     | s48 s32 s16 base rocks s64         |
+| 7     | rocks s48 s16 base s64 s32         |
+| 8     | s32 s64 base s16 s48 rocks         |
+
+The runner stops if a row of any arm does not record
+`settle_l0_empty: true`.
+
+### The write-path probe
+
+The smoke run stopped at its first profile pass, with "no DbInner::write
+in base". The Linux build inlines that function, which the macOS build
+keeps. The wake-to-run split's write-path marker is therefore a uprobe on
+the harness's `<LsmStore as Store>::put`. The harness calls it through
+`dyn Store`, so it stays a symbol. It wraps `Db::put`, which is the key
+bounds check and then `DbInner::write`. The runner still stops if the
+symbol is missing.
+
+### Two rules, every arm scored under both
+
+All ratios are medians over the 8 rounds. "In each order" means the 4
+rounds where the first of the two arms ran before the second, and the 4
+where it ran after.
+
+**Rule A (as above, against main).** Predictions 1 to 4: C read p99 0.3x
+main's or less; E scan p99 0.8x to 1.25x; throughput 0.95x or more on A
+to F; every other per-operation p99 1.10x or less. Each holds overall and
+in each order of the arm against main.
+
+**Rule B (the roadmap rule, against the matched RocksDB arm).** For every
+one of the 17 cells (the 11 per-operation p99s of A to F and the 6
+throughputs), both of these hold:
+
+- B1. Within 1.5x of `rocks`: p99 at most 1.5x `rocks`'s, throughput at
+  least `rocks`'s divided by 1.5. This holds overall and in each order of
+  the arm against `rocks`.
+- B2. Not worse than both main and `rocks`, on the 8-round medians. A
+  p99 cell fails B2 only if it is more than 1.10x main's and more than
+  1.10x `rocks`'s. A throughput cell fails only if it is below 0.95x
+  main's and below 0.95x `rocks`'s. These are rule A's noise bands.
+
+Both Intel models need a scored dispatch for either rule to decide a
+merge.
+
+### Merge decision (replacing the merge rule above)
+
+The merge candidates are `s32`, `s48` and `s64`.
+
+1. If one or more candidates pass rule A on one scored dispatch on each
+   of the two Intel models, the one with the fewest shards merges.
+2. Otherwise, if one or more pass rule B on one scored dispatch on each
+   of the two Intel models, the one with the fewest shards merges.
+3. Otherwise nothing merges.
+
+Either way the merge also needs the full test suite (CI on the PR head,
+macOS and Linux) and the stress workflow, as above. The outcome says
+which rule the merged arm passed, and that rule B was added after the
+shard run's data was seen.
+
+### Stop rule (replacing the one above)
+
+- Stop once each of the two Intel models has one scored dispatch.
+- Stop as well once every candidate has failed both rules on a scored
+  dispatch, but not before one scored dispatch on the Xeon Platinum
+  8573C.
+- At most 8 measured dispatches.
+- A tail dispatch on any other model is scored and reported, but counts
+  towards neither model.
+
+### Added predictions (each scored dispatch)
+
+9. Matched RocksDB: E scan, E insert, B update and D insert p99 are each
+   above main's, overall. This is the pairing in RocksDB's unsettled rows.
+10. Rule B:
+    - `s64` passes rule B.
+    - `s16` fails it: its C read p99 is more than 1.5x `rocks`'s.
+11. `s64` repeats the shard run on its main measures: C read p99 0.3x
+    main's or less, and E scan p99 above 1.25x main's (so it fails
+    rule A).
+
+### What I expect, added
+
+`s48` and `s64` pass rule B. Their C read p99 should land near
+RocksDB's, and their E, B and D cells sit between main and RocksDB. If
+RocksDB's settled E and write tails stay above ours, those cells also
+pass B2. `s32` passes B only if its C read p99 falls to within 1.5x of
+RocksDB's, which is the open question above. Rule A is still expected to
+fail for every candidate on E's scan p99.
+
+The design adds a sixth arm and the `rocks` binary. A measured dispatch
+is about 2.5 hours, with a 260-minute timeout.
+
+### Limits, added
+
+- Both engines move L0 into L1, but each by its own compaction, and
+  their trees differ in shape (level sizes and targets). If RocksDB's
+  tree ends with fewer non-empty levels, that likely helps its reads
+  (fewer levels to look in), which makes rule B stricter for this
+  engine's arms, not looser. The outcome says which way it cut, from
+  each engine's level counts after the settle (RocksDB's `levelstats`
+  in its rows; this engine's tree in `engine_stats`).
+- Rule B's bands rest on one RocksDB configuration: the harness's
+  defaults, 256 MiB block cache, 64 MiB memtables, no compression,
+  static level targets (base 256 MiB, multiplier 10), statistics off.
+- A noise-level move can still fail B2 where all three engines are close
+  together.
