@@ -1,4 +1,5 @@
 {
+  "budget_states": 2000000,
   "definite_violations_passed": [],
   "events": 169224,
   "history": "1797187695.history",
@@ -11,7 +12,7 @@
       },
       "events": 47614,
       "frontier": {
-        "seconds": 0.012677334,
+        "seconds": 0.013638417,
         "segments": 14062,
         "verdict": "linearizable"
       },
@@ -20,7 +21,7 @@
         "compared_events": 28798,
         "disagreements": [],
         "longest_segment": 6337,
-        "seconds": 0.023943333,
+        "seconds": 0.024889042,
         "segments": 14062,
         "skipped_longer_than_max": 6
       }
@@ -33,7 +34,7 @@
       },
       "events": 47994,
       "frontier": {
-        "seconds": 0.01221775,
+        "seconds": 0.012212834,
         "segments": 12448,
         "verdict": "linearizable"
       },
@@ -42,7 +43,7 @@
         "compared_events": 26082,
         "disagreements": [],
         "longest_segment": 7114,
-        "seconds": 0.117033042,
+        "seconds": 0.116686125,
         "segments": 12448,
         "skipped_longer_than_max": 5
       }
@@ -70,7 +71,7 @@
             2122
           ]
         },
-        "seconds": 0.006283875,
+        "seconds": 0.006292875,
         "verdict": "not linearizable"
       },
       "reference": {
@@ -78,7 +79,7 @@
         "compared_events": 11939,
         "disagreements": [],
         "longest_segment": 7122,
-        "seconds": 0.008491541,
+        "seconds": 0.008310791,
         "segments": 7361,
         "skipped_longer_than_max": 2
       }
@@ -102,7 +103,7 @@
             761
           ]
         },
-        "seconds": 0.001647375,
+        "seconds": 0.001501041,
         "verdict": "not linearizable"
       },
       "reference": {
@@ -110,7 +111,7 @@
         "compared_events": 504,
         "disagreements": [],
         "longest_segment": 2231,
-        "seconds": 0.001770667,
+        "seconds": 0.001781375,
         "segments": 137,
         "skipped_longer_than_max": 1
       }
@@ -134,7 +135,7 @@
             764
           ]
         },
-        "seconds": 0.001270125,
+        "seconds": 0.001316541,
         "verdict": "not linearizable"
       },
       "reference": {
@@ -142,7 +143,7 @@
         "compared_events": 2686,
         "disagreements": [],
         "longest_segment": 13,
-        "seconds": 0.001709625,
+        "seconds": 0.00168375,
         "segments": 1997,
         "skipped_longer_than_max": 0
       }
@@ -150,5 +151,6 @@
   },
   "planted": null,
   "reference_max_events": 1000,
-  "searches_disagree": []
+  "searches_disagree": [],
+  "unknown_keys": []
 }

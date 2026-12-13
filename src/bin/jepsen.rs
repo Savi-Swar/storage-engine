@@ -57,7 +57,7 @@
 use clap::Parser;
 use lsm::linearizability::{
     check_kv, check_kv_by_key, compare_searches, definite_violations, format_event, parse_event,
-    CheckError, Definite, Event, FailedSegment, Op,
+    CheckError, Definite, Event, FailedSegment, Op, BUDGET,
 };
 use lsm::replicated::shard::shard_addr;
 use lsm::replicated::{
@@ -190,6 +190,12 @@ struct Args {
     /// passes one. `--seed` picks where.
     #[arg(long, default_value_t = 0)]
     plant: usize,
+    /// With `--recheck`: the search's state budget per segment. A chunk the
+    /// checker left undecided ("unknown") is not a pass; its saved history
+    /// is checked again here with a larger budget until it has a verdict.
+    /// Memory grows with it: about 128 bytes per state of budget.
+    #[arg(long, default_value_t = BUDGET)]
+    budget: usize,
     /// With `--recheck`: write each key's first failing segment of at
     /// most 400 events here, as `<history name>-key<k>.segment`.
     #[arg(long)]
@@ -558,7 +564,7 @@ fn plant(
         };
         planted[kind] += 1;
         let keyed: Vec<(u64, Event)> = h.into_iter().map(|e| (key, e)).collect();
-        match check_kv_by_key(&keyed).remove(&key).unwrap() {
+        match check_kv_by_key(&keyed, BUDGET).remove(&key).unwrap() {
             Err(f) if f.error.is_violation() => {
                 refused[kind] += 1;
                 long += usize::from(f.events.len() > reference_max);
@@ -607,6 +613,7 @@ fn recheck(
     segments_out: Option<&Path>,
     plant_n: usize,
     seed: u64,
+    budget: usize,
 ) -> i32 {
     let text = fs::read_to_string(path).expect("history file");
     let mut by_key: BTreeMap<u64, Vec<(u64, Event)>> = BTreeMap::new();
@@ -622,7 +629,7 @@ fn recheck(
         .into_owned();
     let search = |h: &[(u64, Event)]| {
         let t = Instant::now();
-        let r = check_kv_by_key(h).into_values().next().unwrap();
+        let r = check_kv_by_key(h, budget).into_values().next().unwrap();
         (r, t.elapsed().as_secs_f64())
     };
     let (mut keys, mut missed, mut disagree) = (serde_json::Map::new(), Vec::new(), Vec::new());
@@ -675,6 +682,11 @@ fn recheck(
         }
         keys.insert(k.to_string(), row);
     }
+    let unknown: Vec<&String> = keys
+        .iter()
+        .filter(|(_, r)| r["frontier"]["verdict"] == "unknown")
+        .map(|(k, _)| k)
+        .collect();
     let mut planted = (serde_json::Value::Null, true);
     if plant_n > 0 {
         let clean = keys
@@ -703,8 +715,15 @@ fn recheck(
         // Keys with a compared segment on which the two searches differ.
         "searches_disagree": if reference { serde_json::json!(disagree) } else { serde_json::Value::Null },
         "planted": planted.0,
+        "budget_states": budget,
+        // Keys the search could not decide at this budget. Not a pass.
+        "unknown_keys": unknown,
     });
     println!("{}", serde_json::to_string_pretty(&report).unwrap());
+    if !unknown.is_empty() {
+        // Undecided is its own exit code, as in a live run.
+        return 3;
+    }
     i32::from(!missed.is_empty() || !disagree.is_empty() || !planted.1)
 }
 
@@ -718,6 +737,7 @@ fn main() {
             args.segments_out.as_deref(),
             args.plant,
             args.seed,
+            args.budget,
         ));
     }
     let rkv = std::env::current_exe()

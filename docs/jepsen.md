@@ -208,7 +208,12 @@ other evidence:
   value, a write no read sees), and requires a refusal each time.
   `--segments-out DIR` writes each key's first failing segment. It exits
   1 if the checker passes anything the oracle flags, if the searches
-  differ, or if a planted violation passes.
+  differ, or if a planted violation passes, and 3 if a key is undecided.
+- An undecided check ("unknown": the search ran out of budget) is not a
+  pass. A campaign lists such chunks under `unknown_chunks` and fails;
+  `--recheck FILE --budget STATES` checks the saved history again with a
+  larger budget (about 128 bytes of memory per state) until it has a
+  verdict. A claim of no anomalies needs every chunk decided.
 
 The recorded validation of 2026-12-13 is in
 `results/evidence/checker-validation/`: 809,254 segments from eleven

@@ -75,3 +75,30 @@ not evidence for the claim.
   control it counts at least one absent read and no lost write, because
   the planted bug is in reads only. Confidence: the same as predictions 1
   and 3, since it can only differ from the search by a checker bug.
+
+## An undecided check is not a pass (added 2026-12-13, before the campaign)
+
+Added at control's review, after the sections above were pushed (7c33f21)
+and before any runner has run the campaign. Nothing above is changed.
+
+The checker answers "unknown" for a segment when its search runs out of
+budget: 2,000,000 states, or about 256 MB of states held (the second bound
+is new; a search state holds its waiting operations, so the state count
+alone did not bound memory). Unknown is never reported as a violation. It
+is not a pass either:
+
+- **The campaign's result carries the Unknown count**: the number of
+  chunks whose check came back undecided (`unknown_chunks` in the
+  summary; such a chunk exits 3 and fails the campaign run).
+- **The claim "0 acknowledged writes lost, 0 wrong reads" holds only if
+  that count is 0**, or if every undecided chunk's saved history has been
+  checked again to a verdict on a runner with a larger budget
+  (`jepsen --recheck <history> --budget <states>`; an undecided chunk
+  uploads its history like any chunk that does not exit 0). A chunk left
+  undecided is reported as undecided, and the claim is then made for the
+  decided chunks only, with their hours.
+- A recheck that decides a chunk is reported as a recheck, with its run
+  and budget, not folded into the campaign's own count.
+
+Prediction 6 (no undecided checks, 90%) is unchanged. In the eleven
+recorded local runs no segment was undecided.

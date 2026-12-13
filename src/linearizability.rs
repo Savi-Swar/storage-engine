@@ -30,7 +30,7 @@ pub struct Event {
 
 /// Distinct (linearized-set, value) states the search may visit per
 /// segment before it gives up with an `Unknown` verdict instead of hanging.
-const BUDGET: usize = 2_000_000;
+pub const BUDGET: usize = 2_000_000;
 
 /// Why a history did not check.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -534,15 +534,20 @@ fn check_kv_with_budget(events: &[(u64, Event)], budget: usize) -> Result<(), Ch
 
 /// Each key's verdict on its own: how many segments its history was cut
 /// into, or the first segment that did not check. For validating the
-/// checker against saved histories (`jepsen --recheck`).
-pub fn check_kv_by_key(events: &[(u64, Event)]) -> BTreeMap<u64, Result<usize, FailedSegment>> {
+/// checker against saved histories (`jepsen --recheck`). `budget` is the
+/// search's state budget per segment ([`BUDGET`] is the checker's own): a
+/// history the checker left undecided can be checked again with more.
+pub fn check_kv_by_key(
+    events: &[(u64, Event)],
+    budget: usize,
+) -> BTreeMap<u64, Result<usize, FailedSegment>> {
     let mut by_key: BTreeMap<u64, Vec<Event>> = BTreeMap::new();
     for (k, e) in events {
         by_key.entry(*k).or_default().push(e.clone());
     }
     by_key
         .into_iter()
-        .map(|(k, h)| (k, walk(&h, 0, BUDGET)))
+        .map(|(k, h)| (k, walk(&h, 0, budget)))
         .collect()
 }
 
@@ -1553,6 +1558,23 @@ mod tests {
         let narrow: Vec<Event> = vec![w(1, 0, 10), w(2, 1, 10), rd(5_000, 5, 9)];
         let r = check_segment(&narrow, &HashSet::from([0]), 1_000);
         assert!(matches!(r, Err(CheckError::NotLinearizable(_))), "{r:?}");
+    }
+
+    /// A key the search leaves undecided at one budget gets its verdict at
+    /// a larger one: that is how an Unknown chunk is rechecked.
+    #[test]
+    fn an_undecided_key_is_decided_with_more_budget() {
+        // 14 writes in flight together, then a read of the last: many
+        // orders to try before the read is reached.
+        let mut h: Vec<(u64, Event)> = (0..14).map(|i| (7, w(i + 1, i, 100))).collect();
+        h.push((7, rd(14, 200, 201)));
+        let small = check_kv_by_key(&h, 50).remove(&7).unwrap();
+        assert!(matches!(small.unwrap_err().error, CheckError::Unknown(_)));
+        assert_eq!(check_kv_by_key(&h, BUDGET).remove(&7).unwrap().unwrap(), 2);
+        // And a wrong history stays wrong at any budget that decides it.
+        h.push((7, rd(3, 300, 301)));
+        let big = check_kv_by_key(&h, BUDGET).remove(&7).unwrap();
+        assert!(big.unwrap_err().error.is_violation());
     }
 
     // ---- An exhausted search is Unknown, never a violation.
