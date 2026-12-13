@@ -1208,6 +1208,12 @@ fn a_held_export_served_after_a_split_is_refused_not_clipped() {
 /// apply-time check that refuses a write a split moved must use the
 /// widened bounds for the rows that follow, or this replica alone would
 /// drop rows the others hold.
+///
+/// The test catches a missing refresh only while the catch-up delivers
+/// `MergeBegin` and the ingest in one batch (the bounds are read again at
+/// the start of each batch). Five small entries arrive together today. If
+/// catch-up batching or the append size limit changes, rerun the mutant
+/// (refresh only after `Split`) and check the test still fails.
 #[test]
 fn a_follower_down_through_a_merge_has_every_row_after_it_catches_up() {
     let nodes = free_bases(3, 6);

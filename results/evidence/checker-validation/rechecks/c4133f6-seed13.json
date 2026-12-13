@@ -1,0 +1,167 @@
+{
+  "definite_violations_passed": [],
+  "events": 290995,
+  "history": "1797187819.history",
+  "keys": {
+    "0": {
+      "definite": {
+        "absent_reads": 0,
+        "lost_writes": [],
+        "stale_reads": 0
+      },
+      "events": 147499,
+      "frontier": {
+        "seconds": 0.04781125,
+        "segments": 37868,
+        "verdict": "linearizable"
+      },
+      "reference": {
+        "compared": 37857,
+        "compared_events": 103317,
+        "disagreements": [],
+        "longest_segment": 8392,
+        "seconds": 0.325308958,
+        "segments": 37868,
+        "skipped_longer_than_max": 11
+      }
+    },
+    "1": {
+      "definite": {
+        "absent_reads": 2,
+        "lost_writes": [],
+        "stale_reads": 0
+      },
+      "events": 84001,
+      "frontier": {
+        "failed_segment": {
+          "definite": {
+            "absent_reads": 2,
+            "lost_writes": [],
+            "stale_reads": 0
+          },
+          "events": 2,
+          "starts": [
+            5470,
+            5473
+          ]
+        },
+        "seconds": 0.022808792,
+        "verdict": "not linearizable"
+      },
+      "reference": {
+        "compared": 21241,
+        "compared_events": 48248,
+        "disagreements": [],
+        "longest_segment": 8436,
+        "seconds": 0.040123583,
+        "segments": 21249,
+        "skipped_longer_than_max": 8
+      }
+    },
+    "2": {
+      "definite": {
+        "absent_reads": 3,
+        "lost_writes": [],
+        "stale_reads": 0
+      },
+      "events": 39758,
+      "frontier": {
+        "failed_segment": {
+          "definite": {
+            "absent_reads": 1,
+            "lost_writes": [],
+            "stale_reads": 0
+          },
+          "events": 7,
+          "starts": [
+            777
+          ]
+        },
+        "seconds": 0.004746333,
+        "verdict": "not linearizable"
+      },
+      "reference": {
+        "compared": 3274,
+        "compared_events": 5066,
+        "disagreements": [],
+        "longest_segment": 2195,
+        "seconds": 0.005111167,
+        "segments": 3275,
+        "skipped_longer_than_max": 1
+      }
+    },
+    "3": {
+      "definite": {
+        "absent_reads": 0,
+        "lost_writes": [
+          5475
+        ],
+        "stale_reads": 2
+      },
+      "events": 9879,
+      "frontier": {
+        "failed_segment": {
+          "definite": {
+            "absent_reads": 0,
+            "lost_writes": [
+              5475
+            ],
+            "stale_reads": 2
+          },
+          "events": 7,
+          "starts": [
+            5466
+          ]
+        },
+        "seconds": 0.002373292,
+        "verdict": "not linearizable"
+      },
+      "reference": {
+        "compared": 2499,
+        "compared_events": 4787,
+        "disagreements": [],
+        "longest_segment": 4715,
+        "seconds": 0.003693833,
+        "segments": 2500,
+        "skipped_longer_than_max": 1
+      }
+    },
+    "4": {
+      "definite": {
+        "absent_reads": 4,
+        "lost_writes": [
+          2722
+        ],
+        "stale_reads": 1
+      },
+      "events": 9858,
+      "frontier": {
+        "failed_segment": {
+          "definite": {
+            "absent_reads": 3,
+            "lost_writes": [],
+            "stale_reads": 0
+          },
+          "events": 7,
+          "starts": [
+            787
+          ]
+        },
+        "seconds": 0.002207833,
+        "verdict": "not linearizable"
+      },
+      "reference": {
+        "compared": 163,
+        "compared_events": 533,
+        "disagreements": [],
+        "longest_segment": 4614,
+        "seconds": 0.002414166,
+        "segments": 165,
+        "skipped_longer_than_max": 2
+      }
+    }
+  },
+  "planted": null,
+  "reference_max_events": 1000,
+  "searches_disagree": []
+}

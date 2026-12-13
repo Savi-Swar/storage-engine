@@ -32,8 +32,18 @@ a history. After the run, invariants:
 - Raft: election safety, log matching, leader completeness, state machine
   safety (every node's applied sequence is a prefix of the longest).
 - Client: the history is linearizable with respect to a register per key.
-  The checker is a Wing-Gong-Lamport search (`src/linearizability.rs`),
-  which is fast enough for histories of a few thousand operations per key.
+  The checker is a Wing-Gong-Lamport search (`src/linearizability.rs`).
+  It cuts each key's history where no operation is in flight and searches
+  each segment on its own. Since 2026-12-13 a segment's search costs what
+  its concurrency is, not what its length is. Before that it kept a flag
+  per event in every state, cubic time in the segment's length. That was
+  fine while segments were short, and it could not finish a 600 s run of
+  the `split` nemesis, where one slow write overlaps thousands of reads of
+  the same key: 19 minutes without a verdict on one laptop run, against
+  0.31 s for a run of the same kind (899,543 events) with the new search.
+  The old search is kept as the reference, and 30,000 random segments get
+  the same answer from both. What shows the new search can fail is under
+  "Checking the checker" below.
 
 `cargo test` (and so CI, on every push) runs 40 three-node seeds and 21
 five-node seeds of 1,500 steps each. The ignored sweep runs 2,000
@@ -170,6 +180,43 @@ gave up on under a fault (`split_failed`, `merge_failed`; one of those may
 still have gone through). The prediction for the first campaign was
 committed before the mode existed
 (`results/evidence/campaigns/split/prediction.md`).
+
+### Checking the checker
+
+A register run can be checked again later, and the checker held against
+other evidence:
+
+- `--save-history` writes the history as text before the check
+  (`<out>/<ts>.history`, one event per line). Campaign chunks use it and
+  upload the history, gzipped, when a chunk does not exit 0.
+- Every register run also counts violations that need no search
+  (`definite_violations`): reads answered "absent" after an acknowledged
+  write, reads that returned a value after a later write had been
+  acknowledged, and acknowledged writes such a read skipped that no read
+  returned. The counts are in the report under `oracle`. They are a floor,
+  not a second verdict: the code shares nothing with the search, anything
+  it flags is wrong, and a run the search passes while this flags it is
+  reported as a violation.
+- `jepsen --recheck FILE` reads a saved history and prints, per key, the
+  checker's verdict and the oracle's counts. `--reference` also runs the
+  replaced search on every segment of at most `--reference-max` events
+  (1,000) and compares the two. `--plant N` changes a clean history N
+  times, once at a time (a read to "absent", a read to an overwritten
+  value, a write no read sees), and requires a refusal each time.
+  `--segments-out DIR` writes each key's first failing segment. It exits
+  1 if the checker passes anything the oracle flags, if the searches
+  differ, or if a planted violation passes.
+
+The recorded validation of 2026-12-13 is in
+`results/evidence/checker-validation/`: 809,254 segments from eleven
+recorded runs searched by both searches with no difference; six runs
+against a server built from c4133f6 (main before PR 125) all refused,
+with 55 absent reads and 7 lost writes found; and 900 of 900 planted
+violations refused, 283 of them in segments too long for the old search.
+The first failing segments of those runs are test fixtures
+(`tests/fixtures/linearizability/`), so `cargo test` fails if the checker
+stops refusing them. The limits are in that directory's README: 244 long
+segments were searched by the new search only.
 
 The learner nemesis is checked against a broken server
 (`scripts/negative-controls.sh`, `RKV_BREAK=learner-read-quorum`, built
