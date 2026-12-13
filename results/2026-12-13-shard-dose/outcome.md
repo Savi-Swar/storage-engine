@@ -2,8 +2,10 @@
 
 **Nothing merges.** No candidate (`s32`, `s48`, `s64`) passed rule A
 (against main) or rule B (within 1.5x of the matched RocksDB arm) on any
-of the four scored dispatches. All four ran on the Xeon 6975P-C. The 8
-measured dispatches gave no tail dispatch on the Xeon Platinum 8573C. So,
+of the four scored dispatches. **All four scored dispatches ran on the
+Xeon 6975P-C. The Xeon Platinum 8573C is untested: no candidate passed
+or failed on it.** The 8 measured dispatches gave no tail dispatch on
+that model. So,
 as the prediction states, this run has no merge decision. A scored 8573C
 dispatch could not have changed that: a merge needs a pass on one scored
 dispatch on each Intel model, and every candidate failed both rules on
