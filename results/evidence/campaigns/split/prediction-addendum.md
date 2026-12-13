@@ -102,3 +102,65 @@ is not a pass either:
 
 Prediction 6 (no undecided checks, 90%) is unchanged. In the eleven
 recorded local runs no segment was undecided.
+
+## A second checker, and what an undecided check now means (added 2026-12-13, after review, before the campaign)
+
+Added after the review of the pull request (the sections above were
+pushed at addd80e), and before any runner has run the campaign. Nothing
+above is changed.
+
+**A third check runs in every chunk.** The reviewing session wrote a
+second linearizability checker, the zone test of Gibbons and Korach
+(`src/zone_check.rs`). It shares no code with the search, has no budget
+and decides a history of any length. It now runs on every register
+history beside the search and the oracle, and the report carries
+`search`, `zone_test` and `checkers_agree`.
+
+- A chunk whose search and zone test give different verdicts is counted
+  as anomalous, whatever verdict it reports.
+- **An undecided search no longer hides a certain violation.** Before
+  this, a history the search could not decide exited 3 even if the
+  oracle flagged it, so a negative control in that state would have
+  counted as "not caught". Now a history the search passed or could not
+  decide, and that the oracle flags or the zone test refuses, is
+  reported as a violation.
+- **An undecided search with nothing flagged is still undecided.** The
+  zone test passing such a history does not make the chunk a pass. The
+  rule of the section above stands as written: the chunk is listed under
+  `unknown_chunks`, the campaign run fails, and the claim needs the
+  chunk checked again to a verdict by the search with a larger budget
+  (`jepsen --recheck <history> --budget <states>` on a runner). If a
+  chunk is still undecided at 50,000,000 states, it is reported as
+  undecided by the search, with the zone test's verdict beside it, and
+  the claim is made for the chunks the search decided, with their hours.
+
+**Prediction 6 (no undecided checks): I now give it 70%, not 90%.** The
+prediction's text stands; this is the evidence since, and it goes
+against it:
+
+- The review ran the search on 6,000 synthetic histories and one was
+  undecided at the full budget, with at most 8 operations in flight.
+- That history is case 0 of the unit test
+  `long_segments_agree_with_the_search`: 36,727 events, 36,724 of them
+  from 5 clients and 3 that stay in flight for a third or more of the
+  run, with one operation in 663 never answered. Its longest segment
+  has 34,625 events; the search stops there after 2,000,000 states. The
+  zone test passes the history, and so does the search when given
+  8,000,000 states (`--recheck --budget 8000000`: 0.8 s and 400 MB on
+  the laptop). So at the default budget the search can fail to decide a
+  linearizable history when a few writes stay in flight across a very
+  long segment, and a larger budget can decide it.
+- The recorded local runs have segments that long (the longest 31,779
+  events) and none was undecided, but they are half an hour of running
+  in all (55 keys), and the campaign is 36 hours. Zero undecided keys
+  out of 55 cannot support 90% for about 1,080.
+
+What keeps it at 70% and not lower: in a real run a write stays in
+flight for 3 s at most unless it was never answered, and a write that
+was never answered counts as in flight only until the first read that
+returns its value.
+
+**Prediction 7, widened.** In every chunk of the correct build the zone
+test refuses no key and `checkers_agree` is true. In the negative
+control the zone test refuses at least one key. Confidence: as for
+prediction 7.

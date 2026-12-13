@@ -53,3 +53,7 @@ find the named class.
 - `fix-seed31-key4.history`: every event on key 4 (4,856) of a run on the
   fixed server. It must check; with one read changed to "absent" it must
   not.
+
+The tests in `src/zone_check.rs` read the same two files: the second
+checker must refuse the first, pass the second, and agree with the search
+on the second with one read changed, 200 times.

@@ -45,8 +45,10 @@ a history. After the run, invariants:
   states or once the states it holds pass about 256 MB (a state holds its
   waiting operations, so the count alone does not bound memory when very
   many are in flight). The old search is kept as the reference, and
-  30,000 random segments get the same answer from both. What shows the new search can fail is under
-  "Checking the checker" below.
+  30,000 random segments get the same answer from both. A second checker
+  with no search in it (`src/zone_check.rs`) gives a verdict for any
+  history, including one the search leaves undecided. What shows the new
+  search can fail is under "Checking the checker" below.
 
 `cargo test` (and so CI, on every push) runs 40 three-node seeds and 21
 five-node seeds of 1,500 steps each. The ignored sweep runs 2,000
@@ -186,45 +188,71 @@ committed before the mode existed
 
 ### Checking the checker
 
-A register run can be checked again later, and the checker held against
-other evidence:
+A register run can be checked again later, and the checker is held
+against other evidence:
 
 - `--save-history` writes the history as text before the check
   (`<out>/<ts>.history`, one event per line). Campaign chunks use it and
   upload the history, gzipped, when a chunk does not exit 0.
-- Every register run also counts violations that need no search
-  (`definite_violations`): reads answered "absent" after an acknowledged
-  write, reads that returned a value after a later write had been
-  acknowledged, and acknowledged writes such a read skipped that no read
-  returned. The counts are in the report under `oracle`. They are a floor,
-  not a second verdict: the code shares nothing with the search, anything
-  it flags is wrong, and a run the search passes while this flags it is
-  reported as a violation.
+- Every register run also counts violations that need no search (the
+  oracle, `definite_violations`): reads answered "absent" after an
+  acknowledged write, reads that returned a value after a later write had
+  been acknowledged, and acknowledged writes such a read skipped that no
+  read returned. The counts are in the report under `oracle`. They are a
+  floor, not a second verdict: anything it flags is wrong, and it finds
+  those three shapes only.
+- Every register run also runs a second checker, the zone test of
+  Gibbons and Korach (`src/zone_check.rs`). It shares no code with the
+  search, needs no budget and decides any history in n log n, but gives
+  a verdict only, not the place. The report has it under `zone_test`.
+- The three make one verdict (`combined_verdict`). A history the search
+  passed or could not decide, and that the oracle flags or the zone test
+  refuses, is reported as a violation. If the search and the zone test
+  give different verdicts the report says `"checkers_agree": false`, and
+  a campaign counts that chunk as anomalous whatever its verdict.
 - `jepsen --recheck FILE` reads a saved history and prints, per key, the
-  checker's verdict and the oracle's counts. `--reference` also runs the
-  replaced search on every segment of at most `--reference-max` events
-  (1,000) and compares the two. `--plant N` changes a clean history N
-  times, once at a time (a read to "absent", a read to an overwritten
-  value, a write no read sees), and requires a refusal each time.
-  `--segments-out DIR` writes each key's first failing segment. It exits
-  1 if the checker passes anything the oracle flags, if the searches
-  differ, or if a planted violation passes, and 3 if a key is undecided.
+  checker's verdict, the zone test's and the oracle's counts. On a key
+  the checker refuses it goes on past the first refused segment (the
+  walk is run again without that segment's reads) and reports how many
+  segments it refuses and how many of the oracle's reads lie in them.
+  `--reference` also runs the replaced search on every segment of at
+  most `--reference-max` events (1,000) and compares the two. `--plant N`
+  changes a clean history N times, once at a time (a read to "absent", a
+  read to an overwritten value, a write no read sees, a read to the
+  value of a write invoked near it), keeps a change only if the zone
+  test then refuses the history, and requires the checker to refuse it
+  too. `--segments-out DIR` writes each key's first failing segment. It
+  exits 1 if the checker passes anything the oracle flags, if the
+  searches differ, if the zone test's verdict differs from the
+  checker's, or if a planted violation passes, and 3 if a key is
+  undecided.
 - An undecided check ("unknown": the search ran out of budget) is not a
-  pass. A campaign lists such chunks under `unknown_chunks` and fails;
-  `--recheck FILE --budget STATES` checks the saved history again with a
-  larger budget (about 128 bytes of memory per state) until it has a
-  verdict. A claim of no anomalies needs every chunk decided.
+  pass, also when the zone test passes the history. A campaign lists
+  such chunks under `unknown_chunks` and fails; `--recheck FILE --budget
+  STATES` checks the saved history again with a larger budget (about 128
+  bytes of memory per state) until it has a verdict. A claim of no
+  anomalies needs every chunk decided.
 
 The recorded validation of 2026-12-13 is in
-`results/evidence/checker-validation/`: 809,254 segments from eleven
-recorded runs searched by both searches with no difference; six runs
-against a server built from c4133f6 (main before PR 125) all refused,
-with 55 absent reads and 7 lost writes found; and 900 of 900 planted
-violations refused, 283 of them in segments too long for the old search.
+`results/evidence/checker-validation/`, from eleven recorded runs:
+
+- 809,254 segments were searched by both searches with no difference;
+- the checker and the zone test gave the same verdict on all 55 keys;
+- six runs against a server built from c4133f6 (main before PR 125) were
+  all refused. In them the oracle counts 55 absent reads, 11 stale reads
+  and 7 lost writes. The checker's first refused segments hold 31, 5 and
+  3 of those; continued past each refusal, it refuses every segment that
+  holds one of the oracle's reads;
+- 1,200 of 1,200 planted violations were refused, 409 of them in
+  segments too long for the old search and 179 of them not of the
+  oracle's shapes.
+
 The first failing segments of those runs are test fixtures
 (`tests/fixtures/linearizability/`), so `cargo test` fails if the checker
 stops refusing them. The limits are in that directory's README: 244 long
-segments were searched by the new search only.
+segments, with a third of all events, were searched by the new search
+only, and for them the evidence is the zone test and the planted
+violations.
 
 The learner nemesis is checked against a broken server
 (`scripts/negative-controls.sh`, `RKV_BREAK=learner-read-quorum`, built

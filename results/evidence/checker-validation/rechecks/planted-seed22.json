@@ -12,7 +12,7 @@
       },
       "events": 43913,
       "frontier": {
-        "seconds": 0.011919792,
+        "seconds": 0.012601583,
         "segments": 11909,
         "verdict": "linearizable"
       },
@@ -21,10 +21,12 @@
         "compared_events": 23627,
         "disagreements": [],
         "longest_segment": 7731,
-        "seconds": 0.02409625,
+        "seconds": 0.024224084,
         "segments": 11909,
+        "skipped_events": 20286,
         "skipped_longer_than_max": 5
-      }
+      },
+      "zone_test": "linearizable"
     },
     "1": {
       "definite": {
@@ -34,7 +36,7 @@
       },
       "events": 44794,
       "frontier": {
-        "seconds": 0.013778792,
+        "seconds": 0.013454041,
         "segments": 16089,
         "verdict": "linearizable"
       },
@@ -43,10 +45,12 @@
         "compared_events": 31317,
         "disagreements": [],
         "longest_segment": 7725,
-        "seconds": 0.024435,
+        "seconds": 0.023912166,
         "segments": 16089,
+        "skipped_events": 13477,
         "skipped_longer_than_max": 3
-      }
+      },
+      "zone_test": "linearizable"
     },
     "2": {
       "definite": {
@@ -56,7 +60,7 @@
       },
       "events": 36283,
       "frontier": {
-        "seconds": 0.010604792,
+        "seconds": 0.010358166,
         "segments": 12692,
         "verdict": "linearizable"
       },
@@ -65,10 +69,12 @@
         "compared_events": 22951,
         "disagreements": [],
         "longest_segment": 3858,
-        "seconds": 0.016607709,
+        "seconds": 0.015900459,
         "segments": 12692,
+        "skipped_events": 13332,
         "skipped_longer_than_max": 5
-      }
+      },
+      "zone_test": "linearizable"
     },
     "3": {
       "definite": {
@@ -85,12 +91,13 @@
             "stale_reads": 0
           },
           "events": 1,
+          "events_after": 4675,
           "starts": [
             4054,
             4056
           ]
         },
-        "seconds": 0.027436833,
+        "seconds": 0.026305083,
         "verdict": "not linearizable"
       },
       "reference": {
@@ -98,10 +105,17 @@
         "compared_events": 3372,
         "disagreements": [],
         "longest_segment": 7580,
-        "seconds": 0.028801833,
+        "seconds": 0.027990208,
         "segments": 1083,
+        "skipped_events": 24819,
         "skipped_longer_than_max": 6
-      }
+      },
+      "refused_segments": {
+        "oracle_reads": 1,
+        "oracle_reads_in_them": 1,
+        "segments": 1
+      },
+      "zone_test": "not linearizable"
     },
     "4": {
       "definite": {
@@ -118,11 +132,12 @@
             "stale_reads": 0
           },
           "events": 2,
+          "events_after": 7954,
           "starts": [
             1702
           ]
         },
-        "seconds": 0.005143875,
+        "seconds": 0.00518275,
         "verdict": "not linearizable"
       },
       "reference": {
@@ -130,14 +145,22 @@
         "compared_events": 8719,
         "disagreements": [],
         "longest_segment": 6535,
-        "seconds": 0.006992,
+        "seconds": 0.006830042,
         "segments": 5410,
+        "skipped_events": 9324,
         "skipped_longer_than_max": 2
-      }
+      },
+      "refused_segments": {
+        "oracle_reads": 1,
+        "oracle_reads_in_them": 1,
+        "segments": 1
+      },
+      "zone_test": "not linearizable"
     }
   },
   "planted": null,
   "reference_max_events": 1000,
   "searches_disagree": [],
-  "unknown_keys": []
+  "unknown_keys": [],
+  "zone_test_differs": []
 }

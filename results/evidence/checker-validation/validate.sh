@@ -39,7 +39,7 @@ recheck)
   for h in "$WORK"/*/*.history; do
     d=$(dirname "$h"); label=$(basename "$d")
     plant=""
-    case $label in fix*) plant="--plant 300 --seed 7" ;; esac
+    case $label in fix*) plant="--plant 400 --seed 7" ;; esac
     # shellcheck disable=SC2086
     "$NEW/jepsen" --recheck "$h" --reference --segments-out "$d/segments" $plant \
       > "$OUT/$label.json" 2> "$d/recheck.err"
