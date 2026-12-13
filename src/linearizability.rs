@@ -72,16 +72,6 @@ pub fn check_register(events: &[Event], initial: u64) -> Result<(), CheckError> 
     check_register_in_segments(events, initial, BUDGET).map(|_| ())
 }
 
-/// Which search decides a segment. `Frontier` is the checker. `Reference`
-/// is the search it replaced on 2026-12-13, kept to validate it: the two
-/// must agree wherever the reference can finish (it needs time cubic in a
-/// segment's length).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Search {
-    Frontier,
-    Reference,
-}
-
 /// A segment that did not check: why, the values the register could hold
 /// when the segment began, and the segment's events in invocation order.
 #[derive(Clone, Debug)]
@@ -98,19 +88,13 @@ fn check_register_in_segments(
     initial: u64,
     budget: usize,
 ) -> Result<usize, CheckError> {
-    walk(events, initial, budget, Search::Frontier).map_err(|f| f.error)
+    walk(events, initial, budget).map_err(|f| f.error)
 }
 
-/// Cut one register's history into segments and search each with `search`.
-fn walk(
-    events: &[Event],
-    initial: u64,
-    budget: usize,
-    search: Search,
-) -> Result<usize, FailedSegment> {
-    walk_with(events, initial, &mut |seg, states| match search {
-        Search::Frontier => check_segment(seg, states, budget),
-        Search::Reference => check_segment_cubic(seg, states, budget),
+/// Cut one register's history into segments and search each.
+fn walk(events: &[Event], initial: u64, budget: usize) -> Result<usize, FailedSegment> {
+    walk_with(events, initial, &mut |seg, states| {
+        check_segment(seg, states, budget)
     })
 }
 
@@ -298,23 +282,34 @@ fn check_segment(
         (Op::Read, None) => Some(value),
     };
     type State = (Vec<u32>, u32, u64);
+    // What the search may hold at once, on its stack and in `seen`: a state
+    // costs its waiting events plus a fixed part, in units of one index
+    // (4 bytes). With few operations in flight the state budget is reached
+    // first. With very many, each state is large, and this bound is what
+    // keeps a search from taking the machine's memory before it gives up.
+    let cost = |holes: usize| holes + STATE_UNITS;
+    let limit = budget.saturating_mul(UNITS_PER_STATE);
+    let (mut live, mut over) = (0usize, false);
     let mut ends = HashSet::new();
     let mut seen: HashSet<State> = HashSet::new();
     let mut sorted: Vec<u64> = starts.iter().copied().collect();
     sorted.sort_unstable();
     let mut stack: Vec<State> = sorted.iter().rev().map(|s| (Vec::new(), 0, *s)).collect();
+    live += stack.len() * cost(0);
     // How far any branch got, for the message when none finishes.
     let mut furthest = 0usize;
     while let Some((holes, hi, value)) = stack.pop() {
         let at = hi as usize;
         if holes.is_empty() && at == n {
+            live -= cost(0);
             ends.insert(value);
             continue;
         }
-        if seen.len() > budget {
+        if seen.len() > budget || over {
             break;
         }
         if !seen.insert((holes.clone(), hi, value)) {
+            live -= cost(holes.len());
             continue;
         }
         furthest = furthest.max(holes.first().map_or(at, |h| *h as usize));
@@ -322,30 +317,40 @@ fn check_segment(
         let mut earliest = u64::MAX;
         for (pos, h) in holes.iter().enumerate() {
             let e = &events[*h as usize];
-            if e.invoke <= earliest {
-                if let Some(v) = step(e, value) {
-                    let mut rest = holes.clone();
-                    rest.remove(pos);
-                    stack.push((rest, hi, v));
+            // Waiting events are pairwise concurrent: an event is passed
+            // over only while every earlier waiting event is in flight, so
+            // any of them may be the next to take effect.
+            debug_assert!(e.invoke <= earliest);
+            if let Some(v) = step(e, value) {
+                let mut rest = holes.clone();
+                rest.remove(pos);
+                live += cost(rest.len());
+                stack.push((rest, hi, v));
+                over = live > limit;
+                if over {
+                    break;
                 }
             }
             earliest = earliest.min(respond(*h as usize));
         }
         let mut i = at;
-        while i < n && events[i].invoke <= earliest {
+        while i < n && events[i].invoke <= earliest && !over {
             if let Some(v) = step(&events[i], value) {
                 let mut more = holes.clone();
                 more.extend(hi..i as u32);
+                live += cost(more.len());
                 stack.push((more, i as u32 + 1, v));
             }
             earliest = earliest.min(respond(i));
             i += 1;
+            over = live > limit;
         }
+        over |= live > limit;
     }
     // An exhausted search may have missed some end values (a later segment
     // could then fail for want of one) or some linearization of this one:
     // either way nothing is known, which is `Unknown`, never a violation.
-    let exhausted = seen.len() > budget;
+    let exhausted = seen.len() > budget || over;
     if !ends.is_empty() && !exhausted {
         return Ok(ends);
     }
@@ -356,6 +361,14 @@ fn check_segment(
         CheckError::NotLinearizable(msg)
     })
 }
+
+/// The fixed part of what a search state costs to keep, and how much the
+/// search may hold per state of its budget, both in units of one waiting
+/// event's index (4 bytes). At the default budget of 2,000,000 states the
+/// search holds at most 64,000,000 units, about 256 MB, before it answers
+/// `Unknown`.
+const STATE_UNITS: usize = 16;
+const UNITS_PER_STATE: usize = 32;
 
 /// A segment with more events than this is described by the stretch
 /// around the point the search could not get past, not in full.
@@ -519,20 +532,17 @@ fn check_kv_with_budget(events: &[(u64, Event)], budget: usize) -> Result<(), Ch
     unknown.map_or(Ok(()), Err)
 }
 
-/// Each key's verdict on its own, by either search: how many segments its
-/// history was cut into, or the first segment that did not check. For
-/// validating the checker against saved histories (`jepsen --recheck`).
-pub fn check_kv_by_key(
-    events: &[(u64, Event)],
-    search: Search,
-) -> BTreeMap<u64, Result<usize, FailedSegment>> {
+/// Each key's verdict on its own: how many segments its history was cut
+/// into, or the first segment that did not check. For validating the
+/// checker against saved histories (`jepsen --recheck`).
+pub fn check_kv_by_key(events: &[(u64, Event)]) -> BTreeMap<u64, Result<usize, FailedSegment>> {
     let mut by_key: BTreeMap<u64, Vec<Event>> = BTreeMap::new();
     for (k, e) in events {
         by_key.entry(*k).or_default().push(e.clone());
     }
     by_key
         .into_iter()
-        .map(|(k, h)| (k, walk(&h, 0, BUDGET, search)))
+        .map(|(k, h)| (k, walk(&h, 0, BUDGET)))
         .collect()
 }
 
@@ -1293,9 +1303,9 @@ mod tests {
         assert!(!definite_violations(&alone, Some(&held(&[0]))).any());
         // Every history the oracle flags, both searches refuse.
         for h in [&absent, &lost, &stale] {
-            for s in [Search::Frontier, Search::Reference] {
-                assert!(walk(h, 0, BUDGET, s).unwrap_err().error.is_violation());
-            }
+            assert!(walk(h, 0, BUDGET).unwrap_err().error.is_violation());
+            let old = walk_with(h, 0, &mut |seg, st| check_segment_cubic(seg, st, BUDGET));
+            assert!(old.unwrap_err().error.is_violation());
         }
     }
 
@@ -1514,6 +1524,35 @@ mod tests {
             }
         }
         assert!(wrong >= 25, "{wrong} of {} reads", reads.len());
+    }
+
+    /// A segment with very many operations in flight makes every state
+    /// large. The search stops at its memory bound and says Unknown; it
+    /// neither keeps growing nor calls it a violation.
+    #[test]
+    fn a_very_wide_segment_stops_at_the_memory_bound_as_unknown() {
+        // 2,000 writes, all in flight at once, and a read of none of them.
+        let mut h: Vec<Event> = (0..2_000).map(|i| w(i + 1, i, 10_000)).collect();
+        h.push(rd(5_000, 9_000, 9_500));
+        let started = std::time::Instant::now();
+        // 1,000 states of budget allow 32,000 units: sixteen such states.
+        let r = check_segment(&h, &HashSet::from([0]), 1_000);
+        let Err(CheckError::Unknown(msg)) = &r else {
+            panic!("{r:?}");
+        };
+        // It was the memory bound that stopped it, long before the state
+        // budget: the message leads with the states searched.
+        let states: usize = msg
+            .split_once(" events, ")
+            .and_then(|(_, rest)| rest.split_once(" states searched"))
+            .and_then(|(n, _)| n.parse().ok())
+            .unwrap_or_else(|| panic!("{msg}"));
+        assert!(states < 50, "{states} states searched");
+        assert!(started.elapsed() < std::time::Duration::from_secs(5));
+        // The same search with room to finish refuses it: nothing wrote 5000.
+        let narrow: Vec<Event> = vec![w(1, 0, 10), w(2, 1, 10), rd(5_000, 5, 9)];
+        let r = check_segment(&narrow, &HashSet::from([0]), 1_000);
+        assert!(matches!(r, Err(CheckError::NotLinearizable(_))), "{r:?}");
     }
 
     // ---- An exhausted search is Unknown, never a violation.

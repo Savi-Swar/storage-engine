@@ -57,7 +57,7 @@
 use clap::Parser;
 use lsm::linearizability::{
     check_kv, check_kv_by_key, compare_searches, definite_violations, format_event, parse_event,
-    CheckError, Definite, Event, FailedSegment, Op, Search,
+    CheckError, Definite, Event, FailedSegment, Op,
 };
 use lsm::replicated::shard::shard_addr;
 use lsm::replicated::{
@@ -558,10 +558,7 @@ fn plant(
         };
         planted[kind] += 1;
         let keyed: Vec<(u64, Event)> = h.into_iter().map(|e| (key, e)).collect();
-        match check_kv_by_key(&keyed, Search::Frontier)
-            .remove(&key)
-            .unwrap()
-        {
+        match check_kv_by_key(&keyed).remove(&key).unwrap() {
             Err(f) if f.error.is_violation() => {
                 refused[kind] += 1;
                 long += usize::from(f.events.len() > reference_max);
@@ -625,10 +622,7 @@ fn recheck(
         .into_owned();
     let search = |h: &[(u64, Event)]| {
         let t = Instant::now();
-        let r = check_kv_by_key(h, Search::Frontier)
-            .into_values()
-            .next()
-            .unwrap();
+        let r = check_kv_by_key(h).into_values().next().unwrap();
         (r, t.elapsed().as_secs_f64())
     };
     let (mut keys, mut missed, mut disagree) = (serde_json::Map::new(), Vec::new(), Vec::new());

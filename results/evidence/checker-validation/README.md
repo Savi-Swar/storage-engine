@@ -48,7 +48,8 @@ each, and `--plant 300 --seed 7` on the three clean ones. Per key it runs:
 
 `--recheck` exits 1 if the checker passes a key the oracle flags, if the
 two searches differ on any compared segment, or if a planted violation
-is passed. All eleven exited 0. The reports are in `rechecks/`, the
+is passed. All eleven exited 0, with the search as committed here (its
+memory bound included). The reports are in `rechecks/`, the
 totals in `summary.json`, and `summarize.py` makes both the totals and
 this table from the reports:
 

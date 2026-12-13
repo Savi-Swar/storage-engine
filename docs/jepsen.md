@@ -41,8 +41,11 @@ a history. After the run, invariants:
   the `split` nemesis, where one slow write overlaps thousands of reads of
   the same key: 19 minutes without a verdict on one laptop run, against
   0.31 s for a run of the same kind (899,543 events) with the new search.
-  The old search is kept as the reference, and 30,000 random segments get
-  the same answer from both. What shows the new search can fail is under
+  A search gives up as "unknown", never as a violation, after 2,000,000
+  states or once the states it holds pass about 256 MB (a state holds its
+  waiting operations, so the count alone does not bound memory when very
+  many are in flight). The old search is kept as the reference, and
+  30,000 random segments get the same answer from both. What shows the new search can fail is under
   "Checking the checker" below.
 
 `cargo test` (and so CI, on every push) runs 40 three-node seeds and 21
