@@ -59,10 +59,9 @@ struct Args {
     #[arg(long, default_value_t = false)]
     no_settle: bool,
     /// After the settle, also empty L0, so every run starts with an empty
-    /// L0: this engine compacts every L0 file into L1; RocksDB runs a
-    /// manual compaction over the whole key range that skips the
-    /// bottommost level's own files, which moves L0 (and the levels above
-    /// the bottommost) down. Without it, L0 holds anywhere
+    /// L0: this engine compacts every L0 file into L1; RocksDB lowers its
+    /// L0 compaction trigger to 1, waits for its compactions to finish and
+    /// restores the trigger, so its own picker moves L0 into L1. Without it, L0 holds anywhere
     /// from none to trigger - 1 files after the settle, by timing.
     /// Not allowed with --no-settle: emptying L0 settles the tree first.
     #[arg(long, default_value_t = false, conflicts_with = "no_settle")]
@@ -112,9 +111,9 @@ trait Store: Send + Sync {
     fn scan(&self, start: &[u8], n: usize) -> usize;
     /// Flush and wait for compaction to go quiet.
     fn settle(&self);
-    /// Empty L0 (this engine: compact L0 into L1; RocksDB: a manual
-    /// compaction of the whole key range). Returns false if the engine
-    /// has no such step.
+    /// Empty L0 by compacting it into L1 (RocksDB: through its own picker,
+    /// with the L0 trigger at 1). Returns true only if L0 is empty
+    /// afterwards; false if the engine has no such step.
     fn empty_l0(&self) -> bool {
         false
     }
@@ -175,9 +174,12 @@ fn open_lsm(path: &Path, args: &Args) -> Box<dyn Store> {
 mod rocks {
     use super::*;
     use rocksdb::{
-        BlockBasedOptions, BottommostLevelCompaction, Cache, CompactOptions, DBCompressionType,
-        IteratorMode, Options, WaitForCompactOptions, WriteOptions, DB,
+        BlockBasedOptions, Cache, DBCompressionType, IteratorMode, Options, WaitForCompactOptions,
+        WriteOptions, DB,
     };
+
+    /// RocksDB's L0 compaction trigger (its default).
+    const L0_TRIGGER: i32 = 4;
 
     pub struct RocksStore {
         db: DB,
@@ -206,9 +208,22 @@ mod rocks {
             self.db.wait_for_compact(&w).unwrap();
         }
         fn empty_l0(&self) -> bool {
-            let mut o = CompactOptions::default();
-            o.set_bottommost_level_compaction(BottommostLevelCompaction::Skip);
-            self.db.compact_range_opt(None::<&[u8]>, None::<&[u8]>, &o);
+            // L0 into L1 only, as this engine's compact_l0: with the L0
+            // trigger at 1, RocksDB's own picker compacts any L0 file into
+            // L1; the levels below stay as they are unless L1 outgrows its
+            // target, as in any compaction. (A manual compact_range would
+            // push every level down into the last one.)
+            let set = |n: i32| {
+                let v = n.to_string();
+                self.db
+                    .set_options(&[("level0_file_num_compaction_trigger", v.as_str())])
+                    .unwrap()
+            };
+            set(1);
+            let mut w = WaitForCompactOptions::default();
+            w.set_flush(true);
+            self.db.wait_for_compact(&w).unwrap();
+            set(L0_TRIGGER);
             // True only if L0 really is empty afterwards.
             self.db
                 .property_int_value("rocksdb.num-files-at-level0")
@@ -266,7 +281,7 @@ mod rocks {
         opts.create_if_missing(true);
         opts.set_write_buffer_size(args.memtable_mib << 20);
         opts.set_max_write_buffer_number(3);
-        opts.set_level_zero_file_num_compaction_trigger(4);
+        opts.set_level_zero_file_num_compaction_trigger(L0_TRIGGER);
         opts.set_level_zero_slowdown_writes_trigger(20);
         opts.set_level_zero_stop_writes_trigger(36);
         opts.set_max_bytes_for_level_base(256 << 20);
