@@ -33,7 +33,10 @@ size and merges neighbours (`tests/rebalance.rs`).
   its bounds again when it serves it, after its read index has applied:
   a split that applied in between moves the key, and the read is
   redirected instead of answered "absent", which is what it did before
-  PR 125. Writes had the same gap and it lost data: a put admitted while a
+  PR 125. The check covers gets, scans, transaction reads and a merge's
+  `Export` (a frozen shard serves exports, and one clipped by a split the
+  merge did not know about would be ingested as the whole range). Writes
+  had the same gap and it lost data: a put admitted while a
   split was in the log but not applied was applied after the split, where
   the engine refuses the key, and the client was still answered `Ok`. Now
   a write whose key the split moved is refused at apply, on every replica
@@ -48,6 +51,13 @@ size and merges neighbours (`tests/rebalance.rs`).
   first one, for a key the first moved, is taken for a resend: it is
   answered `Ok` without splitting anything, and the parent records a
   child that does not exist.
+  Two more, both older than PR 125 and neither reached by a test: a
+  replica that applies `MergeBegin` and crashes before its applied marker
+  is written replays the entries before it under the widened bounds, so a
+  put refused as moved the first time would apply on that replica alone;
+  and a client's scan through a hole in its map, after a merge, is refused
+  ("key not covered by the shard map") when the shard it is routed to
+  holds the start of the range but not its end.
 - **Addresses are a convention, not a lookup.** Node `n` has a base
   `host:port`; its replica of shard `s` listens on `port + s`. That is how
   every replica can name the new shard's addresses when it applies a split

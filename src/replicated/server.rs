@@ -1721,7 +1721,13 @@ impl Server {
             RequestKind::Get { key } => {
                 (!bounds.contains(key)).then(|| self.wrong_shard(key, bounds))
             }
-            RequestKind::Scan { start, end, .. } => {
+            // The session table is not a key range.
+            RequestKind::Export { start, end, .. }
+                if start.as_slice() == META_SESSION && end.as_slice() == META_SESSION_END =>
+            {
+                None
+            }
+            RequestKind::Scan { start, end, .. } | RequestKind::Export { start, end, .. } => {
                 if !bounds.contains(start) {
                     Some(self.wrong_shard(start, bounds))
                 } else if !bounds.end.is_empty() && (end.is_empty() || end > &bounds.end) {
@@ -2433,7 +2439,15 @@ impl Server {
             let moved = self.read_outside(&r.request.kind, &bounds);
             let body = match &r.request.kind {
                 _ if behind.is_some() => ResponseBody::Error(behind.clone().unwrap_or_default()),
-                _ if moved.is_some() && self.frozen.is_none() => moved.clone().unwrap(),
+                // A frozen shard refuses reads below; its export is the one
+                // read it serves, and a clipped export would have the merge
+                // copy a part of the range as the whole.
+                _ if moved.is_some()
+                    && (self.frozen.is_none()
+                        || matches!(r.request.kind, RequestKind::Export { .. })) =>
+                {
+                    moved.clone().unwrap()
+                }
                 // Admitted before the freeze applied: refuse like new ones.
                 RequestKind::Get { .. } | RequestKind::Scan { .. } | RequestKind::Txn(_)
                     if self.frozen.is_some() =>
