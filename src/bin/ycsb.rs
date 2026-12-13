@@ -1104,6 +1104,13 @@ fn one_workload(args: &Args, wl: &str, run_index: usize) {
     }
     let l0_emptied = args.settle_l0_empty && store.empty_l0();
     let settle_d = settle_t.elapsed();
+    eprintln!(
+        "[{} {}] settle: {:.1}s, l0_empty {}",
+        args.engine,
+        wl,
+        settle_d.as_secs_f64(),
+        l0_emptied
+    );
     // The tree's shape when the run phase starts (levels, file counts).
     let stats_after_settle = store.extra();
     let disk_after_load = dir_bytes(&path);
@@ -1157,8 +1164,8 @@ fn one_workload(args: &Args, wl: &str, run_index: usize) {
         }
         _ => {
             let sp = spec(wl);
-            // The run phase starts here, after the settle: profilers key
-            // their windows on this line (the settle prints nothing).
+            // The run phase starts here, after the settle line: profilers
+            // key their windows on this line.
             eprintln!(
                 "[{} {}] run: start, {} ops on {} threads",
                 args.engine, wl, args.ops, args.threads
