@@ -64,11 +64,10 @@ impl std::fmt::Display for CheckError {
 /// The history is cut at quiescent points (every operation invoked before
 /// the cut has responded before it) and each segment is searched on its
 /// own, carrying the set of values the register may hold across each cut.
-/// Searching the whole history at once needs memory quadratic in its
-/// length (a predecessor list per event and a linearized-set per visited
-/// state): a 600 s CI chunk with around 100k events per key ran a 16 GB
-/// runner out of memory. Segments stay small because a quiescent point
-/// comes whenever no operation on the key is in flight.
+/// Cutting keeps the carried state small, and a segment's search costs
+/// what its concurrency is (see `check_segment`). A segment is not always
+/// short: one operation that stays in flight for seconds while others
+/// read the same key holds a segment open over thousands of events.
 pub fn check_register(events: &[Event], initial: u64) -> Result<(), CheckError> {
     check_register_in_segments(events, initial, BUDGET).map(|_| ())
 }
@@ -141,7 +140,134 @@ fn check_register_in_segments(
 
 /// Every value the register can hold after linearizing all of `events`,
 /// starting from any value in `starts`; an error if there is none.
+///
+/// `events` are sorted by invocation and every one has a response no
+/// earlier than its invocation (the caller dropped or closed the rest).
+/// An operation may be linearized next when no operation still waiting
+/// responded before it was invoked. With the events in invocation order
+/// such a blocker always sits earlier in the slice, so one pass from the
+/// first waiting event finds every candidate and stops at the first event
+/// invoked after the earliest waiting response.
+///
+/// A state is what has been linearized and the register's value. The
+/// linearized set is kept as `hi` (every event from `hi` on is waiting)
+/// and the "holes": the events below `hi` that still wait. Holes are the
+/// operations in flight across the frontier, so a state costs what the
+/// concurrency is, not what the segment's length is. The search this
+/// replaced kept a flag per event in every state and a predecessor list
+/// per event: cubic time and quadratic memory in the segment's length,
+/// which a segment of a few thousand events (one slow write overlapping a
+/// steady stream of reads of the same key) turned into hours.
 fn check_segment(
+    events: &[Event],
+    starts: &HashSet<u64>,
+    budget: usize,
+) -> Result<HashSet<u64>, CheckError> {
+    let n = events.len();
+    debug_assert!(events.windows(2).all(|w| w[0].invoke <= w[1].invoke));
+    debug_assert!(events
+        .iter()
+        .all(|e| e.respond.is_none_or(|r| r >= e.invoke)));
+    let respond = |i: usize| events[i].respond.unwrap_or(u64::MAX);
+    // The register after `e` takes effect on `value`, or None if a read
+    // saw something else.
+    let step = |e: &Event, value: u64| match (&e.op, e.result) {
+        (Op::Write(v), _) => Some(*v),
+        (Op::Read, Some(r)) => (r == value).then_some(value),
+        (Op::Read, None) => Some(value),
+    };
+    type State = (Vec<u32>, u32, u64);
+    let mut ends = HashSet::new();
+    let mut seen: HashSet<State> = HashSet::new();
+    let mut sorted: Vec<u64> = starts.iter().copied().collect();
+    sorted.sort_unstable();
+    let mut stack: Vec<State> = sorted.iter().rev().map(|s| (Vec::new(), 0, *s)).collect();
+    // How far any branch got, for the message when none finishes.
+    let mut furthest = 0usize;
+    while let Some((holes, hi, value)) = stack.pop() {
+        let at = hi as usize;
+        if holes.is_empty() && at == n {
+            ends.insert(value);
+            continue;
+        }
+        if seen.len() > budget {
+            break;
+        }
+        if !seen.insert((holes.clone(), hi, value)) {
+            continue;
+        }
+        furthest = furthest.max(holes.first().map_or(at, |h| *h as usize));
+        // The earliest response among the waiting events passed so far.
+        let mut earliest = u64::MAX;
+        for (pos, h) in holes.iter().enumerate() {
+            let e = &events[*h as usize];
+            if e.invoke <= earliest {
+                if let Some(v) = step(e, value) {
+                    let mut rest = holes.clone();
+                    rest.remove(pos);
+                    stack.push((rest, hi, v));
+                }
+            }
+            earliest = earliest.min(respond(*h as usize));
+        }
+        let mut i = at;
+        while i < n && events[i].invoke <= earliest {
+            if let Some(v) = step(&events[i], value) {
+                let mut more = holes.clone();
+                more.extend(hi..i as u32);
+                stack.push((more, i as u32 + 1, v));
+            }
+            earliest = earliest.min(respond(i));
+            i += 1;
+        }
+    }
+    // An exhausted search may have missed some end values (a later segment
+    // could then fail for want of one) or some linearization of this one:
+    // either way nothing is known, which is `Unknown`, never a violation.
+    let exhausted = seen.len() > budget;
+    if !ends.is_empty() && !exhausted {
+        return Ok(ends);
+    }
+    let msg = describe(events, &sorted, seen.len(), furthest);
+    Err(if exhausted {
+        CheckError::Unknown(msg)
+    } else {
+        CheckError::NotLinearizable(msg)
+    })
+}
+
+/// A segment with more events than this is described by the stretch
+/// around the point the search could not get past, not in full.
+const DESCRIBE_ALL: usize = 400;
+
+/// The message for a segment that did not check: all of a short one, or
+/// the events around `furthest` (the earliest event still waiting in the
+/// branch that linearized the longest prefix) of a long one.
+fn describe(events: &[Event], starts: &[u64], states: usize, furthest: usize) -> String {
+    let n = events.len();
+    let mut msg =
+        format!("{n} events, {states} states searched, starting from any of {starts:?}:\n");
+    let (from, to) = if n <= DESCRIBE_ALL {
+        (0, n)
+    } else {
+        msg.push_str(&format!(
+            "  no order found past event {furthest}; the events around it:\n"
+        ));
+        (furthest.saturating_sub(40), (furthest + 40).min(n))
+    };
+    for (i, e) in events.iter().enumerate().take(to).skip(from) {
+        msg.push_str(&format!(
+            "  [{i}] {:?} invoke={} respond={:?} result={:?}\n",
+            e.op, e.invoke, e.respond, e.result
+        ));
+    }
+    msg
+}
+
+/// The search `check_segment` replaced, kept as its reference: a flag per
+/// event in every state and a predecessor list per event.
+#[cfg(test)]
+fn check_segment_cubic(
     events: &[Event],
     starts: &HashSet<u64>,
     budget: usize,
@@ -164,7 +290,7 @@ fn check_segment(
     sorted.sort_unstable();
     for s in sorted {
         let mut linearized = vec![false; n];
-        explore(
+        explore_cubic(
             events,
             &must_precede,
             &mut linearized,
@@ -203,7 +329,8 @@ fn check_segment(
 
 /// Depth-first search over linearizations of `events`, recording the
 /// register's value at the end of every complete one in `ends`.
-fn explore(
+#[cfg(test)]
+fn explore_cubic(
     events: &[Event],
     preds: &[Vec<usize>],
     lin: &mut Vec<bool>,
@@ -238,7 +365,7 @@ fn explore(
         };
         if let Some(nv) = next_value {
             lin[i] = true;
-            explore(events, preds, lin, nv, seen, ends, budget);
+            explore_cubic(events, preds, lin, nv, seen, ends, budget);
             lin[i] = false;
         }
     }
@@ -685,6 +812,139 @@ mod tests {
         assert!(
             pass > 2_000 && fail > 2_000 && cut > 1_000,
             "{pass} {fail} {cut}"
+        );
+    }
+
+    /// A random segment as `check_segment` gets one: every event has a
+    /// response, sorted by invocation. `n` events over `span` ticks.
+    fn random_segment(r: &mut Rng, max_n: u64, span: u64) -> Vec<Event> {
+        let n = 1 + r.below(max_n);
+        let mut next_val = 1;
+        let mut h: Vec<Event> = (0..n)
+            .map(|_| {
+                let invoke = r.below(span);
+                // Now and then one long operation, the shape that made
+                // the old search slow.
+                let len = if r.below(8) == 0 {
+                    r.below(span)
+                } else {
+                    r.below(6)
+                };
+                let write = r.below(3) == 0;
+                if write {
+                    next_val += 1;
+                }
+                Event {
+                    op: if write {
+                        Op::Write(next_val - 1)
+                    } else {
+                        Op::Read
+                    },
+                    invoke,
+                    respond: Some(invoke + len),
+                    result: None,
+                }
+            })
+            .collect();
+        h.sort_by_key(|e| e.invoke);
+        // Read results: mostly what a real execution in invocation order
+        // would give, sometimes any value (so many segments do not check).
+        let mut value = 0;
+        for e in h.iter_mut() {
+            match e.op {
+                Op::Write(v) => value = v,
+                Op::Read => {
+                    e.result = Some(if r.below(5) == 0 {
+                        r.below(next_val + 1)
+                    } else {
+                        value
+                    })
+                }
+            }
+        }
+        h
+    }
+
+    /// The frontier search and the search it replaced give the same
+    /// answer on random segments: the same set of end values, or the same
+    /// kind of error. Start sets of one, two and three values.
+    #[test]
+    fn the_frontier_search_agrees_with_the_search_it_replaced() {
+        let mut r = Rng(0x5EED_0002);
+        let (mut ok, mut bad, mut many) = (0, 0, 0);
+        for case in 0..30_000 {
+            let (max_n, span) = if case % 3 == 0 { (24, 60) } else { (10, 25) };
+            let h = random_segment(&mut r, max_n, span);
+            let starts: HashSet<u64> = (0..1 + r.below(3)).map(|_| r.below(4)).collect();
+            let new = check_segment(&h, &starts, BUDGET);
+            let old = check_segment_cubic(&h, &starts, BUDGET);
+            match (&new, &old) {
+                (Ok(a), Ok(b)) => {
+                    assert_eq!(a, b, "case {case}: end values differ\n{h:#?}");
+                    ok += 1;
+                    many += (a.len() > 1) as u32;
+                }
+                (Err(a), Err(b)) => {
+                    assert!(
+                        a.is_violation() && b.is_violation(),
+                        "case {case}: {a} / {b}"
+                    );
+                    bad += 1;
+                }
+                _ => panic!("case {case}: new {new:?}, old {old:?}\n{h:#?}"),
+            }
+        }
+        eprintln!("{ok} segments check ({many} with several end values), {bad} do not");
+        assert!(ok > 3_000 && bad > 3_000 && many > 300, "{ok} {bad} {many}");
+    }
+
+    /// One write in flight for the whole history while 60,000 other
+    /// operations run one after another on the same key: a single segment.
+    /// The search this replaced needed time cubic in its length.
+    #[test]
+    fn one_slow_write_over_a_long_run_of_reads_checks_quickly() {
+        let slow = |seen_at: u64| {
+            let mut h = vec![w(1_000_000, 5, 10 * 60_000 + 5)];
+            let mut value = 0;
+            for i in 0..60_000u64 {
+                let t = 10 * i + 10;
+                if i % 10 == 0 {
+                    value = i + 1;
+                    h.push(w(value, t, t + 4));
+                } else {
+                    // The slow write took effect just before read
+                    // `seen_at`: that read and the ones after it see its
+                    // value, until the next write.
+                    let seen = i >= seen_at && i < seen_at / 10 * 10 + 10;
+                    let v = if seen { 1_000_000 } else { value };
+                    h.push(rd(v, t, t + 4));
+                }
+            }
+            h
+        };
+        let t = std::time::Instant::now();
+        // Never seen: it may take effect anywhere a write follows it.
+        assert_eq!(
+            check_register_in_segments(&slow(u64::MAX), 0, BUDGET),
+            Ok(1)
+        );
+        // Seen by the reads that follow the point it took effect.
+        assert_eq!(check_register_in_segments(&slow(30_005), 0, BUDGET), Ok(1));
+        // Seen by one read, not by the next, and seen again by the one
+        // after: no order explains that. (Event i is at index i + 1.)
+        let mut h = slow(30_005);
+        assert_eq!(h[30_007 + 1].result, Some(1_000_000));
+        h[30_007 + 1].result = Some(30_001);
+        let e = check_register_in_segments(&h, 0, BUDGET).unwrap_err();
+        assert!(e.is_violation(), "{e}");
+        // A long segment is described by the stretch that failed.
+        let msg = e.to_string();
+        assert!(msg.contains("no order found past event"), "{msg}");
+        assert!(msg.lines().count() < 100, "{} lines", msg.lines().count());
+        assert!(
+            t.elapsed() < std::time::Duration::from_secs(20),
+            "{:?}",
+            t.elapsed()
         );
     }
 
