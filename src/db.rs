@@ -309,7 +309,7 @@ pub struct Db {
 }
 
 /// Most shards the block cache is split into.
-const BLOCK_CACHE_MAX_SHARDS: usize = 64;
+const BLOCK_CACHE_MAX_SHARDS: usize = 48;
 
 /// The block cache's shard count: one shard per MiB of capacity, never fewer
 /// than 16 (so small caches keep their old split) and never more than
