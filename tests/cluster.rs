@@ -617,6 +617,7 @@ impl Drop for Cluster {
         for id in ids {
             self.stop(id);
         }
+        common::no_apply_errors();
         if std::thread::panicking() && common::keep_root().is_some() {
             self.dir.disable_cleanup(true);
             eprintln!(

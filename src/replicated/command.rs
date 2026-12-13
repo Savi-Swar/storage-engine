@@ -226,6 +226,13 @@ pub enum RequestKind {
     ClockSkew {
         ns: i64,
     },
+    /// Test failpoint (only honoured with chaos enabled): while `on`, the
+    /// server admits reads but does not serve them, so a test can apply a
+    /// log entry (a split, say) between a read's admission and its serving.
+    /// Held reads do not time out; turning it off serves them.
+    HoldReads {
+        on: bool,
+    },
     /// Admin: split the shard that owns `at` there; the upper half becomes
     /// `new_shard`. Goes through the shard's log.
     Split {
@@ -341,6 +348,10 @@ impl Request {
                 b.push(19);
                 // Zigzag, so a step back is as short as a step forward.
                 put_varint(&mut b, ((ns << 1) ^ (ns >> 63)) as u64);
+            }
+            RequestKind::HoldReads { on } => {
+                b.push(20);
+                b.push(u8::from(*on));
             }
             RequestKind::Status => b.push(8),
             RequestKind::TransferLeader { to } => {
@@ -465,6 +476,11 @@ impl Request {
                 RequestKind::ClockSkew {
                     ns: ((z >> 1) as i64) ^ -((z & 1) as i64),
                 }
+            }
+            20 => {
+                let on = *b.get(p)?;
+                p += 1;
+                RequestKind::HoldReads { on: on != 0 }
             }
             _ => return None,
         };
@@ -1107,6 +1123,8 @@ mod tests {
             },
             RequestKind::ClockSkew { ns: i64::MAX },
             RequestKind::ClockSkew { ns: i64::MIN },
+            RequestKind::HoldReads { on: true },
+            RequestKind::HoldReads { on: false },
         ];
         for (i, kind) in reqs.into_iter().enumerate() {
             let r = Request {

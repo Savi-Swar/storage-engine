@@ -114,6 +114,30 @@ impl Client {
         }
     }
 
+    /// Test failpoint on the node this client is connected to (the server
+    /// must run with chaos enabled): while `on`, it admits reads but holds
+    /// them unserved; see `RequestKind::HoldReads`. Does not follow leader
+    /// hints.
+    pub fn hold_reads(&mut self, on: bool) -> Result<(), ClientError> {
+        let req = Request {
+            id: self.next_id,
+            kind: RequestKind::HoldReads { on },
+            session: None,
+        };
+        self.next_id += 1;
+        match self.attempt(&req) {
+            Ok(Response {
+                body: ResponseBody::Ok,
+                ..
+            }) => Ok(()),
+            Ok(r) => Err(ClientError::Rejected(format!("{:?}", r.body))),
+            Err(e) => {
+                self.conn = None;
+                Err(ClientError::Unavailable(e.to_string()))
+            }
+        }
+    }
+
     /// Step the wall clock of the node this client is connected to by `ns`
     /// nanoseconds from its host's (the server must run with chaos
     /// enabled), replacing any earlier step. Does not follow leader hints.
@@ -514,6 +538,32 @@ impl ShardedClient {
         self.clients.insert(shard, c);
     }
 
+    /// The shard to send a request for `key` to: its owner in the map, or,
+    /// for a key in a hole of the map, the nearest shard to its left that
+    /// this request has not asked yet (pushed onto `asked`).
+    ///
+    /// A hole opens when a `WrongShard` reply shrinks a shard to the range
+    /// it now serves and the rest of its old range is not known yet (a
+    /// client two splits behind). A shard to the left is either the owner
+    /// now (it absorbed the range) or an ancestor of the owner, and a
+    /// shard's reply to a key past its end names the child its own split
+    /// gave that key. Every shard checks a key against its bounds before
+    /// serving it, so a wrong guess costs a redirect, never a wrong answer.
+    fn route(&self, key: &[u8], asked: &mut Vec<u64>) -> Option<u64> {
+        if let Some(d) = self.map.locate(key) {
+            return Some(d.id);
+        }
+        let id = self
+            .map
+            .shards
+            .iter()
+            .filter(|s| s.start.as_slice() <= key && !asked.contains(&s.id))
+            .max_by(|a, b| a.start.cmp(&b.start))?
+            .id;
+        asked.push(id);
+        Some(id)
+    }
+
     /// The shard owning `shard`'s range was merged away (its replicas no
     /// longer answer): ask the left neighbour, which absorbed it, for its
     /// descriptor. Returns whether the map changed.
@@ -586,11 +636,11 @@ impl ShardedClient {
             _ => None,
         };
         let mut settle = Settle::new(self.timeout, self.map.epoch);
+        let mut asked = Vec::new();
         loop {
-            let shard =
-                self.map.locate(key).map(|d| d.id).ok_or_else(|| {
-                    ClientError::Rejected("key not covered by the shard map".into())
-                })?;
+            let shard = self
+                .route(key, &mut asked)
+                .ok_or_else(|| ClientError::Rejected("key not covered by the shard map".into()))?;
             match self.call_shard(shard, kind.clone(), session)? {
                 ResponseBody::Timeout => {
                     settle.check(self.map.epoch)?;
@@ -644,6 +694,7 @@ impl ShardedClient {
     pub fn split(&mut self, at: &[u8]) -> Result<u64, ClientError> {
         let new_shard = self.map.next_shard_id();
         let deadline = super::rt::now() + self.timeout;
+        let mut asked = Vec::new();
         loop {
             // A retry after a lost reply: the split already applied, and the
             // map has since learned the child it created (this client picked
@@ -658,10 +709,9 @@ impl ShardedClient {
                     return Ok(new_shard);
                 }
             }
-            let shard =
-                self.map.locate(at).map(|d| d.id).ok_or_else(|| {
-                    ClientError::Rejected("key not covered by the shard map".into())
-                })?;
+            let shard = self
+                .route(at, &mut asked)
+                .ok_or_else(|| ClientError::Rejected("key not covered by the shard map".into()))?;
             let kind = RequestKind::Split {
                 at: at.to_vec(),
                 new_shard,
@@ -700,14 +750,29 @@ impl ShardedClient {
         let mut out = Vec::new();
         let mut cursor = start.to_vec();
         let mut settle = Settle::new(self.timeout, self.map.epoch);
+        let mut asked = Vec::new();
         loop {
             if let Some(e) = end {
                 if cursor.as_slice() >= e {
                     break;
                 }
             }
-            let Some(d) = self.map.locate(&cursor).cloned() else {
-                break;
+            // A hole in the map is not the end of the key space: ask the
+            // shards to its left (`route`) with the rest of the range, and
+            // let the replies fill the map in.
+            let d = match self.map.locate(&cursor) {
+                Some(d) => d.clone(),
+                None => {
+                    let id = self.route(&cursor, &mut asked).ok_or_else(|| {
+                        ClientError::Rejected("key not covered by the shard map".into())
+                    })?;
+                    super::ShardDesc {
+                        id,
+                        start: cursor.clone(),
+                        end: Vec::new(),
+                        replicas: Vec::new(),
+                    }
+                }
             };
             let shard_end: Option<Vec<u8>> = match (end, d.end.is_empty()) {
                 (None, true) => None,
@@ -757,6 +822,7 @@ impl ShardedClient {
                 Some(e) => cursor = e,
                 None => break,
             }
+            asked.clear();
             if d.end.is_empty() {
                 break;
             }

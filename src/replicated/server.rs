@@ -855,6 +855,8 @@ impl Server {
                     next_tick = now + tick; // fell behind; do not burst
                 }
                 self.expire();
+                // Reads released by `HoldReads` (test failpoint).
+                self.serve_reads();
             } else {
                 let first = match super::rt::recv_timeout(&rx, next_tick - now) {
                     Ok(ev) => Some(ev),
@@ -915,13 +917,13 @@ impl Server {
             replier.reply(&Response { id, body });
             return;
         }
-        if let RequestKind::ClockSkew { .. } = &req.kind {
-            // Only the transport applies a clock step (`Inbox::request`,
+        if let RequestKind::ClockSkew { .. } | RequestKind::HoldReads { .. } = &req.kind {
+            // Only the transport applies a clock step or a read hold (`Inbox::request`,
             // and only with chaos on); it answers the request before it
             // reaches a server. Anything else is refused here, never applied.
             replier.reply(&Response {
                 id,
-                body: ResponseBody::Error("a clock step is applied by the transport".into()),
+                body: ResponseBody::Error("fault injection is applied by the transport".into()),
             });
             return;
         }
@@ -1263,6 +1265,7 @@ impl Server {
             }
             RequestKind::Chaos { .. }
             | RequestKind::ClockSkew { .. }
+            | RequestKind::HoldReads { .. }
             | RequestKind::Status
             | RequestKind::Describe
             | RequestKind::HostShard { .. }
@@ -1711,6 +1714,31 @@ impl Server {
         cs.voters.contains(&self.id) || cs.learners.contains(&self.id)
     }
 
+    /// The redirect for a read whose keys are no longer all inside
+    /// `bounds`, by the same rules as admission (`handle_client`).
+    fn read_outside(&self, kind: &RequestKind, bounds: &Bounds) -> Option<ResponseBody> {
+        match kind {
+            RequestKind::Get { key } => {
+                (!bounds.contains(key)).then(|| self.wrong_shard(key, bounds))
+            }
+            RequestKind::Scan { start, end, .. } => {
+                if !bounds.contains(start) {
+                    Some(self.wrong_shard(start, bounds))
+                } else if !bounds.end.is_empty() && (end.is_empty() || end > &bounds.end) {
+                    Some(self.wrong_shard(&bounds.end, bounds))
+                } else {
+                    None
+                }
+            }
+            RequestKind::Txn(op) => op
+                .keys()
+                .into_iter()
+                .find(|k| !bounds.contains(k))
+                .map(|k| self.wrong_shard(k, bounds)),
+            _ => None,
+        }
+    }
+
     /// `key` is outside `bounds`: name the shard that owns it if a split
     /// from here produced it, else describe this shard so the client can
     /// correct its map.
@@ -1897,10 +1925,11 @@ impl Server {
                 body: ResponseBody::Timeout,
             });
         }
+        let held = self.chaos.enabled && self.chaos.hold_reads.load(Ordering::Relaxed);
         let expired: Vec<u64> = self
             .reads
             .iter()
-            .filter(|(_, r)| r.deadline <= now)
+            .filter(|(_, r)| !held && r.deadline <= now)
             .map(|(k, _)| *k)
             .collect();
         for k in expired {
@@ -2052,6 +2081,9 @@ impl Server {
                 );
             }
             let mut last = self.applied;
+            // The bounds each entry applies under: read again after an
+            // entry that moves them.
+            let mut bounds = self.db().bounds();
             for e in &rd.committed_entries {
                 match e.kind {
                     EntryKind::Normal if !e.data.is_empty() => {
@@ -2119,7 +2151,47 @@ impl Server {
                                     continue;
                                 }
                             }
+                            // A write admitted before a split can land in
+                            // the log behind it, for a key the split gave
+                            // to the new shard. The engine refuses a key
+                            // outside its bounds, so applying would drop
+                            // the write, and `Ok` would acknowledge a
+                            // write that is nowhere. Refuse it, and send
+                            // the client to the shard that has the key.
+                            // Deterministic: every replica has the same
+                            // bounds here. (A retry of a write applied
+                            // before the split was answered just above.)
+                            let outside =
+                                |k: &[u8]| !bounds.contains(k) && !k.starts_with(&META_PREFIX[..2]);
+                            let moved = cmd.ops.iter().find_map(|o| match o {
+                                Op::Put { key, .. } | Op::Delete { key } => {
+                                    outside(key).then_some(key.as_slice())
+                                }
+                                Op::Txn(t) => t.keys().into_iter().find(|k| outside(k)),
+                                _ => None,
+                            });
+                            if let Some(k) = moved {
+                                tr!(
+                                    self,
+                                    "shard={} apply idx={} prop={} req={} refused: key moved by a split",
+                                    self.shard,
+                                    e.index,
+                                    cmd.proposer,
+                                    cmd.req_id
+                                );
+                                if cmd.proposer == self.id {
+                                    if let Some(w) = self.writes.remove(&cmd.req_id) {
+                                        w.replier.reply(&Response {
+                                            id: w.client_id,
+                                            body: self.wrong_shard(k, &bounds),
+                                        });
+                                    }
+                                }
+                                last = e.index;
+                                continue;
+                            }
                             let mut body = ResponseBody::Ok;
+                            let mut failed: Option<String> = None;
                             for op in &cmd.ops {
                                 let r = match op {
                                     Op::Put { key, value } => self.db().put(key, value),
@@ -2159,17 +2231,45 @@ impl Server {
                                             self.id, self.shard, e.index
                                         ));
                                     }
-                                    eprintln!(
-                                        "rkv-{} shard {}: apply {what}: {err}",
-                                        self.id, self.shard
-                                    );
+                                    if engine_failed(&err) {
+                                        // Only the negative control gets here.
+                                        eprintln!(
+                                            "rkv-{} shard {}: apply {what}: {err}",
+                                            self.id, self.shard
+                                        );
+                                    } else {
+                                        // Every replica refuses this entry the
+                                        // same way. The client is told so: an
+                                        // `Ok` here would acknowledge an op
+                                        // that did not happen.
+                                        APPLY_ERRORS.fetch_add(1, Ordering::Relaxed);
+                                        eprintln!(
+                                            "rkv-{} shard {}: {APPLY_ERROR_MARK} {what} at {}: {err}",
+                                            self.id, self.shard, e.index
+                                        );
+                                        failed
+                                            .get_or_insert_with(|| format!("apply {what}: {err}"));
+                                    }
                                 }
+                            }
+                            if let Some(why) = &failed {
+                                body = ResponseBody::Error(why.clone());
+                            }
+                            if cmd.ops.iter().any(|o| {
+                                matches!(
+                                    o,
+                                    Op::Split { .. } | Op::MergeBegin { .. } | Op::MergeEnd { .. }
+                                )
+                            }) {
+                                bounds = self.db().bounds();
                             }
                             // Recorded after the ops: the engine's WAL is
                             // ordered, so after a crash either both are
                             // there, or the entry replays from the applied
                             // marker without a session row to skip it.
-                            if let Some(s) = cmd.session {
+                            // Not for a write that failed: its retry must
+                            // be tried again, not acknowledged as done.
+                            if let Some(s) = cmd.session.filter(|_| failed.is_none()) {
                                 if let Err(err) = self.record_session(s.id, s.seq, e.index) {
                                     if engine_failed(&err) && !crate::broken("apply-ignores-errors")
                                     {
@@ -2309,6 +2409,9 @@ impl Server {
     }
 
     fn serve_reads(&mut self) {
+        if self.chaos.enabled && self.chaos.hold_reads.load(Ordering::Relaxed) {
+            return;
+        }
         let ready: Vec<u64> = self
             .reads
             .iter()
@@ -2319,11 +2422,18 @@ impl Server {
             return;
         }
         let behind = self.engine_behind();
+        // Admission checked each read against the bounds applied then; a
+        // split may have applied since (the read index covers it), and the
+        // engine answers `None` or clips a scan outside its bounds. Check
+        // again against the bounds the read is served with.
+        let bounds = self.db().bounds();
         for k in ready {
             let r = self.reads.remove(&k).unwrap();
             let serving = super::rt::now();
+            let moved = self.read_outside(&r.request.kind, &bounds);
             let body = match &r.request.kind {
                 _ if behind.is_some() => ResponseBody::Error(behind.clone().unwrap_or_default()),
+                _ if moved.is_some() && self.frozen.is_none() => moved.clone().unwrap(),
                 // Admitted before the freeze applied: refuse like new ones.
                 RequestKind::Get { .. } | RequestKind::Scan { .. } | RequestKind::Txn(_)
                     if self.frozen.is_some() =>
@@ -2777,6 +2887,22 @@ use crate::broken;
 
 /// Crash-test hook: `RKV_FAILPOINT=<name>` aborts the process (no unwinding,
 /// no destructors, like `kill -9`) when execution reaches `name`.
+/// Apply errors in this process that every replica makes the same way
+/// (see `engine_failed`): each was answered to its client as an error and
+/// logged with [`APPLY_ERROR_MARK`]. Admission is meant to refuse such a
+/// request before it reaches the log, so the fault-injection suites
+/// (`jepsen`, the simulator, the cluster tests) fail a run where this is
+/// not zero.
+static APPLY_ERRORS: AtomicU64 = AtomicU64::new(0);
+
+/// How many apply errors this process has answered; see `APPLY_ERRORS`.
+pub fn apply_errors() -> u64 {
+    APPLY_ERRORS.load(Ordering::Relaxed)
+}
+
+/// The word a replica's log line for such an error carries.
+pub const APPLY_ERROR_MARK: &str = "APPLY-ERROR";
+
 /// An apply error that only this replica's engine can have: the entry is
 /// valid (the others applied it), so the engine fell behind the log. A
 /// rejection that every replica makes the same way is not one.

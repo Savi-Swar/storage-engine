@@ -71,6 +71,16 @@ pub fn test_dir() -> tempfile::TempDir {
     }
 }
 
+/// No replica in this process refused, at apply, a request that passed
+/// admission (`lsm::replicated::apply_errors`). The count is the whole
+/// test binary's, so the test that fails may not be the one that caused it.
+pub fn no_apply_errors() {
+    let n = lsm::replicated::apply_errors();
+    if n > 0 && !std::thread::panicking() {
+        panic!("{n} apply errors in this test binary (APPLY-ERROR on stderr)");
+    }
+}
+
 /// Nodes on localhost, each started with its own view of the cluster.
 /// A test that fails with `RKV_TEST_KEEP` set leaves the directory (every
 /// node's data and trace ring) behind for reading.
@@ -81,6 +91,9 @@ pub struct Cluster {
     pub configs: BTreeMap<u64, (BTreeMap<u64, String>, bool)>,
     pub snapshot_threshold: u64,
     pub db_options: Options,
+    /// Raft check-quorum (on, as in production, unless a test turns it
+    /// off to keep a leader through slowed followers).
+    pub check_quorum: bool,
 }
 
 impl Cluster {
@@ -91,6 +104,7 @@ impl Cluster {
             configs: BTreeMap::new(),
             snapshot_threshold,
             db_options: Options::small_for_tests(),
+            check_quorum: true,
         }
     }
 
@@ -105,6 +119,9 @@ impl Cluster {
         cfg.sync = false;
         cfg.db_options = self.db_options.clone();
         cfg.request_timeout_ticks = 400;
+        // Fault injection is honoured only when a test asks for it.
+        cfg.chaos = true;
+        cfg.check_quorum = self.check_quorum;
         cfg.join = join;
         if keep_root().is_some() {
             cfg.trace_mb = 1;
@@ -143,6 +160,7 @@ impl Drop for Cluster {
     fn drop(&mut self) {
         // Stop the nodes before their directory goes (or is kept).
         self.running.clear();
+        no_apply_errors();
         if std::thread::panicking() && keep_root().is_some() {
             self.dir.disable_cleanup(true);
             eprintln!(

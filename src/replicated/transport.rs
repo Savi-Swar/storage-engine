@@ -193,6 +193,21 @@ impl Inbox {
                 replier.reply(&Response { id, body });
                 true
             }
+            Request {
+                id,
+                session: _,
+                kind: super::command::RequestKind::HoldReads { on },
+            } => {
+                let body = if self.chaos.enabled {
+                    // Released reads are served on the server's next tick.
+                    self.chaos.hold_reads.store(on, Ordering::Relaxed);
+                    super::command::ResponseBody::Ok
+                } else {
+                    super::command::ResponseBody::Error("chaos disabled".into())
+                };
+                replier.reply(&Response { id, body });
+                true
+            }
             r => self
                 .events
                 .send(Event::Client(r, replier, super::rt::now()))
@@ -217,6 +232,8 @@ pub struct Chaos {
     /// Peers whose Raft messages are dropped in both directions.
     pub partition: Mutex<HashSet<NodeId>>, // rt-ok: only looked up
     pub disk_stall_ms: AtomicU64,
+    /// `RequestKind::HoldReads`: admitted reads wait until this clears.
+    pub hold_reads: AtomicBool,
 }
 
 impl Chaos {

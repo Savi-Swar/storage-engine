@@ -756,3 +756,320 @@ fn a_resent_split_is_accepted_once_it_has_applied() {
     }
     assert_eq!(c.scan(b"", None, 1000).unwrap().len(), 100);
 }
+
+/// A client whose map is two splits behind still reads every row: it
+/// follows the shards' redirects until its map covers the key, and a scan
+/// never stops early at a hole in its map. Main 08db31b: the client learned
+/// the second shard's range, which cut the first shard's end in its map and
+/// left the rest of the key space uncovered, so a read there was refused
+/// ("key not covered by the shard map") and a scan stopped at the hole and
+/// returned half the rows as if they were all.
+#[test]
+fn a_client_two_splits_behind_reads_every_row() {
+    let nodes = free_bases(3, 6);
+    let mut cl = Cluster::new(10_000);
+    for id in 1..=3 {
+        cl.start_node(id, nodes.clone(), false);
+    }
+    let stale = ShardMap::single(nodes.clone());
+    let mut admin = Admin::new(stale.clone());
+    let mut c = client(&admin.map);
+    for i in 0..100 {
+        c.put(&key(i), b"v").unwrap();
+    }
+    assert_eq!(admin.split(&key(50)).unwrap(), 1);
+    assert_eq!(admin.split(&key(25)).unwrap(), 2);
+    for id in 1..=3 {
+        cl.wait_shards(id, &[0, 1, 2]);
+    }
+
+    // A scan through the stale map returns every row, not a prefix.
+    let mut c = client(&stale);
+    let rows = c.scan(b"", None, 1000).unwrap();
+    assert_eq!(rows.len(), 100, "a scan through a stale map stopped early");
+    // A bounded scan across both split points too.
+    let mut c = client(&stale);
+    assert_eq!(c.scan(&key(10), Some(&key(90)), 1000).unwrap().len(), 80);
+
+    // Point reads through the stale map, in key order (the order that
+    // opened the hole) and from the top down.
+    let mut c = client(&stale);
+    for i in 0..100 {
+        assert_eq!(c.get(&key(i)).unwrap(), Some(b"v".to_vec()), "key {i}");
+    }
+    let mut c = client(&stale);
+    for i in (0..100).rev() {
+        assert_eq!(c.get(&key(i)).unwrap(), Some(b"v".to_vec()), "key {i}");
+    }
+    // Writes through the stale map land, and read back.
+    let mut c = client(&stale);
+    for i in 0..100 {
+        c.put(&key(i), b"w").unwrap();
+    }
+    let mut c = client(&admin.map);
+    for i in 0..100 {
+        assert_eq!(c.get(&key(i)).unwrap(), Some(b"w".to_vec()), "key {i}");
+    }
+}
+
+/// A read admitted before a split and served after it never says a key
+/// is absent. A replica admits a read against the bounds it has applied so
+/// far and serves it once its applied index reaches the read index; if a
+/// split applied in between, the key may belong to the new shard, whose
+/// rows the parent's engine no longer returns (`Db::get` gives `None`
+/// outside the bounds). The read must be redirected, not answered `None`.
+///
+/// One follower is slowed (each pass of its loop sleeps before the log
+/// sync), so it applies the split a pass or more after the leader. The
+/// read reaches it while the split is committed but not yet applied there:
+/// it is admitted with the old bounds and served with the new ones.
+#[test]
+fn a_read_admitted_before_a_split_is_redirected_not_answered_empty() {
+    // Six splits: shard ids 0 to 6, a port each.
+    let nodes = free_bases(3, 8);
+    let mut cl = Cluster::new(10_000);
+    for id in 1..=3 {
+        cl.start_node(id, nodes.clone(), false);
+    }
+    let mut admin = Admin::new(ShardMap::single(nodes.clone()));
+    let mut c = client(&admin.map);
+    for i in 0..100 {
+        c.put(&key(i), b"v").unwrap();
+    }
+    let mut outcomes = Vec::new();
+    for round in 0..6usize {
+        let (leader, _) = admin.leader(0).unwrap();
+        let f = *nodes.keys().find(|n| **n != leader).unwrap();
+        let f_addr = admin.map.shard_addr(f, 0).unwrap();
+        // F has every row before it is slowed.
+        let mut probe = Client::new(vec![f_addr.clone()]);
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while probe.call(RequestKind::Get { key: key(0) }).ok()
+            != Some(ResponseBody::Value(Some(b"v".to_vec())))
+        {
+            assert!(Instant::now() < deadline, "follower {f} never caught up");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        Client::new(vec![f_addr.clone()])
+            .chaos(vec![], 300)
+            .unwrap();
+        // Each round splits shard 0 again, lower down (60, 52, ..., 20),
+        // and reads a key that shard 0 holds until the split applies.
+        let at = key(60 - 8 * round);
+        let k = key(64 - 8 * round);
+        let new_shard = admin.split(&at).unwrap();
+        let mut r = Client::new(vec![f_addr.clone()]);
+        r.timeout = Duration::from_secs(10);
+        let got = r.call(RequestKind::Get { key: k.clone() });
+        Client::new(vec![f_addr.clone()]).chaos(vec![], 0).unwrap();
+        match &got {
+            Ok(ResponseBody::Value(Some(v))) => assert_eq!(v, b"v"),
+            // Redirected to the new shard: what a moved key should get.
+            Ok(ResponseBody::WrongShard { shard, .. }) => assert_eq!(*shard, new_shard),
+            Ok(ResponseBody::Value(None)) => {}
+            other => panic!("round {round}: {other:?}"),
+        }
+        outcomes.push((round, got.unwrap()));
+        for id in 1..=3 {
+            let want: Vec<u64> = (0..=new_shard).collect();
+            cl.wait_shards(id, &want);
+        }
+    }
+    let absent: Vec<_> = outcomes
+        .iter()
+        .filter(|(_, b)| *b == ResponseBody::Value(None))
+        .collect();
+    assert!(
+        absent.is_empty(),
+        "a key that exists was answered absent: {absent:?} of {outcomes:?}"
+    );
+    // Every row is still there through a current map.
+    let mut c = client(&admin.map);
+    for i in 0..100 {
+        assert_eq!(c.get(&key(i)).unwrap(), Some(b"v".to_vec()), "key {i}");
+    }
+}
+
+/// The same race made certain with a failpoint: the replica admits the
+/// read and holds it unserved (`RequestKind::HoldReads`), the split
+/// commits and applies there, then the read is released. Admitted with
+/// the old bounds and served with the new ones, it must be redirected to
+/// the new shard, not answered "absent". On the leader and on a follower.
+#[test]
+fn a_held_read_served_after_a_split_is_redirected() {
+    let nodes = free_bases(3, 6);
+    let mut cl = Cluster::new(10_000);
+    for id in 1..=3 {
+        cl.start_node(id, nodes.clone(), false);
+    }
+    let mut admin = Admin::new(ShardMap::single(nodes.clone()));
+    let mut c = client(&admin.map);
+    for i in 0..100 {
+        c.put(&key(i), b"v").unwrap();
+    }
+    let (leader, _) = admin.leader(0).unwrap();
+    let follower = *nodes.keys().find(|n| **n != leader).unwrap();
+    for (round, target) in [leader, follower].into_iter().enumerate() {
+        let addr = admin.map.shard_addr(target, 0).unwrap();
+        // Every row is on the target before its reads are held.
+        let mut probe = Client::new(vec![addr.clone()]);
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while probe.call(RequestKind::Get { key: key(0) }).ok()
+            != Some(ResponseBody::Value(Some(b"v".to_vec())))
+        {
+            assert!(Instant::now() < deadline, "node {target} never caught up");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        Client::new(vec![addr.clone()]).hold_reads(true).unwrap();
+        let at = key(50 - 20 * round);
+        let k = key(60 - 20 * round);
+        let reader = {
+            let (addr, k) = (addr.clone(), k.clone());
+            std::thread::spawn(move || {
+                let mut r = Client::new(vec![addr]);
+                // One attempt: a resend after the split would be refused
+                // at admission and hide the race.
+                r.timeout = Duration::from_secs(30);
+                r.rpc_timeout = Duration::from_secs(30);
+                r.call(RequestKind::Get { key: k })
+            })
+        };
+        std::thread::sleep(Duration::from_millis(300));
+        assert!(
+            !reader.is_finished(),
+            "round {round}: the read was answered while reads were held: {:?}",
+            reader.join()
+        );
+        let new_shard = admin.split(&at).unwrap();
+        let want: Vec<u64> = (0..=new_shard).collect();
+        cl.wait_shards(target, &want);
+        Client::new(vec![addr.clone()]).hold_reads(false).unwrap();
+        match reader.join().unwrap() {
+            Ok(ResponseBody::WrongShard { shard, .. }) => assert_eq!(shard, new_shard),
+            other => panic!(
+                "round {round} (node {target}, leader {leader}): a read of key {} \
+                 admitted before the split and served after it got {other:?}",
+                String::from_utf8_lossy(&k)
+            ),
+        }
+        for id in 1..=3 {
+            cl.wait_shards(id, &want);
+        }
+    }
+    let mut c = client(&admin.map);
+    for i in 0..100 {
+        assert_eq!(c.get(&key(i)).unwrap(), Some(b"v".to_vec()), "key {i}");
+    }
+}
+
+/// A write that lands in the log behind a split is not acknowledged and
+/// dropped. The leader admits a put against the bounds it has applied; a
+/// split already in the log but not applied yet moves the key to the new
+/// shard before the put applies, and the parent's engine refuses a key
+/// outside its bounds. The put must be redirected to the new shard, never
+/// answered `Ok`.
+///
+/// Both followers are slowed (each sleeps 300 ms before a log sync, with
+/// check-quorum off so the leader keeps its term), so the split takes at
+/// least that long to commit, and the put is sent to
+/// the leader in between: once raw, once through a `ShardedClient` (which
+/// must follow the redirect and land the write).
+#[test]
+fn a_put_logged_behind_a_split_is_redirected_not_dropped() {
+    let nodes = free_bases(3, 6);
+    let mut cl = Cluster::new(10_000);
+    // Without check-quorum the leader stays leader while both followers
+    // answer its heartbeats 300 ms late.
+    cl.check_quorum = false;
+    for id in 1..=3 {
+        cl.start_node(id, nodes.clone(), false);
+    }
+    let mut admin = Admin::new(ShardMap::single(nodes.clone()));
+    let mut c = client(&admin.map);
+    for i in 0..100 {
+        c.put(&key(i), b"v").unwrap();
+    }
+    let mut behind = Vec::new();
+    for round in 0..2usize {
+        let (leader, _) = admin.leader(0).unwrap();
+        let leader_addr = admin.map.shard_addr(leader, 0).unwrap();
+        let slow: Vec<String> = nodes
+            .keys()
+            .filter(|n| **n != leader)
+            .map(|n| admin.map.shard_addr(*n, 0).unwrap())
+            .collect();
+        for a in &slow {
+            let mut probe = Client::new(vec![a.clone()]);
+            let deadline = Instant::now() + Duration::from_secs(10);
+            while probe.call(RequestKind::Get { key: key(0) }).ok()
+                != Some(ResponseBody::Value(Some(b"v".to_vec())))
+            {
+                assert!(Instant::now() < deadline, "{a} never caught up");
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            Client::new(vec![a.clone()]).chaos(vec![], 300).unwrap();
+        }
+        let at = key(50 - 25 * round);
+        let k = key(60 - 25 * round);
+        let mut sharded = client(&admin.map);
+        // Straight to the leader: through the admin the request can go to
+        // a slowed follower first and wait 300 ms for its redirect, which
+        // would let the put into the log ahead of the split.
+        let new_shard = admin.map.next_shard_id();
+        let splitter = {
+            let (addr, at) = (leader_addr.clone(), at.clone());
+            std::thread::spawn(move || {
+                let mut s = Client::new(vec![addr]);
+                s.timeout = Duration::from_secs(30);
+                s.rpc_timeout = Duration::from_secs(30);
+                s.call(RequestKind::Split { at, new_shard })
+            })
+        };
+        std::thread::sleep(Duration::from_millis(120));
+        assert!(!splitter.is_finished(), "the split committed at once");
+        let new = format!("new{round}").into_bytes();
+        // Round 0: one raw attempt at the leader, to see its answer.
+        // Round 1: a routing client, which must end with the write stored.
+        let raw = if round == 0 {
+            let mut w = Client::new(vec![leader_addr]);
+            w.timeout = Duration::from_secs(30);
+            w.rpc_timeout = Duration::from_secs(30);
+            Some(w.call(RequestKind::Put {
+                key: k.clone(),
+                value: new.clone(),
+            }))
+        } else {
+            sharded.put(&k, &new).unwrap();
+            None
+        };
+        for a in &slow {
+            Client::new(vec![a.clone()]).chaos(vec![], 0).unwrap();
+        }
+        assert_eq!(splitter.join().unwrap().unwrap(), ResponseBody::Ok);
+        admin.map.apply_split(0, &at, new_shard);
+        let want: Vec<u64> = (0..=new_shard).collect();
+        for id in 1..=3 {
+            cl.wait_shards(id, &want);
+        }
+        let stored = client(&admin.map).get(&k).unwrap();
+        match raw {
+            // Acknowledged: it must be there.
+            Some(Ok(ResponseBody::Ok)) | None => assert_eq!(
+                stored,
+                Some(new),
+                "round {round}: a put of key {} was acknowledged and is not stored",
+                String::from_utf8_lossy(&k)
+            ),
+            // Redirected to the new shard, and not applied.
+            Some(Ok(ResponseBody::WrongShard { shard, .. })) => {
+                assert_eq!(shard, new_shard);
+                assert_eq!(stored, Some(b"v".to_vec()));
+                behind.push(round);
+            }
+            Some(other) => panic!("round {round}: {other:?}"),
+        }
+    }
+    // The raw put was sent 120 ms into a split that takes 300 ms or more
+    // to commit, so it was logged behind the split.
+    assert_eq!(behind, vec![0], "the raw put did not land behind the split");
+}

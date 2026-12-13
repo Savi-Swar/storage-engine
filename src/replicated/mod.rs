@@ -24,4 +24,7 @@ pub type KvPair = (Vec<u8>, Vec<u8>);
 pub use command::{
     Command, Op, ReadStats, Request, RequestKind, Response, ResponseBody, Session, StatusInfo,
 };
-pub use server::{ChildShard, Listener, NodeEvent, Server, ServerConfig, ServerHandle, Status};
+pub use server::{
+    apply_errors, ChildShard, Listener, NodeEvent, Server, ServerConfig, ServerHandle, Status,
+    APPLY_ERROR_MARK,
+};
