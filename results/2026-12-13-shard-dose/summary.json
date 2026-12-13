@@ -1,0 +1,2141 @@
+{
+ "commits": {
+  "base": "fffa32f4a9722ae163b953f02d114216a36f37f0",
+  "s16": "f9a8045187f14a9ffb53a129fc297d1cf4cd82fe",
+  "s32": "44df4b7a2e3cad89305a8af25891f39ce5022af0",
+  "s48": "6a034ad23136015ae0829a7f404560d3c1c964cc",
+  "s64": "2840c71e6e13e34db931caa3b98d0ac090860257",
+  "rocks": "7c115a3eb91f14c5e72ab804ac94004caa6a93bb"
+ },
+ "rounds_main_first": {
+  "s16": [
+   1,
+   3,
+   5,
+   8
+  ],
+  "s32": [
+   1,
+   4,
+   5,
+   7
+  ],
+  "s48": [
+   1,
+   4,
+   5,
+   8
+  ],
+  "s64": [
+   1,
+   4,
+   6,
+   7
+  ],
+  "rocks": [
+   1,
+   4,
+   6,
+   8
+  ]
+ },
+ "rounds_rocks_first": {
+  "base": [
+   2,
+   3,
+   5,
+   7
+  ],
+  "s16": [
+   2,
+   3,
+   5,
+   7
+  ],
+  "s32": [
+   2,
+   4,
+   5,
+   7
+  ],
+  "s48": [
+   2,
+   4,
+   5,
+   7
+  ],
+  "s64": [
+   2,
+   4,
+   6,
+   7
+  ]
+ },
+ "dispatches": {
+  "49086877533": {
+   "model": "Intel(R) Xeon(R) 6975P-C",
+   "round1_base_c_p99_us": 128.063,
+   "base_c_p99_median_us": 131.0,
+   "scored": true,
+   "medians": {
+    "base c read p99": 131.0,
+    "s16 c read p99": 139.3,
+    "s32 c read p99": 105.5,
+    "s48 c read p99": 45.9,
+    "s64 c read p99": 23.0,
+    "rocks c read p99": 9.7,
+    "base c tput": 1055569.6,
+    "s16 c tput": 1048137.2,
+    "s32 c tput": 1048044.5,
+    "s48 c tput": 1059852.0,
+    "s64 c tput": 1056609.7,
+    "rocks c tput": 1207356.4,
+    "base e insert p99": 142.4,
+    "s16 e insert p99": 143.0,
+    "s32 e insert p99": 270.5,
+    "s48 e insert p99": 384.0,
+    "s64 e insert p99": 469.5,
+    "rocks e insert p99": 2386.9,
+    "base e scan p99": 483.6,
+    "s16 e scan p99": 478.1,
+    "s32 e scan p99": 602.9,
+    "s48 e scan p99": 699.4,
+    "s64 e scan p99": 770.6,
+    "rocks e scan p99": 1431.0,
+    "base e tput": 86422.6,
+    "s16 e tput": 87877.2,
+    "s32 e tput": 88098.4,
+    "s48 e tput": 90542.1,
+    "s64 e tput": 88212.3,
+    "rocks e tput": 81764.9,
+    "base a read p99": 31.7,
+    "s16 a read p99": 30.2,
+    "s32 a read p99": 30.2,
+    "s48 a read p99": 30.5,
+    "s64 a read p99": 29.5,
+    "rocks a read p99": 13.8,
+    "base a update p99": 149.8,
+    "s16 a update p99": 146.8,
+    "s32 a update p99": 149.4,
+    "s48 a update p99": 156.1,
+    "s64 a update p99": 144.1,
+    "rocks a update p99": 114.8,
+    "base a tput": 327044.6,
+    "s16 a tput": 333288.6,
+    "s32 a tput": 330380.9,
+    "s48 a tput": 325525.6,
+    "s64 a tput": 331761.5,
+    "rocks a tput": 325982.8,
+    "base b read p99": 45.2,
+    "s16 b read p99": 33.5,
+    "s32 b read p99": 20.2,
+    "s48 b read p99": 17.6,
+    "s64 b read p99": 16.0,
+    "rocks b read p99": 9.1,
+    "base b update p99": 591.1,
+    "s16 b update p99": 619.3,
+    "s32 b update p99": 713.2,
+    "s48 b update p99": 765.2,
+    "s64 b update p99": 805.1,
+    "rocks b update p99": 734.2,
+    "base b tput": 976866.1,
+    "s16 b tput": 974696.8,
+    "s32 b tput": 967690.1,
+    "s48 b tput": 975720.5,
+    "s64 b tput": 957986.6,
+    "rocks b tput": 833085.8,
+    "base d insert p99": 572.9,
+    "s16 d insert p99": 583.4,
+    "s32 d insert p99": 674.8,
+    "s48 d insert p99": 684.0,
+    "s64 d insert p99": 704.5,
+    "rocks d insert p99": 665.9,
+    "base d read p99": 28.9,
+    "s16 d read p99": 24.5,
+    "s32 d read p99": 18.3,
+    "s48 d read p99": 16.3,
+    "s64 d read p99": 16.1,
+    "rocks d read p99": 9.4,
+    "base d tput": 1055222.4,
+    "s16 d tput": 1048683.0,
+    "s32 d tput": 1039757.4,
+    "s48 d tput": 1044482.2,
+    "s64 d tput": 1042019.3,
+    "rocks d tput": 871846.0,
+    "base f read p99": 34.4,
+    "s16 f read p99": 32.5,
+    "s32 f read p99": 30.7,
+    "s48 f read p99": 29.1,
+    "s64 f read p99": 29.2,
+    "rocks f read p99": 12.4,
+    "base f rmw p99": 207.1,
+    "s16 f rmw p99": 209.3,
+    "s32 f rmw p99": 206.7,
+    "s48 f rmw p99": 206.6,
+    "s64 f rmw p99": 204.7,
+    "rocks f rmw p99": 134.8,
+    "base f tput": 298496.6,
+    "s16 f tput": 297795.7,
+    "s32 f tput": 300069.9,
+    "s48 f tput": 296836.6,
+    "s64 f tput": 299590.5,
+    "rocks f tput": 286545.4
+   },
+   "vs_main_all_mainfirst_armfirst": {
+    "s16": {
+     "c read p99": [
+      1.063,
+      1.087,
+      1.065
+     ],
+     "c tput": [
+      0.993,
+      0.99,
+      0.981
+     ],
+     "e insert p99": [
+      1.004,
+      1.009,
+      1.004
+     ],
+     "e scan p99": [
+      0.989,
+      0.988,
+      0.988
+     ],
+     "e tput": [
+      1.017,
+      1.024,
+      1.007
+     ],
+     "a read p99": [
+      0.954,
+      1.001,
+      0.952
+     ],
+     "a update p99": [
+      0.98,
+      0.998,
+      0.989
+     ],
+     "a tput": [
+      1.019,
+      0.991,
+      1.019
+     ],
+     "b read p99": [
+      0.742,
+      0.742,
+      0.674
+     ],
+     "b update p99": [
+      1.048,
+      1.068,
+      1.015
+     ],
+     "b tput": [
+      0.998,
+      0.992,
+      1.025
+     ],
+     "d insert p99": [
+      1.018,
+      1.032,
+      1.032
+     ],
+     "d read p99": [
+      0.848,
+      0.819,
+      0.876
+     ],
+     "d tput": [
+      0.994,
+      0.997,
+      0.997
+     ],
+     "f read p99": [
+      0.944,
+      0.961,
+      0.921
+     ],
+     "f rmw p99": [
+      1.011,
+      1.019,
+      0.965
+     ],
+     "f tput": [
+      0.998,
+      0.999,
+      1.007
+     ]
+    },
+    "s32": {
+     "c read p99": [
+      0.805,
+      0.714,
+      0.854
+     ],
+     "c tput": [
+      0.993,
+      1.026,
+      0.966
+     ],
+     "e insert p99": [
+      1.899,
+      1.839,
+      1.938
+     ],
+     "e scan p99": [
+      1.247,
+      1.252,
+      1.242
+     ],
+     "e tput": [
+      1.019,
+      0.978,
+      1.038
+     ],
+     "a read p99": [
+      0.952,
+      0.948,
+      0.968
+     ],
+     "a update p99": [
+      0.997,
+      1.039,
+      1.021
+     ],
+     "a tput": [
+      1.01,
+      0.995,
+      1.004
+     ],
+     "b read p99": [
+      0.448,
+      0.448,
+      0.429
+     ],
+     "b update p99": [
+      1.207,
+      1.245,
+      1.161
+     ],
+     "b tput": [
+      0.991,
+      0.978,
+      0.997
+     ],
+     "d insert p99": [
+      1.178,
+      1.216,
+      1.172
+     ],
+     "d read p99": [
+      0.635,
+      0.594,
+      0.652
+     ],
+     "d tput": [
+      0.985,
+      0.959,
+      1.012
+     ],
+     "f read p99": [
+      0.892,
+      0.902,
+      0.892
+     ],
+     "f rmw p99": [
+      0.998,
+      1.003,
+      1.021
+     ],
+     "f tput": [
+      1.005,
+      1.001,
+      0.995
+     ]
+    },
+    "s48": {
+     "c read p99": [
+      0.351,
+      0.263,
+      0.429
+     ],
+     "c tput": [
+      1.004,
+      1.028,
+      0.992
+     ],
+     "e insert p99": [
+      2.697,
+      2.589,
+      2.775
+     ],
+     "e scan p99": [
+      1.446,
+      1.44,
+      1.445
+     ],
+     "e tput": [
+      1.048,
+      1.01,
+      1.061
+     ],
+     "a read p99": [
+      0.961,
+      0.961,
+      0.969
+     ],
+     "a update p99": [
+      1.042,
+      1.057,
+      1.006
+     ],
+     "a tput": [
+      0.995,
+      0.98,
+      1.001
+     ],
+     "b read p99": [
+      0.39,
+      0.391,
+      0.374
+     ],
+     "b update p99": [
+      1.295,
+      1.306,
+      1.268
+     ],
+     "b tput": [
+      0.999,
+      0.98,
+      1.007
+     ],
+     "d insert p99": [
+      1.194,
+      1.232,
+      1.232
+     ],
+     "d read p99": [
+      0.564,
+      0.535,
+      0.575
+     ],
+     "d tput": [
+      0.99,
+      0.97,
+      0.995
+     ],
+     "f read p99": [
+      0.845,
+      0.852,
+      0.853
+     ],
+     "f rmw p99": [
+      0.998,
+      1.036,
+      0.984
+     ],
+     "f tput": [
+      0.994,
+      0.997,
+      0.995
+     ]
+    },
+    "s64": {
+     "c read p99": [
+      0.176,
+      0.166,
+      0.19
+     ],
+     "c tput": [
+      1.001,
+      1.005,
+      1.001
+     ],
+     "e insert p99": [
+      3.297,
+      3.267,
+      3.389
+     ],
+     "e scan p99": [
+      1.593,
+      1.595,
+      1.591
+     ],
+     "e tput": [
+      1.021,
+      1.006,
+      1.03
+     ],
+     "a read p99": [
+      0.931,
+      0.868,
+      0.992
+     ],
+     "a update p99": [
+      0.962,
+      0.966,
+      1.046
+     ],
+     "a tput": [
+      1.014,
+      1.038,
+      0.993
+     ],
+     "b read p99": [
+      0.354,
+      0.371,
+      0.325
+     ],
+     "b update p99": [
+      1.362,
+      1.314,
+      1.402
+     ],
+     "b tput": [
+      0.981,
+      0.981,
+      0.981
+     ],
+     "d insert p99": [
+      1.23,
+      1.251,
+      1.245
+     ],
+     "d read p99": [
+      0.559,
+      0.54,
+      0.551
+     ],
+     "d tput": [
+      0.987,
+      0.988,
+      0.979
+     ],
+     "f read p99": [
+      0.849,
+      0.875,
+      0.826
+     ],
+     "f rmw p99": [
+      0.988,
+      1.0,
+      0.972
+     ],
+     "f tput": [
+      1.004,
+      0.994,
+      1.019
+     ]
+    },
+    "rocks": {
+     "c read p99": [
+      0.074,
+      0.073,
+      0.075
+     ],
+     "c tput": [
+      1.144,
+      1.131,
+      1.165
+     ],
+     "e insert p99": [
+      16.762,
+      16.762,
+      16.021
+     ],
+     "e scan p99": [
+      2.959,
+      2.944,
+      2.991
+     ],
+     "e tput": [
+      0.946,
+      0.923,
+      0.938
+     ],
+     "a read p99": [
+      0.437,
+      0.412,
+      0.456
+     ],
+     "a update p99": [
+      0.766,
+      0.713,
+      0.837
+     ],
+     "a tput": [
+      0.997,
+      1.024,
+      0.976
+     ],
+     "b read p99": [
+      0.201,
+      0.209,
+      0.193
+     ],
+     "b update p99": [
+      1.242,
+      1.277,
+      1.249
+     ],
+     "b tput": [
+      0.853,
+      0.834,
+      0.853
+     ],
+     "d insert p99": [
+      1.162,
+      1.197,
+      1.162
+     ],
+     "d read p99": [
+      0.325,
+      0.316,
+      0.325
+     ],
+     "d tput": [
+      0.826,
+      0.816,
+      0.826
+     ],
+     "f read p99": [
+      0.361,
+      0.378,
+      0.361
+     ],
+     "f rmw p99": [
+      0.651,
+      0.655,
+      0.648
+     ],
+     "f tput": [
+      0.96,
+      0.944,
+      0.965
+     ]
+    }
+   },
+   "rule_a": {
+    "s16": {
+     "1 C read p99 <= 0.3x": false,
+     "2 E scan p99 0.8x-1.25x": true,
+     "3 throughput >= 0.95x, A-F": true,
+     "4 other p99 <= 1.10x": true,
+     "failing cells": {
+      "c read p99": [
+       1.063,
+       1.087,
+       1.065
+      ]
+     },
+     "rule A holds": false
+    },
+    "s32": {
+     "1 C read p99 <= 0.3x": false,
+     "2 E scan p99 0.8x-1.25x": false,
+     "3 throughput >= 0.95x, A-F": true,
+     "4 other p99 <= 1.10x": false,
+     "failing cells": {
+      "c read p99": [
+       0.805,
+       0.714,
+       0.854
+      ],
+      "e insert p99": [
+       1.899,
+       1.839,
+       1.938
+      ],
+      "e scan p99": [
+       1.247,
+       1.252,
+       1.242
+      ],
+      "b update p99": [
+       1.207,
+       1.245,
+       1.161
+      ],
+      "d insert p99": [
+       1.178,
+       1.216,
+       1.172
+      ]
+     },
+     "rule A holds": false
+    },
+    "s48": {
+     "1 C read p99 <= 0.3x": false,
+     "2 E scan p99 0.8x-1.25x": false,
+     "3 throughput >= 0.95x, A-F": true,
+     "4 other p99 <= 1.10x": false,
+     "failing cells": {
+      "c read p99": [
+       0.351,
+       0.263,
+       0.429
+      ],
+      "e insert p99": [
+       2.697,
+       2.589,
+       2.775
+      ],
+      "e scan p99": [
+       1.446,
+       1.44,
+       1.445
+      ],
+      "b update p99": [
+       1.295,
+       1.306,
+       1.268
+      ],
+      "d insert p99": [
+       1.194,
+       1.232,
+       1.232
+      ]
+     },
+     "rule A holds": false
+    },
+    "s64": {
+     "1 C read p99 <= 0.3x": true,
+     "2 E scan p99 0.8x-1.25x": false,
+     "3 throughput >= 0.95x, A-F": true,
+     "4 other p99 <= 1.10x": false,
+     "failing cells": {
+      "e insert p99": [
+       3.297,
+       3.267,
+       3.389
+      ],
+      "e scan p99": [
+       1.593,
+       1.595,
+       1.591
+      ],
+      "b update p99": [
+       1.362,
+       1.314,
+       1.402
+      ],
+      "d insert p99": [
+       1.23,
+       1.251,
+       1.245
+      ]
+     },
+     "rule A holds": false
+    },
+    "rocks": {
+     "1 C read p99 <= 0.3x": true,
+     "2 E scan p99 0.8x-1.25x": false,
+     "3 throughput >= 0.95x, A-F": false,
+     "4 other p99 <= 1.10x": false,
+     "failing cells": {
+      "e insert p99": [
+       16.762,
+       16.762,
+       16.021
+      ],
+      "e scan p99": [
+       2.959,
+       2.944,
+       2.991
+      ],
+      "e tput": [
+       0.946,
+       0.923,
+       0.938
+      ],
+      "b update p99": [
+       1.242,
+       1.277,
+       1.249
+      ],
+      "b tput": [
+       0.853,
+       0.834,
+       0.853
+      ],
+      "d insert p99": [
+       1.162,
+       1.197,
+       1.162
+      ],
+      "d tput": [
+       0.826,
+       0.816,
+       0.826
+      ],
+      "f tput": [
+       0.96,
+       0.944,
+       0.965
+      ]
+     },
+     "rule A holds": false
+    }
+   },
+   "vs_rocks_all_rocksfirst_armfirst": {
+    "base": {
+     "c read p99": [
+      13.499,
+      13.268,
+      13.629
+     ],
+     "c tput": [
+      0.874,
+      0.859,
+      0.885
+     ],
+     "e insert p99": [
+      0.06,
+      0.062,
+      0.06
+     ],
+     "e scan p99": [
+      0.338,
+      0.334,
+      0.34
+     ],
+     "e tput": [
+      1.057,
+      1.066,
+      1.083
+     ],
+     "a read p99": [
+      2.288,
+      2.193,
+      2.424
+     ],
+     "a update p99": [
+      1.305,
+      1.194,
+      1.403
+     ],
+     "a tput": [
+      1.003,
+      1.024,
+      0.977
+     ],
+     "b read p99": [
+      4.971,
+      5.179,
+      4.784
+     ],
+     "b update p99": [
+      0.805,
+      0.801,
+      0.783
+     ],
+     "b tput": [
+      1.173,
+      1.173,
+      1.199
+     ],
+     "d insert p99": [
+      0.86,
+      0.86,
+      0.835
+     ],
+     "d read p99": [
+      3.078,
+      3.078,
+      3.166
+     ],
+     "d tput": [
+      1.21,
+      1.21,
+      1.225
+     ],
+     "f read p99": [
+      2.771,
+      2.771,
+      2.648
+     ],
+     "f rmw p99": [
+      1.536,
+      1.543,
+      1.526
+     ],
+     "f tput": [
+      1.042,
+      1.037,
+      1.06
+     ]
+    },
+    "s16": {
+     "c read p99": [
+      14.347,
+      14.563,
+      14.271
+     ],
+     "c tput": [
+      0.868,
+      0.838,
+      0.888
+     ],
+     "e insert p99": [
+      0.06,
+      0.062,
+      0.059
+     ],
+     "e scan p99": [
+      0.334,
+      0.332,
+      0.334
+     ],
+     "e tput": [
+      1.075,
+      1.082,
+      1.102
+     ],
+     "a read p99": [
+      2.183,
+      2.205,
+      2.31
+     ],
+     "a update p99": [
+      1.279,
+      1.231,
+      1.357
+     ],
+     "a tput": [
+      1.022,
+      1.023,
+      0.983
+     ],
+     "b read p99": [
+      3.687,
+      3.37,
+      3.711
+     ],
+     "b update p99": [
+      0.843,
+      0.863,
+      0.799
+     ],
+     "b tput": [
+      1.17,
+      1.185,
+      1.204
+     ],
+     "d insert p99": [
+      0.876,
+      0.887,
+      0.874
+     ],
+     "d read p99": [
+      2.61,
+      2.671,
+      2.551
+     ],
+     "d tput": [
+      1.203,
+      1.209,
+      1.21
+     ],
+     "f read p99": [
+      2.616,
+      2.603,
+      2.643
+     ],
+     "f rmw p99": [
+      1.552,
+      1.548,
+      1.585
+     ],
+     "f tput": [
+      1.039,
+      1.039,
+      1.033
+     ]
+    },
+    "s32": {
+     "c read p99": [
+      10.865,
+      10.368,
+      10.979
+     ],
+     "c tput": [
+      0.868,
+      0.869,
+      0.868
+     ],
+     "e insert p99": [
+      0.113,
+      0.111,
+      0.113
+     ],
+     "e scan p99": [
+      0.421,
+      0.422,
+      0.422
+     ],
+     "e tput": [
+      1.077,
+      1.068,
+      1.092
+     ],
+     "a read p99": [
+      2.179,
+      2.127,
+      2.269
+     ],
+     "a update p99": [
+      1.302,
+      1.229,
+      1.395
+     ],
+     "a tput": [
+      1.013,
+      1.017,
+      0.983
+     ],
+     "b read p99": [
+      2.225,
+      2.251,
+      2.196
+     ],
+     "b update p99": [
+      0.971,
+      1.049,
+      0.899
+     ],
+     "b tput": [
+      1.162,
+      1.161,
+      1.191
+     ],
+     "d insert p99": [
+      1.013,
+      1.002,
+      1.017
+     ],
+     "d read p99": [
+      1.953,
+      2.047,
+      1.86
+     ],
+     "d tput": [
+      1.193,
+      1.179,
+      1.206
+     ],
+     "f read p99": [
+      2.472,
+      2.416,
+      2.391
+     ],
+     "f rmw p99": [
+      1.533,
+      1.499,
+      1.582
+     ],
+     "f tput": [
+      1.047,
+      1.045,
+      1.041
+     ]
+    },
+    "s48": {
+     "c read p99": [
+      4.732,
+      4.931,
+      4.213
+     ],
+     "c tput": [
+      0.878,
+      0.875,
+      0.877
+     ],
+     "e insert p99": [
+      0.161,
+      0.161,
+      0.159
+     ],
+     "e scan p99": [
+      0.489,
+      0.49,
+      0.486
+     ],
+     "e tput": [
+      1.107,
+      1.072,
+      1.147
+     ],
+     "a read p99": [
+      2.199,
+      2.224,
+      2.221
+     ],
+     "a update p99": [
+      1.36,
+      1.298,
+      1.395
+     ],
+     "a tput": [
+      0.999,
+      0.979,
+      0.999
+     ],
+     "b read p99": [
+      1.939,
+      1.963,
+      1.889
+     ],
+     "b update p99": [
+      1.042,
+      1.076,
+      0.997
+     ],
+     "b tput": [
+      1.171,
+      1.171,
+      1.195
+     ],
+     "d insert p99": [
+      1.027,
+      1.057,
+      1.049
+     ],
+     "d read p99": [
+      1.737,
+      1.753,
+      1.711
+     ],
+     "d tput": [
+      1.198,
+      1.168,
+      1.22
+     ],
+     "f read p99": [
+      2.342,
+      2.367,
+      2.268
+     ],
+     "f rmw p99": [
+      1.532,
+      1.525,
+      1.561
+     ],
+     "f tput": [
+      1.036,
+      1.044,
+      1.048
+     ]
+    },
+    "s64": {
+     "c read p99": [
+      2.369,
+      2.439,
+      2.359
+     ],
+     "c tput": [
+      0.875,
+      0.866,
+      0.873
+     ],
+     "e insert p99": [
+      0.197,
+      0.205,
+      0.199
+     ],
+     "e scan p99": [
+      0.538,
+      0.547,
+      0.536
+     ],
+     "e tput": [
+      1.079,
+      1.064,
+      1.126
+     ],
+     "a read p99": [
+      2.129,
+      2.1,
+      2.202
+     ],
+     "a update p99": [
+      1.255,
+      1.249,
+      1.266
+     ],
+     "a tput": [
+      1.018,
+      1.023,
+      1.006
+     ],
+     "b read p99": [
+      1.758,
+      1.757,
+      1.758
+     ],
+     "b update p99": [
+      1.097,
+      1.109,
+      1.06
+     ],
+     "b tput": [
+      1.15,
+      1.165,
+      1.161
+     ],
+     "d insert p99": [
+      1.058,
+      1.067,
+      1.058
+     ],
+     "d read p99": [
+      1.72,
+      1.63,
+      1.77
+     ],
+     "d tput": [
+      1.195,
+      1.207,
+      1.184
+     ],
+     "f read p99": [
+      2.352,
+      2.229,
+      2.352
+     ],
+     "f rmw p99": [
+      1.518,
+      1.498,
+      1.518
+     ],
+     "f tput": [
+      1.046,
+      1.059,
+      1.046
+     ]
+    }
+   },
+   "rule_b": {
+    "base": {
+     "B1 failing cells (vs rocks: all, rocks-first, arm-first)": {
+      "c read p99": [
+       13.499,
+       13.268,
+       13.629
+      ],
+      "a read p99": [
+       2.288,
+       2.193,
+       2.424
+      ],
+      "b read p99": [
+       4.971,
+       5.179,
+       4.784
+      ],
+      "d read p99": [
+       3.078,
+       3.078,
+       3.166
+      ],
+      "f read p99": [
+       2.771,
+       2.771,
+       2.648
+      ],
+      "f rmw p99": [
+       1.536,
+       1.543,
+       1.526
+      ]
+     },
+     "B2 failing cells": {},
+     "rule B holds": false
+    },
+    "s16": {
+     "B1 failing cells (vs rocks: all, rocks-first, arm-first)": {
+      "c read p99": [
+       14.347,
+       14.563,
+       14.271
+      ],
+      "a read p99": [
+       2.183,
+       2.205,
+       2.31
+      ],
+      "b read p99": [
+       3.687,
+       3.37,
+       3.711
+      ],
+      "d read p99": [
+       2.61,
+       2.671,
+       2.551
+      ],
+      "f read p99": [
+       2.616,
+       2.603,
+       2.643
+      ],
+      "f rmw p99": [
+       1.552,
+       1.548,
+       1.585
+      ]
+     },
+     "B2 failing cells": {},
+     "rule B holds": false
+    },
+    "s32": {
+     "B1 failing cells (vs rocks: all, rocks-first, arm-first)": {
+      "c read p99": [
+       10.865,
+       10.368,
+       10.979
+      ],
+      "a read p99": [
+       2.179,
+       2.127,
+       2.269
+      ],
+      "b read p99": [
+       2.225,
+       2.251,
+       2.196
+      ],
+      "d read p99": [
+       1.953,
+       2.047,
+       1.86
+      ],
+      "f read p99": [
+       2.472,
+       2.416,
+       2.391
+      ],
+      "f rmw p99": [
+       1.533,
+       1.499,
+       1.582
+      ]
+     },
+     "B2 failing cells": {},
+     "rule B holds": false
+    },
+    "s48": {
+     "B1 failing cells (vs rocks: all, rocks-first, arm-first)": {
+      "c read p99": [
+       4.732,
+       4.931,
+       4.213
+      ],
+      "a read p99": [
+       2.199,
+       2.224,
+       2.221
+      ],
+      "b read p99": [
+       1.939,
+       1.963,
+       1.889
+      ],
+      "d read p99": [
+       1.737,
+       1.753,
+       1.711
+      ],
+      "f read p99": [
+       2.342,
+       2.367,
+       2.268
+      ],
+      "f rmw p99": [
+       1.532,
+       1.525,
+       1.561
+      ]
+     },
+     "B2 failing cells": {},
+     "rule B holds": false
+    },
+    "s64": {
+     "B1 failing cells (vs rocks: all, rocks-first, arm-first)": {
+      "c read p99": [
+       2.369,
+       2.439,
+       2.359
+      ],
+      "a read p99": [
+       2.129,
+       2.1,
+       2.202
+      ],
+      "b read p99": [
+       1.758,
+       1.757,
+       1.758
+      ],
+      "d read p99": [
+       1.72,
+       1.63,
+       1.77
+      ],
+      "f read p99": [
+       2.352,
+       2.229,
+       2.352
+      ],
+      "f rmw p99": [
+       1.518,
+       1.498,
+       1.518
+      ]
+     },
+     "B2 failing cells": {},
+     "rule B holds": false
+    }
+   },
+   "profile": {
+    "base": {
+     "runphase": "window=[+2.83, +12.83] s from run start, run_secs=29.4 fsync=0 write=0",
+     "prof_p99_us": {
+      "p99_read": 124.031,
+      "run_secs": 29.4
+     },
+     "block": {
+      "shards": 16.0,
+      "locks_contended": 16.0,
+      "g32": 39807.0,
+      "g32_per_kop": 3.905,
+      "g32_hot": 5713.0,
+      "g32_hot_share": 0.1435,
+      "g32_median": 2102.5,
+      "g512": 7782.0,
+      "g512_per_kop": 0.763,
+      "g512_hot": 1114.0,
+      "g512_hot_share": 0.1432,
+      "g512_median": 410.0
+     },
+     "table": {
+      "shards": 16.0,
+      "locks_contended": 8.0,
+      "g32": 77111.0,
+      "g32_per_kop": 7.564,
+      "g32_hot": 72711.0,
+      "g32_hot_share": 0.9429,
+      "g32_median": 4.0,
+      "g512": 17546.0,
+      "g512_per_kop": 1.721,
+      "g512_hot": 16694.0,
+      "g512_hot_share": 0.9514,
+      "g512_median": 1.0
+     },
+     "offcpu": {
+      "yield": 156300.0,
+      "yield_per_kop": 15.33,
+      "yield_ge32": 118214.0,
+      "yield_ge32_per_kop": 11.6,
+      "yield_ge512": 22178.0,
+      "yield_ge512_per_kop": 2.18,
+      "preempt": 8341.0,
+      "preempt_per_kop": 0.82,
+      "preempt_ge32": 5682.0,
+      "preempt_ge32_per_kop": 0.56,
+      "preempt_ge512": 876.0,
+      "preempt_ge512_per_kop": 0.09
+     },
+     "wake": {
+      "write_calls": 0.0,
+      "write": 0.0,
+      "write_per_kop": 0.0,
+      "write_mean_us": 0.0,
+      "write_ge32": 0.0,
+      "write_ge32_per_kop": 0.0,
+      "write_ge512": 0.0,
+      "write_ge512_per_kop": 0.0,
+      "other": 9062.0,
+      "other_per_kop": 0.89,
+      "other_mean_us": 65.8,
+      "other_ge32": 2145.0,
+      "other_ge32_per_kop": 0.21,
+      "other_ge512": 270.0,
+      "other_ge512_per_kop": 0.026,
+      "write_ge32_per_kwrite": 0.0
+     }
+    },
+    "base_e": {
+     "runphase": "window=[+2.49, +8.50] s from run start, run_secs=12.9 fsync=0 write=5813",
+     "prof_p99_us": {
+      "p99_insert": 222.591,
+      "p99_scan": 696.831,
+      "run_secs": 12.9
+     },
+     "block": {
+      "shards": 16.0,
+      "locks_contended": 16.0,
+      "g32": 105264.0,
+      "g32_per_kop": 226.497,
+      "g32_hot": 8386.0,
+      "g32_hot_share": 0.0797,
+      "g32_median": 6311.0,
+      "g512": 5072.0,
+      "g512_per_kop": 10.913,
+      "g512_hot": 361.0,
+      "g512_hot_share": 0.0712,
+      "g512_median": 318.5
+     },
+     "table": {
+      "shards": 16.0,
+      "locks_contended": 13.0,
+      "g32": 91.0,
+      "g32_per_kop": 0.196,
+      "g32_hot": 41.0,
+      "g32_hot_share": 0.4505,
+      "g32_median": 0.0,
+      "g512": 13.0,
+      "g512_per_kop": 0.028,
+      "g512_hot": 6.0,
+      "g512_hot_share": 0.4615,
+      "g512_median": 0.0
+     },
+     "offcpu": {
+      "yield": 183236.0,
+      "yield_per_kop": 394.27,
+      "yield_ge32": 78065.0,
+      "yield_ge32_per_kop": 167.97,
+      "yield_ge512": 3090.0,
+      "yield_ge512_per_kop": 6.65,
+      "preempt": 48572.0,
+      "preempt_per_kop": 104.51,
+      "preempt_ge32": 31235.0,
+      "preempt_ge32_per_kop": 67.21,
+      "preempt_ge512": 829.0,
+      "preempt_ge512_per_kop": 1.78
+     },
+     "wake": {
+      "write_calls": 23708.0,
+      "write": 433.0,
+      "write_per_kop": 0.93,
+      "write_mean_us": 49.3,
+      "write_ge32": 123.0,
+      "write_ge32_per_kop": 0.265,
+      "write_ge512": 9.0,
+      "write_ge512_per_kop": 0.019,
+      "other": 103480.0,
+      "other_per_kop": 222.66,
+      "other_mean_us": 39.5,
+      "other_ge32": 24690.0,
+      "other_ge32_per_kop": 53.126,
+      "other_ge512": 722.0,
+      "other_ge512_per_kop": 1.554,
+      "write_ge32_per_kwrite": 5.19
+     }
+    },
+    "s16": {
+     "runphase": "window=[+2.50, +12.50] s from run start, run_secs=28.9 fsync=0 write=0",
+     "prof_p99_us": {
+      "p99_read": 106.047,
+      "run_secs": 28.9
+     },
+     "block": {
+      "shards": 16.0,
+      "locks_contended": 16.0,
+      "g32": 46230.0,
+      "g32_per_kop": 4.459,
+      "g32_hot": 5786.0,
+      "g32_hot_share": 0.1252,
+      "g32_median": 2605.5,
+      "g512": 22160.0,
+      "g512_per_kop": 2.137,
+      "g512_hot": 2925.0,
+      "g512_hot_share": 0.132,
+      "g512_median": 1229.0
+     },
+     "table": {
+      "shards": 16.0,
+      "locks_contended": 11.0,
+      "g32": 4327.0,
+      "g32_per_kop": 0.417,
+      "g32_hot": 2156.0,
+      "g32_hot_share": 0.4983,
+      "g32_median": 33.5,
+      "g512": 1905.0,
+      "g512_per_kop": 0.184,
+      "g512_hot": 956.0,
+      "g512_hot_share": 0.5018,
+      "g512_median": 15.5
+     },
+     "offcpu": {
+      "yield": 62433.0,
+      "yield_per_kop": 6.02,
+      "yield_ge32": 38523.0,
+      "yield_ge32_per_kop": 3.72,
+      "yield_ge512": 19510.0,
+      "yield_ge512_per_kop": 1.88,
+      "preempt": 13498.0,
+      "preempt_per_kop": 1.3,
+      "preempt_ge32": 10430.0,
+      "preempt_ge32_per_kop": 1.01,
+      "preempt_ge512": 4086.0,
+      "preempt_ge512_per_kop": 0.39
+     },
+     "wake": {
+      "write_calls": 0.0,
+      "write": 0.0,
+      "write_per_kop": 0.0,
+      "write_mean_us": 0.0,
+      "write_ge32": 0.0,
+      "write_ge32_per_kop": 0.0,
+      "write_ge512": 0.0,
+      "write_ge512_per_kop": 0.0,
+      "other": 24564.0,
+      "other_per_kop": 2.37,
+      "other_mean_us": 216.5,
+      "other_ge32": 8695.0,
+      "other_ge32_per_kop": 0.839,
+      "other_ge512": 3522.0,
+      "other_ge512_per_kop": 0.34,
+      "write_ge32_per_kwrite": 0.0
+     }
+    },
+    "s16_e": {
+     "runphase": "window=[+2.48, +8.48] s from run start, run_secs=12.5 fsync=0 write=5803",
+     "prof_p99_us": {
+      "p99_insert": 249.727,
+      "p99_scan": 699.391,
+      "run_secs": 12.5
+     },
+     "block": {
+      "shards": 16.0,
+      "locks_contended": 16.0,
+      "g32": 103166.0,
+      "g32_per_kop": 215.659,
+      "g32_hot": 8217.0,
+      "g32_hot_share": 0.0796,
+      "g32_median": 6316.0,
+      "g512": 5398.0,
+      "g512_per_kop": 11.284,
+      "g512_hot": 437.0,
+      "g512_hot_share": 0.081,
+      "g512_median": 326.5
+     },
+     "table": {
+      "shards": 16.0,
+      "locks_contended": 11.0,
+      "g32": 17.0,
+      "g32_per_kop": 0.036,
+      "g32_hot": 6.0,
+      "g32_hot_share": 0.3529,
+      "g32_median": 0.0,
+      "g512": 0.0,
+      "g512_per_kop": 0.0,
+      "g512_hot": 0.0,
+      "g512_hot_share": 0.0,
+      "g512_median": 0.0
+     },
+     "offcpu": {
+      "yield": 180273.0,
+      "yield_per_kop": 376.84,
+      "yield_ge32": 75667.0,
+      "yield_ge32_per_kop": 158.18,
+      "yield_ge512": 3214.0,
+      "yield_ge512_per_kop": 6.72,
+      "preempt": 46870.0,
+      "preempt_per_kop": 97.98,
+      "preempt_ge32": 30520.0,
+      "preempt_ge32_per_kop": 63.8,
+      "preempt_ge512": 917.0,
+      "preempt_ge512_per_kop": 1.92
+     },
+     "wake": {
+      "write_calls": 24632.0,
+      "write": 543.0,
+      "write_per_kop": 1.14,
+      "write_mean_us": 47.7,
+      "write_ge32": 154.0,
+      "write_ge32_per_kop": 0.322,
+      "write_ge512": 4.0,
+      "write_ge512_per_kop": 0.008,
+      "other": 101458.0,
+      "other_per_kop": 212.09,
+      "other_mean_us": 41.2,
+      "other_ge32": 24512.0,
+      "other_ge32_per_kop": 51.24,
+      "other_ge512": 835.0,
+      "other_ge512_per_kop": 1.745,
+      "write_ge32_per_kwrite": 6.25
+     }
+    },
+    "s32": {
+     "runphase": "window=[+2.48, +12.48] s from run start, run_secs=28.7 fsync=0 write=0",
+     "prof_p99_us": {
+      "p99_read": 30.031,
+      "run_secs": 28.7
+     },
+     "block": {
+      "shards": 32.0,
+      "locks_contended": 32.0,
+      "g32": 28160.0,
+      "g32_per_kop": 2.696,
+      "g32_hot": 2155.0,
+      "g32_hot_share": 0.0765,
+      "g32_median": 771.0,
+      "g512": 14608.0,
+      "g512_per_kop": 1.398,
+      "g512_hot": 1235.0,
+      "g512_hot_share": 0.0845,
+      "g512_median": 393.5
+     },
+     "table": {
+      "shards": 16.0,
+      "locks_contended": 10.0,
+      "g32": 7115.0,
+      "g32_per_kop": 0.681,
+      "g32_hot": 2496.0,
+      "g32_hot_share": 0.3508,
+      "g32_median": 40.5,
+      "g512": 3918.0,
+      "g512_per_kop": 0.375,
+      "g512_hot": 1352.0,
+      "g512_hot_share": 0.3451,
+      "g512_median": 20.5
+     },
+     "offcpu": {
+      "yield": 41787.0,
+      "yield_per_kop": 4.0,
+      "yield_ge32": 19423.0,
+      "yield_ge32_per_kop": 1.86,
+      "yield_ge512": 11338.0,
+      "yield_ge512_per_kop": 1.09,
+      "preempt": 15861.0,
+      "preempt_per_kop": 1.52,
+      "preempt_ge32": 12902.0,
+      "preempt_ge32_per_kop": 1.24,
+      "preempt_ge512": 6480.0,
+      "preempt_ge512_per_kop": 0.62
+     },
+     "wake": {
+      "write_calls": 0.0,
+      "write": 0.0,
+      "write_per_kop": 0.0,
+      "write_mean_us": 0.0,
+      "write_ge32": 0.0,
+      "write_ge32_per_kop": 0.0,
+      "write_ge512": 0.0,
+      "write_ge512_per_kop": 0.0,
+      "other": 30017.0,
+      "other_per_kop": 2.87,
+      "other_mean_us": 326.3,
+      "other_ge32": 12305.0,
+      "other_ge32_per_kop": 1.178,
+      "other_ge512": 6035.0,
+      "other_ge512_per_kop": 0.578,
+      "write_ge32_per_kwrite": 0.0
+     }
+    },
+    "s32_e": {
+     "runphase": "window=[+2.47, +8.47] s from run start, run_secs=12.5 fsync=0 write=5889",
+     "prof_p99_us": {
+      "p99_insert": 405.759,
+      "p99_scan": 804.351,
+      "run_secs": 12.5
+     },
+     "block": {
+      "shards": 32.0,
+      "locks_contended": 32.0,
+      "g32": 71553.0,
+      "g32_per_kop": 149.029,
+      "g32_hot": 3488.0,
+      "g32_hot_share": 0.0487,
+      "g32_median": 2211.5,
+      "g512": 6706.0,
+      "g512_per_kop": 13.967,
+      "g512_hot": 287.0,
+      "g512_hot_share": 0.0428,
+      "g512_median": 205.5
+     },
+     "table": {
+      "shards": 16.0,
+      "locks_contended": 11.0,
+      "g32": 46.0,
+      "g32_per_kop": 0.096,
+      "g32_hot": 24.0,
+      "g32_hot_share": 0.5217,
+      "g32_median": 0.0,
+      "g512": 8.0,
+      "g512_per_kop": 0.017,
+      "g512_hot": 6.0,
+      "g512_hot_share": 0.75,
+      "g512_median": 0.0
+     },
+     "offcpu": {
+      "yield": 128033.0,
+      "yield_per_kop": 266.66,
+      "yield_ge32": 47065.0,
+      "yield_ge32_per_kop": 98.03,
+      "yield_ge512": 3731.0,
+      "yield_ge512_per_kop": 7.77,
+      "preempt": 46825.0,
+      "preempt_per_kop": 97.53,
+      "preempt_ge32": 34197.0,
+      "preempt_ge32_per_kop": 71.22,
+      "preempt_ge512": 1865.0,
+      "preempt_ge512_per_kop": 3.88
+     },
+     "wake": {
+      "write_calls": 24581.0,
+      "write": 629.0,
+      "write_per_kop": 1.31,
+      "write_mean_us": 61.7,
+      "write_ge32": 203.0,
+      "write_ge32_per_kop": 0.423,
+      "write_ge512": 10.0,
+      "write_ge512_per_kop": 0.021,
+      "other": 101759.0,
+      "other_per_kop": 211.94,
+      "other_mean_us": 57.7,
+      "other_ge32": 30287.0,
+      "other_ge32_per_kop": 63.081,
+      "other_ge512": 1800.0,
+      "other_ge512_per_kop": 3.749,
+      "write_ge32_per_kwrite": 8.26
+     }
+    },
+    "s48": {
+     "runphase": "window=[+2.51, +12.51] s from run start, run_secs=27.8 fsync=0 write=0",
+     "prof_p99_us": {
+      "p99_read": 17.887,
+      "run_secs": 27.8
+     },
+     "block": {
+      "shards": 48.0,
+      "locks_contended": 48.0,
+      "g32": 21640.0,
+      "g32_per_kop": 2.003,
+      "g32_hot": 1689.0,
+      "g32_hot_share": 0.078,
+      "g32_median": 406.5,
+      "g512": 12285.0,
+      "g512_per_kop": 1.137,
+      "g512_hot": 1051.0,
+      "g512_hot_share": 0.0856,
+      "g512_median": 233.0
+     },
+     "table": {
+      "shards": 16.0,
+      "locks_contended": 9.0,
+      "g32": 3869.0,
+      "g32_per_kop": 0.358,
+      "g32_hot": 1110.0,
+      "g32_hot_share": 0.2869,
+      "g32_median": 93.5,
+      "g512": 2196.0,
+      "g512_per_kop": 0.203,
+      "g512_hot": 672.0,
+      "g512_hot_share": 0.306,
+      "g512_median": 46.5
+     },
+     "offcpu": {
+      "yield": 31970.0,
+      "yield_per_kop": 2.96,
+      "yield_ge32": 13807.0,
+      "yield_ge32_per_kop": 1.28,
+      "yield_ge512": 8725.0,
+      "yield_ge512_per_kop": 0.81,
+      "preempt": 14303.0,
+      "preempt_per_kop": 1.32,
+      "preempt_ge32": 12115.0,
+      "preempt_ge32_per_kop": 1.12,
+      "preempt_ge512": 7175.0,
+      "preempt_ge512_per_kop": 0.66
+     },
+     "wake": {
+      "write_calls": 0.0,
+      "write": 0.0,
+      "write_per_kop": 0.0,
+      "write_mean_us": 0.0,
+      "write_ge32": 0.0,
+      "write_ge32_per_kop": 0.0,
+      "write_ge512": 0.0,
+      "write_ge512_per_kop": 0.0,
+      "other": 22611.0,
+      "other_per_kop": 2.09,
+      "other_mean_us": 414.1,
+      "other_ge32": 9495.0,
+      "other_ge32_per_kop": 0.879,
+      "other_ge512": 5067.0,
+      "other_ge512_per_kop": 0.469,
+      "write_ge32_per_kwrite": 0.0
+     }
+    },
+    "s48_e": {
+     "runphase": "window=[+2.44, +8.45] s from run start, run_secs=12.1 fsync=0 write=6218",
+     "prof_p99_us": {
+      "p99_insert": 508.415,
+      "p99_scan": 866.815,
+      "run_secs": 12.1
+     },
+     "block": {
+      "shards": 48.0,
+      "locks_contended": 48.0,
+      "g32": 58211.0,
+      "g32_per_kop": 116.914,
+      "g32_hot": 1852.0,
+      "g32_hot_share": 0.0318,
+      "g32_median": 1186.5,
+      "g512": 7482.0,
+      "g512_per_kop": 15.027,
+      "g512_hot": 215.0,
+      "g512_hot_share": 0.0287,
+      "g512_median": 152.0
+     },
+     "table": {
+      "shards": 16.0,
+      "locks_contended": 10.0,
+      "g32": 71.0,
+      "g32_per_kop": 0.143,
+      "g32_hot": 51.0,
+      "g32_hot_share": 0.7183,
+      "g32_median": 0.0,
+      "g512": 12.0,
+      "g512_per_kop": 0.024,
+      "g512_hot": 11.0,
+      "g512_hot_share": 0.9167,
+      "g512_median": 0.0
+     },
+     "offcpu": {
+      "yield": 103616.0,
+      "yield_per_kop": 208.11,
+      "yield_ge32": 36996.0,
+      "yield_ge32_per_kop": 74.3,
+      "yield_ge512": 3811.0,
+      "yield_ge512_per_kop": 7.65,
+      "preempt": 43168.0,
+      "preempt_per_kop": 86.7,
+      "preempt_ge32": 32851.0,
+      "preempt_ge32_per_kop": 65.98,
+      "preempt_ge512": 2502.0,
+      "preempt_ge512_per_kop": 5.03
+     },
+     "wake": {
+      "write_calls": 25611.0,
+      "write": 840.0,
+      "write_per_kop": 1.69,
+      "write_mean_us": 90.7,
+      "write_ge32": 306.0,
+      "write_ge32_per_kop": 0.615,
+      "write_ge512": 39.0,
+      "write_ge512_per_kop": 0.078,
+      "other": 95978.0,
+      "other_per_kop": 192.77,
+      "other_mean_us": 66.5,
+      "other_ge32": 30460.0,
+      "other_ge32_per_kop": 61.177,
+      "other_ge512": 2303.0,
+      "other_ge512_per_kop": 4.625,
+      "write_ge32_per_kwrite": 11.95
+     }
+    },
+    "s64": {
+     "runphase": "window=[+2.53, +12.53] s from run start, run_secs=29.3 fsync=0 write=0",
+     "prof_p99_us": {
+      "p99_read": 17.023,
+      "run_secs": 29.3
+     },
+     "block": {
+      "shards": 64.0,
+      "locks_contended": 64.0,
+      "g32": 20008.0,
+      "g32_per_kop": 1.953,
+      "g32_hot": 1119.0,
+      "g32_hot_share": 0.0559,
+      "g32_median": 279.0,
+      "g512": 11297.0,
+      "g512_per_kop": 1.103,
+      "g512_hot": 640.0,
+      "g512_hot_share": 0.0567,
+      "g512_median": 159.5
+     },
+     "table": {
+      "shards": 16.0,
+      "locks_contended": 13.0,
+      "g32": 5013.0,
+      "g32_per_kop": 0.489,
+      "g32_hot": 2287.0,
+      "g32_hot_share": 0.4562,
+      "g32_median": 64.0,
+      "g512": 2951.0,
+      "g512_per_kop": 0.288,
+      "g512_hot": 1422.0,
+      "g512_hot_share": 0.4819,
+      "g512_median": 29.0
+     },
+     "offcpu": {
+      "yield": 30523.0,
+      "yield_per_kop": 2.98,
+      "yield_ge32": 11726.0,
+      "yield_ge32_per_kop": 1.14,
+      "yield_ge512": 7117.0,
+      "yield_ge512_per_kop": 0.69,
+      "preempt": 15078.0,
+      "preempt_per_kop": 1.47,
+      "preempt_ge32": 12687.0,
+      "preempt_ge32_per_kop": 1.24,
+      "preempt_ge512": 7422.0,
+      "preempt_ge512_per_kop": 0.72
+     },
+     "wake": {
+      "write_calls": 0.0,
+      "write": 0.0,
+      "write_per_kop": 0.0,
+      "write_mean_us": 0.0,
+      "write_ge32": 0.0,
+      "write_ge32_per_kop": 0.0,
+      "write_ge512": 0.0,
+      "write_ge512_per_kop": 0.0,
+      "other": 25737.0,
+      "other_per_kop": 2.51,
+      "other_mean_us": 421.1,
+      "other_ge32": 11158.0,
+      "other_ge32_per_kop": 1.089,
+      "other_ge512": 6024.0,
+      "other_ge512_per_kop": 0.588,
+      "write_ge32_per_kwrite": 0.0
+     }
+    },
+    "s64_e": {
+     "runphase": "window=[+2.46, +8.46] s from run start, run_secs=12.7 fsync=0 write=5802",
+     "prof_p99_us": {
+      "p99_insert": 610.303,
+      "p99_scan": 926.719,
+      "run_secs": 12.7
+     },
+     "block": {
+      "shards": 64.0,
+      "locks_contended": 64.0,
+      "g32": 50302.0,
+      "g32_per_kop": 106.057,
+      "g32_hot": 1242.0,
+      "g32_hot_share": 0.0247,
+      "g32_median": 760.0,
+      "g512": 7411.0,
+      "g512_per_kop": 15.625,
+      "g512_hot": 163.0,
+      "g512_hot_share": 0.022,
+      "g512_median": 114.0
+     },
+     "table": {
+      "shards": 16.0,
+      "locks_contended": 9.0,
+      "g32": 66.0,
+      "g32_per_kop": 0.139,
+      "g32_hot": 26.0,
+      "g32_hot_share": 0.3939,
+      "g32_median": 0.0,
+      "g512": 11.0,
+      "g512_per_kop": 0.023,
+      "g512_hot": 5.0,
+      "g512_hot_share": 0.4545,
+      "g512_median": 0.0
+     },
+     "offcpu": {
+      "yield": 92898.0,
+      "yield_per_kop": 195.87,
+      "yield_ge32": 32926.0,
+      "yield_ge32_per_kop": 69.42,
+      "yield_ge512": 3502.0,
+      "yield_ge512_per_kop": 7.38,
+      "preempt": 46003.0,
+      "preempt_per_kop": 96.99,
+      "preempt_ge32": 35290.0,
+      "preempt_ge32_per_kop": 74.41,
+      "preempt_ge512": 2727.0,
+      "preempt_ge512_per_kop": 5.75
+     },
+     "wake": {
+      "write_calls": 24321.0,
+      "write": 860.0,
+      "write_per_kop": 1.81,
+      "write_mean_us": 92.6,
+      "write_ge32": 309.0,
+      "write_ge32_per_kop": 0.651,
+      "write_ge512": 37.0,
+      "write_ge512_per_kop": 0.078,
+      "other": 97871.0,
+      "other_per_kop": 206.35,
+      "other_mean_us": 66.9,
+      "other_ge32": 30936.0,
+      "other_ge32_per_kop": 65.226,
+      "other_ge512": 2378.0,
+      "other_ge512_per_kop": 5.014,
+      "write_ge32_per_kwrite": 12.71
+     }
+    }
+   },
+   "predictions_5_11": {
+    "5a s16 C read p99 0.8x-1.25x (overall)": true,
+    "5b s16 E scan/E insert/B update/D insert p99 0.9x-1.10x, each order": true,
+    "6 E scan s16 < s32 < s48; C read cut more in s32 and s48 than s16": true,
+    "7 C pass block ge32/kop: s16 0.8x-1.6x main; s48 < s32 < s16": true,
+    "8a E write-path wakes ge32/kcall: s48 >= 1.5x main; s16 0.7x-1.4x": true,
+    "8b E preempt ge512/kop: s48 >= 1.5x main; s16 0.7x-1.4x": true,
+    "9 rocks E scan, E insert, B update, D insert p99 above main's (overall)": true,
+    "10 s64 passes rule B": false,
+    "10 s16 fails rule B with C read p99 > 1.5x rocks": true,
+    "11 s64 C read p99 <= 0.3x and E scan p99 > 1.25x (overall)": true
+   },
+   "profile_ratios": {
+    "s16": {
+     "c_block_ge32": 1.142,
+     "e_write_wake_ge32_per_kcall": 1.204,
+     "e_preempt_ge512": 1.079
+    },
+    "s32": {
+     "c_block_ge32": 0.69,
+     "e_write_wake_ge32_per_kcall": 1.592,
+     "e_preempt_ge512": 2.18
+    },
+    "s48": {
+     "c_block_ge32": 0.513,
+     "e_write_wake_ge32_per_kcall": 2.303,
+     "e_preempt_ge512": 2.826
+    },
+    "s64": {
+     "c_block_ge32": 0.5,
+     "e_write_wake_ge32_per_kcall": 2.449,
+     "e_preempt_ge512": 3.23
+    }
+   },
+   "tree_after_settle": {
+    "base": {
+     "L1:4f/232MB L2:12f/815MB": 48
+    },
+    "s16": {
+     "L1:4f/232MB L2:12f/815MB": 48
+    },
+    "s32": {
+     "L1:4f/232MB L2:12f/815MB": 48
+    },
+    "s48": {
+     "L1:4f/232MB L2:12f/815MB": 47,
+     "L1:3f/204MB L2:13f/842MB": 1
+    },
+    "s64": {
+     "L1:4f/232MB L2:12f/815MB": 48
+    },
+    "rocks": {
+     "L1:4f/207MB L2:9f/781MB": 16,
+     "L1:4f/237MB L2:9f/750MB": 12,
+     "L1:4f/248MB L2:8f/740MB": 8,
+     "L1:4f/247MB L2:8f/740MB": 3,
+     "L1:5f/215MB L2:8f/773MB": 8,
+     "L1:4f/206MB L2:10f/781MB": 1
+    }
+   }
+  }
+ }
+}
