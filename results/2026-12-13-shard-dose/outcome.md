@@ -99,7 +99,8 @@ scored dispatch in the order of the table above. The per-order ratios
 are in `summary.json`. A candidate's failing cells below failed in both
 orders, except three that sit at their bound:
 
-- `s32`'s E scan on tries 4 and 8 (1.25x overall; one order above);
+- `s32`'s E scan on try 4 (1.25x overall, one order above) and try 8
+  (1.26x overall, one order inside at 1.248);
 - `s32`'s D throughput on try 5 (0.94x in one order);
 - `s48`'s C read on three dispatches (0.24x to 0.35x overall; one order
   above 0.3x).
