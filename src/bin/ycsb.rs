@@ -58,8 +58,11 @@ struct Args {
     /// Skip the flush + wait-for-compaction between load and run phases.
     #[arg(long, default_value_t = false)]
     no_settle: bool,
-    /// After the settle, also compact every L0 file into L1 (lsm only), so
-    /// every run starts with an empty L0. Without it, L0 holds anywhere
+    /// After the settle, also empty L0, so every run starts with an empty
+    /// L0: this engine compacts every L0 file into L1; RocksDB runs a
+    /// manual compaction over the whole key range that skips the
+    /// bottommost level's own files, which moves L0 (and the levels above
+    /// the bottommost) down. Without it, L0 holds anywhere
     /// from none to trigger - 1 files after the settle, by timing.
     /// Not allowed with --no-settle: emptying L0 settles the tree first.
     #[arg(long, default_value_t = false, conflicts_with = "no_settle")]
@@ -109,8 +112,9 @@ trait Store: Send + Sync {
     fn scan(&self, start: &[u8], n: usize) -> usize;
     /// Flush and wait for compaction to go quiet.
     fn settle(&self);
-    /// Compact L0 into L1 so it is empty. Returns false if the engine
-    /// has no such step (RocksDB here).
+    /// Empty L0 (this engine: compact L0 into L1; RocksDB: a manual
+    /// compaction of the whole key range). Returns false if the engine
+    /// has no such step.
     fn empty_l0(&self) -> bool {
         false
     }
@@ -171,8 +175,8 @@ fn open_lsm(path: &Path, args: &Args) -> Box<dyn Store> {
 mod rocks {
     use super::*;
     use rocksdb::{
-        BlockBasedOptions, Cache, DBCompressionType, IteratorMode, Options, WaitForCompactOptions,
-        WriteOptions, DB,
+        BlockBasedOptions, BottommostLevelCompaction, Cache, CompactOptions, DBCompressionType,
+        IteratorMode, Options, WaitForCompactOptions, WriteOptions, DB,
     };
 
     pub struct RocksStore {
@@ -200,6 +204,16 @@ mod rocks {
             let mut w = WaitForCompactOptions::default();
             w.set_flush(true);
             self.db.wait_for_compact(&w).unwrap();
+        }
+        fn empty_l0(&self) -> bool {
+            let mut o = CompactOptions::default();
+            o.set_bottommost_level_compaction(BottommostLevelCompaction::Skip);
+            self.db.compact_range_opt(None::<&[u8]>, None::<&[u8]>, &o);
+            // True only if L0 really is empty afterwards.
+            self.db
+                .property_int_value("rocksdb.num-files-at-level0")
+                .unwrap()
+                == Some(0)
         }
         fn bytes_written(&self) -> Option<u64> {
             let s = self.opts.get_statistics()?;
