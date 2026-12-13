@@ -15,12 +15,12 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts" / "profile"))
-import waits  # noqa: E402
+import waits
 
 here = Path(__file__).resolve().parent
 BASE = "75bf01f53229c1fba27870df2e9886f20aad7368"
 CAND = re.search(
-    r"^CAND=([0-9a-f]{40})$", (here / "runner" / "tcs.sh").read_text(), re.M
+    r"^CAND=([0-9a-f]{40})$", (here / "runner" / "tcs.sh").read_text(), re.MULTILINE
 )[1]
 COMMIT = {"base": BASE, "cand": CAND}
 WLS = ["c", "e", "a", "b", "d", "f"]
@@ -32,14 +32,18 @@ def load(log):
     t = log.read_text()
     live = t.split("\n== rows\n")[0]
     order = {}
-    for m in re.finditer(r"^== run rd=(\d) wl=(\w) th=8 arm=(\w+) ", live, re.M):
+    for m in re.finditer(
+        r"^== run rd=(\d) wl=(\w) th=8 arm=(\w+) ", live, re.MULTILINE
+    ):
         order.setdefault((int(m[1]), m[2]), []).append(m[3])
     rows = {}
-    for arm in COMMIT:
-        sec = re.search(rf"^== raw {arm}\n(.*?)(?=^== |^COMPLETE)", t, re.M | re.S)[1]
+    for arm, commit in COMMIT.items():
+        sec = re.search(
+            rf"^== raw {arm}\n(.*?)(?=^== |^COMPLETE)", t, re.MULTILINE | re.DOTALL
+        )[1]
         for line in sec.splitlines():
             r = json.loads(line)
-            assert r["commit"] == COMMIT[arm], (arm, r["commit"])
+            assert r["commit"] == commit, (arm, r["commit"])
             assert r["records"] == N and r["ops"] == N and r["threads"] == 8, r[
                 "workload"
             ]
@@ -81,19 +85,33 @@ def tput(r):
 def profile(t):
     out = {}
     for arm in COMMIT:
-        raw = re.search(rf"^== waits {arm}\n(.*?)(?=^== |^COMPLETE)", t, re.M | re.S)[1]
+        raw = re.search(
+            rf"^== waits {arm}\n(.*?)(?=^== |^COMPLETE)", t, re.MULTILINE | re.DOTALL
+        )[1]
         n, _, w = waits.parse(raw)
         lw = re.search(
-            rf"^LONGWAITS arm={arm} ge_us=32 waits=(\d+) per_kop=([\d.]+)", t, re.M
+            rf"^LONGWAITS arm={arm} ge_us=32 waits=(\d+) per_kop=([\d.]+)",
+            t,
+            re.MULTILINE,
         )
         out[arm] = {
-            "runphase": re.search(rf"^RUNPHASE arm={arm} (.*)$", t, re.M)[1],
+            "runphase": re.search(rf"^RUNPHASE arm={arm} (.*)$", t, re.MULTILINE)[1],
             "p99_read_us": float(
-                re.search(rf"^PROF arm={arm} p99_read=([\d.]+)", t, re.M)[1]
+                re.search(rf"^PROF arm={arm} p99_read=([\d.]+)", t, re.MULTILINE)[1]
             ),
             "ge32_per_kop": float(lw[2]),
             "table_kinds": sorted({k for (k, c) in n if waits.site(c) == "table"}),
         }
+        # Long waits per thousand operations by cache, from the raw histograms.
+        wl = re.search(
+            rf"^WAITS arm={arm} .*waits=(\d+) waits_per_kop=([\d.]+)", t, re.MULTILINE
+        )
+        ops = int(wl[1]) * 1000 / float(wl[2])
+        for site in ("table", "block"):
+            b = [x for k in w if waits.site(k[1]) == site for x in w[k]]
+            for lo in (32, 512):
+                ge = sum(c for low, _, c in b if low >= lo)
+                out[arm][f"{site}_ge{lo}_per_kop"] = round(1000 * ge / ops, 2)
     return out
 
 
@@ -101,9 +119,9 @@ def main():
     out = {"cand": CAND, "base": BASE, "dispatches": {}}
     for log in sorted((here / "runner-tail").glob("run-*.txt")):
         t, rows = load(log)
-        model = re.search(r"^Model name:\s+(.+)$", t, re.M)[1].strip()
+        model = re.search(r"^Model name:\s+(.+)$", t, re.MULTILINE)[1].strip()
         cls = re.search(
-            r"^CLASS (\w+): base C read p99 ([\d.]+) us in round 1", t, re.M
+            r"^CLASS (\w+): base C read p99 ([\d.]+) us in round 1", t, re.MULTILINE
         )
         assert cls[1] == "tail", cls[0]
         base_c = statistics.median(

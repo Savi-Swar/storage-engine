@@ -1,13 +1,18 @@
 # std's Mutex on the table cache: a merge run against main (outcome)
 
-**Not merged. The merge rule failed on the first scored dispatch: on a
-Xeon 6975P-C, std's Mutex on the table cache did not cut main's C read
-tail at 8 threads (ratio 1.05x, 1.07x and 1.03x by order, against 0.3x or
-less).** Everything else held: E scan p99 0.99x, throughput 0.98x to
-1.04x on A to F, every other per-operation p99 0.69x to 1.07x, in both orders. By the rule fixed before the run, no further dispatch was made.
-The profile shows why the tail stayed: std's Mutex removed the table
-cache's long lock waits, but the block cache's `parking_lot` lock, which
-the candidate leaves alone, had more of them.
+**The C tail moved from one lock to the other.** With std's Mutex on the
+table cache, that cache's lock waits of 32 us or more fell from 3.74 to
+0.56 per thousand operations, while the block cache's `parking_lot` lock,
+which the candidate leaves alone, rose from 2.73 to 3.25 (and from 0.99 to
+1.65 at 512 us or more). On main the C tail comes from long waits on both
+caches' locks, and removing one cache's let the other's grow.
+
+**So the candidate is not merged: the merge rule failed on the first
+scored dispatch.** On a Xeon 6975P-C, main's C read p99 at 8 threads
+(median 133.7 us) was not cut: 1.05x, 1.07x and 1.03x by order, against
+0.3x or less. Everything else held: E scan p99 0.99x, throughput 0.98x to
+1.04x on A to F, every other per-operation p99 0.69x to 1.07x, in both
+orders. By the rule fixed before the run, no further dispatch was made.
 
 Provenance: the candidate (b7ed538, kept on `claude/table-cache-std`),
 the prediction, the merge rule and the runner were pushed at 8e776a4

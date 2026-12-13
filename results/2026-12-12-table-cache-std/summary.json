@@ -137,7 +137,11 @@
      "ge32_per_kop": 6.47,
      "table_kinds": [
       "pl"
-     ]
+     ],
+     "table_ge32_per_kop": 3.74,
+     "table_ge512_per_kop": 1.49,
+     "block_ge32_per_kop": 2.73,
+     "block_ge512_per_kop": 0.99
     },
     "cand": {
      "runphase": "window=[+2.17, +12.17] s from run start, run_secs=26.6 fsync=0 write=0",
@@ -145,7 +149,11 @@
      "ge32_per_kop": 3.82,
      "table_kinds": [
       "std"
-     ]
+     ],
+     "table_ge32_per_kop": 0.56,
+     "table_ge512_per_kop": 0.27,
+     "block_ge32_per_kop": 3.25,
+     "block_ge512_per_kop": 1.65
     }
    },
    "verdicts": {
