@@ -55,6 +55,22 @@ grep -q "not in C's run phase" "$tmp/wl.txt" || { echo "check: load-phase window
 # times (load marker at 1000.0, settle 5 s, run 30 s: run phase 1005 to 1035).
 bash -n "$here/runphase.sh"
 shellcheck -s bash -S warning "$here/runphase.sh"
+# rp_wait_start returns only once the run-start line is out, and fails if
+# the harness exits before printing it.
+( sleep 0.3; echo '[lsm c] load: 1.0s' >> "$tmp/h.txt"; sleep 0.3; echo '[lsm c] settle: 0.3s, l0_empty true' >> "$tmp/h.txt"; sleep 0.3; echo '[lsm c] run: start, 10 ops on 2 threads' >> "$tmp/h.txt" ) &
+sleep 5 & hp=$!
+(. "$here/runphase.sh"; rp_wait_start $hp "$tmp/h.txt"; [ -n "$RP_TLOAD" ] && [ -n "$RP_TCUE" ]) || { echo "check: rp_wait_start failed on a good run"; exit 1; }
+grep -q 'run: start' "$tmp/h.txt" || { echo "check: rp_wait_start returned before the run-start line"; exit 1; }
+{ kill $hp; wait $hp; } 2>/dev/null || true
+# A harness that exits before its run-start line is a zombie until waited
+# for: rp_wait_start must still fail rather than spin (rp_alive).
+echo '[lsm c] load: 1.0s' > "$tmp/h2.txt"
+sleep 0.2 & dp=$!
+sleep 0.5
+rc=0; timeout 10 bash -c ". '$here/runphase.sh'; rp_wait_start $dp '$tmp/h2.txt'" 2>/dev/null || rc=$?
+wait $dp || true
+[ $rc != 0 ] || { echo "check: rp_wait_start returned though the harness exited without a run-start line"; exit 1; }
+[ $rc != 124 ] || { echo "check: rp_wait_start spun on an exited (zombie) harness until the timeout"; exit 1; }
 echo '{"load":{"settle_secs":5.0},"run":{"secs":30.0,"ops_per_sec":1000000}}' > "$tmp/rp.jsonl"
 rp() { printf 'Attaching 9 probes...\nTRACE_START %s\n%s\nTRACE_END %s\n' "$1" "$3" "$2" > "$tmp/rp.out"; python3 -I "$here/runphase.py" x "$tmp/rp.jsonl" 1000.0 "$tmp/rp.out" 2> "$tmp/rp.err"; }
 [ "$(rp 1008.0 1018.0 '@rp_write: 12')" = 10000000 ] || { echo "check: runphase.py rejected a good window"; cat "$tmp/rp.err"; exit 1; }
@@ -70,4 +86,37 @@ if python3 -I "$here/runphase.py" x "$tmp/rp.jsonl" 1000.0 "$tmp/rp.out" > /dev/
 # 2 (std, 1K-2K) + 197 + 100 (pl, 64-256) = 299 of 410 waits, per 100,000 ops.
 grep -qx 'LONGWAITS arm=x ge_us=32 waits=299 per_kop=2.99 share=0.7293' "$tmp/w.txt" || { echo "check: LONGWAITS 32 line"; grep LONGWAITS "$tmp/w.txt"; exit 1; }
 grep -qx 'LONGWAITS arm=x ge_us=512 waits=2 per_kop=0.02 share=0.0049' "$tmp/w.txt" || { echo "check: LONGWAITS 512 line"; grep LONGWAITS "$tmp/w.txt"; exit 1; }
-echo "profile check OK: waits.py, runphase"
+# shards.py: long waits per lock address (one lock per shard), a lock's
+# callers added up; 2 contended block locks of 4 shards, 1 table lock of 16.
+BG=_RNvMs_NtCsX_3lsm5cacheINtB4_10ShardedLruTyyENtNtNtB6_7sstable5block5BlockE3getB6_
+BI=_RNvMs_NtCsX_3lsm5cacheINtB4_10ShardedLruTyyENtNtNtB6_7sstable5block5BlockE6insertB6_
+TG=_RNvMs_NtCsX_3lsm5cacheINtB4_10ShardedLruyNtNtNtB6_7sstable6reader5TableE3getB6_
+cat > "$tmp/s.out" <<BT
+Attaching 9 probes...
+@c[pl, $BG, 1000]: 50
+@c[pl, $BI, 1000]: 10
+@c[pl, $BG, 2000]: 20
+@c[std, $TG, 3000]: 7
+@g32[pl, $BG, 1000]: 6
+@g32[pl, $BI, 1000]: 2
+@g32[pl, $BG, 2000]: 2
+@g32[std, $TG, 3000]: 1
+@g512[pl, $BG, 1000]: 1
+BT
+python3 -I "$here/shards.py" x "$tmp/s.out" 100000 4 16 > "$tmp/s.txt"
+grep -qx 'SHARDS arm=x site=block shards=4 locks_contended=2 g32=10 g32_per_kop=0.1 g32_hot=8 g32_hot_share=0.8 g32_median=1.0 g512=1 g512_per_kop=0.01 g512_hot=1 g512_hot_share=1.0 g512_median=0.0' "$tmp/s.txt" || { echo "check: shards.py block line"; cat "$tmp/s.txt"; exit 1; }
+grep -qx 'SHARDS arm=x site=table shards=16 locks_contended=1 g32=1 g32_per_kop=0.01 g32_hot=1 g32_hot_share=1.0 g32_median=0.0 g512=0 g512_per_kop=0.0 g512_hot=0 g512_hot_share=0.0 g512_median=0.0' "$tmp/s.txt" || { echo "check: shards.py table line"; cat "$tmp/s.txt"; exit 1; }
+# More contended locks than the arm's shards: the arm is not what the runner says.
+if python3 -I "$here/shards.py" x "$tmp/s.out" 100000 1 16 > "$tmp/s1.txt" 2>&1; then echo "check: shards.py passed 2 block locks for 1 shard"; exit 1; fi
+grep -q 'PIPELINE FAILED: 2 contended block-cache locks, but 1 shards' "$tmp/s1.txt" || { echo "check: shards.py failed for another reason"; cat "$tmp/s1.txt"; exit 1; }
+printf 'Attaching 9 probes...\n' > "$tmp/s0.out"
+if python3 -I "$here/shards.py" x "$tmp/s0.out" 100000 4 16 > /dev/null 2>&1; then echo "check: shards.py passed with no per-lock waits"; exit 1; fi
+# offcpu.py: yields and preemptions and their off-CPU time, per thousand operations.
+printf 'Attaching 9 probes...\n@p32: 4\n@p512: 1\n@pn: 50\n@y32: 40\n@y512: 3\n@yn: 500\n' > "$tmp/o.out"
+python3 -I "$here/offcpu.py" x "$tmp/o.out" 100000 8 4 > "$tmp/o.txt"
+grep -qx 'OFFCPU arm=x yield=500 yield_per_kop=5.00 yield_ge32=40 yield_ge32_per_kop=0.40 yield_ge512=3 yield_ge512_per_kop=0.03 preempt=50 preempt_per_kop=0.50 preempt_ge32=4 preempt_ge32_per_kop=0.04 preempt_ge512=1 preempt_ge512_per_kop=0.01' "$tmp/o.txt" || { echo "check: offcpu.py line"; cat "$tmp/o.txt"; exit 1; }
+# No switch-out with 8 threads on 4 CPUs: the probes are wrong. On 8 CPUs it may be real.
+printf 'Attaching 9 probes...\n' > "$tmp/o0.out"
+if python3 -I "$here/offcpu.py" x "$tmp/o0.out" 100000 8 4 > /dev/null 2>&1; then echo "check: offcpu.py passed no switch-outs with 8 threads on 4 CPUs"; exit 1; fi
+python3 -I "$here/offcpu.py" x "$tmp/o0.out" 100000 8 8 > /dev/null || { echo "check: offcpu.py failed no switch-outs with 8 threads on 8 CPUs"; exit 1; }
+echo "profile check OK: waits.py, runphase, rp_wait_start, shards.py, offcpu.py"
