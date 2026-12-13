@@ -27,6 +27,19 @@
 //! into each timestamp it hands out, so a step forward on that leader
 //! makes every open transaction's lock look expired at once.
 //!
+//! The `split` nemesis (register mode, not in the default set) splits
+//! shard 0 at a register key and, on its next turn, merges the right half
+//! back, while every register client routes through its own
+//! `ShardedClient` that learns the splits only from `WrongShard` replies
+//! (its map goes stale on every split), and a reader pinned to each node's
+//! shard 0 reads through followers. A key read across a split must still
+//! be linearizable: a read admitted before a split and served after it,
+//! or a client whose map has holes, must never return a wrong value. The
+//! run merges back to one shard before the final-state check. Each split
+//! takes a new shard id (and port), so nodes sit `SPLIT_PORTS` apart and a
+//! run splits at most `SPLIT_PORTS - 1` times. Partitions and stalls reach
+//! shard 0's servers only; kills and pauses hit every shard of a node.
+//!
 //! `--txn` switches to cross-shard transactions: the cluster is split into
 //! two shards at "m", clients run bank transfers between accounts on both
 //! shards and read-only audits of every balance, and the history is checked
@@ -45,7 +58,7 @@ use clap::Parser;
 use lsm::linearizability::{check_kv, CheckError, Event, Op};
 use lsm::replicated::shard::shard_addr;
 use lsm::replicated::{
-    Admin, Client, RequestKind, ResponseBody, ShardMap, ShardedClient, TxnError,
+    Admin, Client, ClientError, RequestKind, ResponseBody, ShardMap, ShardedClient, TxnError,
 };
 use lsm::si_check::{check_si, TxnRecord};
 use rand::rngs::StdRng;
@@ -58,6 +71,34 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+/// Ports per node with the split nemesis (one per shard id it can create).
+const SPLIT_PORTS: u16 = 64;
+
+/// A register client: the plain one for shard 0, or one routing over a
+/// shard map (the split nemesis).
+trait Register: Send {
+    fn get(&mut self, key: &[u8]) -> Result<Option<Vec<u8>>, ClientError>;
+    fn put(&mut self, key: &[u8], value: &[u8]) -> Result<(), ClientError>;
+}
+
+impl Register for Client {
+    fn get(&mut self, key: &[u8]) -> Result<Option<Vec<u8>>, ClientError> {
+        Client::get(self, key)
+    }
+    fn put(&mut self, key: &[u8], value: &[u8]) -> Result<(), ClientError> {
+        Client::put(self, key, value)
+    }
+}
+
+impl Register for ShardedClient {
+    fn get(&mut self, key: &[u8]) -> Result<Option<Vec<u8>>, ClientError> {
+        ShardedClient::get(self, key)
+    }
+    fn put(&mut self, key: &[u8], value: &[u8]) -> Result<(), ClientError> {
+        ShardedClient::put(self, key, value)
+    }
+}
 
 #[derive(Parser)]
 #[command(about = "Fault-injection harness for the replicated KV store")]
@@ -245,6 +286,22 @@ impl Cluster {
     }
 }
 
+impl Stats {
+    fn reject(&mut self, op: &str, e: &ClientError) {
+        self.rejected += 1;
+        let text = e.to_string();
+        let kind = text
+            .split(|c: char| c.is_ascii_digit() || c == '[')
+            .next()
+            .unwrap_or_default()
+            .trim();
+        *self
+            .rejected_kinds
+            .entry(format!("{op}: {kind}"))
+            .or_default() += 1;
+    }
+}
+
 #[derive(Default, serde::Serialize)]
 struct Stats {
     writes_ok: u64,
@@ -252,6 +309,9 @@ struct Stats {
     reads_ok: u64,
     reads_unresponded: u64,
     rejected: u64,
+    /// The rejections by kind: `write` or `read`, then the error's text up
+    /// to its first digit (so one line per reply kind, not per key).
+    rejected_kinds: BTreeMap<String, u64>,
     txn_committed: u64,
     txn_conflicts: u64,
     txn_unknown: u64,
@@ -321,6 +381,22 @@ fn break_fired(dirs: &[(u64, PathBuf)]) -> BTreeMap<String, u64> {
     total
 }
 
+/// Apply errors the nodes answered, counted from their logs (one
+/// `APPLY-ERROR` line per replica that applied the entry). Admission is
+/// meant to refuse such a request before it reaches the log, so any at
+/// all fails the run.
+fn apply_errors(dirs: &[(u64, PathBuf)]) -> u64 {
+    dirs.iter()
+        .map(|(id, dir)| {
+            fs::read_to_string(dir.join(format!("node{id}.log")))
+                .unwrap_or_default()
+                .lines()
+                .filter(|l| l.contains(lsm::replicated::APPLY_ERROR_MARK))
+                .count() as u64
+        })
+        .sum()
+}
+
 fn loadavg() -> String {
     if let Ok(o) = Command::new("sysctl").args(["-n", "vm.loadavg"]).output() {
         if o.status.success() {
@@ -370,12 +446,19 @@ fn main() {
         .map(|s| s.trim().to_string())
         .filter(|s| !s.is_empty() && s != "none")
         .collect();
+    let split_nemesis = nemeses.iter().any(|x| x == "split");
+    assert!(
+        !(split_nemesis && args.txn),
+        "the split nemesis runs in register mode only"
+    );
+    // Ports between nodes: shard s of a node listens on its base + s.
+    let gap: u16 = if split_nemesis { SPLIT_PORTS } else { 10 };
 
     let mut nodes = Vec::new();
     let mut peers = Vec::new();
     for i in 1..=args.nodes {
-        // Node i listens on base + 10 (i - 1); its shard s on that + s.
-        let addr = format!("127.0.0.1:{}", args.base_port + 10 * (i as u16 - 1));
+        // Node i listens on base + gap (i - 1); its shard s on that + s.
+        let addr = format!("127.0.0.1:{}", args.base_port + gap * (i as u16 - 1));
         peers.push(format!("{i}={addr}"));
         let ndir = dir.join(format!("n{i}"));
         fs::create_dir_all(&ndir).unwrap();
@@ -397,7 +480,7 @@ fn main() {
         fs::create_dir_all(&ndir).unwrap();
         nodes.push(Node {
             id: i,
-            addr: format!("127.0.0.1:{}", args.base_port + 10 * (i as u16 - 1)),
+            addr: format!("127.0.0.1:{}", args.base_port + gap * (i as u16 - 1)),
             dir: ndir,
             child: None,
             paused: false,
@@ -480,9 +563,18 @@ fn main() {
         let op_timeout = Duration::from_millis(args.op_timeout_ms);
         workers.push(thread::spawn(move || {
             let mut rng = StdRng::seed_from_u64(args.seed * 1000 + w as u64);
-            let mut client = Client::new(addrs);
-            client.timeout = op_timeout;
-            client.rpc_timeout = Duration::from_millis(1000);
+            let mut client: Box<dyn Register> = if split_nemesis {
+                // Its own map, stale from the first split on.
+                let nodes = (1..=addrs.len() as u64).zip(addrs).collect();
+                let mut c = ShardedClient::new(ShardMap::single(nodes));
+                c.timeout = op_timeout;
+                Box::new(c)
+            } else {
+                let mut c = Client::new(addrs);
+                c.timeout = op_timeout;
+                c.rpc_timeout = Duration::from_millis(1000);
+                Box::new(c)
+            };
             while !stop.load(Ordering::Relaxed) {
                 let key = rng.gen_range(0..keys);
                 let kb = format!("reg{key}").into_bytes();
@@ -517,10 +609,10 @@ fn main() {
                                 },
                             ));
                         }
-                        Err(_) => st.rejected += 1,
+                        Err(e) => st.reject("write", &e),
                     }
                 } else {
-                    read_register(&mut client, key, invoke, start, &history, &stats);
+                    read_register(client.as_mut(), key, invoke, start, &history, &stats);
                 }
             }
         }));
@@ -530,11 +622,12 @@ fn main() {
     // client in another datacenter would keep reaching it. (A client that
     // follows the leader hangs on its next write there and moves on, so it
     // stops reading from the old leader before the new one takes writes.)
-    let pinned: Vec<String> = if (learner_nemesis || args.pinned_readers) && !args.txn {
-        addrs.clone()
-    } else {
-        Vec::new()
-    };
+    let pinned: Vec<String> =
+        if (learner_nemesis || split_nemesis || args.pinned_readers) && !args.txn {
+            addrs.clone()
+        } else {
+            Vec::new()
+        };
     for (r, addr) in pinned.into_iter().enumerate() {
         let stop = stop.clone();
         let history = history.clone();
@@ -566,8 +659,12 @@ fn main() {
         let n = args.nodes as usize;
         let spare = spare.clone();
         let voters: BTreeMap<u64, String> = (1..=args.nodes).zip(addrs.iter().cloned()).collect();
+        let keys = args.keys;
         thread::spawn(move || {
             let mut rng = StdRng::seed_from_u64(args.seed);
+            // The split nemesis's admin: the map authority for the run.
+            let mut split_admin = Admin::new(ShardMap::single(voters.clone()));
+            split_admin.timeout = Duration::from_secs(5);
             let note = |schedule: &Mutex<Vec<NemesisEvent>>, s: String| {
                 eprintln!("[{:>7.2}s] nemesis: {s}", start.elapsed().as_secs_f64());
                 schedule.lock().unwrap().push(NemesisEvent {
@@ -746,15 +843,44 @@ fn main() {
                             Err(e) => note(&schedule, format!("remove learner {sid} failed: {e}")),
                         }
                     }
+                    "split" => {
+                        let admin = &mut split_admin;
+                        if admin.map.shards.len() > 1 {
+                            let right = admin.map.shards[1].id;
+                            match admin.merge(0) {
+                                Ok(_) => {
+                                    note(&schedule, format!("merge shard {right} into shard 0"))
+                                }
+                                Err(e) => {
+                                    note(&schedule, format!("merge into shard 0 failed: {e}"))
+                                }
+                            }
+                        } else if admin.map.next_shard_id() >= u64::from(gap) {
+                            note(
+                                &schedule,
+                                "split skipped: the run's shard ports are used up".into(),
+                            );
+                        } else {
+                            let at = format!("reg{}", rng.gen_range(1..keys.max(2)));
+                            match admin.split(at.as_bytes()) {
+                                Ok(id) => note(
+                                    &schedule,
+                                    format!("split shard 0 at {at}: shard {id} takes [{at}, end)"),
+                                ),
+                                Err(e) => note(&schedule, format!("split at {at} failed: {e}")),
+                            }
+                        }
+                    }
                     other => eprintln!("unknown nemesis {other}"),
                 }
             }
+            split_admin
         })
     };
 
     thread::sleep(Duration::from_secs(args.duration));
     stop.store(true, Ordering::Relaxed);
-    nemesis_thread.join().unwrap();
+    let split_admin = nemesis_thread.join().unwrap();
     // Heal everything so the final reads can complete: resume and restart
     // first, then clear faults with retries until every node acknowledges.
     {
@@ -804,6 +930,28 @@ fn main() {
     }
     for w in workers {
         w.join().unwrap();
+    }
+    // The split nemesis merges back to one shard, so the final-state check
+    // below reads every register from shard 0 on every node.
+    if split_nemesis {
+        let mut admin = split_admin;
+        admin.timeout = Duration::from_secs(30);
+        while admin.map.shards.len() > 1 {
+            if let Err(e) = admin.merge(0) {
+                node_problems.push(format!("could not merge the split shards back: {e}"));
+                break;
+            }
+        }
+        match admin.leader(0) {
+            Ok((_, st)) if st.end.is_empty() => {}
+            Ok((_, st)) => node_problems.push(format!(
+                "shard 0 still ends at {:?} after the merge back",
+                String::from_utf8_lossy(&st.end)
+            )),
+            Err(e) => {
+                node_problems.push(format!("shard 0 has no leader after the merge back: {e}"))
+            }
+        }
     }
     node_problems.extend(
         not_answering(&every_addr, Duration::from_secs(20))
@@ -891,6 +1039,13 @@ fn main() {
         .iter()
         .map(|n| (n.id, n.dir.clone()))
         .collect();
+    let apply_errors = apply_errors(&dirs);
+    if apply_errors > 0 {
+        sanity.push(format!(
+            "{apply_errors} apply errors in the node logs ({})",
+            lsm::replicated::APPLY_ERROR_MARK
+        ));
+    }
     let report = serde_json::json!({
         "timestamp": ts,
         "machine": { "load_before": load_before, "load_after": load_after,
@@ -904,13 +1059,14 @@ fn main() {
                     // Which servers ran: check-quorum, and the negative
                     // control (if any) the nodes inherited.
                     "check_quorum": !args.no_check_quorum,
-                    "pinned_readers": (learner_nemesis || args.pinned_readers) && !args.txn,
+                    "pinned_readers": (learner_nemesis || split_nemesis || args.pinned_readers) && !args.txn,
                     "lock_ttl_ms": args.txn.then_some(args.lock_ttl_ms),
                     "negative_controls_build": cfg!(feature = "negative-controls"),
                     "rkv_break": std::env::var("RKV_BREAK").ok() },
         // How often the negative control's bug fired, from the node logs
         // (empty for a correct build).
         "rkv_break_fired": break_fired(&dirs),
+        "apply_errors": apply_errors,
         "stats": *stats,
         "history_len": history.len(),
         "checker": { "seconds": check_s, "peak_rss_mb_before": rss_before_check,
@@ -1096,7 +1252,7 @@ fn setup_txn(addrs: &[String], accounts: usize) -> (ShardMap, TxnRecord) {
 /// One register read; an answered one goes into the history (an
 /// unanswered read constrains nothing, so it is only counted).
 fn read_register(
-    client: &mut Client,
+    client: &mut dyn Register,
     key: u64,
     invoke: u64,
     start: Instant,
@@ -1126,7 +1282,7 @@ fn read_register(
         Err(lsm::replicated::ClientError::Unavailable(_)) => {
             st.reads_unresponded += 1;
         }
-        Err(_) => st.rejected += 1,
+        Err(e) => st.reject("read", &e),
     }
 }
 

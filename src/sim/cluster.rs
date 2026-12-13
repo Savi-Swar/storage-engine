@@ -264,6 +264,7 @@ pub fn run(seed: u64, cfg: &ClusterConfig, dir: &Path) -> Outcome {
     wc.raft_log_fault_per_million = cfg.raft_log_fault_per_million;
     wc.net.drop_per_million = cfg.drop_per_million;
     wc.net.dup_per_million = cfg.dup_per_million;
+    let apply_errors_before = crate::replicated::apply_errors();
     let world = World::new(wc);
     let w = world.clone();
     let cfg = cfg.clone();
@@ -284,6 +285,14 @@ pub fn run(seed: u64, cfg: &ClusterConfig, dir: &Path) -> Outcome {
     let mut failure = failure;
     if failure.is_none() && ok_ops_after_heal == 0 {
         failure = Some("no operation succeeded after the heal".into());
+    }
+    // A process-wide count: seeds run in one process, so another seed's
+    // error can show here too. Either way one happened and a seed fails.
+    let apply_errors = crate::replicated::apply_errors() - apply_errors_before;
+    if failure.is_none() && apply_errors > 0 {
+        failure = Some(format!(
+            "{apply_errors} apply errors: a request that passed admission was refused at apply"
+        ));
     }
     let ok = failure.is_none() && check == "linearizable";
     Outcome {

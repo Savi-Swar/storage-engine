@@ -80,6 +80,32 @@ after which the op is recorded as unresponded), and runs a seeded nemesis:
   clock behind the last timestamp, which must show as an SI violation or
   a wrong total. Prediction, addendum and short-run results:
   `results/evidence/campaigns/skew/`;
+- `split` (register mode, not in the default set; added 2026-12-13):
+  splits shard 0 at a random register key, and on its next turn merges
+  the right half back. Every register client routes through its own
+  `ShardedClient`, starting from the one-shard map and learning splits
+  only from `WrongShard` replies, so its map is stale after every split;
+  one reader per voter stays on that node's shard 0 (as with
+  `--pinned-readers`), so followers serve reads across the split. The
+  per-key linearizability check is unchanged: a read admitted before a
+  split and served after it, or a client whose map has a hole, must not
+  return a wrong value. Each split takes a new shard id and port, so with
+  this nemesis nodes sit 64 ports apart and a run splits at most 63
+  times. Partitions and stalls reach shard 0's servers only; kills and
+  pauses hit every shard of a node. The run merges back to one shard
+  before the final-state check, and fails if it cannot. On main before
+  PR 125 a 120 s run of this nemesis (seed 1, 4 splits and 4 merges) came
+  out not linearizable: a read answered "absent" for a key that had a
+  value. The same seed with the fixes is linearizable. Both were single
+  local runs;
+- apply errors (every nemesis, added 2026-12-13): a replica that refuses,
+  at apply, a request that passed admission answers the client with the
+  error and logs a line with `APPLY-ERROR`. Admission is meant to refuse
+  such a request first, so the report counts those lines over the node
+  logs (`apply_errors`) and a run with any is not a pass (it is listed
+  under `sanity_failures`). The simulator fails a seed the same way, and
+  the cluster tests fail if their process counted one. The report also
+  breaks the rejected operations down by reply (`stats.rejected_kinds`);
 - two switches for forcing a negative control's path. `--pinned-readers`
   (register mode) adds one reader per voter that never leaves its node, as
   the learner nemesis always does, so followers and deposed leaders serve
