@@ -91,7 +91,7 @@ guard_pid=$!
 t0=$(date +%s)
 # shellcheck disable=SC2086
 timeout $((d + 900)) "$JEPSEN" $flag --duration "$d" --seed "$seed" \
-  --trace-mb "$TRACE_MB" --dir "$w" --out "$c" >"$c/log.txt" 2>&1
+  --trace-mb "$TRACE_MB" --save-history --dir "$w" --out "$c" >"$c/log.txt" 2>&1
 rc=$?
 wall=$(($(date +%s) - t0))
 kill "$guard_pid" 2>/dev/null
@@ -126,6 +126,12 @@ if [ "$rc" -ne 0 ]; then
   fi
 fi
 gzip -9 "$c/log.txt"
+# The client history (register modes; `jepsen --recheck` reads it): kept
+# with a chunk that did not pass, dropped with one that did.
+for h in "$c"/*.history; do
+  [ -e "$h" ] || continue
+  if [ "$rc" -ne 0 ]; then gzip -6 "$h"; else rm -f "$h"; fi
+done
 rm -rf "$w"
 
 # This chunk's nemesis actions, one line in the job log, so they can be

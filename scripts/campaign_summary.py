@@ -86,6 +86,9 @@ def negative_control(cdir: str) -> dict:
         # node logs): a control that is not caught and never fired was not
         # exercised; one that fired and was not caught is a checker gap.
         "fired": docs[0].get("rkv_break_fired") if len(docs) == 1 else None,
+        # Register mode: what the search-free oracle counted in the
+        # control's history (absent reads, stale reads, lost writes).
+        "oracle": docs[0].get("oracle") if len(docs) == 1 else None,
         "caught": row.get("exit_code") == 1 and len(docs) == 1 and is_bad(docs[0]),
     }
 

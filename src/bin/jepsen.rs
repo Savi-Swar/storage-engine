@@ -55,7 +55,10 @@
 //! itself.
 
 use clap::Parser;
-use lsm::linearizability::{check_kv, CheckError, Event, Op};
+use lsm::linearizability::{
+    check_kv, check_kv_by_key, compare_searches, definite_violations, format_event, parse_event,
+    CheckError, Definite, Event, FailedSegment, Op, Search,
+};
 use lsm::replicated::shard::shard_addr;
 use lsm::replicated::{
     Admin, Client, ClientError, RequestKind, ResponseBody, ShardMap, ShardedClient, TxnError,
@@ -65,7 +68,7 @@ use rand::rngs::StdRng;
 use rand::{Rng, SeedableRng};
 use std::collections::BTreeMap;
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -160,6 +163,37 @@ struct Args {
     /// leaders serve reads too, not only the current leader.
     #[arg(long)]
     pinned_readers: bool,
+    /// Register mode: save the client history beside the report as
+    /// `<timestamp>.history`, written before the check starts, one event
+    /// per line (`key op value invoke respond result`, `-` for none).
+    #[arg(long)]
+    save_history: bool,
+    /// Check a saved history instead of running a cluster, to validate
+    /// the checker: each key's verdict, and what the history shows on its
+    /// face without any search (absent reads, stale reads, lost writes).
+    /// Prints one JSON object. Exits 1 if a key with such a violation
+    /// passes, or if `--reference` disagrees on any segment; else 0,
+    /// whatever the history's own verdict.
+    #[arg(long)]
+    recheck: Option<PathBuf>,
+    /// With `--recheck`: also run the search the checker replaced on every
+    /// segment of at most `--reference-max` events, and compare. (It is
+    /// cubic in a segment's length; whole histories are out of its reach.)
+    #[arg(long)]
+    reference: bool,
+    #[arg(long, default_value_t = 1000)]
+    reference_max: usize,
+    /// With `--recheck`, on a history that checks: plant this many
+    /// violations in it, one at a time (a read answered absent, a read
+    /// answered with an overwritten value, an acknowledged write no read
+    /// sees again), and count how many the checker refuses. Exit 1 if it
+    /// passes one. `--seed` picks where.
+    #[arg(long, default_value_t = 0)]
+    plant: usize,
+    /// With `--recheck`: write each key's first failing segment of at
+    /// most 400 events here, as `<history name>-key<k>.segment`.
+    #[arg(long)]
+    segments_out: Option<PathBuf>,
 }
 
 struct Node {
@@ -422,8 +456,276 @@ fn peak_rss_mb() -> Option<u64> {
     Some(kb / 1024)
 }
 
+/// One search's verdict on one key, for `--recheck`.
+fn recheck_verdict(r: &Result<usize, FailedSegment>, seconds: f64) -> serde_json::Value {
+    let definite = |d: &Definite| {
+        serde_json::json!({ "absent_reads": d.absent_reads, "stale_reads": d.stale_reads,
+                            "lost_writes": d.lost_writes })
+    };
+    match r {
+        Ok(segments) => serde_json::json!({ "verdict": "linearizable", "segments": segments,
+                                            "seconds": seconds }),
+        Err(f) => serde_json::json!({
+            "verdict": if f.error.is_violation() { "not linearizable" } else { "unknown" },
+            "seconds": seconds,
+            "failed_segment": {
+                "events": f.events.len(),
+                "starts": f.starts,
+                // What this segment shows on its face, given the values
+                // the register could hold when it began.
+                "definite": definite(&definite_violations(
+                    &f.events,
+                    Some(&f.starts.iter().copied().collect()),
+                )),
+            },
+        }),
+    }
+}
+
+/// One planted violation: `events` with a read or a write's reads changed
+/// so that the history is wrong on its face. None if this pick cannot be
+/// made wrong that way (the oracle must flag the result).
+fn plant_one(events: &[Event], kind: usize, rng: &mut StdRng) -> Option<Vec<Event>> {
+    let mut h = events.to_vec();
+    let acked: Vec<usize> = (0..h.len())
+        .filter(|&i| matches!(h[i].op, Op::Write(_)) && h[i].respond.is_some())
+        .collect();
+    let reads: Vec<usize> = (0..h.len())
+        .filter(|&i| matches!(h[i].op, Op::Read) && h[i].result.is_some_and(|v| v != 0))
+        .collect();
+    if acked.len() < 8 || reads.is_empty() {
+        return None;
+    }
+    let value = |h: &[Event], i: usize| match h[i].op {
+        Op::Write(v) => v,
+        Op::Read => unreachable!(),
+    };
+    match kind {
+        // A read answered absent.
+        0 => h[reads[rng.gen_range(0..reads.len())]].result = Some(0),
+        // A read answered with a value a few acknowledged writes old.
+        1 => {
+            let r = reads[rng.gen_range(0..reads.len())];
+            let before: Vec<usize> = acked
+                .iter()
+                .copied()
+                .filter(|&w| h[w].respond.unwrap() < h[r].invoke)
+                .collect();
+            let back = rng.gen_range(3..8);
+            let w = *before.get(before.len().checked_sub(back)?)?;
+            h[r].result = Some(value(&h, w));
+        }
+        // An acknowledged write no read sees: every read of its value
+        // answers with the value of a write acknowledged before it began.
+        _ => {
+            let at = rng.gen_range(4..acked.len());
+            let (w, old) = (acked[at], acked[at - 3]);
+            if h[old].respond.unwrap() >= h[w].invoke {
+                return None;
+            }
+            let (lost, prev) = (value(&h, w), value(&h, old));
+            for e in h.iter_mut() {
+                if matches!(e.op, Op::Read) && e.result == Some(lost) {
+                    e.result = Some(prev);
+                }
+            }
+        }
+    }
+    definite_violations(&h, None).any().then_some(h)
+}
+
+/// `--recheck --plant N`: the checker must refuse every planted violation.
+fn plant(
+    by_key: &BTreeMap<u64, Vec<Event>>,
+    n: usize,
+    seed: u64,
+    reference_max: usize,
+) -> (serde_json::Value, bool) {
+    const KINDS: [&str; 3] = ["absent read", "stale read", "lost write"];
+    let mut rng = StdRng::seed_from_u64(seed);
+    let keys: Vec<u64> = by_key.keys().copied().collect();
+    let (mut planted, mut refused) = ([0usize; 3], [0usize; 3]);
+    let (mut passed, mut long, mut longest, mut tries) = (Vec::new(), 0usize, 0usize, 0usize);
+    while planted.iter().sum::<usize>() < n && tries < n * 50 {
+        tries += 1;
+        let kind = tries % 3;
+        if planted[kind] > n / 3 {
+            continue;
+        }
+        let key = keys[rng.gen_range(0..keys.len())];
+        let Some(h) = plant_one(&by_key[&key], kind, &mut rng) else {
+            continue;
+        };
+        planted[kind] += 1;
+        let keyed: Vec<(u64, Event)> = h.into_iter().map(|e| (key, e)).collect();
+        match check_kv_by_key(&keyed, Search::Frontier)
+            .remove(&key)
+            .unwrap()
+        {
+            Err(f) if f.error.is_violation() => {
+                refused[kind] += 1;
+                long += usize::from(f.events.len() > reference_max);
+                longest = longest.max(f.events.len());
+            }
+            other => passed.push(format!(
+                "{} on key {key} (try {tries}): {}",
+                KINDS[kind],
+                other.map_or_else(|f| f.error.to_string(), |s| format!("{s} segments check")),
+            )),
+        }
+    }
+    let by_kind: serde_json::Map<String, serde_json::Value> = (0..3)
+        .map(|k| {
+            (
+                KINDS[k].to_string(),
+                serde_json::json!({ "planted": planted[k], "refused": refused[k] }),
+            )
+        })
+        .collect();
+    let ok = passed.is_empty() && planted.iter().sum::<usize>() == n;
+    (
+        serde_json::json!({
+            "seed": seed,
+            "requested": n,
+            "planted": planted.iter().sum::<usize>(),
+            "refused": refused.iter().sum::<usize>(),
+            "by_kind": by_kind,
+            // Planted violations the checker did not refuse.
+            "passed": passed,
+            // Refusals whose failing segment the replaced search could
+            // not have checked.
+            "refused_in_segments_longer_than_reference_max": long,
+            "longest_failing_segment": longest,
+        }),
+        ok,
+    )
+}
+
+/// `--recheck`: validate the checker against a saved history.
+#[allow(clippy::too_many_lines)]
+fn recheck(
+    path: &Path,
+    reference: bool,
+    reference_max: usize,
+    segments_out: Option<&Path>,
+    plant_n: usize,
+    seed: u64,
+) -> i32 {
+    let text = fs::read_to_string(path).expect("history file");
+    let mut by_key: BTreeMap<u64, Vec<(u64, Event)>> = BTreeMap::new();
+    let mut events = 0u64;
+    for (k, e) in text.lines().filter_map(parse_event) {
+        by_key.entry(k).or_default().push((k, e));
+        events += 1;
+    }
+    let stem = path
+        .file_stem()
+        .unwrap_or_default()
+        .to_string_lossy()
+        .into_owned();
+    let search = |h: &[(u64, Event)]| {
+        let t = Instant::now();
+        let r = check_kv_by_key(h, Search::Frontier)
+            .into_values()
+            .next()
+            .unwrap();
+        (r, t.elapsed().as_secs_f64())
+    };
+    let (mut keys, mut missed, mut disagree) = (serde_json::Map::new(), Vec::new(), Vec::new());
+    for (k, h) in &by_key {
+        let plain: Vec<Event> = h.iter().map(|(_, e)| e.clone()).collect();
+        let face = definite_violations(&plain, None);
+        let (new, new_s) = search(h);
+        if face.any() && new.is_ok() {
+            missed.push(*k);
+        }
+        let mut row = serde_json::json!({
+            "events": h.len(),
+            "definite": { "absent_reads": face.absent_reads, "stale_reads": face.stale_reads,
+                          "lost_writes": face.lost_writes },
+            "frontier": recheck_verdict(&new, new_s),
+        });
+        if reference {
+            // The replaced search recurses once per event of a segment.
+            let (plain, started) = (plain.clone(), Instant::now());
+            let c = thread::Builder::new()
+                .stack_size(1 << 28)
+                .spawn(move || compare_searches(&plain, 0, reference_max))
+                .unwrap()
+                .join()
+                .unwrap();
+            if !c.disagreements.is_empty() || c.failed.is_some() != new.is_err() {
+                disagree.push(*k);
+            }
+            row["reference"] = serde_json::json!({
+                "segments": c.segments,
+                "compared": c.compared,
+                "compared_events": c.compared_events,
+                "skipped_longer_than_max": c.skipped,
+                "longest_segment": c.longest,
+                "disagreements": c.disagreements,
+                "seconds": started.elapsed().as_secs_f64(),
+            });
+        }
+        if let (Some(dir), Err(f)) = (segments_out, &new) {
+            if f.events.len() <= 400 {
+                fs::create_dir_all(dir).unwrap();
+                let starts: Vec<String> = f.starts.iter().map(|s| s.to_string()).collect();
+                let mut out = format!("# starts: {}\n", starts.join(" "));
+                for e in &f.events {
+                    out.push_str(&format_event(*k, e));
+                    out.push('\n');
+                }
+                fs::write(dir.join(format!("{stem}-key{k}.segment")), out).unwrap();
+            }
+        }
+        keys.insert(k.to_string(), row);
+    }
+    let mut planted = (serde_json::Value::Null, true);
+    if plant_n > 0 {
+        let clean = keys
+            .values()
+            .all(|r| r["frontier"]["verdict"] == "linearizable");
+        if clean {
+            let plain: BTreeMap<u64, Vec<Event>> = by_key
+                .iter()
+                .map(|(k, h)| (*k, h.iter().map(|(_, e)| e.clone()).collect()))
+                .collect();
+            planted = plant(&plain, plant_n, seed, reference_max);
+        } else {
+            planted = (
+                serde_json::json!("skipped: the history does not check"),
+                false,
+            );
+        }
+    }
+    let report = serde_json::json!({
+        "history": path.file_name().unwrap_or_default().to_string_lossy(),
+        "events": events,
+        "keys": keys,
+        // Keys the history shows broken on its face that the checker passed.
+        "definite_violations_passed": missed,
+        "reference_max_events": if reference { serde_json::json!(reference_max) } else { serde_json::Value::Null },
+        // Keys with a compared segment on which the two searches differ.
+        "searches_disagree": if reference { serde_json::json!(disagree) } else { serde_json::Value::Null },
+        "planted": planted.0,
+    });
+    println!("{}", serde_json::to_string_pretty(&report).unwrap());
+    i32::from(!missed.is_empty() || !disagree.is_empty() || !planted.1)
+}
+
 fn main() {
     let args = Args::parse();
+    if let Some(path) = &args.recheck {
+        std::process::exit(recheck(
+            path,
+            args.reference,
+            args.reference_max,
+            args.segments_out.as_deref(),
+            args.plant,
+            args.seed,
+        ));
+    }
     let rkv = std::env::current_exe()
         .expect("exe")
         .parent()
@@ -1003,19 +1305,55 @@ fn main() {
     }
 
     let history = std::mem::take(&mut *history.lock().unwrap());
+    let ts = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_secs();
+    // Saved before the check, so a check that is killed leaves it behind.
+    if args.save_history && !args.txn {
+        fs::create_dir_all(&args.out).unwrap();
+        let mut text = String::with_capacity(history.len() * 40);
+        for (k, e) in &history {
+            text.push_str(&format_event(*k, e));
+            text.push('\n');
+        }
+        fs::write(args.out.join(format!("{ts}.history")), text).unwrap();
+    }
     // The checker's own cost: its wall time, and this process's peak RSS
     // just before and just after (the after figure includes the checker).
     let (rss_before_check, check_started) = (peak_rss_mb(), Instant::now());
     let verdict = check_kv(&history);
     let check_s = check_started.elapsed().as_secs_f64();
+    // A second check that shares no code with the search: what the history
+    // shows wrong on its face, key by key. The search must have refused
+    // any history this flags; one it passed is reported as a violation.
+    let mut by_key: BTreeMap<u64, Vec<Event>> = BTreeMap::new();
+    for (k, e) in &history {
+        by_key.entry(*k).or_default().push(e.clone());
+    }
+    let mut oracle = Definite::default();
+    let mut oracle_keys = Vec::new();
+    for (k, h) in &by_key {
+        let d = definite_violations(h, None);
+        if d.any() {
+            oracle_keys.push(*k);
+        }
+        oracle.absent_reads += d.absent_reads;
+        oracle.stale_reads += d.stale_reads;
+        oracle.lost_writes.extend(d.lost_writes);
+    }
+    let verdict = match verdict {
+        Ok(()) if oracle.any() => Err(CheckError::NotLinearizable(format!(
+            "the search passed a history that is wrong on its face: keys {oracle_keys:?}, \
+             {} absent reads, {} stale reads, lost writes {:?}",
+            oracle.absent_reads, oracle.stale_reads, oracle.lost_writes
+        ))),
+        v => v,
+    };
     let rss_after_check = peak_rss_mb();
     let load_after = loadavg();
     let stats = stats.lock().unwrap();
     let schedule = schedule.lock().unwrap();
-    let ts = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap()
-        .as_secs();
     // Checks that keep an empty or nemesis-free run from passing.
     let ok_ops = stats.writes_ok + stats.reads_ok + stats.txn_committed + stats.txn_audits;
     let min_ops = args
@@ -1071,6 +1409,10 @@ fn main() {
         "history_len": history.len(),
         "checker": { "seconds": check_s, "peak_rss_mb_before": rss_before_check,
                      "peak_rss_mb_after": rss_after_check },
+        // Register mode: violations found without a search (see
+        // `definite_violations`). All zero whenever the search passes.
+        "oracle": { "absent_reads": oracle.absent_reads, "stale_reads": oracle.stale_reads,
+                    "lost_writes": oracle.lost_writes.len(), "keys": oracle_keys },
         "nemesis_schedule": *schedule,
         "final_state_mismatch": final_mismatch,
         // null when the checker ran out of budget: unknown, not a violation.

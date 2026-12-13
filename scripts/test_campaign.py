@@ -30,6 +30,7 @@ mkdir -p "$dir/n1/data/shard-0" "$out"
 echo "node 1 log" > "$dir/n1/node1.log"
 echo "1796400000000 shard=0 apply idx=5 tso -> ts=7" > "$dir/n1/data/shard-0/trace.3"
 echo "{\\"params\\": {\\"duration_s\\": $d, \\"seed\\": $seed}, \\"nemesis_schedule\\": [1, 2]}" > "$out/1796400000.json"
+echo "0 W 1 10 20 -" > "$out/1796400000.history"
 printf 'rss 1 n1 2048 1024\\nrss 2 n1 4096 1024\\nrss 2 n2 1024 512\\n' >> out/resources.log
 echo "stub ran seed $seed"
 sleep "${STUB_SLEEP:-0}"
@@ -165,6 +166,10 @@ class Chunk(unittest.TestCase):
         )
         self.assertFalse(os.path.exists(os.path.join(self.d, "out/0/nodes")))
         self.assertTrue(os.path.exists(os.path.join(self.d, "out/0/log.txt.gz")))
+        # A chunk that passed does not keep its client history.
+        left = [f for f in os.listdir(os.path.join(self.d, "out/0")) if "history" in f]
+        self.assertEqual(left, [])
+        self.assertIn("--save-history", Path(self.d, "args.txt").read_text())
         self.assertEqual(Path(self.d, "out/state/left").read_text().strip(), "900")
 
     def test_each_mode_passes_its_flags(self):
@@ -195,6 +200,10 @@ class Chunk(unittest.TestCase):
         nodes = sorted(os.listdir(os.path.join(self.d, "out/0/nodes")))
         self.assertEqual(nodes, ["n1_data_shard-0_trace.3.gz", "n1_node1.log.gz"])
         self.assertTrue(os.path.exists(os.path.join(self.d, "out/state/bad")))
+        # Its client history is kept too, for `jepsen --recheck`.
+        self.assertTrue(
+            os.path.exists(os.path.join(self.d, "out/0/1796400000.history.gz"))
+        )
         self.assertEqual(self.run_chunk(1), {"go": "false"})
 
     def test_an_invalid_chunk_keeps_logs_and_reruns_its_load(self):
@@ -474,7 +483,12 @@ class Summary(unittest.TestCase):
                 arts,
                 "campaign-learner-negative-control",
                 {
-                    "2.json": {**ok, "linearizable": neg_lin, "violation": "key 1"},
+                    "2.json": {
+                        **ok,
+                        "linearizable": neg_lin,
+                        "violation": "key 1",
+                        "oracle": {"absent_reads": 8, "stale_reads": 0, "lost_writes": 0},
+                    },
                     "chunk.json": {**row, "seed": 99000, "exit_code": neg_rc},
                 },
             )
@@ -495,6 +509,8 @@ class Summary(unittest.TestCase):
                 "exit_code": 1,
                 "linearizable": [False],
                 "fired": None,
+                # What the search-free oracle counted, carried as reported.
+                "oracle": {"absent_reads": 8, "stale_reads": 0, "lost_writes": 0},
                 "caught": True,
             },
         )
