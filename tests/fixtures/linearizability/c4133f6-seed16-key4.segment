@@ -1,0 +1,9 @@
+# source: a server built from c4133f6 (main before PR 125); jepsen --duration 120 --nemesis split,kill,pause,partition,stall --seed 16
+# class: absent read
+# starts: 86
+4 R - 1858540 2248049 0
+4 R - 2153030 2630341 91
+4 R - 2160678 2641411 91
+4 W 91 2510353 2540395 -
+4 R - 2641384 2671331 91
+4 W 97 2671325 2716340 -

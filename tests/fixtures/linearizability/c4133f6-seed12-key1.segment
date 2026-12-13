@@ -1,0 +1,10 @@
+# source: a server built from c4133f6 (main before PR 125); jepsen --duration 120 --nemesis split,kill,pause,partition,stall --seed 12
+# class: lost write
+# note: write 957 was invoked at 31.756 s and acknowledged at 32.242 s; at 32.17 s the nemesis did: split shard 0 at reg1: shard 3 takes [reg1, end)
+# starts: 947
+1 R - 31587857 31708709 947
+1 W 954 31665742 31748010 -
+1 W 956 31712763 32196093 -
+1 W 957 31755880 32241821 -
+1 R - 31759913 32245956 0
+1 R - 32241822 32743868 954

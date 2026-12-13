@@ -10,7 +10,7 @@
 
 #![allow(dead_code)]
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Op {
@@ -72,6 +72,25 @@ pub fn check_register(events: &[Event], initial: u64) -> Result<(), CheckError> 
     check_register_in_segments(events, initial, BUDGET).map(|_| ())
 }
 
+/// Which search decides a segment. `Frontier` is the checker. `Reference`
+/// is the search it replaced on 2026-12-13, kept to validate it: the two
+/// must agree wherever the reference can finish (it needs time cubic in a
+/// segment's length).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Search {
+    Frontier,
+    Reference,
+}
+
+/// A segment that did not check: why, the values the register could hold
+/// when the segment began, and the segment's events in invocation order.
+#[derive(Clone, Debug)]
+pub struct FailedSegment {
+    pub error: CheckError,
+    pub starts: Vec<u64>,
+    pub events: Vec<Event>,
+}
+
 /// `check_register` with a search budget, returning how many segments the
 /// history was cut into.
 fn check_register_in_segments(
@@ -79,6 +98,99 @@ fn check_register_in_segments(
     initial: u64,
     budget: usize,
 ) -> Result<usize, CheckError> {
+    walk(events, initial, budget, Search::Frontier).map_err(|f| f.error)
+}
+
+/// Cut one register's history into segments and search each with `search`.
+fn walk(
+    events: &[Event],
+    initial: u64,
+    budget: usize,
+    search: Search,
+) -> Result<usize, FailedSegment> {
+    walk_with(events, initial, &mut |seg, states| match search {
+        Search::Frontier => check_segment(seg, states, budget),
+        Search::Reference => check_segment_cubic(seg, states, budget),
+    })
+}
+
+/// How the two searches compare on one register's history, segment by
+/// segment. The reference needs time cubic in a segment's length, so it
+/// runs only on segments of at most `max_events` events; the rest are
+/// counted, not compared.
+#[derive(Clone, Debug, Default)]
+pub struct Comparison {
+    /// Segments the checker searched (the last one failed if `failed`).
+    pub segments: usize,
+    /// Of those, the ones the reference searched too.
+    pub compared: usize,
+    /// Events in the compared segments.
+    pub compared_events: usize,
+    /// Segments too long for the reference, and the longest segment.
+    pub skipped: usize,
+    pub longest: usize,
+    /// Compared segments on which the two differ: in the set of values
+    /// the register can end with, or in whether the segment checks.
+    pub disagreements: Vec<String>,
+    /// The checker's first failing segment, if any.
+    pub failed: Option<FailedSegment>,
+}
+
+/// Whether two searches of one segment agree: on the values the register
+/// can end with, or on refusing it (a violation and an exhausted budget
+/// are different answers).
+fn same_answer(a: &Result<HashSet<u64>, CheckError>, b: &Result<HashSet<u64>, CheckError>) -> bool {
+    match (a, b) {
+        (Ok(a), Ok(b)) => a == b,
+        (Err(a), Err(b)) => a.is_violation() == b.is_violation(),
+        _ => false,
+    }
+}
+
+/// See [`Comparison`].
+pub fn compare_searches(events: &[Event], initial: u64, max_events: usize) -> Comparison {
+    let mut c = Comparison::default();
+    let r = walk_with(events, initial, &mut |seg, states| {
+        let new = check_segment(seg, states, BUDGET);
+        c.segments += 1;
+        c.longest = c.longest.max(seg.len());
+        if seg.len() > max_events {
+            c.skipped += 1;
+            return new;
+        }
+        c.compared += 1;
+        c.compared_events += seg.len();
+        let old = check_segment_cubic(seg, states, BUDGET);
+        if !same_answer(&new, &old) {
+            c.disagreements.push(format!(
+                "segment {} ({} events from {}): checker {}, reference {}",
+                c.segments,
+                seg.len(),
+                seg[0].invoke,
+                new.as_ref()
+                    .map_or_else(|e| e.to_string(), |v| format!("{v:?}")),
+                old.as_ref()
+                    .map_or_else(|e| e.to_string(), |v| format!("{v:?}")),
+            ));
+        }
+        new
+    });
+    c.failed = r.err();
+    c
+}
+
+/// One segment and the values it may start from, to the values it may
+/// end with.
+type SegmentSearch<'a> =
+    dyn FnMut(&[Event], &HashSet<u64>) -> Result<HashSet<u64>, CheckError> + 'a;
+
+/// Cut one register's history into segments and hand each, with the
+/// values the register may hold when it begins, to `search`.
+fn walk_with(
+    events: &[Event],
+    initial: u64,
+    search: &mut SegmentSearch<'_>,
+) -> Result<usize, FailedSegment> {
     // A read that never got a response observed nothing and constrains
     // nothing: it can be dropped from the history outright. Keeping it
     // would double the search space per such read.
@@ -127,7 +239,16 @@ fn check_register_in_segments(
     for i in 0..=kept.len() {
         let cut = i == kept.len() || (i > start && max_respond < kept[i].invoke);
         if cut && i > start {
-            states = check_segment(&kept[start..i], &states, budget)?;
+            let seg = &kept[start..i];
+            states = search(seg, &states).map_err(|error| {
+                let mut starts: Vec<u64> = states.iter().copied().collect();
+                starts.sort_unstable();
+                FailedSegment {
+                    error,
+                    starts,
+                    events: seg.to_vec(),
+                }
+            })?;
             segments += 1;
             start = i;
         }
@@ -266,7 +387,6 @@ fn describe(events: &[Event], starts: &[u64], states: usize, furthest: usize) ->
 
 /// The search `check_segment` replaced, kept as its reference: a flag per
 /// event in every state and a predecessor list per event.
-#[cfg(test)]
 fn check_segment_cubic(
     events: &[Event],
     starts: &HashSet<u64>,
@@ -329,7 +449,6 @@ fn check_segment_cubic(
 
 /// Depth-first search over linearizations of `events`, recording the
 /// register's value at the end of every complete one in `ends`.
-#[cfg(test)]
 fn explore_cubic(
     events: &[Event],
     preds: &[Vec<usize>],
@@ -398,6 +517,179 @@ fn check_kv_with_budget(events: &[(u64, Event)], budget: usize) -> Result<(), Ch
         }
     }
     unknown.map_or(Ok(()), Err)
+}
+
+/// Each key's verdict on its own, by either search: how many segments its
+/// history was cut into, or the first segment that did not check. For
+/// validating the checker against saved histories (`jepsen --recheck`).
+pub fn check_kv_by_key(
+    events: &[(u64, Event)],
+    search: Search,
+) -> BTreeMap<u64, Result<usize, FailedSegment>> {
+    let mut by_key: BTreeMap<u64, Vec<Event>> = BTreeMap::new();
+    for (k, e) in events {
+        by_key.entry(*k).or_default().push(e.clone());
+    }
+    by_key
+        .into_iter()
+        .map(|(k, h)| (k, walk(&h, 0, BUDGET, search)))
+        .collect()
+}
+
+/// Violations a register's history shows on its face, found without any
+/// search, so a checker can be held against them. Each is certain: write
+/// values are unique and nothing deletes a register.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Definite {
+    /// Reads that returned 0 ("never written") although a write had been
+    /// acknowledged before the read was invoked.
+    pub absent_reads: u64,
+    /// Reads that returned a value `u` although some other write was
+    /// invoked after `u`'s write was acknowledged and was itself
+    /// acknowledged before the read was invoked.
+    pub stale_reads: u64,
+    /// Acknowledged writes that a stale read skipped over (it returned an
+    /// older written value after they were acknowledged) and that no read
+    /// ever returned: written, acknowledged, and never seen.
+    pub lost_writes: Vec<u64>,
+}
+
+impl Definite {
+    pub fn any(&self) -> bool {
+        self.absent_reads + self.stale_reads > 0
+    }
+}
+
+/// See [`Definite`]. For a whole history `starts` is `None`: the register
+/// begins at 0, and a read of a value no write produced is unexplained
+/// and proves nothing here. For one segment of a history `starts` holds
+/// the values the register could have when the segment began: a read of a
+/// value written before the segment is wrong at once if that value is not
+/// one of them.
+pub fn definite_violations(events: &[Event], starts: Option<&HashSet<u64>>) -> Definite {
+    // When each value's write was acknowledged (None: never).
+    let mut acked: HashMap<u64, Option<u64>> = HashMap::new();
+    // Acknowledged writes by response time, with the latest invocation
+    // among those acknowledged so far, and which write that was.
+    let mut by_respond: Vec<(u64, u64, u64)> = Vec::new();
+    for e in events {
+        if let Op::Write(v) = e.op {
+            acked.insert(v, e.respond);
+            if let Some(r) = e.respond {
+                by_respond.push((r, e.invoke, v));
+            }
+        }
+    }
+    by_respond.sort_unstable();
+    let mut latest: Vec<(u64, u64, u64)> = Vec::with_capacity(by_respond.len());
+    for (r, i, v) in by_respond {
+        match latest.last() {
+            Some(&(_, li, lv)) if li >= i => latest.push((r, li, lv)),
+            _ => latest.push((r, i, v)),
+        }
+    }
+    let read_values: HashSet<u64> = events
+        .iter()
+        .filter(|e| e.op == Op::Read && e.respond.is_some())
+        .filter_map(|e| e.result)
+        .collect();
+    let mut d = Definite::default();
+    let mut skipped: HashSet<u64> = HashSet::new();
+    for e in events {
+        let (Op::Read, Some(_), Some(u)) = (&e.op, e.respond, e.result) else {
+            continue;
+        };
+        let count = |d: &mut Definite| {
+            if u == 0 {
+                d.absent_reads += 1;
+            } else {
+                d.stale_reads += 1;
+            }
+        };
+        // A write invoked after this time and acknowledged before the
+        // read began makes the read stale: the acknowledgement of `u`'s
+        // own write (None: `u` was there before every event here).
+        let after = match (acked.get(&u), starts) {
+            (Some(Some(r)), _) => Some(*r),
+            // Seen but never acknowledged: when it took effect is unknown.
+            (Some(None), _) => continue,
+            // The register's first value.
+            (None, None) if u == 0 => None,
+            // A value nothing here wrote: unexplained, not this kind.
+            (None, None) => continue,
+            // Written before the segment, and still possible at its start.
+            (None, Some(s)) if s.contains(&u) => None,
+            // Written before the segment and overwritten before it too.
+            (None, Some(_)) => {
+                count(&mut d);
+                continue;
+            }
+        };
+        // Of the writes acknowledged before this read began, the one
+        // invoked last.
+        let n = latest.partition_point(|(r, _, _)| *r < e.invoke);
+        if n == 0 {
+            continue;
+        }
+        let (_, invoked, w) = latest[n - 1];
+        if after.is_none_or(|a| invoked > a) {
+            count(&mut d);
+            // An absent read skips a write without saying it is gone.
+            if u != 0 {
+                skipped.insert(w);
+            }
+        }
+    }
+    d.lost_writes = skipped
+        .into_iter()
+        .filter(|w| !read_values.contains(w))
+        .collect();
+    d.lost_writes.sort_unstable();
+    d
+}
+
+/// One event as a line of a saved history: `key op value invoke respond
+/// result`, with `-` for a field the event does not have.
+pub fn format_event(key: u64, e: &Event) -> String {
+    let opt = |v: Option<u64>| v.map_or("-".to_string(), |v| v.to_string());
+    match e.op {
+        Op::Write(v) => format!("{key} W {v} {} {} -", e.invoke, opt(e.respond)),
+        Op::Read => format!(
+            "{key} R - {} {} {}",
+            e.invoke,
+            opt(e.respond),
+            opt(e.result)
+        ),
+    }
+}
+
+/// The inverse of [`format_event`]; `None` for a line that is not one.
+pub fn parse_event(line: &str) -> Option<(u64, Event)> {
+    let f: Vec<&str> = line.split_whitespace().collect();
+    if f.len() != 6 {
+        return None;
+    }
+    let opt = |s: &str| -> Option<Option<u64>> {
+        if s == "-" {
+            Some(None)
+        } else {
+            s.parse().ok().map(Some)
+        }
+    };
+    let op = match f[1] {
+        "W" => Op::Write(f[2].parse().ok()?),
+        "R" => Op::Read,
+        _ => return None,
+    };
+    Some((
+        f[0].parse().ok()?,
+        Event {
+            op,
+            invoke: f[3].parse().ok()?,
+            respond: opt(f[4])?,
+            result: opt(f[5])?,
+        },
+    ))
 }
 
 #[cfg(test)]
@@ -946,6 +1238,282 @@ mod tests {
             "{:?}",
             t.elapsed()
         );
+    }
+
+    // ---- Violations found without a search, and the saved-history format.
+
+    #[test]
+    fn definite_violations_are_found_without_a_search() {
+        // Clean: write 1, read 1, write 2, read 2.
+        let clean = vec![w(1, 0, 2), rd(1, 3, 4), w(2, 5, 6), rd(2, 7, 8)];
+        assert!(!definite_violations(&clean, None).any());
+        // An absent read after an acknowledged write.
+        let absent = vec![w(1, 0, 2), rd(0, 3, 4)];
+        let d = definite_violations(&absent, None);
+        assert_eq!((d.absent_reads, d.stale_reads), (1, 0));
+        // The write it skipped is not called lost: the read was wrong.
+        assert!(d.lost_writes.is_empty());
+        // A lost write: 2 was acknowledged, and every later read sees 1.
+        let lost = vec![w(1, 0, 2), w(2, 5, 6), rd(1, 7, 8), rd(1, 9, 10)];
+        let d = definite_violations(&lost, None);
+        assert_eq!((d.absent_reads, d.stale_reads), (0, 2));
+        assert_eq!(d.lost_writes, vec![2]);
+        // A stale read of a write that is read later: stale, not lost.
+        let stale = vec![w(1, 0, 2), w(2, 5, 6), rd(1, 7, 8), rd(2, 9, 10)];
+        let d = definite_violations(&stale, None);
+        assert_eq!((d.stale_reads, d.lost_writes.len()), (1, 0));
+        // Overlap is not a violation: the read began before 2 was
+        // acknowledged, and 2 began before 1 was.
+        let overlap = vec![w(1, 0, 4), w(2, 3, 9), rd(1, 8, 10)];
+        assert!(!definite_violations(&overlap, None).any());
+        let overlap = vec![w(1, 0, 6), w(2, 5, 7), rd(1, 8, 10)];
+        assert!(!definite_violations(&overlap, None).any());
+        // A value nothing here wrote: nothing is claimed for a whole
+        // history; in a segment it was written before the segment.
+        let prior = vec![w(2, 5, 6), rd(7, 8, 9)];
+        assert!(!definite_violations(&prior, None).any());
+        let held = |v: &[u64]| v.iter().copied().collect::<HashSet<u64>>();
+        assert_eq!(
+            definite_violations(&prior, Some(&held(&[7]))).stale_reads,
+            1
+        );
+        // In a segment, a read of a value the register could not hold
+        // when the segment began is wrong on its own.
+        let alone = vec![rd(7, 8, 9)];
+        assert!(!definite_violations(&alone, Some(&held(&[7, 9]))).any());
+        assert_eq!(
+            definite_violations(&alone, Some(&held(&[9]))).stale_reads,
+            1
+        );
+        let alone = vec![rd(0, 8, 9)];
+        assert_eq!(
+            definite_violations(&alone, Some(&held(&[9]))).absent_reads,
+            1
+        );
+        assert!(!definite_violations(&alone, Some(&held(&[0]))).any());
+        // Every history the oracle flags, both searches refuse.
+        for h in [&absent, &lost, &stale] {
+            for s in [Search::Frontier, Search::Reference] {
+                assert!(walk(h, 0, BUDGET, s).unwrap_err().error.is_violation());
+            }
+        }
+    }
+
+    /// On random histories the oracle never flags one the searches pass.
+    #[test]
+    fn the_oracle_flags_only_histories_the_searches_refuse() {
+        let mut r = Rng(0x5EED_0003);
+        let (mut flagged, mut refused) = (0, 0);
+        for case in 0..20_000 {
+            let h = random_history(&mut r);
+            let verdict = check_register_in_segments(&h, 0, BUDGET);
+            refused += verdict.is_err() as u32;
+            if definite_violations(&h, None).any() {
+                flagged += 1;
+                assert!(verdict.is_err(), "case {case}: flagged and passed\n{h:#?}");
+            }
+        }
+        eprintln!("{flagged} flagged of {refused} refused");
+        assert!(flagged > 500 && refused > flagged, "{flagged} {refused}");
+    }
+
+    /// What counts as the two searches differing on a segment.
+    #[test]
+    fn two_searches_agree_only_on_the_same_answer() {
+        let ends = |v: &[u64]| Ok(v.iter().copied().collect::<HashSet<u64>>());
+        let bad = || Err(CheckError::NotLinearizable(String::new()));
+        let unknown = || Err(CheckError::Unknown(String::new()));
+        assert!(same_answer(&ends(&[1, 2]), &ends(&[2, 1])));
+        assert!(same_answer(&bad(), &bad()));
+        assert!(same_answer(&unknown(), &unknown()));
+        // A different set of end values, even a larger one.
+        assert!(!same_answer(&ends(&[1]), &ends(&[1, 2])));
+        assert!(!same_answer(&ends(&[1]), &bad()));
+        assert!(!same_answer(&bad(), &ends(&[1])));
+        assert!(!same_answer(&bad(), &unknown()));
+        assert!(!same_answer(&ends(&[1]), &unknown()));
+    }
+
+    /// `compare_searches` runs both searches on the short segments only.
+    #[test]
+    fn compare_searches_counts_what_it_compared() {
+        // Two segments of one event, one of four, one of one.
+        let mut h = vec![w(1, 0, 2), rd(1, 10, 12)];
+        h.extend([
+            w(2, 20, 40),
+            rd(1, 21, 22),
+            rd(2, 23, 24),
+            rd(2, 25, 26),
+            rd(2, 41, 42),
+        ]);
+        let c = compare_searches(&h, 0, 1_000);
+        assert_eq!((c.segments, c.compared, c.skipped, c.longest), (4, 4, 0, 4));
+        assert_eq!(c.compared_events, 7);
+        assert!(c.disagreements.is_empty() && c.failed.is_none());
+        // With a limit of 3 events the long segment is counted, not compared.
+        let c = compare_searches(&h, 0, 3);
+        assert_eq!((c.segments, c.compared, c.skipped), (4, 3, 1));
+        // A violation stops the walk at its segment, compared like the rest.
+        h.push(rd(1, 50, 51));
+        let c = compare_searches(&h, 0, 1_000);
+        assert_eq!((c.segments, c.compared), (5, 5));
+        assert!(c.disagreements.is_empty());
+        assert!(c.failed.unwrap().error.is_violation());
+    }
+
+    #[test]
+    fn a_saved_history_line_round_trips() {
+        let mut lost = w(5, 10, 0);
+        lost.respond = None;
+        let mut unread = rd(0, 1, 2);
+        (unread.respond, unread.result) = (None, None);
+        for (k, e) in [
+            (3, w(7, 10, 20)),
+            (0, rd(0, 11, 12)),
+            (9, lost),
+            (1, unread),
+        ] {
+            let line = format_event(k, &e);
+            let (k2, e2) = parse_event(&line).unwrap_or_else(|| panic!("{line}"));
+            assert_eq!((k, format!("{e:?}")), (k2, format!("{e2:?}")), "{line}");
+        }
+        assert!(parse_event("# a comment").is_none());
+        assert!(parse_event("1 X - 1 2 -").is_none());
+    }
+
+    /// Segments recorded from real runs that are known to be wrong
+    /// (`tests/fixtures/linearizability/`, see its README): the first
+    /// segment that did not check, with the values the register could
+    /// hold when it began. Most come from servers built from c4133f6,
+    /// main before PR 125, under the split nemesis. Both searches must
+    /// refuse every one, and the search-free oracle must find in it the
+    /// kind of violation the file names. A checker that passes one of
+    /// these cannot certify a clean campaign.
+    #[test]
+    fn recorded_bad_segments_are_refused_by_both_searches() {
+        let dir =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/linearizability");
+        let (mut absent, mut lost, mut stale) = (0, 0, 0);
+        let mut names: Vec<_> = std::fs::read_dir(&dir)
+            .unwrap()
+            .map(|e| e.unwrap().path())
+            .filter(|p| p.extension().is_some_and(|x| x == "segment"))
+            .collect();
+        names.sort();
+        for path in &names {
+            let name = path.file_name().unwrap().to_string_lossy().into_owned();
+            let text = std::fs::read_to_string(path).unwrap();
+            let header = |key: &str| {
+                text.lines()
+                    .find_map(|l| l.strip_prefix(&format!("# {key}: ")))
+                    .unwrap_or_else(|| panic!("{name}: no '# {key}:' line"))
+                    .to_string()
+            };
+            let starts: HashSet<u64> = header("starts")
+                .split_whitespace()
+                .map(|s| s.parse().unwrap())
+                .collect();
+            let events: Vec<Event> = text
+                .lines()
+                .filter_map(parse_event)
+                .map(|(_, e)| e)
+                .collect();
+            assert!(!events.is_empty(), "{name}: no events");
+            for (which, r) in [
+                ("frontier", check_segment(&events, &starts, BUDGET)),
+                ("reference", check_segment_cubic(&events, &starts, BUDGET)),
+            ] {
+                match r {
+                    Err(e) if e.is_violation() => {}
+                    other => panic!("{name}: the {which} search says {other:?}"),
+                }
+            }
+            let face = definite_violations(&events, Some(&starts));
+            match header("class").as_str() {
+                "absent read" => {
+                    assert!(face.absent_reads > 0, "{name}: {face:?}");
+                    absent += 1;
+                }
+                "lost write" => {
+                    assert!(!face.lost_writes.is_empty(), "{name}: {face:?}");
+                    assert!(face.stale_reads > 0, "{name}: {face:?}");
+                    lost += 1;
+                }
+                "stale read" => {
+                    assert!(face.stale_reads > 0, "{name}: {face:?}");
+                    stale += 1;
+                }
+                other => panic!("{name}: unknown class {other:?}"),
+            }
+        }
+        eprintln!("{absent} absent-read, {lost} lost-write, {stale} stale-read segments");
+        assert!(absent >= 1 && lost >= 1, "{absent} {lost} {stale}");
+    }
+
+    fn recorded_history(name: &str) -> Vec<Event> {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/fixtures/linearizability")
+            .join(name);
+        let text = std::fs::read_to_string(path).unwrap();
+        text.lines()
+            .filter_map(parse_event)
+            .map(|(_, e)| e)
+            .collect()
+    }
+
+    /// One key's whole history from a run against c4133f6, through the
+    /// same walk a campaign chunk takes (quiescent cuts, then the search
+    /// per segment): refused, for the write the oracle names, and with the
+    /// replaced search agreeing on every segment up to the failing one.
+    #[test]
+    fn a_recorded_history_with_a_lost_write_is_refused() {
+        let h = recorded_history("c4133f6-seed13-key3.history");
+        assert_eq!(h.len(), 9_879);
+        let face = definite_violations(&h, None);
+        assert_eq!(
+            (face.lost_writes.as_slice(), face.stale_reads),
+            (&[5475][..], 2)
+        );
+        let keyed: Vec<(u64, Event)> = h.iter().cloned().map(|e| (3, e)).collect();
+        assert!(check_kv(&keyed).unwrap_err().is_violation());
+        let c = compare_searches(&h, 0, 400);
+        assert!(c.disagreements.is_empty(), "{:?}", c.disagreements);
+        assert!(c.compared > 2_000, "{c:?}");
+        let failed = c.failed.expect("the walk stops at the bad segment");
+        assert!(failed.error.is_violation());
+        assert!(failed.events.iter().any(|e| e.op == Op::Write(5475)));
+    }
+
+    /// One key's whole history from a run on the fixed server checks, and
+    /// the oracle finds nothing in it; with one read changed to a value
+    /// that was overwritten, or to absent, it is refused.
+    #[test]
+    fn a_recorded_clean_history_checks_until_a_read_is_changed() {
+        let h = recorded_history("fix-seed31-key4.history");
+        assert_eq!(h.len(), 4_856);
+        assert!(!definite_violations(&h, None).any());
+        let keyed = |h: &[Event]| h.iter().cloned().map(|e| (4, e)).collect::<Vec<_>>();
+        check_kv(&keyed(&h)).unwrap();
+        let c = compare_searches(&h, 0, 400);
+        assert!(c.disagreements.is_empty() && c.failed.is_none(), "{c:?}");
+        // Every 97th read that saw a value: answer absent instead. That
+        // is wrong unless the read overlaps the register's first write.
+        let reads: Vec<usize> = (0..h.len())
+            .filter(|&i| h[i].op == Op::Read && h[i].result.is_some_and(|v| v != 0))
+            .collect();
+        let mut wrong = 0;
+        for &i in reads.iter().step_by(97) {
+            let mut bad = h.clone();
+            bad[i].result = Some(0);
+            if definite_violations(&bad, None).absent_reads == 1 {
+                wrong += 1;
+                assert!(
+                    check_kv(&keyed(&bad)).unwrap_err().is_violation(),
+                    "read {i}"
+                );
+            }
+        }
+        assert!(wrong >= 25, "{wrong} of {} reads", reads.len());
     }
 
     // ---- An exhausted search is Unknown, never a violation.

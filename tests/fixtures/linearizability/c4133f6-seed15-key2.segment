@@ -1,0 +1,11 @@
+# source: a server built from c4133f6 (main before PR 125); jepsen --duration 120 --nemesis split,kill,pause,partition,stall --seed 15
+# class: lost write
+# note: write 2132 was invoked at 70.272 s and acknowledged at 70.466 s; at 70.45 s the nemesis did: split shard 0 at reg2: shard 2 takes [reg2, end)
+# starts: 2122
+2 R - 70209268 70272094 2122
+2 W 2132 70272065 70465665 -
+2 R - 70272095 70454494 0
+2 R - 70295128 70876967 2122
+2 R - 70870881 70871060 2122
+2 W 2135 70876967 70906832 -
+2 R - 70883843 70884029 2122

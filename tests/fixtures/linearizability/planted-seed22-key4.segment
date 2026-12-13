@@ -1,0 +1,5 @@
+# source: the fixed server with the planted bug RKV_BREAK=reads-skip-serve-bounds; jepsen --duration 120 --nemesis split,kill,pause,partition,stall --seed 22
+# class: absent read
+# starts: 1702
+4 R - 44065217 44359069 0
+4 R - 44343120 44587204 1702
