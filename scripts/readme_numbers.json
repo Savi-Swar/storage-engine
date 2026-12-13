@@ -3755,6 +3755,62 @@
      "expr": "f(load('results/2026-12-11-std-mutex/summary.json')['runner-notail']['comparisons']['m_over_base']['scored_p99']['e']['all'], '.1f')"
     }
    ]
+  },
+  {
+   "text": "stale clients redirected (corrected 2026-12-13: see Range sharding)",
+   "checks": [
+    {
+     "value": "2026",
+     "why": "date of the correction (2026-12-13)"
+    },
+    {
+     "value": "12",
+     "why": "date of the correction (2026-12-13)"
+    },
+    {
+     "value": "13",
+     "why": "date of the correction (2026-12-13)"
+    }
+   ]
+  },
+  {
+   "text": "**Correction, 2026-12-13 (PR 125).** Until PR 125 the sentence above",
+   "checks": [
+    {
+     "value": "2026",
+     "why": "date of the correction (2026-12-13)"
+    },
+    {
+     "value": "12",
+     "why": "date of the correction (2026-12-13)"
+    },
+    {
+     "value": "13",
+     "why": "date of the correction (2026-12-13)"
+    },
+    {
+     "value": "125",
+     "why": "number of the pull request that fixed it"
+    }
+   ]
+  },
+  {
+   "text": "so they did not cover any of these. PR 125 fixes all three",
+   "checks": [
+    {
+     "value": "125",
+     "why": "number of the pull request that fixed it"
+    }
+   ]
+  },
+  {
+   "text": "(the \"0 acknowledged writes lost\" above is the merge test's result)",
+   "checks": [
+    {
+     "value": "0",
+     "why": "quotes the roadmap table's merge claim, which tests/rebalance.rs asserts"
+    }
+   ]
   }
  ],
  "other_files": [

@@ -23,6 +23,31 @@ size and merges neighbours (`tests/rebalance.rs`).
   does, else this shard's own descriptor so the client can trim its map.
   A client with a map several splits stale follows the chain; the test
   does this with a two-shard map against a three-shard cluster.
+  **Correction, 2026-12-13 (PR 125):** following the chain did not always
+  work. Trimming can leave a hole in the client's map (a range no shard
+  covers yet). Until PR 125, a key in a hole was refused, and a scan took
+  the hole for the end of the key space and returned a short result as if
+  it were complete. Now a key in a hole is sent to the shards on its left,
+  nearest first, each asked once, until one names the owner
+  (`ShardedClient::route`). A replica also checks a read's keys against
+  its bounds again when it serves it, after its read index has applied:
+  a split that applied in between moves the key, and the read is
+  redirected instead of answered "absent", which is what it did before
+  PR 125. Writes had the same gap and it lost data: a put admitted while a
+  split was in the log but not applied was applied after the split, where
+  the engine refuses the key, and the client was still answered `Ok`. Now
+  a write whose key the split moved is refused at apply, on every replica
+  alike, and the client is redirected to the new shard (the same place
+  the frozen-shard refusal sits). The loop that applies a command also
+  answered `Ok` after any error that every replica makes alike (a refused
+  key, a merge already in progress), having only logged it. Since PR 125
+  such an error is the reply, the write's session row is not recorded (a
+  retry is tried again, not acknowledged as done), and the error is
+  counted so the fault-injection suites fail on one (`docs/jepsen.md`).
+  Known gap, not reachable with one admin: a second Split logged behind a
+  first one, for a key the first moved, is taken for a resend: it is
+  answered `Ok` without splitting anything, and the parent records a
+  child that does not exist.
 - **Addresses are a convention, not a lookup.** Node `n` has a base
   `host:port`; its replica of shard `s` listens on `port + s`. That is how
   every replica can name the new shard's addresses when it applies a split
