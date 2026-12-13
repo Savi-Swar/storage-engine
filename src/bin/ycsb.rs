@@ -1157,6 +1157,12 @@ fn one_workload(args: &Args, wl: &str, run_index: usize) {
         }
         _ => {
             let sp = spec(wl);
+            // The run phase starts here, after the settle: profilers key
+            // their windows on this line (the settle prints nothing).
+            eprintln!(
+                "[{} {}] run: start, {} ops on {} threads",
+                args.engine, wl, args.ops, args.threads
+            );
             let (run_d, run_h, inserted) = run(store.as_ref(), args, sp);
             let total_written = store.bytes_written();
             let disk = dir_bytes(&path);
