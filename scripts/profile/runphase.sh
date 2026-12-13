@@ -8,14 +8,36 @@
 # and end lines, and stops the script if the window is not inside the run
 # phase or shows the load's signature (any fsync, or more than 200 writes).
 #
+# rp_alive <pid>: the harness is running. kill -0 alone is not enough: a
+# child that exited stays a zombie until the runner waits for it, and
+# kill -0 succeeds on a zombie, so a harness that died before its marker
+# would leave the wait loops spinning forever.
+rp_alive() {
+  kill -0 "$1" 2>/dev/null && [ "$(ps -o stat= -p "$1" 2>/dev/null | cut -c1)" != Z ]
+}
+
 # rp_wait <pid> <file the harness's stderr goes to> <client threads>
 # sets RP_TLOAD (when the marker was seen) and RP_TCUE.
 rp_wait() {
   local pid=$1 f=$2 th=$3 n0
-  until grep -q '\] load:' "$f" 2>/dev/null; do sleep 0.05; kill -0 "$pid"; done
+  until grep -q '\] load:' "$f" 2>/dev/null; do sleep 0.05; rp_alive "$pid" || return 1; done
   RP_TLOAD=$(date +%s.%N)
   n0=$(ls "/proc/$pid/task" | wc -l)
-  until [ "$(ls "/proc/$pid/task" 2>/dev/null | wc -l)" -ge $((n0 + th)) ]; do sleep 0.05; kill -0 "$pid"; done
+  until [ "$(ls "/proc/$pid/task" 2>/dev/null | wc -l)" -ge $((n0 + th)) ]; do sleep 0.05; rp_alive "$pid" || return 1; done
+  RP_TCUE=$(date +%s.%N)
+  export RP_TLOAD RP_TCUE
+}
+
+# rp_wait_start <pid> <file the harness's stderr goes to>: for harnesses
+# that print "] run: start" right before the run phase (PR 120 on): the
+# same RP_TLOAD, and the run-start line as the cue instead of the client
+# threads. The window is still placed by runphase.py from the harness's
+# own times.
+rp_wait_start() {
+  local pid=$1 f=$2
+  until grep -q '\] load:' "$f" 2>/dev/null; do sleep 0.05; rp_alive "$pid" || return 1; done
+  RP_TLOAD=$(date +%s.%N)
+  until grep -q '\] run: start' "$f" 2>/dev/null; do sleep 0.05; rp_alive "$pid" || return 1; done
   RP_TCUE=$(date +%s.%N)
   export RP_TLOAD RP_TCUE
 }

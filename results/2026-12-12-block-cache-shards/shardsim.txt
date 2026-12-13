@@ -1,0 +1,3 @@
+shards=16 hottest=0.123 (0.106 to 0.170) median=0.0553 sumsq=0.06909 vs16=1.000 uniform_vs16=1.0000 hottest_share_of_long_waits=0.22 (0.17 to 0.38)
+shards=64 hottest=0.078 (0.074 to 0.101) median=0.0125 sumsq=0.02218 vs16=0.321 uniform_vs16=0.2500 hottest_share_of_long_waits=0.27 (0.26 to 0.39)
+shards=256 hottest=0.068 (0.067 to 0.070) median=0.0028 sumsq=0.01072 vs16=0.155 uniform_vs16=0.0625 hottest_share_of_long_waits=0.43 (0.41 to 0.44)
