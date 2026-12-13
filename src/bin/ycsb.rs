@@ -58,8 +58,10 @@ struct Args {
     /// Skip the flush + wait-for-compaction between load and run phases.
     #[arg(long, default_value_t = false)]
     no_settle: bool,
-    /// After the settle, also compact every L0 file into L1 (lsm only), so
-    /// every run starts with an empty L0. Without it, L0 holds anywhere
+    /// After the settle, also empty L0, so every run starts with an empty
+    /// L0: this engine compacts every L0 file into L1; RocksDB lowers its
+    /// L0 compaction trigger to 1, waits for its compactions to finish and
+    /// restores the trigger, so its own picker moves L0 into L1. Without it, L0 holds anywhere
     /// from none to trigger - 1 files after the settle, by timing.
     /// Not allowed with --no-settle: emptying L0 settles the tree first.
     #[arg(long, default_value_t = false, conflicts_with = "no_settle")]
@@ -109,8 +111,9 @@ trait Store: Send + Sync {
     fn scan(&self, start: &[u8], n: usize) -> usize;
     /// Flush and wait for compaction to go quiet.
     fn settle(&self);
-    /// Compact L0 into L1 so it is empty. Returns false if the engine
-    /// has no such step (RocksDB here).
+    /// Empty L0 by compacting it into L1 (RocksDB: through its own picker,
+    /// with the L0 trigger at 1). Returns true only if L0 is empty
+    /// afterwards; false if the engine has no such step.
     fn empty_l0(&self) -> bool {
         false
     }
@@ -175,6 +178,9 @@ mod rocks {
         WriteOptions, DB,
     };
 
+    /// RocksDB's L0 compaction trigger (its default).
+    const L0_TRIGGER: i32 = 4;
+
     pub struct RocksStore {
         db: DB,
         opts: Options,
@@ -200,6 +206,29 @@ mod rocks {
             let mut w = WaitForCompactOptions::default();
             w.set_flush(true);
             self.db.wait_for_compact(&w).unwrap();
+        }
+        fn empty_l0(&self) -> bool {
+            // L0 into L1 only, as this engine's compact_l0: with the L0
+            // trigger at 1, RocksDB's own picker compacts any L0 file into
+            // L1; the levels below stay as they are unless L1 outgrows its
+            // target, as in any compaction. (A manual compact_range would
+            // push every level down into the last one.)
+            let set = |n: i32| {
+                let v = n.to_string();
+                self.db
+                    .set_options(&[("level0_file_num_compaction_trigger", v.as_str())])
+                    .unwrap()
+            };
+            set(1);
+            let mut w = WaitForCompactOptions::default();
+            w.set_flush(true);
+            self.db.wait_for_compact(&w).unwrap();
+            set(L0_TRIGGER);
+            // True only if L0 really is empty afterwards.
+            self.db
+                .property_int_value("rocksdb.num-files-at-level0")
+                .unwrap()
+                == Some(0)
         }
         fn bytes_written(&self) -> Option<u64> {
             let s = self.opts.get_statistics()?;
@@ -252,7 +281,7 @@ mod rocks {
         opts.create_if_missing(true);
         opts.set_write_buffer_size(args.memtable_mib << 20);
         opts.set_max_write_buffer_number(3);
-        opts.set_level_zero_file_num_compaction_trigger(4);
+        opts.set_level_zero_file_num_compaction_trigger(L0_TRIGGER);
         opts.set_level_zero_slowdown_writes_trigger(20);
         opts.set_level_zero_stop_writes_trigger(36);
         opts.set_max_bytes_for_level_base(256 << 20);
@@ -1294,6 +1323,56 @@ mod tests {
             3
         );
         assert!(m["os"].as_str().unwrap().starts_with("Linux"));
+    }
+
+    /// Files per level from RocksDB's `rocksdb.levelstats` text.
+    #[cfg(feature = "rocksdb-bench")]
+    fn level_files(store: &dyn Store) -> Vec<u64> {
+        let s = store.extra();
+        let levels = s["levelstats"].as_str().unwrap().to_string();
+        levels
+            .lines()
+            .filter_map(|l| {
+                let f: Vec<&str> = l.split_whitespace().collect();
+                f.first()?.parse::<u32>().ok()?;
+                f.get(1)?.parse().ok()
+            })
+            .collect()
+    }
+
+    /// RocksDB's empty-L0 step on a tree whose L0 is known: three flushes
+    /// below the L0 trigger (4) leave exactly three L0 files and nothing
+    /// else, with no timing involved. The step must move them into L1, and
+    /// leave the trigger at 4 for the run phase.
+    #[cfg(feature = "rocksdb-bench")]
+    #[test]
+    fn rocksdb_empty_l0_moves_known_l0_files_into_l1() {
+        let dir = tempfile::tempdir().unwrap();
+        let args = Args::parse_from(["ycsb", "--engine", "rocksdb", "--rocksdb-stats", "off"]);
+        let store = open_store("rocksdb", dir.path(), &args);
+        for i in 0..3u8 {
+            store.put(&[b'k', i], &[i; 100]);
+            store.settle();
+        }
+        let before = level_files(&*store);
+        assert_eq!(before[0], 3, "{before:?}");
+        assert!(before[1..].iter().all(|&n| n == 0), "{before:?}");
+        assert!(store.empty_l0());
+        let after = level_files(&*store);
+        assert_eq!(after[0], 0, "{after:?}");
+        assert!(after[1] >= 1, "{after:?}");
+        // Into L1 only: no level below it gained files.
+        assert!(after[2..].iter().all(|&n| n == 0), "{after:?}");
+        for i in 0..3u8 {
+            assert_eq!(store.get(&[b'k', i]), Some(vec![i; 100]));
+        }
+        // The trigger is back at 4: three more flushes stay in L0.
+        for i in 3..6u8 {
+            store.put(&[b'k', i], &[i; 100]);
+            store.settle();
+        }
+        let later = level_files(&*store);
+        assert_eq!(later[0], 3, "{later:?}");
     }
 
     #[cfg(feature = "rocksdb-bench")]

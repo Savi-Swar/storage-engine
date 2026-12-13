@@ -3,8 +3,8 @@
 **Together, 64 or 256 block-cache shards and std's Mutex on the table
 cache cut main's C read p99 at 8 threads from 151.2 us to 14.9 us (`s64`)
 and 13.5 us (`s256`): 0.099x and 0.089x, the same in both run orders.**
-That is near RocksDB's 9.6 us on the same runner model
-(`results/2026-12-11-cache-lock-arms/`). No arm changes the shard count
+That matches RocksDB's 14.7 us on the same runner model
+(`results/2026-12-11-std-mutex/`, the median of its 6 rounds). No arm changes the shard count
 alone. Against main, the cut belongs to the bundle of "64 or 256 shards
 plus the std table cache", not to the shard count. Only `s64` against
 `s256` compares shard counts: 14.9 against 13.5 us.
@@ -15,10 +15,11 @@ scored dispatch. On a Xeon Platinum 8573C, E's scan p99 rose to 1.66x
 to 3.80x and 7.22x, B's update p99 to 1.22x and 1.28x, and D's insert p99
 to 1.19x and 1.26x, against a bound of 1.10x. Each of these failed in
 both orders. The prediction's stop rule ends the run as soon as both
-candidates have failed on a scored dispatch. So the measured dispatch
-already started for the second model (49070291211, started 05:10:36Z)
-was cancelled before it ran, and the Xeon 6975P-C has no scored
-dispatch.
+candidates have failed on a scored dispatch. The next dispatch
+(49070291211, started 05:10:36Z, before the scored run was analysed) had
+landed on an AMD EPYC 9V74. It was cancelled at 05:12:08Z, under the stop
+rule, while it was still building the arms and before any YCSB run. The
+Xeon 6975P-C has no scored dispatch.
 
 Provenance:
 
@@ -41,7 +42,7 @@ Provenance:
 | 49059377374 | Intel Xeon 6975P-C        | (smoke, 100,000 records) | COMPLETE, every profile line for every arm: `smoke/`       |
 | 49063383226 | AMD EPYC 7763             | no tail (main 15.8 us)   | stopped after round 1's C: `stopped/`                      |
 | 49064224017 | Intel Xeon Platinum 8573C | tail (main 135.0 us)     | **scored**; main's 8-round median 151.2 us: `runner-tail/` |
-| 49070291211 | (not reached)             | none                     | cancelled before it ran, under the stop rule; no log       |
+| 49070291211 | AMD EPYC 9V74             | none                     | cancelled while building, under the stop rule; log not committed (no measured line) |
 
 ## Against the prediction (49064224017; candidate over main, ratio of medians over 8 rounds, then the 4 rounds with main first, then the 4 with the candidate first)
 
@@ -57,7 +58,7 @@ The cells over 1.10x in prediction 4, in each order:
 | p99      | `s64`                | `s256`               |
 | -------- | -------------------- | -------------------- |
 | E insert | 3.80x (3.94x, 3.71x) | 7.22x (7.23x, 7.20x) |
-| B update | 1.22x (1.21x, 1.23x) | 1.28x (1.34x, 1.27x) |
+| B update | 1.22x (1.21x, 1.22x) | 1.28x (1.34x, 1.27x) |
 | D insert | 1.19x (1.16x, 1.20x) | 1.26x (1.24x, 1.22x) |
 
 Medians (main, `s64`, `s256`, in us):
@@ -71,7 +72,7 @@ Medians (main, `s64`, `s256`, in us):
 
 Reads elsewhere got faster:
 
-- B read p99: 0.73x and 0.69x.
+- B read p99: 0.72x and 0.69x.
 - D read p99: 0.79x and 0.76x.
 - A and F read p99: 0.92x to 0.95x.
 
@@ -108,8 +109,8 @@ The hot-shard floor (prediction 6) was not seen:
 - **The C tail at 8 threads was lock waiting in the two caches, and the
   bundle removes it.** On this runner, main's long waits split between
   the block cache (1.89 per thousand operations) and the table cache
-  (2.15). The bundle cut the block cache's to 0.48x and 0.28x, while the
-  table cache's stayed at 0.50x and 0.81x. The read p99 fell by an order
+  (2.15). The bundle cut the block cache's to 0.48x and 0.28x; the table
+  cache's fell too, but only to 0.50x and 0.81x. The read p99 fell by an order
   of magnitude in both orders, in the timed rounds and in the profile
   runs.
 - **The yield-threshold reading from the C off-CPU study is not
