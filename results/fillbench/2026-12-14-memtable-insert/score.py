@@ -31,6 +31,11 @@ def log_says_passed(log):
     )
 
 
+def job_passed(rc, tests_log):
+    """Prediction 7's two halves: the job exited 0 and its tests passed."""
+    return rc == 0 and log_says_passed(tests_log)
+
+
 def figures(s, order):
     a, r = s["arms"][order], s["ratios"][order]
     return {
@@ -82,7 +87,7 @@ def score():
         d = HERE / "runner" / run_id
         s = json.loads((d / "summary.json").read_text())
         rc = json.loads((d / "offload.json").read_text())["rc"]
-        passed = rc == 0 and log_says_passed((d / "bench-tests.txt").read_text())
+        passed = job_passed(rc, (d / "bench-tests.txt").read_text())
         c = cpu(run_id)
         orders = {o: figures(s, o) for o in ORDERS}
         jobs[run_id] = {

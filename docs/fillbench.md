@@ -423,9 +423,11 @@ outcome (9 predictions scored for each job) and data:
 `src/bin/membench.rs` fills fresh 64 MiB memtables with the fill's keys
 and times each insert, then looks every key up again. On three Intel
 runners (two Xeon Platinum 8573C, one Xeon 6975P-C), random keys make an
-insert 0.65 to 1.22 µs slower than keys in order, and the search is all
-of that; the allocations are 5 to 6% of a random insert. On the 6975P-C
-that is 0.31 of what random keys add to a write in the fill. By the rule
+insert 0.65 to 1.22 µs slower than keys in order, and by the run's
+measure (which reads high by an unmeasured amount) the search is most of
+that; the allocations are 5 to 6% of a random insert. On the 6975P-C
+that is about 0.31 of what random keys add to a write in the fill, an
+estimate across two machines that could be 0.17 to 0.57. By the rule
 written beforehand, the change picked is to keep the key's bytes inside
 the skiplist node. Prediction, outcome and data:
 `results/fillbench/2026-12-14-memtable-insert/`.
