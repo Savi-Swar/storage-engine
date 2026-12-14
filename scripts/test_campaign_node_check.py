@@ -16,7 +16,9 @@ START = 1_000_000
 END = START + 604  # report timestamp: start + wall_s
 
 
-def chunk(root, name, samples, schedule, report=True, duration=None, params=None):
+def chunk(
+    root, name, samples, schedule, report=True, duration=None, params=None, started=None
+):
     d = Path(root) / name
     d.mkdir()
     lines = []
@@ -30,6 +32,8 @@ def chunk(root, name, samples, schedule, report=True, duration=None, params=None
     (d / "chunk.json").write_text(json.dumps(meta))
     if report:
         r = {"nemesis_schedule": schedule, **({"params": params} if params else {})}
+        if started is not None:
+            r["started_epoch_ms"] = started
         (d / f"{END}.json").write_text(json.dumps(r))
 
 
@@ -145,6 +149,53 @@ class NodeCheckTest(unittest.TestCase):
             got = campaign_node_check.check(d)
         self.assertEqual(len(got), 1)
         self.assertEqual(got[0]["unexplained_missing"], ["n2 at 95 s"])
+
+    def test_a_reported_start_is_used_as_it_is(self):
+        # jepsen stamped the report 7 s before it exited (it saved the
+        # history and checked it after), so timestamp minus wall time is
+        # 7 s early. n2 is missing from the sample of second 97, which is
+        # 90 s into the load and inside its kill window.
+        sched = [ev(89.0, "kill -9 node 2"), ev(91.0, "restart node 2")]
+        rows = [(37, ALL), (97, ("n1", "n3")), (157, ALL)]
+        started = (START + 7) * 1000
+        with tempfile.TemporaryDirectory() as d:
+            chunk(d, "campaign-txn-job0-chunk0", rows, sched, started=started)
+            self.assertEqual(campaign_node_check.check(d), [])
+        # Estimated, the same chunk is flagged: 7 s is outside the search.
+        with tempfile.TemporaryDirectory() as d:
+            chunk(d, "campaign-txn-job0-chunk0", rows, sched)
+            got = campaign_node_check.check(d)
+        self.assertEqual([f["start"] for f in got], ["estimated"])
+        self.assertEqual(got[0]["unexplained_missing"], ["n2 at 97 s"])
+
+    def test_a_reported_start_is_not_searched_around(self):
+        # n2 is missing 2.5 s after its restart. An estimated start would
+        # slide 2 s and explain it; a reported one does not move.
+        sched = [ev(86.0, "kill -9 node 2"), ev(88.0, "restart node 2")]
+        rows = [(30, ALL), (90, ("n1", "n3")), (150, ALL)]
+        with tempfile.TemporaryDirectory() as d:
+            chunk(d, "campaign-txn-job0-chunk0", rows, sched)
+            self.assertEqual(campaign_node_check.check(d), [])
+        with tempfile.TemporaryDirectory() as d:
+            chunk(d, "campaign-txn-job0-chunk0", rows, sched, started=START * 1000)
+            got = campaign_node_check.check(d)
+        self.assertEqual([f["start"] for f in got], ["reported"])
+        self.assertEqual(got[0]["unexplained_missing"], ["n2 at 90 s"])
+
+    def test_a_sample_is_placed_in_the_middle_of_its_second(self):
+        # Killed at 90.4 s and back at 92.0 s. The sample stamped second 89
+        # was taken between 89.0 and 90.0 s; 89.5 is within the 1 s slack
+        # of the kill (89.0 would not be). The one stamped 88 is not.
+        sched = [ev(90.4, "kill -9 node 2"), ev(92.0, "restart node 2")]
+        started = START * 1000
+        with tempfile.TemporaryDirectory() as d:
+            rows = [(29, ALL), (89, ("n1", "n3"))]
+            chunk(d, "campaign-txn-job0-chunk0", rows, sched, started=started)
+            self.assertEqual(campaign_node_check.check(d), [])
+        with tempfile.TemporaryDirectory() as d:
+            rows = [(28, ALL), (88, ("n1", "n3"))]
+            chunk(d, "campaign-txn-job0-chunk0", rows, sched, started=started)
+            self.assertEqual(len(campaign_node_check.check(d)), 1)
 
     def test_the_learner_nemesis_spare_is_checked_too(self):
         learner = {"nodes": 3, "nemesis": ["learner"]}

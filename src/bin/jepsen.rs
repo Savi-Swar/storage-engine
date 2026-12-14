@@ -955,6 +955,13 @@ fn main() {
     let txn_hist: Arc<Mutex<Vec<TxnDone>>> = Arc::new(Mutex::new(Vec::new()));
 
     let start = Instant::now();
+    // The wall-clock time of `start`, which every `at_ms` of the nemesis
+    // schedule counts from. scripts/campaign_node_check.py lines the
+    // schedule up with the resource monitor's samples by it.
+    let started_epoch_ms = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_millis() as u64;
     let stop = Arc::new(AtomicBool::new(false));
     let history: Arc<Mutex<Vec<(u64, Event)>>> = Arc::new(Mutex::new(Vec::new()));
     let next_value = Arc::new(AtomicU64::new(1));
@@ -1513,6 +1520,7 @@ fn main() {
     }
     let report = serde_json::json!({
         "timestamp": ts,
+        "started_epoch_ms": started_epoch_ms,
         "machine": { "load_before": load_before, "load_after": load_after,
                      "os": std::env::consts::OS, "arch": std::env::consts::ARCH },
         "mode": if args.txn { "txn" } else { "register" },

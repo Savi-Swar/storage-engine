@@ -14,8 +14,19 @@ its own), which weakens the chunk without failing it, so such a chunk must
 not count toward the campaign's hours.
 
 The report's times are relative to the chunk's start, the samples are
-epochs: the start is taken as the offset, within 3 s of the report's
-timestamp minus the chunk's wall time, that explains the most samples.
+epochs. A report that says when it started (`started_epoch_ms`, jepsen
+since 2026-12-14) is taken at its word, with no search: a sample stamped
+second T was taken during that second, so it is placed at T + 0.5 s.
+
+An older report does not say, and its start is estimated: the offset,
+within 3 s of the report's timestamp minus the chunk's wall time, that
+explains the most samples. That estimate is early by what jepsen does
+before the load starts (starting the nodes) and after it stamps the
+report (writing the history, checking it). Once register chunks wrote
+their history and ran three checks, the two came to more than the search:
+the first split campaign (run 49190855190) had 12 of 36 chunks flagged
+for nodes that jepsen itself never saw exit, each explained by a start 3
+to 7 s later (results/evidence/campaigns/split/outcome.md).
 The window is narrow on purpose: sliding the start further explains real
 outages away (a sample dropped at random was caught in 44 of 80 trials
 with +-30 s, 57 of 80 with +-3 s), and on the 50 h campaign (run
@@ -114,22 +125,28 @@ def check_chunk(
         windows = {n: [] for n in windows}
     end = int(Path(reports[0]).stem)
     meta = json.loads(cj.read_text())
-    guess = end - meta["wall_s"]
     duration = float(meta.get("duration_s", float("inf")))
-    steps = round(SEARCH_S / STEP_S)
-    best = min(
-        # Nearest the expected start first, so ties keep the plain guess.
-        (
-            unexplained(s, windows, guess + k * STEP_S, duration)
-            for k in sorted(range(-steps, steps + 1), key=abs)
-        ),
-        key=len,
-    )
+    started = report.get("started_epoch_ms")
+    if started is not None:
+        # The middle of the sample's second, against the start as reported.
+        best = unexplained(s, windows, started / 1000 - 0.5, duration)
+    else:
+        guess = end - meta["wall_s"]
+        steps = round(SEARCH_S / STEP_S)
+        best = min(
+            # Nearest the expected start first, so ties keep the plain guess.
+            (
+                unexplained(s, windows, guess + k * STEP_S, duration)
+                for k in sorted(range(-steps, steps + 1), key=abs)
+            ),
+            key=len,
+        )
     if not best:
         return None
     return {
         "chunk": name,
         "samples": len(s),
+        "start": "reported" if started is not None else "estimated",
         "unexplained_missing": [f"{n} at {rel:.0f} s" for rel, n in best],
     }
 
