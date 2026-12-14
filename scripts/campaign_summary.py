@@ -24,6 +24,14 @@ or, for runs from before that check, when its resources.log shows a node
 missing outside its kill windows (campaign_node_check.py). Invalid chunks
 are listed under invalid_chunks, not under failed_chunks.
 
+The node check needs to know when a chunk's load started. A report that
+says (started_epoch_ms) is checked against that; one that does not has
+its start estimated, and the estimate is biased (campaign_node_check.py).
+node_check_start counts both kinds, and a campaign with an estimated
+start fails: its validity check was not the one the campaign claims.
+Each chunk's row gets start_estimate_early_s, the reported start minus
+the estimate, so the bias is on record.
+
 A chunk whose linearizability check ran out of search budget reports
 "linearizable": null and exits 3. It is listed under unknown_chunks, never
 under anomalous_chunks: it is not a violation, only undecided.
@@ -132,6 +140,7 @@ def summarize(arts: str, mode: str, planned: int, jobs: int, env: dict) -> dict:
     unknown, invalid = [], []
     checker_s, checker_mb = 0.0, 0
     peak: dict[str, int] = {}
+    starts = {"reported": 0, "estimated": 0}
     for cdir in sorted(glob.glob(os.path.join(arts, "campaign-*-chunk*"))):
         name = os.path.basename(cdir)
         idx = re.search(r"chunk(\d+)$", name).group(1)
@@ -141,7 +150,8 @@ def summarize(arts: str, mode: str, planned: int, jobs: int, env: dict) -> dict:
         why = []
         if row.get("exit_code") == 4:
             why.append("jepsen: a node was down on its own")
-        if os.path.exists(os.path.join(cdir, "resources.log")):
+        monitored = os.path.exists(os.path.join(cdir, "resources.log"))
+        if monitored:
             flag = campaign_node_check.check_chunk(cdir)
             if flag:
                 why.append(flag.get("why") or "; ".join(flag["unexplained_missing"]))
@@ -150,6 +160,12 @@ def summarize(arts: str, mode: str, planned: int, jobs: int, env: dict) -> dict:
         for f in sorted(glob.glob(os.path.join(cdir, "[0-9]*.json"))):
             d = json.loads(Path(f).read_text())
             chunks += 1
+            if monitored:
+                started = d.get("started_epoch_ms")
+                starts["reported" if started is not None else "estimated"] += 1
+                if started is not None and "wall_s" in row:
+                    estimate = int(Path(f).stem) - row["wall_s"]
+                    row["start_estimate_early_s"] = round(started / 1000 - estimate, 3)
             if "linearizable" in d and d["linearizable"] is None:
                 undecided = True
                 unknown.append(f"arts/{name}/{idx}/{os.path.basename(f)}")
@@ -210,6 +226,7 @@ def summarize(arts: str, mode: str, planned: int, jobs: int, env: dict) -> dict:
         "failed_chunks": failed,
         "unknown_chunks": unknown,
         "invalid_chunks": invalid,
+        "node_check_start": starts,
         "killed_jobs": killed,
         "unrun_seconds": max(planned - secs, 0),
         "peak_node_rss_mb": dict(sorted(peak.items())),
@@ -228,6 +245,8 @@ def problems(s: dict) -> list[str]:
     out = [k for k in keys if s[k]]
     if s["invalid_chunks"] and s["unrun_seconds"] > 0:
         out.append("invalid_chunks (load not made up)")
+    if s.get("node_check_start", {}).get("estimated"):
+        out.append("node_check_start (a report without started_epoch_ms)")
     if s["mode"] in NEGATIVE_CONTROL_MODES and not s.get("negative_control", {}).get(
         "caught"
     ):

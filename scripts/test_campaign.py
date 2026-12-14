@@ -430,12 +430,53 @@ class Summary(unittest.TestCase):
         )
         self.assertEqual(s["failed_chunks"], [])
         self.assertEqual(s["anomalous_chunks"], [])
-        # 1200 of the planned 1800 s were not made up: that fails.
+        # 1200 of the planned 1800 s were not made up: that fails. So does
+        # the node check having had to estimate chunk2's start.
+        self.assertEqual(s["node_check_start"], {"reported": 0, "estimated": 1})
+        start = "node_check_start (a report without started_epoch_ms)"
         self.assertEqual(
-            campaign_summary.problems(s), ["invalid_chunks (load not made up)"]
+            campaign_summary.problems(s), ["invalid_chunks (load not made up)", start]
         )
         # Rerun until the planned load was met, the invalid chunks only inform.
-        self.assertEqual(campaign_summary.problems({**s, "unrun_seconds": 0}), [])
+        self.assertEqual(campaign_summary.problems({**s, "unrun_seconds": 0}), [start])
+
+    def test_a_monitored_chunk_must_report_when_its_load_started(self):
+        log = "".join(
+            f"== {1010 + 60 * i} x\n" + "".join(f"rss 0 n{n} 1 1\n" for n in (1, 2, 3))
+            for i in range(3)
+        )
+        row = {"chunk": 0, "seed": 1, "duration_s": 600, "exit_code": 0, "wall_s": 604}
+        ok = {"params": {"duration_s": 600}, "nemesis_schedule": []}
+
+        def run(report):
+            with tempfile.TemporaryDirectory() as arts:
+                files = {"1604.json": report, "chunk.json": row, "resources.log": log}
+                self.write(arts, "campaign-txn-job0-chunk0", files)
+                self.write(arts, "campaign-txn-job0-state", {"left_s": "0"})
+                return campaign_summary.summarize(arts, "txn", 600, 1, {})
+
+        # The report was stamped at 1604 and the chunk took 604 s, so the
+        # estimate of the start is 1000. The load started at 1004.25.
+        s = run({**ok, "started_epoch_ms": 1_004_250})
+        self.assertEqual(s["node_check_start"], {"reported": 1, "estimated": 0})
+        self.assertEqual(s["chunk_rows"][0]["start_estimate_early_s"], 4.25)
+        self.assertEqual(campaign_summary.problems(s), [])
+        # Without it the node check estimated, and the campaign fails.
+        s = run(ok)
+        self.assertEqual(s["node_check_start"], {"reported": 0, "estimated": 1})
+        self.assertNotIn("start_estimate_early_s", s["chunk_rows"][0])
+        self.assertEqual(
+            campaign_summary.problems(s),
+            ["node_check_start (a report without started_epoch_ms)"],
+        )
+        # A chunk with no monitor log has no node check to count.
+        with tempfile.TemporaryDirectory() as arts:
+            files = {"1604.json": ok, "chunk.json": row}
+            self.write(arts, "campaign-txn-job0-chunk0", files)
+            self.write(arts, "campaign-txn-job0-state", {"left_s": "0"})
+            s = campaign_summary.summarize(arts, "txn", 600, 1, {})
+        self.assertEqual(s["node_check_start"], {"reported": 0, "estimated": 0})
+        self.assertEqual(campaign_summary.problems(s), [])
 
     def test_checkers_that_disagree_make_a_chunk_anomalous(self):
         ok = {"params": {"duration_s": 600}, "linearizable": True}

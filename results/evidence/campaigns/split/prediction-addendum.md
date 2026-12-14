@@ -178,9 +178,13 @@ check places the monitor's samples by it, with no search for a start
 that fits. Run 1's reports did not hold a start, and the estimate the
 check used was early by what jepsen does before the load and after
 stamping the report, which after PR 126 came to more than the 3 s the
-check searched (`outcome.md` has the numbers). Nothing in the cluster, the nemesis, the load or the
-three checks changes. Run 2 is the same campaign on the commit with
-that fix: 6 jobs of six 600 s chunks and one negative-control chunk.
+check searched (`outcome.md` has the numbers). The summary counts the
+reports that do not say when they started and fails the campaign if
+there is one, and it writes each chunk's `start_estimate_early_s` (the
+reported start minus the old estimate) to `chunks.jsonl`. Nothing in the
+cluster, the nemesis, the load or the three checks changes. Run 2 is the
+same campaign on the commit with that fix: 6 jobs of six 600 s chunks
+and one negative-control chunk.
 
 **Run 1's 12 chunks stay left out.** I argue their flags are false; I
 did not measure it, because run 1 does not hold the start times. Run 2
