@@ -101,11 +101,15 @@ def verdicts(j, tests_passed):
     }
 
 
-def tests_passed(run_id):
-    """Whether the bench's tests passed on the runner, from its own output."""
-    log = (HERE / "runner" / run_id / "bench-tests.txt").read_text()
+def log_says_passed(log):
+    """Whether cargo's test output has a result line and every one is ok."""
     results = [l for l in log.splitlines() if l.startswith("test result:")]
     return bool(results) and all(l.startswith("test result: ok.") for l in results)
+
+
+def tests_passed(run_id):
+    """Whether the bench's tests passed on the runner, from its own output."""
+    return log_says_passed((HERE / "runner" / run_id / "bench-tests.txt").read_text())
 
 
 def score_all():

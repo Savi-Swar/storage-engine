@@ -104,9 +104,9 @@ idle. The likely place is the memtable insert: a search of a skiplist
 whose nodes, keys and values are separate allocations, done by the
 group's leader for every record of its group. That is an inference. No
 run here times the insert, and the client threads' CPU per write rises
-more from fillseq to fillrandom (3.6 and 4.0 µs) than the wall time per
-write does (1.9 and 2.4 µs), so part of what random keys cost is outside
-the serial part.
+more from fillseq to fillrandom with compaction off (3.6 and 4.0 µs) than
+the wall time per write does (1.9 and 2.4 µs), so part of what random
+keys cost is outside the serial part.
 
 RocksDB pays 0.39 µs per write for random keys on Intel (2.66 to 3.04 µs)
 and 2.29 µs on AMD (4.61 to 6.91 µs). It keeps 3.94 of the 4 CPUs busy
@@ -138,7 +138,8 @@ What I got wrong:
 
 - I expected RocksDB to be at worst level with this engine on the EPYC,
   from one fillseq number on Dec 10. It is far behind there in all three
-  cells, so every prediction about RocksDB's behaviour missed on B.
+  cells. That is what missed on B: prediction 1, the gap half of 3, and
+  RocksDB's sides of 5 and 6. RocksDB's sides of 4 and 7 held there.
 - Prediction 9 missed on job A, one of the two jobs the prediction names:
   the test that failed there was mine and was wrong (above), and the job
   measured nothing.

@@ -313,6 +313,18 @@ class Committed(unittest.TestCase):
         b2["ratios"]["all"]["T"]["median"] = 1.0
         self.assertTrue(score.verdicts(b2, True)["1"]["all"])
 
+    def test_the_tests_verdict_is_read_from_each_jobs_own_log(self):
+        score = self.score()
+        ok = "test result: ok. 24 passed; 0 failed; 0 ignored\n"
+        bad = "test result: FAILED. 23 passed; 1 failed; 0 ignored\n"
+        self.assertTrue(score.log_says_passed("running 24 tests\n" + ok))
+        self.assertFalse(score.log_says_passed("running 24 tests\n" + bad))
+        self.assertFalse(score.log_says_passed(ok + bad))
+        self.assertFalse(score.log_says_passed("error: could not compile\n"))
+        self.assertFalse(score.tests_passed("49309743564"))
+        self.assertTrue(score.tests_passed("49309774822"))
+        self.assertTrue(score.tests_passed("49312449275"))
+
     def test_the_scored_stall_is_the_largest_of_any_run(self):
         score = self.score()
         s = json.loads((self.ROOT / "runner" / "49312449275" / "summary.json").read_text())
