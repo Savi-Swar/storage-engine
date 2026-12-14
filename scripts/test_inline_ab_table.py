@@ -159,6 +159,12 @@ class Committed(unittest.TestCase):
                 want = word[b] if b == c else f"{word[b]} / {word[c]}"
                 self.assertEqual(head_words, want, (n, run_id, cell))
         self.assertFalse(scored["merges"])
+        # The outcome's decision sentence says what scored.json decided.
+        prose = " ".join((self.ROOT / "outcome.md").read_text().split())
+        self.assertIn(
+            "The change merges: " + ("yes" if scored["merges"] else "no") + ".", prose
+        )
+        self.assertEqual(prose.count("The change merges:"), 1)
 
     def test_the_merge_rule_reads_its_lines(self):
         score = self.score()
@@ -214,6 +220,13 @@ class Committed(unittest.TestCase):
             score.log_says_passed("test result: FAILED. 5 passed; 1 failed\n")
         )
         self.assertFalse(score.log_says_passed(""))
+        ok = "test result: ok. 6 passed; 0 failed\n"
+        bad = "test result: FAILED. 5 passed; 1 failed\n"
+        self.assertTrue(score.job_passed(0, [], ok, ok))
+        self.assertFalse(score.job_passed(1, [], ok, ok))
+        self.assertFalse(score.job_passed(0, ["r1-b-c-R"], ok, ok))
+        self.assertFalse(score.job_passed(0, [], bad, ok))
+        self.assertFalse(score.job_passed(0, [], ok, bad))
 
 
 if __name__ == "__main__":

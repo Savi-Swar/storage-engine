@@ -30,6 +30,17 @@ def log_says_passed(log):
     )
 
 
+def job_passed(rc, failed_runs, tests_log, miri_log):
+    """Prediction 9's parts: the job exited 0, no run failed, and C's
+    tests and Miri passed."""
+    return (
+        rc == 0
+        and not failed_runs
+        and log_says_passed(tests_log)
+        and log_says_passed(miri_log)
+    )
+
+
 def figures(s, order):
     m, f = s["membench"][order], s["fill"][order]
     return {
@@ -85,11 +96,11 @@ def score():
         s = json.loads((d / "summary.json").read_text())
         rc = json.loads((d / "offload.json").read_text())["rc"]
         logs = d / "logs"
-        passed = (
-            rc == 0
-            and not s["failed_runs"]
-            and log_says_passed((logs / "tests-c.txt").read_text())
-            and log_says_passed((logs / "miri.txt").read_text())
+        passed = job_passed(
+            rc,
+            s["failed_runs"],
+            (logs / "tests-c.txt").read_text(),
+            (logs / "miri.txt").read_text(),
         )
         orders = {o: figures(s, o) for o in ORDERS}
         jobs[run_id] = {

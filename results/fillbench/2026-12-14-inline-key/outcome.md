@@ -1,8 +1,33 @@
 # Outcome: the key's bytes inside the memtable node (Dec 14)
 
-The prediction (`prediction.md`) and the A/B job were pushed at bd84abe
-before the change was built. The change was pushed at 0f68800, and the
-three jobs ran at that commit, dispatched at 16:45Z.
+The prediction (`prediction.md`) and the A/B job were pushed at bd84abe,
+and GitHub had them (16:43:13Z) before the change was public (16:45:17Z)
+and before any runner ran it. The three jobs ran at 0f68800, dispatched
+at 16:45Z.
+
+What existed of the change when bd84abe was pushed, since the commit
+times (bd84abe at 16:41:54Z, 0f68800 at 16:43:56Z) leave it open. From
+my session's log:
+
+- The design existed: the layout in the prediction's table is the one
+  built. No code of the change existed when bd84abe was committed.
+- bd84abe's push started at 16:41:57Z and reached GitHub at 16:43:13Z,
+  after the pre-push hook. In that window the code was written and
+  applied (16:42:53Z) and passed clippy (16:43:00Z). So the code was
+  written and compiled before GitHub had the prediction, and after it
+  was committed.
+- Its memtable tests ran at 16:43:05 to 16:43:22Z, about when GitHub got
+  bd84abe. The first timing of the change on any machine came after:
+  one membench smoke run on the Mac at 16:43:28 to 16:43:46Z (Apple M4,
+  on battery, 2 rounds, not committed): seq 165 and 138 ns per insert,
+  rand 448 and 485 ns, seek seq 131 and 130 ns, seek rand 570 and 593
+  ns. Against the smoke run before the change that the insert run's
+  prediction states (seq 147 and 124, rand 554 and 685), that is slower
+  in order and faster at random. The prediction and the job were
+  already pushed and did not change.
+- "Written and pushed before the change is built", the prediction's
+  first line, holds for the change's tests and timing, and not for its
+  writing and compiling, which overlapped the push.
 
 **Result.** The change does not merge: by the rule written beforehand,
 fillrandom's gain had to be larger than each job's noise floor in both
@@ -12,8 +37,7 @@ data and the outcome are kept. What the jobs measured is still worth
 reading: this engine's fill was faster with the change in all 18 cells of
 the three jobs (7 to 18%), with the same 16 flushes in every run, but the
 benchmark built to explain it says the change made in-order inserts 10 to
-13% slower and random ones between 0.2% slower and 19% faster. So the fill's gain is not the
-mechanism the change was picked for, and what it is was not measured.
+13% slower and random ones between 0.2% slower and 19% faster. So the fill's gain is not explained by the mechanism the change was picked for, and what explains it was not measured.
 
 A correction to the prediction, which stays as pushed: it says the insert
 benchmark found "the insert's search is all of that". PR 131's review
@@ -64,7 +88,7 @@ first / C first):
   the fill: its widest arm is rand on job 1 (19.3%), rand on job 2
   (15.3%) and alloc on job 3 (32.2%). Every membench run is a fresh
   process filling memtables once, so each is a first round, which the
-  insert benchmark found is the noisy one. The fill's own widest spread
+  insert benchmark found is the slow one. The fill's own widest spread
   is 4.5%, 4.5% and 10.3%. The rule was written with the floor over both,
   and it is scored as written.
 - **membench's alloc arm doubled** (C / B 1.88 to 2.20) although its code
@@ -75,7 +99,8 @@ first / C first):
   meant. Write amplification is within 1.1% between B and C except in job
   3's fillseq (2.318 against 2.463 and 2.581). Fillseq's write
   amplification depends on whether a compaction starts before the fill
-  ends: on job 3 one did in C's runs and not in B's.
+  ends: on job 3, C's fillseq had compactions in two of its four runs
+  (rounds 1 and 2) and B's in none.
 
 ## Predictions, scored
 
@@ -111,7 +136,7 @@ What I got wrong:
 
 ## What the result decides
 
-The change does not merge. Prediction 9 held on every job, but fill R's
+The change merges: no. Prediction 9 held on every job, but fill R's
 gain was smaller than the noise floor in both orders on every job (job 1:
 8.9% and 15.7% against 19.3%; job 2: 15.1% and 10.2% against 15.3%; job
 3: 12.9% and 10.9% against 32.2%). The engine change is reverted on this
