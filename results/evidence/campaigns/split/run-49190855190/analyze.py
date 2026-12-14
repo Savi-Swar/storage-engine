@@ -13,6 +13,17 @@ Writes next to itself:
                       falls inside a kill window
   totals.json         sums over all chunks, the counted ones and the ones
                       the node check left out
+  start-fit.json      where each chunk's load really started, read from
+                      the samples themselves. At a given start a sample
+                      contradicts the nemesis schedule in two ways: a node
+                      absent outside every kill-to-restart window, or a
+                      node present inside one. (A sample stamped second T
+                      is placed at T + 0.5 s, and 0.6 s of either end of a
+                      window decides nothing.) The file has the count of
+                      both at the estimated start, the offsets at which a
+                      chunk has none, one offset per job, and a control:
+                      each chunk's samples against the schedule of another
+                      chunk of the same job.
 """
 
 import glob
@@ -28,6 +39,39 @@ import campaign_node_check as node_check  # noqa: E402
 arts = sys.argv[1]
 invalid = {x["artifact"] for x in json.loads((here / "summary.json").read_text())["invalid_chunks"]}
 table, offsets = [], []
+fit_in = {}  # chunk -> (samples, kill windows, estimated start, absences, events)
+TOL, FIT_FROM, FIT_TO = 0.6, 3.0, 9.0
+STEPS = [k * 0.05 for k in range(-100, 401)]
+
+
+def contradictions(samples, windows, start, duration=600.0):
+    absent_outside = present_inside = 0
+    for t, present in samples:
+        rel = t + 0.5 - start
+        if rel < 0 or rel > duration:
+            continue
+        for n, w in windows.items():
+            if n in present:
+                present_inside += any(a + TOL < rel < b - TOL for a, b in w)
+            else:
+                absent_outside += not any(a - TOL <= rel <= b + TOL for a, b in w)
+    return absent_outside, present_inside
+
+
+def fits(samples, windows, guess, lo, hi):
+    return any(
+        contradictions(samples, windows, guess + k) == (0, 0) for k in STEPS if lo <= k <= hi
+    )
+
+
+def runs_of(ks):
+    out = []
+    for k in ks:
+        if out and abs(k - out[-1][1] - 0.05) < 1e-6:
+            out[-1][1] = k
+        else:
+            out.append([k, k])
+    return [[round(a, 2), round(b, 2)] for a, b in out]
 for d in sorted(glob.glob(os.path.join(arts, "campaign-linear-split-job*-chunk*"))):
     name = os.path.basename(d)
     path = glob.glob(os.path.join(d, "[0-9]*.json"))[0]
@@ -66,6 +110,13 @@ for d in sorted(glob.glob(os.path.join(arts, "campaign-linear-split-job*-chunk*"
     duration = float(meta["duration_s"])
     clear = [k * 0.05 for k in range(-60, 301)
              if not node_check.unexplained(samples, windows, guess + k * 0.05, duration)]
+    fit_in[name] = (
+        samples,
+        windows,
+        guess,
+        sum(1 for t, p in samples if 0 <= t + 0.5 - guess <= duration for n in windows if n not in p),
+        r["history_len"],
+    )
     flag = node_check.check_chunk(d)
     offsets.append({
         "chunk": name,
@@ -110,6 +161,55 @@ totals = {
         "search_half_width_s": node_check.SEARCH_S,
     },
 }
+per_chunk, per_job = [], []
+for name, (s, w, guess, absences, events) in fit_in.items():
+    a0, p0 = contradictions(s, w, guess)
+    per_chunk.append({
+        "chunk": name,
+        "samples_with_a_node_absent": absences,
+        "at_the_estimate": {"absent_outside_a_window": a0, "present_inside_a_window": p0},
+        "offsets_with_no_contradiction": runs_of(
+            [k for k in STEPS if contradictions(s, w, guess + k) == (0, 0)]),
+        "events": events,
+    })
+for j in sorted({n.split("-")[-2] for n in fit_in}):
+    names = [n for n in fit_in if n.split("-")[-2] == j]
+    tot = [sum(sum(contradictions(*fit_in[n][:2], fit_in[n][2] + k)) for n in names) for k in STEPS]
+    best = [STEPS[i] for i, v in enumerate(tot) if v == min(tot)]
+    per_job.append({
+        "job": j,
+        "contradictions_at_the_estimate": tot[STEPS.index(0.0)],
+        "fewest_with_one_offset_for_the_job": min(tot),
+        "at_offsets": [round(best[0], 2), round(best[-1], 2)],
+        "samples_with_a_node_absent": sum(fit_in[n][3] for n in names),
+        "events_min_max": [min(fit_in[n][4] for n in names), max(fit_in[n][4] for n in names)],
+    })
+with_absence = [n for n in fit_in if fit_in[n][3] > 0]
+shuffled = [
+    fits(fit_in[a][0], fit_in[b][1], fit_in[a][2], FIT_FROM, FIT_TO)
+    for a in with_absence for b in fit_in
+    if a != b and a.split("-")[-2] == b.split("-")[-2]
+]
+start_fit = {
+    "tolerance_s": TOL,
+    "offset_steps_s": [STEPS[0], STEPS[-1], 0.05],
+    "at_the_estimated_start": {
+        "absent_outside_a_window": sum(c["at_the_estimate"]["absent_outside_a_window"] for c in per_chunk),
+        "present_inside_a_window": sum(c["at_the_estimate"]["present_inside_a_window"] for c in per_chunk),
+    },
+    "samples_with_a_node_absent": sum(fit_in[n][3] for n in fit_in),
+    "chunks_with_an_absence": len(with_absence),
+    "of_them_with_no_contradiction_at_some_offset": {
+        "from_3_to_9_s": sum(fits(*fit_in[n][:3], FIT_FROM, FIT_TO) for n in with_absence),
+        "within_3_s_of_the_estimate": sum(fits(*fit_in[n][:3], -3.0, 3.0) for n in with_absence),
+    },
+    "control_samples_against_another_chunk_s_schedule": {
+        "pairs": len(shuffled), "fit_from_3_to_9_s": sum(shuffled)},
+    "per_job": per_job,
+    "per_chunk": per_chunk,
+}
+(here / "start-fit.json").write_text(json.dumps(start_fit, indent=1) + "\n")
+print(json.dumps({k: v for k, v in start_fit.items() if k != "per_chunk"}, indent=1))
 (here / "chunk-table.jsonl").write_text("".join(json.dumps(r) + "\n" for r in table))
 (here / "start-offsets.jsonl").write_text("".join(json.dumps(r) + "\n" for r in offsets))
 (here / "totals.json").write_text(json.dumps(totals, indent=2) + "\n")

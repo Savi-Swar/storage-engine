@@ -1,0 +1,1014 @@
+{
+ "tolerance_s": 0.6,
+ "offset_steps_s": [
+  -5.0,
+  20.0,
+  0.05
+ ],
+ "at_the_estimated_start": {
+  "absent_outside_a_window": 34,
+  "present_inside_a_window": 12
+ },
+ "samples_with_a_node_absent": 39,
+ "chunks_with_an_absence": 27,
+ "of_them_with_no_contradiction_at_some_offset": {
+  "from_3_to_9_s": 27,
+  "within_3_s_of_the_estimate": 10
+ },
+ "control_samples_against_another_chunk_s_schedule": {
+  "pairs": 135,
+  "fit_from_3_to_9_s": 16
+ },
+ "per_job": [
+  {
+   "job": "job0",
+   "contradictions_at_the_estimate": 14,
+   "fewest_with_one_offset_for_the_job": 1,
+   "at_offsets": [
+    4.2,
+    4.3
+   ],
+   "samples_with_a_node_absent": 11,
+   "events_min_max": [
+    2710463,
+    3317093
+   ]
+  },
+  {
+   "job": "job1",
+   "contradictions_at_the_estimate": 11,
+   "fewest_with_one_offset_for_the_job": 1,
+   "at_offsets": [
+    3.95,
+    4.65
+   ],
+   "samples_with_a_node_absent": 11,
+   "events_min_max": [
+    2821850,
+    2988589
+   ]
+  },
+  {
+   "job": "job2",
+   "contradictions_at_the_estimate": 6,
+   "fewest_with_one_offset_for_the_job": 1,
+   "at_offsets": [
+    3.35,
+    4.35
+   ],
+   "samples_with_a_node_absent": 4,
+   "events_min_max": [
+    2792505,
+    3044988
+   ]
+  },
+  {
+   "job": "job3",
+   "contradictions_at_the_estimate": 5,
+   "fewest_with_one_offset_for_the_job": 0,
+   "at_offsets": [
+    7.95,
+    8.75
+   ],
+   "samples_with_a_node_absent": 4,
+   "events_min_max": [
+    6688472,
+    7244910
+   ]
+  },
+  {
+   "job": "job4",
+   "contradictions_at_the_estimate": 9,
+   "fewest_with_one_offset_for_the_job": 0,
+   "at_offsets": [
+    4.4,
+    4.4
+   ],
+   "samples_with_a_node_absent": 7,
+   "events_min_max": [
+    4156925,
+    4271171
+   ]
+  },
+  {
+   "job": "job5",
+   "contradictions_at_the_estimate": 1,
+   "fewest_with_one_offset_for_the_job": 0,
+   "at_offsets": [
+    6.0,
+    8.65
+   ],
+   "samples_with_a_node_absent": 2,
+   "events_min_max": [
+    6651618,
+    6971800
+   ]
+  }
+ ],
+ "per_chunk": [
+  {
+   "chunk": "campaign-linear-split-job0-chunk0",
+   "samples_with_a_node_absent": 3,
+   "at_the_estimate": {
+    "absent_outside_a_window": 1,
+    "present_inside_a_window": 0
+   },
+   "offsets_with_no_contradiction": [
+    [
+     1.05,
+     1.05
+    ],
+    [
+     1.7,
+     3.7
+    ]
+   ],
+   "events": 2710463
+  },
+  {
+   "chunk": "campaign-linear-split-job0-chunk1",
+   "samples_with_a_node_absent": 1,
+   "at_the_estimate": {
+    "absent_outside_a_window": 1,
+    "present_inside_a_window": 1
+   },
+   "offsets_with_no_contradiction": [
+    [
+     -5.0,
+     -2.7
+    ],
+    [
+     1.7,
+     4.3
+    ],
+    [
+     15.85,
+     16.1
+    ],
+    [
+     16.5,
+     18.75
+    ]
+   ],
+   "events": 2711683
+  },
+  {
+   "chunk": "campaign-linear-split-job0-chunk2",
+   "samples_with_a_node_absent": 1,
+   "at_the_estimate": {
+    "absent_outside_a_window": 1,
+    "present_inside_a_window": 2
+   },
+   "offsets_with_no_contradiction": [
+    [
+     3.7,
+     5.6
+    ]
+   ],
+   "events": 3044370
+  },
+  {
+   "chunk": "campaign-linear-split-job0-chunk3",
+   "samples_with_a_node_absent": 1,
+   "at_the_estimate": {
+    "absent_outside_a_window": 1,
+    "present_inside_a_window": 1
+   },
+   "offsets_with_no_contradiction": [
+    [
+     1.95,
+     5.8
+    ]
+   ],
+   "events": 3064712
+  },
+  {
+   "chunk": "campaign-linear-split-job0-chunk4",
+   "samples_with_a_node_absent": 3,
+   "at_the_estimate": {
+    "absent_outside_a_window": 3,
+    "present_inside_a_window": 0
+   },
+   "offsets_with_no_contradiction": [
+    [
+     4.2,
+     6.05
+    ]
+   ],
+   "events": 3089148
+  },
+  {
+   "chunk": "campaign-linear-split-job0-chunk5",
+   "samples_with_a_node_absent": 2,
+   "at_the_estimate": {
+    "absent_outside_a_window": 2,
+    "present_inside_a_window": 1
+   },
+   "offsets_with_no_contradiction": [
+    [
+     4.2,
+     5.25
+    ]
+   ],
+   "events": 3317093
+  },
+  {
+   "chunk": "campaign-linear-split-job1-chunk0",
+   "samples_with_a_node_absent": 1,
+   "at_the_estimate": {
+    "absent_outside_a_window": 0,
+    "present_inside_a_window": 1
+   },
+   "offsets_with_no_contradiction": [
+    [
+     -1.6,
+     -0.4
+    ],
+    [
+     1.05,
+     1.1
+    ],
+    [
+     1.65,
+     4.5
+    ],
+    [
+     9.0,
+     9.6
+    ],
+    [
+     9.85,
+     11.45
+    ]
+   ],
+   "events": 2988589
+  },
+  {
+   "chunk": "campaign-linear-split-job1-chunk1",
+   "samples_with_a_node_absent": 2,
+   "at_the_estimate": {
+    "absent_outside_a_window": 2,
+    "present_inside_a_window": 0
+   },
+   "offsets_with_no_contradiction": [
+    [
+     3.85,
+     6.15
+    ],
+    [
+     6.6,
+     6.7
+    ]
+   ],
+   "events": 2982076
+  },
+  {
+   "chunk": "campaign-linear-split-job1-chunk2",
+   "samples_with_a_node_absent": 1,
+   "at_the_estimate": {
+    "absent_outside_a_window": 1,
+    "present_inside_a_window": 0
+   },
+   "offsets_with_no_contradiction": [
+    [
+     4.65,
+     5.25
+    ],
+    [
+     6.25,
+     8.1
+    ]
+   ],
+   "events": 2834717
+  },
+  {
+   "chunk": "campaign-linear-split-job1-chunk3",
+   "samples_with_a_node_absent": 3,
+   "at_the_estimate": {
+    "absent_outside_a_window": 3,
+    "present_inside_a_window": 0
+   },
+   "offsets_with_no_contradiction": [
+    [
+     3.5,
+     4.65
+    ]
+   ],
+   "events": 2899819
+  },
+  {
+   "chunk": "campaign-linear-split-job1-chunk4",
+   "samples_with_a_node_absent": 2,
+   "at_the_estimate": {
+    "absent_outside_a_window": 2,
+    "present_inside_a_window": 0
+   },
+   "offsets_with_no_contradiction": [
+    [
+     3.35,
+     6.0
+    ]
+   ],
+   "events": 2890374
+  },
+  {
+   "chunk": "campaign-linear-split-job1-chunk5",
+   "samples_with_a_node_absent": 2,
+   "at_the_estimate": {
+    "absent_outside_a_window": 2,
+    "present_inside_a_window": 0
+   },
+   "offsets_with_no_contradiction": [
+    [
+     3.95,
+     6.35
+    ],
+    [
+     8.0,
+     8.8
+    ],
+    [
+     8.95,
+     10.2
+    ],
+    [
+     10.45,
+     10.65
+    ]
+   ],
+   "events": 2821850
+  },
+  {
+   "chunk": "campaign-linear-split-job2-chunk0",
+   "samples_with_a_node_absent": 0,
+   "at_the_estimate": {
+    "absent_outside_a_window": 0,
+    "present_inside_a_window": 0
+   },
+   "offsets_with_no_contradiction": [
+    [
+     -5.0,
+     -4.55
+    ],
+    [
+     -4.25,
+     -1.5
+    ],
+    [
+     -0.75,
+     1.4
+    ],
+    [
+     1.75,
+     4.5
+    ],
+    [
+     5.15,
+     5.35
+    ],
+    [
+     6.1,
+     9.85
+    ],
+    [
+     10.05,
+     10.5
+    ],
+    [
+     12.0,
+     13.25
+    ],
+    [
+     14.1,
+     19.1
+    ]
+   ],
+   "events": 2982350
+  },
+  {
+   "chunk": "campaign-linear-split-job2-chunk1",
+   "samples_with_a_node_absent": 1,
+   "at_the_estimate": {
+    "absent_outside_a_window": 1,
+    "present_inside_a_window": 0
+   },
+   "offsets_with_no_contradiction": [
+    [
+     1.95,
+     4.0
+    ]
+   ],
+   "events": 2861776
+  },
+  {
+   "chunk": "campaign-linear-split-job2-chunk2",
+   "samples_with_a_node_absent": 1,
+   "at_the_estimate": {
+    "absent_outside_a_window": 1,
+    "present_inside_a_window": 0
+   },
+   "offsets_with_no_contradiction": [
+    [
+     3.3,
+     6.5
+    ]
+   ],
+   "events": 2792505
+  },
+  {
+   "chunk": "campaign-linear-split-job2-chunk3",
+   "samples_with_a_node_absent": 0,
+   "at_the_estimate": {
+    "absent_outside_a_window": 0,
+    "present_inside_a_window": 0
+   },
+   "offsets_with_no_contradiction": [
+    [
+     -4.85,
+     -4.85
+    ],
+    [
+     -3.7,
+     -2.85
+    ],
+    [
+     -2.15,
+     0.75
+    ],
+    [
+     1.2,
+     4.35
+    ],
+    [
+     7.2,
+     12.2
+    ],
+    [
+     14.4,
+     17.6
+    ],
+    [
+     19.2,
+     19.7
+    ]
+   ],
+   "events": 2887932
+  },
+  {
+   "chunk": "campaign-linear-split-job2-chunk4",
+   "samples_with_a_node_absent": 1,
+   "at_the_estimate": {
+    "absent_outside_a_window": 1,
+    "present_inside_a_window": 0
+   },
+   "offsets_with_no_contradiction": [
+    [
+     2.35,
+     2.75
+    ],
+    [
+     3.35,
+     5.35
+    ]
+   ],
+   "events": 2844859
+  },
+  {
+   "chunk": "campaign-linear-split-job2-chunk5",
+   "samples_with_a_node_absent": 1,
+   "at_the_estimate": {
+    "absent_outside_a_window": 1,
+    "present_inside_a_window": 2
+   },
+   "offsets_with_no_contradiction": [
+    [
+     4.05,
+     6.65
+    ],
+    [
+     7.1,
+     9.45
+    ]
+   ],
+   "events": 3044988
+  },
+  {
+   "chunk": "campaign-linear-split-job3-chunk0",
+   "samples_with_a_node_absent": 1,
+   "at_the_estimate": {
+    "absent_outside_a_window": 1,
+    "present_inside_a_window": 0
+   },
+   "offsets_with_no_contradiction": [
+    [
+     6.95,
+     9.7
+    ],
+    [
+     10.0,
+     10.85
+    ],
+    [
+     10.95,
+     11.8
+    ]
+   ],
+   "events": 7037602
+  },
+  {
+   "chunk": "campaign-linear-split-job3-chunk1",
+   "samples_with_a_node_absent": 1,
+   "at_the_estimate": {
+    "absent_outside_a_window": 0,
+    "present_inside_a_window": 0
+   },
+   "offsets_with_no_contradiction": [
+    [
+     -0.2,
+     1.75
+    ],
+    [
+     7.25,
+     8.75
+    ],
+    [
+     10.65,
+     10.65
+    ]
+   ],
+   "events": 6887110
+  },
+  {
+   "chunk": "campaign-linear-split-job3-chunk2",
+   "samples_with_a_node_absent": 1,
+   "at_the_estimate": {
+    "absent_outside_a_window": 1,
+    "present_inside_a_window": 1
+   },
+   "offsets_with_no_contradiction": [
+    [
+     7.95,
+     10.7
+    ],
+    [
+     10.95,
+     11.05
+    ]
+   ],
+   "events": 6688472
+  },
+  {
+   "chunk": "campaign-linear-split-job3-chunk3",
+   "samples_with_a_node_absent": 0,
+   "at_the_estimate": {
+    "absent_outside_a_window": 0,
+    "present_inside_a_window": 0
+   },
+   "offsets_with_no_contradiction": [
+    [
+     -4.6,
+     -1.6
+    ],
+    [
+     -0.3,
+     2.15
+    ],
+    [
+     2.9,
+     5.4
+    ],
+    [
+     7.1,
+     7.3
+    ],
+    [
+     7.45,
+     10.6
+    ],
+    [
+     11.55,
+     12.35
+    ],
+    [
+     12.45,
+     12.45
+    ],
+    [
+     14.6,
+     20.0
+    ]
+   ],
+   "events": 7120887
+  },
+  {
+   "chunk": "campaign-linear-split-job3-chunk4",
+   "samples_with_a_node_absent": 0,
+   "at_the_estimate": {
+    "absent_outside_a_window": 0,
+    "present_inside_a_window": 1
+   },
+   "offsets_with_no_contradiction": [
+    [
+     -4.35,
+     -4.2
+    ],
+    [
+     -2.75,
+     -1.5
+    ],
+    [
+     -1.4,
+     -1.05
+    ],
+    [
+     0.5,
+     0.5
+    ],
+    [
+     1.85,
+     6.75
+    ],
+    [
+     7.1,
+     10.45
+    ],
+    [
+     11.45,
+     13.05
+    ],
+    [
+     14.9,
+     16.9
+    ],
+    [
+     19.1,
+     20.0
+    ]
+   ],
+   "events": 7244910
+  },
+  {
+   "chunk": "campaign-linear-split-job3-chunk5",
+   "samples_with_a_node_absent": 1,
+   "at_the_estimate": {
+    "absent_outside_a_window": 1,
+    "present_inside_a_window": 0
+   },
+   "offsets_with_no_contradiction": [
+    [
+     -5.0,
+     -4.7
+    ],
+    [
+     6.8,
+     7.0
+    ],
+    [
+     7.45,
+     9.3
+    ],
+    [
+     10.2,
+     10.25
+    ]
+   ],
+   "events": 6970752
+  },
+  {
+   "chunk": "campaign-linear-split-job4-chunk0",
+   "samples_with_a_node_absent": 1,
+   "at_the_estimate": {
+    "absent_outside_a_window": 1,
+    "present_inside_a_window": 0
+   },
+   "offsets_with_no_contradiction": [
+    [
+     2.85,
+     3.3
+    ],
+    [
+     3.65,
+     4.4
+    ]
+   ],
+   "events": 4188788
+  },
+  {
+   "chunk": "campaign-linear-split-job4-chunk1",
+   "samples_with_a_node_absent": 0,
+   "at_the_estimate": {
+    "absent_outside_a_window": 0,
+    "present_inside_a_window": 1
+   },
+   "offsets_with_no_contradiction": [
+    [
+     -4.6,
+     -4.35
+    ],
+    [
+     -3.25,
+     -1.9
+    ],
+    [
+     -0.4,
+     -0.25
+    ],
+    [
+     1.3,
+     6.2
+    ],
+    [
+     6.95,
+     8.0
+    ],
+    [
+     8.55,
+     10.95
+    ],
+    [
+     13.4,
+     14.35
+    ],
+    [
+     15.7,
+     20.0
+    ]
+   ],
+   "events": 4180320
+  },
+  {
+   "chunk": "campaign-linear-split-job4-chunk2",
+   "samples_with_a_node_absent": 1,
+   "at_the_estimate": {
+    "absent_outside_a_window": 1,
+    "present_inside_a_window": 0
+   },
+   "offsets_with_no_contradiction": [
+    [
+     4.2,
+     7.35
+    ]
+   ],
+   "events": 4156925
+  },
+  {
+   "chunk": "campaign-linear-split-job4-chunk3",
+   "samples_with_a_node_absent": 2,
+   "at_the_estimate": {
+    "absent_outside_a_window": 2,
+    "present_inside_a_window": 1
+   },
+   "offsets_with_no_contradiction": [
+    [
+     4.2,
+     6.05
+    ]
+   ],
+   "events": 4212075
+  },
+  {
+   "chunk": "campaign-linear-split-job4-chunk4",
+   "samples_with_a_node_absent": 1,
+   "at_the_estimate": {
+    "absent_outside_a_window": 1,
+    "present_inside_a_window": 0
+   },
+   "offsets_with_no_contradiction": [
+    [
+     -5.0,
+     -2.85
+    ],
+    [
+     2.2,
+     2.95
+    ],
+    [
+     3.25,
+     5.55
+    ],
+    [
+     13.3,
+     14.9
+    ],
+    [
+     15.1,
+     15.25
+    ],
+    [
+     19.8,
+     20.0
+    ]
+   ],
+   "events": 4251208
+  },
+  {
+   "chunk": "campaign-linear-split-job4-chunk5",
+   "samples_with_a_node_absent": 2,
+   "at_the_estimate": {
+    "absent_outside_a_window": 2,
+    "present_inside_a_window": 0
+   },
+   "offsets_with_no_contradiction": [
+    [
+     4.4,
+     7.45
+    ]
+   ],
+   "events": 4271171
+  },
+  {
+   "chunk": "campaign-linear-split-job5-chunk0",
+   "samples_with_a_node_absent": 0,
+   "at_the_estimate": {
+    "absent_outside_a_window": 0,
+    "present_inside_a_window": 0
+   },
+   "offsets_with_no_contradiction": [
+    [
+     -4.7,
+     -2.95
+    ],
+    [
+     -2.85,
+     -2.25
+    ],
+    [
+     -0.85,
+     0.8
+    ],
+    [
+     1.0,
+     1.1
+    ],
+    [
+     1.95,
+     2.25
+    ],
+    [
+     2.85,
+     3.2
+    ],
+    [
+     3.6,
+     12.4
+    ],
+    [
+     13.1,
+     15.3
+    ],
+    [
+     16.3,
+     18.0
+    ]
+   ],
+   "events": 6668845
+  },
+  {
+   "chunk": "campaign-linear-split-job5-chunk1",
+   "samples_with_a_node_absent": 0,
+   "at_the_estimate": {
+    "absent_outside_a_window": 0,
+    "present_inside_a_window": 0
+   },
+   "offsets_with_no_contradiction": [
+    [
+     -5.0,
+     -0.8
+    ],
+    [
+     -0.45,
+     3.3
+    ],
+    [
+     4.35,
+     4.8
+    ],
+    [
+     5.2,
+     8.05
+    ],
+    [
+     8.65,
+     10.75
+    ],
+    [
+     11.2,
+     14.75
+    ],
+    [
+     15.65,
+     20.0
+    ]
+   ],
+   "events": 6824945
+  },
+  {
+   "chunk": "campaign-linear-split-job5-chunk2",
+   "samples_with_a_node_absent": 0,
+   "at_the_estimate": {
+    "absent_outside_a_window": 0,
+    "present_inside_a_window": 0
+   },
+   "offsets_with_no_contradiction": [
+    [
+     -5.0,
+     -2.6
+    ],
+    [
+     -1.55,
+     4.3
+    ],
+    [
+     5.45,
+     9.85
+    ],
+    [
+     10.05,
+     11.4
+    ],
+    [
+     14.45,
+     16.1
+    ],
+    [
+     17.2,
+     20.0
+    ]
+   ],
+   "events": 6971800
+  },
+  {
+   "chunk": "campaign-linear-split-job5-chunk3",
+   "samples_with_a_node_absent": 0,
+   "at_the_estimate": {
+    "absent_outside_a_window": 0,
+    "present_inside_a_window": 0
+   },
+   "offsets_with_no_contradiction": [
+    [
+     -3.5,
+     -1.5
+    ],
+    [
+     -0.15,
+     8.85
+    ],
+    [
+     10.6,
+     14.55
+    ],
+    [
+     15.3,
+     15.9
+    ],
+    [
+     17.15,
+     19.05
+    ]
+   ],
+   "events": 6754452
+  },
+  {
+   "chunk": "campaign-linear-split-job5-chunk4",
+   "samples_with_a_node_absent": 1,
+   "at_the_estimate": {
+    "absent_outside_a_window": 0,
+    "present_inside_a_window": 0
+   },
+   "offsets_with_no_contradiction": [
+    [
+     -0.75,
+     0.45
+    ],
+    [
+     5.1,
+     8.4
+    ],
+    [
+     8.55,
+     10.3
+    ]
+   ],
+   "events": 6797891
+  },
+  {
+   "chunk": "campaign-linear-split-job5-chunk5",
+   "samples_with_a_node_absent": 1,
+   "at_the_estimate": {
+    "absent_outside_a_window": 1,
+    "present_inside_a_window": 0
+   },
+   "offsets_with_no_contradiction": [
+    [
+     6.0,
+     8.65
+    ],
+    [
+     17.6,
+     18.6
+    ]
+   ],
+   "events": 6651618
+  }
+ ]
+}

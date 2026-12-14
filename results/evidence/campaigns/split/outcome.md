@@ -51,15 +51,54 @@ before any read is not seen.
 The 12 chunks left out do not count toward that, by the rule the campaign
 ran under. Their own checks were as clean as the others'.
 
-### Why 12 chunks were left out
+### Why 12 chunks were left out, and whether a node died
 
 The node check (`scripts/campaign_node_check.py`) reads the resource
 monitor's once-a-minute samples and flags a chunk when a node is missing
 from a sample outside its kill-to-restart windows. Each of the 12 was
-flagged for one or two samples. I think every flag is false, and that the
-cause is a change of mine in PR 126:
+flagged for one or two samples. A node dying on its own under splits
+would be a bug in the engine and the headline of this run, so this is
+the first question. **No node died on its own. The check had the start
+of each chunk's load several seconds early, and that is a change of mine
+in PR 126.** Three things say so.
 
-- The check has to place the samples (wall-clock seconds) on the nemesis
+**1. jepsen is the parent of every node and saw none exit.** It starts
+each `rkv server` as its own child, and before every nemesis action and
+again at the end it asks each child whether it has exited. A node that panicked, aborted or was killed by the kernel
+would be listed under `node_problems` and the chunk would exit 4. All 36
+chunks exited 0 with `node_problems` empty. Only the nemesis kills and
+restarts nodes; a split does not restart a process.
+
+**2. The node logs cannot be read.** A chunk keeps its nodes' logs only
+when it fails, and these 12 passed, so their logs were deleted with the
+node data. Run 2 keeps them for any chunk the node check flags.
+
+**3. The samples themselves place the start, and they place it late.**
+At any assumed start a sample can contradict the nemesis schedule in two
+ways: a node absent outside every kill window, or a node present inside
+one. A node seen alive in the middle of its own kill window cannot be a
+crash; it can only be a wrong start.
+
+- At the start the check estimated, the 36 chunks have 34 absences
+  outside a window and 12 presences inside one.
+- 27 chunks have at least one sample with a node absent (39 such
+  samples). For all 27 there is a start 3 to 9 s later than the estimate
+  with no contradiction of either kind. Within the 3 s the check
+  searched, 10 of the 27 have one.
+- Control: a chunk's samples against the schedule of another chunk of
+  the same job fit that way in 16 of 135 pairings. A schedule does not
+  fit by sliding it.
+- One offset per job leaves 0 or 1 contradiction in each job: 4.2 to
+  4.3 s, 3.95 to 4.65 s and 3.35 to 4.35 s in the three jobs with 2.7 to
+  3.3 million events per chunk, 4.4 s at 4.2 million, and 7.95 to 8.75 s
+  and 6.0 to 8.65 s in the two jobs with about 7 million.
+
+`run-49190855190/start-fit.json` has every chunk; `analyze.py` makes it
+from the run's artifacts.
+
+Where the seconds come from:
+
+- The check places the samples (wall-clock seconds) on the nemesis
   schedule (milliseconds from the start of the load). The reports did not
   say when the load started, so it estimated the start as the report's
   timestamp minus the chunk's wall time, and searched 3 s either side.
@@ -70,33 +109,25 @@ cause is a change of mine in PR 126:
   search never had to move the start more than 2.45 s. PR 126 added to
   the second part: every register chunk now writes its history to disk
   (here 2.7 to 7.2 million events) and runs two more checks.
-- A 30 s run on the laptop with the fixed binary shows the size of it:
-  the load started 2.5 s after jepsen was launched, and the old estimate
-  was 4.5 s early, on a history of 61,511 events
+- A 30 s run on the laptop with the fixed binary: the load started 2.5 s
+  after jepsen was launched, and the old estimate was 4.5 s early on a
+  history of 61,511 events
   (`run-49190855190/local-run-with-start.json`). That is the laptop, not
   a runner.
-- For each of the 12 flagged chunks there are start offsets at which
-  every missing sample falls inside a kill window, and the smallest such
-  offset is between 3.05 and 7.05 s: just past the search, and larger for
-  the chunks with more events (3.05 to 3.75 s at 2.8 to 4.3 million
-  events, 5.1 to 7.05 s at 6.7 to 7.0 million). `start-offsets.jsonl` has
-  the range for every chunk. Each of the 24 chunks that passed also has
-  offsets past 3 s that explain it (the tightest range ends at 3.6 s).
-  No one offset fits all 36: one chunk needs 7.05 s or more. That is
-  what an offset that grows with the history would give.
-- jepsen starts every node as its own child and looks for exited
-  children at every nemesis turn and at the end (`node_problems`). It saw
-  none in any of the 36 chunks.
 
-That is an argument, not a measurement of run 1's start times, which its
-reports do not hold. So the 12 chunks stay left out, and run 1 counts
-4.0 hours.
+The 12 chunks still stay left out, and run 1 counts 4.0 hours. The rule
+the campaign ran under flagged them, and which chunks count is not
+something to change after seeing the result. What the evidence above
+changes is the reading of the flags: they are the check's error, not the
+engine's.
 
 **Fix, before run 2:** the report now records when the load started
 (`started_epoch_ms`), and the node check uses it as it is, with no
 search. A reported start cannot slide to explain an outage away, so the
-check is stricter than before as well as right about the start. Run 2 is
-the same campaign on the commit with that fix.
+check is stricter than before as well as right about the start. The
+summary fails a campaign whose reports do not say when they started. A
+chunk that passes but that the node check flags now keeps its nodes'
+logs. Run 2 is the same campaign on the commit with those changes.
 
 ### The predictions, scored on run 1
 

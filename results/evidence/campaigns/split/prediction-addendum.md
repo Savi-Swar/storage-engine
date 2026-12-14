@@ -213,3 +213,26 @@ claim is made over run 2's 6 hours, with run 1's 4.0 counted hours
 beside it as a second run. If run 2 flags chunks again, the claim stays
 at the hours that count, and the flags are explained or the claim says
 they are not.
+
+## Two more things before run 2 (added 2026-12-14, after the section above was pushed, before run 2)
+
+**Run 1's flags are now measured, not only argued.** The section above
+says I did not measure where run 1's chunks started. The samples
+themselves do: at any assumed start a sample contradicts the nemesis
+schedule if a node is absent outside every kill window or present
+inside one. All 27 chunks that have a sample with a node absent fit
+with no contradiction at a start 3 to 9 s after the estimate; a chunk's
+samples against another chunk's schedule fit in 16 of 135 pairings
+(`outcome.md`, `run-49190855190/start-fit.json`). The 12 chunks still
+stay left out.
+
+**Two more changes for run 2**, neither to the cluster, the nemesis, the
+load or the checks:
+
+- A sample taken before the reported start is not checked: the load had
+  not begun.
+- A chunk that passes but that the node check flags keeps its nodes'
+  logs. Run 1 deleted them, so the one file that says whether a node
+  died could not be read.
+
+Predictions 8 to 10 stand as written.
