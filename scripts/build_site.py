@@ -321,6 +321,58 @@ def campaign(mode):
     return load(f"results/evidence/campaigns/{mode}/summary.json")
 
 
+# What each campaign mode's negative-control build does wrong. A mode that is
+# not here gets no description, only "a deliberately broken build".
+CONTROL_BUILDS = {
+    "learner": "a server built to confirm reads through a learner",
+    "linear-skew": "a server whose nodes serve reads with no ReadIndex round",
+    "txn-skew": "a timestamp oracle that takes the leader's clock even when it is behind the last timestamp",
+    "linear-split": "a replica that serves a read without checking its keys against the shard's bounds again",
+}
+
+
+def control_sentence(mode, nc) -> str:
+    """A campaign's negative control: what the build breaks, by the campaign's
+    mode, and how it was caught, from the control's own record. Only a
+    register run that came out not linearizable is called that; a
+    transactional control is caught by its own check."""
+    build = CONTROL_BUILDS.get(mode, "a deliberately broken build")
+    how = "not linearizable" if nc.get("linearizable") == [False] else "its check failed"
+    return f" Negative control: the same chunk on {esc(build)} (seed {nc['seed']}) " + (
+        f"was caught: {how}, as required." if nc["caught"] else "<span class=miss>was not caught</span>."
+    )
+
+
+def split_actions(c) -> str:
+    """For a campaign whose nemesis splits and merges: how many of each. They
+    are the "other actions" of its fault count."""
+    f = c.get("faults_by_type") or {}
+    if "split" not in f:
+        return ""
+    return f" The other actions are {f['split']:,} splits and {f.get('merge', 0):,} merges."
+
+
+def earlier_runs_sentence(runs) -> str:
+    """One sentence for each run summary that left chunks out as invalid: the
+    hours it counts, and the bad chunks among the chunks it kept."""
+    out = ""
+    for r in runs:
+        left = len(r.get("invalid_chunks") or [])
+        if left:
+            bad = nbad(r)
+            out += (
+                f" An earlier run ({r['run_id']}) counts {r['load_hours']} h of its {r['planned_seconds'] / 3600:g} h: "
+                f"{left} of its {r['chunks']} chunks were left out as invalid, and the rest had {bad} bad chunk{'' if bad == 1 else 's'} "
+                "(<code>results/evidence/campaigns/split/outcome.md</code> says why they were left out)."
+            )
+    return out
+
+
+def earlier_split_run() -> str:
+    """The split campaign's runs that count only part of their hours."""
+    return earlier_runs_sentence(load(rel(p)) for p in files("results/evidence/campaigns/split/run-*/summary.json"))
+
+
 def faults(c) -> str:
     """A campaign's fault count from its nemesis.json (scripts/nemesis_counts.py),
     which splits its nemesis events into faults, recoveries and other actions
@@ -1113,6 +1165,7 @@ def section_correctness() -> str:
         ("linear", "10 h linearizability campaign"),
         ("linear-skew-10h", "10 h linearizability campaign with clock skew, a reader pinned to every node"),
         ("learner-10h", "10 h learner campaign (a leader isolated together with a learner)"),
+        ("split", "6 h linearizability campaign with online splits and merges"),
         ("txn-50h", "50 h transactional campaign"),
         ("txn-skew-10h", "10 h transactional campaign with clock skew"),
         ("txn-10h", "10 h transactional campaign without skew, the comparison at the same commit"),
@@ -1124,12 +1177,9 @@ def section_correctness() -> str:
             parts.append(
                 f"<h3>{label}</h3><p>{c['load_hours']} h of client load under faults in {c['chunks']} chunks with distinct seeds (run {c['run_id']}), {faults(c)}, "
                 f"{nbad(c)} bad chunk{'' if nbad(c) == 1 else 's'} (an anomaly or a non-zero exit), {c['unrun_seconds']} s not run. Commit <code>{esc(c['commit'][:10])}</code>."
-                + (
-                    f" Negative control: the same chunk on a server built to confirm reads through a learner (seed {nc['seed']}) "
-                    + ("was caught: not linearizable, as required." if nc["caught"] else "<span class=miss>was not caught</span>.")
-                    if nc
-                    else ""
-                )
+                + split_actions(c)
+                + (control_sentence(c["mode"], nc) if nc else "")
+                + (earlier_split_run() if mode == "split" else "")
                 + (" <span class=miss>An anomaly was found on this code: these hours do not count toward the target.</span>" if nbad(c) else "")
                 + "</p>"
                 + src(f"results/evidence/campaigns/{mode}/summary.json")

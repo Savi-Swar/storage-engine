@@ -152,6 +152,107 @@ class Details(unittest.TestCase):
         )
         self.assertIn("(seed 2025599000) was caught: not linearizable, as required.", page)
 
+    def test_each_campaigns_control_is_described_as_its_own_build(self):
+        page = self.page()
+        section = lambda h: page.split(f"<h3>{h}</h3>", 1)[1].split("<h3>", 1)[0]
+        self.assertIn(
+            "Negative control: the same chunk on a server built to confirm reads through a learner "
+            "(seed 2025599000) was caught: not linearizable, as required.",
+            section("10 h learner campaign (a leader isolated together with a learner)"),
+        )
+        self.assertIn(
+            "Negative control: the same chunk on a server whose nodes serve reads with no ReadIndex round "
+            "(seed 4053899000) was caught: not linearizable, as required.",
+            section("10 h linearizability campaign with clock skew, a reader pinned to every node"),
+        )
+        # The transactional control's register history is empty, so it is
+        # not called "not linearizable": its own check is what failed.
+        self.assertIn(
+            "Negative control: the same chunk on a timestamp oracle that takes the leader&#x27;s clock even when "
+            "it is behind the last timestamp (seed 1413399000) was caught: its check failed, as required.",
+            section("10 h transactional campaign with clock skew"),
+        )
+        # The learner's wording is the learner campaign's alone.
+        self.assertEqual(page.count("confirm reads through a learner"), 1)
+
+    def test_every_committed_campaign_with_a_control_has_its_build_described(self):
+        seen = set()
+        for p in build_site.files("results/evidence/campaigns/*/summary.json"):
+            c = build_site.load(build_site.rel(p))
+            if c.get("negative_control"):
+                seen.add(c["mode"])
+                self.assertIn(c["mode"], build_site.CONTROL_BUILDS, p)
+        self.assertEqual(seen, set(build_site.CONTROL_BUILDS))
+
+    def test_a_control_of_an_unknown_mode_or_one_not_caught_is_not_dressed_up(self):
+        nc = {"seed": 7, "caught": True, "linearizable": [False]}
+        self.assertEqual(
+            build_site.control_sentence("some-new-mode", nc),
+            " Negative control: the same chunk on a deliberately broken build (seed 7) was caught: not linearizable, as required.",
+        )
+        missed = build_site.control_sentence("learner", {**nc, "caught": False, "linearizable": [True]})
+        self.assertIn("<span class=miss>was not caught</span>.", missed)
+        self.assertNotIn("as required", missed)
+
+    def test_only_a_record_that_is_all_not_linearizable_is_called_that(self):
+        # The same mistake as the transactional control's, one record shape
+        # away: no register verdict, an empty one, or a mixed one is not
+        # "not linearizable".
+        for record in ({}, {"linearizable": []}, {"linearizable": [True, False]}, {"linearizable": [True]}, {"linearizable": None}):
+            s = build_site.control_sentence("txn-skew", {"seed": 7, "caught": True, **record})
+            self.assertIn("was caught: its check failed, as required.", s, record)
+            self.assertNotIn("not linearizable", s, record)
+        s = build_site.control_sentence("learner", {"seed": 7, "caught": True, "linearizable": [False]})
+        self.assertIn("was caught: not linearizable, as required.", s)
+
+    def test_an_earlier_run_is_told_only_if_it_left_chunks_out_and_with_its_own_bad_chunks(self):
+        run = lambda run_id, invalid, failed, anomalous: {
+            "run_id": run_id,
+            "load_hours": 5.0,
+            "planned_seconds": 21600,
+            "chunks": 36,
+            "invalid_chunks": invalid,
+            "failed_chunks": failed,
+            "anomalous_chunks": anomalous,
+        }
+        left_out = [{"artifact": "campaign-linear-split-job0", "chunk": 5}] * 6
+        failed = [{"artifact": "campaign-linear-split-job1", "chunk": 2}]
+        s = build_site.earlier_runs_sentence(
+            [
+                run("111", left_out, failed, []),
+                # Nothing left out: not an earlier, partly counted run.
+                run("222", [], failed, []),
+                run("333", left_out[:1], [], []),
+            ]
+        )
+        self.assertIn(
+            "An earlier run (111) counts 5.0 h of its 6 h: 6 of its 36 chunks were left out as invalid, and the rest had 1 bad chunk (",
+            s,
+        )
+        self.assertNotIn("222", s)
+        self.assertIn("An earlier run (333) counts 5.0 h of its 6 h: 1 of its 36 chunks were left out as invalid, and the rest had 0 bad chunks (", s)
+        self.assertEqual(build_site.earlier_runs_sentence([]), "")
+
+    def test_the_split_campaign_has_its_section(self):
+        page = self.page()
+        s = page.split("<h3>6 h linearizability campaign with online splits and merges</h3>", 1)[1].split("<h3>", 1)[0]
+        self.assertTrue(
+            s.startswith(
+                "<p>6.0 h of client load under faults in 36 chunks with distinct seeds (run 49233649272), 6,203 faults "
+                "(13,955 nemesis events: 6,203 recoveries and 1,549 other actions), 0 bad chunks (an anomaly or a non-zero exit), "
+                "0 s not run. Commit <code>4cd407b30a</code>. The other actions are 785 splits and 764 merges. "
+                "Negative control: the same chunk on a replica that serves a read without checking its keys against "
+                "the shard&#x27;s bounds again (seed 4927299000) was caught: not linearizable, as required. "
+                "An earlier run (49190855190) counts 4.0 h of its 6 h: 12 of its 36 chunks were left out as invalid, "
+                "and the rest had 0 bad chunks "
+            ),
+            s,
+        )
+        self.assertIn("results/evidence/campaigns/split/summary.json", s)
+        # Only a campaign whose nemesis splits says so.
+        self.assertEqual(page.count("The other actions are"), 1)
+        self.assertEqual(page.count("An earlier run ("), 1)
+
     def test_an_unconfirmed_failure_stays_under_misses(self):
         misses = self.page().split("<h2>What it misses</h2>", 1)[1].split("</ul>", 1)[0]
         self.assertIn(
