@@ -1,0 +1,1679 @@
+{
+  "apply_errors": 0,
+  "checker": {
+    "peak_rss_mb_after": 455,
+    "peak_rss_mb_before": 278,
+    "seconds": 0.921667104
+  },
+  "checker_unknown": null,
+  "checkers_agree": true,
+  "final_state_mismatch": [],
+  "history_len": 2991678,
+  "linearizable": false,
+  "machine": {
+    "arch": "x86_64",
+    "load_after": "3.94 3.78 2.21 1/265 9667",
+    "load_before": "2.58 0.77 0.27 2/277 3546",
+    "os": "linux"
+  },
+  "min_ops": 6000,
+  "mode": "register",
+  "nemesis_schedule": [
+    {
+      "action": "disk stall 200 ms on node 3",
+      "at_ms": 764
+    },
+    {
+      "action": "stall off on node 3",
+      "at_ms": 2070
+    },
+    {
+      "action": "split shard 0 at reg3: shard 1 takes [reg3, end)",
+      "at_ms": 3858
+    },
+    {
+      "action": "SIGSTOP node 3",
+      "at_ms": 5721
+    },
+    {
+      "action": "SIGCONT node 3",
+      "at_ms": 7225
+    },
+    {
+      "action": "isolate node 2",
+      "at_ms": 8528
+    },
+    {
+      "action": "heal partition",
+      "at_ms": 11653
+    },
+    {
+      "action": "disk stall 200 ms on node 2",
+      "at_ms": 12254
+    },
+    {
+      "action": "stall off on node 2",
+      "at_ms": 14795
+    },
+    {
+      "action": "SIGSTOP node 3",
+      "at_ms": 15835
+    },
+    {
+      "action": "SIGCONT node 3",
+      "at_ms": 17829
+    },
+    {
+      "action": "disk stall 200 ms on node 2",
+      "at_ms": 18659
+    },
+    {
+      "action": "stall off on node 2",
+      "at_ms": 21309
+    },
+    {
+      "action": "isolate node 3",
+      "at_ms": 22163
+    },
+    {
+      "action": "heal partition",
+      "at_ms": 25364
+    },
+    {
+      "action": "kill -9 node 1",
+      "at_ms": 26880
+    },
+    {
+      "action": "restart node 1",
+      "at_ms": 27833
+    },
+    {
+      "action": "kill -9 node 3",
+      "at_ms": 28820
+    },
+    {
+      "action": "restart node 3",
+      "at_ms": 31623
+    },
+    {
+      "action": "disk stall 200 ms on node 2",
+      "at_ms": 32335
+    },
+    {
+      "action": "stall off on node 2",
+      "at_ms": 34654
+    },
+    {
+      "action": "disk stall 200 ms on node 3",
+      "at_ms": 36227
+    },
+    {
+      "action": "stall off on node 3",
+      "at_ms": 38561
+    },
+    {
+      "action": "SIGSTOP node 1",
+      "at_ms": 39663
+    },
+    {
+      "action": "SIGCONT node 1",
+      "at_ms": 42061
+    },
+    {
+      "action": "merge shard 1 into shard 0",
+      "at_ms": 43468
+    },
+    {
+      "action": "disk stall 200 ms on node 2",
+      "at_ms": 44985
+    },
+    {
+      "action": "stall off on node 2",
+      "at_ms": 47555
+    },
+    {
+      "action": "kill -9 node 2",
+      "at_ms": 49464
+    },
+    {
+      "action": "restart node 2",
+      "at_ms": 50180
+    },
+    {
+      "action": "SIGSTOP node 3",
+      "at_ms": 51614
+    },
+    {
+      "action": "SIGCONT node 3",
+      "at_ms": 53160
+    },
+    {
+      "action": "SIGSTOP node 1",
+      "at_ms": 54358
+    },
+    {
+      "action": "SIGCONT node 1",
+      "at_ms": 55562
+    },
+    {
+      "action": "isolate node 1",
+      "at_ms": 56864
+    },
+    {
+      "action": "heal partition",
+      "at_ms": 59301
+    },
+    {
+      "action": "disk stall 200 ms on node 3",
+      "at_ms": 60999
+    },
+    {
+      "action": "stall off on node 3",
+      "at_ms": 62054
+    },
+    {
+      "action": "disk stall 200 ms on node 1",
+      "at_ms": 62635
+    },
+    {
+      "action": "stall off on node 1",
+      "at_ms": 64598
+    },
+    {
+      "action": "isolate node 1",
+      "at_ms": 65560
+    },
+    {
+      "action": "heal partition",
+      "at_ms": 67665
+    },
+    {
+      "action": "SIGSTOP node 2",
+      "at_ms": 68206
+    },
+    {
+      "action": "SIGCONT node 2",
+      "at_ms": 69128
+    },
+    {
+      "action": "SIGSTOP node 1",
+      "at_ms": 69927
+    },
+    {
+      "action": "SIGCONT node 1",
+      "at_ms": 70514
+    },
+    {
+      "action": "kill -9 node 1",
+      "at_ms": 72157
+    },
+    {
+      "action": "restart node 1",
+      "at_ms": 72953
+    },
+    {
+      "action": "split shard 0 at reg2: shard 2 takes [reg2, end)",
+      "at_ms": 74286
+    },
+    {
+      "action": "merge shard 2 into shard 0",
+      "at_ms": 74884
+    },
+    {
+      "action": "isolate node 3",
+      "at_ms": 76392
+    },
+    {
+      "action": "heal partition",
+      "at_ms": 80251
+    },
+    {
+      "action": "disk stall 200 ms on node 1",
+      "at_ms": 81839
+    },
+    {
+      "action": "stall off on node 1",
+      "at_ms": 83097
+    },
+    {
+      "action": "SIGSTOP node 3",
+      "at_ms": 84240
+    },
+    {
+      "action": "SIGCONT node 3",
+      "at_ms": 85309
+    },
+    {
+      "action": "SIGSTOP node 3",
+      "at_ms": 85924
+    },
+    {
+      "action": "SIGCONT node 3",
+      "at_ms": 86517
+    },
+    {
+      "action": "SIGSTOP node 3",
+      "at_ms": 87811
+    },
+    {
+      "action": "SIGCONT node 3",
+      "at_ms": 88435
+    },
+    {
+      "action": "isolate node 2",
+      "at_ms": 89774
+    },
+    {
+      "action": "heal partition",
+      "at_ms": 92026
+    },
+    {
+      "action": "split shard 0 at reg1: shard 3 takes [reg1, end)",
+      "at_ms": 93513
+    },
+    {
+      "action": "SIGSTOP node 1",
+      "at_ms": 95031
+    },
+    {
+      "action": "SIGCONT node 1",
+      "at_ms": 96228
+    },
+    {
+      "action": "merge shard 3 into shard 0",
+      "at_ms": 96847
+    },
+    {
+      "action": "kill -9 node 1",
+      "at_ms": 98736
+    },
+    {
+      "action": "restart node 1",
+      "at_ms": 100931
+    },
+    {
+      "action": "SIGSTOP node 2",
+      "at_ms": 102583
+    },
+    {
+      "action": "SIGCONT node 2",
+      "at_ms": 104626
+    },
+    {
+      "action": "split shard 0 at reg4: shard 4 takes [reg4, end)",
+      "at_ms": 105295
+    },
+    {
+      "action": "isolate node 1",
+      "at_ms": 106436
+    },
+    {
+      "action": "heal partition",
+      "at_ms": 109541
+    },
+    {
+      "action": "merge shard 4 into shard 0",
+      "at_ms": 110999
+    },
+    {
+      "action": "isolate node 1",
+      "at_ms": 111774
+    },
+    {
+      "action": "heal partition",
+      "at_ms": 112864
+    },
+    {
+      "action": "SIGSTOP node 3",
+      "at_ms": 114671
+    },
+    {
+      "action": "SIGCONT node 3",
+      "at_ms": 115981
+    },
+    {
+      "action": "split shard 0 at reg1: shard 5 takes [reg1, end)",
+      "at_ms": 117294
+    },
+    {
+      "action": "kill -9 node 3",
+      "at_ms": 118844
+    },
+    {
+      "action": "restart node 3",
+      "at_ms": 121110
+    },
+    {
+      "action": "disk stall 200 ms on node 2",
+      "at_ms": 122641
+    },
+    {
+      "action": "stall off on node 2",
+      "at_ms": 124362
+    },
+    {
+      "action": "merge shard 5 into shard 0",
+      "at_ms": 125545
+    },
+    {
+      "action": "disk stall 200 ms on node 2",
+      "at_ms": 126402
+    },
+    {
+      "action": "stall off on node 2",
+      "at_ms": 127489
+    },
+    {
+      "action": "disk stall 200 ms on node 1",
+      "at_ms": 128292
+    },
+    {
+      "action": "stall off on node 1",
+      "at_ms": 131197
+    },
+    {
+      "action": "disk stall 200 ms on node 1",
+      "at_ms": 132136
+    },
+    {
+      "action": "stall off on node 1",
+      "at_ms": 133878
+    },
+    {
+      "action": "isolate node 1",
+      "at_ms": 135849
+    },
+    {
+      "action": "heal partition",
+      "at_ms": 138552
+    },
+    {
+      "action": "isolate node 1",
+      "at_ms": 139637
+    },
+    {
+      "action": "heal partition",
+      "at_ms": 143387
+    },
+    {
+      "action": "disk stall 200 ms on node 2",
+      "at_ms": 145298
+    },
+    {
+      "action": "stall off on node 2",
+      "at_ms": 147980
+    },
+    {
+      "action": "isolate node 2",
+      "at_ms": 149795
+    },
+    {
+      "action": "heal partition",
+      "at_ms": 152062
+    },
+    {
+      "action": "kill -9 node 3",
+      "at_ms": 153530
+    },
+    {
+      "action": "restart node 3",
+      "at_ms": 154820
+    },
+    {
+      "action": "SIGSTOP node 1",
+      "at_ms": 156256
+    },
+    {
+      "action": "SIGCONT node 1",
+      "at_ms": 157142
+    },
+    {
+      "action": "SIGSTOP node 3",
+      "at_ms": 159049
+    },
+    {
+      "action": "SIGCONT node 3",
+      "at_ms": 160763
+    },
+    {
+      "action": "SIGSTOP node 1",
+      "at_ms": 162581
+    },
+    {
+      "action": "SIGCONT node 1",
+      "at_ms": 164704
+    },
+    {
+      "action": "SIGSTOP node 2",
+      "at_ms": 166108
+    },
+    {
+      "action": "SIGCONT node 2",
+      "at_ms": 167098
+    },
+    {
+      "action": "isolate node 2",
+      "at_ms": 168039
+    },
+    {
+      "action": "heal partition",
+      "at_ms": 170686
+    },
+    {
+      "action": "kill -9 node 3",
+      "at_ms": 171422
+    },
+    {
+      "action": "restart node 3",
+      "at_ms": 172382
+    },
+    {
+      "action": "kill -9 node 3",
+      "at_ms": 173371
+    },
+    {
+      "action": "restart node 3",
+      "at_ms": 174644
+    },
+    {
+      "action": "kill -9 node 3",
+      "at_ms": 176052
+    },
+    {
+      "action": "restart node 3",
+      "at_ms": 176826
+    },
+    {
+      "action": "disk stall 200 ms on node 2",
+      "at_ms": 177498
+    },
+    {
+      "action": "stall off on node 2",
+      "at_ms": 180291
+    },
+    {
+      "action": "SIGSTOP node 2",
+      "at_ms": 181605
+    },
+    {
+      "action": "SIGCONT node 2",
+      "at_ms": 184099
+    },
+    {
+      "action": "kill -9 node 1",
+      "at_ms": 185419
+    },
+    {
+      "action": "restart node 1",
+      "at_ms": 186129
+    },
+    {
+      "action": "kill -9 node 3",
+      "at_ms": 187002
+    },
+    {
+      "action": "restart node 3",
+      "at_ms": 188559
+    },
+    {
+      "action": "disk stall 200 ms on node 1",
+      "at_ms": 189456
+    },
+    {
+      "action": "stall off on node 1",
+      "at_ms": 191440
+    },
+    {
+      "action": "split shard 0 at reg4: shard 6 takes [reg4, end)",
+      "at_ms": 192639
+    },
+    {
+      "action": "SIGSTOP node 2",
+      "at_ms": 193713
+    },
+    {
+      "action": "SIGCONT node 2",
+      "at_ms": 194528
+    },
+    {
+      "action": "isolate node 1",
+      "at_ms": 195832
+    },
+    {
+      "action": "heal partition",
+      "at_ms": 197815
+    },
+    {
+      "action": "disk stall 200 ms on node 2",
+      "at_ms": 198683
+    },
+    {
+      "action": "stall off on node 2",
+      "at_ms": 201629
+    },
+    {
+      "action": "kill -9 node 2",
+      "at_ms": 202618
+    },
+    {
+      "action": "restart node 2",
+      "at_ms": 204688
+    },
+    {
+      "action": "merge shard 6 into shard 0",
+      "at_ms": 205433
+    },
+    {
+      "action": "disk stall 200 ms on node 1",
+      "at_ms": 207174
+    },
+    {
+      "action": "stall off on node 1",
+      "at_ms": 208735
+    },
+    {
+      "action": "split shard 0 at reg2: shard 7 takes [reg2, end)",
+      "at_ms": 209568
+    },
+    {
+      "action": "disk stall 200 ms on node 1",
+      "at_ms": 210655
+    },
+    {
+      "action": "stall off on node 1",
+      "at_ms": 211955
+    },
+    {
+      "action": "SIGSTOP node 3",
+      "at_ms": 213412
+    },
+    {
+      "action": "SIGCONT node 3",
+      "at_ms": 214062
+    },
+    {
+      "action": "SIGSTOP node 2",
+      "at_ms": 215972
+    },
+    {
+      "action": "SIGCONT node 2",
+      "at_ms": 217296
+    },
+    {
+      "action": "merge shard 7 into shard 0",
+      "at_ms": 219101
+    },
+    {
+      "action": "split shard 0 at reg3: shard 8 takes [reg3, end)",
+      "at_ms": 219887
+    },
+    {
+      "action": "isolate node 2",
+      "at_ms": 221240
+    },
+    {
+      "action": "heal partition",
+      "at_ms": 222842
+    },
+    {
+      "action": "kill -9 node 2",
+      "at_ms": 223406
+    },
+    {
+      "action": "restart node 2",
+      "at_ms": 224391
+    },
+    {
+      "action": "isolate node 1",
+      "at_ms": 225426
+    },
+    {
+      "action": "heal partition",
+      "at_ms": 226872
+    },
+    {
+      "action": "disk stall 200 ms on node 3",
+      "at_ms": 228303
+    },
+    {
+      "action": "stall off on node 3",
+      "at_ms": 230950
+    },
+    {
+      "action": "isolate node 2",
+      "at_ms": 232906
+    },
+    {
+      "action": "heal partition",
+      "at_ms": 234011
+    },
+    {
+      "action": "SIGSTOP node 1",
+      "at_ms": 235875
+    },
+    {
+      "action": "SIGCONT node 1",
+      "at_ms": 236719
+    },
+    {
+      "action": "merge shard 8 into shard 0",
+      "at_ms": 238746
+    },
+    {
+      "action": "disk stall 200 ms on node 2",
+      "at_ms": 239576
+    },
+    {
+      "action": "stall off on node 2",
+      "at_ms": 240619
+    },
+    {
+      "action": "kill -9 node 2",
+      "at_ms": 242297
+    },
+    {
+      "action": "restart node 2",
+      "at_ms": 243605
+    },
+    {
+      "action": "SIGSTOP node 1",
+      "at_ms": 244856
+    },
+    {
+      "action": "SIGCONT node 1",
+      "at_ms": 246212
+    },
+    {
+      "action": "SIGSTOP node 2",
+      "at_ms": 247028
+    },
+    {
+      "action": "SIGCONT node 2",
+      "at_ms": 248112
+    },
+    {
+      "action": "disk stall 200 ms on node 1",
+      "at_ms": 248896
+    },
+    {
+      "action": "stall off on node 1",
+      "at_ms": 250000
+    },
+    {
+      "action": "split shard 0 at reg2: shard 9 takes [reg2, end)",
+      "at_ms": 251822
+    },
+    {
+      "action": "SIGSTOP node 1",
+      "at_ms": 252728
+    },
+    {
+      "action": "SIGCONT node 1",
+      "at_ms": 254563
+    },
+    {
+      "action": "merge shard 9 into shard 0",
+      "at_ms": 256458
+    },
+    {
+      "action": "kill -9 node 2",
+      "at_ms": 257083
+    },
+    {
+      "action": "restart node 2",
+      "at_ms": 258001
+    },
+    {
+      "action": "disk stall 200 ms on node 3",
+      "at_ms": 259850
+    },
+    {
+      "action": "stall off on node 3",
+      "at_ms": 260925
+    },
+    {
+      "action": "disk stall 200 ms on node 3",
+      "at_ms": 261974
+    },
+    {
+      "action": "stall off on node 3",
+      "at_ms": 264945
+    },
+    {
+      "action": "disk stall 200 ms on node 3",
+      "at_ms": 266048
+    },
+    {
+      "action": "stall off on node 3",
+      "at_ms": 267618
+    },
+    {
+      "action": "SIGSTOP node 1",
+      "at_ms": 268702
+    },
+    {
+      "action": "SIGCONT node 1",
+      "at_ms": 269984
+    },
+    {
+      "action": "disk stall 200 ms on node 3",
+      "at_ms": 271748
+    },
+    {
+      "action": "stall off on node 3",
+      "at_ms": 274144
+    },
+    {
+      "action": "split shard 0 at reg4: shard 10 takes [reg4, end)",
+      "at_ms": 275751
+    },
+    {
+      "action": "isolate node 2",
+      "at_ms": 277633
+    },
+    {
+      "action": "heal partition",
+      "at_ms": 279139
+    },
+    {
+      "action": "kill -9 node 1",
+      "at_ms": 280836
+    },
+    {
+      "action": "restart node 1",
+      "at_ms": 281908
+    },
+    {
+      "action": "SIGSTOP node 3",
+      "at_ms": 283700
+    },
+    {
+      "action": "SIGCONT node 3",
+      "at_ms": 284123
+    },
+    {
+      "action": "isolate node 2",
+      "at_ms": 285584
+    },
+    {
+      "action": "heal partition",
+      "at_ms": 289356
+    },
+    {
+      "action": "SIGSTOP node 3",
+      "at_ms": 290265
+    },
+    {
+      "action": "SIGCONT node 3",
+      "at_ms": 290834
+    },
+    {
+      "action": "isolate node 2",
+      "at_ms": 291930
+    },
+    {
+      "action": "heal partition",
+      "at_ms": 294101
+    },
+    {
+      "action": "isolate node 3",
+      "at_ms": 294893
+    },
+    {
+      "action": "heal partition",
+      "at_ms": 298848
+    },
+    {
+      "action": "isolate node 2",
+      "at_ms": 300410
+    },
+    {
+      "action": "heal partition",
+      "at_ms": 304147
+    },
+    {
+      "action": "disk stall 200 ms on node 3",
+      "at_ms": 306126
+    },
+    {
+      "action": "stall off on node 3",
+      "at_ms": 308320
+    },
+    {
+      "action": "disk stall 200 ms on node 1",
+      "at_ms": 310175
+    },
+    {
+      "action": "stall off on node 1",
+      "at_ms": 311392
+    },
+    {
+      "action": "isolate node 1",
+      "at_ms": 313116
+    },
+    {
+      "action": "heal partition",
+      "at_ms": 316281
+    },
+    {
+      "action": "disk stall 200 ms on node 1",
+      "at_ms": 318109
+    },
+    {
+      "action": "stall off on node 1",
+      "at_ms": 319250
+    },
+    {
+      "action": "SIGSTOP node 1",
+      "at_ms": 319763
+    },
+    {
+      "action": "SIGCONT node 1",
+      "at_ms": 320671
+    },
+    {
+      "action": "disk stall 200 ms on node 1",
+      "at_ms": 322365
+    },
+    {
+      "action": "stall off on node 1",
+      "at_ms": 324062
+    },
+    {
+      "action": "SIGSTOP node 2",
+      "at_ms": 325008
+    },
+    {
+      "action": "SIGCONT node 2",
+      "at_ms": 327009
+    },
+    {
+      "action": "isolate node 2",
+      "at_ms": 328028
+    },
+    {
+      "action": "heal partition",
+      "at_ms": 329951
+    },
+    {
+      "action": "kill -9 node 3",
+      "at_ms": 331045
+    },
+    {
+      "action": "restart node 3",
+      "at_ms": 333484
+    },
+    {
+      "action": "isolate node 2",
+      "at_ms": 334781
+    },
+    {
+      "action": "heal partition",
+      "at_ms": 336823
+    },
+    {
+      "action": "SIGSTOP node 2",
+      "at_ms": 338061
+    },
+    {
+      "action": "SIGCONT node 2",
+      "at_ms": 339711
+    },
+    {
+      "action": "disk stall 200 ms on node 2",
+      "at_ms": 340827
+    },
+    {
+      "action": "stall off on node 2",
+      "at_ms": 343066
+    },
+    {
+      "action": "kill -9 node 1",
+      "at_ms": 344546
+    },
+    {
+      "action": "restart node 1",
+      "at_ms": 346637
+    },
+    {
+      "action": "kill -9 node 2",
+      "at_ms": 347390
+    },
+    {
+      "action": "restart node 2",
+      "at_ms": 349559
+    },
+    {
+      "action": "merge shard 10 into shard 0",
+      "at_ms": 351177
+    },
+    {
+      "action": "split shard 0 at reg2: shard 11 takes [reg2, end)",
+      "at_ms": 352272
+    },
+    {
+      "action": "kill -9 node 3",
+      "at_ms": 353583
+    },
+    {
+      "action": "restart node 3",
+      "at_ms": 354803
+    },
+    {
+      "action": "merge shard 11 into shard 0",
+      "at_ms": 355573
+    },
+    {
+      "action": "SIGSTOP node 1",
+      "at_ms": 356224
+    },
+    {
+      "action": "SIGCONT node 1",
+      "at_ms": 356727
+    },
+    {
+      "action": "SIGSTOP node 2",
+      "at_ms": 358645
+    },
+    {
+      "action": "SIGCONT node 2",
+      "at_ms": 360296
+    },
+    {
+      "action": "SIGSTOP node 1",
+      "at_ms": 362071
+    },
+    {
+      "action": "SIGCONT node 1",
+      "at_ms": 364382
+    },
+    {
+      "action": "disk stall 200 ms on node 3",
+      "at_ms": 365395
+    },
+    {
+      "action": "stall off on node 3",
+      "at_ms": 367989
+    },
+    {
+      "action": "disk stall 200 ms on node 1",
+      "at_ms": 369071
+    },
+    {
+      "action": "stall off on node 1",
+      "at_ms": 370428
+    },
+    {
+      "action": "SIGSTOP node 1",
+      "at_ms": 371245
+    },
+    {
+      "action": "SIGCONT node 1",
+      "at_ms": 372870
+    },
+    {
+      "action": "isolate node 1",
+      "at_ms": 374707
+    },
+    {
+      "action": "heal partition",
+      "at_ms": 377710
+    },
+    {
+      "action": "disk stall 200 ms on node 3",
+      "at_ms": 378826
+    },
+    {
+      "action": "stall off on node 3",
+      "at_ms": 381636
+    },
+    {
+      "action": "split shard 0 at reg1: shard 12 takes [reg1, end)",
+      "at_ms": 382812
+    },
+    {
+      "action": "kill -9 node 2",
+      "at_ms": 384484
+    },
+    {
+      "action": "restart node 2",
+      "at_ms": 386674
+    },
+    {
+      "action": "disk stall 200 ms on node 1",
+      "at_ms": 387946
+    },
+    {
+      "action": "stall off on node 1",
+      "at_ms": 389997
+    },
+    {
+      "action": "disk stall 200 ms on node 3",
+      "at_ms": 391064
+    },
+    {
+      "action": "stall off on node 3",
+      "at_ms": 392845
+    },
+    {
+      "action": "isolate node 1",
+      "at_ms": 394300
+    },
+    {
+      "action": "heal partition",
+      "at_ms": 395591
+    },
+    {
+      "action": "kill -9 node 3",
+      "at_ms": 397546
+    },
+    {
+      "action": "restart node 3",
+      "at_ms": 398478
+    },
+    {
+      "action": "SIGSTOP node 2",
+      "at_ms": 400043
+    },
+    {
+      "action": "SIGCONT node 2",
+      "at_ms": 400384
+    },
+    {
+      "action": "SIGSTOP node 2",
+      "at_ms": 401618
+    },
+    {
+      "action": "SIGCONT node 2",
+      "at_ms": 403416
+    },
+    {
+      "action": "merge shard 12 into shard 0",
+      "at_ms": 404168
+    },
+    {
+      "action": "kill -9 node 3",
+      "at_ms": 405557
+    },
+    {
+      "action": "restart node 3",
+      "at_ms": 407658
+    },
+    {
+      "action": "split shard 0 at reg2: shard 13 takes [reg2, end)",
+      "at_ms": 408974
+    },
+    {
+      "action": "merge shard 13 into shard 0",
+      "at_ms": 410239
+    },
+    {
+      "action": "disk stall 200 ms on node 3",
+      "at_ms": 411687
+    },
+    {
+      "action": "stall off on node 3",
+      "at_ms": 413480
+    },
+    {
+      "action": "isolate node 3",
+      "at_ms": 414807
+    },
+    {
+      "action": "heal partition",
+      "at_ms": 417375
+    },
+    {
+      "action": "split shard 0 at reg1: shard 14 takes [reg1, end)",
+      "at_ms": 418769
+    },
+    {
+      "action": "kill -9 node 1",
+      "at_ms": 420640
+    },
+    {
+      "action": "restart node 1",
+      "at_ms": 423007
+    },
+    {
+      "action": "kill -9 node 1",
+      "at_ms": 424827
+    },
+    {
+      "action": "restart node 1",
+      "at_ms": 426527
+    },
+    {
+      "action": "kill -9 node 3",
+      "at_ms": 427668
+    },
+    {
+      "action": "restart node 3",
+      "at_ms": 428686
+    },
+    {
+      "action": "isolate node 1",
+      "at_ms": 430302
+    },
+    {
+      "action": "heal partition",
+      "at_ms": 433544
+    },
+    {
+      "action": "kill -9 node 1",
+      "at_ms": 434529
+    },
+    {
+      "action": "restart node 1",
+      "at_ms": 436162
+    },
+    {
+      "action": "kill -9 node 2",
+      "at_ms": 437102
+    },
+    {
+      "action": "restart node 2",
+      "at_ms": 439514
+    },
+    {
+      "action": "isolate node 3",
+      "at_ms": 440186
+    },
+    {
+      "action": "heal partition",
+      "at_ms": 443919
+    },
+    {
+      "action": "disk stall 200 ms on node 3",
+      "at_ms": 444733
+    },
+    {
+      "action": "stall off on node 3",
+      "at_ms": 446028
+    },
+    {
+      "action": "isolate node 3",
+      "at_ms": 446673
+    },
+    {
+      "action": "heal partition",
+      "at_ms": 450645
+    },
+    {
+      "action": "kill -9 node 1",
+      "at_ms": 451608
+    },
+    {
+      "action": "restart node 1",
+      "at_ms": 452984
+    },
+    {
+      "action": "SIGSTOP node 1",
+      "at_ms": 453602
+    },
+    {
+      "action": "SIGCONT node 1",
+      "at_ms": 455114
+    },
+    {
+      "action": "SIGSTOP node 3",
+      "at_ms": 455687
+    },
+    {
+      "action": "SIGCONT node 3",
+      "at_ms": 456451
+    },
+    {
+      "action": "merge shard 14 into shard 0",
+      "at_ms": 458736
+    },
+    {
+      "action": "isolate node 1",
+      "at_ms": 460214
+    },
+    {
+      "action": "heal partition",
+      "at_ms": 461384
+    },
+    {
+      "action": "SIGSTOP node 2",
+      "at_ms": 463089
+    },
+    {
+      "action": "SIGCONT node 2",
+      "at_ms": 463857
+    },
+    {
+      "action": "disk stall 200 ms on node 3",
+      "at_ms": 464376
+    },
+    {
+      "action": "stall off on node 3",
+      "at_ms": 467270
+    },
+    {
+      "action": "split shard 0 at reg4: shard 15 takes [reg4, end)",
+      "at_ms": 467866
+    },
+    {
+      "action": "isolate node 3",
+      "at_ms": 468994
+    },
+    {
+      "action": "heal partition",
+      "at_ms": 470053
+    },
+    {
+      "action": "SIGSTOP node 2",
+      "at_ms": 471973
+    },
+    {
+      "action": "SIGCONT node 2",
+      "at_ms": 473525
+    },
+    {
+      "action": "SIGSTOP node 2",
+      "at_ms": 474394
+    },
+    {
+      "action": "SIGCONT node 2",
+      "at_ms": 475221
+    },
+    {
+      "action": "merge shard 15 into shard 0",
+      "at_ms": 476614
+    },
+    {
+      "action": "disk stall 200 ms on node 2",
+      "at_ms": 477322
+    },
+    {
+      "action": "stall off on node 2",
+      "at_ms": 479129
+    },
+    {
+      "action": "isolate node 3",
+      "at_ms": 480570
+    },
+    {
+      "action": "heal partition",
+      "at_ms": 481847
+    },
+    {
+      "action": "disk stall 200 ms on node 2",
+      "at_ms": 483218
+    },
+    {
+      "action": "stall off on node 2",
+      "at_ms": 486002
+    },
+    {
+      "action": "disk stall 200 ms on node 1",
+      "at_ms": 487473
+    },
+    {
+      "action": "stall off on node 1",
+      "at_ms": 490178
+    },
+    {
+      "action": "kill -9 node 3",
+      "at_ms": 491546
+    },
+    {
+      "action": "restart node 3",
+      "at_ms": 493663
+    },
+    {
+      "action": "split shard 0 at reg3: shard 16 takes [reg3, end)",
+      "at_ms": 495227
+    },
+    {
+      "action": "merge shard 16 into shard 0",
+      "at_ms": 496570
+    },
+    {
+      "action": "SIGSTOP node 1",
+      "at_ms": 497856
+    },
+    {
+      "action": "SIGCONT node 1",
+      "at_ms": 499209
+    },
+    {
+      "action": "SIGSTOP node 1",
+      "at_ms": 500181
+    },
+    {
+      "action": "SIGCONT node 1",
+      "at_ms": 501893
+    },
+    {
+      "action": "SIGSTOP node 1",
+      "at_ms": 503796
+    },
+    {
+      "action": "SIGCONT node 1",
+      "at_ms": 505386
+    },
+    {
+      "action": "SIGSTOP node 1",
+      "at_ms": 506529
+    },
+    {
+      "action": "SIGCONT node 1",
+      "at_ms": 508446
+    },
+    {
+      "action": "kill -9 node 2",
+      "at_ms": 509519
+    },
+    {
+      "action": "restart node 2",
+      "at_ms": 511404
+    },
+    {
+      "action": "SIGSTOP node 2",
+      "at_ms": 512347
+    },
+    {
+      "action": "SIGCONT node 2",
+      "at_ms": 512723
+    },
+    {
+      "action": "disk stall 200 ms on node 2",
+      "at_ms": 513494
+    },
+    {
+      "action": "stall off on node 2",
+      "at_ms": 515444
+    },
+    {
+      "action": "disk stall 200 ms on node 2",
+      "at_ms": 517431
+    },
+    {
+      "action": "stall off on node 2",
+      "at_ms": 518588
+    },
+    {
+      "action": "kill -9 node 1",
+      "at_ms": 519161
+    },
+    {
+      "action": "restart node 1",
+      "at_ms": 520534
+    },
+    {
+      "action": "SIGSTOP node 1",
+      "at_ms": 521108
+    },
+    {
+      "action": "SIGCONT node 1",
+      "at_ms": 522544
+    },
+    {
+      "action": "kill -9 node 2",
+      "at_ms": 523268
+    },
+    {
+      "action": "restart node 2",
+      "at_ms": 524204
+    },
+    {
+      "action": "isolate node 3",
+      "at_ms": 525262
+    },
+    {
+      "action": "heal partition",
+      "at_ms": 527331
+    },
+    {
+      "action": "isolate node 3",
+      "at_ms": 529036
+    },
+    {
+      "action": "heal partition",
+      "at_ms": 532303
+    },
+    {
+      "action": "split shard 0 at reg1: shard 17 takes [reg1, end)",
+      "at_ms": 533972
+    },
+    {
+      "action": "SIGSTOP node 2",
+      "at_ms": 535276
+    },
+    {
+      "action": "SIGCONT node 2",
+      "at_ms": 537310
+    },
+    {
+      "action": "isolate node 3",
+      "at_ms": 538769
+    },
+    {
+      "action": "heal partition",
+      "at_ms": 541299
+    },
+    {
+      "action": "merge shard 17 into shard 0",
+      "at_ms": 542646
+    },
+    {
+      "action": "isolate node 2",
+      "at_ms": 544238
+    },
+    {
+      "action": "heal partition",
+      "at_ms": 546342
+    },
+    {
+      "action": "SIGSTOP node 1",
+      "at_ms": 547707
+    },
+    {
+      "action": "SIGCONT node 1",
+      "at_ms": 548143
+    },
+    {
+      "action": "kill -9 node 3",
+      "at_ms": 550122
+    },
+    {
+      "action": "restart node 3",
+      "at_ms": 552325
+    },
+    {
+      "action": "split shard 0 at reg2: shard 18 takes [reg2, end)",
+      "at_ms": 553805
+    },
+    {
+      "action": "SIGSTOP node 3",
+      "at_ms": 554649
+    },
+    {
+      "action": "SIGCONT node 3",
+      "at_ms": 555563
+    },
+    {
+      "action": "disk stall 200 ms on node 2",
+      "at_ms": 557093
+    },
+    {
+      "action": "stall off on node 2",
+      "at_ms": 558936
+    },
+    {
+      "action": "merge shard 18 into shard 0",
+      "at_ms": 560369
+    },
+    {
+      "action": "kill -9 node 3",
+      "at_ms": 562134
+    },
+    {
+      "action": "restart node 3",
+      "at_ms": 562926
+    },
+    {
+      "action": "split shard 0 at reg3: shard 19 takes [reg3, end)",
+      "at_ms": 563877
+    },
+    {
+      "action": "disk stall 200 ms on node 1",
+      "at_ms": 565473
+    },
+    {
+      "action": "stall off on node 1",
+      "at_ms": 568002
+    },
+    {
+      "action": "SIGSTOP node 3",
+      "at_ms": 569274
+    },
+    {
+      "action": "SIGCONT node 3",
+      "at_ms": 570188
+    },
+    {
+      "action": "isolate node 1",
+      "at_ms": 571699
+    },
+    {
+      "action": "heal partition",
+      "at_ms": 574226
+    },
+    {
+      "action": "merge shard 19 into shard 0",
+      "at_ms": 575308
+    },
+    {
+      "action": "SIGSTOP node 2",
+      "at_ms": 576853
+    },
+    {
+      "action": "SIGCONT node 2",
+      "at_ms": 578869
+    },
+    {
+      "action": "kill -9 node 3",
+      "at_ms": 580002
+    },
+    {
+      "action": "restart node 3",
+      "at_ms": 581848
+    },
+    {
+      "action": "kill -9 node 2",
+      "at_ms": 583061
+    },
+    {
+      "action": "restart node 2",
+      "at_ms": 585959
+    },
+    {
+      "action": "isolate node 2",
+      "at_ms": 587910
+    },
+    {
+      "action": "heal partition",
+      "at_ms": 590203
+    },
+    {
+      "action": "isolate node 3",
+      "at_ms": 591665
+    },
+    {
+      "action": "heal partition",
+      "at_ms": 594191
+    },
+    {
+      "action": "split shard 0 at reg4: shard 20 takes [reg4, end)",
+      "at_ms": 596001
+    },
+    {
+      "action": "kill -9 node 1",
+      "at_ms": 597214
+    },
+    {
+      "action": "restart node 1",
+      "at_ms": 598252
+    },
+    {
+      "action": "SIGSTOP node 3",
+      "at_ms": 599161
+    },
+    {
+      "action": "SIGCONT node 3",
+      "at_ms": 600812
+    }
+  ],
+  "node_problems": [],
+  "ok_ops": 2991677,
+  "oracle": {
+    "absent_reads": 42,
+    "keys": [
+      1,
+      2,
+      3,
+      4
+    ],
+    "lost_writes": 0,
+    "stale_reads": 0
+  },
+  "params": {
+    "accounts": null,
+    "check_quorum": true,
+    "clients": 4,
+    "duration_s": 600,
+    "keys": 5,
+    "lock_ttl_ms": null,
+    "negative_controls_build": true,
+    "nemesis": [
+      "split",
+      "kill",
+      "pause",
+      "partition",
+      "stall"
+    ],
+    "nodes": 3,
+    "op_timeout_ms": 3000,
+    "pinned_readers": true,
+    "rkv_break": "reads-skip-serve-bounds",
+    "seed": 5519099000,
+    "tick_ms": 10
+  },
+  "rkv_break_fired": {
+    "reads-skip-serve-bounds": 10
+  },
+  "sanity_failures": [],
+  "search": "not linearizable",
+  "stats": {
+    "reads_ok": 2178589,
+    "reads_unresponded": 28,
+    "rejected": 1350038,
+    "rejected_kinds": {
+      "read: rejected: WrongShard { shard:": 1350038
+    },
+    "txn_audits": 0,
+    "txn_begin_failed": 0,
+    "txn_committed": 0,
+    "txn_conflicts": 0,
+    "txn_read_failed": 0,
+    "txn_unknown": 0,
+    "writes_ok": 813088,
+    "writes_unresponded": 1
+  },
+  "timestamp": 1797215522,
+  "txn": null,
+  "violation": "key 1: 6 events, 5 states searched, starting from any of [131797]:\n  [0] Read invoke=93477107 respond=Some(93478276) result=Some(131797)\n  [1] Read invoke=93477414 respond=Some(93478289) result=Some(131797)\n  [2] Read invoke=93478196 respond=Some(93514908) result=Some(0)\n  [3] Read invoke=93478213 respond=Some(93514804) result=Some(0)\n  [4] Write(131806) invoke=93485111 respond=Some(93853585) result=None\n  [5] Write(131808) invoke=93843607 respond=Some(93854180) result=None\n",
+  "zone_test": {
+    "decided": "not linearizable",
+    "refused_keys": [
+      1,
+      2,
+      3,
+      4
+    ]
+  }
+}

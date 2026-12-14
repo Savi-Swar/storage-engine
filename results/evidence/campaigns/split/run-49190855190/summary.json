@@ -1,0 +1,249 @@
+{
+  "mode": "linear-split",
+  "negative_control": {
+    "artifact": "campaign-linear-split-negative-control",
+    "seed": 5519099000,
+    "duration_s": 600,
+    "exit_code": 1,
+    "linearizable": [
+      false
+    ],
+    "fired": {
+      "reads-skip-serve-bounds": 10
+    },
+    "oracle": {
+      "absent_reads": 42,
+      "keys": [
+        1,
+        2,
+        3,
+        4
+      ],
+      "lost_writes": 0,
+      "stale_reads": 0
+    },
+    "caught": true
+  },
+  "run_id": "49190855190",
+  "commit": "4a5964bef0fc5538e5d6c9fa3371e4ddde9d82e2",
+  "chunks": 36,
+  "load_seconds": 14400,
+  "load_hours": 4.0,
+  "planned_seconds": 21600,
+  "nemesis_events": 13950,
+  "faults_by_type": {
+    "kill": 1526,
+    "merge": 742,
+    "partition": 1600,
+    "pause": 1572,
+    "split": 760,
+    "stall": 1526
+  },
+  "anomalous_chunks_by_fault": {},
+  "anomalous_chunks": [],
+  "failed_chunks": [],
+  "unknown_chunks": [],
+  "invalid_chunks": [
+    {
+      "artifact": "campaign-linear-split-job0-chunk4",
+      "why": [
+        "n2 at 21 s; n3 at 201 s"
+      ],
+      "chunk": 4,
+      "seed": 5519000004,
+      "duration_s": 600,
+      "exit_code": 0,
+      "wall_s": 607,
+      "peak_rss_mb": {
+        "n1": 34,
+        "n2": 45,
+        "n3": 39
+      }
+    },
+    {
+      "artifact": "campaign-linear-split-job0-chunk5",
+      "why": [
+        "n3 at 431 s"
+      ],
+      "chunk": 5,
+      "seed": 5519000005,
+      "duration_s": 600,
+      "exit_code": 0,
+      "wall_s": 607,
+      "peak_rss_mb": {
+        "n1": 56,
+        "n2": 33,
+        "n3": 47
+      }
+    },
+    {
+      "artifact": "campaign-linear-split-job1-chunk2",
+      "why": [
+        "n1 at 582 s"
+      ],
+      "chunk": 2,
+      "seed": 5519001002,
+      "duration_s": 600,
+      "exit_code": 0,
+      "wall_s": 610,
+      "peak_rss_mb": {
+        "n1": 46,
+        "n2": 42,
+        "n3": 37
+      }
+    },
+    {
+      "artifact": "campaign-linear-split-job1-chunk5",
+      "why": [
+        "n2 at 494 s"
+      ],
+      "chunk": 5,
+      "seed": 5519001005,
+      "duration_s": 600,
+      "exit_code": 0,
+      "wall_s": 607,
+      "peak_rss_mb": {
+        "n1": 39,
+        "n2": 56,
+        "n3": 49
+      }
+    },
+    {
+      "artifact": "campaign-linear-split-job2-chunk5",
+      "why": [
+        "n1 at 430 s"
+      ],
+      "chunk": 5,
+      "seed": 5519002005,
+      "duration_s": 600,
+      "exit_code": 0,
+      "wall_s": 607,
+      "peak_rss_mb": {
+        "n1": 45,
+        "n2": 50,
+        "n3": 51
+      }
+    },
+    {
+      "artifact": "campaign-linear-split-job3-chunk0",
+      "why": [
+        "n3 at 247 s"
+      ],
+      "chunk": 0,
+      "seed": 5519003000,
+      "duration_s": 600,
+      "exit_code": 0,
+      "wall_s": 612,
+      "peak_rss_mb": {
+        "n1": 105,
+        "n2": 170,
+        "n3": 84
+      }
+    },
+    {
+      "artifact": "campaign-linear-split-job3-chunk2",
+      "why": [
+        "n3 at 99 s"
+      ],
+      "chunk": 2,
+      "seed": 5519003002,
+      "duration_s": 600,
+      "exit_code": 0,
+      "wall_s": 610,
+      "peak_rss_mb": {
+        "n1": 81,
+        "n2": 48,
+        "n3": 86
+      }
+    },
+    {
+      "artifact": "campaign-linear-split-job3-chunk5",
+      "why": [
+        "n2 at 353 s"
+      ],
+      "chunk": 5,
+      "seed": 5519003005,
+      "duration_s": 600,
+      "exit_code": 0,
+      "wall_s": 611,
+      "peak_rss_mb": {
+        "n1": 108,
+        "n2": 84,
+        "n3": 114
+      }
+    },
+    {
+      "artifact": "campaign-linear-split-job4-chunk2",
+      "why": [
+        "n1 at 402 s"
+      ],
+      "chunk": 2,
+      "seed": 5519004002,
+      "duration_s": 600,
+      "exit_code": 0,
+      "wall_s": 607,
+      "peak_rss_mb": {
+        "n1": 69,
+        "n2": 40,
+        "n3": 50
+      }
+    },
+    {
+      "artifact": "campaign-linear-split-job4-chunk3",
+      "why": [
+        "n3 at 328 s"
+      ],
+      "chunk": 3,
+      "seed": 5519004003,
+      "duration_s": 600,
+      "exit_code": 0,
+      "wall_s": 607,
+      "peak_rss_mb": {
+        "n1": 39,
+        "n2": 49,
+        "n3": 50
+      }
+    },
+    {
+      "artifact": "campaign-linear-split-job4-chunk5",
+      "why": [
+        "n2 at 307 s; n3 at 427 s"
+      ],
+      "chunk": 5,
+      "seed": 5519004005,
+      "duration_s": 600,
+      "exit_code": 0,
+      "wall_s": 607,
+      "peak_rss_mb": {
+        "n1": 68,
+        "n2": 69,
+        "n3": 66
+      }
+    },
+    {
+      "artifact": "campaign-linear-split-job5-chunk5",
+      "why": [
+        "n2 at 296 s"
+      ],
+      "chunk": 5,
+      "seed": 5519005005,
+      "duration_s": 600,
+      "exit_code": 0,
+      "wall_s": 611,
+      "peak_rss_mb": {
+        "n1": 116,
+        "n2": 53,
+        "n3": 63
+      }
+    }
+  ],
+  "killed_jobs": [],
+  "unrun_seconds": 7200,
+  "peak_node_rss_mb": {
+    "n1": 203,
+    "n2": 170,
+    "n3": 151
+  },
+  "checker_max_seconds": 4.408,
+  "jepsen_peak_rss_mb": 1017
+}

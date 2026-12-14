@@ -1,0 +1,86 @@
+{
+  "all_chunks": {
+    "chunks": 36,
+    "load_hours": 6.0,
+    "splits": 760,
+    "merges": 742,
+    "failed_split_or_merge_turns": 0,
+    "events": 160649075,
+    "writes_acknowledged": 46339486,
+    "reads_answered": 114309558,
+    "writes_unanswered": 31,
+    "oracle_absent_reads": 0,
+    "oracle_stale_reads": 0,
+    "oracle_lost_writes": 0,
+    "node_problems": 0,
+    "apply_errors": 0,
+    "sanity_failures": 0,
+    "chunks_linearizable_by_all_three": 36,
+    "chunks_undecided": 0,
+    "chunks_with_final_state_mismatch": 0,
+    "splits_per_chunk_min_max": [
+      14,
+      26
+    ],
+    "max_check_seconds": 4.41
+  },
+  "counted_chunks": {
+    "chunks": 24,
+    "load_hours": 4.0,
+    "splits": 513,
+    "merges": 499,
+    "failed_split_or_merge_turns": 0,
+    "events": 105552664,
+    "writes_acknowledged": 30568940,
+    "reads_answered": 74983697,
+    "writes_unanswered": 27,
+    "oracle_absent_reads": 0,
+    "oracle_stale_reads": 0,
+    "oracle_lost_writes": 0,
+    "node_problems": 0,
+    "apply_errors": 0,
+    "sanity_failures": 0,
+    "chunks_linearizable_by_all_three": 24,
+    "chunks_undecided": 0,
+    "chunks_with_final_state_mismatch": 0,
+    "splits_per_chunk_min_max": [
+      15,
+      26
+    ],
+    "max_check_seconds": 4.41
+  },
+  "chunks_left_out_by_the_node_check": {
+    "chunks": 12,
+    "load_hours": 2.0,
+    "splits": 247,
+    "merges": 243,
+    "failed_split_or_merge_turns": 0,
+    "events": 55096411,
+    "writes_acknowledged": 15770546,
+    "reads_answered": 39325861,
+    "writes_unanswered": 4,
+    "oracle_absent_reads": 0,
+    "oracle_stale_reads": 0,
+    "oracle_lost_writes": 0,
+    "node_problems": 0,
+    "apply_errors": 0,
+    "sanity_failures": 0,
+    "chunks_linearizable_by_all_three": 12,
+    "chunks_undecided": 0,
+    "chunks_with_final_state_mismatch": 0,
+    "splits_per_chunk_min_max": [
+      14,
+      25
+    ],
+    "max_check_seconds": 4.28
+  },
+  "node_check": {
+    "flagged_chunks": 12,
+    "flagged_chunks_some_offset_explains": 12,
+    "smallest_offset_that_explains_each_flagged_chunk_min_max": [
+      3.05,
+      7.05
+    ],
+    "search_half_width_s": 3
+  }
+}

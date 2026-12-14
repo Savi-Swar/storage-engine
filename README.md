@@ -593,6 +593,16 @@ during a run, so they did not cover any of these. PR 125 fixes all three
 and adds tests that fail without each fix. It also adds a `split` nemesis
 to `jepsen`.
 
+The first campaign under that nemesis (run 49190855190, on main after PR
+126) ran 36 chunks of 600 s with 760 splits and 742 merges under kills,
+pauses, partitions and disk stalls. Every chunk was linearizable by the
+search, the zone test and the oracle, none was undecided, and the negative
+control was caught. The campaign still failed: its node check left 12 chunks
+out, so 4 of the 6 planned hours count. The flags look like an error in the
+check's estimate of when the load started, which that run cannot settle
+(`results/evidence/campaigns/split/outcome.md`); a second run records the
+start.
+
 ```bash
 cargo run --release --bin rkv -- server --id 1 --dir /tmp/rkv1 --peer 1=127.0.0.1:7100 --peer 2=127.0.0.1:7200 --peer 3=127.0.0.1:7300
 # ... ids 2 and 3 likewise, then:

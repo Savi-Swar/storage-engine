@@ -164,3 +164,48 @@ returns its value.
 test refuses no key and `checkers_agree` is true. In the negative
 control the zone test refuses at least one key. Confidence: as for
 prediction 7.
+
+## Run 1 failed on its node check; what run 2 is (added 2026-12-14, after run 1, before run 2)
+
+Run 1 (49190855190, on 4a5964b) is scored in `outcome.md`. Its 36 chunks
+were all linearizable by the three checks and none was undecided, but
+the campaign failed: the node check left 12 chunks out, so 4.0 of the
+planned 6 hours count.
+
+**What changes for run 2, and only this.** The report now records the
+wall-clock time the load started (`started_epoch_ms`), and the node
+check places the monitor's samples by it, with no search for a start
+that fits. Run 1's reports did not hold a start, and the estimate the
+check used was early by what jepsen does before the load and after
+stamping the report, which after PR 126 came to more than the 3 s the
+check searched (`outcome.md` has the numbers). Nothing in the cluster, the nemesis, the load or the
+three checks changes. Run 2 is the same campaign on the commit with
+that fix: 6 jobs of six 600 s chunks and one negative-control chunk.
+
+**Run 1's 12 chunks stay left out.** I argue their flags are false; I
+did not measure it, because run 1 does not hold the start times. Run 2
+measures it: for every chunk it gives the reported start beside the old
+estimate.
+
+**Predictions for run 2.**
+
+8. *The old estimate was early by several seconds in every chunk*:
+   reported start minus (report timestamp minus wall time) is between 2
+   and 9 s in all 36 chunks, and larger in the chunks with more events.
+   Confidence: 75%. If it is under 3 s in the chunks of the size run 1
+   flagged, my explanation of run 1 is wrong and its flags may be real.
+9. *No chunk is invalid.* With the start reported, no sample has a node
+   missing outside a kill window. Confidence: 65%. The check is now
+   stricter (a reported start cannot slide), a restarted node takes a
+   moment to show in the process list, and I have not run the strict
+   rule on a runner. A flag in run 2 gets read sample by sample against
+   the node's own log before anything is said about it.
+10. Predictions 1 to 4, 6 and 7 as before, at the same confidence.
+    Prediction 5 as the first section of this addendum left it, and
+    after run 1 I expect no failed split or merge turn.
+
+**What run 2 can add to the claim.** If it is clean and complete, the
+claim is made over run 2's 6 hours, with run 1's 4.0 counted hours
+beside it as a second run. If run 2 flags chunks again, the claim stays
+at the hours that count, and the flags are explained or the claim says
+they are not.

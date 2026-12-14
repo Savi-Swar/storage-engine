@@ -3811,6 +3811,47 @@
      "why": "quotes the roadmap table's merge claim, which tests/rebalance.rs asserts"
     }
    ]
+  },
+  {
+   "text": "The first campaign under that nemesis (run 49190855190, on main after PR 126) ran 36 chunks of 600 s with 760 splits and 742 merges under kills, pauses, partitions and disk stalls. Every chunk was linearizable by the search, the zone test and the oracle, none was undecided, and the negative control was caught. The campaign still failed: its node check left 12 chunks out, so 4 of the 6 planned hours count. The flags look like an error in the check's estimate of when the load started, which that run cannot settle (`results/evidence/campaigns/split/outcome.md`); a second run records the start.",
+   "checks": [
+    {
+     "value": "49190855190",
+     "expr": "load('results/evidence/campaigns/split/run-49190855190/summary.json')['run_id']"
+    },
+    {
+     "value": "126",
+     "why": "pull request number"
+    },
+    {
+     "value": "36",
+     "expr": "str(load('results/evidence/campaigns/split/run-49190855190/summary.json')['chunks']) if load('results/evidence/campaigns/split/run-49190855190/totals.json')['all_chunks']['chunks_linearizable_by_all_three'] == load('results/evidence/campaigns/split/run-49190855190/summary.json')['chunks'] and load('results/evidence/campaigns/split/run-49190855190/totals.json')['all_chunks']['chunks_undecided'] == 0 and not load('results/evidence/campaigns/split/run-49190855190/summary.json')['anomalous_chunks'] and not load('results/evidence/campaigns/split/run-49190855190/summary.json')['failed_chunks'] and not load('results/evidence/campaigns/split/run-49190855190/summary.json')['unknown_chunks'] and not load('results/evidence/campaigns/split/run-49190855190/summary.json')['killed_jobs'] and load('results/evidence/campaigns/split/run-49190855190/summary.json')['negative_control']['caught'] and load('results/evidence/campaigns/split/run-49190855190/summary.json')['mode'] == 'linear-split' else 'not clean'"
+    },
+    {
+     "value": "600",
+     "expr": "str(load('results/evidence/campaigns/split/run-49190855190/summary.json')['planned_seconds'] // load('results/evidence/campaigns/split/run-49190855190/summary.json')['chunks'])"
+    },
+    {
+     "value": "760",
+     "expr": "str(load('results/evidence/campaigns/split/run-49190855190/summary.json')['faults_by_type']['split']) if load('results/evidence/campaigns/split/run-49190855190/summary.json')['faults_by_type']['split'] == load('results/evidence/campaigns/split/run-49190855190/totals.json')['all_chunks']['splits'] else 'counts disagree'"
+    },
+    {
+     "value": "742",
+     "expr": "str(load('results/evidence/campaigns/split/run-49190855190/summary.json')['faults_by_type']['merge']) if load('results/evidence/campaigns/split/run-49190855190/summary.json')['faults_by_type']['merge'] == load('results/evidence/campaigns/split/run-49190855190/totals.json')['all_chunks']['merges'] else 'counts disagree'"
+    },
+    {
+     "value": "12",
+     "expr": "str(len(load('results/evidence/campaigns/split/run-49190855190/summary.json')['invalid_chunks']))"
+    },
+    {
+     "value": "4",
+     "expr": "f(load('results/evidence/campaigns/split/run-49190855190/summary.json')['load_hours'], '.0f')"
+    },
+    {
+     "value": "6",
+     "expr": "f(load('results/evidence/campaigns/split/run-49190855190/summary.json')['planned_seconds'] / 3600, '.0f')"
+    }
+   ]
   }
  ],
  "other_files": [

@@ -1,0 +1,15 @@
+{
+ "_doc": "A 30 s run on the laptop (not a runner) of the binary that reports started_epoch_ms, built from this branch: jepsen --duration 30 --seed 7 --nemesis split,kill,pause,partition,stall --save-history. launched_epoch_s and wall_s were taken by the shell around the command, as campaign_chunk.sh does (here the launch went through the `guarded` wrapper, so its start-up is in both).",
+ "launched_epoch_s": 1797216151,
+ "wall_s": 37,
+ "report_timestamp": 1797216186,
+ "started_epoch_ms": 1797216153526,
+ "old_estimate_of_start_epoch_s": 1797216149,
+ "reported_start_minus_launch_s": 2.526,
+ "reported_start_minus_old_estimate_s": 4.526,
+ "history_len": 61511,
+ "linearizable": true,
+ "checkers_agree": true,
+ "splits": 1,
+ "nemesis_events": 19
+}

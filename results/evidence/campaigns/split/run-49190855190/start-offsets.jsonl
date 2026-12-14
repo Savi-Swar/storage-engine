@@ -1,0 +1,36 @@
+{"chunk": "campaign-linear-split-job0-chunk0", "flagged": [], "samples_with_a_node_missing": 3, "offsets_that_explain_every_miss": [0.15, 3.6], "events": 2710463, "check_seconds": 1.57}
+{"chunk": "campaign-linear-split-job0-chunk1", "flagged": [], "samples_with_a_node_missing": 1, "offsets_that_explain_every_miss": [-3.0, 15.0], "events": 2711683, "check_seconds": 1.57}
+{"chunk": "campaign-linear-split-job0-chunk2", "flagged": [], "samples_with_a_node_missing": 1, "offsets_that_explain_every_miss": [2.6, 5.5], "events": 3044370, "check_seconds": 1.81}
+{"chunk": "campaign-linear-split-job0-chunk3", "flagged": [], "samples_with_a_node_missing": 1, "offsets_that_explain_every_miss": [1.05, 5.7], "events": 3064712, "check_seconds": 1.76}
+{"chunk": "campaign-linear-split-job0-chunk4", "flagged": ["n2 at 21 s", "n3 at 201 s"], "samples_with_a_node_missing": 3, "offsets_that_explain_every_miss": [3.3, 6.0], "events": 3089148, "check_seconds": 1.89}
+{"chunk": "campaign-linear-split-job0-chunk5", "flagged": ["n3 at 431 s"], "samples_with_a_node_missing": 2, "offsets_that_explain_every_miss": [3.3, 5.15], "events": 3317093, "check_seconds": 2.17}
+{"chunk": "campaign-linear-split-job1-chunk0", "flagged": [], "samples_with_a_node_missing": 1, "offsets_that_explain_every_miss": [-2.75, 11.5], "events": 2988589, "check_seconds": 2.06}
+{"chunk": "campaign-linear-split-job1-chunk1", "flagged": [], "samples_with_a_node_missing": 2, "offsets_that_explain_every_miss": [2.95, 6.6], "events": 2982076, "check_seconds": 2.13}
+{"chunk": "campaign-linear-split-job1-chunk2", "flagged": ["n1 at 582 s"], "samples_with_a_node_missing": 1, "offsets_that_explain_every_miss": [3.75, 8.0], "events": 2834717, "check_seconds": 1.91}
+{"chunk": "campaign-linear-split-job1-chunk3", "flagged": [], "samples_with_a_node_missing": 3, "offsets_that_explain_every_miss": [2.6, 4.6], "events": 2899819, "check_seconds": 1.96}
+{"chunk": "campaign-linear-split-job1-chunk4", "flagged": [], "samples_with_a_node_missing": 2, "offsets_that_explain_every_miss": [2.45, 5.9], "events": 2890374, "check_seconds": 2.02}
+{"chunk": "campaign-linear-split-job1-chunk5", "flagged": ["n2 at 494 s"], "samples_with_a_node_missing": 2, "offsets_that_explain_every_miss": [3.05, 10.55], "events": 2821850, "check_seconds": 1.89}
+{"chunk": "campaign-linear-split-job2-chunk0", "flagged": [], "samples_with_a_node_missing": 0, "offsets_that_explain_every_miss": [-3.0, 15.0], "events": 2982350, "check_seconds": 1.99}
+{"chunk": "campaign-linear-split-job2-chunk1", "flagged": [], "samples_with_a_node_missing": 1, "offsets_that_explain_every_miss": [1.0, 3.9], "events": 2861776, "check_seconds": 1.91}
+{"chunk": "campaign-linear-split-job2-chunk2", "flagged": [], "samples_with_a_node_missing": 1, "offsets_that_explain_every_miss": [2.4, 7.15], "events": 2792505, "check_seconds": 1.83}
+{"chunk": "campaign-linear-split-job2-chunk3", "flagged": [], "samples_with_a_node_missing": 0, "offsets_that_explain_every_miss": [-3.0, 15.0], "events": 2887932, "check_seconds": 1.92}
+{"chunk": "campaign-linear-split-job2-chunk4", "flagged": [], "samples_with_a_node_missing": 1, "offsets_that_explain_every_miss": [1.45, 5.25], "events": 2844859, "check_seconds": 1.94}
+{"chunk": "campaign-linear-split-job2-chunk5", "flagged": ["n1 at 430 s"], "samples_with_a_node_missing": 1, "offsets_that_explain_every_miss": [3.15, 8.95], "events": 3044988, "check_seconds": 2.04}
+{"chunk": "campaign-linear-split-job3-chunk0", "flagged": ["n3 at 247 s"], "samples_with_a_node_missing": 1, "offsets_that_explain_every_miss": [6.05, 12.35], "events": 7037602, "check_seconds": 4.16}
+{"chunk": "campaign-linear-split-job3-chunk1", "flagged": [], "samples_with_a_node_missing": 1, "offsets_that_explain_every_miss": [-1.1, 10.55], "events": 6887110, "check_seconds": 4.16}
+{"chunk": "campaign-linear-split-job3-chunk2", "flagged": ["n3 at 99 s"], "samples_with_a_node_missing": 1, "offsets_that_explain_every_miss": [7.05, 10.95], "events": 6688472, "check_seconds": 3.98}
+{"chunk": "campaign-linear-split-job3-chunk3", "flagged": [], "samples_with_a_node_missing": 0, "offsets_that_explain_every_miss": [-3.0, 15.0], "events": 7120887, "check_seconds": 4.39}
+{"chunk": "campaign-linear-split-job3-chunk4", "flagged": [], "samples_with_a_node_missing": 0, "offsets_that_explain_every_miss": [-3.0, 15.0], "events": 7244910, "check_seconds": 4.41}
+{"chunk": "campaign-linear-split-job3-chunk5", "flagged": ["n2 at 353 s"], "samples_with_a_node_missing": 1, "offsets_that_explain_every_miss": [5.9, 10.15], "events": 6970752, "check_seconds": 4.28}
+{"chunk": "campaign-linear-split-job4-chunk0", "flagged": [], "samples_with_a_node_missing": 1, "offsets_that_explain_every_miss": [0.85, 4.3], "events": 4188788, "check_seconds": 2.04}
+{"chunk": "campaign-linear-split-job4-chunk1", "flagged": [], "samples_with_a_node_missing": 0, "offsets_that_explain_every_miss": [-3.0, 15.0], "events": 4180320, "check_seconds": 2.33}
+{"chunk": "campaign-linear-split-job4-chunk2", "flagged": ["n1 at 402 s"], "samples_with_a_node_missing": 1, "offsets_that_explain_every_miss": [3.3, 7.25], "events": 4156925, "check_seconds": 2.16}
+{"chunk": "campaign-linear-split-job4-chunk3", "flagged": ["n3 at 328 s"], "samples_with_a_node_missing": 2, "offsets_that_explain_every_miss": [3.3, 6.1], "events": 4212075, "check_seconds": 2.28}
+{"chunk": "campaign-linear-split-job4-chunk4", "flagged": [], "samples_with_a_node_missing": 1, "offsets_that_explain_every_miss": [-3.0, 15.0], "events": 4251208, "check_seconds": 2.1}
+{"chunk": "campaign-linear-split-job4-chunk5", "flagged": ["n2 at 307 s", "n3 at 427 s"], "samples_with_a_node_missing": 2, "offsets_that_explain_every_miss": [3.5, 5.95], "events": 4271171, "check_seconds": 2.64}
+{"chunk": "campaign-linear-split-job5-chunk0", "flagged": [], "samples_with_a_node_missing": 0, "offsets_that_explain_every_miss": [-3.0, 15.0], "events": 6668845, "check_seconds": 4.06}
+{"chunk": "campaign-linear-split-job5-chunk1", "flagged": [], "samples_with_a_node_missing": 0, "offsets_that_explain_every_miss": [-3.0, 15.0], "events": 6824945, "check_seconds": 4.12}
+{"chunk": "campaign-linear-split-job5-chunk2", "flagged": [], "samples_with_a_node_missing": 0, "offsets_that_explain_every_miss": [-3.0, 15.0], "events": 6971800, "check_seconds": 4.16}
+{"chunk": "campaign-linear-split-job5-chunk3", "flagged": [], "samples_with_a_node_missing": 0, "offsets_that_explain_every_miss": [-3.0, 15.0], "events": 6754452, "check_seconds": 4.01}
+{"chunk": "campaign-linear-split-job5-chunk4", "flagged": [], "samples_with_a_node_missing": 1, "offsets_that_explain_every_miss": [-3.0, 11.4], "events": 6797891, "check_seconds": 4.25}
+{"chunk": "campaign-linear-split-job5-chunk5", "flagged": ["n2 at 296 s"], "samples_with_a_node_missing": 1, "offsets_that_explain_every_miss": [5.1, 9.7], "events": 6651618, "check_seconds": 3.89}
