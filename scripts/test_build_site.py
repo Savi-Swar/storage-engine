@@ -194,6 +194,45 @@ class Details(unittest.TestCase):
         self.assertIn("<span class=miss>was not caught</span>.", missed)
         self.assertNotIn("as required", missed)
 
+    def test_only_a_record_that_is_all_not_linearizable_is_called_that(self):
+        # The same mistake as the transactional control's, one record shape
+        # away: no register verdict, an empty one, or a mixed one is not
+        # "not linearizable".
+        for record in ({}, {"linearizable": []}, {"linearizable": [True, False]}, {"linearizable": [True]}, {"linearizable": None}):
+            s = build_site.control_sentence("txn-skew", {"seed": 7, "caught": True, **record})
+            self.assertIn("was caught: its check failed, as required.", s, record)
+            self.assertNotIn("not linearizable", s, record)
+        s = build_site.control_sentence("learner", {"seed": 7, "caught": True, "linearizable": [False]})
+        self.assertIn("was caught: not linearizable, as required.", s)
+
+    def test_an_earlier_run_is_told_only_if_it_left_chunks_out_and_with_its_own_bad_chunks(self):
+        run = lambda run_id, invalid, failed, anomalous: {
+            "run_id": run_id,
+            "load_hours": 5.0,
+            "planned_seconds": 21600,
+            "chunks": 36,
+            "invalid_chunks": invalid,
+            "failed_chunks": failed,
+            "anomalous_chunks": anomalous,
+        }
+        left_out = [{"artifact": "campaign-linear-split-job0", "chunk": 5}] * 6
+        failed = [{"artifact": "campaign-linear-split-job1", "chunk": 2}]
+        s = build_site.earlier_runs_sentence(
+            [
+                run("111", left_out, failed, []),
+                # Nothing left out: not an earlier, partly counted run.
+                run("222", [], failed, []),
+                run("333", left_out[:1], [], []),
+            ]
+        )
+        self.assertIn(
+            "An earlier run (111) counts 5.0 h of its 6 h: 6 of its 36 chunks were left out as invalid, and the rest had 1 bad chunk (",
+            s,
+        )
+        self.assertNotIn("222", s)
+        self.assertIn("An earlier run (333) counts 5.0 h of its 6 h: 1 of its 36 chunks were left out as invalid, and the rest had 0 bad chunks (", s)
+        self.assertEqual(build_site.earlier_runs_sentence([]), "")
+
     def test_the_split_campaign_has_its_section(self):
         page = self.page()
         s = page.split("<h3>6 h linearizability campaign with online splits and merges</h3>", 1)[1].split("<h3>", 1)[0]

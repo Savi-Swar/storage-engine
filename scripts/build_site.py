@@ -352,11 +352,11 @@ def split_actions(c) -> str:
     return f" The other actions are {f['split']:,} splits and {f.get('merge', 0):,} merges."
 
 
-def earlier_split_run() -> str:
-    """The split campaign's runs that count only part of their hours."""
+def earlier_runs_sentence(runs) -> str:
+    """One sentence for each run summary that left chunks out as invalid: the
+    hours it counts, and the bad chunks among the chunks it kept."""
     out = ""
-    for p in files("results/evidence/campaigns/split/run-*/summary.json"):
-        r = load(rel(p))
+    for r in runs:
         left = len(r.get("invalid_chunks") or [])
         if left:
             bad = nbad(r)
@@ -366,6 +366,11 @@ def earlier_split_run() -> str:
                 "(<code>results/evidence/campaigns/split/outcome.md</code> says why they were left out)."
             )
     return out
+
+
+def earlier_split_run() -> str:
+    """The split campaign's runs that count only part of their hours."""
+    return earlier_runs_sentence(load(rel(p)) for p in files("results/evidence/campaigns/split/run-*/summary.json"))
 
 
 def faults(c) -> str:
