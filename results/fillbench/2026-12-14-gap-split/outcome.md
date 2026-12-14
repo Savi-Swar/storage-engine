@@ -2,7 +2,8 @@
 
 Read against `prediction.md`, pushed at 8555400 before any job was
 dispatched. Data: `runner/<run id>/` (every run's row, `runs.tsv`,
-`machine.txt` with `lscpu`, the job's log, and `summary.json` from
+`machine.txt` with `lscpu`, the job's log `offload-log.txt`, the bench's
+test output `bench-tests.txt`, and `summary.json` from
 `scripts/fillgap_table.py`); `scored.json` from `score.py` has the figures
 the predictions are scored on.
 

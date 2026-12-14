@@ -1,0 +1,53 @@
+repo Savi-Swar/storage-engine commit 8555400a542743a15a2ca7ecb9ae9e020a05012e
+runner x86_64 nproc 4 mem 15G
+cmd: bash results/fillbench/2026-12-14-gap-split/job.sh
+---
+CPU(s):                                  4
+Model name:                              INTEL(R) XEON(R) PLATINUM 8573C
+Thread(s) per core:                      2
+Core(s) per socket:                      2
+CPU(s) scaling MHz:                      131%
+Hypervisor vendor:                       Microsoft
+commit 8555400a542743a15a2ca7ecb9ae9e020a05012e
+the bench's tests failed
+test tests::an_unknown_rocksdb_statistics_level_is_refused - should panic ... ok
+test tests::cpu_between_splits_a_load_into_client_and_background_time ... ok
+test tests::dir_files_counts_files_and_bytes_by_extension_in_subdirectories_too ... ok
+test tests::a_linux_run_records_its_machine ... ok
+test tests::no_compaction_is_refused_for_a_workload_that_is_not_a_fill ... ok
+test tests::fillseq_keys_reach_the_store_nearly_in_order_and_fillrandom_keys_do_not ... ok
+test tests::a_live_thread_is_background_and_an_exited_one_is_client_time ... ok
+test tests::read_back_passes_an_intact_store_and_fails_a_wrong_one ... ok
+test tests::rocksdb_counts_its_own_bytes_with_statistics_at_any_level ... ok
+test tests::a_run_settled_after_measuring_keeps_the_end_of_run_figures_and_adds_the_settled_ones ... ok
+test tests::sequential_keys_sort_in_id_order ... ok
+test tests::rocksdb_empty_l0_moves_known_l0_files_into_l1 ... ok
+test tests::the_machine_is_read_from_proc_on_linux ... ok
+test tests::the_process_count_since_a_reading_includes_an_unsynced_write_and_nothing_before ... ok
+test tests::the_counters_level_keeps_byte_counters_and_drops_histograms ... ok
+test tests::the_rocksdb_version_named_in_results_is_the_one_in_cargo_lock ... ok
+test tests::the_process_disk_counter_sees_a_synced_write ... ok
+test tests::no_compaction_leaves_rocksdb_with_its_flushes_in_l0 ... ok
+test tests::no_compaction_leaves_this_engine_with_its_flushes_in_l0 ... FAILED
+
+failures:
+
+---- tests::no_compaction_leaves_this_engine_with_its_flushes_in_l0 stdout ----
+[lsm fillrandom] run 0: 40000 records x 100 B on 2 threads
+[lsm fillrandom] 10808 writes/s, write amp 3.68 (OS: process 7.32, device 190.62), space amp 1.11
+[lsm fillrandom] run 0: 40000 records x 100 B on 2 threads
+[lsm fillrandom] 183998 writes/s, write amp 2.32 (OS: process 8.20, device 7.25), space amp 1.11
+
+thread 'tests::no_compaction_leaves_this_engine_with_its_flushes_in_l0' (5396) panicked at src/bin/ycsb.rs:1783:9:
+assertion `left == right` failed: {"bloom_rejects":4578,"compaction_read_bytes":0,"compaction_write_bytes":0,"compactions":0,"flush_bytes":5324816,"flushes":10,"group_commits":37734,"levels":[[10,5324816],[0,0],[0,0],[0,0],[0,0],[0,0],[0,0]],"stall_micros":29845,"stalls":4,"table_reads":1038,"trivial_moves":0,"user_bytes":4800000,"wal_bytes":5800000,"write_amplification":2.31767}
+  left: Number(4)
+ right: 0
+
+
+failures:
+    tests::no_compaction_leaves_this_engine_with_its_flushes_in_l0
+
+test result: FAILED. 23 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.36s
+
+error: test failed, to rerun pass `--bin ycsb`
+--- rc=101 seconds=507

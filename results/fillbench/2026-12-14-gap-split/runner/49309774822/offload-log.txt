@@ -1,0 +1,32 @@
+repo Savi-Swar/storage-engine commit 8555400a542743a15a2ca7ecb9ae9e020a05012e
+runner x86_64 nproc 4 mem 15G
+cmd: bash results/fillbench/2026-12-14-gap-split/job.sh
+---
+CPU(s):                                  4
+Model name:                              AMD EPYC 9V45 96-Core Processor
+Thread(s) per core:                      2
+Core(s) per socket:                      2
+Hypervisor vendor:                       Microsoft
+commit 8555400a542743a15a2ca7ecb9ae9e020a05012e
+test result: ok. 24 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.60s
+round 1 (o l) done, failed so far 0, load 4.73 3.88 2.08
+round 2 (l o) done, failed so far 0, load 5.23 4.30 2.47
+round 3 (o l) done, failed so far 0, load 4.53 4.39 2.76
+round 4 (l o) done, failed so far 0, load 4.50 4.47 3.01
+round 5 (o l) done, failed so far 0, load 4.63 4.56 3.25
+round 6 (l o) done, failed so far 0, load 4.81 4.71 3.49
+runs 36, used 36, not used {}
+cpu ['AMD EPYC 9V45 96-Core Processor']
+cell engine  writes/s k (o first | l first)   client us/write  background us/write  cores  write amp  stall s
+R    o       143.1 (138.6 to 148.9)  (142.1 | 147.0)   18.32 (17.54 to 18.72)  0.94 (0.89 to 0.95)  2.78 (2.60 to 2.81)  3.57 (3.57 to 3.58)  0.000 (0.000 to 0.000)
+R    l       214.8 (201.7 to 221.8)  (207.2 | 218.5)   9.79 (9.46 to 10.22)  1.58 (1.52 to 1.61)  2.44 (2.39 to 2.45)  5.46 (5.46 to 5.46)  0.000 (0.000 to 0.000)
+N    o       144.8 (139.1 to 148.6)  (146.8 | 141.4)   18.63 (18.02 to 19.57)  0.54 (0.53 to 0.54)  2.79 (2.76 to 2.82)  2.14 (2.13 to 2.14)  0.000 (0.000 to 0.000)
+N    l       220.6 (207.4 to 227.9)  (211.3 | 221.8)   9.99 (9.73 to 10.43)  0.88 (0.85 to 0.90)  2.40 (2.35 to 2.42)  2.32 (2.32 to 2.32)  0.000 (0.000 to 0.000)
+S    o       216.8 (207.2 to 220.7)  (216.3 | 216.9)   12.68 (11.31 to 12.87)  0.25 (0.24 to 1.94)  2.84 (2.82 to 2.87)  2.08 (2.07 to 2.08)  0.000 (0.000 to 0.000)
+S    l       380.2 (369.3 to 384.2)  (379.6 | 382.0)   6.41 (6.33 to 6.53)  0.75 (0.74 to 0.81)  2.72 (2.71 to 2.73)  2.32 (2.32 to 2.32)  0.000 (0.000 to 0.000)
+all: T 0.674 (0.650 to 0.705)  W 0.656 (0.611 to 0.716)  C 1.041 (0.907 to 1.094)  K 0.575 (0.544 to 0.587)  write-path share 1.07
+o_first: T 0.686 (0.650 to 0.687)  W 0.676 (0.644 to 0.716)  C 1.014 (0.907 to 1.067)  K 0.581 (0.544 to 0.582)  write-path share 1.04
+l_first: T 0.663 (0.655 to 0.705)  W 0.644 (0.611 to 0.669)  C 1.084 (0.979 to 1.094)  K 0.568 (0.565 to 0.587)  write-path share 1.07
+noise floor 0.097
+failed runs: 0
+--- rc=0 seconds=1204

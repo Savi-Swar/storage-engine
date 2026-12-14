@@ -1,0 +1,32 @@
+repo Savi-Swar/storage-engine commit c0c63c94706ce66b662f84a2ae1741e2a67c5303
+runner x86_64 nproc 4 mem 15G
+cmd: bash results/fillbench/2026-12-14-gap-split/job.sh
+---
+CPU(s):                                  4
+Model name:                              Intel(R) Xeon(R) 6975P-C
+Thread(s) per core:                      2
+Core(s) per socket:                      2
+Hypervisor vendor:                       KVM
+commit c0c63c94706ce66b662f84a2ae1741e2a67c5303
+test result: ok. 24 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.62s
+round 1 (o l) done, failed so far 0, load 4.88 3.94 2.01
+round 2 (l o) done, failed so far 0, load 5.83 4.42 2.35
+round 3 (o l) done, failed so far 0, load 4.97 4.59 2.61
+round 4 (l o) done, failed so far 0, load 4.85 4.62 2.79
+round 5 (o l) done, failed so far 0, load 4.25 4.52 2.92
+round 6 (l o) done, failed so far 0, load 4.88 4.60 3.09
+runs 36, used 36, not used {}
+cpu ['Intel(R) Xeon(R) 6975P-C']
+cell engine  writes/s k (o first | l first)   client us/write  background us/write  cores  write amp  stall s
+R    o       312.8 (269.6 to 324.4)  (312.5 | 313.1)   11.54 (11.15 to 11.68)  0.97 (0.94 to 0.97)  3.94 (3.27 to 3.95)  3.54 (3.54 to 3.54)  0.000 (0.000 to 0.000)
+R    l       223.6 (218.8 to 227.3)  (223.9 | 223.3)   8.70 (8.60 to 8.79)  1.42 (1.39 to 1.48)  2.26 (2.25 to 2.27)  5.46 (5.46 to 5.46)  0.000 (0.000 to 0.000)
+N    o       328.9 (318.1 to 334.2)  (328.1 | 331.1)   11.57 (11.38 to 11.93)  0.47 (0.46 to 0.49)  3.96 (3.95 to 3.96)  2.11 (2.11 to 2.11)  0.000 (0.000 to 0.000)
+N    l       219.2 (211.0 to 230.4)  (215.6 | 223.7)   9.09 (8.82 to 9.33)  0.81 (0.70 to 0.87)  2.17 (2.14 to 2.19)  2.32 (2.32 to 2.32)  0.000 (0.000 to 0.000)
+S    o       376.6 (370.9 to 379.9)  (375.3 | 376.7)   10.24 (10.18 to 10.41)  0.28 (0.28 to 0.28)  3.97 (3.96 to 3.97)  2.03 (2.03 to 2.03)  0.000 (0.000 to 0.000)
+S    l       469.4 (454.8 to 482.5)  (467.0 | 474.2)   5.12 (5.07 to 5.29)  0.64 (0.58 to 0.75)  2.72 (2.71 to 2.73)  2.32 (2.32 to 2.68)  0.000 (0.000 to 0.000)
+all: T 1.398 (1.220 to 1.482)  W 1.478 (1.451 to 1.562)  C 0.928 (0.826 to 1.022)  K 0.798 (0.787 to 0.828)  write-path share 1.17
+o_first: T 1.396 (1.220 to 1.399)  W 1.476 (1.473 to 1.562)  C 0.896 (0.826 to 0.948)  K 0.802 (0.794 to 0.809)  write-path share 1.17
+l_first: T 1.402 (1.377 to 1.482)  W 1.480 (1.451 to 1.516)  C 0.930 (0.925 to 1.022)  K 0.794 (0.787 to 0.828)  write-path share 1.16
+noise floor 0.155
+failed runs: 0
+--- rc=0 seconds=921

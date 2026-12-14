@@ -228,7 +228,7 @@ class Committed(unittest.TestCase):
         d = self.ROOT / "runner" / "49309743564"
         self.assertEqual(json.loads((d / "offload.json").read_text())["rc"], 101)
         self.assertFalse((d / "rows").exists())
-        self.assertIn("no_compaction_leaves_this_engine_with_its_flushes_in_l0 ... FAILED", (d / "logs" / "bench-tests.log").read_text())
+        self.assertIn("no_compaction_leaves_this_engine_with_its_flushes_in_l0 ... FAILED", (d / "bench-tests.txt").read_text())
 
 
 if __name__ == "__main__":
