@@ -149,6 +149,10 @@ class Committed(unittest.TestCase):
                 ]
                 self.assertTrue(cell.startswith(want), (n, run_id, cell))
         self.assertEqual(scored["decision"], "key bytes inside the node")
+        # The outcome's decision sentence names what scored.json decided.
+        prose = " ".join((self.ROOT / "outcome.md").read_text().split())
+        self.assertIn(f"The change picked: {scored['decision']}.", prose)
+        self.assertEqual(prose.count("The change picked:"), 1)
 
     def test_the_rule_reads_its_lines(self):
         score = self.score()
@@ -226,6 +230,12 @@ class Committed(unittest.TestCase):
             score.log_says_passed("test result: FAILED. 2 passed; 1 failed\n")
         )
         self.assertFalse(score.log_says_passed(""))
+        ok = "test result: ok. 3 passed; 0 failed\n"
+        self.assertTrue(score.job_passed(0, ok))
+        self.assertFalse(score.job_passed(1, ok))
+        self.assertFalse(
+            score.job_passed(0, "test result: FAILED. 2 passed; 1 failed\n")
+        )
 
 
 if __name__ == "__main__":
