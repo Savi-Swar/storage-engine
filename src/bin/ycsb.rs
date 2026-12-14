@@ -98,6 +98,13 @@ struct Args {
     /// on Linux (it lags on macOS).
     #[arg(long, default_value = "on")]
     rocksdb_stats: String,
+    /// fillseq and fillrandom only: no compaction, and no slowdown or stop
+    /// for a deep L0, in either engine. Memtables are still flushed, and a
+    /// writer still waits when too many are unflushed. The load then
+    /// measures the write path and its flushes alone, and the tree is left
+    /// as the L0 files the flushes made.
+    #[arg(long, default_value_t = false)]
+    no_compaction: bool,
 }
 
 // ---------------------------------------------------------------------------
@@ -156,7 +163,7 @@ impl Store for LsmStore {
 }
 
 fn open_lsm(path: &Path, args: &Args) -> Box<dyn Store> {
-    let opts = lsm::Options {
+    let mut opts = lsm::Options {
         memtable_size: args.memtable_mib << 20,
         block_cache_size: args.cache_mib << 20,
         compaction_threads: args.compaction_threads,
@@ -167,6 +174,13 @@ fn open_lsm(path: &Path, args: &Args) -> Box<dyn Store> {
         },
         ..lsm::Options::default()
     };
+    if args.no_compaction {
+        // No number of L0 files reaches these, and nothing but L0's count
+        // starts a compaction of a tree that is all L0.
+        opts.l0_compaction_trigger = usize::MAX;
+        opts.l0_slowdown_trigger = usize::MAX;
+        opts.l0_stop_trigger = usize::MAX;
+    }
     Box::new(LsmStore(lsm::Db::open(path, opts).unwrap()))
 }
 
@@ -263,6 +277,18 @@ mod rocks {
             if let Ok(Some(l)) = self.db.property_value("rocksdb.levelstats") {
                 m.insert("levelstats".into(), json!(l));
             }
+            // RocksDB's own tables of compaction bytes per level and of
+            // write stalls. It keeps them whether statistics are on or
+            // not, so a run with `--rocksdb-stats off` still says whether
+            // RocksDB stalled.
+            for (name, key) in [
+                ("rocksdb.dbstats", "dbstats"),
+                ("rocksdb.cfstats", "cfstats"),
+            ] {
+                if let Ok(Some(s)) = self.db.property_value(name) {
+                    m.insert(key.into(), json!(s));
+                }
+            }
             Value::Object(m)
         }
     }
@@ -294,6 +320,14 @@ mod rocks {
         opts.set_compression_type(DBCompressionType::None);
         opts.set_max_background_jobs(2);
         opts.set_max_open_files(1000);
+        if args.no_compaction {
+            opts.set_disable_auto_compactions(true);
+            opts.set_level_zero_slowdown_writes_trigger(i32::MAX);
+            opts.set_level_zero_stop_writes_trigger(i32::MAX);
+            // 0 turns each limit off.
+            opts.set_soft_pending_compaction_bytes_limit(0);
+            opts.set_hard_pending_compaction_bytes_limit(0);
+        }
         match args.rocksdb_stats.as_str() {
             "on" => opts.enable_statistics(),
             "counters" => {
@@ -336,6 +370,103 @@ fn open_store(engine: &str, path: &Path, args: &Args) -> Box<dyn Store> {
             std::process::exit(2);
         }
     }
+}
+
+// ---------------------------------------------------------------------------
+// CPU time of a load, split between the client threads and the engine's
+// background threads (Linux only)
+// ---------------------------------------------------------------------------
+
+/// The thread name and the CPU time (user + system, in clock ticks) from
+/// the text of a `/proc/<pid>/stat` or `/proc/<pid>/task/<tid>/stat` file.
+/// The name sits in parentheses and may itself hold spaces or parentheses,
+/// so the fields are counted from the last `)`.
+fn stat_cpu_ticks(text: &str) -> Option<(String, u64)> {
+    let open = text.find('(')?;
+    let close = text.rfind(')')?;
+    let name = text.get(open + 1..close)?.to_string();
+    // After the name: state is field 3, utime field 14, stime field 15.
+    let f: Vec<&str> = text[close + 1..].split_whitespace().collect();
+    let utime: u64 = f.get(11)?.parse().ok()?;
+    let stime: u64 = f.get(12)?.parse().ok()?;
+    Some((name, utime + stime))
+}
+
+/// One reading of this process's CPU time: the whole process (threads that
+/// have exited included) and each thread alive now.
+#[derive(Debug, Clone, PartialEq)]
+struct CpuSnapshot {
+    /// Seconds per clock tick.
+    tick: f64,
+    process: u64,
+    main_tid: u64,
+    /// (thread id, name, ticks)
+    threads: Vec<(u64, String, u64)>,
+}
+
+fn cpu_snapshot() -> Option<CpuSnapshot> {
+    if !cfg!(target_os = "linux") {
+        return None;
+    }
+    let hz = unsafe { libc::sysconf(libc::_SC_CLK_TCK) };
+    if hz <= 0 {
+        return None;
+    }
+    let (_, process) = stat_cpu_ticks(&std::fs::read_to_string("/proc/self/stat").ok()?)?;
+    let mut threads = Vec::new();
+    for e in std::fs::read_dir("/proc/self/task").ok()? {
+        let e = e.ok()?;
+        let tid: u64 = e.file_name().to_str()?.parse().ok()?;
+        // A thread can exit between the listing and the read.
+        let Ok(text) = std::fs::read_to_string(e.path().join("stat")) else {
+            continue;
+        };
+        let (name, ticks) = stat_cpu_ticks(&text)?;
+        threads.push((tid, name, ticks));
+    }
+    threads.sort();
+    Some(CpuSnapshot {
+        tick: 1.0 / hz as f64,
+        process,
+        main_tid: std::process::id() as u64,
+        threads,
+    })
+}
+
+/// The CPU time between two readings taken around a load whose client
+/// threads have exited by the second one.
+///
+/// - `process_secs`: every thread, the exited ones included.
+/// - `background_secs`: the threads alive at the second reading other than
+///   the main thread, each counted from the first reading (from 0 if it
+///   started in between). These are the engine's flush and compaction
+///   threads; `background_by_thread` names them.
+/// - `client_secs`: the rest: the client threads, which is the time spent
+///   building values and inside `put`.
+///
+/// A tick is 10 ms on Linux, so each figure is good to a few ticks.
+fn cpu_between(a: &CpuSnapshot, b: &CpuSnapshot) -> Value {
+    let secs = |ticks: u64| ticks as f64 * b.tick;
+    let before = |tid: u64| a.threads.iter().find(|t| t.0 == tid).map_or(0, |t| t.2);
+    let mut by_name = std::collections::BTreeMap::<String, u64>::new();
+    let (mut background, mut main) = (0u64, 0u64);
+    for (tid, name, ticks) in &b.threads {
+        let d = ticks.saturating_sub(before(*tid));
+        if *tid == b.main_tid {
+            main = d;
+        } else {
+            background += d;
+            *by_name.entry(name.clone()).or_default() += d;
+        }
+    }
+    let process = b.process.saturating_sub(a.process);
+    json!({
+        "process_secs": secs(process),
+        "background_secs": secs(background),
+        "main_secs": secs(main),
+        "client_secs": secs(process.saturating_sub(background + main)),
+        "background_by_thread": by_name.into_iter().map(|(k, v)| (k, json!(secs(v)))).collect::<serde_json::Map<_, _>>(),
+    })
 }
 
 // ---------------------------------------------------------------------------
@@ -990,7 +1121,9 @@ fn one_fill(args: &Args, wl: &str, run_index: usize) {
         "[{} {}] run {}: {} records x {} B on {} threads",
         args.engine, wl, run_index, args.records, args.value_size, args.threads
     );
+    let cpu0 = cpu_snapshot();
     let (load_d, load_h) = load(store.as_ref(), args, seq);
+    let cpu1 = cpu_snapshot();
     let written_at_load_end = store.bytes_written();
     let t = Instant::now();
     store.settle();
@@ -1043,9 +1176,11 @@ fn one_fill(args: &Args, wl: &str, run_index: usize) {
             "compaction_threads": (args.engine == "lsm").then_some(args.compaction_threads),
             "compaction_pick": (args.engine == "lsm").then_some(args.compaction_pick.as_str()),
             "rocksdb": (args.engine == "rocksdb").then_some(ROCKSDB_VERSION),
+            "compaction": if args.no_compaction { "off" } else { "on" },
         },
         "user_bytes": user_bytes,
         "load": {
+            "cpu": cpu0.zip(cpu1).map(|(a, b)| cpu_between(&a, &b)),
             "secs": load_d.as_secs_f64(),
             "writes_per_sec": writes_per_sec,
             "latency": hist_json(&load_h.all),
@@ -1271,12 +1406,27 @@ fn one_workload(args: &Args, wl: &str, run_index: usize) {
     }
 }
 
+/// The first workload `--no-compaction` does not apply to, if it was given.
+fn no_compaction_misuse<'a>(args: &Args, workloads: &[&'a str]) -> Option<&'a str> {
+    if !args.no_compaction {
+        return None;
+    }
+    workloads
+        .iter()
+        .copied()
+        .find(|w| !matches!(*w, "fillseq" | "fillrandom"))
+}
+
 fn main() {
     let args = Args::parse();
     let workloads: Vec<&str> = match args.workload.as_str() {
         "all" => vec!["a", "b", "c", "d", "e", "f"],
         w => w.split(',').collect(),
     };
+    if let Some(wl) = no_compaction_misuse(&args, &workloads) {
+        eprintln!("--no-compaction is for fillseq and fillrandom, not {wl}");
+        std::process::exit(2);
+    }
     for r in 0..args.runs {
         for wl in &workloads {
             one_workload(&args, wl, r);
@@ -1457,6 +1607,237 @@ mod tests {
             .map(|v| v["bytes"].as_u64().unwrap())
             .sum();
         assert_eq!(total, dir_bytes(dir.path()));
+    }
+
+    #[test]
+    fn a_stat_line_gives_the_thread_name_and_its_user_plus_system_ticks() {
+        // Field 14 (utime) is 700 and field 15 (stime) is 41; the fields
+        // around them are different numbers, so an off-by-one shows.
+        let line = "4242 (rocksdb:low) S 1 4242 4242 0 -1 4194304 111 222 333 444 700 41 555 666 20 0 9 0 12345 1 2";
+        assert_eq!(stat_cpu_ticks(line), Some(("rocksdb:low".into(), 741)));
+        // A name with a space and a `)` in it does not shift the fields.
+        let odd = "7 (a) b (c) R 1 7 7 0 -1 0 0 0 0 0 5 6 0 0 20 0 1 0 1 1 1";
+        assert_eq!(stat_cpu_ticks(odd), Some(("a) b (c".into(), 11)));
+        assert_eq!(stat_cpu_ticks("7 (short) R 1 2"), None);
+        assert_eq!(stat_cpu_ticks("no name here"), None);
+    }
+
+    fn snap(process: u64, threads: &[(u64, &str, u64)]) -> CpuSnapshot {
+        CpuSnapshot {
+            tick: 0.01,
+            process,
+            main_tid: 1,
+            threads: threads
+                .iter()
+                .map(|(t, n, c)| (*t, n.to_string(), *c))
+                .collect(),
+        }
+    }
+
+    #[test]
+    fn cpu_between_splits_a_load_into_client_and_background_time() {
+        // Before: main 5 ticks, a flush thread 10, a compaction thread 20.
+        let a = snap(
+            100,
+            &[
+                (1, "ycsb", 5),
+                (2, "lsm-flush", 10),
+                (3, "lsm-compact-0", 20),
+            ],
+        );
+        // After: the client threads have exited, so only the process total
+        // holds their time. Thread 9 started during the load.
+        let b = snap(
+            1100,
+            &[
+                (1, "ycsb", 8),
+                (2, "lsm-flush", 110),
+                (3, "lsm-compact-0", 320),
+                (9, "lsm-compact-0", 50),
+            ],
+        );
+        let c = cpu_between(&a, &b);
+        let near = |v: &Value, want: f64| (v.as_f64().unwrap() - want).abs() < 1e-9;
+        assert!(near(&c["process_secs"], 10.0), "{c}");
+        assert!(near(&c["main_secs"], 0.03), "{c}");
+        // 100 + 300 + 50 ticks: the new thread counts from 0.
+        assert!(near(&c["background_secs"], 4.5), "{c}");
+        assert!(near(&c["client_secs"], 10.0 - 4.5 - 0.03), "{c}");
+        assert!(near(&c["background_by_thread"]["lsm-flush"], 1.0), "{c}");
+        // Two threads of one name are summed.
+        assert!(
+            near(&c["background_by_thread"]["lsm-compact-0"], 3.5),
+            "{c}"
+        );
+        assert!(c["background_by_thread"].get("ycsb").is_none(), "{c}");
+    }
+
+    /// On Linux the readings are real: a thread that burns CPU and is still
+    /// alive is background time, and one that burns CPU and exits is only
+    /// in the process total, which is how the client threads are counted.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_live_thread_is_background_and_an_exited_one_is_client_time() {
+        fn burn(d: Duration) {
+            let t = Instant::now();
+            let mut x = 0u64;
+            while t.elapsed() < d {
+                x = std::hint::black_box(x.wrapping_mul(31).wrapping_add(7));
+            }
+        }
+        let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let s2 = stop.clone();
+        let live = std::thread::Builder::new()
+            .name("bg-burner".into())
+            .spawn(move || {
+                while !s2.load(Ordering::Relaxed) {
+                    burn(Duration::from_millis(5));
+                }
+            })
+            .unwrap();
+        let a = cpu_snapshot().unwrap();
+        std::thread::spawn(|| burn(Duration::from_millis(400)))
+            .join()
+            .unwrap();
+        let b = cpu_snapshot().unwrap();
+        stop.store(true, Ordering::Relaxed);
+        live.join().unwrap();
+        let c = cpu_between(&a, &b);
+        // Each burned about 0.4 s; other tests' threads can only add.
+        assert!(
+            c["background_by_thread"]["bg-burner"].as_f64().unwrap() >= 0.2,
+            "{c}"
+        );
+        assert!(c["client_secs"].as_f64().unwrap() >= 0.2, "{c}");
+        assert!(c["process_secs"].as_f64().unwrap() >= 0.5, "{c}");
+    }
+
+    /// One small fill, its row read back.
+    fn fill_row(engine: &str, extra: &[&str]) -> Value {
+        let dir = tempfile::tempdir().unwrap();
+        let json = dir.path().join("rows.jsonl");
+        let d = dir.path().join("d");
+        let mut a = vec![
+            "ycsb",
+            "--engine",
+            engine,
+            "--records",
+            "40000",
+            "--threads",
+            "2",
+            "--value-size",
+            "100",
+            "--memtable-mib",
+            "1",
+            "--rocksdb-stats",
+            "off",
+        ];
+        a.extend(extra);
+        a.extend([
+            "--dir",
+            d.to_str().unwrap(),
+            "--json",
+            json.to_str().unwrap(),
+        ]);
+        one_workload(&Args::parse_from(&a), "fillrandom", 0);
+        serde_json::from_str(
+            std::fs::read_to_string(&json)
+                .unwrap()
+                .lines()
+                .next()
+                .unwrap(),
+        )
+        .unwrap()
+    }
+
+    /// 40,000 records through a 1 MiB memtable are several flushes, more
+    /// than the L0 trigger of 4. With compaction on, the settle compacts
+    /// them; with `--no-compaction` every flush is still an L0 file and
+    /// nothing was compacted or moved.
+    #[test]
+    fn no_compaction_leaves_this_engine_with_its_flushes_in_l0() {
+        let files = |r: &Value| -> Vec<u64> {
+            r["engine_stats"]["levels"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|l| l[0].as_u64().unwrap())
+                .collect()
+        };
+        let on = fill_row("lsm", &[]);
+        let s = &on["engine_stats"];
+        assert!(s["flushes"].as_u64().unwrap() > 4, "{s}");
+        assert!(s["compactions"].as_u64().unwrap() >= 1, "{s}");
+        assert!(
+            files(&on)[0] < 4 && files(&on)[1..].iter().sum::<u64>() >= 1,
+            "{s}"
+        );
+        assert_eq!(on["settings"]["compaction"], "on");
+
+        let off = fill_row("lsm", &["--no-compaction"]);
+        let s = &off["engine_stats"];
+        let flushes = s["flushes"].as_u64().unwrap();
+        assert!(flushes > 4, "{s}");
+        assert_eq!(s["compactions"], 0, "{s}");
+        assert_eq!(s["trivial_moves"], 0, "{s}");
+        assert_eq!(s["stalls"], 0, "{s}");
+        assert_eq!(files(&off)[0], flushes, "{s}");
+        assert_eq!(files(&off)[1..].iter().sum::<u64>(), 0, "{s}");
+        assert_eq!(off["settings"]["compaction"], "off");
+        // The read-back ran on the L0-only tree.
+        assert_eq!(off["verified"]["rows"], 40000);
+        // The CPU split is there on Linux and null elsewhere.
+        assert_eq!(
+            off["load"]["cpu"].is_object(),
+            cfg!(target_os = "linux"),
+            "{off}"
+        );
+    }
+
+    #[cfg(feature = "rocksdb-bench")]
+    #[test]
+    fn no_compaction_leaves_rocksdb_with_its_flushes_in_l0() {
+        let files = |r: &Value| -> Vec<u64> {
+            r["engine_stats"]["levelstats"]
+                .as_str()
+                .unwrap()
+                .lines()
+                .filter_map(|l| {
+                    let f: Vec<&str> = l.split_whitespace().collect();
+                    f.first()?.parse::<u32>().ok()?;
+                    f.get(1)?.parse().ok()
+                })
+                .collect()
+        };
+        let on = fill_row("rocksdb", &[]);
+        assert!(
+            files(&on)[0] < 4 && files(&on)[1..].iter().sum::<u64>() >= 1,
+            "{on}"
+        );
+        let off = fill_row("rocksdb", &["--no-compaction"]);
+        assert!(files(&off)[0] > 4, "{off}");
+        assert_eq!(files(&off)[1..].iter().sum::<u64>(), 0, "{off}");
+        assert_eq!(off["verified"]["rows"], 40000);
+        // RocksDB's own stall and compaction tables are in the row with
+        // statistics off.
+        let s = &off["engine_stats"];
+        assert!(
+            s["dbstats"].as_str().unwrap().contains("Cumulative stall"),
+            "{s}"
+        );
+        assert!(
+            s["cfstats"].as_str().unwrap().contains("Compaction Stats"),
+            "{s}"
+        );
+    }
+
+    #[test]
+    fn no_compaction_is_refused_for_a_workload_that_is_not_a_fill() {
+        let on = Args::parse_from(["ycsb", "--no-compaction"]);
+        assert_eq!(no_compaction_misuse(&on, &["fillseq", "fillrandom"]), None);
+        assert_eq!(no_compaction_misuse(&on, &["fillrandom", "a"]), Some("a"));
+        let off = Args::parse_from(["ycsb"]);
+        assert_eq!(no_compaction_misuse(&off, &["a"]), None);
     }
 
     #[test]
