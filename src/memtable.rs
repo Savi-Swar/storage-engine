@@ -10,119 +10,27 @@
 
 use crate::key::{internal_cmp, user_key, Kind};
 use parking_lot::Mutex;
-use std::alloc::{alloc, dealloc, handle_alloc_error, Layout};
 use std::cmp::Ordering;
 use std::ptr;
-use std::slice;
 use std::sync::atomic::{AtomicPtr, AtomicU64, AtomicUsize, Ordering as AO};
 use std::sync::Arc;
 
 const MAX_HEIGHT: usize = 12;
 const BRANCHING: u32 = 4;
 
-/// A node is one allocation, `NODE_ALIGN`-aligned:
-///
-/// | offset                  | field                                  |
-/// |-------------------------|----------------------------------------|
-/// | 0                       | key length, value length (u32 each)    |
-/// | `HEADER`                | the internal key's bytes               |
-/// | `next_offset(key len)`  | `MAX_HEIGHT` next pointers             |
-/// | after them              | the value's bytes                      |
-///
-/// The key comes first so that a search step, which compares a node's key
-/// and then reads one of its next pointers, stays in the node's first cache
-/// line at the low levels (results/fillbench/2026-12-14-inline-key).
-/// Only `Node::new` makes one and only `Node::free` frees it; the lengths,
-/// the key and the value never change after `new`.
-#[repr(C)]
 struct Node {
-    key_len: u32,
-    value_len: u32,
+    key: Box<[u8]>, // internal key
+    value: Box<[u8]>,
+    next: [AtomicPtr<Node>; MAX_HEIGHT],
 }
 
-const HEADER: usize = std::mem::size_of::<Node>();
-const NODE_ALIGN: usize = 64;
-const PTR: usize = std::mem::size_of::<AtomicPtr<Node>>();
-
-/// What `approximate_bytes` charges a record beyond its key and value: the
-/// size of the node before keys moved inline (two boxed slices and the next
-/// pointers). Kept, so that a memtable still holds the same records and the
-/// engine flushes at the same points.
-const NODE_CHARGE: usize = 2 * std::mem::size_of::<Box<[u8]>>() + MAX_HEIGHT * PTR;
-
 impl Node {
-    fn next_offset(key_len: usize) -> usize {
-        (HEADER + key_len).next_multiple_of(PTR)
-    }
-
-    fn layout(key_len: usize, value_len: usize) -> Layout {
-        let size = Self::next_offset(key_len) + MAX_HEIGHT * PTR + value_len;
-        Layout::from_size_align(size, NODE_ALIGN).expect("memtable node layout")
-    }
-
     fn new(key: &[u8], value: &[u8]) -> *mut Node {
-        let key_len = u32::try_from(key.len()).expect("memtable key over 4 GiB");
-        let value_len = u32::try_from(value.len()).expect("memtable value over 4 GiB");
-        let layout = Self::layout(key.len(), value.len());
-        // SAFETY: the layout's size is at least HEADER + the pointers, so not
-        // zero; every write below is inside it (offsets from `layout`), and
-        // the pointers are aligned: the base is NODE_ALIGN-aligned and
-        // next_offset is a multiple of PTR.
-        unsafe {
-            let p = alloc(layout);
-            if p.is_null() {
-                handle_alloc_error(layout);
-            }
-            ptr::write(p.cast::<Node>(), Node { key_len, value_len });
-            ptr::copy_nonoverlapping(key.as_ptr(), p.add(HEADER), key.len());
-            let next = p
-                .add(Self::next_offset(key.len()))
-                .cast::<AtomicPtr<Node>>();
-            for i in 0..MAX_HEIGHT {
-                ptr::write(next.add(i), AtomicPtr::new(ptr::null_mut()));
-            }
-            ptr::copy_nonoverlapping(
-                value.as_ptr(),
-                next.add(MAX_HEIGHT).cast::<u8>(),
-                value.len(),
-            );
-            p.cast::<Node>()
-        }
-    }
-
-    /// # Safety
-    /// `n` came from `Node::new` and has not been freed, and the returned
-    /// slice is not used after it is.
-    unsafe fn key<'a>(n: *const Node) -> &'a [u8] {
-        unsafe { slice::from_raw_parts(n.cast::<u8>().add(HEADER), (*n).key_len as usize) }
-    }
-
-    /// # Safety
-    /// As for `key`, and `level < MAX_HEIGHT`.
-    unsafe fn next<'a>(n: *const Node, level: usize) -> &'a AtomicPtr<Node> {
-        debug_assert!(level < MAX_HEIGHT);
-        unsafe {
-            let base = n.cast::<u8>().add(Self::next_offset((*n).key_len as usize));
-            &*base.cast::<AtomicPtr<Node>>().add(level)
-        }
-    }
-
-    /// # Safety
-    /// As for `key`.
-    unsafe fn value<'a>(n: *const Node) -> &'a [u8] {
-        unsafe {
-            let off = Self::next_offset((*n).key_len as usize) + MAX_HEIGHT * PTR;
-            slice::from_raw_parts(n.cast::<u8>().add(off), (*n).value_len as usize)
-        }
-    }
-
-    /// # Safety
-    /// `n` came from `Node::new`, is freed once, and nothing uses it after.
-    unsafe fn free(n: *mut Node) {
-        unsafe {
-            let layout = Self::layout((*n).key_len as usize, (*n).value_len as usize);
-            dealloc(n.cast::<u8>(), layout);
-        }
+        Box::into_raw(Box::new(Node {
+            key: key.into(),
+            value: value.into(),
+            next: std::array::from_fn(|_| AtomicPtr::new(ptr::null_mut())),
+        }))
     }
 }
 
@@ -149,8 +57,8 @@ impl Drop for MemTable {
     fn drop(&mut self) {
         let mut p = self.head;
         while !p.is_null() {
-            let next = unsafe { Node::next(p, 0).load(AO::Relaxed) };
-            unsafe { Node::free(p) };
+            let next = unsafe { (*p).next[0].load(AO::Relaxed) };
+            unsafe { drop(Box::from_raw(p)) };
             p = next;
         }
     }
@@ -209,9 +117,9 @@ impl MemTable {
         let mut x = self.head;
         let mut level = self.max_height.load(AO::Acquire) - 1;
         loop {
-            let next = unsafe { Node::next(x, level).load(AO::Acquire) };
+            let next = unsafe { (*x).next[level].load(AO::Acquire) };
             let after =
-                !next.is_null() && internal_cmp(unsafe { Node::key(next) }, key) == Ordering::Less;
+                !next.is_null() && internal_cmp(unsafe { &(*next).key }, key) == Ordering::Less;
             if after {
                 x = next;
             } else {
@@ -233,7 +141,7 @@ impl MemTable {
         let mut prev: [*mut Node; MAX_HEIGHT] = [ptr::null_mut(); MAX_HEIGHT];
         let x = self.find_greater_or_equal(internal_key, Some(&mut prev[..]));
         debug_assert!(
-            x.is_null() || internal_cmp(unsafe { Node::key(x) }, internal_key) != Ordering::Equal
+            x.is_null() || internal_cmp(unsafe { &(*x).key }, internal_key) != Ordering::Equal
         );
         let height = Self::random_height(&mut state);
         let cur = self.max_height.load(AO::Relaxed);
@@ -248,13 +156,15 @@ impl MemTable {
         let node = Node::new(internal_key, value);
         for (i, p) in prev.iter().enumerate().take(height) {
             unsafe {
-                let succ = Node::next(*p, i).load(AO::Relaxed);
-                Node::next(node, i).store(succ, AO::Relaxed);
-                Node::next(*p, i).store(node, AO::Release);
+                let succ = (**p).next[i].load(AO::Relaxed);
+                (*node).next[i].store(succ, AO::Relaxed);
+                (**p).next[i].store(node, AO::Release);
             }
         }
-        self.approx_bytes
-            .fetch_add(internal_key.len() + value.len() + NODE_CHARGE, AO::Relaxed);
+        self.approx_bytes.fetch_add(
+            internal_key.len() + value.len() + std::mem::size_of::<Node>(),
+            AO::Relaxed,
+        );
         self.entries.fetch_add(1, AO::Relaxed);
         self.max_seq.fetch_max(seq, AO::Relaxed);
     }
@@ -271,17 +181,17 @@ impl MemTable {
         let target = crate::key::make_internal_key(ukey, snapshot, Kind::Put);
         let mut n = self.find_greater_or_equal(&target, None);
         while !n.is_null() {
-            let key = unsafe { Node::key(n) };
-            if user_key(key) != ukey {
+            let node = unsafe { &*n };
+            if user_key(&node.key) != ukey {
                 return None;
             }
             // Versions newer than the snapshot sort before `target`, so the
             // first node at or after it is the one we want.
-            return match crate::key::decode_trailer(key) {
-                Some((seq, Kind::Put)) => Some((seq, Some(unsafe { Node::value(n) }.to_vec()))),
+            return match crate::key::decode_trailer(&node.key) {
+                Some((seq, Kind::Put)) => Some((seq, Some(node.value.to_vec()))),
                 Some((seq, Kind::Delete)) => Some((seq, None)),
                 None => {
-                    n = unsafe { Node::next(n, 0).load(AO::Acquire) };
+                    n = node.next[0].load(AO::Acquire);
                     continue;
                 }
             };
@@ -309,7 +219,7 @@ unsafe impl Send for MemIter {}
 #[allow(clippy::should_implement_trait)]
 impl MemIter {
     pub fn seek_to_first(&mut self) {
-        self.node = unsafe { Node::next(self.table.head, 0).load(AO::Acquire) };
+        self.node = unsafe { (*self.table.head).next[0].load(AO::Acquire) };
     }
 
     pub fn seek(&mut self, internal_key: &[u8]) {
@@ -322,17 +232,17 @@ impl MemIter {
 
     pub fn key(&self) -> &[u8] {
         debug_assert!(self.valid());
-        unsafe { Node::key(self.node) }
+        unsafe { &(*self.node).key }
     }
 
     pub fn value(&self) -> &[u8] {
         debug_assert!(self.valid());
-        unsafe { Node::value(self.node) }
+        unsafe { &(*self.node).value }
     }
 
     pub fn next(&mut self) {
         debug_assert!(self.valid());
-        self.node = unsafe { Node::next(self.node, 0).load(AO::Acquire) };
+        self.node = unsafe { (*self.node).next[0].load(AO::Acquire) };
     }
 }
 
@@ -360,9 +270,12 @@ mod tests {
     fn iterates_in_internal_order() {
         let m = Arc::new(MemTable::new(1));
         let mut keys: Vec<Vec<u8>> = Vec::new();
-        let n = if cfg!(miri) { 200u32 } else { 2000 };
-        for i in (0..n).rev() {
-            let k = make_internal_key(format!("{:05}", i * 7 % n).as_bytes(), i as u64, Kind::Put);
+        for i in (0..2000u32).rev() {
+            let k = make_internal_key(
+                format!("{:05}", i * 7 % 2000).as_bytes(),
+                i as u64,
+                Kind::Put,
+            );
             m.insert(&k, b"x", i as u64);
             keys.push(k);
         }
@@ -375,90 +288,14 @@ mod tests {
             it.next();
         }
         assert!(!it.valid());
-        let mid = format!("{:05}", n / 2);
-        it.seek(&crate::key::seek_key(mid.as_bytes()));
-        assert_eq!(user_key(it.key()), mid.as_bytes());
-    }
-
-    #[test]
-    fn keys_and_values_of_every_length_come_back_whole() {
-        let m = Arc::new(MemTable::new(1));
-        let lens = [0usize, 1, 7, 8, 9, 15, 16, 17, 55, 56, 57, 63, 64, 65, 300];
-        let mut want = Vec::new();
-        for (i, &kl) in lens.iter().enumerate() {
-            for (j, &vl) in lens.iter().enumerate() {
-                let ukey: Vec<u8> = (0..kl).map(|b| (b * 31 + i) as u8).collect();
-                let ukey = [ukey, vec![i as u8, j as u8]].concat();
-                let value: Vec<u8> = (0..vl).map(|b| (b * 17 + j) as u8).collect();
-                let seq = (i * lens.len() + j + 1) as u64;
-                let ikey = make_internal_key(&ukey, seq, Kind::Put);
-                m.insert(&ikey, &value, seq);
-                want.push((ikey, value));
-            }
-        }
-        for (ikey, value) in &want {
-            assert_eq!(
-                m.get(user_key(ikey), u64::MAX >> 8),
-                Some(Some(value.clone()))
-            );
-            let mut it = m.iter();
-            it.seek(ikey);
-            assert_eq!((it.key(), it.value()), (ikey.as_slice(), value.as_slice()));
-        }
-        want.sort_by(|a, b| internal_cmp(&a.0, &b.0));
-        let mut it = m.iter();
-        it.seek_to_first();
-        for (ikey, value) in &want {
-            assert_eq!((it.key(), it.value()), (ikey.as_slice(), value.as_slice()));
-            it.next();
-        }
-        assert!(!it.valid());
-    }
-
-    #[test]
-    fn a_node_keeps_its_key_before_its_pointers_in_one_aligned_block() {
-        // The fill's 28-byte internal key: key at 8..36, next pointers 0 to
-        // 2 at 40..64, all in the node's first 64 bytes.
-        assert_eq!(HEADER, 8);
-        assert_eq!(Node::next_offset(28), 40);
-        assert_eq!(Node::next_offset(0), 8);
-        assert_eq!(Node::next_offset(1), 16);
-        let l = Node::layout(28, 100);
-        assert_eq!((l.size(), l.align()), (40 + 96 + 100, 64));
-        let n = Node::new(&[7u8; 28], &[9u8; 100]);
-        assert_eq!(n as usize % 64, 0);
-        unsafe {
-            assert_eq!(Node::key(n), &[7u8; 28]);
-            assert_eq!(Node::value(n), &[9u8; 100]);
-            assert_eq!(Node::next(n, 2) as *const _ as usize - n as usize, 56);
-            assert!(Node::next(n, MAX_HEIGHT - 1).load(AO::Relaxed).is_null());
-            Node::free(n);
-        }
-    }
-
-    #[test]
-    fn a_record_is_charged_what_it_was_before_keys_moved_inline() {
-        // Two boxed slices and twelve pointers: the old node, 128 bytes on a
-        // 64-bit target. The memtable rotates on this charge.
-        assert_eq!(NODE_CHARGE, 128);
-        let m = MemTable::new(1);
-        m.insert(
-            &make_internal_key(b"user0001", 1, Kind::Put),
-            &[0u8; 100],
-            1,
-        );
-        assert_eq!(m.approximate_bytes(), 16 + 100 + 128);
+        it.seek(&crate::key::seek_key(b"01000"));
+        assert_eq!(user_key(it.key()), b"01000");
     }
 
     #[test]
     fn concurrent_readers_see_prefix() {
         let m = Arc::new(MemTable::new(1));
-        // Miri runs this too (results/fillbench/2026-12-14-inline-key/job.sh).
-        let (n, scans) = if cfg!(miri) {
-            (300u32, 5)
-        } else {
-            (20_000u32, 200)
-        };
+        let n = 20_000u32;
         let writer = {
             let m = m.clone();
             std::thread::spawn(move || {
@@ -475,7 +312,7 @@ mod tests {
             .map(|_| {
                 let m = m.clone();
                 std::thread::spawn(move || {
-                    for _ in 0..scans {
+                    for _ in 0..200 {
                         let mut it = m.iter();
                         it.seek_to_first();
                         let mut expect = 0u32;
