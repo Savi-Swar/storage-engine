@@ -3,6 +3,14 @@
 Read against `prediction.md` (frozen at 3ff00ff) and
 `prediction-addendum.md`. One section per run, appended as runs finish.
 
+**Where it stands after two runs.** Run 2 is clean and complete: 6.0
+hours, 36 chunks, 785 splits and 764 merges, 0 acknowledged writes lost,
+0 wrong reads, 0 undecided checks, no chunk left out. Run 1 counts 4.0
+hours with the same result. Together that is 10.0 counted hours over 60
+chunks, with 1,298 splits and 1,263 merges. Run 1's red summary was its
+node check's error, which run 2 measures (the last part of run 2's
+section).
+
 ## Run 1: 49190855190, 2026-12-14, on main at 4a5964b
 
 `campaign/linear-split-6h-6j`: 6 jobs of six 600 s chunks under
@@ -163,3 +171,100 @@ chunk (none), a missed control (caught), fewer than 100 splits (760).
 - The clients' rejected operations are not errors: the 0.6 to 4.3
   million rejections per chunk are `WrongShard` replies, a stale map
   being corrected.
+
+## Run 2: 49233649272, 2026-12-14, on main at 4cd407b
+
+The same campaign with PR 127's changes: each report says when its load
+started, the node check uses that with no search, and a passing chunk
+the node check flags keeps its nodes' logs. The cluster, the nemesis,
+the load and the three checks are run 1's. 07:15Z to 08:29Z. Every job
+succeeded, the summary included. Files: `summary.json`, `chunks.jsonl`,
+`nemesis.json` and the control's report in this directory, and
+`run-49233649272/` (`analyze.py` and the three files it makes from the
+run's artifacts).
+
+| | All 36 chunks |
+|---|---|
+| Load | 6.0 h, none left out |
+| Linearizable by search, zone test and oracle; final state agrees | 36 |
+| Undecided checks | 0 |
+| Absent reads, stale reads, lost writes (oracle) | 0, 0, 0 |
+| Apply errors | 0 |
+| Chunks the node check flags | 0 |
+| Splits | 785 |
+| Merges by the nemesis | 764 |
+| Split or merge turns that failed | 0 |
+| Acknowledged writes | 44,209,623 |
+| Answered reads | 109,320,572 |
+| Events checked | 153,530,209 |
+
+Other faults: 1,554 kills, 1,555 pauses, 1,525 partitions, 1,569 disk
+stalls. The longest check took 4.93 s. `node_problems` is empty and the
+exit code 0 in all 36.
+
+**Negative control: caught.** Not linearizable; the planted bug fired at
+least 10 times. The oracle counts 34 absent reads on keys 1 to 4 and no
+stale read or lost write, and the zone test refuses the same four keys.
+
+### What the claim is after run 2
+
+**Over run 2's 6.0 hours (36 chunks, 785 splits and 764 merges under
+kills, pauses, partitions and disk stalls): 0 acknowledged writes lost
+and 0 wrong reads, with 0 undecided checks and no chunk left out.** Run
+1's 4.0 counted hours stand beside it as a second run with the same
+result. "Lost" is the prediction's: a lost write that the next write
+covers before any read is not seen.
+
+### What run 2 measured about run 1's failure
+
+Run 1 was left as an argument plus a fit to its samples. Run 2 has the
+start in every report, so it measures the thing directly
+(`run-49233649272/start-check.json`).
+
+- **The old estimate of the start was 3.30 to 9.17 s early** in run 2's
+  36 chunks, 5.53 s on average, and past the 3 s the old check searched
+  in every one of them. It grows with the history (correlation with the
+  number of events 0.84): 4.2 to 4.9 s on average in the four jobs with
+  2.9 to 4.2 million events per chunk, 8.35 s in the job with 7.0
+  million. One job at 4.2 million averaged 6.5 s, so the runner matters
+  too.
+- **With the reported start the samples agree with the schedule.** 55
+  samples have a node absent. Allowing 0.6 s at a window's ends, none
+  is outside a kill window and no node is present inside one. With no
+  allowance there are 7 of each, which is what a sample stamped to the
+  whole second gives. At the old estimate the same samples give 50
+  absences outside a window and 11 presences inside one.
+- **The check as it was for run 1 flags 17 of run 2's 36 chunks.** Run
+  on the same artifacts with the start taken out of the reports, it
+  finds a node "down" in 17 chunks. With the reported start it flags
+  none, and jepsen saw no node exit. Run 1's 12 flags were this.
+- **Chunk position does not matter.** The estimate's error averages 5.43
+  to 5.60 s at each of the six positions in a job, and the old check's
+  17 flags fall 2, 2, 3, 3, 4 and 3 across them. Run 1's flags on the
+  last chunk of five jobs out of six were not a larger error there.
+
+### The predictions, scored on run 2
+
+| # | Prediction | Result |
+|---|---|---|
+| 1 | No chunk is anomalous (70%) | Held. 36 of 36. |
+| 2 | No apply errors (75%) | Held. |
+| 3 | The negative control is caught (85%) | Held. |
+| 4 | 10 to 30 splits per chunk; 360 to 1,080 in all | Held. 21.8 per chunk (13 to 27), 785 in all, 764 merges. |
+| 5 | Some turns fail (as revised: none expected after run 1); at most 2 invalid chunks | Held as revised: no turn failed of 1,549, no invalid chunk. The original 5% to 30% was wrong in both runs. |
+| 6 | No undecided checks (70%) | Held. |
+| 7 | Oracle 0, 0, 0 in every correct chunk; the control has an absent read and no lost write; the zone test agrees | Held. Control: 34 absent reads, 0 lost writes, 4 keys refused. |
+| 8 | The old estimate was 2 to 9 s early in all 36 chunks, more with more events (75%) | Missed by one chunk. 35 of 36 are in the range; one, with 7.1 million events, is 9.17 s. More with more events: yes. |
+| 9 | No chunk is invalid (65%) | Held. |
+
+### What neither run shows
+
+- Anything about the gaps the prediction lists: transactions across a
+  split, two admins, more than one split outstanding, replica moves
+  during a split.
+- That a failed split or merge is handled: none failed in 3,051 turns
+  over the two runs. The retry paths PR 125 fixed were exercised by
+  their unit tests, not by these runs.
+- A node dying on its own under splits and being caught by the strict
+  node check: no node died, so the check's "yes" has only its unit tests
+  behind it.

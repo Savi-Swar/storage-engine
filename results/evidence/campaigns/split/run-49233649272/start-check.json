@@ -1,0 +1,959 @@
+{
+ "chunks": 36,
+ "start_estimate_early_s": {
+  "min": 3.299,
+  "max": 9.173,
+  "mean": 5.53,
+  "chunks_from_2_to_9_s": 35,
+  "chunks_past_3_s": 36,
+  "correlation_with_events": 0.843,
+  "mean_by_job": {
+   "0": 4.22,
+   "1": 8.35,
+   "2": 4.5,
+   "3": 4.93,
+   "4": 4.66,
+   "5": 6.51
+  },
+  "mean_events_by_job": {
+   "0": 4022153,
+   "1": 7010003,
+   "2": 2925532,
+   "3": 4244787,
+   "4": 3214036,
+   "5": 4171857
+  },
+  "mean_by_chunk_index": {
+   "0": 5.51,
+   "1": 5.43,
+   "2": 5.56,
+   "3": 5.6,
+   "4": 5.54,
+   "5": 5.52
+  }
+ },
+ "samples_with_a_node_absent": 55,
+ "contradictions_at_the_reported_start": {
+  "with_0.6_s": {
+   "absent_outside_a_window": 0,
+   "present_inside_a_window": 0
+  },
+  "with_no_allowance": {
+   "absent_outside_a_window": 7,
+   "present_inside_a_window": 7
+  }
+ },
+ "contradictions_at_the_old_estimate_with_0.6_s": {
+  "absent_outside_a_window": 50,
+  "present_inside_a_window": 11
+ },
+ "chunks_the_node_check_flags": 0,
+ "chunks_the_node_check_as_in_run_1_flags": 17,
+ "per_chunk": [
+  {
+   "chunk": "campaign-linear-split-job0-chunk0",
+   "job": 0,
+   "index": 0,
+   "events": 3894674,
+   "start_estimate_early_s": 4.427,
+   "samples_with_a_node_absent": 1,
+   "at_the_reported_start": {
+    "with_0.6_s": {
+     "absent_outside_a_window": 0,
+     "present_inside_a_window": 0
+    },
+    "with_no_allowance": {
+     "absent_outside_a_window": 0,
+     "present_inside_a_window": 0
+    }
+   },
+   "at_the_old_estimate_with_0.6_s": {
+    "absent_outside_a_window": 1,
+    "present_inside_a_window": 0
+   },
+   "node_check": [],
+   "node_check_as_in_run_1": []
+  },
+  {
+   "chunk": "campaign-linear-split-job0-chunk1",
+   "job": 0,
+   "index": 1,
+   "events": 3998264,
+   "start_estimate_early_s": 4.458,
+   "samples_with_a_node_absent": 2,
+   "at_the_reported_start": {
+    "with_0.6_s": {
+     "absent_outside_a_window": 0,
+     "present_inside_a_window": 0
+    },
+    "with_no_allowance": {
+     "absent_outside_a_window": 0,
+     "present_inside_a_window": 0
+    }
+   },
+   "at_the_old_estimate_with_0.6_s": {
+    "absent_outside_a_window": 1,
+    "present_inside_a_window": 0
+   },
+   "node_check": [],
+   "node_check_as_in_run_1": []
+  },
+  {
+   "chunk": "campaign-linear-split-job0-chunk2",
+   "job": 0,
+   "index": 2,
+   "events": 3879091,
+   "start_estimate_early_s": 4.523,
+   "samples_with_a_node_absent": 3,
+   "at_the_reported_start": {
+    "with_0.6_s": {
+     "absent_outside_a_window": 0,
+     "present_inside_a_window": 0
+    },
+    "with_no_allowance": {
+     "absent_outside_a_window": 1,
+     "present_inside_a_window": 0
+    }
+   },
+   "at_the_old_estimate_with_0.6_s": {
+    "absent_outside_a_window": 3,
+    "present_inside_a_window": 0
+   },
+   "node_check": [],
+   "node_check_as_in_run_1": [
+    "n2 at 518 s"
+   ]
+  },
+  {
+   "chunk": "campaign-linear-split-job0-chunk3",
+   "job": 0,
+   "index": 3,
+   "events": 3892512,
+   "start_estimate_early_s": 3.482,
+   "samples_with_a_node_absent": 3,
+   "at_the_reported_start": {
+    "with_0.6_s": {
+     "absent_outside_a_window": 0,
+     "present_inside_a_window": 0
+    },
+    "with_no_allowance": {
+     "absent_outside_a_window": 1,
+     "present_inside_a_window": 0
+    }
+   },
+   "at_the_old_estimate_with_0.6_s": {
+    "absent_outside_a_window": 3,
+    "present_inside_a_window": 0
+   },
+   "node_check": [],
+   "node_check_as_in_run_1": []
+  },
+  {
+   "chunk": "campaign-linear-split-job0-chunk4",
+   "job": 0,
+   "index": 4,
+   "events": 4310349,
+   "start_estimate_early_s": 4.697,
+   "samples_with_a_node_absent": 2,
+   "at_the_reported_start": {
+    "with_0.6_s": {
+     "absent_outside_a_window": 0,
+     "present_inside_a_window": 0
+    },
+    "with_no_allowance": {
+     "absent_outside_a_window": 1,
+     "present_inside_a_window": 0
+    }
+   },
+   "at_the_old_estimate_with_0.6_s": {
+    "absent_outside_a_window": 2,
+    "present_inside_a_window": 0
+   },
+   "node_check": [],
+   "node_check_as_in_run_1": [
+    "n3 at 136 s"
+   ]
+  },
+  {
+   "chunk": "campaign-linear-split-job0-chunk5",
+   "job": 0,
+   "index": 5,
+   "events": 4158028,
+   "start_estimate_early_s": 3.744,
+   "samples_with_a_node_absent": 1,
+   "at_the_reported_start": {
+    "with_0.6_s": {
+     "absent_outside_a_window": 0,
+     "present_inside_a_window": 0
+    },
+    "with_no_allowance": {
+     "absent_outside_a_window": 0,
+     "present_inside_a_window": 0
+    }
+   },
+   "at_the_old_estimate_with_0.6_s": {
+    "absent_outside_a_window": 1,
+    "present_inside_a_window": 0
+   },
+   "node_check": [],
+   "node_check_as_in_run_1": []
+  },
+  {
+   "chunk": "campaign-linear-split-job1-chunk0",
+   "job": 1,
+   "index": 0,
+   "events": 7112139,
+   "start_estimate_early_s": 8.535,
+   "samples_with_a_node_absent": 2,
+   "at_the_reported_start": {
+    "with_0.6_s": {
+     "absent_outside_a_window": 0,
+     "present_inside_a_window": 0
+    },
+    "with_no_allowance": {
+     "absent_outside_a_window": 0,
+     "present_inside_a_window": 1
+    }
+   },
+   "at_the_old_estimate_with_0.6_s": {
+    "absent_outside_a_window": 2,
+    "present_inside_a_window": 1
+   },
+   "node_check": [],
+   "node_check_as_in_run_1": [
+    "n2 at 128 s",
+    "n1 at 248 s"
+   ]
+  },
+  {
+   "chunk": "campaign-linear-split-job1-chunk1",
+   "job": 1,
+   "index": 1,
+   "events": 6695324,
+   "start_estimate_early_s": 7.76,
+   "samples_with_a_node_absent": 2,
+   "at_the_reported_start": {
+    "with_0.6_s": {
+     "absent_outside_a_window": 0,
+     "present_inside_a_window": 0
+    },
+    "with_no_allowance": {
+     "absent_outside_a_window": 0,
+     "present_inside_a_window": 1
+    }
+   },
+   "at_the_old_estimate_with_0.6_s": {
+    "absent_outside_a_window": 2,
+    "present_inside_a_window": 2
+   },
+   "node_check": [],
+   "node_check_as_in_run_1": [
+    "n3 at 108 s"
+   ]
+  },
+  {
+   "chunk": "campaign-linear-split-job1-chunk2",
+   "job": 1,
+   "index": 2,
+   "events": 6941668,
+   "start_estimate_early_s": 8.026,
+   "samples_with_a_node_absent": 0,
+   "at_the_reported_start": {
+    "with_0.6_s": {
+     "absent_outside_a_window": 0,
+     "present_inside_a_window": 0
+    },
+    "with_no_allowance": {
+     "absent_outside_a_window": 0,
+     "present_inside_a_window": 0
+    }
+   },
+   "at_the_old_estimate_with_0.6_s": {
+    "absent_outside_a_window": 0,
+    "present_inside_a_window": 0
+   },
+   "node_check": [],
+   "node_check_as_in_run_1": []
+  },
+  {
+   "chunk": "campaign-linear-split-job1-chunk3",
+   "job": 1,
+   "index": 3,
+   "events": 7097334,
+   "start_estimate_early_s": 9.173,
+   "samples_with_a_node_absent": 1,
+   "at_the_reported_start": {
+    "with_0.6_s": {
+     "absent_outside_a_window": 0,
+     "present_inside_a_window": 0
+    },
+    "with_no_allowance": {
+     "absent_outside_a_window": 0,
+     "present_inside_a_window": 0
+    }
+   },
+   "at_the_old_estimate_with_0.6_s": {
+    "absent_outside_a_window": 1,
+    "present_inside_a_window": 1
+   },
+   "node_check": [],
+   "node_check_as_in_run_1": [
+    "n2 at 323 s"
+   ]
+  },
+  {
+   "chunk": "campaign-linear-split-job1-chunk4",
+   "job": 1,
+   "index": 4,
+   "events": 7028485,
+   "start_estimate_early_s": 8.595,
+   "samples_with_a_node_absent": 1,
+   "at_the_reported_start": {
+    "with_0.6_s": {
+     "absent_outside_a_window": 0,
+     "present_inside_a_window": 0
+    },
+    "with_no_allowance": {
+     "absent_outside_a_window": 0,
+     "present_inside_a_window": 0
+    }
+   },
+   "at_the_old_estimate_with_0.6_s": {
+    "absent_outside_a_window": 1,
+    "present_inside_a_window": 0
+   },
+   "node_check": [],
+   "node_check_as_in_run_1": [
+    "n3 at 125 s"
+   ]
+  },
+  {
+   "chunk": "campaign-linear-split-job1-chunk5",
+   "job": 1,
+   "index": 5,
+   "events": 7185070,
+   "start_estimate_early_s": 7.986,
+   "samples_with_a_node_absent": 0,
+   "at_the_reported_start": {
+    "with_0.6_s": {
+     "absent_outside_a_window": 0,
+     "present_inside_a_window": 0
+    },
+    "with_no_allowance": {
+     "absent_outside_a_window": 0,
+     "present_inside_a_window": 0
+    }
+   },
+   "at_the_old_estimate_with_0.6_s": {
+    "absent_outside_a_window": 0,
+    "present_inside_a_window": 0
+   },
+   "node_check": [],
+   "node_check_as_in_run_1": []
+  },
+  {
+   "chunk": "campaign-linear-split-job2-chunk0",
+   "job": 2,
+   "index": 0,
+   "events": 2922746,
+   "start_estimate_early_s": 5.324,
+   "samples_with_a_node_absent": 0,
+   "at_the_reported_start": {
+    "with_0.6_s": {
+     "absent_outside_a_window": 0,
+     "present_inside_a_window": 0
+    },
+    "with_no_allowance": {
+     "absent_outside_a_window": 0,
+     "present_inside_a_window": 0
+    }
+   },
+   "at_the_old_estimate_with_0.6_s": {
+    "absent_outside_a_window": 0,
+    "present_inside_a_window": 1
+   },
+   "node_check": [],
+   "node_check_as_in_run_1": []
+  },
+  {
+   "chunk": "campaign-linear-split-job2-chunk1",
+   "job": 2,
+   "index": 1,
+   "events": 2999953,
+   "start_estimate_early_s": 3.299,
+   "samples_with_a_node_absent": 2,
+   "at_the_reported_start": {
+    "with_0.6_s": {
+     "absent_outside_a_window": 0,
+     "present_inside_a_window": 0
+    },
+    "with_no_allowance": {
+     "absent_outside_a_window": 0,
+     "present_inside_a_window": 0
+    }
+   },
+   "at_the_old_estimate_with_0.6_s": {
+    "absent_outside_a_window": 2,
+    "present_inside_a_window": 1
+   },
+   "node_check": [],
+   "node_check_as_in_run_1": []
+  },
+  {
+   "chunk": "campaign-linear-split-job2-chunk2",
+   "job": 2,
+   "index": 2,
+   "events": 2919368,
+   "start_estimate_early_s": 4.643,
+   "samples_with_a_node_absent": 0,
+   "at_the_reported_start": {
+    "with_0.6_s": {
+     "absent_outside_a_window": 0,
+     "present_inside_a_window": 0
+    },
+    "with_no_allowance": {
+     "absent_outside_a_window": 0,
+     "present_inside_a_window": 0
+    }
+   },
+   "at_the_old_estimate_with_0.6_s": {
+    "absent_outside_a_window": 0,
+    "present_inside_a_window": 0
+   },
+   "node_check": [],
+   "node_check_as_in_run_1": []
+  },
+  {
+   "chunk": "campaign-linear-split-job2-chunk3",
+   "job": 2,
+   "index": 3,
+   "events": 2871464,
+   "start_estimate_early_s": 3.796,
+   "samples_with_a_node_absent": 2,
+   "at_the_reported_start": {
+    "with_0.6_s": {
+     "absent_outside_a_window": 0,
+     "present_inside_a_window": 0
+    },
+    "with_no_allowance": {
+     "absent_outside_a_window": 1,
+     "present_inside_a_window": 0
+    }
+   },
+   "at_the_old_estimate_with_0.6_s": {
+    "absent_outside_a_window": 2,
+    "present_inside_a_window": 0
+   },
+   "node_check": [],
+   "node_check_as_in_run_1": []
+  },
+  {
+   "chunk": "campaign-linear-split-job2-chunk4",
+   "job": 2,
+   "index": 4,
+   "events": 2856158,
+   "start_estimate_early_s": 4.882,
+   "samples_with_a_node_absent": 4,
+   "at_the_reported_start": {
+    "with_0.6_s": {
+     "absent_outside_a_window": 0,
+     "present_inside_a_window": 0
+    },
+    "with_no_allowance": {
+     "absent_outside_a_window": 1,
+     "present_inside_a_window": 0
+    }
+   },
+   "at_the_old_estimate_with_0.6_s": {
+    "absent_outside_a_window": 4,
+    "present_inside_a_window": 1
+   },
+   "node_check": [],
+   "node_check_as_in_run_1": [
+    "n3 at 437 s"
+   ]
+  },
+  {
+   "chunk": "campaign-linear-split-job2-chunk5",
+   "job": 2,
+   "index": 5,
+   "events": 2983504,
+   "start_estimate_early_s": 5.073,
+   "samples_with_a_node_absent": 3,
+   "at_the_reported_start": {
+    "with_0.6_s": {
+     "absent_outside_a_window": 0,
+     "present_inside_a_window": 0
+    },
+    "with_no_allowance": {
+     "absent_outside_a_window": 0,
+     "present_inside_a_window": 0
+    }
+   },
+   "at_the_old_estimate_with_0.6_s": {
+    "absent_outside_a_window": 2,
+    "present_inside_a_window": 0
+   },
+   "node_check": [],
+   "node_check_as_in_run_1": [
+    "n2 at 64 s"
+   ]
+  },
+  {
+   "chunk": "campaign-linear-split-job3-chunk0",
+   "job": 3,
+   "index": 0,
+   "events": 4231303,
+   "start_estimate_early_s": 4.526,
+   "samples_with_a_node_absent": 0,
+   "at_the_reported_start": {
+    "with_0.6_s": {
+     "absent_outside_a_window": 0,
+     "present_inside_a_window": 0
+    },
+    "with_no_allowance": {
+     "absent_outside_a_window": 0,
+     "present_inside_a_window": 0
+    }
+   },
+   "at_the_old_estimate_with_0.6_s": {
+    "absent_outside_a_window": 0,
+    "present_inside_a_window": 0
+   },
+   "node_check": [],
+   "node_check_as_in_run_1": []
+  },
+  {
+   "chunk": "campaign-linear-split-job3-chunk1",
+   "job": 3,
+   "index": 1,
+   "events": 4296622,
+   "start_estimate_early_s": 4.937,
+   "samples_with_a_node_absent": 2,
+   "at_the_reported_start": {
+    "with_0.6_s": {
+     "absent_outside_a_window": 0,
+     "present_inside_a_window": 0
+    },
+    "with_no_allowance": {
+     "absent_outside_a_window": 0,
+     "present_inside_a_window": 0
+    }
+   },
+   "at_the_old_estimate_with_0.6_s": {
+    "absent_outside_a_window": 1,
+    "present_inside_a_window": 0
+   },
+   "node_check": [],
+   "node_check_as_in_run_1": []
+  },
+  {
+   "chunk": "campaign-linear-split-job3-chunk2",
+   "job": 3,
+   "index": 2,
+   "events": 4286113,
+   "start_estimate_early_s": 4.405,
+   "samples_with_a_node_absent": 0,
+   "at_the_reported_start": {
+    "with_0.6_s": {
+     "absent_outside_a_window": 0,
+     "present_inside_a_window": 0
+    },
+    "with_no_allowance": {
+     "absent_outside_a_window": 0,
+     "present_inside_a_window": 0
+    }
+   },
+   "at_the_old_estimate_with_0.6_s": {
+    "absent_outside_a_window": 0,
+    "present_inside_a_window": 0
+   },
+   "node_check": [],
+   "node_check_as_in_run_1": []
+  },
+  {
+   "chunk": "campaign-linear-split-job3-chunk3",
+   "job": 3,
+   "index": 3,
+   "events": 4433138,
+   "start_estimate_early_s": 5.62,
+   "samples_with_a_node_absent": 2,
+   "at_the_reported_start": {
+    "with_0.6_s": {
+     "absent_outside_a_window": 0,
+     "present_inside_a_window": 0
+    },
+    "with_no_allowance": {
+     "absent_outside_a_window": 0,
+     "present_inside_a_window": 0
+    }
+   },
+   "at_the_old_estimate_with_0.6_s": {
+    "absent_outside_a_window": 2,
+    "present_inside_a_window": 0
+   },
+   "node_check": [],
+   "node_check_as_in_run_1": [
+    "n1 at 329 s",
+    "n3 at 389 s"
+   ]
+  },
+  {
+   "chunk": "campaign-linear-split-job3-chunk4",
+   "job": 3,
+   "index": 4,
+   "events": 4287208,
+   "start_estimate_early_s": 4.91,
+   "samples_with_a_node_absent": 0,
+   "at_the_reported_start": {
+    "with_0.6_s": {
+     "absent_outside_a_window": 0,
+     "present_inside_a_window": 0
+    },
+    "with_no_allowance": {
+     "absent_outside_a_window": 0,
+     "present_inside_a_window": 0
+    }
+   },
+   "at_the_old_estimate_with_0.6_s": {
+    "absent_outside_a_window": 0,
+    "present_inside_a_window": 1
+   },
+   "node_check": [],
+   "node_check_as_in_run_1": []
+  },
+  {
+   "chunk": "campaign-linear-split-job3-chunk5",
+   "job": 3,
+   "index": 5,
+   "events": 3934339,
+   "start_estimate_early_s": 5.174,
+   "samples_with_a_node_absent": 1,
+   "at_the_reported_start": {
+    "with_0.6_s": {
+     "absent_outside_a_window": 0,
+     "present_inside_a_window": 0
+    },
+    "with_no_allowance": {
+     "absent_outside_a_window": 0,
+     "present_inside_a_window": 0
+    }
+   },
+   "at_the_old_estimate_with_0.6_s": {
+    "absent_outside_a_window": 1,
+    "present_inside_a_window": 0
+   },
+   "node_check": [],
+   "node_check_as_in_run_1": [
+    "n3 at 65 s"
+   ]
+  },
+  {
+   "chunk": "campaign-linear-split-job4-chunk0",
+   "job": 4,
+   "index": 0,
+   "events": 3224116,
+   "start_estimate_early_s": 4.162,
+   "samples_with_a_node_absent": 1,
+   "at_the_reported_start": {
+    "with_0.6_s": {
+     "absent_outside_a_window": 0,
+     "present_inside_a_window": 0
+    },
+    "with_no_allowance": {
+     "absent_outside_a_window": 0,
+     "present_inside_a_window": 0
+    }
+   },
+   "at_the_old_estimate_with_0.6_s": {
+    "absent_outside_a_window": 0,
+    "present_inside_a_window": 0
+   },
+   "node_check": [],
+   "node_check_as_in_run_1": []
+  },
+  {
+   "chunk": "campaign-linear-split-job4-chunk1",
+   "job": 4,
+   "index": 1,
+   "events": 3476683,
+   "start_estimate_early_s": 5.218,
+   "samples_with_a_node_absent": 0,
+   "at_the_reported_start": {
+    "with_0.6_s": {
+     "absent_outside_a_window": 0,
+     "present_inside_a_window": 0
+    },
+    "with_no_allowance": {
+     "absent_outside_a_window": 0,
+     "present_inside_a_window": 1
+    }
+   },
+   "at_the_old_estimate_with_0.6_s": {
+    "absent_outside_a_window": 0,
+    "present_inside_a_window": 1
+   },
+   "node_check": [],
+   "node_check_as_in_run_1": []
+  },
+  {
+   "chunk": "campaign-linear-split-job4-chunk2",
+   "job": 4,
+   "index": 2,
+   "events": 3213728,
+   "start_estimate_early_s": 5.194,
+   "samples_with_a_node_absent": 1,
+   "at_the_reported_start": {
+    "with_0.6_s": {
+     "absent_outside_a_window": 0,
+     "present_inside_a_window": 0
+    },
+    "with_no_allowance": {
+     "absent_outside_a_window": 1,
+     "present_inside_a_window": 1
+    }
+   },
+   "at_the_old_estimate_with_0.6_s": {
+    "absent_outside_a_window": 1,
+    "present_inside_a_window": 0
+   },
+   "node_check": [],
+   "node_check_as_in_run_1": [
+    "n2 at 402 s"
+   ]
+  },
+  {
+   "chunk": "campaign-linear-split-job4-chunk3",
+   "job": 4,
+   "index": 3,
+   "events": 3240324,
+   "start_estimate_early_s": 5.185,
+   "samples_with_a_node_absent": 1,
+   "at_the_reported_start": {
+    "with_0.6_s": {
+     "absent_outside_a_window": 0,
+     "present_inside_a_window": 0
+    },
+    "with_no_allowance": {
+     "absent_outside_a_window": 0,
+     "present_inside_a_window": 0
+    }
+   },
+   "at_the_old_estimate_with_0.6_s": {
+    "absent_outside_a_window": 1,
+    "present_inside_a_window": 0
+   },
+   "node_check": [],
+   "node_check_as_in_run_1": []
+  },
+  {
+   "chunk": "campaign-linear-split-job4-chunk4",
+   "job": 4,
+   "index": 4,
+   "events": 2979628,
+   "start_estimate_early_s": 4.024,
+   "samples_with_a_node_absent": 3,
+   "at_the_reported_start": {
+    "with_0.6_s": {
+     "absent_outside_a_window": 0,
+     "present_inside_a_window": 0
+    },
+    "with_no_allowance": {
+     "absent_outside_a_window": 1,
+     "present_inside_a_window": 0
+    }
+   },
+   "at_the_old_estimate_with_0.6_s": {
+    "absent_outside_a_window": 3,
+    "present_inside_a_window": 1
+   },
+   "node_check": [],
+   "node_check_as_in_run_1": []
+  },
+  {
+   "chunk": "campaign-linear-split-job4-chunk5",
+   "job": 4,
+   "index": 5,
+   "events": 3149735,
+   "start_estimate_early_s": 4.174,
+   "samples_with_a_node_absent": 0,
+   "at_the_reported_start": {
+    "with_0.6_s": {
+     "absent_outside_a_window": 0,
+     "present_inside_a_window": 0
+    },
+    "with_no_allowance": {
+     "absent_outside_a_window": 0,
+     "present_inside_a_window": 0
+    }
+   },
+   "at_the_old_estimate_with_0.6_s": {
+    "absent_outside_a_window": 0,
+    "present_inside_a_window": 0
+   },
+   "node_check": [],
+   "node_check_as_in_run_1": []
+  },
+  {
+   "chunk": "campaign-linear-split-job5-chunk0",
+   "job": 5,
+   "index": 0,
+   "events": 4065104,
+   "start_estimate_early_s": 6.106,
+   "samples_with_a_node_absent": 1,
+   "at_the_reported_start": {
+    "with_0.6_s": {
+     "absent_outside_a_window": 0,
+     "present_inside_a_window": 0
+    },
+    "with_no_allowance": {
+     "absent_outside_a_window": 0,
+     "present_inside_a_window": 1
+    }
+   },
+   "at_the_old_estimate_with_0.6_s": {
+    "absent_outside_a_window": 1,
+    "present_inside_a_window": 0
+   },
+   "node_check": [],
+   "node_check_as_in_run_1": [
+    "n2 at 125 s"
+   ]
+  },
+  {
+   "chunk": "campaign-linear-split-job5-chunk1",
+   "job": 5,
+   "index": 1,
+   "events": 4222574,
+   "start_estimate_early_s": 6.924,
+   "samples_with_a_node_absent": 3,
+   "at_the_reported_start": {
+    "with_0.6_s": {
+     "absent_outside_a_window": 0,
+     "present_inside_a_window": 0
+    },
+    "with_no_allowance": {
+     "absent_outside_a_window": 0,
+     "present_inside_a_window": 0
+    }
+   },
+   "at_the_old_estimate_with_0.6_s": {
+    "absent_outside_a_window": 3,
+    "present_inside_a_window": 0
+   },
+   "node_check": [],
+   "node_check_as_in_run_1": [
+    "n3 at 475 s",
+    "n2 at 535 s",
+    "n1 at 595 s"
+   ]
+  },
+  {
+   "chunk": "campaign-linear-split-job5-chunk2",
+   "job": 5,
+   "index": 2,
+   "events": 4180808,
+   "start_estimate_early_s": 6.558,
+   "samples_with_a_node_absent": 3,
+   "at_the_reported_start": {
+    "with_0.6_s": {
+     "absent_outside_a_window": 0,
+     "present_inside_a_window": 0
+    },
+    "with_no_allowance": {
+     "absent_outside_a_window": 0,
+     "present_inside_a_window": 2
+    }
+   },
+   "at_the_old_estimate_with_0.6_s": {
+    "absent_outside_a_window": 3,
+    "present_inside_a_window": 0
+   },
+   "node_check": [],
+   "node_check_as_in_run_1": [
+    "n1 at 285 s",
+    "n1 at 586 s"
+   ]
+  },
+  {
+   "chunk": "campaign-linear-split-job5-chunk3",
+   "job": 5,
+   "index": 3,
+   "events": 4348777,
+   "start_estimate_early_s": 6.338,
+   "samples_with_a_node_absent": 3,
+   "at_the_reported_start": {
+    "with_0.6_s": {
+     "absent_outside_a_window": 0,
+     "present_inside_a_window": 0
+    },
+    "with_no_allowance": {
+     "absent_outside_a_window": 0,
+     "present_inside_a_window": 0
+    }
+   },
+   "at_the_old_estimate_with_0.6_s": {
+    "absent_outside_a_window": 2,
+    "present_inside_a_window": 0
+   },
+   "node_check": [],
+   "node_check_as_in_run_1": [
+    "n1 at 272 s",
+    "n1 at 392 s"
+   ]
+  },
+  {
+   "chunk": "campaign-linear-split-job5-chunk4",
+   "job": 5,
+   "index": 4,
+   "events": 4024770,
+   "start_estimate_early_s": 6.16,
+   "samples_with_a_node_absent": 1,
+   "at_the_reported_start": {
+    "with_0.6_s": {
+     "absent_outside_a_window": 0,
+     "present_inside_a_window": 0
+    },
+    "with_no_allowance": {
+     "absent_outside_a_window": 0,
+     "present_inside_a_window": 0
+    }
+   },
+   "at_the_old_estimate_with_0.6_s": {
+    "absent_outside_a_window": 1,
+    "present_inside_a_window": 1
+   },
+   "node_check": [],
+   "node_check_as_in_run_1": [
+    "n3 at 140 s"
+   ]
+  },
+  {
+   "chunk": "campaign-linear-split-job5-chunk5",
+   "job": 5,
+   "index": 5,
+   "events": 4189108,
+   "start_estimate_early_s": 6.998,
+   "samples_with_a_node_absent": 4,
+   "at_the_reported_start": {
+    "with_0.6_s": {
+     "absent_outside_a_window": 0,
+     "present_inside_a_window": 0
+    },
+    "with_no_allowance": {
+     "absent_outside_a_window": 0,
+     "present_inside_a_window": 0
+    }
+   },
+   "at_the_old_estimate_with_0.6_s": {
+    "absent_outside_a_window": 4,
+    "present_inside_a_window": 0
+   },
+   "node_check": [],
+   "node_check_as_in_run_1": [
+    "n2 at 10 s",
+    "n1 at 310 s"
+   ]
+  }
+ ]
+}

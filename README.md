@@ -15,6 +15,7 @@ on the same machine with the same harness, and grown into a replicated
 | Linearizability under clock skew (`jepsen`: `kill -9`, pauses, partitions, disk stalls, wall-clock steps of up to ±600 s; a reader pinned to every node) | every chunk linearizable: 10 h of load summed over 60 chunks (run 48375940538, commit `bddd6ef`), with 2,223 clock steps among 10,978 faults; its negative-control chunk, a build whose nodes serve reads without the ReadIndex round, was caught | [Replicated key-value store](#replicated-key-value-store), [`results/evidence/campaigns/linear-skew-10h/`](results/evidence/campaigns/linear-skew-10h/) |
 | Snapshot isolation under clock skew (`jepsen --txn`, the same faults and clock steps) | 0 SI violations in 10 h of load over 60 chunks (run 48428114133, commit `bddd6ef`), with 2,163 clock steps among 10,950 faults; a 10 h run without skew at the same commit, its comparison, was clean too; its negative-control chunk, a timestamp oracle that trusts the leader's clock, was caught | [Cross-shard transactions](#cross-shard-transactions), [`results/evidence/campaigns/txn-skew-10h/`](results/evidence/campaigns/txn-skew-10h/) |
 | Raft learner campaign (leader isolated together with a learner) | every chunk linearizable, with check-quorum off: 10 h of load summed over 64 chunks (run 47623620255); its negative-control chunk, on a deliberately broken build, was caught | [Replicated key-value store](#replicated-key-value-store), [`results/evidence/campaigns/learner-10h/`](results/evidence/campaigns/learner-10h/) |
+| Linearizability with online splits and merges (`jepsen`: a shard split and merged back all through the run, under `kill -9`, pauses, partitions and disk stalls; clients with stale shard maps, a reader pinned to every node) | every chunk linearizable and none undecided: 6 h of load summed over 36 chunks (run 49233649272, commit `4cd407b`), with 785 splits and 764 merges beside 6,203 other faults; its negative-control chunk, a build that serves a read without checking its keys against the shard's bounds again, was caught. A first run (49190855190) was as clean in its checks but counts 4 of its 6 h | [Range sharding](#range-sharding), [`results/evidence/campaigns/split/`](results/evidence/campaigns/split/) |
 | Deterministic simulator (`sim`) | 200 of 200 cluster seeds linearizable; reproduces the engine's lost wakeup of Dec 6 from a seed (caught in 10 of 200 seeds). CI found that bug first: the simulator reproduces it, it did not find it | [Deterministic simulation](#deterministic-simulation), [`results/sim/2026-12-06/`](results/sim/2026-12-06/) |
 
 Not every roadmap target is met: single-node write throughput, one tick
@@ -588,8 +589,8 @@ acknowledged write and return wrong reads. Three cases:
   checked a read's keys against its bounds only when it admitted the read.
   A split that applied before the read was served made a get answer
   "absent" for a key the new shard held.
-The linearizability campaigns in the results table never split a shard
-during a run, so they did not cover any of these. PR 125 fixes all three
+Until the split campaign below, no linearizability campaign in the
+results table split a shard during a run, so none covered any of these. PR 125 fixes all three
 and adds tests that fail without each fix. It also adds a `split` nemesis
 to `jepsen`.
 
@@ -600,8 +601,15 @@ search, the zone test and the oracle, none was undecided, and the negative
 control was caught. The campaign still failed: its node check left 12 chunks
 out, so 4 of the 6 planned hours count. No node died: the run's own samples
 show the check had the start of each chunk's load several seconds early
-(`results/evidence/campaigns/split/outcome.md`). The chunks stay left out,
-and a second run records the start.
+(`results/evidence/campaigns/split/outcome.md`). The chunks stay left out.
+
+The second run (49233649272, on main after PR 127) is the same campaign with
+each chunk's start recorded: 36 chunks and 6 h of load, 785 splits and 764
+merges, every chunk linearizable by the three checks, none undecided, none
+left out, and the negative control caught. It also measures the first run's
+error: the old estimate of the start was 3.3 to 9.2 s early, and the check
+as it was would have flagged 17 of these chunks, none of which has a node
+missing outside a kill window once the reported start is used.
 
 ```bash
 cargo run --release --bin rkv -- server --id 1 --dir /tmp/rkv1 --peer 1=127.0.0.1:7100 --peer 2=127.0.0.1:7200 --peer 3=127.0.0.1:7300

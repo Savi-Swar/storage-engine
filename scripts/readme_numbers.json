@@ -3795,7 +3795,7 @@
    ]
   },
   {
-   "text": "so they did not cover any of these. PR 125 fixes all three",
+   "text": "so none covered any of these. PR 125 fixes all three",
    "checks": [
     {
      "value": "125",
@@ -3813,7 +3813,7 @@
    ]
   },
   {
-   "text": "The first campaign under that nemesis (run 49190855190, on main after PR 126) ran 36 chunks of 600 s with 760 splits and 742 merges under kills, pauses, partitions and disk stalls. Every chunk was linearizable by the search, the zone test and the oracle, none was undecided, and the negative control was caught. The campaign still failed: its node check left 12 chunks out, so 4 of the 6 planned hours count. No node died: the run's own samples show the check had the start of each chunk's load several seconds early (`results/evidence/campaigns/split/outcome.md`). The chunks stay left out, and a second run records the start.",
+   "text": "The first campaign under that nemesis (run 49190855190, on main after PR 126) ran 36 chunks of 600 s with 760 splits and 742 merges under kills, pauses, partitions and disk stalls. Every chunk was linearizable by the search, the zone test and the oracle, none was undecided, and the negative control was caught. The campaign still failed: its node check left 12 chunks out, so 4 of the 6 planned hours count. No node died: the run's own samples show the check had the start of each chunk's load several seconds early (`results/evidence/campaigns/split/outcome.md`). The chunks stay left out.",
    "checks": [
     {
      "value": "49190855190",
@@ -3842,6 +3842,88 @@
     {
      "value": "12",
      "expr": "str(len(load('results/evidence/campaigns/split/run-49190855190/summary.json')['invalid_chunks']))"
+    },
+    {
+     "value": "4",
+     "expr": "f(load('results/evidence/campaigns/split/run-49190855190/summary.json')['load_hours'], '.0f')"
+    },
+    {
+     "value": "6",
+     "expr": "f(load('results/evidence/campaigns/split/run-49190855190/summary.json')['planned_seconds'] / 3600, '.0f')"
+    }
+   ]
+  },
+  {
+   "text": "The second run (49233649272, on main after PR 127) is the same campaign with each chunk's start recorded: 36 chunks and 6 h of load, 785 splits and 764 merges, every chunk linearizable by the three checks, none undecided, none left out, and the negative control caught. It also measures the first run's error: the old estimate of the start was 3.3 to 9.2 s early, and the check as it was would have flagged 17 of these chunks, none of which has a node missing outside a kill window once the reported start is used.",
+   "checks": [
+    {
+     "value": "49233649272",
+     "expr": "load('results/evidence/campaigns/split/summary.json')['run_id']"
+    },
+    {
+     "value": "127",
+     "why": "pull request number"
+    },
+    {
+     "value": "36",
+     "expr": "str(load('results/evidence/campaigns/split/summary.json')['chunks']) if load('results/evidence/campaigns/split/summary.json')['mode'] == 'linear-split' and not load('results/evidence/campaigns/split/summary.json')['anomalous_chunks'] and not load('results/evidence/campaigns/split/summary.json')['failed_chunks'] and not load('results/evidence/campaigns/split/summary.json')['unknown_chunks'] and not load('results/evidence/campaigns/split/summary.json')['invalid_chunks'] and not load('results/evidence/campaigns/split/summary.json')['killed_jobs'] and load('results/evidence/campaigns/split/summary.json')['unrun_seconds'] == 0 and load('results/evidence/campaigns/split/summary.json')['negative_control']['caught'] and load('results/evidence/campaigns/split/run-49233649272/totals.json')['chunks_linearizable_by_all_three'] == load('results/evidence/campaigns/split/summary.json')['chunks'] and load('results/evidence/campaigns/split/run-49233649272/totals.json')['chunks_undecided'] == 0 and load('results/evidence/campaigns/split/summary.json')['node_check_start'] == {'reported': load('results/evidence/campaigns/split/summary.json')['chunks'], 'estimated': 0} else 'not clean'"
+    },
+    {
+     "value": "6",
+     "expr": "f(load('results/evidence/campaigns/split/summary.json')['load_hours'], '.0f')"
+    },
+    {
+     "value": "785",
+     "expr": "str(load('results/evidence/campaigns/split/summary.json')['faults_by_type']['split']) if load('results/evidence/campaigns/split/summary.json')['faults_by_type']['split'] == load('results/evidence/campaigns/split/run-49233649272/totals.json')['splits'] else 'counts disagree'"
+    },
+    {
+     "value": "764",
+     "expr": "str(load('results/evidence/campaigns/split/summary.json')['faults_by_type']['merge']) if load('results/evidence/campaigns/split/summary.json')['faults_by_type']['merge'] == load('results/evidence/campaigns/split/run-49233649272/totals.json')['merges'] else 'counts disagree'"
+    },
+    {
+     "value": "3.3",
+     "expr": "f(load('results/evidence/campaigns/split/run-49233649272/start-check.json')['start_estimate_early_s']['min'], '.1f')"
+    },
+    {
+     "value": "9.2",
+     "expr": "f(load('results/evidence/campaigns/split/run-49233649272/start-check.json')['start_estimate_early_s']['max'], '.1f')"
+    },
+    {
+     "value": "17",
+     "expr": "str(load('results/evidence/campaigns/split/run-49233649272/start-check.json')['chunks_the_node_check_as_in_run_1_flags']) if load('results/evidence/campaigns/split/run-49233649272/start-check.json')['chunks_the_node_check_flags'] == 0 and load('results/evidence/campaigns/split/run-49233649272/start-check.json')['contradictions_at_the_reported_start']['with_0.6_s'] == {'absent_outside_a_window': 0, 'present_inside_a_window': 0} else 'the reported start does not clear them'"
+    }
+   ]
+  },
+  {
+   "text": "every chunk linearizable and none undecided: 6 h of load summed over 36 chunks (run 49233649272, commit `4cd407b`), with 785 splits and 764 merges beside 6,203 other faults; its negative-control chunk, a build that serves a read without checking its keys against the shard's bounds again, was caught. A first run (49190855190) was as clean in its checks but counts 4 of its 6 h",
+   "checks": [
+    {
+     "value": "6",
+     "expr": "f(load('results/evidence/campaigns/split/summary.json')['load_hours'], '.0f') if load('results/evidence/campaigns/split/summary.json')['mode'] == 'linear-split' and not load('results/evidence/campaigns/split/summary.json')['anomalous_chunks'] and not load('results/evidence/campaigns/split/summary.json')['failed_chunks'] and not load('results/evidence/campaigns/split/summary.json')['unknown_chunks'] and not load('results/evidence/campaigns/split/summary.json')['invalid_chunks'] and not load('results/evidence/campaigns/split/summary.json')['killed_jobs'] and load('results/evidence/campaigns/split/summary.json')['unrun_seconds'] == 0 and load('results/evidence/campaigns/split/summary.json')['negative_control']['caught'] and load('results/evidence/campaigns/split/run-49233649272/totals.json')['chunks_linearizable_by_all_three'] == load('results/evidence/campaigns/split/summary.json')['chunks'] and load('results/evidence/campaigns/split/run-49233649272/totals.json')['chunks_undecided'] == 0 and load('results/evidence/campaigns/split/summary.json')['node_check_start'] == {'reported': load('results/evidence/campaigns/split/summary.json')['chunks'], 'estimated': 0} else 'not clean'"
+    },
+    {
+     "value": "36",
+     "expr": "str(load('results/evidence/campaigns/split/summary.json')['chunks'])"
+    },
+    {
+     "value": "49233649272",
+     "expr": "load('results/evidence/campaigns/split/summary.json')['run_id']"
+    },
+    {
+     "value": "785",
+     "expr": "str(load('results/evidence/campaigns/split/summary.json')['faults_by_type']['split']) if load('results/evidence/campaigns/split/summary.json')['faults_by_type']['split'] == load('results/evidence/campaigns/split/run-49233649272/totals.json')['splits'] else 'counts disagree'"
+    },
+    {
+     "value": "764",
+     "expr": "str(load('results/evidence/campaigns/split/summary.json')['faults_by_type']['merge']) if load('results/evidence/campaigns/split/summary.json')['faults_by_type']['merge'] == load('results/evidence/campaigns/split/run-49233649272/totals.json')['merges'] else 'counts disagree'"
+    },
+    {
+     "value": "6,203",
+     "expr": "f(load('results/evidence/campaigns/split/nemesis.json')['faults'], ',') if load('results/evidence/campaigns/split/nemesis.json')['run_id'] == load('results/evidence/campaigns/split/summary.json')['run_id'] and load('results/evidence/campaigns/split/nemesis.json')['events'] == load('results/evidence/campaigns/split/summary.json')['nemesis_events'] and load('results/evidence/campaigns/split/nemesis.json')['other'] == load('results/evidence/campaigns/split/summary.json')['faults_by_type']['split'] + load('results/evidence/campaigns/split/summary.json')['faults_by_type']['merge'] else 'counts disagree'"
+    },
+    {
+     "value": "49190855190",
+     "expr": "load('results/evidence/campaigns/split/run-49190855190/summary.json')['run_id']"
     },
     {
      "value": "4",

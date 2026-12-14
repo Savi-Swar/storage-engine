@@ -1,0 +1,26 @@
+{
+  "chunks": 36,
+  "load_hours": 6.0,
+  "splits": 785,
+  "merges": 764,
+  "failed_split_or_merge_turns": 0,
+  "events": 153530209,
+  "writes_acknowledged": 44209623,
+  "reads_answered": 109320572,
+  "writes_unanswered": 14,
+  "oracle_absent_reads": 0,
+  "oracle_stale_reads": 0,
+  "oracle_lost_writes": 0,
+  "node_problems": 0,
+  "apply_errors": 0,
+  "sanity_failures": 0,
+  "chunks_linearizable_by_all_three": 36,
+  "chunks_undecided": 0,
+  "chunks_with_final_state_mismatch": 0,
+  "chunks_exit_0": 36,
+  "splits_per_chunk_min_max": [
+    13,
+    27
+  ],
+  "max_check_seconds": 4.93
+}
