@@ -15,6 +15,13 @@ benchmark built to explain it says the change made in-order inserts 10 to
 13% slower and random ones between 0.2% slower and 19% faster. So the fill's gain is not the
 mechanism the change was picked for, and what it is was not measured.
 
+A correction to the prediction, which stays as pushed: it says the insert
+benchmark found "the insert's search is all of that". PR 131's review
+narrowed this: by that run's measure the search is most of what random
+keys add, and the measure reads high by an amount not measured (a sweep
+of the memtable's size would settle it; none was run). This outcome does
+not rest on the share: the merge rule reads the fill.
+
 ## Jobs
 
 | Job | Offload run | CPU (4 vCPU)       | Noise floor | rc  |

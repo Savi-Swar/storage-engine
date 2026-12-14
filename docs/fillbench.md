@@ -432,6 +432,22 @@ written beforehand, the change picked is to keep the key's bytes inside
 the skiplist node. Prediction, outcome and data:
 `results/fillbench/2026-12-14-memtable-insert/`.
 
+### The key's bytes inside the node: faster fills, not merged (Dec 14)
+
+The change the insert run picked (one 64-byte aligned allocation per
+memtable node, the key before the next pointers) was built after its
+prediction and A/B tested against the engine before it on three runners
+(one EPYC 9V74, two Xeon 6975P-C). This engine's fill was 7 to 18%
+faster with it in all three cells, both run orders and all three jobs,
+with the same flushes. In isolation it made in-order inserts 10 to 13%
+slower and random ones between 0.2% slower and 19% faster, so the fill's
+gain is not the mechanism it was picked for. The merge rule written
+beforehand required fillrandom's gain to beat each job's noise floor;
+the floors (15 to 32%, set by the insert benchmark's single-round
+processes) were wider than the gains (9 to 16%), so the change was
+reverted and is not in the engine. Prediction, outcome and data:
+`results/fillbench/2026-12-14-inline-key/`.
+
 ## Results (Dec 7, full slot): a loss on every cell
 
 Slot `results/fillbench/2026-12-07T1300Z/` (harness `5ab14eb`, engine code
