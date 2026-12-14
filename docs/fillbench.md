@@ -387,6 +387,37 @@ write amplification was 1.14x RocksDB's in fillseq and 1.54x in fillrandom,
 by the operating system's count for both. The laptop has not been rerun.
 Prediction, outcome and data: `results/fillbench/2026-12-10-rocksdb-statsoff/`.
 
+### Where the fillrandom gap is: the write path, not compaction (Dec 14)
+
+Three cells on both engines (fillrandom, fillrandom with `--no-compaction`,
+fillseq; 4M records of 100 B, 8 threads, RocksDB's statistics off), 6
+rounds with the run order alternating, on two runner jobs. The prediction
+was pushed before the jobs were dispatched. The jobs landed on two CPU
+types:
+
+- **Intel Xeon 6975P-C** (run 49312449275): RocksDB wrote random keys
+  1.40x as fast as this engine (312.8k against 223.6k/s), as on Dec 10.
+  With compaction off in both engines the gap was 1.48x, so none of it
+  is compaction's.
+- **AMD EPYC 9V45** (run 49309774822): this engine was the faster one in
+  every round, 214.8k against 143.1k/s in fillrandom.
+
+Both run orders agree on both machines. What the two machines agree on
+about this engine: turning compaction off changes its fillrandom rate by
+-2% and +3%, inside the noise; its stall time is 0; and random keys add
+1.9 and 2.4 µs to each write's time in the serial section (4.5 µs a write
+against 2.6 and 2.1 µs with keys in order) while 1.6 to 1.7 of the 4 CPUs
+are idle. That points at the memtable insert, which the group's leader
+does for every record of its group. It is inferred from wall and CPU
+time, not profiled. The write-amplification gap (5.46 against 3.54) is
+real and is not what limits the write rate.
+
+The rule written beforehand picks a change only if both jobs agree on the
+ratio to RocksDB, and they do not, so no change was picked. Prediction,
+outcome (9 predictions scored for each job) and data:
+`results/fillbench/2026-12-14-gap-split/`. The bench gained
+`--no-compaction` and the load's CPU split (`load.cpu`) for this.
+
 ## Results (Dec 7, full slot): a loss on every cell
 
 Slot `results/fillbench/2026-12-07T1300Z/` (harness `5ab14eb`, engine code

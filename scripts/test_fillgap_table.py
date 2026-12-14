@@ -196,5 +196,40 @@ class FillGap(unittest.TestCase):
             self.assertIn(want, t)
 
 
+class Committed(unittest.TestCase):
+    """The committed jobs' summaries are what the script makes of their rows."""
+
+    ROOT = Path(__file__).resolve().parent.parent / "results" / "fillbench" / "2026-12-14-gap-split"
+
+    def test_each_committed_summary_regenerates_from_its_rows(self):
+        dirs = sorted(p.parent for p in self.ROOT.glob("runner/*/summary.json"))
+        self.assertEqual([d.name for d in dirs], ["49309774822", "49312449275"])
+        for d in dirs:
+            want = json.loads((d / "summary.json").read_text())
+            got = json.loads(json.dumps(fg.summarise(fg.load_runs(d)), sort_keys=True))
+            self.assertEqual(got, want, d)
+            self.assertEqual((want["runs"], want["used"], want["not_used"]), (36, 36, {}), d)
+
+    def test_the_scored_figures_regenerate_from_the_summaries(self):
+        import importlib.util
+
+        spec = importlib.util.spec_from_file_location("gap_score", self.ROOT / "score.py")
+        score = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(score)
+        want = json.loads((self.ROOT / "scored.json").read_text())
+        got = json.loads(json.dumps({run_id: score.job(run_id) for run_id in score.JOBS}, sort_keys=True))
+        self.assertEqual(got, want)
+        # The two machines, and what each says about the gap.
+        b, a2 = want["49309774822"], want["49312449275"]
+        self.assertEqual((b["cpu"], a2["cpu"]), (["AMD EPYC 9V45 96-Core Processor"], ["Intel(R) Xeon(R) 6975P-C"]))
+        self.assertEqual((b["rounds_with_T_above_1"], a2["rounds_with_T_above_1"]), (0, 6))
+
+    def test_the_job_that_stopped_at_its_tests_has_no_rows(self):
+        d = self.ROOT / "runner" / "49309743564"
+        self.assertEqual(json.loads((d / "offload.json").read_text())["rc"], 101)
+        self.assertFalse((d / "rows").exists())
+        self.assertIn("no_compaction_leaves_this_engine_with_its_flushes_in_l0 ... FAILED", (d / "logs" / "bench-tests.log").read_text())
+
+
 if __name__ == "__main__":
     unittest.main()
