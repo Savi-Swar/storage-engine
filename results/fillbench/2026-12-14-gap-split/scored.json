@@ -1,4 +1,12 @@
 {
+ "49309743564": {
+  "rc": 101,
+  "verdicts": {
+   "9": {
+    "all": false
+   }
+  }
+ },
  "49309774822": {
   "N_over_R": {
    "l": {
@@ -76,7 +84,19 @@
    "l": 0.0,
    "o": 0.0
   },
+  "min_load_secs": {
+   "l": 17.551561363,
+   "o": 26.865785996
+  },
   "noise_floor": 0.09696650574484003,
+  "per_round_T": [
+   0.6869259990441715,
+   0.662628566910894,
+   0.6496136458359643,
+   0.6545061148056255,
+   0.685567975079733,
+   0.704988938824271
+  ],
   "random_keys_add_us_per_write": {
    "l": 1.9024115641420707,
    "o": 2.293084726478262
@@ -167,6 +187,40 @@
   "rounds_with_T_above_1": 0,
   "runs": 36,
   "used": 36,
+  "verdicts": {
+   "1": {
+    "all": false
+   },
+   "2": {
+    "all": true
+   },
+   "3": {
+    "C": true,
+    "the gap": false
+   },
+   "4": {
+    "RocksDB": true,
+    "this engine": true
+   },
+   "5": {
+    "RocksDB": false,
+    "this engine": true
+   },
+   "6": {
+    "RocksDB": false,
+    "this engine": true
+   },
+   "7": {
+    "RocksDB": true,
+    "this engine": true
+   },
+   "8": {
+    "all": true
+   },
+   "9": {
+    "all": true
+   }
+  },
   "wall_us_per_write": {
    "N": {
     "l": 4.532751616447842,
@@ -311,7 +365,19 @@
    "l": 0.0,
    "o": 0.0
   },
+  "min_load_secs": {
+   "l": 17.364328431,
+   "o": 11.969762438
+  },
   "noise_floor": 0.15535896163701698,
+  "per_round_T": [
+   1.219505702768504,
+   1.4821585740567802,
+   1.3993451898249747,
+   1.3767316350198815,
+   1.3956886458801185,
+   1.402334578550988
+  ],
   "random_keys_add_us_per_write": {
    "l": 2.4321962132003545,
    "o": 0.3853124915726309
@@ -402,6 +468,40 @@
   "rounds_with_T_above_1": 6,
   "runs": 36,
   "used": 36,
+  "verdicts": {
+   "1": {
+    "all": true
+   },
+   "2": {
+    "all": true
+   },
+   "3": {
+    "C": true,
+    "the gap": true
+   },
+   "4": {
+    "RocksDB": true,
+    "this engine": false
+   },
+   "5": {
+    "RocksDB": true,
+    "this engine": true
+   },
+   "6": {
+    "RocksDB": true,
+    "this engine": true
+   },
+   "7": {
+    "RocksDB": true,
+    "this engine": true
+   },
+   "8": {
+    "all": true
+   },
+   "9": {
+    "all": true
+   }
+  },
   "wall_us_per_write": {
    "N": {
     "l": 4.562429974491026,

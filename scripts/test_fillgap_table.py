@@ -133,6 +133,12 @@ class FillGap(unittest.TestCase):
         self.assertAlmostEqual(c["o"]["stall_secs"]["all"]["median"], 1.25)
         self.assertAlmostEqual(c["l"]["stall_secs"]["all"]["median"], 0.5)
 
+    def test_rocksdbs_stall_line_is_read_with_its_hours_and_minutes(self):
+        r = row("o", "R", 300e3)
+        r["engine_stats"] = {"dbstats": "Cumulative stall: 01:02:3.250 H:M:S, 4.0 percent\nInterval stall: 00:00:0.000 H:M:S, 0.0 percent\n"}
+        self.assertAlmostEqual(fg.stall_secs(r), 3600 + 120 + 3.25)
+        self.assertEqual(fg.stall_secs({"engine_stats": {"stall_micros": 1_500_000}}), 1.5)
+
     def test_a_row_without_the_cpu_split_or_stall_table_gives_none(self):
         r = row("o", "R", 300e3)
         del r["load"]["cpu"]
@@ -217,12 +223,103 @@ class Committed(unittest.TestCase):
         score = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(score)
         want = json.loads((self.ROOT / "scored.json").read_text())
-        got = json.loads(json.dumps({run_id: score.job(run_id) for run_id in score.JOBS}, sort_keys=True))
+        got = json.loads(json.dumps(score.score_all(), sort_keys=True))
         self.assertEqual(got, want)
         # The two machines, and what each says about the gap.
         b, a2 = want["49309774822"], want["49312449275"]
         self.assertEqual((b["cpu"], a2["cpu"]), (["AMD EPYC 9V45 96-Core Processor"], ["Intel(R) Xeon(R) 6975P-C"]))
         self.assertEqual((b["rounds_with_T_above_1"], a2["rounds_with_T_above_1"]), (0, 6))
+
+    def score(self):
+        import importlib.util
+
+        spec = importlib.util.spec_from_file_location("gap_score", self.ROOT / "score.py")
+        m = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(m)
+        return m
+
+    def test_the_outcomes_verdicts_are_the_scored_ones(self):
+        """Every held or missed in outcome.md's table against scored.json,
+        which score.py computes from the prediction's ranges."""
+        scored = json.loads((self.ROOT / "scored.json").read_text())
+        lines = (self.ROOT / "outcome.md").read_text().splitlines()
+        head = lines.index("| # | Prediction | A, Xeon 8573C | B, AMD | A2, Intel |")
+        rows = {}
+        for line in lines[head + 2 :]:
+            if not line.startswith("|"):
+                break
+            cells = [c.strip() for c in line.strip("|").split("|")]
+            rows[cells[0]] = dict(zip(("49309743564", "49309774822", "49312449275"), cells[2:]))
+        self.assertEqual(sorted(rows), [str(n) for n in range(1, 10)])
+        checked = 0
+        for n, by_job in rows.items():
+            for run_id, cell in by_job.items():
+                v = scored[run_id]["verdicts"].get(n)
+                if v is None:
+                    self.assertEqual(cell, "not run", (n, run_id))
+                    continue
+                low = cell.lower()
+                if all(v.values()):
+                    self.assertTrue(low.startswith("held"), (n, run_id, cell))
+                elif not any(v.values()):
+                    self.assertTrue(low.startswith("missed"), (n, run_id, cell))
+                else:
+                    for part, held in v.items():
+                        self.assertIn(f"{part.lower()} {'held' if held else 'missed'}", low, (n, run_id, cell))
+                        self.assertNotIn(f"{part.lower()} {'missed' if held else 'held'}", low, (n, run_id, cell))
+                checked += 1
+        # 9 predictions on each of the two measured jobs, and the 9th on the stopped one.
+        self.assertEqual(checked, 19)
+
+    def test_the_verdicts_follow_the_predictions_ranges(self):
+        score = self.score()
+        scored = json.loads((self.ROOT / "scored.json").read_text())
+        j = scored["49312449275"]
+        base = score.verdicts(j, True)
+        self.assertEqual(base, j["verdicts"])
+
+        def changed(path, value):
+            x = json.loads(json.dumps(j))
+            d = x
+            for k in path[:-1]:
+                d = d[k]
+            d[path[-1]] = value
+            return score.verdicts(x, True)
+
+        # Each range's edge, on the Xeon job: just inside holds, just outside misses.
+        self.assertFalse(changed(("ratios", "all", "T", "median"), 1.61)["1"]["all"])
+        self.assertFalse(changed(("ratios", "all", "T", "median"), 1.19)["1"]["all"])
+        self.assertFalse(changed(("rounds_with_T_above_1",), 5)["1"]["all"])
+        self.assertFalse(changed(("ratios", "all", "K", "median"), 0.91)["2"]["all"])
+        self.assertFalse(changed(("ratios", "l_first", "C", "median"), 1.16)["3"]["C"])
+        self.assertFalse(changed(("ratios", "o_first", "write_path_share"), 0.69)["3"]["the gap"])
+        self.assertFalse(changed(("ratios", "l_first", "T", "median"), 0.99)["3"]["the gap"])
+        self.assertTrue(changed(("N_over_R", "l", "all"), 1.0)["4"]["this engine"])
+        self.assertFalse(changed(("N_over_R", "o", "all"), 1.21)["4"]["RocksDB"])
+        self.assertFalse(changed(("N_over_S", "l", "all"), 0.66)["5"]["this engine"])
+        self.assertFalse(changed(("N_over_S", "o", "all"), 0.69)["5"]["RocksDB"])
+        self.assertFalse(changed(("cores_busy_in_R", "l", "median"), 2.5)["6"]["this engine"])
+        self.assertFalse(changed(("cores_busy_in_R", "o", "median"), 3.0)["6"]["RocksDB"])
+        self.assertFalse(changed(("max_stall_secs", "l"), 0.001)["7"]["this engine"])
+        self.assertTrue(changed(("max_stall_secs", "o"), 0.1)["7"]["RocksDB"])
+        self.assertFalse(changed(("max_stall_secs", "o"), 0.2)["7"]["RocksDB"])
+        self.assertFalse(changed(("noise_floor",), 0.20)["8"]["all"])
+        self.assertFalse(changed(("used",), 35)["9"]["all"])
+        self.assertFalse(score.verdicts(j, False)["9"]["all"])
+        # The EPYC's range for T is its own, and has no every-round clause.
+        b = scored["49309774822"]
+        self.assertEqual(b["rounds_with_T_above_1"], 0)
+        b2 = json.loads(json.dumps(b))
+        b2["ratios"]["all"]["T"]["median"] = 1.0
+        self.assertTrue(score.verdicts(b2, True)["1"]["all"])
+
+    def test_the_scored_stall_is_the_largest_of_any_run(self):
+        score = self.score()
+        s = json.loads((self.ROOT / "runner" / "49312449275" / "summary.json").read_text())
+        s["cells"]["N"]["l"]["stall_secs"]["all"]["max"] = 3.0
+        s["cells"]["R"]["o"]["stall_secs"]["all"]["max"] = 0.25
+        f = score.figures(s)
+        self.assertEqual(f["max_stall_secs"], {"l": 3.0, "o": 0.25})
 
     def test_the_job_that_stopped_at_its_tests_has_no_rows(self):
         d = self.ROOT / "runner" / "49309743564"

@@ -15,10 +15,12 @@ engine, as on Dec 10. On the AMD EPYC 9V45 runner this engine is the
 faster one, 1.48x. They agree about this engine: turning compaction off
 changes its fillrandom rate by -2% and +3%, inside the noise, and random
 keys alone cut it to 0.47 and 0.58 of its fillseq rate. So where there is
-a gap it is the write path's and none of it is compaction's, and this
-engine's fillrandom rate is set by its serial memtable insert on both
-machines. By the rule written beforehand the jobs disagree, so no change
-is picked from this run.
+a gap it is the write path's and none of it is compaction's. On both
+machines this engine's fillrandom rate is set by something in its write
+path that random keys make slower; the likely place is the serial
+memtable insert, which is inferred from wall and CPU time and was not
+measured on its own. By the rule written beforehand the jobs disagree, so
+no change is picked from this run.
 
 ## The jobs
 
@@ -33,7 +35,9 @@ Job A failed a test I had just written: it asserted that this engine's
 also counts a writer waiting for a flush, which the flag leaves on. The
 flag did its job in that run (10 flushes, 10 L0 files, no compaction).
 c0c63c9 drops that one assertion and changes nothing else; job A2 is its
-rerun. So B and A2 differ by one line of a test.
+rerun. So B and A2 differ by one line of a test. After the runs, review
+added a test of the flag's options, which moved this engine's options
+into a function of their own (`lsm_options`); no run used that commit.
 
 ## Writes per second
 
@@ -96,9 +100,13 @@ pair; median, with the range of the rounds.
 Writes go through one writer lock, so wall time per write is the time one
 record spends in the serial part. Random keys add about 2 µs to it on
 both machines, with compaction off, no stall, and more than 1.5 CPUs
-idle. That is the memtable insert: a search of a skiplist whose nodes,
-keys and values are separate allocations, done by the group's leader for
-every record of its group.
+idle. The likely place is the memtable insert: a search of a skiplist
+whose nodes, keys and values are separate allocations, done by the
+group's leader for every record of its group. That is an inference. No
+run here times the insert, and the client threads' CPU per write rises
+more from fillseq to fillrandom (3.6 and 4.0 µs) than the wall time per
+write does (1.9 and 2.4 µs), so part of what random keys cost is outside
+the serial part.
 
 RocksDB pays 0.39 µs per write for random keys on Intel (2.66 to 3.04 µs)
 and 2.29 µs on AMD (4.61 to 6.91 µs). It keeps 3.94 of the 4 CPUs busy
@@ -111,23 +119,31 @@ keys no faster.
 
 ## The predictions, scored for each job
 
-| # | Prediction | B, AMD | A2, Intel |
-| --- | --- | --- | --- |
-| 1 | T 1.2 to 1.6 on the Xeon and above 1.0 in every round; 0.95 to 1.35 on the EPYC | Missed: 0.674, below 1.0 in all 6 rounds | Held: 1.398, above 1.0 in all 6 |
-| 2 | K 0.55 to 0.90 | Held: 0.575 | Held: 0.798 |
-| 3 | The gap is the write path's: C 0.85 to 1.15 and share 0.7 or more, in each order | C held (1.014, 1.084); there was no gap, so the share (1.04, 1.07) splits a lead, not a gap | Held: C 0.896 and 0.930, share 1.17 and 1.16 |
-| 4 | N over R is 1.0 to 1.2 for each engine | Held: this engine 1.027, RocksDB 1.012 | This engine missed low, 0.980; RocksDB held, 1.051 |
-| 5 | N over S is 0.40 to 0.65 for this engine, 0.70 to 1.0 for RocksDB | This engine held, 0.580; RocksDB missed, 0.668 | Held: 0.467 and 0.873 |
-| 6 | CPUs busy in R: this engine under 2.5, RocksDB over 3.0 | This engine held, 2.44; RocksDB missed, 2.78 | Held: 2.26 and 3.94 |
-| 7 | Stall time 0 for this engine; RocksDB under 1% | Held: 0 and 0 | Held: 0 and 0 |
-| 8 | Noise floor under 20% | Held: 9.7% | Held: 15.5% |
-| 9 | The bench's tests pass and all 36 runs verify | Held (job A, on the same commit, failed the tests: my test, above) | Held |
+| # | Prediction | A, Xeon 8573C | B, AMD | A2, Intel |
+| --- | --- | --- | --- | --- |
+| 1 | T 1.2 to 1.6 on the Xeon 6975P-C and above 1.0 in every round; 0.95 to 1.35 on the EPYC | not run | Missed: 0.674, below 1.0 in all 6 rounds | Held: 1.398, above 1.0 in all 6 |
+| 2 | K 0.55 to 0.90 | not run | Held: 0.575 | Held: 0.798 |
+| 3 | The gap is the write path's: C 0.85 to 1.15 and share 0.7 or more, in each order | not run | C held (1.014, 1.084); the gap missed: this engine is ahead, so the share (1.04, 1.07) splits a lead | Held: C 0.896 and 0.930, share 1.17 and 1.16 |
+| 4 | N over R is 1.0 to 1.2 for each engine | not run | Held: this engine 1.027, RocksDB 1.012 | This engine missed low, 0.980; RocksDB held, 1.051 |
+| 5 | N over S is 0.40 to 0.65 for this engine, 0.70 to 1.0 for RocksDB | not run | This engine held, 0.580; RocksDB missed, 0.668 | Held: 0.467 and 0.873 |
+| 6 | CPUs busy in R: this engine under 2.5, RocksDB over 3.0 | not run | This engine held, 2.44; RocksDB missed, 2.78 | Held: 2.26 and 3.94 |
+| 7 | Stall time 0 for this engine; RocksDB under 1% | not run | Held: 0 and 0 | Held: 0 and 0 |
+| 8 | Noise floor under 20% | not run | Held: 9.7% | Held: 15.5% |
+| 9 | The bench's tests pass and all 36 runs verify | Missed: its tests failed, 23 passed and 1 failed, and no round ran | Held | Held |
 
-What I got wrong: I expected RocksDB to be at worst level with this
-engine on the EPYC, from one fillseq number on Dec 10. It is far behind
-there in all three cells, so every prediction about RocksDB's behaviour
-missed on B. The predictions about this engine held on both, except that
-"compaction off gains a little" was really "gains nothing".
+The verdicts in this table are checked by a test against `scored.json`,
+which `score.py` computes from the prediction's ranges.
+
+What I got wrong:
+
+- I expected RocksDB to be at worst level with this engine on the EPYC,
+  from one fillseq number on Dec 10. It is far behind there in all three
+  cells, so every prediction about RocksDB's behaviour missed on B.
+- Prediction 9 missed on job A, one of the two jobs the prediction names:
+  the test that failed there was mine and was wrong (above), and the job
+  measured nothing.
+- The predictions about this engine held on both measured jobs, except
+  that "compaction off gains a little" was really "gains nothing".
 
 ## What the result decides
 
@@ -167,4 +183,10 @@ Neither is started.
   quieter, so C holds everything that comes with compaction.
 - That the 2 µs is the skiplist search and not, say, allocation: it is
   inferred from wall and CPU time per write, not profiled.
+- Half of `--no-compaction` was never exercised. It also turns off the
+  slowdown and the stop for a deep L0 (20 and 36 files), and the N runs
+  ended with 16 L0 files in this engine and 9 in RocksDB, under both
+  lines in either engine.
+- "Stall time 0" is the engine's counter, which does not count the 1 ms
+  slowdown sleep at 20 L0 files. No run reached 20.
 - Why RocksDB is 2.2x slower on the EPYC runner.

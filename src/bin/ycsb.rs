@@ -162,7 +162,8 @@ impl Store for LsmStore {
     }
 }
 
-fn open_lsm(path: &Path, args: &Args) -> Box<dyn Store> {
+/// This engine's options for a run.
+fn lsm_options(args: &Args) -> lsm::Options {
     let mut opts = lsm::Options {
         memtable_size: args.memtable_mib << 20,
         block_cache_size: args.cache_mib << 20,
@@ -181,7 +182,11 @@ fn open_lsm(path: &Path, args: &Args) -> Box<dyn Store> {
         opts.l0_slowdown_trigger = usize::MAX;
         opts.l0_stop_trigger = usize::MAX;
     }
-    Box::new(LsmStore(lsm::Db::open(path, opts).unwrap()))
+    opts
+}
+
+fn open_lsm(path: &Path, args: &Args) -> Box<dyn Store> {
+    Box::new(LsmStore(lsm::Db::open(path, lsm_options(args)).unwrap()))
 }
 
 #[cfg(feature = "rocksdb-bench")]
@@ -1831,6 +1836,46 @@ mod tests {
             s["cfstats"].as_str().unwrap().contains("Compaction Stats"),
             "{s}"
         );
+    }
+
+    /// The fill test above never makes 20 L0 files, so the slowdown and the
+    /// stop are checked on the options themselves.
+    #[test]
+    fn no_compaction_turns_off_the_l0_slowdown_and_stop_too() {
+        let d = lsm::Options::default();
+        let on = lsm_options(&Args::parse_from(["ycsb"]));
+        assert_eq!(
+            (
+                on.l0_compaction_trigger,
+                on.l0_slowdown_trigger,
+                on.l0_stop_trigger
+            ),
+            (
+                d.l0_compaction_trigger,
+                d.l0_slowdown_trigger,
+                d.l0_stop_trigger
+            )
+        );
+        assert_eq!(
+            (
+                d.l0_compaction_trigger,
+                d.l0_slowdown_trigger,
+                d.l0_stop_trigger
+            ),
+            (4, 20, 36)
+        );
+        let off = lsm_options(&Args::parse_from(["ycsb", "--no-compaction"]));
+        assert_eq!(
+            (
+                off.l0_compaction_trigger,
+                off.l0_slowdown_trigger,
+                off.l0_stop_trigger
+            ),
+            (usize::MAX, usize::MAX, usize::MAX)
+        );
+        // Nothing else moves with the flag.
+        assert_eq!(off.memtable_size, on.memtable_size);
+        assert_eq!(off.max_immutable_memtables, on.max_immutable_memtables);
     }
 
     #[test]
