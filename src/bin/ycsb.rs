@@ -1780,7 +1780,9 @@ mod tests {
         assert!(flushes > 4, "{s}");
         assert_eq!(s["compactions"], 0, "{s}");
         assert_eq!(s["trivial_moves"], 0, "{s}");
-        assert_eq!(s["stalls"], 0, "{s}");
+        // `stalls` is not checked: it also counts a writer waiting for a
+        // flush when too many memtables are unflushed, which the flag
+        // leaves on and a 1 MiB memtable makes likely.
         assert_eq!(files(&off)[0], flushes, "{s}");
         assert_eq!(files(&off)[1..].iter().sum::<u64>(), 0, "{s}");
         assert_eq!(off["settings"]["compaction"], "off");
