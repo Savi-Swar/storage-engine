@@ -23,7 +23,9 @@ Writes next to itself:
                       both at the estimated start, the offsets at which a
                       chunk has none, one offset per job, and a control:
                       each chunk's samples against the schedule of another
-                      chunk of the same job.
+                      chunk of the same job. `sensitivity` repeats the
+                      fit and the control at other tolerances and sample
+                      placements: the 0.6 s and the half second are choices.
 """
 
 import glob
@@ -44,23 +46,25 @@ TOL, FIT_FROM, FIT_TO = 0.6, 3.0, 9.0
 STEPS = [k * 0.05 for k in range(-100, 401)]
 
 
-def contradictions(samples, windows, start, duration=600.0):
+def contradictions(samples, windows, start, duration=600.0, tol=TOL, place=0.5):
     absent_outside = present_inside = 0
     for t, present in samples:
-        rel = t + 0.5 - start
+        rel = t + place - start
         if rel < 0 or rel > duration:
             continue
         for n, w in windows.items():
             if n in present:
-                present_inside += any(a + TOL < rel < b - TOL for a, b in w)
+                present_inside += any(a + tol < rel < b - tol for a, b in w)
             else:
-                absent_outside += not any(a - TOL <= rel <= b + TOL for a, b in w)
+                absent_outside += not any(a - tol <= rel <= b + tol for a, b in w)
     return absent_outside, present_inside
 
 
-def fits(samples, windows, guess, lo, hi):
+def fits(samples, windows, guess, lo, hi, tol=TOL, place=0.5):
     return any(
-        contradictions(samples, windows, guess + k) == (0, 0) for k in STEPS if lo <= k <= hi
+        contradictions(samples, windows, guess + k, tol=tol, place=place) == (0, 0)
+        for k in STEPS
+        if lo <= k <= hi
     )
 
 
@@ -190,6 +194,22 @@ shuffled = [
     for a in with_absence for b in fit_in
     if a != b and a.split("-")[-2] == b.split("-")[-2]
 ]
+sensitivity = []
+for tol, place in ((0.0, 0.5), (0.3, 0.5), (0.6, 0.5), (1.0, 0.5), (0.6, 0.0), (0.6, 1.0)):
+    fit = [n for n in with_absence if fits(*fit_in[n][:3], FIT_FROM, FIT_TO, tol, place)]
+    control = [
+        fits(fit_in[a][0], fit_in[b][1], fit_in[a][2], FIT_FROM, FIT_TO, tol, place)
+        for a in with_absence for b in fit_in
+        if a != b and a.split("-")[-2] == b.split("-")[-2]
+    ]
+    sensitivity.append({
+        "tolerance_s": tol,
+        "sample_placed_at_s_into_its_second": place,
+        "chunks_with_an_absence_that_fit_from_3_to_9_s": len(fit),
+        "chunks_that_do_not": sorted(set(with_absence) - set(fit)),
+        "control_pairs_that_fit": sum(control),
+        "control_pairs": len(control),
+    })
 start_fit = {
     "tolerance_s": TOL,
     "offset_steps_s": [STEPS[0], STEPS[-1], 0.05],
@@ -205,6 +225,7 @@ start_fit = {
     },
     "control_samples_against_another_chunk_s_schedule": {
         "pairs": len(shuffled), "fit_from_3_to_9_s": sum(shuffled)},
+    "sensitivity": sensitivity,
     "per_job": per_job,
     "per_chunk": per_chunk,
 }

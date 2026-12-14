@@ -214,6 +214,16 @@ class NodeCheckTest(unittest.TestCase):
             got[0]["unexplained_missing"], ["n2 at 0 s", "n3 at 0 s"]
         )
 
+    def test_an_estimated_start_still_checks_a_sample_before_it(self):
+        # Only a reported start says where the load began. An estimate is
+        # early by seconds, so a sample "before" it may be inside the load.
+        rows = [(-10, ("n1", "n3")), (50, ALL)]
+        with tempfile.TemporaryDirectory() as d:
+            chunk(d, "campaign-txn-job0-chunk0", rows, [])
+            got = campaign_node_check.check(d)
+        self.assertEqual([f["start"] for f in got], ["estimated"])
+        self.assertEqual(got[0]["unexplained_missing"], ["n2 at -10 s"])
+
     def test_one_chunk_mode_exits_1_for_a_flagged_chunk(self):
         script = os.path.join(HERE, "campaign_node_check.py")
         with tempfile.TemporaryDirectory() as d:

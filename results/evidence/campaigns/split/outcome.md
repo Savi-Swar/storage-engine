@@ -88,6 +88,15 @@ crash; it can only be a wrong start.
 - Control: a chunk's samples against the schedule of another chunk of
   the same job fit that way in 16 of 135 pairings. A schedule does not
   fit by sliding it.
+- The fit lets 0.6 s at either end of a kill window decide nothing, and
+  places a sample half a second into the second it is stamped with. Both
+  are my choices (the review of PR 127 asked for them to be stated).
+  With no allowance at all, 24 of the 27 fit and the control fits 12 of
+  135; the three that do not are job0-chunk5 (one of the 12), job1-chunk3
+  and job4-chunk0. At 0.3 s and at 1.0 s all 27 fit (control 14 and 18).
+  With the sample placed at the start or the end of its second, all 27
+  fit (control 17 and 16). `start-fit.json` has the table under
+  `sensitivity`.
 - One offset per job leaves 0 or 1 contradiction in each job: 4.2 to
   4.3 s, 3.95 to 4.65 s and 3.35 to 4.35 s in the three jobs with 2.7 to
   3.3 million events per chunk, 4.4 s at 4.2 million, and 7.95 to 8.75 s

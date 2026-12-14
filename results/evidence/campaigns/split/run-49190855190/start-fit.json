@@ -19,6 +19,60 @@
   "pairs": 135,
   "fit_from_3_to_9_s": 16
  },
+ "sensitivity": [
+  {
+   "tolerance_s": 0.0,
+   "sample_placed_at_s_into_its_second": 0.5,
+   "chunks_with_an_absence_that_fit_from_3_to_9_s": 24,
+   "chunks_that_do_not": [
+    "campaign-linear-split-job0-chunk5",
+    "campaign-linear-split-job1-chunk3",
+    "campaign-linear-split-job4-chunk0"
+   ],
+   "control_pairs_that_fit": 12,
+   "control_pairs": 135
+  },
+  {
+   "tolerance_s": 0.3,
+   "sample_placed_at_s_into_its_second": 0.5,
+   "chunks_with_an_absence_that_fit_from_3_to_9_s": 27,
+   "chunks_that_do_not": [],
+   "control_pairs_that_fit": 14,
+   "control_pairs": 135
+  },
+  {
+   "tolerance_s": 0.6,
+   "sample_placed_at_s_into_its_second": 0.5,
+   "chunks_with_an_absence_that_fit_from_3_to_9_s": 27,
+   "chunks_that_do_not": [],
+   "control_pairs_that_fit": 16,
+   "control_pairs": 135
+  },
+  {
+   "tolerance_s": 1.0,
+   "sample_placed_at_s_into_its_second": 0.5,
+   "chunks_with_an_absence_that_fit_from_3_to_9_s": 27,
+   "chunks_that_do_not": [],
+   "control_pairs_that_fit": 18,
+   "control_pairs": 135
+  },
+  {
+   "tolerance_s": 0.6,
+   "sample_placed_at_s_into_its_second": 0.0,
+   "chunks_with_an_absence_that_fit_from_3_to_9_s": 27,
+   "chunks_that_do_not": [],
+   "control_pairs_that_fit": 17,
+   "control_pairs": 135
+  },
+  {
+   "tolerance_s": 0.6,
+   "sample_placed_at_s_into_its_second": 1.0,
+   "chunks_with_an_absence_that_fit_from_3_to_9_s": 27,
+   "chunks_that_do_not": [],
+   "control_pairs_that_fit": 16,
+   "control_pairs": 135
+  }
+ ],
  "per_job": [
   {
    "job": "job0",

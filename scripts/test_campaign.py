@@ -151,6 +151,7 @@ class Chunk(unittest.TestCase):
             text=True,
         )
         self.assertEqual(p.returncode, 0, p.stderr)
+        self.stdout = p.stdout
         out = Path(gho).read_text() if os.path.exists(gho) else ""
         return dict(line.split("=", 1) for line in out.split())
 
@@ -222,6 +223,9 @@ class Chunk(unittest.TestCase):
         self.assertEqual(nodes, ["n1_node1.log.gz"])
         row = json.loads(Path(self.d, "out/0/chunk.json").read_text())
         self.assertEqual((row["chunk"], row["exit_code"]), (0, 0))
+        # The job log gets the flag and, as its last line, the chunk's row.
+        self.assertIn('node-check {"chunk": "0"', self.stdout)
+        self.assertEqual(json.loads(self.stdout.splitlines()[-1]), row)
         stub = json.loads(Path(self.d, "out/0/1796400000.json").read_text())
         self.assertEqual(stub["started_epoch_ms"], 1796399400000)
         # With all three nodes in the sample nothing is kept.
