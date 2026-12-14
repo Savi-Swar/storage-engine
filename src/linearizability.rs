@@ -1832,6 +1832,10 @@ mod tests {
         let zone_only: Others = (&clean, &[], &[3]);
         let oracle_only: Others = (&flagged, &[3], &[]);
         let other_keys: Others = (&flagged, &[3], &[4]);
+        // The oracle flags two keys and the zone test refuses one of them.
+        let one_of_two: Others = (&flagged, &[3, 4], &[3]);
+        // Counts with no key named: the keys decide, so nothing is certain.
+        let counts_only: Others = (&flagged, &[], &[]);
         let run = |s, o: Others| combined_verdict(s, o.0, o.1, o.2);
         // All agree.
         assert_eq!(run(Ok(()), nothing), (Ok(()), true));
@@ -1839,7 +1843,7 @@ mod tests {
         assert!(v.unwrap_err().is_violation() && agree);
         // The search passed what another check refuses: a violation, and a
         // disagreement.
-        for others in [oracle_only, zone_only, both, other_keys] {
+        for others in [oracle_only, zone_only, both, other_keys, one_of_two] {
             let (v, agree) = run(Ok(()), others);
             assert!(v.unwrap_err().is_violation() && !agree);
         }
@@ -1852,18 +1856,22 @@ mod tests {
         }
         // The oracle flags a key the zone test passes: still a violation,
         // and those two disagree.
-        for others in [oracle_only, other_keys] {
+        // The zone test must refuse every key the oracle flags, not one.
+        for others in [oracle_only, other_keys, one_of_two] {
             let (v, agree) = run(unknown(), others);
             assert!(v.unwrap_err().is_violation() && !agree);
         }
         // The search could not decide and nothing is flagged: still
         // unknown. The zone test passing does not make it a pass.
-        let (v, agree) = run(unknown(), nothing);
-        assert!(matches!(v, Err(CheckError::Unknown(_))) && agree);
+        for others in [nothing, counts_only] {
+            let (v, agree) = run(unknown(), others);
+            assert!(matches!(v, Err(CheckError::Unknown(_))) && agree);
+        }
+        assert_eq!(run(Ok(()), counts_only), (Ok(()), true));
         // The search refuses and the zone test passes: reported, and a
         // disagreement.
         // So is the oracle flagging a key the zone test passes.
-        for others in [nothing, oracle_only, other_keys] {
+        for others in [nothing, oracle_only, other_keys, one_of_two] {
             let (v, agree) = run(bad(), others);
             assert!(v.unwrap_err().is_violation() && !agree);
         }
