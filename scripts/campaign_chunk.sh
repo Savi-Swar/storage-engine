@@ -103,16 +103,32 @@ tail -n +"$((mon_from + 1))" out/resources.log >"$c/resources.log" 2>/dev/null |
 peak=$(awk '$1 == "rss" { if ($4 > m[$3]) m[$3] = $4 }
   END { s = ""; for (n in m) s = s sprintf("%s\"%s\": %d", (s == "" ? "" : ", "), n, m[n] / 1024); printf "{%s}", s }' "$c/resources.log")
 
+# Written here, where the node check below reads it; printed at the end.
+printf '{"chunk": %d, "seed": %d, "duration_s": %d, "exit_code": %d, "wall_s": %d, "peak_rss_mb": %s}\n' \
+  "$CHUNK" "$seed" "$d" "$rc" "$wall" "$peak" >"$c/chunk.json"
+
+# Keep node files matching the given find(1) name tests, gzipped.
+keep_nodes() {
+  mkdir -p "$c/nodes"
+  find "$w" -type f \( "$@" \) | while read -r f; do
+    rel=${f#"$w"/}
+    gzip -6 -c "$f" >"$c/nodes/$(printf '%s' "$rel" | tr / _).gz"
+  done
+}
+
+if [ "$rc" -eq 0 ] && ! python3 -I "$(dirname "$0")/campaign_node_check.py" --chunk "$c"; then
+  # The chunk passed, but a resource sample has a node missing outside
+  # the nemesis's kill windows (the summary will list the chunk as
+  # invalid). Keep every node's own log: it says whether the node died,
+  # and the node data is deleted below.
+  keep_nodes -name 'node*.log'
+fi
 if [ "$rc" -ne 0 ]; then
   # The checker flagged something (or the run failed): keep every node's
   # log and trace ring, the last TRACE_MB MiB of each shard replica's request
   # handling. A run cannot be replayed (the seed fixes the order of the
   # faults, not their timing), so these are what explains it.
-  mkdir -p "$c/nodes"
-  find "$w" -type f \( -name 'node*.log' -o -name 'trace.*' \) | while read -r f; do
-    rel=${f#"$w"/}
-    gzip -6 -c "$f" >"$c/nodes/$(printf '%s' "$rel" | tr / _).gz"
-  done
+  keep_nodes -name 'node*.log' -o -name 'trace.*'
   tail -30 "$c/log.txt"
   if [ "$rc" -eq 4 ]; then
     # Invalid, not failed: a node was down without the nemesis killing it
@@ -138,8 +154,7 @@ rm -rf "$w"
 # counted from `gh run view --log` (nemesis_counts.py --log) without
 # downloading the artifacts.
 python3 -I scripts/nemesis_counts.py --chunk "$c" "$JOB" "$CHUNK" || true
-printf '{"chunk": %d, "seed": %d, "duration_s": %d, "exit_code": %d, "wall_s": %d, "peak_rss_mb": %s}\n' \
-  "$CHUNK" "$seed" "$d" "$rc" "$wall" "$peak" | tee "$c/chunk.json"
+cat "$c/chunk.json"
 [ "$rc" -ne 4 ] && left=$((left - d))
 echo "$left" >"$st/left"
 if { [ "$rc" -eq 0 ] || { [ "$rc" -eq 4 ] && [ ! -e "$st/bad" ]; }; } && [ "$left" -gt 0 ]; then

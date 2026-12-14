@@ -2,6 +2,7 @@
 
 import json
 import os
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -196,6 +197,43 @@ class NodeCheckTest(unittest.TestCase):
             rows = [(28, ALL), (88, ("n1", "n3"))]
             chunk(d, "campaign-txn-job0-chunk0", rows, sched, started=started)
             self.assertEqual(len(campaign_node_check.check(d)), 1)
+
+    def test_a_sample_before_a_reported_start_is_not_checked(self):
+        # jepsen was still starting the nodes when the monitor sampled.
+        started = (START + 10) * 1000
+        with tempfile.TemporaryDirectory() as d:
+            rows = [(8, ("n1",)), (68, ALL)]
+            chunk(d, "campaign-txn-job0-chunk0", rows, [], started=started)
+            self.assertEqual(campaign_node_check.check(d), [])
+        # Half a second into the load, it is.
+        with tempfile.TemporaryDirectory() as d:
+            rows = [(10, ("n1",)), (70, ALL)]
+            chunk(d, "campaign-txn-job0-chunk0", rows, [], started=started)
+            got = campaign_node_check.check(d)
+        self.assertEqual(
+            got[0]["unexplained_missing"], ["n2 at 0 s", "n3 at 0 s"]
+        )
+
+    def test_one_chunk_mode_exits_1_for_a_flagged_chunk(self):
+        script = os.path.join(HERE, "campaign_node_check.py")
+        with tempfile.TemporaryDirectory() as d:
+            chunk(d, "0", [(30, ALL), (90, ("n1", "n3"))], [], started=START * 1000)
+            chunk(d, "1", [(30, ALL), (90, ALL)], [], started=START * 1000)
+            flagged = subprocess.run(
+                [sys.executable, "-I", script, "--chunk", os.path.join(d, "0")],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            clean = subprocess.run(
+                [sys.executable, "-I", script, "--chunk", os.path.join(d, "1")],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+        self.assertEqual(flagged.returncode, 1)
+        self.assertIn('"unexplained_missing": ["n2 at 90 s"]', flagged.stdout)
+        self.assertEqual((clean.returncode, clean.stdout), (0, ""))
 
     def test_the_learner_nemesis_spare_is_checked_too(self):
         learner = {"nodes": 3, "nemesis": ["learner"]}

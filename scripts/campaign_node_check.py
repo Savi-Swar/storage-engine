@@ -1,6 +1,7 @@
 """Check that no node of a campaign chunk was down unless the nemesis killed it.
 
 Usage: campaign_node_check.py [--ignore-kills] ARTS_DIR [NODES]
+       campaign_node_check.py --chunk CHUNK_DIR
 
 NODES defaults to each report's own: its params.nodes, plus the spare the
 learner nemesis starts (node NODES + 1, never killed) when it ran.
@@ -73,6 +74,8 @@ def kill_windows(
     for i in range(1, nodes + 1):
         windows, killed = [], None
         for e in schedule:
+            if not isinstance(e, dict):
+                continue
             t = e["at_ms"] / 1000
             if e["action"] == f"kill -9 node {i}":
                 killed = t
@@ -90,10 +93,17 @@ def unexplained(
     windows: dict,
     start: float,
     duration: float = float("inf"),
+    from_start: bool = False,
 ) -> list[tuple[float, str]]:
+    """Samples with a node missing outside its kill windows. With
+    from_start, a sample from before the start is not checked: the load
+    had not begun (jepsen was starting the nodes, and says so itself if
+    one never answers)."""
     misses = []
     for t, present in s:
         rel = t - start
+        if from_start and rel < 0:
+            continue
         if rel > duration + SLACK_S:
             continue
         for n, w in windows.items():
@@ -129,7 +139,7 @@ def check_chunk(
     started = report.get("started_epoch_ms")
     if started is not None:
         # The middle of the sample's second, against the start as reported.
-        best = unexplained(s, windows, started / 1000 - 0.5, duration)
+        best = unexplained(s, windows, started / 1000 - 0.5, duration, True)
     else:
         guess = end - meta["wall_s"]
         steps = round(SEARCH_S / STEP_S)
@@ -160,6 +170,13 @@ def check(
 
 def main() -> None:
     args = sys.argv[1:]
+    if args[:1] == ["--chunk"]:
+        # One chunk's directory, right after it ran (campaign_chunk.sh):
+        # prints the flag, if any, and exits 1 for a flagged chunk.
+        flag = check_chunk(args[1])
+        if flag:
+            print("node-check " + json.dumps(flag))
+        sys.exit(1 if flag else 0)
     ignore_kills = "--ignore-kills" in args
     args = [a for a in args if a != "--ignore-kills"]
     arts = args[0]

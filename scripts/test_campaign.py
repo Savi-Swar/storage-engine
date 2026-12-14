@@ -29,9 +29,10 @@ done
 mkdir -p "$dir/n1/data/shard-0" "$out"
 echo "node 1 log" > "$dir/n1/node1.log"
 echo "1796400000000 shard=0 apply idx=5 tso -> ts=7" > "$dir/n1/data/shard-0/trace.3"
-echo "{\\"params\\": {\\"duration_s\\": $d, \\"seed\\": $seed}, \\"nemesis_schedule\\": [1, 2]}" > "$out/1796400000.json"
+echo "{\\"params\\": {\\"duration_s\\": $d, \\"seed\\": $seed}, \\"nemesis_schedule\\": [1, 2]${STUB_REPORT:-}}" > "$out/1796400000.json"
 echo "0 W 1 10 20 -" > "$out/1796400000.history"
 printf 'rss 1 n1 2048 1024\\nrss 2 n1 4096 1024\\nrss 2 n2 1024 512\\n' >> out/resources.log
+printf '%b' "${STUB_MONITOR:-}" >> out/resources.log
 echo "stub ran seed $seed"
 sleep "${STUB_SLEEP:-0}"
 exit "${STUB_RC:-0}"
@@ -205,6 +206,29 @@ class Chunk(unittest.TestCase):
             os.path.exists(os.path.join(self.d, "out/0/1796400000.history.gz"))
         )
         self.assertEqual(self.run_chunk(1), {"go": "false"})
+
+    def test_a_passing_chunk_the_node_check_flags_keeps_node_logs(self):
+        # The load started at 1796399400; a sample 300 s in has no n3, and
+        # the nemesis never killed it.
+        report = ', "started_epoch_ms": 1796399400000'
+        sample = "== 1796399700 x\\nrss 1796399700 n1 1 1\\nrss 1796399700 n2 1 1\\n"
+        o = self.run_chunk(0, STUB_REPORT=report, STUB_MONITOR=sample)
+        # Its load counts in the job (the summary lists it as invalid).
+        self.assertEqual(o, {"ran": "true", "go": "true"})
+        self.assertFalse(Path(self.d, "out/state/bad").exists())
+        self.assertEqual(Path(self.d, "out/state/left").read_text().strip(), "900")
+        # The logs, not the trace rings.
+        nodes = sorted(os.listdir(os.path.join(self.d, "out/0/nodes")))
+        self.assertEqual(nodes, ["n1_node1.log.gz"])
+        row = json.loads(Path(self.d, "out/0/chunk.json").read_text())
+        self.assertEqual((row["chunk"], row["exit_code"]), (0, 0))
+        stub = json.loads(Path(self.d, "out/0/1796400000.json").read_text())
+        self.assertEqual(stub["started_epoch_ms"], 1796399400000)
+        # With all three nodes in the sample nothing is kept.
+        full = sample + "rss 1796399700 n3 1 1\\n"
+        self.run_chunk(1, STUB_REPORT=report, STUB_MONITOR=full)
+        self.assertFalse(Path(self.d, "out/1/nodes").exists())
+        self.assertTrue(Path(self.d, "out/1/chunk.json").exists())
 
     def test_an_invalid_chunk_keeps_logs_and_reruns_its_load(self):
         o = self.run_chunk(0, rc=4)
