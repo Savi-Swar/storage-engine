@@ -1,0 +1,158 @@
+{
+ "jobs": {
+  "49338869689": {
+   "cpu": "AMD EPYC 9V74 80-Core Processor",
+   "noise_floor": 0.19294325393932893,
+   "orders": {
+    "b_first": {
+     "fill_N": 1.1489780241627492,
+     "fill_R": 1.089311813604123,
+     "fill_S": 1.0674242536837064,
+     "rand_insert": 1.0016374392388692,
+     "rand_seek": 0.9235331944918779,
+     "same_flushes": true,
+     "seq_insert": 1.1250020175537014,
+     "write_amp_gap": 9.409779255786788e-07
+    },
+    "c_first": {
+     "fill_N": 1.1443910395351717,
+     "fill_R": 1.1566725322382032,
+     "fill_S": 1.0834884799575437,
+     "rand_insert": 0.942435126734943,
+     "rand_seek": 0.8439263915289646,
+     "same_flushes": true,
+     "seq_insert": 1.131721817629528,
+     "write_amp_gap": 0.011060631418547073
+    }
+   },
+   "rc": 0,
+   "verdicts": {
+    "b_first": {
+     "1": false,
+     "2": false,
+     "3": false,
+     "4": true,
+     "5": true,
+     "6": true,
+     "7": true,
+     "8": true,
+     "9": true
+    },
+    "c_first": {
+     "1": false,
+     "2": true,
+     "3": false,
+     "4": false,
+     "5": true,
+     "6": true,
+     "7": true,
+     "8": true,
+     "9": true
+    }
+   }
+  },
+  "49338901733": {
+   "cpu": "Intel(R) Xeon(R) 6975P-C",
+   "noise_floor": 0.1529384336732844,
+   "orders": {
+    "b_first": {
+     "fill_N": 1.099632271010175,
+     "fill_R": 1.1508964091820229,
+     "fill_S": 1.153662994539189,
+     "rand_insert": 0.8565891810050433,
+     "rand_seek": 0.8782759689955476,
+     "same_flushes": true,
+     "seq_insert": 1.1097364177205744,
+     "write_amp_gap": 7.275435400799779e-07
+    },
+    "c_first": {
+     "fill_N": 1.0913403529678773,
+     "fill_R": 1.101539471019212,
+     "fill_S": 1.1499412750805,
+     "rand_insert": 0.8171551061158645,
+     "rand_seek": 0.79627236623891,
+     "same_flushes": true,
+     "seq_insert": 1.1028721227575933,
+     "write_amp_gap": 1.2972089602492076e-06
+    }
+   },
+   "rc": 0,
+   "verdicts": {
+    "b_first": {
+     "1": true,
+     "2": true,
+     "3": false,
+     "4": false,
+     "5": true,
+     "6": false,
+     "7": true,
+     "8": true,
+     "9": true
+    },
+    "c_first": {
+     "1": true,
+     "2": true,
+     "3": false,
+     "4": true,
+     "5": true,
+     "6": false,
+     "7": true,
+     "8": true,
+     "9": true
+    }
+   }
+  },
+  "49338933402": {
+   "cpu": "Intel(R) Xeon(R) 6975P-C",
+   "noise_floor": 0.3222335670426484,
+   "orders": {
+    "b_first": {
+     "fill_N": 1.0742706786226988,
+     "fill_R": 1.1291526939198593,
+     "fill_S": 1.1830310976159393,
+     "rand_insert": 0.8063485627473777,
+     "rand_seek": 0.8429316411047063,
+     "same_flushes": true,
+     "seq_insert": 1.1003122767862321,
+     "write_amp_gap": 0.06273245176027364
+    },
+    "c_first": {
+     "fill_N": 1.1236819307022003,
+     "fill_R": 1.1088828053988997,
+     "fill_S": 1.1807899451113333,
+     "rand_insert": 0.8085754614772941,
+     "rand_seek": 0.7823358424802193,
+     "same_flushes": true,
+     "seq_insert": 1.1203628259511846,
+     "write_amp_gap": 0.11383919485905247
+    }
+   },
+   "rc": 0,
+   "verdicts": {
+    "b_first": {
+     "1": true,
+     "2": true,
+     "3": false,
+     "4": true,
+     "5": true,
+     "6": false,
+     "7": true,
+     "8": false,
+     "9": true
+    },
+    "c_first": {
+     "1": true,
+     "2": true,
+     "3": false,
+     "4": true,
+     "5": true,
+     "6": false,
+     "7": true,
+     "8": false,
+     "9": true
+    }
+   }
+  }
+ },
+ "merges": false
+}

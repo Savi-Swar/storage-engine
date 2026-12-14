@@ -1,0 +1,3 @@
+round 1   seq: 262144 entries, insert 271 ns, seek 144 ns
+round 1  rand: 262144 entries, insert 1026 ns, seek 1268 ns
+round 1 alloc: 262144 entries, insert 52 ns, seek -

@@ -1,0 +1,3 @@
+{"arm":"seq","commit":"0f688007617a5dba87e79a4fe216befc39881358","entries":262144,"first":"seq","insert_ns":223.9175910949707,"memtable_mib":64,"position":1,"round":1,"seek_ns":119.4508285522461,"value_size":100}
+{"arm":"rand","commit":"0f688007617a5dba87e79a4fe216befc39881358","entries":262144,"first":"seq","insert_ns":1212.67964553833,"memtable_mib":64,"position":2,"round":1,"seek_ns":1419.8168640136719,"value_size":100}
+{"arm":"alloc","commit":"0f688007617a5dba87e79a4fe216befc39881358","entries":262144,"first":"seq","insert_ns":48.33540344238281,"memtable_mib":64,"position":3,"round":1,"seek_ns":null,"value_size":100}

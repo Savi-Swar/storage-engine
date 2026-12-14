@@ -1,0 +1,51 @@
+   Compiling storage-engine v0.1.0 (/home/runner/work/offload/offload)
+    Finished `release` profile [optimized + debuginfo] target(s) in 20.81s
+     Running unittests src/lib.rs (../tgt/c/release/build/storage-engine/911a53aa8b0df8f5/out/lsm-911a53aa8b0df8f5)
+
+running 6 tests
+test memtable::tests::a_node_keeps_its_key_before_its_pointers_in_one_aligned_block ... ok
+test memtable::tests::a_record_is_charged_what_it_was_before_keys_moved_inline ... ok
+test memtable::tests::insert_get_and_versions ... ok
+test memtable::tests::keys_and_values_of_every_length_come_back_whole ... ok
+test memtable::tests::iterates_in_internal_order ... ok
+test memtable::tests::concurrent_readers_see_prefix ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 188 filtered out; finished in 0.01s
+
+   Compiling storage-engine v0.1.0 (/home/runner/work/offload/offload)
+    Finished `release` profile [optimized + debuginfo] target(s) in 10.09s
+     Running unittests src/bin/membench.rs (../tgt/c/release/build/storage-engine/c036813c59dc1594/out/membench-c036813c59dc1594)
+
+running 3 tests
+test tests::rounds_alternate_which_arm_runs_first ... ok
+test tests::the_keys_are_the_fills_keys ... ok
+test tests::a_fill_stops_at_the_size_and_finds_every_key ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/bin/ycsb.rs (../tgt/c/release/build/storage-engine/a7fb2874e5cf3bf9/out/ycsb-a7fb2874e5cf3bf9)
+
+running 20 tests
+test tests::a_failed_read_back_fails_the_run - should panic ... ok
+test tests::a_loaded_value_is_recognised_and_a_changed_one_is_not ... ok
+test tests::a_passed_read_back_returns_its_counts ... ok
+test tests::a_row_records_the_rocksdb_statistics_level_and_null_for_this_engine ... ok
+test tests::a_stat_line_gives_the_thread_name_and_its_user_plus_system_ticks ... ok
+test tests::cpu_between_splits_a_load_into_client_and_background_time ... ok
+test tests::dir_files_counts_files_and_bytes_by_extension_in_subdirectories_too ... ok
+test tests::a_linux_run_records_its_machine ... ok
+test tests::no_compaction_is_refused_for_a_workload_that_is_not_a_fill ... ok
+test tests::fillseq_keys_reach_the_store_nearly_in_order_and_fillrandom_keys_do_not ... ok
+test tests::no_compaction_turns_off_the_l0_slowdown_and_stop_too ... ok
+test tests::read_back_passes_an_intact_store_and_fails_a_wrong_one ... ok
+test tests::sequential_keys_sort_in_id_order ... ok
+test tests::the_machine_is_read_from_proc_on_linux ... ok
+test tests::the_process_count_since_a_reading_includes_an_unsynced_write_and_nothing_before ... ok
+test tests::the_process_disk_counter_sees_a_synced_write ... ok
+test tests::the_rocksdb_version_named_in_results_is_the_one_in_cargo_lock ... ok
+test tests::a_run_settled_after_measuring_keeps_the_end_of_run_figures_and_adds_the_settled_ones ... ok
+test tests::no_compaction_leaves_this_engine_with_its_flushes_in_l0 ... ok
+test tests::a_live_thread_is_background_and_an_exited_one_is_client_time ... ok
+
+test result: ok. 20 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.41s
+

@@ -93,5 +93,128 @@ class InlineAB(unittest.TestCase):
         self.assertIn("b_first fill R: B 200.0k/s, C 220.0k/s, C/B 1.100", t)
 
 
+class Committed(unittest.TestCase):
+    """The inline-key A/B run's committed results."""
+
+    ROOT = (
+        Path(__file__).resolve().parent.parent
+        / "results"
+        / "fillbench"
+        / "2026-12-14-inline-key"
+    )
+    JOBS = ("49338869689", "49338901733", "49338933402")
+
+    def score(self):
+        import importlib.util
+
+        spec = importlib.util.spec_from_file_location(
+            "inl_score", self.ROOT / "score.py"
+        )
+        m = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(m)
+        return m
+
+    def test_each_summary_regenerates_from_its_runs(self):
+        for run_id in self.JOBS:
+            d = self.ROOT / "runner" / run_id
+            got = json.loads(json.dumps(ab.summarise(ab.load(d))))
+            self.assertEqual(got, json.loads((d / "summary.json").read_text()), run_id)
+
+    def test_scored_regenerates(self):
+        got = json.loads(json.dumps(self.score().score(), sort_keys=True))
+        self.assertEqual(got, json.loads((self.ROOT / "scored.json").read_text()))
+
+    def test_the_outcomes_verdicts_are_the_scored_ones(self):
+        scored = json.loads((self.ROOT / "scored.json").read_text())
+        lines = (self.ROOT / "outcome.md").read_text().splitlines()
+
+        def cells_of(line):
+            return [c.strip() for c in line.strip().strip("|").split("|")]
+
+        header = [
+            "#",
+            "Prediction",
+            "Job 1, EPYC 9V74",
+            "Job 2, 6975P-C",
+            "Job 3, 6975P-C",
+        ]
+        head = next(
+            n
+            for n, line in enumerate(lines)
+            if line.startswith("|") and cells_of(line) == header
+        )
+        rows = {}
+        for line in lines[head + 2 :]:
+            if not line.startswith("|"):
+                break
+            cells = cells_of(line)
+            rows[cells[0]] = dict(zip(self.JOBS, cells[2:]))
+        self.assertEqual(sorted(rows), [str(n) for n in range(1, 10)])
+        word = {True: "held", False: "missed"}
+        for n, by_job in rows.items():
+            for run_id, cell in by_job.items():
+                v = scored["jobs"][run_id]["verdicts"]
+                b, c = v["b_first"][n], v["c_first"][n]
+                head_words = cell.split(":")[0].strip().lower()
+                want = word[b] if b == c else f"{word[b]} / {word[c]}"
+                self.assertEqual(head_words, want, (n, run_id, cell))
+        self.assertFalse(scored["merges"])
+
+    def test_the_merge_rule_reads_its_lines(self):
+        score = self.score()
+        base = json.loads((self.ROOT / "scored.json").read_text())["jobs"]
+        self.assertFalse(score.merges(base))
+
+        def passing():
+            jobs = json.loads(json.dumps(base))
+            for j in jobs.values():
+                j["noise_floor"] = 0.05
+            return jobs
+
+        self.assertTrue(score.merges(passing()))
+        jobs = passing()
+        jobs["49338869689"]["orders"]["b_first"]["fill_R"] = 1.04
+        self.assertFalse(score.merges(jobs))
+        jobs = passing()
+        jobs["49338901733"]["orders"]["c_first"]["fill_S"] = 0.94
+        self.assertFalse(score.merges(jobs))
+        jobs = passing()
+        jobs["49338901733"]["orders"]["c_first"]["fill_S"] = 0.96
+        self.assertTrue(score.merges(jobs))
+        jobs = passing()
+        jobs["49338933402"]["verdicts"]["c_first"]["9"] = False
+        self.assertFalse(score.merges(jobs))
+
+    def test_each_prediction_reads_its_range(self):
+        score = self.score()
+        x = {
+            "rand_insert": 0.8,
+            "rand_seek": 0.8,
+            "seq_insert": 1.0,
+            "fill_R": 1.1,
+            "fill_N": 1.1,
+            "fill_S": 1.0,
+            "same_flushes": True,
+            "write_amp_gap": 0.01,
+        }
+        self.assertTrue(all(score.verdicts(x, True).values()))
+        for key, value, n in (
+            ("rand_insert", 0.91, "1"),
+            ("rand_seek", 0.49, "2"),
+            ("seq_insert", 1.06, "3"),
+            ("fill_R", 1.16, "4"),
+            ("fill_N", 1.01, "5"),
+            ("fill_S", 1.11, "6"),
+            ("same_flushes", False, "7"),
+            ("write_amp_gap", 0.021, "8"),
+        ):
+            self.assertFalse(score.verdicts({**x, key: value}, True)[n], key)
+        self.assertFalse(score.verdicts(x, False)["9"])
+        self.assertFalse(
+            score.log_says_passed("test result: FAILED. 5 passed; 1 failed\n")
+        )
+        self.assertFalse(score.log_says_passed(""))
+
+
 if __name__ == "__main__":
     unittest.main()

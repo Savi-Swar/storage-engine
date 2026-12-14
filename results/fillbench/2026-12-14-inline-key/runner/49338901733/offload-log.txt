@@ -1,0 +1,41 @@
+repo Savi-Swar/storage-engine commit 0f688007617a5dba87e79a4fe216befc39881358
+runner x86_64 nproc 4 mem 15G
+cmd: bash results/fillbench/2026-12-14-inline-key/job.sh
+---
+CPU(s):                                  4
+Model name:                              Intel(R) Xeon(R) 6975P-C
+Thread(s) per core:                      2
+Core(s) per socket:                      2
+Hypervisor vendor:                       KVM
+L3 cache:                                480 MiB (1 instance)
+C 0f688007617a5dba87e79a4fe216befc39881358, B 12e93e0823c395d1be2bd008e05ad0a6c8dfb730
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 188 filtered out; finished in 0.01s
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 20 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.40s
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 188 filtered out; finished in 14.96s
+membench done, failed so far 0
+fill round 1 (b c) done, failed so far 0, load 2.84 1.70 0.74
+fill round 2 (c b) done, failed so far 0, load 3.90 2.21 1.00
+fill round 3 (b c) done, failed so far 0, load 2.93 2.31 1.15
+fill round 4 (c b) done, failed so far 0, load 3.14 2.50 1.32
+failed runs 0, noise floor 15.3%
+     all membench   seq: insert B 217 ns, C 241 ns, C/B 1.106
+     all membench  rand: insert B 1094 ns, C 911 ns, C/B 0.823
+     all membench alloc: insert B 43 ns, C 88 ns, C/B 2.038
+     all fill R: B 231.1k/s, C 259.4k/s, C/B 1.123, flushes {'b': [16], 'c': [16]}
+     all fill N: B 228.8k/s, C 252.9k/s, C/B 1.100, flushes {'b': [16], 'c': [16]}
+     all fill S: B 484.5k/s, C 558.9k/s, C/B 1.153, flushes {'b': [16], 'c': [16]}
+ b_first membench   seq: insert B 218 ns, C 240 ns, C/B 1.110
+ b_first membench  rand: insert B 1090 ns, C 913 ns, C/B 0.857
+ b_first membench alloc: insert B 43 ns, C 88 ns, C/B 2.046
+ b_first fill R: B 234.0k/s, C 269.4k/s, C/B 1.151, flushes {'b': [16], 'c': [16]}
+ b_first fill N: B 234.2k/s, C 257.5k/s, C/B 1.100, flushes {'b': [16], 'c': [16]}
+ b_first fill S: B 484.5k/s, C 558.9k/s, C/B 1.154, flushes {'b': [16], 'c': [16]}
+ c_first membench   seq: insert B 217 ns, C 241 ns, C/B 1.103
+ c_first membench  rand: insert B 1099 ns, C 911 ns, C/B 0.817
+ c_first membench alloc: insert B 43 ns, C 88 ns, C/B 2.030
+ c_first fill R: B 229.4k/s, C 252.7k/s, C/B 1.102, flushes {'b': [16], 'c': [16]}
+ c_first fill N: B 224.1k/s, C 244.6k/s, C/B 1.091, flushes {'b': [16], 'c': [16]}
+ c_first fill S: B 482.1k/s, C 554.4k/s, C/B 1.150, flushes {'b': [16], 'c': [16]}
+failed runs: 0
+--- rc=0 seconds=513

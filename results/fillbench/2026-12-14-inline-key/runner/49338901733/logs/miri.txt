@@ -1,0 +1,122 @@
+info: syncing channel updates for nightly-x86_64-unknown-linux-gnu
+info: latest update on 2026-12-14 for version 1.102.0-nightly (a27f10be2 2026-12-13)
+info: downloading 4 components
+
+  nightly-x86_64-unknown-linux-gnu installed - rustc 1.102.0-nightly (a27f10be2 2026-12-13)
+
+Running `"rustup" "component" "add" "rust-src"` to install the `rust-src` component for the selected toolchain.
+info: downloading component rust-src
+Preparing a sysroot for Miri (target: x86_64-unknown-linux-gnu)...
+    Updating crates.io index
+ Downloading crates ...
+  Downloaded cfg-if v1.0.4
+  Downloaded addr2line v0.27.1
+  Downloaded rustc-literal-escaper v0.0.8
+  Downloaded getopts v0.2.24
+  Downloaded foldhash v0.2.0
+  Downloaded hashbrown v0.17.1
+  Downloaded rustc-demangle v0.1.28
+  Downloaded gimli v0.34.0
+  Downloaded object v0.39.1
+   Compiling compiler_builtins v0.1.160 (/home/runner/.rustup/toolchains/nightly-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/compiler-builtins/compiler-builtins)
+   Compiling core v0.0.0 (/home/runner/.rustup/toolchains/nightly-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/core)
+   Compiling libc v0.2.191
+   Compiling object v0.39.1
+   Compiling std v0.0.0 (/home/runner/.rustup/toolchains/nightly-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/std)
+   Compiling test v0.0.0 (/home/runner/.rustup/toolchains/nightly-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/test)
+   Compiling rustc-std-workspace-core v1.99.0 (/home/runner/.rustup/toolchains/nightly-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/rustc-std-workspace-core)
+   Compiling alloc v0.0.0 (/home/runner/.rustup/toolchains/nightly-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/alloc)
+   Compiling adler2 v2.0.1
+   Compiling memchr v2.8.3
+   Compiling cfg-if v1.0.4
+   Compiling rustc-demangle v0.1.28
+   Compiling rustc-literal-escaper v0.0.8
+   Compiling unwind v0.0.0 (/home/runner/.rustup/toolchains/nightly-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/unwind)
+   Compiling rustc-std-workspace-alloc v1.99.0 (/home/runner/.rustup/toolchains/nightly-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/rustc-std-workspace-alloc)
+   Compiling panic_abort v0.0.0 (/home/runner/.rustup/toolchains/nightly-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/panic_abort)
+   Compiling panic_unwind v0.0.0 (/home/runner/.rustup/toolchains/nightly-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/panic_unwind)
+   Compiling gimli v0.34.0
+   Compiling hashbrown v0.17.1
+   Compiling miniz_oxide v0.9.1
+   Compiling std_detect v0.1.5 (/home/runner/.rustup/toolchains/nightly-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/std_detect)
+   Compiling addr2line v0.27.1
+   Compiling rustc-std-workspace-std v1.99.0 (/home/runner/.rustup/toolchains/nightly-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/rustc-std-workspace-std)
+   Compiling proc_macro v0.0.0 (/home/runner/.rustup/toolchains/nightly-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/proc_macro)
+   Compiling getopts v0.2.24
+   Compiling sysroot v0.0.0 (/home/runner/.rustup/toolchains/nightly-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/sysroot)
+   Compiling custom-local-sysroot v0.0.0 (/tmp/rustc-build-sysroot-aoEEte)
+    Finished `custom_sysroot` profile [optimized] target(s) in 12.51s
+A sysroot for Miri is now available in `/home/runner/.cache/miri/nightly-x86_64-unknown-linux-gnu`.
+   Compiling libc v0.2.191
+   Compiling cfg-if v1.0.5
+   Compiling proc-macro2 v1.0.107
+   Compiling quote v1.0.47
+   Compiling unicode-ident v1.0.27
+   Compiling zerocopy v0.8.66
+   Compiling utf8parse v0.2.2
+   Compiling autocfg v1.5.1
+   Compiling crc32fast v1.5.6
+   Compiling crossbeam-utils v0.8.23
+   Compiling serde_core v1.0.229
+   Compiling num-traits v0.2.19
+   Compiling syn v3.0.10
+   Compiling anstyle-parse v1.0.1
+   Compiling memchr v2.8.3
+   Compiling getrandom v0.2.17
+   Compiling rustix v1.1.6
+   Compiling is_terminal_polyfill v1.70.2
+   Compiling anstyle-query v1.1.6
+   Compiling getrandom v0.4.3
+   Compiling simd-adler32 v0.3.10
+   Compiling parking_lot_core v0.9.12
+   Compiling anstyle v1.0.15
+   Compiling zmij v1.0.23
+   Compiling colorchoice v1.0.6
+   Compiling adler2 v2.0.1
+   Compiling miniz_oxide v0.9.1
+   Compiling anstream v1.0.1
+   Compiling rand_core v0.6.4
+   Compiling errno v0.3.15
+   Compiling serde_json v1.0.154
+   Compiling heck v0.5.0
+   Compiling strsim v0.11.1
+   Compiling linux-raw-sys v0.12.1
+   Compiling scopeguard v1.2.0
+   Compiling serde v1.0.229
+   Compiling smallvec v1.16.6
+   Compiling bitflags v2.13.2
+   Compiling clap_lex v1.1.2
+   Compiling clap_builder v4.6.10
+   Compiling ppv-lite86 v0.2.21
+   Compiling serde_derive v1.0.229
+   Compiling rand_chacha v0.3.1
+   Compiling clap_derive v4.6.9
+   Compiling lock_api v0.4.14
+   Compiling crossbeam-channel v0.5.17
+   Compiling flate2 v1.1.11
+   Compiling nom v8.0.0
+   Compiling byteorder v1.5.1
+   Compiling base64 v0.22.1
+   Compiling itoa v1.0.19
+   Compiling once_cell v1.21.4
+   Compiling fastrand v2.5.0
+   Compiling tempfile v3.27.0
+   Compiling clap v4.6.10
+   Compiling parking_lot v0.12.5
+   Compiling rand v0.8.8
+   Compiling lz4_flex v0.11.7
+   Compiling hdrhistogram v7.6.0
+   Compiling storage-engine v0.1.0 (/home/runner/work/offload/offload)
+    Finished `test` profile [unoptimized + partial debuginfo] target(s) in 7.39s
+     Running unittests src/lib.rs (../tgt/miri/miri/x86_64-unknown-linux-gnu/debug/build/storage-engine/71cdf10de43a3666/out/lsm-71cdf10de43a3666)
+
+running 6 tests
+test memtable::tests::a_node_keeps_its_key_before_its_pointers_in_one_aligned_block ... ok
+test memtable::tests::a_record_is_charged_what_it_was_before_keys_moved_inline ... ok
+test memtable::tests::concurrent_readers_see_prefix ... ok
+test memtable::tests::insert_get_and_versions ... ok
+test memtable::tests::iterates_in_internal_order ... ok
+test memtable::tests::keys_and_values_of_every_length_come_back_whole ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 188 filtered out; finished in 14.96s
+
