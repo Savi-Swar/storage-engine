@@ -1,0 +1,30 @@
+round 1   seq: 262144 entries, insert 254 ns, seek 142 ns
+round 1  rand: 262144 entries, insert 1115 ns, seek 985 ns
+round 1 alloc: 262144 entries, insert 50 ns, seek -
+round 2 alloc: 262144 entries, insert 47 ns, seek -
+round 2  rand: 262144 entries, insert 830 ns, seek 884 ns
+round 2   seq: 262144 entries, insert 156 ns, seek 139 ns
+round 3   seq: 262144 entries, insert 155 ns, seek 141 ns
+round 3  rand: 262144 entries, insert 825 ns, seek 883 ns
+round 3 alloc: 262144 entries, insert 49 ns, seek -
+round 4 alloc: 262144 entries, insert 47 ns, seek -
+round 4  rand: 262144 entries, insert 802 ns, seek 853 ns
+round 4   seq: 262144 entries, insert 157 ns, seek 140 ns
+round 5   seq: 262144 entries, insert 155 ns, seek 138 ns
+round 5  rand: 262144 entries, insert 814 ns, seek 860 ns
+round 5 alloc: 262144 entries, insert 49 ns, seek -
+round 6 alloc: 262144 entries, insert 47 ns, seek -
+round 6  rand: 262144 entries, insert 803 ns, seek 881 ns
+round 6   seq: 262144 entries, insert 156 ns, seek 139 ns
+round 7   seq: 262144 entries, insert 155 ns, seek 138 ns
+round 7  rand: 262144 entries, insert 811 ns, seek 872 ns
+round 7 alloc: 262144 entries, insert 49 ns, seek -
+round 8 alloc: 262144 entries, insert 46 ns, seek -
+round 8  rand: 262144 entries, insert 827 ns, seek 872 ns
+round 8   seq: 262144 entries, insert 155 ns, seek 139 ns
+round 9   seq: 262144 entries, insert 155 ns, seek 139 ns
+round 9  rand: 262144 entries, insert 826 ns, seek 866 ns
+round 9 alloc: 262144 entries, insert 49 ns, seek -
+round 10 alloc: 262144 entries, insert 47 ns, seek -
+round 10  rand: 262144 entries, insert 806 ns, seek 858 ns
+round 10   seq: 262144 entries, insert 156 ns, seek 139 ns

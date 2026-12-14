@@ -1,0 +1,131 @@
+{
+ "decision": "key bytes inside the node",
+ "jobs": {
+  "49335524925": {
+   "F_us": null,
+   "cpu": "INTEL(R) XEON(R) PLATINUM 8573C",
+   "noise_floor": 0.5988522201407903,
+   "orders": {
+    "alloc_first": {
+     "E_us": 1.2167584342956543,
+     "alloc_over_rand": 0.05252094863122784,
+     "rand_insert_ns": 1412.6355438232422,
+     "search_share": 1.1511980701461955,
+     "seq_insert_ns": 195.8771095275879
+    },
+    "seq_first": {
+     "E_us": 1.1601007461547852,
+     "alloc_over_rand": 0.054043421718313715,
+     "rand_insert_ns": 1355.4613418579102,
+     "search_share": 1.1840601032279237,
+     "seq_insert_ns": 195.360595703125
+    }
+   },
+   "rc": 0,
+   "verdicts": {
+    "alloc_first": {
+     "1": true,
+     "2": true,
+     "3": true,
+     "4": true,
+     "5": null,
+     "6": false,
+     "7": true
+    },
+    "seq_first": {
+     "1": true,
+     "2": true,
+     "3": true,
+     "4": true,
+     "5": null,
+     "6": false,
+     "7": true
+    }
+   }
+  },
+  "49335556258": {
+   "F_us": 2.43,
+   "cpu": "Intel(R) Xeon(R) 6975P-C",
+   "noise_floor": 0.6753139196582709,
+   "orders": {
+    "alloc_first": {
+     "E_us": 0.7563030471801758,
+     "alloc_over_rand": 0.04802847378114024,
+     "rand_insert_ns": 889.1997184753418,
+     "search_share": 1.2707428283702942,
+     "seq_insert_ns": 132.89667129516602
+    },
+    "seq_first": {
+     "E_us": 0.7648105812072754,
+     "alloc_over_rand": 0.049724501159453656,
+     "rand_insert_ns": 897.3368835449219,
+     "search_share": 1.2678636327441042,
+     "seq_insert_ns": 132.52630233764648
+    }
+   },
+   "rc": 0,
+   "verdicts": {
+    "alloc_first": {
+     "1": true,
+     "2": true,
+     "3": true,
+     "4": true,
+     "5": true,
+     "6": false,
+     "7": true
+    },
+    "seq_first": {
+     "1": true,
+     "2": true,
+     "3": true,
+     "4": true,
+     "5": true,
+     "6": false,
+     "7": true
+    }
+   }
+  },
+  "49335589371": {
+   "F_us": null,
+   "cpu": "INTEL(R) XEON(R) PLATINUM 8573C",
+   "noise_floor": 0.6405604061854212,
+   "orders": {
+    "alloc_first": {
+     "E_us": 0.6502145881652832,
+     "alloc_over_rand": 0.058146068384463574,
+     "rand_insert_ns": 806.3682289123535,
+     "search_share": 1.126781992589926,
+     "seq_insert_ns": 156.1536407470703
+    },
+    "seq_first": {
+     "E_us": 0.6700525054931641,
+     "alloc_over_rand": 0.0594069212468147,
+     "rand_insert_ns": 825.210132598877,
+     "search_share": 1.0942913520803308,
+     "seq_insert_ns": 155.1576271057129
+    }
+   },
+   "rc": 0,
+   "verdicts": {
+    "alloc_first": {
+     "1": true,
+     "2": true,
+     "3": true,
+     "4": true,
+     "5": null,
+     "6": false,
+     "7": true
+    },
+    "seq_first": {
+     "1": true,
+     "2": true,
+     "3": true,
+     "4": true,
+     "5": null,
+     "6": false,
+     "7": true
+    }
+   }
+  }
+ }
+}

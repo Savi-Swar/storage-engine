@@ -91,5 +91,142 @@ class MembenchTable(unittest.TestCase):
             self.assertIn("E 500 ns, search share 1.00", mt.text(s))
 
 
+class Committed(unittest.TestCase):
+    """The memtable insert run's committed results."""
+
+    ROOT = (
+        Path(__file__).resolve().parent.parent
+        / "results"
+        / "fillbench"
+        / "2026-12-14-memtable-insert"
+    )
+    JOBS = ("49335524925", "49335556258", "49335589371")
+
+    def score(self):
+        import importlib.util
+
+        spec = importlib.util.spec_from_file_location(
+            "mem_score", self.ROOT / "score.py"
+        )
+        m = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(m)
+        return m
+
+    def test_each_summary_regenerates_from_its_rows(self):
+        for run_id in self.JOBS:
+            d = self.ROOT / "runner" / run_id
+            got = json.loads(json.dumps(mt.summarise(mt.load(d))))
+            self.assertEqual(got, json.loads((d / "summary.json").read_text()), run_id)
+
+    def test_scored_regenerates(self):
+        got = json.loads(json.dumps(self.score().score(), sort_keys=True))
+        self.assertEqual(got, json.loads((self.ROOT / "scored.json").read_text()))
+
+    def test_the_outcomes_verdicts_are_the_scored_ones(self):
+        scored = json.loads((self.ROOT / "scored.json").read_text())
+        lines = (self.ROOT / "outcome.md").read_text().splitlines()
+        cells_of = lambda line: [c.strip() for c in line.strip().strip("|").split("|")]
+        header = ["#", "Prediction", "Job 1, 8573C", "Job 2, 6975P-C", "Job 3, 8573C"]
+        head = next(
+            n
+            for n, line in enumerate(lines)
+            if line.startswith("|") and cells_of(line) == header
+        )
+        rows = {}
+        for line in lines[head + 2 :]:
+            if not line.startswith("|"):
+                break
+            cells = cells_of(line)
+            rows[cells[0]] = dict(zip(self.JOBS, cells[2:]))
+        self.assertEqual(sorted(rows), [str(n) for n in range(1, 8)])
+        for n, by_job in rows.items():
+            for run_id, cell in by_job.items():
+                v = scored["jobs"][run_id]["verdicts"]
+                # The table has one cell per job: both orders must agree.
+                self.assertEqual(v["seq_first"][n], v["alloc_first"][n], (n, run_id))
+                want = {None: "not scored", True: "Held", False: "Missed"}[
+                    v["seq_first"][n]
+                ]
+                self.assertTrue(cell.startswith(want), (n, run_id, cell))
+        self.assertEqual(scored["decision"], "key bytes inside the node")
+
+    def test_the_rule_reads_its_lines(self):
+        score = self.score()
+        base = json.loads((self.ROOT / "scored.json").read_text())["jobs"]
+
+        def with_(run_id, order, key, value, f_us="keep"):
+            jobs = json.loads(json.dumps(base))
+            jobs[run_id]["orders"][order][key] = value
+            if f_us != "keep":
+                jobs[run_id]["F_us"] = f_us
+            return score.decide(jobs)
+
+        self.assertEqual(score.decide(base), "key bytes inside the node")
+        self.assertEqual(
+            with_("49335589371", "alloc_first", "search_share", 0.59), "no change"
+        )
+        self.assertEqual(
+            with_("49335589371", "alloc_first", "search_share", 0.6),
+            "key bytes inside the node",
+        )
+        self.assertEqual(with_("49335524925", "seq_first", "E_us", 0.29), "no change")
+        self.assertEqual(
+            with_("49335524925", "seq_first", "search_share", None), "no change"
+        )
+        # E / F under 0.2 on the measured CPU stops it; an unmeasured CPU is not read.
+        self.assertEqual(with_("49335556258", "seq_first", "E_us", 0.48), "no change")
+        self.assertEqual(
+            with_("49335524925", "seq_first", "E_us", 0.4, f_us=None),
+            "key bytes inside the node",
+        )
+        jobs = json.loads(json.dumps(base))
+        for j in jobs.values():
+            for o in j["orders"].values():
+                o["search_share"] = 0.1
+                o["alloc_over_rand"] = 0.3
+        self.assertEqual(score.decide(jobs), "fewer allocations per insert")
+
+    def test_each_prediction_reads_its_range(self):
+        score = self.score()
+        f = {
+            "E_us": 0.76,
+            "search_share": 1.27,
+            "alloc_over_rand": 0.05,
+            "seq_insert_ns": 133,
+        }
+        v = score.verdicts(f, 2.43, 0.10, True)
+        self.assertEqual(
+            v,
+            {
+                "1": True,
+                "2": True,
+                "3": True,
+                "4": True,
+                "5": True,
+                "6": True,
+                "7": True,
+            },
+        )
+        self.assertFalse(score.verdicts({**f, "E_us": 2.51}, None, 0.1, True)["1"])
+        self.assertFalse(
+            score.verdicts({**f, "search_share": 1.61}, None, 0.1, True)["2"]
+        )
+        self.assertFalse(
+            score.verdicts({**f, "alloc_over_rand": 0.15}, None, 0.1, True)["3"]
+        )
+        self.assertFalse(
+            score.verdicts({**f, "seq_insert_ns": 300}, None, 0.1, True)["4"]
+        )
+        self.assertIsNone(score.verdicts(f, None, 0.1, True)["5"])
+        self.assertFalse(score.verdicts(f, 0.9, 0.1, True)["5"])
+        self.assertFalse(score.verdicts(f, None, 0.2, True)["6"])
+        self.assertFalse(score.verdicts(f, None, 0.1, False)["7"])
+        self.assertTrue(score.log_says_passed("test result: ok. 3 passed; 0 failed\n"))
+        self.assertFalse(
+            score.log_says_passed("test result: FAILED. 2 passed; 1 failed\n")
+        )
+        self.assertFalse(score.log_says_passed(""))
+
+
 if __name__ == "__main__":
     unittest.main()

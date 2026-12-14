@@ -1,0 +1,11 @@
+   Compiling storage-engine v0.1.0 (/home/runner/work/offload/offload)
+    Finished `release` profile [optimized + debuginfo] target(s) in 3.23s
+     Running unittests src/bin/membench.rs (../tgt/release/build/storage-engine/c036813c59dc1594/out/membench-c036813c59dc1594)
+
+running 3 tests
+test tests::the_keys_are_the_fills_keys ... ok
+test tests::rounds_alternate_which_arm_runs_first ... ok
+test tests::a_fill_stops_at_the_size_and_finds_every_key ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+

@@ -1,0 +1,51 @@
+repo Savi-Swar/storage-engine commit c3070e708b30a09b1a2f96ef0652fad6567ef0a9
+runner x86_64 nproc 4 mem 15G
+cmd: bash results/fillbench/2026-12-14-memtable-insert/job.sh
+---
+CPU(s):                                  4
+Model name:                              INTEL(R) XEON(R) PLATINUM 8573C
+Thread(s) per core:                      2
+Core(s) per socket:                      2
+CPU(s) scaling MHz:                      135%
+Hypervisor vendor:                       Microsoft
+L2 cache:                                4 MiB (2 instances)
+L3 cache:                                260 MiB (1 instance)
+commit c3070e708b30a09b1a2f96ef0652fad6567ef0a9
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+load before 1.77 0.49 0.17
+bench rc=0, load after 1.79 0.54 0.19
+round 1   seq: 262144 entries, insert 310 ns, seek 170 ns
+round 1  rand: 262144 entries, insert 1710 ns, seek 1763 ns
+round 1 alloc: 262144 entries, insert 77 ns, seek -
+round 2 alloc: 262144 entries, insert 76 ns, seek -
+round 2  rand: 262144 entries, insert 1541 ns, seek 1596 ns
+round 2   seq: 262144 entries, insert 194 ns, seek 167 ns
+round 3   seq: 262144 entries, insert 193 ns, seek 171 ns
+round 3  rand: 262144 entries, insert 1400 ns, seek 1563 ns
+round 3 alloc: 262144 entries, insert 72 ns, seek -
+round 4 alloc: 262144 entries, insert 72 ns, seek -
+round 4  rand: 262144 entries, insert 1437 ns, seek 1586 ns
+round 4   seq: 262144 entries, insert 194 ns, seek 172 ns
+round 5   seq: 262144 entries, insert 193 ns, seek 170 ns
+round 5  rand: 262144 entries, insert 1350 ns, seek 1533 ns
+round 5 alloc: 262144 entries, insert 72 ns, seek -
+round 6 alloc: 262144 entries, insert 74 ns, seek -
+round 6  rand: 262144 entries, insert 1331 ns, seek 1504 ns
+round 6   seq: 262144 entries, insert 198 ns, seek 168 ns
+round 7   seq: 262144 entries, insert 195 ns, seek 169 ns
+round 7  rand: 262144 entries, insert 1355 ns, seek 1544 ns
+round 7 alloc: 262144 entries, insert 73 ns, seek -
+round 8 alloc: 262144 entries, insert 74 ns, seek -
+round 8  rand: 262144 entries, insert 1355 ns, seek 1569 ns
+round 8   seq: 262144 entries, insert 196 ns, seek 170 ns
+round 9   seq: 262144 entries, insert 196 ns, seek 169 ns
+round 9  rand: 262144 entries, insert 1326 ns, seek 1524 ns
+round 9 alloc: 262144 entries, insert 74 ns, seek -
+round 10 alloc: 262144 entries, insert 73 ns, seek -
+round 10  rand: 262144 entries, insert 1413 ns, seek 1531 ns
+round 10   seq: 262144 entries, insert 196 ns, seek 169 ns
+rounds 10, entries per memtable [262144], noise floor 59.9%
+        all: seq 196 ns, rand 1378 ns, alloc 73 ns; seek seq 169, rand 1553; E 1182 ns, search share 1.17
+  seq_first: seq 195 ns, rand 1355 ns, alloc 73 ns; seek seq 170, rand 1544; E 1160 ns, search share 1.18
+alloc_first: seq 196 ns, rand 1413 ns, alloc 74 ns; seek seq 169, rand 1569; E 1217 ns, search share 1.15
+--- rc=0 seconds=44
