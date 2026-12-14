@@ -41,6 +41,10 @@ path = "src/bin/sim.rs"
 name = "tickload"
 path = "src/bin/tickload.rs"
 
+[[bin]]
+name = "membench"
+path = "src/bin/membench.rs"
+
 [dependencies]
 crc32fast = "1"
 parking_lot = "0.12"

@@ -1948,6 +1948,9 @@ mod tests {
             );
         }
         assert_eq!(&make_seq_key(0x1f), b"user000000000000001f");
+        // src/bin/membench.rs copies the key functions and pins the same.
+        assert_eq!(&make_key(0), b"usera8c7f832281a39c5");
+        assert_eq!(&make_key(12345), b"usere71eb185e2edcc4c");
     }
 
     /// An in-memory store whose reads can be made to go wrong.
