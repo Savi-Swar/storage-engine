@@ -4002,7 +4002,7 @@
    ]
   },
   {
-   "text": "Those runs did not include RocksDB, so the ratios to RocksDB above stay the Dec 7 figures, from before that change. The Dec 7 laptop benchmark has not been rerun; the one later comparison (Dec 10, one runner, RocksDB's statistics off: RocksDB wrote 1.41x this engine's rate on fillrandom and 0.79x on fillseq,",
+   "text": "Those runs did not include RocksDB, so the ratios to RocksDB above stay the Dec 7 figures, from before that change. The Dec 7 laptop benchmark has not been rerun. The later fill comparisons with RocksDB, on runners (Dec 10 and Dec 14,",
    "checks": [
     {
      "value": "Dec 7",
@@ -4010,15 +4010,11 @@
     },
     {
      "value": "Dec 10",
-     "why": "the date of run 48542473646 (results/fillbench/2026-12-10-rocksdb-statsoff/)"
+     "why": "the dates of runs 48518439895, 48530280920 and 48542473646 (results/fillbench/2026-12-10-rocksdb-runner/, 2026-12-10-rocksdb-statsoff/)"
     },
     {
-     "value": "1.41x",
-     "expr": "f(load('results/fillbench/2026-12-10-rocksdb-statsoff/runner/summary.json')['cells']['o-fillrandom']['writes_per_sec']['median'] / load('results/fillbench/2026-12-10-rocksdb-statsoff/runner/summary.json')['cells']['l-fillrandom']['writes_per_sec']['median'], '.2f') + 'x'"
-    },
-    {
-     "value": "0.79x",
-     "expr": "f(load('results/fillbench/2026-12-10-rocksdb-statsoff/runner/summary.json')['cells']['o-fillseq']['writes_per_sec']['median'] / load('results/fillbench/2026-12-10-rocksdb-statsoff/runner/summary.json')['cells']['l-fillseq']['writes_per_sec']['median'], '.2f') + 'x'"
+     "value": "Dec 14",
+     "why": "the date of the gap split (results/fillbench/2026-12-14-gap-split/), whose two CPU types disagree on fillrandom"
     }
    ]
   }

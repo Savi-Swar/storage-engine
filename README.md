@@ -241,10 +241,9 @@ with the gain in the memtable inserts
 ([outcome](results/fillbench/2026-12-15-inline-key-fill/outcome.md)).
 Those runs did not include RocksDB, so the ratios to RocksDB above stay
 the Dec 7 figures, from before that change. The Dec 7 laptop benchmark
-has not been rerun; the one later comparison (Dec 10, one runner,
-RocksDB's statistics off: RocksDB wrote 1.41x this engine's rate on
-fillrandom and 0.79x on fillseq,
-[docs/fillbench.md](docs/fillbench.md)) is also from before that change.
+has not been rerun. The later fill comparisons with RocksDB, on runners
+(Dec 10 and Dec 14, [docs/fillbench.md](docs/fillbench.md)), are also
+from before that change, and on fillrandom they disagree by CPU type.
 
 ## Benchmark slot of Dec 4: columnar, backup, compaction, TPC-C
 
