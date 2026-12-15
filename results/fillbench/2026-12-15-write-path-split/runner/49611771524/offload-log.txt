@@ -1,0 +1,26 @@
+repo Savi-Swar/storage-engine commit 83438e6b05f19c9ff7cfde5032061b50d8f5534f
+runner x86_64 nproc 4 mem 15G
+cmd: bash results/fillbench/2026-12-15-write-path-split/job.sh
+---
+CPU(s):                                  4
+Model name:                              AMD EPYC 7763 64-Core Processor
+Thread(s) per core:                      2
+Core(s) per socket:                      2
+Hypervisor vendor:                       Microsoft
+commit 83438e6b05f19c9ff7cfde5032061b50d8f5534f
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 191 filtered out; finished in 0.01s
+round 1 (t u) done, failed so far 0, load 3.99 1.98 0.79
+round 2 (u t) done, failed so far 0, load 3.75 2.61 1.18
+round 3 (t u) done, failed so far 0, load 3.50 2.94 1.50
+failed runs 0
+R     all: wall 5643 ns = wal 1149, mem 2433, stall 0, other 463, gap 1587; (wal: encode 137, write 1016); wake 3756, group 3.05, busy 0.72; biggest mem; untimed/timed 0.996
+R t_first: wall 5810 ns = wal 1147, mem 2580, stall 0, other 495, gap 1588; (wal: encode 133, write 1014); wake 3757, group 3.09, busy 0.73; biggest mem; untimed/timed 0.979
+R u_first: wall 5643 ns = wal 1160, mem 2433, stall 0, other 463, gap 1587; (wal: encode 138, write 1022); wake 3756, group 3.05, busy 0.72; biggest mem; untimed/timed 0.996
+N     all: wall 5891 ns = wal 1148, mem 2703, stall 0, other 544, gap 1518; (wal: encode 135, write 1010); wake 3655, group 3.23, busy 0.75; biggest mem; untimed/timed 1.036
+N t_first: wall 6034 ns = wal 1146, mem 2805, stall 0, other 575, gap 1507; (wal: encode 137, write 1010); wake 3650, group 3.29, busy 0.75; biggest mem; untimed/timed 1.058
+N u_first: wall 5397 ns = wal 1171, mem 2265, stall 0, other 441, gap 1521; (wal: encode 131, write 1040); wake 3676, group 2.96, busy 0.72; biggest mem; untimed/timed 1.036
+S     all: wall 3748 ns = wal 1222, mem 858, stall 0, other 187, gap 1474; (wal: encode 128, write 1097); wake 3365, group 2.51, busy 0.61; biggest gap; untimed/timed 1.035
+S t_first: wall 3768 ns = wal 1225, mem 878, stall 0, other 190, gap 1474; (wal: encode 127, write 1099); wake 3373, group 2.53, busy 0.61; biggest gap; untimed/timed 1.036
+S u_first: wall 3721 ns = wal 1220, mem 854, stall 0, other 182, gap 1466; (wal: encode 128, write 1092); wake 3362, group 2.51, busy 0.61; biggest gap; untimed/timed 1.031
+failed runs: 0
+--- rc=0 seconds=458

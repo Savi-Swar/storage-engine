@@ -1,0 +1,10 @@
+   Compiling storage-engine v0.1.0 (/home/runner/work/offload/offload)
+    Finished `release` profile [optimized + debuginfo] target(s) in 21.56s
+     Running unittests src/lib.rs (../tgt/release/build/storage-engine/911a53aa8b0df8f5/out/lsm-911a53aa8b0df8f5)
+
+running 2 tests
+test db::write_path_timing_tests::timing_is_off_by_default_and_counts_nothing ... ok
+test db::write_path_timing_tests::timing_counts_every_group_and_its_parts_fit_inside_it ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 191 filtered out; finished in 0.03s
+

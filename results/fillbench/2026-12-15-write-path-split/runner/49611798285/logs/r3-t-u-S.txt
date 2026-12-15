@@ -1,0 +1,2 @@
+[lsm fillseq] run 0: 4000000 records x 100 B on 8 threads
+[lsm fillseq] 399701 writes/s, write amp 3.21 (OS: process 3.21, device 2.01), space amp 1.11

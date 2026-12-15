@@ -449,6 +449,21 @@ processes) were wider than the gains (9 to 16%), so the change was
 reverted and is not in the engine. Prediction, outcome and data:
 `results/fillbench/2026-12-14-inline-key/`.
 
+### Where the serial write path spends its time (Dec 15)
+
+Opt-in timers (`Db::time_write_path`, ycsb `--time-write-path`) split
+each write group's time under the writer lock into the WAL write, the
+memtable inserts, stalls and the rest, and the time between groups. On
+three AMD runners (EPYC 9V74, 7763, 9V45), fillrandom with 8 threads
+spends 4.2 to 5.8 µs per write; the memtable inserts are the largest
+part (2.1 to 3.0 µs), then the gap between groups (1.1 to 1.6 µs) and
+the WAL `write` call (0.6 to 1.0 µs). Against fillseq on the same
+runner, the memtable inserts are 0.83 to 0.90 of what random keys add
+per write. The plan's guard on the timers' own cost does not name its
+cell: read in fillrandom it picks the memtable insert, read over every
+cell it picks nothing. Plan, outcome and data:
+`results/fillbench/2026-12-15-write-path-split/`.
+
 ## Results (Dec 7, full slot): a loss on every cell
 
 Slot `results/fillbench/2026-12-07T1300Z/` (harness `5ab14eb`, engine code

@@ -75,5 +75,84 @@ class WritePathSplit(unittest.TestCase):
         self.assertIn("biggest gap", t)
 
 
+class Committed(unittest.TestCase):
+    """The Dec 15 write-path split's committed results."""
+
+    ROOT = (
+        Path(__file__).resolve().parent.parent
+        / "results"
+        / "fillbench"
+        / "2026-12-15-write-path-split"
+    )
+    JOBS = ("49611744038", "49611771524", "49611798285")
+
+    def score(self):
+        import importlib.util
+
+        spec = importlib.util.spec_from_file_location(
+            "wp_score", self.ROOT / "score.py"
+        )
+        m = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(m)
+        return m
+
+    def test_each_summary_regenerates_from_its_rows(self):
+        for run_id in self.JOBS:
+            d = self.ROOT / "runner" / run_id
+            got = json.loads(json.dumps(wps.summarise(wps.load(d))))
+            self.assertEqual(got, json.loads((d / "summary.json").read_text()), run_id)
+
+    def test_scored_regenerates(self):
+        got = json.loads(json.dumps(self.score().score(), sort_keys=True))
+        self.assertEqual(got, json.loads((self.ROOT / "scored.json").read_text()))
+
+    def test_the_outcome_names_each_readings_pick(self):
+        scored = json.loads((self.ROOT / "scored.json").read_text())
+        names = {"mem": "memtable insert", None: "nothing"}
+        r, a = (scored["readings"][k]["pick"] for k in ("R", "any"))
+        prose = " ".join((self.ROOT / "outcome.md").read_text().split())
+        want = (
+            f"The plan picks: {names[r]} (reading R) / {names[a]} (reading any cell)."
+        )
+        self.assertIn(want, prose)
+        self.assertEqual(prose.count("The plan picks:"), 1)
+        self.assertEqual(scored["largest_in_R_on_every_job_and_order"], "mem")
+
+    def test_the_used_columns_follow_the_timers_cost(self):
+        scored = json.loads((self.ROOT / "scored.json").read_text())
+        rows = [
+            [c.strip() for c in line.strip().strip("|").split("|")]
+            for line in (self.ROOT / "outcome.md").read_text().splitlines()
+            if line.startswith("| ") and line.split("|")[1].strip() in ("1", "2", "3")
+        ][:3]
+        for n, run_id in enumerate(self.JOBS):
+            used = scored["jobs"][run_id]["timers_ok"]
+            self.assertEqual(rows[n][1], run_id)
+            self.assertTrue(
+                rows[n][4].startswith("yes" if used["R"] else "no"), rows[n]
+            )
+            self.assertTrue(
+                rows[n][5].startswith("yes" if used["any"] else "no"), rows[n]
+            )
+
+    def test_the_wait_is_in_the_score_not_typed(self):
+        score = self.score()
+        jobs = {"a": {"biggest_R": {"t_first": "mem", "u_first": "gap"}}}
+        self.assertIsNone(score.pick(jobs, ["a"]))
+        self.assertIsNone(score.pick(jobs, []))
+        jobs["a"]["biggest_R"]["u_first"] = "mem"
+        self.assertEqual(score.pick(jobs, ["a"]), "mem")
+        s = {
+            "cells": {
+                c: {o: {"untimed_over_timed": 1.0} for o in score.ORDERS}
+                for c in score.CELLS
+            }
+        }
+        self.assertTrue(score.timers_ok(s, score.CELLS))
+        s["cells"]["N"]["u_first"]["untimed_over_timed"] = 1.051
+        self.assertFalse(score.timers_ok(s, score.CELLS))
+        self.assertTrue(score.timers_ok(s, ("R",)))
+
+
 if __name__ == "__main__":
     unittest.main()
