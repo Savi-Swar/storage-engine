@@ -196,5 +196,168 @@ class Committed(unittest.TestCase):
         self.assertFalse(score.verdicts(x, 0.05, False)["7"])
 
 
+class TypedFigures(unittest.TestCase):
+    """Every figure typed into the Dec 15 outcome and its docs/fillbench.md
+    section, rebuilt from scored.json and the summaries."""
+
+    ROOT = Committed.ROOT
+    JOBS = Committed.JOBS
+    ORDERS = ("b_first", "c_first")
+
+    @classmethod
+    def setUpClass(cls):
+        cls.scored = json.loads((cls.ROOT / "scored.json").read_text())
+        cls.sums = {
+            j: json.loads((cls.ROOT / "runner" / j / "summary.json").read_text())
+            for j in cls.JOBS
+        }
+        cls.outcome = " ".join((cls.ROOT / "outcome.md").read_text().split())
+        docs = (cls.ROOT.parent.parent.parent / "docs" / "fillbench.md").read_text()
+        cls.docs = " ".join(docs.split())
+
+    def per_order(self, key):
+        return [
+            self.scored["jobs"][j]["orders"][o][key]
+            for j in self.JOBS
+            for o in self.ORDERS
+        ]
+
+    def floors(self):
+        return [self.scored["jobs"][j]["noise_floor"] for j in self.JOBS]
+
+    def shares(self):
+        out = []
+        for j in self.JOBS:
+            p = self.sums[j]["cells"]["Rt"]["all"]["parts_ns"]
+            out.append(
+                (p["b"]["mem"] - p["c"]["mem"]) / (p["b"]["wall"] - p["c"]["wall"])
+            )
+        return out
+
+    def flushes(self):
+        return {
+            n
+            for s in self.sums.values()
+            for cell in s["cells"].values()
+            for o in cell.values()
+            for arm in ("b", "c")
+            for n in o["flushes"][arm]
+        }
+
+    def ranges(self):
+        r, s, mem, sh = (
+            self.per_order("R"),
+            self.per_order("S"),
+            self.per_order("mem"),
+            self.shares(),
+        )
+        return (
+            f"{min(r):.2f} to {max(r):.2f}",
+            f"{min(s):.2f} to {max(s):.2f}",
+            f"{min(mem):.2f} to {max(mem):.2f}",
+            f"{min(sh):.2f} to {max(sh):.2f}",
+        )
+
+    def test_the_result_paragraph(self):
+        r, s, mem, sh = self.ranges()
+        (fl,) = self.flushes()
+        f1, f2, f3 = (100 * x for x in self.floors())
+        self.assertIn(
+            f"fillrandom is {r} times as fast with it and fillseq {s}, with the same {fl} "
+            f"flushes in every run. Every gain is larger than its job's fill noise floor "
+            f"({f1:.1f}, {f2:.1f} and {f3:.1f}%).",
+            self.outcome,
+        )
+        self.assertIn(
+            f"the memtable inserts take {mem} of the time per write they took before, and the "
+            f"time they save is {sh} of the wall time saved per write. The WAL write and the gap "
+            "between groups do not move by more than 8%.",
+            self.outcome,
+        )
+        moves = [
+            max(x - 1, 1 - x)
+            for s_ in self.sums.values()
+            for o in self.ORDERS
+            for x in (s_["cells"]["Rt"][o]["parts_c_over_b"][k] for k in ("wal", "gap"))
+        ]
+        self.assertLess(max(moves), 0.08)
+
+    def test_the_jobs_and_figures_tables(self):
+        for n, j in enumerate(self.JOBS, 1):
+            sj = self.scored["jobs"][j]
+            self.assertRegex(
+                self.outcome,
+                rf"\| {n} \| {j} \| [^|]+ \| {100 * sj['noise_floor']:.1f}% \| {sj['job_rc']} \|",
+            )
+            o = sj["orders"]
+            wall = [
+                self.sums[j]["cells"]["Rt"][x]["parts_c_over_b"]["wall"]
+                for x in self.ORDERS
+            ]
+            cols = [
+                f"{o['b_first'][k]:.3f} / {o['c_first'][k]:.3f}"
+                for k in ("R", "S", "mem", "wal")
+            ] + [f"{wall[0]:.3f} / {wall[1]:.3f}"]
+            self.assertIn(f"| {n} | " + " | ".join(cols) + " |", self.outcome)
+
+    def test_the_per_write_paragraph(self):
+        p = [self.sums[j]["cells"]["Rt"]["all"]["parts_ns"] for j in self.JOBS]
+        pair = lambda k, x: f"{x['b'][k]:.0f} to {x['c'][k]:.0f}"
+        sh = (
+            ", ".join(f"{x:.2f}" for x in self.shares()[:-1])
+            + f" and {self.shares()[-1]:.2f}"
+        )
+        self.assertIn(
+            f"the memtable inserts {pair('mem', p[0])} ns, {pair('mem', p[1])} and {pair('mem', p[2])} "
+            f"on jobs 1 to 3, against wall {pair('wall', p[0])}, {pair('wall', p[1])} and "
+            f"{pair('wall', p[2])}. The time the inserts save is {sh} of the wall time saved.",
+            self.outcome,
+        )
+
+    def test_the_closest_calls_and_the_decision_figures(self):
+        j3 = self.scored["jobs"][self.JOBS[2]]
+        floor = 100 * j3["noise_floor"]
+        gains = {o: 100 * (j3["orders"][o]["R"] - 1) for o in self.ORDERS}
+        low = min(gains, key=gains.get)
+        widest = max(
+            (s["cells"][c][o]["writes_per_sec"][arm]["spread"], c, o, arm)
+            for s in [self.sums[self.JOBS[2]]]
+            for c in ("R", "S")
+            for o in self.ORDERS
+            for arm in ("b", "c")
+        )
+        self.assertEqual(widest[1:], ("R", "b_first", "c"))
+        self.assertIn(
+            f"job 3's noise floor is {floor:.2f}% against the 8% line, set by C's fillrandom in "
+            f"the B-first rounds; its smallest fillrandom gain, {gains[low]:.1f}% "
+            f"({'C' if low == 'c_first' else 'B'} first), is {gains[low] - floor:.0f} points above that floor.",
+            self.outcome,
+        )
+        parts = []
+        for n, j in enumerate(self.JOBS, 1):
+            sj = self.scored["jobs"][j]
+            g = [100 * (sj["orders"][o]["R"] - 1) for o in self.ORDERS]
+            parts.append(
+                f"job {n}: {g[0]:.1f}% and {g[1]:.1f}% against {100 * sj['noise_floor']:.1f}%"
+            )
+        self.assertIn("(" + "; ".join(parts) + ")", self.outcome)
+
+    def test_the_docs_section(self):
+        r, s, mem, sh = self.ranges()
+        fl = self.floors()
+        words = {3: "three"}
+        self.assertIn(
+            f"On {words[len(self.JOBS)]} runners (EPYC 9V74, Xeon Platinum 8573C, Xeon 6975P-C), "
+            f"in both run orders, this engine's fillrandom is {r} times as fast with it and "
+            f"fillseq {s}, with the same flushes; every gain is above its job's fill noise floor "
+            f"({100 * min(fl):.1f} to {100 * max(fl):.1f}%). The memtable inserts take {mem} of "
+            f"their time per write before, and that saving is {sh} of the wall time saved.",
+            self.docs,
+        )
+        cpus = [self.scored["jobs"][j]["cpu"] for j in self.JOBS]
+        for short in ("EPYC 9V74", "Platinum 8573C", "6975P-C"):
+            self.assertEqual(sum(short.lower() in c.lower() for c in cpus), 1, short)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -3934,6 +3934,81 @@
      "expr": "f(load('results/evidence/campaigns/split/run-49190855190/summary.json')['planned_seconds'] / 3600, '.0f')"
     }
    ]
+  },
+  {
+   "text": "After, Dec 15: an inline-key memtable node made this engine's own fillrandom 1.10x to 1.16x and fillseq 1.09x to 1.15x as fast as the build before it, on 3 Linux runners in both run orders; RocksDB was not rerun, so the ratios to RocksDB above are the Dec 7 figures, from before that change",
+   "checks": [
+    {
+     "value": "Dec 15",
+     "why": "the date of the inline-key A/B (results/fillbench/2026-12-15-inline-key-fill/)"
+    },
+    {
+     "value": "1.10x",
+     "expr": "f(min(o['R'] for j in load('results/fillbench/2026-12-15-inline-key-fill/scored.json')['jobs'].values() for o in j['orders'].values()), '.2f') + 'x'"
+    },
+    {
+     "value": "1.16x",
+     "expr": "f(max(o['R'] for j in load('results/fillbench/2026-12-15-inline-key-fill/scored.json')['jobs'].values() for o in j['orders'].values()), '.2f') + 'x'"
+    },
+    {
+     "value": "1.09x",
+     "expr": "f(min(o['S'] for j in load('results/fillbench/2026-12-15-inline-key-fill/scored.json')['jobs'].values() for o in j['orders'].values()), '.2f') + 'x'"
+    },
+    {
+     "value": "1.15x",
+     "expr": "f(max(o['S'] for j in load('results/fillbench/2026-12-15-inline-key-fill/scored.json')['jobs'].values() for o in j['orders'].values()), '.2f') + 'x'"
+    },
+    {
+     "value": "3 Linux runners",
+     "expr": "str(len(load('results/fillbench/2026-12-15-inline-key-fill/scored.json')['jobs'])) + ' Linux runners'"
+    },
+    {
+     "value": "Dec 7",
+     "why": "the date of the RocksDB fill runs in the row above (results/fillbench/2026-12-07T1300Z/)"
+    }
+   ]
+  },
+  {
+   "text": "After (Dec 15): an inline-key memtable node, A/B tested against the build before it on 3 Linux runners (both run orders, 4 rounds each), made this engine's fillrandom 1.10x to 1.16x and fillseq 1.09x to 1.15x as fast, with the gain in the memtable inserts",
+   "checks": [
+    {
+     "value": "Dec 15",
+     "why": "the date of the inline-key A/B (results/fillbench/2026-12-15-inline-key-fill/)"
+    },
+    {
+     "value": "1.10x",
+     "expr": "f(min(o['R'] for j in load('results/fillbench/2026-12-15-inline-key-fill/scored.json')['jobs'].values() for o in j['orders'].values()), '.2f') + 'x'"
+    },
+    {
+     "value": "1.16x",
+     "expr": "f(max(o['R'] for j in load('results/fillbench/2026-12-15-inline-key-fill/scored.json')['jobs'].values() for o in j['orders'].values()), '.2f') + 'x'"
+    },
+    {
+     "value": "1.09x",
+     "expr": "f(min(o['S'] for j in load('results/fillbench/2026-12-15-inline-key-fill/scored.json')['jobs'].values() for o in j['orders'].values()), '.2f') + 'x'"
+    },
+    {
+     "value": "1.15x",
+     "expr": "f(max(o['S'] for j in load('results/fillbench/2026-12-15-inline-key-fill/scored.json')['jobs'].values() for o in j['orders'].values()), '.2f') + 'x'"
+    },
+    {
+     "value": "3 Linux runners",
+     "expr": "str(len(load('results/fillbench/2026-12-15-inline-key-fill/scored.json')['jobs'])) + ' Linux runners'"
+    },
+    {
+     "value": "4 rounds",
+     "expr": "grep('results/fillbench/2026-12-15-inline-key-fill/job.sh', r'^ROUNDS=\\$\\{ROUNDS:-(\\d+)\\}') + ' rounds' if min(get(load('results/fillbench/2026-12-15-inline-key-fill/runner/' + j + '/summary.json'), 'cells.R.all.writes_per_sec.b.n') for j in ['49615513661', '49615537966', '49615567687']) == 4 else 'differ'"
+    }
+   ]
+  },
+  {
+   "text": "Those runs did not include RocksDB, so the ratios to RocksDB above stay the Dec 7 figures, from before that change",
+   "checks": [
+    {
+     "value": "Dec 7",
+     "why": "the date of the RocksDB fill runs this section reports (results/fillbench/2026-12-07T1300Z/)"
+    }
+   ]
   }
  ],
  "other_files": [
