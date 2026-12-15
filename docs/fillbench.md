@@ -464,6 +464,20 @@ cell: read in fillrandom it picks the memtable insert, read over every
 cell it picks nothing. Plan, outcome and data:
 `results/fillbench/2026-12-15-write-path-split/`.
 
+### The key inside the memtable node, in the fill: merged (Dec 15)
+
+The change the write-path split's memtable insert pointed at is Dec 14's
+inline-key node, applied unchanged, and A/B tested again with the
+write-path timers in both arms and a merge rule whose noise floor comes
+from the fill alone, written before the run. On three runners (EPYC
+9V74, Xeon Platinum 8573C, Xeon 6975P-C), in both run orders, this
+engine's fillrandom is 1.10 to 1.16 times as fast with it and fillseq
+1.09 to 1.15, with the same flushes; every gain is above its job's fill
+noise floor (4.6 to 8.0%). The memtable inserts take 0.77 to 0.83 of
+their time per write before, and that saving is 0.82 to 1.10 of the wall
+time saved. By its rule it merges. Prediction, outcome and data:
+`results/fillbench/2026-12-15-inline-key-fill/`.
+
 ## Results (Dec 7, full slot): a loss on every cell
 
 Slot `results/fillbench/2026-12-07T1300Z/` (harness `5ab14eb`, engine code

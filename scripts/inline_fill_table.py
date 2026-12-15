@@ -24,6 +24,8 @@ import statistics
 import sys
 from pathlib import Path
 
+# Run as `python3 -I`, the script's own folder is not on the path.
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 from write_path_split import split
 
 ORDERS = ("b_first", "c_first")

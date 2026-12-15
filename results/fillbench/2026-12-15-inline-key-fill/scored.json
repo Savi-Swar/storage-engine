@@ -1,0 +1,128 @@
+{
+ "jobs": {
+  "49615513661": {
+   "cpu": "AMD EPYC 9V74 80-Core Processor",
+   "job_rc": 1,
+   "noise_floor": 0.04582311414161868,
+   "orders": {
+    "b_first": {
+     "R": 1.1338422210397416,
+     "S": 1.1243918846281766,
+     "mem": 0.7710585978713778,
+     "same_flushes": true,
+     "wal": 1.0724290942814085
+    },
+    "c_first": {
+     "R": 1.1153425870692422,
+     "S": 1.0912767450095644,
+     "mem": 0.8268379638452601,
+     "same_flushes": true,
+     "wal": 1.0761673582619395
+    }
+   },
+   "verdicts": {
+    "b_first": {
+     "1": true,
+     "2": true,
+     "3": true,
+     "4": true,
+     "5": true,
+     "6": true,
+     "7": true
+    },
+    "c_first": {
+     "1": true,
+     "2": true,
+     "3": true,
+     "4": true,
+     "5": true,
+     "6": true,
+     "7": true
+    }
+   }
+  },
+  "49615537966": {
+   "cpu": "INTEL(R) XEON(R) PLATINUM 8573C",
+   "job_rc": 1,
+   "noise_floor": 0.06534911588088105,
+   "orders": {
+    "b_first": {
+     "R": 1.1556164807124611,
+     "S": 1.1264213602336655,
+     "mem": 0.7982077307451784,
+     "same_flushes": true,
+     "wal": 0.9707736247508683
+    },
+    "c_first": {
+     "R": 1.1304873135577242,
+     "S": 1.1309707106335591,
+     "mem": 0.7997841622791113,
+     "same_flushes": true,
+     "wal": 1.0474696274610455
+    }
+   },
+   "verdicts": {
+    "b_first": {
+     "1": true,
+     "2": true,
+     "3": true,
+     "4": true,
+     "5": true,
+     "6": true,
+     "7": true
+    },
+    "c_first": {
+     "1": true,
+     "2": true,
+     "3": true,
+     "4": true,
+     "5": true,
+     "6": true,
+     "7": true
+    }
+   }
+  },
+  "49615567687": {
+   "cpu": "Intel(R) Xeon(R) 6975P-C",
+   "job_rc": 1,
+   "noise_floor": 0.07981020447352712,
+   "orders": {
+    "b_first": {
+     "R": 1.1074147501767309,
+     "S": 1.1522678969098394,
+     "mem": 0.8005192300925389,
+     "same_flushes": true,
+     "wal": 1.0144698689713394
+    },
+    "c_first": {
+     "R": 1.100012050143288,
+     "S": 1.1507218104001748,
+     "mem": 0.7950944489836103,
+     "same_flushes": true,
+     "wal": 1.0195083380946928
+    }
+   },
+   "verdicts": {
+    "b_first": {
+     "1": true,
+     "2": true,
+     "3": true,
+     "4": true,
+     "5": true,
+     "6": true,
+     "7": true
+    },
+    "c_first": {
+     "1": true,
+     "2": true,
+     "3": true,
+     "4": true,
+     "5": true,
+     "6": true,
+     "7": true
+    }
+   }
+  }
+ },
+ "merges": true
+}

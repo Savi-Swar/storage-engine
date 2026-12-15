@@ -1,0 +1,24 @@
+repo Savi-Swar/storage-engine commit 7c57e6e9f5a78795a42d1e8c2df06903ba220591
+runner x86_64 nproc 4 mem 15G
+cmd: bash results/fillbench/2026-12-15-inline-key-fill/job.sh
+---
+CPU(s):                                  4
+Model name:                              INTEL(R) XEON(R) PLATINUM 8573C
+CPU(s) scaling MHz:                      131%
+C 7c57e6e9f5a78795a42d1e8c2df06903ba220591, B 38e5fde4afec53e2bd6b5bc7bc7a74ad61ef5837
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 188 filtered out; finished in 0.01s
+round 1 (b c) done, failed so far 0, load 3.55 1.98 0.83
+round 2 (c b) done, failed so far 0, load 3.27 2.52 1.21
+round 3 (b c) done, failed so far 0, load 4.04 3.02 1.57
+round 4 (c b) done, failed so far 0, load 3.59 3.27 1.87
+summary failed
+Traceback (most recent call last):
+  File "/home/runner/work/offload/offload/scripts/inline_fill_table.py", line 27, in <module>
+    from write_path_split import split
+ModuleNotFoundError: No module named 'write_path_split'
+Traceback (most recent call last):
+  File "/home/runner/work/offload/offload/scripts/inline_fill_table.py", line 27, in <module>
+    from write_path_split import split
+ModuleNotFoundError: No module named 'write_path_split'
+failed runs: 1
+--- rc=1 seconds=647
