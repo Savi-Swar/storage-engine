@@ -1988,6 +1988,80 @@ mod write_path_timing_tests {
         }
     }
 
+    fn timed_db(dir: &Path, sync: SyncPolicy) -> Arc<Db> {
+        let opts = Options {
+            sync,
+            ..Options::default()
+        };
+        let db = Arc::new(Db::open(dir, opts).unwrap());
+        db.time_write_path(true);
+        db
+    }
+
+    /// Small records into a memtable already holding 400,000: each insert
+    /// searches a deep skiplist, while the WAL takes the same few bytes
+    /// per record in one `write` call per batch (about 2.6 times less on an
+    /// Apple M4). The inserts must be timed as the memtable's: more than
+    /// 1.5 times the WAL's.
+    #[test]
+    fn inserts_into_a_full_memtable_are_memtable_time_not_wal_time() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = timed_db(dir.path(), SyncPolicy::Never);
+        let key = |i: u32| format!("{:08x}", i.wrapping_mul(2_654_435_761)).into_bytes();
+        let batch = |from: u32, n: u32| {
+            (from..from + n)
+                .map(|i| WriteOp::Put(key(i), b"v".to_vec()))
+                .collect()
+        };
+        db.time_write_path(false);
+        for b in 0..40 {
+            db.write_batch(batch(b * 10_000, 10_000)).unwrap();
+        }
+        db.time_write_path(true);
+        for b in 40..44 {
+            db.write_batch(batch(b * 10_000, 10_000)).unwrap();
+        }
+        let s = db.stats();
+        assert_eq!((s.flushes, s.wp_groups), (0, 4), "{s:?}");
+        assert!(
+            2 * s.wp_mem_ns > 3 * s.wp_wal_ns,
+            "memtable inserts timed as WAL? {s:?}"
+        );
+    }
+
+    /// Every write fsyncs: the `write` call and its sync dwarf encoding one
+    /// record and inserting it. Several writers queue behind the sync, so
+    /// leaders wait for the writer lock far longer than they take to wake
+    /// their followers, and that wait is outside the group: the groups,
+    /// serial under the lock, cannot add up to more than the elapsed time.
+    #[test]
+    fn a_synced_write_is_wal_write_time_and_lock_waits_stay_outside_the_group() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = timed_db(dir.path(), SyncPolicy::Always);
+        let t = std::time::Instant::now();
+        concurrent_puts(&db, 4, 100);
+        let elapsed = t.elapsed().as_nanos() as u64;
+        let s = db.stats();
+        let write_call = s.wp_wal_ns - s.wp_wal_encode_ns;
+        assert!(write_call > 5 * s.wp_mem_ns, "{s:?}");
+        assert!(
+            write_call > 5 * s.wp_wal_encode_ns,
+            "encoding timed as the write call? {s:?}"
+        );
+        assert!(
+            s.wp_lock_wait_ns > 2 * s.wp_wake_ns,
+            "wake timed as the lock wait? {s:?}"
+        );
+        assert!(
+            s.wp_group_ns <= elapsed,
+            "the lock wait counted in the group? {s:?} elapsed {elapsed}"
+        );
+        assert!(
+            s.wp_lock_wait_ns + s.wp_group_ns > elapsed,
+            "{s:?} elapsed {elapsed}"
+        );
+    }
+
     #[test]
     fn timing_is_off_by_default_and_counts_nothing() {
         let dir = tempfile::tempdir().unwrap();

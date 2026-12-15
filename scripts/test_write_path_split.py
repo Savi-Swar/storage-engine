@@ -60,6 +60,19 @@ class WritePathSplit(unittest.TestCase):
         with self.assertRaises(ValueError):
             wps.split(r)
 
+    def test_an_unverified_row_is_refused_and_a_failed_run_listed(self):
+        with tempfile.TemporaryDirectory() as d:
+            make_job(d, [(100.0, 110.0)])
+            tsv = Path(d) / "runs.tsv"
+            tsv.write_text(tsv.read_text().replace("r1-t-u-S\t0", "r1-t-u-S\t1"))
+            self.assertEqual(wps.load(d)["failed"], ["r1-t-u-S"])
+            p = Path(d) / "rows" / "r1-t-t-R.json"
+            r = json.loads(p.read_text())
+            r["verified"]["rows"] = 999
+            p.write_text(json.dumps(r))
+            with self.assertRaises(ValueError):
+                wps.load(d)
+
     def test_summary_per_order_with_the_timers_cost(self):
         with tempfile.TemporaryDirectory() as d:
             make_job(d, [(100.0, 110.0), (100.0, 104.0), (100.0, 120.0)])
@@ -134,6 +147,12 @@ class Committed(unittest.TestCase):
             self.assertTrue(
                 rows[n][5].startswith("yes" if used["any"] else "no"), rows[n]
             )
+
+    def test_a_job_with_a_failed_run_or_exit_code_is_not_used(self):
+        score = self.score()
+        self.assertTrue(score.usable({"rc": 0, "failed_runs": []}))
+        self.assertFalse(score.usable({"rc": 1, "failed_runs": []}))
+        self.assertFalse(score.usable({"rc": 0, "failed_runs": ["r1-t-t-R"]}))
 
     def test_the_wait_is_in_the_score_not_typed(self):
         score = self.score()
