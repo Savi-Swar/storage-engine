@@ -30,6 +30,11 @@ def timers_ok(s, cells):
     )
 
 
+def usable(job):
+    """A job is read only if it exited 0 and none of its runs failed."""
+    return job["rc"] == 0 and not job["failed_runs"]
+
+
 def pick(jobs, used):
     """The part largest in cell R in both orders on every job used."""
     if not used:
@@ -56,7 +61,7 @@ def score():
             },
             "timers_ok": {"R": timers_ok(s, ("R",)), "any": timers_ok(s, CELLS)},
         }
-    ok = {j for j, v in jobs.items() if v["rc"] == 0 and not v["failed_runs"]}
+    ok = {j for j, v in jobs.items() if usable(v)}
     readings = {}
     for reading in ("R", "any"):
         used = sorted(j for j in ok if jobs[j]["timers_ok"][reading])
