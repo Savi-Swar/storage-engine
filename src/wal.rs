@@ -80,10 +80,25 @@ impl WalWriter {
         &mut self,
         records: impl IntoIterator<Item = (u64, Kind, &'a [u8], &'a [u8])>,
     ) -> Result<()> {
+        self.encode_batch(records);
+        self.flush_buf()
+    }
+
+    /// The first half of `append_batch`: encode the records into the
+    /// buffer. `write_encoded` writes it. Split so the two can be timed
+    /// apart (`Db::time_write_path`).
+    pub(crate) fn encode_batch<'a>(
+        &mut self,
+        records: impl IntoIterator<Item = (u64, Kind, &'a [u8], &'a [u8])>,
+    ) {
         self.buf.clear();
         for (seq, kind, key, value) in records {
             Self::encode_into(&mut self.buf, seq, kind, key, value);
         }
+    }
+
+    /// The second half of `append_batch`: write what `encode_batch` encoded.
+    pub(crate) fn write_encoded(&mut self) -> Result<()> {
         self.flush_buf()
     }
 

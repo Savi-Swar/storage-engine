@@ -105,6 +105,11 @@ struct Args {
     /// as the L0 files the flushes made.
     #[arg(long, default_value_t = false)]
     no_compaction: bool,
+    /// This engine only: time each write group's serial steps (writer
+    /// lock wait, WAL write, memtable inserts, waking followers) into the
+    /// `wp_*` fields of `engine_stats`.
+    #[arg(long, default_value_t = false)]
+    time_write_path: bool,
 }
 
 // ---------------------------------------------------------------------------
@@ -186,7 +191,9 @@ fn lsm_options(args: &Args) -> lsm::Options {
 }
 
 fn open_lsm(path: &Path, args: &Args) -> Box<dyn Store> {
-    Box::new(LsmStore(lsm::Db::open(path, lsm_options(args)).unwrap()))
+    let db = lsm::Db::open(path, lsm_options(args)).unwrap();
+    db.time_write_path(args.time_write_path);
+    Box::new(LsmStore(db))
 }
 
 #[cfg(feature = "rocksdb-bench")]

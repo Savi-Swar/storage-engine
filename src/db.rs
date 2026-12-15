@@ -137,6 +137,26 @@ pub struct Stats {
     /// Bytes in the active WAL, kept here so `stats()` never takes the
     /// writer lock (a writer stalled at the L0 stop trigger holds it).
     pub wal_active_bytes: AtomicU64,
+    /// Off unless `Db::time_write_path(true)`: then each write group's
+    /// serial steps are timed into the `wp_*` counters below.
+    pub time_write_path: std::sync::atomic::AtomicBool,
+    /// Groups timed.
+    pub wp_groups: AtomicU64,
+    /// A group leader waiting for the writer lock.
+    pub wp_lock_wait_ns: AtomicU64,
+    /// Writer lock held: the whole group (stall check, WAL, memtable,
+    /// rotation).
+    pub wp_group_ns: AtomicU64,
+    /// The WAL write inside the group: encoding the records, then the
+    /// write itself.
+    pub wp_wal_ns: AtomicU64,
+    /// Of `wp_wal_ns`, encoding (the rest is the `write` call).
+    pub wp_wal_encode_ns: AtomicU64,
+    /// The memtable inserts inside the group.
+    pub wp_mem_ns: AtomicU64,
+    /// The leader handing results to its followers after the lock is
+    /// released.
+    pub wp_wake_ns: AtomicU64,
 }
 
 #[derive(Clone, Debug, Serialize, Default)]
@@ -154,6 +174,14 @@ pub struct StatsSnapshot {
     pub bloom_rejects: u64,
     pub table_reads: u64,
     pub group_commits: u64,
+    /// Write-path timing (zero unless `Db::time_write_path(true)`).
+    pub wp_groups: u64,
+    pub wp_lock_wait_ns: u64,
+    pub wp_group_ns: u64,
+    pub wp_wal_ns: u64,
+    pub wp_wal_encode_ns: u64,
+    pub wp_mem_ns: u64,
+    pub wp_wake_ns: u64,
     /// (wal + flush + compaction writes) / user bytes.
     pub write_amplification: f64,
     /// Per level: (file count, bytes).
@@ -808,6 +836,12 @@ impl Db {
         self.inner.stats_snapshot()
     }
 
+    /// Time each write group's serial steps into the `wp_*` stats. Off by
+    /// default; it reads the clock about six times per group.
+    pub fn time_write_path(&self, on: bool) {
+        self.inner.stats.time_write_path.store(on, AO::Relaxed);
+    }
+
     pub fn path(&self) -> &Path {
         &self.inner.dir
     }
@@ -964,10 +998,14 @@ impl DbInner {
         }
         // Leader: wait for the previous group to finish, then take everyone
         // who queued up meanwhile and commit them together.
+        let timed = self.stats.time_write_path.load(AO::Relaxed);
+        let t0 = timed.then(rt::now);
         let mut w = rt::lock(&self.writer);
+        let t1 = timed.then(rt::now);
         let batch: Vec<Arc<Pending>> = std::mem::take(&mut *self.queue.lock());
-        let result = self.write_group(&mut w, &batch);
+        let result = self.write_group(&mut w, &batch, timed);
         drop(w);
+        let t2 = timed.then(rt::now);
         for p in &batch {
             if !Arc::ptr_eq(p, &me) {
                 if crate::broken("group-commit-lost-wakeup") {
@@ -982,12 +1020,20 @@ impl DbInner {
                 p.cv.notify_one();
             }
         }
+        if let (Some(t0), Some(t1), Some(t2)) = (t0, t1, t2) {
+            let ns = |d: Duration| d.as_nanos() as u64;
+            let s = &self.stats;
+            s.wp_groups.fetch_add(1, AO::Relaxed);
+            s.wp_lock_wait_ns.fetch_add(ns(t1 - t0), AO::Relaxed);
+            s.wp_group_ns.fetch_add(ns(t2 - t1), AO::Relaxed);
+            s.wp_wake_ns.fetch_add(ns(rt::elapsed(t2)), AO::Relaxed);
+        }
         result
     }
 
     /// Commit a group: one WAL write, then memtable inserts in sequence
     /// order. Caller holds the writer lock.
-    fn write_group(&self, w: &mut Writer, batch: &[Arc<Pending>]) -> Result<()> {
+    fn write_group(&self, w: &mut Writer, batch: &[Arc<Pending>], timed: bool) -> Result<()> {
         self.maybe_stall()?;
         let base = w.last_seq;
         let n: u64 = batch.iter().map(|p| p.ops.len() as u64).sum();
@@ -1003,20 +1049,35 @@ impl DbInner {
                 "injected WAL write failure",
             )));
         }
-        w.wal.append_batch(
+        let tw = timed.then(rt::now);
+        w.wal.encode_batch(
             flat.clone()
                 .enumerate()
                 .map(|(i, (kind, k, v))| (base + 1 + i as u64, *kind, k.as_slice(), v.as_slice())),
-        )?;
+        );
+        let te = timed.then(rt::now);
+        w.wal.write_encoded()?;
         self.stats
             .wal_active_bytes
             .store(w.wal.bytes_written(), AO::Relaxed);
+        let tm = timed.then(rt::now);
         let active = self.mem.read().active.clone();
         let mut bytes = 0usize;
         for (i, (kind, k, v)) in flat.enumerate() {
             let seq = base + 1 + i as u64;
             active.insert(&make_internal_key(k, seq, *kind), v, seq);
             bytes += k.len() + v.len();
+        }
+        if let (Some(tw), Some(te), Some(tm)) = (tw, te, tm) {
+            self.stats
+                .wp_wal_ns
+                .fetch_add((tm - tw).as_nanos() as u64, AO::Relaxed);
+            self.stats
+                .wp_wal_encode_ns
+                .fetch_add((te - tw).as_nanos() as u64, AO::Relaxed);
+            self.stats
+                .wp_mem_ns
+                .fetch_add(rt::elapsed(tm).as_nanos() as u64, AO::Relaxed);
         }
         w.last_seq = base + n;
         // Publish only after every insert: a reader at `visible_seq` sees a
@@ -1294,6 +1355,13 @@ impl DbInner {
             bloom_rejects: s.bloom_rejects.load(AO::Relaxed),
             table_reads: s.table_reads.load(AO::Relaxed),
             group_commits: s.group_commits.load(AO::Relaxed),
+            wp_groups: s.wp_groups.load(AO::Relaxed),
+            wp_lock_wait_ns: s.wp_lock_wait_ns.load(AO::Relaxed),
+            wp_group_ns: s.wp_group_ns.load(AO::Relaxed),
+            wp_wal_ns: s.wp_wal_ns.load(AO::Relaxed),
+            wp_wal_encode_ns: s.wp_wal_encode_ns.load(AO::Relaxed),
+            wp_mem_ns: s.wp_mem_ns.load(AO::Relaxed),
+            wp_wake_ns: s.wp_wake_ns.load(AO::Relaxed),
             write_amplification: if user == 0 {
                 0.0
             } else {
@@ -1896,5 +1964,73 @@ mod race_tests {
         assert_eq!(entries(&db, 0), [2]);
         assert_eq!(db.get(b"a").unwrap().as_deref(), Some(&b"3"[..]));
         assert_eq!(db.get(b"b").unwrap().as_deref(), Some(&b"x"[..]));
+    }
+}
+
+#[cfg(test)]
+mod write_path_timing_tests {
+    use super::*;
+
+    fn concurrent_puts(db: &Arc<Db>, threads: usize, each: usize) {
+        let hs: Vec<_> = (0..threads)
+            .map(|t| {
+                let db = db.clone();
+                std::thread::spawn(move || {
+                    for i in 0..each {
+                        db.put(format!("k{t:02}-{i:06}").as_bytes(), b"value")
+                            .unwrap();
+                    }
+                })
+            })
+            .collect();
+        for h in hs {
+            h.join().unwrap();
+        }
+    }
+
+    #[test]
+    fn timing_is_off_by_default_and_counts_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = Arc::new(Db::open(dir.path(), Options::default()).unwrap());
+        concurrent_puts(&db, 4, 200);
+        let s = db.stats();
+        assert!(s.group_commits > 0);
+        let all = [
+            s.wp_groups,
+            s.wp_lock_wait_ns,
+            s.wp_group_ns,
+            s.wp_wal_ns,
+            s.wp_wal_encode_ns,
+            s.wp_mem_ns,
+            s.wp_wake_ns,
+        ];
+        assert_eq!(all, [0; 7], "{s:?}");
+    }
+
+    #[test]
+    fn timing_counts_every_group_and_its_parts_fit_inside_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = Arc::new(Db::open(dir.path(), Options::default()).unwrap());
+        db.time_write_path(true);
+        concurrent_puts(&db, 4, 500);
+        let s = db.stats();
+        assert_eq!(s.wp_groups, s.group_commits, "{s:?}");
+        assert!(
+            s.wp_wal_ns > 0 && s.wp_mem_ns > 0 && s.wp_group_ns > 0,
+            "{s:?}"
+        );
+        assert!(s.wp_wal_ns + s.wp_mem_ns <= s.wp_group_ns, "{s:?}");
+        assert!(
+            s.wp_wal_encode_ns > 0 && s.wp_wal_encode_ns < s.wp_wal_ns,
+            "{s:?}"
+        );
+        db.time_write_path(false);
+        let before = db.stats().wp_groups;
+        concurrent_puts(&db, 2, 50);
+        assert_eq!(
+            db.stats().wp_groups,
+            before,
+            "turned off, nothing more is counted"
+        );
     }
 }
