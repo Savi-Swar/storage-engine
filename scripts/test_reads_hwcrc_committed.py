@@ -53,13 +53,15 @@ class Committed(unittest.TestCase):
                 self.assertEqual(j["cells"][c]["verdicts"]["rate"], "this engine faster")
             for c in "BCD":
                 self.assertEqual(j["cells"][c]["verdicts"]["read_p99"], "this engine's read p99 higher")
-        readme = flat(ROOT / "README.md")
-        row = [l for l in (ROOT / "README.md").read_text().splitlines() if l.startswith("| Write throughput against RocksDB")][0]
-        # The read loss sits on the same line as the write win.
-        self.assertIn("2.10x to 2.19x", row)
-        self.assertIn("but lost read-only YCSB C at 0.85x to 0.90x, RocksDB faster beyond the noise on all 3", row)
-        self.assertIn("C 0.85x to 0.90x (RocksDB faster)", readme)
+        # The README cites the long-phase rerun instead (test_reads_hwcrc_long_committed).
+        self.assertIn("The rerun with 40,000,000 operations per run phase", self.outcome)
         self.assertIn("| C (read only) | 0.85x to 0.90x | **RocksDB faster, on all 3 jobs** |", self.outcome)
+
+    def test_the_audit_row_says_hardware(self):
+        audit = (ROOT / "docs/rocksdb-build-audit.md").read_text().splitlines()
+        row = [l for l in audit if "`2026-12-16-rocksdb-reads-hwcrc`" in l]
+        self.assertEqual(len(row), 1)
+        self.assertIn("| Xeon 6975P-C | hardware (x86-64-v3 + PCLMULQDQ) |", row[0])
 
     def test_the_prediction_verdicts(self):
         for j in self.scored["jobs"].values():

@@ -1,0 +1,33 @@
+repo Savi-Swar/storage-engine commit 724226725656be8d04bdbf2e9f33319b9d4c5478
+runner x86_64 nproc 4 mem 15G
+cmd: CELLS=C bash results/2026-12-16-rocksdb-reads-hwcrc-long/job.sh
+---
+CPU(s):                                  4
+Model name:                              Intel(R) Xeon(R) 6975P-C
+Thread(s) per core:                      2
+Core(s) per socket:                      2
+Hypervisor vendor:                       KVM
+commit 724226725656be8d04bdbf2e9f33319b9d4c5478, cells C, rounds 6, ops 40000000
+no crc32c.cc compile line in cc's output
+test result: ok. 26 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.09s
+== c++
+c++ (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0
+== rustc
+--
+== RUSTFLAGS
+-C target-cpu=x86-64-v3 -C target-feature=+pclmulqdq
+--
+2026/12/16-12:48:27.212711 5311 Fast CRC32 supported: Supported on x86
+  checksum: 4
+round 1 (o l) done, failed so far 0, load 7.17 4.50 2.22
+round 2 (l o) done, failed so far 0, load 6.98 5.03 2.62
+round 3 (o l) done, failed so far 0, load 7.31 5.58 3.04
+round 4 (l o) done, failed so far 0, load 6.81 5.90 3.40
+round 5 (o l) done, failed so far 0, load 7.27 6.25 3.76
+round 6 (l o) done, failed so far 0, load 7.05 6.37 4.04
+failed runs 0
+C: floors rate 8.9%, read p99 21.0%; RocksDB faster; this engine's read p99 higher
+  o_first: ops/s RocksDB 1.307e+06 this 1.125e+06 ratio 0.875; read p99 RocksDB 7.575 this 116.5 ratio 16.165
+  l_first: ops/s RocksDB 1.297e+06 this 1.138e+06 ratio 0.874; read p99 RocksDB 7.883 this 109.6 ratio 13.907
+failed runs: 0
+--- rc=0 seconds=953

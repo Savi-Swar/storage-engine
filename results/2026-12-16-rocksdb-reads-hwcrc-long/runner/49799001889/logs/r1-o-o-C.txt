@@ -1,0 +1,5 @@
+[rocksdb c] run 0 load 1000000 records x 1000 B on 8 threads
+[rocksdb c] load: 6.5s, 153806 ops/s, p99 108.0 us
+[rocksdb c] settle: 5.3s, l0_empty true
+[rocksdb c] run: start, 40000000 ops on 8 threads
+[rocksdb c] run: 30.3s, 1318684 ops/s, p50 2.4 us, p99 7.1 us, p99.9 1219.6 us, space amp 1.02, write amp n/a

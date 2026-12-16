@@ -79,6 +79,16 @@ class Summary(unittest.TestCase):
         self.assertEqual(d["verdicts"]["rate"], "no difference beyond the noise")
         self.assertEqual(s["failed_runs"], [])
 
+    def test_both_orders_past_1_but_inside_the_floor_is_no_difference(self):
+        o = hr.ORDERS
+        self.assertEqual(hr.verdict({o[0]: 1.05, o[1]: 1.08}, 0.10), "no difference beyond the noise")
+        self.assertEqual(hr.verdict({o[0]: 0.95, o[1]: 0.92}, 0.10), "no difference beyond the noise")
+        self.assertEqual(hr.verdict({o[0]: 1.11, o[1]: 1.12}, 0.10), "this engine faster")
+        self.assertEqual(hr.verdict({o[0]: 0.89, o[1]: 0.88}, 0.10), "RocksDB faster")
+        # One order past the floor is not enough.
+        self.assertEqual(hr.verdict({o[0]: 1.20, o[1]: 1.05}, 0.10), "no difference beyond the noise")
+        self.assertEqual(hr.verdict({o[0]: 0.80, o[1]: 0.95}, 0.10), "no difference beyond the noise")
+
     def test_floors_are_per_cell(self):
         rows = full()
         # A noisy D must not widen B's floor.

@@ -118,7 +118,11 @@ four reasons. Median ops/s now over Dec 11's:
   EPYC 9V74.
 - Runners have 4 vCPUs and the client uses 8 threads.
 - 3 rounds per order per job.
+- `rocksdb/compile.txt` has no compile line for RocksDB's `util/crc32c.cc`:
+  the job's grep found no `librocksdb-sys` build output on any job (the
+  hardware-CRC write run's files show the same miss). The check that
+  RocksDB uses hardware CRC32C is its own LOG line, present on all three.
 - One data size: 1,000,000 records of 1000 B, with a 256 MiB block cache
   for both engines.
-- Read p99 floors reach 34.5%. Every p99 ratio is above 2.4, far outside
-  them.
+- Read p99 floors reach 34.5%. Every median p99 ratio is above 2.4, far
+  outside them (two single rounds of D on job 49791077835 were 2.35).
