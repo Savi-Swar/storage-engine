@@ -1,0 +1,196 @@
+{
+ "campaign": {
+  "chunks": 6,
+  "control_caught": true,
+  "linearizable": true,
+  "load_hours": 1.0,
+  "run_id": "49692353832"
+ },
+ "checks": {
+  "loom-nc": {
+   "loom": 0,
+   "stress-negative-control": 1
+  },
+  "miri": {
+   "miri": 101,
+   "miri-setup": 0,
+   "toolchain": 0
+  }
+ },
+ "gates": {
+  "G1": true,
+  "G2": false,
+  "G3": true,
+  "G3_stress_negative_control": false,
+  "G4": true,
+  "G5": true
+ },
+ "jobs": {
+  "49692223704": {
+   "cpu": "Intel(R) Xeon(R) Platinum 8370C CPU @ 2.80GHz",
+   "failed_runs": [],
+   "job_rc": 0,
+   "noise_floor": 0.07598221513539896,
+   "orders": {
+    "b_first": {
+     "R": 0.42399614878152714,
+     "S": 0.26471178947768026,
+     "cpu": 2.0799329316805215,
+     "gap": 6.377233865013539,
+     "group": 0.33598431891042146,
+     "mem": 1.1989112822953443,
+     "serial": 0.5053812578690609,
+     "wal": 2.0950788071513555,
+     "wall": 2.132801099969204
+    },
+    "c_first": {
+     "R": 0.4383368576351174,
+     "S": 0.2662188361413419,
+     "cpu": 2.093086271505194,
+     "gap": 6.380130495416314,
+     "group": 0.33529087341949565,
+     "mem": 1.2210935292039684,
+     "serial": 0.5045354638612497,
+     "wal": 2.087176097894484,
+     "wall": 2.138805473427323
+    }
+   },
+   "tests_passed": true,
+   "verdicts": {
+    "b_first": {
+     "1": false,
+     "2": true,
+     "3": false,
+     "4": false,
+     "5": true,
+     "6": false,
+     "7": false,
+     "8": false,
+     "9": true
+    },
+    "c_first": {
+     "1": false,
+     "2": true,
+     "3": false,
+     "4": false,
+     "5": true,
+     "6": false,
+     "7": false,
+     "8": false,
+     "9": true
+    }
+   }
+  },
+  "49692243281": {
+   "cpu": "Intel(R) Xeon(R) 6975P-C",
+   "failed_runs": [],
+   "job_rc": 0,
+   "noise_floor": 0.08741991221910421,
+   "orders": {
+    "b_first": {
+     "R": 0.7044663499428675,
+     "S": 0.44017464724563893,
+     "cpu": 1.4048047384489286,
+     "gap": 3.546255458830448,
+     "group": 0.4169673500032869,
+     "mem": 0.9561001570805646,
+     "serial": 0.3835742234554307,
+     "wal": 1.4711481275553435,
+     "wall": 1.1914251535923541
+    },
+    "c_first": {
+     "R": 0.7080599241796264,
+     "S": 0.42751098251072794,
+     "cpu": 1.4112816565028543,
+     "gap": 3.562078485676543,
+     "group": 0.4170298134013234,
+     "mem": 0.9067102684783523,
+     "serial": 0.38891944575270243,
+     "wal": 1.4650113451663942,
+     "wall": 1.2084743736195647
+    }
+   },
+   "tests_passed": true,
+   "verdicts": {
+    "b_first": {
+     "1": false,
+     "2": true,
+     "3": false,
+     "4": false,
+     "5": true,
+     "6": false,
+     "7": false,
+     "8": false,
+     "9": false
+    },
+    "c_first": {
+     "1": false,
+     "2": true,
+     "3": false,
+     "4": false,
+     "5": true,
+     "6": false,
+     "7": false,
+     "8": false,
+     "9": false
+    }
+   }
+  },
+  "49692262984": {
+   "cpu": "Intel(R) Xeon(R) Platinum 8370C CPU @ 2.80GHz",
+   "failed_runs": [],
+   "job_rc": 0,
+   "noise_floor": 0.073958453143608,
+   "orders": {
+    "b_first": {
+     "R": 0.6535956285808678,
+     "S": 0.37351288065768257,
+     "cpu": 1.6497728788592,
+     "gap": 5.052599677181442,
+     "group": 0.3318448645728903,
+     "mem": 1.0814786879274108,
+     "serial": 0.3812183588101567,
+     "wal": 1.7826313819595196,
+     "wall": 1.4288046379355177
+    },
+    "c_first": {
+     "R": 0.6399064746074282,
+     "S": 0.36998956305994246,
+     "cpu": 1.725404285467453,
+     "gap": 5.198228344610293,
+     "group": 0.3328239528804418,
+     "mem": 1.1708186556423277,
+     "serial": 0.40432618513178087,
+     "wal": 1.8644474122679977,
+     "wall": 1.5150142155526742
+    }
+   },
+   "tests_passed": true,
+   "verdicts": {
+    "b_first": {
+     "1": false,
+     "2": true,
+     "3": false,
+     "4": false,
+     "5": true,
+     "6": false,
+     "7": false,
+     "8": false,
+     "9": true
+    },
+    "c_first": {
+     "1": false,
+     "2": true,
+     "3": false,
+     "4": false,
+     "5": true,
+     "6": false,
+     "7": false,
+     "8": false,
+     "9": true
+    }
+   }
+  }
+ },
+ "merges": false
+}

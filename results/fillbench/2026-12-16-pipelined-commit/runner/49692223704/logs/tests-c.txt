@@ -1,0 +1,23 @@
+   Compiling storage-engine v0.1.0 (/home/runner/work/offload/offload)
+    Finished `release` profile [optimized + debuginfo] target(s) in 26.53s
+     Running unittests src/lib.rs (../tgt/c/release/build/storage-engine/911a53aa8b0df8f5/out/lsm-911a53aa8b0df8f5)
+
+running 15 tests
+test db::write_path_timing_tests::a_synced_write_is_wal_write_time_and_lock_waits_stay_outside_the_group ... ok
+test db::write_path_timing_tests::timing_counts_every_group_and_its_wal_write_fits_inside_it ... ok
+test db::write_path_timing_tests::timing_is_off_by_default_and_counts_nothing ... ok
+test memtable::tests::a_node_keeps_its_key_before_its_pointers_in_one_aligned_block ... ok
+test memtable::tests::a_record_is_charged_what_it_was_before_keys_moved_inline ... ok
+test memtable::tests::concurrent_readers_see_prefix ... ok
+test memtable::tests::insert_get_and_versions ... ok
+test memtable::tests::iterates_in_internal_order ... ok
+test memtable::tests::keys_and_values_of_every_length_come_back_whole ... ok
+test db::pipelined_tests::pipelined_readers_never_see_a_gap_or_a_reorder ... ok
+test memtable::tests::pipelined_concurrent_inserts_at_one_tail_match_a_sorted_model ... ok
+test memtable::tests::pipelined_heights_follow_the_branching_factor ... ok
+test memtable::tests::pipelined_concurrent_inserts_at_spread_keys_match_a_sorted_model ... ok
+test db::pipelined_tests::pipelined_flush_waits_for_groups_in_flight ... ok
+test db::write_path_timing_tests::inserts_into_a_full_memtable_are_memtable_time_not_wal_time ... ok
+
+test result: ok. 15 passed; 0 failed; 0 ignored; 0 measured; 188 filtered out; finished in 1.08s
+

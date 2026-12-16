@@ -1,0 +1,11 @@
+repo Savi-Swar/storage-engine commit 9051401e099e57f7d74b6a72b0bc1f0fd4b91ccb
+runner x86_64 nproc 4 mem 15G
+cmd: STEPS=miri bash results/fillbench/2026-12-16-pipelined-commit/checks-job.sh
+---
+commit 9051401e099e57f7d74b6a72b0bc1f0fd4b91ccb
+toolchain rc=0
+miri-setup rc=0
+miri rc=101
+test result: FAILED. 8 passed; 1 failed; 0 ignored; 0 measured; 194 filtered out; finished in 46.91s
+failed steps: 1
+--- rc=1 seconds=55

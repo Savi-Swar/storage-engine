@@ -1,0 +1,10 @@
+repo Savi-Swar/storage-engine commit 9051401e099e57f7d74b6a72b0bc1f0fd4b91ccb
+runner x86_64 nproc 4 mem 15G
+cmd: STEPS="loom nc" bash results/fillbench/2026-12-16-pipelined-commit/checks-job.sh
+---
+commit 9051401e099e57f7d74b6a72b0bc1f0fd4b91ccb
+loom rc=0
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 194 filtered out; finished in 11.86s
+stress-negative-control rc=1
+failed steps: 1
+--- rc=1 seconds=52

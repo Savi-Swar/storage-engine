@@ -478,6 +478,32 @@ their time per write before, and that saving is 0.82 to 1.10 of the wall
 time saved. By its rule it merges. Prediction, outcome and data:
 `results/fillbench/2026-12-15-inline-key-fill/`.
 
+### Pipelined commit, inserts outside the writer lock: slower, not merged (Dec 16)
+
+The next step after the inline-key node was to take the memtable inserts
+out of the writer lock. The lock kept the WAL write and sequence
+numbers. Groups inserted into a lock-free skiplist concurrently, then
+published the visible sequence in order.
+
+Before the runs it was checked with:
+
+- Miri;
+- loom models of the insert CAS and the ordered publish;
+- a reader/writer stress test;
+- a crash test that the recovered state is a WAL prefix;
+- a 1 h linearizability campaign with kills and partitions. The
+  campaign found no anomaly and caught its negative control.
+
+It made the fill slower. On three runners (two Xeon Platinum 8370C, one
+Xeon 6975P-C), in both run orders, this engine's fillrandom ran at 0.42
+to 0.71 of the build before it, and fillseq at 0.26 to 0.44.
+
+The lock was held 0.38 to 0.51 as long per write, as predicted. But
+groups shrank from 3.05 to 3.72 records to 1.17 to 1.27, and the gap between
+groups grew 3.5 to 6.4 times per write: each group waited, asleep, for
+the one before it to publish. The code is reverted. Prediction, outcome
+and data: `results/fillbench/2026-12-16-pipelined-commit/`.
+
 ## Results (Dec 7, full slot): a loss on every cell
 
 Slot `results/fillbench/2026-12-07T1300Z/` (harness `5ab14eb`, engine code

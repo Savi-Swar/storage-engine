@@ -1,0 +1,6 @@
+{"job": 0, "chunk": 0, "seed": 5383200000, "duration_s": 600, "exit_code": 0, "wall_s": 607, "peak_rss_mb": {"n1": 47, "n2": 94, "n3": 101}, "start_estimate_early_s": 4.094}
+{"job": 1, "chunk": 0, "seed": 5383201000, "duration_s": 600, "exit_code": 0, "wall_s": 609, "peak_rss_mb": {"n1": 51, "n2": 73, "n3": 62}, "start_estimate_early_s": 4.762}
+{"job": 2, "chunk": 0, "seed": 5383202000, "duration_s": 600, "exit_code": 0, "wall_s": 606, "peak_rss_mb": {"n1": 31, "n2": 30, "n3": 74}, "start_estimate_early_s": 3.12}
+{"job": 3, "chunk": 0, "seed": 5383203000, "duration_s": 600, "exit_code": 0, "wall_s": 606, "peak_rss_mb": {"n1": 82, "n2": 88, "n3": 55}, "start_estimate_early_s": 3.459}
+{"job": 4, "chunk": 0, "seed": 5383204000, "duration_s": 600, "exit_code": 0, "wall_s": 607, "peak_rss_mb": {"n1": 35, "n2": 59, "n3": 51}, "start_estimate_early_s": 5.261}
+{"job": 5, "chunk": 0, "seed": 5383205000, "duration_s": 600, "exit_code": 0, "wall_s": 608, "peak_rss_mb": {"n1": 37, "n2": 79, "n3": 99}, "start_estimate_early_s": 5.731}

@@ -1,0 +1,26 @@
+repo Savi-Swar/storage-engine commit 9051401e099e57f7d74b6a72b0bc1f0fd4b91ccb
+runner x86_64 nproc 4 mem 15G
+cmd: bash results/fillbench/2026-12-16-pipelined-commit/job.sh
+---
+CPU(s):                                  4
+Model name:                              Intel(R) Xeon(R) Platinum 8370C CPU @ 2.80GHz
+CPU(s) scaling MHz:                      125%
+C 9051401e099e57f7d74b6a72b0bc1f0fd4b91ccb, B 7fc9180ad216644af6a5c82b2d1fd54804114027
+/home/runner/work/_temp/offload/logs/tests-c.log:test result: ok. 15 passed; 0 failed; 0 ignored; 0 measured; 188 filtered out; finished in 1.08s
+/home/runner/work/_temp/offload/logs/tests-c-crash.log:test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.21s
+round 1 (b c) done, failed so far 0, load 4.42 3.29 1.54
+round 2 (c b) done, failed so far 0, load 4.64 3.81 2.10
+round 3 (b c) done, failed so far 0, load 3.44 3.76 2.44
+round 4 (c b) done, failed so far 0, load 3.26 3.74 2.72
+failed runs 0, fill noise floor 7.6%
+ R     all: B 188.5k/s, C 80.7k/s, C/B 0.426, flushes {'b': [16], 'c': [16]}
+ R b_first: B 190.1k/s, C 80.5k/s, C/B 0.424, flushes {'b': [16], 'c': [16]}
+ R c_first: B 185.1k/s, C 81.0k/s, C/B 0.438, flushes {'b': [16], 'c': [16]}
+Rt     all: B 181.9k/s, C 85.2k/s, C/B 0.469, flushes {'b': [16], 'c': [16]}; C/B wall 2.133, serial 0.505, gap 6.377, wal 2.095, mem 1.199, cpu 2.080, group 0.336
+Rt b_first: B 181.9k/s, C 85.3k/s, C/B 0.469, flushes {'b': [16], 'c': [16]}; C/B wall 2.133, serial 0.505, gap 6.377, wal 2.095, mem 1.199, cpu 2.080, group 0.336
+Rt c_first: B 182.1k/s, C 85.2k/s, C/B 0.468, flushes {'b': [16], 'c': [16]}; C/B wall 2.139, serial 0.505, gap 6.380, wal 2.087, mem 1.221, cpu 2.093, group 0.335
+ S     all: B 337.0k/s, C 89.7k/s, C/B 0.266, flushes {'b': [16], 'c': [16]}
+ S b_first: B 338.7k/s, C 89.6k/s, C/B 0.265, flushes {'b': [16], 'c': [16]}
+ S c_first: B 337.0k/s, C 89.7k/s, C/B 0.266, flushes {'b': [16], 'c': [16]}
+failed runs: 0
+--- rc=0 seconds=999
