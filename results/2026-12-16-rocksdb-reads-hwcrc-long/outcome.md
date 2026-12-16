@@ -19,8 +19,10 @@ This run replaces the short run (`../2026-12-16-rocksdb-reads-hwcrc/`,
 
 The jobs drew four CPU models. Throughput tells one story everywhere:
 this engine is faster on B and D and slower on read-only C. The read tail
-depends on the CPU. It is many times RocksDB's on the Xeon 6975P-C, and
-close to RocksDB's on the other three models.
+depends on the CPU. It is many times RocksDB's on the Xeon 6975P-C, 1.32x
+to 1.40x RocksDB's on B on the Xeon Platinum 8573C (still higher beyond
+the noise), and no different from RocksDB's beyond the noise on D on both
+EPYCs.
 
 | Cell | CPU                       | Ops/s, this engine / RocksDB | Verdict          | Read p99, this engine / RocksDB | p99 verdict                    |
 | ---- | ------------------------- | ---------------------------- | ---------------- | ------------------------------- | ------------------------------ |
@@ -44,6 +46,13 @@ follows:
 
 C's loss holds at 30-second phases.
 
+**One verdict differs from the short run's: D's read p99.** The short run
+had this engine's D read p99 higher, 2.42x to 2.74x RocksDB's, on all
+three of its jobs, all on the Xeon 6975P-C. This run's two D jobs drew
+AMD EPYCs and found no difference beyond the noise. The README gives this
+run's verdict and says it differs. The two runs drew different CPU
+models, so this does not show that longer phases changed D's tail.
+
 ## Runs and medians
 
 Medians of each engine's 6 runs per job:
@@ -66,7 +75,7 @@ Medians of each engine's 6 runs per job:
 | L3  | D ops/s 0.95 to 1.35                                  | 1.096 to 1.274                                                            | yes  |
 | L4  | read p99 B 2 to 8, C 6 to 20, D 1.5 to 8, all higher  | C 13.907 to 16.777, as predicted. B 8.014 and 8.123 on the Xeon 6975P-C (above 8) and 1.324 to 1.403 on the Xeon Platinum 8573C (below 2). D 1.009 to 1.105, no difference beyond the noise on both EPYCs | **no**, for B and D |
 | L5  | each cell within 0.15 of the short run's median       | within 0.13                                                               | yes  |
-| L6  | run phase at least 30 s in every run                  | 28.9 to 57.3 s; 6 of 72 runs under 30 s, all RocksDB on C (it ran C at up to 1.38M ops/s here, against 1.29M in the short run) | **no** |
+| L6  | run phase at least 30 s in every run                  | 28.9 to 57.3 s; 6 of 72 runs under 30 s, all RocksDB on C (its fastest C run was 1,385,388 ops/s here, against 1,287,557 in the short run) | **no** |
 | L7  | rate floor under 15%                                  | 3.8% to 8.9%                                                              | yes  |
 | L8  | hardware CRC32C on every job                          | 6 of 6                                                                    | yes  |
 

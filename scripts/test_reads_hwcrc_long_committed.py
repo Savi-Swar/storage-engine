@@ -76,6 +76,40 @@ class Committed(unittest.TestCase):
         self.assertIn("6 of 72 runs under 30 s, all RocksDB on C", self.outcome)
 
 
+class Words(unittest.TestCase):
+    def test_d_verdict_differs_and_the_readme_says_so(self):
+        short = json.loads((ROOT / "results/2026-12-16-rocksdb-reads-hwcrc/scored.json").read_text())
+        old = {j["cells"]["D"]["verdicts"]["read_p99"] for j in short["jobs"].values()}
+        new = {x["verdicts"]["read_p99"] for x in json.loads((RUN / "scored.json").read_text())["jobs"].values() if x["cell"] == "D"}
+        self.assertEqual((old, new), ({"this engine's read p99 higher"}, {"no difference beyond the noise"}))
+        self.assertIn("a different verdict from the earlier Dec 16 run with 1-second phases", (ROOT / "README.md").read_text())
+        self.assertIn("**One verdict differs from the short run's: D's read p99.**", flat(RUN / "outcome.md"))
+
+    def test_in_short_gives_each_models_read_tail(self):
+        jobs = json.loads((RUN / "scored.json").read_text())["jobs"]
+        b8573 = [r for x in jobs.values() if x["cell"] == "B" and "8573C" in x["cpu"] for r in (o["read_p99"] for o in x["orders"].values())]
+        self.assertEqual(len(b8573), 2)
+        self.assertIn(f"{min(b8573):.2f}x to {max(b8573):.2f}x RocksDB's on B on the Xeon Platinum 8573C (still higher beyond the noise)", flat(RUN / "outcome.md"))
+        short = json.loads((ROOT / "results/2026-12-16-rocksdb-reads-hwcrc/scored.json").read_text())
+        d = [o["read_p99"] for j in short["jobs"].values() for o in j["cells"]["D"]["orders"].values()]
+        self.assertIn(f"higher, {min(d):.2f}x to {max(d):.2f}x RocksDB's, on all three of its jobs", flat(RUN / "outcome.md"))
+
+    def test_the_fastest_rocksdb_c_runs(self):
+        def fastest(run):
+            return max(json.loads(p.read_text())["run"]["ops_per_sec"] for p in (ROOT / run).glob("runner/*/rows/*C.json")
+                       if json.loads(p.read_text())["engine"] == "rocksdb")
+        a = fastest("results/2026-12-16-rocksdb-reads-hwcrc-long")
+        b = fastest("results/2026-12-16-rocksdb-reads-hwcrc")
+        self.assertIn(f"its fastest C run was {a:,.0f} ops/s here, against {b:,.0f} in the short run", flat(RUN / "outcome.md"))
+
+    def test_the_current_audit_row_says_hardware(self):
+        audit = (ROOT / "docs/rocksdb-build-audit.md").read_text().splitlines()
+        row = [l for l in audit if "`2026-12-16-rocksdb-reads-hwcrc-long`" in l]
+        self.assertEqual(len(row), 1)
+        self.assertIn("| hardware (x86-64-v3 + PCLMULQDQ) |", row[0])
+        self.assertTrue(row[0].rstrip().endswith("| current |"), row[0])
+
+
 class Refusals(unittest.TestCase):
     """The scorer's checks fail on a tampered copy of one job."""
 
