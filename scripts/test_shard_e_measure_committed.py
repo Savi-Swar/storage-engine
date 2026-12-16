@@ -132,6 +132,73 @@ class Committed(unittest.TestCase):
         self.assertIn(f"insert p99 was {min(e8i):,.0f} to {max(e8i):,.0f} us at E8 and {min(e4i):,.0f} to {max(e4i):,.0f} us at E4", self.outcome)
 
 
+def runs(jobs):
+    for j in jobs:
+        for p in sorted((RUN / "runner" / j / "rows").glob("*.json")):
+            cell = p.stem.split("-")[-1]
+            shards = int(p.stem.split("-")[2][1:])
+            r = json.loads(p.read_text())
+            yield j, p.stem, r, sm.figures(cell, shards, r)
+
+
+class SingleRuns(unittest.TestCase):
+    def setUp(self):
+        self.outcome = flat(RUN / "outcome.md")
+
+    def span(self, jobs, k, fmt, arm=None):
+        v = [f[k] for j, n, r, f in runs(jobs) if arm is None or n.split("-")[2] == arm]
+        return f"{min(v):{fmt}} to {max(v):{fmt}}"
+
+    def test_the_medians_sentence_and_single_run_spreads(self):
+        self.assertIn("every figure below is a median of one arm in one run order (3 runs)", self.outcome)
+        self.assertIn(f"scan hit rate {self.span(E, 'scan_hit_rate', '.3f')} and evictions per operation "
+                      f"{self.span(E, 'evictions_per_op', '.2f')} across all E runs, E8 scan p99 "
+                      f"{self.span(E8, 'p99_scan', ',.0f')} us, and C read p99 {self.span(C, 'p99_read', '.1f', 's16')} us "
+                      f"with 16 shards and {self.span(C, 'p99_read', '.1f', 's64')} us with 64", self.outcome)
+
+    def test_the_three_odd_runs_followed_a_five_compaction_load(self):
+        odd = {(j, n) for j, n, r, f in runs(E) if f["scan_hit_rate"] > 0.64}
+        self.assertEqual(odd, {("49812470106", "r5-s16-s64-E8"), ("49812563402", "r5-s16-s64-E8"), ("49812653828", "r6-s64-s64-E4")})
+        loads = {(j, n): r["load"]["engine_stats_after_settle"]["compactions"] for j, n, r, f in runs(E)}
+        for k, v in loads.items():
+            self.assertEqual(v == 5, k in odd, k)
+        self.assertEqual({v for (j, n), v in loads.items() if j == "49812748295"}, {6, 8})
+        hit = [f["scan_hit_rate"] for j, n, r, f in runs(E) if (j, n) in odd]
+        ev = [f["evictions_per_op"] for j, n, r, f in runs(E) if (j, n) in odd]
+        self.assertIn(f"Their scan hit rate is {min(hit):.3f} to {max(hit):.3f} and they evict {min(ev):.2f} to {max(ev):.2f} times per operation", self.outcome)
+        self.assertIn("ran 5 compactions where every other load in those jobs ran 6", self.outcome)
+
+    def test_the_wait_per_contended_acquisition_table(self):
+        import statistics
+        for j in E + C:
+            per = {}
+            for _, n, r, f in runs([j]):
+                c = r["run"]["cache_stats"]["block"]
+                per.setdefault(n.split("-")[2], []).append((sum(c["contended_wait_ns"]) / sum(c["contended"]) / 1000, sum(c["contended"]) / r["ops"]))
+            w = [statistics.median(x[0] for x in per[a]) for a in ("s16", "s64")]
+            q = [statistics.median(x[1] for x in per[a]) for a in ("s16", "s64")]
+            with self.subTest(job=j):
+                self.assertRegex(self.outcome, rf"\| {j} \| \w+ \| [^|]+ \| {w[0]:.1f}, {w[1]:.1f} \| {q[0]:.3f}, {q[1]:.3f} \|")
+        self.assertIn("a quarter as many waits, each 2.6x to 3.2x as long", self.outcome)
+
+    def test_the_table_cache_is_held_more_often_than_the_block_cache_in_c(self):
+        for j, n, r, f in runs(C):
+            if n.split("-")[2] != "s64":
+                continue
+            t = sum(r["run"]["cache_stats"]["table"]["contended"])
+            b = sum(r["run"]["cache_stats"]["block"]["contended"])
+            self.assertEqual(r["run"]["cache_stats"]["table"]["shards"], 16)
+            self.assertGreater(t, b, n)
+
+    def test_inference_is_marked_and_the_prediction_is_corrected(self):
+        self.assertIn("That this extra tail is waiting for a CPU is an inference", self.outcome)
+        self.assertIn("I infer, without a per-operation measurement, that E at 8 client threads", self.outcome)
+        self.assertNotIn("Most of E's tail at 8 threads is waiting for a CPU", self.outcome)
+        old = flat(ROOT / "results/2026-12-12-block-cache-shards/outcome.md")
+        self.assertIn("rose to 1.66x (`s64`) and 2.29x (`s256`)", old)
+        self.assertIn("1.66x and 3.80x are 64 shards; 2.29x and 7.22x are 256 shards", self.outcome)
+
+
 class Refusals(unittest.TestCase):
     """The scorer's checks fail on a tampered copy of one job."""
 

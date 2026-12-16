@@ -8,6 +8,13 @@ Scored by `score.py` into `scored.json`.
 
 ## What the run shows
 
+Unless a line says otherwise, every figure below is a median of one arm
+in one run order (3 runs), and a range spans those medians. Single runs
+spread wider: for example, scan hit rate 0.626 to 0.642 and evictions
+per operation 5.06 to 5.34 across all E runs, E8 scan p99 499 to 1,241
+us, and C read p99 15.0 to 19.2 us with 16 shards and 7.4 to 8.3 us with
+64.
+
 **1. The E cost appears only with more client threads than vCPUs.**
 `s64` against `s16`, the paired per-round ratio, both orders:
 
@@ -33,6 +40,17 @@ every E job, in both arms:
 Hashing spreads blocks evenly, so 64 LRU lists of 4 MiB keep what 16
 lists of 16 MiB keep.
 
+Three single runs differ more: `r5-s16-s64` in both E8 jobs and
+`r6-s64-s64` in 49812653828, all with 64 shards. Their scan hit rate is
+0.641 to 0.642 and they evict 5.06 to 5.07 times per operation, about
+1.2 points and 3.5% off their jobs' other runs. Each followed a load that
+ran 5 compactions where every other load in those jobs ran 6. In
+49812748295, loads with 6 and 8 compactions fell on both arms and moved
+both arms' hit rate and evictions the same way. I read this as the loaded
+tree's shape, not the shard count (inference: all three 5-compaction
+loads happened before a 64-shard run, and three cases cannot rule out
+chance).
+
 **3. H3 does not apply to E here.** No compaction ran inside any E run
 phase: 2 flushes, 0 compactions, 0 trivial moves in every E run. The
 compaction share of lookups is zero because there was nothing to count.
@@ -45,6 +63,27 @@ per-shard cost does not slow inserts.
 found the lock held, per 1,000 cache calls: 0.26x to 0.28x of `s16`'s,
 in all 6 jobs.
 
+The waits that remain are longer. Wait per contended acquisition, the
+median per arm, 16 shards then 64:
+
+| job         | cell | CPU           | wait (us)     | contended acquisitions per operation |
+| ----------- | ---- | ------------- | ------------- | ------------------------------------ |
+| 49812470106 | E8   | Xeon 6975P-C  | 44.3, 119.8   | 0.996, 0.275 |
+| 49812563402 | E8   | AMD EPYC 9V74 | 58.3, 186.0   | 0.780, 0.209 |
+| 49812653828 | E4   | Xeon 6975P-C  | 1.3, 1.8      | 0.944, 0.245 |
+| 49812748295 | E4   | AMD EPYC 7763 | 2.1, 3.5      | 0.779, 0.201 |
+| 49812839610 | C8   | AMD EPYC 7763 | 104.7, 267.8  | 0.030, 0.008 |
+| 49815047292 | C8   | AMD EPYC 7763 | 104.8, 282.6  | 0.032, 0.009 |
+
+At 8 threads, 64 shards give a quarter as many waits, each 2.6x to 3.2x
+as long. Where E8's added tail comes from may be these longer waits
+(inference, not measured per operation).
+
+The table cache keeps 16 shards in both arms. In C8 its lock was found
+held more often per operation than the 64-shard block cache's; the rows
+record its counts under `cache_stats.table`, and this outcome does not
+analyse them.
+
 **6. P2 failed: the clients did not wait longer for a CPU in total.** At
 E8, client run-queue wait per operation was 0.96x to 0.98x `s16`'s, inside
 its floor. At 8 threads on 4 vCPUs the client threads spent half their
@@ -55,7 +94,10 @@ measure cannot see. Shard-dose's count of preemptions of 512 us or more
 (2.25x to 3.51x at 64 shards) points that way, but it counted a
 different thing on a different build.
 
-**7. Most of E's tail at 8 threads is waiting for a CPU, in both arms.**
+**7. E's p99s are many times higher at 8 threads than at 4, in both
+arms.** That this extra tail is waiting for a CPU is an inference: the
+clients wait for a CPU half the time on average (item 6), but this run
+did not measure how the waits fall on operations.
 
 On the Xeon 6975P-C, the one model with both cells, E8's figures over
 E4's, per arm:
@@ -111,16 +153,25 @@ What I expected and what came out:
 - **The test.** If 64 shards' extra tail is all in preempted operations,
   and the p99 of operations with no preemption does not rise, then the
   E8 cost is the scheduler's, not the engine's.
+- **A histogram of shard-lock waits**, per arm, to test whether E8's
+  added tail is the longer waits in item 5.
 - **P3 on a second model.** Run E8 and E4 on the same non-6975P-C model.
 
-**A question for control about the gate.** E at 8 client threads on 4
-vCPUs mostly measures CPU waiting: on the Xeon 6975P-C, E's p99s at 4
-threads are 3.73x to 22.02x lower than at 8, and 64 shards cost nothing
-there. Any change that
+**A question for control about the gate.** I infer, without a
+per-operation measurement, that E at 8 client threads on 4 vCPUs mostly
+measures CPU waiting: on the Xeon 6975P-C, E's p99s at 4 threads are
+3.73x to 22.02x lower than at 8, and 64 shards cost nothing there. Any change that
 removes the lock wait (more shards, or a lock-free hit path) may pay the
 same E8 cost by the same route. Should the gate also be judged at
 threads = vCPUs? Or should the lock-free hit path be tried against the
 current gate anyway?
+
+## Correction to the prediction
+
+The prediction's opening gives the Xeon Platinum 8573C cost of 64 shards
+as "scan 1.66x to 2.29x, insert 3.8x to 7.2x". In
+2026-12-12-block-cache-shards, 1.66x and 3.80x are 64 shards; 2.29x and
+7.22x are 256 shards.
 
 ## Limits
 
@@ -134,5 +185,13 @@ current gate anyway?
 - **Both arms carry the counters' cost.** Each cache call does a
   `try_lock` and reads a thread-local; this is a comparison between
   instrumented builds, not against main's binary.
+- **Test gaps in the code, left as found.** The code under `src` is kept
+  as the runners built it, so these are not fixed in this PR:
+  - CI does not build or test the `cache-stats` feature;
+  - no test pins the default of 16 shards;
+  - no test checks that the reset zeroes the contended counts.
+  - `ycsb.rs` says the run-queue figure is missing "without schedstats".
+    It is not: the runners have `kernel.sched_schedstats` 0 and still
+    report it.
 - **Run-queue time counts client threads only.** At E4 it is small and
   noisy (floors 16% to 22%).
