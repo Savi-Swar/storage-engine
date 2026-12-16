@@ -1,0 +1,22 @@
+repo Savi-Swar/storage-engine commit e302fc43923b2695a2ecbd8a0b4c43dcd849b55d
+runner x86_64 nproc 4 mem 15G
+cmd: CELLS='S1 R1' bash results/fillbench/2026-12-16-rocksdb-h2h/job.sh
+---
+CPU(s):                                  4
+Model name:                              AMD EPYC 7763 64-Core Processor
+Thread(s) per core:                      2
+Core(s) per socket:                      2
+Hypervisor vendor:                       Microsoft
+commit e302fc43923b2695a2ecbd8a0b4c43dcd849b55d, cells S1 R1, rounds 4
+test result: ok. 26 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.75s
+round 1 (o l) done, failed so far 0, load 6.25 4.87 2.83
+round 2 (l o) done, failed so far 0, load 5.66 5.31 3.44
+round 3 (o l) done, failed so far 0, load 5.90 5.28 3.80
+round 4 (l o) done, failed so far 0, load 5.66 5.50 4.20
+noise floor (widest spread of one engine's rate in one order): 4.3%
+S1 o_first: RocksDB 105889/s, this engine 560469/s; rate l/o 5.295, write_amp l/o 1.122
+S1 l_first: RocksDB 105498/s, this engine 554531/s; rate l/o 5.257, write_amp l/o 1.169
+R1 o_first: RocksDB 89048/s, this engine 312339/s; rate l/o 3.508, write_amp l/o 1.512
+R1 l_first: RocksDB 86617/s, this engine 320262/s; rate l/o 3.698, write_amp l/o 1.500
+failed runs: 0
+--- rc=0 seconds=1359

@@ -2813,6 +2813,112 @@
    ]
   },
   {
+   "text": "on Linux runners (Dec 16, main's code, RocksDB's statistics off, 6 jobs on 3 CPU models, both run orders, medians of 2 rounds per order) this engine writes faster than RocksDB beyond the noise in 10 of 12 fill results, by an amount that depends on the CPU: at 100 B, fillseq 2.14x to 5.30x and fillrandom 1.25x to 3.70x RocksDB's rate (Intel Xeon 6975P-C 2.14x to 2.28x and 1.25x to 1.34x; AMD EPYC 7763, where RocksDB wrote 3.6x slower than on the Xeon, 5.26x to 5.30x and 3.51x to 3.70x); at 1000 B, fillseq 1.15x to 1.95x and fillrandom 0.95x to 1.33x, faster on both AMD EPYC 9V74 jobs and no difference beyond a 26.8% noise floor on the Xeon job; write amplification 1.01x to 1.57x RocksDB's. Runners have 4 vCPUs; the laptop has not been rerun ([outcome](results/fillbench/2026-12-16-rocksdb-h2h/outcome.md)). Before, Dec 7, on the laptop",
+   "checks": [
+    {
+     "value": "Dec 16",
+     "why": "the date of the head-to-head against RocksDB (results/fillbench/2026-12-16-rocksdb-h2h/)"
+    },
+    {
+     "value": "6 jobs on 3 CPU models",
+     "expr": "str(len(load('results/fillbench/2026-12-16-rocksdb-h2h/scored.json')['jobs'])) + ' jobs on ' + str(len({j['cpu'] for j in load('results/fillbench/2026-12-16-rocksdb-h2h/scored.json')['jobs'].values()})) + ' CPU models'"
+    },
+    {
+     "value": "2 rounds per order",
+     "expr": "str(int(grep('results/fillbench/2026-12-16-rocksdb-h2h/job.sh', r'ROUNDS=\\$\\{ROUNDS:-(\\d+)\\}')) // 2) + ' rounds per order'"
+    },
+    {
+     "value": "10 of 12 fill results",
+     "expr": "str(len([1 for j in load('results/fillbench/2026-12-16-rocksdb-h2h/scored.json')['jobs'].values() for c, v in j['cells'].items() if c in ('S1','R1','S2','R2') and v['verdict'] == 'this engine faster'])) + ' of ' + str(len([1 for j in load('results/fillbench/2026-12-16-rocksdb-h2h/scored.json')['jobs'].values() for c in j['cells'] if c in ('S1','R1','S2','R2')])) + ' fill results'"
+    },
+    {
+     "value": "100 B",
+     "why": "the value size of cells S1 and R1 (results/fillbench/2026-12-16-rocksdb-h2h/job.sh)"
+    },
+    {
+     "value": "fillseq 2.14x to 5.30x",
+     "expr": "'fillseq ' + f(min([v for j in load('results/fillbench/2026-12-16-rocksdb-h2h/scored.json')['jobs'].values() for c in ('S1',) if c in j['cells'] for v in j['cells'][c]['l_over_o']['rate'].values()]), '.2f') + 'x to ' + f(max([v for j in load('results/fillbench/2026-12-16-rocksdb-h2h/scored.json')['jobs'].values() for c in ('S1',) if c in j['cells'] for v in j['cells'][c]['l_over_o']['rate'].values()]), '.2f') + 'x'"
+    },
+    {
+     "value": "fillrandom 1.25x to 3.70x",
+     "expr": "'fillrandom ' + f(min([v for j in load('results/fillbench/2026-12-16-rocksdb-h2h/scored.json')['jobs'].values() for c in ('R1',) if c in j['cells'] for v in j['cells'][c]['l_over_o']['rate'].values()]), '.2f') + 'x to ' + f(max([v for j in load('results/fillbench/2026-12-16-rocksdb-h2h/scored.json')['jobs'].values() for c in ('R1',) if c in j['cells'] for v in j['cells'][c]['l_over_o']['rate'].values()]), '.2f') + 'x'"
+    },
+    {
+     "value": "Intel Xeon 6975P-C 2.14x to 2.28x and 1.25x to 1.34x",
+     "expr": "'Intel Xeon 6975P-C ' + f(min([v for j in load('results/fillbench/2026-12-16-rocksdb-h2h/scored.json')['jobs'].values() if '6975P-C' in j['cpu'] for c in ('S1',) if c in j['cells'] for v in j['cells'][c]['l_over_o']['rate'].values()]), '.2f') + 'x to ' + f(max([v for j in load('results/fillbench/2026-12-16-rocksdb-h2h/scored.json')['jobs'].values() if '6975P-C' in j['cpu'] for c in ('S1',) if c in j['cells'] for v in j['cells'][c]['l_over_o']['rate'].values()]), '.2f') + 'x' + ' and ' + f(min([v for j in load('results/fillbench/2026-12-16-rocksdb-h2h/scored.json')['jobs'].values() if '6975P-C' in j['cpu'] for c in ('R1',) if c in j['cells'] for v in j['cells'][c]['l_over_o']['rate'].values()]), '.2f') + 'x to ' + f(max([v for j in load('results/fillbench/2026-12-16-rocksdb-h2h/scored.json')['jobs'].values() if '6975P-C' in j['cpu'] for c in ('R1',) if c in j['cells'] for v in j['cells'][c]['l_over_o']['rate'].values()]), '.2f') + 'x'"
+    },
+    {
+     "value": "AMD EPYC 7763",
+     "why": "the runner CPU of job 49744197641 (its machine.txt; score.py checks it)"
+    },
+    {
+     "value": "3.6x slower",
+     "expr": "f(max(j['cells']['S1']['rates']['o'][o] for j in load('results/fillbench/2026-12-16-rocksdb-h2h/scored.json')['jobs'].values() if '6975P-C' in j['cpu'] and 'S1' in j['cells'] for o in ('o_first','l_first')) / min(j['cells']['S1']['rates']['o'][o] for j in load('results/fillbench/2026-12-16-rocksdb-h2h/scored.json')['jobs'].values() if '7763' in j['cpu'] for o in ('o_first','l_first')), '.1f') + 'x slower'"
+    },
+    {
+     "value": "5.26x to 5.30x and 3.51x to 3.70x",
+     "expr": "f(min([v for j in load('results/fillbench/2026-12-16-rocksdb-h2h/scored.json')['jobs'].values() if '7763' in j['cpu'] for c in ('S1',) if c in j['cells'] for v in j['cells'][c]['l_over_o']['rate'].values()]), '.2f') + 'x to ' + f(max([v for j in load('results/fillbench/2026-12-16-rocksdb-h2h/scored.json')['jobs'].values() if '7763' in j['cpu'] for c in ('S1',) if c in j['cells'] for v in j['cells'][c]['l_over_o']['rate'].values()]), '.2f') + 'x' + ' and ' + f(min([v for j in load('results/fillbench/2026-12-16-rocksdb-h2h/scored.json')['jobs'].values() if '7763' in j['cpu'] for c in ('R1',) if c in j['cells'] for v in j['cells'][c]['l_over_o']['rate'].values()]), '.2f') + 'x to ' + f(max([v for j in load('results/fillbench/2026-12-16-rocksdb-h2h/scored.json')['jobs'].values() if '7763' in j['cpu'] for c in ('R1',) if c in j['cells'] for v in j['cells'][c]['l_over_o']['rate'].values()]), '.2f') + 'x'"
+    },
+    {
+     "value": "1000 B",
+     "why": "the value size of cells S2 and R2"
+    },
+    {
+     "value": "fillseq 1.15x to 1.95x",
+     "expr": "'fillseq ' + f(min([v for j in load('results/fillbench/2026-12-16-rocksdb-h2h/scored.json')['jobs'].values() for c in ('S2',) if c in j['cells'] for v in j['cells'][c]['l_over_o']['rate'].values()]), '.2f') + 'x to ' + f(max([v for j in load('results/fillbench/2026-12-16-rocksdb-h2h/scored.json')['jobs'].values() for c in ('S2',) if c in j['cells'] for v in j['cells'][c]['l_over_o']['rate'].values()]), '.2f') + 'x'"
+    },
+    {
+     "value": "fillrandom 0.95x to 1.33x",
+     "expr": "'fillrandom ' + f(min([v for j in load('results/fillbench/2026-12-16-rocksdb-h2h/scored.json')['jobs'].values() for c in ('R2',) if c in j['cells'] for v in j['cells'][c]['l_over_o']['rate'].values()]), '.2f') + 'x to ' + f(max([v for j in load('results/fillbench/2026-12-16-rocksdb-h2h/scored.json')['jobs'].values() for c in ('R2',) if c in j['cells'] for v in j['cells'][c]['l_over_o']['rate'].values()]), '.2f') + 'x'"
+    },
+    {
+     "value": "both AMD EPYC 9V74 jobs",
+     "expr": "('both AMD EPYC 9V74 jobs' if [j['cells'][c]['verdict'] for j in load('results/fillbench/2026-12-16-rocksdb-h2h/scored.json')['jobs'].values() if '9V74' in j['cpu'] for c in ('S2','R2')] == ['this engine faster'] * 4 else 'no')"
+    },
+    {
+     "value": "26.8% noise floor on the Xeon job",
+     "expr": "f(100 * max(j['noise_floor'] for j in load('results/fillbench/2026-12-16-rocksdb-h2h/scored.json')['jobs'].values() if '6975P-C' in j['cpu'] and 'S2' in j['cells']), '.1f') + '% noise floor on the Xeon job' if [j['cells'][c]['verdict'] for j in load('results/fillbench/2026-12-16-rocksdb-h2h/scored.json')['jobs'].values() if '6975P-C' in j['cpu'] and 'S2' in j['cells'] for c in ('S2','R2')] == ['no difference beyond the noise'] * 2 else 'no'"
+    },
+    {
+     "value": "1.01x to 1.57x",
+     "expr": "f(min([v for j in load('results/fillbench/2026-12-16-rocksdb-h2h/scored.json')['jobs'].values() for c in ('S1','R1','S2','R2',) if c in j['cells'] for v in j['cells'][c]['l_over_o']['write_amp'].values()]), '.2f') + 'x to ' + f(max([v for j in load('results/fillbench/2026-12-16-rocksdb-h2h/scored.json')['jobs'].values() for c in ('S1','R1','S2','R2',) if c in j['cells'] for v in j['cells'][c]['l_over_o']['write_amp'].values()]), '.2f') + 'x'"
+    },
+    {
+     "value": "4 vCPUs",
+     "why": "each job's machine.txt: CPU(s): 4"
+    },
+    {
+     "value": "2026-12-16-rocksdb-h2h",
+     "why": "the results folder of the Dec 16 head-to-head (link target)"
+    },
+    {
+     "value": "Dec 7",
+     "why": "the date of the RocksDB fill runs in the dated line that follows (results/fillbench/2026-12-07T1300Z/)"
+    }
+   ]
+  },
+  {
+   "text": "Superseded on Linux runners: on Dec 16, with main's code and RocksDB's statistics off, this engine wrote faster than RocksDB beyond the noise in 10 of 12 fill results ([outcome](results/fillbench/2026-12-16-rocksdb-h2h/outcome.md), figures in the table at the top). This section is the Dec 7 laptop measurement, kept as it was; the laptop has not been rerun.",
+   "checks": [
+    {
+     "value": "Dec 16",
+     "why": "the date of the head-to-head against RocksDB"
+    },
+    {
+     "value": "10 of 12 fill results",
+     "expr": "str(len([1 for j in load('results/fillbench/2026-12-16-rocksdb-h2h/scored.json')['jobs'].values() for c, v in j['cells'].items() if c in ('S1','R1','S2','R2') and v['verdict'] == 'this engine faster'])) + ' of ' + str(len([1 for j in load('results/fillbench/2026-12-16-rocksdb-h2h/scored.json')['jobs'].values() for c in j['cells'] if c in ('S1','R1','S2','R2')])) + ' fill results'"
+    },
+    {
+     "value": "2026-12-16-rocksdb-h2h",
+     "why": "the results folder of the Dec 16 head-to-head (link target)"
+    },
+    {
+     "value": "Dec 7",
+     "why": "the date of this section's laptop runs (results/fillbench/2026-12-07T1300Z/)"
+    }
+   ]
+  },
+  {
    "text": "a loss: this engine (before PR 57's trivial-move change) writes at 0.59x to 0.69x RocksDB's rate, with 1.06x to 1.65x its write amplification (3 runs per engine in each cell; the summary script calls RocksDB faster in all 4 cells, with no overlap between the engines' throughput ranges); PR 57 then cut fillseq write amplification to 2.50 and 2.29 in a partial slot (19 of 24 steps), but throughput did not improve (0.68x and 0.62x RocksDB's on fillseq)",
    "checks": [
     {
@@ -3936,7 +4042,7 @@
    ]
   },
   {
-   "text": "After, Dec 15: an inline-key memtable node made this engine's own fillrandom 1.10x to 1.16x and fillseq 1.09x to 1.15x as fast as the build before it, on 3 Linux runners in both run orders; RocksDB was not part of those runs, so the ratios to RocksDB above are the Dec 7 figures, from before that change",
+   "text": "After, Dec 15: an inline-key memtable node made this engine's own fillrandom 1.10x to 1.16x and fillseq 1.09x to 1.15x as fast as the build before it, on 3 Linux runners in both run orders; RocksDB was not part of those runs; the Dec 16 runner figures above include that change and the spin handoff",
    "checks": [
     {
      "value": "Dec 15",
@@ -3963,8 +4069,8 @@
      "expr": "str(len(load('results/fillbench/2026-12-15-inline-key-fill/scored.json')['jobs'])) + ' Linux runners'"
     },
     {
-     "value": "Dec 7",
-     "why": "the date of the RocksDB fill runs in the row above (results/fillbench/2026-12-07T1300Z/)"
+     "value": "Dec 16",
+     "why": "the date of the head-to-head against RocksDB (results/fillbench/2026-12-16-rocksdb-h2h/)"
     }
    ]
   },

@@ -1,0 +1,26 @@
+repo Savi-Swar/storage-engine commit e302fc43923b2695a2ecbd8a0b4c43dcd849b55d
+runner x86_64 nproc 4 mem 15G
+cmd: CELLS='S2 R2 A B' bash results/fillbench/2026-12-16-rocksdb-h2h/job.sh
+---
+CPU(s):                                  4
+Model name:                              AMD EPYC 9V74 80-Core Processor
+Thread(s) per core:                      2
+Core(s) per socket:                      2
+Hypervisor vendor:                       Microsoft
+commit e302fc43923b2695a2ecbd8a0b4c43dcd849b55d, cells S2 R2 A B, rounds 4
+test result: ok. 26 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.88s
+round 1 (o l) done, failed so far 0, load 3.12 3.55 2.10
+round 2 (l o) done, failed so far 0, load 3.65 3.60 2.31
+round 3 (o l) done, failed so far 0, load 3.43 3.79 2.58
+round 4 (l o) done, failed so far 0, load 3.96 3.89 2.78
+noise floor (widest spread of one engine's rate in one order): 6.4%
+S2 o_first: RocksDB 102386/s, this engine 188829/s; rate l/o 1.845, write_amp l/o 1.014
+S2 l_first: RocksDB 101321/s, this engine 187427/s; rate l/o 1.850, write_amp l/o 1.015
+R2 o_first: RocksDB 86488/s, this engine 115289/s; rate l/o 1.333, write_amp l/o 1.118
+R2 l_first: RocksDB 87185/s, this engine 115049/s; rate l/o 1.320, write_amp l/o 1.100
+A o_first: RocksDB 160789/s, this engine 370020/s; rate l/o 2.301, read_p99 l/o 0.607
+A l_first: RocksDB 159632/s, this engine 365821/s; rate l/o 2.292, read_p99 l/o 0.585
+B o_first: RocksDB 747523/s, this engine 1039487/s; rate l/o 1.391, read_p99 l/o 1.066
+B l_first: RocksDB 734944/s, this engine 1009045/s; rate l/o 1.374, read_p99 l/o 1.098
+failed runs: 0
+--- rc=0 seconds=982

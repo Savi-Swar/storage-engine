@@ -1,0 +1,22 @@
+repo Savi-Swar/storage-engine commit e302fc43923b2695a2ecbd8a0b4c43dcd849b55d
+runner x86_64 nproc 4 mem 15G
+cmd: CELLS='S1 R1' bash results/fillbench/2026-12-16-rocksdb-h2h/job.sh
+---
+CPU(s):                                  4
+Model name:                              Intel(R) Xeon(R) 6975P-C
+Thread(s) per core:                      2
+Core(s) per socket:                      2
+Hypervisor vendor:                       KVM
+commit e302fc43923b2695a2ecbd8a0b4c43dcd849b55d, cells S1 R1, rounds 4
+test result: ok. 26 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.73s
+round 1 (o l) done, failed so far 0, load 6.51 4.24 2.10
+round 2 (l o) done, failed so far 0, load 6.96 5.12 2.61
+round 3 (o l) done, failed so far 0, load 6.93 5.62 3.02
+round 4 (l o) done, failed so far 0, load 7.29 6.13 3.44
+noise floor (widest spread of one engine's rate in one order): 8.5%
+S1 o_first: RocksDB 359326/s, this engine 819520/s; rate l/o 2.284, write_amp l/o 1.251
+S1 l_first: RocksDB 374487/s, this engine 817156/s; rate l/o 2.182, write_amp l/o 1.227
+R1 o_first: RocksDB 314685/s, this engine 407534/s; rate l/o 1.295, write_amp l/o 1.565
+R1 l_first: RocksDB 300915/s, this engine 375036/s; rate l/o 1.246, write_amp l/o 1.515
+failed runs: 0
+--- rc=0 seconds=738
