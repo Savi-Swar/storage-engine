@@ -13,11 +13,12 @@ size and merges neighbours (`tests/rebalance.rs`).
 
 ## What is built, and where it deviates from the design below
 
-- **The map file is still the authority.** The shard map is a JSON file
-  the admin owns (`rkv init-map`, `rkv split --map`, `rkv get --map`);
-  the admin's map is also the shard-id authority
-  (`ShardMap::next_shard_id`). A meta group that can store the map exists
-  since PR 1 of that work (next item), but nothing uses it yet.
+- **The map lives in a file or in the meta group.** Every admin command
+  takes `--map FILE` (a JSON file the admin owns, as before) or `--meta
+  host:port,...` (the meta group, below). Either way the admin's map is
+  the shard-id authority (`ShardMap::next_shard_id`). `ShardedClient`
+  still routes by a map it is handed; it does not fetch one from the meta
+  group yet.
 - **Meta group, PR 1: the group and its two operations.** What is built:
   - The meta group is an ordinary `Server` started with shard id
     `META_SHARD` (`u64::MAX`, never handed out to a data shard) and
@@ -85,8 +86,57 @@ size and merges neighbours (`tests/rebalance.rs`).
     conflicted CAS replayed after a later map (the second review's
     reproduction), the refused maps and ids, and the admin requests
     above.
-  - Not yet: the admin, the `rkv` CLI and `ShardedClient` still read and
-    write the map file, and data requests carry no epoch. Servers do
+  - Not yet: `ShardedClient` does not read the map from the meta group
+    (the CLI's `get --meta` reads it once and hands it over), and data
+    requests carry no epoch.
+- **Meta group, PR 2: the admin and the CLI use it** (`MetaAdmin`,
+  `src/replicated/meta_admin.rs`; `rkv ... --meta`). Every map change is
+  `MetaClient::cas` from the epoch just read, and a conflict is never
+  overwritten: the map is read again and the change planned again from
+  it.
+  - A change that touches only the map (`add-node`) is one CAS, rerun on
+    the fresh map after a conflict. Two admins adding different nodes at
+    once both land; a node id already known at another address is
+    refused.
+  - A structural change (split, merge, replica move) also touches the
+    cluster, so it is claimed first: the admin waits until the map has no
+    `pending` change, plans the step on the latest map, and installs that
+    map with the step as `pending` (epoch + 1). Only then does it act on
+    the cluster, with the file-based `Admin` on the claimed map. Then it
+    applies the step to the latest map, clears `pending`, and CASes again
+    (epoch + 1; a conflict re-reads). So two admins never act on the
+    cluster from one map, and a split's new shard id comes from the map
+    it claimed: two admins never pick one id.
+  - What each command does when it loses a CAS or finds another change
+    pending: it waits for that change and re-plans. `split K` is redone on
+    the new map (K may now be in another shard) and refused if K already
+    starts a shard. `merge L` is refused if L or its right neighbour as of
+    the call is gone or changed. `move-replica` is refused if the replica
+    is gone or the destination already has one. `rebalance` plans each
+    move on the latest map, so two at once stop at a balanced map.
+    `split-large` skips a shard another admin merged away or already split
+    at that key.
+  - An admin that stops with a change claimed leaves it `pending`; other
+    structural changes wait for it (`MetaAdmin::timeout`) and then fail,
+    naming `rkv resume --meta`. That command carries the step out (each
+    cluster step is idempotent or checks state first, as for a re-run with
+    a map file) and records it. `resume --abandon` drops it without
+    touching the cluster, for a step known not to have started there.
+  - `rkv init-map --meta` installs the first map (expect 0, epoch 1) and
+    never replaces one; `rkv meta-server` runs a meta replica. A map file
+    never has `pending`, and a file written before the field reads as
+    none pending.
+  - The meta group's epochs are not the file's: each structural change
+    takes two (claim, record).
+  - `tests/meta_admin.rs`: the CLI's init-map, put, split, add-node,
+    rebalance and merge with `--meta` end with the map the same commands
+    give with `--map` (layout and next id; not the epoch); 20 rounds of
+    concurrent add-node lose nothing; admins waiting on a pending split
+    or merge redo or refuse their own; an unfinished change makes others
+    give up and is dropped by `resume --abandon`; and two admins split
+    from one epoch for eight rounds (same key: one wins, one refused;
+    different keys: both done, distinct ids), the map matching the
+    ranges the leaders serve after each round. Servers do
   not carry the map: each knows its own bounds (from its MANIFEST) and the
   shards that split off from it (`\x00\x00rkv/children`, an engine key
   exempt from bounds). A request for a key outside the bounds gets
@@ -267,9 +317,9 @@ size and merges neighbours (`tests/rebalance.rs`).
   progress: the routing deadline is extended, up to a bound. Otherwise the
   dead shard's full per-request timeout would use up the whole deadline
   before the refresh could help.
-- Not built: epochs on data requests. The meta group exists (above), but
-  the admin, the CLI and the clients do not use it yet, so the admin's map
-  file is still the authority. (Cross-shard transactions, listed here
+- Not built: epochs on data requests. The admin and the CLI use the meta
+  group with `--meta` (above); `ShardedClient` does not fetch its map from
+  it yet. (Cross-shard transactions, listed here
   before, are built: `docs/txn-2pc.md`.)
 - Known gaps:
   - **Zombie replica after a move.** A founding member of a child that was

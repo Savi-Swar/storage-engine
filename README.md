@@ -666,6 +666,21 @@ cargo run --release --bin rkv -- status --map shards.json
 cargo run --release --bin rkv -- rebalance --map shards.json --watch 10   # automatic: split, merge, rebalance every 10 s
 ```
 
+The same commands take `--meta HOST:PORT,...` instead of `--map`, to keep
+the map in the meta group (a three-replica Raft group, `rkv meta-server`).
+Every map change is then a compare-and-set from the epoch just read. A
+split, merge or move is claimed in the map before it touches the cluster,
+so two admins at once make one change at a time; the one that loses
+re-reads and redoes its step or refuses it (`docs/sharding.md`):
+
+```bash
+M=127.0.0.1:7900,127.0.0.1:7910,127.0.0.1:7920   # rkv meta-server --id 1..3 --peer 1=127.0.0.1:7900 ...
+cargo run --release --bin rkv -- init-map --meta $M --node 1=127.0.0.1:7100 --node 2=127.0.0.1:7200 --node 3=127.0.0.1:7300
+cargo run --release --bin rkv -- split --meta $M m
+cargo run --release --bin rkv -- rebalance --meta $M
+cargo run --release --bin rkv -- resume --meta $M      # finish a change an admin left pending
+```
+
 `tests/rebalance.rs` covers two scenarios:
 - **Join and rebalance.** Four nodes; split by size and by key into three
   shards; node 4 joins empty and `rebalance` moves two replicas onto it.
@@ -691,7 +706,8 @@ CLI in CI, and checks that every replica of a shard agrees on its voters.
 That check found a membership bug the in-process tests missed.
 
 Deviations from the design are listed in `docs/sharding.md`:
-- no meta group yet; the admin assigns shard ids;
+- the admin assigns shard ids, from a map file or the meta group;
+  `ShardedClient` does not fetch its map from the meta group yet;
 - the address convention;
 - merge copies rows through the left shard's log instead of hard-linking
   files, because after a rebalance the two groups no longer share a

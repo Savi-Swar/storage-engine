@@ -25,9 +25,37 @@
 //! `--peer` addresses are node bases: shard 0 listens exactly there, so an
 //! unsharded deployment is unchanged. Leave a gap of ports above each base
 //! for the shards a node may come to host.
+//!
+//! ```text
+//! # the shard map in the meta group instead of a file: its own three-node
+//! # Raft group (the server's peers are the meta group's replicas only)
+//! rkv meta-server --id 1 --dir ./m1 --peer 1=127.0.0.1:7900 --peer 2=127.0.0.1:7910 --peer 3=127.0.0.1:7920
+//! rkv meta-server --id 2 --dir ./m2 --peer 1=127.0.0.1:7900 --peer 2=127.0.0.1:7910 --peer 3=127.0.0.1:7920
+//! rkv meta-server --id 3 --dir ./m3 --peer 1=127.0.0.1:7900 --peer 2=127.0.0.1:7910 --peer 3=127.0.0.1:7920
+//! M=127.0.0.1:7900,127.0.0.1:7910,127.0.0.1:7920
+//! rkv init-map  --meta $M --node 1=127.0.0.1:7100 --node 2=... --node 3=...
+//! rkv split     --meta $M m              # every admin command takes --meta
+//! rkv add-node  --meta $M 4=127.0.0.1:7400
+//! rkv rebalance --meta $M
+//! rkv show-map  --meta $M
+//! rkv get       --meta $M key            # routes by the meta group's map
+//! rkv resume    --meta $M                # finish a change an admin left pending
+//! ```
+//!
+//! With `--meta`, every map change is a compare-and-set from the epoch just
+//! read, and a structural change (split, merge, replica move) is claimed in
+//! the map before it touches the cluster, so two admins never act on one
+//! map at once: the one whose CAS loses reads the map again and plans its
+//! step again from it, and refuses (with an error naming why) a step that
+//! no longer applies. A key that already starts a shard is not split
+//! again; a merge or move whose shard or replica is gone is refused;
+//! `rebalance` plans each move on the latest map. See `docs/sharding.md`.
 
 use clap::{Parser, Subcommand};
-use lsm::replicated::{Admin, Client, Node, NodeConfig, ShardMap, ShardedClient};
+use lsm::replicated::{
+    Admin, Client, MetaAdmin, Node, NodeConfig, Server, ServerConfig, ShardMap, ShardedClient,
+    META_SHARD,
+};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::time::Duration;
@@ -38,10 +66,26 @@ enum Target {
     Addrs(Client),
     // Boxed: the sharded client is several times the size of `Client`.
     Map(PathBuf, Box<ShardedClient>),
+    /// Routed by the meta group's map.
+    Meta(Box<ShardedClient>),
 }
 
 impl Target {
-    fn open(addr: Vec<String>, map: Option<PathBuf>, cluster: u64) -> Target {
+    fn open(addr: Vec<String>, map: Option<PathBuf>, meta: Vec<String>, cluster: u64) -> Target {
+        if !meta.is_empty() {
+            assert!(
+                map.is_none() && addr.is_empty(),
+                "give one of --addr, --map, --meta"
+            );
+            // Read once; what the client learns is not written back (the
+            // meta group's map is changed by admins only).
+            let m = MetaAdmin::new(meta, cluster)
+                .map()
+                .expect("read the shard map");
+            let mut c = ShardedClient::new(m);
+            c.cluster = cluster;
+            return Target::Meta(Box::new(c));
+        }
         match map {
             Some(p) => {
                 let m = ShardMap::load(&p).unwrap_or_else(|e| panic!("load {}: {e}", p.display()));
@@ -61,28 +105,28 @@ impl Target {
     fn put(&mut self, k: &[u8], v: &[u8]) {
         match self {
             Target::Addrs(c) => c.put(k, v).expect("put"),
-            Target::Map(_, c) => c.put(k, v).expect("put"),
+            Target::Map(_, c) | Target::Meta(c) => c.put(k, v).expect("put"),
         }
     }
 
     fn get(&mut self, k: &[u8]) -> Option<Vec<u8>> {
         match self {
             Target::Addrs(c) => c.get(k).expect("get"),
-            Target::Map(_, c) => c.get(k).expect("get"),
+            Target::Map(_, c) | Target::Meta(c) => c.get(k).expect("get"),
         }
     }
 
     fn delete(&mut self, k: &[u8]) {
         match self {
             Target::Addrs(c) => c.delete(k).expect("delete"),
-            Target::Map(_, c) => c.delete(k).expect("delete"),
+            Target::Map(_, c) | Target::Meta(c) => c.delete(k).expect("delete"),
         }
     }
 
     fn scan(&mut self, start: &[u8], end: Option<&[u8]>, limit: u64) -> Vec<(Vec<u8>, Vec<u8>)> {
         match self {
             Target::Addrs(c) => c.scan(start, end, limit).expect("scan"),
-            Target::Map(_, c) => c.scan(start, end, limit).expect("scan"),
+            Target::Map(_, c) | Target::Meta(c) => c.scan(start, end, limit).expect("scan"),
         }
     }
 
@@ -169,6 +213,9 @@ enum Cmd {
         /// Shard map file (routes by key instead of --addr).
         #[arg(long)]
         map: Option<PathBuf>,
+        /// Meta group replicas: route by the map it holds.
+        #[arg(long, value_delimiter = ',')]
+        meta: Vec<String>,
         key: String,
         value: String,
     },
@@ -177,6 +224,8 @@ enum Cmd {
         addr: Vec<String>,
         #[arg(long)]
         map: Option<PathBuf>,
+        #[arg(long, value_delimiter = ',')]
+        meta: Vec<String>,
         key: String,
     },
     Del {
@@ -184,6 +233,8 @@ enum Cmd {
         addr: Vec<String>,
         #[arg(long)]
         map: Option<PathBuf>,
+        #[arg(long, value_delimiter = ',')]
+        meta: Vec<String>,
         key: String,
     },
     Scan {
@@ -191,6 +242,8 @@ enum Cmd {
         addr: Vec<String>,
         #[arg(long)]
         map: Option<PathBuf>,
+        #[arg(long, value_delimiter = ',')]
+        meta: Vec<String>,
         #[arg(long, default_value = "")]
         start: String,
         #[arg(long)]
@@ -198,41 +251,68 @@ enum Cmd {
         #[arg(long, default_value_t = 100)]
         limit: u64,
     },
-    /// Write a shard map with one shard over the whole key space.
+    /// Write a shard map with one shard over the whole key space to --out,
+    /// or install it in the meta group (refused if it holds one already).
     InitMap {
         /// `id=host:base_port`, repeated once per node.
         #[arg(long = "node")]
         nodes: Vec<String>,
+        #[arg(long, required_unless_present = "meta", conflicts_with = "meta")]
+        out: Option<PathBuf>,
+        #[arg(long, value_delimiter = ',')]
+        meta: Vec<String>,
+    },
+    /// Run one replica of the meta group (the Raft group holding the shard
+    /// map). `--peer` lists the meta group's replicas, this one included;
+    /// each listens exactly at its address.
+    MetaServer {
         #[arg(long)]
-        out: PathBuf,
+        id: u64,
+        #[arg(long)]
+        dir: PathBuf,
+        #[arg(long = "peer")]
+        peers: Vec<String>,
+        #[arg(long, default_value_t = 10)]
+        tick_ms: u64,
+        #[arg(long, default_value_t = 15)]
+        election_tick: usize,
+    },
+    /// Finish the structural change an admin left pending in the meta
+    /// group's map (it stopped, or the cluster refused a step), or with
+    /// --abandon drop it from the map without touching the cluster.
+    Resume {
+        #[arg(long, value_delimiter = ',', required = true)]
+        meta: Vec<String>,
+        #[arg(long)]
+        abandon: bool,
     },
     /// Split the shard owning `at` there; the map file is updated.
     Split {
-        #[arg(long)]
-        map: PathBuf,
+        #[command(flatten)]
+        src: MapArgs,
         at: String,
     },
     /// Print the shard map.
     ShowMap {
-        #[arg(long)]
-        map: PathBuf,
+        #[command(flatten)]
+        src: MapArgs,
     },
     /// Record a new node (started with `server --join`) in the map.
     AddNode {
-        #[arg(long)]
-        map: PathBuf,
+        #[command(flatten)]
+        src: MapArgs,
         /// `id=host:base_port`.
         node: String,
     },
     /// Ask every replica of every shard for its view of the group.
     Status {
-        #[arg(long)]
-        map: PathBuf,
+        #[command(flatten)]
+        src: MapArgs,
     },
     /// Move one replica of `shard` from node `from` to node `to`.
     MoveReplica {
-        #[arg(long)]
-        map: PathBuf,
+        #[command(flatten)]
+        src: MapArgs,
         shard: u64,
         from: u64,
         to: u64,
@@ -241,8 +321,8 @@ enum Cmd {
     /// --watch, run the automatic mode: every N seconds split shards over
     /// --max-bytes, merge one adjacent pair under --min-bytes, rebalance.
     Rebalance {
-        #[arg(long)]
-        map: PathBuf,
+        #[command(flatten)]
+        src: MapArgs,
         #[arg(long)]
         watch: Option<u64>,
         #[arg(long, default_value_t = 64 << 20)]
@@ -252,28 +332,87 @@ enum Cmd {
     },
     /// Split every shard whose leader reports more than --max-bytes.
     SplitLarge {
-        #[arg(long)]
-        map: PathBuf,
+        #[command(flatten)]
+        src: MapArgs,
         #[arg(long, default_value_t = 64 << 20)]
         max_bytes: u64,
     },
     /// Fold the right neighbour of shard `left` into it.
     Merge {
-        #[arg(long)]
-        map: PathBuf,
+        #[command(flatten)]
+        src: MapArgs,
         left: u64,
     },
 }
 
-fn admin(map: &std::path::Path, cluster: u64) -> Admin {
-    let mut a =
-        Admin::new(ShardMap::load(map).unwrap_or_else(|e| panic!("load {}: {e}", map.display())));
-    a.cluster = cluster;
-    a
+/// Where an admin command keeps the shard map: `--map FILE` or `--meta
+/// host:port,...` (the meta group's replicas), exactly one.
+#[derive(clap::Args)]
+#[group(required = true, multiple = false)]
+struct MapArgs {
+    /// Shard map file (read, and written back after a change).
+    #[arg(long)]
+    map: Option<PathBuf>,
+    /// Meta group replicas; every map change is a compare-and-set.
+    #[arg(long, value_delimiter = ',')]
+    meta: Vec<String>,
 }
 
-fn save(a: &Admin, map: &std::path::Path) {
-    a.map.save(map).expect("save map");
+/// An admin over a map file, or over the meta group's map.
+enum Driver {
+    File(PathBuf, Admin),
+    Meta(MetaAdmin),
+}
+
+impl Driver {
+    fn open(src: MapArgs, cluster: u64) -> Driver {
+        match src.map {
+            Some(p) => {
+                let mut a = Admin::new(
+                    ShardMap::load(&p).unwrap_or_else(|e| panic!("load {}: {e}", p.display())),
+                );
+                a.cluster = cluster;
+                Driver::File(p, a)
+            }
+            None => Driver::Meta(MetaAdmin::new(src.meta, cluster)),
+        }
+    }
+
+    /// The map as it is now (the meta group's, read linearizably).
+    fn map(&mut self) -> ShardMap {
+        match self {
+            Driver::File(_, a) => a.map.clone(),
+            Driver::Meta(m) => m.map().unwrap_or_else(|e| fail("read the shard map", e)),
+        }
+    }
+
+    /// An admin for read-only requests (status) on the current map.
+    fn reader(&mut self) -> Admin {
+        match self {
+            Driver::File(_, a) => {
+                let mut r = Admin::new(a.map.clone());
+                r.cluster = a.cluster;
+                r
+            }
+            Driver::Meta(m) => {
+                let mut r = Admin::new(m.map().unwrap_or_else(|e| fail("read the shard map", e)));
+                r.cluster = m.cluster;
+                r
+            }
+        }
+    }
+
+    /// Write a file admin's map back (the meta group's was CAS'd already).
+    fn save(&self) {
+        if let Driver::File(p, a) = self {
+            a.map.save(p).expect("save map");
+        }
+    }
+}
+
+fn fail(what: &str, e: impl std::fmt::Display) -> ! {
+    eprintln!("{what}: {e}");
+    std::process::exit(1);
 }
 
 fn show(b: &[u8]) -> String {
@@ -345,27 +484,76 @@ fn main() {
                 }
             }
         }
+        Cmd::MetaServer {
+            id,
+            dir,
+            peers,
+            tick_ms,
+            election_tick,
+        } => {
+            let report = std::panic::take_hook();
+            std::panic::set_hook(Box::new(move |info| {
+                report(info);
+                std::process::abort();
+            }));
+            let peers = parse_nodes(peers);
+            let addr = peers
+                .get(&id)
+                .expect("this replica's id must be in --peer")
+                .clone();
+            let listener =
+                std::net::TcpListener::bind(&addr).unwrap_or_else(|e| panic!("bind {addr}: {e}"));
+            let mut cfg = ServerConfig::new(id, dir, listener, peers);
+            // Its own explicit addresses: no `port + shard`, no sharding.
+            cfg.shard = META_SHARD;
+            cfg.tick = Duration::from_millis(tick_ms);
+            cfg.election_tick = election_tick;
+            cfg.cluster_id = cli.cluster_id;
+            let h = Server::start(cfg).expect("start meta replica");
+            eprintln!("rkv meta replica {id} at {addr}");
+            loop {
+                std::thread::sleep(Duration::from_secs(1));
+                eprintln!(
+                    "meta {id}: term {} leader {:?} applied {} leader={}",
+                    h.status.term.load(std::sync::atomic::Ordering::Relaxed),
+                    h.status.leader(),
+                    h.status.applied.load(std::sync::atomic::Ordering::Relaxed),
+                    h.status.is_leader()
+                );
+            }
+        }
         Cmd::Put {
             addr,
             map,
+            meta,
             key,
             value,
         } => {
-            let mut t = Target::open(addr, map, cli.cluster_id);
+            let mut t = Target::open(addr, map, meta, cli.cluster_id);
             t.put(key.as_bytes(), value.as_bytes());
             t.close();
             println!("OK");
         }
-        Cmd::Get { addr, map, key } => {
-            let mut t = Target::open(addr, map, cli.cluster_id);
+        Cmd::Get {
+            addr,
+            map,
+            meta,
+            key,
+        } => {
+            let mut t = Target::open(addr, map, meta, cli.cluster_id);
             match t.get(key.as_bytes()) {
                 Some(v) => println!("{}", String::from_utf8_lossy(&v)),
                 None => println!("(nil)"),
             }
             t.close();
         }
-        Cmd::Del { addr, map, key } => {
-            let mut t = Target::open(addr, map, cli.cluster_id);
+        Cmd::Del {
+            addr,
+            map,
+            meta,
+            key,
+        } => {
+            let mut t = Target::open(addr, map, meta, cli.cluster_id);
             t.delete(key.as_bytes());
             t.close();
             println!("OK");
@@ -373,11 +561,12 @@ fn main() {
         Cmd::Scan {
             addr,
             map,
+            meta,
             start,
             end,
             limit,
         } => {
-            let mut t = Target::open(addr, map, cli.cluster_id);
+            let mut t = Target::open(addr, map, meta, cli.cluster_id);
             let kvs = t.scan(
                 start.as_bytes(),
                 end.as_deref().map(|e| e.as_bytes()),
@@ -392,25 +581,47 @@ fn main() {
                 );
             }
         }
-        Cmd::InitMap { nodes, out } => {
-            let m = ShardMap::single(parse_nodes(nodes));
-            m.save(&out).expect("save map");
-            println!("wrote {} ({} nodes, 1 shard)", out.display(), m.nodes.len());
+        Cmd::InitMap { nodes, out, meta } => match out {
+            Some(out) => {
+                let m = ShardMap::single(parse_nodes(nodes));
+                m.save(&out).expect("save map");
+                println!("wrote {} ({} nodes, 1 shard)", out.display(), m.nodes.len());
+            }
+            None => {
+                let m = MetaAdmin::new(meta, cli.cluster_id)
+                    .init(parse_nodes(nodes))
+                    .unwrap_or_else(|e| fail("init-map", e));
+                println!(
+                    "installed the shard map in the meta group (epoch {}, {} nodes, 1 shard)",
+                    m.epoch,
+                    m.nodes.len()
+                );
+            }
+        },
+        Cmd::Split { src, at } => {
+            let (id, epoch) = match src.map {
+                Some(map) => {
+                    let m = ShardMap::load(&map).expect("load map");
+                    let mut c = ShardedClient::new(m);
+                    c.cluster = cli.cluster_id;
+                    let id = c.split(at.as_bytes()).expect("split");
+                    c.map().save(&map).expect("save map");
+                    (id, c.map().epoch)
+                }
+                None => {
+                    let mut a = MetaAdmin::new(src.meta, cli.cluster_id);
+                    let id = a.split(at.as_bytes()).unwrap_or_else(|e| fail("split", e));
+                    (id, a.map().unwrap_or_else(|e| fail("read map", e)).epoch)
+                }
+            };
+            println!("shard {id} now serves [{at}, ...); map epoch {epoch}");
         }
-        Cmd::Split { map, at } => {
-            let m = ShardMap::load(&map).expect("load map");
-            let mut c = ShardedClient::new(m);
-            c.cluster = cli.cluster_id;
-            let id = c.split(at.as_bytes()).expect("split");
-            c.map().save(&map).expect("save map");
-            println!(
-                "shard {id} now serves [{at}, ...); map epoch {}",
-                c.map().epoch
-            );
-        }
-        Cmd::ShowMap { map } => {
-            let m = ShardMap::load(&map).expect("load map");
+        Cmd::ShowMap { src } => {
+            let m = Driver::open(src, cli.cluster_id).map();
             println!("epoch {}", m.epoch);
+            if let Some(p) = &m.pending {
+                println!("pending {p:?}");
+            }
             for s in &m.shards {
                 println!(
                     "shard {}: [{}, {}) replicas {:?} at {:?}",
@@ -426,15 +637,21 @@ fn main() {
                 );
             }
         }
-        Cmd::AddNode { map, node } => {
-            let mut a = admin(&map, cli.cluster_id);
+        Cmd::AddNode { src, node } => {
+            let mut d = Driver::open(src, cli.cluster_id);
             let (id, base) = node.split_once('=').expect("id=host:port");
-            a.add_node(id.parse().expect("node id"), base);
-            save(&a, &map);
+            let id: u64 = id.parse().expect("node id");
+            match &mut d {
+                Driver::File(_, a) => a.add_node(id, base),
+                Driver::Meta(m) => {
+                    m.add_node(id, base).unwrap_or_else(|e| fail("add-node", e));
+                }
+            }
+            d.save();
             println!("node {id} at {base} added; run `rkv rebalance` to give it replicas");
         }
-        Cmd::Status { map } => {
-            let a = admin(&map, cli.cluster_id);
+        Cmd::Status { src } => {
+            let a = Driver::open(src, cli.cluster_id).reader();
             for d in &a.map.shards {
                 println!("shard {} [{}, {}):", d.id, show(&d.start), show(&d.end));
                 for n in &d.replicas {
@@ -457,44 +674,59 @@ fn main() {
             }
         }
         Cmd::MoveReplica {
-            map,
+            src,
             shard,
             from,
             to,
         } => {
-            let mut a = admin(&map, cli.cluster_id);
-            a.move_replica(shard, from, to).expect("move");
-            save(&a, &map);
+            let mut d = Driver::open(src, cli.cluster_id);
+            match &mut d {
+                Driver::File(_, a) => a.move_replica(shard, from, to).expect("move"),
+                Driver::Meta(m) => m
+                    .move_replica(shard, from, to)
+                    .unwrap_or_else(|e| fail("move", e)),
+            }
+            d.save();
             println!("shard {shard}: replica moved from node {from} to node {to}");
         }
         Cmd::Rebalance {
-            map,
+            src,
             watch,
             max_bytes,
             min_bytes,
         } => {
-            let mut a = admin(&map, cli.cluster_id);
+            let mut d = Driver::open(src, cli.cluster_id);
             match watch {
                 None => {
-                    let moves = a.rebalance().expect("rebalance");
-                    save(&a, &map);
+                    let moves = match &mut d {
+                        Driver::File(_, a) => a.rebalance().expect("rebalance"),
+                        Driver::Meta(m) => m.rebalance().unwrap_or_else(|e| fail("rebalance", e)),
+                    };
+                    d.save();
                     for m in &moves {
                         println!("shard {}: node {} -> node {}", m.shard, m.from, m.to);
                     }
                     println!(
                         "{} moves; replica counts {:?}",
                         moves.len(),
-                        a.map.replica_counts()
+                        d.map().replica_counts()
                     );
                 }
                 Some(secs) => loop {
-                    match a.tick(max_bytes, min_bytes) {
+                    let r = match &mut d {
+                        Driver::File(_, a) => a.tick(max_bytes, min_bytes),
+                        Driver::Meta(m) => m.tick(max_bytes, min_bytes),
+                    };
+                    match r {
                         Ok(r) => {
-                            save(&a, &map);
+                            d.save();
                             if r.splits.len() + r.merges.len() + r.moves.len() > 0 {
                                 println!(
                                     "epoch {}: splits {:?} merges {:?} moves {:?}",
-                                    a.map.epoch, r.splits, r.merges, r.moves
+                                    d.map().epoch,
+                                    r.splits,
+                                    r.merges,
+                                    r.moves
                                 );
                             }
                         }
@@ -504,21 +736,38 @@ fn main() {
                 },
             }
         }
-        Cmd::SplitLarge { map, max_bytes } => {
-            let mut a = admin(&map, cli.cluster_id);
-            let splits = a.split_large(max_bytes).expect("split");
-            save(&a, &map);
+        Cmd::SplitLarge { src, max_bytes } => {
+            let mut d = Driver::open(src, cli.cluster_id);
+            let splits = match &mut d {
+                Driver::File(_, a) => a.split_large(max_bytes).expect("split"),
+                Driver::Meta(m) => m
+                    .split_large(max_bytes)
+                    .unwrap_or_else(|e| fail("split", e)),
+            };
+            d.save();
+            let map = d.map();
             for (old, new) in &splits {
-                let d = a.map.get(*new).unwrap();
-                println!("shard {old} split at {}: new shard {new}", show(&d.start));
+                let start = map.get(*new).map(|d| show(&d.start)).unwrap_or_default();
+                println!("shard {old} split at {start}: new shard {new}");
             }
             println!("{} splits", splits.len());
         }
-        Cmd::Merge { map, left } => {
-            let mut a = admin(&map, cli.cluster_id);
-            let right = a.merge(left).expect("merge");
-            save(&a, &map);
+        Cmd::Merge { src, left } => {
+            let mut d = Driver::open(src, cli.cluster_id);
+            let right = match &mut d {
+                Driver::File(_, a) => a.merge(left).expect("merge"),
+                Driver::Meta(m) => m.merge(left).unwrap_or_else(|e| fail("merge", e)),
+            };
+            d.save();
             println!("shard {right} merged into shard {left}");
+        }
+        Cmd::Resume { meta, abandon } => {
+            let mut a = MetaAdmin::new(meta, cli.cluster_id);
+            match a.resume(abandon).unwrap_or_else(|e| fail("resume", e)) {
+                None => println!("nothing pending"),
+                Some(op) if abandon => println!("dropped {op:?} from the map"),
+                Some(op) => println!("finished {op:?}"),
+            }
         }
     }
 }
