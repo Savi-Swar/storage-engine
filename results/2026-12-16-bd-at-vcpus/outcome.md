@@ -58,8 +58,9 @@ medians:
 What I expected and what came out:
 
 - **R4 and R6 were wrong on the Xeon 6975P-C.** At 8 threads this engine
-  was faster than RocksDB on B and D there, as in the long run. At 4
-  threads RocksDB was faster on both. So on this CPU the 8-thread
+  was faster than RocksDB on B and D there. For B the long run showed
+  the same (1.13x); it ran no D job on this CPU. At 4 threads RocksDB was
+  faster on both. So on this CPU the 8-thread
   throughput wins on B and D come with more client threads than vCPUs.
   The same is true of C's 8-thread tail.
 - **R5 was wrong on the Xeon 6975P-C.** D's tail at 4 threads is 1.25x
@@ -80,9 +81,10 @@ What I expected and what came out:
   completely, on the Xeon 6975P-C. A smaller gap of 1.25x to 1.34x
   remains there on the workloads with writes. Its cause is not measured
   here.
-- **Throughput at threads = vCPUs.** On the Xeon 6975P-C RocksDB is faster
-  on B, C and D at 4 threads: 0.88x to 0.93x across this run and C's. On
-  the EPYC 9V74 this engine is faster on D at both thread counts. This
+- **Throughput at threads = vCPUs.** On the Xeon 6975P-C at 4 threads,
+  RocksDB is faster beyond the noise on B (0.89x and 0.88x) and D (0.93x
+  and 0.90x). C's job on the same CPU (`../2026-12-16-c-at-vcpus/`) gave
+  0.93x and 0.89x, no difference beyond its 7.6% floor. On the EPYC 9V74 this engine is faster on D at both thread counts. This
   is the comparison control's step 2 would gate on, and it is a gap to
   RocksDB on the 6975P-C.
 - **No candidate is built here.** This run is measurement only.

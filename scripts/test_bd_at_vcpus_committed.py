@@ -92,10 +92,33 @@ class Committed(unittest.TestCase):
             with self.subTest(w=w):
                 self.assertIn(f"| Xeon 6975P-C | {w} | " + " | ".join(cells) + " |", self.outcome)
 
-    def test_throughput_across_this_run_and_cs(self):
-        c = json.loads((ROOT / "results/2026-12-16-c-at-vcpus/scored.json").read_text())["jobs"]["49840530263"]["cells"]["C4"]["rate"]
-        r = self.cell(B6, "B4")["rate"] + self.cell(D6, "D4")["rate"] + c
-        self.assertIn(f"RocksDB is faster on B, C and D at 4 threads: {x2(min(r))} to {x2(max(r))} across this run and C's", self.outcome)
+    def test_throughput_at_4_threads_on_the_6975p_c_with_cs(self):
+        c = json.loads((ROOT / "results/2026-12-16-c-at-vcpus/scored.json").read_text())["jobs"]["49840530263"]
+        self.assertEqual(c["cpu"], score.SIX)
+        c4 = c["cells"]["C4"]
+        self.assertEqual(c4["verdicts"]["rate"], "no difference beyond the noise")
+        self.assertEqual(self.cell(B6, "B4")["verdicts"]["rate"], "RocksDB faster")
+        self.assertEqual(self.cell(D6, "D4")["verdicts"]["rate"], "RocksDB faster")
+        b, d = self.cell(B6, "B4")["rate"], self.cell(D6, "D4")["rate"]
+        self.assertIn(
+            f"On the Xeon 6975P-C at 4 threads, RocksDB is faster beyond the noise on B ({x2(b[0])} and {x2(b[1])}) "
+            f"and D ({x2(d[0])} and {x2(d[1])}). C's job on the same CPU (`../2026-12-16-c-at-vcpus/`) gave "
+            f"{x2(c4['rate'][0])} and {x2(c4['rate'][1])}, no difference beyond its {c4['floors']['rate']:.1%} floor",
+            self.outcome,
+        )
+
+    def test_what_the_long_run_showed(self):
+        long = ROOT / "results/2026-12-16-rocksdb-reads-hwcrc-long/runner"
+        on_six = {}
+        for d in long.iterdir():
+            if "Model name:" in (d / "machine.txt").read_text() and score.SIX in (d / "machine.txt").read_text():
+                for c, x in json.loads((d / "summary.json").read_text())["cells"].items():
+                    on_six.setdefault(c, []).append(x)
+        self.assertNotIn("D", on_six)
+        b = [x["orders"][o]["l_over_o"]["rate"] for x in on_six["B"] for o in hr.ORDERS]
+        self.assertEqual({x["verdicts"]["rate"] for x in on_six["B"]}, {"this engine faster"})
+        self.assertEqual(f"{min(b):.2f}", f"{max(b):.2f}")
+        self.assertIn(f"For B the long run showed the same ({x2(min(b))}); it ran no D job on this CPU.", self.outcome)
         e = self.cell(D9, "D8")["rate"]
         self.assertIn(f"(1.13x against {x2(min(e))} to {x2(max(e))})", self.outcome)
 
