@@ -101,6 +101,50 @@ fn map_cas_conflict(current: u64, expect: u64, epoch: u64) -> Option<u64> {
     (current != expect || epoch <= current).then_some(current)
 }
 
+/// What applying a `MapCas` does: see [`map_cas_outcome`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum MapCasApplied {
+    /// The map is replaced (and the session recorded with it).
+    Installed,
+    /// This entry installed the stored map already (a replay): record the
+    /// session if it is missing, change nothing else.
+    Replayed,
+    /// An entry before the one that installed the stored map (a replay):
+    /// its outcome is on disk already, so it writes nothing.
+    Superseded,
+    /// The stored map's epoch is this, not the expected one: nothing.
+    Conflict(u64),
+}
+
+/// The meta group's decision for the `MapCas` at log `index`, given the
+/// stored map's epoch `current` and the index `installed_at` of the entry
+/// that installed it (0 for no map; log indexes start at 1).
+///
+/// An entry at or before `installed_at` is a replay: the engine has
+/// applied the later entry, and after a process crash it keeps every
+/// completed write in order, so this entry's own outcome is on disk (a win
+/// wrote its session row in the same batch as its map row; a loss wrote
+/// nothing). Judging it again against a later map could install a map the
+/// other replicas refused, so it is not judged again.
+fn map_cas_outcome(
+    current: u64,
+    installed_at: u64,
+    index: u64,
+    expect: u64,
+    epoch: u64,
+) -> MapCasApplied {
+    if index < installed_at {
+        MapCasApplied::Superseded
+    } else if index == installed_at {
+        MapCasApplied::Replayed
+    } else {
+        match map_cas_conflict(current, expect, epoch) {
+            Some(c) => MapCasApplied::Conflict(c),
+            None => MapCasApplied::Installed,
+        }
+    }
+}
+
 /// Snapshot payload of a shard that was just split off: the real payload
 /// is produced from the engine when a replica actually needs it.
 const PLACEHOLDER: &[u8] = b"\x00rkv-placeholder";
@@ -1837,21 +1881,20 @@ impl Server {
         Ok(())
     }
 
-    /// Apply a meta-group CAS (`Op::MapCas`), the entry at log `index`:
-    /// `Ok(None)` if the map was replaced, `Ok(Some(current))` if it
-    /// conflicted and nothing changed. Reads only the stored map row and
-    /// the session row, which every replica has the same at this log
-    /// position.
+    /// Apply a meta-group CAS (`Op::MapCas`), the entry at log `index`,
+    /// by [`map_cas_outcome`]. Reads only the stored map row and the
+    /// session row, which every replica has the same at this log position
+    /// (on a replay, see below).
     ///
     /// The map row and `session`'s row go in one engine batch, map row
-    /// first. The batch is one `write(2)` of separately checksummed WAL
-    /// records, so a process crash keeps both or neither, but a torn write
-    /// can keep the map row alone. Either way the entry replays (the
-    /// applied marker is written after the whole batch of entries), and
-    /// judged again it would conflict with its own epoch and leave the
-    /// session unrecorded on this replica alone. So the map row names the
-    /// entry that installed it: a replay of that entry is recognised as
-    /// applied, records the session if it is missing, and answers `Ok`.
+    /// first. Entries replay after a crash: the applied marker is written
+    /// after the whole batch of entries. The map row names the entry that
+    /// installed it, so a replay is never judged against a map it did not
+    /// see. The entry that installed it records its session if a torn
+    /// write lost it (the batch is one `write(2)` of separately
+    /// checksummed WAL records) and changes nothing else; an earlier entry
+    /// writes nothing at all, and its caller must not record its session
+    /// either.
     fn apply_map_cas(
         &self,
         expect: u64,
@@ -1859,29 +1902,28 @@ impl Server {
         map: &[u8],
         index: u64,
         session: Option<super::command::Session>,
-    ) -> crate::Result<Option<u64>> {
+    ) -> crate::Result<MapCasApplied> {
         let (current, installed_at) = match self.db().get(META_MAP)? {
             None => (0, 0),
             Some(v) => decode_map_row(&v)
                 .map(|(e, i, _)| (e, i))
                 .ok_or_else(|| crate::Error::Corruption("stored shard map row too short".into()))?,
         };
+        let outcome = map_cas_outcome(current, installed_at, index, expect, epoch);
         let mut ops = Vec::new();
-        // Log indexes start at 1, so 0 (no map) never matches.
-        if installed_at != index {
-            if let Some(c) = map_cas_conflict(current, expect, epoch) {
-                return Ok(Some(c));
-            }
-            ops.push(WriteOp::Put(
+        match outcome {
+            MapCasApplied::Superseded | MapCasApplied::Conflict(_) => return Ok(outcome),
+            MapCasApplied::Installed => ops.push(WriteOp::Put(
                 META_MAP.to_vec(),
                 encode_map_row(epoch, index, map),
-            ));
+            )),
+            MapCasApplied::Replayed => {}
         }
         if let Some(s) = session {
             ops.extend(self.session_ops(s.id, s.seq, index)?);
         }
         self.db().write_batch(ops)?;
-        Ok(None)
+        Ok(outcome)
     }
 
     fn is_member(&self) -> bool {
@@ -2373,10 +2415,12 @@ impl Server {
                             }
                             let mut body = ResponseBody::Ok;
                             let mut failed: Option<String> = None;
-                            // A map CAS that lost: nothing applied, and its
-                            // session is not recorded (a retry is decided
-                            // again, not acknowledged as done).
-                            let mut conflict = false;
+                            // A map CAS that lost, or a replayed one from
+                            // before the stored map: nothing applied here,
+                            // and its session is not recorded (a retry is
+                            // decided again, not acknowledged as done; a
+                            // replayed winner's row is on disk already).
+                            let mut skip_session = false;
                             for op in &cmd.ops {
                                 let r = match op {
                                     Op::Put { key, value } => self.db().put(key, value),
@@ -2405,10 +2449,18 @@ impl Server {
                                             e.index,
                                             cmd.session,
                                         )
-                                        .map(|c| {
-                                            if let Some(current) = c {
-                                                conflict = true;
+                                        .map(|o| match o {
+                                            MapCasApplied::Installed | MapCasApplied::Replayed => {}
+                                            MapCasApplied::Conflict(current) => {
+                                                skip_session = true;
                                                 body = ResponseBody::MapConflict { current };
+                                            }
+                                            // No client waits on a replay. If
+                                            // one did, its outcome is not known
+                                            // here: a retry is judged afresh.
+                                            MapCasApplied::Superseded => {
+                                                skip_session = true;
+                                                body = ResponseBody::Timeout;
                                             }
                                         }),
                                 };
@@ -2473,7 +2525,9 @@ impl Server {
                             // marker without a session row to skip it.
                             // Not for a write that failed: its retry must
                             // be tried again, not acknowledged as done.
-                            if let Some(s) = cmd.session.filter(|_| failed.is_none() && !conflict) {
+                            if let Some(s) =
+                                cmd.session.filter(|_| failed.is_none() && !skip_session)
+                            {
                                 if let Err(err) = self.record_session(s.id, s.seq, e.index) {
                                     if engine_failed(&err) && !crate::broken("apply-ignores-errors")
                                     {
@@ -3654,6 +3708,21 @@ mod session_tests {
         assert_eq!(map_cas_conflict(5, 5, 5), Some(5));
         assert_eq!(map_cas_conflict(5, 5, 4), Some(5));
         assert_eq!(map_cas_conflict(5, 5, 9), None);
+        // A replay is never judged against a later map. Stored: epoch 3,
+        // installed by the entry at index 10.
+        use MapCasApplied::*;
+        // Below: entry 9 expected 3 (it lost to epoch 1 when it ran) and
+        // would install 4 if judged now. It writes nothing.
+        assert_eq!(map_cas_outcome(3, 10, 9, 3, 4), Superseded);
+        assert_eq!(map_cas_outcome(3, 10, 1, 0, 1), Superseded);
+        // Equal: the entry that installed it.
+        assert_eq!(map_cas_outcome(3, 10, 10, 1, 3), Replayed);
+        // Above: judged on the stored map.
+        assert_eq!(map_cas_outcome(3, 10, 11, 3, 4), Installed);
+        assert_eq!(map_cas_outcome(3, 10, 11, 2, 4), Conflict(3));
+        // No map stored (installed at 0): every entry is above.
+        assert_eq!(map_cas_outcome(0, 0, 1, 0, 1), Installed);
+        assert_eq!(map_cas_outcome(0, 0, 1, 1, 2), Conflict(0));
         // The row: epoch, installing index, then the map's bytes; a row
         // too short for the two numbers is no row.
         let row = encode_map_row(7, 12, b"{}");

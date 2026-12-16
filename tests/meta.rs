@@ -632,3 +632,126 @@ fn a_replayed_cas_whose_session_row_was_lost_records_it_and_answers_ok() {
     assert_eq!((le(&row), le(&row[8..])), (1, installed_at));
     assert!(le(&db.get(APPLIED).unwrap().unwrap()) > installed_at);
 }
+
+/// The log index at which replica `id` applied the entry whose trace line
+/// contains `what` (the trace ring is on in these tests).
+fn traced_apply_index(m: &Meta, id: u64, what: &str) -> u64 {
+    let dir = m.dir.path().join(format!("meta{id}"));
+    let mut found = None;
+    for e in std::fs::read_dir(&dir).unwrap() {
+        let p = e.unwrap().path();
+        if !p
+            .file_name()
+            .unwrap()
+            .to_string_lossy()
+            .starts_with("trace.")
+        {
+            continue;
+        }
+        for line in std::fs::read_to_string(&p).unwrap().lines() {
+            if !line.contains(what) {
+                continue;
+            }
+            if let Some(rest) = line.split(" apply idx=").nth(1) {
+                found = Some(rest.split(' ').next().unwrap().parse::<u64>().unwrap());
+            }
+        }
+    }
+    found.unwrap_or_else(|| panic!("replica {id} traced no apply of {what:?}"))
+}
+
+/// From the review (the verifier's reproduction): a CAS that conflicted,
+/// replayed after a later CAS installed the epoch it had expected. A
+/// (expect 3, epoch 4) lost to epoch 1; B (expect 1, epoch 3) then won.
+/// A process crash after B's write and before the applied marker replays
+/// both on one replica. Judged again, A would see epoch 3 and install 4
+/// there alone. It must not be judged again: the stored map names B as
+/// its installer, and A comes before B.
+#[test]
+fn a_replayed_conflict_is_not_judged_against_a_later_map() {
+    const APPLIED: &[u8] = b"\x00\x00rkv/applied";
+    let mut m = Meta::start(10_000);
+    let mut raw = m.raw();
+    let cas = |expect: u64, epoch: u64| RequestKind::MapCas {
+        expect_epoch: expect,
+        epoch,
+        map: serde_json::to_vec(&map(epoch, epoch)).unwrap(),
+    };
+    let sess = || Session {
+        id: rand::random::<u64>() | 1,
+        seq: 1,
+    };
+    assert_eq!(
+        raw.call_session(cas(0, 1), Some(sess())).unwrap(),
+        ResponseBody::Ok
+    );
+    // A names an epoch nobody has installed yet: refused, current is 1.
+    let a_session = sess();
+    assert_eq!(
+        raw.call_session(cas(3, 4), Some(a_session)).unwrap(),
+        ResponseBody::MapConflict { current: 1 }
+    );
+    // B installs epoch 3.
+    assert_eq!(
+        raw.call_session(cas(1, 3), Some(sess())).unwrap(),
+        ResponseBody::Ok
+    );
+    for id in 1..=3 {
+        assert_eq!(m.client_for(id).get().unwrap(), Some(map(3, 3)));
+    }
+    let leader = m.wait_leader(None);
+    let victim = (1..=3).find(|i| *i != leader).unwrap();
+    m.stop(victim);
+    let a_index = traced_apply_index(&m, victim, "map-cas expect=3 epoch=4 ");
+    let le = |v: &[u8]| u64::from_le_bytes(v[..8].try_into().unwrap());
+    {
+        let mut o = Options::small_for_tests();
+        o.bounds_exempt_prefix = Some(b"\x00\x00".to_vec());
+        let db = Db::open(m.dir.path().join(format!("meta{victim}")).join("db"), o).unwrap();
+        let row = db.get(META_MAP).unwrap().expect("map row");
+        let b_index = le(&row[8..]);
+        assert_eq!(le(&row), 3);
+        assert!(a_index < b_index, "A at {a_index}, B at {b_index}");
+        assert!(le(&db.get(APPLIED).unwrap().unwrap()) >= b_index);
+        // The crash: every engine write is kept, the applied marker is
+        // from before A.
+        db.put(APPLIED, &(a_index - 1).to_le_bytes()).unwrap();
+    }
+    m.start_node(victim);
+    let on_victim = m.client_for(victim).get().unwrap();
+    let on_leader = m.client_for(leader).get().unwrap();
+    assert_eq!(on_leader, Some(map(3, 3)));
+    assert_eq!(
+        on_victim, on_leader,
+        "replica {victim} left the group's state on replay"
+    );
+    // The replay recorded no session for A on the victim either: A's
+    // client resends it (same number) through the victim as leader, and
+    // every replica judges it afresh against epoch 3, so it installs 4
+    // everywhere. Had the victim recorded A's session, it alone would
+    // skip the resend as a duplicate and keep epoch 3.
+    assert_eq!(
+        raw.call(RequestKind::TransferLeader { to: victim })
+            .unwrap(),
+        ResponseBody::Ok
+    );
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while !m.handles[&victim].status.is_leader() {
+        assert!(
+            Instant::now() < deadline,
+            "replica {victim} never took over"
+        );
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert_eq!(
+        raw.call_session(cas(3, 4), Some(a_session)).unwrap(),
+        ResponseBody::Ok
+    );
+    for id in 1..=3 {
+        assert_eq!(
+            m.client_for(id).get().unwrap(),
+            Some(map(4, 4)),
+            "replica {id}"
+        );
+    }
+}
