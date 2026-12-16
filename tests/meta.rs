@@ -544,7 +544,7 @@ fn the_meta_group_takes_leader_transfers_membership_changes_and_retires() {
     );
     c.cas(1, &map(2, 2)).unwrap();
 
-    let mut at = |id: u64| {
+    let at = |id: u64| {
         let mut one = Client::new(vec![m.addrs[&id].clone()]);
         one.cluster = m.cluster;
         one.call(RequestKind::Retire)
