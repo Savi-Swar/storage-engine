@@ -25,14 +25,30 @@ main in all 6 rounds (0.806 to 0.940 per round; medians per order 0.908 and
 0.828). That job's ops floor is 38.8%, set by the unsynced fillseq cell, so
 the rule does not see it. On that CPU the spin handoff had made synced
 writes faster than the build before it (main over P, 1.083 to 1.263 per
-round here, as in the earlier A/B), and this change gives that gain back: C
-over P is 1.027 and 1.046. On the EPYC 7763 and the Xeon 6973P-C, main
-was no faster than P on synced writes, and C is no slower than main
-(0.979 to 1.014 by order).
+round here, as in the earlier A/B), and this change gives most of that
+gain back: C over P is 1.027 and 1.046 by order, against main over P 1.167
+and 1.260. On the EPYC 7763 and the Xeon 6973P-C, main was no faster than
+P on synced writes (main over P 0.997 and 1.042 by order on the EPYC, 1.002
+and 0.984 on the Xeon 6973P-C), and C is no slower than main (0.979 to
+1.014 by order).
 
 So the gain on the Xeon 6975P-C came from the followers' spin, not the
 leader's, which is the risk the prediction named under Q3. Unsynced fills
-are unchanged, as predicted.
+of 1,000,000 records of 1000 B are unchanged, as predicted. The published
+fill of 4,000,000 records of 100 B was not rerun (next section).
+
+## What R and S ran (correction to the prediction's description)
+
+The prediction's table describes R as fillrandom "as published (4M
+records of 100 B)" and S as fillseq "as published". `job.sh`, pushed with
+it, passes neither `--records` nor `--value-size` for R and S, so all 72 R
+and S rows ran the harness defaults: 1,000,000 records of 1000 B. The run
+is what `job.sh` registered; the description was wrong. The published fill
+(4,000,000 records of 100 B, as the spin handoff's job ran it) was not
+rerun with this change. B and C run the same code when unsynced, so no
+change is expected there, but that is a reading of the code, not a
+measurement. `scripts/test_sync_skip_committed.py` pins the shapes the rows
+ran.
 
 ## Medians per order
 
@@ -112,4 +128,6 @@ within one order, not the job's widest.
 - Why spinning followers speed up synced writes on the Xeon 6975P-C and
   not on the other two CPUs is not measured. A likely cause is that an
   idle vCPU is slower to wake, but nothing here tests that.
-- Process CPU is read in hundredths of a second, over 0.6 to 2.0 s per run.
+- Process CPU is read in hundredths of a second, over 0.62 to 2.63 s per
+  synced run (1.21 to 2.63 s on the EPYC 7763, 0.62 to 2.03 s on the Xeon
+  6975P-C, 0.71 to 2.21 s on the Xeon 6973P-C).

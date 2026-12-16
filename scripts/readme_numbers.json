@@ -4314,7 +4314,7 @@
    ]
   },
   {
-   "text": "Since then (Dec 16), a synced follower parks at once instead of spinning, while the next leader still spins for the writer lock. On 3 more runners (6 rounds, every order of this build, the spinning one and the one before it), CPU per synced write fell to 0.46x to 0.60x of the spinning build's, still 1.27x to 1.44x the build before the spin, and unsynced fills did not change. The cost: on the Xeon 6975P-C, synced writes/s fell to 0.81x to 0.94x of the spinning build's in all 6 rounds, giving back the spin's synced gain there. The merge rule, fixed before the run, did not catch it, because that job's noise floor was 38.8%, set by outliers in the unsynced fillseq cell",
+   "text": "Since then (Dec 16), a synced follower parks at once instead of spinning, while the next leader still spins for the writer lock. On 3 more runners (6 rounds, every order of this build, the spinning one and the one before it), CPU per synced write fell to 0.46x to 0.60x of the spinning build's, still 1.27x to 1.44x the build before the spin, and unsynced fills of 1000 B values did not change (the published 100 B fill was not rerun). The cost: on the Xeon 6975P-C, synced writes/s fell to 0.81x to 0.94x of the spinning build's in all 6 rounds, giving back most of the spin's synced gain there. The merge rule, fixed before the run, did not catch it, because that job's noise floor was 38.8%, set by outliers in the unsynced fillseq cell",
    "checks": [
     {
      "value": "Dec 16",
@@ -4363,6 +4363,14 @@
     {
      "value": "38.8%",
      "expr": "f(load('results/fillbench/2026-12-16-sync-skip/scored.json')['jobs']['49787459011']['ops_floor'] * 100, '.1f') + '%'"
+    },
+    {
+     "value": "1000 B values",
+     "expr": "f(min([load('results/fillbench/2026-12-16-sync-skip/runner/%s/rows/r%d-%s-%s-%s.json' % (j, n, q, e, k))['value_size'] for j in ('49787421897', '49787459011', '49787494943') for n, q in [(1, 'bcp'), (2, 'cbp'), (3, 'pbc'), (4, 'pcb'), (5, 'bpc'), (6, 'cpb')] for e in 'bc' for k in 'RS']), 'd') + ' B values' if min([load('results/fillbench/2026-12-16-sync-skip/runner/%s/rows/r%d-%s-%s-%s.json' % (j, n, q, e, k))['value_size'] for j in ('49787421897', '49787459011', '49787494943') for n, q in [(1, 'bcp'), (2, 'cbp'), (3, 'pbc'), (4, 'pcb'), (5, 'bpc'), (6, 'cpb')] for e in 'bc' for k in 'RS']) == max([load('results/fillbench/2026-12-16-sync-skip/runner/%s/rows/r%d-%s-%s-%s.json' % (j, n, q, e, k))['value_size'] for j in ('49787421897', '49787459011', '49787494943') for n, q in [(1, 'bcp'), (2, 'cbp'), (3, 'pbc'), (4, 'pcb'), (5, 'bpc'), (6, 'cpb')] for e in 'bc' for k in 'RS']) else 'mixed'"
+    },
+    {
+     "value": "100 B fill",
+     "why": "the published fill's value size (results/fillbench/2026-12-16-spin-handoff/job.sh --value-size 100), which this run did not repeat"
     }
    ]
   }

@@ -39,6 +39,17 @@ class Committed(unittest.TestCase):
                 self.assertTrue(j["tests_passed"])
                 self.assertEqual(len(list((RUN / "runner" / job / "rows").glob("*.json"))), 42)
 
+    def test_the_shapes_the_rows_ran(self):
+        # job.sh gives R and S no --records or --value-size, so they ran the
+        # harness defaults, not the published 4M of 100 B (outcome.md says so).
+        want = {"Y": ("fillrandom", 50_000, 100, True), "R": ("fillrandom", 1_000_000, 1000, False), "S": ("fillseq", 1_000_000, 1000, False)}
+        for job in score.JOBS:
+            for p in (RUN / "runner" / job / "rows").glob("*.json"):
+                r = json.loads(p.read_text())
+                with self.subTest(row=p.name):
+                    self.assertEqual((r["workload"], r["records"], r["value_size"], r["sync"]), want[p.stem[-1]])
+        self.assertIn("all 72 R and S rows ran the harness defaults: 1,000,000 records of 1000 B", self.outcome)
+
     def test_the_gate_holds_and_the_outcome_says_so(self):
         self.assertTrue(self.scored["gate_holds"])
         self.assertIn("The merge rule holds on all three jobs, in both orders.", self.outcome)

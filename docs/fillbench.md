@@ -577,9 +577,11 @@ every order of this build (C), main (B) and the build before the spin (P):
   leader's spin keeps part of the cost.
 - Synced writes/s: on the EPYC 7763 and the Xeon 6973P-C, C/B 0.979 to
   1.014. On the Xeon 6975P-C, C was slower than B in all 6 rounds (0.806
-  to 0.940): B's synced gain over P there (1.083 to 1.263) came from the
-  followers' spin, and C gives it back.
-- Unsynced fillrandom and fillseq: unchanged.
+  to 0.940): B's synced gain over P there (1.083 to 1.263 per round) came
+  mostly from the followers' spin, and C gives most of it back (C/P 1.027
+  and 1.046 by order).
+- Unsynced fillrandom and fillseq of 1,000,000 records of 1000 B:
+  unchanged. The published 4,000,000-record fill of 100 B was not rerun.
 
 The merge rule, fixed before the run, holds on every job and in both
 orders; it missed the Xeon 6975P-C's synced loss because that job's ops
