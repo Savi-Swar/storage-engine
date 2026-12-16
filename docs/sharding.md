@@ -54,6 +54,25 @@ size and merges neighbours (`tests/rebalance.rs`).
     `MapConflict` for a CAS that applied (a review found this). So a
     replay of the entry the map row names is taken as applied: it
     records the session if it is missing and answers `Ok`.
+  - A replayed CAS from before the entry the map row names writes
+    nothing: no map row, no session row. A second review reproduced the
+    alternative. CAS A (expect 3, epoch 4) conflicted against epoch 1,
+    then B (expect 1, epoch 3) won. A crash after B's write and before
+    the applied marker replayed both on one replica, and A, judged again
+    against B's map, installed epoch 4 there alone. After a process crash
+    the engine keeps every completed write in order, so the earlier
+    entry's own outcome is already on disk: a win wrote its session row
+    in its map row's batch, and a loss wrote nothing.
+  - **Durable across a process crash, not a power loss.** The engine runs
+    with sync off (`SyncPolicy::Never`, the default the server keeps).
+    Its WAL is one file per memtable, and `rotate()` starts the next file
+    without syncing the old one. After an OS-level data loss (power
+    loss), a lost tail of one WAL file with the next file intact replays
+    as a hole. An earlier CAS's session row could then be missing on one
+    replica while a later map survives. That replica cannot tell whether
+    the earlier CAS won, so its session stays unrecorded there, and a
+    resend of that CAS through it is judged afresh. The hole across WAL
+    files is older than this PR and affects data shards too.
   - The meta group refuses data requests, and serves the admin requests
     that manage its replicas (`ConfChange`, `TransferLeader`, `Retire`).
     Data shards refuse map requests, and refuse a split or a hosting
@@ -62,8 +81,10 @@ size and merges neighbours (`tests/rebalance.rs`).
     empty, stale and non-increasing epochs, two concurrent CASes from the
     same epoch (20 rounds, exactly one winner each), leader failover, a
     lagging replica caught up by snapshot, a full restart, resent CASes,
-    a CAS replayed after its session row was lost (one replica), the
-    refused maps and ids, and the admin requests above.
+    a CAS replayed after its session row was lost (one replica), a
+    conflicted CAS replayed after a later map (the second review's
+    reproduction), the refused maps and ids, and the admin requests
+    above.
   - Not yet: the admin, the `rkv` CLI and `ShardedClient` still read and
     write the map file, and data requests carry no epoch. Servers do
   not carry the map: each knows its own bounds (from its MANIFEST) and the
