@@ -1,0 +1,29 @@
+repo Savi-Swar/storage-engine commit 8b13253da4d66d4556bb082534cb53141b136c01
+runner x86_64 nproc 4 mem 15G
+cmd: bash results/fillbench/2026-12-16-sync-skip/job.sh
+---
+CPU(s):                                  4
+Model name:                              AMD EPYC 7763 64-Core Processor
+C 8b13253da4d66d4556bb082534cb53141b136c01, B a886abb150f04c3241be19f9e79d575384b42292, P 542ae640f13f0ca2f2850f1941946e6ade7b46b8
+src/db.rs
+src/bin/ycsb.rs
+src/db.rs
+src/rt.rs
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 198 filtered out; finished in 0.16s
+round 1 (bcp) done, failed so far 0, load 3.21 1.63 0.65
+round 2 (cbp) done, failed so far 0, load 4.55 2.12 0.85
+round 3 (pbc) done, failed so far 0, load 4.19 2.36 0.99
+round 4 (pcb) done, failed so far 0, load 4.86 2.71 1.16
+round 5 (bpc) done, failed so far 0, load 4.31 2.82 1.25
+round 6 (cpb) done, failed so far 0, load 4.63 3.05 1.40
+failed runs 0, ops floor 14.5%, cpu floor 3.2%
+Y c_over_b c_first: ops B 1.728e+04 C 1.739e+04 C/B 1.009; cpu B 5.18e+04 C 3.12e+04 C/B 0.605; C spun follower 0.000, leader 0.356; B spun follower 0.000, leader 0.375
+Y c_over_b b_first: ops B 1.742e+04 C 1.694e+04 C/B 0.979; cpu B 5.2e+04 C 3.14e+04 C/B 0.604; C spun follower 0.000, leader 0.348; B spun follower 0.000, leader 0.371
+Y c_over_p c_first: ops P 1.676e+04 C 1.739e+04 C/P 1.004; cpu P 2.44e+04 C 3.12e+04 C/P 1.268; C spun follower 0.000, leader 0.357
+Y c_over_p p_first: ops P 1.68e+04 C 1.696e+04 C/P 1.016; cpu P 2.46e+04 C 3.14e+04 C/P 1.268; C spun follower 0.000, leader 0.348
+R c_over_b c_first: ops B 1.923e+05 C 1.888e+05 C/B 0.959
+R c_over_b b_first: ops B 1.9e+05 C 1.85e+05 C/B 0.983
+S c_over_b c_first: ops B 3.092e+05 C 3.085e+05 C/B 0.999
+S c_over_b b_first: ops B 3.083e+05 C 3.083e+05 C/B 0.998
+failed runs: 0
+--- rc=0 seconds=355

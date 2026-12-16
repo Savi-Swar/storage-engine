@@ -1,0 +1,30 @@
+repo Savi-Swar/storage-engine commit 8b13253da4d66d4556bb082534cb53141b136c01
+runner x86_64 nproc 4 mem 15G
+cmd: bash results/fillbench/2026-12-16-sync-skip/job.sh
+---
+CPU(s):                                  4
+Model name:                              Intel(R) Xeon(R) 6973P-C
+CPU(s) scaling MHz:                      154%
+C 8b13253da4d66d4556bb082534cb53141b136c01, B a886abb150f04c3241be19f9e79d575384b42292, P 542ae640f13f0ca2f2850f1941946e6ade7b46b8
+src/db.rs
+src/bin/ycsb.rs
+src/db.rs
+src/rt.rs
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 198 filtered out; finished in 0.19s
+round 1 (bcp) done, failed so far 0, load 2.71 1.38 0.55
+round 2 (cbp) done, failed so far 0, load 4.44 2.06 0.83
+round 3 (pbc) done, failed so far 0, load 3.95 2.39 1.02
+round 4 (pcb) done, failed so far 0, load 4.40 2.68 1.20
+round 5 (bpc) done, failed so far 0, load 3.71 2.75 1.31
+round 6 (cpb) done, failed so far 0, load 3.54 2.84 1.43
+failed runs 0, ops floor 20.1%, cpu floor 10.9%
+Y c_over_b c_first: ops B 1.165e+04 C 1.181e+04 C/B 1.014; cpu B 4.22e+04 C 2.04e+04 C/B 0.479; C spun follower 0.000, leader 0.443; B spun follower 0.000, leader 0.448
+Y c_over_b b_first: ops B 1.189e+04 C 1.166e+04 C/B 1.002; cpu B 4.34e+04 C 2.02e+04 C/B 0.465; C spun follower 0.000, leader 0.454; B spun follower 0.000, leader 0.428
+Y c_over_p c_first: ops P 1.149e+04 C 1.176e+04 C/P 1.006; cpu P 1.5e+04 C 2.04e+04 C/P 1.360; C spun follower 0.000, leader 0.446
+Y c_over_p p_first: ops P 1.208e+04 C 1.191e+04 C/P 0.999; cpu P 1.46e+04 C 2.02e+04 C/P 1.384; C spun follower 0.000, leader 0.443
+R c_over_b c_first: ops B 1.086e+05 C 1.1e+05 C/B 1.013
+R c_over_b b_first: ops B 1.057e+05 C 1.09e+05 C/B 1.041
+S c_over_b c_first: ops B 1.877e+05 C 1.933e+05 C/B 1.056
+S c_over_b b_first: ops B 1.941e+05 C 1.888e+05 C/B 0.987
+failed runs: 0
+--- rc=0 seconds=444
