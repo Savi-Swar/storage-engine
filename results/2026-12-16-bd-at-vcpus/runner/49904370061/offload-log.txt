@@ -1,0 +1,36 @@
+repo Savi-Swar/storage-engine commit ebe31791e54c701b906f39d7faa6f7a01f2f2775
+runner x86_64 nproc 4 mem 15G
+cmd: W=D bash results/2026-12-16-bd-at-vcpus/job.sh
+---
+CPU(s):                                  4
+Model name:                              AMD EPYC 9V74 80-Core Processor
+Thread(s) per core:                      2
+Core(s) per socket:                      2
+Hypervisor vendor:                       Microsoft
+commit ebe31791e54c701b906f39d7faa6f7a01f2f2775, cells D4 D8, rounds 6, ops 40000000
+no crc32c.cc compile line in cc's output
+test result: ok. 26 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.70s
+== c++
+c++ (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0
+== rustc
+--
+== RUSTFLAGS
+-C target-cpu=x86-64-v3 -C target-feature=+pclmulqdq
+--
+2026/12/16-21:11:23.720385 5359 Fast CRC32 supported: Supported on x86
+  checksum: 4
+round 1 (o l; D4 D8) done, failed so far 0, load 5.77 4.39 2.56
+round 2 (l o; D4 D8) done, failed so far 0, load 6.82 5.19 3.27
+round 3 (o l; D8 D4) done, failed so far 0, load 4.88 5.30 3.77
+round 4 (l o; D8 D4) done, failed so far 0, load 5.07 5.34 4.16
+round 5 (o l; D4 D8) done, failed so far 0, load 6.91 5.64 4.51
+round 6 (l o; D4 D8) done, failed so far 0, load 6.73 5.94 4.85
+failed runs 0
+D4: floors rate 11.2%, read p99 4.4%; this engine faster; no difference beyond the noise
+  o_first: ops/s RocksDB 1.038e+06 this 1.173e+06 ratio 1.130; read p99 RocksDB 12.34 this 12.19 ratio 1.003
+  l_first: ops/s RocksDB 9.843e+05 this 1.11e+06 ratio 1.128; read p99 RocksDB 12.74 this 12.41 ratio 0.990
+D8: floors rate 7.3%, read p99 11.4%; this engine faster; no difference beyond the noise
+  o_first: ops/s RocksDB 7.953e+05 this 1.015e+06 ratio 1.277; read p99 RocksDB 12.81 this 12.54 ratio 0.978
+  l_first: ops/s RocksDB 7.585e+05 this 9.886e+05 ratio 1.353; read p99 RocksDB 12.66 this 12.62 ratio 0.979
+failed runs: 0
+--- rc=0 seconds=1874
