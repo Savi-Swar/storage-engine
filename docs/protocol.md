@@ -93,7 +93,8 @@ avoid that pair; for example, write integers as fixed-width hex.
 | 7    | WrongShard | `shard varint, start bytes, end bytes, count varint, addr bytes × count` | shard `shard` covers `[start, end)` at those addresses: record that in the shard map, then route the key by the map again. The range named is the key's owner when a split of the answering shard produced it; otherwise it is the answering shard's own range, which does not hold the key, so do not resend to `shard` without looking |
 | 9    | Frozen     | `into varint`                                                            | the shard is being merged into `into`: refresh the map from the left neighbour and retry                                                                                                                                                                                                                                                 |
 
-Bodies 8 (Status) and 10 (Txn) answer admin and transaction requests.
+Bodies 8 (Status), 10 (Txn) and 11 (MapConflict) answer admin, transaction and meta-group
+requests.
 
 ## A minimal client
 

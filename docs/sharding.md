@@ -13,9 +13,45 @@ size and merges neighbours (`tests/rebalance.rs`).
 
 ## What is built, and where it deviates from the design below
 
-- **No meta group yet.** The shard map is a JSON file the admin owns
-  (`rkv init-map`, `rkv split --map`, `rkv get --map`); the admin's map
-  is also the shard-id authority (`ShardMap::next_shard_id`). Servers do
+- **The map file is still the authority.** The shard map is a JSON file
+  the admin owns (`rkv init-map`, `rkv split --map`, `rkv get --map`);
+  the admin's map is also the shard-id authority
+  (`ShardMap::next_shard_id`). A meta group that can store the map exists
+  since PR 1 of that work (next item), but nothing uses it yet.
+- **Meta group, PR 1: the group and its two operations.** What is built:
+  - The meta group is an ordinary `Server` started with shard id
+    `META_SHARD` (`u64::MAX`, never handed out to a data shard) and
+    explicit peer addresses of its own. It does not follow the
+    `base_port + shard` convention: `shard_addr` returns the meta group's
+    address unchanged, so no code computes `port + META_SHARD`. It runs
+    with `shard_root: None`, so it never splits.
+  - Its state machine holds one row, `\x00\x00rkv/map` = the map's epoch
+    (8 bytes) followed by the map's JSON. The row is in snapshots.
+  - `MapCas{expect_epoch, epoch, map}` is a replicated op. Every replica
+    applies it only if the stored epoch equals `expect_epoch` (no stored
+    map counts as 0) and `epoch` is above the stored one. Otherwise no
+    replica applies anything, and the client is answered
+    `MapConflict{current}`. The decision reads two integers from
+    replicated state; the epoch travels beside the map so that apply
+    never parses JSON. The leader refuses a request whose map does not
+    decode, whose epoch is not its map's own, or whose epoch is not
+    above `expect_epoch`, so such a request never reaches the log.
+  - `MapGet` is served through a read index, like `Get`.
+  - `MetaClient` (`src/replicated/meta.rs`) wraps `Client`: `get()` and
+    `cas(expect_epoch, &map)`. A CAS carries the client's session, so a
+    resend of one that applied is acknowledged rather than reported as a
+    conflict with itself. A conflict does not record the session, so a
+    resend of a CAS that conflicted is judged again.
+  - The meta group refuses data requests. Data shards refuse map
+    requests, and refuse a split or a hosting request that names
+    `META_SHARD`.
+  - `tests/meta.rs` runs three replicas in process. It covers a CAS from
+    empty, stale and non-increasing epochs, two concurrent CASes from the
+    same epoch (20 rounds, exactly one winner each), leader failover, a
+    lagging replica caught up by snapshot, a full restart, and resent
+    CASes.
+  - Not yet: the admin, the `rkv` CLI and `ShardedClient` still read and
+    write the map file, and data requests carry no epoch. Servers do
   not carry the map: each knows its own bounds (from its MANIFEST) and the
   shards that split off from it (`\x00\x00rkv/children`, an engine key
   exempt from bounds). A request for a key outside the bounds gets
@@ -196,8 +232,10 @@ size and merges neighbours (`tests/rebalance.rs`).
   progress: the routing deadline is extended, up to a bound. Otherwise the
   dead shard's full per-request timeout would use up the whole deadline
   before the refresh could help.
-- Not built: epochs on data requests, a meta group (the admin's map file
-  is the authority), cross-shard transactions.
+- Not built: epochs on data requests. The meta group exists (above), but
+  the admin, the CLI and the clients do not use it yet, so the admin's map
+  file is still the authority. (Cross-shard transactions, listed here
+  before, are built: `docs/txn-2pc.md`.)
 - Known gaps:
   - **Zombie replica after a move.** A founding member of a child that was
     later moved off it, and then rebuilds the parent from a snapshot,
