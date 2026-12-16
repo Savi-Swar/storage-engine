@@ -10,6 +10,10 @@
 # steps that failed.
 set -u
 OUT=${OUT:?the folder to keep results in}
+# Which checks this job runs, so each job stays near 10 minutes:
+# STEPS="miri" on one runner, STEPS="loom nc" on another.
+STEPS=${STEPS:-miri loom nc}
+want() { case " $STEPS " in *" $1 "*) return 0;; *) return 1;; esac; }
 mkdir -p "$OUT/logs"
 { echo "== lscpu"; lscpu; echo "== uname"; uname -a; echo "== nproc"; nproc; } > "$OUT/machine.txt" 2>&1
 echo "commit $(git rev-parse HEAD)"
@@ -24,14 +28,37 @@ step() {
   printf '%s\t%s\t%s\n' "$name" "$rc" "$(($(date +%s) - t0))" >> "$OUT/steps.tsv"
   echo "$name rc=$rc"; grep -E '^test result' "$OUT/logs/$name.log" | tail -n 3
 }
+if want miri; then
 step toolchain rustup toolchain install nightly --profile minimal --component miri
 step miri-setup cargo +nightly miri setup
 # Miri: undefined behaviour, data races and leaks in the skiplist's unsafe
 # code, on its unit tests (single- and multi-threaded inserts and reads).
 export MIRIFLAGS="-Zmiri-strict-provenance"
 step miri cargo +nightly miri test --lib -- memtable::
+fi
 # loom: every interleaving (bounded preemptions) of concurrent inserts
 # into the skiplist and of groups publishing visible_seq in order.
-step loom env RUSTFLAGS="--cfg loom" LOOM_MAX_PREEMPTIONS=3 CARGO_TARGET_DIR=target/loom cargo test --release --lib -- loom_
+want loom && step loom env RUSTFLAGS="--cfg lsm_loom" LOOM_MAX_PREEMPTIONS=3 CARGO_TARGET_DIR=target/loom cargo test --release --lib -- loom_
+# The stress test's negative control (added after the prediction was
+# pushed): with RKV_BREAK=publish-out-of-order a group publishes without
+# waiting for earlier ones, and at least one of 10 runs of the test must
+# fail. It is a race, so not every run sees it (3 of 5 on the Mac).
+# shellcheck disable=SC2329 # run through step
+nc() {
+  cargo build --release --features negative-controls --lib --tests --target-dir target/nc || return 2
+  local caught=0
+  for i in $(seq 1 10); do
+    if RKV_BREAK=publish-out-of-order cargo test --release --features negative-controls --target-dir target/nc --lib -- \
+      --exact db::pipelined_tests::pipelined_readers_never_see_a_gap_or_a_reorder > "$OUT/logs/stress-nc-$i.log" 2>&1; then
+      echo "run $i: passed (not caught)"
+    else
+      echo "run $i: failed (caught): $(grep -o 'snapshot at [0-9]* holds [0-9]* records' "$OUT/logs/stress-nc-$i.log" | head -n 1)"
+      caught=$((caught + 1))
+    fi
+  done
+  echo "caught in $caught of 10 runs"
+  [ "$caught" -ge 1 ]
+}
+want nc && step stress-negative-control nc
 echo "failed steps: $failed"
 exit "$failed"
