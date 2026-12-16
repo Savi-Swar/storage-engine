@@ -48,9 +48,11 @@ const META_NODES: &[u8] = b"\x00\x00rkv/nodes";
 const META_FROZEN: &[u8] = b"\x00\x00rkv/frozen";
 /// This shard is absorbing a right neighbour: `old_end | right id`.
 const META_MERGING: &[u8] = b"\x00\x00rkv/merging";
-/// Meta group only: the shard map, `epoch (8 bytes LE) | map JSON`.
-/// Replicated state like the session rows: in snapshots, and read and
-/// written only through the log (`Op::MapCas`, `RequestKind::MapGet`).
+/// Meta group only: the shard map, `epoch | index | map JSON` (epoch and
+/// index 8 bytes LE each), where `index` is the log index of the `MapCas`
+/// that installed it. Replicated state like the session rows: in
+/// snapshots, and read and written only through the log (`Op::MapCas`,
+/// `RequestKind::MapGet`).
 pub const META_MAP: &[u8] = b"\x00\x00rkv/map";
 /// Client session table: `prefix | id (8 bytes BE)` -> `seq | index` (8
 /// bytes LE each): the last applied write of that session and the log
@@ -75,11 +77,19 @@ fn hold_ticks(ttl_ms: u64, wait_ms: u64, tick_ms: u64, request_timeout_ticks: u6
     let wait = ticks(wait_ms).min(request_timeout_ticks);
     (ttl, wait)
 }
-/// The stored shard map row: its epoch and its JSON. `None` for a row too
-/// short to hold an epoch.
-fn decode_map_row(v: &[u8]) -> Option<(u64, &[u8])> {
+/// The stored shard map row: its epoch, the log index of the entry that
+/// installed it, and its JSON. `None` for a row too short for the first two.
+fn decode_map_row(v: &[u8]) -> Option<(u64, u64, &[u8])> {
     let epoch = u64::from_le_bytes(v.get(..8)?.try_into().ok()?);
-    Some((epoch, &v[8..]))
+    let index = u64::from_le_bytes(v.get(8..16)?.try_into().ok()?);
+    Some((epoch, index, &v[16..]))
+}
+
+fn encode_map_row(epoch: u64, index: u64, map: &[u8]) -> Vec<u8> {
+    let mut v = epoch.to_le_bytes().to_vec();
+    v.extend_from_slice(&index.to_le_bytes());
+    v.extend_from_slice(map);
+    v
 }
 
 /// The meta group's compare-and-set rule: with the stored map at epoch
@@ -835,13 +845,21 @@ impl Server {
     /// oldest last write; the choice depends only on applied state, so
     /// every replica evicts the same one.
     fn record_session(&self, id: u64, seq: u64, index: u64) -> crate::Result<()> {
+        let ops = self.session_ops(id, seq, index)?;
+        self.db().write_batch(ops)
+    }
+
+    /// The engine writes [`Server::record_session`] makes (none if the
+    /// session is already at `seq`), for a caller that writes them in one
+    /// batch with its own.
+    fn session_ops(&self, id: u64, seq: u64, index: u64) -> crate::Result<Vec<WriteOp>> {
         let key = session_key(id);
         let mut ops = Vec::new();
         match self.db().get(&key)? {
             Some(v) => {
                 let old = decode_session_row(&key, &v).map_or(0, |(_, s, _)| s);
                 if old >= seq {
-                    return Ok(());
+                    return Ok(ops);
                 }
             }
             None => {
@@ -860,7 +878,7 @@ impl Server {
         let mut v = seq.to_le_bytes().to_vec();
         v.extend_from_slice(&index.to_le_bytes());
         ops.push(WriteOp::Put(key, v));
-        self.db().write_batch(ops)
+        Ok(ops)
     }
 
     fn run(&mut self, rx: mpsc::Receiver<Event>, tick: Duration) {
@@ -1328,6 +1346,17 @@ impl Server {
                 map,
             } => {
                 match serde_json::from_slice::<ShardMap>(map) {
+                    // A data shard with the meta group's id, or an allocator
+                    // that would hand it out next, is never a valid map.
+                    Ok(m)
+                        if m.shards.iter().any(|d| d.id == META_SHARD)
+                            || m.next_id == META_SHARD =>
+                    {
+                        reject(ResponseBody::Error(
+                            "map uses the meta group's reserved shard id".into(),
+                        ));
+                        return;
+                    }
                     Ok(m) if m.epoch == *epoch => {}
                     Ok(m) => {
                         reject(ResponseBody::Error(format!(
@@ -1808,27 +1837,50 @@ impl Server {
         Ok(())
     }
 
-    /// Apply a meta-group CAS (`Op::MapCas`): `Ok(None)` if the map was
-    /// replaced, `Ok(Some(current))` if it conflicted and nothing changed.
-    /// Reads only the stored map row, which every replica has the same at
-    /// this log position.
-    fn apply_map_cas(&self, expect: u64, epoch: u64, map: &[u8]) -> crate::Result<Option<u64>> {
-        let current = match self.db().get(META_MAP)? {
-            None => 0,
-            Some(v) => {
-                decode_map_row(&v)
-                    .ok_or_else(|| {
-                        crate::Error::Corruption("stored shard map row too short".into())
-                    })?
-                    .0
-            }
+    /// Apply a meta-group CAS (`Op::MapCas`), the entry at log `index`:
+    /// `Ok(None)` if the map was replaced, `Ok(Some(current))` if it
+    /// conflicted and nothing changed. Reads only the stored map row and
+    /// the session row, which every replica has the same at this log
+    /// position.
+    ///
+    /// The map row and `session`'s row go in one engine batch, map row
+    /// first. The batch is one `write(2)` of separately checksummed WAL
+    /// records, so a process crash keeps both or neither, but a torn write
+    /// can keep the map row alone. Either way the entry replays (the
+    /// applied marker is written after the whole batch of entries), and
+    /// judged again it would conflict with its own epoch and leave the
+    /// session unrecorded on this replica alone. So the map row names the
+    /// entry that installed it: a replay of that entry is recognised as
+    /// applied, records the session if it is missing, and answers `Ok`.
+    fn apply_map_cas(
+        &self,
+        expect: u64,
+        epoch: u64,
+        map: &[u8],
+        index: u64,
+        session: Option<super::command::Session>,
+    ) -> crate::Result<Option<u64>> {
+        let (current, installed_at) = match self.db().get(META_MAP)? {
+            None => (0, 0),
+            Some(v) => decode_map_row(&v)
+                .map(|(e, i, _)| (e, i))
+                .ok_or_else(|| crate::Error::Corruption("stored shard map row too short".into()))?,
         };
-        if let Some(c) = map_cas_conflict(current, expect, epoch) {
-            return Ok(Some(c));
+        let mut ops = Vec::new();
+        // Log indexes start at 1, so 0 (no map) never matches.
+        if installed_at != index {
+            if let Some(c) = map_cas_conflict(current, expect, epoch) {
+                return Ok(Some(c));
+            }
+            ops.push(WriteOp::Put(
+                META_MAP.to_vec(),
+                encode_map_row(epoch, index, map),
+            ));
         }
-        let mut v = epoch.to_le_bytes().to_vec();
-        v.extend_from_slice(map);
-        self.db().put(META_MAP, &v)?;
+        if let Some(s) = session {
+            ops.extend(self.session_ops(s.id, s.seq, index)?);
+        }
+        self.db().write_batch(ops)?;
         Ok(None)
     }
 
@@ -2345,12 +2397,20 @@ impl Server {
                                         expect_epoch,
                                         epoch,
                                         map,
-                                    } => self.apply_map_cas(*expect_epoch, *epoch, map).map(|c| {
-                                        if let Some(current) = c {
-                                            conflict = true;
-                                            body = ResponseBody::MapConflict { current };
-                                        }
-                                    }),
+                                    } => self
+                                        .apply_map_cas(
+                                            *expect_epoch,
+                                            *epoch,
+                                            map,
+                                            e.index,
+                                            cmd.session,
+                                        )
+                                        .map(|c| {
+                                            if let Some(current) = c {
+                                                conflict = true;
+                                                body = ResponseBody::MapConflict { current };
+                                            }
+                                        }),
                                 };
                                 if let Err(err) = r {
                                     let what = match op {
@@ -2673,7 +2733,7 @@ impl Server {
                 RequestKind::MapGet => match self.db().get(META_MAP) {
                     Ok(None) => ResponseBody::Value(None),
                     Ok(Some(v)) => match decode_map_row(&v) {
-                        Some((_, map)) => ResponseBody::Value(Some(map.to_vec())),
+                        Some((_, _, map)) => ResponseBody::Value(Some(map.to_vec())),
                         None => ResponseBody::Error("stored shard map row too short".into()),
                     },
                     Err(e) => ResponseBody::Error(e.to_string()),
@@ -3594,11 +3654,12 @@ mod session_tests {
         assert_eq!(map_cas_conflict(5, 5, 5), Some(5));
         assert_eq!(map_cas_conflict(5, 5, 4), Some(5));
         assert_eq!(map_cas_conflict(5, 5, 9), None);
-        // The row: epoch then the map's bytes; a short row is no row.
-        let mut row = 7u64.to_le_bytes().to_vec();
-        row.extend_from_slice(b"{}");
-        assert_eq!(decode_map_row(&row), Some((7, &b"{}"[..])));
-        assert_eq!(decode_map_row(&row[..7]), None);
+        // The row: epoch, installing index, then the map's bytes; a row
+        // too short for the two numbers is no row.
+        let row = encode_map_row(7, 12, b"{}");
+        assert_eq!(decode_map_row(&row), Some((7, 12, &b"{}"[..])));
+        assert_eq!(decode_map_row(&row[..16]), Some((7, 12, &b""[..])));
+        assert_eq!(decode_map_row(&row[..15]), None);
         assert!(META_MAP.starts_with(META_PREFIX) && !META_MAP.starts_with(META_SESSION));
     }
 

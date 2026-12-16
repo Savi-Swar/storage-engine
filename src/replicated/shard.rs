@@ -85,14 +85,16 @@ impl ShardMap {
     pub fn next_shard_id(&self) -> u64 {
         self.shards
             .iter()
-            .map(|s| s.id + 1)
+            .map(|s| s.id.saturating_add(1))
             .max()
             .unwrap_or(1)
             .max(self.next_id)
     }
 
     fn saw_id(&mut self, id: u64) {
-        self.next_id = self.next_id.max(id + 1);
+        // Saturating: an id of `u64::MAX` (the meta group's, which no data
+        // shard has) must not overflow a client that is told of one.
+        self.next_id = self.next_id.max(id.saturating_add(1));
     }
 
     /// Address of node `n`'s replica of shard `shard`.
@@ -278,6 +280,19 @@ mod tests {
             Some("127.0.0.1:7103")
         );
         assert_eq!(shard_addr("127.0.0.1:7100", u64::MAX - 1), None);
+    }
+
+    #[test]
+    fn a_descriptor_with_the_largest_id_does_not_overflow_the_allocator() {
+        let mut m = ShardMap::single(nodes());
+        m.learn(ShardDesc {
+            id: u64::MAX,
+            start: b"m".to_vec(),
+            end: vec![],
+            replicas: vec![1],
+        });
+        assert_eq!(m.next_id, u64::MAX);
+        assert_eq!(m.next_shard_id(), u64::MAX);
     }
 
     #[test]

@@ -5,11 +5,12 @@
 
 mod common;
 
+use lsm::replicated::server::{META_MAP, META_SESSION};
 use lsm::replicated::{
-    CasError, Client, ClientError, MetaClient, RequestKind, ResponseBody, Server, ServerConfig,
-    ServerHandle, ShardMap, META_SHARD,
+    CasError, Client, ClientError, MetaClient, NodeEvent, RequestKind, ResponseBody, Server,
+    ServerConfig, ServerHandle, Session, ShardDesc, ShardMap, META_SHARD,
 };
-use lsm::Options;
+use lsm::{Db, Options, WriteOp};
 use std::collections::BTreeMap;
 use std::net::TcpListener;
 use std::sync::atomic::Ordering;
@@ -26,15 +27,19 @@ struct Meta {
 
 impl Meta {
     fn start(snapshot_threshold: u64) -> Meta {
+        Meta::with(3, snapshot_threshold)
+    }
+
+    fn with(n: u64, snapshot_threshold: u64) -> Meta {
         let mut m = Meta {
             dir: common::test_dir(),
             // One port per replica: the meta group uses no ports above it.
-            addrs: common::free_bases(3, 1),
+            addrs: common::free_bases(n as usize, 1),
             handles: BTreeMap::new(),
             snapshot_threshold,
             cluster: rand::random::<u64>() | 1,
         };
-        for id in 1..=3 {
+        for id in 1..=n {
             m.start_node(id);
         }
         m
@@ -93,6 +98,25 @@ impl Meta {
     /// through its read index).
     fn client_for(&self, id: u64) -> MetaClient {
         self.client_of(vec![self.addrs[&id].clone()])
+    }
+
+    /// A plain client of the whole group, for requests `MetaClient` does
+    /// not make.
+    fn raw(&self) -> Client {
+        let mut c = Client::new(self.addrs.values().cloned().collect());
+        c.timeout = Duration::from_secs(15);
+        c.cluster = self.cluster;
+        c
+    }
+
+    /// The status replica `id` reports.
+    fn status(&self, id: u64) -> lsm::replicated::StatusInfo {
+        let mut c = Client::new(vec![self.addrs[&id].clone()]);
+        c.cluster = self.cluster;
+        match c.call(RequestKind::Status) {
+            Ok(ResponseBody::Status(s)) => *s,
+            other => panic!("status of {id}: {other:?}"),
+        }
     }
 
     fn wait_leader(&self, not: Option<u64>) -> u64 {
@@ -189,6 +213,37 @@ fn cas_from_empty_then_stale_and_non_increasing_epochs_are_refused() {
         matches!(&r, Err(ClientError::Rejected(w)) if w.contains("differs")),
         "{r:?}"
     );
+    // Nor does a map that does not decode.
+    let r = raw.call(RequestKind::MapCas {
+        expect_epoch: 5,
+        epoch: 6,
+        map: b"{\"epoch\": 6, \"nodes\": ".to_vec(),
+    });
+    assert!(
+        matches!(&r, Err(ClientError::Rejected(w)) if w.contains("map undecodable")),
+        "{r:?}"
+    );
+    // Nor a map with a data shard under the meta group's id (a client
+    // learning it would overflow `next_id + 1`), or an allocator that
+    // would hand that id out next.
+    let mut bad = map(6, 7);
+    bad.shards.push(ShardDesc {
+        id: META_SHARD,
+        start: b"m".to_vec(),
+        end: vec![],
+        replicas: vec![1],
+    });
+    bad.shards[0].end = b"m".to_vec();
+    let mut next = map(6, META_SHARD);
+    next.next_id = META_SHARD;
+    for (what, bad) in [("a shard", bad), ("next_id", next)] {
+        match c.cas(5, &bad) {
+            Err(CasError::Client(ClientError::Rejected(w))) => {
+                assert!(w.contains("reserved shard id"), "{what}: {w}")
+            }
+            other => panic!("{what}: {other:?}"),
+        }
+    }
     // The meta group serves nothing but the map.
     let r = raw.put(b"k", b"v");
     assert!(
@@ -336,8 +391,11 @@ fn a_data_shard_refuses_map_requests() {
     cfg.election_tick = 10;
     cfg.sync = false;
     cfg.db_options = Options::small_for_tests();
-    // Splitting on, so a split is judged on its shard id.
+    // Splitting on, so a split is judged on its shard id, and a node to
+    // tell, so a hosting request is judged on it too.
     cfg.shard_root = Some(dir.path().to_path_buf());
+    let (tx, rx) = std::sync::mpsc::channel::<NodeEvent>();
+    cfg.on_split = Some(tx);
     let h = Server::start(cfg).unwrap();
     let mut c = Client::new(vec![addrs[&1].clone()]);
     c.timeout = Duration::from_secs(15);
@@ -365,6 +423,18 @@ fn a_data_shard_refuses_map_requests() {
         matches!(&r, Err(ClientError::Rejected(w)) if w.contains("reserved")),
         "{r:?}"
     );
+    let r = c.call(RequestKind::HostShard { shard: META_SHARD });
+    assert!(
+        matches!(&r, Err(ClientError::Rejected(w)) if w.contains("reserved")),
+        "{r:?}"
+    );
+    assert!(rx.try_recv().is_err(), "the node was asked to host it");
+    // Any other id still reaches the node.
+    assert_eq!(
+        c.call(RequestKind::HostShard { shard: 7 }).unwrap(),
+        ResponseBody::Ok
+    );
+    assert!(matches!(rx.try_recv(), Ok(NodeEvent::Host { shard: 7 })));
     assert!(matches!(
         c.call(RequestKind::Status),
         Ok(ResponseBody::Status(_))
@@ -419,4 +489,146 @@ fn a_resent_cas_is_acknowledged_if_it_applied_and_decided_again_if_it_conflicted
         ResponseBody::Ok
     );
     assert_eq!(m.client().get().unwrap(), Some(map(3, 3)));
+}
+
+/// The meta group refuses data requests but serves the admin requests
+/// that manage its own replicas: a leader transfer, a learner added and
+/// removed, and a retire (refused for the leader, by the leader rule, not
+/// by the meta group's filter; done for a follower).
+#[test]
+fn the_meta_group_takes_leader_transfers_membership_changes_and_retires() {
+    let m = Meta::start(10_000);
+    let mut c = m.client();
+    c.cas(0, &map(1, 1)).unwrap();
+    let mut raw = m.raw();
+
+    let old = m.wait_leader(None);
+    let to = (1..=3).find(|id| *id != old).unwrap();
+    assert_eq!(
+        raw.call(RequestKind::TransferLeader { to }).unwrap(),
+        ResponseBody::Ok
+    );
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while !m.handles[&to].status.is_leader() {
+        assert!(Instant::now() < deadline, "replica {to} never took over");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+
+    // A learner at an address of its own (nothing listens there).
+    let addr = common::free_bases(1, 1)[&1].clone();
+    assert_eq!(
+        raw.call(RequestKind::ConfChange {
+            kind: 1,
+            node: 4,
+            addr,
+        })
+        .unwrap(),
+        ResponseBody::Ok
+    );
+    let leader = m.wait_leader(None);
+    assert!(m.status(leader).learners.contains(&4));
+    assert_eq!(
+        raw.call(RequestKind::ConfChange {
+            kind: 2,
+            node: 4,
+            addr: String::new(),
+        })
+        .unwrap(),
+        ResponseBody::Ok
+    );
+    let leader = m.wait_leader(None);
+    let st = m.status(leader);
+    assert!(
+        !st.learners.contains(&4) && st.voters == vec![1, 2, 3],
+        "{st:?}"
+    );
+    c.cas(1, &map(2, 2)).unwrap();
+
+    let mut at = |id: u64| {
+        let mut one = Client::new(vec![m.addrs[&id].clone()]);
+        one.cluster = m.cluster;
+        one.call(RequestKind::Retire)
+    };
+    let r = at(leader);
+    assert!(
+        matches!(&r, Err(ClientError::Rejected(w)) if w.contains("refusing to retire the leader")),
+        "{r:?}"
+    );
+    let follower = (1..=3).find(|id| *id != leader).unwrap();
+    assert_eq!(at(follower).unwrap(), ResponseBody::Ok);
+    // Two voters of three still answer.
+    c.cas(2, &map(3, 3)).unwrap();
+    assert_eq!(c.get().unwrap(), Some(map(3, 3)));
+}
+
+/// A CAS entry replayed after a crash that kept its map row but lost its
+/// session row (a torn WAL tail can: the batch is one write of separately
+/// checksummed records) and the applied marker. Judged again, it would
+/// conflict with its own epoch and leave the session unrecorded on this
+/// replica alone, so a resend would be answered `MapConflict` for a CAS
+/// that applied. The map row names the entry that installed it, so the
+/// replay is recognised: the session is recorded and the resend is `Ok`.
+#[test]
+fn a_replayed_cas_whose_session_row_was_lost_records_it_and_answers_ok() {
+    const APPLIED: &[u8] = b"\x00\x00rkv/applied";
+    let mut m = Meta::with(1, 10_000);
+    let mut raw = m.raw();
+    let session = Session {
+        id: rand::random::<u64>() | 1,
+        seq: 1,
+    };
+    let first = RequestKind::MapCas {
+        expect_epoch: 0,
+        epoch: 1,
+        map: serde_json::to_vec(&map(1, 1)).unwrap(),
+    };
+    assert_eq!(
+        raw.call_session(first.clone(), Some(session)).unwrap(),
+        ResponseBody::Ok
+    );
+    m.stop(1);
+
+    let open = |m: &Meta| {
+        let mut o = Options::small_for_tests();
+        o.bounds_exempt_prefix = Some(b"\x00\x00".to_vec());
+        Db::open(m.dir.path().join("meta1").join("db"), o).unwrap()
+    };
+    let le = |v: &[u8]| u64::from_le_bytes(v[..8].try_into().unwrap());
+    let mut skey = META_SESSION.to_vec();
+    skey.extend_from_slice(&session.id.to_be_bytes());
+    let installed_at = {
+        let db = open(&m);
+        let row = db.get(META_MAP).unwrap().expect("map row");
+        assert_eq!(le(&row), 1);
+        let at = le(&row[8..]);
+        assert!(le(&db.get(APPLIED).unwrap().unwrap()) >= at);
+        // Written in the same batch as the map row.
+        assert_eq!(le(&db.get(&skey).unwrap().expect("session row")), 1);
+        // The crash: the session row and the marker are gone, the map
+        // row stays.
+        db.write_batch(vec![
+            WriteOp::Delete(skey.clone()),
+            WriteOp::Put(APPLIED.to_vec(), (at - 1).to_le_bytes().to_vec()),
+        ])
+        .unwrap();
+        at
+    };
+
+    m.start_node(1);
+    // A new leader takes writes only once it has applied its own no-op,
+    // so the replay is done before this resend is judged.
+    assert_eq!(
+        raw.call_session(first, Some(session)).unwrap(),
+        ResponseBody::Ok
+    );
+    assert_eq!(m.client().get().unwrap(), Some(map(1, 1)));
+    m.stop(1);
+    let db = open(&m);
+    assert_eq!(
+        le(&db.get(&skey).unwrap().expect("session row recorded")),
+        1
+    );
+    let row = db.get(META_MAP).unwrap().unwrap();
+    assert_eq!((le(&row), le(&row[8..])), (1, installed_at));
+    assert!(le(&db.get(APPLIED).unwrap().unwrap()) > installed_at);
 }
