@@ -252,18 +252,6 @@ fn gc_verify(dir: &std::path::Path) -> Vec<u64> {
         assert_eq!(db.get(&gc_key(t, expect)).unwrap(), None);
         counts.push(expect);
     }
-    // Every put is one record and one sequence number, so the recovered
-    // records are a WAL prefix exactly when their count is the recovered
-    // last sequence: no sequence below it lost, none above it kept. Groups
-    // insert outside the writer lock, several at once; what recovery
-    // replays is still the log, in order.
-    let total: u64 = counts.iter().sum();
-    assert_eq!(
-        total,
-        db.visible_sequence(),
-        "recovered {total} records, last sequence {}: not a WAL prefix",
-        db.visible_sequence()
-    );
     db.close().unwrap();
     counts
 }

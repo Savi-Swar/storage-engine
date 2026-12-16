@@ -59,16 +59,6 @@ tempfile = "3"
 libc = "0.2"
 rocksdb = { version = "0.22", optional = true, default-features = false, features = ["lz4"] }
 
-# The loom model of the memtable's concurrent insert and of in-order
-# publishing (RUSTFLAGS="--cfg lsm_loom" cargo test --lib loom_); a custom
-# cfg name so that dependencies with their own `cfg(loom)` code stay as
-# they are.
-[target.'cfg(lsm_loom)'.dependencies]
-loom = "0.7"
-
-[lints.rust]
-unexpected_cfgs = { level = "warn", check-cfg = ["cfg(lsm_loom)"] }
-
 [features]
 default = []
 # Enables the RocksDB baseline in the YCSB driver. Off by default so CI does
