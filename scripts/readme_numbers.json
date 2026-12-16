@@ -2813,7 +2813,7 @@
    ]
   },
   {
-   "text": "on Linux runners (Dec 16, main's code, both engines built for x86-64-v3 with PCLMULQDQ so that RocksDB uses its hardware CRC32C, WAL on and no fsync for both, no compression, RocksDB's statistics off, 6 jobs on 4 CPU models, both run orders, medians of 2 rounds per order): on an Intel Xeon 6975P-C, this engine writes 100 B records at 2.10x to 2.19x RocksDB's rate with fillseq and 1.29x to 1.30x with fillrandom, faster beyond the noise in both, with 1.25x to 1.55x RocksDB's write amplification, and its YCSB B read p99 is 3.97x to 5.66x RocksDB's. At 1000 B the result depends on the CPU: 0.79x to 1.12x, no difference beyond the noise, on the Xeon 6975P-C and a Xeon Platinum 8573C (RocksDB ahead in both run orders in 3 of those 4 cells), and 1.41x to 1.87x on a Xeon Platinum 8370C. On an AMD EPYC 7763, where RocksDB wrote 100 B fillseq at under 30% of its Xeon 6975P-C rate, the 100 B ratios are 5.18x to 5.30x and 3.37x to 3.46x. YCSB A ran at 1.22x to 1.43x and B at 1.19x to 1.38x RocksDB's ops/s, faster beyond the noise on the Xeon Platinum 8573C and 8370C and no difference beyond the noise on the Xeon 6975P-C. Runners have 4 vCPUs; the laptop has not been rerun. An earlier Dec 16 run built RocksDB with software CRC32C and is not used ([outcome](results/fillbench/2026-12-16-rocksdb-h2h-hwcrc/outcome.md)). Before, Dec 7, on the laptop",
+   "text": "on Linux runners (Dec 16, main's code, both engines built for x86-64-v3 with PCLMULQDQ so that RocksDB uses its hardware CRC32C, WAL on and no fsync for both, no compression, RocksDB's statistics off, 6 jobs on 4 CPU models, both run orders, medians of 2 rounds per order): on an Intel Xeon 6975P-C, this engine writes 100 B records at 2.10x to 2.19x RocksDB's rate with fillseq and 1.29x to 1.30x with fillrandom, faster beyond the noise in both, with 1.25x to 1.55x RocksDB's write amplification, and its YCSB B read p99 is 3.97x to 5.66x RocksDB's. With reads mixed in, on 3 more Xeon 6975P-C runners (same build, 6 rounds each, both orders), this engine ran YCSB B at 1.18x to 1.25x and D at 1.22x to 1.25x RocksDB's ops/s but lost read-only YCSB C at 0.85x to 0.90x, RocksDB faster beyond the noise on all 3, and its read p99 was 3.60x to 4.93x (B), 13.04x to 14.90x (C) and 2.42x to 2.74x (D) RocksDB's ([reads](results/2026-12-16-rocksdb-reads-hwcrc/outcome.md)). At 1000 B the result depends on the CPU: 0.79x to 1.12x, no difference beyond the noise, on the Xeon 6975P-C and a Xeon Platinum 8573C (RocksDB ahead in both run orders in 3 of those 4 cells), and 1.41x to 1.87x on a Xeon Platinum 8370C. On an AMD EPYC 7763, where RocksDB wrote 100 B fillseq at under 30% of its Xeon 6975P-C rate, the 100 B ratios are 5.18x to 5.30x and 3.37x to 3.46x. YCSB A ran at 1.22x to 1.43x and B at 1.19x to 1.38x RocksDB's ops/s, faster beyond the noise on the Xeon Platinum 8573C and 8370C and no difference beyond the noise on the Xeon 6975P-C. Runners have 4 vCPUs; the laptop has not been rerun. An earlier Dec 16 run built RocksDB with software CRC32C and is not used ([outcome](results/fillbench/2026-12-16-rocksdb-h2h-hwcrc/outcome.md)). Before, Dec 7, on the laptop",
    "checks": [
     {
      "value": "Dec 16",
@@ -2926,6 +2926,46 @@
     {
      "value": "1.41x to 1.87x on a Xeon Platinum 8370C",
      "expr": "'1.41x to 1.87x on a Xeon Platinum 8370C' if {j['cpu'] for j in load('results/fillbench/2026-12-16-rocksdb-h2h-hwcrc/scored.json')['jobs'].values() if 'S2' in j['cells'] and j['cells']['S2']['verdict'] == j['cells']['R2']['verdict'] == 'this engine faster'} == {'Intel(R) Xeon(R) Platinum 8370C CPU @ 2.80GHz'} else 'no'"
+    },
+    {
+     "value": "3 more Xeon 6975P-C runners",
+     "expr": "str(len([j for j in load('results/2026-12-16-rocksdb-reads-hwcrc/scored.json')['jobs'].values() if j['cpu'] == 'Intel(R) Xeon(R) 6975P-C'])) + ' more Xeon 6975P-C runners'"
+    },
+    {
+     "value": "6 rounds each",
+     "why": "ROUNDS=6 in results/2026-12-16-rocksdb-reads-hwcrc/job.sh"
+    },
+    {
+     "value": "1.18x to 1.25x",
+     "expr": "f(min([o['rate'] for j in load('results/2026-12-16-rocksdb-reads-hwcrc/scored.json')['jobs'].values() for o in j['cells']['B']['orders'].values()]), '.2f') + 'x to ' + f(max([o['rate'] for j in load('results/2026-12-16-rocksdb-reads-hwcrc/scored.json')['jobs'].values() for o in j['cells']['B']['orders'].values()]), '.2f') + 'x'"
+    },
+    {
+     "value": "1.22x to 1.25x",
+     "expr": "f(min([o['rate'] for j in load('results/2026-12-16-rocksdb-reads-hwcrc/scored.json')['jobs'].values() for o in j['cells']['D']['orders'].values()]), '.2f') + 'x to ' + f(max([o['rate'] for j in load('results/2026-12-16-rocksdb-reads-hwcrc/scored.json')['jobs'].values() for o in j['cells']['D']['orders'].values()]), '.2f') + 'x'"
+    },
+    {
+     "value": "0.85x to 0.90x",
+     "expr": "f(min([o['rate'] for j in load('results/2026-12-16-rocksdb-reads-hwcrc/scored.json')['jobs'].values() for o in j['cells']['C']['orders'].values()]), '.2f') + 'x to ' + f(max([o['rate'] for j in load('results/2026-12-16-rocksdb-reads-hwcrc/scored.json')['jobs'].values() for o in j['cells']['C']['orders'].values()]), '.2f') + 'x'"
+    },
+    {
+     "value": "RocksDB faster beyond the noise on all 3",
+     "expr": "'RocksDB faster beyond the noise on all ' + str(len([j for j in load('results/2026-12-16-rocksdb-reads-hwcrc/scored.json')['jobs'].values() if j['cells']['C']['verdicts']['rate'] == 'RocksDB faster']))"
+    },
+    {
+     "value": "3.60x to 4.93x",
+     "expr": "f(min([o['read_p99'] for j in load('results/2026-12-16-rocksdb-reads-hwcrc/scored.json')['jobs'].values() for o in j['cells']['B']['orders'].values()]), '.2f') + 'x to ' + f(max([o['read_p99'] for j in load('results/2026-12-16-rocksdb-reads-hwcrc/scored.json')['jobs'].values() for o in j['cells']['B']['orders'].values()]), '.2f') + 'x'"
+    },
+    {
+     "value": "13.04x to 14.90x",
+     "expr": "f(min([o['read_p99'] for j in load('results/2026-12-16-rocksdb-reads-hwcrc/scored.json')['jobs'].values() for o in j['cells']['C']['orders'].values()]), '.2f') + 'x to ' + f(max([o['read_p99'] for j in load('results/2026-12-16-rocksdb-reads-hwcrc/scored.json')['jobs'].values() for o in j['cells']['C']['orders'].values()]), '.2f') + 'x'"
+    },
+    {
+     "value": "2.42x to 2.74x",
+     "expr": "f(min([o['read_p99'] for j in load('results/2026-12-16-rocksdb-reads-hwcrc/scored.json')['jobs'].values() for o in j['cells']['D']['orders'].values()]), '.2f') + 'x to ' + f(max([o['read_p99'] for j in load('results/2026-12-16-rocksdb-reads-hwcrc/scored.json')['jobs'].values() for o in j['cells']['D']['orders'].values()]), '.2f') + 'x'"
+    },
+    {
+     "value": "2026-12-16-rocksdb-reads-hwcrc",
+     "why": "folder name of the read rerun, in the link"
     }
    ]
   },
@@ -4262,7 +4302,7 @@
    ]
   },
   {
-   "text": "Dec 16 note: on these Linux runners RocksDB was built for rustc's default x86 target, so its CRC32C ran in software, and the runner ratios to RocksDB above were not rerun with a hardware-CRC build; on Dec 16 that rebuild changed RocksDB's fill and YCSB A and B rates by +1.4% to +19.1%, each inside its job's noise, so these ratios may flatter this engine ([audit](docs/rocksdb-build-audit.md))",
+   "text": "Dec 16 note: on these Linux runners RocksDB was built for rustc's default x86 target, so its CRC32C ran in software, and the other runner ratios to RocksDB above were not rerun with a hardware-CRC build; on Dec 16 that rebuild changed RocksDB's fill and YCSB A and B rates by +1.4% to +19.1%, each inside its job's noise, so those ratios may flatter this engine. The Dec 11 B, C and D comparison was rerun with it on the same CPU model and gave the same verdicts: C 0.85x to 0.90x (RocksDB faster), B 1.18x to 1.25x, D 1.22x to 1.25x ([rerun](results/2026-12-16-rocksdb-reads-hwcrc/outcome.md)) ([audit](docs/rocksdb-build-audit.md))",
    "checks": [
     {
      "value": "Dec 16",
@@ -4275,6 +4315,26 @@
     {
      "value": "+19.1%",
      "expr": "'+' + f(max([q['change'] for q in load('results/fillbench/2026-12-16-rocksdb-h2h-hwcrc/scored.json')['q1'] if q['engine'] == 'o']) * 100, '.1f') + '%'"
+    },
+    {
+     "value": "Dec 11",
+     "why": "the run rerun (results/2026-12-11-read-path-runner/)"
+    },
+    {
+     "value": "0.85x to 0.90x",
+     "expr": "f(min([o['rate'] for j in load('results/2026-12-16-rocksdb-reads-hwcrc/scored.json')['jobs'].values() for o in j['cells']['C']['orders'].values()]), '.2f') + 'x to ' + f(max([o['rate'] for j in load('results/2026-12-16-rocksdb-reads-hwcrc/scored.json')['jobs'].values() for o in j['cells']['C']['orders'].values()]), '.2f') + 'x'"
+    },
+    {
+     "value": "1.18x to 1.25x",
+     "expr": "f(min([o['rate'] for j in load('results/2026-12-16-rocksdb-reads-hwcrc/scored.json')['jobs'].values() for o in j['cells']['B']['orders'].values()]), '.2f') + 'x to ' + f(max([o['rate'] for j in load('results/2026-12-16-rocksdb-reads-hwcrc/scored.json')['jobs'].values() for o in j['cells']['B']['orders'].values()]), '.2f') + 'x'"
+    },
+    {
+     "value": "1.22x to 1.25x",
+     "expr": "f(min([o['rate'] for j in load('results/2026-12-16-rocksdb-reads-hwcrc/scored.json')['jobs'].values() for o in j['cells']['D']['orders'].values()]), '.2f') + 'x to ' + f(max([o['rate'] for j in load('results/2026-12-16-rocksdb-reads-hwcrc/scored.json')['jobs'].values() for o in j['cells']['D']['orders'].values()]), '.2f') + 'x'"
+    },
+    {
+     "value": "2026-12-16-rocksdb-reads-hwcrc",
+     "why": "folder name of the read rerun, in the link"
     }
    ]
   },

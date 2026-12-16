@@ -2,6 +2,8 @@
 
 > **Dec 16 note: RocksDB's build.** This run built RocksDB for rustc's default x86 target, so RocksDB computed its write-ahead log's CRC32C in software and its XXH3 block checksums with SSE2, while this engine's CRC32 used the CPU's instructions. On Dec 16, building both for x86-64-v3 with PCLMULQDQ changed RocksDB's rate by +1.4% to +19.1% in the cells measured, each inside its job's noise. RocksDB's figures here are from the slower build, so the ratios to RocksDB may flatter this engine. Not rerun; see the [audit](../../docs/rocksdb-build-audit.md).
 
+> **Dec 16: rerun.** YCSB B, C and D were rerun with RocksDB's hardware CRC32C on the same CPU model and gave the same verdicts: C 0.85x to 0.90x RocksDB's ops/s (RocksDB faster), B 1.18x to 1.25x, D 1.22x to 1.25x; read p99 3.60x to 14.90x RocksDB's ([rerun](../2026-12-16-rocksdb-reads-hwcrc/outcome.md)).
+
 The prediction (`prediction.md`) was committed at 071c763 and pushed at
 06:05Z on Dec 11, before offload run 48725529492 (timed rows). Its addendum
 was committed at 2723d17 and pushed at 06:24Z, before the three profile runs

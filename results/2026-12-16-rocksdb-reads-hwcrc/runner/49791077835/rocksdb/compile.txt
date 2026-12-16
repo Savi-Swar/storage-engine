@@ -1,0 +1,8 @@
+== c++
+c++ (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0
+== rustc
+rustc 1.100.1 (20ddd0171 2026-11-25)
+== RUSTFLAGS
+-C target-cpu=x86-64-v3 -C target-feature=+pclmulqdq
+== crc32c.cc
+grep: /home/runner/work/offload/offload/../tgt/release/build/librocksdb-sys-*/output: No such file or directory
