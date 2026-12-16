@@ -44,12 +44,15 @@ Three single runs differ more: `r5-s16-s64` in both E8 jobs and
 `r6-s64-s64` in 49812653828, all with 64 shards. Their scan hit rate is
 0.641 to 0.642 and they evict 5.06 to 5.07 times per operation, about
 1.2 points and 3.5% off their jobs' other runs. Each followed a load that
-ran 5 compactions where every other load in those jobs ran 6. In
-49812748295, loads with 6 and 8 compactions fell on both arms and moved
-both arms' hit rate and evictions the same way. I read this as the loaded
-tree's shape, not the shard count (inference: all three 5-compaction
-loads happened before a 64-shard run, and three cases cannot rule out
-chance).
+ran 5 compactions where every other load in those jobs ran 6.
+In 49812748295, evictions per operation sat at three levels, 5.23 (the
+three runs after a load with 8 compactions), 5.28 and 5.34, and each
+level had runs of both arms. Scan hit rate was 0.626 to 0.628 at the 5.23
+and 5.34 levels and 0.630 to 0.632 at 5.28, again in both arms. There the
+level, not the arm, set both figures. I read the three odd runs the same
+way, as the loaded tree's shape and not the shard count (inference: all
+three 5-compaction loads happened before a 64-shard run, and three cases
+cannot rule out chance).
 
 **3. H3 does not apply to E here.** No compaction ran inside any E run
 phase: 2 flushes, 0 compactions, 0 trivial moves in every E run. The

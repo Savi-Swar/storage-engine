@@ -168,6 +168,24 @@ class SingleRuns(unittest.TestCase):
         self.assertIn(f"Their scan hit rate is {min(hit):.3f} to {max(hit):.3f} and they evict {min(ev):.2f} to {max(ev):.2f} times per operation", self.outcome)
         self.assertIn("ran 5 compactions where every other load in those jobs ran 6", self.outcome)
 
+    def test_the_7763_e4_job_has_three_eviction_levels_with_both_arms(self):
+        rows = [(n.split("-")[2], r["load"]["engine_stats_after_settle"]["compactions"], f) for j, n, r, f in runs(["49812748295"])]
+        levels = {}
+        for arm, loads, f in rows:
+            levels.setdefault(round(f["evictions_per_op"], 2), []).append((arm, loads, f["scan_hit_rate"]))
+        self.assertEqual(sorted(levels), [5.23, 5.28, 5.34])
+        for lv, xs in levels.items():
+            self.assertEqual({a for a, _, _ in xs}, {"s16", "s64"}, lv)
+        self.assertEqual({lo for _, lo, _ in levels[5.23]}, {8})
+        self.assertEqual(len(levels[5.23]), 3)
+        self.assertEqual({lo for lv in (5.28, 5.34) for _, lo, _ in levels[lv]}, {6})
+        low = [h for lv in (5.23, 5.34) for _, _, h in levels[lv]]
+        mid = [h for _, _, h in levels[5.28]]
+        o = self.outcome
+        self.assertIn("evictions per operation sat at three levels, 5.23 (the three runs after a load with 8 compactions), 5.28 and 5.34, and each level had runs of both arms", o)
+        self.assertIn(f"Scan hit rate was {min(low):.3f} to {max(low):.3f} at the 5.23 and 5.34 levels and {min(mid):.3f} to {max(mid):.3f} at 5.28, again in both arms", o)
+        self.assertNotIn("moved both arms' hit rate and evictions the same way", o)
+
     def test_the_wait_per_contended_acquisition_table(self):
         import statistics
         for j in E + C:
