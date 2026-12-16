@@ -2186,6 +2186,11 @@ mod tests {
     }
 
     #[cfg(any(target_os = "macos", target_os = "linux"))]
+    /// How long the test below waits for the process counter to show a
+    /// write. A count that never arrives still fails.
+    const COUNT_WAIT: std::time::Duration = std::time::Duration::from_secs(5);
+
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
     #[test]
     fn the_process_count_since_a_reading_includes_an_unsynced_write_and_nothing_before() {
         let dir = tempfile::tempdir().unwrap();
@@ -2200,9 +2205,23 @@ mod tests {
         let mut g = std::fs::File::create(dir.path().join("after")).unwrap();
         g.write_all(&vec![7u8; 8 << 20]).unwrap();
         drop(g);
-        let since = process_written_since(before).unwrap();
+        let mut since = process_written_since(before).unwrap();
+        // macOS can charge a write to the process late (see
+        // process_disk_written): this test read 5,763,072 of the 8 MiB in 2
+        // of 4 runs on the M4 laptop on Dec 16, then passed. So wait for the
+        // count, up to COUNT_WAIT, before calling it missing. Linux charges
+        // the write when the page is dirtied, so the loop does not run there.
+        let t = std::time::Instant::now();
+        while since < 8 << 20 && t.elapsed() < COUNT_WAIT {
+            std::thread::sleep(std::time::Duration::from_millis(10));
+            since = process_written_since(before).unwrap();
+        }
         let after = process_disk_written().unwrap();
-        assert!(since >= 8 << 20, "counted {since} of 8 MiB");
+        assert!(
+            since >= 8 << 20,
+            "counted {since} of 8 MiB after waiting {:?}",
+            t.elapsed()
+        );
         assert!(
             since <= after - before.unwrap(),
             "{since} > {}",
