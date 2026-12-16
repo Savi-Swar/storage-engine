@@ -1,0 +1,326 @@
+{
+ "P6": true,
+ "all_runs_passed": true,
+ "commit": "f26c94f3a589fc2e563a1643fb9a25f0c472aeee",
+ "dec11": {
+  "B": {
+   "lsm": {
+    "rate": 946107.1908967942,
+    "read_p99": 51.039
+   },
+   "lsm_over_rocksdb": {
+    "rate": 1.218394909943657,
+    "read_p99": 4.777590564448189
+   },
+   "rocksdb": {
+    "rate": 776519.3232303848,
+    "read_p99": 10.683
+   }
+  },
+  "C": {
+   "lsm": {
+    "rate": 1029860.5875819372,
+    "read_p99": 128.863
+   },
+   "lsm_over_rocksdb": {
+    "rate": 0.9125326150302909,
+    "read_p99": 11.981682938168294
+   },
+   "rocksdb": {
+    "rate": 1128574.004500378,
+    "read_p99": 10.754999999999999
+   }
+  },
+  "D": {
+   "lsm": {
+    "rate": 1014534.3674105869,
+    "read_p99": 67.583
+   },
+   "lsm_over_rocksdb": {
+    "rate": 1.1912485518894087,
+    "read_p99": 6.846621416269882
+   },
+   "rocksdb": {
+    "rate": 851656.3279774486,
+    "read_p99": 9.870999999999999
+   }
+  }
+ },
+ "jobs": {
+  "49791077835": {
+   "cells": {
+    "B": {
+     "floors": {
+      "rate": 0.052673087146696766,
+      "read_p99": 0.20467880436151192
+     },
+     "orders": {
+      "l_first": {
+       "rate": 1.1828061087902837,
+       "read_p99": 4.178868268245475
+      },
+      "o_first": {
+       "rate": 1.2217132813092972,
+       "read_p99": 4.35475381072486
+      }
+     },
+     "verdicts": {
+      "rate": "this engine faster",
+      "read_p99": "this engine's read p99 higher"
+     }
+    },
+    "C": {
+     "floors": {
+      "rate": 0.07435457758412235,
+      "read_p99": 0.12910558017956597
+     },
+     "orders": {
+      "l_first": {
+       "rate": 0.8581727430145054,
+       "read_p99": 13.557632037144515
+      },
+      "o_first": {
+       "rate": 0.8944729174923511,
+       "read_p99": 14.190589839754518
+      }
+     },
+     "verdicts": {
+      "rate": "RocksDB faster",
+      "read_p99": "this engine's read p99 higher"
+     }
+    },
+    "D": {
+     "floors": {
+      "rate": 0.040109586058789774,
+      "read_p99": 0.13315602076273017
+     },
+     "orders": {
+      "l_first": {
+       "rate": 1.2521413495269436,
+       "read_p99": 2.5773297002724793
+      },
+      "o_first": {
+       "rate": 1.2158659101585565,
+       "read_p99": 2.5950128019592564
+      }
+     },
+     "verdicts": {
+      "rate": "this engine faster",
+      "read_p99": "this engine's read p99 higher"
+     }
+    }
+   },
+   "commit": "f26c94f3a589fc2e563a1643fb9a25f0c472aeee",
+   "cpu": "Intel(R) Xeon(R) 6975P-C",
+   "failed_runs": [],
+   "job_rc": 0,
+   "predictions": {
+    "P1": true,
+    "P2": true,
+    "P3": true,
+    "P4": {
+     "B": true,
+     "C": true,
+     "D": false
+    },
+    "P5": true,
+    "P7": true,
+    "P8": true
+   }
+  },
+  "49791112677": {
+   "cells": {
+    "B": {
+     "floors": {
+      "rate": 0.0604130092304427,
+      "read_p99": 0.30548043362688676
+     },
+     "orders": {
+      "l_first": {
+       "rate": 1.2103820179885179,
+       "read_p99": 4.934755332496863
+      },
+      "o_first": {
+       "rate": 1.2490704468183011,
+       "read_p99": 4.237228979375992
+      }
+     },
+     "verdicts": {
+      "rate": "this engine faster",
+      "read_p99": "this engine's read p99 higher"
+     }
+    },
+    "C": {
+     "floors": {
+      "rate": 0.08917937671092625,
+      "read_p99": 0.1665440016822626
+     },
+     "orders": {
+      "l_first": {
+       "rate": 0.8611464134085427,
+       "read_p99": 13.036094494575686
+      },
+      "o_first": {
+       "rate": 0.8836421409434907,
+       "read_p99": 13.524001238773616
+      }
+     },
+     "verdicts": {
+      "rate": "RocksDB faster",
+      "read_p99": "this engine's read p99 higher"
+     }
+    },
+    "D": {
+     "floors": {
+      "rate": 0.08389735610009501,
+      "read_p99": 0.22392956518127827
+     },
+     "orders": {
+      "l_first": {
+       "rate": 1.22375067779062,
+       "read_p99": 2.6615452636233004
+      },
+      "o_first": {
+       "rate": 1.2212558144458783,
+       "read_p99": 2.7367565810854733
+      }
+     },
+     "verdicts": {
+      "rate": "this engine faster",
+      "read_p99": "this engine's read p99 higher"
+     }
+    }
+   },
+   "commit": "f26c94f3a589fc2e563a1643fb9a25f0c472aeee",
+   "cpu": "Intel(R) Xeon(R) 6975P-C",
+   "failed_runs": [],
+   "job_rc": 0,
+   "predictions": {
+    "P1": true,
+    "P2": true,
+    "P3": true,
+    "P4": {
+     "B": true,
+     "C": true,
+     "D": false
+    },
+    "P5": true,
+    "P7": true,
+    "P8": true
+   }
+  },
+  "49791147300": {
+   "cells": {
+    "B": {
+     "floors": {
+      "rate": 0.1293526488546095,
+      "read_p99": 0.3452594443627811
+     },
+     "orders": {
+      "l_first": {
+       "rate": 1.2020228264901966,
+       "read_p99": 3.8692981458309634
+      },
+      "o_first": {
+       "rate": 1.2323620612306478,
+       "read_p99": 3.5987750690524796
+      }
+     },
+     "verdicts": {
+      "rate": "this engine faster",
+      "read_p99": "this engine's read p99 higher"
+     }
+    },
+    "C": {
+     "floors": {
+      "rate": 0.04722364589675643,
+      "read_p99": 0.09142329447073759
+     },
+     "orders": {
+      "l_first": {
+       "rate": 0.895090497848153,
+       "read_p99": 14.029866603706763
+      },
+      "o_first": {
+       "rate": 0.8508059981739418,
+       "read_p99": 14.902421567457953
+      }
+     },
+     "verdicts": {
+      "rate": "RocksDB faster",
+      "read_p99": "this engine's read p99 higher"
+     }
+    },
+    "D": {
+     "floors": {
+      "rate": 0.04944744761029371,
+      "read_p99": 0.1521337479158218
+     },
+     "orders": {
+      "l_first": {
+       "rate": 1.2331274434710084,
+       "read_p99": 2.4228627579430064
+      },
+      "o_first": {
+       "rate": 1.2218450532833915,
+       "read_p99": 2.4356272637471186
+      }
+     },
+     "verdicts": {
+      "rate": "this engine faster",
+      "read_p99": "this engine's read p99 higher"
+     }
+    }
+   },
+   "commit": "f26c94f3a589fc2e563a1643fb9a25f0c472aeee",
+   "cpu": "Intel(R) Xeon(R) 6975P-C",
+   "failed_runs": [],
+   "job_rc": 0,
+   "predictions": {
+    "P1": true,
+    "P2": true,
+    "P3": true,
+    "P4": {
+     "B": true,
+     "C": true,
+     "D": false
+    },
+    "P5": true,
+    "P7": true,
+    "P8": true
+   }
+  }
+ },
+ "medians": {
+  "B": {
+   "lsm": {
+    "rate": 1051787.3252847213,
+    "read_p99": 36.079
+   },
+   "rocksdb": {
+    "rate": 870527.2845334226,
+    "read_p99": 8.871
+   }
+  },
+  "C": {
+   "lsm": {
+    "rate": 1082962.277316301,
+    "read_p99": 124.89500000000001
+   },
+   "rocksdb": {
+    "rate": 1245648.1657455903,
+    "read_p99": 8.763
+   }
+  },
+  "D": {
+   "lsm": {
+    "rate": 1151847.362978937,
+    "read_p99": 23.311
+   },
+   "rocksdb": {
+    "rate": 931499.6226420184,
+    "read_p99": 9.079
+   }
+  }
+ }
+}

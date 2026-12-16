@@ -1,0 +1,39 @@
+repo Savi-Swar/storage-engine commit f26c94f3a589fc2e563a1643fb9a25f0c472aeee
+runner x86_64 nproc 4 mem 15G
+cmd: bash results/2026-12-16-rocksdb-reads-hwcrc/job.sh
+---
+CPU(s):                                  4
+Model name:                              Intel(R) Xeon(R) 6975P-C
+Thread(s) per core:                      2
+Core(s) per socket:                      2
+Hypervisor vendor:                       KVM
+commit f26c94f3a589fc2e563a1643fb9a25f0c472aeee, cells B C D, rounds 6
+no crc32c.cc compile line in cc's output
+test result: ok. 26 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.13s
+== c++
+c++ (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0
+== rustc
+--
+== RUSTFLAGS
+-C target-cpu=x86-64-v3 -C target-feature=+pclmulqdq
+--
+2026/12/16-12:04:42.925119 5296 Fast CRC32 supported: Supported on x86
+  checksum: 4
+round 1 (o l) done, failed so far 0, load 4.73 3.77 1.92
+round 2 (l o) done, failed so far 0, load 4.10 3.88 2.13
+round 3 (o l) done, failed so far 0, load 4.10 4.00 2.32
+round 4 (l o) done, failed so far 0, load 5.28 4.46 2.65
+round 5 (o l) done, failed so far 0, load 4.39 4.45 2.80
+round 6 (l o) done, failed so far 0, load 5.34 4.70 3.04
+failed runs 0
+B: floors rate 6.0%, read p99 30.5%; this engine faster; this engine's read p99 higher
+  o_first: ops/s RocksDB 8.667e+05 this 1.083e+06 ratio 1.249; read p99 RocksDB 9.039 this 40.06 ratio 4.237
+  l_first: ops/s RocksDB 8.605e+05 this 1.019e+06 ratio 1.210; read p99 RocksDB 9.103 this 43.26 ratio 4.935
+C: floors rate 8.9%, read p99 16.7%; RocksDB faster; this engine's read p99 higher
+  o_first: ops/s RocksDB 1.243e+06 this 1.074e+06 ratio 0.884; read p99 RocksDB 8.959 this 126.3 ratio 13.524
+  l_first: ops/s RocksDB 1.222e+06 this 1.052e+06 ratio 0.861; read p99 RocksDB 9.511 this 124.2 ratio 13.036
+D: floors rate 8.4%, read p99 22.4%; this engine faster; this engine's read p99 higher
+  o_first: ops/s RocksDB 9.402e+05 this 1.148e+06 ratio 1.221; read p99 RocksDB 8.783 this 25.26 ratio 2.737
+  l_first: ops/s RocksDB 9.294e+05 this 1.159e+06 ratio 1.224; read p99 RocksDB 9.047 this 24.08 ratio 2.662
+failed runs: 0
+--- rc=0 seconds=910
