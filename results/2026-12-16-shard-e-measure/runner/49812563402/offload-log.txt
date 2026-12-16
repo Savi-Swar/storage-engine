@@ -1,0 +1,29 @@
+repo Savi-Swar/storage-engine commit 032a2309288bef92a888434fc7f1729be68d2245
+runner x86_64 nproc 4 mem 15G
+cmd: CELL=E8 bash results/2026-12-16-shard-e-measure/job.sh
+---
+CPU(s):                                  4
+Model name:                              AMD EPYC 9V74 80-Core Processor
+commit 032a2309288bef92a888434fc7f1729be68d2245, cell E8 (e, 8 threads, 3000000 ops), rounds 6
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 202 filtered out; finished in 0.05s
+round 1 (16 64) done, failed so far 0, load 5.70 2.54 1.00
+round 2 (64 16) done, failed so far 0, load 6.76 3.79 1.61
+round 3 (16 64) done, failed so far 0, load 6.20 4.46 2.10
+round 4 (64 16) done, failed so far 0, load 7.03 5.15 2.59
+round 5 (16 64) done, failed so far 0, load 6.43 5.49 3.00
+round 6 (64 16) done, failed so far 0, load 6.93 5.85 3.39
+cell E8, failed runs 0
+  blocks_per_scan      floor 0.6%; s16_first: s16 14.91 s64 14.9 ratio 0.999; s64_first: s16 14.94 s64 14.98 ratio 1.003
+  compaction_share     floor 0.0%; s16_first: n/a; s64_first: n/a
+  contended_per_1k     floor 2.2%; s16_first: s16 40.14 s64 10.88 ratio 0.272; s64_first: s16 40.23 s64 10.8 ratio 0.269
+  evictions_per_op     floor 3.5%; s16_first: s16 5.243 s64 5.242 ratio 1.000; s64_first: s16 5.241 s64 5.242 ratio 1.000
+  p99_insert           floor 11.8%; s16_first: s16 231.4 s64 966.1 ratio 4.127; s64_first: s16 228.5 s64 1007 ratio 4.408
+  p99_scan             floor 8.8%; s16_first: s16 675.8 s64 1206 ratio 1.785; s64_first: s16 676.9 s64 1239 ratio 1.831
+  rate                 floor 6.1%; s16_first: s16 8.816e+04 s64 8.959e+04 ratio 1.016; s64_first: s16 8.754e+04 s64 8.78e+04 ratio 1.003
+  runq_ns_per_op       floor 5.4%; s16_first: s16 4.512e+04 s64 4.33e+04 ratio 0.958; s64_first: s16 4.539e+04 s64 4.427e+04 ratio 0.975
+  runq_share           floor 0.2%; s16_first: s16 0.5031 s64 0.4991 ratio 0.992; s64_first: s16 0.503 s64 0.4992 ratio 0.992
+  scan_hit_rate        floor 1.9%; s16_first: s16 0.6299 s64 0.63 ratio 1.000; s64_first: s16 0.6306 s64 0.6316 ratio 1.002
+  shard_evict_spread   floor 57.8%; s16_first: s16 0.0529 s64 0.126 ratio 2.228; s64_first: s16 0.05363 s64 0.1423 ratio 2.528
+  wait_ns_per_op       floor 5.3%; s16_first: s16 4.532e+04 s64 3.853e+04 ratio 0.848; s64_first: s16 4.56e+04 s64 3.933e+04 ratio 0.862
+failed runs: 0
+--- rc=0 seconds=702

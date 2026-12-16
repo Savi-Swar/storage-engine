@@ -1,0 +1,27 @@
+repo Savi-Swar/storage-engine commit 032a2309288bef92a888434fc7f1729be68d2245
+runner x86_64 nproc 4 mem 15G
+cmd: CELL=C8 bash results/2026-12-16-shard-e-measure/job.sh
+---
+CPU(s):                                  4
+Model name:                              AMD EPYC 7763 64-Core Processor
+commit 032a2309288bef92a888434fc7f1729be68d2245, cell C8 (c, 8 threads, 40000000 ops), rounds 6
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 202 filtered out; finished in 0.05s
+round 1 (16 64) done, failed so far 0, load 6.43 2.60 0.98
+round 2 (64 16) done, failed so far 0, load 8.21 4.12 1.66
+round 3 (16 64) done, failed so far 0, load 7.89 4.96 2.17
+round 4 (64 16) done, failed so far 0, load 8.41 5.80 2.71
+round 5 (16 64) done, failed so far 0, load 8.46 6.45 3.21
+round 6 (64 16) done, failed so far 0, load 8.11 6.80 3.62
+cell C8, failed runs 0
+  compaction_share     floor 0.0%; s16_first: n/a; s64_first: n/a
+  contended_per_1k     floor 2.8%; s16_first: s16 27.12 s64 7.578 ratio 0.279; s64_first: s16 27.08 s64 7.447 ratio 0.273
+  evictions_per_op     floor 0.2%; s16_first: s16 0.1721 s64 0.1718 ratio 0.999; s64_first: s16 0.1721 s64 0.1722 ratio 1.000
+  p99_read             floor 9.5%; s16_first: s16 17.61 s64 7.995 ratio 0.442; s64_first: s16 17.42 s64 8.087 ratio 0.463
+  point_hit_rate       floor 0.1%; s16_first: s16 0.8289 s64 0.8285 ratio 1.000; s64_first: s16 0.8287 s64 0.8285 ratio 1.000
+  rate                 floor 5.1%; s16_first: s16 1.159e+06 s64 1.173e+06 ratio 1.011; s64_first: s16 1.182e+06 s64 1.176e+06 ratio 1.001
+  runq_ns_per_op       floor 5.0%; s16_first: s16 3388 s64 3327 ratio 0.973; s64_first: s16 3358 s64 3351 ratio 0.985
+  runq_share           floor 0.5%; s16_first: s16 0.5025 s64 0.4997 ratio 0.996; s64_first: s16 0.5014 s64 0.5004 ratio 0.995
+  shard_evict_spread   floor 35.8%; s16_first: s16 0.06107 s64 0.1658 ratio 2.971; s64_first: s16 0.07897 s64 0.167 ratio 2.255
+  wait_ns_per_op       floor 7.8%; s16_first: s16 3339 s64 2474 ratio 0.745; s64_first: s16 3312 s64 2485 ratio 0.756
+failed runs: 0
+--- rc=0 seconds=581

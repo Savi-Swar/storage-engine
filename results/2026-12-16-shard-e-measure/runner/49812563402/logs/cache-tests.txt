@@ -1,0 +1,12 @@
+   Compiling storage-engine v0.1.0 (/home/runner/work/offload/offload)
+    Finished `release` profile [optimized + debuginfo] target(s) in 21.61s
+     Running unittests src/lib.rs (../tgt/release/build/storage-engine/ef888346ef873142/out/lsm-ef888346ef873142)
+
+running 4 tests
+test cache::tests::charge_based_eviction_and_remove ... ok
+test cache::tests::counts_by_source_and_shard ... ok
+test cache::tests::evicts_least_recently_used ... ok
+test cache::tests::a_held_lock_is_counted_as_contended ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 202 filtered out; finished in 0.05s
+
