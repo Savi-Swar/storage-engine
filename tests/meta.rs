@@ -371,3 +371,52 @@ fn a_data_shard_refuses_map_requests() {
     ));
     h.stop();
 }
+
+/// A CAS carries its client's session. A resend of one that applied (its
+/// answer lost) is acknowledged, not judged again: judged again it would
+/// conflict with its own write. A resend of one that conflicted is judged
+/// again: had the conflict recorded the session, the resend would be
+/// answered `Ok` with nothing applied.
+#[test]
+fn a_resent_cas_is_acknowledged_if_it_applied_and_decided_again_if_it_conflicted() {
+    let m = Meta::start(10_000);
+    let mut raw = Client::new(m.addrs.values().cloned().collect());
+    raw.timeout = Duration::from_secs(15);
+    raw.cluster = m.cluster;
+    let session = lsm::replicated::Session {
+        id: rand::random::<u64>() | 1,
+        seq: 1,
+    };
+    let cas = |expect_epoch: u64, mp: &ShardMap| RequestKind::MapCas {
+        expect_epoch,
+        epoch: mp.epoch,
+        map: serde_json::to_vec(mp).unwrap(),
+    };
+
+    // Applied, then resent with the same number: `Ok`, map unchanged.
+    let first = cas(0, &map(1, 1));
+    assert_eq!(
+        raw.call_session(first.clone(), Some(session)).unwrap(),
+        ResponseBody::Ok
+    );
+    assert_eq!(
+        raw.call_session(first, Some(session)).unwrap(),
+        ResponseBody::Ok
+    );
+    assert_eq!(m.client().get().unwrap(), Some(map(1, 1)));
+
+    // Number 2 expects epoch 2 while 1 is stored: a conflict.
+    let session = lsm::replicated::Session { seq: 2, ..session };
+    let early = cas(2, &map(3, 3));
+    assert_eq!(
+        raw.call_session(early.clone(), Some(session)).unwrap(),
+        ResponseBody::MapConflict { current: 1 }
+    );
+    // Someone else moves the map to epoch 2; the resend now applies.
+    m.client().cas(1, &map(2, 2)).unwrap();
+    assert_eq!(
+        raw.call_session(early, Some(session)).unwrap(),
+        ResponseBody::Ok
+    );
+    assert_eq!(m.client().get().unwrap(), Some(map(3, 3)));
+}
