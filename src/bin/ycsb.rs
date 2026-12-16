@@ -110,6 +110,11 @@ struct Args {
     /// `wp_*` fields of `engine_stats`.
     #[arg(long, default_value_t = false)]
     time_write_path: bool,
+    /// Sync every write: this engine fsyncs its WAL once per write group
+    /// (`SyncPolicy::Always`), RocksDB sets `WriteOptions::sync`. Off by
+    /// default, as in every published figure.
+    #[arg(long, default_value_t = false)]
+    sync: bool,
 }
 
 // ---------------------------------------------------------------------------
@@ -177,6 +182,11 @@ fn lsm_options(args: &Args) -> lsm::Options {
             "rr" => lsm::db::CompactionPick::RoundRobin,
             "min" => lsm::db::CompactionPick::MinOverlap,
             other => panic!("--compaction-pick {other}: use rr or min"),
+        },
+        sync: if args.sync {
+            lsm::SyncPolicy::Always
+        } else {
+            lsm::SyncPolicy::Never
         },
         ..lsm::Options::default()
     };
@@ -356,7 +366,7 @@ mod rocks {
         opts.set_block_based_table_factory(&bbo);
         let db = DB::open(&opts, path).unwrap();
         let mut wo = WriteOptions::default();
-        wo.set_sync(false);
+        wo.set_sync(args.sync);
         Box::new(RocksStore { db, opts, wo })
     }
 }
@@ -1180,8 +1190,13 @@ fn one_fill(args: &Args, wl: &str, run_index: usize) {
         "commit": std::env::var("BENCH_COMMIT").ok(),
         "machine": machine(),
         "rocksdb_stats": rocksdb_stats_field(args),
+        "sync": args.sync,
         "settings": {
-            "wal": "on, written with write(2) per write group, no fsync",
+            "wal": if args.sync {
+                "on, written with write(2) and fsynced once per write group"
+            } else {
+                "on, written with write(2) per write group, no fsync"
+            },
             "compression": "none",
             "memtable_mib": args.memtable_mib,
             "cache_mib": args.cache_mib,
@@ -1304,6 +1319,7 @@ fn one_workload(args: &Args, wl: &str, run_index: usize) {
         "commit": std::env::var("BENCH_COMMIT").ok(),
         "settled": !args.no_settle,
         "settle_l0_empty": l0_emptied,
+        "sync": args.sync,
         "compaction_threads": (args.engine == "lsm").then_some(args.compaction_threads),
         "compaction_pick": (args.engine == "lsm").then_some(args.compaction_pick.as_str()),
         "rocksdb_stats": rocksdb_stats_field(args),
@@ -1842,6 +1858,18 @@ mod tests {
         assert!(
             s["cfstats"].as_str().unwrap().contains("Compaction Stats"),
             "{s}"
+        );
+    }
+
+    #[test]
+    fn sync_is_off_by_default_and_the_flag_makes_every_group_fsync() {
+        assert_eq!(
+            lsm_options(&Args::parse_from(["ycsb"])).sync,
+            lsm::SyncPolicy::Never
+        );
+        assert_eq!(
+            lsm_options(&Args::parse_from(["ycsb", "--sync"])).sync,
+            lsm::SyncPolicy::Always
         );
     }
 

@@ -1,0 +1,27 @@
+repo Savi-Swar/storage-engine commit 3054b8ac7185a77593b469829e069ee667385227
+runner x86_64 nproc 4 mem 15G
+cmd: bash results/fillbench/2026-12-16-spin-handoff/job-reads.sh
+---
+CPU(s):                                  4
+Model name:                              Intel(R) Xeon(R) 6975P-C
+C 3054b8ac7185a77593b469829e069ee667385227, B 542ae640f13f0ca2f2850f1941946e6ade7b46b8
+src/bin/ycsb.rs
+src/db.rs
+src/rt.rs
+/home/runner/work/_temp/offload/logs/tests-c.log:test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 198 filtered out; finished in 0.06s
+/home/runner/work/_temp/offload/logs/tests-c-sync.log:test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 20 filtered out; finished in 0.00s
+round 1 (b c) done, failed so far 0, load 3.82 1.90 0.75
+round 2 (c b) done, failed so far 0, load 3.54 2.24 0.96
+round 3 (b c) done, failed so far 0, load 3.66 2.62 1.20
+round 4 (c b) done, failed so far 0, load 3.45 2.80 1.38
+round 5 (b c) done, failed so far 0, load 3.28 2.91 1.54
+round 6 (c b) done, failed so far 0, load 2.46 2.80 1.62
+failed runs 0, ops floor 11.2%, read p99 floor 47.8%
+A b_first: ops B 3.613e+05 C 4.404e+05 C/B 1.267; read_p99 B 23.68 C 17.1 C/B 0.725; update_p99 B 127.2 C 104.4 C/B 0.800
+A c_first: ops B 3.653e+05 C 4.677e+05 C/B 1.290; read_p99 B 23.61 C 16.89 C/B 0.711; update_p99 B 128.8 C 91.78 C/B 0.713
+B b_first: ops B 1.064e+06 C 1.078e+06 C/B 1.012; read_p99 B 38.62 C 27.04 C/B 0.700; update_p99 B 547.8 C 493.8 C/B 0.886
+B c_first: ops B 1.059e+06 C 1.088e+06 C/B 1.038; read_p99 B 46.53 C 26.34 C/B 0.793; update_p99 B 528.4 C 476.2 C/B 0.901
+Y b_first: ops B 3.834e+04 C 4.839e+04 C/B 1.258; cpu B 1.24e+04 C 4e+04 C/B 3.226; C spun follower 0.000, leader 0.340
+Y c_first: ops B 3.911e+04 C 4.878e+04 C/B 1.249; cpu B 1.24e+04 C 4.02e+04 C/B 3.242; C spun follower 0.000, leader 0.336
+failed runs: 0
+--- rc=0 seconds=546

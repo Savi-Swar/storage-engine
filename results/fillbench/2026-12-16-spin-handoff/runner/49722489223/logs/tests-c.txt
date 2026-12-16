@@ -1,0 +1,16 @@
+   Compiling storage-engine v0.1.0 (/home/runner/work/offload/offload)
+    Finished `release` profile [optimized + debuginfo] target(s) in 18.08s
+     Running unittests src/lib.rs (../tgt/c/release/build/storage-engine/911a53aa8b0df8f5/out/lsm-911a53aa8b0df8f5)
+
+running 8 tests
+test db::handoff_tests::handoff_counts_nothing_untimed ... ok
+test db::handoff_tests::handoff_with_the_default_spin ... ok
+test db::handoff_tests::handoff_with_a_long_spin_never_parks ... ok
+test db::write_path_timing_tests::a_synced_write_is_wal_write_time_and_lock_waits_stay_outside_the_group ... ok
+test db::write_path_timing_tests::timing_is_off_by_default_and_counts_nothing ... ok
+test db::write_path_timing_tests::timing_counts_every_group_and_its_parts_fit_inside_it ... ok
+test db::handoff_tests::handoff_with_no_spin_parks_after_one_check ... ok
+test db::write_path_timing_tests::inserts_into_a_full_memtable_are_memtable_time_not_wal_time ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 194 filtered out; finished in 0.77s
+

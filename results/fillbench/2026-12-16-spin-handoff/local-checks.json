@@ -1,0 +1,22 @@
+{
+ "clean_passes": 3,
+ "commit": "6138615e739745cd8529e60a0fe05ff38ed5ebfc",
+ "sim_controls": {
+  "apply-ignores-errors": 31,
+  "group-commit-lost-wakeup": 10,
+  "install-cut-short": 14,
+  "lost-wakeup": 10
+ },
+ "sim_controls_caught": true,
+ "sim_scenarios": {
+  "engine": "400 seeds, 0 failed: []",
+  "group-commit": "400 seeds, 0 failed: []"
+ },
+ "sim_scenarios_clean": true,
+ "spin_control_caught": 8,
+ "spin_control_caught_by_test": {
+  "handoff_with_a_long_spin_never_parks": 8,
+  "handoff_with_the_default_spin": 8
+ },
+ "spin_control_runs_per_test": 10
+}

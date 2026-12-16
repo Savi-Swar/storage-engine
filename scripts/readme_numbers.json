@@ -4017,6 +4017,99 @@
      "why": "the date of the gap split (results/fillbench/2026-12-14-gap-split/), whose two CPU types disagree on fillrandom"
     }
    ]
+  },
+  {
+   "text": "After (Dec 16): the group-commit handoff now spins for up to 50 µs before it parks. A/B tested against the build before it on 3 Linux runners (both run orders; each range is of medians per order, of 2 rounds each for the fills and 3 for the reads runs), it made this engine's fillrandom 1.45x to 1.67x and fillseq 1.47x to 1.94x as fast. On 3 more runners with reads mixed in, YCSB A ran 1.12x to 1.29x and YCSB B 1.01x to 1.11x as fast, with read p99 at 0.71x to 0.77x and 0.53x to 0.94x of before. The cost is CPU. With synced writes (an fsync per write group), CPU per write rose to 3.03x to 3.26x, because nearly every follower spins its whole 50 µs while the fsync runs and then parks; synced writes/s were 0.99x to 1.26x. Unsynced, spinning keeps more of the cores busy. RocksDB was not part of these runs",
+   "checks": [
+    {
+     "value": "Dec 16",
+     "why": "the date of the spin-handoff A/Bs (results/fillbench/2026-12-16-spin-handoff/)"
+    },
+    {
+     "value": "50 µs",
+     "why": "the default of Options::handoff_spin, asserted by the test handoff_with_the_default_spin in src/db.rs"
+    },
+    {
+     "value": "3 Linux runners",
+     "expr": "str(len(load('results/fillbench/2026-12-16-spin-handoff/scored.json')['jobs'])) + ' Linux runners'"
+    },
+    {
+     "value": "3 more runners",
+     "expr": "str(len(load('results/fillbench/2026-12-16-spin-handoff/scored-reads.json')['jobs'])) + ' more runners'"
+    },
+    {
+     "value": "2 rounds each",
+     "expr": "str(int(grep('results/fillbench/2026-12-16-spin-handoff/job.sh', r'ROUNDS=\\$\\{ROUNDS:-(\\d+)\\}')) // 2) + ' rounds each'"
+    },
+    {
+     "value": "3 for the reads",
+     "expr": "str(int(grep('results/fillbench/2026-12-16-spin-handoff/job-reads.sh', r'ROUNDS=\\$\\{ROUNDS:-(\\d+)\\}')) // 2) + ' for the reads'"
+    },
+    {
+     "value": "1.45x",
+     "expr": "f(min(o['R'] for j in load('results/fillbench/2026-12-16-spin-handoff/scored.json')['jobs'].values() for o in j['orders'].values()), '.2f') + 'x'"
+    },
+    {
+     "value": "1.67x",
+     "expr": "f(max(o['R'] for j in load('results/fillbench/2026-12-16-spin-handoff/scored.json')['jobs'].values() for o in j['orders'].values()), '.2f') + 'x'"
+    },
+    {
+     "value": "1.47x",
+     "expr": "f(min(o['S'] for j in load('results/fillbench/2026-12-16-spin-handoff/scored.json')['jobs'].values() for o in j['orders'].values()), '.2f') + 'x'"
+    },
+    {
+     "value": "1.94x",
+     "expr": "f(max(o['S'] for j in load('results/fillbench/2026-12-16-spin-handoff/scored.json')['jobs'].values() for o in j['orders'].values()), '.2f') + 'x'"
+    },
+    {
+     "value": "1.12x",
+     "expr": "f(min(o['A_ops'] for j in load('results/fillbench/2026-12-16-spin-handoff/scored-reads.json')['jobs'].values() for o in j['orders'].values()), '.2f') + 'x'"
+    },
+    {
+     "value": "1.29x",
+     "expr": "f(max(o['A_ops'] for j in load('results/fillbench/2026-12-16-spin-handoff/scored-reads.json')['jobs'].values() for o in j['orders'].values()), '.2f') + 'x'"
+    },
+    {
+     "value": "1.01x",
+     "expr": "f(min(o['B_ops'] for j in load('results/fillbench/2026-12-16-spin-handoff/scored-reads.json')['jobs'].values() for o in j['orders'].values()), '.2f') + 'x'"
+    },
+    {
+     "value": "1.11x",
+     "expr": "f(max(o['B_ops'] for j in load('results/fillbench/2026-12-16-spin-handoff/scored-reads.json')['jobs'].values() for o in j['orders'].values()), '.2f') + 'x'"
+    },
+    {
+     "value": "0.71x",
+     "expr": "f(min(o['A_read_p99'] for j in load('results/fillbench/2026-12-16-spin-handoff/scored-reads.json')['jobs'].values() for o in j['orders'].values()), '.2f') + 'x'"
+    },
+    {
+     "value": "0.77x",
+     "expr": "f(max(o['A_read_p99'] for j in load('results/fillbench/2026-12-16-spin-handoff/scored-reads.json')['jobs'].values() for o in j['orders'].values()), '.2f') + 'x'"
+    },
+    {
+     "value": "0.53x",
+     "expr": "f(min(o['B_read_p99'] for j in load('results/fillbench/2026-12-16-spin-handoff/scored-reads.json')['jobs'].values() for o in j['orders'].values()), '.2f') + 'x'"
+    },
+    {
+     "value": "0.94x",
+     "expr": "f(max(o['B_read_p99'] for j in load('results/fillbench/2026-12-16-spin-handoff/scored-reads.json')['jobs'].values() for o in j['orders'].values()), '.2f') + 'x'"
+    },
+    {
+     "value": "3.03x",
+     "expr": "f(min(o['Y_cpu'] for j in load('results/fillbench/2026-12-16-spin-handoff/scored-reads.json')['jobs'].values() for o in j['orders'].values()), '.2f') + 'x'"
+    },
+    {
+     "value": "3.26x",
+     "expr": "f(max(o['Y_cpu'] for j in load('results/fillbench/2026-12-16-spin-handoff/scored-reads.json')['jobs'].values() for o in j['orders'].values()), '.2f') + 'x'"
+    },
+    {
+     "value": "0.99x",
+     "expr": "f(min(o['Y_ops'] for j in load('results/fillbench/2026-12-16-spin-handoff/scored-reads.json')['jobs'].values() for o in j['orders'].values()), '.2f') + 'x'"
+    },
+    {
+     "value": "1.26x",
+     "expr": "f(max(o['Y_ops'] for j in load('results/fillbench/2026-12-16-spin-handoff/scored-reads.json')['jobs'].values() for o in j['orders'].values()), '.2f') + 'x'"
+    }
+   ]
   }
  ],
  "other_files": [

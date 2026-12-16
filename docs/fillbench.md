@@ -520,6 +520,43 @@ that each group waits for the one before it to publish. The code is
 reverted. Prediction, outcome and data:
 `results/fillbench/2026-12-16-pipelined-commit/`.
 
+### Spin, then park, in the group-commit handoff: merged (Dec 16)
+
+The handoff between write groups parked every waiter at once: the next
+leader on the writer lock, each follower on its result. After releasing
+the lock, the leader woke its followers one futex at a time. Now both
+waits spin first, yielding the core between checks, for up to 50 µs,
+then park as before. A follower checks a flag that the leader sets once
+the result is stored. The simulator skips the spin.
+
+On three runners (AMD EPYC 9V45, Xeon 6975P-C, AMD EPYC 7763), in both
+run orders, this engine's fillrandom ran at 1.45 to 1.67 times the
+build before it and fillseq at 1.47 to 1.94 (medians per order); every
+gain is above its job's fill noise floor (1.7 to 14.1%).
+
+Almost no wait parked: in each order's median run, 99.6% or more of
+followers saw their result while spinning (99.52% or more in every
+run). The leader's wake step fell to 0.02 to 0.04 of its time
+per write, and the gap between groups to 0.37 to 0.51.
+
+Groups grew from 2.83 to 3.19 records per run to 4.27 to 4.64, so the
+lock was held 0.65 to 0.80 as long per write. CPU per write stayed at
+0.87 to 1.03 of before, but the process kept 0.93 to 0.96 of the 4
+vCPUs busy, against 0.57 to 0.64.
+
+Because the change sets a default, YCSB A and B and a synced fill
+gated the merge (second prediction, three more runners). Reads did not
+pay for the busy cores (medians of 3 rounds per run order): YCSB A ran at 1.12 to 1.29 times the build
+before it with read p99 at 0.71 to 0.77, and YCSB B at 1.01 to 1.11 with
+read p99 at 0.53 to 0.94. Synced writes kept their writes/s (0.99 to
+1.26). All but at most 0.023% of synced followers spun the whole 50
+µs and then parked (medians per order; 0.044% in the highest single run),
+so CPU per write rose to 3.03 to 3.26 times.
+
+Only 8 client threads on 4 vCPUs were measured. It merges by both
+rules. Predictions, outcomes and data:
+`results/fillbench/2026-12-16-spin-handoff/`.
+
 ## Results (Dec 7, full slot): a loss on every cell
 
 Slot `results/fillbench/2026-12-07T1300Z/` (harness `5ab14eb`, engine code

@@ -1,0 +1,26 @@
+repo Savi-Swar/storage-engine commit 6138615e739745cd8529e60a0fe05ff38ed5ebfc
+runner x86_64 nproc 4 mem 15G
+cmd: bash results/fillbench/2026-12-16-spin-handoff/job.sh
+---
+CPU(s):                                  4
+Model name:                              AMD EPYC 7763 64-Core Processor
+C 6138615e739745cd8529e60a0fe05ff38ed5ebfc, B 542ae640f13f0ca2f2850f1941946e6ade7b46b8
+/home/runner/work/_temp/offload/logs/tests-c.log:test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 194 filtered out; finished in 0.82s
+/home/runner/work/_temp/offload/logs/tests-c-crash.log:test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.38s
+/home/runner/work/_temp/offload/logs/tests-c-crash.log:test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.40s
+round 1 (b c) done, failed so far 0, load 5.54 3.28 1.40
+round 2 (c b) done, failed so far 0, load 5.10 3.83 1.80
+round 3 (b c) done, failed so far 0, load 5.27 4.21 2.14
+round 4 (c b) done, failed so far 0, load 5.33 4.57 2.47
+failed runs 0, fill noise floor 1.7%
+ R     all: B 200.3k/s, C 333.2k/s, C/B 1.660, flushes {'b': [16], 'c': [16]}
+ R b_first: B 201.3k/s, C 333.2k/s, C/B 1.656, flushes {'b': [16], 'c': [16]}
+ R c_first: B 199.2k/s, C 332.9k/s, C/B 1.671, flushes {'b': [16], 'c': [16]}
+Rt     all: B 194.2k/s, C 328.2k/s, C/B 1.681, flushes {'b': [16], 'c': [16]}; C/B wall 0.595, serial 0.667, gap 0.434, wal 0.575, mem 0.814, cpu 0.889, group 1.557, wake 0.020, lock_wait 0.666, gap_share 0.727; C spun follower 0.997, leader 0.999
+Rt b_first: B 194.8k/s, C 333.7k/s, C/B 1.713, flushes {'b': [16], 'c': [16]}; C/B wall 0.584, serial 0.651, gap 0.431, wal 0.575, mem 0.786, cpu 0.874, group 1.565, wake 0.019, lock_wait 0.651, gap_share 0.738; C spun follower 0.998, leader 0.999
+Rt c_first: B 194.2k/s, C 321.1k/s, C/B 1.653, flushes {'b': [16], 'c': [16]}; C/B wall 0.605, serial 0.681, gap 0.435, wal 0.576, mem 0.837, cpu 0.904, group 1.552, wake 0.021, lock_wait 0.678, gap_share 0.718; C spun follower 0.997, leader 0.999
+ S     all: B 293.1k/s, C 562.9k/s, C/B 1.920, flushes {'b': [16], 'c': [16]}
+ S b_first: B 292.3k/s, C 566.3k/s, C/B 1.938, flushes {'b': [16], 'c': [16]}
+ S c_first: B 294.1k/s, C 562.2k/s, C/B 1.912, flushes {'b': [16], 'c': [16]}
+failed runs: 0
+--- rc=0 seconds=567
