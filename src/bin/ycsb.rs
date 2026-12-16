@@ -2263,12 +2263,20 @@ mod tests {
             std::thread::sleep(std::time::Duration::from_millis(10));
             since = process_disk_written().unwrap() - before.unwrap();
         }
-        let after = process_disk_written().unwrap();
         assert!(
             since >= AWAITED as u64,
             "counted {since} of {AWAITED} after waiting {:?}",
             t.elapsed()
         );
+        // The loop above reads the counter itself; this holds the function
+        // under test to the same lower bound (one more sync() adds a little
+        // with no write, 0.56 to 1.62 MiB on the M4, small against 64 MiB).
+        let last = process_written_since(before).unwrap();
+        assert!(
+            last >= AWAITED as u64,
+            "process_written_since gave {last} of {AWAITED}"
+        );
+        let after = process_disk_written().unwrap();
         assert!(
             first <= after - before.unwrap(),
             "{first} > {}",
