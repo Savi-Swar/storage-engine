@@ -25,8 +25,9 @@ size and merges neighbours (`tests/rebalance.rs`).
     `base_port + shard` convention: `shard_addr` returns the meta group's
     address unchanged, so no code computes `port + META_SHARD`. It runs
     with `shard_root: None`, so it never splits.
-  - Its state machine holds one row, `\x00\x00rkv/map` = the map's epoch
-    (8 bytes) followed by the map's JSON. The row is in snapshots.
+  - Its state machine holds one row, `\x00\x00rkv/map`: the map's epoch
+    and the log index of the `MapCas` that installed it (8 bytes each),
+    then the map's JSON. The row is in snapshots.
   - `MapCas{expect_epoch, epoch, map}` is a replicated op. Every replica
     applies it only if the stored epoch equals `expect_epoch` (no stored
     map counts as 0) and `epoch` is above the stored one. Otherwise no
@@ -34,22 +35,35 @@ size and merges neighbours (`tests/rebalance.rs`).
     `MapConflict{current}`. The decision reads two integers from
     replicated state; the epoch travels beside the map so that apply
     never parses JSON. The leader refuses a request whose map does not
-    decode, whose epoch is not its map's own, or whose epoch is not
-    above `expect_epoch`, so such a request never reaches the log.
+    decode, whose epoch is not its map's own, whose epoch is not above
+    `expect_epoch`, or whose map uses `META_SHARD` (as a shard's id, or as
+    `next_id`), so such a request never reaches the log.
   - `MapGet` is served through a read index, like `Get`.
   - `MetaClient` (`src/replicated/meta.rs`) wraps `Client`: `get()` and
     `cas(expect_epoch, &map)`. A CAS carries the client's session, so a
     resend of one that applied is acknowledged rather than reported as a
     conflict with itself. A conflict does not record the session, so a
     resend of a CAS that conflicted is judged again.
-  - The meta group refuses data requests. Data shards refuse map
-    requests, and refuse a split or a hosting request that names
-    `META_SHARD`.
+  - A CAS writes the map row and its session row in one engine batch,
+    map row first. An entry can still replay: the applied marker is
+    written after the whole batch of entries, and the batch is one write
+    of separately checksummed WAL records, so a torn tail can keep the
+    map row and lose the session row. Judged again, the replayed CAS
+    would conflict with its own epoch and leave the session unrecorded
+    on that replica alone. A later resend there would then be answered
+    `MapConflict` for a CAS that applied (a review found this). So a
+    replay of the entry the map row names is taken as applied: it
+    records the session if it is missing and answers `Ok`.
+  - The meta group refuses data requests, and serves the admin requests
+    that manage its replicas (`ConfChange`, `TransferLeader`, `Retire`).
+    Data shards refuse map requests, and refuse a split or a hosting
+    request that names `META_SHARD`.
   - `tests/meta.rs` runs three replicas in process. It covers a CAS from
     empty, stale and non-increasing epochs, two concurrent CASes from the
     same epoch (20 rounds, exactly one winner each), leader failover, a
-    lagging replica caught up by snapshot, a full restart, and resent
-    CASes.
+    lagging replica caught up by snapshot, a full restart, resent CASes,
+    a CAS replayed after its session row was lost (one replica), the
+    refused maps and ids, and the admin requests above.
   - Not yet: the admin, the `rkv` CLI and `ShardedClient` still read and
     write the map file, and data requests carry no epoch. Servers do
   not carry the map: each knows its own bounds (from its MANIFEST) and the
