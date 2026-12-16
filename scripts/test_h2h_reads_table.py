@@ -162,5 +162,39 @@ class LongPhases(unittest.TestCase):
         self.assertNotIn("run_secs", s)
 
 
+class ThreadCells(unittest.TestCase):
+    """C4 and C8: YCSB C at 4 and 8 client threads in one job."""
+
+    def rows(self, c4_threads=4, c8_threads=8):
+        rows = {}
+        for rd in range(1, 7):
+            first = "o" if rd % 2 else "l"
+            for e in "ol":
+                l = e == "l"
+                rows[f"r{rd}-{first}-{e}-C4"] = row("C", e, 100.0, 12.0 if l else 10.0, ops=40_000_000, threads=c4_threads)
+                rows[f"r{rd}-{first}-{e}-C8"] = row("C", e, 87.0 if l else 100.0, 150.0 if l else 10.0, ops=40_000_000, threads=c8_threads)
+        return rows
+
+    def test_both_thread_counts_are_summarised_as_their_own_cells(self):
+        s = hr.summarise(hr.load(job(self.rows(), ops=40_000_000)))
+        self.assertEqual(sorted(s["cells"]), ["C4", "C8"])
+        self.assertAlmostEqual(s["cells"]["C4"]["orders"]["o_first"]["l_over_o"]["read_p99"], 1.2)
+        self.assertAlmostEqual(s["cells"]["C8"]["orders"]["l_first"]["l_over_o"]["read_p99"], 15.0)
+        self.assertEqual(s["cells"]["C8"]["verdicts"]["rate"], "RocksDB faster")
+        self.assertEqual(s["cells"]["C4"]["verdicts"]["rate"], "no difference beyond the noise")
+
+    def test_a_row_on_the_wrong_thread_count_is_refused(self):
+        for over in ({"c4_threads": 8}, {"c8_threads": 4}):
+            with self.subTest(**over):
+                with self.assertRaises(ValueError):
+                    hr.load(job(self.rows(**over), ops=40_000_000))
+
+    def test_plain_c_still_means_8_threads(self):
+        r = row("C", "l", 1.0, 1.0, threads=4)
+        with self.assertRaises(ValueError):
+            hr.figures("C", "l", r, 1_000_000)
+        self.assertEqual(hr.figures("C", "l", row("C", "l", 1.0, 1.0), 1_000_000)["rate"], 1.0)
+
+
 if __name__ == "__main__":
     unittest.main()

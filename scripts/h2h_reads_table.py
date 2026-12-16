@@ -11,7 +11,9 @@ L0. runs.tsv has every exit code. Rows are checked as scripts/h2h_table.py
 checks its YCSB rows, except that a job folder with an ops.txt ran that many
 operations per run instead of 1,000,000
 (results/2026-12-16-rocksdb-reads-hwcrc-long/job.sh); each row's run phase
-length in seconds is kept as run_secs.
+length in seconds is kept as run_secs. Cells C4 and C8 are YCSB C at 4
+and 8 client threads (results/2026-12-16-c-at-vcpus/job.sh); B, C and D
+run 8.
 
 Per cell and per run order this gives each engine's ops/s and read p99
 (median, min, max, spread) and the median of the paired per-round ratios
@@ -32,8 +34,11 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import h2h_table as h
 
-ROW = re.compile(r"^r(\d+)-([ol])-([ol])-(B|C|D)\.json$")
+ROW = re.compile(r"^r(\d+)-([ol])-([ol])-(B|C|D|C4|C8)\.json$")
 CELLS = ("B", "C", "D")
+# YCSB C at 4 and 8 client threads; kept apart from CELLS, which the
+# committed score scripts iterate over.
+THREAD_CELLS = ("C4", "C8")
 ORDERS = h.ORDERS
 FIGURES = ("rate", "read_p99")
 
@@ -42,11 +47,12 @@ def figures(cell, engine, r, ops):
     """The figures of one row, after checking it ran what it says (the YCSB
     checks of scripts/h2h_table.figures, with `ops` operations)."""
     want = "rocksdb" if engine == "o" else "lsm"
-    if r["engine"] != want or r["threads"] != 8:
+    threads = int(cell[1:]) if len(cell) > 1 else 8
+    if r["engine"] != want or r["threads"] != threads:
         raise ValueError(f"a {cell} row ran {r['engine']} on {r['threads']} threads")
     if engine == "o" and r.get("rocksdb_stats") != "off":
         raise ValueError(f"a RocksDB {cell} row ran with statistics {r.get('rocksdb_stats')}")
-    if (r["workload"], r["records"], r["ops"], r["value_size"]) != (cell.lower(), 1_000_000, ops, 1000):
+    if (r["workload"], r["records"], r["ops"], r["value_size"]) != (cell[0].lower(), 1_000_000, ops, 1000):
         raise ValueError(f"a {cell} row ran {r['workload']} {r['records']} {r['ops']} {r['value_size']}")
     if r["settle_l0_empty"] is not True:
         raise ValueError(f"a {cell} row did not start its run phase with an empty L0")
@@ -95,7 +101,7 @@ def summarise(data):
     if data.get("ops", 1_000_000) != 1_000_000:
         out["ops"] = data["ops"]
         out["run_secs"] = {"min": min(secs), "max": max(secs)}
-    for c in CELLS:
+    for c in CELLS + THREAD_CELLS:
         rs_c = [r for r in data["rows"] if r["cell"] == c]
         if not rs_c:
             continue
