@@ -2214,6 +2214,21 @@ mod tests {
     }
 
     #[cfg(any(target_os = "macos", target_os = "linux"))]
+    /// How long the test below waits for the process counter to show a
+    /// write.
+    const COUNT_WAIT: std::time::Duration = std::time::Duration::from_secs(5);
+
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    /// The write the test below waits for. It is large against what macOS's
+    /// process counter gains in COUNT_WAIT with no write at all: up to 5.83
+    /// MiB in 5 s on the M4 laptop under load with no sync() in the loop
+    /// (the verifier, Dec 16), and 0.90 to 7.60 MiB in 12 runs of this test
+    /// with the write taken out, which all failed; with the write cut to 2
+    /// or 8 MiB it failed 6 of 6 each. With an 8 MiB target and a sync() per
+    /// poll, the test passed with no write in 8 of 12 runs.
+    const AWAITED: usize = 64 << 20;
+
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
     #[test]
     fn the_process_count_since_a_reading_includes_an_unsynced_write_and_nothing_before() {
         let dir = tempfile::tempdir().unwrap();
@@ -2226,14 +2241,45 @@ mod tests {
         assert!(before.unwrap() >= 1 << 20);
         // Not synced: the OS counts it when the process writes it.
         let mut g = std::fs::File::create(dir.path().join("after")).unwrap();
-        g.write_all(&vec![7u8; 8 << 20]).unwrap();
+        let chunk = vec![7u8; 1 << 20];
+        for _ in 0..AWAITED >> 20 {
+            g.write_all(&chunk).unwrap();
+        }
         drop(g);
-        let since = process_written_since(before).unwrap();
-        let after = process_disk_written().unwrap();
-        assert!(since >= 8 << 20, "counted {since} of 8 MiB");
+        let first = process_written_since(before).unwrap();
+        // macOS can charge a write to the process late (see
+        // process_disk_written): this test read 5,763,072 of an 8 MiB write
+        // in 2 of 4 runs on the M4 laptop on Dec 16, then passed. So wait for
+        // the count, up to COUNT_WAIT, before calling it missing. The loop
+        // reads the counter without sync(): on macOS the count rises with no
+        // write at all, more with sync() calls (with no write, 0.56 to 1.62
+        // MiB after one sync(), and 8 MiB or more in 8 of 12 runs of a 5 s
+        // loop of them, under load, Dec 16; perhaps other processes' bytes
+        // charged to the caller, not measured). Linux charges the
+        // write when the page is dirtied, so the loop does not run there.
+        let mut since = first;
+        let t = std::time::Instant::now();
+        while since < AWAITED as u64 && t.elapsed() < COUNT_WAIT {
+            std::thread::sleep(std::time::Duration::from_millis(10));
+            since = process_disk_written().unwrap() - before.unwrap();
+        }
         assert!(
-            since <= after - before.unwrap(),
-            "{since} > {}",
+            since >= AWAITED as u64,
+            "counted {since} of {AWAITED} after waiting {:?}",
+            t.elapsed()
+        );
+        // The loop above reads the counter itself; this holds the function
+        // under test to the same lower bound (one more sync() adds a little
+        // with no write, 0.56 to 1.62 MiB on the M4, small against 64 MiB).
+        let last = process_written_since(before).unwrap();
+        assert!(
+            last >= AWAITED as u64,
+            "process_written_since gave {last} of {AWAITED}"
+        );
+        let after = process_disk_written().unwrap();
+        assert!(
+            first <= after - before.unwrap(),
+            "{first} > {}",
             after - before.unwrap()
         );
     }
