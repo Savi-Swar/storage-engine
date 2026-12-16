@@ -1,5 +1,7 @@
 # The fillrandom gap to RocksDB, split: outcome (Dec 14)
 
+> **Dec 16 note: RocksDB's build.** This run built RocksDB for rustc's default x86 target, so RocksDB computed its write-ahead log's CRC32C in software and its XXH3 block checksums with SSE2, while this engine's CRC32 used the CPU's instructions. On Dec 16, building both for x86-64-v3 with PCLMULQDQ changed RocksDB's rate by +1.4% to +19.1% in the cells measured, each inside its job's noise. RocksDB's figures here are from the slower build, so the ratios to RocksDB may flatter this engine. Not rerun; see the [audit](../../../docs/rocksdb-build-audit.md).
+
 Read against `prediction.md`, pushed at 8555400 before any job was
 dispatched. Data: `runner/<run id>/` (every run's row, `runs.tsv`,
 `machine.txt` with `lscpu`, the job's log `offload-log.txt`, the bench's

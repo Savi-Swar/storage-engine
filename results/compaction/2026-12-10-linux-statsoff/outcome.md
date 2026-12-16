@@ -1,5 +1,7 @@
 # The Linux amplification study with RocksDB's statistics off (outcome, Dec 10)
 
+> **Dec 16 note: RocksDB's build.** This run built RocksDB for rustc's default x86 target, so RocksDB computed its write-ahead log's CRC32C in software. The figures here are byte counts, which do not depend on how fast a checksum runs, though a faster RocksDB could be at a different point in its compactions when space is read. Any RocksDB run time here is from the slower build. Not rerun; see the [audit](../../../docs/rocksdb-build-audit.md).
+
 Offload run 48547698810 (created 12:38:34Z, eight seconds after the
 prediction's push at 12:38:26Z), on b6c0f44, one GitHub runner: AMD EPYC
 7763, 4 vCPUs, Linux 7.0. The script and its output are in

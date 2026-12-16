@@ -1,5 +1,7 @@
 # Bytes outside the tree at the end of a 1M-operation run (outcome, Dec 10)
 
+> **Dec 16 note: RocksDB's build.** This run built RocksDB for rustc's default x86 target, so RocksDB computed its write-ahead log's CRC32C in software. The figures here are byte counts, which do not depend on how fast a checksum runs, though a faster RocksDB could be at a different point in its compactions when space is read. Any RocksDB run time here is from the slower build. Not rerun; see the [audit](../../../docs/rocksdb-build-audit.md).
+
 Offload run 48569308608 (created 14:33:50Z; the prediction's commit was
 pushed at 14:33:33Z), on b28285a, one GitHub runner: Intel Xeon 6975P-C,
 4 vCPUs, Linux 7.0. The job first ran the harness's tests (17 passed,

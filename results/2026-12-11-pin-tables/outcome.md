@@ -1,5 +1,7 @@
 # Keeping a point read's open table with its file: A/B (outcome)
 
+> **Dec 16 note: RocksDB's build.** This run built RocksDB for rustc's default x86 target, so RocksDB computed its write-ahead log's CRC32C in software and its XXH3 block checksums with SSE2, while this engine's CRC32 used the CPU's instructions. On Dec 16, building both for x86-64-v3 with PCLMULQDQ changed RocksDB's rate by +1.4% to +19.1% in the cells measured, each inside its job's noise. RocksDB's figures here are from the slower build, so the ratios to RocksDB may flatter this engine. Not rerun; see the [audit](../../docs/rocksdb-build-audit.md).
+
 **By the rule fixed before the run, the change does not merge.** On the
 runner model where the read tail was measured, C's read p99 with the change
 was 0.98x main's (1.00x and 0.99x by order), not below 0.9. The table

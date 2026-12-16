@@ -1,5 +1,7 @@
 # Block-cache shard dose, with RocksDB as a matched arm (outcome)
 
+> **Dec 16 note: RocksDB's build.** This run built RocksDB for rustc's default x86 target, so RocksDB computed its write-ahead log's CRC32C in software and its XXH3 block checksums with SSE2, while this engine's CRC32 used the CPU's instructions. On Dec 16, building both for x86-64-v3 with PCLMULQDQ changed RocksDB's rate by +1.4% to +19.1% in the cells measured, each inside its job's noise. RocksDB's figures here are from the slower build, so the ratios to RocksDB may flatter this engine. Not rerun; see the [audit](../../docs/rocksdb-build-audit.md).
+
 **Nothing merges.** No candidate (`s32`, `s48`, `s64`) passed rule A
 (against main) or rule B (within 1.5x of the matched RocksDB arm) on any
 of the four scored dispatches. **All four scored dispatches ran on the

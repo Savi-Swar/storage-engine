@@ -1,5 +1,7 @@
 # A CLOCK block cache whose hits take no lock, against main and RocksDB (outcome)
 
+> **Dec 16 note: RocksDB's build.** This run built RocksDB for rustc's default x86 target, so RocksDB computed its write-ahead log's CRC32C in software and its XXH3 block checksums with SSE2, while this engine's CRC32 used the CPU's instructions. On Dec 16, building both for x86-64-v3 with PCLMULQDQ changed RocksDB's rate by +1.4% to +19.1% in the cells measured, each inside its job's noise. RocksDB's figures here are from the slower build, so the ratios to RocksDB may flatter this engine. Not rerun; see the [audit](../../docs/rocksdb-build-audit.md).
+
 **Negative result. By the rule fixed before the run, clock does not
 merge.** It failed both conditions on the tail runner: its C read p99 at
 8 threads was 140.5 us against main's 130.7 (1.08x; 0.95x and 1.19x by

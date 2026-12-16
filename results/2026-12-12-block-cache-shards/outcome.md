@@ -1,5 +1,7 @@
 # More block-cache shards, with the table cache on std: a merge run against main (outcome)
 
+> **Dec 16 note: RocksDB's build.** The RocksDB figure quoted here comes from `2026-12-11-std-mutex`, which built RocksDB for rustc's default x86 target, so its CRC32C ran in software. See the [audit](../../docs/rocksdb-build-audit.md).
+
 **Together, 64 or 256 block-cache shards and std's Mutex on the table
 cache cut main's C read p99 at 8 threads from 151.2 us to 14.9 us (`s64`)
 and 13.5 us (`s256`): 0.099x and 0.089x, the same in both run orders.**

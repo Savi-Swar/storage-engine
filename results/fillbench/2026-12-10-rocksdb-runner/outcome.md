@@ -1,5 +1,7 @@
 # RocksDB at 0.29x on a runner: it was the bench's statistics (outcome, Dec 10)
 
+> **Dec 16 note: RocksDB's build.** This run built RocksDB for rustc's default x86 target, so RocksDB computed its write-ahead log's CRC32C in software and its XXH3 block checksums with SSE2. The comparisons here set RocksDB against itself in that one build, so they stand, but RocksDB's absolute rates and latencies are from the slower build. See the [audit](../../../docs/rocksdb-build-audit.md).
+
 Prediction: `prediction.md`, committed with the experiment knob in
 f687e70 and pushed at 09:48:37Z, before the run. Offload run 48518439895
 on that commit: one GitHub runner, Intel Xeon 6975P-C, 4 vCPUs, KVM,

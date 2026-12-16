@@ -1,5 +1,7 @@
 # Write and space amplification on YCSB A and F
 
+> **Dec 16 note: RocksDB's build on Linux runners.** The runner runs here built RocksDB for rustc's default x86 target, which computed its write-ahead log's CRC32C in software. The figures are byte counts, which do not depend on how fast a checksum runs, though a faster RocksDB could be at a different point in its compactions when space is read. RocksDB's run times here (one aside) are from the slower build. See the [audit](rocksdb-build-audit.md).
+
 The target is write and space amplification within 20% of RocksDB. The
 README's compaction study covered workload A on the laptop. This page adds
 workload F, finds where the extra bytes come from, and records what changed.

@@ -1,5 +1,7 @@
 # Write path against RocksDB: fillseq and fillrandom
 
+> **Dec 16 note: RocksDB's build on Linux runners.** Every RocksDB figure in this file from a Linux runner before Dec 16 (the sections from "Group commit without a hand-off" to "Where the fillrandom gap is") came from a RocksDB built for rustc's default x86 target, which computed its write-ahead log's CRC32C in software. Ratios to RocksDB there may flatter this engine. The README's write row has a Dec 16 run with RocksDB's hardware CRC32C. See the [audit](rocksdb-build-audit.md).
+
 Roadmap targets: 500k writes/s on one node, and write and space
 amplification within 20% of RocksDB's on the same machine.
 
@@ -365,6 +367,8 @@ README's RocksDB figures come from, is not measured yet. Prediction,
 results and what they touch:
 `results/fillbench/2026-12-10-rocksdb-runner/`.
 
+Dec 16 note: the arm built with the runner's CPU features ran with statistics on, whose cost (2.82x) would hide a checksum's. With statistics off, the rebuild that gave RocksDB hardware CRC32C changed its rates by +1.4% to +19.1% on Dec 16, each inside its job's noise. Runner throughput figures have also been published since: the next two sections, from the software-CRC build, and the README's write row, from the hardware-CRC build.
+
 Counting only RocksDB's bytes does not avoid the cost. In a second run
 (48530280920, AMD EPYC 9V45), statistics at `ExceptHistogramOrTimers`, which
 keeps the byte counters and drops the histograms, left RocksDB 2.34x slower
@@ -386,6 +390,8 @@ and F the two were within each other's run-to-run range. This engine's
 write amplification was 1.14x RocksDB's in fillseq and 1.54x in fillrandom,
 by the operating system's count for both. The laptop has not been rerun.
 Prediction, outcome and data: `results/fillbench/2026-12-10-rocksdb-statsoff/`.
+
+Dec 16 note: RocksDB here had software CRC32C (see the note at the top). On the same CPU model on Dec 16, with main's code and RocksDB's hardware CRC32C, this engine wrote 100 B random keys at 1.29x to 1.30x RocksDB's rate ([outcome](../results/fillbench/2026-12-16-rocksdb-h2h-hwcrc/outcome.md)).
 
 ### Where the fillrandom gap is: the write path, not compaction (Dec 14)
 
@@ -417,6 +423,8 @@ ratio to RocksDB, and they do not, so no change was picked. Prediction,
 outcome (9 predictions scored for each job) and data:
 `results/fillbench/2026-12-14-gap-split/`. The bench gained
 `--no-compaction` and the load's CPU split (`load.cpu`) for this.
+
+Dec 16 note: RocksDB here had software CRC32C on both CPUs (see the note at the top).
 
 ### The memtable insert on its own (Dec 14)
 

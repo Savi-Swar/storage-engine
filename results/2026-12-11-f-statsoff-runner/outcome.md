@@ -1,5 +1,7 @@
 # RocksDB on YCSB F with statistics on and off, on one Linux runner (outcome)
 
+> **Dec 16 note: RocksDB's build.** This run built RocksDB for rustc's default x86 target, so RocksDB computed its write-ahead log's CRC32C in software and its XXH3 block checksums with SSE2. The comparisons here set RocksDB against itself in that one build, so they stand, but RocksDB's absolute rates and latencies are from the slower build. See the [audit](../../docs/rocksdb-build-audit.md).
+
 The prediction (`prediction.md`) was committed at fe5ff84 and pushed at
 06:02Z on Dec 11; the offload run (48725223889) was created at 06:02:47Z
 and its first timed run started at 06:10:53Z, on the binary built from that

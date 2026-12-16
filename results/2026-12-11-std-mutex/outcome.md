@@ -1,5 +1,7 @@
 # std's Mutex in the cache shards, YCSB A to F against main on two runner models (outcome)
 
+> **Dec 16 note: RocksDB's build.** This run built RocksDB for rustc's default x86 target, so RocksDB computed its write-ahead log's CRC32C in software and its XXH3 block checksums with SSE2, while this engine's CRC32 used the CPU's instructions. On Dec 16, building both for x86-64-v3 with PCLMULQDQ changed RocksDB's rate by +1.4% to +19.1% in the cells measured, each inside its job's noise. RocksDB's figures here are from the slower build, so the ratios to RocksDB may flatter this engine. Not rerun; see the [audit](../../docs/rocksdb-build-audit.md).
+
 **By the rule fixed before the run, m does not merge.** Condition 1 held:
 on the tail runner, C's read p99 fell to 0.09x main's (13.8 against 154.2
 us; 0.11x and 0.08x by run order), the cache-lock run's result reproduced

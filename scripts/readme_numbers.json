@@ -4260,6 +4260,54 @@
      "expr": "f(max(o['Y_ops'] for j in load('results/fillbench/2026-12-16-spin-handoff/scored-reads.json')['jobs'].values() for o in j['orders'].values()), '.2f') + 'x'"
     }
    ]
+  },
+  {
+   "text": "Dec 16 note: on these Linux runners RocksDB was built for rustc's default x86 target, so its CRC32C ran in software, and the runner ratios to RocksDB above were not rerun with a hardware-CRC build; on Dec 16 that rebuild changed RocksDB's fill and YCSB A and B rates by +1.4% to +19.1%, each inside its job's noise, so these ratios may flatter this engine ([audit](docs/rocksdb-build-audit.md))",
+   "checks": [
+    {
+     "value": "Dec 16",
+     "why": "date of the RocksDB build audit (docs/rocksdb-build-audit.md) and of the hardware-CRC rerun (results/fillbench/2026-12-16-rocksdb-h2h-hwcrc/)"
+    },
+    {
+     "value": "+1.4%",
+     "expr": "'+' + f(min([q['change'] for q in load('results/fillbench/2026-12-16-rocksdb-h2h-hwcrc/scored.json')['q1'] if q['engine'] == 'o']) * 100, '.1f') + '%'"
+    },
+    {
+     "value": "+19.1%",
+     "expr": "'+' + f(max([q['change'] for q in load('results/fillbench/2026-12-16-rocksdb-h2h-hwcrc/scored.json')['q1'] if q['engine'] == 'o']) * 100, '.1f') + '%'"
+    }
+   ]
+  },
+  {
+   "text": "Dec 16 note: those runner comparisons built RocksDB with software CRC32C; the runner figures in the table at the top come from a later run on main, with this change and the spin handoff, and RocksDB built with hardware CRC32C ([audit](docs/rocksdb-build-audit.md)).",
+   "checks": [
+    {
+     "value": "Dec 16",
+     "why": "date of the RocksDB build audit (docs/rocksdb-build-audit.md) and of the hardware-CRC rerun (results/fillbench/2026-12-16-rocksdb-h2h-hwcrc/)"
+    }
+   ]
+  },
+  {
+   "text": "Dec 16 note: later runner runs in this README ran RocksDB with its statistics off (Dec 11 and Dec 16), so the first sentence no longer covers every run. On the runners before Dec 16, RocksDB's CRC32C ran in software; the statistics comparisons above set RocksDB against itself in one build, so they stand, but its absolute rates and latencies there come from that build ([audit](docs/rocksdb-build-audit.md)).",
+   "checks": [
+    {
+     "value": "Dec 16",
+     "why": "date of the RocksDB build audit (docs/rocksdb-build-audit.md) and of the hardware-CRC rerun (results/fillbench/2026-12-16-rocksdb-h2h-hwcrc/)"
+    },
+    {
+     "value": "Dec 11",
+     "why": "date of the runner YCSB runs with RocksDB's statistics off (results/2026-12-11-read-path-runner/, 2026-12-11-cache-lock-arms/)"
+    }
+   ]
+  },
+  {
+   "text": "Dec 16 note: RocksDB on these runners was built with software CRC32C; these are byte counts, which do not depend on how fast a checksum runs ([audit](docs/rocksdb-build-audit.md)).",
+   "checks": [
+    {
+     "value": "Dec 16",
+     "why": "date of the RocksDB build audit (docs/rocksdb-build-audit.md) and of the hardware-CRC rerun (results/fillbench/2026-12-16-rocksdb-h2h-hwcrc/)"
+    }
+   ]
   }
  ],
  "other_files": [

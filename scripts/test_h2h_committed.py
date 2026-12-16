@@ -196,3 +196,83 @@ class ReadmeCitesTheRerun(unittest.TestCase):
         )
         self.assertIn("](results/fillbench/2026-12-16-rocksdb-h2h-hwcrc/", row)
         self.assertNotIn("](results/fillbench/2026-12-16-rocksdb-h2h/", row)
+        # The link's visible text names the same folder as its target.
+        self.assertIn("[`results/fillbench/2026-12-16-rocksdb-h2h-hwcrc/`](", row)
+        self.assertNotIn("[`results/fillbench/2026-12-16-rocksdb-h2h/`]", row)
+
+
+def rocksdb_hosts():
+    """{run folder: set of CPU models} for every committed row with engine
+    "rocksdb"; a row with no machine record counts as host None."""
+    out = {}
+    for p in sorted((ROOT / "results").rglob("*")):
+        if not p.is_file() or p.suffix not in (".json", ".jsonl"):
+            continue
+        text = p.read_text()
+        lines = text.splitlines() if p.suffix == ".jsonl" else [text]
+        for line in lines:
+            try:
+                row = json.loads(line)
+            except ValueError:
+                continue
+            if not isinstance(row, dict) or row.get("engine") != "rocksdb":
+                continue
+            machine = row.get("machine")
+            cpu = machine.get("cpu") if isinstance(machine, dict) else None
+            parts = p.relative_to(ROOT / "results").parts
+            depth = 2 if parts[0] in ("fillbench", "compaction") and len(parts) > 2 else 1
+            out.setdefault("/".join(parts[:depth]), set()).add(cpu)
+    return out
+
+
+class RocksdbBuildAudit(unittest.TestCase):
+    """docs/rocksdb-build-audit.md names every run with RocksDB rows off the
+    Apple M4 laptop, and each labelled outcome carries the dated note."""
+
+    AUDIT = ROOT / "docs/rocksdb-build-audit.md"
+    NOTE = "> **Dec 16 note: RocksDB's build.**"
+    LABELLED = (
+        "2026-12-11-read-path-runner",
+        "2026-12-11-cache-lock-arms",
+        "2026-12-11-clock-cache",
+        "2026-12-11-pin-tables",
+        "2026-12-11-std-mutex",
+        "2026-12-13-shard-dose",
+        "2026-12-12-block-cache-shards",
+        "2026-12-11-f-statsoff-runner",
+        "fillbench/2026-12-10-rocksdb-runner",
+        "fillbench/2026-12-10-combining",
+        "fillbench/2026-12-10-rocksdb-statsoff",
+        "fillbench/2026-12-14-gap-split",
+        "compaction/2026-12-10-linux-statsoff",
+        "compaction/2026-12-10-offtree",
+        "compaction/2026-12-10-runner-vs-code",
+    )
+
+    def setUp(self):
+        self.audit = self.AUDIT.read_text()
+
+    def test_every_run_with_rocksdb_rows_off_the_laptop_is_listed(self):
+        hosts = rocksdb_hosts()
+        off_laptop = sorted(d for d, cpus in hosts.items() if cpus != {"Apple M4"})
+        # The scan must see the runs this audit was written from.
+        for d in ("2026-12-11-read-path-runner", "compaction/2026-12-08-linux",
+                  "fillbench/2026-12-14-gap-split", "fillbench/2026-12-16-rocksdb-h2h-hwcrc"):
+            self.assertIn(d, off_laptop)
+        for d in off_laptop:
+            with self.subTest(run=d):
+                self.assertIn(f"`{d}`", self.audit)
+
+    def test_each_labelled_outcome_opens_with_the_note(self):
+        for d in self.LABELLED:
+            with self.subTest(run=d):
+                self.assertIn(f"`{d}`", self.audit)
+                head = (ROOT / "results" / d / "outcome.md").read_text().split("\n\n", 2)
+                self.assertTrue(head[0].startswith("# "))
+                self.assertTrue(head[1].startswith(self.NOTE), head[1][:80])
+                self.assertIn("](" + "../" * (d.count("/") + 2) + "docs/rocksdb-build-audit.md)", head[1])
+
+    def test_the_superseded_run_keeps_its_own_notice(self):
+        head = (RUN / "outcome.md").read_text()[:1500]
+        self.assertIn("**Not used: RocksDB's CRC32C ran in software here.**", head)
+        self.assertIn("`fillbench/2026-12-16-rocksdb-h2h`", self.audit)
