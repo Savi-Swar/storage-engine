@@ -46,6 +46,17 @@ pub enum Op {
     },
     /// A cross-shard transaction step (prewrite, commit, rollback, TSO).
     Txn(TxnOp),
+    /// Meta group: replace the stored shard map with `map` (its encoding,
+    /// whose epoch is `epoch`) if the stored map's epoch is `expect_epoch`
+    /// (no stored map counts as epoch 0) and `epoch` is above it. Otherwise
+    /// nothing is applied and the proposer is told the stored epoch. The
+    /// epoch travels beside the map so the decision reads two integers and
+    /// never parses the map.
+    MapCas {
+        expect_epoch: u64,
+        epoch: u64,
+        map: Vec<u8>,
+    },
 }
 
 /// A client session for exactly-once writes (Raft dissertation, 6.3). The
@@ -131,6 +142,16 @@ impl Command {
                     b.push(7);
                     put_bytes(&mut b, &op.encode());
                 }
+                Op::MapCas {
+                    expect_epoch,
+                    epoch,
+                    map,
+                } => {
+                    b.push(8);
+                    put_varint(&mut b, *expect_epoch);
+                    put_varint(&mut b, *epoch);
+                    put_bytes(&mut b, map);
+                }
             }
         }
         put_session(&mut b, &self.session);
@@ -178,6 +199,16 @@ impl Command {
                     ops.push(Op::SessionMax { id, seq });
                 }
                 7 => ops.push(Op::Txn(TxnOp::decode(get_bytes(b, &mut p)?)?)),
+                8 => {
+                    let expect_epoch = get_varint(b, &mut p)?;
+                    let epoch = get_varint(b, &mut p)?;
+                    let map = get_bytes(b, &mut p)?.to_vec();
+                    ops.push(Op::MapCas {
+                        expect_epoch,
+                        epoch,
+                        map,
+                    });
+                }
                 _ => return None,
             }
         }
@@ -288,6 +319,17 @@ pub enum RequestKind {
     },
     /// A cross-shard transaction step or transactional read.
     Txn(TxnOp),
+    /// Meta group: compare-and-set the shard map (see [`Op::MapCas`]).
+    /// `map` is the `ShardMap` as JSON and `epoch` its epoch. Answered
+    /// `Ok` or `MapConflict`. Carries the client's session, like a put.
+    MapCas {
+        expect_epoch: u64,
+        epoch: u64,
+        map: Vec<u8>,
+    },
+    /// Meta group: the stored shard map, read linearizably. Answered
+    /// `Value` with the map's JSON, or `Value(None)` before the first CAS.
+    MapGet,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -392,6 +434,17 @@ impl Request {
                 b.push(18);
                 put_bytes(&mut b, &op.encode());
             }
+            RequestKind::MapCas {
+                expect_epoch,
+                epoch,
+                map,
+            } => {
+                b.push(21);
+                put_varint(&mut b, *expect_epoch);
+                put_varint(&mut b, *epoch);
+                put_bytes(&mut b, map);
+            }
+            RequestKind::MapGet => b.push(22),
         }
         put_session(&mut b, &self.session);
         b
@@ -482,6 +535,12 @@ impl Request {
                 p += 1;
                 RequestKind::HoldReads { on: on != 0 }
             }
+            21 => RequestKind::MapCas {
+                expect_epoch: get_varint(b, &mut p)?,
+                epoch: get_varint(b, &mut p)?,
+                map: get_bytes(b, &mut p)?.to_vec(),
+            },
+            22 => RequestKind::MapGet,
             _ => return None,
         };
         let session = get_session(b, &mut p)?;
@@ -607,6 +666,11 @@ pub enum ResponseBody {
     },
     /// Result of a `RequestKind::Txn`.
     Txn(TxnReply),
+    /// A `MapCas` that did not apply: the stored map's epoch is `current`
+    /// (0: no map stored).
+    MapConflict {
+        current: u64,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -699,6 +763,10 @@ impl Response {
             ResponseBody::Frozen { into } => {
                 b.push(9);
                 put_varint(&mut b, *into);
+            }
+            ResponseBody::MapConflict { current } => {
+                b.push(11);
+                put_varint(&mut b, *current);
             }
         }
         b
@@ -810,6 +878,9 @@ impl Response {
             10 => ResponseBody::Txn(TxnReply::decode(get_bytes(b, &mut p)?)?),
             9 => ResponseBody::Frozen {
                 into: get_varint(b, &mut p)?,
+            },
+            11 => ResponseBody::MapConflict {
+                current: get_varint(b, &mut p)?,
             },
             _ => return None,
         };
@@ -1058,6 +1129,16 @@ mod tests {
                 },
                 Op::MergeEnd { right: 2 },
                 Op::SessionMax { id: 5, seq: 9 },
+                Op::MapCas {
+                    expect_epoch: 0,
+                    epoch: 1,
+                    map: b"{\"epoch\":1}".to_vec(),
+                },
+                Op::MapCas {
+                    expect_epoch: u64::MAX - 1,
+                    epoch: u64::MAX,
+                    map: vec![],
+                },
             ],
             session: None,
         };
@@ -1073,6 +1154,50 @@ mod tests {
         assert!(new.starts_with(&old) && new.len() > old.len());
         // A truncated trailer is rejected, not read as "no session".
         assert_eq!(Command::decode(&new[..old.len() + 1]), None);
+    }
+
+    /// A log entry written before `MapCas` existed (tags 0 to 7 only)
+    /// decodes exactly as before; a `MapCas` cut short anywhere is refused
+    /// rather than read as something else.
+    #[test]
+    fn map_cas_entries_decode_beside_older_ones() {
+        let older = Command {
+            proposer: 1,
+            req_id: 2,
+            ops: vec![Op::Put {
+                key: b"a".to_vec(),
+                value: b"1".to_vec(),
+            }],
+            session: Some(Session { id: 9, seq: 1 }),
+        };
+        // The bytes such an entry had before this change, written by hand.
+        let mut want = Vec::new();
+        put_varint(&mut want, 1);
+        put_varint(&mut want, 2);
+        put_varint(&mut want, 1);
+        want.push(1);
+        put_bytes(&mut want, b"a");
+        put_bytes(&mut want, b"1");
+        put_varint(&mut want, 9);
+        put_varint(&mut want, 1);
+        assert_eq!(older.encode(), want);
+        assert_eq!(Command::decode(&want), Some(older));
+
+        let cas = Command {
+            proposer: 3,
+            req_id: 4,
+            ops: vec![Op::MapCas {
+                expect_epoch: 7,
+                epoch: 8,
+                map: b"{}".to_vec(),
+            }],
+            session: None,
+        };
+        let full = cas.encode();
+        assert_eq!(Command::decode(&full), Some(cas));
+        for cut in 4..full.len() {
+            assert_eq!(Command::decode(&full[..cut]), None, "cut at {cut}");
+        }
     }
 
     #[test]
@@ -1125,6 +1250,17 @@ mod tests {
             RequestKind::ClockSkew { ns: i64::MIN },
             RequestKind::HoldReads { on: true },
             RequestKind::HoldReads { on: false },
+            RequestKind::MapCas {
+                expect_epoch: 3,
+                epoch: 4,
+                map: b"{\"epoch\":4}".to_vec(),
+            },
+            RequestKind::MapCas {
+                expect_epoch: 0,
+                epoch: 1,
+                map: vec![],
+            },
+            RequestKind::MapGet,
         ];
         for (i, kind) in reqs.into_iter().enumerate() {
             let r = Request {
@@ -1151,6 +1287,8 @@ mod tests {
             ResponseBody::NotLeader(Some("127.0.0.1:1".into())),
             ResponseBody::Timeout,
             ResponseBody::Frozen { into: 2 },
+            ResponseBody::MapConflict { current: 0 },
+            ResponseBody::MapConflict { current: u64::MAX },
             ResponseBody::Error("boom".into()),
             ResponseBody::WrongShard {
                 shard: 3,

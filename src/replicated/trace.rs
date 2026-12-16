@@ -182,6 +182,14 @@ pub fn op(op: &Op) -> String {
         Op::MergeBegin { right, .. } => format!("merge-begin right={right}"),
         Op::MergeEnd { right } => format!("merge-end right={right}"),
         Op::SessionMax { id, seq } => format!("session-max {id}/{seq}"),
+        Op::MapCas {
+            expect_epoch,
+            epoch,
+            map,
+        } => format!(
+            "map-cas expect={expect_epoch} epoch={epoch} {} bytes",
+            map.len()
+        ),
     }
 }
 
@@ -196,6 +204,7 @@ pub fn body(r: &ResponseBody) -> String {
         ResponseBody::WrongShard { shard, .. } => format!("wrong-shard {shard}"),
         ResponseBody::Status(_) => "status".into(),
         ResponseBody::Frozen { into } => format!("frozen into={into}"),
+        ResponseBody::MapConflict { current } => format!("map-conflict current={current}"),
         ResponseBody::Txn(t) => match t {
             TxnReply::Ts(ts) => format!("ts={ts}"),
             TxnReply::Outcome(Outcome::Ok) => "ok".into(),

@@ -200,10 +200,26 @@ impl ShardMap {
     }
 }
 
+/// The shard id of the meta group, the Raft group that stores the shard
+/// map (`super::meta`). Never handed out to a data shard: ids are
+/// allocated upwards from 0 (`ShardMap::next_shard_id`), and a server
+/// refuses a split or a hosting request that names this one.
+///
+/// The meta group does not follow the `base_port + shard` convention: its
+/// replicas listen on addresses of their own, given explicitly, and
+/// [`shard_addr`] returns the address it is given unchanged for it.
+pub const META_SHARD: u64 = u64::MAX;
+
+/// Node `base`'s replica of `shard`: `host:(port + shard)`, or `base`
+/// itself for the meta group ([`META_SHARD`]). `None` for a base that is
+/// not `host:port` or a port past the end of the range.
 pub fn shard_addr(base: &str, shard: u64) -> Option<String> {
+    if shard == META_SHARD {
+        return Some(base.to_string());
+    }
     let (host, port) = base.rsplit_once(':')?;
     let port: u64 = port.parse().ok()?;
-    Some(format!("{host}:{}", port + shard))
+    Some(format!("{host}:{}", port.checked_add(shard)?))
 }
 
 mod hex_bytes {
@@ -249,6 +265,19 @@ mod tests {
         );
         let json = serde_json::to_string(&m).unwrap();
         assert_eq!(serde_json::from_str::<ShardMap>(&json).unwrap(), m);
+    }
+
+    #[test]
+    fn the_meta_group_keeps_its_own_address_and_no_port_overflows() {
+        assert_eq!(
+            shard_addr("127.0.0.1:7100", META_SHARD).as_deref(),
+            Some("127.0.0.1:7100")
+        );
+        assert_eq!(
+            shard_addr("127.0.0.1:7100", 3).as_deref(),
+            Some("127.0.0.1:7103")
+        );
+        assert_eq!(shard_addr("127.0.0.1:7100", u64::MAX - 1), None);
     }
 
     #[test]

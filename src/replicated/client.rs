@@ -265,11 +265,12 @@ impl Client {
     }
 
     /// Send `kind`, following leader hints and retrying until the timeout.
-    /// Send `kind`, retrying on timeouts and redirects. Puts and deletes
-    /// carry this client's session, so a retry is applied at most once.
+    /// Send `kind`, retrying on timeouts and redirects. Puts, deletes and
+    /// shard-map CASes carry this client's session, so a retry is applied
+    /// at most once.
     pub fn call(&mut self, kind: RequestKind) -> Result<ResponseBody, ClientError> {
         let session = match kind {
-            RequestKind::Put { .. } | RequestKind::Delete { .. } => {
+            RequestKind::Put { .. } | RequestKind::Delete { .. } | RequestKind::MapCas { .. } => {
                 self.seq += 1;
                 Some(Session {
                     id: self.session_id,

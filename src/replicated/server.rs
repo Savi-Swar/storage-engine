@@ -12,7 +12,7 @@ use super::command::{
     StatusInfo,
 };
 use super::rowhold::{RowHolds, Settled};
-use super::shard::shard_addr;
+use super::shard::{shard_addr, ShardMap, META_SHARD};
 use super::trace::{self, Trace};
 use super::transport::{spawn_listener, Chaos, Event, Inbox, Peers, Replier};
 use super::txn::{self, Outcome, TxnOp, TxnReply};
@@ -48,6 +48,10 @@ const META_NODES: &[u8] = b"\x00\x00rkv/nodes";
 const META_FROZEN: &[u8] = b"\x00\x00rkv/frozen";
 /// This shard is absorbing a right neighbour: `old_end | right id`.
 const META_MERGING: &[u8] = b"\x00\x00rkv/merging";
+/// Meta group only: the shard map, `epoch (8 bytes LE) | map JSON`.
+/// Replicated state like the session rows: in snapshots, and read and
+/// written only through the log (`Op::MapCas`, `RequestKind::MapGet`).
+pub const META_MAP: &[u8] = b"\x00\x00rkv/map";
 /// Client session table: `prefix | id (8 bytes BE)` -> `seq | index` (8
 /// bytes LE each): the last applied write of that session and the log
 /// index it was applied at (for eviction).
@@ -71,6 +75,22 @@ fn hold_ticks(ttl_ms: u64, wait_ms: u64, tick_ms: u64, request_timeout_ticks: u6
     let wait = ticks(wait_ms).min(request_timeout_ticks);
     (ttl, wait)
 }
+/// The stored shard map row: its epoch and its JSON. `None` for a row too
+/// short to hold an epoch.
+fn decode_map_row(v: &[u8]) -> Option<(u64, &[u8])> {
+    let epoch = u64::from_le_bytes(v.get(..8)?.try_into().ok()?);
+    Some((epoch, &v[8..]))
+}
+
+/// The meta group's compare-and-set rule: with the stored map at epoch
+/// `current` (0: none), a CAS that expects `expect` and installs `epoch`
+/// applies only if `current == expect` and `epoch > current`. `Some` is a
+/// conflict, carrying `current`. A pure function of replicated state and
+/// the entry, so every replica decides the same.
+fn map_cas_conflict(current: u64, expect: u64, epoch: u64) -> Option<u64> {
+    (current != expect || epoch <= current).then_some(current)
+}
+
 /// Snapshot payload of a shard that was just split off: the real payload
 /// is produced from the engine when a replica actually needs it.
 const PLACEHOLDER: &[u8] = b"\x00rkv-placeholder";
@@ -927,6 +947,31 @@ impl Server {
             });
             return;
         }
+        // The meta group serves the shard map and the admin requests that
+        // manage its membership; data shards never serve the map.
+        let map_req = matches!(req.kind, RequestKind::MapCas { .. } | RequestKind::MapGet);
+        let meta_ok = map_req
+            || matches!(
+                req.kind,
+                RequestKind::Status
+                    | RequestKind::ConfChange { .. }
+                    | RequestKind::TransferLeader { .. }
+                    | RequestKind::Retire
+            );
+        let refused = if self.shard == META_SHARD && !meta_ok {
+            Some("the meta group serves only the shard map")
+        } else if self.shard != META_SHARD && map_req {
+            Some("not the meta group")
+        } else {
+            None
+        };
+        if let Some(why) = refused {
+            replier.reply(&Response {
+                id,
+                body: ResponseBody::Error(why.into()),
+            });
+            return;
+        }
         // No separator inside either: a plain key must not alias a
         // transactional row (see `txn`).
         let bad_key = |k: &[u8]| {
@@ -963,6 +1008,10 @@ impl Server {
             }
             RequestKind::HostShard { shard } => {
                 let body = match &self.on_split {
+                    // Its replicas are not hosted by a node's shard set.
+                    Some(_) if *shard == META_SHARD => {
+                        ResponseBody::Error("the meta group's id is reserved".into())
+                    }
                     Some(tx) => {
                         let _ = tx.send(NodeEvent::Host { shard: *shard });
                         ResponseBody::Ok
@@ -1057,6 +1106,7 @@ impl Server {
                 | RequestKind::MergeBegin { .. }
                 | RequestKind::Ingest { .. }
                 | RequestKind::MergeEnd { .. }
+                | RequestKind::MapCas { .. }
         ) || matches!(&req.kind, RequestKind::Txn(op) if op.is_write());
         if is_write && !self.node.is_leader() {
             replier.reply(&Response {
@@ -1178,6 +1228,12 @@ impl Server {
                         reject(ResponseBody::Error("shard id already in use".into()));
                         return;
                     }
+                    if *new_shard == META_SHARD {
+                        reject(ResponseBody::Error(
+                            "the meta group's id is reserved".into(),
+                        ));
+                        return;
+                    }
                 }
             }
             RequestKind::Freeze { into } => {
@@ -1263,7 +1319,39 @@ impl Server {
                     }
                 }
             }
-            RequestKind::Chaos { .. }
+            // Checked here, on the leader, so the log only holds a map
+            // that decodes and an epoch that is the map's own. Whether it
+            // applies is decided at apply time (`map_cas_conflict`).
+            RequestKind::MapCas {
+                expect_epoch,
+                epoch,
+                map,
+            } => {
+                match serde_json::from_slice::<ShardMap>(map) {
+                    Ok(m) if m.epoch == *epoch => {}
+                    Ok(m) => {
+                        reject(ResponseBody::Error(format!(
+                            "map epoch {} differs from the request's {epoch}",
+                            m.epoch
+                        )));
+                        return;
+                    }
+                    Err(e) => {
+                        reject(ResponseBody::Error(format!("map undecodable: {e}")));
+                        return;
+                    }
+                }
+                // It could never apply: either the stored epoch is not
+                // `expect_epoch`, or it is and the new one does not exceed it.
+                if *epoch <= *expect_epoch {
+                    reject(ResponseBody::Error(format!(
+                        "new map epoch {epoch} must be above the expected epoch {expect_epoch}"
+                    )));
+                    return;
+                }
+            }
+            RequestKind::MapGet
+            | RequestKind::Chaos { .. }
             | RequestKind::ClockSkew { .. }
             | RequestKind::HoldReads { .. }
             | RequestKind::Status
@@ -1293,7 +1381,9 @@ impl Server {
         let deadline = self.ticks + self.request_timeout_ticks;
         if is_write {
             let session = match req.kind {
-                RequestKind::Put { .. } | RequestKind::Delete { .. } => req.session,
+                RequestKind::Put { .. }
+                | RequestKind::Delete { .. }
+                | RequestKind::MapCas { .. } => req.session,
                 _ => None,
             };
             let ops = match req.kind {
@@ -1316,6 +1406,15 @@ impl Server {
                     })]
                 }
                 RequestKind::Txn(op) => vec![Op::Txn(op)],
+                RequestKind::MapCas {
+                    expect_epoch,
+                    epoch,
+                    map,
+                } => vec![Op::MapCas {
+                    expect_epoch,
+                    epoch,
+                    map,
+                }],
                 _ => unreachable!(),
             };
             let cmd = Command {
@@ -1707,6 +1806,30 @@ impl Server {
                 .put(META_CHILDREN, &encode_children(&self.children))?;
         }
         Ok(())
+    }
+
+    /// Apply a meta-group CAS (`Op::MapCas`): `Ok(None)` if the map was
+    /// replaced, `Ok(Some(current))` if it conflicted and nothing changed.
+    /// Reads only the stored map row, which every replica has the same at
+    /// this log position.
+    fn apply_map_cas(&self, expect: u64, epoch: u64, map: &[u8]) -> crate::Result<Option<u64>> {
+        let current = match self.db().get(META_MAP)? {
+            None => 0,
+            Some(v) => {
+                decode_map_row(&v)
+                    .ok_or_else(|| {
+                        crate::Error::Corruption("stored shard map row too short".into())
+                    })?
+                    .0
+            }
+        };
+        if let Some(c) = map_cas_conflict(current, expect, epoch) {
+            return Ok(Some(c));
+        }
+        let mut v = epoch.to_le_bytes().to_vec();
+        v.extend_from_slice(map);
+        self.db().put(META_MAP, &v)?;
+        Ok(None)
     }
 
     fn is_member(&self) -> bool {
@@ -2198,6 +2321,10 @@ impl Server {
                             }
                             let mut body = ResponseBody::Ok;
                             let mut failed: Option<String> = None;
+                            // A map CAS that lost: nothing applied, and its
+                            // session is not recorded (a retry is decided
+                            // again, not acknowledged as done).
+                            let mut conflict = false;
                             for op in &cmd.ops {
                                 let r = match op {
                                     Op::Put { key, value } => self.db().put(key, value),
@@ -2214,6 +2341,16 @@ impl Server {
                                     Op::Txn(t) => t.apply(self.db()).map(|r| {
                                         body = ResponseBody::Txn(r);
                                     }),
+                                    Op::MapCas {
+                                        expect_epoch,
+                                        epoch,
+                                        map,
+                                    } => self.apply_map_cas(*expect_epoch, *epoch, map).map(|c| {
+                                        if let Some(current) = c {
+                                            conflict = true;
+                                            body = ResponseBody::MapConflict { current };
+                                        }
+                                    }),
                                 };
                                 if let Err(err) = r {
                                     let what = match op {
@@ -2225,6 +2362,7 @@ impl Server {
                                         Op::MergeEnd { .. } => "merge-end",
                                         Op::SessionMax { .. } => "session",
                                         Op::Txn(_) => "txn",
+                                        Op::MapCas { .. } => "map-cas",
                                     };
                                     // The other replicas applied this entry: an
                                     // engine that failed it (a failed flush stops
@@ -2275,7 +2413,7 @@ impl Server {
                             // marker without a session row to skip it.
                             // Not for a write that failed: its retry must
                             // be tried again, not acknowledged as done.
-                            if let Some(s) = cmd.session.filter(|_| failed.is_none()) {
+                            if let Some(s) = cmd.session.filter(|_| failed.is_none() && !conflict) {
                                 if let Err(err) = self.record_session(s.id, s.seq, e.index) {
                                     if engine_failed(&err) && !crate::broken("apply-ignores-errors")
                                     {
@@ -2532,6 +2670,14 @@ impl Server {
                     Ok(r) => ResponseBody::Txn(r),
                     Err(e) => ResponseBody::Error(e.to_string()),
                 },
+                RequestKind::MapGet => match self.db().get(META_MAP) {
+                    Ok(None) => ResponseBody::Value(None),
+                    Ok(Some(v)) => match decode_map_row(&v) {
+                        Some((_, map)) => ResponseBody::Value(Some(map.to_vec())),
+                        None => ResponseBody::Error("stored shard map row too short".into()),
+                    },
+                    Err(e) => ResponseBody::Error(e.to_string()),
+                },
                 _ => ResponseBody::Error("not a read".into()),
             };
             let confirmed = r.confirmed.unwrap_or(serving);
@@ -2666,6 +2812,11 @@ impl Server {
         // previous allocation would repeat a timestamp already handed out.
         if let Some(v) = self.db().get(txn::TSO_KEY)? {
             out.push((txn::TSO_KEY.to_vec(), v));
+        }
+        // And the meta group's shard map: a replica restored without it
+        // would serve "no map" and judge the next CAS against epoch 0.
+        if let Some(v) = self.db().get(META_MAP)? {
+            out.push((META_MAP.to_vec(), v));
         }
         Ok(out)
     }
@@ -3428,6 +3579,27 @@ mod session_tests {
             may_learn(&newer, 5, 3, a, false, none, Some((4, 3))),
             Learn::Replace(4)
         );
+    }
+
+    #[test]
+    fn a_map_cas_applies_only_from_the_expected_epoch_to_a_higher_one() {
+        // From no map (epoch 0).
+        assert_eq!(map_cas_conflict(0, 0, 1), None);
+        assert_eq!(map_cas_conflict(0, 0, 0), Some(0));
+        assert_eq!(map_cas_conflict(0, 1, 2), Some(0));
+        // A stale or a future expectation conflicts and reports the stored epoch.
+        assert_eq!(map_cas_conflict(5, 4, 6), Some(5));
+        assert_eq!(map_cas_conflict(5, 6, 7), Some(5));
+        // The epoch must rise, not just differ.
+        assert_eq!(map_cas_conflict(5, 5, 5), Some(5));
+        assert_eq!(map_cas_conflict(5, 5, 4), Some(5));
+        assert_eq!(map_cas_conflict(5, 5, 9), None);
+        // The row: epoch then the map's bytes; a short row is no row.
+        let mut row = 7u64.to_le_bytes().to_vec();
+        row.extend_from_slice(b"{}");
+        assert_eq!(decode_map_row(&row), Some((7, &b"{}"[..])));
+        assert_eq!(decode_map_row(&row[..7]), None);
+        assert!(META_MAP.starts_with(META_PREFIX) && !META_MAP.starts_with(META_SESSION));
     }
 
     #[test]

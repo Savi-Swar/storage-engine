@@ -5,6 +5,7 @@
 pub mod admin;
 pub mod client;
 pub mod command;
+pub mod meta;
 pub mod node;
 pub mod rowhold;
 pub use crate::rt;
@@ -16,8 +17,9 @@ pub mod txn;
 
 pub use admin::{Admin, Move, TickReport};
 pub use client::{Client, ClientError, RowHold, ShardedClient, Transaction, TxnError, TxnStats};
+pub use meta::{CasError, MetaClient};
 pub use node::{Node, NodeConfig};
-pub use shard::{ShardDesc, ShardMap};
+pub use shard::{ShardDesc, ShardMap, META_SHARD};
 
 /// A key and its value, as returned by scans and snapshots.
 pub type KvPair = (Vec<u8>, Vec<u8>);
