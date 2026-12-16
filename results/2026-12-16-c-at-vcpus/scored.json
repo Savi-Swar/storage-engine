@@ -1,0 +1,206 @@
+{
+ "commit": "2f222e3dff7e7bfa229b01604b89c822d527f7dd",
+ "decision": "the gap mostly vanishes: an oversubscription effect, no candidate",
+ "jobs": {
+  "49840427726": {
+   "cells": {
+    "C4": {
+     "floors": {
+      "rate": 0.043018397486281515,
+      "read_p99": 0.0789093825180433
+     },
+     "medians": {
+      "l_first": {
+       "l": {
+        "rate": 1215314.1087701905,
+        "read_p99": 6.451
+       },
+       "o": {
+        "rate": 1306558.0169829838,
+        "read_p99": 6.235
+       }
+      },
+      "o_first": {
+       "l": {
+        "rate": 1206922.9800703858,
+        "read_p99": 6.579
+       },
+       "o": {
+        "rate": 1301598.6387190807,
+        "read_p99": 6.355
+       }
+      }
+     },
+     "rate": [
+      0.938552323958282,
+      0.9383803566604697
+     ],
+     "read_p99": [
+      1.0227452219238666,
+      1.0180790960451978
+     ],
+     "verdicts": {
+      "rate": "RocksDB faster",
+      "read_p99": "no difference beyond the noise"
+     }
+    },
+    "C8": {
+     "floors": {
+      "rate": 0.07360198076063047,
+      "read_p99": 0.302491848395106
+     },
+     "medians": {
+      "l_first": {
+       "l": {
+        "rate": 1284379.1799602646,
+        "read_p99": 102.847
+       },
+       "o": {
+        "rate": 1299096.7048497107,
+        "read_p99": 6.363
+       }
+      },
+      "o_first": {
+       "l": {
+        "rate": 1260464.1454673863,
+        "read_p99": 100.287
+       },
+       "o": {
+        "rate": 1298429.1197549058,
+        "read_p99": 6.367
+       }
+      }
+     },
+     "rate": [
+      0.972186368220798,
+      0.9796597903393889
+     ],
+     "read_p99": [
+      15.594308816669258,
+      16.400414606920744
+     ],
+     "verdicts": {
+      "rate": "no difference beyond the noise",
+      "read_p99": "this engine's read p99 higher"
+     }
+    }
+   },
+   "cpu": "INTEL(R) XEON(R) PLATINUM 8573C",
+   "gap_mostly_vanishes": true,
+   "run_secs": {
+    "max": 33.556461331,
+    "min": 29.657506428,
+    "under_30": 1
+   }
+  },
+  "49840530263": {
+   "cells": {
+    "C4": {
+     "floors": {
+      "rate": 0.07616134408343055,
+      "read_p99": 0.08029475289035697
+     },
+     "medians": {
+      "l_first": {
+       "l": {
+        "rate": 1125573.902426142,
+        "read_p99": 7.871
+       },
+       "o": {
+        "rate": 1261223.6414029489,
+        "read_p99": 7.283
+       }
+      },
+      "o_first": {
+       "l": {
+        "rate": 1180859.6588173127,
+        "read_p99": 7.447
+       },
+       "o": {
+        "rate": 1271618.6886695034,
+        "read_p99": 7.443
+       }
+      }
+     },
+     "rate": [
+      0.9286271657841455,
+      0.8924459274915637
+     ],
+     "read_p99": [
+      1.0107483541582696,
+      1.052362874721822
+     ],
+     "verdicts": {
+      "rate": "no difference beyond the noise",
+      "read_p99": "no difference beyond the noise"
+     }
+    },
+    "C8": {
+     "floors": {
+      "rate": 0.09278048924696528,
+      "read_p99": 0.11247415575465194
+     },
+     "medians": {
+      "l_first": {
+       "l": {
+        "rate": 1121639.702626042,
+        "read_p99": 117.439
+       },
+       "o": {
+        "rate": 1314895.069946757,
+        "read_p99": 7.255
+       }
+      },
+      "o_first": {
+       "l": {
+        "rate": 1130218.8758010305,
+        "read_p99": 120.959
+       },
+       "o": {
+        "rate": 1317087.3378290674,
+        "read_p99": 7.191
+       }
+      }
+     },
+     "rate": [
+      0.859063449490985,
+      0.8602808274747257
+     ],
+     "read_p99": [
+      17.06338958180484,
+      16.187319090282564
+     ],
+     "verdicts": {
+      "rate": "RocksDB faster",
+      "read_p99": "this engine's read p99 higher"
+     }
+    }
+   },
+   "cpu": "Intel(R) Xeon(R) 6975P-C",
+   "gap_mostly_vanishes": true,
+   "run_secs": {
+    "max": 36.225698049,
+    "min": 29.765652562,
+    "under_30": 2
+   }
+  }
+ },
+ "predictions": {
+  "Q1": {
+   "49840530263": true
+  },
+  "Q2": {
+   "49840530263": true
+  },
+  "Q3": {
+   "49840530263": true
+  },
+  "Q4": {
+   "49840427726": false
+  },
+  "Q5": {
+   "49840427726": true,
+   "49840530263": true
+  }
+ }
+}

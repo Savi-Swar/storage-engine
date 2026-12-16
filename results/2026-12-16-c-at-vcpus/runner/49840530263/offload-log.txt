@@ -1,0 +1,36 @@
+repo Savi-Swar/storage-engine commit 2f222e3dff7e7bfa229b01604b89c822d527f7dd
+runner x86_64 nproc 4 mem 15G
+cmd: bash results/2026-12-16-c-at-vcpus/job.sh
+---
+CPU(s):                                  4
+Model name:                              Intel(R) Xeon(R) 6975P-C
+Thread(s) per core:                      2
+Core(s) per socket:                      2
+Hypervisor vendor:                       KVM
+commit 2f222e3dff7e7bfa229b01604b89c822d527f7dd, cells C4 C8, rounds 6, ops 40000000
+no crc32c.cc compile line in cc's output
+test result: ok. 26 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.73s
+== c++
+c++ (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0
+== rustc
+--
+== RUSTFLAGS
+-C target-cpu=x86-64-v3 -C target-feature=+pclmulqdq
+--
+2026/12/16-16:09:09.917330 5380 Fast CRC32 supported: Supported on x86
+  checksum: 4
+round 1 (o l; C4 C8) done, failed so far 0, load 6.77 4.72 2.50
+round 2 (l o; C4 C8) done, failed so far 0, load 7.39 5.46 3.16
+round 3 (o l; C8 C4) done, failed so far 0, load 4.90 5.46 3.60
+round 4 (l o; C8 C4) done, failed so far 0, load 4.74 5.38 3.93
+round 5 (o l; C4 C8) done, failed so far 0, load 7.63 5.93 4.37
+round 6 (l o; C4 C8) done, failed so far 0, load 6.85 5.99 4.65
+failed runs 0
+C4: floors rate 7.6%, read p99 8.0%; no difference beyond the noise; no difference beyond the noise
+  o_first: ops/s RocksDB 1.272e+06 this 1.181e+06 ratio 0.929; read p99 RocksDB 7.443 this 7.447 ratio 1.011
+  l_first: ops/s RocksDB 1.261e+06 this 1.126e+06 ratio 0.892; read p99 RocksDB 7.283 this 7.871 ratio 1.052
+C8: floors rate 9.3%, read p99 11.2%; RocksDB faster; this engine's read p99 higher
+  o_first: ops/s RocksDB 1.317e+06 this 1.13e+06 ratio 0.859; read p99 RocksDB 7.191 this 121 ratio 17.063
+  l_first: ops/s RocksDB 1.315e+06 this 1.122e+06 ratio 0.860; read p99 RocksDB 7.255 this 117.4 ratio 16.187
+failed runs: 0
+--- rc=0 seconds=1510
