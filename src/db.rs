@@ -63,6 +63,8 @@ pub struct Options {
     /// How long a write waiting in the group-commit handoff (a follower
     /// for its result, the next leader for the writer lock) spins,
     /// yielding between checks, before it parks. Zero: park at once.
+    /// With [`SyncPolicy::Always`] a follower does not spin, since its
+    /// group's fsync outlasts any budget; the next leader still does.
     pub handoff_spin: Duration,
 }
 
@@ -1013,7 +1015,7 @@ impl DbInner {
         if !leader {
             // Someone ahead of us will commit this write; wait for the
             // result, spinning first in case it comes soon.
-            let spun = rt::spin_until(spin, || me.ready.load(AO::Acquire));
+            let spun = rt::spin_until(self.follower_spin(), || me.ready.load(AO::Acquire));
             let mut d = rt::lock(&me.done);
             // The leader stores the result before it sets `ready`.
             assert!(!spun || d.is_some(), "a follower saw ready with no result");
@@ -1080,6 +1082,20 @@ impl DbInner {
             c.fetch_add(1, AO::Relaxed);
         }
         result
+    }
+
+    /// A follower's spin budget in the handoff. A synced group holds the
+    /// writer lock through its fsync, far longer than the budget, so a
+    /// follower would spin it out and park anyway: it parks at once.
+    fn follower_spin(&self) -> Duration {
+        if crate::broken("sync-follower-spins") {
+            // Negative control: synced followers spin as before.
+            return self.opts.handoff_spin;
+        }
+        match self.opts.sync {
+            SyncPolicy::Always => Duration::ZERO,
+            SyncPolicy::Never => self.opts.handoff_spin,
+        }
     }
 
     /// Commit a group: one WAL write, then memtable inserts in sequence
@@ -2230,6 +2246,69 @@ mod handoff_tests {
     fn handoff_with_the_default_spin() {
         assert_eq!(Options::default().handoff_spin, Duration::from_micros(50));
         many_writers(Options::default().handoff_spin);
+    }
+
+    #[test]
+    fn a_synced_follower_does_not_spin_and_the_next_leader_still_does() {
+        let dir = tempfile::tempdir().unwrap();
+        let synced = Db::open(
+            dir.path(),
+            Options {
+                sync: SyncPolicy::Always,
+                ..Options::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(synced.inner.follower_spin(), Duration::ZERO);
+        assert_eq!(synced.inner.opts.handoff_spin, Duration::from_micros(50));
+        drop(synced);
+        let dir = tempfile::tempdir().unwrap();
+        let unsynced = Db::open(dir.path(), Options::default()).unwrap();
+        assert_eq!(unsynced.inner.follower_spin(), Duration::from_micros(50));
+    }
+
+    /// 8 synced writers with a 30 s budget, long enough that any waiter
+    /// allowed to spin would see its turn before the budget ran out.
+    /// Followers check once and park; leaders still spin for the writer
+    /// lock and never park. Every write is acknowledged.
+    #[test]
+    fn synced_writers_park_every_follower_and_leaders_still_spin() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = Arc::new(
+            Db::open(
+                dir.path(),
+                Options {
+                    sync: SyncPolicy::Always,
+                    handoff_spin: Duration::from_secs(30),
+                    ..Options::default()
+                },
+            )
+            .unwrap(),
+        );
+        db.time_write_path(true);
+        let (writers, each) = (8u64, 200u64);
+        let hs: Vec<_> = (0..writers)
+            .map(|w| {
+                let db = db.clone();
+                std::thread::spawn(move || {
+                    for i in 0..each {
+                        db.put(format!("s{w}-{i:04}").as_bytes(), b"v").unwrap();
+                    }
+                })
+            })
+            .collect();
+        for h in hs {
+            h.join().unwrap();
+        }
+        let s = db.stats();
+        let followers = s.hs_follower_spun + s.hs_follower_parked;
+        assert_eq!(s.hs_leader_spun + s.hs_leader_parked, s.group_commits);
+        assert_eq!(s.group_commits + followers, writers * each);
+        assert!(followers > 0, "no write shared a group: {s:?}");
+        // A follower's one check comes right after it queues, before its
+        // group's fsync can be done; nearly all of them park.
+        assert!(s.hs_follower_parked * 10 >= followers * 9, "{s:?}");
+        assert_eq!(s.hs_leader_parked, 0, "{s:?}");
     }
 
     #[test]
