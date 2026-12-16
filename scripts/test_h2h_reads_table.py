@@ -10,21 +10,22 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import h2h_reads_table as hr
 
 
-def row(cell, engine, rate, p99, **over):
+def row(cell, engine, rate, p99, ops=1_000_000, secs=1.0, **over):
     r = {
         "engine": "rocksdb" if engine == "o" else "lsm",
         "threads": 8,
         "rocksdb_stats": "off" if engine == "o" else None,
         "workload": cell.lower(),
         "records": 1_000_000,
-        "ops": 1_000_000,
+        "ops": ops,
         "value_size": 1000,
         "settle_l0_empty": True,
         "run": {
             "ops_per_sec": rate,
+            "secs": secs,
             "per_op": {
-                "read": {"count": 950_000, "p99_us": p99},
-                "insert": {"count": 50_000, "p99_us": 30.0},
+                "read": {"count": ops - ops // 20, "p99_us": p99},
+                "insert": {"count": ops // 20, "p99_us": 30.0},
             },
         },
     }
@@ -32,8 +33,10 @@ def row(cell, engine, rate, p99, **over):
     return r
 
 
-def job(rows, failed=()):
+def job(rows, failed=(), ops=None):
     d = Path(tempfile.mkdtemp())
+    if ops is not None:
+        (d / "ops.txt").write_text(f"{ops}\n")
     (d / "rows").mkdir()
     lines = ["run\tround\tfirst\tengine\tcell\trc"]
     for name, r in rows.items():
@@ -120,6 +123,33 @@ class Summary(unittest.TestCase):
         t = hr.text(s)
         for c in "BCD":
             self.assertIn(f"\n{c}: floors", "\n" + t)
+
+
+class LongPhases(unittest.TestCase):
+    OPS = 40_000_000
+
+    def long_rows(self):
+        return {
+            n: row(r["workload"].upper(), "o" if r["engine"] == "rocksdb" else "l", r["run"]["ops_per_sec"],
+                   r["run"]["per_op"]["read"]["p99_us"], ops=self.OPS, secs=30.0 + i)
+            for i, (n, r) in enumerate(full().items())
+        }
+
+    def test_a_job_with_ops_txt_takes_that_many_operations(self):
+        s = hr.summarise(hr.load(job(self.long_rows(), ops=self.OPS)))
+        self.assertEqual(s["ops"], self.OPS)
+        self.assertEqual(s["run_secs"], {"min": 30.0, "max": 30.0 + len(full()) - 1})
+        self.assertEqual(s["cells"]["B"]["verdicts"]["rate"], "this engine faster")
+
+    def test_rows_of_another_length_are_refused(self):
+        for ops in (None, 1_000_000, 20_000_000):
+            with self.subTest(ops=ops):
+                with self.assertRaises(ValueError):
+                    hr.summarise(hr.load(job(full() if ops is None else self.long_rows(), ops=ops if ops else self.OPS)))
+
+    def test_a_short_job_has_no_run_secs_field(self):
+        s = hr.summarise(hr.load(job(full())))
+        self.assertNotIn("run_secs", s)
 
 
 if __name__ == "__main__":

@@ -8,7 +8,10 @@ with its statistics off, l this engine; <first> the engine that ran first
 in the round; cells B, C and D are YCSB B, C and D, 1,000,000 records of
 1000 B and 1,000,000 operations, each starting its run phase on an empty
 L0. runs.tsv has every exit code. Rows are checked as scripts/h2h_table.py
-checks its YCSB rows.
+checks its YCSB rows, except that a job folder with an ops.txt ran that many
+operations per run instead of 1,000,000
+(results/2026-12-16-rocksdb-reads-hwcrc-long/job.sh); each row's run phase
+length in seconds is kept as run_secs.
 
 Per cell and per run order this gives each engine's ops/s and read p99
 (median, min, max, spread) and the median of the paired per-round ratios
@@ -35,8 +38,29 @@ ORDERS = h.ORDERS
 FIGURES = ("rate", "read_p99")
 
 
+def figures(cell, engine, r, ops):
+    """The figures of one row, after checking it ran what it says (the YCSB
+    checks of scripts/h2h_table.figures, with `ops` operations)."""
+    want = "rocksdb" if engine == "o" else "lsm"
+    if r["engine"] != want or r["threads"] != 8:
+        raise ValueError(f"a {cell} row ran {r['engine']} on {r['threads']} threads")
+    if engine == "o" and r.get("rocksdb_stats") != "off":
+        raise ValueError(f"a RocksDB {cell} row ran with statistics {r.get('rocksdb_stats')}")
+    if (r["workload"], r["records"], r["ops"], r["value_size"]) != (cell.lower(), 1_000_000, ops, 1000):
+        raise ValueError(f"a {cell} row ran {r['workload']} {r['records']} {r['ops']} {r['value_size']}")
+    if r["settle_l0_empty"] is not True:
+        raise ValueError(f"a {cell} row did not start its run phase with an empty L0")
+    po = r["run"]["per_op"]
+    done = sum(v["count"] for v in po.values())
+    if done != ops:
+        raise ValueError(f"a {cell} row did {done} of {ops} operations")
+    return {"rate": r["run"]["ops_per_sec"], "read_p99": po["read"]["p99_us"], "run_secs": r["run"]["secs"]}
+
+
 def load(job):
     job = Path(job)
+    ops_file = job / "ops.txt"
+    ops = int(ops_file.read_text()) if ops_file.exists() else 1_000_000
     with open(job / "runs.tsv") as f:
         failed = [r["run"] for r in csv.DictReader(f, delimiter="\t") if r["rc"] != "0"]
     rows = []
@@ -50,10 +74,10 @@ def load(job):
                 "order": m[2] + "_first",
                 "engine": m[3],
                 "cell": m[4],
-                "figures": h.figures(m[4], m[3], json.loads(p.read_text())),
+                "figures": figures(m[4], m[3], json.loads(p.read_text()), ops),
             }
         )
-    return {"failed": failed, "rows": rows}
+    return {"failed": failed, "rows": rows, "ops": ops}
 
 
 def verdict(by_order, floor, higher="this engine faster", lower="RocksDB faster"):
@@ -67,6 +91,10 @@ def verdict(by_order, floor, higher="this engine faster", lower="RocksDB faster"
 
 def summarise(data):
     out = {"failed_runs": data["failed"], "cells": {}}
+    secs = [r["figures"]["run_secs"] for r in data["rows"]]
+    if data.get("ops", 1_000_000) != 1_000_000:
+        out["ops"] = data["ops"]
+        out["run_secs"] = {"min": min(secs), "max": max(secs)}
     for c in CELLS:
         rs_c = [r for r in data["rows"] if r["cell"] == c]
         if not rs_c:

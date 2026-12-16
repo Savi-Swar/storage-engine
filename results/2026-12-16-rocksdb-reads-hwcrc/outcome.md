@@ -34,8 +34,14 @@ The verdicts are the same as Dec 11's with RocksDB's software CRC32C:
 | C | 0.91x over all rounds | 0.85x to 0.90x |
 | D | 1.19x | 1.22x to 1.25x |
 
-So RocksDB's build did not decide these comparisons. That is the reading
-for this CPU model only.
+So on this CPU model, a RocksDB built with hardware CRC32C did not change
+any verdict. This is not a measure of the build alone: the seed, the empty
+L0 at each run phase and this engine's code also changed since Dec 11.
+
+These run phases lasted 0.78 to 1.24 s, too short to trust a p99 or a 10 to
+15% ratio. The rerun with 40,000,000 operations per run phase
+(`../2026-12-16-rocksdb-reads-hwcrc-long/`) replaces these figures in the
+README.
 
 ## Per job and order
 
@@ -105,6 +111,7 @@ four reasons. Median ops/s now over Dec 11's:
 
 ## Limits
 
+- Run phases of 0.78 to 1.24 s (above). This is the largest limit.
 - One CPU model: all three jobs drew a Xeon 6975P-C. The fill run found
   that 1000 B results depend on the CPU, so these may too. The Dec 11
   profile found this engine's read tail on this model and not on an AMD
