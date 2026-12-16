@@ -1,0 +1,24 @@
+    Finished `release` profile [optimized + debuginfo] target(s) in 0.03s
+     Running unittests src/lib.rs (/private/tmp/claude-501/s/623662082720/scratchpad/tgt-nc/release/build/storage-engine/6287c4fdbfcdc3cd/out/lsm-6287c4fdbfcdc3cd)
+
+running 1 test
+test db::handoff_tests::handoff_with_a_long_spin_never_parks ... FAILED
+
+failures:
+
+---- db::handoff_tests::handoff_with_a_long_spin_never_parks stdout ----
+
+thread '<unnamed>' (83478845) panicked at src/db.rs:1019:13:
+a follower saw ready with no result
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+thread 'db::handoff_tests::handoff_with_a_long_spin_never_parks' (83478840) panicked at src/db.rs:2195:22:
+called `Result::unwrap()` on an `Err` value: Any { .. }
+
+
+failures:
+    db::handoff_tests::handoff_with_a_long_spin_never_parks
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 202 filtered out; finished in 0.06s
+
+error: test failed, to rerun pass `--lib`

@@ -1,0 +1,246 @@
+{
+ "gates": {
+  "G1": true,
+  "G2": true,
+  "G3": true,
+  "G4": true
+ },
+ "jobs": {
+  "49722489223": {
+   "cpu": "AMD EPYC 9V45 96-Core Processor",
+   "failed_runs": [],
+   "job_rc": 0,
+   "noise_floor": 0.14057744173148934,
+   "orders": {
+    "b_first": {
+     "R": 1.4461598485550584,
+     "S": 1.7619819328110866,
+     "cpu": 0.9198429829667945,
+     "follower_spun": 0.9966435165430628,
+     "gap": 0.5051061247678649,
+     "gap_share": 0.82412764457462,
+     "gap_share_c": 0.22665453383215545,
+     "group": 1.4822476318228115,
+     "leader_spun": 0.9988614770506168,
+     "lock_wait": 0.6533814577917786,
+     "mem": 0.7265029187658407,
+     "serial": 0.6540751093444204,
+     "wake": 0.024589002110627818,
+     "wal": 0.6534668065317433,
+     "wall": 0.6130275114066734
+    },
+    "c_first": {
+     "R": 1.5719668775147588,
+     "S": 1.7623629515389636,
+     "cpu": 1.013919787464068,
+     "follower_spun": 0.9959087641609345,
+     "gap": 0.5135687665021506,
+     "gap_share": 0.7208029638925624,
+     "gap_share_c": 0.22144932151739036,
+     "group": 1.5407447007251724,
+     "leader_spun": 0.9986529360087035,
+     "lock_wait": 0.7755610969119846,
+     "mem": 0.8956198595070772,
+     "serial": 0.8012877105740315,
+     "wake": 0.024454613257911366,
+     "wal": 0.7955554718920246,
+     "wall": 0.7134270638345998
+    }
+   },
+   "tests_passed": true,
+   "verdicts": {
+    "b_first": {
+     "1": false,
+     "10": true,
+     "11": false,
+     "2": true,
+     "3": false,
+     "4": false,
+     "5": false,
+     "6": false,
+     "7": false,
+     "8": false,
+     "9": true
+    },
+    "c_first": {
+     "1": false,
+     "10": true,
+     "11": false,
+     "2": true,
+     "3": false,
+     "4": false,
+     "5": false,
+     "6": false,
+     "7": false,
+     "8": false,
+     "9": true
+    }
+   }
+  },
+  "49722505757": {
+   "cpu": "Intel(R) Xeon(R) 6975P-C",
+   "failed_runs": [],
+   "job_rc": 0,
+   "noise_floor": 0.10708102626610896,
+   "orders": {
+    "b_first": {
+     "R": 1.6245657182855382,
+     "S": 1.4722924890796936,
+     "cpu": 1.0121155349762898,
+     "follower_spun": 0.9958904381998532,
+     "gap": 0.3742437705564303,
+     "gap_share": 0.6077489763337485,
+     "gap_share_c": 0.15399105149593234,
+     "group": 1.4086410238304854,
+     "leader_spun": 0.9986596635615597,
+     "lock_wait": 0.6901713577951119,
+     "mem": 0.7727299310450133,
+     "serial": 0.6977108788488622,
+     "wake": 0.042269555294809566,
+     "wal": 0.600438051329683,
+     "wall": 0.6157551258279786
+    },
+    "c_first": {
+     "R": 1.5810584728145982,
+     "S": 1.48139542291953,
+     "cpu": 1.032887777989926,
+     "follower_spun": 0.9960038861331753,
+     "gap": 0.3743529179769678,
+     "gap_share": 0.592994088415151,
+     "gap_share_c": 0.15178050049445052,
+     "group": 1.4269530991995505,
+     "leader_spun": 0.9987431156633446,
+     "lock_wait": 0.7093031081192374,
+     "mem": 0.8021483617320804,
+     "serial": 0.7200803973631942,
+     "wake": 0.04385285663533746,
+     "wal": 0.6181991079140321,
+     "wall": 0.6316097994365716
+    }
+   },
+   "tests_passed": true,
+   "verdicts": {
+    "b_first": {
+     "1": false,
+     "10": true,
+     "11": false,
+     "2": true,
+     "3": true,
+     "4": false,
+     "5": false,
+     "6": false,
+     "7": false,
+     "8": false,
+     "9": true
+    },
+    "c_first": {
+     "1": false,
+     "10": true,
+     "11": false,
+     "2": true,
+     "3": true,
+     "4": false,
+     "5": false,
+     "6": false,
+     "7": false,
+     "8": false,
+     "9": true
+    }
+   }
+  },
+  "49722521188": {
+   "cpu": "AMD EPYC 7763 64-Core Processor",
+   "failed_runs": [],
+   "job_rc": 0,
+   "noise_floor": 0.01707347977931702,
+   "orders": {
+    "b_first": {
+     "R": 1.6557865298875205,
+     "S": 1.9376540610591535,
+     "cpu": 0.8736370360220116,
+     "follower_spun": 0.9975131305671383,
+     "gap": 0.43063920499470887,
+     "gap_share": 0.7377089518214199,
+     "gap_share_c": 0.22520425758110107,
+     "group": 1.5649599707142356,
+     "leader_spun": 0.999439740023027,
+     "lock_wait": 0.6513404466939623,
+     "mem": 0.7857106070092608,
+     "serial": 0.6509898251240511,
+     "wake": 0.019369264892347644,
+     "wal": 0.5752674785325199,
+     "wall": 0.583724405455429
+    },
+    "c_first": {
+     "R": 1.6709664898506542,
+     "S": 1.911543223824622,
+     "cpu": 0.9036458883292621,
+     "follower_spun": 0.9968508749654338,
+     "gap": 0.43450468159526234,
+     "gap_share": 0.7182619131599272,
+     "gap_share_c": 0.22093747589324023,
+     "group": 1.551600417218486,
+     "leader_spun": 0.9993075432564982,
+     "lock_wait": 0.6778646887401238,
+     "mem": 0.8373297748706237,
+     "serial": 0.6806404861747808,
+     "wake": 0.02075002560051436,
+     "wal": 0.5755124663945506,
+     "wall": 0.6049271638511282
+    }
+   },
+   "tests_passed": true,
+   "verdicts": {
+    "b_first": {
+     "1": false,
+     "10": true,
+     "11": true,
+     "2": true,
+     "3": false,
+     "4": false,
+     "5": false,
+     "6": false,
+     "7": false,
+     "8": false,
+     "9": true
+    },
+    "c_first": {
+     "1": false,
+     "10": true,
+     "11": true,
+     "2": true,
+     "3": false,
+     "4": false,
+     "5": false,
+     "6": false,
+     "7": false,
+     "8": false,
+     "9": true
+    }
+   }
+  }
+ },
+ "local": {
+  "clean_passes": 3,
+  "commit": "6138615e739745cd8529e60a0fe05ff38ed5ebfc",
+  "sim_controls": {
+   "apply-ignores-errors": 31,
+   "group-commit-lost-wakeup": 10,
+   "install-cut-short": 14,
+   "lost-wakeup": 10
+  },
+  "sim_controls_caught": true,
+  "sim_scenarios": {
+   "engine": "400 seeds, 0 failed: []",
+   "group-commit": "400 seeds, 0 failed: []"
+  },
+  "sim_scenarios_clean": true,
+  "spin_control_caught": 8,
+  "spin_control_caught_by_test": {
+   "handoff_with_a_long_spin_never_parks": 8,
+   "handoff_with_the_default_spin": 8
+  },
+  "spin_control_runs_per_test": 10
+ },
+ "merges": true
+}

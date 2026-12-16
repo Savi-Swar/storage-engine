@@ -189,5 +189,398 @@ class Baseline(unittest.TestCase):
         )
 
 
+def load_score():
+    import importlib.util
+
+    root = (
+        Path(__file__).resolve().parents[1]
+        / "results/fillbench/2026-12-16-spin-handoff"
+    )
+    spec = importlib.util.spec_from_file_location("sp_score", root / "score.py")
+    m = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(m)
+    return m
+
+
+class Rule(unittest.TestCase):
+    """The scorer's ranges, gates and merge rule on hand-made inputs."""
+
+    X = {  # noqa: RUF012 (read only; tests copy it)
+        "R": 1.2,
+        "S": 1.2,
+        "gap": 0.5,
+        "gap_share_c": 0.15,
+        "wake": 0.3,
+        "serial": 1.0,
+        "cpu": 1.4,
+        "group": 1.0,
+        "follower_spun": 0.8,
+        "leader_spun": 0.9,
+    }
+    LOCAL = {  # noqa: RUF012
+        "sim_scenarios_clean": True,
+        "sim_controls_caught": True,
+        "spin_control_caught": 8,
+    }
+
+    def test_each_prediction_reads_its_own_figure_and_range(self):
+        s = load_score()
+        self.assertTrue(all(s.verdicts(self.X, 0.05).values()))
+        for n, (name, lo, hi) in s.RANGES.items():
+            self.assertTrue(s.verdicts({**self.X, name: lo}, 0.05)[n])
+            self.assertTrue(s.verdicts({**self.X, name: hi}, 0.05)[n])
+            self.assertFalse(s.verdicts({**self.X, name: lo - 0.01}, 0.05)[n], name)
+            self.assertFalse(s.verdicts({**self.X, name: hi + 0.01}, 0.05)[n], name)
+        self.assertFalse(s.verdicts(self.X, 0.09)["11"])
+        self.assertTrue(s.verdicts(self.X, 0.0899)["11"])
+
+    def test_the_gates_and_the_merge_rule(self):
+        s = load_score()
+        job = {
+            "noise_floor": 0.05,
+            "orders": {o: dict(self.X) for o in s.ORDERS},
+            "tests_passed": True,
+            "job_rc": 0,
+            "failed_runs": [],
+        }
+        jobs = {"a": job, "b": json.loads(json.dumps(job))}
+        g = s.gates(jobs, self.LOCAL)
+        self.assertTrue(all(g.values()))
+        self.assertTrue(s.merges(jobs, g))
+        low = json.loads(json.dumps(jobs))
+        low["b"]["orders"]["c_first"]["R"] = 1.04
+        self.assertFalse(s.merges(low, g))
+        slow = json.loads(json.dumps(jobs))
+        slow["a"]["orders"]["b_first"]["S"] = 0.94
+        self.assertFalse(s.merges(slow, g))
+        slow["a"]["orders"]["b_first"]["S"] = 0.96
+        self.assertTrue(s.merges(slow, g))
+        for name, local in (
+            ("G2", {**self.LOCAL, "sim_scenarios_clean": False}),
+            ("G2", {**self.LOCAL, "sim_controls_caught": False}),
+            ("G3", {**self.LOCAL, "spin_control_caught": 0}),
+        ):
+            bad = s.gates(jobs, local)
+            self.assertFalse(bad[name])
+            self.assertFalse(s.merges(jobs, bad), name)
+        for name, change in (
+            ("G1", {"tests_passed": False}),
+            ("G4", {"job_rc": 1}),
+            ("G4", {"failed_runs": ["r1-b-c-S"]}),
+        ):
+            bad = s.gates({**jobs, "c": {**job, **change}}, self.LOCAL)
+            self.assertFalse(bad[name], change)
+
+    def test_a_test_log_passes_only_with_every_result_ok(self):
+        s = load_score()
+        self.assertTrue(
+            s.log_says_passed("test result: ok. 3 passed\ntest result: ok. 1 passed\n")
+        )
+        self.assertFalse(
+            s.log_says_passed("test result: ok. 3 passed\ntest result: FAILED.\n")
+        )
+        self.assertFalse(s.log_says_passed(""))
+
+
+class Committed(unittest.TestCase):
+    """The committed Dec 16 data, its scoring, and every figure the
+    outcome and docs/fillbench.md type from it."""
+
+    REPO = Path(__file__).resolve().parents[1]
+    ROOT = REPO / "results/fillbench/2026-12-16-spin-handoff"
+
+    def setUp(self):
+        self.s = load_score()
+        self.scored = json.loads((self.ROOT / "scored.json").read_text())
+        self.outcome = (self.ROOT / "outcome.md").read_text()
+        self.flat = " ".join(self.outcome.split())
+        self.jobs = list(self.s.JOBS)
+
+    def rows(self, job, cell, b=None):
+        rs = sft.load(self.ROOT / "runner" / job)["rows"]
+        return [r for r in rs if r["cell"] == cell and b in (None, r["bin"])]
+
+    def figs(self, k):
+        return [
+            self.scored["jobs"][j]["orders"][o][k]
+            for j in self.jobs
+            for o in self.s.ORDERS
+        ]
+
+    def span(self, k, fmt=".3f"):
+        v = self.figs(k)
+        return f"{min(v):{fmt}} to {max(v):{fmt}}"
+
+    def round_span(self, cell):
+        v = [
+            x
+            for j in self.jobs
+            for x in sft.paired(self.rows(j, cell), lambda r: r["writes_per_sec"])
+        ]
+        return f"{min(v):.3f} to {max(v):.3f}"
+
+    def timed_medians(self, b, f):
+        import statistics
+
+        return [
+            statistics.median(f(r["measures"]) for r in self.rows(j, "Rt", b))
+            for j in self.jobs
+        ]
+
+    def test_each_summary_regenerates_from_its_rows(self):
+        for j in self.jobs:
+            got = sft.summarise(sft.load(self.ROOT / "runner" / j))
+            want = json.loads((self.ROOT / "runner" / j / "summary.json").read_text())
+            self.assertEqual(json.loads(json.dumps(got)), want, j)
+
+    def test_scored_regenerates(self):
+        local = json.loads((self.ROOT / "local-checks.json").read_text())
+        got = self.s.score(local)
+        self.assertEqual(json.loads(json.dumps(got, sort_keys=True)), self.scored)
+        self.assertTrue(self.scored["merges"])
+        self.assertIn("The change merges by its rule.", self.outcome)
+
+    def test_the_local_checks_come_from_their_logs(self):
+        mac = self.ROOT / "mac"
+        local = json.loads((self.ROOT / "local-checks.json").read_text())
+        for t, n in local["spin_control_caught_by_test"].items():
+            caught = 0
+            for i in range(1, 11):
+                log = (mac / f"{t}-{i}.txt").read_text()
+                if "test result: FAILED" in log:
+                    self.assertIn("a follower saw ready with no result", log)
+                    caught += 1
+                else:
+                    self.assertIn("test result: ok.", log)
+            self.assertEqual(caught, n, t)
+        self.assertEqual(local["spin_control_caught"], 8)
+        for i in (1, 2, 3):
+            self.assertIn("test result: ok.", (mac / f"clean-{i}.txt").read_text())
+        self.assertEqual(local["clean_passes"], 3)
+        for sc in ("engine", "group-commit"):
+            last = (mac / f"sim-{sc}.txt").read_text().strip().splitlines()[-1]
+            self.assertEqual(last, "400 seeds, 0 failed: []")
+            self.assertEqual(local["sim_scenarios"][sc], last)
+        nc = (mac / "sim-negative-controls.txt").read_text()
+        for name, n in local["sim_controls"].items():
+            self.assertRegex(
+                nc, rf"{name} \(\w[\w-]* scenario\): {n} failing seeds in 1..201"
+            )
+        self.assertEqual(sorted(local["sim_controls"].values()), [10, 10, 14, 31])
+        self.assertIn("failing in 14, 31, 10 and 10 of 200 seeds", self.flat)
+        self.assertIn(
+            "failed in 8 of 10 runs at a 30 s budget and 8 of 10 at the default 50 µs",
+            self.flat,
+        )
+
+    def test_the_jobs_table(self):
+        for n, j in enumerate(self.jobs, 1):
+            job = self.scored["jobs"][j]
+            cpu = (
+                job["cpu"]
+                .replace("(R)", "")
+                .replace(" 96-Core Processor", "")
+                .replace(" 64-Core Processor", "")
+            )
+            row = f"| {n}   | {j} | {cpu:<18} | {100 * job['noise_floor']:.1f}%"
+            self.assertIn(row, self.outcome)
+            self.assertIn(f"| {job['job_rc']}             |", self.outcome)
+        for j in self.jobs:
+            log = (self.ROOT / "runner" / j / "logs" / "tests-c.txt").read_text()
+            self.assertIn("test result: ok. 8 passed", log)
+            crash = (
+                self.ROOT / "runner" / j / "logs" / "tests-c-crash.txt"
+            ).read_text()
+            self.assertIn("test result: ok. 5 passed", crash)
+            self.assertIn("test result: ok. 6 passed", crash)
+            self.assertFalse(self.scored["jobs"][j]["failed_runs"])
+
+    def test_the_figures_tables(self):
+        for n, j in enumerate(self.jobs, 1):
+            o = self.scored["jobs"][j]["orders"]
+
+            def cell(k, o=o):
+                return f"{o['b_first'][k]:.3f} / {o['c_first'][k]:.3f}"
+
+            first = " | ".join(cell(k) for k in ("R", "S", "wall", "serial", "gap"))
+            self.assertIn(f"| {n}   | {first} |", self.outcome)
+            second = " | ".join(cell(k) for k in ("wake", "wal", "mem", "cpu"))
+            self.assertIn(f"| {n}   | {second} | {cell('group')}     |", self.outcome)
+            third = f"| {n}   | {cell('gap_share_c')}     | {cell('follower_spun')}"
+            self.assertIn(third, self.outcome)
+            self.assertIn(
+                f"{cell('leader_spun')}                       |", self.outcome
+            )
+
+    def test_the_verdicts(self):
+        jobs = self.scored["jobs"]
+        held = {
+            n: [jobs[j]["verdicts"][o][n] for j in self.jobs for o in self.s.ORDERS]
+            for n in map(str, range(1, 12))
+        }
+        for n in ("2", "9", "10"):
+            self.assertTrue(all(held[n]), n)
+            self.assertRegex(
+                self.outcome, rf"\n\| {n} +\|[^\n]*\| yes, on every job and order"
+            )
+        for n, word in (
+            ("1", "above"),
+            ("4", "below"),
+            ("5", "below"),
+            ("6", "below"),
+            ("7", "above"),
+            ("8", "above"),
+        ):
+            self.assertFalse(any(held[n]), n)
+            name, lo, hi = self.s.RANGES[n]
+            v = self.figs(name)
+            self.assertTrue(
+                all(x > hi for x in v) if word == "above" else all(x < lo for x in v), n
+            )
+            self.assertRegex(
+                self.outcome,
+                rf"\n\| {n} +\|[^\n]*\| no, {word} it on every job and order",
+            )
+        self.assertEqual(held["3"], [False, False, True, True, False, False])
+        self.assertRegex(self.outcome, r"\n\| 3 +\|[^\n]*\| job 2 only")
+        self.assertEqual(held["11"], [False, False, False, False, True, True])
+        self.assertRegex(self.outcome, r"\n\| 11 +\|[^\n]*\| job 3 only")
+        for n, (name, lo, hi) in self.s.RANGES.items():
+            self.assertRegex(
+                self.outcome,
+                rf"\n\| {n} +\|[^\n]*\| {lo:.2f} to {hi:.2f} \| {self.span(name)} +\|",
+            )
+        floors = ", ".join(f"{100 * jobs[j]['noise_floor']:.1f}" for j in self.jobs)
+        self.assertIn(f"| {floors}% |", self.outcome)
+
+    def test_the_gates(self):
+        for name in ("G1", "G2", "G3", "G4"):
+            self.assertTrue(self.scored["gates"][name], name)
+            self.assertRegex(self.outcome, rf"\| {name}   \| [^\n]*\| holds  ")
+
+    def test_the_prose_figures(self):
+        f = self.flat
+        self.assertIn(
+            f"fillrandom: {self.span('R')} times B's writes/s (medians per order; "
+            f"single rounds {self.round_span('R')})",
+            f,
+        )
+        self.assertIn(
+            f"fillseq: {self.span('S')} times B's writes/s (medians per order; single "
+            f"rounds {self.round_span('S')})",
+            f,
+        )
+        floors = [self.scored["jobs"][j]["noise_floor"] for j in self.jobs]
+        self.assertIn(
+            f"fill noise floor ({100 * floors[0]:.1f}, {100 * floors[1]:.1f} and {100 * floors[2]:.1f}%)",
+            f,
+        )
+        follower = self.figs("follower_spun")
+        self.assertIn(f"{100 * min(follower):.1f}% or more of followers", f)
+        self.assertIn(f"{100 * min(self.figs('leader_spun')):.1f}% of leaders", f)
+        self.assertEqual(f"{max(self.figs('leader_spun')):.3f}", "0.999")
+        self.assertIn(f"almost disappears: {self.span('wake')} of B's", f)
+        self.assertIn(f"gap between groups halves ({self.span('gap')} of B's)", f)
+        self.assertIn(f"It fell to {self.span('serial')} of B's per write", f)
+        self.assertIn(f"WAL time per write {self.span('wal')} of B's", f)
+        self.assertIn(f"less time per write ({self.span('mem')})", f)
+        self.assertIn(f"Process CPU per write was {self.span('cpu')} of B's", f)
+        g = {
+            b: [
+                r["measures"]["group"] for j in self.jobs for r in self.rows(j, "Rt", b)
+            ]
+            for b in "bc"
+        }
+        self.assertIn(
+            f"B's timed fillrandom groups held {min(g['b']):.2f} to {max(g['b']):.2f} records "
+            f"and C's {min(g['c']):.2f} to {max(g['c']):.2f}",
+            f,
+        )
+
+        def listed(values, fmt=".2f"):
+            v = [f"{x:{fmt}}" for x in values]
+            return f"{v[0]}, {v[1]} and {v[2]}"
+
+        util = {
+            b: self.timed_medians(b, lambda m: m["cpu"] / m["wall"] / 4) for b in "bc"
+        }
+        self.assertIn(
+            f"on 4 vCPUs was {listed(util['c'])} for C against {listed(util['b'])} for B",
+            f,
+        )
+        self.assertIn(
+            f"about {min(util['c']):.2f} to {max(util['c']):.2f} of 4 vCPUs against "
+            f"{min(util['b']):.2f} to {max(util['b']):.2f}",
+            f,
+        )
+        for k in ("wall", "wake"):
+            b, c = (
+                self.timed_medians("b", lambda m, k=k: m[k]),
+                self.timed_medians("c", lambda m, k=k: m[k]),
+            )
+            pairs = [f"{x:.0f} to {y:.0f}" for x, y in zip(b, c)]
+            self.assertIn(f"{k} {pairs[0]}, {pairs[1]} and {pairs[2]}", f)
+        j1 = self.jobs[0]
+        b1 = [
+            r["writes_per_sec"] for r in self.rows(j1, "R", "b") if r["round"] % 2 == 0
+        ]
+        c1 = [r["writes_per_sec"] for r in self.rows(j1, "R", "c")]
+        self.assertIn(
+            f"C-first rounds, {min(b1) / 1e3:.1f}k to {max(b1) / 1e3:.1f}k writes/s", f
+        )
+        self.assertIn(
+            f"C's runs on that runner were {min(c1) / 1e3:.1f}k to {max(c1) / 1e3:.1f}k",
+            f,
+        )
+        s1 = json.loads((self.ROOT / "runner" / j1 / "summary.json").read_text())
+        w = s1["cells"]["R"]["c_first"]["writes_per_sec"]["b"]
+        self.assertAlmostEqual(w["spread"], floors[0])
+        o = self.scored["jobs"][j1]["orders"]["b_first"]["R"]
+        self.assertEqual(min(self.figs("R")), o)
+        self.assertIn(f"job 1, B first: {o:.3f} against {100 * floors[0]:.1f}%", f)
+
+    def test_the_docs_section(self):
+        docs = (self.REPO / "docs/fillbench.md").read_text()
+        sec = docs[docs.index("### Spin, then park") : docs.index("## Results (Dec 7")]
+        f = " ".join(sec.split())
+        floors = sorted(100 * self.scored["jobs"][j]["noise_floor"] for j in self.jobs)
+        self.assertIn(
+            f"fillrandom ran at {self.span('R', '.2f')} times the build before it and fillseq at "
+            f"{self.span('S', '.2f')} (medians per order); every gain is above its job's fill "
+            f"noise floor ({floors[0]:.1f} to {floors[-1]:.1f}%)",
+            f,
+        )
+        self.assertIn(
+            f"{100 * min(self.figs('follower_spun')):.1f}% or more of followers", f
+        )
+        self.assertIn(
+            f"wake step fell to {self.span('wake', '.2f')} of its time per write", f
+        )
+        self.assertIn(f"gap between groups to {self.span('gap', '.2f')}", f)
+        g = {
+            b: [
+                r["measures"]["group"] for j in self.jobs for r in self.rows(j, "Rt", b)
+            ]
+            for b in "bc"
+        }
+        self.assertIn(
+            f"Groups grew from {min(g['b']):.2f} to {max(g['b']):.2f} records per run to "
+            f"{min(g['c']):.2f} to {max(g['c']):.2f}",
+            f,
+        )
+        self.assertIn(
+            f"the lock was held {self.span('serial', '.2f')} as long per write", f
+        )
+        self.assertIn(f"CPU per write stayed at {self.span('cpu', '.2f')} of before", f)
+        util = {
+            b: self.timed_medians(b, lambda m: m["cpu"] / m["wall"] / 4) for b in "bc"
+        }
+        self.assertIn(
+            f"kept {min(util['c']):.2f} to {max(util['c']):.2f} of the 4 vCPUs busy, against "
+            f"{min(util['b']):.2f} to {max(util['b']):.2f}",
+            f,
+        )
+
+
 if __name__ == "__main__":
     unittest.main()

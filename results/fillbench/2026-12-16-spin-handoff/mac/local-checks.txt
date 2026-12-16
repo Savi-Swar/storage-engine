@@ -1,0 +1,11 @@
+lib rc=0 test result: ok. 202 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 32.14s
+integration rc=0 4 ok results, 0 FAILED lines
+sim build rc=0
+sim engine rc=0 400 seeds, 0 failed: []
+sim group-commit rc=0 400 seeds, 0 failed: []
+sim negative controls rc=0
+install-cut-short (cluster scenario): 14 failing seeds in 1..201 (sim exit 1)
+apply-ignores-errors (cluster scenario): 31 failing seeds in 1..201 (sim exit 1)
+lost-wakeup (engine scenario): 10 failing seeds in 1..201 (sim exit 1)
+group-commit-lost-wakeup (group-commit scenario): 10 failing seeds in 1..201 (sim exit 1)
+done
