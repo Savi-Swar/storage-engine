@@ -42,6 +42,8 @@ pub struct Options {
     pub bloom_bits_per_key: usize,
     pub compression: Compression,
     pub block_cache_size: usize,
+    /// Shards of the block cache; each holds `block_cache_size / shards`.
+    pub block_cache_shards: usize,
     pub max_open_files: usize,
     pub sync: SyncPolicy,
     /// Keys with this prefix belong to every shard: they bypass the bounds
@@ -95,6 +97,7 @@ impl Default for Options {
             bloom_bits_per_key: 10,
             compression: Compression::None,
             block_cache_size: 256 << 20,
+            block_cache_shards: 16,
             max_open_files: 1000,
             sync: SyncPolicy::Never,
             bounds_exempt_prefix: None,
@@ -371,7 +374,10 @@ impl Db {
         let opener = Arc::new(TableOpener {
             dir: dir.clone(),
             tables: ShardedLru::new(opts.max_open_files, 16),
-            blocks: Arc::new(BlockCache::new(opts.block_cache_size, 16)),
+            blocks: Arc::new(BlockCache::new(
+                opts.block_cache_size,
+                opts.block_cache_shards,
+            )),
         });
 
         // File numbers handed out before the crash may exist on disk without
@@ -494,14 +500,34 @@ impl Db {
     }
 
     pub fn get(&self, key: &[u8]) -> Result<Option<Vec<u8>>> {
-        self.inner
-            .read_latest(|seq| Ok(self.inner.lookup(key, seq)?.and_then(|(_, v)| v)))
+        crate::cache::with_source(crate::cache::Source::Point, || {
+            self.inner
+                .read_latest(|seq| Ok(self.inner.lookup(key, seq)?.and_then(|(_, v)| v)))
+        })
     }
 
     /// Ordered scan over `[start, end)` of live user keys. `None` = unbounded.
     pub fn scan(&self, start: Option<&[u8]>, end: Option<&[u8]>) -> Result<DbIterator> {
-        self.inner
-            .read_latest(|seq| self.inner.scan_at(start, end, seq))
+        crate::cache::with_source(crate::cache::Source::Scan, || {
+            self.inner
+                .read_latest(|seq| self.inner.scan_at(start, end, seq))
+        })
+    }
+
+    /// The block cache's counts (zero without the `cache-stats` feature).
+    pub fn block_cache_stats(&self) -> crate::cache::CacheStats {
+        self.inner.opener.blocks.stats()
+    }
+
+    /// The table cache's counts (zero without the `cache-stats` feature).
+    pub fn table_cache_stats(&self) -> crate::cache::CacheStats {
+        self.inner.opener.tables.stats()
+    }
+
+    /// Zero both caches' counts, e.g. at the start of a timed phase.
+    pub fn reset_cache_stats(&self) {
+        self.inner.opener.blocks.reset_stats();
+        self.inner.opener.tables.reset_stats();
     }
 
     /// Scan `[start, end)` inside `Options::bounds_exempt_prefix` without
@@ -1523,6 +1549,7 @@ impl DbInner {
     }
 
     fn compaction_loop(self: Arc<Self>) {
+        crate::cache::set_thread_source(crate::cache::Source::Compaction);
         loop {
             {
                 let mut bg = rt::lock(&self.bg);
@@ -1636,7 +1663,7 @@ impl Iterator for DbIterator {
         if self.done {
             return None;
         }
-        match self.find_next() {
+        match crate::cache::with_source(crate::cache::Source::Scan, || self.find_next()) {
             Ok(Some(kv)) => Some(Ok(kv)),
             Ok(None) => {
                 self.done = true;

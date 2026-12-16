@@ -80,6 +80,9 @@ struct Args {
     /// Block cache size in MiB (both engines).
     #[arg(long, default_value_t = 256)]
     cache_mib: usize,
+    /// Block cache shards (lsm only; RocksDB keeps its default).
+    #[arg(long, default_value_t = 16)]
+    block_cache_shards: usize,
     /// Background compaction threads (lsm only; RocksDB keeps its
     /// default of max_background_jobs = 2).
     #[arg(long, default_value_t = 1)]
@@ -137,6 +140,12 @@ trait Store: Send + Sync {
     /// Total bytes the engine wrote to disk (WAL + flush + compaction).
     fn bytes_written(&self) -> Option<u64>;
     fn extra(&self) -> Value;
+    /// Zero the engine's cache counts (lsm with `cache-stats` only).
+    fn reset_cache_stats(&self) {}
+    /// The engine's cache counts since the last reset, if it keeps them.
+    fn cache_stats(&self) -> Option<Value> {
+        None
+    }
 }
 
 struct LsmStore(lsm::Db);
@@ -170,6 +179,17 @@ impl Store for LsmStore {
     fn extra(&self) -> Value {
         serde_json::to_value(self.0.stats()).unwrap()
     }
+    fn reset_cache_stats(&self) {
+        self.0.reset_cache_stats()
+    }
+    fn cache_stats(&self) -> Option<Value> {
+        cfg!(feature = "cache-stats").then(|| {
+            json!({
+                "block": self.0.block_cache_stats(),
+                "table": self.0.table_cache_stats(),
+            })
+        })
+    }
 }
 
 /// This engine's options for a run.
@@ -177,6 +197,7 @@ fn lsm_options(args: &Args) -> lsm::Options {
     let mut opts = lsm::Options {
         memtable_size: args.memtable_mib << 20,
         block_cache_size: args.cache_mib << 20,
+        block_cache_shards: args.block_cache_shards,
         compaction_threads: args.compaction_threads,
         compaction_pick: match args.compaction_pick.as_str() {
             "rr" => lsm::db::CompactionPick::RoundRobin,
@@ -769,6 +790,18 @@ fn op_name(o: Op) -> &'static str {
 struct Hists {
     all: Histogram<u64>,
     per_op: Vec<Histogram<u64>>, // indexed like OPS
+    /// Summed over the client threads, from /proc/thread-self/schedstat
+    /// (Linux): nanoseconds on a CPU, and waiting on a run queue for one.
+    /// None where schedstat cannot be read.
+    sched: Option<(u64, u64)>,
+}
+
+/// This thread's (on-CPU, run-queue wait) nanoseconds so far, from
+/// /proc/thread-self/schedstat; None off Linux or without schedstats.
+fn thread_sched() -> Option<(u64, u64)> {
+    let s = std::fs::read_to_string("/proc/thread-self/schedstat").ok()?;
+    let mut f = s.split_whitespace().map(|x| x.parse::<u64>().ok());
+    Some((f.next()??, f.next()??))
 }
 
 impl Hists {
@@ -777,6 +810,7 @@ impl Hists {
         Hists {
             all: h(),
             per_op: OPS.iter().map(|_| h()).collect(),
+            sched: None,
         }
     }
     fn record(&mut self, op: Op, nanos: u64) {
@@ -790,6 +824,10 @@ impl Hists {
         self.all.add(&o.all).unwrap();
         for (a, b) in self.per_op.iter_mut().zip(&o.per_op) {
             a.add(b).unwrap();
+        }
+        if let Some((cpu, wait)) = o.sched {
+            let (c, w) = self.sched.unwrap_or((0, 0));
+            self.sched = Some((c + cpu, w + wait));
         }
     }
 }
@@ -950,6 +988,7 @@ fn run(store: &dyn Store, args: &Args, sp: Spec) -> (Duration, Hists, u64) {
                 s.spawn(move || {
                     let mut rng = StdRng::seed_from_u64(args.seed * 104_729 + 1000 + t as u64);
                     let mut h = Hists::new();
+                    let sched0 = thread_sched();
                     let mut val = vec![0u8; args.value_size];
                     let n = if t + 1 == args.threads {
                         args.ops - per * (args.threads as u64 - 1)
@@ -998,6 +1037,9 @@ fn run(store: &dyn Store, args: &Args, sp: Spec) -> (Duration, Hists, u64) {
                             }
                         }
                         h.record(op, t.elapsed().as_nanos() as u64);
+                    }
+                    if let (Some((c0, w0)), Some((c1, w1))) = (sched0, thread_sched()) {
+                        h.sched = Some((c1 - c0, w1 - w0));
                     }
                     h
                 })
@@ -1320,6 +1362,8 @@ fn one_workload(args: &Args, wl: &str, run_index: usize) {
         "settled": !args.no_settle,
         "settle_l0_empty": l0_emptied,
         "sync": args.sync,
+        "block_cache_shards": (args.engine == "lsm").then_some(args.block_cache_shards),
+        "cache_stats": cfg!(feature = "cache-stats"),
         "compaction_threads": (args.engine == "lsm").then_some(args.compaction_threads),
         "compaction_pick": (args.engine == "lsm").then_some(args.compaction_pick.as_str()),
         "rocksdb_stats": rocksdb_stats_field(args),
@@ -1362,7 +1406,9 @@ fn one_workload(args: &Args, wl: &str, run_index: usize) {
                 "[{} {}] run: start, {} ops on {} threads",
                 args.engine, wl, args.ops, args.threads
             );
+            store.reset_cache_stats();
             let (run_d, run_h, inserted) = run(store.as_ref(), args, sp);
+            let cache_stats = store.cache_stats();
             let total_written = store.bytes_written();
             let disk = dir_bytes(&path);
             let proc_written = process_written_since(proc0);
@@ -1408,6 +1454,12 @@ fn one_workload(args: &Args, wl: &str, run_index: usize) {
                 "process_write_amplification": proc_written.map(|w| w as f64 / logical_written as f64),
                 "dir_files": files,
             });
+            if let Some(c) = cache_stats {
+                rec["run"]["cache_stats"] = c;
+            }
+            if let Some((cpu, wait)) = run_h.sched {
+                rec["run"]["client_sched"] = json!({ "cpu_ns": cpu, "runqueue_wait_ns": wait });
+            }
             if args.settle_after_run {
                 rec["engine_stats"] = store.extra();
                 let t = Instant::now();

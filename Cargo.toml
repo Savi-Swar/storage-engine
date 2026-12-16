@@ -69,6 +69,9 @@ rocksdb-bench = ["rocksdb"]
 # learner-read-quorum | tso-trusts-clock | commit-ignores-rollback |
 # local-reads | reads-skip-serve-bounds).
 negative-controls = []
+# Per-shard block- and table-cache counts by source, and lock contention
+# (src/cache.rs). For measurement runs only.
+cache-stats = []
 
 [dev-dependencies]
 
