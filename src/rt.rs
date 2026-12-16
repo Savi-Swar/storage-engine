@@ -130,6 +130,53 @@ pub fn lock<T: ?Sized>(m: &parking_lot::Mutex<T>) -> MutexGuard<'_, T> {
     }
 }
 
+/// Spin until `ready()` returns true or `budget` of real time has passed,
+/// yielding the core between checks; returns whether `ready()` did. The
+/// group-commit handoff waits here before it parks, so a wait that ends
+/// soon costs no park and no futex wake.
+///
+/// Under a simulation this only checks `ready()` once: the simulation
+/// schedules every wait itself, and a thread spinning on the real clock
+/// would hold the baton and stop the run. There the caller parks as it
+/// would without a spin.
+pub fn spin_until(budget: Duration, mut ready: impl FnMut() -> bool) -> bool {
+    if ready() {
+        return true;
+    }
+    if budget.is_zero() || simulated() {
+        return false;
+    }
+    let t = Instant::now();
+    loop {
+        std::thread::yield_now();
+        if ready() {
+            return true;
+        }
+        if t.elapsed() >= budget {
+            return false;
+        }
+    }
+}
+
+/// [`lock`], trying the mutex in a [`spin_until`] loop for up to `budget`
+/// before it blocks. Returns the guard and whether it was taken without
+/// blocking.
+pub fn lock_spin<T: ?Sized>(
+    m: &parking_lot::Mutex<T>,
+    budget: Duration,
+) -> (MutexGuard<'_, T>, bool) {
+    let mut got = None;
+    if spin_until(budget, || {
+        got = m.try_lock();
+        got.is_some()
+    }) {
+        if let Some(g) = got {
+            return (g, true);
+        }
+    }
+    (lock(m), false)
+}
+
 /// Time since `t`, a reading of [`now`]. Under a simulation this is virtual
 /// time, where `Instant::elapsed` would read the real clock.
 pub fn elapsed(t: Instant) -> Duration {

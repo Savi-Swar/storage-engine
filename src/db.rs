@@ -19,7 +19,7 @@ use serde::Serialize;
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering as AO};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering as AO};
 use std::sync::Arc;
 use std::thread::JoinHandle;
 use std::time::Duration;
@@ -60,6 +60,10 @@ pub struct Options {
     /// Which file of a level (L1 and deeper) a size-triggered compaction
     /// pushes down.
     pub compaction_pick: CompactionPick,
+    /// How long a write waiting in the group-commit handoff (a follower
+    /// for its result, the next leader for the writer lock) spins,
+    /// yielding between checks, before it parks. Zero: park at once.
+    pub handoff_spin: Duration,
 }
 
 /// File choice for a level-n compaction (n >= 1).
@@ -95,6 +99,7 @@ impl Default for Options {
             disable_auto_compaction: false,
             compaction_threads: 1,
             compaction_pick: CompactionPick::RoundRobin,
+            handoff_spin: Duration::from_micros(50),
         }
     }
 }
@@ -157,6 +162,13 @@ pub struct Stats {
     /// The leader handing results to its followers after the lock is
     /// released.
     pub wp_wake_ns: AtomicU64,
+    /// Handoff spins (counted only when the write path is timed): a leader
+    /// took the writer lock without blocking, or blocked; a follower's
+    /// result came while it spun, or it parked.
+    pub hs_leader_spun: AtomicU64,
+    pub hs_leader_parked: AtomicU64,
+    pub hs_follower_spun: AtomicU64,
+    pub hs_follower_parked: AtomicU64,
 }
 
 #[derive(Clone, Debug, Serialize, Default)]
@@ -182,6 +194,11 @@ pub struct StatsSnapshot {
     pub wp_wal_encode_ns: u64,
     pub wp_mem_ns: u64,
     pub wp_wake_ns: u64,
+    /// Handoff spins (zero unless the write path is timed).
+    pub hs_leader_spun: u64,
+    pub hs_leader_parked: u64,
+    pub hs_follower_spun: u64,
+    pub hs_follower_parked: u64,
     /// (wal + flush + compaction writes) / user bytes.
     pub write_amplification: f64,
     /// Per level: (file count, bytes).
@@ -230,6 +247,9 @@ struct Pending {
     ops: Vec<(Kind, Vec<u8>, Vec<u8>)>,
     done: Mutex<Option<Result<()>>>,
     cv: Cv,
+    /// Set by the leader after it has stored the result in `done`, for a
+    /// follower that is spinning rather than parked.
+    ready: AtomicBool,
 }
 
 fn clone_result(r: &Result<()>) -> Result<()> {
@@ -982,17 +1002,32 @@ impl DbInner {
             ops,
             done: Mutex::new(None),
             cv: Cv::new(),
+            ready: AtomicBool::new(false),
         });
         let leader = {
             let mut q = self.queue.lock();
             q.push(me.clone());
             q.len() == 1
         };
+        let spin = self.opts.handoff_spin;
         if !leader {
-            // Someone ahead of us will commit this write; wait for the result.
+            // Someone ahead of us will commit this write; wait for the
+            // result, spinning first in case it comes soon.
+            let spun = rt::spin_until(spin, || me.ready.load(AO::Acquire));
             let mut d = rt::lock(&me.done);
+            // The leader stores the result before it sets `ready`.
+            assert!(!spun || d.is_some(), "a follower saw ready with no result");
+            let parked = d.is_none();
             while d.is_none() {
                 me.cv.wait(&mut d);
+            }
+            if self.stats.time_write_path.load(AO::Relaxed) {
+                let c = if parked {
+                    &self.stats.hs_follower_parked
+                } else {
+                    &self.stats.hs_follower_spun
+                };
+                c.fetch_add(1, AO::Relaxed);
             }
             return d.take().unwrap();
         }
@@ -1000,7 +1035,7 @@ impl DbInner {
         // who queued up meanwhile and commit them together.
         let timed = self.stats.time_write_path.load(AO::Relaxed);
         let t0 = timed.then(rt::now);
-        let mut w = rt::lock(&self.writer);
+        let (mut w, lock_spun) = rt::lock_spin(&self.writer, spin);
         let t1 = timed.then(rt::now);
         let batch: Vec<Arc<Pending>> = std::mem::take(&mut *self.queue.lock());
         let result = self.write_group(&mut w, &batch, timed);
@@ -1014,9 +1049,19 @@ impl DbInner {
                     // and parks again, for good.
                     p.cv.notify_one();
                     *rt::lock(&p.done) = Some(clone_result(&result));
+                    p.ready.store(true, AO::Release);
+                    continue;
+                }
+                if crate::broken("handoff-ready-before-result") {
+                    // Negative control: a spinning follower can see
+                    // `ready` before the result is there.
+                    p.ready.store(true, AO::Release);
+                    *rt::lock(&p.done) = Some(clone_result(&result));
+                    p.cv.notify_one();
                     continue;
                 }
                 *rt::lock(&p.done) = Some(clone_result(&result));
+                p.ready.store(true, AO::Release);
                 p.cv.notify_one();
             }
         }
@@ -1027,6 +1072,12 @@ impl DbInner {
             s.wp_lock_wait_ns.fetch_add(ns(t1 - t0), AO::Relaxed);
             s.wp_group_ns.fetch_add(ns(t2 - t1), AO::Relaxed);
             s.wp_wake_ns.fetch_add(ns(rt::elapsed(t2)), AO::Relaxed);
+            let c = if lock_spun {
+                &s.hs_leader_spun
+            } else {
+                &s.hs_leader_parked
+            };
+            c.fetch_add(1, AO::Relaxed);
         }
         result
     }
@@ -1362,6 +1413,10 @@ impl DbInner {
             wp_wal_encode_ns: s.wp_wal_encode_ns.load(AO::Relaxed),
             wp_mem_ns: s.wp_mem_ns.load(AO::Relaxed),
             wp_wake_ns: s.wp_wake_ns.load(AO::Relaxed),
+            hs_leader_spun: s.hs_leader_spun.load(AO::Relaxed),
+            hs_leader_parked: s.hs_leader_parked.load(AO::Relaxed),
+            hs_follower_spun: s.hs_follower_spun.load(AO::Relaxed),
+            hs_follower_parked: s.hs_follower_parked.load(AO::Relaxed),
             write_amplification: if user == 0 {
                 0.0
             } else {
@@ -2105,6 +2160,92 @@ mod write_path_timing_tests {
             db.stats().wp_groups,
             before,
             "turned off, nothing more is counted"
+        );
+    }
+}
+
+#[cfg(test)]
+mod handoff_tests {
+    use super::*;
+
+    /// 8 writers put distinct keys through the group-commit handoff with
+    /// the write path timed; every write is acknowledged and read back,
+    /// and the spin counters cover every group and every write.
+    fn many_writers(spin: Duration) -> StatsSnapshot {
+        let dir = tempfile::tempdir().unwrap();
+        let opts = Options {
+            handoff_spin: spin,
+            ..Options::default()
+        };
+        let db = Arc::new(Db::open(dir.path(), opts).unwrap());
+        db.time_write_path(true);
+        let (writers, each) = (8u64, 2_000u64);
+        let hs: Vec<_> = (0..writers)
+            .map(|w| {
+                let db = db.clone();
+                std::thread::spawn(move || {
+                    for i in 0..each {
+                        db.put(format!("h{w}-{i:05}").as_bytes(), &i.to_le_bytes())
+                            .unwrap();
+                    }
+                })
+            })
+            .collect();
+        for h in hs {
+            h.join().unwrap();
+        }
+        for w in 0..writers {
+            for i in 0..each {
+                assert_eq!(
+                    db.get(format!("h{w}-{i:05}").as_bytes()).unwrap(),
+                    Some(i.to_le_bytes().to_vec())
+                );
+            }
+        }
+        let s = db.stats();
+        assert_eq!(s.hs_leader_spun + s.hs_leader_parked, s.group_commits);
+        assert_eq!(
+            s.hs_leader_spun + s.hs_leader_parked + s.hs_follower_spun + s.hs_follower_parked,
+            writers * each
+        );
+        assert!(s.group_commits < writers * each, "no write shared a group");
+        s
+    }
+
+    #[test]
+    fn handoff_with_no_spin_parks_after_one_check() {
+        let s = many_writers(Duration::ZERO);
+        // A follower checks once, right after it queues, and then parks.
+        assert!(s.hs_follower_parked > 0, "{s:?}");
+    }
+
+    #[test]
+    fn handoff_with_a_long_spin_never_parks() {
+        let s = many_writers(Duration::from_secs(30));
+        assert_eq!((s.hs_follower_parked, s.hs_leader_parked), (0, 0), "{s:?}");
+        assert!(s.hs_follower_spun > 0);
+    }
+
+    #[test]
+    fn handoff_with_the_default_spin() {
+        assert_eq!(Options::default().handoff_spin, Duration::from_micros(50));
+        many_writers(Options::default().handoff_spin);
+    }
+
+    #[test]
+    fn handoff_counts_nothing_untimed() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = Db::open(dir.path(), Options::default()).unwrap();
+        db.put(b"k", b"v").unwrap();
+        let s = db.stats();
+        assert_eq!(
+            (
+                s.hs_leader_spun,
+                s.hs_leader_parked,
+                s.hs_follower_spun,
+                s.hs_follower_parked
+            ),
+            (0, 0, 0, 0)
         );
     }
 }
