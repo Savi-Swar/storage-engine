@@ -488,8 +488,8 @@ published the visible sequence in order.
 Before the A/B, the change passed on the Mac:
 
 - loom models of the insert CAS and the ordered publish;
-- a reader/writer stress test, and its negative control (a publish out
-  of order) in 4 of 8 runs;
+- a reader/writer stress test; its negative control (a publish out of
+  order) was caught in 4 of 8 runs;
 - a crash test that the recovered state is a WAL prefix.
 
 Alongside the A/B, at the same commit:

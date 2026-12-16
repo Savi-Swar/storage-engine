@@ -37,8 +37,9 @@ write. That is the "handoff is the limit" reading in the prediction's
 guide to a miss, and its CPU reading holds too (CPU per write 1.405 to
 2.093 times B's).
 
-The gap is time the writer lock is not held. It is not idle CPU: process
-CPU over wall time on 4 vCPUs was 0.54, 0.68 and 0.56 for C against
+The gap is time the writer lock is not held. C was no more idle than
+B: both used about half to two thirds of the four vCPUs. Process CPU
+over wall time on 4 vCPUs was 0.54, 0.68 and 0.56 for C against
 0.55, 0.58 and 0.49 for B (medians of the timed runs, jobs 1 to 3). Per
 group, C's wall time was shorter than B's (13.7 against 19.2, 6.3
 against 12.7 and 15.3 against 32.2 µs), but not by as much as the
@@ -129,8 +130,9 @@ Each job and order on its own; a test checks every verdict against
 **G2.** Miri (run 49692282152) reported no undefined behaviour or data
 race in the 9 memtable tests it ran, the two concurrent-insert tests
 among them. Its leak check is not shown to have run: the test binary
-exited through a failing test, and Miri's leak check is skipped when a
-program exits that way. One test failed:
+exited through a failing test, likely skipping Miri's leak check after
+an explicit exit (from a recollection of Miri's source; not checked by
+a run). One test failed:
 `pipelined_heights_follow_the_branching_factor`. Under Miri it draws
 only 4,000 heights and expects each of P(height ≥ 2, 3, 4) within 10%.
 It counted 71 nodes at height 4 or more, where 62.5 were expected.
@@ -152,7 +154,15 @@ with full-scan readers alone, 3 of 5 with the point-read readers
 added), each time with a snapshot holding fewer records than its
 sequence number. Only the 5 runs of the final version kept their logs
 (`mac/stress-nc-1.txt` to `-5.txt`: runs 2, 3 and 4 failed); the 3
-runs of the first version were overwritten.
+runs of the first version were overwritten. The verifier ran the same
+control at 9051401 on the Mac (the checks-job.sh command, release,
+`--features negative-controls`) while another job used the CPU, and it
+was caught in 2 of 10 runs, with 3 of 3 passes without the break.
+
+So a broken publish is caught in only 2 of 10 to 3 of 5 runs, and one
+passing run of the stress test per runner (G1) says little about
+groups in flight together. The claim that publishing in order is safe
+rests on loom's ordering models (G3), not on G1.
 
 The stress test has 4 point-read readers and 2 full-scan readers, not
 the 4 readers the prediction describes. The point-read readers were

@@ -464,5 +464,7 @@ class Committed(unittest.TestCase):
             "times the CPU per write",
             flat,
         )
-        self.assertIn("negative control (a publish out of order) in 4 of 8 runs", flat)
+        self.assertIn(
+            "negative control (a publish out of order) was caught in 4 of 8 runs", flat
+        )
         self.assertIn("not separated by any run", flat)
