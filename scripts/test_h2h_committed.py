@@ -183,3 +183,16 @@ class VerdictRule(unittest.TestCase):
         self.assertEqual(
             v({"o_first": 1.1, "l_first": 1.2}, 0.1), "no difference beyond the noise"
         )
+
+
+class ReadmeCitesTheRerun(unittest.TestCase):
+    """README's write-throughput row links the rerun, never the superseded run."""
+
+    def test_the_row_links_the_hwcrc_folder_only(self):
+        row = next(
+            line
+            for line in (ROOT / "README.md").read_text().splitlines()
+            if line.startswith("| Write throughput against RocksDB")
+        )
+        self.assertIn("](results/fillbench/2026-12-16-rocksdb-h2h-hwcrc/", row)
+        self.assertNotIn("](results/fillbench/2026-12-16-rocksdb-h2h/", row)

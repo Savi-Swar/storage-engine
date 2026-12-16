@@ -2918,6 +2918,14 @@
     {
      "value": "faster beyond the noise on the Xeon Platinum 8573C and 8370C and no difference beyond the noise on the Xeon 6975P-C",
      "expr": "'faster beyond the noise on the Xeon Platinum 8573C and 8370C and no difference beyond the noise on the Xeon 6975P-C' if {(j['cpu'], c, j['cells'][c]['verdict']) for j in load('results/fillbench/2026-12-16-rocksdb-h2h-hwcrc/scored.json')['jobs'].values() for c in ('A','B') if c in j['cells']} == {('INTEL(R) XEON(R) PLATINUM 8573C', 'A', 'this engine faster'), ('INTEL(R) XEON(R) PLATINUM 8573C', 'B', 'this engine faster'), ('Intel(R) Xeon(R) Platinum 8370C CPU @ 2.80GHz', 'A', 'this engine faster'), ('Intel(R) Xeon(R) Platinum 8370C CPU @ 2.80GHz', 'B', 'this engine faster'), ('Intel(R) Xeon(R) 6975P-C', 'A', 'no difference beyond the noise'), ('Intel(R) Xeon(R) 6975P-C', 'B', 'no difference beyond the noise')} else 'no'"
+    },
+    {
+     "value": "no difference beyond the noise, on the Xeon 6975P-C and a Xeon Platinum 8573C",
+     "expr": "'no difference beyond the noise, on the Xeon 6975P-C and a Xeon Platinum 8573C' if {(j['cpu'], c, j['cells'][c]['verdict']) for j in load('results/fillbench/2026-12-16-rocksdb-h2h-hwcrc/scored.json')['jobs'].values() for c in ('S2','R2') if c in j['cells'] and j['cells'][c]['verdict'] != 'this engine faster'} == {('Intel(R) Xeon(R) 6975P-C', 'S2', 'no difference beyond the noise'), ('Intel(R) Xeon(R) 6975P-C', 'R2', 'no difference beyond the noise'), ('INTEL(R) XEON(R) PLATINUM 8573C', 'S2', 'no difference beyond the noise'), ('INTEL(R) XEON(R) PLATINUM 8573C', 'R2', 'no difference beyond the noise')} else 'no'"
+    },
+    {
+     "value": "1.41x to 1.87x on a Xeon Platinum 8370C",
+     "expr": "'1.41x to 1.87x on a Xeon Platinum 8370C' if {j['cpu'] for j in load('results/fillbench/2026-12-16-rocksdb-h2h-hwcrc/scored.json')['jobs'].values() if 'S2' in j['cells'] and j['cells']['S2']['verdict'] == j['cells']['R2']['verdict'] == 'this engine faster'} == {'Intel(R) Xeon(R) Platinum 8370C CPU @ 2.80GHz'} else 'no'"
     }
    ]
   },
