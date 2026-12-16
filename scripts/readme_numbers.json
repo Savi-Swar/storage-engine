@@ -4312,6 +4312,59 @@
      "why": "date of the statistics on/off amplification run (results/compaction/2026-12-10-linux-statsoff/)"
     }
    ]
+  },
+  {
+   "text": "Since then (Dec 16), a synced follower parks at once instead of spinning, while the next leader still spins for the writer lock. On 3 more runners (6 rounds, every order of this build, the spinning one and the one before it), CPU per synced write fell to 0.46x to 0.60x of the spinning build's, still 1.27x to 1.44x the build before the spin, and unsynced fills did not change. The cost: on the Xeon 6975P-C, synced writes/s fell to 0.81x to 0.94x of the spinning build's in all 6 rounds, giving back the spin's synced gain there. The merge rule, fixed before the run, did not catch it, because that job's noise floor was 38.8%, set by outliers in the unsynced fillseq cell",
+   "checks": [
+    {
+     "value": "Dec 16",
+     "why": "date of the sync-skip runs (results/fillbench/2026-12-16-sync-skip/)"
+    },
+    {
+     "value": "3 more runners",
+     "why": "jobs in the sync-skip run (score.py JOBS)"
+    },
+    {
+     "value": "6 rounds",
+     "why": "rounds per job, a test parameter (job.sh)"
+    },
+    {
+     "value": "all 6 rounds",
+     "expr": "'all ' + str(len([x for x in [load('results/fillbench/2026-12-16-sync-skip/runner/49787459011/rows/r%d-%s-%s-Y.json' % (n, q, 'c'))['load']['writes_per_sec'] / load('results/fillbench/2026-12-16-sync-skip/runner/49787459011/rows/r%d-%s-%s-Y.json' % (n, q, 'b'))['load']['writes_per_sec'] for n, q in [(1, 'bcp'), (2, 'cbp'), (3, 'pbc'), (4, 'pcb'), (5, 'bpc'), (6, 'cpb')]] if x < 1])) + ' rounds'"
+    },
+    {
+     "value": "0.46x",
+     "expr": "f(min([v['Y_cpu_c_over_b'] for v in [v for j in load('results/fillbench/2026-12-16-sync-skip/scored.json')['jobs'].values() for v in j['orders'].values()]]), '.2f') + 'x'"
+    },
+    {
+     "value": "0.60x",
+     "expr": "f(max([v['Y_cpu_c_over_b'] for v in [v for j in load('results/fillbench/2026-12-16-sync-skip/scored.json')['jobs'].values() for v in j['orders'].values()]]), '.2f') + 'x'"
+    },
+    {
+     "value": "1.27x",
+     "expr": "f(min([v['Y_cpu_c_over_p'] for v in [v for j in load('results/fillbench/2026-12-16-sync-skip/scored.json')['jobs'].values() for v in j['orders'].values()]]), '.2f') + 'x'"
+    },
+    {
+     "value": "1.44x",
+     "expr": "f(max([v['Y_cpu_c_over_p'] for v in [v for j in load('results/fillbench/2026-12-16-sync-skip/scored.json')['jobs'].values() for v in j['orders'].values()]]), '.2f') + 'x'"
+    },
+    {
+     "value": "Xeon 6975P-C",
+     "why": "runner CPU of job 49787459011 (its machine.txt; score.py checks it)"
+    },
+    {
+     "value": "0.81x",
+     "expr": "f(min([load('results/fillbench/2026-12-16-sync-skip/runner/49787459011/rows/r%d-%s-%s-Y.json' % (n, q, 'c'))['load']['writes_per_sec'] / load('results/fillbench/2026-12-16-sync-skip/runner/49787459011/rows/r%d-%s-%s-Y.json' % (n, q, 'b'))['load']['writes_per_sec'] for n, q in [(1, 'bcp'), (2, 'cbp'), (3, 'pbc'), (4, 'pcb'), (5, 'bpc'), (6, 'cpb')]]), '.2f') + 'x'"
+    },
+    {
+     "value": "0.94x",
+     "expr": "f(max([load('results/fillbench/2026-12-16-sync-skip/runner/49787459011/rows/r%d-%s-%s-Y.json' % (n, q, 'c'))['load']['writes_per_sec'] / load('results/fillbench/2026-12-16-sync-skip/runner/49787459011/rows/r%d-%s-%s-Y.json' % (n, q, 'b'))['load']['writes_per_sec'] for n, q in [(1, 'bcp'), (2, 'cbp'), (3, 'pbc'), (4, 'pcb'), (5, 'bpc'), (6, 'cpb')]]), '.2f') + 'x'"
+    },
+    {
+     "value": "38.8%",
+     "expr": "f(load('results/fillbench/2026-12-16-sync-skip/scored.json')['jobs']['49787459011']['ops_floor'] * 100, '.1f') + '%'"
+    }
+   ]
   }
  ],
  "other_files": [

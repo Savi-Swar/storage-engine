@@ -93,6 +93,14 @@ Every condition holds on every job and in both orders:
 The Xeon 6975P-C's synced writes/s loss is inside its floor, but it is in
 every round, so it is reported here rather than read as noise.
 
+## Protocol note for later predictions
+
+A gate that takes one floor for the whole job, its widest spread, lets a
+noisy cell hide a real change in a quiet one: here unsynced fillseq set
+the 38.8% floor that the synced cell's loss sat inside. From now on, gate
+each cell on its own noise floor, the widest spread of that cell's runs
+within one order, not the job's widest.
+
 ## Limits
 
 - One job per CPU model, and 3 rounds per order.

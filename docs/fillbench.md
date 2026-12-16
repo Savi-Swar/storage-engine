@@ -565,6 +565,28 @@ Only 8 client threads on 4 vCPUs were measured. It merges by both
 rules. Predictions, outcomes and data:
 `results/fillbench/2026-12-16-spin-handoff/`.
 
+### Synced followers skip the spin: merged, with a cost on one CPU (Dec 16)
+
+With synced writes a group holds the writer lock through its fsync, so a
+follower spun out its 50 µs and parked anyway. Now a synced follower
+checks once and parks; the next leader still spins for the writer lock.
+On three runners (EPYC 7763, Xeon 6975P-C, Xeon 6973P-C), 6 rounds in
+every order of this build (C), main (B) and the build before the spin (P):
+
+- CPU per synced write, C/B: 0.460 to 0.605; C/P: 1.268 to 1.438. The
+  leader's spin keeps part of the cost.
+- Synced writes/s: on the EPYC 7763 and the Xeon 6973P-C, C/B 0.979 to
+  1.014. On the Xeon 6975P-C, C was slower than B in all 6 rounds (0.806
+  to 0.940): B's synced gain over P there (1.083 to 1.263) came from the
+  followers' spin, and C gives it back.
+- Unsynced fillrandom and fillseq: unchanged.
+
+The merge rule, fixed before the run, holds on every job and in both
+orders; it missed the Xeon 6975P-C's synced loss because that job's ops
+floor (38.8%) came from unsynced fillseq outliers. Later predictions gate
+each cell on its own floor. Prediction, outcome and data:
+`results/fillbench/2026-12-16-sync-skip/`.
+
 ## Results (Dec 7, full slot): a loss on every cell
 
 Slot `results/fillbench/2026-12-07T1300Z/` (harness `5ab14eb`, engine code
