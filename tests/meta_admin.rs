@@ -93,7 +93,10 @@ fn three(all: &BTreeMap<u64, String>) -> BTreeMap<u64, String> {
 /// Everything a map says about the cluster's layout, without the node
 /// addresses (two clusters on different ports) and the epoch (the meta
 /// group's counts the claim of each structural change as well).
-fn layout(m: &ShardMap) -> (Vec<(u64, Vec<u8>, Vec<u8>, Vec<u64>)>, Vec<u64>, u64) {
+/// A shard's id, start, end and replicas.
+type Range = (u64, Vec<u8>, Vec<u8>, Vec<u64>);
+
+fn layout(m: &ShardMap) -> (Vec<Range>, Vec<u64>, u64) {
     (
         m.shards
             .iter()
