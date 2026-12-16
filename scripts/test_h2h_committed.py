@@ -81,3 +81,83 @@ class Committed(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+HW = ROOT / "results/fillbench/2026-12-16-rocksdb-h2h-hwcrc"
+_hw_spec = importlib.util.spec_from_file_location("h2h_hw_score", HW / "score.py")
+hw = importlib.util.module_from_spec(_hw_spec)
+_hw_spec.loader.exec_module(hw)
+
+
+class CommittedHardwareCrc(unittest.TestCase):
+    """The rerun with RocksDB's hardware CRC32C, which the README uses."""
+
+    def setUp(self):
+        self.scored = json.loads((HW / "scored.json").read_text())
+
+    def test_each_summary_regenerates_from_its_rows(self):
+        for job in hw.JOBS:
+            d = HW / "runner" / job
+            with self.subTest(job=job):
+                got = json.loads(json.dumps(h.summarise(h.load(d))))
+                self.assertEqual(got, json.loads((d / "summary.json").read_text()))
+
+    def test_scored_json_regenerates(self):
+        got = json.loads(json.dumps(hw.score(), sort_keys=True))
+        self.assertEqual(got, self.scored)
+
+    def test_every_job_ran_the_hardware_crc_build_at_the_prediction_commit(self):
+        for job, j in self.scored["jobs"].items():
+            with self.subTest(job=job):
+                self.assertEqual(j["job_rc"], 0)
+                self.assertEqual(j["failed_runs"], [])
+                self.assertEqual(j["cpu"], hw.JOBS[job])
+                self.assertEqual(j["build"], "hwcrc " + hw.HWCRC)
+                self.assertEqual(j["rocksdb_crc32c"], "Supported on x86")
+                for p in (HW / "runner" / job / "rows").glob("*.json"):
+                    row = json.loads(p.read_text())
+                    self.assertEqual(
+                        row["commit"], "b98cb11cce3c9d8f9d8ac8312ea6ad129f901ea1"
+                    )
+
+    def test_the_probe_shows_the_first_runs_build_had_software_crc(self):
+        p = self.scored["probe"]
+        self.assertEqual(p["build"], "default")
+        self.assertEqual(p["rocksdb_crc32c"], "Not supported on x86")
+        self.assertEqual(p["job_rc"], 0)
+
+    def test_rocksdbs_options_are_the_same_on_every_runner(self):
+        q6 = self.scored["predictions"]["Q6"]
+        self.assertTrue(q6["log_options"])
+        self.assertTrue(q6["options_file"])
+        lines = hw.log_options(hw.PROBE)
+        for want in (
+            "Options.compression: NoCompression",
+            "Options.manual_wal_flush: 0",
+            "Options.use_fsync: 0",
+            "checksum: 4",
+            "block_size: 4096",
+        ):
+            self.assertIn(want, lines)
+
+    def test_the_verdicts_the_text_states(self):
+        v = {
+            (j["cpu"], c): cell["verdict"]
+            for j in self.scored["jobs"].values()
+            for c, cell in j["cells"].items()
+        }
+        faster = "this engine faster"
+        none = "no difference beyond the noise"
+        # 100 B: faster on every job.
+        self.assertEqual({x for (_, c), x in v.items() if c in ("S1", "R1")}, {faster})
+        # 1000 B: no difference on two Xeons, faster on the 8370C.
+        k = {cpu: (v[(cpu, "S2")], v[(cpu, "R2")]) for cpu, c in v if c == "S2"}
+        self.assertEqual(
+            k,
+            {
+                "Intel(R) Xeon(R) 6975P-C": (none, none),
+                "INTEL(R) XEON(R) PLATINUM 8573C": (none, none),
+                "Intel(R) Xeon(R) Platinum 8370C CPU @ 2.80GHz": (faster, faster),
+            },
+        )
+        self.assertNotIn("RocksDB faster", v.values())

@@ -1,0 +1,37 @@
+repo Savi-Swar/storage-engine commit b98cb11cce3c9d8f9d8ac8312ea6ad129f901ea1
+runner x86_64 nproc 4 mem 15G
+cmd: CELLS='S2 R2 A B' bash results/fillbench/2026-12-16-rocksdb-h2h-hwcrc/job.sh
+---
+CPU(s):                                  4
+Model name:                              Intel(R) Xeon(R) Platinum 8370C CPU @ 2.80GHz
+Thread(s) per core:                      2
+Core(s) per socket:                      2
+CPU(s) scaling MHz:                      125%
+Hypervisor vendor:                       Microsoft
+commit b98cb11cce3c9d8f9d8ac8312ea6ad129f901ea1, cells S2 R2 A B, rounds 4
+no crc32c.cc compile line in cc's output
+test result: ok. 26 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.59s
+== c++
+c++ (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0
+== rustc
+--
+== RUSTFLAGS
+-C target-cpu=x86-64-v3 -C target-feature=+pclmulqdq
+--
+2026/12/16-08:43:00.290419 5571 Fast CRC32 supported: Supported on x86
+  checksum: 4
+round 1 (o l) done, failed so far 0, load 5.17 4.14 2.26
+round 2 (l o) done, failed so far 0, load 5.31 4.49 2.54
+round 3 (o l) done, failed so far 0, load 5.47 4.77 2.79
+round 4 (l o) done, failed so far 0, load 5.83 5.07 3.05
+noise floor (widest spread of one engine's rate in one order): 8.2%
+S2 o_first: RocksDB 198830/s, this engine 366606/s; rate l/o 1.844, write_amp l/o 0.985
+S2 l_first: RocksDB 200501/s, this engine 374375/s; rate l/o 1.867, write_amp l/o 1.015
+R2 o_first: RocksDB 141107/s, this engine 198514/s; rate l/o 1.407, write_amp l/o 1.080
+R2 l_first: RocksDB 143652/s, this engine 207811/s; rate l/o 1.448, write_amp l/o 1.016
+A o_first: RocksDB 258375/s, this engine 361029/s; rate l/o 1.398, read_p99 l/o 0.931
+A l_first: RocksDB 243851/s, this engine 348561/s; rate l/o 1.429, read_p99 l/o 0.898
+B o_first: RocksDB 664440/s, this engine 918038/s; rate l/o 1.382, read_p99 l/o 1.110
+B l_first: RocksDB 674168/s, this engine 902130/s; rate l/o 1.339, read_p99 l/o 1.193
+failed runs: 0
+--- rc=0 seconds=767
