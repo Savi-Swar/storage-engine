@@ -196,5 +196,35 @@ class ThreadCells(unittest.TestCase):
         self.assertEqual(hr.figures("C", "l", row("C", "l", 1.0, 1.0), 1_000_000)["rate"], 1.0)
 
 
+class BDCells(unittest.TestCase):
+    """B4, B8, D4 and D8: YCSB B and D at 4 and 8 client threads."""
+
+    def rows(self, w, t8=8):
+        rows = {}
+        for rd in range(1, 7):
+            first = "o" if rd % 2 else "l"
+            for e in "ol":
+                l = e == "l"
+                rows[f"r{rd}-{first}-{e}-{w}4"] = row(w, e, 100.0, 11.0 if l else 10.0, ops=40_000_000, threads=4)
+                rows[f"r{rd}-{first}-{e}-{w}8"] = row(w, e, 100.0, 80.0 if l else 10.0, ops=40_000_000, threads=t8)
+        return rows
+
+    def test_b_and_d_cells_are_summarised(self):
+        for w in "BD":
+            with self.subTest(w=w):
+                s = hr.summarise(hr.load(job(self.rows(w), ops=40_000_000)))
+                self.assertEqual(sorted(s["cells"]), [f"{w}4", f"{w}8"])
+                self.assertAlmostEqual(s["cells"][f"{w}4"]["orders"]["o_first"]["l_over_o"]["read_p99"], 1.1)
+                self.assertAlmostEqual(s["cells"][f"{w}8"]["orders"]["l_first"]["l_over_o"]["read_p99"], 8.0)
+
+    def test_the_workload_and_thread_count_are_checked(self):
+        with self.assertRaises(ValueError):
+            hr.load(job(self.rows("B", t8=4), ops=40_000_000))
+        r = row("D", "l", 1.0, 1.0, threads=4)
+        with self.assertRaises(ValueError):
+            hr.figures("B4", "l", r, 1_000_000)
+        self.assertEqual(hr.figures("D4", "l", r, 1_000_000)["rate"], 1.0)
+
+
 if __name__ == "__main__":
     unittest.main()
