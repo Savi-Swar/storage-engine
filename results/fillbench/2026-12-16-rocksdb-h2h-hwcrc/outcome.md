@@ -1,7 +1,6 @@
 # Outcome: this engine against RocksDB with RocksDB's hardware CRC32C (Dec 16)
 
-`prediction.md` and `job.sh` were pushed at b98cb11 at 08:17:27Z. The jobs
-were dispatched from 08:17:36Z, all at b98cb11. Its engine and harness code
+`prediction.md` and `job.sh` were pushed at b98cb11 at 08:17:26Z (GitHub's push time). The jobs were created from 08:17:30Z, all at b98cb11. Its engine and harness code
 is main c7fab2f's (main is now e17afaa, which changes only a test).
 
 **Result.**
@@ -20,13 +19,16 @@ is main c7fab2f's (main is now e17afaa, which changes only a test).
   and 3.368 to 3.455 (fillrandom), because RocksDB itself ran at under 30%
   of its Xeon 6975P-C rate there.
 - **YCSB.** A ran at 1.216 to 1.429 times RocksDB's ops/s, and B at 1.193
-  to 1.382. On the Xeon 6975P-C, this engine's YCSB B read p99 was 3.971 to
+  to 1.382: faster beyond the noise on the Xeon Platinum 8573C and 8370C,
+  no difference beyond the noise on the Xeon 6975P-C (that job's floor is
+  28.3%). On the Xeon 6975P-C, this engine's YCSB B read p99 was 3.971 to
   5.658 times RocksDB's.
 
-Turning on RocksDB's hardware CRC32C raised RocksDB's median rate by 1.4%
-to 19.1% in all 8 cells that ran on the same CPU model in both runs. Each
-change is inside that cell's noise floor. This engine moved by -3.9% to
-+5.0%.
+Rebuilding both arms for x86-64-v3 with PCLMULQDQ raised RocksDB's median
+rate by 1.4% to 19.1% in all 8 cells that ran on the same CPU model in both
+runs. Each change is inside that cell's noise floor. This engine moved by
+-3.9% to +5.0%. The rebuild changed more than RocksDB's CRC32C (see
+"Correction" below), so the change is not the CRC32C's alone.
 
 ## Is the comparison fair
 
@@ -52,8 +54,8 @@ The four checks asked for before publishing:
    - **RocksDB's own report.** In its LOG, every measurement job's RocksDB
      says `Fast CRC32 supported: Supported on x86`. The probe job (49754793270,
      Xeon 6975P-C), built the first run's way with no RUSTFLAGS, says `Not
-supported on x86`. That confirms the first run's RocksDB computed its
-     checksums in software.
+supported on x86`. That confirms the first run's RocksDB computed the CRC32C of its WAL records
+     in software.
    - **Not recorded.** The compiler's command line for `util/crc32c.cc`: the
      job looked for cc's output in the wrong place (`compile.txt` says so).
      RocksDB's LOG line above is the evidence for its CRC32C.
@@ -68,7 +70,9 @@ supported on x86`. That confirms the first run's RocksDB computed its
    - No compression on either: RocksDB's LOG says `compression:
 NoCompression` and `bottommost_compression: Disabled`.
    - 256 MiB LRU block cache, 4 KiB blocks and 10-bit bloom filters on both.
-     RocksDB's table checksum type is CRC32C (`checksum: 4`).
+     RocksDB checksums its table blocks with XXH3 (`checksum: 4` in its LOG,
+     `checksum=kXXH3` in its OPTIONS file) and its WAL records with CRC32C.
+     This engine uses `crc32fast` for both.
    - RocksDB's OPTIONS file and its LOG's option lines (addresses masked) are
      identical on all seven runners (`score.py` checks both).
 4. **The README leads with the Xeon 6975P-C** figures. The EPYC 7763's
@@ -80,6 +84,23 @@ immutable ones, L0 triggers 4/20/36, a 256 MiB base level ×10 per level,
 64 MiB files, 7 levels, and static level sizes. RocksDB has 2 background
 jobs; this engine has 1 flush thread and 1 compaction thread. All runs use 8
 client threads, and every runner has 4 vCPUs.
+
+## Correction (Dec 16, after review): what was in software
+
+The prediction (line 18) and `job.sh`'s header say the first run's RocksDB
+computed "every WAL record and every table block" checksum in software.
+That is wrong for the blocks:
+
+- **Blocks use XXH3.** RocksDB 8.10 checksums its table blocks with XXH3
+  (`checksum=kXXH3` in every committed OPTIONS file, `checksum: 4` in the
+  LOG).
+- **Only CRC32C was in software.** CRC32C covers the WAL records, and that
+  is the part that ran in software in the first run.
+- **XXH3 also changed.** XXH3 picks its vector code at compile time as well
+  (`util/xxhash.h`): SSE2 in the first run's build, AVX2 in this one's.
+- **Nothing else changes.** Both pushed files stay as written. The
+  measurement, the figures and the README's statement that this build
+  "uses its hardware CRC32C" are unaffected.
 
 ## Jobs
 
@@ -150,11 +171,12 @@ run, on the CPU models that ran the same cells in both runs:
 | Xeon 6975P-C | A    | +13.2%  | +3.0%       | 28.3%                   |
 | Xeon 6975P-C | B    | +11.8%  | +5.0%       | 28.3%                   |
 
-RocksDB rose in all 8 cells and this engine moved both ways. None of the
-changes is larger than its floor, so this run does not show how much the
-hardware CRC32C is worth. It does show the direction, and that at 100 B it
-is a few percent. The rise is larger at 1000 B, where there are more bytes
-to checksum per write; this was not measured separately.
+RocksDB rose in all 8 cells and this engine moved both ways. None of the changes is larger than its floor, so this run does not show how
+much the rebuild is worth to RocksDB. It shows the direction, and that at
+100 B it is a few percent. The rebuild gave RocksDB hardware CRC32C for its
+WAL, AVX2 for its XXH3 block checksums, and `-mavx2 -mbmi -mlzcnt`
+everywhere, and built this engine for x86-64-v3 too; which part moved
+RocksDB's rate was not separated.
 
 ## Predictions, scored
 

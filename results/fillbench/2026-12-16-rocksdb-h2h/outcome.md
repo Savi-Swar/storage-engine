@@ -1,12 +1,12 @@
 # Outcome: this engine against RocksDB on main (Dec 16)
 
-**Not used: RocksDB's checksums ran in software here.** A fairness check
+**Not used: RocksDB's CRC32C ran in software here.** A fairness check
 made before publishing found that this run's RocksDB was compiled without
 `-msse4.2 -mpclmul`. `librocksdb-sys` passes those only when rustc's
 target has them, and rustc's default x86-64 target does not. RocksDB 8.10
-chooses its CRC32C at compile time on x86, so this RocksDB computed every
-WAL and block checksum in software, while this engine's `crc32fast` used
-hardware. A probe built this way on a Xeon 6975P-C reports
+chooses its CRC32C at compile time on x86, so this RocksDB computed the CRC32C of every WAL record in software,
+while this engine's `crc32fast` used hardware. (Its table blocks use XXH3,
+whose vector code was SSE2 in this build rather than AVX2.) A probe built this way on a Xeon 6975P-C reports
 `Fast CRC32 supported: Not supported on x86` (../2026-12-16-rocksdb-h2h-hwcrc/runner/49754793270/).
 The run was repeated with both arms built for x86-64-v3 with PCLMULQDQ:
 [../2026-12-16-rocksdb-h2h-hwcrc/outcome.md](../2026-12-16-rocksdb-h2h-hwcrc/outcome.md).

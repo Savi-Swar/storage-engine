@@ -161,3 +161,25 @@ class CommittedHardwareCrc(unittest.TestCase):
             },
         )
         self.assertNotIn("RocksDB faster", v.values())
+
+
+class VerdictRule(unittest.TestCase):
+    """prediction.md's rule: a side wins only if both orders are beyond the floor."""
+
+    def test_both_orders_must_be_beyond_the_floor(self):
+        v = score.verdict
+        self.assertEqual(v({"o_first": 1.2, "l_first": 1.3}, 0.1), "this engine faster")
+        self.assertEqual(v({"o_first": 0.8, "l_first": 0.85}, 0.1), "RocksDB faster")
+        for one_order in (
+            {"o_first": 0.5, "l_first": 1.0},
+            {"o_first": 1.0, "l_first": 0.5},
+        ):
+            self.assertEqual(v(one_order, 0.1), "no difference beyond the noise")
+        for one_order in (
+            {"o_first": 1.5, "l_first": 1.0},
+            {"o_first": 1.0, "l_first": 1.5},
+        ):
+            self.assertEqual(v(one_order, 0.1), "no difference beyond the noise")
+        self.assertEqual(
+            v({"o_first": 1.1, "l_first": 1.2}, 0.1), "no difference beyond the noise"
+        )
