@@ -1,0 +1,12 @@
+   Compiling storage-engine v0.1.0 (/home/runner/work/offload/offload)
+    Finished `release` profile [optimized + debuginfo] target(s) in 19.19s
+     Running unittests src/lib.rs (../tgt/c/release/build/storage-engine/911a53aa8b0df8f5/out/lsm-911a53aa8b0df8f5)
+
+running 4 tests
+test db::handoff_tests::handoff_counts_nothing_untimed ... ok
+test db::handoff_tests::handoff_with_no_spin_parks_after_one_check ... ok
+test db::handoff_tests::handoff_with_a_long_spin_never_parks ... ok
+test db::handoff_tests::handoff_with_the_default_spin ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 198 filtered out; finished in 0.16s
+

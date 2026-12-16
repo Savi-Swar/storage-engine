@@ -1,0 +1,27 @@
+repo Savi-Swar/storage-engine commit 3054b8ac7185a77593b469829e069ee667385227
+runner x86_64 nproc 4 mem 15G
+cmd: bash results/fillbench/2026-12-16-spin-handoff/job-reads.sh
+---
+CPU(s):                                  4
+Model name:                              AMD EPYC 9V45 96-Core Processor
+C 3054b8ac7185a77593b469829e069ee667385227, B 542ae640f13f0ca2f2850f1941946e6ade7b46b8
+src/bin/ycsb.rs
+src/db.rs
+src/rt.rs
+/home/runner/work/_temp/offload/logs/tests-c.log:test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 198 filtered out; finished in 0.16s
+/home/runner/work/_temp/offload/logs/tests-c-sync.log:test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 20 filtered out; finished in 0.00s
+round 1 (b c) done, failed so far 0, load 2.81 1.59 0.64
+round 2 (c b) done, failed so far 0, load 2.58 1.86 0.84
+round 3 (b c) done, failed so far 0, load 3.13 2.28 1.10
+round 4 (c b) done, failed so far 0, load 2.60 2.33 1.22
+round 5 (b c) done, failed so far 0, load 2.79 2.55 1.41
+round 6 (c b) done, failed so far 0, load 3.14 2.70 1.56
+failed runs 0, ops floor 16.9%, read p99 floor 105.9%
+A b_first: ops B 3.295e+05 C 3.909e+05 C/B 1.214; read_p99 B 18.16 C 13.69 C/B 0.749; update_p99 B 109.2 C 81.66 C/B 0.754
+A c_first: ops B 3.377e+05 C 3.778e+05 C/B 1.119; read_p99 B 18.13 C 14.05 C/B 0.767; update_p99 B 111.6 C 84.03 C/B 0.751
+B b_first: ops B 1.118e+06 C 1.251e+06 C/B 1.113; read_p99 B 24.69 C 13.05 C/B 0.533; update_p99 B 597 C 482.3 C/B 0.808
+B c_first: ops B 1.218e+06 C 1.25e+06 C/B 1.017; read_p99 B 17.82 C 13.14 C/B 0.803; update_p99 B 556.5 C 489.7 C/B 0.880
+Y b_first: ops B 2.059e+04 C 2.059e+04 C/B 0.990; cpu B 1.32e+04 C 4e+04 C/B 3.030; C spun follower 0.000, leader 0.479
+Y c_first: ops B 2.116e+04 C 2.115e+04 C/B 0.999; cpu B 1.3e+04 C 4.02e+04 C/B 3.078; C spun follower 0.000, leader 0.475
+failed runs: 0
+--- rc=0 seconds=625

@@ -165,6 +165,9 @@ B first: 1.446 against 14.1%. S's C/B is above 1 everywhere.
 
 ## Limits
 
+Mixed reads and writes and synced writes were measured after this
+outcome, as a merge gate: `outcome-reads.md`.
+
 - One configuration: 8 client threads on 4 vCPUs, 100-byte values, no
   sync. Not measured:
   - fewer or more writer threads, or more cores;

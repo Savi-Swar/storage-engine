@@ -1,0 +1,188 @@
+{
+ "gate_holds": true,
+ "jobs": {
+  "49726705970": {
+   "cpu": "Intel(R) Xeon(R) 6975P-C",
+   "failed_runs": [],
+   "gate_fails": [],
+   "job_rc": 0,
+   "ops_floor": 0.21962850789451568,
+   "orders": {
+    "b_first": {
+     "A_ops": 1.2683709316550953,
+     "A_read_p99": 0.7569671956771477,
+     "A_update_p99": 0.7526500169510679,
+     "B_ops": 1.0300793264435886,
+     "B_read_p99": 0.943983700175051,
+     "B_update_p99": 0.8574923816501547,
+     "Y_cpu": 3.2295081967213113,
+     "Y_follower_spun": 0.00010310607036989303,
+     "Y_leader_spun": 0.3508646817614548,
+     "Y_ops": 1.2398124999227733
+    },
+    "c_first": {
+     "A_ops": 1.2550431021571429,
+     "A_read_p99": 0.7373285503270732,
+     "A_update_p99": 0.7862464674145756,
+     "B_ops": 1.0127031383654161,
+     "B_read_p99": 0.8590065983192554,
+     "B_update_p99": 0.9006114229171105,
+     "Y_cpu": 3.262295081967213,
+     "Y_follower_spun": 0.00010309544060413928,
+     "Y_leader_spun": 0.34059458976877066,
+     "Y_ops": 1.2445561547527253
+    }
+   },
+   "p99_floor": 0.2974453924487703,
+   "tests_passed": true,
+   "verdicts": {
+    "b_first": {
+     "R1": false,
+     "R10": false,
+     "R2": false,
+     "R3": true,
+     "R4": true,
+     "R5": true,
+     "R6": false,
+     "R7": true,
+     "R8": false,
+     "R9": false
+    },
+    "c_first": {
+     "R1": false,
+     "R10": false,
+     "R2": false,
+     "R3": true,
+     "R4": true,
+     "R5": false,
+     "R6": false,
+     "R7": true,
+     "R8": false,
+     "R9": false
+    }
+   }
+  },
+  "49726721848": {
+   "cpu": "AMD EPYC 9V45 96-Core Processor",
+   "failed_runs": [],
+   "gate_fails": [],
+   "job_rc": 0,
+   "ops_floor": 0.1693926142455683,
+   "orders": {
+    "b_first": {
+     "A_ops": 1.214453207460168,
+     "A_read_p99": 0.7485794740282596,
+     "A_update_p99": 0.7535948141001021,
+     "B_ops": 1.1133726158365818,
+     "B_read_p99": 0.5327095232308502,
+     "B_update_p99": 0.8078899011877901,
+     "Y_cpu": 3.0303030303030303,
+     "Y_follower_spun": 2.5738038246724835e-05,
+     "Y_leader_spun": 0.47860410872880593,
+     "Y_ops": 0.9897759624562489
+    },
+    "c_first": {
+     "A_ops": 1.118902135144578,
+     "A_read_p99": 0.7671696289534446,
+     "A_update_p99": 0.7510017839373919,
+     "B_ops": 1.0172875815681202,
+     "B_read_p99": 0.8025023845592774,
+     "B_update_p99": 0.8799445864919692,
+     "Y_cpu": 3.078125,
+     "Y_follower_spun": 2.574466441829931e-05,
+     "Y_leader_spun": 0.4746795733620149,
+     "Y_ops": 0.9992134155662652
+    }
+   },
+   "p99_floor": 1.0593053919093307,
+   "tests_passed": true,
+   "verdicts": {
+    "b_first": {
+     "R1": false,
+     "R10": false,
+     "R2": false,
+     "R3": true,
+     "R4": false,
+     "R5": false,
+     "R6": true,
+     "R7": true,
+     "R8": false,
+     "R9": false
+    },
+    "c_first": {
+     "R1": true,
+     "R10": false,
+     "R2": false,
+     "R3": true,
+     "R4": true,
+     "R5": false,
+     "R6": true,
+     "R7": true,
+     "R8": false,
+     "R9": false
+    }
+   }
+  },
+  "49726737812": {
+   "cpu": "Intel(R) Xeon(R) 6975P-C",
+   "failed_runs": [],
+   "gate_fails": [],
+   "job_rc": 0,
+   "ops_floor": 0.1123004005896778,
+   "orders": {
+    "b_first": {
+     "A_ops": 1.2668809598431645,
+     "A_read_p99": 0.7250224445299475,
+     "A_update_p99": 0.8002844992589614,
+     "B_ops": 1.0123580989464729,
+     "B_read_p99": 0.7000750847940347,
+     "B_update_p99": 0.8864483908593582,
+     "Y_cpu": 3.225806451612903,
+     "Y_follower_spun": 0.00015474286893279,
+     "Y_leader_spun": 0.3397350404552325,
+     "Y_ops": 1.2578476897902116
+    },
+    "c_first": {
+     "A_ops": 1.2895958778286358,
+     "A_read_p99": 0.71111390390013,
+     "A_update_p99": 0.713080038094943,
+     "B_ops": 1.037933466766605,
+     "B_read_p99": 0.7929804199711996,
+     "B_update_p99": 0.9011626036416766,
+     "Y_cpu": 3.2419354838709684,
+     "Y_follower_spun": 0.00023215022699133307,
+     "Y_leader_spun": 0.33600427350427353,
+     "Y_ops": 1.2492457852929288
+    }
+   },
+   "p99_floor": 0.4783459066778429,
+   "tests_passed": true,
+   "verdicts": {
+    "b_first": {
+     "R1": false,
+     "R10": false,
+     "R2": false,
+     "R3": true,
+     "R4": true,
+     "R5": false,
+     "R6": false,
+     "R7": true,
+     "R8": false,
+     "R9": false
+    },
+    "c_first": {
+     "R1": false,
+     "R10": false,
+     "R2": false,
+     "R3": true,
+     "R4": true,
+     "R5": false,
+     "R6": false,
+     "R7": true,
+     "R8": false,
+     "R9": false
+    }
+   }
+  }
+ }
+}

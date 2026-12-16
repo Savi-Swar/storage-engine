@@ -543,8 +543,17 @@ lock was held 0.65 to 0.80 as long per write. CPU per write stayed at
 0.87 to 1.03 of before, but the process kept 0.93 to 0.96 of the 4
 vCPUs busy, against 0.57 to 0.64.
 
-Only 8 writer threads on 4 vCPUs without sync were measured. By its
-rule it merges. Prediction, outcome and data:
+Because the change sets a default, YCSB A and B and a synced fill
+gated the merge (second prediction, three more runners). Reads did not
+pay for the busy cores: YCSB A ran at 1.12 to 1.29 times the build
+before it with read p99 at 0.71 to 0.77, and YCSB B at 1.01 to 1.11 with
+read p99 at 0.53 to 0.94. Synced writes kept their writes/s (0.99 to
+1.26). All but at most 0.023% of synced followers spun the whole 50
+µs and then parked,
+so CPU per write rose to 3.03 to 3.26 times.
+
+Only 8 client threads on 4 vCPUs were measured. It merges by both
+rules. Predictions, outcomes and data:
 `results/fillbench/2026-12-16-spin-handoff/`.
 
 ## Results (Dec 7, full slot): a loss on every cell

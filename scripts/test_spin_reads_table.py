@@ -2,6 +2,7 @@
 """Tests for spin_reads_table.py on hand-made rows."""
 
 import json
+import re
 import sys
 import tempfile
 import unittest
@@ -157,6 +158,325 @@ class Summary(unittest.TestCase):
         rows["r1-b-b-Z"] = rows.pop("r1-b-b-A")
         with self.assertRaises(ValueError):
             self.summary(rows)
+
+
+def load_score_reads():
+    import importlib.util
+
+    root = (
+        Path(__file__).resolve().parents[1]
+        / "results/fillbench/2026-12-16-spin-handoff"
+    )
+    spec = importlib.util.spec_from_file_location(
+        "sp_score_reads", root / "score_reads.py"
+    )
+    m = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(m)
+    return m
+
+
+class Gate(unittest.TestCase):
+    """score_reads.gate on hand-made jobs."""
+
+    def job(self, **x):
+        fig = {
+            "A_ops": 1.0,
+            "B_ops": 1.0,
+            "Y_ops": 1.0,
+            "A_read_p99": 1.0,
+            "B_read_p99": 1.0,
+        }
+        fig.update(x)
+        return {
+            "tests_passed": True,
+            "job_rc": 0,
+            "failed_runs": [],
+            "ops_floor": 0.1,
+            "p99_floor": 0.2,
+            "orders": {"b_first": dict(fig), "c_first": dict(fig)},
+        }
+
+    def test_the_gate(self):
+        g = load_score_reads().gate
+        self.assertEqual(g(self.job()), [])
+        self.assertEqual(g(self.job(A_ops=0.91, Y_ops=0.91, B_read_p99=1.19)), [])
+        self.assertEqual(g(self.job(A_ops=0.89)), ["b_first A ops", "c_first A ops"])
+        self.assertIn("b_first Y ops", g(self.job(Y_ops=0.89)))
+        self.assertIn("b_first B read p99", g(self.job(B_read_p99=1.21)))
+        self.assertIn("b_first A read p99", g(self.job(A_read_p99=1.21)))
+        self.assertEqual(g({**self.job(), "tests_passed": False}), ["tests"])
+        self.assertEqual(g({**self.job(), "job_rc": 2}), ["runs"])
+        self.assertEqual(g({**self.job(), "failed_runs": ["r1-b-b-A"]}), ["runs"])
+
+    def test_each_prediction_reads_its_own_figure(self):
+        m = load_score_reads()
+        x = {name: (lo + hi) / 2 for name, lo, hi in m.RANGES.values()}
+        self.assertTrue(all(m.verdicts(x, 0.05, 0.1).values()))
+        for n, (name, lo, hi) in m.RANGES.items():
+            self.assertFalse(m.verdicts({**x, name: hi + 0.01}, 0.05, 0.1)[n], n)
+            self.assertFalse(m.verdicts({**x, name: lo - 0.01}, 0.05, 0.1)[n], n)
+        self.assertFalse(m.verdicts(x, 0.10, 0.1)["R9"])
+        self.assertFalse(m.verdicts(x, 0.05, 0.25)["R10"])
+
+
+class Committed(unittest.TestCase):
+    """The committed read-side data, its scoring, and every figure
+    outcome-reads.md types from it."""
+
+    ROOT = (
+        Path(__file__).resolve().parents[1]
+        / "results/fillbench/2026-12-16-spin-handoff"
+    )
+
+    def setUp(self):
+        self.m = load_score_reads()
+        self.scored = json.loads((self.ROOT / "scored-reads.json").read_text())
+        self.outcome = (self.ROOT / "outcome-reads.md").read_text()
+        self.flat = " ".join(self.outcome.split())
+        self.jobs = list(self.m.JOBS)
+
+    def figs(self, k):
+        return [
+            self.scored["jobs"][j]["orders"][o][k]
+            for j in self.jobs
+            for o in self.m.ORDERS
+        ]
+
+    def span(self, k):
+        v = self.figs(k)
+        return f"{min(v):.3f} to {max(v):.3f}"
+
+    def summary(self, j):
+        return json.loads((self.ROOT / "runner-reads" / j / "summary.json").read_text())
+
+    def test_summaries_and_scoring_regenerate(self):
+        for j in self.jobs:
+            got = srt.summarise(srt.load(self.ROOT / "runner-reads" / j))
+            self.assertEqual(json.loads(json.dumps(got)), self.summary(j), j)
+        self.assertEqual(
+            json.loads(json.dumps(self.m.score(), sort_keys=True)), self.scored
+        )
+        self.assertTrue(self.scored["gate_holds"])
+
+    def test_the_runner_checks(self):
+        for j in self.jobs:
+            d = self.ROOT / "runner-reads" / j
+            self.assertEqual(
+                (d / "src-diff.txt").read_text().split(),
+                ["src/bin/ycsb.rs", "src/db.rs", "src/rt.rs"],
+            )
+            self.assertIn(
+                "test result: ok. 4 passed", (d / "logs" / "tests-c.txt").read_text()
+            )
+            self.assertIn(
+                "test result: ok. 1 passed",
+                (d / "logs" / "tests-c-sync.txt").read_text(),
+            )
+            runs = (d / "runs.tsv").read_text().splitlines()[1:]
+            self.assertEqual(len(runs), 36)
+            self.assertTrue(all(r.split("\t")[5] == "0" for r in runs))
+            self.assertEqual(len(list((d / "rows").glob("*.json"))), 36)
+        self.assertIn("all 36 runs exited 0", self.flat)
+        self.assertIn(
+            "C's `handoff` tests passed (4) and so did the `--sync` harness test (1)",
+            self.flat,
+        )
+
+    def test_the_tables(self):
+        for n, j in enumerate(self.jobs, 1):
+            job = self.scored["jobs"][j]
+            o = job["orders"]
+
+            def cell(k, o=o):
+                return f"{o['b_first'][k]:.3f} / {o['c_first'][k]:.3f}"
+
+            ks = (
+                "A_ops",
+                "A_read_p99",
+                "A_update_p99",
+                "B_ops",
+                "B_read_p99",
+                "B_update_p99",
+            )
+            self.assertIn(
+                f"| {n}   | " + " | ".join(cell(k) for k in ks) + " |", self.outcome
+            )
+            self.assertRegex(
+                self.outcome,
+                rf"\| {n}   \| {cell('Y_ops')} \| {cell('Y_cpu')} +\| {cell('Y_follower_spun')} +\| "
+                rf"{cell('Y_leader_spun')} +\|",
+            )
+            self.assertRegex(
+                self.outcome,
+                rf"\| {n}   \| {j} \| [^|]+\| {100 * job['ops_floor']:.1f}% +\| "
+                rf"{100 * job['p99_floor']:.1f}% +\| {job['job_rc']} +\|",
+            )
+
+    def test_the_verdict_rows(self):
+        for n, (name, lo, hi) in self.m.RANGES.items():
+            self.assertRegex(
+                self.outcome,
+                rf"\n\| {n} +\|[^\n]*\| {lo:.2f} to {hi:.2f} \| {self.span(name)} +\|",
+            )
+        held = {
+            n: [
+                self.scored["jobs"][j]["verdicts"][o][n]
+                for j in self.jobs
+                for o in self.m.ORDERS
+            ]
+            for n in [*self.m.RANGES, "R9", "R10"]
+        }
+        expect = {
+            "R1": (
+                [False, False, False, True, False, False],
+                "job 2, C first only; above it in the other 5",
+            ),
+            "R2": ([False] * 6, "no, below it on every job and order"),
+            "R3": ([True] * 6, "yes, on every job and order"),
+            "R4": (
+                [True, True, False, True, True, True],
+                "in 5 of 6; job 2, B first, above it",
+            ),
+            "R5": (
+                [True, False, False, False, False, False],
+                "job 1, B first only; below it in the other 5",
+            ),
+            "R6": (
+                [False, False, True, True, False, False],
+                "job 2 only; above it on both Xeon jobs",
+            ),
+            "R7": ([True] * 6, "yes, on every job and order"),
+            "R8": ([False] * 6, "no, above it on every job and order"),
+            "R9": ([False] * 6, "no, on every job"),
+            "R10": ([False] * 6, "no, on every job"),
+        }
+        for n, (v, words) in expect.items():
+            self.assertEqual(held[n], v, n)
+            self.assertRegex(
+                self.outcome, rf"\n\| {n} +\|[^\n]*\| {re.escape(words)} +\|"
+            )
+        for name, words in (("R2", "below"), ("R8", "above")):
+            lo, hi = self.m.RANGES[name][1:]
+            v = self.figs(self.m.RANGES[name][0])
+            self.assertTrue(
+                all(x < lo for x in v) if words == "below" else all(x > hi for x in v)
+            )
+
+    def test_the_prose(self):
+        f = self.flat
+        ops = [x for k in ("A_ops", "B_ops", "Y_ops") for x in self.figs(k)]
+        p99 = [x for k in ("A_read_p99", "B_read_p99") for x in self.figs(k)]
+        self.assertIn(f"every C/B ops/s ratio is {min(ops):.3f} or more", f)
+        self.assertIn(f"every C/B read p99 ratio is {max(p99):.3f} or less", f)
+        self.assertIn(
+            f"no ops/s ratio fell below {min(ops):.3f} and no read p99 ratio rose above {max(p99):.3f}",
+            f,
+        )
+        self.assertIn(f"CPU per write is {self.span('Y_cpu')} times B's", f)
+        self.assertIn(
+            f"YCSB A ran at {self.span('A_ops')} times B, and its read p99 fell to {self.span('A_read_p99')}",
+            f,
+        )
+        self.assertIn(
+            f"the read p99 fell to {self.span('B_read_p99')} of B's, and ops/s rose to {self.span('B_ops')}",
+            f,
+        )
+        top = f"{100 * max(self.figs('Y_follower_spun')):.3f}%"
+        low = min(ops)
+        low_at = [
+            (n, k)
+            for n, j in enumerate(self.jobs, 1)
+            for k in ("A_ops", "B_ops", "Y_ops")
+            for o in self.m.ORDERS
+            if self.scored["jobs"][j]["orders"][o][k] == low
+        ]
+        self.assertEqual(low_at, [(2, "Y_ops")])
+        floor2 = 100 * self.scored["jobs"][self.jobs[1]]["ops_floor"]
+        self.assertIn(
+            f"the lowest ratio is {low:.3f}, job 2's synced fill, against its {floor2:.1f}% floor",
+            f,
+        )
+        self.assertIn(f"none is above 1: the highest is {max(p99):.3f}", f)
+        self.assertEqual(self.span("Y_follower_spun"), "0.000 to 0.000")
+        self.assertIn(
+            f"at most {top} of followers saw their result while spinning (0.000 rounded",
+            f,
+        )
+        self.assertIn(
+            f"At most {top} of followers got their result inside the 50 µs spin", f
+        )
+        self.assertIn(
+            f"All but at most {top} of synced followers spun the full 50 µs", f
+        )
+        self.assertIn(f"Writes/s did not fall: {self.span('Y_ops')} of B", f)
+        xeon = [j for j in self.jobs if "Xeon" in self.scored["jobs"][j]["cpu"]]
+        epyc = [j for j in self.jobs if "EPYC" in self.scored["jobs"][j]["cpu"]]
+        self.assertEqual((len(xeon), len(epyc)), (2, 1))
+
+        def over(js, k):
+            v = [
+                self.scored["jobs"][j]["orders"][o][k]
+                for j in js
+                for o in self.m.ORDERS
+            ]
+            return f"{min(v):.3f} to {max(v):.3f}"
+
+        self.assertIn(f"On both Xeon jobs they rose to {over(xeon, 'Y_ops')}", f)
+        self.assertIn(f"There, {over(xeon, 'Y_leader_spun')} of the next leaders", f)
+        e = self.scored["jobs"][epyc[0]]["orders"]
+        self.assertIn(
+            f"unchanged ({e['b_first']['Y_ops']:.3f} and {e['c_first']['Y_ops']:.3f})",
+            f,
+        )
+
+        def cpu_med(b):
+            v = [
+                self.summary(j)["cells"]["Y"][o]["per_bin"]["cpu"][b]["median"] / 1e3
+                for j in self.jobs
+                for o in self.m.ORDERS
+            ]
+            return f"{min(v):.1f} to {max(v):.1f}"
+
+        self.assertIn(f"from {cpu_med('b')} µs in B to {cpu_med('c')} µs in C", f)
+        floors = [self.scored["jobs"][j] for j in self.jobs]
+        ofl = sorted(100 * j["ops_floor"] for j in floors)
+        pfl = sorted(100 * j["p99_floor"] for j in floors)
+        self.assertIn(
+            f"({ofl[0]:.1f} to {ofl[-1]:.1f}% on ops/s, {pfl[0]:.1f} to {pfl[-1]:.1f}% on read p99)",
+            f,
+        )
+        self.assertIn(", ".join(f"{100 * j['ops_floor']:.1f}" for j in floors) + "%", f)
+        self.assertIn(", ".join(f"{100 * j['p99_floor']:.1f}" for j in floors) + "%", f)
+        j2 = self.summary(self.jobs[1])["cells"]["B"]["c_first"]["per_bin"]["read_p99"]
+        self.assertAlmostEqual(j2["b"]["spread"], floors[1]["p99_floor"])
+        self.assertIn(
+            f"C-first YCSB B runs: {j2['b']['min']:.2f} to {j2['b']['max']:.2f} µs. C's runs in the same "
+            f"rounds were {j2['c']['min']:.2f} to {j2['c']['max']:.2f}",
+            f,
+        )
+
+    def test_the_docs_section(self):
+        docs = (Path(__file__).resolve().parents[1] / "docs/fillbench.md").read_text()
+        sec = docs[docs.index("### Spin, then park") : docs.index("## Results (Dec 7")]
+        f = " ".join(sec.split())
+
+        def two(k):
+            v = self.figs(k)
+            return f"{min(v):.2f} to {max(v):.2f}"
+
+        self.assertIn(
+            f"YCSB A ran at {two('A_ops')} times the build before it with read p99 at {two('A_read_p99')}",
+            f,
+        )
+        self.assertIn(
+            f"YCSB B at {two('B_ops')} with read p99 at {two('B_read_p99')}", f
+        )
+        self.assertIn(f"Synced writes kept their writes/s ({two('Y_ops')})", f)
+        top = 100 * max(self.figs("Y_follower_spun"))
+        self.assertIn(
+            f"All but at most {top:.3f}% of synced followers spun the whole 50 µs", f
+        )
+        self.assertIn(f"CPU per write rose to {two('Y_cpu')} times", f)
 
 
 if __name__ == "__main__":
