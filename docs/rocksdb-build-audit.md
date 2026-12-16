@@ -82,31 +82,45 @@ docs do not use them. Each one now has the dated note.
 | `2026-12-11-std-mutex` | EPYC 7763, Xeon Platinum 8573C | read p99 as a reference |
 | `2026-12-12-block-cache-shards` | none of its own | quotes `2026-12-11-std-mutex`'s RocksDB p99 |
 | `2026-12-13-shard-dose` | Xeon 6975P-C | ratios to RocksDB, for one decision rule |
+| `compaction/2026-12-10-pick-ab` | none of its own | quotes RocksDB's amplification from `compaction/2026-12-10-linux-statsoff` and `compaction/2026-12-10-offtree`: byte counts, which stand |
+| `fillbench/2026-12-14-inline-key` | none of its own | names the EPYC 9V45 as the CPU where `fillbench/2026-12-14-gap-split` found this engine ahead of RocksDB |
+| `fillbench/2026-12-14-memtable-insert` | none of its own | the same, about the EPYC 9V45 |
 | `fillbench/2026-12-16-rocksdb-h2h` | Xeon 6975P-C, EPYC 9V74, EPYC 7763 | the first Dec 16 run; not used, with its own notice at the top |
 
 ### Pages
 
-The site uses only the laptop's `results/2026-12-03` for its RocksDB
-comparisons. Its one runner statement is about RocksDB's bytes with its
-statistics on and off, which is RocksDB against itself in byte counts. It
-stands.
+The site's RocksDB comparisons come from the laptop: `results/2026-12-03`
+for YCSB and `results/compaction/ycsb.jsonl` for its amplification table,
+both Apple M4 (`scripts/build_site.py`). Two of its sentences are about
+Linux runners, and both set RocksDB against itself in one build. One says
+RocksDB's bytes were the same with its statistics on and off. The other says
+statistics made RocksDB several times slower
+(`fillbench/2026-12-10-rocksdb-runner`). That second one is a rate from the
+software-CRC build, but both arms had that build, so it stands, as the
+README's statistics note does.
 
 ## Byte counts
 
 A faster checksum does not change what a flush or a compaction writes. It
-could change when compactions run. The space amplification read at the end
-of a short run depends on how far compaction had got
-([amplification](amplification.md)), so a faster RocksDB might read a
-little differently there. That was not measured.
+could change when compactions run, and the space amplification read at the
+end of a short run depends on how far compaction had got
+([amplification](amplification.md)). A much larger change in RocksDB's
+speed did not move its bytes: on Dec 10, on one runner, RocksDB ran 1.8x
+(A) and 2.1x (F) faster with its statistics off, and its write
+amplification with them off was 0.9999x to 1.0001x of its value with them on,
+its space amplification 0.998x to 1.000x
+([outcome](../results/compaction/2026-12-10-linux-statsoff/outcome.md)). The
+checksum's own effect on the bytes was not measured.
 
 ## Runs on x86 with no RocksDB arm
 
-These ran this engine only, so the build does not touch them:
-`2026-12-11-c-offcpu`, `2026-12-11-e-offcpu`, `2026-12-12-clock-lock-split`,
-`2026-12-12-table-cache-std`, `compaction/2026-12-10-pick-ab`,
-`fillbench/2026-12-14-inline-key`, `fillbench/2026-12-15-inline-key-fill`,
+These ran this engine only and quote no RocksDB figure, so the build does
+not touch them: `2026-12-11-c-offcpu`, `2026-12-11-e-offcpu`,
+`2026-12-12-cache-hit-rate`, `2026-12-12-clock-lock-split`,
+`2026-12-12-table-cache-std`, `fillbench/2026-12-15-inline-key-fill`,
 `fillbench/2026-12-15-write-path-split`, `fillbench/2026-12-16-pipelined-commit`
-and `fillbench/2026-12-16-spin-handoff`.
+and `fillbench/2026-12-16-spin-handoff`. Runs that ran this engine only but
+quote a RocksDB figure from an x86 run are in the table above.
 
 ## How this list is kept honest
 

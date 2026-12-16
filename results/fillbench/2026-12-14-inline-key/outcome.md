@@ -1,5 +1,7 @@
 # Outcome: the key's bytes inside the memtable node (Dec 14)
 
+> **Dec 16 note: RocksDB's build.** This run had no RocksDB arm. The EPYC 9V45 result it names, this engine ahead of RocksDB, comes from `fillbench/2026-12-14-gap-split`, which built RocksDB for rustc's default x86 target, so its CRC32C ran in software; the EPYC 9V45 was not in the Dec 16 rerun. See the [audit](../../../docs/rocksdb-build-audit.md).
+
 The prediction (`prediction.md`) and the A/B job were pushed at bd84abe,
 and GitHub had them (16:43:13Z) before the change was public (16:45:17Z)
 and before any runner ran it. The three jobs ran at 0f68800, dispatched

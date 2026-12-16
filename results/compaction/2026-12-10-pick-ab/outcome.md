@@ -1,5 +1,7 @@
 # Round-robin against min-overlap file picking (outcome, Dec 10)
 
+> **Dec 16 note: RocksDB's build.** This run had no RocksDB arm. The RocksDB amplification it quotes comes from Dec 10 runner runs that built RocksDB for rustc's default x86 target, so its CRC32C ran in software; those are byte counts, which stand. See the [audit](../../../docs/rocksdb-build-audit.md).
+
 Offload run 48582879810 (created 15:38:30Z; the prediction's branch was
 created at 15:38:19Z), on 63948c4 (main's code plus the prediction), one
 GitHub runner: AMD EPYC 9V45, 4 vCPUs, Linux 7.0. 1 compaction thread,

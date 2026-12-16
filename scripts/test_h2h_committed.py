@@ -247,6 +247,9 @@ class RocksdbBuildAudit(unittest.TestCase):
         "compaction/2026-12-10-linux-statsoff",
         "compaction/2026-12-10-offtree",
         "compaction/2026-12-10-runner-vs-code",
+        "compaction/2026-12-10-pick-ab",
+        "fillbench/2026-12-14-inline-key",
+        "fillbench/2026-12-14-memtable-insert",
     )
 
     def setUp(self):
@@ -271,6 +274,13 @@ class RocksdbBuildAudit(unittest.TestCase):
                 self.assertTrue(head[0].startswith("# "))
                 self.assertTrue(head[1].startswith(self.NOTE), head[1][:80])
                 self.assertIn("](" + "../" * (d.count("/") + 2) + "docs/rocksdb-build-audit.md)", head[1])
+
+    def test_the_docs_that_use_runner_figures_open_with_the_note(self):
+        for doc in ("docs/fillbench.md", "docs/amplification.md"):
+            with self.subTest(doc=doc):
+                head = (ROOT / doc).read_text().split("\n\n", 2)
+                self.assertTrue(head[1].startswith("> **Dec 16 note: RocksDB's build on Linux runners.**"))
+                self.assertIn("](rocksdb-build-audit.md)", head[1])
 
     def test_the_superseded_run_keeps_its_own_notice(self):
         head = (RUN / "outcome.md").read_text()[:1500]

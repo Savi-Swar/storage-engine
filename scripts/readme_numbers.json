@@ -4301,11 +4301,15 @@
    ]
   },
   {
-   "text": "Dec 16 note: RocksDB on these runners was built with software CRC32C; these are byte counts, which do not depend on how fast a checksum runs ([audit](docs/rocksdb-build-audit.md)).",
+   "text": "Dec 16 note: RocksDB on these runners was built with software CRC32C; these are byte counts, and on Dec 10 a far larger change in RocksDB's speed, its statistics on against off, left them the same to two decimals ([audit](docs/rocksdb-build-audit.md)).",
    "checks": [
     {
      "value": "Dec 16",
      "why": "date of the RocksDB build audit (docs/rocksdb-build-audit.md) and of the hardware-CRC rerun (results/fillbench/2026-12-16-rocksdb-h2h-hwcrc/)"
+    },
+    {
+     "value": "Dec 10",
+     "why": "date of the statistics on/off amplification run (results/compaction/2026-12-10-linux-statsoff/)"
     }
    ]
   }

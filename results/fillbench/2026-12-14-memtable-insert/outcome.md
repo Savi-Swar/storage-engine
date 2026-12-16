@@ -1,5 +1,7 @@
 # Outcome: the memtable insert on its own (Dec 14)
 
+> **Dec 16 note: RocksDB's build.** This run had no RocksDB arm. The EPYC 9V45 result it names, this engine ahead of RocksDB, comes from `fillbench/2026-12-14-gap-split`, which built RocksDB for rustc's default x86 target, so its CRC32C ran in software; the EPYC 9V45 was not in the Dec 16 rerun. See the [audit](../../../docs/rocksdb-build-audit.md).
+
 The prediction (`prediction.md`) was pushed at c3070e7 before the three
 jobs were dispatched at 16:30Z, all at that commit.
 
