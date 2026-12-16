@@ -1,0 +1,41 @@
+    Finished `release` profile [optimized + debuginfo] target(s) in 0.04s
+     Running unittests src/lib.rs (/private/tmp/claude-501/s/623662082720/scratchpad/tgt-nc/release/build/storage-engine/6287c4fdbfcdc3cd/out/lsm-6287c4fdbfcdc3cd)
+
+running 1 test
+test db::pipelined_tests::pipelined_readers_never_see_a_gap_or_a_reorder ... FAILED
+
+failures:
+
+---- db::pipelined_tests::pipelined_readers_never_see_a_gap_or_a_reorder stdout ----
+
+thread '<unnamed>' (82284034) panicked at src/db.rs:2246:25:
+assertion `left == right` failed: snapshot at 7456 holds 7455 records
+  left: 7455
+ right: 7456
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+thread '<unnamed>' (82284035) panicked at src/db.rs:2246:25:
+assertion `left == right` failed: snapshot at 8050 holds 8046 records
+  left: 8046
+ right: 8050
+
+thread '<unnamed>' (82284036) panicked at src/db.rs:2246:25:
+assertion `left == right` failed: snapshot at 12420 holds 12419 records
+  left: 12419
+ right: 12420
+
+thread '<unnamed>' (82284037) panicked at src/db.rs:2246:25:
+assertion `left == right` failed: snapshot at 14357 holds 14354 records
+  left: 14354
+ right: 14357
+
+thread 'db::pipelined_tests::pipelined_readers_never_see_a_gap_or_a_reorder' (82283858) panicked at src/db.rs:2317:60:
+called `Result::unwrap()` on an `Err` value: Any { .. }
+
+
+failures:
+    db::pipelined_tests::pipelined_readers_never_see_a_gap_or_a_reorder
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 203 filtered out; finished in 9.79s
+
+error: test failed, to rerun pass `--lib`

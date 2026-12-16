@@ -1,6 +1,7 @@
 """Tests for pipelined_fill_table.py on small hand-made jobs."""
 
 import json
+import statistics
 import sys
 import tempfile
 import unittest
@@ -272,11 +273,29 @@ class Committed(unittest.TestCase):
         v = self.figs(k)
         return f"{min(v):{fmt}} to {max(v):{fmt}}"
 
+    def rows(self, job, cell, b=None):
+        rs = pft.load(self.ROOT / "runner" / job)["rows"]
+        return [r for r in rs if r["cell"] == cell and b in (None, r["bin"])]
+
     def group_sizes(self, b):
+        """Records per group, every timed run of every job."""
         return [
-            self.summary(j)["cells"]["Rt"][o]["measures"][b]["group"]
+            r["measures"]["group"] for j in self.jobs for r in self.rows(j, "Rt", b)
+        ]
+
+    def round_span(self, cell):
+        v = [
+            x
             for j in self.jobs
-            for o in self.s.ORDERS
+            for x in pft.paired(self.rows(j, cell), lambda r: r["writes_per_sec"])
+        ]
+        return f"{min(v):.3f} to {max(v):.3f}"
+
+    def timed_medians(self, b, f):
+        """Per job, the median over its timed runs of f(measures)."""
+        return [
+            statistics.median(f(r["measures"]) for r in self.rows(j, "Rt", b))
+            for j in self.jobs
         ]
 
     def test_each_summary_regenerates_from_its_rows(self):
@@ -335,8 +354,16 @@ class Committed(unittest.TestCase):
 
     def test_the_result_and_diagnosis_figures(self):
         flat = " ".join(self.outcome.split())
-        self.assertIn(f"fillrandom ran at {self.span('R')} of B's", flat)
-        self.assertIn(f"fillseq ran at {self.span('S')} of B's", flat)
+        self.assertIn(
+            f"fillrandom ran at {self.span('R')} of B's writes/s (medians per order; "
+            f"single rounds {self.round_span('R')})",
+            flat,
+        )
+        self.assertIn(
+            f"fillseq ran at {self.span('S')} of B's writes/s (medians per order; "
+            f"single rounds {self.round_span('S')})",
+            flat,
+        )
         self.assertIn(f"serial section fell to {self.span('serial')} of B's", flat)
         self.assertIn(
             f"gap between groups grew {self.span('gap', '.1f')} times per write", flat
@@ -346,20 +373,70 @@ class Committed(unittest.TestCase):
         self.assertIn(f"{self.span('wal', '.1f')} times the WAL time per write", flat)
         b, c = self.group_sizes("b"), self.group_sizes("c")
         self.assertIn(
-            f"from {min(b):.2f} to {max(b):.2f} records to {min(c):.2f} to {max(c):.2f}",
+            f"B's timed fillrandom groups held {min(b):.2f} to {max(b):.2f} records "
+            f"and C's {min(c):.2f} to {max(c):.2f}",
             flat,
         )
+
+        def listed(values):
+            v = [f"{x:.2f}" for x in values]
+            return f"{v[0]}, {v[1]} and {v[2]}"
+
+        util = {
+            x: self.timed_medians(x, lambda m: m["cpu"] / m["wall"] / 4) for x in "bc"
+        }
+        self.assertIn(
+            f"on 4 vCPUs was {listed(util['c'])} for C against {listed(util['b'])} for B",
+            flat,
+        )
+        per = {
+            x: self.timed_medians(x, lambda m: m["wall"] * m["group"] / 1000)
+            for x in "bc"
+        }
+        pairs = [f"{c_:.1f} against {b_:.1f}" for c_, b_ in zip(per["c"], per["b"])]
+        self.assertIn(f"({pairs[0]}, {pairs[1]} and {pairs[2]} µs)", flat)
+        self.assertTrue(all(c_ < b_ for c_, b_ in zip(per["c"], per["b"])))
+        runs = {
+            (j, x): [r["writes_per_sec"] for r in self.rows(j, "R", x)]
+            for j in self.jobs
+            for x in "bc"
+        }
+        k = lambda v: f"{min(v) / 1e3:.1f}k to {max(v) / 1e3:.1f}k"
+        j1, j2, j3 = self.jobs
+        self.assertIn(
+            f"B's fillrandom runs were {k(runs[j1, 'b'])} writes/s on job 1 and "
+            f"{k(runs[j3, 'b'])} on job 3 ({k(runs[j2, 'b'])} on job 2)",
+            flat,
+        )
+        # "the two differ 1.6 times on B itself": job 1's median over job 3's.
+        ratio = statistics.median(runs[j1, "b"]) / statistics.median(runs[j3, "b"])
+        self.assertEqual(f"{ratio:.1f}", "1.6")
+        allc = [v for j in self.jobs for v in runs[j, "c"]]
+        self.assertIn(f"C's fillrandom runs were {k(allc)}.", flat)
         self.assertTrue(all(not self.summary(j)["failed_runs"] for j in self.jobs))
+
+    def test_the_mac_control_logs(self):
+        caught = []
+        for i in range(1, 6):
+            log = (self.ROOT / "mac" / f"stress-nc-{i}.txt").read_text()
+            failed = "test result: FAILED. 0 passed; 1 failed" in log
+            self.assertEqual(failed, "test result: ok." not in log)
+            if failed:
+                self.assertRegex(log, r"snapshot at \d+ holds \d+ records")
+                caught.append(i)
+        self.assertEqual(caught, [2, 3, 4])
+        self.assertIn("runs 2, 3 and 4 failed", " ".join(self.outcome.split()))
 
     def test_the_campaign_figures(self):
         c = json.loads((self.s.CAMPAIGN / "summary.json").read_text())
         f = c["faults_by_type"]
         text = (
-            f"{c['load_hours']:.1f} h of\nclient load in {c['chunks']} chunks of 600 s, with "
-            f"{c['nemesis_events']:,} nemesis events: {f['kill']} kills,\n{f['partition']} partitions, "
-            f"{f['pause']} pauses, {f['skew']} clock steps and {f['stall']} disk stalls"
+            f"{c['load_hours']:.1f} h of client load in {c['chunks']} chunks of 600 s, with "
+            f"{c['nemesis_events']:,} nemesis events, recoveries included. The "
+            f"{sum(f.values()):,} faults among them were {f['kill']} kills, {f['partition']} "
+            f"partitions, {f['pause']} pauses, {f['skew']} clock steps and {f['stall']} disk stalls"
         )
-        self.assertIn(text, self.outcome)
+        self.assertIn(text, " ".join(self.outcome.split()))
         self.assertEqual(c["run_id"], "49692353832")
         self.assertIn("run 49692353832", self.outcome)
         self.assertEqual(c["negative_control"]["linearizable"], [False])
@@ -369,15 +446,23 @@ class Committed(unittest.TestCase):
         sec = docs[docs.index("### Pipelined commit") : docs.index("## Results (Dec 7")]
         flat = " ".join(sec.split())
         self.assertIn(
-            f"fillrandom ran at {self.span('R', '.2f')} of the build before it", flat
+            f"fillrandom ran at {self.span('R', '.2f')} of the build before it and fillseq at "
+            f"{self.span('S', '.2f')} (medians per order)",
+            flat,
         )
-        self.assertIn(f"fillseq at {self.span('S', '.2f')}.", flat)
         self.assertIn(
             f"The lock was held {self.span('serial', '.2f')} as long per write", flat
         )
         b, c = self.group_sizes("b"), self.group_sizes("c")
         self.assertIn(
-            f"groups shrank from {min(b):.2f} to {max(b):.2f} records to {min(c):.2f} to {max(c):.2f}",
+            f"groups shrank from {min(b):.2f} to {max(b):.2f} records per run to "
+            f"{min(c):.2f} to {max(c):.2f}",
             flat,
         )
-        self.assertIn(f"grew {self.span('gap', '.1f')} times per write", flat)
+        self.assertIn(
+            f"grew {self.span('gap', '.1f')} times per write, with {self.span('cpu', '.1f')} "
+            "times the CPU per write",
+            flat,
+        )
+        self.assertIn("negative control (a publish out of order) in 4 of 8 runs", flat)
+        self.assertIn("not separated by any run", flat)

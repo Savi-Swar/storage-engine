@@ -1,0 +1,31 @@
+    Finished `release` profile [optimized + debuginfo] target(s) in 0.17s
+     Running unittests src/lib.rs (/private/tmp/claude-501/s/623662082720/scratchpad/tgt-nc/release/build/storage-engine/6287c4fdbfcdc3cd/out/lsm-6287c4fdbfcdc3cd)
+
+running 1 test
+test db::pipelined_tests::pipelined_readers_never_see_a_gap_or_a_reorder ... FAILED
+
+failures:
+
+---- db::pipelined_tests::pipelined_readers_never_see_a_gap_or_a_reorder stdout ----
+
+thread '<unnamed>' (82280078) panicked at src/db.rs:2246:25:
+assertion `left == right` failed: snapshot at 22305 holds 22304 records
+  left: 22304
+ right: 22305
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+thread '<unnamed>' (82280080) panicked at src/db.rs:2246:25:
+assertion `left == right` failed: snapshot at 23717 holds 23716 records
+  left: 23716
+ right: 23717
+
+thread 'db::pipelined_tests::pipelined_readers_never_see_a_gap_or_a_reorder' (82280074) panicked at src/db.rs:2317:60:
+called `Result::unwrap()` on an `Err` value: Any { .. }
+
+
+failures:
+    db::pipelined_tests::pipelined_readers_never_see_a_gap_or_a_reorder
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 203 filtered out; finished in 9.39s
+
+error: test failed, to rerun pass `--lib`

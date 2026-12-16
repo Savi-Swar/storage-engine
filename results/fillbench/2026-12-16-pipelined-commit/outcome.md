@@ -2,15 +2,19 @@
 
 The prediction (`prediction.md`), the job, the checks job and the
 summary script were pushed at 02380bf before any code for the change
-existed. The change, 9051401, was pushed after it. The three A/B jobs,
-the two checks jobs and the campaign all ran at 9051401, dispatched at
-01:22:54Z and pushed at 01:23:45Z.
+existed. The change, 9051401, reached the branch at 01:22:46Z. The
+three A/B jobs and the two checks jobs (Miri; loom and the stress
+control) were dispatched at 9051401 from 01:22:54Z, and the campaign
+branch was pushed at the same commit at 01:23:45Z. The checks and the
+campaign ran alongside the A/B jobs, not before them.
 
 **Result.** The change does not merge. It made this engine slower on
 every cell, on all three runners, in both run orders:
 
-- fillrandom ran at 0.424 to 0.708 of B's writes/s;
-- fillseq ran at 0.265 to 0.440 of B's writes/s.
+- fillrandom ran at 0.424 to 0.708 of B's writes/s (medians per
+  order; single rounds 0.414 to 0.722);
+- fillseq ran at 0.265 to 0.440 of B's writes/s (medians per order;
+  single rounds 0.261 to 0.459).
 
 The correctness side held where it ran:
 
@@ -19,25 +23,33 @@ The correctness side held where it ran:
 - The 1 h linearizability campaign over the new write path found no
   anomaly and caught its negative control.
 
-Two checks failed for reasons in my test and job script, not in the
-change (see "Gates"). The code is reverted on this branch; 9051401
+Two checks failed for reasons in my test and job script (see "Gates"):
+Miri failed one of my tests, so G2 is scored as failed, and the stress
+test's negative control never ran on a runner. The code is reverted on this branch; 9051401
 keeps it.
 
-**What went wrong (prediction 3, the gap).** The lock is held for less
-time per write, as predicted: the serial section fell to 0.381 to
-0.505 of B's. But groups fell to a third of their size, from 3.05 to
-3.72 records to 1.17 to 1.27. The gap between groups grew 3.5 to 6.4
-times per write. That is the "handoff is the limit" reading in the
-prediction's guide to a miss, and its CPU reading holds too (CPU per
-write 1.405 to 2.093 times B's).
+**What was measured (prediction 3, the gap).** The lock is held for
+less time per write, as predicted: the serial section fell to 0.381 to
+0.505 of B's (medians per order). Groups fell to about a third of their
+size: per run, B's timed fillrandom groups held 3.03 to 3.73 records
+and C's 1.17 to 1.28. The gap between groups grew 3.5 to 6.4 times per
+write. That is the "handoff is the limit" reading in the prediction's
+guide to a miss, and its CPU reading holds too (CPU per write 1.405 to
+2.093 times B's).
 
-Each group now goes through the following, and B did none of it:
+The gap is time the writer lock is not held. It is not idle CPU: process
+CPU over wall time on 4 vCPUs was 0.54, 0.68 and 0.56 for C against
+0.55, 0.58 and 0.49 for B (medians of the timed runs, jobs 1 to 3). Per
+group, C's wall time was shorter than B's (13.7 against 19.2, 6.3
+against 12.7 and 15.3 against 32.2 µs), but not by as much as the
+groups shrank, so the time per write rose.
 
-1. It takes the lock with fewer writers queued behind it.
-2. It writes its own WAL record.
-3. It sleeps on a condition variable until the group before it has
-   published.
-4. Only then does it wake its followers.
+**Why, as a hypothesis (not separated by any run).** B, too, takes the
+lock and writes one WAL record per group. What C adds per group is a
+wait, on a condition variable, until the group before it has published,
+and its followers are woken only after that. That wait may be what
+keeps groups small and costs the extra CPU (sleeps and wake-ups), but
+no run timed the publish wait on its own.
 
 ## Jobs
 
@@ -55,8 +67,13 @@ Each job did the following:
 
 All of them passed. Every one of the 24 runs per job exited 0 and
 verified its 4M rows, with 16 flushes in every run. Two jobs ran on an
-8370C, a CPU the Dec 15 baseline did not have. B's own fillrandom there
-was 116.7k to 190.1k writes/s.
+8370C, a CPU the Dec 15 baseline did not have, and the two differ 1.6
+times on B itself: B's fillrandom runs were 178.1k to 195.4k writes/s
+on job 1 and 115.9k to 119.6k on job 3 (252.2k to 275.3k on job 2).
+
+The prediction also expected C's fillrandom at about 230k to 420k
+writes/s. That was not a scored prediction; C's fillrandom runs were
+75.2k to 191.1k.
 
 ## Figures
 
@@ -109,11 +126,17 @@ Each job and order on its own; a test checks every verdict against
 | G4   | 1 h linear-skew campaign at 9051401      | holds  | 6 chunks, no anomaly, `local-reads` control caught |
 | G5   | every A/B run exits 0, rows verified     | holds  | 24 of 24 runs per job                              |
 
-**G2.** Miri (run 49692282152) reported no undefined behaviour, data
-race or leak. One test failed:
+**G2.** Miri (run 49692282152) reported no undefined behaviour or data
+race in the 9 memtable tests it ran, the two concurrent-insert tests
+among them. Its leak check is not shown to have run: the test binary
+exited through a failing test, and Miri's leak check is skipped when a
+program exits that way. One test failed:
 `pipelined_heights_follow_the_branching_factor`. Under Miri it draws
 only 4,000 heights and expects each of P(height ≥ 2, 3, 4) within 10%.
 It counted 71 nodes at height 4 or more, where 62.5 were expected.
+The heights are a fixed function of the sequence number and the
+memtable's salt, so this count is the same in every run of the test,
+under Miri or not.
 
 At that count, 10% is about one standard deviation, so the tolerance
 was too tight for Miri's sample size. Nothing in the skiplist was at
@@ -127,7 +150,9 @@ push, the control was caught: with `RKV_BREAK=publish-out-of-order`
 the stress test failed in 4 of 8 runs across its two versions (1 of 3
 with full-scan readers alone, 3 of 5 with the point-read readers
 added), each time with a snapshot holding fewer records than its
-sequence number.
+sequence number. Only the 5 runs of the final version kept their logs
+(`mac/stress-nc-1.txt` to `-5.txt`: runs 2, 3 and 4 failed); the 3
+runs of the first version were overwritten.
 
 The stress test has 4 point-read readers and 2 full-scan readers, not
 the 4 readers the prediction describes. The point-read readers were
@@ -142,8 +167,9 @@ publisher always notifies under the lock.
 
 **G4.** The campaign (run 49692353832, summary in
 `results/evidence/campaigns/pipelined-1h-linear-skew/`) ran 1.0 h of
-client load in 6 chunks of 600 s, with 2,011 nemesis events: 242 kills,
-236 partitions, 221 pauses, 209 clock steps and 202 disk stalls. It
+client load in 6 chunks of 600 s, with 2,011 nemesis events,
+recoveries included. The 1,110 faults among them were 242 kills, 236
+partitions, 221 pauses, 209 clock steps and 202 disk stalls. It
 had no anomalous, failed, unknown or invalid chunk and no killed job.
 Its negative-control chunk was not linearizable, so it was caught.
 
@@ -170,15 +196,13 @@ the code, the loom models and the tests.
 
 Not measured; for a next prediction, if one is made. Moving the inserts
 out of the lock worked: they left it, and the lock is held half as long
-per write. What cost more than it saved is the order of publication,
-paid by each group in turn:
+per write. What is measured is that groups became a third the size
+(so 1.5 to 2.1 times the WAL time per write) at a per-group cost that
+fell less. The hypothesis above, that the ordered publish wait causes
+it, is untested; a run that times the wait on its own would test it.
 
-- a sleep and a wake on a condition variable;
-- followers woken only after that;
-- groups a third the size, so 1.5 to 2.1 times the WAL time per write.
-
-Two designs avoid the per-group sleep, and either would be its own
-change with its own prediction:
+If it holds, two designs avoid the per-group sleep, and either would
+be its own change with its own prediction:
 
 - whichever group finishes last publishes for every finished group
   before it;
@@ -191,5 +215,8 @@ Neither has been built or measured here.
 - `checks-job.sh`, as pushed with the prediction, ran loom with
   `--cfg loom`; the code uses `--cfg lsm_loom`. This was fixed in
   9051401, before the runs.
-- The `nc` step above (a function called through `timeout`) is still
-  wrong in the committed script. It is kept as run.
+- After the prediction, 9051401 also gave `checks-job.sh` the `STEPS`
+  split (to run Miri on one runner and loom with the stress control
+  on another) and the stress-control step itself.
+- That step (a function called through `timeout`) is wrong in the
+  committed script. It is kept as run.
