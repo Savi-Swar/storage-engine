@@ -12,8 +12,9 @@ checks its YCSB rows, except that a job folder with an ops.txt ran that many
 operations per run instead of 1,000,000
 (results/2026-12-16-rocksdb-reads-hwcrc-long/job.sh); each row's run phase
 length in seconds is kept as run_secs. Cells C4 and C8 are YCSB C at 4
-and 8 client threads (results/2026-12-16-c-at-vcpus/job.sh); B, C and D
-run 8.
+and 8 client threads (results/2026-12-16-c-at-vcpus/job.sh), and B4, B8,
+D4 and D8 YCSB B and D likewise (results/2026-12-16-bd-at-vcpus/job.sh);
+B, C and D run 8.
 
 Per cell and per run order this gives each engine's ops/s and read p99
 (median, min, max, spread) and the median of the paired per-round ratios
@@ -34,11 +35,13 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import h2h_table as h
 
-ROW = re.compile(r"^r(\d+)-([ol])-([ol])-(B|C|D|C4|C8)\.json$")
+ROW = re.compile(r"^r(\d+)-([ol])-([ol])-(B|C|D|C4|C8|B4|B8|D4|D8)\.json$")
 CELLS = ("B", "C", "D")
 # YCSB C at 4 and 8 client threads; kept apart from CELLS, which the
 # committed score scripts iterate over.
 THREAD_CELLS = ("C4", "C8")
+# YCSB B and D at 4 and 8 client threads, also kept apart.
+BD_CELLS = ("B4", "B8", "D4", "D8")
 ORDERS = h.ORDERS
 FIGURES = ("rate", "read_p99")
 
@@ -101,7 +104,7 @@ def summarise(data):
     if data.get("ops", 1_000_000) != 1_000_000:
         out["ops"] = data["ops"]
         out["run_secs"] = {"min": min(secs), "max": max(secs)}
-    for c in CELLS + THREAD_CELLS:
+    for c in CELLS + THREAD_CELLS + BD_CELLS:
         rs_c = [r for r in data["rows"] if r["cell"] == c]
         if not rs_c:
             continue
