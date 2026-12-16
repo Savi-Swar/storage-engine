@@ -82,9 +82,10 @@ and 5149 to 3048 ns on jobs 1 to 3; wake 2498 to 61, 1794 to 78 and
 
 ## What was measured
 
-Almost no wait parks any more: 99.6% or more of followers saw their
-result while spinning, and 99.9% of leaders took the writer lock while
-spinning. So the leader's wake step, a futex wake per follower in B,
+Almost no wait parks any more: in each order's median run, 99.6% or
+more of followers saw their result while spinning, and 99.9% of leaders
+took the writer lock while spinning (in every single run, 99.52% or more
+of followers and 99.84% or more of leaders). So the leader's wake step, a futex wake per follower in B,
 almost disappears: 0.019 to 0.044 of B's time per write. The gap
 between groups halves (0.374 to 0.514 of B's).
 

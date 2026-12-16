@@ -3,13 +3,20 @@
 `prediction-reads.md` was pushed at 8dff6e0 and the job at 3054b8a
 (05:28:13Z). The three jobs were dispatched at 3054b8a at 05:28:19Z.
 
-**Result.** The merge gate holds on every job and in both orders. No
-read workload got slower. In YCSB A, B and the synced fill, every C/B
-ops/s ratio is 0.990 or more, and every C/B read p99 ratio is 0.944 or
-less. The gate allowed up to each job's floor; no figure came near it.
+**Result.** The merge gate holds on every job and in both orders. The
+gate is judged on the median of each order's 3 rounds, and by those
+medians no read workload got slower: in YCSB A, B and the synced fill,
+every C/B ops/s ratio is 0.990 or more, and every C/B read p99 ratio is
+0.944 or less. Single rounds spread wider: YCSB B's ops/s ratio went as
+low as 0.951 and its read p99 ratio as high as 1.026, and the synced
+fill's writes/s as low as 0.842; 4 of 18 rounds were below 1 on each of
+those two ops/s figures. The gate allowed up to each job's floor; no
+median came near it.
 
 The one cost: with synced writes, CPU per write is 3.030 to 3.262 times
-B's. At most 0.023% of followers got their result inside the 50 µs spin.
+B's (medians per order; single rounds 3.015 to 3.305). At most 0.023% of
+followers got their result inside the 50 µs spin (median per order;
+0.044% in the highest single run).
 
 ## Jobs
 
@@ -63,7 +70,7 @@ followers and next leaders sleep in the kernel and are woken, and those
 wake-ups take readers' cores at the moment they arrive. C's waiters
 mostly never sleep.
 
-**Synced writes.** Judging by the spin counts, nearly every group's fsync outlasted the budget, so nearly every follower spun 50 µs and then parked: at most 0.023% of followers saw their result while spinning (0.000 rounded, on every job and order). Per write, process CPU went from 12.2 to 13.2 µs
+**Synced writes.** Judging by the spin counts, nearly every group's fsync outlasted the budget, so nearly every follower spun 50 µs and then parked: at most 0.023% of followers saw their result while spinning (0.000 rounded, the median on every job and order; 0.044% in the highest single run). Per write, process CPU went from 12.2 to 13.2 µs
 in B to 39.4 to 40.2 µs in C (medians per order).
 
 Writes/s did not fall: 0.990 to 1.258 of B. On both Xeon jobs they
@@ -91,7 +98,7 @@ pure cost to readers. It also missed that a synced follower burns the whole budg
 
 ## Gate
 
-Holds. On every job and in both orders:
+Holds. On every job and in both orders, by the median of the order's 3 rounds:
 
 - A, B and Y ops/s are within the job's ops/s floor of B (the lowest ratio is 0.990, job 2's synced fill, against its 16.9% floor);
 - A and B read p99 are within the job's read p99 floor (none is above 1: the highest is 0.944);
@@ -102,7 +109,7 @@ test checks both against the rows.
 
 ## Not done here, and limits
 
-- **Synced writes pay CPU for almost no follower gain.** All but at most 0.023% of synced followers spun the full 50 µs and parked. Skipping the follower spin under
+- **Synced writes pay CPU for almost no follower gain.** All but at most 0.023% of synced followers spun the full 50 µs and parked (medians per order; 0.044% in the highest single run). Skipping the follower spin under
   `SyncPolicy::Always`, while keeping the leader's lock spin, might remove most of that CPU; that is untested. That is a change of its own and would
   need its own A/B.
 - Only 8 client threads on 4 vCPUs were run. More threads than cores,
@@ -110,5 +117,7 @@ test checks both against the rows.
 - Two runner models: two Xeon 6975P-C jobs and one EPYC 9V45.
 - The floors are wide (11.2 to 22.0% on ops/s, 29.7 to 105.9% on read
   p99), so the gate itself is loose. What makes the result firm is the
-  direction: across all 6 job-orders, no ops/s ratio fell below 0.990
-  and no read p99 ratio rose above 0.944.
+  direction: across all 6 job-orders, no median ops/s ratio fell below
+  0.990 and no median read p99 ratio rose above 0.944. Single rounds
+  were wider (ops/s down to 0.842, read p99 up to 1.026), so one round
+  alone does not show the sign.

@@ -249,6 +249,26 @@ class Committed(unittest.TestCase):
     def summary(self, j):
         return json.loads((self.ROOT / "runner-reads" / j / "summary.json").read_text())
 
+    def rounds(self, cell, k):
+        """Every single round's C/B ratio of one figure, over all jobs and
+        orders (the figures above are medians of these per order)."""
+        out = []
+        for j in self.jobs:
+            rows = srt.load(self.ROOT / "runner-reads" / j)["rows"]
+            for o in self.m.ORDERS:
+                rs = [r for r in rows if r["cell"] == cell and r["order"] == o]
+                out += srt.sft.paired(rs, lambda r: r["figures"][k])
+        return out
+
+    def top_run_follower(self):
+        """The highest follower spin share of any single synced C run."""
+        return max(
+            r["spin"]["follower"]
+            for j in self.jobs
+            for r in srt.load(self.ROOT / "runner-reads" / j)["rows"]
+            if r["cell"] == "Y" and r["bin"] == "c"
+        )
+
     def test_summaries_and_scoring_regenerate(self):
         for j in self.jobs:
             got = srt.summarise(srt.load(self.ROOT / "runner-reads" / j))
@@ -369,9 +389,36 @@ class Committed(unittest.TestCase):
         self.assertIn(f"every C/B ops/s ratio is {min(ops):.3f} or more", f)
         self.assertIn(f"every C/B read p99 ratio is {max(p99):.3f} or less", f)
         self.assertIn(
-            f"no ops/s ratio fell below {min(ops):.3f} and no read p99 ratio rose above {max(p99):.3f}",
+            f"no median ops/s ratio fell below {min(ops):.3f} and no median read p99 ratio rose above {max(p99):.3f}",
             f,
         )
+        self.assertIn("The gate is judged on the median of each order's 3 rounds", f)
+        b_ops, b_p99, y_ops = (
+            self.rounds("B", "ops"),
+            self.rounds("B", "read_p99"),
+            self.rounds("Y", "ops"),
+        )
+        self.assertEqual({len(b_ops), len(b_p99), len(y_ops)}, {18})
+        below = sum(x < 1 for x in b_ops)
+        self.assertEqual(below, sum(x < 1 for x in y_ops))
+        self.assertIn(
+            f"YCSB B's ops/s ratio went as low as {min(b_ops):.3f} and its read p99 "
+            f"ratio as high as {max(b_p99):.3f}, and the synced fill's writes/s as low "
+            f"as {min(y_ops):.3f}; {below} of {len(b_ops)} rounds were below 1 on each "
+            "of those two ops/s figures",
+            f,
+        )
+        all_ops = b_ops + y_ops + self.rounds("A", "ops")
+        all_p99 = b_p99 + self.rounds("A", "read_p99")
+        self.assertIn(
+            f"(ops/s down to {min(all_ops):.3f}, read p99 up to {max(all_p99):.3f})", f
+        )
+        cpu = self.rounds("Y", "cpu")
+        self.assertIn(
+            f"(medians per order; single rounds {min(cpu):.3f} to {max(cpu):.3f})", f
+        )
+        run_top = f"{100 * self.top_run_follower():.3f}% in the highest single run"
+        self.assertEqual(f.count(run_top), 3)
         self.assertIn(f"CPU per write is {self.span('Y_cpu')} times B's", f)
         self.assertIn(
             f"YCSB A ran at {self.span('A_ops')} times B, and its read p99 fell to {self.span('A_read_p99')}",
@@ -476,6 +523,11 @@ class Committed(unittest.TestCase):
         self.assertIn(
             f"All but at most {top:.3f}% of synced followers spun the whole 50 µs", f
         )
+        self.assertIn(
+            f"(medians per order; {100 * self.top_run_follower():.3f}% in the highest single run)",
+            f,
+        )
+        self.assertIn("(medians of 3 rounds per run order): YCSB A ran", f)
         self.assertIn(f"CPU per write rose to {two('Y_cpu')} times", f)
 
 

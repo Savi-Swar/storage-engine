@@ -311,6 +311,12 @@ class Committed(unittest.TestCase):
         v = self.figs(k)
         return f"{min(v):{fmt}} to {max(v):{fmt}}"
 
+    def run_spins(self):
+        """The spin shares of every single timed C run."""
+        out = [r["spin"] for j in self.jobs for r in self.rows(j, "Rt", "c")]
+        self.assertEqual(len(out), 4 * len(self.jobs))
+        return out
+
     def round_span(self, cell):
         v = [
             x
@@ -476,8 +482,15 @@ class Committed(unittest.TestCase):
             f,
         )
         follower = self.figs("follower_spun")
+        self.assertIn(f"in each order's median run, {100 * min(follower):.1f}% or", f)
         self.assertIn(f"{100 * min(follower):.1f}% or more of followers", f)
         self.assertIn(f"{100 * min(self.figs('leader_spun')):.1f}% of leaders", f)
+        runs = self.run_spins()
+        self.assertIn(
+            f"(in every single run, {100 * min(x['follower'] for x in runs):.2f}% or more "
+            f"of followers and {100 * min(x['leader'] for x in runs):.2f}% or more of leaders)",
+            f,
+        )
         self.assertEqual(f"{max(self.figs('leader_spun')):.3f}", "0.999")
         self.assertIn(f"almost disappears: {self.span('wake')} of B's", f)
         self.assertIn(f"gap between groups halves ({self.span('gap')} of B's)", f)
@@ -552,6 +565,10 @@ class Committed(unittest.TestCase):
         )
         self.assertIn(
             f"{100 * min(self.figs('follower_spun')):.1f}% or more of followers", f
+        )
+        self.assertIn(
+            f"({100 * min(x['follower'] for x in self.run_spins()):.2f}% or more in every run)",
+            f,
         )
         self.assertIn(
             f"wake step fell to {self.span('wake', '.2f')} of its time per write", f

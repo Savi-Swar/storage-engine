@@ -247,7 +247,8 @@ from before that change, and on fillrandom they disagree by CPU type.
 
 After (Dec 16): the group-commit handoff now spins for up to 50 µs
 before it parks. A/B tested against the build before it on 3 Linux
-runners (both run orders), it made this engine's fillrandom 1.45x to
+runners (both run orders; each range is of medians per order, of 2
+rounds each for the fills and 3 for the reads runs), it made this engine's fillrandom 1.45x to
 1.67x and fillseq 1.47x to 1.94x as fast. On 3 more runners with reads
 mixed in, YCSB A ran 1.12x to 1.29x and YCSB B 1.01x to 1.11x as fast,
 with read p99 at 0.71x to 0.77x and 0.53x to 0.94x of before. The cost
