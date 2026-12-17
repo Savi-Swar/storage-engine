@@ -15,7 +15,7 @@ size and merges neighbours (`tests/rebalance.rs`).
 
 - **The map lives in a file or in the meta group.** Every admin command
   takes `--map FILE` (a JSON file the admin owns, as before) or `--meta
-  host:port,...` (the meta group, below). Either way the admin's map is
+host:port,...` (the meta group, below). Either way the admin's map is
   the shard-id authority (`ShardMap::next_shard_id`). `ShardedClient`
   still routes by a map it is handed; it does not fetch one from the meta
   group yet.
@@ -161,50 +161,50 @@ size and merges neighbours (`tests/rebalance.rs`).
     merged away meanwhile; a `rebalance` and a `tick` at once making each
     move once; `merge_small`; and the CLI's `scan`, `del`, `split-large`,
     `move-replica`, `show-map` (with a pending change) and `resume
-    --abandon` with `--meta`. `rebalance --watch --meta` is not run by a
+--abandon` with `--meta`. `rebalance --watch --meta` is not run by a
     test. Servers do
-  not carry the map: each knows its own bounds (from its MANIFEST) and the
-  shards that split off from it (`\x00\x00rkv/children`, an engine key
-  exempt from bounds). A request for a key outside the bounds gets
-  `WrongShard{shard, start, end, addrs}`: the child that owns it if one
-  does, else this shard's own descriptor so the client can trim its map.
-  A client with a map several splits stale follows the chain; the test
-  does this with a two-shard map against a three-shard cluster.
-  **Correction, 2026-12-13 (PR 125):** following the chain did not always
-  work. Trimming can leave a hole in the client's map (a range no shard
-  covers yet). Until PR 125, a key in a hole was refused, and a scan took
-  the hole for the end of the key space and returned a short result as if
-  it were complete. Now a key in a hole is sent to the shards on its left,
-  nearest first, each asked once, until one names the owner
-  (`ShardedClient::route`). A replica also checks a read's keys against
-  its bounds again when it serves it, after its read index has applied:
-  a split that applied in between moves the key, and the read is
-  redirected instead of answered "absent", which is what it did before
-  PR 125. The check covers gets, scans, transaction reads and a merge's
-  `Export` (a frozen shard serves exports, and one clipped by a split the
-  merge did not know about would be ingested as the whole range). Writes
-  had the same gap and it lost data: a put admitted while a
-  split was in the log but not applied was applied after the split, where
-  the engine refuses the key, and the client was still answered `Ok`. Now
-  a write whose key the split moved is refused at apply, on every replica
-  alike, and the client is redirected to the new shard (the same place
-  the frozen-shard refusal sits). The loop that applies a command also
-  answered `Ok` after any error that every replica makes alike (a refused
-  key, a merge already in progress), having only logged it. Since PR 125
-  such an error is the reply, the write's session row is not recorded (a
-  retry is tried again, not acknowledged as done), and the error is
-  counted so the fault-injection suites fail on one (`docs/jepsen.md`).
-  Known gap, not reachable with one admin: a second Split logged behind a
-  first one, for a key the first moved, is taken for a resend: it is
-  answered `Ok` without splitting anything, and the parent records a
-  child that does not exist.
-  Two more, both older than PR 125 and neither reached by a test: a
-  replica that applies `MergeBegin` and crashes before its applied marker
-  is written replays the entries before it under the widened bounds, so a
-  put refused as moved the first time would apply on that replica alone;
-  and a client's scan through a hole in its map, after a merge, is refused
-  ("key not covered by the shard map") when the shard it is routed to
-  holds the start of the range but not its end.
+    not carry the map: each knows its own bounds (from its MANIFEST) and the
+    shards that split off from it (`\x00\x00rkv/children`, an engine key
+    exempt from bounds). A request for a key outside the bounds gets
+    `WrongShard{shard, start, end, addrs}`: the child that owns it if one
+    does, else this shard's own descriptor so the client can trim its map.
+    A client with a map several splits stale follows the chain; the test
+    does this with a two-shard map against a three-shard cluster.
+    **Correction, 2026-12-13 (PR 125):** following the chain did not always
+    work. Trimming can leave a hole in the client's map (a range no shard
+    covers yet). Until PR 125, a key in a hole was refused, and a scan took
+    the hole for the end of the key space and returned a short result as if
+    it were complete. Now a key in a hole is sent to the shards on its left,
+    nearest first, each asked once, until one names the owner
+    (`ShardedClient::route`). A replica also checks a read's keys against
+    its bounds again when it serves it, after its read index has applied:
+    a split that applied in between moves the key, and the read is
+    redirected instead of answered "absent", which is what it did before
+    PR 125. The check covers gets, scans, transaction reads and a merge's
+    `Export` (a frozen shard serves exports, and one clipped by a split the
+    merge did not know about would be ingested as the whole range). Writes
+    had the same gap and it lost data: a put admitted while a
+    split was in the log but not applied was applied after the split, where
+    the engine refuses the key, and the client was still answered `Ok`. Now
+    a write whose key the split moved is refused at apply, on every replica
+    alike, and the client is redirected to the new shard (the same place
+    the frozen-shard refusal sits). The loop that applies a command also
+    answered `Ok` after any error that every replica makes alike (a refused
+    key, a merge already in progress), having only logged it. Since PR 125
+    such an error is the reply, the write's session row is not recorded (a
+    retry is tried again, not acknowledged as done), and the error is
+    counted so the fault-injection suites fail on one (`docs/jepsen.md`).
+    Known gap, not reachable with one admin: a second Split logged behind a
+    first one, for a key the first moved, is taken for a resend: it is
+    answered `Ok` without splitting anything, and the parent records a
+    child that does not exist.
+    Two more, both older than PR 125 and neither reached by a test: a
+    replica that applies `MergeBegin` and crashes before its applied marker
+    is written replays the entries before it under the widened bounds, so a
+    put refused as moved the first time would apply on that replica alone;
+    and a client's scan through a hole in its map, after a merge, is refused
+    ("key not covered by the shard map") when the shard it is routed to
+    holds the start of the range but not its end.
 - **Addresses are a convention, not a lookup.** Node `n` has a base
   `host:port`; its replica of shard `s` listens on `port + s`. That is how
   every replica can name the new shard's addresses when it applies a split
@@ -288,6 +288,7 @@ size and merges neighbours (`tests/rebalance.rs`).
   splits shards over `--max-bytes`, merges one adjacent pair under
   `--min-bytes` combined, and rebalances. It refuses a minimum above half
   the maximum, so a merge cannot immediately re-split.
+
 - **The admin reads ranges only from a caught-up leader.** A replica's
   `Status` reports `is_leader` only once that leader has applied the first
   entry of its own term, the same condition it needs before it admits a
@@ -328,10 +329,9 @@ size and merges neighbours (`tests/rebalance.rs`).
   right engine's files into the left directory. That needs both groups on
   the same replica set and an engine-level "adopt these files" operation.
   After a rebalance the replica sets differ, so the built protocol copies
-  through the left shard's log instead:
-  0. The admin checks both leaders' actual ranges against its map before
-     touching anything. A stale map fails here instead of wedging a
-     shard.
+  through the left shard's log instead: 0. The admin checks both leaders' actual ranges against its map before
+  touching anything. A stale map fails here instead of wedging a
+  shard.
   1. `Freeze{into}` on the right shard. From that log position the right
      shard answers every read and write with `Frozen{into}`, and refuses
      writes at apply time too, so a write that raced the freeze into the
@@ -349,7 +349,20 @@ size and merges neighbours (`tests/rebalance.rs`).
      between resumes the purge on replay.
   3. The frozen rows are copied in key-ordered pages with `Export` (a
      linearizable scan that only a frozen shard answers) and fed to the
-     left shard's log as `Ingest` commands.
+     left shard's log as `Ingest` commands. `Ingest` takes only keys of
+     the absorbed range. Until Dec 17 it also refused every key holding
+     the transaction separator, which includes a transaction's own data,
+     lock and write rows. So a merge whose right shard held transactional
+     rows failed ("ingest key outside the merged range") and left that
+     shard frozen. It now takes a well-formed transactional row
+     (`txn::is_row`, read from the end, since a user key may end in a zero
+     byte) and range-checks its raw key like any other. Locks and
+     half-committed transactions move with their rows, and readers finish
+     them on the merged shard. Tests:
+     `a_merge_keeps_the_right_shards_transactional_rows`,
+     `a_merge_while_transfers_run_keeps_the_total` and
+     `ingest_takes_a_transactions_rows_of_the_merged_range_only` in
+     `tests/txn.rs`.
   4. `MergeEnd` on the left shard starts serving the merged range.
   5. The right group is retired.
 
@@ -360,6 +373,7 @@ size and merges neighbours (`tests/rebalance.rs`).
   while a writer hammers both halves. Every acknowledged write must be read
   back afterwards, either as itself or as a later write whose
   acknowledgement was lost.
+
 - **Shard ids are never reused.** The map records the highest id it has
   handed out (`next_id`). A retired shard's id therefore cannot come back,
   so a stale admin or client cannot confuse the two shards.
@@ -442,7 +456,7 @@ same thing at the same log position:
 2. On apply, each replica (a) flushes the memtable, (b) hard-links every
    live SSTable into the new shard's directory, (c) writes two MANIFESTs,
    each with the same files but `bounds = [start, K)` and `bounds = [K,
-   end)`, (d) opens the new engine, (e) starts a new Raft group for the new
+end)`, (d) opens the new engine, (e) starts a new Raft group for the new
    shard with the same replica set, initial log empty, term 1.
 3. Leader writes both descriptors to the meta group with `epoch + 1`.
 

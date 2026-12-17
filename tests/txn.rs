@@ -791,3 +791,264 @@ fn a_batch_that_cannot_be_answered_is_an_error_not_missing_rows() {
         vec![Some(b"v".to_vec()); 3]
     );
 }
+
+/// Dec 17: a merge copies the right shard's rows through `Ingest`, whose
+/// admission refused any key holding the transaction separator, so a merge
+/// whose right shard held transactional rows failed ("ingest key outside
+/// the merged range") and left that shard frozen. The merge must complete
+/// and the merged shard must answer every transactional read as the two
+/// shards did: committed values, an older snapshot, and a transaction whose
+/// client died between committing its primary and its secondary.
+#[test]
+fn a_merge_keeps_the_right_shards_transactional_rows() {
+    let (_cl, mut admin) = two_shards();
+    let mut c = client(&admin.map);
+    // Committed transactions on both sides of "m", the second overwriting
+    // the first, so each key has two versions.
+    let mut t = c.begin().unwrap();
+    for i in 0..ACCOUNTS {
+        t.put(&acct(i), b"1");
+    }
+    // A key ending in a zero byte: its rows hold three zero bytes in a row.
+    t.put(b"z/end\x00", b"zero");
+    c.commit(t).unwrap();
+    let old = c.timestamp().unwrap();
+    let mut t = c.begin().unwrap();
+    for i in 0..ACCOUNTS {
+        t.put(&acct(i), format!("{}", 10 + i).as_bytes());
+    }
+    c.commit(t).unwrap();
+    // A client that died after committing its primary (left shard), before
+    // its secondary (right shard): the secondary's lock and data rows stay
+    // on the right shard until a reader rolls it forward.
+    let (p, s) = (b"a/primary".to_vec(), b"z/secondary".to_vec());
+    let mut g0 = group(&admin.map, 0);
+    let mut g1 = group(&admin.map, 1);
+    let t2 = c.timestamp().unwrap();
+    let pre = |k: &[u8], v: &str| TxnOp::Prewrite {
+        start_ts: t2,
+        primary: p.clone(),
+        ttl: txn::ms(60_000),
+        muts: vec![(k.to_vec(), Some(v.as_bytes().to_vec()))],
+    };
+    assert_eq!(
+        raw(&mut g0, pre(&p, "p2")),
+        TxnReply::Outcome(txn::Outcome::Ok)
+    );
+    assert_eq!(
+        raw(&mut g1, pre(&s, "s2")),
+        TxnReply::Outcome(txn::Outcome::Ok)
+    );
+    let c2 = c.timestamp().unwrap();
+    let commit_p = TxnOp::Commit {
+        keys: vec![p.clone()],
+        start_ts: t2,
+        commit_ts: c2,
+    };
+    assert_eq!(raw(&mut g0, commit_p), TxnReply::Outcome(txn::Outcome::Ok));
+
+    admin.merge(0).unwrap();
+    assert_eq!(admin.map.shards.len(), 1);
+
+    let mut c = client(&admin.map);
+    let r = c.begin().unwrap();
+    for i in 0..ACCOUNTS {
+        assert_eq!(
+            c.txn_get(&r, &acct(i)).unwrap(),
+            Some(format!("{}", 10 + i).into_bytes()),
+            "{}",
+            String::from_utf8_lossy(&acct(i))
+        );
+    }
+    assert_eq!(
+        c.txn_get(&r, b"z/end\x00").unwrap().as_deref(),
+        Some(&b"zero"[..])
+    );
+    // The older snapshot still sees the first versions.
+    let mut g = group(&admin.map, 0);
+    for i in 0..ACCOUNTS {
+        let get = TxnOp::Get {
+            key: acct(i),
+            ts: old,
+        };
+        assert_eq!(
+            raw(&mut g, get),
+            TxnReply::Read(Read::Value(Some(b"1".to_vec()))),
+            "{}",
+            String::from_utf8_lossy(&acct(i))
+        );
+    }
+    // The dead client's secondary, copied with its lock, is rolled forward
+    // at the primary's commit timestamp.
+    assert_eq!(c.txn_get(&r, &s).unwrap().as_deref(), Some(&b"s2"[..]));
+    let check = TxnOp::Check {
+        key: s.clone(),
+        start_ts: t2,
+    };
+    assert_eq!(
+        raw(&mut g, check),
+        TxnReply::Status(txn::KeyStatus::Committed { commit_ts: c2 })
+    );
+    // New transactions run on the merged shard, and plain keys still may
+    // not alias transactional rows.
+    let mut t = c.begin().unwrap();
+    t.put(&acct(1), b"after");
+    c.commit(t).unwrap();
+    let r = c.begin().unwrap();
+    assert_eq!(
+        c.txn_get(&r, &acct(1)).unwrap().as_deref(),
+        Some(&b"after"[..])
+    );
+    assert!(c.put(b"z/x\x00\x00l", b"v").is_err());
+}
+
+/// A merge while transfers run across the two shards: the merge completes,
+/// every snapshot before, during and after it sees the same total (a lock
+/// or a half-committed transfer copied from the right shard is finished or
+/// rolled back on the merged one, never lost), and transfers commit on the
+/// merged shard afterwards. The workers keep the two-shard map and find the
+/// merge through the right shard's Frozen reply.
+#[test]
+fn a_merge_while_transfers_run_keeps_the_total() {
+    let (_cl, mut admin) = two_shards();
+    let mut c = client(&admin.map);
+    let mut t = c.begin().unwrap();
+    for i in 0..ACCOUNTS {
+        t.put(&acct(i), START.to_string().as_bytes());
+    }
+    c.commit(t).unwrap();
+    let want = START * ACCOUNTS as i64;
+
+    let stop = Arc::new(AtomicBool::new(false));
+    let committed = Arc::new(AtomicU64::new(0));
+    let errors = Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
+    let mut workers = Vec::new();
+    for w in 0..4u64 {
+        let map = admin.map.clone();
+        let (stop, committed, errors) = (stop.clone(), committed.clone(), errors.clone());
+        workers.push(std::thread::spawn(move || {
+            let mut c = client(&map);
+            let mut n = w;
+            while !stop.load(Ordering::Relaxed) {
+                n = n
+                    .wrapping_mul(6364136223846793005)
+                    .wrapping_add(1442695040888963407);
+                let from = (n >> 33) as usize % ACCOUNTS;
+                let to = (from + 1 + (n >> 40) as usize % (ACCOUNTS - 1)) % ACCOUNTS;
+                let r = (|| -> Result<_, TxnError> {
+                    let mut t = c.begin()?;
+                    let a = balance(c.txn_get(&t, &acct(from))?);
+                    let b = balance(c.txn_get(&t, &acct(to))?);
+                    t.put(&acct(from), (a - 7).to_string().as_bytes());
+                    t.put(&acct(to), (b + 7).to_string().as_bytes());
+                    c.commit(t)
+                })();
+                match r {
+                    Ok(_) => {
+                        committed.fetch_add(1, Ordering::Relaxed);
+                    }
+                    Err(TxnError::Conflict(_)) => {}
+                    Err(e) => errors.lock().unwrap().push(e.to_string()),
+                }
+            }
+        }));
+    }
+    let wait_for = |n: u64| {
+        let deadline = Instant::now() + Duration::from_secs(120);
+        while committed.load(Ordering::Relaxed) < n && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        committed.load(Ordering::Relaxed)
+    };
+    let before = wait_for(20);
+    assert!(before >= 20, "only {before} transfers before the merge");
+    assert_eq!(total(&mut c), want);
+
+    admin.merge(0).unwrap();
+    assert_eq!(admin.map.shards.len(), 1);
+    let mut m = client(&admin.map);
+    assert_eq!(total(&mut m), want);
+
+    let at_merge = committed.load(Ordering::Relaxed);
+    let after = wait_for(at_merge + 20);
+    stop.store(true, Ordering::Relaxed);
+    for w in workers {
+        w.join().unwrap();
+    }
+    assert!(
+        after >= at_merge + 20,
+        "only {} transfers after the merge",
+        after - at_merge
+    );
+    assert_eq!(total(&mut m), want);
+    let errors = errors.lock().unwrap();
+    assert!(
+        errors.is_empty(),
+        "{} transfers failed: {:?}",
+        errors.len(),
+        &errors[..errors.len().min(5)]
+    );
+    eprintln!("transfers: {before} before the merge, {after} in all");
+}
+
+/// Ingest admission during a merge, probed directly with the merge held
+/// open after MergeBegin: a transaction's rows of the right range are
+/// taken, its rows of the left range and malformed separator keys are
+/// refused, as plain keys of the left range are; the held merge then
+/// completes.
+#[test]
+fn ingest_takes_a_transactions_rows_of_the_merged_range_only() {
+    let (_cl, mut admin) = two_shards();
+    let mut c = client(&admin.map);
+    let mut t = c.begin().unwrap();
+    t.put(b"a", b"left");
+    t.put(b"z", b"right");
+    c.commit(t).unwrap();
+    let mut right = group(&admin.map, 1);
+    assert_eq!(
+        right.call(RequestKind::Freeze { into: 0 }).unwrap(),
+        ResponseBody::Ok
+    );
+    let mut left = group(&admin.map, 0);
+    let begin = RequestKind::MergeBegin {
+        right: 1,
+        end: vec![],
+    };
+    assert_eq!(left.call(begin).unwrap(), ResponseBody::Ok);
+
+    let ingest = |c: &mut Client, k: Vec<u8>| {
+        c.call(RequestKind::Ingest {
+            kvs: vec![(k, b"v".to_vec())],
+        })
+    };
+    for (k, why) in [
+        (txn::data_key(b"a/x", 5), "a data row of the left range"),
+        (txn::lock_key(b"a"), "a lock of the left range"),
+        (b"a/y".to_vec(), "a plain key of the left range"),
+        (b"z\x00\x00q".to_vec(), "an unknown row family"),
+        (b"z\x00\x00l\x00".to_vec(), "a lock row with a suffix"),
+        (b"z\x00\x00d\x00\x00\x00".to_vec(), "a short timestamp"),
+        (b"\x00\x00rkv/tso".to_vec(), "the oracle's row"),
+    ] {
+        assert!(
+            matches!(
+                ingest(&mut left, k),
+                Err(lsm::replicated::ClientError::Rejected(_))
+            ),
+            "{why} was taken"
+        );
+    }
+    // A data row with no write record is invisible to readers.
+    assert_eq!(
+        ingest(&mut left, txn::data_key(b"z/new", 5)).unwrap(),
+        ResponseBody::Ok
+    );
+
+    admin.merge(0).unwrap();
+    assert_eq!(admin.map.shards.len(), 1);
+    let mut c = client(&admin.map);
+    let r = c.begin().unwrap();
+    assert_eq!(c.txn_get(&r, b"a").unwrap().as_deref(), Some(&b"left"[..]));
+    assert_eq!(c.txn_get(&r, b"z").unwrap().as_deref(), Some(&b"right"[..]));
+    assert_eq!(c.txn_get(&r, b"z/new").unwrap(), None);
+}
