@@ -276,6 +276,11 @@ enum Cmd {
         tick_ms: u64,
         #[arg(long, default_value_t = 15)]
         election_tick: usize,
+        #[arg(long, default_value_t = 10_000)]
+        snapshot_threshold: u64,
+        /// Honour fault-injection requests from the jepsen harness.
+        #[arg(long)]
+        chaos: bool,
     },
     /// Finish the structural change an admin left pending in the meta
     /// group's map (it stopped, or the cluster refused a step), or with
@@ -490,6 +495,8 @@ fn main() {
             peers,
             tick_ms,
             election_tick,
+            snapshot_threshold,
+            chaos,
         } => {
             let report = std::panic::take_hook();
             std::panic::set_hook(Box::new(move |info| {
@@ -508,6 +515,8 @@ fn main() {
             cfg.shard = META_SHARD;
             cfg.tick = Duration::from_millis(tick_ms);
             cfg.election_tick = election_tick;
+            cfg.snapshot_threshold = snapshot_threshold;
+            cfg.chaos = chaos;
             cfg.cluster_id = cli.cluster_id;
             let h = Server::start(cfg).expect("start meta replica");
             eprintln!("rkv meta replica {id} at {addr}");
