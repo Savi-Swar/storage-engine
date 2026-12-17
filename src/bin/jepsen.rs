@@ -52,13 +52,13 @@
 //! with `kill -9` at a random moment; a later turn finds the step pending
 //! and runs `rkv resume --meta`), `admin-race` (two admins at once on one
 //! key or on two), `resume-race` (an admin with a `resume` beside it, and
-//! two resumes at once for a pending step). Clients route as with
-//! the split nemesis (their own stale map, `WrongShard` replies), and the
-//! reader pinned to each node asks that node's replica of whichever shard
+//! two resumes at once for a pending step). The clients take their map
+//! from the meta group (`ShardedClient::connect`) and fetch it again when
+//! a shard's reply says it is stale, and the reader pinned to each node asks that node's replica of whichever shard
 //! the newest map gives the key. After the final heal `rkv resume --meta`
 //! runs until nothing is pending. Beside the linearizability check, the
 //! map is checked (`lsm::map_check`, the report's `meta.map_checks`): no
-//! reader sees an epoch go back, one epoch names one map, every map's
+//! reader and no client sees an epoch go back, one epoch names one map, every map's
 //! shards cover the key space without overlap, every change an admin
 //! reported done is in the map, nothing is pending at the end, every
 //! shard's leader serves the range and replicas the final map gives it,
@@ -90,8 +90,8 @@ use lsm::linearizability::{
     BUDGET,
 };
 use lsm::map_check::{
-    epoch_regressions, final_read_problem, layout_problems, op_recorded, served_mismatch, EpochLog,
-    MapRead,
+    client_epoch_step, epoch_regressions, final_read_problem, layout_problems, op_recorded,
+    served_mismatch, EpochLog, MapRead,
 };
 use lsm::replicated::shard::shard_addr;
 use lsm::replicated::{
@@ -1173,9 +1173,12 @@ fn main() {
         let stats = stats.clone();
         let keys = args.keys;
         let op_timeout = Duration::from_millis(args.op_timeout_ms);
+        let meta_run = meta_run.clone();
         workers.push(thread::spawn(move || {
             let mut rng = StdRng::seed_from_u64(args.seed * 1000 + w as u64);
-            let mut client: Box<dyn Register> = if sharded {
+            let mut client: Box<dyn Register> = if let Some(run) = meta_run {
+                Box::new(MetaRouted::connect(run, w as usize, op_timeout))
+            } else if sharded {
                 Box::new(routed_client(addrs, op_timeout))
             } else {
                 let mut c = Client::new(addrs);
@@ -2314,19 +2317,85 @@ const ADMIN_KILL_WITHIN_MS: u64 = 400;
 /// out one pending merge, the slower is refused after the faster finished.
 const MERGE_ALREADY_DONE: &str = "no merge in progress";
 
-/// A register client that routes over a shard map: its own copy of the
-/// one-shard map, stale from the first split on and corrected only by
-/// `WrongShard` replies.
-///
-/// Meta mode's clients come from here as well. Once `ShardedClient` can
-/// fetch its map from the meta group, this is the one place to change:
-/// build the client from the meta replicas' addresses instead (`main` has
-/// them as `meta_addrs`). Nothing else in the harness reads a client's map.
+/// The split nemesis's register client (not meta mode's): it routes over
+/// its own copy of the one-shard map, stale from the first split on and
+/// corrected only by `WrongShard` replies.
 fn routed_client(addrs: Vec<String>, op_timeout: Duration) -> ShardedClient {
     let nodes = (1..=addrs.len() as u64).zip(addrs).collect();
     let mut c = ShardedClient::new(ShardMap::single(nodes));
     c.timeout = op_timeout;
     c
+}
+
+/// Meta mode's register client: a `ShardedClient` of the meta group
+/// (`ShardedClient::connect`). It fetches the map when it starts, and again
+/// when a shard answers `WrongShard` or `Frozen` or does not answer, so the
+/// run exercises that refresh under the faults. After every request the
+/// epoch of its map is held against the highest it has had
+/// (`client_epoch_never_goes_back`), and when it is dropped its fetch
+/// counts join the report (`meta.client_map`).
+struct MetaRouted {
+    c: ShardedClient,
+    run: Arc<MetaRun>,
+    who: usize,
+    epoch: u64,
+}
+
+impl MetaRouted {
+    fn connect(run: Arc<MetaRun>, who: usize, op_timeout: Duration) -> MetaRouted {
+        let mut c = ShardedClient::connect(run.addrs.clone(), 0)
+            .unwrap_or_else(|e| panic!("client {who}: no map from the meta group: {e:?}"));
+        c.timeout = op_timeout;
+        let epoch = c.map().epoch;
+        MetaRouted { c, run, who, epoch }
+    }
+
+    fn seen(&mut self) {
+        let now = self.c.map().epoch;
+        self.run.client_steps.fetch_add(1, Ordering::Relaxed);
+        if let Some(problem) = client_epoch_step(self.who, &mut self.epoch, now) {
+            self.run.client_problems.lock().unwrap().push(problem);
+        }
+    }
+}
+
+impl Register for MetaRouted {
+    fn get(&mut self, key: &[u8]) -> Result<Option<Vec<u8>>, ClientError> {
+        let r = self.c.get(key);
+        self.seen();
+        r
+    }
+    fn put(&mut self, key: &[u8], value: &[u8]) -> Result<(), ClientError> {
+        let r = self.c.put(key, value);
+        self.seen();
+        r
+    }
+}
+
+impl Drop for MetaRouted {
+    fn drop(&mut self) {
+        let s = &self.c.map_stats;
+        let mut t = self.run.client_map.lock().unwrap();
+        t.clients += 1;
+        t.fetches += s.fetches;
+        t.adopted += s.adopted;
+        t.unanswered += s.failed;
+        t.highest_epoch = t.highest_epoch.max(self.epoch);
+    }
+}
+
+/// What the register clients' map fetches came to (the report's
+/// `meta.client_map`), summed over the clients.
+#[derive(Default, serde::Serialize)]
+struct ClientMapCounts {
+    clients: u64,
+    /// Requests for the map sent to the meta group (each client's first
+    /// included), those that brought a newer map, and those not answered.
+    fetches: u64,
+    adopted: u64,
+    unanswered: u64,
+    /// The highest epoch any client's map reached.
+    highest_epoch: u64,
 }
 
 /// `rkv init-map --meta`: the first map, one shard on every data node.
@@ -2775,6 +2844,12 @@ struct MetaRun {
     acks_checked: AtomicU64,
     ack_problems: Mutex<Vec<String>>,
     acks_unverified: Mutex<Vec<String>>,
+    /// The register clients ([`MetaRouted`]): requests after which a
+    /// client's epoch was looked at, the times it had gone down, and the
+    /// clients' fetch counts.
+    client_steps: AtomicU64,
+    client_problems: Mutex<Vec<String>>,
+    client_map: Mutex<ClientMapCounts>,
 }
 
 impl MetaRun {
@@ -2795,6 +2870,9 @@ impl MetaRun {
             acks_checked: AtomicU64::new(0),
             ack_problems: Mutex::new(Vec::new()),
             acks_unverified: Mutex::new(Vec::new()),
+            client_steps: AtomicU64::new(0),
+            client_problems: Mutex::new(Vec::new()),
+            client_map: Mutex::new(ClientMapCounts::default()),
         }
     }
 
@@ -2835,19 +2913,26 @@ impl MetaRun {
         let Ok(Some(m)) = r else {
             return Err("the meta group holds no map".into());
         };
-        let (new, problems) = self.log.lock().unwrap().record(&m);
+        self.took(&m);
+        Ok(m)
+    }
+
+    /// One map a read returned: held against the other maps of its epoch,
+    /// its layout checked the first time the epoch is seen, and kept as
+    /// the newest if it is.
+    fn took(&self, m: &ShardMap) {
+        let (new, problems) = self.log.lock().unwrap().record(m);
         self.epoch_problems.lock().unwrap().extend(problems);
         if new {
             self.layout_problems
                 .lock()
                 .unwrap()
-                .extend(layout_problems(&m));
+                .extend(layout_problems(m));
         }
         let mut latest = self.latest.lock().unwrap();
         if latest.as_ref().is_none_or(|l| l.epoch < m.epoch) {
             *latest = Some(m.clone());
         }
-        Ok(m)
     }
 
     /// [`MetaRun::read_map`], tried again for up to `within` (a fault on
@@ -3281,6 +3366,36 @@ impl MetaRun {
                 self.acks_unverified.lock().unwrap().clone(),
             ));
         }
+        // The clients' own maps. A client whose epoch is above the final
+        // map's has a map the meta group never gave.
+        let client_map = self.client_map.lock().unwrap();
+        let mut client_problems = self.client_problems.lock().unwrap().clone();
+        if let Some(m) = last
+            .map
+            .as_ref()
+            .filter(|m| client_map.highest_epoch > m.epoch)
+        {
+            client_problems.push(format!(
+                "a client's map reached epoch {}, above the final map's {}",
+                client_map.highest_epoch, m.epoch
+            ));
+        }
+        // Clients that never took a newer map although the map changed
+        // did not exercise the refresh: not a pass.
+        let stale = admins_ran
+            && counts.splits + counts.merges > 0
+            && client_map.clients > 0
+            && client_map.adopted == 0;
+        checks.push(MapCheck::new(
+            "client_epoch_never_goes_back",
+            self.client_steps.load(Ordering::Relaxed),
+            client_problems,
+            if stale {
+                vec!["the map changed and no client fetched a newer one".to_string()]
+            } else {
+                vec![]
+            },
+        ));
         let final_state_compared = last.sound();
         checks.extend(last.checks);
         let line = |c: &MapCheck| format!("map check {}: {}", c.name, c.problems.join("; "));
@@ -3307,6 +3422,7 @@ impl MetaRun {
             // Not visible from outside: the `rkv` admin commands do not
             // print how many of their CASes lost (`MetaAdmin::conflicts`).
             "cas_conflicts": serde_json::Value::Null,
+            "client_map": *client_map,
             "map_reads": reads.len(),
             "map_read_failures": self.read_failures.load(Ordering::Relaxed),
             "epochs_seen": epochs,
@@ -3517,6 +3633,130 @@ mod tests {
         assert_eq!(r.json["admin"]["died_of_signal"][0], line);
         // It is no kind of failure the cluster gave.
         assert_eq!(run.counts.lock().unwrap().failures.len(), 1);
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    /// The report of a run with nothing wrong in it, then with one thing
+    /// wrong at a time: each lands in its own check, and in the list that
+    /// decides the exit code.
+    #[test]
+    fn each_wrong_thing_fails_its_own_check_in_the_report() {
+        let dir = std::env::temp_dir().join(format!("jepsen-report-{}", std::process::id()));
+        let nodes: BTreeMap<u64, String> = [(1, "a:1".to_string())].into();
+        let one = ShardMap::single(nodes);
+        let mut two = one.clone();
+        two.epoch = one.epoch + 1;
+        let pass = |name| MapCheck::new(name, 1, vec![], vec![]);
+        let run = |spoil: &dyn Fn(&MetaRun)| -> MetaReport {
+            let run = MetaRun::new(PathBuf::from("rkv"), vec![], dir.clone(), Instant::now());
+            for (i, m) in [&one, &two].into_iter().enumerate() {
+                run.took(m);
+                run.reads.lock().unwrap().push(MapRead {
+                    invoke: 10 * i as u64,
+                    respond: 10 * i as u64 + 5,
+                    epoch: m.epoch,
+                });
+            }
+            run.client_steps.store(4, Ordering::Relaxed);
+            *run.client_map.lock().unwrap() = ClientMapCounts {
+                clients: 1,
+                fetches: 2,
+                adopted: 1,
+                unanswered: 0,
+                highest_epoch: two.epoch,
+            };
+            run.counts.lock().unwrap().splits = 1;
+            run.acks_checked.store(1, Ordering::Relaxed);
+            spoil(&run);
+            run.report(
+                MetaFinal {
+                    map: Some(two.clone()),
+                    checks: vec![pass("nothing_pending_after_final_resume")],
+                },
+                true,
+            )
+        };
+        let failed_checks = |r: &MetaReport| -> Vec<String> {
+            let checks = r.json["map_checks"].as_object().unwrap();
+            assert_eq!(checks.len(), 6);
+            checks
+                .iter()
+                .filter(|(_, c)| c["result"] == "fail")
+                .map(|(name, _)| name.clone())
+                .collect()
+        };
+        let clean = run(&|_| {});
+        assert!(clean.failed.is_empty() && clean.undecided.is_empty() && clean.invalid.is_empty());
+        assert!(failed_checks(&clean).is_empty());
+        assert_eq!(clean.json["client_map"]["adopted"], 1);
+
+        let spoiled: [(&str, &dyn Fn(&MetaRun)); 6] = [
+            ("epoch_never_goes_back", &|r| {
+                r.reads.lock().unwrap().push(MapRead {
+                    invoke: 100,
+                    respond: 105,
+                    epoch: one.epoch,
+                })
+            }),
+            ("one_map_per_epoch", &|r| {
+                let mut other = two.clone();
+                other.pending = Some(MapOp::Merge { left: 0, right: 1 });
+                r.took(&other);
+            }),
+            ("shards_cover_key_space_without_overlap", &|r| {
+                let mut gap = two.clone();
+                gap.epoch += 1;
+                gap.shards[0].end = b"m".to_vec();
+                r.took(&gap);
+            }),
+            ("acknowledged_changes_recorded", &|r| {
+                r.ack_problems.lock().unwrap().push("x".into())
+            }),
+            ("client_epoch_never_goes_back", &|r| {
+                r.client_problems.lock().unwrap().push("x".into())
+            }),
+            ("client_epoch_never_goes_back", &|r| {
+                r.client_map.lock().unwrap().highest_epoch = two.epoch + 1
+            }),
+        ];
+        for (name, spoil) in spoiled {
+            let r = run(spoil);
+            assert_eq!(failed_checks(&r), vec![name.to_string()]);
+            assert_eq!(r.failed.len(), 1, "{name}");
+            assert!(r.failed[0].starts_with(&format!("map check {name}: ")));
+            assert!(r.undecided.is_empty(), "{name}");
+        }
+        // A failed final check fails the report too.
+        let r = run(&|_| {});
+        assert!(r.failed.is_empty());
+        let late = MetaRun::new(PathBuf::from("rkv"), vec![], dir.clone(), Instant::now());
+        late.took(&one);
+        let r = late.report(
+            MetaFinal {
+                map: Some(one.clone()),
+                checks: vec![MapCheck::new(
+                    "nothing_pending_after_final_resume",
+                    1,
+                    vec!["still pending".into()],
+                    vec![],
+                )],
+            },
+            false,
+        );
+        assert_eq!(r.failed.len(), 1);
+        assert_eq!(r.json["final_state_compared"], false);
+        // Undecided, each for its own reason: the clients never took a
+        // newer map although a split went through; no admin change went
+        // through at all; an acknowledged change could not be looked up.
+        let r = run(&|r| r.client_map.lock().unwrap().adopted = 0);
+        assert!(r.failed.is_empty());
+        assert_eq!(r.undecided.len(), 1);
+        assert!(r.undecided[0].contains("client_epoch_never_goes_back"));
+        let r = run(&|r| r.counts.lock().unwrap().splits = 0);
+        assert!(r.undecided.iter().any(|u| u.contains("no admin change")));
+        let r = run(&|r| r.acks_unverified.lock().unwrap().push("x".into()));
+        assert_eq!(r.undecided.len(), 1);
+        assert!(r.undecided[0].contains("acknowledged_changes_recorded"));
         let _ = fs::remove_dir_all(dir);
     }
 

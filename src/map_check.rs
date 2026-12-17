@@ -239,6 +239,20 @@ pub fn served_mismatch(d: &ShardDesc, s: &StatusInfo) -> Option<String> {
     None
 }
 
+/// One step of a client's view of the map: `last` is the highest epoch
+/// its map has had, `now` the epoch after its latest request. A client of
+/// the meta group adopts a fetched map only if its epoch is higher, so its
+/// epoch never goes down. Returns the problem if it did.
+pub fn client_epoch_step(client: usize, last: &mut u64, now: u64) -> Option<String> {
+    if now < *last {
+        return Some(format!(
+            "client {client}'s map went from epoch {last} back to epoch {now}"
+        ));
+    }
+    *last = now;
+    None
+}
+
 /// Whether map `m` records `op` as done and no longer pending: a split's
 /// new shard is there and starts at the split key (whatever parent `op`
 /// names: an admin reports the key and the new id only), a merge's right
@@ -305,6 +319,21 @@ pub fn final_read_problem(events: &[Event], read: u64) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_clients_epoch_may_stay_or_rise_but_not_fall() {
+        let mut last = 0;
+        for now in [1, 1, 3, 3, 7] {
+            assert_eq!(client_epoch_step(2, &mut last, now), None);
+            assert_eq!(last, now);
+        }
+        let problem = client_epoch_step(2, &mut last, 6).unwrap();
+        assert!(problem.contains("client 2") && problem.contains("from epoch 7 back to epoch 6"));
+        // The highest epoch stays the mark: 6 again is still a step back.
+        assert_eq!(last, 7);
+        assert!(client_epoch_step(2, &mut last, 6).is_some());
+        assert_eq!(client_epoch_step(2, &mut last, 7), None);
+    }
 
     fn read(invoke: u64, respond: u64, epoch: u64) -> MapRead {
         MapRead {

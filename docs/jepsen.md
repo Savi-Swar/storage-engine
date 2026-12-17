@@ -353,11 +353,12 @@ meta mode, the one nemesis thread does one thing at a time):
     `resume-race`), or one that is killed in turn (with `admin-kill`).
   - The admins that are running when the run ends are killed too.
 
-Clients route as with the split nemesis: each has its own copy of the
-one-shard map and learns of splits and merges from `WrongShard` replies
-only. (`routed_client` in `src/bin/jepsen.rs` is the one place that
-builds them; switching them to a `ShardedClient` that fetches its map
-from the meta group is a change there and nowhere else.) The reader
+The clients are clients of the meta group (`ShardedClient::connect`,
+`MetaRouted` in `src/bin/jepsen.rs`): each fetches the map when it
+starts and again when a shard answers `WrongShard` or `Frozen` or does
+not answer, so the client's map refresh runs under the same faults. The
+report's `meta.client_map` sums their fetches, the fetches that brought
+a newer map and the ones the meta group did not answer. The reader
 pinned to each node asks that node's replica of whichever shard the
 newest map gives the key, so followers of every shard serve reads.
 
@@ -374,6 +375,7 @@ The map checks (`src/map_check.rs`; the report's `meta.map_checks`, each
 | --- | --- |
 | `epoch_never_goes_back` | Three readers, one starting at each meta replica, read the map every 15 ms, and every other read the harness makes is recorded too. A read sent after another was answered never returns an older epoch (reads that overlap may come back in either order). A read that finds no map counts as epoch 0. |
 | `one_map_per_epoch` | Two reads that return one epoch return the same map, and the next shard id never goes down from one epoch to a later one. |
+| `client_epoch_never_goes_back` | After every request of a register client, the epoch of its map is not below the highest it has had, and at the end no client's epoch is above the final map's. Undecided if splits or merges went through and no client ever fetched a newer map. |
 | `shards_cover_key_space_without_overlap` | In every map read: the shards are in key order, each ends where the next starts, the first starts at the beginning and the last runs to the end; no id twice; every replica on a known node. |
 | `acknowledged_changes_recorded` | When an admin exits 0 it has printed the step it did. Once every admin of that turn has exited, the map is read again: a split's new shard must be there and start at the key, a merge's right shard must be gone, and the step must not be pending. |
 | `nothing_pending_after_final_resume` | The final map has no pending step. |
@@ -406,10 +408,12 @@ listed in `died_of_signal` and under `node_problems`, and the run exits 4
 like one whose node exited on its own. `cas_conflicts` is `null`: the `rkv` commands do not
 print how many of their CASes lost, so the harness cannot see them.
 
-Known issue, tolerated and counted (PR 148 is fixing it): of two runners
-carrying out one pending merge, the slower can exit with `no merge in
-progress ... it stays pending` although the faster finished the merge.
-When an admin exits with that error the harness reads the map again:
+Two runners of one pending merge, tolerated and counted: the slower
+one's `MergeEnd` is refused with `no merge in progress` once the
+faster's has applied. Since PR 148 the admin then waits for the map to
+record the step and exits 0; before it, and still when that wait runs
+out, it exits with `no merge in progress ... it stays pending`. When an
+admin exits with that error the harness reads the map again:
 `merge_double_run_tolerated` counts the times it showed the merge
 recorded and nothing pending, `merge_double_run_still_pending` the times
 it did not (the next turn's resume then finishes it), and
@@ -428,8 +432,7 @@ above zero, then runs the same seed without the break and requires exit
 same step, so that overwrite changes nothing; it takes a race on two
 different keys to show.
 
-What meta mode does not do: the clients do not read the map from the
-meta group; replicas are never moved (`rebalance`, `move-replica`,
+What meta mode does not do: replicas are never moved (`rebalance`, `move-replica`,
 `add-node` are not exercised, so every shard stays on every node);
 `resume --abandon` is never used; the learner and skew nemeses and
 `--txn` are not combined with it; and a replica left behind by a split
