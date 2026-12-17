@@ -223,15 +223,17 @@ size and merges neighbours (`tests/rebalance.rs`).
   `leader` field (the Raft leader's id) is unchanged, and `rkv status`
   prints only that field, so its output does not change.
   - The failure this prevents was inferred, not traced. Before the rule,
-    one run in about 68 of the meta-group admin's merge-rounds test
-    (`tests/meta_admin.rs`, two admins resuming one pending merge), under
+    one run in about 68 of the meta-group admin's merge-rounds test (a
+    test of the meta-group admin's PR, two admins resuming one pending
+    merge; counts from that PR's development runs, not committed), under
     a load average of 12 from other work, ended with the map recording a
     merge while shard 0 served only its pre-merge range. Both runners had
     returned `Ok`. The likely order of events: a leader elected just after
     the split reported the pre-split range, `Admin::merge` read the left
     shard's end as the right shard's and took the merge as done, and
     retired the right shard's followers. After the rule, 0 of 61 runs
-    failed.
+    failed, which shows nothing either way: at 1 in 68, 0 of 61 happens
+    about 41% of the time with no fix at all.
   - `tests/leader_status.rs` shows the rule holds, deterministically. A
     failpoint (`ServerHandle::hold_apply`, chaos only, in-process) stops
     one follower applying while a split commits and while it wins a
