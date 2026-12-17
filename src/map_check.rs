@@ -146,25 +146,27 @@ pub fn layout_problems(m: &ShardMap) -> Vec<String> {
 pub struct EpochLog {
     /// Epoch -> (the map as JSON, its next shard id).
     seen: BTreeMap<u64, (String, u64)>,
+    /// Other maps seen under an epoch, each reported once.
+    others: BTreeSet<(u64, String)>,
 }
 
 impl EpochLog {
     /// Record one map a reader was given. Returns whether its epoch is new
     /// to the log, and what is wrong: another map was seen under this
-    /// epoch, or the next shard id is below an older epoch's (or above a
-    /// newer one's), so an id could be handed out twice.
+    /// epoch (said once per such map, however often it is read), or the
+    /// next shard id is below an older epoch's (or above a newer one's),
+    /// so an id could be handed out twice.
     pub fn record(&mut self, m: &ShardMap) -> (bool, Vec<String>) {
         let json = serde_json::to_string(m).unwrap_or_default();
         let next = m.next_shard_id();
         if let Some((old, _)) = self.seen.get(&m.epoch) {
-            let problems = if *old == json {
-                Vec::new()
-            } else {
-                vec![format!(
+            let mut problems = Vec::new();
+            if *old != json && self.others.insert((m.epoch, json.clone())) {
+                problems.push(format!(
                     "epoch {} named two maps: {old} and {json}",
                     m.epoch
-                )]
-            };
+                ));
+            }
             return (false, problems);
         }
         let mut problems = Vec::new();
@@ -238,16 +240,28 @@ pub fn served_mismatch(d: &ShardDesc, s: &StatusInfo) -> Option<String> {
 }
 
 /// Whether map `m` records `op` as done and no longer pending: a split's
-/// new shard is there and starts at the split key, a merge's right shard
-/// is gone and its left one is not, a move's replica is on the new node
-/// only.
+/// new shard is there and starts at the split key (whatever parent `op`
+/// names: an admin reports the key and the new id only), a merge's right
+/// shard is gone (ids are never reused; the left one may itself have been
+/// merged away since), a move's replica is on the new node only.
 pub fn op_recorded(m: &ShardMap, op: &MapOp) -> bool {
-    if m.pending.as_ref() == Some(op) {
+    let pending = match (&m.pending, op) {
+        (
+            Some(MapOp::Split {
+                at: a,
+                new_shard: n,
+                ..
+            }),
+            MapOp::Split { at, new_shard, .. },
+        ) => a == at && n == new_shard,
+        (p, op) => p.as_ref() == Some(op),
+    };
+    if pending {
         return false;
     }
     match op {
         MapOp::Split { at, new_shard, .. } => m.get(*new_shard).is_some_and(|d| d.start == *at),
-        MapOp::Merge { left, right } => m.get(*right).is_none() && m.get(*left).is_some(),
+        MapOp::Merge { right, .. } => m.get(*right).is_none(),
         MapOp::Move { shard, from, to } => m
             .get(*shard)
             .is_some_and(|d| d.replicas.contains(to) && !d.replicas.contains(from)),
@@ -414,6 +428,13 @@ mod tests {
         let (new, problems) = log.record(&b);
         assert!(!new);
         assert!(problems[0].contains("named two maps"), "{problems:?}");
+        // Said once, however often that map is read again; the first map
+        // read again is no problem; a third map is.
+        assert_eq!(log.record(&b), (false, vec![]));
+        assert_eq!(log.record(&a), (false, vec![]));
+        let mut third = a.clone();
+        third.pending = Some(MapOp::Merge { left: 0, right: 2 });
+        assert_eq!(log.record(&third).1.len(), 1);
         // A newer epoch whose allocator is behind an older one's.
         let mut c = three_shards(); // next id 3
         c.epoch = 5;
@@ -502,17 +523,31 @@ mod tests {
             new_shard: 7,
         };
         assert!(!op_recorded(&m, &absent));
-        // Recorded in the layout but still claimed: not done.
+        // Recorded in the layout but still claimed: not done, whatever
+        // parent the claim names.
         let mut pending = m.clone();
         pending.pending = Some(split.clone());
         assert!(!op_recorded(&pending, &split));
-        // A merge: the right shard gone, the left one still there.
+        let from_another_parent = MapOp::Split {
+            shard: 5,
+            at: b"b".to_vec(),
+            new_shard: 2,
+        };
+        assert!(!op_recorded(&pending, &from_another_parent));
+        assert!(op_recorded(&m, &from_another_parent));
+        // Another step pending does not undo this one.
+        pending.pending = Some(MapOp::Merge { left: 2, right: 1 });
+        assert!(op_recorded(&pending, &split));
+        // A merge: the right shard gone, also once the left one has been
+        // merged away in turn; not while it is still claimed.
         let merge = MapOp::Merge { left: 0, right: 2 };
         assert!(!op_recorded(&m, &merge));
         let mut merged = m.clone();
         merged.apply_merge(0, 2);
         assert!(op_recorded(&merged, &merge));
-        assert!(!op_recorded(&merged, &MapOp::Merge { left: 9, right: 2 }));
+        assert!(op_recorded(&merged, &MapOp::Merge { left: 9, right: 2 }));
+        merged.pending = Some(merge.clone());
+        assert!(!op_recorded(&merged, &merge));
         let mv = MapOp::Move {
             shard: 1,
             from: 3,
