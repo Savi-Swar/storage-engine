@@ -38,7 +38,7 @@
 //! rkv add-node  --meta $M 4=127.0.0.1:7400
 //! rkv rebalance --meta $M
 //! rkv show-map  --meta $M
-//! rkv get       --meta $M key            # routes by the meta group's map
+//! rkv get       --meta $M key            # fetches the meta group's map, routes by it
 //! rkv resume    --meta $M                # finish a change an admin left pending
 //! ```
 //!
@@ -66,7 +66,7 @@ enum Target {
     Addrs(Client),
     // Boxed: the sharded client is several times the size of `Client`.
     Map(PathBuf, Box<ShardedClient>),
-    /// Routed by the meta group's map.
+    /// Routed by the meta group's map, which the client fetches.
     Meta(Box<ShardedClient>),
 }
 
@@ -77,13 +77,11 @@ impl Target {
                 map.is_none() && addr.is_empty(),
                 "give one of --addr, --map, --meta"
             );
-            // Read once; what the client learns is not written back (the
+            // The client fetches the map, and again if a shard's reply
+            // says it is stale. What it learns is not written back (the
             // meta group's map is changed by admins only).
-            let m = MetaAdmin::new(meta, cluster)
-                .map()
-                .expect("read the shard map");
-            let mut c = ShardedClient::new(m);
-            c.cluster = cluster;
+            let c = ShardedClient::connect(meta, cluster)
+                .unwrap_or_else(|e| fail("read the shard map", e));
             return Target::Meta(Box::new(c));
         }
         match map {
@@ -213,7 +211,8 @@ enum Cmd {
         /// Shard map file (routes by key instead of --addr).
         #[arg(long)]
         map: Option<PathBuf>,
-        /// Meta group replicas: route by the map it holds.
+        /// Meta group replicas: route by the map it holds (fetched at
+        /// start, and again if a shard's reply says it is stale).
         #[arg(long, value_delimiter = ',')]
         meta: Vec<String>,
         key: String,
