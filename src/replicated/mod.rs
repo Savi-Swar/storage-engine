@@ -17,7 +17,9 @@ pub mod transport;
 pub mod txn;
 
 pub use admin::{Admin, Move, TickReport};
-pub use client::{Client, ClientError, RowHold, ShardedClient, Transaction, TxnError, TxnStats};
+pub use client::{
+    Client, ClientError, MapStats, RowHold, ShardedClient, Transaction, TxnError, TxnStats,
+};
 pub use meta::{CasError, MetaClient};
 pub use meta_admin::MetaAdmin;
 pub use node::{Node, NodeConfig};

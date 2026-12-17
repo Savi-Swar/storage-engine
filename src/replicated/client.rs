@@ -2,6 +2,7 @@
 //! retries on `Timeout` and connection errors until its deadline.
 
 use super::command::{Request, RequestKind, Response, ResponseBody, Session};
+use super::meta::MetaClient;
 use super::transport::{hello, read_frame, write_frame, TAG_REQUEST, TAG_RESPONSE};
 use super::txn::{self, KeyStatus, Lock, Mutation, Outcome, Read, TxnOp, TxnReply};
 use super::KvPair;
@@ -455,10 +456,58 @@ impl TxnStats {
     }
 }
 
+/// What a [`ShardedClient`] built with [`ShardedClient::connect`] has asked
+/// the meta group.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct MapStats {
+    /// Requests for the map sent to the meta group, answered or not (the
+    /// one `connect` makes included).
+    pub fetches: u64,
+    /// Fetches that replaced the client's map (a higher epoch).
+    pub adopted: u64,
+    /// Fetches the meta group did not answer in `meta_timeout`.
+    pub failed: u64,
+}
+
+/// The meta group a [`ShardedClient`] fetches its map from.
+struct MetaSource {
+    client: MetaClient,
+    /// No fetch before this time: set by a fetch that brought no newer map
+    /// or got no answer, cleared by one that did bring a newer map.
+    not_before: Option<Instant>,
+}
+
 /// Routes by key over a [`ShardMap`], following `WrongShard` replies to
 /// learn splits as they happen. One [`Client`] per shard, created lazily.
+///
+/// The map is either handed over ([`ShardedClient::new`]: a map file's
+/// client, which learns only from the shards' replies) or fetched from the
+/// meta group ([`ShardedClient::connect`]). A client of the meta group
+/// fetches the map again when a reply says its own is stale. The rule, in
+/// full (`docs/sharding.md`, "Meta group, PR 3"):
+///
+/// 1. `connect` fetches the map and fails without one.
+/// 2. A fetch is made when a shard answers `WrongShard` or `Frozen`, or
+///    when no address the map lists for a shard answers within `probe`.
+/// 3. A fetched map replaces the client's only if its epoch is higher, so
+///    the epoch of [`ShardedClient::map`] never goes down. A hint taken
+///    from a reply changes ranges and addresses, never the epoch.
+/// 4. After a `WrongShard` the reply's descriptor is applied on top of the
+///    map as before, unless the map now lists that shard with that range.
+///    A map with a `pending` change lists ranges from before the change, so
+///    the reply is the newer of the two, and the request goes on from it.
+/// 5. A fetch that brought no newer map is not repeated for `meta_pause`,
+///    and one that got no answer not for `meta_down_pause`. Requests never
+///    wait for the meta group beyond one fetch of `meta_timeout`: with the
+///    meta group down they are routed by the map held and by the shards'
+///    replies, as a map file's client routes.
 pub struct ShardedClient {
     map: super::ShardMap,
+    /// The meta group, for a client that fetches its map (`connect`).
+    meta: Option<MetaSource>,
+    /// Counts every change to `map` (a hint applied, a fetched map
+    /// adopted): what a re-routing loop takes as progress.
+    changes: u64,
     clients: std::collections::HashMap<u64, Client>, // rt-ok: only looked up
     /// One session across all shards: a write retried on another shard
     /// after a split or merge keeps its number, and the split copy (or the
@@ -482,12 +531,37 @@ pub struct ShardedClient {
     /// How long this client's transactions' locks live before readers may
     /// roll them back ([`TXN_LOCK_TTL_MS`] unless a harness shortens it).
     pub lock_ttl_ms: u64,
+    /// The fields below matter only to a client of the meta group
+    /// ([`ShardedClient::connect`]).
+    ///
+    /// How long a shard may give no answer at any listed address before the
+    /// client asks the meta group whether it moved. If the map is no newer
+    /// the same shard is tried again, until `timeout`.
+    pub probe: Duration,
+    /// How long one fetch of the map may take.
+    pub meta_timeout: Duration,
+    /// No second fetch this soon after one that brought no newer map.
+    pub meta_pause: Duration,
+    /// No second fetch this soon after one the meta group did not answer.
+    pub meta_down_pause: Duration,
+    /// Fetches made, adopted and unanswered.
+    pub map_stats: MapStats,
 }
+
+/// How long [`ShardedClient::connect`] waits for the meta group's map.
+pub const META_CONNECT_TIMEOUT: Duration = Duration::from_secs(20);
 
 impl ShardedClient {
     pub fn new(map: super::ShardMap) -> ShardedClient {
         ShardedClient {
             map,
+            meta: None,
+            changes: 0,
+            probe: Duration::from_secs(2),
+            meta_timeout: Duration::from_secs(2),
+            meta_pause: Duration::from_secs(1),
+            meta_down_pause: Duration::from_secs(10),
+            map_stats: MapStats::default(),
             clients: std::collections::HashMap::new(), // rt-ok: only looked up
             session_id: super::rt::random_u64(),
             seq: 0,
@@ -501,6 +575,33 @@ impl ShardedClient {
         }
     }
 
+    /// A client that takes its map from the meta group whose replicas
+    /// listen at `meta`, and fetches it again when it looks stale (the rule
+    /// is on [`ShardedClient`]). `cluster` is the cluster id every node,
+    /// the meta group's included, is checked against (0: unchecked).
+    ///
+    /// Fails if the meta group gives no map within
+    /// [`META_CONNECT_TIMEOUT`], or holds none yet.
+    pub fn connect(meta: Vec<String>, cluster: u64) -> Result<ShardedClient, ClientError> {
+        let mut source = MetaSource {
+            client: MetaClient::new(meta),
+            not_before: None,
+        };
+        source.client.client.cluster = cluster;
+        source.client.client.timeout = META_CONNECT_TIMEOUT;
+        let map = source.client.get()?.ok_or_else(|| {
+            ClientError::Rejected(
+                "the meta group holds no shard map yet: run `rkv init-map --meta ...`".into(),
+            )
+        })?;
+        let mut c = ShardedClient::new(map);
+        c.cluster = cluster;
+        c.meta = Some(source);
+        c.map_stats.fetches = 1;
+        c.map_stats.adopted = 1;
+        Ok(c)
+    }
+
     /// A client for one shard's replicas, with this client's settings.
     fn shard_client(&self, addrs: Vec<String>, timeout: Duration) -> Client {
         let mut c = Client::new(addrs);
@@ -509,18 +610,85 @@ impl ShardedClient {
         c
     }
 
+    /// How long one shard is tried before it counts as unreachable: the
+    /// whole `timeout` for a map file's client, which has nobody to ask;
+    /// `probe` for a client of the meta group.
+    fn shard_timeout(&self) -> Duration {
+        match self.meta {
+            Some(_) => self.timeout.min(self.probe),
+            None => self.timeout,
+        }
+    }
+
+    /// The map requests are routed by. For a client of the meta group: the
+    /// newest map fetched, with the ranges and addresses learned from
+    /// shards' replies since, and that fetched map's epoch.
     pub fn map(&self) -> &super::ShardMap {
         &self.map
+    }
+
+    /// Ask the meta group for its map, unless a recent fetch says not yet,
+    /// and take it if its epoch is above this client's. Returns whether the
+    /// map was replaced. Never for a map file's client.
+    fn refetch(&mut self) -> bool {
+        let Some(meta) = self.meta.as_mut() else {
+            return false;
+        };
+        if meta.not_before.is_some_and(|t| super::rt::now() < t) {
+            return false;
+        }
+        meta.client.client.cluster = self.cluster;
+        meta.client.client.timeout = self.meta_timeout;
+        self.map_stats.fetches += 1;
+        match meta.client.get() {
+            Ok(Some(m)) if m.epoch > self.map.epoch => {
+                meta.not_before = None;
+                self.map = m;
+                // Addresses may have changed for any shard.
+                self.clients.clear();
+                self.changes += 1;
+                self.map_stats.adopted += 1;
+                true
+            }
+            Ok(_) => {
+                meta.not_before = Some(super::rt::now() + self.meta_pause);
+                false
+            }
+            Err(_) => {
+                self.map_stats.failed += 1;
+                meta.not_before = Some(super::rt::now() + self.meta_down_pause);
+                false
+            }
+        }
     }
 
     fn client_for(&mut self, shard: u64) -> &mut Client {
         if !self.clients.contains_key(&shard) {
             let d = self.map.get(shard).expect("shard in map");
             let addrs = self.map.shard_addrs(d);
-            let c = self.shard_client(addrs, self.timeout);
+            let c = self.shard_client(addrs, self.shard_timeout());
             self.clients.insert(shard, c);
         }
         self.clients.get_mut(&shard).unwrap()
+    }
+
+    /// A shard answered `WrongShard`: this client's map is stale. A client
+    /// of the meta group asks it for the map first. The reply's descriptor
+    /// is then applied on top, unless the map now lists that shard with
+    /// that range: the map's replica list is the shard's own, while the
+    /// reply's addresses are the answering shard's members.
+    fn hint(&mut self, shard: u64, start: Vec<u8>, end: Vec<u8>, addrs: Vec<String>) {
+        if self.meta.is_some() {
+            self.refetch();
+            if self
+                .map
+                .get(shard)
+                .is_some_and(|d| d.start == start && d.end == end)
+            {
+                return;
+            }
+        }
+        self.learn(shard, start, end, addrs);
     }
 
     fn learn(&mut self, shard: u64, start: Vec<u8>, end: Vec<u8>, addrs: Vec<String>) {
@@ -529,13 +697,19 @@ impl ShardedClient {
             .locate(&start)
             .map(|d| d.replicas.clone())
             .unwrap_or_else(|| self.map.nodes.keys().copied().collect());
+        let epoch = self.map.epoch;
         self.map.learn(super::ShardDesc {
             id: shard,
             start,
             end,
             replicas,
         });
-        let c = self.shard_client(addrs, self.timeout);
+        if self.meta.is_some() {
+            // The epoch names the map the meta group gave; a hint is not one.
+            self.map.epoch = epoch;
+        }
+        self.changes += 1;
+        let c = self.shard_client(addrs, self.shard_timeout());
         self.clients.insert(shard, c);
     }
 
@@ -606,21 +780,36 @@ impl ShardedClient {
         kind: RequestKind,
         session: Option<Session>,
     ) -> Result<ResponseBody, ClientError> {
-        match self.client_for(shard).call_session(kind, session) {
-            // Merged (or being merged) into its left neighbour: learn the
-            // neighbour's range if it already covers ours, then re-route.
-            Ok(ResponseBody::Frozen { .. }) => {
-                self.refresh_from_left(shard);
-                Ok(ResponseBody::Timeout)
+        let deadline = super::rt::now() + self.timeout;
+        loop {
+            // Not in the map any more (a fetched map or a reply dropped it
+            // since the caller chose it): the caller routes again.
+            if self.map.get(shard).is_none() && !self.clients.contains_key(&shard) {
+                return Ok(ResponseBody::Timeout);
             }
-            Err(ClientError::Unavailable(e)) => {
-                if self.refresh_from_left(shard) {
-                    Ok(ResponseBody::Timeout)
-                } else {
-                    Err(ClientError::Unavailable(e))
+            match self.client_for(shard).call_session(kind.clone(), session) {
+                // Merged (or being merged) into its left neighbour: take the
+                // meta group's map if it is newer, else learn the
+                // neighbour's range if it already covers ours; re-route.
+                Ok(ResponseBody::Frozen { .. }) => {
+                    if !self.refetch() {
+                        self.refresh_from_left(shard);
+                    }
+                    return Ok(ResponseBody::Timeout);
                 }
+                Err(ClientError::Unavailable(e)) => {
+                    if self.refetch() || self.refresh_from_left(shard) {
+                        return Ok(ResponseBody::Timeout);
+                    }
+                    // A map file's client has waited out `timeout` already.
+                    // The meta group's client waited `probe`, and nothing
+                    // says the shard moved: keep trying it.
+                    if self.meta.is_none() || super::rt::now() >= deadline {
+                        return Err(ClientError::Unavailable(e));
+                    }
+                }
+                r => return r,
             }
-            r => r,
         }
     }
 
@@ -636,7 +825,7 @@ impl ShardedClient {
             }
             _ => None,
         };
-        let mut settle = Settle::new(self.timeout, self.map.epoch);
+        let mut settle = Settle::new(self.timeout, self.changes);
         let mut asked = Vec::new();
         loop {
             let shard = self
@@ -644,7 +833,7 @@ impl ShardedClient {
                 .ok_or_else(|| ClientError::Rejected("key not covered by the shard map".into()))?;
             match self.call_shard(shard, kind.clone(), session)? {
                 ResponseBody::Timeout => {
-                    settle.check(self.map.epoch)?;
+                    settle.check(self.changes)?;
                     settle.pause();
                 }
                 ResponseBody::WrongShard {
@@ -653,8 +842,8 @@ impl ShardedClient {
                     end,
                     addrs,
                 } => {
-                    self.learn(s, start, end, addrs);
-                    settle.check(self.map.epoch)?;
+                    self.hint(s, start, end, addrs);
+                    settle.check(self.changes)?;
                 }
                 body => return Ok(body),
             }
@@ -692,7 +881,16 @@ impl ShardedClient {
     /// from this client's map (the admin is the id authority; see
     /// `docs/sharding.md`). Returns the new shard id once the split is
     /// committed and applied on the leader.
+    ///
+    /// Refused for a client of the meta group: its map is not the id
+    /// authority, and the split would not be recorded there. Split with
+    /// [`super::MetaAdmin::split`] (`rkv split --meta`).
     pub fn split(&mut self, at: &[u8]) -> Result<u64, ClientError> {
+        if self.meta.is_some() {
+            return Err(ClientError::Rejected(
+                "this client's map comes from the meta group: split with `rkv split --meta`".into(),
+            ));
+        }
         let new_shard = self.map.next_shard_id();
         let deadline = super::rt::now() + self.timeout;
         let mut asked = Vec::new();
@@ -750,7 +948,7 @@ impl ShardedClient {
     ) -> Result<Vec<KvPair>, ClientError> {
         let mut out = Vec::new();
         let mut cursor = start.to_vec();
-        let mut settle = Settle::new(self.timeout, self.map.epoch);
+        let mut settle = Settle::new(self.timeout, self.changes);
         let mut asked = Vec::new();
         loop {
             if let Some(e) = end {
@@ -803,7 +1001,7 @@ impl ShardedClient {
                     }
                 }
                 ResponseBody::Timeout => {
-                    settle.check(self.map.epoch)?;
+                    settle.check(self.changes)?;
                     settle.pause();
                     continue;
                 }
@@ -813,8 +1011,8 @@ impl ShardedClient {
                     end,
                     addrs,
                 } => {
-                    self.learn(shard, start, end, addrs);
-                    settle.check(self.map.epoch)?;
+                    self.hint(shard, start, end, addrs);
+                    settle.check(self.changes)?;
                     continue;
                 }
                 other => return Err(ClientError::Rejected(format!("{other:?}"))),
@@ -923,12 +1121,12 @@ impl ShardedClient {
 
     /// A fresh timestamp from the oracle on shard 0.
     pub fn timestamp(&mut self) -> Result<u64, ClientError> {
-        let mut settle = Settle::new(self.timeout, self.map.epoch);
+        let mut settle = Settle::new(self.timeout, self.changes);
         loop {
             match self.call_shard(0, RequestKind::Txn(TxnOp::Tso { now_ms: 0 }), None)? {
                 ResponseBody::Txn(TxnReply::Ts(ts)) => return Ok(ts),
                 ResponseBody::Timeout => {
-                    settle.check(self.map.epoch)?;
+                    settle.check(self.changes)?;
                     settle.pause();
                 }
                 other => return Err(ClientError::Rejected(format!("timestamp: {other:?}"))),
@@ -1025,7 +1223,7 @@ impl ShardedClient {
                     start,
                     end,
                     addrs,
-                }) => self.learn(s, start, end, addrs),
+                }) => self.hint(s, start, end, addrs),
                 _ => return false,
             }
         }
@@ -1124,7 +1322,7 @@ impl ShardedClient {
                     end,
                     addrs,
                 }) => {
-                    self.learn(s, start, end, addrs);
+                    self.hint(s, start, end, addrs);
                     single.extend(at);
                 }
                 // Anything else: let the single-key path retry or report it.
