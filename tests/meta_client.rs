@@ -17,8 +17,8 @@ mod common;
 
 use common::{free_bases, Cluster};
 use lsm::replicated::{
-    Admin, Client, ClientError, MapOp, MetaAdmin, RequestKind, ResponseBody, Server, ServerConfig,
-    ServerHandle, ShardMap, ShardedClient, META_SHARD,
+    Admin, Client, ClientError, MapOp, MetaAdmin, RequestKind, ResponseBody, Resumed, Server,
+    ServerConfig, ServerHandle, ShardMap, ShardedClient, META_SHARD,
 };
 use lsm::Options;
 use std::collections::BTreeMap;
@@ -567,7 +567,7 @@ fn requests_succeed_on_both_sides_of_a_pending_split() {
 
     // Recorded at last (epoch 3). Nothing tells the clients, and nothing
     // needs to: their maps route every key to the shard that owns it.
-    assert_eq!(boss.resume(false).unwrap(), Some(op));
+    assert_eq!(boss.resume(false).unwrap(), Resumed::Finished(op));
     assert_eq!(boss.map().unwrap().epoch, 3);
     assert_eq!(before.get(&key(75)).unwrap(), Some(b"right".to_vec()));
     assert_eq!((before.map_stats.fetches, before.map().epoch), (2, 2));
@@ -612,7 +612,7 @@ fn requests_succeed_on_both_sides_of_a_pending_merge() {
     c.put(&key(25), b"merged").unwrap();
     assert_eq!(c.scan(b"", None, 1000).unwrap().len(), 100);
 
-    assert_eq!(boss.resume(false).unwrap(), Some(op));
+    assert_eq!(boss.resume(false).unwrap(), Resumed::Finished(op));
     assert_eq!(boss.map().unwrap().epoch, 5);
     assert_eq!(c.get(&key(75)).unwrap(), Some(b"merged".to_vec()));
     drop(cl);
