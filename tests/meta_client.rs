@@ -833,8 +833,9 @@ fn a_shard_without_a_quorum_for_longer_than_the_probe_is_tried_until_it_answers(
     let e = c.get(&key(5)).unwrap_err();
     let took = t.elapsed();
     assert!(matches!(e, ClientError::Unavailable(_)), "{e}");
-    // At its timeout, give or take one probe's overshoot (2 s): a request
-    // that ran to twice its timeout fails here.
+    // At its timeout, give or take one probe (500 ms here) and one map
+    // fetch (`meta_timeout`, 2 s): a request that ran to twice its timeout
+    // fails here.
     eprintln!("all nodes down: failed after {took:?} with a 3 s timeout");
     assert!(
         took >= Duration::from_secs(2) && took < Duration::from_millis(5_500),
