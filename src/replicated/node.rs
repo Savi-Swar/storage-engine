@@ -142,6 +142,15 @@ impl Node {
         self.shards.lock().get(&shard).map(|h| h.status.clone())
     }
 
+    /// [`ServerHandle::hold_apply`] on this node's replica of `shard`
+    /// (false: no such replica, or chaos is off).
+    pub fn hold_apply(&self, shard: u64, on: bool) -> bool {
+        self.shards
+            .lock()
+            .get(&shard)
+            .is_some_and(|h| h.hold_apply(on))
+    }
+
     /// Stop every shard server. Durable state is on disk.
     pub fn stop(mut self) {
         self.shutdown();

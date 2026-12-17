@@ -547,6 +547,7 @@ pub struct ServerHandle {
     pub id: NodeId,
     pub addr: String,
     pub status: Arc<Status>,
+    chaos: Arc<Chaos>,
     tx: Sender<Event>,
     stop: Arc<AtomicBool>,
     join: Option<JoinHandle<()>>,
@@ -554,6 +555,19 @@ pub struct ServerHandle {
 }
 
 impl ServerHandle {
+    /// Test failpoint (only with chaos enabled; returns whether it was
+    /// honoured): while `on`, this replica applies no committed entry, so a
+    /// test can hold a replica's applied state behind its log, through an
+    /// election it wins, for as long as it needs. Turning it off applies
+    /// everything committed meanwhile, in order.
+    pub fn hold_apply(&self, on: bool) -> bool {
+        if !self.chaos.enabled {
+            return false;
+        }
+        self.chaos.hold_apply.store(on, Ordering::Relaxed);
+        true
+    }
+
     /// Stop the server thread and release the listener. Everything the
     /// Raft log acknowledged is on disk; the engine's WAL replays on reopen.
     pub fn stop(mut self) {
@@ -746,6 +760,7 @@ impl Server {
             enabled: cfg.chaos,
             ..Default::default()
         });
+        let hold_chaos = chaos.clone();
         let inbox = Inbox {
             events: tx.clone(),
             chaos: chaos.clone(),
@@ -864,6 +879,7 @@ impl Server {
             id,
             addr,
             status,
+            chaos: hold_chaos,
             tx,
             stop,
             join: Some(join),
@@ -2284,6 +2300,14 @@ impl Server {
                 }
             }
             self.was_leader = is_leader;
+        }
+
+        // Test failpoint (`ServerHandle::hold_apply`): apply nothing.
+        // `advance` then leaves the applied index where it is, and the next
+        // Ready offers the same entries again.
+        if self.chaos.enabled && self.chaos.hold_apply.load(Ordering::Relaxed) {
+            rd.committed_entries.clear();
+            rd.committed_through = 0;
         }
 
         // 4. Apply.
