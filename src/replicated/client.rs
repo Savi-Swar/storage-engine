@@ -831,6 +831,8 @@ impl ShardedClient {
             }
             _ => None,
         };
+        // Several keys in one request: only transactional batches.
+        let batch = matches!(&kind, RequestKind::Txn(op) if op.keys().len() > 1);
         let mut settle = Settle::new(self.timeout, self.changes);
         let mut asked = Vec::new();
         loop {
@@ -853,9 +855,10 @@ impl ShardedClient {
                     // batch whose keys a split has parted. This shard still
                     // owns `key` and would answer the same again, so the
                     // batch is given up and the caller sends its keys one
-                    // by one. (A reply about `key` itself always moves it
-                    // out of the answering shard's range in the map.)
-                    if self.map.locate(key).is_some_and(|d| d.id == shard) {
+                    // by one. (A reply about `key` itself moves it out of
+                    // the answering shard's range in the map; a request
+                    // for one key is retried as before in any case.)
+                    if batch && self.map.locate(key).is_some_and(|d| d.id == shard) {
                         return Err(ClientError::Rejected(
                             "the request's keys are no longer in one shard".into(),
                         ));

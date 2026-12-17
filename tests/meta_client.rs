@@ -34,15 +34,22 @@ struct Meta {
     handles: Vec<ServerHandle>,
     /// Bumped by `wipe`: each generation has directories of its own.
     generation: u32,
+    /// The cluster id its replicas check (0: unchecked).
+    cluster: u64,
 }
 
 impl Meta {
     fn start() -> Meta {
+        Meta::start_in(0)
+    }
+
+    fn start_in(cluster: u64) -> Meta {
         let mut m = Meta {
             dir: common::test_dir(),
             addrs: free_bases(3, 1),
             handles: Vec::new(),
             generation: 0,
+            cluster,
         };
         m.start_all();
         m
@@ -72,6 +79,7 @@ impl Meta {
             cfg.sync = false;
             cfg.db_options = Options::small_for_tests();
             cfg.request_timeout_ticks = 400;
+            cfg.cluster_id = self.cluster;
             self.handles.push(Server::start(cfg).unwrap());
         }
     }
@@ -185,6 +193,16 @@ fn connect_needs_a_map_and_a_meta_client_does_not_split() {
         (r, t.elapsed())
     });
 
+    // A meta group of cluster 7 is not asked by a client of cluster 8.
+    let seven = Meta::start_in(7);
+    MetaAdmin::new(seven.list(), 7)
+        .init(free_bases(3, 2))
+        .unwrap();
+    let c7 = ShardedClient::connect(seven.list(), 7).expect("the same cluster connects");
+    assert_eq!((c7.cluster, c7.map().epoch), (7, 1));
+    let list = seven.list();
+    let foreign = std::thread::spawn(move || ShardedClient::connect(list, 8).map(|_| ()));
+
     let mut meta = Meta::start();
     let e = match ShardedClient::connect(meta.list(), 0) {
         Ok(_) => panic!("connected to a meta group with no map"),
@@ -213,6 +231,8 @@ fn connect_needs_a_map_and_a_meta_client_does_not_split() {
     assert!(e.contains("rkv split --meta"), "{e}");
     meta.stop_all();
 
+    let r = foreign.join().unwrap();
+    assert!(matches!(r, Err(ClientError::WrongCluster(_))), "{r:?}");
     let (r, took) = unanswered.join().unwrap();
     assert!(matches!(r, Err(ClientError::Unavailable(_))), "{r:?}");
     assert!(
@@ -419,7 +439,13 @@ fn with_the_meta_group_down_a_right_map_serves_and_a_stale_one_follows_wrong_sha
     // A stale map: the parent's `WrongShard` is followed as before. One
     // fetch is tried and fails; it does not fail the request.
     assert_eq!(stale.map().shards.len(), 1);
+    let t = Instant::now();
     assert_eq!(stale.get(&key(77)).unwrap(), Some(b"down".to_vec()));
+    let took = t.elapsed();
+    assert!(
+        took < Duration::from_secs(10),
+        "took {took:?}: the request waited for the meta group beyond meta_timeout (1 s)"
+    );
     assert_eq!(
         (stale.map_stats.fetches, stale.map_stats.failed),
         (2, 1),
