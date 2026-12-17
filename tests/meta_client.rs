@@ -463,6 +463,9 @@ fn with_the_meta_group_down_a_right_map_serves_and_a_stale_one_follows_wrong_sha
     for id in 1..=3 {
         cl.wait_shards(id, &[0, 1, 2]);
     }
+    // (A short probe from here on, for the merge below. It cannot cause
+    // a fetch: the meta group is not asked again for meta_down_pause.)
+    stale.probe = Duration::from_secs(1);
     assert_eq!(stale.get(&key(95)).unwrap(), Some(val(95)));
     assert_eq!(stale.map().shards.len(), 3);
     assert_eq!(
@@ -471,6 +474,16 @@ fn with_the_meta_group_down_a_right_map_serves_and_a_stale_one_follows_wrong_sha
         "asked again within meta_down_pause"
     );
     assert_eq!(stale.scan(b"", None, 1000).unwrap().len(), 100);
+
+    // And a merge, the meta group still down: shard 2 is gone, and its
+    // left neighbour describes the range it took over (`Describe`).
+    assert_eq!(direct.merge(1).unwrap(), 2);
+    for id in 1..=3 {
+        cl.wait_shards(id, &[0, 1]);
+    }
+    assert_eq!(stale.get(&key(95)).unwrap(), Some(val(95)));
+    assert_eq!(ranges(stale.map()), ranges(&map));
+    assert_eq!((stale.map_stats.fetches, stale.map_stats.failed), (2, 1));
     drop(cl);
 }
 
@@ -749,7 +762,7 @@ fn a_shard_without_a_quorum_for_longer_than_the_probe_is_tried_until_it_answers(
     std::thread::sleep(Duration::from_secs(3));
     assert!(
         !writer.is_finished(),
-        "a write went through without a quorum"
+        "the write ended, done or given up, while the shard had no quorum"
     );
     cl.restart(2);
     cl.restart(3);
