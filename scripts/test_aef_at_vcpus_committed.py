@@ -555,14 +555,24 @@ class Committed(unittest.TestCase):
 class Refusals(unittest.TestCase):
     JOB = A6a
 
-    def refuses(self, change, job=None):
+    def refuses(self, change, job=None, resummarise=False, match=None):
+        """`change` makes the copy of `job` refused. With `resummarise`,
+        summary.json is rebuilt from the changed job the way the runner
+        builds it, so the summary-against-rows check cannot be what refuses."""
         job = job or self.JOB
         d = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, d)
         shutil.copytree(RUN / "runner" / job, d / job)
         change(d / job)
-        with self.assertRaises(ValueError):
+        if resummarise:
+            s = ha.summarise(ha.load(d / job))
+            (d / job / "summary.json").write_text(
+                json.dumps(s, indent=1, sort_keys=True) + "\n"
+            )
+        with self.assertRaises(ValueError) as cm:
             score.score(d, {job: score.JOBS[job]})
+        if match:
+            self.assertIn(match, str(cm.exception))
 
     def edit(self, rel, a, b):
         def f(j):
@@ -648,9 +658,13 @@ class Refusals(unittest.TestCase):
             p.write_text("\n".join(lines) + "\n")
 
         self.refuses(f)
+        # As a failed job's runner would leave it: its summary agrees.
+        self.refuses(f, resummarise=True, match="failed ['r1-o-o-A4']")
 
     def test_a_missing_row(self):
-        self.refuses(lambda j: (j / "rows" / "r6-l-o-A4.json").unlink())
+        gone = lambda j: (j / "rows" / "r6-l-o-A4.json").unlink()  # noqa: E731
+        self.refuses(gone)
+        self.refuses(gone, resummarise=True, match="23 rows")
 
     def test_an_edited_summary(self):
         def f(j):
