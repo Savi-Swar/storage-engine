@@ -1,9 +1,6 @@
 # YCSB A, E and F at threads = vCPUs against RocksDB (prediction, measurement only)
 
-> **DRAFT, not pushed.** Savi owns the final text. Once it is pushed it is
-> frozen: a correction goes in a dated addendum or in the outcome.
-
-To be pushed before any measurement job of this run, on Dec 17, after
+Pushed before any measurement job of this run, on Dec 17, after
 `../2026-12-16-bd-at-vcpus/outcome.md`. Nothing here changes the engine:
 main's code, 16 block-cache shards.
 
