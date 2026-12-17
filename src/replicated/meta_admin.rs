@@ -447,23 +447,13 @@ impl MetaAdmin {
     pub fn rebalance(&mut self) -> Result<Vec<Move>, ClientError> {
         let mut done: Vec<Move> = Vec::new();
         while let Some((claimed, op)) = self.begin(|m| {
-            let Some(mv) = Admin::new(m.clone()).plan_move() else {
-                return Ok(None);
-            };
-            if done.contains(&mv) {
-                return Err(err(format!(
-                    "rebalance made no progress: {mv:?} was planned again after it was done"
-                )));
-            }
-            let replicas: usize = m.shards.iter().map(|s| s.replicas.len()).sum();
-            if done.len() >= replicas {
-                return Err(err(format!(
-                    "rebalance did not settle after {} moves",
-                    done.len()
-                )));
-            }
-            let Move { shard, from, to } = mv;
-            Ok(Some(MapOp::Move { shard, from, to }))
+            Ok(
+                next_rebalance_move(m, &done)?.map(|Move { shard, from, to }| MapOp::Move {
+                    shard,
+                    from,
+                    to,
+                }),
+            )
         })? {
             let MapOp::Move { shard, from, to } = op else {
                 unreachable!()
@@ -542,6 +532,30 @@ impl MetaAdmin {
     }
 }
 
+/// The next move of a rebalance run that has made the moves in `done`,
+/// planned on the latest map `m`; `None` once it is balanced. A run that
+/// does not settle stops with an error instead of looping: a move planned
+/// again after it was done (the map did not take it), or more moves than
+/// the map has replicas.
+fn next_rebalance_move(m: &ShardMap, done: &[Move]) -> Result<Option<Move>, ClientError> {
+    let Some(mv) = Admin::new(m.clone()).plan_move() else {
+        return Ok(None);
+    };
+    if done.contains(&mv) {
+        return Err(err(format!(
+            "rebalance made no progress: {mv:?} was planned again after it was done"
+        )));
+    }
+    let replicas: usize = m.shards.iter().map(|s| s.replicas.len()).sum();
+    if done.len() >= replicas {
+        return Err(err(format!(
+            "rebalance did not settle after {} moves",
+            done.len()
+        )));
+    }
+    Ok(Some(mv))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -601,5 +615,82 @@ mod tests {
         done.apply_op(&op);
         assert!(recorded(&done, &claimed, &op));
         assert!(!recorded(&claimed, &claimed, &op));
+    }
+
+    /// Three shards on nodes 1 to 3 and an empty node 4: unbalanced.
+    fn unbalanced() -> ShardMap {
+        let mut m = ShardMap::single(nodes());
+        m.apply_split(0, b"h", 1);
+        m.apply_split(1, b"p", 2);
+        m.nodes.insert(4, "127.0.0.1:7004".into());
+        m
+    }
+
+    fn msg(r: Result<Option<Move>, ClientError>) -> String {
+        match r {
+            Err(ClientError::Rejected(s)) => s,
+            other => panic!("expected a Rejected error, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn a_rebalance_whose_moves_the_map_takes_settles() {
+        let mut m = unbalanced();
+        let mut done = Vec::new();
+        while let Some(mv) = next_rebalance_move(&m, &done).unwrap() {
+            m.apply_op(&MapOp::Move {
+                shard: mv.shard,
+                from: mv.from,
+                to: mv.to,
+            });
+            done.push(mv);
+            assert!(done.len() <= 9, "no settle: {done:?}");
+        }
+        assert_eq!(done.len(), 2);
+        let counts = m.replica_counts();
+        assert!(counts.values().max().unwrap() - counts.values().min().unwrap() <= 1);
+    }
+
+    #[test]
+    fn a_rebalance_whose_moves_never_land_stops_at_the_repeated_move() {
+        // The map never takes a move (a cluster that does not settle): the
+        // same move is planned again, and the run stops on the second plan.
+        let m = unbalanced();
+        let mut done = Vec::new();
+        let mut plans = 0;
+        let e = loop {
+            match next_rebalance_move(&m, &done) {
+                Ok(Some(mv)) => {
+                    plans += 1;
+                    assert!(plans <= 9, "did not stop: {done:?}");
+                    done.push(mv);
+                }
+                Ok(None) => panic!("an unbalanced map planned nothing"),
+                Err(e) => break e,
+            }
+        };
+        assert_eq!(plans, 1);
+        let s = msg(Err(e));
+        assert!(s.contains("made no progress"), "{s}");
+    }
+
+    #[test]
+    fn a_rebalance_with_as_many_moves_as_replicas_stops() {
+        // Every move distinct and none the one planned now, so only the
+        // count bound applies: 9 replicas, 9 moves made, a 10th is refused.
+        let m = unbalanced();
+        let next = Admin::new(m.clone()).plan_move().unwrap();
+        let done: Vec<Move> = (0..9)
+            .map(|i| Move {
+                shard: 100 + i,
+                from: 1,
+                to: 2,
+            })
+            .collect();
+        assert!(!done.contains(&next));
+        let s = msg(next_rebalance_move(&m, &done));
+        assert!(s.contains("did not settle after 9 moves"), "{s}");
+        // One fewer, and the move is planned.
+        assert_eq!(next_rebalance_move(&m, &done[..8]).unwrap(), Some(next));
     }
 }
