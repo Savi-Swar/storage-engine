@@ -1177,7 +1177,7 @@ fn main() {
         workers.push(thread::spawn(move || {
             let mut rng = StdRng::seed_from_u64(args.seed * 1000 + w as u64);
             let mut client: Box<dyn Register> = if let Some(run) = meta_run {
-                Box::new(MetaRouted::connect(run, w as usize, op_timeout))
+                Box::new(MetaRouted::connect(run, w, op_timeout))
             } else if sharded {
                 Box::new(routed_client(addrs, op_timeout))
             } else {
@@ -3685,12 +3685,13 @@ mod tests {
                 .map(|(name, _)| name.clone())
                 .collect()
         };
+        type Spoil<'a> = &'a dyn Fn(&MetaRun);
         let clean = run(&|_| {});
         assert!(clean.failed.is_empty() && clean.undecided.is_empty() && clean.invalid.is_empty());
         assert!(failed_checks(&clean).is_empty());
         assert_eq!(clean.json["client_map"]["adopted"], 1);
 
-        let spoiled: [(&str, &dyn Fn(&MetaRun)); 6] = [
+        let spoiled: [(&str, Spoil); 6] = [
             ("epoch_never_goes_back", &|r| {
                 r.reads.lock().unwrap().push(MapRead {
                     invoke: 100,
