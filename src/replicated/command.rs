@@ -617,6 +617,9 @@ pub struct StatusInfo {
     pub term: u64,
     /// 0 when unknown.
     pub leader: u64,
+    /// The leader, and caught up: it has applied the first entry of its
+    /// term, so everything earlier leaders committed is in its applied
+    /// state. A leader elected a moment ago reports `false` until then.
     pub is_leader: bool,
     pub applied: u64,
     pub commit: u64,

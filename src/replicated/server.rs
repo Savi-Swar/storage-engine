@@ -1652,7 +1652,12 @@ impl Server {
             id: self.id,
             term: self.node.term(),
             leader: self.node.soft_state().leader.unwrap_or(0),
-            is_leader: self.node.is_leader(),
+            // Only once this leader has applied its own term's first entry:
+            // before that its applied state (bounds, freeze and merge state)
+            // may lag entries an earlier leader committed and acknowledged
+            // (a split, say), and an admin deciding from it would act on a
+            // range the group no longer has.
+            is_leader: self.node.leader_caught_up(),
             applied: self.applied,
             commit: self.node.committed_index(),
             voters: cs.voters,
