@@ -135,18 +135,24 @@ fn serves_the_map(m: &ShardMap, what: &str) {
     for d in &m.shards {
         let deadline = Instant::now() + Duration::from_secs(10);
         loop {
-            let (_, s) = admin.leader(d.id).unwrap();
+            let (l, s) = admin.leader(d.id).unwrap();
             if (&s.start, &s.end) == (&d.start, &d.end) {
                 break;
             }
             assert!(
                 Instant::now() < deadline,
-                "{what}: shard {} serves [{:?}, {:?}), the map says [{:?}, {:?})",
+                "{what}: shard {} serves [{:?}, {:?}), the map says [{:?}, {:?}); leader {l} \
+                 term {} applied {} commit {} merging {} frozen {}",
                 d.id,
                 s.start,
                 s.end,
                 d.start,
-                d.end
+                d.end,
+                s.term,
+                s.applied,
+                s.commit,
+                s.merging,
+                s.frozen
             );
             std::thread::sleep(Duration::from_millis(20));
         }
