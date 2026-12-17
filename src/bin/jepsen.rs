@@ -78,7 +78,7 @@
 //! a failed map check), 2 on a final-state disagreement, 3 when
 //! inconclusive (including a checker that ran out of search budget, which is
 //! never reported as a violation, and a map check that could not be
-//! decided), 4 when the run is invalid: a node did not
+//! decided), 4 when the run is invalid and nothing is violated: a node did not
 //! answer at the start or after the final heal, or exited without the
 //! nemesis killing it (`node_problems`). Needs the `rkv` binary next to
 //! itself.
@@ -1936,7 +1936,7 @@ fn main() {
     let violated = matches!(&verdict, Err(CheckError::NotLinearizable(_)))
         || txn_result.as_ref().is_some_and(|r| r.verdict.is_err())
         || !map_failed.is_empty();
-    if !node_problems.is_empty() && !violated {
+    if ends_invalid(&node_problems, violated) {
         eprintln!("INVALID: {}", node_problems.join("; "));
         std::process::exit(4);
     }
@@ -1990,6 +1990,14 @@ fn main() {
             std::process::exit(3);
         }
     }
+}
+
+/// Whether the run ends as invalid (exit 4). A violation outranks it: a
+/// run with a node problem (a node that exited on its own, an admin ended
+/// by a foreign signal) and a violation (not linearizable, not snapshot
+/// isolated, a failed map check) exits 1.
+fn ends_invalid(node_problems: &[String], violated: bool) -> bool {
+    !node_problems.is_empty() && !violated
 }
 
 /// The addresses of `addrs` that have not answered `Status` by `within`.
@@ -2379,6 +2387,8 @@ impl Drop for MetaRouted {
         t.clients += 1;
         t.fetches += s.fetches;
         t.adopted += s.adopted;
+        // `connect` counts the map it starts with as adopted.
+        t.refreshed += s.adopted.saturating_sub(1);
         t.unanswered += s.failed;
         t.highest_epoch = t.highest_epoch.max(self.epoch);
     }
@@ -2389,10 +2399,15 @@ impl Drop for MetaRouted {
 #[derive(Default, serde::Serialize)]
 struct ClientMapCounts {
     clients: u64,
-    /// Requests for the map sent to the meta group (each client's first
-    /// included), those that brought a newer map, and those not answered.
+    /// Requests for the map sent to the meta group, those that gave the
+    /// client a map it took (a newer one, or its first), and those not
+    /// answered. Each client's first fetch, the one `connect` makes, is in
+    /// `fetches` and in `adopted`.
     fetches: u64,
     adopted: u64,
+    /// `adopted` without each client's first: the times a client replaced
+    /// its map with a newer one while it ran.
+    refreshed: u64,
     unanswered: u64,
     /// The highest epoch any client's map reached.
     highest_epoch: u64,
@@ -2897,24 +2912,29 @@ impl MetaRun {
         let invoke = self.now();
         let r = client.get();
         let respond = self.now();
-        let epoch = match &r {
-            Ok(Some(m)) => m.epoch,
-            Ok(None) => 0,
+        match r {
+            Ok(m) => {
+                self.note_read(invoke, respond, m.as_ref());
+                m.ok_or_else(|| "the meta group holds no map".to_string())
+            }
             Err(e) => {
                 self.read_failures.fetch_add(1, Ordering::Relaxed);
-                return Err(e.to_string());
+                Err(e.to_string())
             }
-        };
+        }
+    }
+
+    /// One answered read of the map, sent at `invoke` and answered at
+    /// `respond`: the map, or `None` for "no map", which counts as epoch 0.
+    fn note_read(&self, invoke: u64, respond: u64, map: Option<&ShardMap>) {
         self.reads.lock().unwrap().push(MapRead {
             invoke,
             respond,
-            epoch,
+            epoch: map.map_or(0, |m| m.epoch),
         });
-        let Ok(Some(m)) = r else {
-            return Err("the meta group holds no map".into());
-        };
-        self.took(&m);
-        Ok(m)
+        if let Some(m) = map {
+            self.took(m);
+        }
     }
 
     /// One map a read returned: held against the other maps of its epoch,
@@ -3380,18 +3400,18 @@ impl MetaRun {
                 client_map.highest_epoch, m.epoch
             ));
         }
-        // Clients that never took a newer map although the map changed
-        // did not exercise the refresh: not a pass.
-        let stale = admins_ran
-            && counts.splits + counts.merges > 0
+        // Clients that never replaced their map although the map changed
+        // (a split, a merge, or a resume that finished one) did not
+        // exercise the refresh: not a pass.
+        let stale = counts.splits + counts.merges + counts.resumes > 0
             && client_map.clients > 0
-            && client_map.adopted == 0;
+            && client_map.refreshed == 0;
         checks.push(MapCheck::new(
             "client_epoch_never_goes_back",
             self.client_steps.load(Ordering::Relaxed),
             client_problems,
             if stale {
-                vec!["the map changed and no client fetched a newer one".to_string()]
+                vec!["the map changed and no client replaced its map with a newer one".to_string()]
             } else {
                 vec![]
             },
@@ -3660,8 +3680,9 @@ mod tests {
             run.client_steps.store(4, Ordering::Relaxed);
             *run.client_map.lock().unwrap() = ClientMapCounts {
                 clients: 1,
-                fetches: 2,
-                adopted: 1,
+                fetches: 3,
+                adopted: 2,
+                refreshed: 1,
                 unanswered: 0,
                 highest_epoch: two.epoch,
             };
@@ -3689,7 +3710,8 @@ mod tests {
         let clean = run(&|_| {});
         assert!(clean.failed.is_empty() && clean.undecided.is_empty() && clean.invalid.is_empty());
         assert!(failed_checks(&clean).is_empty());
-        assert_eq!(clean.json["client_map"]["adopted"], 1);
+        assert_eq!(clean.json["client_map"]["adopted"], 2);
+        assert_eq!(clean.json["client_map"]["refreshed"], 1);
 
         let spoiled: [(&str, Spoil); 6] = [
             ("epoch_never_goes_back", &|r| {
@@ -3749,16 +3771,279 @@ mod tests {
         // Undecided, each for its own reason: the clients never took a
         // newer map although a split went through; no admin change went
         // through at all; an acknowledged change could not be looked up.
-        let r = run(&|r| r.client_map.lock().unwrap().adopted = 0);
+        // (`adopted` stays 2: the first fetch of a client is no refresh.)
+        let r = run(&|r| r.client_map.lock().unwrap().refreshed = 0);
         assert!(r.failed.is_empty());
         assert_eq!(r.undecided.len(), 1);
         assert!(r.undecided[0].contains("client_epoch_never_goes_back"));
+        // A map changed by a merge alone, or by a resume alone, asks the
+        // same of the clients; a resume alone is an admin change too.
+        for only in ["merges", "resumes"] {
+            let alone = |r: &MetaRun, refreshed: u64| {
+                let mut c = r.counts.lock().unwrap();
+                c.splits = 0;
+                match only {
+                    "merges" => c.merges = 1,
+                    _ => c.resumes = 1,
+                }
+                r.client_map.lock().unwrap().refreshed = refreshed;
+            };
+            let r = run(&|r| alone(r, 1));
+            assert!(
+                r.failed.is_empty() && r.undecided.is_empty(),
+                "{only}: {:?}",
+                r.undecided
+            );
+            let r = run(&|r| alone(r, 0));
+            assert_eq!(r.undecided.len(), 1, "{only}: {:?}", r.undecided);
+            assert!(r.undecided[0].contains("client_epoch_never_goes_back"));
+        }
+        // With no client, or a map that never changed, nothing is asked.
+        let r = run(&|r| {
+            let mut m = r.client_map.lock().unwrap();
+            m.clients = 0;
+            m.refreshed = 0;
+        });
+        assert!(r.undecided.is_empty(), "{:?}", r.undecided);
         let r = run(&|r| r.counts.lock().unwrap().splits = 0);
         assert!(r.undecided.iter().any(|u| u.contains("no admin change")));
         let r = run(&|r| r.acks_unverified.lock().unwrap().push("x".into()));
         assert_eq!(r.undecided.len(), 1);
         assert!(r.undecided[0].contains("acknowledged_changes_recorded"));
         let _ = fs::remove_dir_all(dir);
+    }
+
+    /// A run without admin nemeses (`--meta --nemesis kill`): the report
+    /// asks nothing about admins. No `acknowledged_changes_recorded`, and
+    /// a map that never changed is not "no admin change went through".
+    #[test]
+    fn without_admin_nemeses_the_report_asks_nothing_of_admins() {
+        let dir = std::env::temp_dir().join(format!("jepsen-noadmin-{}", std::process::id()));
+        let nodes: BTreeMap<u64, String> = [(1, "a:1".to_string())].into();
+        let one = ShardMap::single(nodes);
+        let report = |admins_ran: bool| {
+            let run = MetaRun::new(PathBuf::from("rkv"), vec![], dir.clone(), Instant::now());
+            run.note_read(0, 5, Some(&one));
+            run.client_steps.store(4, Ordering::Relaxed);
+            run.report(
+                MetaFinal {
+                    map: Some(one.clone()),
+                    checks: vec![MapCheck::new(
+                        "nothing_pending_after_final_resume",
+                        1,
+                        vec![],
+                        vec![],
+                    )],
+                },
+                admins_ran,
+            )
+        };
+        let r = report(false);
+        let checks = r.json["map_checks"].as_object().unwrap();
+        assert!(!checks.contains_key("acknowledged_changes_recorded"));
+        assert_eq!(checks.len(), 5);
+        assert!(
+            r.failed.is_empty() && r.undecided.is_empty(),
+            "{:?}",
+            r.undecided
+        );
+        // The same run with admin nemeses on: both are asked, and neither
+        // has an answer.
+        let r = report(true);
+        let checks = r.json["map_checks"].as_object().unwrap();
+        assert_eq!(
+            checks["acknowledged_changes_recorded"]["result"],
+            "undecided"
+        );
+        assert_eq!(r.undecided.len(), 2);
+        assert!(r.undecided.iter().any(|u| u.contains("no admin change")));
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_read_that_finds_no_map_is_epoch_zero_and_the_newest_map_is_kept() {
+        let dir = std::env::temp_dir().join(format!("jepsen-reads-{}", std::process::id()));
+        let nodes: BTreeMap<u64, String> = [(1, "a:1".to_string())].into();
+        let one = ShardMap::single(nodes);
+        let mut two = one.clone();
+        two.epoch = one.epoch + 1;
+        let run = MetaRun::new(PathBuf::from("rkv"), vec![], dir.clone(), Instant::now());
+        // Newest first, then an older one (a slower reader's answer): the
+        // newest stays.
+        run.note_read(0, 5, Some(&two));
+        run.note_read(1, 4, Some(&one));
+        assert_eq!(
+            run.latest.lock().unwrap().as_ref().unwrap().epoch,
+            two.epoch
+        );
+        // And a newer one replaces an older one.
+        let mut three = two.clone();
+        three.epoch += 1;
+        run.note_read(6, 7, Some(&three));
+        assert_eq!(
+            run.latest.lock().unwrap().as_ref().unwrap().epoch,
+            three.epoch
+        );
+        assert_eq!(
+            epoch_regressions(&run.reads.lock().unwrap()),
+            Vec::<String>::new()
+        );
+        // "No map", after a map was read: recorded as epoch 0, which is
+        // an epoch going back.
+        run.note_read(10, 12, None);
+        {
+            let reads = run.reads.lock().unwrap();
+            assert_eq!(reads.len(), 4);
+            assert_eq!(reads[3].epoch, 0);
+            assert_eq!(epoch_regressions(&reads).len(), 1);
+        }
+        assert_eq!(
+            run.latest.lock().unwrap().as_ref().unwrap().epoch,
+            three.epoch
+        );
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn the_final_checks_are_sound_only_if_every_one_passed() {
+        let check = |problems: Vec<String>, open: Vec<String>| {
+            MapCheck::new("nothing_pending_after_final_resume", 1, problems, open)
+        };
+        let sound = |checks: Vec<MapCheck>| MetaFinal { map: None, checks }.sound();
+        assert!(sound(vec![check(vec![], vec![]), check(vec![], vec![])]));
+        assert!(!sound(vec![
+            check(vec![], vec![]),
+            check(vec!["x".into()], vec![])
+        ]));
+        assert!(!sound(vec![
+            check(vec!["x".into()], vec![]),
+            check(vec![], vec![])
+        ]));
+        assert!(!sound(vec![
+            check(vec![], vec![]),
+            check(vec![], vec!["x".into()])
+        ]));
+    }
+
+    #[test]
+    fn settle_counts_an_exit_and_hands_on_what_to_look_up() {
+        let dir = std::env::temp_dir().join(format!("jepsen-settle2-{}", std::process::id()));
+        let run = MetaRun::new(PathBuf::from("rkv"), vec![], dir.clone(), Instant::now());
+        let exit = |cmd: AdminCmd, code: i32, stdout: &str, stderr: &str| AdminExit {
+            n: 3,
+            cmd,
+            code: Some(code),
+            signal: None,
+            killed: None,
+            ms: 5,
+            stdout: stdout.to_string(),
+            stderr: stderr.to_string(),
+        };
+        // Exit 0 with the step's line: the step to look up in the map.
+        let split = AdminCmd::Split("reg1".into());
+        let said = "shard 4 now serves [reg1, ...); map epoch 9\n";
+        let (_, done, refused) = run.settle(&exit(split.clone(), 0, said, ""));
+        assert!(
+            matches!(done, Some(MapOp::Split { new_shard: 4, .. })),
+            "{done:?}"
+        );
+        assert!(refused.is_none() && run.ack_problems.lock().unwrap().is_empty());
+        // A resume that found nothing pending says no step, and that is fine.
+        let (_, done, _) = run.settle(&exit(AdminCmd::Resume, 0, "nothing pending\n", ""));
+        assert!(done.is_none() && run.ack_problems.lock().unwrap().is_empty());
+        // Exit 0 without the step's line: nothing to hold against the map,
+        // which is a problem of its own.
+        let (_, done, _) = run.settle(&exit(split, 0, "done\n", ""));
+        assert!(done.is_none());
+        {
+            let problems = run.ack_problems.lock().unwrap();
+            assert_eq!(problems.len(), 1);
+            assert!(problems[0].contains("exited 0 but printed"), "{problems:?}");
+        }
+        {
+            let c = run.counts.lock().unwrap();
+            assert_eq!((c.splits, c.resumes, c.resumes_nothing_pending), (2, 0, 1));
+        }
+        // A merge refused as "no merge in progress": the merge is handed
+        // on, to be looked up in the map; any other refusal is not.
+        let refused_text = "merge: rejected: Merge { left: 0, right: 1 } failed on the cluster: \
+             rejected: merge end: Error(\"no merge in progress\"); it stays pending in the shard map";
+        let (_, done, refused) = run.settle(&exit(AdminCmd::Merge(0), 1, "", refused_text));
+        assert!(done.is_none());
+        assert_eq!(refused, Some(MapOp::Merge { left: 0, right: 1 }));
+        let other = "merge: rejected: Merge { left: 0, right: 1 } failed on the cluster: \
+             unavailable: shard 1 has no leader; it stays pending in the shard map";
+        let (_, done, refused) = run.settle(&exit(AdminCmd::Merge(0), 1, "", other));
+        assert!(done.is_none() && refused.is_none());
+        assert_eq!(run.counts.lock().unwrap().failures.len(), 2);
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    /// `wait_admins` on real processes: which kill it reports, and that an
+    /// admin that exits on its own is not reported as killed.
+    #[test]
+    fn wait_admins_says_who_killed_an_admin() {
+        let dir = std::env::temp_dir().join(format!("jepsen-wait-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let child = |n: u64, program: &str, arg: &str| AdminChild {
+            n,
+            cmd: AdminCmd::Resume,
+            started: Instant::now(),
+            child: Command::new(program).arg(arg).spawn().unwrap(),
+            out: dir.join(format!("{n}.out")),
+            err: dir.join(format!("{n}.err")),
+        };
+        let far = || Instant::now() + Duration::from_secs(20);
+        // The nemesis's kill of the second admin; the first exits by itself.
+        let began = Instant::now();
+        let exits = wait_admins(
+            vec![child(1, "sleep", "0.2"), child(2, "sleep", "30")],
+            Some((1, Instant::now() + Duration::from_millis(50))),
+            far(),
+            None,
+        );
+        assert_eq!(exits.len(), 2);
+        assert_eq!(
+            (exits[0].n, exits[0].code, exits[0].killed),
+            (1, Some(0), None)
+        );
+        assert_eq!(
+            (exits[1].n, exits[1].code, exits[1].killed),
+            (2, None, Some("nemesis"))
+        );
+        assert_eq!(exits[1].signal, Some(9));
+        // The deadline, with no nemesis kill planned.
+        let exits = wait_admins(
+            vec![child(3, "sleep", "30")],
+            None,
+            Instant::now() + Duration::from_millis(50),
+            None,
+        );
+        assert_eq!(exits[0].killed, Some("deadline"));
+        // The end of the run.
+        let stop = AtomicBool::new(true);
+        let exits = wait_admins(vec![child(4, "sleep", "30")], None, far(), Some(&stop));
+        assert_eq!(exits[0].killed, Some("stop"));
+        // A nemesis kill that comes after the admin has exited kills nobody.
+        let exits = wait_admins(
+            vec![child(5, "sleep", "0.05")],
+            Some((0, Instant::now() + Duration::from_millis(400))),
+            far(),
+            None,
+        );
+        assert_eq!((exits[0].code, exits[0].killed), (Some(0), None));
+        assert!(began.elapsed() < Duration::from_secs(15));
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_violation_outranks_an_invalid_run() {
+        let signal = vec!["admin 0003 merge into shard 0 died of signal 15".to_string()];
+        assert!(ends_invalid(&signal, false));
+        // The same node problem beside a failed map check: exit 1, not 4.
+        assert!(!ends_invalid(&signal, true));
+        assert!(!ends_invalid(&[], false));
+        assert!(!ends_invalid(&[], true));
     }
 
     #[test]

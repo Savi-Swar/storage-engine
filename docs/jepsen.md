@@ -357,8 +357,11 @@ The clients are clients of the meta group (`ShardedClient::connect`,
 `MetaRouted` in `src/bin/jepsen.rs`): each fetches the map when it
 starts and again when a shard answers `WrongShard` or `Frozen` or does
 not answer, so the client's map refresh runs under the same faults. The
-report's `meta.client_map` sums their fetches, the fetches that brought
-a newer map and the ones the meta group did not answer. The reader
+report's `meta.client_map` sums over the clients: `fetches` (requests
+for the map), `adopted` (fetches whose map the client took), `refreshed`
+(`adopted` without each client's first fetch, which `connect` makes and
+counts as adopted: the times a client replaced its map while it ran) and
+`unanswered`. The reader
 pinned to each node asks that node's replica of whichever shard the
 newest map gives the key, so followers of every shard serve reads.
 
@@ -375,7 +378,7 @@ The map checks (`src/map_check.rs`; the report's `meta.map_checks`, each
 | --- | --- |
 | `epoch_never_goes_back` | Three readers, one starting at each meta replica, read the map every 15 ms, and every other read the harness makes is recorded too. A read sent after another was answered never returns an older epoch (reads that overlap may come back in either order). A read that finds no map counts as epoch 0. |
 | `one_map_per_epoch` | Two reads that return one epoch return the same map, and the next shard id never goes down from one epoch to a later one. |
-| `client_epoch_never_goes_back` | After every request of a register client, the epoch of its map is not below the highest it has had, and at the end no client's epoch is above the final map's. Undecided if splits or merges went through and no client ever fetched a newer map. |
+| `client_epoch_never_goes_back` | After every request of a register client, the epoch of its map is not below the highest it has had, and at the end no client's epoch is above the final map's. Undecided if the map changed (a split, a merge, or a resume that finished one) and no client replaced its map after its first fetch (`client_map.refreshed` is 0). |
 | `shards_cover_key_space_without_overlap` | In every map read: the shards are in key order, each ends where the next starts, the first starts at the beginning and the last runs to the end; no id twice; every replica on a known node. |
 | `acknowledged_changes_recorded` | When an admin exits 0 it has printed the step it did. Once every admin of that turn has exited, the map is read again: a split's new shard must be there and start at the key, a merge's right shard must be gone, and the step must not be pending. |
 | `nothing_pending_after_final_resume` | The final map has no pending step. |
@@ -405,7 +408,9 @@ admin's command, run time, exit code and first line of output is in
 `nemesis_schedule`. An admin ended by a signal the harness did not send
 (the `rkv` command crashed, or something outside the run killed it) is
 listed in `died_of_signal` and under `node_problems`, and the run exits 4
-like one whose node exited on its own. `cas_conflicts` is `null`: the `rkv` commands do not
+like one whose node exited on its own. A violation outranks an invalid
+run: with a failed map check (or a history that is not linearizable)
+beside such a node problem the run exits 1, not 4. `cas_conflicts` is `null`: the `rkv` commands do not
 print how many of their CASes lost, so the harness cannot see them.
 
 Two runners of one pending merge, tolerated and counted: the slower
@@ -435,9 +440,21 @@ different keys to show.
 What meta mode does not do: replicas are never moved (`rebalance`, `move-replica`,
 `add-node` are not exercised, so every shard stays on every node);
 `resume --abandon` is never used; the learner and skew nemeses and
-`--txn` are not combined with it; and a replica left behind by a split
-its node missed, of a shard merged away before the node caught up, is
-not looked for (the map checks read the shards in the map).
+`--txn` are not combined with it. No map check asks every replica the
+final map lists: `final_map_matches_served_ranges` asks each shard's
+leader. A replica that never came up is found only by the comparison of
+the registers replica by replica (exit 2, "final state differs"), which
+is how a node that missed a split of a shard merged away before it came
+back showed in CI (job 154629374707: its replica of the split's child
+never started).
+
+Covered by unit tests in `src/map_check.rs` and `src/bin/jepsen.rs`: each
+check's rule, the report's verdict lists, `settle`, `wait_admins` and the
+recording of a map read. Covered only by real runs (the CI step and the
+negative control): the glue of `final_checks` (the resume loop, asking
+the leaders, the final reads), of `after` (the read of the map behind
+`acknowledged_changes_recorded`) and of `MetaRouted::seen` (a client's
+epoch after each request).
 
 The Q2 target is 10 hours, zero violations; Q3 is 50 hours total including
 snapshot-isolation anomaly checking. Every run records the machine, the

@@ -617,6 +617,11 @@ mod tests {
         assert!(final_read_problem(&h, 1).unwrap().contains("write of 2"));
         assert!(final_read_problem(&h, 0).unwrap().contains("absent"));
         assert!(final_read_problem(&h, 9).unwrap().contains("no client"));
+        // A later write that nobody acknowledged may not have happened:
+        // it does not make an acknowledged value stale.
+        let later = [write(1, 0, Some(10)), write(2, 20, None)];
+        assert_eq!(final_read_problem(&later, 1), None);
+        assert_eq!(final_read_problem(&later, 2), None);
         // Overlapping acknowledged writes: either may be last.
         let h = [write(1, 0, Some(10)), write(2, 5, Some(8))];
         assert_eq!(final_read_problem(&h, 1), None);
