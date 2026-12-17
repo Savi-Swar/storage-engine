@@ -679,7 +679,15 @@ cargo run --release --bin rkv -- init-map --meta $M --node 1=127.0.0.1:7100 --no
 cargo run --release --bin rkv -- split --meta $M m
 cargo run --release --bin rkv -- rebalance --meta $M
 cargo run --release --bin rkv -- resume --meta $M      # finish a change an admin left pending
+cargo run --release --bin rkv -- get --meta $M key     # put, del and scan likewise
 ```
+
+A client can take its map from the meta group as well
+(`ShardedClient::connect`, and the CLI's `get`, `put`, `del` and `scan
+--meta`). It fetches the map when it starts and again when a shard's
+reply says the map is stale, never takes a map with a lower epoch, and
+keeps serving from the map it holds while the meta group is down
+(`tests/meta_client.rs`; the rule is in `docs/sharding.md`).
 
 `tests/rebalance.rs` covers two scenarios:
 - **Join and rebalance.** Four nodes; split by size and by key into three
@@ -707,7 +715,8 @@ That check found a membership bug the in-process tests missed.
 
 Deviations from the design are listed in `docs/sharding.md`:
 - the admin assigns shard ids, from a map file or the meta group;
-  `ShardedClient` does not fetch its map from the meta group yet;
+  `ShardedClient` can fetch its map from the meta group, but data
+  requests still carry no epoch;
 - the address convention;
 - merge copies rows through the left shard's log instead of hard-linking
   files, because after a rebalance the two groups no longer share a

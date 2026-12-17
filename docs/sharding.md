@@ -17,8 +17,8 @@ size and merges neighbours (`tests/rebalance.rs`).
   takes `--map FILE` (a JSON file the admin owns, as before) or `--meta
   host:port,...` (the meta group, below). Either way the admin's map is
   the shard-id authority (`ShardMap::next_shard_id`). `ShardedClient`
-  still routes by a map it is handed; it does not fetch one from the meta
-  group yet.
+  routes by a map it is handed (`new`), or fetches the meta group's and
+  keeps it fresh (`connect`, PR 3 below).
 - **Meta group, PR 1: the group and its two operations.** What is built:
   - The meta group is an ordinary `Server` started with shard id
     `META_SHARD` (`u64::MAX`, never handed out to a data shard) and
@@ -86,9 +86,8 @@ size and merges neighbours (`tests/rebalance.rs`).
     conflicted CAS replayed after a later map (the second review's
     reproduction), the refused maps and ids, and the admin requests
     above.
-  - Not yet: `ShardedClient` does not read the map from the meta group
-    (the CLI's `get --meta` reads it once and hands it over), and data
-    requests carry no epoch.
+  - Not yet: data requests carry no epoch. (`ShardedClient` reads the
+    map from the meta group since PR 3, below.)
 - **Meta group, PR 2: the admin and the CLI use it** (`MetaAdmin`,
   `src/replicated/meta_admin.rs`; `rkv ... --meta`). Every map change is
   `MetaClient::cas` from the epoch just read, and a conflict is never
@@ -179,6 +178,107 @@ size and merges neighbours (`tests/rebalance.rs`).
   and a client's scan through a hole in its map, after a merge, is refused
   ("key not covered by the shard map") when the shard it is routed to
   holds the start of the range but not its end.
+- **Meta group, PR 3: the client fetches its map**
+  (`ShardedClient::connect`, `src/replicated/client.rs`; `rkv
+  get|put|del|scan --meta`). A client built from a map file
+  (`ShardedClient::new`) is as before and never asks the meta group. A
+  client built with `connect(meta_addrs, cluster)` follows this rule:
+  - **Start.** It fetches the map (`MapGet`, a linearizable read) and
+    fails if the meta group holds none, or does not answer in 20 s.
+  - **When it fetches again.** On a reply that says its map is stale: a
+    `WrongShard` (which is also how it meets a shard id it does not
+    know), a `Frozen`, or a shard that no address in its map answers
+    within `probe` (2 s unless set; a map file's client waits its whole
+    timeout, having nobody to ask). Nothing else causes a fetch. A client
+    whose map still routes every key to its owner makes no request to the
+    meta group and is not told of a newer epoch.
+  - **Adoption.** A fetched map replaces the client's only if its epoch
+    is higher, so the epoch of `ShardedClient::map()` never goes down. It
+    is the epoch of the last map adopted: what the client learns from a
+    reply changes ranges and addresses, never the epoch. Adopting a map
+    drops the per-shard connections, since any address may have changed.
+  - **The reply still counts.** After a `WrongShard`, and after the fetch
+    it causes, the reply's descriptor is applied on top of the map, as a
+    map file's client applies it, unless the map now lists that shard
+    with that range. A map with a `pending` split lists the ranges from
+    before the split (PR 2), so the reply is the newer of the two and the
+    request goes on from it. When the map does list the shard, the map's
+    replica list is used and the reply's addresses are not: those are the
+    answering shard's own members, which is wrong for a shard whose
+    replicas have all moved since. During a pending merge the fetched map
+    still lists the merged-away shard, and the client asks the left
+    neighbour to describe itself (`Describe`), as a map file's client
+    does.
+  - **No fetch per retry.** A fetch that brought no newer map is not
+    repeated for `meta_pause` (1 s), and one the meta group did not
+    answer within `meta_timeout` (2 s) not for `meta_down_pause` (10 s).
+    Until then a stale-map reply is handled from the reply alone. Every
+    re-routing loop keeps the bound it had: the request's timeout,
+    pushed out a bounded number of times by a change to the map
+    (adopting one counts as a change, as learning from a reply does).
+  - **The meta group is not on the data path.** With it down, a client
+    whose map is right makes no fetch and is served. One whose map is
+    stale tries one fetch, gives it `meta_timeout`, and then follows
+    `WrongShard` replies and the `Describe` fallback as a map file's
+    client does.
+  - **A shard that is unreachable but has not moved.** If the map is no
+    newer after a probe, the same shard is tried again, probe after
+    probe, until the request's timeout, and then the request fails.
+  - A client of the meta group refuses `split()`: its map is not the id
+    authority, and the split would not be recorded. `rkv split --meta`
+    goes through `MetaAdmin`.
+  - `tests/meta_client.rs`, in process, with a three-replica meta group
+    and three data nodes (six for the replica moves):
+    - a client whose map predates a split makes one fetch on its first
+      request to the moved half and holds the meta group's map after it;
+      it makes none in the 112 reads and 12 writes that follow on both
+      sides, and made none in the 100 writes before the split;
+    - after a merge, and after all three replicas of a shard moved to
+      other nodes, a client with a 60 s timeout and a 1 s probe is
+      answered in under 30 s and holds the meta group's map; a client
+      whose `WrongShard` reply names the moved shard at its parent's
+      nodes goes by the fetched map's replicas; a client whose probe is
+      its whole timeout (5 s) is still answered after the merge;
+    - with the meta group stopped, a client whose map is right reads 100
+      keys, writes and scans without a fetch; a client whose map is one
+      split behind follows `WrongShard` after one unanswered fetch (with
+      `meta_timeout` at 1 s the request is answered in under 10 s),
+      follows a second split, made meanwhile, without another, and
+      finds a shard merged away meanwhile through `Describe`;
+    - with a split pending (claimed, done on the cluster, not recorded),
+      a client from before the claim and one connected during it read,
+      write and scan on both sides, each after one fetch, and the CLI's
+      `get`, `put`, `del` and `scan --meta` work; with a merge pending
+      (the map still lists the shard that is gone), a client from before
+      it reads, writes and scans on both sides once the left neighbour
+      has described itself;
+    - a meta group replaced by one holding another map at a lower epoch,
+      and then at the client's own epoch, is asked and not believed; a
+      higher epoch is adopted; `connect` is refused by a meta group
+      with no map and by one of another cluster (`WrongCluster`), and
+      gives up on one that does not answer;
+    - a request to a shard that answers `Frozen` throughout its 4 s
+      timeout makes at most 8 fetches, not one per retry, and then
+      fails;
+    - a shard without a quorum for 3 s (six probes) is tried until it
+      answers, and with every node down the request fails at its
+      timeout;
+    - a scan over a split the client had not heard of returns every row
+      in order; a transaction reads and commits across one, and another
+      commits after a split parted the keys it had read; a batch read
+      whose second shard left the map under it is read key by key.
+  - Found by the transaction test and fixed for both kinds of client: a
+    multi-key transactional request whose keys a split had parted was
+    sent again and again, without a pause, until the client's timeout
+    ran out, and only then key by key. One commit with a 20 s timeout
+    took 40 s. `routed()` now gives the batch up on the first reply that
+    leaves its routing key where it was. `tests/txn.rs` requires the same
+    commit to take under 10 s; the whole test, cluster start included,
+    took 0.7 to 2.8 s in ten runs.
+  - Not yet: data requests carry no epoch, so a server still judges a
+    request by its own bounds alone and cannot tell a client its map is
+    old before the map misroutes a key. No Jepsen run uses a client of
+    the meta group.
 - **Addresses are a convention, not a lookup.** Node `n` has a base
   `host:port`; its replica of shard `s` listens on `port + s`. That is how
   every replica can name the new shard's addresses when it applies a split
@@ -317,10 +417,9 @@ size and merges neighbours (`tests/rebalance.rs`).
   progress: the routing deadline is extended, up to a bound. Otherwise the
   dead shard's full per-request timeout would use up the whole deadline
   before the refresh could help.
-- Not built: epochs on data requests. The admin and the CLI use the meta
-  group with `--meta` (above); `ShardedClient` does not fetch its map from
-  it yet. (Cross-shard transactions, listed here
-  before, are built: `docs/txn-2pc.md`.)
+- Not built: epochs on data requests. The admin, the CLI and
+  `ShardedClient::connect` use the meta group (above). (Cross-shard
+  transactions, listed here before, are built: `docs/txn-2pc.md`.)
 - Known gaps:
   - **Zombie replica after a move.** A founding member of a child that was
     later moved off it, and then rebuilds the parent from a snapshot,
