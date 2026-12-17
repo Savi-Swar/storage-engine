@@ -133,11 +133,26 @@ jobs:
           ref: ${{ github.sha }}
       - name: write and read through the cluster, crash a node, read again
         run: |
-          d() { echo "$1" | "$RKV_DRIVER" --addrs "$RKV_ADDRS" --timeout-ms 20000; }
-          d '{"op":"put","key":"73696465","value":"636172"}' | grep -q '"ok":true'
-          "$RKV_CLUSTER" kill 1
-          d '{"op":"get","key":"73696465"}' | grep -q '"value":"636172"'
-          "$RKV_CLUSTER" restart 1
+          # Each command and each driver reply is printed with its time, so a
+          # failure names its line (run 50092109403 failed here with no output;
+          # docs/flakes.md).
+          t() { date -u +%H:%M:%S.%N | cut -c1-12; }
+          check() {  # check LABEL WANT REQUEST
+            echo "$(t) $1: $3"
+            # Under -e a failing driver would end the step before its reply
+            # is printed: keep its exit code instead.
+            if out=$(echo "$3" | "$RKV_DRIVER" --addrs "$RKV_ADDRS" --timeout-ms 20000); then rc=0; else rc=$?; fi
+            echo "$(t) $1 reply (rc $rc): $out"
+            echo "$out" | grep -q "$2" || { echo "::error::$1: reply lacks $2"; exit 1; }
+          }
+          check put '"ok":true' '{"op":"put","key":"73696465","value":"636172"}'
+          echo "$(t) kill 1"; "$RKV_CLUSTER" kill 1
+          check "get after kill" '"value":"636172"' '{"op":"get","key":"73696465"}'
+          echo "$(t) restart 1"; "$RKV_CLUSTER" restart 1
+          echo "$(t) done"
+      - if: failure()
+        name: node logs
+        run: for f in "$RKV_CLUSTER_DIR"/n*.log; do echo "== $f"; tail -n 60 "$f"; done
       - if: always()
         run: '"$RKV_CLUSTER" down'
 
