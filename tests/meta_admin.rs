@@ -16,7 +16,7 @@ mod common;
 
 use common::{free_bases, Cluster};
 use lsm::replicated::{
-    Admin, MapOp, MetaAdmin, MetaClient, Server, ServerConfig, ServerHandle, ShardMap,
+    Admin, MapOp, MetaAdmin, MetaClient, Resumed, Server, ServerConfig, ServerHandle, ShardMap,
     ShardedClient, META_SHARD,
 };
 use lsm::Options;
@@ -81,6 +81,26 @@ impl Meta {
         c.client.timeout = Duration::from_secs(15);
         c
     }
+}
+
+/// Claim `op` in the map as another admin's `begin` would, without
+/// touching the cluster.
+fn pend(boss: &mut MetaAdmin, op: &MapOp) {
+    let mut m = boss.map().unwrap();
+    m.pending = Some(op.clone());
+    m.epoch += 1;
+    boss.meta.cas(m.epoch - 1, &m).unwrap();
+}
+
+/// Record the pending `op` as done, as the admin running it would.
+fn record(boss: &mut MetaAdmin, op: &MapOp) {
+    let mut m = boss.map().unwrap();
+    assert_eq!(m.pending.as_ref(), Some(op));
+    let read = m.epoch;
+    m.apply_op(op);
+    m.pending = None;
+    m.epoch = read + 1;
+    boss.meta.cas(read, &m).unwrap();
 }
 
 fn three(all: &BTreeMap<u64, String>) -> BTreeMap<u64, String> {
@@ -333,7 +353,7 @@ fn an_admin_waits_for_a_pending_change_then_redoes_or_refuses_its_own() {
     // A map-only change does not wait for the pending one, and the step
     // finishing it keeps that change.
     boss.add_node(9, "10.0.0.9:7000").unwrap();
-    assert_eq!(boss.resume(false).unwrap(), Some(op));
+    assert_eq!(boss.resume(false).unwrap(), Resumed::Finished(op));
 
     let (same, same_waits) = same.join().unwrap();
     let (other, other_waits) = other.join().unwrap();
@@ -363,12 +383,6 @@ fn an_admin_waits_for_a_pending_change_then_redoes_or_refuses_its_own() {
 
     // A merge asked for while another change is pending: refused if that
     // change gives the left shard another right neighbour, done if not.
-    let pend = |boss: &mut MetaAdmin, op: &MapOp| {
-        let mut m = boss.map().unwrap();
-        m.pending = Some(op.clone());
-        m.epoch += 1;
-        boss.meta.cas(m.epoch - 1, &m).unwrap();
-    };
     let split_f = MapOp::Split {
         shard: 0,
         at: b"f".to_vec(),
@@ -380,7 +394,7 @@ fn an_admin_waits_for_a_pending_change_then_redoes_or_refuses_its_own() {
         move || a.merge(0)
     });
     std::thread::sleep(Duration::from_millis(300));
-    assert_eq!(boss.resume(false).unwrap(), Some(split_f));
+    assert_eq!(boss.resume(false).unwrap(), Resumed::Finished(split_f));
     let e = merge.join().unwrap().unwrap_err().to_string();
     assert!(
         e.contains("right neighbour changed from shard 1 to shard 3"),
@@ -393,7 +407,7 @@ fn an_admin_waits_for_a_pending_change_then_redoes_or_refuses_its_own() {
         move || a.merge(0)
     });
     std::thread::sleep(Duration::from_millis(300));
-    assert_eq!(boss.resume(false).unwrap(), Some(merge_12));
+    assert_eq!(boss.resume(false).unwrap(), Resumed::Finished(merge_12));
     assert_eq!(merge.join().unwrap().unwrap(), 3);
     let m = boss.map().unwrap();
     let ranges: Vec<(u64, &[u8], &[u8])> = m
@@ -415,7 +429,7 @@ fn an_admin_waits_for_a_pending_change_then_redoes_or_refuses_its_own() {
     late.timeout = Duration::from_secs(1);
     let e = late.split(b"c").unwrap_err().to_string();
     assert!(e.contains("rkv resume"), "{e}");
-    assert_eq!(late.resume(true).unwrap(), Some(abandoned));
+    assert_eq!(late.resume(true).unwrap(), Resumed::Abandoned(abandoned));
     let m = boss.map().unwrap();
     assert_eq!((m.pending.as_ref(), m.shards.len()), (None, 2));
     // The abandoned split never reached the cluster, so its id is free.
@@ -502,4 +516,653 @@ fn two_admins_splitting_from_the_same_epoch_make_one_change_at_a_time() {
     let rows = c.scan(b"", None, 1000).unwrap();
     assert_eq!(rows.len(), 200);
     drop(cl);
+}
+
+// ---- The verifier's tests for PR 148 at 44468b6, added as given. ----
+// The two-resumes test failed about 2 in 9 there (a merge runner got "no
+// merge in progress"); `carry_out` now judges a cluster failure by the map.
+
+fn verifier_pend(boss: &mut MetaAdmin, op: &MapOp) {
+    let mut m = boss.map().unwrap();
+    m.pending = Some(op.clone());
+    m.epoch += 1;
+    boss.meta.cas(m.epoch - 1, &m).unwrap();
+}
+
+/// Two admins resume the same pending step at the same moment.
+fn verifier_two_resumes(meta: &Meta) -> Vec<String> {
+    let gate = Arc::new(Barrier::new(2));
+    let joins: Vec<_> = (0..2)
+        .map(|_| {
+            let mut a = meta.admin();
+            a.timeout = Duration::from_secs(30);
+            let gate = gate.clone();
+            std::thread::spawn(move || {
+                gate.wait();
+                match a.resume(false) {
+                    Ok(x) => format!("ok {x:?}"),
+                    Err(e) => format!("err {e}"),
+                }
+            })
+        })
+        .collect();
+    joins.into_iter().map(|j| j.join().unwrap()).collect()
+}
+
+#[test]
+fn verifier_two_resumes_at_once_of_a_merge_a_split_and_a_move() {
+    let all = free_bases(4, 8);
+    let cl = cluster(&all);
+    let meta = Meta::start();
+    let mut boss = meta.admin();
+    boss.timeout = Duration::from_secs(30);
+    boss.init(three(&all)).unwrap();
+    boss.add_node(4, &all[&4]).unwrap();
+    let key = |p: &str, i: usize| format!("{p}{i:04}").into_bytes();
+    let mut data = ShardedClient::new(boss.map().unwrap());
+    data.timeout = Duration::from_secs(20);
+    for i in 0..300 {
+        data.put(&key("a", i), format!("a{i}").as_bytes()).unwrap();
+        data.put(&key("x", i), format!("x{i}").as_bytes()).unwrap();
+    }
+
+    // 1. A pending split, resumed twice at once.
+    let split = MapOp::Split {
+        shard: 0,
+        at: b"m".to_vec(),
+        new_shard: boss.map().unwrap().next_shard_id(),
+    };
+    verifier_pend(&mut boss, &split);
+    let rs = verifier_two_resumes(&meta);
+    eprintln!("VERIFIER split resumes: {rs:?}");
+    assert!(rs.iter().all(|r| r.starts_with("ok")), "split: {rs:?}");
+    let m = boss.map().unwrap();
+    assert_eq!(m.pending, None, "split: {rs:?}");
+    assert_eq!(m.shards.len(), 2, "split: {rs:?}");
+    serves_the_map(&m, "after two split resumes");
+
+    // 2. A pending merge of the two shards, resumed twice at once.
+    let merge = MapOp::Merge { left: 0, right: 1 };
+    verifier_pend(&mut boss, &merge);
+    let rs = verifier_two_resumes(&meta);
+    eprintln!("VERIFIER merge resumes: {rs:?}");
+    assert!(rs.iter().all(|r| r.starts_with("ok")), "merge: {rs:?}");
+    let m = boss.map().unwrap();
+    assert_eq!(m.pending, None, "merge: {rs:?}");
+    assert_eq!(m.shards.len(), 1, "merge: {rs:?}");
+    serves_the_map(&m, "after two merge resumes");
+    let mut c = ShardedClient::new(m.clone());
+    c.timeout = Duration::from_secs(20);
+    for i in 0..300 {
+        assert_eq!(
+            c.get(&key("a", i)).unwrap(),
+            Some(format!("a{i}").into_bytes())
+        );
+        assert_eq!(
+            c.get(&key("x", i)).unwrap(),
+            Some(format!("x{i}").into_bytes())
+        );
+    }
+    // New values on the merged shard, then the same merge run once more
+    // from the claimed map, as a late second runner would: nothing reverts.
+    for i in 0..300 {
+        c.put(&key("x", i), format!("new{i}").as_bytes()).unwrap();
+    }
+    let mut claimed = m.clone();
+    claimed.shards = {
+        let mut before = ShardMap::single(three(&all));
+        before.nodes = m.nodes.clone();
+        before.apply_split(0, b"m", 1);
+        before.shards
+    };
+    let late = Admin::new(claimed).merge(0);
+    eprintln!("VERIFIER late merge from the claimed map: {late:?}");
+    for i in 0..300 {
+        assert_eq!(
+            c.get(&key("x", i)).unwrap(),
+            Some(format!("new{i}").into_bytes())
+        );
+    }
+
+    // 3. A pending replica move to node 4, resumed twice at once.
+    let from = *m.shards[0].replicas.iter().max().unwrap();
+    let mv = MapOp::Move {
+        shard: 0,
+        from,
+        to: 4,
+    };
+    verifier_pend(&mut boss, &mv);
+    let rs = verifier_two_resumes(&meta);
+    eprintln!("VERIFIER move resumes: {rs:?}");
+    assert!(rs.iter().all(|r| r.starts_with("ok")), "move: {rs:?}");
+    let m = boss.map().unwrap();
+    assert_eq!(m.pending, None, "move: {rs:?}");
+    assert!(
+        m.shards[0].replicas.contains(&4) && !m.shards[0].replicas.contains(&from),
+        "move: {rs:?} {:?}",
+        m.shards[0].replicas
+    );
+    serves_the_map(&m, "after two move resumes");
+    let mut c = ShardedClient::new(m);
+    c.timeout = Duration::from_secs(20);
+    for i in 0..300 {
+        assert_eq!(
+            c.get(&key("a", i)).unwrap(),
+            Some(format!("a{i}").into_bytes())
+        );
+        assert_eq!(
+            c.get(&key("x", i)).unwrap(),
+            Some(format!("new{i}").into_bytes())
+        );
+    }
+    c.put(b"zz-after", b"1").unwrap();
+    drop(cl);
+}
+
+/// (verifier) One admin runs a real merge. While it is on the cluster, the
+/// step is abandoned, and with `then_pend` another step is claimed at once.
+/// Returns the merging admin's result and the final map, from a round in
+/// which the abandon landed before the merge was recorded.
+fn verifier_abandon_under_a_running_merge(then_pend: bool) -> (Result<u64, String>, ShardMap) {
+    let other = MapOp::Move {
+        shard: 0,
+        from: 3,
+        to: 4,
+    };
+    for round in 0..6 {
+        let all = free_bases(4, 8);
+        let cl = cluster(&all);
+        let meta = Meta::start();
+        let mut boss = meta.admin();
+        boss.timeout = Duration::from_secs(30);
+        boss.init(three(&all)).unwrap();
+        boss.add_node(4, &all[&4]).unwrap();
+        let mut data = ShardedClient::new(boss.map().unwrap());
+        for i in 0..1500 {
+            data.put(format!("x{i:05}").as_bytes(), &[b'v'; 200])
+                .unwrap();
+        }
+        assert_eq!(boss.split(b"m").unwrap(), 1);
+        let merge = MapOp::Merge { left: 0, right: 1 };
+        let mut a = meta.admin();
+        a.timeout = Duration::from_secs(30);
+        let started = Instant::now();
+        let t = std::thread::spawn(move || a.merge(0).map_err(|e| e.to_string()));
+        let mut operator = meta.admin();
+        let mut landed_at = None;
+        let deadline = Instant::now() + Duration::from_secs(20);
+        while Instant::now() < deadline && !t.is_finished() {
+            if boss.map().unwrap().pending == Some(merge.clone()) {
+                operator.resume(true).unwrap();
+                if then_pend {
+                    let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                        verifier_pend(&mut boss, &other)
+                    }));
+                }
+                landed_at = Some(started.elapsed());
+                break;
+            }
+        }
+        let r = t.join().unwrap();
+        let took = started.elapsed();
+        let m = boss.map().unwrap();
+        let recorded = m.get(1).is_none();
+        eprintln!(
+            "VERIFIER race (then_pend {then_pend}) round {round}: abandon done at {landed_at:?}, merge \
+             returned after {took:?}: {r:?}; map shards {:?} pending {:?}",
+            m.shards.iter().map(|s| s.id).collect::<Vec<_>>(),
+            m.pending
+        );
+        drop(cl);
+        if landed_at.is_some() && !recorded {
+            return (r, m);
+        }
+    }
+    panic!("the abandon never landed inside a merge in 6 rounds");
+}
+
+#[test]
+fn verifier_a_merge_abandoned_while_it_runs_is_not_reported_done() {
+    let (r, m) = verifier_abandon_under_a_running_merge(false);
+    assert!(m.get(1).is_some());
+    let e = r.expect_err("the map does not hold the merge, so the admin must not report it done");
+    assert!(e.contains("pending change is now None"), "{e}");
+}
+
+#[test]
+fn verifier_a_merge_abandoned_while_it_runs_does_not_finish_over_another_claim() {
+    let (r, m) = verifier_abandon_under_a_running_merge(true);
+    assert!(
+        m.get(1).is_some(),
+        "the abandoned merge was recorded over another claim"
+    );
+    assert!(m.pending.is_some(), "the other admin's claim was cleared");
+    let e = r.expect_err("another change is pending, so the abandoned merge must not be recorded");
+    assert!(e.contains("pending change is now Some(Move"), "{e}");
+}
+
+// ---- Second review: tests for each stated behaviour. ----
+
+/// Two admins `resume(false)` the same pending step at once.
+fn two_resumes(meta: &Meta) -> Vec<Result<Resumed, String>> {
+    let gate = Arc::new(Barrier::new(2));
+    let joins: Vec<_> = (0..2)
+        .map(|_| {
+            let mut a = meta.admin();
+            a.timeout = Duration::from_secs(30);
+            let gate = gate.clone();
+            std::thread::spawn(move || {
+                gate.wait();
+                a.resume(false).map_err(|e| e.to_string())
+            })
+        })
+        .collect();
+    joins.into_iter().map(|j| j.join().unwrap()).collect()
+}
+
+#[test]
+fn two_resumes_of_a_pending_merge_both_return_ok_over_rounds() {
+    // Split, then a pending merge of the halves that two admins resume at
+    // once: both are told it finished (one may find the other's MergeEnd
+    // already applied; the map, not that refusal, decides), the map holds
+    // one shard, and every row reads back.
+    let nodes = free_bases(3, 16);
+    let mut cl = Cluster::new(10_000);
+    for id in 1..=3 {
+        cl.start_node(id, nodes.clone(), false);
+    }
+    let meta = Meta::start();
+    let mut boss = meta.admin();
+    boss.init(nodes.clone()).unwrap();
+    let mut data = ShardedClient::new(boss.map().unwrap());
+    data.timeout = Duration::from_secs(20);
+    let key = |i: usize| format!("k{i:04}").into_bytes();
+    for i in 0..400 {
+        data.put(&key(i), format!("v{i}").as_bytes()).unwrap();
+    }
+    for round in 0..8usize {
+        let right = boss.split(&key(50 + round * 40)).unwrap();
+        let op = MapOp::Merge { left: 0, right };
+        pend(&mut boss, &op);
+        let rs = two_resumes(&meta);
+        assert!(
+            rs.iter()
+                .all(|r| r.as_ref() == Ok(&Resumed::Finished(op.clone()))),
+            "round {round}: {rs:?}"
+        );
+        let m = boss.map().unwrap();
+        assert_eq!(m.pending, None, "round {round}");
+        assert_eq!(m.shards.len(), 1, "round {round}");
+        serves_the_map(&m, &format!("round {round}"));
+        let mut c = ShardedClient::new(m);
+        c.timeout = Duration::from_secs(20);
+        for i in (0..400).step_by(7) {
+            assert_eq!(
+                c.get(&key(i)).unwrap(),
+                Some(format!("v{i}").into_bytes()),
+                "round {round} key {i}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_failed_cluster_step_is_judged_by_the_map() {
+    // No data cluster: a move to a node the map does not know fails on the
+    // cluster at once, so what the runner reports is decided by what the
+    // map says while it waits.
+    let meta = Meta::start();
+    let mut boss = meta.admin();
+    boss.init(free_bases(3, 1)).unwrap();
+    let runner = |wait: Duration| {
+        let mut a = meta.admin();
+        a.admin_timeout = wait;
+        std::thread::spawn(move || a.resume(false).map_err(|e| e.to_string()))
+    };
+
+    // Recorded by another runner while this one waits: Ok.
+    let op = MapOp::Move {
+        shard: 0,
+        from: 3,
+        to: 9,
+    };
+    pend(&mut boss, &op);
+    let t = runner(Duration::from_secs(10));
+    std::thread::sleep(Duration::from_millis(300));
+    record(&mut boss, &op);
+    assert_eq!(t.join().unwrap(), Ok(Resumed::Finished(op)));
+
+    // Abandoned while it waits: not recorded, and said so.
+    let op = MapOp::Move {
+        shard: 0,
+        from: 2,
+        to: 8,
+    };
+    pend(&mut boss, &op);
+    let t = runner(Duration::from_secs(10));
+    std::thread::sleep(Duration::from_millis(300));
+    assert_eq!(boss.resume(true).unwrap(), Resumed::Abandoned(op.clone()));
+    let e = t.join().unwrap().unwrap_err();
+    assert!(e.contains("abandoned meanwhile"), "{e}");
+    assert!(!e.contains("stays pending"), "{e}");
+    assert_eq!(boss.map().unwrap().shards[0].replicas, vec![1, 2, 9]);
+
+    // Abandoned and another step claimed (in one CAS, so the runner
+    // cannot see the gap between them): named, and that claim is kept.
+    pend(&mut boss, &op);
+    let t = runner(Duration::from_secs(10));
+    std::thread::sleep(Duration::from_millis(300));
+    let other = MapOp::Split {
+        shard: 0,
+        at: b"q".to_vec(),
+        new_shard: 1,
+    };
+    let mut m = boss.map().unwrap();
+    assert_eq!(m.pending.as_ref(), Some(&op));
+    m.pending = Some(other.clone());
+    m.epoch += 1;
+    boss.meta.cas(m.epoch - 1, &m).unwrap();
+    let e = t.join().unwrap().unwrap_err();
+    assert!(e.contains("pending change is now Some(Split"), "{e}");
+    assert_eq!(boss.map().unwrap().pending, Some(other.clone()));
+    assert_eq!(boss.resume(true).unwrap(), Resumed::Abandoned(other));
+
+    // Nobody records it: it stays pending, and the error says so.
+    pend(&mut boss, &op);
+    let started = Instant::now();
+    let e = runner(Duration::from_secs(1)).join().unwrap().unwrap_err();
+    assert!(e.contains("stays pending"), "{e}");
+    assert!(started.elapsed() >= Duration::from_secs(1));
+    assert_eq!(boss.map().unwrap().pending, Some(op.clone()));
+    assert_eq!(boss.resume(true).unwrap(), Resumed::Abandoned(op));
+    assert_eq!(boss.resume(true).unwrap(), Resumed::Nothing);
+}
+
+#[test]
+fn move_replica_is_refused_when_the_replica_or_destination_does_not_fit() {
+    // Refused while planning, so the map is left as it was (nothing
+    // claimed). The nodes' ports are closed: a move that got as far as the
+    // cluster would fail there instead, with another error.
+    let meta = Meta::start();
+    let nodes = free_bases(4, 1);
+    let mut boss = meta.admin();
+    boss.admin_timeout = Duration::from_secs(2);
+    boss.init(three(&nodes)).unwrap();
+    boss.add_node(4, &nodes[&4]).unwrap();
+    let refused = |boss: &mut MetaAdmin, (shard, from, to): (u64, u64, u64), want: &str| {
+        let before = boss.map().unwrap();
+        let e = boss.move_replica(shard, from, to).unwrap_err().to_string();
+        assert!(e.contains(want), "move {shard} {from}->{to}: {e}");
+        assert_eq!(boss.map().unwrap(), before, "move {shard} {from}->{to}");
+    };
+    refused(&mut boss, (0, 4, 1), "shard 0 has no replica on node 4");
+    refused(
+        &mut boss,
+        (0, 1, 2),
+        "shard 0 has a replica on node 2 already",
+    );
+    refused(&mut boss, (0, 1, 9), "unknown node 9");
+    refused(&mut boss, (7, 1, 4), "no shard 7");
+
+    // Gone meanwhile: another admin's move of the same replica is pending;
+    // this one waits for it, re-reads, and is refused.
+    let other = MapOp::Move {
+        shard: 0,
+        from: 3,
+        to: 4,
+    };
+    pend(&mut boss, &other);
+    let t = std::thread::spawn({
+        let mut a = meta.admin();
+        a.admin_timeout = Duration::from_secs(2);
+        move || a.move_replica(0, 3, 4).map_err(|e| e.to_string())
+    });
+    std::thread::sleep(Duration::from_millis(300));
+    assert!(!t.is_finished());
+    record(&mut boss, &other);
+    let e = t.join().unwrap().unwrap_err();
+    assert!(e.contains("shard 0 has no replica on node 3"), "{e}");
+    let m = boss.map().unwrap();
+    assert_eq!(
+        (m.pending, m.shards[0].replicas.clone()),
+        (None, vec![1, 2, 4])
+    );
+}
+
+#[test]
+fn split_large_skips_a_shard_another_admin_split_or_merged_away() {
+    let nodes = free_bases(3, 16);
+    let mut cl = Cluster::new(10_000);
+    for id in 1..=3 {
+        cl.start_node(id, nodes.clone(), false);
+    }
+    let meta = Meta::start();
+    let mut boss = meta.admin();
+    boss.init(nodes.clone()).unwrap();
+    let mut data = ShardedClient::new(boss.map().unwrap());
+    data.timeout = Duration::from_secs(20);
+    let key = |i: usize| format!("k{i:04}").into_bytes();
+    for i in 0..600 {
+        data.put(&key(i), &[b'v'; 100]).unwrap();
+    }
+    assert_eq!(boss.split(&key(300)).unwrap(), 1);
+    let start_split_large = |meta: &Meta| {
+        let mut a = meta.admin();
+        a.timeout = Duration::from_secs(30);
+        std::thread::spawn(move || a.split_large(1).map_err(|e| e.to_string()))
+    };
+
+    // Shard 0 is split by another admin at the key split_large is about
+    // to use: split_large reads that key, waits on the claim, re-reads,
+    // and skips shard 0 (its key no longer falls inside it, past the
+    // start). Shard 1 it splits.
+    let (_, s) = Admin::new(boss.map().unwrap()).leader(0).unwrap();
+    let k0 = s.split_key;
+    assert!(!k0.is_empty());
+    let other = MapOp::Split {
+        shard: 0,
+        at: k0.clone(),
+        new_shard: 2,
+    };
+    pend(&mut boss, &other);
+    let t = start_split_large(&meta);
+    std::thread::sleep(Duration::from_millis(500));
+    assert!(!t.is_finished());
+    assert_eq!(boss.resume(false).unwrap(), Resumed::Finished(other));
+    assert_eq!(t.join().unwrap(), Ok(vec![(1, 3)]));
+    let m = boss.map().unwrap();
+    let ids: Vec<u64> = m.shards.iter().map(|d| d.id).collect();
+    assert_eq!(ids, vec![0, 2, 1, 3]);
+    assert_eq!(m.get(2).unwrap().start, k0);
+    serves_the_map(&m, "after the first split-large");
+
+    // Shard 3 is merged into shard 1 by another admin while split_large
+    // waits on that claim: the shards before it are split, and shard 3,
+    // gone from the map, is skipped instead of failing the run.
+    let other = MapOp::Merge { left: 1, right: 3 };
+    pend(&mut boss, &other);
+    let t = start_split_large(&meta);
+    std::thread::sleep(Duration::from_millis(500));
+    assert!(!t.is_finished());
+    assert_eq!(boss.resume(false).unwrap(), Resumed::Finished(other));
+    let splits = t.join().unwrap().unwrap();
+    let old: Vec<u64> = splits.iter().map(|(o, _)| *o).collect();
+    assert_eq!(old, vec![0, 2, 1], "{splits:?}");
+    let m = boss.map().unwrap();
+    assert!(m.get(3).is_none());
+    assert_eq!(m.pending, None);
+    serves_the_map(&m, "after the second split-large");
+    let mut c = ShardedClient::new(m);
+    c.timeout = Duration::from_secs(20);
+    assert_eq!(c.scan(b"", None, 1000).unwrap().len(), 600);
+}
+
+#[test]
+fn a_rebalance_and_a_tick_at_once_stop_at_a_balanced_map_then_merge_small_merges() {
+    // Three shards on three nodes, two empty nodes join: 9 replicas, so a
+    // balanced map is 2,2,2,2,1, three moves away. Two admins, one running
+    // `rebalance` and one a `tick` (nothing to split or merge), start
+    // together: every move is made once, between them.
+    let all = free_bases(5, 8);
+    let mut cl = Cluster::new(10_000);
+    for id in 1..=3 {
+        cl.start_node(id, three(&all), false);
+    }
+    for id in 4..=5 {
+        cl.start_node(id, all.clone(), true);
+    }
+    let meta = Meta::start();
+    let mut boss = meta.admin();
+    boss.init(three(&all)).unwrap();
+    let mut data = ShardedClient::new(boss.map().unwrap());
+    data.timeout = Duration::from_secs(20);
+    let key = |i: usize| format!("k{i:04}").into_bytes();
+    for i in 0..300 {
+        data.put(&key(i), format!("v{i}").as_bytes()).unwrap();
+    }
+    boss.split(&key(100)).unwrap();
+    boss.split(&key(200)).unwrap();
+    for id in 4..=5 {
+        boss.add_node(id, &all[&id]).unwrap();
+    }
+    let gate = Arc::new(Barrier::new(2));
+    let a = std::thread::spawn({
+        let mut a = meta.admin();
+        let gate = gate.clone();
+        move || {
+            gate.wait();
+            a.rebalance()
+                .map_err(|e| e.to_string())
+                .map(|r| (r, a.conflicts + a.waits))
+        }
+    });
+    let b = std::thread::spawn({
+        let mut b = meta.admin();
+        let gate = gate.clone();
+        move || {
+            gate.wait();
+            b.tick(u64::MAX, 0)
+                .map_err(|e| e.to_string())
+                .map(|r| (r, b.conflicts + b.waits))
+        }
+    });
+    let (moves_a, met_a) = a.join().unwrap().unwrap();
+    let (report, met_b) = b.join().unwrap().unwrap();
+    assert!(met_a + met_b > 0, "the two admins never met");
+    assert!(
+        report.splits.is_empty() && report.merges.is_empty(),
+        "{report:?}"
+    );
+    let mut moves = moves_a.clone();
+    moves.extend(report.moves.clone());
+    assert_eq!(moves.len(), 3, "rebalance {moves_a:?}, tick {report:?}");
+    for (i, m) in moves.iter().enumerate() {
+        assert!(!moves[i + 1..].contains(m), "{m:?} made twice: {moves:?}");
+    }
+    let m = boss.map().unwrap();
+    assert_eq!(m.pending, None);
+    let counts = m.replica_counts();
+    let (lo, hi) = (
+        *counts.values().min().unwrap(),
+        *counts.values().max().unwrap(),
+    );
+    assert!(hi - lo <= 1, "{counts:?}");
+    assert_eq!(Admin::new(m.clone()).plan_move(), None);
+    serves_the_map(&m, "after the rebalances");
+
+    // merge_small: nothing is under 0 bytes; everything is under u64::MAX,
+    // so the first adjacent pair merges.
+    assert_eq!(boss.merge_small(0).unwrap(), None);
+    let first = (m.shards[0].id, m.shards[1].id);
+    assert_eq!(boss.merge_small(u64::MAX).unwrap(), Some(first));
+    let m = boss.map().unwrap();
+    assert_eq!(m.shards.len(), 2);
+    assert!(m.get(first.1).is_none());
+    serves_the_map(&m, "after merge_small");
+    let mut c = ShardedClient::new(m);
+    c.timeout = Duration::from_secs(20);
+    for i in 0..300 {
+        assert_eq!(c.get(&key(i)).unwrap(), Some(format!("v{i}").into_bytes()));
+    }
+}
+
+#[test]
+fn the_cli_runs_every_admin_command_with_meta() {
+    let all = free_bases(4, 8);
+    let _cl = cluster(&all);
+    let meta = Meta::start();
+    let m = meta.arg();
+    let node = |id: u64| format!("{id}={}", all[&id]);
+    rkv(&[
+        "init-map",
+        "--meta",
+        &m,
+        "--node",
+        &node(1),
+        "--node",
+        &node(2),
+        "--node",
+        &node(3),
+    ]);
+    for k in ["a", "f", "m", "q", "z"] {
+        rkv(&[
+            "put",
+            "--meta",
+            &m,
+            &format!("key-{k}"),
+            &format!("val-{k}"),
+        ]);
+    }
+    assert_eq!(rkv(&["scan", "--meta", &m]).lines().count(), 5);
+    assert_eq!(rkv(&["del", "--meta", &m, "key-f"]).trim(), "OK");
+    assert_eq!(rkv(&["get", "--meta", &m, "key-f"]).trim(), "(nil)");
+    let rows = rkv(&["scan", "--meta", &m]);
+    assert_eq!(rows.lines().count(), 4, "{rows}");
+    assert!(rows.starts_with("key-a\tval-a\n"), "{rows}");
+
+    // split-large: one shard over 1 byte, split at its middle key.
+    let out = rkv(&["split-large", "--meta", &m, "--max-bytes", "1"]);
+    assert!(out.ends_with("1 splits\n"), "{out}");
+    let map = meta.client().get().unwrap().unwrap();
+    assert_eq!(map.shards.len(), 2);
+
+    // move-replica to a joined node.
+    rkv(&["add-node", "--meta", &m, &node(4)]);
+    let out = rkv(&["move-replica", "--meta", &m, "0", "3", "4"]);
+    assert!(out.contains("moved from node 3 to node 4"), "{out}");
+    let map = meta.client().get().unwrap().unwrap();
+    assert_eq!(map.get(0).unwrap().replicas, vec![1, 2, 4]);
+    let refused = rkv_fails(&["move-replica", "--meta", &m, "0", "3", "4"]);
+    assert!(
+        refused.contains("shard 0 has no replica on node 3"),
+        "{refused}"
+    );
+
+    // A claimed split nobody runs: show-map prints it, resume --abandon
+    // drops it without touching the cluster, and says so.
+    let mut boss = meta.admin();
+    let op = MapOp::Split {
+        shard: 1,
+        at: b"key-x".to_vec(),
+        new_shard: map.next_shard_id(),
+    };
+    pend(&mut boss, &op);
+    let shown = rkv(&["show-map", "--meta", &m]);
+    assert!(shown.contains(&format!("pending {op:?}")), "{shown}");
+    let out = rkv(&["resume", "--meta", &m, "--abandon"]);
+    assert_eq!(out.trim(), format!("dropped {op:?} from the map"));
+    let after = meta.client().get().unwrap().unwrap();
+    assert_eq!((after.pending.as_ref(), after.shards.len()), (None, 2));
+    assert_eq!(layout(&after), layout(&map));
+    assert!(!rkv(&["show-map", "--meta", &m]).contains("pending"));
+    assert_eq!(
+        rkv(&["resume", "--meta", &m, "--abandon"]).trim(),
+        "nothing pending"
+    );
+    for k in ["a", "m", "q", "z"] {
+        assert_eq!(
+            rkv(&["get", "--meta", &m, &format!("key-{k}")]).trim(),
+            format!("val-{k}")
+        );
+    }
 }

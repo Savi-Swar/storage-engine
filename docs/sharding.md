@@ -118,10 +118,25 @@ size and merges neighbours (`tests/rebalance.rs`).
     at that key.
   - An admin that stops with a change claimed leaves it `pending`; other
     structural changes wait for it (`MetaAdmin::timeout`) and then fail,
-    naming `rkv resume --meta`. That command carries the step out (each
-    cluster step is idempotent or checks state first, as for a re-run with
-    a map file) and records it. `resume --abandon` drops it without
-    touching the cluster, for a step known not to have started there.
+    naming `rkv resume --meta`. That command carries the step out (it
+    re-runs the cluster side, as for a re-run with a map file) and records
+    it. `resume --abandon` drops it without touching the cluster, for a
+    step known not to have started there; it reports whether it dropped
+    the step or found it no longer pending.
+  - Re-running a step that finished is accepted, but two runners of one
+    step at once (two `resume`s) are not idempotent on the cluster: a
+    merge's second `MergeEnd` is refused ("no merge in progress") once the
+    first has applied (a review saw this in 2 of 9 runs; split and move
+    were fine in 9 of 9). So a cluster failure is judged by the map: the
+    runner waits up to `admin_timeout` while the step is still pending,
+    and returns `Ok` if another runner records it, an error naming what
+    happened if the step is abandoned or another change is claimed, and
+    "stays pending" otherwise. Whether the map records a step compares the
+    split's start key and the merged left shard's new end, not only ids:
+    an abandoned split's id can be reused by a later split.
+  - `rebalance` stops with an error, instead of looping, if it plans a
+    move it already made in that run or more moves than the map has
+    replicas.
   - `rkv init-map --meta` installs the first map (expect 0, epoch 1) and
     never replaces one; `rkv meta-server` runs a meta replica. A map file
     never has `pending`, and a file written before the field reads as
@@ -136,7 +151,18 @@ size and merges neighbours (`tests/rebalance.rs`).
     give up and is dropped by `resume --abandon`; and two admins split
     from one epoch for eight rounds (same key: one wins, one refused;
     different keys: both done, distinct ids), the map matching the
-    ranges the leaders serve after each round. Servers do
+    ranges the leaders serve after each round. After the second review:
+    two resumes at once of a pending merge (8 rounds) and of a split, a
+    merge and a move (the reviewer's test) all return `Ok`; a failed
+    cluster step is reported as finished, abandoned, replaced or still
+    pending by what the map says; a merge abandoned while it runs is not
+    reported done or recorded over another claim (the reviewer's tests);
+    `move_replica`'s refusals; `split_large` skipping a shard split or
+    merged away meanwhile; a `rebalance` and a `tick` at once making each
+    move once; `merge_small`; and the CLI's `scan`, `del`, `split-large`,
+    `move-replica`, `show-map` (with a pending change) and `resume
+    --abandon` with `--meta`. `rebalance --watch --meta` is not run by a
+    test. Servers do
   not carry the map: each knows its own bounds (from its MANIFEST) and the
   shards that split off from it (`\x00\x00rkv/children`, an engine key
   exempt from bounds). A request for a key outside the bounds gets
