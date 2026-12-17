@@ -493,6 +493,39 @@ size and merges neighbours (`tests/rebalance.rs`).
 - Not built: epochs on data requests. The admin, the CLI and
   `ShardedClient::connect` use the meta group (above). (Cross-shard
   transactions, listed here before, are built: `docs/txn-2pc.md`.)
+- **A replica that missed a split is founded on request (design, Dec
+  17; not built yet).** A node down for a split of shard P gets the child
+  only by applying the split from P's log or taking P's snapshot. Once P
+  is merged away nobody can send either, and the child runs on two of its
+  three voters for good (Jepsen `--meta`, CI job 154629374707; test
+  `tests/split_child_after_parent_merged.rs`, failing).
+  - Trigger: Raft frames cannot be it. Replica `s` listens on `base + s`,
+    so a frame for a shard the node does not host is refused by TCP. A
+    caught-up leader instead sends `FoundReplica{shard, term}` to the
+    admin port (shard 0's) of any voter that has acknowledged nothing in
+    two probes 100 ticks apart.
+  - Guard: a data node holds no map (in `--map` mode it is the admin's
+    file, and nodes do not know the meta group), and a map's replica list
+    is written after the group's own membership change, so the group is
+    the fresher source. The node asks the shard's replicas on the other
+    nodes for `Status` and founds only if a caught-up, unfrozen leader at
+    a term at least the request's lists it as a voter. A stale request
+    for a merged-away shard finds no leader, or a frozen one; one for a
+    shard moved off the node finds a leader whose voters exclude it.
+  - Bootstrap: an empty `shard-<id>` started in join mode, with no log
+    and no voters, so it never campaigns. The leader finds index 1
+    compacted and sends a real snapshot, as for a replica that took the
+    parent's snapshot. A parent that applies the split later finds the
+    child directory and only trims its own bounds; one lock covers the
+    directory check and creation on both paths.
+  - Voting: a replica with no configuration refuses votes and pre-votes.
+    Refusing is always safe, while an empty voter that once acknowledged
+    entries and lost them (a follower retired by a stale admin) could
+    elect a leader without them. The cost: it cannot help elect until its
+    snapshot arrives.
+  - Still a gap: `Status` is not a read index, so a leader deposed by a
+    membership change it has not heard of can still confirm. That founds
+    an empty replica nobody contacts, like the zombie below.
 - Known gaps:
   - **Zombie replica after a move.** A founding member of a child that was
     later moved off it, and then rebuilds the parent from a snapshot,
@@ -500,8 +533,11 @@ size and merges neighbours (`tests/rebalance.rs`).
     mode and never campaigns, but it holds a port and a directory until
     removed by hand.
   - **Missed `Retire`.** A replica that was down when a merge retired its
-    group keeps its frozen directory until someone retires it. It answers
-    only `Frozen`, so clients route around it.
+    group keeps its directory until someone retires it: frozen if it saw
+    the freeze, a stale member that never wins an election if not. It
+    answers only `Frozen` or `NotLeader`, so clients route around it, and
+    it does not stand in the way of the children split off before the
+    merge (founding, above).
 
 What exists: `Db::split(at, new_dir)` blocks writers, flushes, hard-links
 every live SSTable into `new_dir`, writes a MANIFEST there with bounds
