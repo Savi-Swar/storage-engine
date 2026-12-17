@@ -1,0 +1,5 @@
+[lsm a] run 0 load 1000000 records x 1000 B on 8 threads
+[lsm a] load: 7.5s, 134131 ops/s, p99 50.1 us
+[lsm a] settle: 7.8s, l0_empty true
+[lsm a] run: start, 17000000 ops on 8 threads
+[lsm a] run: 45.7s, 372050 ops/s, p50 10.3 us, p99 96.0 us, p99.9 2148.4 us, space amp 1.79, write amp 2.44
