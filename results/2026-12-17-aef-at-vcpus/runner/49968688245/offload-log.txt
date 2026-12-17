@@ -1,0 +1,44 @@
+repo Savi-Swar/storage-engine commit e1b2f9a3ed1775d75b832aadb571622dc9eabdd2
+runner x86_64 nproc 4 mem 15G
+cmd: W=E bash results/2026-12-17-aef-at-vcpus/job.sh
+---
+CPU(s):                                  4
+Model name:                              Intel(R) Xeon(R) Platinum 8370C CPU @ 2.80GHz
+Thread(s) per core:                      2
+Core(s) per socket:                      2
+CPU(s) scaling MHz:                      125%
+Hypervisor vendor:                       Microsoft
+free disk 85 GB
+commit e1b2f9a3ed1775d75b832aadb571622dc9eabdd2, cells E4 E8, rounds 6, ops 4000000
+no crc32c.cc compile line in cc's output
+test result: ok. 26 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.71s
+== c++
+c++ (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0
+== rustc
+--
+== RUSTFLAGS
+-C target-cpu=x86-64-v3 -C target-feature=+pclmulqdq
+--
+2026/12/17-03:42:52.112807 5581 Fast CRC32 supported: Supported on x86
+  checksum: 4
+round 1 (o l; E4 E8) done, failed so far 0, load 7.63 5.76 3.46, free disk 81 GB
+round 2 (l o; E4 E8) done, failed so far 0, load 7.50 6.19 4.25, free disk 81 GB
+round 3 (o l; E8 E4) done, failed so far 0, load 4.77 6.02 4.85, free disk 81 GB
+round 4 (l o; E8 E4) done, failed so far 0, load 4.42 5.78 5.19, free disk 81 GB
+round 5 (o l; E4 E8) done, failed so far 0, load 8.18 6.34 5.50, free disk 81 GB
+round 6 (l o; E4 E8) done, failed so far 0, load 7.63 6.41 5.67, free disk 81 GB
+failed runs 0; 4,000,000 operations per run phase; run phases 59.5 to 82.3 s, 0 under 30 s
+E4: within 1.5x of RocksDB: yes (RocksDB's ops/s 0.78x and 0.80x this engine's)
+  ops/s: floor 4.1%; this engine faster
+  scan p99: floor 4.8%; this engine's scan p99 lower
+  insert p99: floor 9.6%; this engine's insert p99 lower
+  o_first: ops/s RocksDB 4.988e+04 this 6.349e+04 ratio 1.274; scan p99 RocksDB 202.1 this 177.5 ratio 0.867; insert p99 RocksDB 44.67 this 30.46 ratio 0.678
+  l_first: ops/s RocksDB 5.026e+04 this 6.315e+04 ratio 1.256; scan p99 RocksDB 204.3 this 177.8 ratio 0.870; insert p99 RocksDB 43.42 this 29.82 ratio 0.687
+E8: within 1.5x of RocksDB: yes (RocksDB's ops/s 0.79x and 0.77x this engine's)
+  ops/s: floor 7.2%; this engine faster
+  scan p99: floor 5.7%; this engine's scan p99 lower
+  insert p99: floor 10.7%; this engine's insert p99 lower
+  o_first: ops/s RocksDB 4.98e+04 this 6.264e+04 ratio 1.258; scan p99 RocksDB 2554 this 727 ratio 0.285; insert p99 RocksDB 3238 this 220.5 ratio 0.069
+  l_first: ops/s RocksDB 4.91e+04 this 6.274e+04 ratio 1.291; scan p99 RocksDB 2587 this 736.3 ratio 0.280; insert p99 RocksDB 3414 this 224.8 ratio 0.065
+failed runs: 0
+--- rc=0 seconds=2464
