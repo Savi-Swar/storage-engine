@@ -234,6 +234,10 @@ pub struct Chaos {
     pub disk_stall_ms: AtomicU64,
     /// `RequestKind::HoldReads`: admitted reads wait until this clears.
     pub hold_reads: AtomicBool,
+    /// Test failpoint, in-process only (`ServerHandle::hold_apply`): while
+    /// set, the replica applies no committed entry. It still appends,
+    /// persists, votes, sends and can lead; its applied index stays put.
+    pub hold_apply: AtomicBool,
 }
 
 impl Chaos {

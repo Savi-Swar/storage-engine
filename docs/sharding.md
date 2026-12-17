@@ -288,6 +288,37 @@ size and merges neighbours (`tests/rebalance.rs`).
   splits shards over `--max-bytes`, merges one adjacent pair under
   `--min-bytes` combined, and rebalances. It refuses a minimum above half
   the maximum, so a merge cannot immediately re-split.
+- **The admin reads ranges only from a caught-up leader.** A replica's
+  `Status` reports `is_leader` only once that leader has applied the first
+  entry of its own term, the same condition it needs before it admits a
+  write. A leader elected a moment ago can have committed entries it has
+  not applied, such as a split an earlier leader acknowledged; its status
+  would show the range from before them. `Admin::leader` waits until some
+  replica reports `is_leader`, so for a moment after an election it finds
+  none and waits (or, past its timeout, fails with "no leader"). The
+  `leader` field (the Raft leader's id) is unchanged, and `rkv status`
+  prints only that field, so its output does not change.
+  - The failure this prevents was inferred, not traced. Before the rule,
+    one run in about 68 of the meta-group admin's merge-rounds test (a
+    test of the meta-group admin's PR, two admins resuming one pending
+    merge; counts from that PR's development runs, not committed), under
+    a load average of 12 from other work, ended with the map recording a
+    merge while shard 0 served only its pre-merge range. Both runners had
+    returned `Ok`. The likely order of events: a leader elected just after
+    the split reported the pre-split range, `Admin::merge` read the left
+    shard's end as the right shard's and took the merge as done, and
+    retired the right shard's followers. After the rule, 0 of 61 runs
+    failed, which shows nothing either way: at 1 in 68, 0 of 61 happens
+    about 41% of the time with no fix at all.
+  - `tests/leader_status.rs` shows the rule holds, deterministically. A
+    failpoint (`ServerHandle::hold_apply`, chaos only, in-process) stops
+    one follower applying while a split commits and while it wins a
+    leadership transfer. While held, that node is the Raft leader with the
+    pre-split range, its `Status` says not leader, no replica says leader,
+    and a file-based `Admin::merge` of the split's halves fails with "no
+    leader" and changes nothing. Released, it reports `is_leader` with the
+    post-split range, and the merge runs. The test does not show that this
+    window caused the failure above.
 - **Split by size.** A replica's status reports the engine's approximate
   size (tables plus memtables) and an approximate middle key: the median
   of the live SSTables' smallest keys, or the median of a bounded scan
