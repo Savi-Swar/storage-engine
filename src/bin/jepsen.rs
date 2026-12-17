@@ -104,6 +104,7 @@ use rand::rngs::StdRng;
 use rand::{Rng, SeedableRng};
 use std::collections::{BTreeMap, HashMap};
 use std::fs;
+use std::os::unix::process::ExitStatusExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -1759,6 +1760,9 @@ fn main() {
         .as_ref()
         .zip(meta_final)
         .map(|(run, f)| run.report(f, !admin_actions.is_empty()));
+    if let Some(m) = &meta_report {
+        node_problems.extend(m.invalid.iter().cloned());
+    }
 
     let history = std::mem::take(&mut *history.lock().unwrap());
     let ts = SystemTime::now()
@@ -2390,6 +2394,8 @@ struct AdminExit {
     cmd: AdminCmd,
     /// Its exit code; `None` if a signal ended it.
     code: Option<i32>,
+    /// The signal that ended it, the harness's own kill included.
+    signal: Option<i32>,
     /// Killed by the harness: `nemesis` (the admin-kill nemesis's random
     /// moment), `deadline` ([`ADMIN_DEADLINE`]) or `stop` (the run ended).
     killed: Option<&'static str>,
@@ -2432,6 +2438,11 @@ struct AdminCounts {
     failures: BTreeMap<String, u64>,
     /// The first few of those that fit no kind.
     failure_samples: Vec<String>,
+    /// Admins ended by a signal this harness did not send: the `rkv`
+    /// command crashed, or something outside the run killed it. Either
+    /// way the run is not valid evidence (exit 4, as for a node that
+    /// exits on its own).
+    died_of_signal: Vec<String>,
     /// The known issue ([`MERGE_ALREADY_DONE`]): how often the map, read
     /// again, showed the merge recorded and nothing pending (tolerated),
     /// how often it was still pending (a later resume's job), and how
@@ -2507,6 +2518,9 @@ struct MetaReport {
     failed: Vec<String>,
     /// One line per undecided check: not a pass (exit 3).
     undecided: Vec<String>,
+    /// What makes the run invalid (exit 4): an admin that died of a signal
+    /// the harness did not send.
+    invalid: Vec<String>,
 }
 
 /// The number that follows the first `name` in `s`.
@@ -2718,6 +2732,7 @@ fn wait_admins(
                 n: c.n,
                 cmd: c.cmd,
                 code: status.code(),
+                signal: status.signal(),
                 killed,
                 ms: c.started.elapsed().as_millis() as u64,
                 stdout: fs::read_to_string(&c.out).unwrap_or_default(),
@@ -2943,6 +2958,15 @@ impl MetaRun {
                 ));
             }
             return (format!("{label}: {}", x.stdout.trim()), op, None);
+        }
+        if x.code.is_none() {
+            let line = format!(
+                "{label} died of signal {}, which this harness did not send; its stderr: {:?}",
+                x.signal.map_or("?".to_string(), |s| s.to_string()),
+                x.stderr.trim().chars().take(300).collect::<String>()
+            );
+            c.died_of_signal.push(line.clone());
+            return (line, None, None);
         }
         let kind = admin_failure_kind(&x.stderr);
         *c.failures.entry(kind.to_string()).or_default() += 1;
@@ -3310,6 +3334,7 @@ impl MetaRun {
             json,
             failed,
             undecided,
+            invalid: counts.died_of_signal.clone(),
         }
     }
 }
@@ -3450,6 +3475,49 @@ mod tests {
         assert_eq!(acked_op(&AdminCmd::Resume, "nothing pending\n"), None);
         assert_eq!(acked_op(&AdminCmd::Split("reg2".into()), ""), None);
         assert_eq!(acked_op(&AdminCmd::Merge(4), "merged\n"), None);
+    }
+
+    #[test]
+    fn an_admin_ended_by_a_foreign_signal_makes_the_run_invalid() {
+        let dir = std::env::temp_dir().join(format!("jepsen-settle-{}", std::process::id()));
+        let run = MetaRun::new(PathBuf::from("rkv"), vec![], dir.clone(), Instant::now());
+        let exit = |code, signal, killed, stderr: &str| AdminExit {
+            n: 1,
+            cmd: AdminCmd::Merge(0),
+            code,
+            signal,
+            killed,
+            ms: 5,
+            stdout: String::new(),
+            stderr: stderr.to_string(),
+        };
+        // The harness's own kill, and an ordinary refusal: counted, valid.
+        run.settle(&exit(None, Some(9), Some("nemesis"), ""));
+        run.settle(&exit(Some(1), None, None, "merge: rejected: no shard 3"));
+        let report = |run: &MetaRun| {
+            run.report(
+                MetaFinal {
+                    map: None,
+                    checks: vec![],
+                },
+                true,
+            )
+        };
+        assert!(report(&run).invalid.is_empty());
+        {
+            let c = run.counts.lock().unwrap();
+            assert_eq!((c.admin_kills, c.failures.len()), (1, 1));
+        }
+        // A signal nobody here sent.
+        let (line, done, refused) = run.settle(&exit(None, Some(15), None, ""));
+        assert!(line.contains("died of signal 15"), "{line}");
+        assert!(done.is_none() && refused.is_none());
+        let r = report(&run);
+        assert_eq!(r.invalid.len(), 1);
+        assert_eq!(r.json["admin"]["died_of_signal"][0], line);
+        // It is no kind of failure the cluster gave.
+        assert_eq!(run.counts.lock().unwrap().failures.len(), 1);
+        let _ = fs::remove_dir_all(dir);
     }
 
     #[test]
