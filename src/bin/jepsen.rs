@@ -40,6 +40,33 @@
 //! run splits at most `SPLIT_PORTS - 1` times. Partitions and stalls reach
 //! shard 0's servers only; kills and pauses hit every shard of a node.
 //!
+//! `--meta` (register mode) keeps the shard map in a meta group: three
+//! `rkv meta-server` processes beside the data nodes, the first map
+//! installed with `rkv init-map --meta`. The nemeses then come in two
+//! kinds, each in its own thread so that a fault can land in the middle of
+//! a split or merge. The faults (`kill`, `pause`, `partition`, `stall`) pick
+//! a data node or a meta replica; a partition or stall on a data node
+//! reaches every shard in the newest map a reader has seen. The admin
+//! nemeses run `rkv split|merge|resume --meta` as child processes: `split`
+//! (a split or a merge, left to finish), `admin-kill` (the same, killed
+//! with `kill -9` at a random moment; a later turn finds the step pending
+//! and runs `rkv resume --meta`), `admin-race` (two admins at once on one
+//! key or on two), `resume-race` (an admin with a `resume` beside it, and
+//! two resumes at once for a pending step). Clients route as with
+//! the split nemesis (their own stale map, `WrongShard` replies), and the
+//! reader pinned to each node asks that node's replica of whichever shard
+//! the newest map gives the key. After the final heal `rkv resume --meta`
+//! runs until nothing is pending. Beside the linearizability check, the
+//! map is checked (`lsm::map_check`, the report's `meta.map_checks`): no
+//! reader sees an epoch go back, one epoch names one map, every map's
+//! shards cover the key space without overlap, every change an admin
+//! reported done is in the map, nothing is pending at the end, every
+//! shard's leader serves the range and replicas the final map gives it,
+//! and every register read through the final map loses no acknowledged
+//! write. A failed map check exits 1, an undecided one 3. Nodes sit
+//! `META_SHARD_PORTS` apart from port 12000 and the meta replicas listen
+//! from 11900, clear of the other modes' ports.
+//!
 //! `--txn` switches to cross-shard transactions: the cluster is split into
 //! two shards at "m", clients run bank transfers between accounts on both
 //! shards and read-only audits of every balance, and the history is checked
@@ -47,9 +74,11 @@
 //!
 //! Writes `results/jepsen/<timestamp>.json` (machine, load average before
 //! and after, parameters, nemesis schedule, per-op statistics, verdict).
-//! Exits 1 on a violation, 2 on a final-state disagreement, 3 when
+//! Exits 1 on a violation (of linearizability, of snapshot isolation, or
+//! a failed map check), 2 on a final-state disagreement, 3 when
 //! inconclusive (including a checker that ran out of search budget, which is
-//! never reported as a violation), 4 when the run is invalid: a node did not
+//! never reported as a violation, and a map check that could not be
+//! decided), 4 when the run is invalid: a node did not
 //! answer at the start or after the final heal, or exited without the
 //! nemesis killing it (`node_problems`). Needs the `rkv` binary next to
 //! itself.
@@ -60,9 +89,14 @@ use lsm::linearizability::{
     format_event, parse_event, refused_segments, CheckError, Definite, Event, FailedSegment, Op,
     BUDGET,
 };
+use lsm::map_check::{
+    epoch_regressions, final_read_problem, layout_problems, op_recorded, served_mismatch, EpochLog,
+    MapRead,
+};
 use lsm::replicated::shard::shard_addr;
 use lsm::replicated::{
-    Admin, Client, ClientError, RequestKind, ResponseBody, ShardMap, ShardedClient, TxnError,
+    Admin, Client, ClientError, MapOp, MetaClient, RequestKind, ResponseBody, ShardMap,
+    ShardedClient, TxnError,
 };
 use lsm::si_check::{check_si, TxnRecord};
 use lsm::zone_check::zone_check;
@@ -79,6 +113,11 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 /// Ports per node with the split nemesis (one per shard id it can create).
 const SPLIT_PORTS: u16 = 64;
+/// Ports per node in meta mode. Shard ids are never reused, a race takes
+/// two at once and a long chunk splits hundreds of times.
+const META_SHARD_PORTS: u16 = 1000;
+/// Replicas of the meta group in meta mode.
+const META_REPLICAS: usize = 3;
 
 /// A register client: the plain one for shard 0, or one routing over a
 /// shard map (the split nemesis).
@@ -117,10 +156,13 @@ struct Args {
     clients: usize,
     #[arg(long, default_value_t = 5)]
     keys: u64,
-    #[arg(long, default_value_t = 7100)]
-    base_port: u16,
-    /// Comma-separated subset of kill,pause,partition,stall,learner,skew;
-    /// "none" for a control run.
+    /// Node i listens on this + gap (i - 1). Default 7100, or 12000 with
+    /// `--meta` (so both kinds of run fit on one machine at once).
+    #[arg(long)]
+    base_port: Option<u16>,
+    /// Comma-separated subset of kill,pause,partition,stall,learner,skew,
+    /// split (with `--meta`: kill,pause,partition,stall,split,admin-kill,
+    /// admin-race,resume-race); "none" for a control run.
     #[arg(long, default_value = "kill,pause,partition,stall")]
     nemesis: String,
     #[arg(long, default_value_t = 1)]
@@ -144,6 +186,15 @@ struct Args {
     /// Cross-shard transaction mode (see the module docs).
     #[arg(long)]
     txn: bool,
+    /// Meta mode (register mode only; see the module docs): the shard map
+    /// lives in a three-replica meta group, splits and merges are `rkv
+    /// ... --meta` processes, the faults reach the meta replicas too, and
+    /// the map is checked beside the history.
+    #[arg(long)]
+    meta: bool,
+    /// `--meta`: meta replica j listens on this + j - 1.
+    #[arg(long, default_value_t = 11_900)]
+    meta_port: u16,
     /// Accounts in `--txn` mode, alternating between the two shards.
     #[arg(long, default_value_t = 8)]
     accounts: usize,
@@ -215,6 +266,8 @@ struct Node {
     /// This node's wall clock, in milliseconds from the host's (the skew
     /// nemesis); a restart keeps it.
     skew_ms: i64,
+    /// A replica of the meta group (`rkv meta-server`), not a data node.
+    meta: bool,
 }
 
 struct Cluster {
@@ -227,10 +280,15 @@ struct Cluster {
     tick_ms: u64,
     trace_mb: u64,
     check_quorum: bool,
+    /// The meta group's `--peer` list (meta mode).
+    meta_peers: Vec<String>,
 }
 
 impl Cluster {
     fn spawn(&mut self, idx: usize) {
+        if self.nodes[idx].meta {
+            return self.spawn_meta(idx);
+        }
         let n = &mut self.nodes[idx];
         // Appended, not truncated: a restart must keep what the killed
         // process logged.
@@ -271,6 +329,39 @@ impl Cluster {
                 .arg(format!("{}={}", n.id, n.addr));
         }
         n.child = Some(cmd.spawn().expect("spawn rkv"));
+        n.paused = false;
+    }
+
+    /// One replica of the meta group. Its log is `node<id>.log` in its own
+    /// directory, like a data node's, so the log readers below take both.
+    fn spawn_meta(&mut self, idx: usize) {
+        let n = &mut self.nodes[idx];
+        let log = fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(n.dir.join(format!("node{}.log", n.id)))
+            .expect("log file");
+        let mut cmd = Command::new(&self.rkv);
+        cmd.arg("meta-server")
+            .arg("--id")
+            .arg(n.id.to_string())
+            .arg("--dir")
+            .arg(n.dir.join("data"))
+            .arg("--chaos")
+            .arg("--tick-ms")
+            .arg(self.tick_ms.to_string())
+            .arg("--election-tick")
+            .arg("15")
+            // Low, so a replica that was down or cut off for a few dozen
+            // map changes catches up by snapshot.
+            .arg("--snapshot-threshold")
+            .arg("40")
+            .stdout(Stdio::null())
+            .stderr(log);
+        for p in &self.meta_peers {
+            cmd.arg("--peer").arg(p);
+        }
+        n.child = Some(cmd.spawn().expect("spawn rkv meta-server"));
         n.paused = false;
     }
 
@@ -875,14 +966,51 @@ fn main() {
         !(split_nemesis && args.txn),
         "the split nemesis runs in register mode only"
     );
+    let meta_mode = args.meta;
+    assert!(
+        !(meta_mode && args.txn),
+        "--meta runs in register mode only"
+    );
+    // Meta mode: the admin nemeses run in a thread of their own, beside
+    // the faults, so a fault can land in the middle of a split or merge.
+    let (admin_actions, fault_nemeses): (Vec<String>, Vec<String>) = if meta_mode {
+        for x in &nemeses {
+            assert!(
+                META_ADMIN_NEMESES.contains(&x.as_str())
+                    || META_FAULT_NEMESES.contains(&x.as_str()),
+                "--meta takes the nemeses {META_FAULT_NEMESES:?} and {META_ADMIN_NEMESES:?}, not {x}"
+            );
+        }
+        nemeses
+            .iter()
+            .cloned()
+            .partition(|x| META_ADMIN_NEMESES.contains(&x.as_str()))
+    } else {
+        (Vec::new(), nemeses.clone())
+    };
+    // The split nemesis's own admin, with its map in this process. In meta
+    // mode the map is the meta group's and the admins are `rkv` processes.
+    let file_split = split_nemesis && !meta_mode;
+    // Register clients route over a shard map, and one reader stays on
+    // each node.
+    let sharded = split_nemesis || meta_mode;
     // Ports between nodes: shard s of a node listens on its base + s.
-    let gap: u16 = if split_nemesis { SPLIT_PORTS } else { 10 };
+    let gap: u16 = if meta_mode {
+        META_SHARD_PORTS
+    } else if split_nemesis {
+        SPLIT_PORTS
+    } else {
+        10
+    };
+    let base_port = args
+        .base_port
+        .unwrap_or(if meta_mode { 12_000 } else { 7100 });
 
     let mut nodes = Vec::new();
     let mut peers = Vec::new();
     for i in 1..=args.nodes {
         // Node i listens on base + gap (i - 1); its shard s on that + s.
-        let addr = format!("127.0.0.1:{}", args.base_port + gap * (i as u16 - 1));
+        let addr = format!("127.0.0.1:{}", base_port + gap * (i as u16 - 1));
         peers.push(format!("{i}={addr}"));
         let ndir = dir.join(format!("n{i}"));
         fs::create_dir_all(&ndir).unwrap();
@@ -894,6 +1022,7 @@ fn main() {
             paused: false,
             join: false,
             skew_ms: 0,
+            meta: false,
         });
     }
     let learner_nemesis = nemeses.iter().any(|x| x == "learner");
@@ -904,13 +1033,36 @@ fn main() {
         fs::create_dir_all(&ndir).unwrap();
         nodes.push(Node {
             id: i,
-            addr: format!("127.0.0.1:{}", args.base_port + gap * (i as u16 - 1)),
+            addr: format!("127.0.0.1:{}", base_port + gap * (i as u16 - 1)),
             dir: ndir,
             child: None,
             paused: false,
             join: true,
             skew_ms: 0,
+            meta: false,
         });
+    }
+    // The meta group's replicas come after the data nodes in the cluster,
+    // so kills, pauses, the liveness checks and the final restart take
+    // them like any node.
+    let mut meta_peers = Vec::new();
+    if meta_mode {
+        for j in 1..=META_REPLICAS as u64 {
+            let addr = format!("127.0.0.1:{}", args.meta_port + j as u16 - 1);
+            meta_peers.push(format!("{j}={addr}"));
+            let ndir = dir.join(format!("m{j}"));
+            fs::create_dir_all(&ndir).unwrap();
+            nodes.push(Node {
+                id: j,
+                addr,
+                dir: ndir,
+                child: None,
+                paused: false,
+                join: false,
+                skew_ms: 0,
+                meta: true,
+            });
+        }
     }
     let mut cluster = Cluster {
         nodes,
@@ -920,7 +1072,9 @@ fn main() {
         tick_ms: args.tick_ms,
         trace_mb: args.trace_mb,
         check_quorum: !args.no_check_quorum,
+        meta_peers,
     };
+    let rkv = cluster.rkv.clone();
     for i in 0..cluster.nodes.len() {
         cluster.spawn(i);
     }
@@ -928,6 +1082,11 @@ fn main() {
     let every_addr = cluster.addrs();
     let addrs: Vec<String> = every_addr[..args.nodes as usize].to_vec();
     let spare = learner_nemesis.then(|| (args.nodes + 1, every_addr[args.nodes as usize].clone()));
+    let meta_addrs: Vec<String> = if meta_mode {
+        every_addr[args.nodes as usize..].to_vec()
+    } else {
+        Vec::new()
+    };
     let shards: u64 = if args.txn { 2 } else { 1 };
     // Every server of each node, for partitions and stalls.
     let chaos_addrs: Vec<Vec<String>> = addrs
@@ -953,6 +1112,10 @@ fn main() {
     }
     let txn_setup = args.txn.then(|| setup_txn(&addrs, args.accounts));
     let txn_hist: Arc<Mutex<Vec<TxnDone>>> = Arc::new(Mutex::new(Vec::new()));
+    // Meta mode: the first map, installed by the CLI as an operator would.
+    if meta_mode {
+        init_meta_map(&rkv, &meta_addrs, &addrs);
+    }
 
     let start = Instant::now();
     // The wall-clock time of `start`, which every `at_ms` of the nemesis
@@ -966,6 +1129,23 @@ fn main() {
     let history: Arc<Mutex<Vec<(u64, Event)>>> = Arc::new(Mutex::new(Vec::new()));
     let next_value = Arc::new(AtomicU64::new(1));
     let stats = Arc::new(Mutex::new(Stats::default()));
+    // Meta mode: what the map readers and the admin nemesis record, and
+    // one reader that starts at each meta replica.
+    let meta_run: Option<Arc<MetaRun>> = meta_mode.then(|| {
+        Arc::new(MetaRun::new(
+            rkv.clone(),
+            meta_addrs.clone(),
+            dir.join("admin"),
+            start,
+        ))
+    });
+    let readers_stop = Arc::new(AtomicBool::new(false));
+    let map_readers: Vec<thread::JoinHandle<()>> = meta_run
+        .iter()
+        .flat_map(|run| {
+            (0..META_REPLICAS).map(|i| spawn_map_reader(run.clone(), i, readers_stop.clone()))
+        })
+        .collect();
 
     let mut workers = Vec::new();
     if let Some((map, _)) = &txn_setup {
@@ -994,12 +1174,8 @@ fn main() {
         let op_timeout = Duration::from_millis(args.op_timeout_ms);
         workers.push(thread::spawn(move || {
             let mut rng = StdRng::seed_from_u64(args.seed * 1000 + w as u64);
-            let mut client: Box<dyn Register> = if split_nemesis {
-                // Its own map, stale from the first split on.
-                let nodes = (1..=addrs.len() as u64).zip(addrs).collect();
-                let mut c = ShardedClient::new(ShardMap::single(nodes));
-                c.timeout = op_timeout;
-                Box::new(c)
+            let mut client: Box<dyn Register> = if sharded {
+                Box::new(routed_client(addrs, op_timeout))
             } else {
                 let mut c = Client::new(addrs);
                 c.timeout = op_timeout;
@@ -1053,27 +1229,49 @@ fn main() {
     // client in another datacenter would keep reaching it. (A client that
     // follows the leader hangs on its next write there and moves on, so it
     // stops reading from the old leader before the new one takes writes.)
-    let pinned: Vec<String> =
-        if (learner_nemesis || split_nemesis || args.pinned_readers) && !args.txn {
-            addrs.clone()
-        } else {
-            Vec::new()
-        };
+    let pinned: Vec<String> = if (learner_nemesis || sharded || args.pinned_readers) && !args.txn {
+        addrs.clone()
+    } else {
+        Vec::new()
+    };
     for (r, addr) in pinned.into_iter().enumerate() {
         let stop = stop.clone();
         let history = history.clone();
         let stats = stats.clone();
         let keys = args.keys;
         let op_timeout = Duration::from_millis(args.op_timeout_ms);
+        let meta_run = meta_run.clone();
         workers.push(thread::spawn(move || {
             let mut rng = StdRng::seed_from_u64(args.seed * 1000 + 500 + r as u64);
-            let mut client = Client::new(vec![addr]);
-            client.timeout = op_timeout;
-            client.rpc_timeout = Duration::from_millis(1000);
+            let pin = |addr: String| {
+                let mut client = Client::new(vec![addr]);
+                client.timeout = op_timeout;
+                client.rpc_timeout = Duration::from_millis(1000);
+                client
+            };
+            let mut client = pin(addr.clone());
+            // Meta mode: this node's replica of each shard, as needed.
+            let mut by_shard: BTreeMap<u64, Client> = BTreeMap::new();
             while !stop.load(Ordering::Relaxed) {
                 let key = rng.gen_range(0..keys);
                 let invoke = start.elapsed().as_micros() as u64;
-                read_register(&mut client, key, invoke, start, &history, &stats);
+                // Meta mode: shards stay split, so the reader asks this
+                // node's replica of the shard that the newest map a reader
+                // has seen gives the key (a stale pick is refused with
+                // `WrongShard` and counted, like any read of a moved key).
+                let client = match &meta_run {
+                    Some(run) => {
+                        let (shard, live) = run.shard_of(format!("reg{key}").as_bytes());
+                        if !by_shard.contains_key(&shard) {
+                            by_shard.retain(|id, _| live.contains(id));
+                            let at = shard_addr(&addr, shard).expect("shard address");
+                            by_shard.insert(shard, pin(at));
+                        }
+                        by_shard.get_mut(&shard).unwrap()
+                    }
+                    None => &mut client,
+                };
+                read_register(client, key, invoke, start, &history, &stats);
             }
         }));
     }
@@ -1084,10 +1282,13 @@ fn main() {
         let cluster = cluster.clone();
         let stop = stop.clone();
         let schedule = schedule.clone();
-        let nemeses = nemeses.clone();
+        let nemeses = fault_nemeses.clone();
         let chaos_addrs = chaos_addrs.clone();
         let all_chaos = all_chaos.clone();
         let n = args.nodes as usize;
+        let meta_run = meta_run.clone();
+        let meta_addrs = meta_addrs.clone();
+        let bases = addrs.clone();
         let spare = spare.clone();
         let voters: BTreeMap<u64, String> = (1..=args.nodes).zip(addrs.iter().cloned()).collect();
         let keys = args.keys;
@@ -1110,40 +1311,96 @@ fn main() {
                 }
                 cluster.lock().unwrap().reap(start.elapsed());
                 let action = &nemeses[rng.gen_range(0..nemeses.len())];
-                let idx = rng.gen_range(0..n);
+                // In meta mode a fault lands on a data node or on a meta
+                // replica (cluster indexes n and up), one draw either way.
+                let idx = rng.gen_range(0..n + meta_addrs.len());
+                let who = |idx: usize| {
+                    if idx < n {
+                        format!("node {}", idx + 1)
+                    } else {
+                        format!("meta replica {}", idx - n + 1)
+                    }
+                };
+                // Meta mode: the faults that reached a meta replica.
+                let on_meta = |what: &str| {
+                    if let (Some(run), true) = (&meta_run, idx >= n) {
+                        let mut c = run.counts.lock().unwrap();
+                        *c.meta_replica_faults.entry(what.to_string()).or_default() += 1;
+                    }
+                };
+                // The data nodes' servers a partition or stall reaches:
+                // shard 0's, or in meta mode those of every shard in the
+                // newest map a reader has seen.
+                let chaos_now = || match &meta_run {
+                    Some(run) => run.shard_servers(&bases),
+                    None => chaos_addrs.clone(),
+                };
                 match action.as_str() {
                     "kill" => {
                         let mut c = cluster.lock().unwrap();
                         if c.alive(idx) {
                             c.kill(idx);
-                            note(&schedule, format!("kill -9 node {}", idx + 1));
+                            note(&schedule, format!("kill -9 {}", who(idx)));
+                            on_meta("kill");
                         }
                         drop(c);
                         thread::sleep(Duration::from_millis(rng.gen_range(500..3000)));
                         let mut c = cluster.lock().unwrap();
                         if !c.alive(idx) {
                             c.spawn(idx);
-                            note(&schedule, format!("restart node {}", idx + 1));
+                            note(&schedule, format!("restart {}", who(idx)));
                         }
                     }
                     "pause" => {
                         let mut c = cluster.lock().unwrap();
                         if c.alive(idx) && c.signal(idx, "-STOP") {
                             c.nodes[idx].paused = true;
-                            note(&schedule, format!("SIGSTOP node {}", idx + 1));
+                            note(&schedule, format!("SIGSTOP {}", who(idx)));
+                            on_meta("pause");
                         }
                         drop(c);
                         thread::sleep(Duration::from_millis(rng.gen_range(300..2500)));
                         let mut c = cluster.lock().unwrap();
                         if c.nodes[idx].paused && c.signal(idx, "-CONT") {
                             c.nodes[idx].paused = false;
-                            note(&schedule, format!("SIGCONT node {}", idx + 1));
+                            note(&schedule, format!("SIGCONT {}", who(idx)));
                         }
+                    }
+                    "partition" if idx >= n => {
+                        // One meta replica cut off from the other two.
+                        let isolated = (idx - n + 1) as u64;
+                        let others: Vec<u64> = (1..=meta_addrs.len() as u64)
+                            .filter(|i| *i != isolated)
+                            .collect();
+                        for (i, addr) in meta_addrs.iter().enumerate() {
+                            let mut cl = Client::new(vec![addr.clone()]);
+                            cl.rpc_timeout = Duration::from_millis(300);
+                            let from = if i as u64 + 1 == isolated {
+                                others.clone()
+                            } else {
+                                vec![isolated]
+                            };
+                            let _ = cl.chaos(from, 0);
+                        }
+                        note(&schedule, format!("isolate {}", who(idx)));
+                        on_meta("partition");
+                        thread::sleep(Duration::from_millis(rng.gen_range(1000..4000)));
+                        let failed = clear_chaos_all(&meta_addrs, 3);
+                        note(
+                            &schedule,
+                            if failed.is_empty() {
+                                "heal partition".into()
+                            } else {
+                                format!(
+                                    "heal partition (not acked by {failed:?}; final heal retries)"
+                                )
+                            },
+                        );
                     }
                     "partition" => {
                         let isolated = (idx + 1) as u64;
                         let others: Vec<u64> = (1..=n as u64).filter(|i| *i != isolated).collect();
-                        for (i, node_addrs) in chaos_addrs.iter().enumerate() {
+                        for (i, node_addrs) in chaos_now().iter().enumerate() {
                             for addr in node_addrs {
                                 let mut cl = Client::new(vec![addr.clone()]);
                                 cl.rpc_timeout = Duration::from_millis(300);
@@ -1157,7 +1414,13 @@ fn main() {
                         }
                         note(&schedule, format!("isolate node {isolated}"));
                         thread::sleep(Duration::from_millis(rng.gen_range(1000..4000)));
-                        let failed = clear_chaos_all(&all_chaos, 3);
+                        // Meta mode: the shards in the map now. One merged
+                        // away during the cut no longer answers, and one
+                        // split off during it never had the cut.
+                        let failed = match &meta_run {
+                            Some(_) => clear_chaos_all(&chaos_now().concat(), 3),
+                            None => clear_chaos_all(&all_chaos, 3),
+                        };
                         note(
                             &schedule,
                             if failed.is_empty() {
@@ -1171,7 +1434,12 @@ fn main() {
                     }
                     "stall" => {
                         let mut stalled = Vec::new();
-                        for a in &chaos_addrs[idx] {
+                        let targets = if idx >= n {
+                            vec![meta_addrs[idx - n].clone()]
+                        } else {
+                            chaos_now()[idx].clone()
+                        };
+                        for a in &targets {
                             let mut cl = Client::new(vec![a.clone()]);
                             cl.rpc_timeout = Duration::from_millis(300);
                             if cl.chaos(vec![], 200).is_ok() {
@@ -1179,12 +1447,13 @@ fn main() {
                             }
                         }
                         if !stalled.is_empty() {
-                            note(&schedule, format!("disk stall 200 ms on node {}", idx + 1));
+                            note(&schedule, format!("disk stall 200 ms on {}", who(idx)));
+                            on_meta("stall");
                             thread::sleep(Duration::from_millis(rng.gen_range(1000..3000)));
                             for cl in &mut stalled {
                                 let _ = cl.chaos(vec![], 0);
                             }
-                            note(&schedule, format!("stall off on node {}", idx + 1));
+                            note(&schedule, format!("stall off on {}", who(idx)));
                         }
                     }
                     "skew" => {
@@ -1309,9 +1578,24 @@ fn main() {
         })
     };
 
+    // Meta mode: the admin nemesis, beside the faults.
+    let admin_thread = meta_run
+        .clone()
+        .filter(|_| !admin_actions.is_empty())
+        .map(|run| {
+            let (stop, schedule) = (stop.clone(), schedule.clone());
+            let (actions, seed, keys) = (admin_actions.clone(), args.seed, args.keys);
+            thread::spawn(move || admin_nemesis(&run, &actions, seed, keys, &stop, &schedule))
+        });
+
     thread::sleep(Duration::from_secs(args.duration));
     stop.store(true, Ordering::Relaxed);
     let split_admin = nemesis_thread.join().unwrap();
+    // It kills the admins it has running: their steps stay pending for
+    // the final resume.
+    if let Some(t) = admin_thread {
+        t.join().unwrap();
+    }
     // Heal everything so the final reads can complete: resume and restart
     // first, then clear faults with retries until every node acknowledges.
     {
@@ -1355,6 +1639,19 @@ fn main() {
             eprintln!("warning: clock of node {} not set back", i + 1);
         }
     }
+    // Meta mode: every meta replica, and every server of a shard in the
+    // newest map that answers at all (a shard whose merge was cut short
+    // after its replicas were retired is still in the map, and gone).
+    let all_chaos = match &meta_run {
+        Some(run) => {
+            let mut live = run.shard_servers(&addrs).concat();
+            live.extend(meta_addrs.iter().cloned());
+            let silent = not_answering(&live, Duration::from_secs(10));
+            live.retain(|a| !silent.contains(a));
+            live
+        }
+        None => all_chaos,
+    };
     let not_cleared = clear_chaos_all(&all_chaos, 25);
     if !not_cleared.is_empty() {
         eprintln!("warning: chaos not cleared on {not_cleared:?}");
@@ -1362,9 +1659,14 @@ fn main() {
     for w in workers {
         w.join().unwrap();
     }
+    // Meta mode: finish whatever an admin left pending, then check the
+    // final map against the cluster and read every register through it.
+    let meta_final = meta_run
+        .as_ref()
+        .map(|run| run.final_checks(args.keys, &history, &schedule));
     // The split nemesis merges back to one shard, so the final-state check
     // below reads every register from shard 0 on every node.
-    if split_nemesis {
+    if file_split {
         let mut admin = split_admin;
         admin.timeout = Duration::from_secs(30);
         while admin.map.shards.len() > 1 {
@@ -1403,7 +1705,21 @@ fn main() {
     for key in 0..register_keys {
         let kb = format!("reg{key}").into_bytes();
         let mut seen: BTreeMap<String, Option<String>> = BTreeMap::new();
-        for addr in &addrs {
+        // Meta mode: the replicas of the shard the final map gives the
+        // key. Not compared when a check of the final map failed or was
+        // undecided: the map then does not say where the key lives, the
+        // run is no pass already, and each read of a replica that is not
+        // there would wait out its timeout (`meta.final_state_compared`).
+        let replicas: Vec<String> = match &meta_final {
+            Some(f) if f.sound() => f
+                .map
+                .as_ref()
+                .and_then(|m| m.locate(&kb).map(|d| m.shard_addrs(d)))
+                .unwrap_or_default(),
+            Some(_) => Vec::new(),
+            None => addrs.clone(),
+        };
+        for addr in &replicas {
             let mut cl = Client::new(vec![addr.clone()]);
             cl.timeout = Duration::from_secs(20);
             match cl.get(&kb) {
@@ -1424,6 +1740,12 @@ fn main() {
         }
     }
 
+    // The map readers stop before the nodes do, so a read that fails is
+    // one the faults caused.
+    readers_stop.store(true, Ordering::Relaxed);
+    for r in map_readers {
+        r.join().unwrap();
+    }
     {
         let mut c = cluster.lock().unwrap();
         c.reap(start.elapsed());
@@ -1432,6 +1754,11 @@ fn main() {
             c.kill(i);
         }
     }
+    // Meta mode: the map checks, and the counts for the report.
+    let meta_report = meta_run
+        .as_ref()
+        .zip(meta_final)
+        .map(|(run, f)| run.report(f, !admin_actions.is_empty()));
 
     let history = std::mem::take(&mut *history.lock().unwrap());
     let ts = SystemTime::now()
@@ -1502,6 +1829,13 @@ fn main() {
     if !nemeses.is_empty() && schedule.is_empty() {
         sanity.push("the nemesis never fired".into());
     }
+    // A map check that failed is a violation; one that could not be
+    // decided is no pass, and neither is a run whose admins changed nothing.
+    let mut map_failed: Vec<String> = Vec::new();
+    if let Some(m) = &meta_report {
+        map_failed = m.failed.clone();
+        sanity.extend(m.undecided.iter().cloned());
+    }
     fs::create_dir_all(&args.out).unwrap();
     let out_path = args.out.join(format!("{ts}.json"));
     let dirs: Vec<(u64, PathBuf)> = cluster
@@ -1532,7 +1866,10 @@ fn main() {
                     // Which servers ran: check-quorum, and the negative
                     // control (if any) the nodes inherited.
                     "check_quorum": !args.no_check_quorum,
-                    "pinned_readers": (learner_nemesis || split_nemesis || args.pinned_readers) && !args.txn,
+                    "pinned_readers": (learner_nemesis || sharded || args.pinned_readers) && !args.txn,
+                    // The shard map in a meta group, and where both listen.
+                    "meta": meta_mode, "base_port": base_port,
+                    "meta_port": meta_mode.then_some(args.meta_port),
                     "lock_ttl_ms": args.txn.then_some(args.lock_ttl_ms),
                     "negative_controls_build": cfg!(feature = "negative-controls"),
                     "rkv_break": std::env::var("RKV_BREAK").ok() },
@@ -1540,6 +1877,9 @@ fn main() {
         // (empty for a correct build).
         "rkv_break_fired": break_fired(&dirs),
         "apply_errors": apply_errors,
+        // Meta mode: what the admins and the faults on the meta replicas
+        // did, and each map check's result (null in the other modes).
+        "meta": meta_report.as_ref().map(|m| &m.json),
         "stats": *stats,
         "history_len": history.len(),
         "checker": { "seconds": check_s, "peak_rss_mb_before": rss_before_check,
@@ -1587,7 +1927,8 @@ fn main() {
     );
     eprintln!("report: {}", out_path.display());
     let violated = matches!(&verdict, Err(CheckError::NotLinearizable(_)))
-        || txn_result.as_ref().is_some_and(|r| r.verdict.is_err());
+        || txn_result.as_ref().is_some_and(|r| r.verdict.is_err())
+        || !map_failed.is_empty();
     if !node_problems.is_empty() && !violated {
         eprintln!("INVALID: {}", node_problems.join("; "));
         std::process::exit(4);
@@ -1611,6 +1952,13 @@ fn main() {
                 return;
             }
         }
+    }
+    if !map_failed.is_empty() {
+        eprintln!("MAP VIOLATION: {}", map_failed.join("; "));
+        if let Err(e @ CheckError::NotLinearizable(_)) = &verdict {
+            eprintln!("VIOLATION: {e}");
+        }
+        std::process::exit(1);
     }
     match (&verdict, final_mismatch.is_empty()) {
         (Ok(()), true) if !sanity.is_empty() => {
@@ -1945,9 +2293,1341 @@ fn finish_txn(map: &ShardMap, init: TxnRecord, hist: Vec<TxnDone>, accounts: usi
     TxnResult { report, verdict }
 }
 
+// ---- meta mode: the shard map in the meta group -----------------------------
+
+/// The nemeses of meta mode that run `rkv` admin processes.
+const META_ADMIN_NEMESES: [&str; 4] = ["split", "admin-kill", "admin-race", "resume-race"];
+/// The faults of meta mode; each lands on a data node or a meta replica.
+const META_FAULT_NEMESES: [&str; 4] = ["kill", "pause", "partition", "stall"];
+/// An admin still running after this long is killed, as one that hung
+/// would be; its step stays pending for a resume.
+const ADMIN_DEADLINE: Duration = Duration::from_secs(8);
+/// The admin-kill nemesis kills its admin at a moment drawn from this many
+/// milliseconds after starting it: about as long as a split or merge takes
+/// on a quiet cluster, so most kills land partway through one.
+const ADMIN_KILL_WITHIN_MS: u64 = 400;
+/// The error of the known issue PR 148 is fixing: of two runners carrying
+/// out one pending merge, the slower is refused after the faster finished.
+const MERGE_ALREADY_DONE: &str = "no merge in progress";
+
+/// A register client that routes over a shard map: its own copy of the
+/// one-shard map, stale from the first split on and corrected only by
+/// `WrongShard` replies.
+///
+/// Meta mode's clients come from here as well. Once `ShardedClient` can
+/// fetch its map from the meta group, this is the one place to change:
+/// build the client from the meta replicas' addresses instead (`main` has
+/// them as `meta_addrs`). Nothing else in the harness reads a client's map.
+fn routed_client(addrs: Vec<String>, op_timeout: Duration) -> ShardedClient {
+    let nodes = (1..=addrs.len() as u64).zip(addrs).collect();
+    let mut c = ShardedClient::new(ShardMap::single(nodes));
+    c.timeout = op_timeout;
+    c
+}
+
+/// `rkv init-map --meta`: the first map, one shard on every data node.
+fn init_meta_map(rkv: &Path, meta_addrs: &[String], bases: &[String]) {
+    let mut cmd = Command::new(rkv);
+    cmd.arg("init-map").arg("--meta").arg(meta_addrs.join(","));
+    for (i, b) in bases.iter().enumerate() {
+        cmd.arg("--node").arg(format!("{}={b}", i + 1));
+    }
+    let out = cmd.output().expect("run rkv init-map");
+    assert!(
+        out.status.success(),
+        "rkv init-map --meta failed: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+/// One `rkv` admin command of meta mode.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum AdminCmd {
+    /// `rkv split --meta M <key>`.
+    Split(String),
+    /// `rkv merge --meta M <left>`.
+    Merge(u64),
+    /// `rkv resume --meta M`.
+    Resume,
+}
+
+impl std::fmt::Display for AdminCmd {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            AdminCmd::Split(at) => write!(f, "split at {at}"),
+            AdminCmd::Merge(left) => write!(f, "merge into shard {left}"),
+            AdminCmd::Resume => write!(f, "resume"),
+        }
+    }
+}
+
+/// What the admin nemesis does on one turn.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum AdminPlan {
+    /// One admin, left to finish.
+    One(AdminCmd),
+    /// One admin, killed after this long if it is still running.
+    Killed(AdminCmd, Duration),
+    /// Two admins started together.
+    Pair(AdminCmd, AdminCmd),
+    /// An admin, and a `resume` started this long after it: two runners
+    /// for one pending step.
+    WithResume(AdminCmd, Duration),
+}
+
+struct AdminChild {
+    n: u64,
+    cmd: AdminCmd,
+    started: Instant,
+    child: Child,
+    out: PathBuf,
+    err: PathBuf,
+}
+
+/// How one admin process ended.
+struct AdminExit {
+    n: u64,
+    cmd: AdminCmd,
+    /// Its exit code; `None` if a signal ended it.
+    code: Option<i32>,
+    /// Killed by the harness: `nemesis` (the admin-kill nemesis's random
+    /// moment), `deadline` ([`ADMIN_DEADLINE`]) or `stop` (the run ended).
+    killed: Option<&'static str>,
+    /// How long it ran.
+    ms: u64,
+    stdout: String,
+    stderr: String,
+}
+
+/// What the admins and the faults on the meta replicas did (the report's
+/// `meta.admin`).
+#[derive(Default, serde::Serialize)]
+struct AdminCounts {
+    /// Admin processes started, of every kind, and the longest any ran.
+    started: u64,
+    slowest_admin_ms: u64,
+    /// `rkv split --meta` and `rkv merge --meta` runs that exited 0.
+    splits: u64,
+    merges: u64,
+    /// `rkv resume --meta` runs that exited 0 having finished a pending
+    /// step, and ones that found nothing pending.
+    resumes: u64,
+    resumes_nothing_pending: u64,
+    /// Admins the admin-kill nemesis killed while they ran, and kills that
+    /// came after the admin had exited.
+    admin_kills: u64,
+    admin_kills_too_late: u64,
+    /// Admins killed at their deadline, and at the end of the run.
+    deadline_kills: u64,
+    stop_kills: u64,
+    /// Two admins started at once (admin-race): on one key (or one left
+    /// shard), on two.
+    races_same_key: u64,
+    races_different_keys: u64,
+    /// An admin with a `resume` started beside it, and two resumes at once
+    /// (resume-race).
+    races_with_resume: u64,
+    races_two_resumes: u64,
+    /// Admins that exited non-zero, by kind ([`admin_failure_kind`]).
+    failures: BTreeMap<String, u64>,
+    /// The first few of those that fit no kind.
+    failure_samples: Vec<String>,
+    /// The known issue ([`MERGE_ALREADY_DONE`]): how often the map, read
+    /// again, showed the merge recorded and nothing pending (tolerated),
+    /// how often it was still pending (a later resume's job), and how
+    /// often the map could not be read to tell.
+    merge_double_run_tolerated: u64,
+    merge_double_run_still_pending: u64,
+    merge_double_run_unread: u64,
+    /// Turns on which the admin nemesis could not read the map to plan.
+    map_unreadable: u64,
+    /// Faults that reached a meta replica, by nemesis.
+    meta_replica_faults: BTreeMap<String, u64>,
+}
+
+/// One map check's result for the report.
+#[derive(serde::Serialize)]
+struct MapCheck {
+    #[serde(skip)]
+    name: &'static str,
+    /// `pass`, `fail`, or `undecided` (it could not be checked).
+    result: &'static str,
+    /// How many things it looked at (map reads, epochs, changes, shards,
+    /// registers).
+    checked: u64,
+    /// What is wrong, or why it could not be checked (the first few).
+    problems: Vec<String>,
+}
+
+impl MapCheck {
+    /// `fail` on any problem, else `undecided` on any open question or
+    /// when nothing was looked at, else `pass`.
+    fn new(name: &'static str, checked: u64, problems: Vec<String>, open: Vec<String>) -> MapCheck {
+        let (result, mut why) = if !problems.is_empty() {
+            ("fail", problems)
+        } else if !open.is_empty() {
+            ("undecided", open)
+        } else if checked == 0 {
+            ("undecided", vec!["nothing to check".to_string()])
+        } else {
+            ("pass", Vec::new())
+        };
+        let more = why.len().saturating_sub(8);
+        why.truncate(8);
+        if more > 0 {
+            why.push(format!("and {more} more"));
+        }
+        MapCheck {
+            name,
+            result,
+            checked,
+            problems: why,
+        }
+    }
+}
+
+/// What [`MetaRun::final_checks`] found: the final map, if it could be
+/// read, and the checks made against the live cluster.
+struct MetaFinal {
+    map: Option<ShardMap>,
+    checks: Vec<MapCheck>,
+}
+
+impl MetaFinal {
+    /// Every check of the final map passed.
+    fn sound(&self) -> bool {
+        self.checks.iter().all(|c| c.result == "pass")
+    }
+}
+
+/// The report's `meta` object, and what decides the exit code.
+struct MetaReport {
+    json: serde_json::Value,
+    /// One line per failed check: a violation (exit 1).
+    failed: Vec<String>,
+    /// One line per undecided check: not a pass (exit 3).
+    undecided: Vec<String>,
+}
+
+/// The number that follows the first `name` in `s`.
+fn number_after(s: &str, name: &str) -> Option<u64> {
+    let rest = &s[s.find(name)? + name.len()..];
+    let digits: String = rest.chars().take_while(char::is_ascii_digit).collect();
+    digits.parse().ok()
+}
+
+/// The first `MapOp` in `text`, as `{:?}` prints one: `rkv resume` names
+/// the step it finished that way, and an admin the step it left pending.
+fn parse_map_op(text: &str) -> Option<MapOp> {
+    let (split, merge) = (text.find("Split {"), text.find("Merge {"));
+    let body = |from: usize| -> Option<&str> {
+        let rest = &text[from..];
+        Some(&rest[..=rest.find('}')?])
+    };
+    match (split, merge) {
+        (Some(s), m) if m.is_none_or(|m| s < m) => {
+            let body = body(s)?;
+            let list = &body[body.find(" at: [")? + 6..];
+            let at = list[..list.find(']')?]
+                .split(',')
+                .map(str::trim)
+                .filter(|x| !x.is_empty())
+                .map(|x| x.parse::<u8>().ok())
+                .collect::<Option<Vec<u8>>>()?;
+            Some(MapOp::Split {
+                shard: number_after(body, "{ shard: ")?,
+                at,
+                new_shard: number_after(body, "new_shard: ")?,
+            })
+        }
+        (_, Some(m)) => {
+            let body = body(m)?;
+            Some(MapOp::Merge {
+                left: number_after(body, "left: ")?,
+                right: number_after(body, "right: ")?,
+            })
+        }
+        _ => None,
+    }
+}
+
+/// The step an admin that exited 0 reported done, from what it printed:
+/// `shard 3 now serves [reg2, ...); map epoch 9` (a split names its key
+/// and new id, not its parent; `op_recorded` does not need it), `shard 3
+/// merged into shard 0`, `finished Merge { left: 0, right: 3 }`. `None`
+/// for a resume that found nothing pending.
+fn acked_op(cmd: &AdminCmd, stdout: &str) -> Option<MapOp> {
+    match cmd {
+        AdminCmd::Split(at) => Some(MapOp::Split {
+            shard: 0,
+            at: at.clone().into_bytes(),
+            new_shard: number_after(stdout, "shard ")?,
+        }),
+        AdminCmd::Merge(left) => Some(MapOp::Merge {
+            left: *left,
+            right: number_after(stdout, "shard ")?,
+        }),
+        AdminCmd::Resume => parse_map_op(stdout),
+    }
+}
+
+/// Why an admin exited non-zero, from its stderr. Under faults most of
+/// these are expected: the report counts them by kind.
+fn admin_failure_kind(stderr: &str) -> &'static str {
+    let has = |what: &str| stderr.contains(what);
+    if has(MERGE_ALREADY_DONE) {
+        "merge refused: no merge in progress (two runners, known issue)"
+    } else if has("stays pending") {
+        "failed on the cluster, left pending"
+    } else if has("the map's pending change is now") {
+        "finish found another change pending"
+    } else if has("another change is pending") {
+        "gave up waiting for a pending change"
+    } else if has("already starts shard")
+        || has("right neighbour")
+        || has("rejected: no shard ")
+        || has("key not covered")
+    {
+        "refused: the step no longer applies"
+    } else if has("unavailable") {
+        "unavailable"
+    } else {
+        "other"
+    }
+}
+
+/// The register keys shard `map` could be split at: every key but the
+/// first that does not start a shard already.
+fn split_keys(map: &ShardMap, keys: u64) -> Vec<String> {
+    (1..keys)
+        .map(|k| format!("reg{k}"))
+        .filter(|k| !map.shards.iter().any(|s| s.start == k.as_bytes()))
+        .collect()
+}
+
+/// The shards of `map` with a right neighbour to merge in.
+fn merge_lefts(map: &ShardMap) -> Vec<u64> {
+    map.shards
+        .iter()
+        .filter(|s| !s.end.is_empty())
+        .map(|s| s.id)
+        .collect()
+}
+
+/// The admin nemesis's next turn, from the map it just read. A pending
+/// step is resumed before anything else is tried (another structural
+/// change would only wait for it): by one `resume`, by two at once
+/// (`resume-race`), or by one that is killed in turn (`admin-kill`).
+/// Otherwise one of `actions`: `split` (a split or a merge, left to
+/// finish), `admin-kill` (the same, killed at a random moment),
+/// `admin-race` (two at once, on one key or left shard or on two),
+/// `resume-race` (one, with a `resume` started beside it). `None`: nothing
+/// can be done on this map.
+fn plan_admin(
+    map: &ShardMap,
+    actions: &[String],
+    keys: u64,
+    rng: &mut StdRng,
+) -> Option<AdminPlan> {
+    let has = |a: &str| actions.iter().any(|x| x == a);
+    if map.pending.is_some() {
+        return Some(match rng.gen_range(0..20) {
+            0..=4 if has("resume-race") => AdminPlan::Pair(AdminCmd::Resume, AdminCmd::Resume),
+            5..=7 if has("admin-kill") => AdminPlan::Killed(
+                AdminCmd::Resume,
+                Duration::from_millis(rng.gen_range(0..ADMIN_KILL_WITHIN_MS)),
+            ),
+            _ => AdminPlan::One(AdminCmd::Resume),
+        });
+    }
+    // Two ids in hand for a race: each node has a port per shard id.
+    let room = map.next_shard_id() + 2 < u64::from(META_SHARD_PORTS);
+    let splits: Vec<AdminCmd> = if room {
+        split_keys(map, keys)
+            .into_iter()
+            .map(AdminCmd::Split)
+            .collect()
+    } else {
+        Vec::new()
+    };
+    let merges: Vec<AdminCmd> = merge_lefts(map).into_iter().map(AdminCmd::Merge).collect();
+    let pool = match (splits.is_empty(), merges.is_empty()) {
+        (true, true) => return None,
+        (false, true) => splits,
+        (true, false) => merges,
+        (false, false) if rng.gen_bool(0.5) => splits,
+        (false, false) => merges,
+    };
+    let first = rng.gen_range(0..pool.len());
+    let cmd = pool[first].clone();
+    Some(match actions[rng.gen_range(0..actions.len())].as_str() {
+        "admin-kill" => AdminPlan::Killed(
+            cmd,
+            Duration::from_millis(rng.gen_range(0..ADMIN_KILL_WITHIN_MS)),
+        ),
+        "admin-race" if rng.gen_bool(0.5) => AdminPlan::Pair(cmd.clone(), cmd),
+        // Another key, or another left shard, when the map has one.
+        "admin-race" => {
+            let other = (first + rng.gen_range(1..pool.len().max(2))) % pool.len();
+            AdminPlan::Pair(cmd, pool[other].clone())
+        }
+        "resume-race" => AdminPlan::WithResume(cmd, Duration::from_millis(rng.gen_range(0..300))),
+        _ => AdminPlan::One(cmd),
+    })
+}
+
+/// Wait for admin processes. `kill` names one to kill at a moment (the
+/// admin-kill nemesis); whatever still runs at `deadline`, or once `stop`
+/// is set, is killed too. Only processes this harness started.
+fn wait_admins(
+    children: Vec<AdminChild>,
+    kill: Option<(usize, Instant)>,
+    deadline: Instant,
+    stop: Option<&AtomicBool>,
+) -> Vec<AdminExit> {
+    let mut running: Vec<Option<AdminChild>> = children.into_iter().map(Some).collect();
+    let mut exits: Vec<Option<AdminExit>> = running.iter().map(|_| None).collect();
+    let mut kill = kill;
+    while running.iter().any(Option::is_some) {
+        let now = Instant::now();
+        let stopping = stop.is_some_and(|s| s.load(Ordering::Relaxed));
+        for i in 0..running.len() {
+            let Some(c) = running[i].as_mut() else {
+                continue;
+            };
+            let mut killed = None;
+            let mut status = c.child.try_wait().ok().flatten();
+            if status.is_none() {
+                killed = if kill.is_some_and(|(k, at)| k == i && now >= at) {
+                    Some("nemesis")
+                } else if now >= deadline {
+                    Some("deadline")
+                } else if stopping {
+                    Some("stop")
+                } else {
+                    None
+                };
+                if killed.is_some() {
+                    let _ = c.child.kill();
+                    status = c.child.wait().ok();
+                }
+            }
+            let Some(status) = status else { continue };
+            let c = running[i].take().unwrap();
+            exits[i] = Some(AdminExit {
+                n: c.n,
+                cmd: c.cmd,
+                code: status.code(),
+                killed,
+                ms: c.started.elapsed().as_millis() as u64,
+                stdout: fs::read_to_string(&c.out).unwrap_or_default(),
+                stderr: fs::read_to_string(&c.err).unwrap_or_default(),
+            });
+        }
+        // A kill that found its admin gone is not tried again.
+        if kill.is_some_and(|(k, at)| now >= at && running[k].is_none()) {
+            kill = None;
+        }
+        thread::sleep(Duration::from_millis(2));
+    }
+    exits.into_iter().flatten().collect()
+}
+
+/// Meta mode's state for one run: how to reach the meta group, what the
+/// map readers saw, and what the admin nemesis did.
+struct MetaRun {
+    rkv: PathBuf,
+    /// The meta replicas' addresses.
+    addrs: Vec<String>,
+    /// Where each admin's stdout and stderr go (`<n>-<what>.out`, `.err`).
+    admin_dir: PathBuf,
+    /// The run's start: every time recorded here counts from it, as the
+    /// history's do.
+    start: Instant,
+    /// The newest map any read returned.
+    latest: Mutex<Option<ShardMap>>,
+    /// Every answered read of the map.
+    reads: Mutex<Vec<MapRead>>,
+    read_failures: AtomicU64,
+    log: Mutex<EpochLog>,
+    /// What the reads showed wrong as they came in: one epoch naming two
+    /// maps or the id allocator going back, and unsound layouts.
+    epoch_problems: Mutex<Vec<String>>,
+    layout_problems: Mutex<Vec<String>>,
+    counts: Mutex<AdminCounts>,
+    /// Changes an admin reported done, held against the map: how many,
+    /// the ones the map did not record, and the ones no read could check.
+    acks_checked: AtomicU64,
+    ack_problems: Mutex<Vec<String>>,
+    acks_unverified: Mutex<Vec<String>>,
+}
+
+impl MetaRun {
+    fn new(rkv: PathBuf, addrs: Vec<String>, admin_dir: PathBuf, start: Instant) -> MetaRun {
+        fs::create_dir_all(&admin_dir).unwrap();
+        MetaRun {
+            rkv,
+            addrs,
+            admin_dir,
+            start,
+            latest: Mutex::new(None),
+            reads: Mutex::new(Vec::new()),
+            read_failures: AtomicU64::new(0),
+            log: Mutex::new(EpochLog::default()),
+            epoch_problems: Mutex::new(Vec::new()),
+            layout_problems: Mutex::new(Vec::new()),
+            counts: Mutex::new(AdminCounts::default()),
+            acks_checked: AtomicU64::new(0),
+            ack_problems: Mutex::new(Vec::new()),
+            acks_unverified: Mutex::new(Vec::new()),
+        }
+    }
+
+    fn now(&self) -> u64 {
+        self.start.elapsed().as_micros() as u64
+    }
+
+    /// A client of the meta group that tries replica `first` first.
+    fn client(&self, first: usize, timeout: Duration) -> MetaClient {
+        let mut addrs = self.addrs.clone();
+        addrs.rotate_left(first % self.addrs.len());
+        let mut c = MetaClient::new(addrs);
+        c.client.timeout = timeout;
+        c.client.rpc_timeout = Duration::from_millis(500);
+        c
+    }
+
+    /// One linearizable read of the map, recorded for the checks. An
+    /// answer of "no map" is recorded as epoch 0: the first map was
+    /// installed before any read, so that is an epoch going back.
+    fn read_map(&self, client: &mut MetaClient) -> Result<ShardMap, String> {
+        let invoke = self.now();
+        let r = client.get();
+        let respond = self.now();
+        let epoch = match &r {
+            Ok(Some(m)) => m.epoch,
+            Ok(None) => 0,
+            Err(e) => {
+                self.read_failures.fetch_add(1, Ordering::Relaxed);
+                return Err(e.to_string());
+            }
+        };
+        self.reads.lock().unwrap().push(MapRead {
+            invoke,
+            respond,
+            epoch,
+        });
+        let Ok(Some(m)) = r else {
+            return Err("the meta group holds no map".into());
+        };
+        let (new, problems) = self.log.lock().unwrap().record(&m);
+        self.epoch_problems.lock().unwrap().extend(problems);
+        if new {
+            self.layout_problems
+                .lock()
+                .unwrap()
+                .extend(layout_problems(&m));
+        }
+        let mut latest = self.latest.lock().unwrap();
+        if latest.as_ref().is_none_or(|l| l.epoch < m.epoch) {
+            *latest = Some(m.clone());
+        }
+        Ok(m)
+    }
+
+    /// [`MetaRun::read_map`], tried again for up to `within` (a fault on
+    /// the meta group can hold a read up for an election).
+    fn read_map_within(&self, client: &mut MetaClient, within: Duration) -> Option<ShardMap> {
+        let deadline = Instant::now() + within;
+        loop {
+            match self.read_map(client) {
+                Ok(m) => return Some(m),
+                Err(_) if Instant::now() < deadline => thread::sleep(Duration::from_millis(100)),
+                Err(_) => return None,
+            }
+        }
+    }
+
+    /// The shard that the newest map a read has returned gives `key`
+    /// (shard 0 before the first), and that map's shard ids.
+    fn shard_of(&self, key: &[u8]) -> (u64, Vec<u64>) {
+        match &*self.latest.lock().unwrap() {
+            Some(m) => (
+                m.locate(key).map_or(0, |d| d.id),
+                m.shards.iter().map(|s| s.id).collect(),
+            ),
+            None => (0, vec![0]),
+        }
+    }
+
+    /// Every data node's servers for the shards of the newest map a read
+    /// has returned (shard 0 alone before the first).
+    fn shard_servers(&self, bases: &[String]) -> Vec<Vec<String>> {
+        let ids: Vec<u64> = match &*self.latest.lock().unwrap() {
+            Some(m) => m.shards.iter().map(|s| s.id).collect(),
+            None => vec![0],
+        };
+        bases
+            .iter()
+            .map(|b| ids.iter().filter_map(|s| shard_addr(b, *s)).collect())
+            .collect()
+    }
+
+    /// Start one admin process.
+    fn spawn_admin(&self, cmd: &AdminCmd) -> AdminChild {
+        let n = {
+            let mut c = self.counts.lock().unwrap();
+            c.started += 1;
+            c.started
+        };
+        let meta = self.addrs.join(",");
+        let (name, args): (&str, Vec<String>) = match cmd {
+            AdminCmd::Split(at) => (
+                "split",
+                vec!["split".into(), "--meta".into(), meta, at.clone()],
+            ),
+            AdminCmd::Merge(left) => (
+                "merge",
+                vec!["merge".into(), "--meta".into(), meta, left.to_string()],
+            ),
+            AdminCmd::Resume => ("resume", vec!["resume".into(), "--meta".into(), meta]),
+        };
+        let out = self.admin_dir.join(format!("{n:04}-{name}.out"));
+        let err = self.admin_dir.join(format!("{n:04}-{name}.err"));
+        let child = Command::new(&self.rkv)
+            .args(args)
+            .stdin(Stdio::null())
+            .stdout(fs::File::create(&out).expect("admin stdout"))
+            .stderr(fs::File::create(&err).expect("admin stderr"))
+            .spawn()
+            .expect("spawn rkv admin");
+        AdminChild {
+            n,
+            cmd: cmd.clone(),
+            started: Instant::now(),
+            child,
+            out,
+            err,
+        }
+    }
+
+    /// Count one admin's exit. Returns its line for the schedule, the step
+    /// it reported done (exit 0), and the merge it was refused as not in
+    /// progress (the known issue), to look up in the map.
+    fn settle(&self, x: &AdminExit) -> (String, Option<MapOp>, Option<MapOp>) {
+        let mut c = self.counts.lock().unwrap();
+        let label = format!("admin {:04} {} ({} ms)", x.n, x.cmd, x.ms);
+        c.slowest_admin_ms = c.slowest_admin_ms.max(x.ms);
+        if let Some(why) = x.killed {
+            match why {
+                "nemesis" => c.admin_kills += 1,
+                "deadline" => c.deadline_kills += 1,
+                _ => c.stop_kills += 1,
+            }
+            return (format!("{label}: killed ({why})"), None, None);
+        }
+        if x.code == Some(0) {
+            let op = acked_op(&x.cmd, &x.stdout);
+            match (&x.cmd, &op) {
+                (AdminCmd::Split(_), _) => c.splits += 1,
+                (AdminCmd::Merge(_), _) => c.merges += 1,
+                (AdminCmd::Resume, Some(_)) => c.resumes += 1,
+                (AdminCmd::Resume, None) => c.resumes_nothing_pending += 1,
+            }
+            if op.is_none() && x.cmd != AdminCmd::Resume {
+                // Exit 0 without the line that names the step: not an
+                // acknowledgement this harness can hold against the map.
+                self.ack_problems.lock().unwrap().push(format!(
+                    "{label} exited 0 but printed {:?}",
+                    x.stdout.trim()
+                ));
+            }
+            return (format!("{label}: {}", x.stdout.trim()), op, None);
+        }
+        let kind = admin_failure_kind(&x.stderr);
+        *c.failures.entry(kind.to_string()).or_default() += 1;
+        let line: String = x.stderr.trim().chars().take(300).collect();
+        if kind == "other" && c.failure_samples.len() < 10 {
+            c.failure_samples.push(format!("{label}: {line}"));
+        }
+        let refused_merge = x
+            .stderr
+            .contains(MERGE_ALREADY_DONE)
+            .then(|| parse_map_op(&x.stderr))
+            .flatten();
+        (
+            format!("{label}: exit {:?}: {line}", x.code),
+            None,
+            refused_merge,
+        )
+    }
+
+    /// Count the admins' exits, then hold what they reported against the
+    /// map, read again (for up to `within`). Every admin of the turn has
+    /// exited, so nothing changes the map between its report and the read:
+    /// a step reported done must be recorded and not pending. A merge
+    /// refused as "no merge in progress" is tolerated when the map shows
+    /// it recorded with nothing pending, and counted either way.
+    fn after(
+        &self,
+        exits: &[AdminExit],
+        client: &mut MetaClient,
+        schedule: &Mutex<Vec<NemesisEvent>>,
+        within: Duration,
+    ) {
+        let (mut acked, mut refused_merges) = (Vec::new(), Vec::new());
+        for x in exits {
+            let (line, done, refused) = self.settle(x);
+            note_event(schedule, self.start, line);
+            acked.extend(done.map(|op| (x.n, op)));
+            refused_merges.extend(refused);
+        }
+        if acked.is_empty() && refused_merges.is_empty() {
+            return;
+        }
+        let Some(map) = self.read_map_within(client, within) else {
+            let mut open = self.acks_unverified.lock().unwrap();
+            for (n, op) in acked {
+                open.push(format!(
+                    "admin {n:04} reported {op:?} done; the map could not be read to check"
+                ));
+            }
+            self.counts.lock().unwrap().merge_double_run_unread += refused_merges.len() as u64;
+            return;
+        };
+        for (n, op) in acked {
+            self.acks_checked.fetch_add(1, Ordering::Relaxed);
+            if !op_recorded(&map, &op) {
+                self.ack_problems.lock().unwrap().push(format!(
+                    "admin {n:04} reported {op:?} done, but the map at epoch {} does not record \
+                     it: {}",
+                    map.epoch,
+                    serde_json::to_string(&map).unwrap_or_default()
+                ));
+            }
+        }
+        let mut c = self.counts.lock().unwrap();
+        for op in refused_merges {
+            if op_recorded(&map, &op) && map.pending.is_none() {
+                c.merge_double_run_tolerated += 1;
+            } else {
+                c.merge_double_run_still_pending += 1;
+            }
+        }
+    }
+
+    /// Carry out one turn of the admin nemesis.
+    fn run_plan(
+        &self,
+        plan: AdminPlan,
+        client: &mut MetaClient,
+        stop: &AtomicBool,
+        schedule: &Mutex<Vec<NemesisEvent>>,
+    ) {
+        let note = |s: String| note_event(schedule, self.start, s);
+        let mut kill = None;
+        let children = match &plan {
+            AdminPlan::One(cmd) => {
+                note(format!("admin: {cmd}"));
+                vec![self.spawn_admin(cmd)]
+            }
+            AdminPlan::Killed(cmd, after) => {
+                note(format!("admin: {cmd}, to be killed after {after:?}"));
+                kill = Some((0, Instant::now() + *after));
+                vec![self.spawn_admin(cmd)]
+            }
+            AdminPlan::Pair(a, b) => {
+                note(format!("admin race: {a} and {b} at once"));
+                {
+                    let mut c = self.counts.lock().unwrap();
+                    match (a, b) {
+                        (AdminCmd::Resume, _) => c.races_two_resumes += 1,
+                        _ if a == b => c.races_same_key += 1,
+                        _ => c.races_different_keys += 1,
+                    }
+                }
+                vec![self.spawn_admin(a), self.spawn_admin(b)]
+            }
+            AdminPlan::WithResume(cmd, after) => {
+                note(format!("admin race: {cmd}, and a resume {after:?} later"));
+                self.counts.lock().unwrap().races_with_resume += 1;
+                let first = self.spawn_admin(cmd);
+                thread::sleep(*after);
+                vec![first, self.spawn_admin(&AdminCmd::Resume)]
+            }
+        };
+        let exits = wait_admins(children, kill, Instant::now() + ADMIN_DEADLINE, Some(stop));
+        if kill.is_some() && exits[0].killed != Some("nemesis") {
+            self.counts.lock().unwrap().admin_kills_too_late += 1;
+        }
+        self.after(&exits, client, schedule, Duration::from_secs(10));
+    }
+
+    /// After the final heal: `rkv resume --meta` until nothing is pending
+    /// (a bounded number of times), then the checks that need the live
+    /// cluster. Nothing may be pending in the final map; every shard's
+    /// leader must serve the range and replicas the map gives it (polled
+    /// with a bound: a status is not a linearizable read, and a leader
+    /// elected just after a split may report the old range until it has
+    /// applied it); and every register, read through a client that starts
+    /// from the final map, must hold a value that loses no acknowledged
+    /// write. Those reads also join the history the linearizability check
+    /// takes.
+    fn final_checks(
+        &self,
+        keys: u64,
+        history: &Mutex<Vec<(u64, Event)>>,
+        schedule: &Mutex<Vec<NemesisEvent>>,
+    ) -> MetaFinal {
+        let mut client = self.client(0, Duration::from_secs(10));
+        let mut last = String::from("no resume ran");
+        // Until one finds nothing pending. A resume waits 20 s for a
+        // leader before it fails, so one failure can be leaders settling
+        // after the heal; two in a row, or two minutes of trying, and the
+        // step is left for the check below.
+        let (began, mut failures) = (Instant::now(), 0);
+        while failures < 2 && began.elapsed() < Duration::from_secs(120) {
+            let child = self.spawn_admin(&AdminCmd::Resume);
+            let deadline = Instant::now() + Duration::from_secs(90);
+            let exits = wait_admins(vec![child], None, deadline, None);
+            self.after(&exits, &mut client, schedule, Duration::from_secs(30));
+            let x = &exits[0];
+            if x.code == Some(0) && x.stdout.contains("nothing pending") {
+                break;
+            }
+            if x.code == Some(0) {
+                failures = 0;
+                continue;
+            }
+            failures += 1;
+            last = match x.killed {
+                Some(_) => "the last resume did not finish in 90 s".to_string(),
+                None => format!(
+                    "the last resume: exit {:?}: {}",
+                    x.code,
+                    x.stderr.trim().chars().take(300).collect::<String>()
+                ),
+            };
+            thread::sleep(Duration::from_millis(500));
+        }
+        let Some(map) = self.read_map_within(&mut client, Duration::from_secs(30)) else {
+            let open = || vec!["the final map could not be read".to_string()];
+            return MetaFinal {
+                map: None,
+                checks: vec![
+                    MapCheck::new("nothing_pending_after_final_resume", 0, vec![], open()),
+                    MapCheck::new("final_map_matches_served_ranges", 0, vec![], open()),
+                    MapCheck::new(
+                        "acknowledged_writes_readable_through_final_map",
+                        0,
+                        vec![],
+                        open(),
+                    ),
+                ],
+            };
+        };
+        let pending: Vec<String> = map
+            .pending
+            .iter()
+            .map(|p| format!("{p:?} is still pending at epoch {}; {last}", map.epoch))
+            .collect();
+        let mut checks = vec![MapCheck::new(
+            "nothing_pending_after_final_resume",
+            1,
+            pending,
+            vec![],
+        )];
+
+        let mut admin = Admin::new(map.clone());
+        admin.timeout = Duration::from_secs(2);
+        let (mut wrong, mut open) = (Vec::new(), Vec::new());
+        // One bound for all the shards: on a sound cluster each answers at
+        // once, and a broken one should not hold the report up for long.
+        let deadline = Instant::now() + Duration::from_secs(30);
+        for d in &map.shards {
+            loop {
+                let served = admin.leader(d.id).map(|(_, s)| served_mismatch(d, &s));
+                match served {
+                    Ok(None) => break,
+                    Ok(Some(p)) if Instant::now() > deadline => {
+                        wrong.push(p);
+                        break;
+                    }
+                    Err(e) if Instant::now() > deadline => {
+                        open.push(format!("shard {}: {e}", d.id));
+                        break;
+                    }
+                    _ => thread::sleep(Duration::from_millis(50)),
+                }
+            }
+        }
+        checks.push(MapCheck::new(
+            "final_map_matches_served_ranges",
+            map.shards.len() as u64,
+            wrong,
+            open,
+        ));
+
+        let mut reader = ShardedClient::new(map.clone());
+        // A cluster that does not serve the final map will not serve
+        // these reads either: do not wait long for each.
+        let served = checks.last().is_some_and(|c| c.result == "pass");
+        reader.timeout = Duration::from_secs(if served { 10 } else { 3 });
+        let mut lost = Vec::new();
+        for key in 0..keys {
+            let invoke = self.now();
+            match reader.get(format!("reg{key}").as_bytes()) {
+                Ok(v) => {
+                    let value = v
+                        .map(|b| String::from_utf8_lossy(&b).parse::<u64>().unwrap_or(0))
+                        .unwrap_or(0);
+                    let mut h = history.lock().unwrap();
+                    let of_key: Vec<Event> = h
+                        .iter()
+                        .filter(|(k, _)| *k == key)
+                        .map(|(_, e)| e.clone())
+                        .collect();
+                    lost.extend(
+                        final_read_problem(&of_key, value).map(|p| format!("reg{key}: {p}")),
+                    );
+                    h.push((
+                        key,
+                        Event {
+                            op: Op::Read,
+                            invoke,
+                            respond: Some(self.now()),
+                            result: Some(value),
+                        },
+                    ));
+                }
+                Err(e) => lost.push(format!(
+                    "reg{key} could not be read through the final map: {e}"
+                )),
+            }
+        }
+        checks.push(MapCheck::new(
+            "acknowledged_writes_readable_through_final_map",
+            keys,
+            lost,
+            vec![],
+        ));
+        MetaFinal {
+            map: Some(map),
+            checks,
+        }
+    }
+
+    /// The report's `meta` object: the counts, and every map check. The
+    /// checks over the whole run's reads are made here, once the readers
+    /// have stopped: no epoch goes back in real-time order; one epoch
+    /// names one map and the id allocator never goes back; every map's
+    /// shards neither overlap nor leave a gap; and every change an admin
+    /// reported done was in the map read after it.
+    fn report(&self, last: MetaFinal, admins_ran: bool) -> MetaReport {
+        let reads = self.reads.lock().unwrap();
+        let epochs = self.log.lock().unwrap().len() as u64;
+        let mut checks = vec![
+            MapCheck::new(
+                "epoch_never_goes_back",
+                reads.len() as u64,
+                epoch_regressions(&reads),
+                vec![],
+            ),
+            MapCheck::new(
+                "one_map_per_epoch",
+                epochs,
+                self.epoch_problems.lock().unwrap().clone(),
+                vec![],
+            ),
+            MapCheck::new(
+                "shards_cover_key_space_without_overlap",
+                epochs,
+                self.layout_problems.lock().unwrap().clone(),
+                vec![],
+            ),
+        ];
+        let acks = self.acks_checked.load(Ordering::Relaxed);
+        let counts = self.counts.lock().unwrap();
+        // With no admin nemesis there is no change to report: not checked.
+        if admins_ran {
+            checks.push(MapCheck::new(
+                "acknowledged_changes_recorded",
+                acks,
+                self.ack_problems.lock().unwrap().clone(),
+                self.acks_unverified.lock().unwrap().clone(),
+            ));
+        }
+        let final_state_compared = last.sound();
+        checks.extend(last.checks);
+        let line = |c: &MapCheck| format!("map check {}: {}", c.name, c.problems.join("; "));
+        let failed: Vec<String> = checks
+            .iter()
+            .filter(|c| c.result == "fail")
+            .map(line)
+            .collect();
+        let mut undecided: Vec<String> = checks
+            .iter()
+            .filter(|c| c.result == "undecided")
+            .map(|c| format!("undecided {}", line(c)))
+            .collect();
+        if admins_ran && counts.splits + counts.merges + counts.resumes == 0 {
+            undecided.push("no admin change went through: the map never changed".into());
+        }
+        let by_name: serde_json::Map<String, serde_json::Value> = checks
+            .iter()
+            .map(|c| (c.name.to_string(), serde_json::json!(c)))
+            .collect();
+        let json = serde_json::json!({
+            "replicas": self.addrs.len(),
+            "admin": *counts,
+            // Not visible from outside: the `rkv` admin commands do not
+            // print how many of their CASes lost (`MetaAdmin::conflicts`).
+            "cas_conflicts": serde_json::Value::Null,
+            "map_reads": reads.len(),
+            "map_read_failures": self.read_failures.load(Ordering::Relaxed),
+            "epochs_seen": epochs,
+            // Whether the registers were also compared replica by replica
+            // (`final_state_mismatch`): only when the final map checked.
+            "final_state_compared": final_state_compared,
+            "final_epoch": last.map.as_ref().map(|m| m.epoch),
+            "final_next_shard_id": last.map.as_ref().map(ShardMap::next_shard_id),
+            "final_shards": last.map.as_ref().map(|m| {
+                m.shards
+                    .iter()
+                    .map(|s| {
+                        serde_json::json!({
+                            "id": s.id,
+                            "start": String::from_utf8_lossy(&s.start),
+                            "end": String::from_utf8_lossy(&s.end),
+                            "replicas": s.replicas,
+                        })
+                    })
+                    .collect::<Vec<_>>()
+            }),
+            "map_checks": by_name,
+        });
+        MetaReport {
+            json,
+            failed,
+            undecided,
+        }
+    }
+}
+
+/// Append to the nemesis schedule (meta mode's threads; the fault
+/// nemesis has its own closure).
+fn note_event(schedule: &Mutex<Vec<NemesisEvent>>, start: Instant, s: String) {
+    eprintln!("[{:>7.2}s] nemesis: {s}", start.elapsed().as_secs_f64());
+    schedule.lock().unwrap().push(NemesisEvent {
+        at_ms: start.elapsed().as_millis() as u64,
+        action: s,
+    });
+}
+
+/// A reader of the meta group's map that starts at replica `first` and
+/// reads until `stop`: the reads the epoch checks are made over.
+fn spawn_map_reader(
+    run: Arc<MetaRun>,
+    first: usize,
+    stop: Arc<AtomicBool>,
+) -> thread::JoinHandle<()> {
+    thread::spawn(move || {
+        let mut client = run.client(first, Duration::from_millis(1500));
+        while !stop.load(Ordering::Relaxed) {
+            let _ = run.read_map(&mut client);
+            thread::sleep(Duration::from_millis(15));
+        }
+    })
+}
+
+/// The admin nemesis of meta mode: until `stop`, read the map, plan a
+/// turn on it ([`plan_admin`]) and carry it out with `rkv` processes.
+fn admin_nemesis(
+    run: &MetaRun,
+    actions: &[String],
+    seed: u64,
+    keys: u64,
+    stop: &AtomicBool,
+    schedule: &Mutex<Vec<NemesisEvent>>,
+) {
+    // Its own stream, so the fault nemesis's schedule for a seed does not
+    // depend on which admin nemeses are on.
+    let mut rng = StdRng::seed_from_u64(seed ^ 0x6d65_7461);
+    let mut client = run.client(0, Duration::from_secs(3));
+    loop {
+        thread::sleep(Duration::from_millis(rng.gen_range(200..1200)));
+        if stop.load(Ordering::Relaxed) {
+            break;
+        }
+        let map = match run.read_map(&mut client) {
+            Ok(m) => m,
+            Err(e) => {
+                run.counts.lock().unwrap().map_unreadable += 1;
+                note_event(schedule, run.start, format!("admin: map not readable: {e}"));
+                continue;
+            }
+        };
+        if let Some(plan) = plan_admin(&map, actions, keys, &mut rng) {
+            run.run_plan(plan, &mut client, stop, schedule);
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn test_nodes() -> BTreeMap<u64, String> {
+        (1..=3u64)
+            .map(|i| (i, format!("127.0.0.1:{}", 12_000 + (i - 1) * 1000)))
+            .collect()
+    }
+
+    #[test]
+    fn a_map_op_is_read_back_from_its_debug_text() {
+        let split = MapOp::Split {
+            shard: 12,
+            at: b"reg2".to_vec(),
+            new_shard: 37,
+        };
+        let merge = MapOp::Merge { left: 4, right: 15 };
+        // As `rkv resume` prints a finished step.
+        assert_eq!(
+            parse_map_op(&format!("finished {split:?}\n")),
+            Some(split.clone())
+        );
+        assert_eq!(
+            parse_map_op(&format!("finished {merge:?}\n")),
+            Some(merge.clone())
+        );
+        // As an admin reports the step it left pending: the first op in
+        // the text is the one it ran.
+        let err = format!(
+            "merge: rejected: {merge:?} failed on the cluster: rejected: merge end: \
+             Error(\"no merge in progress\"); it stays pending in the shard map"
+        );
+        assert_eq!(parse_map_op(&err), Some(merge.clone()));
+        assert_eq!(
+            parse_map_op(&format!("{merge:?} then {split:?}")),
+            Some(merge)
+        );
+        let empty_key = MapOp::Split {
+            shard: 0,
+            at: vec![],
+            new_shard: 1,
+        };
+        assert_eq!(parse_map_op(&format!("{empty_key:?}")), Some(empty_key));
+        assert_eq!(parse_map_op("nothing pending"), None);
+        assert_eq!(parse_map_op("Merge { left: 4"), None);
+        assert_eq!(
+            parse_map_op("Split { shard: 1, at: [300], new_shard: 2 }"),
+            None
+        );
+    }
+
+    #[test]
+    fn an_acknowledged_step_is_read_from_what_the_admin_printed() {
+        // The CLI's own lines (`src/bin/rkv.rs`).
+        assert_eq!(
+            acked_op(
+                &AdminCmd::Split("reg2".into()),
+                "shard 37 now serves [reg2, ...); map epoch 9\n"
+            ),
+            Some(MapOp::Split {
+                shard: 0,
+                at: b"reg2".to_vec(),
+                new_shard: 37
+            })
+        );
+        assert_eq!(
+            acked_op(&AdminCmd::Merge(4), "shard 15 merged into shard 4\n"),
+            Some(MapOp::Merge { left: 4, right: 15 })
+        );
+        assert_eq!(
+            acked_op(&AdminCmd::Resume, "finished Merge { left: 4, right: 15 }\n"),
+            Some(MapOp::Merge { left: 4, right: 15 })
+        );
+        assert_eq!(acked_op(&AdminCmd::Resume, "nothing pending\n"), None);
+        assert_eq!(acked_op(&AdminCmd::Split("reg2".into()), ""), None);
+        assert_eq!(acked_op(&AdminCmd::Merge(4), "merged\n"), None);
+    }
+
+    #[test]
+    fn admin_failures_are_sorted_by_kind() {
+        let kind = admin_failure_kind;
+        assert!(kind(
+            "merge: rejected: Merge { left: 0, right: 1 } failed on the cluster: rejected: \
+             merge end: Error(\"no merge in progress\"); it stays pending in the shard map"
+        )
+        .contains("known issue"));
+        assert_eq!(
+            kind("split: rejected: Split { .. } failed on the cluster: unavailable: x; it stays pending in the shard map: run `rkv resume --meta ...` to finish it"),
+            "failed on the cluster, left pending"
+        );
+        assert_eq!(
+            kind("split: rejected: reg1 already starts shard 3"),
+            "refused: the step no longer applies"
+        );
+        assert_eq!(
+            kind("merge: rejected: shard has no right neighbour"),
+            "refused: the step no longer applies"
+        );
+        assert_eq!(
+            kind("merge: rejected: no shard 7"),
+            "refused: the step no longer applies"
+        );
+        assert_eq!(
+            kind("split: unavailable: another change is pending in the shard map (Merge { left: 0, right: 1 }) and did not finish in 60s"),
+            "gave up waiting for a pending change"
+        );
+        assert_eq!(
+            kind("resume: rejected: finishing Merge { left: 0, right: 1 }: the map's pending change is now None"),
+            "finish found another change pending"
+        );
+        assert_eq!(
+            kind("read the shard map: unavailable: timed out"),
+            "unavailable"
+        );
+        assert_eq!(kind("thread 'main' panicked"), "other");
+    }
+
+    #[test]
+    fn the_admin_plan_follows_the_map() {
+        let all: Vec<String> = META_ADMIN_NEMESES.iter().map(|s| s.to_string()).collect();
+        let cmds = |p: &AdminPlan| -> Vec<AdminCmd> {
+            match p {
+                AdminPlan::One(c) | AdminPlan::Killed(c, _) | AdminPlan::WithResume(c, _) => {
+                    vec![c.clone()]
+                }
+                AdminPlan::Pair(a, b) => vec![a.clone(), b.clone()],
+            }
+        };
+        // One shard: only splits, at a key that is not the first.
+        let one = ShardMap::single(test_nodes());
+        let (mut killed, mut pairs, mut different, mut with_resume, mut plain) = (0, 0, 0, 0, 0);
+        for seed in 0..200 {
+            let mut rng = StdRng::seed_from_u64(seed);
+            let plan = plan_admin(&one, &all, 3, &mut rng).unwrap();
+            for c in cmds(&plan) {
+                assert!(
+                    c == AdminCmd::Split("reg1".into()) || c == AdminCmd::Split("reg2".into()),
+                    "{plan:?}"
+                );
+            }
+            match &plan {
+                AdminPlan::One(_) => plain += 1,
+                AdminPlan::Killed(_, after) => {
+                    assert!(*after < Duration::from_millis(ADMIN_KILL_WITHIN_MS));
+                    killed += 1;
+                }
+                AdminPlan::Pair(a, b) => {
+                    pairs += 1;
+                    different += usize::from(a != b);
+                }
+                AdminPlan::WithResume(..) => with_resume += 1,
+            }
+        }
+        assert!(
+            plain > 20 && killed > 20 && pairs > 20 && with_resume > 20,
+            "{plain} {killed} {pairs} {with_resume}"
+        );
+        assert!(
+            different > 5 && different < pairs - 5,
+            "{different} of {pairs}"
+        );
+        // Each nemesis alone gives its own kind of turn.
+        for (only, want) in [("admin-kill", 0), ("admin-race", 1), ("resume-race", 2)] {
+            for seed in 0..30 {
+                let mut rng = StdRng::seed_from_u64(seed);
+                let plan = plan_admin(&one, &[only.to_string()], 3, &mut rng).unwrap();
+                let got = match plan {
+                    AdminPlan::Killed(..) => 0,
+                    AdminPlan::Pair(..) => 1,
+                    AdminPlan::WithResume(..) => 2,
+                    AdminPlan::One(_) => 3,
+                };
+                assert_eq!(got, want, "{only}");
+            }
+        }
+        // Only the plain nemesis: one admin at a time, never killed.
+        for seed in 0..50 {
+            let mut rng = StdRng::seed_from_u64(seed);
+            let plan = plan_admin(&one, &["split".to_string()], 3, &mut rng).unwrap();
+            assert!(
+                matches!(plan, AdminPlan::One(AdminCmd::Split(_))),
+                "{plan:?}"
+            );
+        }
+        // Every key starts a shard: only merges, into a shard that has a
+        // right neighbour.
+        let mut full = one.clone();
+        full.apply_split(0, b"reg1", 1);
+        full.apply_split(1, b"reg2", 2);
+        assert_eq!(split_keys(&full, 3), Vec::<String>::new());
+        assert_eq!(merge_lefts(&full), vec![0, 1]);
+        for seed in 0..50 {
+            let mut rng = StdRng::seed_from_u64(seed);
+            for c in cmds(&plan_admin(&full, &all, 3, &mut rng).unwrap()) {
+                assert!(c == AdminCmd::Merge(0) || c == AdminCmd::Merge(1), "{c:?}");
+            }
+        }
+        // A pending step is resumed before anything else, whatever is on.
+        let mut pending = full.clone();
+        pending.pending = Some(MapOp::Merge { left: 0, right: 1 });
+        let (mut two, mut kills) = (0, 0);
+        for seed in 0..100 {
+            let mut rng = StdRng::seed_from_u64(seed);
+            let plan = plan_admin(&pending, &all, 3, &mut rng).unwrap();
+            assert!(
+                cmds(&plan).iter().all(|c| *c == AdminCmd::Resume),
+                "{plan:?}"
+            );
+            two += usize::from(matches!(plan, AdminPlan::Pair(..)));
+            kills += usize::from(matches!(plan, AdminPlan::Killed(..)));
+            let mut rng = StdRng::seed_from_u64(seed);
+            let plain = plan_admin(&pending, &["split".to_string()], 3, &mut rng).unwrap();
+            assert_eq!(plain, AdminPlan::One(AdminCmd::Resume));
+        }
+        assert!(two > 5 && kills > 3, "{two} {kills}");
+        // Two resumes at once belong to resume-race, a killed one to
+        // admin-kill.
+        for seed in 0..100 {
+            let mut rng = StdRng::seed_from_u64(seed);
+            let on = ["split".to_string(), "admin-race".to_string()];
+            assert_eq!(
+                plan_admin(&pending, &on, 3, &mut rng).unwrap(),
+                AdminPlan::One(AdminCmd::Resume)
+            );
+        }
+        // No key to split at and nothing to merge: no turn.
+        let mut rng = StdRng::seed_from_u64(1);
+        assert_eq!(plan_admin(&one, &all, 1, &mut rng), None);
+        // The shard ports are used up: no more splits.
+        let mut used = one.clone();
+        used.next_id = u64::from(META_SHARD_PORTS) - 2;
+        assert_eq!(plan_admin(&used, &all, 3, &mut rng), None);
+    }
+
+    #[test]
+    fn a_map_check_fails_on_a_problem_and_is_undecided_without_evidence() {
+        let c = MapCheck::new("x", 3, vec![], vec![]);
+        assert_eq!((c.result, c.problems.len()), ("pass", 0));
+        let c = MapCheck::new("x", 3, vec!["bad".into()], vec!["open".into()]);
+        assert_eq!(
+            (c.result, c.problems.clone()),
+            ("fail", vec!["bad".to_string()])
+        );
+        let c = MapCheck::new("x", 3, vec![], vec!["open".into()]);
+        assert_eq!(c.result, "undecided");
+        // Nothing looked at is not a pass.
+        let c = MapCheck::new("x", 0, vec![], vec![]);
+        assert_eq!(c.result, "undecided");
+        // A long list is cut, and says so.
+        let many: Vec<String> = (0..20).map(|i| format!("p{i}")).collect();
+        let c = MapCheck::new("x", 1, many, vec![]);
+        assert_eq!(c.problems.len(), 9);
+        assert_eq!(c.problems[8], "and 12 more");
+    }
 
     #[test]
     fn break_fired_adds_each_nodes_last_count_per_kind() {
