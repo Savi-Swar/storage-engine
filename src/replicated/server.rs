@@ -1358,9 +1358,13 @@ impl Server {
                     reject(ResponseBody::Error("no merge in progress".into()));
                     return;
                 };
+                // A transaction's own rows hold the separator; they are
+                // range-checked like any key (as Export chose them).
                 if kvs.iter().any(|(k, v)| {
                     decode_session_row(k, v).is_none()
-                        && (bad_key(k) || k.as_slice() < old_end.as_slice() || !bounds.contains(k))
+                        && ((bad_key(k) && !txn::is_row(k))
+                            || k.as_slice() < old_end.as_slice()
+                            || !bounds.contains(k))
                 }) {
                     reject(ResponseBody::Error(
                         "ingest key outside the merged range".into(),

@@ -452,7 +452,20 @@ size and merges neighbours (`tests/rebalance.rs`).
      between resumes the purge on replay.
   3. The frozen rows are copied in key-ordered pages with `Export` (a
      linearizable scan that only a frozen shard answers) and fed to the
-     left shard's log as `Ingest` commands.
+     left shard's log as `Ingest` commands. `Ingest` takes only keys of
+     the absorbed range. Until Dec 17 it also refused every key holding
+     the transaction separator, which includes a transaction's own data,
+     lock and write rows. So a merge whose right shard held transactional
+     rows failed ("ingest key outside the merged range") and left that
+     shard frozen. It now takes a well-formed transactional row
+     (`txn::is_row`, read from the end, since a user key may end in a zero
+     byte) and range-checks its raw key like any other. Locks and
+     half-committed transactions move with their rows, and readers finish
+     them on the merged shard. Tests:
+     `a_merge_keeps_the_right_shards_transactional_rows`,
+     `a_merge_while_transfers_run_keeps_the_total`,
+     `ingest_takes_a_transactions_rows_of_the_merged_range_only` and
+     `a_merge_at_a_boundary_ending_in_a_zero_byte` in `tests/txn.rs`.
   4. `MergeEnd` on the left shard starts serving the merged range.
   5. The right group is retired.
 

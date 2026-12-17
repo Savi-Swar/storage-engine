@@ -67,6 +67,18 @@ pub fn user_key_of(row: &[u8]) -> Option<&[u8]> {
     (i > 0).then(|| &row[..i])
 }
 
+/// A row a transaction writes: a key a transaction may use, then the
+/// separator and a lock row's family byte, or the separator, a data or
+/// write row's family byte and a timestamp. Read from the end, since a
+/// user key may itself end in a zero byte (`user_key_of` would cut such a
+/// key's rows one byte early).
+pub fn is_row(row: &[u8]) -> bool {
+    let n = row.len();
+    let lock = n > 3 && row[n - 3..n - 1] == *SEP && row[n - 1] == LOCK;
+    let ts = n > 11 && row[n - 11..n - 9] == *SEP && matches!(row[n - 9], DATA | WRITE);
+    (lock && valid_key(&row[..n - 3])) || (ts && valid_key(&row[..n - 11]))
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Lock {
     pub start_ts: u64,
@@ -1206,6 +1218,39 @@ mod tests {
         ];
         for r in replies {
             assert_eq!(TxnReply::decode(&r.encode()), Some(r));
+        }
+    }
+
+    #[test]
+    fn is_row_takes_only_the_rows_a_transaction_writes() {
+        for k in [&b"acct"[..], b"acct\x00", b"a\x00b"] {
+            for r in [
+                data_key(k, 7),
+                lock_key(k),
+                write_key(k, 9),
+                write_key(k, 0xff_ff93),
+            ] {
+                assert!(is_row(&r), "{r:?}");
+            }
+        }
+        for r in [
+            &b"acct"[..],                                           // a plain key
+            b"acct\x00\x00",                                        // no family
+            b"acct\x00\x00q",                                       // unknown family
+            b"acct\x00\x00q\x00\x00\x00\x00\x00\x00\x00\x00", // unknown family, with a timestamp
+            b"acct\x00\x00l\x00",                             // a lock row with a suffix
+            b"acct\x00\x00d\x00\x00\x00",                     // a short timestamp
+            b"acct\x00\x00w\x00\x00\x00\x00\x00\x00\x00\x00\x00", // a long one
+            b"\x00\x00l",                                     // no user key
+            b"acct\x00\x00d",                                 // a data row without its timestamp
+            b"acct\x00\x00w",                                 // a write row without its timestamp
+            b"acct\x00\x00l\x00\x00\x00\x00\x00\x00\x00\x00", // a lock row with a timestamp
+            b"\x00\x00d\x00\x00\x00\x00\x00\x00\x00\x00",     // a data row with no user key
+            b"a\x00\x00b\x00\x00d\x00\x00\x00\x00\x00\x00\x00\x00", // a data row whose key holds the separator
+            b"\x00\x00rkv/tso",                                     // the oracle's row
+            b"a\x00\x00b\x00\x00l", // a user key holding the separator
+        ] {
+            assert!(!is_row(r), "{r:?}");
         }
     }
 
