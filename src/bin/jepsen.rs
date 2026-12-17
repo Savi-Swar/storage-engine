@@ -95,7 +95,7 @@ use lsm::map_check::{
 };
 use lsm::replicated::shard::shard_addr;
 use lsm::replicated::{
-    Admin, Client, ClientError, MapOp, MetaClient, RequestKind, ResponseBody, ShardMap,
+    Admin, Client, ClientError, MapOp, MapStats, MetaClient, RequestKind, ResponseBody, ShardMap,
     ShardedClient, TxnError,
 };
 use lsm::si_check::{check_si, TxnRecord};
@@ -2382,15 +2382,8 @@ impl Register for MetaRouted {
 
 impl Drop for MetaRouted {
     fn drop(&mut self) {
-        let s = &self.c.map_stats;
         let mut t = self.run.client_map.lock().unwrap();
-        t.clients += 1;
-        t.fetches += s.fetches;
-        t.adopted += s.adopted;
-        // `connect` counts the map it starts with as adopted.
-        t.refreshed += s.adopted.saturating_sub(1);
-        t.unanswered += s.failed;
-        t.highest_epoch = t.highest_epoch.max(self.epoch);
+        t.add(&self.c.map_stats, self.epoch);
     }
 }
 
@@ -2411,6 +2404,19 @@ struct ClientMapCounts {
     unanswered: u64,
     /// The highest epoch any client's map reached.
     highest_epoch: u64,
+}
+
+impl ClientMapCounts {
+    /// Add one client's counts, and the highest epoch its map had.
+    fn add(&mut self, s: &MapStats, epoch: u64) {
+        self.clients += 1;
+        self.fetches += s.fetches;
+        self.adopted += s.adopted;
+        // `connect` counts the map it starts with as adopted.
+        self.refreshed += s.adopted.saturating_sub(1);
+        self.unanswered += s.failed;
+        self.highest_epoch = self.highest_epoch.max(epoch);
+    }
 }
 
 /// `rkv init-map --meta`: the first map, one shard on every data node.
@@ -4034,6 +4040,31 @@ mod tests {
         assert_eq!((exits[0].code, exits[0].killed), (Some(0), None));
         assert!(began.elapsed() < Duration::from_secs(15));
         let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_clients_first_fetch_is_not_a_refresh() {
+        let mut t = ClientMapCounts::default();
+        // What `ShardedClient::connect` leaves: one fetch, adopted.
+        let fresh = MapStats {
+            fetches: 1,
+            adopted: 1,
+            failed: 0,
+        };
+        t.add(&fresh, 3);
+        t.add(&fresh, 2);
+        assert_eq!((t.clients, t.fetches, t.adopted, t.refreshed), (2, 2, 2, 0));
+        assert_eq!(t.highest_epoch, 3);
+        // A client that fetched six more times: two brought a newer map,
+        // one got no answer.
+        let busy = MapStats {
+            fetches: 7,
+            adopted: 3,
+            failed: 1,
+        };
+        t.add(&busy, 9);
+        assert_eq!((t.clients, t.fetches, t.adopted, t.refreshed), (3, 9, 5, 2));
+        assert_eq!((t.unanswered, t.highest_epoch), (1, 9));
     }
 
     #[test]
