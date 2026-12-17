@@ -1052,3 +1052,33 @@ fn ingest_takes_a_transactions_rows_of_the_merged_range_only() {
     assert_eq!(c.txn_get(&r, b"z").unwrap().as_deref(), Some(&b"right"[..]));
     assert_eq!(c.txn_get(&r, b"z/new").unwrap(), None);
 }
+
+/// At a boundary ending in one zero byte ("b\0"), key "b"'s transactional
+/// rows ("b\0\0...") sort after the boundary, so the right shard's export
+/// holds them. Ingest range-checks the raw key, as Export and the shard's
+/// bounds do: the merge takes those rows and completes, and "b" reads back.
+/// (A check by the rows' user key refused them and the merge failed.)
+#[test]
+fn a_merge_at_a_boundary_ending_in_a_zero_byte() {
+    let nodes = free_bases(3, 6);
+    let mut cl = Cluster::new(10_000);
+    for id in 1..=3 {
+        cl.start_node(id, nodes.clone(), false);
+    }
+    let mut admin = Admin::new(ShardMap::single(nodes));
+    let mut c = client(&admin.map);
+    let mut t = c.begin().unwrap();
+    t.put(b"b", b"zero");
+    t.put(b"c", b"right");
+    c.commit(t).unwrap();
+    assert_eq!(admin.split(b"b\x00").unwrap(), 1);
+    for id in 1..=3 {
+        cl.wait_shards(id, &[0, 1]);
+    }
+    admin.merge(0).unwrap();
+    assert_eq!(admin.map.shards.len(), 1);
+    let mut c = client(&admin.map);
+    let r = c.begin().unwrap();
+    assert_eq!(c.txn_get(&r, b"b").unwrap().as_deref(), Some(&b"zero"[..]));
+    assert_eq!(c.txn_get(&r, b"c").unwrap().as_deref(), Some(&b"right"[..]));
+}

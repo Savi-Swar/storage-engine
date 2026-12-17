@@ -1234,16 +1234,21 @@ mod tests {
             }
         }
         for r in [
-            &b"acct"[..],                                         // a plain key
-            b"acct\x00\x00",                                      // no family
-            b"acct\x00\x00q",                                     // unknown family
+            &b"acct"[..],                                           // a plain key
+            b"acct\x00\x00",                                        // no family
+            b"acct\x00\x00q",                                       // unknown family
             b"acct\x00\x00q\x00\x00\x00\x00\x00\x00\x00\x00", // unknown family, with a timestamp
             b"acct\x00\x00l\x00",                             // a lock row with a suffix
             b"acct\x00\x00d\x00\x00\x00",                     // a short timestamp
             b"acct\x00\x00w\x00\x00\x00\x00\x00\x00\x00\x00\x00", // a long one
             b"\x00\x00l",                                     // no user key
-            b"\x00\x00rkv/tso",                               // the oracle's row
-            b"a\x00\x00b\x00\x00l",                           // a user key holding the separator
+            b"acct\x00\x00d",                                 // a data row without its timestamp
+            b"acct\x00\x00w",                                 // a write row without its timestamp
+            b"acct\x00\x00l\x00\x00\x00\x00\x00\x00\x00\x00", // a lock row with a timestamp
+            b"\x00\x00d\x00\x00\x00\x00\x00\x00\x00\x00",     // a data row with no user key
+            b"a\x00\x00b\x00\x00d\x00\x00\x00\x00\x00\x00\x00\x00", // a data row whose key holds the separator
+            b"\x00\x00rkv/tso",                                     // the oracle's row
+            b"a\x00\x00b\x00\x00l", // a user key holding the separator
         ] {
             assert!(!is_row(r), "{r:?}");
         }
