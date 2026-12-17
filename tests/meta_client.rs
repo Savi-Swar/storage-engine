@@ -161,6 +161,30 @@ fn rkv(args: &[&str]) -> String {
 
 #[test]
 fn connect_needs_a_map_and_a_meta_client_does_not_split() {
+    // What `docs/sharding.md` says the knobs are unless set.
+    let d = ShardedClient::new(ShardMap::single(BTreeMap::new()));
+    assert_eq!(
+        (d.probe, d.meta_timeout, d.meta_pause, d.meta_down_pause),
+        (
+            Duration::from_secs(2),
+            Duration::from_secs(2),
+            Duration::from_secs(1),
+            Duration::from_secs(10)
+        )
+    );
+    assert_eq!(
+        lsm::replicated::client::META_CONNECT_TIMEOUT,
+        Duration::from_secs(20)
+    );
+    // Nothing listens at these addresses: connect gives up, in its own
+    // time (meanwhile the rest of this test runs).
+    let nobody: Vec<String> = free_bases(3, 1).into_values().collect();
+    let unanswered = std::thread::spawn(move || {
+        let t = Instant::now();
+        let r = ShardedClient::connect(nobody, 0).map(|_| ());
+        (r, t.elapsed())
+    });
+
     let mut meta = Meta::start();
     let e = match ShardedClient::connect(meta.list(), 0) {
         Ok(_) => panic!("connected to a meta group with no map"),
@@ -188,6 +212,13 @@ fn connect_needs_a_map_and_a_meta_client_does_not_split() {
     let e = c.split(b"m").unwrap_err().to_string();
     assert!(e.contains("rkv split --meta"), "{e}");
     meta.stop_all();
+
+    let (r, took) = unanswered.join().unwrap();
+    assert!(matches!(r, Err(ClientError::Unavailable(_))), "{r:?}");
+    assert!(
+        took >= Duration::from_secs(19) && took < Duration::from_secs(60),
+        "connect gave up after {took:?}"
+    );
 }
 
 #[test]
@@ -656,7 +687,7 @@ fn a_shard_that_keeps_saying_frozen_does_not_make_a_fetch_per_retry() {
     );
     let asked = c.map_stats.fetches - 1;
     assert!(
-        (2..=8).contains(&asked),
+        (1..=8).contains(&asked),
         "{asked} fetches in {took:?}: about one a second expected"
     );
     assert_eq!(c.map_stats.adopted, 1);

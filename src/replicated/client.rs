@@ -781,13 +781,19 @@ impl ShardedClient {
         session: Option<Session>,
     ) -> Result<ResponseBody, ClientError> {
         let deadline = super::rt::now() + self.timeout;
+        // Only a client of the meta group goes round this loop again, so
+        // only it copies the request.
+        let again = self.meta.is_some();
+        let mut kind = Some(kind);
         loop {
             // Not in the map any more (a fetched map or a reply dropped it
             // since the caller chose it): the caller routes again.
             if self.map.get(shard).is_none() && !self.clients.contains_key(&shard) {
                 return Ok(ResponseBody::Timeout);
             }
-            match self.client_for(shard).call_session(kind.clone(), session) {
+            let kind = if again { kind.clone() } else { kind.take() }
+                .expect("a map file's client makes one pass");
+            match self.client_for(shard).call_session(kind, session) {
                 // Merged (or being merged) into its left neighbour: take the
                 // meta group's map if it is newer, else learn the
                 // neighbour's range if it already covers ours; re-route.
