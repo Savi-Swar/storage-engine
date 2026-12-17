@@ -1,0 +1,43 @@
+repo Savi-Swar/storage-engine commit e1b2f9a3ed1775d75b832aadb571622dc9eabdd2
+runner x86_64 nproc 4 mem 15G
+cmd: W=A bash results/2026-12-17-aef-at-vcpus/job.sh
+---
+CPU(s):                                  4
+Model name:                              Intel(R) Xeon(R) 6975P-C
+Thread(s) per core:                      2
+Core(s) per socket:                      2
+Hypervisor vendor:                       KVM
+free disk 88 GB
+commit e1b2f9a3ed1775d75b832aadb571622dc9eabdd2, cells A4 A8, rounds 6, ops 17000000
+no crc32c.cc compile line in cc's output
+test result: ok. 26 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.00s
+== c++
+c++ (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0
+== rustc
+--
+== RUSTFLAGS
+-C target-cpu=x86-64-v3 -C target-feature=+pclmulqdq
+--
+2026/12/17-03:04:24.812554 5293 Fast CRC32 supported: Supported on x86
+  checksum: 4
+round 1 (o l; A4 A8) done, failed so far 0, load 7.08 5.22 2.78, free disk 84 GB
+round 2 (l o; A4 A8) done, failed so far 0, load 8.41 5.97 3.58, free disk 84 GB
+round 3 (o l; A8 A4) done, failed so far 0, load 4.61 5.60 4.03, free disk 84 GB
+round 4 (l o; A8 A4) done, failed so far 0, load 4.71 5.50 4.38, free disk 84 GB
+round 5 (o l; A4 A8) done, failed so far 0, load 6.61 5.84 4.75, free disk 84 GB
+round 6 (l o; A4 A8) done, failed so far 0, load 7.07 5.69 4.87, free disk 84 GB
+failed runs 0; 17,000,000 operations per run phase; run phases 41.3 to 53.8 s, 0 under 30 s
+A4: within 1.5x of RocksDB: yes (RocksDB's ops/s 1.05x and 1.03x this engine's)
+  ops/s: floor 10.1%; no difference beyond the noise
+  read p99: floor 10.5%; this engine's read p99 higher
+  update p99: floor 32.0%; no difference beyond the noise
+  o_first: ops/s RocksDB 4.083e+05 this 3.922e+05 ratio 0.956; read p99 RocksDB 16.75 this 20.25 ratio 1.209; update p99 RocksDB 72.38 this 56.03 ratio 0.774
+  l_first: ops/s RocksDB 4.038e+05 this 3.845e+05 ratio 0.972; read p99 RocksDB 17.34 this 20.82 ratio 1.200; update p99 RocksDB 75.58 this 59.1 ratio 0.787
+A8: within 1.5x of RocksDB: yes (RocksDB's ops/s 0.89x and 0.91x this engine's)
+  ops/s: floor 8.2%; this engine faster
+  read p99: floor 11.8%; this engine's read p99 higher
+  update p99: floor 38.8%; no difference beyond the noise
+  o_first: ops/s RocksDB 3.293e+05 this 3.787e+05 ratio 1.130; read p99 RocksDB 15.27 this 22.93 ratio 1.429; update p99 RocksDB 124.5 this 155.6 ratio 1.137
+  l_first: ops/s RocksDB 3.412e+05 this 3.734e+05 ratio 1.094; read p99 RocksDB 15.03 this 22.53 ratio 1.466; update p99 RocksDB 119.9 this 155.3 ratio 1.318
+failed runs: 0
+--- rc=0 seconds=1871

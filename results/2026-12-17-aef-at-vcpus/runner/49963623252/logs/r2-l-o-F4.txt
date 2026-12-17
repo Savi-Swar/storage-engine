@@ -1,0 +1,5 @@
+[rocksdb f] run 0 load 1000000 records x 1000 B on 4 threads
+[rocksdb f] load: 5.8s, 171925 ops/s, p99 41.5 us
+[rocksdb f] settle: 5.5s, l0_empty true
+[rocksdb f] run: start, 17000000 ops on 4 threads
+[rocksdb f] run: 44.7s, 380155 ops/s, p50 7.2 us, p99 59.3 us, p99.9 276.2 us, space amp 1.95, write amp n/a

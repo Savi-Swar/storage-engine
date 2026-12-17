@@ -24,9 +24,14 @@
 //!
 //! An admin that stops between 1 and 3 leaves the step pending: other
 //! structural changes wait for it and then give up, naming it. `rkv resume
-//! --meta` carries it out (every step of the cluster side is idempotent or
-//! checks state first, as for a re-run with a map file) and records it.
-//! Changes that only touch the map (`add_node`) never wait.
+//! --meta` carries it out (re-running the cluster side, as for a re-run with
+//! a map file) and records it. A re-run after the step finished is accepted,
+//! but two runners of one step at once are not idempotent on the cluster:
+//! a merge's second `MergeEnd` is refused once the first has applied. So a
+//! runner whose cluster step fails asks the map: if another runner recorded
+//! the step, it returns `Ok`; if the step was abandoned or replaced, it
+//! says which; if it is still pending after `admin_timeout`, it stays
+//! pending. Changes that only touch the map (`add_node`) never wait.
 
 use super::admin::{Admin, Move, TickReport};
 use super::client::ClientError;
@@ -55,11 +60,34 @@ fn err(s: impl Into<String>) -> ClientError {
     ClientError::Rejected(s.into())
 }
 
-/// Whether the map already records `op` as done.
-fn recorded(m: &ShardMap, op: &MapOp) -> bool {
+/// What [`MetaAdmin::resume`] did.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Resumed {
+    /// No change was pending.
+    Nothing,
+    /// The pending step is done and recorded (by this admin, or by another
+    /// that ran it at the same time).
+    Finished(MapOp),
+    /// The pending step was dropped from the map.
+    Abandoned(MapOp),
+    /// The step read as pending was no longer pending when it was to be
+    /// dropped (finished or dropped meanwhile; `now` is what is pending
+    /// now). Nothing was changed.
+    Gone { op: MapOp, now: Option<MapOp> },
+}
+
+/// Whether `m` records `op`, claimed in `claimed`, as done. Ids alone are
+/// not enough: after a step is abandoned, a later step can reuse its new
+/// shard id (a split) or retire its shard another way (a merge).
+fn recorded(m: &ShardMap, claimed: &ShardMap, op: &MapOp) -> bool {
     match op {
-        MapOp::Split { new_shard, .. } => m.get(*new_shard).is_some(),
-        MapOp::Merge { right, .. } => m.get(*right).is_none(),
+        MapOp::Split { new_shard, at, .. } => m.get(*new_shard).is_some_and(|d| d.start == *at),
+        MapOp::Merge { left, right } => {
+            let Some(r) = claimed.get(*right) else {
+                return false;
+            };
+            m.get(*right).is_none() && m.get(*left).is_some_and(|l| l.end == r.end)
+        }
         MapOp::Move { shard, from, to } => m
             .get(*shard)
             .is_some_and(|d| d.replicas.contains(to) && !d.replicas.contains(from)),
@@ -213,7 +241,7 @@ impl MetaAdmin {
     }
 
     /// Step 3: record `op` in the latest map and clear it as pending.
-    fn finish(&mut self, op: &MapOp) -> Result<ShardMap, ClientError> {
+    fn finish(&mut self, claimed: &ShardMap, op: &MapOp) -> Result<ShardMap, ClientError> {
         self.update(|m| match &m.pending {
             Some(p) if p == op => {
                 m.apply_op(op);
@@ -221,7 +249,7 @@ impl MetaAdmin {
                 Ok(true)
             }
             // Recorded already (a `resume` finished it meanwhile).
-            None if recorded(m, op) => Ok(false),
+            None if recorded(m, claimed, op) => Ok(false),
             other => Err(err(format!(
                 "finishing {op:?}: the map's pending change is now {other:?}"
             ))),
@@ -229,14 +257,45 @@ impl MetaAdmin {
     }
 
     /// Steps 2 and 3. A failure leaves the step pending, for `resume`.
+    ///
+    /// Two runners of one step (two `resume`s at once) can make each
+    /// other's cluster requests fail: a merge's `MergeEnd` is refused once
+    /// the other runner's has applied. So a cluster failure is judged by the
+    /// map: while the step is still pending, wait (up to `admin_timeout`)
+    /// for another runner to record it, and return `Ok` if one does.
     fn carry_out(&mut self, claimed: ShardMap, op: MapOp) -> Result<ShardMap, ClientError> {
-        if let Err(e) = self.run(&claimed, &op) {
-            return Err(err(format!(
-                "{op:?} failed on the cluster: {e}; it stays pending in the shard map: \
-                 run `rkv resume --meta ...` to finish it"
-            )));
+        let e = match self.run(&claimed, &op) {
+            Ok(()) => return self.finish(&claimed, &op),
+            Err(e) => e,
+        };
+        let deadline = Instant::now() + self.admin_timeout;
+        loop {
+            let m = self.map()?;
+            match &m.pending {
+                None if recorded(&m, &claimed, &op) => return Ok(m),
+                None => {
+                    return Err(err(format!(
+                        "{op:?} failed on the cluster: {e}; it was abandoned meanwhile (the \
+                         map's pending change is now None) and is not recorded"
+                    )))
+                }
+                Some(p) if *p != op => {
+                    return Err(err(format!(
+                        "{op:?} failed on the cluster: {e}; it is not recorded: the map's \
+                         pending change is now {:?}",
+                        m.pending
+                    )))
+                }
+                Some(_) => {}
+            }
+            if Instant::now() > deadline {
+                return Err(err(format!(
+                    "{op:?} failed on the cluster: {e}; it stays pending in the shard map: \
+                     run `rkv resume --meta ...` to finish it"
+                )));
+            }
+            std::thread::sleep(Duration::from_millis(50));
         }
-        self.finish(&op)
     }
 
     /// Record a new node (started with `server --join`). Idempotent; a
@@ -382,13 +441,19 @@ impl MetaAdmin {
     }
 
     /// Move replicas until every node holds within one of every other.
-    /// Each move is planned on the latest map ([`Admin::plan_move`]).
+    /// Each move is planned on the latest map ([`Admin::plan_move`]). A
+    /// move planned again after it was done, or more moves than the map
+    /// has replicas, stops the run with an error instead of looping.
     pub fn rebalance(&mut self) -> Result<Vec<Move>, ClientError> {
-        let mut done = Vec::new();
+        let mut done: Vec<Move> = Vec::new();
         while let Some((claimed, op)) = self.begin(|m| {
-            Ok(Admin::new(m.clone())
-                .plan_move()
-                .map(|Move { shard, from, to }| MapOp::Move { shard, from, to }))
+            Ok(
+                next_rebalance_move(m, &done)?.map(|Move { shard, from, to }| MapOp::Move {
+                    shard,
+                    from,
+                    to,
+                }),
+            )
         })? {
             let MapOp::Move { shard, from, to } = op else {
                 unreachable!()
@@ -439,23 +504,193 @@ impl MetaAdmin {
     /// cluster side failed), or with `abandon`, drop it from the map
     /// without touching the cluster: only for a step known not to have
     /// started there, or repaired by hand. Returns the step, if any.
-    pub fn resume(&mut self, abandon: bool) -> Result<Option<MapOp>, ClientError> {
+    pub fn resume(&mut self, abandon: bool) -> Result<Resumed, ClientError> {
         let m = self.map()?;
         let Some(op) = m.pending.clone() else {
-            return Ok(None);
+            return Ok(Resumed::Nothing);
         };
-        if abandon {
-            self.update(|n| {
-                if n.pending.as_ref() == Some(&op) {
-                    n.pending = None;
-                    Ok(true)
-                } else {
-                    Ok(false)
-                }
-            })?;
-        } else {
+        if !abandon {
             self.carry_out(m, op.clone())?;
+            return Ok(Resumed::Finished(op));
         }
-        Ok(Some(op))
+        let mut dropped = false;
+        let now = self.update(|n| {
+            dropped = n.pending.as_ref() == Some(&op);
+            if dropped {
+                n.pending = None;
+            }
+            Ok(dropped)
+        })?;
+        Ok(if dropped {
+            Resumed::Abandoned(op)
+        } else {
+            Resumed::Gone {
+                op,
+                now: now.pending,
+            }
+        })
+    }
+}
+
+/// The next move of a rebalance run that has made the moves in `done`,
+/// planned on the latest map `m`; `None` once it is balanced. A run that
+/// does not settle stops with an error instead of looping: a move planned
+/// again after it was done (the map did not take it), or more moves than
+/// the map has replicas.
+fn next_rebalance_move(m: &ShardMap, done: &[Move]) -> Result<Option<Move>, ClientError> {
+    let Some(mv) = Admin::new(m.clone()).plan_move() else {
+        return Ok(None);
+    };
+    if done.contains(&mv) {
+        return Err(err(format!(
+            "rebalance made no progress: {mv:?} was planned again after it was done"
+        )));
+    }
+    let replicas: usize = m.shards.iter().map(|s| s.replicas.len()).sum();
+    if done.len() >= replicas {
+        return Err(err(format!(
+            "rebalance did not settle after {} moves",
+            done.len()
+        )));
+    }
+    Ok(Some(mv))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn nodes() -> BTreeMap<NodeId, String> {
+        (1..=3)
+            .map(|i| (i, format!("127.0.0.1:{}", 7000 + i)))
+            .collect()
+    }
+
+    #[test]
+    fn a_split_is_recorded_only_with_its_own_start_key() {
+        let claimed = ShardMap::single(nodes());
+        let op = MapOp::Split {
+            shard: 0,
+            at: b"m".to_vec(),
+            new_shard: 1,
+        };
+        let mut done = claimed.clone();
+        done.apply_op(&op);
+        assert!(recorded(&done, &claimed, &op));
+        assert!(!recorded(&claimed, &claimed, &op));
+        // Abandoned, and a later split took its id at another key.
+        let mut reused = claimed.clone();
+        reused.apply_split(0, b"t", 1);
+        assert!(!recorded(&reused, &claimed, &op));
+    }
+
+    #[test]
+    fn a_merge_is_recorded_only_when_its_left_shard_took_the_right_range() {
+        let mut claimed = ShardMap::single(nodes());
+        claimed.apply_split(0, b"m", 1);
+        let op = MapOp::Merge { left: 0, right: 1 };
+        let mut done = claimed.clone();
+        done.apply_op(&op);
+        assert!(recorded(&done, &claimed, &op));
+        assert!(!recorded(&claimed, &claimed, &op));
+        // Abandoned; then shard 0 was split at "f" and shard 1 merged into
+        // that new neighbour (2) instead: 1 is gone, 0 did not absorb it.
+        let mut elsewhere = claimed.clone();
+        elsewhere.apply_split(0, b"f", 2);
+        elsewhere.apply_merge(2, 1);
+        assert!(elsewhere.get(1).is_none());
+        assert!(!recorded(&elsewhere, &claimed, &op));
+    }
+
+    #[test]
+    fn a_move_is_recorded_when_the_replica_is_on_its_destination() {
+        let mut claimed = ShardMap::single(nodes());
+        claimed.nodes.insert(4, "127.0.0.1:7004".into());
+        let op = MapOp::Move {
+            shard: 0,
+            from: 3,
+            to: 4,
+        };
+        let mut done = claimed.clone();
+        done.apply_op(&op);
+        assert!(recorded(&done, &claimed, &op));
+        assert!(!recorded(&claimed, &claimed, &op));
+    }
+
+    /// Three shards on nodes 1 to 3 and an empty node 4: unbalanced.
+    fn unbalanced() -> ShardMap {
+        let mut m = ShardMap::single(nodes());
+        m.apply_split(0, b"h", 1);
+        m.apply_split(1, b"p", 2);
+        m.nodes.insert(4, "127.0.0.1:7004".into());
+        m
+    }
+
+    fn msg(r: Result<Option<Move>, ClientError>) -> String {
+        match r {
+            Err(ClientError::Rejected(s)) => s,
+            other => panic!("expected a Rejected error, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn a_rebalance_whose_moves_the_map_takes_settles() {
+        let mut m = unbalanced();
+        let mut done = Vec::new();
+        while let Some(mv) = next_rebalance_move(&m, &done).unwrap() {
+            m.apply_op(&MapOp::Move {
+                shard: mv.shard,
+                from: mv.from,
+                to: mv.to,
+            });
+            done.push(mv);
+            assert!(done.len() <= 9, "no settle: {done:?}");
+        }
+        assert_eq!(done.len(), 2);
+        let counts = m.replica_counts();
+        assert!(counts.values().max().unwrap() - counts.values().min().unwrap() <= 1);
+    }
+
+    #[test]
+    fn a_rebalance_whose_moves_never_land_stops_at_the_repeated_move() {
+        // The map never takes a move (a cluster that does not settle): the
+        // same move is planned again, and the run stops on the second plan.
+        let m = unbalanced();
+        let mut done = Vec::new();
+        let mut plans = 0;
+        let e = loop {
+            match next_rebalance_move(&m, &done) {
+                Ok(Some(mv)) => {
+                    plans += 1;
+                    assert!(plans <= 9, "did not stop: {done:?}");
+                    done.push(mv);
+                }
+                Ok(None) => panic!("an unbalanced map planned nothing"),
+                Err(e) => break e,
+            }
+        };
+        assert_eq!(plans, 1);
+        let s = msg(Err(e));
+        assert!(s.contains("made no progress"), "{s}");
+    }
+
+    #[test]
+    fn a_rebalance_with_as_many_moves_as_replicas_stops() {
+        // Every move distinct and none the one planned now, so only the
+        // count bound applies: 9 replicas, 9 moves made, a 10th is refused.
+        let m = unbalanced();
+        let next = Admin::new(m.clone()).plan_move().unwrap();
+        let done: Vec<Move> = (0..9)
+            .map(|i| Move {
+                shard: 100 + i,
+                from: 1,
+                to: 2,
+            })
+            .collect();
+        assert!(!done.contains(&next));
+        let s = msg(next_rebalance_move(&m, &done));
+        assert!(s.contains("did not settle after 9 moves"), "{s}");
+        // One fewer, and the move is planned.
+        assert_eq!(next_rebalance_move(&m, &done[..8]).unwrap(), Some(next));
     }
 }

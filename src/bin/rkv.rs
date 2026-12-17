@@ -53,8 +53,8 @@
 
 use clap::{Parser, Subcommand};
 use lsm::replicated::{
-    Admin, Client, MetaAdmin, Node, NodeConfig, Server, ServerConfig, ShardMap, ShardedClient,
-    META_SHARD,
+    Admin, Client, MetaAdmin, Node, NodeConfig, Resumed, Server, ServerConfig, ShardMap,
+    ShardedClient, META_SHARD,
 };
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -763,9 +763,12 @@ fn main() {
         Cmd::Resume { meta, abandon } => {
             let mut a = MetaAdmin::new(meta, cli.cluster_id);
             match a.resume(abandon).unwrap_or_else(|e| fail("resume", e)) {
-                None => println!("nothing pending"),
-                Some(op) if abandon => println!("dropped {op:?} from the map"),
-                Some(op) => println!("finished {op:?}"),
+                Resumed::Nothing => println!("nothing pending"),
+                Resumed::Finished(op) => println!("finished {op:?}"),
+                Resumed::Abandoned(op) => println!("dropped {op:?} from the map"),
+                Resumed::Gone { op, now } => {
+                    println!("{op:?} was no longer pending (now {now:?}); nothing dropped")
+                }
             }
         }
     }
