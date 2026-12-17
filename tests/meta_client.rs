@@ -690,6 +690,55 @@ fn the_clients_epoch_never_goes_down() {
 }
 
 #[test]
+fn a_frozen_shard_whose_neighbour_serves_its_range_is_found_through_describe() {
+    let (cl, meta, _nodes) = start(6);
+    let mut admin = meta.admin();
+    assert_eq!(admin.split(&key(50)).unwrap(), 1);
+    for id in 1..=3 {
+        cl.wait_shards(id, &[0, 1]);
+    }
+    let mut c = meta.connect();
+    load(&mut c, 100);
+
+    // A merge by hand up to its last step but one: shard 0 serves the
+    // whole range, shard 1 is frozen and not yet retired, and the meta
+    // group's map, which nobody told, still lists both.
+    let map = admin.map().unwrap();
+    let mut left = Client::new(map.shard_addrs(map.get(0).unwrap()));
+    let mut right = Client::new(map.shard_addrs(map.get(1).unwrap()));
+    left.timeout = Duration::from_secs(20);
+    right.timeout = Duration::from_secs(20);
+    let ok = ResponseBody::Ok;
+    assert_eq!(right.call(RequestKind::Freeze { into: 0 }).unwrap(), ok);
+    let begin = RequestKind::MergeBegin {
+        right: 1,
+        end: Vec::new(),
+    };
+    assert_eq!(left.call(begin).unwrap(), ok);
+    let export = RequestKind::Export {
+        start: key(50),
+        end: Vec::new(),
+        limit: 1000,
+    };
+    let ResponseBody::Kvs(rows) = right.call(export).unwrap() else {
+        panic!("export");
+    };
+    assert_eq!(rows.len(), 50);
+    assert_eq!(left.call(RequestKind::Ingest { kvs: rows }).unwrap(), ok);
+    assert_eq!(left.call(RequestKind::MergeEnd { right: 1 }).unwrap(), ok);
+
+    // Shard 1 says `Frozen`; the fetch brings nothing newer; the left
+    // neighbour's `Describe` does, and the request is answered there.
+    assert_eq!(c.get(&key(75)).unwrap(), Some(val(75)));
+    assert_eq!((c.map_stats.fetches, c.map_stats.adopted), (2, 1));
+    assert_eq!(ranges(c.map()), vec![(0, Vec::new(), Vec::new())]);
+    assert_eq!(c.map().epoch, map.epoch);
+    assert_eq!(c.scan(b"", None, 1000).unwrap().len(), 100);
+    assert_eq!(c.map_stats.fetches, 2);
+    drop(cl);
+}
+
+#[test]
 fn a_shard_that_keeps_saying_frozen_does_not_make_a_fetch_per_retry() {
     let (cl, meta, _nodes) = start(6);
     let mut admin = meta.admin();

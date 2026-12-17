@@ -286,6 +286,9 @@ size and merges neighbours (`tests/rebalance.rs`).
     - a request to a shard that answers `Frozen` throughout its 4 s
       timeout makes at most 8 fetches, not one per retry, and then
       fails;
+    - a frozen shard whose left neighbour already serves its range (a
+      merge one step from its end, the meta group's map not yet
+      changed) is found through `Describe` after one fetch;
     - a shard without a quorum for 3 s (six probes) is tried until it
       answers, and with every node down the request fails at its
       timeout;
