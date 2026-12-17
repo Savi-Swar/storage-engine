@@ -84,6 +84,13 @@ jobs:
       # Cross-shard transactions under the same nemeses: two shards, bank
       # transfers and audits, snapshot-isolation check of the history.
       - run: target/release/jepsen --txn --duration 12 --clients 2 --seed 1 --out ${{ runner.temp }}/evidence/jepsen-txn
+      # The shard map in the meta group (docs/jepsen.md, "Meta mode"):
+      # three meta replicas beside the nodes; splits and merges as `rkv
+      # --meta` processes that are killed partway, raced and resumed; the
+      # same faults on data nodes and meta replicas; and the map checks
+      # beside the linearizability check. Ports 11900-11902 and 12000 up,
+      # clear of the two runs above.
+      - run: target/release/jepsen --meta --nemesis split,admin-kill,admin-race,resume-race,kill,pause,partition,stall --duration 12 --clients 2 --keys 3 --seed 1 --out ${{ runner.temp }}/evidence/jepsen-meta
       # The simulation still finds two bugs this project had (PR 19's
       # install cut short by a crash, and the engine's lost wakeup of
       # Dec 6): with the negative-controls feature, at least one of 200
