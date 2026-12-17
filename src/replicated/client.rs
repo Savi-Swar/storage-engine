@@ -843,6 +843,17 @@ impl ShardedClient {
                     addrs,
                 } => {
                     self.hint(s, start, end, addrs);
+                    // The reply was about another key of the request: a
+                    // batch whose keys a split has parted. This shard still
+                    // owns `key` and would answer the same again, so the
+                    // batch is given up and the caller sends its keys one
+                    // by one. (A reply about `key` itself always moves it
+                    // out of the answering shard's range in the map.)
+                    if self.map.locate(key).is_some_and(|d| d.id == shard) {
+                        return Err(ClientError::Rejected(
+                            "the request's keys are no longer in one shard".into(),
+                        ));
+                    }
                     settle.check(self.changes)?;
                 }
                 body => return Ok(body),

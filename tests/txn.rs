@@ -791,3 +791,45 @@ fn a_batch_that_cannot_be_answered_is_an_error_not_missing_rows() {
         vec![Some(b"v".to_vec()); 3]
     );
 }
+
+/// A commit whose written keys a split parted after the client grouped
+/// them by shard. The shard that owns the first key answers `WrongShard`
+/// for the other, however often the batch is sent, so the client gives the
+/// batch up at once and sends one request per key. It used to send the
+/// same batch until its timeout ran out, once for the prewrite and once
+/// for the primary's commit, before doing that.
+#[test]
+fn a_commit_whose_keys_a_split_parted_does_not_wait_out_the_timeout() {
+    let (cl, mut admin) = two_shards();
+    let mut c = client(&admin.map);
+    c.timeout = Duration::from_secs(20);
+    // Two rows of shard 1, on either side of the split made below.
+    let (p, q) = (acct(1), acct(7));
+    let mut t = c.begin().unwrap();
+    t.put(&p, b"100");
+    t.put(&q, b"100");
+    c.commit(t).unwrap();
+
+    let mut t = c.begin().unwrap();
+    let vp = balance(c.txn_get(&t, &p).unwrap());
+    let vq = balance(c.txn_get(&t, &q).unwrap());
+    assert_eq!(admin.split(b"z/acct5").unwrap(), 2);
+    for id in 1..=3 {
+        cl.wait_shards(id, &[0, 1, 2]);
+    }
+    t.put(&p, (vp - 5).to_string().as_bytes());
+    t.put(&q, (vq + 5).to_string().as_bytes());
+    let t0 = Instant::now();
+    c.commit(t).expect("commit whose keys a split parted");
+    let took = t0.elapsed();
+    assert!(
+        took < Duration::from_secs(10),
+        "the commit took {took:?} with a 20 s timeout"
+    );
+    assert_eq!(c.map().shards.len(), 3);
+
+    let mut fresh = client(&admin.map);
+    let t = fresh.begin().unwrap();
+    assert_eq!(balance(fresh.txn_get(&t, &p).unwrap()), 95);
+    assert_eq!(balance(fresh.txn_get(&t, &q).unwrap()), 105);
+}
