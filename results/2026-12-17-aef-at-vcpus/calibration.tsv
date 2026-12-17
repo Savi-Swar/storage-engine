@@ -1,0 +1,20 @@
+# Calibration for job.sh's operation counts: offload run 49955781799, 2026-12-17, commit ae63550 (main),
+# AMD EPYC 9V74 80-Core Processor, 4 vCPUs, ubuntu-24.04, 85 GB of disk free at the start, rc 0 in 1095 s.
+# One run per cell and engine, RocksDB first, 1,000,000 records of 1000 B, --settle-l0-empty, seed 1,
+# RocksDB's statistics off, both engines built with
+# RUSTFLAGS="-C target-cpu=x86-64-v3 -C target-feature=+pclmulqdq" (RocksDB's LOG was not checked for its
+# CRC32C line here). peak_du_mib is the database directory sampled with du every 2 s during the whole run.
+# Not a measurement of this run: single unpaired runs, with the du sampler beside them.
+cell	engine	threads	ops	ops_per_sec	run_secs	load_secs	settle_secs	total_secs	disk_bytes_end	process_bytes_written	peak_du_mib	p99_us
+A4	rocksdb	4	10000000	285391	35.0	7.8	6.9	52	2018889344	14500294656	2322	read 18.2, update 95.9
+A4	lsm	4	10000000	293089	34.1	9.2	10.1	57	1833894842	15855034368	2265	read 17.0, update 50.6
+F4	rocksdb	4	10000000	315255	31.7	7.8	7.3	48	1797253185	14413651968	2146	read 16.8, rmw 111.6
+F4	lsm	4	10000000	291296	34.3	9.0	10.4	56	2032231001	15994429440	2041	read 16.4, rmw 65.7
+E4	rocksdb	4	3000000	71150	42.2	7.6	7.3	58	1190463081	3988963328	1568	insert 27.6, scan 149.2
+E4	lsm	4	3000000	96445	31.1	9.0	13.3	54	1201947502	5250916352	1775	insert 19.8, scan 120.6
+A8	rocksdb	8	10000000	171154	58.4	10.1	7.5	77	1856046723	17155276800	1771	read 25.3, update 247.2
+A8	lsm	8	10000000	301784	33.1	8.7	10.4	54	2315400302	15708983296	2228	read 17.8, update 103.7
+F8	rocksdb	8	10000000	160509	62.3	10.4	7.1	80	1634758367	17490010112	1708	read 21.4, rmw 358.7
+F8	lsm	8	10000000	295832	33.8	7.6	8.0	53	1735595166	16730521600	2030	read 16.4, rmw 122.0
+E8	rocksdb	8	3000000	70117	42.8	10.8	5.1	59	1191652236	4348129280	1425	insert 3403.8, scan 3035.1
+E8	lsm	8	3000000	92355	32.5	8.0	8.2	49	1203128344	4784119808	1451	insert 222.1, scan 646.7
