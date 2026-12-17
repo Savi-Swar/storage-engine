@@ -89,8 +89,11 @@ jobs:
       # --meta` processes that are killed partway, raced and resumed; the
       # same faults on data nodes and meta replicas; and the map checks
       # beside the linearizability check. Ports 11900-11902 and 12000 up,
-      # clear of the two runs above.
-      - run: target/release/jepsen --meta --nemesis split,admin-kill,admin-race,resume-race,kill,pause,partition,stall --duration 12 --clients 2 --keys 3 --seed 1 --out ${{ runner.temp }}/evidence/jepsen-meta
+      # clear of the two runs above. Seed 2: in 12 s it kills an admin
+      # partway, resumes a pending step and races admins, on Linux and on
+      # macOS (seed 1 killed no admin), and it partitions a data node and
+      # two meta replicas.
+      - run: target/release/jepsen --meta --nemesis split,admin-kill,admin-race,resume-race,kill,pause,partition,stall --duration 12 --clients 2 --keys 3 --seed 2 --out ${{ runner.temp }}/evidence/jepsen-meta
       # The simulation still finds two bugs this project had (PR 19's
       # install cut short by a crash, and the engine's lost wakeup of
       # Dec 6): with the negative-controls feature, at least one of 200
