@@ -323,13 +323,21 @@ impl Admin {
             .ok_or_else(|| err("key not covered by the map"))?
             .id;
         let new_shard = self.map.next_shard_id();
-        let r = self.group(id)?.call(RequestKind::Split {
+        self.split_at(id, at, new_shard)?;
+        Ok(new_shard)
+    }
+
+    /// Split `shard` at `at` into `new_shard` (an id the caller reserved),
+    /// and record it in this admin's map. A resend of a split that applied
+    /// is accepted by the shard.
+    pub fn split_at(&mut self, shard: u64, at: &[u8], new_shard: u64) -> Result<(), ClientError> {
+        let r = self.group(shard)?.call(RequestKind::Split {
             at: at.to_vec(),
             new_shard,
         })?;
         expect_ok(r, "split")?;
-        self.map.apply_split(id, at, new_shard);
-        Ok(new_shard)
+        self.map.apply_split(shard, at, new_shard);
+        Ok(())
     }
 
     /// Split every shard larger than `max_bytes`. Returns `(old, new)` ids.
@@ -342,12 +350,7 @@ impl Admin {
                 continue;
             }
             let new_shard = self.map.next_shard_id();
-            let r = self.group(id)?.call(RequestKind::Split {
-                at: s.split_key.clone(),
-                new_shard,
-            })?;
-            expect_ok(r, "split")?;
-            self.map.apply_split(id, &s.split_key, new_shard);
+            self.split_at(id, &s.split_key, new_shard)?;
             out.push((id, new_shard));
         }
         Ok(out)

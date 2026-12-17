@@ -29,6 +29,28 @@ impl ShardDesc {
     }
 }
 
+/// A structural change an admin has claimed in the meta group's map and is
+/// carrying out on the cluster (`super::meta_admin`). While one is pending
+/// no other structural change starts, and its shard id is reserved.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum MapOp {
+    /// Split `shard` at `at`; the upper half becomes `new_shard`.
+    Split {
+        shard: u64,
+        #[serde(with = "hex_bytes")]
+        at: Vec<u8>,
+        new_shard: u64,
+    },
+    /// Fold `right` (the shard starting at `left`'s end) into `left`.
+    Merge { left: u64, right: u64 },
+    /// Move `shard`'s replica on node `from` to node `to`.
+    Move {
+        shard: u64,
+        from: NodeId,
+        to: NodeId,
+    },
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ShardMap {
     pub epoch: u64,
@@ -41,6 +63,10 @@ pub struct ShardMap {
     /// one (or send a retired shard's requests to it).
     #[serde(default)]
     pub next_id: u64,
+    /// The structural change under way, if any (meta group only; a map
+    /// file never has one, and it is not written when absent).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pending: Option<MapOp>,
 }
 
 impl ShardMap {
@@ -57,6 +83,7 @@ impl ShardMap {
                 replicas,
             }],
             next_id: 1,
+            pending: None,
         }
     }
 
@@ -157,6 +184,20 @@ impl ShardMap {
                 s.replicas.sort_unstable();
             }
             self.epoch += 1;
+        }
+    }
+
+    /// Record `op` as done, with the transition the file-based admin makes
+    /// for it (each is idempotent).
+    pub fn apply_op(&mut self, op: &MapOp) {
+        match op {
+            MapOp::Split {
+                shard,
+                at,
+                new_shard,
+            } => self.apply_split(*shard, at, *new_shard),
+            MapOp::Merge { left, right } => self.apply_merge(*left, *right),
+            MapOp::Move { shard, from, to } => self.move_replica(*shard, *from, *to),
         }
     }
 
@@ -293,6 +334,42 @@ mod tests {
         });
         assert_eq!(m.next_id, u64::MAX);
         assert_eq!(m.next_shard_id(), u64::MAX);
+    }
+
+    #[test]
+    fn a_pending_op_round_trips_and_a_map_without_one_is_written_as_before() {
+        let m = ShardMap::single(nodes());
+        let json = serde_json::to_string(&m).unwrap();
+        assert!(!json.contains("pending"), "{json}");
+        // A file written before the field existed reads as "none pending".
+        assert_eq!(serde_json::from_str::<ShardMap>(&json).unwrap(), m);
+        for op in [
+            MapOp::Split {
+                shard: 0,
+                at: b"m\x00".to_vec(),
+                new_shard: 1,
+            },
+            MapOp::Merge { left: 0, right: 1 },
+            MapOp::Move {
+                shard: 1,
+                from: 2,
+                to: 4,
+            },
+        ] {
+            let mut p = m.clone();
+            p.pending = Some(op);
+            let json = serde_json::to_string(&p).unwrap();
+            assert_eq!(serde_json::from_str::<ShardMap>(&json).unwrap(), p);
+        }
+        let mut a = m.clone();
+        a.apply_op(&MapOp::Split {
+            shard: 0,
+            at: b"m".to_vec(),
+            new_shard: 1,
+        });
+        let mut b = m.clone();
+        b.apply_split(0, b"m", 1);
+        assert_eq!(a, b);
     }
 
     #[test]
