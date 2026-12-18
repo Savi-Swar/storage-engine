@@ -540,7 +540,15 @@ size and merges neighbours (`tests/rebalance.rs`).
     values, a stale read. With check-quorum off on node 1 this is
     deterministic (`a_deposed_leader_cannot_found_...`); at production
     settings a log-sync stall of node 1 spanning the move opens it (the
-    ignored `stress_a_stalled_deposed_leader_...`). The root is amnesia:
+    ignored `stress_a_stalled_deposed_leader_...`, run by hand: 30 runs,
+    stall 4.3-5.3 s, the request node 1's probe would send sent by hand
+    the moment node 1 answers as leader again). At 682dd2f: founded 30,
+    two leaders acknowledging the same key 28, diverged 28, stale read
+    28. With the fix: 0 of each, every request refused for the
+    tombstone; with the tombstone check switched off, still 0, every
+    request refused for the later term node 2 reports. Without the hand
+    request node 1's own probe never landed in the window (0 of 30
+    founded at 682dd2f); the verifier saw it land once in 30. The root is amnesia:
     node 3's replica had voted at term 4, then came back empty and had
     forgotten that promise, with a term floor the stale leader set low.
     The tombstone closes the retire case outright. The group check
@@ -580,7 +588,13 @@ size and merges neighbours (`tests/rebalance.rs`).
     replica id in the vote, as CockroachDB keeps) closes that. A refused
     request costs liveness: the child runs on its other voters until the
     asker can hear a majority. No check against the meta group's map
-    epoch.
+    epoch. The tombstone is keyed on the shard id alone, not on a
+    replica id or generation: a node never founds a shard it once
+    retired, even after a later conf change re-adds it (it then takes
+    the replica only through admin `HostShard`). Untested: a `Status`
+    answer or a descriptor for another shard is ignored (`s.shard ==
+    shard`); each shard has its own port, so only a misassigned port
+    could produce one.
 - Known gaps:
   - **Zombie replica after a move.** A founding member of a child that was
     later moved off it, and then rebuilds the parent from a snapshot,
