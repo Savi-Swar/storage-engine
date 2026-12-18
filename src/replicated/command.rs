@@ -330,6 +330,13 @@ pub enum RequestKind {
     /// Meta group: the stored shard map, read linearizably. Answered
     /// `Value` with the map's JSON, or `Value(None)` before the first CAS.
     MapGet,
+    /// To a node's admin port (its shard-0 address), from the leader of
+    /// `shard` at `term`: this node is a voter of `shard` and has
+    /// acknowledged nothing. The node founds an empty replica only if a
+    /// current leader confirms it (`docs/sharding.md`, "A replica that
+    /// missed a split is founded on request"). Answered `Ok` once the
+    /// node hosts one, or `Error` with the reason it will not.
+    FoundReplica { shard: u64, term: u64 },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -445,6 +452,11 @@ impl Request {
                 put_bytes(&mut b, map);
             }
             RequestKind::MapGet => b.push(22),
+            RequestKind::FoundReplica { shard, term } => {
+                b.push(23);
+                put_varint(&mut b, *shard);
+                put_varint(&mut b, *term);
+            }
         }
         put_session(&mut b, &self.session);
         b
@@ -541,6 +553,10 @@ impl Request {
                 map: get_bytes(b, &mut p)?.to_vec(),
             },
             22 => RequestKind::MapGet,
+            23 => RequestKind::FoundReplica {
+                shard: get_varint(b, &mut p)?,
+                term: get_varint(b, &mut p)?,
+            },
             _ => return None,
         };
         let session = get_session(b, &mut p)?;
@@ -1264,6 +1280,11 @@ mod tests {
                 map: vec![],
             },
             RequestKind::MapGet,
+            RequestKind::FoundReplica { shard: 7, term: 3 },
+            RequestKind::FoundReplica {
+                shard: u64::MAX - 1,
+                term: u64::MAX,
+            },
         ];
         for (i, kind) in reqs.into_iter().enumerate() {
             let r = Request {

@@ -376,7 +376,29 @@ pub enum NodeEvent {
     Host { shard: u64 },
     /// This node's replica of `shard` left the group: stop and delete it.
     Retired { shard: u64 },
+    /// `shard`'s leader at `term` asks this node to found a replica it
+    /// lists as a voter (`RequestKind::FoundReplica`). The node checks
+    /// first (`confirmed` once it has) and answers request `id` through
+    /// `replier`.
+    Found {
+        shard: u64,
+        term: u64,
+        id: u64,
+        replier: Replier,
+        confirmed: bool,
+    },
 }
+
+/// Held while a shard directory is checked for and created, by a split
+/// building its child, by a snapshot creating an empty child, and by a
+/// node founding a replica on request, so that two of them never both
+/// decide to create the same directory.
+pub(super) static SHARD_DIRS: parking_lot::Mutex<()> = parking_lot::Mutex::new(());
+
+/// A leader checks every this many ticks for voters that have acknowledged
+/// nothing, and asks the node of one silent at two checks in a row to
+/// found its replica (`RequestKind::FoundReplica`).
+const FOUND_PROBE_TICKS: u64 = 100;
 
 /// Append a line to the server's trace ring, if it has one.
 macro_rules! tr {
@@ -657,6 +679,10 @@ pub struct Server {
     /// The one peer whose address came from its own messages
     /// (`learn_peer`) rather than a conf change, and the term it led in.
     learned: Option<(NodeId, u64)>,
+    /// Voters that had acknowledged nothing at the last founding probe,
+    /// and whether a probe's requests are still being sent.
+    silent: Vec<NodeId>,
+    probing: Arc<AtomicBool>,
     /// Where served reads spent their time, and Raft message counts.
     read_stats: ReadStats,
     /// The read split's times in nanoseconds (queue, index, apply, serve),
@@ -834,6 +860,8 @@ impl Server {
             first_req: next_req,
             trace,
             learned: None,
+            silent: Vec::new(),
+            probing: Arc::new(AtomicBool::new(false)),
             read_stats: ReadStats::default(),
             read_ns: [0; 4],
         };
@@ -953,6 +981,9 @@ impl Server {
                     next_tick = now + tick; // fell behind; do not burst
                 }
                 self.expire();
+                if self.ticks % FOUND_PROBE_TICKS == 0 {
+                    self.probe_silent_voters();
+                }
                 // Reads released by `HoldReads` (test failpoint).
                 self.serve_reads();
             } else {
@@ -1097,6 +1128,25 @@ impl Server {
                     None => ResponseBody::Error("sharding disabled on this node".into()),
                 };
                 reject(body);
+                return;
+            }
+            RequestKind::FoundReplica { shard, term } => {
+                match &self.on_split {
+                    Some(_) if *shard == META_SHARD => {
+                        reject(ResponseBody::Error("the meta group's id is reserved".into()))
+                    }
+                    Some(tx) => {
+                        // Answered by the node once it has decided.
+                        let _ = tx.send(NodeEvent::Found {
+                            shard: *shard,
+                            term: *term,
+                            id,
+                            replier: replier.clone(),
+                            confirmed: false,
+                        });
+                    }
+                    None => reject(ResponseBody::Error("sharding disabled on this node".into())),
+                }
                 return;
             }
             RequestKind::Retire => {
@@ -1450,6 +1500,7 @@ impl Server {
             | RequestKind::Status
             | RequestKind::Describe
             | RequestKind::HostShard { .. }
+            | RequestKind::FoundReplica { .. }
             | RequestKind::Retire
             | RequestKind::TransferLeader { .. }
             | RequestKind::ConfChange { .. } => {}
@@ -1707,6 +1758,52 @@ impl Server {
         }
         if let Some(tx) = &self.on_split {
             let _ = tx.send(NodeEvent::Retired { shard: self.shard });
+        }
+    }
+
+    /// Leader only: ask the node of each voter that has acknowledged
+    /// nothing at this probe and the one before to found its replica. A
+    /// voter whose node is down costs a refused connection; one whose node
+    /// hosts the replica, an `Ok`. See `RequestKind::FoundReplica`.
+    fn probe_silent_voters(&mut self) {
+        let silent: Vec<NodeId> = if self.node.leader_caught_up()
+            && self.frozen.is_none()
+            && !self.retired
+            && self.on_split.is_some()
+            && self.shard != META_SHARD
+        {
+            self.node
+                .conf_state()
+                .voters
+                .into_iter()
+                .filter(|v| *v != self.id && self.node.progress(*v).is_some_and(|(m, _)| m == 0))
+                .collect()
+        } else {
+            Vec::new()
+        };
+        let targets: Vec<String> = silent
+            .iter()
+            .filter(|v| self.silent.contains(v))
+            .filter_map(|v| shard_addr(self.bases.get(v)?, 0))
+            .collect();
+        self.silent = silent;
+        if targets.is_empty() || self.probing.swap(true, Ordering::AcqRel) {
+            return;
+        }
+        let (shard, term, cluster) = (self.shard, self.node.term(), self.cluster);
+        let probing = self.probing.clone();
+        let spawned = super::rt::spawn(format!("rkv-found-{}-{shard}", self.id), move || {
+            for addr in targets {
+                let mut c = super::Client::new(vec![addr]);
+                c.timeout = Duration::from_secs(1);
+                c.rpc_timeout = Duration::from_secs(5);
+                c.cluster = cluster;
+                let _ = c.call(RequestKind::FoundReplica { shard, term });
+            }
+            probing.store(false, Ordering::Release);
+        });
+        if spawned.is_err() {
+            self.probing.store(false, Ordering::Release);
         }
     }
 
@@ -2078,7 +2175,17 @@ impl Server {
                 members,
             });
         }
-        if bounds.contains(at) && at != bounds.start.as_slice() {
+        let dirs = SHARD_DIRS.lock();
+        if new_dir.exists() && bounds.contains(at) && at != bounds.start.as_slice() {
+            // The child directory came first: the node founded an empty
+            // replica of the child on its leader's request, and it catches
+            // up from that leader. Keep only this shard's own half.
+            let _ = std::fs::remove_dir_all(&tmp);
+            self.db().set_bounds(Bounds {
+                start: bounds.start.clone(),
+                end: at.to_vec(),
+            })?;
+        } else if bounds.contains(at) && at != bounds.start.as_slice() {
             // Not split yet (a half-built child from a crash is discarded).
             let _ = std::fs::remove_dir_all(&tmp);
             self.db().split(at, &tmp.join("db"))?;
@@ -2109,6 +2216,7 @@ impl Server {
             drop(st);
             std::fs::rename(&tmp, &new_dir)?;
         }
+        drop(dirs);
         self.remember_child(ChildShard {
             id: new_shard,
             start: at.to_vec(),
@@ -3117,6 +3225,7 @@ impl Server {
                 continue;
             }
             if let Some(dir) = self.child_dir(c.id) {
+                let _dirs = SHARD_DIRS.lock();
                 if !dir.exists() {
                     if let Err(e) = self.bootstrap_empty_child(c, &dir) {
                         eprintln!("rkv-{}: bootstrap child {}: {e}", self.id, c.id);

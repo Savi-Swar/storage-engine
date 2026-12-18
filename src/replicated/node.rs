@@ -6,8 +6,14 @@
 //! configured nodes, or (`join`) starts shard 0 empty and waits to be
 //! added. Admin requests make it host an empty replica of any shard (so a
 //! leader can add it as a learner) and retire a replica that was removed.
+//! A shard's leader asks it to found a replica of a shard that lists it as
+//! a voter but that it does not host (it missed the split, and the parent
+//! is gone); it does so only if a current leader confirms the membership.
 
-use super::server::{Listener, NodeEvent, Server, ServerConfig, ServerHandle, Status};
+use super::command::{RequestKind, Response, ResponseBody};
+use super::server::{
+    Listener, NodeEvent, Server, ServerConfig, ServerHandle, Status, SHARD_DIRS,
+};
 use super::shard::shard_addr;
 use crate::db::Options;
 use crate::raft::NodeId;
@@ -208,6 +214,58 @@ fn handle_event(cfg: &NodeConfig, shards: &Shards, tx: &Sender<Option<NodeEvent>
                 Err(e) => eprintln!("rkv node {}: host shard {shard}: {e}", cfg.id),
             }
         }
+        NodeEvent::Found {
+            shard,
+            term,
+            id,
+            replier,
+            confirmed,
+        } => {
+            if shards.lock().contains_key(&shard) {
+                replier.reply(&Response {
+                    id,
+                    body: ResponseBody::Ok,
+                });
+                return;
+            }
+            if confirmed {
+                let body = found(cfg, shards, tx, shard);
+                replier.reply(&Response { id, body });
+                return;
+            }
+            // The check asks other nodes: off this thread, which starts
+            // and stops every shard server. A confirmed request comes back
+            // here, so that only this thread starts servers.
+            let (node, tx2) = (cfg.clone(), tx.clone());
+            let spawned = super::rt::spawn(format!("rkv-found-{}-{shard}", cfg.id), move || {
+                let why = match confirm_voter(&node, shard, term) {
+                    Ok(()) => {
+                        let ev = NodeEvent::Found {
+                            shard,
+                            term,
+                            id,
+                            replier: replier.clone(),
+                            confirmed: true,
+                        };
+                        if tx2.send(Some(ev)).is_ok() {
+                            return;
+                        }
+                        "the node is stopping".to_string()
+                    }
+                    Err(why) => why,
+                };
+                replier.reply(&Response {
+                    id,
+                    body: ResponseBody::Error(format!(
+                        "node {}: not founding shard {shard}: {why}",
+                        node.id
+                    )),
+                });
+            });
+            if let Err(e) = spawned {
+                eprintln!("rkv node {}: found shard {shard}: {e}", cfg.id);
+            }
+        }
         NodeEvent::Retired { shard } => {
             let h = shards.lock().remove(&shard);
             if let Some(h) = h {
@@ -232,6 +290,86 @@ fn handle_event(cfg: &NodeConfig, shards: &Shards, tx: &Sender<Option<NodeEvent>
                 }
             }
         }
+    }
+}
+
+/// Whether a current leader of `shard` lists this node as a voter: a
+/// caught-up leader, at `term` or later, of a group that is not frozen (a
+/// frozen one is being merged away). The node holds no shard map, and the
+/// group's own membership is newer than any map's (an admin writes the map
+/// after the change), so the group is asked: its replicas on the other
+/// nodes, by `Status`.
+fn confirm_voter(cfg: &NodeConfig, shard: u64, term: u64) -> Result<(), String> {
+    let mut seen = Vec::new();
+    for (n, base) in &cfg.nodes {
+        if *n == cfg.id {
+            continue;
+        }
+        let Some(addr) = shard_addr(base, shard) else {
+            continue;
+        };
+        let mut c = super::Client::new(vec![addr]);
+        c.timeout = Duration::from_secs(1);
+        c.rpc_timeout = Duration::from_secs(1);
+        c.cluster = cfg.cluster_id;
+        let s = match c.call(RequestKind::Status) {
+            Ok(ResponseBody::Status(s)) if s.shard == shard => s,
+            _ => continue,
+        };
+        if !s.is_leader {
+            continue;
+        }
+        if s.frozen {
+            return Err(format!("its leader on node {n} is frozen (merging away)"));
+        }
+        if s.term < term {
+            seen.push(format!("node {n} leads at term {}", s.term));
+            continue;
+        }
+        if !s.voters.contains(&cfg.id) {
+            return Err(format!(
+                "its leader on node {n} at term {} lists voters {:?}",
+                s.term, s.voters
+            ));
+        }
+        return Ok(());
+    }
+    if seen.is_empty() {
+        Err("no leader answers".into())
+    } else {
+        Err(format!(
+            "no leader at the request's term {term} or later ({})",
+            seen.join(", ")
+        ))
+    }
+}
+
+/// Start an empty replica of `shard` that waits for its leader's snapshot,
+/// unless the node hosts one, or a split or snapshot is creating its
+/// directory (that path starts it).
+fn found(
+    cfg: &NodeConfig,
+    shards: &Shards,
+    tx: &Sender<Option<NodeEvent>>,
+    shard: u64,
+) -> ResponseBody {
+    let dir = cfg.dir.join(format!("shard-{shard}"));
+    {
+        let _dirs = SHARD_DIRS.lock();
+        if dir.exists() || dir.with_extension("tmp").exists() {
+            return ResponseBody::Ok;
+        }
+        if let Err(e) = std::fs::create_dir_all(&dir) {
+            return ResponseBody::Error(format!("found shard {shard}: {e}"));
+        }
+    }
+    match start_shard(cfg, shard, tx.clone(), true) {
+        Ok(h) => {
+            eprintln!("rkv node {}: founded an empty replica of shard {shard}", cfg.id);
+            shards.lock().insert(shard, h);
+            ResponseBody::Ok
+        }
+        Err(e) => ResponseBody::Error(format!("found shard {shard}: {e}")),
     }
 }
 
