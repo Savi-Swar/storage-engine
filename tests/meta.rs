@@ -349,9 +349,10 @@ fn the_map_survives_restarts_and_reaches_a_lagging_replica_by_snapshot() {
     // are delivered if the peer comes back first. On macOS run 50156656922
     // the lagger restarted 3 ms after the last write and caught up from
     // those appends (its trace: applies 5..43, no snapshot install;
-    // docs/flakes.md). The heartbeats to the down peer trigger a failed
-    // connect every tick, so a second clears the queue of everything built
-    // before the compaction.
+    // docs/flakes.md). Messages to the down peer keep the sender trying:
+    // about one failed connect (and drop) per 50 ms sleep, some 20 in a
+    // second, so a second clears the queue of everything built before the
+    // compaction.
     std::thread::sleep(Duration::from_secs(1));
     m.start_node(lagger);
     assert_eq!(m.client_for(lagger).get().unwrap(), Some(map(40, 40)));
