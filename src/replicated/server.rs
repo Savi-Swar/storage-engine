@@ -718,6 +718,12 @@ pub struct Server {
     merging: Option<(Vec<u8>, u64)>,
     /// Removed from the group; answers nothing but `Status`.
     retired: bool,
+    /// The index of an applied entry that removes this node, while it may
+    /// still be followed by one that adds it again (see `retire_if_removed`).
+    removed_at: Option<u64>,
+    /// The highest commit index a leader's append or heartbeat at our term
+    /// or later has reported, before it is clamped to our own log.
+    leader_commit: u64,
     /// This incarnation's first request id.
     first_req: u64,
     trace: Option<Trace>,
@@ -913,6 +919,8 @@ impl Server {
             frozen,
             merging,
             retired: false,
+            removed_at: None,
+            leader_commit: 0,
             first_req: next_req,
             trace,
             learned: None,
@@ -1058,6 +1066,11 @@ impl Server {
                         Event::Raft(m, from_addr) => {
                             self.read_stats.msgs_in += 1;
                             self.learn_peer(&m, &from_addr);
+                            if matches!(m.typ, MsgType::AppendEntries | MsgType::Heartbeat)
+                                && m.term >= self.node.term()
+                            {
+                                self.leader_commit = self.leader_commit.max(m.commit);
+                            }
                             self.node.step(m);
                         }
                         Event::Client(req, replier, at) => self.handle_client(req, replier, at),
@@ -1968,15 +1981,32 @@ impl Server {
                 });
             }
         }
-        if cc.kind == ConfChangeKind::RemoveNode && cc.node == self.id && !self.added_after(index) {
+        if cc.kind == ConfChangeKind::RemoveNode && cc.node == self.id {
+            self.removed_at = Some(index);
+        }
+    }
+
+    /// After an apply: retire on this node's own removal once it is sure
+    /// no later entry adds the node again. A replica moved back to a node
+    /// that once hosted the shard replays the group's log from its start,
+    /// its own earlier removal included, often in batches whose commit is
+    /// clamped below the entry that adds it again: it waits until it has
+    /// applied everything a leader has told it is committed, and retires
+    /// only if no add followed. A removal whose commit it never fully
+    /// hears is left to the admin's `Retire`.
+    fn retire_if_removed(&mut self) {
+        let Some(at) = self.removed_at else {
+            return;
+        };
+        if self.added_after(at) {
+            self.removed_at = None;
+        } else if self.node.committed_index() >= self.leader_commit {
+            self.removed_at = None;
             self.retire();
         }
     }
 
-    /// Whether a committed entry after `index` adds this node again. A
-    /// replica moved back to a node that once hosted the shard replays the
-    /// group's log from its start, its own earlier removal included: that
-    /// removal is history, not a reason to retire the new replica.
+    /// Whether a committed entry after `index` adds this node again.
     fn added_after(&self, index: u64) -> bool {
         let hi = self.node.committed_index();
         let lo = (index + 1).max(self.storage.first_index());
@@ -2838,6 +2868,7 @@ impl Server {
             );
             self.applied = last;
             self.status.applied.store(last, Ordering::Relaxed);
+            self.retire_if_removed();
         }
 
         // 5. Reads whose index is confirmed and applied.
