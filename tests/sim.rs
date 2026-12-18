@@ -315,13 +315,15 @@ fn sweep_seed_18008659_serves_after_the_heal() {
 /// A seed whose schedule takes the restart path: a node that was up through
 /// the heal stops on damage from before it and is restarted once. Seed
 /// 18008659 took it until Dec 8, then 1256 until the Raft log's own write
-/// failures were injected (Dec 10), which moved every schedule; 18008662 is
-/// the one seed in 18008600..18009100 and 1..1501 that takes it since. If a
-/// change to the schedule makes this fail, pin a seed that does (see
-/// docs/simulation.md).
+/// failures were injected (Dec 10), which moved every schedule; then
+/// 18008662 until the leaders' FoundReplica probe (Dec 18) added tasks and
+/// random draws to every run with a node down. 18009247 is the first of two
+/// in 18009100..18011580 that take it since (none in 18008600..18009100 or
+/// 1..1501). The last assert is what pins the path. If a change to the
+/// schedule makes this fail, pin a seed that does (see docs/simulation.md).
 #[test]
 fn a_pinned_seed_restarts_a_node_that_stops_after_the_heal() {
-    let (ok, rows) = sim(&["--scenario", "cluster", "--seed", "18008662"]);
+    let (ok, rows) = sim(&["--scenario", "cluster", "--seed", "18009247"]);
     let r = &rows[0];
     assert!(ok && r["ok"] == true, "{r:#}");
     assert!(r["ok_ops_after_heal"].as_u64().unwrap() > 0, "{r:#}");

@@ -135,8 +135,14 @@ the digests do.
   18008659's schedule off that path, and 1256 was the one seed of 2,000
   searched (18008600 to 18009099 and 1 to 1500, all passing) that took it.
   Injecting the Raft log's own write failures (Dec 10) moved every
-  schedule again; 18008662 is now the one seed of those 2,000 (all
-  passing) that takes it;
+  schedule again; 18008662 was then the one seed of those 2,000 (all
+  passing) that took it. The leaders' `FoundReplica` probe (Dec 18,
+  `docs/sharding.md`) moved it off: the probe spawns a task and draws
+  random numbers whenever a voter is silent, so every run with a node down
+  changed. With the probe disabled the seed's digest is the old one again
+  (1114816c9c8095fd, restart taken). Of 4,480 seeds searched after
+  (18008600 to 18009099, 1 to 1500, 18009100 to 18011579, all passing),
+  18009247 and 18010657 take it; the test pins 18009247;
 - the history is checked with `src/linearizability.rs`.
 
 `src/sim/engine.rs` is the second scenario: one engine with 1 KiB
