@@ -1766,6 +1766,17 @@ impl Server {
         if self.retired {
             return;
         }
+        // The node's tombstone for this shard, synced before anyone hears
+        // of the retire: the node must never found this replica again
+        // from nothing (`node::tombstone_path`).
+        if let Some(root) = &self.shard_root {
+            if let Err(e) = super::node::write_tombstone(root, self.shard, self.node.term()) {
+                super::rt::fail_stop(&format!(
+                    "rkv-{} shard {}: cannot write the retire tombstone: {e}",
+                    self.id, self.shard
+                ));
+            }
+        }
         self.retired = true;
         for (_, w) in std::mem::take(&mut self.writes) {
             w.replier.reply(&Response {

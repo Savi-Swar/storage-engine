@@ -2,7 +2,9 @@
 //! acknowledged nothing to found an empty replica (`docs/sharding.md`, "A
 //! replica that missed a split is founded on request"). The node founds
 //! one only if a caught-up, unfrozen leader of the shard, at exactly the
-//! request's term, lists it as a voter. These tests send the request by
+//! request's term, lists it as a voter, a majority of that leader's voters
+//! confirm it, and the node never retired the shard (no tombstone; the
+//! deposed-leader cases are in `found_replica_quorum.rs`). These tests send the request by
 //! hand and read the node's answer: each refusal names its reason, so a
 //! test cannot pass on a refusal for some other reason (or on a request
 //! that never arrived).
@@ -77,6 +79,11 @@ fn found_requests_for_a_merged_away_shard_a_stale_term_or_a_removed_voter_are_re
     for id in 1..=3 {
         cl.wait_shards(id, &[0, 1]);
     }
+    // Node 3 retired shard 2: its tombstone refuses first. Without the
+    // tombstone (removed by hand) the group check still refuses.
+    assert_refused(found(&all[&3], 2, t2), "tombstone");
+    let n3 = cl.dir.path().join("n3");
+    std::fs::remove_file(n3.join("tombstone-2")).unwrap();
     assert_refused(found(&all[&3], 2, t2), "no leader answers");
 
     // Node 3's replica of shard 1 moves to node 4.
@@ -99,6 +106,9 @@ fn found_requests_for_a_merged_away_shard_a_stale_term_or_a_removed_voter_are_re
         std::thread::sleep(Duration::from_millis(300));
     };
     assert!(!s1.voters.contains(&3), "{:?}", s1.voters);
+    // As for shard 2: the tombstone first, then the group's answers.
+    assert_refused(found(&all[&3], 1, s1.term), "tombstone");
+    std::fs::remove_file(n3.join("tombstone-1")).unwrap();
     assert_refused(
         found_with_leader(&all[&3], 1, s1.term - 1),
         &format!("below its leader's term {}", s1.term),

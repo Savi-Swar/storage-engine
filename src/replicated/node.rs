@@ -8,9 +8,11 @@
 //! leader can add it as a learner) and retire a replica that was removed.
 //! A shard's leader asks it to found a replica of a shard that lists it as
 //! a voter but that it does not host (it missed the split, and the parent
-//! is gone); it does so only if a current leader confirms the membership.
+//! is gone); it does so only if a majority of that leader's voters confirm
+//! the leader and the membership, and never for a shard it once retired
+//! (a tombstone, `tombstone-<id>` in its directory).
 
-use super::command::{RequestKind, Response, ResponseBody};
+use super::command::{RequestKind, Response, ResponseBody, StatusInfo};
 use super::server::{Listener, NodeEvent, Server, ServerConfig, ServerHandle, Status, SHARD_DIRS};
 use super::shard::shard_addr;
 use crate::db::Options;
@@ -226,7 +228,18 @@ fn handle_event(cfg: &NodeConfig, shards: &Shards, tx: &Sender<Option<NodeEvent>
                 });
                 return;
             }
+            if let Some(why) = tombstoned(cfg, shard) {
+                replier.reply(&Response {
+                    id,
+                    body: ResponseBody::Error(format!(
+                        "node {}: not founding shard {shard}: {why}",
+                        cfg.id
+                    )),
+                });
+                return;
+            }
             if confirmed {
+                // `term` is the term floor here: see `confirm_voter`.
                 let body = found(cfg, shards, tx, shard, term);
                 replier.reply(&Response { id, body });
                 return;
@@ -237,10 +250,10 @@ fn handle_event(cfg: &NodeConfig, shards: &Shards, tx: &Sender<Option<NodeEvent>
             let (node, tx2) = (cfg.clone(), tx.clone());
             let spawned = super::rt::spawn(format!("rkv-found-{}-{shard}", cfg.id), move || {
                 let why = match confirm_voter(&node, shard, term) {
-                    Ok(()) => {
+                    Ok(floor) => {
                         let ev = NodeEvent::Found {
                             shard,
-                            term,
+                            term: floor,
                             id,
                             replier: replier.clone(),
                             confirmed: true,
@@ -291,15 +304,27 @@ fn handle_event(cfg: &NodeConfig, shards: &Shards, tx: &Sender<Option<NodeEvent>
     }
 }
 
-/// Whether the current leader of `shard` lists this node as a voter: a
-/// caught-up leader at exactly `term` (an earlier term's request is stale;
-/// a later one's is not confirmed by anyone yet) of a group that is not
-/// frozen (a frozen one is being merged away). The node holds no shard map, and the
-/// group's own membership is newer than any map's (an admin writes the map
-/// after the change), so the group is asked by `Status`: its replicas on
-/// the other nodes this node knows, and every member those replicas'
-/// descriptors name.
-fn confirm_voter(cfg: &NodeConfig, shard: u64, term: u64) -> Result<(), String> {
+/// Whether `shard`'s group, as a majority of its voters sees it, lists
+/// this node as a voter under a leader at exactly `term`. On success,
+/// the highest term any replica reported: the founded replica's term
+/// floor (no leader of an earlier term can give it state).
+///
+/// The node holds no shard map, and the group's own membership is newer
+/// than any map's (an admin writes the map after the change), so the
+/// group is asked by `Status`: its replicas on the other nodes this node
+/// knows, and every member those replicas' descriptors name.
+///
+/// A leader's word alone is not enough: a leader deposed while it could
+/// not hear its group still reports itself leader at its old term, and a
+/// replica founded on its word would hand it a quorum of its stale
+/// configuration. So the request is refused if any replica reports a term
+/// above the request's, and otherwise needs a caught-up, unfrozen leader
+/// at exactly `term` that lists this node as a voter, confirmed by a
+/// majority of the voters it lists (itself included, this node excluded:
+/// this node has no replica to vote with), each reporting that leader, that
+/// term, this node as a voter, and no freeze. In a group of three the
+/// node needs both other voters to answer.
+fn confirm_voter(cfg: &NodeConfig, shard: u64, term: u64) -> Result<u64, String> {
     let ask = |addr: &str, kind: RequestKind| {
         let mut c = super::Client::new(vec![addr.to_string()]);
         c.timeout = Duration::from_secs(2);
@@ -333,45 +358,124 @@ fn confirm_voter(cfg: &NodeConfig, shard: u64, term: u64) -> Result<(), String> 
             }
         }
     }
-    let mut seen = Vec::new();
+    let mut answers: BTreeMap<NodeId, StatusInfo> = BTreeMap::new();
     for addr in &addrs {
-        let s = match ask(addr, RequestKind::Status) {
-            Ok(ResponseBody::Status(s)) if s.shard == shard => s,
-            _ => continue,
-        };
-        let n = s.id;
-        if !s.is_leader {
-            continue;
+        if let Ok(ResponseBody::Status(s)) = ask(addr, RequestKind::Status) {
+            if s.shard == shard && s.id != cfg.id {
+                answers.entry(s.id).or_insert(*s);
+            }
         }
-        if s.frozen {
-            return Err(format!("its leader on node {n} is frozen (merging away)"));
-        }
-        if s.term > term {
-            return Err(format!(
-                "the request's term {term} is below its leader's term {} (node {n})",
-                s.term
-            ));
-        }
-        if s.term < term {
-            seen.push(format!("node {n} leads at term {}", s.term));
-            continue;
-        }
-        if !s.voters.contains(&cfg.id) {
-            return Err(format!(
-                "its leader on node {n} at term {} lists voters {:?}",
-                s.term, s.voters
-            ));
-        }
-        return Ok(());
     }
-    if seen.is_empty() {
-        Err("no leader answers".into())
-    } else {
-        Err(format!(
-            "no leader at the request's term {term} or later ({})",
-            seen.join(", ")
-        ))
+    // Any replica at a later term: the request is stale, whoever leads.
+    if let Some(s) = answers
+        .values()
+        .filter(|s| s.term > term)
+        .max_by_key(|s| (s.is_leader, s.term))
+    {
+        return Err(if s.is_leader {
+            format!(
+                "the request's term {term} is below its leader's term {} (node {})",
+                s.term, s.id
+            )
+        } else {
+            format!(
+                "node {} reports term {}, above the request's term {term}",
+                s.id, s.term
+            )
+        });
     }
+    let Some(l) = answers.values().find(|s| s.is_leader && s.term == term) else {
+        let seen: Vec<String> = answers
+            .values()
+            .filter(|s| s.is_leader)
+            .map(|s| format!("node {} leads at term {}", s.id, s.term))
+            .collect();
+        return Err(if seen.is_empty() {
+            "no leader answers".into()
+        } else {
+            format!(
+                "no leader at the request's term {term} or later ({})",
+                seen.join(", ")
+            )
+        });
+    };
+    let n = l.id;
+    if l.frozen {
+        return Err(format!("its leader on node {n} is frozen (merging away)"));
+    }
+    if !l.voters.contains(&cfg.id) {
+        return Err(format!(
+            "its leader on node {n} at term {} lists voters {:?}",
+            l.term, l.voters
+        ));
+    }
+    let need = l.voters.len() / 2 + 1;
+    let confirmed: Vec<NodeId> = l
+        .voters
+        .iter()
+        .copied()
+        .filter(|v| *v != cfg.id)
+        .filter(|v| {
+            answers.get(v).is_some_and(|s| {
+                s.term == term
+                    && (s.id == n || s.leader == n)
+                    && s.voters.contains(&cfg.id)
+                    && !s.frozen
+            })
+        })
+        .collect();
+    if confirmed.len() < need {
+        return Err(format!(
+            "no quorum: {} of the {} voters node {n} lists at term {term} confirm it \
+             (need {need}; confirmed by {confirmed:?}; this node has no replica to count)",
+            confirmed.len(),
+            l.voters.len()
+        ));
+    }
+    Ok(answers.values().map(|s| s.term).max().unwrap_or(term))
+}
+
+/// The tombstone of `shard` in the node directory `dir`: written when the
+/// node retires its replica, so that the node never founds that replica
+/// again from nothing. A replica that was removed and comes back empty has
+/// forgotten what it promised (votes, terms, acknowledged entries); only a
+/// committed conf change (admin `HostShard`, then learner, then voter) may
+/// bring it back, never `FoundReplica`. Never deleted.
+pub(super) fn tombstone_path(dir: &Path, shard: u64) -> PathBuf {
+    dir.join(format!("tombstone-{shard}"))
+}
+
+/// Persist `shard`'s tombstone with the highest term its replica saw,
+/// synced (file and directory) before the caller acknowledges the retire.
+pub(super) fn write_tombstone(dir: &Path, shard: u64, term: u64) -> std::io::Result<()> {
+    use std::io::Write;
+    let path = tombstone_path(dir, shard);
+    let tmp = path.with_extension("tmp");
+    {
+        let mut f = std::fs::File::create(&tmp)?;
+        writeln!(f, "term {term}")?;
+        f.sync_all()?;
+    }
+    std::fs::rename(&tmp, &path)?;
+    std::fs::File::open(dir)?.sync_all()
+}
+
+/// Why the node must not found `shard` (it has a tombstone), if so.
+fn tombstoned(cfg: &NodeConfig, shard: u64) -> Option<String> {
+    let path = tombstone_path(&cfg.dir, shard);
+    let text = std::fs::read_to_string(&path).ok();
+    if text.is_none() && !path.exists() {
+        return None;
+    }
+    let term = text
+        .as_deref()
+        .and_then(|t| t.trim().strip_prefix("term "))
+        .unwrap_or("?")
+        .to_string();
+    Some(format!(
+        "it retired its replica of shard {shard} (tombstone, highest term {term}); \
+         only a conf change may add it back"
+    ))
 }
 
 /// Start an empty replica of `shard` that waits for its leader's snapshot,
@@ -389,6 +493,13 @@ fn found(
         let _dirs = SHARD_DIRS.lock();
         if dir.exists() || dir.with_extension("tmp").exists() {
             return ResponseBody::Ok;
+        }
+        // A retire that finished while the group was being asked.
+        if let Some(why) = tombstoned(cfg, shard) {
+            return ResponseBody::Error(format!(
+                "node {}: not founding shard {shard}: {why}",
+                cfg.id
+            ));
         }
         if let Err(e) = std::fs::create_dir_all(&dir) {
             return ResponseBody::Error(format!("found shard {shard}: {e}"));
