@@ -376,6 +376,77 @@ pub enum NodeEvent {
     Host { shard: u64 },
     /// This node's replica of `shard` left the group: stop and delete it.
     Retired { shard: u64 },
+    /// `shard`'s leader at `term` asks this node to found a replica it
+    /// lists as a voter (`RequestKind::FoundReplica`). The node checks
+    /// first (`confirmed` once it has) and answers request `id` through
+    /// `replier`.
+    Found {
+        shard: u64,
+        term: u64,
+        id: u64,
+        replier: Replier,
+        confirmed: bool,
+    },
+}
+
+/// Held while a shard directory is checked for and created, by a split
+/// building its child, by a snapshot creating an empty child, and by a
+/// node founding a replica on request, so that two of them never both
+/// decide to create the same directory.
+pub(super) static SHARD_DIRS: parking_lot::Mutex<()> = parking_lot::Mutex::new(());
+
+/// A leader checks every this many ticks for voters that have acknowledged
+/// nothing, and asks the node of one silent at two checks in a row to
+/// found its replica (`RequestKind::FoundReplica`).
+const FOUND_PROBE_TICKS: u64 = 100;
+
+/// Whether a replica runs the silent-voter probe: only a caught-up leader
+/// (an earlier term's leader may not know the group's membership), not
+/// frozen (being merged away), not retired, hosted by a node (it is the
+/// node that founds), and never the meta group (its replicas are not
+/// hosted by a node's shard set).
+fn may_probe(
+    caught_up_leader: bool,
+    frozen: bool,
+    retired: bool,
+    hosted: bool,
+    shard: u64,
+) -> bool {
+    caught_up_leader && !frozen && !retired && hosted && shard != META_SHARD
+}
+
+/// One probe's voters: those other than `me` that have acknowledged
+/// nothing (`matched` is 0), and of those the ones silent at the probe
+/// `before` too, which are the ones asked. A voter that acknowledged
+/// anything hosts a replica; one silent at a single probe may only be
+/// slow.
+fn silent_voters(
+    me: NodeId,
+    voters: &[NodeId],
+    matched: impl Fn(NodeId) -> Option<u64>,
+    before: &[NodeId],
+) -> (Vec<NodeId>, Vec<NodeId>) {
+    let silent: Vec<NodeId> = voters
+        .iter()
+        .copied()
+        .filter(|v| *v != me && matched(*v) == Some(0))
+        .collect();
+    let ask = silent
+        .iter()
+        .copied()
+        .filter(|v| before.contains(v))
+        .collect();
+    (silent, ask)
+}
+
+/// Whether any of `entries` is a conf change that adds `node` (as a voter
+/// or a learner).
+fn adds_node(entries: &[crate::raft::Entry], node: NodeId) -> bool {
+    entries.iter().any(|e| {
+        e.kind == EntryKind::ConfChange
+            && ConfChange::decode_with_context(&e.data)
+                .is_some_and(|(c, _)| c.node == node && c.kind != ConfChangeKind::RemoveNode)
+    })
 }
 
 /// Append a line to the server's trace ring, if it has one.
@@ -445,6 +516,11 @@ pub struct ServerConfig {
     /// `dir/CLUSTER` on first start; a later start with another id fails.
     /// See [`super::transport`] for how connections are checked.
     pub cluster_id: u64,
+    /// A replica founded on a leader's `FoundReplica`: the term of the
+    /// leader that confirmed it. A fresh log starts at this term, so the
+    /// replica takes no snapshot or entries from an earlier leader (0:
+    /// not founded).
+    pub found_term: u64,
 }
 
 impl ServerConfig {
@@ -475,6 +551,7 @@ impl ServerConfig {
             trace_mb: 0,
             check_quorum: true,
             cluster_id: 0,
+            found_term: 0,
         }
     }
 }
@@ -651,12 +728,23 @@ pub struct Server {
     merging: Option<(Vec<u8>, u64)>,
     /// Removed from the group; answers nothing but `Status`.
     retired: bool,
+    /// The index of an applied entry that removes this node, while it may
+    /// still be followed by one that adds it again (see `retire_if_removed`).
+    removed_at: Option<u64>,
+    /// The highest commit index a leader's append or heartbeat has
+    /// reported since this replica started, before it is clamped to our
+    /// own log.
+    leader_commit: u64,
     /// This incarnation's first request id.
     first_req: u64,
     trace: Option<Trace>,
     /// The one peer whose address came from its own messages
     /// (`learn_peer`) rather than a conf change, and the term it led in.
     learned: Option<(NodeId, u64)>,
+    /// Voters that had acknowledged nothing at the last founding probe,
+    /// and whether a probe's requests are still being sent.
+    silent: Vec<NodeId>,
+    probing: Arc<AtomicBool>,
     /// Where served reads spent their time, and Raft message counts.
     read_stats: ReadStats,
     /// The read split's times in nanoseconds (queue, index, apply, serve),
@@ -711,6 +799,17 @@ impl Server {
             .map_err(|e| crate::Error::Corruption(format!("raft log: {e:?}")))?;
         if !conf.voters.is_empty() && storage.last_index() == 0 && storage.first_index() == 1 {
             bootstrap_log(&storage, &conf)?;
+        }
+        if cfg.found_term > storage.initial_state().0.term && storage.last_index() == 0 {
+            let err = |e| crate::Error::Corruption(format!("raft found term: {e:?}"));
+            storage
+                .set_hard_state(crate::raft::HardState {
+                    term: cfg.found_term,
+                    vote: None,
+                    commit: 0,
+                })
+                .map_err(err)?;
+            storage.sync().map_err(err)?;
         }
         let mut rcfg = Config::new(cfg.id);
         rcfg.election_tick = cfg.election_tick;
@@ -831,9 +930,13 @@ impl Server {
             frozen,
             merging,
             retired: false,
+            removed_at: None,
+            leader_commit: 0,
             first_req: next_req,
             trace,
             learned: None,
+            silent: Vec::new(),
+            probing: Arc::new(AtomicBool::new(false)),
             read_stats: ReadStats::default(),
             read_ns: [0; 4],
         };
@@ -953,6 +1056,9 @@ impl Server {
                     next_tick = now + tick; // fell behind; do not burst
                 }
                 self.expire();
+                if self.ticks.is_multiple_of(FOUND_PROBE_TICKS) {
+                    self.probe_silent_voters();
+                }
                 // Reads released by `HoldReads` (test failpoint).
                 self.serve_reads();
             } else {
@@ -971,6 +1077,11 @@ impl Server {
                         Event::Raft(m, from_addr) => {
                             self.read_stats.msgs_in += 1;
                             self.learn_peer(&m, &from_addr);
+                            // Any leader's commit index is committed in the
+                            // group, so even a stale one only delays a retire.
+                            if matches!(m.typ, MsgType::AppendEntries | MsgType::Heartbeat) {
+                                self.leader_commit = self.leader_commit.max(m.commit);
+                            }
                             self.node.step(m);
                         }
                         Event::Client(req, replier, at) => self.handle_client(req, replier, at),
@@ -1097,6 +1208,25 @@ impl Server {
                     None => ResponseBody::Error("sharding disabled on this node".into()),
                 };
                 reject(body);
+                return;
+            }
+            RequestKind::FoundReplica { shard, term } => {
+                match &self.on_split {
+                    Some(_) if *shard == META_SHARD => reject(ResponseBody::Error(
+                        "the meta group's id is reserved".into(),
+                    )),
+                    Some(tx) => {
+                        // Answered by the node once it has decided.
+                        let _ = tx.send(NodeEvent::Found {
+                            shard: *shard,
+                            term: *term,
+                            id,
+                            replier: replier.clone(),
+                            confirmed: false,
+                        });
+                    }
+                    None => reject(ResponseBody::Error("sharding disabled on this node".into())),
+                }
                 return;
             }
             RequestKind::Retire => {
@@ -1450,6 +1580,7 @@ impl Server {
             | RequestKind::Status
             | RequestKind::Describe
             | RequestKind::HostShard { .. }
+            | RequestKind::FoundReplica { .. }
             | RequestKind::Retire
             | RequestKind::TransferLeader { .. }
             | RequestKind::ConfChange { .. } => {}
@@ -1698,6 +1829,17 @@ impl Server {
         if self.retired {
             return;
         }
+        // The node's tombstone for this shard, synced before anyone hears
+        // of the retire: the node must never found this replica again
+        // from nothing (`node::tombstone_path`).
+        if let Some(root) = &self.shard_root {
+            if let Err(e) = super::node::write_tombstone(root, self.shard, self.node.term()) {
+                super::rt::fail_stop(&format!(
+                    "rkv-{} shard {}: cannot write the retire tombstone: {e}",
+                    self.id, self.shard
+                ));
+            }
+        }
         self.retired = true;
         for (_, w) in std::mem::take(&mut self.writes) {
             w.replier.reply(&Response {
@@ -1707,6 +1849,53 @@ impl Server {
         }
         if let Some(tx) = &self.on_split {
             let _ = tx.send(NodeEvent::Retired { shard: self.shard });
+        }
+    }
+
+    /// Leader only: ask the node of each voter that has acknowledged
+    /// nothing at this probe and the one before to found its replica. A
+    /// voter whose node is down costs a refused connection; one whose node
+    /// hosts the replica, an `Ok`. See `RequestKind::FoundReplica`.
+    fn probe_silent_voters(&mut self) {
+        let probes = may_probe(
+            self.node.leader_caught_up(),
+            self.frozen.is_some(),
+            self.retired,
+            self.on_split.is_some(),
+            self.shard,
+        );
+        let (silent, ask) = if probes {
+            silent_voters(
+                self.id,
+                &self.node.conf_state().voters,
+                |v| self.node.progress(v).map(|(m, _)| m),
+                &self.silent,
+            )
+        } else {
+            (Vec::new(), Vec::new())
+        };
+        let targets: Vec<String> = ask
+            .iter()
+            .filter_map(|v| shard_addr(self.bases.get(v)?, 0))
+            .collect();
+        self.silent = silent;
+        if targets.is_empty() || self.probing.swap(true, Ordering::AcqRel) {
+            return;
+        }
+        let (shard, term, cluster) = (self.shard, self.node.term(), self.cluster);
+        let probing = self.probing.clone();
+        let spawned = super::rt::spawn(format!("rkv-found-{}-{shard}", self.id), move || {
+            for addr in targets {
+                let mut c = super::Client::new(vec![addr]);
+                c.timeout = Duration::from_secs(1);
+                c.rpc_timeout = Duration::from_secs(10);
+                c.cluster = cluster;
+                let _ = c.call(RequestKind::FoundReplica { shard, term });
+            }
+            probing.store(false, Ordering::Release);
+        });
+        if spawned.is_err() {
+            self.probing.store(false, Ordering::Release);
         }
     }
 
@@ -1764,7 +1953,7 @@ impl Server {
         self.learned = Some((m.from, m.term));
     }
 
-    fn apply_membership(&mut self, cc: ConfChange, ctx: &[u8]) {
+    fn apply_membership(&mut self, cc: ConfChange, ctx: &[u8], index: u64) {
         let mut p = 0;
         let proposer = get_varint(ctx, &mut p).unwrap_or(0);
         let req_id = get_varint(ctx, &mut p).unwrap_or(0);
@@ -1804,8 +1993,40 @@ impl Server {
             }
         }
         if cc.kind == ConfChangeKind::RemoveNode && cc.node == self.id {
+            self.removed_at = Some(index);
+        }
+    }
+
+    /// After an apply: retire on this node's own removal once it is sure
+    /// no later entry adds the node again. A replica moved back to a node
+    /// that once hosted the shard replays the group's log from its start,
+    /// its own earlier removal included, often in batches whose commit is
+    /// clamped below the entry that adds it again: it waits until it has
+    /// applied everything a leader has told it is committed, and retires
+    /// only if no add followed. A removal whose commit it never fully
+    /// hears is left to the admin's `Retire`.
+    fn retire_if_removed(&mut self) {
+        let Some(at) = self.removed_at else {
+            return;
+        };
+        if self.added_after(at) {
+            self.removed_at = None;
+        } else if self.node.committed_index() >= self.leader_commit {
+            self.removed_at = None;
             self.retire();
         }
+    }
+
+    /// Whether a committed entry after `index` adds this node again.
+    fn added_after(&self, index: u64) -> bool {
+        let hi = self.node.committed_index();
+        let lo = (index + 1).max(self.storage.first_index());
+        if hi < lo {
+            return false;
+        }
+        self.storage
+            .entries(lo, hi + 1)
+            .is_ok_and(|es| adds_node(&es, self.id))
     }
 
     fn apply_freeze(&mut self, into: u64) -> crate::Result<()> {
@@ -2085,7 +2306,17 @@ impl Server {
                 members,
             });
         }
-        if bounds.contains(at) && at != bounds.start.as_slice() {
+        let dirs = SHARD_DIRS.lock();
+        if new_dir.exists() && bounds.contains(at) && at != bounds.start.as_slice() {
+            // The child directory came first: the node founded an empty
+            // replica of the child on its leader's request, and it catches
+            // up from that leader. Keep only this shard's own half.
+            let _ = std::fs::remove_dir_all(&tmp);
+            self.db().set_bounds(Bounds {
+                start: bounds.start.clone(),
+                end: at.to_vec(),
+            })?;
+        } else if bounds.contains(at) && at != bounds.start.as_slice() {
             // Not split yet (a half-built child from a crash is discarded).
             let _ = std::fs::remove_dir_all(&tmp);
             self.db().split(at, &tmp.join("db"))?;
@@ -2116,6 +2347,7 @@ impl Server {
             drop(st);
             std::fs::rename(&tmp, &new_dir)?;
         }
+        drop(dirs);
         self.remember_child(ChildShard {
             id: new_shard,
             start: at.to_vec(),
@@ -2625,7 +2857,7 @@ impl Server {
                     }
                     EntryKind::ConfChange => {
                         if let Some((cc, ctx)) = ConfChange::decode_with_context(&e.data) {
-                            self.apply_membership(cc, ctx);
+                            self.apply_membership(cc, ctx, e.index);
                         }
                     }
                     _ => {}
@@ -2649,6 +2881,7 @@ impl Server {
             );
             self.applied = last;
             self.status.applied.store(last, Ordering::Relaxed);
+            self.retire_if_removed();
         }
 
         // 5. Reads whose index is confirmed and applied.
@@ -3124,6 +3357,7 @@ impl Server {
                 continue;
             }
             if let Some(dir) = self.child_dir(c.id) {
+                let _dirs = SHARD_DIRS.lock();
                 if !dir.exists() {
                     if let Err(e) = self.bootstrap_empty_child(c, &dir) {
                         eprintln!("rkv-{}: bootstrap child {}: {e}", self.id, c.id);
@@ -3820,6 +4054,102 @@ mod session_tests {
         assert_eq!(adopt_cluster_id(d.path(), 0).unwrap(), 0xabc);
     }
 
+    /// The probe runs on a caught-up leader of a node-hosted, live,
+    /// non-meta group only; each condition alone stops it.
+    #[test]
+    fn only_a_caught_up_live_leader_of_a_hosted_data_shard_probes() {
+        assert!(may_probe(true, false, false, true, 7));
+        assert!(!may_probe(false, false, false, true, 7), "not caught up");
+        assert!(!may_probe(true, true, false, true, 7), "frozen");
+        assert!(!may_probe(true, false, true, true, 7), "retired");
+        assert!(!may_probe(true, false, false, false, 7), "not node-hosted");
+        assert!(
+            !may_probe(true, false, false, true, META_SHARD),
+            "meta group"
+        );
+    }
+
+    /// Only voters that acknowledged nothing at this probe and the one
+    /// before are asked; the leader itself and a voter it has no progress
+    /// for never are.
+    #[test]
+    fn a_voter_is_asked_only_when_silent_at_two_probes_in_a_row() {
+        let voters = [1, 2, 3, 4];
+        let matched = |v: NodeId| match v {
+            1 => Some(0),
+            2 => Some(5),
+            3 => Some(0),
+            _ => None,
+        };
+        // First probe: 3 is silent, nobody is asked yet.
+        let (silent, ask) = silent_voters(1, &voters, matched, &[]);
+        assert_eq!((silent.clone(), ask), (vec![3], vec![]));
+        // Second probe: 3 still silent, asked.
+        assert_eq!(
+            silent_voters(1, &voters, matched, &silent),
+            (vec![3], vec![3])
+        );
+        // 2 was silent before but has acknowledged since: not asked.
+        assert_eq!(
+            silent_voters(1, &voters, matched, &[2, 3]),
+            (vec![3], vec![3])
+        );
+        // 1 is the leader, 4 has no progress entry.
+        assert_eq!(
+            silent_voters(1, &voters, matched, &[1, 4]),
+            (vec![3], vec![])
+        );
+    }
+
+    /// Only a conf change adding this very node counts as its re-add: not
+    /// one adding another node, not its own removal, not a data entry.
+    #[test]
+    fn only_an_entry_that_adds_this_node_counts_as_its_re_add() {
+        let cc = |kind, node| crate::raft::Entry {
+            term: 1,
+            index: 1,
+            kind: EntryKind::ConfChange,
+            data: ConfChange { kind, node }.encode(),
+        };
+        let data = crate::raft::Entry {
+            term: 1,
+            index: 1,
+            kind: EntryKind::Normal,
+            data: vec![0; 16],
+        };
+        let others = [
+            cc(ConfChangeKind::AddLearner, 4),
+            cc(ConfChangeKind::AddVoter, 4),
+            cc(ConfChangeKind::RemoveNode, 3),
+            data,
+        ];
+        assert!(!adds_node(&others, 3));
+        for kind in [ConfChangeKind::AddLearner, ConfChangeKind::AddVoter] {
+            let mut es = others.to_vec();
+            es.push(cc(kind, 3));
+            assert!(adds_node(&es, 3), "{kind:?}");
+        }
+    }
+
+    /// A found term is written only over an empty log: a replica that
+    /// already has entries (here a snapshot at index 10, term 1) keeps its
+    /// own term, so a stale request can never raise it past its log.
+    #[test]
+    fn a_found_term_is_not_written_over_a_log_that_has_entries() {
+        let tmp = tempfile::tempdir().unwrap();
+        let payload = encode_kvs(&[(b"k".to_vec(), b"new".to_vec())]);
+        // Voter 2 never starts: no election moves the term either.
+        let h = start_behind_a_snapshot_cfg(tmp.path(), payload, vec![1, 2], 50).unwrap();
+        let mut c = crate::replicated::Client::new(vec![h.addr.clone()]);
+        c.timeout = Duration::from_secs(20);
+        let s = match c.call(RequestKind::Status).unwrap() {
+            ResponseBody::Status(s) => s,
+            other => panic!("{other:?}"),
+        };
+        assert!(s.term < 50, "{s:?}");
+        h.stop();
+    }
+
     /// A node whose log holds a snapshot its engine never received (a
     /// crash between the two), with `payload` as that snapshot's data and
     /// an older value of `k` in the engine. Returns the start's result.
@@ -3836,6 +4166,16 @@ mod session_tests {
         dir: &std::path::Path,
         payload: Vec<u8>,
         voters: Vec<NodeId>,
+    ) -> crate::Result<ServerHandle> {
+        start_behind_a_snapshot_cfg(dir, payload, voters, 0)
+    }
+
+    /// The same, started with `found_term` (see [`ServerConfig::found_term`]).
+    fn start_behind_a_snapshot_cfg(
+        dir: &std::path::Path,
+        payload: Vec<u8>,
+        voters: Vec<NodeId>,
+        found_term: u64,
     ) -> crate::Result<ServerHandle> {
         {
             let db = Db::open(dir.join("db"), Options::default()).unwrap();
@@ -3864,7 +4204,9 @@ mod session_tests {
         for v in voters.into_iter().filter(|v| *v != 1) {
             peers.insert(v, "127.0.0.1:1".to_string());
         }
-        Server::start(ServerConfig::new(1, dir.to_path_buf(), listener, peers))
+        let mut cfg = ServerConfig::new(1, dir.to_path_buf(), listener, peers);
+        cfg.found_term = found_term;
+        Server::start(cfg)
     }
 
     #[test]

@@ -493,6 +493,140 @@ size and merges neighbours (`tests/rebalance.rs`).
 - Not built: epochs on data requests. The admin, the CLI and
   `ShardedClient::connect` use the meta group (above). (Cross-shard
   transactions, listed here before, are built: `docs/txn-2pc.md`.)
+- **A replica that missed a split is founded on request.** A node down
+  for a split of shard P got the child only by applying the split from
+  P's log or taking P's snapshot. Once P was merged away nobody could send
+  either, and the child ran on two of its three voters for good (Jepsen
+  `--meta`, CI job 154629374707). Built Dec 18; tests in
+  `tests/found_replica.rs`, `tests/found_replica_quorum.rs`,
+  `tests/split_child_after_parent_merged.rs`, and Raft and node unit
+  tests.
+  - Trigger: Raft frames cannot be it. Replica `s` listens on `base + s`,
+    so a frame for a shard the node does not host is refused by TCP. A
+    caught-up leader instead sends `FoundReplica{shard, term}` to the
+    admin port (shard 0's) of any voter that has acknowledged nothing in
+    two probes 100 ticks apart.
+  - Guard: the shard's own term and voter set, not a map epoch. A data
+    node holds no map, and a map's replica list is written after the
+    group's membership change. The node asks the shard's replicas on the
+    other nodes it knows, and every member their descriptors name (a
+    move's destination is not in its start-up list, and the move makes it
+    leader), for `Status`. It refuses if any replica, leader or not,
+    reports a term above the request's. Otherwise it needs a caught-up,
+    unfrozen leader at exactly the request's term that lists it as a
+    voter, confirmed by a majority of that leader's voters (the leader
+    included, the asking node excluded: it has no replica to count), each
+    reporting that leader, that term, the asker as a voter, and no
+    freeze. In a group of three the asker needs both other voters. Each
+    refusal (tombstone, merged away, frozen, leaderless, later term, no
+    quorum, not a voter) answers its reason.
+  - Tombstones: a replica's retire writes `<node dir>/tombstone-<shard>`
+    with the highest term the replica saw, synced (file and directory)
+    before the retire is acknowledged or announced to the node. A node
+    with a tombstone never founds that shard. Only `FoundReplica` is
+    gated: an admin join or move through a committed conf change
+    (`HostShard`, learner, voter) still brings a replica back, including
+    to a node that once hosted the shard (`a_replica_moves_back_...`).
+    Restarts and `clear_retired` leave tombstones alone.
+  - Re-adding a shard to a node with its tombstone. The admin creates
+    the replica before any membership change: `HostShard` on the
+    destination (`src/replicated/admin.rs:217`), a wait until it answers
+    `Status` (218-220), then the learner (221); it promotes only a
+    caught-up learner (250-261). A destination that is down fails the
+    first step with nothing committed, and running the move again (what
+    `resume` does, `src/replicated/meta_admin.rs:239`) finishes it once
+    the node is back (`a_re_add_to_a_tombstoned_node_that_is_down_...`).
+    So the admin path never leaves a member without a replica, and the
+    tombstone is never cleared: a shard-id key cannot tell a later join
+    from the retired replica, and clearing it would reopen `FoundReplica`
+    for a node that once voted, for no case that needs it.
+  - A replica moved back replays the group's log from its start, its own
+    old removal included, often from 256-entry batches whose commit is
+    clamped below the entry that adds it again. Applying its own removal
+    only marks it; after each apply batch it retires if it has applied up
+    to the highest commit any leader reported and no later entry adds the
+    node (`a_replica_moves_back_across_a_long_log`, 600 entries between
+    the moves; at d4cf68f, which checked only its own committed entries,
+    it retired itself and every rerun of the move did the same). A
+    removed replica that hears its removal committed still retires, also
+    when it was down before applying it (`a_removed_replica_retires_...`,
+    `a_replica_down_before_applying_its_removal_...`). Usually it never
+    hears it, because a leader drops a removed voter as soon as it
+    applies the removal; the admin's `Retire` retires it, as before, and
+    one down at that moment keeps its directory (Missed `Retire`, below).
+  - The amnesia case (verifier, PR 155). The first version founded on
+    the word of one caught-up leader at the request's term. Schedule:
+    nodes 1-3 host shard 1; node 3 stops; node 1 leads at term 3 and is
+    then cut off from 2, 3 and 4; node 3 returns and votes node 2 in at
+    term 4; node 3's replica is moved to node 4 and retired; node 1 can
+    reach node 3 again. Node 1, not yet stepped down, still answered
+    `Status` as leader at term 3 with voters [1, 2, 3]; node 3 founded an
+    empty replica on that word, node 1 sent it a snapshot, and {1, 3} was
+    a quorum of node 1's stale configuration: two leaders, diverging
+    values, a stale read. With check-quorum off on node 1 this is
+    deterministic (`a_deposed_leader_cannot_found_...`); at production
+    settings a log-sync stall of node 1 spanning the move opens it (the
+    ignored `stress_a_stalled_deposed_leader_...`, run by hand: 30 runs,
+    stall 4.3-5.3 s, the request node 1's probe would send sent by hand
+    the moment node 1 answers as leader again). At 682dd2f: founded 30,
+    two leaders acknowledging the same key 28, diverged 28, stale read
+    28. With the fix: 0 of each, every request refused for the
+    tombstone; with the tombstone check switched off, still 0, every
+    request refused for the later term node 2 reports. Without the hand
+    request node 1's own probe never landed in the window (0 of 30
+    founded at 682dd2f); the verifier's 30 production-stall runs founded
+    twice, one orphan after node 1 stepped down and one with two leaders. The root is amnesia:
+    node 3's replica had voted at term 4, then came back empty and had
+    forgotten that promise, with a term floor the stale leader set low.
+    The tombstone closes the retire case outright. The group check
+    closes the rest: the voters that elected any later leader are a
+    majority of a configuration, and a majority of the stale leader's
+    voters other than the asker meets that majority in at least one node
+    even if the asker's own forgotten vote was in it, so some answer
+    shows the later term (or the quorum is short) and the node refuses.
+  - Term floor: the highest term any answering replica reported. Since a
+    later term refuses, that is the request's term; it is computed from
+    the answers so that the floor never rests on the requester alone.
+  - Bootstrap: an empty `shard-<id>` in join mode, no log and no voters,
+    whose log starts at the confirming leader's term, so no earlier
+    leader can feed it. The leader finds index 1 compacted and sends a
+    real snapshot. A parent that applies the split later finds the child
+    directory and only trims its own bounds; one lock covers the check
+    and creation on both paths.
+  - Voting: a replica with no configuration refuses votes and pre-votes
+    and never campaigns. Refusing is always safe, while an empty voter
+    that once acknowledged entries and lost them could elect a leader
+    without them. The cost: it cannot help elect until its snapshot
+    arrives.
+  - Gaps. `Status` is not a linearizable read, and the majority of
+    answers is a point-in-time check: each answer is the replica's
+    durable term at the moment it answered, not at one instant for all.
+    Why that suffices for a replica the node never hosted: it never
+    voted, so it forgot nothing; it refuses votes until a leader at or
+    above its floor configures it; and a later leader's majority then
+    excludes it or holds its durable vote, so a stale leader cannot reach
+    a quorum through it. What remains is a lost tombstone: a node whose
+    disk was wiped after voting forgets both the vote and the tombstone.
+    The group check still refuses whenever a later term has reached any
+    voter it hears from, but in an asynchronous network an election
+    whose vote requests are delayed past the wiped node's restart and
+    its whole confirmation round could still complete after the voters
+    answered; nothing short of a read-index round per voter (or a
+    replica id in the vote, as CockroachDB keeps) closes that. A refused
+    request costs liveness: the child runs on its other voters until the
+    asker can hear a majority. No check against the meta group's map
+    epoch. The tombstone is keyed on the shard id alone, not on a
+    replica id or generation: a node never founds a shard it once
+    retired, even after a later conf change re-adds it (it then takes
+    the replica only through admin `HostShard`). Untested: a `Status`
+    answer or a descriptor for another shard is ignored (`s.shard ==
+    shard`); each shard has its own port, so only a misassigned port
+    could produce one. Also untested: the probe's call site wiring.
+    `may_probe` and `silent_voters` are unit-tested, but passing the
+    caught-up, retired or shard argument wrongly, the voter list as the
+    previous probe's silent list, or every match index as 0 survives
+    every test. Each only changes which voters are asked and when; the
+    asked node's own checks (tombstone, later term, majority) decide.
 - Known gaps:
   - **Zombie replica after a move.** A founding member of a child that was
     later moved off it, and then rebuilds the parent from a snapshot,
@@ -500,8 +634,11 @@ size and merges neighbours (`tests/rebalance.rs`).
     mode and never campaigns, but it holds a port and a directory until
     removed by hand.
   - **Missed `Retire`.** A replica that was down when a merge retired its
-    group keeps its frozen directory until someone retires it. It answers
-    only `Frozen`, so clients route around it.
+    group keeps its directory until someone retires it: frozen if it saw
+    the freeze, a stale member that never wins an election if not. It
+    answers only `Frozen` or `NotLeader`, so clients route around it, and
+    it does not stand in the way of the children split off before the
+    merge (founding, above).
 
 What exists: `Db::split(at, new_dir)` blocks writers, flushes, hard-links
 every live SSTable into `new_dir`, writes a MANIFEST there with bounds

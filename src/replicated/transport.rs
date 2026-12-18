@@ -94,6 +94,12 @@ pub struct Replier {
     to: ReplyTo,
 }
 
+impl std::fmt::Debug for Replier {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Replier")
+    }
+}
+
 #[derive(Clone)]
 enum ReplyTo {
     Tcp(Arc<Mutex<TcpStream>>),
