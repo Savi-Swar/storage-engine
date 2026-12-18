@@ -584,6 +584,90 @@ fn a_replica_moves_back_to_a_node_that_once_hosted_the_shard() {
     );
 }
 
+/// A re-add of a shard to a node that holds its tombstone, while that node
+/// is down: the admin's first step (`HostShard` on the destination) fails
+/// and nothing is committed; once the node is back, running the move
+/// again (what `resume` does) creates the replica through the admin path,
+/// tombstone or not.
+#[test]
+fn a_re_add_to_a_tombstoned_node_that_is_down_fails_cleanly_and_a_rerun_finishes_it() {
+    let all = free_bases(4, 6);
+    let first3: BTreeMap<u64, String> = all
+        .iter()
+        .filter(|(id, _)| **id <= 3)
+        .map(|(k, v)| (*k, v.clone()))
+        .collect();
+    let mut cl = Cluster::new(10_000);
+    for id in 1..=3 {
+        cl.start_node(id, first3.clone(), false);
+    }
+    let mut admin = Admin::new(ShardMap::single(first3.clone()));
+    assert_eq!(admin.split(b"g").unwrap(), 1);
+    for id in 1..=3 {
+        cl.wait_shards(id, &[0, 1]);
+    }
+    cl.start_node(4, all.clone(), true);
+    admin.add_node(4, &all[&4]);
+    admin.move_replica(1, 3, 4).unwrap();
+    cl.wait_shards(3, &[0]);
+    assert!(cl.dir.path().join("n3").join("tombstone-1").exists());
+    cl.stop(3);
+    admin.timeout = Duration::from_secs(3);
+    let e = admin.move_replica(1, 4, 3).unwrap_err().to_string();
+    let (_, s) = admin.leader(1).unwrap();
+    assert!(
+        !s.voters.contains(&3) && !s.learners.contains(&3),
+        "a failed re-add changed the group: {s:?} ({e})"
+    );
+    cl.restart(3);
+    admin.timeout = Duration::from_secs(20);
+    admin.move_replica(1, 4, 3).unwrap();
+    cl.wait_shards(3, &[0, 1]);
+    cl.wait_shards(4, &[0]);
+    let (_, s) = admin.leader(1).unwrap();
+    assert!(s.voters.contains(&3) && !s.voters.contains(&4), "{s:?}");
+}
+
+/// Moving a replica back when the group's log holds more than one append
+/// message's worth of entries (256) between the move off and the move
+/// back: the new replica applies its old removal from the first batches,
+/// before it has received the entry that adds it again, and must not
+/// retire on it.
+#[test]
+fn a_replica_moves_back_across_a_long_log() {
+    let all = free_bases(4, 6);
+    let first3: BTreeMap<u64, String> = all
+        .iter()
+        .filter(|(id, _)| **id <= 3)
+        .map(|(k, v)| (*k, v.clone()))
+        .collect();
+    let mut cl = Cluster::new(10_000);
+    for id in 1..=3 {
+        cl.start_node(id, first3.clone(), false);
+    }
+    let mut admin = Admin::new(ShardMap::single(first3.clone()));
+    assert_eq!(admin.split(b"g").unwrap(), 1);
+    for id in 1..=3 {
+        cl.wait_shards(id, &[0, 1]);
+    }
+    cl.start_node(4, all.clone(), true);
+    admin.add_node(4, &all[&4]);
+    admin.move_replica(1, 3, 4).unwrap();
+    cl.wait_shards(3, &[0]);
+    let mut c = Client::new(addrs(&all, &[1, 2, 4], 1));
+    c.timeout = Duration::from_secs(10);
+    for i in 0..600 {
+        c.put(format!("h{i:04}").as_bytes(), b"v").unwrap();
+    }
+    admin.move_replica(1, 4, 3).unwrap();
+    cl.wait_shards(3, &[0, 1]);
+    let (_, s) = admin.leader(1).unwrap();
+    assert!(s.voters.contains(&3) && s.commit > 600, "{s:?}");
+    let l = lead(&all, 1, &[1, 2, 3], 3, 0);
+    assert_eq!(l.id, 3);
+    assert_eq!(get(&all, &[3], b"h0599", 10).unwrap().as_deref(), Some("v"));
+}
+
 /// The schedule at production settings, node 1 stalled about 4.8 s in a
 /// log sync (randomized 4.3-5.3 s per run), `FR_STRESS_RUNS` runs (default
 /// 30). Counts founded replicas, writes acknowledged by node 1 after the
