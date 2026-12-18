@@ -342,16 +342,39 @@ fn the_map_survives_restarts_and_reaches_a_lagging_replica_by_snapshot() {
     for e in 2..=40 {
         c.cas(e - 1, &map(e, e)).unwrap();
     }
+    // Keep the lagger down a while before restarting it. While a peer is
+    // down, its sender drops its queue on each failed connect and then
+    // sleeps 50 ms (transport.rs `sender_loop`); appends built in that
+    // window, before the leader compacted, still carry entries 5 and up and
+    // are delivered if the peer comes back first. On macOS run 50156656922
+    // the lagger restarted 3 ms after the last write and caught up from
+    // those appends (its trace: applies 5..43, no snapshot install;
+    // docs/flakes.md). Messages to the down peer keep the sender trying:
+    // about one failed connect (and drop) per 50 ms sleep, some 20 in a
+    // second, so a second clears the queue of everything built before the
+    // compaction.
+    std::thread::sleep(Duration::from_secs(1));
     m.start_node(lagger);
     assert_eq!(m.client_for(lagger).get().unwrap(), Some(map(40, 40)));
-    assert!(
-        m.handles[&lagger]
-            .status
-            .snapshots_installed
-            .load(Ordering::Relaxed)
-            >= 1,
-        "replica {lagger} caught up without a snapshot: the test did not test it"
-    );
+    // The lagger serves that read through its own read index; still wait
+    // (bounded) for its snapshot install and for it to apply as far as the
+    // leader, rather than reading the counter at the instant of the read.
+    let now = m.wait_leader(Some(lagger));
+    let target = m.handles[&now].status.applied.load(Ordering::Relaxed);
+    let lag = &m.handles[&lagger].status;
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while lag.snapshots_installed.load(Ordering::Relaxed) == 0
+        || lag.applied.load(Ordering::Relaxed) < target
+    {
+        assert!(
+            Instant::now() < deadline,
+            "replica {lagger} installed {} snapshots and applied {} of {target} in 10 s: \
+             it did not catch up from a snapshot, so the test did not test it",
+            lag.snapshots_installed.load(Ordering::Relaxed),
+            lag.applied.load(Ordering::Relaxed),
+        );
+        std::thread::sleep(Duration::from_millis(10));
+    }
 
     // Stop and start every replica on its directory: the map is kept, and
     // the peers find each other at their own addresses again (persisted
