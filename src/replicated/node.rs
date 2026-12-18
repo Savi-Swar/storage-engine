@@ -366,6 +366,12 @@ fn confirm_voter(cfg: &NodeConfig, shard: u64, term: u64) -> Result<u64, String>
             }
         }
     }
+    judge(cfg.id, term, &answers)
+}
+
+/// The decision of [`confirm_voter`] from the `Status` answers of the
+/// shard's other replicas (`answers`, by node; `me` is the asking node).
+fn judge(me: NodeId, term: u64, answers: &BTreeMap<NodeId, StatusInfo>) -> Result<u64, String> {
     // Any replica at a later term: the request is stale, whoever leads.
     if let Some(s) = answers
         .values()
@@ -403,33 +409,36 @@ fn confirm_voter(cfg: &NodeConfig, shard: u64, term: u64) -> Result<u64, String>
     if l.frozen {
         return Err(format!("its leader on node {n} is frozen (merging away)"));
     }
-    if !l.voters.contains(&cfg.id) {
+    if !l.voters.contains(&me) {
         return Err(format!(
             "its leader on node {n} at term {} lists voters {:?}",
             l.term, l.voters
         ));
     }
     let need = l.voters.len() / 2 + 1;
-    let confirmed: Vec<NodeId> = l
-        .voters
-        .iter()
-        .copied()
-        .filter(|v| *v != cfg.id)
-        .filter(|v| {
-            answers.get(v).is_some_and(|s| {
-                s.term == term
-                    && (s.id == n || s.leader == n)
-                    && s.voters.contains(&cfg.id)
-                    && !s.frozen
-            })
-        })
-        .collect();
+    let mut confirmed = Vec::new();
+    let mut not = Vec::new();
+    for v in l.voters.iter().copied().filter(|v| *v != me) {
+        match answers.get(&v) {
+            None => not.push(format!("node {v} did not answer")),
+            Some(s) if s.term != term => not.push(format!("node {v} is at term {}", s.term)),
+            Some(s) if s.id != n && s.leader != n => {
+                not.push(format!("node {v} reports leader {}", s.leader))
+            }
+            Some(s) if !s.voters.contains(&me) => {
+                not.push(format!("node {v} lists voters {:?}", s.voters))
+            }
+            Some(s) if s.frozen => not.push(format!("node {v} is frozen")),
+            Some(_) => confirmed.push(v),
+        }
+    }
     if confirmed.len() < need {
         return Err(format!(
             "no quorum: {} of the {} voters node {n} lists at term {term} confirm it \
-             (need {need}; confirmed by {confirmed:?}; this node has no replica to count)",
+             (need {need}; confirmed by {confirmed:?}; this node has no replica to count; {})",
             confirmed.len(),
-            l.voters.len()
+            l.voters.len(),
+            not.join(", ")
         ));
     }
     Ok(answers.values().map(|s| s.term).max().unwrap_or(term))
@@ -681,6 +690,119 @@ mod tests {
             .map(|e| e.unwrap().file_name())
             .collect();
         assert_eq!(left, vec![std::ffi::OsString::from("marker")]);
+    }
+
+    /// A replica's `Status` answer, as [`judge`] reads it.
+    fn st(id: NodeId, term: u64, leader: NodeId, voters: &[NodeId]) -> StatusInfo {
+        StatusInfo {
+            shard: 2,
+            id,
+            term,
+            leader,
+            is_leader: leader == id,
+            voters: voters.to_vec(),
+            ..Default::default()
+        }
+    }
+
+    fn answers(list: Vec<StatusInfo>) -> BTreeMap<NodeId, StatusInfo> {
+        list.into_iter().map(|s| (s.id, s)).collect()
+    }
+
+    #[track_caller]
+    fn refused(r: Result<u64, String>, why: &str) {
+        match r {
+            Err(e) if e.contains(why) => {}
+            other => panic!("want a refusal because {why:?}, got {other:?}"),
+        }
+    }
+
+    /// Node 3 asks at term 5; node 1 leads [1, 2, 3]. Node 2 confirms only
+    /// if it reports that term, that leader, node 3 among its voters, and
+    /// no freeze: each condition alone refuses (no quorum: 1 of 3).
+    #[test]
+    fn a_voter_confirms_only_at_the_term_under_the_leader_listing_the_asker_unfrozen() {
+        let leader = st(1, 5, 1, &[1, 2, 3]);
+        let ok = st(2, 5, 1, &[1, 2, 3]);
+        assert_eq!(
+            judge(3, 5, &answers(vec![leader.clone(), ok.clone()])),
+            Ok(5)
+        );
+        let cases = [
+            (st(2, 4, 1, &[1, 2, 3]), "node 2 is at term 4"),
+            (st(2, 5, 0, &[1, 2, 3]), "node 2 reports leader 0"),
+            (st(2, 5, 1, &[1, 2]), "node 2 lists voters [1, 2]"),
+            (
+                StatusInfo {
+                    frozen: true,
+                    ..ok.clone()
+                },
+                "node 2 is frozen",
+            ),
+        ];
+        for (two, why) in cases {
+            let r = judge(3, 5, &answers(vec![leader.clone(), two]));
+            refused(
+                r.clone(),
+                "no quorum: 1 of the 3 voters node 1 lists at term 5",
+            );
+            refused(r, why);
+        }
+        refused(
+            judge(3, 5, &answers(vec![leader.clone()])),
+            "node 2 did not answer",
+        );
+    }
+
+    /// The other refusals, each on its own: a later term anywhere (leader
+    /// or not), no leader, a leader at an earlier term, a frozen leader, a
+    /// leader that does not list the asker; and a five-voter group needs
+    /// three of the four others.
+    #[test]
+    fn judge_refuses_each_stale_or_unconfirmed_request_and_counts_a_majority() {
+        let leader = st(1, 5, 1, &[1, 2, 3]);
+        refused(
+            judge(
+                3,
+                5,
+                &answers(vec![leader.clone(), st(2, 6, 0, &[1, 2, 3])]),
+            ),
+            "node 2 reports term 6, above the request's term 5",
+        );
+        refused(
+            judge(
+                3,
+                4,
+                &answers(vec![leader.clone(), st(2, 5, 1, &[1, 2, 3])]),
+            ),
+            "below its leader's term 5 (node 1)",
+        );
+        refused(
+            judge(3, 5, &answers(vec![st(2, 5, 0, &[1, 2, 3])])),
+            "no leader answers",
+        );
+        refused(
+            judge(3, 6, &answers(vec![leader.clone()])),
+            "no leader at the request's term 6 or later (node 1 leads at term 5)",
+        );
+        let frozen = StatusInfo {
+            frozen: true,
+            ..leader.clone()
+        };
+        refused(judge(3, 5, &answers(vec![frozen])), "is frozen");
+        refused(
+            judge(3, 5, &answers(vec![st(1, 5, 1, &[1, 2])])),
+            "at term 5 lists voters [1, 2]",
+        );
+        let five = [1, 2, 3, 4, 5];
+        let two_of_four = answers(vec![st(1, 5, 1, &five), st(2, 5, 1, &five)]);
+        refused(judge(3, 5, &two_of_four), "no quorum: 2 of the 5 voters");
+        let three = answers(vec![
+            st(1, 5, 1, &five),
+            st(2, 5, 1, &five),
+            st(4, 5, 1, &five),
+        ]);
+        assert_eq!(judge(3, 5, &three), Ok(5));
     }
 
     #[test]

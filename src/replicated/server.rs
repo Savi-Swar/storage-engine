@@ -721,8 +721,9 @@ pub struct Server {
     /// The index of an applied entry that removes this node, while it may
     /// still be followed by one that adds it again (see `retire_if_removed`).
     removed_at: Option<u64>,
-    /// The highest commit index a leader's append or heartbeat at our term
-    /// or later has reported, before it is clamped to our own log.
+    /// The highest commit index a leader's append or heartbeat has
+    /// reported since this replica started, before it is clamped to our
+    /// own log.
     leader_commit: u64,
     /// This incarnation's first request id.
     first_req: u64,
@@ -1066,9 +1067,9 @@ impl Server {
                         Event::Raft(m, from_addr) => {
                             self.read_stats.msgs_in += 1;
                             self.learn_peer(&m, &from_addr);
-                            if matches!(m.typ, MsgType::AppendEntries | MsgType::Heartbeat)
-                                && m.term >= self.node.term()
-                            {
+                            // Any leader's commit index is committed in the
+                            // group, so even a stale one only delays a retire.
+                            if matches!(m.typ, MsgType::AppendEntries | MsgType::Heartbeat) {
                                 self.leader_commit = self.leader_commit.max(m.commit);
                             }
                             self.node.step(m);

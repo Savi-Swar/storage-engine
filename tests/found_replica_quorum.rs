@@ -668,6 +668,98 @@ fn a_replica_moves_back_across_a_long_log() {
     assert_eq!(get(&all, &[3], b"h0599", 10).unwrap().as_deref(), Some("v"));
 }
 
+/// Nodes 1-3 host shard 1, led by node 1. Node 3 is removed by a bare
+/// conf change, with no `Retire` sent. A leader drops a removed voter as
+/// soon as it applies the removal, so the removed replica normally never
+/// hears that its removal committed (the admin's `Retire` retires it); to
+/// make it hear, node 1 holds its applies until node 3 has the commit.
+/// Node 3's replica then applies its own removal and, with nothing after
+/// it adding node 3 again, retires: its directory goes and its tombstone
+/// is written. `down`: node 3 holds its applies too, goes down with the
+/// removal committed but not applied, and applies it on restart.
+fn removed_replica_retires(down: bool) {
+    let all = free_bases(3, 6);
+    let mut cl = Cluster::new(10_000);
+    for id in 1..=3 {
+        cl.start_node(id, all.clone(), false);
+    }
+    let mut admin = Admin::new(ShardMap::single(all.clone()));
+    assert_eq!(admin.split(b"g").unwrap(), 1);
+    for id in 1..=3 {
+        cl.wait_shards(id, &[0, 1]);
+    }
+    let l = lead(&all, 1, &[1, 2, 3], 1, 0);
+    assert!(cl.running[&1].hold_apply(1, true));
+    if down {
+        assert!(cl.running[&3].hold_apply(1, true));
+    }
+    // Answered at apply, which node 1 holds: sent from a thread.
+    let a = all.clone();
+    let remover = std::thread::spawn(move || {
+        let mut c = Client::new(vec![shard_addr(&a[&1], 1).unwrap()]);
+        c.timeout = Duration::from_secs(20);
+        c.call(RequestKind::ConfChange {
+            kind: 2,
+            node: 3,
+            addr: String::new(),
+        })
+    });
+    // Node 3 hears the removal committed (node 1 still sends to it).
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        // Not holding its applies, node 3 may retire as soon as it hears.
+        let s3 = st(&all[&3], 1);
+        if s3.as_ref().is_some_and(|s| s.commit > l.commit) || !cl.shards_of(3).contains(&1) {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "node 3 never heard the commit: {s3:?}"
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    if down {
+        assert_eq!(cl.shards_of(3), vec![0, 1]);
+        cl.stop(3);
+        assert!(cl.running[&1].hold_apply(1, false));
+        cl.restart(3);
+    }
+    // The node stops the replica, then removes its directory.
+    let n3 = cl.dir.path().join("n3");
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while cl.shards_of(3) != vec![0] || n3.join("shard-1").exists() {
+        assert!(
+            Instant::now() < deadline,
+            "node 3 never retired its removed replica: {:?}",
+            cl.shards_of(3)
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert!(n3.join("tombstone-1").exists());
+    assert!(cl.running[&1].hold_apply(1, false));
+    // Its client may have resent while the first was held ("membership
+    // change in progress"): the group's own view is what counts.
+    let _ = remover.join();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while !admin.leader(1).is_ok_and(|(_, s)| s.voters == [1, 2]) {
+        assert!(
+            Instant::now() < deadline,
+            "the removal never applied on node 1"
+        );
+        std::thread::sleep(Duration::from_millis(30));
+    }
+}
+
+#[test]
+fn a_removed_replica_retires_on_applying_its_removal() {
+    removed_replica_retires(false);
+}
+
+#[test]
+fn a_replica_down_before_applying_its_removal_retires_after_restart() {
+    removed_replica_retires(true);
+}
+
 /// The schedule at production settings, node 1 stalled about 4.8 s in a
 /// log sync (randomized 4.3-5.3 s per run), `FR_STRESS_RUNS` runs (default
 /// 30). Counts founded replicas, writes acknowledged by node 1 after the
