@@ -342,13 +342,22 @@ fn the_map_survives_restarts_and_reaches_a_lagging_replica_by_snapshot() {
     for e in 2..=40 {
         c.cas(e - 1, &map(e, e)).unwrap();
     }
+    // Keep the lagger down a while before restarting it. While a peer is
+    // down, its sender drops its queue on each failed connect and then
+    // sleeps 50 ms (transport.rs `sender_loop`); appends built in that
+    // window, before the leader compacted, still carry entries 5 and up and
+    // are delivered if the peer comes back first. On macOS run 50156656922
+    // the lagger restarted 3 ms after the last write and caught up from
+    // those appends (its trace: applies 5..43, no snapshot install;
+    // docs/flakes.md). The heartbeats to the down peer trigger a failed
+    // connect every tick, so a second clears the queue of everything built
+    // before the compaction.
+    std::thread::sleep(Duration::from_secs(1));
     m.start_node(lagger);
     assert_eq!(m.client_for(lagger).get().unwrap(), Some(map(40, 40)));
-    // That read proves nothing about the lagger: the client follows its
-    // NotLeader hint, so the leader answered it. Wait (bounded) for the
-    // lagger itself to install a snapshot and apply as far as the leader,
-    // rather than reading its counter at once (macOS run 50156656922 read it
-    // before the install landed; docs/flakes.md).
+    // The lagger serves that read through its own read index; still wait
+    // (bounded) for its snapshot install and for it to apply as far as the
+    // leader, rather than reading the counter at the instant of the read.
     let now = m.wait_leader(Some(lagger));
     let target = m.handles[&now].status.applied.load(Ordering::Relaxed);
     let lag = &m.handles[&lagger].status;
