@@ -446,7 +446,7 @@ leader. A replica that never came up is found only by the comparison of
 the registers replica by replica (exit 2, "final state differs"), which
 is how a node that missed a split of a shard merged away before it came
 back showed in CI (job 154629374707: its replica of the split's child
-never started).
+never started; fixed by PR 155).
 
 Covered by unit tests in `src/map_check.rs` and `src/bin/jepsen.rs`: each
 check's rule, the report's verdict lists, `settle`, `wait_admins` and the
@@ -454,7 +454,11 @@ recording of a map read. Covered only by real runs (the CI step and the
 negative control): the glue of `final_checks` (the resume loop, asking
 the leaders, the final reads), of `after` (the read of the map behind
 `acknowledged_changes_recorded`) and of `MetaRouted::seen` (a client's
-epoch after each request).
+epoch after each request). Covered by no committed check: `main`'s exit
+wiring of `ends_invalid` (that a violation beside a node problem exits 1,
+not 4); the function itself is unit-tested, and a run with a foreign
+signal on the negative-control build exited 1 by hand, but neither CI
+nor the negative control has a node problem beside a violation.
 
 The Q2 target is 10 hours, zero violations; Q3 is 50 hours total including
 snapshot-isolation anomaly checking. Every run records the machine, the

@@ -3813,6 +3813,19 @@ mod tests {
         assert!(r.undecided.is_empty(), "{:?}", r.undecided);
         let r = run(&|r| r.counts.lock().unwrap().splits = 0);
         assert!(r.undecided.iter().any(|u| u.contains("no admin change")));
+        // ... and a map that never changed asks nothing of clients that
+        // never refreshed.
+        let r = run(&|r| {
+            r.counts.lock().unwrap().splits = 0;
+            r.client_map.lock().unwrap().refreshed = 0;
+        });
+        assert!(
+            !r.undecided
+                .iter()
+                .any(|u| u.contains("client_epoch_never_goes_back")),
+            "{:?}",
+            r.undecided
+        );
         let r = run(&|r| r.acks_unverified.lock().unwrap().push("x".into()));
         assert_eq!(r.undecided.len(), 1);
         assert!(r.undecided[0].contains("acknowledged_changes_recorded"));
