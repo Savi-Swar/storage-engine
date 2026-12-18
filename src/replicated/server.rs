@@ -998,7 +998,7 @@ impl Server {
                     next_tick = now + tick; // fell behind; do not burst
                 }
                 self.expire();
-                if self.ticks % FOUND_PROBE_TICKS == 0 {
+                if self.ticks.is_multiple_of(FOUND_PROBE_TICKS) {
                     self.probe_silent_voters();
                 }
                 // Reads released by `HoldReads` (test failpoint).
