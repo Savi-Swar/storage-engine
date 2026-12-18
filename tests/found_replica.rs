@@ -84,7 +84,20 @@ fn found_requests_for_a_merged_away_shard_a_stale_term_or_a_removed_voter_are_re
     admin.add_node(4, &all[&4]);
     admin.move_replica(1, 3, 4).unwrap();
     cl.wait_shards(3, &[0]);
-    let (_, s1) = admin.leader(1).unwrap();
+    // Leadership on node 4, which node 3's start-up node list does not
+    // name: node 3 must find the leader through the group's own members.
+    let deadline = Instant::now() + Duration::from_secs(30);
+    let s1 = loop {
+        let (l, s) = admin.leader(1).unwrap();
+        if l == 4 {
+            break s;
+        }
+        assert!(Instant::now() < deadline, "node 4 never led shard 1");
+        let mut c = Client::new(vec![shard_addr(&all[&l], 1).unwrap()]);
+        c.timeout = Duration::from_secs(2);
+        let _ = c.call(RequestKind::TransferLeader { to: 4 });
+        std::thread::sleep(Duration::from_millis(300));
+    };
     assert!(!s1.voters.contains(&3), "{:?}", s1.voters);
     assert_refused(
         found_with_leader(&all[&3], 1, s1.term - 1),
