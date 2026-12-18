@@ -467,6 +467,11 @@ pub struct ServerConfig {
     /// `dir/CLUSTER` on first start; a later start with another id fails.
     /// See [`super::transport`] for how connections are checked.
     pub cluster_id: u64,
+    /// A replica founded on a leader's `FoundReplica`: the term of the
+    /// leader that confirmed it. A fresh log starts at this term, so the
+    /// replica takes no snapshot or entries from an earlier leader (0:
+    /// not founded).
+    pub found_term: u64,
 }
 
 impl ServerConfig {
@@ -497,6 +502,7 @@ impl ServerConfig {
             trace_mb: 0,
             check_quorum: true,
             cluster_id: 0,
+            found_term: 0,
         }
     }
 }
@@ -737,6 +743,17 @@ impl Server {
             .map_err(|e| crate::Error::Corruption(format!("raft log: {e:?}")))?;
         if !conf.voters.is_empty() && storage.last_index() == 0 && storage.first_index() == 1 {
             bootstrap_log(&storage, &conf)?;
+        }
+        if cfg.found_term > storage.initial_state().0.term && storage.last_index() == 0 {
+            let err = |e| crate::Error::Corruption(format!("raft found term: {e:?}"));
+            storage
+                .set_hard_state(crate::raft::HardState {
+                    term: cfg.found_term,
+                    vote: None,
+                    commit: 0,
+                })
+                .map_err(err)?;
+            storage.sync().map_err(err)?;
         }
         let mut rcfg = Config::new(cfg.id);
         rcfg.election_tick = cfg.election_tick;

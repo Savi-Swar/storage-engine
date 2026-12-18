@@ -39,7 +39,11 @@ fn a_replica_that_missed_a_split_gets_the_child_after_the_parent_is_merged_away(
     }
     // Node 3 comes back. The map says shard 2 has replicas on 1, 2 and 3.
     cl.restart(3);
-    let deadline = Instant::now() + Duration::from_secs(40);
+    // Founding takes about a second here: two leader probes 100 ticks of
+    // 5 ms apart, then the node's check. 15 s leaves a loaded machine
+    // ten times that and more (it was 40 s before the fix, when this
+    // waited for anything at all).
+    let deadline = Instant::now() + Duration::from_secs(15);
     let mut seen = cl.shards_of(3);
     while !seen.contains(&2) && Instant::now() < deadline {
         std::thread::sleep(Duration::from_millis(200));
@@ -48,7 +52,7 @@ fn a_replica_that_missed_a_split_gets_the_child_after_the_parent_is_merged_away(
     let leader = admin.leader(2).map(|(n, st)| (n, st.voters));
     assert!(
         seen.contains(&2),
-        "40 s after node 3 came back it hosts shards {seen:?} and no replica of shard 2; \
+        "15 s after node 3 came back it hosts shards {seen:?} and no replica of shard 2; \
          shard 2's leader and voters: {leader:?}"
     );
 }

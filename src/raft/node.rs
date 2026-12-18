@@ -938,9 +938,15 @@ impl<S: Storage> RawNode<S> {
                 true
             }
             MsgType::RequestVote | MsgType::RequestPreVote => {
-                let can_vote = self.vote == Some(m.from)
+                // A replica with no configuration (founded empty, waiting
+                // for its leader's snapshot) never votes: if it once
+                // acknowledged entries and lost them, its empty log would
+                // let a candidate without them win.
+                let configured = !self.prs.is_empty();
+                let can_vote = configured
+                    && (self.vote == Some(m.from)
                     || (self.vote.is_none() && self.leader.is_none())
-                    || (m.typ == MsgType::RequestPreVote && m.term > self.term);
+                    || (m.typ == MsgType::RequestPreVote && m.term > self.term));
                 let resp_type = if m.typ == MsgType::RequestVote {
                     MsgType::RequestVoteResponse
                 } else {
@@ -2032,6 +2038,8 @@ mod tests {
         let mut v = vote_request(MsgType::RequestVote, 2, 3, 3);
         v.index = 5;
         v.log_term = 2;
+        // A transfer's vote: past the leader lease the snapshot started.
+        v.context = b"transfer".to_vec();
         n.step(v);
         let out = drain(&mut n, &mut applied);
         assert!(

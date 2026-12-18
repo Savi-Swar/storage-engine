@@ -119,7 +119,7 @@ impl Node {
         let (tx, rx) = mpsc::channel::<Option<NodeEvent>>();
         let shards = Arc::new(Mutex::new(BTreeMap::new()));
         for id in ids {
-            let h = start_shard(&cfg, id, tx.clone(), join_first)?;
+            let h = start_shard(&cfg, id, tx.clone(), join_first, 0)?;
             shards.lock().insert(id, h);
         }
         let spawner = {
@@ -191,7 +191,7 @@ fn handle_event(cfg: &NodeConfig, shards: &Shards, tx: &Sender<Option<NodeEvent>
             if shards.lock().contains_key(&shard) {
                 return;
             }
-            match start_shard(cfg, shard, tx.clone(), false) {
+            match start_shard(cfg, shard, tx.clone(), false, 0) {
                 Ok(h) => {
                     shards.lock().insert(shard, h);
                 }
@@ -207,7 +207,7 @@ fn handle_event(cfg: &NodeConfig, shards: &Shards, tx: &Sender<Option<NodeEvent>
                 eprintln!("rkv node {}: host shard {shard}: {e}", cfg.id);
                 return;
             }
-            match start_shard(cfg, shard, tx.clone(), true) {
+            match start_shard(cfg, shard, tx.clone(), true, 0) {
                 Ok(h) => {
                     shards.lock().insert(shard, h);
                 }
@@ -229,7 +229,7 @@ fn handle_event(cfg: &NodeConfig, shards: &Shards, tx: &Sender<Option<NodeEvent>
                 return;
             }
             if confirmed {
-                let body = found(cfg, shards, tx, shard);
+                let body = found(cfg, shards, tx, shard, term);
                 replier.reply(&Response { id, body });
                 return;
             }
@@ -282,7 +282,7 @@ fn handle_event(cfg: &NodeConfig, shards: &Shards, tx: &Sender<Option<NodeEvent>
             // non-member replica there.
             if shard == 0 {
                 let _ = std::fs::create_dir_all(&dir);
-                match start_shard(cfg, 0, tx.clone(), true) {
+                match start_shard(cfg, 0, tx.clone(), true, 0) {
                     Ok(h) => {
                         shards.lock().insert(0, h);
                     }
@@ -293,9 +293,10 @@ fn handle_event(cfg: &NodeConfig, shards: &Shards, tx: &Sender<Option<NodeEvent>
     }
 }
 
-/// Whether a current leader of `shard` lists this node as a voter: a
-/// caught-up leader, at `term` or later, of a group that is not frozen (a
-/// frozen one is being merged away). The node holds no shard map, and the
+/// Whether the current leader of `shard` lists this node as a voter: a
+/// caught-up leader at exactly `term` (an earlier term's request is stale;
+/// a later one's is not confirmed by anyone yet) of a group that is not
+/// frozen (a frozen one is being merged away). The node holds no shard map, and the
 /// group's own membership is newer than any map's (an admin writes the map
 /// after the change), so the group is asked: its replicas on the other
 /// nodes, by `Status`.
@@ -321,6 +322,12 @@ fn confirm_voter(cfg: &NodeConfig, shard: u64, term: u64) -> Result<(), String> 
         }
         if s.frozen {
             return Err(format!("its leader on node {n} is frozen (merging away)"));
+        }
+        if s.term > term {
+            return Err(format!(
+                "the request's term {term} is below its leader's term {} (node {n})",
+                s.term
+            ));
         }
         if s.term < term {
             seen.push(format!("node {n} leads at term {}", s.term));
@@ -352,6 +359,7 @@ fn found(
     shards: &Shards,
     tx: &Sender<Option<NodeEvent>>,
     shard: u64,
+    term: u64,
 ) -> ResponseBody {
     let dir = cfg.dir.join(format!("shard-{shard}"));
     {
@@ -363,7 +371,7 @@ fn found(
             return ResponseBody::Error(format!("found shard {shard}: {e}"));
         }
     }
-    match start_shard(cfg, shard, tx.clone(), true) {
+    match start_shard(cfg, shard, tx.clone(), true, term) {
         Ok(h) => {
             eprintln!("rkv node {}: founded an empty replica of shard {shard}", cfg.id);
             shards.lock().insert(shard, h);
@@ -396,6 +404,7 @@ fn start_shard(
     shard: u64,
     tx: Sender<Option<NodeEvent>>,
     join: bool,
+    found_term: u64,
 ) -> crate::Result<ServerHandle> {
     // A shard other than 0 with no raft log yet is an empty child replica
     // waiting for its leader's snapshot: it must not assume the node-wide
@@ -462,11 +471,44 @@ fn start_shard(
     sc.join = join;
     sc.trace_mb = cfg.trace_mb;
     sc.cluster_id = cfg.cluster_id;
+    sc.found_term = found_term;
     Server::start(sc)
 }
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+
+    /// A replica founded on a leader's request starts at that leader's
+    /// term, so no leader of an earlier term can hand it a snapshot or
+    /// entries (the Raft side: `a_replica_with_no_configuration_takes_state_only_from_a_leader_at_its_term_or_later`).
+    /// Nothing else talks to it here, so its term stays where founding
+    /// put it.
+    #[test]
+    fn a_founded_replica_starts_at_the_confirming_leaders_term() {
+        let dir = tempfile::tempdir().unwrap();
+        let base = {
+            let l = TcpListener::bind("127.0.0.1:0").unwrap();
+            l.local_addr().unwrap().to_string()
+        };
+        let nodes: BTreeMap<NodeId, String> =
+            [(1, base), (2, "127.0.0.1:9".to_string())].into_iter().collect();
+        let mut cfg = NodeConfig::new(1, dir.path().join("n1"), nodes);
+        cfg.sync = false;
+        let (tx, _rx) = mpsc::channel();
+        let shards: Shards = Arc::new(Mutex::new(BTreeMap::new()));
+        assert_eq!(found(&cfg, &shards, &tx, 0, 7), ResponseBody::Ok);
+        let h = shards.lock().remove(&0).unwrap();
+        let mut c = super::super::Client::new(vec![h.addr.clone()]);
+        c.timeout = Duration::from_secs(5);
+        let s = match c.call(RequestKind::Status).unwrap() {
+            ResponseBody::Status(s) => s,
+            other => panic!("{other:?}"),
+        };
+        assert_eq!((s.term, s.leader, s.voters.len()), (7, 0, 0), "{s:?}");
+        h.stop();
+    }
+
     #[test]
     fn a_retired_directory_name_uses_wall_clock_nanoseconds() {
         let ns = 1_767_225_600_123_456_789i64;
