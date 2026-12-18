@@ -1813,7 +1813,7 @@ impl Server {
             for addr in targets {
                 let mut c = super::Client::new(vec![addr]);
                 c.timeout = Duration::from_secs(1);
-                c.rpc_timeout = Duration::from_secs(5);
+                c.rpc_timeout = Duration::from_secs(10);
                 c.cluster = cluster;
                 let _ = c.call(RequestKind::FoundReplica { shard, term });
             }

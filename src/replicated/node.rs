@@ -308,8 +308,8 @@ fn confirm_voter(cfg: &NodeConfig, shard: u64, term: u64) -> Result<(), String> 
             continue;
         };
         let mut c = super::Client::new(vec![addr]);
-        c.timeout = Duration::from_secs(1);
-        c.rpc_timeout = Duration::from_secs(1);
+        c.timeout = Duration::from_secs(2);
+        c.rpc_timeout = Duration::from_secs(2);
         c.cluster = cfg.cluster_id;
         let s = match c.call(RequestKind::Status) {
             Ok(ResponseBody::Status(s)) if s.shard == shard => s,

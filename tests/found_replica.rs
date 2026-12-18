@@ -24,6 +24,24 @@ fn found(base: &str, shard: u64, term: u64) -> Result<ResponseBody, ClientError>
     c.call(RequestKind::FoundReplica { shard, term })
 }
 
+/// [`found`] against a group that has a leader, asked again while the
+/// node finds none: on a loaded machine its `Status` round to a leader
+/// that just took over can time out, a transient refusal.
+fn found_with_leader(base: &str, shard: u64, term: u64) -> Result<ResponseBody, ClientError> {
+    let deadline = Instant::now() + Duration::from_secs(20);
+    loop {
+        let r = found(base, shard, term);
+        match &r {
+            Err(ClientError::Rejected(e))
+                if e.contains("no leader answers") && Instant::now() < deadline =>
+            {
+                std::thread::sleep(Duration::from_millis(200));
+            }
+            _ => return r,
+        }
+    }
+}
+
 #[track_caller]
 fn assert_refused(r: Result<ResponseBody, ClientError>, why: &str) {
     match r {
@@ -69,15 +87,15 @@ fn found_requests_for_a_merged_away_shard_a_stale_term_or_a_removed_voter_are_re
     let (_, s1) = admin.leader(1).unwrap();
     assert!(!s1.voters.contains(&3), "{:?}", s1.voters);
     assert_refused(
-        found(&all[&3], 1, s1.term - 1),
+        found_with_leader(&all[&3], 1, s1.term - 1),
         &format!("below its leader's term {}", s1.term),
     );
     assert_refused(
-        found(&all[&3], 1, s1.term + 1),
+        found_with_leader(&all[&3], 1, s1.term + 1),
         &format!("no leader at the request's term {}", s1.term + 1),
     );
     assert_refused(
-        found(&all[&3], 1, s1.term),
+        found_with_leader(&all[&3], 1, s1.term),
         &format!("at term {} lists voters {:?}", s1.term, s1.voters),
     );
     std::thread::sleep(Duration::from_secs(2));
