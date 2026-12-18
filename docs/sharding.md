@@ -498,8 +498,9 @@ size and merges neighbours (`tests/rebalance.rs`).
   P's log or taking P's snapshot. Once P was merged away nobody could send
   either, and the child ran on two of its three voters for good (Jepsen
   `--meta`, CI job 154629374707). Built Dec 18; tests in
-  `tests/found_replica.rs`, `tests/split_child_after_parent_merged.rs`,
-  and Raft and node unit tests.
+  `tests/found_replica.rs`, `tests/found_replica_quorum.rs`,
+  `tests/split_child_after_parent_merged.rs`, and Raft and node unit
+  tests.
   - Trigger: Raft frames cannot be it. Replica `s` listens on `base + s`,
     so a frame for a shard the node does not host is refused by TCP. A
     caught-up leader instead sends `FoundReplica{shard, term}` to the
@@ -510,10 +511,47 @@ size and merges neighbours (`tests/rebalance.rs`).
     group's membership change. The node asks the shard's replicas on the
     other nodes it knows, and every member their descriptors name (a
     move's destination is not in its start-up list, and the move makes it
-    leader), for `Status`. It founds only if a caught-up, unfrozen leader
-    at exactly the request's term lists it as a voter. Each
-    refusal (merged away, frozen, leaderless, stale or unconfirmed term,
-    not a voter) answers its reason.
+    leader), for `Status`. It refuses if any replica, leader or not,
+    reports a term above the request's. Otherwise it needs a caught-up,
+    unfrozen leader at exactly the request's term that lists it as a
+    voter, confirmed by a majority of that leader's voters (the leader
+    included, the asking node excluded: it has no replica to count), each
+    reporting that leader, that term, the asker as a voter, and no
+    freeze. In a group of three the asker needs both other voters. Each
+    refusal (tombstone, merged away, frozen, leaderless, later term, no
+    quorum, not a voter) answers its reason.
+  - Tombstones: a replica's retire writes `<node dir>/tombstone-<shard>`
+    with the highest term the replica saw, synced (file and directory)
+    before the retire is acknowledged or announced to the node. A node
+    with a tombstone never founds that shard. Only `FoundReplica` is
+    gated: an admin join or move through a committed conf change
+    (`HostShard`, learner, voter) still brings a replica back, including
+    to a node that once hosted the shard (`a_replica_moves_back_...`).
+    Restarts and `clear_retired` leave tombstones alone.
+  - The amnesia case (verifier, PR 155). The first version founded on
+    the word of one caught-up leader at the request's term. Schedule:
+    nodes 1-3 host shard 1; node 3 stops; node 1 leads at term 3 and is
+    then cut off from 2, 3 and 4; node 3 returns and votes node 2 in at
+    term 4; node 3's replica is moved to node 4 and retired; node 1 can
+    reach node 3 again. Node 1, not yet stepped down, still answered
+    `Status` as leader at term 3 with voters [1, 2, 3]; node 3 founded an
+    empty replica on that word, node 1 sent it a snapshot, and {1, 3} was
+    a quorum of node 1's stale configuration: two leaders, diverging
+    values, a stale read. With check-quorum off on node 1 this is
+    deterministic (`a_deposed_leader_cannot_found_...`); at production
+    settings a log-sync stall of node 1 spanning the move opens it (the
+    ignored `stress_a_stalled_deposed_leader_...`). The root is amnesia:
+    node 3's replica had voted at term 4, then came back empty and had
+    forgotten that promise, with a term floor the stale leader set low.
+    The tombstone closes the retire case outright. The group check
+    closes the rest: the voters that elected any later leader are a
+    majority of a configuration, and a majority of the stale leader's
+    voters other than the asker meets that majority in at least one node
+    even if the asker's own forgotten vote was in it, so some answer
+    shows the later term (or the quorum is short) and the node refuses.
+  - Term floor: the highest term any answering replica reported. Since a
+    later term refuses, that is the request's term; it is computed from
+    the answers so that the floor never rests on the requester alone.
   - Bootstrap: an empty `shard-<id>` in join mode, no log and no voters,
     whose log starts at the confirming leader's term, so no earlier
     leader can feed it. The leader finds index 1 compacted and sends a
@@ -525,11 +563,24 @@ size and merges neighbours (`tests/rebalance.rs`).
     that once acknowledged entries and lost them could elect a leader
     without them. The cost: it cannot help elect until its snapshot
     arrives.
-  - Gaps. `Status` is not a read index: a leader deposed by a membership
-    change it has not heard of can still confirm, and the node founds an
-    empty replica no leader ever contacts. That orphan directory and its
-    port stay until removed by hand; nothing cleans it up yet. No check
-    against the meta group's map epoch.
+  - Gaps. `Status` is not a linearizable read, and the majority of
+    answers is a point-in-time check: each answer is the replica's
+    durable term at the moment it answered, not at one instant for all.
+    Why that suffices for a replica the node never hosted: it never
+    voted, so it forgot nothing; it refuses votes until a leader at or
+    above its floor configures it; and a later leader's majority then
+    excludes it or holds its durable vote, so a stale leader cannot reach
+    a quorum through it. What remains is a lost tombstone: a node whose
+    disk was wiped after voting forgets both the vote and the tombstone.
+    The group check still refuses whenever a later term has reached any
+    voter it hears from, but in an asynchronous network an election
+    whose vote requests are delayed past the wiped node's restart and
+    its whole confirmation round could still complete after the voters
+    answered; nothing short of a read-index round per voter (or a
+    replica id in the vote, as CockroachDB keeps) closes that. A refused
+    request costs liveness: the child runs on its other voters until the
+    asker can hear a majority. No check against the meta group's map
+    epoch.
 - Known gaps:
   - **Zombie replica after a move.** A founding member of a child that was
     later moved off it, and then rebuilds the parent from a snapshot,
