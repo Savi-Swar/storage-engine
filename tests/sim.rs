@@ -316,8 +316,10 @@ fn sweep_seed_18008659_serves_after_the_heal() {
 /// the heal stops on damage from before it and is restarted once. Seed
 /// 18008659 took it until Dec 8, then 1256 until the Raft log's own write
 /// failures were injected (Dec 10), which moved every schedule; then
-/// 18008662 until the leaders' FoundReplica probe (Dec 18) added tasks and
-/// random draws to every run with a node down. 18009247 is the first of two
+/// 18008662 until the leaders' FoundReplica probe (Dec 18) added a task and
+/// random draws to runs where a voter stays silent through two probes, as
+/// in 18008662's (18009247's digest is the same with and without the
+/// probe). 18009247 is the first of two
 /// in 18009100..18011580 that take it since (none in 18008600..18009100 or
 /// 1..1501). The last assert is what pins the path. If a change to the
 /// schedule makes this fail, pin a seed that does (see docs/simulation.md).

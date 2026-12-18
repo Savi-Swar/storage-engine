@@ -528,6 +528,32 @@ size and merges neighbours (`tests/rebalance.rs`).
     (`HostShard`, learner, voter) still brings a replica back, including
     to a node that once hosted the shard (`a_replica_moves_back_...`).
     Restarts and `clear_retired` leave tombstones alone.
+  - Re-adding a shard to a node with its tombstone. The admin creates
+    the replica before any membership change: `HostShard` on the
+    destination (`src/replicated/admin.rs:217`), a wait until it answers
+    `Status` (218-220), then the learner (221); it promotes only a
+    caught-up learner (250-261). A destination that is down fails the
+    first step with nothing committed, and running the move again (what
+    `resume` does, `src/replicated/meta_admin.rs:239`) finishes it once
+    the node is back (`a_re_add_to_a_tombstoned_node_that_is_down_...`).
+    So the admin path never leaves a member without a replica, and the
+    tombstone is never cleared: a shard-id key cannot tell a later join
+    from the retired replica, and clearing it would reopen `FoundReplica`
+    for a node that once voted, for no case that needs it.
+  - A replica moved back replays the group's log from its start, its own
+    old removal included, often from 256-entry batches whose commit is
+    clamped below the entry that adds it again. Applying its own removal
+    only marks it; after each apply batch it retires if it has applied up
+    to the highest commit any leader reported and no later entry adds the
+    node (`a_replica_moves_back_across_a_long_log`, 600 entries between
+    the moves; at d4cf68f, which checked only its own committed entries,
+    it retired itself and every rerun of the move did the same). A
+    removed replica that hears its removal committed still retires, also
+    when it was down before applying it (`a_removed_replica_retires_...`,
+    `a_replica_down_before_applying_its_removal_...`). Usually it never
+    hears it, because a leader drops a removed voter as soon as it
+    applies the removal; the admin's `Retire` retires it, as before, and
+    one down at that moment keeps its directory (Missed `Retire`, below).
   - The amnesia case (verifier, PR 155). The first version founded on
     the word of one caught-up leader at the request's term. Schedule:
     nodes 1-3 host shard 1; node 3 stops; node 1 leads at term 3 and is
@@ -548,7 +574,8 @@ size and merges neighbours (`tests/rebalance.rs`).
     tombstone; with the tombstone check switched off, still 0, every
     request refused for the later term node 2 reports. Without the hand
     request node 1's own probe never landed in the window (0 of 30
-    founded at 682dd2f); the verifier saw it land once in 30. The root is amnesia:
+    founded at 682dd2f); the verifier's 30 production-stall runs founded
+    twice, one orphan after node 1 stepped down and one with two leaders. The root is amnesia:
     node 3's replica had voted at term 4, then came back empty and had
     forgotten that promise, with a term floor the stale leader set low.
     The tombstone closes the retire case outright. The group check
@@ -594,7 +621,12 @@ size and merges neighbours (`tests/rebalance.rs`).
     the replica only through admin `HostShard`). Untested: a `Status`
     answer or a descriptor for another shard is ignored (`s.shard ==
     shard`); each shard has its own port, so only a misassigned port
-    could produce one.
+    could produce one. Also untested: the probe's call site wiring.
+    `may_probe` and `silent_voters` are unit-tested, but passing the
+    caught-up, retired or shard argument wrongly, the voter list as the
+    previous probe's silent list, or every match index as 0 survives
+    every test. Each only changes which voters are asked and when; the
+    asked node's own checks (tombstone, later term, majority) decide.
 - Known gaps:
   - **Zombie replica after a move.** A founding member of a child that was
     later moved off it, and then rebuilds the parent from a snapshot,

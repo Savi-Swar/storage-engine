@@ -138,8 +138,12 @@ the digests do.
   schedule again; 18008662 was then the one seed of those 2,000 (all
   passing) that took it. The leaders' `FoundReplica` probe (Dec 18,
   `docs/sharding.md`) moved it off: the probe spawns a task and draws
-  random numbers whenever a voter is silent, so every run with a node down
-  changed. With the probe disabled the seed's digest is the old one again
+  random numbers only when a caught-up leader finds a voter that has
+  acknowledged nothing at two probes in a row (100 ticks apart), so it
+  changes the schedule of runs where a voter stays silent that long, as
+  in 18008662's. Runs without one keep theirs: 18009247, which restarts
+  a node after the heal, has the same digest (cb440caabbb2b2de) on main
+  b57ba76, without the probe, as with it. With the probe disabled the seed's digest is the old one again
   (1114816c9c8095fd, restart taken). Of 4,480 seeds searched after
   (18008600 to 18009099, 1 to 1500, 18009100 to 18011579, all passing),
   18009247 and 18010657 take it; the test pins 18009247;
