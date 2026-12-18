@@ -405,7 +405,13 @@ const FOUND_PROBE_TICKS: u64 = 100;
 /// frozen (being merged away), not retired, hosted by a node (it is the
 /// node that founds), and never the meta group (its replicas are not
 /// hosted by a node's shard set).
-fn may_probe(caught_up_leader: bool, frozen: bool, retired: bool, hosted: bool, shard: u64) -> bool {
+fn may_probe(
+    caught_up_leader: bool,
+    frozen: bool,
+    retired: bool,
+    hosted: bool,
+    shard: u64,
+) -> bool {
     caught_up_leader && !frozen && !retired && hosted && shard != META_SHARD
 }
 
@@ -1962,8 +1968,7 @@ impl Server {
                 });
             }
         }
-        if cc.kind == ConfChangeKind::RemoveNode && cc.node == self.id && !self.added_after(index)
-        {
+        if cc.kind == ConfChangeKind::RemoveNode && cc.node == self.id && !self.added_after(index) {
             self.retire();
         }
     }
@@ -4014,7 +4019,10 @@ mod session_tests {
         assert!(!may_probe(true, true, false, true, 7), "frozen");
         assert!(!may_probe(true, false, true, true, 7), "retired");
         assert!(!may_probe(true, false, false, false, 7), "not node-hosted");
-        assert!(!may_probe(true, false, false, true, META_SHARD), "meta group");
+        assert!(
+            !may_probe(true, false, false, true, META_SHARD),
+            "meta group"
+        );
     }
 
     /// Only voters that acknowledged nothing at this probe and the one
@@ -4033,11 +4041,20 @@ mod session_tests {
         let (silent, ask) = silent_voters(1, &voters, matched, &[]);
         assert_eq!((silent.clone(), ask), (vec![3], vec![]));
         // Second probe: 3 still silent, asked.
-        assert_eq!(silent_voters(1, &voters, matched, &silent), (vec![3], vec![3]));
+        assert_eq!(
+            silent_voters(1, &voters, matched, &silent),
+            (vec![3], vec![3])
+        );
         // 2 was silent before but has acknowledged since: not asked.
-        assert_eq!(silent_voters(1, &voters, matched, &[2, 3]), (vec![3], vec![3]));
+        assert_eq!(
+            silent_voters(1, &voters, matched, &[2, 3]),
+            (vec![3], vec![3])
+        );
         // 1 is the leader, 4 has no progress entry.
-        assert_eq!(silent_voters(1, &voters, matched, &[1, 4]), (vec![3], vec![]));
+        assert_eq!(
+            silent_voters(1, &voters, matched, &[1, 4]),
+            (vec![3], vec![])
+        );
     }
 
     /// A found term is written only over an empty log: a replica that

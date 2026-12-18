@@ -136,10 +136,16 @@ fn a_parent_that_applies_the_split_after_the_child_was_founded_keeps_the_child()
         if !s.end.is_empty() {
             break s;
         }
-        assert!(Instant::now() < deadline, "node 3 never applied the split: {s:?}");
+        assert!(
+            Instant::now() < deadline,
+            "node 3 never applied the split: {s:?}"
+        );
         std::thread::sleep(Duration::from_millis(50));
     };
-    assert_eq!((s31.start.as_slice(), s31.end.as_slice()), (&b"g"[..], &b"p"[..]));
+    assert_eq!(
+        (s31.start.as_slice(), s31.end.as_slice()),
+        (&b"g"[..], &b"p"[..])
+    );
     assert_eq!(cl.shards_of(3), vec![0, 1, 2]);
     // The child on node 3 is the founded one: led from node 3, it serves
     // both writes from its own engine.
@@ -157,6 +163,12 @@ fn a_parent_that_applies_the_split_after_the_child_was_founded_keeps_the_child()
     assert_eq!(s32.start.as_slice(), b"p", "{s32:?}");
     let mut c3 = Client::new(vec![shard_addr(&nodes[&3], 2).unwrap()]);
     c3.timeout = Duration::from_secs(10);
-    assert_eq!(c3.get(b"q1").unwrap().as_deref(), Some(&b"before the founding"[..]));
-    assert_eq!(c3.get(b"q2").unwrap().as_deref(), Some(&b"after the founding"[..]));
+    assert_eq!(
+        c3.get(b"q1").unwrap().as_deref(),
+        Some(&b"before the founding"[..])
+    );
+    assert_eq!(
+        c3.get(b"q2").unwrap().as_deref(),
+        Some(&b"after the founding"[..])
+    );
 }
