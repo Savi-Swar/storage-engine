@@ -1878,7 +1878,7 @@ impl Server {
         self.learned = Some((m.from, m.term));
     }
 
-    fn apply_membership(&mut self, cc: ConfChange, ctx: &[u8]) {
+    fn apply_membership(&mut self, cc: ConfChange, ctx: &[u8], index: u64) {
         let mut p = 0;
         let proposer = get_varint(ctx, &mut p).unwrap_or(0);
         let req_id = get_varint(ctx, &mut p).unwrap_or(0);
@@ -1917,9 +1917,30 @@ impl Server {
                 });
             }
         }
-        if cc.kind == ConfChangeKind::RemoveNode && cc.node == self.id {
+        if cc.kind == ConfChangeKind::RemoveNode && cc.node == self.id && !self.added_after(index)
+        {
             self.retire();
         }
+    }
+
+    /// Whether a committed entry after `index` adds this node again. A
+    /// replica moved back to a node that once hosted the shard replays the
+    /// group's log from its start, its own earlier removal included: that
+    /// removal is history, not a reason to retire the new replica.
+    fn added_after(&self, index: u64) -> bool {
+        let hi = self.node.committed_index();
+        let lo = (index + 1).max(self.storage.first_index());
+        if hi < lo {
+            return false;
+        }
+        self.storage.entries(lo, hi + 1).is_ok_and(|es| {
+            es.iter().any(|e| {
+                e.kind == EntryKind::ConfChange
+                    && ConfChange::decode_with_context(&e.data).is_some_and(|(c, _)| {
+                        c.node == self.id && c.kind != ConfChangeKind::RemoveNode
+                    })
+            })
+        })
     }
 
     fn apply_freeze(&mut self, into: u64) -> crate::Result<()> {
@@ -2743,7 +2764,7 @@ impl Server {
                     }
                     EntryKind::ConfChange => {
                         if let Some((cc, ctx)) = ConfChange::decode_with_context(&e.data) {
-                            self.apply_membership(cc, ctx);
+                            self.apply_membership(cc, ctx, e.index);
                         }
                     }
                     _ => {}
