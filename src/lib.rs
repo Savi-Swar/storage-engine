@@ -22,6 +22,7 @@ pub mod error;
 pub mod iterator;
 pub mod key;
 pub mod linearizability;
+pub mod map_check;
 pub mod memtable;
 pub mod raft;
 pub mod replicated;

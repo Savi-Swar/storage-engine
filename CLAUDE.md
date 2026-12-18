@@ -27,6 +27,8 @@ cargo run --release --bin rkv -- init-map|split|add-node|status|rebalance|merge|
 cargo run --release --bin rkv -- --help    # replicated KV node / client CLI
 cargo run --release --bin jepsen -- --duration 30   # real-process fault injection + linearizability check -> results/jepsen/
 cargo run --release --bin jepsen -- --txn --duration 60   # cross-shard transfers + snapshot-isolation check (src/si_check.rs)
+cargo run --release --bin jepsen -- --meta --nemesis split,admin-kill,admin-race,resume-race,kill,pause,partition,stall --duration 60   # map in the meta group, rkv --meta admins killed/raced/resumed, map checks (src/map_check.rs); ports 11900+ and 12000+
+scripts/meta-negative-control.sh 30 /tmp/meta-nc           # RKV_BREAK=map-cas-overwrites must fail a map check; the same seed unbroken must pass
 cargo run --release --bin tickload -- --rows 100000000 --symbols 64 --compression lz4 --source ~/Projects/exchange-engine/data/lobster/AMZN_2012-06-21_34200000_57600000_message_10.csv   # tick ingest (slot only)
 cargo fmt --all -- --check && cargo clippy --all-targets -- -D warnings
 cargo build --release --features rocksdb-bench   # also compiles RocksDB (~5-10 min first time)

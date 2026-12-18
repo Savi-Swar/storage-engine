@@ -304,6 +304,162 @@ The harness was checked against two deliberately broken servers: reads
 that ignore locks fail with a stale read, and a prewrite without the
 first-committer-wins check fails with a lost update.
 
+### Meta mode (`--meta`)
+
+`jepsen --meta` (register mode, added 2026-12-16) keeps the shard map in
+the meta group (`docs/sharding.md`, "Meta group") and changes it the way
+an operator would, with `rkv` commands, while both the data nodes and the
+meta group take faults:
+
+```
+jepsen --meta --nemesis split,admin-kill,admin-race,resume-race,kill,pause,partition,stall \
+  --duration 60 --clients 4 --keys 5 --seed 1
+```
+
+It starts three `rkv meta-server --chaos` processes beside the data nodes
+and installs the first map with `rkv init-map --meta`. Data node i listens
+on `12000 + 1000 (i - 1)` and its shard s on that + s (shard ids are never
+reused, and a long run hands out hundreds); meta replica j listens on
+`11900 + j - 1` (`--base-port`, `--meta-port`). Those are clear of the
+other modes' ports (7100 to 7355), so both kinds of run fit on one
+machine at once.
+
+The nemeses come in two kinds, each in its own thread, so a fault can
+land in the middle of a split or merge (with the `split` nemesis outside
+meta mode, the one nemesis thread does one thing at a time):
+
+- The faults, `kill`, `pause`, `partition` and `stall`, as above. Each
+  picks one of the data nodes and meta replicas. A partition cuts a data
+  node off from the other data nodes on every shard in the newest map a
+  reader has seen (a shard split off during the cut starts without it),
+  or one meta replica off from the other two; a stall does the same per
+  node. Faults do not overlap each other, so the meta group always keeps
+  two replicas.
+- The admin nemeses. Each turn reads the map and starts `rkv` child
+  processes; an admin still running after 8 s is killed.
+  - `split`: `rkv split --meta M regK` at a register key that does not
+    start a shard yet, or `rkv merge --meta M L` for a shard with a right
+    neighbour, left to finish. Shards are not merged back at the end.
+  - `admin-kill`: the same, killed with `kill -9` at a moment drawn from
+    its first 400 ms (about what a split or merge takes). The step may be
+    claimed and not started, half done on the cluster, or done and not
+    recorded.
+  - `admin-race`: two admins started at once, half the time on the same
+    key (or the same left shard) and half on two different ones.
+  - `resume-race`: one admin with a `rkv resume --meta M` started up to
+    300 ms after it, so one pending step has two runners.
+  - Whenever the map read at the start of a turn has a step pending, the
+    turn is `rkv resume --meta M` instead: one, two at once (with
+    `resume-race`), or one that is killed in turn (with `admin-kill`).
+  - The admins that are running when the run ends are killed too.
+
+The clients are clients of the meta group (`ShardedClient::connect`,
+`MetaRouted` in `src/bin/jepsen.rs`): each fetches the map when it
+starts and again when a shard answers `WrongShard` or `Frozen` or does
+not answer, so the client's map refresh runs under the same faults. The
+report's `meta.client_map` sums over the clients: `fetches` (requests
+for the map), `adopted` (fetches whose map the client took), `refreshed`
+(`adopted` without each client's first fetch, which `connect` makes and
+counts as adopted: the times a client replaced its map while it ran) and
+`unanswered`. The reader
+pinned to each node asks that node's replica of whichever shard the
+newest map gives the key, so followers of every shard serve reads.
+
+After the final heal, `rkv resume --meta` runs until it reports nothing
+pending (it stops after two failures in a row, or two minutes). Then
+every register is read through a `ShardedClient` that starts from the
+final map, and those reads join the history. The linearizability check is
+the one every register run gets, unchanged.
+
+The map checks (`src/map_check.rs`; the report's `meta.map_checks`, each
+`pass`, `fail` or `undecided` with what it looked at and what it found):
+
+| Check | What must hold |
+| --- | --- |
+| `epoch_never_goes_back` | Three readers, one starting at each meta replica, read the map every 15 ms, and every other read the harness makes is recorded too. A read sent after another was answered never returns an older epoch (reads that overlap may come back in either order). A read that finds no map counts as epoch 0. |
+| `one_map_per_epoch` | Two reads that return one epoch return the same map, and the next shard id never goes down from one epoch to a later one. |
+| `client_epoch_never_goes_back` | After every request of a register client, the epoch of its map is not below the highest it has had, and at the end no client's epoch is above the final map's. Undecided if the map changed (a split, a merge, or a resume that finished one) and no client replaced its map after its first fetch (`client_map.refreshed` is 0). |
+| `shards_cover_key_space_without_overlap` | In every map read: the shards are in key order, each ends where the next starts, the first starts at the beginning and the last runs to the end; no id twice; every replica on a known node. |
+| `acknowledged_changes_recorded` | When an admin exits 0 it has printed the step it did. Once every admin of that turn has exited, the map is read again: a split's new shard must be there and start at the key, a merge's right shard must be gone, and the step must not be pending. |
+| `nothing_pending_after_final_resume` | The final map has no pending step. |
+| `final_map_matches_served_ranges` | For every shard in the final map, its leader's status shows the map's range and, as voters, exactly the map's replicas, with no learner and no merge in progress. Polled for up to 30 s in all: a status is not a linearizable read. |
+| `acknowledged_writes_readable_through_final_map` | Every register reads through the final map, and the value read is not older than an acknowledged write (`final_read_problem`: not absent after an acknowledged write, not a value nobody wrote, not a value whose write was acknowledged before a later acknowledged write was sent). |
+
+The registers are also compared replica by replica, as in every register
+run, on the replicas of the shard the final map gives each key; that
+comparison is skipped (`meta.final_state_compared: false`) when a check
+of the final map failed or was undecided, since the map then does not
+say where a key lives.
+
+A failed check is a violation and the run exits 1 (`MAP VIOLATION` on
+stderr). A check that could not be made (the final map could not be
+read, a shard had no leader, an acknowledged change could not be looked
+up, nothing to check) is `undecided`, is listed under `sanity_failures`
+and exits 3, as does a run with admin nemeses in which no split, merge
+or resume went through.
+
+The report's `meta.admin` counts what happened: `splits` and `merges`
+(admins that exited 0), `resumes` (a resume that finished a step) and
+`resumes_nothing_pending`, `admin_kills` (killed while running;
+`admin_kills_too_late` when the admin had already exited),
+`deadline_kills`, `stop_kills`, the races by kind, `failures` by kind of
+error, `slowest_admin_ms`, and `meta_replica_faults` by nemesis. Each
+admin's command, run time, exit code and first line of output is in
+`nemesis_schedule`. An admin ended by a signal the harness did not send
+(the `rkv` command crashed, or something outside the run killed it) is
+listed in `died_of_signal` and under `node_problems`, and the run exits 4
+like one whose node exited on its own. A violation outranks an invalid
+run: with a failed map check (or a history that is not linearizable)
+beside such a node problem the run exits 1, not 4. `cas_conflicts` is `null`: the `rkv` commands do not
+print how many of their CASes lost, so the harness cannot see them.
+
+Two runners of one pending merge, tolerated and counted: the slower
+one's `MergeEnd` is refused with `no merge in progress` once the
+faster's has applied. Since PR 148 the admin then waits for the map to
+record the step and exits 0; before it, and still when that wait runs
+out, it exits with `no merge in progress ... it stays pending`. When an
+admin exits with that error the harness reads the map again:
+`merge_double_run_tolerated` counts the times it showed the merge
+recorded and nothing pending, `merge_double_run_still_pending` the times
+it did not (the next turn's resume then finishes it), and
+`merge_double_run_unread` the times the map could not be read. None of
+these fails the run by itself; a step that is never finished fails
+`nothing_pending_after_final_resume`.
+
+The negative control is `RKV_BREAK=map-cas-overwrites` (built only with
+the `negative-controls` feature): the meta group installs every CAS,
+whatever epoch it expected, so an admin that lost a race overwrites the
+winner's claim and both act on the cluster from one map.
+`scripts/meta-negative-control.sh` runs it under `admin-race` with five
+keys and requires exit 1 with a failed map check and a firing count
+above zero, then runs the same seed without the break and requires exit
+0 with every check passing. Two admins racing on the same key plan the
+same step, so that overwrite changes nothing; it takes a race on two
+different keys to show.
+
+What meta mode does not do: replicas are never moved (`rebalance`, `move-replica`,
+`add-node` are not exercised, so every shard stays on every node);
+`resume --abandon` is never used; the learner and skew nemeses and
+`--txn` are not combined with it. No map check asks every replica the
+final map lists: `final_map_matches_served_ranges` asks each shard's
+leader. A replica that never came up is found only by the comparison of
+the registers replica by replica (exit 2, "final state differs"), which
+is how a node that missed a split of a shard merged away before it came
+back showed in CI (job 154629374707: its replica of the split's child
+never started; fixed by PR 155).
+
+Covered by unit tests in `src/map_check.rs` and `src/bin/jepsen.rs`: each
+check's rule, the report's verdict lists, `settle`, `wait_admins` and the
+recording of a map read. Covered only by real runs (the CI step and the
+negative control): the glue of `final_checks` (the resume loop, asking
+the leaders, the final reads), of `after` (the read of the map behind
+`acknowledged_changes_recorded`) and of `MetaRouted::seen` (a client's
+epoch after each request). Covered by no committed check: `main`'s exit
+wiring of `ends_invalid` (that a violation beside a node problem exits 1,
+not 4); the function itself is unit-tested, and a run with a foreign
+signal on the negative-control build exited 1 by hand, but neither CI
+nor the negative control has a node problem beside a violation.
+
 The Q2 target is 10 hours, zero violations; Q3 is 50 hours total including
 snapshot-isolation anomaly checking. Every run records the machine, the
 load average, the seed or wall-clock window, and the nemesis schedule.

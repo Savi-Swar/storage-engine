@@ -2155,7 +2155,14 @@ impl Server {
                 .map(|(e, i, _)| (e, i))
                 .ok_or_else(|| crate::Error::Corruption("stored shard map row too short".into()))?,
         };
-        let outcome = map_cas_outcome(current, installed_at, index, expect, epoch);
+        let mut outcome = map_cas_outcome(current, installed_at, index, expect, epoch);
+        // Negative control for the jepsen meta mode's map checks: a meta
+        // group that installs a CAS whatever epoch it expected, so an
+        // admin that lost a race overwrites the winner's map.
+        if matches!(outcome, MapCasApplied::Conflict(_)) && crate::broken("map-cas-overwrites") {
+            crate::broken_fired("map-cas-overwrites");
+            outcome = MapCasApplied::Installed;
+        }
         let mut ops = Vec::new();
         match outcome {
             MapCasApplied::Superseded | MapCasApplied::Conflict(_) => return Ok(outcome),

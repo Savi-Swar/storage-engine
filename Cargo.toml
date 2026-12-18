@@ -67,7 +67,7 @@ rocksdb-bench = ["rocksdb"]
 # Deliberately broken servers for negative-control runs of the
 # Jepsen checkers (RKV_BREAK=ignore-locks | no-first-committer-wins |
 # learner-read-quorum | tso-trusts-clock | commit-ignores-rollback |
-# local-reads | reads-skip-serve-bounds).
+# local-reads | reads-skip-serve-bounds | map-cas-overwrites).
 negative-controls = []
 # Per-shard block- and table-cache counts by source, and lock contention
 # (src/cache.rs). For measurement runs only.
