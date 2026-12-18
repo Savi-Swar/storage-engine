@@ -692,6 +692,37 @@ mod tests {
         assert_eq!(left, vec![std::ffi::OsString::from("marker")]);
     }
 
+    /// A retire that finishes while the node is asking the group: `found`
+    /// itself refuses a shard with a tombstone, and starts nothing.
+    #[test]
+    fn found_refuses_a_shard_retired_while_the_group_was_asked() {
+        let dir = tempfile::tempdir().unwrap();
+        let base = {
+            let l = TcpListener::bind("127.0.0.1:0").unwrap();
+            l.local_addr().unwrap().to_string()
+        };
+        let nodes: BTreeMap<NodeId, String> = [(1, base), (2, "127.0.0.1:9".to_string())]
+            .into_iter()
+            .collect();
+        let mut cfg = NodeConfig::new(1, dir.path().join("n1"), nodes);
+        cfg.sync = false;
+        std::fs::create_dir_all(&cfg.dir).unwrap();
+        write_tombstone(&cfg.dir, 5, 4).unwrap();
+        let (tx, _rx) = mpsc::channel();
+        let shards: Shards = Arc::new(Mutex::new(BTreeMap::new()));
+        let r = found(&cfg, &shards, &tx, 5, 7);
+        let started: Vec<u64> = shards.lock().keys().copied().collect();
+        for (_, h) in std::mem::take(&mut *shards.lock()) {
+            h.stop();
+        }
+        match r {
+            ResponseBody::Error(e) if e.contains("tombstone, highest term 4") => {}
+            other => panic!("{other:?}"),
+        }
+        assert_eq!(started, Vec::<u64>::new());
+        assert!(!cfg.dir.join("shard-5").exists());
+    }
+
     /// A replica's `Status` answer, as [`judge`] reads it.
     fn st(id: NodeId, term: u64, leader: NodeId, voters: &[NodeId]) -> StatusInfo {
         StatusInfo {

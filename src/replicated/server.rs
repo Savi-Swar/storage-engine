@@ -439,6 +439,16 @@ fn silent_voters(
     (silent, ask)
 }
 
+/// Whether any of `entries` is a conf change that adds `node` (as a voter
+/// or a learner).
+fn adds_node(entries: &[crate::raft::Entry], node: NodeId) -> bool {
+    entries.iter().any(|e| {
+        e.kind == EntryKind::ConfChange
+            && ConfChange::decode_with_context(&e.data)
+                .is_some_and(|(c, _)| c.node == node && c.kind != ConfChangeKind::RemoveNode)
+    })
+}
+
 /// Append a line to the server's trace ring, if it has one.
 macro_rules! tr {
     ($s:expr, $($a:tt)*) => {
@@ -2014,14 +2024,9 @@ impl Server {
         if hi < lo {
             return false;
         }
-        self.storage.entries(lo, hi + 1).is_ok_and(|es| {
-            es.iter().any(|e| {
-                e.kind == EntryKind::ConfChange
-                    && ConfChange::decode_with_context(&e.data).is_some_and(|(c, _)| {
-                        c.node == self.id && c.kind != ConfChangeKind::RemoveNode
-                    })
-            })
-        })
+        self.storage
+            .entries(lo, hi + 1)
+            .is_ok_and(|es| adds_node(&es, self.id))
     }
 
     fn apply_freeze(&mut self, into: u64) -> crate::Result<()> {
@@ -4087,6 +4092,36 @@ mod session_tests {
             silent_voters(1, &voters, matched, &[1, 4]),
             (vec![3], vec![])
         );
+    }
+
+    /// Only a conf change adding this very node counts as its re-add: not
+    /// one adding another node, not its own removal, not a data entry.
+    #[test]
+    fn only_an_entry_that_adds_this_node_counts_as_its_re_add() {
+        let cc = |kind, node| crate::raft::Entry {
+            term: 1,
+            index: 1,
+            kind: EntryKind::ConfChange,
+            data: ConfChange { kind, node }.encode(),
+        };
+        let data = crate::raft::Entry {
+            term: 1,
+            index: 1,
+            kind: EntryKind::Normal,
+            data: vec![0; 16],
+        };
+        let others = [
+            cc(ConfChangeKind::AddLearner, 4),
+            cc(ConfChangeKind::AddVoter, 4),
+            cc(ConfChangeKind::RemoveNode, 3),
+            data,
+        ];
+        assert!(!adds_node(&others, 3));
+        for kind in [ConfChangeKind::AddLearner, ConfChangeKind::AddVoter] {
+            let mut es = others.to_vec();
+            es.push(cc(kind, 3));
+            assert!(adds_node(&es, 3), "{kind:?}");
+        }
     }
 
     /// A found term is written only over an empty log: a replica that
