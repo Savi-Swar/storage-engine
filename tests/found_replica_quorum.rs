@@ -145,7 +145,11 @@ fn conf(all: &BTreeMap<u64, String>, via: &[u64], shard: u64, kind: u8, node: u6
 }
 
 fn chaos(base: &str, from: Vec<u64>, stall_ms: u64) {
-    let mut c = Client::new(vec![shard_addr(base, 1).unwrap()]);
+    chaos_on(base, 1, from, stall_ms);
+}
+
+fn chaos_on(base: &str, shard: u64, from: Vec<u64>, stall_ms: u64) {
+    let mut c = Client::new(vec![shard_addr(base, shard).unwrap()]);
     c.rpc_timeout = Duration::from_secs(2);
     c.chaos(from, stall_ms).unwrap();
 }
@@ -194,7 +198,10 @@ struct Outcome {
 /// leading, deterministically) and the test sends `FoundReplica` at node
 /// 1's term by hand. Otherwise every node runs production settings and
 /// node 1's loop sleeps `stall_ms` in its next log sync, so it wakes as
-/// leader after the move; only node 1's own probes ask node 3.
+/// leader after the move. Node 1's own probe asks node 3 only if it fires
+/// in the few hundred ms before check-quorum steps node 1 down, so the
+/// test also sends the request node 1 would send, by hand, the moment
+/// node 1 answers `Status` as leader again: the window forced open.
 fn deposed_leader_schedule(stall_ms: u64) -> Outcome {
     let prod = stall_ms > 0;
     let all = free_bases(4, 6);
@@ -296,9 +303,16 @@ fn deposed_leader_schedule(stall_ms: u64) -> Outcome {
         // Until node 1's stall ends, then two probe rounds.
         let left = Duration::from_millis(stall_ms).saturating_sub(cut_at.elapsed());
         let deadline = Instant::now() + left + Duration::from_millis(2500);
+        let mut sent = None;
         while !cl.shards_of(3).contains(&1) && Instant::now() < deadline {
-            std::thread::sleep(Duration::from_millis(20));
+            if sent.is_none() && st(&all[&1], 1).is_some_and(|s| s.is_leader && s.term == t.term) {
+                let b = all[&3].clone();
+                let term = t.term;
+                sent = Some(std::thread::spawn(move || found(&b, 1, term)));
+            }
+            std::thread::sleep(Duration::from_millis(10));
         }
+        out.answer = sent.map(|h| h.join().unwrap());
     } else {
         out.answer = Some(found(&all[&3], 1, t.term));
         std::thread::sleep(Duration::from_millis(500));
@@ -368,6 +382,52 @@ fn a_node_that_reaches_only_the_leader_does_not_found() {
     let r = found(&nodes[&3], 2, s.term);
     assert_refused(&r, "no quorum");
     assert_refused(&r, "1 of the 3 voters");
+    std::thread::sleep(Duration::from_secs(1));
+    assert!(!cl.shards_of(3).contains(&2), "{:?}", cl.shards_of(3));
+}
+
+/// As above with node 2 up, but node 2's replica of shard 2 is cut off
+/// from node 1 (Raft frames): node 2 stays at node 1's term but no longer
+/// follows it (a pre-candidate, leader unknown). Node 1 still lists node 3
+/// as a voter at that term, and node 2 lists it too, but only a voter
+/// that reports the same leader confirms: one of three is no quorum.
+#[test]
+fn a_voter_that_does_not_follow_the_leader_does_not_confirm_it() {
+    let nodes = free_bases(3, 6);
+    let mut cl = Cluster::new(10_000);
+    cl.check_quorum = false;
+    cl.start_node(1, nodes.clone(), false);
+    cl.check_quorum = true;
+    for id in 2..=3 {
+        cl.start_node(id, nodes.clone(), false);
+    }
+    let mut admin = Admin::new(ShardMap::single(nodes.clone()));
+    assert_eq!(admin.split(b"g").unwrap(), 1);
+    for id in 1..=3 {
+        cl.wait_shards(id, &[0, 1]);
+    }
+    cl.stop(3);
+    assert_eq!(admin.split(b"p").unwrap(), 2);
+    assert_eq!(admin.merge(0).unwrap(), 1);
+    for id in 1..=2 {
+        cl.wait_shards(id, &[0, 2]);
+    }
+    let s = lead(&nodes, 2, &[1, 2], 1, 0);
+    chaos_on(&nodes[&2], 2, vec![1], 0);
+    let deadline = Instant::now() + Duration::from_secs(20);
+    loop {
+        let f = st(&nodes[&2], 2).unwrap();
+        if f.leader == 0 {
+            assert_eq!(f.term, s.term, "{f:?}");
+            assert!(f.voters.contains(&3), "{f:?}");
+            break;
+        }
+        assert!(Instant::now() < deadline, "node 2 still follows: {f:?}");
+        std::thread::sleep(Duration::from_millis(30));
+    }
+    cl.restart(3);
+    let r = found(&nodes[&3], 2, s.term);
+    assert_refused(&r, "no quorum: 1 of the 3 voters");
     std::thread::sleep(Duration::from_secs(1));
     assert!(!cl.shards_of(3).contains(&2), "{:?}", cl.shards_of(3));
 }
@@ -560,8 +620,13 @@ fn stress_a_stalled_deposed_leader_never_regains_a_quorum() {
         for (c, f) in n.iter_mut().zip(flags) {
             *c += f as u64;
         }
+        let answer = match &o.answer {
+            None => "none (node 1 never answered as leader)".to_string(),
+            Some(Ok(b)) => format!("{b:?}"),
+            Some(Err(e)) => format!("{e:?}"),
+        };
         println!(
-            "RUN {run} stall_ms={stall} founded={} stale_put_ok={} two_leaders={} diverged={} stale_read={} secs={:.1}",
+            "RUN {run} stall_ms={stall} founded={} stale_put_ok={} two_leaders={} diverged={} stale_read={} secs={:.1} answer={answer}",
             o.founded,
             o.stale_put_ok,
             o.two_leaders,
