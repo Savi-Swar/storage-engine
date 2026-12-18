@@ -1969,6 +1969,124 @@ mod tests {
         assert!(nodes[&2].term > nodes[&1].prev_hard.term || nodes[&1].leader == Some(2));
     }
 
+    /// A replica founded empty (no snapshot, no membership applied) at
+    /// `term`, as a node founds one on a leader's `FoundReplica`.
+    fn configless(id: NodeId, term: u64) -> RawNode<MemStorage> {
+        let n = node(id, &[]);
+        n.log.storage.set_hard_state(HardState {
+            term,
+            vote: None,
+            commit: 0,
+        });
+        let mut cfg = Config::new(id);
+        cfg.seed = 42;
+        RawNode::new(cfg, n.log.storage.clone())
+    }
+
+    fn vote_request(typ: MsgType, from: NodeId, to: NodeId, term: u64) -> Message {
+        let mut m = Message::new(typ, from, to, term);
+        m.index = 0;
+        m.log_term = 0;
+        m
+    }
+
+    fn snapshot_from(leader: NodeId, to: NodeId, term: u64, voters: &[NodeId]) -> Message {
+        let mut m = Message::new(MsgType::InstallSnapshot, leader, to, term);
+        m.snapshot = Some(Snapshot {
+            meta: crate::raft::SnapshotMeta {
+                index: 5,
+                term,
+                conf: ConfState {
+                    voters: voters.to_vec(),
+                    learners: vec![],
+                },
+            },
+            data: b"state".to_vec(),
+        });
+        m
+    }
+
+    /// The classic hazard: an empty voter grants any candidate its vote,
+    /// and if it once acknowledged entries and lost them, a candidate
+    /// without them can win. A replica with no configuration says no to
+    /// votes and pre-votes; once a snapshot gives it one, it votes again.
+    #[test]
+    fn a_replica_with_no_configuration_refuses_votes_and_pre_votes() {
+        let mut n = configless(3, 0);
+        let mut applied = Vec::new();
+        for (typ, resp) in [
+            (MsgType::RequestPreVote, MsgType::RequestPreVoteResponse),
+            (MsgType::RequestVote, MsgType::RequestVoteResponse),
+        ] {
+            n.step(vote_request(typ, 1, 3, 2));
+            let out = drain(&mut n, &mut applied);
+            let r: Vec<&Message> = out.iter().filter(|m| m.typ == resp).collect();
+            assert_eq!(r.len(), 1, "{typ:?}: {out:?}");
+            assert!(r[0].reject, "a replica with no configuration granted a {typ:?}");
+        }
+        assert_eq!(n.hard_state().vote, None);
+        // The control: with a configuration from a leader's snapshot, the
+        // same replica grants a vote to an up-to-date candidate.
+        n.step(snapshot_from(1, 3, 2, &[1, 2, 3]));
+        drain(&mut n, &mut applied);
+        let mut v = vote_request(MsgType::RequestVote, 2, 3, 3);
+        v.index = 5;
+        v.log_term = 2;
+        n.step(v);
+        let out = drain(&mut n, &mut applied);
+        assert!(
+            out.iter()
+                .any(|m| m.typ == MsgType::RequestVoteResponse && !m.reject),
+            "{out:?}"
+        );
+    }
+
+    #[test]
+    fn a_replica_with_no_configuration_never_campaigns() {
+        let mut n = configless(3, 4);
+        let mut applied = Vec::new();
+        for _ in 0..(n.cfg.election_tick * 10) {
+            n.tick();
+        }
+        n.campaign();
+        let out = drain(&mut n, &mut applied);
+        assert!(
+            !out.iter()
+                .any(|m| matches!(m.typ, MsgType::RequestVote | MsgType::RequestPreVote)),
+            "{out:?}"
+        );
+        assert_eq!(n.role, Role::Follower);
+        assert_eq!(n.term(), 4);
+    }
+
+    /// Founded at the confirming leader's term, it takes nothing from a
+    /// leader of an earlier term: not a snapshot, not entries.
+    #[test]
+    fn a_replica_with_no_configuration_takes_state_only_from_a_leader_at_its_term_or_later() {
+        let mut n = configless(3, 5);
+        let mut applied = Vec::new();
+        n.step(snapshot_from(1, 3, 4, &[1, 2, 3]));
+        let mut a = Message::new(MsgType::AppendEntries, 1, 3, 4);
+        a.entries = vec![Entry {
+            term: 4,
+            index: 1,
+            kind: EntryKind::Normal,
+            data: b"x".to_vec(),
+        }];
+        a.commit = 1;
+        n.step(a);
+        drain(&mut n, &mut applied);
+        assert_eq!(n.log.last_index(), 0);
+        assert_eq!(n.committed_index(), 0);
+        assert_eq!(n.conf_state().voters, Vec::<NodeId>::new());
+        assert_eq!(n.term(), 5);
+        // From the leader at the founding term: taken.
+        n.step(snapshot_from(2, 3, 5, &[1, 2, 3]));
+        drain(&mut n, &mut applied);
+        assert_eq!(n.committed_index(), 5);
+        assert_eq!(n.conf_state().voters, vec![1, 2, 3]);
+    }
+
     #[test]
     fn snapshot_catches_up_a_lagging_follower() {
         let mut nodes: BTreeMap<NodeId, RawNode<MemStorage>> =
