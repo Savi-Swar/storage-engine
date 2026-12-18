@@ -508,8 +508,10 @@ size and merges neighbours (`tests/rebalance.rs`).
   - Guard: the shard's own term and voter set, not a map epoch. A data
     node holds no map, and a map's replica list is written after the
     group's membership change. The node asks the shard's replicas on the
-    other nodes for `Status` and founds only if a caught-up, unfrozen
-    leader at exactly the request's term lists it as a voter. Each
+    other nodes it knows, and every member their descriptors name (a
+    move's destination is not in its start-up list, and the move makes it
+    leader), for `Status`. It founds only if a caught-up, unfrozen leader
+    at exactly the request's term lists it as a voter. Each
     refusal (merged away, frozen, leaderless, stale or unconfirmed term,
     not a voter) answers its reason.
   - Bootstrap: an empty `shard-<id>` in join mode, no log and no voters,

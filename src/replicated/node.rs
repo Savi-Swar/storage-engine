@@ -296,25 +296,50 @@ fn handle_event(cfg: &NodeConfig, shards: &Shards, tx: &Sender<Option<NodeEvent>
 /// a later one's is not confirmed by anyone yet) of a group that is not
 /// frozen (a frozen one is being merged away). The node holds no shard map, and the
 /// group's own membership is newer than any map's (an admin writes the map
-/// after the change), so the group is asked: its replicas on the other
-/// nodes, by `Status`.
+/// after the change), so the group is asked by `Status`: its replicas on
+/// the other nodes this node knows, and every member those replicas'
+/// descriptors name.
 fn confirm_voter(cfg: &NodeConfig, shard: u64, term: u64) -> Result<(), String> {
-    let mut seen = Vec::new();
-    for (n, base) in &cfg.nodes {
-        if *n == cfg.id {
-            continue;
-        }
-        let Some(addr) = shard_addr(base, shard) else {
-            continue;
-        };
-        let mut c = super::Client::new(vec![addr]);
+    let ask = |addr: &str, kind: RequestKind| {
+        let mut c = super::Client::new(vec![addr.to_string()]);
         c.timeout = Duration::from_secs(2);
         c.rpc_timeout = Duration::from_secs(2);
         c.cluster = cfg.cluster_id;
-        let s = match c.call(RequestKind::Status) {
+        c.call(kind)
+    };
+    let mine = cfg.nodes.get(&cfg.id).and_then(|b| shard_addr(b, shard));
+    let mut addrs: Vec<String> = cfg
+        .nodes
+        .iter()
+        .filter(|(n, _)| **n != cfg.id)
+        .filter_map(|(_, b)| shard_addr(b, shard))
+        .collect();
+    // A member that joined after this node started is not in its node
+    // list (a move's destination, which the move makes leader): every
+    // replica's own descriptor names the addresses of all of them.
+    for a in addrs.clone() {
+        if let Ok(ResponseBody::WrongShard {
+            shard: s,
+            addrs: more,
+            ..
+        }) = ask(&a, RequestKind::Describe)
+        {
+            if s == shard {
+                for m in more {
+                    if Some(&m) != mine.as_ref() && !addrs.contains(&m) {
+                        addrs.push(m);
+                    }
+                }
+            }
+        }
+    }
+    let mut seen = Vec::new();
+    for addr in &addrs {
+        let s = match ask(addr, RequestKind::Status) {
             Ok(ResponseBody::Status(s)) if s.shard == shard => s,
             _ => continue,
         };
+        let n = s.id;
         if !s.is_leader {
             continue;
         }
