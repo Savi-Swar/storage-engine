@@ -344,14 +344,27 @@ fn the_map_survives_restarts_and_reaches_a_lagging_replica_by_snapshot() {
     }
     m.start_node(lagger);
     assert_eq!(m.client_for(lagger).get().unwrap(), Some(map(40, 40)));
-    assert!(
-        m.handles[&lagger]
-            .status
-            .snapshots_installed
-            .load(Ordering::Relaxed)
-            >= 1,
-        "replica {lagger} caught up without a snapshot: the test did not test it"
-    );
+    // That read proves nothing about the lagger: the client follows its
+    // NotLeader hint, so the leader answered it. Wait (bounded) for the
+    // lagger itself to install a snapshot and apply as far as the leader,
+    // rather than reading its counter at once (macOS run 50156656922 read it
+    // before the install landed; docs/flakes.md).
+    let now = m.wait_leader(Some(lagger));
+    let target = m.handles[&now].status.applied.load(Ordering::Relaxed);
+    let lag = &m.handles[&lagger].status;
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while lag.snapshots_installed.load(Ordering::Relaxed) == 0
+        || lag.applied.load(Ordering::Relaxed) < target
+    {
+        assert!(
+            Instant::now() < deadline,
+            "replica {lagger} installed {} snapshots and applied {} of {target} in 10 s: \
+             it did not catch up from a snapshot, so the test did not test it",
+            lag.snapshots_installed.load(Ordering::Relaxed),
+            lag.applied.load(Ordering::Relaxed),
+        );
+        std::thread::sleep(Duration::from_millis(10));
+    }
 
     // Stop and start every replica on its directory: the map is kept, and
     // the peers find each other at their own addresses again (persisted
