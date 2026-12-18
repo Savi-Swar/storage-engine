@@ -11,9 +11,7 @@
 //! is gone); it does so only if a current leader confirms the membership.
 
 use super::command::{RequestKind, Response, ResponseBody};
-use super::server::{
-    Listener, NodeEvent, Server, ServerConfig, ServerHandle, Status, SHARD_DIRS,
-};
+use super::server::{Listener, NodeEvent, Server, ServerConfig, ServerHandle, Status, SHARD_DIRS};
 use super::shard::shard_addr;
 use crate::db::Options;
 use crate::raft::NodeId;
@@ -373,7 +371,10 @@ fn found(
     }
     match start_shard(cfg, shard, tx.clone(), true, term) {
         Ok(h) => {
-            eprintln!("rkv node {}: founded an empty replica of shard {shard}", cfg.id);
+            eprintln!(
+                "rkv node {}: founded an empty replica of shard {shard}",
+                cfg.id
+            );
             shards.lock().insert(shard, h);
             ResponseBody::Ok
         }
@@ -491,8 +492,9 @@ mod tests {
             let l = TcpListener::bind("127.0.0.1:0").unwrap();
             l.local_addr().unwrap().to_string()
         };
-        let nodes: BTreeMap<NodeId, String> =
-            [(1, base), (2, "127.0.0.1:9".to_string())].into_iter().collect();
+        let nodes: BTreeMap<NodeId, String> = [(1, base), (2, "127.0.0.1:9".to_string())]
+            .into_iter()
+            .collect();
         let mut cfg = NodeConfig::new(1, dir.path().join("n1"), nodes);
         cfg.sync = false;
         let (tx, _rx) = mpsc::channel();

@@ -1149,9 +1149,9 @@ impl Server {
             }
             RequestKind::FoundReplica { shard, term } => {
                 match &self.on_split {
-                    Some(_) if *shard == META_SHARD => {
-                        reject(ResponseBody::Error("the meta group's id is reserved".into()))
-                    }
+                    Some(_) if *shard == META_SHARD => reject(ResponseBody::Error(
+                        "the meta group's id is reserved".into(),
+                    )),
                     Some(tx) => {
                         // Answered by the node once it has decided.
                         let _ = tx.send(NodeEvent::Found {

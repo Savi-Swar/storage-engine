@@ -945,8 +945,8 @@ impl<S: Storage> RawNode<S> {
                 let configured = !self.prs.is_empty();
                 let can_vote = configured
                     && (self.vote == Some(m.from)
-                    || (self.vote.is_none() && self.leader.is_none())
-                    || (m.typ == MsgType::RequestPreVote && m.term > self.term));
+                        || (self.vote.is_none() && self.leader.is_none())
+                        || (m.typ == MsgType::RequestPreVote && m.term > self.term));
                 let resp_type = if m.typ == MsgType::RequestVote {
                     MsgType::RequestVoteResponse
                 } else {
@@ -2028,7 +2028,10 @@ mod tests {
             let out = drain(&mut n, &mut applied);
             let r: Vec<&Message> = out.iter().filter(|m| m.typ == resp).collect();
             assert_eq!(r.len(), 1, "{typ:?}: {out:?}");
-            assert!(r[0].reject, "a replica with no configuration granted a {typ:?}");
+            assert!(
+                r[0].reject,
+                "a replica with no configuration granted a {typ:?}"
+            );
         }
         assert_eq!(n.hard_state().vote, None);
         // The control: with a configuration from a leader's snapshot, the

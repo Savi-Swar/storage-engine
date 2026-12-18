@@ -336,7 +336,10 @@ pub enum RequestKind {
     /// current leader confirms it (`docs/sharding.md`, "A replica that
     /// missed a split is founded on request"). Answered `Ok` once the
     /// node hosts one, or `Error` with the reason it will not.
-    FoundReplica { shard: u64, term: u64 },
+    FoundReplica {
+        shard: u64,
+        term: u64,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
