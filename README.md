@@ -730,6 +730,18 @@ Known limits of this layer:
 - A move or merge interrupted halfway is finished by running it again,
   not automatically.
 - Nothing here has been measured at the 10-node, 5M writes/s target.
+- A node that missed a split gets the child's replica on the child
+  leader's request (`docs/sharding.md`). The first version took one
+  leader's `Status` as proof, and a leader deposed while cut off could
+  confirm a replica the node had retired, then regain a quorum of its
+  stale configuration through that empty, amnesiac replica: two leaders
+  and a stale read. Now the node founds only when a majority of the
+  leader's voters confirm that leader and term and none reports a later
+  term, starts at the highest term reported, and never founds a shard it
+  retired (a synced tombstone). The check is still point-in-time, not a
+  read index: a node whose disk was wiped after voting has lost its
+  tombstone too, and a long-delayed election could slip past its
+  confirmation round.
 
 ### Cross-shard transactions
 
