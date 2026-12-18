@@ -647,6 +647,42 @@ mod tests {
         h.stop();
     }
 
+    /// A shard directory that exists (the node hosts or is starting the
+    /// replica), or a split's half-built `.tmp` child, is left alone:
+    /// `found` answers Ok and starts nothing, and the split path that owns
+    /// the directory starts the replica.
+    #[test]
+    fn found_leaves_an_existing_shard_directory_or_a_splits_tmp_alone() {
+        let dir = tempfile::tempdir().unwrap();
+        let base = {
+            let l = TcpListener::bind("127.0.0.1:0").unwrap();
+            l.local_addr().unwrap().to_string()
+        };
+        let nodes: BTreeMap<NodeId, String> = [(1, base), (2, "127.0.0.1:9".to_string())]
+            .into_iter()
+            .collect();
+        let mut cfg = NodeConfig::new(1, dir.path().join("n1"), nodes);
+        cfg.sync = false;
+        std::fs::create_dir_all(cfg.dir.join("shard-5")).unwrap();
+        std::fs::write(cfg.dir.join("shard-5").join("marker"), b"x").unwrap();
+        std::fs::create_dir_all(cfg.dir.join("shard-6.tmp")).unwrap();
+        let (tx, _rx) = mpsc::channel();
+        let shards: Shards = Arc::new(Mutex::new(BTreeMap::new()));
+        assert_eq!(found(&cfg, &shards, &tx, 5, 7), ResponseBody::Ok);
+        assert_eq!(found(&cfg, &shards, &tx, 6, 7), ResponseBody::Ok);
+        let started: Vec<u64> = shards.lock().keys().copied().collect();
+        for (_, h) in std::mem::take(&mut *shards.lock()) {
+            h.stop();
+        }
+        assert_eq!(started, Vec::<u64>::new());
+        assert!(!cfg.dir.join("shard-6").exists());
+        let left: Vec<_> = std::fs::read_dir(cfg.dir.join("shard-5"))
+            .unwrap()
+            .map(|e| e.unwrap().file_name())
+            .collect();
+        assert_eq!(left, vec![std::ffi::OsString::from("marker")]);
+    }
+
     #[test]
     fn a_retired_directory_name_uses_wall_clock_nanoseconds() {
         let ns = 1_767_225_600_123_456_789i64;

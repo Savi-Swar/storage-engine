@@ -400,6 +400,39 @@ pub(super) static SHARD_DIRS: parking_lot::Mutex<()> = parking_lot::Mutex::new((
 /// found its replica (`RequestKind::FoundReplica`).
 const FOUND_PROBE_TICKS: u64 = 100;
 
+/// Whether a replica runs the silent-voter probe: only a caught-up leader
+/// (an earlier term's leader may not know the group's membership), not
+/// frozen (being merged away), not retired, hosted by a node (it is the
+/// node that founds), and never the meta group (its replicas are not
+/// hosted by a node's shard set).
+fn may_probe(caught_up_leader: bool, frozen: bool, retired: bool, hosted: bool, shard: u64) -> bool {
+    caught_up_leader && !frozen && !retired && hosted && shard != META_SHARD
+}
+
+/// One probe's voters: those other than `me` that have acknowledged
+/// nothing (`matched` is 0), and of those the ones silent at the probe
+/// `before` too, which are the ones asked. A voter that acknowledged
+/// anything hosts a replica; one silent at a single probe may only be
+/// slow.
+fn silent_voters(
+    me: NodeId,
+    voters: &[NodeId],
+    matched: impl Fn(NodeId) -> Option<u64>,
+    before: &[NodeId],
+) -> (Vec<NodeId>, Vec<NodeId>) {
+    let silent: Vec<NodeId> = voters
+        .iter()
+        .copied()
+        .filter(|v| *v != me && matched(*v) == Some(0))
+        .collect();
+    let ask = silent
+        .iter()
+        .copied()
+        .filter(|v| before.contains(v))
+        .collect();
+    (silent, ask)
+}
+
 /// Append a line to the server's trace ring, if it has one.
 macro_rules! tr {
     ($s:expr, $($a:tt)*) => {
@@ -1794,24 +1827,25 @@ impl Server {
     /// voter whose node is down costs a refused connection; one whose node
     /// hosts the replica, an `Ok`. See `RequestKind::FoundReplica`.
     fn probe_silent_voters(&mut self) {
-        let silent: Vec<NodeId> = if self.node.leader_caught_up()
-            && self.frozen.is_none()
-            && !self.retired
-            && self.on_split.is_some()
-            && self.shard != META_SHARD
-        {
-            self.node
-                .conf_state()
-                .voters
-                .into_iter()
-                .filter(|v| *v != self.id && self.node.progress(*v).is_some_and(|(m, _)| m == 0))
-                .collect()
+        let probes = may_probe(
+            self.node.leader_caught_up(),
+            self.frozen.is_some(),
+            self.retired,
+            self.on_split.is_some(),
+            self.shard,
+        );
+        let (silent, ask) = if probes {
+            silent_voters(
+                self.id,
+                &self.node.conf_state().voters,
+                |v| self.node.progress(v).map(|(m, _)| m),
+                &self.silent,
+            )
         } else {
-            Vec::new()
+            (Vec::new(), Vec::new())
         };
-        let targets: Vec<String> = silent
+        let targets: Vec<String> = ask
             .iter()
-            .filter(|v| self.silent.contains(v))
             .filter_map(|v| shard_addr(self.bases.get(v)?, 0))
             .collect();
         self.silent = silent;
@@ -3971,6 +4005,60 @@ mod session_tests {
         assert_eq!(adopt_cluster_id(d.path(), 0).unwrap(), 0xabc);
     }
 
+    /// The probe runs on a caught-up leader of a node-hosted, live,
+    /// non-meta group only; each condition alone stops it.
+    #[test]
+    fn only_a_caught_up_live_leader_of_a_hosted_data_shard_probes() {
+        assert!(may_probe(true, false, false, true, 7));
+        assert!(!may_probe(false, false, false, true, 7), "not caught up");
+        assert!(!may_probe(true, true, false, true, 7), "frozen");
+        assert!(!may_probe(true, false, true, true, 7), "retired");
+        assert!(!may_probe(true, false, false, false, 7), "not node-hosted");
+        assert!(!may_probe(true, false, false, true, META_SHARD), "meta group");
+    }
+
+    /// Only voters that acknowledged nothing at this probe and the one
+    /// before are asked; the leader itself and a voter it has no progress
+    /// for never are.
+    #[test]
+    fn a_voter_is_asked_only_when_silent_at_two_probes_in_a_row() {
+        let voters = [1, 2, 3, 4];
+        let matched = |v: NodeId| match v {
+            1 => Some(0),
+            2 => Some(5),
+            3 => Some(0),
+            _ => None,
+        };
+        // First probe: 3 is silent, nobody is asked yet.
+        let (silent, ask) = silent_voters(1, &voters, matched, &[]);
+        assert_eq!((silent.clone(), ask), (vec![3], vec![]));
+        // Second probe: 3 still silent, asked.
+        assert_eq!(silent_voters(1, &voters, matched, &silent), (vec![3], vec![3]));
+        // 2 was silent before but has acknowledged since: not asked.
+        assert_eq!(silent_voters(1, &voters, matched, &[2, 3]), (vec![3], vec![3]));
+        // 1 is the leader, 4 has no progress entry.
+        assert_eq!(silent_voters(1, &voters, matched, &[1, 4]), (vec![3], vec![]));
+    }
+
+    /// A found term is written only over an empty log: a replica that
+    /// already has entries (here a snapshot at index 10, term 1) keeps its
+    /// own term, so a stale request can never raise it past its log.
+    #[test]
+    fn a_found_term_is_not_written_over_a_log_that_has_entries() {
+        let tmp = tempfile::tempdir().unwrap();
+        let payload = encode_kvs(&[(b"k".to_vec(), b"new".to_vec())]);
+        // Voter 2 never starts: no election moves the term either.
+        let h = start_behind_a_snapshot_cfg(tmp.path(), payload, vec![1, 2], 50).unwrap();
+        let mut c = crate::replicated::Client::new(vec![h.addr.clone()]);
+        c.timeout = Duration::from_secs(20);
+        let s = match c.call(RequestKind::Status).unwrap() {
+            ResponseBody::Status(s) => s,
+            other => panic!("{other:?}"),
+        };
+        assert!(s.term < 50, "{s:?}");
+        h.stop();
+    }
+
     /// A node whose log holds a snapshot its engine never received (a
     /// crash between the two), with `payload` as that snapshot's data and
     /// an older value of `k` in the engine. Returns the start's result.
@@ -3987,6 +4075,16 @@ mod session_tests {
         dir: &std::path::Path,
         payload: Vec<u8>,
         voters: Vec<NodeId>,
+    ) -> crate::Result<ServerHandle> {
+        start_behind_a_snapshot_cfg(dir, payload, voters, 0)
+    }
+
+    /// The same, started with `found_term` (see [`ServerConfig::found_term`]).
+    fn start_behind_a_snapshot_cfg(
+        dir: &std::path::Path,
+        payload: Vec<u8>,
+        voters: Vec<NodeId>,
+        found_term: u64,
     ) -> crate::Result<ServerHandle> {
         {
             let db = Db::open(dir.join("db"), Options::default()).unwrap();
@@ -4015,7 +4113,9 @@ mod session_tests {
         for v in voters.into_iter().filter(|v| *v != 1) {
             peers.insert(v, "127.0.0.1:1".to_string());
         }
-        Server::start(ServerConfig::new(1, dir.to_path_buf(), listener, peers))
+        let mut cfg = ServerConfig::new(1, dir.to_path_buf(), listener, peers);
+        cfg.found_term = found_term;
+        Server::start(cfg)
     }
 
     #[test]

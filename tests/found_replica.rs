@@ -232,3 +232,19 @@ fn a_founded_replica_serves_what_the_child_took_while_its_node_was_down() {
     );
     assert!(admin.status(3, 2).unwrap().is_leader);
 }
+
+/// The meta group's id is reserved: its replicas are not hosted by a
+/// node's shard set, so a request to found one is refused by the replica
+/// that takes it, before the node sees it.
+#[test]
+fn a_found_request_for_the_meta_groups_id_is_refused() {
+    let nodes = free_bases(1, 6);
+    let mut cl = Cluster::new(10_000);
+    cl.start_node(1, nodes.clone(), false);
+    let r = found(&nodes[&1], lsm::replicated::shard::META_SHARD, 1);
+    match r {
+        Err(ClientError::Rejected(e)) if e.contains("the meta group's id is reserved") => {}
+        other => panic!("{other:?}"),
+    }
+    assert_eq!(cl.shards_of(1), vec![0]);
+}
