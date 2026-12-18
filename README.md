@@ -730,6 +730,11 @@ Known limits of this layer:
 - A move or merge interrupted halfway is finished by running it again,
   not automatically.
 - Nothing here has been measured at the 10-node, 5M writes/s target.
+- A node that missed a split gets the child's replica on the child
+  leader's request (`docs/sharding.md`). The node confirms with the
+  leader's `Status`, which is not a read index: a leader deposed by a
+  membership change it has not heard of can still confirm, leaving an
+  empty orphan replica directory that nothing cleans up yet.
 
 ### Cross-shard transactions
 

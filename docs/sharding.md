@@ -493,39 +493,41 @@ size and merges neighbours (`tests/rebalance.rs`).
 - Not built: epochs on data requests. The admin, the CLI and
   `ShardedClient::connect` use the meta group (above). (Cross-shard
   transactions, listed here before, are built: `docs/txn-2pc.md`.)
-- **A replica that missed a split is founded on request (design, Dec
-  17; not built yet).** A node down for a split of shard P gets the child
-  only by applying the split from P's log or taking P's snapshot. Once P
-  is merged away nobody can send either, and the child runs on two of its
-  three voters for good (Jepsen `--meta`, CI job 154629374707; test
-  `tests/split_child_after_parent_merged.rs`, failing).
+- **A replica that missed a split is founded on request.** A node down
+  for a split of shard P got the child only by applying the split from
+  P's log or taking P's snapshot. Once P was merged away nobody could send
+  either, and the child ran on two of its three voters for good (Jepsen
+  `--meta`, CI job 154629374707). Built Dec 18; tests in
+  `tests/found_replica.rs`, `tests/split_child_after_parent_merged.rs`,
+  and Raft and node unit tests.
   - Trigger: Raft frames cannot be it. Replica `s` listens on `base + s`,
     so a frame for a shard the node does not host is refused by TCP. A
     caught-up leader instead sends `FoundReplica{shard, term}` to the
     admin port (shard 0's) of any voter that has acknowledged nothing in
     two probes 100 ticks apart.
-  - Guard: a data node holds no map (in `--map` mode it is the admin's
-    file, and nodes do not know the meta group), and a map's replica list
-    is written after the group's own membership change, so the group is
-    the fresher source. The node asks the shard's replicas on the other
-    nodes for `Status` and founds only if a caught-up, unfrozen leader at
-    a term at least the request's lists it as a voter. A stale request
-    for a merged-away shard finds no leader, or a frozen one; one for a
-    shard moved off the node finds a leader whose voters exclude it.
-  - Bootstrap: an empty `shard-<id>` started in join mode, with no log
-    and no voters, so it never campaigns. The leader finds index 1
-    compacted and sends a real snapshot, as for a replica that took the
-    parent's snapshot. A parent that applies the split later finds the
-    child directory and only trims its own bounds; one lock covers the
-    directory check and creation on both paths.
-  - Voting: a replica with no configuration refuses votes and pre-votes.
-    Refusing is always safe, while an empty voter that once acknowledged
-    entries and lost them (a follower retired by a stale admin) could
-    elect a leader without them. The cost: it cannot help elect until its
-    snapshot arrives.
-  - Still a gap: `Status` is not a read index, so a leader deposed by a
-    membership change it has not heard of can still confirm. That founds
-    an empty replica nobody contacts, like the zombie below.
+  - Guard: the shard's own term and voter set, not a map epoch. A data
+    node holds no map, and a map's replica list is written after the
+    group's membership change. The node asks the shard's replicas on the
+    other nodes for `Status` and founds only if a caught-up, unfrozen
+    leader at exactly the request's term lists it as a voter. Each
+    refusal (merged away, frozen, leaderless, stale or unconfirmed term,
+    not a voter) answers its reason.
+  - Bootstrap: an empty `shard-<id>` in join mode, no log and no voters,
+    whose log starts at the confirming leader's term, so no earlier
+    leader can feed it. The leader finds index 1 compacted and sends a
+    real snapshot. A parent that applies the split later finds the child
+    directory and only trims its own bounds; one lock covers the check
+    and creation on both paths.
+  - Voting: a replica with no configuration refuses votes and pre-votes
+    and never campaigns. Refusing is always safe, while an empty voter
+    that once acknowledged entries and lost them could elect a leader
+    without them. The cost: it cannot help elect until its snapshot
+    arrives.
+  - Gaps. `Status` is not a read index: a leader deposed by a membership
+    change it has not heard of can still confirm, and the node founds an
+    empty replica no leader ever contacts. That orphan directory and its
+    port stay until removed by hand; nothing cleans it up yet. No check
+    against the meta group's map epoch.
 - Known gaps:
   - **Zombie replica after a move.** A founding member of a child that was
     later moved off it, and then rebuilds the parent from a snapshot,
