@@ -2097,10 +2097,13 @@ mod write_path_timing_tests {
     }
 
     /// Small records into a memtable already holding 400,000: each insert
-    /// searches a deep skiplist, while the WAL takes the same few bytes
-    /// per record in one `write` call per batch (about 2.6 times less on an
-    /// Apple M4). The inserts must be timed as the memtable's: more than
-    /// 1.5 times the WAL's.
+    /// searches a deep skiplist, while encoding the same records for the
+    /// WAL copies a few bytes each. The inserts must be timed as the
+    /// memtable's: more than 10 times the encoding. (Inserts timed as WAL
+    /// leave the memtable timer near zero.) The comparison was with the
+    /// whole WAL time until one slow `write` on a CI runner made the WAL
+    /// side 1.8 times the memtable's (docs/flakes.md, 2026-12-19); the
+    /// encoding is CPU work on the same records, which no disk can slow.
     #[test]
     fn inserts_into_a_full_memtable_are_memtable_time_not_wal_time() {
         let dir = tempfile::tempdir().unwrap();
@@ -2122,7 +2125,7 @@ mod write_path_timing_tests {
         let s = db.stats();
         assert_eq!((s.flushes, s.wp_groups), (0, 4), "{s:?}");
         assert!(
-            2 * s.wp_mem_ns > 3 * s.wp_wal_ns,
+            s.wp_mem_ns > 10 * s.wp_wal_encode_ns,
             "memtable inserts timed as WAL? {s:?}"
         );
     }
