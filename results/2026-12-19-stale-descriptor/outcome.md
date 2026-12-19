@@ -22,8 +22,9 @@ A client that has already fetched the newer map can be talked back into a retire
 
 ## Fix
 The cheapest fix, client only, no wire change, is on this branch: a `WrongShard` naming a shard the client knows was retired is refused, and the answering shard is asked at its next replica.
-- "Knows was retired" means an id below the `next_id` of the last map the client adopted whole, not listed there, and not a pending split's new shard. Shard ids are never reused.
-- A first version judged by the client's edited map. It refused a live shard the client had not heard of yet: the rebalance test `a_client_two_splits_behind_reads_every_row` failed on offload run 50534662499. The rule was corrected.
+- "Knows was retired" means an id below the `next_id` of the last map the client fetched from the meta group, not listed there, and not a pending split's new shard. Shard ids are never reused.
+- A first version judged by the client's edited map. It refused a live shard the client had not heard of yet: the rebalance test `a_client_two_splits_behind_reads_every_row` failed on offload run 50534662499. The rule was corrected to read the last whole map instead.
+- In review that was still too wide. A client built from a map file counted the file as whole, but `rkv --map` saves the client's hint-edited map back to the file. A client built from such a file refused live shard 1 for good: the verifier's reproduction, now `tests/rebalance.rs` `a_saved_hint_edited_map_file_still_reads_every_row`. Only a map fetched from the meta group counts now.
 - After the fix, the regression test `a_follower_lagging_a_merge_does_not_bring_back_the_merged_away_shard` (the P1 test with assertions) passed 5 of 5 on offload run [50539837387](https://github.com/Savi-Swar/offload/actions/runs/50539837387). `Get(k075)` took 2 to 10 ms while node 1 held, the scan returned 100 rows, and the map stayed `[(0, .., ..)]`.
 - A client connected before the merge fetched the merged map after its 1 s probe and refused shard 1 once: about 1.12 s, in every run.
 - Full suite on that run: 489 passed, 0 failed.

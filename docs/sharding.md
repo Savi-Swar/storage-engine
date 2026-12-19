@@ -226,9 +226,11 @@ size and merges neighbours (`tests/rebalance.rs`).
   - **A retired shard is never learned back.** A `WrongShard` naming a
     shard the client knows was merged away is refused, and the answering
     shard is asked at its next replica. "Knows" means an id below the
-    `next_id` of the last map the client adopted whole (connected with,
-    fetched, or built with), not listed there, and not a pending split's
-    new shard: ids are never reused. Only a replica that has not applied
+    `next_id` of the last map the client fetched from the meta group, not
+    listed there, and not a pending split's new shard: ids are never
+    reused. A client built from a map file knows of no retired shard: the
+    file may be an earlier client's hint-edited map (`rkv --map` writes it
+    back), which can lack a live shard below its `next_id`. Only a replica that has not applied
     the merge still names it (a split's parent, describing its old child).
     Before Dec 19 the client learned it, and every request for the
     absorbed range failed after the full timeout while that replica lagged
