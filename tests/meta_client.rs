@@ -268,7 +268,8 @@ fn a_stale_client_fetches_the_map_once_after_a_split() {
         lsm::replicated::MapStats {
             fetches: 2,
             adopted: 2,
-            failed: 0
+            failed: 0,
+            retired_hints: 0
         }
     );
     assert_eq!(c.map(), &now, "the client holds the meta group's map");
@@ -999,13 +1000,14 @@ fn a_batch_read_survives_its_shard_leaving_the_map_under_it() {
     drop(cl);
 }
 
-/// P1 (results/2026-12-19-stale-descriptor/prediction.md): a follower
-/// that lags a merge describes its pre-merge range, and a client that
-/// already fetched the merged map may take that range. Observes and
-/// prints; asserts only what must hold either way (no wrong value, and
-/// recovery once the follower applies).
+/// A follower that has not applied a merge yet still describes the
+/// merged-away shard: as the split's parent it names its old child for a
+/// key past its own (pre-merge) end. A client that fetched the merged map
+/// must not take that shard back (results/2026-12-19-stale-descriptor:
+/// before the fix it did, and every request for the absorbed range failed
+/// while the follower lagged).
 #[test]
-fn p1_a_follower_lagging_a_merge_and_a_fetched_clients_map() {
+fn a_follower_lagging_a_merge_does_not_bring_back_the_merged_away_shard() {
     use lsm::replicated::shard::shard_addr;
     let (cl, meta, nodes) = start(6);
     let mut admin = meta.admin();
@@ -1070,9 +1072,8 @@ fn p1_a_follower_lagging_a_merge_and_a_fetched_clients_map() {
         ranges(c.map()),
         c.map_stats.adopted
     );
-    if let Ok(v) = &got {
-        assert_eq!(v, &Some(val(75)), "a wrong value, not just a lost route");
-    }
+    assert_eq!(got.unwrap(), Some(val(75)));
+    assert!(c.map_stats.retired_hints >= 1, "{:?}", c.map_stats);
     let regressed = c.map().shards.len() != now.shards.len()
         || c.map()
             .shards
@@ -1080,6 +1081,7 @@ fn p1_a_follower_lagging_a_merge_and_a_fetched_clients_map() {
             .zip(&now.shards)
             .any(|(a, b)| (&a.start, &a.end) != (&b.start, &b.end));
     println!("P1 regressed: {regressed}");
+    assert!(!regressed, "{:?}", ranges(c.map()));
     let t = Instant::now();
     let scan = c.scan(&key(0), None, 1000);
     println!(

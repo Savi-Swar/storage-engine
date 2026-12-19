@@ -467,6 +467,9 @@ pub struct MapStats {
     pub adopted: u64,
     /// Fetches the meta group did not answer in `meta_timeout`.
     pub failed: u64,
+    /// `WrongShard` replies naming a shard the map has retired (an id
+    /// below `next_id` it no longer lists), refused rather than learned.
+    pub retired_hints: u64,
 }
 
 /// The meta group a [`ShardedClient`] fetches its map from.
@@ -677,7 +680,21 @@ impl ShardedClient {
     /// is then applied on top, unless the map now lists that shard with
     /// that range: the map's replica list is the shard's own, while the
     /// reply's addresses are the answering shard's members.
-    fn hint(&mut self, shard: u64, start: Vec<u8>, end: Vec<u8>, addrs: Vec<String>) {
+    ///
+    /// A reply naming a shard the map has retired is refused: ids below
+    /// `next_id` are never reused, so a shard the map no longer lists was
+    /// merged away. Only a replica that has not applied the merge still
+    /// names it (a split's parent describing its old child), and learning
+    /// it would send requests to a shard nobody serves. The answering
+    /// shard (`from`) is asked again at its next replica.
+    fn hint(&mut self, from: u64, shard: u64, start: Vec<u8>, end: Vec<u8>, addrs: Vec<String>) {
+        if self.map.get(shard).is_none() && shard < self.map.next_id {
+            self.map_stats.retired_hints += 1;
+            if let Some(c) = self.clients.get_mut(&from) {
+                c.rotate();
+            }
+            return;
+        }
         if self.meta.is_some() {
             self.refetch();
             if self
@@ -850,7 +867,7 @@ impl ShardedClient {
                     end,
                     addrs,
                 } => {
-                    self.hint(s, start, end, addrs);
+                    self.hint(shard, s, start, end, addrs);
                     // The reply was about another key of the request: a
                     // batch whose keys a split has parted. This shard still
                     // owns `key` and would answer the same again, so the
@@ -1031,7 +1048,7 @@ impl ShardedClient {
                     end,
                     addrs,
                 } => {
-                    self.hint(shard, start, end, addrs);
+                    self.hint(d.id, shard, start, end, addrs);
                     settle.check(self.changes)?;
                     continue;
                 }
@@ -1243,7 +1260,7 @@ impl ShardedClient {
                     start,
                     end,
                     addrs,
-                }) => self.hint(s, start, end, addrs),
+                }) => self.hint(shard, s, start, end, addrs),
                 _ => return false,
             }
         }
@@ -1342,7 +1359,7 @@ impl ShardedClient {
                     end,
                     addrs,
                 }) => {
-                    self.hint(s, start, end, addrs);
+                    self.hint(shard, s, start, end, addrs);
                     single.extend(at);
                 }
                 // Anything else: let the single-key path retry or report it.
