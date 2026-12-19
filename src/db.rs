@@ -2099,8 +2099,9 @@ mod write_path_timing_tests {
     /// Small records into a memtable already holding 400,000: each insert
     /// searches a deep skiplist, while encoding the same records for the
     /// WAL copies a few bytes each. The inserts must be timed as the
-    /// memtable's: more than 10 times the encoding. (Inserts timed as WAL
-    /// leave the memtable timer near zero.) The comparison was with the
+    /// memtable's: more than 10 times the encoding (41.6 to 70.4 times
+    /// measured on a Linux runner and an Apple M4; inserts timed as WAL
+    /// leave the memtable timer near zero). The comparison was with the
     /// whole WAL time until one slow `write` on a CI runner made the WAL
     /// side 1.8 times the memtable's (docs/flakes.md, 2026-12-19); the
     /// encoding is CPU work on the same records, which no disk can slow.
