@@ -513,9 +513,12 @@ size and merges neighbours (`tests/rebalance.rs`).
   A measurement of what a stale descriptor still costs a client
   (`results/2026-12-19-stale-descriptor/`) found one case, a lagging
   split parent naming a merged-away child, fixed in the client without a
-  wire change (above). Not reproduced: a lagging replica that is not the
+  wire change (above). Not fixed: a lagging replica that is not the
   split's parent describes only its own narrower range, which opens a
-  hole in the client's map instead. (Cross-shard
+  hole in the client's map. While it lags, requests for the hole fail
+  loudly after the timeout ("key not covered by the shard map", or a
+  timed-out scan; 15 of 15 rounds in the same results folder). None
+  returned a short scan. (Cross-shard
   transactions, listed here before, are built: `docs/txn-2pc.md`.)
 - **A replica that missed a split is founded on request.** A node down
   for a split of shard P got the child only by applying the split from

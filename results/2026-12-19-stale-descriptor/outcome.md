@@ -35,4 +35,16 @@ The cheapest fix, client only, no wire change, is on this branch: a `WrongShard`
   - the pending split's shard not excluded;
   - `<=` for `<`;
   - the record not updated on a fetch.
-- Not fixed, and not reproduced here: a lagging replica that is not the split's parent describes only its own narrow range. That opens a hole instead (the known hole-scan bug), and no retired id is involved.
+## P1b: a hole from a lagging replica that was not the parent (no prediction frozen; asked after P1)
+- **Question:** can a scan over a hole in the client's map silently return fewer keys? That would be a correctness bug, not liveness.
+- **Setup:** split 0 at `k050` (gives shard 1), then 0 at `k025` (gives shard 2). Node 1's replica of shard 2 holds its apply while shard 1 is folded into shard 2, which was not shard 1's parent. A client connects, reads `k075`, then scans everything.
+- **Run:** test `a_hole_from_a_lagging_non_parent_never_shortens_a_scan`, try branch commit 7c0d805, not on this PR. 5 runs × 3 clients on offload run [50542352908](https://github.com/Savi-Swar/offload/actions/runs/50542352908).
+- **What happened:**
+  - Node 1 described shard 2 as `[k025, k050)`, and the client's map took it, leaving a hole at `[k050, ..)`.
+  - In all 15 rounds the `Get` failed loudly ("key not covered by the shard map", about 10.3 s) and the scan failed loudly ("timed out", about 10.3 s).
+  - No round returned a short scan.
+- **Limit of that run:** a mutant that ends a scan at a hole was not killed. The scan timed out on node 1, whose reads wait on its held apply, before it reached the hole. So "never short" rests on the code, not on this run.
+  - The client advances its cursor only after a shard answers `Kvs` for exactly `[cursor, shard_end)`.
+  - The server has no row cap below the requested limit.
+  - The server checks the scan's range against its bounds at admission and again when serving (PR 125). It answers `WrongShard` rather than clipping.
+- **Verdict:** a liveness gap, failing loudly, not fixed here. Per-descriptor epochs (meta PR 4) would close it; a cheaper client rule may exist but is not built.
