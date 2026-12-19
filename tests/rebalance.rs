@@ -1282,7 +1282,6 @@ fn a_follower_down_through_a_merge_has_every_row_after_it_catches_up() {
 /// key: only a map fetched from the meta group says which shards were
 /// retired. (Found in review of the retired-shard rule: a client built
 /// from such a file refused shard 1 for good.)
-
 #[test]
 fn a_saved_hint_edited_map_file_still_reads_every_row() {
     let nodes = free_bases(3, 6);

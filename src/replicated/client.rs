@@ -902,7 +902,10 @@ impl ShardedClient {
                     // batch is given up and the caller sends its keys one
                     // by one. (A reply about `key` itself moves it out of
                     // the answering shard's range in the map; a request
-                    // for one key is retried as before in any case.)
+                    // for one key is retried as before in any case. A
+                    // refused reply naming a retired shard changes no map:
+                    // a batch then also falls back to single keys, which
+                    // the next replica serves.)
                     if batch && self.map.locate(key).is_some_and(|d| d.id == shard) {
                         return Err(ClientError::Rejected(
                             "the request's keys are no longer in one shard".into(),

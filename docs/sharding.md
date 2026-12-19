@@ -235,7 +235,10 @@ size and merges neighbours (`tests/rebalance.rs`).
     Before Dec 19 the client learned it, and every request for the
     absorbed range failed after the full timeout while that replica lagged
     (`results/2026-12-19-stale-descriptor/`). Counted in
-    `MapStats::retired_hints`.
+    `MapStats::retired_hints`. Tested on point reads and scans; the two
+    transactional call sites (a held row's call and the transaction's
+    multi-key read) take the same path but no test drives a stale reply
+    through them.
   - **The reply still counts.** After a `WrongShard`, and after the fetch
     it causes, the reply's descriptor is applied on top of the map, as a
     map file's client applies it, unless the map now lists that shard

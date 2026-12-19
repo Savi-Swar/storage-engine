@@ -1112,7 +1112,22 @@ fn a_follower_lagging_a_merge_does_not_bring_back_the_merged_away_shard() {
     );
     assert_eq!(got.unwrap(), Some(val(75)));
     assert_eq!(early.map_stats.adopted, 2);
+    assert!(early.map_stats.retired_hints >= 1, "{:?}", early.map_stats);
     assert_eq!(early.map(), &now);
+    // A fresh client whose first request is a scan: node 1 answers it, so
+    // the scan's own refusal must move the client to the next replica.
+    let mut s0 = meta.connect();
+    s0.timeout = Duration::from_secs(10);
+    let t = Instant::now();
+    let rows = s0.scan(&key(0), None, 1000);
+    println!(
+        "P1 scan-first: {:?} in {:?}; retired hints {}",
+        rows.as_ref().map(|r| r.len()).map_err(|e| e.to_string()),
+        t.elapsed(),
+        s0.map_stats.retired_hints
+    );
+    assert_eq!(rows.unwrap().len(), 100);
+    assert!(s0.map_stats.retired_hints >= 1, "{:?}", s0.map_stats);
 
     assert!(cl.running[&1].hold_apply(0, false));
     cl.wait_shards(1, &[0]);
