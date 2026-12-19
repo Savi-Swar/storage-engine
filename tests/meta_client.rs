@@ -998,3 +998,115 @@ fn a_batch_read_survives_its_shard_leaving_the_map_under_it() {
     assert_eq!((c.map_stats.fetches, c.map_stats.adopted), (2, 2));
     drop(cl);
 }
+
+/// P1 (results/2026-12-19-stale-descriptor/prediction.md): a follower
+/// that lags a merge describes its pre-merge range, and a client that
+/// already fetched the merged map may take that range. Observes and
+/// prints; asserts only what must hold either way (no wrong value, and
+/// recovery once the follower applies).
+#[test]
+fn p1_a_follower_lagging_a_merge_and_a_fetched_clients_map() {
+    use lsm::replicated::shard::shard_addr;
+    let (cl, meta, nodes) = start(6);
+    let mut admin = meta.admin();
+    assert_eq!(admin.split(&key(50)).unwrap(), 1);
+    for id in 1..=3 {
+        cl.wait_shards(id, &[0, 1]);
+    }
+    let mut w = meta.connect();
+    load(&mut w, 100);
+
+    // Shard 0's leader (which `is_leader` reports only once caught up) is not node 1.
+    let status = |n: u64| {
+        let mut c = Client::new(vec![shard_addr(&nodes[&n], 0).unwrap()]);
+        c.timeout = Duration::from_secs(2);
+        match c.call(RequestKind::Status) {
+            Ok(ResponseBody::Status(s)) => Some(*s),
+            _ => None,
+        }
+    };
+    let deadline = Instant::now() + Duration::from_secs(30);
+    loop {
+        let l = (1..=3).filter_map(status).find(|s| s.is_leader);
+        match l {
+            Some(s) if s.id != 1 => break,
+            Some(s) => {
+                let mut c = Client::new(vec![shard_addr(&nodes[&s.id], 0).unwrap()]);
+                c.timeout = Duration::from_secs(2);
+                let _ = c.call(RequestKind::TransferLeader { to: 2 });
+            }
+            None => {}
+        }
+        assert!(Instant::now() < deadline, "node 1 kept shard 0's lead");
+        std::thread::sleep(Duration::from_millis(200));
+    }
+    assert!(cl.running[&1].hold_apply(0, true));
+
+    assert_eq!(admin.merge(0).unwrap(), 1);
+    for id in 2..=3 {
+        cl.wait_shards(id, &[0]);
+    }
+    let now = admin.map().unwrap();
+    println!(
+        "P1 meta map after merge: epoch {} ranges {:?}",
+        now.epoch,
+        ranges(&now)
+    );
+
+    let mut c = meta.connect();
+    c.timeout = Duration::from_secs(10);
+    println!(
+        "P1 client map at connect: epoch {} ranges {:?}",
+        c.map().epoch,
+        ranges(c.map())
+    );
+    let t = Instant::now();
+    let got = c.get(&key(75));
+    println!(
+        "P1 get(k075) while node 1 holds: {:?} in {:?}; map after: epoch {} ranges {:?}; adopted {}",
+        got.as_ref().map(|v| v.as_ref().map(|b| String::from_utf8_lossy(b).into_owned())),
+        t.elapsed(),
+        c.map().epoch,
+        ranges(c.map()),
+        c.map_stats.adopted
+    );
+    if let Ok(v) = &got {
+        assert_eq!(v, &Some(val(75)), "a wrong value, not just a lost route");
+    }
+    let regressed = c.map().shards.len() != now.shards.len()
+        || c.map()
+            .shards
+            .iter()
+            .zip(&now.shards)
+            .any(|(a, b)| (&a.start, &a.end) != (&b.start, &b.end));
+    println!("P1 regressed: {regressed}");
+    let t = Instant::now();
+    let scan = c.scan(&key(0), None, 1000);
+    println!(
+        "P1 scan(k000..) while node 1 holds: {} in {:?}",
+        match &scan {
+            Ok(rows) => format!("ok, {} rows", rows.len()),
+            Err(e) => format!("error: {e}"),
+        },
+        t.elapsed()
+    );
+    if let Ok(rows) = &scan {
+        assert_eq!(
+            rows.len(),
+            100,
+            "a scan that answered must answer everything"
+        );
+    }
+
+    assert!(cl.running[&1].hold_apply(0, false));
+    cl.wait_shards(1, &[0]);
+    let t = Instant::now();
+    let got = c.get(&key(75));
+    println!(
+        "P1 get(k075) after release: {:?} in {:?}",
+        got.as_ref().map(|v| v.is_some()),
+        t.elapsed()
+    );
+    assert_eq!(got.unwrap(), Some(val(75)));
+    drop(cl);
+}
