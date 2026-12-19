@@ -1043,6 +1043,11 @@ fn a_follower_lagging_a_merge_does_not_bring_back_the_merged_away_shard() {
         std::thread::sleep(Duration::from_millis(200));
     }
     assert!(cl.running[&1].hold_apply(0, true));
+    // A client connected before the merge: its first map lists shard 1.
+    let mut early = meta.connect();
+    early.timeout = Duration::from_secs(10);
+    early.probe = Duration::from_secs(1);
+    assert_eq!(early.get(&key(75)).unwrap(), Some(val(75)));
 
     assert_eq!(admin.merge(0).unwrap(), 1);
     for id in 2..=3 {
@@ -1092,13 +1097,22 @@ fn a_follower_lagging_a_merge_does_not_bring_back_the_merged_away_shard() {
         },
         t.elapsed()
     );
-    if let Ok(rows) = &scan {
-        assert_eq!(
-            rows.len(),
-            100,
-            "a scan that answered must answer everything"
-        );
-    }
+    assert_eq!(scan.unwrap().len(), 100);
+    // `early` finds shard 1 gone, fetches the merged map after its probe,
+    // and is then told of shard 1 again by node 1: the fetched map, not
+    // the one it connected with, says shard 1 was retired.
+    let t = Instant::now();
+    let got = early.get(&key(75));
+    println!(
+        "P1 early get(k075): {:?} in {:?}; adopted {}; retired hints {}",
+        got.as_ref().map(|v| v.is_some()),
+        t.elapsed(),
+        early.map_stats.adopted,
+        early.map_stats.retired_hints
+    );
+    assert_eq!(got.unwrap(), Some(val(75)));
+    assert_eq!(early.map_stats.adopted, 2);
+    assert_eq!(early.map(), &now);
 
     assert!(cl.running[&1].hold_apply(0, false));
     cl.wait_shards(1, &[0]);
