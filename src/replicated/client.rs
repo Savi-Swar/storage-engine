@@ -1708,3 +1708,53 @@ impl ShardedClient {
         Ok(true)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::replicated::{MapOp, ShardDesc, ShardMap};
+    use std::collections::BTreeMap;
+
+    #[test]
+    fn retired_means_below_the_adopted_next_id_and_neither_listed_nor_pending() {
+        let nodes: BTreeMap<u64, String> = [(1, "127.0.0.1:1".to_string())].into();
+        let mut m = ShardMap::single(nodes);
+        // Shards 0 and 2 live, 1 merged away; 3 is a pending split's new
+        // shard below `next_id` (the admin picks it at or above today, so
+        // this pins the exclusion for an admin that raises `next_id`).
+        m.shards = vec![
+            ShardDesc {
+                id: 0,
+                start: vec![],
+                end: b"m".to_vec(),
+                replicas: vec![1],
+            },
+            ShardDesc {
+                id: 2,
+                start: b"m".to_vec(),
+                end: vec![],
+                replicas: vec![1],
+            },
+        ];
+        m.next_id = 4;
+        m.pending = Some(MapOp::Split {
+            shard: 2,
+            at: b"t".to_vec(),
+            new_shard: 3,
+        });
+        let mut c = ShardedClient::new(m);
+        assert!(c.retired(1));
+        assert!(!c.retired(0) && !c.retired(2));
+        assert!(!c.retired(3), "a pending split's new shard");
+        assert!(!c.retired(4) && !c.retired(9), "not handed out yet");
+        // A hint that edits the map (here dropping shard 2) changes
+        // nothing: only an adopted map decides.
+        c.map.learn(ShardDesc {
+            id: 7,
+            start: b"m".to_vec(),
+            end: vec![],
+            replicas: vec![1],
+        });
+        assert!(!c.retired(2) && !c.retired(5) && !c.retired(7));
+    }
+}
