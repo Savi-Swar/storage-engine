@@ -467,6 +467,18 @@ pub struct MapStats {
     pub adopted: u64,
     /// Fetches the meta group did not answer in `meta_timeout`.
     pub failed: u64,
+    /// `WrongShard` replies naming a shard this client knows was retired
+    /// (merged away), refused rather than learned.
+    pub retired_hints: u64,
+}
+
+/// `map`'s `next_id` and the ids it lists or a pending split creates.
+fn adopted_ids(map: &super::ShardMap) -> (u64, Vec<u64>) {
+    let mut live: Vec<u64> = map.shards.iter().map(|s| s.id).collect();
+    if let Some(super::MapOp::Split { new_shard, .. }) = &map.pending {
+        live.push(*new_shard);
+    }
+    (map.next_id, live)
 }
 
 /// The meta group a [`ShardedClient`] fetches its map from.
@@ -503,6 +515,14 @@ struct MetaSource {
 ///    replies, as a map file's client routes.
 pub struct ShardedClient {
     map: super::ShardMap,
+    /// The last map fetched from the meta group: its `next_id` and the ids
+    /// it lists or a pending split is creating. An id below that `next_id`
+    /// and not among them was retired, for good: ids are never reused.
+    /// `None` for a client built from a map (`new`): a map file may have
+    /// been edited by an earlier client's hints (`rkv --map` writes the
+    /// client's map back), and such a map can lack a live shard below its
+    /// `next_id`; so can `map` itself, once hints have edited it.
+    adopted: Option<(u64, Vec<u64>)>,
     /// The meta group, for a client that fetches its map (`connect`).
     meta: Option<MetaSource>,
     /// Counts every change to `map` (a hint applied, a fetched map
@@ -554,6 +574,7 @@ pub const META_CONNECT_TIMEOUT: Duration = Duration::from_secs(20);
 impl ShardedClient {
     pub fn new(map: super::ShardMap) -> ShardedClient {
         ShardedClient {
+            adopted: None,
             map,
             meta: None,
             changes: 0,
@@ -595,6 +616,7 @@ impl ShardedClient {
             )
         })?;
         let mut c = ShardedClient::new(map);
+        c.adopted = Some(adopted_ids(&c.map));
         c.cluster = cluster;
         c.meta = Some(source);
         c.map_stats.fetches = 1;
@@ -643,6 +665,7 @@ impl ShardedClient {
         match meta.client.get() {
             Ok(Some(m)) if m.epoch > self.map.epoch => {
                 meta.not_before = None;
+                self.adopted = Some(adopted_ids(&m));
                 self.map = m;
                 // Addresses may have changed for any shard.
                 self.clients.clear();
@@ -672,12 +695,34 @@ impl ShardedClient {
         self.clients.get_mut(&shard).unwrap()
     }
 
+    /// `shard` was retired: see [`ShardedClient::adopted`].
+    fn retired(&self, shard: u64) -> bool {
+        self.adopted
+            .as_ref()
+            .is_some_and(|(next_id, live)| shard < *next_id && !live.contains(&shard))
+    }
+
     /// A shard answered `WrongShard`: this client's map is stale. A client
     /// of the meta group asks it for the map first. The reply's descriptor
     /// is then applied on top, unless the map now lists that shard with
     /// that range: the map's replica list is the shard's own, while the
     /// reply's addresses are the answering shard's members.
-    fn hint(&mut self, shard: u64, start: Vec<u8>, end: Vec<u8>, addrs: Vec<String>) {
+    ///
+    /// A reply naming a shard this client knows was retired is refused
+    /// (an id below the `next_id` of the last map it fetched from the meta
+    /// group and not listed there): ids are never reused, so that shard was
+    /// merged away. A client built from a map knows of no retired shard. Only a replica that has not applied the merge still
+    /// names it (a split's parent describing its old child), and learning
+    /// it would send requests to a shard nobody serves. The answering
+    /// shard (`from`) is asked again at its next replica.
+    fn hint(&mut self, from: u64, shard: u64, start: Vec<u8>, end: Vec<u8>, addrs: Vec<String>) {
+        if self.retired(shard) {
+            self.map_stats.retired_hints += 1;
+            if let Some(c) = self.clients.get_mut(&from) {
+                c.rotate();
+            }
+            return;
+        }
         if self.meta.is_some() {
             self.refetch();
             if self
@@ -850,14 +895,17 @@ impl ShardedClient {
                     end,
                     addrs,
                 } => {
-                    self.hint(s, start, end, addrs);
+                    self.hint(shard, s, start, end, addrs);
                     // The reply was about another key of the request: a
                     // batch whose keys a split has parted. This shard still
                     // owns `key` and would answer the same again, so the
                     // batch is given up and the caller sends its keys one
                     // by one. (A reply about `key` itself moves it out of
                     // the answering shard's range in the map; a request
-                    // for one key is retried as before in any case.)
+                    // for one key is retried as before in any case. A
+                    // refused reply naming a retired shard changes no map:
+                    // a batch then also falls back to single keys, which
+                    // the next replica serves.)
                     if batch && self.map.locate(key).is_some_and(|d| d.id == shard) {
                         return Err(ClientError::Rejected(
                             "the request's keys are no longer in one shard".into(),
@@ -1031,7 +1079,7 @@ impl ShardedClient {
                     end,
                     addrs,
                 } => {
-                    self.hint(shard, start, end, addrs);
+                    self.hint(d.id, shard, start, end, addrs);
                     settle.check(self.changes)?;
                     continue;
                 }
@@ -1243,7 +1291,7 @@ impl ShardedClient {
                     start,
                     end,
                     addrs,
-                }) => self.hint(s, start, end, addrs),
+                }) => self.hint(shard, s, start, end, addrs),
                 _ => return false,
             }
         }
@@ -1342,7 +1390,7 @@ impl ShardedClient {
                     end,
                     addrs,
                 }) => {
-                    self.hint(s, start, end, addrs);
+                    self.hint(shard, s, start, end, addrs);
                     single.extend(at);
                 }
                 // Anything else: let the single-key path retry or report it.
@@ -1666,5 +1714,60 @@ impl ShardedClient {
             self.txn_call(key, op)?;
         }
         Ok(true)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::replicated::{MapOp, ShardDesc, ShardMap};
+    use std::collections::BTreeMap;
+
+    #[test]
+    fn retired_means_below_a_fetched_maps_next_id_and_neither_listed_nor_pending() {
+        let nodes: BTreeMap<u64, String> = [(1, "127.0.0.1:1".to_string())].into();
+        let mut m = ShardMap::single(nodes);
+        // Shards 0 and 2 live, 1 merged away; 3 is a pending split's new
+        // shard below `next_id` (the admin picks it at or above today, so
+        // this pins the exclusion for an admin that raises `next_id`).
+        m.shards = vec![
+            ShardDesc {
+                id: 0,
+                start: vec![],
+                end: b"m".to_vec(),
+                replicas: vec![1],
+            },
+            ShardDesc {
+                id: 2,
+                start: b"m".to_vec(),
+                end: vec![],
+                replicas: vec![1],
+            },
+        ];
+        m.next_id = 4;
+        m.pending = Some(MapOp::Split {
+            shard: 2,
+            at: b"t".to_vec(),
+            new_shard: 3,
+        });
+        // Built from a map (it may be a hint-edited file): nothing counts
+        // as retired.
+        let mut c = ShardedClient::new(m.clone());
+        assert!(!c.retired(1));
+        // Fetched from the meta group.
+        c.adopted = Some(adopted_ids(&m));
+        assert!(c.retired(1));
+        assert!(!c.retired(0) && !c.retired(2));
+        assert!(!c.retired(3), "a pending split's new shard");
+        assert!(!c.retired(4) && !c.retired(9), "not handed out yet");
+        // A hint that edits the map (here dropping shard 2) changes
+        // nothing: only an adopted map decides.
+        c.map.learn(ShardDesc {
+            id: 7,
+            start: b"m".to_vec(),
+            end: vec![],
+            replicas: vec![1],
+        });
+        assert!(!c.retired(2) && !c.retired(5) && !c.retired(7));
     }
 }

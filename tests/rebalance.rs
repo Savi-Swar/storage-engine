@@ -1275,3 +1275,79 @@ fn a_follower_down_through_a_merge_has_every_row_after_it_catches_up() {
         ResponseBody::Value(Some(b"after".to_vec()))
     );
 }
+
+/// A client's hint-edited map, saved as `rkv --map FILE` saves it
+/// (`Target::close`) and loaded by the next run, can lack a live shard
+/// below its `next_id`. A client built from it must still reach every
+/// key: only a map fetched from the meta group says which shards were
+/// retired. (Found in review of the retired-shard rule: a client built
+/// from such a file refused shard 1 for good.)
+#[test]
+fn a_saved_hint_edited_map_file_still_reads_every_row() {
+    let nodes = free_bases(3, 6);
+    let mut cl = Cluster::new(10_000);
+    for id in 1..=3 {
+        cl.start_node(id, nodes.clone(), false);
+    }
+    let stale = ShardMap::single(nodes.clone());
+    let mut admin = Admin::new(stale.clone());
+    let mut c = client(&admin.map);
+    for i in 0..100 {
+        c.put(&key(i), b"v").unwrap();
+    }
+    assert_eq!(admin.split(&key(50)).unwrap(), 1);
+    assert_eq!(admin.split(&key(25)).unwrap(), 2);
+    for id in 1..=3 {
+        cl.wait_shards(id, &[0, 1, 2]);
+    }
+    // One read through the stale file, as `rkv --map FILE get` makes it;
+    // the CLI then writes the client's map back (Target::close).
+    let mut c = client(&stale);
+    assert_eq!(c.get(&key(30)).unwrap(), Some(b"v".to_vec()));
+    let dir = std::env::temp_dir().join(format!("saved-map-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let p = dir.join("map.json");
+    c.map().save(&p).unwrap();
+    let saved = ShardMap::load(&p).unwrap();
+    println!(
+        "SAVED saved map: next_id {} shards {:?}",
+        saved.next_id,
+        saved
+            .shards
+            .iter()
+            .map(|s| (
+                s.id,
+                String::from_utf8_lossy(&s.start).into_owned(),
+                String::from_utf8_lossy(&s.end).into_owned()
+            ))
+            .collect::<Vec<_>>()
+    );
+    // The next run of the CLI: a client built from that file.
+    let mut c2 = client(&saved);
+    c2.timeout = Duration::from_secs(5);
+    let mut bad = Vec::new();
+    for i in [10usize, 30, 60, 75, 99] {
+        let t = Instant::now();
+        let r = c2.get(&key(i));
+        println!(
+            "SAVED get {i}: {:?} in {:?}; retired_hints {}",
+            r.as_ref().map(|v| v.is_some()).map_err(|e| e.to_string()),
+            t.elapsed(),
+            c2.map_stats.retired_hints
+        );
+        if r.is_err() {
+            bad.push(i);
+        }
+    }
+    let scan = c2.scan(b"", None, 1000);
+    println!(
+        "SAVED scan: {:?}; retired_hints {}",
+        scan.as_ref().map(|r| r.len()).map_err(|e| e.to_string()),
+        c2.map_stats.retired_hints
+    );
+    assert!(
+        bad.is_empty(),
+        "keys that failed through the saved map: {bad:?}"
+    );
+    assert_eq!(scan.unwrap().len(), 100);
+}

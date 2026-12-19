@@ -223,6 +223,21 @@ size and merges neighbours (`tests/rebalance.rs`).
     is the epoch of the last map adopted: what the client learns from a
     reply changes ranges and addresses, never the epoch. Adopting a map
     drops the per-shard connections, since any address may have changed.
+  - **A retired shard is never learned back.** A `WrongShard` naming a
+    shard the client knows was merged away is refused, and the answering
+    shard is asked at its next replica. "Knows" means an id below the
+    `next_id` of the last map the client fetched from the meta group, not
+    listed there, and not a pending split's new shard: ids are never
+    reused. A client built from a map file knows of no retired shard: the
+    file may be an earlier client's hint-edited map (`rkv --map` writes it
+    back), which can lack a live shard below its `next_id`. Only a replica that has not applied
+    the merge still names it (a split's parent, describing its old child).
+    Before Dec 19 the client learned it, and every request for the
+    absorbed range failed after the full timeout while that replica lagged
+    (`results/2026-12-19-stale-descriptor/`). Counted in
+    `MapStats::retired_hints`. Tested on point reads and scans against a
+    real cluster, and on a held row's call and a transaction's batched
+    read against fake shards (`tests/fake_shards.rs`).
   - **The reply still counts.** After a `WrongShard`, and after the fetch
     it causes, the reply's descriptor is applied on top of the map, as a
     map file's client applies it, unless the map now lists that shard
@@ -491,7 +506,20 @@ size and merges neighbours (`tests/rebalance.rs`).
   dead shard's full per-request timeout would use up the whole deadline
   before the refresh could help.
 - Not built: epochs on data requests. The admin, the CLI and
-  `ShardedClient::connect` use the meta group (above). (Cross-shard
+  `ShardedClient::connect` use the meta group (above). They would not be
+  a safety fix: every replica checks a request's keys against its
+  replicated bounds, at admission and again when serving a read (PR 125).
+  A measurement of what a stale descriptor still costs a client
+  (`results/2026-12-19-stale-descriptor/`) found one case, a lagging
+  split parent naming a merged-away child, fixed in the client without a
+  wire change (above). Not fixed: a lagging replica that is not the
+  split's parent describes only its own narrower range, which opens a
+  hole in the client's map. While it lags, requests for the hole fail
+  loudly after the timeout ("key not covered by the shard map", or a
+  timed-out scan; 15 of 15 rounds in the same results folder). None
+  returned a short scan. A scan whose cursor lands in a hole asks the
+  shards to its left, follows a reply that fills the hole, and fails if
+  none does: `tests/fake_shards.rs` drives both against fake shards. (Cross-shard
   transactions, listed here before, are built: `docs/txn-2pc.md`.)
 - **A replica that missed a split is founded on request.** A node down
   for a split of shard P got the child only by applying the split from

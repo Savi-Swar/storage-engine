@@ -4063,6 +4063,7 @@ mod tests {
             fetches: 1,
             adopted: 1,
             failed: 0,
+            retired_hints: 0,
         };
         t.add(&fresh, 3);
         t.add(&fresh, 2);
@@ -4074,6 +4075,7 @@ mod tests {
             fetches: 7,
             adopted: 3,
             failed: 1,
+            retired_hints: 0,
         };
         t.add(&busy, 9);
         assert_eq!((t.clients, t.fetches, t.adopted, t.refreshed), (3, 9, 5, 2));
