@@ -357,8 +357,16 @@ impl Drop for FileLock {
     }
 }
 
+/// How long [`lock_file`] keeps trying a lock another descriptor holds
+/// before it answers `None`. A child that another thread forks holds a
+/// copy of the descriptor (and so the flock) until it execs, so a lock
+/// can outlive `close()` by that long; a second live handle is refused
+/// after this bound.
+pub const LOCK_WAIT: Duration = Duration::from_secs(1);
+
 /// Open (creating if needed) and lock the file at `path`; `None` if
-/// another process holds the lock.
+/// another descriptor still holds the lock after [`LOCK_WAIT`]. An error
+/// other than "held" is returned as itself.
 pub fn lock_file(path: &Path) -> io::Result<Option<FileLock>> {
     let file = std::fs::OpenOptions::new()
         .create(true)
@@ -366,14 +374,40 @@ pub fn lock_file(path: &Path) -> io::Result<Option<FileLock>> {
         .truncate(false)
         .open(path)?;
     match hooks() {
-        None => Ok(file.try_lock().is_ok().then_some(FileLock {
-            _file: file,
-            sim: None,
-        })),
+        None => Ok(
+            retry_lock(LOCK_WAIT, || file.try_lock())?.then_some(FileLock {
+                _file: file,
+                sim: None,
+            }),
+        ),
         Some(h) => Ok(h.lock_file(path).then(|| FileLock {
             _file: file,
             sim: Some((h, path.to_path_buf())),
         })),
+    }
+}
+
+/// Call `try_once` until it takes the lock (true), fails with anything
+/// but `WouldBlock` (that error), or `bound` has passed (false). Pauses
+/// start at 1 ms and double up to 50 ms.
+fn retry_lock(
+    bound: Duration,
+    mut try_once: impl FnMut() -> Result<(), std::fs::TryLockError>,
+) -> io::Result<bool> {
+    let t0 = Instant::now();
+    let mut pause = Duration::from_millis(1);
+    loop {
+        match try_once() {
+            Ok(()) => return Ok(true),
+            Err(std::fs::TryLockError::WouldBlock) => {}
+            Err(std::fs::TryLockError::Error(e)) => return Err(e),
+        }
+        let left = bound.saturating_sub(t0.elapsed());
+        if left.is_zero() {
+            return Ok(false);
+        }
+        std::thread::sleep(pause.min(left));
+        pause = (pause * 2).min(Duration::from_millis(50));
     }
 }
 
@@ -763,6 +797,42 @@ mod tests {
                 "unlock"
             ]
         );
+    }
+
+    #[test]
+    fn a_lock_error_other_than_held_is_returned_as_itself_at_once() {
+        let mut calls = 0;
+        let r = retry_lock(Duration::from_secs(5), || {
+            calls += 1;
+            Err(std::fs::TryLockError::Error(io::Error::new(
+                io::ErrorKind::Unsupported,
+                "no locks here",
+            )))
+        });
+        let e = r.unwrap_err();
+        assert_eq!(e.kind(), io::ErrorKind::Unsupported);
+        assert_eq!(e.to_string(), "no locks here");
+        assert_eq!(calls, 1);
+    }
+
+    #[test]
+    fn a_held_lock_is_retried_until_it_is_taken_or_the_bound_passes() {
+        let mut calls = 0;
+        let r = retry_lock(Duration::from_secs(5), || {
+            calls += 1;
+            if calls < 3 {
+                Err(std::fs::TryLockError::WouldBlock)
+            } else {
+                Ok(())
+            }
+        });
+        assert!(r.unwrap());
+        assert_eq!(calls, 3);
+        let bound = Duration::from_millis(40);
+        let t0 = Instant::now();
+        let r = retry_lock(bound, || Err(std::fs::TryLockError::WouldBlock));
+        assert!(!r.unwrap());
+        assert!(t0.elapsed() >= bound, "{:?}", t0.elapsed());
     }
 
     #[test]
