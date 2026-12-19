@@ -357,6 +357,9 @@ impl Drop for FileLock {
     }
 }
 
+/// RED CONTROL ONLY (not for merge): the bound PR 157 adds, without its retry.
+pub const LOCK_WAIT: Duration = Duration::from_secs(1);
+
 /// Open (creating if needed) and lock the file at `path`; `None` if
 /// another process holds the lock.
 pub fn lock_file(path: &Path) -> io::Result<Option<FileLock>> {
