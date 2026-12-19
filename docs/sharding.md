@@ -235,10 +235,9 @@ size and merges neighbours (`tests/rebalance.rs`).
     Before Dec 19 the client learned it, and every request for the
     absorbed range failed after the full timeout while that replica lagged
     (`results/2026-12-19-stale-descriptor/`). Counted in
-    `MapStats::retired_hints`. Tested on point reads and scans; the two
-    transactional call sites (a held row's call and the transaction's
-    multi-key read) take the same path but no test drives a stale reply
-    through them.
+    `MapStats::retired_hints`. Tested on point reads and scans against a
+    real cluster, and on a held row's call and a transaction's batched
+    read against fake shards (`tests/fake_shards.rs`).
   - **The reply still counts.** After a `WrongShard`, and after the fetch
     it causes, the reply's descriptor is applied on top of the map, as a
     map file's client applies it, unless the map now lists that shard
@@ -518,7 +517,9 @@ size and merges neighbours (`tests/rebalance.rs`).
   hole in the client's map. While it lags, requests for the hole fail
   loudly after the timeout ("key not covered by the shard map", or a
   timed-out scan; 15 of 15 rounds in the same results folder). None
-  returned a short scan. (Cross-shard
+  returned a short scan. A scan whose cursor lands in a hole asks the
+  shards to its left, follows a reply that fills the hole, and fails if
+  none does: `tests/fake_shards.rs` drives both against fake shards. (Cross-shard
   transactions, listed here before, are built: `docs/txn-2pc.md`.)
 - **A replica that missed a split is founded on request.** A node down
   for a split of shard P got the child only by applying the split from

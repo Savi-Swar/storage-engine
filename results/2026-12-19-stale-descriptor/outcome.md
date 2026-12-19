@@ -43,8 +43,10 @@ The cheapest fix, client only, no wire change, is on this branch: a `WrongShard`
   - Node 1 described shard 2 as `[k025, k050)`, and the client's map took it, leaving a hole at `[k050, ..)`.
   - In all 15 rounds the `Get` failed loudly ("key not covered by the shard map", about 10.3 s) and the scan failed loudly ("timed out", about 10.3 s).
   - No round returned a short scan.
-- **Limit of that run:** a mutant that ends a scan at a hole was not killed. The scan timed out on node 1, whose reads wait on its held apply, before it reached the hole. So "never short" rests on the code, not on this run.
+- **Limit of that run:** a mutant that ends a scan at a hole was not killed. The scan timed out on node 1, whose reads wait on its held apply, before it reached the hole.
+- **So a client-level test was added,** `tests/fake_shards.rs`. Against fake shards, a scan's cursor lands in a hole directly. In one test a reply fills the hole and the scan returns every row. In the other nothing fills it and the scan fails. The hole-ends-scan mutant fails both tests. Why the client never answers short:
   - The client advances its cursor only after a shard answers `Kvs` for exactly `[cursor, shard_end)`.
   - The server has no row cap below the requested limit.
   - The server checks the scan's range against its bounds at admission and again when serving (PR 125). It answers `WrongShard` rather than clipping.
+- **The two transactional call sites** of the retired rule (a held row's call, a transaction's batched read) are tested in the same file against a fake meta group and fake shards. Mutants passing the wrong answering shard there (the verifier's K13, K14) each fail their test.
 - **Verdict:** a liveness gap, failing loudly, not fixed here. Per-descriptor epochs (meta PR 4) would close it; a cheaper client rule may exist but is not built.
