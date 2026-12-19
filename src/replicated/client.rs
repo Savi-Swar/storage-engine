@@ -467,9 +467,18 @@ pub struct MapStats {
     pub adopted: u64,
     /// Fetches the meta group did not answer in `meta_timeout`.
     pub failed: u64,
-    /// `WrongShard` replies naming a shard the map has retired (an id
-    /// below `next_id` it no longer lists), refused rather than learned.
+    /// `WrongShard` replies naming a shard this client knows was retired
+    /// (merged away), refused rather than learned.
     pub retired_hints: u64,
+}
+
+/// `map`'s `next_id` and the ids it lists or a pending split creates.
+fn adopted_ids(map: &super::ShardMap) -> (u64, Vec<u64>) {
+    let mut live: Vec<u64> = map.shards.iter().map(|s| s.id).collect();
+    if let Some(super::MapOp::Split { new_shard, .. }) = &map.pending {
+        live.push(*new_shard);
+    }
+    (map.next_id, live)
 }
 
 /// The meta group a [`ShardedClient`] fetches its map from.
@@ -506,6 +515,12 @@ struct MetaSource {
 ///    replies, as a map file's client routes.
 pub struct ShardedClient {
     map: super::ShardMap,
+    /// The last map adopted whole (built with, or fetched): its `next_id`
+    /// and the ids it lists or a pending split is creating. An id below
+    /// that `next_id` and not among them was retired, for good: ids are
+    /// never reused. (`map` itself is no guide once hints have edited it:
+    /// it may lack a live shard it has not heard of yet.)
+    adopted: (u64, Vec<u64>),
     /// The meta group, for a client that fetches its map (`connect`).
     meta: Option<MetaSource>,
     /// Counts every change to `map` (a hint applied, a fetched map
@@ -557,6 +572,7 @@ pub const META_CONNECT_TIMEOUT: Duration = Duration::from_secs(20);
 impl ShardedClient {
     pub fn new(map: super::ShardMap) -> ShardedClient {
         ShardedClient {
+            adopted: adopted_ids(&map),
             map,
             meta: None,
             changes: 0,
@@ -646,6 +662,7 @@ impl ShardedClient {
         match meta.client.get() {
             Ok(Some(m)) if m.epoch > self.map.epoch => {
                 meta.not_before = None;
+                self.adopted = adopted_ids(&m);
                 self.map = m;
                 // Addresses may have changed for any shard.
                 self.clients.clear();
@@ -675,20 +692,26 @@ impl ShardedClient {
         self.clients.get_mut(&shard).unwrap()
     }
 
+    /// `shard` was retired: see [`ShardedClient::adopted`].
+    fn retired(&self, shard: u64) -> bool {
+        let (next_id, live) = &self.adopted;
+        shard < *next_id && !live.contains(&shard)
+    }
+
     /// A shard answered `WrongShard`: this client's map is stale. A client
     /// of the meta group asks it for the map first. The reply's descriptor
     /// is then applied on top, unless the map now lists that shard with
     /// that range: the map's replica list is the shard's own, while the
     /// reply's addresses are the answering shard's members.
     ///
-    /// A reply naming a shard the map has retired is refused: ids below
-    /// `next_id` are never reused, so a shard the map no longer lists was
-    /// merged away. Only a replica that has not applied the merge still
+    /// A reply naming a shard this client knows was retired is refused
+    /// (an id below the `next_id` of the last map it adopted whole and not
+    /// listed there): ids are never reused, so that shard was merged away. Only a replica that has not applied the merge still
     /// names it (a split's parent describing its old child), and learning
     /// it would send requests to a shard nobody serves. The answering
     /// shard (`from`) is asked again at its next replica.
     fn hint(&mut self, from: u64, shard: u64, start: Vec<u8>, end: Vec<u8>, addrs: Vec<String>) {
-        if self.map.get(shard).is_none() && shard < self.map.next_id {
+        if self.retired(shard) {
             self.map_stats.retired_hints += 1;
             if let Some(c) = self.clients.get_mut(&from) {
                 c.rotate();
