@@ -1020,6 +1020,13 @@ fn a_write_logged_behind_a_split_is_redirected_not_dropped() {
     // Without check-quorum the leader stays leader while both followers
     // answer its heartbeats 300 ms late.
     cl.check_quorum = false;
+    // A vote from a slowed follower waits for its sync, which can sit
+    // behind up to four 300 ms syncs already under way. With the default
+    // election timeout (50 to 100 ms) a candidate gave up and started a new
+    // term before any such vote came back, so a shard that lost its leader
+    // while both followers were slowed never elected another ("has no
+    // leader", round 0). 2 to 4 s outlasts every vote.
+    cl.election_tick = 400;
     for id in 1..=3 {
         cl.start_node(id, nodes.clone(), false);
     }

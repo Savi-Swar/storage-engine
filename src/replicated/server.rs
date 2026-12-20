@@ -29,7 +29,7 @@ use std::collections::BTreeMap;
 use std::net::TcpListener;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicU8, Ordering};
-use std::sync::mpsc::{self, RecvTimeoutError, Sender};
+use std::sync::mpsc::{self, RecvTimeoutError, Sender, TryRecvError};
 use std::sync::Arc;
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
@@ -603,6 +603,9 @@ pub struct Status {
     pub applied: AtomicU64,
     pub snapshots_taken: AtomicU64,
     pub snapshots_installed: AtomicU64,
+    /// Ticks this replica has run: a loop that keeps time runs one per
+    /// tick interval.
+    pub ticks: AtomicU64,
     /// First request id this incarnation handed out (see
     /// `initial_req_id`).
     pub first_req_id: AtomicU64,
@@ -1046,11 +1049,23 @@ impl Server {
 
     fn run(&mut self, rx: mpsc::Receiver<Event>, tick: Duration) {
         let mut next_tick = super::rt::now() + tick;
+        // Whether the last pass ticked too: two in a row means the loop is
+        // behind the clock.
+        let mut ticked = false;
         loop {
             let now = super::rt::now();
-            if now >= next_tick {
+            // A due tick runs first. A pass that ticks after a pass that
+            // also ticked reads what is queued as well: if every pass takes
+            // longer than a tick, a pass that only ticked would never read a
+            // request, a Raft message or its own shutdown again. The chaos
+            // disk stall does that (it sleeps in every `process_ready`,
+            // heartbeats included); a real log sync does not, since it runs
+            // only after a write. A tick after a pass that read leaves the
+            // queue to the next pass, as before, so one sync covers its batch.
+            let first = if now >= next_tick {
                 self.node.tick();
                 self.ticks += 1;
+                self.status.ticks.store(self.ticks, Ordering::Relaxed);
                 next_tick += tick;
                 if next_tick < now {
                     next_tick = now + tick; // fell behind; do not burst
@@ -1061,12 +1076,21 @@ impl Server {
                 }
                 // Reads released by `HoldReads` (test failpoint).
                 self.serve_reads();
+                let behind = std::mem::replace(&mut ticked, true);
+                match behind.then(|| rx.try_recv()) {
+                    Some(Ok(ev)) => Some(ev),
+                    Some(Err(TryRecvError::Disconnected)) => break,
+                    Some(Err(TryRecvError::Empty)) | None => None,
+                }
             } else {
-                let first = match super::rt::recv_timeout(&rx, next_tick - now) {
+                ticked = false;
+                match super::rt::recv_timeout(&rx, next_tick - now) {
                     Ok(ev) => Some(ev),
                     Err(RecvTimeoutError::Disconnected) => break,
                     Err(RecvTimeoutError::Timeout) => None,
-                };
+                }
+            };
+            {
                 // Drain whatever else is queued so one persist + sync below
                 // covers the whole batch instead of one fsync per message.
                 let mut shutdown = false;
@@ -1091,7 +1115,13 @@ impl Server {
                         }
                     }
                     n += 1;
-                    next = if n < 1024 { rx.try_recv().ok() } else { None };
+                    // Bounded by count and by the clock: a deep queue must
+                    // not hold off the next tick (a leader's heartbeats).
+                    next = if n < 1024 && super::rt::now() < next_tick {
+                        rx.try_recv().ok()
+                    } else {
+                        None
+                    };
                 }
                 if shutdown {
                     break;
