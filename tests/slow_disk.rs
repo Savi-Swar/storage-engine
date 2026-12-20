@@ -71,19 +71,22 @@ fn a_leader_with_a_disk_slower_than_its_tick_still_serves_and_stops() {
 /// The other side of reading on tick passes: a deep queue must not starve
 /// the ticks. One connection pipelines 100,000 gets at the leader, so its
 /// event queue runs thousands deep. A pass reads at most 1,024 events and
-/// stops once the next tick is due, so heartbeats keep going out: with
-/// check-quorum on (the default) both followers must see the same leader in
-/// the same term through the flood and for a second after it. On main,
-/// where only the count bounded a pass, they saw another leader (2 of 2 on
-/// a Mac).
+/// stops once the next tick is due, so the leader still runs (nearly) one
+/// tick, and with it one heartbeat, per 5 ms tick interval while the flood
+/// lasts. With only the count bounding a pass, as on main, it ran about
+/// 6% of them on a Mac, and with the default 50 to 100 ms election timeout
+/// the followers elected another leader (every run, on a Mac and Linux).
 ///
-/// Judged by the followers: the leader itself answers a status request
-/// only seconds after the flood, behind the Raft messages its reads caused
-/// (on a 4-vCPU runner more than 18 s), which is overload, not a lost tick.
+/// Judged by the leader's tick count, not by an election: an election
+/// turns on one gap longer than the timeout, which a pause of the whole
+/// machine can also cause (one run in seven on a busy Mac). The election
+/// timeout here is 2 to 4 s so that the flood stays on one leader whatever
+/// the loop does, and the share of ticks run measures the loop alone.
 #[test]
 fn a_flood_of_queued_requests_does_not_starve_the_leaders_ticks() {
     let nodes = free_bases(3, 2);
     let mut cl = Cluster::new(10_000);
+    cl.election_tick = 400;
     for id in 1..=3 {
         cl.start_node(id, nodes.clone(), false);
     }
@@ -93,9 +96,7 @@ fn a_flood_of_queued_requests_does_not_starve_the_leaders_ticks() {
     c.put(b"k0", b"v").unwrap();
     let (leader, before) = admin.leader(0).unwrap();
     let addr = admin.map.shard_addr(leader, 0).unwrap();
-    let followers: Vec<u64> = nodes.keys().copied().filter(|n| *n != leader).collect();
     let status = cl.running[&leader].status(0).unwrap();
-    let ticks0 = status.ticks.load(Ordering::Relaxed);
     const N: u64 = 100_000;
     let s = std::net::TcpStream::connect(&addr).unwrap();
     let mut r = s.try_clone().unwrap();
@@ -104,6 +105,7 @@ fn a_flood_of_queued_requests_does_not_starve_the_leaders_ticks() {
             read_frame(&mut r).unwrap();
         }
     });
+    let ticks0 = status.ticks.load(Ordering::Relaxed);
     let started = Instant::now();
     let mut w = BufWriter::new(s);
     for id in 1..=N {
@@ -117,38 +119,21 @@ fn a_flood_of_queued_requests_does_not_starve_the_leaders_ticks() {
         write_frame(&mut w, TAG_REQUEST, &req.encode()).unwrap();
     }
     w.flush().unwrap();
-    // Each follower's view every 10 ms until every answer is back, then
-    // for one more second.
-    let mut seen = Vec::new();
-    let mut answered = 0;
-    let mut done: Option<Instant> = None;
-    let (mut ticks_in_flood, mut flood_took) = (0, Duration::ZERO);
-    while done.is_none_or(|d| d.elapsed() < Duration::from_secs(1)) {
-        for f in &followers {
-            if let Ok(st) = admin.status(*f, 0) {
-                answered += 1;
-                if (st.leader, st.term) != (leader, before.term) {
-                    seen.push((*f, st.leader, st.term));
-                }
-            }
-        }
-        if done.is_none() && reader.is_finished() {
-            done = Some(Instant::now());
-            ticks_in_flood = status.ticks.load(Ordering::Relaxed) - ticks0;
-            flood_took = started.elapsed();
-        }
-        std::thread::sleep(Duration::from_millis(10));
-    }
     reader.join().unwrap();
+    let ticks = status.ticks.load(Ordering::Relaxed) - ticks0;
     let took = started.elapsed();
-    assert!(answered > 0, "no follower answered a status request");
-    let due = flood_took.as_micros() as f64 / 5_000.0;
-    let share = ticks_in_flood as f64 / due;
-    eprintln!("TICKSHARE {share:.3} ticks {ticks_in_flood} due {due:.0} flood {flood_took:?}");
+    let due = took.as_secs_f64() / 0.005;
+    let share = ticks as f64 / due;
+    eprintln!("tick share {share:.3}: {ticks} ticks of {due:.0} due in {took:?}");
+    // The leader kept its place through the flood (with a 2 to 4 s
+    // timeout, so this checks the test, not the loop).
+    assert_eq!(status.leader(), Some(leader));
+    assert_eq!(status.term.load(Ordering::Relaxed), before.term);
+    // A Mac ran 0.977 to 1.000 at the head (20 runs) and 0.050 to 0.064
+    // with the count bound alone (10 runs).
     assert!(
-        seen.is_empty(),
-        "a flood of {N} queued gets ({took:?}) moved the leadership: \
-         (follower, leader, term) seen {seen:?}; leader {leader} term {}",
-        before.term
+        share >= 0.6,
+        "the leader ran {ticks} ticks of {due:.0} due ({share:.3}) during \
+         a flood of {N} queued gets ({took:?})"
     );
 }
