@@ -456,7 +456,14 @@ size and merges neighbours (`tests/rebalance.rs`).
      log is refused rather than silently lost.
   2. `MergeBegin{right, end}` on the left shard. It widens its bounds and
      **purges the absorbed range**, then answers requests for that range
-     with `Timeout` until the copy is done. The purge is needed because
+     with `Timeout` until the copy is done: at admission, and again when
+     serving a read admitted earlier. Until Dec 20 only admission did. A
+     read admitted before a split, and served after the split and a
+     `MergeBegin`, passed the serve-time bounds check (the widened bounds
+     hold the key again) and read the purged range: "absent", or a scan
+     cut short. `jepsen --meta` found it on main's CI, and
+     `a_held_read_served_during_a_merge_waits_for_the_absorbed_rows`
+     reproduces it every time. The purge is needed because
      the left's tables still hold the right half as it was at split time:
      hard links, and compaction may not have rewritten them yet. Widening
      the bounds makes those rows visible again, so anything the right
@@ -508,7 +515,9 @@ size and merges neighbours (`tests/rebalance.rs`).
 - Not built: epochs on data requests. The admin, the CLI and
   `ShardedClient::connect` use the meta group (above). They would not be
   a safety fix: every replica checks a request's keys against its
-  replicated bounds, at admission and again when serving a read (PR 125).
+  replicated bounds, and the range a merge is still absorbing, at
+  admission and again when serving a read (PR 125; the absorbing range at
+  serve time since Dec 20).
   A measurement of what a stale descriptor still costs a client
   (`results/2026-12-19-stale-descriptor/`) found one case, a lagging
   split parent naming a merged-away child, fixed in the client without a

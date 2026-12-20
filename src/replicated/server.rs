@@ -1357,23 +1357,9 @@ impl Server {
             }
         }
         // While absorbing a neighbour, its range is not ready yet.
-        if let Some((old_end, _)) = &self.merging {
-            let in_merge = |k: &[u8]| k >= old_end.as_slice();
-            let touches = match &req.kind {
-                RequestKind::Put { key, .. }
-                | RequestKind::Delete { key }
-                | RequestKind::Get { key } => in_merge(key),
-                RequestKind::Scan { end, .. } => {
-                    end.is_empty() || end.as_slice() > old_end.as_slice()
-                }
-                RequestKind::Split { .. } => true,
-                RequestKind::Txn(op) => op.keys().into_iter().any(in_merge),
-                _ => false,
-            };
-            if touches {
-                reject(ResponseBody::Timeout);
-                return;
-            }
+        if self.touches_absorbed_range(&req.kind) {
+            reject(ResponseBody::Timeout);
+            return;
         }
         match &req.kind {
             RequestKind::Put { key, .. }
@@ -2184,6 +2170,27 @@ impl Server {
         cs.voters.contains(&self.id) || cs.learners.contains(&self.id)
     }
 
+    /// `kind` touches the range this shard is absorbing from its right
+    /// neighbour (`MergeBegin` applied, `MergeEnd` not yet). `MergeBegin`
+    /// widens the bounds over that range and purges the rows the split
+    /// left there before the neighbour's rows arrive, so the bounds alone
+    /// say nothing about whether a key there can be read yet.
+    fn touches_absorbed_range(&self, kind: &RequestKind) -> bool {
+        let Some((old_end, _)) = &self.merging else {
+            return false;
+        };
+        let in_merge = |k: &[u8]| k >= old_end.as_slice();
+        match kind {
+            RequestKind::Put { key, .. }
+            | RequestKind::Delete { key }
+            | RequestKind::Get { key } => in_merge(key),
+            RequestKind::Scan { end, .. } => end.is_empty() || end.as_slice() > old_end.as_slice(),
+            RequestKind::Split { .. } => true,
+            RequestKind::Txn(op) => op.keys().into_iter().any(in_merge),
+            _ => false,
+        }
+    }
+
     /// The redirect for a read whose keys are no longer all inside
     /// `bounds`, by the same rules as admission (`handle_client`).
     fn read_outside(&self, kind: &RequestKind, bounds: &Bounds) -> Option<ResponseBody> {
@@ -2983,6 +2990,14 @@ impl Server {
                         || matches!(r.request.kind, RequestKind::Export { .. })) =>
                 {
                     moved.clone().unwrap()
+                }
+                // Admitted before a merge into this shard began, served
+                // while the absorbed range is still empty here: refuse
+                // like new ones, so the client asks again after the merge.
+                RequestKind::Get { .. } | RequestKind::Scan { .. } | RequestKind::Txn(_)
+                    if self.touches_absorbed_range(&r.request.kind) =>
+                {
+                    ResponseBody::Timeout
                 }
                 // Admitted before the freeze applied: refuse like new ones.
                 RequestKind::Get { .. } | RequestKind::Scan { .. } | RequestKind::Txn(_)
