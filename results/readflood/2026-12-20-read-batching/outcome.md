@@ -61,7 +61,13 @@ rounds the leader answered again 46.1 and 50.0 s after the flood, and sent
    least half its probes time out: held**, 6 of 8 in every round.
 5. **Single gets, branch median within 15% of main in both orders: held.**
    Branch over main, by pair: 1.029, 0.998, 1.024, 0.994.
-6. **Correctness: held.**
+6. **Correctness: held for the branch. As written, the first line did not
+   hold.**
+   - The prediction says every flood get "in every round" answers the
+     value. It was meant of the branch, but main's rounds are rounds too,
+     and they answered it for only 11% to 17% of their gets (the rest
+     `Timeout`). That part of main's behaviour is the limit this branch
+     narrows, not a regression; the sentence still claimed more than held.
    - Every branch flood get answered the value.
    - Full suite at 2a975f3 on Linux (offload 50659530324): 498 passed,
      0 failed.
@@ -76,9 +82,15 @@ rounds the leader answered again 46.1 and 50.0 s after the flood, and sent
   to 0.982 s. The bench now waits for the leader before the single gets.
 - **Offload 50664035572, at e3eb12c:** the same order and the same server
   code. Main 11.90 to 13.19 s, branch 1.17 to 1.23 s, pairs 9.87x to
-  11.28x. Main's message counts read 0 there, because the bench fetched
-  them while main's leader answered nothing. Raw rows:
+  11.28x. The branch sent 0.265 to 0.392 leader messages a get, a wider
+  spread than the scored run's 0.30 to 0.33; its slowest leader probe
+  answer was 32 ms. Main's message counts read 0 there, because the bench
+  fetched them while main's leader answered nothing. Raw rows:
   `ab-50664035572.jsonl`.
+
+Across both full runs: main 11.90 to 13.19 s, branch 1.16 to 1.23 s,
+pairs 9.87x to 11.28x, branch 0.26 to 0.39 leader messages a get, main
+2.07 to 2.13 (the scored run and the two naming rounds).
 
 ## What it changes
 
