@@ -1342,67 +1342,35 @@ impl Server {
         // `serve_reads`, not here: this replica may be a follower that has
         // not applied a Freeze the leader already acknowledged. Its read
         // index covers that Freeze, so by serve time it knows.
-        if let Some(into) = self.frozen {
-            if matches!(
-                req.kind,
-                RequestKind::Put { .. }
-                    | RequestKind::Delete { .. }
-                    | RequestKind::Split { .. }
-                    | RequestKind::Get { .. }
-                    | RequestKind::Scan { .. }
-                    | RequestKind::Txn(_)
-            ) {
-                reject(ResponseBody::Frozen { into });
-                return;
-            }
-        }
-        // While absorbing a neighbour, its range is not ready yet.
-        if let Some((old_end, _)) = &self.merging {
-            let in_merge = |k: &[u8]| k >= old_end.as_slice();
-            let touches = match &req.kind {
-                RequestKind::Put { key, .. }
-                | RequestKind::Delete { key }
-                | RequestKind::Get { key } => in_merge(key),
-                RequestKind::Scan { end, .. } => {
-                    end.is_empty() || end.as_slice() > old_end.as_slice()
-                }
-                RequestKind::Split { .. } => true,
-                RequestKind::Txn(op) => op.keys().into_iter().any(in_merge),
-                _ => false,
-            };
-            if touches {
-                reject(ResponseBody::Timeout);
-                return;
-            }
-        }
+        //
+        // Malformed keys are refused first; then where the request's keys
+        // stand on this replica (`placement`: frozen, being absorbed, or
+        // outside the bounds), by the same rules `serve_reads` applies
+        // again to a read when it is served.
         match &req.kind {
             RequestKind::Put { key, .. }
             | RequestKind::Delete { key }
-            | RequestKind::Get { key } => {
-                if bad_key(key) {
-                    reject(ResponseBody::Error("invalid key".into()));
-                    return;
-                }
-                if !bounds.contains(key) {
-                    reject(self.wrong_shard(key, &bounds));
-                    return;
-                }
+            | RequestKind::Get { key }
+                if bad_key(key) =>
+            {
+                reject(ResponseBody::Error("invalid key".into()));
+                return;
             }
-            // The merge copies the frozen shard's session table too.
-            RequestKind::Export { start, end, .. }
-                if start.as_slice() == META_SESSION && end.as_slice() == META_SESSION_END => {}
-            RequestKind::Scan { start, end, .. } | RequestKind::Export { start, end, .. } => {
-                if !bounds.contains(start) {
-                    reject(self.wrong_shard(start, &bounds));
-                    return;
-                }
-                // A scan that runs past this shard's end would be clipped
-                // silently; tell the client where the rest lives instead.
-                if !bounds.end.is_empty() && (end.is_empty() || end > &bounds.end) {
-                    reject(self.wrong_shard(&bounds.end, &bounds));
-                    return;
-                }
+            RequestKind::Txn(TxnOp::Tso { .. }) if self.shard != 0 => {
+                reject(ResponseBody::Error("timestamps come from shard 0".into()));
+                return;
             }
+            RequestKind::Txn(op) if op.keys().into_iter().any(|k| !txn::valid_key(k)) => {
+                reject(ResponseBody::Error("invalid transaction key".into()));
+                return;
+            }
+            _ => {}
+        }
+        if let Some(body) = self.placement(&req.kind, &bounds) {
+            reject(body);
+            return;
+        }
+        match &req.kind {
             RequestKind::Split { at, new_shard } => {
                 if bad_key(at) {
                     reject(ResponseBody::Error("invalid split key".into()));
@@ -1515,22 +1483,6 @@ impl Server {
                     return;
                 }
             }
-            RequestKind::Txn(op) => {
-                if matches!(op, TxnOp::Tso { .. }) && self.shard != 0 {
-                    reject(ResponseBody::Error("timestamps come from shard 0".into()));
-                    return;
-                }
-                for k in op.keys() {
-                    if !txn::valid_key(k) {
-                        reject(ResponseBody::Error("invalid transaction key".into()));
-                        return;
-                    }
-                    if !bounds.contains(k) {
-                        reject(self.wrong_shard(k, &bounds));
-                        return;
-                    }
-                }
-            }
             // Checked here, on the leader, so the log only holds a map
             // that decodes and an epoch that is the map's own. Whether it
             // applies is decided at apply time (`map_cas_conflict`).
@@ -1573,6 +1525,13 @@ impl Server {
                     return;
                 }
             }
+            // Decided whole by the checks above.
+            RequestKind::Put { .. }
+            | RequestKind::Delete { .. }
+            | RequestKind::Get { .. }
+            | RequestKind::Scan { .. }
+            | RequestKind::Export { .. }
+            | RequestKind::Txn(_) => {}
             RequestKind::MapGet
             | RequestKind::Chaos { .. }
             | RequestKind::ClockSkew { .. }
@@ -2184,11 +2143,66 @@ impl Server {
         cs.voters.contains(&self.id) || cs.learners.contains(&self.id)
     }
 
-    /// The redirect for a read whose keys are no longer all inside
-    /// `bounds`, by the same rules as admission (`handle_client`).
-    fn read_outside(&self, kind: &RequestKind, bounds: &Bounds) -> Option<ResponseBody> {
+    /// Where `kind`'s keys stand on this replica, with `bounds` its applied
+    /// bounds: the refusal, or `None` if it may go ahead. Admission
+    /// (`handle_client`) and serving a read admitted earlier
+    /// (`serve_reads`) both decide by this, so the two cannot drift apart:
+    /// once they did, and a read admitted before a split and a merge's
+    /// `MergeBegin` read the purged range at serve time.
+    ///
+    /// In order: a frozen shard serves nothing but the admin's export;
+    /// the range a merge is absorbing is not ready until `MergeEnd`
+    /// (`Timeout`, so the client asks again); keys outside the bounds are
+    /// redirected (`WrongShard`), including a scan that would be clipped
+    /// at this shard's end. A split's own range checks stay in admission
+    /// (a resent split that already applied is accepted).
+    fn placement(&self, kind: &RequestKind, bounds: &Bounds) -> Option<ResponseBody> {
+        if let Some(into) = self.frozen {
+            if matches!(
+                kind,
+                RequestKind::Put { .. }
+                    | RequestKind::Delete { .. }
+                    | RequestKind::Split { .. }
+                    | RequestKind::Get { .. }
+                    | RequestKind::Scan { .. }
+                    | RequestKind::Txn(_)
+            ) {
+                return Some(ResponseBody::Frozen { into });
+            }
+        }
+        if self.touches_absorbed_range(kind) {
+            return Some(ResponseBody::Timeout);
+        }
+        self.outside_bounds(kind, bounds)
+    }
+
+    /// `kind` touches the range this shard is absorbing from its right
+    /// neighbour (`MergeBegin` applied, `MergeEnd` not yet). `MergeBegin`
+    /// widens the bounds over that range and purges the rows the split
+    /// left there before the neighbour's rows arrive, so the bounds alone
+    /// say nothing about whether a key there can be read yet.
+    fn touches_absorbed_range(&self, kind: &RequestKind) -> bool {
+        let Some((old_end, _)) = &self.merging else {
+            return false;
+        };
+        let in_merge = |k: &[u8]| k >= old_end.as_slice();
         match kind {
-            RequestKind::Get { key } => {
+            RequestKind::Put { key, .. }
+            | RequestKind::Delete { key }
+            | RequestKind::Get { key } => in_merge(key),
+            RequestKind::Scan { end, .. } => end.is_empty() || end.as_slice() > old_end.as_slice(),
+            RequestKind::Split { .. } => true,
+            RequestKind::Txn(op) => op.keys().into_iter().any(in_merge),
+            _ => false,
+        }
+    }
+
+    /// The redirect for a request whose keys are not all inside `bounds`.
+    fn outside_bounds(&self, kind: &RequestKind, bounds: &Bounds) -> Option<ResponseBody> {
+        match kind {
+            RequestKind::Put { key, .. }
+            | RequestKind::Delete { key }
+            | RequestKind::Get { key } => {
                 (!bounds.contains(key)).then(|| self.wrong_shard(key, bounds))
             }
             // The session table is not a key range.
@@ -2961,37 +2975,26 @@ impl Server {
         for k in ready {
             let r = self.reads.remove(&k).unwrap();
             let serving = super::rt::now();
-            let mut moved = self.read_outside(&r.request.kind, &bounds);
+            // The same decision as admission (`placement`), against the
+            // state the read is served with: admitted before a freeze, a
+            // merge's `MergeBegin` or a split, it is refused like a new one.
+            let mut placed = self.placement(&r.request.kind, &bounds);
             // Negative control for the linear-split campaign: serve a read
             // admitted before a split with no second look at the bounds,
             // as before PR 125. The engine answers "absent" outside them.
-            if moved.is_some()
+            if matches!(placed, Some(ResponseBody::WrongShard { .. }))
                 && behind.is_none()
-                && self.frozen.is_none()
                 && crate::broken("reads-skip-serve-bounds")
             {
                 crate::broken_fired("reads-skip-serve-bounds");
-                moved = None;
+                placed = None;
             }
             let body = match &r.request.kind {
                 _ if behind.is_some() => ResponseBody::Error(behind.clone().unwrap_or_default()),
-                // A frozen shard refuses reads below; its export is the one
-                // read it serves, and a clipped export would have the merge
-                // copy a part of the range as the whole.
-                _ if moved.is_some()
-                    && (self.frozen.is_none()
-                        || matches!(r.request.kind, RequestKind::Export { .. })) =>
-                {
-                    moved.clone().unwrap()
-                }
-                // Admitted before the freeze applied: refuse like new ones.
-                RequestKind::Get { .. } | RequestKind::Scan { .. } | RequestKind::Txn(_)
-                    if self.frozen.is_some() =>
-                {
-                    ResponseBody::Frozen {
-                        into: self.frozen.unwrap_or_default(),
-                    }
-                }
+                // A frozen shard's export is the one read it serves (a
+                // clipped export would have the merge copy a part of the
+                // range as the whole, so it is redirected like any read).
+                _ if placed.is_some() => placed.clone().unwrap(),
                 // Checked after the read index applied, so a follower that
                 // lagged the Freeze at admission sees it now.
                 RequestKind::Export { .. } if self.frozen.is_none() => {

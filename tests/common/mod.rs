@@ -94,6 +94,9 @@ pub struct Cluster {
     /// Raft check-quorum (on, as in production, unless a test turns it
     /// off to keep a leader through slowed followers).
     pub check_quorum: bool,
+    /// Ticks (5 ms) before a replica answers an unfinished request
+    /// `Timeout`; held reads wait past it only while held.
+    pub request_timeout_ticks: u64,
 }
 
 impl Cluster {
@@ -105,6 +108,7 @@ impl Cluster {
             snapshot_threshold,
             db_options: Options::small_for_tests(),
             check_quorum: true,
+            request_timeout_ticks: 400,
         }
     }
 
@@ -118,7 +122,7 @@ impl Cluster {
         cfg.snapshot_threshold = self.snapshot_threshold;
         cfg.sync = false;
         cfg.db_options = self.db_options.clone();
-        cfg.request_timeout_ticks = 400;
+        cfg.request_timeout_ticks = self.request_timeout_ticks;
         // Fault injection is honoured only when a test asks for it.
         cfg.chaos = true;
         cfg.check_quorum = self.check_quorum;
