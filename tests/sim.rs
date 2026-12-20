@@ -359,8 +359,17 @@ fn fifty_cluster_seeds_pass_with_faults() {
         .iter()
         .map(|r| r["world"]["crashes"].as_u64().unwrap())
         .sum();
+    // Install failpoints fire rarely (about 0.13 crashes a seed), so they
+    // are counted over 100 seeds: 1..51 gave 5 on main c1a769e, at the old
+    // floor of 5, and 4 after a change to the server loop's scheduling
+    // (Dec 20); 1..101 gave 14 and 13. Seeds 51..101 must pass too.
+    let (ok2, more) = sim(&["--seeds", "51..101", "--jobs", &jobs]);
+    let failed2: Vec<_> = more.iter().filter(|r| r["ok"] != true).collect();
+    assert!(ok2 && failed2.is_empty(), "failed seeds: {failed2:#?}");
+    assert_eq!(more.len(), 50);
     let at_failpoints: u64 = rows
         .iter()
+        .chain(more.iter())
         .flat_map(|r| {
             r["world"]["failpoint_crashes"]
                 .as_object()
@@ -371,7 +380,10 @@ fn fifty_cluster_seeds_pass_with_faults() {
         })
         .sum();
     assert!(crashes >= 50, "{crashes} crashes");
-    assert!(at_failpoints >= 5, "{at_failpoints} failpoint crashes");
+    assert!(
+        at_failpoints >= 8,
+        "{at_failpoints} failpoint crashes in seeds 1..101"
+    );
     // Engine I/O failed at both points, and replicas stopped themselves
     // rather than serve state that missed a write.
     let count = |field: &str, key: Option<&str>| -> u64 {
