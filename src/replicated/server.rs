@@ -400,6 +400,10 @@ pub(super) static SHARD_DIRS: parking_lot::Mutex<()> = parking_lot::Mutex::new((
 /// found its replica (`RequestKind::FoundReplica`).
 const FOUND_PROBE_TICKS: u64 = 100;
 
+/// Reads one `serve_reads` call serves even when the next tick is already
+/// due, so a loop that is behind still answers them.
+const SERVE_FLOOR: usize = 64;
+
 /// Whether a replica runs the silent-voter probe: only a caught-up leader
 /// (an earlier term's leader may not know the group's membership), not
 /// frozen (being merged away), not retired, hosted by a node (it is the
@@ -706,6 +710,9 @@ pub struct Server {
     peers: Peers,
     status: Arc<Status>,
     ticks: u64,
+    /// When the server loop's next tick is due: serving reads stops there,
+    /// as the drain does, so a large batch cannot hold off a heartbeat.
+    tick_due: Instant,
     next_req: u64,
     /// Ordered, so timeouts and step-down failures reply in request order
     /// (a `HashMap`'s order differs per process; a simulation must replay).
@@ -921,6 +928,7 @@ impl Server {
             peers,
             status: status.clone(),
             ticks: 0,
+            tick_due: super::rt::now(),
             next_req,
             writes: BTreeMap::new(),
             reads: BTreeMap::new(),
@@ -1056,6 +1064,7 @@ impl Server {
 
     fn run(&mut self, rx: mpsc::Receiver<Event>, tick: Duration) {
         let mut next_tick = super::rt::now() + tick;
+        self.tick_due = next_tick;
         // Whether the last pass ticked too: two in a row means the loop is
         // behind the clock.
         let mut ticked = false;
@@ -1077,6 +1086,7 @@ impl Server {
                 if next_tick < now {
                     next_tick = now + tick; // fell behind; do not burst
                 }
+                self.tick_due = next_tick;
                 self.expire();
                 if self.ticks.is_multiple_of(FOUND_PROBE_TICKS) {
                     self.probe_silent_voters();
@@ -3041,7 +3051,13 @@ impl Server {
         // engine answers `None` or clips a scan outside its bounds. Check
         // again against the bounds the read is served with.
         let bounds = self.db().bounds();
-        for k in ready {
+        for (n, k) in ready.into_iter().enumerate() {
+            // Bounded by the clock, past a floor that keeps a loop that is
+            // behind serving: what is left stays ready for the next call
+            // (each pass, tick passes included, serves again).
+            if n >= SERVE_FLOOR && super::rt::now() >= self.tick_due {
+                break;
+            }
             let r = self.reads.remove(&k).unwrap();
             let serving = super::rt::now();
             // The same decision as admission (`placement`), against the
