@@ -1,8 +1,8 @@
 //! A burst of gets costs one read-index round per server pass, not one per
 //! get. The leader answers a `ReadIndex` by broadcasting a heartbeat to
 //! every follower, so before Dec 20 a 3-node shard sent two Raft messages
-//! per get from its leader (2.01 per get over 20,000 pipelined gets on a
-//! Mac); the server now asks once per pass for all the reads it admitted.
+//! per get from its leader (2.01 per get, 10,000 pipelined gets on a Mac);
+//! the server now asks once per pass for all the reads it admitted.
 
 mod common;
 
@@ -76,10 +76,12 @@ fn pipelined_gets_share_read_index_rounds_and_all_see_the_write() {
         .since(&before)
         .msgs_out;
     let per_get = sent as f64 / N as f64;
-    // One round per get would be 2.0 (a heartbeat to each follower); ticks'
-    // own heartbeats add a few hundred messages at most in this window.
+    // One round per get is 2.0 (a heartbeat to each follower). Batches are
+    // as large as what a pass finds queued: 0.005 a get on a Mac, 0.22 on a
+    // 4-vCPU Linux runner, where the loop keeps up with the socket reader
+    // and each pass finds only a few gets.
     assert!(
-        per_get < 0.2,
+        per_get < 1.0,
         "the leader sent {sent} Raft messages for {N} gets ({per_get:.3} a get)"
     );
 }

@@ -233,13 +233,34 @@ fn main() {
             .collect();
         let leader_msgs = sent.get(&leader.to_string()).copied().unwrap_or(0);
 
-        // One get in flight at a time.
+        // How long after the flood the leader answers a status request
+        // again (each try waits up to 2 s).
+        let flood_end = Instant::now();
+        let recover_s = loop {
+            if admin.status(leader, 0).is_ok() {
+                break Some(flood_end.elapsed().as_secs_f64());
+            }
+            if flood_end.elapsed() > Duration::from_secs(300) {
+                break None;
+            }
+        };
+
+        // One get in flight at a time; a get that fails is retried and
+        // counted, not timed.
         let mut lat: Vec<f64> = Vec::with_capacity(args.singles as usize);
-        for _ in 0..args.singles {
+        let mut single_errors = 0u64;
+        while lat.len() < args.singles as usize {
             let t = Instant::now();
-            let v = c.get(b"k0").unwrap();
-            lat.push(t.elapsed().as_secs_f64() * 1e6);
-            assert_eq!(v.as_deref(), Some(&b"v"[..]));
+            match c.get(b"k0") {
+                Ok(v) => {
+                    lat.push(t.elapsed().as_secs_f64() * 1e6);
+                    assert_eq!(v.as_deref(), Some(&b"v"[..]));
+                }
+                Err(_) => {
+                    single_errors += 1;
+                    assert!(single_errors < 1_000, "single gets keep failing");
+                }
+            }
         }
         lat.sort_by(f64::total_cmp);
         let q = |p: f64| lat[((lat.len() - 1) as f64 * p).round() as usize];
@@ -258,7 +279,9 @@ fn main() {
             "msgs_out": sent,
             "leader_status": lp.summary(),
             "follower_status": fp.summary(),
+            "recover_s": recover_s,
             "single_get_us": {"p50": q(0.5), "p99": q(0.99)},
+            "single_errors": single_errors,
         });
         println!("{row}");
         if let Some(p) = &args.out {
