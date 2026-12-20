@@ -730,13 +730,12 @@ Known limits of this layer:
 - A move or merge interrupted halfway is finished by running it again,
   not automatically.
 - Nothing here has been measured at the 10-node, 5M writes/s target.
-- No backpressure on requests. A replica queues every request it is sent,
-  and each linearizable get is its own read-index round, so a client that
-  pipelines a large burst of gets at a leader leaves it answering nothing
-  else for seconds, though its ticks and heartbeats keep time and it keeps
-  its leadership (measured in `docs/raft.md`, "State"). A bounded queue
-  that sheds load with `Unavailable`, or read-index batching, is still to
-  do.
+- No backpressure on requests. A replica queues every request it is
+  sent. Gets share their read-index rounds, one round per server pass, so
+  a burst of reads no longer swamps a leader
+  ([outcome](results/readflood/2026-12-20-read-batching/outcome.md)).
+  A large burst of writes or other requests that each do real work is
+  still queued in full; a bounded queue that sheds load is still to do.
 - A node that missed a split gets the child's replica on the child
   leader's request (`docs/sharding.md`). The first version took one
   leader's `Status` as proof, and a leader deposed while cut off could
