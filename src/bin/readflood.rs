@@ -195,7 +195,7 @@ fn main() {
                                 .flatten()
                                 .map(|resp| resp.body);
                             if body != Some(ResponseBody::Value(Some(b"v".to_vec()))) {
-                                let kind = format!("{body:?}");
+                                let kind = body.map_or("undecodable".into(), |b| format!("{b:?}"));
                                 let kind = kind.split(['(', ' ']).next().unwrap_or("").to_string();
                                 *wrong.entry(kind).or_default() += 1;
                             }
