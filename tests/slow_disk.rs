@@ -129,8 +129,9 @@ fn a_flood_of_queued_requests_does_not_starve_the_leaders_ticks() {
     // timeout, so this checks the test, not the loop).
     assert_eq!(status.leader(), Some(leader));
     assert_eq!(status.term.load(Ordering::Relaxed), before.term);
-    // A Mac ran 0.977 to 1.000 at the head (20 runs) and 0.050 to 0.064
-    // with the count bound alone (10 runs).
+    // At the head: 0.977 to 1.000 on a Mac (20 runs), 0.961 to 0.994 on a
+    // 4-vCPU Linux runner (25). With the count bound alone: 0.050 to 0.064
+    // and 0.033 to 0.045 (10 each).
     assert!(
         share >= 0.6,
         "the leader ran {ticks} ticks of {due:.0} due ({share:.3}) during \
