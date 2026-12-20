@@ -186,14 +186,19 @@ fn main() {
                     s.set_nodelay(true).unwrap();
                     let mut r = s.try_clone().unwrap();
                     let reader = thread::spawn(move || {
-                        let mut wrong = 0u64;
+                        // Answers other than the value, by kind.
+                        let mut wrong: BTreeMap<String, u64> = BTreeMap::new();
                         for _ in 0..per {
                             let (tag, payload) = read_frame(&mut r).unwrap();
-                            let ok = tag == TAG_RESPONSE
-                                && Response::decode(&payload).is_some_and(|resp| {
-                                    resp.body == ResponseBody::Value(Some(b"v".to_vec()))
-                                });
-                            wrong += u64::from(!ok);
+                            let body = (tag == TAG_RESPONSE)
+                                .then(|| Response::decode(&payload))
+                                .flatten()
+                                .map(|resp| resp.body);
+                            if body != Some(ResponseBody::Value(Some(b"v".to_vec()))) {
+                                let kind = format!("{body:?}");
+                                let kind = kind.split(['(', ' ']).next().unwrap_or("").to_string();
+                                *wrong.entry(kind).or_default() += 1;
+                            }
                         }
                         (wrong, Instant::now())
                     });
@@ -213,25 +218,18 @@ fn main() {
                 })
             })
             .collect();
-        let mut wrong = 0;
+        let mut wrong: BTreeMap<String, u64> = BTreeMap::new();
         let mut last = started;
         for f in flooders {
             let (w, t) = f.join().unwrap();
-            wrong += w;
+            for (k, n) in w {
+                *wrong.entry(k).or_default() += n;
+            }
             last = last.max(t);
         }
         let flood_s = (last - started).as_secs_f64();
         stop.store(true, Ordering::Relaxed);
         let (mut lp, mut fp) = probe.join().unwrap();
-        let after = stats(&admin, &ids);
-        let sent: BTreeMap<String, u64> = after
-            .iter()
-            .map(|(id, a)| {
-                let b = before.get(id).cloned().unwrap_or_default();
-                (id.to_string(), a.since(&b).msgs_out)
-            })
-            .collect();
-        let leader_msgs = sent.get(&leader.to_string()).copied().unwrap_or(0);
 
         // How long after the flood the leader answers a status request
         // again (each try waits up to 2 s).
@@ -244,6 +242,21 @@ fn main() {
                 break None;
             }
         };
+        // Raft messages each replica sent from the flood's start until its
+        // leader answers again: read only once it does, so a replica still
+        // buried under the flood is not missed.
+        let after = stats(&admin, &ids);
+        let sent: BTreeMap<String, Option<u64>> = ids
+            .iter()
+            .map(|id| {
+                let n = match (after.get(id), before.get(id)) {
+                    (Some(a), Some(b)) => Some(a.since(b).msgs_out),
+                    _ => None,
+                };
+                (id.to_string(), n)
+            })
+            .collect();
+        let leader_msgs = sent.get(&leader.to_string()).copied().flatten();
 
         // One get in flight at a time; a get that fails is retried and
         // counted, not timed.
@@ -275,7 +288,7 @@ fn main() {
             "flood_s": flood_s,
             "gets_per_s": (per * args.conns) as f64 / flood_s,
             "wrong": wrong,
-            "leader_msgs_per_get": leader_msgs as f64 / (per * args.conns) as f64,
+            "leader_msgs_per_get": leader_msgs.map(|m| m as f64 / (per * args.conns) as f64),
             "msgs_out": sent,
             "leader_status": lp.summary(),
             "follower_status": fp.summary(),
