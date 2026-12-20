@@ -1088,6 +1088,20 @@ fn a_held_read_served_during_a_merge_waits_for_the_absorbed_rows() {
                 },
             ),
         ));
+        // Open-ended: the merged shard is the last one, so the bounds
+        // alone would not stop it being clipped at the old end.
+        readers.push((
+            addr.clone(),
+            "open-ended scan",
+            held(
+                addr,
+                RequestKind::Scan {
+                    start: key(45),
+                    end: Vec::new(),
+                    limit: 1000,
+                },
+            ),
+        ));
         readers.push((
             addr.clone(),
             "transaction get",
@@ -1122,6 +1136,33 @@ fn a_held_read_served_during_a_merge_waits_for_the_absorbed_rows() {
     for id in 1..=3 {
         cl.wait_shards(id, &[0, 1]);
     }
+    // Reads admitted on the right shard before its `Freeze` and served
+    // after it: a frozen shard serves nothing but the export, so they are
+    // refused (`Frozen`), not served from the shard being merged away.
+    let right_addrs: Vec<String> = nodes
+        .keys()
+        .map(|n| admin.map.shard_addr(*n, 1).unwrap())
+        .collect();
+    let mut frozen_readers = Vec::new();
+    for addr in &right_addrs {
+        let mut probe = Client::new(vec![addr.clone()]);
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while probe.call(RequestKind::Get { key: key(99) }).ok()
+            != Some(ResponseBody::Value(Some(b"v".to_vec())))
+        {
+            assert!(Instant::now() < deadline, "{addr} never caught up");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        Client::new(vec![addr.clone()]).hold_reads(true).unwrap();
+        frozen_readers.push((addr.clone(), held(addr, RequestKind::Get { key: key(75) })));
+    }
+    std::thread::sleep(Duration::from_millis(300));
+    for (addr, r) in &frozen_readers {
+        assert!(
+            !r.is_finished(),
+            "{addr}: a get was answered while reads were held"
+        );
+    }
     // A merge by hand, stopped after `MergeBegin`: shard 0's bounds cover
     // everything again and the rows above k050 are purged there, but not
     // yet ingested.
@@ -1152,6 +1193,31 @@ fn a_held_read_served_during_a_merge_waits_for_the_absorbed_rows() {
         }
         Client::new(vec![addr.clone()]).hold_reads(false).unwrap();
     }
+    for addr in &right_addrs {
+        let mut s = Client::new(vec![addr.clone()]);
+        let deadline = Instant::now() + Duration::from_secs(10);
+        loop {
+            if let Ok(ResponseBody::Status(st)) = s.call(RequestKind::Status) {
+                if st.frozen {
+                    break;
+                }
+            }
+            assert!(Instant::now() < deadline, "{addr} never applied Freeze");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        Client::new(vec![addr.clone()]).hold_reads(false).unwrap();
+    }
+    let mut served_frozen = Vec::new();
+    for (addr, r) in frozen_readers {
+        match r.join().unwrap() {
+            Ok(ResponseBody::Frozen { into: 0 }) => {}
+            other => served_frozen.push(format!("{addr}: {other:?}")),
+        }
+    }
+    assert!(
+        served_frozen.is_empty(),
+        "gets admitted before the Freeze and served after it: {served_frozen:?}"
+    );
     // The released reads are served now, mid-merge. None may answer yet.
     std::thread::sleep(Duration::from_millis(500));
     let early: Vec<_> = readers
@@ -1208,6 +1274,7 @@ fn a_held_read_served_during_a_merge_waits_for_the_absorbed_rows() {
         let got = r.join().unwrap();
         let ok = match &got {
             Ok(ResponseBody::Value(x)) => *x == v,
+            Ok(ResponseBody::Kvs(rows)) if what == "open-ended scan" => rows.len() == 55,
             Ok(ResponseBody::Kvs(rows)) => rows.len() == 35,
             Ok(b @ ResponseBody::Txn(TxnReply::Read(_))) if what.contains("split key") => {
                 *b == txn_get_split
