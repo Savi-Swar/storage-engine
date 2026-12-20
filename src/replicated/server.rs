@@ -29,7 +29,7 @@ use std::collections::BTreeMap;
 use std::net::TcpListener;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicU8, Ordering};
-use std::sync::mpsc::{self, RecvTimeoutError, Sender};
+use std::sync::mpsc::{self, RecvTimeoutError, Sender, TryRecvError};
 use std::sync::Arc;
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
@@ -1048,7 +1048,12 @@ impl Server {
         let mut next_tick = super::rt::now() + tick;
         loop {
             let now = super::rt::now();
-            if now >= next_tick {
+            // A due tick runs first, then whatever is queued is read either
+            // way: when every pass takes longer than a tick (a sync slower
+            // than the tick, behind the heartbeats a leader sends on each
+            // one), a pass that only ticked would never read a request, a
+            // Raft message or its own shutdown again.
+            let first = if now >= next_tick {
                 self.node.tick();
                 self.ticks += 1;
                 next_tick += tick;
@@ -1061,12 +1066,19 @@ impl Server {
                 }
                 // Reads released by `HoldReads` (test failpoint).
                 self.serve_reads();
+                match rx.try_recv() {
+                    Ok(ev) => Some(ev),
+                    Err(TryRecvError::Disconnected) => break,
+                    Err(TryRecvError::Empty) => None,
+                }
             } else {
-                let first = match super::rt::recv_timeout(&rx, next_tick - now) {
+                match super::rt::recv_timeout(&rx, next_tick - now) {
                     Ok(ev) => Some(ev),
                     Err(RecvTimeoutError::Disconnected) => break,
                     Err(RecvTimeoutError::Timeout) => None,
-                };
+                }
+            };
+            {
                 // Drain whatever else is queued so one persist + sync below
                 // covers the whole batch instead of one fsync per message.
                 let mut shutdown = false;
@@ -1091,7 +1103,13 @@ impl Server {
                         }
                     }
                     n += 1;
-                    next = if n < 1024 { rx.try_recv().ok() } else { None };
+                    // Bounded by count and by the clock: a deep queue must
+                    // not hold off the next tick (a leader's heartbeats).
+                    next = if n < 1024 && super::rt::now() < next_tick {
+                        rx.try_recv().ok()
+                    } else {
+                        None
+                    };
                 }
                 if shutdown {
                     break;

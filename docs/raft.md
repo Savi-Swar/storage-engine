@@ -44,6 +44,21 @@ Timing is in ticks. Defaults: heartbeat every 1 tick, election timeout
 randomized in `[10, 20)` ticks per election. The owner decides what a tick
 is (10 ms in production, "one simulated step" in tests).
 
+The server loop ticks when a tick is due, then reads whatever is queued,
+whether it ticked or not. Until Dec 20 a pass that ticked read nothing. A
+leader sends heartbeats on every tick, and each batch waits for the log
+sync. So when a sync took longer than a tick (10 ms in production), every
+pass ticked, and the replica stopped reading client requests, Raft messages
+and its own shutdown. `tests/slow_disk.rs` holds a leader's syncs at 20 ms
+against a 5 ms tick.
+
+The other way round, a deep queue must not hold off the ticks. A pass reads
+at most 1,024 events and stops once the next tick is due, so a pass that
+just ticked still reads up to a tick's worth of work. Before Dec 20 only
+the count bounded it, and 100,000 gets pipelined at a leader held off its
+heartbeats long enough for the followers to elect another; the same test
+file checks that the leader and its term now hold through such a flood.
+
 ## Messages
 
 `Vote{term, last_log_index, last_log_term, pre_vote}`, `VoteResp{term,

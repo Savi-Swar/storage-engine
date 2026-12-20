@@ -97,6 +97,8 @@ pub struct Cluster {
     /// Ticks (5 ms) before a replica answers an unfinished request
     /// `Timeout`; held reads wait past it only while held.
     pub request_timeout_ticks: u64,
+    /// Election timeout in ticks (5 ms), randomized in [this, 2 * this).
+    pub election_tick: usize,
 }
 
 impl Cluster {
@@ -109,6 +111,7 @@ impl Cluster {
             db_options: Options::small_for_tests(),
             check_quorum: true,
             request_timeout_ticks: 400,
+            election_tick: 10,
         }
     }
 
@@ -118,7 +121,7 @@ impl Cluster {
         self.configs.insert(id, (nodes.clone(), join));
         let mut cfg = NodeConfig::new(id, self.dir.path().join(format!("n{id}")), nodes);
         cfg.tick = Duration::from_millis(5);
-        cfg.election_tick = 10;
+        cfg.election_tick = self.election_tick;
         cfg.snapshot_threshold = self.snapshot_threshold;
         cfg.sync = false;
         cfg.db_options = self.db_options.clone();
