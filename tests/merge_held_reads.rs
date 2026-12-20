@@ -44,6 +44,11 @@ fn client(map: &ShardMap) -> ShardedClient {
 fn a_held_read_served_during_a_merge_waits_for_the_absorbed_rows() {
     let nodes = free_bases(3, 6);
     let mut cl = Cluster::new(10_000);
+    // A held read past its request timeout is answered `Timeout` by expiry
+    // once released, and its retry meets admission, never the serve-time
+    // check this test is about. 30 s, far past every hold (asserted below).
+    cl.request_timeout_ticks = 6_000;
+    let hold_limit = Duration::from_secs(15);
     for id in 1..=3 {
         cl.start_node(id, nodes.clone(), false);
     }
@@ -68,6 +73,7 @@ fn a_held_read_served_during_a_merge_waits_for_the_absorbed_rows() {
         }
         Client::new(vec![addr.clone()]).hold_reads(true).unwrap();
     }
+    let held_since = Instant::now();
     let held = |addr: &String, kind: RequestKind| {
         let addr = addr.clone();
         std::thread::spawn(move || {
@@ -219,23 +225,11 @@ fn a_held_read_served_during_a_merge_waits_for_the_absorbed_rows() {
             std::thread::sleep(Duration::from_millis(20));
         }
     }
-    // Writes into the absorbed range are refused too (`Timeout`, so a
-    // client asks again), at admission: inside the widened bounds alone a
-    // put would be logged and applied before the rows it lands among.
-    // Every replica, so the leader is among them; nothing may be
-    // acknowledged.
-    for addr in &addrs {
-        let mut w = Client::new(vec![addr.clone()]);
-        w.timeout = Duration::from_millis(600);
-        match w.call(RequestKind::Put {
-            key: key(75),
-            value: b"mid-merge".to_vec(),
-        }) {
-            Err(ClientError::Unavailable(why))
-                if why.contains("timed out") || why.contains("redirected") => {}
-            other => panic!("{addr}: a put into the absorbed range got {other:?}"),
-        }
-    }
+    assert!(
+        held_since.elapsed() < hold_limit,
+        "reads held {:?}, too near the request timeout",
+        held_since.elapsed()
+    );
     for addr in &addrs {
         Client::new(vec![addr.clone()]).hold_reads(false).unwrap();
     }
@@ -271,6 +265,23 @@ fn a_held_read_served_during_a_merge_waits_for_the_absorbed_rows() {
         .filter(|(_, _, r)| r.is_finished())
         .map(|(a, w, _)| format!("{w} at {a}"))
         .collect();
+    // Writes into the absorbed range are refused too (`Timeout`, so a
+    // client asks again), at admission: inside the widened bounds alone a
+    // put would be logged and applied before the rows it lands among.
+    // Every replica, so the leader is among them; nothing may be
+    // acknowledged.
+    for addr in &addrs {
+        let mut w = Client::new(vec![addr.clone()]);
+        w.timeout = Duration::from_millis(600);
+        match w.call(RequestKind::Put {
+            key: key(75),
+            value: b"mid-merge".to_vec(),
+        }) {
+            Err(ClientError::Unavailable(why))
+                if why.contains("timed out") || why.contains("redirected") => {}
+            other => panic!("{addr}: a put into the absorbed range got {other:?}"),
+        }
+    }
     let export = RequestKind::Export {
         start: key(50),
         end: Vec::new(),
