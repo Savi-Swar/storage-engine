@@ -1050,13 +1050,31 @@ fn a_held_read_served_during_a_merge_waits_for_the_absorbed_rows() {
             r.call(kind)
         })
     };
-    // Keys above the split point, in the range the merge brings back.
+    // Keys in the range the merge brings back: above the split point, and
+    // the split point itself, the absorbed range's first key (the key that
+    // failed in CI was the split key).
     let mut readers = Vec::new();
     for addr in &addrs {
         readers.push((
             addr.clone(),
             "get",
             held(addr, RequestKind::Get { key: key(75) }),
+        ));
+        readers.push((
+            addr.clone(),
+            "get of the split key",
+            held(addr, RequestKind::Get { key: key(50) }),
+        ));
+        readers.push((
+            addr.clone(),
+            "transaction get of the split key",
+            held(
+                addr,
+                RequestKind::Txn(TxnOp::Get {
+                    key: key(50),
+                    ts: u64::MAX / 2,
+                }),
+            ),
         ));
         readers.push((
             addr.clone(),
@@ -1179,12 +1197,21 @@ fn a_held_read_served_during_a_merge_waits_for_the_absorbed_rows() {
         matches!(txn_get, ResponseBody::Txn(TxnReply::Read(Read::Value(_)))),
         "{txn_get:?}"
     );
+    let txn_get_split = after
+        .call(RequestKind::Txn(TxnOp::Get {
+            key: key(50),
+            ts: u64::MAX / 2,
+        }))
+        .unwrap();
     let mut wrong = Vec::new();
     for (addr, what, r) in readers {
         let got = r.join().unwrap();
         let ok = match &got {
             Ok(ResponseBody::Value(x)) => *x == v,
             Ok(ResponseBody::Kvs(rows)) => rows.len() == 35,
+            Ok(b @ ResponseBody::Txn(TxnReply::Read(_))) if what.contains("split key") => {
+                *b == txn_get_split
+            }
             Ok(b @ ResponseBody::Txn(TxnReply::Read(_))) => *b == txn_get,
             Ok(b @ ResponseBody::Txn(TxnReply::Reads(_))) => *b == txn_multi,
             _ => false,
