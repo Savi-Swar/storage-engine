@@ -603,6 +603,9 @@ pub struct Status {
     pub applied: AtomicU64,
     pub snapshots_taken: AtomicU64,
     pub snapshots_installed: AtomicU64,
+    /// Ticks this replica has run: a loop that keeps time runs one per
+    /// tick interval.
+    pub ticks: AtomicU64,
     /// First request id this incarnation handed out (see
     /// `initial_req_id`).
     pub first_req_id: AtomicU64,
@@ -1061,6 +1064,7 @@ impl Server {
             let first = if now >= next_tick {
                 self.node.tick();
                 self.ticks += 1;
+                self.status.ticks.store(self.ticks, Ordering::Relaxed);
                 next_tick += tick;
                 if next_tick < now {
                     next_tick = now + tick; // fell behind; do not burst

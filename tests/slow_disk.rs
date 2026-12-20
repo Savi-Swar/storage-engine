@@ -17,6 +17,7 @@ use common::{free_bases, Cluster};
 use lsm::replicated::transport::{read_frame, write_frame, TAG_REQUEST};
 use lsm::replicated::{Admin, Client, Request, RequestKind, ResponseBody, ShardMap, ShardedClient};
 use std::io::{BufWriter, Write};
+use std::sync::atomic::Ordering;
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
@@ -93,6 +94,8 @@ fn a_flood_of_queued_requests_does_not_starve_the_leaders_ticks() {
     let (leader, before) = admin.leader(0).unwrap();
     let addr = admin.map.shard_addr(leader, 0).unwrap();
     let followers: Vec<u64> = nodes.keys().copied().filter(|n| *n != leader).collect();
+    let status = cl.running[&leader].status(0).unwrap();
+    let ticks0 = status.ticks.load(Ordering::Relaxed);
     const N: u64 = 100_000;
     let s = std::net::TcpStream::connect(&addr).unwrap();
     let mut r = s.try_clone().unwrap();
@@ -119,6 +122,7 @@ fn a_flood_of_queued_requests_does_not_starve_the_leaders_ticks() {
     let mut seen = Vec::new();
     let mut answered = 0;
     let mut done: Option<Instant> = None;
+    let (mut ticks_in_flood, mut flood_took) = (0, Duration::ZERO);
     while done.is_none_or(|d| d.elapsed() < Duration::from_secs(1)) {
         for f in &followers {
             if let Ok(st) = admin.status(*f, 0) {
@@ -130,12 +134,17 @@ fn a_flood_of_queued_requests_does_not_starve_the_leaders_ticks() {
         }
         if done.is_none() && reader.is_finished() {
             done = Some(Instant::now());
+            ticks_in_flood = status.ticks.load(Ordering::Relaxed) - ticks0;
+            flood_took = started.elapsed();
         }
         std::thread::sleep(Duration::from_millis(10));
     }
     reader.join().unwrap();
     let took = started.elapsed();
     assert!(answered > 0, "no follower answered a status request");
+    let due = flood_took.as_micros() as f64 / 5_000.0;
+    let share = ticks_in_flood as f64 / due;
+    eprintln!("TICKSHARE {share:.3} ticks {ticks_in_flood} due {due:.0} flood {flood_took:?}");
     assert!(
         seen.is_empty(),
         "a flood of {N} queued gets ({took:?}) moved the leadership: \
