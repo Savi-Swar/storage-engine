@@ -44,20 +44,27 @@ Timing is in ticks. Defaults: heartbeat every 1 tick, election timeout
 randomized in `[10, 20)` ticks per election. The owner decides what a tick
 is (10 ms in production, "one simulated step" in tests).
 
-The server loop ticks when a tick is due, then reads whatever is queued,
-whether it ticked or not. Until Dec 20 a pass that ticked read nothing. A
-leader sends heartbeats on every tick, and each batch waits for the log
+The server loop ticks when a tick is due. A pass that ticks right after a
+pass that also ticked (the loop is behind the clock) then reads whatever is
+queued too; otherwise a tick pass leaves the queue to the next pass, whose
+one log sync covers the batch. Until Dec 20 a pass that ticked never read.
+A leader sends heartbeats on every tick, and each batch waits for the log
 sync. So when a sync took longer than a tick (10 ms in production), every
 pass ticked, and the replica stopped reading client requests, Raft messages
 and its own shutdown. `tests/slow_disk.rs` holds a leader's syncs at 20 ms
-against a 5 ms tick.
+against a 5 ms tick. Reading on every tick pass, not only when behind, cost
+4.5% of TPC-C throughput on a runner (more, smaller syncs).
 
 The other way round, a deep queue must not hold off the ticks. A pass reads
-at most 1,024 events and stops once the next tick is due, so a pass that
-just ticked still reads up to a tick's worth of work. Before Dec 20 only
-the count bounded it, and 100,000 gets pipelined at a leader held off its
-heartbeats long enough for the followers to elect another; the same test
-file checks that the leader and its term now hold through such a flood.
+at most 1,024 events and stops once the next tick is due. Before Dec 20
+only the count bounded it, and 100,000 gets pipelined at a leader let it
+run about 6% of its due ticks, so its followers elected another leader;
+the same test file checks that the leader runs at least 60% of them
+through such a flood (0.98 to 1.00 measured).
+
+Nothing bounds the queue itself. Those 100,000 gets each start a read
+index round, and on a 4-vCPU runner the leader answered no status request
+for more than 18 s after them (README, "Known limits of this layer").
 
 ## Messages
 
