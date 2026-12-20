@@ -1055,12 +1055,13 @@ impl Server {
         loop {
             let now = super::rt::now();
             // A due tick runs first. A pass that ticks after a pass that
-            // also ticked reads what is queued as well: when every pass
-            // takes longer than a tick (a sync slower than the tick, behind
-            // the heartbeats a leader sends on each one), a pass that only
-            // ticked would never read a request, a Raft message or its own
-            // shutdown again. A tick after a pass that read leaves the queue
-            // to the next pass, as before, so one sync covers its batch.
+            // also ticked reads what is queued as well: if every pass takes
+            // longer than a tick, a pass that only ticked would never read a
+            // request, a Raft message or its own shutdown again. The chaos
+            // disk stall does that (it sleeps in every `process_ready`,
+            // heartbeats included); a real log sync does not, since it runs
+            // only after a write. A tick after a pass that read leaves the
+            // queue to the next pass, as before, so one sync covers its batch.
             let first = if now >= next_tick {
                 self.node.tick();
                 self.ticks += 1;

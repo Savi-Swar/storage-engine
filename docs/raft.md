@@ -47,20 +47,24 @@ is (10 ms in production, "one simulated step" in tests).
 The server loop ticks when a tick is due. A pass that ticks right after a
 pass that also ticked (the loop is behind the clock) then reads whatever is
 queued too; otherwise a tick pass leaves the queue to the next pass, whose
-one log sync covers the batch. Until Dec 20 a pass that ticked never read.
-A leader sends heartbeats on every tick, and each batch waits for the log
-sync. So when a sync took longer than a tick (10 ms in production), every
-pass ticked, and the replica stopped reading client requests, Raft messages
-and its own shutdown. `tests/slow_disk.rs` holds a leader's syncs at 20 ms
-against a 5 ms tick. Reading on every tick pass, not only when behind, cost
-4.5% of TPC-C throughput on a runner (more, smaller syncs).
+one log sync covers the batch. Until Dec 20 a pass that ticked never read,
+so once every pass took longer than a tick, every pass ticked and the
+replica stopped reading client requests, Raft messages and its own
+shutdown. The chaos disk stall (`Chaos { disk_stall_ms }`) does that: it
+sleeps in every `process_ready`, a leader's heartbeat-only passes
+included, and `tests/slow_disk.rs` sets it to 20 ms against a 5 ms tick.
+A real slow fsync does not: the log syncs only after a write, so a slow
+writing pass is followed by a fast tick pass, which main's loop also
+survived. No production path is known. Reading on every tick pass, not
+only when behind, cost 4.5% of TPC-C throughput on a runner (more,
+smaller syncs); no test tells the two apart.
 
 The other way round, a deep queue must not hold off the ticks. A pass reads
 at most 1,024 events and stops once the next tick is due. Before Dec 20
 only the count bounded it, and 100,000 gets pipelined at a leader let it
 run about 6% of its due ticks, so its followers elected another leader;
 the same test file checks that the leader runs at least 60% of them
-through such a flood (0.98 to 1.00 measured).
+through such a flood (0.96 to 1.00 measured).
 
 Nothing bounds the queue itself. Those 100,000 gets each start a read
 index round, and on a 4-vCPU runner the leader answered no status request

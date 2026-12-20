@@ -1,13 +1,17 @@
-//! A replica whose disk is slower than its tick keeps hearing requests.
+//! A replica whose every pass outlasts its tick keeps hearing requests.
 //!
 //! The server loop ticks when a tick is due and otherwise waits for
 //! events. Until Dec 20 the tick branch received nothing, so once every
-//! pass took longer than a tick (a leader sends heartbeats on every tick,
-//! and each batch it sends waited for the slow sync), every pass took the
-//! tick branch: the replica stopped reading client requests, Raft messages
-//! and its own shutdown. Found as a hang of
+//! pass took longer than a tick, every pass took the tick branch: the
+//! replica stopped reading client requests, Raft messages and its own
+//! shutdown. The chaos disk stall makes every pass slow, because it sleeps
+//! in every `process_ready`, a leader's heartbeat-only passes included. A
+//! real slow fsync does not: the log syncs only after a write, so on main
+//! a slow writing pass alternated with a fast tick pass and kept reading.
+//! No production path to the deafness is known; these tests use the
+//! stall. Found as a hang of
 //! `a_write_logged_behind_a_split_is_redirected_not_dropped`
-//! (tests/rebalance.rs), which slows followers' syncs by 300 ms: a sample
+//! (tests/rebalance.rs), whose stall slows followers by 300 ms: a sample
 //! of the hung process showed a shard loop in the stall for 10 s while its
 //! node's `shutdown` waited to join it.
 
@@ -37,9 +41,10 @@ fn a_leader_with_a_disk_slower_than_its_tick_still_serves_and_stops() {
     c.put(b"k0", b"v").unwrap();
     let (leader, before) = admin.leader(0).unwrap();
     let addr = admin.map.shard_addr(leader, 0).unwrap();
-    // Each sync waits 20 ms: slower than a tick (5 ms), well inside the
-    // election timeout (10 to 20 ticks), so the heartbeats still keep the
-    // followers' timers and the leader stays leader.
+    // Each pass stalls 20 ms (the stall sleeps in every `process_ready`):
+    // slower than a tick (5 ms), well inside the election timeout (10 to 20
+    // ticks), so the heartbeats still keep the followers' timers and the
+    // leader stays leader.
     Client::new(vec![addr.clone()]).chaos(vec![], 20).unwrap();
     std::thread::sleep(Duration::from_millis(500));
     let mut w = Client::new(vec![addr.clone()]);
