@@ -711,6 +711,11 @@ pub struct Server {
     /// (a `HashMap`'s order differs per process; a simulation must replay).
     writes: BTreeMap<u64, PendingWrite>,
     reads: BTreeMap<u64, PendingRead>,
+    /// Reads admitted this pass that still wait for a read index: the pass
+    /// asks Raft for one index covering all of them (`issue_reads`).
+    unissued: Vec<u64>,
+    /// Each read-index round in flight: its context id and its reads.
+    read_batches: BTreeMap<u64, Vec<u64>>,
     /// Row holds granted and waited for while this replica leads
     /// (`rowhold`): memory only, emptied when leadership moves.
     holds: RowHolds<(Replier, u64)>,
@@ -919,6 +924,8 @@ impl Server {
             next_req,
             writes: BTreeMap::new(),
             reads: BTreeMap::new(),
+            unissued: Vec::new(),
+            read_batches: BTreeMap::new(),
             holds: RowHolds::default(),
             tick_ms: (cfg.tick.as_millis() as u64).max(1),
             applied,
@@ -1127,6 +1134,7 @@ impl Server {
                     break;
                 }
             }
+            self.issue_reads();
             let mut rounds = 0;
             while self.node.has_ready() && rounds < 4 {
                 self.process_ready();
@@ -1667,7 +1675,7 @@ impl Server {
             // lagging follower or a deposed leader answers stale reads.
             let local = crate::broken("local-reads");
             if !local {
-                self.node.read_index(req_id.to_le_bytes().to_vec());
+                self.unissued.push(req_id);
             }
             self.reads.insert(
                 req_id,
@@ -2470,6 +2478,12 @@ impl Server {
                 body: ResponseBody::Timeout,
             });
         }
+        // A round Raft dropped (no commit in the leader's term yet, a lost
+        // message, a leader change) never confirms: forget it once none of
+        // its reads is still pending.
+        let reads = &self.reads;
+        self.read_batches
+            .retain(|_, ids| ids.iter().any(|id| reads.contains_key(id)));
         let settled = self.holds.tick(now);
         self.answer_holds(settled);
     }
@@ -2931,10 +2945,13 @@ impl Server {
         // 5. Reads whose index is confirmed and applied.
         for ReadState { index, context } in &rd.read_states {
             if context.len() == 8 {
-                let req_id = u64::from_le_bytes(context[..].try_into().unwrap());
-                if let Some(r) = self.reads.get_mut(&req_id) {
-                    r.index = Some(*index);
-                    r.confirmed = Some(super::rt::now());
+                let batch = u64::from_le_bytes(context[..].try_into().unwrap());
+                let now = super::rt::now();
+                for req_id in self.read_batches.remove(&batch).unwrap_or_default() {
+                    if let Some(r) = self.reads.get_mut(&req_id) {
+                        r.index = Some(*index);
+                        r.confirmed = Some(now);
+                    }
                 }
             }
         }
@@ -2981,6 +2998,28 @@ impl Server {
         eprintln!("rkv-{} shard {}: refusing: {why}", self.id, self.shard);
         tr!(self, "shard={} refuse {why}", self.shard);
         Some(why)
+    }
+
+    /// One read-index round for every read admitted since the last one.
+    /// Called once per pass, before its `process_ready`: each read arrived
+    /// before the round starts, so the index Raft confirms covers it, and a
+    /// burst of gets costs one heartbeat round per pass instead of one per
+    /// get.
+    fn issue_reads(&mut self) {
+        if self.unissued.is_empty() {
+            return;
+        }
+        let batch = self.next_req;
+        self.next_req += 1;
+        let now = super::rt::now();
+        for id in &self.unissued {
+            if let Some(r) = self.reads.get_mut(id) {
+                r.issued = now;
+            }
+        }
+        self.node.read_index(batch.to_le_bytes().to_vec());
+        self.read_batches
+            .insert(batch, std::mem::take(&mut self.unissued));
     }
 
     fn serve_reads(&mut self) {

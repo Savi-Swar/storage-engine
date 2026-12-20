@@ -1,0 +1,273 @@
+//! A burst of pipelined linearizable gets against a 3-node shard.
+//!
+//! Starts 3 `rkv server` processes (production settings: 10 ms tick,
+//! check-quorum on, fsync on), writes one key, then for each round:
+//! pipelines `--gets` gets of that key on `--conns` connections to the
+//! leader and times them, while a probe asks the leader and a follower for
+//! their status every `--probe-ms`; records the Raft messages each replica
+//! sent during the flood; then times `--singles` sequential gets. One JSON
+//! line per round on stdout (and appended to `--out`).
+//!
+//! `cargo build --release --bins && target/release/readflood --rounds 1`
+
+use clap::Parser;
+use lsm::replicated::transport::{read_frame, write_frame, TAG_REQUEST, TAG_RESPONSE};
+use lsm::replicated::{
+    Admin, ReadStats, Request, RequestKind, Response, ResponseBody, ShardMap, ShardedClient,
+};
+use std::collections::BTreeMap;
+use std::fs;
+use std::io::{BufWriter, Write};
+use std::net::TcpStream;
+use std::path::PathBuf;
+use std::process::{Child, Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
+use std::thread;
+use std::time::{Duration, Instant};
+
+#[derive(Parser)]
+#[command(about = "Pipelined linearizable gets against a 3-node shard")]
+struct Args {
+    #[arg(long, default_value_t = 100_000)]
+    gets: u64,
+    #[arg(long, default_value_t = 1)]
+    conns: u64,
+    #[arg(long, default_value_t = 1)]
+    rounds: u32,
+    /// Sequential gets timed after each flood.
+    #[arg(long, default_value_t = 2_000)]
+    singles: u32,
+    #[arg(long, default_value_t = 50)]
+    probe_ms: u64,
+    #[arg(long, default_value_t = 23_000)]
+    base_port: u16,
+    /// Label written into each JSON line (for example the commit).
+    #[arg(long, default_value = "")]
+    label: String,
+    #[arg(long)]
+    out: Option<PathBuf>,
+    #[arg(long)]
+    dir: Option<PathBuf>,
+}
+
+struct Proc(Child);
+
+impl Drop for Proc {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+fn addr(base: u16, i: u64) -> String {
+    format!("127.0.0.1:{}", base + 100 * (i as u16 - 1))
+}
+
+fn spawn(rkv: &PathBuf, dir: &std::path::Path, id: u64, peers: &[String]) -> Proc {
+    let ndir = dir.join(format!("n{id}"));
+    fs::create_dir_all(&ndir).unwrap();
+    let log = fs::File::create(dir.join(format!("n{id}.log"))).unwrap();
+    let mut cmd = Command::new(rkv);
+    cmd.arg("server")
+        .arg("--id")
+        .arg(id.to_string())
+        .arg("--dir")
+        .arg(&ndir)
+        .stdout(Stdio::null())
+        .stderr(log);
+    for p in peers {
+        cmd.arg("--peer").arg(p);
+    }
+    Proc(cmd.spawn().expect("spawn rkv"))
+}
+
+/// Latencies of answered probes (ms) and how many got no answer.
+#[derive(Default)]
+struct Probe {
+    ms: Vec<f64>,
+    failed: u64,
+}
+
+impl Probe {
+    fn summary(&mut self) -> serde_json::Value {
+        self.ms.sort_by(f64::total_cmp);
+        let q = |p: f64| -> f64 {
+            if self.ms.is_empty() {
+                return f64::NAN;
+            }
+            self.ms[((self.ms.len() - 1) as f64 * p).round() as usize]
+        };
+        serde_json::json!({
+            "answered": self.ms.len(),
+            "failed": self.failed,
+            "p50_ms": q(0.5),
+            "p99_ms": q(0.99),
+            "max_ms": self.ms.last().copied().unwrap_or(f64::NAN),
+        })
+    }
+}
+
+fn stats(admin: &Admin, ids: &[u64]) -> BTreeMap<u64, ReadStats> {
+    ids.iter()
+        .filter_map(|id| admin.status(*id, 0).ok().map(|s| (*id, s.reads)))
+        .collect()
+}
+
+fn main() {
+    let args = Args::parse();
+    let rkv = std::env::current_exe()
+        .unwrap()
+        .parent()
+        .unwrap()
+        .join("rkv");
+    assert!(rkv.exists(), "build rkv first: {}", rkv.display());
+    let tmp;
+    let dir = match &args.dir {
+        Some(d) => d.clone(),
+        None => {
+            tmp = tempfile::tempdir().unwrap();
+            tmp.path().to_path_buf()
+        }
+    };
+    let ids = [1u64, 2, 3];
+    let peers: Vec<String> = ids
+        .iter()
+        .map(|i| format!("{i}={}", addr(args.base_port, *i)))
+        .collect();
+    let _procs: Vec<Proc> = ids.iter().map(|i| spawn(&rkv, &dir, *i, &peers)).collect();
+    let nodes: BTreeMap<u64, String> = ids.iter().map(|i| (*i, addr(args.base_port, *i))).collect();
+    let admin = Admin::new(ShardMap::single(nodes));
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while admin.leader(0).is_err() {
+        assert!(Instant::now() < deadline, "no leader for shard 0");
+        thread::sleep(Duration::from_millis(100));
+    }
+    let mut c = ShardedClient::new(admin.map.clone());
+    c.timeout = Duration::from_secs(30);
+    c.put(b"k0", b"v").unwrap();
+
+    for round in 0..args.rounds {
+        let (leader, st) = admin.leader(0).unwrap();
+        let follower = *ids.iter().find(|i| **i != leader).unwrap();
+        let laddr = admin.map.shard_addr(leader, 0).unwrap();
+        let before = stats(&admin, &ids);
+
+        // The probe: leader and one follower, every probe_ms.
+        let stop = Arc::new(AtomicBool::new(false));
+        let probe = {
+            let (stop, map) = (stop.clone(), admin.map.clone());
+            let every = Duration::from_millis(args.probe_ms);
+            thread::spawn(move || {
+                let admin = Admin::new(map);
+                let (mut lp, mut fp) = (Probe::default(), Probe::default());
+                while !stop.load(Ordering::Relaxed) {
+                    for (id, p) in [(leader, &mut lp), (follower, &mut fp)] {
+                        let t = Instant::now();
+                        match admin.status(id, 0) {
+                            Ok(_) => p.ms.push(t.elapsed().as_secs_f64() * 1e3),
+                            Err(_) => p.failed += 1,
+                        }
+                    }
+                    thread::sleep(every);
+                }
+                (lp, fp)
+            })
+        };
+
+        // The flood: gets split over conns connections, each pipelined.
+        let per = args.gets / args.conns;
+        let started = Instant::now();
+        let flooders: Vec<_> = (0..args.conns)
+            .map(|k| {
+                let laddr = laddr.clone();
+                thread::spawn(move || {
+                    let s = TcpStream::connect(&laddr).unwrap();
+                    s.set_nodelay(true).unwrap();
+                    let mut r = s.try_clone().unwrap();
+                    let reader = thread::spawn(move || {
+                        let mut wrong = 0u64;
+                        for _ in 0..per {
+                            let (tag, payload) = read_frame(&mut r).unwrap();
+                            let ok = tag == TAG_RESPONSE
+                                && Response::decode(&payload).is_some_and(|resp| {
+                                    resp.body == ResponseBody::Value(Some(b"v".to_vec()))
+                                });
+                            wrong += u64::from(!ok);
+                        }
+                        (wrong, Instant::now())
+                    });
+                    let mut w = BufWriter::new(s);
+                    for i in 0..per {
+                        let req = Request {
+                            id: k * per + i + 1,
+                            kind: RequestKind::Get {
+                                key: b"k0".to_vec(),
+                            },
+                            session: None,
+                        };
+                        write_frame(&mut w, TAG_REQUEST, &req.encode()).unwrap();
+                    }
+                    w.flush().unwrap();
+                    reader.join().unwrap()
+                })
+            })
+            .collect();
+        let mut wrong = 0;
+        let mut last = started;
+        for f in flooders {
+            let (w, t) = f.join().unwrap();
+            wrong += w;
+            last = last.max(t);
+        }
+        let flood_s = (last - started).as_secs_f64();
+        stop.store(true, Ordering::Relaxed);
+        let (mut lp, mut fp) = probe.join().unwrap();
+        let after = stats(&admin, &ids);
+        let sent: BTreeMap<String, u64> = after
+            .iter()
+            .map(|(id, a)| {
+                let b = before.get(id).cloned().unwrap_or_default();
+                (id.to_string(), a.since(&b).msgs_out)
+            })
+            .collect();
+        let leader_msgs = sent.get(&leader.to_string()).copied().unwrap_or(0);
+
+        // One get in flight at a time.
+        let mut lat: Vec<f64> = Vec::with_capacity(args.singles as usize);
+        for _ in 0..args.singles {
+            let t = Instant::now();
+            let v = c.get(b"k0").unwrap();
+            lat.push(t.elapsed().as_secs_f64() * 1e6);
+            assert_eq!(v.as_deref(), Some(&b"v"[..]));
+        }
+        lat.sort_by(f64::total_cmp);
+        let q = |p: f64| lat[((lat.len() - 1) as f64 * p).round() as usize];
+
+        let row = serde_json::json!({
+            "label": args.label,
+            "round": round,
+            "gets": per * args.conns,
+            "conns": args.conns,
+            "leader": leader,
+            "term": st.term,
+            "flood_s": flood_s,
+            "gets_per_s": (per * args.conns) as f64 / flood_s,
+            "wrong": wrong,
+            "leader_msgs_per_get": leader_msgs as f64 / (per * args.conns) as f64,
+            "msgs_out": sent,
+            "leader_status": lp.summary(),
+            "follower_status": fp.summary(),
+            "single_get_us": {"p50": q(0.5), "p99": q(0.99)},
+        });
+        println!("{row}");
+        if let Some(p) = &args.out {
+            let mut f = fs::OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open(p)
+                .unwrap();
+            writeln!(f, "{row}").unwrap();
+        }
+    }
+}
