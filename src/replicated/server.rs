@@ -1046,13 +1046,18 @@ impl Server {
 
     fn run(&mut self, rx: mpsc::Receiver<Event>, tick: Duration) {
         let mut next_tick = super::rt::now() + tick;
+        // Whether the last pass ticked too: two in a row means the loop is
+        // behind the clock.
+        let mut ticked = false;
         loop {
             let now = super::rt::now();
-            // A due tick runs first, then whatever is queued is read either
-            // way: when every pass takes longer than a tick (a sync slower
-            // than the tick, behind the heartbeats a leader sends on each
-            // one), a pass that only ticked would never read a request, a
-            // Raft message or its own shutdown again.
+            // A due tick runs first. A pass that ticks after a pass that
+            // also ticked reads what is queued as well: when every pass
+            // takes longer than a tick (a sync slower than the tick, behind
+            // the heartbeats a leader sends on each one), a pass that only
+            // ticked would never read a request, a Raft message or its own
+            // shutdown again. A tick after a pass that read leaves the queue
+            // to the next pass, as before, so one sync covers its batch.
             let first = if now >= next_tick {
                 self.node.tick();
                 self.ticks += 1;
@@ -1066,12 +1071,14 @@ impl Server {
                 }
                 // Reads released by `HoldReads` (test failpoint).
                 self.serve_reads();
-                match rx.try_recv() {
-                    Ok(ev) => Some(ev),
-                    Err(TryRecvError::Disconnected) => break,
-                    Err(TryRecvError::Empty) => None,
+                let behind = std::mem::replace(&mut ticked, true);
+                match behind.then(|| rx.try_recv()) {
+                    Some(Ok(ev)) => Some(ev),
+                    Some(Err(TryRecvError::Disconnected)) => break,
+                    Some(Err(TryRecvError::Empty)) | None => None,
                 }
             } else {
+                ticked = false;
                 match super::rt::recv_timeout(&rx, next_tick - now) {
                     Ok(ev) => Some(ev),
                     Err(RecvTimeoutError::Disconnected) => break,

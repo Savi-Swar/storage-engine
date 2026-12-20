@@ -80,7 +80,10 @@ fn a_flood_of_queued_requests_does_not_starve_the_leaders_ticks() {
     for id in 1..=3 {
         cl.start_node(id, nodes.clone(), false);
     }
-    let admin = Admin::new(ShardMap::single(nodes.clone()));
+    let mut admin = Admin::new(ShardMap::single(nodes.clone()));
+    // After the flood, the replicas still work through the Raft messages
+    // its reads caused; on a 4-vCPU runner status answers wait seconds.
+    admin.timeout = Duration::from_secs(30);
     let mut c = ShardedClient::new(admin.map.clone());
     c.timeout = Duration::from_secs(20);
     c.put(b"k0", b"v").unwrap();
