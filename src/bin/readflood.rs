@@ -185,15 +185,29 @@ fn main() {
                     let s = TcpStream::connect(&laddr).unwrap();
                     s.set_nodelay(true).unwrap();
                     let mut r = s.try_clone().unwrap();
+                    // A get answered `Overloaded` (admission control: the
+                    // replica refused it before any work) is resent, as
+                    // the library client does, until it has another answer.
+                    let (resend, again) = std::sync::mpsc::channel::<u64>();
                     let reader = thread::spawn(move || {
                         // Answers other than the value, by kind.
                         let mut wrong: BTreeMap<String, u64> = BTreeMap::new();
-                        for _ in 0..per {
+                        let mut answered = 0;
+                        while answered < per {
                             let (tag, payload) = read_frame(&mut r).unwrap();
-                            let body = (tag == TAG_RESPONSE)
+                            let resp = (tag == TAG_RESPONSE)
                                 .then(|| Response::decode(&payload))
-                                .flatten()
-                                .map(|resp| resp.body);
+                                .flatten();
+                            if let Some(Response {
+                                id,
+                                body: ResponseBody::Overloaded,
+                            }) = resp
+                            {
+                                resend.send(id).unwrap();
+                                continue;
+                            }
+                            answered += 1;
+                            let body = resp.map(|resp| resp.body);
                             if body != Some(ResponseBody::Value(Some(b"v".to_vec()))) {
                                 let kind = body.map_or("undecodable".into(), |b| format!("{b:?}"));
                                 let kind = kind.split(['(', ' ']).next().unwrap_or("").to_string();
@@ -203,25 +217,38 @@ fn main() {
                         (wrong, Instant::now())
                     });
                     let mut w = BufWriter::new(s);
+                    let get = |id| Request {
+                        id,
+                        kind: RequestKind::Get {
+                            key: b"k0".to_vec(),
+                        },
+                        session: None,
+                    };
                     for i in 0..per {
-                        let req = Request {
-                            id: k * per + i + 1,
-                            kind: RequestKind::Get {
-                                key: b"k0".to_vec(),
-                            },
-                            session: None,
-                        };
-                        write_frame(&mut w, TAG_REQUEST, &req.encode()).unwrap();
+                        write_frame(&mut w, TAG_REQUEST, &get(k * per + i + 1).encode()).unwrap();
                     }
                     w.flush().unwrap();
-                    reader.join().unwrap()
+                    let mut resent = 0u64;
+                    // Ends when the reader has every answer and drops its sender.
+                    while let Ok(first) = again.recv() {
+                        thread::sleep(Duration::from_millis(1));
+                        for id in std::iter::once(first).chain(again.try_iter()) {
+                            write_frame(&mut w, TAG_REQUEST, &get(id).encode()).unwrap();
+                            resent += 1;
+                        }
+                        w.flush().unwrap();
+                    }
+                    let (wrong, t) = reader.join().unwrap();
+                    (wrong, t, resent)
                 })
             })
             .collect();
         let mut wrong: BTreeMap<String, u64> = BTreeMap::new();
         let mut last = started;
+        let mut resent = 0;
         for f in flooders {
-            let (w, t) = f.join().unwrap();
+            let (w, t, n) = f.join().unwrap();
+            resent += n;
             for (k, n) in w {
                 *wrong.entry(k).or_default() += n;
             }
@@ -288,6 +315,7 @@ fn main() {
             "flood_s": flood_s,
             "gets_per_s": (per * args.conns) as f64 / flood_s,
             "wrong": wrong,
+            "resent": resent,
             "leader_msgs_per_get": leader_msgs.map(|m| m as f64 / (per * args.conns) as f64),
             "msgs_out": sent,
             "leader_status": lp.summary(),

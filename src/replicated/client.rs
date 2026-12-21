@@ -321,6 +321,13 @@ impl Client {
                         super::rt::sleep(backoff);
                         backoff = (backoff * 2).min(Duration::from_millis(200));
                     }
+                    // Refused before any work: the same replica, after a
+                    // backoff (the leader is still the leader).
+                    ResponseBody::Overloaded => {
+                        last = format!("{} overloaded", self.current_addr());
+                        super::rt::sleep(backoff);
+                        backoff = (backoff * 2).min(Duration::from_millis(200));
+                    }
                     ResponseBody::Error(e) => return Err(ClientError::Rejected(e)),
                     body => return Ok(body),
                 },

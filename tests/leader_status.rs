@@ -28,6 +28,14 @@ fn raft_leader(cl: &Cluster) -> Option<u64> {
 fn a_new_leader_is_not_reported_leader_until_it_has_applied_its_term() {
     let nodes = free_bases(3, 6);
     let mut cl = Cluster::new(10_000);
+    // A 2 to 4 s election timeout (400 to 800 ticks), as in slow_disk.rs:
+    // the test moves leadership by transfer only, and with the default 50
+    // to 100 ms a loaded runner let a follower time out on node x and elect
+    // a node that had applied the split, which then reported leader (the
+    // merge below found it, or leadership moved off x). Role traces of 4
+    // such failures, 3 at PR 166's head and 1 on main c9e5494, under 8 busy
+    // loops on a 4-vCPU runner: offload 50863340773.
+    cl.election_tick = 400;
     for id in 1..=3 {
         cl.start_node(id, nodes.clone(), false);
     }

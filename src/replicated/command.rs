@@ -342,6 +342,16 @@ pub enum RequestKind {
     },
 }
 
+impl RequestKind {
+    /// A write a client makes: a put, a delete or a transactional write.
+    /// These are what a leader's pending-write bound counts and refuses
+    /// (`server::MAX_PENDING_WRITES`); admin writes are not.
+    pub fn is_client_write(&self) -> bool {
+        matches!(self, RequestKind::Put { .. } | RequestKind::Delete { .. })
+            || matches!(self, RequestKind::Txn(op) if op.is_write())
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Request {
     pub id: u64,
@@ -693,6 +703,11 @@ pub enum ResponseBody {
     MapConflict {
         current: u64,
     },
+    /// Refused before any work, because the replica is past one of its
+    /// admission bounds (`transport::MAX_QUEUED_REQUESTS`,
+    /// `server::MAX_PENDING_WRITES`). Nothing was logged: retry after a
+    /// backoff, with the same session number for a write.
+    Overloaded,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -725,6 +740,7 @@ impl Response {
                 put_bytes(&mut b, hint.as_deref().unwrap_or("").as_bytes());
             }
             ResponseBody::Timeout => b.push(5),
+            ResponseBody::Overloaded => b.push(12),
             ResponseBody::Error(s) => {
                 b.push(6);
                 put_bytes(&mut b, s.as_bytes());
@@ -818,6 +834,7 @@ impl Response {
                 ResponseBody::NotLeader(if s.is_empty() { None } else { Some(s) })
             }
             5 => ResponseBody::Timeout,
+            12 => ResponseBody::Overloaded,
             6 => ResponseBody::Error(String::from_utf8(get_bytes(b, &mut p)?.to_vec()).ok()?),
             7 => {
                 let shard = get_varint(b, &mut p)?;
@@ -1089,6 +1106,7 @@ mod tests {
                 // An empty hint decodes as "no hint".
                 "not leader, no hint" => F::Resp(resp(2, ResponseBody::NotLeader(None))),
                 "timeout" => F::Resp(resp(2, ResponseBody::Timeout)),
+                "overloaded" => F::Resp(resp(2, ResponseBody::Overloaded)),
                 "error" => F::Resp(resp(2, ResponseBody::Error("an example error".into()))),
                 "wrong shard" => F::Resp(resp(
                     1,
@@ -1105,7 +1123,7 @@ mod tests {
         };
         let hex = |b: &[u8]| b.iter().map(|x| format!("{x:02x}")).collect::<String>();
         let frames = doc["frames"].as_array().unwrap();
-        assert_eq!(frames.len(), 21);
+        assert_eq!(frames.len(), 22);
         for f in frames {
             let name = f["name"].as_str().unwrap();
             let want = f["frame_hex"].as_str().unwrap();
@@ -1313,6 +1331,7 @@ mod tests {
             ResponseBody::NotLeader(None),
             ResponseBody::NotLeader(Some("127.0.0.1:1".into())),
             ResponseBody::Timeout,
+            ResponseBody::Overloaded,
             ResponseBody::Frozen { into: 2 },
             ResponseBody::MapConflict { current: 0 },
             ResponseBody::MapConflict { current: u64::MAX },

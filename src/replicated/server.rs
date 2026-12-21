@@ -14,7 +14,7 @@ use super::command::{
 use super::rowhold::{RowHolds, Settled};
 use super::shard::{shard_addr, ShardMap, META_SHARD};
 use super::trace::{self, Trace};
-use super::transport::{spawn_listener, Chaos, Event, Inbox, Peers, Replier};
+use super::transport::{spawn_listener, Admission, Chaos, Event, Inbox, Peers, Replier};
 use super::txn::{self, Outcome, TxnOp, TxnReply};
 use super::KvPair;
 use crate::coding::{claimed, get_varint, put_varint};
@@ -404,6 +404,30 @@ const FOUND_PROBE_TICKS: u64 = 100;
 /// due, so a loop that is behind still answers them.
 const SERVE_FLOOR: usize = 64;
 
+/// The most client writes (put, delete, txn) a leader holds proposed and
+/// not yet answered. Past it a new one is answered
+/// [`ResponseBody::Overloaded`] before it is proposed, so a burst of writes
+/// cannot grow the log's uncommitted tail and the pending set without
+/// bound. Admin writes (splits, merges, map CASes, ingests, conf changes)
+/// are never refused, so rebalancing still runs under load.
+pub const MAX_PENDING_WRITES: usize = 4096;
+
+/// The number of committed entries a `process_ready` applies before it may
+/// stop at the next tick, leaving the rest committed for the next Ready.
+/// Each entry is its own engine write, so without a bound a pass that
+/// commits thousands of writes applies them all before the loop can tick
+/// again: under a burst of pipelined puts a leader ran 2% to 8% of its
+/// ticks with both admission bounds in place (tests/admission.rs). One
+/// entry is enough to make progress; on a Mac a floor of 16 left 43% to
+/// 47% of the ticks, 4 left 66% to 73%, and 1 left 74% to 80%.
+const APPLY_FLOOR: usize = 1;
+
+/// Whether applying stops before the next committed entry: past the floor,
+/// once the next tick is due.
+fn apply_stops(applied: usize, now: Instant, tick_due: Instant) -> bool {
+    applied >= APPLY_FLOOR && now >= tick_due
+}
+
 /// Whether `serve_reads` stops before its next read, having served
 /// `served` this call: only past the floor, and only once the next tick is
 /// due.
@@ -630,6 +654,23 @@ pub struct Status {
     /// read-index responses.
     pub raft_held: AtomicU64,
     pub read_responses_held: AtomicU64,
+    /// The event queue's admission bound (`transport::MAX_QUEUED_REQUESTS`).
+    pub admission: Arc<Admission>,
+    /// The most writes this replica has held pending at once, and how many
+    /// client writes it refused at [`MAX_PENDING_WRITES`].
+    pub pending_writes_peak: AtomicU64,
+    pub refused_writes: AtomicU64,
+    /// The most committed entries one pass applied once its next tick was
+    /// due. Bounded applying keeps it at most `APPLY_FLOOR` (1), whatever
+    /// the load; applying everything a Ready holds lets it reach the
+    /// Ready's size under a burst.
+    pub late_applies_peak: AtomicU64,
+    /// The most Raft rounds one pass started once its next tick was due:
+    /// at most 1 (the pass's first round), whatever the load.
+    pub late_rounds_peak: AtomicU64,
+    /// The most reads one `serve_reads` call served once the next tick was
+    /// due: at most `SERVE_FLOOR` (64), whatever the load.
+    pub late_serves_peak: AtomicU64,
 }
 
 impl Status {
@@ -757,6 +798,10 @@ pub struct Server {
     read_batches: BTreeMap<u64, Vec<u64>>,
     /// Raft messages received while `Chaos::hold_raft_in` was set.
     held_raft: Vec<(Message, String)>,
+    /// The last Ready's applying stopped at the tick (`apply_stops`) with
+    /// committed entries left: the loop runs again without waiting for an
+    /// event.
+    apply_left: bool,
     /// Row holds granted and waited for while this replica leads
     /// (`rowhold`): memory only, emptied when leadership moves.
     holds: RowHolds<(Replier, u64)>,
@@ -909,11 +954,13 @@ impl Server {
             ..Default::default()
         });
         let hold_chaos = chaos.clone();
+        let admission = Arc::new(Admission::default());
         let inbox = Inbox {
             events: tx.clone(),
             chaos: chaos.clone(),
             shard: cfg.shard,
             cluster,
+            admission: admission.clone(),
         };
         let accept = match cfg.listener {
             Listener::Tcp(l) => Some(spawn_listener(l, inbox, stop.clone())),
@@ -934,7 +981,10 @@ impl Server {
             cfg.shard,
             cluster,
         );
-        let status = Arc::new(Status::default());
+        let status = Arc::new(Status {
+            admission,
+            ..Default::default()
+        });
         status.applied.store(applied, Ordering::Relaxed);
         let next_req = initial_req_id(&cfg.dir, cfg.sync)?;
         status.first_req_id.store(next_req, Ordering::Relaxed);
@@ -969,6 +1019,7 @@ impl Server {
             unissued: Vec::new(),
             read_batches: BTreeMap::new(),
             held_raft: Vec::new(),
+            apply_left: false,
             holds: RowHolds::default(),
             tick_ms: (cfg.tick.as_millis() as u64).max(1),
             applied,
@@ -1134,6 +1185,15 @@ impl Server {
                     Some(Err(TryRecvError::Disconnected)) => break,
                     Some(Err(TryRecvError::Empty)) | None => None,
                 }
+            } else if self.apply_left {
+                // Committed entries still to apply: take what is queued,
+                // but do not wait for it.
+                ticked = false;
+                match rx.try_recv() {
+                    Ok(ev) => Some(ev),
+                    Err(TryRecvError::Disconnected) => break,
+                    Err(TryRecvError::Empty) => None,
+                }
             } else {
                 ticked = false;
                 match super::rt::recv_timeout(&rx, next_tick - now) {
@@ -1151,7 +1211,10 @@ impl Server {
                 while let Some(ev) = next {
                     match ev {
                         Event::Raft(m, from_addr) => self.receive_raft(m, from_addr),
-                        Event::Client(req, replier, at) => self.handle_client(req, replier, at),
+                        Event::Client(req, replier, at) => {
+                            self.status.admission.taken();
+                            self.handle_client(req, replier, at)
+                        }
                         Event::Wake => {}
                         Event::Shutdown => {
                             shutdown = true;
@@ -1173,11 +1236,29 @@ impl Server {
             }
             self.release_held_raft();
             self.issue_reads();
+            // Up to 4 rounds, but none started once the next tick is due:
+            // with applying bounded, a round is short, and the tick (a
+            // leader's heartbeats) comes first.
             let mut rounds = 0;
-            while self.node.has_ready() && rounds < 4 {
+            let mut late_rounds = 0u64;
+            while self.node.has_ready()
+                && rounds < 4
+                && (rounds == 0 || super::rt::now() < self.tick_due)
+            {
+                if super::rt::now() >= self.tick_due {
+                    late_rounds += 1;
+                }
                 self.process_ready();
                 rounds += 1;
             }
+            self.status
+                .late_rounds_peak
+                .fetch_max(late_rounds, Ordering::Relaxed);
+            // For the connections' readers (`Admission::pending_writes`).
+            self.status
+                .admission
+                .pending_writes
+                .store(self.writes.len() as u64, Ordering::Relaxed);
         }
         // Drop the engine cleanly (threads joined); the log is already synced.
         self.db.take();
@@ -1635,6 +1716,21 @@ impl Server {
             });
             return;
         }
+        // Admission: a leader past its pending-write bound refuses a client
+        // write before proposing it. (A follower's propose fails below and
+        // answers NotLeader, which routes the client.)
+        if is_write
+            && req.kind.is_client_write()
+            && self.writes.len() >= MAX_PENDING_WRITES
+            && self.node.is_leader()
+        {
+            self.status.refused_writes.fetch_add(1, Ordering::Relaxed);
+            replier.reply(&Response {
+                id,
+                body: ResponseBody::Overloaded,
+            });
+            return;
+        }
         let req_id = self.next_req;
         self.next_req += 1;
         let deadline = self.ticks + self.request_timeout_ticks;
@@ -1707,6 +1803,13 @@ impl Server {
                     deadline,
                 },
             );
+            self.status
+                .pending_writes_peak
+                .fetch_max(self.writes.len() as u64, Ordering::Relaxed);
+            self.status
+                .admission
+                .pending_writes
+                .store(self.writes.len() as u64, Ordering::Relaxed);
         } else {
             // Negative control for the linear campaigns: serve from this
             // node's own applied state, with no ReadIndex round, so a
@@ -2652,6 +2755,7 @@ impl Server {
             rd.committed_entries.clear();
             rd.committed_through = 0;
         }
+        self.apply_left = false;
 
         // 4. Apply.
         if !rd.committed_entries.is_empty() {
@@ -2679,7 +2783,20 @@ impl Server {
             // The bounds each entry applies under: read again after an
             // entry that moves them.
             let mut bounds = self.db().bounds();
-            for e in &rd.committed_entries {
+            // Applying stops at the next tick past `APPLY_FLOOR` entries:
+            // the rest stay committed and come in the next Ready (as the
+            // failpoint above defers all of them).
+            let mut stopped_at = None;
+            let mut late = 0u64;
+            for (i, e) in rd.committed_entries.iter().enumerate() {
+                let now = super::rt::now();
+                if apply_stops(i, now, self.tick_due) {
+                    stopped_at = Some(i);
+                    break;
+                }
+                if now >= self.tick_due {
+                    late += 1;
+                }
                 match e.kind {
                     EntryKind::Normal if !e.data.is_empty() => {
                         if let Some(cmd) = Command::decode(&e.data) {
@@ -2964,6 +3081,14 @@ impl Server {
                 }
                 last = e.index;
             }
+            self.status
+                .late_applies_peak
+                .fetch_max(late, Ordering::Relaxed);
+            if let Some(n) = stopped_at {
+                rd.committed_entries.truncate(n);
+                rd.committed_through = last;
+                self.apply_left = true;
+            }
             // The marker must cover what `applied` claims: without it a
             // restart would start past entries the engine never recorded.
             if let Err(err) = self.db().put(META_APPLIED, &last.to_le_bytes()) {
@@ -3132,12 +3257,17 @@ impl Server {
         // engine answers `None` or clips a scan outside its bounds. Check
         // again against the bounds the read is served with.
         let bounds = self.db().bounds();
+        let mut late = 0u64;
         for (n, k) in ready.into_iter().enumerate() {
             // Bounded by the clock, past a floor that keeps a loop that is
             // behind serving: what is left stays ready for the next call
             // (each pass, tick passes included, serves again).
-            if serve_stops(n, super::rt::now(), self.tick_due) {
+            let now = super::rt::now();
+            if serve_stops(n, now, self.tick_due) {
                 break;
+            }
+            if now >= self.tick_due {
+                late += 1;
             }
             let r = self.reads.remove(&k).unwrap();
             let serving = super::rt::now();
@@ -3270,6 +3400,9 @@ impl Server {
                 body,
             });
         }
+        self.status
+            .late_serves_peak
+            .fetch_max(late, Ordering::Relaxed);
     }
 
     /// Count and digest of the engine's user keys (not this replica's own
@@ -3752,6 +3885,23 @@ fn session_to_evict(rows: &[(u64, u64, u64)], max: usize) -> Option<u64> {
 #[cfg(test)]
 mod session_tests {
     use super::*;
+
+    #[test]
+    fn applying_stops_at_the_tick_only_past_the_floor() {
+        let t0 = Instant::now();
+        let due = t0 + Duration::from_millis(5);
+        // Before the tick: never.
+        assert!(!apply_stops(0, t0, due));
+        assert!(!apply_stops(10_000, t0, due));
+        // At or past it: only once the floor is applied.
+        assert!(!apply_stops(APPLY_FLOOR - 1, due, due));
+        assert!(apply_stops(APPLY_FLOOR, due, due));
+        assert!(apply_stops(
+            APPLY_FLOOR,
+            due + Duration::from_millis(1),
+            due
+        ));
+    }
 
     #[test]
     fn serving_stops_at_the_tick_only_past_the_floor() {
