@@ -90,7 +90,9 @@ rounds the leader answered again 46.1 and 50.0 s after the flood, and sent
 
 Across both full runs: main 11.90 to 13.19 s, branch 1.16 to 1.23 s,
 pairs 9.87x to 11.28x, branch 0.26 to 0.39 leader messages a get, main
-2.07 to 2.13 (the scored run and the two naming rounds).
+2.07 to 2.09 (the scored run only; the other run's main counts read 0).
+The two naming rounds, not full A/B runs, flooded in 10.31 and 11.82 s
+at 2.12 and 2.13 messages a get.
 
 ## At the final head: serving stops at the next tick
 
@@ -117,7 +119,7 @@ time. Tick share at that size, 10 runs each on Linux (offload
 
 | Version | Linux | Mac |
 |---|---|---|
-| Final head | passed 10 of 10, 0.999 to 1.001 | passed 3 of 3, 0.998 to 1.005 |
+| Final head | passed 10 of 10, 1.000 to 1.001 | passed 3 of 3, 0.998 to 1.005 |
 | Serving with no clock bound | failed 10 of 10, 0.511 to 0.597 | failed 3 of 3, 0.306 to 0.323 |
 | Drain bounded by count only (PR 162's mutant) | passed 10 of 10, 0.992 to 1.001 | passed 3 of 3, 0.995 to 1.002 |
 
