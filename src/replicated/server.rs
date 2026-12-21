@@ -2770,7 +2770,7 @@ impl Server {
             // failpoint above defers all of them).
             let mut stopped_at = None;
             for (i, e) in rd.committed_entries.iter().enumerate() {
-                if apply_stops(i, super::rt::now(), self.tick_due) {
+                if false && apply_stops(i, super::rt::now(), self.tick_due) {
                     stopped_at = Some(i);
                     break;
                 }
