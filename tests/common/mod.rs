@@ -41,6 +41,9 @@ pub fn free_bases(n: usize, reserve: u16) -> BTreeMap<u64, String> {
         }
         drop(held);
         taken.extend(range);
+        if std::env::var_os("RKV_PORT_LOG").is_some() {
+            eprintln!("PORTRES base={port} reserve={reserve}");
+        }
         out.insert(out.len() as u64 + 1, format!("127.0.0.1:{port}"));
     }
     out

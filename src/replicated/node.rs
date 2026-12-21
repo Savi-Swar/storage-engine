@@ -586,12 +586,28 @@ fn start_shard(
         let deadline = Instant::now() + Duration::from_secs(5); // rt-ok: TCP only
         loop {
             match TcpListener::bind(&addr) {
-                Ok(l) => break Listener::Tcp(l),
+                Ok(l) => {
+                    if std::env::var_os("RKV_PORT_LOG").is_some() {
+                        eprintln!("PORTBIND node={} shard={shard} addr={addr}", cfg.id);
+                    }
+                    break Listener::Tcp(l);
+                }
                 // rt-ok: TCP only
                 Err(_) if Instant::now() < deadline => {
                     std::thread::sleep(Duration::from_millis(20)); // rt-ok: TCP only
                 }
-                Err(e) => return Err(e.into()),
+                Err(e) => {
+                    if let Some((_, port)) = addr.rsplit_once(':') {
+                        let ss = std::process::Command::new("sh")
+                            .arg("-c")
+                            .arg(format!("ss -tanpe 2>&1 | grep -E ':{port}\\b'"))
+                            .output()
+                            .map(|o| String::from_utf8_lossy(&o.stdout).into_owned())
+                            .unwrap_or_default();
+                        eprintln!("PORTDIAG node bind {addr}: {e}\n{ss}");
+                    }
+                    return Err(e.into());
+                }
             }
         }
     };

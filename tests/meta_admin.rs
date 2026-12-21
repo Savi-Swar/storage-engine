@@ -39,7 +39,21 @@ impl Meta {
         let addrs = free_bases(3, 1);
         let mut handles = Vec::new();
         for (id, addr) in &addrs {
-            let listener = TcpListener::bind(addr).unwrap();
+            let listener = match TcpListener::bind(addr) {
+                Ok(l) => l,
+                Err(e) => {
+                    let port = addr.rsplit_once(':').unwrap().1;
+                    let ss = std::process::Command::new("sh")
+                        .arg("-c")
+                        .arg(format!(
+                            "ss -tanpe 2>&1 | grep -E ':{port}\\b' ; echo pid=$PPID"
+                        ))
+                        .output()
+                        .map(|o| String::from_utf8_lossy(&o.stdout).into_owned())
+                        .unwrap_or_default();
+                    panic!("PORTDIAG bind {addr}: {e}\n{ss}");
+                }
+            };
             let mut cfg = ServerConfig::new(
                 *id,
                 dir.path().join(format!("meta{id}")),
