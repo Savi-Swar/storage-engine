@@ -100,7 +100,7 @@ past a floor of one, and leaves the rest committed for the next Ready (as
 the `hold_apply` failpoint defers all of them); a pass starts no further
 Raft round once the tick is due, and runs again without waiting while
 entries are left. `tests/admission.rs` checks both bounds and the ticks
-(74% to 80% on a Mac, 98% to 100% on a Linux runner; with no bounds,
+(62% to 80% on a Mac, 95% to 100% over 20 runs on a Linux runner; with no bounds,
 0.2% to 0.5%, and the burst took 50 s). The A/B against main at
 production settings is in
 `results/writeflood/2026-12-21-admission/outcome.md`.

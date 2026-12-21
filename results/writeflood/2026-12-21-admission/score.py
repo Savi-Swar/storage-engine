@@ -54,5 +54,43 @@ def score(prefix):
         )
 
 
+def rng(xs, fmt="{:.0f}"):
+    return (fmt + " to " + fmt).format(min(xs), max(xs))
+
+
+def summary(prefixes):
+    """Ranges over the given A/Bs, per arm, as the outcome's table gives them."""
+    pairs = [p for prefix in prefixes for p in rounds(prefix)]
+    print(f"== summary over {', '.join(prefixes)} ({len(pairs)} pairs)")
+    for arm, pick in (("main", lambda p: p[2]), ("branch", lambda p: p[3])):
+        rs = [pick(p) for p in pairs]
+        probes = sum(
+            r["leader_status"]["answered"] + r["leader_status"]["failed"] for r in rs
+        )
+        failed = sum(r["leader_status"]["failed"] for r in rs)
+        print(
+            f"{arm}: leader kept {sum(r['leader_kept'] for r in rs)} of {len(rs)}"
+            f" | probes timed out {failed} of {probes}"
+            f" | slowest {rng([r['leader_status']['max_ms'] for r in rs])} ms"
+            f" | status p50 {rng([r['leader_status']['p50_ms'] for r in rs])} ms"
+            f" | status answers/s {rng([r['leader_status']['answered'] / r['flood_s'] for r in rs], '{:.1f}')}"
+            f" | peak RSS {rng([r['leader_rss_kib']['hwm'] / 1024 for r in rs])} MiB"
+            f" | Ok/s {rng([r['ok_per_s'] for r in rs])}"
+            f" | NotLeader max {max(r['answers'].get('NotLeader', 0) for r in rs)}"
+            f" | flood {rng([r['flood_s'] for r in rs], '{:.1f}')} s"
+        )
+    st = [
+        (b["leader_status"]["answered"] / b["flood_s"])
+        / (a["leader_status"]["answered"] / a["flood_s"])
+        for _, _, a, b in pairs
+    ]
+    ok = [b["ok_per_s"] / a["ok_per_s"] for _, _, a, b in pairs]
+    print(f"branch/main status answers a second, per pair: {rng(st, '{:.2f}')}")
+    print(f"branch/main Ok/s, per pair: {', '.join(f'{x:.2f}' for x in ok)}")
+
+
 score("ab1")
 score("ab2")
+summary(["ab1"])
+summary(["ab2"])
+summary(["ab1", "ab2"])

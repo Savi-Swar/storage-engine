@@ -734,11 +734,11 @@ Known limits of this layer:
   queues at most 4,096 client requests, and a leader holds at most 4,096
   client writes waiting to commit; past either, a request is answered
   `Overloaded` with nothing logged, and the client retries. Under 200,000
-  pipelined puts at production settings, the leader kept its leadership
-  in all 8 rounds, against main losing its own in 7 of 8, and answered
-  every status probe, the slowest in 431 ms. The cost: in 3 of the 4
-  pairs at the final build it accepted only 0.54x to 0.63x of main's
-  writes a second during the burst
+  pipelined puts at production settings, the final build's leader kept
+  its leadership in all 4 rounds, against main losing its own in 3 of 4,
+  and answered every status probe, the slowest in 150 ms. The cost: in 3
+  of the 4 pairs it accepted only 0.54x to 0.63x of main's writes a
+  second during the burst
   ([outcome](results/writeflood/2026-12-21-admission/outcome.md)). Gets
   share their read-index rounds, one round per server pass
   ([outcome](results/readflood/2026-12-20-read-batching/outcome.md)).

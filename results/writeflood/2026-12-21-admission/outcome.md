@@ -5,7 +5,7 @@ Predictions: `prediction.md` (b23d7d1, pushed 10:32Z), `prediction-addendum.md`
 second A/B's code). Rows: `ab1-*.jsonl` (first A/B, at d5da975, offload runs
 50787078149 and 50787101856, created 11:07Z and 11:08Z) and `ab2-*.jsonl`
 (second A/B, at 279ea38, runs 50793382649 and 50793405946). `score.py`
-prints every figure below from those rows.
+prints the per-pair figures and the ranges below from those rows.
 
 Main is `c9e5494` in every round. Each runner is a 4-vCPU `ubuntu-latest`
 VM and runs 4 rounds, paired (1,2) and (3,4); one runner per A/B runs
@@ -18,34 +18,43 @@ one 3,000-put smoke run of the harness on a Mac (branch only, all `Ok`).
 
 ## The result
 
-Under 200,000 pipelined puts at production settings (10 ms tick, check-quorum
-on, fsync on):
+Under 200,000 pipelined puts at production settings (10 ms tick,
+check-quorum on, fsync on). The final build is 279ea38 (the second A/B);
+the first build, d5da975, refused writes at the pending bound only in the
+server loop. Main is the same in both.
 
-| | main (8 rounds) | branch (8 rounds) |
-|---|---|---|
-| Leader kept its leadership | 1 of 8 | 8 of 8 |
-| Leader status probes timed out (2 s) | 1 of 88 | 0 of 180 |
-| Slowest leader status answer | 293 to 1,123 ms | 73 to 431 ms |
-| Leader status answers a second of flood | 1.8 to 3.2 | 6.3 to 11.2 |
-| Leader peak resident memory | 241 to 555 MiB | 14 to 93 MiB |
-| `Ok` puts a second during the flood | 13,378 to 32,427 | 3,793 to 46,580 |
-| Puts lost or wrong on read-back | 0 | 0 (and no refused put applied) |
+| | main, 2nd A/B | branch 279ea38 | main, 1st A/B | branch d5da975 |
+|---|---|---|---|---|
+| Leader kept its leadership | 1 of 4 | 4 of 4 | 0 of 4 | 4 of 4 |
+| Leader status probes timed out (2 s) | 1 of 44 | 0 of 122 | 0 of 44 | 0 of 58 |
+| Slowest leader status answer | 293 to 713 ms | 89 to 150 ms | 858 to 1,123 ms | 73 to 431 ms |
+| Leader status p50 | 131 to 422 ms | 16 to 19 ms | 285 to 409 ms | 26 to 53 ms |
+| Leader status answers a second of flood | 1.8 to 3.2 | 10.9 to 11.2 | 1.9 to 2.6 | 6.3 to 10.0 |
+| Leader peak resident memory | 241 to 556 MiB | 73 to 90 MiB | 376 to 550 MiB | 15 to 93 MiB |
+| `Ok` puts a second during the flood | 13,378 to 28,460 | 14,999 to 17,514 | 19,047 to 32,427 | 3,793 to 46,580 |
+| Puts lost or wrong on read-back | 0 | 0 | 0 | 0 |
+
+No put answered `Overloaded` was applied in any branch round.
 
 What main does under the flood is lose its leader: the leader's loop spends
-its time applying (one engine write per entry, 75% of its loop in the
+its time applying (one engine write per entry, 75% of its loop in the first
 addendum's profile) and appending, misses its ticks, and in 7 of 8 rounds a
 follower elects itself; the rest of main's burst is answered `NotLeader`
-(up to 162k of 200k). Its status is slow (p50 131 to 422 ms) but rarely
-times out. The branch keeps the leader in every round and answers status
-2.5 to 6.1 times as often a second, pair by pair.
+(up to 161,991 of 200,000). Its status is slow (p50 131 to 422 ms) but
+rarely times out. The branch keeps the leader in every round and answers
+status 2.6 to 6.2 times as often a second, pair by pair over both A/Bs
+(3.5 to 6.2 at the final build).
 
 **The cost is throughput of accepted writes during the burst.** At the
-final build (second A/B), the branch accepted 0.54x, 0.56x and 0.63x of
-main's `Ok` puts a second in 3 of the 4 pairs, and 1.22x in the fourth,
-where main's own rate was its lowest of all 8 rounds (13,378). At most 4,096 writes are in flight, so
-each Raft append carries fewer entries than main's, and applying stops at
-every tick; which of the two costs more was not measured. The first A/B
-(before the reader refusals) ranged from 0.19x to 1.44x by runner.
+final build, the branch accepted 0.56x, 0.54x and 0.63x of main's `Ok`
+puts a second in 3 of the 4 pairs, and 1.22x in the fourth, where main's
+own rate was its lowest of all 8 rounds (13,378). At most 4,096 writes are
+in flight, so each Raft append carries fewer entries than main's, and
+applying stops at every tick; which of the two costs more was not
+measured. At the first build the ratio ranged from 0.19x to 1.44x by
+runner.
+
+`score.py` prints each pair, then these ranges for each A/B and for both.
 
 ## Predictions, scored as written
 
@@ -74,13 +83,36 @@ every tick; which of the two costs more was not measured. The first A/B
   a connection's reader refuses a client write itself while the loop's
   published pending count is at the bound, so refusals stop costing the
   loop's passes.
-- After the second A/B: the burst test's request timeout went from 2 s to
-  20 s (144 of 4,096 held writes timed out inside the full suite on a Mac).
-  Test only; the A/B's code is unchanged.
+- With the reader refusals (279ea38), the pending-bound test was rewritten:
+  it reads exactly the 5,904 refusals first, then heals the partition and
+  checks the 4,096 held puts commit `Ok`; the request timeout went from
+  5 s to 20 s. At d5da975 it failed 10 of 20 on Linux (below).
+- After the second A/B, test only (the A/B's code is unchanged): the burst
+  test's request timeout went from 2 s to 20 s (144 of 4,096 held writes
+  timed out inside the full suite on a Mac), and the pending-bound test
+  sends each batch only once the leader has taken or refused every put
+  before it (it waited for an empty queue, which holds before the reader
+  has read the batch).
 
 ## Tests and mutants
 
-On a 4-vCPU `ubuntu-latest` runner at 279ea38 (offload run 50793429569):
+**At d5da975 (offload run 50787125046).** fmt, clippy, the Python unit
+tests, the README check, the seams check, the vectors and jepsen (seeds 1
+to 5, txn, meta 2 to 4) passed. The full suite failed 1 of 505: the
+simulator's pinned seed, re-pinned since (below). `tests/admission.rs`
+failed 10 of 20, every failure in the pending-bound test, the burst test
+passing in all 20 (tick share 0.976 to 1.005). 3 failed at the assert that
+the queue bound refused nothing, and 7 at the assert that the loop refused
+exactly 10,000 - 4,096; no run got an `Ok` (that assert is the next line,
+227, and was never the one to fail). The run did not keep the asserts'
+values, so the cause is inferred, not shown. The test waited for an empty
+queue before each batch, which holds before the server's reader has read
+the batch; on a slow runner batches can pile past 4,096 and the queue
+bound refuses some. Held puts timing out at the test's 5 s request
+timeout would free slots and lower the loop's count. Mutants M1 to M5 were
+caught there (M1 by the burst test too, 3 of 3).
+
+**At 279ea38 (offload run 50793429569)**, the same runner type:
 fmt, clippy, the Python unit tests, the README number check, the rt seams
 check and the protocol vectors pass; the full suite passes (506 tests);
 `jepsen` seeds 1 to 5, `jepsen --txn` and `jepsen --meta` seeds 2 to 4

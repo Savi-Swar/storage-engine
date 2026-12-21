@@ -157,7 +157,9 @@ fn a_burst_of_writes_is_bounded_in_the_queue_and_does_not_starve_the_ticks() {
         share >= 0.5,
         "the leader ran {ticks} ticks of {due:.0} due ({share:.3}) during the burst ({took:?})"
     );
-    // Every write answered Ok is there.
+    // Every 997th key: if present, it holds the value written. (Which
+    // keys were answered Ok is not tracked here; writeflood reads back
+    // every one.)
     let mut checked = 0;
     for i in (1..=N).step_by(997) {
         if let Some(v) = c.get(format!("w{i:08}").as_bytes()).unwrap() {
@@ -172,8 +174,9 @@ fn a_burst_of_writes_is_bounded_in_the_queue_and_does_not_starve_the_ticks() {
 /// the rest are refused before they are proposed, and the ones it holds
 /// commit once it can. The leader is cut off from its followers' answers
 /// (its heartbeats still reach them, so no election starts) and gets
-/// 10,000 puts in batches of 1,000, each sent only once its queue is
-/// empty, so the queue bound refuses none of them. Until the heal no held
+/// 10,000 puts in batches of 1,000, each sent only once the leader has
+/// taken or refused every put before it, so at most 1,000 are ever queued
+/// and the queue bound refuses none of them. Until the heal no held
 /// write can answer (none commits, and none times out: 20 s), so the
 /// first 10,000 - 4,096 answers are exactly the refusals.
 #[test]
@@ -208,9 +211,19 @@ fn a_leader_that_cannot_commit_holds_at_most_the_pending_bound() {
             write_frame(&mut w, TAG_REQUEST, &put(i, i).encode()).unwrap();
         }
         w.flush().unwrap();
-        wait_until("the queue to empty", Duration::from_secs(30), || {
-            status.admission.queued.load(Ordering::Relaxed) == 0
-        });
+        // Not "the queue is empty": that holds before the reader has read
+        // the batch, and on a slow runner the batches then pile up.
+        let sent = (batch + 1) * 1_000;
+        wait_until(
+            "the leader to take or refuse every put",
+            Duration::from_secs(30),
+            || {
+                status.admission.pending_writes.load(Ordering::Relaxed)
+                    + status.refused_writes.load(Ordering::Relaxed)
+                    + status.admission.refused.load(Ordering::Relaxed)
+                    == sent
+            },
+        );
     }
     let mut refused_ids = Vec::new();
     for _ in 0..N - held {
