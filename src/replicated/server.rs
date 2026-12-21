@@ -660,6 +660,14 @@ pub struct Status {
     /// client writes it refused at [`MAX_PENDING_WRITES`].
     pub pending_writes_peak: AtomicU64,
     pub refused_writes: AtomicU64,
+    /// The most committed entries one pass applied once its next tick was
+    /// due. Bounded applying keeps it at most `APPLY_FLOOR` (1), whatever
+    /// the load; applying everything a Ready holds lets it reach the
+    /// Ready's size under a burst.
+    pub late_applies_peak: AtomicU64,
+    /// The most Raft rounds one pass started once its next tick was due:
+    /// at most 1 (the pass's first round), whatever the load.
+    pub late_rounds_peak: AtomicU64,
 }
 
 impl Status {
@@ -1229,13 +1237,20 @@ impl Server {
             // with applying bounded, a round is short, and the tick (a
             // leader's heartbeats) comes first.
             let mut rounds = 0;
+            let mut late_rounds = 0u64;
             while self.node.has_ready()
                 && rounds < 4
                 && (rounds == 0 || super::rt::now() < self.tick_due)
             {
+                if super::rt::now() >= self.tick_due {
+                    late_rounds += 1;
+                }
                 self.process_ready();
                 rounds += 1;
             }
+            self.status
+                .late_rounds_peak
+                .fetch_max(late_rounds, Ordering::Relaxed);
             // For the connections' readers (`Admission::pending_writes`).
             self.status
                 .admission
@@ -2769,10 +2784,15 @@ impl Server {
             // the rest stay committed and come in the next Ready (as the
             // failpoint above defers all of them).
             let mut stopped_at = None;
+            let mut late = 0u64;
             for (i, e) in rd.committed_entries.iter().enumerate() {
-                if apply_stops(i, super::rt::now(), self.tick_due) {
+                let now = super::rt::now();
+                if apply_stops(i, now, self.tick_due) {
                     stopped_at = Some(i);
                     break;
+                }
+                if now >= self.tick_due {
+                    late += 1;
                 }
                 match e.kind {
                     EntryKind::Normal if !e.data.is_empty() => {
@@ -3058,6 +3078,9 @@ impl Server {
                 }
                 last = e.index;
             }
+            self.status
+                .late_applies_peak
+                .fetch_max(late, Ordering::Relaxed);
             if let Some(n) = stopped_at {
                 rd.committed_entries.truncate(n);
                 rd.committed_through = last;

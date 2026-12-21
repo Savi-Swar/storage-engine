@@ -134,9 +134,12 @@ fn a_burst_of_writes_is_bounded_in_the_queue_and_does_not_starve_the_ticks() {
     let due = took.as_secs_f64() / 0.005;
     let share = ticks as f64 / due;
     let queued_peak = status.admission.queued_peak.load(Ordering::Relaxed);
+    let late = status.late_applies_peak.load(Ordering::Relaxed);
+    let late_rounds = status.late_rounds_peak.load(Ordering::Relaxed);
     eprintln!(
         "{ok_during} ok answers while status waited {waited:?}; answers {kinds:?}; \
-         queued peak {queued_peak}; tick share {share:.3} ({ticks} of {due:.0} in {took:?})"
+         queued peak {queued_peak}; late applies peak {late}; late rounds peak {late_rounds}; \
+         tick share {share:.3} ({ticks} of {due:.0} in {took:?})"
     );
     // Every answer is an accepted write or a refusal.
     assert_eq!(
@@ -153,6 +156,17 @@ fn a_burst_of_writes_is_bounded_in_the_queue_and_does_not_starve_the_ticks() {
     );
     assert_eq!(status.leader(), Some(leader));
     assert_eq!(status.term.load(Ordering::Relaxed), before.term);
+    // What bounds a pass, whatever the machine's load: once the next tick
+    // is due, a pass applies at most one more committed entry.
+    assert!(
+        late <= 1,
+        "a pass applied {late} entries after its tick was due"
+    );
+    // And starts at most one Raft round (its first) once the tick is due.
+    assert!(
+        late_rounds <= 1,
+        "a pass started {late_rounds} rounds after its tick was due"
+    );
     assert!(
         share >= 0.5,
         "the leader ran {ticks} ticks of {due:.0} due ({share:.3}) during the burst ({took:?})"
@@ -168,6 +182,9 @@ fn a_burst_of_writes_is_bounded_in_the_queue_and_does_not_starve_the_ticks() {
         }
     }
     eprintln!("{checked} sampled keys present");
+    // The burst over, the leader takes writes again: the count the
+    // readers refuse by is republished as the pending writes commit.
+    c.put(b"after", b"v").unwrap();
 }
 
 /// A leader that cannot commit holds at most `MAX_PENDING_WRITES` writes;
@@ -243,13 +260,52 @@ fn a_leader_that_cannot_commit_holds_at_most_the_pending_bound() {
     assert_eq!(status.leader(), Some(leader));
     assert_eq!(status.term.load(Ordering::Relaxed), before.term);
 
-    // Healed: the held puts commit and are answered Ok.
+    // At the bound, an admin write is proposed, not refused (by the loop
+    // or a reader): a split, answered once it commits after the heal.
+    const SPLIT: u64 = N + 1;
+    let split = Request {
+        id: SPLIT,
+        session: None,
+        kind: RequestKind::Split {
+            at: b"zzz".to_vec(),
+            new_shard: 1,
+        },
+    };
+    write_frame(&mut w, TAG_REQUEST, &split.encode()).unwrap();
+    w.flush().unwrap();
+    wait_until("the split to be proposed", Duration::from_secs(30), || {
+        status.admission.pending_writes.load(Ordering::Relaxed) == held + 1
+    });
+    // The library client is refused too, and retries until it is taken.
+    let refused = by_loop + by_reader;
+    let late_put = {
+        let map = admin.map.clone();
+        std::thread::spawn(move || {
+            let mut c = ShardedClient::new(map);
+            c.timeout = Duration::from_secs(30);
+            c.put(b"k1", b"v")
+        })
+    };
+    wait_until(
+        "the client's put to be refused",
+        Duration::from_secs(30),
+        || {
+            status.refused_writes.load(Ordering::Relaxed)
+                + status.admission.refused.load(Ordering::Relaxed)
+                > refused
+        },
+    );
+
+    // Healed: the held puts and the split commit and are answered Ok, and
+    // the client's retry is taken.
     Client::new(vec![addr.clone()]).chaos(vec![], 0).unwrap();
-    for _ in 0..held {
+    for _ in 0..held + 1 {
         let resp = Response::decode(&read_frame(&mut r).unwrap().1).unwrap();
         assert_eq!(resp.body, ResponseBody::Ok, "{}", resp.id);
-        assert!(resp.id <= held, "{}", resp.id);
+        assert!(resp.id <= held || resp.id == SPLIT, "{}", resp.id);
     }
+    late_put.join().unwrap().unwrap();
+    assert_eq!(c.get(b"k1").unwrap(), Some(b"v".to_vec()));
     assert_eq!(
         c.get(format!("w{held:08}").as_bytes()).unwrap(),
         Some(vec![7u8; 256])
