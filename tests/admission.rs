@@ -69,6 +69,9 @@ fn a_burst_of_writes_is_bounded_in_the_queue_and_does_not_starve_the_ticks() {
     let mut cl = Cluster::new(1_000_000);
     // 2 to 4 s: a busy runner must not move the leadership mid-burst.
     cl.election_tick = 400;
+    // 20 s: a held write answers Ok, not Timeout, on a loaded machine (the
+    // default 2 s let 144 of 4,096 time out inside the full suite on a Mac).
+    cl.request_timeout_ticks = 4_000;
     for id in 1..=3 {
         cl.start_node(id, nodes.clone(), false);
     }
