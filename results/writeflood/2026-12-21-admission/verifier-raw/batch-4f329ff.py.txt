@@ -1,0 +1,199 @@
+# Verifier runner for storage PR 166 at 4f329ff (admission control, bounded apply, counters, window helper).
+# Runs inside a checkout of the head under review. Hand edits restored from saved copies; no removals; every test run under timeout.
+import json, os, re, shutil, subprocess, time
+OUT = os.environ.get("OUT", "/tmp"); GROUP = os.environ["GROUP"]
+SRV = "src/replicated/server.rs"; CLI = "src/replicated/client.rs"; TRN = "src/replicated/transport.rs"; COM = "tests/common/mod.rs"
+FILES = (SRV, CLI, TRN, COM)
+for f in FILES: shutil.copyfile(f, "/tmp/" + f.replace("/", "_") + ".head")
+TXT = {f: open(f).read() for f in FILES}
+EOP = ("            // For the connections' readers (`Admission::pending_writes`).\n            self.status\n                .admission\n"
+       "                .pending_writes\n                .store(self.writes.len() as u64, Ordering::Relaxed);\n")
+OVL = ("                    ResponseBody::Overloaded => {\n                        last = format!(\"{} overloaded\", self.current_addr());\n"
+       "                        super::rt::sleep(backoff);\n                        backoff = (backoff * 2).min(Duration::from_millis(200));\n                    }\n")
+A = {
+ "L1": (SRV, "            && self.writes.len() >= MAX_PENDING_WRITES\n", "            && self.writes.len() >= MAX_PENDING_WRITES && false\n"),
+ "L2": (SRV, "            && req.kind.is_client_write()\n            && self.writes.len() >= MAX_PENDING_WRITES\n", "            && self.writes.len() >= MAX_PENDING_WRITES\n"),
+ "A3": (SRV, "                rd.committed_through = last;\n                self.apply_left = true;\n", "                self.apply_left = true;\n"),
+ "A5": (SRV, "                && (rounds == 0 || super::rt::now() < self.tick_due)\n", ""),
+ "M4": (SRV, "                if apply_stops(i, now, self.tick_due) {\n", "                if false && apply_stops(i, now, self.tick_due) {\n"),
+ "U1": (SRV, "            if serve_stops(n, now, self.tick_due) {\n", "            if false && serve_stops(n, now, self.tick_due) {\n"),
+ "U2c": (SRV, "    served >= SERVE_FLOOR && now >= tick_due\n", "    served > SERVE_FLOOR && now >= tick_due\n"),
+ "U4": (SRV, "    served >= SERVE_FLOOR && now >= tick_due\n", "    served >= 4 * SERVE_FLOOR && now >= tick_due\n"),
+ "S5": (SRV, "        self.node.read_index(batch.to_le_bytes().to_vec());\n        self.read_batches\n            .insert(batch, std::mem::take(&mut self.unissued));\n",
+        "        let _ = batch;\n        for id in std::mem::take(&mut self.unissued) {\n            self.node.read_index(id.to_le_bytes().to_vec());\n            self.read_batches.insert(id, vec![id]);\n        }\n"),
+ "G1": (SRV, "            is_leader: self.node.leader_caught_up(),\n", "            is_leader: self.node.is_leader(),\n"),
+ "P1": (SRV, EOP, ""),
+ "C1": (CLI, OVL, ""),
+ "M1": (TRN, "                if ahead >= MAX_QUEUED_REQUESTS\n", "                if ahead >= MAX_QUEUED_REQUESTS && false\n"),
+ "M2": (TRN, "                    && !matches!(r.kind, super::command::RequestKind::Status)\n", ""),
+ "M6": (TRN, ">= super::server::MAX_PENDING_WRITES as u64", ">= u64::MAX"),
+ "W1": (COM, "lsm::replicated::transport::MAX_QUEUED_REQUESTS - 512;", "lsm::replicated::transport::MAX_QUEUED_REQUESTS + 4096;"),
+}
+ZZ = r'''
+mod common;
+use common::{free_bases, pipeline_resending, Cluster};
+use lsm::replicated::{Admin, Client, RequestKind, ResponseBody, ShardMap, ShardedClient};
+use std::sync::atomic::Ordering;
+use std::time::Duration;
+
+// Verifier probe: the window helper against a leader slowed by a 20 ms stall, as in the read refusal test.
+#[test]
+fn window_at_a_slowed_leader() {
+    let nodes = free_bases(3, 2);
+    let mut cl = Cluster::new(10_000);
+    cl.check_quorum = false;
+    cl.election_tick = 400;
+    for id in 1..=3 {
+        cl.start_node(id, nodes.clone(), false);
+    }
+    let admin = Admin::new(ShardMap::single(nodes.clone()));
+    let mut c = ShardedClient::new(admin.map.clone());
+    c.timeout = Duration::from_secs(20);
+    c.put(b"k0", b"v").unwrap();
+    let (leader, _) = admin.leader(0).unwrap();
+    let addr = admin.map.shard_addr(leader, 0).unwrap();
+    let status = cl.running[&leader].status(0).unwrap();
+    let refused0 = status.admission.refused.load(Ordering::Relaxed);
+    Client::new(vec![addr.clone()]).chaos(vec![], 20).unwrap();
+    std::thread::sleep(Duration::from_millis(200));
+    const N: u64 = 20_000;
+    let t = std::time::Instant::now();
+    let (answers, resent) = pipeline_resending(&addr, N, |_| RequestKind::Get { key: b"k0".to_vec() });
+    let took = t.elapsed();
+    Client::new(vec![addr.clone()]).chaos(vec![], 0).unwrap();
+    let refused = status.admission.refused.load(Ordering::Relaxed) - refused0;
+    let peak = status.admission.queued_peak.load(Ordering::Relaxed);
+    let good = (1..=N as usize)
+        .filter(|&i| answers[i] == Some(ResponseBody::Value(Some(b"v".to_vec()))))
+        .count();
+    eprintln!("WINDOW resent {resent} refused {refused} queued peak {peak} good {good} of {N} took {took:?}");
+    assert_eq!(good as u64, N);
+}
+'''
+ADM = ["--test", "admission"]; BURST = ["--test", "admission", "a_burst"]; PART = ["--test", "admission", "a_leader_that"]; RREF = ["--test", "admission", "a_read_flood"]
+FLOOD = ["--test", "slow_disk", "a_flood"]; SLOW = ["--test", "slow_disk"]; RIB = ["--test", "read_index_batching"]; LS = ["--test", "leader_status"]; WIN = ["--test", "zz_window"]
+LIBS = ["--lib", "replicated"]
+res = {"head": subprocess.run(["git", "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip(),
+       "cpu": subprocess.run("grep -m1 'model name' /proc/cpuinfo; nproc", shell=True, capture_output=True, text=True).stdout.strip(),
+       "anchors": {k: TXT[f].count(a) for k, (f, a, _) in A.items()}, "rows": []}
+def dump(): json.dump(res, open(OUT + "/batch166b-%s.json" % GROUP, "w"), indent=1)
+def restore():
+    for f in FILES: shutil.copyfile("/tmp/" + f.replace("/", "_") + ".head", f); os.utime(f, None)
+PAT = (r"WINDOW [^\n]*|late applies peak \d+; late rounds peak \d+|late serves peak \d+|\d+ gets resent[^\n]{0,24}|; \d+ gets resent|"
+       r"refused \d+ by the loop, \d+ by readers; pending peak \d+|answers \{[^}]*\}; (?:refused \d+; )?queued peak \d+|\(([0-9.]+) a get\)")
+def run(cmd, limit=600, label=None, cwd=None):
+    t = time.time(); r = subprocess.run(["timeout", str(limit)] + cmd, capture_output=True, text=True, cwd=cwd); o = r.stdout + r.stderr
+    i = o.find("panicked at")
+    return {"args": label or " ".join(cmd[1:])[:60], "rc": r.returncode, "secs": round(time.time() - t, 1), "build_error": "test result" not in o,
+            "passed": sum(int(x) for x in re.findall(r"test result: \w+\. (\d+) passed", o)), "failed_n": sum(int(x) for x in re.findall(r"test result: \w+\. \d+ passed; (\d+) failed", o)),
+            "failed": re.findall(r"^test (\S+) \.\.\. FAILED", o, re.M)[:8], "msg": re.sub(r"\s+", " ", o[i:i + 330]) if i >= 0 else "",
+            "share": re.findall(r"tick share ([0-9.]+)", o)[:3], "info": [m.group(0) for m in re.finditer(PAT, o)][:8],
+            "err": o[-500:] if "test result" not in o else ""}
+def cargo_test(args, limit=600): return run(["cargo", "test", "--release", *args, "--", "--nocapture"], limit, " ".join(args)[:60])
+def arm(name, keys, steps, hogs_n=0, warm=None):
+    txt = dict(TXT)
+    for k in keys:
+        f, a, b = A[k]; assert txt[f].count(a) == 1, (k, txt[f].count(a)); txt[f] = txt[f].replace(a, b)
+    for f in FILES:
+        if txt[f] != TXT[f]: open(f, "w").write(txt[f]); os.utime(f, None)
+    runs = []
+    for w in (warm or []):
+        runs.append(run(["cargo", "test", "--release", *w[:2], "--no-run"], 900, "warm-up build " + w[1])); runs[-1]["build_error"] = runs[-1]["rc"] != 0
+    hogs = [subprocess.Popen(["timeout", "2400", "sh", "-c", "while :; do :; done"]) for _ in range(hogs_n)]
+    try:
+        for step, n in steps:
+            for i in range(n):
+                runs.append(step() if callable(step) else cargo_test(step)); res["partial"] = {"arm": name, "runs": runs}; dump()
+    finally:
+        for p in hogs: p.terminate()
+        for p in hogs: p.wait()
+    restore(); res["rows"].append({"arm": name, "keys": keys, "runs": runs}); res.pop("partial", None); dump()
+def sim(ranges, label):
+    def go():
+        t = time.time(); out = {"args": label, "rc": 0, "secs": 0, "build_error": False, "passed": 0, "failed_n": 0, "failed": [], "msg": "", "share": [], "info": [], "err": ""}
+        b = subprocess.run(["timeout", "900", "cargo", "build", "--release", "--bin", "sim"], capture_output=True, text=True)
+        if b.returncode: out.update(rc=b.returncode, build_error=True, err=b.stderr[-400:]); return out
+        for rg in ranges:
+            r = subprocess.run(["timeout", "1500", "target/release/sim", "--scenario", "cluster", "--seeds", rg, "--jobs", "4"], capture_output=True, text=True)
+            rows = [json.loads(l) for l in r.stdout.splitlines() if l.startswith("{")]
+            bad = [x for x in rows if x.get("ok") is not True]; hr = [x for x in rows if (x.get("nemesis") or {}).get("heal_restarts", 0) > 0]
+            out["passed"] += len(rows) - len(bad); out["failed_n"] += len(bad); out["rc"] = out["rc"] or r.returncode
+            out["info"].append("range %s rc %d seeds %d not_ok %d heal_restarts %s" % (rg, r.returncode, len(rows), len(bad), [(x.get("seed"), x.get("digest")) for x in hr]))
+            out["failed"] += [str(x.get("seed")) for x in bad][:6]
+            if bad: out["msg"] += json.dumps(bad[0])[:300]
+            if r.returncode and not rows: out["err"] = r.stderr[-400:]
+        out["secs"] = round(time.time() - t, 1); return out
+    return go
+MAIN = "c9e5494edba1e8dc2b93c751a32d8147a515d4a8"
+def paired(hogs_n, pairs):
+    # main's and the head's read flood test, alternated M H H M under the same busy loops on one runner.
+    def go():
+        out = {"args": "paired flood, %d busy loops" % hogs_n, "rc": 0, "secs": 0, "build_error": False, "passed": 0, "failed_n": 0, "failed": [], "msg": "", "share": [], "info": [], "err": ""}
+        t = time.time()
+        if not os.path.isdir("/tmp/main"):
+            for c in (["git", "fetch", "--depth", "1", "origin", MAIN], ["git", "worktree", "add", "--detach", "/tmp/main", "FETCH_HEAD"]):
+                r = subprocess.run(["timeout", "300"] + c, capture_output=True, text=True)
+                if r.returncode: out.update(rc=r.returncode, build_error=True, err=(r.stdout + r.stderr)[-400:]); return out
+        out["info"].append("main worktree at " + subprocess.run(["git", "-C", "/tmp/main", "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip())
+        for d in (None, "/tmp/main"):
+            b = run(["cargo", "test", "--release", "--test", "slow_disk", "--no-run"], 1200, "build", cwd=d)
+            if b["rc"]: out.update(rc=b["rc"], build_error=True, err=b["err"]); return out
+        hogs = [subprocess.Popen(["timeout", "2400", "sh", "-c", "while :; do :; done"]) for _ in range(hogs_n)]
+        try:
+            for i in range(pairs):
+                for armname in (("M", "H") if i % 2 == 0 else ("H", "M")):
+                    r = run(["cargo", "test", "--release", "--test", "slow_disk", "a_flood", "--", "--nocapture"], 600, armname, cwd="/tmp/main" if armname == "M" else None)
+                    ls = [x for x in r["info"] if x.startswith("late serves")]
+                    out["info"].append("%s share %s %s %s secs %s" % (armname, ",".join(r["share"]), "PASS" if r["rc"] == 0 and r["passed"] == 1 else "FAIL rc %d" % r["rc"], ls[0] if ls else "", r["secs"]))
+                    if r["rc"]: out["failed"].append(armname); out["failed_n"] += 1
+                    else: out["passed"] += 1
+                    res["partial_paired"] = out; dump()
+        finally:
+            for p in hogs: p.terminate()
+            for p in hogs: p.wait()
+        res.pop("partial_paired", None); out["secs"] = round(time.time() - t, 1); return out
+    return go
+FULL = lambda: run(["cargo", "test", "--release", "--no-fail-fast"], 2700, "full suite")
+ALLW = [ADM, SLOW, RIB, LS]
+PLAN = {
+ "n1": lambda: [arm("head", [], [(ADM, 3), (FLOOD, 3), (RIB, 2)]),
+        arm("M4 applying not bounded", ["M4"], [(BURST, 3)]),
+        arm("A5 Raft rounds not stopped at the tick", ["A5"], [(BURST, 3)]),
+        arm("U1 serving with no clock bound", ["U1"], [(FLOOD, 3)]),
+        arm("U4 serve floor 256 in place of 64", ["U4"], [(FLOOD, 3)]),
+        arm("U2c serve floor off by one", ["U2c"], [(FLOOD, 2), (LIBS, 1)])],
+ "n2": lambda: [arm("M1 no queue bound", ["M1"], [(RREF, 3), (BURST, 1)]),
+        arm("M2 status refused past the queue bound", ["M2"], [(RREF, 3)]),
+        arm("P1 pending count not published at the end of a pass", ["P1"], [(BURST, 2), (PART, 2)]),
+        arm("L2 loop refuses admin writes too", ["L2"], [(PART, 2)]),
+        arm("C1 library client does not retry Overloaded", ["C1"], [(PART, 2)]),
+        arm("L1 loop does not refuse at the pending bound (readers still do)", ["L1"], [(PART, 2)])],
+ "n3": lambda: [arm("head leader_status", [], [(LS, 5)]),
+        arm("G1 status says leader before the term is applied", ["G1"], [(LS, 3)]),
+        arm("S5 one read-index round per get", ["S5"], [(RIB, 2)]),
+        arm("M6 readers do not refuse at the pending bound", ["M6"], [(ADM, 2)]),
+        arm("A3 truncated apply without lowering committed_through", ["A3"], [(BURST, 1)])],
+ "n4": lambda: [arm("head, 8 busy loops on 4 vCPUs", [], [(ADM, 4), (FLOOD, 4), (RIB, 3), (LS, 4)], 8, ALLW)],
+ "n5": lambda: [arm("head, 24 busy loops on 4 vCPUs", [], [(ADM, 4), (FLOOD, 4), (RIB, 3), (LS, 4)], 24, ALLW),
+        arm("M4 applying not bounded, 24 busy loops", ["M4"], [(BURST, 2)], 24, [BURST]),
+        arm("U1 serving with no clock bound, 24 busy loops", ["U1"], [(FLOOD, 2)], 24, [FLOOD])],
+ "n6": lambda: [arm("head full suite", [], [(FULL, 1)]),
+        arm("head sim, the 4,480 seeds", [], [(sim(["1..1501", "18008600..18009100", "18009100..18011580"], "sim 4480 seeds"), 1)])],
+ "n8": lambda: [arm("M2 status refused past the queue bound, unit tests", ["M2"], [(LIBS, 1)]),
+        arm("M1 no queue bound, unit tests", ["M1"], [(LIBS, 1)]),
+        arm("M6 readers do not refuse at the pending bound, unit tests", ["M6"], [(LIBS, 1)]),
+        arm("head unit tests", [], [(LIBS, 1)])],
+ "n9": lambda: [arm("main against head, read flood, quiet", [], [(paired(0, 3), 1)]),
+        arm("main against head, read flood, 8 busy loops", [], [(paired(8, 8), 1)]),
+        arm("main against head, read flood, 24 busy loops", [], [(paired(24, 5), 1)])],
+ "n7": lambda: [arm("window helper at a slowed leader", [], [(WIN, 4)]),
+        arm("W1 window 8,192 at a slowed leader (resend path)", ["W1"], [(WIN, 4)]),
+        arm("window helper at a slowed leader, 24 busy loops", [], [(WIN, 3)], 24, [WIN]),
+        arm("W1 window 8,192, read floods", ["W1"], [(FLOOD, 3), (RIB, 3)])],
+}[GROUP]
+if GROUP == "n7": open("tests/zz_window.rs", "w").write(ZZ)
+dump(); assert all(v == 1 for v in res["anchors"].values()), res["anchors"]
+try: PLAN()
+finally:
+    restore(); res["clean"] = subprocess.run(["git", "diff", "--quiet", "HEAD"]).returncode == 0; dump()
+print(json.dumps(res)[:3000])

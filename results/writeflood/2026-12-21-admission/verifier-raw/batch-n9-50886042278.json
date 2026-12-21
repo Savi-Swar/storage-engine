@@ -1,0 +1,131 @@
+{
+ "head": "4f329fff5f6b6e53dce1b94814f113ace50a683c",
+ "cpu": "model name\t: AMD EPYC 9V45 96-Core Processor\n4",
+ "anchors": {
+  "L1": 1,
+  "L2": 1,
+  "A3": 1,
+  "A5": 1,
+  "M4": 1,
+  "U1": 1,
+  "U2c": 1,
+  "U4": 1,
+  "S5": 1,
+  "G1": 1,
+  "P1": 1,
+  "C1": 1,
+  "M1": 1,
+  "M2": 1,
+  "M6": 1,
+  "W1": 1
+ },
+ "rows": [
+  {
+   "arm": "main against head, read flood, quiet",
+   "keys": [],
+   "runs": [
+    {
+     "args": "paired flood, 0 busy loops",
+     "rc": 0,
+     "secs": 188.7,
+     "build_error": false,
+     "passed": 6,
+     "failed_n": 0,
+     "failed": [],
+     "msg": "",
+     "share": [],
+     "info": [
+      "main worktree at c9e5494edba1e8dc2b93c751a32d8147a515d4a8",
+      "M share 0.998 PASS  secs 3.6",
+      "H share 0.998 PASS late serves peak 64 secs 3.6",
+      "H share 1.001 PASS late serves peak 64 secs 3.6",
+      "M share 0.999 PASS  secs 3.6",
+      "M share 0.999 PASS  secs 4.0",
+      "H share 0.998 PASS late serves peak 64 secs 4.0"
+     ],
+     "err": ""
+    }
+   ]
+  },
+  {
+   "arm": "main against head, read flood, 8 busy loops",
+   "keys": [],
+   "runs": [
+    {
+     "args": "paired flood, 8 busy loops",
+     "rc": 0,
+     "secs": 188.5,
+     "build_error": false,
+     "passed": 16,
+     "failed_n": 0,
+     "failed": [],
+     "msg": "",
+     "share": [],
+     "info": [
+      "main worktree at c9e5494edba1e8dc2b93c751a32d8147a515d4a8",
+      "M share 0.803 PASS  secs 5.3",
+      "H share 0.792 PASS late serves peak 64 secs 7.0",
+      "H share 0.865 PASS late serves peak 64 secs 6.8",
+      "M share 0.758 PASS  secs 6.9",
+      "M share 0.722 PASS  secs 7.2",
+      "H share 0.926 PASS late serves peak 64 secs 6.0",
+      "H share 0.809 PASS late serves peak 64 secs 7.4",
+      "M share 0.691 PASS  secs 7.7",
+      "M share 0.746 PASS  secs 6.7",
+      "H share 0.778 PASS late serves peak 64 secs 7.0",
+      "H share 0.793 PASS late serves peak 64 secs 7.6",
+      "M share 0.742 PASS  secs 5.9",
+      "M share 0.769 PASS  secs 6.9",
+      "H share 0.774 PASS late serves peak 64 secs 7.6",
+      "H share 0.817 PASS late serves peak 64 secs 6.4",
+      "M share 0.760 PASS  secs 6.9"
+     ],
+     "err": ""
+    }
+   ]
+  },
+  {
+   "arm": "main against head, read flood, 24 busy loops",
+   "keys": [],
+   "runs": [
+    {
+     "args": "paired flood, 24 busy loops",
+     "rc": 0,
+     "secs": 218.1,
+     "build_error": false,
+     "passed": 0,
+     "failed_n": 10,
+     "failed": [
+      "M",
+      "H",
+      "H",
+      "M",
+      "M",
+      "H",
+      "H",
+      "M",
+      "M",
+      "H"
+     ],
+     "msg": "",
+     "share": [],
+     "info": [
+      "main worktree at c9e5494edba1e8dc2b93c751a32d8147a515d4a8",
+      "M share 0.258 FAIL rc 101  secs 15.9",
+      "H share 0.270 FAIL rc 101 late serves peak 64 secs 15.5",
+      "H share 0.290 FAIL rc 101 late serves peak 64 secs 14.8",
+      "M share 0.455 FAIL rc 101  secs 11.9",
+      "M share 0.339 FAIL rc 101  secs 12.2",
+      "H share 0.322 FAIL rc 101 late serves peak 64 secs 13.9",
+      "H share 0.311 FAIL rc 101 late serves peak 64 secs 14.6",
+      "M share 0.391 FAIL rc 101  secs 10.9",
+      "M share 0.225 FAIL rc 101  secs 18.5",
+      "H share 0.369 FAIL rc 101 late serves peak 64 secs 11.4"
+     ],
+     "err": ""
+    }
+   ]
+  }
+ ],
+ "clean": true
+}

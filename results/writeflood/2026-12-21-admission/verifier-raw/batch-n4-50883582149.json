@@ -1,0 +1,336 @@
+{
+ "head": "4f329fff5f6b6e53dce1b94814f113ace50a683c",
+ "cpu": "model name\t: AMD EPYC 7763 64-Core Processor\n4",
+ "anchors": {
+  "L1": 1,
+  "L2": 1,
+  "A3": 1,
+  "A5": 1,
+  "M4": 1,
+  "U1": 1,
+  "U2c": 1,
+  "U4": 1,
+  "S5": 1,
+  "G1": 1,
+  "P1": 1,
+  "C1": 1,
+  "M1": 1,
+  "M2": 1,
+  "M6": 1,
+  "W1": 1
+ },
+ "rows": [
+  {
+   "arm": "head, 8 busy loops on 4 vCPUs",
+   "keys": [],
+   "runs": [
+    {
+     "args": "warm-up build admission",
+     "rc": 0,
+     "secs": 132.1,
+     "build_error": false,
+     "passed": 0,
+     "failed_n": 0,
+     "failed": [],
+     "msg": "",
+     "share": [],
+     "info": [],
+     "err": "2.1\n   Compiling itoa v1.0.19\n   Compiling fastrand v2.5.0\n   Compiling tempfile v3.27.0\n   Compiling clap v4.6.10\n   Compiling parking_lot v0.12.5\n   Compiling rand v0.8.8\n   Compiling lz4_flex v0.11.7\n   Compiling hdrhistogram v7.6.0\n   Compiling storage-engine v0.1.0 (/home/runner/work/offload/offload)\n    Finished `release` profile [optimized + debuginfo] target(s) in 2m 11s\n  Executable tests/admission.rs (target/release/build/storage-engine/91ab8959a288866e/out/admission-91ab8959a288866e)\n"
+    },
+    {
+     "args": "warm-up build slow_disk",
+     "rc": 0,
+     "secs": 9.3,
+     "build_error": false,
+     "passed": 0,
+     "failed_n": 0,
+     "failed": [],
+     "msg": "",
+     "share": [],
+     "info": [],
+     "err": "   Compiling storage-engine v0.1.0 (/home/runner/work/offload/offload)\n    Finished `release` profile [optimized + debuginfo] target(s) in 9.28s\n  Executable tests/slow_disk.rs (target/release/build/storage-engine/5a8159e4a6ee0e51/out/slow_disk-5a8159e4a6ee0e51)\n"
+    },
+    {
+     "args": "warm-up build read_index_batching",
+     "rc": 0,
+     "secs": 9.2,
+     "build_error": false,
+     "passed": 0,
+     "failed_n": 0,
+     "failed": [],
+     "msg": "",
+     "share": [],
+     "info": [],
+     "err": "   Compiling storage-engine v0.1.0 (/home/runner/work/offload/offload)\n    Finished `release` profile [optimized + debuginfo] target(s) in 9.16s\n  Executable tests/read_index_batching.rs (target/release/build/storage-engine/de5ce101a5a3f4e3/out/read_index_batching-de5ce101a5a3f4e3)\n"
+    },
+    {
+     "args": "warm-up build leader_status",
+     "rc": 0,
+     "secs": 8.9,
+     "build_error": false,
+     "passed": 0,
+     "failed_n": 0,
+     "failed": [],
+     "msg": "",
+     "share": [],
+     "info": [],
+     "err": "   Compiling storage-engine v0.1.0 (/home/runner/work/offload/offload)\n    Finished `release` profile [optimized + debuginfo] target(s) in 8.89s\n  Executable tests/leader_status.rs (target/release/build/storage-engine/5088b21f8b24d896/out/leader_status-5088b21f8b24d896)\n"
+    },
+    {
+     "args": "--test admission",
+     "rc": 0,
+     "secs": 6.6,
+     "build_error": false,
+     "passed": 3,
+     "failed_n": 0,
+     "failed": [],
+     "msg": "",
+     "share": [
+      "0.469"
+     ],
+     "info": [
+      "refused 293 by the loop, 5611 by readers; pending peak 4096",
+      "answers {\"overloaded\": 6703, \"value\": 13297}; refused 6703; queued peak 4096",
+      "answers {\"ok\": 11538, \"overloaded\": 88462}; queued peak 1995",
+      "late applies peak 1; late rounds peak 1"
+     ],
+     "err": ""
+    },
+    {
+     "args": "--test admission",
+     "rc": 0,
+     "secs": 7.9,
+     "build_error": false,
+     "passed": 3,
+     "failed_n": 0,
+     "failed": [],
+     "msg": "",
+     "share": [
+      "0.415"
+     ],
+     "info": [
+      "refused 736 by the loop, 5168 by readers; pending peak 4096",
+      "answers {\"overloaded\": 9191, \"value\": 10809}; refused 9191; queued peak 4096",
+      "answers {\"ok\": 13246, \"overloaded\": 86754}; queued peak 3746",
+      "late applies peak 1; late rounds peak 1"
+     ],
+     "err": ""
+    },
+    {
+     "args": "--test admission",
+     "rc": 0,
+     "secs": 6.3,
+     "build_error": false,
+     "passed": 3,
+     "failed_n": 0,
+     "failed": [],
+     "msg": "",
+     "share": [
+      "0.459"
+     ],
+     "info": [
+      "refused 702 by the loop, 5202 by readers; pending peak 4096",
+      "answers {\"overloaded\": 9617, \"value\": 10383}; refused 9617; queued peak 4096",
+      "answers {\"ok\": 12271, \"overloaded\": 87729}; queued peak 2990",
+      "late applies peak 1; late rounds peak 1"
+     ],
+     "err": ""
+    },
+    {
+     "args": "--test admission",
+     "rc": 0,
+     "secs": 7.6,
+     "build_error": false,
+     "passed": 3,
+     "failed_n": 0,
+     "failed": [],
+     "msg": "",
+     "share": [
+      "0.406"
+     ],
+     "info": [
+      "refused 793 by the loop, 5111 by readers; pending peak 4096",
+      "answers {\"overloaded\": 9009, \"value\": 10991}; refused 9009; queued peak 4096",
+      "answers {\"ok\": 12328, \"overloaded\": 87672}; queued peak 4096",
+      "late applies peak 1; late rounds peak 1"
+     ],
+     "err": ""
+    },
+    {
+     "args": "--test slow_disk a_flood",
+     "rc": 0,
+     "secs": 8.4,
+     "build_error": false,
+     "passed": 1,
+     "failed_n": 0,
+     "failed": [],
+     "msg": "",
+     "share": [
+      "0.728"
+     ],
+     "info": [
+      "; 0 gets resent",
+      "late serves peak 64"
+     ],
+     "err": ""
+    },
+    {
+     "args": "--test slow_disk a_flood",
+     "rc": 0,
+     "secs": 7.9,
+     "build_error": false,
+     "passed": 1,
+     "failed_n": 0,
+     "failed": [],
+     "msg": "",
+     "share": [
+      "0.686"
+     ],
+     "info": [
+      "; 0 gets resent",
+      "late serves peak 64"
+     ],
+     "err": ""
+    },
+    {
+     "args": "--test slow_disk a_flood",
+     "rc": 101,
+     "secs": 10.1,
+     "build_error": false,
+     "passed": 0,
+     "failed_n": 1,
+     "failed": [
+      "a_flood_of_queued_requests_does_not_starve_the_leaders_ticks"
+     ],
+     "msg": "panicked at tests/slow_disk.rs:161:5: the leader ran 730 ticks of 1338 due (0.546) during a flood of 100000 queued gets (6.690800032s) note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace error: test failed, to rerun pass `--test slow_disk` ",
+     "share": [
+      "0.546"
+     ],
+     "info": [
+      "; 0 gets resent",
+      "late serves peak 64"
+     ],
+     "err": ""
+    },
+    {
+     "args": "--test slow_disk a_flood",
+     "rc": 101,
+     "secs": 9.7,
+     "build_error": false,
+     "passed": 0,
+     "failed_n": 1,
+     "failed": [
+      "a_flood_of_queued_requests_does_not_starve_the_leaders_ticks"
+     ],
+     "msg": "panicked at tests/slow_disk.rs:161:5: the leader ran 747 ticks of 1285 due (0.582) during a flood of 100000 queued gets (6.422966283s) note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace error: test failed, to rerun pass `--test slow_disk` ",
+     "share": [
+      "0.582"
+     ],
+     "info": [
+      "; 0 gets resent",
+      "late serves peak 64"
+     ],
+     "err": ""
+    },
+    {
+     "args": "--test read_index_batching",
+     "rc": 0,
+     "secs": 0.6,
+     "build_error": false,
+     "passed": 1,
+     "failed_n": 0,
+     "failed": [],
+     "msg": "",
+     "share": [],
+     "info": [
+      "0 gets resent after Overloaded"
+     ],
+     "err": ""
+    },
+    {
+     "args": "--test read_index_batching",
+     "rc": 0,
+     "secs": 0.7,
+     "build_error": false,
+     "passed": 1,
+     "failed_n": 0,
+     "failed": [],
+     "msg": "",
+     "share": [],
+     "info": [
+      "0 gets resent after Overloaded"
+     ],
+     "err": ""
+    },
+    {
+     "args": "--test read_index_batching",
+     "rc": 0,
+     "secs": 0.8,
+     "build_error": false,
+     "passed": 1,
+     "failed_n": 0,
+     "failed": [],
+     "msg": "",
+     "share": [],
+     "info": [
+      "0 gets resent after Overloaded"
+     ],
+     "err": ""
+    },
+    {
+     "args": "--test leader_status",
+     "rc": 0,
+     "secs": 6.0,
+     "build_error": false,
+     "passed": 1,
+     "failed_n": 0,
+     "failed": [],
+     "msg": "",
+     "share": [],
+     "info": [],
+     "err": ""
+    },
+    {
+     "args": "--test leader_status",
+     "rc": 0,
+     "secs": 7.4,
+     "build_error": false,
+     "passed": 1,
+     "failed_n": 0,
+     "failed": [],
+     "msg": "",
+     "share": [],
+     "info": [],
+     "err": ""
+    },
+    {
+     "args": "--test leader_status",
+     "rc": 0,
+     "secs": 7.7,
+     "build_error": false,
+     "passed": 1,
+     "failed_n": 0,
+     "failed": [],
+     "msg": "",
+     "share": [],
+     "info": [],
+     "err": ""
+    },
+    {
+     "args": "--test leader_status",
+     "rc": 0,
+     "secs": 6.3,
+     "build_error": false,
+     "passed": 1,
+     "failed_n": 0,
+     "failed": [],
+     "msg": "",
+     "share": [],
+     "info": [],
+     "err": ""
+    }
+   ]
+  }
+ ],
+ "clean": true
+}
