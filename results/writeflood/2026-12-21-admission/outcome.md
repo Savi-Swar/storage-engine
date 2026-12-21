@@ -252,6 +252,22 @@ absence. The two counters above do that now, and the floor dropped to
 The floor is under 2x from main's Linux figure and from the head's lowest.
 Both counters were 1 in all 40 hosted runs of the head.
 
+**Two earlier tests that pipeline past the queue bound.** PR CI at
+b209ea3 (run 50813340380) failed on macOS in PR 163's
+`tests/read_index_batching.rs`: of 10,000 pipelined gets, 1,290 were
+answered `Overloaded`, because the hosted macOS loop drained slower than
+the gets arrived and the queue passed 4,096. That is the bound doing what
+it is for, but the test expected every get to read the value. Both it and
+`tests/slow_disk.rs`'s read flood (100,000 gets) now pipeline through
+`common::pipeline_resending`, which resends each `Overloaded` get, as the
+library client does, until every get has another answer. The read-index
+test still asserts every get reads the write and under 1 Raft message a
+get. The read flood still serves all 100,000 (41,037 to 56,335 resent in
+3 runs on a Mac, tick share 0.998 to 1.002), and still catches its mutant
+(serving not bounded at the tick), with less margin: 0.301 to 0.424
+against its 0.6 floor on a Mac, where before the queue bound that mutant
+gave 0.050 to 0.064. The queue caps how many gets one pass can find.
+
 The simulator's pinned seed: the apply bound changed when entries apply,
 which moved the seed `tests/sim.rs` pinned (18009247) off the path where a
 node that stops after the heal is restarted. Offload runs 50787148311 and

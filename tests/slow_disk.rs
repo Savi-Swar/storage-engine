@@ -17,10 +17,8 @@
 
 mod common;
 
-use common::{free_bases, Cluster};
-use lsm::replicated::transport::{read_frame, write_frame, TAG_REQUEST};
-use lsm::replicated::{Admin, Client, Request, RequestKind, ResponseBody, ShardMap, ShardedClient};
-use std::io::{BufWriter, Write};
+use common::{free_bases, pipeline_resending, Cluster};
+use lsm::replicated::{Admin, Client, RequestKind, ResponseBody, ShardMap, ShardedClient};
 use std::sync::atomic::Ordering;
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
@@ -120,33 +118,27 @@ fn a_flood_of_queued_requests_does_not_starve_the_leaders_ticks() {
     let addr = admin.map.shard_addr(leader, 0).unwrap();
     let status = cl.running[&leader].status(0).unwrap();
     const N: u64 = 100_000;
-    let s = std::net::TcpStream::connect(&addr).unwrap();
-    let mut r = s.try_clone().unwrap();
-    let reader = std::thread::spawn(move || {
-        for _ in 0..N {
-            read_frame(&mut r).unwrap();
-        }
-    });
     let ticks0 = status.ticks.load(Ordering::Relaxed);
     let started = Instant::now();
-    let mut w = BufWriter::new(s);
-    for id in 1..=N {
-        let req = Request {
-            id,
-            kind: RequestKind::Get {
-                key: b"k0".to_vec(),
-            },
-            session: None,
-        };
-        write_frame(&mut w, TAG_REQUEST, &req.encode()).unwrap();
-    }
-    w.flush().unwrap();
-    reader.join().unwrap();
+    // Past the queue bound a get is answered `Overloaded` (admission
+    // control, Dec 21) and resent until served, so the leader still serves
+    // all N.
+    let (answers, resent) = pipeline_resending(&addr, N, |_| RequestKind::Get {
+        key: b"k0".to_vec(),
+    });
     let ticks = status.ticks.load(Ordering::Relaxed) - ticks0;
     let took = started.elapsed();
     let due = took.as_secs_f64() / 0.005;
     let share = ticks as f64 / due;
-    eprintln!("tick share {share:.3}: {ticks} ticks of {due:.0} due in {took:?}");
+    eprintln!(
+        "tick share {share:.3}: {ticks} ticks of {due:.0} due in {took:?}; {resent} gets resent"
+    );
+    let served = answers
+        .iter()
+        .skip(1)
+        .filter(|a| matches!(a, Some(ResponseBody::Value(Some(v))) if v.len() == FLOOD_VALUE))
+        .count();
+    assert_eq!(served as u64, N);
     // The leader kept its place through the flood (with a 2 to 4 s
     // timeout, so this checks the test, not the loop).
     assert_eq!(status.leader(), Some(leader));

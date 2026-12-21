@@ -6,12 +6,8 @@
 
 mod common;
 
-use common::{free_bases, Cluster};
-use lsm::replicated::transport::{read_frame, write_frame, TAG_REQUEST, TAG_RESPONSE};
-use lsm::replicated::{
-    Admin, Request, RequestKind, Response, ResponseBody, ShardMap, ShardedClient,
-};
-use std::io::{BufWriter, Write};
+use common::{free_bases, pipeline_resending, Cluster};
+use lsm::replicated::{Admin, RequestKind, ResponseBody, ShardMap, ShardedClient};
 use std::time::Duration;
 
 #[test]
@@ -30,38 +26,16 @@ fn pipelined_gets_share_read_index_rounds_and_all_see_the_write() {
     let before = admin.status(leader, 0).unwrap().reads;
 
     const N: u64 = 10_000;
-    let s = std::net::TcpStream::connect(&addr).unwrap();
-    let mut r = s.try_clone().unwrap();
-    let reader = std::thread::spawn(move || {
-        let mut wrong = Vec::new();
-        for _ in 0..N {
-            let (tag, payload) = read_frame(&mut r).unwrap();
-            let resp = (tag == TAG_RESPONSE)
-                .then(|| Response::decode(&payload))
-                .flatten();
-            match resp {
-                Some(Response {
-                    body: ResponseBody::Value(Some(v)),
-                    ..
-                }) if v == b"v" => {}
-                other => wrong.push(format!("{other:?}")),
-            }
-        }
-        wrong
+    // Past the queue bound a get is answered `Overloaded` (admission
+    // control, Dec 21) and resent, as the library client does.
+    let (answers, resent) = pipeline_resending(&addr, N, |_| RequestKind::Get {
+        key: b"k0".to_vec(),
     });
-    let mut w = BufWriter::new(s);
-    for id in 1..=N {
-        let req = Request {
-            id,
-            kind: RequestKind::Get {
-                key: b"k0".to_vec(),
-            },
-            session: None,
-        };
-        write_frame(&mut w, TAG_REQUEST, &req.encode()).unwrap();
-    }
-    w.flush().unwrap();
-    let wrong = reader.join().unwrap();
+    let wrong: Vec<String> = (1..=N as usize)
+        .filter(|&id| answers[id] != Some(ResponseBody::Value(Some(b"v".to_vec()))))
+        .map(|id| format!("{id}: {:?}", answers[id]))
+        .collect();
+    eprintln!("{resent} gets resent after Overloaded");
     assert!(
         wrong.is_empty(),
         "{} gets answered wrong: {:?}",

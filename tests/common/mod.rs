@@ -177,3 +177,69 @@ impl Drop for Cluster {
         }
     }
 }
+
+/// Pipelines requests `1..=n` (made by `make`) on one connection to
+/// `addr`, and resends each one answered `Overloaded` (admission control:
+/// past `transport::MAX_QUEUED_REQUESTS` a replica refuses a request
+/// before doing any work), as the library client does, until every id has
+/// another answer. Returns the answers indexed by id (index 0 unused) and
+/// how many requests were resent.
+#[allow(dead_code)]
+pub fn pipeline_resending(
+    addr: &str,
+    n: u64,
+    make: impl Fn(u64) -> lsm::replicated::RequestKind,
+) -> (Vec<Option<lsm::replicated::ResponseBody>>, u64) {
+    use lsm::replicated::transport::{read_frame, write_frame, TAG_REQUEST, TAG_RESPONSE};
+    use lsm::replicated::{Request, Response, ResponseBody};
+    use std::io::{BufWriter, Write};
+    let s = std::net::TcpStream::connect(addr).unwrap();
+    let mut r = s.try_clone().unwrap();
+    let (tx, rx) = std::sync::mpsc::channel::<u64>();
+    let reader = std::thread::spawn(move || {
+        let mut answers: Vec<Option<ResponseBody>> = vec![None; n as usize + 1];
+        let mut answered = 0;
+        while answered < n {
+            let (tag, payload) = read_frame(&mut r).unwrap();
+            assert_eq!(tag, TAG_RESPONSE);
+            let resp = Response::decode(&payload).unwrap();
+            if resp.body == ResponseBody::Overloaded {
+                tx.send(resp.id).unwrap();
+            } else {
+                assert!(
+                    answers[resp.id as usize].is_none(),
+                    "{} answered twice",
+                    resp.id
+                );
+                answers[resp.id as usize] = Some(resp.body);
+                answered += 1;
+            }
+        }
+        answers
+    });
+    let mut w = BufWriter::new(s);
+    let send = |w: &mut BufWriter<std::net::TcpStream>, id: u64| {
+        let req = Request {
+            id,
+            kind: make(id),
+            session: None,
+        };
+        write_frame(w, TAG_REQUEST, &req.encode()).unwrap();
+    };
+    for id in 1..=n {
+        send(&mut w, id);
+    }
+    w.flush().unwrap();
+    let mut resent = 0;
+    // Ends when the reader has every answer and drops its sender.
+    while let Ok(first) = rx.recv() {
+        // A short pause lets the queue drain before the retry.
+        std::thread::sleep(Duration::from_millis(1));
+        for id in std::iter::once(first).chain(rx.try_iter()) {
+            send(&mut w, id);
+            resent += 1;
+        }
+        w.flush().unwrap();
+    }
+    (reader.join().unwrap(), resent)
+}
