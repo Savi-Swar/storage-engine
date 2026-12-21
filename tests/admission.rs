@@ -166,18 +166,20 @@ fn a_burst_of_writes_is_bounded_in_the_queue_and_does_not_starve_the_ticks() {
 }
 
 /// A leader that cannot commit holds at most `MAX_PENDING_WRITES` writes;
-/// the rest are refused before they are proposed. The leader is cut off
-/// from its followers' answers (its heartbeats still reach them, so no
-/// election starts) and gets 10,000 puts in batches of 1,000, each sent
-/// only once its queue is empty, so the queue bound refuses none of them.
+/// the rest are refused before they are proposed, and the ones it holds
+/// commit once it can. The leader is cut off from its followers' answers
+/// (its heartbeats still reach them, so no election starts) and gets
+/// 10,000 puts in batches of 1,000, each sent only once its queue is
+/// empty, so the queue bound refuses none of them. Until the heal no held
+/// write can answer (none commits, and none times out: 20 s), so the
+/// first 10,000 - 4,096 answers are exactly the refusals.
 #[test]
 fn a_leader_that_cannot_commit_holds_at_most_the_pending_bound() {
     let nodes = free_bases(3, 2);
     let mut cl = Cluster::new(1_000_000);
     cl.check_quorum = false;
     cl.election_tick = 400;
-    // 5 s: the held writes must not time out while the batches go in.
-    cl.request_timeout_ticks = 1_000;
+    cl.request_timeout_ticks = 4_000;
     for id in 1..=3 {
         cl.start_node(id, nodes.clone(), false);
     }
@@ -192,21 +194,11 @@ fn a_leader_that_cannot_commit_holds_at_most_the_pending_bound() {
     Client::new(vec![addr.clone()])
         .chaos(others.clone(), 0)
         .unwrap();
-    let peak0 = status.pending_writes_peak.load(Ordering::Relaxed);
 
     const N: u64 = 10_000;
+    let held = MAX_PENDING_WRITES as u64;
     let s = TcpStream::connect(&addr).unwrap();
     let mut r = s.try_clone().unwrap();
-    let reader = std::thread::spawn(move || {
-        let mut kinds: BTreeMap<&'static str, u64> = BTreeMap::new();
-        for _ in 0..N {
-            let (_, payload) = read_frame(&mut r).unwrap();
-            *kinds
-                .entry(kind(&Response::decode(&payload).unwrap().body))
-                .or_default() += 1;
-        }
-        kinds
-    });
     let mut w = BufWriter::new(s);
     for batch in 0..N / 1_000 {
         for i in batch * 1_000 + 1..=(batch + 1) * 1_000 {
@@ -217,19 +209,33 @@ fn a_leader_that_cannot_commit_holds_at_most_the_pending_bound() {
             status.admission.queued.load(Ordering::Relaxed) == 0
         });
     }
-    let refused = status.refused_writes.load(Ordering::Relaxed);
+    let mut refused_ids = Vec::new();
+    for _ in 0..N - held {
+        let resp = Response::decode(&read_frame(&mut r).unwrap().1).unwrap();
+        assert_eq!(resp.body, ResponseBody::Overloaded, "{}", resp.id);
+        refused_ids.push(resp.id);
+    }
+    let by_loop = status.refused_writes.load(Ordering::Relaxed);
+    let by_reader = status.admission.refused.load(Ordering::Relaxed);
     let peak = status.pending_writes_peak.load(Ordering::Relaxed);
-    // The held ones time out (Timeout); the reader then has every answer.
-    let kinds = reader.join().unwrap();
-    Client::new(vec![addr.clone()]).chaos(vec![], 0).unwrap();
-    eprintln!("answers {kinds:?}; refused {refused}; pending peak {peak} (was {peak0})");
-    assert_eq!(status.admission.refused.load(Ordering::Relaxed), 0);
-    assert_eq!(kinds.get("ok"), None, "{kinds:?}");
-    assert_eq!(refused, N - MAX_PENDING_WRITES as u64);
-    assert_eq!(kinds.get("overloaded"), Some(&refused), "{kinds:?}");
-    assert_eq!(peak, MAX_PENDING_WRITES as u64);
+    eprintln!("refused {by_loop} by the loop, {by_reader} by readers; pending peak {peak}");
+    assert_eq!(by_loop + by_reader, N - held);
+    assert_eq!(peak, held);
+    // The first `held` puts were taken: every refusal is a later one.
+    refused_ids.sort_unstable();
+    assert_eq!(refused_ids, (held + 1..=N).collect::<Vec<u64>>());
     assert_eq!(status.leader(), Some(leader));
     assert_eq!(status.term.load(Ordering::Relaxed), before.term);
-    // Healed, the shard takes writes again.
-    c.put(b"k1", b"v").unwrap();
+
+    // Healed: the held puts commit and are answered Ok.
+    Client::new(vec![addr.clone()]).chaos(vec![], 0).unwrap();
+    for _ in 0..held {
+        let resp = Response::decode(&read_frame(&mut r).unwrap().1).unwrap();
+        assert_eq!(resp.body, ResponseBody::Ok, "{}", resp.id);
+        assert!(resp.id <= held, "{}", resp.id);
+    }
+    assert_eq!(
+        c.get(format!("w{held:08}").as_bytes()).unwrap(),
+        Some(vec![7u8; 256])
+    );
 }

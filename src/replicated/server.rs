@@ -1236,6 +1236,11 @@ impl Server {
                 self.process_ready();
                 rounds += 1;
             }
+            // For the connections' readers (`Admission::pending_writes`).
+            self.status
+                .admission
+                .pending_writes
+                .store(self.writes.len() as u64, Ordering::Relaxed);
         }
         // Drop the engine cleanly (threads joined); the log is already synced.
         self.db.take();
@@ -1696,12 +1701,8 @@ impl Server {
         // Admission: a leader past its pending-write bound refuses a client
         // write before proposing it. (A follower's propose fails below and
         // answers NotLeader, which routes the client.)
-        let client_write = matches!(
-            req.kind,
-            RequestKind::Put { .. } | RequestKind::Delete { .. } | RequestKind::Txn(_)
-        );
         if is_write
-            && client_write
+            && req.kind.is_client_write()
             && self.writes.len() >= MAX_PENDING_WRITES
             && self.node.is_leader()
         {
@@ -1787,6 +1788,10 @@ impl Server {
             self.status
                 .pending_writes_peak
                 .fetch_max(self.writes.len() as u64, Ordering::Relaxed);
+            self.status
+                .admission
+                .pending_writes
+                .store(self.writes.len() as u64, Ordering::Relaxed);
         } else {
             // Negative control for the linear campaigns: serve from this
             // node's own applied state, with no ReadIndex round, so a

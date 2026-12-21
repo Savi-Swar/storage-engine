@@ -66,7 +66,7 @@ run about 6% of its due ticks, so its followers elected another leader;
 the same test file checks that the leader runs at least 60% of them
 through such a flood (0.96 to 1.00 measured).
 
-Nothing bounds the queue itself. Until Dec 20 those 100,000 gets each
+Until Dec 20 those 100,000 gets each
 started a read-index round, a heartbeat to every follower, and on a 4-vCPU
 runner the leader answered no status request for more than 18 s after them.
 The server now asks for one read index per pass, covering every read the
@@ -77,8 +77,33 @@ batch cannot hold off a heartbeat. On the same runner, over three A/B
 runs, the flood took 1.16 to 1.23 s against 10.82 to 14.36 s on main. The
 leader answered every status probe through it, the slowest in 42 ms, and
 sent 0.26 to 0.39 Raft messages a get against 2.07 to 2.09 on main in
-the two runs that read main's counts (`results/readflood/2026-12-20-read-batching/outcome.md`). A burst of
-writes is still queued in full (README, "Known limits of this layer").
+the two runs that read main's counts (`results/readflood/2026-12-20-read-batching/outcome.md`).
+
+Admission control (Dec 21) bounds what a burst can queue and hold. Each
+replica keeps at most `MAX_QUEUED_REQUESTS` (4,096) client requests
+waiting in its event queue; past that, the connection's reader answers a
+new request `Overloaded` itself, off the server loop. A status request is
+always queued, so it waits behind at most 4,096 requests. A leader holds
+at most `MAX_PENDING_WRITES` (4,096) client writes proposed and not yet
+answered: past that, the loop refuses a new one before proposing it, and
+the readers refuse client writes too while the loop's last published
+count (`Admission::pending_writes`) is at the bound, so a burst's
+refusals do not take the loop's time. Admin writes are never refused.
+`Overloaded` means nothing was logged; the library client retries it
+after a backoff with the same session number.
+
+Applying is what a burst of writes costs the loop: each committed entry
+is its own engine write. With both bounds but applying unbounded, 100,000
+pipelined puts left a leader 2% to 8% of its ticks on a Mac. So
+`process_ready` applies committed entries until the next tick is due,
+past a floor of one, and leaves the rest committed for the next Ready (as
+the `hold_apply` failpoint defers all of them); a pass starts no further
+Raft round once the tick is due, and runs again without waiting while
+entries are left. `tests/admission.rs` checks both bounds and the ticks
+(74% to 80% on a Mac, 98% to 100% on a Linux runner; with no bounds,
+0.2% to 0.5%, and the burst took 50 s). The A/B against main at
+production settings is in
+`results/writeflood/2026-12-21-admission/outcome.md`.
 
 A read joins only a round issued after it arrived. `tests/stale_read.rs`
 builds the interleaving that breaks this on real nodes: a follower's round

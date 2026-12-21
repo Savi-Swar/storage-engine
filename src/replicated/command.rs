@@ -342,6 +342,16 @@ pub enum RequestKind {
     },
 }
 
+impl RequestKind {
+    /// A write a client makes: a put, a delete or a transactional write.
+    /// These are what a leader's pending-write bound counts and refuses
+    /// (`server::MAX_PENDING_WRITES`); admin writes are not.
+    pub fn is_client_write(&self) -> bool {
+        matches!(self, RequestKind::Put { .. } | RequestKind::Delete { .. })
+            || matches!(self, RequestKind::Txn(op) if op.is_write())
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Request {
     pub id: u64,

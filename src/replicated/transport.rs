@@ -140,8 +140,15 @@ pub struct Admission {
     pub queued: AtomicU64,
     /// The most there have been at once.
     pub queued_peak: AtomicU64,
-    /// Requests answered `Overloaded` at [`MAX_QUEUED_REQUESTS`].
+    /// Requests answered `Overloaded` here: at [`MAX_QUEUED_REQUESTS`], or
+    /// a client write while `pending_writes` is at the leader's bound.
     pub refused: AtomicU64,
+    /// The writes the server loop held pending when it last looked (set
+    /// by the loop): a client write that arrives while this is at
+    /// [`MAX_PENDING_WRITES`](super::server::MAX_PENDING_WRITES) is refused
+    /// here, so a burst's refusals do not take the loop's time. The loop
+    /// still checks its own count before proposing.
+    pub pending_writes: AtomicU64,
 }
 
 impl Admission {
@@ -244,6 +251,17 @@ impl Inbox {
                 true
             }
             r => {
+                if r.kind.is_client_write()
+                    && self.admission.pending_writes.load(Ordering::Relaxed)
+                        >= super::server::MAX_PENDING_WRITES as u64
+                {
+                    self.admission.refused.fetch_add(1, Ordering::Relaxed);
+                    replier.reply(&Response {
+                        id: r.id,
+                        body: super::command::ResponseBody::Overloaded,
+                    });
+                    return true;
+                }
                 let ahead = self.admission.queued.fetch_add(1, Ordering::Relaxed);
                 // A status request is always queued: it is how an operator
                 // sees the overload.
@@ -754,6 +772,64 @@ mod tests {
         let ids: Vec<u64> = got.lock()[10..].iter().map(|r| r.id).collect();
         assert_eq!(ids, vec![n + 3, n + 4]);
         assert_eq!(ib.admission.refused.load(Ordering::Relaxed), 12);
+    }
+
+    /// While the loop reports its pending writes at the leader's bound, a
+    /// client write is refused here; reads and admin writes are queued.
+    #[test]
+    fn at_the_pending_bound_a_client_write_is_refused_here() {
+        use super::super::command::{RequestKind, ResponseBody};
+        use super::super::server::MAX_PENDING_WRITES;
+        let (ib, rx) = inbox(false);
+        let got = Arc::new(Mutex::new(Vec::new()));
+        let g = got.clone();
+        let replier = Replier::from_fn(move |r: &Response| g.lock().push(r.clone()));
+        let req = |id, kind| Request {
+            id,
+            session: None,
+            kind,
+        };
+        let put = || RequestKind::Put {
+            key: b"k".to_vec(),
+            value: b"v".to_vec(),
+        };
+        let split = || RequestKind::Split {
+            at: b"m".to_vec(),
+            new_shard: 2,
+        };
+        let get = || RequestKind::Get { key: b"k".to_vec() };
+        let pending = MAX_PENDING_WRITES as u64;
+        ib.admission
+            .pending_writes
+            .store(pending - 1, Ordering::Relaxed);
+        assert!(ib.request(req(1, put()), replier.clone()));
+        ib.admission
+            .pending_writes
+            .store(pending, Ordering::Relaxed);
+        for (id, kind) in [
+            (2, put()),
+            (3, get()),
+            (4, split()),
+            (5, RequestKind::Status),
+        ] {
+            assert!(ib.request(req(id, kind), replier.clone()));
+        }
+        assert_eq!(
+            *got.lock(),
+            vec![Response {
+                id: 2,
+                body: ResponseBody::Overloaded
+            }]
+        );
+        let queued: Vec<u64> = rx
+            .try_iter()
+            .map(|ev| match ev {
+                Event::Client(r, _, _) => r.id,
+                _ => panic!("only client requests were sent"),
+            })
+            .collect();
+        assert_eq!(queued, vec![1, 3, 4, 5]);
+        assert_eq!(ib.admission.refused.load(Ordering::Relaxed), 1);
     }
 
     /// A clock step is answered by the inbox like the other faults, and
