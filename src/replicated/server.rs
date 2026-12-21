@@ -668,6 +668,9 @@ pub struct Status {
     /// The most Raft rounds one pass started once its next tick was due:
     /// at most 1 (the pass's first round), whatever the load.
     pub late_rounds_peak: AtomicU64,
+    /// The most reads one `serve_reads` call served once the next tick was
+    /// due: at most `SERVE_FLOOR` (64), whatever the load.
+    pub late_serves_peak: AtomicU64,
 }
 
 impl Status {
@@ -3254,12 +3257,17 @@ impl Server {
         // engine answers `None` or clips a scan outside its bounds. Check
         // again against the bounds the read is served with.
         let bounds = self.db().bounds();
+        let mut late = 0u64;
         for (n, k) in ready.into_iter().enumerate() {
             // Bounded by the clock, past a floor that keeps a loop that is
             // behind serving: what is left stays ready for the next call
             // (each pass, tick passes included, serves again).
-            if serve_stops(n, super::rt::now(), self.tick_due) {
+            let now = super::rt::now();
+            if serve_stops(n, now, self.tick_due) {
                 break;
+            }
+            if now >= self.tick_due {
+                late += 1;
             }
             let r = self.reads.remove(&k).unwrap();
             let serving = super::rt::now();
@@ -3392,6 +3400,9 @@ impl Server {
                 body,
             });
         }
+        self.status
+            .late_serves_peak
+            .fetch_max(late, Ordering::Relaxed);
     }
 
     /// Count and digest of the engine's user keys (not this replica's own

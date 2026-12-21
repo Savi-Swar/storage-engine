@@ -252,21 +252,39 @@ absence. The two counters above do that now, and the floor dropped to
 The floor is under 2x from main's Linux figure and from the head's lowest.
 Both counters were 1 in all 40 hosted runs of the head.
 
-**Two earlier tests that pipeline past the queue bound.** PR CI at
-b209ea3 (run 50813340380) failed on macOS in PR 163's
-`tests/read_index_batching.rs`: of 10,000 pipelined gets, 1,290 were
-answered `Overloaded`, because the hosted macOS loop drained slower than
-the gets arrived and the queue passed 4,096. That is the bound doing what
-it is for, but the test expected every get to read the value. Both it and
-`tests/slow_disk.rs`'s read flood (100,000 gets) now pipeline through
-`common::pipeline_resending`, which resends each `Overloaded` get, as the
-library client does, until every get has another answer. The read-index
-test still asserts every get reads the write and under 1 Raft message a
-get. The read flood still serves all 100,000 (41,037 to 56,335 resent in
-3 runs on a Mac, tick share 0.998 to 1.002), and still catches its mutant
-(serving not bounded at the tick), with less margin: 0.301 to 0.424
-against its 0.6 floor on a Mac, where before the queue bound that mutant
-gave 0.050 to 0.064. The queue caps how many gets one pass can find.
+**Two earlier tests that pipeline past the queue bound.**
+
+- **The failure.** PR CI at b209ea3 (run 50813340380) failed on macOS in
+  PR 163's `tests/read_index_batching.rs`. Of 10,000 pipelined gets,
+  1,290 were answered `Overloaded`: the hosted macOS loop drained slower
+  than the gets arrived, and the queue passed 4,096. The bound did what it
+  is for, but the test expected every get to read the value.
+- **Resending, first try (438ae59).** That test and `tests/slow_disk.rs`'s
+  read flood (100,000 gets of a 16 KiB value) resent each refused get
+  after 1 ms. PR CI at 438ae59 (run 50824207644) then failed on macOS in
+  the read flood: tick share 0.391 over 9.5 s, with 599,242 gets resent.
+- **The library client's backoff.** 10 ms, doubling to 200 ms (try branch
+  profile/try-rf-pace, stress 50832674434, floor only printed). Hosted
+  macOS: 20 of 20 above 0.6, but only just: 0.609 to 0.990, with 50,994 to
+  187,184 resent. Answering and resending refusals costs CPU on the same
+  machine. The same comparison with 1 ms (stress 50832679397) got no macOS
+  runner.
+- **What the tests do now.** `common::pipeline_resending` keeps at most
+  3,584 requests unanswered, 512 under the queue bound. Admission control
+  then has no reason to refuse one, and the flood measures the loop.
+  Refusals are tested in `tests/admission.rs`. On a Mac the read flood ran
+  0.991 to 1.002 of its ticks with 0 resent, quiet or under 10 busy loops.
+- **What the window cost the read flood.** A pass now finds at most about
+  3,500 gets, so the tick share no longer separates its bound from its
+  absence. Serving with no clock bound gave 0.589 to 0.612 (caught 2 of
+  3), and 0.641 to 0.898 in a later 3 runs.
+- **The counter that replaces it.** The server now counts the reads one
+  `serve_reads` call serves after its tick was due (`late_serves_peak`).
+  The test asserts it is at most 64, the floor. At the head it was exactly
+  64 in all 6 Mac runs, quiet or loaded. With no clock bound it was 1,697
+  to 2,044.
+- **The read-index test** still requires every get to read the write and
+  under 1 Raft message a get; 0 gets were resent.
 
 The simulator's pinned seed: the apply bound changed when entries apply,
 which moved the seed `tests/sim.rs` pinned (18009247) off the path where a

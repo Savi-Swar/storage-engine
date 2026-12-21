@@ -133,6 +133,17 @@ fn a_flood_of_queued_requests_does_not_starve_the_leaders_ticks() {
     eprintln!(
         "tick share {share:.3}: {ticks} ticks of {due:.0} due in {took:?}; {resent} gets resent"
     );
+    // The bound itself, which load cannot move: no call served more than
+    // the floor (64) once its tick was due. Serving with no clock bound
+    // serves hundreds then. Since admission control caps the queue at
+    // 4,096, a pass finds at most that many gets, so the tick share alone
+    // no longer separates the two (0.589 to 0.612 with no bound on a Mac).
+    let late_serves = status.late_serves_peak.load(Ordering::Relaxed);
+    eprintln!("late serves peak {late_serves}");
+    assert!(
+        late_serves <= 64,
+        "a call served {late_serves} reads after its tick was due"
+    );
     let served = answers
         .iter()
         .skip(1)

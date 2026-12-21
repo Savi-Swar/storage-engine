@@ -179,14 +179,19 @@ impl Drop for Cluster {
 }
 
 /// Pipelines requests `1..=n` (made by `make`) on one connection to
-/// `addr`, and resends each one answered `Overloaded` (admission control:
-/// past `transport::MAX_QUEUED_REQUESTS` a replica refuses a request
-/// before doing any work) until every id has another answer. Like the
-/// library client, it waits before resending: 10 ms, doubling up to 200 ms
-/// while resent requests are refused again. With a 1 ms pause, a hosted
-/// macOS runner resent 599,242 gets for 100,000, and that client's CPU was
-/// the leader's (the read flood's tick share fell to 0.391). Returns the answers indexed by id (index 0 unused) and
-/// how many requests were resent.
+/// `addr`, keeping at most `PIPELINE_WINDOW` unanswered: under the queue
+/// bound (`transport::MAX_QUEUED_REQUESTS`), so admission control has no
+/// reason to refuse one and a flood measures the loop, not refusals. A
+/// request answered `Overloaded` anyway is resent after the library
+/// client's backoff (10 ms, doubling up to 200 ms while resent requests
+/// are refused again) until it has another answer. Returns the answers
+/// indexed by id (index 0 unused) and how many requests were resent.
+///
+/// Why a window: with every request sent at once and each refusal resent
+/// after 1 ms, a hosted macOS runner resent 599,242 gets for 100,000 and
+/// slow_disk's read flood ran 0.391 of its ticks. With the library
+/// client's backoff it resent 50,994 to 187,184 and ran 0.609 to 0.990 (20
+/// runs). Answering and resending refusals costs CPU on the same machine.
 #[allow(dead_code)]
 pub fn pipeline_resending(
     addr: &str,
@@ -196,38 +201,54 @@ pub fn pipeline_resending(
     use lsm::replicated::transport::{read_frame, write_frame, TAG_REQUEST, TAG_RESPONSE};
     use lsm::replicated::{Request, Response, ResponseBody};
     use std::io::{BufWriter, Write};
+    use std::sync::atomic::{AtomicU64, Ordering};
+    use std::sync::Arc;
     let s = std::net::TcpStream::connect(addr).unwrap();
     let mut r = s.try_clone().unwrap();
     let (tx, rx) = std::sync::mpsc::channel::<u64>();
-    let reader = std::thread::spawn(move || {
-        let mut answers: Vec<Option<ResponseBody>> = vec![None; n as usize + 1];
-        let mut answered = 0;
-        while answered < n {
-            let (tag, payload) = read_frame(&mut r).unwrap();
-            assert_eq!(tag, TAG_RESPONSE);
-            let resp = Response::decode(&payload).unwrap();
-            if resp.body == ResponseBody::Overloaded {
-                tx.send(resp.id).unwrap();
-            } else {
-                assert!(
-                    answers[resp.id as usize].is_none(),
-                    "{} answered twice",
-                    resp.id
-                );
-                answers[resp.id as usize] = Some(resp.body);
-                answered += 1;
+    // Responses read so far, refusals included.
+    let received = Arc::new(AtomicU64::new(0));
+    let reader = {
+        let received = received.clone();
+        std::thread::spawn(move || {
+            let mut answers: Vec<Option<ResponseBody>> = vec![None; n as usize + 1];
+            let mut answered = 0;
+            while answered < n {
+                let (tag, payload) = read_frame(&mut r).unwrap();
+                assert_eq!(tag, TAG_RESPONSE);
+                let resp = Response::decode(&payload).unwrap();
+                if resp.body == ResponseBody::Overloaded {
+                    tx.send(resp.id).unwrap();
+                } else {
+                    assert!(
+                        answers[resp.id as usize].is_none(),
+                        "{} answered twice",
+                        resp.id
+                    );
+                    answers[resp.id as usize] = Some(resp.body);
+                    answered += 1;
+                }
+                received.fetch_add(1, Ordering::Release);
+            }
+            answers
+        })
+    };
+    let mut w = BufWriter::new(s);
+    let mut sent = 0u64;
+    let mut send = |w: &mut BufWriter<std::net::TcpStream>, id: u64| {
+        if sent - received.load(Ordering::Acquire) >= PIPELINE_WINDOW {
+            w.flush().unwrap();
+            while sent - received.load(Ordering::Acquire) >= PIPELINE_WINDOW {
+                std::thread::sleep(Duration::from_micros(20));
             }
         }
-        answers
-    });
-    let mut w = BufWriter::new(s);
-    let send = |w: &mut BufWriter<std::net::TcpStream>, id: u64| {
         let req = Request {
             id,
             kind: make(id),
             session: None,
         };
         write_frame(w, TAG_REQUEST, &req.encode()).unwrap();
+        sent += 1;
     };
     for id in 1..=n {
         send(&mut w, id);
@@ -255,3 +276,8 @@ pub fn pipeline_resending(
     }
     (reader.join().unwrap(), resent)
 }
+
+/// Unanswered requests `pipeline_resending` allows: 512 under the queue
+/// bound.
+#[allow(dead_code)]
+pub const PIPELINE_WINDOW: u64 = lsm::replicated::transport::MAX_QUEUED_REQUESTS - 512;
