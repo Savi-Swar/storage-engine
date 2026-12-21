@@ -19,42 +19,90 @@ one 3,000-put smoke run of the harness on a Mac (branch only, all `Ok`).
 ## The result
 
 Under 200,000 pipelined puts at production settings (10 ms tick,
-check-quorum on, fsync on). The final build is 279ea38 (the second A/B);
-the first build, d5da975, refused writes at the pending bound only in the
-server loop. Main is the same in both.
+check-quorum on, fsync on). The final build is the branch's source from
+279ea38 on (279ea38, a1b5319 and 74a715a all build the same `rkv`,
+33902bba199d). It ran in my second A/B (2 runners), the verifier's run
+(2 runners, offload 50800616785 and 50800637876) and the third A/B (4
+runners): 16 rounds on 8 runners, every round of it at these settings.
+The first build, d5da975, refused writes at the pending bound only in the
+server loop. C is the final build with applying not bounded.
 
-| | main, 2nd A/B | branch 279ea38 | main, 1st A/B | branch d5da975 |
+| | main | final build | first build | C |
 |---|---|---|---|---|
-| Leader kept its leadership | 1 of 4 | 4 of 4 | 0 of 4 | 4 of 4 |
-| Leader status probes timed out (2 s) | 1 of 44 | 0 of 122 | 0 of 44 | 0 of 58 |
-| Slowest leader status answer | 293 to 713 ms | 89 to 150 ms | 858 to 1,123 ms | 73 to 431 ms |
-| Leader status p50 | 131 to 422 ms | 16 to 19 ms | 285 to 409 ms | 26 to 53 ms |
-| Leader status answers a second of flood | 1.8 to 3.2 | 10.9 to 11.2 | 1.9 to 2.6 | 6.3 to 10.0 |
-| Leader peak resident memory | 241 to 556 MiB | 73 to 90 MiB | 376 to 550 MiB | 15 to 93 MiB |
-| `Ok` puts a second during the flood | 13,378 to 28,460 | 14,999 to 17,514 | 19,047 to 32,427 | 3,793 to 46,580 |
-| Puts lost or wrong on read-back | 0 | 0 | 0 | 0 |
+| Rounds | 16 | 16 | 4 | 12 |
+| Leader kept its leadership | 1 | 15 | 4 | 9 |
+| Rounds with `Timeout` answers | 0 | 1 (2,225) | 0 | 1 (5,373) |
+| Leader status probes timed out (2 s) | 2 of 126 | 0 of 355 | 0 of 58 | 0 of 170 |
+| Slowest leader status answer | 293 to 1,445 ms | 60 to 561 ms | 73 to 431 ms | 79 to 411 ms |
+| Leader status p50 | 101 to 839 ms | 13 to 50 ms | 26 to 53 ms | 29 to 71 ms |
+| Leader peak resident memory | 241 to 556 MiB | 13 to 93 MiB | 15 to 93 MiB | 37 to 127 MiB |
+| `Ok` puts a second during the flood | 3,273 to 40,037 | 2,946 to 49,122 | 3,793 to 46,580 | 3,626 to 44,275 |
+| Puts lost or wrong; refused puts applied | 0 | 0 | 0 | 0 |
 
-No put answered `Overloaded` was applied in any branch round.
+Main's figures are the 16 main rounds beside the final build. `score.py`
+prints these, each run's and each A/B's.
 
 What main does under the flood is lose its leader: the leader's loop spends
 its time applying (one engine write per entry, 75% of its loop in the first
-addendum's profile) and appending, misses its ticks, and in 7 of 8 rounds a
-follower elects itself; the rest of main's burst is answered `NotLeader`
-(up to 161,991 of 200,000). Its status is slow (p50 131 to 422 ms) but
-rarely times out. The branch keeps the leader in every round and answers
-status 2.6 to 6.2 times as often a second, pair by pair over both A/Bs
-(3.5 to 6.2 at the final build).
+addendum's profile) and appending, misses its ticks, and in 15 of 16
+rounds a follower elects itself; the rest of main's burst is answered
+`NotLeader` (up to 183,808 of 200,000). Its status is slow (p50 up to
+839 ms) and rarely times out (2 probes of 126).
 
-**The cost is throughput of accepted writes during the burst.** At the
-final build, the branch accepted 0.56x, 0.54x and 0.63x of main's `Ok`
-puts a second in 3 of the 4 pairs, and 1.22x in the fourth, where main's
-own rate was its lowest of all 8 rounds (13,378). At most 4,096 writes are
-in flight, so each Raft append carries fewer entries than main's, and
-applying stops at every tick; which of the two costs more was not
-measured. At the first build the ratio ranged from 0.19x to 1.44x by
-runner.
+The final build kept its leader in 15 of 16 rounds. The one it lost was
+on the verifier's slowest runner (main reached 3,273 `Ok` puts a second
+there), and 2,225 puts were answered `Timeout` in it. It answered every
+status probe, 2.0 to 9.9 times as often a second as main, pair by pair.
 
-`score.py` prints each pair, then these ranges for each A/B and for both.
+**The cost is throughput of accepted writes, and it varies by runner.**
+Over the 12 pairs of adjacent main and final-build rounds, the branch
+accepted 0.16x to 2.69x of main's `Ok` puts a second: under 0.7x in 4,
+above 1x in 4. Most of the cost is the apply bound: C accepted more than
+the final build in 9 of 10 adjacent pairs (0.90x to 2.13x of it), and more
+than main in 5 of 6. The admission bounds alone kept the leader in 9 of
+12 rounds.
+
+## The third A/B: the head against the head without the apply bound
+
+Predicted in `prediction-addendum-3.md` (b457d54, pushed alone before the
+run). Arms: A main c9e5494, B the head 74a715a, C the head with applying
+not bounded. Four runners, six rounds each, at 74a715a:
+
+| Runner | Order | Offload run | CPU model |
+|---|---|---|---|
+| e1 | A B C C B A | 50803037322 | not recorded |
+| e2 | A C B B C A | 50803061896 | not recorded |
+| e3 | B C A A C B | 50803084102 | not recorded |
+| e4b | C B A A B C | 50803879353 | Intel Xeon 6975P-C, 3.79 GHz |
+
+The CPU model was not recorded on e1 to e3: the line that prints it was
+added to the script after they were dispatched, at control's request,
+and they had finished by then. The first dispatch of the C B A A B C
+order, offload run 50803104918, was cancelled while it ran so that its
+replacement would record the model; none of its output was read, and
+50803879353 replaces it.
+
+All 24 rounds returned. The rows are `ab3-*.jsonl`. Each runner's `rkv`
+for A, B and C hashed 1deea44d30e6, 33902bba199d and fe38b387d7e6; C differs
+from the verifier's C (ef912943d509) built from the same edit, which was
+not looked into.
+
+| | A main | B head | C no apply bound |
+|---|---|---|---|
+| Leader kept | 0 of 8 | 8 of 8 | 7 of 8 |
+| Slowest leader status answer | 307 to 954 ms | 60 to 135 ms | 79 to 320 ms |
+| `Ok` puts a second | 15,581 to 40,037 | 12,721 to 49,122 | 19,921 to 44,275 |
+
+C against B, the 8 adjacent pairs (4 with B first): C's `Ok` puts a
+second was 1.45x, 1.43x, 1.37x, 1.40x, 1.12x, 2.13x, 1.05x and 0.90x of
+B's; B's slowest status answer was at most C's in 7 of 8.
+
+**The decision, as fixed in the addendum:** the apply bound comes out only
+if C keeps its leader in at least as many rounds as B and has the higher
+rate in at least 6 of 8 pairs. C had the higher rate in 7 of 8, but kept
+its leader in 7 rounds against B's 8, so **the apply bound stays**. It is
+a margin of one round; over every run at these settings, C kept its
+leader in 9 of 12 rounds and the final build in 15 of 16.
 
 ## Predictions, scored as written
 
@@ -74,6 +122,15 @@ runner.
 | 10 | No `Overloaded` put applied | **Held**, 0 in 8 rounds. |
 | 11 | Main and branch both keep their leader | **Missed for main**: it lost it in 7 of 8. |
 | 11' | (second addendum) main loses it in at least 3 of 4, branch keeps it | **Held**: main 3 of 4, branch 4 of 4. |
+| 12 | (third addendum) B keeps its leader in at least 7 of 8, C in at most 6 | **Missed** on C: B 8, C 7. |
+| 13 | C's `Ok`/s at least 1.2x B's in at least 6 of 8 pairs | **Missed**: 5 of 8 (point guess 1.35x; median 1.39x). |
+| 14 | B's slowest status at most C's in at least 5 of 8 pairs | **Held**: 7 of 8. |
+| 15 | No `Ok` put lost or wrong, no refused put applied | **Held**, 24 of 24 rounds. |
+
+Predictions 2, 3, 8 and 11' held in my A/Bs, the runs they were written
+for. The verifier's run of the final build, which none of them predicted,
+broke three of them once: its round B r5 lost the leader and answered
+2,225 `Timeout`.
 
 ## Changes made between the runs
 
