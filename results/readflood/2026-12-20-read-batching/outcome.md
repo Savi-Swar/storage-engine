@@ -92,6 +92,40 @@ Across both full runs: main 11.90 to 13.19 s, branch 1.16 to 1.23 s,
 pairs 9.87x to 11.28x, branch 0.26 to 0.39 leader messages a get, main
 2.07 to 2.13 (the scored run and the two naming rounds).
 
+## At the final head: serving stops at the next tick
+
+PR 163's macOS CI found a cost the scored run did not measure. One pass
+could serve up to 1,024 batched reads with no clock bound, and under a
+flood the leader ran only 36% of its due ticks (`slow_disk.rs`'s flood
+test, floor 60%). `serve_reads` now stops once the next tick is due, past
+a floor of 64 reads a call. The scored run predates that change, so the
+same A/B ran again at a931ba3 (offload 50697518307, same order, raw rows
+`ab-50697518307-final-head.jsonl`):
+
+- Main 10.82 to 14.36 s, branch 1.20 to 1.23 s; pairs 9.45x, 9.13x,
+  8.80x and 11.73x.
+- Branch: 0.31 to 0.35 leader messages a get, every leader probe
+  answered (slowest 42 ms), every get answered the value.
+- Main: 5 to 7 of 7 to 9 leader probes failed; every other answer was
+  `Timeout` (86,020 to 88,341 of 100,000).
+- Single-get median, branch over main by pair: 0.951, 0.992, 1.022,
+  0.970.
+
+The flood test now reads 16 KiB values, so serving a get costs real
+time. Tick share at that size, 10 runs each on Linux (offload
+50697493438) and 3 on a Mac:
+
+| Version | Linux | Mac |
+|---|---|---|
+| Final head | passed 10 of 10, 0.999 to 1.001 | passed 3 of 3, 0.998 to 1.005 |
+| Serving with no clock bound | failed 10 of 10, 0.511 to 0.597 | failed 3 of 3, 0.306 to 0.323 |
+| Drain bounded by count only (PR 162's mutant) | passed 10 of 10, 0.992 to 1.001 | passed 3 of 3, 0.995 to 1.002 |
+
+With 1-byte values the unbounded-serving mutant passed on Linux (10 of
+10, 0.896 to 0.978) and on a Mac. The count-only drain no longer costs
+ticks once gets share rounds, so this test no longer guards it; nothing
+else does either.
+
 ## What it changes
 
 Reads no longer cost one round each. Read bursts finish about 10x faster

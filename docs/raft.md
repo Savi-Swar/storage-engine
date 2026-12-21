@@ -71,10 +71,12 @@ started a read-index round, a heartbeat to every follower, and on a 4-vCPU
 runner the leader answered no status request for more than 18 s after them.
 The server now asks for one read index per pass, covering every read the
 pass admitted (`Server::issue_reads`); each read arrived before its round
-started, so the index Raft confirms covers it. On the same runner, over
-two A/B runs, the flood took 1.16 to 1.23 s against 11.90 to 13.19 s on
-main. The leader answered every status probe through it, the slowest in
-41 ms, and sent 0.26 to 0.39 Raft messages a get against 2.07 to 2.13
+started, so the index Raft confirms covers it. Serving the reads that are
+ready stops at the next tick too, past a floor of 64 a call, so one large
+batch cannot hold off a heartbeat. On the same runner, over three A/B
+runs, the flood took 1.16 to 1.23 s against 10.82 to 14.36 s on main. The
+leader answered every status probe through it, the slowest in 42 ms, and
+sent 0.26 to 0.39 Raft messages a get against 2.07 to 2.13
 (`results/readflood/2026-12-20-read-batching/outcome.md`). A burst of
 writes is still queued in full (README, "Known limits of this layer").
 
