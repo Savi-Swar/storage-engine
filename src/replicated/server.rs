@@ -3046,11 +3046,8 @@ impl Server {
         Some(why)
     }
 
-    /// One read-index round for every read admitted since the last one.
-    /// Called once per pass, before its `process_ready`: each read arrived
-    /// before the round starts, so the index Raft confirms covers it, and a
-    /// burst of gets costs one heartbeat round per pass instead of one per
-    /// get.
+    /// A Raft message from a peer: stepped now, or buffered while the
+    /// `hold_raft_in` failpoint is set (anything already buffered first).
     fn receive_raft(&mut self, m: Message, from_addr: String) {
         if self.chaos.enabled && self.chaos.hold_raft_in.load(Ordering::Relaxed) {
             if m.typ == MsgType::ReadIndexResponse {
@@ -3091,6 +3088,11 @@ impl Server {
         self.node.step(m);
     }
 
+    /// One read-index round for every read admitted since the last one.
+    /// Called once per pass, before its `process_ready`: each read arrived
+    /// before the round starts, so the index Raft confirms covers it, and a
+    /// burst of gets costs one heartbeat round per pass instead of one per
+    /// get.
     fn issue_reads(&mut self) {
         if self.unissued.is_empty() {
             return;
