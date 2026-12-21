@@ -32,6 +32,12 @@ fn a_leader_with_a_disk_slower_than_its_tick_still_serves_and_stops() {
     // Keep the slowed leader leader: with check-quorum a leader that hears
     // nothing steps down, which would hide the deafness.
     cl.check_quorum = false;
+    // And a 2 to 4 s election timeout (400 to 800 ticks): with the default
+    // 50 to 100 ms, a slow runner stretched the stalled leader's heartbeat
+    // gaps past it and a follower took over (main 4ce1d2b, macOS); a 60 ms
+    // stall does the same on a Mac 4 runs in 5. A deaf leader still fails
+    // the put whatever the timeout.
+    cl.election_tick = 400;
     for id in 1..=3 {
         cl.start_node(id, nodes.clone(), false);
     }
@@ -42,9 +48,9 @@ fn a_leader_with_a_disk_slower_than_its_tick_still_serves_and_stops() {
     let (leader, before) = admin.leader(0).unwrap();
     let addr = admin.map.shard_addr(leader, 0).unwrap();
     // Each pass stalls 20 ms (the stall sleeps in every `process_ready`):
-    // slower than a tick (5 ms), well inside the election timeout (10 to 20
-    // ticks), so the heartbeats still keep the followers' timers and the
-    // leader stays leader.
+    // slower than a tick (5 ms), far inside the election timeout, so the
+    // heartbeats still keep the followers' timers and the leader stays
+    // leader.
     Client::new(vec![addr.clone()]).chaos(vec![], 20).unwrap();
     std::thread::sleep(Duration::from_millis(500));
     let mut w = Client::new(vec![addr.clone()]);
