@@ -157,6 +157,15 @@ impl Node {
             .is_some_and(|h| h.hold_apply(on))
     }
 
+    /// [`ServerHandle::hold_raft_in`] on this node's replica of `shard`
+    /// (false: no such replica, or chaos is off).
+    pub fn hold_raft_in(&self, shard: u64, on: bool) -> bool {
+        self.shards
+            .lock()
+            .get(&shard)
+            .is_some_and(|h| h.hold_raft_in(on))
+    }
+
     /// Stop every shard server. Durable state is on disk.
     pub fn stop(mut self) {
         self.shutdown();

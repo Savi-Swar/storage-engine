@@ -228,6 +228,8 @@ pub enum Event {
     Raft(Message, String),
     /// A client request and when its frame was read off the socket.
     Client(Request, Replier, Instant),
+    /// Nothing to do but run a pass (a test failpoint changed).
+    Wake,
     Shutdown,
 }
 
@@ -244,6 +246,11 @@ pub struct Chaos {
     /// set, the replica applies no committed entry. It still appends,
     /// persists, votes, sends and can lead; its applied index stays put.
     pub hold_apply: AtomicBool,
+    /// Test failpoint, in-process only (`ServerHandle::hold_raft_in`):
+    /// while set, the replica buffers every Raft message it receives
+    /// instead of stepping it, and steps them in arrival order once it
+    /// clears. It still ticks, admits requests and sends.
+    pub hold_raft_in: AtomicBool,
 }
 
 impl Chaos {
