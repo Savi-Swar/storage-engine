@@ -183,6 +183,7 @@ Each mutant is a hand edit of the source, restored from a copy after it:
 |---|---|---|
 | M1 no queue bound | transport unit test | 1 of 1 |
 | M1 no queue bound | burst test (queue peak at most 4,097) | **0 of 3** (3 of 3 at d5da975) |
+| M1 no queue bound | read refusal test (`a_read_flood_at_a_slowed_leader_…`, added later) | 1 of 1 |
 | M2 status refused past the queue bound | transport unit test | 1 of 1 |
 | M3 no pending bound (loop and readers) | partition test | 3 of 3 |
 | M6 readers do not refuse at the pending bound | reader unit test | 1 of 1 |
@@ -194,7 +195,8 @@ bound: once 4,096 writes are pending, a write burst is refused before it
 is queued, so the queue no longer grows past the bound with or without
 it. Only the unit test, which drains nothing, catches it. The queue bound
 still caps everything else a burst can queue (reads, writes while fewer
-than 4,096 are pending), but no end-to-end test shows it.
+than 4,096 are pending), but no end-to-end test showed it until the read
+test below.
 
 On a Mac at a686774 the full suite passes (504 tests) and the admission
 tests pass in every run (tick share 0.62 to 0.80).
@@ -272,7 +274,14 @@ Both counters were 1 in all 40 hosted runs of the head.
 - **What the tests do now.** `common::pipeline_resending` keeps at most
   3,584 requests unanswered, 512 under the queue bound. Admission control
   then has no reason to refuse one, and the flood measures the loop.
-  Refusals are tested in `tests/admission.rs`. On a Mac the read flood ran
+  Refusal under a read flood is now tested only in `tests/admission.rs`,
+  `a_read_flood_at_a_slowed_leader_is_refused_past_the_queue_bound`. A 20 ms chaos stall slows the leader, so a
+  20,000-get burst fills its queue on any machine. It asserts every get is
+  answered with the value or `Overloaded`, at least one is refused, the
+  replica's refusal count matches, the queue peak is at most 4,097, and a
+  status request mid-flood is answered. On a Mac it passed 3 of 3 (13,012
+  to 13,859 refused, queue peak 4,096). With the queue bound removed (M1)
+  it fails: no get refused, queue peak 18,979. On a Mac the read flood ran
   0.991 to 1.002 of its ticks with 0 resent, quiet or under 10 busy loops.
 - **What the window cost the read flood.** A pass now finds at most about
   3,500 gets, so the tick share no longer separates its bound from its

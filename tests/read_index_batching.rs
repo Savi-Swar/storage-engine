@@ -26,8 +26,10 @@ fn pipelined_gets_share_read_index_rounds_and_all_see_the_write() {
     let before = admin.status(leader, 0).unwrap().reads;
 
     const N: u64 = 10_000;
-    // Past the queue bound a get is answered `Overloaded` (admission
-    // control, Dec 21) and resent, as the library client does.
+    // The client keeps fewer gets unanswered than the queue bound
+    // (admission control, Dec 21), so none is refused here; refusal under a
+    // read flood is checked in tests/admission.rs,
+    // `a_read_flood_at_a_slowed_leader_is_refused_past_the_queue_bound`.
     let (answers, resent) = pipeline_resending(&addr, N, |_| RequestKind::Get {
         key: b"k0".to_vec(),
     });

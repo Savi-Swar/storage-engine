@@ -181,7 +181,9 @@ impl Drop for Cluster {
 /// Pipelines requests `1..=n` (made by `make`) on one connection to
 /// `addr`, keeping at most `PIPELINE_WINDOW` unanswered: under the queue
 /// bound (`transport::MAX_QUEUED_REQUESTS`), so admission control has no
-/// reason to refuse one and a flood measures the loop, not refusals. A
+/// reason to refuse one and a flood measures the loop, not refusals.
+/// Refusal under a read flood is checked only in tests/admission.rs,
+/// `a_read_flood_at_a_slowed_leader_is_refused_past_the_queue_bound`. A
 /// request answered `Overloaded` anyway is resent after the library
 /// client's backoff (10 ms, doubling up to 200 ms while resent requests
 /// are refused again) until it has another answer. Returns the answers

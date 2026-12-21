@@ -327,3 +327,97 @@ fn a_leader_that_cannot_commit_holds_at_most_the_pending_bound() {
         Some(vec![7u8; 256])
     );
 }
+
+/// Refusal under a read flood, end to end. The read floods elsewhere
+/// (tests/slow_disk.rs, tests/read_index_batching.rs) keep their client
+/// under the queue bound (`common::pipeline_resending`), so they measure
+/// the loop and never see a refusal; this test is where a get refused at
+/// the queue bound is checked through a real connection.
+///
+/// The leader is slowed (a 20 ms chaos disk stall in every pass, as in
+/// slow_disk.rs), so its queue fills on any machine: one connection
+/// pipelines 20,000 gets of a written key. Each is answered either with
+/// the value or `Overloaded`, at least one is refused, the replica's
+/// refusal count matches, the queue never held more than the bound (one
+/// more for a status request), and a status request sent mid-flood on
+/// another connection is answered, not refused.
+#[test]
+fn a_read_flood_at_a_slowed_leader_is_refused_past_the_queue_bound() {
+    let nodes = free_bases(3, 2);
+    let mut cl = Cluster::new(10_000);
+    // As in slow_disk.rs: the stalled leader stays leader.
+    cl.check_quorum = false;
+    cl.election_tick = 400;
+    for id in 1..=3 {
+        cl.start_node(id, nodes.clone(), false);
+    }
+    let admin = Admin::new(ShardMap::single(nodes.clone()));
+    let mut c = ShardedClient::new(admin.map.clone());
+    c.timeout = Duration::from_secs(20);
+    c.put(b"k0", b"v").unwrap();
+    let (leader, before) = admin.leader(0).unwrap();
+    let addr = admin.map.shard_addr(leader, 0).unwrap();
+    let status = cl.running[&leader].status(0).unwrap();
+    let refused0 = status.admission.refused.load(Ordering::Relaxed);
+    Client::new(vec![addr.clone()]).chaos(vec![], 20).unwrap();
+    std::thread::sleep(Duration::from_millis(200));
+
+    const N: u64 = 20_000;
+    let s = TcpStream::connect(&addr).unwrap();
+    let mut r = s.try_clone().unwrap();
+    let reader = std::thread::spawn(move || {
+        let mut kinds: BTreeMap<String, u64> = BTreeMap::new();
+        for _ in 0..N {
+            let (_, payload) = read_frame(&mut r).unwrap();
+            let body = Response::decode(&payload).unwrap().body;
+            let k = match body {
+                ResponseBody::Value(Some(v)) if v == b"v" => "value".to_string(),
+                ResponseBody::Overloaded => "overloaded".to_string(),
+                other => format!("{other:?}"),
+            };
+            *kinds.entry(k).or_default() += 1;
+        }
+        kinds
+    });
+    let mut w = BufWriter::new(s);
+    for id in 1..=N {
+        let req = Request {
+            id,
+            kind: RequestKind::Get {
+                key: b"k0".to_vec(),
+            },
+            session: None,
+        };
+        write_frame(&mut w, TAG_REQUEST, &req.encode()).unwrap();
+    }
+    w.flush().unwrap();
+    let mut st = TcpStream::connect(&addr).unwrap();
+    let req = Request {
+        id: 1,
+        kind: RequestKind::Status,
+        session: None,
+    };
+    write_frame(&mut st, TAG_REQUEST, &req.encode()).unwrap();
+    let (_, payload) = read_frame(&mut st).unwrap();
+    let status_body = Response::decode(&payload).unwrap().body;
+    let kinds = reader.join().unwrap();
+    Client::new(vec![addr.clone()]).chaos(vec![], 0).unwrap();
+
+    let refused = status.admission.refused.load(Ordering::Relaxed) - refused0;
+    let queued_peak = status.admission.queued_peak.load(Ordering::Relaxed);
+    eprintln!("answers {kinds:?}; refused {refused}; queued peak {queued_peak}");
+    assert!(
+        matches!(status_body, ResponseBody::Status(_)),
+        "status got {status_body:?}"
+    );
+    let value = kinds.get("value").copied().unwrap_or(0);
+    let overloaded = kinds.get("overloaded").copied().unwrap_or(0);
+    assert_eq!(value + overloaded, N, "{kinds:?}");
+    assert!(overloaded > 0, "no get was refused: {kinds:?}");
+    assert_eq!(overloaded, refused);
+    assert!(queued_peak <= MAX_QUEUED_REQUESTS + 1, "{queued_peak}");
+    assert_eq!(
+        admin.leader(0).map(|(n, s)| (n, s.term)).ok(),
+        Some((leader, before.term))
+    );
+}

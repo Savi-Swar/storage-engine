@@ -120,9 +120,10 @@ fn a_flood_of_queued_requests_does_not_starve_the_leaders_ticks() {
     const N: u64 = 100_000;
     let ticks0 = status.ticks.load(Ordering::Relaxed);
     let started = Instant::now();
-    // Past the queue bound a get is answered `Overloaded` (admission
-    // control, Dec 21) and resent until served, so the leader still serves
-    // all N.
+    // The client keeps fewer gets unanswered than the queue bound
+    // (admission control, Dec 21), so the flood measures the loop and no get
+    // is refused; refusal under a read flood is checked in
+    // tests/admission.rs, `a_read_flood_at_a_slowed_leader_is_refused_past_the_queue_bound`.
     let (answers, resent) = pipeline_resending(&addr, N, |_| RequestKind::Get {
         key: b"k0".to_vec(),
     });
