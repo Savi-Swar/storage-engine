@@ -400,6 +400,10 @@ pub(super) static SHARD_DIRS: parking_lot::Mutex<()> = parking_lot::Mutex::new((
 /// found its replica (`RequestKind::FoundReplica`).
 const FOUND_PROBE_TICKS: u64 = 100;
 
+/// Reads one `serve_reads` call serves even when the next tick is already
+/// due, so a loop that is behind still answers them.
+const SERVE_FLOOR: usize = 64;
+
 /// Whether a replica runs the silent-voter probe: only a caught-up leader
 /// (an earlier term's leader may not know the group's membership), not
 /// frozen (being merged away), not retired, hosted by a node (it is the
@@ -706,11 +710,19 @@ pub struct Server {
     peers: Peers,
     status: Arc<Status>,
     ticks: u64,
+    /// When the server loop's next tick is due: serving reads stops there,
+    /// as the drain does, so a large batch cannot hold off a heartbeat.
+    tick_due: Instant,
     next_req: u64,
     /// Ordered, so timeouts and step-down failures reply in request order
     /// (a `HashMap`'s order differs per process; a simulation must replay).
     writes: BTreeMap<u64, PendingWrite>,
     reads: BTreeMap<u64, PendingRead>,
+    /// Reads admitted this pass that still wait for a read index: the pass
+    /// asks Raft for one index covering all of them (`issue_reads`).
+    unissued: Vec<u64>,
+    /// Each read-index round in flight: its context id and its reads.
+    read_batches: BTreeMap<u64, Vec<u64>>,
     /// Row holds granted and waited for while this replica leads
     /// (`rowhold`): memory only, emptied when leadership moves.
     holds: RowHolds<(Replier, u64)>,
@@ -916,9 +928,12 @@ impl Server {
             peers,
             status: status.clone(),
             ticks: 0,
+            tick_due: super::rt::now(),
             next_req,
             writes: BTreeMap::new(),
             reads: BTreeMap::new(),
+            unissued: Vec::new(),
+            read_batches: BTreeMap::new(),
             holds: RowHolds::default(),
             tick_ms: (cfg.tick.as_millis() as u64).max(1),
             applied,
@@ -1049,6 +1064,7 @@ impl Server {
 
     fn run(&mut self, rx: mpsc::Receiver<Event>, tick: Duration) {
         let mut next_tick = super::rt::now() + tick;
+        self.tick_due = next_tick;
         // Whether the last pass ticked too: two in a row means the loop is
         // behind the clock.
         let mut ticked = false;
@@ -1070,6 +1086,7 @@ impl Server {
                 if next_tick < now {
                     next_tick = now + tick; // fell behind; do not burst
                 }
+                self.tick_due = next_tick;
                 self.expire();
                 if self.ticks.is_multiple_of(FOUND_PROBE_TICKS) {
                     self.probe_silent_voters();
@@ -1127,6 +1144,7 @@ impl Server {
                     break;
                 }
             }
+            self.issue_reads();
             let mut rounds = 0;
             while self.node.has_ready() && rounds < 4 {
                 self.process_ready();
@@ -1667,7 +1685,7 @@ impl Server {
             // lagging follower or a deposed leader answers stale reads.
             let local = crate::broken("local-reads");
             if !local {
-                self.node.read_index(req_id.to_le_bytes().to_vec());
+                self.unissued.push(req_id);
             }
             self.reads.insert(
                 req_id,
@@ -2470,6 +2488,12 @@ impl Server {
                 body: ResponseBody::Timeout,
             });
         }
+        // A round Raft dropped (no commit in the leader's term yet, a lost
+        // message, a leader change) never confirms: forget it once none of
+        // its reads is still pending.
+        let reads = &self.reads;
+        self.read_batches
+            .retain(|_, ids| ids.iter().any(|id| reads.contains_key(id)));
         let settled = self.holds.tick(now);
         self.answer_holds(settled);
     }
@@ -2931,10 +2955,13 @@ impl Server {
         // 5. Reads whose index is confirmed and applied.
         for ReadState { index, context } in &rd.read_states {
             if context.len() == 8 {
-                let req_id = u64::from_le_bytes(context[..].try_into().unwrap());
-                if let Some(r) = self.reads.get_mut(&req_id) {
-                    r.index = Some(*index);
-                    r.confirmed = Some(super::rt::now());
+                let batch = u64::from_le_bytes(context[..].try_into().unwrap());
+                let now = super::rt::now();
+                for req_id in self.read_batches.remove(&batch).unwrap_or_default() {
+                    if let Some(r) = self.reads.get_mut(&req_id) {
+                        r.index = Some(*index);
+                        r.confirmed = Some(now);
+                    }
                 }
             }
         }
@@ -2983,6 +3010,28 @@ impl Server {
         Some(why)
     }
 
+    /// One read-index round for every read admitted since the last one.
+    /// Called once per pass, before its `process_ready`: each read arrived
+    /// before the round starts, so the index Raft confirms covers it, and a
+    /// burst of gets costs one heartbeat round per pass instead of one per
+    /// get.
+    fn issue_reads(&mut self) {
+        if self.unissued.is_empty() {
+            return;
+        }
+        let batch = self.next_req;
+        self.next_req += 1;
+        let now = super::rt::now();
+        for id in &self.unissued {
+            if let Some(r) = self.reads.get_mut(id) {
+                r.issued = now;
+            }
+        }
+        self.node.read_index(batch.to_le_bytes().to_vec());
+        self.read_batches
+            .insert(batch, std::mem::take(&mut self.unissued));
+    }
+
     fn serve_reads(&mut self) {
         if self.chaos.enabled && self.chaos.hold_reads.load(Ordering::Relaxed) {
             return;
@@ -3002,7 +3051,13 @@ impl Server {
         // engine answers `None` or clips a scan outside its bounds. Check
         // again against the bounds the read is served with.
         let bounds = self.db().bounds();
-        for k in ready {
+        for (n, k) in ready.into_iter().enumerate() {
+            // Bounded by the clock, past a floor that keeps a loop that is
+            // behind serving: what is left stays ready for the next call
+            // (each pass, tick passes included, serves again).
+            if n >= SERVE_FLOOR && super::rt::now() >= self.tick_due {
+                break;
+            }
             let r = self.reads.remove(&k).unwrap();
             let serving = super::rt::now();
             // The same decision as admission (`placement`), against the

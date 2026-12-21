@@ -73,12 +73,15 @@ fn a_leader_with_a_disk_slower_than_its_tick_still_serves_and_stops() {
     assert!(stopped, "the cluster did not stop within 20 s");
 }
 
+/// The value size the flood test reads: see that test.
+const FLOOD_VALUE: usize = 16 * 1024;
+
 /// The other side of reading on tick passes: a deep queue must not starve
 /// the ticks. One connection pipelines 100,000 gets at the leader, so its
 /// event queue runs thousands deep. A pass reads at most 1,024 events and
 /// stops once the next tick is due, so the leader still runs (nearly) one
 /// tick, and with it one heartbeat, per 5 ms tick interval while the flood
-/// lasts. With only the count bounding a pass, as on main, it ran about
+/// lasts. Before PR 162, with only the count bounding a pass, it ran about
 /// 6% of them on a Mac, and with the default 50 to 100 ms election timeout
 /// the followers elected another leader (every run, on a Mac and Linux).
 ///
@@ -87,6 +90,14 @@ fn a_leader_with_a_disk_slower_than_its_tick_still_serves_and_stops() {
 /// machine can also cause (one run in seven on a busy Mac). The election
 /// timeout here is 2 to 4 s so that the flood stays on one leader whatever
 /// the loop does, and the share of ticks run measures the loop alone.
+///
+/// Since gets share read-index rounds (PR 163), one pass can serve
+/// hundreds of them, so serving stops at the next tick too, and that bound
+/// is what this test now guards: draining the queue is cheap and a drain
+/// bounded by count alone no longer costs ticks. The flood reads a 16 KiB
+/// value so that serving a get costs real time; with a 1-byte value,
+/// serving with no clock bound still left the leader 36% to 98% of its
+/// ticks, which the floor below caught only on a macOS runner.
 #[test]
 fn a_flood_of_queued_requests_does_not_starve_the_leaders_ticks() {
     let nodes = free_bases(3, 2);
@@ -98,7 +109,7 @@ fn a_flood_of_queued_requests_does_not_starve_the_leaders_ticks() {
     let admin = Admin::new(ShardMap::single(nodes.clone()));
     let mut c = ShardedClient::new(admin.map.clone());
     c.timeout = Duration::from_secs(20);
-    c.put(b"k0", b"v").unwrap();
+    c.put(b"k0", &vec![7u8; FLOOD_VALUE]).unwrap();
     let (leader, before) = admin.leader(0).unwrap();
     let addr = admin.map.shard_addr(leader, 0).unwrap();
     let status = cl.running[&leader].status(0).unwrap();
