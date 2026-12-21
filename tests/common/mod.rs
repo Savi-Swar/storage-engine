@@ -238,7 +238,7 @@ pub fn pipeline_resending(
     let mut backoff = Duration::from_millis(10);
     // Ends when the reader has every answer and drops its sender.
     while let Ok(first) = rx.recv() {
-        std::thread::sleep(backoff);
+        std::thread::sleep(Duration::from_millis(1));
         let batch: Vec<u64> = std::iter::once(first).chain(rx.try_iter()).collect();
         let again = batch.iter().any(|&id| was_resent[id as usize]);
         backoff = if again {
