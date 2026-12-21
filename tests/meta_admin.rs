@@ -36,12 +36,22 @@ struct Meta {
 impl Meta {
     fn start() -> Meta {
         let dir = common::test_dir();
-        let addrs = free_bases(3, 1);
+        // Port 0, read back: the meta group serves only these explicit
+        // addresses (no `port + shard`) and never restarts, so it needs no
+        // reserved range. A range from `free_bases` is probed and then
+        // released, and in CI another socket took one of its ports before
+        // this bind (AddrInUse, PR CI 50867903060).
+        let listeners: BTreeMap<u64, TcpListener> = (1..=3)
+            .map(|id| (id, TcpListener::bind("127.0.0.1:0").unwrap()))
+            .collect();
+        let addrs: BTreeMap<u64, String> = listeners
+            .iter()
+            .map(|(id, l)| (*id, l.local_addr().unwrap().to_string()))
+            .collect();
         let mut handles = Vec::new();
-        for (id, addr) in &addrs {
-            let listener = TcpListener::bind(addr).unwrap();
+        for (id, listener) in listeners {
             let mut cfg = ServerConfig::new(
-                *id,
+                id,
                 dir.path().join(format!("meta{id}")),
                 listener,
                 addrs.clone(),
