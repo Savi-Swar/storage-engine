@@ -92,6 +92,7 @@ avoid that pair; for example, write integers as fixed-width hex.
 | 6    | Error      | `message bytes`                                                          | refused; don't retry                                                                                                                                                                                                                                                                                                                     |
 | 7    | WrongShard | `shard varint, start bytes, end bytes, count varint, addr bytes × count` | shard `shard` covers `[start, end)` at those addresses: record that in the shard map, then route the key by the map again. The range named is the key's owner when a split of the answering shard produced it; otherwise it is the answering shard's own range, which does not hold the key, so do not resend to `shard` without looking |
 | 9    | Frozen     | `into varint`                                                            | the shard is being merged into `into`: refresh the map from the left neighbour and retry                                                                                                                                                                                                                                                 |
+| 12   | Overloaded |                                                                          | refused before any work (the replica is past its queue or pending-write bound): retry the same replica after a backoff, same session `seq` for a write                                                                                                                                                                                   |
 
 Bodies 8 (Status), 10 (Txn) and 11 (MapConflict) answer admin, transaction and meta-group
 requests.
@@ -103,7 +104,7 @@ For one shard, which is what a fresh cluster serves:
 1. Know the replicas' client addresses: each node's `--peer` address.
 2. Connect to any one of them and send the request.
 3. On `NotLeader` with a hint, move to the hint. On `NotLeader` with no hint or a connection error
-   (an attempt's timeout included), try the next replica. On `Timeout`, ask the same replica again.
+   (an attempt's timeout included), try the next replica. On `Timeout` or `Overloaded`, ask the same replica again.
    Before each of those retries back off, from 10 ms and doubling up to 200 ms. Stop at your
    deadline.
 4. Give every Put and Delete a session trailer, and keep its `seq` across retries.

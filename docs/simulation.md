@@ -146,7 +146,12 @@ the digests do.
   b57ba76, without the probe, as with it. With the probe disabled the seed's digest is the old one again
   (1114816c9c8095fd, restart taken). Of 4,480 seeds searched after
   (18008600 to 18009099, 1 to 1500, 18009100 to 18011579, all passing),
-  18009247 and 18010657 take it; the test pins 18009247;
+  18009247 and 18010657 take it; the test pinned 18009247. Admission
+  control (Dec 21, `docs/raft.md`) moved both off: a pass now stops
+  applying committed entries once its next tick is due, which changes
+  when entries apply. Of the same 4,480 seeds, all passing, 18008793
+  (digest 9821e887381a3e36) and 18009443 take it; the test pins
+  18008793;
 - the history is checked with `src/linearizability.rs`.
 
 `src/sim/engine.rs` is the second scenario: one engine with 1 KiB

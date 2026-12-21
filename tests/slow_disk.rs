@@ -17,10 +17,8 @@
 
 mod common;
 
-use common::{free_bases, Cluster};
-use lsm::replicated::transport::{read_frame, write_frame, TAG_REQUEST};
-use lsm::replicated::{Admin, Client, Request, RequestKind, ResponseBody, ShardMap, ShardedClient};
-use std::io::{BufWriter, Write};
+use common::{free_bases, pipeline_resending, Cluster};
+use lsm::replicated::{Admin, Client, RequestKind, ResponseBody, ShardMap, ShardedClient};
 use std::sync::atomic::Ordering;
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
@@ -120,33 +118,39 @@ fn a_flood_of_queued_requests_does_not_starve_the_leaders_ticks() {
     let addr = admin.map.shard_addr(leader, 0).unwrap();
     let status = cl.running[&leader].status(0).unwrap();
     const N: u64 = 100_000;
-    let s = std::net::TcpStream::connect(&addr).unwrap();
-    let mut r = s.try_clone().unwrap();
-    let reader = std::thread::spawn(move || {
-        for _ in 0..N {
-            read_frame(&mut r).unwrap();
-        }
-    });
     let ticks0 = status.ticks.load(Ordering::Relaxed);
     let started = Instant::now();
-    let mut w = BufWriter::new(s);
-    for id in 1..=N {
-        let req = Request {
-            id,
-            kind: RequestKind::Get {
-                key: b"k0".to_vec(),
-            },
-            session: None,
-        };
-        write_frame(&mut w, TAG_REQUEST, &req.encode()).unwrap();
-    }
-    w.flush().unwrap();
-    reader.join().unwrap();
+    // The client keeps fewer gets unanswered than the queue bound
+    // (admission control, Dec 21), so the flood measures the loop and no get
+    // is refused; refusal under a read flood is checked in
+    // tests/admission.rs, `a_read_flood_at_a_slowed_leader_is_refused_past_the_queue_bound`.
+    let (answers, resent) = pipeline_resending(&addr, N, |_| RequestKind::Get {
+        key: b"k0".to_vec(),
+    });
     let ticks = status.ticks.load(Ordering::Relaxed) - ticks0;
     let took = started.elapsed();
     let due = took.as_secs_f64() / 0.005;
     let share = ticks as f64 / due;
-    eprintln!("tick share {share:.3}: {ticks} ticks of {due:.0} due in {took:?}");
+    eprintln!(
+        "tick share {share:.3}: {ticks} ticks of {due:.0} due in {took:?}; {resent} gets resent"
+    );
+    // The bound itself, which load cannot move: no call served more than
+    // the floor (64) once its tick was due. Serving with no clock bound
+    // serves hundreds then. Since admission control caps the queue at
+    // 4,096, a pass finds at most that many gets, so the tick share alone
+    // no longer separates the two (0.589 to 0.612 with no bound on a Mac).
+    let late_serves = status.late_serves_peak.load(Ordering::Relaxed);
+    eprintln!("late serves peak {late_serves}");
+    assert!(
+        late_serves <= 64,
+        "a call served {late_serves} reads after its tick was due"
+    );
+    let served = answers
+        .iter()
+        .skip(1)
+        .filter(|a| matches!(a, Some(ResponseBody::Value(Some(v))) if v.len() == FLOOD_VALUE))
+        .count();
+    assert_eq!(served as u64, N);
     // The leader kept its place through the flood (with a 2 to 4 s
     // timeout, so this checks the test, not the loop).
     assert_eq!(status.leader(), Some(leader));

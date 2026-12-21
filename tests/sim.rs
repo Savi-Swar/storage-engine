@@ -319,13 +319,14 @@ fn sweep_seed_18008659_serves_after_the_heal() {
 /// 18008662 until the leaders' FoundReplica probe (Dec 18) added a task and
 /// random draws to runs where a voter stays silent through two probes, as
 /// in 18008662's (18009247's digest is the same with and without the
-/// probe). 18009247 is the first of two
-/// in 18009100..18011580 that take it since (none in 18008600..18009100 or
-/// 1..1501). The last assert is what pins the path. If a change to the
-/// schedule makes this fail, pin a seed that does (see docs/simulation.md).
+/// probe). 18009247 took it until admission control (Dec 21) bounded how
+/// many committed entries a pass applies; of the same 4,480 seeds, all
+/// passing, 18008793 and 18009443 take it since. The last assert is what
+/// pins the path. If a change to the schedule makes this fail, pin a seed
+/// that does (see docs/simulation.md).
 #[test]
 fn a_pinned_seed_restarts_a_node_that_stops_after_the_heal() {
-    let (ok, rows) = sim(&["--scenario", "cluster", "--seed", "18009247"]);
+    let (ok, rows) = sim(&["--scenario", "cluster", "--seed", "18008793"]);
     let r = &rows[0];
     assert!(ok && r["ok"] == true, "{r:#}");
     assert!(r["ok_ops_after_heal"].as_u64().unwrap() > 0, "{r:#}");
