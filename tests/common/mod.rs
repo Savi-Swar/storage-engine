@@ -181,8 +181,11 @@ impl Drop for Cluster {
 /// Pipelines requests `1..=n` (made by `make`) on one connection to
 /// `addr`, and resends each one answered `Overloaded` (admission control:
 /// past `transport::MAX_QUEUED_REQUESTS` a replica refuses a request
-/// before doing any work), as the library client does, until every id has
-/// another answer. Returns the answers indexed by id (index 0 unused) and
+/// before doing any work) until every id has another answer. Like the
+/// library client, it waits before resending: 10 ms, doubling up to 200 ms
+/// while resent requests are refused again. With a 1 ms pause, a hosted
+/// macOS runner resent 599,242 gets for 100,000, and that client's CPU was
+/// the leader's (the read flood's tick share fell to 0.391). Returns the answers indexed by id (index 0 unused) and
 /// how many requests were resent.
 #[allow(dead_code)]
 pub fn pipeline_resending(
@@ -231,11 +234,20 @@ pub fn pipeline_resending(
     }
     w.flush().unwrap();
     let mut resent = 0;
+    let mut was_resent = vec![false; n as usize + 1];
+    let mut backoff = Duration::from_millis(10);
     // Ends when the reader has every answer and drops its sender.
     while let Ok(first) = rx.recv() {
-        // A short pause lets the queue drain before the retry.
-        std::thread::sleep(Duration::from_millis(1));
-        for id in std::iter::once(first).chain(rx.try_iter()) {
+        std::thread::sleep(backoff);
+        let batch: Vec<u64> = std::iter::once(first).chain(rx.try_iter()).collect();
+        let again = batch.iter().any(|&id| was_resent[id as usize]);
+        backoff = if again {
+            (backoff * 2).min(Duration::from_millis(200))
+        } else {
+            Duration::from_millis(10)
+        };
+        for id in batch {
+            was_resent[id as usize] = true;
             send(&mut w, id);
             resent += 1;
         }
