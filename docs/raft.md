@@ -112,7 +112,7 @@ Raft rounds started once the tick was due; both stay at most 1, and
 `tests/admission.rs` asserts that under a 100,000-put burst, along with
 both admission bounds. It also checks the share of ticks the leader ran, as
 a smoke check only: that share follows how much CPU the leader's thread
-gets (0.95 to 1.01 on hosted Ubuntu, 0.37 to 0.74 on hosted macOS, 0.17
+gets (0.95 to 1.01 on hosted Ubuntu, 0.37 to 0.74 on hosted macOS, 0.14
 under 24 busy loops; main's leader 0.05 to 0.06 on Linux). The A/B
 against main at production settings, and one against the bounds without
 bounded applying, are in

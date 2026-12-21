@@ -39,6 +39,15 @@ H over M, adjacent rounds: 1.093, 1.068, 0.940, 1.089.
    all answered, slowest 36 ms.
 6. **H sends under 1.0 Raft message a get. Held:** 0.262 to 0.303.
 
+## A correction on timing
+
+The prediction says it was "written and pushed before any run of it". One
+run came first: the one-round smoke run on this Mac (34,849 resent) ended
+at 14:36:11 UTC, and the prediction was pushed at 14:37:41 UTC. Its result
+was in hand when prediction 2 was written. The scored run, offload
+50824206190, was created at 14:37:47 UTC. The prediction text stays as
+pushed.
+
 ## What the docs say
 
 By the rule fixed in the prediction, 1, 3 and 4 held. So `docs/raft.md`

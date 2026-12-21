@@ -79,8 +79,11 @@ The CPU model was not recorded on e1 to e3: the line that prints it was
 added to the script after they were dispatched, at control's request,
 and they had finished by then. The first dispatch of the C B A A B C
 order, offload run 50803104918, was cancelled while it ran so that its
-replacement would record the model; none of its output was read, and
-50803879353 replaces it.
+replacement would record the model, and 50803879353 replaces it. Its log
+was read later, at the verifier's request: three rounds had completed
+before the cancel. Not counted, because the rule fixed the run set in
+advance. C lost its leader at 5,705 `Ok`/s, B kept it at 8,508, and A lost
+it at 26,215. Counting them would not change the rule's result.
 
 All 24 rounds returned. The rows are `ab3-*.jsonl`. Each runner's `rkv`
 for A, B and C hashed 1deea44d30e6, 33902bba199d and fe38b387d7e6; C differs
@@ -234,7 +237,8 @@ Mac, one run each:
 **The tick share floor.** The burst test asserted that the leader ran at
 least half its due ticks. Hosted macOS gave 0.454 (PR CI at a1b5319) and
 0.441 (stress iteration 3); the verifier measured the unmutated head at
-0.395 to 0.510 with 8 busy loops, 0.173 to 0.311 with 24, and 0.381 and
+0.395 to 0.510 with 8 busy loops, 0.173 to 0.311 with 24 (and 0.142 to
+0.315 with 24 on an EPYC 9V74 at 4f329ff), and 0.381 and
 0.437 inside the full suite on Linux, against M4 (applying not bounded)
 at 0.168 to 0.206 on a quiet runner. The share follows the CPU the
 leader's thread gets, so no floor on it separates the bound from its
@@ -248,10 +252,12 @@ absence. The two counters above do that now, and the floor dropped to
 | head 53b24bf, hosted Ubuntu, both tests, 20 runs (stress 50809366921) | 0.954 to 1.006 |
 | head 53b24bf, hosted macOS, both tests, 20 runs (same run) | 0.374 to 0.741 |
 | head, 24 busy loops on 4 vCPUs (verifier, a1b5319) | 0.173 to 0.311 |
+| head, 24 busy loops on an EPYC 9V74 (verifier, 4f329ff, offload 50884543789) | 0.142 to 0.315 |
 | M4, hosted Ubuntu, 20 runs (stress 50802279646) | 0.064 to 0.339 |
 | M4, hosted macOS, 20 runs (same run) | 0.033 to 0.120 |
 
-The floor is under 2x from main's Linux figure and from the head's lowest.
+The floor is 1.4x under the head's lowest (0.142) and 1.7x over main's
+highest Linux figure (0.060).
 Both counters were 1 in all 40 hosted runs of the head.
 
 **Two earlier tests that pipeline past the queue bound.**
@@ -294,6 +300,23 @@ Both counters were 1 in all 40 hosted runs of the head.
   to 2,044.
 - **The read-index test** still requires every get to read the write and
   under 1 Raft message a get; 0 gets were resent.
+- **Hosted, 20 runs each** (try branch profile/try-rf-window, which differs
+  from the head only in comments and in printing the floor instead of
+  asserting it).
+  - Read flood, Ubuntu, three runs of 20 (stress 50840275176, 50843481966,
+    50880058096): tick share 0.988 to 1.002, `late_serves_peak` 64 in all
+    60, 0 resent.
+  - Read flood, macOS, 20 (stress 50880058096; two earlier runs got no
+    macOS runner): 0.834 to 0.999, against the 0.6 floor; late serves 64
+    in all 20, 0 resent.
+  - `read_index_batching`, both systems: 20 of 20, 0 resent (stress
+    50840279821).
+- **Under load the floor's margin is thin, on main too.** The verifier
+  paired main's read flood with the head's on one runner (offload
+  50886042278). Under 8 busy loops main gave 0.691 to 0.803 and the head
+  0.774 to 0.926, none failing. Under 24, both failed the 0.6 floor in all
+  5 rounds: main 0.225 to 0.455, the head 0.270 to 0.369. So the margin
+  predates this PR, and the window does not worsen it.
 
 The simulator's pinned seed: the apply bound changed when entries apply,
 which moved the seed `tests/sim.rs` pinned (18009247) off the path where a
@@ -301,6 +324,72 @@ node that stops after the heal is restarted. Offload runs 50787148311 and
 50787171159 ran all 4,480 seeds of the earlier search at d5da975: every one
 passed, and 18008793 and 18009443 take the path. The test now pins
 18008793 (`docs/simulation.md`).
+
+## A failure under load in `tests/leader_status.rs`
+
+`a_new_leader_is_not_reported_leader_until_it_has_applied_its_term`
+failed at :105 in push CI 50846945993 at 2cf8b84 (Ubuntu): `merge(0)`
+returned `Ok(1)` where "shard 0 has no leader" was expected. The PR run on
+the same head passed.
+
+**The decision rule,** written 2026-12-21 17:31 UTC in the session notes,
+before offload runs 50858459006 and 50858496195 were read. It was not in
+a pushed file until this one; quoted as written:
+
+1. **Pool.** Take all 550 loaded pairs: 150 from 50854396581, plus 200
+   each from 50858459006 and 50858496195. Count failures per arm.
+2. **Test.** One-sided Fisher exact test, H1: the head fails more often
+   than main.
+3. **If p < 0.05:** it is this branch's bug. Find it with the traces and
+   fix it in PR 166 before merge.
+4. **If p ≥ 0.05:** it is a pre-existing race, but only if the role traces
+   show the same mechanism in both arms' failures. If main never fails, the
+   traces must explain the head's failures before it may be called
+   pre-existing. If they cannot explain them, it stays unexplained and
+   nothing merges.
+5. **Either way,** the test fix goes in with its own 20 of 20 check under
+   the same load.
+
+**Scored:** head 2 of 550, main 0 of 550, p = 0.25.
+
+**The traces** (offload 50863340773, 8 busy loops: head 3 of 150, main
+1 of 150) show one mechanism in all four failures, main's included. Node x
+takes leadership by transfer; under load a follower times out on it within
+the default 50 to 100 ms election timeout; a node that has already applied
+the split wins and reports leader. The traces print the Raft role, not the
+Status answer. That x never reported leader before applying its term
+rests on the Status gate in the code and on the verifier's gate mutant
+(status from the Raft role), which this test kills.
+
+**But the branch appears to raise the rate on the EPYC 9V74.** Every
+failure, in both arms, was on that CPU model. Three loaded runs landed on
+it:
+
+| Run | Load | Head | Head failed | main c9e5494 failed |
+|---|---|---|---|---|
+| 50854396581 | 4 busy loops | 2cf8b84 | 2 of 150 | 0 of 150 |
+| 50863340773 | 8 busy loops | 2cf8b84 | 3 of 150 | 1 of 150 |
+| 50880073136 | 8 busy loops | 4f329ff (fixed) | 0 of 150 | 0 of 150 |
+
+One-sided Fisher exact, not the scored test:
+
+- unfixed head 5 of 300 against main on the runs where the two ran side
+  by side, 1 of 300: p = 0.108;
+- against all of main's 9V74 rounds, 1 of 450: p = 0.040;
+- the 8-busy-loop runs only, 3 of 150 against 1 of 300: p = 0.11.
+
+So "pre-existing" is not a safe description. One candidate cause,
+unchecked: this branch keeps ticks on time under load, which is its point.
+On main, late ticks also delay the election timer, which stretches the
+timeout.
+
+**The fix (350b9c8):** `election_tick = 400` (2 to 4 s), as
+`tests/slow_disk.rs` uses. The test moves leadership only by transfer.
+Under 8 busy loops on four runners that were not 9V74s (offload
+50867909461, 50867935096, 50867960574, 50867985741) it passed 600 of 600,
+and main's unfixed test passed 600 of 600 too. On the 9V74 the fixed head
+has 0 of 150; at the unfixed rate (5 of 300) that happens 8% of the time
+even if the fix did nothing. **The fix is unproven on the 9V74.**
 
 ## Limits
 

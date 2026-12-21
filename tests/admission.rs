@@ -70,10 +70,12 @@ fn kind(body: &ResponseBody) -> &'static str {
 ///   0.005 on a Mac;
 /// - this head: 0.954 to 1.006 (20 runs) on hosted Ubuntu and 0.374 to
 ///   0.741 (20 runs) on hosted macOS, 0.61 to 0.80 on a Mac, 0.381 and
-///   0.437 inside the full suite on Linux, and 0.173 to 0.311 with 24
-///   busy loops on a 4-vCPU Linux runner (the lowest seen).
+///   0.437 inside the full suite on Linux, 0.173 to 0.311 with 24 busy
+///   loops on a 4-vCPU Linux runner (a1b5319), and 0.142 to 0.315 with 24
+///   busy loops on an EPYC 9V74 (4f329ff, the lowest seen).
 ///
-/// So under 2x either side on Linux. With applying unbounded the share
+/// So the floor is 1.4x under the head's lowest and 1.7x over main's
+/// highest Linux figure (0.060). With applying unbounded the share
 /// was 0.033 to 0.339 on hosted runners: the floor does not catch that,
 /// the counters do. The floor was 0.5 until a hosted macOS run gave 0.441.
 ///
