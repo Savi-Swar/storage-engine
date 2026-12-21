@@ -54,12 +54,28 @@ fn kind(body: &ResponseBody) -> &'static str {
 /// `MAX_PENDING_WRITES` writes proposed, every put is answered `Ok` or
 /// `Overloaded`, and the leader keeps ticking.
 ///
-/// Ticks are counted as in the read flood test (tests/slow_disk.rs): the
-/// leader must run at least half the ticks due while the burst is
-/// answered. On a Mac it ran 74% to 80% at this head; with no bounds,
-/// 0.2% to 0.5% (and the burst took 50 s); with both admission bounds but
-/// applying unbounded, 2% to 8%. Each committed write is its own engine
-/// write, so applying is what a burst of writes costs the loop.
+/// What pins the bounds is two counters the leader keeps, which no load
+/// can move: once a pass's next tick is due, it applies at most one more
+/// committed entry and starts no Raft round after its first. Each
+/// committed write is its own engine write, so applying is what a burst
+/// of writes costs the loop; with applying unbounded a pass applied 2,686
+/// to 4,080 entries past its tick, and with rounds unbounded it started 4.
+///
+/// The tick share (ticks run over ticks due during the burst, counted as
+/// in tests/slow_disk.rs) is a smoke check against the starvation this
+/// change removes, not a check of the bounds, because it measures how much
+/// CPU the leader's thread got as much as anything. Its floor, 0.1, sits
+/// between the two, measured on the 100,000-put burst:
+/// - main's leader: 0.049 and 0.060 on a 4-vCPU Linux runner, 0.002 to
+///   0.005 on a Mac;
+/// - this head: 0.954 to 1.006 (20 runs) on hosted Ubuntu and 0.374 to
+///   0.741 (20 runs) on hosted macOS, 0.61 to 0.80 on a Mac, 0.381 and
+///   0.437 inside the full suite on Linux, and 0.173 to 0.311 with 24
+///   busy loops on a 4-vCPU Linux runner (the lowest seen).
+///
+/// So under 2x either side on Linux. With applying unbounded the share
+/// was 0.033 to 0.339 on hosted runners: the floor does not catch that,
+/// the counters do. The floor was 0.5 until a hosted macOS run gave 0.441.
 ///
 /// Not asserted, printed: how many puts were answered `Ok` while the
 /// status request waited, and how long it waited.
@@ -168,7 +184,7 @@ fn a_burst_of_writes_is_bounded_in_the_queue_and_does_not_starve_the_ticks() {
         "a pass started {late_rounds} rounds after its tick was due"
     );
     assert!(
-        share >= 0.5,
+        share >= 0.1,
         "the leader ran {ticks} ticks of {due:.0} due ({share:.3}) during the burst ({took:?})"
     );
     // Every 997th key: if present, it holds the value written. (Which

@@ -99,10 +99,15 @@ pipelined puts left a leader 2% to 8% of its ticks on a Mac. So
 past a floor of one, and leaves the rest committed for the next Ready (as
 the `hold_apply` failpoint defers all of them); a pass starts no further
 Raft round once the tick is due, and runs again without waiting while
-entries are left. `tests/admission.rs` checks both bounds and the ticks
-(62% to 80% on a Mac, 95% to 100% over 20 runs on a Linux runner; with no bounds,
-0.2% to 0.5%, and the burst took 50 s). The A/B against main at
-production settings is in
+entries are left. The server counts, per pass, the entries applied and the
+Raft rounds started once the tick was due; both stay at most 1, and
+`tests/admission.rs` asserts that under a 100,000-put burst, along with
+both admission bounds. It also checks the share of ticks the leader ran, as
+a smoke check only: that share follows how much CPU the leader's thread
+gets (0.95 to 1.01 on hosted Ubuntu, 0.37 to 0.74 on hosted macOS, 0.17
+under 24 busy loops; main's leader 0.05 to 0.06 on Linux). The A/B
+against main at production settings, and one against the bounds without
+bounded applying, are in
 `results/writeflood/2026-12-21-admission/outcome.md`.
 
 A read joins only a round issued after it arrived. `tests/stale_read.rs`

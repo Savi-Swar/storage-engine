@@ -199,6 +199,59 @@ than 4,096 are pending), but no end-to-end test shows it.
 On a Mac at a686774 the full suite passes (504 tests) and the admission
 tests pass in every run (tick share 0.62 to 0.80).
 
+**The verifier's mutants at a1b5319** (offload runs 50800659428 and
+50801112746). Caught: L1 (the loop's own pending check removed, the
+readers' kept: the partition test, 3 of 3, and the burst's pending peak
+reached 5,666 and 6,103), A3 (applying truncated without lowering
+`committed_through`: the engine-marker panic, 2 of 2) and A4
+(`apply_left` never set: tick share 0.258 to 0.433, 3 of 3). Survived:
+P1 (the end-of-pass publish of the pending count removed: a leader that
+reaches the bound then refuses client writes for ever), L2 (the loop
+refuses admin writes too), C1 (the library client does not retry
+`Overloaded`) and A5 (Raft rounds not stopped at the tick: tick share
+0.641 to 0.817, over the floor).
+
+**Tests added at 53b24bf for them.** The burst test now ends with a put,
+and asserts two counters the leader keeps: the most entries one pass
+applied, and the most Raft rounds it started, once its next tick was due.
+With the bounds both are at most 1 whatever the machine's load, so they
+pin the mechanism where the tick share cannot. The partition test now
+sends a split while the leader is at the pending bound, which must be
+proposed and commit after the heal, and a library-client put during the
+partition, which must be refused, retried and taken after the heal. On a
+Mac, one run each:
+
+| Mutant | Fails at | Value |
+|---|---|---|
+| M4 applying not bounded | late applies | 2,686 and 4,080 (at most 1) |
+| A5 rounds not stopped at the tick | late rounds | 4 (at most 1) |
+| P1 no end-of-pass publish | the put after the burst; the client's put | `Unavailable(".. overloaded")` |
+| L2 the loop refuses admin writes | the split | never proposed in 30 s |
+| C1 the client does not retry `Overloaded` | the client's put | `Rejected("Overloaded")` |
+
+**The tick share floor.** The burst test asserted that the leader ran at
+least half its due ticks. Hosted macOS gave 0.454 (PR CI at a1b5319) and
+0.441 (stress iteration 3); the verifier measured the unmutated head at
+0.395 to 0.510 with 8 busy loops, 0.173 to 0.311 with 24, and 0.381 and
+0.437 inside the full suite on Linux, against M4 (applying not bounded)
+at 0.168 to 0.206 on a quiet runner. The share follows the CPU the
+leader's thread gets, so no floor on it separates the bound from its
+absence. The two counters above do that now, and the floor dropped to
+0.1, a smoke check against starvation only. Measured on the same burst:
+
+| | Tick share |
+|---|---|
+| main, 4-vCPU Linux runner (verifier, offload 50800701638) | 0.049, 0.060 |
+| main, Mac | 0.002 to 0.005 |
+| head 53b24bf, hosted Ubuntu, both tests, 20 runs (stress 50809366921) | 0.954 to 1.006 |
+| head 53b24bf, hosted macOS, both tests, 20 runs (same run) | 0.374 to 0.741 |
+| head, 24 busy loops on 4 vCPUs (verifier, a1b5319) | 0.173 to 0.311 |
+| M4, hosted Ubuntu, 20 runs (stress 50802279646) | 0.064 to 0.339 |
+| M4, hosted macOS, 20 runs (same run) | 0.033 to 0.120 |
+
+The floor is under 2x from main's Linux figure and from the head's lowest.
+Both counters were 1 in all 40 hosted runs of the head.
+
 The simulator's pinned seed: the apply bound changed when entries apply,
 which moved the seed `tests/sim.rs` pinned (18009247) off the path where a
 node that stops after the heal is restarted. Offload runs 50787148311 and
