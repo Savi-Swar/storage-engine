@@ -4581,6 +4581,43 @@
      "why": "the published fill's value size (results/fillbench/2026-12-16-spin-handoff/job.sh --value-size 100), which this run did not repeat"
     }
    ]
+  },
+  {
+   "text": "Backpressure is two fixed bounds, not tuned to the hardware. A replica queues at most 4,096 client requests, and a leader holds at most 4,096 client writes waiting to commit; past either, a request is answered `Overloaded` with nothing logged, and the client retries. Under 200,000 pipelined puts at production settings, the leader kept its leadership in all 8 rounds, against main losing its own in 7 of 8, and answered every status probe, the slowest in 431 ms. The cost: in 3 of the 4 pairs at the final build it accepted only 0.54x to 0.63x of main's writes a second during the burst",
+   "checks": [
+    {
+     "value": "4,096 client requests",
+     "expr": "'{:,}'.format(int(grep('src/replicated/transport.rs', r'MAX_QUEUED_REQUESTS: u64 = (\\d+)'))) + ' client requests'"
+    },
+    {
+     "value": "4,096 client writes",
+     "expr": "'{:,}'.format(int(grep('src/replicated/server.rs', r'MAX_PENDING_WRITES: usize = (\\d+)'))) + ' client writes'"
+    },
+    {
+     "value": "200,000 pipelined",
+     "expr": "'{:,}'.format(max(sum(r['answers'].values()) for r in [r for F in ['results/writeflood/2026-12-21-admission/ab1-50787078149-d5da975.jsonl', 'results/writeflood/2026-12-21-admission/ab1-50787101856-d5da975.jsonl', 'results/writeflood/2026-12-21-admission/ab2-50793382649-279ea38.jsonl', 'results/writeflood/2026-12-21-admission/ab2-50793405946-279ea38.jsonl'] for r in jsonl(F)])) + ' pipelined'"
+    },
+    {
+     "value": "all 8 rounds",
+     "expr": "'all %d rounds' % len([r for r in [r for F in ['results/writeflood/2026-12-21-admission/ab1-50787078149-d5da975.jsonl', 'results/writeflood/2026-12-21-admission/ab1-50787101856-d5da975.jsonl', 'results/writeflood/2026-12-21-admission/ab2-50793382649-279ea38.jsonl', 'results/writeflood/2026-12-21-admission/ab2-50793405946-279ea38.jsonl'] for r in jsonl(F)] if r['label'][0] == 'B' and r['leader_kept'] and r['leader_status']['failed'] == 0])"
+    },
+    {
+     "value": "7 of 8",
+     "expr": "'%d of %d' % (len([r for r in [r for F in ['results/writeflood/2026-12-21-admission/ab1-50787078149-d5da975.jsonl', 'results/writeflood/2026-12-21-admission/ab1-50787101856-d5da975.jsonl', 'results/writeflood/2026-12-21-admission/ab2-50793382649-279ea38.jsonl', 'results/writeflood/2026-12-21-admission/ab2-50793405946-279ea38.jsonl'] for r in jsonl(F)] if r['label'][0] == 'A' and not r['leader_kept']]), len([r for r in [r for F in ['results/writeflood/2026-12-21-admission/ab1-50787078149-d5da975.jsonl', 'results/writeflood/2026-12-21-admission/ab1-50787101856-d5da975.jsonl', 'results/writeflood/2026-12-21-admission/ab2-50793382649-279ea38.jsonl', 'results/writeflood/2026-12-21-admission/ab2-50793405946-279ea38.jsonl'] for r in jsonl(F)] if r['label'][0] == 'A']))"
+    },
+    {
+     "value": "431 ms",
+     "expr": "'%d ms' % round(max(r['leader_status']['max_ms'] for r in [r for F in ['results/writeflood/2026-12-21-admission/ab1-50787078149-d5da975.jsonl', 'results/writeflood/2026-12-21-admission/ab1-50787101856-d5da975.jsonl', 'results/writeflood/2026-12-21-admission/ab2-50793382649-279ea38.jsonl', 'results/writeflood/2026-12-21-admission/ab2-50793405946-279ea38.jsonl'] for r in jsonl(F)] if r['label'][0] == 'B'))"
+    },
+    {
+     "value": "3 of the 4 pairs",
+     "expr": "'%d of the %d pairs' % (len([q for q in [(lambda a, b: b['ok_per_s'] / a['ok_per_s'])(*((x, y) if x['label'][0] == 'A' else (y, x))) for F in ['results/writeflood/2026-12-21-admission/ab2-50793382649-279ea38.jsonl', 'results/writeflood/2026-12-21-admission/ab2-50793405946-279ea38.jsonl'] for x, y in [(jsonl(F)[0], jsonl(F)[1]), (jsonl(F)[2], jsonl(F)[3])]] if q < 0.7]), len([(lambda a, b: b['ok_per_s'] / a['ok_per_s'])(*((x, y) if x['label'][0] == 'A' else (y, x))) for F in ['results/writeflood/2026-12-21-admission/ab2-50793382649-279ea38.jsonl', 'results/writeflood/2026-12-21-admission/ab2-50793405946-279ea38.jsonl'] for x, y in [(jsonl(F)[0], jsonl(F)[1]), (jsonl(F)[2], jsonl(F)[3])]]))"
+    },
+    {
+     "value": "0.54x to 0.63x",
+     "expr": "'%.2fx to %.2fx' % (min(q for q in [(lambda a, b: b['ok_per_s'] / a['ok_per_s'])(*((x, y) if x['label'][0] == 'A' else (y, x))) for F in ['results/writeflood/2026-12-21-admission/ab2-50793382649-279ea38.jsonl', 'results/writeflood/2026-12-21-admission/ab2-50793405946-279ea38.jsonl'] for x, y in [(jsonl(F)[0], jsonl(F)[1]), (jsonl(F)[2], jsonl(F)[3])]] if q < 0.7), max(q for q in [(lambda a, b: b['ok_per_s'] / a['ok_per_s'])(*((x, y) if x['label'][0] == 'A' else (y, x))) for F in ['results/writeflood/2026-12-21-admission/ab2-50793382649-279ea38.jsonl', 'results/writeflood/2026-12-21-admission/ab2-50793405946-279ea38.jsonl'] for x, y in [(jsonl(F)[0], jsonl(F)[1]), (jsonl(F)[2], jsonl(F)[3])]] if q < 0.7))"
+    }
+   ]
   }
  ],
  "other_files": [
