@@ -391,6 +391,53 @@ and main's unfixed test passed 600 of 600 too. On the 9V74 the fixed head
 has 0 of 150; at the unfixed rate (5 of 300) that happens 8% of the time
 even if the fix did nothing. **The fix is unproven on the 9V74.**
 
+### Addendum, 2026-12-21 21:30 UTC: the fixed test on the 9V74, to 450 pairs
+
+Written after PR 166 merged. The text above stays as it was at the merge.
+
+After the merge, the fixed test (main 63c81a5, which carries 350b9c8's
+`election_tick = 400`) ran against main c9e5494, 150 interleaved pairs a
+run, under 8 busy loops on 4 vCPUs. Each dispatch checked its CPU first and
+exited at once unless it was a 9V74. Nine dispatches, two of which landed:
+
+| Offload run | CPU | Fixed failed | main failed |
+|---|---|---|---|
+| 50894107051 | AMD EPYC 9V45 | exited at the CPU check | |
+| 50894133729 | Intel Xeon 6975P-C | exited at the CPU check | |
+| 50894158237 | AMD EPYC 9V74 | 0 of 150 | 0 of 150 |
+| 50899170655 | AMD EPYC 7763 | exited at the CPU check | |
+| 50899198192 | AMD EPYC 9V45 | exited at the CPU check | |
+| 50899226752 | Intel Xeon 8370C | exited at the CPU check | |
+| 50899657361 | AMD EPYC 9V74 | 0 of 150 | 0 of 150 |
+| 50899684236 | AMD EPYC 9V45 | exited at the CPU check | |
+| 50899709818 | Intel Xeon 6975P-C | exited at the CPU check | |
+
+Every loaded run on the 9V74, before and after the merge:
+
+| Run | Load | Test | Test failed | main c9e5494 failed |
+|---|---|---|---|---|
+| 50854396581 | 4 busy loops | unfixed (2cf8b84) | 2 of 150 | 0 of 150 |
+| 50863340773 | 8 busy loops | unfixed (2cf8b84) | 3 of 150 | 1 of 150 |
+| 50880073136 | 8 busy loops | fixed (4f329ff) | 0 of 150 | 0 of 150 |
+| 50894158237 | 8 busy loops | fixed (63c81a5) | 0 of 150 | 0 of 150 |
+| 50899657361 | 8 busy loops | fixed (63c81a5) | 0 of 150 | 0 of 150 |
+| **Total** | | unfixed 5 of 300, fixed 0 of 450 | | 1 of 750 |
+
+One-sided Fisher exact tests, neither the scored test: no rule was fixed
+before these runs, and the unfixed 5 of 300 is the 9V74 subset, picked
+out after its failures were seen there, so its rate reads high.
+
+- unfixed 5 of 300 against fixed 0 of 450: **p = 0.010**. At the unfixed
+  rate, 0 of 450 happens with probability 0.0005.
+- unfixed 5 of 300 against main 1 of 750: **p = 0.0085**.
+
+So the fixed test no longer fails on the 9V74, where the unfixed one did.
+It cannot be told apart from main there: at main's 1 of 750, 0 of 450
+happens with probability 0.55. **The fix holds on the 9V74.** What stays
+true: under its old 50 to 100 ms election timeout, the test failed more
+often on this branch than on main (p = 0.040 and 0.108 above). The
+unchecked candidate cause is unchanged.
+
 ## Limits
 
 - Both bounds are fixed at 4,096 and were not tuned; the throughput cost
