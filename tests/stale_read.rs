@@ -58,8 +58,9 @@ fn get_within(addr: &str, limit: Duration) -> mpsc::Receiver<Result<ResponseBody
 fn a_read_admitted_after_a_write_is_not_served_by_an_earlier_round() {
     let nodes = free_bases(3, 2);
     let mut cl = Cluster::new(10_000);
-    // 2 to 4 s: the follower hears nothing while its messages are held, and
-    // must not start an election meanwhile (each hold is asserted shorter).
+    // 400 to 800 ticks (2 to 4 s): the follower hears nothing while its
+    // messages are held, and must not start an election meanwhile (each
+    // hold is asserted shorter, in the follower's ticks).
     cl.election_tick = 400;
     // 20 s: held reads must not expire before the test releases them.
     cl.request_timeout_ticks = 4_000;
@@ -75,7 +76,7 @@ fn a_read_admitted_after_a_write_is_not_served_by_an_earlier_round() {
     let f_addr = admin.map.shard_addr(f, 0).unwrap();
     let lead = cl.running[&leader].status(0).unwrap();
     let fs = cl.running[&f].status(0).unwrap();
-    wait_until("the follower to apply v1", Duration::from_secs(10), || {
+    wait_until("the follower to apply v1", Duration::from_secs(30), || {
         fs.applied.load(Ordering::Relaxed) >= lead.applied.load(Ordering::Relaxed)
     });
     let term = lead.term.load(Ordering::Relaxed);
@@ -84,13 +85,13 @@ fn a_read_admitted_after_a_write_is_not_served_by_an_earlier_round() {
     // 1. The follower applies nothing more and steps no Raft message.
     assert!(cl.running[&f].hold_apply(0, true), "chaos is on in tests");
     assert!(cl.running[&f].hold_raft_in(0, true));
-    let held_since = Instant::now();
+    let held_from = fs.ticks.load(Ordering::Relaxed);
 
     // 2. Read r1 at the follower. Its round reaches the leader, which
     //    records its commit index (v1's), confirms it with a quorum and
     //    answers; the answer waits, buffered, at the follower.
     let r1 = get_at(&f_addr);
-    wait_until("r1's round to be answered", Duration::from_secs(5), || {
+    wait_until("r1's round to be answered", Duration::from_secs(30), || {
         fs.read_responses_held.load(Ordering::Relaxed) >= 1
     });
     assert_eq!(fs.reads_admitted.load(Ordering::Relaxed), admitted + 1);
@@ -102,7 +103,7 @@ fn a_read_admitted_after_a_write_is_not_served_by_an_earlier_round() {
     //    r1's round is still unconfirmed there. r2's own round (if it gets
     //    one) is answered and buffered too.
     let r2 = get_at(&f_addr);
-    wait_until("r2 to be admitted", Duration::from_secs(5), || {
+    wait_until("r2 to be admitted", Duration::from_secs(30), || {
         fs.reads_admitted.load(Ordering::Relaxed) >= admitted + 2
     });
     let deadline = Instant::now() + Duration::from_millis(500);
@@ -115,7 +116,7 @@ fn a_read_admitted_after_a_write_is_not_served_by_an_earlier_round() {
     //    and r1 is answered; r2 must wait for v2 to apply.
     assert!(cl.running[&f].hold_raft_in(0, false));
     let r1 = r1
-        .recv_timeout(Duration::from_secs(10))
+        .recv_timeout(Duration::from_secs(30))
         .expect("r1 answered");
     assert_eq!(r1.unwrap(), ResponseBody::Value(Some(b"v1".to_vec())));
     match r2.recv_timeout(Duration::from_millis(300)) {
@@ -125,15 +126,17 @@ fn a_read_admitted_after_a_write_is_not_served_by_an_earlier_round() {
              applied v2: {got:?} (served by r1's round, from before the write)"
         ),
     }
+    // Counted in the follower's own ticks, as its election timeout is.
+    let held = fs.ticks.load(Ordering::Relaxed) - held_from;
     assert!(
-        held_since.elapsed() < Duration::from_millis(1_500),
-        "the holds outlasted the election timeout's floor"
+        held < 400,
+        "held {held} ticks, past the election timeout's floor"
     );
 
     // 6. Release apply: r2 sees v2. No election happened meanwhile.
     assert!(cl.running[&f].hold_apply(0, false));
     let r2 = r2
-        .recv_timeout(Duration::from_secs(10))
+        .recv_timeout(Duration::from_secs(30))
         .expect("r2 answered");
     assert_eq!(r2.unwrap(), ResponseBody::Value(Some(b"v2".to_vec())));
     assert_eq!(lead.term.load(Ordering::Relaxed), term, "the term moved");
@@ -148,7 +151,8 @@ fn a_round_whose_reads_all_expired_is_forgotten() {
     let nodes = free_bases(3, 2);
     let mut cl = Cluster::new(10_000);
     cl.election_tick = 400;
-    // 0.5 s: the read expires well inside the election timeout's floor.
+    // 100 ticks (0.5 s at the earliest): the read expires well inside the
+    // election timeout's floor.
     cl.request_timeout_ticks = 100;
     for id in 1..=3 {
         cl.start_node(id, nodes.clone(), false);
@@ -168,17 +172,19 @@ fn a_round_whose_reads_all_expired_is_forgotten() {
         .load(Ordering::Relaxed);
 
     assert!(cl.running[&f].hold_raft_in(0, true), "chaos is on in tests");
-    let held_since = Instant::now();
+    let held_from = fs.ticks.load(Ordering::Relaxed);
     // One attempt: the client gives up at 300 ms, before the replica's
-    // 0.5 s expiry, so no retry starts another round.
+    // expiry (100 ticks of 5 ms at least), so no retry starts a round.
     let admitted = fs.reads_admitted.load(Ordering::Relaxed);
     let r = get_within(&f_addr, Duration::from_millis(300));
-    wait_until("the round to be answered", Duration::from_secs(5), || {
+    wait_until("the round to be answered", Duration::from_secs(30), || {
         fs.read_responses_held.load(Ordering::Relaxed) >= 1
     });
     assert_eq!(fs.read_rounds.load(Ordering::Relaxed), 1);
+    // The read was admitted by now, so it expires by this tick + 100.
+    let expires_by = fs.ticks.load(Ordering::Relaxed) + 100;
     let got = r
-        .recv_timeout(Duration::from_secs(5))
+        .recv_timeout(Duration::from_secs(30))
         .expect("the client gave up");
     assert!(
         got.is_err(),
@@ -186,21 +192,27 @@ fn a_round_whose_reads_all_expired_is_forgotten() {
     );
     assert_eq!(fs.reads_admitted.load(Ordering::Relaxed), admitted + 1);
     // The read expires at the replica, its round with it, while the answer
-    // is still held.
-    wait_until(
-        "the expired round to be forgotten",
-        Duration::from_secs(1),
-        || fs.read_rounds.load(Ordering::Relaxed) == 0,
+    // is still held. Expiry runs on the replica's ticks, which a busy
+    // machine slows; so wait for the ticks, not the wall clock. A tick
+    // stores its count before it expires anything: two more cover it.
+    wait_until("the read's expiry tick", Duration::from_secs(60), || {
+        fs.ticks.load(Ordering::Relaxed) >= expires_by + 2
+    });
+    assert_eq!(
+        fs.read_rounds.load(Ordering::Relaxed),
+        0,
+        "a round whose only read expired is still pending"
     );
+    let held = fs.ticks.load(Ordering::Relaxed) - held_from;
     assert!(
-        held_since.elapsed() < Duration::from_millis(1_500),
-        "the hold outlasted the election timeout's floor"
+        held < 400,
+        "held {held} ticks, past the election timeout's floor"
     );
     assert!(cl.running[&f].hold_raft_in(0, false));
 
     // The late answer finds no round. Reads at the follower still work.
     let got = get_at(&f_addr)
-        .recv_timeout(Duration::from_secs(10))
+        .recv_timeout(Duration::from_secs(30))
         .expect("answered");
     assert_eq!(got.unwrap(), ResponseBody::Value(Some(b"v1".to_vec())));
     assert_eq!(fs.read_rounds.load(Ordering::Relaxed), 0);
