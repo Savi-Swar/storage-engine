@@ -945,6 +945,11 @@ drops them without telling their owners, who must ask the new leader
 again if they want their turn back. Prewrite still decides, so a lost
 hold costs conflicts and retries, not correctness ("Row holds" in
 `docs/txn-2pc.md`).
+The read flood in `tests/slow_disk.rs` asserts the leader runs 0.6 of its
+due ticks. Under heavy CPU contention that fails on main as on this code:
+with 24 busy loops on one runner, both missed it in 5 of 5 rounds
+([outcome](results/writeflood/2026-12-21-admission/outcome.md)). The burst
+test's floor of 0.1 has a 1.4x margin there.
 See DESIGN.md sections 10 and 11 and the design notes in `docs/`.
 
 ## License

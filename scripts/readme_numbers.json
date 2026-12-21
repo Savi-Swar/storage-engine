@@ -4642,6 +4642,36 @@
      "expr": "'%d of %d rounds' % (len([r for r in [r for F in ['results/writeflood/2026-12-21-admission/ab3-50803037322-74a715a.jsonl', 'results/writeflood/2026-12-21-admission/ab3-50803061896-74a715a.jsonl', 'results/writeflood/2026-12-21-admission/ab3-50803084102-74a715a.jsonl', 'results/writeflood/2026-12-21-admission/ab3-50803879353-74a715a.jsonl', 'results/writeflood/2026-12-21-admission/verifier-50800616785-a1b5319.jsonl', 'results/writeflood/2026-12-21-admission/verifier-50800637876-a1b5319.jsonl'] for r in jsonl(F)] if r['label'][0] == 'C' and r['leader_kept']]), len([r for r in [r for F in ['results/writeflood/2026-12-21-admission/ab3-50803037322-74a715a.jsonl', 'results/writeflood/2026-12-21-admission/ab3-50803061896-74a715a.jsonl', 'results/writeflood/2026-12-21-admission/ab3-50803084102-74a715a.jsonl', 'results/writeflood/2026-12-21-admission/ab3-50803879353-74a715a.jsonl', 'results/writeflood/2026-12-21-admission/verifier-50800616785-a1b5319.jsonl', 'results/writeflood/2026-12-21-admission/verifier-50800637876-a1b5319.jsonl'] for r in jsonl(F)] if r['label'][0] == 'C']))"
     }
    ]
+  },
+  {
+   "text": "The read flood in `tests/slow_disk.rs` asserts the leader runs 0.6 of its due ticks. Under heavy CPU contention that fails on main as on this code: with 24 busy loops on one runner, both missed it in 5 of 5 rounds",
+   "checks": [
+    {
+     "value": "0.6 of its",
+     "expr": "grep('tests/slow_disk.rs', r'share >= (0\\.\\d+),') + ' of its'"
+    },
+    {
+     "value": "24 busy loops",
+     "expr": "grep('results/writeflood/2026-12-21-admission/outcome.md', r'Under (\\d+), both failed') + ' busy loops'"
+    },
+    {
+     "value": "5 of 5 rounds",
+     "expr": "'{0} of {0} rounds'.format(grep('results/writeflood/2026-12-21-admission/outcome.md', r'both failed the 0\\.6 floor in all\\s+(\\d+) rounds'))"
+    }
+   ]
+  },
+  {
+   "text": "The burst test's floor of 0.1 has a 1.4x margin there.",
+   "checks": [
+    {
+     "value": "0.1 has",
+     "expr": "grep('tests/admission.rs', r'share >= (0\\.\\d+),') + ' has'"
+    },
+    {
+     "value": "1.4x margin",
+     "expr": "'%.1fx margin' % (float(grep('results/writeflood/2026-12-21-admission/outcome.md', r'EPYC 9V74 \\(verifier, 4f329ff[^|]*\\| (0\\.\\d+) to')) / float(grep('tests/admission.rs', r'share >= (0\\.\\d+),')))"
+    }
+   ]
   }
  ],
  "other_files": [
