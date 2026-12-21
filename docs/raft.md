@@ -80,6 +80,15 @@ sent 0.26 to 0.39 Raft messages a get against 2.07 to 2.09 on main in
 the two runs that read main's counts (`results/readflood/2026-12-20-read-batching/outcome.md`). A burst of
 writes is still queued in full (README, "Known limits of this layer").
 
+A read joins only a round issued after it arrived. `tests/stale_read.rs`
+builds the interleaving that breaks this on real nodes: a follower's round
+is answered by the leader, a write is acknowledged, a second read is
+admitted, and only then does the first round's answer reach the follower,
+whose applied index is held before the write (the in-process failpoints
+`hold_raft_in` and `hold_apply`). The second read must wait for the write.
+A read that joined the round in flight answered the old value there; the
+simulator had found the same only at one seed outside the suite's range.
+
 ## Messages
 
 `Vote{term, last_log_index, last_log_term, pre_vote}`, `VoteResp{term,

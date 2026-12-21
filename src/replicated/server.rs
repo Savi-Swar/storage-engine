@@ -404,6 +404,13 @@ const FOUND_PROBE_TICKS: u64 = 100;
 /// due, so a loop that is behind still answers them.
 const SERVE_FLOOR: usize = 64;
 
+/// Whether `serve_reads` stops before its next read, having served
+/// `served` this call: only past the floor, and only once the next tick is
+/// due.
+fn serve_stops(served: usize, now: Instant, tick_due: Instant) -> bool {
+    served >= SERVE_FLOOR && now >= tick_due
+}
+
 /// Whether a replica runs the silent-voter probe: only a caught-up leader
 /// (an earlier term's leader may not know the group's membership), not
 /// frozen (being merged away), not retired, hosted by a node (it is the
@@ -613,6 +620,16 @@ pub struct Status {
     /// First request id this incarnation handed out (see
     /// `initial_req_id`).
     pub first_req_id: AtomicU64,
+    /// Linearizable reads this replica has admitted (each joins a
+    /// read-index round).
+    pub reads_admitted: AtomicU64,
+    /// Read-index rounds this replica has issued and not yet seen
+    /// confirmed or forgotten.
+    pub read_rounds: AtomicU64,
+    /// Raft messages buffered by `hold_raft_in`, and how many of them are
+    /// read-index responses.
+    pub raft_held: AtomicU64,
+    pub read_responses_held: AtomicU64,
 }
 
 impl Status {
@@ -649,6 +666,21 @@ impl ServerHandle {
             return false;
         }
         self.chaos.hold_apply.store(on, Ordering::Relaxed);
+        true
+    }
+
+    /// Test failpoint (only with chaos enabled; returns whether it was
+    /// honoured): while `on`, this replica buffers the Raft messages it
+    /// receives (`Status::raft_held`) and steps none of them; turning it
+    /// off steps them in arrival order. A test can then decide exactly when
+    /// a read-index response, a heartbeat or an append reaches the replica.
+    pub fn hold_raft_in(&self, on: bool) -> bool {
+        if !self.chaos.enabled {
+            return false;
+        }
+        self.chaos.hold_raft_in.store(on, Ordering::Relaxed);
+        // Wake the loop so a release is stepped without waiting for traffic.
+        let _ = self.tx.send(Event::Wake);
         true
     }
 
@@ -723,6 +755,8 @@ pub struct Server {
     unissued: Vec<u64>,
     /// Each read-index round in flight: its context id and its reads.
     read_batches: BTreeMap<u64, Vec<u64>>,
+    /// Raft messages received while `Chaos::hold_raft_in` was set.
+    held_raft: Vec<(Message, String)>,
     /// Row holds granted and waited for while this replica leads
     /// (`rowhold`): memory only, emptied when leadership moves.
     holds: RowHolds<(Replier, u64)>,
@@ -934,6 +968,7 @@ impl Server {
             reads: BTreeMap::new(),
             unissued: Vec::new(),
             read_batches: BTreeMap::new(),
+            held_raft: Vec::new(),
             holds: RowHolds::default(),
             tick_ms: (cfg.tick.as_millis() as u64).max(1),
             applied,
@@ -1115,17 +1150,9 @@ impl Server {
                 let mut next = first;
                 while let Some(ev) = next {
                     match ev {
-                        Event::Raft(m, from_addr) => {
-                            self.read_stats.msgs_in += 1;
-                            self.learn_peer(&m, &from_addr);
-                            // Any leader's commit index is committed in the
-                            // group, so even a stale one only delays a retire.
-                            if matches!(m.typ, MsgType::AppendEntries | MsgType::Heartbeat) {
-                                self.leader_commit = self.leader_commit.max(m.commit);
-                            }
-                            self.node.step(m);
-                        }
+                        Event::Raft(m, from_addr) => self.receive_raft(m, from_addr),
                         Event::Client(req, replier, at) => self.handle_client(req, replier, at),
+                        Event::Wake => {}
                         Event::Shutdown => {
                             shutdown = true;
                             break;
@@ -1144,6 +1171,7 @@ impl Server {
                     break;
                 }
             }
+            self.release_held_raft();
             self.issue_reads();
             let mut rounds = 0;
             while self.node.has_ready() && rounds < 4 {
@@ -1685,6 +1713,7 @@ impl Server {
             // lagging follower or a deposed leader answers stale reads.
             let local = crate::broken("local-reads");
             if !local {
+                self.status.reads_admitted.fetch_add(1, Ordering::Relaxed);
                 self.unissued.push(req_id);
             }
             self.reads.insert(
@@ -2494,6 +2523,9 @@ impl Server {
         let reads = &self.reads;
         self.read_batches
             .retain(|_, ids| ids.iter().any(|id| reads.contains_key(id)));
+        self.status
+            .read_rounds
+            .store(self.read_batches.len() as u64, Ordering::Relaxed);
         let settled = self.holds.tick(now);
         self.answer_holds(settled);
     }
@@ -2957,7 +2989,11 @@ impl Server {
             if context.len() == 8 {
                 let batch = u64::from_le_bytes(context[..].try_into().unwrap());
                 let now = super::rt::now();
-                for req_id in self.read_batches.remove(&batch).unwrap_or_default() {
+                let ids = self.read_batches.remove(&batch).unwrap_or_default();
+                self.status
+                    .read_rounds
+                    .store(self.read_batches.len() as u64, Ordering::Relaxed);
+                for req_id in ids {
                     if let Some(r) = self.reads.get_mut(&req_id) {
                         r.index = Some(*index);
                         r.confirmed = Some(now);
@@ -3010,6 +3046,48 @@ impl Server {
         Some(why)
     }
 
+    /// A Raft message from a peer: stepped now, or buffered while the
+    /// `hold_raft_in` failpoint is set (anything already buffered first).
+    fn receive_raft(&mut self, m: Message, from_addr: String) {
+        if self.chaos.enabled && self.chaos.hold_raft_in.load(Ordering::Relaxed) {
+            if m.typ == MsgType::ReadIndexResponse {
+                self.status
+                    .read_responses_held
+                    .fetch_add(1, Ordering::Relaxed);
+            }
+            self.held_raft.push((m, from_addr));
+            self.status
+                .raft_held
+                .store(self.held_raft.len() as u64, Ordering::Relaxed);
+            return;
+        }
+        self.release_held_raft();
+        self.step_raft(m, from_addr);
+    }
+
+    /// Steps what `hold_raft_in` buffered, in arrival order, once it clears.
+    fn release_held_raft(&mut self) {
+        if self.held_raft.is_empty() || self.chaos.hold_raft_in.load(Ordering::Relaxed) {
+            return;
+        }
+        for (m, from_addr) in std::mem::take(&mut self.held_raft) {
+            self.step_raft(m, from_addr);
+        }
+        self.status.raft_held.store(0, Ordering::Relaxed);
+        self.status.read_responses_held.store(0, Ordering::Relaxed);
+    }
+
+    fn step_raft(&mut self, m: Message, from_addr: String) {
+        self.read_stats.msgs_in += 1;
+        self.learn_peer(&m, &from_addr);
+        // Any leader's commit index is committed in the group, so even a
+        // stale one only delays a retire.
+        if matches!(m.typ, MsgType::AppendEntries | MsgType::Heartbeat) {
+            self.leader_commit = self.leader_commit.max(m.commit);
+        }
+        self.node.step(m);
+    }
+
     /// One read-index round for every read admitted since the last one.
     /// Called once per pass, before its `process_ready`: each read arrived
     /// before the round starts, so the index Raft confirms covers it, and a
@@ -3030,6 +3108,9 @@ impl Server {
         self.node.read_index(batch.to_le_bytes().to_vec());
         self.read_batches
             .insert(batch, std::mem::take(&mut self.unissued));
+        self.status
+            .read_rounds
+            .store(self.read_batches.len() as u64, Ordering::Relaxed);
     }
 
     fn serve_reads(&mut self) {
@@ -3055,7 +3136,7 @@ impl Server {
             // Bounded by the clock, past a floor that keeps a loop that is
             // behind serving: what is left stays ready for the next call
             // (each pass, tick passes included, serves again).
-            if n >= SERVE_FLOOR && super::rt::now() >= self.tick_due {
+            if serve_stops(n, super::rt::now(), self.tick_due) {
                 break;
             }
             let r = self.reads.remove(&k).unwrap();
@@ -3671,6 +3752,20 @@ fn session_to_evict(rows: &[(u64, u64, u64)], max: usize) -> Option<u64> {
 #[cfg(test)]
 mod session_tests {
     use super::*;
+
+    #[test]
+    fn serving_stops_at_the_tick_only_past_the_floor() {
+        let due = Instant::now();
+        let late = due + Duration::from_millis(1);
+        let early = due - Duration::from_millis(1);
+        // A loop that is behind still serves the floor each call.
+        assert!(!serve_stops(0, late, due));
+        assert!(!serve_stops(SERVE_FLOOR - 1, late, due));
+        assert!(serve_stops(SERVE_FLOOR, late, due));
+        assert!(serve_stops(SERVE_FLOOR, due, due));
+        // Before the tick, any number.
+        assert!(!serve_stops(SERVE_FLOOR * 100, early, due));
+    }
 
     #[test]
     fn a_hold_lasts_the_cap_at_most_and_its_request_waits_no_longer_than_any_other() {
