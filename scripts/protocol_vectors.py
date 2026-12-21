@@ -68,6 +68,8 @@ def response(rid: int, body: str, f: dict) -> bytes:
         b += b"\x04" + blob((f["hint"] or "").encode())
     elif body == "timeout":
         b += b"\x05"
+    elif body == "overloaded":
+        b += b"\x0c"
     elif body == "error":
         b += b"\x06" + blob(f["message"].encode())
     elif body == "wrong_shard":
@@ -177,6 +179,7 @@ def cases():
         response(2, "not_leader", {"hint": None}),
     )
     yield "timeout", "response", {"id": 2}, response(2, "timeout", {})
+    yield "overloaded", "response", {"id": 2}, response(2, "overloaded", {})
     yield (
         "error",
         "response",

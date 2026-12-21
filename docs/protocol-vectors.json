@@ -226,6 +226,14 @@
    "frame_hex": "03000000030205"
   },
   {
+   "name": "overloaded",
+   "direction": "response",
+   "fields": {
+    "id": 2
+   },
+   "frame_hex": "0300000003020c"
+  },
+  {
    "name": "error",
    "direction": "response",
    "fields": {

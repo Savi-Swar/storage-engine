@@ -125,6 +125,32 @@ impl Replier {
     }
 }
 
+/// The most client requests a replica keeps waiting in its server loop's
+/// queue. Past it, a connection's reader answers a new request
+/// [`ResponseBody::Overloaded`](super::command::ResponseBody::Overloaded)
+/// itself, so a burst cannot queue without bound, and a status request
+/// (never refused) waits behind at most this many requests.
+pub const MAX_QUEUED_REQUESTS: u64 = 4096;
+
+/// Admission control's counts for one replica's queue, shared by its
+/// connections' readers (which add) and its server loop (which takes).
+#[derive(Default)]
+pub struct Admission {
+    /// Client requests in the queue now.
+    pub queued: AtomicU64,
+    /// The most there have been at once.
+    pub queued_peak: AtomicU64,
+    /// Requests answered `Overloaded` at [`MAX_QUEUED_REQUESTS`].
+    pub refused: AtomicU64,
+}
+
+impl Admission {
+    /// One client request taken off the queue by the server loop.
+    pub fn taken(&self) {
+        self.queued.fetch_sub(1, Ordering::Relaxed);
+    }
+}
+
 /// Where one replica's inbound traffic goes: its server loop's events,
 /// filtered by shard, cluster and fault injection the same way for a TCP
 /// connection and for a simulated network.
@@ -134,6 +160,9 @@ pub struct Inbox {
     pub chaos: Arc<Chaos>,
     pub shard: u64,
     pub cluster: u64,
+    /// The queue's admission bound; each `Event::Client` sent counts here
+    /// until the server loop takes it.
+    pub admission: Arc<Admission>,
 }
 
 impl Inbox {
@@ -214,10 +243,33 @@ impl Inbox {
                 replier.reply(&Response { id, body });
                 true
             }
-            r => self
-                .events
-                .send(Event::Client(r, replier, super::rt::now()))
-                .is_ok(),
+            r => {
+                let ahead = self.admission.queued.fetch_add(1, Ordering::Relaxed);
+                // A status request is always queued: it is how an operator
+                // sees the overload.
+                if ahead >= MAX_QUEUED_REQUESTS
+                    && !matches!(r.kind, super::command::RequestKind::Status)
+                {
+                    self.admission.queued.fetch_sub(1, Ordering::Relaxed);
+                    self.admission.refused.fetch_add(1, Ordering::Relaxed);
+                    replier.reply(&Response {
+                        id: r.id,
+                        body: super::command::ResponseBody::Overloaded,
+                    });
+                    return true;
+                }
+                self.admission
+                    .queued_peak
+                    .fetch_max(ahead + 1, Ordering::Relaxed);
+                let sent = self
+                    .events
+                    .send(Event::Client(r, replier, super::rt::now()))
+                    .is_ok();
+                if !sent {
+                    self.admission.queued.fetch_sub(1, Ordering::Relaxed);
+                }
+                sent
+            }
         }
     }
 }
@@ -508,6 +560,7 @@ mod tests {
                 chaos: Arc::new(Chaos::default()),
                 shard: 0,
                 cluster: 7,
+                admission: Arc::default(),
             },
             stop.clone(),
         );
@@ -574,6 +627,7 @@ mod tests {
                 chaos,
                 shard: 0,
                 cluster: 7,
+                admission: Arc::default(),
             },
             rx,
         )
@@ -633,6 +687,73 @@ mod tests {
             // Answered off the server loop: nothing reaches it.
             assert!(rx.try_recv().is_err());
         }
+    }
+
+    /// Past the queue bound a request is answered `Overloaded` by the
+    /// inbox and never reaches the server loop, except a status request,
+    /// which is always queued. Taking a request off the queue makes room
+    /// for exactly one more.
+    #[test]
+    fn past_the_queue_bound_a_request_is_refused_here_but_status_is_queued() {
+        use super::super::command::{RequestKind, ResponseBody};
+        let (ib, rx) = inbox(false);
+        let got = Arc::new(Mutex::new(Vec::new()));
+        let g = got.clone();
+        let replier = Replier::from_fn(move |r: &Response| g.lock().push(r.clone()));
+        let get = |id| Request {
+            id,
+            session: None,
+            kind: RequestKind::Get { key: b"k".to_vec() },
+        };
+        let n = MAX_QUEUED_REQUESTS + 10;
+        for id in 1..=n {
+            assert!(ib.request(get(id), replier.clone()));
+        }
+        let refused: Vec<Response> = (MAX_QUEUED_REQUESTS + 1..=n)
+            .map(|id| Response {
+                id,
+                body: ResponseBody::Overloaded,
+            })
+            .collect();
+        assert_eq!(*got.lock(), refused);
+        assert_eq!(ib.admission.refused.load(Ordering::Relaxed), 10);
+        assert_eq!(
+            ib.admission.queued.load(Ordering::Relaxed),
+            MAX_QUEUED_REQUESTS
+        );
+        // Status past the bound: queued, not answered.
+        let status = Request {
+            id: n + 1,
+            session: None,
+            kind: RequestKind::Status,
+        };
+        assert!(ib.request(status, replier.clone()));
+        assert_eq!(got.lock().len(), 10);
+        assert_eq!(
+            ib.admission.queued_peak.load(Ordering::Relaxed),
+            MAX_QUEUED_REQUESTS + 1
+        );
+        let queued: Vec<u64> = rx
+            .try_iter()
+            .map(|ev| match ev {
+                Event::Client(r, _, _) => r.id,
+                _ => panic!("only client requests were sent"),
+            })
+            .collect();
+        let mut want: Vec<u64> = (1..=MAX_QUEUED_REQUESTS).collect();
+        want.push(n + 1);
+        assert_eq!(queued, want);
+        // The status request counts in the depth too: the server loop takes
+        // two, which leaves room for one more get; the next two are refused.
+        ib.admission.taken();
+        ib.admission.taken();
+        for id in n + 2..=n + 4 {
+            assert!(ib.request(get(id), replier.clone()));
+        }
+        assert_eq!(rx.try_iter().map(|_| ()).count(), 1);
+        let ids: Vec<u64> = got.lock()[10..].iter().map(|r| r.id).collect();
+        assert_eq!(ids, vec![n + 3, n + 4]);
+        assert_eq!(ib.admission.refused.load(Ordering::Relaxed), 12);
     }
 
     /// A clock step is answered by the inbox like the other faults, and

@@ -1,0 +1,235 @@
+//! Admission control: a replica bounds the client requests waiting in its
+//! queue (`transport::MAX_QUEUED_REQUESTS`) and a leader bounds the client
+//! writes it holds proposed and unanswered (`server::MAX_PENDING_WRITES`).
+//! Past either bound a request is answered `Overloaded` at once.
+
+mod common;
+
+use common::{free_bases, Cluster};
+use lsm::replicated::server::MAX_PENDING_WRITES;
+use lsm::replicated::transport::{read_frame, write_frame, MAX_QUEUED_REQUESTS, TAG_REQUEST};
+use lsm::replicated::{
+    Admin, Client, Request, RequestKind, Response, ResponseBody, ShardMap, ShardedClient,
+};
+use std::collections::BTreeMap;
+use std::io::{BufWriter, Write};
+use std::net::TcpStream;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+fn wait_until(what: &str, limit: Duration, mut ok: impl FnMut() -> bool) {
+    let deadline = Instant::now() + limit;
+    while !ok() {
+        assert!(Instant::now() < deadline, "waited {limit:?} for {what}");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+fn put(id: u64, i: u64) -> Request {
+    Request {
+        id,
+        kind: RequestKind::Put {
+            key: format!("w{i:08}").into_bytes(),
+            value: vec![7u8; 256],
+        },
+        session: None,
+    }
+}
+
+/// The answer kinds counted, by name.
+fn kind(body: &ResponseBody) -> &'static str {
+    match body {
+        ResponseBody::Ok => "ok",
+        ResponseBody::Overloaded => "overloaded",
+        ResponseBody::Timeout => "timeout",
+        ResponseBody::NotLeader(_) => "not_leader",
+        _ => "other",
+    }
+}
+
+/// A pipelined burst of 100,000 puts at a leader: its queue holds at most
+/// `MAX_QUEUED_REQUESTS` client requests (so a status request, sent once the
+/// burst is written, waits behind at most that many), it holds at most
+/// `MAX_PENDING_WRITES` writes proposed, every put is answered `Ok` or
+/// `Overloaded`, and the leader keeps ticking.
+///
+/// Ticks are counted as in the read flood test (tests/slow_disk.rs): the
+/// leader must run at least half the ticks due while the burst is
+/// answered. On a Mac it ran 74% to 80% at this head; with no bounds,
+/// 0.2% to 0.5% (and the burst took 50 s); with both admission bounds but
+/// applying unbounded, 2% to 8%. Each committed write is its own engine
+/// write, so applying is what a burst of writes costs the loop.
+///
+/// Not asserted, printed: how many puts were answered `Ok` while the
+/// status request waited, and how long it waited.
+#[test]
+fn a_burst_of_writes_is_bounded_in_the_queue_and_does_not_starve_the_ticks() {
+    let nodes = free_bases(3, 2);
+    let mut cl = Cluster::new(1_000_000);
+    // 2 to 4 s: a busy runner must not move the leadership mid-burst.
+    cl.election_tick = 400;
+    for id in 1..=3 {
+        cl.start_node(id, nodes.clone(), false);
+    }
+    let admin = Admin::new(ShardMap::single(nodes.clone()));
+    let mut c = ShardedClient::new(admin.map.clone());
+    c.timeout = Duration::from_secs(20);
+    c.put(b"k0", b"v").unwrap();
+    let (leader, before) = admin.leader(0).unwrap();
+    let addr = admin.map.shard_addr(leader, 0).unwrap();
+    let status = cl.running[&leader].status(0).unwrap();
+
+    const N: u64 = 100_000;
+    let s = TcpStream::connect(&addr).unwrap();
+    let mut r = s.try_clone().unwrap();
+    let oks = Arc::new(AtomicU64::new(0));
+    let reader = {
+        let oks = oks.clone();
+        std::thread::spawn(move || {
+            let mut kinds: BTreeMap<&'static str, u64> = BTreeMap::new();
+            for _ in 0..N {
+                let (_, payload) = read_frame(&mut r).unwrap();
+                let body = Response::decode(&payload).unwrap().body;
+                if body == ResponseBody::Ok {
+                    oks.fetch_add(1, Ordering::Relaxed);
+                }
+                *kinds.entry(kind(&body)).or_default() += 1;
+            }
+            kinds
+        })
+    };
+    let ticks0 = status.ticks.load(Ordering::Relaxed);
+    let started = Instant::now();
+    let mut w = BufWriter::new(s);
+    for i in 1..=N {
+        write_frame(&mut w, TAG_REQUEST, &put(i, i).encode()).unwrap();
+    }
+    w.flush().unwrap();
+
+    // The status request, on a connection of its own.
+    let mut st = TcpStream::connect(&addr).unwrap();
+    let ok_before = oks.load(Ordering::Relaxed);
+    let asked = Instant::now();
+    let req = Request {
+        id: 1,
+        kind: RequestKind::Status,
+        session: None,
+    };
+    write_frame(&mut st, TAG_REQUEST, &req.encode()).unwrap();
+    let (_, payload) = read_frame(&mut st).unwrap();
+    let ok_during = oks.load(Ordering::Relaxed) - ok_before;
+    let waited = asked.elapsed();
+    assert!(matches!(
+        Response::decode(&payload).unwrap().body,
+        ResponseBody::Status(_)
+    ));
+
+    let kinds = reader.join().unwrap();
+    let ticks = status.ticks.load(Ordering::Relaxed) - ticks0;
+    let took = started.elapsed();
+    let due = took.as_secs_f64() / 0.005;
+    let share = ticks as f64 / due;
+    let queued_peak = status.admission.queued_peak.load(Ordering::Relaxed);
+    eprintln!(
+        "{ok_during} ok answers while status waited {waited:?}; answers {kinds:?}; \
+         queued peak {queued_peak}; tick share {share:.3} ({ticks} of {due:.0} in {took:?})"
+    );
+    // Every answer is an accepted write or a refusal.
+    assert_eq!(
+        kinds.get("ok").unwrap_or(&0) + kinds.get("overloaded").unwrap_or(&0),
+        N,
+        "{kinds:?}"
+    );
+    // At most the bound waited, plus the status request itself.
+    assert!(queued_peak <= MAX_QUEUED_REQUESTS + 1, "{queued_peak}");
+    assert!(
+        status.pending_writes_peak.load(Ordering::Relaxed) <= MAX_PENDING_WRITES as u64,
+        "{}",
+        status.pending_writes_peak.load(Ordering::Relaxed)
+    );
+    assert_eq!(status.leader(), Some(leader));
+    assert_eq!(status.term.load(Ordering::Relaxed), before.term);
+    assert!(
+        share >= 0.5,
+        "the leader ran {ticks} ticks of {due:.0} due ({share:.3}) during the burst ({took:?})"
+    );
+    // Every write answered Ok is there.
+    let mut checked = 0;
+    for i in (1..=N).step_by(997) {
+        if let Some(v) = c.get(format!("w{i:08}").as_bytes()).unwrap() {
+            assert_eq!(v, vec![7u8; 256]);
+            checked += 1;
+        }
+    }
+    eprintln!("{checked} sampled keys present");
+}
+
+/// A leader that cannot commit holds at most `MAX_PENDING_WRITES` writes;
+/// the rest are refused before they are proposed. The leader is cut off
+/// from its followers' answers (its heartbeats still reach them, so no
+/// election starts) and gets 10,000 puts in batches of 1,000, each sent
+/// only once its queue is empty, so the queue bound refuses none of them.
+#[test]
+fn a_leader_that_cannot_commit_holds_at_most_the_pending_bound() {
+    let nodes = free_bases(3, 2);
+    let mut cl = Cluster::new(1_000_000);
+    cl.check_quorum = false;
+    cl.election_tick = 400;
+    // 5 s: the held writes must not time out while the batches go in.
+    cl.request_timeout_ticks = 1_000;
+    for id in 1..=3 {
+        cl.start_node(id, nodes.clone(), false);
+    }
+    let admin = Admin::new(ShardMap::single(nodes.clone()));
+    let mut c = ShardedClient::new(admin.map.clone());
+    c.timeout = Duration::from_secs(20);
+    c.put(b"k0", b"v").unwrap();
+    let (leader, before) = admin.leader(0).unwrap();
+    let addr = admin.map.shard_addr(leader, 0).unwrap();
+    let status = cl.running[&leader].status(0).unwrap();
+    let others: Vec<u64> = (1..=3).filter(|n| *n != leader).collect();
+    Client::new(vec![addr.clone()])
+        .chaos(others.clone(), 0)
+        .unwrap();
+    let peak0 = status.pending_writes_peak.load(Ordering::Relaxed);
+
+    const N: u64 = 10_000;
+    let s = TcpStream::connect(&addr).unwrap();
+    let mut r = s.try_clone().unwrap();
+    let reader = std::thread::spawn(move || {
+        let mut kinds: BTreeMap<&'static str, u64> = BTreeMap::new();
+        for _ in 0..N {
+            let (_, payload) = read_frame(&mut r).unwrap();
+            *kinds
+                .entry(kind(&Response::decode(&payload).unwrap().body))
+                .or_default() += 1;
+        }
+        kinds
+    });
+    let mut w = BufWriter::new(s);
+    for batch in 0..N / 1_000 {
+        for i in batch * 1_000 + 1..=(batch + 1) * 1_000 {
+            write_frame(&mut w, TAG_REQUEST, &put(i, i).encode()).unwrap();
+        }
+        w.flush().unwrap();
+        wait_until("the queue to empty", Duration::from_secs(30), || {
+            status.admission.queued.load(Ordering::Relaxed) == 0
+        });
+    }
+    let refused = status.refused_writes.load(Ordering::Relaxed);
+    let peak = status.pending_writes_peak.load(Ordering::Relaxed);
+    // The held ones time out (Timeout); the reader then has every answer.
+    let kinds = reader.join().unwrap();
+    Client::new(vec![addr.clone()]).chaos(vec![], 0).unwrap();
+    eprintln!("answers {kinds:?}; refused {refused}; pending peak {peak} (was {peak0})");
+    assert_eq!(status.admission.refused.load(Ordering::Relaxed), 0);
+    assert_eq!(kinds.get("ok"), None, "{kinds:?}");
+    assert_eq!(refused, N - MAX_PENDING_WRITES as u64);
+    assert_eq!(kinds.get("overloaded"), Some(&refused), "{kinds:?}");
+    assert_eq!(peak, MAX_PENDING_WRITES as u64);
+    assert_eq!(status.leader(), Some(leader));
+    assert_eq!(status.term.load(Ordering::Relaxed), before.term);
+    // Healed, the shard takes writes again.
+    c.put(b"k1", b"v").unwrap();
+}

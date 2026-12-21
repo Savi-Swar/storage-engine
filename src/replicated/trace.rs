@@ -200,6 +200,7 @@ pub fn body(r: &ResponseBody) -> String {
         ResponseBody::Kvs(v) => format!("{} kvs", v.len()),
         ResponseBody::NotLeader(_) => "not-leader".into(),
         ResponseBody::Timeout => "timeout".into(),
+        ResponseBody::Overloaded => "overloaded".into(),
         ResponseBody::Error(e) => format!("error {e}"),
         ResponseBody::WrongShard { shard, .. } => format!("wrong-shard {shard}"),
         ResponseBody::Status(_) => "status".into(),
