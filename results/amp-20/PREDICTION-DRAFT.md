@@ -10,8 +10,11 @@ expected figures are in `results/amp-20/2026-12-22-explore/`.
 ## Question
 
 Is this engine's write and space amplification within 20% of RocksDB's on
-YCSB A and F, measured after a settle with a 10,000,000-operation run phase,
-in all four of its compaction configurations?
+YCSB A and F, measured after a settle, at both a 1,000,000- and a
+10,000,000-operation run phase, in all four of its compaction
+configurations, in every run? (Control's rule, Dec 22: every settled ratio
+at most 1.20, both sizes, both figures, each paired with RocksDB on the
+same runner.)
 
 ## Code and build
 
@@ -63,11 +66,14 @@ killed runner keeps what it finished), with error counts.
   client's bytes, load and run together; the same field for both engines.
 - **Space amplification**: `run.after_settle.space_amplification`.
 - **Per-run ratio**: this engine's run over RocksDB's run in the same job.
-- **Cell**: one configuration on one workload (8 cells) at 10M.
-- **Pass, per cell and per figure**: the median of the 6 per-run ratios is
-  at most 1.20, and no single ratio is above 1.30.
-- **Row**: met when all 8 cells pass on write and on space. Met on one
-  figure only is reported as such.
+- **Cell**: one configuration on one workload at one size: 4 x 2 x 2 = 16
+  cells, each with 6 runs (one per job of that workload).
+- **Pass, per cell and per figure**: every one of the 6 per-run ratios is at
+  most 1.20. The median is reported beside it but does not decide.
+- **Row**: met only when all 16 cells pass on write and on space. A miss at
+  1M that comes from compaction granularity is reported as that, and the
+  row is still not met. Met on one figure or one size only is reported as
+  such.
 - **Checks, reported and not scored**: this engine's process count within
   0.5% of its own count after the settle; bytes outside the tree's levels
   after the settle under 60 MB for this engine; any run failing a check is
@@ -75,8 +81,7 @@ killed runner keeps what it finished), with error counts.
 
 ## Reported, not scored
 
-- The same statistics at 1,000,000 operations (settled), and at both sizes
-  at the end of the run phase (`run`, before the settle).
+- Both sizes at the end of the run phase (`run`, before the settle).
 - Load-phase write amplification per configuration, and this engine's bytes
   by output level (`engine_stats.compaction_by_level`).
 - Write stalls per run for both engines; throughput is not a result.
@@ -90,20 +95,24 @@ up to 1.39x on a stalling one) and widen
 them by what a settle can add: at 10M one compaction is about 0.06 of
 write amplification, about 2% of the ratio.
 
-| Figure                         | Expected median of the 6 ratios, every cell | Expected range of single ratios |
-| ------------------------------ | ------------------------------------------- | ------------------------------- |
-| write, 10M settled             | 0.98x to 1.18x                              | 0.92x to 1.25x                  |
-| space, 10M settled             | 0.92x to 1.10x                              | 0.85x to 1.20x                  |
-| write, 1M settled (not scored) | 1.00x to 1.30x                              | 0.95x to 1.40x                  |
-| space, 1M settled (not scored) | 0.92x to 1.10x                              | 0.88x to 1.15x                  |
+| Figure             | Expected median of the 6 ratios, every cell | Expected range of single ratios |
+| ------------------ | ------------------------------------------- | ------------------------------- |
+| write, 10M settled | 0.98x to 1.18x                              | 0.92x to 1.25x                  |
+| space, 10M settled | 0.92x to 1.10x                              | 0.85x to 1.20x                  |
+| write, 1M settled  | 1.00x to 1.30x                              | 0.95x to 1.40x                  |
+| space, 1M settled  | 0.92x to 1.10x                              | 0.88x to 1.15x                  |
 
-Expected verdict: met on space; met on write with round-robin closest to
-the line (its 10M end-of-run medians were 1.15x to 1.17x on Dec 10).
+Expected verdict under the every-run rule: **not met**. Write at 1M is
+expected to put at least one run above 1.20 (the Dec 10 settled 1M runs
+were 1.11x to 1.28x, 5 of 8 above), most likely with round-robin; write at
+10M is expected inside in most cells, with round-robin closest to the line
+(its 10M end-of-run medians were 1.15x to 1.17x on Dec 10). Space is
+expected inside at both sizes.
 
 ## Open choices for review
 
-- Scoring 10M rather than 1M decides the row and is the easier choice of
-  the two; see `docs/amp-20.md`, "Proposed definition of the row".
+- Settled (Dec 22, control): both sizes are scored, under the every-run
+  rule above; the grandparent-boundary option is off in every scored run.
 - All four configurations are scored; scoring only the default and the
   RocksDB-matched configuration (1 thread, min-overlap) is the alternative.
 - 6 jobs per workload with one round each gives runner-to-runner spread

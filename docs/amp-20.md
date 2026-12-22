@@ -184,9 +184,10 @@ The row is met when, by the protocol in `results/amp-20/PREDICTION-DRAFT.md`:
   settings for both engines (64 MiB memtables, 256 MiB L1, multiplier 10,
   64 MiB files, no compression, RocksDB 8.10 with static level targets,
   `max_background_jobs = 2`, statistics off).
-- **Size scored:** a 10,000,000-operation run phase. The 1,000,000-operation
-  run phase is measured in the same jobs and reported beside it, not scored,
-  because one compaction there is 3% to 7% of the ratio (cause 1).
+- **Sizes scored:** both a 1,000,000- and a 10,000,000-operation run phase,
+  in the same jobs. At 1M one compaction is 3% to 7% of the ratio (cause
+  1), so a miss there is reported as coming from compaction granularity
+  where it does, but it is still a miss.
 - **Settle rule:** every figure is read after `--settle-after-run` (flush,
   then no compaction running or due in either engine). The end-of-run
   figures are reported as well.
@@ -196,16 +197,18 @@ The row is met when, by the protocol in `results/amp-20/PREDICTION-DRAFT.md`:
   all 40 offtree runs).
 - **Configurations:** all four of this engine's (1 or 4 compaction threads,
   round-robin or min-overlap), on both workloads: 8 cells.
-- **Within 20%:** in each cell, every run's ratio is this engine's settled
-  figure over RocksDB's in the same job and workload; the cell passes when
-  the median of those ratios over all jobs is at most 1.20 and none is
-  above 1.30. Write and space are scored separately; the row is met when
-  all 8 cells pass on both. Every run is reported.
+- **Within 20%:** in each cell (configuration, workload, size), every run's
+  ratio is this engine's settled figure over RocksDB's in the same job, on
+  the same runner. The cell passes when every one of those ratios is at
+  most 1.20; the median is reported but does not decide. Write and space
+  are scored separately; the row is met only when all 16 cells pass on
+  both. Every run is reported.
 
-The choice to score 10M rather than 1M is the one that decides the row, and
-10M has been inside on write in every runner study so far, so this
-definition is easier to pass than the 1M one. It is proposed on the
-evidence above, not because it passes; whether to adopt it is Savi's call.
+This draft first proposed scoring 10M only, with a median rule. That is
+the easier definition, since 10M has been inside on write in every runner
+study so far. Control's decision (Dec 22) is the stricter one above: both
+sizes, every run at most 1.20. The grandparent-boundary option stays off
+in every scored run.
 
 ## Limits
 
