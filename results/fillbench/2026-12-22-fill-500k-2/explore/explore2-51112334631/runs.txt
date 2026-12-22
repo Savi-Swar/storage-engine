@@ -1,0 +1,12 @@
+c-1 rc=0  --workload fillrandom --records 8000000 --value-size 100 --threads 8 :: [lsm fillrandom] 387685 writes/s, write amp 5.72 (OS: process 5.72, device 5.36), space amp 1.11
+spin0-1 rc=0 LSM_SPIN_US=0 --workload fillrandom --records 8000000 --value-size 100 --threads 8 :: [lsm fillrandom] 93872 writes/s, write amp 6.03 (OS: process 6.03, device 4.83), space amp 1.11
+spin200 rc=0 LSM_SPIN_US=200 --workload fillrandom --records 8000000 --value-size 100 --threads 8 :: [lsm fillrandom] 415421 writes/s, write amp 5.68 (OS: process 5.68, device 4.48), space amp 1.11
+imm4 rc=0 LSM_IMM=4 --workload fillrandom --records 8000000 --value-size 100 --threads 8 :: [lsm fillrandom] 423468 writes/s, write amp 4.97 (OS: process 4.97, device 3.77), space amp 1.11
+ct2 rc=0  --workload fillrandom --records 8000000 --value-size 100 --threads 8 --compaction-threads 2 :: [lsm fillrandom] 424779 writes/s, write amp 6.04 (OS: process 6.04, device 4.84), space amp 1.11
+thr4 rc=0  --workload fillrandom --records 8000000 --value-size 100 --threads 4 :: [lsm fillrandom] 457071 writes/s, write amp 4.93 (OS: process 4.93, device 3.73), space amp 1.11
+nocomp rc=0  --workload fillrandom --records 8000000 --value-size 100 --threads 8 --no-compaction :: [lsm fillrandom] 517141 writes/s, write amp 2.32 (OS: process 2.32, device 1.11), space amp 1.11
+c-2 rc=0  --workload fillrandom --records 8000000 --value-size 100 --threads 8 :: [lsm fillrandom] 427912 writes/s, write amp 4.93 (OS: process 4.93, device 3.73), space amp 1.11
+spin0-2 rc=0 LSM_SPIN_US=0 --workload fillrandom --records 8000000 --value-size 100 --threads 8 :: [lsm fillrandom] 97420 writes/s, write amp 6.10 (OS: process 6.10, device 4.90), space amp 1.11
+timed rc=0  --workload fillrandom --records 8000000 --value-size 100 --threads 8 --time-write-path :: [lsm fillrandom] 445173 writes/s, write amp 5.68 (OS: process 5.68, device 4.49), space amp 1.11
+prof-c rc=0 LSM_X=1 :: [lsm fillrandom] 420592 writes/s, write amp 5.68 (OS: process 5.68, device 4.53), space amp 1.11
+prof-spin0 rc=0 LSM_SPIN_US=0 :: [lsm fillrandom] 96351 writes/s, write amp 6.03 (OS: process 6.03, device 4.84), space amp 1.11

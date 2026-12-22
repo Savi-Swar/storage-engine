@@ -1,0 +1,10 @@
+base-r1 rc=0 LSM_NONE=1 :: [lsm fillrandom] 495298 writes/s, write amp 5.54 (OS: process 5.54, device 4.74), space amp 1.11
+f0-r1 rc=0 LSM_FSPIN_US=0 :: [lsm fillrandom] 171249 writes/s, write amp 6.03 (OS: process 6.03, device 4.87), space amp 1.11
+f5-r1 rc=0 LSM_FSPIN_US=5 :: [lsm fillrandom] 348887 writes/s, write amp 6.03 (OS: process 6.03, device 4.87), space amp 1.11
+f20-r1 rc=0 LSM_FSPIN_US=20 :: [lsm fillrandom] 499166 writes/s, write amp 6.27 (OS: process 6.27, device 5.11), space amp 1.11
+v0-r1 rc=0 LSM_VSPIN_US=0 :: [lsm fillrandom] 177623 writes/s, write amp 6.03 (OS: process 6.03, device 4.87), space amp 1.11
+v0-r2 rc=0 LSM_VSPIN_US=0 :: [lsm fillrandom] 176168 writes/s, write amp 6.03 (OS: process 6.03, device 4.87), space amp 1.11
+f20-r2 rc=0 LSM_FSPIN_US=20 :: [lsm fillrandom] 494447 writes/s, write amp 6.27 (OS: process 6.27, device 5.11), space amp 1.11
+f5-r2 rc=0 LSM_FSPIN_US=5 :: [lsm fillrandom] 338565 writes/s, write amp 6.03 (OS: process 6.03, device 4.87), space amp 1.11
+f0-r2 rc=0 LSM_FSPIN_US=0 :: [lsm fillrandom] 171645 writes/s, write amp 6.03 (OS: process 6.03, device 4.87), space amp 1.11
+base-r2 rc=0 LSM_NONE=1 :: [lsm fillrandom] 516335 writes/s, write amp 5.34 (OS: process 5.34, device 4.17), space amp 1.11
