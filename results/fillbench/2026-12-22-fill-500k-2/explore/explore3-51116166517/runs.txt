@@ -1,0 +1,13 @@
+p0-r1 rc=0 pause=0 --workload fillrandom --records 8000000 --value-size 100 --threads 8 :: [lsm fillrandom] 484567 writes/s, write amp 5.54 (OS: process 5.54, device 4.74), space amp 1.11
+p1000-r1 rc=0 pause=1000 --workload fillrandom --records 8000000 --value-size 100 --threads 8 :: [lsm fillrandom] 388841 writes/s, write amp 5.96 (OS: process 5.96, device 4.80), space amp 1.11
+p3000-r1 rc=0 pause=3000 --workload fillrandom --records 8000000 --value-size 100 --threads 8 :: [lsm fillrandom] 318552 writes/s, write amp 6.03 (OS: process 6.03, device 4.87), space amp 1.11
+p10000-r1 rc=0 pause=10000 --workload fillrandom --records 8000000 --value-size 100 --threads 8 :: [lsm fillrandom] 202172 writes/s, write amp 5.96 (OS: process 5.96, device 4.80), space amp 1.11
+p50000-r1 rc=0 pause=50000 --workload fillrandom --records 8000000 --value-size 100 --threads 8 :: [lsm fillrandom] 49894 writes/s, write amp 5.96 (OS: process 5.96, device 4.80), space amp 1.11
+p50000-r2 rc=0 pause=50000 --workload fillrandom --records 8000000 --value-size 100 --threads 8 :: [lsm fillrandom] 49622 writes/s, write amp 5.96 (OS: process 5.96, device 4.80), space amp 1.11
+p10000-r2 rc=0 pause=10000 --workload fillrandom --records 8000000 --value-size 100 --threads 8 :: [lsm fillrandom] 202083 writes/s, write amp 5.91 (OS: process 5.91, device 4.74), space amp 1.11
+p3000-r2 rc=0 pause=3000 --workload fillrandom --records 8000000 --value-size 100 --threads 8 :: [lsm fillrandom] 324157 writes/s, write amp 6.03 (OS: process 6.03, device 4.87), space amp 1.11
+p1000-r2 rc=0 pause=1000 --workload fillrandom --records 8000000 --value-size 100 --threads 8 :: [lsm fillrandom] 413716 writes/s, write amp 6.03 (OS: process 6.03, device 4.87), space amp 1.11
+p0-r2 rc=0 pause=0 --workload fillrandom --records 8000000 --value-size 100 --threads 8 :: [lsm fillrandom] 547344 writes/s, write amp 5.54 (OS: process 5.54, device 4.37), space amp 1.11
+p3000-timed rc=0 pause=3000 --workload fillrandom --records 8000000 --value-size 100 --threads 8 --time-write-path :: [lsm fillrandom] 319927 writes/s, write amp 6.10 (OS: process 6.10, device 4.94), space amp 1.11
+p0-timed rc=0 pause=0 --workload fillrandom --records 8000000 --value-size 100 --threads 8 --time-write-path :: [lsm fillrandom] 517156 writes/s, write amp 5.34 (OS: process 5.34, device 4.17), space amp 1.11
+prof-p3000 rc=0 :: [lsm fillrandom] 320461 writes/s, write amp 6.10 (OS: process 6.10, device 4.96), space amp 1.11

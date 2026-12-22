@@ -705,6 +705,64 @@
    ]
   },
   {
+   "text": "Exploration after it (Dec 22, 6 jobs on that change, none scored): unchanged, it reached 475k to 547k writes/s on Xeon 6975P-C runners and 322k to 341k on EPYC 7763s, and parking waiters and a pause-instruction spin were slower and shorter follower spins no faster, so no variant was scored",
+   "checks": [
+    {
+     "value": "Dec 22",
+     "why": "date of the exploratory jobs (closure.md)"
+    },
+    {
+     "value": "475k",
+     "expr": "k(min(v['variants']['base']['min'] for v in load('results/fillbench/2026-12-22-fill-500k-2/explore/summary.json').values() if '6975P-C' in v['cpu']))"
+    },
+    {
+     "value": "547k",
+     "expr": "k(max(v['variants']['base']['max'] for v in load('results/fillbench/2026-12-22-fill-500k-2/explore/summary.json').values() if '6975P-C' in v['cpu']))"
+    },
+    {
+     "value": "6975P-C",
+     "expr": "load('results/fillbench/2026-12-22-fill-500k-2/explore/summary.json')['explore3-51116166517']['cpu'].split()[-1]"
+    },
+    {
+     "value": "322k",
+     "expr": "k(min(v['variants']['base']['min'] for v in load('results/fillbench/2026-12-22-fill-500k-2/explore/summary.json').values() if '7763' in v['cpu']))"
+    },
+    {
+     "value": "341k",
+     "expr": "k(max(v['variants']['base']['max'] for v in load('results/fillbench/2026-12-22-fill-500k-2/explore/summary.json').values() if '7763' in v['cpu']))"
+    },
+    {
+     "value": "7763",
+     "expr": "load('results/fillbench/2026-12-22-fill-500k-2/explore/summary.json')['explore2-51112288917']['cpu'].split()[2]"
+    },
+    {
+     "value": "6 jobs",
+     "expr": "str(len(load('results/fillbench/2026-12-22-fill-500k-2/explore/summary.json'))) + ' jobs'"
+    }
+   ]
+  },
+  {
+   "text": "missed for Dec to Feb: one scored attempt (PR 170), then exploration (6 unscored jobs) found no change reaching 500k on the EPYC 7763",
+   "checks": [
+    {
+     "value": "PR 170",
+     "why": "the scored attempt's pull request (results/fillbench/2026-12-22-fill-500k/outcome.md)"
+    },
+    {
+     "value": "6 unscored jobs",
+     "expr": "str(len(load('results/fillbench/2026-12-22-fill-500k-2/explore/summary.json'))) + ' unscored jobs'"
+    },
+    {
+     "value": "500k",
+     "why": "roadmap target, not a measurement"
+    },
+    {
+     "value": "7763",
+     "expr": "load('results/fillbench/2026-12-22-fill-500k-2/explore/summary.json')['explore2-51112288917']['cpu'].split()[2]"
+    }
+   ]
+  },
+  {
    "text": "Earlier, on the laptop (Dec 3): 228k at 1000 B",
    "checks": [
     {

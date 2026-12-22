@@ -1,0 +1,19 @@
+ src/bin/ycsb.rs | 6 ++++++
+ 1 file changed, 6 insertions(+)
+diff --git a/src/bin/ycsb.rs b/src/bin/ycsb.rs
+index d5c2681..2bee9c2 100644
+--- a/src/bin/ycsb.rs
++++ b/src/bin/ycsb.rs
+@@ -218,6 +218,12 @@ fn lsm_options(args: &Args) -> lsm::Options {
+         opts.l0_slowdown_trigger = usize::MAX;
+         opts.l0_stop_trigger = usize::MAX;
+     }
++    if let Ok(v) = std::env::var("LSM_SPIN_US") {
++        opts.handoff_spin = std::time::Duration::from_micros(v.parse().unwrap());
++    }
++    if let Ok(v) = std::env::var("LSM_IMM") {
++        opts.max_immutable_memtables = v.parse().unwrap();
++    }
+     opts
+ }
+ 
