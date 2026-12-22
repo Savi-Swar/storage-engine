@@ -4,6 +4,9 @@ name: stress
 # for a flaky test holds: `gh workflow run stress.yml -f test=... -f filter=...`
 # once this file is on main, or push a branch named stress/** (the defaults
 # below apply; stress/rkv-smoke* loops scripts/rkv-smoke.sh instead).
+# `-f os=ubuntu` or `-f os=macos` runs one system only. A macOS job that
+# gets no runner is cancelled and fails the whole run, so skip it when only
+# the Linux result is the question. A push runs both.
 on:
   push:
     branches: ["stress/**"]
@@ -20,13 +23,20 @@ on:
         description: "iterations"
         required: false
         default: "50"
+      os:
+        description: "which runners: both, ubuntu or macos"
+        required: false
+        type: choice
+        options: [both, ubuntu, macos]
+        default: both
 
 jobs:
   stress:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        # Empty on a push, so a push runs both.
+        os: ${{ fromJSON(inputs.os == 'ubuntu' && '["ubuntu-latest"]' || inputs.os == 'macos' && '["macos-latest"]' || '["ubuntu-latest","macos-latest"]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 120
     steps:
