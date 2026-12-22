@@ -160,8 +160,9 @@ fn kind(body: &ResponseBody) -> String {
 struct ConnResult {
     sent: u64,
     answered: u64,
-    /// Puts sent on a connection that was given up before answering them.
-    unanswered: u64,
+    /// Puts with no answer `DRAIN` after their leg stopped sending: the
+    /// key and the value each would have written.
+    unanswered: Vec<(Vec<u8>, Vec<u8>)>,
     /// Times this worker went to the shard's leader again: after a
     /// `NotLeader`, a stall (`STALL` with the window full and no answer)
     /// or a broken connection.
@@ -169,6 +170,11 @@ struct ConnResult {
     stalls: u64,
     /// Answers in the counted window, by kind.
     window: BTreeMap<String, u64>,
+    /// Answers that came after their leg was cut short (`NotLeader`, a
+    /// stall, a break), by kind, and the latest of them (ms after the leg
+    /// stopped sending).
+    late: BTreeMap<String, u64>,
+    late_max_ms: u64,
     /// The first answer of each kind other than `Ok`, in full.
     samples: BTreeMap<String, String>,
     errors: Vec<String>,
@@ -184,15 +190,41 @@ struct Target {
     seed: u64,
 }
 
+/// Most unanswered puts read back after a run.
+const READBACK: usize = 5_000;
+
 /// No answer for this long with the window full: ask for the leader again.
 const STALL: Duration = Duration::from_secs(1);
-/// How long a leg waits for its unanswered puts once it stops sending.
-const DRAIN: Duration = Duration::from_secs(2);
+/// How long a finished leg waits for its last answers: twice a server's
+/// request timeout (500 ticks of 10 ms), after which a pending write is
+/// answered `Timeout`.
+const DRAIN: Duration = Duration::from_secs(10);
+
+/// The value put `id` of worker `seed` writes: both in hex, then filler,
+/// so a read-back can tell whether this exact put was applied.
+fn value_of(seed: u64, id: u64, len: usize) -> Vec<u8> {
+    let mut v = format!("{seed:016x}{id:016x}").into_bytes();
+    v.extend((v.len()..len).map(|j| b'a' + (j % 26) as u8));
+    v
+}
+
+/// What one leg's reader saw.
+struct LegRead {
+    /// Request ids answered.
+    ids: Vec<u64>,
+    counted: BTreeMap<String, u64>,
+    late: BTreeMap<String, u64>,
+    late_max_ms: u64,
+    samples: BTreeMap<String, String>,
+    broken: bool,
+}
 
 /// One worker: pipelined puts to random keys in the target's range until
 /// `stop`. Each leg connects to the shard's current leader; a `NotLeader`
 /// answer, a stall or a broken connection ends the leg, and the next one
-/// asks for the leader again. Request ids keep counting across legs.
+/// asks for the leader again at once. A finished leg is drained in the
+/// background for up to `DRAIN`, so its late answers are counted without
+/// holding up the next leg. Request ids keep counting across legs.
 fn drive(
     t: Target,
     depth: u64,
@@ -203,10 +235,10 @@ fn drive(
     let mut admin = Admin::new(t.map.clone());
     admin.timeout = Duration::from_secs(5);
     let width = t.hi - t.lo;
-    let val: Vec<u8> = (0..value).map(|j| (j % 251) as u8).collect();
     let mut res = ConnResult::default();
     let mut id = 0u64;
     let mut first = true;
+    let mut closers = Vec::new();
     while !stop.load(Ordering::Relaxed) {
         if !first {
             res.reroutes += 1;
@@ -232,23 +264,28 @@ fn drive(
         let mut r = s.try_clone().unwrap();
         let sent = Arc::new(AtomicU64::new(0));
         let answered = Arc::new(AtomicU64::new(0));
-        let done = Arc::new(AtomicBool::new(false));
+        let ended = Arc::new(std::sync::OnceLock::<Instant>::new());
         let moved = Arc::new(AtomicBool::new(false));
         let reader = {
-            let (sent, answered, done, moved) =
-                (sent.clone(), answered.clone(), done.clone(), moved.clone());
+            let (sent, answered, ended, moved) =
+                (sent.clone(), answered.clone(), ended.clone(), moved.clone());
             thread::spawn(move || {
-                let mut counted: BTreeMap<String, u64> = BTreeMap::new();
-                let mut samples: BTreeMap<String, String> = BTreeMap::new();
-                let mut broken = false;
+                let mut out = LegRead {
+                    ids: Vec::new(),
+                    counted: BTreeMap::new(),
+                    late: BTreeMap::new(),
+                    late_max_ms: 0,
+                    samples: BTreeMap::new(),
+                    broken: false,
+                };
                 loop {
-                    if done.load(Ordering::Acquire)
+                    if ended.get().is_some()
                         && answered.load(Ordering::Acquire) == sent.load(Ordering::Acquire)
                     {
                         break;
                     }
                     let Ok(frame) = read_frame(&mut r) else {
-                        broken = true;
+                        out.broken = true;
                         break;
                     };
                     let now = Instant::now();
@@ -257,11 +294,12 @@ fn drive(
                         .flatten()
                     {
                         Some(resp) => {
+                            out.ids.push(resp.id);
                             let k = kind(&resp.body);
-                            if k != "Ok" && !samples.contains_key(&k) {
+                            if k != "Ok" && !out.samples.contains_key(&k) {
                                 let mut s = format!("{:?}", resp.body);
                                 s.truncate(300);
-                                samples.insert(k.clone(), s);
+                                out.samples.insert(k.clone(), s);
                             }
                             k
                         }
@@ -270,15 +308,21 @@ fn drive(
                     if k == "NotLeader" {
                         moved.store(true, Ordering::Release);
                     }
+                    if let Some(e) = ended.get() {
+                        let ms = now.saturating_duration_since(*e).as_millis() as u64;
+                        out.late_max_ms = out.late_max_ms.max(ms);
+                        *out.late.entry(k.clone()).or_default() += 1;
+                    }
                     if now >= window.0 && now < window.1 {
-                        *counted.entry(k).or_default() += 1;
+                        *out.counted.entry(k).or_default() += 1;
                     }
                     answered.fetch_add(1, Ordering::AcqRel);
                 }
-                (counted, samples, broken)
+                out
             })
         };
         let mut w = BufWriter::new(s.try_clone().unwrap());
+        let first_id = id + 1;
         let mut leg_sent = 0u64;
         let mut last_progress = (0u64, Instant::now());
         let mut write_failed = false;
@@ -307,7 +351,7 @@ fn drive(
                 id,
                 kind: RequestKind::Put {
                     key: key(t.lo + splitmix(t.seed ^ id) % width),
-                    value: val.clone(),
+                    value: value_of(t.seed, id, value),
                 },
                 session: None,
             };
@@ -323,32 +367,69 @@ fn drive(
         }
         let _ = w.flush();
         drop(w);
-        done.store(true, Ordering::Release);
-        let deadline = Instant::now() + DRAIN;
-        while answered.load(Ordering::Acquire) < leg_sent && Instant::now() < deadline {
-            if reader.is_finished() {
-                break;
+        let _ = ended.set(Instant::now());
+        let interrupted = !stop.load(Ordering::Relaxed);
+        let (seed, lo) = (t.seed, t.lo);
+        closers.push(thread::spawn(move || {
+            let deadline = Instant::now() + DRAIN;
+            while answered.load(Ordering::Acquire) < leg_sent
+                && Instant::now() < deadline
+                && !reader.is_finished()
+            {
+                thread::sleep(Duration::from_millis(5));
             }
-            thread::sleep(Duration::from_millis(1));
-        }
-        // Unblocks the reader if answers are still missing.
-        let _ = s.shutdown(Shutdown::Both);
-        let (counted, samples, broken) = reader.join().unwrap();
-        let a = answered.load(Ordering::Acquire);
+            // Unblocks the reader if answers are still missing.
+            let _ = s.shutdown(Shutdown::Both);
+            let read = reader.join().unwrap();
+            let mut got = vec![false; leg_sent as usize];
+            for i in &read.ids {
+                if (first_id..first_id + leg_sent).contains(i) {
+                    got[(i - first_id) as usize] = true;
+                }
+            }
+            let missing: Vec<(Vec<u8>, Vec<u8>)> = got
+                .iter()
+                .enumerate()
+                .filter(|(_, g)| !**g)
+                .map(|(j, _)| {
+                    let i = first_id + j as u64;
+                    (
+                        key(lo + splitmix(seed ^ i) % width),
+                        value_of(seed, i, value),
+                    )
+                })
+                .collect();
+            // A stalled leg is shut down on purpose; it is counted in
+            // `stalls`. A leg that broke on its own while running is an error.
+            let error = ((read.broken || write_failed) && !stalled && interrupted).then(|| {
+                format!(
+                    "leg to {laddr} broke with {} of {leg_sent} answered",
+                    read.ids.len()
+                )
+            });
+            (leg_sent, read, missing, error, interrupted)
+        }));
+    }
+    for c in closers {
+        let (leg_sent, read, missing, error, interrupted) = c.join().unwrap();
         res.sent += leg_sent;
-        res.answered += a;
-        res.unanswered += leg_sent - a;
-        for (k, n) in counted {
+        res.answered += read.ids.len() as u64;
+        res.unanswered.extend(missing);
+        for (k, n) in read.counted {
             *res.window.entry(k).or_default() += n;
         }
-        for (k, s) in samples {
+        // Only a leg cut short (NotLeader, stall, break) has late answers
+        // worth counting; the last leg's are the run's ordinary drain.
+        if interrupted {
+            for (k, n) in read.late {
+                *res.late.entry(k).or_default() += n;
+            }
+            res.late_max_ms = res.late_max_ms.max(read.late_max_ms);
+        }
+        for (k, s) in read.samples {
             res.samples.entry(k).or_insert(s);
         }
-        // A stalled leg is shut down on purpose; it is counted in `stalls`.
-        if (broken || write_failed) && !stalled && !stop.load(Ordering::Relaxed) && a < leg_sent {
-            res.errors
-                .push(format!("leg to {laddr} broke after {a} of {leg_sent}"));
-        }
+        res.errors.extend(error);
     }
     res
 }
@@ -356,6 +437,7 @@ fn drive(
 fn main() {
     let args = Args::parse();
     assert!(args.shards >= 1 && args.conns >= 1 && args.depth >= 1);
+    assert!(args.value >= 32, "--value must hold the 32-byte put tag");
     let rkv = args.rkv.clone().unwrap_or_else(|| {
         std::env::current_exe()
             .unwrap()
@@ -447,7 +529,10 @@ fn main() {
     let results: Vec<ConnResult> = handles.into_iter().map(|h| h.join().unwrap()).collect();
 
     let mut kinds: BTreeMap<String, u64> = BTreeMap::new();
-    let (mut sent, mut answered, mut unanswered, mut reroutes, mut stalls) = (0, 0, 0, 0, 0);
+    let (mut sent, mut answered, mut reroutes, mut stalls) = (0, 0, 0, 0);
+    let mut unanswered: Vec<(Vec<u8>, Vec<u8>)> = Vec::new();
+    let mut late: BTreeMap<String, u64> = BTreeMap::new();
+    let mut late_max_ms = 0;
     let mut errors = Vec::new();
     let mut samples: BTreeMap<String, String> = BTreeMap::new();
     for r in &results {
@@ -456,7 +541,11 @@ fn main() {
         }
         sent += r.sent;
         answered += r.answered;
-        unanswered += r.unanswered;
+        unanswered.extend(r.unanswered.iter().cloned());
+        for (k, n) in &r.late {
+            *late.entry(k.clone()).or_default() += n;
+        }
+        late_max_ms = late_max_ms.max(r.late_max_ms);
         reroutes += r.reroutes;
         stalls += r.stalls;
         for (k, n) in &r.window {
@@ -471,6 +560,20 @@ fn main() {
         terms_after.insert(d.id, admin.leader(d.id).ok().map(|(_, st)| st.term));
     }
     errors.truncate(20);
+    // Read back puts that were never answered (up to READBACK of them):
+    // was each one applied anyway?
+    let mut readback: BTreeMap<&str, u64> = BTreeMap::new();
+    let mut c = ShardedClient::new(map.clone());
+    c.timeout = Duration::from_secs(30);
+    for (k, v) in unanswered.iter().take(READBACK) {
+        let class = match c.get(k) {
+            Ok(Some(got)) if &got == v => "applied",
+            Ok(Some(_)) => "other_value",
+            Ok(None) => "absent",
+            Err(_) => "read_failed",
+        };
+        *readback.entry(class).or_default() += 1;
+    }
     let cpu: BTreeMap<String, Option<u64>> = before
         .iter()
         .map(|(k, b)| (k.clone(), b.zip(after[k]).map(|(b, a)| a - b)))
@@ -493,7 +596,10 @@ fn main() {
         "window_kinds": kinds,
         "sent": sent,
         "answered": answered,
-        "unanswered": unanswered,
+        "unanswered": unanswered.len(),
+        "unanswered_readback": readback,
+        "late_kinds": late,
+        "late_max_ms": late_max_ms,
         "reroutes": reroutes,
         "stalls": stalls,
         "errors": errors,

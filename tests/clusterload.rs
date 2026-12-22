@@ -35,18 +35,21 @@ fn clusterload_counts_answered_puts_on_every_shard() {
     assert_eq!(line["leaders"].as_object().unwrap().len(), 2);
     assert!(line["ok"].as_u64().unwrap() > 0, "{line}");
     assert_eq!(line["errors"].as_array().unwrap().len(), 0, "{line}");
-    // Puts go unanswered only on a leg given up after a stall (a deposed
-    // leader can drop what it proposed), at most a window's worth each.
+    // Every put is answered or listed as unanswered, and every unanswered
+    // one (up to the read-back cap) is read back and classified.
     let (sent, answered) = (
         line["sent"].as_u64().unwrap(),
         line["answered"].as_u64().unwrap(),
     );
     let unanswered = line["unanswered"].as_u64().unwrap();
     assert_eq!(sent, answered + unanswered, "{line}");
-    assert!(
-        unanswered <= line["stalls"].as_u64().unwrap() * 16,
-        "{line}"
-    );
+    let classified: u64 = line["unanswered_readback"]
+        .as_object()
+        .unwrap()
+        .values()
+        .map(|v| v.as_u64().unwrap())
+        .sum();
+    assert_eq!(classified, unanswered.min(5_000), "{line}");
     assert_eq!(line["terms_before"].as_object().unwrap().len(), 2);
     // A leader change under load is answered NotLeader (the worker then
     // goes to the new leader) or Timeout (a new leader not caught up yet);
