@@ -1,5 +1,6 @@
 //! clusterload: a short run against real `rkv` processes answers puts on
-//! every shard and reports a leader for each.
+//! every shard, reports a leader and a term for each, and leaves no put
+//! unanswered.
 
 mod common;
 
@@ -34,13 +35,26 @@ fn clusterload_counts_answered_puts_on_every_shard() {
     assert_eq!(line["leaders"].as_object().unwrap().len(), 2);
     assert!(line["ok"].as_u64().unwrap() > 0, "{line}");
     assert_eq!(line["errors"].as_array().unwrap().len(), 0, "{line}");
-    assert_eq!(line["sent"], line["answered"], "{line}");
-    let ok = line["ok"].as_u64().unwrap();
-    let all: u64 = line["window_kinds"]
-        .as_object()
-        .unwrap()
-        .values()
-        .map(|v| v.as_u64().unwrap())
-        .sum();
-    assert_eq!(ok, all, "every counted answer is Ok: {line}");
+    // Puts go unanswered only on a leg given up after a stall (a deposed
+    // leader can drop what it proposed), at most a window's worth each.
+    let (sent, answered) = (
+        line["sent"].as_u64().unwrap(),
+        line["answered"].as_u64().unwrap(),
+    );
+    let unanswered = line["unanswered"].as_u64().unwrap();
+    assert_eq!(sent, answered + unanswered, "{line}");
+    assert!(
+        unanswered <= line["stalls"].as_u64().unwrap() * 16,
+        "{line}"
+    );
+    assert_eq!(line["terms_before"].as_object().unwrap().len(), 2);
+    // A leader change under load is answered NotLeader (the worker then
+    // goes to the new leader) or Timeout (a new leader not caught up yet);
+    // anything else is a failure.
+    for (k, _) in line["window_kinds"].as_object().unwrap() {
+        assert!(
+            ["Ok", "NotLeader", "Timeout"].contains(&k.as_str()),
+            "unexpected answer {k}: {line}"
+        );
+    }
 }

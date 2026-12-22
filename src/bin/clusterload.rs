@@ -6,6 +6,9 @@
 //! replicated on all 3 nodes. Then opens `--conns` connections to each shard's
 //! leader and pipelines puts of `--value`-byte values on each, keeping at
 //! most `--depth` unanswered. Keys are random within the shard's range.
+//! A connection that gets `NotLeader`, stalls or breaks goes to the shard's
+//! leader again; the JSON counts those reroutes, the puts left unanswered
+//! and each shard's Raft term before and after (a rise is an election).
 //!
 //! The run lasts `--warmup` plus `--secs` seconds. Only answers that arrive
 //! in the last `--secs` are counted, by kind. It also records each node's and
@@ -26,7 +29,7 @@ use lsm::replicated::{
 use std::collections::BTreeMap;
 use std::fs;
 use std::io::{BufWriter, Write};
-use std::net::TcpStream;
+use std::net::{Shutdown, TcpStream};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -56,6 +59,9 @@ struct Args {
     /// as in the single-node fill rows.
     #[arg(long)]
     sync: bool,
+    /// Passed to every `rkv server` (its default when absent).
+    #[arg(long)]
+    election_tick: Option<u64>,
     /// Node i listens on base + 100 * (i - 1), shard s on that + s.
     #[arg(long, default_value_t = 24_000)]
     base_port: u16,
@@ -82,7 +88,7 @@ fn addr(base: u16, i: u64) -> String {
     format!("127.0.0.1:{}", base + 100 * (i as u16 - 1))
 }
 
-fn spawn(rkv: &Path, dir: &Path, id: u64, peers: &[String], sync: bool) -> Proc {
+fn spawn(rkv: &Path, dir: &Path, id: u64, peers: &[String], args: &Args) -> Proc {
     let ndir = dir.join(format!("n{id}"));
     fs::create_dir_all(&ndir).unwrap();
     let log = fs::File::create(dir.join(format!("n{id}.log"))).unwrap();
@@ -94,8 +100,11 @@ fn spawn(rkv: &Path, dir: &Path, id: u64, peers: &[String], sync: bool) -> Proc 
         .arg(&ndir)
         .stdout(Stdio::null())
         .stderr(log);
-    if !sync {
+    if !args.sync {
         cmd.arg("--no-sync");
+    }
+    if let Some(e) = args.election_tick {
+        cmd.arg("--election-tick").arg(e.to_string());
     }
     for p in peers {
         cmd.arg("--peer").arg(p);
@@ -147,27 +156,43 @@ fn kind(body: &ResponseBody) -> String {
     s.split(['(', ' ', '{']).next().unwrap_or("").to_string()
 }
 
+#[derive(Default)]
 struct ConnResult {
     sent: u64,
     answered: u64,
+    /// Puts sent on a connection that was given up before answering them.
+    unanswered: u64,
+    /// Times this worker went to the shard's leader again: after a
+    /// `NotLeader`, a stall (`STALL` with the window full and no answer)
+    /// or a broken connection.
+    reroutes: u64,
+    stalls: u64,
     /// Answers in the counted window, by kind.
     window: BTreeMap<String, u64>,
     /// The first answer of each kind other than `Ok`, in full.
     samples: BTreeMap<String, String>,
-    error: Option<String>,
+    errors: Vec<String>,
 }
 
-/// Where one connection sends: a shard leader's address and the shard's
-/// key range [lo, hi), with the seed for its keys.
+/// What one worker drives: a shard (found through `map`), its key range
+/// [lo, hi), and the seed for its keys.
 struct Target {
-    laddr: String,
+    shard: u64,
+    map: ShardMap,
     lo: u64,
     hi: u64,
     seed: u64,
 }
 
-/// One pipelined connection: puts to random keys in the target's range
-/// until `stop`, then drain what is unanswered.
+/// No answer for this long with the window full: ask for the leader again.
+const STALL: Duration = Duration::from_secs(1);
+/// How long a leg waits for its unanswered puts once it stops sending.
+const DRAIN: Duration = Duration::from_secs(2);
+
+/// One worker: pipelined puts to random keys in the target's range until
+/// `stop`. Each leg connects to the shard's current leader; a `NotLeader`
+/// answer, a stall or a broken connection ends the leg, and the next one
+/// asks for the leader again. Request ids keep counting across legs.
 fn drive(
     t: Target,
     depth: u64,
@@ -175,96 +200,157 @@ fn drive(
     window: (Instant, Instant),
     stop: Arc<AtomicBool>,
 ) -> ConnResult {
-    let Target {
-        laddr,
-        lo,
-        hi,
-        seed,
-    } = t;
-    let s = TcpStream::connect(&laddr).unwrap();
-    s.set_nodelay(true).unwrap();
-    s.set_read_timeout(Some(Duration::from_secs(30))).unwrap();
-    let mut r = s.try_clone().unwrap();
-    let sent = Arc::new(AtomicU64::new(0));
-    let answered = Arc::new(AtomicU64::new(0));
-    let done_sending = Arc::new(AtomicBool::new(false));
-    let reader = {
-        let (sent, answered, done) = (sent.clone(), answered.clone(), done_sending.clone());
-        thread::spawn(move || {
-            let mut counted: BTreeMap<String, u64> = BTreeMap::new();
-            let mut samples: BTreeMap<String, String> = BTreeMap::new();
-            let mut error = None;
-            loop {
-                let n = answered.load(Ordering::Acquire);
-                if done.load(Ordering::Acquire) && n == sent.load(Ordering::Acquire) {
-                    break;
-                }
-                let frame = match read_frame(&mut r) {
-                    Ok(f) => f,
-                    Err(e) => {
-                        error = Some(format!("read after {n} answers: {e}"));
+    let mut admin = Admin::new(t.map.clone());
+    admin.timeout = Duration::from_secs(5);
+    let width = t.hi - t.lo;
+    let val: Vec<u8> = (0..value).map(|j| (j % 251) as u8).collect();
+    let mut res = ConnResult::default();
+    let mut id = 0u64;
+    let mut first = true;
+    while !stop.load(Ordering::Relaxed) {
+        if !first {
+            res.reroutes += 1;
+        }
+        first = false;
+        let laddr = match admin.leader(t.shard) {
+            Ok((n, _)) => t.map.shard_addr(n, t.shard).unwrap(),
+            Err(e) => {
+                res.errors.push(format!("leader of {}: {e:?}", t.shard));
+                thread::sleep(Duration::from_millis(50));
+                continue;
+            }
+        };
+        let s = match TcpStream::connect(&laddr) {
+            Ok(s) => s,
+            Err(e) => {
+                res.errors.push(format!("connect {laddr}: {e}"));
+                thread::sleep(Duration::from_millis(50));
+                continue;
+            }
+        };
+        s.set_nodelay(true).unwrap();
+        let mut r = s.try_clone().unwrap();
+        let sent = Arc::new(AtomicU64::new(0));
+        let answered = Arc::new(AtomicU64::new(0));
+        let done = Arc::new(AtomicBool::new(false));
+        let moved = Arc::new(AtomicBool::new(false));
+        let reader = {
+            let (sent, answered, done, moved) =
+                (sent.clone(), answered.clone(), done.clone(), moved.clone());
+            thread::spawn(move || {
+                let mut counted: BTreeMap<String, u64> = BTreeMap::new();
+                let mut samples: BTreeMap<String, String> = BTreeMap::new();
+                let mut broken = false;
+                loop {
+                    if done.load(Ordering::Acquire)
+                        && answered.load(Ordering::Acquire) == sent.load(Ordering::Acquire)
+                    {
                         break;
                     }
-                };
-                let now = Instant::now();
-                let k = match (frame.0 == TAG_RESPONSE)
-                    .then(|| Response::decode(&frame.1))
-                    .flatten()
-                {
-                    Some(resp) => {
-                        let k = kind(&resp.body);
-                        if k != "Ok" && !samples.contains_key(&k) {
-                            let mut s = format!("{:?}", resp.body);
-                            s.truncate(300);
-                            samples.insert(k.clone(), s);
+                    let Ok(frame) = read_frame(&mut r) else {
+                        broken = true;
+                        break;
+                    };
+                    let now = Instant::now();
+                    let k = match (frame.0 == TAG_RESPONSE)
+                        .then(|| Response::decode(&frame.1))
+                        .flatten()
+                    {
+                        Some(resp) => {
+                            let k = kind(&resp.body);
+                            if k != "Ok" && !samples.contains_key(&k) {
+                                let mut s = format!("{:?}", resp.body);
+                                s.truncate(300);
+                                samples.insert(k.clone(), s);
+                            }
+                            k
                         }
-                        k
+                        None => "undecodable".into(),
+                    };
+                    if k == "NotLeader" {
+                        moved.store(true, Ordering::Release);
                     }
-                    None => "undecodable".into(),
-                };
-                if now >= window.0 && now < window.1 {
-                    *counted.entry(k).or_default() += 1;
+                    if now >= window.0 && now < window.1 {
+                        *counted.entry(k).or_default() += 1;
+                    }
+                    answered.fetch_add(1, Ordering::AcqRel);
                 }
-                answered.fetch_add(1, Ordering::AcqRel);
-            }
-            (counted, samples, error)
-        })
-    };
-    let width = hi - lo;
-    let val: Vec<u8> = (0..value).map(|j| (j % 251) as u8).collect();
-    let mut w = BufWriter::new(s);
-    let mut i = 0u64;
-    while !stop.load(Ordering::Relaxed) {
-        if i - answered.load(Ordering::Acquire) >= depth {
-            w.flush().unwrap();
-            thread::yield_now();
-            continue;
-        }
-        i += 1;
-        let req = Request {
-            id: i,
-            kind: RequestKind::Put {
-                key: key(lo + splitmix(seed ^ i) % width),
-                value: val.clone(),
-            },
-            session: None,
+                (counted, samples, broken)
+            })
         };
-        write_frame(&mut w, TAG_REQUEST, &req.encode()).unwrap();
-        sent.store(i, Ordering::Release);
-        if i.is_multiple_of(16) {
-            w.flush().unwrap();
+        let mut w = BufWriter::new(s.try_clone().unwrap());
+        let mut leg_sent = 0u64;
+        let mut last_progress = (0u64, Instant::now());
+        let mut write_failed = false;
+        let mut stalled = false;
+        while !stop.load(Ordering::Relaxed) && !moved.load(Ordering::Acquire) {
+            let a = answered.load(Ordering::Acquire);
+            if a != last_progress.0 {
+                last_progress = (a, Instant::now());
+            }
+            if leg_sent - a >= depth {
+                if w.flush().is_err() {
+                    write_failed = true;
+                    break;
+                }
+                if last_progress.1.elapsed() > STALL {
+                    res.stalls += 1;
+                    stalled = true;
+                    break;
+                }
+                thread::yield_now();
+                continue;
+            }
+            id += 1;
+            leg_sent += 1;
+            let req = Request {
+                id,
+                kind: RequestKind::Put {
+                    key: key(t.lo + splitmix(t.seed ^ id) % width),
+                    value: val.clone(),
+                },
+                session: None,
+            };
+            if write_frame(&mut w, TAG_REQUEST, &req.encode()).is_err() {
+                write_failed = true;
+                break;
+            }
+            sent.store(leg_sent, Ordering::Release);
+            if leg_sent.is_multiple_of(16) && w.flush().is_err() {
+                write_failed = true;
+                break;
+            }
+        }
+        let _ = w.flush();
+        drop(w);
+        done.store(true, Ordering::Release);
+        let deadline = Instant::now() + DRAIN;
+        while answered.load(Ordering::Acquire) < leg_sent && Instant::now() < deadline {
+            if reader.is_finished() {
+                break;
+            }
+            thread::sleep(Duration::from_millis(1));
+        }
+        // Unblocks the reader if answers are still missing.
+        let _ = s.shutdown(Shutdown::Both);
+        let (counted, samples, broken) = reader.join().unwrap();
+        let a = answered.load(Ordering::Acquire);
+        res.sent += leg_sent;
+        res.answered += a;
+        res.unanswered += leg_sent - a;
+        for (k, n) in counted {
+            *res.window.entry(k).or_default() += n;
+        }
+        for (k, s) in samples {
+            res.samples.entry(k).or_insert(s);
+        }
+        // A stalled leg is shut down on purpose; it is counted in `stalls`.
+        if (broken || write_failed) && !stalled && !stop.load(Ordering::Relaxed) && a < leg_sent {
+            res.errors
+                .push(format!("leg to {laddr} broke after {a} of {leg_sent}"));
         }
     }
-    w.flush().unwrap();
-    done_sending.store(true, Ordering::Release);
-    let (window, samples, error) = reader.join().unwrap();
-    ConnResult {
-        sent: i,
-        answered: answered.load(Ordering::Acquire),
-        window,
-        samples,
-        error,
-    }
+    res
 }
 
 fn main() {
@@ -293,7 +379,7 @@ fn main() {
         .collect();
     let procs: Vec<Proc> = ids
         .iter()
-        .map(|i| spawn(&rkv, &dir, *i, &peers, args.sync))
+        .map(|i| spawn(&rkv, &dir, *i, &peers, &args))
         .collect();
     let pids: BTreeMap<u64, String> = ids
         .iter()
@@ -317,12 +403,11 @@ fn main() {
     assert_eq!(map.shards.len() as u64, args.shards, "split count");
     let admin = Admin::new(map.clone());
     let mut leaders: BTreeMap<u64, u64> = BTreeMap::new();
-    let mut targets = Vec::new();
+    let mut terms_before: BTreeMap<u64, u64> = BTreeMap::new();
     for d in &map.shards {
-        let (leader, _) = admin.leader(d.id).unwrap();
+        let (leader, st) = admin.leader(d.id).unwrap();
         leaders.insert(d.id, leader);
-        let laddr = map.shard_addr(leader, d.id).unwrap();
-        targets.push((d.id, laddr, pos(&d.start, false), pos(&d.end, true)));
+        terms_before.insert(d.id, st.term);
     }
 
     let stop = Arc::new(AtomicBool::new(false));
@@ -330,13 +415,14 @@ fn main() {
     let w0 = t0 + Duration::from_secs_f64(args.warmup);
     let w1 = w0 + Duration::from_secs_f64(args.secs);
     let mut handles = Vec::new();
-    for (shard, laddr, lo, hi) in &targets {
+    for d in &map.shards {
         for k in 0..args.conns {
             let target = Target {
-                laddr: laddr.clone(),
-                lo: *lo,
-                hi: *hi,
-                seed: splitmix((*shard << 20) ^ k as u64),
+                shard: d.id,
+                map: map.clone(),
+                lo: pos(&d.start, false),
+                hi: pos(&d.end, true),
+                seed: splitmix((d.id << 20) ^ k as u64),
             };
             let (depth, value, stop) = (args.depth, args.value, stop.clone());
             handles.push(thread::spawn(move || {
@@ -361,7 +447,7 @@ fn main() {
     let results: Vec<ConnResult> = handles.into_iter().map(|h| h.join().unwrap()).collect();
 
     let mut kinds: BTreeMap<String, u64> = BTreeMap::new();
-    let (mut sent, mut answered) = (0, 0);
+    let (mut sent, mut answered, mut unanswered, mut reroutes, mut stalls) = (0, 0, 0, 0, 0);
     let mut errors = Vec::new();
     let mut samples: BTreeMap<String, String> = BTreeMap::new();
     for r in &results {
@@ -370,14 +456,21 @@ fn main() {
         }
         sent += r.sent;
         answered += r.answered;
+        unanswered += r.unanswered;
+        reroutes += r.reroutes;
+        stalls += r.stalls;
         for (k, n) in &r.window {
             *kinds.entry(k.clone()).or_default() += n;
         }
-        if let Some(e) = &r.error {
-            errors.push(e.clone());
-        }
+        errors.extend(r.errors.iter().cloned());
     }
     let ok = kinds.get("Ok").copied().unwrap_or(0);
+    // A term past the first one is at least one election during the run.
+    let mut terms_after: BTreeMap<u64, Option<u64>> = BTreeMap::new();
+    for d in &map.shards {
+        terms_after.insert(d.id, admin.leader(d.id).ok().map(|(_, st)| st.term));
+    }
+    errors.truncate(20);
     let cpu: BTreeMap<String, Option<u64>> = before
         .iter()
         .map(|(k, b)| (k.clone(), b.zip(after[k]).map(|(b, a)| a - b)))
@@ -391,12 +484,18 @@ fn main() {
         "secs": args.secs,
         "warmup": args.warmup,
         "sync": args.sync,
+        "election_tick": args.election_tick,
         "leaders": leaders,
+        "terms_before": terms_before,
+        "terms_after": terms_after,
         "ok": ok,
         "ok_per_sec": ok as f64 / args.secs,
         "window_kinds": kinds,
         "sent": sent,
         "answered": answered,
+        "unanswered": unanswered,
+        "reroutes": reroutes,
+        "stalls": stalls,
         "errors": errors,
         "samples": samples,
         "cpu_ticks": cpu,
