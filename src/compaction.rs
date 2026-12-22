@@ -311,12 +311,17 @@ impl DbInner {
             self.stats
                 .trivial_moves
                 .fetch_add(c.inputs.len() as u64, AO::Relaxed);
+            let moved: u64 = c.inputs.iter().map(|f| f.meta.size).sum();
+            self.level_counters(out_level)
+                .moved_bytes
+                .fetch_add(moved, AO::Relaxed);
             return Ok(true);
         }
 
         let bounds = self.versions.bounds();
         let mut children: Vec<Box<dyn InternalIterator>> = Vec::new();
         let mut read_bytes = 0u64;
+        let read_input: u64 = c.inputs.iter().map(|f| f.meta.size).sum();
         for f in c.inputs.iter().chain(c.parents.iter()) {
             read_bytes += f.meta.size;
             children.push(Box::new(self.opener.open_table(f.meta.number)?.iter()));
@@ -428,7 +433,18 @@ impl DbInner {
             .compaction_write_bytes
             .fetch_add(write_bytes, AO::Relaxed);
         self.stats.compactions.fetch_add(1, AO::Relaxed);
+        let lc = self.level_counters(out_level);
+        lc.compactions.fetch_add(1, AO::Relaxed);
+        lc.read_input_bytes.fetch_add(read_input, AO::Relaxed);
+        lc.read_parent_bytes
+            .fetch_add(read_bytes - read_input, AO::Relaxed);
+        lc.write_bytes.fetch_add(write_bytes, AO::Relaxed);
         Ok(true)
+    }
+
+    fn level_counters(&self, out_level: usize) -> &crate::db::LevelCounters {
+        let n = self.stats.by_level.len();
+        &self.stats.by_level[out_level.min(n - 1)]
     }
 }
 

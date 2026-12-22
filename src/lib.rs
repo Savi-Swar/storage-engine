@@ -37,7 +37,7 @@ pub mod version;
 pub mod wal;
 pub mod zone_check;
 
-pub use db::{Db, DbIterator, Options, Snapshot, StatsSnapshot, WriteOp};
+pub use db::{Db, DbIterator, LevelCompactionStats, Options, Snapshot, StatsSnapshot, WriteOp};
 
 /// Deliberately broken behaviour for negative-control runs of the
 /// simulation (`docs/simulation.md`): only with the `negative-controls`

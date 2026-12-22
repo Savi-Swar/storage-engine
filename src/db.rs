@@ -125,6 +125,26 @@ impl Options {
     }
 }
 
+/// One output level's compaction counters (see `Stats::by_level`).
+#[derive(Default)]
+pub struct LevelCounters {
+    pub compactions: AtomicU64,
+    pub read_input_bytes: AtomicU64,
+    pub read_parent_bytes: AtomicU64,
+    pub write_bytes: AtomicU64,
+    pub moved_bytes: AtomicU64,
+}
+
+/// A snapshot of one output level's compaction counters.
+#[derive(Clone, Debug, Serialize, Default, PartialEq, Eq)]
+pub struct LevelCompactionStats {
+    pub compactions: u64,
+    pub read_input_bytes: u64,
+    pub read_parent_bytes: u64,
+    pub write_bytes: u64,
+    pub moved_bytes: u64,
+}
+
 /// Monotonic counters. All byte counts are what the engine itself wrote.
 #[derive(Default)]
 pub struct Stats {
@@ -138,6 +158,12 @@ pub struct Stats {
     /// Files moved down a level without a rewrite (one L0 compaction can
     /// move several).
     pub trivial_moves: AtomicU64,
+    /// Per output level (index = the level a compaction writes into; the
+    /// last slot also takes any deeper level): compactions that merged,
+    /// bytes read from the upper level's inputs, bytes read from the
+    /// output level's overlapping files, bytes written, and bytes moved
+    /// down without a rewrite. Diagnostic: where compaction's bytes go.
+    pub by_level: [LevelCounters; 8],
     pub stalls: AtomicU64,
     pub stall_micros: AtomicU64,
     pub bloom_rejects: AtomicU64,
@@ -208,6 +234,9 @@ pub struct StatsSnapshot {
     pub write_amplification: f64,
     /// Per level: (file count, bytes).
     pub levels: Vec<(usize, u64)>,
+    /// Compaction counters by output level (`Stats::by_level`); entry 0 is
+    /// always empty, entry 1 is L0 -> L1.
+    pub compaction_by_level: Vec<LevelCompactionStats>,
 }
 
 /// Table cache + block cache; implements `TableSource` for iterators.
@@ -1466,6 +1495,18 @@ impl DbInner {
             },
             levels: (0..v.levels.len())
                 .map(|l| (v.levels[l].len(), v.level_bytes(l)))
+                .collect(),
+            compaction_by_level: s
+                .by_level
+                .iter()
+                .take(v.levels.len().min(s.by_level.len()))
+                .map(|c| LevelCompactionStats {
+                    compactions: c.compactions.load(AO::Relaxed),
+                    read_input_bytes: c.read_input_bytes.load(AO::Relaxed),
+                    read_parent_bytes: c.read_parent_bytes.load(AO::Relaxed),
+                    write_bytes: c.write_bytes.load(AO::Relaxed),
+                    moved_bytes: c.moved_bytes.load(AO::Relaxed),
+                })
                 .collect(),
         }
     }

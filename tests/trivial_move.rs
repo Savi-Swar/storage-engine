@@ -50,6 +50,11 @@ fn disjoint_l0_files_move_to_l1_without_a_rewrite() {
         assert_eq!(s.levels[1].0, 4, "levels {:?}", s.levels);
         assert_eq!(s.compaction_write_bytes, 0, "{s:?}");
         assert_eq!(s.trivial_moves, 4, "{s:?}");
+        // By output level: the four files moved into L1, nothing merged.
+        let l1 = &s.compaction_by_level[1];
+        assert_eq!(l1.compactions, 0, "{s:?}");
+        assert_eq!(l1.write_bytes, 0, "{s:?}");
+        assert_eq!(l1.moved_bytes, s.levels[1].1, "{s:?}");
         db.check_level_invariants().unwrap();
         check(&db, 0..400, "a");
     }
@@ -74,6 +79,22 @@ fn overlapping_l0_files_are_merged_and_the_newest_wins() {
     let s = db.stats();
     assert_eq!(s.trivial_moves, 0, "{s:?}");
     assert!(s.compaction_write_bytes > 0, "{s:?}");
+    // By output level: one L0 -> L1 merge holds every byte compaction
+    // read and wrote; the inputs were the four L0 files, L1 was empty.
+    let l1 = &s.compaction_by_level[1];
+    assert_eq!(l1.compactions, 1, "{s:?}");
+    assert_eq!(l1.write_bytes, s.compaction_write_bytes, "{s:?}");
+    assert_eq!(l1.read_input_bytes, s.compaction_read_bytes, "{s:?}");
+    assert_eq!(l1.read_parent_bytes, 0, "{s:?}");
+    assert_eq!(l1.moved_bytes, 0, "{s:?}");
+    let other: u64 = s
+        .compaction_by_level
+        .iter()
+        .enumerate()
+        .filter(|(i, _)| *i != 1)
+        .map(|(_, c)| c.write_bytes + c.moved_bytes + c.compactions)
+        .sum();
+    assert_eq!(other, 0, "{s:?}");
     assert_eq!(s.levels[0].0, 0, "levels {:?}", s.levels);
     db.check_level_invariants().unwrap();
     check(&db, 0..150, "a");
