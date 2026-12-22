@@ -1,0 +1,86 @@
+{
+ "job-1": {
+  "b": {
+   "runs": 6,
+   "util": 0.91,
+   "client_us": 8.22,
+   "background_us": 1.15
+  },
+  "c": {
+   "runs": 6,
+   "util": 0.857,
+   "client_us": 6.65,
+   "background_us": 1.09
+  }
+ },
+ "job-2": {
+  "b": {
+   "runs": 6,
+   "util": 0.907,
+   "client_us": 8.19,
+   "background_us": 1.14
+  },
+  "c": {
+   "runs": 6,
+   "util": 0.763,
+   "client_us": 5.73,
+   "background_us": 1.11
+  }
+ },
+ "job-3": {
+  "b": {
+   "runs": 6,
+   "util": 0.957,
+   "client_us": 9.51,
+   "background_us": 2.03
+  },
+  "c": {
+   "runs": 6,
+   "util": 0.963,
+   "client_us": 9.06,
+   "background_us": 2.03
+  }
+ },
+ "job-4": {
+  "b": {
+   "runs": 6,
+   "util": 0.915,
+   "client_us": 11.5,
+   "background_us": 1.62
+  },
+  "c": {
+   "runs": 6,
+   "util": 0.882,
+   "client_us": 7.91,
+   "background_us": 1.37
+  }
+ },
+ "job-5": {
+  "b": {
+   "runs": 6,
+   "util": 0.944,
+   "client_us": 9.63,
+   "background_us": 2.03
+  },
+  "c": {
+   "runs": 6,
+   "util": 0.962,
+   "client_us": 9.25,
+   "background_us": 2.06
+  }
+ },
+ "job-6": {
+  "b": {
+   "runs": 6,
+   "util": 0.907,
+   "client_us": 10.6,
+   "background_us": 1.45
+  },
+  "c": {
+   "runs": 6,
+   "util": 0.867,
+   "client_us": 7.49,
+   "background_us": 1.3
+  }
+ }
+}

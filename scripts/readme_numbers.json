@@ -648,6 +648,80 @@
    ]
   },
   {
+   "text": "On Linux runners (Dec 22), fillrandom with 8,000,000 records of 100 B values, WAL on, no fsync, 8 client threads, 4 vCPUs: main ran at 277k to 391k writes/s and a concurrent-insert change at 341k to 445k, the median of 6 runs in each of 6 jobs on 4 CPU models, under 500k in every job; the change did not merge",
+   "checks": [
+    {
+     "value": "Dec 22",
+     "why": "date of the scored runs (prediction.md, outcome.md)"
+    },
+    {
+     "value": "8,000,000",
+     "expr": "f(min(r for j in load('results/fillbench/2026-12-22-fill-500k/scored.json')['jobs'] for b in 'bc' for r in j['same_work_R'][b]['verified_rows']), ',')"
+    },
+    {
+     "value": "100 B",
+     "expr": "grep('results/fillbench/2026-12-22-fill-500k/job.sh', r'fillrandom --records \\d+ --value-size (\\d+)') + ' B'"
+    },
+    {
+     "value": "8 client threads",
+     "expr": "grep('results/fillbench/2026-12-22-fill-500k/job.sh', r'--threads (\\d+)') + ' client threads'"
+    },
+    {
+     "value": "4 vCPUs",
+     "expr": "' '.join({grep('results/fillbench/2026-12-22-fill-500k/scored/job-%d/machine.txt' % i, r'^CPU\\(s\\):\\s+(\\d+)') for i in [1, 2, 3, 4, 5, 6]}) + ' vCPUs'"
+    },
+    {
+     "value": "277k",
+     "expr": "k(min(j['b_R_median'] for j in load('results/fillbench/2026-12-22-fill-500k/scored.json')['jobs']))"
+    },
+    {
+     "value": "391k",
+     "expr": "k(max(j['b_R_median'] for j in load('results/fillbench/2026-12-22-fill-500k/scored.json')['jobs']))"
+    },
+    {
+     "value": "341k",
+     "expr": "k(min(j['c_R_median'] for j in load('results/fillbench/2026-12-22-fill-500k/scored.json')['jobs']))"
+    },
+    {
+     "value": "445k",
+     "expr": "k(max(j['c_R_median'] for j in load('results/fillbench/2026-12-22-fill-500k/scored.json')['jobs']))"
+    },
+    {
+     "value": "6 runs",
+     "expr": "str(min(j['c_R_runs'] for j in load('results/fillbench/2026-12-22-fill-500k/scored.json')['jobs'])) + ' runs'"
+    },
+    {
+     "value": "6 jobs",
+     "expr": "str(len(load('results/fillbench/2026-12-22-fill-500k/scored.json')['jobs'])) + ' jobs'"
+    },
+    {
+     "value": "4 CPU models",
+     "expr": "str(len({j['cpu'] for j in load('results/fillbench/2026-12-22-fill-500k/scored.json')['jobs']})) + ' CPU models'"
+    },
+    {
+     "value": "500k",
+     "expr": "k(500000) if load('results/fillbench/2026-12-22-fill-500k/scored.json')['jobs_at_target'] == 0 else 'some job met it'"
+    }
+   ]
+  },
+  {
+   "text": "Earlier, on the laptop (Dec 3): 228k at 1000 B",
+   "checks": [
+    {
+     "value": "Dec 3",
+     "why": "date of the laptop runs (results/2026-12-03/)"
+    },
+    {
+     "value": "228k",
+     "expr": "k(sel(jsonl('results/2026-12-03/ycsb.jsonl'), engine='lsm', workload='load', value_size=1000)[0]['load']['ops_per_sec'])"
+    },
+    {
+     "value": "1000 B",
+     "expr": "str(sel(jsonl('results/2026-12-03/ycsb.jsonl'), engine='lsm', workload='load')[0]['value_size']) + ' B'"
+    }
+   ]
+  },
+  {
    "text": "228k at 1000 B values, 326k at 100 B (RocksDB: 285k and 476k)",
    "checks": [
     {
