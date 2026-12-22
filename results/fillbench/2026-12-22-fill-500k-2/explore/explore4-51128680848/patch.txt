@@ -1,0 +1,30 @@
+diff --git a/src/db.rs b/src/db.rs
+index 6131852..339a211 100644
+--- a/src/db.rs
++++ b/src/db.rs
+@@ -1213,7 +1213,7 @@ impl DbInner {
+         }
+         match self.opts.sync {
+             SyncPolicy::Always => Duration::ZERO,
+-            SyncPolicy::Never => self.opts.handoff_spin,
++            SyncPolicy::Never => env_us("LSM_FSPIN_US").unwrap_or(self.opts.handoff_spin),
+         }
+     }
+ 
+@@ -1331,7 +1331,7 @@ impl DbInner {
+     fn wait_visible(&self, seq: u64) {
+         // Spin first, as the handoff does: the group before is usually
+         // a few inserts from done.
+-        if rt::spin_until(self.follower_spin(), || {
++        if rt::spin_until(env_us("LSM_VSPIN_US").unwrap_or(self.follower_spin()), || {
+             self.visible_seq.load(AO::Acquire) >= seq
+         }) {
+             return;
+@@ -2691,3 +2691,7 @@ mod pipelined_tests {
+         assert_eq!(db.visible_sequence(), 6 * 1_500);
+     }
+ }
++
++fn env_us(name: &str) -> Option<Duration> {
++    std::env::var(name).ok().and_then(|v| v.parse().ok()).map(Duration::from_micros)
++}

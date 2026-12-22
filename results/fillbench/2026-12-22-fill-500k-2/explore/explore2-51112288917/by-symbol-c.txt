@@ -1,0 +1,200 @@
+# To display the perf.data header info, please use --header/--header-only options.
+#
+#
+# Total Lost Samples: 0
+#
+# Samples: 15K of event 'cpu-clock:ppp'
+# Event count (approx.): 32024047840
+#
+# Overhead  Command          Symbol                                                                                                                                                                                                                                                                                                                                                                                                   IPC   [IPC Coverage]
+# ........  ...............  .......................................................................................................................................................................................................................................................................................................................................................................................................  ....................
+#
+    23.63%  ycsb             [k] finish_task_switch.isra.0                                                                                                                                                                                                                                                                                                                                                                            -      -            
+            |
+            ---finish_task_switch.isra.0
+               __schedule
+               schedule
+               |          
+                --23.52%--do_sched_yield
+                          __x64_sys_sched_yield
+                          x64_sys_call
+                          do_syscall_64
+                          entry_SYSCALL_64_after_hwframe
+                          __sched_yield
+                          |          
+                          |--11.20%--<core::result::Result<(), lsm::error::Error>>::unwrap (inlined)
+                          |          <ycsb::LsmStore as ycsb::Store>::put
+                          |          <std::sys::time::unix::Instant>::now (inlined)
+                          |          <std::time::Instant>::now (inlined)
+                          |          <std::time::Instant>::elapsed (inlined)
+                          |          ycsb::load::{closure#0}::{closure#0}::{closure#0} (inlined)
+                          |          std::sys::backtrace::__rust_begin_short_backtrace::<ycsb::load::{closure#0}::{closure#0}::{closure#0}, ycsb::Hists>
+                          |          std::panicking::catch_unwind::do_call::<core::panic::unwind_safe::AssertUnwindSafe<std::thread::lifecycle::spawn_unchecked<ycsb::load::{closure#0}::{closure#0}::{closure#0}, ycsb::Hists>::{closure#1}::{closure#0}>, ycsb::Hists> (inlined)
+                          |          std::panicking::catch_unwind::<ycsb::Hists, core::panic::unwind_safe::AssertUnwindSafe<std::thread::lifecycle::spawn_unchecked<ycsb::load::{closure#0}::{closure#0}::{closure#0}, ycsb::Hists>::{closure#1}::{closure#0}>> (inlined)
+                          |          std::panic::catch_unwind::<core::panic::unwind_safe::AssertUnwindSafe<std::thread::lifecycle::spawn_unchecked<ycsb::load::{closure#0}::{closure#0}::{closure#0}, ycsb::Hists>::{closure#1}::{closure#0}>, ycsb::Hists> (inlined)
+                          |          std::thread::lifecycle::spawn_unchecked::<ycsb::load::{closure#0}::{closure#0}::{closure#0}, ycsb::Hists>::{closure#1} (inlined)
+                          |          <std::thread::lifecycle::spawn_unchecked<ycsb::load::{closure#0}::{closure#0}::{closure#0}, ycsb::Hists>::{closure#1} as core::ops::function::FnOnce<()>>::call_once::{shim:vtable#0}
+                          |          <alloc::boxed::Box<dyn core::ops::function::FnOnce<(), Output = ()> + core::marker::Send> as core::ops::drop::Drop>::drop (inlined)
+                          |          <alloc::boxed::Box<dyn core::ops::function::FnOnce<(), Output = ()> + core::marker::Send> as core::ops::function::FnOnce<()>>::call_once (inlined)
+                          |          <std::sys::thread::unix::Thread>::new::thread_start
+                          |          0x7f620f8abf2b
+                          |          0x7f620f93f65c
+                          |          
+                          |--8.37%--<lsm::db::DbInner>::write_ops (inlined)
+                          |          <lsm::db::DbInner>::write
+                          |          <core::result::Result<(), lsm::error::Error>>::unwrap (inlined)
+                          |          <ycsb::LsmStore as ycsb::Store>::put
+                          |          <std::sys::time::unix::Instant>::now (inlined)
+                          |          <std::time::Instant>::now (inlined)
+                          |          <std::time::Instant>::elapsed (inlined)
+                          |          ycsb::load::{closure#0}::{closure#0}::{closure#0} (inlined)
+                          |          std::sys::backtrace::__rust_begin_short_backtrace::<ycsb::load::{closure#0}::{closure#0}::{closure#0}, ycsb::Hists>
+                          |          std::panicking::catch_unwind::do_call::<core::panic::unwind_safe::AssertUnwindSafe<std::thread::lifecycle::spawn_unchecked<ycsb::load::{closure#0}::{closure#0}::{closure#0}, ycsb::Hists>::{closure#1}::{closure#0}>, ycsb::Hists> (inlined)
+                          |          std::panicking::catch_unwind::<ycsb::Hists, core::panic::unwind_safe::AssertUnwindSafe<std::thread::lifecycle::spawn_unchecked<ycsb::load::{closure#0}::{closure#0}::{closure#0}, ycsb::Hists>::{closure#1}::{closure#0}>> (inlined)
+                          |          std::panic::catch_unwind::<core::panic::unwind_safe::AssertUnwindSafe<std::thread::lifecycle::spawn_unchecked<ycsb::load::{closure#0}::{closure#0}::{closure#0}, ycsb::Hists>::{closure#1}::{closure#0}>, ycsb::Hists> (inlined)
+                          |          std::thread::lifecycle::spawn_unchecked::<ycsb::load::{closure#0}::{closure#0}::{closure#0}, ycsb::Hists>::{closure#1} (inlined)
+                          |          <std::thread::lifecycle::spawn_unchecked<ycsb::load::{closure#0}::{closure#0}::{closure#0}, ycsb::Hists>::{closure#1} as core::ops::function::FnOnce<()>>::call_once::{shim:vtable#0}
+                          |          <alloc::boxed::Box<dyn core::ops::function::FnOnce<(), Output = ()> + core::marker::Send> as core::ops::drop::Drop>::drop (inlined)
+                          |          <alloc::boxed::Box<dyn core::ops::function::FnOnce<(), Output = ()> + core::marker::Send> as core::ops::function::FnOnce<()>>::call_once (inlined)
+                          |          <std::sys::thread::unix::Thread>::new::thread_start
+                          |          0x7f620f8abf2b
+                          |          0x7f620f93f65c
+                          |          
+                           --3.94%--core::sync::atomic::atomic_store::<u64, false> (inlined)
+                                     <core::sync::atomic::Atomic<u64>>::store (inlined)
+                                     <lsm::db::DbInner>::publish (inlined)
+                                     <lsm::db::DbInner>::finish_insert
+                                     <lsm::db::DbInner>::write_ops (inlined)
+                                     <lsm::db::DbInner>::write
+                                     <core::result::Result<(), lsm::error::Error>>::unwrap (inlined)
+                                     <ycsb::LsmStore as ycsb::Store>::put
+                                     <std::sys::time::unix::Instant>::now (inlined)
+                                     <std::time::Instant>::now (inlined)
+                                     <std::time::Instant>::elapsed (inlined)
+                                     ycsb::load::{closure#0}::{closure#0}::{closure#0} (inlined)
+                                     std::sys::backtrace::__rust_begin_short_backtrace::<ycsb::load::{closure#0}::{closure#0}::{closure#0}, ycsb::Hists>
+                                     std::panicking::catch_unwind::do_call::<core::panic::unwind_safe::AssertUnwindSafe<std::thread::lifecycle::spawn_unchecked<ycsb::load::{closure#0}::{closure#0}::{closure#0}, ycsb::Hists>::{closure#1}::{closure#0}>, ycsb::Hists> (inlined)
+                                     std::panicking::catch_unwind::<ycsb::Hists, core::panic::unwind_safe::AssertUnwindSafe<std::thread::lifecycle::spawn_unchecked<ycsb::load::{closure#0}::{closure#0}::{closure#0}, ycsb::Hists>::{closure#1}::{closure#0}>> (inlined)
+                                     std::panic::catch_unwind::<core::panic::unwind_safe::AssertUnwindSafe<std::thread::lifecycle::spawn_unchecked<ycsb::load::{closure#0}::{closure#0}::{closure#0}, ycsb::Hists>::{closure#1}::{closure#0}>, ycsb::Hists> (inlined)
+                                     std::thread::lifecycle::spawn_unchecked::<ycsb::load::{closure#0}::{closure#0}::{closure#0}, ycsb::Hists>::{closure#1} (inlined)
+                                     <std::thread::lifecycle::spawn_unchecked<ycsb::load::{closure#0}::{closure#0}::{closure#0}, ycsb::Hists>::{closure#1} as core::ops::function::FnOnce<()>>::call_once::{shim:vtable#0}
+                                     <alloc::boxed::Box<dyn core::ops::function::FnOnce<(), Output = ()> + core::marker::Send> as core::ops::drop::Drop>::drop (inlined)
+                                     <alloc::boxed::Box<dyn core::ops::function::FnOnce<(), Output = ()> + core::marker::Send> as core::ops::function::FnOnce<()>>::call_once (inlined)
+                                     <std::sys::thread::unix::Thread>::new::thread_start
+                                     0x7f620f8abf2b
+                                     0x7f620f93f65c
+
+     9.47%  ycsb             [.] <lsm::memtable::MemTable>::find_greater_or_equal                                                                                                                                                                                                                                                                                                                                                     -      -            
+            |          
+            |--7.88%--lsm::key::user_key (inlined)
+            |          lsm::key::internal_cmp (inlined)
+            |          <lsm::memtable::MemTable>::find_greater_or_equal
+            |          <lsm::memtable::MemTable>::insert
+            |          std::sys::alloc::unix::dealloc (inlined)
+            |          __rustc::__rdl_dealloc (inlined)
+            |          alloc::alloc::dealloc_nonnull (inlined)
+            |          <alloc::alloc::Global>::deallocate_impl_runtime (inlined)
+            |          <alloc::alloc::Global>::deallocate_impl (inlined)
+            |          <alloc::alloc::Global as core::alloc::Allocator>::deallocate (inlined)
+            |          <alloc::raw_vec::RawVecInner>::deallocate (inlined)
+            |          <alloc::raw_vec::RawVec<u8> as core::ops::drop::Drop>::drop (inlined)
+            |          core::ptr::drop_glue::<alloc::raw_vec::RawVec<u8>> (inlined)
+            |          core::ptr::drop_glue::<alloc::vec::Vec<u8>> (inlined)
+            |          <lsm::db::DbInner>::insert_own
+            |          <lsm::db::DbInner>::write_ops (inlined)
+            |          <lsm::db::DbInner>::write
+            |          <core::result::Result<(), lsm::error::Error>>::unwrap (inlined)
+            |          <ycsb::LsmStore as ycsb::Store>::put
+            |          <std::sys::time::unix::Instant>::now (inlined)
+            |          <std::time::Instant>::now (inlined)
+            |          <std::time::Instant>::elapsed (inlined)
+            |          ycsb::load::{closure#0}::{closure#0}::{closure#0} (inlined)
+            |          std::sys::backtrace::__rust_begin_short_backtrace::<ycsb::load::{closure#0}::{closure#0}::{closure#0}, ycsb::Hists>
+            |          std::panicking::catch_unwind::do_call::<core::panic::unwind_safe::AssertUnwindSafe<std::thread::lifecycle::spawn_unchecked<ycsb::load::{closure#0}::{closure#0}::{closure#0}, ycsb::Hists>::{closure#1}::{closure#0}>, ycsb::Hists> (inlined)
+            |          std::panicking::catch_unwind::<ycsb::Hists, core::panic::unwind_safe::AssertUnwindSafe<std::thread::lifecycle::spawn_unchecked<ycsb::load::{closure#0}::{closure#0}::{closure#0}, ycsb::Hists>::{closure#1}::{closure#0}>> (inlined)
+            |          std::panic::catch_unwind::<core::panic::unwind_safe::AssertUnwindSafe<std::thread::lifecycle::spawn_unchecked<ycsb::load::{closure#0}::{closure#0}::{closure#0}, ycsb::Hists>::{closure#1}::{closure#0}>, ycsb::Hists> (inlined)
+            |          std::thread::lifecycle::spawn_unchecked::<ycsb::load::{closure#0}::{closure#0}::{closure#0}, ycsb::Hists>::{closure#1} (inlined)
+            |          <std::thread::lifecycle::spawn_unchecked<ycsb::load::{closure#0}::{closure#0}::{closure#0}, ycsb::Hists>::{closure#1} as core::ops::function::FnOnce<()>>::call_once::{shim:vtable#0}
+            |          <alloc::boxed::Box<dyn core::ops::function::FnOnce<(), Output = ()> + core::marker::Send> as core::ops::drop::Drop>::drop (inlined)
+            |          <alloc::boxed::Box<dyn core::ops::function::FnOnce<(), Output = ()> + core::marker::Send> as core::ops::function::FnOnce<()>>::call_once (inlined)
+            |          <std::sys::thread::unix::Thread>::new::thread_start
+            |          0x7f620f8abf2b
+            |          0x7f620f93f65c
+            |          
+             --0.56%--<lsm::memtable::MemTable>::find_greater_or_equal
+                       <lsm::memtable::MemTable>::insert
+                       std::sys::alloc::unix::dealloc (inlined)
+                       __rustc::__rdl_dealloc (inlined)
+                       alloc::alloc::dealloc_nonnull (inlined)
+                       <alloc::alloc::Global>::deallocate_impl_runtime (inlined)
+                       <alloc::alloc::Global>::deallocate_impl (inlined)
+                       <alloc::alloc::Global as core::alloc::Allocator>::deallocate (inlined)
+                       <alloc::raw_vec::RawVecInner>::deallocate (inlined)
+                       <alloc::raw_vec::RawVec<u8> as core::ops::drop::Drop>::drop (inlined)
+                       core::ptr::drop_glue::<alloc::raw_vec::RawVec<u8>> (inlined)
+                       core::ptr::drop_glue::<alloc::vec::Vec<u8>> (inlined)
+                       <lsm::db::DbInner>::insert_own
+                       <lsm::db::DbInner>::write_ops (inlined)
+                       <lsm::db::DbInner>::write
+                       <core::result::Result<(), lsm::error::Error>>::unwrap (inlined)
+                       <ycsb::LsmStore as ycsb::Store>::put
+                       <std::sys::time::unix::Instant>::now (inlined)
+                       <std::time::Instant>::now (inlined)
+                       <std::time::Instant>::elapsed (inlined)
+                       ycsb::load::{closure#0}::{closure#0}::{closure#0} (inlined)
+                       std::sys::backtrace::__rust_begin_short_backtrace::<ycsb::load::{closure#0}::{closure#0}::{closure#0}, ycsb::Hists>
+                       std::panicking::catch_unwind::do_call::<core::panic::unwind_safe::AssertUnwindSafe<std::thread::lifecycle::spawn_unchecked<ycsb::load::{closure#0}::{closure#0}::{closure#0}, ycsb::Hists>::{closure#1}::{closure#0}>, ycsb::Hists> (inlined)
+                       std::panicking::catch_unwind::<ycsb::Hists, core::panic::unwind_safe::AssertUnwindSafe<std::thread::lifecycle::spawn_unchecked<ycsb::load::{closure#0}::{closure#0}::{closure#0}, ycsb::Hists>::{closure#1}::{closure#0}>> (inlined)
+                       std::panic::catch_unwind::<core::panic::unwind_safe::AssertUnwindSafe<std::thread::lifecycle::spawn_unchecked<ycsb::load::{closure#0}::{closure#0}::{closure#0}, ycsb::Hists>::{closure#1}::{closure#0}>, ycsb::Hists> (inlined)
+                       std::thread::lifecycle::spawn_unchecked::<ycsb::load::{closure#0}::{closure#0}::{closure#0}, ycsb::Hists>::{closure#1} (inlined)
+                       <std::thread::lifecycle::spawn_unchecked<ycsb::load::{closure#0}::{closure#0}::{closure#0}, ycsb::Hists>::{closure#1} as core::ops::function::FnOnce<()>>::call_once::{shim:vtable#0}
+                       <alloc::boxed::Box<dyn core::ops::function::FnOnce<(), Output = ()> + core::marker::Send> as core::ops::drop::Drop>::drop (inlined)
+                       <alloc::boxed::Box<dyn core::ops::function::FnOnce<(), Output = ()> + core::marker::Send> as core::ops::function::FnOnce<()>>::call_once (inlined)
+                       <std::sys::thread::unix::Thread>::new::thread_start
+                       0x7f620f8abf2b
+                       0x7f620f93f65c
+
+     7.77%  ycsb             [k] do_sched_yield                                                                                                                                                                                                                                                                                                                                                                                       -      -            
+            |
+            ---do_sched_yield
+               |          
+                --7.70%--__x64_sys_sched_yield
+                          x64_sys_call
+                          do_syscall_64
+                          entry_SYSCALL_64_after_hwframe
+                          __sched_yield
+                          |          
+                          |--3.65%--<core::result::Result<(), lsm::error::Error>>::unwrap (inlined)
+                          |          <ycsb::LsmStore as ycsb::Store>::put
+                          |          <std::sys::time::unix::Instant>::now (inlined)
+                          |          <std::time::Instant>::now (inlined)
+                          |          <std::time::Instant>::elapsed (inlined)
+                          |          ycsb::load::{closure#0}::{closure#0}::{closure#0} (inlined)
+                          |          std::sys::backtrace::__rust_begin_short_backtrace::<ycsb::load::{closure#0}::{closure#0}::{closure#0}, ycsb::Hists>
+                          |          std::panicking::catch_unwind::do_call::<core::panic::unwind_safe::AssertUnwindSafe<std::thread::lifecycle::spawn_unchecked<ycsb::load::{closure#0}::{closure#0}::{closure#0}, ycsb::Hists>::{closure#1}::{closure#0}>, ycsb::Hists> (inlined)
+                          |          std::panicking::catch_unwind::<ycsb::Hists, core::panic::unwind_safe::AssertUnwindSafe<std::thread::lifecycle::spawn_unchecked<ycsb::load::{closure#0}::{closure#0}::{closure#0}, ycsb::Hists>::{closure#1}::{closure#0}>> (inlined)
+                          |          std::panic::catch_unwind::<core::panic::unwind_safe::AssertUnwindSafe<std::thread::lifecycle::spawn_unchecked<ycsb::load::{closure#0}::{closure#0}::{closure#0}, ycsb::Hists>::{closure#1}::{closure#0}>, ycsb::Hists> (inlined)
+                          |          std::thread::lifecycle::spawn_unchecked::<ycsb::load::{closure#0}::{closure#0}::{closure#0}, ycsb::Hists>::{closure#1} (inlined)
+                          |          <std::thread::lifecycle::spawn_unchecked<ycsb::load::{closure#0}::{closure#0}::{closure#0}, ycsb::Hists>::{closure#1} as core::ops::function::FnOnce<()>>::call_once::{shim:vtable#0}
+                          |          <alloc::boxed::Box<dyn core::ops::function::FnOnce<(), Output = ()> + core::marker::Send> as core::ops::drop::Drop>::drop (inlined)
+                          |          <alloc::boxed::Box<dyn core::ops::function::FnOnce<(), Output = ()> + core::marker::Send> as core::ops::function::FnOnce<()>>::call_once (inlined)
+                          |          <std::sys::thread::unix::Thread>::new::thread_start
+                          |          0x7f620f8abf2b
+                          |          0x7f620f93f65c
+                          |          
+                          |--2.78%--<lsm::db::DbInner>::write_ops (inlined)
+                          |          <lsm::db::DbInner>::write
+                          |          <core::result::Result<(), lsm::error::Error>>::unwrap (inlined)
+                          |          <ycsb::LsmStore as ycsb::Store>::put
+                          |          <std::sys::time::unix::Instant>::now (inlined)
+                          |          <std::time::Instant>::now (inlined)
+                          |          <std::time::Instant>::elapsed (inlined)
+                          |          ycsb::load::{closure#0}::{closure#0}::{closure#0} (inlined)
+                          |          std::sys::backtrace::__rust_begin_short_backtrace::<ycsb::load::{closure#0}::{closure#0}::{closure#0}, ycsb::Hists>
+                          |          std::panicking::catch_unwind::do_call::<core::panic::unwind_safe::AssertUnwindSafe<std::thread::lifecycle::spawn_unchecked<ycsb::load::{closure#0}::{closure#0}::{closure#0}, ycsb::Hists>::{closure#1}::{closure#0}>, ycsb::Hists> (inlined)
+                          |          std::panicking::catch_unwind::<ycsb::Hists, core::panic::unwind_safe::AssertUnwindSafe<std::thread::lifecycle::spawn_unchecked<ycsb::load::{closure#0}::{closure#0}::{closure#0}, ycsb::Hists>::{closure#1}::{closure#0}>> (inlined)
+                          |          std::panic::catch_unwind::<core::panic::unwind_safe::AssertUnwindSafe<std::thread::lifecycle::spawn_unchecked<ycsb::load::{closure#0}::{closure#0}::{closure#0}, ycsb::Hists>::{closure#1}::{closure#0}>, ycsb::Hists> (inlined)
+                          |          std::thread::lifecycle::spawn_unchecked::<ycsb::load::{closure#0}::{closure#0}::{closure#0}, ycsb::Hists>::{closure#1} (inlined)
+                          |          <std::thread::lifecycle::spawn_unchecked<ycsb::load::{closure#0}::{closure#0}::{closure#0}, ycsb::Hists>::{closure#1} as core::ops::function::FnOnce<()>>::call_once::{shim:vtable#0}
+                          |          <alloc::boxed::Box<dyn core::ops::function::FnOnce<(), Output = ()> + core::marker::Send> as core::ops::drop::Drop>::drop (inlined)
+                          |          <alloc::boxed::Box<dyn core::ops::function::FnOnce<(), Output = ()> + core::marker::Send> as core::ops::function::FnOnce<()>>::call_once (inlined)

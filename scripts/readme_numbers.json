@@ -705,6 +705,52 @@
    ]
   },
   {
+   "text": "Attempt 2 (Dec 22) ran only exploratory jobs on that change, none scored: unchanged, it reached 475k to 547k writes/s on Xeon 6975P-C runners and 322k to 341k on EPYC 7763s, and parking waiters, a pause-instruction spin and shorter follower spins were all slower, so no variant was scored",
+   "checks": [
+    {
+     "value": "Attempt 2",
+     "why": "the second attempt at the row (closure.md)"
+    },
+    {
+     "value": "Dec 22",
+     "why": "date of the exploratory jobs (closure.md)"
+    },
+    {
+     "value": "475k",
+     "expr": "k(min(v['variants']['base']['min'] for v in load('results/fillbench/2026-12-22-fill-500k-2/explore/summary.json').values() if '6975P-C' in v['cpu']))"
+    },
+    {
+     "value": "547k",
+     "expr": "k(max(v['variants']['base']['max'] for v in load('results/fillbench/2026-12-22-fill-500k-2/explore/summary.json').values() if '6975P-C' in v['cpu']))"
+    },
+    {
+     "value": "6975P-C",
+     "expr": "load('results/fillbench/2026-12-22-fill-500k-2/explore/summary.json')['explore3-51116166517']['cpu'].split()[-1]"
+    },
+    {
+     "value": "322k",
+     "expr": "k(min(v['variants']['base']['min'] for v in load('results/fillbench/2026-12-22-fill-500k-2/explore/summary.json').values() if '7763' in v['cpu']))"
+    },
+    {
+     "value": "341k",
+     "expr": "k(max(v['variants']['base']['max'] for v in load('results/fillbench/2026-12-22-fill-500k-2/explore/summary.json').values() if '7763' in v['cpu']))"
+    },
+    {
+     "value": "7763",
+     "expr": "load('results/fillbench/2026-12-22-fill-500k-2/explore/summary.json')['explore2-51112288917']['cpu'].split()[2]"
+    }
+   ]
+  },
+  {
+   "text": "missed for Dec to Feb after 2 attempts, one scored and one exploratory; see gaps",
+   "checks": [
+    {
+     "value": "2 attempts",
+     "why": "count of attempts: PR 170's scored one (results/fillbench/2026-12-22-fill-500k/outcome.md) and the exploratory one (results/fillbench/2026-12-22-fill-500k-2/closure.md)"
+    }
+   ]
+  },
+  {
    "text": "Earlier, on the laptop (Dec 3): 228k at 1000 B",
    "checks": [
     {

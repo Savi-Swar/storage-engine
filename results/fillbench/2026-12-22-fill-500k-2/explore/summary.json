@@ -1,0 +1,226 @@
+{
+ "explore2-51112288917": {
+  "script": "explore2",
+  "offload_run": "51112288917",
+  "job_rc": "0",
+  "commit": "ee3197085a7c9da56132564d4e6a152135048a00",
+  "cpu": "AMD EPYC 7763 64-Core Processor",
+  "variants": {
+   "base": {
+    "runs": 2,
+    "min": 322336,
+    "max": 341067
+   },
+   "2 compaction threads": {
+    "runs": 1,
+    "min": 329012,
+    "max": 329012
+   },
+   "4 immutable memtables": {
+    "runs": 1,
+    "min": 337493,
+    "max": 337493
+   },
+   "no compaction": {
+    "runs": 1,
+    "min": 393818,
+    "max": 393818
+   },
+   "handoff_spin 0 (park at once)": {
+    "runs": 2,
+    "min": 65080,
+    "max": 65111
+   },
+   "handoff_spin 200 us": {
+    "runs": 1,
+    "min": 343087,
+    "max": 343087
+   },
+   "4 client threads": {
+    "runs": 1,
+    "min": 379167,
+    "max": 379167
+   }
+  }
+ },
+ "explore2-51112334631": {
+  "script": "explore2",
+  "offload_run": "51112334631",
+  "job_rc": "0",
+  "commit": "ee3197085a7c9da56132564d4e6a152135048a00",
+  "cpu": "AMD EPYC 9V45 96-Core Processor",
+  "variants": {
+   "base": {
+    "runs": 2,
+    "min": 387685,
+    "max": 427912
+   },
+   "2 compaction threads": {
+    "runs": 1,
+    "min": 424779,
+    "max": 424779
+   },
+   "4 immutable memtables": {
+    "runs": 1,
+    "min": 423468,
+    "max": 423468
+   },
+   "no compaction": {
+    "runs": 1,
+    "min": 517141,
+    "max": 517141
+   },
+   "handoff_spin 0 (park at once)": {
+    "runs": 2,
+    "min": 93872,
+    "max": 97420
+   },
+   "handoff_spin 200 us": {
+    "runs": 1,
+    "min": 415421,
+    "max": 415421
+   },
+   "4 client threads": {
+    "runs": 1,
+    "min": 457071,
+    "max": 457071
+   }
+  }
+ },
+ "explore3-51116166517": {
+  "script": "explore3",
+  "offload_run": "51116166517",
+  "job_rc": "0",
+  "commit": "ee3197085a7c9da56132564d4e6a152135048a00",
+  "cpu": "Intel(R) Xeon(R) 6975P-C",
+  "variants": {
+   "base": {
+    "runs": 2,
+    "min": 484567,
+    "max": 547344
+   },
+   "pause spin 1 us": {
+    "runs": 2,
+    "min": 388841,
+    "max": 413716
+   },
+   "pause spin 10 us": {
+    "runs": 2,
+    "min": 202083,
+    "max": 202172
+   },
+   "pause spin 3 us": {
+    "runs": 2,
+    "min": 318552,
+    "max": 324157
+   },
+   "pause spin 50 us": {
+    "runs": 2,
+    "min": 49622,
+    "max": 49894
+   }
+  }
+ },
+ "explore3-51116214766": {
+  "script": "explore3",
+  "offload_run": "51116214766",
+  "job_rc": "0",
+  "commit": "ee3197085a7c9da56132564d4e6a152135048a00",
+  "cpu": "Intel(R) Xeon(R) 6975P-C",
+  "variants": {
+   "base": {
+    "runs": 2,
+    "min": 475284,
+    "max": 511495
+   },
+   "pause spin 1 us": {
+    "runs": 2,
+    "min": 384443,
+    "max": 389411
+   },
+   "pause spin 10 us": {
+    "runs": 2,
+    "min": 200661,
+    "max": 201736
+   },
+   "pause spin 3 us": {
+    "runs": 2,
+    "min": 315521,
+    "max": 317194
+   },
+   "pause spin 50 us": {
+    "runs": 2,
+    "min": 49610,
+    "max": 50154
+   }
+  }
+ },
+ "explore4-51128680848": {
+  "script": "explore4",
+  "offload_run": "51128680848",
+  "job_rc": "0",
+  "commit": "ee3197085a7c9da56132564d4e6a152135048a00",
+  "cpu": "Intel(R) Xeon(R) 6975P-C",
+  "variants": {
+   "base": {
+    "runs": 2,
+    "min": 495298,
+    "max": 516335
+   },
+   "follower spin 0": {
+    "runs": 2,
+    "min": 171249,
+    "max": 171645
+   },
+   "follower spin 20 us": {
+    "runs": 2,
+    "min": 494447,
+    "max": 499166
+   },
+   "follower spin 5 us": {
+    "runs": 2,
+    "min": 338565,
+    "max": 348887
+   },
+   "wait_visible spin 0": {
+    "runs": 2,
+    "min": 176168,
+    "max": 177623
+   }
+  }
+ },
+ "explore4-51128729460": {
+  "script": "explore4",
+  "offload_run": "51128729460",
+  "job_rc": "0",
+  "commit": "ee3197085a7c9da56132564d4e6a152135048a00",
+  "cpu": "AMD EPYC 7763 64-Core Processor",
+  "variants": {
+   "base": {
+    "runs": 2,
+    "min": 325359,
+    "max": 326309
+   },
+   "follower spin 0": {
+    "runs": 2,
+    "min": 64515,
+    "max": 65049
+   },
+   "follower spin 20 us": {
+    "runs": 2,
+    "min": 316391,
+    "max": 318746
+   },
+   "follower spin 5 us": {
+    "runs": 2,
+    "min": 100682,
+    "max": 101328
+   },
+   "wait_visible spin 0": {
+    "runs": 2,
+    "min": 71761,
+    "max": 72561
+   }
+  }
+ }
+}

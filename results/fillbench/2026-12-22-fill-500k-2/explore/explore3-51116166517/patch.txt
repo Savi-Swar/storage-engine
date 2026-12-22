@@ -1,0 +1,45 @@
+diff --git a/src/rt.rs b/src/rt.rs
+index 9bd0a2f..55d9007 100644
+--- a/src/rt.rs
++++ b/src/rt.rs
+@@ -147,6 +147,23 @@ pub fn spin_until(budget: Duration, mut ready: impl FnMut() -> bool) -> bool {
+         return false;
+     }
+     let t = Instant::now();
++    let pause = Duration::from_nanos(pause_ns()).min(budget);
++    if !pause.is_zero() {
++        let mut i = 0u32;
++        loop {
++            std::hint::spin_loop();
++            if ready() {
++                return true;
++            }
++            i = i.wrapping_add(1);
++            if i % 32 == 0 && t.elapsed() >= pause {
++                break;
++            }
++        }
++        if t.elapsed() >= budget {
++            return false;
++        }
++    }
+     loop {
+         std::thread::yield_now();
+         if ready() {
+@@ -158,6 +175,16 @@ pub fn spin_until(budget: Duration, mut ready: impl FnMut() -> bool) -> bool {
+     }
+ }
+ 
++fn pause_ns() -> u64 {
++    static P: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
++    *P.get_or_init(|| {
++        std::env::var("LSM_PAUSE_NS")
++            .ok()
++            .and_then(|v| v.parse().ok())
++            .unwrap_or(0)
++    })
++}
++
+ /// [`lock`], trying the mutex in a [`spin_until`] loop for up to `budget`
+ /// before it blocks. Returns the guard and whether it was taken without
+ /// blocking.
