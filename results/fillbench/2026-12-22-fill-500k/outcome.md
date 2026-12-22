@@ -42,8 +42,10 @@ All 168 runs exited 0 and verified their 8,000,000 rows. No run or job
 failed, stopped or ran on a runner of another size.
 
 Every job counts, whatever CPU it landed on. The jobs went out two at a
-time at ee31970, at 00:55:58Z, 00:56:06Z, 01:11:21Z, 01:11:30Z,
-01:40:36Z and 01:40:44Z.
+time at ee31970. By my dispatcher's clock they went out at 00:55:58Z, 00:56:06Z, 01:11:21Z, 01:11:30Z,
+01:40:36Z and 01:40:44Z. GitHub's created_at for the same runs is 6 to
+7 s earlier: 00:55:51Z, 00:56:00Z, 01:11:15Z, 01:11:23Z, 01:40:30Z and
+01:40:38Z.
 
 The noise floor was 15% to 17% in four jobs. In jobs 1, 2 and 5 it was
 set by B's own fillrandom spread, and in job 6 by B's fillseq spread.
@@ -130,6 +132,21 @@ threads' CPU went somewhere no timer here measures.
 | Intel (jobs 2, 4 and 6)      | 0.694 to 0.760        | 1.116 to 1.374 |
 
 B's own rate also differed between the Intel jobs: 277k to 391k.
+
+**On the two fastest jobs, flush and compaction also held C back.**
+Stall time is wall time with the write path blocked: the stall check
+runs under the writer lock and waits in 10 ms steps until a memtable
+flush or L0 compaction frees room. Per R run:
+
+- Job 2: C was stalled for 1.57 to 2.45 s of each 17.6 to 18.6 s load,
+  8.8% to 13.9% of it.
+- Job 1: C was stalled for 1.0% to 5.0% of each load.
+- B: 0% to 1.5% on both of those jobs.
+- Jobs 4 and 6: C under 2%. Neither build stalled on the EPYC 7763s.
+
+The row's definition keeps one compaction thread. At C's rates, that
+background work is a third limit, beside the lock and the client CPU.
+The next prediction for this row has to count it.
 
 **Against the prediction's guide to a miss.** None of the four readings
 fits cleanly:
