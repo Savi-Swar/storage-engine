@@ -1,0 +1,12 @@
+plain-1 rc=0 cpu0=[24877 3489 89364 1704 29 0] cpu1=[29048 8987 93387 2764 31 0] time=[40.70 54.07 37.00 256%] [lsm fillrandom] 324217 writes/s, write amp 5.75 (OS: process 5.75, device 4.88), space amp 1.11
+plain-2 rc=0 cpu0=[29048 8987 93389 2764 31 0] cpu1=[33177 14480 97072 3821 32 0] time=[41.21 54.30 36.02 265%] [lsm fillrandom] 321534 writes/s, write amp 5.75 (OS: process 5.75, device 4.55), space amp 1.11
+plain-3 rc=0 cpu0=[33177 14480 97074 3821 32 0] cpu1=[37260 19908 100822 4623 34 0] time=[40.80 53.56 35.26 267%] [lsm fillrandom] 344248 writes/s, write amp 5.75 (OS: process 5.75, device 4.55), space amp 1.11
+timed-1 rc=0 cpu0=[37260 19910 100824 4623 34 0] cpu1=[41396 25402 104517 5431 35 0] time=[41.33 54.36 35.44 270%] [lsm fillrandom] 340374 writes/s, write amp 5.75 (OS: process 5.75, device 4.55), space amp 1.11
+timed-2 rc=0 cpu0=[41396 25403 104519 5431 35 0] cpu1=[45675 31015 108220 6275 38 0] time=[42.65 55.36 36.20 270%] [lsm fillrandom] 326551 writes/s, write amp 5.79 (OS: process 5.79, device 4.59), space amp 1.11
+nocomp-1 rc=0 cpu0=[45675 31016 108222 6275 38 0] cpu1=[49195 36674 109084 6290 38 0] time=[35.27 56.58 25.29 363%] [lsm fillrandom] 345828 writes/s, write amp 2.32 (OS: process 2.32, device 1.11), space amp 1.11
+nocomp-2 rc=0 cpu0=[49195 36675 109086 6290 38 0] cpu1=[52581 42123 109935 6304 40 0] time=[33.83 54.27 24.36 361%] [lsm fillrandom] 361016 writes/s, write amp 2.32 (OS: process 2.32, device 1.11), space amp 1.11
+thr4 rc=0 cpu0=[52582 42123 109937 6304 40 0] cpu1=[56518 47869 113537 7195 41 0] time=[39.29 56.84 35.55 270%] [lsm fillrandom] 335981 writes/s, write amp 5.79 (OS: process 5.79, device 4.59), space amp 1.11
+thr16 rc=0 cpu0=[56518 47870 113539 7195 41 0] cpu1=[60713 53317 116956 8079 42 0] time=[41.82 53.68 34.94 273%] [lsm fillrandom] 329448 writes/s, write amp 5.68 (OS: process 5.68, device 4.48), space amp 1.11
+ct2 rc=0 cpu0=[60714 53318 116958 8079 42 0] cpu1=[64823 58831 119954 9233 44 0] time=[41.05 54.31 34.57 275%] [lsm fillrandom] 342212 writes/s, write amp 5.91 (OS: process 5.92, device 4.72), space amp 1.11
+seq rc=0 cpu0=[64823 58832 119956 9233 44 0] cpu1=[66380 61913 120512 9252 44 0] time=[15.50 30.68 13.04 353%] [lsm fillseq] 705459 writes/s, write amp 2.32 (OS: process 2.32, device 1.12), space amp 1.11
+prof rc=0 [lsm fillrandom] 325782 writes/s, write amp 5.68 (OS: process 5.68, device 4.52), space amp 1.11
