@@ -663,6 +663,48 @@ mod tests {
     }
 
     #[test]
+    fn grandparent_cut_closes_past_25_targets_of_overlap() {
+        // A grandparent of 2,450 bytes, then one of 10, target 100: the cap
+        // is 25 targets, 2,500 bytes of overlap plus the open output.
+        let mk = || {
+            let f = |a: &str, b: &str, n| (a.as_bytes().to_vec(), b.as_bytes().to_vec(), n);
+            GrandparentCut::new(vec![f("b", "c", 2450), f("e", "f", 10)], 100)
+        };
+        // 2,460 overlapped + 50 open > 2,500: cut, though 50 bytes is under
+        // the 60% size threshold after two boundaries.
+        let mut g = mk();
+        assert!(!g.should_cut(b"b", None));
+        assert!(g.should_cut(b"e", Some(50)));
+        // 2,460 + 30 = 2,490: not past the cap, and under 60%.
+        let mut g = mk();
+        assert!(!g.should_cut(b"b", None));
+        assert!(!g.should_cut(b"e", Some(30)));
+    }
+
+    #[test]
+    fn grandparent_cut_threshold_stops_rising_at_90_percent() {
+        // Six one-byte grandparents, target 100: crossing them adds 5% per
+        // boundary to the 50% threshold, up to 90%, and never enough bytes
+        // for the 1/8 rule or the 25-target cap.
+        let mk = || {
+            let f = |a: &str| (a.as_bytes().to_vec(), a.as_bytes().to_vec(), 1);
+            let mut g =
+                GrandparentCut::new(vec![f("b"), f("d"), f("f"), f("h"), f("j"), f("l")], 100);
+            assert!(!g.should_cut(b"a", None));
+            for k in [b"c", b"e", b"g", b"i", b"k"] {
+                assert!(!g.should_cut(k, Some(1)));
+            }
+            g
+        };
+        // 12 boundaries crossed: uncapped that is 110%; capped, 90%.
+        let mut g = mk();
+        assert!(g.should_cut(b"m", Some(90)));
+        assert_eq!(g.switched, 12);
+        let mut g = mk();
+        assert!(!g.should_cut(b"m", Some(89)));
+    }
+
+    #[test]
     fn grandparent_cut_is_off_without_grandparents() {
         let mut g = GrandparentCut::new(Vec::new(), 100);
         assert!(!g.should_cut(b"a", None));
