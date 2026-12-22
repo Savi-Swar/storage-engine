@@ -652,13 +652,18 @@ mod tests {
                 *c += 1;
             }
         }
-        // P(height >= h) = 4^-(h-1): within 10% for h = 2, 3, 4.
+        // P(height >= h) = 4^-(h-1), for h = 2, 3, 4: within 4 standard
+        // deviations of the binomial count (Miri's 4,000 draws expect only
+        // 62.5 at h = 4, too few for a fixed 10%).
         for (h, &count) in at_least.iter().enumerate().skip(2).take(3) {
-            let want = n as f64 / 4f64.powi(h as i32 - 1);
+            let p = 1.0 / 4f64.powi(h as i32 - 1);
+            let want = n as f64 * p;
+            let sd = (n as f64 * p * (1.0 - p)).sqrt();
             let got = count as f64;
             assert!(
-                (got / want - 1.0).abs() < 0.1,
-                "height >= {h}: {got} of {n}, want about {want}"
+                (got - want).abs() < 4.0 * sd,
+                "height >= {h}: {got} of {n}, want {want} +- {}",
+                4.0 * sd
             );
         }
     }
@@ -845,6 +850,77 @@ mod loom_tests {
         assert!(
             publish_model(false),
             "no interleaving showed a later group visible before an earlier one"
+        );
+    }
+
+    /// One group of two writers, as `DbInner::write_ops` runs it since each
+    /// writer inserts its own records: each inserts its record, counts
+    /// itself done (`DbInner::finish_insert`), and the one that finishes
+    /// last publishes the group; both then wait until it is visible. A
+    /// reader that sees the group visible must find both records, and so
+    /// must each writer once its wait returns. With `last_publishes` false,
+    /// the first writer to finish publishes instead, and some interleaving
+    /// must show the group visible with a record missing.
+    fn group_model(last_publishes: bool) -> bool {
+        let broke = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let flag = broke.clone();
+        loom::model(move || {
+            let m = LArc::new(MemTable::new(3));
+            let v = LArc::new(Visible {
+                seq: AtomicU64::new(0),
+                mu: Mutex::new(()),
+                cv: Condvar::new(),
+            });
+            let inserting = LArc::new(AtomicUsize::new(2));
+            let check = |m: &MemTable, seen: u64, broke: &std::sync::atomic::AtomicBool| {
+                for s in 1..=seen {
+                    if m.get(&[s as u8], seen) != Some(Some(b"v".to_vec())) {
+                        broke.store(true, std::sync::atomic::Ordering::SeqCst);
+                    }
+                }
+            };
+            let writers: Vec<_> = [1u64, 2]
+                .into_iter()
+                .map(|seq| {
+                    let (m, v, inserting, broke) =
+                        (m.clone(), v.clone(), inserting.clone(), flag.clone());
+                    thread::spawn(move || {
+                        m.insert(&ikey(seq as u8, seq), b"v", seq);
+                        let left = inserting.fetch_sub(1, AO::AcqRel);
+                        if (last_publishes && left == 1) || (!last_publishes && left == 2) {
+                            v.publish(0, 2, true);
+                        }
+                        v.wait(2);
+                        check(&m, v.seq.load(AO::Acquire), &broke);
+                    })
+                })
+                .collect();
+            let reader = {
+                let (m, v, broke) = (m.clone(), v.clone(), flag.clone());
+                thread::spawn(move || check(&m, v.seq.load(AO::Acquire), &broke))
+            };
+            for w in writers {
+                w.join().unwrap();
+            }
+            reader.join().unwrap();
+            assert_eq!(v.seq.load(AO::SeqCst), 2);
+        });
+        broke.load(std::sync::atomic::Ordering::SeqCst)
+    }
+
+    #[test]
+    fn loom_the_last_writer_of_a_group_publishes_it() {
+        assert!(
+            !group_model(true),
+            "a group was visible before both of its writers had inserted"
+        );
+    }
+
+    #[test]
+    fn loom_a_group_published_by_its_first_finisher_is_caught() {
+        assert!(
+            group_model(false),
+            "no interleaving showed the group visible with a record missing"
         );
     }
 }
