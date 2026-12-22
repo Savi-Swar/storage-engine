@@ -209,3 +209,50 @@ inside. P7 counts jobs, as stated above.
 rows, flushes, stalls and stall time, group commits, and write
 amplification. These show both did the same work. The row's figure is
 the load phase alone, without the settle after it.
+
+## Second addendum, 2026-12-22 00:58Z (before any scored job returned): what was seen first
+
+**The first addendum came after the smoke run.** The smoke run of
+`job.sh` (offload 50937289975, one round, Xeon Platinum 8573C, at
+0aa0d1c) finished at 00:45:06Z. The first addendum was committed at
+00:49:55Z, so I had these figures when I wrote its P2 to P5 fields, the
+all-12-cells rule and the P7 paragraph:
+
+| C / B         | Smoke figure        |
+| ------------- | ------------------- |
+| R writes/s    | 1.227 (C 397,073)   |
+| S writes/s    | 0.916               |
+| Lock held     | 0.408               |
+| Records/group | 0.509               |
+| Memtable      | 1.071               |
+| CPU per write | 0.802               |
+
+The ranges P1 to P7 are the pushed text's and did not change. The smoke
+is one round on one CPU and is not scored.
+
+**"Before any code for the change exists" needs a qualifier.** The
+change reuses Dec 16's code. The verifier's line match finds that all
+338 lines 0aa0d1c adds to `src/memtable.rs`, and 252 of the 370 it adds
+to `src/db.rs`, are lines that 9051401 (Dec 16) added. The concurrent
+skiplist, in-order publish, loom models, stress test and crash check are
+Dec 16's, carried over by cherry-pick. What is new here: each writer
+inserts its own records (`Handoff`, `Group`, `insert_own`,
+`finish_insert`), and the waits spin before they park. That code did not
+exist when the prediction was pushed. The Dec 16 code did, on its own
+commit, and the prediction names it.
+
+**Two scored dispatches ran an empty script.** Offload 50939102533 and
+50939127583 (00:51:42Z and 00:51:52Z) carried an empty payload: my
+dispatch script wrote `"$C:results/…"` in zsh, where `:r` is a modifier,
+so `git show` printed nothing. Both ran 0 s and started no run. Under the
+first addendum each is replaced by one new dispatch: 50939761092 and
+50939783917. The cause was my dispatch, not the infrastructure.
+
+**score.py changed before any scored row existed** (the replacement jobs
+were still running). It now:
+- scores a job with no `runs.tsv` as failed C, instead of raising;
+- requires 6 jobs for the merge rules, as it already did for the row;
+- checks each job's `builds.txt` against the pinned C and B, and scores a
+  mismatch as failed C;
+- scores a job with fewer than its 24 plain and 4 timed runs as stopped,
+  that is, as failed C, in whatever round it stopped.

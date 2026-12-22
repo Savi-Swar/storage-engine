@@ -21,6 +21,10 @@ from pathlib import Path
 
 TARGET = 500_000
 ROUNDS = 6
+TROUNDS = 2
+# The pinned scored set (prediction.md, addendum of Dec 22).
+C_SHA = "ee3197085a7c9da56132564d4e6a152135048a00"
+B_SHA = "f5da017361e529f365e5811b2bdbf5db3b383346"
 SAME_WORK = ("flushes", "stalls", "stall_micros", "group_commits", "write_amplification")
 RANGES = {
     "P1": (1.25, 1.80),
@@ -59,7 +63,27 @@ def per_write(r: dict, field: str) -> float:
     return r["engine_stats"][field] / r["records"]
 
 
+def failed_before_runs(job: Path) -> dict:
+    """A job that stopped before writing runs.tsv (job.sh exit 100 or 101,
+    or anything else): C failed there, by the addendum."""
+    rc = (job / "job_rc.txt").read_text().strip() if (job / "job_rc.txt").exists() else None
+    return {
+        "job": job.name,
+        "cpu": cpu(job) if (job / "machine.txt").exists() else "unknown",
+        "job_rc": rc,
+        "c_failed": True,
+        "stopped_early": True,
+        "row_met_here": False,
+        "merge_rule_1": False,
+        "merge_rule_2": False,
+        "failed_runs": ["(no runs.tsv)"],
+        "predictions": {p: {"B first": None, "C first": None} for p in RANGES},
+    }
+
+
 def score_job(job: Path) -> dict:
+    if not (job / "runs.tsv").exists():
+        return failed_before_runs(job)
     rs = runs(job)
     bad = [r["run"] for r in rs if r["rc"] != "0"]
     plain = [r for r in rs if r["timed"] == "0"]
@@ -126,10 +150,17 @@ def score_job(job: Path) -> dict:
     b_r = rates("b", "R")
     c_ok = {c: len(rates("c", c)) for c in ("R", "S")}
     job_rc = (job / "job_rc.txt").read_text().strip() if (job / "job_rc.txt").exists() else None
+    builds = dict(ln.split() for ln in (job / "builds.txt").read_text().splitlines() if ln.strip())
+    builds_match = builds.get("C") == C_SHA and builds.get("B") == B_SHA
+    # A job stopped before all its runs (in any round, B's or C's) counts
+    # as stopped: 2 builds x 2 cells x ROUNDS plain runs, 2 x TROUNDS timed.
+    stopped_early = len(plain) < 4 * ROUNDS or len(timed) < 2 * TROUNDS
     c_failed = (
         job_rc in ("100", "101")
         or any(r["rc"] != "0" for r in rs if r["build"] == "c")
         or min(c_ok.values()) < ROUNDS
+        or stopped_early
+        or not builds_match
     )
     # An order with no pair has no ratio, and fails the rule.
     merge1 = not c_failed and all(
@@ -170,6 +201,8 @@ def score_job(job: Path) -> dict:
         "c_R_lowest": min(c_r) if c_r else None,
         "c_R_runs": len(c_r),
         "c_failed": c_failed,
+        "stopped_early": stopped_early,
+        "builds_match": builds_match,
         "job_rc": job_rc,
         "row_met_here": not c_failed and statistics.median(c_r) >= TARGET,
         "same_work_R": same_work,
@@ -196,7 +229,8 @@ def main(dirs: list[str]) -> dict:
         "jobs_at_target": met,
         "P7": P7_JOBS[0] <= met <= P7_JOBS[1],
         "predictions": held,
-        "merge_rules_1_2": all(j["merge_rule_1"] and j["merge_rule_2"] for j in jobs)
+        "merge_rules_1_2": len(jobs) == 6
+        and all(j["merge_rule_1"] and j["merge_rule_2"] for j in jobs)
        ,
         "failed_runs": {j["job"]: j["failed_runs"] for j in jobs if j["failed_runs"]},
         "note": "C merges only if merge_rules_1_2 holds and every gate G1-G6 passes (prediction.md).",
