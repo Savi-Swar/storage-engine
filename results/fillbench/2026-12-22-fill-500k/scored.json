@@ -1,0 +1,1200 @@
+{
+ "jobs": [
+  {
+   "job": "job-1",
+   "cpu": "AMD EPYC 9V45 96-Core Processor",
+   "builds": [
+    "B",
+    "f5da017361e529f365e5811b2bdbf5db3b383346",
+    "C",
+    "ee3197085a7c9da56132564d4e6a152135048a00"
+   ],
+   "failed_runs": [],
+   "noise_floor": 0.16800386555436417,
+   "b_R_median": 388098.3499878575,
+   "c_R_median": 442179.6395371819,
+   "c_R_lowest": 427935.94512955326,
+   "c_R_runs": 6,
+   "c_failed": false,
+   "stopped_early": false,
+   "builds_match": true,
+   "job_rc": "0",
+   "row_met_here": false,
+   "same_work_R": {
+    "b": {
+     "verified_rows": [
+      8000000
+     ],
+     "flushes": [
+      31,
+      31,
+      31,
+      31,
+      31,
+      31
+     ],
+     "stalls": [
+      9,
+      0,
+      0,
+      1,
+      0,
+      23
+     ],
+     "stall_micros": [
+      88736,
+      0,
+      0,
+      7712,
+      0,
+      224816
+     ],
+     "group_commits": [
+      1734476,
+      1730704,
+      1720955,
+      1733027,
+      1730260,
+      1735152
+     ],
+     "write_amplification": [
+      5.684376303125,
+      5.7905971625,
+      5.754251763541666,
+      5.646626296875,
+      5.0042985875,
+      5.684382733333333
+     ]
+    },
+    "c": {
+     "verified_rows": [
+      8000000
+     ],
+     "flushes": [
+      31,
+      31,
+      31,
+      31,
+      31,
+      31
+     ],
+     "stalls": [
+      33,
+      19,
+      71,
+      47,
+      52,
+      90
+     ],
+     "stall_micros": [
+      329109,
+      187765,
+      709869,
+      464709,
+      513949,
+      893614
+     ],
+     "group_commits": [
+      3275038,
+      3274554,
+      3181574,
+      3232573,
+      3156872,
+      3073810
+     ],
+     "write_amplification": [
+      5.684400532291667,
+      5.684406177083333,
+      5.684407054166667,
+      4.96938748125,
+      5.61453510625,
+      4.969394821875
+     ]
+    }
+   },
+   "orders": {
+    "B first": {
+     "rounds": [
+      1,
+      3,
+      5
+     ],
+     "R": 1.1030477658055196,
+     "S": 0.7905586824639946,
+     "cpu_per_write_R": 0.8498469245755637,
+     "held": 0.5471790863228007,
+     "per_group": 0.5666907113964157,
+     "mem": 1.1796311152286276,
+     "timed_b": {
+      "held_ns": 1737.22359075,
+      "mem_ns": 1071.766838,
+      "wal_ns": 591.699267875,
+      "per_group": 4.624531404903737
+     },
+     "timed_c": {
+      "held_ns": 950.572417125,
+      "mem_ns": 1264.289510375,
+      "wal_ns": 850.3505425,
+      "per_group": 2.6206789917199647
+     }
+    },
+    "C first": {
+     "rounds": [
+      2,
+      4,
+      6
+     ],
+     "R": 1.156965520445725,
+     "S": 0.7528798269275057,
+     "cpu_per_write_R": 0.8260213702074168,
+     "held": 0.4763956340784531,
+     "per_group": 0.5621814971635959,
+     "mem": 1.007421572994311,
+     "timed_b": {
+      "held_ns": 1830.428413375,
+      "mem_ns": 1277.90981875,
+      "wal_ns": 500.16775975,
+      "per_group": 4.652775031348072
+     },
+     "timed_c": {
+      "held_ns": 872.008104625,
+      "mem_ns": 1287.39391975,
+      "wal_ns": 760.353012375,
+      "per_group": 2.615704033088656
+     }
+    }
+   },
+   "merge_rule_1": false,
+   "merge_rule_2": false,
+   "predictions": {
+    "P1": {
+     "B first": false,
+     "C first": false
+    },
+    "P2": {
+     "B first": true,
+     "C first": true
+    },
+    "P3": {
+     "B first": true,
+     "C first": true
+    },
+    "P4": {
+     "B first": true,
+     "C first": true
+    },
+    "P5": {
+     "B first": true,
+     "C first": true
+    },
+    "P6": {
+     "B first": false,
+     "C first": false
+    }
+   }
+  },
+  {
+   "job": "job-2",
+   "cpu": "Intel(R) Xeon(R) 6973P-C",
+   "builds": [
+    "B",
+    "f5da017361e529f365e5811b2bdbf5db3b383346",
+    "C",
+    "ee3197085a7c9da56132564d4e6a152135048a00"
+   ],
+   "failed_runs": [],
+   "noise_floor": 0.15015052648961966,
+   "b_R_median": 390960.090196689,
+   "c_R_median": 444879.14568159997,
+   "c_R_lowest": 430427.0337945557,
+   "c_R_runs": 6,
+   "c_failed": false,
+   "stopped_early": false,
+   "builds_match": true,
+   "job_rc": "0",
+   "row_met_here": false,
+   "same_work_R": {
+    "b": {
+     "verified_rows": [
+      8000000
+     ],
+     "flushes": [
+      31,
+      31,
+      31,
+      31,
+      31,
+      31
+     ],
+     "stalls": [
+      0,
+      0,
+      29,
+      7,
+      0,
+      0
+     ],
+     "stall_micros": [
+      0,
+      0,
+      283268,
+      63133,
+      0,
+      0
+     ],
+     "group_commits": [
+      1831519,
+      1786243,
+      1788866,
+      1799389,
+      1786407,
+      1784048
+     ],
+     "write_amplification": [
+      5.68437740625,
+      5.6843795989583334,
+      5.68438345625,
+      5.64662515625,
+      5.646617959375,
+      5.754254771875
+     ]
+    },
+    "c": {
+     "verified_rows": [
+      8000000
+     ],
+     "flushes": [
+      31,
+      31,
+      31,
+      31,
+      31,
+      31
+     ],
+     "stalls": [
+      207,
+      247,
+      176,
+      219,
+      193,
+      160
+     ],
+     "stall_micros": [
+      2057500,
+      2451463,
+      1732325,
+      2189537,
+      1897815,
+      1574991
+     ],
+     "group_commits": [
+      3488295,
+      3498638,
+      3547524,
+      3568295,
+      3635626,
+      3577916
+     ],
+     "write_amplification": [
+      5.6145407125,
+      5.614538789583333,
+      5.684410771875,
+      5.684397872916667,
+      4.969379827083333,
+      5.6145336666666665
+     ]
+    }
+   },
+   "orders": {
+    "B first": {
+     "rounds": [
+      1,
+      3,
+      5
+     ],
+     "R": 1.1159474957425843,
+     "S": 0.9881820573439735,
+     "cpu_per_write_R": 0.7596314907872698,
+     "held": 0.47691654792736327,
+     "per_group": 0.5193414451019341,
+     "mem": 1.063366178620309,
+     "timed_b": {
+      "held_ns": 2435.105926125,
+      "mem_ns": 1735.36685925,
+      "wal_ns": 579.620048,
+      "per_group": 4.4160882511076105
+     },
+     "timed_c": {
+      "held_ns": 1161.342312125,
+      "mem_ns": 1845.330425625,
+      "wal_ns": 793.40850025,
+      "per_group": 2.2934576540278995
+     }
+    },
+    "C first": {
+     "rounds": [
+      2,
+      4,
+      6
+     ],
+     "R": 1.1392239462684177,
+     "S": 0.9814240965261332,
+     "cpu_per_write_R": 0.71373178232384,
+     "held": 0.500696767106494,
+     "per_group": 0.5211642926270109,
+     "mem": 1.1571658125584352,
+     "timed_b": {
+      "held_ns": 2209.39785425,
+      "mem_ns": 1535.791578625,
+      "wal_ns": 559.05808675,
+      "per_group": 4.4121426578085545
+     },
+     "timed_c": {
+      "held_ns": 1106.238362875,
+      "mem_ns": 1777.16551,
+      "wal_ns": 754.633227625,
+      "per_group": 2.299451207226255
+     }
+    }
+   },
+   "merge_rule_1": false,
+   "merge_rule_2": true,
+   "predictions": {
+    "P1": {
+     "B first": false,
+     "C first": false
+    },
+    "P2": {
+     "B first": true,
+     "C first": true
+    },
+    "P3": {
+     "B first": true,
+     "C first": true
+    },
+    "P4": {
+     "B first": true,
+     "C first": true
+    },
+    "P5": {
+     "B first": true,
+     "C first": true
+    },
+    "P6": {
+     "B first": true,
+     "C first": true
+    }
+   }
+  },
+  {
+   "job": "job-3",
+   "cpu": "AMD EPYC 7763 64-Core Processor",
+   "builds": [
+    "B",
+    "f5da017361e529f365e5811b2bdbf5db3b383346",
+    "C",
+    "ee3197085a7c9da56132564d4e6a152135048a00"
+   ],
+   "failed_runs": [],
+   "noise_floor": 0.030102664111572534,
+   "b_R_median": 332164.43508345645,
+   "c_R_median": 347335.58428266936,
+   "c_R_lowest": 339571.19366572425,
+   "c_R_runs": 6,
+   "c_failed": false,
+   "stopped_early": false,
+   "builds_match": true,
+   "job_rc": "0",
+   "row_met_here": false,
+   "same_work_R": {
+    "b": {
+     "verified_rows": [
+      8000000
+     ],
+     "flushes": [
+      31,
+      31,
+      31,
+      31,
+      31,
+      31
+     ],
+     "stalls": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+     ],
+     "stall_micros": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+     ],
+     "group_commits": [
+      1774540,
+      1778282,
+      1806908,
+      1759988,
+      1764250,
+      1796124
+     ],
+     "write_amplification": [
+      6.0318608354166665,
+      6.031857298958333,
+      6.03186473125,
+      6.031854636458333,
+      6.031859325,
+      5.960576079166667
+     ]
+    },
+    "c": {
+     "verified_rows": [
+      8000000
+     ],
+     "flushes": [
+      31,
+      31,
+      31,
+      31,
+      31,
+      31
+     ],
+     "stalls": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+     ],
+     "stall_micros": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+     ],
+     "group_commits": [
+      3132823,
+      3148470,
+      3092669,
+      3096355,
+      3097923,
+      3068615
+     ],
+     "write_amplification": [
+      6.0319058510416665,
+      5.909078691666667,
+      5.960626717708333,
+      6.031903325,
+      5.960602572916667,
+      5.90908985
+     ]
+    }
+   },
+   "orders": {
+    "B first": {
+     "rounds": [
+      1,
+      3,
+      5
+     ],
+     "R": 1.0440240447916318,
+     "S": 0.7907737256755191,
+     "cpu_per_write_R": 0.9591351351351352,
+     "held": 0.445743440504949,
+     "per_group": 0.5778030149553003,
+     "mem": 1.0984720836163628,
+     "timed_b": {
+      "held_ns": 2363.39423875,
+      "mem_ns": 1633.715080375,
+      "wal_ns": 669.77735575,
+      "per_group": 4.495144681850516
+     },
+     "timed_c": {
+      "held_ns": 1053.46747925,
+      "mem_ns": 1794.590408375,
+      "wal_ns": 967.488894625,
+      "per_group": 2.5973081498335127
+     }
+    },
+    "C first": {
+     "rounds": [
+      2,
+      4,
+      6
+     ],
+     "R": 1.050455292311125,
+     "S": 0.8101189317672812,
+     "cpu_per_write_R": 0.9649408444589168,
+     "held": 0.439396975541365,
+     "per_group": 0.565519033313962,
+     "mem": 1.0661197210808144,
+     "timed_b": {
+      "held_ns": 2403.36100675,
+      "mem_ns": 1686.804240125,
+      "wal_ns": 658.097635875,
+      "per_group": 4.577384402448214
+     },
+     "timed_c": {
+      "held_ns": 1056.0295575,
+      "mem_ns": 1798.335266,
+      "wal_ns": 972.1836045,
+      "per_group": 2.5885980023789217
+     }
+    }
+   },
+   "merge_rule_1": true,
+   "merge_rule_2": false,
+   "predictions": {
+    "P1": {
+     "B first": false,
+     "C first": false
+    },
+    "P2": {
+     "B first": true,
+     "C first": true
+    },
+    "P3": {
+     "B first": true,
+     "C first": true
+    },
+    "P4": {
+     "B first": true,
+     "C first": true
+    },
+    "P5": {
+     "B first": true,
+     "C first": true
+    },
+    "P6": {
+     "B first": false,
+     "C first": false
+    }
+   }
+  },
+  {
+   "job": "job-4",
+   "cpu": "INTEL(R) XEON(R) PLATINUM 8573C",
+   "builds": [
+    "B",
+    "f5da017361e529f365e5811b2bdbf5db3b383346",
+    "C",
+    "ee3197085a7c9da56132564d4e6a152135048a00"
+   ],
+   "failed_runs": [],
+   "noise_floor": 0.07257315914113938,
+   "b_R_median": 277438.2328307384,
+   "c_R_median": 380221.4988235623,
+   "c_R_lowest": 367223.511865497,
+   "c_R_runs": 6,
+   "c_failed": false,
+   "stopped_early": false,
+   "builds_match": true,
+   "job_rc": "0",
+   "row_met_here": false,
+   "same_work_R": {
+    "b": {
+     "verified_rows": [
+      8000000
+     ],
+     "flushes": [
+      31,
+      31,
+      31,
+      31,
+      31,
+      31
+     ],
+     "stalls": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+     ],
+     "stall_micros": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+     ],
+     "group_commits": [
+      1811094,
+      1795442,
+      1795175,
+      1785922,
+      1790359,
+      1783632
+     ],
+     "write_amplification": [
+      5.625004491666667,
+      5.624997889583334,
+      5.716498379166667,
+      5.624998422916667,
+      6.268739401041667,
+      5.965283789583333
+     ]
+    },
+    "c": {
+     "verified_rows": [
+      8000000
+     ],
+     "flushes": [
+      31,
+      31,
+      31,
+      31,
+      31,
+      31
+     ],
+     "stalls": [
+      5,
+      4,
+      15,
+      24,
+      1,
+      10
+     ],
+     "stall_micros": [
+      43971,
+      37347,
+      150197,
+      240483,
+      9062,
+      99865
+     ],
+     "group_commits": [
+      3698246,
+      3770413,
+      3645032,
+      3709743,
+      3743053,
+      3685655
+     ],
+     "write_amplification": [
+      5.720733858333333,
+      5.684399297916666,
+      4.969384436458333,
+      5.040671285416667,
+      5.646632515625,
+      5.00432205625
+     ]
+    }
+   },
+   "orders": {
+    "B first": {
+     "rounds": [
+      1,
+      3,
+      5
+     ],
+     "R": 1.374353410145715,
+     "S": 0.9235036292466983,
+     "cpu_per_write_R": 0.6936826177416304,
+     "held": 0.374369329521774,
+     "per_group": 0.4986771639808836,
+     "mem": 1.0648261990269225,
+     "timed_b": {
+      "held_ns": 3077.485571125,
+      "mem_ns": 2231.866503,
+      "wal_ns": 727.49318975,
+      "per_group": 4.427607238030933
+     },
+     "timed_c": {
+      "held_ns": 1152.116209875,
+      "mem_ns": 2376.549925125,
+      "wal_ns": 972.7542345,
+      "per_group": 2.2079466206824985
+     }
+    },
+    "C first": {
+     "rounds": [
+      2,
+      4,
+      6
+     ],
+     "R": 1.3670325627841609,
+     "S": 0.9577808487462698,
+     "cpu_per_write_R": 0.7087959833928742,
+     "held": 0.362899892788255,
+     "per_group": 0.4934997900503907,
+     "mem": 1.0312841483268809,
+     "timed_b": {
+      "held_ns": 3147.26548925,
+      "mem_ns": 2360.7017675,
+      "wal_ns": 668.145847875,
+      "per_group": 4.446035137015688
+     },
+     "timed_c": {
+      "held_ns": 1142.142308625,
+      "mem_ns": 2434.55431175,
+      "wal_ns": 961.14384375,
+      "per_group": 2.194117406673902
+     }
+    }
+   },
+   "merge_rule_1": true,
+   "merge_rule_2": false,
+   "predictions": {
+    "P1": {
+     "B first": true,
+     "C first": true
+    },
+    "P2": {
+     "B first": true,
+     "C first": true
+    },
+    "P3": {
+     "B first": true,
+     "C first": true
+    },
+    "P4": {
+     "B first": true,
+     "C first": true
+    },
+    "P5": {
+     "B first": false,
+     "C first": true
+    },
+    "P6": {
+     "B first": true,
+     "C first": true
+    }
+   }
+  },
+  {
+   "job": "job-5",
+   "cpu": "AMD EPYC 7763 64-Core Processor",
+   "builds": [
+    "B",
+    "f5da017361e529f365e5811b2bdbf5db3b383346",
+    "C",
+    "ee3197085a7c9da56132564d4e6a152135048a00"
+   ],
+   "failed_runs": [],
+   "noise_floor": 0.1723262505528202,
+   "b_R_median": 326109.2241927865,
+   "c_R_median": 340528.7817391413,
+   "c_R_lowest": 323480.41217562446,
+   "c_R_runs": 6,
+   "c_failed": false,
+   "stopped_early": false,
+   "builds_match": true,
+   "job_rc": "0",
+   "row_met_here": false,
+   "same_work_R": {
+    "b": {
+     "verified_rows": [
+      8000000
+     ],
+     "flushes": [
+      31,
+      31,
+      31,
+      31,
+      31,
+      31
+     ],
+     "stalls": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+     ],
+     "stall_micros": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+     ],
+     "group_commits": [
+      1785097,
+      1804784,
+      1827639,
+      1797259,
+      1789268,
+      1788714
+     ],
+     "write_amplification": [
+      6.031852995833333,
+      5.960577997916666,
+      5.96058388125,
+      5.960572276041667,
+      6.031872897916666,
+      5.960583375
+     ]
+    },
+    "c": {
+     "verified_rows": [
+      8000000
+     ],
+     "flushes": [
+      31,
+      31,
+      31,
+      31,
+      31,
+      31
+     ],
+     "stalls": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+     ],
+     "stall_micros": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+     ],
+     "group_commits": [
+      3276303,
+      3224796,
+      3175276,
+      3080661,
+      3070855,
+      3085105
+     ],
+     "write_amplification": [
+      6.031904267708334,
+      5.960633613541667,
+      5.909085326041667,
+      6.031900945833334,
+      5.960624801041667,
+      5.9090953125
+     ]
+    }
+   },
+   "orders": {
+    "B first": {
+     "rounds": [
+      1,
+      3,
+      5
+     ],
+     "R": 1.1247260494567703,
+     "S": 0.7773960067524192,
+     "cpu_per_write_R": 0.9078154332575832,
+     "held": 0.44176412593486525,
+     "per_group": 0.565403674909934,
+     "mem": 1.140734585104234,
+     "timed_b": {
+      "held_ns": 2396.10867425,
+      "mem_ns": 1670.5845285,
+      "wal_ns": 669.017561875,
+      "per_group": 4.548848089512233
+     },
+     "timed_c": {
+      "held_ns": 1058.514854125,
+      "mem_ns": 1905.693549,
+      "wal_ns": 974.7788295,
+      "per_group": 2.571935426417249
+     }
+    },
+    "C first": {
+     "rounds": [
+      2,
+      4,
+      6
+     ],
+     "R": 1.0337630581498387,
+     "S": 0.7980115720442423,
+     "cpu_per_write_R": 0.9848500900519124,
+     "held": 0.4233779747647877,
+     "per_group": 0.5787172711986548,
+     "mem": 1.0511288872039086,
+     "timed_b": {
+      "held_ns": 2501.664506375,
+      "mem_ns": 1777.083916625,
+      "wal_ns": 668.134790625,
+      "per_group": 4.517829047607753
+     },
+     "timed_c": {
+      "held_ns": 1059.14965225,
+      "mem_ns": 1867.94423975,
+      "wal_ns": 975.089418,
+      "per_group": 2.6145456981735764
+     }
+    }
+   },
+   "merge_rule_1": false,
+   "merge_rule_2": false,
+   "predictions": {
+    "P1": {
+     "B first": false,
+     "C first": false
+    },
+    "P2": {
+     "B first": true,
+     "C first": true
+    },
+    "P3": {
+     "B first": true,
+     "C first": true
+    },
+    "P4": {
+     "B first": true,
+     "C first": true
+    },
+    "P5": {
+     "B first": true,
+     "C first": true
+    },
+    "P6": {
+     "B first": false,
+     "C first": false
+    }
+   }
+  },
+  {
+   "job": "job-6",
+   "cpu": "INTEL(R) XEON(R) PLATINUM 8573C",
+   "builds": [
+    "B",
+    "f5da017361e529f365e5811b2bdbf5db3b383346",
+    "C",
+    "ee3197085a7c9da56132564d4e6a152135048a00"
+   ],
+   "failed_runs": [],
+   "noise_floor": 0.15077383347562545,
+   "b_R_median": 302403.75942340674,
+   "c_R_median": 392577.07562273135,
+   "c_R_lowest": 386493.74579939124,
+   "c_R_runs": 6,
+   "c_failed": false,
+   "stopped_early": false,
+   "builds_match": true,
+   "job_rc": "0",
+   "row_met_here": false,
+   "same_work_R": {
+    "b": {
+     "verified_rows": [
+      8000000
+     ],
+     "flushes": [
+      31,
+      31,
+      31,
+      31,
+      31,
+      31
+     ],
+     "stalls": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+     ],
+     "stall_micros": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+     ],
+     "group_commits": [
+      1769838,
+      1780440,
+      1786544,
+      1807120,
+      1784211,
+      1794639
+     ],
+     "write_amplification": [
+      5.754250404166667,
+      5.7164922802083336,
+      5.716489502083333,
+      5.697691561458333,
+      5.431368814583333,
+      5.789183964583334
+     ]
+    },
+    "c": {
+     "verified_rows": [
+      8000000
+     ],
+     "flushes": [
+      31,
+      31,
+      31,
+      31,
+      31,
+      31
+     ],
+     "stalls": [
+      28,
+      28,
+      26,
+      38,
+      9,
+      34
+     ],
+     "stall_micros": [
+      279022,
+      273991,
+      256145,
+      362782,
+      90381,
+      339165
+     ],
+     "group_commits": [
+      3662448,
+      3651299,
+      3640645,
+      3653749,
+      3587795,
+      3589553
+     ],
+     "write_amplification": [
+      5.614521338541667,
+      5.684407984375,
+      5.684403654166666,
+      5.684410608333334,
+      4.969379571875,
+      4.9344558166666665
+     ]
+    }
+   },
+   "orders": {
+    "B first": {
+     "rounds": [
+      1,
+      3,
+      5
+     ],
+     "R": 1.329806960441041,
+     "S": 0.9604451651680616,
+     "cpu_per_write_R": 0.7355329427484838,
+     "held": 0.39491529178370227,
+     "per_group": 0.5064377465145219,
+     "mem": 1.070417548352864,
+     "timed_b": {
+      "held_ns": 2756.571213875,
+      "mem_ns": 1997.891943,
+      "wal_ns": 644.401818375,
+      "per_group": 4.442460145579419
+     },
+     "timed_c": {
+      "held_ns": 1088.61212525,
+      "mem_ns": 2138.5785955,
+      "wal_ns": 904.74787975,
+      "per_group": 2.249829505107816
+     }
+    },
+    "C first": {
+     "rounds": [
+      2,
+      4,
+      6
+     ],
+     "R": 1.2721247244845817,
+     "S": 0.9855296150153103,
+     "cpu_per_write_R": 0.7333542058025463,
+     "held": 0.35253007618630605,
+     "per_group": 0.5123053324151398,
+     "mem": 1.0126081571396208,
+     "timed_b": {
+      "held_ns": 2913.66472575,
+      "mem_ns": 2106.809411625,
+      "wal_ns": 693.53063625,
+      "per_group": 4.447340157035581
+     },
+     "timed_c": {
+      "held_ns": 1027.15444775,
+      "mem_ns": 2133.37239575,
+      "wal_ns": 837.466570875,
+      "per_group": 2.278396077513313
+     }
+    }
+   },
+   "merge_rule_1": true,
+   "merge_rule_2": true,
+   "predictions": {
+    "P1": {
+     "B first": true,
+     "C first": true
+    },
+    "P2": {
+     "B first": true,
+     "C first": true
+    },
+    "P3": {
+     "B first": true,
+     "C first": true
+    },
+    "P4": {
+     "B first": true,
+     "C first": true
+    },
+    "P5": {
+     "B first": true,
+     "C first": true
+    },
+    "P6": {
+     "B first": true,
+     "C first": true
+    }
+   }
+  }
+ ],
+ "row_met": false,
+ "jobs_at_target": 0,
+ "P7": false,
+ "predictions": {
+  "P1": {
+   "held": false,
+   "cells_inside": 4,
+   "cells": 12
+  },
+  "P2": {
+   "held": true,
+   "cells_inside": 12,
+   "cells": 12
+  },
+  "P3": {
+   "held": true,
+   "cells_inside": 12,
+   "cells": 12
+  },
+  "P4": {
+   "held": true,
+   "cells_inside": 12,
+   "cells": 12
+  },
+  "P5": {
+   "held": false,
+   "cells_inside": 11,
+   "cells": 12
+  },
+  "P6": {
+   "held": false,
+   "cells_inside": 6,
+   "cells": 12
+  }
+ },
+ "merge_rules_1_2": false,
+ "failed_runs": {},
+ "note": "C merges only if merge_rules_1_2 holds and every gate G1-G6 passes (prediction.md)."
+}
