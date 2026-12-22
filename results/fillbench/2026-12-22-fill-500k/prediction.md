@@ -146,3 +146,66 @@ that lands on those CPUs.
 - **P6 below 0.85.** Sequential keys all insert at the list's tail, and
   concurrent inserts there contend. That blocks the merge by rule 2,
   whatever R does.
+
+## Addendum, 2026-12-22 (before any scored job): rules the text above left open
+
+Added after the verifier's pre-read of 4e3e5c7, before any scored job was
+dispatched. The text above is unchanged; where this addendum and it
+differ, this addendum rules.
+
+**The scored set.**
+- C is ee3197085a7c9da56132564d4e6a152135048a00, and every scored job is
+  dispatched at that SHA. Its code (src/, tests/, Cargo.*) is 0aa0d1c's
+  plus test-only edits.
+- B is main f5da017361e529f365e5811b2bdbf5db3b383346, passed as B_SHA.
+- There is one set of 6 scored jobs. If C misses, a later change needs
+  its own prediction; no second set of six follows for this one.
+- Every job at C's code run before the first scored dispatch is
+  exploratory, and the outcome lists each one. So far that is the smoke
+  run of `job.sh` with ROUNDS=1 TROUNDS=1, offload 50937289975 at 0aa0d1c,
+  and the checks job (G2 to G4), offload 50938202288 at ee31970.
+
+**Failed and partial runs and jobs.**
+- **Before its rounds.** A job whose `job.sh` exits 100 (a build failed)
+  or 101 (C's tests failed) has failed C. The row is not met in that job,
+  and merge rules 1 and 2 fail.
+- **A failed C run.** A C run that exits non-zero, or hits the 900 s
+  timeout, has the same effect on its job. A fill that exits 0 has
+  checked all 8,000,000 rows (`verified.rows`).
+- **A failed B run.** A B run that fails is reported as a fault in main.
+  Its pair is left out of the ratios and its run out of the floor. The
+  job still counts, and its remaining pairs score it.
+- **A job that stops.** A job that stops before finishing its 6 rounds,
+  for any reason, counts as not meeting the row and as failing merge
+  rules 1 and 2. A job that ran is never replaced or dropped. Only a job
+  whose runs never started is replaced, as the text above says.
+- **Runner size.** A job whose runner has a vCPU count other than 4 still
+  counts, and the outcome says so.
+
+**The fields behind P2 to P5.** All are per record, over the timed R runs
+for P2 to P4 and over the untimed R runs for P5:
+- **P2:** `engine_stats.wp_group_ns / records`, the time the writer lock
+  is held. In B that covers the WAL write and the memtable inserts. In C
+  it covers the stall check, the sequence numbers and the WAL write.
+- **P3:** `records / engine_stats.wp_groups`.
+- **P4:** `engine_stats.wp_mem_ns / records`. In C each writer adds the
+  time of its own inserts, so concurrent inserts are summed, not timed
+  once as wall time.
+- **P5:** `load.cpu.process_secs / records`, paired by round as P1 is.
+
+**When a prediction holds.** A P holds if it is inside its range in all
+12 job-and-order cells. Otherwise the outcome gives the count of cells
+inside. P7 counts jobs, as stated above.
+
+**Two corrections to the text above.**
+- 500,000 is 1.45x to 1.56x main's 322k to 344k on the EPYC 7763 and
+  9V74 (1.555 against the 9V74's 321,534). That is the middle of P1's
+  range, not near its top.
+- P7, 3 to 6 jobs at 500k, does not contradict "more likely than not
+  unmet". The row needs all 6 jobs, and I expect at least one of the 6 to
+  land on a CPU where C stays under 500k.
+
+**What the outcome shows beside each job's rates.** For B and C: verified
+rows, flushes, stalls and stall time, group commits, and write
+amplification. These show both did the same work. The row's figure is
+the load phase alone, without the settle after it.

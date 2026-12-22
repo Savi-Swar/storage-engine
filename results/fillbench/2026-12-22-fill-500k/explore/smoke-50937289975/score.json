@@ -1,0 +1,164 @@
+{
+ "jobs": [
+  {
+   "job": "offload-50937289975-o179790002327567",
+   "cpu": "INTEL(R) XEON(R) PLATINUM 8573C",
+   "builds": [
+    "B",
+    "f5da017361e529f365e5811b2bdbf5db3b383346",
+    "C",
+    "0aa0d1c13698dd45914eb8da53ea4affb06375d0"
+   ],
+   "failed_runs": [],
+   "noise_floor": 0.0,
+   "b_R_median": 323519.66096419375,
+   "c_R_median": 397073.55645322136,
+   "c_R_lowest": 397073.55645322136,
+   "c_R_runs": 1,
+   "c_failed": true,
+   "job_rc": null,
+   "row_met_here": false,
+   "same_work_R": {
+    "b": {
+     "verified_rows": [
+      8000000
+     ],
+     "flushes": [
+      31
+     ],
+     "stalls": [
+      0
+     ],
+     "stall_micros": [
+      0
+     ],
+     "group_commits": [
+      1788413
+     ],
+     "write_amplification": [
+      5.754247346875
+     ]
+    },
+    "c": {
+     "verified_rows": [
+      8000000
+     ],
+     "flushes": [
+      31
+     ],
+     "stalls": [
+      18
+     ],
+     "stall_micros": [
+      178105
+     ],
+     "group_commits": [
+      3574295
+     ],
+     "write_amplification": [
+      5.684411783333333
+     ]
+    }
+   },
+   "orders": {
+    "B first": {
+     "rounds": [
+      1
+     ],
+     "R": 1.2273552564620434,
+     "S": 0.9157979200409031,
+     "cpu_per_write_R": 0.8016818500350386,
+     "held": 0.40816059836547963,
+     "per_group": 0.5088319561725504,
+     "mem": 1.0713830875559878,
+     "timed_b": {
+      "held_ns": 2956.519585875,
+      "mem_ns": 2109.50909425,
+      "wal_ns": 733.77332475,
+      "per_group": 4.3981538749110065
+     },
+     "timed_c": {
+      "held_ns": 1206.73480325,
+      "mem_ns": 2260.092366625,
+      "wal_ns": 1022.37423575,
+      "per_group": 2.23792123971885
+     }
+    },
+    "C first": {
+     "rounds": [],
+     "R": null,
+     "S": null,
+     "cpu_per_write_R": null,
+     "timed_b": null,
+     "timed_c": null
+    }
+   },
+   "merge_rule_1": false,
+   "merge_rule_2": false,
+   "predictions": {
+    "P1": {
+     "B first": false,
+     "C first": null
+    },
+    "P2": {
+     "B first": true,
+     "C first": null
+    },
+    "P3": {
+     "B first": true,
+     "C first": null
+    },
+    "P4": {
+     "B first": true,
+     "C first": null
+    },
+    "P5": {
+     "B first": true,
+     "C first": null
+    },
+    "P6": {
+     "B first": true,
+     "C first": null
+    }
+   }
+  }
+ ],
+ "row_met": false,
+ "jobs_at_target": 0,
+ "P7": false,
+ "predictions": {
+  "P1": {
+   "held": false,
+   "cells_inside": 0,
+   "cells": 2
+  },
+  "P2": {
+   "held": false,
+   "cells_inside": 1,
+   "cells": 2
+  },
+  "P3": {
+   "held": false,
+   "cells_inside": 1,
+   "cells": 2
+  },
+  "P4": {
+   "held": false,
+   "cells_inside": 1,
+   "cells": 2
+  },
+  "P5": {
+   "held": false,
+   "cells_inside": 1,
+   "cells": 2
+  },
+  "P6": {
+   "held": false,
+   "cells_inside": 1,
+   "cells": 2
+  }
+ },
+ "merge_rules_1_2": false,
+ "failed_runs": {},
+ "note": "C merges only if merge_rules_1_2 holds and every gate G1-G6 passes (prediction.md)."
+}
