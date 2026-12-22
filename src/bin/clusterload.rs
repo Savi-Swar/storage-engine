@@ -88,6 +88,40 @@ fn addr(base: u16, i: u64) -> String {
     format!("127.0.0.1:{}", base + 100 * (i as u16 - 1))
 }
 
+/// `rkv server` flags for the fsync setting: `--no-sync` unless the run
+/// fsyncs its Raft log.
+fn sync_flags(sync: bool) -> &'static [&'static str] {
+    if sync {
+        &[]
+    } else {
+        &["--no-sync"]
+    }
+}
+
+/// Positions in a leg of the puts that got no answer.
+fn missing_positions(got: &[bool]) -> Vec<usize> {
+    got.iter()
+        .enumerate()
+        .filter(|(_, g)| !**g)
+        .map(|(j, _)| j)
+        .collect()
+}
+
+/// Whether a leg's end is an error. A stalled leg is shut down on purpose;
+/// it is counted in `stalls`. A leg that broke on its own while running,
+/// with puts still unanswered (`short`), is an error. A reader that took
+/// the last answer just before the leg ended is blocked on the socket when
+/// the shutdown wakes it; that is not a break.
+fn leg_error(
+    broken: bool,
+    write_failed: bool,
+    short: bool,
+    stalled: bool,
+    interrupted: bool,
+) -> bool {
+    (broken || write_failed) && short && !stalled && interrupted
+}
+
 fn spawn(rkv: &Path, dir: &Path, id: u64, peers: &[String], args: &Args) -> Proc {
     let ndir = dir.join(format!("n{id}"));
     fs::create_dir_all(&ndir).unwrap();
@@ -100,9 +134,7 @@ fn spawn(rkv: &Path, dir: &Path, id: u64, peers: &[String], args: &Args) -> Proc
         .arg(&ndir)
         .stdout(Stdio::null())
         .stderr(log);
-    if !args.sync {
-        cmd.arg("--no-sync");
-    }
+    cmd.args(sync_flags(args.sync));
     if let Some(e) = args.election_tick {
         cmd.arg("--election-tick").arg(e.to_string());
     }
@@ -387,11 +419,9 @@ fn drive(
                     got[(i - first_id) as usize] = true;
                 }
             }
-            let missing: Vec<(Vec<u8>, Vec<u8>)> = got
-                .iter()
-                .enumerate()
-                .filter(|(_, g)| !**g)
-                .map(|(j, _)| {
+            let missing: Vec<(Vec<u8>, Vec<u8>)> = missing_positions(&got)
+                .into_iter()
+                .map(|j| {
                     let i = first_id + j as u64;
                     (
                         key(lo + splitmix(seed ^ i) % width),
@@ -399,14 +429,9 @@ fn drive(
                     )
                 })
                 .collect();
-            // A stalled leg is shut down on purpose; it is counted in
-            // `stalls`. A leg that broke on its own while running, with puts
-            // still unanswered, is an error. A reader that took the last
-            // answer just before the leg ended is blocked on the socket when
-            // the shutdown above wakes it; that is not a break.
             let short = (read.ids.len() as u64) < leg_sent;
             let error =
-                ((read.broken || write_failed) && short && !stalled && interrupted).then(|| {
+                leg_error(read.broken, write_failed, short, stalled, interrupted).then(|| {
                     format!(
                         "leg to {laddr} broke with {} of {leg_sent} answered",
                         read.ids.len()
@@ -621,4 +646,39 @@ fn main() {
         writeln!(f, "{line}").unwrap();
     }
     drop(procs);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn nodes_skip_fsync_unless_asked() {
+        assert_eq!(sync_flags(false), ["--no-sync"]);
+        assert!(sync_flags(true).is_empty());
+    }
+
+    #[test]
+    fn every_unanswered_put_is_listed() {
+        assert_eq!(missing_positions(&[true, false, true, false]), [1, 3]);
+        assert!(missing_positions(&[true, true]).is_empty());
+        assert_eq!(missing_positions(&[false; 3]), [0, 1, 2]);
+    }
+
+    #[test]
+    fn a_leg_errs_only_when_it_broke_with_puts_missing() {
+        // Broke (read or write) while running, puts missing: an error.
+        assert!(leg_error(true, false, true, false, true));
+        assert!(leg_error(false, true, true, false, true));
+        // Every put answered: the reader was woken by the shutdown after
+        // the last answer, not a break (the race the v1 and v3 jobs logged).
+        assert!(!leg_error(true, false, false, false, true));
+        assert!(!leg_error(false, true, false, false, true));
+        // Stalled legs are shut down on purpose and counted as stalls.
+        assert!(!leg_error(true, false, true, true, true));
+        // The run's last leg, ended by the stop flag.
+        assert!(!leg_error(true, false, true, false, false));
+        // Not broken at all.
+        assert!(!leg_error(false, false, true, false, true));
+    }
 }

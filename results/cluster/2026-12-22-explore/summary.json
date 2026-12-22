@@ -148,6 +148,8 @@
     }
    },
    "unanswered": 0,
+   "reroutes": 610,
+   "not_leader_answers": 92526,
    "elections": 356,
    "elections_e50": 3,
    "elections_default": 348,
@@ -299,6 +301,8 @@
     }
    },
    "unanswered": 0,
+   "reroutes": 756,
+   "not_leader_answers": 105431,
    "elections": 409,
    "elections_e50": 1,
    "elections_default": 402,
@@ -450,6 +454,8 @@
     }
    },
    "unanswered": 0,
+   "reroutes": 557,
+   "not_leader_answers": 82091,
    "elections": 329,
    "elections_e50": 4,
    "elections_default": 324,
@@ -606,6 +612,8 @@
     }
    },
    "unanswered": 0,
+   "reroutes": 487,
+   "not_leader_answers": 71676,
    "elections": 277,
    "elections_e50": 0,
    "elections_default": 276,

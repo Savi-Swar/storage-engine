@@ -82,6 +82,12 @@ def main() -> None:
                 for s, v in sorted(by_shards.items())
             }
             job["unanswered"] = sum(r["unanswered"] for r in rows)
+            # Workers sent back to the current leader, and the NotLeader
+            # answers that remain (v1 had no reroute).
+            job["reroutes"] = sum(r["reroutes"] for r in rows)
+            job["not_leader_answers"] = sum(
+                r["window_kinds"].get("NotLeader", 0) for r in rows
+            )
             job["elections"] = sum(
                 sum(v for v in r["terms_after"].values() if v is not None)
                 - sum(r["terms_before"].values())

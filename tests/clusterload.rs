@@ -51,6 +51,16 @@ fn clusterload_counts_answered_puts_on_every_shard() {
         .sum();
     assert_eq!(classified, unanswered.min(5_000), "{line}");
     assert_eq!(line["terms_before"].as_object().unwrap().len(), 2);
+    // The rate is the window's Ok answers over the window alone, and the
+    // window excludes the warmup: answers in the first 0.5 s are not
+    // counted.
+    let ok = line["ok"].as_u64().unwrap();
+    assert_eq!(line["secs"].as_f64().unwrap(), 1.0, "{line}");
+    assert_eq!(line["ok_per_sec"].as_f64().unwrap(), ok as f64, "{line}");
+    let kinds = line["window_kinds"].as_object().unwrap();
+    assert_eq!(kinds.get("Ok").and_then(|v| v.as_u64()), Some(ok), "{line}");
+    let in_window: u64 = kinds.values().map(|v| v.as_u64().unwrap()).sum();
+    assert!(in_window < answered, "warmup answers counted: {line}");
     // A leader change under load is answered NotLeader (the worker then
     // goes to the new leader) or Timeout (a new leader not caught up yet);
     // anything else is a failure.

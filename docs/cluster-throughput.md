@@ -191,3 +191,27 @@ least 374 "broke with N of N answered" messages. It is "at least" because
 the tool keeps at most 20 messages per run, and 10 of the 64 v3 runs hit
 that cap. The claim rests on `sent` equalling `answered` in all 128 runs. The current tool reports a
 broken leg only when puts are missing from it.
+
+## What the tests cover
+
+`tests/clusterload.rs` is a quiet 1.5 s run against three real nodes. It
+checks:
+
+- the accounting: every put sent is answered or listed as unanswered;
+- that keys stay inside each shard's range (a `WrongShard` answer fails it);
+- the rate: `Ok` answers in the window divided by the window alone;
+- that answers during the warmup are not counted.
+
+Unit tests in the binary check three of its decisions:
+
+- the fsync flag passed to the nodes;
+- which puts are listed as unanswered;
+- when a leg's end counts as an error. Only a break with puts still
+  missing does; this is the client-race fix above.
+
+**Rerouting on `NotLeader` has no test.** The quiet run has no leader
+change. It rests on the jobs:
+
+- The v2 and v3 jobs sent workers to the new leader 487 to 756 times each.
+- `NotLeader` answers in the window fell from 21.4M and 21.0M per v1 job to
+  72k to 105k per v2 and v3 job.
