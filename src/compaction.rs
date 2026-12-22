@@ -343,6 +343,25 @@ impl DbInner {
         // `None` until one is.
         let mut last_seq_for_key: Option<u64> = None;
         let smallest_snapshot = self.smallest_snapshot();
+        let mut gp = if self.opts.align_compaction_outputs && out_level + 1 < c.version.levels.len()
+        {
+            let (lo, hi) = c.range();
+            let files = c
+                .version
+                .overlapping(out_level + 1, Some(lo), Some(hi))
+                .iter()
+                .map(|f| {
+                    (
+                        f.meta.smallest_user().to_vec(),
+                        f.meta.largest_user().to_vec(),
+                        f.meta.size,
+                    )
+                })
+                .collect();
+            Some(GrandparentCut::new(files, self.opts.target_file_size))
+        } else {
+            None
+        };
         while merge.valid() {
             let ikey = merge.key();
             let uk = user_key(ikey);
@@ -383,13 +402,20 @@ impl DbInner {
                 merge.next()?;
                 continue;
             }
-            if builder
-                .as_ref()
-                .is_some_and(|(_, b, _)| b.estimated_size() >= self.opts.target_file_size)
-                && out_last_uk.as_slice() != uk
-            {
+            let new_uk = out_last_uk.as_slice() != uk;
+            let cur_size = builder.as_ref().map(|(_, b, _)| b.estimated_size());
+            // The grandparent position moves with every new user key, open
+            // output or not; it can cut only at a new user key.
+            let gp_cut = match gp.as_mut() {
+                Some(g) if new_uk || cur_size.is_none() => g.should_cut(uk, cur_size),
+                _ => false,
+            };
+            if cur_size.is_some_and(|s| s >= self.opts.target_file_size || gp_cut) && new_uk {
                 let (n, b, plain) = builder.take().unwrap();
                 outputs.push(finish_output(n, b, plain)?);
+                if let Some(g) = gp.as_mut() {
+                    g.start_output();
+                }
             }
             if builder.is_none() {
                 let n = self.versions.new_file_number();
@@ -448,6 +474,115 @@ impl DbInner {
     }
 }
 
+/// Where a compaction's output stands against the grandparent level (the
+/// level below its output level), for `Options::align_compaction_outputs`.
+/// A port of RocksDB 8.10's `CompactionOutputs::ShouldStopBefore` and
+/// `UpdateGrandparentBoundaryInfo` (db/compaction/compaction_outputs.cc),
+/// at user-key granularity.
+struct GrandparentCut {
+    /// The grandparents the compaction's range overlaps, in key order:
+    /// (smallest user key, largest user key, bytes).
+    files: Vec<(Vec<u8>, Vec<u8>, u64)>,
+    target: u64,
+    /// The first grandparent whose range ends at or after the last key.
+    idx: usize,
+    /// The last key lies before `files[idx]` (or past the last file).
+    in_gap: bool,
+    /// Grandparent bytes the open output overlaps.
+    overlapped: u64,
+    /// Grandparent boundaries the open output has crossed.
+    switched: u64,
+    seen_key: bool,
+}
+
+impl GrandparentCut {
+    fn new(files: Vec<(Vec<u8>, Vec<u8>, u64)>, target: u64) -> Self {
+        GrandparentCut {
+            files,
+            target,
+            idx: 0,
+            in_gap: true,
+            overlapped: 0,
+            switched: 0,
+            seen_key: false,
+        }
+    }
+
+    /// Advance to `uk`; returns the boundaries crossed.
+    fn advance(&mut self, uk: &[u8]) -> u64 {
+        let mut crossed = 0;
+        while self.idx < self.files.len() {
+            let (smallest, largest, size) = &self.files[self.idx];
+            if self.in_gap {
+                if uk < smallest.as_slice() {
+                    break;
+                }
+                if self.seen_key {
+                    self.overlapped += size;
+                    self.switched += 1;
+                    crossed += 1;
+                }
+                self.in_gap = false;
+            } else {
+                if uk <= largest.as_slice() {
+                    break;
+                }
+                if self.seen_key {
+                    self.switched += 1;
+                    crossed += 1;
+                }
+                self.in_gap = true;
+                self.idx += 1;
+            }
+        }
+        if !self.seen_key {
+            // The first key: its own grandparent file, if it is in one,
+            // is the open output's whole overlap so far.
+            self.seen_key = true;
+            self.overlapped = self.current_size();
+        }
+        crossed
+    }
+
+    fn current_size(&self) -> u64 {
+        if self.in_gap {
+            0
+        } else {
+            self.files[self.idx].2
+        }
+    }
+
+    /// Advance to `uk` and say whether the open output (of `cur` bytes, if
+    /// one is open) should close before it.
+    fn should_cut(&mut self, uk: &[u8], cur: Option<u64>) -> bool {
+        let before = self.overlapped;
+        let crossed = self.advance(uk);
+        let Some(cur) = cur else {
+            return false;
+        };
+        if crossed == 0 {
+            return false;
+        }
+        // RocksDB's default max_compaction_bytes: 25 target files.
+        if self.overlapped + cur > self.target.saturating_mul(25) {
+            return true;
+        }
+        let skippable = if self.in_gap { 2 } else { 3 };
+        if crossed >= skippable && self.overlapped - before > self.target / 8 {
+            return true;
+        }
+        let pct = 50 + (self.switched * 5).min(40);
+        cur >= self.target.div_ceil(100) * pct
+    }
+
+    /// An output was closed before the current key: the next one starts
+    /// with the grandparent file that key is in.
+    fn start_output(&mut self) {
+        self.switched = 0;
+        self.overlapped = self.current_size();
+    }
+}
+
 fn finish_output(number: u64, b: TableBuilder, plain: PlainTracker) -> Result<FileMeta> {
     let props = b.finish()?;
     Ok(FileMeta {
@@ -486,6 +621,52 @@ mod tests {
 
     fn range(lo: &[u8], hi: &[u8]) -> PlainKeys {
         PlainKeys::Range(lo.to_vec(), hi.to_vec())
+    }
+
+    /// Grandparents of 100 bytes each covering "b".."c", "e".."f",
+    /// "h".."i", with a target output of 100 bytes.
+    fn gp() -> GrandparentCut {
+        let f = |a: &str, b: &str| (a.as_bytes().to_vec(), b.as_bytes().to_vec(), 100);
+        GrandparentCut::new(vec![f("b", "c"), f("e", "f"), f("h", "i")], 100)
+    }
+
+    #[test]
+    fn grandparent_cut_waits_for_half_the_target_and_a_boundary() {
+        let mut g = gp();
+        // First key inside the first grandparent: no output open yet.
+        assert!(!g.should_cut(b"b", None));
+        assert_eq!(g.overlapped, 100);
+        // Still inside it: no boundary crossed, whatever the size.
+        assert!(!g.should_cut(b"c", Some(99)));
+        // Past its end (one boundary) at 40% of the target: too small.
+        assert!(!g.should_cut(b"d", Some(40)));
+        // Into the next grandparent (another boundary): the threshold is
+        // now 50% + 2 * 5% = 60%, and 60 bytes reaches it.
+        assert!(g.should_cut(b"e", Some(60)));
+        g.start_output();
+        assert_eq!(g.switched, 0);
+        assert_eq!(
+            g.overlapped, 100,
+            "the new output starts inside \"e\"..\"f\""
+        );
+    }
+
+    #[test]
+    fn grandparent_cut_skips_a_whole_grandparent_worth_an_eighth_of_the_target() {
+        let mut g = gp();
+        assert!(!g.should_cut(b"a", None));
+        assert_eq!(g.overlapped, 0, "\"a\" is before every grandparent");
+        // From "a" to "d" crosses into and out of "b".."c" (2 boundaries,
+        // ending in a gap) and adds 100 bytes > 100 / 8: cut, though the
+        // output holds only 1 byte.
+        assert!(g.should_cut(b"d", Some(1)));
+    }
+
+    #[test]
+    fn grandparent_cut_is_off_without_grandparents() {
+        let mut g = GrandparentCut::new(Vec::new(), 100);
+        assert!(!g.should_cut(b"a", None));
+        assert!(!g.should_cut(b"z", Some(99)));
     }
 
     #[test]

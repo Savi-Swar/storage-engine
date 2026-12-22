@@ -10,9 +10,14 @@ use rand::{Rng, SeedableRng};
 use std::collections::BTreeMap;
 
 fn opts(threads: usize, pick: CompactionPick) -> Options {
+    opts_aligned(threads, pick, false)
+}
+
+fn opts_aligned(threads: usize, pick: CompactionPick, align: bool) -> Options {
     Options {
         compaction_threads: threads,
         compaction_pick: pick,
+        align_compaction_outputs: align,
         // Smaller than small_for_tests so a few seconds of writes reach L3.
         memtable_size: 32 << 10,
         level_base_size: 128 << 10,
@@ -27,8 +32,13 @@ fn key(i: u32) -> Vec<u8> {
 }
 
 fn run(threads: usize, pick: CompactionPick, seed: u64) {
+    run_with(opts(threads, pick), seed)
+}
+
+fn run_with(o: Options, seed: u64) {
+    let (threads, pick) = (o.compaction_threads, o.compaction_pick);
     let dir = tempfile::tempdir().unwrap();
-    let db = Db::open(dir.path(), opts(threads, pick)).unwrap();
+    let db = Db::open(dir.path(), o.clone()).unwrap();
     let mut rng = StdRng::seed_from_u64(seed);
     let mut model: BTreeMap<Vec<u8>, Vec<u8>> = BTreeMap::new();
     let mut pinned = Vec::new();
@@ -72,7 +82,7 @@ fn run(threads: usize, pick: CompactionPick, seed: u64) {
     drop(pinned);
     drop(db);
     // And after reopen.
-    let db = Db::open(dir.path(), opts(threads, pick)).unwrap();
+    let db = Db::open(dir.path(), o).unwrap();
     db.check_level_invariants().unwrap();
     for i in (0..8_000).step_by(17) {
         assert_eq!(db.get(&key(i)).unwrap(), model.get(&key(i)).cloned());
@@ -96,6 +106,16 @@ fn four_threads_min_overlap() {
 #[test]
 fn one_thread_min_overlap() {
     run(1, CompactionPick::MinOverlap, 3);
+}
+
+#[test]
+fn outputs_cut_at_grandparent_boundaries_one_thread() {
+    run_with(opts_aligned(1, CompactionPick::MinOverlap, true), 4);
+}
+
+#[test]
+fn outputs_cut_at_grandparent_boundaries_four_threads() {
+    run_with(opts_aligned(4, CompactionPick::RoundRobin, true), 5);
 }
 
 #[test]

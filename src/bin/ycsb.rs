@@ -91,6 +91,11 @@ struct Args {
     /// overlapping bytes below, RocksDB's default).
     #[arg(long, default_value = "rr")]
     compaction_pick: String,
+    /// lsm only: cut compaction outputs at the next level's file
+    /// boundaries (`Options::align_compaction_outputs`, RocksDB's
+    /// `level_compaction_dynamic_file_size`).
+    #[arg(long, default_value_t = false)]
+    align_outputs: bool,
     /// RocksDB's statistics (rocksdb only): `on` (`enable_statistics()` at
     /// its default level, as every run before Dec 10), `counters`
     /// (`ExceptHistogramOrTimers`) or `off`. On a Linux runner `on` made
@@ -204,6 +209,7 @@ fn lsm_options(args: &Args) -> lsm::Options {
             "min" => lsm::db::CompactionPick::MinOverlap,
             other => panic!("--compaction-pick {other}: use rr or min"),
         },
+        align_compaction_outputs: args.align_outputs,
         sync: if args.sync {
             lsm::SyncPolicy::Always
         } else {
@@ -1244,6 +1250,7 @@ fn one_fill(args: &Args, wl: &str, run_index: usize) {
             "cache_mib": args.cache_mib,
             "compaction_threads": (args.engine == "lsm").then_some(args.compaction_threads),
             "compaction_pick": (args.engine == "lsm").then_some(args.compaction_pick.as_str()),
+            "align_outputs": (args.engine == "lsm").then_some(args.align_outputs),
             "rocksdb": (args.engine == "rocksdb").then_some(ROCKSDB_VERSION),
             "compaction": if args.no_compaction { "off" } else { "on" },
         },
@@ -1366,6 +1373,7 @@ fn one_workload(args: &Args, wl: &str, run_index: usize) {
         "cache_stats": cfg!(feature = "cache-stats"),
         "compaction_threads": (args.engine == "lsm").then_some(args.compaction_threads),
         "compaction_pick": (args.engine == "lsm").then_some(args.compaction_pick.as_str()),
+        "align_outputs": (args.engine == "lsm").then_some(args.align_outputs),
         "rocksdb_stats": rocksdb_stats_field(args),
         "machine": machine(),
         "load": {

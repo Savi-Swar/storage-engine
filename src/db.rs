@@ -62,6 +62,18 @@ pub struct Options {
     /// Which file of a level (L1 and deeper) a size-triggered compaction
     /// pushes down.
     pub compaction_pick: CompactionPick,
+    /// Cut a compaction's output files at the boundaries of the files two
+    /// levels down (the "grandparents"), as RocksDB's
+    /// `level_compaction_dynamic_file_size` (on by default since 7.8)
+    /// does: once an output reaches 50% of `target_file_size` (rising 5%
+    /// for every grandparent boundary it has crossed, to at most 90%), it
+    /// closes at the next grandparent boundary; it also closes before a
+    /// key that would add a grandparent file larger than 1/8 of the target
+    /// to its overlap, and before its overlap with the grandparents passes
+    /// 25 targets (RocksDB's default `max_compaction_bytes`). Pushing such a
+    /// file down later rewrites fewer bytes of the level below. Off: cut
+    /// at `target_file_size` only.
+    pub align_compaction_outputs: bool,
     /// How long a write waiting in the group-commit handoff (a follower
     /// for its result, the next leader for the writer lock) spins,
     /// yielding between checks, before it parks. Zero: park at once.
@@ -104,6 +116,7 @@ impl Default for Options {
             disable_auto_compaction: false,
             compaction_threads: 1,
             compaction_pick: CompactionPick::RoundRobin,
+            align_compaction_outputs: false,
             handoff_spin: Duration::from_micros(50),
         }
     }
