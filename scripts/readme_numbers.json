@@ -705,7 +705,7 @@
    ]
   },
   {
-   "text": "Exploration after it (Dec 22, 6 jobs on that change, none scored): unchanged, it reached 475k to 547k writes/s on Xeon 6975P-C runners and 322k to 341k on EPYC 7763s, and parking waiters, a pause-instruction spin and shorter follower spins were all slower, so no variant was scored",
+   "text": "Exploration after it (Dec 22, 6 jobs on that change, none scored): unchanged, it reached 475k to 547k writes/s on Xeon 6975P-C runners and 322k to 341k on EPYC 7763s, and parking waiters and a pause-instruction spin were slower and shorter follower spins no faster, so no variant was scored",
    "checks": [
     {
      "value": "Dec 22",

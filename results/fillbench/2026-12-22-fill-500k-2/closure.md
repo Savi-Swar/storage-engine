@@ -96,8 +96,9 @@ No compaction and 4 client threads are outside the row's definition. Of the othe
 base runs' range on the same runner except `handoff_spin` 200 µs on the
 7763, one run 0.6% above it (343,087 against 341,067).
 
-**The profile** (perf, 8 s, explore2's `by-symbol-c.txt` and
-`children-c.txt`):
+**The profile** (perf, 8 s, explore2's `children-c.txt` for the
+yield and insert shares, `by-thread-c.txt` for idle, the `swapper`
+thread):
 
 | Share of samples               | EPYC 7763 | EPYC 9V45 |
 | ------------------------------ | --------- | --------- |
@@ -111,7 +112,10 @@ on needs the vCPU that the yield gives up.
 
 ## Close
 
-No variant reached 500k on an AMD runner, so no variant was scored. The
+No variant inside the row's definition reached 500k on an AMD runner, so
+no variant was scored. On the EPYC 7763 none reached it at all (the
+highest, with compaction off, was 393,818); on the EPYC 9V45 only
+compaction off did (517,141), which the row's definition excludes. The
 500k writes/s row closes as missed for Dec to Feb: one scored attempt
 (PR 170), then exploration (6 unscored jobs) found no change reaching
 500k on the EPYC 7763.
