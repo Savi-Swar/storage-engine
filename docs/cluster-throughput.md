@@ -18,8 +18,9 @@ and `results/fillbench/2026-12-22-fill-500k-2/closure.md`):
 - That was on a 4-vCPU GitHub runner, with WAL on, no fsync and 8 client
   threads, using the best build tried.
 
-Even with free networking and free consensus, these runners fall about 3x
-short of 1.5M per node.
+Even with free networking and free consensus, these runners fall 2.7x
+short of 1.5M per node at the fastest single-node run (547k) and 4.7x at
+the slowest (322k).
 
 ## The infrastructure
 
@@ -68,39 +69,55 @@ Six jobs, all rc 0, every one counted. They are in
 `results/cluster/2026-12-22-explore/`, with `summary.json` written by
 `summarize.py` from each job's `runs.jsonl`.
 
-Each job ran the same 32-run grid:
+The v2 and v3 jobs ran the same 32-run grid. The v1 jobs ran 26 of those
+runs: all but the 500 ms ones.
 
 - 1, 3, 6 and 12 shards;
-- 1 or 4 connections per shard, with 64 or 512 puts in flight;
+- three client shapes per shard: 1 connection with 64 or with 512 puts in
+  flight, or 4 connections with 64 in flight on each;
 - two rounds, the second in reverse order;
-- election timeout 50 ticks (500 ms) beside rkv's 15 (150 ms) at 1, 3 and
-  12 shards;
-- one run each with the Raft log fsynced at 1 and 3 shards.
+- election timeout 50 ticks (500 ms) beside rkv's 15 (150 ms), with 4
+  connections at 1, 3 and 12 shards;
+- one run each with the Raft log fsynced, with 1 connection and 64 in
+  flight, at 1 and 3 shards.
 
 Every run counts `Ok` answers over a 10 s window after a 2 s warmup.
 
-| Job | Harness | CPU | Runs |
-|---|---|---|---|
-| 51135050036 | v1 | EPYC 9V45 | 26 |
-| 51135094886 | v1 | EPYC 9V45 | 26 |
-| 51139921401 | v2 | EPYC 9V45 | 32 |
-| 51139969071 | v2 | Xeon 6975P-C | 32 |
-| 51142629512 | v3 | EPYC 9V74 | 32 |
-| 51142675550 | v3 | EPYC 9V74 | 32 |
+**The client shares the runner.** `clusterload` runs on the same 4 vCPUs
+as the three nodes:
 
-**v1's throughput figures are not usable.** Under a saturated CPU, Raft
-groups changed leader during runs. The v1 client kept writing to the
+- Over the window it used 7% to 65% of the machine's CPU (v2 and v3 runs).
+- In the 82,960 writes/s run it used 458 ticks, against the three nodes'
+  3,501.
+- The machine was busy throughout. In the plain default runs, mean CPU was
+  70% to 84% at 1 shard. Across all runs it was 95% to 99% at 3 shards and
+  up.
+
+So these figures are three nodes and their load client on one runner.
+They understate what three nodes on separate machines would do.
+
+| Job         | Harness | CPU          | Runs |
+| ----------- | ------- | ------------ | ---- |
+| 51135050036 | v1      | EPYC 9V45    | 26   |
+| 51135094886 | v1      | EPYC 9V45    | 26   |
+| 51139921401 | v2      | EPYC 9V45    | 32   |
+| 51139969071 | v2      | Xeon 6975P-C | 32   |
+| 51142629512 | v3      | EPYC 9V74    | 32   |
+| 51142675550 | v3      | EPYC 9V74    | 32   |
+
+**v1's throughput figures are not usable.** Raft groups changed leader
+during runs (see Leader churn below). The v1 client kept writing to the
 deposed leader, which answered `NotLeader` 21.4M and 21.0M times in the two
 jobs. v2 sends each worker back to the current leader.
 
 **Ok writes per second, default election timeout:**
 
-| Shards | EPYC 9V45 (v2) | Xeon 6975P-C (v2) | EPYC 9V74 (v3, 2 jobs) |
-|---|---|---|---|
-| 1 | 15,012 to 19,592 | 19,949 to 24,243 | 13,948 to 18,492 |
-| 3 | 31,640 to 38,643 | 40,184 to 45,596 | 28,444 to 35,279 |
-| 6 | 44,725 to 51,900 | 53,404 to 64,228 | 36,629 to 47,515 |
-| 12 | 52,231 to 66,916 | 66,651 to 82,676 | 40,313 to 59,775 |
+| Shards | EPYC 9V45 (v2)   | Xeon 6975P-C (v2) | EPYC 9V74 (v3, 2 jobs) |
+| ------ | ---------------- | ----------------- | ---------------------- |
+| 1      | 15,012 to 19,592 | 19,949 to 24,243  | 13,948 to 18,492       |
+| 3      | 31,640 to 38,643 | 40,184 to 45,596  | 28,444 to 35,279       |
+| 6      | 44,725 to 51,900 | 53,404 to 64,228  | 36,629 to 47,515       |
+| 12     | 52,231 to 66,916 | 66,651 to 82,676  | 40,313 to 59,775       |
 
 All 3 nodes host every shard, so each node applies every write. The highest
 single run is 82,960 writes/s, on the Xeon at 12 shards with the 500 ms
@@ -108,15 +125,42 @@ election timeout. That is about 83k replica writes per second per node,
 against the 1.5M per node the row needs.
 
 **Leader churn.** With the default 150 ms election timeout, shard terms rose
-277 to 409 per job, summed over its runs. With 500 ms they rose 0 to 4 per
-job. 4 connections at 12 shards went from 70,720 and 74,594 writes/s to
+348, 402, 324 and 276 per job, summed over its 24 plain default runs.
+Elections happened at 1 shard too, where the machine was not saturated: 10
+to 25 per job.
+
+On the six runs per job whose configurations also ran at 500 ms (4
+connections, 64 in flight, at 1, 3 and 12 shards, two rounds), terms rose:
+
+- 56 to 95 per job at 150 ms;
+- 0 to 4 per job at 500 ms.
+
+4 connections at 12 shards went from 70,720 and 74,594 writes/s to
 82,086 and 82,960 on the Xeon. On the EPYC 9V45 and 9V74 the ranges
 overlap.
 
-**fsync.** Fsyncing the Raft log at 1 shard (one run per job) gave 16,017,
-21,576, 10,376 and 14,062 writes/s. Without it, the same configuration gave
-15,012 to 16,214 on the 9V45, 20,655 to 22,445 on the Xeon, and 15,182 to
-17,021 on the 9V74s.
+**fsync.** Each job fsynced the Raft log in one run at 1 shard and one at
+3 shards, with 1 connection and 64 in flight. Each is compared with that
+configuration's no-fsync runs in the same job.
+
+At 3 shards fsync was slower in all four jobs:
+
+| Job              | fsync  | no fsync         |
+| ---------------- | ------ | ---------------- |
+| EPYC 9V45        | 27,797 | 31,640 to 33,964 |
+| Xeon             | 31,614 | 41,014 to 42,540 |
+| 9V74, first job  | 21,062 | 28,444 to 29,758 |
+| 9V74, second job | 20,667 | 28,907 to 30,122 |
+
+At 1 shard:
+
+- **Inside the no-fsync range** on the 9V45 and the Xeon: 16,017 against
+  15,012 to 16,214, and 21,576 against 20,655 to 22,445.
+- **Below it** on both 9V74s: 10,376 against 15,668 to 17,021, and 14,062
+  against 15,182 to 15,188.
+
+That is one run per cell, so it hints at fsync's cost but does not measure
+it.
 
 ## Finding: a deposed leader is not silent
 
@@ -142,6 +186,8 @@ What the runs show:
 - The latest answer after a leg was cut short came 481 ms after it stopped
   sending. Late answers were `NotLeader` or `Ok`.
 
-No server change is needed. v3 still logged the same client race, as
-374 "broke with N of N answered" messages. The current tool reports a
+No server change is needed. v3 still logged the same client race, as at
+least 374 "broke with N of N answered" messages. It is "at least" because
+the tool keeps at most 20 messages per run, and 10 of the 64 v3 runs hit
+that cap. The claim rests on `sent` equalling `answered` in all 128 runs. The current tool reports a
 broken leg only when puts are missing from it.

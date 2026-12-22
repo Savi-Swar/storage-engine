@@ -24,6 +24,21 @@ def cpu(folder: pathlib.Path) -> str:
     raise ValueError(f"no CPU in {folder}")
 
 
+def rise(r: dict) -> int:
+    """Shard terms gained over a run: one per election."""
+    return sum(
+        r["terms_after"][k] - v
+        for k, v in r["terms_before"].items()
+        if r["terms_after"].get(k) is not None
+    )
+
+
+def share(r: dict, who: str | None = None) -> float:
+    """CPU ticks over the window as a share of 4 vCPUs at 100 Hz."""
+    ticks = r["cpu_ticks"][who] if who else sum(r["cpu_ticks"].values())
+    return ticks / (r["secs"] * 100 * 4)
+
+
 def main() -> None:
     jobs = []
     for folder in sorted(HERE.iterdir()):
@@ -78,6 +93,34 @@ def main() -> None:
                 for r in rows
                 if r["election_tick"] == 50
             )
+            # Elections in the plain default runs (no fsync, default
+            # timeout), and in those of them with the same configurations as
+            # the 500 ms runs, so the two timeouts compare like for like.
+            plain = [r for r in rows if not r["sync"] and r["election_tick"] is None]
+            e50 = [r for r in rows if r["election_tick"] == 50]
+            e50_cfgs = {(r["shards"], r["conns"], r["depth"]) for r in e50}
+            job["elections_default"] = sum(rise(r) for r in plain)
+            job["elections_default_same_configs"] = sum(
+                rise(r) for r in plain if (r["shards"], r["conns"], r["depth"]) in e50_cfgs
+            )
+            job["elections_default_1_shard"] = sum(
+                rise(r) for r in plain if r["shards"] == 1
+            )
+            # Raft log fsynced: each such run beside the no-fsync runs of
+            # its configuration.
+            job["fsync"] = {
+                str(r["shards"]): {
+                    "ok_per_sec": r["ok_per_sec"],
+                    "no_sync": sorted(
+                        x["ok_per_sec"]
+                        for x in plain
+                        if (x["shards"], x["conns"], x["depth"])
+                        == (r["shards"], r["conns"], r["depth"])
+                    ),
+                }
+                for r in rows
+                if r["sync"]
+            }
             if job["harness"] == "v3":
                 job["late_max_ms"] = max(r["late_max_ms"] for r in rows)
                 job["late_answers"] = sum(sum(r["late_kinds"].values()) for r in rows)
@@ -92,6 +135,29 @@ def main() -> None:
                 job["error_messages_all_answered"] = sum(
                     bool(re.search(r"broke with (\d+) of \1 answered", e)) for e in msgs
                 )
+        # CPU over the window, as a share of the runner's 4 vCPUs (Linux
+        # ticks at 100 Hz): the load client's and the whole machine's.
+        job["client_cpu_share"] = {
+            "min": min(share(r, "client") for r in rows),
+            "max": max(share(r, "client") for r in rows),
+        }
+        if job["harness"] != "v1":
+            plain1 = [
+                r
+                for r in rows
+                if r["shards"] == 1 and not r["sync"] and r["election_tick"] is None
+            ]
+            job["machine_cpu_share_mean_1_shard"] = sum(
+                share(r) for r in plain1
+            ) / len(plain1)
+            many = [r for r in rows if r["shards"] >= 3]
+            job["machine_cpu_share_mean_3_shards_up"] = {
+                str(s): sum(share(r) for r in many if r["shards"] == s)
+                / sum(1 for r in many if r["shards"] == s)
+                for s in sorted({r["shards"] for r in many})
+            }
+            job["max_errors_per_run"] = max(len(r["errors"]) for r in rows)
+            job["runs_at_error_cap"] = sum(len(r["errors"]) >= 20 for r in rows)
         jobs.append(job)
     usable = [j for j in jobs if j["harness"] != "v1"]
     out = {
@@ -101,6 +167,15 @@ def main() -> None:
         "usable_runs": sum(j["rows"] for j in usable),
         "max_ok_per_sec": max(c["max"] for j in usable for c in j["configs"].values()),
         "unanswered_total": sum(j["unanswered"] for j in usable),
+        # The best run's CPU ticks: the client beside the three nodes.
+        "max_run_cpu_ticks": max(
+            (
+                json.loads(line)
+                for j in usable
+                for line in (HERE / f"{j['harness']}-{j['offload_run']}" / "runs.jsonl").open()
+            ),
+            key=lambda r: r["ok_per_sec"],
+        )["cpu_ticks"],
     }
     (HERE / "summary.json").write_text(json.dumps(out, indent=1) + "\n")
 

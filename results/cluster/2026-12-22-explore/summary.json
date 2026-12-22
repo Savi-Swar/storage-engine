@@ -10,7 +10,11 @@
    "rows": 26,
    "rows_with_read_errors": 15,
    "errored_rows_all_answered": 15,
-   "not_leader_answers": 21363940
+   "not_leader_answers": 21363940,
+   "client_cpu_share": {
+    "min": 0.093,
+    "max": 0.5845
+   }
   },
   {
    "harness": "v1",
@@ -21,7 +25,11 @@
    "rows": 26,
    "rows_with_read_errors": 15,
    "errored_rows_all_answered": 15,
-   "not_leader_answers": 20994976
+   "not_leader_answers": 20994976,
+   "client_cpu_share": {
+    "min": 0.10925,
+    "max": 0.59475
+   }
   },
   {
    "harness": "v2",
@@ -141,7 +149,38 @@
    },
    "unanswered": 0,
    "elections": 356,
-   "elections_e50": 3
+   "elections_e50": 3,
+   "elections_default": 348,
+   "elections_default_same_configs": 62,
+   "elections_default_1_shard": 18,
+   "fsync": {
+    "1": {
+     "ok_per_sec": 16016.7,
+     "no_sync": [
+      15012.1,
+      16214.2
+     ]
+    },
+    "3": {
+     "ok_per_sec": 27797.2,
+     "no_sync": [
+      31639.8,
+      33963.6
+     ]
+    }
+   },
+   "client_cpu_share": {
+    "min": 0.11875,
+    "max": 0.625
+   },
+   "machine_cpu_share_mean_1_shard": 0.7152916666666668,
+   "machine_cpu_share_mean_3_shards_up": {
+    "3": 0.9532777777777777,
+    "6": 0.9867916666666666,
+    "12": 0.9917812500000001
+   },
+   "max_errors_per_run": 0,
+   "runs_at_error_cap": 0
   },
   {
    "harness": "v2",
@@ -261,7 +300,38 @@
    },
    "unanswered": 0,
    "elections": 409,
-   "elections_e50": 1
+   "elections_e50": 1,
+   "elections_default": 402,
+   "elections_default_same_configs": 95,
+   "elections_default_1_shard": 17,
+   "fsync": {
+    "1": {
+     "ok_per_sec": 21575.9,
+     "no_sync": [
+      20654.9,
+      22444.8
+     ]
+    },
+    "3": {
+     "ok_per_sec": 31614.2,
+     "no_sync": [
+      41013.9,
+      42539.6
+     ]
+    }
+   },
+   "client_cpu_share": {
+    "min": 0.066,
+    "max": 0.48275
+   },
+   "machine_cpu_share_mean_1_shard": 0.8417499999999999,
+   "machine_cpu_share_mean_3_shards_up": {
+    "3": 0.9818611111111112,
+    "6": 0.9862500000000001,
+    "12": 0.98778125
+   },
+   "max_errors_per_run": 0,
+   "runs_at_error_cap": 0
   },
   {
    "harness": "v3",
@@ -382,11 +452,42 @@
    "unanswered": 0,
    "elections": 329,
    "elections_e50": 4,
+   "elections_default": 324,
+   "elections_default_same_configs": 56,
+   "elections_default_1_shard": 10,
+   "fsync": {
+    "1": {
+     "ok_per_sec": 10375.6,
+     "no_sync": [
+      15668.2,
+      17021.2
+     ]
+    },
+    "3": {
+     "ok_per_sec": 21061.9,
+     "no_sync": [
+      28443.5,
+      29757.7
+     ]
+    }
+   },
    "late_max_ms": 481,
    "late_answers": 41751,
    "readback": 0,
    "error_messages": 205,
-   "error_messages_all_answered": 205
+   "error_messages_all_answered": 205,
+   "client_cpu_share": {
+    "min": 0.13775,
+    "max": 0.65275
+   },
+   "machine_cpu_share_mean_1_shard": 0.76425,
+   "machine_cpu_share_mean_3_shards_up": {
+    "3": 0.9624444444444445,
+    "6": 0.9891666666666666,
+    "12": 0.9915
+   },
+   "max_errors_per_run": 20,
+   "runs_at_error_cap": 6
   },
   {
    "harness": "v3",
@@ -507,15 +608,52 @@
    "unanswered": 0,
    "elections": 277,
    "elections_e50": 0,
+   "elections_default": 276,
+   "elections_default_same_configs": 58,
+   "elections_default_1_shard": 25,
+   "fsync": {
+    "1": {
+     "ok_per_sec": 14062.5,
+     "no_sync": [
+      15181.8,
+      15188.4
+     ]
+    },
+    "3": {
+     "ok_per_sec": 20666.6,
+     "no_sync": [
+      28907.3,
+      30121.6
+     ]
+    }
+   },
    "late_max_ms": 93,
    "late_answers": 39088,
    "readback": 0,
    "error_messages": 169,
-   "error_messages_all_answered": 169
+   "error_messages_all_answered": 169,
+   "client_cpu_share": {
+    "min": 0.09175,
+    "max": 0.5815
+   },
+   "machine_cpu_share_mean_1_shard": 0.6984583333333333,
+   "machine_cpu_share_mean_3_shards_up": {
+    "3": 0.9584166666666667,
+    "6": 0.9907916666666666,
+    "12": 0.9919375
+   },
+   "max_errors_per_run": 20,
+   "runs_at_error_cap": 4
   }
  ],
  "jobs_total": 6,
  "usable_runs": 128,
  "max_ok_per_sec": 82959.9,
- "unanswered_total": 0
+ "unanswered_total": 0,
+ "max_run_cpu_ticks": {
+  "client": 458,
+  "n1": 1168,
+  "n2": 1266,
+  "n3": 1067
+ }
 }
