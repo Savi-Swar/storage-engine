@@ -45,8 +45,12 @@ want loom && step loom env RUSTFLAGS="--cfg lsm_loom" LOOM_MAX_PREEMPTIONS=3 CAR
 # pushed): with RKV_BREAK=publish-out-of-order a group publishes without
 # waiting for earlier ones, and at least one of 10 runs of the test must
 # fail. It is a race, so not every run sees it (3 of 5 on the Mac).
+# Named stress_nc and run through `bash -c`: `step` wraps its command in
+# timeout(1), which cannot run a shell function, and the Dec 16 job's
+# function was called `nc`, so timeout ran the runner's netcat instead
+# (usage message, exit 1, 0 s) and the control never ran (Dec 22 fix).
 # shellcheck disable=SC2329 # run through step
-nc() {
+stress_nc() {
   cargo build --release --features negative-controls --lib --tests --target-dir target/nc || return 2
   local caught=0
   for i in $(seq 1 10); do
@@ -61,6 +65,8 @@ nc() {
   echo "caught in $caught of 10 runs"
   [ "$caught" -ge 1 ]
 }
-want nc && step stress-negative-control nc
+export OUT
+export -f stress_nc
+want nc && step stress-negative-control bash -c stress_nc
 echo "failed steps: $failed"
 exit "$failed"
