@@ -210,6 +210,10 @@ Unit tests in the binary check three of its decisions:
 - when a leg's end counts as an error. Only a break with puts still
   missing does; this is the client-race fix above.
 
+Those unit tests check the three functions, not the tool's use of them.
+The quiet integration run never exercises that use: no leg breaks, no put
+goes unanswered, and nothing checks the flag the nodes were started with.
+
 **Rerouting on `NotLeader` has no test.** The quiet run has no leader
 change. It rests on the jobs:
 
