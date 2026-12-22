@@ -71,8 +71,10 @@ pub struct Options {
     /// key that would add a grandparent file larger than 1/8 of the target
     /// to its overlap, and before its overlap with the grandparents passes
     /// 25 targets (RocksDB's default `max_compaction_bytes`). Pushing such a
-    /// file down later rewrites fewer bytes of the level below. Off: cut
-    /// at `target_file_size` only.
+    /// file down later rewrites fewer bytes of the level below. Unlike
+    /// RocksDB, which lets an output grow past the target to reach a
+    /// boundary, the cut at `target_file_size` stays hard: an output only
+    /// ever closes earlier. Off: cut at `target_file_size` only.
     pub align_compaction_outputs: bool,
     /// How long a write waiting in the group-commit handoff (a follower
     /// for its result, the next leader for the writer lock) spins,
@@ -2326,6 +2328,13 @@ mod handoff_tests {
         let s = many_writers(Duration::from_secs(30));
         assert_eq!((s.hs_follower_parked, s.hs_leader_parked), (0, 0), "{s:?}");
         assert!(s.hs_follower_spun > 0);
+    }
+
+    #[test]
+    fn grandparent_aligned_outputs_are_off_by_default() {
+        // The scored amplification runs and every published figure use the
+        // plain cut; turning this on needs its own scored A/B.
+        assert!(!Options::default().align_compaction_outputs);
     }
 
     #[test]

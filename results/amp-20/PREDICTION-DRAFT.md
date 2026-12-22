@@ -37,8 +37,9 @@ ycsb`) in the job before any run; a job whose tests fail produces no rows.
 - **12 jobs**: 6 for workload A and 6 for workload F, dispatched together.
   Each job is one round: 5 configurations at 10,000,000 operations, then the
   same 5 at 1,000,000 operations. Measured time per job, from the Dec 10
-  runner rows: this engine about 60 s per 10M run, RocksDB with statistics
-  off about 110 s, so about 6 minutes at 10M and 1 at 1M, plus the build.
+  runner rows: this engine 43 to 54 s per 10M run (median 48), RocksDB
+  with statistics off 88 to 208 s (median 128), so about 5 to 8 minutes at
+  10M and under 1 at 1M, plus the build.
 - **Order**: the 5 configurations (1 thread round-robin, 1 thread
   min-overlap, 4 threads round-robin, 4 threads min-overlap, RocksDB) run in
   a cyclic order starting at configuration `k mod 5` in job `k` (k = 0..5
@@ -104,7 +105,8 @@ write amplification, about 2% of the ratio.
 
 Expected verdict under the every-run rule: **not met**. Write at 1M is
 expected to put at least one run above 1.20 (the Dec 10 settled 1M runs
-were 1.11x to 1.28x, 5 of 8 above), most likely with round-robin; write at
+had cell medians of 1.11x to 1.28x, 5 of 8 above, and single runs up to
+1.36x), most likely with round-robin; write at
 10M is expected inside in most cells, with round-robin closest to the line
 (its 10M end-of-run medians were 1.15x to 1.17x on Dec 10). Space is
 expected inside at both sizes.

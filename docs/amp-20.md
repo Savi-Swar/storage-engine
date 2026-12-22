@@ -16,8 +16,10 @@ From the committed data:
   statistics-off runner (`results/compaction/2026-12-10-linux-statsoff/`);
   0.96x to 1.09x write on Dec 8 (`docs/amplification.md`, paired-3).
 - **1,000,000 operations, after a settle:** space 0.96x to 1.03x, all 8
-  inside; write 1.11x to 1.28x, 5 of 8 outside, the defaults at 1.28x on
-  both workloads (`results/compaction/2026-12-10-offtree/outcome.md`).
+  inside; write 1.11x to 1.28x by cell median, 5 of 8 outside, the
+  defaults at 1.28x on both workloads; single runs reached 1.36x (F, 1
+  thread, round-robin: 4.61 against 3.40)
+  (`results/compaction/2026-12-10-offtree/outcome.md`).
 
 So the row is open on write amplification at the smaller run phase.
 
@@ -74,14 +76,16 @@ on one machine and 1.04x on the other, and the move is RocksDB's. On the
 laptop RocksDB's settle after the run compacted 0.84 of the run's client
 bytes, 0.43 GB, in all six runs (in its `cfstats`, L0-to-L1 written rose
 from 1.9 to 2.1 GiB and L1-to-L2 from 0.4 to 0.5 GiB across the settle);
-on the runner its settle added 0.27 and 0.16 of total write amplification
-(3.13 and 3.25 at the end of the run, 3.40 and 3.41 settled).
+on the runner its settle added 0.28 on A (3.13 at the end of the run,
+3.41 settled) and 0.15 on F (3.25, then 3.40).
 
 This engine moves with the machine too, in the load: its load-phase write
-amplification was 2.69 in every one of the 40 runs on the Xeon runner
-(offtree), 2.94 to 3.41 on the EPYC 7763 runner
+amplification was 2.69 in 39 of the 40 runs on the Xeon runner (offtree;
+the other, A with 4 threads, min-overlap, seed 4, loaded at 2.22), 2.94 to
+3.41 on the EPYC 7763 runner
 (`2026-12-10-linux-statsoff/runner/ycsb-1m.jsonl`), and 2.94 to 3.95 on
-the laptop, by configuration. A lower load figure leaves more compaction to
+the laptop, a spread found inside one configuration too (A, 4 threads,
+min-overlap: 2.94, 3.95, 2.94). A lower load figure leaves more compaction to
 the run phase; settled totals partly cancel it, and the result depends on
 which side of a compaction each engine stopped.
 
@@ -109,14 +113,14 @@ Matched configuration (1 thread, min-overlap, the one closest to RocksDB's
 `max_background_jobs = 2` and `kMinOverlappingRatio`), laptop, A, settled,
 level by level (this engine / RocksDB):
 
-| Bytes (GB, whole run)              | this engine | RocksDB                |
-| ---------------------------------- | ----------- | ---------------------- |
-| WAL, per client byte               | 1.025       | 1.007                  |
-| flush in the load, per client byte | 1.026       | 1.016                  |
-| L0 to L1 written                   | 2.28        | 2.26 (cfstats, +-0.05) |
-| L1 to L2 written                   | 0.73        | 0.54 (+-0.05)          |
-| L1 to L2 read from L2              | 0.48        | 0.32 (+-0.05)          |
-| L1 to L2 moved without a rewrite   | 0.63        | 0.64 (+-0.05)          |
+| Bytes (GB, whole run)              | this engine | RocksDB                 |
+| ---------------------------------- | ----------- | ----------------------- |
+| WAL, per client byte               | 1.025       | 1.007                   |
+| flush in the load, per client byte | 1.026       | 1.016                   |
+| L0 to L1 written                   | 2.28        | 2.255 (cfstats, +-0.05) |
+| L1 to L2 written                   | 0.73        | 0.54 (+-0.05)           |
+| L1 to L2 read from L2              | 0.48        | 0.32 (+-0.05)           |
+| L1 to L2 moved without a rewrite   | 0.63        | 0.64 (+-0.05)           |
 
 L0 to L1 is the same. The difference is L1 to L2: this engine reads
 about 1.5x as much of L2 per compaction. RocksDB 8.10 cuts compaction
@@ -125,13 +129,15 @@ outputs at the boundaries of the files two levels down
 `db/compaction/compaction_outputs.cc`, `ShouldStopBefore`), so an L1 file
 later pushed into L2 overlaps whole L2 files rather than a partial one at
 each edge. This engine cuts only at the 64 MiB target. The WAL record
-(+1.8%) and table (+1.0%) overheads together are about 0.05 of write
+(+1.7%) and table (+1.0%) overheads together are about 0.05 of write
 amplification, under 2% of the ratio.
 
 ## What was tried: cutting outputs at grandparent boundaries
 
 `Options::align_compaction_outputs` (commit `add7fcb`, off by default) ports
-RocksDB's rule. Laptop, 3 rounds of every configuration
+RocksDB's rule, with one difference: RocksDB lets an output grow past the
+target file size to reach a grandparent boundary, and this port keeps the
+hard cut at the target, so an output only ever closes earlier. Laptop, 3 rounds of every configuration
 (`aligned/summary.json` against `baseline/summary.json`), settled write
 amplification, median:
 
@@ -139,7 +145,7 @@ amplification, median:
 | ---------------------- | ------------ | ------------ | ------------ | ------------ |
 | 1 thread, round-robin  | 3.94 (1.07x) | 4.06 (1.11x) | 3.98 (1.09x) | 4.11 (1.12x) |
 | 1 thread, min-overlap  | 3.82 (1.04x) | 3.72 (1.01x) | 3.82 (1.04x) | 3.81 (1.04x) |
-| 4 threads, round-robin | 4.39 (1.20x) | 3.76 (1.03x) | 4.20 (1.14x) | 3.76 (1.03x) |
+| 4 threads, round-robin | 4.39 (1.20x) | 3.76 (1.03x) | 4.20 (1.14x) | 3.76 (1.02x) |
 | 4 threads, min-overlap | 3.79 (1.03x) | 3.78 (1.03x) | 3.84 (1.05x) | 3.94 (1.07x) |
 | RocksDB                | 3.67         | 3.67         | 3.67         | 3.67         |
 
@@ -196,7 +202,7 @@ The row is met when, by the protocol in `results/amp-20/PREDICTION-DRAFT.md`:
   against this engine's own count (it matched to 0.01% after a settle in
   all 40 offtree runs).
 - **Configurations:** all four of this engine's (1 or 4 compaction threads,
-  round-robin or min-overlap), on both workloads: 8 cells.
+  round-robin or min-overlap), on both workloads, at both sizes: 16 cells.
 - **Within 20%:** in each cell (configuration, workload, size), every run's
   ratio is this engine's settled figure over RocksDB's in the same job, on
   the same runner. The cell passes when every one of those ratios is at
