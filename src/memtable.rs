@@ -1,27 +1,19 @@
-//! Skiplist memtable: lock-free concurrent writers and readers.
+//! Skiplist memtable: single writer (serialized by the database write lock),
+//! lock-free concurrent readers.
 //!
-//! Forward pointers are `AtomicPtr`s published with a `Release`
-//! compare-and-swap and loaded with `Acquire`, so a reader (or writer) that
-//! observes a node pointer also observes the node's fully written key and
-//! value. A writer links its node bottom level first, one CAS per level;
-//! a failed CAS means another node landed in the same gap, and the writer
-//! finds the gap again at that level and retries (as RocksDB's
-//! `InlineSkipList::InsertConcurrently`). Nodes are
+//! Forward pointers are `AtomicPtr`s stored with `Release` and loaded with
+//! `Acquire`, so a reader that observes a node pointer also observes the
+//! node's fully written key and value (the LevelDB discipline). Nodes are
 //! never removed or modified after insertion; the whole list is freed when
 //! the memtable is dropped, which can only happen once every reader has
 //! dropped its `Arc<MemTable>`.
 
 use crate::key::{internal_cmp, user_key, Kind};
+use parking_lot::Mutex;
 use std::alloc::{alloc, dealloc, handle_alloc_error, Layout};
 use std::cmp::Ordering;
 use std::ptr;
 use std::slice;
-// The loom model (`cargo test` with RUSTFLAGS="--cfg lsm_loom") swaps in
-// loom's atomics so that it can explore the interleavings of concurrent
-// inserts; everything else is the same code.
-#[cfg(lsm_loom)]
-use loom::sync::atomic::{AtomicPtr, AtomicU64, AtomicUsize, Ordering as AO};
-#[cfg(not(lsm_loom))]
 use std::sync::atomic::{AtomicPtr, AtomicU64, AtomicUsize, Ordering as AO};
 use std::sync::Arc;
 
@@ -128,25 +120,20 @@ impl Node {
     /// `n` came from `Node::new`, is freed once, and nothing uses it after.
     unsafe fn free(n: *mut Node) {
         unsafe {
-            let next = n
-                .cast::<u8>()
-                .add(Self::next_offset((*n).key_len as usize))
-                .cast::<AtomicPtr<Node>>();
-            for i in 0..MAX_HEIGHT {
-                // A no-op for std's atomics; loom's are objects it tracks.
-                ptr::drop_in_place(next.add(i));
-            }
             let layout = Self::layout((*n).key_len as usize, (*n).value_len as usize);
             dealloc(n.cast::<u8>(), layout);
         }
     }
 }
 
+struct WriterState {
+    rng: u64,
+}
+
 pub struct MemTable {
     head: *mut Node,
     max_height: AtomicUsize,
-    /// Mixed into each node's sequence number to pick its height.
-    salt: u64,
+    writer: Mutex<WriterState>,
     approx_bytes: AtomicUsize,
     entries: AtomicUsize,
     /// Sequence number of the newest entry (0 if empty); used on recovery.
@@ -174,7 +161,9 @@ impl MemTable {
         MemTable {
             head: Node::new(&[], &[]),
             max_height: AtomicUsize::new(1),
-            salt: 0x9e37_79b9_7f4a_7c15 ^ log_number,
+            writer: Mutex::new(WriterState {
+                rng: 0x9e37_79b9_7f4a_7c15 ^ log_number,
+            }),
             approx_bytes: AtomicUsize::new(0),
             entries: AtomicUsize::new(0),
             max_seq: AtomicU64::new(0),
@@ -198,28 +187,24 @@ impl MemTable {
         self.max_seq.load(AO::Relaxed)
     }
 
-    /// A node's height: 1, then one more level with probability
-    /// 1 / BRANCHING each, up to MAX_HEIGHT. Drawn from a hash of the
-    /// node's sequence number (unique within a memtable) so that
-    /// concurrent writers share no generator state.
-    fn height_for(&self, seq: u64) -> usize {
-        // splitmix64
-        let mut z = seq
-            .wrapping_add(self.salt)
-            .wrapping_mul(0x9e37_79b9_7f4a_7c15);
-        z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
-        z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
-        z ^= z >> 31;
+    fn random_height(state: &mut WriterState) -> usize {
+        // xorshift64*
         let mut h = 1;
-        while h < MAX_HEIGHT && (z & u64::from(BRANCHING - 1)) == 0 {
-            z >>= 2;
+        while h < MAX_HEIGHT {
+            state.rng ^= state.rng >> 12;
+            state.rng ^= state.rng << 25;
+            state.rng ^= state.rng >> 27;
+            let r = state.rng.wrapping_mul(0x2545_f491_4f6c_dd1d);
+            if !((r >> 33) as u32).is_multiple_of(BRANCHING) {
+                break;
+            }
             h += 1;
         }
         h
     }
 
     /// First node with key >= `key`, filling `prev` with the predecessors at
-    /// each level. Returns null if none.
+    /// each level (used by insert). Returns null if none.
     fn find_greater_or_equal(&self, key: &[u8], mut prev: Option<&mut [*mut Node]>) -> *mut Node {
         let mut x = self.head;
         let mut level = self.max_height.load(AO::Acquire) - 1;
@@ -241,64 +226,32 @@ impl MemTable {
         }
     }
 
-    /// At `level`, starting from `before` (whose key is < `key`), the last
-    /// node with key < `key` and the node after it (null at the end).
-    fn splice_at(&self, key: &[u8], mut before: *mut Node, level: usize) -> (*mut Node, *mut Node) {
-        loop {
-            let next = unsafe { Node::next(before, level).load(AO::Acquire) };
-            if !next.is_null() && internal_cmp(unsafe { Node::key(next) }, key) == Ordering::Less {
-                before = next;
-            } else {
-                return (before, next);
-            }
-        }
-    }
-
-    /// Insert an internal key. Safe to call from many threads at once and
-    /// alongside readers; each internal key must be inserted only once
-    /// (sequence numbers are unique, so they are).
+    /// Insert an internal key. The caller guarantees a single concurrent
+    /// writer (the database write lock); readers may run concurrently.
     pub fn insert(&self, internal_key: &[u8], value: &[u8], seq: u64) {
-        let height = self.height_for(seq);
-        let mut cur = self.max_height.load(AO::Relaxed);
-        while height > cur {
-            // Readers that see the new height before the node's pointers
-            // find null (or an older node) at the new levels: harmless.
-            match self
-                .max_height
-                .compare_exchange(cur, height, AO::AcqRel, AO::Relaxed)
-            {
-                Ok(_) => break,
-                Err(now) => cur = now,
-            }
-        }
-        let mut prev: [*mut Node; MAX_HEIGHT] = [self.head; MAX_HEIGHT];
+        let mut state = self.writer.lock();
+        let mut prev: [*mut Node; MAX_HEIGHT] = [ptr::null_mut(); MAX_HEIGHT];
         let x = self.find_greater_or_equal(internal_key, Some(&mut prev[..]));
         debug_assert!(
             x.is_null() || internal_cmp(unsafe { Node::key(x) }, internal_key) != Ordering::Equal
         );
-        let node = Node::new(internal_key, value);
-        for (level, before) in prev.iter_mut().enumerate().take(height) {
-            let (mut p, mut succ) = self.splice_at(internal_key, *before, level);
-            loop {
-                // SAFETY: `node` is ours until the CAS below publishes it at
-                // this level; `p` is a live node (nodes are never freed
-                // while the memtable is alive).
-                unsafe {
-                    Node::next(node, level).store(succ, AO::Relaxed);
-                    match Node::next(p, level).compare_exchange(
-                        succ,
-                        node,
-                        AO::Release,
-                        AO::Relaxed,
-                    ) {
-                        Ok(_) => break,
-                        // Another node landed between `p` and `succ`; find
-                        // this level's gap again from `p`, still before us.
-                        Err(_) => (p, succ) = self.splice_at(internal_key, p, level),
-                    }
-                }
+        let height = Self::random_height(&mut state);
+        let cur = self.max_height.load(AO::Relaxed);
+        if height > cur {
+            for p in prev.iter_mut().take(height).skip(cur) {
+                *p = self.head;
             }
-            *before = p;
+            // Readers that see the new height before the new node's pointers
+            // simply find null at the new levels and drop down: harmless.
+            self.max_height.store(height, AO::Release);
+        }
+        let node = Node::new(internal_key, value);
+        for (i, p) in prev.iter().enumerate().take(height) {
+            unsafe {
+                let succ = Node::next(*p, i).load(AO::Relaxed);
+                Node::next(node, i).store(succ, AO::Relaxed);
+                Node::next(*p, i).store(node, AO::Release);
+            }
         }
         self.approx_bytes
             .fetch_add(internal_key.len() + value.len() + NODE_CHARGE, AO::Relaxed);
@@ -383,7 +336,7 @@ impl MemIter {
     }
 }
 
-#[cfg(all(test, not(lsm_loom)))]
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::key::make_internal_key;
@@ -542,385 +495,5 @@ mod tests {
             r.join().unwrap();
         }
         assert_eq!(m.len(), n as usize);
-    }
-
-    /// Many writers insert at once (as groups do outside the writer lock)
-    /// while readers scan: every scan is sorted with intact values, and in
-    /// the end the list holds exactly the inserted records, in order.
-    fn concurrent_inserts(stride_keys: bool) {
-        let m = Arc::new(MemTable::new(7));
-        let (writers, each, scans) = if cfg!(miri) {
-            (3u32, 40u32, 3)
-        } else {
-            (8, 5_000, 50)
-        };
-        // Random-ish keys spread the writers over the list; strided keys
-        // (writer w takes w, w + writers, ...) put them all at one tail, as
-        // fillseq does, where their CASes collide.
-        let key = move |w: u32, i: u32| -> u32 {
-            if stride_keys {
-                i * writers + w
-            } else {
-                (i * writers + w).wrapping_mul(2_654_435_761)
-            }
-        };
-        let hs: Vec<_> = (0..writers)
-            .map(|w| {
-                let m = m.clone();
-                std::thread::spawn(move || {
-                    for i in 0..each {
-                        let k = key(w, i);
-                        let seq = u64::from(i * writers + w) + 1;
-                        m.insert(
-                            &make_internal_key(&k.to_be_bytes(), seq, Kind::Put),
-                            &k.to_le_bytes(),
-                            seq,
-                        );
-                    }
-                })
-            })
-            .collect();
-        let rs: Vec<_> = (0..2)
-            .map(|_| {
-                let m = m.clone();
-                std::thread::spawn(move || {
-                    for _ in 0..scans {
-                        let mut it = m.iter();
-                        it.seek_to_first();
-                        let mut last: Option<Vec<u8>> = None;
-                        while it.valid() {
-                            let k = user_key(it.key()).to_vec();
-                            assert_eq!(
-                                it.value(),
-                                u32::from_be_bytes(k.clone().try_into().unwrap()).to_le_bytes()
-                            );
-                            if let Some(l) = &last {
-                                assert!(*l < k, "scan out of order");
-                            }
-                            last = Some(k);
-                            it.next();
-                        }
-                    }
-                })
-            })
-            .collect();
-        for h in hs.into_iter().chain(rs) {
-            h.join().unwrap();
-        }
-        let mut want: Vec<u32> = (0..writers)
-            .flat_map(|w| (0..each).map(move |i| key(w, i)))
-            .collect();
-        want.sort_unstable();
-        let mut it = m.iter();
-        it.seek_to_first();
-        for k in &want {
-            assert!(it.valid());
-            assert_eq!(user_key(it.key()), k.to_be_bytes());
-            it.next();
-        }
-        assert!(!it.valid());
-        assert_eq!(m.len(), want.len());
-        assert_eq!(m.max_seq(), u64::from(writers * each));
-        // Every inserted key is found by a point lookup too.
-        for k in want.iter().step_by(7) {
-            assert_eq!(
-                m.get(&k.to_be_bytes(), u64::MAX >> 8),
-                Some(Some(k.to_le_bytes().to_vec()))
-            );
-        }
-    }
-
-    #[test]
-    fn pipelined_concurrent_inserts_at_spread_keys_match_a_sorted_model() {
-        concurrent_inserts(false);
-    }
-
-    #[test]
-    fn pipelined_concurrent_inserts_at_one_tail_match_a_sorted_model() {
-        concurrent_inserts(true);
-    }
-
-    #[test]
-    fn pipelined_heights_follow_the_branching_factor() {
-        let m = MemTable::new(3);
-        let n = if cfg!(miri) { 4_000 } else { 400_000 };
-        let mut at_least = [0u64; MAX_HEIGHT + 1];
-        for seq in 1..=n {
-            let h = m.height_for(seq);
-            assert!((1..=MAX_HEIGHT).contains(&h));
-            for c in at_least.iter_mut().take(h + 1) {
-                *c += 1;
-            }
-        }
-        // P(height >= h) = 4^-(h-1), for h = 2, 3, 4: within 4 standard
-        // deviations of the binomial count (Miri's 4,000 draws expect only
-        // 62.5 at h = 4, too few for a fixed 10%).
-        for (h, &count) in at_least.iter().enumerate().skip(2).take(3) {
-            let p = 1.0 / 4f64.powi(h as i32 - 1);
-            let want = n as f64 * p;
-            let sd = (n as f64 * p * (1.0 - p)).sqrt();
-            let got = count as f64;
-            assert!(
-                (got - want).abs() < 4.0 * sd,
-                "height >= {h}: {got} of {n}, want {want} +- {}",
-                4.0 * sd
-            );
-        }
-    }
-}
-
-/// loom models (`RUSTFLAGS="--cfg lsm_loom" cargo test --release --lib loom_`):
-/// every interleaving loom explores, within its preemption bound, of
-/// concurrent inserts into this skiplist, and of groups that insert in
-/// parallel and publish a visible sequence in order, as `Db::write_ops`
-/// does. The publish model mirrors `DbInner::publish` and `wait_visible`
-/// with loom's mutex and condition variable; it is a model of that
-/// protocol, not the database code itself.
-#[cfg(all(test, lsm_loom))]
-mod loom_tests {
-    use super::*;
-    use crate::key::make_internal_key;
-    use loom::sync::atomic::AtomicU64;
-    use loom::sync::{Arc as LArc, Condvar, Mutex};
-    use loom::thread;
-
-    fn ikey(k: u8, seq: u64) -> Vec<u8> {
-        make_internal_key(&[k], seq, Kind::Put)
-    }
-
-    /// The first sequence numbers at or after `from` whose node is at least
-    /// two levels high in this memtable, so the model races on an upper
-    /// level as well as the bottom one.
-    fn tall_seqs(m: &MemTable, from: u64, n: usize) -> Vec<u64> {
-        (from..).filter(|&s| m.height_for(s) >= 2).take(n).collect()
-    }
-
-    fn sorted_keys(m: &MemTable) -> Vec<u8> {
-        let mut out = Vec::new();
-        let mut x = unsafe { Node::next(m.head, 0).load(AO::Acquire) };
-        while !x.is_null() {
-            out.push(user_key(unsafe { Node::key(x) })[0]);
-            x = unsafe { Node::next(x, 0).load(AO::Acquire) };
-        }
-        out
-    }
-
-    #[test]
-    fn loom_two_inserters_and_a_reader() {
-        loom::model(|| {
-            let m = LArc::new(MemTable::new(1));
-            let s = tall_seqs(&m, 1, 3);
-            // A node already between the two new keys' gaps.
-            m.insert(&ikey(20, s[0]), b"m", s[0]);
-            let ws: Vec<_> = [(10u8, s[1]), (30u8, s[2])]
-                .into_iter()
-                .map(|(k, seq)| {
-                    let m = m.clone();
-                    thread::spawn(move || m.insert(&ikey(k, seq), &[k], seq))
-                })
-                .collect();
-            let r = {
-                let m = m.clone();
-                thread::spawn(move || {
-                    let ks = sorted_keys(&m);
-                    assert!(ks.windows(2).all(|w| w[0] < w[1]), "{ks:?}");
-                    assert!(ks.contains(&20));
-                })
-            };
-            for h in ws {
-                h.join().unwrap();
-            }
-            r.join().unwrap();
-            assert_eq!(sorted_keys(&m), vec![10, 20, 30]);
-            assert_eq!(m.get(&[30], u64::MAX >> 8), Some(Some(vec![30])));
-        });
-    }
-
-    #[test]
-    fn loom_two_inserters_into_the_same_gap() {
-        loom::model(|| {
-            let m = LArc::new(MemTable::new(2));
-            let s = tall_seqs(&m, 1, 2);
-            let ws: Vec<_> = [(1u8, s[0]), (2u8, s[1])]
-                .into_iter()
-                .map(|(k, seq)| {
-                    let m = m.clone();
-                    thread::spawn(move || m.insert(&ikey(k, seq), &[k], seq))
-                })
-                .collect();
-            for h in ws {
-                h.join().unwrap();
-            }
-            assert_eq!(sorted_keys(&m), vec![1, 2]);
-            // Both are linked at every level they claim.
-            for k in [1u8, 2] {
-                assert_eq!(m.get(&[k], u64::MAX >> 8), Some(Some(vec![k])));
-            }
-        });
-    }
-
-    /// The publish protocol of `DbInner::publish` / `wait_visible`.
-    struct Visible {
-        seq: AtomicU64,
-        mu: Mutex<()>,
-        cv: Condvar,
-    }
-
-    impl Visible {
-        fn wait(&self, seq: u64) {
-            if self.seq.load(AO::Acquire) >= seq {
-                return;
-            }
-            let mut g = self.mu.lock().unwrap();
-            while self.seq.load(AO::Acquire) < seq {
-                g = self.cv.wait(g).unwrap();
-            }
-        }
-
-        fn publish(&self, base: u64, last: u64, in_order: bool) {
-            if in_order {
-                self.wait(base);
-                self.seq.store(last, AO::Release);
-            } else {
-                self.seq.fetch_max(last, AO::Release);
-            }
-            let _g = self.mu.lock().unwrap();
-            self.cv.notify_all();
-        }
-    }
-
-    /// Two groups, logged in order (sequences 1 and 2), insert in parallel
-    /// and publish; a reader that sees `visible` = v should find every
-    /// sequence up to v in the memtable. Returns whether any explored
-    /// interleaving broke that (recorded in a flag rather than a panic:
-    /// loom aborts the process when a model thread panics). With
-    /// `in_order` false, the `publish-out-of-order` negative control, some
-    /// interleaving must.
-    fn publish_model(in_order: bool) -> bool {
-        let broke = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
-        let flag = broke.clone();
-        loom::model(move || {
-            let broke = flag.clone();
-            let m = LArc::new(MemTable::new(3));
-            let v = LArc::new(Visible {
-                seq: AtomicU64::new(0),
-                mu: Mutex::new(()),
-                cv: Condvar::new(),
-            });
-            let groups: Vec<_> = [1u64, 2]
-                .into_iter()
-                .map(|seq| {
-                    let (m, v) = (m.clone(), v.clone());
-                    thread::spawn(move || {
-                        m.insert(&ikey(seq as u8, seq), b"v", seq);
-                        v.publish(seq - 1, seq, in_order);
-                    })
-                })
-                .collect();
-            let reader = {
-                let (m, v) = (m.clone(), v.clone());
-                thread::spawn(move || {
-                    let seen = v.seq.load(AO::Acquire);
-                    for s in 1..=seen {
-                        if m.get(&[s as u8], seen) != Some(Some(b"v".to_vec())) {
-                            broke.store(true, std::sync::atomic::Ordering::SeqCst);
-                        }
-                    }
-                })
-            };
-            for g in groups {
-                g.join().unwrap();
-            }
-            reader.join().unwrap();
-            assert_eq!(v.seq.load(AO::SeqCst), 2);
-        });
-        broke.load(std::sync::atomic::Ordering::SeqCst)
-    }
-
-    #[test]
-    fn loom_groups_publish_in_order() {
-        assert!(
-            !publish_model(true),
-            "a reader saw a visible sequence whose group was not in the memtable"
-        );
-    }
-
-    #[test]
-    fn loom_out_of_order_publish_is_caught() {
-        assert!(
-            publish_model(false),
-            "no interleaving showed a later group visible before an earlier one"
-        );
-    }
-
-    /// One group of two writers, as `DbInner::write_ops` runs it since each
-    /// writer inserts its own records: each inserts its record, counts
-    /// itself done (`DbInner::finish_insert`), and the one that finishes
-    /// last publishes the group; both then wait until it is visible. A
-    /// reader that sees the group visible must find both records, and so
-    /// must each writer once its wait returns. With `last_publishes` false,
-    /// the first writer to finish publishes instead, and some interleaving
-    /// must show the group visible with a record missing.
-    fn group_model(last_publishes: bool) -> bool {
-        let broke = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
-        let flag = broke.clone();
-        loom::model(move || {
-            let m = LArc::new(MemTable::new(3));
-            let v = LArc::new(Visible {
-                seq: AtomicU64::new(0),
-                mu: Mutex::new(()),
-                cv: Condvar::new(),
-            });
-            let inserting = LArc::new(AtomicUsize::new(2));
-            let check = |m: &MemTable, seen: u64, broke: &std::sync::atomic::AtomicBool| {
-                for s in 1..=seen {
-                    if m.get(&[s as u8], seen) != Some(Some(b"v".to_vec())) {
-                        broke.store(true, std::sync::atomic::Ordering::SeqCst);
-                    }
-                }
-            };
-            let writers: Vec<_> = [1u64, 2]
-                .into_iter()
-                .map(|seq| {
-                    let (m, v, inserting, broke) =
-                        (m.clone(), v.clone(), inserting.clone(), flag.clone());
-                    thread::spawn(move || {
-                        m.insert(&ikey(seq as u8, seq), b"v", seq);
-                        let left = inserting.fetch_sub(1, AO::AcqRel);
-                        if (last_publishes && left == 1) || (!last_publishes && left == 2) {
-                            v.publish(0, 2, true);
-                        }
-                        v.wait(2);
-                        check(&m, v.seq.load(AO::Acquire), &broke);
-                    })
-                })
-                .collect();
-            let reader = {
-                let (m, v, broke) = (m.clone(), v.clone(), flag.clone());
-                thread::spawn(move || check(&m, v.seq.load(AO::Acquire), &broke))
-            };
-            for w in writers {
-                w.join().unwrap();
-            }
-            reader.join().unwrap();
-            assert_eq!(v.seq.load(AO::SeqCst), 2);
-        });
-        broke.load(std::sync::atomic::Ordering::SeqCst)
-    }
-
-    #[test]
-    fn loom_the_last_writer_of_a_group_publishes_it() {
-        assert!(
-            !group_model(true),
-            "a group was visible before both of its writers had inserted"
-        );
-    }
-
-    #[test]
-    fn loom_a_group_published_by_its_first_finisher_is_caught() {
-        assert!(
-            group_model(false),
-            "no interleaving showed the group visible with a record missing"
-        );
     }
 }

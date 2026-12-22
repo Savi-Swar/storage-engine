@@ -19,7 +19,7 @@ use serde::Serialize;
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering as AO};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering as AO};
 use std::sync::Arc;
 use std::thread::JoinHandle;
 use std::time::Duration;
@@ -243,58 +243,29 @@ struct Writer {
     last_seq: u64,
 }
 
-/// A group that is in the WAL (`DbInner::log_group`) but not yet in the
-/// memtable.
-struct Logged {
-    /// The last sequence number before the group's.
-    base: u64,
-    n: u64,
-    active: Arc<MemTable>,
-}
-
-/// A logged group whose writers are inserting their own records, each into
-/// `active`, possibly all at once. The writer whose inserts finish last
-/// publishes the group (`DbInner::finish_insert`).
-struct Group {
-    base: u64,
-    last: u64,
-    active: Arc<MemTable>,
-    /// Writers of the group whose inserts are not done yet.
-    inserting: AtomicUsize,
-}
-
-/// What a group's leader hands a follower once the group is logged.
-enum Handoff {
-    /// Insert your records, numbered from `base + 1`, into the group's
-    /// memtable.
-    Insert { group: Arc<Group>, base: u64 },
-    /// The group failed before any of it reached the log or a memtable.
-    Failed(Error),
-}
-
 /// One queued write. Writers that arrive while another group is being
-/// committed wait here; the group leader writes all of them to the WAL with
-/// one `write(2)` (group commit), then hands each its sequence numbers, and
-/// each inserts its own records into the memtable.
+/// committed park here; the group leader writes all of them with one WAL
+/// `write(2)` (group commit) and wakes them with the result.
 struct Pending {
     /// `(kind, key, value)`; a batch gets consecutive sequence numbers and
     /// becomes visible to readers all at once.
     ops: Vec<(Kind, Vec<u8>, Vec<u8>)>,
-    done: Mutex<Option<Handoff>>,
+    done: Mutex<Option<Result<()>>>,
     cv: Cv,
-    /// Set by the leader after it has stored the handoff in `done`, for a
+    /// Set by the leader after it has stored the result in `done`, for a
     /// follower that is spinning rather than parked.
     ready: AtomicBool,
 }
 
-fn clone_error(e: &Error) -> Error {
-    match e {
-        Error::Io(e) => Error::Io(std::io::Error::new(e.kind(), e.to_string())),
-        Error::Corruption(s) => Error::Corruption(s.clone()),
-        Error::Locked => Error::Locked,
-        Error::Closed => Error::Closed,
-        Error::InvalidArgument(s) => Error::InvalidArgument(s.clone()),
-        Error::Conflict => Error::Conflict,
+fn clone_result(r: &Result<()>) -> Result<()> {
+    match r {
+        Ok(()) => Ok(()),
+        Err(Error::Io(e)) => Err(Error::Io(std::io::Error::new(e.kind(), e.to_string()))),
+        Err(Error::Corruption(s)) => Err(Error::Corruption(s.clone())),
+        Err(Error::Locked) => Err(Error::Locked),
+        Err(Error::Closed) => Err(Error::Closed),
+        Err(Error::InvalidArgument(s)) => Err(Error::InvalidArgument(s.clone())),
+        Err(Error::Conflict) => Err(Error::Conflict),
     }
 }
 
@@ -323,15 +294,7 @@ pub(crate) struct DbInner {
     pub(crate) stats: Stats,
     /// Highest sequence number whose write group is fully in the memtable.
     /// Readers never look above it, so a batch is all-or-nothing to them.
-    /// Groups insert outside the writer lock, possibly several at once, and
-    /// publish here strictly in sequence order (`publish`), so every
-    /// sequence at or below it is in the memtable.
     visible_seq: AtomicU64,
-    /// What `wait_visible` waits on. A publisher stores the new sequence,
-    /// then notifies under `visible_mu`, which a waiter holds from its
-    /// check until it is waiting: no wakeup is lost.
-    visible_mu: Mutex<()>,
-    visible_cv: Cv,
     /// Live snapshot sequence numbers with reference counts; compaction
     /// keeps every version the oldest of them can still see.
     snapshots: Mutex<BTreeMap<u64, usize>>,
@@ -491,8 +454,6 @@ impl Db {
             done_cv: Cv::new(),
             stats: Stats::default(),
             visible_seq: AtomicU64::new(last_seq),
-            visible_mu: Mutex::new(()),
-            visible_cv: Cv::new(),
             snapshots: Mutex::new(BTreeMap::new()),
             drop_floor: AtomicU64::new(0),
             txn_lock: Mutex::new(()),
@@ -662,8 +623,6 @@ impl Db {
         }
         let inner = &self.inner;
         let mut w = rt::lock(&inner.writer);
-        // Every logged group's inserts are in before the memtable is looked at.
-        inner.wait_visible(w.last_seq);
         if !inner.mem.read().active.is_empty() {
             inner.rotate(&mut w)?;
         }
@@ -726,8 +685,6 @@ impl Db {
         let inner = &self.inner;
         let (version, last_sequence) = {
             let mut w = rt::lock(&inner.writer);
-            // Every logged group's inserts are in before the memtable is looked at.
-            inner.wait_visible(w.last_seq);
             if !inner.mem.read().active.is_empty() {
                 inner.rotate(&mut w)?;
             }
@@ -809,8 +766,7 @@ impl Db {
     /// a replica rebuilds its engine from a snapshot that carries bounds.
     pub fn set_bounds(&self, bounds: Bounds) -> Result<()> {
         let inner = &self.inner;
-        let w = rt::lock(&inner.writer);
-        inner.wait_visible(w.last_seq);
+        let _w = rt::lock(&inner.writer);
         let edit = VersionEdit {
             bounds: Some(bounds),
             ..Default::default()
@@ -835,7 +791,6 @@ impl Db {
     pub fn flush(&self) -> Result<()> {
         {
             let mut w = rt::lock(&self.inner.writer);
-            self.inner.wait_visible(w.last_seq);
             if !self.inner.mem.read().active.is_empty() {
                 self.inner.rotate(&mut w)?;
             }
@@ -1087,34 +1042,22 @@ impl DbInner {
             // Someone ahead of us will commit this write; wait for the
             // result, spinning first in case it comes soon.
             let spun = rt::spin_until(self.follower_spin(), || me.ready.load(AO::Acquire));
-            let handoff = {
-                let mut d = rt::lock(&me.done);
-                // The leader stores the handoff before it sets `ready`.
-                assert!(!spun || d.is_some(), "a follower saw ready with no result");
-                let parked = d.is_none();
-                while d.is_none() {
-                    me.cv.wait(&mut d);
-                }
-                if self.stats.time_write_path.load(AO::Relaxed) {
-                    let c = if parked {
-                        &self.stats.hs_follower_parked
-                    } else {
-                        &self.stats.hs_follower_spun
-                    };
-                    c.fetch_add(1, AO::Relaxed);
-                }
-                d.take().unwrap()
-            };
-            return match handoff {
-                Handoff::Failed(e) => Err(e),
-                Handoff::Insert { group, base } => {
-                    let timed = self.stats.time_write_path.load(AO::Relaxed);
-                    self.insert_own(&group, base, &me.ops, timed);
-                    self.finish_insert(&group);
-                    self.wait_visible(group.last);
-                    Ok(())
-                }
-            };
+            let mut d = rt::lock(&me.done);
+            // The leader stores the result before it sets `ready`.
+            assert!(!spun || d.is_some(), "a follower saw ready with no result");
+            let parked = d.is_none();
+            while d.is_none() {
+                me.cv.wait(&mut d);
+            }
+            if self.stats.time_write_path.load(AO::Relaxed) {
+                let c = if parked {
+                    &self.stats.hs_follower_parked
+                } else {
+                    &self.stats.hs_follower_spun
+                };
+                c.fetch_add(1, AO::Relaxed);
+            }
+            return d.take().unwrap();
         }
         // Leader: wait for the previous group to finish, then take everyone
         // who queued up meanwhile and commit them together.
@@ -1123,76 +1066,40 @@ impl DbInner {
         let (mut w, lock_spun) = rt::lock_spin(&self.writer, spin);
         let t1 = timed.then(rt::now);
         let batch: Vec<Arc<Pending>> = std::mem::take(&mut *self.queue.lock());
-        let staged = self.log_group(&mut w, &batch, timed);
+        let result = self.write_group(&mut w, &batch, timed);
         drop(w);
         let t2 = timed.then(rt::now);
-        // Outside the writer lock: the next group can log while this one
-        // inserts. Each writer of the group inserts its own records, so the
-        // followers get their sequence numbers now, not a result.
-        let group = staged.map(|g| {
-            Arc::new(Group {
-                base: g.base,
-                last: g.base + g.n,
-                active: g.active,
-                inserting: AtomicUsize::new(batch.len()),
-            })
-        });
-        let mut next = group.as_ref().map_or(0, |g| g.base);
-        let mut my_base = next;
         for p in &batch {
-            let base = next;
-            next += p.ops.len() as u64;
-            if Arc::ptr_eq(p, &me) {
-                my_base = base;
-                continue;
-            }
-            let handoff = || match &group {
-                Ok(g) => Handoff::Insert {
-                    group: g.clone(),
-                    base,
-                },
-                Err(e) => Handoff::Failed(clone_error(e)),
-            };
-            if crate::broken("group-commit-lost-wakeup") {
-                // Negative control: the wake-up goes out before the
-                // handoff is there. A follower it wakes finds nothing and
-                // parks again, for good.
-                p.cv.notify_one();
-                *rt::lock(&p.done) = Some(handoff());
+            if !Arc::ptr_eq(p, &me) {
+                if crate::broken("group-commit-lost-wakeup") {
+                    // Negative control: the wake-up goes out before the
+                    // result is there. A follower it wakes finds nothing
+                    // and parks again, for good.
+                    p.cv.notify_one();
+                    *rt::lock(&p.done) = Some(clone_result(&result));
+                    p.ready.store(true, AO::Release);
+                    continue;
+                }
+                if crate::broken("handoff-ready-before-result") {
+                    // Negative control: a spinning follower can see
+                    // `ready` before the result is there.
+                    p.ready.store(true, AO::Release);
+                    *rt::lock(&p.done) = Some(clone_result(&result));
+                    p.cv.notify_one();
+                    continue;
+                }
+                *rt::lock(&p.done) = Some(clone_result(&result));
                 p.ready.store(true, AO::Release);
-                continue;
-            }
-            if crate::broken("handoff-ready-before-result") {
-                // Negative control: a spinning follower can see `ready`
-                // before the handoff is there.
-                p.ready.store(true, AO::Release);
-                *rt::lock(&p.done) = Some(handoff());
                 p.cv.notify_one();
-                continue;
             }
-            *rt::lock(&p.done) = Some(handoff());
-            p.ready.store(true, AO::Release);
-            p.cv.notify_one();
         }
-        let result = match group {
-            Err(e) => Err(e),
-            Ok(g) => {
-                self.insert_own(&g, my_base, &me.ops, timed);
-                self.finish_insert(&g);
-                self.wait_visible(g.last);
-                self.stats.group_commits.fetch_add(1, AO::Relaxed);
-                self.maybe_rotate(&g.active)
-            }
-        };
-        let t3 = timed.then(rt::now);
-        if let (Some(t0), Some(t1), Some(t2), Some(t3)) = (t0, t1, t2, t3) {
+        if let (Some(t0), Some(t1), Some(t2)) = (t0, t1, t2) {
             let ns = |d: Duration| d.as_nanos() as u64;
             let s = &self.stats;
             s.wp_groups.fetch_add(1, AO::Relaxed);
             s.wp_lock_wait_ns.fetch_add(ns(t1 - t0), AO::Relaxed);
-            // The writer lock held: the serial part of a write.
             s.wp_group_ns.fetch_add(ns(t2 - t1), AO::Relaxed);
-            s.wp_wake_ns.fetch_add(ns(rt::elapsed(t3)), AO::Relaxed);
+            s.wp_wake_ns.fetch_add(ns(rt::elapsed(t2)), AO::Relaxed);
             let c = if lock_spun {
                 &s.hs_leader_spun
             } else {
@@ -1217,11 +1124,9 @@ impl DbInner {
         }
     }
 
-    /// The serial half of a group commit, under the writer lock: back-
-    /// pressure, sequence numbers and one WAL write. Returns what
-    /// `insert_group` needs. On an error nothing reached the log and no
-    /// sequence number was used: the group fails whole.
-    fn log_group(&self, w: &mut Writer, batch: &[Arc<Pending>], timed: bool) -> Result<Logged> {
+    /// Commit a group: one WAL write, then memtable inserts in sequence
+    /// order. Caller holds the writer lock.
+    fn write_group(&self, w: &mut Writer, batch: &[Arc<Pending>], timed: bool) -> Result<()> {
         self.maybe_stall()?;
         let base = w.last_seq;
         let n: u64 = batch.iter().map(|p| p.ops.len() as u64).sum();
@@ -1232,13 +1137,15 @@ impl DbInner {
         }
         let flat = batch.iter().flat_map(|p| p.ops.iter());
         if rt::io_fault("wal") {
+            // Nothing reached the log or the memtable: the group fails whole.
             return Err(Error::Io(std::io::Error::other(
                 "injected WAL write failure",
             )));
         }
         let tw = timed.then(rt::now);
         w.wal.encode_batch(
-            flat.enumerate()
+            flat.clone()
+                .enumerate()
                 .map(|(i, (kind, k, v))| (base + 1 + i as u64, *kind, k.as_slice(), v.as_slice())),
         );
         let te = timed.then(rt::now);
@@ -1246,100 +1153,35 @@ impl DbInner {
         self.stats
             .wal_active_bytes
             .store(w.wal.bytes_written(), AO::Relaxed);
-        if let (Some(tw), Some(te)) = (tw, te) {
+        let tm = timed.then(rt::now);
+        let active = self.mem.read().active.clone();
+        let mut bytes = 0usize;
+        for (i, (kind, k, v)) in flat.enumerate() {
+            let seq = base + 1 + i as u64;
+            active.insert(&make_internal_key(k, seq, *kind), v, seq);
+            bytes += k.len() + v.len();
+        }
+        if let (Some(tw), Some(te), Some(tm)) = (tw, te, tm) {
             self.stats
                 .wp_wal_ns
-                .fetch_add(rt::elapsed(tw).as_nanos() as u64, AO::Relaxed);
+                .fetch_add((tm - tw).as_nanos() as u64, AO::Relaxed);
             self.stats
                 .wp_wal_encode_ns
                 .fetch_add((te - tw).as_nanos() as u64, AO::Relaxed);
-        }
-        w.last_seq = base + n;
-        // The memtable this WAL backs. `rotate` waits for every logged
-        // sequence to be published before it retires a memtable, so this
-        // one stays active until the group's inserts are in.
-        let active = self.mem.read().active.clone();
-        Ok(Logged { base, n, active })
-    }
-
-    /// The parallel half, after the writer lock is released: insert one
-    /// writer's records, numbered from `base + 1`, into its group's
-    /// memtable. Other writers of the group, and of other groups, may be
-    /// inserting at the same time.
-    fn insert_own(&self, g: &Group, base: u64, ops: &[(Kind, Vec<u8>, Vec<u8>)], timed: bool) {
-        let tm = timed.then(rt::now);
-        let mut bytes = 0usize;
-        for (i, (kind, k, v)) in ops.iter().enumerate() {
-            let seq = base + 1 + i as u64;
-            g.active.insert(&make_internal_key(k, seq, *kind), v, seq);
-            bytes += k.len() + v.len();
-        }
-        if let Some(tm) = tm {
             self.stats
                 .wp_mem_ns
                 .fetch_add(rt::elapsed(tm).as_nanos() as u64, AO::Relaxed);
         }
+        w.last_seq = base + n;
+        // Publish only after every insert: a reader at `visible_seq` sees a
+        // whole group or none of it.
+        self.visible_seq.store(base + n, AO::Release);
         self.stats.user_bytes.fetch_add(bytes as u64, AO::Relaxed);
-    }
-
-    /// One writer of `g` is done inserting. The last one publishes the
-    /// group, once every group before it has published.
-    fn finish_insert(&self, g: &Group) {
-        if g.inserting.fetch_sub(1, AO::AcqRel) == 1 {
-            self.publish(g.base, g.last);
-        }
-    }
-
-    /// Rotate the memtable if `active` is still the active one and full.
-    fn maybe_rotate(&self, active: &Arc<MemTable>) -> Result<()> {
+        self.stats.group_commits.fetch_add(1, AO::Relaxed);
         if active.approximate_bytes() >= self.opts.memtable_size {
-            let mut w = rt::lock(&self.writer);
-            // Another group may have rotated it meanwhile.
-            if Arc::ptr_eq(&self.mem.read().active, active) {
-                self.rotate(&mut w)?;
-            }
+            self.rotate(w)?;
         }
         Ok(())
-    }
-
-    /// Make sequences `base + 1 ..= last` visible, after every group before
-    /// this one is: a reader at `visible_seq` sees a whole group or none of
-    /// it, and never a later group without an earlier one.
-    fn publish(&self, base: u64, last: u64) {
-        if crate::broken("publish-out-of-order") {
-            // Negative control: publish without waiting for earlier groups,
-            // so a reader can see a later group while an earlier one is
-            // still inserting. `fetch_max` keeps the counter from moving
-            // back.
-            self.visible_seq.fetch_max(last, AO::Release);
-        } else {
-            self.wait_visible(base);
-            self.visible_seq.store(last, AO::Release);
-        }
-        // Always under the lock: skipping it when nobody seemed to wait
-        // would need the store and a waiter count ordered against each
-        // other (a SeqCst store-load pair), which loom cannot check; it
-        // reported a lost wakeup for that version.
-        let _g = rt::lock(&self.visible_mu);
-        self.visible_cv.notify_all();
-    }
-
-    /// Block until `visible_seq` reaches `seq`. The check and the wait are
-    /// under `visible_mu`, and a publisher notifies under it after its
-    /// store, so the waiter either sees the store or is waiting when the
-    /// notification comes.
-    fn wait_visible(&self, seq: u64) {
-        // Spin first, as the handoff does: the group before is usually
-        // a few inserts from done.
-        if rt::spin_until(self.follower_spin(), || {
-            self.visible_seq.load(AO::Acquire) >= seq
-        }) {
-            return;
-        }
-        let mut g = rt::lock(&self.visible_mu);
-        while self.visible_seq.load(AO::Acquire) < seq {
-            self.visible_cv.wait(&mut g);
-        }
     }
 
     /// Back-pressure: block while too many memtables or L0 files are pending,
@@ -1374,9 +1216,6 @@ impl DbInner {
     /// Make the active memtable immutable and start a new WAL. Caller holds
     /// the writer lock.
     fn rotate(&self, w: &mut Writer) -> Result<()> {
-        // Groups logged to the old WAL may still be inserting into the old
-        // memtable outside the lock; it is retired only once they are in.
-        self.wait_visible(w.last_seq);
         let new_log = self.versions.new_file_number();
         let new_wal = WalWriter::create(&wal_path(&self.dir, new_log), self.opts.sync)?;
         let old = std::mem::replace(&mut w.wal, new_wal);
@@ -2346,7 +2185,7 @@ mod write_path_timing_tests {
     }
 
     #[test]
-    fn timing_counts_every_group_and_its_wal_write_fits_inside_it() {
+    fn timing_counts_every_group_and_its_parts_fit_inside_it() {
         let dir = tempfile::tempdir().unwrap();
         let db = Arc::new(Db::open(dir.path(), Options::default()).unwrap());
         db.time_write_path(true);
@@ -2357,9 +2196,7 @@ mod write_path_timing_tests {
             s.wp_wal_ns > 0 && s.wp_mem_ns > 0 && s.wp_group_ns > 0,
             "{s:?}"
         );
-        // The WAL write is under the writer lock, inside the group's time;
-        // the memtable inserts run after the lock is released, outside it.
-        assert!(s.wp_wal_ns <= s.wp_group_ns, "{s:?}");
+        assert!(s.wp_wal_ns + s.wp_mem_ns <= s.wp_group_ns, "{s:?}");
         assert!(
             s.wp_wal_encode_ns > 0 && s.wp_wal_encode_ns < s.wp_wal_ns,
             "{s:?}"
@@ -2521,173 +2358,5 @@ mod handoff_tests {
             ),
             (0, 0, 0, 0)
         );
-    }
-}
-
-#[cfg(test)]
-mod pipelined_tests {
-    use super::*;
-
-    /// Writers put distinct keys (one record, so one sequence number, per
-    /// put) while readers take snapshots. With groups inserting outside
-    /// the writer lock and publishing in order, a snapshot at sequence s
-    /// holds exactly s records, so no sequence below s is missing; each
-    /// writer's keys in it are a prefix of what that writer put, so none
-    /// is reordered; and a later snapshot holds every key of an earlier
-    /// one. Tiny memtables keep rotations, and their wait for in-flight
-    /// groups, happening throughout.
-    #[test]
-    fn pipelined_readers_never_see_a_gap_or_a_reorder() {
-        let dir = tempfile::tempdir().unwrap();
-        let opts = Options {
-            memtable_size: 64 << 10,
-            ..Options::default()
-        };
-        let db = Arc::new(Db::open(dir.path(), opts).unwrap());
-        let (writers, each) = (8u64, 3_000u64);
-        let done = Arc::new(AtomicU64::new(0));
-        let key = |w: u64, i: u64| format!("w{w}-{i:06}").into_bytes();
-        // Fast readers: many snapshots, each checked with point reads. Per
-        // writer, a binary search finds how many of its keys the snapshot
-        // holds (a prefix, if nothing is reordered); the counts must add up
-        // to the snapshot's sequence. A group published ahead of an earlier
-        // one still inserting shows up as a missing key.
-        let fast: Vec<_> = (0..4)
-            .map(|_| {
-                let (db, done) = (db.clone(), done.clone());
-                std::thread::spawn(move || {
-                    let mut snaps = 0u64;
-                    while done.load(AO::Acquire) < writers {
-                        let snap = db.snapshot();
-                        let mut total = 0u64;
-                        for w in 0..writers {
-                            let (mut lo, mut hi) = (0u64, each);
-                            while lo < hi {
-                                let mid = (lo + hi) / 2;
-                                if db.get_at(&snap, &key(w, mid)).unwrap().is_some() {
-                                    lo = mid + 1;
-                                } else {
-                                    hi = mid;
-                                }
-                            }
-                            total += lo;
-                        }
-                        assert_eq!(
-                            total,
-                            snap.sequence(),
-                            "snapshot at {} holds {total} records",
-                            snap.sequence()
-                        );
-                        snaps += 1;
-                    }
-                    snaps
-                })
-            })
-            .collect();
-        let readers: Vec<_> = (0..2)
-            .map(|_| {
-                let (db, done) = (db.clone(), done.clone());
-                std::thread::spawn(move || {
-                    let mut last = vec![0u64; writers as usize];
-                    let mut snaps = 0u64;
-                    loop {
-                        let finished = done.load(AO::Acquire) == writers;
-                        let snap = db.snapshot();
-                        let mut per = vec![0u64; writers as usize];
-                        let mut total = 0u64;
-                        for r in db.scan_at(&snap, None, None).unwrap() {
-                            let (k, _) = r.unwrap();
-                            let k = String::from_utf8(k).unwrap();
-                            let (w, i) = k[1..].split_once('-').unwrap();
-                            let (w, i): (usize, u64) = (w.parse().unwrap(), i.parse().unwrap());
-                            assert_eq!(i, per[w], "writer {w}: key {i} visible without {}", per[w]);
-                            per[w] += 1;
-                            total += 1;
-                        }
-                        assert_eq!(
-                            total,
-                            snap.sequence(),
-                            "snapshot at {} holds {total} records",
-                            snap.sequence()
-                        );
-                        for w in 0..writers as usize {
-                            assert!(
-                                per[w] >= last[w],
-                                "writer {w} went back from {} to {}",
-                                last[w],
-                                per[w]
-                            );
-                        }
-                        last = per;
-                        snaps += 1;
-                        if finished {
-                            return snaps;
-                        }
-                    }
-                })
-            })
-            .collect();
-        let ws: Vec<_> = (0..writers)
-            .map(|w| {
-                let (db, done) = (db.clone(), done.clone());
-                std::thread::spawn(move || {
-                    for i in 0..each {
-                        db.put(&key(w, i), b"v").unwrap();
-                    }
-                    done.fetch_add(1, AO::Release);
-                })
-            })
-            .collect();
-        for h in ws {
-            h.join().unwrap();
-        }
-        let snaps: u64 = readers.into_iter().map(|r| r.join().unwrap()).sum();
-        assert!(snaps >= 4, "full readers took only {snaps} snapshots");
-        let quick: u64 = fast.into_iter().map(|r| r.join().unwrap()).sum();
-        assert!(quick >= 100, "fast readers took only {quick} snapshots");
-        let s = db.stats();
-        assert!(s.flushes >= 2, "no rotations happened: {s:?}");
-        assert!(
-            s.group_commits < writers * each,
-            "writers never shared a group: {s:?}"
-        );
-        assert_eq!(db.visible_sequence(), writers * each);
-    }
-
-    /// Several groups in flight at once: the memtable a group was logged
-    /// for is not retired (`rotate`, `flush`) until its inserts are in, so
-    /// after a flush every acknowledged key is in a table on disk.
-    #[test]
-    fn pipelined_flush_waits_for_groups_in_flight() {
-        let dir = tempfile::tempdir().unwrap();
-        let opts = Options {
-            memtable_size: 16 << 10,
-            ..Options::default()
-        };
-        let db = Arc::new(Db::open(dir.path(), opts).unwrap());
-        let hs: Vec<_> = (0..6u64)
-            .map(|w| {
-                let db = db.clone();
-                std::thread::spawn(move || {
-                    for i in 0..1_500u64 {
-                        db.put(format!("f{w}-{i:05}").as_bytes(), &[b'x'; 40])
-                            .unwrap();
-                        if i % 300 == 0 {
-                            db.flush().unwrap();
-                        }
-                    }
-                })
-            })
-            .collect();
-        for h in hs {
-            h.join().unwrap();
-        }
-        db.flush().unwrap();
-        let n = db.scan(None, None).unwrap().count() as u64;
-        assert_eq!(n, 6 * 1_500);
-        drop(db);
-        let db = Db::open(dir.path(), Options::default()).unwrap();
-        assert_eq!(db.scan(None, None).unwrap().count() as u64, 6 * 1_500);
-        assert_eq!(db.visible_sequence(), 6 * 1_500);
     }
 }
