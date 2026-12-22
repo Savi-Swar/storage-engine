@@ -94,7 +94,8 @@ as the three nodes:
   up.
 
 So these figures are three nodes and their load client on one runner.
-They understate what three nodes on separate machines would do.
+Three nodes on separate machines, with the client elsewhere, were not
+measured.
 
 | Job         | Harness | CPU          | Runs |
 | ----------- | ------- | ------------ | ---- |
