@@ -400,13 +400,18 @@ fn drive(
                 })
                 .collect();
             // A stalled leg is shut down on purpose; it is counted in
-            // `stalls`. A leg that broke on its own while running is an error.
-            let error = ((read.broken || write_failed) && !stalled && interrupted).then(|| {
-                format!(
-                    "leg to {laddr} broke with {} of {leg_sent} answered",
-                    read.ids.len()
-                )
-            });
+            // `stalls`. A leg that broke on its own while running, with puts
+            // still unanswered, is an error. A reader that took the last
+            // answer just before the leg ended is blocked on the socket when
+            // the shutdown above wakes it; that is not a break.
+            let short = (read.ids.len() as u64) < leg_sent;
+            let error =
+                ((read.broken || write_failed) && short && !stalled && interrupted).then(|| {
+                    format!(
+                        "leg to {laddr} broke with {} of {leg_sent} answered",
+                        read.ids.len()
+                    )
+                });
             (leg_sent, read, missing, error, interrupted)
         }));
     }
