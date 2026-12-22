@@ -705,12 +705,8 @@
    ]
   },
   {
-   "text": "Attempt 2 (Dec 22) ran only exploratory jobs on that change, none scored: unchanged, it reached 475k to 547k writes/s on Xeon 6975P-C runners and 322k to 341k on EPYC 7763s, and parking waiters, a pause-instruction spin and shorter follower spins were all slower, so no variant was scored",
+   "text": "Exploration after it (Dec 22, 6 jobs on that change, none scored): unchanged, it reached 475k to 547k writes/s on Xeon 6975P-C runners and 322k to 341k on EPYC 7763s, and parking waiters, a pause-instruction spin and shorter follower spins were all slower, so no variant was scored",
    "checks": [
-    {
-     "value": "Attempt 2",
-     "why": "the second attempt at the row (closure.md)"
-    },
     {
      "value": "Dec 22",
      "why": "date of the exploratory jobs (closure.md)"
@@ -738,15 +734,31 @@
     {
      "value": "7763",
      "expr": "load('results/fillbench/2026-12-22-fill-500k-2/explore/summary.json')['explore2-51112288917']['cpu'].split()[2]"
+    },
+    {
+     "value": "6 jobs",
+     "expr": "str(len(load('results/fillbench/2026-12-22-fill-500k-2/explore/summary.json'))) + ' jobs'"
     }
    ]
   },
   {
-   "text": "missed for Dec to Feb after 2 attempts, one scored and one exploratory; see gaps",
+   "text": "missed for Dec to Feb: one scored attempt (PR 170), then exploration (6 unscored jobs) found no change reaching 500k on the EPYC 7763",
    "checks": [
     {
-     "value": "2 attempts",
-     "why": "count of attempts: PR 170's scored one (results/fillbench/2026-12-22-fill-500k/outcome.md) and the exploratory one (results/fillbench/2026-12-22-fill-500k-2/closure.md)"
+     "value": "PR 170",
+     "why": "the scored attempt's pull request (results/fillbench/2026-12-22-fill-500k/outcome.md)"
+    },
+    {
+     "value": "6 unscored jobs",
+     "expr": "str(len(load('results/fillbench/2026-12-22-fill-500k-2/explore/summary.json'))) + ' unscored jobs'"
+    },
+    {
+     "value": "500k",
+     "why": "roadmap target, not a measurement"
+    },
+    {
+     "value": "7763",
+     "expr": "load('results/fillbench/2026-12-22-fill-500k-2/explore/summary.json')['explore2-51112288917']['cpu'].split()[2]"
     }
    ]
   },

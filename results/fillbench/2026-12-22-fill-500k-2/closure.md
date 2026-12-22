@@ -1,11 +1,12 @@
-# 500k writes/s, attempt 2: exploratory only, the row closes as missed (Dec 22)
+# 500k writes/s: exploration after the scored attempt; the row closes as missed (Dec 22)
 
 Attempt 1 is PR 170 (`results/fillbench/2026-12-22-fill-500k/outcome.md`).
 It scored a concurrent-insert change (C = ee31970) in 6 jobs. C's
 fillrandom medians were 340,529 to 444,879 writes/s, under 500k in every
 job, and C did not merge.
 
-Attempt 2 looked for a change to C that would reach 500k on every runner.
+This exploration, approved as a second attempt, looked for a change to C
+that would reach 500k on every runner. It never reached a scored run.
 The rule, set before the last exploratory pair returned:
 
 - If a variant reaches 500k on the AMD runners in both run orders, it
@@ -111,5 +112,6 @@ on needs the vCPU that the yield gives up.
 ## Close
 
 No variant reached 500k on an AMD runner, so no variant was scored. The
-500k writes/s row closes as missed for Dec to Feb after two attempts:
-PR 170's scored miss and this exploratory one.
+500k writes/s row closes as missed for Dec to Feb: one scored attempt
+(PR 170), then exploration (6 unscored jobs) found no change reaching
+500k on the EPYC 7763.
