@@ -149,3 +149,13 @@ pick_trace tests passed, 8 of 8 runs exit 0 in the even-index order, each
 row's `score_less_in_flight` matching its arm. At that size nothing
 reaches L2; the scorer refuses such rows (`records` and `ops` must be
 1,000,000). No figure from it is used.
+
+## Addendum, 2026-12-23: withdrawn unscored
+
+This prediction is withdrawn unscored on 2026-12-23, superseded by
+`results/pick-study/2026-12-23-v2/prediction.md`. Reason: the verifier's
+simulation showed a 0.4% chance of meeting all cells under a true x0.65
+cut (its rules could not separate the effect from whether a run merged
+into L2, which the load decides). No scored job was dispatched; only the
+unscored 20k smoke ran (offload 51391150750, SMOKE=1, at 485325e). The
+text above is kept byte for byte as the record.
