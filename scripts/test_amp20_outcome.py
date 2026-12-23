@@ -198,13 +198,20 @@ class Amp20Outcome(unittest.TestCase):
 
     def test_l1_and_l2_differences_and_low_l2_runs(self):
         m = self.misses
+        lv = lambda e, lvl, k: [x[e][lvl][k] for x in m]  # noqa: E731
         l1d = [x["l1_write_minus_rocksdb_gb"] for x in m]
         l2d = [x["l2_down_write_minus_rocksdb_gb"] for x in m]
         resid = [x["extra_gb"] - a - b for x, a, b in zip(m, l1d, l2d)]
         self.assertEqual(self.summary["checks"]["rocksdb_unit"]["misses_extra_minus_l1_l2_differences_gb"], [min(resid), max(resid)])
         self.assertLess(max(abs(r) for r in resid), 0.01)
         self.says(f"this engine writes {rng(l2d)} GB more than RocksDB into L2 and below, and {rng(l1d)} GB more into L1")
-        self.says(f"equal the run's extra bytes ({rng([x['extra_gb'] for x in m])} GB) within 0.01 GB")
+        self.says(
+            f"equal the run's extra bytes ({rng([x['extra_gb'] for x in m])} GB) to within the table's resolution: "
+            "the residual computed from the printed figures is under 0.01 GB, and RocksDB's two figures are each resolved to about 0.11 GB"
+        )
+        self.says(
+            f"this engine writes {rng(lv('lsm_levels', '1', 'write_gb'))} GB against RocksDB's {rng(lv('rocksdb_levels', '1', 'write_gb'))} GB"
+        )
         one = sorted(x["l1_write_minus_rocksdb_gb"] for x in m if x["config"].startswith("lsm-1"))
         four = [-x["l1_write_minus_rocksdb_gb"] for x in m if x["config"].startswith("lsm-4")]
         self.assertTrue(all(v > 0 for v in one + four))

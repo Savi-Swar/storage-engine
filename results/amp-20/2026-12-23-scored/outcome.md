@@ -156,7 +156,9 @@ run together.
 - **The extra bytes come from L2.** Per run, this engine writes 1.11 to 1.74 GB
   more than RocksDB into L2 and below, and -0.46 to 0.26 GB more into L1;
   the two differences together equal the run's extra bytes (1.19 to 1.81 GB)
-  within 0.01 GB. **The extra bytes are rewrites of data that
+  to within the table's resolution: the residual computed from the printed
+  figures is under 0.01 GB, and RocksDB's two figures are each resolved to about
+  0.11 GB. **The extra bytes are rewrites of data that
   was already in L2.**
 - **By the prediction's definition, only a-1's 1.355x is granularity.** It
   did one more L1-to-L2 compaction than RocksDB (2 against 1), with the
