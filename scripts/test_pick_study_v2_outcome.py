@@ -148,6 +148,8 @@ class Prose(unittest.TestCase):
 
     def test_exploratory_c3_figures(self):
         block = outcome.block(RUNS)
+        c2 = {wl: re.search(rf"(?m)^\| {wl} \| \d+ \| \d+ \| [\d.]+ \| (\d+), (\d+), ", block).groups() for wl in ("a", "f")}
+        self.assertIn(f"({c2['a'][0]} lower and {c2['a'][1]} higher in A, {c2['f'][0]} and {c2['f'][1]} in F)", FLAT)
         for name, wl, prose in (
             ("both pairs equal", "a", "A {lo} lower and {hi} higher"),
             ("both pairs equal", "f", "F {lo} and {hi}"),

@@ -154,7 +154,9 @@ Exploratory, not a claim: C3's sign test on subsets.
   arms, not bias. It does mean the pilot's noise model (FLIP 0.06 from 0
   flips in 48 runs) understated the noise on mixed hosted CPUs. The study
   met its bars anyway. Exploratory tables: keeping only units whose pairs
-  repeat exactly, C2 has no difference against the change and C3 is
+  repeat exactly, no eligible unit read more L2 parent bytes in its
+  change runs than in its base runs (15 lower and 0 higher in A, 20 and 0
+  in F), and C3 is
   stronger than scored (A 27 lower and 9 higher, F 30 and 14); on the 7763
   alone (12 units per workload) C3 is weak (A p 0.073, F p 0.39).
 - C2's sign tests had 27 (A) and 24 (F) nonzero differences, well above
