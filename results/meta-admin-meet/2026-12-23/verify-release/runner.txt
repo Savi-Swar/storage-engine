@@ -1,0 +1,8 @@
+offload run 51309006601
+env: PROFILE=--release TAG=release
+Model name: AMD EPYC 9V45 96-Core Processor
+--- rc=0 seconds=744
+ 10:25:43 up 0 min,  0 user,  load average: 0.38, 0.08, 0.03
+ 10:27:19 up 2 min,  0 user,  load average: 4.07, 1.45, 0.52
+ 10:31:52 up 6 min,  0 user,  load average: 21.23, 13.55, 5.93
+ 10:38:07 up 12 min,  0 user,  load average: 6.59, 9.18, 6.46

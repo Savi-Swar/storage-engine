@@ -125,6 +125,21 @@ class MetaMeetProbe(unittest.TestCase):
         )
         self.says("`a_failed_cluster_step_is_judged_by_the_map` failed once")
 
+    def test_verification_table(self):
+        for folder, label, build, how in (
+            ("verify-release", "release-single-load16", "release", "test alone, 16 burners"),
+            ("verify-release", "release-full-load4", "release", "all 13 tests at once, 4 burners"),
+            ("verify-debug", "debug-single-load16", "debug", "test alone, 16 burners"),
+            ("verify-debug", "debug-full-load4", "debug", "all 13 tests at once, 4 burners"),
+        ):
+            runs, passed = loops(folder)[label]
+            self.assertEqual(runs, passed, label)
+            self.says(f"| `{folder}/` | {build} | {how} | {runs} | {passed} |")
+        for folder in ("verify-release", "verify-debug"):
+            rec = (DIR / folder / "offload.json").read_text()
+            self.assertIn('"rc": 0', rec, folder)
+            self.assertIn('"commit": "ccb7905', rec, folder)
+
     def test_offload_records(self):
         for folder, commit in (
             ("probe1", "82bc39f"),

@@ -88,3 +88,16 @@ After that the two race as before. The test also requires that the tick
 admin found that first move pending, and that it waited at least once.
 Before, it required only one wait or conflict between the two, in either
 direction.
+
+## Verification of the change
+
+The changed test, at `ccb7905`, on 4-vCPU offload runners. Each
+`verify.sh` is `probe3-debug/probe.sh` with the build profile as a
+variable (`PROFILE`, `TAG` in `runner.txt`):
+
+| folder            | build   | how                             | runs | test passed |
+| ----------------- | ------- | ------------------------------- | ---- | ----------- |
+| `verify-release/` | release | test alone, 16 burners          | 99   | 99          |
+| `verify-release/` | release | all 13 tests at once, 4 burners | 9    | 9           |
+| `verify-debug/`   | debug   | test alone, 16 burners          | 99   | 99          |
+| `verify-debug/`   | debug   | all 13 tests at once, 4 burners | 11   | 11          |
