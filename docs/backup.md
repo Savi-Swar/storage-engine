@@ -46,13 +46,21 @@ touching it.
   gets the marker created in place, so it keeps its mode, owner and mount;
   until the marker exists it is as the caller left it. If other files
   appear in it before the marker is written, the marker is removed and the
-  restore refused.
+  restore refused. A non-empty one is refused before anything is touched:
+  empty it or delete it (it may be a mount point, which only emptying
+  keeps), then restore again. A plain file is refused as not a directory.
 - **An absent target** is created already marked: the marker is written and
   synced in a sibling directory, `.<name>.restoring`, which is then renamed
   to the target, so the target never exists without it. A sibling left by a
   kill makes the next restore refuse, naming it; one left by an error
   (the rename failing, say, because another process created the target) is
-  removed, and the error names the paths. A symlink to nothing is refused.
+  removed, and the error names the paths. A symlink that does not resolve
+  (to nothing, or a loop) is refused, with the system's reason.
+
+Nothing else may write to the target while a restore runs. The checks
+above catch another writer that arrives before the marker, or another
+restore marking the same target (the marker is created only if absent),
+but not one that writes among the copied files afterwards.
 
 Before Dec 23 there was no marker, and a restore killed partway could open:
 before the MANIFEST was copied, as a new empty database (which also deleted

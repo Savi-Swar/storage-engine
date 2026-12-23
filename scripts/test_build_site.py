@@ -68,6 +68,25 @@ class Details(unittest.TestCase):
             trend([594, 334, 400], [503, 338, 323]), "Backup throughput did not fall from run to run; restore's fell from run to run."
         )
         self.assertEqual(trend([594, 600, 400], [503, 520, 510]), "Backup throughput did not fall from run to run; restore's did not.")
+        # Equal throughput is not a fall, and equal last two runs are not a rise.
+        self.assertEqual(trend([594, 334, 334], [503, 323, 323]), "Backup throughput did not fall from run to run; restore's did not.")
+
+    def test_backup_trend_counts_the_excluded_runs_first(self):
+        fake = {"x.json": {"backup_mib_s": 100, "restore_mib_s": 50}}
+        bk = [{"backup_mib_s": 90, "restore_mib_s": 60}, {"backup_mib_s": 80, "restore_mib_s": 40}]
+        with mock.patch.object(build_site, "load", lambda p: fake[Path(p).name]):
+            got = build_site.backup_trend(["x.json"], bk)
+        # Restore went 50, 60, 40 with the excluded run; 60, 40 without it.
+        self.assertEqual(got, "Backup throughput fell from run to run; restore's did not.")
+
+    def test_the_backup_section_says_the_computed_trend(self):
+        bk = build_site.backups()
+        self.assertTrue(bk)
+        trend = build_site.backup_trend(build_site.files("results/backup/excluded/*.json"), bk)
+        self.assertIn(trend, build_site.section_backup())
+        # From backup_trend itself, not a sentence that happens to match it.
+        with mock.patch.object(build_site, "backup_trend", lambda excluded, bk: "TREND-SENTINEL"):
+            self.assertIn("TREND-SENTINEL", build_site.section_backup())
 
     def test_a_chunk_both_anomalous_and_failed_counts_once(self):
         c = {

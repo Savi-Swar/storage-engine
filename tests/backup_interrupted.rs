@@ -168,6 +168,14 @@ fn every_stop(existing: bool) {
         assert!(!sibling(&dest).exists(), "stop {stop}: sibling left");
         if stop <= marking {
             assert_eq!(got.len(), 1, "stop {stop}: more than the marker: {got:?}");
+            // In place, the first stop comes right after the marker is
+            // created and before anything is written to it.
+            let empty = existing && stop == 0;
+            assert_eq!(
+                got[RESTORE_MARKER] == 0,
+                empty,
+                "stop {stop}: marker size {got:?}"
+            );
         } else if stop - marking - 1 < 2 * files.len() {
             check_copy_stop(&dest, &files, stop - marking - 1, stop);
         } else {
@@ -274,7 +282,9 @@ fn a_target_created_before_the_rename_fails_by_name_and_leaves_no_sibling() {
     .unwrap_err()
     .to_string();
     assert!(
-        e.contains("rename") && e.contains(&dest.display().to_string()),
+        e.contains("rename")
+            && e.contains(&sibling(&dest).display().to_string())
+            && e.contains(&dest.display().to_string()),
         "{e}"
     );
     assert!(
@@ -304,6 +314,39 @@ fn files_written_into_an_empty_target_after_the_check_fail_it_and_stay() {
     assert_eq!(listing(&dest).unwrap().len(), 1, "the marker was left");
 }
 
+#[test]
+fn a_marker_another_restore_wrote_after_the_check_fails_this_one_and_stays() {
+    let dir = tempfile::tempdir().unwrap();
+    let out = small_backup(dir.path());
+    let dest = dir.path().join("target");
+    fs::create_dir(&dest).unwrap();
+    // A second restore marks the same empty target between this one's
+    // check and its marker: this one must not take that marker over.
+    let e = restore_racing(&out, &dest, &|| {
+        fs::write(dest.join(RESTORE_MARKER), b"theirs").unwrap();
+    })
+    .unwrap_err()
+    .to_string();
+    assert!(
+        e.contains(&dest.join(RESTORE_MARKER).display().to_string()),
+        "{e}"
+    );
+    assert_eq!(fs::read(dest.join(RESTORE_MARKER)).unwrap(), b"theirs");
+    assert_eq!(listing(&dest).unwrap().len(), 1);
+}
+
+#[test]
+fn a_plain_file_target_is_refused_as_not_a_directory() {
+    let dir = tempfile::tempdir().unwrap();
+    let out = small_backup(dir.path());
+    let dest = dir.path().join("target");
+    fs::write(&dest, b"mine").unwrap();
+    let e = restore(&out, &dest, 1).unwrap_err().to_string();
+    assert!(e.contains("is not a directory"), "{e}");
+    assert_eq!(fs::read(&dest).unwrap(), b"mine");
+    assert!(!sibling(&dest).exists());
+}
+
 #[cfg(unix)]
 #[test]
 fn a_symlink_target_is_followed_and_a_dangling_one_refused() {
@@ -325,7 +368,17 @@ fn a_symlink_target_is_followed_and_a_dangling_one_refused() {
     let dangling = dir.path().join("dangling");
     std::os::unix::fs::symlink(dir.path().join("nowhere"), &dangling).unwrap();
     let e = restore(&out, &dangling, 1).unwrap_err().to_string();
-    assert!(e.contains("symlink to nothing"), "{e}");
+    assert!(e.contains("is a symlink that does not resolve"), "{e}");
+    assert!(e.contains("os error 2"), "not ENOENT: {e}");
     assert!(!sibling(&dangling).exists());
     assert!(!dir.path().join("nowhere").exists());
+
+    // A loop is refused too, with its own reason.
+    let (x, y) = (dir.path().join("loop-x"), dir.path().join("loop-y"));
+    std::os::unix::fs::symlink(&y, &x).unwrap();
+    std::os::unix::fs::symlink(&x, &y).unwrap();
+    let e = restore(&out, &x, 1).unwrap_err().to_string();
+    assert!(e.contains("is a symlink that does not resolve"), "{e}");
+    assert!(!e.contains("os error 2"), "a loop reported as missing: {e}");
+    assert!(!sibling(&x).exists());
 }
