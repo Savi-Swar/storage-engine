@@ -283,7 +283,22 @@ prediction would fix.
   write 0.010, read 0.004, crc 0.001. The rates (1,146 to 1,733 MiB/s)
   are page-cache figures on 4 files and say nothing about a 1 TB copy.
 
-## 9. Found in the existing code and claims (not fixed here)
+## 9. Found in the existing code and claims
+
+Status on this branch (Dec 23), item by item:
+
+| item | status |
+| --- | --- |
+| 1. "fell run by run" holds for backup only | fixed: README and site in PR 178; `docs/backup.md` here |
+| 2. "about twice RAM, so reads come from disk" | fixed here: the site sentence says which reads can hit the page cache |
+| 3. an interrupted restore looks openable | fixed in PR 178 (restore marker, removed only after every file is in place and synced; crash test at each step) |
+| 4. `bench` cannot drop the page cache between steps | deferred to the runner measurement PR: dropping caches needs root on the runner (`/proc/sys/vm/drop_caches`) or one process per step, decided with that plan |
+| 5. checkpoint table sizes unused | fixed here: `copy_table` refuses a table whose length is not the checkpoint's, with a unit test |
+| 6. the key-count check is coarse | documented here in `docs/backup.md` (183,168 keys for 3B rows; the CRCs carry the integrity claim) |
+| 7. "about 270 GB free" | fixed here: dated, with today's 40 GiB |
+| 8. 1 TB and 1 TiB | documented here in `docs/backup.md`; the README row keeps its 1 TB wording |
+
+The findings as first written:
 
 1. **"Throughput fell run by run" holds for backup only.** README.md
    line 337 and scripts/build_site.py:899 say it. Backup ran 594, 334,
