@@ -90,5 +90,13 @@ slow_disk 0.995 against 0.6 (a share is at most 1.0, so a 0.6 floor can
 never have 2x margin; the hosted macOS value decides). Hosted values are
 read from this PR's CI runs and added to its description.
 
+Decision lines, fixed before any hosted value was seen (control):
+
+- admission: every hosted run must read at least 0.2 (2x its 0.1 floor).
+- slow_disk: every hosted run must read at least 0.8 (half the gap from
+  its 0.6 floor to 1.0, since 2x cannot apply).
+- Either below its line on any hosted run: that floor is reworked in
+  ticks in this PR.
+
 Load average was 2.88 at the start and 5.93 at the end (uptime lines in
 the run's log). Hosted macOS runs are in the PR, not here.
