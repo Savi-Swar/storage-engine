@@ -288,6 +288,21 @@ fn sync_dir(dir: &Path) -> Result<()> {
     Ok(())
 }
 
+/// Copy one checkpointed table, checking its length against the size the
+/// checkpoint recorded for it: a table of another length is refused
+/// rather than copied and checksummed as it is.
+fn copy_table(src: &Path, dst: &Path, want: u64, meter: &Meter) -> Result<BackupFile> {
+    let (bytes, crc32) = copy_crc(src, dst, meter)?;
+    if bytes != want {
+        return Err(Error::Corruption(format!(
+            "{}: copied {bytes} bytes, the checkpoint records {want}",
+            src.display()
+        )));
+    }
+    let name = dst.file_name().unwrap().to_string_lossy().into_owned();
+    Ok(BackupFile { name, bytes, crc32 })
+}
+
 /// Back `db` up into `dest` (created; must be empty). The engine keeps
 /// serving reads and writes throughout except for the checkpoint's flush.
 pub fn backup(db: &Db, dest: &Path, threads: usize) -> Result<(BackupManifest, TransferReport)> {
@@ -296,13 +311,14 @@ pub fn backup(db: &Db, dest: &Path, threads: usize) -> Result<(BackupManifest, T
     let t0 = Instant::now();
     let cp: Checkpoint = db.checkpoint(&data)?;
     let pause_secs = t0.elapsed().as_secs_f64();
-    let numbers: Vec<u64> = cp.tables.iter().map(|(n, _)| *n).collect();
     let meter = Meter::new();
-    let copied = parallel(&numbers, threads, |n| {
-        let dst = Checkpoint::target(&data, *n);
-        let (bytes, crc32) = copy_crc(&cp.source(*n), &dst, &meter)?;
-        let name = dst.file_name().unwrap().to_string_lossy().into_owned();
-        Ok(BackupFile { name, bytes, crc32 })
+    let copied = parallel(&cp.tables, threads, |(n, want)| {
+        copy_table(
+            &cp.source(*n),
+            &Checkpoint::target(&data, *n),
+            *want,
+            &meter,
+        )
     })?;
     let trace = meter.stop(t0);
     let mut files = copied;
@@ -723,4 +739,31 @@ pub fn ceiling(src_dir: &Path, dest: &Path, threads: usize, buf: usize) -> Resul
         threads,
         trace: trace.close(secs),
     })
+}
+
+#[cfg(test)]
+mod copy_table_tests {
+    use super::*;
+
+    /// A table whose length is not the one the checkpoint recorded is
+    /// refused; one of the recorded length is copied with its CRC.
+    #[test]
+    fn a_table_of_another_length_than_the_checkpoint_records_is_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        let src = dir.path().join("000007.sst");
+        fs::write(&src, b"twelve bytes").unwrap();
+        let meter = Meter::new();
+        let f = copy_table(&src, &dir.path().join("a.sst"), 12, &meter).unwrap();
+        assert_eq!((f.name.as_str(), f.bytes), ("a.sst", 12));
+        assert_eq!(f.crc32, crc32fast::hash(b"twelve bytes"));
+        for want in [11, 13, 0] {
+            let dst = dir.path().join(format!("b{want}.sst"));
+            match copy_table(&src, &dst, want, &meter) {
+                Err(Error::Corruption(m)) => {
+                    assert!(m.contains(&format!("the checkpoint records {want}")), "{m}")
+                }
+                other => panic!("want {want}: {other:?}"),
+            }
+        }
+    }
 }
