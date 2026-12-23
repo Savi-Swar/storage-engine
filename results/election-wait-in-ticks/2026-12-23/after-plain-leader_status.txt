@@ -1,0 +1,9 @@
+   Compiling storage-engine v0.1.0 (<home>/Projects/.storage-session-tools/wt-elect)
+    Finished `release` profile [optimized + debuginfo] target(s) in 4.83s
+     Running tests/leader_status.rs (target/release/build/storage-engine/ae7200411e45b9a5/out/leader_status-ae7200411e45b9a5)
+
+running 1 test
+test a_new_leader_is_not_reported_leader_until_it_has_applied_its_term ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 6.47s
+

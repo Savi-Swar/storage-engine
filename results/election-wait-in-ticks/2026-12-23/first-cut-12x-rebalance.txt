@@ -1,0 +1,35 @@
+   Compiling storage-engine v0.1.0 (<home>/Projects/.storage-session-tools/wt-elect)
+    Finished `release` profile [optimized + debuginfo] target(s) in 5.38s
+     Running tests/rebalance.rs (target/release/build/storage-engine/7dcb8dd26ffcee3e/out/rebalance-7dcb8dd26ffcee3e)
+
+running 14 tests
+test a_joiner_catches_up_from_a_leader_it_was_not_told_about ... ok
+test a_held_export_served_after_a_split_is_refused_not_clipped ... ok
+test a_client_two_splits_behind_reads_every_row ... ok
+test a_saved_hint_edited_map_file_still_reads_every_row ... ok
+test a_resent_split_is_accepted_once_it_has_applied ... ok
+test a_held_read_served_after_a_split_is_redirected ... ok
+test merge_resumes_after_merge_begin_when_the_right_shard_is_last ... ok
+test retried_writes_apply_once_across_split_and_merge ... ok
+test join_split_by_size_rebalance_and_restart ... ok
+test a_follower_down_through_a_merge_has_every_row_after_it_catches_up ... ok
+test merge_does_not_resurrect_rows_deleted_after_the_split ... ok
+test a_read_admitted_before_a_split_is_redirected_not_answered_empty ... ok
+test merge_while_writing_loses_no_acknowledged_write ... ok
+test a_write_logged_behind_a_split_is_redirected_not_dropped ... FAILED
+
+failures:
+
+---- a_write_logged_behind_a_split_is_redirected_not_dropped stdout ----
+
+thread 'a_write_logged_behind_a_split_is_redirected_not_dropped' (138159550) panicked at tests/rebalance.rs:1134:49:
+called `Result::unwrap()` on an `Err` value: Unavailable("127.0.0.1:27567 has no leader")
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    a_write_logged_behind_a_split_is_redirected_not_dropped
+
+test result: FAILED. 13 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 49.93s
+
+error: test failed, to rerun pass `--test rebalance`

@@ -1,0 +1,59 @@
+# First elections waited for in ticks (2026-12-23)
+
+## Problem
+
+PR 186's sweep found ten `cl.election_tick = 400` sites: a first election
+of 400 to 799 ticks (2.0 to 4.0 s at the tests' 5 ms ticks) followed by a
+first request under a 20 s client timeout (30 s in `stale_read.rs`). On
+hosted macOS, where ticks run about 5x late, that election alone takes 10
+to 20 s, and those tests took 12 to 13 s against Ubuntu's 2.6 to 3.2 s:
+about 1.6x headroom, under the 2x bar. Two more such elections, found by
+the injection below, are the first of a split's child shard
+(`leader_status.rs` shard 1, `rebalance.rs` each round's new shard).
+
+## Fix
+
+`Cluster::wait_for_leader(shard)` (tests/common/mod.rs) waits until some
+replica of the shard is leader. It fails only after every replica has run
+`ELECTION_ROUNDS` (10) election timeouts of ticks (each under
+`2 * election_tick`), and a 600 s wall backstop catches a replica that
+stopped ticking. The nine sites call it after starting their nodes; the
+two child-shard sites call it before first use. In `rebalance.rs` round 1
+the routed put is redirected to the new shard while it elects: if it
+fails with "has no leader" (it never reached a leader), the test waits in
+ticks and retries once; sessions make the retry exactly-once.
+
+## Evidence (local, Mac, Apple Silicon)
+
+`slow_ticks.py` (in results/txn-wait-in-ticks/2026-12-23/, now taking the
+factor as an argument) with `12 --until-leader` slows a replica's ticks
+12x only while it knows no leader: every election runs 12x late (24 to
+48 s), 2.4x or more past hosted macOS's 5x, and everything else at speed.
+
+| binary | before (PR 186 head fbd708d), 12x | after, 12x | after, plain |
+|---|---|---|---|
+| admission | 0 of 3, all "has no leader" at the first put | 3 of 3, 34.52 s | 3 of 3, 6.58 s |
+| slow_disk | 0 of 2, same | 2 of 2, 27.88 s | 2 of 2, 4.34 s |
+| stale_read | 1 of 2 (the 30 s timeout outlasted one election) | 2 of 2, 33.54 s | 2 of 2, 3.36 s |
+| leader_status | 0 of 1, first put | 1 of 1, 64.76 s | 1 of 1, 6.47 s |
+| rebalance | 13 of 14, first put | 14 of 14, 170.07 s | 14 of 14, 26.32 s |
+
+Files: `before-12x-*.txt`, `after-12x-*.txt`, `after-plain-*.txt`. The
+first cut waited only at node start; with it, leader_status still failed
+at shard 1 (`first-cut-12x-leader_status.txt`, line 119) and rebalance at
+its new shard (`first-cut-12x-rebalance.txt`, line 1134), then at round
+1's redirected put (`second-cut-12x-rebalance.txt`, line 1121). Those led
+to the two child-shard waits and the retry.
+
+Mutants (the `rc=` printed on these lines is not the test's: zsh expanded
+a command substitution before `$?`; read the `test result` lines):
+
+- `ELECTION_ROUNDS = 0`: admission fails at once, "shard 0 has no leader
+  after 2 ticks on every replica (bound 0)"
+  (`mutant-bound-zero-admission.txt`).
+- `wait_for_leader` returns at once, 12x: admission 0 of 3 and
+  leader_status 0 of 1 at their first request, as before the fix
+  (`mutant-no-wait-12x-*.txt`).
+
+Load average was 2.88 at the start and 5.93 at the end (uptime lines in
+the run's log). Hosted macOS runs are in the PR, not here.
