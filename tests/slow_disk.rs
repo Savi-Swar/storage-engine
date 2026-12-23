@@ -39,6 +39,9 @@ fn a_leader_with_a_disk_slower_than_its_tick_still_serves_and_stops() {
     for id in 1..=3 {
         cl.start_node(id, nodes.clone(), false);
     }
+    // The 2 to 4 s election is waited for in ticks; the client's timeout
+    // below then covers its request, not the election (PR 186's sweep).
+    cl.wait_for_leader(0);
     let admin = Admin::new(ShardMap::single(nodes.clone()));
     let mut c = ShardedClient::new(admin.map.clone());
     c.timeout = Duration::from_secs(20);
@@ -110,6 +113,9 @@ fn a_flood_of_queued_requests_does_not_starve_the_leaders_ticks() {
     for id in 1..=3 {
         cl.start_node(id, nodes.clone(), false);
     }
+    // The 2 to 4 s election is waited for in ticks; the client's timeout
+    // below then covers its request, not the election (PR 186's sweep).
+    cl.wait_for_leader(0);
     let admin = Admin::new(ShardMap::single(nodes.clone()));
     let mut c = ShardedClient::new(admin.map.clone());
     c.timeout = Duration::from_secs(20);

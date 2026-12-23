@@ -93,6 +93,9 @@ fn a_burst_of_writes_is_bounded_in_the_queue_and_does_not_starve_the_ticks() {
     for id in 1..=3 {
         cl.start_node(id, nodes.clone(), false);
     }
+    // The 2 to 4 s election is waited for in ticks; the client's timeout
+    // below then covers its request, not the election (PR 186's sweep).
+    cl.wait_for_leader(0);
     let admin = Admin::new(ShardMap::single(nodes.clone()));
     let mut c = ShardedClient::new(admin.map.clone());
     c.timeout = Duration::from_secs(20);
@@ -224,6 +227,9 @@ fn a_leader_that_cannot_commit_holds_at_most_the_pending_bound() {
     for id in 1..=3 {
         cl.start_node(id, nodes.clone(), false);
     }
+    // The 2 to 4 s election is waited for in ticks; the client's timeout
+    // below then covers its request, not the election (PR 186's sweep).
+    cl.wait_for_leader(0);
     let admin = Admin::new(ShardMap::single(nodes.clone()));
     let mut c = ShardedClient::new(admin.map.clone());
     c.timeout = Duration::from_secs(20);
@@ -353,6 +359,9 @@ fn a_read_flood_at_a_slowed_leader_is_refused_past_the_queue_bound() {
     for id in 1..=3 {
         cl.start_node(id, nodes.clone(), false);
     }
+    // The 2 to 4 s election is waited for in ticks; the client's timeout
+    // below then covers its request, not the election (PR 186's sweep).
+    cl.wait_for_leader(0);
     let admin = Admin::new(ShardMap::single(nodes.clone()));
     let mut c = ShardedClient::new(admin.map.clone());
     c.timeout = Duration::from_secs(20);

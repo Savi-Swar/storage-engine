@@ -5,6 +5,7 @@ use lsm::replicated::{Node, NodeConfig};
 use lsm::Options;
 use std::collections::{BTreeMap, BTreeSet};
 use std::net::TcpListener;
+use std::sync::atomic::Ordering;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
@@ -84,6 +85,10 @@ pub fn no_apply_errors() {
 /// Nodes on localhost, each started with its own view of the cluster.
 /// A test that fails with `RKV_TEST_KEEP` set leaves the directory (every
 /// node's data and trace ring) behind for reading.
+/// Election timeouts `Cluster::wait_for_leader` allows before it fails:
+/// room for split votes on a loaded runner.
+pub const ELECTION_ROUNDS: u64 = 10;
+
 pub struct Cluster {
     pub dir: tempfile::TempDir,
     pub running: BTreeMap<u64, Node>,
@@ -148,6 +153,46 @@ impl Cluster {
 
     pub fn shards_of(&self, id: u64) -> Vec<u64> {
         self.running[&id].shards()
+    }
+
+    /// Wait until some running replica of `shard` is its leader. An
+    /// election runs in ticks, and a slow runner runs ticks late: on hosted
+    /// macOS a 400-tick election timeout took 12 to 13 s of a test's 20 s
+    /// first request (PR 186's sweep). So the bound is in ticks: the wait
+    /// fails only once every replica has run `ELECTION_ROUNDS` election
+    /// timeouts (each under `2 * election_tick` ticks) since it began with
+    /// no leader. A wall-clock backstop many times longer catches replicas
+    /// that stopped ticking altogether.
+    pub fn wait_for_leader(&self, shard: u64) {
+        let statuses: Vec<_> = self
+            .running
+            .values()
+            .filter_map(|n| n.status(shard))
+            .collect();
+        assert!(!statuses.is_empty(), "no replica hosts shard {shard}");
+        let start: Vec<u64> = statuses
+            .iter()
+            .map(|s| s.ticks.load(Ordering::SeqCst))
+            .collect();
+        let bound = ELECTION_ROUNDS * 2 * self.election_tick as u64;
+        let backstop = Instant::now() + Duration::from_secs(600);
+        while !statuses.iter().any(|s| s.is_leader()) {
+            let ran = statuses
+                .iter()
+                .zip(&start)
+                .map(|(s, t0)| s.ticks.load(Ordering::SeqCst) - t0)
+                .min()
+                .unwrap();
+            assert!(
+                ran <= bound,
+                "shard {shard} has no leader after {ran} ticks on every replica (bound {bound})"
+            );
+            assert!(
+                Instant::now() < backstop,
+                "shard {shard} has no leader in 600 s: a replica stopped ticking"
+            );
+            std::thread::sleep(Duration::from_millis(10));
+        }
     }
 
     pub fn wait_shards(&self, id: u64, want: &[u64]) {
