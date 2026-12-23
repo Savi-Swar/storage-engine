@@ -82,5 +82,13 @@ uniform slowdown fails by definition. With only that floor set to 0 as a
 probe (not committed), both tests pass at 10x
 (`probe-10x-floor-off-*.txt`). Files: `after-10x-all-*.txt`.
 
+On a slow runner the same share moves, so it is now printed on every run
+(a `TICK-SHARE` line written past libtest's capture, so CI logs show it
+on a pass). Before this, no log carried it: CI runs without
+`--nocapture`. Local Mac, plain: admission 0.643 against its 0.1 floor,
+slow_disk 0.995 against 0.6 (a share is at most 1.0, so a 0.6 floor can
+never have 2x margin; the hosted macOS value decides). Hosted values are
+read from this PR's CI runs and added to its description.
+
 Load average was 2.88 at the start and 5.93 at the end (uptime lines in
 the run's log). Hosted macOS runs are in the PR, not here.

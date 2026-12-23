@@ -154,6 +154,15 @@ fn a_burst_of_writes_is_bounded_in_the_queue_and_does_not_starve_the_ticks() {
     let took = started.elapsed();
     let due = took.as_secs_f64() / 0.005;
     let share = ticks as f64 / due;
+    // Written past libtest's capture (it captures only the print macros),
+    // so a passing run's share shows in CI logs beside the 0.1 floor.
+    {
+        use std::io::Write;
+        let _ = writeln!(
+            std::io::stderr(),
+            "TICK-SHARE admission burst: {share:.3} ({ticks} of {due:.0} due in {took:?}; floor 0.1)"
+        );
+    }
     let queued_peak = status.admission.queued_peak.load(Ordering::Relaxed);
     let late = status.late_applies_peak.load(Ordering::Relaxed);
     let late_rounds = status.late_rounds_peak.load(Ordering::Relaxed);
