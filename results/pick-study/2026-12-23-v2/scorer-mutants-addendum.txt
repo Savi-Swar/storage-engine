@@ -1,0 +1,68 @@
+Hand mutants of the amended score.py (addendum of 2026-12-23) against scripts/test_pick_study_v2_score.py (python3 -B -I, each restored from a copy). Format: rc, verdict | name | replaced text | replacement. The first 27 are scorer-mutants.txt's, re-anchored to the amended file; then Verifier 2's survivors (M5, M11, M17) and minor ones (M6, M9, M18, M19); then mutants of the addendum's rules.
+
+rc=1 killed | R_BAR inclusive->strict|and m2 <= R_BAR|and m2 < R_BAR
+rc=1 killed | ALPHA inclusive C2|if p2 <= ALPHA and|if p2 < ALPHA and
+rc=1 killed | WA_BAR inclusive|and m3 <= WA_BAR|and m3 < WA_BAR
+rc=1 killed | C3 mean->median|m3 = statistics.fmean(r3) if r3 else None|m3 = statistics.median(r3) if r3 else None
+rc=1 killed | R pooled->mean of ratios|m2 = less_sum / base_sum if base_sum > 0 else None|m2 = statistics.fmean(_mean(u["less"], "l2_parent_bytes") / _mean(u["base"], "l2_parent_bytes") for u in elig) if elig else None
+rc=1 killed | eligibility base only|if any(r["l2_parent_bytes"] > 0 for r in u["base"] + u["less"])|if all(r["l2_parent_bytes"] > 0 for r in u["base"])
+rc=1 killed | MIN_ELIGIBLE edge|elif len(elig) < MIN_ELIGIBLE or|elif len(elig) <= MIN_ELIGIBLE or
+rc=1 killed | sign zeros kept|nz = [x for x in d if x != 0]|nz = list(d)
+rc=1 killed | sign one-sided flipped|k = len(nz), sum(1 for x in nz if x < 0)|k = len(nz), sum(1 for x in nz if x > 0)
+rc=1 killed | partial units accepted|if len(base) == 2 and len(less) == 2 and len(rs) == 4 and key not in units:|if len(base) >= 1 and len(less) >= 1 and key not in units:
+rc=1 killed | last attempt wins|for name in sorted(atts):|for name in sorted(atts, reverse=True):
+rc=1 killed | completeness dropped|complete = all((i, c) in have for i in indexes for c in CONFIGS)|complete = True
+rc=1 killed | score check removed|        if abs(p["score"] - want_score) > SCORE_TOL:
+            raise RowError(f"{path}: a pick's score is not the {arm} arm's: {p}")
+|
+rc=1 killed | trace-counter check removed|    if len(merging) != c2["compactions"] or parent != c2["read_parent_bytes"]:
+        raise RowError(f"{path}: the trace does not match compaction_by_level[2]")
+|
+rc=1 killed | ops check removed|        "ops": 1_000_000,
+|
+rc=1 killed | existing check removed|        "existing": True,
+|
+rc=1 killed | seed range removed|    if not isinstance(r.get("seed"), int) or not 1 <= r["seed"] <= N_INDEXES:
+        raise RowError(f"{path}: seed {r.get('seed')!r}")
+|
+rc=1 killed | over-pick strict->le|1 for p in merging if p["level_size"] - p["level_in_flight"] < p["level_target"]|1 for p in merging if p["level_size"] - p["level_in_flight"] <= p["level_target"]
+rc=1 killed | C1 min picks edge|    elif l1 < C1_MIN_PICKS:|    elif l1 <= C1_MIN_PICKS:
+rc=1 killed | C1 vacuous dropped|    elif l1 < C1_MIN_PICKS:
+        v["C1"] = "vacuous"
+|
+rc=1 killed | C1 incomplete dropped|    if not complete:
+        v["C1"] = "incomplete"
+    elif over:|    if over:
+rc=1 killed | load rows counted|if not p.name.startswith("load-")|if True
+rc=1 killed | commit.txt not required|            if not (d / "commit.txt").exists():
+                raise RowError(f"{d}: no commit.txt")
+|
+rc=1 killed | name workload unchecked|        "workload": wl,
+        "existing": True,|        "existing": True,
+superseded | all ignores C1|v["all"] = "met" if v["C1"] == "met" and v["all_c2_c3"] == "met" else "not met"|v["all"] = v["all_c2_c3"]  (the addendum replaced this line; the re-anchored mutant of the same name is below)
+rc=1 killed | ALPHA inclusive C3|if p3 <= ALPHA and|if p3 < ALPHA and
+rc=1 killed | no-trace refusal removed|    if not picks:
+        raise RowError(f"{path}: no pick trace")
+|
+rc=1 killed | M5 eligibility change-arm only|if any(r["l2_parent_bytes"] > 0 for r in u["base"] + u["less"])|if any(r["l2_parent_bytes"] > 0 for r in u["less"])
+rc=1 killed | M11 completeness first config only|complete = all((i, c) in have for i in indexes for c in CONFIGS)|complete = all((i, CONFIGS[0]) in have for i in indexes)
+rc=1 killed | M17 all_c2_c3 any met|    if all(v == "met" for v in vs):|    if any(v == "met" for v in vs):
+rc=1 killed | M6 C3 ratio of means|m3 = statistics.fmean(r3) if r3 else None|m3 = (sum(_mean(u["less"], "write_amplification") for u in mine) / sum(_mean(u["base"], "write_amplification") for u in mine)) if mine else None
+rc=1 killed | M9 C1 floor merging picks only|"l1_picks": sum(1 for p in picks if p["level"] == 1),|"l1_picks": len(merging),
+rc=1 killed | M18 C3 over eligible only|        d3 = [_mean(u["less"], "write_amplification") - _mean(u["base"], "write_amplification") for u in mine]|        d3 = [_mean(u["less"], "write_amplification") - _mean(u["base"], "write_amplification") for u in elig]
+rc=1 killed | M19 flag check dropped|        "score_less_in_flight": arm == "less",
+|
+rc=1 killed | not-called dropped|    if any(v in UNDECIDED for v in vs):
+        return "not called"
+|
+rc=1 killed | vacuous not undecided|UNDECIDED = ("incomplete", "inconclusive", "vacuous")|UNDECIDED = ("incomplete", "inconclusive")
+rc=1 killed | all ignores C1|    v["all"] = _overall([v["C1"]] + [v[k] for k in CLAIMS_SIMULATED])|    v["all"] = v["all_c2_c3"]
+rc=1 killed | C2 nonzero floor dropped|        elif len(elig) < MIN_ELIGIBLE or sum(1 for x in d2 if x != 0) < MIN_NONZERO:|        elif len(elig) < MIN_ELIGIBLE:
+rc=1 killed | C2 nonzero floor off by one|        elif len(elig) < MIN_ELIGIBLE or sum(1 for x in d2 if x != 0) < MIN_NONZERO:|        elif len(elig) < MIN_ELIGIBLE or sum(1 for x in d2 if x != 0) <= MIN_NONZERO:
+rc=1 killed | C3 nonzero floor dropped|        elif sum(1 for x in d3 if x != 0) < MIN_NONZERO:
+            c3 = "inconclusive"
+|
+rc=1 killed | merging runs base only|arm: sum(1 for u in mine for r in u[arm] if r["l2_parent_bytes"] > 0) for arm in ("base", "less")|arm: sum(1 for u in mine for r in u["base"] if r["l2_parent_bytes"] > 0) for arm in ("base", "less")
+rc=1 killed | over-picks change only|"over_picks": {arm: sum(r.get("over_picks", 0) for u in mine for r in u[arm]) for arm in ("base", "less")},|"over_picks": {arm: sum(r.get("over_picks", 0) for u in mine for r in u["less"]) for arm in ("base", "less")},
+
+Result: 41 mutants, 41 killed (one of the first 27 superseded, re-anchored below).

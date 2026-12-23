@@ -74,6 +74,7 @@ class Constants(unittest.TestCase):
                 "MIN_ELIGIBLE",
                 "C1_MIN_PICKS",
                 "BASE_SPREAD",
+                "MIN_NONZERO",
             },
         )
         for k, v in table.items():
@@ -95,6 +96,32 @@ class Constants(unittest.TestCase):
             worst = max(d["no_effect"][k] for k in score.CLAIMS_SIMULATED)
             row = rf"^\|\s*no effect, FLIP {flip}\s*\|\s*0\.000\s*\|\s*{worst:.3f} \("
             self.assertRegex(text, re.compile(row, re.M), flip)
+
+
+class Addendum(unittest.TestCase):
+    def test_power_at_other_cuts_is_the_files(self):
+        d = json.loads((V2 / "power-cuts.json").read_text())["all_c2_c3_met"]
+        text = (V2 / "prediction.md").read_text()
+        from decimal import ROUND_HALF_UP, Decimal
+
+        def r3(x):  # the JSON's decimal value, rounded half up
+            return Decimal(str(x)).quantize(Decimal("0.001"), ROUND_HALF_UP)
+
+        for cut in ("0.65", "0.75", "0.85", "0.90"):
+            a, b = r3(d[f"flip 0.06, cut x{cut}"]), r3(d[f"flip 0.15, cut x{cut}"])
+            row = rf"^\s*\|\s*x{cut}\s*\|\s*{a}\s*\|\s*{b}\s*\|$"
+            self.assertRegex(text, re.compile(row, re.M), cut)
+
+    def test_the_pushed_prediction_is_a_prefix(self):
+        import subprocess
+
+        pushed = subprocess.run(
+            ["git", "show", "2540faa430f6b3416caea0492aa9ccb65ba3190d:results/pick-study/2026-12-23-v2/prediction.md"],
+            capture_output=True, cwd=ROOT,
+        )
+        if pushed.returncode != 0:
+            self.skipTest("2540faa not in this clone")
+        self.assertTrue((V2 / "prediction.md").read_bytes().startswith(pushed.stdout))
 
 
 class SignTest(unittest.TestCase):
@@ -148,6 +175,31 @@ class C2(unittest.TestCase):
         self.assertEqual(v["cells"]["a"]["eligible"], 2 * score.N_INDEXES)
         self.assertEqual(v["C2-a"], "not met")
 
+    def test_base_only_merges_are_eligible_too(self):
+        def fill(wl, i, cfg):
+            return [run(GB), run(0)], [run(0), run(0)]
+
+        v = score.verdicts(study(fill))
+        self.assertEqual(v["cells"]["a"]["eligible"], 2 * score.N_INDEXES)
+        self.assertEqual(v["C2-a"], "met")
+
+    def test_min_nonzero_edge(self):
+        # Every unit eligible; only n of them differ between arms.
+        for n, want in ((score.MIN_NONZERO - 1, "inconclusive"), (score.MIN_NONZERO, "met")):
+
+            def fill(wl, i, cfg, n=n):
+                if cfg == "lsm-4-min" and i <= n:
+                    return [run(GB), run(GB)], [run(0), run(0)]
+                return [run(GB), run(GB)], [run(GB), run(GB)]
+
+            old = score.R_BAR
+            try:
+                score.R_BAR = 1.0
+                v = score.verdicts(study(fill))
+            finally:
+                score.R_BAR = old
+            self.assertEqual(v["C2-a"], want, n)
+
     def test_min_eligible_edge(self):
         for n_merge, want in (
             (score.MIN_ELIGIBLE - 1, "inconclusive"),
@@ -186,9 +238,10 @@ class C3(unittest.TestCase):
             score.ALPHA = old
 
     def test_wa_bar_edge_and_mean_not_median(self):
-        # All change WA equal to base: p = 1, not met.
+        # All change WA equal to base: no nonzero difference, inconclusive
+        # (addendum: fewer than MIN_NONZERO).
         v = score.verdicts(study(merging(0.5, 4.0, 4.0)))
-        self.assertEqual(v["C3-a"], "not met")
+        self.assertEqual(v["C3-a"], "inconclusive")
 
         # Most units fall a little, a few rise a lot: median below 1,
         # mean above 1, so the sign test passes and WA_BAR fails.
@@ -203,6 +256,41 @@ class C3(unittest.TestCase):
         self.assertLessEqual(v["cells"]["a"]["c3_p"], score.ALPHA)
         self.assertGreater(v["cells"]["a"]["c3_mean_r"], 1.0)
         self.assertEqual(v["C3-a"], "not met")
+
+    def test_c3_is_a_mean_of_unit_ratios_not_a_ratio_of_means(self):
+        # rr units: base 1, change 0.5 (r 0.5); min units: base 10, change
+        # 14 (r 1.4). Mean of ratios 0.95; ratio of means 14.5 / 11 > 1.
+        def fill(wl, i, cfg):
+            b, l = (1.0, 0.5) if cfg == "lsm-4-rr" else (10.0, 14.0)
+            return [run(GB, b), run(GB, b)], [run(GB, l), run(GB, l)]
+
+        old = score.ALPHA
+        try:
+            score.ALPHA = 1.0
+            v = score.verdicts(study(fill))
+        finally:
+            score.ALPHA = old
+        self.assertAlmostEqual(v["cells"]["a"]["c3_mean_r"], 0.95)
+        self.assertEqual(v["C3-a"], "met")
+
+    def test_c3_reads_every_unit_not_only_eligible_ones(self):
+        # Units that never merge carry the whole fall in write amplification.
+        def fill(wl, i, cfg):
+            if cfg == "lsm-4-rr":
+                return [run(0, 4.0), run(0, 4.0)], [run(0, 3.0), run(0, 3.0)]
+            return [run(GB, 4.0), run(GB, 4.0)], [run(GB, 4.0), run(GB, 4.0)]
+
+        v = score.verdicts(study(fill))
+        self.assertEqual(v["C3-a"], "met")
+
+    def test_c3_min_nonzero_edge(self):
+        for n, want in ((score.MIN_NONZERO - 1, "inconclusive"), (score.MIN_NONZERO, "met")):
+
+            def fill(wl, i, cfg, n=n):
+                wa_l = 3.0 if (cfg == "lsm-4-min" and i <= n) else 4.0
+                return [run(GB, 4.0), run(GB, 4.0)], [run(GB, wa_l), run(GB, wa_l)]
+
+            self.assertEqual(score.verdicts(study(fill))["C3-a"], want, n)
 
     def test_wa_bar_is_inclusive(self):
         def fill(wl, i, cfg):
@@ -233,6 +321,49 @@ class Completeness(unittest.TestCase):
         v = score.verdicts(units)
         self.assertEqual((v["C2-f"], v["C3-f"]), ("incomplete", "incomplete"))
         self.assertEqual(v["C2-a"], "met")
+
+    def test_each_configuration_must_be_complete(self):
+        for cfg in score.CONFIGS:
+            units = [
+                u
+                for u in study(merging(0.5))
+                if not (u["workload"] == "a" and u["index"] == 7 and u["config"] == cfg)
+            ]
+            v = score.verdicts(units)
+            self.assertEqual((v["C2-a"], v["C3-a"]), ("incomplete", "incomplete"), cfg)
+            self.assertEqual(v["all_c2_c3"], "not called", cfg)
+
+    def test_all_c2_c3_needs_every_claim_met(self):
+        # C2 met everywhere; C3-f decided and not met (WA rises in f).
+        def fill(wl, i, cfg):
+            wa_l = 3.6 if wl == "a" else 4.4
+            return [run(GB, 4.0), run(GB, 4.0)], [run(GB // 2, wa_l), run(GB // 2, wa_l)]
+
+        v = score.verdicts(study(fill))
+        self.assertEqual((v["C2-a"], v["C2-f"], v["C3-a"], v["C3-f"]), ("met", "met", "met", "not met"))
+        self.assertEqual(v["all_c2_c3"], "not met")
+        self.assertEqual(score.verdicts(study(merging(0.5)))["all_c2_c3"], "met")
+
+    def test_an_undecided_claim_makes_the_overall_not_called(self):
+        # f never merges: C2-f inconclusive (no eligible unit), the rest met.
+        def fill(wl, i, cfg):
+            if wl == "f":
+                return [run(0, 4.0), run(0, 4.0)], [run(0, 3.6), run(0, 3.6)]
+            return merging(0.5)(wl, i, cfg)
+
+        v = score.verdicts(study(fill))
+        self.assertEqual((v["C2-a"], v["C3-a"], v["C3-f"]), ("met", "met", "met"))
+        self.assertEqual(v["C2-f"], "inconclusive")
+        self.assertEqual(v["all_c2_c3"], "not called")
+
+    def test_arm_counts_are_reported(self):
+        def fill(wl, i, cfg):
+            return [run(GB, over=2), run(0, over=0)], [run(GB, over=0), run(GB, over=1)]
+
+        c = score.verdicts(study(fill))["cells"]["a"]
+        n = 2 * score.N_INDEXES
+        self.assertEqual(c["merging_runs"], {"base": n, "less": 2 * n})
+        self.assertEqual(c["over_picks"], {"base": 2 * n, "less": n})
 
     def test_units_come_from_complete_attempts_only_first_by_name(self):
         def rs(wl, cfg, arms, l2):
@@ -306,13 +437,17 @@ class C1AndAll(unittest.TestCase):
         v = score.score(atts)
         self.assertEqual(v["c1_l1_picks"], score.C1_MIN_PICKS - 1)
         self.assertEqual(v["C1"], "vacuous")
+        self.assertEqual(v["all_c2_c3"], "met")
+        self.assertEqual(v["all"], "not called")
         change[-1]["l1_picks"] = 1  # one more reaches the minimum
         self.assertEqual(score.score(atts)["C1"], "met")
 
     def test_incomplete_and_empty(self):
         atts = self._atts()
         del atts["att03"]
-        self.assertEqual(score.score(atts)["C1"], "incomplete")
+        v = score.score(atts)
+        self.assertEqual(v["C1"], "incomplete")
+        self.assertEqual(v["all"], "not called")
         self.assertEqual(score.score({})["C1"], "incomplete")
 
 
@@ -391,6 +526,15 @@ class Rows(unittest.TestCase):
         b = score.run_of(self.write("1-a-lsm-4-min-base.json", a_row("base")))
         self.assertEqual(b["arm"], "base")
 
+    def test_trivial_l1_picks_count_toward_c1s_floor(self):
+        row = a_row()
+        row["run"]["after_settle"]["engine_stats"]["picks"].append(
+            {"level": 1, "trivial": True, "parent_bytes": 0, "level_size": 300, "level_target": 100,
+             "level_in_flight": 0, "score": 3.0}
+        )
+        r = score.run_of(self.write("1-a-lsm-4-min-less.json", row))
+        self.assertEqual((r["l1_picks"], r["merges_into_l2"]), (2, 1))
+
     def test_over_pick_is_strict(self):
         row = a_row()
         p = row["run"]["after_settle"]["engine_stats"]["picks"][1]
@@ -412,6 +556,9 @@ class Rows(unittest.TestCase):
         bad("1-a-lsm-4-min-less.json", a_row(wl="f"), "workload differs from its name")
         bad("1-a-lsm-4-rr-less.json", a_row(), "configuration differs from its name")
         bad("1-a-lsm-4-min-base.json", a_row(), "arm differs from the row's option")
+        row = a_row("base")
+        row["score_less_in_flight"] = True  # its scores still the base formula
+        bad("1-a-lsm-4-min-base.json", row, "the flag alone differs from the arm")
         for k, v in (
             ("existing", False),
             ("load", {}),

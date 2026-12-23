@@ -158,3 +158,55 @@ and at 16 in 0.86 to 0.87 (FLIP 0.06) but 0.51 (FLIP 0.15).
 `power-flip0.15.json`; tests in `scripts/test_pick_study_v2_score.py`;
 engine change and its tests at 485325e and dcdfeff (`src/compaction.rs`,
 `src/db.rs`, `src/bin/ycsb.rs`, `tests/pick_trace.rs`).
+
+## Addendum, 2026-12-23: before any scored job
+
+Written after Verifier 2's review of the pushed head (2540faa) and
+before any scored job was dispatched: no change-arm run at 1,000,000
+records exists. The text above stays a byte prefix.
+
+1. **Overall verdicts.** `all_c2_c3` (C2-a, C2-f, C3-a, C3-f) and `all`
+   (those and C1) are "met" when every claim they cover is met, "not
+   called" when any of them is incomplete, inconclusive or vacuous, and
+   "not met" otherwise. As pushed, `all` read "not met" for an undecided
+   study, which looks like a miss.
+2. **Too few differences.** C2-w and C3-w are inconclusive, not "not
+   met", when their sign test has fewer than MIN_NONZERO nonzero
+   differences: with 4 or fewer, p cannot reach 0.05 (at best 1/16).
+3. **Reported, not scored.** Per workload: runs that merged into L2, and
+   over-picks, per arm. A C2 result can then be read as fewer runs
+   merging or fewer bytes per merge; with no effect the arms are
+   exchangeable, so either is an effect of the option.
+4. **Attempt folders.** The scored directory holds one folder per
+   offload run, named by its run id (the artifact folder offload
+   downloads to `~/Projects/.offload/<run id>/`, copied as `<run id>`).
+   Run ids of equal length sort in dispatch order, so "first in name
+   order" is the earliest attempt.
+5. **What changed in the files.** `score.py` changes for items 1 to 3
+   only, so the pushed `score.py` is no longer a byte prefix of the
+   scored one; the diff from 2540faa is those rules. Tests added in
+   `scripts/test_pick_study_v2_score.py` for them and for rules the
+   verifier's mutants showed untested. `power.py`, `job.sh` and the power
+   files are unchanged; the amended scorer reproduces
+   `power-flip0.06.json` byte for byte (items 1 and 2 never turn a "met"
+   into anything else).
+6. **Power at other cuts** (`power_cuts.py`, `power-cuts.json`, power.py's
+   model, 2,000 studies each): all four C2/C3 claims met in
+
+   | true cut | FLIP 0.06 | FLIP 0.15 |
+   |---|---|---|
+   | x0.65 | 0.980 | 0.814 |
+   | x0.75 | 0.974 | 0.764 |
+   | x0.85 | 0.538 | 0.380 |
+   | x0.90 | 0.181 | 0.137 |
+
+   So "met" is likely only for a true R at or below about 0.75; near
+   0.85, the top of the expected range, it is about even or worse.
+7. **One CPU model.** The pilot ran on an AMD EPYC 7763 only. That
+   L2 parent bytes repeat within a loaded database, and the 0.06 bound
+   on flips, are shown for that CPU, not for the others hosted runners
+   use.
+
+| constant | value |
+|---|---|
+| MIN_NONZERO | 5 |

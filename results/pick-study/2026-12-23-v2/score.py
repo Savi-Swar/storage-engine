@@ -39,6 +39,14 @@ Claims, per workload w (a, f), over that workload's complete units:
 Every claim of a workload is incomplete unless all N_INDEXES job indexes
 have a complete unit for both configurations.
 `all`: every claim met.
+
+Addendum of 2026-12-23 (prediction.md, before any scored job): `all` and
+`all_c2_c3` are "not called" when any claim they cover is incomplete,
+inconclusive or vacuous, and "not met" only when every such claim is
+decided and one is not met; C2-w and C3-w are inconclusive when their
+sign test has fewer than MIN_NONZERO nonzero differences (p cannot reach
+ALPHA); each cell also reports merging runs per arm and over-picks per
+arm, which no verdict reads.
 """
 
 import json
@@ -56,6 +64,8 @@ ALPHA = 0.05
 MIN_ELIGIBLE = 6
 BASE_SPREAD = 0.10
 C1_MIN_PICKS = 20
+MIN_NONZERO = 5
+UNDECIDED = ("incomplete", "inconclusive", "vacuous")
 CLAIMS_SIMULATED = ("C2-a", "C2-f", "C3-a", "C3-f")
 SCORE_TOL = 1e-9
 
@@ -193,17 +203,18 @@ def verdicts(units, indexes=range(1, N_INDEXES + 1)):
         p2 = sign_test_p(d2)
         if not complete:
             c2 = "incomplete"
-        elif len(elig) < MIN_ELIGIBLE:
+        elif len(elig) < MIN_ELIGIBLE or sum(1 for x in d2 if x != 0) < MIN_NONZERO:
             c2 = "inconclusive"
         else:
             c2 = "met" if p2 <= ALPHA and m2 is not None and m2 <= R_BAR else "not met"
         r3 = [_mean(u["less"], "write_amplification") / _mean(u["base"], "write_amplification") for u in mine]
-        p3 = sign_test_p(
-            [_mean(u["less"], "write_amplification") - _mean(u["base"], "write_amplification") for u in mine]
-        )
+        d3 = [_mean(u["less"], "write_amplification") - _mean(u["base"], "write_amplification") for u in mine]
+        p3 = sign_test_p(d3)
         m3 = statistics.fmean(r3) if r3 else None
         if not complete:
             c3 = "incomplete"
+        elif sum(1 for x in d3 if x != 0) < MIN_NONZERO:
+            c3 = "inconclusive"
         else:
             c3 = "met" if p3 <= ALPHA and m3 <= WA_BAR else "not met"
         out[f"C2-{wl}"], out[f"C3-{wl}"] = c2, c3
@@ -212,8 +223,22 @@ def verdicts(units, indexes=range(1, N_INDEXES + 1)):
             "eligible_by_config": {c: sum(u["config"] == c for u in elig) for c in CONFIGS},
             "base_spread_over_bar": wide, "c2_R": m2, "c2_p": p2, "c2_d": d2,
             "c3_mean_r": m3, "c3_p": p3,
+            "merging_runs": {
+                arm: sum(1 for u in mine for r in u[arm] if r["l2_parent_bytes"] > 0) for arm in ("base", "less")
+            },
+            "over_picks": {arm: sum(r.get("over_picks", 0) for u in mine for r in u[arm]) for arm in ("base", "less")},
         }
-    out["all_c2_c3"] = "met" if all(out[k] == "met" for k in CLAIMS_SIMULATED) else "not met"
+    out["all_c2_c3"] = _overall([out[k] for k in CLAIMS_SIMULATED])
+    return out
+
+
+def _overall(vs):
+    """met if every claim met; not called if any is undecided; else not met."""
+    if all(v == "met" for v in vs):
+        return "met"
+    if any(v in UNDECIDED for v in vs):
+        return "not called"
+    return "not met"
     return out
 
 
@@ -233,7 +258,7 @@ def score(atts):
     else:
         v["C1"] = "met"
     v["c1_over_picks"], v["c1_l1_picks"] = over, l1
-    v["all"] = "met" if v["C1"] == "met" and v["all_c2_c3"] == "met" else "not met"
+    v["all"] = _overall([v["C1"]] + [v[k] for k in CLAIMS_SIMULATED])
     v["attempts_used"] = sorted({u["attempt"] for u in units})
     return v
 
