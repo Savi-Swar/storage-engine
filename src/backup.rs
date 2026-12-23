@@ -116,30 +116,39 @@ pub struct Trace {
 /// Collects per-file phases and progress from the worker threads.
 struct Meter {
     start: Instant,
-    inner: Mutex<(Phases, Vec<(f64, u64)>, u64)>,
+    inner: Mutex<MeterState>,
+}
+
+#[derive(Default)]
+struct MeterState {
+    phases: Phases,
+    progress: Vec<(f64, u64)>,
+    bytes: u64,
 }
 
 impl Meter {
     fn new() -> Meter {
         Meter {
             start: Instant::now(),
-            inner: Mutex::new((Phases::default(), Vec::new(), 0)),
+            inner: Mutex::new(MeterState::default()),
         }
     }
 
     fn file_done(&self, p: &Phases, bytes: u64) {
         let mut g = self.inner.lock().unwrap();
-        g.0.add(p);
-        g.2 += bytes;
-        let done = g.2;
-        g.1.push((self.start.elapsed().as_secs_f64(), done));
+        g.phases.add(p);
+        g.bytes += bytes;
+        let done = g.bytes;
+        g.progress.push((self.start.elapsed().as_secs_f64(), done));
     }
 
     /// End of the copy step. `t0` is the start of the whole transfer;
     /// `finish_secs` is filled in by [`Trace::close`].
     fn stop(self, t0: Instant) -> Trace {
         let copy_secs = self.start.elapsed().as_secs_f64();
-        let (phases, progress, _) = self.inner.into_inner().unwrap();
+        let MeterState {
+            phases, progress, ..
+        } = self.inner.into_inner().unwrap();
         Trace {
             setup_secs: self.start.saturating_duration_since(t0).as_secs_f64(),
             copy_secs,
