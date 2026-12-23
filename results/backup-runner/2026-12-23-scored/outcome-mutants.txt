@@ -11,3 +11,10 @@ rc=1 killed | attempts.txt: IDX 2 rc 0 -> 1
 rc=1 killed | README.md: row status "not measured" -> "met on runners"
 rc=1 killed | README.md: row backup minutes 88 -> 87
 rc=1 killed | prediction.md: one byte added (frozen blob check)
+
+# After Verifier 1's review of 4c4534a (5 more, all killed):
+rc=1 killed | outcome.py: the old C5 line (rounds[0]'s bytes "in every copy of every round")
+rc=1 killed | outcome.py: the old disk regex (150G disk only, misses nvme1n1)
+rc=1 killed | outcome.md: the old "ceiling's own spread ... larger than every gap" sentence restored
+rc=1 killed | outcome.md: sda under-ceiling range 0.43% -> 0.40%
+rc=1 killed | outcome.md: IDX 1 round 3 restore gap 15.8% -> 15.0%

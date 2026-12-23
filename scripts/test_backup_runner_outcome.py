@@ -93,8 +93,6 @@ class Prose(unittest.TestCase):
         self.assertIn(f"backup over ceiling was {min(rb):.3f} to {max(rb):.3f} and restore {min(rs):.3f} to {max(rs):.3f}", FLAT)
         apart = sum(abs(1 - r["restore_over_ceiling"]) > r["ceiling_spread"] for r in OUT["rounds"])
         self.assertIn(f"restore differs from 1 in {apart} of 12 rounds", FLAT)
-        sp = [r["ceiling_spread"] for r in n]
-        self.assertIn(f"({100 * min(sp):.1f}% to {round(100 * max(sp))}%)", FLAT)
         self.assertIn(f"({OUT['lowest_over_ceiling']['backup']:.3f}, IDX 1 round 1)", FLAT)
         io = [r["io_share"] for r in s]
         self.assertIn(f"Read and sync took {min(io):.2f} to {max(io):.2f}", FLAT)
@@ -118,6 +116,51 @@ class Prose(unittest.TestCase):
         self.assertIn(f"At the adjusted tail it is {pa['backup']:.1f} and {pa['restore']:.1f} minutes", FLAT)
 
 
+class Corrections(unittest.TestCase):
+    """Verifier 1's review of 4c4534a."""
+
+    def test_c5_figure_gives_each_runner_its_own_size(self):
+        sizes = {r["attempt"]: r["bytes"] for r in OUT["rounds"]}
+        self.assertEqual(len(set(sizes.values())), 4)
+        for r in OUT["rounds"]:
+            self.assertEqual(r["bytes"], sizes[r["attempt"]])
+            self.assertEqual(r["bytes"], r["source_bytes"])
+        self.assertIn(
+            f"each round's five copies equal its runner's source, {min(sizes.values()):,} to {max(sizes.values()):,} bytes by runner",
+            FLAT,
+        )
+        self.assertNotIn("bytes in every copy of every round", FLAT)
+        for a, b in sizes.items():
+            self.assertRegex(TEXT, rf"(?m)^\| \d \| {a} \|.*\| {b:,} \|")
+
+    def test_nvme_round_where_the_plain_copy_did_not_bound_the_copy(self):
+        r3 = next(r for r in OUT["rounds"] if not sda(r) and r["round"] == 3)
+        self.assertLess(r3["ceiling_spread"], 0.02)
+        self.assertGreater(r3["backup_over_ceiling"] - 1, r3["ceiling_spread"])
+        self.assertIn(f"agreed within {100 * r3['ceiling_spread']:.1f}%", FLAT)
+        self.assertIn(
+            f"backup ran {100 * (r3['backup_over_ceiling'] - 1):.1f}% and restore {100 * (r3['restore_over_ceiling'] - 1):.1f}% faster",
+            FLAT,
+        )
+        under = [1 - r["restore_over_ceiling"] for r in OUT["rounds"] if sda(r) and abs(1 - r["restore_over_ceiling"]) > r["ceiling_spread"]]
+        self.assertIn(f"{len(under)} of them are `sda` rounds at {100 * min(under):.2f}% to {100 * max(under):.2f}% under", FLAT)
+        n12 = sorted(r["ceiling_spread"] for r in OUT["rounds"] if not sda(r) and r["round"] < 3)
+        self.assertIn(f"differed by {round(100 * n12[0])}% and {round(100 * n12[1])}%", FLAT)
+        self.assertNotIn("is larger than every gap", FLAT)
+
+    def test_disk_layouts(self):
+        nv = next(a for a in {r["attempt"] for r in OUT["rounds"]} if "nvme" in outcome.machine(a)[1])
+        dev = outcome.machine(nv)[1]
+        self.assertIn("nvme1n1 220.7G ROTA 0 DM_snapshot_cow", dev)
+        self.assertIn("/ on /dev/mapper/cow-root", dev)
+        self.assertIn("No scored runner had the exploration's disk layout.", FLAT)
+        self.assertIn("second disk, `nvme1n1` (220.7G, `DM_snapshot_cow`)", FLAT)
+        self.assertNotIn("held for IDX 1 only", FLAT)
+        for run in ("51441132457", "51441172551"):
+            ex = (ROOT / "results/backup-runner/2026-12-23-explore" / run / "machine-with-source.txt").read_text()
+            self.assertRegex(ex, r"(?m)^├─nvme0n1p1\s+148.9G part /\s")
+
+
 class Readme(unittest.TestCase):
     def test_row_says_not_measured_with_a_labelled_projection(self):
         row = next(line for line in (ROOT / "README.md").read_text().splitlines() if line.startswith("| Backup and restore of 1TB"))
@@ -128,6 +171,10 @@ class Readme(unittest.TestCase):
         self.assertNotIn("met", cells[3].replace("not measured", ""))
         p = OUT["row_1tb"]["projected_minutes"]
         self.assertIn(f"backup {p['backup']:.0f} min, restore {p['restore']:.0f} min per TiB", cells[2])
+        lo = OUT["lowest_over_ceiling"]["backup"]
+        floor2 = int(lo * 100) / 100
+        self.assertLessEqual(floor2, min(lo, OUT["lowest_over_ceiling"]["restore"]))
+        self.assertIn(f"at {floor2:.2f} or more of each round's plain-copy rate", cells[2])
 
 
 if __name__ == "__main__":

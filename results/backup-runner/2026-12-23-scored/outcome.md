@@ -34,17 +34,17 @@ measured".
 | C2 restore throughput | met | median 197.2 MiB/s |
 | C3 at the plain-copy rate | met | lowest backup 0.928, restore 0.962 of the round's ceiling |
 | C4 where backup time goes | met | crc share at most 0.0020, read + sync at least 0.9198, pause at most 0.0012 s |
-| C5 sizes | met | 8,589,932,402 bytes in every copy of every round |
+| C5 sizes | met | each round's five copies equal its runner's source, 8,589,932,082 to 8,589,932,402 bytes by runner |
 | C6 no slowdown inside a copy | met | lowest last-quarter ratio 1.052 |
 | C7 no slowdown across rounds | met | lowest slowest/fastest 0.836 |
 | all | met | 12 rounds on 4 runners, 0 excluded |
 
-| IDX | offload run | CPU | root device | job seconds | C7 backup | C7 restore |
-|---|---|---|---|---|---|---|
-| 1 | 51456816775 | Intel(R) Xeon(R) 6975P-C | nvme0n1 (ROTA 0), / on /dev/mapper/cow-root | 1155 | 0.836 | 0.882 |
-| 2 | 51456875840 | AMD EPYC 7763 64-Core Processor | sda (ROTA 1), / on /dev/sda1 | 1134 | 0.998 | 0.999 |
-| 3 | 51460359647 | AMD EPYC 9V74 80-Core Processor | sda (ROTA 1), / on /dev/sda1 | 1130 | 0.999 | 0.999 |
-| 4 | 51460416181 | AMD EPYC 7763 64-Core Processor | sda (ROTA 1), / on /dev/sda1 | 1081 | 0.998 | 0.999 |
+| IDX | offload run | CPU | disks; root mount | source bytes | job seconds | C7 backup | C7 restore |
+|---|---|---|---|---|---|---|---|
+| 1 | 51456816775 | Intel(R) Xeon(R) 6975P-C | nvme0n1 150G ROTA 0; nvme1n1 220.7G ROTA 0 DM_snapshot_cow; / on /dev/mapper/cow-root | 8,589,932,402 | 1155 | 0.836 | 0.882 |
+| 2 | 51456875840 | AMD EPYC 7763 64-Core Processor | sda 150G ROTA 1; / on /dev/sda1 | 8,589,932,343 | 1134 | 0.998 | 0.999 |
+| 3 | 51460359647 | AMD EPYC 9V74 80-Core Processor | sda 150G ROTA 1; / on /dev/sda1 | 8,589,932,082 | 1130 | 0.999 | 0.999 |
+| 4 | 51460416181 | AMD EPYC 7763 64-Core Processor | sda 150G ROTA 1; / on /dev/sda1 | 8,589,932,395 | 1081 | 0.998 | 0.999 |
 
 | IDX | round | backup MiB/s | restore MiB/s | verify MiB/s | ceiling MiB/s (spread) | backup / ceiling | restore / ceiling | backup last quarter / rate, raw (adjusted) | restore last quarter / rate, raw (adjusted) | read + sync share | pause s |
 |---|---|---|---|---|---|---|---|---|---|---|---|
@@ -69,12 +69,18 @@ Projection (`row_1tb`, status "not measured"): 88.3 minutes for backup and 88.6 
 
 ## Reading it
 
-- **Two kinds of disk, not one.** The prediction's Limits said "one kind
-  of device: the hosted runner's 150 GB NVMe", which held for both
-  exploratory runners. In the scored run it held for IDX 1 only (Xeon
-  6975P, NVMe, root on a device-mapper copy-on-write volume). IDX 2 to 4
-  (EPYC 7763 twice, EPYC 9V74) had a 150 GB disk the kernel lists as
-  `sda` and marks rotational.
+- **No scored runner had the exploration's disk layout.** The
+  prediction's Limits said "one kind of device: the hosted runner's 150
+  GB NVMe", from both exploratory runners, which mounted `/` directly on
+  `nvme0n1p1`. In the scored run:
+  - IDX 1 (Xeon 6975P) mounted `/` on `/dev/mapper/cow-root`, a
+    device-mapper snapshot of `nvme0n1p1` whose copy-on-write store is a
+    second disk, `nvme1n1` (220.7G, `DM_snapshot_cow`);
+  - IDX 2 to 4 (EPYC 7763 twice, EPYC 9V74) had a 150 GB disk the kernel
+    lists as `sda` and marks rotational, with `/` on `sda1`, as had
+    Verifier 1's dry run.
+
+  So three layouts were seen today.
   - On the `sda` runners every copy ran at a flat 197.0 to 198.3 MiB/s,
     the two plain copies of a round within 0.3% of each other, and
     verify, which only reads, at 398.7 to 399.6 MiB/s. A copy reads and
@@ -86,14 +92,20 @@ Projection (`row_1tb`, status "not measured"): 88.3 minutes for backup and 88.6 
   - C1 and C2's medians (198.0 and 197.2 MiB/s) are the `sda` runners'
     rate, above the 176 the exploratory NVMe runners gave, inside the
     [130, 230] band.
-- **Backup and restore run at the plain-copy rate.** On the `sda`
-  runners backup over ceiling was 1.000 to 1.002 and restore 0.996 to
-  0.997. Applied as a description, section 7's rule says restore differs
-  from 1 in 10 of 12 rounds: a real gap of 0.3% to 0.4%, measurable only
-  because those ceilings barely move. On the NVMe runner the ceiling's
-  own spread (1.5% to 24%) is larger than every gap, and C3's lowest
-  ratio (0.928, IDX 1 round 1) comes from there. C3 is a 0.85 bar
-  (addendum item 3), so met means at least 0.85 of the plain-copy rate.
+- **Backup and restore run at the plain-copy rate on the `sda`
+  runners.** There backup over ceiling was 1.000 to 1.002 and restore
+  0.996 to 0.997. Applied as a description, section 7's rule says
+  restore differs from 1 in 10 of 12 rounds: 9 of them are `sda` rounds
+  at 0.30% to 0.43% under the ceiling, a real gap, measurable only
+  because those ceilings barely move.
+- **On the NVMe runner the plain copy did not bound the copy.** In IDX 1
+  round 3 the two plain copies agreed within 1.5%, yet backup ran 13.4%
+  and restore 15.8% faster than them: the tenth restore round and one of
+  the 4 backup rounds the rule counts. In rounds 1 and 2 the plain copies
+  differed by 18% and 24%, more than the gaps. So C3 says little about
+  that runner, and C3's lowest ratio (0.928, IDX 1 round 1) comes from
+  there. C3 is a 0.85 bar (addendum item 3), so met means at least 0.85
+  of the round's plain-copy rate, not equal to it.
 - **Where backup thread time goes (C4).** Read and sync took 0.92 to 0.94
   of backup thread-seconds on the `sda` runners and 0.99 on the NVMe one;
   CRC took at most 0.2%; writers were paused at most 1.2 ms. The lowest

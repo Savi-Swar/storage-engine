@@ -16,15 +16,17 @@ spec.loader.exec_module(score)
 
 
 def machine(att):
-    """CPU model, root device (disk name, rotational flag) and mount source."""
+    """CPU model, and every disk lsblk lists (name, size, rotational flag,
+    any FSTYPE) other than zram swap, with the source / is mounted from."""
     text = (RUNS / att / "machine.txt").read_text()
     cpu = re.search(r"Model name:\s*(.+)", text).group(1).strip()
-    disk = next(
-        (m.group(1), m.group(2))
-        for m in re.finditer(r"(?m)^(\w+)\s+150G disk\s+(\d)", text)
-    )
+    disks = [
+        f"{m.group(1)} {m.group(2)} ROTA {m.group(3)}" + (f" {m.group(4)}" if m.group(4) else "")
+        for m in re.finditer(r"(?m)^(\w+)\s+(\S+) disk\s+(?:\S+\s+)?(\d)[ \t]*(\S*)$", text)
+        if not m.group(1).startswith("zram")
+    ]
     src = re.search(r"(?m)^/\s+(\S+)\s+ext4\s", text).group(1)
-    return cpu, f"{disk[0]} (ROTA {disk[1]}), / on {src}"
+    return cpu, "; ".join(disks) + f"; / on {src}"
 
 
 def idx_of(att):
@@ -49,20 +51,24 @@ def block(out=None):
         f"| C4 where backup time goes | {v['C4']} | crc share at most {max(r['crc_share'] for r in rounds):.4f}, "
         f"read + sync at least {min(r['io_share'] for r in rounds):.4f}, pause at most {max(r['pause_secs'] for r in rounds):.4f} s |"
     )
-    L.append(f"| C5 sizes | {v['C5']} | {rounds[0]['bytes']:,} bytes in every copy of every round |")
+    sizes = {r["attempt"]: r["bytes"] for r in rounds}
+    L.append(
+        f"| C5 sizes | {v['C5']} | each round's five copies equal its runner's source, "
+        f"{min(sizes.values()):,} to {max(sizes.values()):,} bytes by runner |"
+    )
     lq = min(min(r[f"{s}_last_quarter_mib_s"] / r[f"{s}_mib_s"] for s in ("backup", "restore")) for r in rounds)
     L.append(f"| C6 no slowdown inside a copy | {v['C6']} | lowest last-quarter ratio {lq:.3f} |")
     c7 = min(x for d in out["c7_ratios"].values() for x in d.values())
     L.append(f"| C7 no slowdown across rounds | {v['C7']} | lowest slowest/fastest {c7:.3f} |")
     L.append(f"| all | {v['all']} | {out['n_rounds']} rounds on {out['n_runners']} runners, {len(out['excluded'])} excluded |")
     L.append("")
-    L.append("| IDX | offload run | CPU | root device | job seconds | C7 backup | C7 restore |")
-    L.append("|---|---|---|---|---|---|---|")
+    L.append("| IDX | offload run | CPU | disks; root mount | source bytes | job seconds | C7 backup | C7 restore |")
+    L.append("|---|---|---|---|---|---|---|---|")
     for a in atts:
         cpu, dev = machine(a)
         secs = json.loads((RUNS / a / "offload.json").read_text())["seconds"]
         c = out["c7_ratios"][a]
-        L.append(f"| {idx_of(a)} | {a} | {cpu} | {dev} | {secs} | {c['backup']:.3f} | {c['restore']:.3f} |")
+        L.append(f"| {idx_of(a)} | {a} | {cpu} | {dev} | {sizes[a]:,} | {secs} | {c['backup']:.3f} | {c['restore']:.3f} |")
     L.append("")
     L.append(
         "| IDX | round | backup MiB/s | restore MiB/s | verify MiB/s | ceiling MiB/s (spread) | backup / ceiling | restore / ceiling "
