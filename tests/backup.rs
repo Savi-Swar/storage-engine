@@ -125,3 +125,219 @@ fn backup_and_restore_refuse_non_empty_targets() {
     let rd = Db::open(&r, opts()).unwrap();
     assert_eq!(rd.get(b"k").unwrap().as_deref(), Some(&b"v"[..]));
 }
+
+// --- Trace and ceiling (docs/backup-1tb.md, sections 6 and 7) ---
+
+use lsm::backup::{ceiling, ceiling_files, TransferReport};
+
+fn filled_db(dir: &std::path::Path, n: u32) -> Db {
+    let db = Db::open(dir, opts()).unwrap();
+    for i in 0..n {
+        db.put(&key(i), &value(i)).unwrap();
+    }
+    db
+}
+
+/// The wall split covers the whole transfer, the per-file phases fit in
+/// the copy step, and the progress series ends at the bytes copied.
+fn check_trace(what: &str, r: &TransferReport, files_metered: usize, bytes_metered: u64) {
+    let t = &r.trace;
+    let p = &t.phases;
+    let wall = t.setup_secs + t.copy_secs + t.finish_secs;
+    assert!(
+        (wall - r.secs).abs() < 1e-6,
+        "{what}: setup + copy + finish = {wall}, secs = {}",
+        r.secs
+    );
+    for (name, v) in [
+        ("open", p.open_secs),
+        ("read", p.read_secs),
+        ("crc", p.crc_secs),
+        ("write", p.write_secs),
+        ("sync", p.sync_secs),
+    ] {
+        assert!(v >= 0.0, "{what}: {name} {v}");
+    }
+    // Thread-seconds cannot exceed threads x the copy step's wall time.
+    assert!(
+        p.total() <= t.copy_secs * r.threads as f64 + 1e-3,
+        "{what}: phases {} s over {} threads x copy {} s",
+        p.total(),
+        r.threads,
+        t.copy_secs
+    );
+    if r.threads == 1 {
+        // One worker: the phases are nearly all of the copy step; what is
+        // left is bookkeeping between timed calls and the thread spawn.
+        let gap = t.copy_secs - p.total();
+        assert!(
+            gap <= 0.10 * t.copy_secs + 0.020,
+            "{what}: copy {} s, phases add to {} s, {gap} s unaccounted",
+            t.copy_secs,
+            p.total()
+        );
+    }
+    assert_eq!(t.progress.len(), files_metered, "{what}: progress entries");
+    assert!(
+        t.progress
+            .windows(2)
+            .all(|w| w[0].0 <= w[1].0 && w[0].1 < w[1].1),
+        "{what}: progress not monotone: {:?}",
+        t.progress
+    );
+    assert_eq!(
+        t.progress.last().map(|x| x.1),
+        Some(bytes_metered),
+        "{what}: progress ends at the bytes copied"
+    );
+    assert!(t.progress.last().unwrap().0 <= t.copy_secs + 1e-6);
+}
+
+#[test]
+fn trace_phase_split_adds_up_to_the_total() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = filled_db(&dir.path().join("db"), 12_000);
+    for threads in [1, 4] {
+        let out = dir.path().join(format!("backup-{threads}"));
+        let (m, b) = backup(&db, &out, threads).unwrap();
+        let tables: Vec<_> = m.files.iter().filter(|f| f.name != "MANIFEST").collect();
+        assert!(
+            tables.len() >= 3,
+            "want several tables, got {}",
+            tables.len()
+        );
+        let table_bytes: u64 = tables.iter().map(|f| f.bytes).sum();
+        // The MANIFEST is checksummed in the finish step, not metered.
+        check_trace("backup", &b, tables.len(), table_bytes);
+        let p = b.trace.phases;
+        assert!(p.open_secs > 0.0 && p.read_secs > 0.0 && p.crc_secs > 0.0);
+        assert!(p.write_secs > 0.0 && p.sync_secs > 0.0);
+        assert!(b.trace.setup_secs >= b.pause_secs);
+
+        let v = verify(&out, threads).unwrap();
+        check_trace("verify", &v, m.files.len(), v.bytes);
+        assert_eq!(v.trace.phases.write_secs, 0.0);
+        assert_eq!(v.trace.phases.sync_secs, 0.0);
+        assert!(v.trace.phases.crc_secs > 0.0);
+
+        let r = restore(
+            &out,
+            &dir.path().join(format!("restored-{threads}")),
+            threads,
+        )
+        .unwrap();
+        check_trace("restore", &r, m.files.len(), r.bytes);
+        assert!(r.trace.phases.crc_secs > 0.0 && r.trace.phases.sync_secs > 0.0);
+
+        let c = ceiling(
+            &out.join("data"),
+            &dir.path().join(format!("ceiling-{threads}")),
+            threads,
+            1 << 20,
+        )
+        .unwrap();
+        check_trace("ceiling", &c, m.files.len(), c.bytes);
+        assert_eq!(c.trace.phases.crc_secs, 0.0, "the ceiling computes no CRC");
+        assert!(c.trace.phases.write_secs > 0.0 && c.trace.phases.sync_secs > 0.0);
+    }
+}
+
+#[test]
+fn ceiling_copies_the_same_files_byte_for_byte() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = filled_db(&dir.path().join("db"), 5_000);
+    let out = dir.path().join("backup");
+    let (m, _) = backup(&db, &out, 2).unwrap();
+    let data = out.join("data");
+    let names: Vec<String> = ceiling_files(&data)
+        .unwrap()
+        .iter()
+        .map(|p| p.file_name().unwrap().to_string_lossy().into_owned())
+        .collect();
+    let want: Vec<String> = m.files.iter().map(|f| f.name.clone()).collect();
+    assert_eq!(names, want, "ceiling copies what restore copies");
+
+    let to = dir.path().join("ceiling");
+    // An odd buffer size exercises partial reads.
+    let c = ceiling(&data, &to, 3, 4093).unwrap();
+    assert_eq!(c.files, m.files.len());
+    assert_eq!(c.bytes, m.files.iter().map(|f| f.bytes).sum::<u64>());
+    for f in &m.files {
+        assert_eq!(
+            std::fs::read(to.join(&f.name)).unwrap(),
+            std::fs::read(data.join(&f.name)).unwrap(),
+            "{}",
+            f.name
+        );
+    }
+    // Like backup and restore, it refuses a non-empty target.
+    assert!(ceiling(&data, &to, 1, 1 << 20).is_err());
+    // A WAL or a stray file in an engine directory is not copied.
+    let engine: Vec<_> = ceiling_files(&dir.path().join("db")).unwrap();
+    assert!(engine.iter().all(|p| {
+        let n = p.file_name().unwrap().to_string_lossy();
+        n.ends_with(".sst") || n == "MANIFEST"
+    }));
+}
+
+#[test]
+fn bench_record_keeps_its_fields_and_adds_trace_and_ceiling() {
+    // scripts/build_site.py and README numbers read results/backup/*.json:
+    // the old fields must stay where they were.
+    let dir = tempfile::tempdir().unwrap();
+    let src = dir.path().join("db");
+    drop(filled_db(&src, 6_000));
+    let json = dir.path().join("json");
+    let work = dir.path().join("work");
+    let out = std::process::Command::new(env!("CARGO_BIN_EXE_backup"))
+        .args(["--threads", "2", "bench", "--ceiling", "--buf-mib", "1"])
+        .arg("--db")
+        .arg(&src)
+        .arg("--work")
+        .arg(&work)
+        .arg("--json")
+        .arg(&json)
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "bench failed: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(!work.exists(), "bench removes its scratch directory");
+    let files: Vec<_> = std::fs::read_dir(&json).unwrap().collect();
+    assert_eq!(files.len(), 1);
+    let rec: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(files[0].as_ref().unwrap().path()).unwrap()).unwrap();
+    for step in ["backup", "verify", "restore"] {
+        for field in ["bytes", "files", "secs", "pause_secs", "threads"] {
+            assert!(rec[step][field].is_number(), "{step}.{field} in {rec}");
+        }
+        assert!(rec[step]["trace"]["phases"]["read_secs"].is_number());
+    }
+    for field in ["backup_mib_s", "restore_mib_s", "keys", "last_sequence"] {
+        assert!(rec[field].is_number(), "{field}");
+    }
+    assert!(rec["projected_1tib_minutes"]["backup"].is_number());
+    assert!(rec["projected_1tib_minutes"]["restore"].is_number());
+    assert!(rec["machine"]["load_before"].is_string());
+
+    let c = &rec["ceiling"];
+    assert_eq!(c["buf_bytes"], 1 << 20);
+    let table_bytes = rec["backup"]["bytes"].as_u64().unwrap();
+    for side in ["before", "after"] {
+        assert_eq!(c[side]["trace"]["phases"]["crc_secs"], 0.0);
+        // The source's tables and MANIFEST: the same files the backup holds,
+        // give or take MANIFEST bytes (the checkpoint writes its own).
+        let b = c[side]["bytes"].as_u64().unwrap();
+        assert!(
+            b > table_bytes / 2 && b < table_bytes * 2,
+            "{side}: {b} vs {table_bytes}"
+        );
+    }
+    let med = c["median_mib_s"].as_f64().unwrap();
+    assert!(med > 0.0);
+    let ratio = c["backup_over_ceiling"].as_f64().unwrap();
+    let want = rec["backup_mib_s"].as_f64().unwrap() / med;
+    assert!((ratio - want).abs() < 1e-9 * want.max(1.0));
+}
