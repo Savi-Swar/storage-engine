@@ -1933,9 +1933,9 @@ mod tests {
         // With compaction off, writes stop only when 3 immutable memtables
         // wait (max_write_buffer_number 3, RocksDB 8.10), and one flush job
         // takes every one waiting: at most 3 per L0 file. 100,000 records
-        // made 15 or 16 memtables in 150 of 150 runs on a runner, so
-        // 150,000 make about 23, and even if every job took 3, L0 holds at
-        // least 7 files, above the trigger of 4: the fill reaches the point
+        // made 15 or 16 memtables and 150,000 made 22 or 23 (150 runs each
+        // on a runner, no stops), so even if every job took 3, L0 holds at
+        // least 8 files, above the trigger of 4: the fill reaches the point
         // where compaction on would have run by construction, not by
         // timing. (40,000 records left 5 to 7 files, and 4 once:
         // results/l0-probe/2026-12-23/.)
