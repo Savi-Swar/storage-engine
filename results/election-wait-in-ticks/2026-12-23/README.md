@@ -40,10 +40,13 @@ factor as an argument) with `12 --until-leader` slows a replica's ticks
 
 Files: `before-12x-*.txt`, `after-12x-*.txt`, `after-plain-*.txt`. The
 first cut waited only at node start; with it, leader_status still failed
-at shard 1 (`first-cut-12x-leader_status.txt`, line 119) and rebalance at
-its new shard (`first-cut-12x-rebalance.txt`, line 1134), then at round
-1's redirected put (`second-cut-12x-rebalance.txt`, line 1121). Those led
-to the two child-shard waits and the retry.
+at shard 1 (`first-cut-12x-leader_status.txt`: a panic at that cut's
+`tests/leader_status.rs:119`) and rebalance at its new shard
+(`first-cut-12x-rebalance.txt`: that cut's `tests/rebalance.rs:1134`),
+then at round 1's redirected put (`second-cut-12x-rebalance.txt`: that
+cut's `tests/rebalance.rs:1121`). Those led to the two child-shard waits
+and the retry. The line numbers are the source lines the logs' panics
+name at each cut, not lines of the logs.
 
 Mutants, re-run with the exit status captured right after each command
 (`rc.txt`, which also has each command's wall time):
@@ -98,5 +101,10 @@ Decision lines, fixed before any hosted value was seen (control):
 - Either below its line on any hosted run: that floor is reworked in
   ticks in this PR.
 
-Load average was 2.88 at the start and 5.93 at the end (uptime lines in
-the run's log). Hosted macOS runs are in the PR, not here.
+`rc.txt` records the load at the start of the mutant and every-tick
+runs (one-minute average 3.44) and of the floor-off probes (2.90). The
+12x and plain runs' load was not kept in a committed file. Hosted macOS
+runs are in the PR, not here.
+
+`scripts/test_election_wait_evidence.py` pins every count, time, rc and
+cited panic site above to these files.
