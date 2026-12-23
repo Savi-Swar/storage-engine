@@ -971,6 +971,12 @@ drops them without telling their owners, who must ask the new leader
 again if they want their turn back. Prewrite still decides, so a lost
 hold costs conflicts and retries, not correctness ("Row holds" in
 `docs/txn-2pc.md`).
+Raft elects on log, not on apply, so a replica slow to apply can become a
+shard's leader; until it has applied its own term's first entry it answers
+writes `Timeout`, a merge's or split's cluster steps included. If that
+outlasts the admin's wait, the change fails and stays `pending` in the
+shard map; nothing resumes it on its own (`tick` does not), and
+`rkv resume --meta` finishes it once the leader has caught up.
 The read flood in `tests/slow_disk.rs` asserts the leader runs 0.6 of its
 due ticks. Under heavy CPU contention that fails on main as on this code:
 with 24 busy loops on one runner, both missed it in 5 of 5 rounds
