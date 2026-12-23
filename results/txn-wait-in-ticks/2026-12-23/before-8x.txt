@@ -1,0 +1,20 @@
+   Compiling storage-engine v0.1.0 (<home>/Projects/.storage-session-tools/wt-main951)
+    Finished `release` profile [optimized + debuginfo] target(s) in 1m 22s
+     Running tests/txn.rs (target/release/build/storage-engine/78a8b0277479f47e/out/txn-78a8b0277479f47e)
+
+running 1 test
+attempt 1: injected: a hold left behind by a leader move; shard 0's leader moved from (1, 2) to (2, 3), dropping its holds: again
+
+thread 'a_retry_after_a_leader_move_finds_the_row_free' (137661309) panicked at tests/txn.rs:606:13:
+holds or waiters never ran out
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test a_retry_after_a_leader_move_finds_the_row_free ... FAILED
+
+failures:
+
+failures:
+    a_retry_after_a_leader_move_finds_the_row_free
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 16 filtered out; finished in 31.26s
+
+error: test failed, to rerun pass `--test txn`
