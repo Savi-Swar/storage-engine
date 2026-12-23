@@ -84,6 +84,9 @@ class Details(unittest.TestCase):
         self.assertTrue(bk)
         trend = build_site.backup_trend(build_site.files("results/backup/excluded/*.json"), bk)
         self.assertIn(trend, build_site.section_backup())
+        # From backup_trend itself, not a sentence that happens to match it.
+        with mock.patch.object(build_site, "backup_trend", lambda excluded, bk: "TREND-SENTINEL"):
+            self.assertIn("TREND-SENTINEL", build_site.section_backup())
 
     def test_a_chunk_both_anomalous_and_failed_counts_once(self):
         c = {
