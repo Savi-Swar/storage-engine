@@ -1017,19 +1017,35 @@ fn split_large_skips_a_shard_another_admin_split_or_merged_away() {
 
 #[test]
 fn a_rebalance_and_a_tick_at_once_stop_at_a_balanced_map_then_merge_small_merges() {
-    // Three shards on three nodes, two empty nodes join: 9 replicas, so a
-    // balanced map is 2,2,2,2,1, three moves away. Two admins, one running
-    // `rebalance` and one a `tick` (nothing to split or merge), start
-    // together: every move is made once, between them.
-    //
-    // They must meet. Left to timing they sometimes did not: `tick` asks
-    // every shard's leader for its size (split_large, merge_small) before
-    // its first claim, and that took up to 762 ms on a loaded runner while
-    // the three moves took as little as 399 ms; a tick arriving after the
-    // last move finds nothing pending and nothing to plan. So the
-    // rebalance admin holds its first claim (pending in the map, not yet
-    // run) until the tick admin has found it pending; what follows is
-    // left to timing.
+    rebalance_and_tick_meet(Duration::ZERO, Duration::ZERO);
+}
+
+#[test]
+fn a_tick_that_claims_first_holds_its_claim_until_the_rebalance_admin_waits() {
+    // The rebalance admin starts 1 s late, so the tick admin (whose sizes
+    // take far less) usually claims the first move.
+    rebalance_and_tick_meet(Duration::from_secs(1), Duration::ZERO);
+}
+
+#[test]
+fn a_rebalance_that_claims_first_holds_its_claim_until_the_tick_admin_waits() {
+    rebalance_and_tick_meet(Duration::ZERO, Duration::from_secs(1));
+}
+
+/// Three shards on three nodes, two empty nodes join: 9 replicas, so a
+/// balanced map is 2,2,2,2,1, three moves away. Two admins, one running
+/// `rebalance` and one a `tick` (nothing to split or merge), start after
+/// the given delays: every move is made once, between them.
+///
+/// They must meet. Left to timing they sometimes did not: `tick` asks
+/// every shard's leader for its size (split_large, merge_small) before its
+/// first claim, and that took up to 762 ms on a loaded runner while the
+/// three moves took as little as 399 ms; a tick arriving after the last
+/// move finds nothing pending and nothing to plan. So whichever admin
+/// claims first holds that claim (pending in the map, not yet run) until
+/// the other has found it pending, whichever order they come in; what
+/// follows is left to timing.
+fn rebalance_and_tick_meet(rebalance_late: Duration, tick_late: Duration) {
     let all = free_bases(5, 8);
     let mut cl = Cluster::new(10_000);
     for id in 1..=3 {
@@ -1053,47 +1069,81 @@ fn a_rebalance_and_a_tick_at_once_stop_at_a_balanced_map_then_merge_small_merges
         boss.add_node(id, &all[&id]).unwrap();
     }
     let gate = Arc::new(Barrier::new(2));
-    let (met_tx, met_rx) = mpsc::channel::<()>();
-    let met_rx = Mutex::new(met_rx);
-    let held = Arc::new(AtomicBool::new(false));
-    let tick_met_first = Arc::new(AtomicBool::new(false));
+    let first = Arc::new(Mutex::new(None::<&'static str>));
+    let met = Arc::new(AtomicBool::new(false));
+    let (wait_tx, wait_rx) = mpsc::channel::<&'static str>();
+    let wait_rx = Arc::new(Mutex::new(wait_rx));
+    // The first admin to claim a step holds it, inside its claim, until the
+    // other reports waiting on a pending step (60 s at most); every later
+    // claim goes straight on.
+    let hold_first = |me: &'static str| -> Arc<dyn Fn(StepEvent<'_>) + Send + Sync> {
+        let (first, met, wait_tx, wait_rx) =
+            (first.clone(), met.clone(), wait_tx.clone(), wait_rx.clone());
+        Arc::new(move |e: StepEvent<'_>| match e {
+            StepEvent::Claimed(_) => {
+                {
+                    let mut f = first.lock().unwrap();
+                    if f.is_some() {
+                        return;
+                    }
+                    *f = Some(me);
+                }
+                let rx = wait_rx.lock().unwrap();
+                let deadline = Instant::now() + Duration::from_secs(60);
+                while let Some(left) = deadline.checked_duration_since(Instant::now()) {
+                    match rx.recv_timeout(left) {
+                        Ok(who) if who != me => {
+                            met.store(true, Ordering::SeqCst);
+                            return;
+                        }
+                        Ok(_) => {}
+                        Err(_) => return,
+                    }
+                }
+            }
+            StepEvent::Waiting(_) => {
+                let _ = wait_tx.send(me);
+            }
+        })
+    };
     let a = std::thread::spawn({
         let mut a = meta.admin();
-        let (held, tick_met_first) = (held.clone(), tick_met_first.clone());
-        a.on_step = Some(Arc::new(move |e: StepEvent<'_>| {
-            if matches!(e, StepEvent::Claimed(_)) && !held.swap(true, Ordering::SeqCst) {
-                let got = met_rx.lock().unwrap().recv_timeout(Duration::from_secs(60));
-                tick_met_first.store(got.is_ok(), Ordering::SeqCst);
-            }
-        }));
+        a.on_step = Some(hold_first("rebalance"));
         let gate = gate.clone();
         move || {
             gate.wait();
-            a.rebalance().map_err(|e| e.to_string())
+            std::thread::sleep(rebalance_late);
+            a.rebalance()
+                .map_err(|e| e.to_string())
+                .map(|moves| (moves, a.waits))
         }
     });
     let b = std::thread::spawn({
         let mut b = meta.admin();
-        b.on_step = Some(Arc::new(move |e: StepEvent<'_>| {
-            if matches!(e, StepEvent::Waiting(_)) {
-                let _ = met_tx.send(());
-            }
-        }));
+        b.on_step = Some(hold_first("tick"));
         let gate = gate.clone();
         move || {
             gate.wait();
+            std::thread::sleep(tick_late);
             b.tick(u64::MAX, 0)
                 .map_err(|e| e.to_string())
                 .map(|r| (r, b.waits))
         }
     });
-    let moves_a = a.join().unwrap().unwrap();
+    let (moves_a, waits_a) = a.join().unwrap().unwrap();
     let (report, waits_b) = b.join().unwrap().unwrap();
+    let first = first.lock().unwrap().expect("neither admin claimed a step");
+    eprintln!("first claim: the {first} admin (waits: rebalance {waits_a}, tick {waits_b})");
     assert!(
-        tick_met_first.load(Ordering::SeqCst),
-        "the tick admin never found the rebalance admin's first move pending"
+        met.load(Ordering::SeqCst),
+        "the other admin never found the {first} admin's first claim pending"
     );
-    assert!(waits_b >= 1, "the two admins never met");
+    let waits_other = if first == "rebalance" {
+        waits_b
+    } else {
+        waits_a
+    };
+    assert!(waits_other >= 1, "the two admins never met");
     assert!(
         report.splits.is_empty() && report.merges.is_empty(),
         "{report:?}"
