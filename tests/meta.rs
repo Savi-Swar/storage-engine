@@ -76,6 +76,8 @@ impl Meta {
         cfg.request_timeout_ticks = 400;
         cfg.trace_mb = 1;
         cfg.cluster_id = self.cluster;
+        // Fault injection is honoured, for the tests that ask for it.
+        cfg.chaos = true;
         self.handles.insert(id, Server::start(cfg).unwrap());
     }
 
@@ -339,22 +341,41 @@ fn the_map_survives_restarts_and_reaches_a_lagging_replica_by_snapshot() {
     let leader = m.wait_leader(None);
     let lagger = (1..=3).find(|id| *id != leader).unwrap();
     m.stop(lagger);
+    // The others drop every Raft message to or from the lagger before it
+    // is queued, so none of the appends below can wait in a queue for it.
+    // What was queued before this carries only entries it already has.
+    let others: Vec<u64> = (1..=3).filter(|id| *id != lagger).collect();
+    let chaos = |m: &Meta, id: u64, partition: Vec<u64>| {
+        let mut r = Client::new(vec![m.addrs[&id].clone()]);
+        r.cluster = m.cluster;
+        r.chaos(partition, 0).unwrap();
+    };
+    for id in &others {
+        chaos(&m, *id, vec![lagger]);
+    }
     for e in 2..=40 {
         c.cas(e - 1, &map(e, e)).unwrap();
     }
-    // Keep the lagger down a while before restarting it. While a peer is
-    // down, its sender drops its queue on each failed connect and then
-    // sleeps 50 ms (transport.rs `sender_loop`); appends built in that
-    // window, before the leader compacted, still carry entries 5 and up and
-    // are delivered if the peer comes back first. On macOS run 50156656922
-    // the lagger restarted 3 ms after the last write and caught up from
-    // those appends (its trace: applies 5..43, no snapshot install;
-    // docs/flakes.md). Messages to the down peer keep the sender trying:
-    // about one failed connect (and drop) per 50 ms sleep, some 20 in a
-    // second, so a second clears the queue of everything built before the
-    // compaction.
-    std::thread::sleep(Duration::from_secs(1));
+    // Both others have compacted their logs past what the lagger has, so
+    // neither can build an append it could take, whichever leads when it
+    // comes back (each replica compacts on its own applied count).
+    let deadline = Instant::now() + Duration::from_secs(10);
+    for id in &others {
+        while m.handles[id].status.snapshots_taken.load(Ordering::Relaxed) == 0 {
+            assert!(Instant::now() < deadline, "replica {id} never compacted");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+    // Before the partition, a second's sleep here was to let the leader's
+    // sender drop appends queued before the compaction (one drop per
+    // failed connect, 50 ms apart); on macOS run 50156656922 the lagger
+    // restarted 3 ms after the last write and caught up from those
+    // appends instead of a snapshot (docs/flakes.md). With the partition
+    // no such append is queued.
     m.start_node(lagger);
+    for id in &others {
+        chaos(&m, *id, vec![]);
+    }
     assert_eq!(m.client_for(lagger).get().unwrap(), Some(map(40, 40)));
     // The lagger serves that read through its own read index; still wait
     // (bounded) for its snapshot install and for it to apply as far as the

@@ -8,7 +8,7 @@ use lsm::{Db, Error, Options};
 use rand::rngs::StdRng;
 use rand::{Rng, SeedableRng};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 fn open(dir: &std::path::Path) -> Db {
     Db::open(dir, Options::small_for_tests()).unwrap()
@@ -227,14 +227,29 @@ fn online_build_waits_for_transactions_older_than_the_index() {
     let mut old = Session::new(&db);
     old.execute("BEGIN; INSERT INTO t VALUES (2, 20)").unwrap();
 
+    // Set when the build starts its barrier wait (only this test sets it).
+    static IN_BARRIER: AtomicBool = AtomicBool::new(false);
     let done = AtomicBool::new(false);
     std::thread::scope(|sc| {
         let h = sc.spawn(|| {
             let mut s = Session::new(&db);
+            s.online.on_barrier = Some(|| IN_BARRIER.store(true, Ordering::Release));
             s.execute("CREATE INDEX t_v ON t (v)").unwrap();
             done.store(true, Ordering::Release);
             s.last_online.unwrap()
         });
+        // Hold the older transaction for 300 ms from the start of the
+        // build's barrier wait, so that wait is at least 300 ms whenever
+        // the build got there. (A fixed sleep from the spawn assumed it
+        // got there within 50 ms.)
+        let deadline = Instant::now() + Duration::from_secs(30);
+        while !IN_BARRIER.load(Ordering::Acquire) {
+            assert!(
+                Instant::now() < deadline,
+                "the build never reached its barrier"
+            );
+            std::thread::sleep(Duration::from_millis(1));
+        }
         std::thread::sleep(Duration::from_millis(300));
         assert!(
             !done.load(Ordering::Acquire),
@@ -242,7 +257,10 @@ fn online_build_waits_for_transactions_older_than_the_index() {
         );
         old.execute("COMMIT").unwrap();
         let report = h.join().unwrap();
-        assert!(report.barrier_wait >= Duration::from_millis(250));
+        assert!(
+            report.barrier_wait >= Duration::from_millis(300),
+            "{report:?}"
+        );
     });
     assert_eq!(verify(&db, "t_v"), 2);
     assert_eq!(q(&mut s, "SELECT id FROM t WHERE v = 20"), ["2"]);

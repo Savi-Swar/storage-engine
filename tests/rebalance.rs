@@ -1062,6 +1062,15 @@ fn a_write_logged_behind_a_split_is_redirected_not_dropped() {
         // a slowed follower first and wait 300 ms for its redirect, which
         // would let the put into the log ahead of the split.
         let new_shard = admin.map.next_shard_id();
+        // The leader's own log index (its matched index, which it advances
+        // on every append). Nothing else writes to shard 0 meanwhile, so
+        // the next entry it appends is the split.
+        let logged = || -> u64 {
+            let s = admin.status(leader, 0).unwrap();
+            let own = s.progress.iter().find(|(n, _)| *n == leader);
+            own.expect("the leader reports its own progress").1
+        };
+        let before = logged();
         let splitter = {
             let (addr, at) = (leader_addr.clone(), at.clone());
             std::thread::spawn(move || {
@@ -1071,7 +1080,17 @@ fn a_write_logged_behind_a_split_is_redirected_not_dropped() {
                 s.call(RequestKind::Split { at, new_shard })
             })
         };
-        std::thread::sleep(Duration::from_millis(120));
+        // Send the write once the split is in the leader's log, so it is
+        // logged behind it. A fixed sleep (120 ms) assumed the split got
+        // there in time; on a loaded machine it might not have.
+        let deadline = Instant::now() + Duration::from_secs(30);
+        while logged() == before {
+            assert!(
+                Instant::now() < deadline,
+                "the split never reached the leader's log"
+            );
+            std::thread::sleep(Duration::from_millis(5));
+        }
         assert!(!splitter.is_finished(), "the split committed at once");
         let new = format!("new{round}").into_bytes();
         // Rounds 0, 2 and 3: one raw attempt at the leader, to see its
@@ -1134,8 +1153,8 @@ fn a_write_logged_behind_a_split_is_redirected_not_dropped() {
             Some(other) => panic!("round {round}: {other:?}"),
         }
     }
-    // Each raw write was sent 120 ms into a split that takes 300 ms or
-    // more to commit, so it was logged behind the split.
+    // Each raw write was sent once its split was in the leader's log, and
+    // the split takes 300 ms or more to commit, so it was logged behind.
     assert_eq!(
         behind,
         vec![0, 2, 3],
