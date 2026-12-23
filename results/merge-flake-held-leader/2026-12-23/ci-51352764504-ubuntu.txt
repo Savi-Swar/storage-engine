@@ -1,0 +1,1147 @@
+test (ubuntu-latest)	Set up job	﻿2026-12-23T14:12:20.6540740Z Current runner version: '2.338.2'
+test (ubuntu-latest)	Set up job	2026-12-23T14:12:20.6569835Z ##[group]Runner Image Provisioner
+test (ubuntu-latest)	Set up job	2026-12-23T14:12:20.6570906Z Hosted Compute Agent
+test (ubuntu-latest)	Set up job	2026-12-23T14:12:20.6571624Z Version: 20261207.648
+test (ubuntu-latest)	Set up job	2026-12-23T14:12:20.6572530Z Commit: 28fb6ac5947595b6550f32bd231881ac121b6eb5
+test (ubuntu-latest)	Set up job	2026-12-23T14:12:20.6573405Z Build Date: 2026-12-07T12:11:09Z
+test (ubuntu-latest)	Set up job	2026-12-23T14:12:20.6574263Z Worker ID: {f65c87af-78b3-402d-8e7d-429af98e5163}
+test (ubuntu-latest)	Set up job	2026-12-23T14:12:20.6575189Z Region: centralus
+test (ubuntu-latest)	Set up job	2026-12-23T14:12:20.6575884Z Cloud: Azure
+test (ubuntu-latest)	Set up job	2026-12-23T14:12:20.6576645Z ##[endgroup]
+test (ubuntu-latest)	Set up job	2026-12-23T14:12:20.6578576Z ##[group]Operating System
+test (ubuntu-latest)	Set up job	2026-12-23T14:12:20.6579432Z Ubuntu
+test (ubuntu-latest)	Set up job	2026-12-23T14:12:20.6580135Z 26.04.1
+test (ubuntu-latest)	Set up job	2026-12-23T14:12:20.6580824Z LTS
+test (ubuntu-latest)	Set up job	2026-12-23T14:12:20.6581583Z ##[endgroup]
+test (ubuntu-latest)	Set up job	2026-12-23T14:12:20.6582254Z ##[group]Runner Image
+test (ubuntu-latest)	Set up job	2026-12-23T14:12:20.6583092Z Image: ubuntu-26.04
+test (ubuntu-latest)	Set up job	2026-12-23T14:12:20.6583857Z Version: 20261214.36.1
+test (ubuntu-latest)	Set up job	2026-12-23T14:12:20.6585181Z Included Software: https://github.com/actions/runner-images/blob/ubuntu26/20261214.36/images/ubuntu/Ubuntu2604-Readme.md
+test (ubuntu-latest)	Set up job	2026-12-23T14:12:20.6587462Z Image Release: https://github.com/actions/runner-images/releases/tag/ubuntu26%2F20261214.36
+test (ubuntu-latest)	Set up job	2026-12-23T14:12:20.6588981Z ##[endgroup]
+test (ubuntu-latest)	Set up job	2026-12-23T14:12:20.6590568Z ##[group]GITHUB_TOKEN Permissions
+test (ubuntu-latest)	Set up job	2026-12-23T14:12:20.6592880Z Contents: read
+test (ubuntu-latest)	Set up job	2026-12-23T14:12:20.6593619Z Metadata: read
+test (ubuntu-latest)	Set up job	2026-12-23T14:12:20.6594362Z Packages: read
+test (ubuntu-latest)	Set up job	2026-12-23T14:12:20.6595138Z ##[endgroup]
+test (ubuntu-latest)	Set up job	2026-12-23T14:12:20.6597515Z Secret source: Actions
+test (ubuntu-latest)	Set up job	2026-12-23T14:12:20.6598935Z Cache mode: write
+test (ubuntu-latest)	Set up job	2026-12-23T14:12:20.6600081Z Prepare workflow directory
+test (ubuntu-latest)	Set up job	2026-12-23T14:12:20.6927401Z Prepare all required actions
+test (ubuntu-latest)	Set up job	2026-12-23T14:12:20.6983129Z Getting action download info
+test (ubuntu-latest)	Set up job	2026-12-23T14:12:21.0887922Z Download action repository 'actions/checkout@v4' (SHA:11d5960a326750d5838078e36cf38b85af677262)
+test (ubuntu-latest)	Set up job	2026-12-23T14:12:21.2410152Z Download action repository 'dtolnay/rust-toolchain@stable' (SHA:e3de266d830a87de7ef0d2a8fd0427848d6e58f1)
+test (ubuntu-latest)	Set up job	2026-12-23T14:12:21.4143197Z Download action repository 'Swatinem/rust-cache@v2' (SHA:d1527c8f67ef9af357290475d4af4b0fab8f12e0)
+test (ubuntu-latest)	Set up job	2026-12-23T14:12:21.8062617Z Download action repository 'actions/upload-artifact@v4' (SHA:ea165f8d65b6e75b540449e92b4886f43607fa02)
+test (ubuntu-latest)	Set up job	2026-12-23T14:12:22.1998241Z Complete job name: test (ubuntu-latest)
+test (ubuntu-latest)	Run actions/checkout@v4	﻿2026-12-23T14:12:22.2954601Z ##[group]Run actions/checkout@v4
+test (ubuntu-latest)	Run actions/checkout@v4	2026-12-23T14:12:22.2955709Z with:
+test (ubuntu-latest)	Run actions/checkout@v4	2026-12-23T14:12:22.2956396Z   repository: Savi-Swar/storage-engine
+test (ubuntu-latest)	Run actions/checkout@v4	2026-12-23T14:12:22.2963482Z   token: ***
+test (ubuntu-latest)	Run actions/checkout@v4	2026-12-23T14:12:22.2964137Z   ssh-strict: true
+test (ubuntu-latest)	Run actions/checkout@v4	2026-12-23T14:12:22.2964837Z   ssh-user: git
+test (ubuntu-latest)	Run actions/checkout@v4	2026-12-23T14:12:22.2965518Z   persist-credentials: true
+test (ubuntu-latest)	Run actions/checkout@v4	2026-12-23T14:12:22.2966260Z   clean: true
+test (ubuntu-latest)	Run actions/checkout@v4	2026-12-23T14:12:22.2966943Z   sparse-checkout-cone-mode: true
+test (ubuntu-latest)	Run actions/checkout@v4	2026-12-23T14:12:22.2967837Z   fetch-depth: 1
+test (ubuntu-latest)	Run actions/checkout@v4	2026-12-23T14:12:22.2968518Z   fetch-tags: false
+test (ubuntu-latest)	Run actions/checkout@v4	2026-12-23T14:12:22.2969203Z   show-progress: true
+test (ubuntu-latest)	Run actions/checkout@v4	2026-12-23T14:12:22.2969896Z   lfs: false
+test (ubuntu-latest)	Run actions/checkout@v4	2026-12-23T14:12:22.2970527Z   submodules: false
+test (ubuntu-latest)	Run actions/checkout@v4	2026-12-23T14:12:22.2971219Z   set-safe-directory: true
+test (ubuntu-latest)	Run actions/checkout@v4	2026-12-23T14:12:22.2972034Z   allow-unsafe-pr-checkout: false
+test (ubuntu-latest)	Run actions/checkout@v4	2026-12-23T14:12:22.2973003Z env:
+test (ubuntu-latest)	Run actions/checkout@v4	2026-12-23T14:12:22.2973637Z   CARGO_TERM_COLOR: always
+test (ubuntu-latest)	Run actions/checkout@v4	2026-12-23T14:12:22.2974395Z   RUSTFLAGS: -D warnings
+test (ubuntu-latest)	Run actions/checkout@v4	2026-12-23T14:12:22.2975110Z ##[endgroup]
+test (ubuntu-latest)	Run actions/checkout@v4	2026-12-23T14:12:22.3884780Z Syncing repository: Savi-Swar/storage-engine
+test (ubuntu-latest)	Run actions/checkout@v4	2026-12-23T14:12:22.3887306Z ##[group]Getting Git version info
+test (ubuntu-latest)	Run actions/checkout@v4	2026-12-23T14:12:22.3888756Z Working directory is '/home/runner/work/storage-engine/storage-engine'
+test (ubuntu-latest)	Run actions/checkout@v4	2026-12-23T14:12:22.3890502Z [command]/usr/bin/git version
+test (ubuntu-latest)	Run actions/checkout@v4	2026-12-23T14:12:22.3913842Z git version 2.56.1
+test (ubuntu-latest)	Run actions/checkout@v4	2026-12-23T14:12:22.3932391Z ##[endgroup]
+test (ubuntu-latest)	Run actions/checkout@v4	2026-12-23T14:12:22.3946278Z Temporarily overriding HOME='/home/runner/work/_temp/fb2dc889-ea81-4544-8884-86e71d7cbabf' before making global git config changes
+test (ubuntu-latest)	Run actions/checkout@v4	2026-12-23T14:12:22.3949097Z Adding repository directory to the temporary git global config as a safe directory
+test (ubuntu-latest)	Run actions/checkout@v4	2026-12-23T14:12:22.3951784Z [command]/usr/bin/git config --global --add safe.directory /home/runner/work/storage-engine/storage-engine
+test (ubuntu-latest)	Run actions/checkout@v4	2026-12-23T14:12:22.4011578Z Deleting the contents of '/home/runner/work/storage-engine/storage-engine'
+test (ubuntu-latest)	Run actions/checkout@v4	2026-12-23T14:12:22.4015567Z ##[group]Initializing the repository
+test (ubuntu-latest)	Run actions/checkout@v4	2026-12-23T14:12:22.4019830Z [command]/usr/bin/git init /home/runner/work/storage-engine/storage-engine
+test (ubuntu-latest)	Run actions/checkout@v4	2026-12-23T14:12:22.4107154Z hint: Using 'master' as the name for the initial branch. This default branch name
+test (ubuntu-latest)	Run actions/checkout@v4	2026-12-23T14:12:22.4109885Z hint: will change to "main" in Git 3.0. To configure the initial branch name
+test (ubuntu-latest)	Run actions/checkout@v4	2026-12-23T14:12:22.4111617Z hint: to use in all of your new repositories, which will suppress this warning,
+test (ubuntu-latest)	Run actions/checkout@v4	2026-12-23T14:12:22.4113215Z hint: call:
+test (ubuntu-latest)	Run actions/checkout@v4	2026-12-23T14:12:22.4114257Z hint:
+test (ubuntu-latest)	Run actions/checkout@v4	2026-12-23T14:12:22.4120326Z hint: 	git config --global init.defaultBranch <name>
+test (ubuntu-latest)	Run actions/checkout@v4	2026-12-23T14:12:22.4127535Z hint:
+test (ubuntu-latest)	Run actions/checkout@v4	2026-12-23T14:12:22.4143704Z hint: Names commonly chosen instead of 'master' are 'main', 'trunk' and
+test (ubuntu-latest)	Run actions/checkout@v4	2026-12-23T14:12:22.4145773Z hint: 'development'. The just-created branch can be renamed via this command:
+test (ubuntu-latest)	Run actions/checkout@v4	2026-12-23T14:12:22.4147542Z hint:
+test (ubuntu-latest)	Run actions/checkout@v4	2026-12-23T14:12:22.4148624Z hint: 	git branch -m <name>
+test (ubuntu-latest)	Run actions/checkout@v4	2026-12-23T14:12:22.4150721Z hint:
+test (ubuntu-latest)	Run actions/checkout@v4	2026-12-23T14:12:22.4152568Z hint: Disable this message with "git config set advice.defaultBranchName false"
+test (ubuntu-latest)	Run actions/checkout@v4	2026-12-23T14:12:22.4155756Z Initialized empty Git repository in /home/runner/work/storage-engine/storage-engine/.git/
+test (ubuntu-latest)	Run actions/checkout@v4	2026-12-23T14:12:22.4160072Z [command]/usr/bin/git remote add origin https://github.com/Savi-Swar/storage-engine
+test (ubuntu-latest)	Run actions/checkout@v4	2026-12-23T14:12:22.4210453Z ##[endgroup]
+test (ubuntu-latest)	Run actions/checkout@v4	2026-12-23T14:12:22.4211924Z ##[group]Disabling automatic garbage collection
+test (ubuntu-latest)	Run actions/checkout@v4	2026-12-23T14:12:22.4213762Z [command]/usr/bin/git config --local gc.auto 0
+test (ubuntu-latest)	Run actions/checkout@v4	2026-12-23T14:12:22.4247801Z ##[endgroup]
+test (ubuntu-latest)	Run actions/checkout@v4	2026-12-23T14:12:22.4249454Z ##[group]Setting up auth
+test (ubuntu-latest)	Run actions/checkout@v4	2026-12-23T14:12:22.4254900Z [command]/usr/bin/git config --local --name-only --get-regexp core\.sshCommand
+test (ubuntu-latest)	Run actions/checkout@v4	2026-12-23T14:12:22.4291373Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :"
+test (ubuntu-latest)	Run actions/checkout@v4	2026-12-23T14:12:22.4681833Z [command]/usr/bin/git config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+test (ubuntu-latest)	Run actions/checkout@v4	2026-12-23T14:12:22.4712748Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :"
+test (ubuntu-latest)	Run actions/checkout@v4	2026-12-23T14:12:22.4950336Z [command]/usr/bin/git config --local --name-only --get-regexp ^includeIf\.gitdir:
+test (ubuntu-latest)	Run actions/checkout@v4	2026-12-23T14:12:22.4980109Z [command]/usr/bin/git submodule foreach --recursive git config --local --show-origin --name-only --get-regexp remote.origin.url
+test (ubuntu-latest)	Run actions/checkout@v4	2026-12-23T14:12:22.5218107Z [command]/usr/bin/git config --local http.https://github.com/.extraheader AUTHORIZATION: basic ***
+test (ubuntu-latest)	Run actions/checkout@v4	2026-12-23T14:12:22.5253709Z ##[endgroup]
+test (ubuntu-latest)	Run actions/checkout@v4	2026-12-23T14:12:22.5255564Z ##[group]Fetching the repository
+test (ubuntu-latest)	Run actions/checkout@v4	2026-12-23T14:12:22.5263767Z [command]/usr/bin/git -c protocol.version=2 fetch --no-tags --prune --no-recurse-submodules --depth=1 origin +16f5a04b29b8ae620b377650c738de8e95db1426:refs/remotes/pull/184/merge
+test (ubuntu-latest)	Run actions/checkout@v4	2026-12-23T14:12:23.5413889Z From https://github.com/Savi-Swar/storage-engine
+test (ubuntu-latest)	Run actions/checkout@v4	2026-12-23T14:12:23.5417444Z  * [new ref]         16f5a04b29b8ae620b377650c738de8e95db1426 -> pull/184/merge
+test (ubuntu-latest)	Run actions/checkout@v4	2026-12-23T14:12:23.5423016Z ##[endgroup]
+test (ubuntu-latest)	Run actions/checkout@v4	2026-12-23T14:12:23.5424981Z ##[group]Determining the checkout info
+test (ubuntu-latest)	Run actions/checkout@v4	2026-12-23T14:12:23.5427200Z ##[endgroup]
+test (ubuntu-latest)	Run actions/checkout@v4	2026-12-23T14:12:23.5436949Z [command]/usr/bin/git sparse-checkout disable
+test (ubuntu-latest)	Run actions/checkout@v4	2026-12-23T14:12:23.5505639Z [command]/usr/bin/git config --local --unset-all extensions.worktreeConfig
+test (ubuntu-latest)	Run actions/checkout@v4	2026-12-23T14:12:23.5534250Z ##[group]Checking out the ref
+test (ubuntu-latest)	Run actions/checkout@v4	2026-12-23T14:12:23.5536615Z [command]/usr/bin/git checkout --progress --force refs/remotes/pull/184/merge
+test (ubuntu-latest)	Run actions/checkout@v4	2026-12-23T14:12:23.8316088Z Note: switching to 'refs/remotes/pull/184/merge'.
+test (ubuntu-latest)	Run actions/checkout@v4	2026-12-23T14:12:23.8316768Z 
+test (ubuntu-latest)	Run actions/checkout@v4	2026-12-23T14:12:23.8317183Z You are in 'detached HEAD' state. You can look around, make experimental
+test (ubuntu-latest)	Run actions/checkout@v4	2026-12-23T14:12:23.8318718Z changes and commit them, and you can discard any commits you make in this
+test (ubuntu-latest)	Run actions/checkout@v4	2026-12-23T14:12:23.8319574Z state without impacting any branches by switching back to a branch.
+test (ubuntu-latest)	Run actions/checkout@v4	2026-12-23T14:12:23.8320114Z 
+test (ubuntu-latest)	Run actions/checkout@v4	2026-12-23T14:12:23.8320479Z If you want to create a new branch to retain commits you create, you may
+test (ubuntu-latest)	Run actions/checkout@v4	2026-12-23T14:12:23.8321341Z do so (now or later) by using -c with the switch command. Example:
+test (ubuntu-latest)	Run actions/checkout@v4	2026-12-23T14:12:23.8321833Z 
+test (ubuntu-latest)	Run actions/checkout@v4	2026-12-23T14:12:23.8322115Z   git switch -c <new-branch-name>
+test (ubuntu-latest)	Run actions/checkout@v4	2026-12-23T14:12:23.8322486Z 
+test (ubuntu-latest)	Run actions/checkout@v4	2026-12-23T14:12:23.8322765Z Or undo this operation with:
+test (ubuntu-latest)	Run actions/checkout@v4	2026-12-23T14:12:23.8323110Z 
+test (ubuntu-latest)	Run actions/checkout@v4	2026-12-23T14:12:23.8323336Z   git switch -
+test (ubuntu-latest)	Run actions/checkout@v4	2026-12-23T14:12:23.8323640Z 
+test (ubuntu-latest)	Run actions/checkout@v4	2026-12-23T14:12:23.8324075Z Turn off this advice by setting config variable advice.detachedHead to false
+test (ubuntu-latest)	Run actions/checkout@v4	2026-12-23T14:12:23.8324683Z 
+test (ubuntu-latest)	Run actions/checkout@v4	2026-12-23T14:12:23.8325272Z HEAD is now at 16f5a04 Merge 4a026bac53a71886603083efe8596a38756ed7c9 into 44607cdb757f0ae18d9cbcea7e8c60ec306ba7ec
+test (ubuntu-latest)	Run actions/checkout@v4	2026-12-23T14:12:23.8339670Z ##[endgroup]
+test (ubuntu-latest)	Run actions/checkout@v4	2026-12-23T14:12:23.8384185Z [command]/usr/bin/git log -1 --format=%H
+test (ubuntu-latest)	Run actions/checkout@v4	2026-12-23T14:12:23.8407504Z 16f5a04b29b8ae620b377650c738de8e95db1426
+test (ubuntu-latest)	Run dtolnay/rust-toolchain@stable	﻿2026-12-23T14:12:23.8779104Z ##[group]Run dtolnay/rust-toolchain@stable
+test (ubuntu-latest)	Run dtolnay/rust-toolchain@stable	2026-12-23T14:12:23.8779627Z with:
+test (ubuntu-latest)	Run dtolnay/rust-toolchain@stable	2026-12-23T14:12:23.8779979Z   toolchain: stable
+test (ubuntu-latest)	Run dtolnay/rust-toolchain@stable	2026-12-23T14:12:23.8780343Z env:
+test (ubuntu-latest)	Run dtolnay/rust-toolchain@stable	2026-12-23T14:12:23.8780701Z   CARGO_TERM_COLOR: always
+test (ubuntu-latest)	Run dtolnay/rust-toolchain@stable	2026-12-23T14:12:23.8781103Z   RUSTFLAGS: -D warnings
+test (ubuntu-latest)	Run dtolnay/rust-toolchain@stable	2026-12-23T14:12:23.8781497Z ##[endgroup]
+test (ubuntu-latest)	Run dtolnay/rust-toolchain@stable	2026-12-23T14:12:23.8841130Z ##[start-action display=Parse toolchain version;id=__dtolnay_rust-toolchain.parse]
+test (ubuntu-latest)	Run dtolnay/rust-toolchain@stable	2026-12-23T14:12:23.8901230Z ##[group]Run if [[ -z $toolchain ]]; then
+test (ubuntu-latest)	Run dtolnay/rust-toolchain@stable	2026-12-23T14:12:23.8901845Z ^[[36;1mif [[ -z $toolchain ]]; then^[[0m
+test (ubuntu-latest)	Run dtolnay/rust-toolchain@stable	2026-12-23T14:12:23.8902534Z ^[[36;1m  # GitHub does not enforce `required: true` inputs itself. https://github.com/actions/runner/issues/1070^[[0m
+test (ubuntu-latest)	Run dtolnay/rust-toolchain@stable	2026-12-23T14:12:23.8903223Z ^[[36;1m  echo "'toolchain' is a required input" >&2^[[0m
+test (ubuntu-latest)	Run dtolnay/rust-toolchain@stable	2026-12-23T14:12:23.8903663Z ^[[36;1m  exit 1^[[0m
+test (ubuntu-latest)	Run dtolnay/rust-toolchain@stable	2026-12-23T14:12:23.8904180Z ^[[36;1melif [[ $toolchain =~ ^stable' '[0-9]+' '(year|month|week|day)s?' 'ago$ ]]; then^[[0m
+test (ubuntu-latest)	Run dtolnay/rust-toolchain@stable	2026-12-23T14:12:23.8904725Z ^[[36;1m  if [[ Linux == macOS ]]; then^[[0m
+test (ubuntu-latest)	Run dtolnay/rust-toolchain@stable	2026-12-23T14:12:23.8905422Z ^[[36;1m    echo "toolchain=1.$((($(date -v-$(sed 's/stable \([0-9]*\) \(.\).*/\1\2/' <<< $toolchain) +%s)/60/60/24-16569)/7/6))" >> $GITHUB_OUTPUT^[[0m
+test (ubuntu-latest)	Run dtolnay/rust-toolchain@stable	2026-12-23T14:12:23.8906032Z ^[[36;1m  else^[[0m
+test (ubuntu-latest)	Run dtolnay/rust-toolchain@stable	2026-12-23T14:12:23.8906570Z ^[[36;1m    echo "toolchain=1.$((($(date --date "${toolchain#stable }" +%s)/60/60/24-16569)/7/6))" >> $GITHUB_OUTPUT^[[0m
+test (ubuntu-latest)	Run dtolnay/rust-toolchain@stable	2026-12-23T14:12:23.8907132Z ^[[36;1m  fi^[[0m
+test (ubuntu-latest)	Run dtolnay/rust-toolchain@stable	2026-12-23T14:12:23.8907578Z ^[[36;1melif [[ $toolchain =~ ^stable' 'minus' '[0-9]+' 'releases?$ ]]; then^[[0m
+test (ubuntu-latest)	Run dtolnay/rust-toolchain@stable	2026-12-23T14:12:23.8908420Z ^[[36;1m  echo "toolchain=1.$((($(date +%s)/60/60/24-16569)/7/6-${toolchain//[^0-9]/}))" >> $GITHUB_OUTPUT^[[0m
+test (ubuntu-latest)	Run dtolnay/rust-toolchain@stable	2026-12-23T14:12:23.8909025Z ^[[36;1melif [[ $toolchain =~ ^1\.[0-9]+$ ]]; then^[[0m
+test (ubuntu-latest)	Run dtolnay/rust-toolchain@stable	2026-12-23T14:12:23.8909680Z ^[[36;1m  echo "toolchain=1.$((i=${toolchain#1.}, c=($(date +%s)/60/60/24-16569)/7/6, i+9*i*(10*i<=c)+90*i*(100*i<=c)))" >> $GITHUB_OUTPUT^[[0m
+test (ubuntu-latest)	Run dtolnay/rust-toolchain@stable	2026-12-23T14:12:23.8910287Z ^[[36;1melse^[[0m
+test (ubuntu-latest)	Run dtolnay/rust-toolchain@stable	2026-12-23T14:12:23.8910634Z ^[[36;1m  delimiter=EOF^[[0m
+test (ubuntu-latest)	Run dtolnay/rust-toolchain@stable	2026-12-23T14:12:23.8911100Z ^[[36;1m  while [[ $toolchain == *$delimiter* ]]; do delimiter+=_; done^[[0m
+test (ubuntu-latest)	Run dtolnay/rust-toolchain@stable	2026-12-23T14:12:23.8911742Z ^[[36;1m  printf 'toolchain<<%s\n%s\n%s\n' "$delimiter" "$toolchain" "$delimiter" >> $GITHUB_OUTPUT^[[0m
+test (ubuntu-latest)	Run dtolnay/rust-toolchain@stable	2026-12-23T14:12:23.8912280Z ^[[36;1mfi^[[0m
+test (ubuntu-latest)	Run dtolnay/rust-toolchain@stable	2026-12-23T14:12:23.8951682Z shell: /usr/bin/bash --noprofile --norc -e -o pipefail {0}
+test (ubuntu-latest)	Run dtolnay/rust-toolchain@stable	2026-12-23T14:12:23.8952194Z env:
+test (ubuntu-latest)	Run dtolnay/rust-toolchain@stable	2026-12-23T14:12:23.8952550Z   CARGO_TERM_COLOR: always
+test (ubuntu-latest)	Run dtolnay/rust-toolchain@stable	2026-12-23T14:12:23.8952936Z   RUSTFLAGS: -D warnings
+test (ubuntu-latest)	Run dtolnay/rust-toolchain@stable	2026-12-23T14:12:23.8953324Z   toolchain: stable
+test (ubuntu-latest)	Run dtolnay/rust-toolchain@stable	2026-12-23T14:12:23.8953688Z ##[endgroup]
+test (ubuntu-latest)	Run dtolnay/rust-toolchain@stable	2026-12-23T14:12:23.9061535Z ##[end-action id=__dtolnay_rust-toolchain.parse;outcome=success;conclusion=success;duration_ms=21]
+test (ubuntu-latest)	Run dtolnay/rust-toolchain@stable	2026-12-23T14:12:23.9066400Z ##[start-action display=Set $CARGO_HOME;id=__dtolnay_rust-toolchain.__run]
+test (ubuntu-latest)	Run dtolnay/rust-toolchain@stable	2026-12-23T14:12:23.9105915Z ##[group]Run echo CARGO_HOME=${CARGO_HOME:-"$HOME/.cargo"} >> $GITHUB_ENV
+test (ubuntu-latest)	Run dtolnay/rust-toolchain@stable	2026-12-23T14:12:23.9106576Z ^[[36;1mecho CARGO_HOME=${CARGO_HOME:-"$HOME/.cargo"} >> $GITHUB_ENV^[[0m
+test (ubuntu-latest)	Run dtolnay/rust-toolchain@stable	2026-12-23T14:12:23.9141387Z shell: /usr/bin/bash --noprofile --norc -e -o pipefail {0}
+test (ubuntu-latest)	Run dtolnay/rust-toolchain@stable	2026-12-23T14:12:23.9141920Z env:
+test (ubuntu-latest)	Run dtolnay/rust-toolchain@stable	2026-12-23T14:12:23.9142291Z   CARGO_TERM_COLOR: always
+test (ubuntu-latest)	Run dtolnay/rust-toolchain@stable	2026-12-23T14:12:23.9142709Z   RUSTFLAGS: -D warnings
+test (ubuntu-latest)	Run dtolnay/rust-toolchain@stable	2026-12-23T14:12:23.9143105Z ##[endgroup]
+test (ubuntu-latest)	Run dtolnay/rust-toolchain@stable	2026-12-23T14:12:23.9210349Z ##[end-action id=__dtolnay_rust-toolchain.__run;outcome=success;conclusion=success;duration_ms=14]
+test (ubuntu-latest)	Run dtolnay/rust-toolchain@stable	2026-12-23T14:12:23.9213419Z ##[start-action display=Install rustup if needed;id=__dtolnay_rust-toolchain.__run_2]
+test (ubuntu-latest)	Run dtolnay/rust-toolchain@stable	2026-12-23T14:12:23.9249423Z ##[group]Run if ! command -v rustup &>/dev/null; then
+test (ubuntu-latest)	Run dtolnay/rust-toolchain@stable	2026-12-23T14:12:23.9249987Z ^[[36;1mif ! command -v rustup &>/dev/null; then^[[0m
+test (ubuntu-latest)	Run dtolnay/rust-toolchain@stable	2026-12-23T14:12:23.9250886Z ^[[36;1m  curl --proto '=https' --tlsv1.2 --retry 10 --retry-connrefused --location --silent --show-error --fail https://sh.rustup.rs | sh -s -- --default-toolchain none -y^[[0m
+test (ubuntu-latest)	Run dtolnay/rust-toolchain@stable	2026-12-23T14:12:23.9251752Z ^[[36;1m  echo "$CARGO_HOME/bin" >> $GITHUB_PATH^[[0m
+test (ubuntu-latest)	Run dtolnay/rust-toolchain@stable	2026-12-23T14:12:23.9252195Z ^[[36;1mfi^[[0m
+test (ubuntu-latest)	Run dtolnay/rust-toolchain@stable	2026-12-23T14:12:23.9286017Z shell: /usr/bin/bash --noprofile --norc -e -o pipefail {0}
+test (ubuntu-latest)	Run dtolnay/rust-toolchain@stable	2026-12-23T14:12:23.9286532Z env:
+test (ubuntu-latest)	Run dtolnay/rust-toolchain@stable	2026-12-23T14:12:23.9286896Z   CARGO_TERM_COLOR: always
+test (ubuntu-latest)	Run dtolnay/rust-toolchain@stable	2026-12-23T14:12:23.9287308Z   RUSTFLAGS: -D warnings
+test (ubuntu-latest)	Run dtolnay/rust-toolchain@stable	2026-12-23T14:12:23.9287884Z   CARGO_HOME: /home/runner/.cargo
+test (ubuntu-latest)	Run dtolnay/rust-toolchain@stable	2026-12-23T14:12:23.9288299Z ##[endgroup]
+test (ubuntu-latest)	Run dtolnay/rust-toolchain@stable	2026-12-23T14:12:23.9352377Z ##[end-action id=__dtolnay_rust-toolchain.__run_2;outcome=success;conclusion=success;duration_ms=13]
+test (ubuntu-latest)	Run dtolnay/rust-toolchain@stable	2026-12-23T14:12:23.9355357Z ##[start-action display=Install rustup if needed on windows;id=__dtolnay_rust-toolchain.__run_3]
+test (ubuntu-latest)	Run dtolnay/rust-toolchain@stable	2026-12-23T14:12:23.9363666Z ##[end-action id=__dtolnay_rust-toolchain.__run_3;outcome=skipped;conclusion=skipped;duration_ms=0]
+test (ubuntu-latest)	Run dtolnay/rust-toolchain@stable	2026-12-23T14:12:23.9396531Z ##[start-action display=rustup toolchain install stable;id=__dtolnay_rust-toolchain.__run_4]
+test (ubuntu-latest)	Run dtolnay/rust-toolchain@stable	2026-12-23T14:12:23.9425908Z ##[group]Run set -f  # split targets and components on commas and whitespace, without glob expansion
+test (ubuntu-latest)	Run dtolnay/rust-toolchain@stable	2026-12-23T14:12:23.9426727Z ^[[36;1mset -f  # split targets and components on commas and whitespace, without glob expansion^[[0m
+test (ubuntu-latest)	Run dtolnay/rust-toolchain@stable	2026-12-23T14:12:23.9427335Z ^[[36;1mflags=()^[[0m
+test (ubuntu-latest)	Run dtolnay/rust-toolchain@stable	2026-12-23T14:12:23.9428027Z ^[[36;1mfor t in ${targets//,/ }; do flags+=(--target "$t"); done^[[0m
+test (ubuntu-latest)	Run dtolnay/rust-toolchain@stable	2026-12-23T14:12:23.9428607Z ^[[36;1mfor c in ${components//,/ }; do flags+=(--component "$c"); done^[[0m
+test (ubuntu-latest)	Run dtolnay/rust-toolchain@stable	2026-12-23T14:12:23.9429338Z ^[[36;1mif [[ $toolchain == nightly && -n $components ]]; then flags+=(--allow-downgrade); fi^[[0m
+test (ubuntu-latest)	Run dtolnay/rust-toolchain@stable	2026-12-23T14:12:23.9429907Z ^[[36;1mlog=$(mktemp)^[[0m
+test (ubuntu-latest)	Run dtolnay/rust-toolchain@stable	2026-12-23T14:12:23.9430316Z ^[[36;1mtrap 'rm -f "$log"' EXIT^[[0m
+test (ubuntu-latest)	Run dtolnay/rust-toolchain@stable	2026-12-23T14:12:23.9430744Z ^[[36;1mfor attempt in 1 2 3 4 5; do^[[0m
+test (ubuntu-latest)	Run dtolnay/rust-toolchain@stable	2026-12-23T14:12:23.9431451Z ^[[36;1m  if rustup toolchain install "$toolchain" "${flags[@]}" --profile minimal --no-self-update --force-non-host 2>&1 | tee "$log"; then^[[0m
+test (ubuntu-latest)	Run dtolnay/rust-toolchain@stable	2026-12-23T14:12:23.9432176Z ^[[36;1m    break^[[0m
+test (ubuntu-latest)	Run dtolnay/rust-toolchain@stable	2026-12-23T14:12:23.9432555Z ^[[36;1m  else^[[0m
+test (ubuntu-latest)	Run dtolnay/rust-toolchain@stable	2026-12-23T14:12:23.9432926Z ^[[36;1m    status=$?^[[0m
+test (ubuntu-latest)	Run dtolnay/rust-toolchain@stable	2026-12-23T14:12:23.9433308Z ^[[36;1m  fi^[[0m
+test (ubuntu-latest)	Run dtolnay/rust-toolchain@stable	2026-12-23T14:12:23.9433796Z ^[[36;1m  if [[ $attempt == 5 ]] || ! grep -Fq 'checksum failed for ' "$log" \^[[0m
+test (ubuntu-latest)	Run dtolnay/rust-toolchain@stable	2026-12-23T14:12:23.9434498Z ^[[36;1m      || ! grep -Fq 'this is likely due to an ongoing update of the official release server' "$log"; then^[[0m
+test (ubuntu-latest)	Run dtolnay/rust-toolchain@stable	2026-12-23T14:12:23.9435103Z ^[[36;1m    exit "$status"^[[0m
+test (ubuntu-latest)	Run dtolnay/rust-toolchain@stable	2026-12-23T14:12:23.9435498Z ^[[36;1m  fi^[[0m
+test (ubuntu-latest)	Run dtolnay/rust-toolchain@stable	2026-12-23T14:12:23.9436017Z ^[[36;1m  echo "Retrying rustup toolchain install in 30 seconds (retry $attempt of 4)" >&2^[[0m
+test (ubuntu-latest)	Run dtolnay/rust-toolchain@stable	2026-12-23T14:12:23.9436572Z ^[[36;1m  sleep 30^[[0m
+test (ubuntu-latest)	Run dtolnay/rust-toolchain@stable	2026-12-23T14:12:23.9436951Z ^[[36;1mdone^[[0m
+test (ubuntu-latest)	Run dtolnay/rust-toolchain@stable	2026-12-23T14:12:23.9472843Z shell: /usr/bin/bash --noprofile --norc -e -o pipefail {0}
+test (ubuntu-latest)	Run dtolnay/rust-toolchain@stable	2026-12-23T14:12:23.9473359Z env:
+test (ubuntu-latest)	Run dtolnay/rust-toolchain@stable	2026-12-23T14:12:23.9473730Z   CARGO_TERM_COLOR: always
+test (ubuntu-latest)	Run dtolnay/rust-toolchain@stable	2026-12-23T14:12:23.9474137Z   RUSTFLAGS: -D warnings
+test (ubuntu-latest)	Run dtolnay/rust-toolchain@stable	2026-12-23T14:12:23.9474553Z   CARGO_HOME: /home/runner/.cargo
+test (ubuntu-latest)	Run dtolnay/rust-toolchain@stable	2026-12-23T14:12:23.9475117Z   toolchain: stable
+test (ubuntu-latest)	Run dtolnay/rust-toolchain@stable	2026-12-23T14:12:23.9475480Z   targets: 
+test (ubuntu-latest)	Run dtolnay/rust-toolchain@stable	2026-12-23T14:12:23.9475829Z   components: 
+test (ubuntu-latest)	Run dtolnay/rust-toolchain@stable	2026-12-23T14:12:23.9476226Z   RUSTUP_PERMIT_COPY_RENAME: 1
+test (ubuntu-latest)	Run dtolnay/rust-toolchain@stable	2026-12-23T14:12:23.9476630Z ##[endgroup]
+test (ubuntu-latest)	Run dtolnay/rust-toolchain@stable	2026-12-23T14:12:24.1402186Z info: syncing channel updates for stable-x86_64-unknown-linux-gnu
+test (ubuntu-latest)	Run dtolnay/rust-toolchain@stable	2026-12-23T14:12:24.2627977Z 
+test (ubuntu-latest)	Run dtolnay/rust-toolchain@stable	2026-12-23T14:12:24.2706070Z   stable-x86_64-unknown-linux-gnu unchanged - rustc 1.100.1 (20ddd0171 2026-11-25)
+test (ubuntu-latest)	Run dtolnay/rust-toolchain@stable	2026-12-23T14:12:24.2706622Z 
+test (ubuntu-latest)	Run dtolnay/rust-toolchain@stable	2026-12-23T14:12:24.2756707Z ##[end-action id=__dtolnay_rust-toolchain.__run_4;outcome=success;conclusion=success;duration_ms=335]
+test (ubuntu-latest)	Run dtolnay/rust-toolchain@stable	2026-12-23T14:12:24.2764129Z ##[start-action display=rustup default stable;id=__dtolnay_rust-toolchain.__run_5]
+test (ubuntu-latest)	Run dtolnay/rust-toolchain@stable	2026-12-23T14:12:24.2793219Z ##[group]Run rustup default "$toolchain" --force-non-host
+test (ubuntu-latest)	Run dtolnay/rust-toolchain@stable	2026-12-23T14:12:24.2793797Z ^[[36;1mrustup default "$toolchain" --force-non-host^[[0m
+test (ubuntu-latest)	Run dtolnay/rust-toolchain@stable	2026-12-23T14:12:24.2832230Z shell: /usr/bin/bash --noprofile --norc -e -o pipefail {0}
+test (ubuntu-latest)	Run dtolnay/rust-toolchain@stable	2026-12-23T14:12:24.2832740Z env:
+test (ubuntu-latest)	Run dtolnay/rust-toolchain@stable	2026-12-23T14:12:24.2833100Z   CARGO_TERM_COLOR: always
+test (ubuntu-latest)	Run dtolnay/rust-toolchain@stable	2026-12-23T14:12:24.2833488Z   RUSTFLAGS: -D warnings
+test (ubuntu-latest)	Run dtolnay/rust-toolchain@stable	2026-12-23T14:12:24.2834089Z   CARGO_HOME: /home/runner/.cargo
+test (ubuntu-latest)	Run dtolnay/rust-toolchain@stable	2026-12-23T14:12:24.2834496Z   toolchain: stable
+test (ubuntu-latest)	Run dtolnay/rust-toolchain@stable	2026-12-23T14:12:24.2834855Z ##[endgroup]
+test (ubuntu-latest)	Run dtolnay/rust-toolchain@stable	2026-12-23T14:12:24.2934254Z info: using existing install for stable-x86_64-unknown-linux-gnu
+test (ubuntu-latest)	Run dtolnay/rust-toolchain@stable	2026-12-23T14:12:24.2947018Z info: default toolchain set to stable-x86_64-unknown-linux-gnu
+test (ubuntu-latest)	Run dtolnay/rust-toolchain@stable	2026-12-23T14:12:24.2947392Z 
+test (ubuntu-latest)	Run dtolnay/rust-toolchain@stable	2026-12-23T14:12:24.3021257Z   stable-x86_64-unknown-linux-gnu unchanged - rustc 1.100.1 (20ddd0171 2026-11-25)
+test (ubuntu-latest)	Run dtolnay/rust-toolchain@stable	2026-12-23T14:12:24.3021908Z 
+test (ubuntu-latest)	Run dtolnay/rust-toolchain@stable	2026-12-23T14:12:24.3041293Z ##[end-action id=__dtolnay_rust-toolchain.__run_5;outcome=success;conclusion=success;duration_ms=27]
+test (ubuntu-latest)	Run dtolnay/rust-toolchain@stable	2026-12-23T14:12:24.3046005Z ##[start-action display=Create cachekey;id=__dtolnay_rust-toolchain.rustc-version]
+test (ubuntu-latest)	Run dtolnay/rust-toolchain@stable	2026-12-23T14:12:24.3075793Z ##[group]Run DATE=$(rustc +"$toolchain" --version --verbose | sed -ne 's/^commit-date: \(20[0-9][0-9]\)-\([01][0-9]\)-\([0-3][0-9]\)$/\1\2\3/p')
+test (ubuntu-latest)	Run dtolnay/rust-toolchain@stable	2026-12-23T14:12:24.3076777Z ^[[36;1mDATE=$(rustc +"$toolchain" --version --verbose | sed -ne 's/^commit-date: \(20[0-9][0-9]\)-\([01][0-9]\)-\([0-3][0-9]\)$/\1\2\3/p')^[[0m
+test (ubuntu-latest)	Run dtolnay/rust-toolchain@stable	2026-12-23T14:12:24.3077567Z ^[[36;1mHASH=$(rustc +"$toolchain" --version --verbose | sed -ne 's/^commit-hash: //p')^[[0m
+test (ubuntu-latest)	Run dtolnay/rust-toolchain@stable	2026-12-23T14:12:24.3078381Z ^[[36;1mecho "cachekey=$(echo $DATE$HASH | head -c12)" >> $GITHUB_OUTPUT^[[0m
+test (ubuntu-latest)	Run dtolnay/rust-toolchain@stable	2026-12-23T14:12:24.3116185Z shell: /usr/bin/bash --noprofile --norc -e -o pipefail {0}
+test (ubuntu-latest)	Run dtolnay/rust-toolchain@stable	2026-12-23T14:12:24.3116673Z env:
+test (ubuntu-latest)	Run dtolnay/rust-toolchain@stable	2026-12-23T14:12:24.3117038Z   CARGO_TERM_COLOR: always
+test (ubuntu-latest)	Run dtolnay/rust-toolchain@stable	2026-12-23T14:12:24.3117437Z   RUSTFLAGS: -D warnings
+test (ubuntu-latest)	Run dtolnay/rust-toolchain@stable	2026-12-23T14:12:24.3118073Z   CARGO_HOME: /home/runner/.cargo
+test (ubuntu-latest)	Run dtolnay/rust-toolchain@stable	2026-12-23T14:12:24.3118476Z   toolchain: stable
+test (ubuntu-latest)	Run dtolnay/rust-toolchain@stable	2026-12-23T14:12:24.3118836Z ##[endgroup]
+test (ubuntu-latest)	Run dtolnay/rust-toolchain@stable	2026-12-23T14:12:24.3477920Z ##[end-action id=__dtolnay_rust-toolchain.rustc-version;outcome=success;conclusion=success;duration_ms=43]
+test (ubuntu-latest)	Run dtolnay/rust-toolchain@stable	2026-12-23T14:12:24.3481711Z ##[start-action display=Disable incremental compilation;id=__dtolnay_rust-toolchain.__run_6]
+test (ubuntu-latest)	Run dtolnay/rust-toolchain@stable	2026-12-23T14:12:24.3513327Z ##[group]Run if [ -z "${CARGO_INCREMENTAL+set}" ]; then
+test (ubuntu-latest)	Run dtolnay/rust-toolchain@stable	2026-12-23T14:12:24.3513903Z ^[[36;1mif [ -z "${CARGO_INCREMENTAL+set}" ]; then^[[0m
+test (ubuntu-latest)	Run dtolnay/rust-toolchain@stable	2026-12-23T14:12:24.3514389Z ^[[36;1m  echo CARGO_INCREMENTAL=0 >> $GITHUB_ENV^[[0m
+test (ubuntu-latest)	Run dtolnay/rust-toolchain@stable	2026-12-23T14:12:24.3514819Z ^[[36;1mfi^[[0m
+test (ubuntu-latest)	Run dtolnay/rust-toolchain@stable	2026-12-23T14:12:24.3552717Z shell: /usr/bin/bash --noprofile --norc -e -o pipefail {0}
+test (ubuntu-latest)	Run dtolnay/rust-toolchain@stable	2026-12-23T14:12:24.3553222Z env:
+test (ubuntu-latest)	Run dtolnay/rust-toolchain@stable	2026-12-23T14:12:24.3553582Z   CARGO_TERM_COLOR: always
+test (ubuntu-latest)	Run dtolnay/rust-toolchain@stable	2026-12-23T14:12:24.3553989Z   RUSTFLAGS: -D warnings
+test (ubuntu-latest)	Run dtolnay/rust-toolchain@stable	2026-12-23T14:12:24.3554413Z   CARGO_HOME: /home/runner/.cargo
+test (ubuntu-latest)	Run dtolnay/rust-toolchain@stable	2026-12-23T14:12:24.3554805Z ##[endgroup]
+test (ubuntu-latest)	Run dtolnay/rust-toolchain@stable	2026-12-23T14:12:24.3620868Z ##[end-action id=__dtolnay_rust-toolchain.__run_6;outcome=success;conclusion=success;duration_ms=13]
+test (ubuntu-latest)	Run dtolnay/rust-toolchain@stable	2026-12-23T14:12:24.3623766Z ##[start-action display=Enable colors in Cargo output;id=__dtolnay_rust-toolchain.__run_7]
+test (ubuntu-latest)	Run dtolnay/rust-toolchain@stable	2026-12-23T14:12:24.3652517Z ##[group]Run if [ -z "${CARGO_TERM_COLOR+set}" ]; then
+test (ubuntu-latest)	Run dtolnay/rust-toolchain@stable	2026-12-23T14:12:24.3653211Z ^[[36;1mif [ -z "${CARGO_TERM_COLOR+set}" ]; then^[[0m
+test (ubuntu-latest)	Run dtolnay/rust-toolchain@stable	2026-12-23T14:12:24.3653709Z ^[[36;1m  echo CARGO_TERM_COLOR=always >> $GITHUB_ENV^[[0m
+test (ubuntu-latest)	Run dtolnay/rust-toolchain@stable	2026-12-23T14:12:24.3654171Z ^[[36;1mfi^[[0m
+test (ubuntu-latest)	Run dtolnay/rust-toolchain@stable	2026-12-23T14:12:24.3690144Z shell: /usr/bin/bash --noprofile --norc -e -o pipefail {0}
+test (ubuntu-latest)	Run dtolnay/rust-toolchain@stable	2026-12-23T14:12:24.3690654Z env:
+test (ubuntu-latest)	Run dtolnay/rust-toolchain@stable	2026-12-23T14:12:24.3691015Z   CARGO_TERM_COLOR: always
+test (ubuntu-latest)	Run dtolnay/rust-toolchain@stable	2026-12-23T14:12:24.3691419Z   RUSTFLAGS: -D warnings
+test (ubuntu-latest)	Run dtolnay/rust-toolchain@stable	2026-12-23T14:12:24.3691830Z   CARGO_HOME: /home/runner/.cargo
+test (ubuntu-latest)	Run dtolnay/rust-toolchain@stable	2026-12-23T14:12:24.3692234Z   CARGO_INCREMENTAL: 0
+test (ubuntu-latest)	Run dtolnay/rust-toolchain@stable	2026-12-23T14:12:24.3692601Z ##[endgroup]
+test (ubuntu-latest)	Run dtolnay/rust-toolchain@stable	2026-12-23T14:12:24.3757257Z ##[end-action id=__dtolnay_rust-toolchain.__run_7;outcome=success;conclusion=success;duration_ms=13]
+test (ubuntu-latest)	Run dtolnay/rust-toolchain@stable	2026-12-23T14:12:24.3761592Z ##[start-action display=Enable Cargo sparse registry;id=__dtolnay_rust-toolchain.__run_8]
+test (ubuntu-latest)	Run dtolnay/rust-toolchain@stable	2026-12-23T14:12:24.3841408Z ##[group]Run # implemented in 1.66, stabilized in 1.68, made default in 1.70
+test (ubuntu-latest)	Run dtolnay/rust-toolchain@stable	2026-12-23T14:12:24.3842108Z ^[[36;1m# implemented in 1.66, stabilized in 1.68, made default in 1.70^[[0m
+test (ubuntu-latest)	Run dtolnay/rust-toolchain@stable	2026-12-23T14:12:24.3842931Z ^[[36;1mif [ -z "${CARGO_REGISTRIES_CRATES_IO_PROTOCOL+set}" -o -f "/home/runner/work/_temp"/.implicit_cargo_registries_crates_io_protocol ]; then^[[0m
+test (ubuntu-latest)	Run dtolnay/rust-toolchain@stable	2026-12-23T14:12:24.3843932Z ^[[36;1m  if rustc +"$toolchain" --version --verbose | grep -q '^release: 1\.6[89]\.'; then^[[0m
+test (ubuntu-latest)	Run dtolnay/rust-toolchain@stable	2026-12-23T14:12:24.3844639Z ^[[36;1m    touch "/home/runner/work/_temp"/.implicit_cargo_registries_crates_io_protocol || true^[[0m
+test (ubuntu-latest)	Run dtolnay/rust-toolchain@stable	2026-12-23T14:12:24.3845310Z ^[[36;1m    echo CARGO_REGISTRIES_CRATES_IO_PROTOCOL=sparse >> $GITHUB_ENV^[[0m
+test (ubuntu-latest)	Run dtolnay/rust-toolchain@stable	2026-12-23T14:12:24.3845960Z ^[[36;1m  elif rustc +"$toolchain" --version --verbose | grep -q '^release: 1\.6[67]\.'; then^[[0m
+test (ubuntu-latest)	Run dtolnay/rust-toolchain@stable	2026-12-23T14:12:24.3846662Z ^[[36;1m    touch "/home/runner/work/_temp"/.implicit_cargo_registries_crates_io_protocol || true^[[0m
+test (ubuntu-latest)	Run dtolnay/rust-toolchain@stable	2026-12-23T14:12:24.3847299Z ^[[36;1m    echo CARGO_REGISTRIES_CRATES_IO_PROTOCOL=git >> $GITHUB_ENV^[[0m
+test (ubuntu-latest)	Run dtolnay/rust-toolchain@stable	2026-12-23T14:12:24.3847932Z ^[[36;1m  fi^[[0m
+test (ubuntu-latest)	Run dtolnay/rust-toolchain@stable	2026-12-23T14:12:24.3848305Z ^[[36;1mfi^[[0m
+test (ubuntu-latest)	Run dtolnay/rust-toolchain@stable	2026-12-23T14:12:24.3885567Z shell: /usr/bin/bash --noprofile --norc -e -o pipefail {0}
+test (ubuntu-latest)	Run dtolnay/rust-toolchain@stable	2026-12-23T14:12:24.3886072Z env:
+test (ubuntu-latest)	Run dtolnay/rust-toolchain@stable	2026-12-23T14:12:24.3886434Z   CARGO_TERM_COLOR: always
+test (ubuntu-latest)	Run dtolnay/rust-toolchain@stable	2026-12-23T14:12:24.3886849Z   RUSTFLAGS: -D warnings
+test (ubuntu-latest)	Run dtolnay/rust-toolchain@stable	2026-12-23T14:12:24.3887253Z   CARGO_HOME: /home/runner/.cargo
+test (ubuntu-latest)	Run dtolnay/rust-toolchain@stable	2026-12-23T14:12:24.3887788Z   CARGO_INCREMENTAL: 0
+test (ubuntu-latest)	Run dtolnay/rust-toolchain@stable	2026-12-23T14:12:24.3888178Z   toolchain: stable
+test (ubuntu-latest)	Run dtolnay/rust-toolchain@stable	2026-12-23T14:12:24.3888532Z ##[endgroup]
+test (ubuntu-latest)	Run dtolnay/rust-toolchain@stable	2026-12-23T14:12:24.4196682Z ##[end-action id=__dtolnay_rust-toolchain.__run_8;outcome=success;conclusion=success;duration_ms=43]
+test (ubuntu-latest)	Run dtolnay/rust-toolchain@stable	2026-12-23T14:12:24.4201703Z ##[start-action display=Work around spurious network errors in curl 8.0;id=__dtolnay_rust-toolchain.__run_9]
+test (ubuntu-latest)	Run dtolnay/rust-toolchain@stable	2026-12-23T14:12:24.4231218Z ##[group]Run # https://rust-lang.zulipchat.com/#narrow/stream/246057-t-cargo/topic/timeout.20investigation
+test (ubuntu-latest)	Run dtolnay/rust-toolchain@stable	2026-12-23T14:12:24.4232065Z ^[[36;1m# https://rust-lang.zulipchat.com/#narrow/stream/246057-t-cargo/topic/timeout.20investigation^[[0m
+test (ubuntu-latest)	Run dtolnay/rust-toolchain@stable	2026-12-23T14:12:24.4232809Z ^[[36;1mif rustc +"$toolchain" --version --verbose | grep -q '^release: 1\.7[01]\.'; then^[[0m
+test (ubuntu-latest)	Run dtolnay/rust-toolchain@stable	2026-12-23T14:12:24.4233425Z ^[[36;1m  echo CARGO_HTTP_MULTIPLEXING=false >> $GITHUB_ENV^[[0m
+test (ubuntu-latest)	Run dtolnay/rust-toolchain@stable	2026-12-23T14:12:24.4233882Z ^[[36;1mfi^[[0m
+test (ubuntu-latest)	Run dtolnay/rust-toolchain@stable	2026-12-23T14:12:24.4271472Z shell: /usr/bin/bash --noprofile --norc -e -o pipefail {0}
+test (ubuntu-latest)	Run dtolnay/rust-toolchain@stable	2026-12-23T14:12:24.4271963Z env:
+test (ubuntu-latest)	Run dtolnay/rust-toolchain@stable	2026-12-23T14:12:24.4272314Z   CARGO_TERM_COLOR: always
+test (ubuntu-latest)	Run dtolnay/rust-toolchain@stable	2026-12-23T14:12:24.4272701Z   RUSTFLAGS: -D warnings
+test (ubuntu-latest)	Run dtolnay/rust-toolchain@stable	2026-12-23T14:12:24.4273100Z   CARGO_HOME: /home/runner/.cargo
+test (ubuntu-latest)	Run dtolnay/rust-toolchain@stable	2026-12-23T14:12:24.4273493Z   CARGO_INCREMENTAL: 0
+test (ubuntu-latest)	Run dtolnay/rust-toolchain@stable	2026-12-23T14:12:24.4273851Z   toolchain: stable
+test (ubuntu-latest)	Run dtolnay/rust-toolchain@stable	2026-12-23T14:12:24.4274198Z ##[endgroup]
+test (ubuntu-latest)	Run dtolnay/rust-toolchain@stable	2026-12-23T14:12:24.4452069Z ##[end-action id=__dtolnay_rust-toolchain.__run_9;outcome=success;conclusion=success;duration_ms=24]
+test (ubuntu-latest)	Run dtolnay/rust-toolchain@stable	2026-12-23T14:12:24.4457208Z ##[start-action display=rustc +stable --version --verbose;id=__dtolnay_rust-toolchain.__run_10]
+test (ubuntu-latest)	Run dtolnay/rust-toolchain@stable	2026-12-23T14:12:24.4486319Z ##[group]Run rustc +"$toolchain" --version --verbose
+test (ubuntu-latest)	Run dtolnay/rust-toolchain@stable	2026-12-23T14:12:24.4486991Z ^[[36;1mrustc +"$toolchain" --version --verbose^[[0m
+test (ubuntu-latest)	Run dtolnay/rust-toolchain@stable	2026-12-23T14:12:24.4523160Z shell: /usr/bin/bash --noprofile --norc -e -o pipefail {0}
+test (ubuntu-latest)	Run dtolnay/rust-toolchain@stable	2026-12-23T14:12:24.4523644Z env:
+test (ubuntu-latest)	Run dtolnay/rust-toolchain@stable	2026-12-23T14:12:24.4524005Z   CARGO_TERM_COLOR: always
+test (ubuntu-latest)	Run dtolnay/rust-toolchain@stable	2026-12-23T14:12:24.4524389Z   RUSTFLAGS: -D warnings
+test (ubuntu-latest)	Run dtolnay/rust-toolchain@stable	2026-12-23T14:12:24.4524782Z   CARGO_HOME: /home/runner/.cargo
+test (ubuntu-latest)	Run dtolnay/rust-toolchain@stable	2026-12-23T14:12:24.4525185Z   CARGO_INCREMENTAL: 0
+test (ubuntu-latest)	Run dtolnay/rust-toolchain@stable	2026-12-23T14:12:24.4525541Z   toolchain: stable
+test (ubuntu-latest)	Run dtolnay/rust-toolchain@stable	2026-12-23T14:12:24.4526139Z ##[endgroup]
+test (ubuntu-latest)	Run dtolnay/rust-toolchain@stable	2026-12-23T14:12:24.4682630Z rustc 1.100.1 (20ddd0171 2026-11-25)
+test (ubuntu-latest)	Run dtolnay/rust-toolchain@stable	2026-12-23T14:12:24.4683461Z binary: rustc
+test (ubuntu-latest)	Run dtolnay/rust-toolchain@stable	2026-12-23T14:12:24.4684189Z commit-hash: 20ddd01716a87c0fcf06ae4752d85a4abc15bcdf
+test (ubuntu-latest)	Run dtolnay/rust-toolchain@stable	2026-12-23T14:12:24.4684993Z commit-date: 2026-11-25
+test (ubuntu-latest)	Run dtolnay/rust-toolchain@stable	2026-12-23T14:12:24.4701889Z host: x86_64-unknown-linux-gnu
+test (ubuntu-latest)	Run dtolnay/rust-toolchain@stable	2026-12-23T14:12:24.4702499Z release: 1.100.1
+test (ubuntu-latest)	Run dtolnay/rust-toolchain@stable	2026-12-23T14:12:24.4702995Z LLVM version: 23.1.5
+test (ubuntu-latest)	Run dtolnay/rust-toolchain@stable	2026-12-23T14:12:24.4711383Z ##[end-action id=__dtolnay_rust-toolchain.__run_10;outcome=success;conclusion=success;duration_ms=25]
+test (ubuntu-latest)	Run Swatinem/rust-cache@v2	﻿2026-12-23T14:12:24.4825704Z ##[group]Run Swatinem/rust-cache@v2
+test (ubuntu-latest)	Run Swatinem/rust-cache@v2	2026-12-23T14:12:24.4826133Z with:
+test (ubuntu-latest)	Run Swatinem/rust-cache@v2	2026-12-23T14:12:24.4826470Z   prefix-key: v0-rust
+test (ubuntu-latest)	Run Swatinem/rust-cache@v2	2026-12-23T14:12:24.4826839Z   add-job-id-key: true
+test (ubuntu-latest)	Run Swatinem/rust-cache@v2	2026-12-23T14:12:24.4827235Z   add-rust-environment-hash-key: true
+test (ubuntu-latest)	Run Swatinem/rust-cache@v2	2026-12-23T14:12:24.4827642Z   cache-targets: true
+test (ubuntu-latest)	Run Swatinem/rust-cache@v2	2026-12-23T14:12:24.4828173Z   cache-all-crates: false
+test (ubuntu-latest)	Run Swatinem/rust-cache@v2	2026-12-23T14:12:24.4828560Z   cache-workspace-crates: false
+test (ubuntu-latest)	Run Swatinem/rust-cache@v2	2026-12-23T14:12:24.4828938Z   save-if: true
+test (ubuntu-latest)	Run Swatinem/rust-cache@v2	2026-12-23T14:12:24.4829289Z   cache-provider: github
+test (ubuntu-latest)	Run Swatinem/rust-cache@v2	2026-12-23T14:12:24.4829654Z   cache-bin: true
+test (ubuntu-latest)	Run Swatinem/rust-cache@v2	2026-12-23T14:12:24.4829996Z   lookup-only: false
+test (ubuntu-latest)	Run Swatinem/rust-cache@v2	2026-12-23T14:12:24.4830343Z   cmd-format: {0}
+test (ubuntu-latest)	Run Swatinem/rust-cache@v2	2026-12-23T14:12:24.4830676Z env:
+test (ubuntu-latest)	Run Swatinem/rust-cache@v2	2026-12-23T14:12:24.4831015Z   CARGO_TERM_COLOR: always
+test (ubuntu-latest)	Run Swatinem/rust-cache@v2	2026-12-23T14:12:24.4831396Z   RUSTFLAGS: -D warnings
+test (ubuntu-latest)	Run Swatinem/rust-cache@v2	2026-12-23T14:12:24.4831797Z   CARGO_HOME: /home/runner/.cargo
+test (ubuntu-latest)	Run Swatinem/rust-cache@v2	2026-12-23T14:12:24.4832184Z   CARGO_INCREMENTAL: 0
+test (ubuntu-latest)	Run Swatinem/rust-cache@v2	2026-12-23T14:12:24.4832537Z ##[endgroup]
+test (ubuntu-latest)	Run Swatinem/rust-cache@v2	2026-12-23T14:12:25.2014701Z ##[group]Cache Configuration
+test (ubuntu-latest)	Run Swatinem/rust-cache@v2	2026-12-23T14:12:25.2015807Z Cache Provider:
+test (ubuntu-latest)	Run Swatinem/rust-cache@v2	2026-12-23T14:12:25.2016252Z     github
+test (ubuntu-latest)	Run Swatinem/rust-cache@v2	2026-12-23T14:12:25.2016728Z Workspaces:
+test (ubuntu-latest)	Run Swatinem/rust-cache@v2	2026-12-23T14:12:25.2017342Z     /home/runner/work/storage-engine/storage-engine
+test (ubuntu-latest)	Run Swatinem/rust-cache@v2	2026-12-23T14:12:25.2018156Z Cache Paths:
+test (ubuntu-latest)	Run Swatinem/rust-cache@v2	2026-12-23T14:12:25.2018635Z     /home/runner/.cargo/bin
+test (ubuntu-latest)	Run Swatinem/rust-cache@v2	2026-12-23T14:12:25.2019137Z     /home/runner/.cargo/.crates.toml
+test (ubuntu-latest)	Run Swatinem/rust-cache@v2	2026-12-23T14:12:25.2019729Z     /home/runner/.cargo/.crates2.json
+test (ubuntu-latest)	Run Swatinem/rust-cache@v2	2026-12-23T14:12:25.2020299Z     /home/runner/.cargo/registry
+test (ubuntu-latest)	Run Swatinem/rust-cache@v2	2026-12-23T14:12:25.2020796Z     /home/runner/.cargo/git
+test (ubuntu-latest)	Run Swatinem/rust-cache@v2	2026-12-23T14:12:25.2021483Z     /home/runner/work/storage-engine/storage-engine/target
+test (ubuntu-latest)	Run Swatinem/rust-cache@v2	2026-12-23T14:12:25.2022075Z Restore Key:
+test (ubuntu-latest)	Run Swatinem/rust-cache@v2	2026-12-23T14:12:25.2022601Z     v0-rust-test-Linux-x64-89e587de
+test (ubuntu-latest)	Run Swatinem/rust-cache@v2	2026-12-23T14:12:25.2023163Z Cache Key:
+test (ubuntu-latest)	Run Swatinem/rust-cache@v2	2026-12-23T14:12:25.2023716Z     v0-rust-test-Linux-x64-89e587de-a3e2baa8
+test (ubuntu-latest)	Run Swatinem/rust-cache@v2	2026-12-23T14:12:25.2024278Z .. Prefix:
+test (ubuntu-latest)	Run Swatinem/rust-cache@v2	2026-12-23T14:12:25.2024764Z   - v0-rust-test-Linux-x64
+test (ubuntu-latest)	Run Swatinem/rust-cache@v2	2026-12-23T14:12:25.2025344Z .. Environment considered:
+test (ubuntu-latest)	Run Swatinem/rust-cache@v2	2026-12-23T14:12:25.2025918Z   - Rust Versions:
+test (ubuntu-latest)	Run Swatinem/rust-cache@v2	2026-12-23T14:12:25.2026554Z     - 1.100.1 x86_64-unknown-linux-gnu 20ddd01716a87c0fcf06ae4752d85a4abc15bcdf
+test (ubuntu-latest)	Run Swatinem/rust-cache@v2	2026-12-23T14:12:25.2027263Z   - CARGO_HOME
+test (ubuntu-latest)	Run Swatinem/rust-cache@v2	2026-12-23T14:12:25.2027830Z   - CARGO_INCREMENTAL
+test (ubuntu-latest)	Run Swatinem/rust-cache@v2	2026-12-23T14:12:25.2028351Z   - CARGO_TERM_COLOR
+test (ubuntu-latest)	Run Swatinem/rust-cache@v2	2026-12-23T14:12:25.2028880Z   - RUSTFLAGS
+test (ubuntu-latest)	Run Swatinem/rust-cache@v2	2026-12-23T14:12:25.2029349Z .. Lockfiles considered:
+test (ubuntu-latest)	Run Swatinem/rust-cache@v2	2026-12-23T14:12:25.2029948Z   - /home/runner/work/storage-engine/storage-engine/Cargo.lock
+test (ubuntu-latest)	Run Swatinem/rust-cache@v2	2026-12-23T14:12:25.2030794Z   - /home/runner/work/storage-engine/storage-engine/Cargo.toml
+test (ubuntu-latest)	Run Swatinem/rust-cache@v2	2026-12-23T14:12:25.2078151Z ##[endgroup]
+test (ubuntu-latest)	Run Swatinem/rust-cache@v2	2026-12-23T14:12:25.2078452Z 
+test (ubuntu-latest)	Run Swatinem/rust-cache@v2	2026-12-23T14:12:25.2078673Z ... Restoring cache ...
+test (ubuntu-latest)	Run Swatinem/rust-cache@v2	2026-12-23T14:12:25.3208616Z Cache hit for: v0-rust-test-Linux-x64-89e587de-a3e2baa8
+test (ubuntu-latest)	Run Swatinem/rust-cache@v2	2026-12-23T14:12:26.4659399Z Received 104857600 of 152778308 (68.6%), 99.9 MBs/sec
+test (ubuntu-latest)	Run Swatinem/rust-cache@v2	2026-12-23T14:12:27.2618470Z Received 152778308 of 152778308 (100.0%), 81.0 MBs/sec
+test (ubuntu-latest)	Run Swatinem/rust-cache@v2	2026-12-23T14:12:27.2619735Z Cache Size: ~146 MB (152778308 B)
+test (ubuntu-latest)	Run Swatinem/rust-cache@v2	2026-12-23T14:12:27.2712069Z [command]/usr/bin/tar -xf /home/runner/work/_temp/70332c94-7ada-4c12-8d03-f127316ec7a0/cache.tzst -P -C /home/runner/work/storage-engine/storage-engine --use-compress-program unzstd
+test (ubuntu-latest)	Run Swatinem/rust-cache@v2	2026-12-23T14:12:28.1399425Z Cache restored successfully
+test (ubuntu-latest)	Run Swatinem/rust-cache@v2	2026-12-23T14:12:28.1461271Z Restored from cache key "v0-rust-test-Linux-x64-89e587de-a3e2baa8" full match: true.
+test (ubuntu-latest)	Run cargo build --release --all-targets	﻿2026-12-23T14:12:28.1611361Z ##[group]Run cargo build --release --all-targets
+test (ubuntu-latest)	Run cargo build --release --all-targets	2026-12-23T14:12:28.1611810Z ^[[36;1mcargo build --release --all-targets^[[0m
+test (ubuntu-latest)	Run cargo build --release --all-targets	2026-12-23T14:12:28.1647216Z shell: /usr/bin/bash -e {0}
+test (ubuntu-latest)	Run cargo build --release --all-targets	2026-12-23T14:12:28.1647537Z env:
+test (ubuntu-latest)	Run cargo build --release --all-targets	2026-12-23T14:12:28.1647882Z   CARGO_TERM_COLOR: always
+test (ubuntu-latest)	Run cargo build --release --all-targets	2026-12-23T14:12:28.1648113Z   RUSTFLAGS: -D warnings
+test (ubuntu-latest)	Run cargo build --release --all-targets	2026-12-23T14:12:28.1648324Z   CARGO_HOME: /home/runner/.cargo
+test (ubuntu-latest)	Run cargo build --release --all-targets	2026-12-23T14:12:28.1648541Z   CARGO_INCREMENTAL: 0
+test (ubuntu-latest)	Run cargo build --release --all-targets	2026-12-23T14:12:28.1648731Z   CACHE_ON_FAILURE: false
+test (ubuntu-latest)	Run cargo build --release --all-targets	2026-12-23T14:12:28.1648928Z ##[endgroup]
+test (ubuntu-latest)	Run cargo build --release --all-targets	2026-12-23T14:12:28.2252637Z ^[[1m^[[92m    Updating^[[0m crates.io index
+test (ubuntu-latest)	Run cargo build --release --all-targets	2026-12-23T14:12:28.6609500Z ^[[1m^[[92m   Compiling^[[0m storage-engine v0.1.0 (/home/runner/work/storage-engine/storage-engine)
+test (ubuntu-latest)	Run cargo build --release --all-targets	2026-12-23T14:18:51.3302849Z ^[[1m^[[92m    Finished^[[0m `release` profile [optimized + debuginfo] target(s) in 6m 23s
+test (ubuntu-latest)	Run cargo test --release	﻿2026-12-23T14:18:51.3530244Z ##[group]Run cargo test --release
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:51.3530536Z ^[[36;1mcargo test --release^[[0m
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:51.3563186Z shell: /usr/bin/bash -e {0}
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:51.3563421Z env:
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:51.3563598Z   CARGO_TERM_COLOR: always
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:51.3563806Z   RUSTFLAGS: -D warnings
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:51.3564012Z   CARGO_HOME: /home/runner/.cargo
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:51.3564234Z   CARGO_INCREMENTAL: 0
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:51.3564427Z   CACHE_ON_FAILURE: false
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:51.3564660Z   LSM_EVIDENCE_DIR: /home/runner/work/_temp/evidence
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:51.3564938Z   RKV_TEST_KEEP: /home/runner/work/_temp/kept
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:51.3565184Z ##[endgroup]
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:51.4409112Z ^[[1m^[[92m    Finished^[[0m `release` profile [optimized + debuginfo] target(s) in 0.07s
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:51.4753593Z ^[[1m^[[92m     Running^[[0m unittests src/lib.rs (target/release/build/storage-engine/701743ac1a970931/out/lsm-701743ac1a970931)
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:51.4767836Z 
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:51.4768205Z running 258 tests
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:51.4775963Z test bloom::tests::round_trips_through_bytes ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:51.4778165Z test cache::tests::charge_based_eviction_and_remove ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:51.4779386Z test cache::tests::evicts_least_recently_used ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:51.4780483Z test cache::tests::without_the_feature_nothing_is_counted ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:51.4781585Z test coding::tests::room_reserved_for_a_claimed_count_is_bounded ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:51.4782608Z test coding::tests::varint_round_trip ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:51.4783531Z test coding::tests::varint_truncated_is_none ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:51.4784678Z test compaction::tests::a_file_straddles_by_its_plain_keys_not_its_reserved_ones ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:51.4786121Z test compaction::tests::a_file_with_no_record_straddles_by_its_whole_range ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:51.4788547Z test compaction::tests::grandparent_cut_closes_past_25_targets_of_overlap ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:51.4789222Z test compaction::tests::grandparent_cut_is_off_without_grandparents ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:51.4790223Z test compaction::tests::grandparent_cut_skips_a_whole_grandparent_worth_an_eighth_of_the_target ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:51.4791768Z test compaction::tests::grandparent_cut_threshold_stops_rising_at_90_percent ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:51.4793089Z test compaction::tests::grandparent_cut_waits_for_half_the_target_and_a_boundary ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:51.4797893Z test bloom::tests::no_false_negatives ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:51.4798428Z test bloom::tests::empty_filter_matches_nothing_but_is_valid ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:51.4799935Z test db::handoff_tests::grandparent_aligned_outputs_are_off_by_default ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:51.4841358Z test db::handoff_tests::handoff_counts_nothing_untimed ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:51.4863863Z test db::handoff_tests::a_synced_follower_does_not_spin_and_the_next_leader_still_does ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:51.5085547Z test bloom::tests::false_positive_rate_near_one_percent_at_10_bits ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:51.5553207Z test db::handoff_tests::handoff_with_no_spin_parks_after_one_check ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:51.5743797Z test db::handoff_tests::handoff_with_a_long_spin_never_parks ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:51.5792288Z test db::handoff_tests::handoff_with_the_default_spin ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:51.5859161Z test db::race_tests::a_flush_records_the_first_and_last_plain_key_it_writes ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:51.5956606Z test db::race_tests::a_flush_writes_only_the_versions_a_reader_can_see ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:51.6064298Z test db::race_tests::a_read_that_pins_after_a_compaction_dropped_its_version_reads_again ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:51.6141403Z test db::race_tests::a_read_that_pins_after_a_flush_dropped_its_version_reads_again ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:51.6918642Z test db::handoff_tests::synced_writers_park_every_follower_and_leaders_still_spin ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:51.6951411Z test db::race_tests::recovery_writes_the_newest_version_of_each_key ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:51.6974175Z test db::race_tests::the_drop_floor_never_goes_down ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:51.7390289Z test db::write_path_timing_tests::a_synced_write_is_wal_write_time_and_lock_waits_stay_outside_the_group ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:51.8771765Z test db::race_tests::a_flush_finishing_inside_the_waiters_window_still_wakes_it ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:51.8858742Z test db::write_path_timing_tests::timing_counts_every_group_and_its_parts_fit_inside_it ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:51.8893963Z test db::write_path_timing_tests::timing_is_off_by_default_and_counts_nothing ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:51.8895136Z test iterator::tests::merges_in_order_with_versions_interleaved ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:51.8898493Z test key::tests::ordering_is_user_key_asc_then_seq_desc ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:51.8898928Z test key::tests::trailer_round_trip ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:51.8900522Z test linearizability::tests::a_cut_carries_every_possible_value ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:51.9200416Z test db::race_tests::a_rotation_inside_the_flush_threads_window_still_wakes_it ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:51.9904266Z test linearizability::tests::a_recorded_clean_history_checks_until_a_read_is_changed ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:52.0021325Z test linearizability::tests::a_long_history_checks_in_linear_time ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:52.0026619Z test linearizability::tests::a_saved_history_line_round_trips ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:52.0027464Z test linearizability::tests::a_search_that_answers_differently_is_reported ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:52.0028492Z test linearizability::tests::a_stale_read_across_a_cut_is_caught ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:52.0029510Z test linearizability::tests::a_very_wide_segment_stops_at_the_memory_bound_as_unknown ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:52.0049422Z test linearizability::tests::a_recorded_history_with_a_lost_write_is_refused ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:52.0632038Z test linearizability::tests::an_exhausted_budget_is_unknown_not_a_violation ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:52.0633358Z test linearizability::tests::an_observed_unresponded_write_does_not_block_later_cuts ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:52.0818112Z test linearizability::tests::agrees_with_the_whole_history_search_on_random_histories ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:52.0821867Z test linearizability::tests::check_kv_prefers_a_violation_and_never_upgrades_unknown ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:52.0823919Z test linearizability::tests::compare_searches_counts_what_it_compared ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:52.0825973Z test linearizability::tests::concurrent_ops_may_reorder ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:52.0826755Z test linearizability::tests::definite_violations_are_found_without_a_search ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:52.0827514Z test linearizability::tests::every_refused_segment_is_found_not_only_the_first ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:52.0828359Z test linearizability::tests::negative_lost_write ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:52.0828977Z test linearizability::tests::negative_read_of_a_never_written_value ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:52.0830087Z test linearizability::tests::negative_stale_read_across_a_cut ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:52.0830797Z test linearizability::tests::negative_violation_straddling_a_quiescent_point ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:52.2371200Z test linearizability::tests::one_slow_write_over_a_long_run_of_reads_checks_quickly ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:52.2687601Z test linearizability::tests::out_of_budget_after_an_end_is_unknown_not_a_partial_pass ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:52.2700746Z test linearizability::tests::out_of_states_before_any_end_is_unknown ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:52.2708520Z test linearizability::tests::recorded_bad_segments_are_refused_by_both_searches ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:52.2712267Z test linearizability::tests::sequential_history_is_linearizable ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:52.2715246Z test linearizability::tests::stale_read_is_not ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:52.3289282Z test db::align_outputs_tests::aligned_outputs_end_where_l2_files_end ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:52.3324112Z test linearizability::tests::an_undecided_key_is_decided_with_more_budget ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:52.3378654Z test linearizability::tests::three_checks_make_one_verdict ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:52.3380954Z test linearizability::tests::two_searches_agree_only_on_the_same_answer ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:52.3428601Z test linearizability::tests::unresponded_write_may_or_may_not_apply ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:52.3488437Z test linearizability::tests::unresponded_writes_do_not_explode ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:52.3518431Z test map_check::tests::a_clients_epoch_may_stay_or_rise_but_not_fall ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:52.3568572Z test map_check::tests::a_leader_must_serve_the_maps_range_and_replicas ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:52.3615011Z test map_check::tests::a_read_sent_after_a_newer_answer_is_a_regression ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:52.3615851Z test map_check::tests::a_recorded_change_is_in_the_map_and_not_pending ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:52.3616551Z test map_check::tests::a_sound_layout_has_no_problems ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:52.3617160Z test map_check::tests::epochs_in_real_time_order_pass ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:52.3618002Z test map_check::tests::layout_problems_are_each_named ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:52.3618817Z test map_check::tests::one_epoch_names_one_map_and_ids_never_go_back ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:52.3619585Z test map_check::tests::the_final_read_must_not_lose_an_acknowledged_write ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:52.3620496Z test memtable::tests::a_node_keeps_its_key_before_its_pointers_in_one_aligned_block ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:52.3621324Z test memtable::tests::a_record_is_charged_what_it_was_before_keys_moved_inline ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:52.3786352Z test memtable::tests::concurrent_readers_see_prefix ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:52.3787225Z test memtable::tests::insert_get_and_versions ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:52.3788064Z test memtable::tests::iterates_in_internal_order ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:52.3813213Z test memtable::tests::keys_and_values_of_every_length_come_back_whole ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:52.3818186Z test raft::codec::tests::hard_state_vote_none_vs_zero ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:52.3845131Z test raft::codec::tests::message_round_trip ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:52.3846168Z test raft::file_storage::tests::a_record_claiming_more_entries_than_it_holds_is_not_replayed_or_allocated_for ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:52.3858729Z test raft::file_storage::tests::append_hard_state_and_reopen ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:52.3904850Z test raft::file_storage::tests::install_snapshot_replaces_log ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:52.3971108Z test raft::file_storage::tests::rewrite_bounds_file_size ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:52.4003579Z test raft::file_storage::tests::snapshot_compact_and_reopen ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:52.4016360Z test raft::file_storage::tests::torn_tail_is_cut ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:52.4019219Z test raft::node::tests::a_heartbeat_commit_beyond_the_log_is_ignored_not_fatal ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:52.4210117Z test raft::node::tests::a_lagging_follower_is_sent_large_entries_a_few_at_a_time ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:52.4228789Z test raft::node::tests::a_leader_starts_over_with_a_new_incarnation_and_ignores_the_old_one ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:52.4232604Z test raft::node::tests::a_learner_does_not_count_toward_a_read_index_quorum ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:52.4233547Z test raft::node::tests::a_lost_append_is_sent_again_after_a_later_heartbeat ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:52.4234258Z test raft::node::tests::a_lost_snapshot_is_sent_again ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:52.4234965Z test raft::node::tests::a_message_for_an_earlier_incarnation_is_dropped_and_answered ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:52.4235785Z test raft::node::tests::a_new_leader_is_caught_up_only_after_applying_its_noop ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:52.4236525Z test raft::node::tests::a_replica_with_no_configuration_never_campaigns ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:52.4237299Z test raft::node::tests::a_replica_with_no_configuration_refuses_votes_and_pre_votes ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:52.4238374Z test raft::node::tests::a_replica_with_no_configuration_takes_state_only_from_a_leader_at_its_term_or_later ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:52.4239342Z test raft::node::tests::a_reply_without_a_heartbeat_count_still_gets_a_lost_append_sent_again ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:52.4240255Z test raft::node::tests::a_slow_follower_is_sent_one_window_of_appends_and_no_more ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:52.4241066Z test raft::node::tests::a_wrong_incarnation_reply_only_carries_the_senders_incarnation ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:52.4242178Z test linearizability::tests::the_oracle_flags_only_histories_the_searches_refuse ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:52.4247261Z test raft::node::tests::conf_change_adds_and_removes_a_node ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:52.4258291Z test raft::node::tests::follower_with_divergent_log_is_truncated ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:52.4259791Z test raft::node::tests::late_heartbeat_replies_do_not_count_against_a_snapshot_in_flight ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:52.4260688Z test raft::node::tests::late_heartbeat_replies_do_not_make_the_leader_send_the_log_again ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:52.4265631Z test raft::node::tests::leader_transfer ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:52.4269139Z test raft::node::tests::leader_without_quorum_steps_down ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:52.4289369Z test raft::node::tests::limit_bytes_keeps_the_longest_prefix_that_fits_and_at_least_one ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:52.4308471Z test raft::node::tests::read_index_round_trip ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:52.4311215Z test raft::node::tests::single_node_elects_itself_and_commits ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:52.4311877Z test raft::node::tests::snapshot_catches_up_a_lagging_follower ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:52.4312456Z test raft::node::tests::the_cap_is_read_from_the_config ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:52.4313042Z test raft::node::tests::three_nodes_elect_one_leader_and_replicate ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:52.4313843Z test replicated::client::tests::retired_means_below_a_fetched_maps_next_id_and_neither_listed_nor_pending ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:52.4314697Z test replicated::client::tests::written_range_includes_start_and_excludes_end ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:52.4315505Z test replicated::command::tests::a_count_far_past_the_end_of_the_frame_is_refused_not_allocated ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:52.4316334Z test replicated::command::tests::a_status_without_a_cluster_id_decodes_as_unnamed ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:52.4317124Z test replicated::command::tests::a_status_without_the_read_split_decodes_with_zero_reads ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:52.4317992Z test replicated::command::tests::command_round_trip ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:52.4318590Z test replicated::command::tests::golden_protocol_vectors ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:52.4329039Z test replicated::command::tests::map_cas_entries_decode_beside_older_ones ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:52.4333775Z test replicated::command::tests::request_response_round_trip ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:52.4349369Z test replicated::index::tests::bad_names_and_duplicate_indexes_are_refused ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:52.4363340Z test replicated::index::tests::enc_round_trips_keeps_order_and_has_no_zero_byte ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:52.4398829Z test replicated::index::tests::keys_are_valid_transactional_keys ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:52.4399870Z test replicated::index::tests::lookup_range_brackets_one_values_entries ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:52.4401852Z test replicated::meta_admin::tests::a_merge_is_recorded_only_when_its_left_shard_took_the_right_range ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:52.4402752Z test replicated::meta_admin::tests::a_move_is_recorded_when_the_replica_is_on_its_destination ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:52.4403642Z test replicated::meta_admin::tests::a_rebalance_whose_moves_never_land_stops_at_the_repeated_move ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:52.4404448Z test replicated::meta_admin::tests::a_rebalance_whose_moves_the_map_takes_settles ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:52.4405196Z test replicated::meta_admin::tests::a_rebalance_with_as_many_moves_as_replicas_stops ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:52.4405960Z test replicated::meta_admin::tests::a_split_is_recorded_only_with_its_own_start_key ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:52.4470745Z test raft::node::tests::an_entry_larger_than_the_cap_is_sent_alone ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:52.4473244Z test replicated::node::tests::a_retired_directory_name_uses_wall_clock_nanoseconds ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:52.4474391Z test replicated::node::tests::a_voter_confirms_only_at_the_term_under_the_leader_listing_the_asker_unfrozen ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:52.4480203Z test replicated::node::tests::found_leaves_an_existing_shard_directory_or_a_splits_tmp_alone ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:52.4527355Z test replicated::node::tests::a_founded_replica_starts_at_the_confirming_leaders_term ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:52.4529877Z test replicated::node::tests::judge_refuses_each_stale_or_unconfirmed_request_and_counts_a_majority ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:52.4530845Z test replicated::rowhold::tests::a_free_row_is_granted_at_once_and_a_held_one_waits_for_its_release ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:52.4531923Z test replicated::rowhold::tests::a_hold_runs_out_and_the_next_waiter_gets_the_row ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:52.4532805Z test replicated::rowhold::tests::a_later_request_does_not_pass_an_earlier_one_waiting_for_the_same_row ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:52.4533763Z test replicated::rowhold::tests::a_waiter_gives_up_at_its_deadline_and_stops_holding_others_back ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:52.4534714Z test replicated::rowhold::tests::an_expired_hold_is_free_to_the_next_request_without_a_tick ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:52.4535543Z test replicated::rowhold::tests::asking_again_renews_the_owners_own_holds ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:52.4536343Z test replicated::rowhold::tests::clear_returns_every_waiter_and_frees_every_row ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:52.4537072Z test replicated::rowhold::tests::idle_ticks_drop_expired_holds ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:52.4537927Z test replicated::rowhold::tests::several_rows_are_granted_together_or_not_at_all ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:52.4538856Z test replicated::rowhold::tests::the_holders_own_request_again_is_granted_though_someone_waits ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:52.4539698Z test replicated::rowhold::tests::waiters_of_a_row_are_served_in_arrival_order ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:52.4540582Z test replicated::server::session_tests::a_child_shard_with_an_absurd_member_count_does_not_allocate_for_it ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:52.4555163Z test replicated::server::session_tests::a_clock_stepped_back_does_not_reuse_an_earlier_incarnations_ids ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:52.4556726Z test replicated::server::session_tests::a_damaged_request_id_floor_is_refused ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:52.4613577Z test replicated::server::session_tests::a_directory_keeps_the_cluster_it_was_first_started_in ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:52.4616808Z test replicated::node::tests::found_refuses_a_shard_retired_while_the_group_was_asked ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:52.4618841Z test replicated::server::session_tests::a_hold_lasts_the_cap_at_most_and_its_request_waits_no_longer_than_any_other ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:52.4637588Z test replicated::server::session_tests::a_later_start_reads_a_later_clock_in_the_same_units ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:52.4776477Z test replicated::server::session_tests::a_found_term_is_not_written_over_a_log_that_has_entries ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:52.4778422Z test replicated::server::session_tests::a_map_cas_applies_only_from_the_expected_epoch_to_a_higher_one ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:52.4829780Z test replicated::server::session_tests::a_live_install_that_fails_stops_the_replica ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:52.4831268Z test replicated::server::session_tests::a_peer_address_is_learned_only_from_a_current_leader_one_at_a_time ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:52.4832788Z test replicated::server::session_tests::a_read_counts_as_refused_at_serve_only_when_the_refusal_answers_it ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:52.4864908Z test replicated::server::session_tests::a_replica_keeps_its_incarnation_across_restarts ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:52.4877885Z test replicated::server::session_tests::a_replica_re_created_after_a_clock_step_back_gets_a_larger_incarnation ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:52.5164328Z test replicated::server::session_tests::a_node_hosted_replica_keeps_and_honours_its_incarnation_floor ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:52.5270531Z test linearizability::tests::the_frontier_search_agrees_with_the_search_it_replaced ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:52.5394590Z test replicated::server::session_tests::a_replica_whose_engine_is_behind_applied_refuses_status ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:52.5478699Z test replicated::server::session_tests::a_simulated_listener_outside_a_simulation_is_refused_and_harmless ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:52.5479723Z test replicated::server::session_tests::a_voter_is_asked_only_when_silent_at_two_probes_in_a_row ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:52.5484613Z test replicated::server::session_tests::a_wall_clock_at_or_before_the_epoch_falls_back_as_before ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:52.5505722Z test replicated::server::session_tests::a_start_over_an_unusable_snapshot_fails_instead_of_serving ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:52.5531137Z test replicated::server::session_tests::an_incarnation_floor_is_honoured_and_a_damaged_one_refused ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:52.5532015Z test replicated::server::session_tests::applying_stops_at_the_tick_only_past_the_floor ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:52.5535605Z test replicated::server::session_tests::each_wall_clock_reading_keeps_its_unit ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:52.5536646Z test replicated::server::session_tests::eviction_only_when_full_and_picks_the_oldest_write ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:52.5538304Z test replicated::server::session_tests::only_a_caught_up_live_leader_of_a_hosted_data_shard_probes ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:52.5539175Z test replicated::server::session_tests::only_a_replica_local_error_counts_as_an_engine_failure ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:52.5540013Z test replicated::server::session_tests::only_an_entry_that_adds_this_node_counts_as_its_re_add ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:52.5540791Z test replicated::server::session_tests::serving_stops_at_the_tick_only_past_the_floor ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:52.5541555Z test replicated::server::session_tests::session_rows_round_trip_and_reject_other_keys ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:52.5545178Z test replicated::server::session_tests::the_floor_is_raised_before_the_incarnation_is_written ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:52.5546799Z test replicated::server::session_tests::the_user_digest_skips_replica_rows_and_sees_every_user_byte ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:52.5547877Z test replicated::shard::tests::a_descriptor_with_the_largest_id_does_not_overflow_the_allocator ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:52.5548814Z test replicated::shard::tests::a_pending_op_round_trips_and_a_map_without_one_is_written_as_before ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:52.5550461Z test replicated::shard::tests::learn_drops_shards_a_merge_absorbed ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:52.5551098Z test replicated::shard::tests::learn_trims_overlaps ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:52.5554707Z test replicated::shard::tests::split_and_locate ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:52.5556521Z test replicated::shard::tests::the_meta_group_keeps_its_own_address_and_no_port_overflows ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:52.5557538Z test replicated::trace::tests::a_restart_keeps_the_previous_incarnations_last_lines ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:52.5580401Z test replicated::trace::tests::keeps_the_newest_lines_within_the_budget ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:52.5629564Z test replicated::trace::tests::nineteen_restarts_keep_every_incarnation_within_budget ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:52.5630579Z test replicated::trace::tests::summaries_are_short_and_name_the_timestamps ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:52.5632177Z test replicated::transport::tests::a_chaos_request_is_answered_here_and_keeps_the_connection ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:52.5633193Z test replicated::transport::tests::a_clock_step_is_honoured_only_with_chaos ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:52.8703889Z test replicated::server::session_tests::a_start_rebuilds_an_engine_behind_the_logs_snapshot ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:52.8705222Z test replicated::transport::tests::an_inbox_drops_foreign_and_partitioned_frames_but_keeps_the_connection ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:52.8706023Z test replicated::transport::tests::at_the_pending_bound_a_client_write_is_refused_here ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:52.8718397Z test replicated::transport::tests::past_the_queue_bound_a_request_is_refused_here_but_status_is_queued ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:52.8736409Z test replicated::txn::tests::a_planted_commit_over_a_rollback_counts_only_what_it_wrote ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:52.8739571Z test replicated::transport::tests::a_listener_takes_raft_frames_only_from_its_own_cluster ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:52.9032032Z test replicated::txn::tests::committed_writes_are_visible_from_commit_ts_only ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:52.9035960Z test replicated::txn::tests::is_row_takes_only_the_rows_a_transaction_writes ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:52.9042658Z test replicated::txn::tests::first_committer_wins_and_locks_block ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:52.9045116Z test replicated::txn::tests::op_and_reply_codecs_round_trip ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:52.9055809Z test replicated::txn::tests::keys_rows_and_timestamps ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:52.9129379Z test replicated::txn::tests::prewrite_is_all_or_nothing ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:52.9232250Z test db::write_path_timing_tests::inserts_into_a_full_memtable_are_memtable_time_not_wal_time ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:52.9233161Z test replicated::txn::tests::rollback_wins_over_a_late_commit_and_loses_to_an_earlier_one ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:52.9233962Z test replicated::txn::tests::reads_and_writes_of_a_hot_key_do_not_read_its_whole_history ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:52.9234609Z test rt::tests::a_hooked_wall_clock_never_sees_the_skew ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:52.9235164Z test rt::tests::a_lock_error_other_than_held_is_returned_as_itself_at_once ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:52.9235586Z test rt::tests::a_skewed_wall_clock_moves_by_the_offset_either_way ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:52.9235955Z test rt::tests::with_hooks_restores_the_previous_hooks ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:52.9236832Z test rt::tests::with_hooks_time_waits_and_threads_go_through_them ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:52.9280222Z test rt::tests::without_hooks_every_call_is_the_std_call ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:52.9280773Z test si_check::tests::absent_key_reads_nothing ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:52.9281926Z test si_check::tests::concurrent_disjoint_writers_pass ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:52.9282474Z test si_check::tests::fractured_read_is_caught ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:52.9283157Z test si_check::tests::lost_update_is_caught ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:52.9284065Z test si_check::tests::read_from_the_future_is_caught ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:52.9284682Z test si_check::tests::read_of_an_aborted_write_is_caught ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:52.9285227Z test si_check::tests::serial_transfers_pass ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:52.9286332Z test sim::cluster::tests::heal_restarts_only_an_injected_stop_of_a_node_up_through_the_heal ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:52.9287263Z test sql::exec::tests::planner_picks_the_access_path ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:52.9306042Z test sql::exec::tests::planner_picks_the_join_operator ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:52.9306569Z test sql::exec::tests::point_key_is_the_row_key ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:52.9307465Z test sql::parser::tests::parses_a_select_with_everything ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:52.9308523Z test sql::parser::tests::parses_ddl_and_dml ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:52.9309249Z test sql::parser::tests::precedence ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:52.9309811Z test sql::value::tests::key_encoding_preserves_order_and_round_trips ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:52.9310561Z test sql::value::tests::older_tuples_decode_after_columns_are_added ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:52.9311279Z test sql::value::tests::tuple_round_trip ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:52.9312887Z test sstable::block::tests::iterate_and_seek ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:52.9313438Z test sstable::block::tests::rejects_garbage ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:52.9332347Z test sstable::reader::tests::detects_corruption ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:52.9380443Z test sstable::reader::tests::write_read_seek_with_and_without_compression ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:52.9381200Z test ts::encode::tests::round_trips ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:52.9384595Z test ts::tests::chunk_round_trip_and_stats ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:52.9385138Z test ts::tests::keys_sort_by_symbol_then_time ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:52.9385984Z test version::tests::a_file_entry_without_the_plain_keys_reads_as_unknown_and_writes_as_before ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:52.9414377Z test version::tests::applying_an_edit_writes_the_manifest_file_in_one_call ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:52.9451816Z test version::tests::manifest_round_trip_and_lookup ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:52.9466699Z test version::tests::the_manifest_reaches_the_file_in_one_write_and_unchanged ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:52.9467939Z test version::tests::the_tracker_reports_the_first_and_last_key_outside_the_prefix ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:52.9474617Z test wal::tests::round_trip_and_torn_tail ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:52.9665052Z test rt::tests::a_held_lock_is_retried_until_it_is_taken_or_the_bound_passes ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:52.9700768Z test zone_check::tests::a_read_of_a_value_nothing_wrote_is_refused ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:53.1822768Z test zone_check::tests::recorded_histories_get_the_search_s_verdict ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:53.8372598Z test zone_check::tests::short_histories_agree_four_ways ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:53.9240412Z test rt::tests::without_hooks_a_second_file_lock_fails_until_the_first_drops ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:18:57.4582378Z test zone_check::tests::long_segments_agree_with_the_search ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:23.6691066Z test replicated::server::session_tests::an_apply_that_would_skip_entries_stops_the_replica ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:23.6691650Z 
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:23.6691974Z test result: ok. 258 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 32.19s
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:23.6692352Z 
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:23.6730577Z ^[[1m^[[92m     Running^[[0m unittests src/bin/backup.rs (target/release/build/storage-engine/143c50d3f0c359d5/out/backup-143c50d3f0c359d5)
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:23.6740990Z 
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:23.6741254Z running 0 tests
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:23.6741401Z 
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:23.6741618Z test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:23.6741993Z 
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:23.6743482Z ^[[1m^[[92m     Running^[[0m unittests src/bin/clusterload.rs (target/release/build/storage-engine/947e8c253e4f8488/out/clusterload-947e8c253e4f8488)
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:23.6751299Z 
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:23.6751433Z running 3 tests
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:23.6753952Z test tests::a_leg_errs_only_when_it_broke_with_puts_missing ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:23.6754721Z test tests::nodes_skip_fsync_unless_asked ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:23.6755293Z test tests::every_unanswered_put_is_listed ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:23.6755746Z 
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:23.6756148Z test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:23.6756554Z 
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:23.6758310Z ^[[1m^[[92m     Running^[[0m unittests src/bin/jepsen.rs (target/release/build/storage-engine/7ae713599d2b0837/out/jepsen-7ae713599d2b0837)
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:23.6765660Z 
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:23.6765796Z running 15 tests
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:23.6768783Z test tests::a_clients_first_fetch_is_not_a_refresh ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:23.6772694Z test tests::a_map_op_is_read_back_from_its_debug_text ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:23.6773357Z test tests::a_map_check_fails_on_a_problem_and_is_undecided_without_evidence ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:23.6773946Z test tests::a_violation_outranks_an_invalid_run ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:23.6774528Z test tests::a_read_that_finds_no_map_is_epoch_zero_and_the_newest_map_is_kept ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:23.6775370Z test tests::admin_failures_are_sorted_by_kind ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:23.6775918Z test tests::an_acknowledged_step_is_read_from_what_the_admin_printed ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:23.6776542Z test tests::an_admin_ended_by_a_foreign_signal_makes_the_run_invalid ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:23.6777156Z test tests::settle_counts_an_exit_and_hands_on_what_to_look_up ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:23.6777938Z test tests::break_fired_adds_each_nodes_last_count_per_kind ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:23.6788821Z test tests::the_admin_plan_follows_the_map ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:23.6789347Z test tests::the_final_checks_are_sound_only_if_every_one_passed ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:23.6789839Z test tests::each_wrong_thing_fails_its_own_check_in_the_report ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:23.6810350Z test tests::without_admin_nemeses_the_report_asks_nothing_of_admins ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:23.9979243Z test tests::wait_admins_says_who_killed_an_admin ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:23.9979703Z 
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:23.9980001Z test result: ok. 15 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.32s
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:23.9980362Z 
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:23.9982295Z ^[[1m^[[92m     Running^[[0m unittests src/bin/membench.rs (target/release/build/storage-engine/e7ece77381ae54a1/out/membench-e7ece77381ae54a1)
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:23.9993022Z 
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:23.9993150Z running 3 tests
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:23.9996117Z test tests::the_keys_are_the_fills_keys ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:23.9996611Z test tests::rounds_alternate_which_arm_runs_first ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:23.9999204Z test tests::a_fill_stops_at_the_size_and_finds_every_key ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:23.9999482Z 
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:23.9999772Z test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:24.0000091Z 
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:24.0000747Z ^[[1m^[[92m     Running^[[0m unittests src/bin/readflood.rs (target/release/build/storage-engine/ae0d136d92c9f171/out/readflood-ae0d136d92c9f171)
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:24.0008746Z 
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:24.0008876Z running 0 tests
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:24.0010561Z 
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:24.0010894Z test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:24.0011272Z 
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:24.0011734Z ^[[1m^[[92m     Running^[[0m unittests src/bin/rkv.rs (target/release/build/storage-engine/2c8e1c7392823661/out/rkv-2c8e1c7392823661)
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:24.0019971Z 
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:24.0020113Z running 0 tests
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:24.0020318Z 
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:24.0020727Z test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:24.0020995Z 
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:24.0022524Z ^[[1m^[[92m     Running^[[0m unittests src/bin/rkv-client-driver.rs (target/release/build/storage-engine/46422372038a6585/out/rkv_client_driver-46422372038a6585)
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:24.0030465Z 
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:24.0030599Z running 0 tests
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:24.0031796Z 
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:24.0032167Z test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:24.0032620Z 
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:24.0033207Z ^[[1m^[[92m     Running^[[0m unittests src/bin/sim.rs (target/release/build/storage-engine/a4bc5a57c559b13c/out/sim-a4bc5a57c559b13c)
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:24.0040392Z 
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:24.0040530Z running 0 tests
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:24.0040710Z 
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:24.0041136Z test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:24.0041558Z 
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:24.0042784Z ^[[1m^[[92m     Running^[[0m unittests src/bin/sql.rs (target/release/build/storage-engine/bfe9fc20c39039f1/out/sql-bfe9fc20c39039f1)
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:24.0050333Z 
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:24.0050460Z running 0 tests
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:24.0050612Z 
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:24.0051042Z test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:24.0051462Z 
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:24.0052724Z ^[[1m^[[92m     Running^[[0m unittests src/bin/tickload.rs (target/release/build/storage-engine/f6849c0c00cb59f6/out/tickload-f6849c0c00cb59f6)
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:24.0060046Z 
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:24.0060165Z running 0 tests
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:24.0061368Z 
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:24.0061773Z test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:24.0062778Z ^[[1m^[[92m     Running^[[0m unittests src/bin/tpcc.rs (target/release/build/storage-engine/bde96aa4a2b1d434/out/tpcc-bde96aa4a2b1d434)
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:24.0063163Z 
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:24.0070068Z 
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:24.0070193Z running 2 tests
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:24.0072516Z test tests::a_transactions_own_write_wins_over_a_row_read_ahead ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:24.0073092Z test tests::a_conflict_is_counted_under_its_table_and_cause ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:24.0073425Z 
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:24.0073697Z test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:24.0073963Z 
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:24.0074640Z ^[[1m^[[92m     Running^[[0m unittests src/bin/tsbench.rs (target/release/build/storage-engine/39210b8e473b39c4/out/tsbench-39210b8e473b39c4)
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:24.0082214Z 
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:24.0082447Z running 0 tests
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:24.0082628Z 
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:24.0082919Z test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:24.0083529Z 
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:24.0084631Z ^[[1m^[[92m     Running^[[0m unittests src/bin/writeflood.rs (target/release/build/storage-engine/895c7938cd251354/out/writeflood-895c7938cd251354)
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:24.0092227Z 
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:24.0092352Z running 0 tests
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:24.0092514Z 
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:24.0092815Z test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:24.0093215Z 
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:24.0094666Z ^[[1m^[[92m     Running^[[0m unittests src/bin/ycsb.rs (target/release/build/storage-engine/38135a91fd0b58e3/out/ycsb-38135a91fd0b58e3)
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:24.0103120Z 
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:24.0103245Z running 21 tests
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:24.0107952Z test tests::a_failed_read_back_fails_the_run - should panic ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:24.0108568Z test tests::a_loaded_value_is_recognised_and_a_changed_one_is_not ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:24.0109100Z test tests::a_passed_read_back_returns_its_counts ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:24.0128977Z test tests::a_row_records_the_rocksdb_statistics_level_and_null_for_this_engine ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:24.0164966Z test tests::a_stat_line_gives_the_thread_name_and_its_user_plus_system_ticks ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:24.0179146Z test tests::cpu_between_splits_a_load_into_client_and_background_time ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:24.0215598Z test tests::dir_files_counts_files_and_bytes_by_extension_in_subdirectories_too ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:24.0427187Z test tests::a_linux_run_records_its_machine ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:24.0428609Z test tests::no_compaction_is_refused_for_a_workload_that_is_not_a_fill ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:24.2263233Z test tests::fillseq_keys_reach_the_store_nearly_in_order_and_fillrandom_keys_do_not ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:24.2278412Z test tests::no_compaction_turns_off_the_l0_slowdown_and_stop_too ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:24.2387083Z test tests::read_back_passes_an_intact_store_and_fails_a_wrong_one ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:24.2387921Z test tests::sequential_keys_sort_in_id_order ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:24.2396515Z test tests::sync_is_off_by_default_and_the_flag_makes_every_group_fsync ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:24.2397151Z test tests::the_machine_is_read_from_proc_on_linux ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:24.4142908Z test tests::a_live_thread_is_background_and_an_exited_one_is_client_time ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:24.7483957Z test tests::the_process_disk_counter_sees_a_synced_write ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:24.7484460Z test tests::the_rocksdb_version_named_in_results_is_the_one_in_cargo_lock ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:24.7526498Z test tests::the_process_count_since_a_reading_includes_an_unsynced_write_and_nothing_before ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:25.0717874Z test tests::a_run_settled_after_measuring_keeps_the_end_of_run_figures_and_adds_the_settled_ones ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:25.3504095Z test tests::no_compaction_leaves_this_engine_with_its_flushes_in_l0 ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:25.3504558Z 
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:25.3504884Z test result: ok. 21 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.34s
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:25.3505303Z 
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:25.3564660Z ^[[1m^[[92m     Running^[[0m tests/admission.rs (target/release/build/storage-engine/75099c82905332cf/out/admission-75099c82905332cf)
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:25.3575865Z 
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:25.3575995Z running 3 tests
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:28.3362055Z test a_read_flood_at_a_slowed_leader_is_refused_past_the_queue_bound ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:28.3420397Z test a_leader_that_cannot_commit_holds_at_most_the_pending_bound ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:29.7342748Z test a_burst_of_writes_is_bounded_in_the_queue_and_does_not_starve_the_ticks ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:29.7343222Z 
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:29.7343630Z test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.38s
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:29.7343987Z 
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:29.7370060Z ^[[1m^[[92m     Running^[[0m tests/backup.rs (target/release/build/storage-engine/7f53806aaa3db917/out/backup-7f53806aaa3db917)
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:29.7380423Z 
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:29.7380566Z running 3 tests
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:29.8273024Z test backup_and_restore_refuse_non_empty_targets ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:29.9610707Z test restore_refuses_a_corrupted_or_incomplete_backup ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:30.3790768Z test backup_under_writes_restores_a_point_in_time_prefix ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:30.3791183Z 
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:30.3791488Z test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.64s
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:30.3791903Z 
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:30.3803994Z ^[[1m^[[92m     Running^[[0m tests/backup_interrupted.rs (target/release/build/storage-engine/7ac698bdba5f9cf8/out/backup_interrupted-7ac698bdba5f9cf8)
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:30.3814834Z 
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:30.3814958Z running 10 tests
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:30.3932159Z test a_non_empty_target_is_refused_and_left_as_it_was ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:30.3933669Z test a_marker_another_restore_wrote_after_the_check_fails_this_one_and_stays ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:30.3934555Z test a_plain_file_target_is_refused_as_not_a_directory ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:30.4055372Z test a_sibling_left_before_the_rename_is_refused_by_name ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:30.4100821Z test a_symlink_target_is_followed_and_a_dangling_one_refused ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:30.4247514Z test a_target_created_before_the_rename_fails_by_name_and_leaves_no_sibling ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:30.4281606Z test files_written_into_an_empty_target_after_the_check_fail_it_and_stay ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:30.4422970Z test restore_into_an_existing_empty_directory_keeps_it ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:33.8553155Z test a_restore_stopped_at_any_step_into_an_absent_target_never_opens ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:33.8571155Z test a_restore_stopped_at_any_step_into_an_empty_directory_never_opens ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:33.8571624Z 
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:33.8571938Z test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.48s
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:33.8572400Z 
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:33.8585270Z ^[[1m^[[92m     Running^[[0m tests/clock_skew.rs (target/release/build/storage-engine/b8bcfd70f6c0d487/out/clock_skew-b8bcfd70f6c0d487)
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:33.8596140Z 
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:33.8596272Z running 1 test
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:33.8599942Z test a_wall_skew_moves_system_time_and_not_the_monotonic_clock ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:33.8600225Z 
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:33.8600436Z test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:33.8600697Z 
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:33.8602687Z ^[[1m^[[92m     Running^[[0m tests/cluster.rs (target/release/build/storage-engine/a19f5a1aab14bd57/out/cluster-a19f5a1aab14bd57)
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:33.8612149Z 
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:33.8612276Z running 12 tests
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:34.1852453Z test a_snapshot_carries_the_timestamp_oracle ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:34.9960031Z test a_peer_address_that_reaches_another_cluster_is_refused ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:35.0846749Z test invalid_keys_rejected ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:35.6127191Z test lagging_node_catches_up_by_snapshot ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:35.8729337Z test leader_failover_keeps_every_acknowledged_write ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:36.0080903Z test put_get_scan_delete ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:36.0921666Z test a_restarted_node_does_not_reuse_request_ids ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:36.1038548Z test a_cut_off_replica_does_not_serve_a_stale_snapshot_read ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:36.2602104Z test the_trace_records_timestamps_replies_and_reads_across_a_restart ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:36.3110886Z test restart_all_nodes_preserves_data ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:36.5547369Z test retried_write_applies_once_on_every_replica ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:49.2794146Z test an_admin_of_another_cluster_is_refused ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:49.2794549Z 
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:49.2794797Z test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 15.42s
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:49.2795095Z 
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:49.2804667Z ^[[1m^[[92m     Running^[[0m tests/clusterload.rs (target/release/build/storage-engine/95f83a92973f47e9/out/clusterload-95f83a92973f47e9)
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:49.2815515Z 
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:49.2815660Z running 1 test
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:51.7502419Z test clusterload_counts_answered_puts_on_every_shard ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:51.7503115Z 
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:51.7503325Z test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.47s
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:51.7503649Z 
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:51.7504406Z ^[[1m^[[92m     Running^[[0m tests/compact_l0.rs (target/release/build/storage-engine/438275fc2b38e1aa/out/compact_l0-438275fc2b38e1aa)
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:51.7516158Z 
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:51.7516295Z running 2 tests
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:51.7582609Z test compact_l0_empties_level_zero_below_the_trigger ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:51.7727362Z test compact_l0_leaves_nothing_due_when_l0_pushes_l1_over_its_size ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:51.7727937Z 
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:51.7728167Z test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:51.7728493Z 
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:51.7731141Z ^[[1m^[[92m     Running^[[0m tests/compaction_parallel.rs (target/release/build/storage-engine/163fd879fde4b6e0/out/compaction_parallel-163fd879fde4b6e0)
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:51.7741984Z 
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:51.7742116Z running 6 tests
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:53.2442477Z test four_threads_round_robin ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:53.2662151Z test four_threads_min_overlap ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:53.2674734Z test outputs_cut_at_grandparent_boundaries_four_threads ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:53.2866120Z test versions_of_one_key_never_straddle_two_files_of_a_level ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:53.6183083Z test one_thread_min_overlap ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:54.6713913Z test outputs_cut_at_grandparent_boundaries_one_thread ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:54.6714295Z 
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:54.6714524Z test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.90s
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:54.6714805Z 
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:54.6741871Z ^[[1m^[[92m     Running^[[0m tests/crash_recovery.rs (target/release/build/storage-engine/b9c5a03ceb14169f/out/crash_recovery-b9c5a03ceb14169f)
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:54.6752615Z 
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:54.6752741Z running 5 tests
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:54.6756616Z test crash_child ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:54.6756857Z test crash_group_child ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:54.7235450Z test a_torn_manifest_tmp_from_a_crash_is_ignored ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:56.0268109Z test kill_mid_write_reopen_verify ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:56.4333118Z test kill_mid_group_commit_keeps_every_acknowledged_write ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:56.4333431Z 
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:56.4333638Z test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.76s
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:56.4333912Z 
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:56.4339108Z ^[[1m^[[92m     Running^[[0m tests/db_basic.rs (target/release/build/storage-engine/d519f694f8e91394/out/db_basic-d519f694f8e91394)
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:56.4350268Z 
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:56.4350406Z running 6 tests
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:56.4430506Z test put_get_delete_scan_in_memory ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:56.4451769Z test scan_exempt_reaches_reserved_keys_below_the_bounds ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:56.7426079Z test group_commit_batches_writers_behind_a_sync ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:56.9632470Z test concurrent_writers_group_commit ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:57.1805681Z test writers_stall_at_the_l0_stop_trigger_and_resume_after_compaction ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:58.1157004Z test survives_flush_compaction_and_reopen ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:58.1157388Z 
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:58.1157841Z test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.68s
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:58.1158252Z 
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:58.1167652Z ^[[1m^[[92m     Running^[[0m tests/fake_shards.rs (target/release/build/storage-engine/323c6411d2dff422/out/fake_shards-323c6411d2dff422)
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:58.1178708Z 
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:58.1178858Z running 4 tests
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:58.1193545Z test a_scan_into_a_hole_follows_the_reply_that_fills_it ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:58.1195604Z test a_batched_snapshot_read_refused_for_a_retired_shard_asks_the_next_replica ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:58.1196758Z test a_scan_into_a_hole_nobody_fills_fails_rather_than_answering_short ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:58.1197536Z test a_held_rows_call_refused_for_a_retired_shard_asks_the_next_replica ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:58.1198136Z 
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:58.1198952Z test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:58.1199432Z 
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:58.1201365Z ^[[1m^[[92m     Running^[[0m tests/fillbench.rs (target/release/build/storage-engine/5686a8ca4c3340c9/out/fillbench-5686a8ca4c3340c9)
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:58.1211340Z 
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:58.1211470Z running 2 tests
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:58.2483567Z test fillseq_writes_every_record_and_reads_it_back ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:58.2796465Z test fillrandom_writes_every_record_and_reads_it_back ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:58.2796778Z 
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:58.2796992Z test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.16s
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:58.2797282Z 
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:58.2799510Z ^[[1m^[[92m     Running^[[0m tests/found_replica.rs (target/release/build/storage-engine/2c4aecb3f1525b2b/out/found_replica-2c4aecb3f1525b2b)
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:58.2810281Z 
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:58.2810411Z running 4 tests
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:19:58.2960413Z test a_found_request_for_the_meta_groups_id_is_refused ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:20:01.4321876Z test a_founded_replica_serves_what_the_child_took_while_its_node_was_down ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:20:07.1631998Z test found_requests_for_a_frozen_or_leaderless_shard_are_refused ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:20:09.6848592Z test found_requests_for_a_merged_away_shard_a_stale_term_or_a_removed_voter_are_refused ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:20:09.6848958Z 
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:20:09.6849176Z test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 11.40s
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:20:09.6849465Z 
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:20:09.6858643Z ^[[1m^[[92m     Running^[[0m tests/found_replica_quorum.rs (target/release/build/storage-engine/2a5fc1e4fc2b3b71/out/found_replica_quorum-2a5fc1e4fc2b3b71)
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:20:09.6869712Z 
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:20:09.6869851Z running 11 tests
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:20:11.0991944Z test a_node_with_a_tombstone_does_not_found_even_when_a_quorum_confirms ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:20:13.2674722Z test a_re_add_to_a_tombstoned_node_that_is_down_fails_cleanly_and_a_rerun_finishes_it ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:20:13.6309985Z test a_removed_replica_retires_on_applying_its_removal ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:20:14.2001380Z test a_replica_down_before_applying_its_removal_retires_after_restart ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:20:14.8892347Z test a_replica_moves_back_across_a_long_log ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:20:15.5122394Z test a_deposed_leader_cannot_found_a_retired_replica_and_regain_a_quorum ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:20:15.6758965Z test a_replica_moves_back_to_a_node_that_once_hosted_the_shard ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:20:15.6759651Z test stress_a_stalled_deposed_leader_never_regains_a_quorum ... ignored
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:20:17.3923580Z test a_node_that_reaches_only_the_leader_does_not_found ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:20:19.0663635Z test a_voter_that_does_not_follow_the_leader_does_not_confirm_it ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:20:21.7529649Z test a_replica_at_a_later_term_refuses_the_request_even_if_it_is_not_a_leader ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:20:21.7530157Z 
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:20:21.7530609Z test result: ok. 10 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 12.07s
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:20:21.7531049Z 
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:20:21.7544472Z ^[[1m^[[92m     Running^[[0m tests/index.rs (target/release/build/storage-engine/af84f6fdac3cf5d9/out/index-af84f6fdac3cf5d9)
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:20:21.7555304Z 
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:20:21.7555448Z running 11 tests
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:20:22.0415773Z test a_lookup_of_a_prefix_value_returns_only_its_own_rows ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:20:22.1087306Z test a_reader_never_sees_a_moved_entry_twice_or_not_at_all ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:20:22.1973821Z test a_coordinator_killed_mid_commit_is_recovered_by_readers ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:20:22.2127895Z test a_lookup_reads_past_the_first_scan_page ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:20:22.3040830Z test a_row_changed_twice_in_one_transaction_keeps_one_entry ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:20:22.3101691Z test a_unique_range_includes_lo_and_excludes_hi ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:20:22.4354161Z test a_unique_value_goes_to_exactly_one_of_concurrent_inserts ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:20:22.5468843Z test an_entry_lives_on_another_shard_than_its_row ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:20:22.6430581Z test entries_that_disagree_with_their_rows_are_reported ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:20:22.7643306Z test concurrent_writers_of_one_row_keep_its_entries_right ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:20:22.8459373Z test lookups_cross_a_split_inside_an_index ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:20:22.8459656Z 
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:20:22.8459865Z test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.09s
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:20:22.8460146Z 
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:20:22.8476887Z ^[[1m^[[92m     Running^[[0m tests/leader_status.rs (target/release/build/storage-engine/2c61f693918560c9/out/leader_status-2c61f693918560c9)
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:20:22.8487644Z 
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:20:22.8487968Z running 1 test
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:20:28.3673789Z test a_new_leader_is_not_reported_leader_until_it_has_applied_its_term ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:20:28.3674166Z 
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:20:28.3674371Z test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 5.52s
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:20:28.3674665Z 
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:20:28.3680176Z ^[[1m^[[92m     Running^[[0m tests/lock_retry.rs (target/release/build/storage-engine/0aa7aca6665d6516/out/lock_retry-0aa7aca6665d6516)
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:20:28.3691286Z 
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:20:28.3691428Z running 3 tests
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:20:28.8105530Z test a_lock_released_within_the_bound_is_taken ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:20:29.5455286Z test a_second_open_while_the_first_is_held_is_locked_once_the_bound_passes ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:20:32.0143442Z test a_reopen_right_after_close_is_not_locked_while_other_threads_spawn_processes ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:20:32.0143818Z 
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:20:32.0144030Z test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.65s
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:20:32.0144307Z 
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:20:32.0148120Z ^[[1m^[[92m     Running^[[0m tests/merge_held_reads.rs (target/release/build/storage-engine/6037c02fdaa48f75/out/merge_held_reads-6037c02fdaa48f75)
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:20:32.0158663Z 
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:20:32.0158803Z running 1 test
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:20:35.1021388Z test a_held_read_served_during_a_merge_waits_for_the_absorbed_rows ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:20:35.1021814Z 
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:20:35.1022034Z test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.09s
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:20:35.1022324Z 
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:20:35.1027430Z ^[[1m^[[92m     Running^[[0m tests/meta.rs (target/release/build/storage-engine/c354d728b3f43ead/out/meta-c354d728b3f43ead)
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:20:35.1038778Z 
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:20:35.1038927Z running 9 tests
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:20:35.1934776Z test a_data_shard_refuses_map_requests ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:20:35.2726093Z test a_replayed_conflict_is_not_judged_against_a_later_map ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:20:35.3050583Z test a_replayed_cas_whose_session_row_was_lost_records_it_and_answers_ok ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:20:35.3170112Z test a_new_leader_serves_the_last_acknowledged_map_and_takes_further_cas ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:20:35.3290652Z test a_resent_cas_is_acknowledged_if_it_applied_and_decided_again_if_it_conflicted ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:20:35.3988094Z test cas_from_empty_then_stale_and_non_increasing_epochs_are_refused ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:20:35.4732712Z test the_meta_group_takes_leader_transfers_membership_changes_and_retires ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:20:35.5738495Z test the_map_survives_restarts_and_reaches_a_lagging_replica_by_snapshot ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:20:35.7077132Z test concurrent_cas_from_the_same_epoch_has_exactly_one_winner ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:20:35.7077586Z 
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:20:35.7080470Z test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.60s
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:20:35.7081211Z 
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:20:35.7085004Z ^[[1m^[[92m     Running^[[0m tests/meta_admin.rs (target/release/build/storage-engine/0f4dbf94dd0a4a12/out/meta_admin-0f4dbf94dd0a4a12)
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:20:35.7095910Z 
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:20:35.7096149Z running 15 tests
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:20:37.1330745Z test a_failed_cluster_step_is_judged_by_the_map ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:20:37.2574653Z test a_rebalance_and_a_tick_at_once_stop_at_a_balanced_map_then_merge_small_merges ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:20:37.5978345Z test concurrent_map_edits_rerun_on_a_conflict_and_none_is_lost ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:20:37.8162726Z test move_replica_is_refused_when_the_replica_or_destination_does_not_fit ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:20:37.8271628Z test a_rebalance_that_claims_first_holds_its_claim_until_the_tick_admin_waits ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:20:37.8666792Z test a_tick_that_claims_first_holds_its_claim_until_the_rebalance_admin_waits ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:20:38.4370729Z test the_cli_runs_every_admin_command_with_meta ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:20:38.8151972Z test an_admin_waits_for_a_pending_change_then_redoes_or_refuses_its_own ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:20:39.1344247Z test split_large_skips_a_shard_another_admin_split_or_merged_away ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:20:39.1820247Z test the_cli_with_meta_ends_with_the_map_the_file_path_produces ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:20:41.2666168Z test verifier_a_merge_abandoned_while_it_runs_is_not_reported_done ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:20:41.2933138Z test verifier_a_merge_abandoned_while_it_runs_does_not_finish_over_another_claim ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:20:41.4900938Z test two_admins_splitting_from_the_same_epoch_make_one_change_at_a_time ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:20:55.2382742Z test verifier_two_resumes_at_once_of_a_merge_a_split_and_a_move ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:21:18.7228719Z test two_resumes_of_a_pending_merge_both_return_ok_over_rounds ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:21:18.7229943Z 
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:21:18.7230488Z test result: ok. 15 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 43.01s
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:21:18.7230897Z 
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:21:18.7260791Z ^[[1m^[[92m     Running^[[0m tests/meta_client.rs (target/release/build/storage-engine/cf25c93493df05e3/out/meta_client-cf25c93493df05e3)
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:21:18.7272324Z 
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:21:18.7272499Z running 14 tests
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:21:19.1295971Z test a_frozen_shard_whose_neighbour_serves_its_range_is_found_through_describe ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:21:19.4392996Z test a_scan_and_a_transaction_cross_a_split_the_client_had_not_heard_of ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:21:19.5055641Z test a_batch_read_survives_its_shard_leaving_the_map_under_it ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:21:23.9010967Z test a_shard_without_a_quorum_for_longer_than_the_probe_is_tried_until_it_answers ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:21:25.7820660Z test a_stale_client_fetches_the_map_after_a_shards_replicas_all_moved ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:21:26.1393300Z test a_stale_client_fetches_the_map_after_a_merge_without_waiting_out_its_timeout ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:21:26.1856563Z test a_stale_client_fetches_the_map_once_after_a_split ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:21:27.6780061Z test a_shard_that_keeps_saying_frozen_does_not_make_a_fetch_per_retry ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:21:28.1497142Z test requests_succeed_on_both_sides_of_a_pending_split ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:21:28.9322149Z test the_clients_epoch_never_goes_down ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:21:33.9538669Z test with_the_meta_group_down_a_right_map_serves_and_a_stale_one_follows_wrong_shard ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:21:35.0625490Z test requests_succeed_on_both_sides_of_a_pending_merge ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:21:46.2738302Z test connect_needs_a_map_and_a_meta_client_does_not_split ... ok
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:21:59.5847956Z test a_follower_lagging_a_merge_does_not_bring_back_the_merged_away_shard ... FAILED
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:21:59.5848353Z 
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:21:59.5848472Z failures:
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:21:59.5849025Z 
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:21:59.5849429Z ---- a_follower_lagging_a_merge_does_not_bring_back_the_merged_away_shard stdout ----
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:21:59.5849836Z 
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:21:59.5850284Z thread 'a_follower_lagging_a_merge_does_not_bring_back_the_merged_away_shard' (44579) panicked at tests/meta_client.rs:1073:31:
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:21:59.5851654Z called `Result::unwrap()` on an `Err` value: Rejected("Merge { left: 0, right: 1 } failed on the cluster: unavailable: 127.0.0.1:25842 timed out; it stays pending in the shard map: run `rkv resume --meta ...` to finish it")
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:21:59.5852798Z note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:21:59.5853655Z kept the cluster's directory: /home/runner/work/_temp/kept/a_follower_lagging_a_merge_does_not_bring_back_the_merged_away_shard-nusY3S
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:21:59.5854528Z 
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:21:59.5854533Z 
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:21:59.5854615Z failures:
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:21:59.5854869Z     a_follower_lagging_a_merge_does_not_bring_back_the_merged_away_shard
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:21:59.5855096Z 
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:21:59.5868619Z test result: FAILED. 13 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 40.86s
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:21:59.5869112Z 
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:21:59.5870038Z ^[[1m^[[91merror^[[0m: test failed, to rerun pass `--test meta_client`
+test (ubuntu-latest)	Run cargo test --release	2026-12-23T14:21:59.5917384Z ##[error]Process completed with exit code 101.
+test (ubuntu-latest)	Run actions/upload-artifact@v4	﻿2026-12-23T14:21:59.5990228Z ##[group]Run actions/upload-artifact@v4
+test (ubuntu-latest)	Run actions/upload-artifact@v4	2026-12-23T14:21:59.5990502Z with:
+test (ubuntu-latest)	Run actions/upload-artifact@v4	2026-12-23T14:21:59.5990695Z   name: kept-clusters-ubuntu-latest
+test (ubuntu-latest)	Run actions/upload-artifact@v4	2026-12-23T14:21:59.5990968Z   path: /home/runner/work/_temp/kept
+test (ubuntu-latest)	Run actions/upload-artifact@v4	2026-12-23T14:21:59.5991202Z   if-no-files-found: ignore
+test (ubuntu-latest)	Run actions/upload-artifact@v4	2026-12-23T14:21:59.5991419Z   compression-level: 6
+test (ubuntu-latest)	Run actions/upload-artifact@v4	2026-12-23T14:21:59.5991610Z   overwrite: false
+test (ubuntu-latest)	Run actions/upload-artifact@v4	2026-12-23T14:21:59.5991801Z   include-hidden-files: false
+test (ubuntu-latest)	Run actions/upload-artifact@v4	2026-12-23T14:21:59.5992008Z env:
+test (ubuntu-latest)	Run actions/upload-artifact@v4	2026-12-23T14:21:59.5992188Z   CARGO_TERM_COLOR: always
+test (ubuntu-latest)	Run actions/upload-artifact@v4	2026-12-23T14:21:59.5992399Z   RUSTFLAGS: -D warnings
+test (ubuntu-latest)	Run actions/upload-artifact@v4	2026-12-23T14:21:59.5992606Z   CARGO_HOME: /home/runner/.cargo
+test (ubuntu-latest)	Run actions/upload-artifact@v4	2026-12-23T14:21:59.5992825Z   CARGO_INCREMENTAL: 0
+test (ubuntu-latest)	Run actions/upload-artifact@v4	2026-12-23T14:21:59.5993021Z   CACHE_ON_FAILURE: false
+test (ubuntu-latest)	Run actions/upload-artifact@v4	2026-12-23T14:21:59.5993224Z ##[endgroup]
+test (ubuntu-latest)	Run actions/upload-artifact@v4	2026-12-23T14:21:59.7429562Z (node:46680) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+test (ubuntu-latest)	Run actions/upload-artifact@v4	2026-12-23T14:21:59.7430192Z (Use `node --trace-deprecation ...` to show where the warning was created)
+test (ubuntu-latest)	Run actions/upload-artifact@v4	2026-12-23T14:21:59.7588678Z With the provided path, there will be 57 files uploaded
+test (ubuntu-latest)	Run actions/upload-artifact@v4	2026-12-23T14:21:59.7593500Z Artifact name is valid!
+test (ubuntu-latest)	Run actions/upload-artifact@v4	2026-12-23T14:21:59.7593911Z Root directory input is valid!
+test (ubuntu-latest)	Run actions/upload-artifact@v4	2026-12-23T14:22:00.0504519Z Beginning upload of artifact content to blob storage
+test (ubuntu-latest)	Run actions/upload-artifact@v4	2026-12-23T14:22:00.1042574Z (node:46680) [DEP0169] DeprecationWarning: `url.parse()` behavior is not standardized and prone to errors that have security implications. Use the WHATWG URL API instead. CVEs are not issued for `url.parse()` vulnerabilities.
+test (ubuntu-latest)	Run actions/upload-artifact@v4	2026-12-23T14:22:00.2866417Z Uploaded bytes 48141
+test (ubuntu-latest)	Run actions/upload-artifact@v4	2026-12-23T14:22:00.3279546Z Finished uploading artifact content to blob storage!
+test (ubuntu-latest)	Run actions/upload-artifact@v4	2026-12-23T14:22:00.3280386Z SHA256 digest of uploaded artifact zip is 1c109892e43a9af58138c3269f08896eb10760ad4787e26e72354cf9390120cc
+test (ubuntu-latest)	Run actions/upload-artifact@v4	2026-12-23T14:22:00.3281549Z Finalizing artifact upload
+test (ubuntu-latest)	Run actions/upload-artifact@v4	2026-12-23T14:22:00.6753503Z Artifact kept-clusters-ubuntu-latest.zip successfully finalized. Artifact ID 17670384055
+test (ubuntu-latest)	Run actions/upload-artifact@v4	2026-12-23T14:22:00.6754475Z Artifact kept-clusters-ubuntu-latest has been successfully uploaded! Final size is 48141 bytes. Artifact ID is 17670384055
+test (ubuntu-latest)	Run actions/upload-artifact@v4	2026-12-23T14:22:00.6760259Z Artifact download URL: https://github.com/Savi-Swar/storage-engine/actions/runs/51352764504/artifacts/17670384055
+test (ubuntu-latest)	Run actions/upload-artifact@v4	﻿2026-12-23T14:22:00.6958023Z ##[group]Run actions/upload-artifact@v4
+test (ubuntu-latest)	Run actions/upload-artifact@v4	2026-12-23T14:22:00.6958301Z with:
+test (ubuntu-latest)	Run actions/upload-artifact@v4	2026-12-23T14:22:00.6958499Z   name: evidence-ubuntu-latest
+test (ubuntu-latest)	Run actions/upload-artifact@v4	2026-12-23T14:22:00.6958737Z   path: /home/runner/work/_temp/evidence
+test (ubuntu-latest)	Run actions/upload-artifact@v4	2026-12-23T14:22:00.6958986Z   if-no-files-found: warn
+test (ubuntu-latest)	Run actions/upload-artifact@v4	2026-12-23T14:22:00.6959200Z   compression-level: 6
+test (ubuntu-latest)	Run actions/upload-artifact@v4	2026-12-23T14:22:00.6959399Z   overwrite: false
+test (ubuntu-latest)	Run actions/upload-artifact@v4	2026-12-23T14:22:00.6959605Z   include-hidden-files: false
+test (ubuntu-latest)	Run actions/upload-artifact@v4	2026-12-23T14:22:00.6959823Z env:
+test (ubuntu-latest)	Run actions/upload-artifact@v4	2026-12-23T14:22:00.6959998Z   CARGO_TERM_COLOR: always
+test (ubuntu-latest)	Run actions/upload-artifact@v4	2026-12-23T14:22:00.6960220Z   RUSTFLAGS: -D warnings
+test (ubuntu-latest)	Run actions/upload-artifact@v4	2026-12-23T14:22:00.6960441Z   CARGO_HOME: /home/runner/.cargo
+test (ubuntu-latest)	Run actions/upload-artifact@v4	2026-12-23T14:22:00.6960679Z   CARGO_INCREMENTAL: 0
+test (ubuntu-latest)	Run actions/upload-artifact@v4	2026-12-23T14:22:00.6960882Z   CACHE_ON_FAILURE: false
+test (ubuntu-latest)	Run actions/upload-artifact@v4	2026-12-23T14:22:00.6961085Z ##[endgroup]
+test (ubuntu-latest)	Run actions/upload-artifact@v4	2026-12-23T14:22:00.8430844Z (node:46692) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+test (ubuntu-latest)	Run actions/upload-artifact@v4	2026-12-23T14:22:00.8431521Z (Use `node --trace-deprecation ...` to show where the warning was created)
+test (ubuntu-latest)	Run actions/upload-artifact@v4	2026-12-23T14:22:00.8510307Z With the provided path, there will be 1 file uploaded
+test (ubuntu-latest)	Run actions/upload-artifact@v4	2026-12-23T14:22:00.8511439Z Artifact name is valid!
+test (ubuntu-latest)	Run actions/upload-artifact@v4	2026-12-23T14:22:00.8511921Z Root directory input is valid!
+test (ubuntu-latest)	Run actions/upload-artifact@v4	2026-12-23T14:22:01.1157389Z Beginning upload of artifact content to blob storage
+test (ubuntu-latest)	Run actions/upload-artifact@v4	2026-12-23T14:22:01.1305024Z (node:46692) [DEP0169] DeprecationWarning: `url.parse()` behavior is not standardized and prone to errors that have security implications. Use the WHATWG URL API instead. CVEs are not issued for `url.parse()` vulnerabilities.
+test (ubuntu-latest)	Run actions/upload-artifact@v4	2026-12-23T14:22:01.2607513Z Uploaded bytes 258
+test (ubuntu-latest)	Run actions/upload-artifact@v4	2026-12-23T14:22:01.3027114Z Finished uploading artifact content to blob storage!
+test (ubuntu-latest)	Run actions/upload-artifact@v4	2026-12-23T14:22:01.3028034Z SHA256 digest of uploaded artifact zip is 14737b045d9fa5ce67f6c8b52e225e468b3a5331fc1eae6bf8a13add4aa3b48f
+test (ubuntu-latest)	Run actions/upload-artifact@v4	2026-12-23T14:22:01.3028805Z Finalizing artifact upload
+test (ubuntu-latest)	Run actions/upload-artifact@v4	2026-12-23T14:22:01.6532521Z Artifact evidence-ubuntu-latest.zip successfully finalized. Artifact ID 17672490498
+test (ubuntu-latest)	Run actions/upload-artifact@v4	2026-12-23T14:22:01.6533340Z Artifact evidence-ubuntu-latest has been successfully uploaded! Final size is 258 bytes. Artifact ID is 17672490498
+test (ubuntu-latest)	Run actions/upload-artifact@v4	2026-12-23T14:22:01.6537125Z Artifact download URL: https://github.com/Savi-Swar/storage-engine/actions/runs/51352764504/artifacts/17672490498
+test (ubuntu-latest)	Post Run actions/checkout@v4	﻿2026-12-23T14:22:01.6731182Z Post job cleanup.
+test (ubuntu-latest)	Post Run actions/checkout@v4	2026-12-23T14:22:01.7518878Z [command]/usr/bin/git version
+test (ubuntu-latest)	Post Run actions/checkout@v4	2026-12-23T14:22:01.7559170Z git version 2.56.1
+test (ubuntu-latest)	Post Run actions/checkout@v4	2026-12-23T14:22:01.7592782Z Temporarily overriding HOME='/home/runner/work/_temp/d153a060-b97d-4c80-a93f-3bb96e3454aa' before making global git config changes
+test (ubuntu-latest)	Post Run actions/checkout@v4	2026-12-23T14:22:01.7593899Z Adding repository directory to the temporary git global config as a safe directory
+test (ubuntu-latest)	Post Run actions/checkout@v4	2026-12-23T14:22:01.7595657Z [command]/usr/bin/git config --global --add safe.directory /home/runner/work/storage-engine/storage-engine
+test (ubuntu-latest)	Post Run actions/checkout@v4	2026-12-23T14:22:01.7639186Z [command]/usr/bin/git config --local --name-only --get-regexp core\.sshCommand
+test (ubuntu-latest)	Post Run actions/checkout@v4	2026-12-23T14:22:01.7675478Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :"
+test (ubuntu-latest)	Post Run actions/checkout@v4	2026-12-23T14:22:01.8081231Z [command]/usr/bin/git config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+test (ubuntu-latest)	Post Run actions/checkout@v4	2026-12-23T14:22:01.8121830Z http.https://github.com/.extraheader
+test (ubuntu-latest)	Post Run actions/checkout@v4	2026-12-23T14:22:01.8149505Z [command]/usr/bin/git config --local --unset-all http.https://github.com/.extraheader
+test (ubuntu-latest)	Post Run actions/checkout@v4	2026-12-23T14:22:01.8191369Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :"
+test (ubuntu-latest)	Post Run actions/checkout@v4	2026-12-23T14:22:01.8525455Z [command]/usr/bin/git config --local --name-only --get-regexp ^includeIf\.gitdir:
+test (ubuntu-latest)	Post Run actions/checkout@v4	2026-12-23T14:22:01.8570444Z [command]/usr/bin/git submodule foreach --recursive git config --local --show-origin --name-only --get-regexp remote.origin.url
+test (ubuntu-latest)	Complete job	﻿2026-12-23T14:22:01.8977303Z Cleaning up orphan processes
+test (ubuntu-latest)	Complete job	2026-12-23T14:22:01.9299982Z ##[warning]Node.js 20 is deprecated. The following actions target Node.js 20 but are being forced to run on Node.js 24: actions/checkout@v4, actions/upload-artifact@v4. For more information see: https://github.blog/changelog/2025-09-19-deprecation-of-node-20-on-github-actions-runners/

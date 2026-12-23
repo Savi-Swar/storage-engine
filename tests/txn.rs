@@ -3,6 +3,7 @@
 //! transfers, and recovery from clients that die mid-commit.
 
 use lsm::replicated::command::{Request, Response};
+use lsm::replicated::server::MAX_HOLD_MS;
 use lsm::replicated::transport::{read_frame, write_frame, TAG_REQUEST, TAG_RESPONSE};
 use lsm::replicated::txn::{self, Read, TxnOp, TxnReply};
 use lsm::replicated::{
@@ -589,25 +590,58 @@ fn under_one_leader(cl: &Cluster, admin: &Admin, mut attempt: impl FnMut() -> Re
         // attempt starts with the row free. (A sleep of the hold's time,
         // ROW_HOLD_TTL_MS + 200 ms, assumed they had run out by then; holds
         // run out in server ticks, which a loaded server drops.)
-        let live = || -> u64 {
-            let mut n = 0;
-            for id in 1..=3 {
-                for shard in 0..=1 {
-                    if let Some(s) = cl.running[&id].status(shard) {
-                        n += s.row_holds.load(Ordering::SeqCst);
-                        n += s.row_hold_waiters.load(Ordering::SeqCst);
-                    }
-                }
-            }
-            n
-        };
-        let deadline = Instant::now() + Duration::from_secs(30);
-        while live() > 0 {
-            assert!(Instant::now() < deadline, "holds or waiters never ran out");
-            std::thread::sleep(Duration::from_millis(10));
-        }
+        wait_for_holds_to_run_out(cl);
     }
     panic!("shard 0's leader moved during each of 5 attempts");
+}
+
+/// Ticks a replica may run while it still has a hold or a waiter before
+/// the wait fails: a waiter waits at most the request timeout, then the
+/// hold it may be granted lasts at most `MAX_HOLD_MS`, as may one granted
+/// just before; plus half a hold of margin. In the replica's 5 ms ticks
+/// (tests/common/mod.rs).
+const HOLD_BOUND_TICKS: u64 = 2 * MAX_HOLD_MS / 5 + 400 + MAX_HOLD_MS / 10;
+
+/// Wait until no replica of shard 0 or 1 has a row hold or a hold waiter.
+/// Holds and waits run out in the replica's own ticks, and a slow runner
+/// runs ticks slower than their interval: on hosted macOS a 6 s hold of
+/// 5 ms ticks took about 30 s (main push CI 51352331641). So the bound is
+/// in ticks: the wait fails only when a replica that still has one has
+/// run `HOLD_BOUND_TICKS` since the wait began. A wall-clock backstop
+/// many times longer catches replicas that stopped ticking altogether.
+fn wait_for_holds_to_run_out(cl: &Cluster) {
+    let statuses: Vec<_> = (1..=3u64)
+        .flat_map(|id| (0..=1u64).map(move |shard| (id, shard)))
+        .filter_map(|(id, shard)| Some(((id, shard), cl.running[&id].status(shard)?)))
+        .collect();
+    let start: Vec<u64> = statuses
+        .iter()
+        .map(|(_, s)| s.ticks.load(Ordering::SeqCst))
+        .collect();
+    let backstop = Instant::now() + Duration::from_secs(300);
+    loop {
+        let mut live = 0;
+        for ((at, s), t0) in statuses.iter().zip(&start) {
+            let n = s.row_holds.load(Ordering::SeqCst) + s.row_hold_waiters.load(Ordering::SeqCst);
+            if n == 0 {
+                continue;
+            }
+            live += n;
+            let ran = s.ticks.load(Ordering::SeqCst) - t0;
+            assert!(
+                ran <= HOLD_BOUND_TICKS,
+                "holds or waiters never ran out: replica {at:?} still has {n} after {ran} ticks"
+            );
+        }
+        if live == 0 {
+            return;
+        }
+        assert!(
+            Instant::now() < backstop,
+            "holds or waiters never ran out in 300 s: a replica stopped ticking"
+        );
+        std::thread::sleep(Duration::from_millis(10));
+    }
 }
 
 /// `under_one_leader`'s retry after a leader move: the failed attempt left
@@ -633,7 +667,7 @@ fn a_retry_after_a_leader_move_finds_the_row_free() {
                 std::thread::sleep(Duration::from_millis(50));
             }
             let mut a = client(&admin.map);
-            a.hold_ttl_ms = 6_000;
+            a.hold_ttl_ms = 4_000;
             let h = a.hold_rows(std::slice::from_ref(&key));
             assert_eq!(h.len(), 1);
             return Err("injected: a hold left behind by a leader move".to_string());

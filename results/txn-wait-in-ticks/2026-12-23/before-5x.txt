@@ -1,0 +1,68 @@
+   Compiling libc v0.2.191
+   Compiling cfg-if v1.0.5
+   Compiling proc-macro2 v1.0.107
+   Compiling quote v1.0.47
+   Compiling unicode-ident v1.0.27
+   Compiling zerocopy v0.8.66
+   Compiling crc32fast v1.5.6
+   Compiling autocfg v1.5.1
+   Compiling crossbeam-utils v0.8.23
+   Compiling serde_core v1.0.229
+   Compiling utf8parse v0.2.2
+   Compiling anstyle-parse v1.0.1
+   Compiling syn v3.0.10
+   Compiling getrandom v0.2.17
+   Compiling num-traits v0.2.19
+   Compiling rustix v1.1.6
+   Compiling memchr v2.8.3
+   Compiling simd-adler32 v0.3.10
+   Compiling adler2 v2.0.1
+   Compiling getrandom v0.4.3
+   Compiling zmij v1.0.23
+   Compiling is_terminal_polyfill v1.70.2
+   Compiling colorchoice v1.0.6
+   Compiling anstyle-query v1.1.6
+   Compiling parking_lot_core v0.9.12
+   Compiling anstyle v1.0.15
+   Compiling anstream v1.0.1
+   Compiling miniz_oxide v0.9.1
+   Compiling rand_core v0.6.4
+   Compiling errno v0.3.15
+   Compiling ppv-lite86 v0.2.21
+   Compiling bitflags v2.13.2
+   Compiling serde_json v1.0.154
+   Compiling heck v0.5.0
+   Compiling strsim v0.11.1
+   Compiling clap_lex v1.1.2
+   Compiling smallvec v1.16.6
+   Compiling serde v1.0.229
+   Compiling scopeguard v1.2.0
+   Compiling lock_api v0.4.14
+   Compiling clap_builder v4.6.10
+   Compiling clap_derive v4.6.9
+   Compiling crossbeam-channel v0.5.17
+   Compiling rand_chacha v0.3.1
+   Compiling flate2 v1.1.11
+   Compiling serde_derive v1.0.229
+   Compiling nom v8.0.0
+   Compiling once_cell v1.21.4
+   Compiling fastrand v2.5.0
+   Compiling byteorder v1.5.1
+   Compiling base64 v0.22.1
+   Compiling itoa v1.0.19
+   Compiling hdrhistogram v7.6.0
+   Compiling tempfile v3.27.0
+   Compiling clap v4.6.10
+   Compiling rand v0.8.8
+   Compiling parking_lot v0.12.5
+   Compiling lz4_flex v0.11.7
+   Compiling storage-engine v0.1.0 (<home>/Projects/.storage-session-tools/wt-main951)
+    Finished `release` profile [optimized + debuginfo] target(s) in 1m 11s
+     Running tests/txn.rs (target/release/build/storage-engine/78a8b0277479f47e/out/txn-78a8b0277479f47e)
+
+running 1 test
+attempt 1: injected: a hold left behind by a leader move; shard 0's leader moved from (3, 2) to (1, 3), dropping its holds: again
+test a_retry_after_a_leader_move_finds_the_row_free ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 16 filtered out; finished in 31.17s
+

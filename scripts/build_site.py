@@ -895,7 +895,7 @@ def section_backup() -> str:
         )
     return (
         "<h2>Backup and restore</h2>"
-        "<p>Online backup of a 3B-row engine directory (about twice RAM, so reads come from disk) to the same SSD, then verify, restore, open the copy and compare key counts. "
+        "<p>Online backup of a 3B-row engine directory (about twice RAM, so it cannot all stay in the page cache; the key count scans the source just before the backup, and verify and restore read a backup just written, so some of those reads can be served from it) to the same SSD, then verify, restore, open the copy and compare key counts. "
         "The 1 TiB times are projections from measured throughput: the laptop cannot hold 1 TB plus two copies.</p>"
         + table(
             [

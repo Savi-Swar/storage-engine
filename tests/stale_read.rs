@@ -67,6 +67,9 @@ fn a_read_admitted_after_a_write_is_not_served_by_an_earlier_round() {
     for id in 1..=3 {
         cl.start_node(id, nodes.clone(), false);
     }
+    // The 2 to 4 s election is waited for in ticks; the client's timeout
+    // below then covers its request, not the election (PR 186's sweep).
+    cl.wait_for_leader(0);
     let admin = Admin::new(ShardMap::single(nodes.clone()));
     let mut data = ShardedClient::new(admin.map.clone());
     data.timeout = Duration::from_secs(30);
@@ -157,6 +160,9 @@ fn a_round_whose_reads_all_expired_is_forgotten() {
     for id in 1..=3 {
         cl.start_node(id, nodes.clone(), false);
     }
+    // The 2 to 4 s election is waited for in ticks; the client's timeout
+    // below then covers its request, not the election (PR 186's sweep).
+    cl.wait_for_leader(0);
     let admin = Admin::new(ShardMap::single(nodes.clone()));
     let mut data = ShardedClient::new(admin.map.clone());
     data.timeout = Duration::from_secs(30);
