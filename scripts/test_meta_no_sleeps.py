@@ -14,7 +14,7 @@ def norm(s):
 
 def verdict(path):
     """ok or FAILED, from the run's own cargo test summary."""
-    results = re.findall(r"^test result: (ok|FAILED)\.", path.read_text(), re.M)
+    results = re.findall(r"^test result: (ok|FAILED)\.", path.read_text(), re.MULTILINE)
     assert len(results) == 1, path
     return results[0]
 
@@ -47,7 +47,7 @@ class MetaNoSleeps(unittest.TestCase):
 
     def test_other_files_counts(self):
         table = (DIR / "other-tests-sleeps.md").read_text()
-        classes = re.findall(r"^\| tests/[^|]+ \| [^|]+ \| ([A-Z-]+) \|", table, re.M)
+        classes = re.findall(r"^\| tests/[^|]+ \| [^|]+ \| ([A-Z-]+) \|", table, re.MULTILINE)
         self.assertEqual(len(classes), 96)
         n = {c: classes.count(c) for c in set(classes)}
         self.says(
