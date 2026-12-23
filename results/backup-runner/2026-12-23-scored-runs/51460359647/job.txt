@@ -1,0 +1,6 @@
+cleanup_secs 114
+free_bytes 123917582336 need_bytes 30769803776
+source_rows 161682476 source_bytes 8589932082 source_tables 124 source_secs 180
+round 1 rc 0 load 6.71 4.83 2.45
+round 2 rc 0 load 7.53 6.07 3.48
+round 3 rc 0 load 7.10 6.54 4.26

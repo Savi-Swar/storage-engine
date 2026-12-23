@@ -1942,11 +1942,11 @@
    ]
   },
   {
-   "text": "| Backup and restore of 1TB under 30 minutes (Sep to Nov item) | 30 min | projected from 29.3 GiB: backup 52 and 59 min over 2 runs; a third, started at a one-minute load of 8.73, is excluded | not met; 1 TB not run |",
+   "text": "| Backup and restore of 1TB under 30 minutes (Sep to Nov item) | 30 min | not measured: no machine here holds 1 TiB. Projected from 8 GiB copies on hosted runners (12 rounds on 4 runners): backup 88 min, restore 89 min per TiB, at the runner disk's plain-copy rate (results/backup-runner/2026-12-23-scored/outcome.md) | not measured; the projection is about 3 times the target |",
    "checks": [
     {
      "value": "1",
-     "why": "target"
+     "why": "target (1TB)"
     },
     {
      "value": "30",
@@ -1955,30 +1955,46 @@
     {
      "value": "30",
      "why": "target"
-    },
-    {
-     "value": "29.3",
-     "expr": "f(load('results/backup/1796403149.json')['backup']['bytes'] / 2**30, '.1f')"
-    },
-    {
-     "value": "52",
-     "expr": "f(load('results/backup/1796403149.json')['projected_1tib_minutes']['backup'], '.0f')"
-    },
-    {
-     "value": "59",
-     "expr": "f(load('results/backup/1796403370.json')['projected_1tib_minutes']['backup'], '.0f')"
-    },
-    {
-     "value": "2",
-     "expr": "str(len(['results/backup/1796403149.json', 'results/backup/1796403370.json']))"
-    },
-    {
-     "value": "8.73",
-     "expr": "grep('results/slot/backup-run1-2026-12-04T16:46:34Z.json', r'load averages: ([\\d.]+)')"
     },
     {
      "value": "1",
-     "why": "target size"
+     "why": "1 TiB, the target size"
+    },
+    {
+     "value": "8",
+     "expr": "f(load('results/backup-runner/2026-12-23-scored/score.json')['rounds'][0]['bytes'] / 2**30, '.0f')"
+    },
+    {
+     "value": "12",
+     "expr": "str(load('results/backup-runner/2026-12-23-scored/score.json')['n_rounds'])"
+    },
+    {
+     "value": "4",
+     "expr": "str(load('results/backup-runner/2026-12-23-scored/score.json')['n_runners'])"
+    },
+    {
+     "value": "88",
+     "expr": "f(load('results/backup-runner/2026-12-23-scored/score.json')['row_1tb']['projected_minutes']['backup'], '.0f')"
+    },
+    {
+     "value": "89",
+     "expr": "f(load('results/backup-runner/2026-12-23-scored/score.json')['row_1tb']['projected_minutes']['restore'], '.0f')"
+    },
+    {
+     "value": "2026",
+     "why": "date in a path"
+    },
+    {
+     "value": "12",
+     "why": "date in a path"
+    },
+    {
+     "value": "23",
+     "why": "date in a path"
+    },
+    {
+     "value": "3",
+     "expr": "f(load('results/backup-runner/2026-12-23-scored/score.json')['row_1tb']['projected_minutes']['backup'] / 30, '.0f')"
     }
    ]
   },

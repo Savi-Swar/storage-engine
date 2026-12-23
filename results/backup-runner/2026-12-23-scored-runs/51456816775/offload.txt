@@ -1,0 +1,11 @@
+repo Savi-Swar/storage-engine commit 7fc8040d33fb6e42f71d5e1fb2a9bc6c325573be
+runner x86_64 nproc 4 mem 15G
+cmd: D_GIB=8 ROUNDS=3 IDX=1 bash results/backup-runner/2026-12-23-scored/job.sh
+---
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.29s
+source_rows 161682476 source_bytes 8589932402 source_tables 125 source_secs 180
+round 1 rc 0 load 7.28 5.42 2.74
+round 2 rc 0 load 7.11 6.29 3.72
+round 3 rc 0 load 6.83 6.72 4.53
+failed rounds: 0
+--- rc=0 seconds=1155

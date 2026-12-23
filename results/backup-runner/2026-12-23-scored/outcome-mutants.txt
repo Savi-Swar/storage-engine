@@ -1,0 +1,13 @@
+# Hand mutants of the outcome's files against scripts/test_backup_runner_outcome.py (11, all killed);
+# each file restored from a copy (cmp checked) after each.
+rc=1 killed | outcome.md: projection in prose 88.3 -> 86.3
+rc=1 killed | outcome.md: a generated table cell 198.1 -> 198.2
+rc=1 killed | outcome.md: NVMe round rate 169.0 -> 169.5
+rc=1 killed | outcome.md: lowest read + sync share 0.9198 -> 0.9298
+rc=1 killed | outcome.md: section 7 count 10 -> 11 of 12
+rc=1 killed | outcome.md: adjusted range upper end 0.989 -> 0.999
+rc=1 killed | score.json: C3 met -> missed
+rc=1 killed | attempts.txt: IDX 2 rc 0 -> 1
+rc=1 killed | README.md: row status "not measured" -> "met on runners"
+rc=1 killed | README.md: row backup minutes 88 -> 87
+rc=1 killed | prediction.md: one byte added (frozen blob check)

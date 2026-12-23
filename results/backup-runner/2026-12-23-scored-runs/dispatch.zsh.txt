@@ -1,0 +1,46 @@
+#!/bin/zsh
+# Backup runner measurement, scored dispatch at the commit Verifier 1 cleared.
+# Frozen rule (prediction.md "Re-dispatch" and addendum item 6): an IDX is
+# re-dispatched once, only if its attempt has no "--- rc=" line (host
+# failure) or returned 124 or 137 (-t 50 kill) or 103. Any other rc stands.
+# IDX 1..4, at most 2 in flight.
+SHA=7fc8040d33fb6e42f71d5e1fb2a9bc6c325573be
+D=~/Projects/.storage-session-tools/bk-scored-dispatch
+LOG=$D/dispatch.log
+typeset -A tries fileof idxof
+inflight=(); retry=()
+start() {
+  local i=$1; tries[$i]=$(( ${tries[$i]:-0} + 1 ))
+  local f=$D/idx$i-try${tries[$i]}.txt
+  ~/Projects/bin/offload -L -t 50 Savi-Swar/storage-engine $SHA "D_GIB=8 ROUNDS=3 IDX=$i bash results/backup-runner/2026-12-23-scored/job.sh" > $f 2>&1 &
+  idxof[$!]=$i; fileof[$!]=$f; inflight+=($!)
+  echo "$(date -u +%H:%M:%SZ) start IDX=$i try ${tries[$i]} pid $! log $(basename $f)" >> $LOG
+}
+reap() {
+  local keep=() p
+  for p in $inflight; do
+    kill -0 $p 2>/dev/null && { keep+=($p); continue; }
+    local i=${idxof[$p]} f=${fileof[$p]}
+    sleep 2
+    local run=$(grep -oE 'actions/runs/[0-9]+' $f | head -1 | cut -d/ -f3)
+    local cmdrc=$(grep -E '^--- rc=' $f | tail -1 | sed -E 's/^--- rc=([0-9]+).*/\1/')
+    local orc=$(grep -E '^offload: rc=' $f | tail -1 | sed -E 's/^offload: rc=([0-9]+).*/\1/')
+    local again=no
+    case "${cmdrc:-none}" in none|124|137|103) again=yes ;; esac
+    echo "$(date -u +%H:%M:%SZ) done IDX=$i try ${tries[$i]} run ${run:-?} command rc=${cmdrc:-none} offload rc=${orc:-none} replaceable=$again" >> $LOG
+    echo "$i ${tries[$i]} ${run:-?} ${cmdrc:-none} replaceable=$again" >> $D/attempts.tsv
+    if [ $again = yes ] && [ ${tries[$i]} -lt 2 ]; then retry+=($i); fi
+  done
+  inflight=($keep)
+}
+echo "$(date -u +%H:%M:%SZ) dispatch at $SHA" >> $LOG
+queue=(1 2 3 4)
+for pass in 1 2; do
+  [ $pass = 2 ] && { queue=($retry); retry=(); echo "$(date -u +%H:%M:%SZ) pass 2: re-dispatch ${queue:-none}" >> $LOG; }
+  for i in $queue; do
+    while [ ${#inflight} -ge 2 ]; do sleep 30; reap; done
+    start $i; sleep 20
+  done
+  while [ ${#inflight} -gt 0 ]; do sleep 30; reap; done
+done
+echo "$(date -u +%H:%M:%SZ) ALL DONE; replaceable left after one re-dispatch: ${retry:-none}" >> $LOG

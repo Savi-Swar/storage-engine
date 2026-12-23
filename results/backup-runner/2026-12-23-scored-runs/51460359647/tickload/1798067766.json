@@ -1,0 +1,33 @@
+{
+  "batch": 256,
+  "compact_secs": 8.619311031,
+  "compaction_write_bytes": 31736976452,
+  "compression": "none",
+  "compression_ratio": 0.771715261159151,
+  "flush_bytes": 8589925216,
+  "flush_secs": 0.065627401,
+  "load_secs": 169.061227826,
+  "logical_bytes": 6628981680,
+  "logical_bytes_per_row": 41,
+  "machine": {
+    "arch": "x86_64",
+    "load_after": "2.27 2.21 1.11 1/263 6080",
+    "load_before": "4.82 2.11 0.83 1/273 5971",
+    "os": "linux"
+  },
+  "memtable_mib": 64,
+  "on_disk_bytes": 8589932082,
+  "on_disk_bytes_before_compact": 9360848067,
+  "on_disk_bytes_per_row": 53.12840378252486,
+  "rows": 161682480,
+  "rows_per_sec": 956354.5827693013,
+  "scan_rows_per_sec": 6200723.657102416,
+  "scan_size_sum": 1520629734,
+  "scan_symbol_rows": 10105155,
+  "scan_symbol_secs": 1.629673496,
+  "source": "synthetic (270000 messages per day)",
+  "symbols": 16,
+  "threads": 4,
+  "wal_bytes": 10671043680,
+  "write_amplification": 7.693179406704893
+}
