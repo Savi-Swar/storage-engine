@@ -91,6 +91,10 @@ struct Args {
     /// overlapping bytes below, RocksDB's default).
     #[arg(long, default_value = "rr")]
     compaction_pick: String,
+    /// lsm only: score a level less the bytes already being compacted out
+    /// of it (`Options::score_less_in_flight`, the pick study).
+    #[arg(long, default_value_t = false)]
+    score_less_in_flight: bool,
     /// lsm only: cut compaction outputs at the next level's file
     /// boundaries (`Options::align_compaction_outputs`, RocksDB's
     /// `level_compaction_dynamic_file_size`).
@@ -214,6 +218,7 @@ fn lsm_options(args: &Args) -> lsm::Options {
             "min" => lsm::db::CompactionPick::MinOverlap,
             other => panic!("--compaction-pick {other}: use rr or min"),
         },
+        score_less_in_flight: args.score_less_in_flight,
         align_compaction_outputs: args.align_outputs,
         sync: if args.sync {
             lsm::SyncPolicy::Always
@@ -1259,6 +1264,7 @@ fn one_fill(args: &Args, wl: &str, run_index: usize) {
             "compaction_threads": (args.engine == "lsm").then_some(args.compaction_threads),
             "compaction_pick": (args.engine == "lsm").then_some(args.compaction_pick.as_str()),
             "align_outputs": (args.engine == "lsm").then_some(args.align_outputs),
+            "score_less_in_flight": (args.engine == "lsm").then_some(args.score_less_in_flight),
             "rocksdb": (args.engine == "rocksdb").then_some(ROCKSDB_VERSION),
             "compaction": if args.no_compaction { "off" } else { "on" },
         },
@@ -1382,6 +1388,7 @@ fn one_workload(args: &Args, wl: &str, run_index: usize) {
         "compaction_threads": (args.engine == "lsm").then_some(args.compaction_threads),
         "compaction_pick": (args.engine == "lsm").then_some(args.compaction_pick.as_str()),
         "align_outputs": (args.engine == "lsm").then_some(args.align_outputs),
+        "score_less_in_flight": (args.engine == "lsm").then_some(args.score_less_in_flight),
         "rocksdb_stats": rocksdb_stats_field(args),
         "machine": machine(),
         "load": {

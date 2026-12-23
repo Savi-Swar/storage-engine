@@ -115,7 +115,7 @@ impl DbInner {
         let ok = |c: Compaction| c.disjoint_from(running).then_some(c);
         // Levels due by size, highest score first.
         let mut due: Vec<(usize, f64)> = (0..v.levels.len() - 1)
-            .map(|l| (l, self.level_score(&v, l)))
+            .map(|l| (l, self.level_score(&v, l, running)))
             .filter(|(_, s)| *s >= 1.0)
             .collect();
         due.sort_by(|a, b| b.1.total_cmp(&a.1));
@@ -230,11 +230,25 @@ impl DbInner {
         });
     }
 
-    fn level_score(&self, v: &Version, level: usize) -> f64 {
-        if level == 0 {
-            v.levels[0].len() as f64 / self.opts.l0_compaction_trigger as f64
+    /// A level's size over its target (L0: files over the trigger). With
+    /// `score_less_in_flight`, less what compactions in flight are taking
+    /// out of it (`Running::input_size`: bytes, or L0 files).
+    fn level_score(&self, v: &Version, level: usize, running: &[Running]) -> f64 {
+        let in_flight: u64 = if self.opts.score_less_in_flight {
+            running
+                .iter()
+                .filter(|r| r.level == level)
+                .map(|r| r.input_size)
+                .sum()
         } else {
-            v.level_bytes(level) as f64 / self.max_bytes_for_level(level) as f64
+            0
+        };
+        if level == 0 {
+            let files = (v.levels[0].len() as u64).saturating_sub(in_flight);
+            files as f64 / self.opts.l0_compaction_trigger as f64
+        } else {
+            let bytes = v.level_bytes(level).saturating_sub(in_flight);
+            bytes as f64 / self.max_bytes_for_level(level) as f64
         }
     }
 

@@ -62,6 +62,14 @@ pub struct Options {
     /// Which file of a level (L1 and deeper) a size-triggered compaction
     /// pushes down.
     pub compaction_pick: CompactionPick,
+    /// Score a level by what is left of it once the compactions in flight
+    /// out of it finish: its bytes (L0: its file count) less those of its
+    /// files already being compacted, as RocksDB does. Off (the default),
+    /// a level counts whole, so with several threads a level already back
+    /// under its target can start more compactions (the pick study,
+    /// `results/pick-study/`). With one thread nothing is in flight at a
+    /// pick, so this changes nothing there.
+    pub score_less_in_flight: bool,
     /// Cut a compaction's output files at the boundaries of the files two
     /// levels down (the "grandparents"), as RocksDB's
     /// `level_compaction_dynamic_file_size` (on by default since 7.8)
@@ -118,6 +126,7 @@ impl Default for Options {
             disable_auto_compaction: false,
             compaction_threads: 1,
             compaction_pick: CompactionPick::RoundRobin,
+            score_less_in_flight: false,
             align_compaction_outputs: false,
             handoff_spin: Duration::from_micros(50),
         }

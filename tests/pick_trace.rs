@@ -115,3 +115,51 @@ fn the_trace_matches_the_counters_on_four_threads() {
 fn the_trace_is_off_and_absent_by_default() {
     check(4, CompactionPick::MinOverlap, false);
 }
+
+/// Background picks only (the trace before any `compact_all`) of a
+/// 4-thread run. Returns (picks from L1 or below, over-picks): picks made
+/// when the level, less its bytes already in flight, was under its target.
+/// L0 picks are counted the same way in files against the trigger.
+fn over_picks(pick: CompactionPick, score_less_in_flight: bool) -> (usize, usize) {
+    let dir = tempfile::tempdir().unwrap();
+    let o = Options {
+        score_less_in_flight,
+        ..opts(4, pick)
+    };
+    let db = Db::open(dir.path(), o).unwrap();
+    db.trace_picks(true);
+    let mut rng = StdRng::seed_from_u64(11);
+    for op in 0..12_000u32 {
+        let k = format!("k{:06}", rng.gen_range(0..6_000u32));
+        db.put(k.as_bytes(), format!("{op}-{}", "x".repeat(80)).as_bytes())
+            .unwrap();
+    }
+    let s = db.stats();
+    let deep = s.picks.iter().filter(|p| p.level >= 1).count();
+    let over = s
+        .picks
+        .iter()
+        .filter(|p| p.level_size - p.level_in_flight < p.level_target)
+        .count();
+    (deep, over)
+}
+
+#[test]
+fn scoring_less_in_flight_leaves_no_over_pick() {
+    for pick in [CompactionPick::RoundRobin, CompactionPick::MinOverlap] {
+        let (deep, over) = over_picks(pick, true);
+        assert!(deep > 10, "{pick:?}: only {deep} picks from L1 or below");
+        assert_eq!(over, 0, "{pick:?}: over-picks with score_less_in_flight");
+    }
+}
+
+#[test]
+fn counting_levels_whole_over_picks_on_four_threads() {
+    // The default: the same workload makes over-picks, so the test above
+    // fails if the option stops doing anything.
+    let total: usize = [CompactionPick::RoundRobin, CompactionPick::MinOverlap]
+        .into_iter()
+        .map(|pick| over_picks(pick, false).1)
+        .sum();
+    assert!(total > 0, "no over-pick with levels counted whole");
+}
