@@ -19,9 +19,9 @@ M=[
   "                    if self.meta.is_none() || super::rt::now() >= deadline {",
   "                    if true || self.meta.is_none() || super::rt::now() >= deadline {",
   "meta_client", "a_shard_without_a_quorum_for_longer_than_the_probe_is_tried_until_it_answers", False),
- ("K4 a read in the range a merge is absorbing is served before MergeEnd", SRV,
-  "        let in_merge = |k: &[u8]| k >= old_end.as_slice();",
-  "        let in_merge = |k: &[u8]| false && k >= old_end.as_slice();",
+ ("K4 a held read in the range a merge is absorbing is served before MergeEnd", SRV,
+  "            let mut placed = self.placement(&r.request.kind, &bounds);\n",
+  "            let mut placed = self.placement(&r.request.kind, &bounds);\n            // mutant: serve a held read whose range is still being absorbed\n            if matches!(placed, Some(ResponseBody::Timeout)) {\n                placed = None;\n            }\n",
   "merge_held_reads", "a_held_read_served_during_a_merge_waits_for_the_absorbed_rows", False),
  ("K5 a snapshot leaves out the shard map", SRV,
   "        if let Some(v) = self.db().get(META_MAP)? {\n            out.push((META_MAP.to_vec(), v));\n        }\n        Ok(out)",
@@ -30,9 +30,13 @@ M=[
  ("K6 the hold counts are published as 0", SRV,
   "            .store(self.holds.holds() as u64, Ordering::Relaxed);\n        s.row_hold_waiters\n            .store(self.holds.waiters() as u64, Ordering::Relaxed);",
   "            .store(0, Ordering::Relaxed);\n        s.row_hold_waiters\n            .store(0, Ordering::Relaxed);",
-  "txn", "injected_a_retry_after_a_leader_move_finds_the_row_free", True),
+  "txn", "a_retry_after_a_leader_move_finds_the_row_free", False),
+ ("K6s the hold counts are published as 0, whole txn suite", SRV,
+  "            .store(self.holds.holds() as u64, Ordering::Relaxed);\n        s.row_hold_waiters\n            .store(self.holds.waiters() as u64, Ordering::Relaxed);",
+  "            .store(0, Ordering::Relaxed);\n        s.row_hold_waiters\n            .store(0, Ordering::Relaxed);",
+  "txn", None, False),
  ("control: a comment", SRV, "    fn publish_holds(&self) {", "    fn publish_holds(&self) { // control",
-  "txn", "injected_a_retry_after_a_leader_move_finds_the_row_free", True),
+  "txn", "a_retry_after_a_leader_move_finds_the_row_free", False),
 ]
 only = sys.argv[1] if len(sys.argv) > 1 else ""
 for name, f, a, b, tbin, test, txn in M:
@@ -42,7 +46,7 @@ for name, f, a, b, tbin, test, txn in M:
     open(f,"w").write(t.replace(a,b))
     if txn: open("tests/txn.rs","a").write(TXN_TEST)
     t0=time.time()
-    r=subprocess.run(["timeout","600",os.path.expanduser("~/Projects/bin/guarded"),"cargo","test","--release","--test",tbin,"--",test,"--exact","--nocapture"],capture_output=True,text=True,env={**os.environ,"GUARDED_OWNER":"storage-engine"})
+    r=subprocess.run(["timeout","600",os.path.expanduser("~/Projects/bin/guarded"),"cargo","test","--release","--test",tbin,"--"]+([test,"--exact"] if test else [])+["--nocapture"],capture_output=True,text=True,env={**os.environ,"GUARDED_OWNER":"storage-engine"})
     out=r.stdout+r.stderr
     open(os.path.join(COPY, name.split()[0].rstrip(":")+".txt"),"w").write(out)
     built="error[" not in out

@@ -13,7 +13,7 @@ Three of the waits need a small test-only or in-process hook.
 | `sql_schema` `online_build_waits_for_transactions_older_than_the_index`                      | 300 ms after starting the build    | the build is in its barrier (`OnlineOptions::on_barrier`, doc-hidden); the 300 ms that follows is now inside the barrier by construction                        |
 | `meta_client` `a_shard_without_a_quorum_for_longer_than_the_probe_is_tried_until_it_answers` | 3 s after starting the writer      | the writer has asked the meta group twice (`ShardedClient::on_fetch`, doc-hidden)                                                                               |
 | `merge_held_reads` `a_held_read_served_during_a_merge_waits_for_the_absorbed_rows`           | 300 ms after starting the readers  | every held read is admitted (`Status::reads_admitted`)                                                                                                          |
-| `meta` `the_map_survives_restarts_and_reaches_a_lagging_replica_by_snapshot`                 | 1 s before restarting the lagger   | no wait: the others drop every Raft message to and from the lagger before it is queued, from before the writes until it restarts (the server's chaos partition) |
+| `meta` `the_map_survives_restarts_and_reaches_a_lagging_replica_by_snapshot`                 | 1 s before restarting the lagger   | no wait: the others drop every Raft message to and from the lagger before it is queued, from before the writes until it restarts (the server's chaos partition); before the restart, both of them have compacted |
 | `txn` `under_one_leader` (retry after a leader move)                                         | `ROW_HOLD_TTL_MS` + 200 ms         | no replica of either shard has a row hold or a hold waiter left (`Status::row_holds`, `Status::row_hold_waiters`, new)                                          |
 
 ## Injected delays
@@ -22,7 +22,10 @@ Each run makes the event the sleep waited for late, or (J6) leaves state the sle
 assumed was gone, and runs the one test. "Before" is main `6b9a6f1`; "after" is
 this branch at `c46bdc9`. The runner is `inject.py`; J6 adds the test in
 `txn-injected-test.rs` (the "before" copy calls `under_one_leader` without the
-cluster). A verdict is the run's own `test result:` line.
+cluster). That test is now committed as `tests/txn.rs`
+`a_retry_after_a_leader_move_finds_the_row_free`, so `cargo test` runs the
+hold counters and `under_one_leader`'s wait. A verdict is the run's own
+`test result:` line.
 
 | run | injected                                                  | before | after |
 | --- | --------------------------------------------------------- | ------ | ----- |
@@ -48,24 +51,34 @@ compaction can wait in its queue.
 
 ## Mutants
 
-Each mutant breaks the property its test is there to check, on this branch at
-`c46bdc9`. The runner is `mutants.py`. Each restores the files from a copy keyed
+Each mutant breaks the property its test is there to check. K1, K2 and K5 ran
+on this branch at `c46bdc9`; K3, K4, K6, K6s and the control at `7ecf31e`, after
+the review changes (the committed txn test, the meta_client wait failing as soon
+as the write ends, the meta wait for both replicas). The runner is `mutants.py`. Each restores the files from a copy keyed
 by path afterwards; `git status` was clean after every run.
 
 | mutant                                                                  | test                | result |
 | ----------------------------------------------------------------------- | ------------------- | ------ |
-| K1 a write logged behind a split is applied, not redirected             | `rebalance`         | FAILED |
-| K2 the index build skips its barrier                                    | `sql_schema`        | FAILED |
-| K3 the client gives up after one silent probe                           | `meta_client`       | FAILED |
-| K4 a read in the range a merge is absorbing is served before `MergeEnd` | `merge_held_reads`  | FAILED |
-| K5 a snapshot leaves out the shard map                                  | `meta`              | FAILED |
-| K6 the hold counts are published as 0                                   | `txn` (the J6 test) | FAILED |
-| control: a comment                                                      | `txn` (the J6 test) | ok     |
+| K1 a write logged behind a split is applied, not redirected | `rebalance` | FAILED |
+| K2 the index build skips its barrier | `sql_schema` | FAILED |
+| K3 the client gives up after one silent probe | `meta_client` | FAILED |
+| K4 a held read in the range a merge is absorbing is served before `MergeEnd` | `merge_held_reads` | FAILED |
+| K5 a snapshot leaves out the shard map | `meta` | FAILED |
+| K6 the hold counts are published as 0 | `txn` `a_retry_after_a_leader_move_finds_the_row_free` | FAILED |
+| K6s the same, against the whole committed `txn` suite | `txn` | FAILED |
+| control: a comment | `txn` `a_retry_after_a_leader_move_finds_the_row_free` | ok |
 
-The first K4 tried, `K4-serve-bounds.txt` (a held read served with no second
-look at the bounds, i.e. `reads-skip-serve-bounds` on), survived. It is not what
-this test checks: the bounds contain the absorbing range again once `MergeBegin`
-has applied. The test guards `touches_absorbed_range`, which the K4 above breaks.
+K3 now fails at once, "the write ended, done or given up, after 1 fetches",
+not at the wait's 30 s deadline. K4 dies where the held reads are judged: gets
+answered "absent" and scans with 5 rows, served mid-merge. K6s fails
+in `a_retry_after_a_leader_move_finds_the_row_free` only.
+
+Two earlier K4s are kept. `K4-serve-bounds.txt` (a held read served with no
+second look at the bounds, `reads-skip-serve-bounds` on) survived: the bounds
+contain the absorbing range again once `MergeBegin` has applied.
+`K4-absorbed-put.txt` (`touches_absorbed_range` always false) was killed, but by
+the test's put into the absorbed range, before the held reads were judged; the
+K4 above breaks only the serve-time check, so admission still refuses that put.
 
 ## The unsure one: `lock_retry` `a_lock_released_within_the_bound_is_taken`
 
