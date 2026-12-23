@@ -1,0 +1,667 @@
+{
+ "_doc": "UNSCORED exploration of replicated write throughput on one 4-vCPU runner (docs/cluster-throughput.md). Written by summarize.py.",
+ "jobs": [
+  {
+   "harness": "v1",
+   "offload_run": 51135050036,
+   "job_rc": 0,
+   "commit": "b7f18042d9fe09f2b1b811e515f13fb3e0591282",
+   "cpu": "AMD EPYC 9V45 96-Core Processor",
+   "rows": 26,
+   "rows_with_read_errors": 15,
+   "errored_rows_all_answered": 15,
+   "not_leader_answers": 21363940,
+   "client_cpu_share": {
+    "min": 0.093,
+    "max": 0.5845
+   }
+  },
+  {
+   "harness": "v1",
+   "offload_run": 51135094886,
+   "job_rc": 0,
+   "commit": "b7f18042d9fe09f2b1b811e515f13fb3e0591282",
+   "cpu": "AMD EPYC 9V45 96-Core Processor",
+   "rows": 26,
+   "rows_with_read_errors": 15,
+   "errored_rows_all_answered": 15,
+   "not_leader_answers": 20994976,
+   "client_cpu_share": {
+    "min": 0.10925,
+    "max": 0.59475
+   }
+  },
+  {
+   "harness": "v2",
+   "offload_run": 51139921401,
+   "job_rc": 0,
+   "commit": "204f28f5094022192d69edf2de505e5b6db74ab3",
+   "cpu": "AMD EPYC 9V45 96-Core Processor",
+   "rows": 32,
+   "configs": {
+    "s1-c1-d512": {
+     "min": 18062.3,
+     "max": 19591.5,
+     "runs": 2
+    },
+    "s1-c1-d64": {
+     "min": 15012.1,
+     "max": 16214.2,
+     "runs": 2
+    },
+    "s1-c4-d64": {
+     "min": 19042.0,
+     "max": 19048.5,
+     "runs": 2
+    },
+    "s1-c4-d64-e50": {
+     "min": 17079.6,
+     "max": 18095.9,
+     "runs": 2
+    },
+    "s12-c1-d512": {
+     "min": 65726.7,
+     "max": 66916.4,
+     "runs": 2
+    },
+    "s12-c1-d64": {
+     "min": 52230.6,
+     "max": 54808.2,
+     "runs": 2
+    },
+    "s12-c4-d64": {
+     "min": 58589.3,
+     "max": 63537.5,
+     "runs": 2
+    },
+    "s12-c4-d64-e50": {
+     "min": 57713.8,
+     "max": 63464.2,
+     "runs": 2
+    },
+    "s3-c1-d512": {
+     "min": 35627.2,
+     "max": 35725.0,
+     "runs": 2
+    },
+    "s3-c1-d64": {
+     "min": 31639.8,
+     "max": 33963.6,
+     "runs": 2
+    },
+    "s3-c4-d64": {
+     "min": 34974.1,
+     "max": 38642.8,
+     "runs": 2
+    },
+    "s3-c4-d64-e50": {
+     "min": 35768.7,
+     "max": 37574.2,
+     "runs": 2
+    },
+    "s6-c1-d512": {
+     "min": 49173.3,
+     "max": 51900.2,
+     "runs": 2
+    },
+    "s6-c1-d64": {
+     "min": 44725.1,
+     "max": 44741.0,
+     "runs": 2
+    },
+    "s6-c4-d64": {
+     "min": 45857.4,
+     "max": 47767.7,
+     "runs": 2
+    },
+    "sync-s1-c1-d64": {
+     "min": 16016.7,
+     "max": 16016.7,
+     "runs": 1
+    },
+    "sync-s3-c1-d64": {
+     "min": 27797.2,
+     "max": 27797.2,
+     "runs": 1
+    }
+   },
+   "default_by_shards": {
+    "1": {
+     "min": 15012.1,
+     "max": 19591.5,
+     "runs": 6
+    },
+    "3": {
+     "min": 31639.8,
+     "max": 38642.8,
+     "runs": 6
+    },
+    "6": {
+     "min": 44725.1,
+     "max": 51900.2,
+     "runs": 6
+    },
+    "12": {
+     "min": 52230.6,
+     "max": 66916.4,
+     "runs": 6
+    }
+   },
+   "unanswered": 0,
+   "reroutes": 610,
+   "not_leader_answers": 92526,
+   "elections": 356,
+   "elections_e50": 3,
+   "elections_default": 348,
+   "elections_default_same_configs": 62,
+   "elections_default_1_shard": 18,
+   "fsync": {
+    "1": {
+     "ok_per_sec": 16016.7,
+     "no_sync": [
+      15012.1,
+      16214.2
+     ]
+    },
+    "3": {
+     "ok_per_sec": 27797.2,
+     "no_sync": [
+      31639.8,
+      33963.6
+     ]
+    }
+   },
+   "client_cpu_share": {
+    "min": 0.11875,
+    "max": 0.625
+   },
+   "machine_cpu_share_mean_1_shard": 0.7152916666666668,
+   "machine_cpu_share_mean_3_shards_up": {
+    "3": 0.9532777777777777,
+    "6": 0.9867916666666666,
+    "12": 0.9917812500000001
+   },
+   "max_errors_per_run": 0,
+   "runs_at_error_cap": 0
+  },
+  {
+   "harness": "v2",
+   "offload_run": 51139969071,
+   "job_rc": 0,
+   "commit": "204f28f5094022192d69edf2de505e5b6db74ab3",
+   "cpu": "Intel(R) Xeon(R) 6975P-C",
+   "rows": 32,
+   "configs": {
+    "s1-c1-d512": {
+     "min": 22051.2,
+     "max": 24243.1,
+     "runs": 2
+    },
+    "s1-c1-d64": {
+     "min": 20654.9,
+     "max": 22444.8,
+     "runs": 2
+    },
+    "s1-c4-d64": {
+     "min": 19948.9,
+     "max": 21160.7,
+     "runs": 2
+    },
+    "s1-c4-d64-e50": {
+     "min": 19602.4,
+     "max": 20332.4,
+     "runs": 2
+    },
+    "s12-c1-d512": {
+     "min": 82426.3,
+     "max": 82675.7,
+     "runs": 2
+    },
+    "s12-c1-d64": {
+     "min": 66651.0,
+     "max": 67033.9,
+     "runs": 2
+    },
+    "s12-c4-d64": {
+     "min": 70720.5,
+     "max": 74594.2,
+     "runs": 2
+    },
+    "s12-c4-d64-e50": {
+     "min": 82085.9,
+     "max": 82959.9,
+     "runs": 2
+    },
+    "s3-c1-d512": {
+     "min": 45147.1,
+     "max": 45596.4,
+     "runs": 2
+    },
+    "s3-c1-d64": {
+     "min": 41013.9,
+     "max": 42539.6,
+     "runs": 2
+    },
+    "s3-c4-d64": {
+     "min": 40183.7,
+     "max": 41443.2,
+     "runs": 2
+    },
+    "s3-c4-d64-e50": {
+     "min": 43784.9,
+     "max": 44189.0,
+     "runs": 2
+    },
+    "s6-c1-d512": {
+     "min": 64053.1,
+     "max": 64228.3,
+     "runs": 2
+    },
+    "s6-c1-d64": {
+     "min": 54388.0,
+     "max": 56648.2,
+     "runs": 2
+    },
+    "s6-c4-d64": {
+     "min": 53404.5,
+     "max": 54989.3,
+     "runs": 2
+    },
+    "sync-s1-c1-d64": {
+     "min": 21575.9,
+     "max": 21575.9,
+     "runs": 1
+    },
+    "sync-s3-c1-d64": {
+     "min": 31614.2,
+     "max": 31614.2,
+     "runs": 1
+    }
+   },
+   "default_by_shards": {
+    "1": {
+     "min": 19948.9,
+     "max": 24243.1,
+     "runs": 6
+    },
+    "3": {
+     "min": 40183.7,
+     "max": 45596.4,
+     "runs": 6
+    },
+    "6": {
+     "min": 53404.5,
+     "max": 64228.3,
+     "runs": 6
+    },
+    "12": {
+     "min": 66651.0,
+     "max": 82675.7,
+     "runs": 6
+    }
+   },
+   "unanswered": 0,
+   "reroutes": 756,
+   "not_leader_answers": 105431,
+   "elections": 409,
+   "elections_e50": 1,
+   "elections_default": 402,
+   "elections_default_same_configs": 95,
+   "elections_default_1_shard": 17,
+   "fsync": {
+    "1": {
+     "ok_per_sec": 21575.9,
+     "no_sync": [
+      20654.9,
+      22444.8
+     ]
+    },
+    "3": {
+     "ok_per_sec": 31614.2,
+     "no_sync": [
+      41013.9,
+      42539.6
+     ]
+    }
+   },
+   "client_cpu_share": {
+    "min": 0.066,
+    "max": 0.48275
+   },
+   "machine_cpu_share_mean_1_shard": 0.8417499999999999,
+   "machine_cpu_share_mean_3_shards_up": {
+    "3": 0.9818611111111112,
+    "6": 0.9862500000000001,
+    "12": 0.98778125
+   },
+   "max_errors_per_run": 0,
+   "runs_at_error_cap": 0
+  },
+  {
+   "harness": "v3",
+   "offload_run": 51142629512,
+   "job_rc": 0,
+   "commit": "0b156276caaba765affbe9d8d352a9fd2ce18d95",
+   "cpu": "AMD EPYC 9V74 80-Core Processor",
+   "rows": 32,
+   "configs": {
+    "s1-c1-d512": {
+     "min": 17505.5,
+     "max": 18230.2,
+     "runs": 2
+    },
+    "s1-c1-d64": {
+     "min": 15668.2,
+     "max": 17021.2,
+     "runs": 2
+    },
+    "s1-c4-d64": {
+     "min": 18080.2,
+     "max": 18492.4,
+     "runs": 2
+    },
+    "s1-c4-d64-e50": {
+     "min": 16065.0,
+     "max": 17115.0,
+     "runs": 2
+    },
+    "s12-c1-d512": {
+     "min": 55396.1,
+     "max": 57640.1,
+     "runs": 2
+    },
+    "s12-c1-d64": {
+     "min": 40313.3,
+     "max": 41551.8,
+     "runs": 2
+    },
+    "s12-c4-d64": {
+     "min": 54512.8,
+     "max": 54798.9,
+     "runs": 2
+    },
+    "s12-c4-d64-e50": {
+     "min": 54629.9,
+     "max": 57852.6,
+     "runs": 2
+    },
+    "s3-c1-d512": {
+     "min": 34832.4,
+     "max": 35065.0,
+     "runs": 2
+    },
+    "s3-c1-d64": {
+     "min": 28443.5,
+     "max": 29757.7,
+     "runs": 2
+    },
+    "s3-c4-d64": {
+     "min": 28842.6,
+     "max": 34432.4,
+     "runs": 2
+    },
+    "s3-c4-d64-e50": {
+     "min": 29852.1,
+     "max": 34518.4,
+     "runs": 2
+    },
+    "s6-c1-d512": {
+     "min": 46849.2,
+     "max": 47203.1,
+     "runs": 2
+    },
+    "s6-c1-d64": {
+     "min": 36629.0,
+     "max": 36875.5,
+     "runs": 2
+    },
+    "s6-c4-d64": {
+     "min": 40429.9,
+     "max": 42345.7,
+     "runs": 2
+    },
+    "sync-s1-c1-d64": {
+     "min": 10375.6,
+     "max": 10375.6,
+     "runs": 1
+    },
+    "sync-s3-c1-d64": {
+     "min": 21061.9,
+     "max": 21061.9,
+     "runs": 1
+    }
+   },
+   "default_by_shards": {
+    "1": {
+     "min": 15668.2,
+     "max": 18492.4,
+     "runs": 6
+    },
+    "3": {
+     "min": 28443.5,
+     "max": 35065.0,
+     "runs": 6
+    },
+    "6": {
+     "min": 36629.0,
+     "max": 47203.1,
+     "runs": 6
+    },
+    "12": {
+     "min": 40313.3,
+     "max": 57640.1,
+     "runs": 6
+    }
+   },
+   "unanswered": 0,
+   "reroutes": 557,
+   "not_leader_answers": 82091,
+   "elections": 329,
+   "elections_e50": 4,
+   "elections_default": 324,
+   "elections_default_same_configs": 56,
+   "elections_default_1_shard": 10,
+   "fsync": {
+    "1": {
+     "ok_per_sec": 10375.6,
+     "no_sync": [
+      15668.2,
+      17021.2
+     ]
+    },
+    "3": {
+     "ok_per_sec": 21061.9,
+     "no_sync": [
+      28443.5,
+      29757.7
+     ]
+    }
+   },
+   "late_max_ms": 481,
+   "late_answers": 41751,
+   "readback": 0,
+   "error_messages": 205,
+   "error_messages_all_answered": 205,
+   "client_cpu_share": {
+    "min": 0.13775,
+    "max": 0.65275
+   },
+   "machine_cpu_share_mean_1_shard": 0.76425,
+   "machine_cpu_share_mean_3_shards_up": {
+    "3": 0.9624444444444445,
+    "6": 0.9891666666666666,
+    "12": 0.9915
+   },
+   "max_errors_per_run": 20,
+   "runs_at_error_cap": 6
+  },
+  {
+   "harness": "v3",
+   "offload_run": 51142675550,
+   "job_rc": 0,
+   "commit": "0b156276caaba765affbe9d8d352a9fd2ce18d95",
+   "cpu": "AMD EPYC 9V74 80-Core Processor",
+   "rows": 32,
+   "configs": {
+    "s1-c1-d512": {
+     "min": 16154.3,
+     "max": 18296.5,
+     "runs": 2
+    },
+    "s1-c1-d64": {
+     "min": 15181.8,
+     "max": 15188.4,
+     "runs": 2
+    },
+    "s1-c4-d64": {
+     "min": 13947.7,
+     "max": 15015.1,
+     "runs": 2
+    },
+    "s1-c4-d64-e50": {
+     "min": 17113.2,
+     "max": 18308.8,
+     "runs": 2
+    },
+    "s12-c1-d512": {
+     "min": 55925.9,
+     "max": 59775.4,
+     "runs": 2
+    },
+    "s12-c1-d64": {
+     "min": 44996.8,
+     "max": 45196.8,
+     "runs": 2
+    },
+    "s12-c4-d64": {
+     "min": 54256.0,
+     "max": 54909.3,
+     "runs": 2
+    },
+    "s12-c4-d64-e50": {
+     "min": 54878.1,
+     "max": 57269.3,
+     "runs": 2
+    },
+    "s3-c1-d512": {
+     "min": 34725.4,
+     "max": 35279.3,
+     "runs": 2
+    },
+    "s3-c1-d64": {
+     "min": 28907.3,
+     "max": 30121.6,
+     "runs": 2
+    },
+    "s3-c4-d64": {
+     "min": 30991.9,
+     "max": 32238.3,
+     "runs": 2
+    },
+    "s3-c4-d64-e50": {
+     "min": 31517.5,
+     "max": 34671.8,
+     "runs": 2
+    },
+    "s6-c1-d512": {
+     "min": 47055.1,
+     "max": 47515.3,
+     "runs": 2
+    },
+    "s6-c1-d64": {
+     "min": 38511.3,
+     "max": 39471.9,
+     "runs": 2
+    },
+    "s6-c4-d64": {
+     "min": 43154.1,
+     "max": 45509.7,
+     "runs": 2
+    },
+    "sync-s1-c1-d64": {
+     "min": 14062.5,
+     "max": 14062.5,
+     "runs": 1
+    },
+    "sync-s3-c1-d64": {
+     "min": 20666.6,
+     "max": 20666.6,
+     "runs": 1
+    }
+   },
+   "default_by_shards": {
+    "1": {
+     "min": 13947.7,
+     "max": 18296.5,
+     "runs": 6
+    },
+    "3": {
+     "min": 28907.3,
+     "max": 35279.3,
+     "runs": 6
+    },
+    "6": {
+     "min": 38511.3,
+     "max": 47515.3,
+     "runs": 6
+    },
+    "12": {
+     "min": 44996.8,
+     "max": 59775.4,
+     "runs": 6
+    }
+   },
+   "unanswered": 0,
+   "reroutes": 487,
+   "not_leader_answers": 71676,
+   "elections": 277,
+   "elections_e50": 0,
+   "elections_default": 276,
+   "elections_default_same_configs": 58,
+   "elections_default_1_shard": 25,
+   "fsync": {
+    "1": {
+     "ok_per_sec": 14062.5,
+     "no_sync": [
+      15181.8,
+      15188.4
+     ]
+    },
+    "3": {
+     "ok_per_sec": 20666.6,
+     "no_sync": [
+      28907.3,
+      30121.6
+     ]
+    }
+   },
+   "late_max_ms": 93,
+   "late_answers": 39088,
+   "readback": 0,
+   "error_messages": 169,
+   "error_messages_all_answered": 169,
+   "client_cpu_share": {
+    "min": 0.09175,
+    "max": 0.5815
+   },
+   "machine_cpu_share_mean_1_shard": 0.6984583333333333,
+   "machine_cpu_share_mean_3_shards_up": {
+    "3": 0.9584166666666667,
+    "6": 0.9907916666666666,
+    "12": 0.9919375
+   },
+   "max_errors_per_run": 20,
+   "runs_at_error_cap": 4
+  }
+ ],
+ "jobs_total": 6,
+ "usable_runs": 128,
+ "max_ok_per_sec": 82959.9,
+ "unanswered_total": 0,
+ "max_run_cpu_ticks": {
+  "client": 458,
+  "n1": 1168,
+  "n2": 1266,
+  "n3": 1067
+ }
+}

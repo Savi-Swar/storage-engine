@@ -1,0 +1,1 @@
+{"answered":554895,"conns":1,"cpu_ticks":{"client":1191,"n1":210,"n2":1076,"n3":232},"depth":64,"errors":[],"label":"s1-c1-d64-r2","leaders":{"0":2},"ok":96796,"ok_per_sec":9679.6,"samples":{"NotLeader":"NotLeader(None)","Timeout":"Timeout"},"secs":10.0,"sent":554895,"shards":1,"sync":false,"value":100,"warmup":2.0,"window_kinds":{"NotLeader":394730,"Ok":96796,"Timeout":50}}

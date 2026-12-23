@@ -4812,6 +4812,71 @@
      "expr": "grep('tests/admission.rs', r'share >= (0\\.\\d+),') + ' floor'"
     }
    ]
+  },
+  {
+   "text": "| 10-node cluster at 5M writes/s aggregate (Mar to May item) | 5M writes/s | not measured: this project has no 10 machines. At replication factor 3, 5M client writes/s is about 1.5M replica writes/s per node; one unreplicated node wrote 322k to 547k per second on 4 vCPUs (Dec 22, fillrandom), so even free networking on these runners would fall 2.7x to 4.7x short per node. Exploration (Dec 22, 6 jobs, unscored): 3 replicated nodes and their load client on one 4-vCPU runner reached at most 82,960 writes/s, at 12 shards | not measured; open ([notes](docs/cluster-throughput.md)) |",
+   "checks": [
+    {
+     "value": "10-node",
+     "why": "roadmap target (career roadmap, Mar to May row)"
+    },
+    {
+     "value": "5M",
+     "why": "roadmap target, 5M writes/s aggregate"
+    },
+    {
+     "value": "10 machines",
+     "why": "the target's node count, one node per machine"
+    },
+    {
+     "value": "factor 3",
+     "why": "replication factor of the arithmetic: rkv replicates each shard on 3 nodes"
+    },
+    {
+     "value": "1.5M",
+     "expr": "str(5 * 3 / 10) + 'M'"
+    },
+    {
+     "value": "322k",
+     "expr": "k(min(v['variants']['base']['min'] for v in load('results/fillbench/2026-12-22-fill-500k-2/explore/summary.json').values()))"
+    },
+    {
+     "value": "547k",
+     "expr": "k(max(v['variants']['base']['max'] for v in load('results/fillbench/2026-12-22-fill-500k-2/explore/summary.json').values()))"
+    },
+    {
+     "value": "4 vCPUs",
+     "why": "ubuntu-latest runner size, the single-node row's definition (PR 170)"
+    },
+    {
+     "value": "Dec 22",
+     "why": "date of the single-node exploration and of the cluster jobs"
+    },
+    {
+     "value": "2.7x to 4.7x",
+     "expr": "str(round(1.5e6 / max(v['variants']['base']['max'] for v in load('results/fillbench/2026-12-22-fill-500k-2/explore/summary.json').values()), 1)) + 'x to ' + str(round(1.5e6 / min(v['variants']['base']['min'] for v in load('results/fillbench/2026-12-22-fill-500k-2/explore/summary.json').values()), 1)) + 'x'"
+    },
+    {
+     "value": "6 jobs",
+     "expr": "str(load('results/cluster/2026-12-22-explore/summary.json')['jobs_total']) + ' jobs'"
+    },
+    {
+     "value": "3 replicated nodes",
+     "why": "clusterload starts 3 rkv nodes (src/bin/clusterload.rs)"
+    },
+    {
+     "value": "4-vCPU",
+     "why": "ubuntu-latest runners; each job's machine.txt records nproc"
+    },
+    {
+     "value": "82,960",
+     "expr": "'{:,}'.format(round(load('results/cluster/2026-12-22-explore/summary.json')['max_ok_per_sec']))"
+    },
+    {
+     "value": "12 shards",
+     "expr": "[k2 for j in load('results/cluster/2026-12-22-explore/summary.json')['jobs'] if 'configs' in j for k2, c in j['configs'].items() if c['max'] == load('results/cluster/2026-12-22-explore/summary.json')['max_ok_per_sec']][0].split('-')[0][1:] + ' shards'"
+    }
+   ]
   }
  ],
  "other_files": [
