@@ -1,0 +1,32 @@
+   Compiling storage-engine v0.1.0 (<home>/Projects/.storage-session-tools/wt-txnfix)
+warning: constant `HOLD_BOUND_TICKS` is never used
+   --> tests/txn.rs:603:7
+    |
+603 | const HOLD_BOUND_TICKS: u64 = 2 * MAX_HOLD_MS / 5 + 400 + MAX_HOLD_MS / 10;
+    |       ^^^^^^^^^^^^^^^^
+    |
+    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: `storage-engine` (test "txn") generated 1 warning
+    Finished `release` profile [optimized + debuginfo] target(s) in 1m 05s
+     Running tests/txn.rs (target/release/build/storage-engine/78a8b0277479f47e/out/txn-78a8b0277479f47e)
+
+running 1 test
+test a_retry_after_a_leader_move_finds_the_row_free ... FAILED
+
+failures:
+
+---- a_retry_after_a_leader_move_finds_the_row_free stdout ----
+attempt 1: injected: a hold left behind by a leader move; shard 0's leader moved from (1, 2) to (2, 3), dropping its holds: again
+
+thread 'a_retry_after_a_leader_move_finds_the_row_free' (137696997) panicked at tests/txn.rs:631:13:
+holds or waiters never ran out: replica (2, 0) still has 1 after 3 ticks
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    a_retry_after_a_leader_move_finds_the_row_free
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 16 filtered out; finished in 0.45s
+
+error: test failed, to rerun pass `--test txn`
