@@ -1,0 +1,13 @@
+uptime: 11:01  up 19 days, 21:43, 1 user, load averages: 3.44 4.17 4.18
+head: 221269611d02df022e421df4731b1381f2ecc786
+mutant-bound-zero-admission.txt rc=101 wall=62s | test result: FAILED. 0 passed; 3 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.16s
+mutant-no-wait-12x-admission.txt rc=101 wall=82s | test result: FAILED. 0 passed; 3 failed; 0 ignored; 0 measured; 0 filtered out; finished in 20.24s
+mutant-no-wait-12x-leader_status.txt rc=101 wall=27s | test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 20.18s
+after-10x-all-admission.txt rc=101 wall=87s | test result: FAILED. 2 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 34.63s
+after-10x-all-slow_disk.txt rc=101 wall=32s | test result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 25.81s
+after-10x-all-stale_read.txt rc=0 wall=36s | test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 26.66s
+after-10x-all-leader_status.txt rc=0 wall=57s | test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 46.90s
+after-10x-all-rebalance.txt rc=0 wall=137s | test result: ok. 14 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 128.87s
+uptime: 11:09  up 19 days, 21:51, 1 user, load averages: 2.90 3.12 3.70
+probe-10x-floor-off-admission.txt rc=0 wall=82s | test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 2 filtered out; finished in 25.63s
+probe-10x-floor-off-slow_disk.txt rc=0 wall=32s | test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1 filtered out; finished in 22.39s

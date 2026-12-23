@@ -1,5 +1,5 @@
    Compiling storage-engine v0.1.0 (<home>/Projects/.storage-session-tools/wt-elect)
-    Finished `release` profile [optimized + debuginfo] target(s) in 1m 05s
+    Finished `release` profile [optimized + debuginfo] target(s) in 55.54s
      Running tests/admission.rs (target/release/build/storage-engine/2206e10d7a9cc7ab/out/admission-2206e10d7a9cc7ab)
 
 running 3 tests
@@ -11,19 +11,19 @@ failures:
 
 ---- a_leader_that_cannot_commit_holds_at_most_the_pending_bound stdout ----
 
-thread 'a_leader_that_cannot_commit_holds_at_most_the_pending_bound' (138382006) panicked at tests/admission.rs:236:24:
-called `Result::unwrap()` on an `Err` value: Unavailable("127.0.0.1:24102 has no leader")
+thread 'a_leader_that_cannot_commit_holds_at_most_the_pending_bound' (138443362) panicked at tests/admission.rs:236:24:
+called `Result::unwrap()` on an `Err` value: Unavailable("127.0.0.1:25786 has no leader")
 note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
 
 ---- a_read_flood_at_a_slowed_leader_is_refused_past_the_queue_bound stdout ----
 
-thread 'a_read_flood_at_a_slowed_leader_is_refused_past_the_queue_bound' (138382007) panicked at tests/admission.rs:368:24:
-called `Result::unwrap()` on an `Err` value: Unavailable("127.0.0.1:24108 has no leader")
+thread 'a_read_flood_at_a_slowed_leader_is_refused_past_the_queue_bound' (138443363) panicked at tests/admission.rs:368:24:
+called `Result::unwrap()` on an `Err` value: Unavailable("127.0.0.1:25780 has no leader")
 
 ---- a_burst_of_writes_is_bounded_in_the_queue_and_does_not_starve_the_ticks stdout ----
 
-thread 'a_burst_of_writes_is_bounded_in_the_queue_and_does_not_starve_the_ticks' (138382005) panicked at tests/admission.rs:102:24:
-called `Result::unwrap()` on an `Err` value: Unavailable("127.0.0.1:24096 has no leader")
+thread 'a_burst_of_writes_is_bounded_in_the_queue_and_does_not_starve_the_ticks' (138443361) panicked at tests/admission.rs:102:24:
+called `Result::unwrap()` on an `Err` value: Unavailable("127.0.0.1:25774 has no leader")
 
 
 failures:
@@ -31,6 +31,6 @@ failures:
     a_leader_that_cannot_commit_holds_at_most_the_pending_bound
     a_read_flood_at_a_slowed_leader_is_refused_past_the_queue_bound
 
-test result: FAILED. 0 passed; 3 failed; 0 ignored; 0 measured; 0 filtered out; finished in 20.35s
+test result: FAILED. 0 passed; 3 failed; 0 ignored; 0 measured; 0 filtered out; finished in 20.24s
 
 error: test failed, to rerun pass `--test admission`

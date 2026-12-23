@@ -45,15 +45,42 @@ its new shard (`first-cut-12x-rebalance.txt`, line 1134), then at round
 1's redirected put (`second-cut-12x-rebalance.txt`, line 1121). Those led
 to the two child-shard waits and the retry.
 
-Mutants (the `rc=` printed on these lines is not the test's: zsh expanded
-a command substitution before `$?`; read the `test result` lines):
+Mutants, re-run with the exit status captured right after each command
+(`rc.txt`, which also has each command's wall time):
 
-- `ELECTION_ROUNDS = 0`: admission fails at once, "shard 0 has no leader
-  after 2 ticks on every replica (bound 0)"
+- `ELECTION_ROUNDS = 0`: rc 101, admission 0 of 3, failing at once with
+  "shard 0 has no leader after 2 ticks on every replica (bound 0)"
   (`mutant-bound-zero-admission.txt`).
-- `wait_for_leader` returns at once, 12x: admission 0 of 3 and
-  leader_status 0 of 1 at their first request, as before the fix
+- `wait_for_leader` returns at once, 12x elections: rc 101, admission 0 of
+  3 and leader_status 0 of 1 at their first request, as before the fix
   (`mutant-no-wait-12x-*.txt`).
+
+## Headroom to wall deadlines: every tick 10x late
+
+Slowing only elections leaves the deadlines that wait on work after the
+election untested. Hosted macOS runs every tick about 5x late, so the
+five binaries ran with every tick 10x late (`slow_ticks.py . 10`): a pass
+there leaves at least 2x headroom at 5x to every wall deadline in them.
+
+| binary | after, every tick 10x | smallest wall deadline in the file |
+|---|---|---|
+| admission | 2 of 3, 34.63 s; with the tick-share floor off, the third passes in 25.63 s | 20 s (client) |
+| slow_disk | 1 of 2, 25.81 s; with the floor off, the second passes in 22.39 s | 10 s (client at the stalled leader) |
+| stale_read | 2 of 2, 26.66 s | 30 s (client) |
+| leader_status | 1 of 1, 46.90 s | 2 s, on calls that are retried or expected to fail; 20 s on the waits |
+| rebalance | 14 of 14, 128.87 s | 3 s (other tests); 10 s probe and 30 s split in the slow one |
+
+`wait_for_leader`'s own backstop is 600 s per call, and CI's test job
+allows 45 minutes.
+
+The two failures are tick-share floors, not deadlines: "the leader ran 57
+ticks of 572 due (0.100)" (admission, floor 0.1) and "9 ticks of 82 due
+(0.109)" (slow_disk, floor 0.6). Ticks due are counted at 5 ms of wall
+time while the injection schedules one every 50 ms, so the share is about
+0.1 by construction. Those floors check that ticks run on time, which a
+uniform slowdown fails by definition. With only that floor set to 0 as a
+probe (not committed), both tests pass at 10x
+(`probe-10x-floor-off-*.txt`). Files: `after-10x-all-*.txt`.
 
 Load average was 2.88 at the start and 5.93 at the end (uptime lines in
 the run's log). Hosted macOS runs are in the PR, not here.
