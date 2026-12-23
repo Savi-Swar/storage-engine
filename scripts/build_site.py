@@ -849,6 +849,21 @@ def section_slot() -> str:
     )
 
 
+def backup_trend(excluded, bk) -> str:
+    """How backup and restore throughput moved across every run, excluded
+    first (the order they ran in), computed rather than written."""
+    runs = [load(rel(p)) for p in excluded] + bk
+    b = [x["backup_mib_s"] for x in runs]
+    r = [x["restore_mib_s"] for x in runs]
+    fell = lambda v: all(x > y for x, y in zip(v, v[1:]))  # noqa: E731
+    out = "Backup throughput fell from run to run; " if fell(b) else "Backup throughput did not fall from run to run; "
+    if fell(r):
+        return out + "restore's fell from run to run too." if fell(b) else out + "restore's fell from run to run."
+    if r[-1] > r[-2]:
+        return out + "restore's did not (it rose between the last two runs)."
+    return out + "restore's did not."
+
+
 def section_backup() -> str:
     bk = backups()
     if not bk:
@@ -896,7 +911,7 @@ def section_backup() -> str:
             rows,
         )
         + ex_note
-        + f"<p class=meta>Throughput fell from run to run. Each run writes about {2 * bk[0]['backup']['bytes'] / 1e9:.0f} GB (backup plus restore) to the same SSD; sustained-write slowdown is the likely cause but has not been measured separately.</p>"
+        + f"<p class=meta>{backup_trend(excluded, bk)} Each run writes about {2 * bk[0]['backup']['bytes'] / 1e9:.0f} GB (backup plus restore) to the same SSD; sustained writes slowing the SSD may explain backup's fall, but that has not been measured separately.</p>"
         + src(*[rel(p) for p in files("results/backup/*.json") + excluded])
     )
 
