@@ -1,0 +1,9 @@
+
+running 1 test
+test move_replica_is_refused_when_the_replica_or_destination_does_not_fit ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 14 filtered out; finished in 3.22s
+
+   Compiling storage-engine v0.1.0 (/Users/savi/Projects/.storage-session-tools/wt-sleeps)
+    Finished `release` profile [optimized + debuginfo] target(s) in 48.08s
+     Running tests/meta_admin.rs (target/release/build/storage-engine/e3fb677092956eb5/out/meta_admin-e3fb677092956eb5)

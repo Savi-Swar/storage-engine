@@ -1,0 +1,24 @@
+
+running 1 test
+test a_failed_cluster_step_is_judged_by_the_map ... FAILED
+
+failures:
+
+---- a_failed_cluster_step_is_judged_by_the_map stdout ----
+
+thread 'a_failed_cluster_step_is_judged_by_the_map' (135610671) panicked at tests/meta_admin.rs:141:9:
+assertion `left == right` failed: Err(Disconnected)
+  left: None
+ right: Some(Judging(Move { shard: 0, from: 3, to: 9 }))
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    a_failed_cluster_step_is_judged_by_the_map
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 14 filtered out; finished in 10.17s
+
+   Compiling storage-engine v0.1.0 (/Users/savi/Projects/.storage-session-tools/wt-sleeps)
+    Finished `release` profile [optimized + debuginfo] target(s) in 49.17s
+     Running tests/meta_admin.rs (target/release/build/storage-engine/e3fb677092956eb5/out/meta_admin-e3fb677092956eb5)
+error: test failed, to rerun pass `--test meta_admin`
