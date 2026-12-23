@@ -137,9 +137,15 @@ class Corrections(unittest.TestCase):
         r3 = next(r for r in OUT["rounds"] if not sda(r) and r["round"] == 3)
         self.assertLess(r3["ceiling_spread"], 0.02)
         self.assertGreater(r3["backup_over_ceiling"] - 1, r3["ceiling_spread"])
-        self.assertIn(f"agreed within {100 * r3['ceiling_spread']:.1f}%", FLAT)
+        self.assertIn(f"plain copies differed by {100 * r3['ceiling_spread']:.1f}%", FLAT)
         self.assertIn(
-            f"backup ran {100 * (r3['backup_over_ceiling'] - 1):.1f}% and restore {100 * (r3['restore_over_ceiling'] - 1):.1f}% faster",
+            f"backup ran {100 * (r3['backup_over_ceiling'] - 1):.1f}% and restore {100 * (r3['restore_over_ceiling'] - 1):.1f}% faster than their median",
+            FLAT,
+        )
+        rec = json.loads(next((RUNS / r3["attempt"] / "bench/round3").glob("*.json")).read_text())
+        fast = max(rec["ceiling"]["mib_s"])
+        self.assertIn(
+            f"({100 * (rec['backup_mib_s'] / fast - 1):.1f}% and {100 * (rec['restore_mib_s'] / fast - 1):.1f}% faster than the faster copy)",
             FLAT,
         )
         under = [1 - r["restore_over_ceiling"] for r in OUT["rounds"] if sda(r) and abs(1 - r["restore_over_ceiling"]) > r["ceiling_spread"]]

@@ -99,8 +99,9 @@ Projection (`row_1tb`, status "not measured"): 88.3 minutes for backup and 88.6 
   at 0.30% to 0.43% under the ceiling, a real gap, measurable only
   because those ceilings barely move.
 - **On the NVMe runner the plain copy did not bound the copy.** In IDX 1
-  round 3 the two plain copies agreed within 1.5%, yet backup ran 13.4%
-  and restore 15.8% faster than them: the tenth restore round and one of
+  round 3 the two plain copies differed by 1.5%, yet backup ran 13.4%
+  and restore 15.8% faster than their median (12.5% and 14.9% faster
+  than the faster copy): the tenth restore round and one of
   the 4 backup rounds the rule counts. In rounds 1 and 2 the plain copies
   differed by 18% and 24%, more than the gaps. So C3 says little about
   that runner, and C3's lowest ratio (0.928, IDX 1 round 1) comes from
