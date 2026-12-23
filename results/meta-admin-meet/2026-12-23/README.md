@@ -79,15 +79,24 @@ separate change.
 
 ## The change
 
-The test now makes the meeting certain. A doc-hidden hook,
-`MetaAdmin::on_step`, is called when an admin has claimed a step (it is
-pending in the map, not yet run) and when it starts waiting for another
-admin's pending step. The rebalance admin holds its first claim until the
-tick admin reports that it is waiting for it (60 s at most), then goes on.
-After that the two race as before. The test also requires that the tick
-admin found that first move pending, and that it waited at least once.
-Before, it required only one wait or conflict between the two, in either
-direction.
+The test now makes the meeting certain in either order. A doc-hidden
+hook, `MetaAdmin::on_step`, is called when an admin has claimed a step
+(it is pending in the map, not yet run) and when it starts waiting for
+another admin's pending step. Both admins carry it. Whichever claims
+first holds that claim until the other reports waiting for it (60 s at
+most), then goes on; later claims are not held, so what follows races as
+before. The test requires that the other admin found the first claim
+pending, and that it waited at least once. Before, it required only one
+wait or conflict between the two, in either direction.
+
+The first version of this change held only the rebalance admin's first
+claim. Verifier 1 pointed out the order it missed: a tick admin that
+claims first makes every move alone, and that test fails where main's
+passed. In every instrumented run here the rebalance admin claimed first,
+but that is timing too. Two more tests start one admin 1 s late, so each
+order runs on every `cargo test`.
+
+The verification below ran on that first version, at `ccb7905`.
 
 ## Verification of the change
 

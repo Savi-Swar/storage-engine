@@ -65,14 +65,12 @@ class MetaMeetProbe(unittest.TestCase):
             f"three moves stayed between {moves_min[0]} and {moves_min[-1]} ms."
         )
         # The test's own comment cites the same two figures.
+        # Comment markers (//, ///, //!) are dropped so a sentence reads across lines.
         test = (ROOT / "tests" / "meta_admin.rs").read_text()
-        self.assertIn(
-            f"took up to {hi_pre} ms on a loaded runner", " ".join(test.split())
-        )
-        self.assertIn(
-            f"the three moves took as little as {full['moves'][0]} ms",
-            " ".join(test.replace("//", " ").split()),
-        )
+        prose = " ".join(re.sub(r"^\s*//[/!]?", " ", ln) for ln in test.splitlines())
+        prose = " ".join(prose.split())
+        self.assertIn(f"took up to {hi_pre} ms on a loaded runner", prose)
+        self.assertIn(f"the three moves took as little as {full['moves'][0]} ms", prose)
 
     def test_flake_table(self):
         rows = [
