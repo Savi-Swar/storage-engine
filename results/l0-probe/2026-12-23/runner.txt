@@ -1,0 +1,5 @@
+4
+Model name:                              AMD EPYC 9V74 80-Core Processor
+bin target/release/build/storage-engine/7f4da8c2cce8e099/out/ycsb-7f4da8c2cce8e099
+PROBE_DONE
+--- rc=0 seconds=654

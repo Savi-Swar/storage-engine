@@ -1,0 +1,11 @@
+Model name:                              AMD EPYC 7763 64-Core Processor
+6e6b4bcebbc2fe1feee55a540951fcb18e8fd5ac
+clippy rc=0
+harness tests rc=0
+test result: ok. 26 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.08s
+REPEAT pass=150 fail=0
+M1 (flag ignored): failed 5 of 5
+thread 'tests::no_compaction_leaves_rocksdb_with_its_flushes_in_l0' (16923) panicked at src/bin/ycsb.rs:1950:9:
+restored
+VERIFY_DONE
+--- rc=0 seconds=1037

@@ -63,7 +63,8 @@ was built for the default x86 target, as described above.
 | YCSB row, "RocksDB 9.6 us" | `2026-12-11-cache-lock-arms` | Xeon 6975P-C | software | RocksDB's read p99 as a reference | labelled |
 | Write-throughput row's Dec 15 note ("the later fill comparisons with RocksDB, on runners") | points to the two `docs/fillbench.md` runs below | | | | labelled |
 | "RocksDB ran with statistics on" note | `fillbench/2026-12-10-rocksdb-runner`, `2026-12-11-f-statsoff-runner` | Xeon 6975P-C; EPYC 7763 | software, in every arm | RocksDB against itself, statistics on and off | stands: both arms share the build; labelled because RocksDB's absolute rates come from it |
-| Compaction study, and the amplification row of the roadmap table | `compaction/2026-12-08-linux`, `compaction/2026-12-10-linux-statsoff`, `compaction/2026-12-10-offtree`, `compaction/2026-12-10-runner-vs-code` | not recorded for Dec 8; EPYC 7763, Xeon 6975P-C, EPYC 9V74 | software | byte counts: write and space amplification | stands, labelled (see below) |
+| Compaction study (the amplification row's figures before Dec 23) | `compaction/2026-12-08-linux`, `compaction/2026-12-10-linux-statsoff`, `compaction/2026-12-10-offtree`, `compaction/2026-12-10-runner-vs-code` | not recorded for Dec 8; EPYC 7763, Xeon 6975P-C, EPYC 9V74 | software | byte counts: write and space amplification | stands, labelled (see below) |
+| Amplification row of the roadmap table, Dec 23 scored figures | `amp-20` | Xeon 6975P-C, Xeon 6973P-C, EPYC 9V74, EPYC 7763 | hardware (x86-64-v3 + PCLMULQDQ) | byte counts: write and space amplification, scored against a frozen prediction | current |
 
 ### In `docs/`
 

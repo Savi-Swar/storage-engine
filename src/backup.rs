@@ -18,7 +18,7 @@
 //! `ceiling` copies the same files with no CRC, for the device's plain
 //! copy rate in the same window (docs/backup-1tb.md).
 
-use crate::db::{Checkpoint, Db};
+use crate::db::{Checkpoint, Db, RESTORE_MARKER};
 use crate::error::{corrupt, Error, Result};
 use serde::{Deserialize, Serialize};
 use std::fs::{self, File};
@@ -390,30 +390,294 @@ pub fn verify(backup_dir: &Path, threads: usize) -> Result<TransferReport> {
     })
 }
 
-/// Restore the backup in `backup_dir` into `dest` (created; must be empty),
-/// verifying every file. `dest` then opens with `Db::open`.
+/// Stop points for [`restore_until`]: the restore returns at the N-th point
+/// as a killed process would, leaving `dest` as it is. `usize::MAX` never
+/// stops.
+struct Stop(AtomicUsize, std::sync::atomic::AtomicBool);
+
+impl Stop {
+    /// True when the restore must stop here.
+    fn here(&self) -> bool {
+        let left = self.0.load(Ordering::Relaxed);
+        if left == usize::MAX {
+            return false;
+        }
+        if left == 0 {
+            self.1.store(true, Ordering::Relaxed);
+            return true;
+        }
+        self.0.store(left - 1, Ordering::Relaxed);
+        false
+    }
+
+    /// True once the restore has stopped: nothing more may touch `dest`.
+    fn stopped(&self) -> bool {
+        self.1.load(Ordering::Relaxed)
+    }
+
+    fn at(n: usize) -> Stop {
+        Stop(
+            AtomicUsize::new(n),
+            std::sync::atomic::AtomicBool::new(false),
+        )
+    }
+}
+
+/// `copy_crc` with a stop point once half of the file is written (before
+/// its sync). `Ok(None)`: stopped. Timed into `meter` like [`copy_file`].
+fn copy_crc_stoppable(
+    src: &Path,
+    dst: &Path,
+    stop: &Stop,
+    meter: &Meter,
+) -> Result<Option<(u64, u32)>> {
+    let mut p = Phases::default();
+    let (len, mut r, mut w) = timed(&mut p.open_secs, || -> Result<(u64, File, File)> {
+        let len = fs::metadata(src)?.len();
+        let r = File::open(src)?;
+        let w = fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(dst)?;
+        Ok((len, r, w))
+    })?;
+    let mut h = crc32fast::Hasher::new();
+    let mut buf = vec![0u8; BUF];
+    let mut n = 0u64;
+    let mut halfway = false;
+    loop {
+        // Read at most up to the halfway mark first, so a stop there leaves
+        // a file cut at about half its length.
+        let cap = if halfway {
+            BUF
+        } else {
+            (len / 2).saturating_sub(n).clamp(1, BUF as u64) as usize
+        };
+        let k = timed(&mut p.read_secs, || r.read(&mut buf[..cap]))?;
+        if k == 0 {
+            break;
+        }
+        timed(&mut p.crc_secs, || h.update(&buf[..k]));
+        timed(&mut p.write_secs, || w.write_all(&buf[..k]))?;
+        n += k as u64;
+        if !halfway && n >= len / 2 {
+            halfway = true;
+            if stop.here() {
+                return Ok(None);
+            }
+        }
+    }
+    timed(&mut p.sync_secs, || w.sync_all())?;
+    timed(&mut p.open_secs, || drop((r, w)));
+    meter.file_done(&p, n);
+    Ok(Some((n, h.finalize())))
+}
+
+/// An I/O error with the operation and its paths in the message.
+fn io_at(e: std::io::Error, what: String) -> Error {
+    Error::Io(std::io::Error::new(e.kind(), format!("{what}: {e}")))
+}
+
+/// Make `dest` hold the restore marker before anything else of the restore
+/// is in it. `Ok(false)`: stopped. `after_check` runs once `dest` has been
+/// checked, just before the step that makes it marked (a test stands in
+/// for another process there).
+///
+/// - `dest` exists (a symlink is followed): it must be an empty directory.
+///   The marker is created in place, so the directory keeps its mode, owner
+///   and mount; until the marker exists it is as the caller left it. If
+///   anything else appeared in it meanwhile, the marker is removed again
+///   and the restore refused.
+/// - `dest` is absent: the marker is written and synced in a sibling
+///   directory, `.<name>.restoring`, which is then renamed to `dest`, so
+///   `dest` never exists without it. A sibling left by a kill is refused on
+///   the next restore, by name; one left by an error is removed.
+fn create_marked(
+    dest: &Path,
+    backup_dir: &Path,
+    last_sequence: u64,
+    stop: &Stop,
+    after_check: &dyn Fn(),
+) -> Result<bool> {
+    let text = format!(
+        "restore of {} (last sequence {last_sequence}) in progress\n",
+        backup_dir.display()
+    );
+    if dest.exists() {
+        if !dest.is_dir() {
+            return Err(Error::InvalidArgument(format!(
+                "{} is not a directory",
+                dest.display()
+            )));
+        }
+        if fs::read_dir(dest)?.next().is_some() {
+            return Err(Error::InvalidArgument(format!(
+                "{} is not empty; restore into an empty directory (empty this one, or delete \
+                 it, then restore again)",
+                dest.display()
+            )));
+        }
+        after_check();
+        let marker = dest.join(RESTORE_MARKER);
+        let mut f = fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&marker)
+            .map_err(|e| io_at(e, format!("create {}", marker.display())))?;
+        // The marker exists, even empty: `Db::open` refuses from here on.
+        if stop.here() {
+            return Ok(false);
+        }
+        f.write_all(text.as_bytes())?;
+        f.sync_all()?;
+        sync_dir(dest)?;
+        let others = fs::read_dir(dest)?
+            .filter(|e| e.as_ref().map_or(true, |e| e.file_name() != RESTORE_MARKER))
+            .count();
+        if others > 0 {
+            fs::remove_file(&marker)?;
+            return Err(Error::InvalidArgument(format!(
+                "{}: other files appeared in it before the restore marker was written; \
+                 nothing was restored",
+                dest.display()
+            )));
+        }
+        return Ok(true);
+    }
+    if fs::symlink_metadata(dest).is_ok() {
+        // It is there but does not resolve: a symlink to nothing, or a loop.
+        let why = fs::metadata(dest)
+            .err()
+            .map_or_else(String::new, |e| e.to_string());
+        return Err(Error::InvalidArgument(format!(
+            "{} is a symlink that does not resolve ({why})",
+            dest.display()
+        )));
+    }
+    let name = dest
+        .file_name()
+        .ok_or_else(|| Error::InvalidArgument(format!("{}: no directory name", dest.display())))?;
+    let parent = match dest.parent() {
+        Some(p) if !p.as_os_str().is_empty() => p.to_path_buf(),
+        _ => PathBuf::from("."),
+    };
+    fs::create_dir_all(&parent)?;
+    let tmp = parent.join(format!(".{}.restoring", name.to_string_lossy()));
+    if tmp.exists() {
+        return Err(Error::InvalidArgument(format!(
+            "{} exists, left by an interrupted restore; remove it and restore again",
+            tmp.display()
+        )));
+    }
+    fs::create_dir(&tmp).map_err(|e| io_at(e, format!("create {}", tmp.display())))?;
+    // A kill here leaves the sibling without a marker; the next restore
+    // refuses it by name.
+    if stop.here() {
+        return Ok(false);
+    }
+    let marked = (|| -> Result<()> {
+        let mut f = File::create(tmp.join(RESTORE_MARKER))?;
+        f.write_all(text.as_bytes())?;
+        f.sync_all()?;
+        sync_dir(&tmp)?;
+        after_check();
+        fs::rename(&tmp, dest)
+            .map_err(|e| io_at(e, format!("rename {} to {}", tmp.display(), dest.display())))
+    })();
+    if let Err(e) = marked {
+        // The sibling is this restore's own and holds only the marker.
+        let _ = fs::remove_dir_all(&tmp);
+        return Err(e);
+    }
+    if stop.here() {
+        return Ok(false);
+    }
+    sync_dir(&parent)?;
+    Ok(true)
+}
+
+/// Restore the backup in `backup_dir` into `dest` (absent or empty),
+/// verifying every file. `dest` opens with `Db::open` only once the restore
+/// has finished: until then it holds [`RESTORE_MARKER`] and `Db::open`
+/// refuses it.
 pub fn restore(backup_dir: &Path, dest: &Path, threads: usize) -> Result<TransferReport> {
+    let never = Stop::at(usize::MAX);
+    Ok(restore_impl(backup_dir, dest, threads, &never, &|| ())?.expect("never stops"))
+}
+
+/// Test hook: restore on one thread, stopping at stop point `stop` (0 is
+/// the first) as a killed process would. `Ok(None)` when it stopped,
+/// `Ok(Some(_))` when the restore finished first.
+#[doc(hidden)]
+pub fn restore_until(
+    backup_dir: &Path,
+    dest: &Path,
+    stop: usize,
+) -> Result<Option<TransferReport>> {
+    restore_impl(backup_dir, dest, 1, &Stop::at(stop), &|| ())
+}
+
+/// Test hook: restore with `after_check` run between checking `dest` and
+/// marking it, where another process could change `dest`.
+#[doc(hidden)]
+pub fn restore_racing(
+    backup_dir: &Path,
+    dest: &Path,
+    after_check: &dyn Fn(),
+) -> Result<TransferReport> {
+    let never = Stop::at(usize::MAX);
+    Ok(restore_impl(backup_dir, dest, 1, &never, after_check)?.expect("never stops"))
+}
+
+fn restore_impl(
+    backup_dir: &Path,
+    dest: &Path,
+    threads: usize,
+    stop: &Stop,
+    after_check: &dyn Fn(),
+) -> Result<Option<TransferReport>> {
     let t0 = Instant::now();
     let m = read_manifest(backup_dir)?;
-    empty_dir(dest)?;
+    if !create_marked(dest, backup_dir, m.last_sequence, stop, after_check)? {
+        return Ok(None);
+    }
+    if stop.here() {
+        return Ok(None);
+    }
     let data = backup_dir.join("data");
     let staged: Vec<(PathBuf, &BackupFile)> =
         m.files.iter().map(|f| (dest.join(&f.name), f)).collect();
     let meter = Meter::new();
-    parallel(&staged, threads, |(dst, f)| {
-        check(f, copy_crc(&data.join(&f.name), dst, &meter)?)
+    let done = parallel(&staged, threads, |(dst, f)| {
+        if stop.stopped() {
+            return Ok(false);
+        }
+        let Some(got) = copy_crc_stoppable(&data.join(&f.name), dst, stop, &meter)? else {
+            return Ok(false);
+        };
+        check(f, got)?;
+        Ok(!stop.here())
     })?;
+    if done.contains(&false) {
+        return Ok(None);
+    }
     let trace = meter.stop(t0);
     sync_dir(dest)?;
+    if stop.here() {
+        return Ok(None);
+    }
+    // Every file is in place and synced: only now may `dest` open.
+    fs::remove_file(dest.join(RESTORE_MARKER))?;
+    sync_dir(dest)?;
     let secs = t0.elapsed().as_secs_f64();
-    Ok(TransferReport {
+    Ok(Some(TransferReport {
         files: m.files.len(),
         bytes: m.files.iter().map(|f| f.bytes).sum(),
         secs,
         pause_secs: 0.0,
         threads,
         trace: trace.close(secs),
-    })
+    }))
 }
 
 /// The files `ceiling` copies from `dir`: every `*.sst` and the

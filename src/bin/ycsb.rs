@@ -1802,6 +1802,12 @@ mod tests {
 
     /// One small fill, its row read back.
     fn fill_row(engine: &str, extra: &[&str]) -> Value {
+        fill_rows(engine, "40000", extra)
+    }
+
+    /// A fill of `records` records of 100 B with 1 MiB memtables, its row
+    /// read back.
+    fn fill_rows(engine: &str, records: &str, extra: &[&str]) -> Value {
         let dir = tempfile::tempdir().unwrap();
         let json = dir.path().join("rows.jsonl");
         let d = dir.path().join("d");
@@ -1810,7 +1816,7 @@ mod tests {
             "--engine",
             engine,
             "--records",
-            "40000",
+            records,
             "--threads",
             "2",
             "--value-size",
@@ -1884,6 +1890,31 @@ mod tests {
         );
     }
 
+    /// RocksDB's flush jobs: the L0 row's Comp(cnt) in its compaction
+    /// table, where flushes are counted as compactions into L0.
+    #[cfg(feature = "rocksdb-bench")]
+    fn l0_flush_jobs(r: &Value) -> u64 {
+        let cf = r["engine_stats"]["cfstats"].as_str().unwrap();
+        let header = cf
+            .lines()
+            .find(|l| l.starts_with("Level ") && l.contains("Comp(cnt)"))
+            .unwrap();
+        let col = header
+            .split_whitespace()
+            .position(|h| h == "Comp(cnt)")
+            .unwrap();
+        let row = cf
+            .lines()
+            .find(|l| l.trim_start().starts_with("L0 "))
+            .unwrap();
+        // The Size column is two fields ("4.85 MB"), the header's one.
+        row.split_whitespace()
+            .nth(col + 1)
+            .unwrap()
+            .parse()
+            .unwrap()
+    }
+
     #[cfg(feature = "rocksdb-bench")]
     #[test]
     fn no_compaction_leaves_rocksdb_with_its_flushes_in_l0() {
@@ -1899,15 +1930,29 @@ mod tests {
                 })
                 .collect()
         };
-        let on = fill_row("rocksdb", &[]);
+        // With compaction off, writes stop only when 3 immutable memtables
+        // wait (max_write_buffer_number 3, RocksDB 8.10), and one flush job
+        // takes every one waiting: at most 3 per L0 file. 150,000 records
+        // left 22 or 23 files in 150 runs on a runner, and each file holds
+        // at least one memtable, so the fill makes at least 22 (a count set
+        // by the bytes written, not timing). Even if every job took 3, L0
+        // holds at least 8 files, above the trigger of 4: the fill reaches
+        // the point where compaction on would have run by construction, not
+        // by timing. (40,000 records left 5 to 7 files, and 4 once:
+        // results/l0-probe/2026-12-23/.)
+        let records = "150000";
+        let on = fill_rows("rocksdb", records, &[]);
         assert!(
             files(&on)[0] < 4 && files(&on)[1..].iter().sum::<u64>() >= 1,
             "{on}"
         );
-        let off = fill_row("rocksdb", &["--no-compaction"]);
+        let off = fill_rows("rocksdb", records, &["--no-compaction"]);
+        let flush_jobs = l0_flush_jobs(&off);
+        // Every flush job left its file in L0, and nothing moved deeper.
+        assert_eq!(files(&off)[0], flush_jobs, "{off}");
         assert!(files(&off)[0] > 4, "{off}");
         assert_eq!(files(&off)[1..].iter().sum::<u64>(), 0, "{off}");
-        assert_eq!(off["verified"]["rows"], 40000);
+        assert_eq!(off["verified"]["rows"], 150000);
         // RocksDB's own stall and compaction tables are in the row with
         // statistics off.
         let s = &off["engine_stats"];

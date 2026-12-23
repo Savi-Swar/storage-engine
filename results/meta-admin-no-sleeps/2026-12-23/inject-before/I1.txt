@@ -1,0 +1,19 @@
+
+running 1 test
+test an_admin_waits_for_a_pending_change_then_redoes_or_refuses_its_own ... FAILED
+
+failures:
+
+failures:
+    an_admin_waits_for_a_pending_change_then_redoes_or_refuses_its_own
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 14 filtered out; finished in 0.95s
+
+   Compiling storage-engine v0.1.0 (/Users/savi/Projects/.storage-session-tools/wt-meta)
+    Finished `release` profile [optimized + debuginfo] target(s) in 54.14s
+     Running tests/meta_admin.rs (target/release/build/storage-engine/e3fb677092956eb5/out/meta_admin-e3fb677092956eb5)
+
+thread 'an_admin_waits_for_a_pending_change_then_redoes_or_refuses_its_own' (135284146) panicked at tests/meta_admin.rs:378:5:
+assertion failed: (same_waits, other_waits) >= (1, 1)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+error: test failed, to rerun pass `--test meta_admin`

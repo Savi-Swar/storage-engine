@@ -31,10 +31,41 @@ size and CRC, and the checkpoint's last sequence) through a temp file and
 rename, and syncs the directory. A backup directory without
 `backup.json` is incomplete by construction.
 
-`backup::restore(backup, dest, threads)` copies every file into an empty
-directory, recomputing each CRC on the way and failing on the first
-mismatch, size difference or missing file; `dest` then opens with
+`backup::restore(backup, dest, threads)` copies every file into an absent
+or empty directory, recomputing each CRC on the way and failing on the
+first mismatch, size difference or missing file; `dest` then opens with
 `Db::open`. `backup::verify` recomputes the CRCs in place.
+
+A restore is all or nothing to `Db::open`: the target holds a `RESTORING`
+marker before anything else of the restore is in it, the tables and the
+MANIFEST are copied and synced, the directory is synced, and only then is
+the marker removed. `Db::open` refuses a directory with the marker before
+touching it.
+
+- **An existing empty directory** (a symlink to one is followed, as before)
+  gets the marker created in place, so it keeps its mode, owner and mount;
+  until the marker exists it is as the caller left it. If other files
+  appear in it before the marker is written, the marker is removed and the
+  restore refused. A non-empty one is refused before anything is touched:
+  empty it or delete it (it may be a mount point, which only emptying
+  keeps), then restore again. A plain file is refused as not a directory.
+- **An absent target** is created already marked: the marker is written and
+  synced in a sibling directory, `.<name>.restoring`, which is then renamed
+  to the target, so the target never exists without it. A sibling left by a
+  kill makes the next restore refuse, naming it; one left by an error
+  (the rename failing, say, because another process created the target) is
+  removed, and the error names the paths. A symlink that does not resolve
+  (to nothing, or a loop) is refused, with the system's reason.
+
+Nothing else may write to the target while a restore runs. The checks
+above catch another writer that arrives before the marker, or another
+restore marking the same target (the marker is created only if absent),
+but not one that writes among the copied files afterwards.
+
+Before Dec 23 there was no marker, and a restore killed partway could open:
+before the MANIFEST was copied, as a new empty database (which also deleted
+the copied tables as unreferenced), and after it, as a database whose
+MANIFEST named tables that were missing or cut short.
 
 ## Guarantees and their tests (`tests/backup.rs`)
 
@@ -45,6 +76,21 @@ mismatch, size difference or missing file; `dest` then opens with
   fail with the file's name.
 - Backup and restore refuse non-empty targets; a restored copy is
   independent of the source.
+- A restore stopped at any step, as a killed process stops, leaves either
+  no target (with the sibling, which makes the next restore refuse by
+  name) or a target holding the marker and exactly the files copied so far,
+  which `Db::open` refuses, naming the unfinished restore, twice in a row
+  and without changing it; only a finished restore opens, with every key
+  (`tests/backup_interrupted.rs`, into an absent target and into an empty
+  directory). The stop points are marking the target (after the sibling is
+  created and after its rename; or once the marker file exists), the start
+  of the copy, half of each file (written, not synced), each whole file
+  and the directory sync. This models a process kill, not a power loss:
+  what reached the page cache survives it, so the syncs (of each file, the
+  sibling, the target and its parent) are for power loss and are not
+  tested.
+- A refused or failed restore leaves no sibling and leaves a non-empty
+  target as it was; an existing directory keeps its mode.
 
 ## Measuring the target
 
