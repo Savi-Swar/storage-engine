@@ -1151,6 +1151,23 @@ impl Transaction {
         self.writes.get(key)
     }
 
+    /// This transaction's buffered writes to keys in `[start, end)`, in key
+    /// order (`None` is a delete). For range reads that must see them.
+    pub fn written_range<'a>(
+        &'a self,
+        start: &[u8],
+        end: &[u8],
+    ) -> impl Iterator<Item = (&'a [u8], &'a Option<Vec<u8>>)> + 'a {
+        use std::ops::Bound;
+        // `[start, start)` is empty; BTreeMap::range panics on start > end.
+        let end = if start < end { end } else { start };
+        let range = (
+            Bound::Included(start.to_vec()),
+            Bound::Excluded(end.to_vec()),
+        );
+        self.writes.range(range).map(|(k, v)| (k.as_slice(), v))
+    }
+
     /// The key whose commit entry decides the transaction (the smallest
     /// written key), if it writes anything.
     pub fn primary(&self) -> Option<&[u8]> {
