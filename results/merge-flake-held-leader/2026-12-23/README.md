@@ -24,10 +24,13 @@ other than node 1.
 
 ## Fix
 
-While node 1 holds its applies, it sends no Raft message on shard 0
-(`chaos` partition on node 1's shard 0, from nodes 2 and 3). It can win no
-vote; it still receives the leader's messages and answers clients, so it
-is still the lagging follower the test needs. The partition is set once a
+While node 1 holds its applies, it exchanges no Raft message with nodes 2
+and 3 on shard 0 (a `chaos` partition on node 1's shard 0; it drops
+frames both ways, `transport.rs` `Inbox::raft` and `Peers::send`). It can
+win no vote and receives no appends; it still answers clients from its
+frozen pre-merge state, so it is still the lagging follower the test
+needs. With no pre-vote, its term rises while cut off, so lifting the
+partition can force one more election before it catches up. The partition is set once a
 leader other than node 1 is seen, re-checked after, and lifted before the
 release.
 

@@ -1052,9 +1052,12 @@ fn a_follower_lagging_a_merge_does_not_bring_back_the_merged_away_shard() {
     // leader applies nothing, so the merge and every read below would time
     // out. `hold_apply` leaves it electable, and a loaded runner holds
     // elections (PR 184's CI run 51352764504: node 1 won shard 0 at term 5
-    // mid-merge, and the merge timed out on it). While held, node 1 sends
-    // no Raft message on shard 0, so it can win no vote; it still hears
-    // the leader and still answers clients.
+    // mid-merge, and the merge timed out on it). While held, node 1
+    // exchanges no Raft message with nodes 2 and 3 on shard 0 (the chaos
+    // partition drops both directions), so it can win no vote and receives
+    // no appends; it still answers clients from its frozen pre-merge
+    // state. With no pre-vote, its term rises while cut off, so lifting
+    // the partition can force one more election before it catches up.
     let partition = |to: Vec<u64>| {
         let mut c = Client::new(vec![shard_addr(&nodes[&1], 0).unwrap()]);
         c.timeout = Duration::from_secs(2);
