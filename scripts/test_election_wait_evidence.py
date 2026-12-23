@@ -1,8 +1,10 @@
 """results/election-wait-in-ticks/2026-12-23: the README's figures are the logs'.
 
-Every pass count, test-binary time, mutant rc and cited panic site in the
-README is read back from the committed log it names, so an edit to
-either side that breaks the match fails here.
+Both tables, the mutant paragraph (rc, counts, quoted message), the two
+quoted tick-share failures, the local shares, the loads and the cited
+panic sites are read back from the committed files they name, so an
+edit to either side that breaks the match fails here. The README's other
+prose figures (election lengths, deadlines, factors) are not read.
 """
 
 import os
@@ -29,6 +31,15 @@ def result(name):
     assert len(rs) == 1, (name, rs)
     p, f, _, s = rs[0]
     return int(p), int(p) + int(f), s
+
+
+def prose():
+    """The README with runs of whitespace (line wraps) as one space."""
+    return re.sub(r"\s+", " ", text("README.md"))
+
+
+def rcs():
+    return dict(re.findall(r"^(\S+\.txt) rc=(\d+)", text("rc.txt"), re.M))
 
 
 def readme_rows(header):
@@ -81,8 +92,9 @@ class ElectionWaitEvidence(unittest.TestCase):
             "mutant-no-wait-12x-leader_status.txt",
         ):
             self.assertEqual(rc[name], "101", name)
-            p, _, _ = result(name)
+            p, n, _ = result(name)
             self.assertEqual(p, 0, name)
+            self.assertGreater(n, 0, name)
         for b in BINARIES:
             name = f"after-10x-all-{b}.txt"
             p, n, _ = result(name)
@@ -93,6 +105,53 @@ class ElectionWaitEvidence(unittest.TestCase):
         )
         self.assertIn("load averages: 3.44", text("rc.txt"))
         self.assertIn("load averages: 2.90", text("rc.txt"))
+
+    def test_mutant_paragraph_matches_rc_and_logs(self):
+        rc, readme = rcs(), prose()
+        p, n, _ = result("mutant-bound-zero-admission.txt")
+        msg = "shard 0 has no leader after 2 ticks on every replica (bound 0)"
+        self.assertIn(msg, text("mutant-bound-zero-admission.txt"))
+        self.assertIn(
+            f"`ELECTION_ROUNDS = 0`: rc {rc['mutant-bound-zero-admission.txt']}, "
+            f'admission {p} of {n}, failing at once with "{msg}"',
+            readme,
+        )
+        pa, na, _ = result("mutant-no-wait-12x-admission.txt")
+        pl, nl, _ = result("mutant-no-wait-12x-leader_status.txt")
+        r1, r2 = rc["mutant-no-wait-12x-admission.txt"], rc["mutant-no-wait-12x-leader_status.txt"]
+        self.assertEqual(r1, r2)
+        self.assertIn(
+            f"12x elections: rc {r1}, admission {pa} of {na} and leader_status {pl} of {nl} at their first request",
+            readme,
+        )
+
+    def test_quoted_tick_share_failures_and_local_shares(self):
+        readme = prose()
+        for log, quote in (
+            ("after-10x-all-admission.txt", "57 ticks of 572 due (0.100)"),
+            ("after-10x-all-slow_disk.txt", "9 ticks of 82 due (0.109)"),
+        ):
+            self.assertIn(f"ran {quote} during", text(log), log)
+            self.assertIn(quote, readme)
+        for b, label in (("admission", "admission burst"), ("slow_disk", "slow_disk flood")):
+            m = re.search(rf"TICK-SHARE {label}: ([\d.]+) \(.*floor ([\d.]+)\)", text(f"local-plain-tick-share-{b}.txt"))
+            self.assertTrue(m, b)
+            share, floor = re.escape(m.group(1)), re.escape(m.group(2))
+            self.assertRegex(readme, rf"{b} {share} against (its )?{floor}\b")
+            p, n, _ = result(f"local-plain-tick-share-{b}.txt")
+            self.assertEqual(p, n, b)
+            # The floor wherever the README quotes it.
+            self.assertIn(f"({b}, floor {m.group(2)})", readme)
+            self.assertRegex(readme, rf"{b}: every hosted run must read at least [\d.]+ \(.*?its {floor} floor")
+
+    def test_loads_and_probe_rc_lines(self):
+        loads = re.findall(r"^uptime: .*load averages: ([\d.]+) ", text("rc.txt"), re.M)
+        self.assertEqual(len(loads), 2)
+        readme = prose()
+        self.assertIn(f"runs (one-minute average {loads[0]}) and of the floor-off probes ({loads[1]})", readme)
+        rc = rcs()
+        for b in ("admission", "slow_disk"):
+            self.assertEqual(rc[f"probe-10x-floor-off-{b}.txt"], "0", b)
 
     def test_cited_panic_sites_are_in_the_cited_logs(self):
         readme = text("README.md")

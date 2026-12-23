@@ -1120,9 +1120,11 @@ fn a_write_logged_behind_a_split_is_redirected_not_dropped() {
             None => {
                 // The put is logged behind the split and redirected to the
                 // new shard, whose first election (2 to 4 s of ticks) can
-                // outlast the client's 20 s on a slow runner. It never
-                // reached a leader then, so wait for one in ticks and retry
-                // (sessions make the retry exactly-once).
+                // outlast the client's 20 s on a slow runner ("has no
+                // leader" answers its last attempt), so wait for one in
+                // ticks and put again. That is a new write, not a session
+                // retry (every call takes a new sequence number); it is
+                // harmless because it writes the same key and value.
                 if let Err(e) = sharded.put(&k, &new) {
                     assert!(e.to_string().contains("has no leader"), "{e}");
                     let want: Vec<u64> = (0..=new_shard).collect();

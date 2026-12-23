@@ -2,7 +2,7 @@
 
 ## Problem
 
-PR 186's sweep found ten `cl.election_tick = 400` sites: a first election
+PR 186's sweep found nine `cl.election_tick = 400` sites: a first election
 of 400 to 799 ticks (2.0 to 4.0 s at the tests' 5 ms ticks) followed by a
 first request under a 20 s client timeout (30 s in `stale_read.rs`). On
 hosted macOS, where ticks run about 5x late, that election alone takes 10
@@ -20,8 +20,11 @@ replica of the shard is leader. It fails only after every replica has run
 stopped ticking. The nine sites call it after starting their nodes; the
 two child-shard sites call it before first use. In `rebalance.rs` round 1
 the routed put is redirected to the new shard while it elects: if it
-fails with "has no leader" (it never reached a leader), the test waits in
-ticks and retries once; sessions make the retry exactly-once.
+fails with "has no leader" (the answer to the client's last attempt in
+its 20 s), the test waits in ticks and puts again. The second put is a
+new write, not a session retry (the client numbers every call), and it
+is harmless: it writes the same key and value, so the stored row is the
+same whether the first put landed or not.
 
 ## Evidence (local, Mac, Apple Silicon)
 
@@ -88,7 +91,8 @@ probe (not committed), both tests pass at 10x
 On a slow runner the same share moves, so it is now printed on every run
 (a `TICK-SHARE` line written past libtest's capture, so CI logs show it
 on a pass). Before this, no log carried it: CI runs without
-`--nocapture`. Local Mac, plain: admission 0.643 against its 0.1 floor,
+`--nocapture`. Local Mac, plain (`local-plain-tick-share-*.txt`):
+admission 0.643 against its 0.1 floor,
 slow_disk 0.995 against 0.6 (a share is at most 1.0, so a 0.6 floor can
 never have 2x margin; the hosted macOS value decides). Hosted values are
 read from this PR's CI runs and added to its description.
@@ -106,5 +110,9 @@ runs (one-minute average 3.44) and of the floor-off probes (2.90). The
 12x and plain runs' load was not kept in a committed file. Hosted macOS
 runs are in the PR, not here.
 
-`scripts/test_election_wait_evidence.py` pins every count, time, rc and
-cited panic site above to these files.
+`scripts/test_election_wait_evidence.py` checks against these files: both
+tables, the mutant paragraph's rc, counts and quoted message, the two
+quoted tick-share failures, the local shares and their floors, the loads,
+and the cited panic sites. The prose figures it does not read (election
+lengths, client deadlines and the deadline column, slowdown factors, CI
+timings, dates and PR numbers) are not checked.
