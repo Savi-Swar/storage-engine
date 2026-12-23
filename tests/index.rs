@@ -3,7 +3,7 @@
 //! live on different shards, and every row change is one cross-shard
 //! transaction.
 
-use lsm::replicated::index::{IndexDef, IndexError, IndexedTable};
+use lsm::replicated::index::{IndexDef, IndexError, IndexedTable, SCAN_PAGE};
 use lsm::replicated::txn::{self, KeyStatus, Mutation, Outcome, Read, TxnOp, TxnReply};
 use lsm::replicated::{Admin, Client, RequestKind, ResponseBody, ShardMap, ShardedClient};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -540,4 +540,142 @@ fn lookups_cross_a_split_inside_an_index() {
         ["m0", "m2", "m3", "m4", "m5", "z0"]
     );
     assert_eq!(audit(&mut fresh, &tb), 8);
+}
+
+/// One value's entry range holds more raw rows than one scan page (every
+/// version of every entry stays, nothing collects them), and the live
+/// entries sort last: a lookup that read only the first page would miss
+/// them all.
+#[test]
+fn a_lookup_reads_past_the_first_scan_page() {
+    let (_cl, admin) = two_shards();
+    let tb = people();
+    let mut c = client(&admin.map);
+    const ROWS: usize = 700;
+    const DELETED: usize = 600;
+    // One transaction each: one prewrite per shard, not one per row.
+    IndexedTable::run(&mut c, |c, t| {
+        for i in 0..ROWS {
+            tb.put(c, t, format!("p{i:04}").as_bytes(), b"city=v")?;
+        }
+        Ok(())
+    })
+    .unwrap();
+    IndexedTable::run(&mut c, |c, t| {
+        for i in 0..DELETED {
+            tb.delete(c, t, format!("p{i:04}").as_bytes())?;
+        }
+        Ok(())
+    })
+    .unwrap();
+    // The premise: the value's range holds more than a page of raw rows
+    // (a data row and a write record per version of each entry).
+    let raw_rows = c
+        .scan(
+            b"x/people/city/v\x00",
+            Some(b"x/people/city/v\x01"),
+            u64::MAX,
+        )
+        .unwrap()
+        .len() as u64;
+    assert!(raw_rows > 2 * SCAN_PAGE, "{raw_rows} raw rows");
+    let want: Vec<String> = (DELETED..ROWS).map(|i| format!("p{i:04}")).collect();
+    let t = c.begin().unwrap();
+    assert_eq!(pks(&tb.lookup(&mut c, &t, "city", b"v").unwrap()), want);
+    assert_eq!(pks(&tb.range(&mut c, &t, "city", b"", None).unwrap()), want);
+    assert_eq!(pks(&tb.rows(&mut c, &t).unwrap()), want);
+    assert_eq!(tb.audit(&mut c, &t).unwrap(), ROWS - DELETED);
+}
+
+/// One transaction changes a row twice (a, then b, then c): the second
+/// change reads the first from the transaction's own writes, so after the
+/// commit only c's entry is left, with no stale b and a's delete kept.
+#[test]
+fn a_row_changed_twice_in_one_transaction_keeps_one_entry() {
+    let (_cl, admin) = two_shards();
+    let tb = people();
+    let mut c = client(&admin.map);
+    put(&mut c, &tb, "twice", "city=a;email=e1");
+    IndexedTable::run(&mut c, |c, t| {
+        tb.put(c, t, b"twice", b"city=b;email=e2")?;
+        tb.put(c, t, b"twice", b"city=c;email=e3")?;
+        // Inside the transaction, its own writes already read that way.
+        assert_eq!(pks(&tb.lookup(c, t, "city", b"c")?), ["twice"]);
+        assert!(tb.lookup(c, t, "city", b"b")?.is_empty());
+        Ok(())
+    })
+    .unwrap();
+    let t = c.begin().unwrap();
+    for (ix, gone) in [("city", ["a", "b"]), ("email", ["e1", "e2"])] {
+        for v in gone {
+            assert!(
+                tb.lookup(&mut c, &t, ix, v.as_bytes()).unwrap().is_empty(),
+                "{ix} {v}"
+            );
+        }
+    }
+    assert_eq!(
+        pks(&tb.lookup(&mut c, &t, "city", b"c").unwrap()),
+        ["twice"]
+    );
+    assert_eq!(
+        pks(&tb.lookup(&mut c, &t, "email", b"e3").unwrap()),
+        ["twice"]
+    );
+    assert_eq!(
+        pks(&tb.range(&mut c, &t, "city", b"", None).unwrap()),
+        ["twice"]
+    );
+    assert_eq!(tb.audit(&mut c, &t).unwrap(), 2);
+}
+
+/// Values that are byte prefixes of each other ("a", "ab", "ab\0", "abc"):
+/// each lookup returns its own rows and no one else's, and a range ending
+/// at a value excludes it.
+#[test]
+fn a_lookup_of_a_prefix_value_returns_only_its_own_rows() {
+    let (_cl, admin) = two_shards();
+    let tb = people();
+    let mut c = client(&admin.map);
+    let rows: [(&str, &[u8]); 6] = [
+        ("r1", b"a"),
+        ("r2", b"ab"),
+        ("r3", b"ab"),
+        ("r4", b"ab\x00"),
+        ("r5", b"abc"),
+        ("r6", b"abd"),
+    ];
+    IndexedTable::run(&mut c, |c, t| {
+        for (pk, v) in rows {
+            let row = [&b"city="[..], v].concat();
+            tb.put(c, t, pk.as_bytes(), &row)?;
+        }
+        Ok(())
+    })
+    .unwrap();
+    let t = c.begin().unwrap();
+    for v in [&b"a"[..], b"ab", b"ab\x00", b"abc", b"abd"] {
+        let want: Vec<&str> = rows
+            .iter()
+            .filter(|(_, rv)| *rv == v)
+            .map(|(pk, _)| *pk)
+            .collect();
+        assert_eq!(
+            pks(&tb.lookup(&mut c, &t, "city", v).unwrap()),
+            want,
+            "{v:?}"
+        );
+    }
+    assert!(tb.lookup(&mut c, &t, "city", b"").unwrap().is_empty());
+    assert!(tb.lookup(&mut c, &t, "city", b"abcd").unwrap().is_empty());
+    assert_eq!(
+        pks(&tb.range(&mut c, &t, "city", b"ab", Some(b"abc")).unwrap()),
+        ["r2", "r3", "r4"]
+    );
+    assert_eq!(
+        pks(&tb
+            .range(&mut c, &t, "city", b"ab\x00", Some(b"abd"))
+            .unwrap()),
+        ["r4", "r5"]
+    );
 }

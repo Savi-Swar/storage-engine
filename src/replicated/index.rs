@@ -173,7 +173,7 @@ fn valid_name(s: &str) -> bool {
 }
 
 /// How many raw rows one candidate scan asks for at a time.
-const SCAN_PAGE: u64 = 1024;
+pub const SCAN_PAGE: u64 = 1024;
 /// How many times [`IndexedTable::run`] starts a transaction again after a
 /// conflict before it gives up.
 pub const RUN_ATTEMPTS: usize = 200;
