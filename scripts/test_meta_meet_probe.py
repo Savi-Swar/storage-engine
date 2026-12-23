@@ -123,6 +123,42 @@ class MetaMeetProbe(unittest.TestCase):
         )
         self.says("`a_failed_cluster_step_is_judged_by_the_map` failed once")
 
+    def test_symmetric_hold_verification(self):
+        run = re.compile(r"^RUN (\S+) i=\d+ rc=(\d+) (ok|FAIL) ")
+        claim = re.compile(r"\| (\S+) i=\d+ \| test (\w+) \.\.\. first claim: the (\w+) admin")
+        orders = {}
+        for folder, build in (("verify2-release", "release"), ("verify2-debug", "debug")):
+            log = (DIR / folder / "full.txt").read_text()
+            counts = {}
+            for line in log.splitlines():
+                m = run.match(line)
+                if m:
+                    n, ok = counts.get(m[1], (0, 0))
+                    counts[m[1]] = (n + 1, ok + (m[3] == "ok"))
+                m = claim.search(line)
+                if m and m[1].endswith("three-load16"):
+                    key = (m[2], m[3])
+                    orders[key] = orders.get(key, 0) + 1
+            for how, label in (
+                ("the three tests, 16 burners", f"{build}-three-load16"),
+                ("all 15 tests at once, 4 burners", f"{build}-full-load4"),
+            ):
+                runs, passed = counts[label]
+                self.assertEqual(runs, passed, label)
+                self.says(f"| `{folder}/` | {build} | {how} | {runs} | {passed} |")
+            rec = (DIR / folder / "offload.json").read_text()
+            self.assertIn('"rc": 0', rec, folder)
+            self.assertIn('"commit": "3d68ec9', rec, folder)
+        both = orders[("a_rebalance_and_a_tick_at_once_stop_at_a_balanced_map_then_merge_small_merges", "rebalance")]
+        tick = orders[("a_tick_that_claims_first_holds_its_claim_until_the_rebalance_admin_waits", "tick")]
+        reb = orders[("a_rebalance_that_claims_first_holds_its_claim_until_the_tick_admin_waits", "rebalance")]
+        self.assertEqual(sum(orders.values()), both + tick + reb, orders)
+        self.says(
+            f"both at once, the rebalance admin in {both} of {both}; the rebalance admin 1 s "
+            f"late, the tick admin in {tick} of {tick}; the tick admin 1 s late, the "
+            f"rebalance admin in {reb} of {reb}."
+        )
+
     def test_verification_table(self):
         for folder, label, build, how in (
             ("verify-release", "release-single-load16", "release", "test alone, 16 burners"),
