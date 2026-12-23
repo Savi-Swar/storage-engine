@@ -1,0 +1,28 @@
+
+running 2 tests
+test a_held_read_served_after_a_split_is_redirected ... FAILED
+test a_held_export_served_after_a_split_is_refused_not_clipped ... FAILED
+
+failures:
+
+failures:
+    a_held_export_served_after_a_split_is_refused_not_clipped
+    a_held_read_served_after_a_split_is_redirected
+
+test result: FAILED. 0 passed; 2 failed; 0 ignored; 0 measured; 12 filtered out; finished in 0.74s
+
+   Compiling storage-engine v0.1.0 (/Users/savi/Projects/.storage-session-tools/wt-weak)
+    Finished `release` profile [optimized + debuginfo] target(s) in 49.09s
+     Running tests/rebalance.rs (target/release/build/storage-engine/7dcb8dd26ffcee3e/out/rebalance-7dcb8dd26ffcee3e)
+
+thread 'a_held_read_served_after_a_split_is_redirected' (136632869) panicked at tests/rebalance.rs:1011:9:
+assertion `left == right` failed: round 0: reads refused at serve time
+  left: 0
+ right: 4
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+thread 'a_held_export_served_after_a_split_is_refused_not_clipped' (136632868) panicked at tests/rebalance.rs:1268:5:
+assertion `left == right` failed: export refused at serve time
+  left: 0
+ right: 1
+error: test failed, to rerun pass `--test rebalance`

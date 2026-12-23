@@ -1,0 +1,19 @@
+
+running 1 test
+test a_held_read_served_after_a_split_is_redirected ... FAILED
+
+failures:
+
+failures:
+    a_held_read_served_after_a_split_is_redirected
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 13 filtered out; finished in 0.82s
+
+   Compiling storage-engine v0.1.0 (/Users/savi/Projects/.storage-session-tools/wt-weak)
+    Finished `release` profile [optimized + debuginfo] target(s) in 57.76s
+     Running tests/rebalance.rs (target/release/build/storage-engine/7dcb8dd26ffcee3e/out/rebalance-7dcb8dd26ffcee3e)
+
+thread 'a_held_read_served_after_a_split_is_redirected' (136443271) panicked at tests/rebalance.rs:1003:26:
+round 0 (node 1, leader 1): a get admitted before the split at k0050 and served after it got Ok(Value(None))
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+error: test failed, to rerun pass `--test rebalance`
