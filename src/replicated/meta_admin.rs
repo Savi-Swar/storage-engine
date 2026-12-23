@@ -56,10 +56,12 @@ pub struct MetaAdmin {
     /// Other admins' pending changes this admin has waited for.
     pub waits: u64,
     /// For tests: called when this admin has claimed a step (it is pending
-    /// in the map, not yet run on the cluster) and when it starts waiting
-    /// for another admin's pending step. A test can hold one admin's claim
-    /// until another has met it, so the meeting it asserts does not rest
-    /// on timing.
+    /// in the map, not yet run on the cluster), when it starts waiting for
+    /// another admin's pending step, and when a step it ran failed on the
+    /// cluster and it starts reading the map for what became of it. A test
+    /// can hold one admin's claim until another has met it, or act on the
+    /// map once an admin is waiting, so what it asserts does not rest on
+    /// timing.
     #[doc(hidden)]
     pub on_step: Option<Arc<StepHook>>,
 }
@@ -72,6 +74,9 @@ pub enum StepEvent<'a> {
     Claimed(&'a MapOp),
     /// This admin found the step pending and waits for it.
     Waiting(&'a MapOp),
+    /// This admin's run of the step failed on the cluster; it now waits for
+    /// the map to say whether the step was recorded, abandoned or replaced.
+    Judging(&'a MapOp),
 }
 
 #[doc(hidden)]
@@ -298,6 +303,9 @@ impl MetaAdmin {
             Ok(()) => return self.finish(&claimed, &op),
             Err(e) => e,
         };
+        if let Some(f) = &self.on_step {
+            f(StepEvent::Judging(&op));
+        }
         let deadline = Instant::now() + self.admin_timeout;
         loop {
             let m = self.map()?;

@@ -104,6 +104,44 @@ fn pend(boss: &mut MetaAdmin, op: &MapOp) {
     boss.meta.cas(m.epoch - 1, &m).unwrap();
 }
 
+/// Where a [`reporting`] admin has got to.
+#[derive(Debug, PartialEq)]
+enum Reached {
+    /// Found another admin's step pending and waits for it.
+    Waiting(MapOp),
+    /// Its own run of the step failed; it now reads the map for what
+    /// became of it.
+    Judging(MapOp),
+}
+
+/// A meta admin that reports on the returned channel each pending step it
+/// starts waiting for and each failed step of its own it starts judging.
+/// A test acts on the map once the admin has got there, never after a
+/// sleep that a loaded machine can outlast.
+fn reporting(meta: &Meta) -> (MetaAdmin, Reports) {
+    let mut a = meta.admin();
+    let (tx, rx) = mpsc::channel();
+    a.on_step = Some(Arc::new(move |e: StepEvent<'_>| {
+        let r = match e {
+            StepEvent::Waiting(op) => Reached::Waiting(op.clone()),
+            StepEvent::Judging(op) => Reached::Judging(op.clone()),
+            StepEvent::Claimed(_) => return,
+        };
+        let _ = tx.send(r);
+    }));
+    (a, Reports(rx))
+}
+
+struct Reports(mpsc::Receiver<Reached>);
+
+impl Reports {
+    /// Blocks until the admin reports `want` (60 s at most).
+    fn until(&self, want: Reached) {
+        let got = self.0.recv_timeout(Duration::from_secs(60));
+        assert_eq!(got.as_ref().ok(), Some(&want), "{got:?}");
+    }
+}
+
 /// Record the pending `op` as done, as the admin running it would.
 fn record(boss: &mut MetaAdmin, op: &MapOp) {
     let mut m = boss.map().unwrap();
@@ -358,15 +396,12 @@ fn an_admin_waits_for_a_pending_change_then_redoes_or_refuses_its_own() {
 
     // Two admins arrive while it is pending: one splitting at the same key,
     // one at another key of the same shard.
-    let same = std::thread::spawn({
-        let mut a = meta.admin();
-        move || (a.split(b"m"), a.waits)
-    });
-    let other = std::thread::spawn({
-        let mut a = meta.admin();
-        move || (a.split(b"t"), a.waits)
-    });
-    std::thread::sleep(Duration::from_millis(300));
+    let (mut a, same_at) = reporting(&meta);
+    let same = std::thread::spawn(move || (a.split(b"m"), a.waits));
+    let (mut a, other_at) = reporting(&meta);
+    let other = std::thread::spawn(move || (a.split(b"t"), a.waits));
+    same_at.until(Reached::Waiting(op.clone()));
+    other_at.until(Reached::Waiting(op.clone()));
     assert!(!same.is_finished() && !other.is_finished());
     // A map-only change does not wait for the pending one, and the step
     // finishing it keeps that change.
@@ -407,11 +442,9 @@ fn an_admin_waits_for_a_pending_change_then_redoes_or_refuses_its_own() {
         new_shard: 3,
     };
     pend(&mut boss, &split_f);
-    let merge = std::thread::spawn({
-        let mut a = meta.admin();
-        move || a.merge(0)
-    });
-    std::thread::sleep(Duration::from_millis(300));
+    let (mut a, at) = reporting(&meta);
+    let merge = std::thread::spawn(move || a.merge(0));
+    at.until(Reached::Waiting(split_f.clone()));
     assert_eq!(boss.resume(false).unwrap(), Resumed::Finished(split_f));
     let e = merge.join().unwrap().unwrap_err().to_string();
     assert!(
@@ -420,11 +453,9 @@ fn an_admin_waits_for_a_pending_change_then_redoes_or_refuses_its_own() {
     );
     let merge_12 = MapOp::Merge { left: 1, right: 2 };
     pend(&mut boss, &merge_12);
-    let merge = std::thread::spawn({
-        let mut a = meta.admin();
-        move || a.merge(0)
-    });
-    std::thread::sleep(Duration::from_millis(300));
+    let (mut a, at) = reporting(&meta);
+    let merge = std::thread::spawn(move || a.merge(0));
+    at.until(Reached::Waiting(merge_12.clone()));
     assert_eq!(boss.resume(false).unwrap(), Resumed::Finished(merge_12));
     assert_eq!(merge.join().unwrap().unwrap(), 3);
     let m = boss.map().unwrap();
@@ -833,9 +864,10 @@ fn a_failed_cluster_step_is_judged_by_the_map() {
     let mut boss = meta.admin();
     boss.init(free_bases(3, 1)).unwrap();
     let runner = |wait: Duration| {
-        let mut a = meta.admin();
+        let (mut a, at) = reporting(&meta);
         a.admin_timeout = wait;
-        std::thread::spawn(move || a.resume(false).map_err(|e| e.to_string()))
+        let t = std::thread::spawn(move || a.resume(false).map_err(|e| e.to_string()));
+        (t, at)
     };
 
     // Recorded by another runner while this one waits: Ok.
@@ -845,8 +877,8 @@ fn a_failed_cluster_step_is_judged_by_the_map() {
         to: 9,
     };
     pend(&mut boss, &op);
-    let t = runner(Duration::from_secs(10));
-    std::thread::sleep(Duration::from_millis(300));
+    let (t, at) = runner(Duration::from_secs(10));
+    at.until(Reached::Judging(op.clone()));
     record(&mut boss, &op);
     assert_eq!(t.join().unwrap(), Ok(Resumed::Finished(op)));
 
@@ -857,8 +889,8 @@ fn a_failed_cluster_step_is_judged_by_the_map() {
         to: 8,
     };
     pend(&mut boss, &op);
-    let t = runner(Duration::from_secs(10));
-    std::thread::sleep(Duration::from_millis(300));
+    let (t, at) = runner(Duration::from_secs(10));
+    at.until(Reached::Judging(op.clone()));
     assert_eq!(boss.resume(true).unwrap(), Resumed::Abandoned(op.clone()));
     let e = t.join().unwrap().unwrap_err();
     assert!(e.contains("abandoned meanwhile"), "{e}");
@@ -868,8 +900,8 @@ fn a_failed_cluster_step_is_judged_by_the_map() {
     // Abandoned and another step claimed (in one CAS, so the runner
     // cannot see the gap between them): named, and that claim is kept.
     pend(&mut boss, &op);
-    let t = runner(Duration::from_secs(10));
-    std::thread::sleep(Duration::from_millis(300));
+    let (t, at) = runner(Duration::from_secs(10));
+    at.until(Reached::Judging(op.clone()));
     let other = MapOp::Split {
         shard: 0,
         at: b"q".to_vec(),
@@ -888,7 +920,11 @@ fn a_failed_cluster_step_is_judged_by_the_map() {
     // Nobody records it: it stays pending, and the error says so.
     pend(&mut boss, &op);
     let started = Instant::now();
-    let e = runner(Duration::from_secs(1)).join().unwrap().unwrap_err();
+    let e = runner(Duration::from_secs(1))
+        .0
+        .join()
+        .unwrap()
+        .unwrap_err();
     assert!(e.contains("stays pending"), "{e}");
     assert!(started.elapsed() >= Duration::from_secs(1));
     assert_eq!(boss.map().unwrap().pending, Some(op.clone()));
@@ -930,15 +966,18 @@ fn move_replica_is_refused_when_the_replica_or_destination_does_not_fit() {
         to: 4,
     };
     pend(&mut boss, &other);
-    let t = std::thread::spawn({
-        let mut a = meta.admin();
-        a.admin_timeout = Duration::from_secs(2);
-        move || a.move_replica(0, 3, 4).map_err(|e| e.to_string())
+    let (mut a, at) = reporting(&meta);
+    a.admin_timeout = Duration::from_secs(2);
+    let t = std::thread::spawn(move || {
+        let r = a.move_replica(0, 3, 4).map_err(|e| e.to_string());
+        (r, a.waits)
     });
-    std::thread::sleep(Duration::from_millis(300));
+    at.until(Reached::Waiting(other.clone()));
     assert!(!t.is_finished());
     record(&mut boss, &other);
-    let e = t.join().unwrap().unwrap_err();
+    let (r, waits) = t.join().unwrap();
+    assert_eq!(waits, 1);
+    let e = r.unwrap_err();
     assert!(e.contains("shard 0 has no replica on node 3"), "{e}");
     let m = boss.map().unwrap();
     assert_eq!(
@@ -965,9 +1004,10 @@ fn split_large_skips_a_shard_another_admin_split_or_merged_away() {
     }
     assert_eq!(boss.split(&key(300)).unwrap(), 1);
     let start_split_large = |meta: &Meta| {
-        let mut a = meta.admin();
+        let (mut a, at) = reporting(meta);
         a.timeout = Duration::from_secs(30);
-        std::thread::spawn(move || a.split_large(1).map_err(|e| e.to_string()))
+        let t = std::thread::spawn(move || a.split_large(1).map_err(|e| e.to_string()));
+        (t, at)
     };
 
     // Shard 0 is split by another admin at the key split_large is about
@@ -983,8 +1023,8 @@ fn split_large_skips_a_shard_another_admin_split_or_merged_away() {
         new_shard: 2,
     };
     pend(&mut boss, &other);
-    let t = start_split_large(&meta);
-    std::thread::sleep(Duration::from_millis(500));
+    let (t, at) = start_split_large(&meta);
+    at.until(Reached::Waiting(other.clone()));
     assert!(!t.is_finished());
     assert_eq!(boss.resume(false).unwrap(), Resumed::Finished(other));
     assert_eq!(t.join().unwrap(), Ok(vec![(1, 3)]));
@@ -999,8 +1039,8 @@ fn split_large_skips_a_shard_another_admin_split_or_merged_away() {
     // gone from the map, is skipped instead of failing the run.
     let other = MapOp::Merge { left: 1, right: 3 };
     pend(&mut boss, &other);
-    let t = start_split_large(&meta);
-    std::thread::sleep(Duration::from_millis(500));
+    let (t, at) = start_split_large(&meta);
+    at.until(Reached::Waiting(other.clone()));
     assert!(!t.is_finished());
     assert_eq!(boss.resume(false).unwrap(), Resumed::Finished(other));
     let splits = t.join().unwrap().unwrap();
@@ -1104,6 +1144,7 @@ fn rebalance_and_tick_meet(rebalance_late: Duration, tick_late: Duration) {
             StepEvent::Waiting(_) => {
                 let _ = wait_tx.send(me);
             }
+            StepEvent::Judging(_) => {}
         })
     };
     let a = std::thread::spawn({

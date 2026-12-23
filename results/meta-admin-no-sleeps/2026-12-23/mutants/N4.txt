@@ -1,0 +1,24 @@
+
+running 1 test
+test split_large_skips_a_shard_another_admin_split_or_merged_away ... FAILED
+
+failures:
+
+---- split_large_skips_a_shard_another_admin_split_or_merged_away stdout ----
+
+thread 'split_large_skips_a_shard_another_admin_split_or_merged_away' (135594673) panicked at tests/meta_admin.rs:1030:5:
+assertion `left == right` failed
+  left: Err("rejected: Split { shard: 0, at: [107, 48, 49, 53, 48], new_shard: 3 } failed on the cluster: rejected: split: WrongShard { shard: 2, start: [107, 48, 49, 53, 48], end: [107, 48, 51, 48, 48], addrs: [\"127.0.0.1:26528\", \"127.0.0.1:26544\", \"127.0.0.1:26560\"] }; it stays pending in the shard map: run `rkv resume --meta ...` to finish it")
+ right: Ok([(1, 3)])
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    split_large_skips_a_shard_another_admin_split_or_merged_away
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 14 filtered out; finished in 21.03s
+
+   Compiling storage-engine v0.1.0 (/Users/savi/Projects/.storage-session-tools/wt-sleeps)
+    Finished `release` profile [optimized + debuginfo] target(s) in 49.20s
+     Running tests/meta_admin.rs (target/release/build/storage-engine/e3fb677092956eb5/out/meta_admin-e3fb677092956eb5)
+error: test failed, to rerun pass `--test meta_admin`

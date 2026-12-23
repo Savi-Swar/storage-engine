@@ -1,0 +1,21 @@
+
+running 1 test
+test a_failed_cluster_step_is_judged_by_the_map ... FAILED
+
+failures:
+
+failures:
+    a_failed_cluster_step_is_judged_by_the_map
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 14 filtered out; finished in 0.76s
+
+   Compiling storage-engine v0.1.0 (/Users/savi/Projects/.storage-session-tools/wt-meta)
+    Finished `release` profile [optimized + debuginfo] target(s) in 49.09s
+     Running tests/meta_admin.rs (target/release/build/storage-engine/e3fb677092956eb5/out/meta_admin-e3fb677092956eb5)
+
+thread 'a_failed_cluster_step_is_judged_by_the_map' (135298546) panicked at tests/meta_admin.rs:851:5:
+assertion `left == right` failed
+  left: Ok(Nothing)
+ right: Ok(Finished(Move { shard: 0, from: 3, to: 9 }))
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+error: test failed, to rerun pass `--test meta_admin`

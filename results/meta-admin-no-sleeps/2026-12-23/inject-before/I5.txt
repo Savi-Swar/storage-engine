@@ -1,0 +1,21 @@
+
+running 1 test
+test split_large_skips_a_shard_another_admin_split_or_merged_away ... FAILED
+
+failures:
+
+failures:
+    split_large_skips_a_shard_another_admin_split_or_merged_away
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 14 filtered out; finished in 2.38s
+
+   Compiling storage-engine v0.1.0 (/Users/savi/Projects/.storage-session-tools/wt-meta)
+    Finished `release` profile [optimized + debuginfo] target(s) in 51.44s
+     Running tests/meta_admin.rs (target/release/build/storage-engine/e3fb677092956eb5/out/meta_admin-e3fb677092956eb5)
+
+thread 'split_large_skips_a_shard_another_admin_split_or_merged_away' (135307030) panicked at tests/meta_admin.rs:990:5:
+assertion `left == right` failed
+  left: Ok([(0, 3), (1, 4)])
+ right: Ok([(1, 3)])
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+error: test failed, to rerun pass `--test meta_admin`
