@@ -1,0 +1,22 @@
+
+running 1 test
+test move_replica_is_refused_when_the_replica_or_destination_does_not_fit ... FAILED
+
+failures:
+
+---- move_replica_is_refused_when_the_replica_or_destination_does_not_fit stdout ----
+
+thread 'move_replica_is_refused_when_the_replica_or_destination_does_not_fit' (135588105) panicked at tests/meta_admin.rs:981:5:
+rejected: Move { shard: 0, from: 3, to: 4 } failed on the cluster: unavailable: 127.0.0.1:27484: Connection refused (os error 61); it stays pending in the shard map: run `rkv resume --meta ...` to finish it
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    move_replica_is_refused_when_the_replica_or_destination_does_not_fit
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 14 filtered out; finished in 4.46s
+
+   Compiling storage-engine v0.1.0 (/Users/savi/Projects/.storage-session-tools/wt-sleeps)
+    Finished `release` profile [optimized + debuginfo] target(s) in 49.89s
+     Running tests/meta_admin.rs (target/release/build/storage-engine/e3fb677092956eb5/out/meta_admin-e3fb677092956eb5)
+error: test failed, to rerun pass `--test meta_admin`

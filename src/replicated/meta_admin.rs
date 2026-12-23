@@ -39,6 +39,7 @@ use super::meta::{CasError, MetaClient};
 use super::shard::{MapOp, ShardMap};
 use crate::raft::NodeId;
 use std::collections::BTreeMap;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 pub struct MetaAdmin {
@@ -54,7 +55,32 @@ pub struct MetaAdmin {
     pub conflicts: u64,
     /// Other admins' pending changes this admin has waited for.
     pub waits: u64,
+    /// For tests: called when this admin has claimed a step (it is pending
+    /// in the map, not yet run on the cluster), when it starts waiting for
+    /// another admin's pending step, and when a step it ran failed on the
+    /// cluster and it starts reading the map for what became of it. A test
+    /// can hold one admin's claim until another has met it, or act on the
+    /// map once an admin is waiting, so what it asserts does not rest on
+    /// timing.
+    #[doc(hidden)]
+    pub on_step: Option<Arc<StepHook>>,
 }
+
+/// What [`MetaAdmin::on_step`] is called with.
+#[doc(hidden)]
+#[derive(Debug)]
+pub enum StepEvent<'a> {
+    /// This admin's claim of the step was installed.
+    Claimed(&'a MapOp),
+    /// This admin found the step pending and waits for it.
+    Waiting(&'a MapOp),
+    /// This admin's run of the step failed on the cluster; it now waits for
+    /// the map to say whether the step was recorded, abandoned or replaced.
+    Judging(&'a MapOp),
+}
+
+#[doc(hidden)]
+pub type StepHook = dyn Fn(StepEvent<'_>) + Send + Sync;
 
 fn err(s: impl Into<String>) -> ClientError {
     ClientError::Rejected(s.into())
@@ -109,6 +135,7 @@ impl MetaAdmin {
             admin_timeout: Duration::from_secs(20),
             conflicts: 0,
             waits: 0,
+            on_step: None,
         }
     }
 
@@ -185,6 +212,9 @@ impl MetaAdmin {
                     self.waits += 1;
                     waiting_on = Some(p.clone());
                     deadline = Instant::now() + self.timeout;
+                    if let Some(f) = &self.on_step {
+                        f(StepEvent::Waiting(p));
+                    }
                 }
                 if Instant::now() > deadline {
                     return Err(ClientError::Unavailable(format!(
@@ -204,7 +234,12 @@ impl MetaAdmin {
             n.pending = Some(op.clone());
             n.epoch = m.epoch + 1;
             match self.meta.cas(m.epoch, &n) {
-                Ok(()) => return Ok(Some((n, op))),
+                Ok(()) => {
+                    if let Some(f) = &self.on_step {
+                        f(StepEvent::Claimed(&op));
+                    }
+                    return Ok(Some((n, op)));
+                }
                 Err(CasError::Conflict { .. }) => self.conflicts += 1,
                 Err(CasError::Client(e)) => return Err(e),
             }
@@ -268,6 +303,9 @@ impl MetaAdmin {
             Ok(()) => return self.finish(&claimed, &op),
             Err(e) => e,
         };
+        if let Some(f) = &self.on_step {
+            f(StepEvent::Judging(&op));
+        }
         let deadline = Instant::now() + self.admin_timeout;
         loop {
             let m = self.map()?;

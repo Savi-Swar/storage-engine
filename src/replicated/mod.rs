@@ -23,7 +23,7 @@ pub use client::{
 };
 pub use index::{IndexDef, IndexError, IndexedTable};
 pub use meta::{CasError, MetaClient};
-pub use meta_admin::{MetaAdmin, Resumed};
+pub use meta_admin::{MetaAdmin, Resumed, StepEvent};
 pub use node::{Node, NodeConfig};
 pub use shard::{MapOp, ShardDesc, ShardMap, META_SHARD};
 
