@@ -73,22 +73,24 @@ class L0Probe(unittest.TestCase):
         )
 
     def test_margin(self):
+        # Each file holds at least one memtable and at most 3: the bound is
+        # ceil(fewest files / 3), over every run of the size.
         for rs, records, bound in (
             ([r for r in self.probe if r["records"] == "40000"], "40,000", 2),
             ([r for r in self.probe if r["records"] == "100000"], "100,000", 5),
             (self.v150, "150,000", 8),
         ):
-            no_stop = [int(r["off_l0"]) for r in rs if r["memtable_stops"] == "0"]
-            self.assertEqual(-(-min(no_stop) // 3), bound, records)
+            self.assertEqual(-(-min(int(r["off_l0"]) for r in rs) // 3), bound, records)
         lo, hi = (
             min(int(r["off_l0"]) for r in self.v150),
             max(int(r["off_l0"]) for r in self.v150),
         )
         self.says(
-            f"the {lo} or {hi} files at 150,000 records are {lo} or {hi} memtables, and even if every job took 3, L0 would hold at least 8 files"
+            f"so the {lo} or {hi} files at 150,000 records mean at least {lo} memtables"
         )
+        self.says("So even if every job took 3, L0 would hold at least 8 files.")
         self.says(
-            "At 100,000 records the same bound is 5, one above the trigger; at 40,000 it is 2."
+            "By the same count the bound is 5 at 100,000 records, one above the trigger, and 2 at 40,000."
         )
 
     def test_saved_runs(self):
@@ -138,6 +140,15 @@ class L0Probe(unittest.TestCase):
         self.assertIn("REPEAT pass=150 fail=0", v150)
         self.assertIn("M1 (flag ignored): failed 5 of 5", v100)
         self.assertIn("M1 (flag ignored): failed 5 of 5", v150)
+        clip = (DIR / "verify" / "clippy-run-summary.txt").read_text()
+        for summary in (clip, v100, v150):
+            self.assertIn("test result: ok. 26 passed; 0 failed", summary)
+        self.assertIn("clippy rc=0", clip)
+        self.assertIn("clippy rc=0", v150)
+        self.says("rc 0, and the harness tests with RocksDB 26 of 26. Its script then stopped")
+        self.says("an Intel Xeon 6975P-C): the harness tests 26 of 26,")
+        self.says("EPYC 7763): clippy with the feature rc 0, the harness tests 26 of 26,")
+        self.says("made to leave auto compactions on, the test failed 5 of 5, at the")
         self.says("then the RocksDB test alone 100 times, 100 passed")
         self.says(
             "the RocksDB test alone 150 times, 150 passed, and the same mutant failed 5 of 5"

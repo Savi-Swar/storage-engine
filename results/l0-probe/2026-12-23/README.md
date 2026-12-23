@@ -52,10 +52,13 @@ With compaction off, RocksDB 8.10 stops writes only when 3 immutable
 memtables wait (`max_write_buffer_number` 3), and one flush job takes every
 memtable waiting, so one L0 file holds at most 3 memtables. (From
 RocksDB's source, `column_family.cc` and `PickMemtablesToFlush`, as read by
-the verifier; not a run.) With no stops, each flush is one memtable, so
-the 22 or 23 files at 150,000 records are 22 or 23 memtables, and even if
-every job took 3, L0 would hold at least 8 files. At 100,000 records the
-same bound is 5, one above the trigger; at 40,000 it is 2.
+the verifier; not a run.) Each L0 file holds at least one memtable, so the
+22 or 23 files at 150,000 records mean at least 22 memtables. A memtable is
+switched when it fills to `write_buffer_size`, so the count follows the
+bytes written, not timing (also a reading, not a run). So even if every job
+took 3, L0 would hold at least 8 files. By the same count the bound is 5
+at 100,000 records, one above the trigger, and 2 at 40,000. The runs
+measured files and flush jobs, not memtables per file.
 
 ## The change
 
