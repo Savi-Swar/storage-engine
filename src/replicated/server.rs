@@ -647,6 +647,11 @@ pub struct Status {
     /// Linearizable reads this replica has admitted (each joins a
     /// read-index round).
     pub reads_admitted: AtomicU64,
+    /// Reads admitted earlier and refused when served, by the same check as
+    /// admission (`placement`): a freeze, a merge's `MergeBegin` or a split
+    /// applied between the two. Only a read admitted before that change can
+    /// be counted here.
+    pub reads_refused_at_serve: AtomicU64,
     /// Read-index rounds this replica has issued and not yet seen
     /// confirmed or forgotten.
     pub read_rounds: AtomicU64,
@@ -3299,6 +3304,11 @@ impl Server {
             {
                 crate::broken_fired("reads-skip-serve-bounds");
                 placed = None;
+            }
+            if placed.is_some() && behind.is_none() {
+                self.status
+                    .reads_refused_at_serve
+                    .fetch_add(1, Ordering::Relaxed);
             }
             let body = match &r.request.kind {
                 _ if behind.is_some() => ResponseBody::Error(behind.clone().unwrap_or_default()),
