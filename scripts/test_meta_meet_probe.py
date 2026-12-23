@@ -1,0 +1,141 @@
+"""results/meta-admin-meet/2026-12-23/README.md, recomputed from its raw lines."""
+
+import importlib.util
+import re
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+DIR = ROOT / "results" / "meta-admin-meet" / "2026-12-23"
+RUN = re.compile(r"RUN (\S+) i=\d+ rc=(\d+) (ok|FAIL) ")
+
+
+def margins():
+    spec = importlib.util.spec_from_file_location("margins", DIR / "margins.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def norm(text):
+    return re.sub(r" *\| *", " | ", " ".join(text.split()))
+
+
+def loops(folder):
+    """{label: (runs, passed)}. The test passed when its own line says ok,
+    or when the binary exited 0 (every test in it passed): the 16-burner
+    loop's line check missed lines split by printed timestamps, and a
+    full-binary run exits 101 when another test fails."""
+    out = {}
+    for line in (DIR / folder / "lines.txt").read_text().splitlines():
+        m = RUN.match(line)
+        if m:
+            runs, passed = out.get(m[1], (0, 0))
+            out[m[1]] = (runs + 1, passed + (m[3] == "ok" or m[2] == "0"))
+    return out
+
+
+class MetaMeetProbe(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.readme = norm((DIR / "README.md").read_text())
+        cls.m = margins()
+        cls.rows = cls.m.table()
+
+    def says(self, phrase):
+        self.assertIn(norm(phrase), self.readme)
+
+    def test_timing_table(self):
+        for line in self.m.lines()[2:]:
+            self.says(line)
+        self.assertEqual([r["unmet"] for r in self.rows], [0, 0, 0])
+        self.assertTrue(all(r["margin"] > 0 for r in self.rows))
+
+    def test_slow_tick_beats_fast_moves(self):
+        full = self.rows[2]
+        self.assertGreater(full["prelude"][2], full["moves"][0])
+        self.says(
+            f"the slowest leader calls ({full['prelude'][2]} ms) took longer than the "
+            f"fastest three moves ({full['moves'][0]} ms) in the same set of runs"
+        )
+        lo_pre, hi_pre = self.rows[0]["prelude"][2], full["prelude"][2]
+        moves_min = sorted(r["moves"][0] for r in self.rows)
+        self.says(
+            f"The slowest leader calls grew from {lo_pre} to {hi_pre} ms, while the fastest "
+            f"three moves stayed between {moves_min[0]} and {moves_min[-1]} ms."
+        )
+        # The test's own comment cites the same two figures.
+        test = (ROOT / "tests" / "meta_admin.rs").read_text()
+        self.assertIn(
+            f"took up to {hi_pre} ms on a loaded runner", " ".join(test.split())
+        )
+        self.assertIn(
+            f"the three moves took as little as {full['moves'][0]} ms",
+            " ".join(test.replace("//", " ").split()),
+        )
+
+    def test_flake_table(self):
+        rows = [
+            ("probe1", "plain-load", "release", "test alone, 4 burners (`plain-load`)"),
+            ("probe1", "probe-load", "release", "instrumented, test alone, 4 burners"),
+            ("probe2-rate", "full-load4", "release", "all 13 tests at once, 4 burners"),
+            (
+                "probe2-mech",
+                "single-load16",
+                "release",
+                "instrumented, test alone, 16 burners",
+            ),
+            (
+                "probe2-mech",
+                "full-load4-probe",
+                "release",
+                "instrumented, all 13 tests at once, 4 burners",
+            ),
+            ("probe3-debug", "debug-single-load16", "debug", "test alone, 16 burners"),
+            (
+                "probe3-debug",
+                "debug-full-load4",
+                "debug",
+                "all 13 tests at once, 4 burners",
+            ),
+        ]
+        total = failed = 0
+        for folder, label, build, how in rows:
+            runs, passed = loops(folder)[label]
+            total += runs
+            failed += runs - passed
+            self.says(f"| `{folder}/` | {build} | {how} | {runs} | {passed} |")
+        self.says(f"{total} runs, {failed} failures.")
+        # The 16-burner loop's FAIL verdicts are the probe's check, not the test.
+        verdicts = (DIR / "probe2-mech" / "lines.txt").read_text()
+        self.assertEqual(
+            len(re.findall(r"RUN single-load16 i=\d+ rc=0 FAIL", verdicts)), 82
+        )
+        self.says("Each of those 82 runs exited 0")
+        # The one other test that failed, and where.
+        failed = [
+            (f.parent.name, line)
+            for f in sorted(DIR.glob("*/lines.txt"))
+            for line in f.read_text().splitlines()
+            if line.endswith("... FAILED")
+        ]
+        self.assertEqual(
+            failed,
+            [("probe2-mech", "test a_failed_cluster_step_is_judged_by_the_map ... FAILED")],
+        )
+        self.says("`a_failed_cluster_step_is_judged_by_the_map` failed once")
+
+    def test_offload_records(self):
+        for folder, commit in (
+            ("probe1", "82bc39f"),
+            ("probe2-rate", "82bc39f"),
+            ("probe2-mech", "82bc39f"),
+            ("probe3-debug", "ffe29d8"),
+        ):
+            rec = (DIR / folder / "offload.json").read_text()
+            self.assertIn('"rc": 0', rec, folder)
+            self.assertIn(f'"commit": "{commit}', rec, folder)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,0 +1,9 @@
+offload run 51301917308
+env: MODE=probe
+Model name: AMD EPYC 9V74 80-Core Processor
+--- rc=0 seconds=668
+nproc: 4
+ 09:49:00 up 0 min,  0 user,  load average: 0.25, 0.06, 0.02
+ 09:50:53 up 2 min,  0 user,  load average: 4.65, 1.72, 0.63
+ 09:54:58 up 6 min,  0 user,  load average: 21.93, 13.33, 5.71
+ 10:00:08 up 11 min,  0 user,  load average: 10.48, 11.19, 6.95
