@@ -361,6 +361,10 @@ class Files(unittest.TestCase):
         data = (RUN / "prediction.md").read_bytes()[:9563]
         self.assertEqual(hashlib.sha1(b"blob 9563\0" + data).hexdigest(), "add1d5e29cb244e97490595f404b9ff17d28aaae")
 
+    def test_addendum_at_1b07925_is_a_byte_prefix(self):
+        data = (RUN / "prediction.md").read_bytes()[:13773]
+        self.assertEqual(hashlib.sha1(b"blob 13773\0" + data).hexdigest(), "573758203b591e243ec7deecf5166f1ee67d4714")
+
     def test_addendum_figures(self):
         add = " ".join(self.TEXT.split("## Addendum, 2026-12-23")[1].split())
         with tempfile.TemporaryDirectory() as t:
@@ -381,6 +385,25 @@ class Files(unittest.TestCase):
         self.assertIn("rows=$(( D_GIB * 1073741824 * 20000000 / 1062568411 ))", job)
         self.assertIn('D_GIB=${D_GIB:-8}', job)
         self.assertIn(f"IDX=<i> bash results/backup-runner/2026-12-23-scored/job.sh`, IDX 1 to {score.RUNNERS})", add)
+        dry = ROOT / "results/backup-runner/2026-12-23-explore/51447743910"
+        with tempfile.TemporaryDirectory() as t:
+            import shutil
+            shutil.copytree(dry, Path(t) / dry.name)
+            other = "1" * 40
+            rd, ex = score.rounds_of(t, other)
+            self.assertEqual((rd, [e["reason"] for e in ex]), ([], ["commit.txt is not " + other]))
+            d25 = (dry / "commit.txt").read_text().splitlines()[0]
+            rd, ex = score.rounds_of(t, d25)
+            self.assertEqual((rd, [e["reason"] for e in ex]), ([], ["IDX is not 1 to 4"]))
+        r = score.round_of(next((dry / "bench/round1").glob("*.json")), dry.name, None)
+        self.assertIn(f"read + sync share of backup thread-seconds was {r['io_share']:.4f}", add)
+        ph = json.loads(next((dry / "bench/round1").glob("*.json")).read_text())["backup"]["trace"]["phases"]
+        self.assertIn(f"write {ph['write_secs']:.1f} of {sum(ph.values()):.1f} thread-seconds", add)
+        self.assertIn(
+            f"last-quarter rates read {r['backup_last_quarter_mib_s'] / r['backup_mib_s']:.2f} and "
+            f"{r['restore_last_quarter_mib_s'] / r['restore_mib_s']:.2f} times",
+            add,
+        )
 
     def test_job_pins_a_source_tree_and_writes_each_round(self):
         job = (RUN / "job.sh").read_text()

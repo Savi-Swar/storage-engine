@@ -236,3 +236,16 @@ carries this addendum, and that commit is `score.py`'s second argument.
    exploration README now says offload run 51426277704 started (it
    recorded sudo, drop_caches and the machine) and was cancelled before
    any build or bench; its folder is now committed.
+5. **Known risk for C4, from Verifier 1's dry run.** Offload 51447743910
+   (`D_GIB=1 ROUNDS=1 IDX=0`, at d25be6e, AMD EPYC 7763) is a verifier
+   dry run of `job.sh`, not a scored job; its folder is in
+   `../2026-12-23-explore/`. It ran end to end in 251 s, and `score.py`
+   read its folder as "not called". On its one 1 GiB round (18 tables)
+   the read + sync share of backup thread-seconds was 0.9055 against
+   C4's 0.90 bar, with write 3.1 of 34.0 thread-seconds; both 8 GiB
+   exploratory rounds gave 0.98. One small round cannot say whether that
+   is a fixed start-up cost that 8 GiB dilutes or a runner difference, so
+   C4 is less safely inside its bar than the power section's "far inside"
+   says. The bar is unchanged. The same round's last-quarter rates read
+   1.68 and 2.00 times the step's rate, the item 1 artifact made larger by
+   having only 18 tables.

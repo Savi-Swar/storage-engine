@@ -1,0 +1,16 @@
+   Compiling storage-engine v0.1.0 (/home/runner/work/offload/offload)
+    Finished `release` profile [optimized + debuginfo] target(s) in 1m 37s
+     Running tests/backup.rs (target/release/build/storage-engine/db96e362d3a4b1f3/out/backup-db96e362d3a4b1f3)
+
+running 8 tests
+test backup_and_restore_refuse_non_empty_targets ... ok
+test a_failed_drop_aborts_the_bench_without_a_record ... ok
+test bench_drops_the_cache_before_every_timed_step ... ok
+test ceiling_copies_the_same_files_byte_for_byte ... ok
+test bench_record_keeps_its_fields_and_adds_trace_and_ceiling ... ok
+test restore_refuses_a_corrupted_or_incomplete_backup ... ok
+test backup_under_writes_restores_a_point_in_time_prefix ... ok
+test trace_phase_split_adds_up_to_the_total ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.60s
+

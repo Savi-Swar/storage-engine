@@ -5,7 +5,8 @@ Exploratory runs of `explore.sh` on hosted runners through offload
 of these figures is a result. They fixed the centres of that study's
 prediction and its power simulation, nothing more.
 
-Every attempt, including the ones that measured nothing:
+Every attempt, including the ones that measured nothing, and Verifier 1's
+dry run of the scored job:
 
 | offload run | commit | rc | what happened |
 |---|---|---|---|
@@ -13,6 +14,7 @@ Every attempt, including the ones that measured nothing:
 | 51439502010 | 4f2a43e | 101 | `tickload` has no `--json` flag; fixed at 71227c6 (`--out`, plus a calibration guard). Folder kept: machine record and cleanup time only |
 | 51441132457 | 71227c6 | 0 | Intel Xeon Platinum 8573C; warm, cold and `/mnt` benches |
 | 51441172551 | 71227c6 | 0 | AMD EPYC 9V45; warm, cold and `/mnt` benches |
+| 51447743910 | d25be6e | 0 | **verifier dry run** of the scored `job.sh` by Verifier 1 (`D_GIB=1 ROUNDS=1 IDX=0`, `-L -t 25`), not exploratory and not scored: AMD EPYC 7763, 251 s, tests 8 passed, 1 GiB source, round 1 rc 0 |
 
 Each folder is offload's artifact with `.log` files renamed `.txt`.
 `caps.txt` holds the job's own notes (sudo, drop_caches, cleanup time,
