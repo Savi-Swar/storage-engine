@@ -60,12 +60,30 @@ class SleepRaces(unittest.TestCase):
         self.says("All four passed before and after.")
 
     def test_mutant_table(self):
-        table = rows(self.text, r"(K\d .*|control: .*)")
-        self.assertEqual(len(table), 7)
+        table = rows(self.text, r"(K\d\w? .*|control: .*)")
+        self.assertEqual(len(table), 8)
         for cells in table:
             name = cells[0].split()[0].rstrip(":")
             self.assertEqual(verdict(DIR / "mutants" / f"{name}.txt"), cells[2], name)
-        self.assertEqual([r[2] for r in table], ["FAILED"] * 6 + ["ok"])
+        self.assertEqual([r[2] for r in table], ["FAILED"] * 7 + ["ok"])
+        self.assertEqual(
+            [r[0].split()[0] for r in table],
+            ["K1", "K2", "K3", "K4", "K5", "K6", "K6s", "control:"],
+        )
+
+    def test_mutant_notes(self):
+        k3 = (DIR / "mutants" / "K3.txt").read_text()
+        m = re.search(r"the write ended, done or given up, after (\d+) fetches", k3)
+        self.says(f'"the write ended, done or given up, after {m.group(1)} fetches"')
+        k6s = (DIR / "mutants" / "K6s.txt").read_text()
+        failed = re.findall(r"^test (\w+) \.\.\. FAILED$", k6s, re.MULTILINE)
+        self.assertEqual(failed, ["a_retry_after_a_leader_move_finds_the_row_free"])
+        self.says("K6s fails in `a_retry_after_a_leader_move_finds_the_row_free` only.")
+        k4 = (DIR / "mutants" / "K4.txt").read_text()
+        self.assertIn("reads admitted before the split and served after MergeBegin: wrong", k4)
+        put = (DIR / "mutants" / "K4-absorbed-put.txt").read_text()
+        self.assertEqual(verdict(DIR / "mutants" / "K4-absorbed-put.txt"), "FAILED")
+        self.assertIn("a put into the absorbed range", put)
 
     def test_first_k4_survived(self):
         self.assertEqual(verdict(DIR / "mutants" / "K4-serve-bounds.txt"), "ok")

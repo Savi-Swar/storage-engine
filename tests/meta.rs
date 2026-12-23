@@ -356,16 +356,15 @@ fn the_map_survives_restarts_and_reaches_a_lagging_replica_by_snapshot() {
     for e in 2..=40 {
         c.cas(e - 1, &map(e, e)).unwrap();
     }
-    // The leader has compacted its log past what the lagger has.
+    // Both others have compacted their logs past what the lagger has, so
+    // neither can build an append it could take, whichever leads when it
+    // comes back (each replica compacts on its own applied count).
     let deadline = Instant::now() + Duration::from_secs(10);
-    while m.handles[&leader]
-        .status
-        .snapshots_taken
-        .load(Ordering::Relaxed)
-        == 0
-    {
-        assert!(Instant::now() < deadline, "the leader never compacted");
-        std::thread::sleep(Duration::from_millis(10));
+    for id in &others {
+        while m.handles[id].status.snapshots_taken.load(Ordering::Relaxed) == 0 {
+            assert!(Instant::now() < deadline, "replica {id} never compacted");
+            std::thread::sleep(Duration::from_millis(10));
+        }
     }
     // Before the partition, a second's sleep here was to let the leader's
     // sender drop appends queued before the compaction (one drop per

@@ -610,6 +610,42 @@ fn under_one_leader(cl: &Cluster, admin: &Admin, mut attempt: impl FnMut() -> Re
     panic!("shard 0's leader moved during each of 5 attempts");
 }
 
+/// `under_one_leader`'s retry after a leader move: the failed attempt left
+/// a hold on the new leader, longer than any fixed wait would cover. The
+/// retry starts only once no replica has a hold or a waiter left
+/// (`Status::row_holds`, `row_hold_waiters`), so the row is free for it.
+#[test]
+fn a_retry_after_a_leader_move_finds_the_row_free() {
+    let (cl, admin) = two_shards();
+    let key = b"a/row".to_vec();
+    let mut first = true;
+    under_one_leader(&cl, &admin, || {
+        if std::mem::take(&mut first) {
+            // Move shard 0's leader, take a hold from the new one that
+            // outlasts the old wait (ROW_HOLD_TTL_MS + 200 ms), and fail:
+            // the retry must start with the row free.
+            let (id, _) = admin.leader(0).unwrap();
+            let to = (1..=3).find(|n| *n != id).unwrap();
+            let deadline = Instant::now() + Duration::from_secs(20);
+            while admin.leader(0).unwrap().0 != to {
+                let _ = group(&admin.map, 0).call(RequestKind::TransferLeader { to });
+                assert!(Instant::now() < deadline, "no transfer");
+                std::thread::sleep(Duration::from_millis(50));
+            }
+            let mut a = client(&admin.map);
+            a.hold_ttl_ms = 6_000;
+            let h = a.hold_rows(std::slice::from_ref(&key));
+            assert_eq!(h.len(), 1);
+            return Err("injected: a hold left behind by a leader move".to_string());
+        }
+        let mut b = client(&admin.map);
+        b.hold_wait_ms = 0;
+        let h = b.hold_rows(std::slice::from_ref(&key));
+        check!(h.len() == 1, "the row was still held");
+        Ok(())
+    });
+}
+
 /// `under_one_leader` retries a failed attempt only when shard 0's leader
 /// or term moved during it. Under one leader the failure is the test's.
 #[test]

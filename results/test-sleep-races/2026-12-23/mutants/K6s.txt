@@ -1,0 +1,47 @@
+
+running 17 tests
+test a_check_that_fails_under_one_leader_fails_the_test - should panic ... ok
+test a_merge_keeps_the_right_shards_transactional_rows ... ok
+test batched_reads_answer_like_single_reads ... ok
+test a_retry_after_a_leader_move_finds_the_row_free ... FAILED
+test a_hold_ends_when_its_owner_gives_it_back_or_its_time_runs_out ... ok
+test a_merge_at_a_boundary_ending_in_a_zero_byte ... ok
+test holders_of_a_row_take_turns_instead_of_conflicting ... ok
+test a_commit_whose_keys_a_split_parted_does_not_wait_out_the_timeout ... ok
+test holds_stay_behind_when_leadership_moves ... ok
+test ingest_takes_a_transactions_rows_of_the_merged_range_only ... ok
+test readers_finish_transactions_whose_client_died ... ok
+test the_client_attributes_a_transaction_to_its_phases ... ok
+rounds redone after a leadership change: 0 []
+test the_server_splits_each_reads_time ... ok
+test rows_in_two_shards_are_held_and_given_back_shard_by_shard ... ok
+test transfers_across_shards_keep_the_total ... ok
+test a_batch_that_cannot_be_answered_is_an_error_not_missing_rows ... ok
+test a_merge_while_transfers_run_keeps_the_total ... ok
+
+failures:
+
+failures:
+    a_retry_after_a_leader_move_finds_the_row_free
+
+test result: FAILED. 16 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 22.56s
+
+   Compiling storage-engine v0.1.0 (/Users/savi/Projects/.storage-session-tools/wt-races)
+    Finished `release` profile [optimized + debuginfo] target(s) in 52.70s
+     Running tests/txn.rs (target/release/build/storage-engine/78a8b0277479f47e/out/txn-78a8b0277479f47e)
+
+thread 'a_check_that_fails_under_one_leader_fails_the_test' (136607104) panicked at tests/txn.rs:580:9:
+assertion `left != right` failed: this attempt always fails; shard 0 kept leader 1 at term 3
+  left: (1, 3)
+ right: (1, 3)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+attempt 1: injected: a hold left behind by a leader move; shard 0's leader moved from (2, 5) to (1, 6), dropping its holds: again
+
+thread 'a_retry_after_a_leader_move_finds_the_row_free' (136607110) panicked at tests/txn.rs:580:9:
+assertion `left != right` failed: the row was still held; shard 0 kept leader 1 at term 6
+  left: (1, 6)
+ right: (1, 6)
+holds: 60 granted, 0 missed, 0 conflicts
+transfers: 153 committed, 86 conflicts, 40 snapshots
+transfers: 21 before the merge, 60 in all
+error: test failed, to rerun pass `--test txn`
