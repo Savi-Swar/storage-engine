@@ -215,6 +215,38 @@ pub struct Stats {
     pub hs_leader_parked: AtomicU64,
     pub hs_follower_spun: AtomicU64,
     pub hs_follower_parked: AtomicU64,
+    /// Off unless `Db::trace_picks(true)`: then every compaction pick is
+    /// recorded, with the clock it started from.
+    pub(crate) pick_trace: Mutex<Option<(std::time::Instant, Vec<PickRecord>)>>,
+}
+
+/// One compaction pick, recorded when `Db::trace_picks` is on. Diagnostic
+/// only: what the pick saw when it chose (docs/pick-study.md).
+#[derive(Clone, Debug, Serialize, Default)]
+pub struct PickRecord {
+    /// Milliseconds since tracing was turned on.
+    pub t_ms: u64,
+    pub level: usize,
+    pub out_level: usize,
+    /// Moved down unchanged (no parents, movable).
+    pub trivial: bool,
+    pub inputs: usize,
+    pub input_bytes: u64,
+    /// Bytes of the output level's files the inputs overlap.
+    pub parent_bytes: u64,
+    /// `level`'s bytes in the version the pick read (L0: its file count).
+    pub level_size: u64,
+    /// `level`'s target (L0: the compaction trigger, in files).
+    pub level_target: u64,
+    /// Bytes of `level` already being compacted out of it by compactions
+    /// in flight when this one was picked (L0: files).
+    pub level_in_flight: u64,
+    /// Compactions in flight when this one was picked.
+    pub running: usize,
+    /// `level >= 1`: the lowest `parent bytes / own bytes` any file of
+    /// `level` had in the version the pick read (what a min-overlap pick
+    /// that ignored running compactions would take). 0 for L0.
+    pub best_overlap_ratio: f64,
 }
 
 #[derive(Clone, Debug, Serialize, Default)]
@@ -252,6 +284,10 @@ pub struct StatsSnapshot {
     /// Compaction counters by output level (`Stats::by_level`); entry 0 is
     /// always empty, entry 1 is L0 -> L1.
     pub compaction_by_level: Vec<LevelCompactionStats>,
+    /// Every pick since `Db::trace_picks(true)`; empty (and not
+    /// serialized) when tracing is off.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub picks: Vec<PickRecord>,
 }
 
 /// Table cache + block cache; implements `TableSource` for iterators.
@@ -950,6 +986,14 @@ impl Db {
         self.inner.stats.time_write_path.store(on, AO::Relaxed);
     }
 
+    /// Record every compaction pick into `stats().picks` from now on
+    /// (`true`, which also clears earlier records), or stop (`false`).
+    /// Off by default. Diagnostic (docs/pick-study.md).
+    #[doc(hidden)]
+    pub fn trace_picks(&self, on: bool) {
+        *self.inner.stats.pick_trace.lock() = on.then(|| (rt::now(), Vec::new()));
+    }
+
     pub fn path(&self) -> &Path {
         &self.inner.dir
     }
@@ -1539,6 +1583,12 @@ impl DbInner {
                     moved_bytes: c.moved_bytes.load(AO::Relaxed),
                 })
                 .collect(),
+            picks: s
+                .pick_trace
+                .lock()
+                .as_ref()
+                .map(|(_, p)| p.clone())
+                .unwrap_or_default(),
         }
     }
 

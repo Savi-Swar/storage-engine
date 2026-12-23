@@ -118,6 +118,11 @@ struct Args {
     /// `wp_*` fields of `engine_stats`.
     #[arg(long, default_value_t = false)]
     time_write_path: bool,
+    /// This engine only: record every compaction pick (level, sizes, what
+    /// was in flight) into `engine_stats.picks`. Diagnostic
+    /// (docs/pick-study.md); off by default.
+    #[arg(long, default_value_t = false)]
+    trace_picks: bool,
     /// Sync every write: this engine fsyncs its WAL once per write group
     /// (`SyncPolicy::Always`), RocksDB sets `WriteOptions::sync`. Off by
     /// default, as in every published figure.
@@ -230,6 +235,9 @@ fn lsm_options(args: &Args) -> lsm::Options {
 fn open_lsm(path: &Path, args: &Args) -> Box<dyn Store> {
     let db = lsm::Db::open(path, lsm_options(args)).unwrap();
     db.time_write_path(args.time_write_path);
+    if args.trace_picks {
+        db.trace_picks(true);
+    }
     Box::new(LsmStore(db))
 }
 

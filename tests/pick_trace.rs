@@ -1,0 +1,117 @@
+//! The pick trace (`Db::trace_picks`) agrees with the engine's own
+//! compaction counters: per output level, the merging picks are the
+//! counted compactions and their input and parent bytes are the bytes
+//! those compactions read; the trivial picks moved the counted files.
+//! And what a pick saw is self-consistent: bytes in flight from a level
+//! never exceed that level's bytes.
+
+use lsm::db::CompactionPick;
+use lsm::{Db, Options};
+use rand::rngs::StdRng;
+use rand::{Rng, SeedableRng};
+
+fn opts(threads: usize, pick: CompactionPick) -> Options {
+    Options {
+        compaction_threads: threads,
+        compaction_pick: pick,
+        memtable_size: 32 << 10,
+        level_base_size: 128 << 10,
+        level_size_multiplier: 4,
+        target_file_size: 16 << 10,
+        ..Options::small_for_tests()
+    }
+}
+
+fn check(threads: usize, pick: CompactionPick, trace: bool) {
+    let dir = tempfile::tempdir().unwrap();
+    let db = Db::open(dir.path(), opts(threads, pick)).unwrap();
+    if trace {
+        db.trace_picks(true);
+    }
+    let mut rng = StdRng::seed_from_u64(7);
+    for op in 0..30_000u32 {
+        let k = format!("k{:06}", rng.gen_range(0..8_000u32));
+        db.put(k.as_bytes(), format!("{op}-{}", "x".repeat(80)).as_bytes())
+            .unwrap();
+    }
+    db.compact_all().unwrap();
+    let s = db.stats();
+    if !trace {
+        assert!(s.picks.is_empty(), "tracing is off by default");
+        let j = serde_json::to_value(&s).unwrap();
+        assert!(j.get("picks").is_none(), "an empty trace is not serialized");
+        return;
+    }
+    assert!(s.picks.len() > 20, "only {} picks", s.picks.len());
+    let mut moved = 0u64;
+    for (out, c) in s.compaction_by_level.iter().enumerate() {
+        let merging: Vec<_> = s
+            .picks
+            .iter()
+            .filter(|p| p.out_level == out && !p.trivial)
+            .collect();
+        assert_eq!(merging.len() as u64, c.compactions, "L{out} compactions");
+        let input: u64 = merging.iter().map(|p| p.input_bytes).sum();
+        let parent: u64 = merging.iter().map(|p| p.parent_bytes).sum();
+        assert_eq!(input, c.read_input_bytes, "L{out} input bytes");
+        assert_eq!(parent, c.read_parent_bytes, "L{out} parent bytes");
+        moved += s
+            .picks
+            .iter()
+            .filter(|p| p.out_level == out && p.trivial)
+            .map(|p| p.inputs as u64)
+            .sum::<u64>();
+    }
+    assert_eq!(moved, s.trivial_moves, "trivially moved files");
+    for p in &s.picks {
+        assert_eq!(p.out_level, p.level + 1, "{p:?}");
+        assert!(p.level_in_flight <= p.level_size, "{p:?}");
+        assert!(p.running < threads.max(1), "{p:?}");
+        assert!(!p.trivial || p.parent_bytes == 0, "{p:?}");
+        if p.level >= 1 && p.inputs == 1 {
+            // The chosen file is one of the level's files.
+            let chosen = p.parent_bytes as f64 / p.input_bytes.max(1) as f64;
+            assert!(p.best_overlap_ratio <= chosen + 1e-9, "{p:?}");
+        }
+    }
+    assert!(s.picks.windows(2).all(|w| w[0].t_ms <= w[1].t_ms));
+    // One thread: nothing is ever in flight beside a pick. Several: some
+    // pick from L1 or below runs beside another from its own level.
+    let busy = s
+        .picks
+        .iter()
+        .filter(|p| p.level >= 1 && p.level_in_flight > 0)
+        .count();
+    // A min-overlap pick on one thread takes the best file there is.
+    if threads == 1 && pick == CompactionPick::MinOverlap {
+        for p in s.picks.iter().filter(|p| p.level >= 1) {
+            let chosen = p.parent_bytes as f64 / p.input_bytes.max(1) as f64;
+            assert!((chosen - p.best_overlap_ratio).abs() < 1e-9, "{p:?}");
+        }
+    }
+    if threads == 1 {
+        assert!(s
+            .picks
+            .iter()
+            .all(|p| p.running == 0 && p.level_in_flight == 0));
+    } else {
+        assert!(busy > 0, "no pick from L1 or below saw bytes in flight");
+    }
+}
+
+#[test]
+fn the_trace_matches_the_counters_on_one_thread() {
+    check(1, CompactionPick::RoundRobin, true);
+    check(1, CompactionPick::MinOverlap, true);
+}
+
+#[test]
+fn the_trace_matches_the_counters_on_four_threads() {
+    check(4, CompactionPick::RoundRobin, true);
+    check(4, CompactionPick::MinOverlap, true);
+}
+
+#[test]
+fn the_trace_is_off_and_absent_by_default() {
+    check(4, CompactionPick::MinOverlap, false);
+}
