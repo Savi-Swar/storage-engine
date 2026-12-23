@@ -1930,15 +1930,16 @@ mod tests {
                 })
                 .collect()
         };
-        // 100,000 records make 15 or 16 flushes when none merge (150 of
-        // 150 runs on a runner). A flush job takes every immutable memtable
-        // waiting, at most 2 with 3 write buffers, so even if every flush
-        // merged two, compaction off leaves about 8 files in L0, above the
-        // trigger of 4: the fill reaches the point where compaction on would
-        // have run by construction, not by timing. (40,000 records left 5 to 7
-        // files on a runner, and 4 once, when a write stop merged two
-        // flushes: results/l0-probe/2026-12-23/.)
-        let records = "100000";
+        // With compaction off, writes stop only when 3 immutable memtables
+        // wait (max_write_buffer_number 3, RocksDB 8.10), and one flush job
+        // takes every one waiting: at most 3 per L0 file. 100,000 records
+        // made 15 or 16 memtables in 150 of 150 runs on a runner, so
+        // 150,000 make about 23, and even if every job took 3, L0 holds at
+        // least 7 files, above the trigger of 4: the fill reaches the point
+        // where compaction on would have run by construction, not by
+        // timing. (40,000 records left 5 to 7 files, and 4 once:
+        // results/l0-probe/2026-12-23/.)
+        let records = "150000";
         let on = fill_rows("rocksdb", records, &[]);
         assert!(
             files(&on)[0] < 4 && files(&on)[1..].iter().sum::<u64>() >= 1,
@@ -1950,7 +1951,7 @@ mod tests {
         assert_eq!(files(&off)[0], flush_jobs, "{off}");
         assert!(files(&off)[0] > 4, "{off}");
         assert_eq!(files(&off)[1..].iter().sum::<u64>(), 0, "{off}");
-        assert_eq!(off["verified"]["rows"], 100000);
+        assert_eq!(off["verified"]["rows"], 150000);
         // RocksDB's own stall and compaction tables are in the row with
         // statistics off.
         let s = &off["engine_stats"];
