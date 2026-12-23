@@ -273,7 +273,9 @@ Cluster (`tests/index.rs`, three real nodes, shards split so `r/` and
    values in one snapshot; every snapshot must find the row under
    exactly one of them, with the row's own value agreeing.
 3. **Concurrent writers on one row.** Several clients update one row
-   with different values and retry on conflict; afterwards the row holds
+   with different values, each also incrementing a counter in it, and
+   retry on conflict; afterwards the counter equals the number of
+   commits (no lost update), the row holds
    the value of the commit with the highest timestamp, the index has
    exactly one entry for it, and an audit (every entry names a row with
    that value, every row has its entries) passes.
@@ -288,3 +290,14 @@ Cluster (`tests/index.rs`, three real nodes, shards split so `r/` and
    secondary is committed at the primary's timestamp.
 6. **Split inside an index.** A split inside one value's entries leaves
    lookups and ranges answering as before.
+
+The coordinator-killed test drives the protocol by hand with
+`IndexedTable::mutations`, the list `put` would add, prewritten on each
+shard and then abandoned, as `tests/txn.rs` does for plain keys.
+
+Hand mutants, run once on Dec 22 and not kept in the tree: leaving out
+the old entry's delete fails all six cluster tests; skipping the unique
+read fails test 4; range reads that ignore the transaction's own writes
+fail test 1; committing the entries in a transaction of their own before
+the row's fails tests 1 and 2 (test 2 with an entry naming a row whose
+value disagrees).
