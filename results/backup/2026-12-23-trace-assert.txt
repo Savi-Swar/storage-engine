@@ -1,0 +1,73 @@
+Backup's finish step, outside the copy meter: tests/backup.rs trace_phase_split_adds_up_to_the_total
+printed b.trace.finish_secs (two backups per test run: thread counts 1 and 4).
+Mutant: meter.stop(t0) moved from before the MANIFEST CRC to after sync_dir(dest).
+
+== Linux: offload run 51369268611 at 500f52c plus the probe, ext4 /, 4 vCPUs
+FINISH 6.116409999999961e-4
+FINISH 9.909670000000023e-4
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 5 filtered out; finished in 0.36s
+FINISH 4.722709999999998e-4
+FINISH 8.060379999999985e-4
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 5 filtered out; finished in 0.30s
+FINISH 4.91931000000001e-4
+FINISH 8.826979999999977e-4
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 5 filtered out; finished in 0.24s
+FINISH 5.312599999999987e-4
+FINISH 8.142759999999992e-4
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 5 filtered out; finished in 0.25s
+FINISH 5.357159999999986e-4
+FINISH 8.512659999999998e-4
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 5 filtered out; finished in 0.24s
+FINISH 4.8759399999999745e-4
+FINISH 8.423440000000001e-4
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 5 filtered out; finished in 0.24s
+FINISH 4.930879999999992e-4
+FINISH 8.085769999999996e-4
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 5 filtered out; finished in 0.27s
+FINISH 5.128619999999993e-4
+FINISH 8.258229999999998e-4
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 5 filtered out; finished in 0.24s
+FINISH 4.992270000000014e-4
+FINISH 8.440199999999974e-4
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 5 filtered out; finished in 0.23s
+FINISH 5.490369999999987e-4
+FINISH 8.657949999999991e-4
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 5 filtered out; finished in 0.24s
+--- mutant
+FINISH 1.7000000000419457e-7
+FINISH 9.999999999940612e-8
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 5 filtered out; finished in 0.23s
+FINISH 1.7100000000019877e-7
+FINISH 1.1999999999928734e-7
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 5 filtered out; finished in 0.26s
+FINISH 1.7000000000072513e-7
+FINISH 9.999999999940612e-8
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 5 filtered out; finished in 0.26s
+FINISH 3.6999999999953737e-7
+FINISH 8.000000000125962e-8
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 5 filtered out; finished in 0.23s
+FINISH 1.7000000000072513e-7
+FINISH 1.0000000000114084e-7
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 5 filtered out; finished in 0.25s
+/dev/root      ext4 151263856 62985564  88261908  42% /
+--- rc=0 seconds=171
+
+== Mac (Apple Silicon, local), probe at 500f52c
+FINISH 8.006416999999988e-3
+FINISH 7.894792000000012e-3
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 5 filtered out; finished in 2.77s
+-- mutant, 3 runs
+FINISH 1.3339999999639751e-6
+FINISH 1.7090000000163919e-6
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 5 filtered out; finished in 3.04s
+FINISH 6.250000000873612e-7
+FINISH 7.500000000493223e-7
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 5 filtered out; finished in 7.02s
+FINISH 1.2079999999747848e-6
+FINISH 3.7500000002466116e-7
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 5 filtered out; finished in 2.82s
+
+== Final assert (finish_secs >= 50e-6), Mac
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 8.83s
+-- mutant:
+finish step not traced apart from the copy: (0.044914792, 0.399986083, 1.875000000040039e-6)

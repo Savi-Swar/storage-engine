@@ -213,6 +213,16 @@ fn trace_phase_split_adds_up_to_the_total() {
         assert!(p.open_secs > 0.0 && p.read_secs > 0.0 && p.crc_secs > 0.0);
         assert!(p.write_secs > 0.0 && p.sync_secs > 0.0);
         assert!(b.trace.setup_secs >= b.pause_secs);
+        // Backup's finish step (MANIFEST CRC, backup.json written and
+        // synced, renamed, two directory syncs) is outside the copy meter.
+        // It took 0.47 to 0.99 ms on an ext4 runner and about 8 ms on a Mac;
+        // with `meter.stop` moved after it, finish read 0.08 to 1.7 us
+        // (results/backup/2026-12-23-trace-assert.txt). 50 us sits between.
+        assert!(
+            b.trace.finish_secs >= 50e-6,
+            "finish step not traced apart from the copy: {:?}",
+            (b.trace.setup_secs, b.trace.copy_secs, b.trace.finish_secs)
+        );
 
         let v = verify(&out, threads).unwrap();
         check_trace("verify", &v, m.files.len(), v.bytes);
