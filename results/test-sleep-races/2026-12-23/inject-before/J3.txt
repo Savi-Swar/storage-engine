@@ -1,0 +1,19 @@
+
+running 1 test
+test a_shard_without_a_quorum_for_longer_than_the_probe_is_tried_until_it_answers ... FAILED
+
+failures:
+
+failures:
+    a_shard_without_a_quorum_for_longer_than_the_probe_is_tried_until_it_answers
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 13 filtered out; finished in 3.75s
+
+   Compiling storage-engine v0.1.0 (/Users/savi/Projects/.storage-session-tools/wt-races-base)
+    Finished `release` profile [optimized + debuginfo] target(s) in 4.30s
+     Running tests/meta_client.rs (target/release/build/storage-engine/5d97d11f046129e6/out/meta_client-5d97d11f046129e6)
+
+thread 'a_shard_without_a_quorum_for_longer_than_the_probe_is_tried_until_it_answers' (135975678) panicked at tests/meta_client.rs:824:5:
+MapStats { fetches: 1, adopted: 1, failed: 0, retired_hints: 0 }
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+error: test failed, to rerun pass `--test meta_client`

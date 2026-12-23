@@ -1,0 +1,9 @@
+
+running 1 test
+test a_write_logged_behind_a_split_is_redirected_not_dropped ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 13 filtered out; finished in 16.24s
+
+   Compiling storage-engine v0.1.0 (/Users/savi/Projects/.storage-session-tools/wt-races)
+    Finished `release` profile [optimized + debuginfo] target(s) in 4.90s
+     Running tests/rebalance.rs (target/release/build/storage-engine/7dcb8dd26ffcee3e/out/rebalance-7dcb8dd26ffcee3e)

@@ -1,0 +1,22 @@
+
+running 1 test
+test a_write_logged_behind_a_split_is_redirected_not_dropped ... FAILED
+
+failures:
+
+failures:
+    a_write_logged_behind_a_split_is_redirected_not_dropped
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 13 filtered out; finished in 5.29s
+
+   Compiling storage-engine v0.1.0 (/Users/savi/Projects/.storage-session-tools/wt-races)
+    Finished `release` profile [optimized + debuginfo] target(s) in 1m 05s
+     Running tests/rebalance.rs (target/release/build/storage-engine/7dcb8dd26ffcee3e/out/rebalance-7dcb8dd26ffcee3e)
+rkv-1 shard 0: APPLY-ERROR put at 106: invalid argument: key outside this shard's bounds
+rkv-2 shard 0: APPLY-ERROR put at 106: invalid argument: key outside this shard's bounds
+rkv-3 shard 0: APPLY-ERROR put at 106: invalid argument: key outside this shard's bounds
+
+thread 'a_write_logged_behind_a_split_is_redirected_not_dropped' (136073193) panicked at tests/rebalance.rs:1153:28:
+round 0: Err(Rejected("apply put: invalid argument: key outside this shard's bounds"))
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+error: test failed, to rerun pass `--test rebalance`

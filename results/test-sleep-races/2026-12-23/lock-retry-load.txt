@@ -1,0 +1,16 @@
+repo Savi-Swar/storage-engine commit 2a1499112d3c31079fad8c1ce218783fba52ca3d
+runner x86_64 nproc 4 mem 15G
+cmd: echo c2V0IC11CmNhcmdvIHRlc3QgLS1yZWxlYXNlIC0tdGVzdCBsb2NrX3JldHJ5IC0tbm8tcnVuID4gL3RtcC9idWlsZC50eHQgMj4mMSB8fCB7IGNhdCAvdG1wL2J1aWxkLnR4dDsgZXhpdCAyOyB9CkJJTj0kKHNlZCAtbiAncy8uKkV4ZWN1dGFibGUgLiooXCguKlwpKSQvXDEvcCcgL3RtcC9idWlsZC50eHQgfCBoZWFkIC0xKQpbIC14ICIkQklOIiBdIHx8IHsgZWNobyAibm8gdGVzdCBiaW5hcnkiOyBjYXQgL3RtcC9idWlsZC50eHQ7IGV4aXQgMzsgfQokQklOIGFfbG9ja19yZWxlYXNlZF93aXRoaW5fdGhlX2JvdW5kX2lzX3Rha2VuIC0tZXhhY3QgfHwgeyBlY2hvICJmYWlscyB1bmxvYWRlZCI7IGV4aXQgNDsgfQplY2hvICJiaW4gJEJJTiBucHJvYyAkKG5wcm9jKSI7IHVwdGltZQpwaWRzPSIiCmZvciBpIGluICQoc2VxICQoKCAkKG5wcm9jKSAqIDIgKSkpOyBkbyAoIHdoaWxlIDo7IGRvIDo7IGRvbmUgKSAmIHBpZHM9IiRwaWRzICQhIjsgZG9uZQpzbGVlcCAyOyB1cHRpbWUKcGFzcz0wOyBmYWlsPTA7IHQwPSQoZGF0ZSArJXMpCmZvciBpIGluICQoc2VxIDQwMCk7IGRvCiAgaWYgdGltZW91dCA2MCAkQklOIGFfbG9ja19yZWxlYXNlZF93aXRoaW5fdGhlX2JvdW5kX2lzX3Rha2VuIC0tZXhhY3QgPiAvdG1wL28udHh0IDI+JjE7IHRoZW4gcGFzcz0kKChwYXNzKzEpKTsgZWxzZSBmYWlsPSQoKGZhaWwrMSkpOyBlY2hvICItLS0gcnVuICRpIGZhaWxlZCI7IGNhdCAvdG1wL28udHh0OyBmaQpkb25lCnVwdGltZQplY2hvICJ1bmRlciAkKCggJChucHJvYykgKiAyICkpIGJ1cm5lcnM6IHBhc3M9JHBhc3MgZmFpbD0kZmFpbCBpbiAkKCggJChkYXRlICslcykgLSB0MCApKSBzIgpraWxsICRwaWRzCg== | base64 -d > /tmp/x.sh && bash /tmp/x.sh
+---
+
+running 1 test
+test a_lock_released_within_the_bound_is_taken ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 2 filtered out; finished in 0.27s
+
+bin target/release/build/storage-engine/7172f17a06290eb5/out/lock_retry-7172f17a06290eb5 nproc 4
+ 12:54:34 up 13 min,  0 user,  load average: 4.46, 1.56, 0.57
+ 12:54:36 up 13 min,  0 user,  load average: 4.46, 1.56, 0.57
+ 12:56:38 up 15 min,  0 user,  load average: 9.44, 4.46, 1.77
+under 8 burners: pass=400 fail=0 in 122 s
+--- rc=0 seconds=228
