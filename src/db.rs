@@ -62,6 +62,20 @@ pub struct Options {
     /// Which file of a level (L1 and deeper) a size-triggered compaction
     /// pushes down.
     pub compaction_pick: CompactionPick,
+    /// Cut a compaction's output files at the boundaries of the files two
+    /// levels down (the "grandparents"), as RocksDB's
+    /// `level_compaction_dynamic_file_size` (on by default since 7.8)
+    /// does: once an output reaches 50% of `target_file_size` (rising 5%
+    /// for every grandparent boundary it has crossed, to at most 90%), it
+    /// closes at the next grandparent boundary; it also closes before a
+    /// key that would add a grandparent file larger than 1/8 of the target
+    /// to its overlap, and before its overlap with the grandparents passes
+    /// 25 targets (RocksDB's default `max_compaction_bytes`). Pushing such a
+    /// file down later rewrites fewer bytes of the level below. Unlike
+    /// RocksDB, which lets an output grow past the target to reach a
+    /// boundary, the cut at `target_file_size` stays hard: an output only
+    /// ever closes earlier. Off: cut at `target_file_size` only.
+    pub align_compaction_outputs: bool,
     /// How long a write waiting in the group-commit handoff (a follower
     /// for its result, the next leader for the writer lock) spins,
     /// yielding between checks, before it parks. Zero: park at once.
@@ -104,6 +118,7 @@ impl Default for Options {
             disable_auto_compaction: false,
             compaction_threads: 1,
             compaction_pick: CompactionPick::RoundRobin,
+            align_compaction_outputs: false,
             handoff_spin: Duration::from_micros(50),
         }
     }
@@ -125,6 +140,26 @@ impl Options {
     }
 }
 
+/// One output level's compaction counters (see `Stats::by_level`).
+#[derive(Default)]
+pub struct LevelCounters {
+    pub compactions: AtomicU64,
+    pub read_input_bytes: AtomicU64,
+    pub read_parent_bytes: AtomicU64,
+    pub write_bytes: AtomicU64,
+    pub moved_bytes: AtomicU64,
+}
+
+/// A snapshot of one output level's compaction counters.
+#[derive(Clone, Debug, Serialize, Default, PartialEq, Eq)]
+pub struct LevelCompactionStats {
+    pub compactions: u64,
+    pub read_input_bytes: u64,
+    pub read_parent_bytes: u64,
+    pub write_bytes: u64,
+    pub moved_bytes: u64,
+}
+
 /// Monotonic counters. All byte counts are what the engine itself wrote.
 #[derive(Default)]
 pub struct Stats {
@@ -138,6 +173,12 @@ pub struct Stats {
     /// Files moved down a level without a rewrite (one L0 compaction can
     /// move several).
     pub trivial_moves: AtomicU64,
+    /// Per output level (index = the level a compaction writes into; the
+    /// last slot also takes any deeper level): compactions that merged,
+    /// bytes read from the upper level's inputs, bytes read from the
+    /// output level's overlapping files, bytes written, and bytes moved
+    /// down without a rewrite. Diagnostic: where compaction's bytes go.
+    pub by_level: [LevelCounters; 8],
     pub stalls: AtomicU64,
     pub stall_micros: AtomicU64,
     pub bloom_rejects: AtomicU64,
@@ -208,6 +249,9 @@ pub struct StatsSnapshot {
     pub write_amplification: f64,
     /// Per level: (file count, bytes).
     pub levels: Vec<(usize, u64)>,
+    /// Compaction counters by output level (`Stats::by_level`); entry 0 is
+    /// always empty, entry 1 is L0 -> L1.
+    pub compaction_by_level: Vec<LevelCompactionStats>,
 }
 
 /// Table cache + block cache; implements `TableSource` for iterators.
@@ -1467,6 +1511,18 @@ impl DbInner {
             levels: (0..v.levels.len())
                 .map(|l| (v.levels[l].len(), v.level_bytes(l)))
                 .collect(),
+            compaction_by_level: s
+                .by_level
+                .iter()
+                .take(v.levels.len().min(s.by_level.len()))
+                .map(|c| LevelCompactionStats {
+                    compactions: c.compactions.load(AO::Relaxed),
+                    read_input_bytes: c.read_input_bytes.load(AO::Relaxed),
+                    read_parent_bytes: c.read_parent_bytes.load(AO::Relaxed),
+                    write_bytes: c.write_bytes.load(AO::Relaxed),
+                    moved_bytes: c.moved_bytes.load(AO::Relaxed),
+                })
+                .collect(),
         }
     }
 
@@ -2275,6 +2331,13 @@ mod handoff_tests {
     }
 
     #[test]
+    fn grandparent_aligned_outputs_are_off_by_default() {
+        // The scored amplification runs and every published figure use the
+        // plain cut; turning this on needs its own scored A/B.
+        assert!(!Options::default().align_compaction_outputs);
+    }
+
+    #[test]
     fn handoff_with_the_default_spin() {
         assert_eq!(Options::default().handoff_spin, Duration::from_micros(50));
         many_writers(Options::default().handoff_spin);
@@ -2358,5 +2421,138 @@ mod handoff_tests {
             ),
             (0, 0, 0, 0)
         );
+    }
+}
+
+#[cfg(test)]
+mod align_outputs_tests {
+    //! `Options::align_compaction_outputs` end to end: an L0 to L1
+    //! compaction over an L2 of small files closes its outputs where L2's
+    //! files end, and changes only L1's files, never the data.
+
+    use super::*;
+
+    /// Sixteen 4 KiB blocks: an output's estimated size grows a block at a
+    /// time, so the 55% and 60% cuts need a target of many blocks.
+    const TARGET: u64 = 64 << 10;
+    /// L2 is one file per block of `FILE` keys, with `GAP` keys between
+    /// blocks that L2 does not hold.
+    const FILE: u32 = 300;
+    const GAP: u32 = 60;
+    const BLOCKS: u32 = 48;
+    const KEYS: u32 = BLOCKS * (FILE + GAP);
+
+    type Ranges = Vec<(Vec<u8>, Vec<u8>)>;
+
+    fn key(i: u32) -> Vec<u8> {
+        format!("key{i:06}").into_bytes()
+    }
+
+    /// A value of about `len` bytes.
+    fn value(i: u32, tag: &str, len: usize) -> Vec<u8> {
+        format!("{tag}-{i}-{}", "x".repeat(len)).into_bytes()
+    }
+
+    fn ranges(v: &crate::version::Version, level: usize) -> Ranges {
+        v.levels[level]
+            .iter()
+            .map(|f| {
+                (
+                    f.meta.smallest_user().to_vec(),
+                    f.meta.largest_user().to_vec(),
+                )
+            })
+            .collect()
+    }
+
+    fn opts(align: bool, level_base_size: u64) -> Options {
+        Options {
+            disable_auto_compaction: true,
+            target_file_size: TARGET,
+            level_base_size,
+            num_levels: 3,
+            l0_compaction_trigger: 1,
+            align_compaction_outputs: align,
+            ..Options::default()
+        }
+    }
+
+    /// After one L0 to L1 compaction over the L2 described above:
+    /// (L1's key ranges, L2's key ranges).
+    fn after(align: bool) -> (Ranges, Ranges) {
+        let dir = tempfile::tempdir().unwrap();
+        // 1. Each block flushed alone and moved down whole: with a one-byte
+        // L1 target and three levels, every file ends in L2 unchanged.
+        {
+            let db = Db::open(dir.path(), opts(align, 1)).unwrap();
+            for b in 0..BLOCKS {
+                let lo = b * (FILE + GAP);
+                for i in lo..lo + FILE {
+                    db.put(&key(i), &value(i, "a", 80)).unwrap();
+                }
+                db.flush().unwrap();
+                db.compact_all().unwrap();
+            }
+            let s = db.stats();
+            assert_eq!(s.levels[2].0, BLOCKS as usize, "{:?}", s.levels);
+            assert_eq!(s.compaction_write_bytes, 0, "moved, not rewritten: {s:?}");
+        }
+        // 2. Every key, in two overlapping L0 files (so they merge rather
+        // than move), into L1 only. In the new values one L2 file's keys
+        // are about 0.65 of the target and a gap about 0.13: the aligned
+        // cut closes an output as it leaves an L2 file, at about 0.8 of the
+        // target. That is past the 55% or 60% threshold an output that
+        // started at the last cut has, and short of both the plain cut at
+        // the target and the 90% the threshold climbs to if it is never
+        // reset.
+        let db = Db::open(dir.path(), opts(align, 1 << 30)).unwrap();
+        let l2_before = ranges(&db.inner.versions.current(), 2);
+        for parity in 0..2 {
+            for i in (0..KEYS).filter(|i| i % 2 == parity) {
+                db.put(&key(i), &value(i, "b", 115)).unwrap();
+            }
+            db.flush().unwrap();
+        }
+        db.compact_all().unwrap();
+        let v = db.inner.versions.current();
+        assert!(v.levels[0].is_empty());
+        assert_eq!(ranges(&v, 2), l2_before, "L2 is left alone");
+        db.check_level_invariants().unwrap();
+        for i in 0..KEYS {
+            assert_eq!(
+                db.get(&key(i)).unwrap(),
+                Some(value(i, "b", 115)),
+                "key {i}"
+            );
+        }
+        (ranges(&v, 1), l2_before)
+    }
+
+    /// L1 files, all but the last, whose last key is the last key of an
+    /// L2 file.
+    fn ending_on_l2(l1: &Ranges, l2: &Ranges) -> usize {
+        l1[..l1.len() - 1]
+            .iter()
+            .filter(|(_, end)| l2.iter().any(|(_, hi)| hi == end))
+            .count()
+    }
+
+    #[test]
+    fn aligned_outputs_end_where_l2_files_end() {
+        let (plain, l2) = after(false);
+        let (aligned, aligned_l2) = after(true);
+        assert_eq!(l2, aligned_l2, "the same L2 under both arms");
+        let (p, a) = (ending_on_l2(&plain, &l2), ending_on_l2(&aligned, &l2));
+        // Cuts between adjacent L1 files.
+        let (p_cuts, a_cuts) = (plain.len() - 1, aligned.len() - 1);
+        let msg = format!(
+            "L1 files ending where an L2 file ends: aligned {a} of {a_cuts}, plain {p} of {p_cuts}"
+        );
+        // With the option on, nearly every output closes as it leaves an
+        // L2 file; with it off, few do, by chance.
+        assert!(a * 10 >= a_cuts * 9, "{msg}");
+        assert!(p * 5 <= p_cuts, "{msg}");
+        // Each closes before the target, so there are more of them.
+        assert!(aligned.len() > plain.len(), "{msg}");
     }
 }

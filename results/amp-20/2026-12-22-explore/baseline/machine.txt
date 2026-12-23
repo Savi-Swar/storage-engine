@@ -1,0 +1,8 @@
+start 2026-12-22T18:37:03Z
+13:37  up 19 days, 18 mins, 1 user, load averages: 4.73 4.27 3.38
+Apple M4
+17179869184
+27.2.1
+Now drawing from 'Battery Power'
+end 2026-12-22T18:46:00Z rc=0
+13:46  up 19 days, 27 mins, 1 user, load averages: 9.49 9.74 6.77
