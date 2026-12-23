@@ -297,6 +297,16 @@ Cluster (`tests/index.rs`, three real nodes, shards split so `r/` and
    c's entries are left after the commit.
 9. **Prefix values.** Lookups of "a", "ab", "ab\0", "abc" and "abd"
    each return only their own rows; ranges end before their upper value.
+10. **Planted disagreements.** Entries written by hand with plain
+    transactions, bypassing `IndexedTable`: a plain entry naming a row
+    whose value differs, one naming a missing row, unique entries of both
+    kinds, a row whose entry was deleted, and an entry key naming one row
+    whose value names another. Lookups on both index kinds and the audit
+    report each as `Inconsistent`.
+11. **Unique range bounds.** `range` on a unique index includes an entry
+    equal to `lo` and excludes one equal to `hi`, committed or the
+    transaction's own (with a unit test of `Transaction::written_range`'s
+    bounds in `client.rs`).
 
 The coordinator-killed test drives the protocol by hand with
 `IndexedTable::mutations`, the list `put` would add, prewritten on each
@@ -311,4 +321,9 @@ value disagrees). A second round for tests 7 to 9, the same day: a
 candidate scan that reads only its first page fails test 7; an old-row
 read that does not see the transaction's own writes fails test 8 (a
 stale b entry); a lookup bracket without the value's terminator fails
-test 9. Each fails only its own test.
+test 9. Each fails only its own test. A third round for tests 10 and 11: turning
+off each of the seven disagreement checks (plain missing row, plain value
+mismatch, unique mismatch, unique missing row, audit stale entry, audit
+missing entry, audit key and pk) fails test 10, and making
+`written_range` exclude its start or include its end fails test 11 and
+the unit test.
