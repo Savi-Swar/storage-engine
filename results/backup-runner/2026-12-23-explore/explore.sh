@@ -35,12 +35,13 @@ echo "build secs: $(( $(date +%s) - t0 ))" | tee -a "$OUT/caps.txt"
 B=target/release
 # calibrate bytes per row, then make the source
 t0=$(date +%s)
-$B/tickload --rows 20000000 --dir ../ts-cal --keep --json "$OUT/tickload" > "$OUT/tickload-cal.txt" 2>&1
+$B/tickload --rows 20000000 --dir ../ts-cal --keep --out "$OUT/tickload" > "$OUT/tickload-cal.txt" 2>&1
 cal_secs=$(( $(date +%s) - t0 )); cal_bytes=$(du -sb ../ts-cal | cut -f1); rm -rf ../ts-cal
+[ -n "$cal_bytes" ] && [ "$cal_bytes" -gt 0 ] || { cat "$OUT/tickload-cal.txt"; exit 102; }
 rows=$(python3 -c "print(int(20000000 * $GIB * 2**30 / $cal_bytes))")
 echo "calibration: 20000000 rows, $cal_bytes bytes, $cal_secs s; source rows $rows" | tee -a "$OUT/caps.txt"
 t0=$(date +%s)
-$B/tickload --rows $rows --dir ../ts-src --keep --json "$OUT/tickload" > "$OUT/tickload-src.txt" 2>&1 || { tail -20 "$OUT/tickload-src.txt"; exit 101; }
+$B/tickload --rows $rows --dir ../ts-src --keep --out "$OUT/tickload" > "$OUT/tickload-src.txt" 2>&1 || { tail -20 "$OUT/tickload-src.txt"; exit 101; }
 echo "source: $(du -sb ../ts-src | cut -f1) bytes, $(ls ../ts-src/*.sst | wc -l) tables, $(( $(date +%s) - t0 )) s" | tee -a "$OUT/caps.txt"
 snap machine-with-source.txt
 # 1. current bench, warm, same volume
