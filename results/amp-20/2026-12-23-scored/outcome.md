@@ -143,16 +143,20 @@ run together.
 | f-3 lsm-4-min | 1.244 | 2                | 1.24                       | 6, 1.84 / 5, 2.15                                        | 8, 7, 1.66, 0.48, 0.50, 1.18                                                                    | 1, 0.11, 0.86, 0.11, 0.11                                                    |
 | f-5 lsm-4-min | 1.244 | 0                | 1.24                       | 6, 1.85 / 5, 2.15                                        | 8, 7, 1.66, 0.48, 0.50, 1.18                                                                    | 1, 0.11, 0.86, 0.11, 0.11                                                    |
 
-- **Into L1** (from L0), the two engines write about the same: 1.69 to 2.45 GB
-  here against RocksDB's 2.15 to 2.25 GB.
+- **Into L1** (from L0), this engine writes 1.69 to 2.45 GB against RocksDB's
+  2.15 to 2.25 GB: 0.20 and 0.26 GB more in the two 1-thread runs, 0.30 to 0.46 GB
+  less in the 4-thread runs.
 - **Both engines move files into L2 without rewriting them:** this engine
   0.48 to 0.81 GB (7 to 12 trivial moves), RocksDB 0.64 to 0.86 GB.
 - **Into L2 is where they differ.** This engine writes 1.64 to 1.85 GB there, and
   RocksDB 0.11 to 0.54 GB. Its compactions into L2 read 1.18 to 1.64 GB of data
   already in L2 for 0.14 to 0.50 GB of input from L1, 2.3 to 12.1
   times their input. RocksDB's read about 0.11 GB from each level, and 0.21
-  and 0.32 GB in f-1. The difference in L2 writes is close to each run's
-  extra bytes, 1.19 to 1.81 GB: **the extra bytes are rewrites of data that
+  and 0.32 GB in f-1.
+- **The extra bytes come from L2.** Per run, this engine writes 1.11 to 1.74 GB
+  more than RocksDB into L2 and below, and -0.46 to 0.26 GB more into L1;
+  the two differences together equal the run's extra bytes (1.19 to 1.81 GB)
+  within 0.01 GB. **The extra bytes are rewrites of data that
   was already in L2.**
 - **By the prediction's definition, only a-1's 1.355x is granularity.** It
   did one more L1-to-L2 compaction than RocksDB (2 against 1), with the
@@ -179,8 +183,9 @@ At 1,000,000 operations:
 
 - Round-robin and both 4-thread configurations write 1.06 to
   1.69 GB into L2 and below (medians), against RocksDB's
-  0.32. Their ranges start at or near 0: some runs did almost no
-  L1-to-L2 rewriting, and those runs pass.
+  0.32. The 4-thread ranges start at 0.00; lsm-1-rr's starts at
+  0.39. The 8 runs that wrote under 0.05 GB there (1 lsm-1-min, 3 lsm-4-rr, 4 lsm-4-min) all
+  pass; their largest write ratio is 1.007x.
 - The configuration matched to RocksDB, 1 thread with min-overlap, writes
   0.22 GB there and passes all 4 of its cells on both figures; its 1M write
   medians are 1.026x and 1.027x.

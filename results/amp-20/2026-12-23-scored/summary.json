@@ -88,78 +88,130 @@
  "attempts": {
   "a-1": {
    "cpu": "Intel(R) Xeon(R) 6975P-C",
+   "harness_tests": {
+    "failed": 0,
+    "passed": 26
+   },
    "job_rc": 0,
    "label": "ubuntu-24.04",
    "offload_run": "51254396228"
   },
   "a-2": {
    "cpu": "Intel(R) Xeon(R) 6975P-C",
+   "harness_tests": {
+    "failed": 0,
+    "passed": 26
+   },
    "job_rc": 0,
    "label": "ubuntu-24.04",
    "offload_run": "51256632942"
   },
   "a-3": {
    "cpu": "AMD EPYC 9V74 80-Core Processor",
+   "harness_tests": {
+    "failed": 0,
+    "passed": 26
+   },
    "job_rc": 0,
    "label": "ubuntu-24.04",
    "offload_run": "51259165237"
   },
   "a-4": {
    "cpu": "Intel(R) Xeon(R) 6973P-C",
+   "harness_tests": {
+    "failed": 1,
+    "passed": 25
+   },
    "job_rc": 101,
    "label": "ubuntu-24.04",
    "offload_run": "51262695855"
   },
   "a-4-2": {
    "cpu": "AMD EPYC 9V74 80-Core Processor",
+   "harness_tests": {
+    "failed": 0,
+    "passed": 26
+   },
    "job_rc": 0,
    "label": "ubuntu-24.04",
    "offload_run": "51270815422"
   },
   "a-5": {
    "cpu": "AMD EPYC 7763 64-Core Processor",
+   "harness_tests": {
+    "failed": 0,
+    "passed": 26
+   },
    "job_rc": 0,
    "label": "ubuntu-24.04",
    "offload_run": "51265396043"
   },
   "a-6": {
    "cpu": "AMD EPYC 7763 64-Core Processor",
+   "harness_tests": {
+    "failed": 0,
+    "passed": 26
+   },
    "job_rc": 0,
    "label": "ubuntu-24.04",
    "offload_run": "51268110839"
   },
   "f-1": {
    "cpu": "AMD EPYC 9V74 80-Core Processor",
+   "harness_tests": {
+    "failed": 0,
+    "passed": 26
+   },
    "job_rc": 0,
    "label": "ubuntu-24.04",
    "offload_run": "51254396352"
   },
   "f-2": {
    "cpu": "AMD EPYC 9V74 80-Core Processor",
+   "harness_tests": {
+    "failed": 0,
+    "passed": 26
+   },
    "job_rc": 0,
    "label": "ubuntu-24.04",
    "offload_run": "51256633003"
   },
   "f-3": {
    "cpu": "Intel(R) Xeon(R) 6975P-C",
+   "harness_tests": {
+    "failed": 0,
+    "passed": 26
+   },
    "job_rc": 0,
    "label": "ubuntu-24.04",
    "offload_run": "51259165099"
   },
   "f-4": {
    "cpu": "AMD EPYC 7763 64-Core Processor",
+   "harness_tests": {
+    "failed": 0,
+    "passed": 26
+   },
    "job_rc": 0,
    "label": "ubuntu-24.04",
    "offload_run": "51262695774"
   },
   "f-5": {
    "cpu": "Intel(R) Xeon(R) 6975P-C",
+   "harness_tests": {
+    "failed": 0,
+    "passed": 26
+   },
    "job_rc": 0,
    "label": "ubuntu-24.04",
    "offload_run": "51265395506"
   },
   "f-6": {
    "cpu": "AMD EPYC 9V74 80-Core Processor",
+   "harness_tests": {
+    "failed": 0,
+    "passed": 26
+   },
    "job_rc": 0,
    "label": "ubuntu-24.04",
    "offload_run": "51268110632"
@@ -316,6 +368,17 @@
    1.000087300453163,
    1.0001289477534836
   ],
+  "rocksdb_unit": {
+   "disk_bytes": 1131931424,
+   "disk_gb": 1.131931424,
+   "disk_gib": 1.0541932880878448,
+   "misses_extra_minus_l1_l2_differences_gb": [
+    -0.0071416191999997825,
+    -0.0012349805999993801
+   ],
+   "run": "a-1 1000000 rocksdb",
+   "sum_size_printed": 1.05
+  },
   "runs": 96
  },
  "commit": "df1259a92aef561b24ab5424b1c31551c76f6a1a",
@@ -367,6 +430,65 @@
    "2.69": 23
   }
  },
+ "low_l2_runs": [
+  {
+   "attempt": "a-1",
+   "config": "lsm-1-min",
+   "l2_down_write_gb": 0.0,
+   "size": 1000000,
+   "write_ratio": 1.0066165043191182
+  },
+  {
+   "attempt": "a-1",
+   "config": "lsm-4-rr",
+   "l2_down_write_gb": 0.0,
+   "size": 1000000,
+   "write_ratio": 0.9646567119973536
+  },
+  {
+   "attempt": "a-4-2",
+   "config": "lsm-4-rr",
+   "l2_down_write_gb": 0.0,
+   "size": 1000000,
+   "write_ratio": 0.9327175793891767
+  },
+  {
+   "attempt": "f-2",
+   "config": "lsm-4-rr",
+   "l2_down_write_gb": 0.0,
+   "size": 1000000,
+   "write_ratio": 0.9289731369694535
+  },
+  {
+   "attempt": "a-1",
+   "config": "lsm-4-min",
+   "l2_down_write_gb": 0.0,
+   "size": 1000000,
+   "write_ratio": 0.9454397951225715
+  },
+  {
+   "attempt": "a-2",
+   "config": "lsm-4-min",
+   "l2_down_write_gb": 0.0,
+   "size": 1000000,
+   "write_ratio": 0.9532154564690222
+  },
+  {
+   "attempt": "a-3",
+   "config": "lsm-4-min",
+   "l2_down_write_gb": 0.0,
+   "size": 1000000,
+   "write_ratio": 0.9328196573603261
+  },
+  {
+   "attempt": "a-4-2",
+   "config": "lsm-4-min",
+   "l2_down_write_gb": 0.0,
+   "size": 1000000,
+   "write_ratio": 0.9326900130192028
+  }
+ ],
+ "runs_total": 120,
  "score": {
   "attempts": [
    {
@@ -9737,6 +9859,8 @@
     "lsm": 1.263644869,
     "rocksdb": 1.2884901888
    },
+   "l1_write_minus_rocksdb_gb": 0.2609328889999998,
+   "l2_down_write_minus_rocksdb_gb": 1.5476388836,
    "lsm_compactions_all_levels": 7,
    "lsm_levels": {
     "1": {
@@ -9797,6 +9921,8 @@
     "lsm": 1.263584165,
     "rocksdb": 1.2884901888
    },
+   "l1_write_minus_rocksdb_gb": 0.19645254959999958,
+   "l2_down_write_minus_rocksdb_gb": 1.1079084469999998,
    "lsm_compactions_all_levels": 10,
    "lsm_levels": {
     "1": {
@@ -9857,6 +9983,8 @@
     "lsm": 1.263055917,
     "rocksdb": 1.2884901888
    },
+   "l1_write_minus_rocksdb_gb": -0.35045367400000016,
+   "l2_down_write_minus_rocksdb_gb": 1.6575331815999998,
    "lsm_compactions_all_levels": 13,
    "lsm_levels": {
     "1": {
@@ -9917,6 +10045,8 @@
     "lsm": 1.263551721,
     "rocksdb": 1.2884901888
    },
+   "l1_write_minus_rocksdb_gb": -0.3011788470000001,
+   "l2_down_write_minus_rocksdb_gb": 1.6371120181999999,
    "lsm_compactions_all_levels": 15,
    "lsm_levels": {
     "1": {
@@ -9977,6 +10107,8 @@
     "lsm": 1.263458753,
     "rocksdb": 1.2884901888
    },
+   "l1_write_minus_rocksdb_gb": -0.3011965630000002,
+   "l2_down_write_minus_rocksdb_gb": 1.7444516366,
    "lsm_compactions_all_levels": 15,
    "lsm_levels": {
     "1": {
@@ -10037,6 +10169,8 @@
     "lsm": 1.264740165,
     "rocksdb": 1.2884901888
    },
+   "l1_write_minus_rocksdb_gb": -0.45944938400000024,
+   "l2_down_write_minus_rocksdb_gb": 1.6497148146,
    "lsm_compactions_all_levels": 13,
    "lsm_levels": {
     "1": {
@@ -10097,6 +10231,8 @@
     "lsm": 1.263545645,
     "rocksdb": 1.2884901888
    },
+   "l1_write_minus_rocksdb_gb": -0.30260980700000006,
+   "l2_down_write_minus_rocksdb_gb": 1.5481640395999998,
    "lsm_compactions_all_levels": 14,
    "lsm_levels": {
     "1": {
@@ -10157,6 +10293,8 @@
     "lsm": 1.264712989,
     "rocksdb": 1.2884901888
    },
+   "l1_write_minus_rocksdb_gb": -0.30143609100000024,
+   "l2_down_write_minus_rocksdb_gb": 1.5481200756,
    "lsm_compactions_all_levels": 14,
    "lsm_levels": {
     "1": {

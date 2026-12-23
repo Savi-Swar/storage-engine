@@ -144,9 +144,6 @@ class Amp20Outcome(unittest.TestCase):
         self.assertEqual(one_more, ["a-1"])
         self.says("only a-1's 1.355x is granularity")
         lv = lambda e, lvl, k: [x[e][lvl][k] for x in m]  # noqa: E731
-        self.says(
-            f"write about the same: {rng(lv('lsm_levels', '1', 'write_gb'))} GB here against RocksDB's {rng(lv('rocksdb_levels', '1', 'write_gb'))} GB"
-        )
         tm = [x["lsm_trivial_moves"] for x in m]
         self.says(
             f"this engine {rng(lv('lsm_levels', '2', 'moved_gb'))} GB ({min(tm)} to {max(tm)} trivial moves), RocksDB {rng(lv('rocksdb_levels', '2', 'moved_gb'))} GB"
@@ -163,7 +160,6 @@ class Amp20Outcome(unittest.TestCase):
             f"read {rng(lv('lsm_levels', '2', 'read_parent_gb'))} GB of data already in L2 for "
             f"{rng(lv('lsm_levels', '2', 'read_input_gb'))} GB of input from L1, {rng(fold, 1)} times their input"
         )
-        self.says(f"extra bytes, {rng([x['extra_gb'] for x in m])} GB")
         b = self.summary["write_by_output_level"]
         heavy = [
             b[f"1000000 {c}"]["lsm_l2_write"]["median"]
@@ -199,6 +195,39 @@ class Amp20Outcome(unittest.TestCase):
         self.assertEqual(reads, {(0.11, 0.11)})
         f1r = (f1["rocksdb_levels"]["2"]["read_input_gb"], f1["rocksdb_levels"]["2"]["read_parent_gb"])
         self.says(f"RocksDB's read about 0.11 GB from each level, and {f1r[0]:.2f} and {f1r[1]:.2f} GB in f-1")
+
+    def test_l1_and_l2_differences_and_low_l2_runs(self):
+        m = self.misses
+        l1d = [x["l1_write_minus_rocksdb_gb"] for x in m]
+        l2d = [x["l2_down_write_minus_rocksdb_gb"] for x in m]
+        resid = [x["extra_gb"] - a - b for x, a, b in zip(m, l1d, l2d)]
+        self.assertEqual(self.summary["checks"]["rocksdb_unit"]["misses_extra_minus_l1_l2_differences_gb"], [min(resid), max(resid)])
+        self.assertLess(max(abs(r) for r in resid), 0.01)
+        self.says(f"this engine writes {rng(l2d)} GB more than RocksDB into L2 and below, and {rng(l1d)} GB more into L1")
+        self.says(f"equal the run's extra bytes ({rng([x['extra_gb'] for x in m])} GB) within 0.01 GB")
+        one = sorted(x["l1_write_minus_rocksdb_gb"] for x in m if x["config"].startswith("lsm-1"))
+        four = [-x["l1_write_minus_rocksdb_gb"] for x in m if x["config"].startswith("lsm-4")]
+        self.assertTrue(all(v > 0 for v in one + four))
+        self.says(f"{one[0]:.2f} and {one[1]:.2f} GB more in the two 1-thread runs, {rng(four)} GB less in the 4-thread runs")
+        b = self.summary["write_by_output_level"]
+        mins = {c: b[f"1000000 {c}"]["lsm_l2_write"]["min"] for c in ("lsm-1-rr", "lsm-4-rr", "lsm-4-min")}
+        self.assertEqual(round(mins["lsm-4-rr"], 2), round(mins["lsm-4-min"], 2))
+        self.says(f"The 4-thread ranges start at {mins['lsm-4-rr']:.2f}; lsm-1-rr's starts at {mins['lsm-1-rr']:.2f}.")
+        low = self.summary["low_l2_runs"]
+        counts = ", ".join(f"{n} {c}" for c in self.analyse.CONFIGS if (n := sum(r["config"] == c for r in low)))
+        self.assertTrue(all(r["write_ratio"] <= 1.20 for r in low))
+        self.says(f"The {len(low)} runs that wrote under 0.05 GB there ({counts}) all pass; their largest write ratio is {max(r['write_ratio'] for r in low):.3f}x")
+
+    def test_typed_provenance_figures(self):
+        u = self.summary["checks"]["rocksdb_unit"]
+        self.assertEqual(round(u["disk_gib"], 2), u["sum_size_printed"])
+        self.assertNotEqual(round(u["disk_gb"], 2), u["sum_size_printed"])
+        self.says(f"Sum size, {u['sum_size_printed']:.2f}, matches the directory's bytes in GiB ({u['disk_bytes']:,} B in a-1's 1M run)")
+        self.assertEqual(self.summary["runs_total"], 120)
+        self.says(f"that ran give {self.summary['runs_total']} runs: 96 of this engine and 24 of RocksDB")
+        t = self.summary["attempts"]["a-4"]["harness_tests"]
+        self.says(f"failed ({t['passed']} passed, {t['failed']} failed)")
+        self.assertEqual({k: v["harness_tests"] for k, v in self.summary["attempts"].items() if k != "a-4"}, {k: {"passed": 26, "failed": 0} for k in self.summary["attempts"] if k != "a-4"})
 
     def test_positions_prose(self):
         p = self.summary["by_rocksdb_position"]

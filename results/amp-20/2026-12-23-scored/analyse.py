@@ -53,6 +53,9 @@ def row(attempt_dir, size, cfg):
 # prints them to 0.1. Everything here is converted to decimal GB (1e9
 # bytes), this engine's unit; the printed values are kept as `*_gib`.
 GIB = 2**30 / 1e9
+# A run that wrote less than this into L2 and below did almost no L1-to-L2
+# rewriting.
+LOW_L2_GB = 0.05
 
 
 def rocksdb_levels(cfstats):
@@ -207,6 +210,9 @@ def analyse(root=HERE / "scored"):
                         if k > 0 and (v["compactions"] or v["moved_gb"])
                     },
                     "more_compactions_than_rocksdb": more,
+                    "l1_write_minus_rocksdb_gb": lv.get(1, {}).get("write_gb", 0.0) - rl.get(1, {}).get("write_gb", 0.0),
+                    "l2_down_write_minus_rocksdb_gb": sum(v["write_gb"] for k, v in lv.items() if k >= 2)
+                    - sum(v["write_gb"] for k, v in rl.items() if k >= 2),
                     "lsm_trivial_moves": es["trivial_moves"],
                     "lsm_compactions_all_levels": es["compactions"],
                     "rocksdb_compactions_all_levels": sum(
@@ -220,6 +226,10 @@ def analyse(root=HERE / "scored"):
     # engine against RocksDB's table, decimal GB; medians and ranges per
     # configuration and size.
     by_level = {}
+    ratio_of = {
+        (r["attempt"], c["size"], c["config"]): r["ratio"] for c in s["cells"] for r in c["write"]["ratios"]
+    }
+    low_l2_runs = []
     for size in SIZES:
         for cfg in CONFIGS:
             cols = {k: [] for k in ("lsm_l1", "lsm_l2_write", "lsm_l2_moved", "lsm_l2_read_input", "lsm_l2_read_parent",
@@ -230,6 +240,11 @@ def analyse(root=HERE / "scored"):
                 cl = row(d, size, cfg)["run"]["after_settle"]["engine_stats"]["compaction_by_level"]
                 rl = rocksdb_levels(row(d, size, "rocksdb")["run"]["after_settle"]["engine_stats"]["cfstats"])
                 cols["lsm_l1"].append(cl[1]["write_bytes"] / 1e9)
+                l2 = sum(e["write_bytes"] for e in cl[2:]) / 1e9
+                if l2 < LOW_L2_GB:
+                    low_l2_runs.append(
+                        {"attempt": d.name, "size": size, "config": cfg, "l2_down_write_gb": l2, "write_ratio": ratio_of[(d.name, size, cfg)]}
+                    )
                 cols["rdb_l1"].append(rl.get(1, {}).get("write_gb", 0.0))
                 for k, field in (("write", "write_bytes"), ("moved", "moved_bytes"), ("read_input", "read_input_bytes"), ("read_parent", "read_parent_bytes")):
                     cols[f"lsm_l2_{k}"].append(sum(e[field] for e in cl[2:]) / 1e9)
@@ -246,11 +261,28 @@ def analyse(root=HERE / "scored"):
                 a = row(d, size, cfg)["run"]["after_settle"]
                 own.append(a["process_bytes_written_total"] / a["bytes_written_total"])
                 off.append(a["disk_bytes"] - sum(b for _, b in a["engine_stats"]["levels"]))
+    a1 = row(by_name["a-1"], 1_000_000, "rocksdb")["run"]["after_settle"]
+    sum_gib = re.search(r"\n Sum\s+\S+\s+([\d.]+) GB", a1["engine_stats"]["cfstats"])
+    l1l2 = [m["extra_gb"] - m["l1_write_minus_rocksdb_gb"] - m["l2_down_write_minus_rocksdb_gb"] for m in misses]
     checks = {
+        "rocksdb_unit": {
+            "run": "a-1 1000000 rocksdb",
+            "disk_bytes": a1["disk_bytes"],
+            "sum_size_printed": float(sum_gib.group(1)),
+            "disk_gib": a1["disk_bytes"] / 2**30,
+            "disk_gb": a1["disk_bytes"] / 1e9,
+            "misses_extra_minus_l1_l2_differences_gb": [min(l1l2), max(l1l2)],
+        },
         "runs": len(own),
         "process_over_own": [min(own), max(own)],
         "off_tree_bytes": [min(off), max(off)],
     }
+
+    tests = {}
+    for name, d in by_name.items():
+        m = re.search(r"test result: \w+\. (\d+) passed; (\d+) failed", (d / "logs" / "tests.log").read_text())
+        tests[name] = {"passed": int(m.group(1)), "failed": int(m.group(2))}
+    runs_total = sum(len(list((d / "rows").glob("*.json"))) for d in by_name.values() if (d / "rows").exists())
 
     runners = {}
     for name, d in by_name.items():
@@ -269,6 +301,7 @@ def analyse(root=HERE / "scored"):
             "label": label.group(1) if label else None,
             "offload_run": run.group(1) if run else None,
             "job_rc": int((d / "job_rc.txt").read_text()),
+            "harness_tests": tests[name],
         }
 
     return {
@@ -281,6 +314,8 @@ def analyse(root=HERE / "scored"):
         "stalls_per_run": stalls,
         "write_misses": misses,
         "write_by_output_level": by_level,
+        "low_l2_runs": low_l2_runs,
+        "runs_total": runs_total,
         "checks": checks,
         "attempts": runners,
     }
