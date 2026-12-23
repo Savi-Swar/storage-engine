@@ -1,0 +1,57 @@
+19:44:44Z dispatch at 3bb39210c0ea3d76c5d096d470dfba6f9f22b3dd
+19:44:44Z start IDX=1 try 1 pid 11649 log idx1-try1.txt
+19:45:04Z start IDX=2 try 1 pid 11929 log idx2-try1.txt
+19:51:24Z done IDX=2 try 1 run 51422380891 offload rc=0
+19:51:24Z start IDX=3 try 1 pid 25345 log idx3-try1.txt
+19:53:14Z done IDX=1 try 1 run 51422313905 offload rc=0
+19:53:14Z start IDX=4 try 1 pid 26761 log idx4-try1.txt
+19:58:04Z done IDX=3 try 1 run 51423634258 offload rc=0
+19:58:04Z start IDX=5 try 1 pid 32885 log idx5-try1.txt
+19:59:36Z stopped dispatch.zsh (pid 11646) by TERM before any re-dispatch: control limits re-dispatch to host failures; IDX 4 (run 51424003700) and 5 (run 51424934266) keep running under their own offload pollers
+19:59:46Z dispatch2 (host-failure-only re-dispatch) at 3bb39210c0ea3d76c5d096d470dfba6f9f22b3dd
+19:59:46Z adopt IDX=4 try 1 pid 26761 log idx4-try1.txt
+19:59:46Z adopt IDX=5 try 1 pid 32885 log idx5-try1.txt
+20:00:18Z done IDX=4 try 1 run 51424003700 command rc=0 offload rc=0 host_failure=no
+20:00:18Z start IDX=6 try 1 pid 35124 log idx6-try1.txt
+20:06:40Z done IDX=5 try 1 run 51424934266 command rc=0 offload rc=0 host_failure=no
+20:06:42Z done IDX=6 try 1 run 51425370959 command rc=0 offload rc=0 host_failure=no
+20:06:42Z start IDX=7 try 1 pid 42203 log idx7-try1.txt
+20:07:02Z start IDX=8 try 1 pid 43057 log idx8-try1.txt
+20:13:24Z done IDX=7 try 1 run 51426653144 command rc=0 offload rc=0 host_failure=no
+20:13:24Z start IDX=9 try 1 pid 51318 log idx9-try1.txt
+20:15:16Z done IDX=8 try 1 run 51426715596 command rc=0 offload rc=0 host_failure=no
+20:15:16Z start IDX=10 try 1 pid 53556 log idx10-try1.txt
+20:22:09Z done IDX=9 try 1 run 51427983120 command rc=0 offload rc=0 host_failure=no
+20:22:09Z start IDX=11 try 1 pid 59757 log idx11-try1.txt
+20:24:01Z done IDX=10 try 1 run 51428357230 command rc=0 offload rc=0 host_failure=no
+20:24:01Z start IDX=12 try 1 pid 61058 log idx12-try1.txt
+20:28:23Z done IDX=11 try 1 run 51429688426 command rc=0 offload rc=0 host_failure=no
+20:28:23Z start IDX=13 try 1 pid 65951 log idx13-try1.txt
+20:30:45Z done IDX=12 try 1 run 51430051073 command rc=0 offload rc=0 host_failure=no
+20:30:45Z start IDX=14 try 1 pid 72313 log idx14-try1.txt
+20:34:37Z done IDX=13 try 1 run 51430887086 command rc=0 offload rc=0 host_failure=no
+20:34:37Z start IDX=15 try 1 pid 78064 log idx15-try1.txt
+20:36:59Z done IDX=14 try 1 run 51431337287 command rc=0 offload rc=0 host_failure=no
+20:36:59Z start IDX=16 try 1 pid 80755 log idx16-try1.txt
+20:42:51Z done IDX=15 try 1 run 51432092601 command rc=0 offload rc=0 host_failure=no
+20:42:51Z start IDX=17 try 1 pid 87033 log idx17-try1.txt
+20:43:43Z done IDX=16 try 1 run 51432553262 command rc=0 offload rc=0 host_failure=no
+20:43:43Z start IDX=18 try 1 pid 87694 log idx18-try1.txt
+20:51:05Z done IDX=17 try 1 run 51433664666 command rc=0 offload rc=0 host_failure=no
+20:51:06Z start IDX=19 try 1 pid 2906 log idx19-try1.txt
+20:51:58Z done IDX=18 try 1 run 51433831642 command rc=0 offload rc=0 host_failure=no
+20:51:58Z start IDX=20 try 1 pid 4221 log idx20-try1.txt
+20:57:20Z done IDX=19 try 1 run 51435237953 command rc=0 offload rc=0 host_failure=no
+20:57:20Z start IDX=21 try 1 pid 12575 log idx21-try1.txt
+20:58:12Z done IDX=20 try 1 run 51435402803 command rc=0 offload rc=0 host_failure=no
+20:58:12Z start IDX=22 try 1 pid 13902 log idx22-try1.txt
+21:04:34Z done IDX=22 try 1 run 51436557242 command rc=0 offload rc=0 host_failure=no
+21:04:34Z start IDX=23 try 1 pid 26320 log idx23-try1.txt
+21:05:56Z done IDX=21 try 1 run 51436402273 command rc=0 offload rc=0 host_failure=no
+21:05:56Z start IDX=24 try 1 pid 30199 log idx24-try1.txt
+21:12:18Z done IDX=24 try 1 run 51438034239 command rc=0 offload rc=0 host_failure=no
+21:12:50Z done IDX=23 try 1 run 51437766396 command rc=0 offload rc=0 host_failure=no
+21:12:50Z pass 2: host-failure re-dispatch none
+21:12:50Z ALL DONE; host failures left after one re-dispatch: none
+21:13:05Z timeout pass: re-dispatch none
+21:13:05Z TIMEOUT PASS DONE

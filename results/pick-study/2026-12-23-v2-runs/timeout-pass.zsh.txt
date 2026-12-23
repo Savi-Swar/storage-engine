@@ -1,0 +1,43 @@
+#!/bin/zsh
+# After dispatch2.zsh ends: control (12-23 ~20:05Z) applies the frozen text
+# "A job that does not finish is re-dispatched once" to a -t 40 kill too.
+# The harness runs `timeout --kill-after=30 40m`, so a kill prints
+# "--- rc=124" (TERM) or "--- rc=137" (KILL). Each index whose only attempt
+# ended that way is re-dispatched once, at most 2 in flight. A nonzero exit
+# that is not a timeout stays scored as it stands; an index already tried
+# twice (host failure) is not tried again.
+SHA=3bb39210c0ea3d76c5d096d470dfba6f9f22b3dd
+D=~/Projects/.storage-session-tools/pick-v2-dispatch
+LOG=$D/dispatch.log
+while ! grep -q "ALL DONE" $LOG; do sleep 60; done
+typeset -A n last
+while read -r i t run rc rest; do n[$i]=$(( ${n[$i]:-0} + 1 )); last[$i]=$rc; done < $D/attempts.tsv
+todo=()
+for i in {1..24}; do
+  if [ "${n[$i]:-0}" -eq 1 ] && { [ "${last[$i]}" = 124 ] || [ "${last[$i]}" = 137 ]; }; then todo+=($i); fi
+done
+echo "$(date -u +%H:%M:%SZ) timeout pass: re-dispatch ${todo:-none}" >> $LOG
+typeset -A fileof idxof; inflight=()
+for i in $todo; do
+  while [ ${#inflight} -ge 2 ]; do
+    sleep 30; keep=()
+    for p in $inflight; do kill -0 $p 2>/dev/null && keep+=($p) || {
+      f=${fileof[$p]}; j=${idxof[$p]}
+      run=$(grep -oE 'actions/runs/[0-9]+' $f | head -1 | cut -d/ -f3); rc=$(grep -E '^--- rc=' $f | tail -1 | sed -E 's/^--- rc=([0-9]+).*/\1/')
+      echo "$(date -u +%H:%M:%SZ) done IDX=$j try 2 (timeout re-dispatch) run ${run:-?} command rc=${rc:-none}" >> $LOG; echo "$j 2 ${run:-?} ${rc:-none} timeout_redispatch" >> $D/attempts.tsv; }
+    done; inflight=($keep)
+  done
+  f=$D/idx$i-try2.txt
+  ~/Projects/bin/offload -t 40 Savi-Swar/storage-engine $SHA "IDX=$i bash results/pick-study/2026-12-23-v2/job.sh" > $f 2>&1 &
+  fileof[$!]=$f; idxof[$!]=$i; inflight+=($!)
+  echo "$(date -u +%H:%M:%SZ) start IDX=$i try 2 (timeout re-dispatch) pid $! log $(basename $f)" >> $LOG; sleep 20
+done
+while [ ${#inflight} -gt 0 ]; do
+  sleep 30; keep=()
+  for p in $inflight; do kill -0 $p 2>/dev/null && keep+=($p) || {
+    f=${fileof[$p]}; j=${idxof[$p]}
+    run=$(grep -oE 'actions/runs/[0-9]+' $f | head -1 | cut -d/ -f3); rc=$(grep -E '^--- rc=' $f | tail -1 | sed -E 's/^--- rc=([0-9]+).*/\1/')
+    echo "$(date -u +%H:%M:%SZ) done IDX=$j try 2 (timeout re-dispatch) run ${run:-?} command rc=${rc:-none}" >> $LOG; echo "$j 2 ${run:-?} ${rc:-none} timeout_redispatch" >> $D/attempts.tsv; }
+  done; inflight=($keep)
+done
+echo "$(date -u +%H:%M:%SZ) TIMEOUT PASS DONE" >> $LOG
