@@ -1,0 +1,34 @@
+   Compiling storage-engine v0.1.0 (/home/runner/work/offload/offload)
+    Finished `release` profile [optimized + debuginfo] target(s) in 13.59s
+     Running unittests src/bin/ycsb.rs (../tgt/release/build/storage-engine/7b11ba19fc73200f/out/ycsb-7b11ba19fc73200f)
+
+running 26 tests
+test tests::a_failed_read_back_fails_the_run - should panic ... ok
+test tests::a_loaded_value_is_recognised_and_a_changed_one_is_not ... ok
+test tests::a_passed_read_back_returns_its_counts ... ok
+test tests::a_row_records_the_rocksdb_statistics_level_and_null_for_this_engine ... ok
+test tests::a_stat_line_gives_the_thread_name_and_its_user_plus_system_ticks ... ok
+test tests::an_unknown_rocksdb_statistics_level_is_refused - should panic ... ok
+test tests::cpu_between_splits_a_load_into_client_and_background_time ... ok
+test tests::a_linux_run_records_its_machine ... ok
+test tests::dir_files_counts_files_and_bytes_by_extension_in_subdirectories_too ... ok
+test tests::no_compaction_is_refused_for_a_workload_that_is_not_a_fill ... ok
+test tests::fillseq_keys_reach_the_store_nearly_in_order_and_fillrandom_keys_do_not ... ok
+test tests::a_live_thread_is_background_and_an_exited_one_is_client_time ... ok
+test tests::no_compaction_turns_off_the_l0_slowdown_and_stop_too ... ok
+test tests::read_back_passes_an_intact_store_and_fails_a_wrong_one ... ok
+test tests::rocksdb_counts_its_own_bytes_with_statistics_at_any_level ... ok
+test tests::a_run_settled_after_measuring_keeps_the_end_of_run_figures_and_adds_the_settled_ones ... ok
+test tests::sequential_keys_sort_in_id_order ... ok
+test tests::sync_is_off_by_default_and_the_flag_makes_every_group_fsync ... ok
+test tests::the_counters_level_keeps_byte_counters_and_drops_histograms ... ok
+test tests::the_machine_is_read_from_proc_on_linux ... ok
+test tests::rocksdb_empty_l0_moves_known_l0_files_into_l1 ... ok
+test tests::the_process_disk_counter_sees_a_synced_write ... ok
+test tests::the_rocksdb_version_named_in_results_is_the_one_in_cargo_lock ... ok
+test tests::the_process_count_since_a_reading_includes_an_unsynced_write_and_nothing_before ... ok
+test tests::no_compaction_leaves_this_engine_with_its_flushes_in_l0 ... ok
+test tests::no_compaction_leaves_rocksdb_with_its_flushes_in_l0 ... ok
+
+test result: ok. 26 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.44s
+
