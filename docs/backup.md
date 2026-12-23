@@ -31,10 +31,22 @@ size and CRC, and the checkpoint's last sequence) through a temp file and
 rename, and syncs the directory. A backup directory without
 `backup.json` is incomplete by construction.
 
-`backup::restore(backup, dest, threads)` copies every file into an empty
-directory, recomputing each CRC on the way and failing on the first
-mismatch, size difference or missing file; `dest` then opens with
+`backup::restore(backup, dest, threads)` copies every file into an absent
+or empty directory, recomputing each CRC on the way and failing on the
+first mismatch, size difference or missing file; `dest` then opens with
 `Db::open`. `backup::verify` recomputes the CRCs in place.
+
+A restore is all or nothing to `Db::open`. It first creates `dest` holding a
+`RESTORING` marker: the marker is written and synced in a sibling
+directory (`.<name>.restoring`), which is then renamed to `dest`, so `dest`
+never exists without it. It copies the tables and the MANIFEST, syncs the
+directory, and only then removes the marker. `Db::open` refuses a directory
+with the marker before touching it. Before Dec 23 there was no marker, and a
+restore killed partway could open: before the MANIFEST was copied, as a new
+empty database (which also deleted the copied tables as unreferenced), and
+after it, as a database whose MANIFEST named tables that were missing or cut
+short. A sibling left by a kill before the rename makes the next restore
+refuse, naming it.
 
 ## Guarantees and their tests (`tests/backup.rs`)
 
@@ -45,6 +57,13 @@ mismatch, size difference or missing file; `dest` then opens with
   fail with the file's name.
 - Backup and restore refuse non-empty targets; a restored copy is
   independent of the source.
+- A restore stopped at any step, as a killed process stops, leaves a
+  directory that `Db::open` refuses, twice in a row and without changing
+  it; only a finished restore opens, with every key
+  (`tests/backup_interrupted.rs`). The stop points are the start, half of
+  each file (written, not synced), each whole file and the directory sync.
+  This models a process kill, not a power loss: what reached the page cache
+  survives it.
 
 ## Measuring the target
 

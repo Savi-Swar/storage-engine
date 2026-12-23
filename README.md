@@ -334,9 +334,11 @@ the quiet gate (2.44); the other started at 3.06. Dropping run 1 also drops
 the only run that met the target (594 MiB/s, 29 minutes projected). The
 rule used: a timed run that started above three times the quiet gate is
 dropped when quieter repeats exist; a comparison whose two sides ran in
-the same noisy window, as with DuckDB below, is kept with that caveat. Throughput fell run by run
-while each run wrote about 63 GB to the same SSD; sustained-write slowdown
-is the likely cause but was not measured on its own. A 1 TB run was not
+the same noisy window, as with DuckDB below, is kept with that caveat. Backup throughput fell run
+by run (594, 334, 297 MiB/s) while each run wrote about 63 GB to the same
+SSD; restore's did not (503, 323, 338 MiB/s), so it rose between the two
+runs used. Sustained writes slowing the SSD may explain backup's fall; that
+was not measured on its own. A 1 TB run was not
 done: the laptop cannot hold the data and two copies.
 
 ### Compaction study

@@ -896,7 +896,7 @@ def section_backup() -> str:
             rows,
         )
         + ex_note
-        + f"<p class=meta>Throughput fell from run to run. Each run writes about {2 * bk[0]['backup']['bytes'] / 1e9:.0f} GB (backup plus restore) to the same SSD; sustained-write slowdown is the likely cause but has not been measured separately.</p>"
+        + f"<p class=meta>Backup throughput fell from run to run; restore's did not (it rose between the last two runs). Each run writes about {2 * bk[0]['backup']['bytes'] / 1e9:.0f} GB (backup plus restore) to the same SSD; sustained writes slowing the SSD may explain backup's fall, but that has not been measured separately.</p>"
         + src(*[rel(p) for p in files("results/backup/*.json") + excluded])
     )
 
