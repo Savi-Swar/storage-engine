@@ -1,0 +1,12 @@
+ceiling-before: 126 files, 8.00 GiB in 45.73 s = 179 MiB/s on 8 threads
+  wall: setup 0.000 s, copy 45.730 s, finish 0.000 s; thread-seconds: open 0.825, read 151.957, crc 0.000, write 8.998, sync 201.015
+backup: 126 files, 8.00 GiB in 33.68 s = 243 MiB/s on 8 threads, writers paused 0.001 s
+  wall: setup 0.001 s, copy 33.681 s, finish 0.001 s; thread-seconds: open 0.941, read 44.585, crc 0.198, write 7.999, sync 210.767
+verify: 126 files, 8.00 GiB in 0.21 s = 39755 MiB/s on 8 threads
+  wall: setup 0.000 s, copy 0.206 s, finish 0.000 s; thread-seconds: open 0.002, read 1.201, crc 0.397, write 0.000, sync 0.000
+restore: 126 files, 8.00 GiB in 42.44 s = 193 MiB/s on 8 threads
+  wall: setup 0.001 s, copy 42.440 s, finish 0.000 s; thread-seconds: open 0.161, read 56.094, crc 0.159, write 9.965, sync 266.491
+restored copy: 161682480 keys, same as the source
+ceiling-after: 126 files, 8.00 GiB in 44.44 s = 184 MiB/s on 8 threads
+  wall: setup 0.000 s, copy 44.441 s, finish 0.000 s; thread-seconds: open 0.503, read 138.381, crc 0.000, write 5.211, sync 207.714
+report: /home/runner/work/_temp/offload/bench-warm/1798061591.json

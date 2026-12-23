@@ -1,0 +1,20 @@
+repo Savi-Swar/storage-engine commit 4f2a43eec604408533906b6afb0459ea6b6dedd0
+runner x86_64 nproc 4 mem 15G
+cmd: bash results/backup-runner/2026-12-23-explore/explore.sh
+---
+sudo -n: ok
+drop_caches rc: 0
+cleanup secs: 206
+/mnt is the same device as the work dir
+mnt: /mnt/bk
+build secs: 32
+du: cannot access '../ts-cal': No such file or directory
+  File "<string>", line 1
+    print(int(20000000 * 8 * 2**30 / ))
+                                     ^
+SyntaxError: invalid syntax
+calibration: 20000000 rows,  bytes, 0 s; source rows 
+error: a value is required for '--rows <ROWS>' but none was supplied
+
+For more information, try '--help'.
+--- rc=101 seconds=242

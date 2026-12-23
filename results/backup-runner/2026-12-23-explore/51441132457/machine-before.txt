@@ -1,0 +1,22 @@
+2026-12-23T21:22:30Z
+CPU(s):                                  4
+Model name:                              INTEL(R) XEON(R) PLATINUM 8573C
+CPU(s) scaling MHz:                      158%
+               total        used        free      shared  buff/cache   available
+Mem:           15982        1495       12991          47        1848       14486
+Swap:           3071           0        3071
+0.41 0.14 0.05 1/264 2341
+Filesystem     Type    1B-blocks        Used   Available Use% Mounted on
+/dev/root      ext4 154993672192 62969159680 92007735296  41% /
+/dev/root      ext4 154993672192 62969159680 92007735296  41% /
+/dev/root      ext4 154993672192 62969159680 92007735296  41% /
+NAME           SIZE TYPE MOUNTPOINT ROTA FSTYPE
+nvme0n1        150G disk               0 
+├─nvme0n1p1  148.9G part /             0 ext4
+├─nvme0n1p13  1023M part /boot         0 ext4
+├─nvme0n1p14     4M part               0 
+└─nvme0n1p15   106M part /boot/efi     0 vfat
+TARGET SOURCE         FSTYPE OPTIONS
+/      /dev/nvme0n1p1 ext4   rw,relatime,discard,journal_async_commit,nobarrier,errors=remount-ro,commit=30,data=writeback
+TARGET SOURCE         FSTYPE OPTIONS
+/      /dev/nvme0n1p1 ext4   rw,relatime,discard,journal_async_commit,nobarrier,errors=remount-ro,commit=30,data=writeback

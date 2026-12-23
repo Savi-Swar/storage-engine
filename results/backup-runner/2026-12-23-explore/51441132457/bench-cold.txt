@@ -1,0 +1,17 @@
+dropped the page cache before ceiling-before (0.20 s)
+ceiling-before: 126 files, 8.00 GiB in 46.85 s = 175 MiB/s on 8 threads
+  wall: setup 0.002 s, copy 46.846 s, finish 0.000 s; thread-seconds: open 0.079, read 235.968, crc 0.000, write 3.257, sync 129.646
+dropped the page cache before backup (0.11 s)
+backup: 126 files, 8.00 GiB in 46.71 s = 175 MiB/s on 8 threads, writers paused 0.001 s
+  wall: setup 0.001 s, copy 46.707 s, finish 0.002 s; thread-seconds: open 0.099, read 214.023, crc 0.468, write 5.339, sync 146.105
+dropped the page cache before verify (0.30 s)
+verify: 126 files, 8.00 GiB in 20.52 s = 399 MiB/s on 8 threads
+  wall: setup 0.001 s, copy 20.517 s, finish 0.000 s; thread-seconds: open 0.008, read 161.340, crc 0.526, write 0.000, sync 0.000
+dropped the page cache before restore (0.09 s)
+restore: 126 files, 8.00 GiB in 47.14 s = 174 MiB/s on 8 threads
+  wall: setup 0.002 s, copy 47.141 s, finish 0.000 s; thread-seconds: open 0.090, read 198.448, crc 0.465, write 5.040, sync 169.148
+restored copy: 161682480 keys, same as the source
+dropped the page cache before ceiling-after (0.05 s)
+ceiling-after: 126 files, 8.00 GiB in 46.22 s = 177 MiB/s on 8 threads
+  wall: setup 0.001 s, copy 46.222 s, finish 0.000 s; thread-seconds: open 0.031, read 197.772, crc 0.000, write 2.942, sync 163.059
+report: /home/runner/work/_temp/offload/bench-cold/1798061855.json
