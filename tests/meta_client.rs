@@ -1048,11 +1048,31 @@ fn a_follower_lagging_a_merge_does_not_bring_back_the_merged_away_shard() {
             _ => None,
         }
     };
+    // Node 1 must not lead shard 0 while it holds its applies: a held
+    // leader applies nothing, so the merge and every read below would time
+    // out. `hold_apply` leaves it electable, and a loaded runner holds
+    // elections (PR 184's CI run 51352764504: node 1 won shard 0 at term 5
+    // mid-merge, and the merge timed out on it). While held, node 1 sends
+    // no Raft message on shard 0, so it can win no vote; it still hears
+    // the leader and still answers clients.
+    let partition = |to: Vec<u64>| {
+        let mut c = Client::new(vec![shard_addr(&nodes[&1], 0).unwrap()]);
+        c.timeout = Duration::from_secs(2);
+        c.chaos(to, 0).unwrap();
+    };
     let deadline = Instant::now() + Duration::from_secs(30);
     loop {
         let l = (1..=3).filter_map(status).find(|s| s.is_leader);
         match l {
-            Some(s) if s.id != 1 => break,
+            Some(s) if s.id != 1 => {
+                partition(vec![2, 3]);
+                // The lead may have moved to node 1 in between.
+                let l = (1..=3).filter_map(status).find(|s| s.is_leader);
+                if l.is_some_and(|s| s.id != 1) {
+                    break;
+                }
+                partition(vec![]);
+            }
             Some(s) => {
                 let mut c = Client::new(vec![shard_addr(&nodes[&s.id], 0).unwrap()]);
                 c.timeout = Duration::from_secs(2);
@@ -1150,6 +1170,7 @@ fn a_follower_lagging_a_merge_does_not_bring_back_the_merged_away_shard() {
     assert_eq!(rows.unwrap().len(), 100);
     assert!(s0.map_stats.retired_hints >= 1, "{:?}", s0.map_stats);
 
+    partition(vec![]);
     assert!(cl.running[&1].hold_apply(0, false));
     cl.wait_shards(1, &[0]);
     let t = Instant::now();

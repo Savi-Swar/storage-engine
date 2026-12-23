@@ -1,0 +1,20 @@
+   Compiling storage-engine v0.1.0 (<home>/Projects/.storage-session-tools/wt-mergeflake)
+    Finished `release` profile [optimized + debuginfo] target(s) in 5.16s
+     Running tests/meta_client.rs (target/release/build/storage-engine/5d97d11f046129e6/out/meta_client-5d97d11f046129e6)
+
+running 1 test
+INJECTED lead to held node 1: moved=true after 326.239583ms
+
+thread 'a_follower_lagging_a_merge_does_not_bring_back_the_merged_away_shard' (137791447) panicked at tests/meta_client.rs:1111:31:
+called `Result::unwrap()` on an `Err` value: Rejected("Merge { left: 0, right: 1 } failed on the cluster: unavailable: shard 0 has no leader; it stays pending in the shard map: run `rkv resume --meta ...` to finish it")
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test a_follower_lagging_a_merge_does_not_bring_back_the_merged_away_shard ... FAILED
+
+failures:
+
+failures:
+    a_follower_lagging_a_merge_does_not_bring_back_the_merged_away_shard
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 13 filtered out; finished in 40.98s
+
+error: test failed, to rerun pass `--test meta_client`

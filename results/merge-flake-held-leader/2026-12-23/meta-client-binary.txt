@@ -1,0 +1,21 @@
+    Finished `release` profile [optimized + debuginfo] target(s) in 0.03s
+     Running tests/meta_client.rs (target/release/build/storage-engine/5d97d11f046129e6/out/meta_client-5d97d11f046129e6)
+
+running 14 tests
+test a_frozen_shard_whose_neighbour_serves_its_range_is_found_through_describe ... ok
+test a_stale_client_fetches_the_map_once_after_a_split ... ok
+test a_follower_lagging_a_merge_does_not_bring_back_the_merged_away_shard ... ok
+test a_batch_read_survives_its_shard_leaving_the_map_under_it ... ok
+test a_scan_and_a_transaction_cross_a_split_the_client_had_not_heard_of ... ok
+test requests_succeed_on_both_sides_of_a_pending_split ... ok
+test a_stale_client_fetches_the_map_after_a_shards_replicas_all_moved ... ok
+test a_shard_without_a_quorum_for_longer_than_the_probe_is_tried_until_it_answers ... ok
+test the_clients_epoch_never_goes_down ... ok
+test with_the_meta_group_down_a_right_map_serves_and_a_stale_one_follows_wrong_shard ... ok
+test a_stale_client_fetches_the_map_after_a_merge_without_waiting_out_its_timeout ... ok
+test a_shard_that_keeps_saying_frozen_does_not_make_a_fetch_per_retry ... ok
+test requests_succeed_on_both_sides_of_a_pending_merge ... ok
+test connect_needs_a_map_and_a_meta_client_does_not_split ... ok
+
+test result: ok. 14 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 20.53s
+
