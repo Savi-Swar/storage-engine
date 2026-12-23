@@ -1,0 +1,19 @@
+repo Savi-Swar/storage-engine commit df1259a92aef561b24ab5424b1c31551c76f6a1a
+runner x86_64 nproc 4 mem 15G
+cmd: OUT=$OUT/job WL=f JOB=1 bash results/amp-20/2026-12-23-scored/job.sh
+---
+CPU(s):                                  4
+Model name:                              AMD EPYC 9V74 80-Core Processor
+test result: ok. 26 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.80s
+== 10000000-lsm-1-rr position 0 load 4.04 3.94 2.06
+== 10000000-lsm-1-min position 1 load 6.35 4.60 2.38
+== 10000000-lsm-4-rr position 2 load 7.51 5.12 2.65
+== 10000000-lsm-4-min position 3 load 8.06 5.58 2.92
+== 10000000-rocksdb position 4 load 8.05 5.92 3.17
+== 1000000-lsm-1-rr position 0 load 5.98 5.72 3.35
+== 1000000-lsm-1-min position 1 load 5.49 5.64 3.36
+== 1000000-lsm-4-rr position 2 load 6.10 5.76 3.43
+== 1000000-lsm-4-min position 3 load 6.38 5.84 3.49
+== 1000000-rocksdb position 4 load 5.73 5.73 3.49
+failed runs: 0
+--- rc=0 seconds=818

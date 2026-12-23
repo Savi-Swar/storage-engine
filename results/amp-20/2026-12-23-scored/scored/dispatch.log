@@ -1,0 +1,29 @@
+05:15:03Z start: 12 jobs at df1259a92aef561b24ab5424b1c31551c76f6a1a
+05:15:03Z dispatch a-1 (wl a index 1) at df1259a92aef561b24ab5424b1c31551c76f6a1a
+05:15:03Z dispatch f-1 (wl f index 1) at df1259a92aef561b24ab5424b1c31551c76f6a1a
+05:27:17Z a-1: offload rc 0, run 51254396228, 11 lines in runs.tsv, ubuntu-24.04
+05:29:18Z f-1: offload rc 0, run 51254396352, 11 lines in runs.tsv, ubuntu-24.04
+05:29:18Z dispatch a-2 (wl a index 2) at df1259a92aef561b24ab5424b1c31551c76f6a1a
+05:29:18Z dispatch f-2 (wl f index 2) at df1259a92aef561b24ab5424b1c31551c76f6a1a
+05:41:32Z a-2: offload rc 0, run 51256632942, 11 lines in runs.tsv, ubuntu-24.04
+05:45:33Z f-2: offload rc 0, run 51256633003, 11 lines in runs.tsv, ubuntu-24.04
+05:45:33Z dispatch a-3 (wl a index 3) at df1259a92aef561b24ab5424b1c31551c76f6a1a
+05:45:33Z dispatch f-3 (wl f index 3) at df1259a92aef561b24ab5424b1c31551c76f6a1a
+05:59:49Z f-3: offload rc 0, run 51259165099, 11 lines in runs.tsv, ubuntu-24.04
+06:07:51Z a-3: offload rc 0, run 51259165237, 11 lines in runs.tsv, ubuntu-24.04
+06:07:51Z dispatch f-4 (wl f index 4) at df1259a92aef561b24ab5424b1c31551c76f6a1a
+06:07:51Z dispatch a-4 (wl a index 4) at df1259a92aef561b24ab5424b1c31551c76f6a1a
+06:16:04Z a-4: offload rc 101, run 51262695855,  lines in runs.tsv, ubuntu-24.04
+06:24:06Z f-4: offload rc 0, run 51262695774, 11 lines in runs.tsv, ubuntu-24.04
+06:24:06Z dispatch a-5 (wl a index 5) at df1259a92aef561b24ab5424b1c31551c76f6a1a
+06:24:06Z dispatch f-5 (wl f index 5) at df1259a92aef561b24ab5424b1c31551c76f6a1a
+06:38:21Z f-5: offload rc 0, run 51265395506, 11 lines in runs.tsv, ubuntu-24.04
+06:40:22Z a-5: offload rc 0, run 51265396043, 11 lines in runs.tsv, ubuntu-24.04
+06:40:22Z dispatch f-6 (wl f index 6) at df1259a92aef561b24ab5424b1c31551c76f6a1a
+06:40:22Z dispatch a-6 (wl a index 6) at df1259a92aef561b24ab5424b1c31551c76f6a1a
+06:56:37Z f-6: offload rc 0, run 51268110632, 11 lines in runs.tsv, ubuntu-24.04
+06:56:37Z a-6: offload rc 0, run 51268110839, 11 lines in runs.tsv, ubuntu-24.04
+06:56:37Z a-4 did not finish all 10 runs: second attempt
+06:56:37Z dispatch a-4-2 (wl a index 4) at df1259a92aef561b24ab5424b1c31551c76f6a1a
+07:12:52Z a-4-2: offload rc 0, run 51270815422, 11 lines in runs.tsv, ubuntu-24.04
+07:12:52Z done
