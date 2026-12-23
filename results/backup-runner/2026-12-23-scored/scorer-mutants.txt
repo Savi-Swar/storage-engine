@@ -33,3 +33,20 @@ rc=1 killed | gate: drops subset ok
 rc=1 killed | adjusted tail: no in-flight removed
 rc=1 killed | adjusted tail gates C6
 rc=1 killed | lowest ratio is max
+
+# After addendum item 6 (re-dispatch rule and round folders): 15 hand mutants
+rc=1 killed | redispatch: always take last
+rc=1 killed | redispatch: any rc replaceable
+rc=1 killed | redispatch: absent not replaceable
+rc=1 killed | redispatch: 103 not replaceable
+rc=1 killed | redispatch: 137 not replaceable
+rc=1 killed | redispatch: extras scored too
+rc=1 killed | redispatch: two re-dispatches allowed
+rc=1 killed | redispatch: run-id order is name order
+rc=1 killed | rows gate dropped
+rc=1 killed | round4 allowed
+rc=1 killed | two records allowed
+rc=1 killed | drops unchecked
+rc=1 killed | commit unchecked
+rc=1 killed | non-numeric ok
+rc=1 killed | IDX 0 ok

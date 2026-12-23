@@ -29,12 +29,19 @@ COLD = [
 COMMIT = "d25be6eee5689d8ee97c239d097174002be92ae0"
 
 
-def write_runs(root, records, source_bytes=None, commit=COMMIT, idx=None, rows=None):
+ABSENT = "absent"
+
+
+def write_runs(root, records, source_bytes=None, commit=COMMIT, idx=None, rows=None, rcs=None):
     """records: {attempt: [record per round]}; writes job.sh's layout. idx maps
-    attempt to its IDX (default: 1, 2, ... in order); rows the source_rows."""
+    attempt to its IDX (default: 1, 2, ... in order); rows the source_rows;
+    rcs attempt to offload's rc (default 0; ABSENT: no offload.json)."""
     for n, (att, recs) in enumerate(records.items(), 1):
         d = Path(root) / att
         (d / "bench").mkdir(parents=True)
+        rc = (rcs or {}).get(att, 0)
+        if rc != ABSENT:
+            (d / "offload.json").write_text(json.dumps({"rc": rc, "seconds": 1, "commit": commit}))
         i = (idx or {}).get(att, n)
         (d / "commit.txt").write_text(f"{commit}\nIDX={i}\n")
         sb = recs[0]["backup"]["bytes"] if source_bytes is None else source_bytes
@@ -245,17 +252,76 @@ class Gates(unittest.TestCase):
         self.assertEqual(out["n_rounds"], 0)
         self.assertEqual(set(self.reasons(out)), {f"source_rows is not {score.SOURCE_ROWS}"})
 
-    def test_a_re_dispatched_index_scores_only_its_last_attempt(self):
+    def redispatch(self, first_rc, first_rounds=3):
         recs = study()
         first = next(iter(recs))
+        recs[first] = recs[first][:first_rounds]
         recs["51999999999"] = [copy.deepcopy(COLD[0])]  # later attempt at IDX 1
         with tempfile.TemporaryDirectory() as t:
-            write_runs(t, recs, idx={"51999999999": 1})
+            write_runs(t, recs, idx={"51999999999": 1}, rcs={first: first_rc})
+            return first, score.score(*score.rounds_of(t, COMMIT))
+
+    def test_a_re_dispatch_after_a_kill_host_failure_or_103_scores_the_second_attempt(self):
+        for rc in (124, 137, 103, ABSENT):
+            first, out = self.redispatch(rc, first_rounds=1)
+            self.assertEqual((out["n_runners"], out["n_rounds"]), (4, 10), rc)
+            self.assertEqual([e["attempt"] for e in out["excluded"]], [first], rc)
+            self.assertIn("re-dispatched", out["excluded"][0]["reason"])
+            self.assertNotIn(first, {r["attempt"] for r in out["rounds"]})
+
+    def test_an_attempt_that_returned_is_scored_as_it_stands(self):
+        # Verifier 1's input: IDX 1 returns rc 1 with two rounds at half rate,
+        # then a clean IDX 1 runs. The first attempt is the scored one.
+        recs = study()
+        first = next(iter(recs))
+        recs[first] = recs[first][:2]
+        for r in recs[first]:
+            scale_rate(r, "backup", 0.5)
+        recs["51999999999"] = [copy.deepcopy(COLD[0]) for _ in range(3)]
+        for rc in (1, 0, 2, 101):
+            with tempfile.TemporaryDirectory() as t:
+                write_runs(t, recs, idx={"51999999999": 1}, rcs={first: rc})
+                out = score.score(*score.rounds_of(t, COMMIT))
+            self.assertEqual((out["n_runners"], out["n_rounds"]), (4, 11), rc)
+            self.assertEqual(out["excluded"], [{"attempt": "51999999999", "reason": "IDX 1: beyond the re-dispatch rule"}])
+            self.assertIn(first, {r["attempt"] for r in out["rounds"]})
+            self.assertEqual(out["verdicts"]["C3"], "missed")
+
+    def test_only_one_re_dispatch(self):
+        # Verifier 1's input: three attempts of one IDX, rc 124, 124, 0.
+        recs = study()
+        first = next(iter(recs))
+        recs[first] = recs[first][:1]
+        recs["51999999998"] = [copy.deepcopy(COLD[0])]
+        recs["51999999999"] = [copy.deepcopy(COLD[0]) for _ in range(3)]
+        with tempfile.TemporaryDirectory() as t:
+            write_runs(t, recs, idx={"51999999998": 1, "51999999999": 1}, rcs={first: 124, "51999999998": 124})
             out = score.score(*score.rounds_of(t, COMMIT))
+        reasons = {e["attempt"]: e["reason"] for e in out["excluded"]}
+        self.assertEqual(reasons, {first: "IDX 1 re-dispatched after rc 124", "51999999999": "IDX 1: beyond the re-dispatch rule"})
         self.assertEqual((out["n_runners"], out["n_rounds"]), (4, 10))
-        self.assertEqual([e["attempt"] for e in out["excluded"]], [first])
-        self.assertIn("re-dispatched", out["excluded"][0]["reason"])
-        self.assertNotIn(first, {r["attempt"] for r in out["rounds"]})
+        self.assertEqual(sum(r["attempt"] == "51999999998" for r in out["rounds"]), 1)
+
+    def test_a_killed_attempt_never_re_dispatched_keeps_its_rounds(self):
+        recs = study()
+        first = next(iter(recs))
+        recs[first] = recs[first][:2]
+        out = scored(recs, rcs={first: 124})
+        self.assertEqual((out["n_runners"], out["n_rounds"], out["excluded"]), (4, 11, []))
+
+    def test_round_folders_job_sh_cannot_write_are_excluded(self):
+        with tempfile.TemporaryDirectory() as t:
+            write_runs(t, study())
+            att = sorted(Path(t).iterdir())[0]
+            (att / "bench/round4").mkdir()
+            (att / "bench/round4/rec.json").write_text(json.dumps(COLD[0]))
+            (att / "bench/round2/rec2.json").write_text(json.dumps(COLD[0]))
+            out = score.score(*score.rounds_of(t, COMMIT))
+        self.assertEqual(out["n_rounds"], 11)  # round2 dropped, round4 never counted
+        self.assertEqual(
+            sorted((e["record"], e["reason"]) for e in out["excluded"]),
+            [("round2", "more than one record in a round"), ("round4", "not a round 1 to 3")],
+        )
 
     def test_a_record_without_every_drop_is_excluded(self):
         for drops in (None, [{"before": "backup", "secs": 0.1}]):
@@ -364,6 +430,19 @@ class Files(unittest.TestCase):
     def test_addendum_at_1b07925_is_a_byte_prefix(self):
         data = (RUN / "prediction.md").read_bytes()[:13773]
         self.assertEqual(hashlib.sha1(b"blob 13773\0" + data).hexdigest(), "573758203b591e243ec7deecf5166f1ee67d4714")
+
+    def test_addendum_at_c601b3d_is_a_byte_prefix(self):
+        data = (RUN / "prediction.md").read_bytes()[:14650]
+        self.assertEqual(hashlib.sha1(b"blob 14650\0" + data).hexdigest(), "bb2fc837937752ab32e7b3ac3c13381fe9637f04")
+
+    def test_addendum_item_6_states_the_scorer_rule(self):
+        add = " ".join(self.TEXT.split("6. **Which attempt of an IDX is scored**")[1].split())
+        self.assertIn(
+            "rc " + ", ".join(str(x) for x in sorted(score.REPLACEABLE_RC)[:-1]) + f" or {max(score.REPLACEABLE_RC)}", add
+        )
+        self.assertIn("beyond the re-dispatch rule", add)
+        self.assertIn("rc 128", add)
+        self.assertIn(f"`round1` to `round{score.ROUNDS}`", add)
 
     def test_addendum_figures(self):
         add = " ".join(self.TEXT.split("## Addendum, 2026-12-23")[1].split())

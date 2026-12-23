@@ -249,3 +249,32 @@ carries this addendum, and that commit is `score.py`'s second argument.
    says. The bar is unchanged. The same round's last-quarter rates read
    1.68 and 2.00 times the step's rate, the item 1 artifact made larger by
    having only 18 tables.
+6. **Which attempt of an IDX is scored** (Verifier 1, against c601b3d).
+   This replaces item 2's "only its last attempt (the highest run id) is
+   scored", which broke the frozen rule.
+   - Attempts of one IDX are taken in run-id order. The first is
+     replaced only if it may be re-dispatched under "Re-dispatch" above:
+     no `offload.json` (host failure) or rc 103, 124 or 137. Then the
+     second attempt is scored, whatever it returned; otherwise the first
+     is. Any later attempt is excluded as "beyond the re-dispatch rule".
+     A replaced attempt is excluded with its rc, including any rounds it
+     wrote.
+   - An attempt that returned anything else (0, 1 to 3 failed rounds,
+     101, 102) is scored as it stands, with every round record it wrote,
+     even if another attempt of that IDX ran.
+   - An IDX whose only attempt was killed (rc 124 or 137) or failed on
+     the host, and was not re-dispatched, is scored with the round
+     records it wrote, if any. An IDX with no scored record adds no
+     runner.
+   - `source_rows` is checked on the scored attempt only, after the
+     choice, so a first attempt killed before it wrote `job.txt` still
+     counts as that IDX's first attempt.
+   - offload returns rc 128 when its checkout fails. That rc is not in
+     the frozen list, so such a job is not re-dispatched. Its folder has
+     no `commit.txt`, so `score.py` excludes it ("commit.txt is not ...")
+     and cannot tie it to an IDX; at scoring, Verifier 1's list of
+     offload runs ties it to its IDX from its `cmd:` line, and that IDX
+     then has no scored attempt.
+   - Round folders other than `round1` to `round3`, and a round folder
+     holding more than one record, are excluded. `job.sh` under the
+     frozen command writes neither.

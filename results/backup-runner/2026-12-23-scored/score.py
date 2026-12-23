@@ -113,6 +113,15 @@ def _read(path):
     return path.read_text() if path.exists() else ""
 
 
+REPLACEABLE_RC = {103, 124, 137}  # frozen text: re-dispatched once (addendum items 2 and 6)
+
+
+def _rc(att):
+    """offload's rc for an attempt, None if offload.json is absent (host failure)."""
+    f = att / "offload.json"
+    return json.loads(f.read_text())["rc"] if f.exists() else None
+
+
 def rounds_of(runs, commit):
     """Scored rounds and the excluded attempts and records, with reasons."""
     out, excluded, by_idx = [], [], {}
@@ -128,23 +137,35 @@ def rounds_of(runs, commit):
         if not m or not 1 <= int(m.group(1)) <= RUNNERS:
             excluded.append({"attempt": att.name, "reason": f"IDX is not 1 to {RUNNERS}"})
             continue
+        by_idx.setdefault(int(m.group(1)), []).append(att)
+    for idx in sorted(by_idx):
+        atts = sorted(by_idx[idx], key=lambda p: int(p.name))
+        # One re-dispatch, and only after a host failure, a -t kill or rc 103.
+        pick = 1 if len(atts) > 1 and (_rc(atts[0]) is None or _rc(atts[0]) in REPLACEABLE_RC) else 0
+        if pick:
+            excluded.append({"attempt": atts[0].name, "reason": f"IDX {idx} re-dispatched after rc {_rc(atts[0])}"})
+        for extra in atts[pick + 1 :]:
+            excluded.append({"attempt": extra.name, "reason": f"IDX {idx}: beyond the re-dispatch rule"})
+        att = atts[pick]
         job = _read(att / "job.txt")
         rows = re.search(r"source_rows (\d+)", job)
         if not rows or int(rows.group(1)) != SOURCE_ROWS:
             excluded.append({"attempt": att.name, "reason": f"source_rows is not {SOURCE_ROWS}"})
             continue
-        by_idx.setdefault(int(m.group(1)), []).append(att)
-    for idx in sorted(by_idx):
-        atts = sorted(by_idx[idx], key=lambda p: int(p.name))
-        for old in atts[:-1]:
-            excluded.append({"attempt": old.name, "reason": f"IDX {idx} re-dispatched; only the last attempt is scored"})
-        att = atts[-1]
-        m = re.search(r"source_bytes (\d+)", _read(att / "job.txt"))
+        m = re.search(r"source_bytes (\d+)", job)
         source_bytes = int(m.group(1)) if m else None
-        for rec in sorted(att.glob("bench/round*/*.json")):
-            r = round_of(rec, att.name, source_bytes)
+        for rd in sorted(p for p in (att / "bench").glob("round*") if p.is_dir()):
+            recs = sorted(rd.glob("*.json"))
+            if rd.name not in {f"round{i}" for i in range(1, ROUNDS + 1)}:
+                excluded.append({"attempt": att.name, "record": rd.name, "reason": f"not a round 1 to {ROUNDS}"})
+                continue
+            if len(recs) != 1:
+                if recs:
+                    excluded.append({"attempt": att.name, "record": rd.name, "reason": "more than one record in a round"})
+                continue
+            r = round_of(recs[0], att.name, source_bytes)
             if r["drops"] != DROPS:
-                excluded.append({"attempt": att.name, "record": rec.parent.name, "reason": "page cache not dropped before each step"})
+                excluded.append({"attempt": att.name, "record": rd.name, "reason": "page cache not dropped before each step"})
                 continue
             out.append(r)
     return out, excluded
