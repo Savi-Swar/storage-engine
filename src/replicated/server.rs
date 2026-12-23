@@ -68,9 +68,6 @@ pub const MAX_SESSIONS: usize = 10_000;
 /// The longest a row hold lasts, whatever its request asks for.
 pub const MAX_HOLD_MS: u64 = 10_000;
 
-/// In ticks of `tick_ms`: how long a hold lasts once granted, and how long
-/// its request may wait. A hold lasts `MAX_HOLD_MS` at most and one tick at
-/// least. A request is answered before any other request would time out.
 /// Whether a read admitted earlier counts in `Status::reads_refused_at_serve`:
 /// it is answered by `placed`, the serve-time refusal, which `serve_reads`
 /// gives only when the engine is not behind (a behind engine's reads get
@@ -79,6 +76,9 @@ fn refused_at_serve(placed: &Option<ResponseBody>, behind: &Option<String>) -> b
     placed.is_some() && behind.is_none()
 }
 
+/// In ticks of `tick_ms`: how long a hold lasts once granted, and how long
+/// its request may wait. A hold lasts `MAX_HOLD_MS` at most and one tick at
+/// least. A request is answered before any other request would time out.
 fn hold_ticks(ttl_ms: u64, wait_ms: u64, tick_ms: u64, request_timeout_ticks: u64) -> (u64, u64) {
     let ticks = |ms: u64| ms.div_ceil(tick_ms);
     let ttl = ticks(ttl_ms.min(MAX_HOLD_MS)).max(1);
