@@ -1,7 +1,6 @@
 """The L0 probe's README, recomputed from its raw lines and the saved logs."""
 
 import re
-import subprocess
 import unittest
 from collections import Counter
 from pathlib import Path
@@ -93,22 +92,18 @@ class L0Probe(unittest.TestCase):
         )
 
     def test_saved_runs(self):
-        out = subprocess.run(
-            [
-                "git",
-                "grep",
-                "-l",
-                "-E",
-                f"{TEST} \\.\\.\\. (ok|FAILED)",
-                "--",
-                "results",
-            ],
-            cwd=ROOT,
-            capture_output=True,
-            text=True,
-            check=True,
-        ).stdout.split()
-        runs = [p for p in out if Path(p).name != "offload.log" and "l0-probe" not in p]
+        # Every saved file under results/ with the test's line, read from the
+        # tree (the pre-push gate runs on a `git archive` copy, no .git).
+        pat = re.compile(rf"{TEST} \.\.\. (ok|FAILED)")
+        runs = sorted(
+            str(f.relative_to(ROOT))
+            for f in (ROOT / "results").rglob("*")
+            if f.is_file()
+            and f.name != "offload.log"
+            and "l0-probe" not in f.parts
+            and f.suffix in (".txt", ".log")
+            and pat.search(f.read_text(errors="replace"))
+        )
         names = Counter(Path(p).name for p in runs)
         failed = [
             p
