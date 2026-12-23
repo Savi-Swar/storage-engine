@@ -5,6 +5,7 @@
 pub mod admin;
 pub mod client;
 pub mod command;
+pub mod index;
 pub mod meta;
 pub mod meta_admin;
 pub mod node;
@@ -20,6 +21,7 @@ pub use admin::{Admin, Move, TickReport};
 pub use client::{
     Client, ClientError, MapStats, RowHold, ShardedClient, Transaction, TxnError, TxnStats,
 };
+pub use index::{IndexDef, IndexError, IndexedTable};
 pub use meta::{CasError, MetaClient};
 pub use meta_admin::{MetaAdmin, Resumed};
 pub use node::{Node, NodeConfig};

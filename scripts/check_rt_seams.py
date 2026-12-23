@@ -22,6 +22,7 @@ COVERED = [
     "src/replicated/trace.rs",
     "src/replicated/transport.rs",
     "src/replicated/client.rs",
+    "src/replicated/index.rs",
 ]
 
 FORBIDDEN = [
