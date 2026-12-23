@@ -1,0 +1,11 @@
+Model name:                              Intel(R) Xeon(R) 6975P-C
+3570f570985b52b0a7828d60fda97bfa44aa2848
+clippy: done in offload run 51284122599 (rc=0)
+harness tests rc=0
+test result: ok. 26 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 6.21s
+REPEAT pass=100 fail=0
+M1 (flag ignored): failed 5 of 5
+thread 'tests::no_compaction_leaves_rocksdb_with_its_flushes_in_l0' (11038) panicked at src/bin/ycsb.rs:1949:9:
+restored
+VERIFY_DONE
+--- rc=0 seconds=456
