@@ -1794,4 +1794,38 @@ mod tests {
         });
         assert!(!c.retired(2) && !c.retired(5) && !c.retired(7));
     }
+
+    /// `[start, end)`: a write at `start` is in, one at `end` is out, the
+    /// keys just inside each bound are in, and an empty or reversed range
+    /// returns nothing (a unique index's `range` has entry keys equal to
+    /// both bounds).
+    #[test]
+    fn written_range_includes_start_and_excludes_end() {
+        let mut t = Transaction {
+            start_ts: 1,
+            writes: BTreeMap::new(),
+        };
+        for k in [&b"a"[..], b"b", b"b\x00", b"c", b"c\x00", b"d"] {
+            t.put(k, k);
+        }
+        t.delete(b"bz");
+        let keys = |s: &[u8], e: &[u8]| -> Vec<Vec<u8>> {
+            t.written_range(s, e).map(|(k, _)| k.to_vec()).collect()
+        };
+        // Exactly `start` is returned, exactly `end` is not; "b\0" is just
+        // above start and "bz" (a delete, returned as one) just below end.
+        assert_eq!(keys(b"b", b"c"), [&b"b"[..], b"b\x00", b"bz"]);
+        let deleted: Vec<_> = t.written_range(b"bz", b"c").collect();
+        assert_eq!(deleted, [(&b"bz"[..], &None)]);
+        // The key just above `end` is out, and so is `end`'s own write.
+        assert_eq!(keys(b"c", b"c\x00"), [&b"c"[..]]);
+        assert!(keys(b"b\x00\x00", b"bz").is_empty());
+        // Empty and reversed ranges.
+        assert!(keys(b"b", b"b").is_empty());
+        assert!(keys(b"c", b"b").is_empty());
+        assert!(keys(b"z", b"a").is_empty());
+        // Unbounded-looking extremes still respect the bounds.
+        assert_eq!(keys(b"", b"b"), [&b"a"[..]]);
+        assert_eq!(keys(b"d", b"\xff"), [&b"d"[..]]);
+    }
 }

@@ -679,3 +679,150 @@ fn a_lookup_of_a_prefix_value_returns_only_its_own_rows() {
         ["r4", "r5"]
     );
 }
+
+/// A table like `people` under another name, so each planted disagreement
+/// below sits alone in its own key space.
+fn people_named(name: &str) -> IndexedTable {
+    IndexedTable::new(
+        name,
+        vec![
+            IndexDef::new("city", city),
+            IndexDef::unique("email", email),
+        ],
+    )
+    .unwrap()
+}
+
+/// Write `muts` with a plain transaction, bypassing `IndexedTable`.
+fn plant(c: &mut ShardedClient, muts: &[(Vec<u8>, Option<&[u8]>)]) {
+    let mut t = c.begin().unwrap();
+    for (k, v) in muts {
+        match v {
+            Some(v) => t.put(k, v),
+            None => t.delete(k),
+        }
+    }
+    c.commit(t).unwrap();
+}
+
+/// The `Inconsistent` message of `r`, or a panic naming what came instead.
+fn inconsistent<T: std::fmt::Debug>(r: Result<T, IndexError>) -> String {
+    match r {
+        Err(IndexError::Inconsistent(m)) => m,
+        other => panic!("expected Inconsistent, got {other:?}"),
+    }
+}
+
+/// Entries that disagree with their rows, planted by hand through plain
+/// transactions: every check that compares an entry with its row reports
+/// it, from lookups on both index kinds and from the audit.
+#[test]
+fn entries_that_disagree_with_their_rows_are_reported() {
+    let (_cl, admin) = two_shards();
+    let mut c = client(&admin.map);
+
+    // 1. A plain entry for "b" naming a row whose value is "a".
+    let tb = people_named("t1");
+    put(&mut c, &tb, "r1", "city=a;email=e1");
+    let ix = tb.indexes()[0].clone();
+    plant(&mut c, &[(tb.entry_key(&ix, b"b", b"r1"), Some(b"r1"))]);
+    let t = c.begin().unwrap();
+    let m = inconsistent(tb.lookup(&mut c, &t, "city", b"b"));
+    assert!(m.contains("whose value is Some(\"a\")"), "{m}");
+    let m = inconsistent(tb.range(&mut c, &t, "city", b"", None));
+    assert!(m.contains("whose value is"), "{m}");
+    assert_eq!(pks(&tb.lookup(&mut c, &t, "city", b"a").unwrap()), ["r1"]);
+    let m = inconsistent(tb.audit(&mut c, &t));
+    assert!(m.contains("stale entry \"b\" -> \"r1\""), "{m}");
+
+    // 2. A plain entry naming a row that does not exist.
+    let tb = people_named("t2");
+    put(&mut c, &tb, "r1", "city=a");
+    let ix = tb.indexes()[0].clone();
+    plant(
+        &mut c,
+        &[(tb.entry_key(&ix, b"a", b"ghost"), Some(b"ghost"))],
+    );
+    let t = c.begin().unwrap();
+    let m = inconsistent(tb.lookup(&mut c, &t, "city", b"a"));
+    assert!(m.contains("names missing row \"ghost\""), "{m}");
+    let m = inconsistent(tb.audit(&mut c, &t));
+    assert!(m.contains("stale entry \"a\" -> \"ghost\""), "{m}");
+
+    // 3. Unique entries that disagree: one names a row whose email
+    //    differs, one names a row that does not exist.
+    let tb = people_named("t3");
+    put(&mut c, &tb, "r1", "city=a;email=e1");
+    let ux = tb.indexes()[1].clone();
+    plant(
+        &mut c,
+        &[
+            (tb.entry_key(&ux, b"e9", b"r1"), Some(b"r1")),
+            (tb.entry_key(&ux, b"e8", b"ghost"), Some(b"ghost")),
+        ],
+    );
+    let t = c.begin().unwrap();
+    let m = inconsistent(tb.lookup(&mut c, &t, "email", b"e9"));
+    assert!(
+        m.contains("names row \"r1\" whose value is Some(\"e1\")"),
+        "{m}"
+    );
+    let m = inconsistent(tb.lookup(&mut c, &t, "email", b"e8"));
+    assert!(m.contains("names row \"ghost\" whose value is None"), "{m}");
+    assert_eq!(pks(&tb.lookup(&mut c, &t, "email", b"e1").unwrap()), ["r1"]);
+    let m = inconsistent(tb.audit(&mut c, &t));
+    assert!(m.contains("index email: stale entry"), "{m}");
+
+    // 4. A row whose entry was deleted: lookups find nothing (there is no
+    //    entry to check), the audit reports the missing entry.
+    let tb = people_named("t4");
+    put(&mut c, &tb, "r1", "city=a");
+    let ix = tb.indexes()[0].clone();
+    plant(&mut c, &[(tb.entry_key(&ix, b"a", b"r1"), None)]);
+    let t = c.begin().unwrap();
+    assert!(tb.lookup(&mut c, &t, "city", b"a").unwrap().is_empty());
+    let m = inconsistent(tb.audit(&mut c, &t));
+    assert!(m.contains("row \"r1\" has no entry for \"a\""), "{m}");
+
+    // 5. A plain entry whose key names one row and whose value another.
+    let tb = people_named("t5");
+    put(&mut c, &tb, "r1", "city=a");
+    put(&mut c, &tb, "r2", "city=a");
+    let ix = tb.indexes()[0].clone();
+    plant(&mut c, &[(tb.entry_key(&ix, b"a", b"r1"), Some(b"r2"))]);
+    let t = c.begin().unwrap();
+    let m = inconsistent(tb.audit(&mut c, &t));
+    assert!(m.contains("stores pk"), "{m}");
+}
+
+/// `range` on a unique index, where an entry key equals the range's start
+/// (value == lo) or its end (value == hi): lo is in, hi is out, for
+/// committed rows and for the transaction's own writes alike.
+#[test]
+fn a_unique_range_includes_lo_and_excludes_hi() {
+    let (_cl, admin) = two_shards();
+    let tb = people();
+    let mut c = client(&admin.map);
+    put(&mut c, &tb, "c1", "email=e1");
+    put(&mut c, &tb, "c3", "email=e3");
+    let mut t = c.begin().unwrap();
+    assert_eq!(
+        pks(&tb.range(&mut c, &t, "email", b"e1", Some(b"e3")).unwrap()),
+        ["c1"]
+    );
+    tb.put(&mut c, &mut t, b"o2", b"email=e2").unwrap();
+    tb.put(&mut c, &mut t, b"o4", b"email=e4").unwrap();
+    tb.put(&mut c, &mut t, b"o5", b"email=e5").unwrap();
+    assert_eq!(
+        pks(&tb.range(&mut c, &t, "email", b"e2", Some(b"e4")).unwrap()),
+        ["o2", "c3"]
+    );
+    assert_eq!(
+        pks(&tb.range(&mut c, &t, "email", b"e4", Some(b"e5")).unwrap()),
+        ["o4"]
+    );
+    assert!(tb
+        .range(&mut c, &t, "email", b"e4", Some(b"e4"))
+        .unwrap()
+        .is_empty());
+}
