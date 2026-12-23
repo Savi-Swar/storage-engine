@@ -173,3 +173,44 @@ sizes.
   runner draw; within-runner repeats are not measured.
 - **Dispatch, re-dispatch and incomplete cells:** as above. These were not
   in the draft.
+
+## Addendum, 2026-12-23 (before any scored job)
+
+Added after the verifier's first read of `7a70c8a` and an unscored smoke
+run of `job.sh`, before any scored job was dispatched. The text above is
+unchanged; where this addendum differs, it rules.
+
+1. **Runner image: `ubuntu-24.04`, not `ubuntu-latest`.** The smoke run
+   (offload 51245391747 at `7a70c8a`: `job.sh` with records and
+   operations shrunk in the runner, workload F, index 2, on
+   `ubuntu-latest`) stopped at the build with exit 100: RocksDB 8.10's
+   `trace_replay/trace_record.cc` does not compile with that image's C++
+   compiler (`ubuntu-latest` is now Ubuntu 26.04). Every scored job is
+   therefore dispatched with offload's default image, `ubuntu-24.04`
+   (`~/Projects/bin/offload` without `-L`), still 4 vCPU. That is the image
+   the Dec 10 settled study ran on (`results/compaction/2026-12-10-offtree/`,
+   offload run 48569308608), whose figures the expected ranges start from.
+   Nothing else about the jobs changes.
+2. **Time per job, corrected.** RocksDB's 10M runs with statistics off took
+   87.5 to 96.0 s on the Dec 10 runner
+   (`results/compaction/2026-12-10-linux-statsoff/runner/ycsb-10m.jsonl`);
+   the 160 to 208 s rows quoted above as "88 to 208 s" include runs with
+   statistics on, which no scored job uses. The Dec 10 runner builds took
+   6 m 17 s, 6 m 39 s and 8 m 04 s, not "6 to 7 minutes". The estimate is
+   about 15 to 17 minutes per job plus the settles; offload's timeout stays
+   at 45.
+3. **The commit, by SHA.** Every scored job, and any second attempt, is
+   dispatched by the full SHA of the merge commit of the PR that adds this
+   file, not by a branch name. A later commit on main does not change
+   which commit a job runs.
+4. **Merge order.** PR 175 changes `src/replicated/`. It merges only after
+   the merge commit of this PR exists, so the engine source at that commit
+   is `28a551d`'s and `job.sh`'s source check passes.
+5. **`score.py`** is in this directory, pushed with this addendum, with its
+   tests in `scripts/test_amp20_score.py`. The tests use made-up rows: two
+   attempts of one index, a cell missing an index, a run with no RocksDB
+   pair, a failed check that still counts, a single run above the bar
+   failing a cell whose median is inside, and space scored apart from
+   write. One more test runs committed Dec 10 settled rows through it.
+   Whether a 1M miss comes from compaction granularity is decided in the
+   outcome from the per-level counts it reports; it does not decide that.
