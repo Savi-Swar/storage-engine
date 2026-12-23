@@ -1,0 +1,8 @@
+offload run 51301893753
+env: MODE=rate
+Model name: AMD EPYC 7763 64-Core Processor
+--- rc=0 seconds=695
+nproc: 4
+ 09:48:51 up 17 min,  0 user,  load average: 0.30, 0.15, 0.07
+ 09:51:11 up 19 min,  0 user,  load average: 4.83, 2.01, 0.77
+ 10:00:26 up 28 min,  0 user,  load average: 7.68, 7.00, 3.97

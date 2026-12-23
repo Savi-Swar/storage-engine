@@ -1,0 +1,441 @@
+repo Savi-Swar/storage-engine commit 3d68ec9ae405afe6936e6010156b6a6382894f64
+runner x86_64 nproc 4 mem 15G
+cmd: echo c2V0IC11CiMgVGhlIHRocmVlIG1lZXQgdGVzdHM6IGJvdGggYWRtaW5zIGF0IG9uY2UsIHRoZSByZWJhbGFuY2UgYWRtaW4gMSBzIGxhdGUsIHRoZSB0aWNrIGFkbWluIDEgcyBsYXRlLgpGPXJlYmFsYW5jZV8KVEVTVFM9ImFfcmViYWxhbmNlX2FuZF9hX3RpY2tfYXRfb25jZV9zdG9wX2F0X2FfYmFsYW5jZWRfbWFwX3RoZW5fbWVyZ2Vfc21hbGxfbWVyZ2VzIGFfdGlja190aGF0X2NsYWltc19maXJzdF9ob2xkc19pdHNfY2xhaW1fdW50aWxfdGhlX3JlYmFsYW5jZV9hZG1pbl93YWl0cyBhX3JlYmFsYW5jZV90aGF0X2NsYWltc19maXJzdF9ob2xkc19pdHNfY2xhaW1fdW50aWxfdGhlX3RpY2tfYWRtaW5fd2FpdHMiCm5wcm9jOyBsc2NwdSB8IGdyZXAgIk1vZGVsIG5hbWUiOyBnaXQgcmV2LXBhcnNlIEhFQUQ7IHVwdGltZTsgZWNobyAiUFJPRklMRT0ke1BST0ZJTEU6LWRlYnVnfSBUQUc9JFRBRyIKUElEUz0iIgpidXJuKCkgeyBmb3IgaSBpbiAkKHNlcSAxICQxKTsgZG8gKCB3aGlsZSA6OyBkbyA6OyBkb25lICkgJiBQSURTPSIkUElEUyAkISI7IGRvbmU7IH0KdW5idXJuKCkgeyBraWxsICRQSURTIDI+L2Rldi9udWxsOyBQSURTPSIiOyB9CmNhcmdvIHRlc3QgJFBST0ZJTEUgLS10ZXN0IG1ldGFfYWRtaW4gLS1uby1ydW4gPiBuci5sb2cgMj4mMSB8fCB7IHRhaWwgLTMwIG5yLmxvZzsgZXhpdCA0OyB9CkJJTj0kKGdyZXAgLW8gJ0V4ZWN1dGFibGUgdGVzdHMvbWV0YV9hZG1pbi5ycyAoW14pXSopJyBuci5sb2cgfCBzZWQgJ3MvLiooLy87IHMvKSQvLycpOyBlY2hvICJiaW4gJEJJTiI7IFsgLXggIiRCSU4iIF0gfHwgeyBlY2hvICJubyB0ZXN0IGJpbmFyeSI7IGV4aXQgMzsgfQokQklOIC0tbGlzdCAyPi9kZXYvbnVsbCB8IGdyZXAgLWMgJzogdGVzdCQnIHwgc2VkICdzL14vVEVTVFNfSU5fQklOQVJZIC8nCmxvb3AoKSB7ICMgbGFiZWwgc2Vjb25kcyBmdWxsfHRocmVlCiAgbG9jYWwgbGFiZWw9JDEgc2Vjcz0kMiBraW5kPSQzIG49MCBwYXNzPTAgZmFpbD0wIHQwPSQoZGF0ZSArJXMpCiAgd2hpbGUgWyAkKCggJChkYXRlICslcykgLSB0MCApKSAtbHQgJHNlY3MgXTsgZG8KICAgIG49JCgobisxKSk7IHM9JChkYXRlICslcy4lTikKICAgIGlmIFsgJGtpbmQgPSBmdWxsIF07IHRoZW4gdGltZW91dCA5MDAgJEJJTiAtLXRlc3QtdGhyZWFkcyAxNSAtLW5vY2FwdHVyZSA+IG9uZS5sb2cgMj4mMTsgcmM9JD8KICAgIGVsc2UgdGltZW91dCA2MDAgJEJJTiAkRiAtLXRlc3QtdGhyZWFkcyAxIC0tbm9jYXB0dXJlID4gb25lLmxvZyAyPiYxOyByYz0kPzsgZmkKICAgIGU9JChkYXRlICslcy4lTikKICAgICMgQSBtZWV0IHRlc3QgZmFpbGVkIGlmIGl0cyB0aHJlYWQgcGFuaWNrZWQ7IGluIGEgcnVuIG9mIHRoZSB0aHJlZSBhbG9uZSwgYW55IG5vbnplcm8gZXhpdCBpcyBhIGZhaWx1cmUgdG9vLgogICAgYmFkPTA7IGZvciB0IGluICRURVNUUzsgZG8gZ3JlcCAtcSAidGhyZWFkICckdCcgLipwYW5pY2tlZCBhdCIgb25lLmxvZyAmJiBiYWQ9JCgoYmFkKzEpKTsgZG9uZQogICAgWyAka2luZCA9IHRocmVlIF0gJiYgWyAkcmMgLW5lIDAgXSAmJiBbICRiYWQgLWVxIDAgXSAmJiBiYWQ9OTkKICAgIG90aGVycz0kKGdyZXAgInBhbmlja2VkIGF0IiBvbmUubG9nIHwgZ3JlcCAtdmMgLWUgJHtURVNUUy8vIC8gLWUgfSkKICAgIGlmIFsgJGJhZCAtZXEgMCBdOyB0aGVuIHBhc3M9JCgocGFzcysxKSk7IHY9b2s7IGVsc2UgZmFpbD0kKChmYWlsKzEpKTsgdj1GQUlMOyBmaQogICAgcHJpbnRmICdSVU4gJXMgaT0lZCByYz0lZCAlcyBzZWNzPSUuMWYgbWVldF9mYWlsZWQ9JWQgb3RoZXJzX3Bhbmlja2VkPSVzXG4nICRsYWJlbCAkbiAkcmMgJHYgJChlY2hvICIkZSAtICRzIiB8IGJjKSAkYmFkICIkb3RoZXJzIgogICAgIyBGdWxsIG91dHB1dCBvZiBldmVyeSBydW4sIGtlcHQsIHNvIGFueSBvbmUgZmFpbHVyZSBjYW4gYmUgcmVhZC4KICAgIHNlZCAicy9eLyAgfCAkbGFiZWwgaT0kbiB8IC8iIG9uZS5sb2cKICBkb25lCiAgZWNobyAiTE9PUCAkbGFiZWwgcnVucz0kbiBwYXNzPSRwYXNzIGZhaWw9JGZhaWwiCn0KYnVybiAxNjsgc2xlZXAgMjsgdXB0aW1lCmxvb3AgJHtUQUd9LXRocmVlLWxvYWQxNiAyNzAgdGhyZWUKdW5idXJuOyBidXJuIDQ7IHNsZWVwIDI7IHVwdGltZQpsb29wICR7VEFHfS1mdWxsLWxvYWQ0IDMzMCBmdWxsCnVuYnVybjsgdXB0aW1lOyBlY2hvIFZFUklGWTJfRE9ORQo= | base64 -d > /tmp/v.sh && PROFILE= TAG=debug bash /tmp/v.sh
+---
+4
+Model name:                              AMD EPYC 7763 64-Core Processor
+3d68ec9ae405afe6936e6010156b6a6382894f64
+ 11:30:18 up 2 min,  0 user,  load average: 0.38, 0.14, 0.05
+PROFILE=debug TAG=debug
+bin target/debug/build/storage-engine/d527c9983a628bc7/out/meta_admin-d527c9983a628bc7
+TESTS_IN_BINARY 15
+ 11:30:50 up 3 min,  0 user,  load average: 1.53, 0.45, 0.15
+RUN debug-three-load16 i=1 rc=0 ok secs=14.3 meet_failed=0 others_panicked=0
+  | debug-three-load16 i=1 | 
+  | debug-three-load16 i=1 | running 3 tests
+  | debug-three-load16 i=1 | test a_rebalance_and_a_tick_at_once_stop_at_a_balanced_map_then_merge_small_merges ... first claim: the rebalance admin (waits: rebalance 0, tick 3)
+  | debug-three-load16 i=1 | ok
+  | debug-three-load16 i=1 | test a_rebalance_that_claims_first_holds_its_claim_until_the_tick_admin_waits ... first claim: the rebalance admin (waits: rebalance 0, tick 3)
+  | debug-three-load16 i=1 | ok
+  | debug-three-load16 i=1 | test a_tick_that_claims_first_holds_its_claim_until_the_rebalance_admin_waits ... first claim: the tick admin (waits: rebalance 3, tick 0)
+  | debug-three-load16 i=1 | ok
+  | debug-three-load16 i=1 | 
+  | debug-three-load16 i=1 | test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 12 filtered out; finished in 14.30s
+  | debug-three-load16 i=1 | 
+RUN debug-three-load16 i=2 rc=0 ok secs=13.6 meet_failed=0 others_panicked=0
+  | debug-three-load16 i=2 | 
+  | debug-three-load16 i=2 | running 3 tests
+  | debug-three-load16 i=2 | test a_rebalance_and_a_tick_at_once_stop_at_a_balanced_map_then_merge_small_merges ... first claim: the rebalance admin (waits: rebalance 0, tick 3)
+  | debug-three-load16 i=2 | ok
+  | debug-three-load16 i=2 | test a_rebalance_that_claims_first_holds_its_claim_until_the_tick_admin_waits ... first claim: the rebalance admin (waits: rebalance 0, tick 3)
+  | debug-three-load16 i=2 | ok
+  | debug-three-load16 i=2 | test a_tick_that_claims_first_holds_its_claim_until_the_rebalance_admin_waits ... first claim: the tick admin (waits: rebalance 3, tick 0)
+  | debug-three-load16 i=2 | ok
+  | debug-three-load16 i=2 | 
+  | debug-three-load16 i=2 | test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 12 filtered out; finished in 13.62s
+  | debug-three-load16 i=2 | 
+RUN debug-three-load16 i=3 rc=0 ok secs=13.7 meet_failed=0 others_panicked=0
+  | debug-three-load16 i=3 | 
+  | debug-three-load16 i=3 | running 3 tests
+  | debug-three-load16 i=3 | test a_rebalance_and_a_tick_at_once_stop_at_a_balanced_map_then_merge_small_merges ... first claim: the rebalance admin (waits: rebalance 0, tick 3)
+  | debug-three-load16 i=3 | ok
+  | debug-three-load16 i=3 | test a_rebalance_that_claims_first_holds_its_claim_until_the_tick_admin_waits ... first claim: the rebalance admin (waits: rebalance 0, tick 3)
+  | debug-three-load16 i=3 | ok
+  | debug-three-load16 i=3 | test a_tick_that_claims_first_holds_its_claim_until_the_rebalance_admin_waits ... first claim: the tick admin (waits: rebalance 3, tick 0)
+  | debug-three-load16 i=3 | ok
+  | debug-three-load16 i=3 | 
+  | debug-three-load16 i=3 | test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 12 filtered out; finished in 13.71s
+  | debug-three-load16 i=3 | 
+RUN debug-three-load16 i=4 rc=0 ok secs=13.8 meet_failed=0 others_panicked=0
+  | debug-three-load16 i=4 | 
+  | debug-three-load16 i=4 | running 3 tests
+  | debug-three-load16 i=4 | test a_rebalance_and_a_tick_at_once_stop_at_a_balanced_map_then_merge_small_merges ... first claim: the rebalance admin (waits: rebalance 0, tick 3)
+  | debug-three-load16 i=4 | ok
+  | debug-three-load16 i=4 | test a_rebalance_that_claims_first_holds_its_claim_until_the_tick_admin_waits ... first claim: the rebalance admin (waits: rebalance 0, tick 3)
+  | debug-three-load16 i=4 | ok
+  | debug-three-load16 i=4 | test a_tick_that_claims_first_holds_its_claim_until_the_rebalance_admin_waits ... first claim: the tick admin (waits: rebalance 3, tick 0)
+  | debug-three-load16 i=4 | ok
+  | debug-three-load16 i=4 | 
+  | debug-three-load16 i=4 | test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 12 filtered out; finished in 13.78s
+  | debug-three-load16 i=4 | 
+RUN debug-three-load16 i=5 rc=0 ok secs=15.0 meet_failed=0 others_panicked=0
+  | debug-three-load16 i=5 | 
+  | debug-three-load16 i=5 | running 3 tests
+  | debug-three-load16 i=5 | test a_rebalance_and_a_tick_at_once_stop_at_a_balanced_map_then_merge_small_merges ... first claim: the rebalance admin (waits: rebalance 0, tick 3)
+  | debug-three-load16 i=5 | ok
+  | debug-three-load16 i=5 | test a_rebalance_that_claims_first_holds_its_claim_until_the_tick_admin_waits ... first claim: the rebalance admin (waits: rebalance 0, tick 3)
+  | debug-three-load16 i=5 | ok
+  | debug-three-load16 i=5 | test a_tick_that_claims_first_holds_its_claim_until_the_rebalance_admin_waits ... first claim: the tick admin (waits: rebalance 3, tick 0)
+  | debug-three-load16 i=5 | ok
+  | debug-three-load16 i=5 | 
+  | debug-three-load16 i=5 | test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 12 filtered out; finished in 14.92s
+  | debug-three-load16 i=5 | 
+RUN debug-three-load16 i=6 rc=0 ok secs=13.0 meet_failed=0 others_panicked=0
+  | debug-three-load16 i=6 | 
+  | debug-three-load16 i=6 | running 3 tests
+  | debug-three-load16 i=6 | test a_rebalance_and_a_tick_at_once_stop_at_a_balanced_map_then_merge_small_merges ... first claim: the rebalance admin (waits: rebalance 0, tick 3)
+  | debug-three-load16 i=6 | ok
+  | debug-three-load16 i=6 | test a_rebalance_that_claims_first_holds_its_claim_until_the_tick_admin_waits ... first claim: the rebalance admin (waits: rebalance 1, tick 2)
+  | debug-three-load16 i=6 | ok
+  | debug-three-load16 i=6 | test a_tick_that_claims_first_holds_its_claim_until_the_rebalance_admin_waits ... first claim: the tick admin (waits: rebalance 3, tick 0)
+  | debug-three-load16 i=6 | ok
+  | debug-three-load16 i=6 | 
+  | debug-three-load16 i=6 | test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 12 filtered out; finished in 12.97s
+  | debug-three-load16 i=6 | 
+RUN debug-three-load16 i=7 rc=0 ok secs=14.9 meet_failed=0 others_panicked=0
+  | debug-three-load16 i=7 | 
+  | debug-three-load16 i=7 | running 3 tests
+  | debug-three-load16 i=7 | test a_rebalance_and_a_tick_at_once_stop_at_a_balanced_map_then_merge_small_merges ... first claim: the rebalance admin (waits: rebalance 0, tick 3)
+  | debug-three-load16 i=7 | ok
+  | debug-three-load16 i=7 | test a_rebalance_that_claims_first_holds_its_claim_until_the_tick_admin_waits ... first claim: the rebalance admin (waits: rebalance 0, tick 3)
+  | debug-three-load16 i=7 | ok
+  | debug-three-load16 i=7 | test a_tick_that_claims_first_holds_its_claim_until_the_rebalance_admin_waits ... first claim: the tick admin (waits: rebalance 3, tick 0)
+  | debug-three-load16 i=7 | ok
+  | debug-three-load16 i=7 | 
+  | debug-three-load16 i=7 | test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 12 filtered out; finished in 14.85s
+  | debug-three-load16 i=7 | 
+RUN debug-three-load16 i=8 rc=0 ok secs=13.8 meet_failed=0 others_panicked=0
+  | debug-three-load16 i=8 | 
+  | debug-three-load16 i=8 | running 3 tests
+  | debug-three-load16 i=8 | test a_rebalance_and_a_tick_at_once_stop_at_a_balanced_map_then_merge_small_merges ... first claim: the rebalance admin (waits: rebalance 0, tick 3)
+  | debug-three-load16 i=8 | ok
+  | debug-three-load16 i=8 | test a_rebalance_that_claims_first_holds_its_claim_until_the_tick_admin_waits ... first claim: the rebalance admin (waits: rebalance 1, tick 2)
+  | debug-three-load16 i=8 | ok
+  | debug-three-load16 i=8 | test a_tick_that_claims_first_holds_its_claim_until_the_rebalance_admin_waits ... first claim: the tick admin (waits: rebalance 3, tick 0)
+  | debug-three-load16 i=8 | ok
+  | debug-three-load16 i=8 | 
+  | debug-three-load16 i=8 | test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 12 filtered out; finished in 13.80s
+  | debug-three-load16 i=8 | 
+RUN debug-three-load16 i=9 rc=0 ok secs=12.4 meet_failed=0 others_panicked=0
+  | debug-three-load16 i=9 | 
+  | debug-three-load16 i=9 | running 3 tests
+  | debug-three-load16 i=9 | test a_rebalance_and_a_tick_at_once_stop_at_a_balanced_map_then_merge_small_merges ... first claim: the rebalance admin (waits: rebalance 0, tick 3)
+  | debug-three-load16 i=9 | ok
+  | debug-three-load16 i=9 | test a_rebalance_that_claims_first_holds_its_claim_until_the_tick_admin_waits ... first claim: the rebalance admin (waits: rebalance 0, tick 3)
+  | debug-three-load16 i=9 | ok
+  | debug-three-load16 i=9 | test a_tick_that_claims_first_holds_its_claim_until_the_rebalance_admin_waits ... first claim: the tick admin (waits: rebalance 1, tick 2)
+  | debug-three-load16 i=9 | ok
+  | debug-three-load16 i=9 | 
+  | debug-three-load16 i=9 | test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 12 filtered out; finished in 12.42s
+  | debug-three-load16 i=9 | 
+RUN debug-three-load16 i=10 rc=0 ok secs=14.7 meet_failed=0 others_panicked=0
+  | debug-three-load16 i=10 | 
+  | debug-three-load16 i=10 | running 3 tests
+  | debug-three-load16 i=10 | test a_rebalance_and_a_tick_at_once_stop_at_a_balanced_map_then_merge_small_merges ... first claim: the rebalance admin (waits: rebalance 0, tick 3)
+  | debug-three-load16 i=10 | ok
+  | debug-three-load16 i=10 | test a_rebalance_that_claims_first_holds_its_claim_until_the_tick_admin_waits ... first claim: the rebalance admin (waits: rebalance 0, tick 3)
+  | debug-three-load16 i=10 | ok
+  | debug-three-load16 i=10 | test a_tick_that_claims_first_holds_its_claim_until_the_rebalance_admin_waits ... first claim: the tick admin (waits: rebalance 3, tick 0)
+  | debug-three-load16 i=10 | ok
+  | debug-three-load16 i=10 | 
+  | debug-three-load16 i=10 | test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 12 filtered out; finished in 14.65s
+  | debug-three-load16 i=10 | 
+RUN debug-three-load16 i=11 rc=0 ok secs=14.3 meet_failed=0 others_panicked=0
+  | debug-three-load16 i=11 | 
+  | debug-three-load16 i=11 | running 3 tests
+  | debug-three-load16 i=11 | test a_rebalance_and_a_tick_at_once_stop_at_a_balanced_map_then_merge_small_merges ... first claim: the rebalance admin (waits: rebalance 0, tick 3)
+  | debug-three-load16 i=11 | ok
+  | debug-three-load16 i=11 | test a_rebalance_that_claims_first_holds_its_claim_until_the_tick_admin_waits ... first claim: the rebalance admin (waits: rebalance 0, tick 3)
+  | debug-three-load16 i=11 | ok
+  | debug-three-load16 i=11 | test a_tick_that_claims_first_holds_its_claim_until_the_rebalance_admin_waits ... first claim: the tick admin (waits: rebalance 3, tick 0)
+  | debug-three-load16 i=11 | ok
+  | debug-three-load16 i=11 | 
+  | debug-three-load16 i=11 | test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 12 filtered out; finished in 14.27s
+  | debug-three-load16 i=11 | 
+RUN debug-three-load16 i=12 rc=0 ok secs=12.8 meet_failed=0 others_panicked=0
+  | debug-three-load16 i=12 | 
+  | debug-three-load16 i=12 | running 3 tests
+  | debug-three-load16 i=12 | test a_rebalance_and_a_tick_at_once_stop_at_a_balanced_map_then_merge_small_merges ... first claim: the rebalance admin (waits: rebalance 0, tick 3)
+  | debug-three-load16 i=12 | ok
+  | debug-three-load16 i=12 | test a_rebalance_that_claims_first_holds_its_claim_until_the_tick_admin_waits ... first claim: the rebalance admin (waits: rebalance 0, tick 3)
+  | debug-three-load16 i=12 | ok
+  | debug-three-load16 i=12 | test a_tick_that_claims_first_holds_its_claim_until_the_rebalance_admin_waits ... first claim: the tick admin (waits: rebalance 3, tick 0)
+  | debug-three-load16 i=12 | ok
+  | debug-three-load16 i=12 | 
+  | debug-three-load16 i=12 | test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 12 filtered out; finished in 12.83s
+  | debug-three-load16 i=12 | 
+RUN debug-three-load16 i=13 rc=0 ok secs=13.7 meet_failed=0 others_panicked=0
+  | debug-three-load16 i=13 | 
+  | debug-three-load16 i=13 | running 3 tests
+  | debug-three-load16 i=13 | test a_rebalance_and_a_tick_at_once_stop_at_a_balanced_map_then_merge_small_merges ... first claim: the rebalance admin (waits: rebalance 0, tick 3)
+  | debug-three-load16 i=13 | ok
+  | debug-three-load16 i=13 | test a_rebalance_that_claims_first_holds_its_claim_until_the_tick_admin_waits ... first claim: the rebalance admin (waits: rebalance 0, tick 3)
+  | debug-three-load16 i=13 | ok
+  | debug-three-load16 i=13 | test a_tick_that_claims_first_holds_its_claim_until_the_rebalance_admin_waits ... first claim: the tick admin (waits: rebalance 3, tick 0)
+  | debug-three-load16 i=13 | ok
+  | debug-three-load16 i=13 | 
+  | debug-three-load16 i=13 | test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 12 filtered out; finished in 13.66s
+  | debug-three-load16 i=13 | 
+RUN debug-three-load16 i=14 rc=0 ok secs=13.1 meet_failed=0 others_panicked=0
+  | debug-three-load16 i=14 | 
+  | debug-three-load16 i=14 | running 3 tests
+  | debug-three-load16 i=14 | test a_rebalance_and_a_tick_at_once_stop_at_a_balanced_map_then_merge_small_merges ... first claim: the rebalance admin (waits: rebalance 0, tick 3)
+  | debug-three-load16 i=14 | ok
+  | debug-three-load16 i=14 | test a_rebalance_that_claims_first_holds_its_claim_until_the_tick_admin_waits ... first claim: the rebalance admin (waits: rebalance 0, tick 3)
+  | debug-three-load16 i=14 | ok
+  | debug-three-load16 i=14 | test a_tick_that_claims_first_holds_its_claim_until_the_rebalance_admin_waits ... first claim: the tick admin (waits: rebalance 3, tick 0)
+  | debug-three-load16 i=14 | ok
+  | debug-three-load16 i=14 | 
+  | debug-three-load16 i=14 | test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 12 filtered out; finished in 13.10s
+  | debug-three-load16 i=14 | 
+RUN debug-three-load16 i=15 rc=0 ok secs=14.3 meet_failed=0 others_panicked=0
+  | debug-three-load16 i=15 | 
+  | debug-three-load16 i=15 | running 3 tests
+  | debug-three-load16 i=15 | test a_rebalance_and_a_tick_at_once_stop_at_a_balanced_map_then_merge_small_merges ... first claim: the rebalance admin (waits: rebalance 0, tick 3)
+  | debug-three-load16 i=15 | ok
+  | debug-three-load16 i=15 | test a_rebalance_that_claims_first_holds_its_claim_until_the_tick_admin_waits ... first claim: the rebalance admin (waits: rebalance 0, tick 3)
+  | debug-three-load16 i=15 | ok
+  | debug-three-load16 i=15 | test a_tick_that_claims_first_holds_its_claim_until_the_rebalance_admin_waits ... first claim: the tick admin (waits: rebalance 3, tick 0)
+  | debug-three-load16 i=15 | ok
+  | debug-three-load16 i=15 | 
+  | debug-three-load16 i=15 | test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 12 filtered out; finished in 14.24s
+  | debug-three-load16 i=15 | 
+RUN debug-three-load16 i=16 rc=0 ok secs=13.4 meet_failed=0 others_panicked=0
+  | debug-three-load16 i=16 | 
+  | debug-three-load16 i=16 | running 3 tests
+  | debug-three-load16 i=16 | test a_rebalance_and_a_tick_at_once_stop_at_a_balanced_map_then_merge_small_merges ... first claim: the rebalance admin (waits: rebalance 0, tick 3)
+  | debug-three-load16 i=16 | ok
+  | debug-three-load16 i=16 | test a_rebalance_that_claims_first_holds_its_claim_until_the_tick_admin_waits ... first claim: the rebalance admin (waits: rebalance 0, tick 3)
+  | debug-three-load16 i=16 | ok
+  | debug-three-load16 i=16 | test a_tick_that_claims_first_holds_its_claim_until_the_rebalance_admin_waits ... first claim: the tick admin (waits: rebalance 2, tick 1)
+  | debug-three-load16 i=16 | ok
+  | debug-three-load16 i=16 | 
+  | debug-three-load16 i=16 | test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 12 filtered out; finished in 13.38s
+  | debug-three-load16 i=16 | 
+RUN debug-three-load16 i=17 rc=0 ok secs=13.5 meet_failed=0 others_panicked=0
+  | debug-three-load16 i=17 | 
+  | debug-three-load16 i=17 | running 3 tests
+  | debug-three-load16 i=17 | test a_rebalance_and_a_tick_at_once_stop_at_a_balanced_map_then_merge_small_merges ... first claim: the rebalance admin (waits: rebalance 0, tick 3)
+  | debug-three-load16 i=17 | ok
+  | debug-three-load16 i=17 | test a_rebalance_that_claims_first_holds_its_claim_until_the_tick_admin_waits ... first claim: the rebalance admin (waits: rebalance 1, tick 2)
+  | debug-three-load16 i=17 | ok
+  | debug-three-load16 i=17 | test a_tick_that_claims_first_holds_its_claim_until_the_rebalance_admin_waits ... first claim: the tick admin (waits: rebalance 3, tick 0)
+  | debug-three-load16 i=17 | ok
+  | debug-three-load16 i=17 | 
+  | debug-three-load16 i=17 | test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 12 filtered out; finished in 13.50s
+  | debug-three-load16 i=17 | 
+RUN debug-three-load16 i=18 rc=0 ok secs=13.9 meet_failed=0 others_panicked=0
+  | debug-three-load16 i=18 | 
+  | debug-three-load16 i=18 | running 3 tests
+  | debug-three-load16 i=18 | test a_rebalance_and_a_tick_at_once_stop_at_a_balanced_map_then_merge_small_merges ... first claim: the rebalance admin (waits: rebalance 1, tick 2)
+  | debug-three-load16 i=18 | ok
+  | debug-three-load16 i=18 | test a_rebalance_that_claims_first_holds_its_claim_until_the_tick_admin_waits ... first claim: the rebalance admin (waits: rebalance 0, tick 3)
+  | debug-three-load16 i=18 | ok
+  | debug-three-load16 i=18 | test a_tick_that_claims_first_holds_its_claim_until_the_rebalance_admin_waits ... first claim: the tick admin (waits: rebalance 3, tick 0)
+  | debug-three-load16 i=18 | ok
+  | debug-three-load16 i=18 | 
+  | debug-three-load16 i=18 | test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 12 filtered out; finished in 13.88s
+  | debug-three-load16 i=18 | 
+RUN debug-three-load16 i=19 rc=0 ok secs=13.3 meet_failed=0 others_panicked=0
+  | debug-three-load16 i=19 | 
+  | debug-three-load16 i=19 | running 3 tests
+  | debug-three-load16 i=19 | test a_rebalance_and_a_tick_at_once_stop_at_a_balanced_map_then_merge_small_merges ... first claim: the rebalance admin (waits: rebalance 0, tick 3)
+  | debug-three-load16 i=19 | ok
+  | debug-three-load16 i=19 | test a_rebalance_that_claims_first_holds_its_claim_until_the_tick_admin_waits ... first claim: the rebalance admin (waits: rebalance 0, tick 3)
+  | debug-three-load16 i=19 | ok
+  | debug-three-load16 i=19 | test a_tick_that_claims_first_holds_its_claim_until_the_rebalance_admin_waits ... first claim: the tick admin (waits: rebalance 3, tick 0)
+  | debug-three-load16 i=19 | ok
+  | debug-three-load16 i=19 | 
+  | debug-three-load16 i=19 | test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 12 filtered out; finished in 13.23s
+  | debug-three-load16 i=19 | 
+RUN debug-three-load16 i=20 rc=0 ok secs=13.7 meet_failed=0 others_panicked=0
+  | debug-three-load16 i=20 | 
+  | debug-three-load16 i=20 | running 3 tests
+  | debug-three-load16 i=20 | test a_rebalance_and_a_tick_at_once_stop_at_a_balanced_map_then_merge_small_merges ... first claim: the rebalance admin (waits: rebalance 0, tick 3)
+  | debug-three-load16 i=20 | ok
+  | debug-three-load16 i=20 | test a_rebalance_that_claims_first_holds_its_claim_until_the_tick_admin_waits ... first claim: the rebalance admin (waits: rebalance 0, tick 3)
+  | debug-three-load16 i=20 | ok
+  | debug-three-load16 i=20 | test a_tick_that_claims_first_holds_its_claim_until_the_rebalance_admin_waits ... first claim: the tick admin (waits: rebalance 2, tick 1)
+  | debug-three-load16 i=20 | ok
+  | debug-three-load16 i=20 | 
+  | debug-three-load16 i=20 | test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 12 filtered out; finished in 13.66s
+  | debug-three-load16 i=20 | 
+LOOP debug-three-load16 runs=20 pass=20 fail=0
+ 11:35:29 up 7 min,  0 user,  load average: 21.72, 13.65, 5.89
+RUN debug-full-load4 i=1 rc=0 ok secs=70.9 meet_failed=0 others_panicked=0
+  | debug-full-load4 i=1 | 
+  | debug-full-load4 i=1 | running 15 tests
+  | debug-full-load4 i=1 | test move_replica_is_refused_when_the_replica_or_destination_does_not_fit ... ok
+  | debug-full-load4 i=1 | test concurrent_map_edits_rerun_on_a_conflict_and_none_is_lost ... ok
+  | debug-full-load4 i=1 | test the_cli_runs_every_admin_command_with_meta ... ok
+  | debug-full-load4 i=1 | test a_failed_cluster_step_is_judged_by_the_map ... ok
+  | debug-full-load4 i=1 | test the_cli_with_meta_ends_with_the_map_the_file_path_produces ... ok
+  | debug-full-load4 i=1 | test an_admin_waits_for_a_pending_change_then_redoes_or_refuses_its_own ... ok
+  | debug-full-load4 i=1 | first claim: the rebalance admin (waits: rebalance 0, tick 3)
+  | debug-full-load4 i=1 | VERIFIER split resumes: ["ok Finished(Split { shard: 0, at: [109], new_shard: 1 })", "ok Finished(Split { shard: 0, at: [109], new_shard: 1 })"]
+  | debug-full-load4 i=1 | first claim: the tick admin (waits: rebalance 1, tick 2)
+  | debug-full-load4 i=1 | first claim: the rebalance admin (waits: rebalance 0, tick 3)
+  | debug-full-load4 i=1 | test a_rebalance_and_a_tick_at_once_stop_at_a_balanced_map_then_merge_small_merges ... ok
+  | debug-full-load4 i=1 | test a_tick_that_claims_first_holds_its_claim_until_the_rebalance_admin_waits ... ok
+  | debug-full-load4 i=1 | test two_admins_splitting_from_the_same_epoch_make_one_change_at_a_time ... ok
+  | debug-full-load4 i=1 | test split_large_skips_a_shard_another_admin_split_or_merged_away ... ok
+  | debug-full-load4 i=1 | test a_rebalance_that_claims_first_holds_its_claim_until_the_tick_admin_waits ... ok
+  | debug-full-load4 i=1 | VERIFIER race (then_pend true) round 0: abandon done at Some(22.457934ms), merge returned after 448.311958ms: Err("rejected: finishing Merge { left: 0, right: 1 }: the map's pending change is now Some(Move { shard: 0, from: 3, to: 4 })"); map shards [0, 1] pending Some(Move { shard: 0, from: 3, to: 4 })
+  | debug-full-load4 i=1 | test verifier_a_merge_abandoned_while_it_runs_does_not_finish_over_another_claim ... ok
+  | debug-full-load4 i=1 | VERIFIER race (then_pend false) round 0: abandon done at Some(18.588773ms), merge returned after 315.290553ms: Err("rejected: finishing Merge { left: 0, right: 1 }: the map's pending change is now None"); map shards [0, 1] pending None
+  | debug-full-load4 i=1 | test verifier_a_merge_abandoned_while_it_runs_is_not_reported_done ... ok
+  | debug-full-load4 i=1 | VERIFIER merge resumes: ["ok Finished(Merge { left: 0, right: 1 })", "ok Finished(Merge { left: 0, right: 1 })"]
+  | debug-full-load4 i=1 | VERIFIER late merge from the claimed map: Ok(1)
+  | debug-full-load4 i=1 | VERIFIER move resumes: ["ok Finished(Move { shard: 0, from: 3, to: 4 })", "ok Finished(Move { shard: 0, from: 3, to: 4 })"]
+  | debug-full-load4 i=1 | test verifier_two_resumes_at_once_of_a_merge_a_split_and_a_move ... ok
+  | debug-full-load4 i=1 | test two_resumes_of_a_pending_merge_both_return_ok_over_rounds has been running for over 60 seconds
+  | debug-full-load4 i=1 | test two_resumes_of_a_pending_merge_both_return_ok_over_rounds ... ok
+  | debug-full-load4 i=1 | 
+  | debug-full-load4 i=1 | test result: ok. 15 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 70.87s
+  | debug-full-load4 i=1 | 
+RUN debug-full-load4 i=2 rc=0 ok secs=53.6 meet_failed=0 others_panicked=0
+  | debug-full-load4 i=2 | 
+  | debug-full-load4 i=2 | running 15 tests
+  | debug-full-load4 i=2 | test move_replica_is_refused_when_the_replica_or_destination_does_not_fit ... ok
+  | debug-full-load4 i=2 | test concurrent_map_edits_rerun_on_a_conflict_and_none_is_lost ... ok
+  | debug-full-load4 i=2 | test the_cli_runs_every_admin_command_with_meta ... ok
+  | debug-full-load4 i=2 | test a_failed_cluster_step_is_judged_by_the_map ... ok
+  | debug-full-load4 i=2 | test the_cli_with_meta_ends_with_the_map_the_file_path_produces ... ok
+  | debug-full-load4 i=2 | test an_admin_waits_for_a_pending_change_then_redoes_or_refuses_its_own ... ok
+  | debug-full-load4 i=2 | first claim: the rebalance admin (waits: rebalance 0, tick 3)
+  | debug-full-load4 i=2 | VERIFIER split resumes: ["ok Finished(Split { shard: 0, at: [109], new_shard: 1 })", "ok Finished(Split { shard: 0, at: [109], new_shard: 1 })"]
+  | debug-full-load4 i=2 | first claim: the tick admin (waits: rebalance 3, tick 0)
+  | debug-full-load4 i=2 | first claim: the rebalance admin (waits: rebalance 1, tick 2)
+  | debug-full-load4 i=2 | test two_admins_splitting_from_the_same_epoch_make_one_change_at_a_time ... ok
+  | debug-full-load4 i=2 | test split_large_skips_a_shard_another_admin_split_or_merged_away ... ok
+  | debug-full-load4 i=2 | test a_rebalance_and_a_tick_at_once_stop_at_a_balanced_map_then_merge_small_merges ... ok
+  | debug-full-load4 i=2 | test a_rebalance_that_claims_first_holds_its_claim_until_the_tick_admin_waits ... ok
+  | debug-full-load4 i=2 | test a_tick_that_claims_first_holds_its_claim_until_the_rebalance_admin_waits ... ok
+  | debug-full-load4 i=2 | VERIFIER race (then_pend true) round 0: abandon done at Some(29.830919ms), merge returned after 506.179329ms: Err("rejected: finishing Merge { left: 0, right: 1 }: the map's pending change is now Some(Move { shard: 0, from: 3, to: 4 })"); map shards [0, 1] pending Some(Move { shard: 0, from: 3, to: 4 })
+  | debug-full-load4 i=2 | test verifier_a_merge_abandoned_while_it_runs_does_not_finish_over_another_claim ... ok
+  | debug-full-load4 i=2 | VERIFIER race (then_pend false) round 0: abandon done at Some(19.526652ms), merge returned after 330.592709ms: Err("rejected: finishing Merge { left: 0, right: 1 }: the map's pending change is now None"); map shards [0, 1] pending None
+  | debug-full-load4 i=2 | test verifier_a_merge_abandoned_while_it_runs_is_not_reported_done ... ok
+  | debug-full-load4 i=2 | VERIFIER merge resumes: ["ok Finished(Merge { left: 0, right: 1 })", "ok Finished(Merge { left: 0, right: 1 })"]
+  | debug-full-load4 i=2 | VERIFIER late merge from the claimed map: Ok(1)
+  | debug-full-load4 i=2 | VERIFIER move resumes: ["ok Finished(Move { shard: 0, from: 3, to: 4 })", "ok Finished(Move { shard: 0, from: 3, to: 4 })"]
+  | debug-full-load4 i=2 | test verifier_two_resumes_at_once_of_a_merge_a_split_and_a_move ... ok
+  | debug-full-load4 i=2 | test two_resumes_of_a_pending_merge_both_return_ok_over_rounds ... ok
+  | debug-full-load4 i=2 | 
+  | debug-full-load4 i=2 | test result: ok. 15 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 53.55s
+  | debug-full-load4 i=2 | 
+RUN debug-full-load4 i=3 rc=0 ok secs=35.9 meet_failed=0 others_panicked=0
+  | debug-full-load4 i=3 | 
+  | debug-full-load4 i=3 | running 15 tests
+  | debug-full-load4 i=3 | test move_replica_is_refused_when_the_replica_or_destination_does_not_fit ... ok
+  | debug-full-load4 i=3 | test concurrent_map_edits_rerun_on_a_conflict_and_none_is_lost ... ok
+  | debug-full-load4 i=3 | test the_cli_runs_every_admin_command_with_meta ... ok
+  | debug-full-load4 i=3 | test a_failed_cluster_step_is_judged_by_the_map ... ok
+  | debug-full-load4 i=3 | test the_cli_with_meta_ends_with_the_map_the_file_path_produces ... ok
+  | debug-full-load4 i=3 | test an_admin_waits_for_a_pending_change_then_redoes_or_refuses_its_own ... ok
+  | debug-full-load4 i=3 | VERIFIER split resumes: ["ok Finished(Split { shard: 0, at: [109], new_shard: 1 })", "ok Finished(Split { shard: 0, at: [109], new_shard: 1 })"]
+  | debug-full-load4 i=3 | first claim: the rebalance admin (waits: rebalance 0, tick 3)
+  | debug-full-load4 i=3 | first claim: the tick admin (waits: rebalance 2, tick 1)
+  | debug-full-load4 i=3 | first claim: the rebalance admin (waits: rebalance 0, tick 3)
+  | debug-full-load4 i=3 | test a_rebalance_and_a_tick_at_once_stop_at_a_balanced_map_then_merge_small_merges ... ok
+  | debug-full-load4 i=3 | test split_large_skips_a_shard_another_admin_split_or_merged_away ... ok
+  | debug-full-load4 i=3 | test a_rebalance_that_claims_first_holds_its_claim_until_the_tick_admin_waits ... ok
+  | debug-full-load4 i=3 | test two_admins_splitting_from_the_same_epoch_make_one_change_at_a_time ... ok
+  | debug-full-load4 i=3 | test a_tick_that_claims_first_holds_its_claim_until_the_rebalance_admin_waits ... ok
+  | debug-full-load4 i=3 | VERIFIER race (then_pend false) round 0: abandon done at Some(33.366902ms), merge returned after 372.036431ms: Err("rejected: finishing Merge { left: 0, right: 1 }: the map's pending change is now None"); map shards [0, 1] pending None
+  | debug-full-load4 i=3 | test verifier_a_merge_abandoned_while_it_runs_is_not_reported_done ... ok
+  | debug-full-load4 i=3 | VERIFIER race (then_pend true) round 0: abandon done at Some(32.381311ms), merge returned after 355.686462ms: Err("rejected: finishing Merge { left: 0, right: 1 }: the map's pending change is now Some(Move { shard: 0, from: 3, to: 4 })"); map shards [0, 1] pending Some(Move { shard: 0, from: 3, to: 4 })
+  | debug-full-load4 i=3 | test verifier_a_merge_abandoned_while_it_runs_does_not_finish_over_another_claim ... ok
+  | debug-full-load4 i=3 | VERIFIER merge resumes: ["ok Finished(Merge { left: 0, right: 1 })", "ok Finished(Merge { left: 0, right: 1 })"]
+  | debug-full-load4 i=3 | VERIFIER late merge from the claimed map: Ok(1)
+  | debug-full-load4 i=3 | VERIFIER move resumes: ["ok Finished(Move { shard: 0, from: 3, to: 4 })", "ok Finished(Move { shard: 0, from: 3, to: 4 })"]
+  | debug-full-load4 i=3 | test verifier_two_resumes_at_once_of_a_merge_a_split_and_a_move ... ok
+  | debug-full-load4 i=3 | test two_resumes_of_a_pending_merge_both_return_ok_over_rounds ... ok
+  | debug-full-load4 i=3 | 
+  | debug-full-load4 i=3 | test result: ok. 15 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 35.88s
+  | debug-full-load4 i=3 | 
+RUN debug-full-load4 i=4 rc=0 ok secs=63.2 meet_failed=0 others_panicked=0
+  | debug-full-load4 i=4 | 
+  | debug-full-load4 i=4 | running 15 tests
+  | debug-full-load4 i=4 | test move_replica_is_refused_when_the_replica_or_destination_does_not_fit ... ok
+  | debug-full-load4 i=4 | test concurrent_map_edits_rerun_on_a_conflict_and_none_is_lost ... ok
+  | debug-full-load4 i=4 | test a_failed_cluster_step_is_judged_by_the_map ... ok
+  | debug-full-load4 i=4 | test the_cli_runs_every_admin_command_with_meta ... ok
+  | debug-full-load4 i=4 | test an_admin_waits_for_a_pending_change_then_redoes_or_refuses_its_own ... ok
+  | debug-full-load4 i=4 | test the_cli_with_meta_ends_with_the_map_the_file_path_produces ... ok
+  | debug-full-load4 i=4 | first claim: the rebalance admin (waits: rebalance 2, tick 1)
+  | debug-full-load4 i=4 | VERIFIER split resumes: ["ok Finished(Split { shard: 0, at: [109], new_shard: 1 })", "ok Finished(Split { shard: 0, at: [109], new_shard: 1 })"]
+  | debug-full-load4 i=4 | first claim: the tick admin (waits: rebalance 3, tick 0)
+  | debug-full-load4 i=4 | first claim: the rebalance admin (waits: rebalance 0, tick 3)
+  | debug-full-load4 i=4 | test a_rebalance_and_a_tick_at_once_stop_at_a_balanced_map_then_merge_small_merges ... ok
+  | debug-full-load4 i=4 | test a_tick_that_claims_first_holds_its_claim_until_the_rebalance_admin_waits ... ok
+  | debug-full-load4 i=4 | test split_large_skips_a_shard_another_admin_split_or_merged_away ... ok
+  | debug-full-load4 i=4 | test a_rebalance_that_claims_first_holds_its_claim_until_the_tick_admin_waits ... ok
+  | debug-full-load4 i=4 | test two_admins_splitting_from_the_same_epoch_make_one_change_at_a_time ... ok
+  | debug-full-load4 i=4 | VERIFIER race (then_pend true) round 0: abandon done at Some(22.612573ms), merge returned after 543.887422ms: Err("rejected: finishing Merge { left: 0, right: 1 }: the map's pending change is now Some(Move { shard: 0, from: 3, to: 4 })"); map shards [0, 1] pending Some(Move { shard: 0, from: 3, to: 4 })
+  | debug-full-load4 i=4 | test verifier_a_merge_abandoned_while_it_runs_does_not_finish_over_another_claim ... ok
+  | debug-full-load4 i=4 | VERIFIER race (then_pend false) round 0: abandon done at Some(26.622492ms), merge returned after 579.450955ms: Err("rejected: finishing Merge { left: 0, right: 1 }: the map's pending change is now None"); map shards [0, 1] pending None
+  | debug-full-load4 i=4 | test verifier_a_merge_abandoned_while_it_runs_is_not_reported_done ... ok
+  | debug-full-load4 i=4 | VERIFIER merge resumes: ["ok Finished(Merge { left: 0, right: 1 })", "ok Finished(Merge { left: 0, right: 1 })"]
+  | debug-full-load4 i=4 | VERIFIER late merge from the claimed map: Ok(1)
+  | debug-full-load4 i=4 | VERIFIER move resumes: ["ok Finished(Move { shard: 0, from: 3, to: 4 })", "ok Finished(Move { shard: 0, from: 3, to: 4 })"]
+  | debug-full-load4 i=4 | test verifier_two_resumes_at_once_of_a_merge_a_split_and_a_move ... ok
+  | debug-full-load4 i=4 | test two_resumes_of_a_pending_merge_both_return_ok_over_rounds has been running for over 60 seconds
+  | debug-full-load4 i=4 | test two_resumes_of_a_pending_merge_both_return_ok_over_rounds ... ok
+  | debug-full-load4 i=4 | 
+  | debug-full-load4 i=4 | test result: ok. 15 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 63.16s
+  | debug-full-load4 i=4 | 
+RUN debug-full-load4 i=5 rc=0 ok secs=86.9 meet_failed=0 others_panicked=0
+  | debug-full-load4 i=5 | 
+  | debug-full-load4 i=5 | running 15 tests
+  | debug-full-load4 i=5 | test move_replica_is_refused_when_the_replica_or_destination_does_not_fit ... ok
+  | debug-full-load4 i=5 | test concurrent_map_edits_rerun_on_a_conflict_and_none_is_lost ... ok
+  | debug-full-load4 i=5 | test a_failed_cluster_step_is_judged_by_the_map ... ok
+  | debug-full-load4 i=5 | test the_cli_runs_every_admin_command_with_meta ... ok
+  | debug-full-load4 i=5 | test the_cli_with_meta_ends_with_the_map_the_file_path_produces ... ok
+  | debug-full-load4 i=5 | test an_admin_waits_for_a_pending_change_then_redoes_or_refuses_its_own ... ok
+  | debug-full-load4 i=5 | VERIFIER split resumes: ["ok Finished(Split { shard: 0, at: [109], new_shard: 1 })", "ok Finished(Split { shard: 0, at: [109], new_shard: 1 })"]
+  | debug-full-load4 i=5 | first claim: the rebalance admin (waits: rebalance 0, tick 3)
+  | debug-full-load4 i=5 | first claim: the tick admin (waits: rebalance 2, tick 1)
+  | debug-full-load4 i=5 | first claim: the rebalance admin (waits: rebalance 2, tick 1)
+  | debug-full-load4 i=5 | test a_rebalance_and_a_tick_at_once_stop_at_a_balanced_map_then_merge_small_merges ... ok
+  | debug-full-load4 i=5 | test two_admins_splitting_from_the_same_epoch_make_one_change_at_a_time ... ok
+  | debug-full-load4 i=5 | test split_large_skips_a_shard_another_admin_split_or_merged_away ... ok
+  | debug-full-load4 i=5 | test a_tick_that_claims_first_holds_its_claim_until_the_rebalance_admin_waits ... ok
+  | debug-full-load4 i=5 | test a_rebalance_that_claims_first_holds_its_claim_until_the_tick_admin_waits ... ok
+  | debug-full-load4 i=5 | VERIFIER race (then_pend true) round 0: abandon done at Some(28.452039ms), merge returned after 477.532292ms: Err("rejected: finishing Merge { left: 0, right: 1 }: the map's pending change is now Some(Move { shard: 0, from: 3, to: 4 })"); map shards [0, 1] pending Some(Move { shard: 0, from: 3, to: 4 })
+  | debug-full-load4 i=5 | test verifier_a_merge_abandoned_while_it_runs_does_not_finish_over_another_claim ... ok
+  | debug-full-load4 i=5 | VERIFIER race (then_pend false) round 0: abandon done at Some(26.173557ms), merge returned after 369.483567ms: Err("rejected: finishing Merge { left: 0, right: 1 }: the map's pending change is now None"); map shards [0, 1] pending None
+  | debug-full-load4 i=5 | test verifier_a_merge_abandoned_while_it_runs_is_not_reported_done ... ok
+  | debug-full-load4 i=5 | VERIFIER merge resumes: ["ok Finished(Merge { left: 0, right: 1 })", "ok Finished(Merge { left: 0, right: 1 })"]
+  | debug-full-load4 i=5 | VERIFIER late merge from the claimed map: Ok(1)
+  | debug-full-load4 i=5 | VERIFIER move resumes: ["ok Finished(Move { shard: 0, from: 3, to: 4 })", "ok Finished(Move { shard: 0, from: 3, to: 4 })"]
+  | debug-full-load4 i=5 | test verifier_two_resumes_at_once_of_a_merge_a_split_and_a_move ... ok
+  | debug-full-load4 i=5 | test two_resumes_of_a_pending_merge_both_return_ok_over_rounds has been running for over 60 seconds
+  | debug-full-load4 i=5 | test two_resumes_of_a_pending_merge_both_return_ok_over_rounds ... ok
+  | debug-full-load4 i=5 | 
+  | debug-full-load4 i=5 | test result: ok. 15 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 86.91s
+  | debug-full-load4 i=5 | 
+RUN debug-full-load4 i=6 rc=0 ok secs=22.4 meet_failed=0 others_panicked=0
+  | debug-full-load4 i=6 | 
+  | debug-full-load4 i=6 | running 15 tests
+  | debug-full-load4 i=6 | test move_replica_is_refused_when_the_replica_or_destination_does_not_fit ... ok
+  | debug-full-load4 i=6 | test concurrent_map_edits_rerun_on_a_conflict_and_none_is_lost ... ok
+  | debug-full-load4 i=6 | test a_failed_cluster_step_is_judged_by_the_map ... ok
+  | debug-full-load4 i=6 | test the_cli_runs_every_admin_command_with_meta ... ok
+  | debug-full-load4 i=6 | test the_cli_with_meta_ends_with_the_map_the_file_path_produces ... ok
+  | debug-full-load4 i=6 | test an_admin_waits_for_a_pending_change_then_redoes_or_refuses_its_own ... ok
+  | debug-full-load4 i=6 | first claim: the tick admin (waits: rebalance 3, tick 0)
+  | debug-full-load4 i=6 | first claim: the rebalance admin (waits: rebalance 0, tick 3)
+  | debug-full-load4 i=6 | first claim: the rebalance admin (waits: rebalance 0, tick 3)
+  | debug-full-load4 i=6 | VERIFIER split resumes: ["ok Finished(Split { shard: 0, at: [109], new_shard: 1 })", "ok Finished(Split { shard: 0, at: [109], new_shard: 1 })"]
+  | debug-full-load4 i=6 | test a_rebalance_that_claims_first_holds_its_claim_until_the_tick_admin_waits ... ok
+  | debug-full-load4 i=6 | test a_rebalance_and_a_tick_at_once_stop_at_a_balanced_map_then_merge_small_merges ... ok
+  | debug-full-load4 i=6 | test a_tick_that_claims_first_holds_its_claim_until_the_rebalance_admin_waits ... ok
+  | debug-full-load4 i=6 | test split_large_skips_a_shard_another_admin_split_or_merged_away ... ok
+  | debug-full-load4 i=6 | test two_admins_splitting_from_the_same_epoch_make_one_change_at_a_time ... ok
+  | debug-full-load4 i=6 | VERIFIER race (then_pend true) round 0: abandon done at Some(33.82932ms), merge returned after 363.373045ms: Err("rejected: finishing Merge { left: 0, right: 1 }: the map's pending change is now Some(Move { shard: 0, from: 3, to: 4 })"); map shards [0, 1] pending Some(Move { shard: 0, from: 3, to: 4 })
+  | debug-full-load4 i=6 | test verifier_a_merge_abandoned_while_it_runs_does_not_finish_over_another_claim ... ok
+  | debug-full-load4 i=6 | VERIFIER race (then_pend false) round 0: abandon done at Some(21.526576ms), merge returned after 413.642247ms: Err("rejected: finishing Merge { left: 0, right: 1 }: the map's pending change is now None"); map shards [0, 1] pending None
+  | debug-full-load4 i=6 | test verifier_a_merge_abandoned_while_it_runs_is_not_reported_done ... ok
+  | debug-full-load4 i=6 | VERIFIER merge resumes: ["ok Finished(Merge { left: 0, right: 1 })", "ok Finished(Merge { left: 0, right: 1 })"]
+  | debug-full-load4 i=6 | VERIFIER late merge from the claimed map: Ok(1)
+  | debug-full-load4 i=6 | VERIFIER move resumes: ["ok Finished(Move { shard: 0, from: 3, to: 4 })", "ok Finished(Move { shard: 0, from: 3, to: 4 })"]
+  | debug-full-load4 i=6 | test verifier_two_resumes_at_once_of_a_merge_a_split_and_a_move ... ok
+  | debug-full-load4 i=6 | test two_resumes_of_a_pending_merge_both_return_ok_over_rounds ... ok
+  | debug-full-load4 i=6 | 
+  | debug-full-load4 i=6 | test result: ok. 15 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 22.42s
+  | debug-full-load4 i=6 | 
+LOOP debug-full-load4 runs=6 pass=6 fail=0
+ 11:41:02 up 13 min,  0 user,  load average: 20.34, 17.09, 9.74
+VERIFY2_DONE
+--- rc=0 seconds=644

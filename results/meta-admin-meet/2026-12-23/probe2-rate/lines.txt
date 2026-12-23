@@ -1,0 +1,11 @@
+RUN full-load4 i=1 rc=0 ok secs=17.0 others_failed=0 
+RUN full-load4 i=2 rc=0 ok secs=94.4 others_failed=0 
+RUN full-load4 i=3 rc=0 ok secs=60.7 others_failed=0 
+RUN full-load4 i=4 rc=0 ok secs=55.5 others_failed=0 
+RUN full-load4 i=5 rc=0 ok secs=30.4 others_failed=0 
+RUN full-load4 i=6 rc=0 ok secs=35.6 others_failed=0 
+RUN full-load4 i=7 rc=0 ok secs=68.1 others_failed=0 
+RUN full-load4 i=8 rc=0 ok secs=87.2 others_failed=0 
+RUN full-load4 i=9 rc=0 ok secs=47.7 others_failed=0 
+RUN full-load4 i=10 rc=0 ok secs=57.4 others_failed=0 
+LOOP full-load4 runs=10 pass=10 fail=0
