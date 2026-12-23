@@ -90,8 +90,10 @@ cluster at 5M writes/s" row (README.md line 77).
 (read, CRC, write, sync) is timed at the largest size that fits, and the
 plain-copy ceiling of the same device is timed in the same window
 (section 7). The result is a projection to 1 TiB, labelled as one, never
-a pass. On one volume of 70 to 90 GB free that means a source of about
-35 to 40 GB, close to the 29.3 GiB already run on the laptop. A run of 50
+a pass. On one volume of 70 to 90 GB free, the current bench (source, backup and
+restored copy on disk at once, section 7) allows a source of about 21 to
+28 GB, below the 29.3 GiB already run on the laptop; a bench that
+deletes the source after the backup would allow about 35 to 40 GB. A run of 50
 to 70 GB is possible only if the runner has a second volume to hold the
 backup. Whether the current runner image mounts one is not checked
 (section 7). A projection from a few percent of the target to all of it
@@ -131,9 +133,9 @@ it did not hold across three runs.
    Verify reads a backup that was just written, and restore reads it
    right after verify. Verify's 3,315 to 3,481 MiB/s (31,458,601,200
    bytes in 8.62 to 9.05 s over the three records in results/backup/
-   and results/backup/excluded/) is therefore not a
-   disk read rate, and the backup and restore figures include an unknown
-   share of reads served from cache.
+   and results/backup/excluded/) therefore cannot be read as a disk read
+   rate: nothing in the records separates cache hits from SSD reads, and
+   the backup and restore figures may include reads served from cache.
 6. **Two runs.** The used runs differ by 12% on backup (334 against
    297), and there was no noise floor to compare that spread against.
 
@@ -147,8 +149,9 @@ cost of each item is **unmeasured** until a traced run (section 8).
   (src/backup.rs:68-76), so a read and a write never overlap within a
   file. They overlap only across threads.
 - **CRC pass:** `crc32fast` runs inline on every chunk
-  (src/backup.rs:73). Verify does the same read plus CRC at 3.3 GiB/s or
-  more (section 4, item 5, partly from cache), roughly 10x the backup
+  (src/backup.rs:73). Verify does the same read plus CRC at 3.2 GiB/s or
+  more (3.24 to 3.40 GiB/s over the three records; section 4, item 5,
+  possibly partly from cache), roughly 10x the backup
   rate. That suggests the CRC is not what limits a backup at 334 MiB/s,
   but it is an inference.
 - **sync_all per file:** every table is synced before its thread moves
@@ -218,11 +221,14 @@ prediction would fix.
   and across rounds, on the same files, same device, same window. A
   backup-to-ceiling ratio counts as different from 1 only if the gap is
   larger than the ceiling's own spread in every round. A ceiling-after
-  well below ceiling-before is the sustained-write slowdown measured
-  directly. The per-file `progress` series shows the same drift inside
+  well below ceiling-before mixes the sustained-write slowdown with cache
+  state: ceiling-before reads a cold (or round-warmed) source, and
+  ceiling-after reads it after a restore of other files. The two can be
+  told apart only with the cache dropped before each ceiling (above). The per-file `progress` series shows the same drift inside
   one run.
 - **Projection:** minutes for 1 TiB = 2^40 bytes / rate / 60, computed
-  twice: at the run's mean rate, as today (src/bin/backup.rs:173-176),
+  twice: at the run's mean rate, as today (`projected_1tib_minutes` in src/bin/backup.rs, lines 247-250
+  at this branch's head),
   and at the rate over the last quarter of `progress`. The prediction
   names which one is primary, and the slower is the honest one. Either
   way it is labelled a projection from D GB, not a pass.
@@ -252,8 +258,12 @@ prediction would fix.
   The timing adds four or five `Instant::now()` calls per 1 MiB chunk.
   That cost is not measured, but it is small next to millisecond-scale
   I/O.
-- `backup::ceiling` (src/backup.rs:442-462) copies every `*.sst` and the
-  MANIFEST of a directory (`ceiling_files`, 423-434), with no CRC and
+- `backup::ceiling` (src/backup.rs, lines 722-742 at this branch's head)
+  copies every `*.sst` and the MANIFEST of a directory (`ceiling_files`,
+  lines 703-714). It copies the whole engine directory, which can include
+  orphan `.sst` files a crash left behind, not the checkpoint's file set;
+  the record keeps both copies' reports with their `bytes`, beside the
+  backup's, so a gap shows there, with no CRC and
   one `sync_all` per file. It uses a plain read/write loop, so no kernel
   clone or reflink can stand in for the copy.
 - CLI: `backup ceiling --from D --to S [--buf-mib 8]`, and
@@ -292,7 +302,7 @@ Status on this branch (Dec 23), item by item:
 | 1. "fell run by run" holds for backup only | fixed: README and site in PR 178; `docs/backup.md` here |
 | 2. "about twice RAM, so reads come from disk" | fixed here: the site sentence says which reads can hit the page cache |
 | 3. an interrupted restore looks openable | fixed in PR 178 (restore marker, removed only after every file is in place and synced; crash test at each step) |
-| 4. `bench` cannot drop the page cache between steps | deferred to the runner measurement PR: dropping caches needs root on the runner (`/proc/sys/vm/drop_caches`) or one process per step, decided with that plan |
+| 4. `bench` cannot drop the page cache between steps | deferred to the runner measurement PR: `bench` has no hook between its steps to drop the cache (`/proc/sys/vm/drop_caches`, via `sudo` as in section 7; hosted runners are said to allow passwordless sudo, not checked here) |
 | 5. checkpoint table sizes unused | fixed here: `copy_table` refuses a table whose length is not the checkpoint's, with a unit test |
 | 6. the key-count check is coarse | documented here in `docs/backup.md` (183,168 keys for 3B rows; the CRCs carry the integrity claim) |
 | 7. "about 270 GB free" | fixed here: dated, with today's 40 GiB |
