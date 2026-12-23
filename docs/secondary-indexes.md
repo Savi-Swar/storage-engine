@@ -290,6 +290,13 @@ Cluster (`tests/index.rs`, three real nodes, shards split so `r/` and
    secondary is committed at the primary's timestamp.
 6. **Split inside an index.** A split inside one value's entries leaves
    lookups and ranges answering as before.
+7. **Past the first scan page.** One value's range holds more than two
+   scan pages of raw rows (every version stays), with the live entries
+   sorting last; lookup, range, rows and audit return exactly them.
+8. **A row changed twice in one transaction** (a, then b, then c): only
+   c's entries are left after the commit.
+9. **Prefix values.** Lookups of "a", "ab", "ab\0", "abc" and "abd"
+   each return only their own rows; ranges end before their upper value.
 
 The coordinator-killed test drives the protocol by hand with
 `IndexedTable::mutations`, the list `put` would add, prewritten on each
@@ -300,4 +307,8 @@ the old entry's delete fails all six cluster tests; skipping the unique
 read fails test 4; range reads that ignore the transaction's own writes
 fail test 1; committing the entries in a transaction of their own before
 the row's fails tests 1 and 2 (test 2 with an entry naming a row whose
-value disagrees).
+value disagrees). A second round for tests 7 to 9, the same day: a
+candidate scan that reads only its first page fails test 7; an old-row
+read that does not see the transaction's own writes fails test 8 (a
+stale b entry); a lookup bracket without the value's terminator fails
+test 9. Each fails only its own test.
