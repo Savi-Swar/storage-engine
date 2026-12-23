@@ -39,6 +39,9 @@ fn a_new_leader_is_not_reported_leader_until_it_has_applied_its_term() {
     for id in 1..=3 {
         cl.start_node(id, nodes.clone(), false);
     }
+    // The 2 to 4 s election is waited for in ticks; the client's timeout
+    // below then covers its request, not the election (PR 186's sweep).
+    cl.wait_for_leader(0);
     let mut admin = Admin::new(ShardMap::single(nodes.clone()));
     let mut data = ShardedClient::new(admin.map.clone());
     data.timeout = Duration::from_secs(20);
@@ -113,6 +116,9 @@ fn a_new_leader_is_not_reported_leader_until_it_has_applied_its_term() {
     let e = merger.merge(0).unwrap_err().to_string();
     assert!(e.contains("shard 0 has no leader"), "{e}");
     assert_eq!(merger.map, admin.map, "the merge recorded something");
+    // Shard 1, the split's child, holds its own first election (2 to 4 s
+    // of ticks) on the replicas that applied the split: waited in ticks.
+    cl.wait_for_leader(1);
     let (_, right) = admin.leader(1).unwrap();
     assert!(!right.frozen && !right.merging, "{right:?}");
     for n in (1..=3).filter(|n| *n != x) {
