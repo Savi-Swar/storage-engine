@@ -98,13 +98,21 @@ MANIFEST named tables that were missing or cut short.
 directory, verifies, restores, opens the copy and checks its key count
 against the source, and records throughput and a projection to 1 TiB in
 `results/backup/`. The largest engine directory this machine can hold
-next to two copies of itself is far below 1 TB (about 270 GB free), so the
+next to two copies of itself is far below 1 TB (about 270 GB was free when
+the Dec 4 runs were planned; 40 GiB on Dec 23), so the
 1 TB figure is a projection from measured throughput, not a run.
 
 The Dec 4 runs (three, on a 29.3 GiB directory) are in the README, section
 "Benchmark slot of Dec 4", with the records in `results/backup/`: the
-median projection misses the 30-minute target, and throughput fell from
-run to run on the same SSD.
+median projection misses the 30-minute target. Backup throughput fell from
+run to run on the same SSD (594, 334, 297 MiB/s); restore did not (503, 323,
+338 MiB/s).
+
+Two limits of those runs. The key-count comparison is coarse: rows are stored
+in chunks, so the 3B-row directory holds 183,168 keys (the records' `keys`),
+and the per-file CRC32s carry the integrity claim. And the README row names
+1 TB while the projection is to 1 TiB (2^40 bytes, about 10% more), the
+stricter of the two.
 
 ## Not yet done
 
