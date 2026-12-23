@@ -53,6 +53,13 @@ class WeakNegatives(unittest.TestCase):
         self.assertIn("running 0 tests", none)
         self.assertIn("matched no test", " ".join(self.text.split()))
 
+    def test_behind_gate(self):
+        runs = DIR / "runs"
+        self.assertEqual(verdict(runs / "new-gate-without-behind.txt"), "FAILED")
+        self.assertEqual(verdict(runs / "new-gate-unit.txt"), "ok")
+        self.assertIn("Some(Timeout), behind", (runs / "new-gate-without-behind.txt").read_text())
+        self.assertIn("`new-gate-without-behind.txt`", self.text)
+
 
 if __name__ == "__main__":
     unittest.main()

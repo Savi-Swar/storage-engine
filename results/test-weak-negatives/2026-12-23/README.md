@@ -47,3 +47,10 @@ fails all three new tests (`new-MC-rebalance.txt` for the two `rebalance` tests,
 `new-MC-merge_held_reads.txt`). A first MC run of the `rebalance` pair matched no
 test because of an `--exact` filter; it is kept as
 `new-MC-rebalance-matched-none.txt` and does not count.
+
+The counter counts a read only when the serve-time refusal answers it, not when
+the engine is behind (`serve_reads` answers those `Error(behind)` first). No
+cluster test makes an engine behind, so that gate is pinned by a unit test of the
+predicate, `refused_at_serve` (`session_tests::a_read_counts_as_refused_at_serve_only_when_the_refusal_answers_it`).
+With the gate dropped (`placed.is_some()` alone), the unit test fails
+(`new-gate-without-behind.txt`); as committed it passes (`new-gate-unit.txt`).

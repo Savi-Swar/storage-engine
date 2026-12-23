@@ -71,6 +71,14 @@ pub const MAX_HOLD_MS: u64 = 10_000;
 /// In ticks of `tick_ms`: how long a hold lasts once granted, and how long
 /// its request may wait. A hold lasts `MAX_HOLD_MS` at most and one tick at
 /// least. A request is answered before any other request would time out.
+/// Whether a read admitted earlier counts in `Status::reads_refused_at_serve`:
+/// it is answered by `placed`, the serve-time refusal, which `serve_reads`
+/// gives only when the engine is not behind (a behind engine's reads get
+/// `Error(behind)` first, refused or not).
+fn refused_at_serve(placed: &Option<ResponseBody>, behind: &Option<String>) -> bool {
+    placed.is_some() && behind.is_none()
+}
+
 fn hold_ticks(ttl_ms: u64, wait_ms: u64, tick_ms: u64, request_timeout_ticks: u64) -> (u64, u64) {
     let ticks = |ms: u64| ms.div_ceil(tick_ms);
     let ttl = ticks(ttl_ms.min(MAX_HOLD_MS)).max(1);
@@ -3305,7 +3313,7 @@ impl Server {
                 crate::broken_fired("reads-skip-serve-bounds");
                 placed = None;
             }
-            if placed.is_some() && behind.is_none() {
+            if refused_at_serve(&placed, &behind) {
                 self.status
                     .reads_refused_at_serve
                     .fetch_add(1, Ordering::Relaxed);
@@ -3910,6 +3918,30 @@ fn session_to_evict(rows: &[(u64, u64, u64)], max: usize) -> Option<u64> {
 #[cfg(test)]
 mod session_tests {
     use super::*;
+
+    /// A read counts as refused at serve time only when the serve-time
+    /// refusal answers it: not when the engine is behind (it is answered
+    /// `Error(behind)`), and not when nothing refuses it.
+    #[test]
+    fn a_read_counts_as_refused_at_serve_only_when_the_refusal_answers_it() {
+        let behind = Some("engine behind its log".to_string());
+        for refusal in [
+            ResponseBody::Timeout,
+            ResponseBody::Frozen { into: 0 },
+            ResponseBody::WrongShard {
+                shard: 1,
+                start: b"m".to_vec(),
+                end: Vec::new(),
+                addrs: Vec::new(),
+            },
+        ] {
+            let placed = Some(refusal);
+            assert!(refused_at_serve(&placed, &None), "{placed:?}");
+            assert!(!refused_at_serve(&placed, &behind), "{placed:?}, behind");
+        }
+        assert!(!refused_at_serve(&None, &None));
+        assert!(!refused_at_serve(&None, &behind));
+    }
 
     #[test]
     fn applying_stops_at_the_tick_only_past_the_floor() {
