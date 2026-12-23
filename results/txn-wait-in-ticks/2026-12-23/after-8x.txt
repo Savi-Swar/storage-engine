@@ -1,0 +1,10 @@
+   Compiling storage-engine v0.1.0 (<home>/Projects/.storage-session-tools/wt-txnfix)
+    Finished `release` profile [optimized + debuginfo] target(s) in 1m 17s
+     Running tests/txn.rs (target/release/build/storage-engine/78a8b0277479f47e/out/txn-78a8b0277479f47e)
+
+running 1 test
+attempt 1: injected: a hold left behind by a leader move; shard 0's leader moved from (3, 2) to (1, 3), dropping its holds: again
+test a_retry_after_a_leader_move_finds_the_row_free ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 16 filtered out; finished in 33.02s
+

@@ -1,0 +1,18 @@
+   Compiling storage-engine v0.1.0 (<home>/Projects/.storage-session-tools/wt-mergeflake)
+    Finished `release` profile [optimized + debuginfo] target(s) in 5.85s
+     Running tests/meta_client.rs (target/release/build/storage-engine/5d97d11f046129e6/out/meta_client-5d97d11f046129e6)
+
+running 1 test
+INJECTED lead to held node 1: moved=false after 3.239546459s
+P1 meta map after merge: epoch 5 ranges [(0, [], [])]
+P1 client map at connect: epoch 5 ranges [(0, [], [])]
+P1 get(k075) while node 1 holds: Ok(Some("v75")) in 11.54875ms; map after: epoch 5 ranges [(0, [], [])]; adopted 1
+P1 regressed: false
+P1 scan(k000..) while node 1 holds: ok, 100 rows in 281.083µs
+P1 early get(k075): Ok(true) in 1.197769459s; adopted 2; retired hints 1
+P1 scan-first: Ok(100) in 7.574541ms; retired hints 1
+P1 get(k075) after release: Ok(true) in 81.625µs
+test a_follower_lagging_a_merge_does_not_bring_back_the_merged_away_shard ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 13 filtered out; finished in 5.68s
+

@@ -11,6 +11,12 @@
 //! CRC on the way and failing on the first mismatch or missing file, then
 //! the result opens with `Db::open`. `verify` recomputes the CRCs in
 //! place without copying.
+//!
+//! Every [`TransferReport`] carries a [`Trace`]: the wall time before,
+//! during and after the copy step, the seconds each file spent opening,
+//! reading, checksumming, writing and syncing, and bytes done over time.
+//! `ceiling` copies the same files with no CRC, for the device's plain
+//! copy rate in the same window (docs/backup-1tb.md).
 
 use crate::db::{Checkpoint, Db, RESTORE_MARKER};
 use crate::error::{corrupt, Error, Result};
@@ -47,6 +53,8 @@ pub struct TransferReport {
     /// Seconds writers were blocked (backup only: the checkpoint's flush).
     pub pause_secs: f64,
     pub threads: usize,
+    /// Where the time went (docs/backup-1tb.md, section 6).
+    pub trace: Trace,
 }
 
 impl TransferReport {
@@ -55,41 +63,173 @@ impl TransferReport {
     }
 }
 
-/// Copy `src` to `dst` (which must not exist), returning bytes and CRC32.
-fn copy_crc(src: &Path, dst: &Path) -> Result<(u64, u32)> {
-    let mut r = File::open(src)?;
-    let mut w = fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(dst)?;
-    let mut h = crc32fast::Hasher::new();
-    let mut buf = vec![0u8; BUF];
-    let mut n = 0u64;
-    loop {
-        let k = r.read(&mut buf)?;
-        if k == 0 {
-            break;
-        }
-        h.update(&buf[..k]);
-        w.write_all(&buf[..k])?;
-        n += k as u64;
-    }
-    w.sync_all()?;
-    Ok((n, h.finalize()))
+/// Seconds spent in each step of copying (or checksumming) files, summed
+/// over every file. With `threads` workers these are thread-seconds: they
+/// add up to at most `threads` times [`Trace::copy_secs`].
+#[derive(Clone, Copy, Debug, Default, Serialize, PartialEq)]
+pub struct Phases {
+    /// Opening the source and creating the target, and closing both.
+    pub open_secs: f64,
+    /// `read` calls on the source.
+    pub read_secs: f64,
+    /// CRC32 over the bytes read.
+    pub crc_secs: f64,
+    /// `write_all` calls on the target.
+    pub write_secs: f64,
+    /// `sync_all` on the target (`F_FULLFSYNC` on Apple targets).
+    pub sync_secs: f64,
 }
 
-fn crc_of(path: &Path) -> Result<(u64, u32)> {
-    let mut r = File::open(path)?;
+impl Phases {
+    pub fn total(&self) -> f64 {
+        self.open_secs + self.read_secs + self.crc_secs + self.write_secs + self.sync_secs
+    }
+
+    fn add(&mut self, o: &Phases) {
+        self.open_secs += o.open_secs;
+        self.read_secs += o.read_secs;
+        self.crc_secs += o.crc_secs;
+        self.write_secs += o.write_secs;
+        self.sync_secs += o.sync_secs;
+    }
+}
+
+/// Wall-clock split of one transfer plus the per-file phase sums.
+/// `setup_secs + copy_secs + finish_secs` is the report's `secs` (they
+/// are read off one clock at three boundaries).
+#[derive(Clone, Debug, Default, Serialize)]
+pub struct Trace {
+    /// Before the copy: the checkpoint (backup), or reading backup.json
+    /// and creating the target (restore, verify, ceiling).
+    pub setup_secs: f64,
+    /// The parallel per-file step.
+    pub copy_secs: f64,
+    /// After it: the MANIFEST's CRC, directory syncs, backup.json.
+    pub finish_secs: f64,
+    pub phases: Phases,
+    /// `(seconds since the copy step started, bytes done)` after each
+    /// file, in completion order: a rate that falls during a run shows
+    /// here.
+    pub progress: Vec<(f64, u64)>,
+}
+
+/// Collects per-file phases and progress from the worker threads.
+struct Meter {
+    start: Instant,
+    inner: Mutex<MeterState>,
+}
+
+#[derive(Default)]
+struct MeterState {
+    phases: Phases,
+    progress: Vec<(f64, u64)>,
+    bytes: u64,
+}
+
+impl Meter {
+    fn new() -> Meter {
+        Meter {
+            start: Instant::now(),
+            inner: Mutex::new(MeterState::default()),
+        }
+    }
+
+    fn file_done(&self, p: &Phases, bytes: u64) {
+        let mut g = self.inner.lock().unwrap();
+        g.phases.add(p);
+        g.bytes += bytes;
+        let done = g.bytes;
+        g.progress.push((self.start.elapsed().as_secs_f64(), done));
+    }
+
+    /// End of the copy step. `t0` is the start of the whole transfer;
+    /// `finish_secs` is filled in by [`Trace::close`].
+    fn stop(self, t0: Instant) -> Trace {
+        let copy_secs = self.start.elapsed().as_secs_f64();
+        let MeterState {
+            phases, progress, ..
+        } = self.inner.into_inner().unwrap();
+        Trace {
+            setup_secs: self.start.saturating_duration_since(t0).as_secs_f64(),
+            copy_secs,
+            finish_secs: 0.0,
+            phases,
+            progress,
+        }
+    }
+}
+
+impl Trace {
+    /// Close the trace at the transfer's total `secs`: what is left after
+    /// setup and copy is the finish step.
+    fn close(mut self, secs: f64) -> Trace {
+        self.finish_secs = (secs - self.setup_secs - self.copy_secs).max(0.0);
+        self
+    }
+}
+
+fn timed<T>(acc: &mut f64, f: impl FnOnce() -> T) -> T {
+    let t = Instant::now();
+    let r = f();
+    *acc += t.elapsed().as_secs_f64();
+    r
+}
+
+/// Copy `src` to `dst` (which must not exist) through a `buf`-byte
+/// buffer, returning bytes and, if `crc`, the CRC32 (else 0). Plain
+/// `read`/`write_all`, so no kernel clone or reflink can stand in for the
+/// copy.
+fn copy_file(src: &Path, dst: &Path, buf: usize, crc: bool, meter: &Meter) -> Result<(u64, u32)> {
+    let mut p = Phases::default();
+    let (mut r, mut w) = timed(&mut p.open_secs, || -> Result<(File, File)> {
+        let r = File::open(src)?;
+        let w = fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(dst)?;
+        Ok((r, w))
+    })?;
+    let mut h = crc32fast::Hasher::new();
+    let mut buf = vec![0u8; buf.max(1)];
+    let mut n = 0u64;
+    loop {
+        let k = timed(&mut p.read_secs, || r.read(&mut buf))?;
+        if k == 0 {
+            break;
+        }
+        if crc {
+            timed(&mut p.crc_secs, || h.update(&buf[..k]));
+        }
+        timed(&mut p.write_secs, || w.write_all(&buf[..k]))?;
+        n += k as u64;
+    }
+    timed(&mut p.sync_secs, || w.sync_all())?;
+    timed(&mut p.open_secs, || drop((r, w)));
+    meter.file_done(&p, n);
+    Ok((n, if crc { h.finalize() } else { 0 }))
+}
+
+fn copy_crc(src: &Path, dst: &Path, meter: &Meter) -> Result<(u64, u32)> {
+    copy_file(src, dst, BUF, true, meter)
+}
+
+fn crc_of(path: &Path, meter: Option<&Meter>) -> Result<(u64, u32)> {
+    let mut p = Phases::default();
+    let mut r = timed(&mut p.open_secs, || File::open(path))?;
     let mut h = crc32fast::Hasher::new();
     let mut buf = vec![0u8; BUF];
     let mut n = 0u64;
     loop {
-        let k = r.read(&mut buf)?;
+        let k = timed(&mut p.read_secs, || r.read(&mut buf))?;
         if k == 0 {
             break;
         }
-        h.update(&buf[..k]);
+        timed(&mut p.crc_secs, || h.update(&buf[..k]));
         n += k as u64;
+    }
+    timed(&mut p.open_secs, || drop(r));
+    if let Some(m) = meter {
+        m.file_done(&p, n);
     }
     Ok((n, h.finalize()))
 }
@@ -148,6 +288,21 @@ fn sync_dir(dir: &Path) -> Result<()> {
     Ok(())
 }
 
+/// Copy one checkpointed table, checking its length against the size the
+/// checkpoint recorded for it: a table of another length is refused
+/// rather than copied and checksummed as it is.
+fn copy_table(src: &Path, dst: &Path, want: u64, meter: &Meter) -> Result<BackupFile> {
+    let (bytes, crc32) = copy_crc(src, dst, meter)?;
+    if bytes != want {
+        return Err(Error::Corruption(format!(
+            "{}: copied {bytes} bytes, the checkpoint records {want}",
+            src.display()
+        )));
+    }
+    let name = dst.file_name().unwrap().to_string_lossy().into_owned();
+    Ok(BackupFile { name, bytes, crc32 })
+}
+
 /// Back `db` up into `dest` (created; must be empty). The engine keeps
 /// serving reads and writes throughout except for the checkpoint's flush.
 pub fn backup(db: &Db, dest: &Path, threads: usize) -> Result<(BackupManifest, TransferReport)> {
@@ -156,15 +311,18 @@ pub fn backup(db: &Db, dest: &Path, threads: usize) -> Result<(BackupManifest, T
     let t0 = Instant::now();
     let cp: Checkpoint = db.checkpoint(&data)?;
     let pause_secs = t0.elapsed().as_secs_f64();
-    let numbers: Vec<u64> = cp.tables.iter().map(|(n, _)| *n).collect();
-    let copied = parallel(&numbers, threads, |n| {
-        let dst = Checkpoint::target(&data, *n);
-        let (bytes, crc32) = copy_crc(&cp.source(*n), &dst)?;
-        let name = dst.file_name().unwrap().to_string_lossy().into_owned();
-        Ok(BackupFile { name, bytes, crc32 })
+    let meter = Meter::new();
+    let copied = parallel(&cp.tables, threads, |(n, want)| {
+        copy_table(
+            &cp.source(*n),
+            &Checkpoint::target(&data, *n),
+            *want,
+            &meter,
+        )
     })?;
+    let trace = meter.stop(t0);
     let mut files = copied;
-    let (mbytes, mcrc) = crc_of(&data.join("MANIFEST"))?;
+    let (mbytes, mcrc) = crc_of(&data.join("MANIFEST"), None)?;
     files.push(BackupFile {
         name: "MANIFEST".into(),
         bytes: mbytes,
@@ -188,12 +346,14 @@ pub fn backup(db: &Db, dest: &Path, threads: usize) -> Result<(BackupManifest, T
     }
     fs::rename(&tmp, dest.join("backup.json"))?;
     sync_dir(dest)?;
+    let secs = t0.elapsed().as_secs_f64();
     let report = TransferReport {
         files: manifest.files.len(),
         bytes: manifest.files.iter().map(|f| f.bytes).sum(),
-        secs: t0.elapsed().as_secs_f64(),
+        secs,
         pause_secs,
         threads,
+        trace: trace.close(secs),
     };
     Ok((manifest, report))
 }
@@ -230,15 +390,19 @@ pub fn verify(backup_dir: &Path, threads: usize) -> Result<TransferReport> {
     let t0 = Instant::now();
     let m = read_manifest(backup_dir)?;
     let data = backup_dir.join("data");
+    let meter = Meter::new();
     parallel(&m.files, threads, |f| {
-        check(f, crc_of(&data.join(&f.name))?)
+        check(f, crc_of(&data.join(&f.name), Some(&meter))?)
     })?;
+    let trace = meter.stop(t0);
+    let secs = t0.elapsed().as_secs_f64();
     Ok(TransferReport {
         files: m.files.len(),
         bytes: m.files.iter().map(|f| f.bytes).sum(),
-        secs: t0.elapsed().as_secs_f64(),
+        secs,
         pause_secs: 0.0,
         threads,
+        trace: trace.close(secs),
     })
 }
 
@@ -276,14 +440,23 @@ impl Stop {
 }
 
 /// `copy_crc` with a stop point once half of the file is written (before
-/// its sync). `Ok(None)`: stopped.
-fn copy_crc_stoppable(src: &Path, dst: &Path, stop: &Stop) -> Result<Option<(u64, u32)>> {
-    let len = fs::metadata(src)?.len();
-    let mut r = File::open(src)?;
-    let mut w = fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(dst)?;
+/// its sync). `Ok(None)`: stopped. Timed into `meter` like [`copy_file`].
+fn copy_crc_stoppable(
+    src: &Path,
+    dst: &Path,
+    stop: &Stop,
+    meter: &Meter,
+) -> Result<Option<(u64, u32)>> {
+    let mut p = Phases::default();
+    let (len, mut r, mut w) = timed(&mut p.open_secs, || -> Result<(u64, File, File)> {
+        let len = fs::metadata(src)?.len();
+        let r = File::open(src)?;
+        let w = fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(dst)?;
+        Ok((len, r, w))
+    })?;
     let mut h = crc32fast::Hasher::new();
     let mut buf = vec![0u8; BUF];
     let mut n = 0u64;
@@ -296,12 +469,12 @@ fn copy_crc_stoppable(src: &Path, dst: &Path, stop: &Stop) -> Result<Option<(u64
         } else {
             (len / 2).saturating_sub(n).clamp(1, BUF as u64) as usize
         };
-        let k = r.read(&mut buf[..cap])?;
+        let k = timed(&mut p.read_secs, || r.read(&mut buf[..cap]))?;
         if k == 0 {
             break;
         }
-        h.update(&buf[..k]);
-        w.write_all(&buf[..k])?;
+        timed(&mut p.crc_secs, || h.update(&buf[..k]));
+        timed(&mut p.write_secs, || w.write_all(&buf[..k]))?;
         n += k as u64;
         if !halfway && n >= len / 2 {
             halfway = true;
@@ -310,7 +483,9 @@ fn copy_crc_stoppable(src: &Path, dst: &Path, stop: &Stop) -> Result<Option<(u64
             }
         }
     }
-    w.sync_all()?;
+    timed(&mut p.sync_secs, || w.sync_all())?;
+    timed(&mut p.open_secs, || drop((r, w)));
+    meter.file_done(&p, n);
     Ok(Some((n, h.finalize())))
 }
 
@@ -488,11 +663,12 @@ fn restore_impl(
     let data = backup_dir.join("data");
     let staged: Vec<(PathBuf, &BackupFile)> =
         m.files.iter().map(|f| (dest.join(&f.name), f)).collect();
+    let meter = Meter::new();
     let done = parallel(&staged, threads, |(dst, f)| {
         if stop.stopped() {
             return Ok(false);
         }
-        let Some(got) = copy_crc_stoppable(&data.join(&f.name), dst, stop)? else {
+        let Some(got) = copy_crc_stoppable(&data.join(&f.name), dst, stop, &meter)? else {
             return Ok(false);
         };
         check(f, got)?;
@@ -501,6 +677,7 @@ fn restore_impl(
     if done.contains(&false) {
         return Ok(None);
     }
+    let trace = meter.stop(t0);
     sync_dir(dest)?;
     if stop.here() {
         return Ok(None);
@@ -508,11 +685,85 @@ fn restore_impl(
     // Every file is in place and synced: only now may `dest` open.
     fs::remove_file(dest.join(RESTORE_MARKER))?;
     sync_dir(dest)?;
+    let secs = t0.elapsed().as_secs_f64();
     Ok(Some(TransferReport {
         files: m.files.len(),
         bytes: m.files.iter().map(|f| f.bytes).sum(),
-        secs: t0.elapsed().as_secs_f64(),
+        secs,
         pause_secs: 0.0,
         threads,
+        trace: trace.close(secs),
     }))
+}
+
+/// The files `ceiling` copies from `dir`: every `*.sst` and the
+/// `MANIFEST`, sorted by name. In an engine directory these are the
+/// tables a backup copies (plus any not yet deleted by compaction); in a
+/// backup's `data` directory, exactly the files `restore` copies.
+pub fn ceiling_files(dir: &Path) -> Result<Vec<PathBuf>> {
+    let mut out = Vec::new();
+    for e in fs::read_dir(dir)? {
+        let e = e?;
+        let name = e.file_name().to_string_lossy().into_owned();
+        if e.file_type()?.is_file() && (name.ends_with(".sst") || name == "MANIFEST") {
+            out.push(e.path());
+        }
+    }
+    out.sort();
+    Ok(out)
+}
+
+/// Device ceiling for a backup: copy [`ceiling_files`] of `src_dir` into
+/// `dest` (created; must be empty) on `threads` threads with a plain
+/// `buf`-byte read/write loop, no CRC and one `sync_all` per file, then
+/// sync `dest`. Same file set, same device, same durability per file as a
+/// backup, minus the checksum and the engine: what a copy of these files
+/// costs on this device in this window (docs/backup-1tb.md, section 7).
+pub fn ceiling(src_dir: &Path, dest: &Path, threads: usize, buf: usize) -> Result<TransferReport> {
+    let t0 = Instant::now();
+    let files = ceiling_files(src_dir)?;
+    empty_dir(dest)?;
+    let meter = Meter::new();
+    let sizes = parallel(&files, threads, |src| {
+        let dst = dest.join(src.file_name().unwrap());
+        Ok(copy_file(src, &dst, buf, false, &meter)?.0)
+    })?;
+    let trace = meter.stop(t0);
+    sync_dir(dest)?;
+    let secs = t0.elapsed().as_secs_f64();
+    Ok(TransferReport {
+        files: files.len(),
+        bytes: sizes.iter().sum(),
+        secs,
+        pause_secs: 0.0,
+        threads,
+        trace: trace.close(secs),
+    })
+}
+
+#[cfg(test)]
+mod copy_table_tests {
+    use super::*;
+
+    /// A table whose length is not the one the checkpoint recorded is
+    /// refused; one of the recorded length is copied with its CRC.
+    #[test]
+    fn a_table_of_another_length_than_the_checkpoint_records_is_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        let src = dir.path().join("000007.sst");
+        fs::write(&src, b"twelve bytes").unwrap();
+        let meter = Meter::new();
+        let f = copy_table(&src, &dir.path().join("a.sst"), 12, &meter).unwrap();
+        assert_eq!((f.name.as_str(), f.bytes), ("a.sst", 12));
+        assert_eq!(f.crc32, crc32fast::hash(b"twelve bytes"));
+        for want in [11, 13, 0] {
+            let dst = dir.path().join(format!("b{want}.sst"));
+            match copy_table(&src, &dst, want, &meter) {
+                Err(Error::Corruption(m)) => {
+                    assert!(m.contains(&format!("the checkpoint records {want}")), "{m}")
+                }
+                other => panic!("want {want}: {other:?}"),
+            }
+        }
+    }
 }
