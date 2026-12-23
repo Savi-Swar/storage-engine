@@ -314,15 +314,79 @@ fn copy_crc_stoppable(src: &Path, dst: &Path, stop: &Stop) -> Result<Option<(u64
     Ok(Some((n, h.finalize())))
 }
 
-/// Create `dest` (absent or empty) already holding the restore marker, so
-/// no kill leaves a `dest` that opens before the restore finishes: the
-/// marker is written and synced in a sibling directory, which is then
-/// renamed to `dest`. A sibling left by a kill before the rename is refused
-/// on the next restore, with its name.
-fn create_marked(dest: &Path, backup_dir: &Path, last_sequence: u64) -> Result<()> {
-    if dest.exists() && fs::read_dir(dest)?.next().is_some() {
+/// An I/O error with the operation and its paths in the message.
+fn io_at(e: std::io::Error, what: String) -> Error {
+    Error::Io(std::io::Error::new(e.kind(), format!("{what}: {e}")))
+}
+
+/// Make `dest` hold the restore marker before anything else of the restore
+/// is in it. `Ok(false)`: stopped. `after_check` runs once `dest` has been
+/// checked, just before the step that makes it marked (a test stands in
+/// for another process there).
+///
+/// - `dest` exists (a symlink is followed): it must be an empty directory.
+///   The marker is created in place, so the directory keeps its mode, owner
+///   and mount; until the marker exists it is as the caller left it. If
+///   anything else appeared in it meanwhile, the marker is removed again
+///   and the restore refused.
+/// - `dest` is absent: the marker is written and synced in a sibling
+///   directory, `.<name>.restoring`, which is then renamed to `dest`, so
+///   `dest` never exists without it. A sibling left by a kill is refused on
+///   the next restore, by name; one left by an error is removed.
+fn create_marked(
+    dest: &Path,
+    backup_dir: &Path,
+    last_sequence: u64,
+    stop: &Stop,
+    after_check: &dyn Fn(),
+) -> Result<bool> {
+    let text = format!(
+        "restore of {} (last sequence {last_sequence}) in progress\n",
+        backup_dir.display()
+    );
+    if dest.exists() {
+        if !dest.is_dir() {
+            return Err(Error::InvalidArgument(format!(
+                "{} is not a directory",
+                dest.display()
+            )));
+        }
+        if fs::read_dir(dest)?.next().is_some() {
+            return Err(Error::InvalidArgument(format!(
+                "{} is not empty",
+                dest.display()
+            )));
+        }
+        after_check();
+        let marker = dest.join(RESTORE_MARKER);
+        let mut f = fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&marker)
+            .map_err(|e| io_at(e, format!("create {}", marker.display())))?;
+        // The marker exists, even empty: `Db::open` refuses from here on.
+        if stop.here() {
+            return Ok(false);
+        }
+        f.write_all(text.as_bytes())?;
+        f.sync_all()?;
+        sync_dir(dest)?;
+        let others = fs::read_dir(dest)?
+            .filter(|e| e.as_ref().map_or(true, |e| e.file_name() != RESTORE_MARKER))
+            .count();
+        if others > 0 {
+            fs::remove_file(&marker)?;
+            return Err(Error::InvalidArgument(format!(
+                "{}: other files appeared in it before the restore marker was written; \
+                 nothing was restored",
+                dest.display()
+            )));
+        }
+        return Ok(true);
+    }
+    if fs::symlink_metadata(dest).is_ok() {
         return Err(Error::InvalidArgument(format!(
-            "{} is not empty",
+            "{} is a symlink to nothing",
             dest.display()
         )));
     }
@@ -341,21 +405,31 @@ fn create_marked(dest: &Path, backup_dir: &Path, last_sequence: u64) -> Result<(
             tmp.display()
         )));
     }
-    fs::create_dir(&tmp)?;
-    {
-        let mut f = File::create(tmp.join(RESTORE_MARKER))?;
-        writeln!(
-            f,
-            "restore of {} (last sequence {last_sequence}) in progress",
-            backup_dir.display()
-        )?;
-        f.sync_all()?;
+    fs::create_dir(&tmp).map_err(|e| io_at(e, format!("create {}", tmp.display())))?;
+    // A kill here leaves the sibling without a marker; the next restore
+    // refuses it by name.
+    if stop.here() {
+        return Ok(false);
     }
-    sync_dir(&tmp)?;
-    // Onto an absent or empty `dest`: rename(2) replaces an empty directory.
-    fs::rename(&tmp, dest)?;
+    let marked = (|| -> Result<()> {
+        let mut f = File::create(tmp.join(RESTORE_MARKER))?;
+        f.write_all(text.as_bytes())?;
+        f.sync_all()?;
+        sync_dir(&tmp)?;
+        after_check();
+        fs::rename(&tmp, dest)
+            .map_err(|e| io_at(e, format!("rename {} to {}", tmp.display(), dest.display())))
+    })();
+    if let Err(e) = marked {
+        // The sibling is this restore's own and holds only the marker.
+        let _ = fs::remove_dir_all(&tmp);
+        return Err(e);
+    }
+    if stop.here() {
+        return Ok(false);
+    }
     sync_dir(&parent)?;
-    Ok(())
+    Ok(true)
 }
 
 /// Restore the backup in `backup_dir` into `dest` (absent or empty),
@@ -364,7 +438,7 @@ fn create_marked(dest: &Path, backup_dir: &Path, last_sequence: u64) -> Result<(
 /// refuses it.
 pub fn restore(backup_dir: &Path, dest: &Path, threads: usize) -> Result<TransferReport> {
     let never = Stop::at(usize::MAX);
-    Ok(restore_impl(backup_dir, dest, threads, &never)?.expect("never stops"))
+    Ok(restore_impl(backup_dir, dest, threads, &never, &|| ())?.expect("never stops"))
 }
 
 /// Test hook: restore on one thread, stopping at stop point `stop` (0 is
@@ -376,7 +450,19 @@ pub fn restore_until(
     dest: &Path,
     stop: usize,
 ) -> Result<Option<TransferReport>> {
-    restore_impl(backup_dir, dest, 1, &Stop::at(stop))
+    restore_impl(backup_dir, dest, 1, &Stop::at(stop), &|| ())
+}
+
+/// Test hook: restore with `after_check` run between checking `dest` and
+/// marking it, where another process could change `dest`.
+#[doc(hidden)]
+pub fn restore_racing(
+    backup_dir: &Path,
+    dest: &Path,
+    after_check: &dyn Fn(),
+) -> Result<TransferReport> {
+    let never = Stop::at(usize::MAX);
+    Ok(restore_impl(backup_dir, dest, 1, &never, after_check)?.expect("never stops"))
 }
 
 fn restore_impl(
@@ -384,10 +470,13 @@ fn restore_impl(
     dest: &Path,
     threads: usize,
     stop: &Stop,
+    after_check: &dyn Fn(),
 ) -> Result<Option<TransferReport>> {
     let t0 = Instant::now();
     let m = read_manifest(backup_dir)?;
-    create_marked(dest, backup_dir, m.last_sequence)?;
+    if !create_marked(dest, backup_dir, m.last_sequence, stop, after_check)? {
+        return Ok(None);
+    }
     if stop.here() {
         return Ok(None);
     }

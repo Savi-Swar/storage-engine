@@ -36,17 +36,28 @@ or empty directory, recomputing each CRC on the way and failing on the
 first mismatch, size difference or missing file; `dest` then opens with
 `Db::open`. `backup::verify` recomputes the CRCs in place.
 
-A restore is all or nothing to `Db::open`. It first creates `dest` holding a
-`RESTORING` marker: the marker is written and synced in a sibling
-directory (`.<name>.restoring`), which is then renamed to `dest`, so `dest`
-never exists without it. It copies the tables and the MANIFEST, syncs the
-directory, and only then removes the marker. `Db::open` refuses a directory
-with the marker before touching it. Before Dec 23 there was no marker, and a
-restore killed partway could open: before the MANIFEST was copied, as a new
-empty database (which also deleted the copied tables as unreferenced), and
-after it, as a database whose MANIFEST named tables that were missing or cut
-short. A sibling left by a kill before the rename makes the next restore
-refuse, naming it.
+A restore is all or nothing to `Db::open`: the target holds a `RESTORING`
+marker before anything else of the restore is in it, the tables and the
+MANIFEST are copied and synced, the directory is synced, and only then is
+the marker removed. `Db::open` refuses a directory with the marker before
+touching it.
+
+- **An existing empty directory** (a symlink to one is followed, as before)
+  gets the marker created in place, so it keeps its mode, owner and mount;
+  until the marker exists it is as the caller left it. If other files
+  appear in it before the marker is written, the marker is removed and the
+  restore refused.
+- **An absent target** is created already marked: the marker is written and
+  synced in a sibling directory, `.<name>.restoring`, which is then renamed
+  to the target, so the target never exists without it. A sibling left by a
+  kill makes the next restore refuse, naming it; one left by an error
+  (the rename failing, say, because another process created the target) is
+  removed, and the error names the paths. A symlink to nothing is refused.
+
+Before Dec 23 there was no marker, and a restore killed partway could open:
+before the MANIFEST was copied, as a new empty database (which also deleted
+the copied tables as unreferenced), and after it, as a database whose
+MANIFEST named tables that were missing or cut short.
 
 ## Guarantees and their tests (`tests/backup.rs`)
 
@@ -57,13 +68,21 @@ refuse, naming it.
   fail with the file's name.
 - Backup and restore refuse non-empty targets; a restored copy is
   independent of the source.
-- A restore stopped at any step, as a killed process stops, leaves a
-  directory that `Db::open` refuses, twice in a row and without changing
-  it; only a finished restore opens, with every key
-  (`tests/backup_interrupted.rs`). The stop points are the start, half of
-  each file (written, not synced), each whole file and the directory sync.
-  This models a process kill, not a power loss: what reached the page cache
-  survives it.
+- A restore stopped at any step, as a killed process stops, leaves either
+  no target (with the sibling, which makes the next restore refuse by
+  name) or a target holding the marker and exactly the files copied so far,
+  which `Db::open` refuses, naming the unfinished restore, twice in a row
+  and without changing it; only a finished restore opens, with every key
+  (`tests/backup_interrupted.rs`, into an absent target and into an empty
+  directory). The stop points are marking the target (after the sibling is
+  created and after its rename; or once the marker file exists), the start
+  of the copy, half of each file (written, not synced), each whole file
+  and the directory sync. This models a process kill, not a power loss:
+  what reached the page cache survives it, so the syncs (of each file, the
+  sibling, the target and its parent) are for power loss and are not
+  tested.
+- A refused or failed restore leaves no sibling and leaves a non-empty
+  target as it was; an existing directory keeps its mode.
 
 ## Measuring the target
 

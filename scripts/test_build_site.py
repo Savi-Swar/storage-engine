@@ -55,6 +55,20 @@ if __name__ == "__main__":
 
 
 class Details(unittest.TestCase):
+    def test_backup_trend_is_computed_from_the_runs(self):
+        trend = lambda b, r: build_site.backup_trend([], [{"backup_mib_s": x, "restore_mib_s": y} for x, y in zip(b, r)])  # noqa: E731
+        self.assertEqual(
+            trend([594, 334, 297], [503, 323, 338]),
+            "Backup throughput fell from run to run; restore's did not (it rose between the last two runs).",
+        )
+        self.assertEqual(
+            trend([594, 334, 297], [503, 323, 300]), "Backup throughput fell from run to run; restore's fell from run to run too."
+        )
+        self.assertEqual(
+            trend([594, 334, 400], [503, 338, 323]), "Backup throughput did not fall from run to run; restore's fell from run to run."
+        )
+        self.assertEqual(trend([594, 600, 400], [503, 520, 510]), "Backup throughput did not fall from run to run; restore's did not.")
+
     def test_a_chunk_both_anomalous_and_failed_counts_once(self):
         c = {
             "anomalous_chunks": ["arts/campaign-txn-job0/1/1796404492.json"],
