@@ -1,0 +1,19 @@
+
+running 1 test
+test online_build_waits_for_transactions_older_than_the_index ... FAILED
+
+failures:
+
+failures:
+    online_build_waits_for_transactions_older_than_the_index
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 4 filtered out; finished in 0.33s
+
+   Compiling storage-engine v0.1.0 (/Users/savi/Projects/.storage-session-tools/wt-races-base)
+    Finished `release` profile [optimized + debuginfo] target(s) in 2.89s
+     Running tests/sql_schema.rs (target/release/build/storage-engine/e9d7b358886ba3b7/out/sql_schema-e9d7b358886ba3b7)
+
+thread 'online_build_waits_for_transactions_older_than_the_index' (135975007) panicked at tests/sql_schema.rs:246:9:
+assertion failed: report.barrier_wait >= Duration::from_millis(250)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+error: test failed, to rerun pass `--test sql_schema`

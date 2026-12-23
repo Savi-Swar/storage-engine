@@ -2,8 +2,8 @@
 //! real nodes with two shards: a bank-transfer invariant under concurrent
 //! transfers, and recovery from clients that die mid-commit.
 
-use lsm::replicated::client::ROW_HOLD_TTL_MS;
 use lsm::replicated::command::{Request, Response};
+use lsm::replicated::server::MAX_HOLD_MS;
 use lsm::replicated::transport::{read_frame, write_frame, TAG_REQUEST, TAG_RESPONSE};
 use lsm::replicated::txn::{self, Read, TxnOp, TxnReply};
 use lsm::replicated::{
@@ -453,11 +453,11 @@ fn bump(c: &mut ShardedClient, key: &[u8], hold: bool) -> Result<u64, TxnError> 
 /// that way with no hold missed.
 #[test]
 fn holders_of_a_row_take_turns_instead_of_conflicting() {
-    let (_cl, admin) = two_shards();
+    let (cl, admin) = two_shards();
     const WORKERS: u64 = 4;
     const EACH: u64 = 15;
     let mut round = 0;
-    under_one_leader(&admin, || {
+    under_one_leader(&cl, &admin, || {
         // A fresh row per attempt, so each counts from 0.
         round += 1;
         let key = format!("a/counter{round}").into_bytes();
@@ -569,7 +569,7 @@ macro_rules! check {
 /// check is retried only if shard 0's leader or term changed during the
 /// attempt, and fails the test otherwise. A CI run lost shard 0's leader
 /// 400 ms into this test (run 48148327131: n1 at term 2, then n3 at term 3).
-fn under_one_leader(admin: &Admin, mut attempt: impl FnMut() -> Result<(), String>) {
+fn under_one_leader(cl: &Cluster, admin: &Admin, mut attempt: impl FnMut() -> Result<(), String>) {
     let leader = || {
         let (id, s) = admin.leader(0).unwrap();
         (id, s.term)
@@ -585,12 +585,99 @@ fn under_one_leader(admin: &Admin, mut attempt: impl FnMut() -> Result<(), Strin
         );
         eprintln!("attempt {n}: {e}; shard 0's leader moved from {before:?} to {after:?}, dropping its holds: again");
         // A failed attempt can leave holds the new leader granted (it
-        // returns before its releases). Let them run out, so the next
-        // attempt starts with the row free: these tests' holds last the
-        // client's default time at most.
-        std::thread::sleep(Duration::from_millis(ROW_HOLD_TTL_MS + 200));
+        // returns before its releases), and waiters that may still be
+        // granted one. Wait until no replica has either, so the next
+        // attempt starts with the row free. (A sleep of the hold's time,
+        // ROW_HOLD_TTL_MS + 200 ms, assumed they had run out by then; holds
+        // run out in server ticks, which a loaded server drops.)
+        wait_for_holds_to_run_out(cl);
     }
     panic!("shard 0's leader moved during each of 5 attempts");
+}
+
+/// Ticks a replica may run while it still has a hold or a waiter before
+/// the wait fails: a waiter waits at most the request timeout, then the
+/// hold it may be granted lasts at most `MAX_HOLD_MS`, as may one granted
+/// just before; plus half a hold of margin. In the replica's 5 ms ticks
+/// (tests/common/mod.rs).
+const HOLD_BOUND_TICKS: u64 = 2 * MAX_HOLD_MS / 5 + 400 + MAX_HOLD_MS / 10;
+
+/// Wait until no replica of shard 0 or 1 has a row hold or a hold waiter.
+/// Holds and waits run out in the replica's own ticks, and a slow runner
+/// runs ticks slower than their interval: on hosted macOS a 6 s hold of
+/// 5 ms ticks took about 30 s (main push CI 51352331641). So the bound is
+/// in ticks: the wait fails only when a replica that still has one has
+/// run `HOLD_BOUND_TICKS` since the wait began. A wall-clock backstop
+/// many times longer catches replicas that stopped ticking altogether.
+fn wait_for_holds_to_run_out(cl: &Cluster) {
+    let statuses: Vec<_> = (1..=3u64)
+        .flat_map(|id| (0..=1u64).map(move |shard| (id, shard)))
+        .filter_map(|(id, shard)| Some(((id, shard), cl.running[&id].status(shard)?)))
+        .collect();
+    let start: Vec<u64> = statuses
+        .iter()
+        .map(|(_, s)| s.ticks.load(Ordering::SeqCst))
+        .collect();
+    let backstop = Instant::now() + Duration::from_secs(300);
+    loop {
+        let mut live = 0;
+        for ((at, s), t0) in statuses.iter().zip(&start) {
+            let n = s.row_holds.load(Ordering::SeqCst) + s.row_hold_waiters.load(Ordering::SeqCst);
+            if n == 0 {
+                continue;
+            }
+            live += n;
+            let ran = s.ticks.load(Ordering::SeqCst) - t0;
+            assert!(
+                ran <= HOLD_BOUND_TICKS,
+                "holds or waiters never ran out: replica {at:?} still has {n} after {ran} ticks"
+            );
+        }
+        if live == 0 {
+            return;
+        }
+        assert!(
+            Instant::now() < backstop,
+            "holds or waiters never ran out in 300 s: a replica stopped ticking"
+        );
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
+/// `under_one_leader`'s retry after a leader move: the failed attempt left
+/// a hold on the new leader, longer than any fixed wait would cover. The
+/// retry starts only once no replica has a hold or a waiter left
+/// (`Status::row_holds`, `row_hold_waiters`), so the row is free for it.
+#[test]
+fn a_retry_after_a_leader_move_finds_the_row_free() {
+    let (cl, admin) = two_shards();
+    let key = b"a/row".to_vec();
+    let mut first = true;
+    under_one_leader(&cl, &admin, || {
+        if std::mem::take(&mut first) {
+            // Move shard 0's leader, take a hold from the new one that
+            // outlasts the old wait (ROW_HOLD_TTL_MS + 200 ms), and fail:
+            // the retry must start with the row free.
+            let (id, _) = admin.leader(0).unwrap();
+            let to = (1..=3).find(|n| *n != id).unwrap();
+            let deadline = Instant::now() + Duration::from_secs(20);
+            while admin.leader(0).unwrap().0 != to {
+                let _ = group(&admin.map, 0).call(RequestKind::TransferLeader { to });
+                assert!(Instant::now() < deadline, "no transfer");
+                std::thread::sleep(Duration::from_millis(50));
+            }
+            let mut a = client(&admin.map);
+            a.hold_ttl_ms = 4_000;
+            let h = a.hold_rows(std::slice::from_ref(&key));
+            assert_eq!(h.len(), 1);
+            return Err("injected: a hold left behind by a leader move".to_string());
+        }
+        let mut b = client(&admin.map);
+        b.hold_wait_ms = 0;
+        let h = b.hold_rows(std::slice::from_ref(&key));
+        check!(h.len() == 1, "the row was still held");
+        Ok(())
+    });
 }
 
 /// `under_one_leader` retries a failed attempt only when shard 0's leader
@@ -598,15 +685,15 @@ fn under_one_leader(admin: &Admin, mut attempt: impl FnMut() -> Result<(), Strin
 #[test]
 #[should_panic(expected = "kept leader")]
 fn a_check_that_fails_under_one_leader_fails_the_test() {
-    let (_cl, admin) = two_shards();
-    under_one_leader(&admin, || Err("this attempt always fails".to_string()));
+    let (cl, admin) = two_shards();
+    under_one_leader(&cl, &admin, || Err("this attempt always fails".to_string()));
 }
 
 #[test]
 fn a_hold_ends_when_its_owner_gives_it_back_or_its_time_runs_out() {
-    let (_cl, admin) = two_shards();
+    let (cl, admin) = two_shards();
     let key = b"a/row".to_vec();
-    under_one_leader(&admin, || {
+    under_one_leader(&cl, &admin, || {
         let mut a = client(&admin.map);
         let held = a.hold_rows(std::slice::from_ref(&key));
         check!(held.len() == 1, "A did not get a free row");

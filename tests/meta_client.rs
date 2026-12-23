@@ -24,6 +24,7 @@ use lsm::Options;
 use std::collections::BTreeMap;
 use std::net::TcpListener;
 use std::process::Command;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 /// A three-replica meta group in this process, which a test can stop,
@@ -802,14 +803,34 @@ fn a_shard_without_a_quorum_for_longer_than_the_probe_is_tried_until_it_answers(
     load(&mut c, 10);
     assert_eq!(c.map_stats.fetches, 1);
 
+    // Fetches this client starts (only this test sets the hook).
+    static FETCHES: AtomicU64 = AtomicU64::new(0);
+    c.on_fetch = Some(|| {
+        FETCHES.fetch_add(1, Ordering::SeqCst);
+    });
     cl.stop(2);
     cl.stop(3);
     let writer = std::thread::spawn(move || {
         let r = c.put(&key(5), b"late");
         (r, c)
     });
-    // Several probes long.
-    std::thread::sleep(Duration::from_secs(3));
+    // Until the silent shard has sent the writer back to the meta group
+    // twice (a probe, 500 ms, each), so it kept trying the same shard after
+    // the first answer said nothing moved. A fixed 3 s sleep assumed so.
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while FETCHES.load(Ordering::SeqCst) < 2 {
+        assert!(
+            !writer.is_finished(),
+            "the write ended, done or given up, after {} fetches while the shard had no quorum",
+            FETCHES.load(Ordering::SeqCst)
+        );
+        assert!(
+            Instant::now() < deadline,
+            "the writer asked the meta group {} times in 30 s",
+            FETCHES.load(Ordering::SeqCst)
+        );
+        std::thread::sleep(Duration::from_millis(10));
+    }
     assert!(
         !writer.is_finished(),
         "the write ended, done or given up, while the shard had no quorum"
@@ -820,7 +841,7 @@ fn a_shard_without_a_quorum_for_longer_than_the_probe_is_tried_until_it_answers(
     // The map was right all along: the meta group said so each time it
     // was asked, and the client kept trying the same shard.
     r.expect("the write goes through once the quorum is back");
-    assert!(c.map_stats.fetches >= 2, "{:?}", c.map_stats);
+    assert!(c.map_stats.fetches >= 3, "{:?}", c.map_stats);
     assert_eq!((c.map_stats.adopted, c.map().epoch), (1, 1));
     assert_eq!(c.get(&key(5)).unwrap(), Some(b"late".to_vec()));
 

@@ -1,0 +1,19 @@
+
+running 1 test
+test a_held_read_served_during_a_merge_waits_for_the_absorbed_rows ... FAILED
+
+failures:
+
+failures:
+    a_held_read_served_during_a_merge_waits_for_the_absorbed_rows
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.80s
+
+   Compiling storage-engine v0.1.0 (/Users/savi/Projects/.storage-session-tools/wt-races)
+    Finished `release` profile [optimized + debuginfo] target(s) in 59.64s
+     Running tests/merge_held_reads.rs (target/release/build/storage-engine/ccdd92948a9cfdc1/out/merge_held_reads-ccdd92948a9cfdc1)
+
+thread 'a_held_read_served_during_a_merge_waits_for_the_absorbed_rows' (136592636) panicked at tests/merge_held_reads.rs:378:5:
+reads admitted before the split and served after MergeBegin: wrong ["get at 127.0.0.1:26326: Ok(Value(None))", "get of the split key at 127.0.0.1:26326: Ok(Value(None))", "scan across the old end at 127.0.0.1:26326: 5 rows", "open-ended scan at 127.0.0.1:26326: 5 rows", "get at 127.0.0.1:26332: Ok(Value(None))", "get of the split key at 127.0.0.1:26332: Ok(Value(None))", "scan across the old end at 127.0.0.1:26332: 5 rows", "open-ended scan at 127.0.0.1:26332: 5 rows", "get at 127.0.0.1:26338: Ok(Value(None))", "get of the split key at 127.0.0.1:26338: Ok(Value(None))", "scan across the old end at 127.0.0.1:26338: 5 rows", "open-ended scan at 127.0.0.1:26338: 5 rows"]; answered before the ingest ["get at 127.0.0.1:26326", "get of the split key at 127.0.0.1:26326", "transaction get of the split key at 127.0.0.1:26326", "scan across the old end at 127.0.0.1:26326", "open-ended scan at 127.0.0.1:26326", "transaction get at 127.0.0.1:26326", "transaction multi-get at 127.0.0.1:26326", "get at 127.0.0.1:26332", "get of the split key at 127.0.0.1:26332", "transaction get of the split key at 127.0.0.1:26332", "scan across the old end at 127.0.0.1:26332", "open-ended scan at 127.0.0.1:26332", "transaction get at 127.0.0.1:26332", "transaction multi-get at 127.0.0.1:26332", "get at 127.0.0.1:26338", "get of the split key at 127.0.0.1:26338", "transaction get of the split key at 127.0.0.1:26338", "scan across the old end at 127.0.0.1:26338", "open-ended scan at 127.0.0.1:26338", "transaction get at 127.0.0.1:26338", "transaction multi-get at 127.0.0.1:26338"]
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+error: test failed, to rerun pass `--test merge_held_reads`

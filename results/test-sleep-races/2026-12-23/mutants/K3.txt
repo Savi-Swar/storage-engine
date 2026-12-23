@@ -1,0 +1,19 @@
+
+running 1 test
+test a_shard_without_a_quorum_for_longer_than_the_probe_is_tried_until_it_answers ... FAILED
+
+failures:
+
+failures:
+    a_shard_without_a_quorum_for_longer_than_the_probe_is_tried_until_it_answers
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 13 filtered out; finished in 0.79s
+
+   Compiling storage-engine v0.1.0 (/Users/savi/Projects/.storage-session-tools/wt-races)
+    Finished `release` profile [optimized + debuginfo] target(s) in 1m 09s
+     Running tests/meta_client.rs (target/release/build/storage-engine/5d97d11f046129e6/out/meta_client-5d97d11f046129e6)
+
+thread 'a_shard_without_a_quorum_for_longer_than_the_probe_is_tried_until_it_answers' (136582491) panicked at tests/meta_client.rs:822:9:
+the write ended, done or given up, after 1 fetches while the shard had no quorum
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+error: test failed, to rerun pass `--test meta_client`

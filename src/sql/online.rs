@@ -41,6 +41,12 @@ pub struct OnlineOptions {
     pub barrier_timeout: Duration,
     /// Retries of one transaction on [`Error::Conflict`].
     pub max_retries: usize,
+    /// For tests: called when the build starts waiting for transactions
+    /// older than the index, at the start of `barrier_wait`. A test can
+    /// then hold such a transaction for a known time, not hope the build
+    /// got there before its sleep ran out.
+    #[doc(hidden)]
+    pub on_barrier: Option<fn()>,
 }
 
 impl Default for OnlineOptions {
@@ -49,6 +55,7 @@ impl Default for OnlineOptions {
             batch: 1000,
             barrier_timeout: Duration::from_secs(60),
             max_retries: 1000,
+            on_barrier: None,
         }
     }
 }
@@ -144,6 +151,9 @@ fn build(
 ) -> Result<()> {
     // 2. Barrier.
     let t0 = Instant::now();
+    if let Some(f) = opts.on_barrier {
+        f();
+    }
     while db.oldest_snapshot() < s {
         if t0.elapsed() > opts.barrier_timeout {
             return Err(Error::InvalidArgument(format!(

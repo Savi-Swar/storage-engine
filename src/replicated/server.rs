@@ -650,6 +650,11 @@ pub struct Status {
     /// Read-index rounds this replica has issued and not yet seen
     /// confirmed or forgotten.
     pub read_rounds: AtomicU64,
+    /// Row holds this replica has granted and not yet seen given back or
+    /// run out, and hold requests waiting for a row (`rowhold.rs`): nonzero
+    /// only on a leader.
+    pub row_holds: AtomicU64,
+    pub row_hold_waiters: AtomicU64,
     /// Raft messages buffered by `hold_raft_in`, and how many of them are
     /// read-index responses.
     pub raft_held: AtomicU64,
@@ -1880,8 +1885,17 @@ impl Server {
         self.answer_holds(settled);
     }
 
+    fn publish_holds(&self) {
+        let s = &self.status;
+        s.row_holds
+            .store(self.holds.holds() as u64, Ordering::Relaxed);
+        s.row_hold_waiters
+            .store(self.holds.waiters() as u64, Ordering::Relaxed);
+    }
+
     /// Answer the hold requests a step of the table settled.
     fn answer_holds(&self, settled: Settled<(Replier, u64)>) {
+        self.publish_holds();
         for (outcome, who) in [
             (Outcome::Ok, settled.granted),
             (Outcome::Aborted, settled.timed_out),
@@ -2744,6 +2758,7 @@ impl Server {
                         body: ResponseBody::NotLeader(hint.clone()),
                     });
                 }
+                self.publish_holds();
             }
             self.was_leader = is_leader;
         }

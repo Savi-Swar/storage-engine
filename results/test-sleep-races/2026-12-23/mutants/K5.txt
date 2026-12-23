@@ -1,0 +1,21 @@
+
+running 1 test
+test the_map_survives_restarts_and_reaches_a_lagging_replica_by_snapshot ... FAILED
+
+failures:
+
+failures:
+    the_map_survives_restarts_and_reaches_a_lagging_replica_by_snapshot
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 8 filtered out; finished in 0.32s
+
+   Compiling storage-engine v0.1.0 (/Users/savi/Projects/.storage-session-tools/wt-races)
+    Finished `release` profile [optimized + debuginfo] target(s) in 1m 09s
+     Running tests/meta.rs (target/release/build/storage-engine/5ba0aff346d0c3c1/out/meta-5ba0aff346d0c3c1)
+
+thread 'the_map_survives_restarts_and_reaches_a_lagging_replica_by_snapshot' (136120279) panicked at tests/meta.rs:380:5:
+assertion `left == right` failed
+  left: None
+ right: Some(ShardMap { epoch: 40, nodes: {1: "127.0.0.1:7100", 2: "127.0.0.1:7200", 3: "127.0.0.1:7300"}, shards: [ShardDesc { id: 0, start: [], end: [], replicas: [1, 2, 3] }], next_id: 40, pending: None })
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+error: test failed, to rerun pass `--test meta`
