@@ -16,7 +16,7 @@ spec.loader.exec_module(score)
 LSM_CFGS = ("lsm-1-rr", "lsm-1-min", "lsm-4-rr", "lsm-4-min")
 
 
-def row(cfg, wl, size, write, space, *, proc_over_own=1.0, offtree=0):
+def row(cfg, wl, size, write, space, *, seed=1, proc_over_own=1.0, offtree=0):
     """A minimal ycsb row with the fields score.py reads."""
     own = 1_000_000_000
     levels_bytes = 900_000_000
@@ -25,6 +25,11 @@ def row(cfg, wl, size, write, space, *, proc_over_own=1.0, offtree=0):
         "workload": wl,
         "ops": size,
         "records": 1_000_000,
+        "value_size": 1000,
+        "threads": 8,
+        "seed": seed,
+        "rocksdb_stats": "off" if cfg == "rocksdb" else None,
+        "load": {"write_amplification": 2.5},
         "run": {
             "process_write_amplification": write,
             "space_amplification": space,
@@ -34,7 +39,18 @@ def row(cfg, wl, size, write, space, *, proc_over_own=1.0, offtree=0):
                 "bytes_written_total": own,
                 "process_bytes_written_total": round(own * proc_over_own),
                 "disk_bytes": levels_bytes + offtree,
-                "engine_stats": {"levels": [[2, 400_000_000], [3, 500_000_000]]},
+                "engine_stats": (
+                    {"cfstats": "** Compaction Stats **", "dbstats": "Cumulative stall: 0"}
+                    if cfg == "rocksdb"
+                    else {
+                        "levels": [[2, 400_000_000], [3, 500_000_000]],
+                        "compactions": 7,
+                        "trivial_moves": 2,
+                        "stalls": 0,
+                        "stall_micros": 0,
+                        "compaction_by_level": [{"compactions": 3}],
+                    }
+                ),
             },
         },
     }
@@ -51,10 +67,10 @@ def attempt(wl, idx, ratio=1.10, *, name=None, skip=(), override=None, **kw):
             if (size, cfg) in skip:
                 continue
             if cfg == "rocksdb":
-                rows[(size, cfg)] = row(cfg, wl, size, 3.0, 1.0)
+                rows[(size, cfg)] = row(cfg, wl, size, 3.0, 1.0, seed=idx)
             else:
                 rt = (override or {}).get((size, cfg), ratio)
-                rows[(size, cfg)] = row(cfg, wl, size, 3.0 * rt, 1.0 * rt, **kw)
+                rows[(size, cfg)] = row(cfg, wl, size, 3.0 * rt, 1.0 * rt, seed=idx, **kw)
     positions = {(size, "rocksdb"): (4 - (idx - 1)) % 5 for size in score.SIZES}
     return {
         "name": name or f"{wl}-{idx}",
@@ -215,6 +231,53 @@ class Rules(unittest.TestCase):
         }
         self.assertEqual(pos, {1: 4, 2: 3, 3: 2, 4: 1, 5: 0, 6: 4})
 
+    def test_process_check_edges_both_sides(self):
+        for proc, flagged in ((0.995, False), (0.9949, True), (1.005, False), (1.0051, True)):
+            r = row("lsm-1-rr", "a", 1_000_000, 3.0, 1.0, proc_over_own=proc)
+            self.assertEqual(bool(score.checks(r)["flags"]), flagged, proc)
+
+    def test_an_unpaired_run_is_still_checked(self):
+        att = full(1.10)
+        a = attempt("a", 3, 1.10, skip={(10_000_000, "rocksdb")}, offtree=80_000_000)
+        att[2] = a
+        s = score.score(att)
+        flagged_10m = [f for f in s["flagged"] if f["attempt"] == "a-3" and f["size"] == 10_000_000]
+        self.assertEqual(len(flagged_10m), 4)
+        unpaired = [u for u in s["unpaired"] if u["attempt"] == "a-3"]
+        self.assertEqual({(u["size"], u["config"]) for u in unpaired}, {(10_000_000, c) for c in LSM_CFGS})
+
+    def test_a_nan_ratio_fails(self):
+        att = full(1.10)
+        a = attempt("f", 6, 1.10)
+        a["rows"][(1_000_000, "lsm-4-min")]["run"]["after_settle"]["process_write_amplification"] = float("nan")
+        att[11] = a
+        s = score.score(att)
+        self.assertEqual(cell(s, "lsm-4-min", "f", 1_000_000)["write"]["status"], "fail")
+        self.assertFalse(s["row_met"])
+
+    def test_commit_mismatch_is_listed_and_does_not_change_the_verdict(self):
+        att = full(1.10)
+        for a in att:
+            a["commit"] = "c" * 40
+        att[4]["commit"] = "d" * 40
+        s = score.score(att, "c" * 40)
+        self.assertEqual(s["commit_mismatch"], ["a-5"])
+        self.assertTrue(s["row_met"])
+        self.assertEqual(score.score(att)["commit_mismatch"], [])
+
+    def test_reported_figures_are_carried_and_not_scored(self):
+        s = score.score(full(1.10))
+        self.assertEqual(len(s["reported"]), 12 * 10)
+        mine = next(x for x in s["reported"] if x["config"] == "lsm-1-rr")
+        self.assertEqual(
+            {k: mine[k] for k in ("load_write_amplification", "compactions", "trivial_moves", "stalls", "stall_micros")},
+            {"load_write_amplification": 2.5, "compactions": 7, "trivial_moves": 2, "stalls": 0, "stall_micros": 0},
+        )
+        self.assertEqual(mine["compaction_by_level"], [{"compactions": 3}])
+        rock = next(x for x in s["reported"] if x["config"] == "rocksdb")
+        self.assertIn("Compaction Stats", rock["cfstats"])
+        self.assertIn("Cumulative stall", rock["dbstats"])
+
 
 class Files(unittest.TestCase):
     def write_attempt(self, root, a, folder=None):
@@ -227,6 +290,51 @@ class Files(unittest.TestCase):
             pos = a["positions"].get((size, cfg), 0)
             lines.append(f"{size}\t{cfg}\t{pos}\t0\t0\t1\t0.1 0.1 0.1")
         (d / "runs.tsv").write_text("\n".join(lines) + "\n")
+
+    def refused(self, root, a, mutate, folder):
+        mutate(a)
+        self.write_attempt(root, a, folder=folder)
+        with self.assertRaises(score.RowError):
+            score.read_attempt(root / folder)
+
+    def test_rows_that_are_not_the_scored_setup_are_refused(self):
+        with tempfile.TemporaryDirectory() as t:
+            root = Path(t)
+            k = (1_000_000, "lsm-1-min")
+            rk = (10_000_000, "rocksdb")
+
+            def setr(key, field, value):
+                return lambda a: a["rows"][key].__setitem__(field, value)
+
+            cases = {
+                "records": setr(k, "records", 50_000),
+                "other-workload": setr(k, "workload", "f"),
+                "other-engine": setr(k, "engine", "rocksdb"),
+                "rocksdb-as-lsm": setr(rk, "engine", "lsm"),
+                "value-size": setr(k, "value_size", 100),
+                "threads": setr(k, "threads", 4),
+                "seed": setr(k, "seed", 1),
+                "stats-on": setr(rk, "rocksdb_stats", "on"),
+            }
+            for name, mutate in cases.items():
+                with self.subTest(name):
+                    self.refused(root, attempt("a", 2, 1.10), mutate, name)
+
+    def test_a_row_file_with_two_lines_is_refused(self):
+        with tempfile.TemporaryDirectory() as t:
+            root = Path(t)
+            self.write_attempt(root, attempt("a", 1, 1.10))
+            p = root / "a-1" / "rows" / "10000000-lsm-4-rr.json"
+            p.write_text(p.read_text() + p.read_text())
+            with self.assertRaises(score.RowError):
+                score.read_attempt(root / "a-1")
+
+    def test_commit_txt_is_read(self):
+        with tempfile.TemporaryDirectory() as t:
+            root = Path(t)
+            self.write_attempt(root, attempt("f", 4, 1.10))
+            (root / "f-4" / "commit.txt").write_text("e" * 40 + "\n")
+            self.assertEqual(score.read_attempt(root / "f-4")["commit"], "e" * 40)
 
     def test_reads_folders_and_takes_workload_and_index_from_job_txt(self):
         with tempfile.TemporaryDirectory() as t:

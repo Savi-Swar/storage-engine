@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Score the amplification row's jobs (prediction.md in this directory).
 
-usage: python3 -I score.py <scored dir> [--json <out file>]
+usage: python3 -I score.py <scored dir> [--json <out file>] [--commit <sha>]
 
 <scored dir> holds one folder per job attempt, each as job.sh left it:
 job.txt ("<workload> <index>"), runs.tsv, and rows/<size>-<config>.json
@@ -22,9 +22,21 @@ Checks (flagged, still counted), for each run of this engine after the
 settle: process count over its own count in [0.995, 1.005]; bytes outside
 the tree's levels under 60 MB (60,000,000 bytes).
 
-Whether a miss at 1M comes from compaction granularity is decided in the
-outcome from the per-level counts this script reports; this script does not
-decide it.
+Rows are refused (RowError) unless they are the run their file name and
+job.txt say: engine, workload, operations, 1,000,000 records of 1,000 B,
+8 client threads, seed = job index, this engine's compaction configuration,
+RocksDB with statistics off, one JSON line. With --commit, an attempt whose
+commit.txt is not that SHA is listed under "commit_mismatch" (reported; it
+does not change the verdict).
+
+Reported, not scored (under "reported"; the verdict code does not read it):
+per run, load-phase write amplification; for this engine after the settle,
+compactions, trivial moves, write stalls and stall time, and bytes by
+output level (engine_stats.compaction_by_level, copied as the row has it);
+for RocksDB after the settle, its own cfstats and dbstats tables
+(compaction per level and write stalls, as text). Whether a miss at 1M
+comes from compaction granularity is decided in the outcome from these;
+this script does not decide it.
 """
 
 import json
@@ -55,7 +67,7 @@ class RowError(Exception):
     """A row that does not match the run its file name says it is."""
 
 
-def read_row(path, wl, size, cfg):
+def read_row(path, wl, size, cfg, idx):
     lines = [l for l in path.read_text().splitlines() if l.strip()]
     if len(lines) != 1:
         raise RowError(f"{path}: {len(lines)} lines, want 1")
@@ -64,6 +76,11 @@ def read_row(path, wl, size, cfg):
     got = (r.get("engine"), r.get("workload"), r.get("ops"), r.get("records"))
     if got != (want_engine, wl, size, 1_000_000):
         raise RowError(f"{path}: engine/workload/ops/records {got}")
+    setup = (r.get("value_size"), r.get("threads"), r.get("seed"))
+    if setup != (1000, 8, idx):
+        raise RowError(f"{path}: value_size/threads/seed {setup}, want (1000, 8, {idx})")
+    if cfg == "rocksdb" and r.get("rocksdb_stats") != "off":
+        raise RowError(f"{path}: rocksdb_stats {r.get('rocksdb_stats')!r}")
     if cfg in LSM:
         threads, pick = LSM[cfg]
         if (r.get("compaction_threads"), r.get("compaction_pick")) != (threads, pick):
@@ -91,13 +108,16 @@ def read_attempt(d):
         for cfg in CONFIGS:
             p = d / "rows" / f"{size}-{cfg}.json"
             if p.exists() and p.stat().st_size > 0:
-                rows[(size, cfg)] = read_row(p, wl, size, cfg)
+                rows[(size, cfg)] = read_row(p, wl, size, cfg, idx)
+    c = d / "commit.txt"
+    commit = c.read_text().strip() if c.exists() else None
     return {
         "name": d.name,
         "workload": wl,
         "index": idx,
         "rows": rows,
         "positions": positions,
+        "commit": commit,
     }
 
 
@@ -121,7 +141,7 @@ def checks(r):
 def verdict(ratios):
     vals = [x["ratio"] for x in ratios]
     have = {x["index"] for x in ratios}
-    if any(v > BAR for v in vals):
+    if any(not v <= BAR for v in vals):  # a NaN ratio cannot pass
         status = "fail"
     elif have != INDEXES:
         status = "incomplete"
@@ -134,19 +154,45 @@ def verdict(ratios):
         "median": median(vals) if vals else None,
         "min": min(vals) if vals else None,
         "max": max(vals) if vals else None,
-        "above_bar": sum(v > BAR for v in vals),
+        "above_bar": sum(not v <= BAR for v in vals),
     }
 
 
-def score(attempts):
+def reported(r):
+    """Report-only figures of one run; the verdict never reads them."""
+    es = r["run"]["after_settle"].get("engine_stats", {})
+    out = {"load_write_amplification": r["load"]["write_amplification"]}
+    if r["engine"] == "lsm":
+        for k in ("compactions", "trivial_moves", "stalls", "stall_micros", "compaction_by_level"):
+            out[k] = es.get(k)
+    else:
+        out["cfstats"] = es.get("cfstats")
+        out["dbstats"] = es.get("dbstats")
+    return out
+
+
+def score(attempts, commit=None):
     cells = {
         (cfg, wl, size): {fig: [] for fig in FIGURES}
         for cfg in LSM
         for wl in WORKLOADS
         for size in SIZES
     }
-    unpaired, flagged, end_of_run = [], [], []
+    unpaired, flagged, end_of_run, per_run = [], [], [], []
     for a in attempts:
+        for size in SIZES:
+            for cfg in CONFIGS:
+                if (size, cfg) in a["rows"]:
+                    per_run.append(
+                        {
+                            "attempt": a["name"],
+                            "workload": a["workload"],
+                            "index": a["index"],
+                            "size": size,
+                            "config": cfg,
+                            **reported(a["rows"][(size, cfg)]),
+                        }
+                    )
         for size in SIZES:
             rock = a["rows"].get((size, "rocksdb"))
             for cfg in LSM:
@@ -210,13 +256,18 @@ def score(attempts):
                 "workload": a["workload"],
                 "index": a["index"],
                 "runs": len(a["rows"]),
+                "commit": a.get("commit"),
             }
             for a in attempts
+        ],
+        "commit_mismatch": [
+            a["name"] for a in attempts if commit is not None and a.get("commit") != commit
         ],
         "cells": out_cells,
         "unpaired": unpaired,
         "flagged": flagged,
         "end_of_run": end_of_run,
+        "reported": per_run,
     }
 
 
@@ -250,7 +301,7 @@ def main(argv):
         for d in sorted(root.iterdir())
         if d.is_dir() and (d / "job.txt").exists()
     ]
-    s = score(attempts)
+    s = score(attempts, argv[argv.index("--commit") + 1] if "--commit" in argv else None)
     if "--json" in argv:
         Path(argv[argv.index("--json") + 1]).write_text(json.dumps(s, indent=1) + "\n")
     print(table(s))

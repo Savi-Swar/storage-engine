@@ -214,3 +214,38 @@ unchanged; where this addendum differs, it rules.
    write. One more test runs committed Dec 10 settled rows through it.
    Whether a 1M miss comes from compaction granularity is decided in the
    outcome from the per-level counts it reports; it does not decide that.
+
+## Addendum 2, 2026-12-23 (before any scored job)
+
+After the verifier's read of `38c4218`. No scoring rule changes.
+
+1. **`score.py` reports what the prediction lists as reported, not
+   scored.** At `38c4218` it did not, although addendum item 5 said the
+   granularity question is decided from "the per-level counts it
+   reports". It now copies, under `reported` and without the verdict
+   reading them: each run's load-phase write amplification; for this
+   engine after the settle, its compactions, trivial moves, write stalls,
+   stall time and `compaction_by_level`; for RocksDB after the settle, its
+   own `cfstats` and `dbstats` tables (compaction per level and write
+   stalls, as text). The outcome decides granularity from these.
+2. **Rows are checked against the scored setup.** `score.py` refuses a row
+   whose engine, workload, operations, records (1,000,000), value size
+   (1,000 B), client threads (8), seed (the job index), compaction
+   configuration or RocksDB statistics level (`off`) is not the run its
+   file name and `job.txt` say, and a row file that is not exactly one
+   JSON line. A refused row stops the scoring with an error rather than
+   being skipped; it is a fault in the collection, not a result.
+3. **A NaN ratio fails its cell** (`not ratio <= 1.20`), where at
+   `38c4218` it could not fail one.
+4. **The commit and the runner image are recorded per attempt.** `job.sh`
+   writes `commit.txt`; `score.py --commit <merge SHA>` lists any attempt
+   whose commit differs, without changing the verdict. When each job's
+   results are collected, its GitHub job label (the runner image) is read
+   from the Actions API and saved with them as `offload_run.txt`, since
+   `job.sh` itself does not record the image.
+5. **Tests.** `scripts/test_amp20_score.py` gains a test for each of the
+   verifier's six surviving mutants (wrong records, other workload, other
+   engine, a two-line row file, the process check at exactly 0.995 and
+   1.005, an unpaired run that is still checked) and for items 2 to 4.
+   Thirteen hand mutants of these checks were each killed; a control that
+   changes only a comment survived.
