@@ -11,6 +11,7 @@ use lsm::replicated::txn::{Read, TxnOp, TxnReply};
 use lsm::replicated::{
     Admin, Client, ClientError, RequestKind, ResponseBody, ShardMap, ShardedClient,
 };
+use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
 mod common;
@@ -74,6 +75,20 @@ fn a_held_read_served_during_a_merge_waits_for_the_absorbed_rows() {
         Client::new(vec![addr.clone()]).hold_reads(true).unwrap();
     }
     let held_since = Instant::now();
+    // Reads shard 0's three replicas have admitted (placement checked
+    // against the bounds of the moment, then held).
+    let admitted = |cl: &Cluster| -> u64 {
+        (1..=3)
+            .map(|id| {
+                cl.running[&id]
+                    .status(0)
+                    .unwrap()
+                    .reads_admitted
+                    .load(Ordering::Relaxed)
+            })
+            .sum()
+    };
+    let admitted_before = admitted(&cl);
     let held = |addr: &String, kind: RequestKind| {
         let addr = addr.clone();
         std::thread::spawn(move || {
@@ -158,7 +173,19 @@ fn a_held_read_served_during_a_merge_waits_for_the_absorbed_rows() {
             ),
         ));
     }
-    std::thread::sleep(Duration::from_millis(300));
+    // Split only once every read is admitted, under the bounds from
+    // before the split: a fixed 300 ms sleep assumed they all were, and a
+    // read that arrives after its replica applies the split is answered
+    // WrongShard instead.
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while admitted(&cl) < admitted_before + readers.len() as u64 {
+        assert!(
+            Instant::now() < deadline,
+            "not every held read was admitted"
+        );
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert_eq!(admitted(&cl), admitted_before + readers.len() as u64);
     for (addr, what, r) in &readers {
         assert!(
             !r.is_finished(),

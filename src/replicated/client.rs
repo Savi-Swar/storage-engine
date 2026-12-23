@@ -573,6 +573,10 @@ pub struct ShardedClient {
     pub meta_down_pause: Duration,
     /// Fetches made, adopted and unanswered.
     pub map_stats: MapStats,
+    /// For tests: called as each fetch of the map starts, so a test can
+    /// act once the client has asked instead of sleeping and hoping.
+    #[doc(hidden)]
+    pub on_fetch: Option<fn()>,
 }
 
 /// How long [`ShardedClient::connect`] waits for the meta group's map.
@@ -590,6 +594,7 @@ impl ShardedClient {
             meta_pause: Duration::from_secs(1),
             meta_down_pause: Duration::from_secs(10),
             map_stats: MapStats::default(),
+            on_fetch: None,
             clients: std::collections::HashMap::new(), // rt-ok: only looked up
             session_id: super::rt::random_u64(),
             seq: 0,
@@ -669,6 +674,9 @@ impl ShardedClient {
         meta.client.client.cluster = self.cluster;
         meta.client.client.timeout = self.meta_timeout;
         self.map_stats.fetches += 1;
+        if let Some(f) = self.on_fetch {
+            f();
+        }
         match meta.client.get() {
             Ok(Some(m)) if m.epoch > self.map.epoch => {
                 meta.not_before = None;
