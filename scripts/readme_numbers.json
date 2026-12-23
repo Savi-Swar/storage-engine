@@ -1829,191 +1829,91 @@
    ]
   },
   {
-   "text": "| Write and space amplification within 20% of RocksDB (Mar to May item) | 20% | laptop study, workload A: 1.19x write, 1.05x space with 4 compaction threads (medians of 3, either picker; one round-robin run 1.28x); 1.23x with the defaults. After the flush change, on a Linux runner with a 10,000,000-operation run phase, A and F: write 0.96x to 1.09x in all 8 configurations; space 1.05x to 1.18x in 7 of 8 and 1.22x with the defaults on F. Rerun on Dec 10 on another runner, RocksDB with its statistics off, 10,000,000 operations: write 1.09x to 1.17x and space 0.95x to 1.03x, all 8; at 1,000,000 operations one configuration was outside (1.28x write, 1.66x space), very likely read while compactions were still running (the signature a settle removed in a later run on another runner; those runs were not measured again). Read after a settle, 1,000,000 operations give space 0.96x to 1.03x, all 8 inside, and write 1.11x to 1.28x, 5 of 8 outside | write: met on A and F at 10,000,000 operations in both runner studies, not at 1,000,000 settled (5 of 8 outside); space: met at 10,000,000 operations in all 8 configurations on Dec 10, in 7 of 8 on Dec 8 (not with the defaults on F); RocksDB's bytes are the same with its statistics on and off ([Compaction study](#compaction-study)) |",
+   "text": "| Write and space amplification within 20% of RocksDB (Mar to May item) | 20% | scored on Dec 23 against a prediction frozen before any run: 12 jobs on GitHub's `ubuntu-24.04` runners, YCSB A and F, each of this engine's 4 compaction configurations paired with RocksDB (statistics off) on the same runner and read after a settle, every ratio counted. At 10,000,000 operations all 48 ratios are inside on each figure: write 0.95x to 1.19x, space 0.82x to 1.03x. At 1,000,000 operations space is inside in all 48 (0.92x to 1.06x); write is not: 8 of 48 ratios are above 1.20x (up to 1.35x), in 5 of 8 cells. The extra bytes are compaction writes into the second level, which RocksDB mostly moved there without rewriting; the configuration matched to RocksDB (one thread, min-overlap) passes all 8 of its cells. Earlier laptop and runner studies: [Compaction study](#compaction-study) | not met: write at 1,000,000 operations (5 of 8 cells outside); met on write at 10,000,000 and on space at both sizes ([outcome](results/amp-20/2026-12-23-scored/outcome.md)) |",
    "checks": [
     {
-     "value": "20",
-     "why": "roadmap target"
+     "value": "20%",
+     "why": "roadmap target, write and space amplification within 20% of RocksDB's"
     },
     {
-     "value": "20",
-     "why": "roadmap target"
+     "value": "Dec 23",
+     "why": "date of the scored jobs (results/amp-20/2026-12-23-scored/)"
     },
     {
-     "value": "1.19",
-     "expr": "f(max(median([r['run']['write_amplification'] for r in jsonl('results/compaction/ycsb.jsonl') if r['workload'] == 'a' and r['engine'] == 'lsm' and r['compaction_threads'] == 4 and r['compaction_pick'] == 'rr']), median([r['run']['write_amplification'] for r in jsonl('results/compaction/ycsb.jsonl') if r['workload'] == 'a' and r['engine'] == 'lsm' and r['compaction_threads'] == 4 and r['compaction_pick'] == 'min'])) / median([r['run']['write_amplification'] for r in jsonl('results/compaction/ycsb.jsonl') if r['workload'] == 'a' and r['engine'] == 'rocksdb']), '.2f')"
-    },
-    {
-     "value": "1.05",
-     "expr": "f(max(median([r['run']['space_amplification'] for r in jsonl('results/compaction/ycsb.jsonl') if r['workload'] == 'a' and r['engine'] == 'lsm' and r['compaction_threads'] == 4 and r['compaction_pick'] == 'rr']), median([r['run']['space_amplification'] for r in jsonl('results/compaction/ycsb.jsonl') if r['workload'] == 'a' and r['engine'] == 'lsm' and r['compaction_threads'] == 4 and r['compaction_pick'] == 'min'])) / median([r['run']['space_amplification'] for r in jsonl('results/compaction/ycsb.jsonl') if r['workload'] == 'a' and r['engine'] == 'rocksdb']), '.2f')"
+     "value": "12",
+     "expr": "str(len({(a['workload'], a['index']) for a in load('results/amp-20/2026-12-23-scored/summary.json')['score']['attempts']}))"
     },
     {
      "value": "4",
-     "why": "configuration"
-    },
-    {
-     "value": "3",
-     "why": "runs per configuration"
-    },
-    {
-     "value": "1.28",
-     "expr": "f(max([r for r in jsonl('results/compaction/ycsb.jsonl') if r['workload'] == 'a' and r['engine'] == 'lsm' and r['compaction_threads'] == 4], key=lambda r: r['run']['write_amplification'])['run']['write_amplification'] / median([r['run']['write_amplification'] for r in jsonl('results/compaction/ycsb.jsonl') if r['workload'] == 'a' and r['engine'] == 'rocksdb']), '.2f')"
-    },
-    {
-     "value": "1.23",
-     "expr": "f(median([r['run']['write_amplification'] for r in jsonl('results/compaction/ycsb.jsonl') if r['workload'] == 'a' and r['engine'] == 'lsm' and r['compaction_threads'] == 1 and r['compaction_pick'] == 'rr']) / median([r['run']['write_amplification'] for r in jsonl('results/compaction/ycsb.jsonl') if r['workload'] == 'a' and r['engine'] == 'rocksdb']), '.2f')"
-    },
-    {
-     "value": "4",
-     "why": "configuration"
+     "expr": "str(len({c['config'] for c in load('results/amp-20/2026-12-23-scored/summary.json')['score']['cells']}))"
     },
     {
      "value": "10,000,000",
-     "expr": "f(jsonl('results/compaction/2026-12-08-linux/paired-3/ycsb.jsonl')[0]['ops'], ',')"
+     "expr": "f(max(c['size'] for c in load('results/amp-20/2026-12-23-scored/summary.json')['score']['cells']), ',')"
     },
     {
-     "value": "0.96",
-     "expr": "f(amp_ratios('results/compaction/2026-12-08-linux/paired-3', 'write_amp')[0], '.2f')"
+     "value": "1,000,000",
+     "expr": "f(min(c['size'] for c in load('results/amp-20/2026-12-23-scored/summary.json')['score']['cells']), ',')"
     },
     {
-     "value": "1.09",
-     "expr": "f(amp_ratios('results/compaction/2026-12-08-linux/paired-3', 'write_amp')[-1], '.2f')"
-    },
-    {
-     "value": "8",
-     "expr": "str(len([x for x in amp_ratios('results/compaction/2026-12-08-linux/paired-3', 'write_amp') if x <= 1.2]))"
-    },
-    {
-     "value": "1.05",
-     "expr": "f(amp_ratios('results/compaction/2026-12-08-linux/paired-3', 'space_amp')[0], '.2f')"
-    },
-    {
-     "value": "1.18",
-     "expr": "f(amp_ratios('results/compaction/2026-12-08-linux/paired-3', 'space_amp')[-2], '.2f')"
-    },
-    {
-     "value": "7",
-     "expr": "str(len([x for x in amp_ratios('results/compaction/2026-12-08-linux/paired-3', 'space_amp') if x <= 1.2]))"
-    },
-    {
-     "value": "8",
-     "expr": "str(len(amp_ratios('results/compaction/2026-12-08-linux/paired-3', 'space_amp')))"
-    },
-    {
-     "value": "1.22",
-     "expr": "f(amp_ratios('results/compaction/2026-12-08-linux/paired-3', 'space_amp')[-1], '.2f')"
-    },
-    {
-     "value": "10",
-     "why": "date of the rerun (Dec 10)"
-    },
-    {
-     "value": "10,000,000",
-     "expr": "f(jsonl('results/compaction/2026-12-10-linux-statsoff/runner/ycsb-10m.jsonl')[0]['ops'], ',')"
-    },
-    {
-     "value": "1.09",
-     "expr": "f(amp_study_ratios('results/compaction/2026-12-10-linux-statsoff/runner/ycsb-10m.jsonl', 'write')[0], '.2f')"
-    },
-    {
-     "value": "1.17",
-     "expr": "f(amp_study_ratios('results/compaction/2026-12-10-linux-statsoff/runner/ycsb-10m.jsonl', 'write')[-1], '.2f')"
+     "value": "48",
+     "expr": "str(load('results/amp-20/2026-12-23-scored/summary.json')['against_expected']['write 10000000']['n_singles']) if len({v['n_singles'] for v in load('results/amp-20/2026-12-23-scored/summary.json')['against_expected'].values()}) == 1 else 'unequal'"
     },
     {
      "value": "0.95",
-     "expr": "f(amp_study_ratios('results/compaction/2026-12-10-linux-statsoff/runner/ycsb-10m.jsonl', 'space')[0], '.2f')"
+     "expr": "f(load('results/amp-20/2026-12-23-scored/summary.json')['against_expected']['write 10000000']['singles'][0], '.2f')"
+    },
+    {
+     "value": "1.19",
+     "expr": "f(load('results/amp-20/2026-12-23-scored/summary.json')['against_expected']['write 10000000']['singles'][1], '.2f')"
+    },
+    {
+     "value": "0.82",
+     "expr": "f(load('results/amp-20/2026-12-23-scored/summary.json')['against_expected']['space 10000000']['singles'][0], '.2f')"
     },
     {
      "value": "1.03",
-     "expr": "f(amp_study_ratios('results/compaction/2026-12-10-linux-statsoff/runner/ycsb-10m.jsonl', 'space')[-1], '.2f')"
+     "expr": "f(load('results/amp-20/2026-12-23-scored/summary.json')['against_expected']['space 10000000']['singles'][1], '.2f')"
+    },
+    {
+     "value": "0.92",
+     "expr": "f(load('results/amp-20/2026-12-23-scored/summary.json')['against_expected']['space 1000000']['singles'][0], '.2f')"
+    },
+    {
+     "value": "1.06",
+     "expr": "f(load('results/amp-20/2026-12-23-scored/summary.json')['against_expected']['space 1000000']['singles'][1], '.2f')"
+    },
+    {
+     "value": "1.20",
+     "why": "the scored bar, 20% (prediction.md, 'Pass, per cell and per figure')"
+    },
+    {
+     "value": "1.35",
+     "expr": "f(load('results/amp-20/2026-12-23-scored/summary.json')['against_expected']['write 1000000']['singles'][1], '.2f')"
     },
     {
      "value": "8",
-     "expr": "str(len([x for x in amp_study_ratios('results/compaction/2026-12-10-linux-statsoff/runner/ycsb-10m.jsonl', 'write') if x <= 1.2]) if [x for x in amp_study_ratios('results/compaction/2026-12-10-linux-statsoff/runner/ycsb-10m.jsonl', 'write') if x <= 1.2] == [x for x in amp_study_ratios('results/compaction/2026-12-10-linux-statsoff/runner/ycsb-10m.jsonl', 'write')] and [x for x in amp_study_ratios('results/compaction/2026-12-10-linux-statsoff/runner/ycsb-10m.jsonl', 'space') if x <= 1.2] == amp_study_ratios('results/compaction/2026-12-10-linux-statsoff/runner/ycsb-10m.jsonl', 'space') else 0)"
-    },
-    {
-     "value": "1,000,000",
-     "expr": "f(jsonl('results/compaction/2026-12-10-linux-statsoff/runner/ycsb-1m.jsonl')[0]['ops'], ',')"
-    },
-    {
-     "value": "1.28",
-     "expr": "f(amp_study_ratios('results/compaction/2026-12-10-linux-statsoff/runner/ycsb-1m.jsonl', 'write')[-1], '.2f') if len([x for x in amp_study_ratios('results/compaction/2026-12-10-linux-statsoff/runner/ycsb-1m.jsonl', 'write') if x > 1.2]) == 1 else 'not one'"
-    },
-    {
-     "value": "1.66",
-     "expr": "f(amp_study_ratios('results/compaction/2026-12-10-linux-statsoff/runner/ycsb-1m.jsonl', 'space')[-1], '.2f')"
-    },
-    {
-     "value": "1,000,000",
-     "expr": "f(jsonl('results/compaction/2026-12-10-offtree/runner/ycsb.jsonl')[0]['ops'], ',')"
-    },
-    {
-     "value": "0.96",
-     "expr": "f(amp_study_ratios('results/compaction/2026-12-10-offtree/runner/ycsb.jsonl', 'space', phase='after_settle')[0], '.2f')"
-    },
-    {
-     "value": "1.03",
-     "expr": "f(amp_study_ratios('results/compaction/2026-12-10-offtree/runner/ycsb.jsonl', 'space', phase='after_settle')[-1], '.2f')"
-    },
-    {
-     "value": "8",
-     "expr": "str(len([x for x in amp_study_ratios('results/compaction/2026-12-10-offtree/runner/ycsb.jsonl', 'space', phase='after_settle') if x <= 1.2]))"
-    },
-    {
-     "value": "1.11",
-     "expr": "f(amp_study_ratios('results/compaction/2026-12-10-offtree/runner/ycsb.jsonl', 'write', phase='after_settle')[0], '.2f')"
-    },
-    {
-     "value": "1.28",
-     "expr": "f(amp_study_ratios('results/compaction/2026-12-10-offtree/runner/ycsb.jsonl', 'write', phase='after_settle')[-1], '.2f')"
+     "expr": "'8' if sum(c['write']['above_bar'] for c in load('results/amp-20/2026-12-23-scored/summary.json')['score']['cells']) == 8 and len([c for c in load('results/amp-20/2026-12-23-scored/summary.json')['score']['cells'] if c['size'] == 1000000]) == 8 and len([1 for c in load('results/amp-20/2026-12-23-scored/summary.json')['score']['cells'] if c['config'] == 'lsm-1-min' for g in ('write', 'space') if c[g]['status'] == 'pass']) == 8 else 'not 8'"
     },
     {
      "value": "5",
-     "expr": "str(len([x for x in amp_study_ratios('results/compaction/2026-12-10-offtree/runner/ycsb.jsonl', 'write', phase='after_settle') if x > 1.2]))"
+     "expr": "str(len([c for c in load('results/amp-20/2026-12-23-scored/summary.json')['score']['cells'] if c['size'] == 1000000 and c['write']['status'] == 'fail']))"
     },
     {
-     "value": "8",
-     "expr": "str(len(amp_study_ratios('results/compaction/2026-12-10-offtree/runner/ycsb.jsonl', 'write', phase='after_settle')))"
+     "value": "24.04",
+     "why": "the runner image's name, ubuntu-24.04 (prediction addendum 1)"
     },
     {
-     "value": "10,000,000",
-     "expr": "f(jsonl('results/compaction/2026-12-10-linux-statsoff/runner/ycsb-10m.jsonl')[0]['ops'], ',')"
+     "value": "20",
+     "why": "the row's 20% target; also the results directory name amp-20"
     },
     {
-     "value": "1,000,000",
-     "expr": "f(jsonl('results/compaction/2026-12-10-offtree/runner/ycsb.jsonl')[0]['ops'], ',')"
+     "value": "2026",
+     "why": "year in the results directory name"
     },
     {
-     "value": "5",
-     "expr": "str(len([x for x in amp_study_ratios('results/compaction/2026-12-10-offtree/runner/ycsb.jsonl', 'write', phase='after_settle') if x > 1.2]))"
-    },
-    {
-     "value": "8",
-     "expr": "str(len(amp_study_ratios('results/compaction/2026-12-10-offtree/runner/ycsb.jsonl', 'write', phase='after_settle')))"
-    },
-    {
-     "value": "10,000,000",
-     "expr": "f(jsonl('results/compaction/2026-12-10-linux-statsoff/runner/ycsb-10m.jsonl')[0]['ops'], ',')"
-    },
-    {
-     "value": "8",
-     "expr": "str(len([x for x in amp_study_ratios('results/compaction/2026-12-10-linux-statsoff/runner/ycsb-10m.jsonl', 'space') if x <= 1.2]))"
-    },
-    {
-     "value": "10",
-     "why": "date of the rerun (Dec 10)"
-    },
-    {
-     "value": "7",
-     "expr": "str(len([x for x in amp_ratios('results/compaction/2026-12-08-linux/paired-3', 'space_amp') if x <= 1.2]))"
-    },
-    {
-     "value": "8",
-     "expr": "str(len(amp_ratios('results/compaction/2026-12-08-linux/paired-3', 'space_amp')))"
-    },
-    {
-     "value": "8",
-     "why": "date of the first runner study (Dec 8)"
+     "value": "23",
+     "why": "date in the results directory name (Dec 23)"
     }
    ]
   },
