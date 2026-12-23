@@ -353,7 +353,8 @@ fn create_marked(
         }
         if fs::read_dir(dest)?.next().is_some() {
             return Err(Error::InvalidArgument(format!(
-                "{} is not empty",
+                "{} is not empty; restore into an empty directory (empty this one, or delete \
+                 it, then restore again)",
                 dest.display()
             )));
         }
@@ -385,8 +386,12 @@ fn create_marked(
         return Ok(true);
     }
     if fs::symlink_metadata(dest).is_ok() {
+        // It is there but does not resolve: a symlink to nothing, or a loop.
+        let why = fs::metadata(dest)
+            .err()
+            .map_or_else(String::new, |e| e.to_string());
         return Err(Error::InvalidArgument(format!(
-            "{} is a symlink to nothing",
+            "{} is a symlink that does not resolve ({why})",
             dest.display()
         )));
     }
