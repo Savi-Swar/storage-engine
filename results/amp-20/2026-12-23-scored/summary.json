@@ -9152,242 +9152,578 @@
  },
  "write_by_output_level": {
   "1000000 lsm-1-min": {
-   "lsm_l1_gb": {
+   "lsm_l1": {
     "above_bar": 12,
     "max": 2.492836936,
     "median": 2.3727776045,
     "min": 2.233202929,
     "n": 12
    },
-   "lsm_l2_down_gb": {
+   "lsm_l2_moved": {
+    "above_bar": 0,
+    "max": 0.882387155,
+    "median": 0.8226595635,
+    "min": 0.706684069,
+    "n": 12
+   },
+   "lsm_l2_read_input": {
+    "above_bar": 0,
+    "max": 0.203627805,
+    "median": 0.1018139025,
+    "min": 0.0,
+    "n": 12
+   },
+   "lsm_l2_read_parent": {
+    "above_bar": 0,
+    "max": 0.339379675,
+    "median": 0.132052478,
+    "min": 0.0,
+    "n": 12
+   },
+   "lsm_l2_write": {
     "above_bar": 0,
     "max": 0.528993396,
     "median": 0.2242410305,
     "min": 0.0,
     "n": 12
    },
-   "rocksdb_l1_gb": {
+   "rdb_l1": {
     "above_bar": 12,
-    "max": 2.1,
-    "median": 2.0,
-    "min": 1.9,
+    "max": 2.2548578304,
+    "median": 2.147483648,
+    "min": 2.0401094656,
     "n": 12
    },
-   "rocksdb_l2_down_gb": {
+   "rdb_l2_moved": {
     "above_bar": 0,
-    "max": 0.5,
-    "median": 0.30000000000000004,
-    "min": 0.1,
+    "max": 0.8589934592000001,
+    "median": 0.6979321856,
+    "min": 0.6442450944,
+    "n": 12
+   },
+   "rdb_l2_read_input": {
+    "above_bar": 0,
+    "max": 0.21474836480000004,
+    "median": 0.16106127360000003,
+    "min": 0.10737418240000002,
+    "n": 12
+   },
+   "rdb_l2_read_parent": {
+    "above_bar": 0,
+    "max": 0.3221225472,
+    "median": 0.16106127360000003,
+    "min": 0.10737418240000002,
+    "n": 12
+   },
+   "rdb_l2_write": {
+    "above_bar": 0,
+    "max": 0.536870912,
+    "median": 0.32212254720000005,
+    "min": 0.10737418240000002,
     "n": 12
    }
   },
   "1000000 lsm-1-rr": {
-   "lsm_l1_gb": {
+   "lsm_l1": {
     "above_bar": 12,
     "max": 2.45131038,
     "median": 2.4080582615,
     "min": 2.345837851,
     "n": 12
    },
-   "lsm_l2_down_gb": {
+   "lsm_l2_moved": {
+    "above_bar": 0,
+    "max": 0.81451122,
+    "median": 0.67875935,
+    "min": 0.67875935,
+    "n": 12
+   },
+   "lsm_l2_read_input": {
+    "above_bar": 0,
+    "max": 0.27150374,
+    "median": 0.203627805,
+    "min": 0.067875935,
+    "n": 12
+   },
+   "lsm_l2_read_parent": {
+    "above_bar": 2,
+    "max": 1.640017683,
+    "median": 0.8644084949999999,
+    "min": 0.27150374,
+    "n": 12
+   },
+   "lsm_l2_write": {
     "above_bar": 6,
     "max": 1.655013066,
     "median": 1.059506192,
     "min": 0.389490318,
     "n": 12
    },
-   "rocksdb_l1_gb": {
+   "rdb_l1": {
     "above_bar": 12,
-    "max": 2.1,
-    "median": 2.0,
-    "min": 1.9,
+    "max": 2.2548578304,
+    "median": 2.147483648,
+    "min": 2.0401094656,
     "n": 12
    },
-   "rocksdb_l2_down_gb": {
+   "rdb_l2_moved": {
     "above_bar": 0,
-    "max": 0.5,
-    "median": 0.30000000000000004,
-    "min": 0.1,
+    "max": 0.8589934592000001,
+    "median": 0.6979321856,
+    "min": 0.6442450944,
+    "n": 12
+   },
+   "rdb_l2_read_input": {
+    "above_bar": 0,
+    "max": 0.21474836480000004,
+    "median": 0.16106127360000003,
+    "min": 0.10737418240000002,
+    "n": 12
+   },
+   "rdb_l2_read_parent": {
+    "above_bar": 0,
+    "max": 0.3221225472,
+    "median": 0.16106127360000003,
+    "min": 0.10737418240000002,
+    "n": 12
+   },
+   "rdb_l2_write": {
+    "above_bar": 0,
+    "max": 0.536870912,
+    "median": 0.32212254720000005,
+    "min": 0.10737418240000002,
     "n": 12
    }
   },
   "1000000 lsm-4-min": {
-   "lsm_l1_gb": {
+   "lsm_l1": {
     "above_bar": 12,
     "max": 2.020094648,
     "median": 1.981244374,
     "min": 1.631585573,
     "n": 12
    },
-   "lsm_l2_down_gb": {
+   "lsm_l2_moved": {
+    "above_bar": 0,
+    "max": 1.018139025,
+    "median": 0.475131545,
+    "min": 0.475131545,
+    "n": 12
+   },
+   "lsm_l2_read_input": {
+    "above_bar": 0,
+    "max": 0.531273935,
+    "median": 0.4694331745,
+    "min": 0.0,
+    "n": 12
+   },
+   "lsm_l2_read_parent": {
+    "above_bar": 3,
+    "max": 1.325357524,
+    "median": 0.9163251225,
+    "min": 0.0,
+    "n": 12
+   },
+   "lsm_l2_write": {
     "above_bar": 7,
     "max": 1.80781266,
     "median": 1.383903643,
     "min": 0.0,
     "n": 12
    },
-   "rocksdb_l1_gb": {
+   "rdb_l1": {
     "above_bar": 12,
-    "max": 2.1,
-    "median": 2.0,
-    "min": 1.9,
+    "max": 2.2548578304,
+    "median": 2.147483648,
+    "min": 2.0401094656,
     "n": 12
    },
-   "rocksdb_l2_down_gb": {
+   "rdb_l2_moved": {
     "above_bar": 0,
-    "max": 0.5,
-    "median": 0.30000000000000004,
-    "min": 0.1,
+    "max": 0.8589934592000001,
+    "median": 0.6979321856,
+    "min": 0.6442450944,
+    "n": 12
+   },
+   "rdb_l2_read_input": {
+    "above_bar": 0,
+    "max": 0.21474836480000004,
+    "median": 0.16106127360000003,
+    "min": 0.10737418240000002,
+    "n": 12
+   },
+   "rdb_l2_read_parent": {
+    "above_bar": 0,
+    "max": 0.3221225472,
+    "median": 0.16106127360000003,
+    "min": 0.10737418240000002,
+    "n": 12
+   },
+   "rdb_l2_write": {
+    "above_bar": 0,
+    "max": 0.536870912,
+    "median": 0.32212254720000005,
+    "min": 0.10737418240000002,
     "n": 12
    }
   },
   "1000000 lsm-4-rr": {
-   "lsm_l1_gb": {
+   "lsm_l1": {
     "above_bar": 12,
     "max": 2.077555994,
     "median": 1.873897286,
     "min": 1.688034264,
     "n": 12
    },
-   "lsm_l2_down_gb": {
+   "lsm_l2_moved": {
+    "above_bar": 0,
+    "max": 1.018139025,
+    "median": 0.475131545,
+    "min": 0.475131545,
+    "n": 12
+   },
+   "lsm_l2_read_input": {
+    "above_bar": 0,
+    "max": 0.504635911,
+    "median": 0.45377838000000004,
+    "min": 0.0,
+    "n": 12
+   },
+   "lsm_l2_read_parent": {
+    "above_bar": 6,
+    "max": 1.386071055,
+    "median": 1.253893079,
+    "min": 0.0,
+    "n": 12
+   },
+   "lsm_l2_write": {
     "above_bar": 9,
     "max": 1.851947163,
     "median": 1.692127938,
     "min": 0.0,
     "n": 12
    },
-   "rocksdb_l1_gb": {
+   "rdb_l1": {
     "above_bar": 12,
-    "max": 2.1,
-    "median": 2.0,
-    "min": 1.9,
+    "max": 2.2548578304,
+    "median": 2.147483648,
+    "min": 2.0401094656,
     "n": 12
    },
-   "rocksdb_l2_down_gb": {
+   "rdb_l2_moved": {
     "above_bar": 0,
-    "max": 0.5,
-    "median": 0.30000000000000004,
-    "min": 0.1,
+    "max": 0.8589934592000001,
+    "median": 0.6979321856,
+    "min": 0.6442450944,
+    "n": 12
+   },
+   "rdb_l2_read_input": {
+    "above_bar": 0,
+    "max": 0.21474836480000004,
+    "median": 0.16106127360000003,
+    "min": 0.10737418240000002,
+    "n": 12
+   },
+   "rdb_l2_read_parent": {
+    "above_bar": 0,
+    "max": 0.3221225472,
+    "median": 0.16106127360000003,
+    "min": 0.10737418240000002,
+    "n": 12
+   },
+   "rdb_l2_write": {
+    "above_bar": 0,
+    "max": 0.536870912,
+    "median": 0.32212254720000005,
+    "min": 0.10737418240000002,
     "n": 12
    }
   },
   "10000000 lsm-1-min": {
-   "lsm_l1_gb": {
+   "lsm_l1": {
     "above_bar": 12,
     "max": 7.399942646,
     "median": 6.914320672000001,
     "min": 6.416253023,
     "n": 12
    },
-   "lsm_l2_down_gb": {
+   "lsm_l2_moved": {
+    "above_bar": 0,
+    "max": 0.916884298,
+    "median": 0.776993144,
+    "min": 0.706684069,
+    "n": 12
+   },
+   "lsm_l2_read_input": {
+    "above_bar": 0,
+    "max": 0.685975181,
+    "median": 0.3054417075,
+    "min": 0.203627805,
+    "n": 12
+   },
+   "lsm_l2_read_parent": {
+    "above_bar": 5,
+    "max": 1.86760785,
+    "median": 0.5613120574999999,
+    "min": 0.391411978,
+    "n": 12
+   },
+   "lsm_l2_write": {
     "above_bar": 5,
     "max": 2.202764767,
     "median": 0.7312390055,
     "min": 0.55385009,
     "n": 12
    },
-   "rocksdb_l1_gb": {
+   "rdb_l1": {
     "above_bar": 12,
-    "max": 6.2,
-    "median": 6.1,
-    "min": 5.4,
+    "max": 6.657199308800001,
+    "median": 6.5498251264,
+    "min": 5.7982058496,
     "n": 12
    },
-   "rocksdb_l2_down_gb": {
+   "rdb_l2_moved": {
+    "above_bar": 0,
+    "max": 0.8589934592000001,
+    "median": 0.7516192768,
+    "min": 0.6442450944,
+    "n": 12
+   },
+   "rdb_l2_read_input": {
+    "above_bar": 0,
+    "max": 0.7516192768,
+    "median": 0.536870912,
+    "min": 0.42949672960000007,
+    "n": 12
+   },
+   "rdb_l2_read_parent": {
+    "above_bar": 6,
+    "max": 1.5032385536,
+    "median": 1.2348030976,
+    "min": 0.7516192768,
+    "n": 12
+   },
+   "rdb_l2_write": {
     "above_bar": 8,
-    "max": 1.8,
-    "median": 1.35,
-    "min": 0.8,
+    "max": 1.9327352832000002,
+    "median": 1.4495514624,
+    "min": 0.8589934592000001,
     "n": 12
    }
   },
   "10000000 lsm-1-rr": {
-   "lsm_l1_gb": {
+   "lsm_l1": {
     "above_bar": 12,
     "max": 7.42211293,
     "median": 6.8734441135,
     "min": 6.082619315,
     "n": 12
    },
-   "lsm_l2_down_gb": {
+   "lsm_l2_moved": {
+    "above_bar": 0,
+    "max": 0.969215745,
+    "median": 0.811385586,
+    "min": 0.67875935,
+    "n": 12
+   },
+   "lsm_l2_read_input": {
+    "above_bar": 0,
+    "max": 0.77021572,
+    "median": 0.339379675,
+    "min": 0.13575187,
+    "n": 12
+   },
+   "lsm_l2_read_parent": {
+    "above_bar": 6,
+    "max": 3.732230066,
+    "median": 1.2399642585000001,
+    "min": 0.339379675,
+    "n": 12
+   },
+   "lsm_l2_write": {
     "above_bar": 7,
     "max": 4.095736315,
     "median": 1.423365461,
     "min": 0.379835257,
     "n": 12
    },
-   "rocksdb_l1_gb": {
+   "rdb_l1": {
     "above_bar": 12,
-    "max": 6.2,
-    "median": 6.1,
-    "min": 5.4,
+    "max": 6.657199308800001,
+    "median": 6.5498251264,
+    "min": 5.7982058496,
     "n": 12
    },
-   "rocksdb_l2_down_gb": {
+   "rdb_l2_moved": {
+    "above_bar": 0,
+    "max": 0.8589934592000001,
+    "median": 0.7516192768,
+    "min": 0.6442450944,
+    "n": 12
+   },
+   "rdb_l2_read_input": {
+    "above_bar": 0,
+    "max": 0.7516192768,
+    "median": 0.536870912,
+    "min": 0.42949672960000007,
+    "n": 12
+   },
+   "rdb_l2_read_parent": {
+    "above_bar": 6,
+    "max": 1.5032385536,
+    "median": 1.2348030976,
+    "min": 0.7516192768,
+    "n": 12
+   },
+   "rdb_l2_write": {
     "above_bar": 8,
-    "max": 1.8,
-    "median": 1.35,
-    "min": 0.8,
+    "max": 1.9327352832000002,
+    "median": 1.4495514624,
+    "min": 0.8589934592000001,
     "n": 12
    }
   },
   "10000000 lsm-4-min": {
-   "lsm_l1_gb": {
+   "lsm_l1": {
     "above_bar": 12,
     "max": 6.439136284,
     "median": 5.966838463,
     "min": 5.478544931,
     "n": 12
    },
-   "lsm_l2_down_gb": {
+   "lsm_l2_moved": {
+    "above_bar": 0,
+    "max": 0.973128017,
+    "median": 0.475131545,
+    "min": 0.475131545,
+    "n": 12
+   },
+   "lsm_l2_read_input": {
+    "above_bar": 0,
+    "max": 0.948849004,
+    "median": 0.8116079275,
+    "min": 0.27150374,
+    "n": 12
+   },
+   "lsm_l2_read_parent": {
+    "above_bar": 10,
+    "max": 3.006632112,
+    "median": 2.059784868,
+    "min": 0.826751303,
+    "n": 12
+   },
+   "lsm_l2_write": {
     "above_bar": 10,
     "max": 3.571605995,
     "median": 2.5842295945,
     "min": 0.875359984,
     "n": 12
    },
-   "rocksdb_l1_gb": {
+   "rdb_l1": {
     "above_bar": 12,
-    "max": 6.2,
-    "median": 6.1,
-    "min": 5.4,
+    "max": 6.657199308800001,
+    "median": 6.5498251264,
+    "min": 5.7982058496,
     "n": 12
    },
-   "rocksdb_l2_down_gb": {
+   "rdb_l2_moved": {
+    "above_bar": 0,
+    "max": 0.8589934592000001,
+    "median": 0.7516192768,
+    "min": 0.6442450944,
+    "n": 12
+   },
+   "rdb_l2_read_input": {
+    "above_bar": 0,
+    "max": 0.7516192768,
+    "median": 0.536870912,
+    "min": 0.42949672960000007,
+    "n": 12
+   },
+   "rdb_l2_read_parent": {
+    "above_bar": 6,
+    "max": 1.5032385536,
+    "median": 1.2348030976,
+    "min": 0.7516192768,
+    "n": 12
+   },
+   "rdb_l2_write": {
     "above_bar": 8,
-    "max": 1.8,
-    "median": 1.35,
-    "min": 0.8,
+    "max": 1.9327352832000002,
+    "median": 1.4495514624,
+    "min": 0.8589934592000001,
     "n": 12
    }
   },
   "10000000 lsm-4-rr": {
-   "lsm_l1_gb": {
+   "lsm_l1": {
     "above_bar": 12,
     "max": 6.753706325,
     "median": 5.8711022735,
     "min": 4.916100527,
     "n": 12
    },
-   "lsm_l2_down_gb": {
+   "lsm_l2_moved": {
+    "above_bar": 0,
+    "max": 0.973183445,
+    "median": 0.475131545,
+    "min": 0.475131545,
+    "n": 12
+   },
+   "lsm_l2_read_input": {
+    "above_bar": 0,
+    "max": 1.063260296,
+    "median": 0.7996331215,
+    "min": 0.27150374,
+    "n": 12
+   },
+   "lsm_l2_read_parent": {
+    "above_bar": 11,
+    "max": 4.453180448,
+    "median": 2.493618929,
+    "min": 0.81451122,
+    "n": 12
+   },
+   "lsm_l2_write": {
     "above_bar": 11,
     "max": 4.951074503,
     "median": 2.8642918330000002,
     "min": 0.863064544,
     "n": 12
    },
-   "rocksdb_l1_gb": {
+   "rdb_l1": {
     "above_bar": 12,
-    "max": 6.2,
-    "median": 6.1,
-    "min": 5.4,
+    "max": 6.657199308800001,
+    "median": 6.5498251264,
+    "min": 5.7982058496,
     "n": 12
    },
-   "rocksdb_l2_down_gb": {
+   "rdb_l2_moved": {
+    "above_bar": 0,
+    "max": 0.8589934592000001,
+    "median": 0.7516192768,
+    "min": 0.6442450944,
+    "n": 12
+   },
+   "rdb_l2_read_input": {
+    "above_bar": 0,
+    "max": 0.7516192768,
+    "median": 0.536870912,
+    "min": 0.42949672960000007,
+    "n": 12
+   },
+   "rdb_l2_read_parent": {
+    "above_bar": 6,
+    "max": 1.5032385536,
+    "median": 1.2348030976,
+    "min": 0.7516192768,
+    "n": 12
+   },
+   "rdb_l2_write": {
     "above_bar": 8,
-    "max": 1.8,
-    "median": 1.35,
-    "min": 0.8,
+    "max": 1.9327352832000002,
+    "median": 1.4495514624,
+    "min": 0.8589934592000001,
     "n": 12
    }
   }
@@ -9399,21 +9735,26 @@
    "extra_gb": 1.806012416,
    "flush_gb": {
     "lsm": 1.263644869,
-    "rocksdb": 1.2
+    "rocksdb": 1.2884901888
    },
    "lsm_compactions_all_levels": 7,
    "lsm_levels": {
     "1": {
      "compactions": 5,
      "moved_gb": 0.0,
+     "read_input_gb": 1.263644869,
+     "read_parent_gb": 1.241596243,
      "write_gb": 2.408416537
     },
     "2": {
      "compactions": 2,
      "moved_gb": 0.81451122,
+     "read_input_gb": 0.13575187,
+     "read_parent_gb": 1.640017683,
      "write_gb": 1.655013066
     }
    },
+   "lsm_trivial_moves": 12,
    "more_compactions_than_rocksdb": {
     "1": 0,
     "2": 1
@@ -9424,12 +9765,24 @@
     "1": {
      "compactions": 5,
      "moved_gb": 0.0,
-     "write_gb": 2.0
+     "moved_gib": 0.0,
+     "read_input_gb": 1.2884901888,
+     "read_input_gib": 1.2,
+     "read_parent_gb": 1.073741824,
+     "read_parent_gib": 1.0,
+     "write_gb": 2.147483648,
+     "write_gib": 2.0
     },
     "2": {
      "compactions": 1,
-     "moved_gb": 0.8,
-     "write_gb": 0.1
+     "moved_gb": 0.8589934592000001,
+     "moved_gib": 0.8,
+     "read_input_gb": 0.10737418240000002,
+     "read_input_gib": 0.1,
+     "read_parent_gb": 0.10737418240000002,
+     "read_parent_gib": 0.1,
+     "write_gb": 0.10737418240000002,
+     "write_gib": 0.1
     }
    },
    "rocksdb_position": 4,
@@ -9442,21 +9795,26 @@
    "extra_gb": 1.303126016,
    "flush_gb": {
     "lsm": 1.263584165,
-    "rocksdb": 1.2
+    "rocksdb": 1.2884901888
    },
    "lsm_compactions_all_levels": 10,
    "lsm_levels": {
     "1": {
      "compactions": 6,
      "moved_gb": 0.0,
+     "read_input_gb": 1.263584165,
+     "read_parent_gb": 1.29158239,
      "write_gb": 2.45131038
     },
     "2": {
      "compactions": 4,
      "moved_gb": 0.67875935,
+     "read_input_gb": 0.27150374,
+     "read_parent_gb": 1.456562146,
      "write_gb": 1.644779359
     }
    },
+   "lsm_trivial_moves": 10,
    "more_compactions_than_rocksdb": {
     "1": 0,
     "2": 0
@@ -9467,12 +9825,24 @@
     "1": {
      "compactions": 6,
      "moved_gb": 0.0,
-     "write_gb": 2.1
+     "moved_gib": 0.0,
+     "read_input_gb": 1.2884901888,
+     "read_input_gib": 1.2,
+     "read_parent_gb": 1.1811160064000001,
+     "read_parent_gib": 1.1,
+     "write_gb": 2.2548578304,
+     "write_gib": 2.1
     },
     "2": {
      "compactions": 4,
-     "moved_gb": 0.6,
-     "write_gb": 0.5
+     "moved_gb": 0.6442450944,
+     "moved_gib": 0.6,
+     "read_input_gb": 0.21474836480000004,
+     "read_input_gib": 0.2,
+     "read_parent_gb": 0.3221225472,
+     "read_parent_gib": 0.3,
+     "write_gb": 0.536870912,
+     "write_gib": 0.5
     }
    },
    "rocksdb_position": 4,
@@ -9485,21 +9855,26 @@
    "extra_gb": 1.304162304,
    "flush_gb": {
     "lsm": 1.263055917,
-    "rocksdb": 1.2
+    "rocksdb": 1.2884901888
    },
    "lsm_compactions_all_levels": 13,
    "lsm_levels": {
     "1": {
      "compactions": 5,
      "moved_gb": 0.0,
+     "read_input_gb": 1.196172552,
+     "read_parent_gb": 0.678848436,
      "write_gb": 1.797029974
     },
     "2": {
      "compactions": 8,
      "moved_gb": 0.475131545,
+     "read_input_gb": 0.503692268,
+     "read_parent_gb": 1.318203488,
      "write_gb": 1.764907364
     }
    },
+   "lsm_trivial_moves": 7,
    "more_compactions_than_rocksdb": {
     "1": 0,
     "2": 7
@@ -9510,12 +9885,24 @@
     "1": {
      "compactions": 5,
      "moved_gb": 0.0,
-     "write_gb": 2.0
+     "moved_gib": 0.0,
+     "read_input_gb": 1.2884901888,
+     "read_input_gib": 1.2,
+     "read_parent_gb": 1.073741824,
+     "read_parent_gib": 1.0,
+     "write_gb": 2.147483648,
+     "write_gib": 2.0
     },
     "2": {
      "compactions": 1,
-     "moved_gb": 0.8,
-     "write_gb": 0.1
+     "moved_gb": 0.8589934592000001,
+     "moved_gib": 0.8,
+     "read_input_gb": 0.10737418240000002,
+     "read_input_gib": 0.1,
+     "read_parent_gb": 0.10737418240000002,
+     "read_parent_gib": 0.1,
+     "write_gb": 0.10737418240000002,
+     "write_gib": 0.1
     }
    },
    "rocksdb_position": 3,
@@ -9528,21 +9915,26 @@
    "extra_gb": 1.328791552,
    "flush_gb": {
     "lsm": 1.263551721,
-    "rocksdb": 1.2
+    "rocksdb": 1.2884901888
    },
    "lsm_compactions_all_levels": 15,
    "lsm_levels": {
     "1": {
      "compactions": 6,
      "moved_gb": 0.0,
+     "read_input_gb": 1.263551721,
+     "read_parent_gb": 0.680469804,
      "write_gb": 1.846304801
     },
     "2": {
      "compactions": 9,
      "moved_gb": 0.475131545,
+     "read_input_gb": 0.504635911,
+     "read_parent_gb": 1.386068991,
      "write_gb": 1.851860383
     }
    },
+   "lsm_trivial_moves": 7,
    "more_compactions_than_rocksdb": {
     "1": 1,
     "2": 7
@@ -9553,12 +9945,24 @@
     "1": {
      "compactions": 5,
      "moved_gb": 0.0,
-     "write_gb": 2.0
+     "moved_gib": 0.0,
+     "read_input_gb": 1.1811160064000001,
+     "read_input_gib": 1.1,
+     "read_parent_gb": 0.9663676416000001,
+     "read_parent_gib": 0.9,
+     "write_gb": 2.147483648,
+     "write_gib": 2.0
     },
     "2": {
      "compactions": 2,
-     "moved_gb": 0.7,
-     "write_gb": 0.2
+     "moved_gb": 0.7516192768,
+     "moved_gib": 0.7,
+     "read_input_gb": 0.10737418240000002,
+     "read_input_gib": 0.1,
+     "read_parent_gb": 0.10737418240000002,
+     "read_parent_gib": 0.1,
+     "write_gb": 0.21474836480000004,
+     "write_gib": 0.2
     }
    },
    "rocksdb_position": 2,
@@ -9571,21 +9975,26 @@
    "extra_gb": 1.439510528,
    "flush_gb": {
     "lsm": 1.263458753,
-    "rocksdb": 1.2
+    "rocksdb": 1.2884901888
    },
    "lsm_compactions_all_levels": 15,
    "lsm_levels": {
     "1": {
      "compactions": 6,
      "moved_gb": 0.0,
+     "read_input_gb": 1.263458753,
+     "read_parent_gb": 0.680472956,
      "write_gb": 1.846287085
     },
     "2": {
      "compactions": 9,
      "moved_gb": 0.475131545,
+     "read_input_gb": 0.504590971,
+     "read_parent_gb": 1.386064807,
      "write_gb": 1.851825819
     }
    },
+   "lsm_trivial_moves": 7,
    "more_compactions_than_rocksdb": {
     "1": 1,
     "2": 8
@@ -9596,12 +10005,24 @@
     "1": {
      "compactions": 5,
      "moved_gb": 0.0,
-     "write_gb": 2.0
+     "moved_gib": 0.0,
+     "read_input_gb": 1.2884901888,
+     "read_input_gib": 1.2,
+     "read_parent_gb": 1.073741824,
+     "read_parent_gib": 1.0,
+     "write_gb": 2.147483648,
+     "write_gib": 2.0
     },
     "2": {
      "compactions": 1,
-     "moved_gb": 0.8,
-     "write_gb": 0.1
+     "moved_gb": 0.8589934592000001,
+     "moved_gib": 0.8,
+     "read_input_gb": 0.10737418240000002,
+     "read_input_gib": 0.1,
+     "read_parent_gb": 0.10737418240000002,
+     "read_parent_gib": 0.1,
+     "write_gb": 0.10737418240000002,
+     "write_gib": 0.1
     }
    },
    "rocksdb_position": 2,
@@ -9614,21 +10035,26 @@
    "extra_gb": 1.186086912,
    "flush_gb": {
     "lsm": 1.264740165,
-    "rocksdb": 1.2
+    "rocksdb": 1.2884901888
    },
    "lsm_compactions_all_levels": 13,
    "lsm_levels": {
     "1": {
      "compactions": 5,
      "moved_gb": 0.0,
+     "read_input_gb": 1.264740165,
+     "read_parent_gb": 0.525132427,
      "write_gb": 1.688034264
     },
     "2": {
      "compactions": 8,
      "moved_gb": 0.475131545,
+     "read_input_gb": 0.453848452,
+     "read_parent_gb": 1.318203488,
      "write_gb": 1.757088997
     }
    },
+   "lsm_trivial_moves": 7,
    "more_compactions_than_rocksdb": {
     "1": 0,
     "2": 7
@@ -9639,12 +10065,24 @@
     "1": {
      "compactions": 5,
      "moved_gb": 0.0,
-     "write_gb": 2.0
+     "moved_gib": 0.0,
+     "read_input_gb": 1.2884901888,
+     "read_input_gib": 1.2,
+     "read_parent_gb": 1.073741824,
+     "read_parent_gib": 1.0,
+     "write_gb": 2.147483648,
+     "write_gib": 2.0
     },
     "2": {
      "compactions": 1,
-     "moved_gb": 0.8,
-     "write_gb": 0.1
+     "moved_gb": 0.8589934592000001,
+     "moved_gib": 0.8,
+     "read_input_gb": 0.10737418240000002,
+     "read_input_gib": 0.1,
+     "read_parent_gb": 0.10737418240000002,
+     "read_parent_gib": 0.1,
+     "write_gb": 0.10737418240000002,
+     "write_gib": 0.1
     }
    },
    "rocksdb_position": 0,
@@ -9657,21 +10095,26 @@
    "extra_gb": 1.241903104,
    "flush_gb": {
     "lsm": 1.263545645,
-    "rocksdb": 1.2
+    "rocksdb": 1.2884901888
    },
    "lsm_compactions_all_levels": 14,
    "lsm_levels": {
     "1": {
      "compactions": 6,
      "moved_gb": 0.0,
+     "read_input_gb": 1.263545645,
+     "read_parent_gb": 0.681415563,
      "write_gb": 1.844873841
     },
     "2": {
      "compactions": 8,
      "moved_gb": 0.475131545,
+     "read_input_gb": 0.503680748,
+     "read_parent_gb": 1.182440098,
      "write_gb": 1.655538222
     }
    },
+   "lsm_trivial_moves": 7,
    "more_compactions_than_rocksdb": {
     "1": 1,
     "2": 7
@@ -9682,12 +10125,24 @@
     "1": {
      "compactions": 5,
      "moved_gb": 0.0,
-     "write_gb": 2.0
+     "moved_gib": 0.0,
+     "read_input_gb": 1.2884901888,
+     "read_input_gib": 1.2,
+     "read_parent_gb": 1.073741824,
+     "read_parent_gib": 1.0,
+     "write_gb": 2.147483648,
+     "write_gib": 2.0
     },
     "2": {
      "compactions": 1,
-     "moved_gb": 0.8,
-     "write_gb": 0.1
+     "moved_gb": 0.8589934592000001,
+     "moved_gib": 0.8,
+     "read_input_gb": 0.10737418240000002,
+     "read_input_gib": 0.1,
+     "read_parent_gb": 0.10737418240000002,
+     "read_parent_gib": 0.1,
+     "write_gb": 0.10737418240000002,
+     "write_gib": 0.1
     }
    },
    "rocksdb_position": 2,
@@ -9700,21 +10155,26 @@
    "extra_gb": 1.242476544,
    "flush_gb": {
     "lsm": 1.264712989,
-    "rocksdb": 1.2
+    "rocksdb": 1.2884901888
    },
    "lsm_compactions_all_levels": 14,
    "lsm_levels": {
     "1": {
      "compactions": 6,
      "moved_gb": 0.0,
+     "read_input_gb": 1.264712989,
+     "read_parent_gb": 0.681783783,
      "write_gb": 1.846047557
     },
     "2": {
      "compactions": 8,
      "moved_gb": 0.475131545,
+     "read_input_gb": 0.503698572,
+     "read_parent_gb": 1.182457922,
      "write_gb": 1.655494258
     }
    },
+   "lsm_trivial_moves": 7,
    "more_compactions_than_rocksdb": {
     "1": 1,
     "2": 7
@@ -9725,12 +10185,24 @@
     "1": {
      "compactions": 5,
      "moved_gb": 0.0,
-     "write_gb": 2.0
+     "moved_gib": 0.0,
+     "read_input_gb": 1.2884901888,
+     "read_input_gib": 1.2,
+     "read_parent_gb": 1.073741824,
+     "read_parent_gib": 1.0,
+     "write_gb": 2.147483648,
+     "write_gib": 2.0
     },
     "2": {
      "compactions": 1,
-     "moved_gb": 0.8,
-     "write_gb": 0.1
+     "moved_gb": 0.8589934592000001,
+     "moved_gib": 0.8,
+     "read_input_gb": 0.10737418240000002,
+     "read_input_gib": 0.1,
+     "read_parent_gb": 0.10737418240000002,
+     "read_parent_gib": 0.1,
+     "write_gb": 0.10737418240000002,
+     "write_gib": 0.1
     }
    },
    "rocksdb_position": 0,

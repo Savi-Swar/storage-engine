@@ -48,18 +48,26 @@ def row(attempt_dir, size, cfg):
     return json.loads((attempt_dir / "rows" / f"{size}-{cfg}.json").read_text())
 
 
+# RocksDB's compaction table labels its byte columns "GB" but divides by
+# 2^30 (its Sum row's size matches the directory in binary units), and
+# prints them to 0.1. Everything here is converted to decimal GB (1e9
+# bytes), this engine's unit; the printed values are kept as `*_gib`.
+GIB = 2**30 / 1e9
+
+
 def rocksdb_levels(cfstats):
-    """Per output level from RocksDB's first compaction table: (count,
-    write GB, moved GB). Its figures are printed to 0.1 GB."""
+    """Per output level from RocksDB's first compaction table: count, and
+    bytes written, moved, read from the input level (Rn) and read from the
+    output level (Rnp1), in decimal GB, from values printed in GiB to 0.1."""
     out = {}
     for line in cfstats.split("** Compaction Stats")[1].splitlines():
         f = line.split()
         if f and re.fullmatch(r"L\d", f[0]):
-            out[int(f[0][1:])] = {
-                "compactions": int(f[16]),
-                "write_gb": float(f[8]),
-                "moved_gb": float(f[10]),
-            }
+            printed = {"write": float(f[8]), "moved": float(f[10]), "read_input": float(f[6]), "read_parent": float(f[7])}
+            out[int(f[0][1:])] = {"compactions": int(f[16])}
+            for k, v in printed.items():
+                out[int(f[0][1:])][f"{k}_gb"] = v * GIB
+                out[int(f[0][1:])][f"{k}_gib"] = v
     return out
 
 
@@ -166,6 +174,8 @@ def analyse(root=HERE / "scored"):
                     "compactions": e["compactions"],
                     "write_gb": e["write_bytes"] / 1e9,
                     "moved_gb": e["moved_bytes"] / 1e9,
+                    "read_input_gb": e["read_input_bytes"] / 1e9,
+                    "read_parent_gb": e["read_parent_bytes"] / 1e9,
                 }
                 for lvl, e in enumerate(es["compaction_by_level"])
                 if e["compactions"] or e["moved_bytes"]
@@ -197,6 +207,7 @@ def analyse(root=HERE / "scored"):
                         if k > 0 and (v["compactions"] or v["moved_gb"])
                     },
                     "more_compactions_than_rocksdb": more,
+                    "lsm_trivial_moves": es["trivial_moves"],
                     "lsm_compactions_all_levels": es["compactions"],
                     "rocksdb_compactions_all_levels": sum(
                         v["compactions"] for k, v in rl.items() if k > 0
@@ -204,28 +215,26 @@ def analyse(root=HERE / "scored"):
                 }
             )
 
-    # Bytes written by output level, every run (L1, and L2 and below),
-    # this engine against RocksDB's table (printed to 0.1 GB), medians and
-    # ranges per configuration and size.
+    # Bytes by output level, every run: written into L1, and written,
+    # moved and read (input level, output level) into L2 and below; this
+    # engine against RocksDB's table, decimal GB; medians and ranges per
+    # configuration and size.
     by_level = {}
     for size in SIZES:
         for cfg in CONFIGS:
-            l1, l2, r1, r2 = [], [], [], []
+            cols = {k: [] for k in ("lsm_l1", "lsm_l2_write", "lsm_l2_moved", "lsm_l2_read_input", "lsm_l2_read_parent",
+                                    "rdb_l1", "rdb_l2_write", "rdb_l2_moved", "rdb_l2_read_input", "rdb_l2_read_parent")}
             for d in by_name.values():
                 if not (d / "runs.tsv").exists():
                     continue
                 cl = row(d, size, cfg)["run"]["after_settle"]["engine_stats"]["compaction_by_level"]
                 rl = rocksdb_levels(row(d, size, "rocksdb")["run"]["after_settle"]["engine_stats"]["cfstats"])
-                l1.append(cl[1]["write_bytes"] / 1e9)
-                l2.append(sum(e["write_bytes"] for e in cl[2:]) / 1e9)
-                r1.append(rl.get(1, {}).get("write_gb", 0.0))
-                r2.append(sum(v["write_gb"] for k, v in rl.items() if k >= 2))
-            by_level[f"{size} {cfg}"] = {
-                "lsm_l1_gb": summarize(l1),
-                "lsm_l2_down_gb": summarize(l2),
-                "rocksdb_l1_gb": summarize(r1),
-                "rocksdb_l2_down_gb": summarize(r2),
-            }
+                cols["lsm_l1"].append(cl[1]["write_bytes"] / 1e9)
+                cols["rdb_l1"].append(rl.get(1, {}).get("write_gb", 0.0))
+                for k, field in (("write", "write_bytes"), ("moved", "moved_bytes"), ("read_input", "read_input_bytes"), ("read_parent", "read_parent_bytes")):
+                    cols[f"lsm_l2_{k}"].append(sum(e[field] for e in cl[2:]) / 1e9)
+                    cols[f"rdb_l2_{k}"].append(sum(v[f"{k}_gb"] for lvl, v in rl.items() if lvl >= 2))
+            by_level[f"{size} {cfg}"] = {k: summarize(v) for k, v in cols.items()}
 
     # The prediction's two checks, over every run of this engine.
     own, off = [], []
@@ -275,6 +284,82 @@ def analyse(root=HERE / "scored"):
         "checks": checks,
         "attempts": runners,
     }
+
+
+def _fig(x):
+    above = f" ({x['above_bar']} above)" if x["above_bar"] else ""
+    return f"{x['status']}{above}, {x['median']:.3f} ({x['min']:.3f} to {x['max']:.3f})"
+
+
+def _rng(x, d=2):
+    return f"{x['median']:.{d}f} ({x['min']:.{d}f} to {x['max']:.{d}f})"
+
+
+ORDER = {c: i for i, c in enumerate(CONFIGS)}
+
+
+def tables(out):
+    """Every table in outcome.md, rendered from the summary."""
+    s = out["score"]
+    t = {}
+    rows = ["| workload | operations | configuration | write: verdict, median (min to max) | space: verdict, median (min to max) |",
+            "| --- | --- | --- | --- | --- |"]
+    for c in sorted(s["cells"], key=lambda c: (c["workload"], -c["size"], ORDER[c["config"]])):
+        rows.append(f"| {c['workload'].upper()} | {c['size']:,} | {c['config']} | {_fig(c['write'])} | {_fig(c['space'])} |")
+    t["cells"] = rows
+    rows = ["| figure | expected cell medians | measured cell medians | expected single ratios | measured single ratios |",
+            "| --- | --- | --- | --- | --- |"]
+    for (fig, size) in EXPECTED:
+        v = out["against_expected"][f"{fig} {size}"]
+        rows.append(
+            f"| {fig}, {size:,} settled | {v['expected_median'][0]:.2f}x to {v['expected_median'][1]:.2f}x | "
+            f"{v['cell_medians'][0]:.3f}x to {v['cell_medians'][1]:.3f}x ({v['medians_outside']} of 8 outside) | "
+            f"{v['expected_single'][0]:.2f}x to {v['expected_single'][1]:.2f}x | "
+            f"{v['singles'][0]:.3f}x to {v['singles'][1]:.3f}x ({v['singles_outside']} of {v['n_singles']} outside) |"
+        )
+    t["expected"] = rows
+    rows = ["| attempt | ratio | RocksDB position | extra bytes vs RocksDB, GB | into L1: compactions, GB written (this engine / RocksDB) | into L2, this engine: compactions, trivial moves, GB written, moved, read from L1, read from L2 | into L2, RocksDB: compactions, GB written, moved, read from L1, read from L2 |",
+            "| --- | --- | --- | --- | --- | --- | --- |"]
+    for m in out["write_misses"]:
+        l1, l2 = m["lsm_levels"]["1"], m["lsm_levels"]["2"]
+        r1, r2 = m["rocksdb_levels"]["1"], m["rocksdb_levels"]["2"]
+        rows.append(
+            f"| {m['attempt']} {m['config']} | {m['ratio']:.3f} | {m['rocksdb_position']} | {m['extra_gb']:.2f} | "
+            f"{l1['compactions']}, {l1['write_gb']:.2f} / {r1['compactions']}, {r1['write_gb']:.2f} | "
+            f"{l2['compactions']}, {m['lsm_trivial_moves']}, {l2['write_gb']:.2f}, {l2['moved_gb']:.2f}, {l2['read_input_gb']:.2f}, {l2['read_parent_gb']:.2f} | "
+            f"{r2['compactions']}, {r2['write_gb']:.2f}, {r2['moved_gb']:.2f}, {r2['read_input_gb']:.2f}, {r2['read_parent_gb']:.2f} |"
+        )
+    t["misses"] = rows
+    rows = ["| configuration, operations | into L1, GB written: this engine / RocksDB | into L2 and below, this engine: GB written, moved, read from the level above, read from L2 and below | into L2 and below, RocksDB: GB written, moved, read from the level above, read from L2 and below |",
+            "| --- | --- | --- | --- |"]
+    for size in SIZES:
+        for cfg in CONFIGS:
+            v = out["write_by_output_level"][f"{size} {cfg}"]
+            rows.append(
+                f"| {cfg}, {size:,} | {_rng(v['lsm_l1'])} / {_rng(v['rdb_l1'])} | "
+                + ", ".join(_rng(v[f"lsm_l2_{k}"]) for k in ("write", "moved", "read_input", "read_parent"))
+                + " | "
+                + ", ".join(_rng(v[f"rdb_l2_{k}"]) for k in ("write", "moved", "read_input", "read_parent"))
+                + " |"
+            )
+    t["by_level"] = rows
+    rows = ["| operations | figure | RocksDB position 0 | 1 | 2 | 3 | 4 |", "| --- | --- | --- | --- | --- | --- | --- |"]
+    for size in SIZES:
+        for fig in ("write", "space"):
+            r = [out["by_rocksdb_position"][f"{fig} {size} position {p}"] for p in range(5)]
+            rows.append(f"| {size:,} | {fig} | " + " | ".join(f"{x['median']:.3f} ({x['n']}, {x['above_bar']} above)" for x in r) + " |")
+    t["by_position"] = rows
+    rows = ["| operations | figure | median | min to max | above 1.20 |", "| --- | --- | --- | --- | --- |"]
+    for size in SIZES:
+        for fig in ("write", "space"):
+            v = out["end_of_run"][f"{fig} {size}"]
+            rows.append(f"| {size:,} | {fig} | {v['median']:.3f} | {v['min']:.3f} to {v['max']:.3f} | {v['above_bar']} of {v['n']} |")
+    t["end_of_run"] = rows
+    rows = ["| attempt | offload run | runner image | CPU | job exit |", "| --- | --- | --- | --- | --- |"]
+    for name, a in out["attempts"].items():
+        rows.append(f"| {name} | {a['offload_run']} | `{a['label']}` | {a['cpu']} | {a['job_rc']} |")
+    t["attempts"] = rows
+    return {k: "\n".join(v) for k, v in t.items()}
 
 
 def main(argv):

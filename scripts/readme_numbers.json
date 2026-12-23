@@ -1829,7 +1829,7 @@
    ]
   },
   {
-   "text": "| Write and space amplification within 20% of RocksDB (Mar to May item) | 20% | scored on Dec 23 against a prediction frozen before any run: 12 jobs on GitHub's `ubuntu-24.04` runners, YCSB A and F, each of this engine's 4 compaction configurations paired with RocksDB (statistics off) on the same runner and read after a settle, every ratio counted. At 10,000,000 operations all 48 ratios are inside on each figure: write 0.95x to 1.19x, space 0.82x to 1.03x. At 1,000,000 operations space is inside in all 48 (0.92x to 1.06x); write is not: 8 of 48 ratios are above 1.20x (up to 1.35x), in 5 of 8 cells. The extra bytes are compaction writes into the second level, which RocksDB mostly moved there without rewriting; the configuration matched to RocksDB (one thread, min-overlap) passes all 8 of its cells. Earlier laptop and runner studies: [Compaction study](#compaction-study) | not met: write at 1,000,000 operations (5 of 8 cells outside); met on write at 10,000,000 and on space at both sizes ([outcome](results/amp-20/2026-12-23-scored/outcome.md)) |",
+   "text": "| Write and space amplification within 20% of RocksDB (Mar to May item) | 20% | scored on Dec 23 against a prediction frozen before any run: 12 jobs on GitHub's `ubuntu-24.04` runners, YCSB A and F, each of this engine's 4 compaction configurations paired with RocksDB (statistics off) on the same runner and read after a settle, every ratio counted. At 10,000,000 operations all 48 ratios are inside on each figure: write 0.95x to 1.19x, space 0.82x to 1.03x. At 1,000,000 operations space is inside in all 48 (0.92x to 1.06x); write is not: 8 of 48 ratios are above 1.20x (up to 1.35x), in 5 of 8 cells. The extra bytes are rewrites of data already in the second level, by compactions into it that read far more of it than RocksDB's did; the configuration matched to RocksDB (one thread, min-overlap) passes all 4 of its cells on both figures. Earlier laptop and runner studies: [Compaction study](#compaction-study) | not met: write at 1,000,000 operations (5 of 8 cells outside); met on write at 10,000,000 and on space at both sizes ([outcome](results/amp-20/2026-12-23-scored/outcome.md)) |",
    "checks": [
     {
      "value": "20%",
@@ -1845,7 +1845,7 @@
     },
     {
      "value": "4",
-     "expr": "str(len({c['config'] for c in load('results/amp-20/2026-12-23-scored/summary.json')['score']['cells']}))"
+     "expr": "'4' if len({c['config'] for c in load('results/amp-20/2026-12-23-scored/summary.json')['score']['cells']}) == 4 and len([c for c in load('results/amp-20/2026-12-23-scored/summary.json')['score']['cells'] if c['config'] == 'lsm-1-min' and c['write']['status'] == c['space']['status'] == 'pass']) == 4 else 'not 4'"
     },
     {
      "value": "10,000,000",
@@ -1893,7 +1893,7 @@
     },
     {
      "value": "8",
-     "expr": "'8' if sum(c['write']['above_bar'] for c in load('results/amp-20/2026-12-23-scored/summary.json')['score']['cells']) == 8 and len([c for c in load('results/amp-20/2026-12-23-scored/summary.json')['score']['cells'] if c['size'] == 1000000]) == 8 and len([1 for c in load('results/amp-20/2026-12-23-scored/summary.json')['score']['cells'] if c['config'] == 'lsm-1-min' for g in ('write', 'space') if c[g]['status'] == 'pass']) == 8 else 'not 8'"
+     "expr": "'8' if sum(c['write']['above_bar'] for c in load('results/amp-20/2026-12-23-scored/summary.json')['score']['cells']) == 8 and len([c for c in load('results/amp-20/2026-12-23-scored/summary.json')['score']['cells'] if c['size'] == 1000000]) == 8 else 'not 8'"
     },
     {
      "value": "5",
