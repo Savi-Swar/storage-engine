@@ -1,0 +1,175 @@
+# Prediction: write and space amplification within 20% of RocksDB's (Dec 23, before any scored job)
+
+Written and pushed before any scored job is dispatched. It freezes the
+draft in `results/amp-20/PREDICTION-DRAFT.md` (at `28a551d`), with its open
+choices settled below; the reasoning is in `docs/amp-20.md`. `job.sh` in
+this directory is the scored job. `score.py` will be pushed before the
+first scored job is dispatched, and must apply the rules below as written.
+Once pushed, this file is not edited; anything it left open goes in a dated
+addendum at the end, before the first scored job if it changes a rule.
+
+## Question
+
+Is this engine's write and space amplification within 20% of RocksDB's on
+YCSB A and F, measured after a settle, at both a 1,000,000- and a
+10,000,000-operation run phase, in all four of its compaction
+configurations, in every run? This is the roadmap row "Write and space
+amplification measured and within 20% of RocksDB's at the same workload"
+under control's rule of Dec 22: every settled ratio at most 1.20, both
+sizes, both figures, each run paired with RocksDB on the same runner.
+
+## Code
+
+- **Engine:** the source of main at
+  `28a551d7d544e97d6cd87fe962bfe3699bb96ea7` (`src/`, `Cargo.toml`,
+  `Cargo.lock`), with its defaults except the configuration flags below.
+  The jobs run at the merge commit of the PR that adds this file; `job.sh`
+  checks that the engine source there is byte-identical to `28a551d` and
+  stops before any run if not.
+- **Grandparent-boundary cuts** (`Options::align_compaction_outputs`) are
+  off, the default, in every run. No run passes `--align-outputs`.
+- **RocksDB** 8.10.0 through `librocksdb-sys 0.16`, statistics off
+  (`--rocksdb-stats off`), its byte count from the operating system.
+- **Build:** `cargo build --release --features rocksdb-bench --bin ycsb`
+  with `RUSTFLAGS="-C target-cpu=x86-64-v3 -C target-feature=+pclmulqdq"`,
+  so RocksDB's CRC32C runs in hardware (`docs/rocksdb-build-audit.md`); the
+  same binary runs both engines. Then the harness's own tests
+  (`cargo test --release --features rocksdb-bench --bin ycsb`); a job whose
+  build or tests fail runs nothing.
+
+## Runners and jobs
+
+- **Runner:** GitHub `ubuntu-latest`, 4 vCPU, through
+  `~/Projects/bin/offload -L`. Each job records `lscpu`, `uname -a`,
+  `nproc`, memory, disk and `rustc -V` (`machine.txt`), and
+  `/proc/loadavg` before every run (`runs.tsv`).
+- **12 jobs:** 6 for workload A and 6 for workload F, job index 1 to 6 for
+  each. Each job is one round: the 5 configurations at 10,000,000
+  run-phase operations, then the same 5 at 1,000,000.
+- **Dispatch:** 2 jobs at a time, the offload budget, all at the same
+  commit, in the order A1, F1, A2, F2, ... A6, F6. The draft's "dispatched
+  together" is replaced by this, because at most 2 of this session's
+  offload runs may be in flight.
+- **Time per job:** the build about 6 to 7 minutes (6 m 17 s on Dec 10);
+  at 10M this engine 43 to 54 s per run and RocksDB 88 to 208 s (the Dec
+  10 statistics-off runner rows), plus each settle; under 2 minutes for
+  the five 1M runs. About 14 to 20 minutes per job; offload's timeout is
+  set to 45. Every run's JSON line is written as soon as the run ends, so a
+  runner killed midway keeps what it finished.
+- **Order within a job:** the configurations 1 thread round-robin, 1
+  thread min-overlap, 4 threads round-robin, 4 threads min-overlap and
+  RocksDB run in cyclic order starting at configuration (index - 1) mod 5,
+  the same order at both sizes, so RocksDB runs in each of the five
+  positions in at least one job of each workload. Ratios are also reported
+  by RocksDB's position.
+- **Seed:** the job index, for every run in the job, so both engines in a
+  job see the same key sequence.
+
+## Every runner counts
+
+- A job that ran counts, whatever CPU it landed on. No run and no job is
+  dropped for its value or its runner.
+- A job that did not finish all 10 runs (the runner never came, was
+  cancelled, or a build, test or run failed) is dispatched once more with
+  the same workload and index, after the 12. Both attempts are named in the
+  outcome.
+- Every ratio from every attempt counts (see "Cell"): a second attempt
+  adds ratios, it does not replace the first's.
+
+## Each run
+
+```
+ycsb <engine flags> --workload <a|f> --records 1000000 --value-size 1000
+  --threads 8 --ops <10000000|1000000> --seed <job index> --settle-after-run
+  --dir ../work --json <rows file>
+```
+
+Engine flags: this engine `--engine lsm --compaction-threads <1|4>
+--compaction-pick <rr|min>`; RocksDB `--engine rocksdb --rocksdb-stats
+off`. Every other setting is the harness's (64 MiB memtables, 256 MiB L1,
+multiplier 10, 64 MiB files, no compression, RocksDB with static level
+targets and `max_background_jobs = 2`). A fresh directory per run, deleted
+after it.
+
+## What is scored
+
+- **Write amplification:** `run.after_settle.process_write_amplification`,
+  the operating system's count of the bytes the process wrote over the
+  client's bytes, load and run together; the same field for both engines.
+- **Space amplification:** `run.after_settle.space_amplification`, the
+  directory's bytes after the settle over the live logical bytes.
+- **Ratio:** one run of this engine over RocksDB's run at the same size in
+  the same job attempt.
+- **Cell:** one configuration of this engine, one workload, one size: 4 x 2
+  x 2 = 16 cells. A cell's ratios are every ratio of every attempt of every
+  job for that workload: at least 6, one per job index, when every job
+  finished.
+- **Pass, per cell and per figure:** the cell has a ratio from each of the
+  6 job indexes, and every one of its ratios is at most 1.20. A cell
+  missing a job index's ratio does not pass; it is reported as incomplete.
+  The median is reported beside the verdict and does not decide.
+- **The row is met** only when all 16 cells pass on write and on space.
+  Met on one figure, or at one size, is reported as that and the row is
+  not met. A miss at 1M that comes from compaction granularity (a run
+  whose engine did one more L0 to L1 or L1 to L2 compaction than
+  RocksDB's) is reported as that, and is still a miss.
+
+## Checks, reported and not scored
+
+For every run of this engine, after the settle:
+
+- the operating system's count over the engine's own count
+  (`run.after_settle.process_bytes_written_total` over
+  `run.after_settle.bytes_written_total`) between 0.995 and 1.005;
+- bytes outside the tree's levels (`run.after_settle.disk_bytes` minus the
+  sum of the bytes, the second element of each (file count, bytes) entry,
+  of `run.after_settle.engine_stats.levels`, as in
+  `results/compaction/2026-12-10-offtree/`) under 60 MB.
+
+A run that fails a check is flagged in the outcome and still counts.
+
+## Reported, not scored
+
+- Both figures at the end of the run phase (`run`, before the settle), at
+  both sizes.
+- Load-phase write amplification per configuration, and this engine's
+  bytes by output level (`engine_stats.compaction_by_level`).
+- Compactions per level for this engine, and write stalls per run for both
+  engines. Throughput is not a result.
+
+## Expected figures (ranges, before any run under this protocol)
+
+Copied from the draft, unchanged. At 10M settled no study has run; the
+ranges start from the 10M end-of-run figures in `docs/amplification.md`
+(write 0.96x to 1.17x across the Dec 8 and Dec 10 runners; space 0.95x to
+1.03x on the stall-free Dec 10 runner and up to 1.39x on a stalling one)
+and widen them by what a settle can add: at 10M one compaction is about
+0.06 of write amplification, about 2% of the ratio.
+
+| Figure             | Expected median of the ratios, every cell | Expected range of single ratios |
+| ------------------ | ----------------------------------------- | ------------------------------- |
+| write, 10M settled | 0.98x to 1.18x                            | 0.92x to 1.25x                  |
+| space, 10M settled | 0.92x to 1.10x                            | 0.85x to 1.20x                  |
+| write, 1M settled  | 1.00x to 1.30x                            | 0.95x to 1.40x                  |
+| space, 1M settled  | 0.92x to 1.10x                            | 0.88x to 1.15x                  |
+
+Expected verdict under the every-run rule: **not met**. Write at 1M is
+expected to put at least one run above 1.20 (the Dec 10 settled 1M runs
+had cell medians of 1.11x to 1.28x, 5 of 8 above, and single runs up to
+1.36x), most likely with round-robin. Write at 10M is expected inside in
+most cells, with round-robin closest to the line (its 10M end-of-run
+medians were 1.15x to 1.17x on Dec 10). Space is expected inside at both
+sizes.
+
+## Choices the draft left open, settled here
+
+- **Sizes and rule** (control, Dec 22): both sizes scored, every run at
+  most 1.20, the grandparent-boundary option off.
+- **Configurations:** all four of this engine's are scored. Scoring only
+  the default and the RocksDB-matched one (1 thread, min-overlap) would be
+  easier to meet and is not used.
+- **Jobs:** 6 jobs per workload with one round each, for runner-to-runner
+  spread, rather than 3 jobs with 2 rounds. Each job index is a different
+  runner draw; within-runner repeats are not measured.
+- **Dispatch, re-dispatch and incomplete cells:** as above. These were not
+  in the draft.
