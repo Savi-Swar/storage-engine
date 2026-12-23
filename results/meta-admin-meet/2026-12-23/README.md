@@ -117,7 +117,7 @@ variable (`PROFILE`, `TAG` in `runner.txt`):
 
 The symmetric hold, at `3d68ec9`. `verify.sh` runs the three tests
 together alone (beside 16 burners) and all 15 tests at once (beside 4),
-and keeps every run's whole output in `full.log`. A run fails if any of
+and keeps every run's whole output in `full.txt`. A run fails if any of
 the three tests' threads panicked, or, for the three alone, if the binary
 exited nonzero:
 

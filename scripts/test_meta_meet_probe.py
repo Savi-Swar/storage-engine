@@ -128,7 +128,7 @@ class MetaMeetProbe(unittest.TestCase):
         claim = re.compile(r"\| (\S+) i=\d+ \| test (\w+) \.\.\. first claim: the (\w+) admin")
         orders = {}
         for folder, build in (("verify2-release", "release"), ("verify2-debug", "debug")):
-            log = (DIR / folder / "full.log").read_text()
+            log = (DIR / folder / "full.txt").read_text()
             counts = {}
             for line in log.splitlines():
                 m = run.match(line)
