@@ -93,10 +93,14 @@ The first version of this change held only the rebalance admin's first
 claim. Verifier 1 pointed out the order it missed: a tick admin that
 claims first makes every move alone, and that test fails where main's
 passed. In every instrumented run here the rebalance admin claimed first,
-but that is timing too. Two more tests start one admin 1 s late, so each
-order runs on every `cargo test`.
+but that is timing too. Two more tests start one admin 1 s late, which
+makes that admin's order usual on every `cargo test`, not certain: a tick
+admin whose sizes take longer than 1 s still loses the first claim to a
+late rebalance admin, and the test passes either way. The counts below say
+which order each test ran.
 
-The verification below ran on that first version, at `ccb7905`.
+The first verification table ran on the first version, at `ccb7905`; the
+second, on the symmetric hold, at `3d68ec9`.
 
 ## Verification of the change
 
@@ -110,3 +114,22 @@ variable (`PROFILE`, `TAG` in `runner.txt`):
 | `verify-release/` | release | all 13 tests at once, 4 burners | 9    | 9           |
 | `verify-debug/`   | debug   | test alone, 16 burners          | 99   | 99          |
 | `verify-debug/`   | debug   | all 13 tests at once, 4 burners | 11   | 11          |
+
+The symmetric hold, at `3d68ec9`. `verify.sh` runs the three tests
+together alone (beside 16 burners) and all 15 tests at once (beside 4),
+and keeps every run's whole output in `full.log`. A run fails if any of
+the three tests' threads panicked, or, for the three alone, if the binary
+exited nonzero:
+
+| folder             | build   | how                             | runs | passed |
+| ------------------ | ------- | ------------------------------- | ---- | ------ |
+| `verify2-release/` | release | the three tests, 16 burners     | 26   | 26     |
+| `verify2-release/` | release | all 15 tests at once, 4 burners | 7    | 7      |
+| `verify2-debug/`   | debug   | the three tests, 16 burners     | 20   | 20     |
+| `verify2-debug/`   | debug   | all 15 tests at once, 4 burners | 6    | 6      |
+
+Which admin claimed first, in the runs of the three tests alone (each
+test prints it): both at once, the rebalance admin in 46 of 46; the
+rebalance admin 1 s late, the tick admin in 46 of 46; the tick admin 1 s
+late, the rebalance admin in 46 of 46. In the all-15 runs the lines do
+not say which test printed them.
