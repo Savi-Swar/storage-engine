@@ -72,6 +72,7 @@ Further limits are listed under [Limits](#limits) and in each section below.
 | MVCC snapshots + SI transactions (Jun to Aug item, pulled forward) | zero anomalies at SI | snapshots, atomic batches, optimistic SI and serializable modes, 10 tests incl. write skew and phantoms | single shard implemented |
 | Cross-shard transactions (Jun to Aug item) | zero anomalies at SI | two-phase commit over Raft groups (Percolator-style, timestamp oracle in the leftmost shard); concurrent transfers across two shards keep every snapshot total exact; readers finish transactions whose client died; Jepsen transaction mode on real processes: 0 anomalies in the first 8 minutes of fault injection, then the 50-hour campaign found one (run 47379305915, seed 591500001: a stale read; the final total was 814 against 800, 14 too high, consistent with a lost update; 592 audits flagged) | 50 h clean at one commit, one issue open: 50 h of transactional fault campaigns (304 chunks, run 47528535976) at `c468b48` found 0 SI violations and 0 chunks with an unplanned node outage; one possible cause of a crash-test stale read is fixed, not shown to be its cause (below). The first campaign's anomaly is attributed to a snapshot install cut short by a kill (the suspected source; PR 19 repairs an install that a crash interrupted, and PR 20 fixes a separate bug in peer-address learning). Replays of its seed are weak evidence either way: 24 of 24 clean on the code it failed on, 1 failure in 23 after PR 14's fixes, and 24 of 24 clean after PR 19 and PR 20 |
 | SQL subset (Sep to Nov item, pulled forward) | DDL, DML, SELECT with WHERE/GROUP BY/ORDER BY/LIMIT/JOIN, indexes | all of it on the row path, every statement one MVCC transaction; 1,500-step randomized differential test vs an in-memory model | row path done; columnar path and performance not measured |
+| Secondary indexes (Jun to Aug item) | index entries consistent with rows across shards | client-side `IndexedTable` over the cross-shard transactions: row and entries in one transaction, lookups at one snapshot, unique indexes; cluster tests for entries on another shard, moved entries, concurrent writers, racing unique inserts, a coordinator killed mid-commit, and a split inside an index ([Secondary indexes](#secondary-indexes-on-the-sharded-store)) | implemented client-side; no backfill of existing rows; not measured |
 | Range sharding (Mar to May item) | split and merge under load | online split through the shard's Raft log, no data copied; stale clients redirected (corrected 2026-12-13: see Range sharding); cross-shard scans; membership change over the wire; node join, replica moves and rebalance; split by size; merge under concurrent writes with 0 acknowledged writes lost | split, merge, rebalance done (3 to 4 nodes, functional); 10-node throughput target not measured |
 | Tick aggregates within 1.5x of DuckDB (Jun to Aug item) | 1.5x on the 1B-row set | all 5 queries faster than DuckDB with chunk statistics (q4 2.0 ms against 445 ms); with statistics off q4 is 7.14x slower | met as the query is asked; the scan under q4 is not (Dec 8 slot, not quiet) |
 | Write and space amplification within 20% of RocksDB (Mar to May item) | 20% | laptop study, workload A: 1.19x write, 1.05x space with 4 compaction threads (medians of 3, either picker; one round-robin run 1.28x); 1.23x with the defaults. After the flush change, on a Linux runner with a 10,000,000-operation run phase, A and F: write 0.96x to 1.09x in all 8 configurations; space 1.05x to 1.18x in 7 of 8 and 1.22x with the defaults on F. Rerun on Dec 10 on another runner, RocksDB with its statistics off, 10,000,000 operations: write 1.09x to 1.17x and space 0.95x to 1.03x, all 8; at 1,000,000 operations one configuration was outside (1.28x write, 1.66x space), very likely read while compactions were still running (the signature a settle removed in a later run on another runner; those runs were not measured again). Read after a settle, 1,000,000 operations give space 0.96x to 1.03x, all 8 inside, and write 1.11x to 1.28x, 5 of 8 outside | write: met on A and F at 10,000,000 operations in both runner studies, not at 1,000,000 settled (5 of 8 outside); space: met at 10,000,000 operations in all 8 configurations on Dec 10, in 7 of 8 on Dec 8 (not with the defaults on F); RocksDB's bytes are the same with its statistics on and off ([Compaction study](#compaction-study)) |
@@ -884,6 +885,28 @@ behind the snapshot its log records rebuilds it at start, and refuses to
 start only if it can't; reads and status refuse while the engine is behind
 the applied index; and a batch that would skip entries stops the process with a message naming both indexes
 ([PR 35](https://github.com/Savi-Swar/storage-engine/pull/35)).
+
+### Secondary indexes on the sharded store
+
+`IndexedTable` (`src/replicated/index.rs`) adds secondary indexes over the
+cross-shard transactions, on the client, with no server change. An index
+entry routes by its own key (`x/<table>/<index>/`, then the value and
+the primary key, escaped so they sort in value order), so it
+usually lives on another shard than its row; the row and every entry it
+changes are written in one transaction, so an update that moves a row to
+a new value deletes the old entry and writes the new one atomically. A
+lookup reads the entries and their rows at one snapshot: a plain scan of
+the entries' raw rows finds candidates, and the transactional read decides
+which are live, resolving any lock a dead client left. Unique indexes key
+the entry by value alone, so first-committer-wins lets only one of two
+concurrent inserts of a value commit. `tests/index.rs` runs on three real
+nodes with rows and entries on different shards: readers never see a moved
+row under both values or neither, concurrent writers of one row lose no
+update and leave exactly one entry, racing unique inserts commit once, a
+coordinator killed mid-commit is rolled back or forward by readers, and
+lookups cross a split inside an index. Index creation on existing data
+(backfill) and garbage collection of old entry versions are not built;
+lookups are not measured. Design: `docs/secondary-indexes.md`.
 
 ### Deterministic simulation
 
