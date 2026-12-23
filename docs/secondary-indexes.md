@@ -242,6 +242,13 @@ state.
   that reads an index and writes elsewhere can write skew, as any
   snapshot-isolation transaction can (`docs/txn-2pc.md`, open question 2).
 - **Garbage collection** of old entry versions (see "Cost").
+- **Lookups that see what is missing.** A lookup checks the entries it
+  finds, so a row whose entry is missing is invisible to it; only
+  `audit` reports that. A lookup also trusts the pk an entry stores, not
+  the pk in its key: with entries `(a, r1)` and `(a, r2)` both storing
+  `r2`, `lookup("a")` would return `r2` twice and no error. The write
+  path never makes either; they arise only from hand-written data, and
+  `audit` reports both.
 - **The SQL layer on the sharded store.** `src/sql/` stays single-node.
 - **Covering indexes and multi-column helpers.** An index value is one
   byte string; the extractor can concatenate columns with an
@@ -301,8 +308,14 @@ Cluster (`tests/index.rs`, three real nodes, shards split so `r/` and
     transactions, bypassing `IndexedTable`: a plain entry naming a row
     whose value differs, one naming a missing row, unique entries of both
     kinds, a row whose entry was deleted, and an entry key naming one row
-    whose value names another. Lookups on both index kinds and the audit
-    report each as `Inconsistent`.
+    whose value names another. Who reports each as `Inconsistent`:
+    - wrong value (plain): `lookup`, `range` and `audit`;
+    - missing row (plain): `lookup` and `audit`;
+    - both unique cases: `lookup` and `audit`;
+    - a row whose entry was deleted: `audit` only; a lookup finds no
+      entry, so it returns nothing;
+    - key and stored pk naming different rows: `audit` only, the only
+      call the test makes for this case.
 11. **Unique range bounds.** `range` on a unique index includes an entry
     equal to `lo` and excludes one equal to `hi`, committed or the
     transaction's own (with a unit test of `Transaction::written_range`'s
