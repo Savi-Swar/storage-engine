@@ -48,3 +48,18 @@ The RocksDB test fills 100,000 records, keeps `> 4`, and adds that L0
 holds exactly RocksDB's flush-job count (as the test of this engine already
 requires `files == flushes`). `scripts/test_l0_probe.py` recomputes the
 table from `probe-lines.txt`.
+
+## Verification of the change
+
+On offload, at the branch head `3570f57` (`verify/`):
+
+- Run 51284122599 (`verify/clippy-run-summary.txt`, an AMD EPYC 9V45):
+  `cargo clippy --all-targets --features rocksdb-bench -- -D warnings`
+  rc 0, and the harness tests with RocksDB 26 of 26. Its script then
+  stopped (rc 3) on a wrong pattern for the test binary's path.
+- Run 51286414823 (`verify/verify.sh`, `verify/summary.txt`, an Intel Xeon
+  6975P-C): the harness tests 26 of 26 again, then the RocksDB test alone
+  100 times, 100 passed. With `--no-compaction` made to leave auto
+  compactions on, the test failed 5 of 5, at the new `files == flush_jobs`
+  assertion (line 1949 of the mutated file, one line up from the
+  original's 1950).
