@@ -236,8 +236,13 @@ fn a_reader_never_sees_a_moved_entry_twice_or_not_at_all() {
     // loaded machine): the invariant is the test, the counts only show
     // that the two ran together.
     let deadline = Instant::now() + Duration::from_secs(120);
+    // A thread that panicked ends the wait: its failure is the result.
+    let all_running = |w: &std::thread::JoinHandle<()>, rs: &[std::thread::JoinHandle<()>]| {
+        !w.is_finished() && rs.iter().all(|r| !r.is_finished())
+    };
     while (moves.load(Ordering::Relaxed) < 40 || snapshots.load(Ordering::Relaxed) < 40)
         && Instant::now() < deadline
+        && all_running(&writer, &readers)
     {
         std::thread::sleep(Duration::from_millis(20));
     }
