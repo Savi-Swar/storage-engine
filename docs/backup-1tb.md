@@ -54,8 +54,8 @@ The Dec 4 records (results/backup/, 31,458,601,200 bytes = 29.3 GiB in
 | 3                       | results/backup/1796403370.json          | 297.2        | 1.96     | 337.6         | 1.73     |
 
 "x needed" is 582.5 divided by the measured rate. The two runs the README
-uses need 1.73x to 1.96x more throughput. The first run, on the busiest
-machine, was the fastest; section 4 explains why that ordering is what
+uses need 1.73x to 1.96x their measured throughput. The first run, on
+the busiest machine, was the fastest; section 4 explains why run order
 matters.
 
 ## 3. Feasibility: can 1 TB be measured here?
