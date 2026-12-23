@@ -1,9 +1,14 @@
-# Hand mutants of score.py after the addendum of 2026-12-23 (34; the first 22 repeat d25be6e's list, adapted to the gated scorer)
+# Hand mutants of score.py, 48, all run against the score.py committed with this file
+# (identical to 5e889f4's) and scripts/test_backup_runner_score.py as committed with it, except
+# that test_c6_misses_when_a_last_quarter_rate_cannot_be_read was added after the first 47 ran;
+# adding a test cannot let a killed mutant survive. Each mutant edits one place, runs the test
+# file under timeout 120, and score.py is restored from a copy (cmp checked) after each.
 rc=1 killed | C1 low edge exclusive
 rc=1 killed | C1 high edge open
 rc=1 killed | C2 uses backup median
 rc=1 killed | C3 drops restore
 rc=1 killed | C3 any instead of all
+rc=1 killed | C3_MIN 0.80
 rc=1 killed | C4 drops pause
 rc=1 killed | C4 pause strict
 rc=1 killed | C4 drops io share
@@ -14,39 +19,35 @@ rc=1 killed | sizes ignore ceiling after
 rc=1 killed | C6 backup only
 rc=1 killed | last quarter from 50%
 rc=1 killed | C7 ignores restore
-rc=1 killed | C7 groups other runners (verifier)
+rc=1 killed | C7 groups other runners
 rc=1 killed | C7 called with 2 full runners
 rc=1 killed | MIN_ROUNDS 6
 rc=1 killed | runners not required
 rc=1 killed | projection uses faster rate
 rc=1 killed | row met when under 30
 rc=1 killed | all ignores C7
-rc=1 killed | C3_MIN 0.80
 rc=1 killed | gate: no commit check
 rc=1 killed | gate: IDX 0 allowed
 rc=1 killed | gate: IDX 5 allowed
 rc=1 killed | gate: rows unchecked
-rc=1 killed | gate: keeps first attempt
-rc=1 killed | gate: non-numeric ok (after adding test_a_folder_not_named_by_run_id_is_excluded)
+rc=1 killed | gate: non-numeric ok
 rc=1 killed | gate: drops unchecked
 rc=1 killed | gate: drops subset ok
 rc=1 killed | adjusted tail: no in-flight removed
 rc=1 killed | adjusted tail gates C6
 rc=1 killed | lowest ratio is max
-
-# After addendum item 6 (re-dispatch rule and round folders): 15 hand mutants
+rc=1 killed | adjusted projection uses faster rate
 rc=1 killed | redispatch: always take last
+rc=1 killed | redispatch: always take first
 rc=1 killed | redispatch: any rc replaceable
 rc=1 killed | redispatch: absent not replaceable
 rc=1 killed | redispatch: 103 not replaceable
+rc=1 killed | redispatch: 124 not replaceable
 rc=1 killed | redispatch: 137 not replaceable
-rc=1 killed | redispatch: extras scored too
+rc=1 killed | redispatch: extras not listed
 rc=1 killed | redispatch: two re-dispatches allowed
-rc=1 killed | redispatch: run-id order is name order
-rc=1 killed | rows gate dropped
-rc=1 killed | round4 allowed
-rc=1 killed | two records allowed
-rc=1 killed | drops unchecked
-rc=1 killed | commit unchecked
-rc=1 killed | non-numeric ok
-rc=1 killed | IDX 0 ok
+rc=1 killed | redispatch: name order
+rc=1 killed | rounds: round4 allowed
+rc=1 killed | rounds: two records allowed
+rc=1 killed | C4 drops crc share
+rc=1 killed | C6 drops the last-quarter None check (after adding test_c6_misses_when_a_last_quarter_rate_cannot_be_read)

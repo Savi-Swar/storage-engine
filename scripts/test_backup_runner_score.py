@@ -98,8 +98,17 @@ class Calling(unittest.TestCase):
         self.assertFalse(out["called"])
         self.assertEqual(set(out["verdicts"].values()), {"not called"})
         self.assertEqual(out["row_1tb"]["status"], "not measured")
-        recs = study(runners=2, rounds=5)  # 10 rounds on 2 runners
-        self.assertFalse(scored(recs)["called"])
+        # 12 rounds on 2 runners, built past rounds_of (whose gates allow at
+        # most 3 rounds per IDX): MIN_ROUNDS holds, MIN_RUNNERS does not.
+        with tempfile.TemporaryDirectory() as t:
+            write_runs(t, study())
+            rounds, _ = score.rounds_of(t, COMMIT)
+        names = sorted({r["attempt"] for r in rounds})
+        for r in rounds:
+            r["attempt"] = names[names.index(r["attempt"]) % 2]
+        out = score.score(rounds)
+        self.assertEqual((out["n_rounds"], out["n_runners"], out["called"]), (12, 2, False))
+        self.assertEqual(set(out["verdicts"].values()), {"not called"})
 
     def test_nine_rounds_on_three_runners_is_called(self):
         out = scored(study(runners=3))
@@ -189,6 +198,14 @@ class Claims(unittest.TestCase):
             v = self.one_round(slow(step, 3.0))
             self.assertEqual(v["C6"], "missed", step)
         self.assertEqual(self.one_round(slow("backup", 1.0))["C6"], "met")
+
+    def test_c6_misses_when_a_last_quarter_rate_cannot_be_read(self):
+        # one progress point at t = 0: no last-quarter window, so C6 cannot be met
+        for step in ("backup", "restore"):
+            def edit(r, step=step):
+                r[step]["trace"]["progress"] = [[0.0, r[step]["bytes"]]]
+            v = self.one_round(edit)
+            self.assertEqual((v["C6"], v["C3"]), ("missed", "met"), step)
 
     def test_c7_compares_each_runner_with_itself(self):
         # Runners at different levels: one runner's three rounds all at 0.7x is
