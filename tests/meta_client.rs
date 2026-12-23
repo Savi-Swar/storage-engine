@@ -820,8 +820,14 @@ fn a_shard_without_a_quorum_for_longer_than_the_probe_is_tried_until_it_answers(
     let deadline = Instant::now() + Duration::from_secs(30);
     while FETCHES.load(Ordering::SeqCst) < 2 {
         assert!(
+            !writer.is_finished(),
+            "the write ended, done or given up, after {} fetches while the shard had no quorum",
+            FETCHES.load(Ordering::SeqCst)
+        );
+        assert!(
             Instant::now() < deadline,
-            "the writer never asked the meta group"
+            "the writer asked the meta group {} times in 30 s",
+            FETCHES.load(Ordering::SeqCst)
         );
         std::thread::sleep(Duration::from_millis(10));
     }
