@@ -24,7 +24,10 @@ test's injected hold is now 4 s (it must outlast the old fixed wait of
 
 `slow_ticks.py` makes the server loop schedule each tick a multiple of its
 interval while `cfg.tick`, which converts a hold's milliseconds into ticks,
-stays 5 ms: ticks running late, as on that runner. Each file is the
+stays 5 ms: ticks running late, as on that runner. It takes the factor as an argument
+(default 8); the 5x runs passed 5 (as first committed, the script was
+hard-coded to 8x and the 5x runs were a hand edit). All runs here were
+local, on the Mac (Apple Silicon), not on a CI runner. Each file is the
 `--nocapture` output of the one test.
 
 | run | injection | result |

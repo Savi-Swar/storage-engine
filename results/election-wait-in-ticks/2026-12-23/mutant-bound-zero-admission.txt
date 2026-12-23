@@ -1,0 +1,36 @@
+   Compiling storage-engine v0.1.0 (<home>/Projects/.storage-session-tools/wt-elect)
+    Finished `release` profile [optimized + debuginfo] target(s) in 57.96s
+     Running tests/admission.rs (target/release/build/storage-engine/2206e10d7a9cc7ab/out/admission-2206e10d7a9cc7ab)
+
+running 3 tests
+test a_burst_of_writes_is_bounded_in_the_queue_and_does_not_starve_the_ticks ... FAILED
+test a_read_flood_at_a_slowed_leader_is_refused_past_the_queue_bound ... FAILED
+test a_leader_that_cannot_commit_holds_at_most_the_pending_bound ... FAILED
+
+failures:
+
+---- a_burst_of_writes_is_bounded_in_the_queue_and_does_not_starve_the_ticks stdout ----
+
+thread 'a_burst_of_writes_is_bounded_in_the_queue_and_does_not_starve_the_ticks' (138437955) panicked at tests/common/mod.rs:186:13:
+shard 0 has no leader after 1 ticks on every replica (bound 0)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- a_read_flood_at_a_slowed_leader_is_refused_past_the_queue_bound stdout ----
+
+thread 'a_read_flood_at_a_slowed_leader_is_refused_past_the_queue_bound' (138437957) panicked at tests/common/mod.rs:186:13:
+shard 0 has no leader after 2 ticks on every replica (bound 0)
+
+---- a_leader_that_cannot_commit_holds_at_most_the_pending_bound stdout ----
+
+thread 'a_leader_that_cannot_commit_holds_at_most_the_pending_bound' (138437956) panicked at tests/common/mod.rs:186:13:
+shard 0 has no leader after 2 ticks on every replica (bound 0)
+
+
+failures:
+    a_burst_of_writes_is_bounded_in_the_queue_and_does_not_starve_the_ticks
+    a_leader_that_cannot_commit_holds_at_most_the_pending_bound
+    a_read_flood_at_a_slowed_leader_is_refused_past_the_queue_bound
+
+test result: FAILED. 0 passed; 3 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.16s
+
+error: test failed, to rerun pass `--test admission`

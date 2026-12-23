@@ -39,6 +39,9 @@ fn a_leader_with_a_disk_slower_than_its_tick_still_serves_and_stops() {
     for id in 1..=3 {
         cl.start_node(id, nodes.clone(), false);
     }
+    // The 2 to 4 s election is waited for in ticks; the client's timeout
+    // below then covers its request, not the election (PR 186's sweep).
+    cl.wait_for_leader(0);
     let admin = Admin::new(ShardMap::single(nodes.clone()));
     let mut c = ShardedClient::new(admin.map.clone());
     c.timeout = Duration::from_secs(20);
@@ -110,6 +113,9 @@ fn a_flood_of_queued_requests_does_not_starve_the_leaders_ticks() {
     for id in 1..=3 {
         cl.start_node(id, nodes.clone(), false);
     }
+    // The 2 to 4 s election is waited for in ticks; the client's timeout
+    // below then covers its request, not the election (PR 186's sweep).
+    cl.wait_for_leader(0);
     let admin = Admin::new(ShardMap::single(nodes.clone()));
     let mut c = ShardedClient::new(admin.map.clone());
     c.timeout = Duration::from_secs(20);
@@ -131,6 +137,14 @@ fn a_flood_of_queued_requests_does_not_starve_the_leaders_ticks() {
     let took = started.elapsed();
     let due = took.as_secs_f64() / 0.005;
     let share = ticks as f64 / due;
+    // Past libtest's capture, as in admission.rs: CI logs show the share.
+    {
+        use std::io::Write;
+        let _ = writeln!(
+            std::io::stderr(),
+            "TICK-SHARE slow_disk flood: {share:.3} ({ticks} of {due:.0} due in {took:?}; floor 0.6)"
+        );
+    }
     eprintln!(
         "tick share {share:.3}: {ticks} ticks of {due:.0} due in {took:?}; {resent} gets resent"
     );

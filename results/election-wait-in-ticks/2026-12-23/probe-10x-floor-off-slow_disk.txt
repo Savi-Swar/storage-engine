@@ -1,0 +1,11 @@
+   Compiling storage-engine v0.1.0 (<home>/Projects/.storage-session-tools/wt-elect)
+    Finished `release` profile [optimized + debuginfo] target(s) in 3.89s
+     Running tests/slow_disk.rs (target/release/build/storage-engine/7f197bb2a70da0ba/out/slow_disk-7f197bb2a70da0ba)
+
+running 1 test
+tick share 0.100: 13 ticks of 130 due in 649.169125ms; 0 gets resent
+late serves peak 0
+test a_flood_of_queued_requests_does_not_starve_the_leaders_ticks ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1 filtered out; finished in 22.39s
+

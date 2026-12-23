@@ -93,6 +93,9 @@ fn a_burst_of_writes_is_bounded_in_the_queue_and_does_not_starve_the_ticks() {
     for id in 1..=3 {
         cl.start_node(id, nodes.clone(), false);
     }
+    // The 2 to 4 s election is waited for in ticks; the client's timeout
+    // below then covers its request, not the election (PR 186's sweep).
+    cl.wait_for_leader(0);
     let admin = Admin::new(ShardMap::single(nodes.clone()));
     let mut c = ShardedClient::new(admin.map.clone());
     c.timeout = Duration::from_secs(20);
@@ -151,6 +154,15 @@ fn a_burst_of_writes_is_bounded_in_the_queue_and_does_not_starve_the_ticks() {
     let took = started.elapsed();
     let due = took.as_secs_f64() / 0.005;
     let share = ticks as f64 / due;
+    // Written past libtest's capture (it captures only the print macros),
+    // so a passing run's share shows in CI logs beside the 0.1 floor.
+    {
+        use std::io::Write;
+        let _ = writeln!(
+            std::io::stderr(),
+            "TICK-SHARE admission burst: {share:.3} ({ticks} of {due:.0} due in {took:?}; floor 0.1)"
+        );
+    }
     let queued_peak = status.admission.queued_peak.load(Ordering::Relaxed);
     let late = status.late_applies_peak.load(Ordering::Relaxed);
     let late_rounds = status.late_rounds_peak.load(Ordering::Relaxed);
@@ -224,6 +236,9 @@ fn a_leader_that_cannot_commit_holds_at_most_the_pending_bound() {
     for id in 1..=3 {
         cl.start_node(id, nodes.clone(), false);
     }
+    // The 2 to 4 s election is waited for in ticks; the client's timeout
+    // below then covers its request, not the election (PR 186's sweep).
+    cl.wait_for_leader(0);
     let admin = Admin::new(ShardMap::single(nodes.clone()));
     let mut c = ShardedClient::new(admin.map.clone());
     c.timeout = Duration::from_secs(20);
@@ -353,6 +368,9 @@ fn a_read_flood_at_a_slowed_leader_is_refused_past_the_queue_bound() {
     for id in 1..=3 {
         cl.start_node(id, nodes.clone(), false);
     }
+    // The 2 to 4 s election is waited for in ticks; the client's timeout
+    // below then covers its request, not the election (PR 186's sweep).
+    cl.wait_for_leader(0);
     let admin = Admin::new(ShardMap::single(nodes.clone()));
     let mut c = ShardedClient::new(admin.map.clone());
     c.timeout = Duration::from_secs(20);
