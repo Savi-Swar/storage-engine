@@ -1755,11 +1755,35 @@
    ]
   },
   {
-   "text": "while each run wrote about 63 GB to the same SSD;",
+   "text": "Backup throughput fell run by run (594, 334, 297 MiB/s) while each run wrote about 63 GB to the same SSD; restore's did not (503, 323, 338 MiB/s), so it rose between the two runs used.",
    "checks": [
+    {
+     "value": "594",
+     "expr": "f(load('results/backup/excluded/1796402935.json')['backup_mib_s'], '.0f')"
+    },
+    {
+     "value": "334",
+     "expr": "f(load('results/backup/1796403149.json')['backup_mib_s'], '.0f')"
+    },
+    {
+     "value": "297",
+     "expr": "f(load('results/backup/1796403370.json')['backup_mib_s'], '.0f')"
+    },
     {
      "value": "63",
      "expr": "f(2 * load('results/backup/1796403149.json')['backup']['bytes'] / 1e9, '.0f')"
+    },
+    {
+     "value": "503",
+     "expr": "f(load('results/backup/excluded/1796402935.json')['restore_mib_s'], '.0f')"
+    },
+    {
+     "value": "323",
+     "expr": "f(load('results/backup/1796403149.json')['restore_mib_s'], '.0f')"
+    },
+    {
+     "value": "338",
+     "expr": "f(load('results/backup/1796403370.json')['restore_mib_s'], '.0f')"
     }
    ]
   },

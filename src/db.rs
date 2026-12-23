@@ -403,6 +403,10 @@ pub struct Db {
     threads: Mutex<Vec<JoinHandle<()>>>,
 }
 
+/// Present in a directory while `backup::restore` is writing it; `Db::open`
+/// refuses a directory that has it.
+pub const RESTORE_MARKER: &str = "RESTORING";
+
 impl Db {
     pub fn open(path: impl AsRef<Path>, opts: Options) -> Result<Db> {
         Self::open_with(path, opts, RaceHooks::default())
@@ -410,6 +414,18 @@ impl Db {
 
     fn open_with(path: impl AsRef<Path>, opts: Options, race: RaceHooks) -> Result<Db> {
         let dir = path.as_ref().to_path_buf();
+        // A restore writes this marker before its first file and removes it
+        // after its last (`backup::restore`). Refuse before touching the
+        // directory: opening would treat it as a database with tables
+        // missing, or as a new empty one, and delete what was copied.
+        if dir.join(RESTORE_MARKER).exists() {
+            return corrupt(format!(
+                "{}: a restore into this directory did not finish ({} is present); \
+                 delete the directory and restore again",
+                dir.display(),
+                RESTORE_MARKER
+            ));
+        }
         fs::create_dir_all(&dir)?;
         let Some(lock) = rt::lock_file(&dir.join("LOCK"))? else {
             return Err(Error::Locked);
