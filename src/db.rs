@@ -252,6 +252,11 @@ pub struct PickRecord {
     pub level_in_flight: u64,
     /// Compactions in flight when this one was picked.
     pub running: usize,
+    /// The engine's score for `level` at the pick (`level_score`): its
+    /// size over its target, less `level_in_flight` first when
+    /// `Options::score_less_in_flight` is on. A size-triggered pick is made
+    /// only at a score of 1.0 or more.
+    pub score: f64,
     /// `level >= 1`: the lowest `parent bytes / own bytes` any file of
     /// `level` had in the version the pick read (what a min-overlap pick
     /// that ignored running compactions would take). 0 for L0.

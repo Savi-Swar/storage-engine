@@ -66,6 +66,9 @@ fn check(threads: usize, pick: CompactionPick, trace: bool) {
     for p in &s.picks {
         assert_eq!(p.out_level, p.level + 1, "{p:?}");
         assert!(p.level_in_flight <= p.level_size, "{p:?}");
+        // Off (the default): the engine scores the level whole.
+        let whole = p.level_size as f64 / p.level_target as f64;
+        assert!((p.score - whole).abs() < 1e-12, "{p:?}");
         assert!(p.running < threads.max(1), "{p:?}");
         assert!(!p.trivial || p.parent_bytes == 0, "{p:?}");
         if p.level >= 1 && p.inputs == 1 {
@@ -135,6 +138,31 @@ fn over_picks(pick: CompactionPick, score_less_in_flight: bool) -> (usize, usize
             .unwrap();
     }
     let s = db.stats();
+    // The score the engine picked by, against the trace's own figures: a
+    // score computed any other way (in-flight bytes taken twice, or from
+    // another level) fails here whenever something is in flight.
+    let mut with_in_flight = 0;
+    for p in &s.picks {
+        let less = if score_less_in_flight {
+            p.level_in_flight
+        } else {
+            0
+        };
+        let want = (p.level_size - less) as f64 / p.level_target as f64;
+        assert!(
+            (p.score - want).abs() < 1e-12,
+            "{pick:?} {score_less_in_flight}: {p:?}"
+        );
+        assert!(
+            p.score >= 1.0,
+            "a background pick below a score of 1.0: {p:?}"
+        );
+        with_in_flight += usize::from(p.level_in_flight > 0);
+    }
+    assert!(
+        with_in_flight > 0,
+        "{pick:?}: no pick saw anything in flight"
+    );
     let deep = s.picks.iter().filter(|p| p.level >= 1).count();
     let over = s
         .picks
@@ -142,6 +170,12 @@ fn over_picks(pick: CompactionPick, score_less_in_flight: bool) -> (usize, usize
         .filter(|p| p.level_size - p.level_in_flight < p.level_target)
         .count();
     (deep, over)
+}
+
+#[test]
+fn levels_are_scored_whole_by_default() {
+    assert!(!Options::default().score_less_in_flight);
+    assert!(!Options::small_for_tests().score_less_in_flight);
 }
 
 #[test]

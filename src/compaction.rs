@@ -208,6 +208,7 @@ impl DbInner {
                 .map(|r| r.input_size)
                 .sum(),
             running: running.len(),
+            score: self.level_score(v, c.level, running),
             best_overlap_ratio: if c.level == 0 {
                 0.0
             } else {
