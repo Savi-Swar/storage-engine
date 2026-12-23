@@ -167,3 +167,72 @@ showed. In no grid row does the projection come under 30 minutes.
   happens past that (a provider's burst budget running out) is not seen.
 - 4 runners, CPU model not chosen; the machine record names each.
 - No claim about the laptop, about any other filesystem, or about 1 TB.
+
+## Addendum, 2026-12-23 (before any scored job)
+
+Verifier 1's review of d25be6e. Everything above is unchanged; no band
+moves. Changes are this addendum, tests, and stricter-only gates and
+non-scoring figures in `score.py`. The scored jobs run at the commit that
+carries this addendum, and that commit is `score.py`'s second argument.
+
+1. **C6 reads high by construction.** A `progress` point is written when
+   a file completes (after its `sync_all`), on 8 threads. At the last
+   point below 75% of the bytes, 7 other files are in flight, and the
+   bytes they had already written count toward the last quarter.
+   - On the two exploratory cold benches the raw last-quarter rate over
+     the step's rate is 1.124 and 1.178 (8573C backup, restore) and 1.044
+     and 1.146 (9V45). The "1.04 to 1.18" expected in the claims table is
+     this artifact, not a speed-up.
+   - Size: Verifier 1 estimates 248 to 336 MiB of in-flight bytes in the
+     2,052 to 2,102 MiB credited to the last quarter (12% to 16%), with a
+     bound of 7 files, about 457 MiB (+22%). With its estimate removed the
+     four ratios are 0.955, 0.989, 0.918 and 0.988. The first quarter
+     shows the mirror: 0.82 to 0.92 of the mean.
+   - So a met C6 says the tail was not slower than about 0.70 x the
+     step's rate (0.80 / 1.14), not 0.80 x. The 0.80 band stays as pushed.
+   - `score.py` now reports, not scoring, `backup_tail_adjusted_mib_s`
+     and `restore_tail_adjusted_mib_s`: the last-quarter rate less half a
+     mean file per other thread (7 x 0.5 x 8 GiB / 126 = 228 MiB here).
+     On the exploratory benches that gives 0.999, 1.050, 0.928 and 1.022
+     of the step's rate. It removes less than Verifier 1's estimate, so it
+     still reads high, by less.
+   - The projection's "slower of the step's rate and its last-quarter
+     rate" therefore picks the step's rate unless the true tail falls
+     under about 0.88 x it. The primary projection stays as pushed: in
+     effect it is at the mean rate. `row_1tb` also reports, not scoring
+     and not primary, `projected_minutes_adjusted_tail` (the slower of
+     the step's rate and the adjusted tail rate): 103.1 minutes for
+     backup and 101.1 for restore on the exploratory benches, against
+     99.3 and 101.1.
+2. **What is scored.** RUNS_DIR is every offload run on storage-engine
+   whose `cmd:` line is the frozen command (`D_GIB=8 ROUNDS=3 IDX=<i>
+   bash results/backup-runner/2026-12-23-scored/job.sh`, IDX 1 to 4) at
+   the scored commit. `score.py RUNS_DIR COMMIT` now excludes, and lists
+   under `excluded` with the reason:
+   - a folder not named by an offload run id;
+   - an attempt whose `commit.txt` line 1 is not COMMIT, or whose
+     `IDX=` line is not 1 to 4;
+   - an attempt whose `job.txt` `source_rows` is not 161,682,476, the
+     count `job.sh` computes at `D_GIB=8`;
+   - a record whose `drop_caches` list is not the five steps in order
+     (none, or a partial list).
+
+   A re-dispatched IDX: only its last attempt (the highest run id) is
+   scored. Every record of the earlier attempt, including rounds it wrote
+   before it was killed, is excluded and listed. Verifier 1's dry run,
+   offload 51447743910 (`D_GIB=1 ROUNDS=1 IDX=0`, `-t 25`), is a
+   verifier dry run, not a scored job; the IDX gate excludes it.
+3. **C3 is a fixed bar, not section 7's noise-floor rule.** Section 7
+   says a backup-to-ceiling ratio differs from 1 only if the gap exceeds
+   the ceiling's own spread in every round. C3 instead asks for 0.85 or
+   more in every round, so "at the plain-copy rate" in the claims table
+   means "at 0.85 or more of it". A met C3 does not say the backup equals
+   the plain copy. The outcome reports the lowest ratio for each step
+   (`lowest_over_ceiling`) and each round's ceiling spread
+   (`ceiling_spreads`), and applies section 7's rule to them as a
+   description, not a claim.
+4. **Corrections.** The warm verify was 8,676 and 39,755 MiB/s, that is
+   8.5 and 38.8 GiB/s, not "8.7 to 38 GiB/s" (section "Claims"). The
+   exploration README now says offload run 51426277704 started (it
+   recorded sudo, drop_caches and the machine) and was cancelled before
+   any build or bench; its folder is now committed.

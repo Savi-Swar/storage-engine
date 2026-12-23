@@ -3,7 +3,9 @@ runner measurement's scorer, on the committed exploratory cold records and
 on copies of them with one field changed."""
 
 import copy
+import hashlib
 import importlib.util
+import re
 import json
 import subprocess
 import sys
@@ -24,14 +26,21 @@ COLD = [
 ]
 
 
-def write_runs(root, records, source_bytes=None):
-    """records: {attempt: [record per round]}; writes job.sh's layout."""
-    for att, recs in records.items():
+COMMIT = "d25be6eee5689d8ee97c239d097174002be92ae0"
+
+
+def write_runs(root, records, source_bytes=None, commit=COMMIT, idx=None, rows=None):
+    """records: {attempt: [record per round]}; writes job.sh's layout. idx maps
+    attempt to its IDX (default: 1, 2, ... in order); rows the source_rows."""
+    for n, (att, recs) in enumerate(records.items(), 1):
         d = Path(root) / att
         (d / "bench").mkdir(parents=True)
+        i = (idx or {}).get(att, n)
+        (d / "commit.txt").write_text(f"{commit}\nIDX={i}\n")
         sb = recs[0]["backup"]["bytes"] if source_bytes is None else source_bytes
-        if sb != "absent":
-            (d / "job.txt").write_text(f"cleanup_secs 1\nsource_rows 1 source_bytes {sb} source_tables 1 source_secs 1\n")
+        r = score.SOURCE_ROWS if rows is None else rows
+        src = f" source_bytes {sb}" if sb != "absent" else ""
+        (d / "job.txt").write_text(f"cleanup_secs 1\nsource_rows {r}{src} source_tables 1 source_secs 1\n")
         for i, rec in enumerate(recs, 1):
             (d / "bench" / f"round{i}").mkdir()
             (d / "bench" / f"round{i}" / "rec.json").write_text(json.dumps(rec))
@@ -55,7 +64,7 @@ def scale_rate(rec, step, factor):
 def scored(records, **kw):
     with tempfile.TemporaryDirectory() as t:
         write_runs(t, records, **kw)
-        return score.score(score.rounds_of(t))
+        return score.score(*score.rounds_of(t, COMMIT))
 
 
 class Explore(unittest.TestCase):
@@ -155,7 +164,8 @@ class Claims(unittest.TestCase):
             r["ceiling"]["after"]["bytes"] -= 1
         for edit in (verify, files, ceiling):
             self.assertEqual(self.one_round(edit)["C5"], "missed", edit.__name__)
-        recs = study()
+        recs = {"51000000000": [copy.deepcopy(COLD[0]) for _ in range(3)], "51000000001": [copy.deepcopy(COLD[0]) for _ in range(3)], "51000000002": [copy.deepcopy(COLD[0]) for _ in range(3)]}
+        self.assertEqual(scored(recs)["verdicts"]["C5"], "met")
         self.assertEqual(scored(recs, source_bytes=COLD[0]["backup"]["bytes"] + 1)["verdicts"]["C5"], "missed")
         self.assertEqual(scored(study(), source_bytes="absent")["verdicts"]["C5"], "missed")
 
@@ -173,6 +183,23 @@ class Claims(unittest.TestCase):
             self.assertEqual(v["C6"], "missed", step)
         self.assertEqual(self.one_round(slow("backup", 1.0))["C6"], "met")
 
+    def test_c7_compares_each_runner_with_itself(self):
+        # Runners at different levels: one runner's three rounds all at 0.7x is
+        # not a slowdown across rounds; one round at 0.7x on one runner is.
+        recs = study()
+        for r in recs[next(iter(recs))]:
+            scale_rate(r, "backup", 0.7)
+            scale_rate(r, "restore", 0.7)
+        out = scored(recs)
+        self.assertEqual(out["verdicts"]["C7"], "met")
+        self.assertTrue(all(x > 0.99 for d in out["c7_ratios"].values() for x in d.values()))
+        recs = study()
+        for att in list(recs)[1:]:
+            for r in recs[att]:
+                scale_rate(r, "backup", 0.7)
+        scale_rate(recs[next(iter(recs))][0], "backup", 0.7)
+        self.assertEqual(scored(recs)["verdicts"]["C7"], "missed")
+
     def test_c7_one_slow_round_on_one_runner(self):
         for step in ("backup", "restore"):
             for factor, want in ((0.79, "missed"), (0.81, "met")):
@@ -180,6 +207,97 @@ class Claims(unittest.TestCase):
                 scale_rate(recs[next(iter(recs))][2], step, factor)
                 v = scored(recs)["verdicts"]
                 self.assertEqual(v["C7"], want, (step, factor))
+
+
+class Gates(unittest.TestCase):
+    def reasons(self, out):
+        return sorted(e["reason"] for e in out["excluded"])
+
+    def test_clean_study_excludes_nothing(self):
+        self.assertEqual(scored(study())["excluded"], [])
+
+    def test_a_dry_run_or_another_commit_is_not_a_runner(self):
+        recs = study()
+        recs["51447743910"] = [copy.deepcopy(COLD[0])]
+        with tempfile.TemporaryDirectory() as t:
+            write_runs(t, {k: v for k, v in recs.items() if k != "51447743910"})
+            write_runs(t, {"51447743910": recs["51447743910"]}, idx={"51447743910": 0})
+            out = score.score(*score.rounds_of(t, COMMIT))
+        self.assertEqual((out["n_runners"], out["n_rounds"]), (4, 12))
+        self.assertEqual(self.reasons(out), ["IDX is not 1 to 4"])
+        out = scored(study(), commit="0" * 40)
+        self.assertEqual(out["n_rounds"], 0)
+        self.assertEqual(len(out["excluded"]), 4)
+        self.assertTrue(all("commit.txt" in r for r in self.reasons(out)))
+
+    def test_a_folder_not_named_by_run_id_is_excluded(self):
+        recs = study(runners=3)
+        recs["dry-run"] = [copy.deepcopy(COLD[0])]
+        out = scored(recs, idx={"dry-run": 4})
+        self.assertEqual((out["n_runners"], out["n_rounds"]), (3, 9))
+        self.assertEqual(self.reasons(out), ["not an offload run id"])
+
+    def test_idx_out_of_range_and_wrong_source_rows(self):
+        recs = study()
+        out = scored(recs, idx={next(iter(recs)): 5})
+        self.assertEqual((out["n_runners"], self.reasons(out)), (3, ["IDX is not 1 to 4"]))
+        out = scored(study(), rows=score.SOURCE_ROWS - 1)
+        self.assertEqual(out["n_rounds"], 0)
+        self.assertEqual(set(self.reasons(out)), {f"source_rows is not {score.SOURCE_ROWS}"})
+
+    def test_a_re_dispatched_index_scores_only_its_last_attempt(self):
+        recs = study()
+        first = next(iter(recs))
+        recs["51999999999"] = [copy.deepcopy(COLD[0])]  # later attempt at IDX 1
+        with tempfile.TemporaryDirectory() as t:
+            write_runs(t, recs, idx={"51999999999": 1})
+            out = score.score(*score.rounds_of(t, COMMIT))
+        self.assertEqual((out["n_runners"], out["n_rounds"]), (4, 10))
+        self.assertEqual([e["attempt"] for e in out["excluded"]], [first])
+        self.assertIn("re-dispatched", out["excluded"][0]["reason"])
+        self.assertNotIn(first, {r["attempt"] for r in out["rounds"]})
+
+    def test_a_record_without_every_drop_is_excluded(self):
+        for drops in (None, [{"before": "backup", "secs": 0.1}]):
+            recs = study()
+            recs[next(iter(recs))][1]["drop_caches"] = drops
+            out = scored(recs)
+            self.assertEqual(out["n_rounds"], 11, drops)
+            self.assertEqual(self.reasons(out), ["page cache not dropped before each step"])
+            self.assertEqual(out["excluded"][0]["record"], "round2")
+
+    def test_the_cli_takes_the_commit(self):
+        with tempfile.TemporaryDirectory() as t:
+            write_runs(t, study())
+            got = subprocess.run([sys.executable, "-I", "-B", str(RUN / "score.py"), t, COMMIT], capture_output=True, text=True, check=True)
+        self.assertEqual(json.loads(got.stdout)["verdicts"]["all"], "met")
+
+
+class Reported(unittest.TestCase):
+    def test_adjusted_tail_lowest_ratio_and_spreads(self):
+        out = scored(study())
+        r = out["rounds"][0]
+        b = COLD[0]["backup"]
+        inflight = (b["threads"] - 1) / 2 * b["bytes"] / b["files"]
+        lq = r["backup_last_quarter_mib_s"]
+        pts = b["trace"]["progress"]
+        k = max(i for i, (t, x) in enumerate(pts) if x < 0.75 * b["bytes"])
+        self.assertAlmostEqual(r["backup_tail_adjusted_mib_s"], lq - inflight / (pts[-1][0] - pts[k][0]) / score.MIB)
+        self.assertLess(r["backup_tail_adjusted_mib_s"], lq)
+        self.assertEqual(out["lowest_over_ceiling"]["restore"], min(c["ceiling"]["restore_over_ceiling"] for c in COLD))
+        self.assertEqual(len(out["ceiling_spreads"]), 12)
+        adj = out["row_1tb"]["projected_minutes_adjusted_tail"]
+        self.assertGreater(adj["backup"], out["row_1tb"]["projected_minutes"]["backup"])
+        want = sorted(
+            score.TIB / (min(x["backup_mib_s"], x["backup_tail_adjusted_mib_s"]) * score.MIB) / 60 for x in out["rounds"]
+        )
+        self.assertAlmostEqual(adj["backup"], (want[5] + want[6]) / 2)
+        # the adjusted tail gates nothing
+        recs = study()
+        for rs in recs.values():
+            for x in rs:
+                x["backup"]["files"] = 1  # makes the in-flight estimate huge
+        self.assertEqual(scored(recs)["verdicts"]["C6"], "met")
 
 
 class Row1TB(unittest.TestCase):
@@ -200,8 +318,8 @@ class Row1TB(unittest.TestCase):
     def test_projection_uses_the_slower_rate(self):
         rec = copy.deepcopy(COLD[0])
         with tempfile.TemporaryDirectory() as t:
-            write_runs(t, {"a": [rec]})
-            rd = score.rounds_of(t)
+            write_runs(t, {"51000000000": [rec]})
+            rd, _ = score.rounds_of(t, COMMIT)
         self.assertGreater(rd[0]["backup_last_quarter_mib_s"], rd[0]["backup_mib_s"])
         want = score.TIB / (rd[0]["backup_mib_s"] * score.MIB) / 60
         self.assertAlmostEqual(score.projection(rd)["backup"], want)
@@ -237,6 +355,32 @@ class Files(unittest.TestCase):
             )
             self.assertEqual(cells[11], " / ".join(f"{x:.1f}" for x in g["proj_backup_minutes_p05_p50_p95"]), g["name"])
             self.assertEqual(g["P_proj_backup_under_30"], 0.0)
+
+    def test_pushed_prediction_is_a_byte_prefix(self):
+        # d25be6e's prediction.md: 9,563 bytes, git blob add1d5e2...
+        data = (RUN / "prediction.md").read_bytes()[:9563]
+        self.assertEqual(hashlib.sha1(b"blob 9563\0" + data).hexdigest(), "add1d5e29cb244e97490595f404b9ff17d28aaae")
+
+    def test_addendum_figures(self):
+        add = " ".join(self.TEXT.split("## Addendum, 2026-12-23")[1].split())
+        with tempfile.TemporaryDirectory() as t:
+            write_runs(t, {"51441132457": [COLD[0]], "51441172551": [COLD[1]]})
+            rd, _ = score.rounds_of(t, COMMIT)
+        raw = [r[f"{s}_last_quarter_mib_s"] / r[f"{s}_mib_s"] for r in rd for s in ("backup", "restore")]
+        adj = [r[f"{s}_tail_adjusted_mib_s"] / r[f"{s}_mib_s"] for r in rd for s in ("backup", "restore")]
+        self.assertIn(f"{raw[0]:.3f} and {raw[1]:.3f} (8573C backup, restore) and {raw[2]:.3f} and {raw[3]:.3f} (9V45)", add)
+        self.assertIn(f"gives {adj[0]:.3f}, {adj[1]:.3f}, {adj[2]:.3f} and {adj[3]:.3f} of the step's rate", add)
+        b = COLD[0]["backup"]
+        self.assertIn(f"= {round((b['threads'] - 1) / 2 * b['bytes'] / b['files'] / score.MIB)} MiB here", add)
+        p, pa = score.projection(rd), score.projection_adjusted_tail(rd)
+        self.assertIn(f"{pa['backup']:.1f} minutes for backup and {pa['restore']:.1f} for restore", add)
+        self.assertIn(f"against {p['backup']:.1f} and {p['restore']:.1f}", add)
+        self.assertIn(f"`source_rows` is not {score.SOURCE_ROWS:,}", add)
+        self.assertEqual(score.SOURCE_ROWS, 8 * 2**30 * 20_000_000 // 1_062_568_411)
+        job = (RUN / "job.sh").read_text()
+        self.assertIn("rows=$(( D_GIB * 1073741824 * 20000000 / 1062568411 ))", job)
+        self.assertIn('D_GIB=${D_GIB:-8}', job)
+        self.assertIn(f"IDX=<i> bash results/backup-runner/2026-12-23-scored/job.sh`, IDX 1 to {score.RUNNERS})", add)
 
     def test_job_pins_a_source_tree_and_writes_each_round(self):
         job = (RUN / "job.sh").read_text()

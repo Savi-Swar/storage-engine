@@ -1,9 +1,12 @@
 """Scorer for the backup runner measurement (prediction.md beside this file).
 
-Usage: python3 -I score.py RUNS_DIR
+Usage: python3 -I score.py RUNS_DIR COMMIT
 
 RUNS_DIR holds one folder per attempt (offload run id), each with
 commit.txt, job.txt and bench/round<N>/<record>.json written by job.sh.
+COMMIT is the full SHA the scored jobs ran at. Attempts and records that
+fail the gates (addendum of 2026-12-23) are listed under "excluded" with
+the reason and are not scored.
 Prints one JSON object: per-round figures, each claim's verdict, the 1 TiB
 projection and what this run can and cannot conclude about the 1 TB row.
 """
@@ -33,6 +36,10 @@ C6_MIN = 0.80  # last-quarter rate over the step's mean rate
 C7_MIN = 0.80  # slowest round over fastest round, per runner
 
 ROW_STATUS = "not measured"
+DROPS = ["ceiling-before", "backup", "verify", "restore", "ceiling-after"]
+
+# Gates (addendum of 2026-12-23, stricter only).
+SOURCE_ROWS = 161682476  # job.sh's row count at D_GIB=8
 
 
 def last_quarter_mib_s(report):
@@ -48,6 +55,23 @@ def last_quarter_mib_s(report):
     if t_end <= t0:
         return None
     return (total - b0) / (t_end - t0) / MIB
+
+
+def tail_adjusted_mib_s(report, threads):
+    """Not scored (addendum): the last-quarter rate less an estimate of the
+    bytes the other threads had written into files still in flight at the
+    window's start, taken as half a mean file each."""
+    total = report["bytes"]
+    pts = report["trace"]["progress"]
+    t0, b0 = 0.0, 0
+    for t, b in pts:
+        if b < 0.75 * total:
+            t0, b0 = t, b
+    t_end = pts[-1][0]
+    if t_end <= t0 or b0 == 0:
+        return None
+    inflight = (threads - 1) / 2 * total / report["files"]
+    return (total - b0 - inflight) / (t_end - t0) / MIB
 
 
 def round_of(path, attempt, source_bytes):
@@ -68,6 +92,8 @@ def round_of(path, attempt, source_bytes):
         "backup_over_ceiling": c["backup_over_ceiling"],
         "restore_over_ceiling": c["restore_over_ceiling"],
         "backup_last_quarter_mib_s": last_quarter_mib_s(b),
+        "backup_tail_adjusted_mib_s": tail_adjusted_mib_s(b, b["threads"]),
+        "restore_tail_adjusted_mib_s": tail_adjusted_mib_s(s, s["threads"]),
         "restore_last_quarter_mib_s": last_quarter_mib_s(s),
         "backup_secs": b["secs"],
         "verify_secs": d["verify"]["secs"],
@@ -83,18 +109,47 @@ def round_of(path, attempt, source_bytes):
     }
 
 
-def rounds_of(runs):
-    out = []
-    for att in sorted(p for p in Path(runs).iterdir() if p.is_dir()):
-        job = (att / "job.txt").read_text() if (att / "job.txt").exists() else ""
-        m = re.search(r"source_bytes (\d+)", job)
+def _read(path):
+    return path.read_text() if path.exists() else ""
+
+
+def rounds_of(runs, commit):
+    """Scored rounds and the excluded attempts and records, with reasons."""
+    out, excluded, by_idx = [], [], {}
+    for att in sorted((p for p in Path(runs).iterdir() if p.is_dir()), key=lambda p: p.name):
+        if not att.name.isdigit():
+            excluded.append({"attempt": att.name, "reason": "not an offload run id"})
+            continue
+        lines = _read(att / "commit.txt").splitlines()
+        if not lines or lines[0] != commit:
+            excluded.append({"attempt": att.name, "reason": f"commit.txt is not {commit}"})
+            continue
+        m = re.fullmatch(r"IDX=(\d+)", lines[1] if len(lines) > 1 else "")
+        if not m or not 1 <= int(m.group(1)) <= RUNNERS:
+            excluded.append({"attempt": att.name, "reason": f"IDX is not 1 to {RUNNERS}"})
+            continue
+        job = _read(att / "job.txt")
+        rows = re.search(r"source_rows (\d+)", job)
+        if not rows or int(rows.group(1)) != SOURCE_ROWS:
+            excluded.append({"attempt": att.name, "reason": f"source_rows is not {SOURCE_ROWS}"})
+            continue
+        by_idx.setdefault(int(m.group(1)), []).append(att)
+    for idx in sorted(by_idx):
+        atts = sorted(by_idx[idx], key=lambda p: int(p.name))
+        for old in atts[:-1]:
+            excluded.append({"attempt": old.name, "reason": f"IDX {idx} re-dispatched; only the last attempt is scored"})
+        att = atts[-1]
+        m = re.search(r"source_bytes (\d+)", _read(att / "job.txt"))
         source_bytes = int(m.group(1)) if m else None
         for rec in sorted(att.glob("bench/round*/*.json")):
-            out.append(round_of(rec, att.name, source_bytes))
-    return out
+            r = round_of(rec, att.name, source_bytes)
+            if r["drops"] != DROPS:
+                excluded.append({"attempt": att.name, "record": rec.parent.name, "reason": "page cache not dropped before each step"})
+                continue
+            out.append(r)
+    return out, excluded
 
 
-DROPS = ["ceiling-before", "backup", "verify", "restore", "ceiling-after"]
 
 
 def _verdict(ok):
@@ -114,12 +169,26 @@ def projection(rounds):
     return out
 
 
+def projection_adjusted_tail(rounds):
+    """Not scored, not primary (addendum): 1 TiB minutes at the slower of each
+    round's mean rate and its adjusted tail rate, median over rounds."""
+    out = {}
+    for step in ("backup", "restore"):
+        mins = []
+        for r in rounds:
+            rates = [r[f"{step}_mib_s"]] + [x for x in [r[f"{step}_tail_adjusted_mib_s"]] if x]
+            mins.append(TIB / (min(rates) * MIB) / 60)
+        out[step] = statistics.median(mins)
+    return out
+
+
 def row_1tb(rounds, bytes_per_round):
     proj = projection(rounds) if rounds else None
     gib = round(bytes_per_round / 2**30, 2) if bytes_per_round else None
     return {
         "status": ROW_STATUS,
         "projected_minutes": proj,
+        "projected_minutes_adjusted_tail": projection_adjusted_tail(rounds) if rounds else None,
         "label": f"projected from {gib} GiB per round on hosted runners, not a measurement",
         "assumptions": [
             "the rate measured on one copy of D GiB holds for 1 TiB (2^40 bytes) on the same kind of device",
@@ -143,8 +212,8 @@ def row_1tb(rounds, bytes_per_round):
     }
 
 
-def score(rounds):
-    out = {"rounds": rounds}
+def score(rounds, excluded=()):
+    out = {"rounds": rounds, "excluded": list(excluded)}
     runners = sorted({r["attempt"] for r in rounds})
     called = len(rounds) >= MIN_ROUNDS and len(runners) >= MIN_RUNNERS
     out["n_rounds"], out["n_runners"], out["called"] = len(rounds), len(runners), called
@@ -190,6 +259,10 @@ def score(rounds):
             else "not called"
         )
         out["drops_complete"] = all(r["drops"] == DROPS for r in rounds)
+        out["lowest_over_ceiling"] = {
+            s: min(r[f"{s}_over_ceiling"] for r in rounds) for s in ("backup", "restore")
+        }
+        out["ceiling_spreads"] = [r["ceiling_spread"] for r in rounds]
         v["all"] = _verdict(all(x == "met" for x in v.values()))
     else:
         v = dict.fromkeys(["C1", "C2", "C3", "C4", "C5", "C6", "C7", "all"], "not called")
@@ -199,4 +272,4 @@ def score(rounds):
 
 
 if __name__ == "__main__":
-    print(json.dumps(score(rounds_of(sys.argv[1])), indent=1, sort_keys=True))
+    print(json.dumps(score(*rounds_of(sys.argv[1], sys.argv[2])), indent=1, sort_keys=True))
