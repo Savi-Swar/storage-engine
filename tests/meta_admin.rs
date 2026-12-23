@@ -17,13 +17,15 @@ mod common;
 use common::{free_bases, Cluster};
 use lsm::replicated::{
     Admin, MapOp, MetaAdmin, MetaClient, Resumed, Server, ServerConfig, ServerHandle, ShardMap,
-    ShardedClient, META_SHARD,
+    ShardedClient, StepEvent, META_SHARD,
 };
 use lsm::Options;
 use std::collections::BTreeMap;
 use std::net::TcpListener;
 use std::process::Command;
-use std::sync::{Arc, Barrier};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc;
+use std::sync::{Arc, Barrier, Mutex};
 use std::time::{Duration, Instant};
 
 /// A three-replica meta group in this process.
@@ -1019,6 +1021,15 @@ fn a_rebalance_and_a_tick_at_once_stop_at_a_balanced_map_then_merge_small_merges
     // balanced map is 2,2,2,2,1, three moves away. Two admins, one running
     // `rebalance` and one a `tick` (nothing to split or merge), start
     // together: every move is made once, between them.
+    //
+    // They must meet. Left to timing they sometimes did not: `tick` asks
+    // every shard's leader for its size (split_large, merge_small) before
+    // its first claim, and that took up to 762 ms on a loaded runner while
+    // the three moves took as little as 399 ms; a tick arriving after the
+    // last move finds nothing pending and nothing to plan. So the
+    // rebalance admin holds its first claim (pending in the map, not yet
+    // run) until the tick admin has found it pending; what follows is
+    // left to timing.
     let all = free_bases(5, 8);
     let mut cl = Cluster::new(10_000);
     for id in 1..=3 {
@@ -1042,29 +1053,47 @@ fn a_rebalance_and_a_tick_at_once_stop_at_a_balanced_map_then_merge_small_merges
         boss.add_node(id, &all[&id]).unwrap();
     }
     let gate = Arc::new(Barrier::new(2));
+    let (met_tx, met_rx) = mpsc::channel::<()>();
+    let met_rx = Mutex::new(met_rx);
+    let held = Arc::new(AtomicBool::new(false));
+    let tick_met_first = Arc::new(AtomicBool::new(false));
     let a = std::thread::spawn({
         let mut a = meta.admin();
+        let (held, tick_met_first) = (held.clone(), tick_met_first.clone());
+        a.on_step = Some(Arc::new(move |e: StepEvent<'_>| {
+            if matches!(e, StepEvent::Claimed(_)) && !held.swap(true, Ordering::SeqCst) {
+                let got = met_rx.lock().unwrap().recv_timeout(Duration::from_secs(60));
+                tick_met_first.store(got.is_ok(), Ordering::SeqCst);
+            }
+        }));
         let gate = gate.clone();
         move || {
             gate.wait();
-            a.rebalance()
-                .map_err(|e| e.to_string())
-                .map(|r| (r, a.conflicts + a.waits))
+            a.rebalance().map_err(|e| e.to_string())
         }
     });
     let b = std::thread::spawn({
         let mut b = meta.admin();
+        b.on_step = Some(Arc::new(move |e: StepEvent<'_>| {
+            if matches!(e, StepEvent::Waiting(_)) {
+                let _ = met_tx.send(());
+            }
+        }));
         let gate = gate.clone();
         move || {
             gate.wait();
             b.tick(u64::MAX, 0)
                 .map_err(|e| e.to_string())
-                .map(|r| (r, b.conflicts + b.waits))
+                .map(|r| (r, b.waits))
         }
     });
-    let (moves_a, met_a) = a.join().unwrap().unwrap();
-    let (report, met_b) = b.join().unwrap().unwrap();
-    assert!(met_a + met_b > 0, "the two admins never met");
+    let moves_a = a.join().unwrap().unwrap();
+    let (report, waits_b) = b.join().unwrap().unwrap();
+    assert!(
+        tick_met_first.load(Ordering::SeqCst),
+        "the tick admin never found the rebalance admin's first move pending"
+    );
+    assert!(waits_b >= 1, "the two admins never met");
     assert!(
         report.splits.is_empty() && report.merges.is_empty(),
         "{report:?}"
