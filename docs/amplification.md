@@ -163,9 +163,11 @@ each run is read on its own, base against head.
 What held is what was reasoned from the bytes: the flush writes 0.19 less
 of the client's bytes (0.16 where one memtable is left unflushed) and the
 load is untouched. What missed is everything predicted about totals. The
-absolute levels were predicted from the "before" run's 3.78, and the same
-commit measured 4.04 and 3.35 in the paired runs, so the base moves between
-runs by more than the change is worth. The size of the fall in a
+absolute levels were predicted from the "before" run's 3.78 (commit
+`ae901de`, A with 1 thread and round-robin). In the paired runs the base
+build, `5ee9a55`, measured 4.04 in that configuration on paired-2's runner
+and 3.35 on paired-1's, so the base moves between runs by more than the
+change is worth. The size of the fall in a
 configuration is the flush's 0.19 plus or minus a change in compaction's
 bytes that is as large as the noise floor's 0.17.
 
