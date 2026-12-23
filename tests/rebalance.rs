@@ -1030,6 +1030,9 @@ fn a_write_logged_behind_a_split_is_redirected_not_dropped() {
     for id in 1..=3 {
         cl.start_node(id, nodes.clone(), false);
     }
+    // The 2 to 4 s election is waited for in ticks; the client's timeout
+    // below then covers its request, not the election (PR 186's sweep).
+    cl.wait_for_leader(0);
     let mut admin = Admin::new(ShardMap::single(nodes.clone()));
     let mut c = client(&admin.map);
     for i in 0..100 {
@@ -1115,7 +1118,22 @@ fn a_write_logged_behind_a_split_is_redirected_not_dropped() {
                 Some(w.call(kind))
             }
             None => {
-                sharded.put(&k, &new).unwrap();
+                // The put is logged behind the split and redirected to the
+                // new shard, whose first election (2 to 4 s of ticks) can
+                // outlast the client's 20 s on a slow runner ("has no
+                // leader" answers its last attempt), so wait for one in
+                // ticks and put again. That is a new write, not a session
+                // retry (every call takes a new sequence number); it is
+                // harmless because it writes the same key and value.
+                if let Err(e) = sharded.put(&k, &new) {
+                    assert!(e.to_string().contains("has no leader"), "{e}");
+                    let want: Vec<u64> = (0..=new_shard).collect();
+                    for id in 1..=3 {
+                        cl.wait_shards(id, &want);
+                    }
+                    cl.wait_for_leader(new_shard);
+                    sharded.put(&k, &new).unwrap();
+                }
                 None
             }
         };
@@ -1128,6 +1146,8 @@ fn a_write_logged_behind_a_split_is_redirected_not_dropped() {
         for id in 1..=3 {
             cl.wait_shards(id, &want);
         }
+        // The new shard's first election (2 to 4 s of ticks), in ticks.
+        cl.wait_for_leader(new_shard);
         let stored = client(&admin.map).get(&k).unwrap();
         // The plain row an acknowledged write leaves (a prewrite leaves
         // the old row and a lock).

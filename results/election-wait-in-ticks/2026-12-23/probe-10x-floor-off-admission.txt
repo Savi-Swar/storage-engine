@@ -1,0 +1,11 @@
+   Compiling storage-engine v0.1.0 (<home>/Projects/.storage-session-tools/wt-elect)
+    Finished `release` profile [optimized + debuginfo] target(s) in 54.31s
+     Running tests/admission.rs (target/release/build/storage-engine/2206e10d7a9cc7ab/out/admission-2206e10d7a9cc7ab)
+
+running 1 test
+535 ok answers while status waited 200.226417ms; answers {"ok": 5417, "overloaded": 94583}; queued peak 4096; late applies peak 1; late rounds peak 1; tick share 0.100 (57 of 569 in 2.844443333s)
+5 sampled keys present
+test a_burst_of_writes_is_bounded_in_the_queue_and_does_not_starve_the_ticks ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 2 filtered out; finished in 25.63s
+
