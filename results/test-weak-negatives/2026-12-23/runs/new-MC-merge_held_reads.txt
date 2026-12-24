@@ -1,0 +1,21 @@
+
+running 1 test
+test a_held_read_served_during_a_merge_waits_for_the_absorbed_rows ... FAILED
+
+failures:
+
+failures:
+    a_held_read_served_during_a_merge_waits_for_the_absorbed_rows
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.69s
+
+   Compiling storage-engine v0.1.0 (/Users/savi/Projects/.storage-session-tools/wt-weak)
+    Finished `release` profile [optimized + debuginfo] target(s) in 1m 02s
+     Running tests/merge_held_reads.rs (target/release/build/storage-engine/ccdd92948a9cfdc1/out/merge_held_reads-ccdd92948a9cfdc1)
+
+thread 'a_held_read_served_during_a_merge_waits_for_the_absorbed_rows' (136588856) panicked at tests/merge_held_reads.rs:319:5:
+assertion `left == right` failed: gets on the right shard refused at serve time
+  left: 0
+ right: 3
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+error: test failed, to rerun pass `--test merge_held_reads`

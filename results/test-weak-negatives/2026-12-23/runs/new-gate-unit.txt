@@ -1,0 +1,9 @@
+   Compiling storage-engine v0.1.0 (/Users/savi/Projects/.storage-session-tools/wt-weak)
+    Finished `release` profile [optimized + debuginfo] target(s) in 12.42s
+     Running unittests src/lib.rs (target/release/build/storage-engine/5cdad415a08a22bb/out/lsm-5cdad415a08a22bb)
+
+running 1 test
+test replicated::server::session_tests::a_read_counts_as_refused_at_serve_only_when_the_refusal_answers_it ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 257 filtered out; finished in 0.00s
+
