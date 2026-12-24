@@ -688,11 +688,15 @@ impl Db {
     }
 
     /// The keys in `[start, end)` as `snap` sees them, in order, without
-    /// their values. A value that has a data block to itself (one larger
-    /// than `Options::block_size`, in an uncompressed table) is not read:
-    /// its key comes from the table's index and about 21 bytes of the
-    /// block. Smaller values share blocks, and those blocks are read as a
-    /// scan reads them.
+    /// their values. A value whose data block holds no other entry, in an
+    /// uncompressed table, is not read: its key comes from the table's
+    /// index, checked against the first bytes of the block (the entry's
+    /// lengths and key, not checksummed). A value larger than
+    /// `Options::block_size` is in that case when the entry before it
+    /// ended a block, as in a run of such values, and not when it follows
+    /// a small entry, whose block it then shares. Blocks of several
+    /// entries are read as a scan reads them, and so is every block of a
+    /// compressed table.
     pub fn scan_keys_at(
         &self,
         snap: &Snapshot,

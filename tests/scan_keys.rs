@@ -1,9 +1,11 @@
 //! `Db::scan_keys_at` yields the keys `Db::scan_at` yields, for the same
 //! snapshot and range, whatever lies under them: memtables, L0 tables and
 //! levels, overwritten and deleted keys, values larger than a block (whose
-//! blocks it does not read) and smaller, with and without compression.
+//! blocks it does not read) and smaller, with and without compression,
+//! under shard bounds, and on a table with a flipped bit.
 
-use lsm::{Compression, Db, Options};
+use lsm::version::Bounds;
+use lsm::{Compression, Db, Options, Snapshot};
 
 struct Rng(u64);
 
@@ -19,6 +21,44 @@ impl Rng {
 fn key(i: u64) -> Vec<u8> {
     format!("k/{i:05}").into_bytes()
 }
+
+fn keys(db: &Db, snap: &Snapshot, start: Option<&[u8]>, end: Option<&[u8]>) -> Vec<Vec<u8>> {
+    db.scan_keys_at(snap, start, end)
+        .unwrap()
+        .map(|k| k.unwrap())
+        .collect()
+}
+
+fn keys_of_scan(
+    db: &Db,
+    snap: &Snapshot,
+    start: Option<&[u8]>,
+    end: Option<&[u8]>,
+) -> Vec<Vec<u8>> {
+    db.scan_at(snap, start, end)
+        .unwrap()
+        .map(|kv| kv.unwrap().0)
+        .collect()
+}
+
+/// Data blocks in the block cache and their bytes: with a cache that
+/// evicts nothing, the blocks read since the engine was opened.
+fn blocks(db: &Db) -> (usize, usize) {
+    let s = db.block_cache_stats();
+    (s.entries.iter().sum(), s.usage.iter().sum())
+}
+
+fn roomy() -> Options {
+    Options {
+        block_cache_size: 64 << 20,
+        ..Options::small_for_tests()
+    }
+}
+
+/// Least numbers of blocks the key scan of the random store must read and
+/// must pass over (the store is the same every run; see the test's output).
+const MIN_READ: usize = 100;
+const MIN_SKIPPED: usize = 50;
 
 #[test]
 fn scan_keys_at_yields_the_keys_of_scan_at() {
@@ -80,18 +120,43 @@ fn scan_keys_at_yields_the_keys_of_scan_at() {
         // Everything on disk, and the whole range once more.
         db.compact_all().unwrap();
         let snap = db.snapshot();
-        let want: Vec<Vec<u8>> = db
-            .scan_at(&snap, None, None)
-            .unwrap()
-            .map(|kv| kv.unwrap().0)
-            .collect();
-        let got: Vec<Vec<u8>> = db
-            .scan_keys_at(&snap, None, None)
-            .unwrap()
-            .map(|k| k.unwrap())
-            .collect();
+        let want = keys_of_scan(&db, &snap, None, None);
         assert!(want.len() > 100);
-        assert_eq!(got, want);
+        assert_eq!(keys(&db, &snap, None, None), want);
+
+        // Both ways of getting a key ran: from a cold cache the key scan
+        // reads the blocks of several entries and passes over the blocks
+        // of one, which the scan for values then reads. The versions the
+        // snapshots above hold are still in the tables.
+        drop(snap);
+        drop(snaps);
+        db.close().unwrap();
+        let db = Db::open(
+            dir.path(),
+            Options {
+                compression,
+                ..roomy()
+            },
+        )
+        .unwrap();
+        let snap = db.snapshot();
+        assert_eq!(blocks(&db), (0, 0));
+        assert_eq!(keys(&db, &snap, None, None), want);
+        let (read, _) = blocks(&db);
+        assert_eq!(keys_of_scan(&db, &snap, None, None), want);
+        let (all, _) = blocks(&db);
+        eprintln!("{compression:?}: key scan read {read} of {all} blocks");
+        if compression == Compression::None {
+            assert!(read >= MIN_READ, "{read} blocks read for their keys");
+            assert!(
+                all - read >= MIN_SKIPPED,
+                "{} of {all} blocks not read",
+                all - read
+            );
+        } else {
+            // A compressed block is always read.
+            assert_eq!(read, all);
+        }
     }
 }
 
@@ -127,4 +192,252 @@ fn scan_keys_at_reads_no_block_that_holds_one_value() {
         .count();
     assert_eq!(n, 160);
     assert!(read(&db) >= 160 * 3_000);
+}
+
+/// One-entry blocks under everything a scan resolves: a key whose newest
+/// version is a tombstone, a key with versions in two tables, a tombstone
+/// that is itself alone in a block, a large value that shares a block with
+/// the small entries before it, the memtable on top, and reads at older
+/// snapshots.
+#[test]
+fn scan_keys_at_over_one_entry_blocks_resolves_versions_and_tombstones() {
+    // A memtable that holds each batch below, so that the two flushes make
+    // two tables.
+    let opts = Options {
+        memtable_size: 8 << 20,
+        ..roomy()
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let db = Db::open(dir.path(), opts).unwrap();
+    let big = |tag: u8| vec![tag; 3_000];
+    for i in 0..50 {
+        db.put(&key(i), &big(1)).unwrap();
+    }
+    db.flush().unwrap();
+    let first = db.snapshot();
+    // Second table, in key order: ten large values, a block each; ten
+    // tombstones and a large value in one block; a tombstone alone in the
+    // table's last block.
+    for i in 10..20 {
+        db.put(&key(i), &big(2)).unwrap();
+    }
+    for i in 20..30 {
+        db.delete(&key(i)).unwrap();
+    }
+    db.put(&key(40), &big(2)).unwrap();
+    db.delete(&key(49)).unwrap();
+    db.flush().unwrap();
+    let second = db.snapshot();
+    let tables = std::fs::read_dir(dir.path())
+        .unwrap()
+        .filter(|e| {
+            e.as_ref()
+                .unwrap()
+                .path()
+                .extension()
+                .is_some_and(|x| x == "sst")
+        })
+        .count();
+    assert_eq!(tables, 2);
+    // And the memtable: a tombstone over a value of the first table, a new
+    // key, a deleted key back.
+    db.delete(&key(5)).unwrap();
+    db.put(&key(60), b"small").unwrap();
+    db.put(&key(25), b"back").unwrap();
+    let third = db.snapshot();
+
+    let all: Vec<u64> = (0..50).collect();
+    let live = |gone: &dyn Fn(u64) -> bool, more: &[u64]| -> Vec<Vec<u8>> {
+        let mut v: Vec<u64> = all.iter().copied().filter(|i| !gone(*i)).collect();
+        v.extend_from_slice(more);
+        v.sort();
+        v.into_iter().map(key).collect()
+    };
+    let expect = [
+        (&first, live(&|_| false, &[])),
+        (&second, live(&|i| (20..30).contains(&i) || i == 49, &[])),
+        (
+            &third,
+            live(
+                &|i| (20..30).contains(&i) && i != 25 || i == 49 || i == 5,
+                &[60],
+            ),
+        ),
+    ];
+    let check = |db: &Db, what: &str| {
+        for (n, (snap, want)) in expect.iter().enumerate() {
+            assert_eq!(&keys(db, snap, None, None), want, "{what}, snapshot {n}");
+            for (a, b) in [
+                (0, 15),
+                (15, 45),
+                (19, 21),
+                (24, 26),
+                (29, 30),
+                (45, 70),
+                (49, 50),
+            ] {
+                let (a, b) = (key(a), key(b));
+                let got = keys(db, snap, Some(&a), Some(&b));
+                assert_eq!(
+                    got,
+                    keys_of_scan(db, snap, Some(&a), Some(&b)),
+                    "{what}, snapshot {n}"
+                );
+                let inside: Vec<Vec<u8>> = want
+                    .iter()
+                    .filter(|k| **k >= a && **k < b)
+                    .cloned()
+                    .collect();
+                assert_eq!(got, inside, "{what}, snapshot {n}");
+            }
+        }
+    };
+    // The key scans first, on a cache with none of these blocks: they read
+    // the one block of several entries (ten tombstones and a value, under
+    // 4,000 bytes) and none of the sixty blocks of one large value.
+    let (_, before) = blocks(&db);
+    for (n, (snap, want)) in expect.iter().enumerate() {
+        assert_eq!(&keys(&db, snap, None, None), want, "snapshot {n}");
+    }
+    let (_, after) = blocks(&db);
+    assert!(
+        after > before && after - before < 4_000,
+        "{} bytes of blocks read by the key scans",
+        after - before
+    );
+    check(&db, "two tables and a memtable");
+    assert!(blocks(&db).1 - before > 55 * 3_000);
+    // The same from one level: versions of a key now lie in neighbouring
+    // one-entry blocks of a table.
+    db.compact_all().unwrap();
+    check(&db, "compacted");
+}
+
+#[test]
+fn scan_keys_at_keeps_to_the_shard_bounds() {
+    // Bounds closed at both ends, open at the end, open at the start. Each
+    // on an engine of its own: compaction drops what bounds leave out, so
+    // widening them later brings no key back.
+    for (lo, hi) in [(Some(20), Some(70)), (Some(20), None), (None, Some(70))] {
+        for flushed in [false, true] {
+            let what = format!("bounds {lo:?} to {hi:?}, flushed {flushed}");
+            let dir = tempfile::tempdir().unwrap();
+            let db = Db::open(dir.path(), roomy()).unwrap();
+            for i in 0..100 {
+                // Large and small values.
+                let len = if i % 3 == 0 { 3_000 } else { 30 };
+                db.put(&key(i), &vec![i as u8; len]).unwrap();
+            }
+            if flushed {
+                db.compact_all().unwrap();
+            }
+            db.set_bounds(Bounds {
+                start: lo.map(key).unwrap_or_default(),
+                end: hi.map(key).unwrap_or_default(),
+            })
+            .unwrap();
+            let snap = db.snapshot();
+            let inside: Vec<Vec<u8>> = (lo.unwrap_or(0)..hi.unwrap_or(100)).map(key).collect();
+            assert_eq!(keys(&db, &snap, None, None), inside, "{what}");
+            for (a, b) in [
+                (0, 100),
+                (0, 30),
+                (30, 100),
+                (25, 60),
+                (0, 20),
+                (70, 100),
+                (19, 21),
+                (69, 71),
+            ] {
+                let (a, b) = (key(a), key(b));
+                let got = keys(&db, &snap, Some(&a), Some(&b));
+                assert_eq!(got, keys_of_scan(&db, &snap, Some(&a), Some(&b)), "{what}");
+                let want: Vec<Vec<u8>> = inside
+                    .iter()
+                    .filter(|k| **k >= a && **k < b)
+                    .cloned()
+                    .collect();
+                assert_eq!(got, want, "{what}");
+                assert_eq!(
+                    keys(&db, &snap, Some(&a), None),
+                    keys_of_scan(&db, &snap, Some(&a), None),
+                    "{what}"
+                );
+                assert_eq!(
+                    keys(&db, &snap, None, Some(&b)),
+                    keys_of_scan(&db, &snap, None, Some(&b)),
+                    "{what}"
+                );
+            }
+        }
+    }
+}
+
+/// The only `.sst` file under `dir`.
+fn the_table(dir: &std::path::Path) -> std::path::PathBuf {
+    let mut tables: Vec<_> = std::fs::read_dir(dir)
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .filter(|p| p.extension().is_some_and(|x| x == "sst"))
+        .collect();
+    assert_eq!(tables.len(), 1);
+    tables.pop().unwrap()
+}
+
+#[test]
+fn a_flipped_bit_that_makes_two_entries_look_like_one_is_an_error_not_a_lost_key() {
+    // 4 KiB blocks, two keys of 27 bytes (35 with the engine's 8), values
+    // of 2,047 and 2,010 bytes: one block of
+    // (1 + 2 + 35 + 2047) + (1 + 2 + 35 + 2010) + 8 = 4,141 bytes. The
+    // first value length is stored `FF 0F`. With one bit flipped it reads
+    // `FF 1F`, 4,095, and 3 + 35 + 4095 + 8 is 4,141 too: by its lengths
+    // the first entry fills the block.
+    let opts = || Options {
+        block_size: 4096,
+        ..roomy()
+    };
+    let (a, b) = (vec![b'a'; 27], vec![b'b'; 27]);
+    let dir = tempfile::tempdir().unwrap();
+    {
+        let db = Db::open(dir.path(), opts()).unwrap();
+        db.put(&a, &[0xa5; 2047]).unwrap();
+        db.put(&b, &[0x5a; 2010]).unwrap();
+        db.flush().unwrap();
+        db.close().unwrap();
+    }
+    let table = the_table(dir.path());
+    let mut bytes = std::fs::read(&table).unwrap();
+    assert_eq!(&bytes[..3], &[35, 0xff, 0x0f]);
+    assert_eq!(&bytes[3..30], a.as_slice());
+    // The block's compression byte follows its 4,141 bytes.
+    assert_eq!(bytes[4141], 0);
+    assert_eq!(&bytes[3 + 35 + 2047..][..3], &[35, 0xda, 0x0f]);
+    {
+        let db = Db::open(dir.path(), opts()).unwrap();
+        let snap = db.snapshot();
+        assert_eq!(keys(&db, &snap, None, None), vec![a.clone(), b.clone()]);
+        db.close().unwrap();
+    }
+    bytes[2] ^= 0x10;
+    std::fs::write(&table, &bytes).unwrap();
+
+    let db = Db::open(dir.path(), opts()).unwrap();
+    let snap = db.snapshot();
+    // The scan for values fails on the block's checksum.
+    let with_values: Result<Vec<_>, _> = db
+        .scan_at(&snap, None, None)
+        .and_then(|it| it.collect::<Result<Vec<_>, _>>());
+    assert!(with_values.is_err());
+    // So must the scan for keys, from the start and from a seek to either
+    // key: an error, not the second key alone.
+    for start in [None, Some(a.as_slice()), Some(b.as_slice())] {
+        let got: Result<Vec<_>, _> = db
+            .scan_keys_at(&snap, start, None)
+            .and_then(|it| it.collect::<Result<Vec<_>, _>>());
+        let e = match got {
+            Ok(keys) => panic!("{} keys and no error from {start:?}", keys.len()),
+            Err(e) => e.to_string(),
+        };
+        assert!(e.contains("checksum"), "{e}");
+    }
 }
