@@ -1183,18 +1183,10 @@ impl DbInner {
         // while we wait for the lock: `ready` says so.
         let timed = self.stats.time_write_path.load(AO::Relaxed);
         let mut t0 = timed.then(rt::now);
-        let mut got = None;
-        let lock_spun = rt::spin_until(spin, || {
-            if me.ready.load(AO::Acquire) {
-                return true;
-            }
-            got = self.writer.try_lock();
-            got.is_some()
-        });
-        let mut w = match got {
-            Some(g) => g,
-            None if lock_spun => return self.await_result(&me, Duration::ZERO),
-            None => rt::lock(&self.writer),
+        let (got, lock_spun) =
+            rt::lock_spin_unless(&self.writer, spin, || me.ready.load(AO::Acquire));
+        let Some(mut w) = got else {
+            return self.await_result(&me, Duration::ZERO);
         };
         if me.taken.load(AO::Acquire) {
             // The leader before us took this write with its last group.

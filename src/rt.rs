@@ -177,6 +177,30 @@ pub fn lock_spin<T: ?Sized>(
     (lock(m), false)
 }
 
+/// [`lock_spin`], except that the spin also ends once `done()` is true, and
+/// then no guard is returned. After the budget it blocks for the lock as
+/// [`lock`] does, without asking `done` again. Returns the guard, if it
+/// took the lock, and whether the wait ended without blocking.
+pub fn lock_spin_unless<T: ?Sized>(
+    m: &parking_lot::Mutex<T>,
+    budget: Duration,
+    mut done: impl FnMut() -> bool,
+) -> (Option<MutexGuard<'_, T>>, bool) {
+    let mut got = None;
+    let spun = spin_until(budget, || {
+        if done() {
+            return true;
+        }
+        got = m.try_lock();
+        got.is_some()
+    });
+    match got {
+        Some(g) => (Some(g), true),
+        None if spun => (None, true),
+        None => (Some(lock(m)), false),
+    }
+}
+
 /// Time since `t`, a reading of [`now`]. Under a simulation this is virtual
 /// time, where `Instant::elapsed` would read the real clock.
 pub fn elapsed(t: Instant) -> Duration {
