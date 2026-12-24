@@ -245,6 +245,76 @@ mod tests {
         assert_eq!(s.counts(), (5, 0));
     }
 
+    /// A flush that another handle started and finished while this
+    /// handle's plain sync was still running does not cover it: the flush
+    /// may have begun before this handle's data reached the drive. The
+    /// handle reads the flush number only after its plain sync returns, so
+    /// it runs a flush of its own.
+    #[test]
+    fn a_flush_that_ran_during_the_plain_sync_covers_nobody() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("flush");
+        let a = SharedFlush::open(&path).unwrap();
+        let b = SharedFlush::open(&path).unwrap();
+        let ran = a
+            .sync_with(
+                || {
+                    // A whole sync of the other handle, inside this one's
+                    // plain sync.
+                    assert!(b.sync_with(|| Ok(()), |_| Ok(())).unwrap());
+                    assert_eq!(numbers(&path), (1, 1, 1));
+                    Ok(())
+                },
+                |_| Ok(()),
+            )
+            .unwrap();
+        assert!(
+            ran,
+            "a flush from before the plain sync returned was taken as cover"
+        );
+        assert_eq!(numbers(&path), (2, 2, 2));
+        assert_eq!((a.counts(), b.counts()), ((1, 0), (1, 0)));
+
+        // Nor does a flush that is in flight when the plain sync returns:
+        // it too began before this handle's data was with the drive.
+        let c = SharedFlush::open(&path).unwrap();
+        let (tx, rx) = std::sync::mpsc::channel::<()>();
+        let ran = std::thread::scope(|s| {
+            let c = &c;
+            let h = s.spawn(move || {
+                c.sync_with(
+                    || Ok(()),
+                    // Flush 3 stays in flight until the other handle's
+                    // plain sync has returned.
+                    |_| {
+                        rx.recv().unwrap();
+                        Ok(())
+                    },
+                )
+                .unwrap()
+            });
+            while numbers(&path).0 < 3 {
+                std::thread::yield_now();
+            }
+            let ran = a
+                .sync_with(
+                    || {
+                        tx.send(()).unwrap();
+                        Ok(())
+                    },
+                    |_| Ok(()),
+                )
+                .unwrap();
+            assert!(h.join().unwrap());
+            ran
+        });
+        assert!(
+            ran,
+            "a flush in flight when the plain sync returned was taken as cover"
+        );
+        assert_eq!(numbers(&path), (4, 4, 4));
+    }
+
     /// The flush sees the file dirty: the number is written before `full`
     /// runs, and `started` is ahead of `done` while it runs.
     #[test]

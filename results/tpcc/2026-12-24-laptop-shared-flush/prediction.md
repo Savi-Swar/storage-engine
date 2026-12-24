@@ -160,3 +160,23 @@ after records of any run.
 
 Nothing else changes: the bar, the builds, the workload, the seeds, the
 order, the verdicts and the predictions.
+
+## Addendum, 2026-12-24 21:43Z (before any scored run)
+
+**C is 3bd379d0c5072f07e4ead817a2497640a3141416**, the head the verifier
+cleared for the scored run at 21:39Z. The scored binaries were built
+there, from a clean worktree, and set aside with their checksums before
+this commit was made.
+
+Heads after 3bd379d add tests the verifier asked for before merge. Their
+`src/` differs from the first push (3af615e) only inside the
+`#[cfg(test)]` module of `src/shared_flush.rs` (one test added), so the
+sentence above, "its engine source must equal that of the commit this
+file is first pushed in", holds for everything that is compiled into
+`tpcc` and `rkv`, and is not true of the test module. `Cargo.toml` and
+`Cargo.lock` are unchanged.
+
+For the outcome, from the verifier's read: a C run whose
+`shared_flushes_in_window` is 0 was not a run with shared flushes, and a
+B run must show 0; either is named in the outcome if it happens, and such
+a C run does not count toward the 1.5x rule.
