@@ -3963,6 +3963,8 @@ mod session_tests {
         use crate::raft::{MemStorage, RawNode};
         const N: u64 = 64;
         const K: usize = 12;
+        // Per start too: one id's state at each clock value.
+        let mut per_start = BTreeMap::new();
         for wall in [WALL_NS, WALL_NS + 1, 0, 1_798_081_932_982_474_000] {
             let seeds: Vec<u64> = super::super::rt::WallClock::run(wall as i64, |_| {
                 (1..=N).map(election_seed).collect()
@@ -3984,11 +3986,22 @@ mod session_tests {
                     states.insert(state),
                     "clock {wall}: node {id} repeats a timer state"
                 );
+                per_start
+                    .entry(id)
+                    .or_insert_with(std::collections::BTreeSet::new)
+                    .insert(state);
                 assert!(
                     runs.insert(draws),
                     "clock {wall}: node {id} repeats a run of {K} timeouts"
                 );
             }
+        }
+        for (id, s) in per_start {
+            assert_eq!(
+                s.len(),
+                4,
+                "node {id} gets one timer state at two clock values"
+            );
         }
     }
 

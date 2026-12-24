@@ -150,8 +150,14 @@ the digests do.
   control (Dec 21, `docs/raft.md`) moved both off: a pass now stops
   applying committed entries once its next tick is due, which changes
   when entries apply. Of the same 4,480 seeds, all passing, 18008793
-  (digest 9821e887381a3e36) and 18009443 take it; the test pins
-  18008793;
+  (digest 9821e887381a3e36) and 18009443 take it; the test pinned
+  18008793. Mixing each replica's election timer with its node id (Dec 24,
+  `docs/flakes.md`, 2026-12-17 row) moved every schedule: under the
+  simulator every replica reads the same clock, so all of them had drawn
+  the same election timeouts, and ties were broken only by message delays.
+  Of the same 4,480 seeds, all passing (hosted Ubuntu 26.04 runner),
+  18010657 (digest e6747ac2c39c7e19, the same on macOS) and 18011069 take
+  it; the test pins 18010657;
 - the history is checked with `src/linearizability.rs`.
 
 `src/sim/engine.rs` is the second scenario: one engine with 1 KiB
