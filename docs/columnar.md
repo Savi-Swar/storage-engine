@@ -301,4 +301,13 @@ log cuts its path at `/Applications/Google`) and WindowServer at 41% to
 
 In those runs q4 ran `summary` over whole chunk values. It now runs
 `count_and_size_sum` over the size-column keys (above), which the stores
-of Dec 4 and Dec 8 do not have. That path has not been timed.
+of Dec 4 and Dec 8 do not have.
+
+That path was timed on Dec 24 on a store loaded with the size-column
+keys (`results/columnar/2026-12-24-size-scan/outcome.md`; a quiet laptop
+under a HARD lock, five runs a step, medians): q4 with statistics off
+182.5 and 141.6 ms in its two passes, DuckDB 413 and 367 ms. Every size
+was decoded (1,000,000,000 rows from 61,056 size columns) and no chunk
+value was read. The store is 12.08 bytes a row on disk, of which the
+size-column keys are 1.58. q1 with statistics off, which needs prices
+and has no such copy, took 196.6 and 200.1 ms against DuckDB's 13 and 12.

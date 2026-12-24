@@ -137,3 +137,23 @@ today's slowest pass (241.8 ms, run with 4 to 5 cores busy elsewhere).
   explored store's.
 - **P2 below 400 ms.** DuckDB is faster on a quiet laptop than on any day
   it was timed here; the bar is judged against it all the same.
+
+## Addendum, 2026-12-24 22:45Z (after the scored run)
+
+**C is a10120e42cfd9cd18219d4d23e951caaf611cc3f**, the head the verifier
+cleared for the scored run at 22:22Z. The run was made there at 22:25Z.
+
+Heads after a10120e add what the verifier and the control session asked
+for before merge. In `src/` they differ from a10120e by four comment
+lines over `one_entry_fills` in `src/sstable/reader.rs` and nothing else
+(the comment said the first-key comparison stops every damaged length;
+it stops a damaged value length and not every damaged key length). So
+"its engine source must equal that of the commit this file is first
+pushed in" holds for every line that is compiled and not for those
+comment lines: `tsbench` built after the change is byte for byte the
+measured binary (sha256
+e936bce2654ec43cddc4e0c455e7500ef2a15ec190c6da71fc4e1d99ea119af0).
+`Cargo.toml` and `Cargo.lock` are unchanged. The rest of the difference
+is tests, docs and results.
+
+Nothing in the bar, the steps, the verdicts or the predictions changes.
