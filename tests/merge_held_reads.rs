@@ -203,7 +203,19 @@ fn a_held_read_served_during_a_merge_waits_for_the_absorbed_rows() {
         .keys()
         .map(|n| admin.map.shard_addr(*n, 1).unwrap())
         .collect();
-    let mut frozen_readers = Vec::new();
+    // Shard 1's replicas: reads admitted, and reads refused when served.
+    let right_count = |cl: &Cluster, refused: bool| -> u64 {
+        (1..=3)
+            .map(|id| {
+                let s = cl.running[&id].status(1).unwrap();
+                if refused {
+                    s.reads_refused_at_serve.load(Ordering::SeqCst)
+                } else {
+                    s.reads_admitted.load(Ordering::SeqCst)
+                }
+            })
+            .sum()
+    };
     for addr in &right_addrs {
         let mut probe = Client::new(vec![addr.clone()]);
         let deadline = Instant::now() + Duration::from_secs(10);
@@ -213,10 +225,27 @@ fn a_held_read_served_during_a_merge_waits_for_the_absorbed_rows() {
             assert!(Instant::now() < deadline, "{addr} never caught up");
             std::thread::sleep(Duration::from_millis(20));
         }
+    }
+    // Counted after the probes (reads too), before the held gets.
+    let (right_admitted, right_refused) = (right_count(&cl, false), right_count(&cl, true));
+    let mut frozen_readers = Vec::new();
+    for addr in &right_addrs {
         Client::new(vec![addr.clone()]).hold_reads(true).unwrap();
         frozen_readers.push((addr.clone(), held(addr, RequestKind::Get { key: key(75) })));
     }
-    std::thread::sleep(Duration::from_millis(300));
+    // Freeze only once every one is admitted, before the freeze: a fixed
+    // 300 ms sleep assumed they were, and a get that arrives after its
+    // replica applies the freeze is refused at admission, untested here.
+    let n_frozen = frozen_readers.len() as u64;
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while right_count(&cl, false) < right_admitted + n_frozen {
+        assert!(
+            Instant::now() < deadline,
+            "not every get on the right shard was admitted"
+        );
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert_eq!(right_count(&cl, false), right_admitted + n_frozen);
     for (addr, r) in &frozen_readers {
         assert!(
             !r.is_finished(),
@@ -284,6 +313,13 @@ fn a_held_read_served_during_a_merge_waits_for_the_absorbed_rows() {
     assert!(
         served_frozen.is_empty(),
         "gets admitted before the Freeze and served after it: {served_frozen:?}"
+    );
+    // Each was refused when served, not at a second admission: the path
+    // this check is for.
+    assert_eq!(
+        right_count(&cl, true) - right_refused,
+        n_frozen,
+        "gets on the right shard refused at serve time"
     );
     // The released reads are served now, mid-merge. None may answer yet.
     std::thread::sleep(Duration::from_millis(500));

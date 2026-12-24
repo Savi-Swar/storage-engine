@@ -362,13 +362,16 @@ release for the sweep):
 | Check | Result | Load average |
 |---|---|---|
 | 40 three-node + 21 five-node seeds x 1,500 steps, in `cargo test` | 0 safety violations, 0 linearizability violations, ~12 s | 2.6 |
-| 2,000 three-node + 500 five-node seeds x 2,000 steps (ignored test, release), current code | 0 violations; 10,555 partitions, 8,983 crashes, 10,530 elections, 706,940 ops completed; 100.5 s (`results/evidence/raft-sweep.jsonl`) | 6.1 at start, 4.2 at end (own test runs just before) |
+| 2,000 three-node + 500 five-node seeds x 2,000 steps (ignored test, release), code of Dec 3 | 0 violations; 10,555 partitions, 8,983 crashes, 10,530 elections, 706,940 ops completed; 100.5 s (`results/evidence/raft-sweep.jsonl`) | 6.1 at start, 4.2 at end (own test runs just before) |
 | Cluster: first write after stopping the leader (5 ms tick, 10-tick election) | median 120 ms, 64 to 591 ms over 10 runs (`results/evidence/summary.json`; an earlier single run printed 65 ms) | see summary |
 | Cluster: lagging node caught up by snapshot at threshold 50 | 1 install, all 300 keys readable from that node | 2.9 |
 
 An earlier sweep (378 s, output not kept) ran before the follower-read
-changes; the row above is the rerun on the current code, run on Dec 3 in
-the benchmark slot.
+changes; the row above is the rerun on the code of Dec 3, run that day in
+the benchmark slot. It has not been rerun since; later changes moved
+every `raft_sim` schedule (most recently, on Dec 24, mixing each
+replica's election timer with its id: `RawNode::new`'s seed had been
+linear in the id).
 
 ## Targets (Mar to May)
 
