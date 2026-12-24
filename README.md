@@ -69,7 +69,7 @@ Further limits are listed under [Limits](#limits) and in each section below.
 | 1M-row range scan under 500 ms | 500 ms | 438 ms best of 3 (RocksDB 470 ms) | met; the RocksDB figure ran with its statistics on ([note](#rocksdb-ran-with-statistics-on)) |
 | Raft replication (Mar to May item, pulled forward) | 3 and 5 nodes | 3-node TCP cluster, first write after a leader stop: median 120 ms over 10 runs; 2,500-seed fault-injection sweep with 0 safety or linearizability violations across 10,555 partitions and 8,983 crashes | implemented |
 | Tick-stream ingest (Dec to Feb item) | 1B tick rows, bytes per row and compression reported | 1B rows at 869k rows/s, 25.5 B/row on disk, 1.61x with LZ4 (one run; 100M rows: 2.73M rows/s median of 3) | done |
-| MVCC snapshots + SI transactions (Jun to Aug item, pulled forward) | zero anomalies at SI | snapshots, atomic batches, optimistic SI and serializable modes, 10 tests incl. write skew and phantoms | single shard implemented |
+| MVCC snapshots + SI transactions (Jun to Aug item, pulled forward) | zero anomalies at SI | snapshots, atomic batches (corrected 2026-12-24: atomic for readers and against a process kill; against a torn log write only since [PR 197](https://github.com/Savi-Swar/storage-engine/pull/197), see Snapshots and transactions), optimistic SI and serializable modes, 10 tests incl. write skew and phantoms | single shard implemented |
 | Cross-shard transactions (Jun to Aug item) | zero anomalies at SI | two-phase commit over Raft groups (Percolator-style, timestamp oracle in the leftmost shard); concurrent transfers across two shards keep every snapshot total exact; readers finish transactions whose client died; Jepsen transaction mode on real processes: 0 anomalies in the first 8 minutes of fault injection, then the 50-hour campaign found one (run 47379305915, seed 591500001: a stale read; the final total was 814 against 800, 14 too high, consistent with a lost update; 592 audits flagged) | 50 h clean at one commit, one issue open: 50 h of transactional fault campaigns (304 chunks, run 47528535976) at `c468b48` found 0 SI violations and 0 chunks with an unplanned node outage; one possible cause of a crash-test stale read is fixed, not shown to be its cause (below). The first campaign's anomaly is attributed to a snapshot install cut short by a kill (the suspected source; PR 19 repairs an install that a crash interrupted, and PR 20 fixes a separate bug in peer-address learning). Replays of its seed are weak evidence either way: 24 of 24 clean on the code it failed on, 1 failure in 23 after PR 14's fixes, and 24 of 24 clean after PR 19 and PR 20 |
 | SQL subset (Sep to Nov item, pulled forward) | DDL, DML, SELECT with WHERE/GROUP BY/ORDER BY/LIMIT/JOIN, indexes | all of it on the row path, every statement one MVCC transaction; 1,500-step randomized differential test vs an in-memory model | row path done; columnar path and performance not measured |
 | Secondary indexes (Jun to Aug item) | index entries consistent with rows across shards | client-side `IndexedTable` over the cross-shard transactions: row and entries in one transaction, lookups at one snapshot, unique indexes; cluster tests for entries on another shard, moved entries, concurrent writers, racing unique inserts, a coordinator killed mid-commit, and a split inside an index ([Secondary indexes](#secondary-indexes-on-the-sharded-store)) | implemented client-side; no backfill of existing rows; not measured |
@@ -488,6 +488,24 @@ snapshot isolation; read set and scanned ranges too with
 `Error::Conflict` and retries. Details and the test list in
 [docs/mvcc.md](docs/mvcc.md).
 
+**Correction (2026-12-24): batches and a torn log write.** This README
+listed "atomic batches", and `Db::write_batch` says it applies its puts
+and deletes atomically. What was true until
+[PR 197](https://github.com/Savi-Swar/storage-engine/pull/197): a batch
+was atomic for readers, and against a killed process, because one
+`write(2)` reaches the page cache whole or not at all. It was not atomic
+against a torn log write. The log holds one checksummed record a key and
+recovery replayed every whole record, so a log that power loss or a full
+disk cut between two records of a batch brought back the first part of
+the batch and not the rest. No test cut a log there; it was found on
+Dec 24 by a test of the tick store's size column, then shown on the plain
+API with a two-put batch. Since that PR every record of a batch except
+its last carries a "more follows" flag, and recovery drops a batch whose
+last record the log does not hold: `tests/wal_batch_atomic.rs` cuts a
+live database's log at every byte of a batch and finds all of it or none.
+Single puts are written as before and older logs replay unchanged. No
+power was cut in any test here; the tests cut a copy of the log.
+
 ## Replicated key-value store
 
 `src/raft/` is a Raft core in the etcd shape: a pure state machine with no
@@ -882,7 +900,10 @@ the same kind still log an error and go on: the Raft log append, its hard
 state and sync, and the member list; and a WAL write that fails halfway
 leaves a torn record that a restart stops at, dropping the writes after it
 (the simulator's injected WAL failure writes nothing, so it cannot show
-this). Startup and
+this; fixed on 2026-12-24 in
+[PR 197](https://github.com/Savi-Swar/storage-engine/pull/197): the
+writer cuts a failed write back off the file before anything else is
+appended, and stops writing if it cannot). Startup and
 apply invariants also fail-stop if it recurs: a replica whose engine is
 behind the snapshot its log records rebuilds it at start, and refuses to
 start only if it can't; reads and status refuse while the engine is behind

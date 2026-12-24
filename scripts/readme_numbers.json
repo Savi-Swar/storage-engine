@@ -4821,6 +4821,83 @@
      "expr": "[k2 for j in load('results/cluster/2026-12-22-explore/summary.json')['jobs'] if 'configs' in j for k2, c in j['configs'].items() if c['max'] == load('results/cluster/2026-12-22-explore/summary.json')['max_ok_per_sec']][0].split('-')[0][1:] + ' shards'"
     }
    ]
+  },
+  {
+   "text": "(corrected 2026-12-24: atomic for readers and against a process kill; against a torn log write only since [PR 197]",
+   "checks": [
+    {
+     "value": "2026",
+     "why": "date of the correction (2026-12-24)"
+    },
+    {
+     "value": "12",
+     "why": "date of the correction (2026-12-24)"
+    },
+    {
+     "value": "24",
+     "why": "date of the correction (2026-12-24)"
+    },
+    {
+     "value": "197",
+     "why": "pull request number"
+    }
+   ]
+  },
+  {
+   "text": "**Correction (2026-12-24): batches and a torn log write.**",
+   "checks": [
+    {
+     "value": "2026",
+     "why": "date of the correction (2026-12-24)"
+    },
+    {
+     "value": "12",
+     "why": "date of the correction (2026-12-24)"
+    },
+    {
+     "value": "24",
+     "why": "date of the correction (2026-12-24)"
+    }
+   ]
+  },
+  {
+   "text": "What was true until [PR 197]",
+   "checks": [
+    {
+     "value": "197",
+     "why": "pull request number"
+    }
+   ]
+  },
+  {
+   "text": "it was found on Dec 24 by a test of the tick store's size column",
+   "checks": [
+    {
+     "value": "24",
+     "why": "Dec 24, the day it was found"
+    }
+   ]
+  },
+  {
+   "text": "fixed on 2026-12-24 in [PR 197]",
+   "checks": [
+    {
+     "value": "2026",
+     "why": "date of the correction (2026-12-24)"
+    },
+    {
+     "value": "12",
+     "why": "date of the correction (2026-12-24)"
+    },
+    {
+     "value": "24",
+     "why": "date of the correction (2026-12-24)"
+    },
+    {
+     "value": "197",
+     "why": "pull request number"
+    }
+   ]
   }
  ],
  "other_files": [
