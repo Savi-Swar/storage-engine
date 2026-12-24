@@ -54,8 +54,9 @@ sizes, and it is a scan of 1.58 GB where the Dec 8 scan read 10.5 GB.
   write can leave a size column without its chunk, because the engine's
   log replays every whole record of a write that was cut: that is a
   limit of `Db::write_batch` on main, found while writing these tests,
-  and it is not fixed here. The size scan then reports an error for that
-  symbol and never a wrong count
+  and it is not fixed here (the fix is its own change, next after this
+  one). The size scan then reports an error for that symbol and never a
+  wrong count
   (`a_log_cut_inside_a_write_never_gives_a_wrong_count`).
 - **Damage.** The keys-only scan passes over a block on bytes it reads
   without the block's checksum. One flipped bit in a block of two
@@ -64,6 +65,48 @@ sizes, and it is a scan of 1.58 GB where the Dec 8 scan read 10.5 GB.
   `a_flipped_bit_in_a_crafted_block_drops_its_first_key` in
   `tests/scan_keys.rs`). `docs/columnar.md` lists this with the other
   limits.
+
+## Did the agent environment slow DuckDB? (checked after the run, unscored)
+
+The scored DuckDB steps were started from an agent session's shell, with
+`CLAUDECODE` set. DuckDB's shell reads such variables: its help says agent
+mode is on when an agent's variable is set, the output is not a terminal
+and no output mode is given. The timed calls gave `-no-agent` and `-csv`,
+so it was off twice over. To check that nothing else in that environment
+costs DuckDB time, q4 was timed with and without it at 22:53Z to 22:55Z,
+under a HARD lock, quiet gate met (1.0 busy cores), on the same
+`ticks.duckdb` and the same DuckDB (v2.0.1): `agent-mode-ab/`.
+
+Each line of the table is a block of groups; a group is four DuckDB
+processes in the order first arm, second, second, first, each running q4
+six times with the first dropped, as the harness does. 40 processes, every
+answer `[1000000000, 150480122816]`.
+
+| Arms | Groups | Median of the process medians | Paired ratio, second / first: median (range) | First arm against itself in a group |
+| --- | --- | --- | --- | --- |
+| variables unset, then set as in the scored steps; both `duckdb -no-agent -csv` | 6 | 393.5 ms unset, 394 ms set | 1.023 (0.962 to 1.061) | 0.75 to 1.09 |
+| variables unset with `-no-agent`, then unset with no agent flag (`duckdb -csv`) | 4 | 394.5 ms and 400 ms | 1.056 (0.956 to 1.099) | 0.97 to 1.17 |
+
+"Unset" removes `CLAUDECODE`, `AI_AGENT`, `DUCKDB_AGENT_MODE` and every
+variable whose name starts with `CLAUDE` (34 of them in that shell).
+
+**No difference.** With the variables set DuckDB was 2.3% slower at the
+median of six groups, and one arm against itself inside a group differs
+by more than that (0.75 to 1.09), so the environment is not shown to
+change DuckDB's time in either direction, and it is not faster unset. The
+fastest process in the whole check had a median of 366 ms; the scored
+run's faster DuckDB pass was 367 ms. The verdict above stands on the
+scored figures: 182.5 ms against 367 ms, 0.50x.
+
+Load rose during the check (other sessions' work resumed: 1.8 busy cores
+after it), which shows in groups 5 and 6 of the first block; both arms
+slowed together there.
+
+From this commit on `scripts/duckdb_ticks.py` starts DuckDB with those
+variables removed (`scripts/baseline_env.py`), and
+`scripts/test_baseline_env.py` fails if a script starts a baseline
+without doing so. The scored run was made before that change, with the
+script as it was at a10120e.
 
 ## The five steps
 
@@ -118,7 +161,9 @@ judged against its faster pass.
   the `duckdb -version` call that records the version, where the shell
   saw `CLAUDECODE` in the environment. The timed steps go through
   `scripts/duckdb_ticks.py`, which passes `-no-agent -csv` on every
-  call, so DuckDB's timed queries ran with agent mode off.
+  call, so DuckDB's timed queries ran with agent mode off. Whether the
+  agent environment changed DuckDB's time anyway was measured afterwards:
+  it did not (next section).
 - **Thread counts are as on Dec 8:** the engine's query uses 8 threads
   (`threads` in each record); DuckDB uses its default.
 - **Source after the run.** The head that merges differs from a10120e in
@@ -139,3 +184,6 @@ judged against its faster pass.
 - `load/`: the load's record and its before and after readings.
 - `slot.sh`: the wrapper that waited for the TPC-C pass to end, took the
   lock, ran `run.sh` and released the lock by deleting the file.
+- `agent-mode-ab/`: the check above. `ab.py` and its `slot.sh`, the 40
+  records (`ab.jsonl`), `summary.json` from `summary.py`, the lock and
+  gate record, and the host record as categories.

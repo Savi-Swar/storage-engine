@@ -157,3 +157,13 @@ e936bce2654ec43cddc4e0c455e7500ef2a15ec190c6da71fc4e1d99ea119af0).
 is tests, docs and results.
 
 Nothing in the bar, the steps, the verdicts or the predictions changes.
+
+## Addendum, 2026-12-24 22:57Z (a check and a script change after the scored run)
+
+`scripts/duckdb_ticks.py` equals a10120e's in the scored run. After the
+run, an unscored check found that the agent environment the scored
+DuckDB steps were started from does not change DuckDB's q4 time
+(`agent-mode-ab/`, `outcome.md`). In the same commit the script was
+changed to start DuckDB without agent variables
+(`scripts/baseline_env.py`), for later runs. No scored figure comes from
+the changed script.

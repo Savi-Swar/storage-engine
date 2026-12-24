@@ -4863,7 +4863,7 @@
    ]
   },
   {
-   "text": "the scan under q4 was not on Dec 8 (slot not quiet) and is met on Dec 24 from a second copy of the size column",
+   "text": "the scan under q4 was not on Dec 8 (slot not quiet); on Dec 24 it is met on the scan (at most 0.50x of DuckDB against a 1.5x bar) from a second copy of the size column; crash recovery holds for process kills, and torn-write atomicity waits for the log fix (its own PR)",
    "checks": [
     {
      "value": "8",
@@ -4872,11 +4872,19 @@
     {
      "value": "24",
      "why": "Dec 24, the date of the run"
+    },
+    {
+     "value": "0.50",
+     "expr": "f([r for r in jsonl('results/columnar/2026-12-24-size-scan/scored/L1/query-lsm-nostats-1798151138.jsonl') if r['query'] == 'q4'][0]['median_ms'] / [r for r in jsonl('results/columnar/2026-12-24-size-scan/scored/D2/query-duckdb-1798151215.jsonl') if r['query'] == 'q4'][0]['median_ms'], '.2f')"
+    },
+    {
+     "value": "1.5",
+     "why": "the row's target, 1.5x"
     }
    ]
   },
   {
-   "text": "**The scan under q4, again (Dec 24).** One more attempt, the prediction pushed before the run (`results/columnar/2026-12-24-size-scan/`). Each chunk's sizes are now also written under a key of their own, and q4 with statistics off reads those: no statistics key is read, every size is decoded (1,000,000,000 rows, from 61,056 size columns), and no chunk value is read. On a quiet laptop under a HARD lock, every quiet gate met, the engine's two passes took 182.5 and 141.6 ms and DuckDB's two 413 and 367 ms, so the scan is at 0.50x of DuckDB's time in the pairing least kind to it, inside the 1.5x target, and 17x faster than Dec 8's 3178 ms. All five queries returned Dec 8's answers in every step. What it costs and where it stops: the sizes are stored twice, 1.58 more bytes a row (12.08 on disk against 10.49; DuckDB's file is 7.57); only the size column has a copy, so q1 with statistics off still decodes whole chunks, 196.6 and 200.1 ms against DuckDB's 13 and 12 ms; a window query for count and volume uses the copies too (tested, not timed); and after a torn log write a size column can be left without its chunk, which the scan reports as an error, because a batch in this engine is not all-or-nothing against a cut log (a limit of main, found here, not fixed here). Five of six predictions held; DuckDB's second pass was faster than predicted (`outcome.md` in that directory).",
+   "text": "**The scan under q4, again (Dec 24).** One more attempt, the prediction pushed before the run (`results/columnar/2026-12-24-size-scan/`). Each chunk's sizes are now also written under a key of their own, and q4 with statistics off reads those: no statistics key is read, every size is decoded (1,000,000,000 rows, from 61,056 size columns), and no chunk value is read. On a quiet laptop under a HARD lock, every quiet gate met, the engine's two passes took 182.5 and 141.6 ms and DuckDB's two 413 and 367 ms, so the scan is at 0.50x of DuckDB's time in the pairing least kind to it, inside the 1.5x target, and 17x faster than Dec 8's 3178 ms. All five queries returned Dec 8's answers in every step. What it costs and where it stops: the sizes are stored twice, 1.58 more bytes a row (12.08 on disk against 10.49; DuckDB's file is 7.57); only the size column has a copy, so q1 with statistics off still decodes whole chunks, 196.6 and 200.1 ms against DuckDB's 13 and 12 ms; a window query for count and volume uses the copies too (tested, not timed); and after a torn log write a size column can be left without its chunk, which the scan reports as an error, because a batch in this engine is not all-or-nothing against a cut log (a limit of main, found here, not fixed here). Five of six predictions held; DuckDB's second pass was faster than predicted (`outcome.md` in that directory). The DuckDB steps were started from an agent session's shell, so its q4 was timed again afterwards with that session's variables removed and with them set: 393.5 ms and 394 ms, no difference.",
    "checks": [
     {
      "value": "24",
@@ -4965,6 +4973,14 @@
     {
      "value": "12",
      "expr": "f([r for r in jsonl('results/columnar/2026-12-24-size-scan/scored/D2/query-duckdb-1798151215.jsonl') if r['query'] == 'q1'][0]['median_ms'], '.0f')"
+    },
+    {
+     "value": "393.5",
+     "expr": "f(load('results/columnar/2026-12-24-size-scan/agent-mode-ab/summary.json')['set_vs_unset']['unset_median_ms'], '.1f')"
+    },
+    {
+     "value": "394",
+     "expr": "f(load('results/columnar/2026-12-24-size-scan/agent-mode-ab/summary.json')['set_vs_unset']['set_median_ms'], '.0f')"
     }
    ]
   }
