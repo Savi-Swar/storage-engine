@@ -1,0 +1,54 @@
+#!/bin/zsh
+# Pick study v2 scored dispatch, rule corrected by control (12-23 ~20:00Z):
+# re-dispatch once ONLY on a host failure, i.e. the attempt's output has no
+# "--- rc=" line (setup failed, runner lost, never started, no artifact). Any
+# attempt that ran and returned, rc 0 or not, is scored as it stands. The
+# frozen prediction says "A job that does not finish is re-dispatched once."
+# Adopts IDX 4 and 5 (started by dispatch.zsh, whose own pass-2 rule was
+# "rc != 0" and never fired), then IDX 6..24 in order, at most 2 in flight.
+SHA=3bb39210c0ea3d76c5d096d470dfba6f9f22b3dd
+D=~/Projects/.storage-session-tools/pick-v2-dispatch
+LOG=$D/dispatch.log
+typeset -A tries fileof idxof
+inflight=(); retry=()
+host_failure() { ! grep -q '^--- rc=' $1; }
+start() {
+  local i=$1; tries[$i]=$(( ${tries[$i]:-0} + 1 ))
+  local f=$D/idx$i-try${tries[$i]}.txt
+  ~/Projects/bin/offload -t 40 Savi-Swar/storage-engine $SHA "IDX=$i bash results/pick-study/2026-12-23-v2/job.sh" > $f 2>&1 &
+  idxof[$!]=$i; fileof[$!]=$f; inflight+=($!)
+  echo "$(date -u +%H:%M:%SZ) start IDX=$i try ${tries[$i]} pid $! log $(basename $f)" >> $LOG
+}
+adopt() {  # pid idx file
+  idxof[$1]=$2; fileof[$1]=$3; tries[$2]=1; inflight+=($1)
+  echo "$(date -u +%H:%M:%SZ) adopt IDX=$2 try 1 pid $1 log $(basename $3)" >> $LOG
+}
+reap() {
+  local keep=() p
+  for p in $inflight; do
+    kill -0 $p 2>/dev/null && { keep+=($p); continue; }
+    local i=${idxof[$p]} f=${fileof[$p]}
+    sleep 2
+    local run=$(grep -oE 'actions/runs/[0-9]+' $f | head -1 | cut -d/ -f3)
+    local cmdrc=$(grep -E '^--- rc=' $f | tail -1 | sed -E 's/^--- rc=([0-9]+).*/\1/')
+    local orc=$(grep -E '^offload: rc=' $f | tail -1 | sed -E 's/^offload: rc=([0-9]+).*/\1/')
+    local hf=no; host_failure $f && hf=yes
+    echo "$(date -u +%H:%M:%SZ) done IDX=$i try ${tries[$i]} run ${run:-?} command rc=${cmdrc:-none} offload rc=${orc:-none} host_failure=$hf" >> $LOG
+    echo "$i ${tries[$i]} ${run:-?} ${cmdrc:-none} host_failure=$hf" >> $D/attempts.tsv
+    if [ $hf = yes ] && [ ${tries[$i]} -lt 2 ]; then retry+=($i); fi
+  done
+  inflight=($keep)
+}
+echo "$(date -u +%H:%M:%SZ) dispatch2 (host-failure-only re-dispatch) at $SHA" >> $LOG
+adopt 26761 4 $D/idx4-try1.txt
+adopt 32885 5 $D/idx5-try1.txt
+queue=({6..24})
+for pass in 1 2; do
+  [ $pass = 2 ] && { queue=($retry); retry=(); echo "$(date -u +%H:%M:%SZ) pass 2: host-failure re-dispatch ${queue:-none}" >> $LOG; }
+  for i in $queue; do
+    while [ ${#inflight} -ge 2 ]; do sleep 30; reap; done
+    start $i; sleep 20
+  done
+  while [ ${#inflight} -gt 0 ]; do sleep 30; reap; done
+done
+echo "$(date -u +%H:%M:%SZ) ALL DONE; host failures left after one re-dispatch: ${retry:-none}" >> $LOG

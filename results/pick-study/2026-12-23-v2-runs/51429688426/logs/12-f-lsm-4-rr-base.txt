@@ -1,0 +1,2 @@
+[lsm f] run: start (existing database), 1000000 ops on 8 threads
+[lsm f] run: 2.7s, 371293 ops/s, write amp 1.85

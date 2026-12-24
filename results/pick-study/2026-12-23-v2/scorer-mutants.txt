@@ -1,0 +1,46 @@
+Hand mutants of score.py against scripts/test_pick_study_v2_score.py (python3 -B -I, each restored from a copy). Format: name | replaced text | replacement.
+
+rc=1 killed | R_BAR inclusive->strict|and m2 <= R_BAR|and m2 < R_BAR
+rc=1 killed | ALPHA inclusive C2|if p2 <= ALPHA and|if p2 < ALPHA and
+rc=1 killed | ALPHA inclusive C3|if p3 <= ALPHA and|if p3 < ALPHA and
+rc=1 killed | WA_BAR inclusive|and m3 <= WA_BAR|and m3 < WA_BAR
+rc=1 killed | C3 mean->median|m3 = statistics.fmean(r3) if r3 else None|m3 = statistics.median(r3) if r3 else None
+rc=1 killed | R pooled->mean of ratios|m2 = less_sum / base_sum if base_sum > 0 else None|m2 = statistics.fmean(_mean(u["less"], "l2_parent_bytes") / _mean(u["base"], "l2_parent_bytes") for u in elig) if elig else None
+rc=1 killed | eligibility base only|if any(r["l2_parent_bytes"] > 0 for r in u["base"] + u["less"])|if all(r["l2_parent_bytes"] > 0 for r in u["base"])
+rc=1 killed | MIN_ELIGIBLE edge|elif len(elig) < MIN_ELIGIBLE:|elif len(elig) <= MIN_ELIGIBLE:
+rc=1 killed | sign zeros kept|nz = [x for x in d if x != 0]|nz = list(d)
+rc=1 killed | sign one-sided flipped|k = len(nz), sum(1 for x in nz if x < 0)|k = len(nz), sum(1 for x in nz if x > 0)
+rc=1 killed | partial units accepted|if len(base) == 2 and len(less) == 2 and len(rs) == 4 and key not in units:|if len(base) >= 1 and len(less) >= 1 and key not in units:
+rc=1 killed | last attempt wins|for name in sorted(atts):|for name in sorted(atts, reverse=True):
+rc=1 killed | completeness dropped|complete = all((i, c) in have for i in indexes for c in CONFIGS)|complete = True
+rc=1 killed | no-trace refusal removed|    if not picks:
+        raise RowError(f"{path}: no pick trace")
+|
+rc=1 killed | score check removed|        if abs(p["score"] - want_score) > SCORE_TOL:
+            raise RowError(f"{path}: a pick's score is not the {arm} arm's: {p}")
+|
+rc=1 killed | trace-counter check removed|    if len(merging) != c2["compactions"] or parent != c2["read_parent_bytes"]:
+        raise RowError(f"{path}: the trace does not match compaction_by_level[2]")
+|
+rc=1 killed | ops check removed|        "ops": 1_000_000,
+|
+rc=1 killed | existing check removed|        "existing": True,
+|
+rc=1 killed | seed range removed|    if not isinstance(r.get("seed"), int) or not 1 <= r["seed"] <= N_INDEXES:
+        raise RowError(f"{path}: seed {r.get('seed')!r}")
+|
+rc=1 killed | over-pick strict->le|1 for p in merging if p["level_size"] - p["level_in_flight"] < p["level_target"]|1 for p in merging if p["level_size"] - p["level_in_flight"] <= p["level_target"]
+rc=1 killed | C1 min picks edge|    elif l1 < C1_MIN_PICKS:|    elif l1 <= C1_MIN_PICKS:
+rc=1 killed | C1 vacuous dropped|    elif l1 < C1_MIN_PICKS:
+        v["C1"] = "vacuous"
+|
+rc=1 killed | C1 incomplete dropped|    if not complete:
+        v["C1"] = "incomplete"
+    elif over:|    if over:
+rc=1 killed | load rows counted|if not p.name.startswith("load-")|if True
+rc=1 killed | commit.txt not required|            if not (d / "commit.txt").exists():
+                raise RowError(f"{d}: no commit.txt")
+|
+rc=1 killed | name workload unchecked|        "workload": wl,
+        "existing": True,|        "existing": True,
+rc=1 killed | all ignores C1|v["all"] = "met" if v["C1"] == "met" and v["all_c2_c3"] == "met" else "not met"|v["all"] = v["all_c2_c3"]

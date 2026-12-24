@@ -74,6 +74,14 @@ struct Args {
     /// Keep the database directory after the run.
     #[arg(long, default_value_t = false)]
     keep: bool,
+    /// Run on a database already loaded and settled at
+    /// `<dir>/<engine>-<workload>` (one made by `--workload load --keep`,
+    /// copied there): no load and no settle before the run phase. The
+    /// engine's counters and pick trace then cover the run phase and its
+    /// settle only, and write amplification counts the run's writes only.
+    /// The row's `load` is null and `existing` is true.
+    #[arg(long, default_value_t = false)]
+    existing: bool,
     /// Memtable / write buffer size in MiB (both engines).
     #[arg(long, default_value_t = 64)]
     memtable_mib: usize,
@@ -91,6 +99,10 @@ struct Args {
     /// overlapping bytes below, RocksDB's default).
     #[arg(long, default_value = "rr")]
     compaction_pick: String,
+    /// lsm only: score a level less the bytes already being compacted out
+    /// of it (`Options::score_less_in_flight`, the pick study).
+    #[arg(long, default_value_t = false)]
+    score_less_in_flight: bool,
     /// lsm only: cut compaction outputs at the next level's file
     /// boundaries (`Options::align_compaction_outputs`, RocksDB's
     /// `level_compaction_dynamic_file_size`).
@@ -118,6 +130,11 @@ struct Args {
     /// `wp_*` fields of `engine_stats`.
     #[arg(long, default_value_t = false)]
     time_write_path: bool,
+    /// This engine only: record every compaction pick (level, sizes, what
+    /// was in flight) into `engine_stats.picks`. Diagnostic
+    /// (docs/pick-study.md); off by default.
+    #[arg(long, default_value_t = false)]
+    trace_picks: bool,
     /// Sync every write: this engine fsyncs its WAL once per write group
     /// (`SyncPolicy::Always`), RocksDB sets `WriteOptions::sync`. Off by
     /// default, as in every published figure.
@@ -209,6 +226,7 @@ fn lsm_options(args: &Args) -> lsm::Options {
             "min" => lsm::db::CompactionPick::MinOverlap,
             other => panic!("--compaction-pick {other}: use rr or min"),
         },
+        score_less_in_flight: args.score_less_in_flight,
         align_compaction_outputs: args.align_outputs,
         sync: if args.sync {
             lsm::SyncPolicy::Always
@@ -230,6 +248,9 @@ fn lsm_options(args: &Args) -> lsm::Options {
 fn open_lsm(path: &Path, args: &Args) -> Box<dyn Store> {
     let db = lsm::Db::open(path, lsm_options(args)).unwrap();
     db.time_write_path(args.time_write_path);
+    if args.trace_picks {
+        db.trace_picks(true);
+    }
     Box::new(LsmStore(db))
 }
 
@@ -1251,6 +1272,7 @@ fn one_fill(args: &Args, wl: &str, run_index: usize) {
             "compaction_threads": (args.engine == "lsm").then_some(args.compaction_threads),
             "compaction_pick": (args.engine == "lsm").then_some(args.compaction_pick.as_str()),
             "align_outputs": (args.engine == "lsm").then_some(args.align_outputs),
+            "score_less_in_flight": (args.engine == "lsm").then(|| lsm_options(args).score_less_in_flight),
             "rocksdb": (args.engine == "rocksdb").then_some(ROCKSDB_VERSION),
             "compaction": if args.no_compaction { "off" } else { "on" },
         },
@@ -1317,11 +1339,22 @@ fn one_workload(args: &Args, wl: &str, run_index: usize) {
         return one_fill(args, wl, run_index);
     }
     let path = args.dir.join(format!("{}-{}", args.engine, wl));
-    let _ = std::fs::remove_dir_all(&path);
-    std::fs::create_dir_all(&path).unwrap();
+    if args.existing {
+        assert!(
+            path.join("MANIFEST").exists() || args.engine != "lsm",
+            "--existing: no loaded database at {}",
+            path.display()
+        );
+    } else {
+        let _ = std::fs::remove_dir_all(&path);
+        std::fs::create_dir_all(&path).unwrap();
+    }
     let logical_record = (20 + args.value_size) as u64;
     let proc0 = process_disk_written();
     let store = open_store(&args.engine, &path, args);
+    if args.existing {
+        return run_existing(args, wl, run_index, &path, store, proc0, logical_record);
+    }
 
     eprintln!(
         "[{} {}] run {} load {} records x {} B on {} threads",
@@ -1374,6 +1407,7 @@ fn one_workload(args: &Args, wl: &str, run_index: usize) {
         "compaction_threads": (args.engine == "lsm").then_some(args.compaction_threads),
         "compaction_pick": (args.engine == "lsm").then_some(args.compaction_pick.as_str()),
         "align_outputs": (args.engine == "lsm").then_some(args.align_outputs),
+        "score_less_in_flight": (args.engine == "lsm").then(|| lsm_options(args).score_less_in_flight),
         "rocksdb_stats": rocksdb_stats_field(args),
         "machine": machine(),
         "load": {
@@ -1491,6 +1525,103 @@ fn one_workload(args: &Args, wl: &str, run_index: usize) {
     drop(store);
     if !args.keep {
         let _ = std::fs::remove_dir_all(&path);
+    }
+}
+
+/// The run phase on a database already loaded and settled (`--existing`):
+/// the same run and settle as `one_workload`, with no load in this process,
+/// so write amplification counts the run's writes only.
+fn run_existing(
+    args: &Args,
+    wl: &str,
+    run_index: usize,
+    path: &Path,
+    store: Box<dyn Store>,
+    proc0: Option<u64>,
+    logical_record: u64,
+) {
+    assert!(
+        !wl.starts_with("fill") && wl != "load" && wl != "scan1m",
+        "--existing runs a YCSB workload, not {wl}"
+    );
+    let sp = spec(wl);
+    let stats_before = store.extra();
+    eprintln!(
+        "[{} {}] run: start (existing database), {} ops on {} threads",
+        args.engine, wl, args.ops, args.threads
+    );
+    let (run_d, run_h, inserted) = run(store.as_ref(), args, sp);
+    let total_written = store.bytes_written();
+    let disk = dir_bytes(path);
+    let proc_written = process_written_since(proc0);
+    let logical_live = (args.records + inserted) * logical_record;
+    let logical_written =
+        (run_h.per_op[1].len() + run_h.per_op[2].len() + run_h.per_op[4].len()) * logical_record;
+    eprintln!(
+        "[{} {}] run: {:.1}s, {:.0} ops/s, write amp {}",
+        args.engine,
+        wl,
+        run_d.as_secs_f64(),
+        ops_per_sec(args.ops, run_d),
+        total_written
+            .map(|w| format!("{:.2}", w as f64 / logical_written as f64))
+            .unwrap_or("n/a".into())
+    );
+    let mut rec = json!({
+        "engine": args.engine,
+        "workload": wl,
+        "run_index": run_index,
+        "records": args.records,
+        "ops": args.ops,
+        "threads": args.threads,
+        "value_size": args.value_size,
+        "key_size": 20,
+        "seed": args.seed,
+        "commit": std::env::var("BENCH_COMMIT").ok(),
+        "existing": true,
+        "sync": args.sync,
+        "compaction_threads": (args.engine == "lsm").then_some(args.compaction_threads),
+        "compaction_pick": (args.engine == "lsm").then_some(args.compaction_pick.as_str()),
+        "align_outputs": (args.engine == "lsm").then_some(args.align_outputs),
+        "score_less_in_flight": (args.engine == "lsm").then(|| lsm_options(args).score_less_in_flight),
+        "machine": machine(),
+        "load": null,
+        "engine_stats_at_open": stats_before,
+        "run": {
+            "spec": format!("{sp:?}"),
+            "secs": run_d.as_secs_f64(),
+            "ops_per_sec": ops_per_sec(args.ops, run_d),
+            "inserted": inserted,
+            "disk_bytes": disk,
+            "logical_live_bytes": logical_live,
+            "space_amplification": disk as f64 / logical_live as f64,
+            "bytes_written_total": total_written,
+            "logical_bytes_written_total": logical_written,
+            "write_amplification": total_written.map(|w| w as f64 / logical_written as f64),
+            "process_bytes_written_total": proc_written,
+            "process_write_amplification": proc_written.map(|w| w as f64 / logical_written as f64),
+        },
+    });
+    if args.settle_after_run {
+        rec["engine_stats"] = store.extra();
+        let t = Instant::now();
+        store.settle();
+        let secs = t.elapsed().as_secs_f64();
+        rec["run"]["after_settle"] = settled_figures(
+            store.as_ref(),
+            path,
+            proc0,
+            logical_live,
+            logical_written,
+            secs,
+        );
+    } else {
+        rec["engine_stats"] = store.extra();
+    }
+    append_json(&args.json, &rec);
+    drop(store);
+    if !args.keep {
+        let _ = std::fs::remove_dir_all(path);
     }
 }
 
@@ -1964,6 +2095,95 @@ mod tests {
             s["cfstats"].as_str().unwrap().contains("Compaction Stats"),
             "{s}"
         );
+    }
+
+    #[test]
+    fn score_less_in_flight_reaches_the_engine_options() {
+        assert!(!lsm_options(&Args::parse_from(["ycsb"])).score_less_in_flight);
+        assert!(
+            lsm_options(&Args::parse_from(["ycsb", "--score-less-in-flight"])).score_less_in_flight
+        );
+    }
+
+    /// `--existing`: a database loaded and settled once (`--workload load
+    /// --keep`), copied, then run on. The row has no load, records the
+    /// option the engine ran with, and counts only the run's writes: the
+    /// engine's flushed user bytes start at open, so they are the run's.
+    #[test]
+    fn a_run_on_an_existing_database_counts_the_run_only() {
+        let d = tempfile::tempdir().unwrap();
+        let base = |extra: &[&str], json: &Path| {
+            let mut a: Vec<String> = [
+                "ycsb",
+                "--engine",
+                "lsm",
+                "--records",
+                "20000",
+                "--threads",
+                "2",
+                "--value-size",
+                "100",
+                "--memtable-mib",
+                "1",
+                "--ops",
+                "20000",
+                "--seed",
+                "3",
+                "--dir",
+            ]
+            .iter()
+            .map(|s| s.to_string())
+            .collect();
+            a.push(d.path().to_str().unwrap().into());
+            a.push("--json".into());
+            a.push(json.to_str().unwrap().into());
+            a.extend(extra.iter().map(|s| s.to_string()));
+            Args::parse_from(&a)
+        };
+        let loaded = d.path().join("lsm-load");
+        one_workload(&base(&["--keep"], &d.path().join("load.json")), "load", 0);
+        assert!(loaded.join("MANIFEST").exists());
+        let work = d.path().join("lsm-a");
+        std::fs::create_dir_all(&work).unwrap();
+        for e in std::fs::read_dir(&loaded).unwrap() {
+            let e = e.unwrap();
+            if e.file_type().unwrap().is_file() {
+                std::fs::copy(e.path(), work.join(e.file_name())).unwrap();
+            }
+        }
+        let json = d.path().join("run.json");
+        let args = base(
+            &[
+                "--existing",
+                "--settle-after-run",
+                "--score-less-in-flight",
+                "--trace-picks",
+            ],
+            &json,
+        );
+        one_workload(&args, "a", 0);
+        let r: Value = serde_json::from_str(
+            std::fs::read_to_string(&json)
+                .unwrap()
+                .lines()
+                .next()
+                .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(r["existing"], true);
+        assert!(r["load"].is_null(), "{}", r["load"]);
+        assert_eq!(r["score_less_in_flight"], true);
+        // Workload A: half the 20,000 operations are updates of 120 bytes.
+        let logical = r["run"]["logical_bytes_written_total"].as_u64().unwrap();
+        assert!(logical < 20_000 * 120, "{logical}: the load counted");
+        assert!(logical > 5_000 * 120, "{logical}");
+        // The engine's counters began at open: what it took from clients
+        // is the run's writes, not the 20,000 loaded records.
+        let user = r["run"]["after_settle"]["engine_stats"]["user_bytes"]
+            .as_u64()
+            .unwrap();
+        assert!(user < 20_000 * 120, "{user}");
+        assert!(r["run"]["after_settle"]["engine_stats"]["picks"].is_array());
     }
 
     #[test]

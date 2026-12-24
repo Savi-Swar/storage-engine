@@ -24,6 +24,10 @@ pub(crate) struct Compaction {
 /// writes into `out_level`.
 pub(crate) struct Running {
     id: u64,
+    /// The level its inputs come from, and their bytes (L0: file count),
+    /// for the pick trace.
+    level: usize,
+    input_size: u64,
     files: Vec<u64>,
     out_level: usize,
     lo: Vec<u8>,
@@ -111,7 +115,7 @@ impl DbInner {
         let ok = |c: Compaction| c.disjoint_from(running).then_some(c);
         // Levels due by size, highest score first.
         let mut due: Vec<(usize, f64)> = (0..v.levels.len() - 1)
-            .map(|l| (l, self.level_score(&v, l)))
+            .map(|l| (l, self.level_score(&v, l, running)))
             .filter(|(_, s)| *s >= 1.0)
             .collect();
         due.sort_by(|a, b| b.1.total_cmp(&a.1));
@@ -172,11 +176,80 @@ impl DbInner {
         None
     }
 
-    fn level_score(&self, v: &Version, level: usize) -> f64 {
-        if level == 0 {
-            v.levels[0].len() as f64 / self.opts.l0_compaction_trigger as f64
+    /// Append `c` to the pick trace if it is on. `running` is the list
+    /// before `c` joins it.
+    fn record_pick(&self, c: &Compaction, running: &[Running]) {
+        let mut g = self.stats.pick_trace.lock();
+        let Some((t0, picks)) = g.as_mut() else {
+            return;
+        };
+        let v = &c.version;
+        let (level_size, level_target) = if c.level == 0 {
+            (
+                v.levels[0].len() as u64,
+                self.opts.l0_compaction_trigger as u64,
+            )
         } else {
-            v.level_bytes(level) as f64 / self.max_bytes_for_level(level) as f64
+            (v.level_bytes(c.level), self.max_bytes_for_level(c.level))
+        };
+        picks.push(crate::db::PickRecord {
+            t_ms: crate::rt::elapsed(*t0).as_millis() as u64,
+            level: c.level,
+            out_level: c.out_level,
+            trivial: c.out_level > c.level && c.parents.is_empty() && self.movable(&c.inputs),
+            inputs: c.inputs.len(),
+            input_bytes: c.inputs.iter().map(|f| f.meta.size).sum(),
+            parent_bytes: c.parents.iter().map(|f| f.meta.size).sum(),
+            level_size,
+            level_target,
+            level_in_flight: running
+                .iter()
+                .filter(|r| r.level == c.level)
+                .map(|r| r.input_size)
+                .sum(),
+            running: running.len(),
+            score: self.level_score(v, c.level, running),
+            best_overlap_ratio: if c.level == 0 {
+                0.0
+            } else {
+                v.levels[c.level]
+                    .iter()
+                    .map(|f| {
+                        let over: u64 = v
+                            .overlapping(
+                                c.level + 1,
+                                Some(f.meta.smallest_user()),
+                                Some(f.meta.largest_user()),
+                            )
+                            .iter()
+                            .map(|p| p.meta.size)
+                            .sum();
+                        over as f64 / f.meta.size.max(1) as f64
+                    })
+                    .fold(f64::INFINITY, f64::min)
+            },
+        });
+    }
+
+    /// A level's size over its target (L0: files over the trigger). With
+    /// `score_less_in_flight`, less what compactions in flight are taking
+    /// out of it (`Running::input_size`: bytes, or L0 files).
+    fn level_score(&self, v: &Version, level: usize, running: &[Running]) -> f64 {
+        let in_flight: u64 = if self.opts.score_less_in_flight {
+            running
+                .iter()
+                .filter(|r| r.level == level)
+                .map(|r| r.input_size)
+                .sum()
+        } else {
+            0
+        };
+        if level == 0 {
+            let files = (v.levels[0].len() as u64).saturating_sub(in_flight);
+            files as f64 / self.opts.l0_compaction_trigger as f64
+        } else {
+            let bytes = v.level_bytes(level).saturating_sub(in_flight);
+            bytes as f64 / self.max_bytes_for_level(level) as f64
         }
     }
 
@@ -280,8 +353,16 @@ impl DbInner {
             };
             let (lo, hi) = c.range();
             let id = NEXT_RUN_ID.fetch_add(1, AO::Relaxed);
+            let input_size = if c.level == 0 {
+                c.inputs.len() as u64
+            } else {
+                c.inputs.iter().map(|f| f.meta.size).sum()
+            };
+            self.record_pick(&c, &running);
             running.push(Running {
                 id,
+                level: c.level,
+                input_size,
                 files: c.files().map(|f| f.meta.number).collect(),
                 out_level: c.out_level,
                 lo: lo.to_vec(),

@@ -1,0 +1,3 @@
+[lsm load] run 0 load 1000000 records x 1000 B on 8 threads
+[lsm load] load: 7.2s, 138527 ops/s, p99 63.4 us
+[lsm load] settle: 4.9s, l0_empty false
