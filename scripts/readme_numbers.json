@@ -2329,7 +2329,7 @@
    ]
   },
   {
-   "text": "on Dec 24, with one cache flush shared by all 18 logs and no power-loss test, 3,618 (median of 3 seeds, 3,604 to 6,424, beside main's 554 in the same pass)",
+   "text": "on Dec 24, with one cache flush shared by all 18 logs and no power-loss test, 3,618 (median of 3 seeds: 3,604, 3,618 and 6,424, the third unexplained; beside main's 554 in the same pass)",
    "checks": [
     {
      "value": "24",
@@ -2350,6 +2350,10 @@
     {
      "value": "3,604",
      "expr": "f(min([load(p)['tpmc_equivalent'] for p in ['results/tpcc/2026-12-24-laptop-shared-flush/scored/c-seed1/1798150806.json', 'results/tpcc/2026-12-24-laptop-shared-flush/scored/c-seed2/1798150887.json', 'results/tpcc/2026-12-24-laptop-shared-flush/scored/c-seed3/1798151130.json']]), ',.0f')"
+    },
+    {
+     "value": "3,618",
+     "expr": "f(load('results/tpcc/2026-12-24-laptop-shared-flush/scored/c-seed2/1798150887.json')['tpmc_equivalent'], ',.0f')"
     },
     {
      "value": "6,424",
@@ -4856,7 +4860,7 @@
    ]
   },
   {
-   "text": "**A shared cache flush, on the laptop (Dec 24).** One more attempt at the laptop figure, the prediction pushed before the run (`results/tpcc/2026-12-24-laptop-shared-flush/`). With `--shared-flush` each Raft log calls plain `fsync` on its own file and then waits for one full flush shared by all 5 processes, so one flush covers every log that was waiting; the commit index is also written without a sync of its own. One pass on a quiet laptop under a HARD lock, every quiet gate met, alternating with main `a70ddcd`: main 533, 554 and 696 tpmC-equivalent, the change 3,604, 3,618 and 6,424, which is 6.5 to 9.2 times main seed by seed. The median, 3,618, is 2.8x short of the 10k target, so the row stays missed on the laptop, as predicted. All six runs passed the consistency check with 0 violations and 0 unknown outcomes. The third seed's drive completed 441 full flushes a second against 261 in the other two; neither probe reproduces that and the outcome does not explain it. **No power was cut**: the option relies on a full flush on one file making durable what `fsync` already handed the same drive from the other files, which Apple documents and this does not test, and it is off by default. Two of the five predictions missed, both upward (`outcome.md` in that directory).",
+   "text": "**A shared cache flush, on the laptop (Dec 24).** One more attempt at the laptop figure, the prediction pushed before the run (`results/tpcc/2026-12-24-laptop-shared-flush/`). With `--shared-flush` each Raft log calls plain `fsync` on its own file and then waits for one full flush shared by all 5 processes, so one flush covers every log that was waiting; the commit index is also written without a sync of its own. One pass on a quiet laptop under a HARD lock, every quiet gate met, alternating with main `a70ddcd`: main 533, 554 and 696 tpmC-equivalent, the change 3,604, 3,618 and 6,424. Median against median that is 6.5 times main (3,618 against 554). The median, 3,618, is 2.8x short of the 10k target, so the row stays missed on the laptop, as predicted. All six runs passed the consistency check with 0 violations and 0 unknown outcomes. The third seed is flagged as unexplained: its drive completed 441 full flushes a second against 261 in the other two, and main's third seed was also its highest. The host records show the display's window server busy from just before both third-seed runs and in no earlier record, which fits the display waking; a probe minutes after the run did not show the faster drive, so that is not shown to be the cause. **No power was cut**: the option relies on a full flush on one file making durable what `fsync` already handed the same drive from the other files, which Apple documents and this does not test, and it is off by default. Two of the five predictions missed, both upward (`outcome.md` in that directory).",
    "checks": [
     {
      "value": "24",
@@ -4900,11 +4904,15 @@
     },
     {
      "value": "6.5",
-     "expr": "f(min([load('results/tpcc/2026-12-24-laptop-shared-flush/scored/c-seed1/1798150806.json')['tpmc_equivalent'] / load('results/tpcc/2026-12-24-laptop-shared-flush/scored/b-seed1/1798150725.json')['tpmc_equivalent'], load('results/tpcc/2026-12-24-laptop-shared-flush/scored/c-seed2/1798150887.json')['tpmc_equivalent'] / load('results/tpcc/2026-12-24-laptop-shared-flush/scored/b-seed2/1798150968.json')['tpmc_equivalent'], load('results/tpcc/2026-12-24-laptop-shared-flush/scored/c-seed3/1798151130.json')['tpmc_equivalent'] / load('results/tpcc/2026-12-24-laptop-shared-flush/scored/b-seed3/1798151051.json')['tpmc_equivalent']]), '.1f')"
+     "expr": "f(median([load(p)['tpmc_equivalent'] for p in ['results/tpcc/2026-12-24-laptop-shared-flush/scored/c-seed1/1798150806.json', 'results/tpcc/2026-12-24-laptop-shared-flush/scored/c-seed2/1798150887.json', 'results/tpcc/2026-12-24-laptop-shared-flush/scored/c-seed3/1798151130.json']]) / median([load(p)['tpmc_equivalent'] for p in ['results/tpcc/2026-12-24-laptop-shared-flush/scored/b-seed1/1798150725.json', 'results/tpcc/2026-12-24-laptop-shared-flush/scored/b-seed2/1798150968.json', 'results/tpcc/2026-12-24-laptop-shared-flush/scored/b-seed3/1798151051.json']]), '.1f')"
     },
     {
-     "value": "9.2",
-     "expr": "f(max([load('results/tpcc/2026-12-24-laptop-shared-flush/scored/c-seed1/1798150806.json')['tpmc_equivalent'] / load('results/tpcc/2026-12-24-laptop-shared-flush/scored/b-seed1/1798150725.json')['tpmc_equivalent'], load('results/tpcc/2026-12-24-laptop-shared-flush/scored/c-seed2/1798150887.json')['tpmc_equivalent'] / load('results/tpcc/2026-12-24-laptop-shared-flush/scored/b-seed2/1798150968.json')['tpmc_equivalent'], load('results/tpcc/2026-12-24-laptop-shared-flush/scored/c-seed3/1798151130.json')['tpmc_equivalent'] / load('results/tpcc/2026-12-24-laptop-shared-flush/scored/b-seed3/1798151051.json')['tpmc_equivalent']]), '.1f')"
+     "value": "3,618",
+     "expr": "f(median([load(p)['tpmc_equivalent'] for p in ['results/tpcc/2026-12-24-laptop-shared-flush/scored/c-seed1/1798150806.json', 'results/tpcc/2026-12-24-laptop-shared-flush/scored/c-seed2/1798150887.json', 'results/tpcc/2026-12-24-laptop-shared-flush/scored/c-seed3/1798151130.json']]), ',.0f')"
+    },
+    {
+     "value": "554",
+     "expr": "f(median([load(p)['tpmc_equivalent'] for p in ['results/tpcc/2026-12-24-laptop-shared-flush/scored/b-seed1/1798150725.json', 'results/tpcc/2026-12-24-laptop-shared-flush/scored/b-seed2/1798150968.json', 'results/tpcc/2026-12-24-laptop-shared-flush/scored/b-seed3/1798151051.json']]), ',.0f')"
     },
     {
      "value": "3,618",

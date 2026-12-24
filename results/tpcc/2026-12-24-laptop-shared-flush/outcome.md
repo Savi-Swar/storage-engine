@@ -69,9 +69,18 @@ after it) and the other two C runs show 257 to 309 for one flusher at a
 time. The same run loaded its data in 1.3 s against 3.2 s in the other
 two C runs, so the drive was faster for that whole run, not only in the
 window. B's seed 3, the run just before it, was also B's highest (696
-against 533 and 554). Nothing in the host records distinguishes those
-minutes. So C's three runs are two at about 3,600 and one at 6,424, and
-the median, 3,618, is the figure to quote; 6,424 is one run on a drive
+against 533 and 554). The host records show one difference in those
+minutes (corrected 2026-12-24 22:59Z; this paragraph first said they
+show none): a system process is at 29% of a core in the record after
+b-seed2 (22:22:48Z), 34% before b-seed3 and 37% before c-seed3, and is
+not in the top ten of the seven records before that. The raw records, kept
+off the repo, name it as the display's window server, with the Dock and
+the brightness daemon beside it: the display woke and someone was at the
+laptop from about 22:22:48Z. Whether a lit display or a present user
+makes this drive finish flushes faster was not tested, and the probe
+four minutes after the run read 261 to 309 for one flusher, as before the
+run, so this is a recorded difference and not an explanation. So C's
+three runs are two at about 3,600 and one at 6,424, and the median, 3,618, is the figure to quote; 6,424 is one run on a drive
 that was briefly faster for a reason this run did not record.
 
 ## A pass that was stopped before it produced anything

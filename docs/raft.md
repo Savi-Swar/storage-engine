@@ -286,7 +286,9 @@ syncs plain `fsync`s. Off Apple targets the option changes nothing.
 Measured on Dec 24 (`results/tpcc/2026-12-24-laptop-shared-flush/outcome.md`,
 no power-loss test): the TPC-C workload on the laptop commits 3,604,
 3,618 and 6,424 New-Orders a minute with the option against main's 533,
-554 and 696, on 261 to 441 full flushes a second.
+554 and 696, on 261, 261 and 441 full flushes a second. The third
+seed's higher rate is not explained; the median, 3,618, is the figure to
+quote.
 
 ## Snapshots and log compaction
 
