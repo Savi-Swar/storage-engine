@@ -221,6 +221,9 @@ pub struct Stats {
     /// took the writer lock without blocking, or blocked; a follower's
     /// result came while it spun, or it parked.
     pub hs_leader_spun: AtomicU64,
+    /// Groups a leader committed without giving up the writer lock after
+    /// the group before (counted only when the write path is timed).
+    pub hs_leader_kept: AtomicU64,
     pub hs_leader_parked: AtomicU64,
     pub hs_follower_spun: AtomicU64,
     pub hs_follower_parked: AtomicU64,
@@ -288,6 +291,7 @@ pub struct StatsSnapshot {
     pub wp_wake_ns: u64,
     /// Handoff spins (zero unless the write path is timed).
     pub hs_leader_spun: u64,
+    pub hs_leader_kept: u64,
     pub hs_leader_parked: u64,
     pub hs_follower_spun: u64,
     pub hs_follower_parked: u64,
@@ -349,7 +353,15 @@ struct Pending {
     /// Set by the leader after it has stored the result in `done`, for a
     /// follower that is spinning rather than parked.
     ready: AtomicBool,
+    /// Set, under the writer lock, by the leader that took this write off
+    /// the queue. A writer that queued first and then gets the lock reads
+    /// it to learn that another leader already has its write.
+    taken: AtomicBool,
 }
+
+/// How many write groups in a row one leader commits before it hands the
+/// writer lock on (`DbInner::write_ops`).
+const LEADER_GROUPS: usize = 16;
 
 fn clone_result(r: &Result<()>) -> Result<()> {
     match r {
@@ -1149,6 +1161,7 @@ impl DbInner {
             done: Mutex::new(None),
             cv: Cv::new(),
             ready: AtomicBool::new(false),
+            taken: AtomicBool::new(false),
         });
         let leader = {
             let mut q = self.queue.lock();
@@ -1159,42 +1172,121 @@ impl DbInner {
         if !leader {
             // Someone ahead of us will commit this write; wait for the
             // result, spinning first in case it comes soon.
-            let spun = rt::spin_until(self.follower_spin(), || me.ready.load(AO::Acquire));
-            let mut d = rt::lock(&me.done);
-            // The leader stores the result before it sets `ready`.
-            assert!(!spun || d.is_some(), "a follower saw ready with no result");
-            let parked = d.is_none();
-            while d.is_none() {
-                me.cv.wait(&mut d);
+            return self.await_result(&me, self.follower_spin());
+        }
+        // First in the queue: wait for the previous leader to finish, then
+        // take everyone who queued up meanwhile and commit them together.
+        // A leader that finds more writes queued when its group is done
+        // commits them too, up to `LEADER_GROUPS` groups, rather than hand
+        // the lock to the next writer, which costs a wake-up between two
+        // groups. So this write may be committed by the leader before us
+        // while we wait for the lock: `ready` says so.
+        let timed = self.stats.time_write_path.load(AO::Relaxed);
+        let mut t0 = timed.then(rt::now);
+        let mut got = None;
+        let lock_spun = rt::spin_until(spin, || {
+            if me.ready.load(AO::Acquire) {
+                return true;
             }
-            if self.stats.time_write_path.load(AO::Relaxed) {
-                let c = if parked {
-                    &self.stats.hs_follower_parked
+            got = self.writer.try_lock();
+            got.is_some()
+        });
+        let mut w = match got {
+            Some(g) => g,
+            None if lock_spun => return self.await_result(&me, Duration::ZERO),
+            None => rt::lock(&self.writer),
+        };
+        if me.taken.load(AO::Acquire) {
+            // The leader before us took this write with its last group.
+            drop(w);
+            return self.await_result(&me, self.follower_spin());
+        }
+        let keep_leading = self.opts.sync == SyncPolicy::Never
+            && !spin.is_zero()
+            && !rt::simulated()
+            && !crate::broken("leader-hands-off-every-group");
+        let mut mine: Option<Result<()>> = None;
+        let mut groups = 0;
+        loop {
+            let t1 = timed.then(rt::now);
+            let batch: Vec<Arc<Pending>> = std::mem::take(&mut *self.queue.lock());
+            for p in &batch {
+                p.taken.store(true, AO::Release);
+            }
+            let result = self.write_group(&mut w, &batch, timed);
+            groups += 1;
+            let more = keep_leading
+                && result.is_ok()
+                && groups < LEADER_GROUPS
+                && !self.queue.lock().is_empty();
+            let w_held = if more {
+                Some(w)
+            } else {
+                drop(w);
+                None
+            };
+            let t2 = timed.then(rt::now);
+            self.hand_results(&batch, &me, &result);
+            if let (Some(t0), Some(t1), Some(t2)) = (t0, t1, t2) {
+                let ns = |d: Duration| d.as_nanos() as u64;
+                let s = &self.stats;
+                s.wp_groups.fetch_add(1, AO::Relaxed);
+                s.wp_lock_wait_ns.fetch_add(ns(t1 - t0), AO::Relaxed);
+                s.wp_group_ns.fetch_add(ns(t2 - t1), AO::Relaxed);
+                s.wp_wake_ns.fetch_add(ns(rt::elapsed(t2)), AO::Relaxed);
+                let c = if groups > 1 {
+                    &s.hs_leader_kept
+                } else if lock_spun {
+                    &s.hs_leader_spun
                 } else {
-                    &self.stats.hs_follower_spun
+                    &s.hs_leader_parked
                 };
                 c.fetch_add(1, AO::Relaxed);
             }
-            return d.take().unwrap();
+            if batch.iter().any(|p| Arc::ptr_eq(p, &me)) {
+                mine = Some(result);
+            }
+            match w_held {
+                Some(g) => w = g,
+                None => break,
+            }
+            t0 = timed.then(rt::now);
         }
-        // Leader: wait for the previous group to finish, then take everyone
-        // who queued up meanwhile and commit them together.
-        let timed = self.stats.time_write_path.load(AO::Relaxed);
-        let t0 = timed.then(rt::now);
-        let (mut w, lock_spun) = rt::lock_spin(&self.writer, spin);
-        let t1 = timed.then(rt::now);
-        let batch: Vec<Arc<Pending>> = std::mem::take(&mut *self.queue.lock());
-        let result = self.write_group(&mut w, &batch, timed);
-        drop(w);
-        let t2 = timed.then(rt::now);
-        for p in &batch {
-            if !Arc::ptr_eq(p, &me) {
+        mine.expect("a leader's first group holds its own write")
+    }
+
+    /// Wait for the leader that has, or will have, `me` in its group:
+    /// spin for up to `spin`, then park.
+    fn await_result(&self, me: &Arc<Pending>, spin: Duration) -> Result<()> {
+        let spun = rt::spin_until(spin, || me.ready.load(AO::Acquire));
+        let mut d = rt::lock(&me.done);
+        // The leader stores the result before it sets `ready`.
+        assert!(!spun || d.is_some(), "a follower saw ready with no result");
+        let parked = d.is_none();
+        while d.is_none() {
+            me.cv.wait(&mut d);
+        }
+        if self.stats.time_write_path.load(AO::Relaxed) {
+            let c = if parked {
+                &self.stats.hs_follower_parked
+            } else {
+                &self.stats.hs_follower_spun
+            };
+            c.fetch_add(1, AO::Relaxed);
+        }
+        d.take().unwrap()
+    }
+
+    /// Give every write of `batch` but the leader's own (`me`) its result.
+    fn hand_results(&self, batch: &[Arc<Pending>], me: &Arc<Pending>, result: &Result<()>) {
+        for p in batch {
+            if !Arc::ptr_eq(p, me) {
                 if crate::broken("group-commit-lost-wakeup") {
                     // Negative control: the wake-up goes out before the
                     // result is there. A follower it wakes finds nothing
                     // and parks again, for good.
                     p.cv.notify_one();
-                    *rt::lock(&p.done) = Some(clone_result(&result));
+                    *rt::lock(&p.done) = Some(clone_result(result));
                     p.ready.store(true, AO::Release);
                     continue;
                 }
@@ -1202,30 +1294,15 @@ impl DbInner {
                     // Negative control: a spinning follower can see
                     // `ready` before the result is there.
                     p.ready.store(true, AO::Release);
-                    *rt::lock(&p.done) = Some(clone_result(&result));
+                    *rt::lock(&p.done) = Some(clone_result(result));
                     p.cv.notify_one();
                     continue;
                 }
-                *rt::lock(&p.done) = Some(clone_result(&result));
+                *rt::lock(&p.done) = Some(clone_result(result));
                 p.ready.store(true, AO::Release);
                 p.cv.notify_one();
             }
         }
-        if let (Some(t0), Some(t1), Some(t2)) = (t0, t1, t2) {
-            let ns = |d: Duration| d.as_nanos() as u64;
-            let s = &self.stats;
-            s.wp_groups.fetch_add(1, AO::Relaxed);
-            s.wp_lock_wait_ns.fetch_add(ns(t1 - t0), AO::Relaxed);
-            s.wp_group_ns.fetch_add(ns(t2 - t1), AO::Relaxed);
-            s.wp_wake_ns.fetch_add(ns(rt::elapsed(t2)), AO::Relaxed);
-            let c = if lock_spun {
-                &s.hs_leader_spun
-            } else {
-                &s.hs_leader_parked
-            };
-            c.fetch_add(1, AO::Relaxed);
-        }
-        result
     }
 
     /// A follower's spin budget in the handoff. A synced group holds the
@@ -1575,6 +1652,7 @@ impl DbInner {
             wp_mem_ns: s.wp_mem_ns.load(AO::Relaxed),
             wp_wake_ns: s.wp_wake_ns.load(AO::Relaxed),
             hs_leader_spun: s.hs_leader_spun.load(AO::Relaxed),
+            hs_leader_kept: s.hs_leader_kept.load(AO::Relaxed),
             hs_leader_parked: s.hs_leader_parked.load(AO::Relaxed),
             hs_follower_spun: s.hs_follower_spun.load(AO::Relaxed),
             hs_follower_parked: s.hs_follower_parked.load(AO::Relaxed),
@@ -2388,7 +2466,14 @@ mod handoff_tests {
             }
         }
         let s = db.stats();
-        assert_eq!(s.hs_leader_spun + s.hs_leader_parked, s.group_commits);
+        // A leader's first group is counted by how it got the lock, each
+        // group it kept the lock for as kept.
+        assert_eq!(
+            s.hs_leader_spun + s.hs_leader_parked + s.hs_leader_kept,
+            s.group_commits
+        );
+        // Every write is one leader's own (its first group) or was handed
+        // its result by a leader.
         assert_eq!(
             s.hs_leader_spun + s.hs_leader_parked + s.hs_follower_spun + s.hs_follower_parked,
             writers * each
