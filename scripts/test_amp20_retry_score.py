@@ -156,6 +156,37 @@ class Rows(unittest.TestCase):
             with self.assertRaises(retry.RowError):
                 retry.score(att)
 
+    def test_one_bad_row_in_any_position_is_refused(self):
+        """One row of one attempt, in each of the 8 places an lsm row can
+        be (2 sizes x 4 configurations), with the field false, null, a
+        string, or missing: the whole score is refused each time."""
+        places = [(size, cfg) for size in base.SIZES for cfg in base.LSM]
+        self.assertEqual(len(places), 8)
+        self.assertEqual({t for t, _ in base.LSM.values()}, {1, 4})
+        for place in places:
+            for bad in (False, None, "true", 1, "absent"):
+                att = full()
+                r = att[7]["rows"][place]
+                if bad == "absent":
+                    del r["score_less_in_flight"]
+                else:
+                    r["score_less_in_flight"] = bad
+                with self.assertRaises(retry.RowError, msg=f"{place} {bad!r}") as e:
+                    retry.score(att)
+                self.assertIn(f"{place[0]}-{place[1]}", str(e.exception))
+                self.assertIn(att[7]["name"], str(e.exception))
+
+    def test_rows_without_the_field_are_refused(self):
+        """Dec 23's rows have no such field: none of them may be scored
+        here as if the levels had been scored less in flight."""
+        att = full()
+        for a in att:
+            for (_, cfg), r in a["rows"].items():
+                if cfg in base.LSM:
+                    del r["score_less_in_flight"]
+        with self.assertRaises(retry.RowError):
+            retry.score(att)
+
     def test_rocksdb_rows_carry_no_such_field(self):
         att = full()
         self.assertNotIn("score_less_in_flight", att[0]["rows"][(1_000_000, "rocksdb")])

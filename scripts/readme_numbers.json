@@ -4821,6 +4821,59 @@
      "expr": "[k2 for j in load('results/cluster/2026-12-22-explore/summary.json')['jobs'] if 'configs' in j for k2, c in j['configs'].items() if c['max'] == load('results/cluster/2026-12-22-explore/summary.json')['max_ok_per_sec']][0].split('-')[0][1:] + ' shards'"
     }
    ]
+  },
+  {
+   "text": "Since Dec 24 the default file pick is min-overlap ([why](docs/amplification.md#the-default-becomes-min-overlap-dec-24)); every figure in this README from before that date that says \"the default\" ran round-robin. The switch was made for the amplification target: one thread with min-overlap is the configuration inside 1.20x of RocksDB in every Dec 23 run. It was not made by the rule fixed on Dec 10 (min-overlap's write amplification below 0.95x round-robin's on A and F, in both passes and both orders). The Dec 23 pairs meet that at 1,000,000 operations (11 of 12 pairs below 0.95x, median 0.878x) and do not meet it at 10,000,000 (5 of 12, median 0.973x). Nothing here claims that min-overlap writes less or runs faster than round-robin at 10,000,000 operations.",
+   "checks": [
+    {
+     "value": "Dec 24",
+     "why": "date of the change of default (PR 193)"
+    },
+    {
+     "value": "dec-24",
+     "why": "the same date, in the link's anchor"
+    },
+    {
+     "value": "1.20x",
+     "why": "the roadmap target, within 20% of RocksDB's"
+    },
+    {
+     "value": "Dec 23",
+     "why": "date of the scored jobs (results/amp-20/2026-12-23-scored/)"
+    },
+    {
+     "value": "Dec 10",
+     "why": "date of the pick A/B whose prediction fixed the rule (results/compaction/2026-12-10-pick-ab/prediction.md)"
+    },
+    {
+     "value": "0.95x",
+     "expr": "grep('results/compaction/2026-12-10-pick-ab/prediction.md', r'write amplification is below (0\\.95x) on A and F in both passes and both')"
+    },
+    {
+     "value": "1,000,000",
+     "why": "the smaller of the scored jobs' two run sizes"
+    },
+    {
+     "value": "10,000,000",
+     "why": "the larger of the scored jobs' two run sizes"
+    },
+    {
+     "value": "11 of 12",
+     "expr": "str(sum(r < 0.95 for r in [load('results/amp-20/2026-12-23-scored/scored/' + j + '/rows/1000000-lsm-1-min.json')['run']['after_settle']['process_write_amplification'] / load('results/amp-20/2026-12-23-scored/scored/' + j + '/rows/1000000-lsm-1-rr.json')['run']['after_settle']['process_write_amplification'] for j in ['a-1', 'a-2', 'a-3', 'a-4-2', 'a-5', 'a-6', 'f-1', 'f-2', 'f-3', 'f-4', 'f-5', 'f-6']])) + ' of ' + str(len([load('results/amp-20/2026-12-23-scored/scored/' + j + '/rows/1000000-lsm-1-min.json')['run']['after_settle']['process_write_amplification'] / load('results/amp-20/2026-12-23-scored/scored/' + j + '/rows/1000000-lsm-1-rr.json')['run']['after_settle']['process_write_amplification'] for j in ['a-1', 'a-2', 'a-3', 'a-4-2', 'a-5', 'a-6', 'f-1', 'f-2', 'f-3', 'f-4', 'f-5', 'f-6']]))"
+    },
+    {
+     "value": "0.878x",
+     "expr": "f(median([load('results/amp-20/2026-12-23-scored/scored/' + j + '/rows/1000000-lsm-1-min.json')['run']['after_settle']['process_write_amplification'] / load('results/amp-20/2026-12-23-scored/scored/' + j + '/rows/1000000-lsm-1-rr.json')['run']['after_settle']['process_write_amplification'] for j in ['a-1', 'a-2', 'a-3', 'a-4-2', 'a-5', 'a-6', 'f-1', 'f-2', 'f-3', 'f-4', 'f-5', 'f-6']]), '.3f') + 'x'"
+    },
+    {
+     "value": "5 of 12",
+     "expr": "str(sum(r < 0.95 for r in [load('results/amp-20/2026-12-23-scored/scored/' + j + '/rows/10000000-lsm-1-min.json')['run']['after_settle']['process_write_amplification'] / load('results/amp-20/2026-12-23-scored/scored/' + j + '/rows/10000000-lsm-1-rr.json')['run']['after_settle']['process_write_amplification'] for j in ['a-1', 'a-2', 'a-3', 'a-4-2', 'a-5', 'a-6', 'f-1', 'f-2', 'f-3', 'f-4', 'f-5', 'f-6']])) + ' of ' + str(len([load('results/amp-20/2026-12-23-scored/scored/' + j + '/rows/10000000-lsm-1-min.json')['run']['after_settle']['process_write_amplification'] / load('results/amp-20/2026-12-23-scored/scored/' + j + '/rows/10000000-lsm-1-rr.json')['run']['after_settle']['process_write_amplification'] for j in ['a-1', 'a-2', 'a-3', 'a-4-2', 'a-5', 'a-6', 'f-1', 'f-2', 'f-3', 'f-4', 'f-5', 'f-6']]))"
+    },
+    {
+     "value": "0.973x",
+     "expr": "f(median([load('results/amp-20/2026-12-23-scored/scored/' + j + '/rows/10000000-lsm-1-min.json')['run']['after_settle']['process_write_amplification'] / load('results/amp-20/2026-12-23-scored/scored/' + j + '/rows/10000000-lsm-1-rr.json')['run']['after_settle']['process_write_amplification'] for j in ['a-1', 'a-2', 'a-3', 'a-4-2', 'a-5', 'a-6', 'f-1', 'f-2', 'f-3', 'f-4', 'f-5', 'f-6']]), '.3f') + 'x'"
+    }
+   ]
   }
  ],
  "other_files": [

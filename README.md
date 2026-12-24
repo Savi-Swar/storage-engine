@@ -361,6 +361,18 @@ against 285k), consistent with the SSD slowdown above, so the study's
 throughput is not compared with the Dec 3 pass. RocksDB ran with its statistics on in both
 ([note](#rocksdb-ran-with-statistics-on)).
 
+Since Dec 24 the default file pick is min-overlap
+([why](docs/amplification.md#the-default-becomes-min-overlap-dec-24)); every
+figure in this README from before that date that says "the default" ran
+round-robin. The switch was made for the amplification target: one thread
+with min-overlap is the configuration inside 1.20x of RocksDB in every Dec 23
+run. It was not made by the rule fixed on Dec 10 (min-overlap's write
+amplification below 0.95x round-robin's on A and F, in both passes and both
+orders). The Dec 23 pairs meet that at 1,000,000 operations (11 of 12 pairs
+below 0.95x, median 0.878x) and do not meet it at 10,000,000 (5 of 12,
+median 0.973x). Nothing here claims that min-overlap writes less or runs
+faster than round-robin at 10,000,000 operations.
+
 On Dec 8 the study was repeated on a GitHub Linux runner with workload F
 added, before and after a change to the flush: it now leaves out a version
 that a newer version in the same memtable hides, as compaction does. Every
