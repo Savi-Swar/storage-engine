@@ -1,0 +1,22 @@
+2026-12-23T22:50:03Z
+CPU(s):                                  4
+Model name:                              Intel(R) Xeon(R) 6975P-C
+MemTotal:       16077504 kB
+MemAvailable:   14787552 kB
+1.00 0.47 0.18 1/298 2547
+Filesystem           Type    1B-blocks        Used    Available Use% Mounted on
+/dev/mapper/cow-root ext4 154993672192 27402223616 127574671360  18% /
+NAME           SIZE TYPE MOUNTPOINT        ROTA FSTYPE
+loop0           74M loop /snap/core22/3177    0 squashfs
+loop1         32.5M loop /snap/snapd/28332    0 squashfs
+zram0            3G disk [SWAP]               0 swap
+nvme0n1        150G disk                      0 
+├─nvme0n1p13  1023M part /boot                0 ext4
+├─nvme0n1p14     4M part                      0 
+├─nvme0n1p15   106M part /boot/efi            0 vfat
+└─nvme0n1p1  148.9G part                      0 ext4
+  └─cow-root 148.9G dm   /                    0 ext4
+nvme1n1      220.7G disk                      0 DM_snapshot_cow
+└─cow-root   148.9G dm   /                    0 ext4
+TARGET SOURCE               FSTYPE OPTIONS
+/      /dev/mapper/cow-root ext4   rw,relatime,discard,journal_async_commit,nobarrier,errors=remount-ro,commit=30,data=writeback

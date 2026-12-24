@@ -350,4 +350,136 @@ fn bench_record_keeps_its_fields_and_adds_trace_and_ceiling() {
     let ratio = c["backup_over_ceiling"].as_f64().unwrap();
     let want = rec["backup_mib_s"].as_f64().unwrap() / med;
     assert!((ratio - want).abs() < 1e-9 * want.max(1.0));
+    assert!(rec["drop_caches"].is_null(), "no drops unless asked");
+}
+
+fn bench_with_drop_cmd(cmd: &str) -> (std::process::Output, tempfile::TempDir) {
+    bench_with_drop_cmd_and(cmd, true)
+}
+
+fn bench_with_drop_cmd_and(cmd: &str, cold: bool) -> (std::process::Output, tempfile::TempDir) {
+    let dir = tempfile::tempdir().unwrap();
+    let src = dir.path().join("db");
+    drop(filled_db(&src, 3_000));
+    let mut args = vec!["--threads", "2", "bench", "--ceiling", "--buf-mib", "1"];
+    if cold {
+        args.push("--drop-caches");
+    }
+    let out = std::process::Command::new(env!("CARGO_BIN_EXE_backup"))
+        .args(args)
+        .arg("--drop-cmd")
+        .arg(cmd)
+        .arg("--db")
+        .arg(&src)
+        .arg("--work")
+        .arg(dir.path().join("work"))
+        .arg("--json")
+        .arg(dir.path().join("json"))
+        .output()
+        .unwrap();
+    (out, dir)
+}
+
+#[test]
+fn bench_drops_the_cache_before_every_timed_step() {
+    let marks = tempfile::tempdir().unwrap();
+    let log = marks.path().join("drops");
+    let (out, dir) = bench_with_drop_cmd(&format!("echo x >> '{}'", log.display()));
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let files: Vec<_> = std::fs::read_dir(dir.path().join("json"))
+        .unwrap()
+        .collect();
+    let rec: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(files[0].as_ref().unwrap().path()).unwrap()).unwrap();
+    let steps: Vec<&str> = rec["drop_caches"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|d| d["before"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        steps,
+        [
+            "ceiling-before",
+            "backup",
+            "verify",
+            "restore",
+            "ceiling-after"
+        ]
+    );
+    for d in rec["drop_caches"].as_array().unwrap() {
+        assert!(d["secs"].as_f64().unwrap() >= 0.0);
+    }
+    // The command ran once per step, not once per bench.
+    assert_eq!(std::fs::read_to_string(&log).unwrap().lines().count(), 5);
+}
+
+#[test]
+fn without_drop_caches_the_drop_command_never_runs() {
+    // The record's null alone can't show this: a closure that ran the
+    // command anyway and still wrote null would pass, and a hosted Linux
+    // runner has passwordless sudo, so the default command would succeed.
+    let marks = tempfile::tempdir().unwrap();
+    let log = marks.path().join("drops");
+    let (out, dir) = bench_with_drop_cmd_and(&format!("echo x >> '{}'", log.display()), false);
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(!log.exists(), "the drop command ran without --drop-caches");
+    let files: Vec<_> = std::fs::read_dir(dir.path().join("json"))
+        .unwrap()
+        .collect();
+    let rec: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(files[0].as_ref().unwrap().path()).unwrap()).unwrap();
+    assert!(rec["drop_caches"].is_null());
+}
+
+#[test]
+fn the_backup_drop_comes_after_the_key_count() {
+    // The key count reads every table of the source, so a drop before it
+    // leaves the source warm for the backup. Nothing outside the process
+    // can tell the two orders apart: the drop command runs five times in
+    // the same step order either way, and the count is untimed by the
+    // backup. So this reads the source: the backup's drop is the last
+    // statement before the backup call, after the count.
+    let src = include_str!("../src/bin/backup.rs");
+    let code: Vec<&str> = src
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty() && !l.starts_with("//"))
+        .collect();
+    let drops: Vec<usize> = code
+        .iter()
+        .enumerate()
+        .filter(|(_, l)| l.contains("drop_before(\"backup\")"))
+        .map(|(i, _)| i)
+        .collect();
+    assert_eq!(drops.len(), 1, "one backup drop");
+    let count = code
+        .iter()
+        .position(|l| *l == "let src_keys = count(&src);")
+        .expect("the key count");
+    let call = code
+        .iter()
+        .position(|l| l.starts_with("backup(&src,"))
+        .expect("the backup call");
+    assert!(count < drops[0], "the backup drop is before the key count");
+    assert_eq!(code[drops[0]], "drop_before(\"backup\");");
+    assert_eq!(&code[drops[0] + 1..call], ["let (m, b) ="]);
+}
+
+#[test]
+fn a_failed_drop_aborts_the_bench_without_a_record() {
+    let (out, dir) = bench_with_drop_cmd("exit 3");
+    assert!(!out.status.success());
+    assert!(String::from_utf8_lossy(&out.stderr)
+        .contains("dropping the page cache before ceiling-before failed"));
+    let json = dir.path().join("json");
+    assert!(!json.exists() || std::fs::read_dir(&json).unwrap().next().is_none());
 }

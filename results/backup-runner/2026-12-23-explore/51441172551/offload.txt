@@ -1,0 +1,47 @@
+repo Savi-Swar/storage-engine commit 71227c6bbdb6041d1519703bde17da3fc747df8a
+runner x86_64 nproc 4 mem 15G
+cmd: bash results/backup-runner/2026-12-23-explore/explore.sh
+---
+sudo -n: ok
+drop_caches rc: 0
+cleanup secs: 88
+/mnt is the same device as the work dir
+mnt: /mnt/bk
+build secs: 30
+calibration: 20000000 rows, 1062568411 bytes, 22 s; source rows 161682476
+source: 8589932361 bytes, 125 tables, 286 s
+bench warm rc 0
+bench cold rc 0
+bench mnt rc 0
+sudo -n: ok
+drop_caches rc: 0
+cleanup secs: 88
+/mnt is the same device as the work dir
+mnt: /mnt/bk
+build secs: 30
+calibration: 20000000 rows, 1062568411 bytes, 22 s; source rows 161682476
+source: 8589932361 bytes, 125 tables, 286 s
+bench warm rc 0
+bench cold rc 0
+bench mnt rc 0
+dropped the page cache before ceiling-before (0.34 s)
+ceiling-before: 126 files, 8.00 GiB in 47.53 s = 172 MiB/s on 8 threads
+dropped the page cache before backup (0.17 s)
+backup: 126 files, 8.00 GiB in 46.38 s = 177 MiB/s on 8 threads, writers paused 0.001 s
+dropped the page cache before verify (0.40 s)
+verify: 126 files, 8.00 GiB in 20.52 s = 399 MiB/s on 8 threads
+dropped the page cache before restore (0.10 s)
+restore: 126 files, 8.00 GiB in 47.60 s = 172 MiB/s on 8 threads
+dropped the page cache before ceiling-after (0.05 s)
+ceiling-after: 126 files, 8.00 GiB in 45.40 s = 180 MiB/s on 8 threads
+ceiling-before: 126 files, 8.00 GiB in 32.51 s = 252 MiB/s on 8 threads
+backup: 126 files, 8.00 GiB in 30.19 s = 271 MiB/s on 8 threads, writers paused 0.001 s
+verify: 126 files, 8.00 GiB in 0.21 s = 38398 MiB/s on 8 threads
+restore: 126 files, 8.00 GiB in 37.34 s = 219 MiB/s on 8 threads
+ceiling-after: 126 files, 8.00 GiB in 34.74 s = 236 MiB/s on 8 threads
+ceiling-before: 126 files, 8.00 GiB in 45.73 s = 179 MiB/s on 8 threads
+backup: 126 files, 8.00 GiB in 33.68 s = 243 MiB/s on 8 threads, writers paused 0.001 s
+verify: 126 files, 8.00 GiB in 0.21 s = 39755 MiB/s on 8 threads
+restore: 126 files, 8.00 GiB in 42.44 s = 193 MiB/s on 8 threads
+ceiling-after: 126 files, 8.00 GiB in 44.44 s = 184 MiB/s on 8 threads
+--- rc=0 seconds=1041

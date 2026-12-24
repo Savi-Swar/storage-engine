@@ -1,0 +1,11 @@
+sudo -n: ok
+drop_caches rc: 0
+cleanup secs: 87
+/mnt is the same device as the work dir
+mnt: /mnt/bk
+build secs: 33
+calibration: 20000000 rows, 1062568415 bytes, 20 s; source rows 161682475
+source: 8589932393 bytes, 125 tables, 290 s
+bench warm rc 0
+bench cold rc 0
+bench mnt rc 0

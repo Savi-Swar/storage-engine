@@ -1,0 +1,16 @@
+2026-12-23T22:02:22Z
+CPU(s):                                  4
+Model name:                              AMD EPYC 7763 64-Core Processor
+MemTotal:       16366588 kB
+MemAvailable:   15386208 kB
+5.17 2.47 1.00 1/274 6048
+Filesystem     Type    1B-blocks        Used    Available Use% Mounted on
+/dev/root      ext4 154993672192 32652464128 122324430848  22% /
+NAME      SIZE TYPE MOUNTPOINT ROTA FSTYPE
+sda       150G disk               1 
+├─sda1  148.9G part /             1 ext4
+├─sda13  1023M part /boot         1 ext4
+├─sda14     4M part               1 
+└─sda15   106M part /boot/efi     1 vfat
+TARGET SOURCE    FSTYPE OPTIONS
+/      /dev/sda1 ext4   rw,relatime,discard,journal_async_commit,nobarrier,errors=remount-ro,commit=30,data=writeback

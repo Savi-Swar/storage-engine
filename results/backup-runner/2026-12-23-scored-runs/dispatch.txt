@@ -1,0 +1,11 @@
+22:47:59Z dispatch at 7fc8040d33fb6e42f71d5e1fb2a9bc6c325573be
+22:47:59Z start IDX=1 try 1 pid 62441 log idx1-try1.txt
+22:48:19Z start IDX=2 try 1 pid 62742 log idx2-try1.txt
+23:08:41Z done IDX=1 try 1 run 51456816775 command rc=0 offload rc=0 replaceable=no
+23:08:43Z done IDX=2 try 1 run 51456875840 command rc=0 offload rc=0 replaceable=no
+23:08:43Z start IDX=3 try 1 pid 77794 log idx3-try1.txt
+23:09:03Z start IDX=4 try 1 pid 77928 log idx4-try1.txt
+23:29:26Z done IDX=3 try 1 run 51460359647 command rc=0 offload rc=0 replaceable=no
+23:29:28Z done IDX=4 try 1 run 51460416181 command rc=0 offload rc=0 replaceable=no
+23:29:28Z pass 2: re-dispatch none
+23:29:28Z ALL DONE; replaceable left after one re-dispatch: none

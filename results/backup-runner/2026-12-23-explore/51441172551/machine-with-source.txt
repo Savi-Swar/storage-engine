@@ -1,0 +1,21 @@
+2026-12-23T21:29:53Z
+CPU(s):                                  4
+Model name:                              AMD EPYC 9V45 96-Core Processor
+               total        used        free      shared  buff/cache   available
+Mem:           15983         956        9183          48        6236       15026
+Swap:           3071           0        3071
+1.91 1.62 0.82 1/251 3778
+Filesystem     Type    1B-blocks        Used    Available Use% Mounted on
+/dev/root      ext4 154993672192 40011378688 114965516288  26% /
+/dev/root      ext4 154993672192 40011378688 114965516288  26% /
+/dev/root      ext4 154993672192 40011378688 114965516288  26% /
+NAME           SIZE TYPE MOUNTPOINT ROTA FSTYPE
+nvme0n1        150G disk               0 
+├─nvme0n1p1  148.9G part /             0 ext4
+├─nvme0n1p13  1023M part /boot         0 ext4
+├─nvme0n1p14     4M part               0 
+└─nvme0n1p15   106M part /boot/efi     0 vfat
+TARGET SOURCE         FSTYPE OPTIONS
+/      /dev/nvme0n1p1 ext4   rw,relatime,discard,journal_async_commit,nobarrier,errors=remount-ro,commit=30,data=writeback
+TARGET SOURCE         FSTYPE OPTIONS
+/      /dev/nvme0n1p1 ext4   rw,relatime,discard,journal_async_commit,nobarrier,errors=remount-ro,commit=30,data=writeback

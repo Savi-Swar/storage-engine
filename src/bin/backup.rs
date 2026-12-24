@@ -4,7 +4,7 @@
 //! backup backup  --db <dir> --out <backup dir> [--threads 8]
 //! backup verify  --from <backup dir>
 //! backup restore --from <backup dir> --to <dir>
-//! backup bench   --db <dir> --work <scratch dir> [--threads 8] [--json results/backup] [--ceiling]
+//! backup bench   --db <dir> --work <scratch dir> [--threads 8] [--json results/backup] [--ceiling] [--drop-caches]
 //! backup ceiling --from <dir> --to <scratch dir> [--buf-mib 8]
 //! ```
 //!
@@ -14,7 +14,13 @@
 //! average before and after. Each step's report carries its trace (where
 //! the time went: `src/backup.rs`, `Trace`). With `--ceiling` it also
 //! copies the source's tables with a plain copy (no CRC) once before the
-//! backup and once after the restore, and records both next to it.
+//! backup and once after the restore, and records both next to it. With
+//! `--drop-caches` it runs `--drop-cmd` (default: sync, then write 3 to
+//! /proc/sys/vm/drop_caches through `sudo -n`, Linux) before every timed
+//! step, so each step reads from the device rather than the page cache, and
+//! records each drop under the step it preceded; a failed drop aborts the
+//! bench before any record is written, so a run asked to be cold never
+//! reports a warm figure.
 //!
 //! `ceiling` alone copies every `*.sst` and the MANIFEST of `--from` into
 //! `--to` that way and leaves the copy there.
@@ -72,6 +78,15 @@ enum Cmd {
         /// Buffer of the ceiling copy, MiB.
         #[arg(long, default_value_t = 8)]
         buf_mib: usize,
+        /// Drop the page cache before every timed step (with `--drop-cmd`).
+        #[arg(long)]
+        drop_caches: bool,
+        /// Shell command that drops the page cache; must exit 0.
+        #[arg(
+            long,
+            default_value = "sync && echo 3 | sudo -n tee /proc/sys/vm/drop_caches > /dev/null"
+        )]
+        drop_cmd: String,
     },
     /// Plain copy of the tables and MANIFEST in `from`: no CRC, one
     /// sync per file. The copy is left in `to`.
@@ -122,6 +137,24 @@ fn show(what: &str, r: &TransferReport) {
         t.setup_secs, t.copy_secs, t.finish_secs,
         p.open_secs, p.read_secs, p.crc_secs, p.write_secs, p.sync_secs
     );
+}
+
+/// Runs the drop command before `step`; exits the process if it fails, so
+/// a bench asked to run cold never records a step that ran warm.
+fn drop_caches(cmd: &str, step: &str, log: &mut Vec<serde_json::Value>) {
+    let t = Instant::now();
+    let st = Command::new("sh").args(["-c", cmd]).status();
+    let secs = t.elapsed().as_secs_f64();
+    match st {
+        Ok(s) if s.success() => {
+            eprintln!("dropped the page cache before {step} ({secs:.2} s)");
+            log.push(serde_json::json!({ "before": step, "secs": secs }));
+        }
+        other => {
+            eprintln!("error: dropping the page cache before {step} failed ({other:?}): {cmd}");
+            std::process::exit(1)
+        }
+    }
 }
 
 fn median(mut v: Vec<f64>) -> f64 {
@@ -186,6 +219,8 @@ fn main() {
             json,
             ceiling: with_ceiling,
             buf_mib,
+            drop_caches: cold,
+            drop_cmd,
         } => {
             assert!(
                 !work.exists(),
@@ -193,26 +228,38 @@ fn main() {
                 work.display()
             );
             let load_before = loadavg();
+            let mut drops: Vec<serde_json::Value> = Vec::new();
+            let mut drop_before = |step: &str| {
+                if cold {
+                    drop_caches(&drop_cmd, step, &mut drops);
+                }
+            };
             // Each ceiling copy is removed before the next step, so the
             // peak footprint stays source + backup + restored copy.
-            let plain_copy = |name: &str| -> TransferReport {
+            let plain_copy = |name: &str, drop_before: &mut dyn FnMut(&str)| -> TransferReport {
+                drop_before(name);
                 let to = work.join(name);
                 let r = ceiling(&db, &to, args.threads, buf_mib << 20).unwrap_or_else(|e| fail(e));
                 show(name, &r);
                 std::fs::remove_dir_all(&to).unwrap();
                 r
             };
-            let ceiling_before = with_ceiling.then(|| plain_copy("ceiling-before"));
+            let ceiling_before =
+                with_ceiling.then(|| plain_copy("ceiling-before", &mut drop_before));
             let src = Db::open(&db, opts.clone()).unwrap_or_else(|e| fail(e));
             let t = Instant::now();
             let src_keys = count(&src);
             let count_secs = t.elapsed().as_secs_f64();
+            // The key count just read every table: drop again before the backup.
+            drop_before("backup");
             let (m, b) =
                 backup(&src, &work.join("backup"), args.threads).unwrap_or_else(|e| fail(e));
             show("backup", &b);
             drop(src);
+            drop_before("verify");
             let v = verify(&work.join("backup"), args.threads).unwrap_or_else(|e| fail(e));
             show("verify", &v);
+            drop_before("restore");
             let r = restore(&work.join("backup"), &work.join("restored"), args.threads)
                 .unwrap_or_else(|e| fail(e));
             show("restore", &r);
@@ -226,10 +273,11 @@ fn main() {
             let ceiling_after = if with_ceiling {
                 std::fs::remove_dir_all(work.join("backup")).unwrap();
                 std::fs::remove_dir_all(work.join("restored")).unwrap();
-                Some(plain_copy("ceiling-after"))
+                Some(plain_copy("ceiling-after", &mut drop_before))
             } else {
                 None
             };
+            drop(drop_before);
             let load_after = loadavg();
             let _ = std::fs::remove_dir_all(&work);
             let ts = SystemTime::now()
@@ -249,6 +297,7 @@ fn main() {
                     "restore": tib / (r.bytes as f64 / r.secs) / 60.0,
                 },
                 "count_secs": count_secs,
+                "drop_caches": if cold { serde_json::json!(drops) } else { serde_json::Value::Null },
                 "restored_open_secs": open_secs,
                 "machine": { "load_before": load_before, "load_after": load_after,
                              "os": std::env::consts::OS, "arch": std::env::consts::ARCH },

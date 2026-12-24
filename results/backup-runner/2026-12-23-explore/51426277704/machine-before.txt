@@ -1,0 +1,21 @@
+2026-12-23T20:05:06Z
+CPU(s):                                  4
+Model name:                              AMD EPYC 7763 64-Core Processor
+               total        used        free      shared  buff/cache   available
+Mem:           15983        1429       13053          45        1852       14553
+Swap:           3071           0        3071
+0.41 0.19 0.09 2/270 2604
+Filesystem     Type    1B-blocks        Used   Available Use% Mounted on
+/dev/root      ext4 154993672192 62968913920 92007981056  41% /
+/dev/root      ext4 154993672192 62968913920 92007981056  41% /
+/dev/root      ext4 154993672192 62968913920 92007981056  41% /
+NAME      SIZE TYPE MOUNTPOINT ROTA FSTYPE
+sda       150G disk               1 
+├─sda1  148.9G part /             1 ext4
+├─sda13  1023M part /boot         1 ext4
+├─sda14     4M part               1 
+└─sda15   106M part /boot/efi     1 vfat
+TARGET SOURCE    FSTYPE OPTIONS
+/      /dev/sda1 ext4   rw,relatime,discard,journal_async_commit,nobarrier,errors=remount-ro,commit=30,data=writeback
+TARGET SOURCE    FSTYPE OPTIONS
+/      /dev/sda1 ext4   rw,relatime,discard,journal_async_commit,nobarrier,errors=remount-ro,commit=30,data=writeback

@@ -1,0 +1,6 @@
+[   5.0s] 7969600 rows (1593920 rows/s recent), load 2.19 0.80 0.30 1/269 3602
+[  10.0s] 13607552 rows (1127590 rows/s recent), load 2.49 0.88 0.33 3/269 3604
+[  15.0s] 18481856 rows (974861 rows/s recent), load 2.53 0.92 0.34 3/269 3606
+20000000 rows in 16.1s (1244313 rows/s); on disk 1062568411 B = 53.1 B/row (logical 41 B/row, ratio 0.77x); write amp 5.26; scan 1250000 rows in 0.099s; load 2.11 0.76 0.28 1/265 3596 -> 2.49 0.94 0.35 1/266 3609
+report: /home/runner/work/_temp/offload/tickload/1798061106.json
+data kept in ../ts-cal

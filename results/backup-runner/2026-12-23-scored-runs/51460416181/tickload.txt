@@ -1,0 +1,36 @@
+[   5.0s] 9131520 rows (1826304 rows/s recent), load 4.99 2.32 0.91 6/274 5882
+[  10.0s] 16054784 rows (1384653 rows/s recent), load 4.83 2.33 0.92 4/275 5884
+[  15.0s] 22826752 rows (1354394 rows/s recent), load 4.92 2.39 0.95 6/276 5888
+[  20.0s] 26713856 rows (777421 rows/s recent), load 4.69 2.39 0.96 5/276 5890
+[  25.0s] 30153472 rows (687923 rows/s recent), load 4.47 2.38 0.96 4/275 5892
+[  30.0s] 33588480 rows (687002 rows/s recent), load 4.36 2.39 0.97 2/277 5896
+[  35.0s] 38151680 rows (912640 rows/s recent), load 4.09 2.37 0.97 6/276 5897
+[  40.0s] 41441036 rows (657871 rows/s recent), load 3.92 2.36 0.98 5/276 5899
+[  45.0s] 44610828 rows (633958 rows/s recent), load 3.69 2.34 0.98 2/277 5901
+[  50.0s] 47990796 rows (675994 rows/s recent), load 3.47 2.32 0.98 7/276 5903
+[  55.0s] 52003084 rows (802458 rows/s recent), load 3.67 2.38 1.01 4/275 5906
+[  60.0s] 60273932 rows (1654170 rows/s recent), load 3.62 2.39 1.02 3/277 5909
+[  65.0s] 66778380 rows (1300890 rows/s recent), load 3.49 2.38 1.03 2/275 5910
+[  70.0s] 72498700 rows (1144064 rows/s recent), load 3.37 2.38 1.03 7/275 5911
+[  75.0s] 76061964 rows (712653 rows/s recent), load 3.42 2.40 1.05 2/276 5916
+[  80.0s] 81505304 rows (1088668 rows/s recent), load 3.55 2.45 1.07 6/274 5917
+[  85.0s] 86445080 rows (987955 rows/s recent), load 3.66 2.49 1.09 2/275 5927
+[  90.0s] 89780760 rows (667136 rows/s recent), load 3.45 2.46 1.09 5/277 5946
+[  95.0s] 94651928 rows (974234 rows/s recent), load 3.41 2.47 1.10 3/279 5954
+[ 100.0s] 101535000 rows (1376614 rows/s recent), load 3.30 2.46 1.10 5/276 5955
+[ 105.0s] 107360536 rows (1165107 rows/s recent), load 3.44 2.51 1.13 5/270 5959
+[ 110.1s] 113327384 rows (1193370 rows/s recent), load 3.56 2.55 1.15 2/269 5961
+[ 115.1s] 119216152 rows (1177754 rows/s recent), load 3.44 2.54 1.15 7/268 5964
+[ 120.1s] 121179806 rows (392731 rows/s recent), load 3.24 2.51 1.15 2/269 5967
+[ 125.1s] 127142436 rows (1192526 rows/s recent), load 3.38 2.56 1.17 2/268 5968
+[ 130.1s] 129105188 rows (392550 rows/s recent), load 3.43 2.58 1.19 2/268 5969
+[ 135.1s] 134521124 rows (1083187 rows/s recent), load 3.32 2.57 1.19 2/268 5970
+[ 140.1s] 136483876 rows (392550 rows/s recent), load 3.21 2.56 1.20 2/267 5971
+[ 145.1s] 143211556 rows (1345536 rows/s recent), load 3.36 2.60 1.22 3/268 5975
+[ 150.1s] 145156388 rows (388966 rows/s recent), load 3.17 2.57 1.22 2/270 5978
+[ 155.1s] 151388964 rows (1246515 rows/s recent), load 2.99 2.55 1.21 5/269 5979
+[ 160.1s] 153341476 rows (390502 rows/s recent), load 2.83 2.52 1.21 6/269 5981
+[ 165.1s] 158833956 rows (1098496 rows/s recent), load 2.77 2.51 1.22 2/270 5983
+161682480 rows in 167.6s (964546 rows/s); on disk 8589932395 B = 53.1 B/row (logical 41 B/row, ratio 0.77x); write amp 7.79; scan 10105155 rows in 1.473s; load 4.99 2.28 0.89 1/270 5875 -> 2.37 2.44 1.21 1/264 5987
+report: /home/runner/work/_temp/offload/tickload/1798067744.json
+data kept in ../src-db

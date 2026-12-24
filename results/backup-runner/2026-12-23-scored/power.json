@@ -1,0 +1,103 @@
+{
+ "centre": {
+  "backup": 176.0,
+  "drift_backup": 1.084,
+  "drift_restore": 1.162,
+  "ratio_backup": 0.9984999999999999,
+  "ratio_restore": 0.9815,
+  "restore": 172.93
+ },
+ "grid": [
+  {
+   "P_C1": 1.0,
+   "P_C1_C2_C3_C6_C7": 0.9305,
+   "P_C2": 1.0,
+   "P_C3": 0.9932,
+   "P_C6": 0.9692,
+   "P_C7": 0.9667,
+   "P_proj_backup_under_30": 0.0,
+   "name": "assumed",
+   "proj_backup_minutes_p05_p50_p95": [
+    91.4,
+    100.6,
+    110.8
+   ],
+   "s_drift": 0.1,
+   "s_ratio": 0.04,
+   "s_round": 0.05,
+   "s_run": 0.1,
+   "shift": 0.0
+  },
+  {
+   "P_C1": 0.985,
+   "P_C1_C2_C3_C6_C7": 0.1737,
+   "P_C2": 0.988,
+   "P_C3": 0.7715,
+   "P_C6": 0.6442,
+   "P_C7": 0.3628,
+   "P_proj_backup_under_30": 0.0,
+   "name": "noisy",
+   "proj_backup_minutes_p05_p50_p95": [
+    85.0,
+    102.5,
+    122.9
+   ],
+   "s_drift": 0.15,
+   "s_ratio": 0.06,
+   "s_round": 0.08,
+   "s_run": 0.2,
+   "shift": 0.0
+  },
+  {
+   "P_C1": 0.925,
+   "P_C1_C2_C3_C6_C7": 0.7488,
+   "P_C2": 0.866,
+   "P_C3": 0.9925,
+   "P_C6": 0.9705,
+   "P_C7": 0.965,
+   "P_proj_backup_under_30": 0.0,
+   "name": "slower disks",
+   "proj_backup_minutes_p05_p50_p95": [
+    114.3,
+    125.6,
+    137.9
+   ],
+   "s_drift": 0.1,
+   "s_ratio": 0.04,
+   "s_round": 0.05,
+   "s_run": 0.1,
+   "shift": -0.2231435513142097
+  },
+  {
+   "P_C1": 0.7963,
+   "P_C1_C2_C3_C6_C7": 0.6428,
+   "P_C2": 0.87,
+   "P_C3": 0.9932,
+   "P_C6": 0.9685,
+   "P_C7": 0.9655,
+   "P_proj_backup_under_30": 0.0,
+   "name": "faster disks",
+   "proj_backup_minutes_p05_p50_p95": [
+    73.4,
+    80.5,
+    88.4
+   ],
+   "s_drift": 0.1,
+   "s_ratio": 0.04,
+   "s_round": 0.05,
+   "s_run": 0.1,
+   "shift": 0.22314355131420976
+  }
+ ],
+ "seed": 20261223,
+ "shown": {
+  "ceiling_spread": [
+   0.013,
+   0.046
+  ],
+  "drift_sd": 0.05714309523759916,
+  "runner_backup_rel": 0.007045454545454597,
+  "runner_restore_rel": 0.009710982658959578
+ },
+ "sims": 4000
+}
