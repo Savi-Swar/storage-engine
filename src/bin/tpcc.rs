@@ -273,7 +273,7 @@ fn server_reads(map: &ShardMap) -> ReadStats {
 }
 
 fn server_reads_json(r: &ReadStats, secs: f64) -> serde_json::Value {
-    let ms = |us: u64| (r.reads > 0).then(|| us as f64 / 1000.0 / r.reads as f64);
+    let ms = |us: u64| (r.reads > 0).then_some(us as f64 / 1000.0 / r.reads as f64);
     serde_json::json!({
         "reads": r.reads,
         "reads_per_sec": r.reads as f64 / secs,

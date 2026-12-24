@@ -413,7 +413,7 @@ impl Summary {
 
     /// Volume-weighted average price.
     pub fn vwap(&self) -> Option<f64> {
-        (self.size_sum > 0).then(|| self.pv_sum as f64 / self.size_sum as f64)
+        (self.size_sum > 0).then_some(self.pv_sum as f64 / self.size_sum as f64)
     }
 }
 
@@ -756,5 +756,18 @@ mod tests {
         assert!(a < b && b < b2 && b2 < c);
         assert!(chunk_key(1, 3, i64::MIN, 0) < b);
         assert!(b < symbol_end(1) && symbol_end(1) <= c);
+    }
+
+    #[test]
+    fn vwap_is_none_without_volume_and_the_weighted_mean_with_it() {
+        // then_some evaluates the division even when size_sum is 0; for f64
+        // that is NaN, never a panic, and the result is still None.
+        assert_eq!(Summary::new().vwap(), None);
+        let s = Summary {
+            size_sum: 4,
+            pv_sum: 10,
+            ..Summary::new()
+        };
+        assert_eq!(s.vwap(), Some(2.5));
     }
 }
