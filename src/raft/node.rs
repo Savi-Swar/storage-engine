@@ -71,13 +71,19 @@ fn splitmix64(mut z: u64) -> u64 {
 ///
 /// For one seed, distinct ids give distinct states: `splitmix64` is a
 /// bijection, so `splitmix64(splitmix64(seed) ^ id)` differs whenever `id`
-/// does. The only state xorshift cannot use, 0, is replaced by a constant
-/// (at most one id per seed maps there). The old state,
+/// does. The only state xorshift cannot use, 0, is replaced by a constant,
+/// so each seed has exactly one pair of ids that share a state: the id
+/// whose mix is 0 and the id whose mix is the constant. Both are
+/// pseudo-random 64-bit values (for seed 0, 0x83e8_2e7f_fba8_4e44 and
+/// 0x2f16_7239_2d21_9359), never the small ids replicas use. The old state,
 /// `seed ^ id * 0x9e37_79b9_7f4a_7c15 | 1`, was linear in the id, and the
 /// server's seed XORed in the same product: the id cancelled, and replicas
 /// that read the same clock drew the same timeouts forever (docs/flakes.md,
-/// 2026-12-17 row). No caller-side mix can cancel this one.
-fn election_rng(seed: u64, id: NodeId) -> u64 {
+/// 2026-12-17 row). Here the id enters only after the seed has been
+/// through `splitmix64`, and the result goes through it again, so a
+/// caller that folds the id into the seed by XOR, product or sum does not
+/// cancel it (`election_timers_survive_callers_that_fold_in_the_id`).
+pub(crate) fn election_rng(seed: u64, id: NodeId) -> u64 {
     match splitmix64(splitmix64(seed) ^ id) {
         0 => 0x9e37_79b9_7f4a_7c15,
         s => s,
@@ -269,6 +275,9 @@ pub struct RawNode<S: Storage> {
     beat_seq: u64,
     randomized_timeout: usize,
     rng: u64,
+    /// Test only: the state `new` seeded `rng` with, before any draw.
+    #[cfg(test)]
+    rng_seeded: u64,
     lead_transferee: Option<NodeId>,
     /// A conf change is in the log but not yet applied: refuse another.
     pending_conf_index: u64,
@@ -285,6 +294,7 @@ fn majority(n: usize) -> usize {
 impl<S: Storage> RawNode<S> {
     pub fn new(cfg: Config, storage: S) -> RawNode<S> {
         let (hs, cs) = storage.initial_state();
+        let rng = election_rng(cfg.seed, cfg.id);
         let log = RaftLog::new(storage);
         let last = log.last_index();
         let mut prs = BTreeMap::new();
@@ -311,7 +321,9 @@ impl<S: Storage> RawNode<S> {
             heartbeat_elapsed: 0,
             beat_seq: 0,
             randomized_timeout: 0,
-            rng: election_rng(cfg.seed, cfg.id),
+            rng,
+            #[cfg(test)]
+            rng_seeded: rng,
             lead_transferee: None,
             pending_conf_index: 0,
             term_start: 0,
@@ -583,6 +595,12 @@ impl<S: Storage> RawNode<S> {
     }
 
     // ---- timers -------------------------------------------------------
+
+    /// Test only: the election timer's state as `new` seeded it.
+    #[cfg(test)]
+    pub(crate) fn election_rng_seeded(&self) -> u64 {
+        self.rng_seeded
+    }
 
     /// Test only: the timer's state now, then the next `k` election
     /// timeouts it draws (advances the generator).
@@ -1506,6 +1524,56 @@ mod tests {
         let mut cfg = Config::new(id);
         cfg.seed = 42;
         RawNode::new(cfg, st)
+    }
+
+    /// Callers that fold the id into the seed themselves, as the server's
+    /// seed once did (`clock ^ id * K`), must not cancel it: for ids 1..64
+    /// under each seed shape, every replica gets its own timer state and
+    /// its own first 12 timeouts, and any two states differ in at least 8
+    /// bits (a mix linear in the id leaves states a few low bits apart).
+    #[test]
+    fn election_timers_survive_callers_that_fold_in_the_id() {
+        const K: u64 = 0x9e37_79b9_7f4a_7c15;
+        type Shape = fn(u64, NodeId) -> u64;
+        let shapes: [(&str, Shape); 6] = [
+            ("clock", |c, _| c),
+            ("clock ^ id", |c, id| c ^ id),
+            ("clock ^ id*K", |c, id| c ^ id.wrapping_mul(K)),
+            ("clock + id", |c, id| c.wrapping_add(id)),
+            ("clock - id", |c, id| c.wrapping_sub(id)),
+            ("clock + id*10us", |c, id| c.wrapping_add(id * 10_000)),
+        ];
+        let voters: Vec<NodeId> = (1..=64).collect();
+        for clock in [0, 1, 42, 1_767_225_600_123_456_789u64] {
+            for (name, shape) in shapes {
+                let mut states = Vec::new();
+                let mut runs = std::collections::BTreeSet::new();
+                for &id in &voters {
+                    let st = MemStorage::new_with_conf(ConfState {
+                        voters: voters.clone(),
+                        learners: vec![],
+                    });
+                    let mut cfg = Config::new(id);
+                    cfg.seed = shape(clock, id);
+                    let mut n = RawNode::new(cfg, st);
+                    let state = n.election_rng_seeded();
+                    assert_eq!(state, election_rng(shape(clock, id), id));
+                    let (_, draws) = n.election_draws(12);
+                    assert!(
+                        runs.insert(draws),
+                        "{name} at {clock}: node {id} repeats a run of timeouts"
+                    );
+                    for (other, s) in &states {
+                        let bits = (state ^ s).count_ones();
+                        assert!(
+                            bits >= 8,
+                            "{name} at {clock}: nodes {other} and {id} differ in {bits} bits"
+                        );
+                    }
+                    states.push((id, state));
+                }
+            }
+        }
     }
 
     thread_local! {

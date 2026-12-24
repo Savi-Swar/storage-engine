@@ -932,12 +932,22 @@ impl Server {
         // `election_seed`). (`Instant::now().elapsed()` here was ~0, so the
         // jitter was a constant per node id.)
         rcfg.seed = election_seed(cfg.id);
+        #[cfg(test)]
+        let seeded = (rcfg.seed, storage.initial_state().0.term);
         let floor = cfg
             .shard_root
             .as_ref()
             .map(|r| r.join(format!("incarnation-floor-{}", cfg.shard)));
         rcfg.incarnation = incarnation(&cfg.dir, floor.as_deref(), cfg.sync)?;
         let mut node = RawNode::new(rcfg, storage.clone());
+        #[cfg(test)]
+        ELECTION_STARTS.lock().unwrap().push(ElectionStart {
+            dir: cfg.dir.clone(),
+            id: cfg.id,
+            seed: seeded.0,
+            term: seeded.1,
+            state: node.election_rng_seeded(),
+        });
         // Membership changes already applied to the engine live in the log
         // between the snapshot and `applied`; replay them into the core.
         let first = storage.first_index();
@@ -3730,6 +3740,25 @@ impl Server {
     }
 }
 
+/// Test only: what each `Server::start` seeded its Raft core's election
+/// timer with, so tests can pin the wiring from `election_seed` to
+/// `RawNode::new` (tests run in parallel: find yours by `dir`).
+#[cfg(test)]
+#[derive(Clone, Debug)]
+pub(crate) struct ElectionStart {
+    pub dir: PathBuf,
+    pub id: NodeId,
+    pub seed: u64,
+    /// The stored term at the start: 1 on a first start (the bootstrap
+    /// log's), above 1 on a restart after an election.
+    pub term: u64,
+    pub state: u64,
+}
+
+#[cfg(test)]
+pub(crate) static ELECTION_STARTS: std::sync::Mutex<Vec<ElectionStart>> =
+    std::sync::Mutex::new(Vec::new());
+
 /// The Raft election seed: the wall clock in nanoseconds, so that it
 /// differs per start. `RawNode::new` mixes in the node id (with
 /// `splitmix64`), so the timer also differs per node when two nodes read
@@ -3737,9 +3766,10 @@ impl Server {
 ///
 /// It used to return `id * 0x9e37_79b9_7f4a_7c15 ^ nanos`, and
 /// `RawNode::new` XORed in the same product, which cancelled it: every
-/// node's election timer then ran on the clock reading alone. Two processes started together read the same
-/// value often enough on a hosted Linux runner (in 2 of 3,200 runs of the
-/// rkv-sidecar step, both times nodes 2 and 3, about 10 us after node 1)
+/// node's election timer then ran on the clock reading alone. Two
+/// processes started together read the same value often enough on a
+/// hosted Linux runner (in 2 of 3,200 instrumented runs of the rkv-sidecar
+/// step, both times nodes 2 and 3, about 10 us after node 1)
 /// that two survivors of a killed leader drew the same timeouts forever,
 /// split every vote and never elected (docs/flakes.md, 2026-12-17 row).
 fn election_seed(_id: NodeId) -> u64 {
@@ -3951,6 +3981,85 @@ mod session_tests {
         }
         assert!(!refused_at_serve(&None, &None));
         assert!(!refused_at_serve(&None, &behind));
+    }
+
+    /// `Server::start` is the one production path from `election_seed` to
+    /// `RawNode::new`: each start seeds the timer with this start's clock
+    /// reading mixed with its own id, on a first start and on a restart
+    /// after an election (stored term above 1) alike.
+    #[test]
+    fn server_start_seeds_each_replica_timer_from_the_clock_and_its_id() {
+        use crate::raft::node::election_rng;
+        let now = || {
+            super::super::rt::system_time()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos() as u64
+        };
+        let starts_in = |dir: &Path| -> Vec<ElectionStart> {
+            let all = ELECTION_STARTS.lock().unwrap();
+            all.iter().filter(|s| s.dir == dir).cloned().collect()
+        };
+        let check = |s: &ElectionStart, before: u64, after: u64| {
+            assert!(
+                (before..=after).contains(&s.seed),
+                "node {}: seed {} is not this start's clock ({before}..={after})",
+                s.id,
+                s.seed
+            );
+            assert_eq!(s.state, election_rng(s.seed, s.id), "node {}", s.id);
+        };
+
+        // Three replicas of one group, started back to back.
+        let root = tempfile::tempdir().unwrap();
+        let ls: Vec<TcpListener> = (0..3)
+            .map(|_| TcpListener::bind("127.0.0.1:0").unwrap())
+            .collect();
+        let peers: BTreeMap<NodeId, String> = ls
+            .iter()
+            .enumerate()
+            .map(|(i, l)| (i as NodeId + 1, l.local_addr().unwrap().to_string()))
+            .collect();
+        let mut states = Vec::new();
+        for (i, l) in ls.into_iter().enumerate() {
+            let id = i as NodeId + 1;
+            let dir = root.path().join(format!("n{id}"));
+            std::fs::create_dir(&dir).unwrap();
+            let before = now();
+            let h = Server::start(ServerConfig::new(id, dir.clone(), l, peers.clone())).unwrap();
+            let after = now();
+            h.stop();
+            let s = starts_in(&dir);
+            assert_eq!(s.len(), 1, "{s:?}");
+            check(&s[0], before, after);
+            assert!(
+                !states.contains(&s[0].state),
+                "node {id} repeats a timer state"
+            );
+            states.push(s[0].state);
+        }
+
+        // One replica, restarted until it starts on a stored term above 1
+        // (it elects itself while up; a first start is at the bootstrap's 1).
+        let dir = root.path().join("n7");
+        std::fs::create_dir(&dir).unwrap();
+        for round in 0.. {
+            assert!(round < 40, "never restarted after an election");
+            let l = TcpListener::bind("127.0.0.1:0").unwrap();
+            let peers = [(7, l.local_addr().unwrap().to_string())].into();
+            let before = now();
+            let h = Server::start(ServerConfig::new(7, dir.clone(), l, peers)).unwrap();
+            let after = now();
+            std::thread::sleep(Duration::from_millis(300));
+            h.stop();
+            let s = starts_in(&dir);
+            let last = s.last().unwrap();
+            check(last, before, after);
+            assert!(last.term >= 1, "{last:?}");
+            if last.term > 1 {
+                break;
+            }
+        }
     }
 
     /// Replicas seeded as `Server::start` seeds them, with the wall clock
