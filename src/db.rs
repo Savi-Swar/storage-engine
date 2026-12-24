@@ -9,7 +9,7 @@ use crate::key::{decode_trailer, make_internal_key, seek_key, user_key, Kind, MA
 use crate::memtable::MemTable;
 use crate::rt::{self, Cv};
 use crate::sstable::reader::BlockCache;
-use crate::sstable::{Compression, Table, TableBuilder};
+use crate::sstable::{Compression, Table, TableBuilder, TableIter, TableKeyIter};
 use crate::version::{
     table_path, wal_path, Bounds, FileMeta, PlainTracker, VersionEdit, VersionSet,
 };
@@ -685,6 +685,24 @@ impl Db {
         end: Option<&[u8]>,
     ) -> Result<DbIterator> {
         self.inner.scan_at(start, end, snap.seq)
+    }
+
+    /// The keys in `[start, end)` as `snap` sees them, in order, without
+    /// their values. A value that has a data block to itself (one larger
+    /// than `Options::block_size`, in an uncompressed table) is not read:
+    /// its key comes from the table's index and about 21 bytes of the
+    /// block. Smaller values share blocks, and those blocks are read as a
+    /// scan reads them.
+    pub fn scan_keys_at(
+        &self,
+        snap: &Snapshot,
+        start: Option<&[u8]>,
+        end: Option<&[u8]>,
+    ) -> Result<DbKeyIterator> {
+        let (cs, ce) = self.inner.bounds.read().clip(start, end);
+        Ok(DbKeyIterator(
+            self.inner.scan_range_with(cs, ce, snap.seq, true)?,
+        ))
     }
 
     /// Smallest sequence any live snapshot (or open transaction) reads
@@ -1508,6 +1526,18 @@ impl DbInner {
         ce: Option<Vec<u8>>,
         snapshot: u64,
     ) -> Result<DbIterator> {
+        self.scan_range_with(cs, ce, snapshot, false)
+    }
+
+    /// `scan_range`; with `keys_only` the tables are walked with
+    /// `TableKeyIter` and the iterator's values come back empty.
+    fn scan_range_with(
+        &self,
+        cs: Option<Vec<u8>>,
+        ce: Option<Vec<u8>>,
+        snapshot: u64,
+        keys_only: bool,
+    ) -> Result<DbIterator> {
         let (start, end) = (cs.as_deref(), ce.as_deref());
         let (active, imm) = {
             let m = self.mem.read();
@@ -1521,13 +1551,23 @@ impl DbInner {
         }
         for f in &v.levels[0] {
             if f.meta.overlaps(start, end) {
-                children.push(Box::new(self.opener.open_table(f.meta.number)?.iter()));
+                let table = self.opener.open_table(f.meta.number)?;
+                children.push(if keys_only {
+                    Box::new(table.key_iter())
+                } else {
+                    Box::new(table.iter())
+                });
             }
         }
         for level in 1..v.levels.len() {
             let files = v.overlapping(level, start, end);
             if !files.is_empty() {
-                children.push(Box::new(LevelIter::new(files, self.opener.clone())));
+                let source = self.opener.clone();
+                children.push(if keys_only {
+                    Box::new(LevelIter::<TableKeyIter>::new(files, source))
+                } else {
+                    Box::new(LevelIter::<TableIter>::new(files, source))
+                });
             }
         }
         let mut merge = MergeIterator::new(children);
@@ -1541,6 +1581,7 @@ impl DbInner {
             snapshot,
             last_ukey: None,
             done: false,
+            keys_only,
             _version: v,
         })
     }
@@ -1755,8 +1796,22 @@ pub struct DbIterator {
     snapshot: u64,
     last_ukey: Option<Vec<u8>>,
     done: bool,
+    /// Yield every value as empty: the tables under `inner` do not read
+    /// the values they can skip.
+    keys_only: bool,
     /// Keeps the files alive for the life of the iterator.
     _version: Arc<crate::version::Version>,
+}
+
+/// The keys of a scan; see [`Db::scan_keys_at`].
+pub struct DbKeyIterator(DbIterator);
+
+impl Iterator for DbKeyIterator {
+    type Item = Result<Vec<u8>>;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        self.0.next().map(|kv| kv.map(|(k, _)| k))
+    }
 }
 
 impl DbIterator {
@@ -1782,7 +1837,12 @@ impl DbIterator {
                     self.inner.next()?;
                 }
                 Kind::Put => {
-                    let out = (uk.to_vec(), self.inner.value().to_vec());
+                    let value = if self.keys_only {
+                        Vec::new()
+                    } else {
+                        self.inner.value().to_vec()
+                    };
+                    let out = (uk.to_vec(), value);
                     self.inner.next()?;
                     return Ok(Some(out));
                 }
