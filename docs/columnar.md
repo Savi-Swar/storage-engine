@@ -3,8 +3,8 @@
 Roadmap row (Jun to Aug): "Columnar time-series path for the tick data",
 metric "tick-data aggregate queries within 1.5x of DuckDB on the same
 1B-row set". Code: `src/ts/`, `src/bin/tsbench.rs`,
-`scripts/duckdb_ticks.py`; tests: `tests/ts.rs` and the unit tests in
-`src/ts/`.
+`scripts/duckdb_ticks.py`; tests: `tests/ts.rs`, `tests/ts_stats.rs`,
+`tests/ts_sizes.rs` and the unit tests in `src/ts/`.
 
 ## Layout
 
@@ -65,13 +65,59 @@ A query reads the
 statistics and every chunk it then loads through one snapshot, so a
 chunk read for its rows is the version its statistics came from.
 
+### The size column under its own key
+
+A scan returns whole values, so a query that needs one column of a chunk
+still reads all six. The writer therefore stores the size column a second
+time, under a third key in the same write batch as the chunk and its
+statistics:
+
+```text
+key:   tz/ | the chunk key's suffix (symbol, last ts, first ts, n)
+value: 0xC2 | row count u32 LE | the size column as it is in the chunk (one varint a row)
+```
+
+A count and sum of sizes without statistics (`count_and_size_sum`, below)
+scans these values and reads no chunk that lies inside its range.
+
+The two ways to give the size column its own key were to move it out of
+the chunk or to store it twice. It is stored twice:
+
+- `summary`, `bars` and `ticks` need sizes together with timestamps or
+  prices. With the column moved out, each of them would read two values a
+  chunk where it reads one now. With the column copied, they run the code
+  they ran before over chunk values that have not changed by a byte.
+- A store written before the size keys stays valid as it is. Its chunks
+  are the chunks a new writer would write; only the `tz/` keys are missing,
+  and a query notices that per chunk (below).
+- The price is disk space: the size column's bytes twice. On one synthetic
+  day in chunks of 16,384 that is 1.58 bytes a row on top of the chunk's
+  10.48, 15% more (`tests/ts_sizes.rs`,
+  `the_size_column_keys_cost_the_size_column_a_second_time`). `tsbench
+  load` reports the size-column bytes apart from the chunk bytes.
+
+Old and mixed stores. A chunk written before the size keys has a chunk key
+and a statistics key and no `tz/` key. A writer adds to such a symbol as
+before, so a symbol can hold chunks without size keys followed by chunks
+with them (or the other way round, if an older binary adds to a newer
+store). The size scan handles this per chunk: it walks the symbol's
+statistics keys, which name every chunk (it reads their keys, not the sums
+in their values), with the `tz/` keys beside them in the same order. A
+chunk with a `tz/` key is answered from it; a chunk without one is read by
+its chunk key and its size column decoded from the chunk. A `tz/` key with
+no statistics key beside it is an error, not a skipped chunk. A symbol
+whose chunks have no statistics keys either (the first layout) has no
+entries to walk, and the query then scans the chunks themselves, as
+`summary` does without statistics; with statistics it is refused as above.
+
 ## Queries
 
 `lsm::ts::Query { symbol, t0, t1, use_stats }`:
 
 - `summary`: count, sum(size), min and max price, first and last price,
   and VWAP (sum(price × size) / sum(size));
-- `bars(width)`: OHLC bars with volume, bucket = floor(ts / width).
+- `bars(width)`: OHLC bars with volume, bucket = floor(ts / width);
+- `count_and_size_sum`: count and sum(size) and nothing else.
 
 A query decodes only the columns it needs (timestamps, prices, sizes).
 With `use_stats`, a chunk that lies entirely inside `[t0, t1]` contributes
@@ -81,6 +127,29 @@ maps with pre-aggregates (Parquet column statistics, ClickHouse
 projections). DuckDB keeps min and max per row group but not sums, so the
 benchmark reports both modes: with header statistics and with every chunk
 decoded.
+
+`count_and_size_sum` with `use_stats` answers like `summary`: a chunk
+inside the range from its statistics, a chunk the range cuts from its
+decoded timestamps and sizes. Without `use_stats` no stored sum is read
+and every row's size is decoded. Whether a chunk lies inside the range is
+read from its key, which carries the chunk's first and last timestamp. A
+chunk inside the range is answered from its `tz/` value alone: the row
+count is the number of varints found there (checked against the count in
+the value's header) and the sum is their sum. A chunk the range cuts is
+read by its chunk key, and its timestamps and sizes are decoded and
+filtered row by row as `summary` does.
+
+The decode of a size column for count and sum (`sum_varints_u32` in
+`src/ts/encode.rs`) builds no vector. It takes eight bytes at a time;
+while no varint in the word is longer than two bytes it adds the first
+bytes and 128 times the second bytes with word operations, and counts the
+bytes that end a varint. A word that holds a longer varint is taken byte
+by byte. It refuses a column that ends inside a varint or holds a value
+past `u32`.
+
+`QueryStats` counts, besides chunks, chunks answered from statistics and
+rows decoded, the chunk values a query read (`chunk_values`) and the
+size-column values it answered from (`size_values`).
 
 ## Benchmark
 
@@ -101,7 +170,8 @@ so its zone maps see sorted data. Both systems run each query once to warm
 up, then five times, and report the median. Each result is recorded and
 compared between the two systems, so a faster wrong answer cannot count.
 DuckDB uses all cores. Here Q1 to Q3 run on one thread and Q4 and Q5 split
-symbols over eight threads.
+symbols over eight threads. Q4 runs `count_and_size_sum`; the others run
+`summary` and `bars`.
 
 Q3 needs open and close as the first and last tick of each minute.
 LOBSTER data has many ticks with equal timestamps, so DuckDB breaks ties
@@ -144,3 +214,7 @@ steps were not quiet: one-minute loads of 5.45 to 7.34 (the 41 s load step
 ran just before), a process of a Google app at 34% to 73% of a core (the
 log cuts its path at `/Applications/Google`) and WindowServer at 41% to
 50% (`*.steps.txt`, the state before and after each step).
+
+In those runs q4 ran `summary` over whole chunk values. It now runs
+`count_and_size_sum` over the size-column keys (above), which the stores
+of Dec 4 and Dec 8 do not have. That path has not been timed.
