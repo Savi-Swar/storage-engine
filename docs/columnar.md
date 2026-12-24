@@ -122,16 +122,46 @@ what it was built to avoid. A scan in this engine reads a data block to
 get at its keys, and a chunk is most of its block. `Db::scan_keys_at`
 yields keys without values: a table's index holds the last key of every
 data block, so for a block of one entry the key is in the index, and the
-scan tells such a block from its first bytes (the two length varints of
-the first entry, at most 20 bytes, and the block's compression byte) and
-does not read it. A value larger than the block size always gets a block
-to itself, which is the case of a chunk of 16,384 rows (10.48 bytes a
-row, against 4 KiB blocks) in an uncompressed store. Smaller chunks share
-blocks, and those blocks are read as a scan reads them; so are all blocks
-of a table compressed with LZ4, whose first bytes are not an entry. The
-bytes that decide are read without the block's checksum; a block is
-skipped only when the lengths in them add up to the block's length
-exactly (`one_entry_fills` in `src/sstable/reader.rs`).
+scan tells such a block from its first bytes and does not read it. It
+reads the first entry's two length varints and its key (at most 20 bytes
+and the key's length) and the block's compression byte, and passes over
+the block only when the block is not compressed, the lengths add up to
+the block's length exactly, and the first key is byte for byte the key
+the index has, which is the block's last (`one_entry_fills` in
+`src/sstable/reader.rs`). Keys in a block strictly increase, so a block
+of two or more entries does not pass, also when a damaged length makes
+the first entry seem to fill it: that block is read, and the read checks
+its checksum.
+
+A chunk is not read when its block holds only that chunk. That is the
+usual case for full chunks and not a guarantee. The table builder ends a
+block after the entry that fills it, so a chunk larger than the block
+size (16,384 rows at 10.48 bytes a row, against 4 KiB blocks) ends its
+block and the chunk after it starts a new one; a run of such chunks has a
+block each. A large chunk that follows a small entry shares that entry's
+block and is read with it: a symbol's first chunk after another symbol's
+short last chunk, for one. Chunks smaller than a block share blocks, and
+those are read as a scan reads them. Every block of a table compressed
+with LZ4 is read, since its first bytes are not an entry. A block the
+block cache already holds is taken from there without a read.
+
+Limits of this scan, stated:
+
+- The bytes that decide whether a block is passed over are read without
+  the block's checksum, and the value bytes of a block that is passed
+  over are not read, so damage in a chunk the scan does not load is not
+  seen by it. The size column it answers from is read as any value is,
+  checksum included.
+- A well-formed `tz/` value is trusted to be the size column of the chunk
+  with the same key suffix. If a chunk value were replaced under its key
+  without its `tz/` value (a writer from before the chunk numbering
+  described above could write a chunk under a key that exists, and such
+  a writer knows no `tz/` keys), the scan answers a chunk inside the
+  range from the stale column. The row count in the `tz/` value is
+  checked against the varints in it, not against the chunk.
+- The check that a chunk's first and last tick time are its key's is made
+  on a chunk the scan loads. A chunk answered from its `tz/` value is not
+  loaded, so a key that disagrees with its chunk is not seen there.
 
 ## Queries
 

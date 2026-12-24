@@ -640,7 +640,7 @@ impl Query {
     /// every row's size is decoded. The chunks are the chunk keys of the
     /// symbol, the same set `summary` scans without statistics, read with
     /// `Db::scan_keys_at`, which yields the keys and does not read a chunk
-    /// that has a data block to itself. Whether a chunk is inside the
+    /// whose data block holds nothing else. Whether a chunk is inside the
     /// range is read from its key, which holds its first and last tick
     /// time. A chunk inside the range is answered from its size column,
     /// found beside it in a scan of the size-column keys. A chunk the range
@@ -672,9 +672,9 @@ impl Query {
         if !self.use_stats {
             // The chunk keys say which chunks exist, as they do for
             // `summary` without statistics; this scan asks for the keys
-            // only and so does not read a chunk that has a data block to
-            // itself. The size-column keys run beside them in the same
-            // order.
+            // only and so does not read a chunk whose data block holds
+            // nothing else. The size-column keys run beside them in the
+            // same order.
             let start = chunk_key(self.symbol, self.t0, i64::MIN, 0);
             let snap = db.snapshot();
             let chunks = db.scan_keys_at(&snap, Some(&start), Some(&symbol_end(self.symbol)))?;

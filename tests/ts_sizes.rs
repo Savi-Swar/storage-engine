@@ -639,10 +639,103 @@ fn blocks_read(db: &Db) -> usize {
     db.block_cache_stats().usage.iter().sum()
 }
 
+/// A chunk with its statistics key and its size-column key, each in a
+/// write of its own (today's writer refuses to add to a symbol that has
+/// chunks and no statistics keys).
+fn put_chunk_with_size_column(db: &Db, symbol: u32, n: u32, part: &[Tick]) {
+    put_chunk_with_statistics(db, symbol, n, part);
+    let v = encode_chunk(part);
+    let k = chunk_key(symbol, part[part.len() - 1].ts, part[0].ts, n);
+    db.put(
+        &[b"tz/".as_slice(), &k[3..]].concat(),
+        &size_column_value(&Chunk::parse(&v).unwrap()),
+    )
+    .unwrap();
+}
+
+#[test]
+fn on_disk_chunks_in_their_own_blocks_are_counted_with_and_without_size_columns() {
+    // The mixed layouts again, with chunks of 2,000 rows (15,000 bytes and
+    // more against 1 KiB blocks), flushed or compacted, and read after a
+    // reopen: on disk every chunk fills a block, the key scan passes over
+    // those blocks, and a chunk with no size column is among them.
+    let opts = || Options {
+        block_cache_size: 64 << 20,
+        ..Options::small_for_tests()
+    };
+    let ticks: Vec<Tick> = Day::synthetic().symbol_ticks(6, 16_000).collect();
+    let parts: Vec<&[Tick]> = ticks.chunks(2_000).collect();
+    let chunk_len: Vec<usize> = parts.iter().map(|p| encode_chunk(p).len()).collect();
+    let column_len: Vec<usize> = parts
+        .iter()
+        .map(|p| size_column_value(&Chunk::parse(&encode_chunk(p)).unwrap()).len())
+        .collect();
+    let smallest = *chunk_len.iter().min().unwrap();
+    assert!(smallest > 15_000);
+    let all = reference(&ticks, i64::MIN, i64::MAX);
+    // `a`: a chunk key only; `s`: chunk and statistics; `w`: with a size
+    // column too.
+    for layout in [
+        "aswsawas", "wwwwaaaa", "aaaawwww", "wawawawa", "sswwaass", "wwwwwwwa",
+    ] {
+        for compact in [false, true] {
+            let what = format!("layout {layout}, compacted {compact}");
+            let dir = tempfile::tempdir().unwrap();
+            {
+                let db = Db::open(dir.path(), opts()).unwrap();
+                // A symbol on each side.
+                write_new(&db, 5, 2_000, &ticks);
+                write_new(&db, 7, 2_000, &ticks);
+                for (i, (kind, part)) in layout.chars().zip(&parts).enumerate() {
+                    match kind {
+                        'a' => put_chunk_alone(&db, 6, i as u32 + 1, part),
+                        's' => put_chunk_with_statistics(&db, 6, i as u32 + 1, part),
+                        _ => put_chunk_with_size_column(&db, 6, i as u32 + 1, part),
+                    }
+                }
+                if compact {
+                    db.compact_all().unwrap();
+                } else {
+                    db.flush().unwrap();
+                }
+                db.close().unwrap();
+            }
+            let db = Db::open(dir.path(), opts()).unwrap();
+            assert_eq!(blocks_read(&db), 0, "{what}");
+            let (got, qs) = count(&db, query(6, i64::MIN, i64::MAX, false));
+            assert_eq!(got, all, "{what}");
+            let with_column = layout.matches('w').count() as u64;
+            assert_eq!(
+                (qs.chunks, qs.size_values, qs.chunk_values, qs.rows_decoded),
+                (8, with_column, 8 - with_column, 16_000),
+                "{what}"
+            );
+            // Read from disk: the chunks that have no size column, the size
+            // columns of the others, and not one chunk that has a column.
+            let (mut loaded, mut columns) = (0, 0);
+            for (i, kind) in layout.chars().enumerate() {
+                if kind == 'w' {
+                    columns += column_len[i];
+                } else {
+                    loaded += chunk_len[i];
+                }
+            }
+            let read = blocks_read(&db);
+            assert!(
+                read >= loaded + columns && read < loaded + columns + smallest / 2,
+                "{what}: {read} bytes of blocks read, {loaded} of chunks without \
+                 a size column, {columns} of size columns"
+            );
+            check_against_summary_without_statistics(&db, 6, &ticks, &what);
+        }
+    }
+}
+
 #[test]
 fn the_size_scan_reads_no_chunk_from_disk_when_chunks_fill_their_own_blocks() {
     // Chunks of 2,000 rows are about 20 times the 1 KiB block size of these
-    // options, so each has a data block to itself, as a chunk of 16,384
+    // options, so each ends its block and the next starts one: after the
+    // first, each has a data block to itself, as a chunk of 16,384
     // rows has with 4 KiB blocks.
     let opts = || Options {
         block_cache_size: 64 << 20,
