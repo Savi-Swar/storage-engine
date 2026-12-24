@@ -189,3 +189,18 @@ runners it is expected at 400k to 490k.
 - **A noise floor above the gain.** Dec 22's floors were 3.0% to 17.2%.
   With P1 near its low end and a floor near that high end, rule 1 fails
   in that job and C does not merge, by the rule as written.
+
+## Addendum, 2026-12-24 21:43Z (before any scored job)
+
+Two figures about the WAL helper are corrected. The verifier found them
+when it recomputed the exploration from `explore/`. The helper is a
+candidate that was not kept, and no verdict, gate or prediction above
+uses either figure.
+
+- The table's fillrandom range for it, "0.94 to 1.13", is 0.94 to 1.12:
+  the top ratio is 1.1248. `explore/tables.md` shows it as 1.125, and the
+  text rounded that a second time.
+- "gained 5% to 13% on two runners" is 4.5% to 12.5% per round (4.45% to
+  12.48%).
+
+Nothing else changes.
