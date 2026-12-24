@@ -66,9 +66,10 @@ fn check(threads: usize, pick: CompactionPick, trace: bool) {
     for p in &s.picks {
         assert_eq!(p.out_level, p.level + 1, "{p:?}");
         assert!(p.level_in_flight <= p.level_size, "{p:?}");
-        // Off (the default): the engine scores the level whole.
-        let whole = p.level_size as f64 / p.level_target as f64;
-        assert!((p.score - whole).abs() < 1e-12, "{p:?}");
+        // On (the default since the amp-20 retry): the engine scores the
+        // level less what is already being compacted out of it.
+        let less = (p.level_size - p.level_in_flight) as f64 / p.level_target as f64;
+        assert!((p.score - less).abs() < 1e-12, "{p:?}");
         assert!(p.running < threads.max(1), "{p:?}");
         assert!(!p.trivial || p.parent_bytes == 0, "{p:?}");
         if p.level >= 1 && p.inputs == 1 {
@@ -173,9 +174,10 @@ fn over_picks(pick: CompactionPick, score_less_in_flight: bool) -> (usize, usize
 }
 
 #[test]
-fn levels_are_scored_whole_by_default() {
-    assert!(!Options::default().score_less_in_flight);
-    assert!(!Options::small_for_tests().score_less_in_flight);
+fn levels_are_scored_less_in_flight_by_default() {
+    // The default since the amp-20 retry (Dec 24).
+    assert!(Options::default().score_less_in_flight);
+    assert!(Options::small_for_tests().score_less_in_flight);
 }
 
 #[test]
@@ -189,11 +191,59 @@ fn scoring_less_in_flight_leaves_no_over_pick() {
 
 #[test]
 fn counting_levels_whole_over_picks_on_four_threads() {
-    // The default: the same workload makes over-picks, so the test above
-    // fails if the option stops doing anything.
+    // With the option off, the same workload makes over-picks, so the test
+    // above fails if the option stops doing anything.
     let total: usize = [CompactionPick::RoundRobin, CompactionPick::MinOverlap]
         .into_iter()
         .map(|pick| over_picks(pick, false).1)
         .sum();
     assert!(total > 0, "no over-pick with levels counted whole");
+}
+
+/// Round-robin (1 thread) merges a file from L1 or below only when no file
+/// of that level could move down free: a pick whose level had a file with
+/// nothing under it (`best_overlap_ratio` 0) is a trivial move. Before the
+/// amp-20 retry it took the file after the pointer even then, and on YCSB
+/// F at 1M operations every one of its merges into L2 was of that kind.
+#[test]
+fn round_robin_takes_a_free_move_before_a_merge() {
+    let (mut free_taken, mut merges) = (0, 0);
+    for seed in [3u64, 7, 11] {
+        let dir = tempfile::tempdir().unwrap();
+        let db = Db::open(dir.path(), opts(1, CompactionPick::RoundRobin)).unwrap();
+        db.trace_picks(true);
+        let mut rng = StdRng::seed_from_u64(seed);
+        for op in 0..30_000u32 {
+            // Mostly new keys in a moving window, some overwrites behind
+            // it: L1 gets files with and without anything under them.
+            let base = op / 4;
+            let k = if rng.gen_bool(0.8) {
+                base + rng.gen_range(0..64u32)
+            } else {
+                rng.gen_range(0..base + 1)
+            };
+            db.put(
+                format!("k{k:07}").as_bytes(),
+                format!("{op}-{}", "x".repeat(80)).as_bytes(),
+            )
+            .unwrap();
+        }
+        db.compact_all().unwrap();
+        for p in db.stats().picks.iter().filter(|p| p.level >= 1) {
+            if p.trivial {
+                free_taken += 1;
+            } else {
+                merges += 1;
+                assert!(
+                    p.best_overlap_ratio > 0.0,
+                    "seed {seed}: merged while a file could move free: {p:?}"
+                );
+            }
+        }
+    }
+    assert!(
+        free_taken > 10,
+        "only {free_taken} trivial moves from L1 or below"
+    );
+    assert!(merges > 10, "only {merges} merges from L1 or below");
 }
