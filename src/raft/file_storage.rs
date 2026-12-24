@@ -157,10 +157,23 @@ impl FileStorage {
                 "raft hard state write failed (injected)".into(),
             ));
         }
+        // Raft needs the term and the vote on stable storage before a
+        // message that depends on them is sent. The commit index it does
+        // not: a restart may begin from an older one and learns the rest
+        // from the leader, or from what its own state machine has applied
+        // (`RawNode::set_applied`). So a record that moves only the commit
+        // index is written but asks for no sync of its own; the next sync
+        // for entries, a term or a vote carries it.
+        let commit_only = s.hard.term == hs.term && s.hard.vote == hs.vote;
+        let was_dirty = s.dirty;
         s.hard = hs;
         let mut p = Vec::new();
         put_hard_state(&mut p, &hs);
-        s.write_record(KIND_HARD, &p)
+        s.write_record(KIND_HARD, &p)?;
+        if commit_only && !crate::broken("raft-sync-commit-index") {
+            s.dirty = was_dirty;
+        }
+        Ok(())
     }
 
     pub fn hard_state(&self) -> HardState {
@@ -514,6 +527,43 @@ mod tests {
             voters: vec![1, 2, 3],
             learners: vec![],
         }
+    }
+
+    /// A hard state that moves only the commit index asks for no sync of
+    /// its own; a new term or vote does. A sync that was already owed stays
+    /// owed, and the record is in the file either way.
+    #[test]
+    fn only_a_term_or_a_vote_asks_for_a_sync() {
+        let dir = tempfile::tempdir().unwrap();
+        let hs = |term, vote, commit| HardState { term, vote, commit };
+        {
+            let s = FileStorage::open(dir.path(), conf(), false).unwrap();
+            let owed = |s: &FileStorage| s.inner.lock().dirty;
+            s.sync().unwrap();
+            assert!(!owed(&s));
+            s.set_hard_state(hs(1, Some(2), 0)).unwrap();
+            assert!(owed(&s), "a vote");
+            s.sync().unwrap();
+            s.append(&[ent(1, 1), ent(1, 2)]).unwrap();
+            assert!(owed(&s), "entries");
+            s.sync().unwrap();
+            s.set_hard_state(hs(1, Some(2), 2)).unwrap();
+            assert!(!owed(&s), "the commit index alone");
+            s.append(&[ent(1, 3)]).unwrap();
+            s.set_hard_state(hs(1, Some(2), 3)).unwrap();
+            assert!(owed(&s), "the sync the entry asked for was dropped");
+            s.sync().unwrap();
+            s.set_hard_state(hs(2, Some(2), 3)).unwrap();
+            assert!(owed(&s), "a term");
+            s.sync().unwrap();
+            s.set_hard_state(hs(2, None, 3)).unwrap();
+            assert!(owed(&s), "a vote taken back");
+            s.sync().unwrap();
+            s.set_hard_state(hs(2, None, 2)).unwrap();
+            assert!(!owed(&s));
+        }
+        let s = FileStorage::open(dir.path(), ConfState::default(), false).unwrap();
+        assert_eq!(s.hard_state(), hs(2, None, 2));
     }
 
     #[test]
