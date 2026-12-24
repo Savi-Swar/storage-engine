@@ -29,7 +29,9 @@ pub struct Config {
     pub max_bytes_per_msg: u64,
     /// Max in-flight append messages per follower in Replicate state.
     pub max_inflight: usize,
-    /// Seed for the election-timeout randomization (mixed with `id`).
+    /// Seed for the election-timeout randomization. `RawNode::new` mixes
+    /// it with `id` through `election_rng`, so replicas given the same seed
+    /// (say, the same clock reading) still draw different timeouts.
     pub seed: u64,
     /// This replica's incarnation, 0 for untracked. A replica removed and
     /// later re-created on the same node (same `id`, fresh state) must get
@@ -53,6 +55,32 @@ impl Config {
             seed: 0x5eed,
             incarnation: 0,
         }
+    }
+}
+
+/// SplitMix64's output function: a bijection on `u64` whose output bits
+/// each depend on every input bit.
+fn splitmix64(mut z: u64) -> u64 {
+    z = z.wrapping_add(0x9e37_79b9_7f4a_7c15);
+    z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+    z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+    z ^ (z >> 31)
+}
+
+/// The election timer's xorshift state for replica `id` given `seed`.
+///
+/// For one seed, distinct ids give distinct states: `splitmix64` is a
+/// bijection, so `splitmix64(splitmix64(seed) ^ id)` differs whenever `id`
+/// does. The only state xorshift cannot use, 0, is replaced by a constant
+/// (at most one id per seed maps there). The old state,
+/// `seed ^ id * 0x9e37_79b9_7f4a_7c15 | 1`, was linear in the id, and the
+/// server's seed XORed in the same product: the id cancelled, and replicas
+/// that read the same clock drew the same timeouts forever (docs/flakes.md,
+/// 2026-12-17 row). No caller-side mix can cancel this one.
+fn election_rng(seed: u64, id: NodeId) -> u64 {
+    match splitmix64(splitmix64(seed) ^ id) {
+        0 => 0x9e37_79b9_7f4a_7c15,
+        s => s,
     }
 }
 
@@ -283,7 +311,7 @@ impl<S: Storage> RawNode<S> {
             heartbeat_elapsed: 0,
             beat_seq: 0,
             randomized_timeout: 0,
-            rng: cfg.seed ^ cfg.id.wrapping_mul(0x9e37_79b9_7f4a_7c15) | 1,
+            rng: election_rng(cfg.seed, cfg.id),
             lead_transferee: None,
             pending_conf_index: 0,
             term_start: 0,
@@ -555,6 +583,20 @@ impl<S: Storage> RawNode<S> {
     }
 
     // ---- timers -------------------------------------------------------
+
+    /// Test only: the timer's state now, then the next `k` election
+    /// timeouts it draws (advances the generator).
+    #[cfg(test)]
+    pub(crate) fn election_draws(&mut self, k: usize) -> (u64, Vec<usize>) {
+        let state = self.rng;
+        let draws = (0..k)
+            .map(|_| {
+                self.reset_randomized_timeout();
+                self.randomized_timeout
+            })
+            .collect();
+        (state, draws)
+    }
 
     fn reset_randomized_timeout(&mut self) {
         let r = self.next_rand() as usize % self.cfg.election_tick;

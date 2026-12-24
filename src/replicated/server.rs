@@ -3731,13 +3731,13 @@ impl Server {
 }
 
 /// The Raft election seed: the wall clock in nanoseconds, so that it
-/// differs per start. `RawNode::new` mixes in the node id, so it also
-/// differs per node when two nodes read the same clock value.
+/// differs per start. `RawNode::new` mixes in the node id (with
+/// `splitmix64`), so the timer also differs per node when two nodes read
+/// the same clock value.
 ///
-/// It must not mix the id in itself. `RawNode::new` XORs in
-/// `id * 0x9e37_79b9_7f4a_7c15` and this function used to XOR in the same
-/// product, which cancelled it: every node's election timer then ran on
-/// the clock reading alone. Two processes started together read the same
+/// It used to return `id * 0x9e37_79b9_7f4a_7c15 ^ nanos`, and
+/// `RawNode::new` XORed in the same product, which cancelled it: every
+/// node's election timer then ran on the clock reading alone. Two processes started together read the same
 /// value often enough on a hosted Linux runner (in 2 of 3,200 runs of the
 /// rkv-sidecar step, both times nodes 2 and 3, about 10 us after node 1)
 /// that two survivors of a killed leader drew the same timeouts forever,
@@ -3951,6 +3951,45 @@ mod session_tests {
         }
         assert!(!refused_at_serve(&None, &None));
         assert!(!refused_at_serve(&None, &behind));
+    }
+
+    /// Replicas seeded as `Server::start` seeds them, with the wall clock
+    /// pinned so that every one reads the same value: each id must get its
+    /// own timer state and its own run of timeouts. This catches any
+    /// cancellation of the id between `election_seed` and `RawNode::new`,
+    /// not only the XOR of 2026-12-24.
+    #[test]
+    fn replicas_that_read_the_same_clock_get_distinct_election_timers() {
+        use crate::raft::{MemStorage, RawNode};
+        const N: u64 = 64;
+        const K: usize = 12;
+        for wall in [WALL_NS, WALL_NS + 1, 0, 1_798_081_932_982_474_000] {
+            let seeds: Vec<u64> = super::super::rt::WallClock::run(wall as i64, |_| {
+                (1..=N).map(election_seed).collect()
+            });
+            let mut states = std::collections::BTreeSet::new();
+            let mut runs = std::collections::BTreeSet::new();
+            for id in 1..=N {
+                let s = MemStorage::new_with_conf(ConfState {
+                    voters: (1..=N).collect(),
+                    learners: vec![],
+                });
+                let mut cfg = Config::new(id);
+                cfg.election_tick = 15;
+                cfg.seed = seeds[id as usize - 1];
+                let mut n = RawNode::new(cfg, s);
+                let (state, draws) = n.election_draws(K);
+                assert!(draws.iter().all(|t| (15..30).contains(t)), "{draws:?}");
+                assert!(
+                    states.insert(state),
+                    "clock {wall}: node {id} repeats a timer state"
+                );
+                assert!(
+                    runs.insert(draws),
+                    "clock {wall}: node {id} repeats a run of {K} timeouts"
+                );
+            }
+        }
     }
 
     /// Three replicas seeded exactly as `Server::start` seeds them, all
