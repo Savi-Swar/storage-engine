@@ -1,0 +1,26 @@
+repo Savi-Swar/storage-engine commit 3bb39210c0ea3d76c5d096d470dfba6f9f22b3dd
+runner x86_64 nproc 4 mem 15G
+cmd: IDX=6 bash results/pick-study/2026-12-23-v2/job.sh
+---
+CPU(s):                                  4
+Model name:                              AMD EPYC 9V45 96-Core Processor
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.52s
+test result: ok. 23 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.14s
+== 1-f-lsm-4-min-less load 3.81 1.52 0.56
+== 2-f-lsm-4-min-base load 3.97 1.63 0.61
+== 3-f-lsm-4-min-base load 4.26 1.77 0.67
+== 4-f-lsm-4-min-less load 4.50 1.91 0.73
+== 5-f-lsm-4-rr-less load 4.18 2.05 0.80
+== 6-f-lsm-4-rr-base load 4.44 2.18 0.86
+== 7-f-lsm-4-rr-base load 4.21 2.20 0.88
+== 8-f-lsm-4-rr-less load 4.39 2.31 0.93
+== 9-a-lsm-4-min-less load 4.81 2.59 1.06
+== 10-a-lsm-4-min-base load 5.04 2.72 1.12
+== 11-a-lsm-4-min-base load 4.67 2.75 1.16
+== 12-a-lsm-4-min-less load 4.88 2.86 1.21
+== 13-a-lsm-4-rr-less load 4.85 3.07 1.34
+== 14-a-lsm-4-rr-base load 4.79 3.12 1.37
+== 15-a-lsm-4-rr-base load 4.76 3.19 1.43
+== 16-a-lsm-4-rr-less load 4.76 3.28 1.48
+failed runs: 0
+--- rc=0 seconds=347

@@ -1,0 +1,11 @@
+   Compiling storage-engine v0.1.0 (/home/runner/work/offload/offload)
+    Finished `release` profile [optimized + debuginfo] target(s) in 1m 15s
+     Running tests/pick_trace.rs (../tgt/release/build/storage-engine/ef162ed14b27cca7/out/pick_trace-ef162ed14b27cca7)
+
+running 3 tests
+test the_trace_is_off_and_absent_by_default ... ok
+test the_trace_matches_the_counters_on_four_threads ... ok
+test the_trace_matches_the_counters_on_one_thread ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.81s
+

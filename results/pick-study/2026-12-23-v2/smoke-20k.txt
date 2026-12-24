@@ -1,0 +1,39 @@
+Unscored plumbing smoke of job.sh, before the freeze (2026-12-23).
+
+Offload 51410477625 at dcdfeff (the engine tree job.sh pins), rc 0, 157 s,
+Intel Xeon Platinum 8370C. Command: job.sh carried as base64 with only
+its COMMON line changed to --records 20000 --ops 20000, IDX=2 (even index:
+f then a, min then rr, arms change, base, base, change).
+
+- The tree check passed and both test suites ran first (pick_trace 6
+  passed, ycsb 23 passed).
+- 4 loads and 16 runs, all rc 0, rows named <pos>-<wl>-lsm-4-<pick>-<arm>
+  in the even-index order (runs.tsv below).
+- At 20,000 records nothing compacts (1 flush, 0 compactions), so the
+  rows carry no pick trace and score.py refuses them ("no pick trace"),
+  as it must. The trace under --existing at 1,000,000 records is shown
+  by the pilot: all 48 of its rows, renamed to v2's scheme, pass
+  score.py's row checks, including the recorded score on all 186 picks.
+
+runs.tsv:
+pos	workload	config	step	rc	start	secs	load_before
+-	f	lsm-4-min	load	0	1798051720	0	4.95 2.06 0.78
+1	f	lsm-4-min	less	0	1798051720	0	4.95 2.06 0.78
+2	f	lsm-4-min	base	0	1798051720	0	4.95 2.06 0.78
+3	f	lsm-4-min	base	0	1798051720	0	4.95 2.06 0.78
+4	f	lsm-4-min	less	0	1798051720	0	4.95 2.06 0.78
+-	f	lsm-4-rr	load	0	1798051720	0	4.95 2.06 0.78
+5	f	lsm-4-rr	less	0	1798051720	1	4.95 2.06 0.78
+6	f	lsm-4-rr	base	0	1798051721	0	4.95 2.06 0.78
+7	f	lsm-4-rr	base	0	1798051721	0	4.95 2.06 0.78
+8	f	lsm-4-rr	less	0	1798051721	0	4.95 2.06 0.78
+-	a	lsm-4-min	load	0	1798051721	0	4.95 2.06 0.78
+9	a	lsm-4-min	less	0	1798051721	0	4.95 2.06 0.78
+10	a	lsm-4-min	base	0	1798051721	0	4.95 2.06 0.78
+11	a	lsm-4-min	base	0	1798051721	0	4.95 2.06 0.78
+12	a	lsm-4-min	less	0	1798051721	0	4.95 2.06 0.78
+-	a	lsm-4-rr	load	0	1798051721	0	4.95 2.06 0.78
+13	a	lsm-4-rr	less	0	1798051721	1	5.20 2.16 0.82
+14	a	lsm-4-rr	base	0	1798051722	0	5.20 2.16 0.82
+15	a	lsm-4-rr	base	0	1798051722	0	5.20 2.16 0.82
+16	a	lsm-4-rr	less	0	1798051722	0	5.20 2.16 0.82

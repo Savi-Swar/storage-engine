@@ -1,0 +1,26 @@
+repo Savi-Swar/storage-engine commit 3bb39210c0ea3d76c5d096d470dfba6f9f22b3dd
+runner x86_64 nproc 4 mem 15G
+cmd: IDX=4 bash results/pick-study/2026-12-23-v2/job.sh
+---
+CPU(s):                                  4
+Model name:                              Intel(R) Xeon(R) 6975P-C
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.39s
+test result: ok. 23 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.43s
+== 1-f-lsm-4-min-less load 3.93 1.76 0.68
+== 2-f-lsm-4-min-base load 4.38 1.93 0.74
+== 3-f-lsm-4-min-base load 5.06 2.16 0.83
+== 4-f-lsm-4-min-less load 4.45 2.17 0.86
+== 5-f-lsm-4-rr-less load 3.78 2.20 0.91
+== 6-f-lsm-4-rr-base load 3.82 2.26 0.94
+== 7-f-lsm-4-rr-base load 3.92 2.34 0.98
+== 8-f-lsm-4-rr-less load 4.31 2.51 1.06
+== 9-a-lsm-4-min-less load 4.23 2.65 1.14
+== 10-a-lsm-4-min-base load 4.11 2.68 1.17
+== 11-a-lsm-4-min-base load 4.60 2.83 1.24
+== 12-a-lsm-4-min-less load 4.43 2.86 1.26
+== 13-a-lsm-4-rr-less load 4.38 2.99 1.35
+== 14-a-lsm-4-rr-base load 4.27 2.99 1.36
+== 15-a-lsm-4-rr-base load 4.43 3.07 1.41
+== 16-a-lsm-4-rr-less load 4.32 3.07 1.41
+failed runs: 0
+--- rc=0 seconds=339

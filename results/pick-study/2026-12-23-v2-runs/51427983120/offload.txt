@@ -1,0 +1,27 @@
+repo Savi-Swar/storage-engine commit 3bb39210c0ea3d76c5d096d470dfba6f9f22b3dd
+runner x86_64 nproc 4 mem 15G
+cmd: IDX=9 bash results/pick-study/2026-12-23-v2/job.sh
+---
+CPU(s):                                  4
+Model name:                              INTEL(R) XEON(R) PLATINUM 8573C
+CPU(s) scaling MHz:                      139%
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.89s
+test result: ok. 23 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.11s
+== 1-a-lsm-4-rr-base load 4.23 2.04 0.79
+== 2-a-lsm-4-rr-less load 4.82 2.28 0.89
+== 3-a-lsm-4-rr-less load 4.73 2.40 0.95
+== 4-a-lsm-4-rr-base load 4.26 2.41 0.98
+== 5-a-lsm-4-min-base load 3.54 2.42 1.03
+== 6-a-lsm-4-min-less load 4.12 2.61 1.12
+== 7-a-lsm-4-min-less load 4.39 2.72 1.17
+== 8-a-lsm-4-min-base load 4.33 2.80 1.22
+== 9-f-lsm-4-rr-base load 3.92 2.85 1.29
+== 10-f-lsm-4-rr-less load 3.93 2.90 1.33
+== 11-f-lsm-4-rr-less load 3.85 2.94 1.37
+== 12-f-lsm-4-rr-base load 3.50 2.91 1.39
+== 13-f-lsm-4-min-base load 3.72 3.04 1.48
+== 14-f-lsm-4-min-less load 4.14 3.15 1.53
+== 15-f-lsm-4-min-less load 4.49 3.26 1.59
+== 16-f-lsm-4-min-base load 5.02 3.42 1.66
+failed runs: 0
+--- rc=0 seconds=423

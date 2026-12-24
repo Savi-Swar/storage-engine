@@ -1,0 +1,43 @@
+#!/bin/zsh
+# Pick study v2 scored dispatch (cleared by Verifier 2 at 3bb3921, 12-23).
+# IDX 1..24 in order, at most 2 in flight, offload -t 40, default runner,
+# command without OUT. A job whose rc is not 0 is re-dispatched once, after
+# the first pass. Every attempt's log is kept; run ids are read from offload's
+# own output.
+SHA=3bb39210c0ea3d76c5d096d470dfba6f9f22b3dd
+D=~/Projects/.storage-session-tools/pick-v2-dispatch
+LOG=$D/dispatch.log
+queue=({1..24})
+typeset -A tries pidof
+inflight=()
+start() {
+  local i=$1; tries[$i]=$(( ${tries[$i]:-0} + 1 ))
+  local f=$D/idx$i-try${tries[$i]}.txt
+  ~/Projects/bin/offload -t 40 Savi-Swar/storage-engine $SHA "IDX=$i bash results/pick-study/2026-12-23-v2/job.sh" > $f 2>&1 &
+  pidof[$!]=$i; inflight+=($!)
+  echo "$(date -u +%H:%M:%SZ) start IDX=$i try ${tries[$i]} pid $! log $(basename $f)" >> $LOG
+}
+reap() {
+  local keep=() p
+  for p in $inflight; do
+    if kill -0 $p 2>/dev/null; then keep+=($p); continue; fi
+    wait $p; local rc=$? i=${pidof[$p]}
+    local f=$D/idx$i-try${tries[$i]}.txt
+    local run=$(grep -oE 'actions/runs/[0-9]+' $f | head -1 | cut -d/ -f3)
+    echo "$(date -u +%H:%M:%SZ) done IDX=$i try ${tries[$i]} run ${run:-?} offload rc=$rc" >> $LOG
+    echo "$i ${tries[$i]} ${run:-?} $rc" >> $D/attempts.tsv
+    if [ $rc -ne 0 ] && [ ${tries[$i]} -lt 2 ]; then retry+=($i); fi
+  done
+  inflight=($keep)
+}
+retry=()
+echo "$(date -u +%H:%M:%SZ) dispatch at $SHA" >> $LOG
+for pass in 1 2; do
+  [ $pass = 2 ] && { queue=($retry); retry=(); echo "$(date -u +%H:%M:%SZ) pass 2: re-dispatch ${queue:-none}" >> $LOG; }
+  for i in $queue; do
+    while [ ${#inflight} -ge 2 ]; do sleep 30; reap; done
+    start $i; sleep 20
+  done
+  while [ ${#inflight} -gt 0 ]; do sleep 30; reap; done
+done
+echo "$(date -u +%H:%M:%SZ) ALL DONE; re-dispatch left over: ${retry:-none}" >> $LOG
