@@ -2636,3 +2636,77 @@ mod align_outputs_tests {
         assert!(aligned.len() > plain.len(), "{msg}");
     }
 }
+
+#[cfg(test)]
+mod rr_pointer_tests {
+    //! Round-robin's compact pointer: a merge from L1 moves it to the end
+    //! of the merged file; a trivial move, which round-robin may take out
+    //! of turn (amp-20 retry), leaves it where it was.
+
+    use super::*;
+    use rand::rngs::StdRng;
+    use rand::{Rng, SeedableRng};
+
+    #[test]
+    fn a_trivial_move_leaves_the_round_robin_pointer_alone() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = Db::open(
+            dir.path(),
+            Options {
+                compaction_threads: 1,
+                compaction_pick: CompactionPick::RoundRobin,
+                disable_auto_compaction: true,
+                memtable_size: 32 << 10,
+                level_base_size: 128 << 10,
+                level_size_multiplier: 4,
+                target_file_size: 16 << 10,
+                ..Options::small_for_tests()
+            },
+        )
+        .unwrap();
+        db.trace_picks(true);
+        let inner = &db.inner;
+        let mut rng = StdRng::seed_from_u64(3);
+        let (mut moves, mut merges) = (0, 0);
+        for op in 0..30_000u32 {
+            let base = op / 4;
+            let k = if rng.gen_bool(0.8) {
+                base + rng.gen_range(0..64u32)
+            } else {
+                rng.gen_range(0..base + 1)
+            };
+            db.put(
+                format!("k{k:07}").as_bytes(),
+                format!("{op}-{}", "x".repeat(80)).as_bytes(),
+            )
+            .unwrap();
+            if op % 500 != 499 {
+                continue;
+            }
+            db.flush().unwrap();
+            loop {
+                let before = inner.versions.compact_pointer(1);
+                let n = db.stats().picks.len();
+                if !inner.compact_once().unwrap() {
+                    break;
+                }
+                let picks = db.stats().picks;
+                assert_eq!(picks.len(), n + 1);
+                let p = &picks[n];
+                if p.level != 1 {
+                    continue;
+                }
+                let after = inner.versions.compact_pointer(1);
+                if p.trivial {
+                    moves += 1;
+                    assert_eq!(after, before, "a trivial move advanced the pointer: {p:?}");
+                } else {
+                    merges += 1;
+                    assert_ne!(after, before, "a merge left the pointer: {p:?}");
+                }
+            }
+        }
+        assert!(moves > 10, "only {moves} trivial moves from L1");
+        assert!(merges > 10, "only {merges} merges from L1");
+    }
+}
