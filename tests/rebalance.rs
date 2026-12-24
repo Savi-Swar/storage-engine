@@ -927,6 +927,12 @@ fn a_held_read_served_after_a_split_is_redirected() {
         let split_at = 50 - 20 * round;
         let at = key(split_at);
         let k = key(split_at + 10);
+        // The target's counters: reads admitted, and reads refused when
+        // served (admitted before a change that now refuses them).
+        let status = |cl: &Cluster| cl.running[&target].status(0).unwrap();
+        let admitted = |cl: &Cluster| status(cl).reads_admitted.load(Ordering::SeqCst);
+        let refused = |cl: &Cluster| status(cl).reads_refused_at_serve.load(Ordering::SeqCst);
+        let (admitted_before, refused_before) = (admitted(&cl), refused(&cl));
         // One attempt each: a resend after the split would be refused at
         // admission and hide the race.
         let held = |kind: RequestKind| {
@@ -966,7 +972,18 @@ fn a_held_read_served_after_a_split_is_redirected() {
                 })),
             ),
         ];
-        std::thread::sleep(Duration::from_millis(300));
+        let n = readers.len() as u64;
+        // Every reader is admitted, with the old bounds, before the split.
+        let deadline = Instant::now() + Duration::from_secs(30);
+        while admitted(&cl) < admitted_before + n {
+            assert!(
+                Instant::now() < deadline,
+                "round {round}: {} of {n} reads admitted in 30 s",
+                admitted(&cl) - admitted_before,
+            );
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert_eq!(admitted(&cl), admitted_before + n);
         for (what, r) in &readers {
             assert!(
                 !r.is_finished(),
@@ -989,6 +1006,13 @@ fn a_held_read_served_after_a_split_is_redirected() {
                 ),
             }
         }
+        // Each was redirected when served, not at a second admission: the
+        // path this test is for.
+        assert_eq!(
+            refused(&cl) - refused_before,
+            n,
+            "round {round}: reads refused at serve time"
+        );
         for id in 1..=3 {
             cl.wait_shards(id, &want);
         }
@@ -1209,6 +1233,10 @@ fn a_held_export_served_after_a_split_is_refused_not_clipped() {
     let (leader, _) = admin.leader(0).unwrap();
     let addr = admin.map.shard_addr(leader, 0).unwrap();
     Client::new(vec![addr.clone()]).hold_reads(true).unwrap();
+    let status = |cl: &Cluster| cl.running[&leader].status(0).unwrap();
+    let admitted = |cl: &Cluster| status(cl).reads_admitted.load(Ordering::SeqCst);
+    let refused = |cl: &Cluster| status(cl).reads_refused_at_serve.load(Ordering::SeqCst);
+    let (admitted_before, refused_before) = (admitted(&cl), refused(&cl));
     let export = {
         let addr = addr.clone();
         std::thread::spawn(move || {
@@ -1222,7 +1250,16 @@ fn a_held_export_served_after_a_split_is_refused_not_clipped() {
             })
         })
     };
-    std::thread::sleep(Duration::from_millis(300));
+    // The export is admitted, with the old bounds, before the split.
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while admitted(&cl) == admitted_before {
+        assert!(
+            Instant::now() < deadline,
+            "the export was not admitted in 30 s"
+        );
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert_eq!(admitted(&cl), admitted_before + 1);
     assert!(!export.is_finished(), "the export was answered while held");
     let new_shard = admin.split(&key(50)).unwrap();
     for id in 1..=3 {
@@ -1246,6 +1283,13 @@ fn a_held_export_served_after_a_split_is_refused_not_clipped() {
         ),
         other => panic!("{other:?}"),
     }
+    // Redirected when served, not at a second admission: the path this
+    // test is for.
+    assert_eq!(
+        refused(&cl) - refused_before,
+        1,
+        "export refused at serve time"
+    );
 }
 
 /// A follower that was down for a whole merge applies it correctly when

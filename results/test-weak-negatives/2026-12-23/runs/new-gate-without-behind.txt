@@ -1,0 +1,31 @@
+   Compiling storage-engine v0.1.0 (/Users/savi/Projects/.storage-session-tools/wt-weak)
+warning: unused variable: `behind`
+  --> src/replicated/server.rs:78:52
+   |
+78 | fn refused_at_serve(placed: &Option<ResponseBody>, behind: &Option<String>) -> bool {
+   |                                                    ^^^^^^ help: if this is intentional, prefix it with an underscore: `_behind`
+   |
+   = note: `#[warn(unused_variables)]` (part of `#[warn(unused)]`) on by default
+
+warning: `storage-engine` (lib test) generated 1 warning (run `cargo fix --lib -p storage-engine --tests` to apply 1 suggestion)
+    Finished `release` profile [optimized + debuginfo] target(s) in 12.49s
+     Running unittests src/lib.rs (target/release/build/storage-engine/5cdad415a08a22bb/out/lsm-5cdad415a08a22bb)
+
+running 1 test
+test replicated::server::session_tests::a_read_counts_as_refused_at_serve_only_when_the_refusal_answers_it ... FAILED
+
+failures:
+
+---- replicated::server::session_tests::a_read_counts_as_refused_at_serve_only_when_the_refusal_answers_it stdout ----
+
+thread 'replicated::server::session_tests::a_read_counts_as_refused_at_serve_only_when_the_refusal_answers_it' (136966466) panicked at src/replicated/server.rs:3940:13:
+Some(Timeout), behind
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    replicated::server::session_tests::a_read_counts_as_refused_at_serve_only_when_the_refusal_answers_it
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 257 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `--lib`
