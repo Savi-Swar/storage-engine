@@ -363,6 +363,11 @@ struct Pending {
 /// writer lock on (`DbInner::write_ops`).
 const LEADER_GROUPS: usize = 16;
 
+/// A leader keeps the lock for another group only when at least this many
+/// writes are already queued: a smaller group pays the WAL write's fixed
+/// cost over fewer writes than the handoff it saves.
+const LEADER_KEEPS_AT: usize = 4;
+
 fn clone_result(r: &Result<()>) -> Result<()> {
     match r {
         Ok(()) => Ok(()),
@@ -1210,7 +1215,7 @@ impl DbInner {
             let more = keep_leading
                 && result.is_ok()
                 && groups < LEADER_GROUPS
-                && !self.queue.lock().is_empty();
+                && self.queue.lock().len() >= LEADER_KEEPS_AT;
             let w_held = if more {
                 Some(w)
             } else {
