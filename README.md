@@ -20,8 +20,8 @@ on the same machine with the same harness, and grown into a replicated
 
 Not every roadmap target is met: single-node write throughput, one tick
 aggregate against DuckDB, backup at the target size and TPC-C throughput
-on the laptop miss theirs, space amplification misses its target with the defaults on
-workload F, and some
+on the laptop miss theirs, write amplification misses its target at the smaller
+of its two run sizes (space amplification meets it at both), and some
 targets are not measured yet. The full table, misses included, is in
 [Status and limits](#status-and-limits).
 

@@ -363,6 +363,38 @@ statistics-off runner above, 1 thread with min-overlap wrote 3.14 against
 round-robin's 3.39 at 10M operations (0.93x), but that was not an A/B in
 one job with alternating order, so it does not change the decision.
 
+## The default becomes min-overlap (Dec 24)
+
+The Dec 10 rule kept round-robin because the 10M pass, read at the end of
+the run on a runner where compaction was behind, showed no write saving,
+and named what could change that: a 10M pass with a settle, or a runner
+where compaction keeps up. Both now exist, with the two pickers run in
+the same job against the same RocksDB run.
+
+- **Dec 23, scored** (`results/amp-20/2026-12-23-scored/`, 12 jobs, 1
+  thread): min-overlap is inside 1.20x of RocksDB in every run of its 4
+  cells on write and on space (write 0.95x to 1.08x). Round-robin is not:
+  write at 1M is up to 1.35x on A and 1.23x on F.
+- **Dec 24, unscored** (`results/amp-20/2026-12-24-explore/`, round 3, the
+  retry branch, 10M settled, one run pair per job): on the three runners
+  where this engine stalled writers under 100 times, round-robin wrote
+  1.21x, 1.21x and 1.32x RocksDB's bytes and min-overlap 1.06x each time;
+  on the fourth both were within 1.04x. Round-robin's level-1 merges
+  there read 4.5 to 6.1 GB of level 2, min-overlap's 1.61 to 1.65 GB.
+- **Throughput** in the Dec 23 jobs, min-overlap over round-robin in the
+  same job (1 thread, 6 jobs per workload and size): medians 1.00x to
+  1.04x, single pairs 0.91x to 1.18x. The order within a job was not
+  alternated, so this shows no loss, not a gain. The Dec 10 A/B, which
+  did alternate, had throughput and read p99 within 10% on every workload.
+
+So `Options::compaction_pick` now defaults to `MinOverlap`, as RocksDB's
+does, and `ycsb --compaction-pick` to `min`. Round-robin stays as an
+option. Every result in this repository dated before Dec 24 that ran "the
+defaults" ran round-robin. Round-robin itself changed in the same PR: it
+takes a file with nothing under it in the next level first (a move with
+no rewrite), which removed its 1M misses in the unscored runs but not its
+10M ones.
+
 ## The Dec 8 build against main on one runner (Dec 10)
 
 Run 48661006649 (`results/compaction/2026-12-10-runner-vs-code/`, prediction
