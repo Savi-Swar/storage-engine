@@ -134,6 +134,21 @@ YCSB is run with `Never`, matching RocksDB's default `sync=false`, and the
 README says so. Recovery reads records until EOF or the first checksum
 failure, truncates there, and replays into a fresh memtable.
 
+A batch of several keys is several records, so "one `write(2)`" does not
+make it all-or-nothing: power loss, or a disk that fills part way, can
+leave a prefix of the write that ends between two of its records, with
+every record in the file whole. Until Dec 24 recovery replayed those
+records and part of a batch came back. Since then every record of a
+batch except its last has the top bit of `kind` set ("more of this batch
+follows"), and recovery drops the records of a batch whose last record
+the log does not hold. A single put is a batch of one and is written as
+before, so older logs replay unchanged; a binary from before the change
+stops replay at the first batch of two or more records, so a database
+written by the new code should not be opened by an older build. A write
+or sync that fails has its bytes cut back off the file before anything
+else is appended; if that cut fails the writer refuses further writes
+(`src/wal.rs`, `tests/wal_batch_atomic.rs`).
+
 ### 4.3 MANIFEST
 
 A JSON document (small, human-readable, easy to debug) listing, per level,

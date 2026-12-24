@@ -596,8 +596,9 @@ impl Db {
         self.inner.write(Kind::Delete, key, &[])
     }
 
-    /// Apply several puts and deletes atomically: one WAL record group, one
-    /// sequence range, visible to readers all at once.
+    /// Apply several puts and deletes atomically: one sequence range, visible
+    /// to readers all at once, and one batch in the WAL, which recovery
+    /// replays whole or not at all (a log cut inside it drops all of it).
     pub fn write_batch(&self, ops: Vec<WriteOp>) -> Result<()> {
         let ops = ops
             .into_iter()
@@ -1261,10 +1262,20 @@ impl DbInner {
             )));
         }
         let tw = timed.then(rt::now);
-        w.wal.encode_batch(
+        // Each write's records are one batch in the log: all but its last
+        // say "more follows", so recovery drops a batch whose tail a torn
+        // write lost (`wal.rs`).
+        let more = batch
+            .iter()
+            .flat_map(|p| (0..p.ops.len()).map(move |j| j + 1 < p.ops.len()));
+        w.wal.encode_group(
             flat.clone()
+                .zip(more)
                 .enumerate()
-                .map(|(i, (kind, k, v))| (base + 1 + i as u64, *kind, k.as_slice(), v.as_slice())),
+                .map(|(i, ((kind, k, v), more))| {
+                    let seq = base + 1 + i as u64;
+                    (seq, *kind, k.as_slice(), v.as_slice(), more)
+                }),
         );
         let te = timed.then(rt::now);
         w.wal.write_encoded()?;
