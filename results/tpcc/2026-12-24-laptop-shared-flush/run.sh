@@ -12,31 +12,34 @@
 # fsynced, seeds 1, 2 and 3. C adds only --shared-flush. Seeds 1 and 3
 # run B first, seed 2 runs C first.
 #
-# Before each run it waits (up to 20 minutes) for the one-minute load to
-# be at or under 2.5, the Dec 4 gate, and stops if the laptop is on
-# battery. It records uptime, the power source and the top 10 processes
-# by CPU before and after every run. A run's exit code and times go to
-# <out>/steps.tsv whatever happened; nothing is retried.
+# Before each run it waits, for at most 3 minutes, until
+# ~/Projects/bin/cpubusy reads 1.5 busy cores or fewer (the machine's
+# gate since Dec 8; see the addendum in prediction.md), then runs whatever
+# it reads and records the reading and whether the gate was met. It stops
+# if the laptop is on battery. It records uptime, the power source and
+# the top 10 processes by CPU before and after every run. A run's exit
+# code and times go to <out>/steps.tsv whatever happened; nothing is
+# retried.
 set -u
 B=${1:?B bin dir}; C=${2:?C bin dir}; S=${3:?scratch dir}; OUT=${4:?out dir}
 B_SHA=${5:?the full SHA B was built at}; C_SHA=${6:?the full SHA C was built at}
 mkdir -p "$OUT" "$S"
-printf 'run\tbuild\tseed\trc\tstart\tsecs\tload_before\tload_after\twaited_secs\n' > "$OUT/steps.tsv"
-quiet() { # waits for the gate; prints seconds waited, or fails after 20 minutes
-  local t0; t0=$(date +%s)
+printf 'run\tbuild\tseed\trc\tstart\tsecs\tload_before\tload_after\twaited_secs\tbusy_before\tquiet_gate_met\n' > "$OUT/steps.tsv"
+quiet() { # prints "<seconds waited> <busy cores> <true|false>"
+  local t0 b; t0=$(date +%s)
   while :; do
-    local l; l=$(sysctl -n vm.loadavg | awk '{print $2}')
-    if awk -v l="$l" 'BEGIN{exit !(l <= 2.5)}'; then echo $(($(date +%s) - t0)); return 0; fi
-    [ $(($(date +%s) - t0)) -ge 1200 ] && { echo $(($(date +%s) - t0)); return 1; }
-    sleep 10
+    b=$("$HOME/Projects/bin/cpubusy")
+    if awk -v b="$b" 'BEGIN{exit !(b <= 1.5)}'; then echo "$(($(date +%s) - t0)) $b true"; return; fi
+    [ $(($(date +%s) - t0)) -ge 180 ] && { echo "$(($(date +%s) - t0)) $b false"; return; }
+    sleep 5
   done
 }
 one() { # build seed
-  local b=$1 seed=$2 bin flags="" name waited rc t0 lb
+  local b=$1 seed=$2 bin flags="" name waited busy met rc t0 lb
   name="$b-seed$seed"
   case $b in b) bin=$B ;; c) bin=$C; flags="--shared-flush" ;; esac
   pmset -g batt | head -1 | grep -q "AC Power" || { echo "on battery: stopping"; exit 90; }
-  waited=$(quiet) || { echo "$name: the load never came under 2.5 in 20 minutes: stopping"; printf '%s\t%s\t%s\tnot-run\t\t\t%s\t\t%s\n' "$name" "$b" "$seed" "$(sysctl -n vm.loadavg)" "$waited" >> "$OUT/steps.tsv"; exit 91; }
+  read -r waited busy met <<< "$(quiet)"
   { echo "== before $(date -u +%H:%M:%SZ)"; uptime; pmset -g batt | head -1; ps -Ao pcpu,rss,comm -r | head -11; } > "$OUT/$name.host.txt" 2>&1
   rm -rf "${S:?}/work"
   lb=$(sysctl -n vm.loadavg); t0=$(date +%s)
@@ -45,8 +48,8 @@ one() { # build seed
     --dir "$S/work" --out "$OUT/$name" $flags > "$OUT/$name.log" 2>&1
   rc=$?
   { echo "== after $(date -u +%H:%M:%SZ)"; uptime; pmset -g batt | head -1; ps -Ao pcpu,rss,comm -r | head -11; } >> "$OUT/$name.host.txt" 2>&1
-  printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$name" "$b" "$seed" "$rc" "$t0" "$(($(date +%s) - t0))" "$lb" "$(sysctl -n vm.loadavg)" "$waited" >> "$OUT/steps.tsv"
-  echo "$name rc=$rc waited=${waited}s"
+  printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$name" "$b" "$seed" "$rc" "$t0" "$(($(date +%s) - t0))" "$lb" "$(sysctl -n vm.loadavg)" "$waited" "$busy" "$met" >> "$OUT/steps.tsv"
+  echo "$name rc=$rc waited=${waited}s busy=$busy gate_met=$met"
 }
 printf 'B %s\nC %s\n' "$B_SHA" "$C_SHA" > "$OUT/builds.txt"
 shasum -a 256 "$B/tpcc" "$B/rkv" "$C/tpcc" "$C/rkv" > "$OUT/binaries.txt" 2>&1

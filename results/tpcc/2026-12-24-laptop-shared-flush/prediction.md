@@ -135,3 +135,28 @@ since a quiet laptop may do better; it did not for B.
   each flush cycle stretches.
 - **P4 below 200.** Syncs are not arriving fast enough to keep a flush
   in flight, or the drive is slower than in the probe.
+
+## Addendum, 2026-12-24 21:13Z (before any scored run and before the verifier's read)
+
+The quiet gate named above, "the one-minute load at or under 2.5 (the
+Dec 4 gate)" with a stop after 20 minutes, is replaced by the machine's
+current rule (`~/Projects/BENCH-PROTOCOL.md`, Dec 8). Before each run
+`run.sh` now waits until `~/Projects/bin/cpubusy` reads 1.5 busy cores
+or fewer, for at most 3 minutes, then runs whatever it reads and writes
+the reading and `quiet_gate_met` to `steps.tsv`. The load average is
+still recorded.
+
+Why: the load average was retired as this Mac's gate on Dec 8, because
+it stays high with little CPU in use. A pass that stopped at the old gate
+would have spent a quiet window set aside for this run.
+
+What it changes in the scoring: all six runs are made in one pass and
+**every run counts whether or not its gate was met**; a run whose gate
+was not met is named in the outcome with its reading. The rule about a
+pass stopped by the load no longer applies. A pass is void, and the
+whole set is run again in another slot, only if the laptop is on battery
+at any run's start or its power source differs between the before and
+after records of any run.
+
+Nothing else changes: the bar, the builds, the workload, the seeds, the
+order, the verdicts and the predictions.
