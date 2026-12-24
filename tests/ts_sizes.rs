@@ -600,6 +600,18 @@ fn a_size_column_whose_chunk_is_gone_is_an_error_wherever_it_is() {
             e.contains("size column without its chunk"),
             "chunk {gone}: {e}"
         );
+        // A range that ends inside the fourth chunk: the walk stops at the
+        // fifth chunk's key, or at the symbol's end when that is the chunk
+        // that is gone. A size column before a chunk the walk reaches is
+        // reported there, not passed over.
+        let e = query(4, i64::MIN, ticks[180].ts, false)
+            .count_and_size_sum(&db, &mut qs)
+            .unwrap_err()
+            .to_string();
+        assert!(
+            e.contains("size column without its chunk"),
+            "chunk {gone}, range: {e}"
+        );
         assert_eq!(count(&db, query(5, i64::MIN, i64::MAX, false)).0 .0, 250);
     }
 }
