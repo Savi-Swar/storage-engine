@@ -6,7 +6,7 @@
 //! never exceed that level's bytes.
 
 use lsm::db::CompactionPick;
-use lsm::{Db, Options};
+use lsm::{Bounds, Db, Options};
 use rand::rngs::StdRng;
 use rand::{Rng, SeedableRng};
 
@@ -270,4 +270,91 @@ fn round_robin_takes_a_free_move_before_a_merge() {
         "only {free_taken} trivial moves from L1 or below"
     );
     assert!(merges > 10, "only {merges} merges from L1 or below");
+}
+
+/// With a range bound set, a file that holds keys outside the bound is
+/// not a free move even with nothing under it: it has to be rewritten.
+/// Round-robin must not order it with the free files when its level is
+/// over its size.
+///
+/// Phase 1 writes keys in order, so every file moves down free and L1 is
+/// left just under its target, holding the highest keys with only lower
+/// ones under them in L2. Then 1,000 higher keys are flushed to L0 and
+/// the bound is set in the middle of them. That puts every L1 file
+/// outside the bound, and one L0 file across it, so L0 is merged into L1
+/// first, which takes L1 over its target with two kinds of file that
+/// have nothing under them: the old ones outside the bound, first in key
+/// order, and the new ones inside it. The compact pointer has not moved
+/// (a trivial move never moves it), so round-robin starts from the old
+/// files, and a pick made because L1 is over its size (score 1.0 or
+/// more) must pass them and move a new file. Once L1 is back under its
+/// target, the files outside the bound are rewritten one at a time by
+/// the pick that follows a split; those picks are made below a score of
+/// 1.0 and are not this test's subject.
+#[test]
+fn round_robin_does_not_take_a_file_outside_the_bounds_as_free() {
+    let dir = tempfile::tempdir().unwrap();
+    let o = Options {
+        disable_auto_compaction: true,
+        ..opts(1, CompactionPick::RoundRobin)
+    };
+    let db = Db::open(dir.path(), o).unwrap();
+    db.trace_picks(true);
+    let key = |i: u32| format!("k{i:07}").into_bytes();
+    let put_range = |from: u32, to: u32| {
+        for i in from..to {
+            db.put(&key(i), format!("{i}-{}", "x".repeat(80)).as_bytes())
+                .unwrap();
+        }
+        db.flush().unwrap();
+    };
+    for thousand in 0..5 {
+        put_range(thousand * 1000, (thousand + 1) * 1000);
+        db.compact_all().unwrap();
+    }
+    let s = db.stats();
+    assert!(
+        s.picks.iter().all(|p| p.trivial),
+        "phase 1 merged: the compact pointer may have moved"
+    );
+    let (l1_files, l1_bytes) = s.levels[1];
+    assert!(l1_files >= 2, "L1 holds {l1_files} files after phase 1");
+    let before = s.picks.len();
+
+    put_range(5000, 6000);
+    db.set_bounds(Bounds {
+        start: key(5500),
+        end: Vec::new(),
+    })
+    .unwrap();
+    db.compact_all().unwrap();
+
+    let s = db.stats();
+    let after = &s.picks[before..];
+    let by_size: Vec<_> = after
+        .iter()
+        .filter(|p| p.level == 1 && p.score >= 1.0)
+        .collect();
+    let rewritten = after
+        .iter()
+        .filter(|p| p.level == 1 && !p.trivial && p.score < 1.0)
+        .count();
+    eprintln!(
+        "L1 after phase 1: {l1_files} files, {l1_bytes} bytes; with the bound set: {} picks from L1 by size, {rewritten} rewrites of files outside the bound",
+        by_size.len()
+    );
+    assert!(
+        !by_size.is_empty(),
+        "L1 never went over its size with the bound set: {after:?}"
+    );
+    for p in &by_size {
+        assert!(
+            p.trivial,
+            "a file outside the bounds was taken as a free move: {p:?}"
+        );
+    }
+    // The old files were still in L1 at those picks: each was rewritten
+    // afterwards, by the pick that follows a split.
+    assert_eq!(rewritten, l1_files, "files outside the bound left in L1");
+    assert_eq!(db.get(&key(5777)).unwrap().unwrap()[..5], *b"5777-");
 }
