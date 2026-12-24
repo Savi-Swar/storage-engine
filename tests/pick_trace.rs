@@ -181,6 +181,17 @@ fn levels_are_scored_less_in_flight_by_default() {
 }
 
 #[test]
+fn min_overlap_is_the_default_pick() {
+    // The default since the amp-20 retry (Dec 24); RocksDB's too.
+    assert_eq!(
+        Options::default().compaction_pick,
+        CompactionPick::MinOverlap
+    );
+    assert_eq!(CompactionPick::default(), CompactionPick::MinOverlap);
+    assert_eq!(Options::default().compaction_threads, 1);
+}
+
+#[test]
 fn scoring_less_in_flight_leaves_no_over_pick() {
     for pick in [CompactionPick::RoundRobin, CompactionPick::MinOverlap] {
         let (deep, over) = over_picks(pick, true);

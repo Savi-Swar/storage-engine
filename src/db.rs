@@ -95,11 +95,15 @@ pub struct Options {
 /// File choice for a level-n compaction (n >= 1).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
 pub enum CompactionPick {
-    /// Round-robin through the level by key (LevelDB).
-    #[default]
+    /// Round-robin through the level by key (LevelDB), except that a file
+    /// with nothing under it in the next level goes first: it moves down
+    /// without a rewrite.
     RoundRobin,
     /// The file with the fewest overlapping bytes in the next level per
-    /// byte of its own (RocksDB's `kMinOverlappingRatio`).
+    /// byte of its own (RocksDB's `kMinOverlappingRatio`). The default
+    /// since the amp-20 retry (Dec 24): round-robin rewrote 2 to 3 times
+    /// the bytes of the next level per byte pushed down.
+    #[default]
     MinOverlap,
 }
 
@@ -125,7 +129,7 @@ impl Default for Options {
             bounds_exempt_prefix: None,
             disable_auto_compaction: false,
             compaction_threads: 1,
-            compaction_pick: CompactionPick::RoundRobin,
+            compaction_pick: CompactionPick::MinOverlap,
             score_less_in_flight: true,
             align_compaction_outputs: false,
             handoff_spin: Duration::from_micros(50),

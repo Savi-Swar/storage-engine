@@ -96,8 +96,9 @@ struct Args {
     #[arg(long, default_value_t = 1)]
     compaction_threads: usize,
     /// Level-n file pick (lsm only): rr (round-robin) or min (fewest
-    /// overlapping bytes below, RocksDB's default).
-    #[arg(long, default_value = "rr")]
+    /// overlapping bytes below, RocksDB's default and, since the amp-20
+    /// retry, this engine's).
+    #[arg(long, default_value = "min")]
     compaction_pick: String,
     /// lsm only: score a level less the bytes already being compacted out
     /// of it (`Options::score_less_in_flight`, the pick study). The engine's
@@ -2103,6 +2104,21 @@ mod tests {
         assert!(
             s["cfstats"].as_str().unwrap().contains("Compaction Stats"),
             "{s}"
+        );
+    }
+
+    #[test]
+    fn the_default_pick_is_the_engines() {
+        let d = lsm_options(&Args::parse_from(["ycsb"]));
+        assert_eq!(d.compaction_pick, lsm::Options::default().compaction_pick);
+        assert_eq!(d.compaction_pick, lsm::db::CompactionPick::MinOverlap);
+        assert_eq!(
+            d.compaction_threads,
+            lsm::Options::default().compaction_threads
+        );
+        assert_eq!(
+            lsm_options(&Args::parse_from(["ycsb", "--compaction-pick", "rr"])).compaction_pick,
+            lsm::db::CompactionPick::RoundRobin
         );
     }
 
