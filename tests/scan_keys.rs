@@ -441,3 +441,92 @@ fn a_flipped_bit_that_makes_two_entries_look_like_one_is_an_error_not_a_lost_key
         assert!(e.contains("checksum"), "{e}");
     }
 }
+
+/// A stated limit of the key scan, pinned (docs/columnar.md, "Limits of
+/// this scan"): one flipped bit can make a block of two entries pass for a
+/// block of one when the keys are built for it. The case is the verifier's
+/// probe on PR 196. Entry 1 is a 27-byte key and a 60-byte value; entry 2 is
+/// a 7,707-byte key that repeats, with period 97, entry 1's bytes from the
+/// second byte of its key on, followed by A3 3C 00. Flipping the top bit of
+/// the block's first byte turns the first key length into the two-byte
+/// varint A3 3C (7,715) and makes the value length read the key's first
+/// byte, `a` (97): 3 + 7,715 + 97 + 8 is the block's 7,823 bytes, and the
+/// bytes then read as the first key are entry 2's key, which is the key the
+/// index has. A scan with values reads the block and reports the checksum;
+/// the key scan passes over it and yields the second key alone.
+///
+/// If this test fails because the key scan now reports an error, the limit
+/// is closed: say so in the docs and turn the last assertion round.
+#[test]
+fn a_flipped_bit_in_a_crafted_block_drops_its_first_key() {
+    let opts = || Options {
+        block_size: 4096,
+        ..roomy()
+    };
+    // Put `a` then `l` into a fresh store, flush, close: the table's bytes.
+    let build = |dir: &std::path::Path, a: &[u8], va: &[u8], l: &[u8]| {
+        let db = Db::open(dir, opts()).unwrap();
+        db.put(a, va).unwrap();
+        db.put(l, &[]).unwrap();
+        db.flush().unwrap();
+        db.close().unwrap();
+        let t = the_table(dir);
+        (std::fs::read(&t).unwrap(), t)
+    };
+    let mut a = vec![b'b'; 27];
+    a[0] = b'a';
+    // Pass 1: learn the 8-byte trailers the engine gives the first and the
+    // second put of a fresh store.
+    let d1 = tempfile::tempdir().unwrap();
+    let (b1, _) = build(d1.path(), &a, &[0u8; 60], &vec![b'c'; 7707]);
+    assert_eq!(&b1[..2], &[35, 60]);
+    let t1: Vec<u8> = b1[2 + 27..2 + 35].to_vec();
+    assert_eq!(&b1[97..100], &[0xA3, 0x3C, 0x00]);
+    let t2: Vec<u8> = b1[100 + 7707..100 + 7715].to_vec();
+    // Pass 2: the crafted pair.
+    let mut va = vec![0x11u8; 60];
+    va[10..18].copy_from_slice(&t2);
+    let mut p: Vec<u8> = a[1..].to_vec();
+    p.extend_from_slice(&t1);
+    p.extend_from_slice(&va);
+    p.extend_from_slice(&[0xA3, 0x3C, 0x00]);
+    assert_eq!(p.len(), 97);
+    let l_internal: Vec<u8> = (0..7715).map(|i| p[i % 97]).collect();
+    assert_eq!(&l_internal[7707..], t2.as_slice());
+    let l = l_internal[..7707].to_vec();
+    let d2 = tempfile::tempdir().unwrap();
+    let (mut bytes, table) = build(d2.path(), &a, &va, &l);
+    assert_eq!(&bytes[..3], &[35, 60, b'a']);
+    assert_eq!(&bytes[100..100 + 7715], l_internal.as_slice());
+    assert_eq!(
+        bytes[7823], 0,
+        "the compression byte after a 7,823-byte block"
+    );
+    {
+        let db = Db::open(d2.path(), opts()).unwrap();
+        let snap = db.snapshot();
+        assert_eq!(keys(&db, &snap, None, None), vec![a.clone(), l.clone()]);
+        assert_eq!(
+            keys_of_scan(&db, &snap, None, None),
+            vec![a.clone(), l.clone()]
+        );
+        db.close().unwrap();
+    }
+
+    bytes[0] ^= 0x80;
+    std::fs::write(&table, &bytes).unwrap();
+    let db = Db::open(d2.path(), opts()).unwrap();
+    let snap = db.snapshot();
+    let with_values: Result<Vec<_>, _> = db
+        .scan_at(&snap, None, None)
+        .and_then(|it| it.collect::<Result<Vec<_>, _>>());
+    let e = with_values.expect_err("a scan with values reads the damaged block");
+    assert!(e.to_string().contains("checksum"), "{e}");
+    // The limit: no error, and the first key is gone.
+    let got: Vec<Vec<u8>> = db
+        .scan_keys_at(&snap, None, None)
+        .unwrap()
+        .map(|k| k.unwrap())
+        .collect();
+    assert_eq!(got, vec![l]);
+}

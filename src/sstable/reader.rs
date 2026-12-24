@@ -206,10 +206,10 @@ const MAX_LENGTHS: usize = 20;
 /// answer (the caller then reads the block, checksum and all); `true` is
 /// given only when the lengths add up to the byte and the first entry's
 /// key is, byte for byte, the key the index has for the block, which is
-/// its last. Keys in a block strictly increase, so in a block of two or
-/// more entries the first key is not the last: lengths that a flipped bit
-/// made add up do not pass for one entry. Never `true` for a compressed
-/// block, whose first bytes are not an entry.
+/// its last. That stops a damaged value length. It does not stop every
+/// damaged key length: a flipped bit there moves where the key is read,
+/// and keys built for it can then pass (docs/columnar.md, limits). Never
+/// `true` for a compressed block, whose first bytes are not an entry.
 fn one_entry_fills(head: &[u8], compression: u8, index_key: &[u8], block_len: u32) -> bool {
     if compression != Compression::None as u8 {
         return false;

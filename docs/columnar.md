@@ -128,10 +128,11 @@ and the key's length) and the block's compression byte, and passes over
 the block only when the block is not compressed, the lengths add up to
 the block's length exactly, and the first key is byte for byte the key
 the index has, which is the block's last (`one_entry_fills` in
-`src/sstable/reader.rs`). Keys in a block strictly increase, so a block
-of two or more entries does not pass, also when a damaged length makes
-the first entry seem to fill it: that block is read, and the read checks
-its checksum.
+`src/sstable/reader.rs`). Keys in a block strictly increase, so in an
+intact block of two or more entries the first key is not the last and
+the block is read, checksum and all. The comparison also catches a
+damaged value length that makes the first entry seem to fill a longer
+block. It does not catch every damaged key length (the limits below).
 
 A chunk is not read when its block holds only that chunk. That is the
 usual case for full chunks and not a guarantee. The table builder ends a
@@ -152,6 +153,32 @@ Limits of this scan, stated:
   over are not read, so damage in a chunk the scan does not load is not
   seen by it. The size column it answers from is read as any value is,
   checksum included.
+- One damaged bit can make a block of two entries pass for a block of
+  one, with keys built for it. The verifier's case (test
+  `a_flipped_bit_in_a_crafted_block_drops_its_first_key` in
+  `tests/scan_keys.rs`): a 27-byte key with a 60-byte value, then a
+  7,707-byte key that repeats the first entry's bytes with period 97, in
+  one block of 7,823 bytes. Flipping the top bit of the block's first
+  byte makes the first key length read 7,715 and the value length 97;
+  the lengths add up, and the bytes then read as the key are the second
+  key. The key scan yields the second key alone and reports nothing,
+  where a scan with values reports a checksum mismatch. With ordinary
+  keys it takes three flipped bits. Closing this needs an entry count
+  for each block under the index's checksum, which is a change of the
+  table format and is not made here.
+- A torn log write can leave a size column without its chunk. The
+  engine's log holds one record a key and replays every whole record, so
+  a write of several keys is not all-or-nothing against a cut inside it
+  (power loss, or a disk that fills part-way through the write; a killed
+  process does not tear a write). That is a limit of `Db::write_batch`
+  on main, and it already applied to a chunk and its statistics key. The
+  writer puts a chunk's size column first and the chunk last, so the
+  state a cut leaves is a `tz/` key with no chunk, which the size scan
+  reports as an error for that symbol; it does not answer with a wrong
+  count (`a_log_cut_inside_a_write_never_gives_a_wrong_count` in
+  `tests/ts_sizes.rs`, which cuts the log at 51 lengths). After a
+  process is killed mid-load every chunk has its size column
+  (`a_killed_load_leaves_every_chunk_with_its_size_column`).
 - A well-formed `tz/` value is trusted to be the size column of the chunk
   with the same key suffix. If a chunk value were replaced under its key
   without its `tz/` value (a writer from before the chunk numbering

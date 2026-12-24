@@ -1250,3 +1250,338 @@ fn the_size_column_keys_cost_the_size_column_a_second_time() {
         "15"
     );
 }
+
+/// A second query answered from the size columns, besides the all-time
+/// count per symbol that `tsbench` times as q4: volume per symbol over a
+/// time window, for every symbol. The chunks inside the window are answered
+/// from their size columns and only the two chunks the window cuts are
+/// read; `summary`, which also needs prices, reads all twelve.
+#[test]
+fn volume_per_symbol_over_a_window_is_answered_from_size_columns() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = Db::open(dir.path(), Options::small_for_tests()).unwrap();
+    let rows = load(&db);
+    let (mut volume, mut want_volume) = (0u64, 0u64);
+    for (s, r) in rows.iter().enumerate() {
+        let s = s as u32;
+        // From inside chunk 2 to inside chunk 13, in chunks of 1,000 rows:
+        // chunks 3 to 12 lie inside the window.
+        let (t0, t1) = (r[2_500].ts, r[13_499].ts);
+        let want = reference(r, t0, t1);
+        assert!(
+            want.0 >= 11_000,
+            "symbol {s}: {} rows in the window",
+            want.0
+        );
+        let (got, qs) = count(&db, query(s, t0, t1, false));
+        assert_eq!(got, want, "symbol {s}");
+        assert_eq!(
+            qs,
+            QueryStats {
+                chunks: 12,
+                from_stats: 0,
+                rows_decoded: 12_000,
+                chunk_values: 2,
+                size_values: 10,
+            },
+            "symbol {s}"
+        );
+        // `summary` for the same window: the same rows, every chunk read.
+        let mut sqs = QueryStats::default();
+        let sum = query(s, t0, t1, false).summary(&db, &mut sqs).unwrap();
+        assert_eq!((sum.rows, sum.size_sum), want, "symbol {s}");
+        assert_eq!((sqs.chunk_values, sqs.size_values), (12, 0), "symbol {s}");
+        // With statistics the ten chunks inside come from their headers and
+        // no size column is read.
+        let (got, qs) = count(&db, query(s, t0, t1, true));
+        assert_eq!(got, want, "symbol {s}, with statistics");
+        assert_eq!((qs.from_stats, qs.chunk_values, qs.size_values), (10, 2, 0));
+        volume += got.1;
+        want_volume += want.1;
+    }
+    assert_eq!(volume, want_volume);
+    assert!(volume > 0);
+}
+
+/// Every chunk in the store has its statistics key and its size-column key,
+/// the size column is the chunk's, and for every symbol the all-time count
+/// and sum without statistics, answered from the size columns alone, equal
+/// a fold over the ticks decoded from the chunks. Returns the chunk count.
+fn check_chunks_and_size_columns(db: &Db, what: &str) -> usize {
+    let chunks = entries(db, b"tc/");
+    let stats = entries(db, b"ts/");
+    let sizes = entries(db, b"tz/");
+    assert_eq!(sizes.len(), chunks.len(), "{what}: size columns and chunks");
+    assert_eq!(stats.len(), chunks.len(), "{what}: statistics and chunks");
+    let mut symbols: Vec<u32> = Vec::new();
+    for ((ck, cv), (zk, zv)) in chunks.iter().zip(&sizes) {
+        assert_eq!(ck, zk, "{what}: the size column has its chunk's key suffix");
+        let c = Chunk::parse(cv).unwrap();
+        assert_eq!(zv, &size_column_value(&c), "{what}");
+        let symbol = u32::from_be_bytes(ck[..4].try_into().unwrap());
+        if symbols.last() != Some(&symbol) {
+            symbols.push(symbol);
+        }
+    }
+    let mut seen = 0;
+    for s in symbols {
+        let all = query(s, i64::MIN, i64::MAX, false);
+        let ticks = all.ticks(db).unwrap();
+        let want = (
+            ticks.len() as u64,
+            ticks.iter().map(|t| t.size as u64).sum::<u64>(),
+        );
+        let (got, qs) = count(db, all);
+        assert_eq!(got, want, "{what}: symbol {s}");
+        assert_eq!(qs.size_values, qs.chunks, "{what}: symbol {s}");
+        assert_eq!(qs.chunk_values, 0, "{what}: symbol {s}");
+        seen += qs.chunks as usize;
+    }
+    assert_eq!(
+        seen,
+        chunks.len(),
+        "{what}: every chunk belongs to a symbol queried"
+    );
+    chunks.len()
+}
+
+fn copy_dir(from: &std::path::Path, to: &std::path::Path) {
+    for e in std::fs::read_dir(from).unwrap() {
+        let p = e.unwrap().path();
+        if p.is_file() {
+            std::fs::copy(&p, to.join(p.file_name().unwrap())).unwrap();
+        }
+    }
+}
+
+/// A torn log write (power loss or a full disk part-way through a write;
+/// a killed process does not tear one) can leave any prefix of the log.
+/// This engine's log holds one record a key and replays every whole record,
+/// so a write of several keys is not all-or-nothing against a cut inside it
+/// (`Db::write_batch` on main, not something this change adds or fixes).
+/// What the size scan does then is pinned here: 40 chunks are written in
+/// three writes (16, 16 and 8) into a memtable that is never flushed, the
+/// log is cut at lengths across its whole size, and at every cut the count
+/// without statistics is either the rows of the chunks that came back or an
+/// error, never a wrong count. The error is a size column whose chunk was
+/// cut off: the writer puts a chunk's size column first and its chunk last.
+/// A cut on a write's end gives whole writes, and the whole log all 40.
+///
+/// When the log learns to drop a partly written batch, `torn` below becomes
+/// 0 and every cut gives 0, 16, 32 or 40 chunks: tighten this test then.
+#[test]
+fn a_log_cut_inside_a_write_never_gives_a_wrong_count() {
+    let opts = || Options {
+        memtable_size: 64 << 20,
+        ..Options::small_for_tests()
+    };
+    let src = tempfile::tempdir().unwrap();
+    let base = tempfile::tempdir().unwrap();
+    {
+        let db = Db::open(src.path(), opts()).unwrap();
+        let ticks: Vec<Tick> = Day::synthetic().symbol_ticks(5, 4_000).collect();
+        let before = db.stats().group_commits;
+        let mut w = TsWriter::new(&db, 100);
+        for t in &ticks {
+            w.append(5, *t).unwrap();
+        }
+        w.finish().unwrap();
+        assert_eq!(db.stats().group_commits, before + 3);
+        // The directory as a crash now would leave it: nothing was flushed,
+        // so the log holds all three writes.
+        copy_dir(src.path(), base.path());
+        db.close().unwrap();
+    }
+    let logs: Vec<_> = std::fs::read_dir(base.path())
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .filter(|p| p.extension().is_some_and(|x| x == "log"))
+        .filter(|p| std::fs::metadata(p).unwrap().len() > 0)
+        .collect();
+    assert_eq!(logs.len(), 1, "one log holds the three writes: {logs:?}");
+    let log_name = logs[0].file_name().unwrap().to_owned();
+    let len = std::fs::metadata(&logs[0]).unwrap().len();
+    assert!(len > 40_000, "the log is {len} bytes");
+
+    let mut cuts: Vec<u64> = (0..=48).map(|i| len * i / 48).collect();
+    cuts.extend([1, len - 1]);
+    cuts.sort_unstable();
+    cuts.dedup();
+    let (mut counts, mut torn, mut answered) = (Vec::new(), 0, 0);
+    for cut in cuts {
+        let what = format!("log cut at {cut} of {len}");
+        let dir = tempfile::tempdir().unwrap();
+        copy_dir(base.path(), dir.path());
+        let f = std::fs::OpenOptions::new()
+            .write(true)
+            .open(dir.path().join(&log_name))
+            .unwrap();
+        f.set_len(cut).unwrap();
+        drop(f);
+        let db = Db::open(dir.path(), opts()).unwrap_or_else(|e| panic!("{what}: {e}"));
+        let n = |prefix: &[u8]| entries(&db, prefix).len();
+        let (chunks, stats, sizes) = (n(b"tc/"), n(b"ts/"), n(b"tz/"));
+        // A chunk's keys are written size column, statistics, chunk.
+        assert!(
+            chunks <= stats && stats <= sizes && sizes <= chunks + 1,
+            "{what}"
+        );
+        let all = query(5, i64::MIN, i64::MAX, false);
+        let ticks = all.ticks(&db).unwrap();
+        assert_eq!(ticks.len(), chunks * 100, "{what}");
+        let want = (
+            ticks.len() as u64,
+            ticks.iter().map(|t| t.size as u64).sum::<u64>(),
+        );
+        let mut qs = QueryStats::default();
+        match all.count_and_size_sum(&db, &mut qs) {
+            Ok(got) => {
+                assert_eq!(got, want, "{what}");
+                assert_eq!(
+                    sizes, chunks,
+                    "{what}: answered, so no size column was alone"
+                );
+                assert_eq!(qs.size_values as usize, chunks, "{what}");
+                answered += 1;
+            }
+            Err(e) => {
+                assert_eq!(sizes, chunks + 1, "{what}: {e}");
+                torn += 1;
+            }
+        }
+        if cut == len {
+            assert_eq!(check_chunks_and_size_columns(&db, &what), 40);
+        }
+        db.close().unwrap();
+        counts.push(chunks);
+    }
+    assert!(counts.windows(2).all(|w| w[0] <= w[1]), "{counts:?}");
+    assert_eq!(counts.first(), Some(&0));
+    assert_eq!(counts.last(), Some(&40));
+    assert!(answered >= 3, "{answered} cuts answered");
+    // The limit this test pins: some cuts leave a size column alone.
+    assert!(
+        torn >= 10,
+        "{torn} cuts left a size column without its chunk"
+    );
+}
+
+const CRASH_DIR: &str = "LSM_TS_SIZES_CRASH_DIR";
+const CRASH_ROUND: &str = "LSM_TS_SIZES_CRASH_ROUND";
+
+fn crash_opts() -> Options {
+    Options {
+        memtable_size: 32 << 10,
+        level_base_size: 128 << 10,
+        target_file_size: 32 << 10,
+        block_size: 1024,
+        ..Options::default()
+    }
+}
+
+/// Entry point for the child process of the test below. A no-op unless the
+/// environment names a directory: then it appends ticks for three symbols
+/// of its round until it is killed, and reports the ticks appended so far
+/// in a side file.
+#[test]
+fn size_column_crash_child() {
+    let Ok(dir) = std::env::var(CRASH_DIR) else {
+        return;
+    };
+    let round: u32 = std::env::var(CRASH_ROUND).unwrap().parse().unwrap();
+    let db = Db::open(&dir, crash_opts()).unwrap();
+    let day = Day::synthetic();
+    let mut feeds: Vec<_> = (0..3u32)
+        .map(|s| day.symbol_ticks(round * 10 + s, 100_000_000))
+        .collect();
+    let progress = std::path::Path::new(&dir).join(format!("progress-{round}"));
+    let mut w = TsWriter::new(&db, 100);
+    let mut appended = 0u64;
+    loop {
+        for (s, feed) in feeds.iter_mut().enumerate() {
+            w.append(round * 10 + s as u32, feed.next().unwrap())
+                .unwrap();
+        }
+        appended += 3;
+        if appended.is_multiple_of(3_000) {
+            std::fs::write(&progress, appended.to_string()).unwrap();
+        }
+    }
+}
+
+/// A process killed while it loads ticks, with flushes and compactions in
+/// flight, leaves a store in which every chunk has its size column: three
+/// rounds on one directory, each killed at a different moment.
+#[test]
+fn a_killed_load_leaves_every_chunk_with_its_size_column() {
+    let dir = tempfile::tempdir().unwrap();
+    let exe = std::env::current_exe().unwrap();
+    let read = |round: u32| -> u64 {
+        std::fs::read_to_string(dir.path().join(format!("progress-{round}")))
+            .ok()
+            .and_then(|s| s.trim().parse().ok())
+            .unwrap_or(0)
+    };
+    let mut chunks_before = 0;
+    for round in 0..3u32 {
+        let mut child = Command::new(&exe)
+            .args(["--exact", "size_column_crash_child", "--nocapture"])
+            .env(CRASH_DIR, dir.path())
+            .env(CRASH_ROUND, round.to_string())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+            .unwrap();
+        // 60,000 ticks are several memtables, so tables are being written.
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
+        while read(round) < 60_000 {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "round {round}: the child appended {} ticks in 60 s",
+                read(round)
+            );
+            assert!(
+                child.try_wait().unwrap().is_none(),
+                "round {round}: the child exited"
+            );
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
+        std::thread::sleep(std::time::Duration::from_millis(
+            (round as u64 * 37 + 11) % 90,
+        ));
+        let acked = read(round);
+        assert!(
+            child.try_wait().unwrap().is_none(),
+            "round {round}: the child exited"
+        );
+        child.kill().unwrap();
+        child.wait().unwrap();
+
+        let db = Db::open(dir.path(), crash_opts()).unwrap();
+        let chunks = check_chunks_and_size_columns(&db, &format!("round {round}"));
+        // Full chunks of 100 rows only (a partial chunk is written by
+        // `finish`, which never ran). The writer holds back at most 16
+        // chunks and 99 rows a symbol; everything before that was written.
+        let rows = (chunks - chunks_before) as u64 * 100;
+        assert!(
+            rows + 16 * 100 + 3 * 99 >= acked,
+            "round {round}: {rows} rows recovered of {acked} appended"
+        );
+        let tables = std::fs::read_dir(dir.path())
+            .unwrap()
+            .filter(|e| {
+                e.as_ref()
+                    .unwrap()
+                    .path()
+                    .extension()
+                    .is_some_and(|x| x == "sst")
+            })
+            .count();
+        assert!(
+            tables > 0,
+            "round {round}: no table was written before the kill"
+        );
+        db.close().unwrap();
+        chunks_before = chunks;
+    }
+}
