@@ -928,8 +928,9 @@ impl Server {
         rcfg.heartbeat_tick = cfg.heartbeat_tick;
         rcfg.check_quorum = cfg.check_quorum;
         // Election jitter must differ per node *and* per start: wall-clock
-        // nanoseconds mixed with the id. (`Instant::now().elapsed()` here
-        // was ~0, so the jitter was a constant per node id.)
+        // nanoseconds here, and `RawNode::new` mixes in the id (once; see
+        // `election_seed`). (`Instant::now().elapsed()` here was ~0, so the
+        // jitter was a constant per node id.)
         rcfg.seed = election_seed(cfg.id);
         let floor = cfg
             .shard_root
@@ -3729,13 +3730,22 @@ impl Server {
     }
 }
 
-/// The Raft election seed: the node id mixed with the wall clock in
-/// nanoseconds, so that it differs per node and per start.
-fn election_seed(id: NodeId) -> u64 {
-    let nanos = super::rt::system_time()
+/// The Raft election seed: the wall clock in nanoseconds, so that it
+/// differs per start. `RawNode::new` mixes in the node id, so it also
+/// differs per node when two nodes read the same clock value.
+///
+/// It must not mix the id in itself. `RawNode::new` XORs in
+/// `id * 0x9e37_79b9_7f4a_7c15` and this function used to XOR in the same
+/// product, which cancelled it: every node's election timer then ran on
+/// the clock reading alone. Two processes started together read the same
+/// value often enough on a hosted Linux runner (in 2 of 3,200 runs of the
+/// rkv-sidecar step, both times nodes 2 and 3, about 10 us after node 1)
+/// that two survivors of a killed leader drew the same timeouts forever,
+/// split every vote and never elected (docs/flakes.md, 2026-12-17 row).
+fn election_seed(_id: NodeId) -> u64 {
+    super::rt::system_time()
         .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| d.as_nanos() as u64);
-    id.wrapping_mul(0x9e37_79b9_7f4a_7c15) ^ nanos
+        .map_or(0, |d| d.as_nanos() as u64)
 }
 
 /// The leader's wall clock in milliseconds, proposed with a TSO request.
@@ -3943,6 +3953,107 @@ mod session_tests {
         assert!(!refused_at_serve(&None, &behind));
     }
 
+    /// Three replicas seeded exactly as `Server::start` seeds them, all
+    /// reading the same wall-clock value (two processes started together on
+    /// a hosted Linux runner did, 2 of 3,200 times). The leader dies; the two
+    /// survivors must elect one of themselves. With the id cancelled out of
+    /// the seed they drew the same election timeout every round, became
+    /// candidates together, split each vote and never elected (the
+    /// rkv-sidecar failures of 2026-12-17 and 2026-12-24).
+    #[test]
+    fn two_nodes_that_read_the_same_clock_still_elect_a_leader() {
+        use crate::raft::{MemStorage, RawNode};
+        // A few clock values. Node 1 reads it `early` ns before nodes 2 and
+        // 3, as in both captured failures (about 10 us); with `early` 0 all
+        // three read the same value.
+        let walls = [
+            WALL_NS,
+            WALL_NS + 1,
+            WALL_NS + 123_456_789,
+            1_798_081_932_982_474_000,
+        ];
+        for (wall, early) in walls.iter().flat_map(|w| [(*w, 10_000u64), (*w, 0)]) {
+            let read = |ns: u64, id: u64| {
+                super::super::rt::WallClock::run(ns as i64, move |_| election_seed(id))
+            };
+            let seeds = [read(wall - early, 1), read(wall, 2), read(wall, 3)];
+            let mut st = BTreeMap::new();
+            let mut nodes = BTreeMap::new();
+            for id in 1..=3u64 {
+                let s = MemStorage::new_with_conf(ConfState {
+                    voters: vec![1, 2, 3],
+                    learners: vec![],
+                });
+                let mut cfg = Config::new(id);
+                cfg.election_tick = 15; // `rkv server`'s default
+                cfg.seed = seeds[id as usize - 1];
+                nodes.insert(id, RawNode::new(cfg, s.clone()));
+                st.insert(id, s);
+            }
+            let mut dead = None;
+            let mut since = 0;
+            let mut elected = None;
+            for tick in 0..3_000 {
+                for (id, n) in nodes.iter_mut() {
+                    if Some(*id) != dead {
+                        n.tick();
+                    }
+                }
+                // Deliver until quiet; a dead node neither sends nor receives.
+                loop {
+                    let mut msgs = Vec::new();
+                    for (id, n) in nodes.iter_mut() {
+                        if Some(*id) == dead || !n.has_ready() {
+                            continue;
+                        }
+                        let rd = n.ready();
+                        let s: &MemStorage = &st[id];
+                        s.append(&rd.entries).unwrap();
+                        if let Some(hs) = rd.hard_state {
+                            s.set_hard_state(hs);
+                        }
+                        msgs.extend(rd.messages.iter().cloned());
+                        n.advance(rd);
+                    }
+                    let live: Vec<Message> =
+                        msgs.into_iter().filter(|m| Some(m.to) != dead).collect();
+                    if live.is_empty() {
+                        break;
+                    }
+                    for m in live {
+                        nodes.get_mut(&m.to).unwrap().step(m);
+                    }
+                }
+                let leader = nodes
+                    .iter()
+                    .find(|(id, n)| Some(**id) != dead && n.is_leader())
+                    .map(|(id, _)| *id);
+                match (dead, leader) {
+                    (None, Some(l)) => {
+                        dead = Some(l);
+                        since = tick;
+                    }
+                    (Some(_), Some(l)) => {
+                        elected = Some((l, tick - since));
+                        break;
+                    }
+                    _ => {}
+                }
+            }
+            let (l, ticks) = elected.unwrap_or_else(|| match dead {
+                None => panic!("clock {wall} (node 1 {early} ns early): no first leader"),
+                Some(d) => panic!(
+                    "clock {wall} (node 1 {early} ns early): no leader among the survivors after node {d} died"
+                ),
+            });
+            // Elections take one to a few randomized timeouts of 15 to 29 ticks.
+            assert!(
+                ticks <= 300,
+                "clock {wall}: node {l} elected after {ticks} ticks"
+            );
+        }
+    }
+
     #[test]
     fn applying_stops_at_the_tick_only_past_the_floor() {
         let t0 = Instant::now();
@@ -4034,12 +4145,10 @@ mod session_tests {
             assert_eq!(initial_req_id(d.path(), false).unwrap(), WALL_NS);
             // The TSO's clock: milliseconds.
             assert_eq!(tso_now_ms(), 1_767_225_600_123);
-            // The election seed: the id mixed with nanoseconds.
-            assert_eq!(
-                election_seed(3),
-                3u64.wrapping_mul(0x9e37_79b9_7f4a_7c15) ^ WALL_NS
-            );
-            assert_ne!(election_seed(3), election_seed(4));
+            // The election seed: the clock in nanoseconds (the node id is
+            // mixed in by `RawNode::new`, see
+            // `two_nodes_that_read_the_same_clock_still_elect_a_leader`).
+            assert_eq!(election_seed(3), WALL_NS);
         });
     }
 
@@ -4192,7 +4301,7 @@ mod session_tests {
             assert_eq!(incarnation(d.path(), None, false).unwrap(), 1);
             assert_eq!(initial_req_id(d.path(), false).unwrap(), 1);
             assert_eq!(tso_now_ms(), 0);
-            assert_eq!(election_seed(3), 3u64.wrapping_mul(0x9e37_79b9_7f4a_7c15));
+            assert_eq!(election_seed(3), 0);
             // A second before it: the clock read fails, and each caller
             // takes its fallback.
             clock.set(-1_000_000_000);
@@ -4200,7 +4309,7 @@ mod session_tests {
             assert_eq!(incarnation(d2.path(), None, false).unwrap(), 1);
             assert_eq!(initial_req_id(d2.path(), false).unwrap(), 1);
             assert_eq!(tso_now_ms(), 0);
-            assert_eq!(election_seed(3), 3u64.wrapping_mul(0x9e37_79b9_7f4a_7c15));
+            assert_eq!(election_seed(3), 0);
         });
     }
 
