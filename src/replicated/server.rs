@@ -4039,25 +4039,34 @@ mod session_tests {
             states.push(s[0].state);
         }
 
-        // One replica, restarted until it starts on a stored term above 1
-        // (it elects itself while up; a first start is at the bootstrap's 1).
+        // One replica: a first start (at the bootstrap's term 1), kept up
+        // until it has elected itself, then a restart, which must find a
+        // stored term above 1. (Waiting on the election, not a fixed time:
+        // hosted macOS runs ticks several times slower than nominal.)
         let dir = root.path().join("n7");
         std::fs::create_dir(&dir).unwrap();
-        for round in 0.. {
-            assert!(round < 40, "never restarted after an election");
+        for start in 0..2 {
             let l = TcpListener::bind("127.0.0.1:0").unwrap();
             let peers = [(7, l.local_addr().unwrap().to_string())].into();
             let before = now();
             let h = Server::start(ServerConfig::new(7, dir.clone(), l, peers)).unwrap();
             let after = now();
-            std::thread::sleep(Duration::from_millis(300));
+            if start == 0 {
+                let deadline = Instant::now() + Duration::from_secs(20);
+                while !h.status.is_leader() {
+                    assert!(Instant::now() < deadline, "node 7 never elected itself");
+                    std::thread::sleep(Duration::from_millis(10));
+                }
+            }
             h.stop();
             let s = starts_in(&dir);
+            assert_eq!(s.len(), start + 1, "{s:?}");
             let last = s.last().unwrap();
             check(last, before, after);
-            assert!(last.term >= 1, "{last:?}");
-            if last.term > 1 {
-                break;
+            if start == 0 {
+                assert_eq!(last.term, 1, "a first start: {last:?}");
+            } else {
+                assert!(last.term > 1, "a restart after an election: {last:?}");
             }
         }
     }
