@@ -378,7 +378,7 @@ impl MemTable {
     /// order). What differs is the search: up to `STEP` keys walk the list
     /// in step, each asking for its next node a round before it reads it,
     /// so the cache misses of one group of writes overlap instead of
-    /// queueing behind one another (results/fillbench/2026-12-24-fill-500k-3).
+    /// queueing behind one another (results/fillbench/2026-12-24-fill-500k-retry).
     /// An item that comes with a hint made by this table for its user key
     /// is not searched for at all; a hint from another table is ignored.
     pub fn insert_many<'a>(&self, items: impl IntoIterator<Item = Item<'a>>) {

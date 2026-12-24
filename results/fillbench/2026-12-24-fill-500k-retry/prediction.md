@@ -204,3 +204,18 @@ uses either figure.
   12.48%).
 
 Nothing else changes.
+
+## Addendum, 2026-12-24 23:52Z (after the six scored jobs; nothing above is changed)
+
+One sentence of the exploration is narrower than it reads. The verifier
+found it in its pre-dispatch pass, and it is recorded here once the jobs
+have returned.
+
+- "No run of the kept change has been made on an 8573C, a 6973P-C or a
+  6975P-C" is true of the hints step only. The batched insert, which is
+  the other half of the kept change, had run on all three models, as the
+  same paragraph says (379,161 to 464,940 on three 8573C runners,
+  473,753 on a 6973P-C, 525,874 to 579,926 on three 6975P-C). No verdict,
+  gate, range or rule above uses the sentence.
+
+The outcome is in `outcome.md`.
