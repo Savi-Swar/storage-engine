@@ -216,12 +216,20 @@ fn counting_levels_whole_over_picks_on_four_threads() {
 /// nothing under it (`best_overlap_ratio` 0) is a trivial move. Before the
 /// amp-20 retry it took the file after the pointer even then, and on YCSB
 /// F at 1M operations every one of its merges into L2 was of that kind.
+///
+/// Background compaction is off and the test flushes and compacts every
+/// 1,000 puts, so the picks, and their counts below, are the same on
+/// every machine.
 #[test]
 fn round_robin_takes_a_free_move_before_a_merge() {
     let (mut free_taken, mut merges) = (0, 0);
     for seed in [3u64, 7, 11] {
         let dir = tempfile::tempdir().unwrap();
-        let db = Db::open(dir.path(), opts(1, CompactionPick::RoundRobin)).unwrap();
+        let o = Options {
+            disable_auto_compaction: true,
+            ..opts(1, CompactionPick::RoundRobin)
+        };
+        let db = Db::open(dir.path(), o).unwrap();
         db.trace_picks(true);
         let mut rng = StdRng::seed_from_u64(seed);
         for op in 0..30_000u32 {
@@ -238,8 +246,12 @@ fn round_robin_takes_a_free_move_before_a_merge() {
                 format!("{op}-{}", "x".repeat(80)).as_bytes(),
             )
             .unwrap();
+            if op % 1000 == 999 {
+                // Every memtable is a file before the first pick.
+                db.flush().unwrap();
+                db.compact_all().unwrap();
+            }
         }
-        db.compact_all().unwrap();
         for p in db.stats().picks.iter().filter(|p| p.level >= 1) {
             if p.trivial {
                 free_taken += 1;
@@ -252,6 +264,7 @@ fn round_robin_takes_a_free_move_before_a_merge() {
             }
         }
     }
+    eprintln!("free moves {free_taken}, merges {merges}");
     assert!(
         free_taken > 10,
         "only {free_taken} trivial moves from L1 or below"
