@@ -26,7 +26,7 @@ pub enum SyncPolicy {
 }
 
 pub struct WalWriter {
-    file: File,
+    file: std::sync::Arc<File>,
     buf: Vec<u8>,
     bytes_written: u64,
     sync: SyncPolicy,
@@ -46,7 +46,7 @@ impl WalWriter {
     pub fn create(path: &Path, sync: SyncPolicy) -> Result<WalWriter> {
         let file = OpenOptions::new().create_new(true).write(true).open(path)?;
         Ok(WalWriter {
-            file,
+            file: std::sync::Arc::new(file),
             buf: Vec::with_capacity(4096),
             bytes_written: 0,
             sync,
@@ -102,8 +102,31 @@ impl WalWriter {
         self.flush_buf()
     }
 
+    /// Hand out what `encode_batch` encoded, and the file, for another
+    /// thread to write (`write_handed`). Until `take_back`, this writer
+    /// must not be used.
+    pub(crate) fn hand_out(&mut self) -> (std::sync::Arc<File>, Vec<u8>) {
+        debug_assert!(self.sync == SyncPolicy::Never);
+        (self.file.clone(), std::mem::take(&mut self.buf))
+    }
+
+    /// What `flush_buf` does to the file, on a buffer from `hand_out`.
+    pub(crate) fn write_handed(file: &File, buf: &[u8]) -> std::io::Result<()> {
+        let mut f = file;
+        f.write_all(buf)
+    }
+
+    /// Take the buffer back after `write_handed`; `written` says whether
+    /// the write succeeded.
+    pub(crate) fn take_back(&mut self, buf: Vec<u8>, written: bool) {
+        if written {
+            self.bytes_written += buf.len() as u64;
+        }
+        self.buf = buf;
+    }
+
     fn flush_buf(&mut self) -> Result<()> {
-        self.file.write_all(&self.buf)?;
+        (&*self.file).write_all(&self.buf)?;
         self.bytes_written += self.buf.len() as u64;
         if self.sync == SyncPolicy::Always {
             self.file.sync_all()?;

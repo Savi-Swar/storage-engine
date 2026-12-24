@@ -19,7 +19,7 @@ use serde::Serialize;
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering as AO};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicU8, Ordering as AO};
 use std::sync::Arc;
 use std::thread::JoinHandle;
 use std::time::Duration;
@@ -212,6 +212,11 @@ pub struct Stats {
     pub wp_wal_ns: AtomicU64,
     /// Of `wp_wal_ns`, encoding (the rest is the `write` call).
     pub wp_wal_encode_ns: AtomicU64,
+    /// Time the leader spent, after its inserts, on a WAL write that was
+    /// offered to a follower: waiting for it, or doing it itself.
+    pub wp_wal_wait_ns: AtomicU64,
+    /// Write groups whose WAL write a follower did.
+    pub wal_helped: AtomicU64,
     /// The memtable inserts inside the group.
     pub wp_mem_ns: AtomicU64,
     /// The leader handing results to its followers after the lock is
@@ -284,6 +289,8 @@ pub struct StatsSnapshot {
     pub wp_group_ns: u64,
     pub wp_wal_ns: u64,
     pub wp_wal_encode_ns: u64,
+    pub wp_wal_wait_ns: u64,
+    pub wal_helped: u64,
     pub wp_mem_ns: u64,
     pub wp_wake_ns: u64,
     /// Handoff spins (zero unless the write path is timed).
@@ -337,6 +344,23 @@ struct Writer {
     last_seq: u64,
 }
 
+/// A write group's WAL write, offered to a follower that is spinning for
+/// its result, so that it runs beside the leader's memtable inserts
+/// (`DbInner::write_group`). Whoever moves `state` from `OFFERED` does the
+/// write: a follower to `TAKEN` and then `DONE`, or the leader, once its
+/// inserts are in, to `RECLAIMED`.
+struct WalHelp {
+    state: AtomicU8,
+    file: Arc<std::fs::File>,
+    buf: Mutex<Vec<u8>>,
+    result: Mutex<Option<std::io::Result<()>>>,
+}
+
+const HELP_OFFERED: u8 = 0;
+const HELP_TAKEN: u8 = 1;
+const HELP_DONE: u8 = 2;
+const HELP_RECLAIMED: u8 = 3;
+
 /// One queued write. Writers that arrive while another group is being
 /// committed park here; the group leader writes all of them with one WAL
 /// `write(2)` (group commit) and wakes them with the result.
@@ -377,6 +401,13 @@ pub(crate) struct DbInner {
     writer: Mutex<Writer>,
     /// Writers waiting to be committed by the next group leader.
     queue: Mutex<Vec<Arc<Pending>>>,
+    /// The WAL write a leader is offering right now, if any; `wal_help_open`
+    /// says so without the lock.
+    wal_help: Mutex<Option<Arc<WalHelp>>>,
+    wal_help_open: AtomicBool,
+    /// Set when a WAL write failed after its group was already in the
+    /// memtable: no later write is accepted.
+    wal_failed: AtomicBool,
     mem: RwLock<MemState>,
     pub(crate) versions: VersionSet,
     pub(crate) opener: Arc<TableOpener>,
@@ -553,6 +584,9 @@ impl Db {
             _lock: lock,
             writer: Mutex::new(Writer { wal, last_seq }),
             queue: Mutex::new(Vec::new()),
+            wal_help: Mutex::new(None),
+            wal_help_open: AtomicBool::new(false),
+            wal_failed: AtomicBool::new(false),
             mem: RwLock::new(MemState {
                 active: Arc::new(MemTable::new(new_log)),
                 imm: Vec::new(),
@@ -1159,7 +1193,12 @@ impl DbInner {
         if !leader {
             // Someone ahead of us will commit this write; wait for the
             // result, spinning first in case it comes soon.
-            let spun = rt::spin_until(self.follower_spin(), || me.ready.load(AO::Acquire));
+            let spun = rt::spin_until(self.follower_spin(), || {
+                if self.wal_help_open.load(AO::Relaxed) {
+                    self.help_wal();
+                }
+                me.ready.load(AO::Acquire)
+            });
             let mut d = rt::lock(&me.done);
             // The leader stores the result before it sets `ready`.
             assert!(!spun || d.is_some(), "a follower saw ready with no result");
@@ -1228,6 +1267,26 @@ impl DbInner {
         result
     }
 
+    /// A spinning follower's side of `WalHelp`: write the offered group's
+    /// WAL bytes if no one has yet.
+    fn help_wal(&self) {
+        let Some(job) = rt::lock(&self.wal_help).clone() else {
+            return;
+        };
+        if job
+            .state
+            .compare_exchange(HELP_OFFERED, HELP_TAKEN, AO::AcqRel, AO::Acquire)
+            .is_err()
+        {
+            return;
+        }
+        self.wal_help_open.store(false, AO::Relaxed);
+        let r = crate::wal::WalWriter::write_handed(&job.file, &rt::lock(&job.buf));
+        *rt::lock(&job.result) = Some(r);
+        job.state.store(HELP_DONE, AO::Release);
+        self.stats.wal_helped.fetch_add(1, AO::Relaxed);
+    }
+
     /// A follower's spin budget in the handoff. A synced group holds the
     /// writer lock through its fsync, far longer than the budget, so a
     /// follower would spin it out and park anyway: it parks at once.
@@ -1245,6 +1304,11 @@ impl DbInner {
     /// Commit a group: one WAL write, then memtable inserts in sequence
     /// order. Caller holds the writer lock.
     fn write_group(&self, w: &mut Writer, batch: &[Arc<Pending>], timed: bool) -> Result<()> {
+        if self.wal_failed.load(AO::Acquire) {
+            return Err(Error::Io(std::io::Error::other(
+                "an earlier WAL write failed; the database accepts no more writes",
+            )));
+        }
         self.maybe_stall()?;
         let base = w.last_seq;
         let n: u64 = batch.iter().map(|p| p.ops.len() as u64).sum();
@@ -1267,10 +1331,32 @@ impl DbInner {
                 .map(|(i, (kind, k, v))| (base + 1 + i as u64, *kind, k.as_slice(), v.as_slice())),
         );
         let te = timed.then(rt::now);
-        w.wal.write_encoded()?;
-        self.stats
-            .wal_active_bytes
-            .store(w.wal.bytes_written(), AO::Relaxed);
+        // With followers spinning for this group's result, one of them
+        // writes the WAL while this thread inserts; nothing is published
+        // until both are done.
+        let help = (batch.len() > 1
+            && self.opts.sync == SyncPolicy::Never
+            && !self.opts.handoff_spin.is_zero()
+            && !rt::simulated()
+            && !crate::broken("no-wal-help"))
+        .then(|| {
+            let (file, buf) = w.wal.hand_out();
+            let job = Arc::new(WalHelp {
+                state: AtomicU8::new(HELP_OFFERED),
+                file,
+                buf: Mutex::new(buf),
+                result: Mutex::new(None),
+            });
+            *rt::lock(&self.wal_help) = Some(job.clone());
+            self.wal_help_open.store(true, AO::Release);
+            job
+        });
+        if help.is_none() {
+            w.wal.write_encoded()?;
+            self.stats
+                .wal_active_bytes
+                .store(w.wal.bytes_written(), AO::Relaxed);
+        }
         let tm = timed.then(rt::now);
         let active = self.mem.read().active.clone();
         let mut bytes = 0usize;
@@ -1280,6 +1366,43 @@ impl DbInner {
             bytes += k.len() + v.len();
             (k.as_slice(), base + 1 + i as u64, *kind, v.as_slice())
         }));
+        let tj = timed.then(rt::now);
+        if let Some(job) = help {
+            self.wal_help_open.store(false, AO::Relaxed);
+            *rt::lock(&self.wal_help) = None;
+            let r = if job
+                .state
+                .compare_exchange(HELP_OFFERED, HELP_RECLAIMED, AO::AcqRel, AO::Acquire)
+                .is_ok()
+            {
+                crate::wal::WalWriter::write_handed(&job.file, &rt::lock(&job.buf))
+            } else {
+                // A follower has it and is in its `write(2)`.
+                while job.state.load(AO::Acquire) != HELP_DONE {
+                    std::thread::yield_now();
+                }
+                rt::lock(&job.result)
+                    .take()
+                    .expect("a done WAL write has a result")
+            };
+            w.wal
+                .take_back(std::mem::take(&mut *rt::lock(&job.buf)), r.is_ok());
+            self.stats
+                .wal_active_bytes
+                .store(w.wal.bytes_written(), AO::Relaxed);
+            if let Err(e) = r {
+                // The group is in the memtable above `visible_seq` and not
+                // in the log. It is never published, and nothing may be
+                // written after it.
+                self.wal_failed.store(true, AO::Release);
+                return Err(Error::Io(e));
+            }
+        }
+        if let (Some(tj), true) = (tj, timed) {
+            self.stats
+                .wp_wal_wait_ns
+                .fetch_add(rt::elapsed(tj).as_nanos() as u64, AO::Relaxed);
+        }
         if let (Some(tw), Some(te), Some(tm)) = (tw, te, tm) {
             self.stats
                 .wp_wal_ns
@@ -1289,7 +1412,7 @@ impl DbInner {
                 .fetch_add((te - tw).as_nanos() as u64, AO::Relaxed);
             self.stats
                 .wp_mem_ns
-                .fetch_add(rt::elapsed(tm).as_nanos() as u64, AO::Relaxed);
+                .fetch_add((tj.unwrap_or(tm) - tm).as_nanos() as u64, AO::Relaxed);
         }
         w.last_seq = base + n;
         // Publish only after every insert: a reader at `visible_seq` sees a
@@ -1572,6 +1695,8 @@ impl DbInner {
             wp_group_ns: s.wp_group_ns.load(AO::Relaxed),
             wp_wal_ns: s.wp_wal_ns.load(AO::Relaxed),
             wp_wal_encode_ns: s.wp_wal_encode_ns.load(AO::Relaxed),
+            wp_wal_wait_ns: s.wp_wal_wait_ns.load(AO::Relaxed),
+            wal_helped: s.wal_helped.load(AO::Relaxed),
             wp_mem_ns: s.wp_mem_ns.load(AO::Relaxed),
             wp_wake_ns: s.wp_wake_ns.load(AO::Relaxed),
             hs_leader_spun: s.hs_leader_spun.load(AO::Relaxed),
