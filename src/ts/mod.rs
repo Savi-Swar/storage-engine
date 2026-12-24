@@ -37,9 +37,9 @@
 //! The size column is stored a second time on its own, under `tz/` and the
 //! same key suffix, in the same batch again. `Query::count_and_size_sum`
 //! without statistics scans those values, which hold nothing but sizes,
-//! and reads a chunk only when the query's range cuts it (it then needs
-//! the timestamps) or when the chunk has no `tz/` key because it was
-//! written before they existed.
+//! beside the chunk keys (keys only), and reads a chunk only when the
+//! query's range cuts it (it then needs the timestamps) or when the chunk
+//! has no `tz/` key because it was written before they existed.
 //!
 //! Design and measurements: `docs/columnar.md`.
 
@@ -636,13 +636,18 @@ impl Query {
     /// Count and sum(size).
     ///
     /// With `use_stats` a chunk inside the range answers from its
-    /// statistics, as in `summary`. Without, every row's size is decoded,
-    /// and for a chunk inside the range that is all that is read: the scan
-    /// goes over the size-column keys and never loads the chunk. Whether a
-    /// chunk is inside the range is read from its key, which holds its
-    /// first and last tick time. A chunk the range cuts is loaded for its
-    /// timestamps and filtered row by row, and so is a chunk that has no
-    /// size-column key (one written before they existed), for its sizes.
+    /// statistics, as in `summary`. Without, no statistics key is read and
+    /// every row's size is decoded. The chunks are the chunk keys of the
+    /// symbol, the same set `summary` scans without statistics, read with
+    /// `Db::scan_keys_at`, which yields the keys and does not read a chunk
+    /// that has a data block to itself. Whether a chunk is inside the
+    /// range is read from its key, which holds its first and last tick
+    /// time. A chunk inside the range is answered from its size column,
+    /// found beside it in a scan of the size-column keys. A chunk the range
+    /// cuts is loaded for its timestamps and filtered row by row, and so is
+    /// a chunk that has no size-column key (one written before they
+    /// existed), for its sizes. A size column with no chunk key is an
+    /// error, as is a loaded chunk whose times are not its key's.
     pub fn count_and_size_sum(&self, db: &Db, qs: &mut QueryStats) -> Result<(u64, u64)> {
         let (mut rows, mut size_sum) = (0u64, 0u64);
         let (mut ts, mut sz) = (Vec::new(), Vec::new());
@@ -665,16 +670,14 @@ impl Query {
             Ok((r, s))
         };
         if !self.use_stats {
-            // The statistics keys say which chunks exist (their values are
-            // not read here); the size-column keys run beside them in the
-            // same order.
+            // The chunk keys say which chunks exist, as they do for
+            // `summary` without statistics; this scan asks for the keys
+            // only and so does not read a chunk that has a data block to
+            // itself. The size-column keys run beside them in the same
+            // order.
             let start = chunk_key(self.symbol, self.t0, i64::MIN, 0);
             let snap = db.snapshot();
-            let index = db.scan_at(
-                &snap,
-                Some(&stats_key(&start)),
-                Some(&stats_end(self.symbol)),
-            )?;
+            let chunks = db.scan_keys_at(&snap, Some(&start), Some(&symbol_end(self.symbol)))?;
             let mut sizes = db
                 .scan_at(
                     &snap,
@@ -683,31 +686,31 @@ impl Query {
                 )?
                 .fuse();
             let mut next_sizes: Option<(Vec<u8>, Vec<u8>)> = None;
-            let mut n = 0u64;
-            for kv in index {
-                let (k, _) = kv?;
-                let suffix = &k[STATS_PREFIX.len()..];
+            let mut past_range = false;
+            for k in chunks {
+                let k = k?;
+                let suffix = &k[PREFIX.len()..];
                 let (first, last) = suffix_times(suffix)?;
-                if first > self.t1 {
-                    break;
-                }
-                n += 1;
-                let inside = self.t0 <= first && last <= self.t1;
                 // This chunk's size column, if it has one. Both scans run in
-                // key order, so it is the next one or there is none.
+                // key order, so it is the next one or there is none; a size
+                // column that sorts before this chunk belongs to no chunk.
                 if next_sizes.is_none() {
                     next_sizes = sizes.next().transpose()?;
                 }
                 let column = match &next_sizes {
                     None => None,
                     Some((sk, _)) => match sk[SIZE_PREFIX.len()..].cmp(suffix) {
-                        std::cmp::Ordering::Less => {
-                            return corrupt("tick size column without its chunk's statistics");
-                        }
+                        std::cmp::Ordering::Less => return corrupt(SIZE_COLUMN_WITHOUT_CHUNK),
                         std::cmp::Ordering::Equal => next_sizes.take().map(|kv| kv.1),
                         std::cmp::Ordering::Greater => None,
                     },
                 };
+                if first > self.t1 {
+                    past_range = true;
+                    break;
+                }
+                qs.chunks += 1;
+                let inside = self.t0 <= first && last <= self.t1;
                 match column {
                     Some(v) if inside => {
                         let (r, s) = sum_size_value(&v)?;
@@ -717,8 +720,12 @@ impl Query {
                         size_sum += s;
                     }
                     _ => {
-                        let cv = load_chunk(db, &snap, &chunk_key_of(&k))?;
+                        let cv = load_chunk(db, &snap, &k)?;
                         let c = Chunk::parse(&cv)?;
+                        // `inside` came from the key.
+                        if (c.stats.ts_min, c.stats.ts_max) != (first, last) {
+                            return corrupt("tick chunk key and header disagree");
+                        }
                         let (r, s) = decode(&c, inside)?;
                         qs.chunk_values += 1;
                         qs.rows_decoded += c.stats.rows as u64;
@@ -727,13 +734,11 @@ impl Query {
                     }
                 }
             }
-            qs.chunks += n;
-            if n > 0 {
-                return Ok((rows, size_sum));
+            // After the symbol's last chunk no size column may follow.
+            if !past_range && (next_sizes.is_some() || sizes.next().transpose()?.is_some()) {
+                return corrupt(SIZE_COLUMN_WITHOUT_CHUNK);
             }
-            // No statistics key in range: either no chunk, or chunks from
-            // before the statistics keys, which the scan over chunks below
-            // decodes.
+            return Ok((rows, size_sum));
         }
         let (n, read) = self.for_each_chunk(db, |st, chunk, inside, _, _| {
             let Some(c) = chunk else {
@@ -870,11 +875,14 @@ impl Query {
     }
 }
 
-/// Read the chunk at `key`, whose statistics were just read through `snap`.
+/// Read the chunk at `key`, whose statistics or key were just read through
+/// `snap`.
 fn load_chunk(db: &Db, snap: &Snapshot, key: &[u8]) -> Result<Vec<u8>> {
     db.get_at(snap, key)?
         .map_or_else(|| corrupt("tick chunk statistics without their chunk"), Ok)
 }
+
+const SIZE_COLUMN_WITHOUT_CHUNK: &str = "tick size column without its chunk";
 
 /// The last tick time among `symbol`'s stored chunks and the largest chunk
 /// number they use (0 when there are none), read from the statistics keys:

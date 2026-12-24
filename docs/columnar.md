@@ -78,7 +78,7 @@ value: 0xC2 | row count u32 LE | the size column as it is in the chunk (one vari
 ```
 
 A count and sum of sizes without statistics (`count_and_size_sum`, below)
-scans these values and reads no chunk that lies inside its range.
+scans these values and loads no chunk that lies inside its range.
 
 The two ways to give the size column its own key were to move it out of
 the chunk or to store it twice. It is stored twice:
@@ -97,18 +97,41 @@ the chunk or to store it twice. It is stored twice:
   load` reports the size-column bytes apart from the chunk bytes.
 
 Old and mixed stores. A chunk written before the size keys has a chunk key
-and a statistics key and no `tz/` key. A writer adds to such a symbol as
-before, so a symbol can hold chunks without size keys followed by chunks
-with them (or the other way round, if an older binary adds to a newer
-store). The size scan handles this per chunk: it walks the symbol's
-statistics keys, which name every chunk (it reads their keys, not the sums
-in their values), with the `tz/` keys beside them in the same order. A
-chunk with a `tz/` key is answered from it; a chunk without one is read by
-its chunk key and its size column decoded from the chunk. A `tz/` key with
-no statistics key beside it is an error, not a skipped chunk. A symbol
-whose chunks have no statistics keys either (the first layout) has no
-entries to walk, and the query then scans the chunks themselves, as
-`summary` does without statistics; with statistics it is refused as above.
+and a statistics key and no `tz/` key; a chunk of the first layout has a
+chunk key only. A writer adds to a symbol that has statistics keys, so a
+symbol can hold chunks without size keys followed by chunks with them, or
+the other way round if an older binary adds to a newer store, and a
+symbol that older binaries wrote can hold chunks with and without
+statistics keys in any order. The size scan handles all of this per
+chunk, and does not look at the statistics keys at all: it walks the
+symbol's chunk keys (`tc/`), which are the chunks, with the `tz/` keys
+beside them in the same order. A chunk with a `tz/` key is answered from
+it; a chunk without one is read by its chunk key and its size column
+decoded from the chunk. So the answer without statistics covers the same
+chunks as `summary` without statistics on every store. A `tz/` key with no
+chunk key is an error, not a skipped column: one that sorts before the
+next chunk key is reported there, and one left after the symbol's last
+chunk key is reported at the end of the walk (a walk that stops at the
+first chunk past the query's range does not look at the size columns
+after that chunk). A chunk that is loaded must carry the first and last
+tick time its key has, or the query fails. With statistics a symbol of
+the first layout is refused as above.
+
+Walking the chunk keys must not read the chunks, or the scan would read
+what it was built to avoid. A scan in this engine reads a data block to
+get at its keys, and a chunk is most of its block. `Db::scan_keys_at`
+yields keys without values: a table's index holds the last key of every
+data block, so for a block of one entry the key is in the index, and the
+scan tells such a block from its first bytes (the two length varints of
+the first entry, at most 20 bytes, and the block's compression byte) and
+does not read it. A value larger than the block size always gets a block
+to itself, which is the case of a chunk of 16,384 rows (10.48 bytes a
+row, against 4 KiB blocks) in an uncompressed store. Smaller chunks share
+blocks, and those blocks are read as a scan reads them; so are all blocks
+of a table compressed with LZ4, whose first bytes are not an entry. The
+bytes that decide are read without the block's checksum; a block is
+skipped only when the lengths in them add up to the block's length
+exactly (`one_entry_fills` in `src/sstable/reader.rs`).
 
 ## Queries
 
@@ -130,14 +153,15 @@ decoded.
 
 `count_and_size_sum` with `use_stats` answers like `summary`: a chunk
 inside the range from its statistics, a chunk the range cuts from its
-decoded timestamps and sizes. Without `use_stats` no stored sum is read
-and every row's size is decoded. Whether a chunk lies inside the range is
-read from its key, which carries the chunk's first and last timestamp. A
-chunk inside the range is answered from its `tz/` value alone: the row
-count is the number of varints found there (checked against the count in
-the value's header) and the sum is their sum. A chunk the range cuts is
-read by its chunk key, and its timestamps and sizes are decoded and
-filtered row by row as `summary` does.
+decoded timestamps and sizes. Without `use_stats` no statistics key is
+read and every row's size is decoded. The chunks are the symbol's chunk
+keys, read without their values (above). Whether a chunk lies inside the
+range is read from its key, which carries the chunk's first and last
+timestamp. A chunk inside the range is answered from its `tz/` value
+alone: the row count is the number of varints found there (checked
+against the count in the value's header) and the sum is their sum. A
+chunk the range cuts is read by its chunk key, and its timestamps and
+sizes are decoded and filtered row by row as `summary` does.
 
 The decode of a size column for count and sum (`sum_varints_u32` in
 `src/ts/encode.rs`) builds no vector. It takes eight bytes at a time;
@@ -148,8 +172,11 @@ by byte. It refuses a column that ends inside a varint or holds a value
 past `u32`.
 
 `QueryStats` counts, besides chunks, chunks answered from statistics and
-rows decoded, the chunk values a query read (`chunk_values`) and the
-size-column values it answered from (`size_values`).
+rows decoded, the chunk values a query asked the engine for
+(`chunk_values`) and the size-column values it answered from
+(`size_values`). What the engine read from disk for the chunk keys is not
+in these counters; `tests/ts_sizes.rs` reads it from the block cache
+(`the_size_scan_reads_no_chunk_from_disk_when_chunks_fill_their_own_blocks`).
 
 ## Benchmark
 

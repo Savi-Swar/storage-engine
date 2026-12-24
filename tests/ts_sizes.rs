@@ -314,13 +314,14 @@ fn without_statistics_a_covered_chunk_is_answered_from_its_size_column_alone() {
         );
     }
 
-    // Not only a counter: with symbol 1's chunk values gone, the query that
-    // needs none of them still answers, and one that cuts a chunk fails
-    // instead of answering without it.
+    // Not only a counter: with symbol 1's chunk values replaced by bytes
+    // that are no chunk, the query that reads none of them still answers,
+    // and one that cuts a chunk fails instead of answering without it.
     let r = &rows[1];
     for (suffix, _) in entries(&db, b"tc/") {
         if suffix[..4] == 1u32.to_be_bytes() {
-            db.delete(&[b"tc/".as_slice(), &suffix].concat()).unwrap();
+            db.put(&[b"tc/".as_slice(), &suffix].concat(), b"not a chunk")
+                .unwrap();
         }
     }
     let (got, qs) = count(&db, query(1, i64::MIN, i64::MAX, false));
@@ -334,7 +335,7 @@ fn without_statistics_a_covered_chunk_is_answered_from_its_size_column_alone() {
         .count_and_size_sum(&db, &mut qs)
         .unwrap_err()
         .to_string();
-    assert!(e.contains("without their chunk"), "{e}");
+    assert!(e.contains("bad tick chunk header"), "{e}");
 }
 
 /// `v` with the statistics' sum of sizes (the seventh i64 field) replaced.
@@ -434,22 +435,273 @@ fn a_size_column_that_does_not_hold_its_row_count_is_refused() {
             .to_string();
         assert!(e.contains("size column"), "{what}: {e}");
     }
-    // A size column whose chunk has no statistics key is not skipped.
+}
+
+/// `count_and_size_sum` and `summary`, both without statistics, over all
+/// time and over ranges that cut and that hold whole chunks of `ticks`.
+fn check_against_summary_without_statistics(db: &Db, symbol: u32, ticks: &[Tick], what: &str) {
+    let n = ticks.len();
+    let mut ranges = vec![(i64::MIN, i64::MAX), (ticks[0].ts, ticks[n - 1].ts)];
+    for (i, j) in [
+        (0, n / 2),
+        (n / 2, n - 1),
+        (n / 4, 3 * n / 4),
+        (10, 20),
+        (n - 20, n - 10),
+        (n / 2 - 1, n / 2),
+    ] {
+        ranges.push((ticks[i].ts, ticks[j].ts));
+    }
+    for (t0, t1) in ranges {
+        let q = query(symbol, t0, t1, false);
+        let mut sqs = QueryStats::default();
+        let s = q.summary(db, &mut sqs).unwrap();
+        let want = reference(ticks, t0, t1);
+        assert_eq!((s.rows, s.size_sum), want, "summary, {what} [{t0}, {t1}]");
+        let (got, qs) = count(db, q);
+        assert_eq!(got, want, "{what} [{t0}, {t1}]");
+        assert_eq!(qs.chunks, sqs.chunks, "{what} [{t0}, {t1}]");
+        assert_eq!(qs.rows_decoded, sqs.rows_decoded, "{what} [{t0}, {t1}]");
+        assert_eq!(qs.from_stats, 0);
+    }
+}
+
+/// A chunk as the first layout stored it: the chunk key and nothing else.
+fn put_chunk_alone(db: &Db, symbol: u32, n: u32, part: &[Tick]) {
+    let k = chunk_key(symbol, part[part.len() - 1].ts, part[0].ts, n);
+    db.put(&k, &encode_chunk(part)).unwrap();
+}
+
+/// A chunk as a writer with statistics and without the refusal check
+/// stored it: the chunk and its statistics.
+fn put_chunk_with_statistics(db: &Db, symbol: u32, n: u32, part: &[Tick]) {
+    let k = chunk_key(symbol, part[part.len() - 1].ts, part[0].ts, n);
+    let v = encode_chunk(part);
+    db.put(&[b"ts/".as_slice(), &k[3..]].concat(), &v[..85])
+        .unwrap();
+    db.put(&k, &v).unwrap();
+}
+
+fn write_new(db: &Db, symbol: u32, chunk_rows: usize, ticks: &[Tick]) {
+    let mut w = TsWriter::new(db, chunk_rows);
+    ticks.iter().for_each(|t| w.append(symbol, *t).unwrap());
+    w.finish().unwrap();
+}
+
+#[test]
+fn chunks_without_statistics_keys_beside_chunks_with_them_are_all_counted() {
+    let ticks: Vec<Tick> = Day::synthetic().symbol_ticks(6, 300).collect();
+    let parts: Vec<&[Tick]> = ticks.chunks(50).collect();
+    // Which of the six chunks have only a chunk key (`a`), a chunk and a
+    // statistics key (`s`), or come from today's writer (`w`).
+    for layout in [
+        "aasssw", // first layout, then statistics, then size keys
+        "aaaass", // first layout, then a writer with statistics and no refusal
+        "aaawww", // (hand-made: today's writer refuses to add to `aaa`)
+        "wwwaaa", // an old binary adding to a new store
+        "ssssaa", "wwaaww", // and today's writer after it
+        "sawsaw", "awawaw", "aaaaaa",
+    ] {
+        for compact in [false, true] {
+            let dir = tempfile::tempdir().unwrap();
+            let db = Db::open(dir.path(), Options::small_for_tests()).unwrap();
+            let mut have_statistics = false;
+            for (i, (kind, part)) in layout.chars().zip(&parts).enumerate() {
+                match kind {
+                    'a' => put_chunk_alone(&db, 6, i as u32 + 1, part),
+                    's' => put_chunk_with_statistics(&db, 6, i as u32 + 1, part),
+                    // Today's writer adds only to a symbol that has statistics
+                    // keys or no chunks; where it would refuse, its three keys
+                    // are written by hand.
+                    _ if have_statistics || i == 0 => write_new(&db, 6, 50, part),
+                    _ => {
+                        put_chunk_with_statistics(&db, 6, i as u32 + 1, part);
+                        let v = encode_chunk(part);
+                        let k = chunk_key(6, part[49].ts, part[0].ts, i as u32 + 1);
+                        db.put(
+                            &[b"tz/".as_slice(), &k[3..]].concat(),
+                            &size_column_value(&Chunk::parse(&v).unwrap()),
+                        )
+                        .unwrap();
+                    }
+                }
+                have_statistics |= kind != 'a';
+            }
+            if compact {
+                db.compact_all().unwrap();
+            }
+            let what = format!("layout {layout}, compacted {compact}");
+            assert_eq!(entries(&db, b"tc/").len(), 6, "{what}");
+            let with_sizes = layout.matches('w').count() as u64;
+            assert_eq!(entries(&db, b"tz/").len() as u64, with_sizes, "{what}");
+            check_against_summary_without_statistics(&db, 6, &ticks, &what);
+            let (got, qs) = count(&db, query(6, i64::MIN, i64::MAX, false));
+            assert_eq!(got.0, 300, "{what}");
+            assert_eq!(
+                (qs.chunks, qs.size_values, qs.chunk_values, qs.rows_decoded),
+                (6, with_sizes, 6 - with_sizes, 300),
+                "{what}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_chunk_whose_statistics_key_is_gone_is_still_counted() {
+    // Without statistics the chunk keys say which chunks exist, so a lost
+    // statistics key loses no rows, wherever it was.
+    for (rows, chunk_rows) in [(100usize, 50usize), (250, 50), (130, 50)] {
+        let ticks: Vec<Tick> = Day::synthetic().symbol_ticks(4, rows as u64).collect();
+        let chunks = rows.div_ceil(chunk_rows);
+        for gone in 0..chunks {
+            let dir = tempfile::tempdir().unwrap();
+            let db = Db::open(dir.path(), Options::small_for_tests()).unwrap();
+            write_new(&db, 4, chunk_rows, &ticks);
+            let suffix = entries(&db, b"ts/").remove(gone).0;
+            db.delete(&[b"ts/".as_slice(), &suffix].concat()).unwrap();
+            assert_eq!(entries(&db, b"ts/").len(), chunks - 1);
+            let what = format!("{rows} rows, statistics key {gone} of {chunks} gone");
+            check_against_summary_without_statistics(&db, 4, &ticks, &what);
+            let (got, qs) = count(&db, query(4, i64::MIN, i64::MAX, false));
+            assert_eq!(got.0, rows as u64, "{what}");
+            assert_eq!(
+                (qs.size_values, qs.chunk_values),
+                (chunks as u64, 0),
+                "{what}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_size_column_whose_chunk_is_gone_is_an_error_wherever_it_is() {
+    let ticks: Vec<Tick> = Day::synthetic().symbol_ticks(4, 250).collect();
+    for gone in 0..5 {
+        let dir = tempfile::tempdir().unwrap();
+        let db = Db::open(dir.path(), Options::small_for_tests()).unwrap();
+        write_new(&db, 4, 50, &ticks);
+        // Another symbol after it, whose size columns are not this one's.
+        write_new(&db, 5, 50, &ticks);
+        let suffix = entries(&db, b"tc/").remove(gone).0;
+        db.delete(&[b"tc/".as_slice(), &suffix].concat()).unwrap();
+        // `summary` without statistics no longer sees the chunk's rows; the
+        // size scan finds the chunk's size column and says so, also when
+        // the column is the symbol's last and no chunk comes after it.
+        let mut qs = QueryStats::default();
+        let s = query(4, i64::MIN, i64::MAX, false)
+            .summary(&db, &mut qs)
+            .unwrap();
+        assert_eq!(s.rows, 200);
+        let e = query(4, i64::MIN, i64::MAX, false)
+            .count_and_size_sum(&db, &mut qs)
+            .unwrap_err()
+            .to_string();
+        assert!(
+            e.contains("size column without its chunk"),
+            "chunk {gone}: {e}"
+        );
+        assert_eq!(count(&db, query(5, i64::MIN, i64::MAX, false)).0 .0, 250);
+    }
+}
+
+#[test]
+fn a_chunk_key_that_disagrees_with_its_chunk_is_refused() {
+    // The size scan reads a chunk's first and last tick time from its key.
+    // A chunk it loads must carry the same times.
+    let ticks: Vec<Tick> = Day::synthetic().symbol_ticks(4, 100).collect();
     let dir = tempfile::tempdir().unwrap();
     let db = Db::open(dir.path(), Options::small_for_tests()).unwrap();
-    let mut w = TsWriter::new(&db, 50);
-    for t in &ticks {
-        w.append(4, *t).unwrap();
-    }
-    w.finish().unwrap();
-    let first = entries(&db, b"ts/").remove(0).0;
-    db.delete(&[b"ts/".as_slice(), &first].concat()).unwrap();
+    let k = chunk_key(4, ticks[99].ts + 5, ticks[0].ts, 1);
+    db.put(&k, &encode_chunk(&ticks)).unwrap();
     let mut qs = QueryStats::default();
     let e = query(4, i64::MIN, i64::MAX, false)
         .count_and_size_sum(&db, &mut qs)
         .unwrap_err()
         .to_string();
-    assert!(e.contains("without its chunk's statistics"), "{e}");
+    assert!(e.contains("key and header disagree"), "{e}");
+}
+
+/// Bytes of data blocks read since the engine was opened (every block read
+/// goes into the block cache, which here is large enough to keep them all).
+fn blocks_read(db: &Db) -> usize {
+    db.block_cache_stats().usage.iter().sum()
+}
+
+#[test]
+fn the_size_scan_reads_no_chunk_from_disk_when_chunks_fill_their_own_blocks() {
+    // Chunks of 2,000 rows are about 20 times the 1 KiB block size of these
+    // options, so each has a data block to itself, as a chunk of 16,384
+    // rows has with 4 KiB blocks.
+    let opts = || Options {
+        block_cache_size: 64 << 20,
+        ..Options::small_for_tests()
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let ticks: Vec<Tick> = Day::synthetic().symbol_ticks(2, 20_000).collect();
+    // The bytes of symbol 2's ten chunks and of its size columns.
+    let (chunks, size_bytes) = {
+        let db = Db::open(dir.path(), opts()).unwrap();
+        // A symbol on each side, so the scan's ends are other chunks.
+        write_new(&db, 1, 2_000, &ticks);
+        write_new(&db, 3, 2_000, &ticks);
+        let mut w = TsWriter::new(&db, 2_000);
+        ticks.iter().for_each(|t| w.append(2, *t).unwrap());
+        let (n, _, size_bytes) = w.finish_with_size_bytes().unwrap();
+        assert_eq!(n, 10);
+        let chunks: Vec<usize> = entries(&db, b"tc/")
+            .iter()
+            .filter(|kv| kv.0[..4] == 2u32.to_be_bytes())
+            .map(|kv| kv.1.len())
+            .collect();
+        db.compact_all().unwrap();
+        db.close().unwrap();
+        (chunks, size_bytes as usize)
+    };
+    let smallest = *chunks.iter().min().unwrap();
+    assert_eq!(chunks.len(), 10);
+    assert!(smallest > 15_000 && size_bytes > 10 * 2_000 && size_bytes < 2 * smallest);
+    let all = reference(&ticks, i64::MIN, i64::MAX);
+
+    let db = Db::open(dir.path(), opts()).unwrap();
+    assert_eq!(blocks_read(&db), 0);
+    let (got, qs) = count(&db, query(2, i64::MIN, i64::MAX, false));
+    assert_eq!(got, all);
+    assert_eq!((qs.size_values, qs.chunk_values), (10, 0));
+    // The ten size columns and what a scan reads at its ends (the entry
+    // after its last one, and the blocks of small entries a seek lands in):
+    // less than the smallest chunk more, so no chunk was read.
+    let read = blocks_read(&db);
+    assert!(read >= size_bytes, "{read} bytes of blocks read");
+    assert!(
+        read < size_bytes + smallest / 2,
+        "{read} bytes of blocks read for {size_bytes} bytes of size columns"
+    );
+    // A range that cuts its first and last chunk (the second and the ninth
+    // of the symbol) reads those two.
+    let (t0, t1) = (ticks[3_000].ts, ticks[16_999].ts);
+    let before = blocks_read(&db);
+    let (got, qs) = count(&db, query(2, t0, t1, false));
+    assert_eq!(got, reference(&ticks, t0, t1));
+    assert_eq!((qs.size_values, qs.chunk_values), (6, 2));
+    let two = blocks_read(&db) - before;
+    let cut = chunks[1] + chunks[8];
+    assert!(
+        two >= cut && two < cut + smallest / 2,
+        "{two} bytes of blocks read for two chunks of {cut} bytes"
+    );
+    // The control: `summary` without statistics reads the other eight too.
+    let before = blocks_read(&db);
+    let mut sqs = QueryStats::default();
+    let s = query(2, i64::MIN, i64::MAX, false)
+        .summary(&db, &mut sqs)
+        .unwrap();
+    assert_eq!((s.rows, s.size_sum), all);
+    let rest = blocks_read(&db) - before;
+    let others = chunks.iter().sum::<usize>() - cut;
+    assert!(
+        rest >= others && rest < others + 2 * smallest,
+        "{rest} more bytes of blocks read for eight chunks of {others} bytes"
+    );
 }
 
 #[test]
