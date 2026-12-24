@@ -1274,11 +1274,12 @@ impl DbInner {
         let tm = timed.then(rt::now);
         let active = self.mem.read().active.clone();
         let mut bytes = 0usize;
-        for (i, (kind, k, v)) in flat.enumerate() {
-            let seq = base + 1 + i as u64;
-            active.insert(&make_internal_key(k, seq, *kind), v, seq);
+        // One call for the group: its keys search the skiplist in step
+        // (`MemTable::insert_many`).
+        active.insert_many(flat.enumerate().map(|(i, (kind, k, v))| {
             bytes += k.len() + v.len();
-        }
+            (k.as_slice(), base + 1 + i as u64, *kind, v.as_slice())
+        }));
         if let (Some(tw), Some(te), Some(tm)) = (tw, te, tm) {
             self.stats
                 .wp_wal_ns
