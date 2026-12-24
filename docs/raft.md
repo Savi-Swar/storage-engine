@@ -274,8 +274,19 @@ finished, the log is covered and returns; otherwise it runs the next
 flush itself. The file is written before each flush, because
 `F_FULLFSYNC` on a file with nothing new returns without flushing. It
 assumes what Apple documents: that a full flush on one file makes
-durable everything already handed to the same drive. No power-loss test
-backs that here. Off Apple targets the option changes nothing.
+durable everything already handed to the same drive. That is wider than
+it sounds: the plain `fsync` must have handed the drive not only the
+log's new bytes but the file's new length and extents, since the flush
+that covers the log is asked for on another file. No power-loss test
+backs any of that here, and every laptop figure measured with the option
+carries that caveat. Nothing checks that the flush file is on the same
+volume as the logs; pointing it at another drive would make the logs'
+syncs plain `fsync`s. Off Apple targets the option changes nothing.
+
+Measured on Dec 24 (`results/tpcc/2026-12-24-laptop-shared-flush/outcome.md`,
+no power-loss test): the TPC-C workload on the laptop commits 3,604,
+3,618 and 6,424 New-Orders a minute with the option against main's 533,
+554 and 696, on 261 to 441 full flushes a second.
 
 ## Snapshots and log compaction
 

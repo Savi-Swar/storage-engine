@@ -78,7 +78,7 @@ Further limits are listed under [Limits](#limits) and in each section below.
 | Tick aggregates within 1.5x of DuckDB (Jun to Aug item) | 1.5x on the 1B-row set | all 5 queries faster than DuckDB with chunk statistics (q4 2.0 ms against 445 ms); with statistics off q4 is 7.14x slower | met as the query is asked; the scan under q4 is not (Dec 8 slot, not quiet) |
 | Write and space amplification within 20% of RocksDB (Mar to May item) | 20% | scored on Dec 23 against a prediction frozen before any run: 12 jobs on GitHub's `ubuntu-24.04` runners, YCSB A and F, each of this engine's 4 compaction configurations paired with RocksDB (statistics off) on the same runner and read after a settle, every ratio counted. At 10,000,000 operations all 48 ratios are inside on each figure: write 0.95x to 1.19x, space 0.82x to 1.03x. At 1,000,000 operations space is inside in all 48 (0.92x to 1.06x); write is not: 8 of 48 ratios are above 1.20x (up to 1.35x), in 5 of 8 cells. The extra bytes are rewrites of data already in the second level, by compactions into it that read far more of it than RocksDB's did; the configuration matched to RocksDB (one thread, min-overlap) passes all 4 of its cells on both figures. Earlier laptop and runner studies: [Compaction study](#compaction-study) | not met: write at 1,000,000 operations (5 of 8 cells outside); met on write at 10,000,000 and on space at both sizes ([outcome](results/amp-20/2026-12-23-scored/outcome.md)) |
 | Backup and restore of 1TB under 30 minutes (Sep to Nov item) | 30 min | not measured: no machine here holds 1 TiB. Projected from 8 GiB copies on hosted runners (12 rounds on 4 runners): backup 88 min, restore 89 min per TiB, at 0.92 or more of each round's plain-copy rate (results/backup-runner/2026-12-23-scored/outcome.md) | not measured; the projection is about 3 times the target |
-| TPC-C-style 10k tpmC-equivalent on 5 nodes (Jun to Aug item) | 10k | 24,035 tpmC-equivalent with the Raft log fsynced, with all 5 nodes and the 32 terminals on one 4-vCPU GitHub runner (median of 3, 23,679 to 24,039; 10 warehouses; there a 4 KiB append and fsync takes 0.26 ms at the median, so the provider's cache acknowledges it, and whether that is stable media is not measured); 0 consistency violations, 0 unknown outcomes. On the laptop, where every sync is a full cache flush: 377 on Dec 4, 626 to 669 after the compaction fix | met on a runner; not on the laptop |
+| TPC-C-style 10k tpmC-equivalent on 5 nodes (Jun to Aug item) | 10k | 24,035 tpmC-equivalent with the Raft log fsynced, with all 5 nodes and the 32 terminals on one 4-vCPU GitHub runner (median of 3, 23,679 to 24,039; 10 warehouses; there a 4 KiB append and fsync takes 0.26 ms at the median, so the provider's cache acknowledges it, and whether that is stable media is not measured); 0 consistency violations, 0 unknown outcomes. On the laptop, where every sync is a full cache flush: 377 on Dec 4, 626 to 669 after the compaction fix; on Dec 24, with one cache flush shared by all 18 logs and no power-loss test, 3,618 (median of 3 seeds, 3,604 to 6,424, beside main's 554 in the same pass) | met on a runner; not on the laptop |
 
 ## Results
 
@@ -416,6 +416,26 @@ outcomes and no transaction given up. That runner's disk completes a
 cache flush allows about 250 a second for the whole disk, which is why
 the same code commits 626 to 669 there. The prediction put the median
 at 2,000 to 20,000 and was too low (`outcome.md` in that directory).
+
+**A shared cache flush, on the laptop (Dec 24).** One more attempt at
+the laptop figure, the prediction pushed before the run
+(`results/tpcc/2026-12-24-laptop-shared-flush/`). With `--shared-flush`
+each Raft log calls plain `fsync` on its own file and then waits for one
+full flush shared by all 5 processes, so one flush covers every log
+that was waiting; the commit index is also written without a sync of
+its own. One pass on a quiet laptop under a HARD lock, every quiet gate
+met, alternating with main `a70ddcd`: main 533, 554 and 696
+tpmC-equivalent, the change 3,604, 3,618 and 6,424, which is 6.5 to 9.2
+times main seed by seed. The median, 3,618, is 2.8x short of the 10k
+target, so the row stays missed on the laptop, as predicted. All six
+runs passed the consistency check with 0 violations and 0 unknown
+outcomes. The third seed's drive completed 441 full flushes a second
+against 261 in the other two; neither probe reproduces that and the
+outcome does not explain it. **No power was cut**: the option relies on
+a full flush on one file making durable what `fsync` already handed the
+same drive from the other files, which Apple documents and this does not
+test, and it is off by default. Two of the five predictions missed,
+both upward (`outcome.md` in that directory).
 
 ## Tick-stream ingest
 
