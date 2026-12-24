@@ -1558,6 +1558,20 @@ mod tests {
                     let mut n = RawNode::new(cfg, st);
                     let state = n.election_rng_seeded();
                     assert_eq!(state, election_rng(shape(clock, id), id));
+                    // The live generator, not only the record: `new` drew a
+                    // few timeouts from `state` with the node's own step.
+                    let live = n.rng;
+                    n.rng = state;
+                    let seeded_from_state = (0..=4).any(|_| {
+                        let hit = n.rng == live;
+                        n.next_rand();
+                        hit
+                    });
+                    assert!(
+                        seeded_from_state,
+                        "{name} at {clock}: node {id}'s live timer is not seeded from {state:#x}"
+                    );
+                    n.rng = live;
                     let (_, draws) = n.election_draws(12);
                     assert!(
                         runs.insert(draws),
@@ -1574,6 +1588,17 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// The one pair of ids `election_rng`'s doc names for seed 0: the id
+    /// whose mix is 0 shares the constant's state with the id whose mix is
+    /// the constant.
+    #[test]
+    fn election_rng_has_its_documented_collision_pair() {
+        let (a, b) = (0x83e8_2e7f_fba8_4e44, 0x2f16_7239_2d21_9359);
+        assert_ne!(election_rng(0, a), 0);
+        assert_eq!(election_rng(0, a), election_rng(0, b));
+        assert_eq!(election_rng(0, a), 0x9e37_79b9_7f4a_7c15);
     }
 
     thread_local! {
