@@ -181,6 +181,12 @@ enum Cmd {
         /// Skip fsync on the Raft log (tests only; unsafe for durability).
         #[arg(long)]
         no_sync: bool,
+        /// Share the drive-cache flush behind each Raft log sync with every
+        /// rkv process given the same file, which must be on the volume the
+        /// logs are on. Matters on macOS, where a sync flushes the whole
+        /// drive cache; elsewhere the logs sync as without it.
+        #[arg(long)]
+        shared_flush: Option<PathBuf>,
         /// Honour fault-injection requests from the jepsen harness.
         #[arg(long)]
         chaos: bool,
@@ -438,6 +444,7 @@ fn main() {
             election_tick,
             snapshot_threshold,
             no_sync,
+            shared_flush,
             chaos,
             clock_skew_ms,
             join,
@@ -465,6 +472,7 @@ fn main() {
             cfg.election_tick = election_tick;
             cfg.snapshot_threshold = snapshot_threshold;
             cfg.sync = !no_sync;
+            cfg.shared_flush = shared_flush;
             cfg.chaos = chaos;
             cfg.join = join;
             cfg.trace_mb = trace_mb;

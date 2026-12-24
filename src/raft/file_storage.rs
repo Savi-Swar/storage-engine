@@ -46,6 +46,9 @@ struct Inner {
     rewrite_bytes: u64,
     sync: bool,
     dirty: bool,
+    /// If set, `sync` shares one drive-cache flush with every other log
+    /// that opened the same file (`crate::shared_flush`).
+    shared: Option<crate::shared_flush::SharedFlush>,
 }
 
 /// Clone shares the same underlying log.
@@ -118,6 +121,7 @@ impl FileStorage {
                 rewrite_bytes: 64 << 20,
                 sync,
                 dirty: false,
+                shared: None,
             })),
         };
         if fresh {
@@ -129,6 +133,13 @@ impl FileStorage {
             inner.sync_now()?;
         }
         Ok(s)
+    }
+
+    /// From now on `sync` makes the log durable through `shared`: a plain
+    /// `fsync` of the log, then one drive-cache flush that may also serve
+    /// other logs. The rewrite of the whole file still syncs on its own.
+    pub fn set_shared_flush(&self, shared: crate::shared_flush::SharedFlush) {
+        self.inner.lock().shared = Some(shared);
     }
 
     /// Rewrite threshold in bytes (default 64 MiB). Tests use a small one.
@@ -296,7 +307,10 @@ impl Inner {
 
     fn sync_now(&mut self) -> Result<()> {
         if self.dirty && self.sync {
-            self.file.sync_all().map_err(io)?;
+            match &self.shared {
+                Some(s) => s.sync(&self.file).map_err(io)?,
+                None => self.file.sync_all().map_err(io)?,
+            }
         }
         self.dirty = false;
         Ok(())
