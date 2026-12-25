@@ -2509,7 +2509,11 @@ mod wal_failure_tests {
                     })
                 })
                 .collect();
+            // A writer that died before queueing fails the test here; it
+            // does not hang it.
+            let t0 = std::time::Instant::now();
             while db.inner.queue.lock().len() < WRITERS {
+                assert!(t0.elapsed() < Duration::from_secs(60), "writers queued");
                 std::thread::sleep(Duration::from_millis(1));
             }
             drop(held);

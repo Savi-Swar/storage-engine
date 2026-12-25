@@ -147,12 +147,15 @@ stops replay at the first batch of two or more records, so a database
 written by the new code should not be opened by an older build. A write
 or sync that fails has its bytes cut back off the file before anything
 else is appended. If that cut fails the writer refuses further writes
-and the database starts no new log, by `flush` or otherwise, until it is
-reopened: a new log would take writes that reuse the sequence numbers of
-whatever the failed write left in the old one. What it left may include
-whole batches, and a reopen replays those though their callers were told
-the write failed, so a failed write's outcome is not known until the
-reopen (`src/wal.rs`, `tests/wal_batch_atomic.rs`,
+and the database starts no new log until it is reopened: a new log would
+take writes that reuse the sequence numbers of whatever the failed write
+left in the old one. A `flush` with data in the memtable fails for that
+reason. With an empty memtable there is nothing to move to a new log, so
+`flush` and a checkpoint return without error; no log is started, and
+the checkpoint does not hold the failed write. What the failed write
+left may include whole batches, and a reopen replays those though their
+callers were told the write failed, so a failed write's outcome is not
+known until the reopen (`src/wal.rs`, `tests/wal_batch_atomic.rs`,
 `db::wal_failure_tests`).
 
 ### 4.3 MANIFEST
