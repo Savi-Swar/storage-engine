@@ -162,23 +162,26 @@ Limits of this scan, stated:
   byte makes the first key length read 7,715 and the value length 97;
   the lengths add up, and the bytes then read as the key are the second
   key. The key scan yields the second key alone and reports nothing,
-  where a scan with values reports a checksum mismatch. With ordinary
-  keys it takes three flipped bits. Closing this needs an entry count
+  where a scan with values reports a checksum mismatch. No one-bit case
+  with ordinary keys is known. Closing this needs an entry count
   for each block under the index's checksum, which is a change of the
   table format and is not made here.
 - A torn log write can leave a size column without its chunk. The
   engine's log holds one record a key and replays every whole record, so
   a write of several keys is not all-or-nothing against a cut inside it
-  (power loss, or a disk that fills part-way through the write; a killed
-  process does not tear a write). That is a limit of `Db::write_batch`
+  (power loss, or a disk that fills part-way through the write; a kill
+  can also land inside a `write(2)` on Linux, where the review of PR 197
+  saw a killed process leave a 1 GiB write partly written, and the kill
+  test below, with writes of a few kilobytes, did not hit that). That is
+  a limit of `Db::write_batch`
   on main, and it already applied to a chunk and its statistics key. The
   writer puts a chunk's size column first and the chunk last, so the
   state a cut leaves is a `tz/` key with no chunk, which the size scan
   reports as an error for that symbol; it does not answer with a wrong
   count (`a_log_cut_inside_a_write_never_gives_a_wrong_count` in
-  `tests/ts_sizes.rs`, which cuts the log at 51 lengths). After a
-  process is killed mid-load every chunk has its size column
-  (`a_killed_load_leaves_every_chunk_with_its_size_column`).
+  `tests/ts_sizes.rs`, which cuts the log at 51 lengths). In the kill
+  test, after a process is killed mid-load every chunk has its size
+  column (`a_killed_load_leaves_every_chunk_with_its_size_column`).
 - A well-formed `tz/` value is trusted to be the size column of the chunk
   with the same key suffix. If a chunk value were replaced under its key
   without its `tz/` value (a writer from before the chunk numbering

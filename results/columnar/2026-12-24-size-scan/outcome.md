@@ -11,8 +11,9 @@ store was loaded with it before the slot (`scored/build-record.txt`,
 
 ## Verdicts
 
-1. **The scan under q4: met**, by the three conditions the prediction
-   set.
+1. **The scan under q4: met via a covering count/volume column
+   (+1.58 B/row)**, by the three conditions the prediction set. The row
+   is not plain "met"; how it reads is below the two verdicts.
    - The larger of the engine's two statistics-off medians is 182.5 ms
      and the smaller of DuckDB's two is 367 ms: 0.50x, against a bar of
      1.5x. The pairing kindest to the engine is 141.6 ms against 413 ms,
@@ -24,6 +25,17 @@ store was loaded with it before the slot (`scored/build-record.txt`,
    answers for all five queries, and the statistics-off q4 medians, 182.5
    and 141.6 ms, are under 1,589 ms. CI on the merge head is the part
    still to be read at merge time.
+
+**How the row reads** (the control session's ruling after the
+verifier's read, added 2026-12-25 00:10Z): q4 met via a covering count/volume
+column (+1.58 B/row): 0.50x of DuckDB, statistics off. No other
+benchmark query gains; q1 with statistics off is unchanged at about
+200 ms against DuckDB's 13 ms. Torn-write atomicity is pending the WAL
+fix. The reason: the copy serves one projection, count plus the sum of
+sizes over any symbol and window, and q4 is exactly that projection.
+Outside tests, the one caller of the method that reads the copy is
+`tsbench`'s q4. This is not a general columnar scan result, and it does
+not say the engine scans faster than DuckDB.
 
 What "met" covers and what it costs is the next section; read the two
 together.
@@ -49,8 +61,10 @@ sizes, and it is a scan of 1.58 GB where the Dec 8 scan read 10.5 GB.
   `tests/ts_sizes.rs`: 10 of 12 chunks from size columns). That query is
   tested and not timed.
 - **Crash.** A chunk, its statistics and its size column are one write.
-  A process killed mid-load leaves every chunk with its size column
-  (`a_killed_load_leaves_every_chunk_with_its_size_column`). A torn log
+  In the kill test a process killed mid-load leaves every chunk with
+  its size column
+  (`a_killed_load_leaves_every_chunk_with_its_size_column`); that test
+  does not show a kill can never land inside a write. A torn log
   write can leave a size column without its chunk, because the engine's
   log replays every whole record of a write that was cut: that is a
   limit of `Db::write_batch` on main, found while writing these tests,
