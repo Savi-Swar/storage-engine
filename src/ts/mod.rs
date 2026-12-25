@@ -445,7 +445,8 @@ impl<'db> TsWriter<'db> {
         *n += 1;
         let k = chunk_key(symbol, ticks[ticks.len() - 1].ts, ticks[0].ts, *n);
         // The statistics, the size column and the chunk go in one batch, so
-        // none is ever visible without the others.
+        // none is ever visible without the others, to a reader or after a
+        // crash (recovery drops a batch the log does not hold whole).
         if self.size_keys {
             let sizes = size_column_value(&Chunk::parse(&v)?);
             self.size_column_bytes += sizes.len() as u64;

@@ -70,13 +70,13 @@ Further limits are listed under [Limits](#limits) and in each section below.
 | 1M-row range scan under 500 ms | 500 ms | 438 ms best of 3 (RocksDB 470 ms) | met; the RocksDB figure ran with its statistics on ([note](#rocksdb-ran-with-statistics-on)) |
 | Raft replication (Mar to May item, pulled forward) | 3 and 5 nodes | 3-node TCP cluster, first write after a leader stop: median 120 ms over 10 runs; 2,500-seed fault-injection sweep with 0 safety or linearizability violations across 10,555 partitions and 8,983 crashes | implemented |
 | Tick-stream ingest (Dec to Feb item) | 1B tick rows, bytes per row and compression reported | 1B rows at 869k rows/s, 25.5 B/row on disk, 1.61x with LZ4 (one run; 100M rows: 2.73M rows/s median of 3) | done |
-| MVCC snapshots + SI transactions (Jun to Aug item, pulled forward) | zero anomalies at SI | snapshots, atomic batches, optimistic SI and serializable modes, 10 tests incl. write skew and phantoms | single shard implemented |
+| MVCC snapshots + SI transactions (Jun to Aug item, pulled forward) | zero anomalies at SI | snapshots, atomic batches (corrected 2026-12-24: atomic for readers; against a torn log write, which power loss, a full disk or a kill inside the write can leave, only since [PR 197](https://github.com/Savi-Swar/storage-engine/pull/197), see Snapshots and transactions), optimistic SI and serializable modes, 10 tests incl. write skew and phantoms | single shard implemented |
 | Cross-shard transactions (Jun to Aug item) | zero anomalies at SI | two-phase commit over Raft groups (Percolator-style, timestamp oracle in the leftmost shard); concurrent transfers across two shards keep every snapshot total exact; readers finish transactions whose client died; Jepsen transaction mode on real processes: 0 anomalies in the first 8 minutes of fault injection, then the 50-hour campaign found one (run 47379305915, seed 591500001: a stale read; the final total was 814 against 800, 14 too high, consistent with a lost update; 592 audits flagged) | 50 h clean at one commit, one issue open: 50 h of transactional fault campaigns (304 chunks, run 47528535976) at `c468b48` found 0 SI violations and 0 chunks with an unplanned node outage; one possible cause of a crash-test stale read is fixed, not shown to be its cause (below). The first campaign's anomaly is attributed to a snapshot install cut short by a kill (the suspected source; PR 19 repairs an install that a crash interrupted, and PR 20 fixes a separate bug in peer-address learning). Replays of its seed are weak evidence either way: 24 of 24 clean on the code it failed on, 1 failure in 23 after PR 14's fixes, and 24 of 24 clean after PR 19 and PR 20 |
 | SQL subset (Sep to Nov item, pulled forward) | DDL, DML, SELECT with WHERE/GROUP BY/ORDER BY/LIMIT/JOIN, indexes | all of it on the row path, every statement one MVCC transaction; 1,500-step randomized differential test vs an in-memory model | row path done; columnar path and performance not measured |
 | Secondary indexes (Jun to Aug item) | index entries consistent with rows across shards | client-side `IndexedTable` over the cross-shard transactions: row and entries in one transaction, lookups at one snapshot, unique indexes; cluster tests for entries on another shard, moved entries, concurrent writers, racing unique inserts, a coordinator killed mid-commit, and a split inside an index ([Secondary indexes](#secondary-indexes-on-the-sharded-store)) | implemented client-side; no backfill of existing rows; not measured |
 | Range sharding (Mar to May item) | split and merge under load | online split through the shard's Raft log, no data copied; stale clients redirected (corrected 2026-12-13: see Range sharding); cross-shard scans; membership change over the wire; node join, replica moves and rebalance; split by size; merge under concurrent writes with 0 acknowledged writes lost | split, merge, rebalance done (3 to 4 nodes, functional); 10-node throughput target not measured |
 | 10-node cluster at 5M writes/s aggregate (Mar to May item) | 5M writes/s | not measured: this project has no 10 machines. At replication factor 3, 5M client writes/s is about 1.5M replica writes/s per node; one unreplicated node wrote 322k to 547k per second on 4 vCPUs (Dec 22, fillrandom), so even free networking on these runners would fall 2.7x to 4.7x short per node. Exploration (Dec 22, 6 jobs, unscored): 3 replicated nodes and their load client on one 4-vCPU runner reached at most 82,960 writes/s, at 12 shards | not measured; open ([notes](docs/cluster-throughput.md)) |
-| Tick aggregates within 1.5x of DuckDB (Jun to Aug item) | 1.5x on the 1B-row set | all 5 queries faster than DuckDB with chunk statistics (q4 2.0 ms against 445 ms); with statistics off q4 is 7.14x slower. On Dec 24, with each chunk's sizes stored a second time under their own key (1.58 more bytes a row), q4 with statistics off takes 182.5 and 141.6 ms against DuckDB's 413 and 367 ms on a quiet laptop, at most 0.50x; q1 with statistics off has no such copy and is unchanged, 196.6 and 200.1 ms against DuckDB's 13 and 12 ms | met as the query is asked; the scan under q4 was not on Dec 8 (slot not quiet); on Dec 24 q4 is met via a covering count/volume column (+1.58 B/row): at most 0.50x of DuckDB against a 1.5x bar, statistics off. No other benchmark query gains; q1 with statistics off is unchanged at about 200 ms against DuckDB's 13 ms. Torn-write atomicity is pending the WAL fix (PR 197) |
+| Tick aggregates within 1.5x of DuckDB (Jun to Aug item) | 1.5x on the 1B-row set | all 5 queries faster than DuckDB with chunk statistics (q4 2.0 ms against 445 ms); with statistics off q4 is 7.14x slower. On Dec 24, with each chunk's sizes stored a second time under their own key (1.58 more bytes a row), q4 with statistics off takes 182.5 and 141.6 ms against DuckDB's 413 and 367 ms on a quiet laptop, at most 0.50x; q1 with statistics off has no such copy and is unchanged, 196.6 and 200.1 ms against DuckDB's 13 and 12 ms | met as the query is asked; the scan under q4 was not on Dec 8 (slot not quiet); on Dec 24 q4 is met via a covering count/volume column (+1.58 B/row): at most 0.50x of DuckDB against a 1.5x bar, statistics off. No other benchmark query gains; q1 with statistics off is unchanged at about 200 ms against DuckDB's 13 ms. |
 | Write and space amplification within 20% of RocksDB (Mar to May item) | 20% | scored on Dec 23 against a prediction frozen before any run: 12 jobs on GitHub's `ubuntu-24.04` runners, YCSB A and F, each of this engine's 4 compaction configurations paired with RocksDB (statistics off) on the same runner and read after a settle, every ratio counted. At 10,000,000 operations all 48 ratios are inside on each figure: write 0.95x to 1.19x, space 0.82x to 1.03x. At 1,000,000 operations space is inside in all 48 (0.92x to 1.06x); write is not: 8 of 48 ratios are above 1.20x (up to 1.35x), in 5 of 8 cells. The extra bytes are rewrites of data already in the second level, by compactions into it that read far more of it than RocksDB's did; the configuration matched to RocksDB (one thread, min-overlap) passes all 4 of its cells on both figures. Earlier laptop and runner studies: [Compaction study](#compaction-study). **Retry, Dec 24**, on a changed engine (round-robin takes free moves first, a level is scored less its in-flight input, min-overlap is the default pick) against a second prediction frozen before any run: 12 jobs of the same shape, every ratio counted. The row is still not met: 3 of 16 cells fail on write, all with round-robin at 10,000,000 operations (4 of 48 ratios above 1.20x, up to 1.256x, all in the 5 jobs whose runs at that size stalled writers under 100 times); those 3 cells passed on Dec 23 with at most 1.187x, a regression there. The prediction's two secondary claims are met: met for the default configuration (one thread, min-overlap: write 0.963x to 1.062x, space 0.904x to 1.048x in its 4 cells) and met for write at 1,000,000 operations (0 of 48 ratios above 1.20x, up to 1.180x, where Dec 23 had 8 above). Space is inside in all 96 ratios (0.872x to 1.048x) | not met: write at 1,000,000 operations (5 of 8 cells outside); met on write at 10,000,000 and on space at both sizes ([outcome](results/amp-20/2026-12-23-scored/outcome.md)); Dec 24 retry: not met, write at 10,000,000 operations with round-robin (3 of 8 cells outside); secondary claims met for the default configuration and met for write at 1,000,000 operations ([outcome](results/amp-20/2026-12-24-retry/outcome.md)) |
 | Backup and restore of 1TB under 30 minutes (Sep to Nov item) | 30 min | not measured: no machine here holds 1 TiB. Projected from 8 GiB copies on hosted runners (12 rounds on 4 runners): backup 88 min, restore 89 min per TiB, at 0.92 or more of each round's plain-copy rate (results/backup-runner/2026-12-23-scored/outcome.md) | not measured; the projection is about 3 times the target |
 | TPC-C-style 10k tpmC-equivalent on 5 nodes (Jun to Aug item) | 10k | 24,035 tpmC-equivalent with the Raft log fsynced, with all 5 nodes and the 32 terminals on one 4-vCPU GitHub runner (median of 3, 23,679 to 24,039; 10 warehouses; there a 4 KiB append and fsync takes 0.26 ms at the median, so the provider's cache acknowledges it, and whether that is stable media is not measured); 0 consistency violations, 0 unknown outcomes. On the laptop, where every sync is a full cache flush: 377 on Dec 4, 626 to 669 after the compaction fix; on Dec 24, with one cache flush shared by all 18 logs and no power-loss test, 3,618 (median of 3 seeds: 3,604, 3,618 and 6,424, the third unexplained; beside main's 554 in the same pass) | met on a runner; not on the laptop |
@@ -330,11 +330,13 @@ column has a copy, and it serves one projection, count and volume,
 which is q4's: no other benchmark query gains, and q1 with statistics
 off still decodes whole chunks, 196.6 and 200.1 ms against DuckDB's 13
 and 12 ms; a window query for
-count and volume uses the copies too (tested, not timed); and after a
-torn log write a size column can be left without its chunk, which the
-scan reports as an error, because a batch in this engine is not
-all-or-nothing against a cut log (a limit of main, found here, not fixed
-here). Five of six predictions held; DuckDB's second pass was faster
+count and volume uses the copies too (tested, not timed); and when
+this was measured a torn log write could leave a size column without its
+chunk, which the scan reported as an error, because a batch was not
+all-or-nothing against a cut log (a limit of main, found here; fixed in
+[PR 197](https://github.com/Savi-Swar/storage-engine/pull/197), after
+which the test that pinned the limit requires whole writes at every
+cut). Five of six predictions held; DuckDB's second pass was faster
 than predicted (`outcome.md` in that directory). The DuckDB steps were
 started from an agent session's shell, so its q4 was timed again
 afterwards with that session's variables removed and with them set:
@@ -559,6 +561,28 @@ snapshot isolation; read set and scanned ranges too with
 `TxnOptions { serializable: true }`). The loser of a conflict gets
 `Error::Conflict` and retries. Details and the test list in
 [docs/mvcc.md](docs/mvcc.md).
+
+**Correction (2026-12-24): batches and a torn log write.** This README
+listed "atomic batches", and `Db::write_batch` says it applies its puts
+and deletes atomically. What was true until
+[PR 197](https://github.com/Savi-Swar/storage-engine/pull/197): a batch
+was atomic for readers. It was not atomic against a torn log write. The
+log holds one checksummed record a key and recovery replayed every whole
+record, so a log cut between two records of a batch brought back the
+first part of the batch and not the rest. Power loss can cut a log
+there, and so can a disk that fills part-way. So can a kill: on Linux a
+killed process can leave one `write(2)` partly written (seen with a
+large write in that PR's review; not seen on macOS), so "a kill cannot
+tear a write", which this correction first said, is wrong too. No test
+cut a log there; it was found on
+Dec 24 by a test of the tick store's size column, then shown on the plain
+API with a two-put batch. Since that PR every record of a batch except
+its last carries a "more follows" flag, and recovery drops a batch whose
+last record the log does not hold: `tests/wal_batch_atomic.rs` cuts a
+live database's log at every byte of a batch and finds all of it or none.
+Single puts are written as before and older logs replay unchanged. No
+power was cut and no process was killed inside a write in any test here;
+the tests cut a copy of the log.
 
 ## Replicated key-value store
 
@@ -954,7 +978,10 @@ the same kind still log an error and go on: the Raft log append, its hard
 state and sync, and the member list; and a WAL write that fails halfway
 leaves a torn record that a restart stops at, dropping the writes after it
 (the simulator's injected WAL failure writes nothing, so it cannot show
-this). Startup and
+this; fixed on 2026-12-24 in
+[PR 197](https://github.com/Savi-Swar/storage-engine/pull/197): the
+writer cuts a failed write back off the file before anything else is
+appended, and stops writing if it cannot). Startup and
 apply invariants also fail-stop if it recurs: a replica whose engine is
 behind the snapshot its log records rebuilds it at start, and refuses to
 start only if it can't; reads and status refuse while the engine is behind
