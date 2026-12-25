@@ -23,7 +23,11 @@
 //! **A failed write.** If the write or its sync fails, part of the buffer
 //! may be in the file. The writer cuts the file back to its length before
 //! the write, so what follows a failed batch is never appended behind its
-//! remains; if the cut fails too, the writer refuses every later write.
+//! remains; if the cut fails too, the writer refuses every later write,
+//! and the database gives it no successor (`DbInner::rotate`), so nothing
+//! is written until the database is reopened. Whole batches at the front
+//! of the failed write may then be in the file: a reopen replays them,
+//! though their callers were told the write failed.
 
 use crate::coding::{get_u32, get_u64, put_u32, put_u64};
 use crate::error::Result;
@@ -195,6 +199,23 @@ impl WalWriter {
     pub fn sync(&mut self) -> Result<()> {
         self.file.sync_all()?;
         Ok(())
+    }
+
+    /// A failed write could not be cut back off the file. The file may end
+    /// in that write's remains, and this writer takes no more writes.
+    pub(crate) fn is_poisoned(&self) -> bool {
+        self.poisoned
+    }
+
+    /// Test hook for the engine's own tests: from now on a write puts
+    /// `written` bytes of its buffer in the file and fails, and with
+    /// `rollback_fails` the cut back fails too. `None` ends it.
+    #[cfg(test)]
+    pub(crate) fn set_fault(&mut self, fault: Option<(usize, bool)>) {
+        self.fault = fault.map(|(written, rollback_fails)| Fault {
+            written,
+            rollback_fails,
+        });
     }
 
     pub fn bytes_written(&self) -> u64 {

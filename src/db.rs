@@ -1345,6 +1345,17 @@ impl DbInner {
     /// Make the active memtable immutable and start a new WAL. Caller holds
     /// the writer lock.
     fn rotate(&self, w: &mut Writer) -> Result<()> {
+        // A log whose failed write could not be cut back may end in that
+        // write's remains, whole batches included. A new log would take
+        // writes that reuse those batches' sequence numbers, and a crash
+        // before the old log is flushed away would replay both. So a
+        // poisoned log gets no successor: nothing is written until the
+        // database is reopened and recovery has read the old log.
+        if w.wal.is_poisoned() {
+            return Err(Error::Io(std::io::Error::other(
+                "an earlier WAL write failed and could not be undone; reopen the database",
+            )));
+        }
         let new_log = self.versions.new_file_number();
         let new_wal = WalWriter::create(&wal_path(&self.dir, new_log), self.opts.sync)?;
         let old = std::mem::replace(&mut w.wal, new_wal);
@@ -2356,6 +2367,219 @@ mod write_path_timing_tests {
             before,
             "turned off, nothing more is counted"
         );
+    }
+}
+
+#[cfg(test)]
+mod wal_failure_tests {
+    use super::*;
+
+    /// One record of a 1-byte key and a 1-byte value.
+    const RECORD: u64 = 4 + 4 + 8 + 1 + 4 + 1 + 4 + 1;
+
+    fn log_len(dir: &Path) -> u64 {
+        let logs: Vec<_> = std::fs::read_dir(dir)
+            .unwrap()
+            .map(|e| e.unwrap().path())
+            .filter(|p| p.extension().is_some_and(|x| x == "log"))
+            .collect();
+        assert_eq!(logs.len(), 1, "{logs:?}");
+        std::fs::metadata(&logs[0]).unwrap().len()
+    }
+
+    fn two_puts() -> Vec<WriteOp> {
+        vec![
+            WriteOp::Put(b"b".to_vec(), b"2".to_vec()),
+            WriteOp::Put(b"c".to_vec(), b"3".to_vec()),
+        ]
+    }
+
+    fn set_fault(db: &Db, fault: Option<(usize, bool)>) {
+        rt::lock(&db.inner.writer).wal.set_fault(fault);
+    }
+
+    fn keys(db: &Db) -> Vec<(u8, bool)> {
+        b"abcde"
+            .iter()
+            .map(|k| (*k, db.get(&[*k]).unwrap().is_some()))
+            .collect()
+    }
+
+    /// A batch's write stops after its first record, and the file is cut
+    /// back: the write fails, nothing of it is left, and the database
+    /// goes on, through a flush and a reopen.
+    #[test]
+    fn a_failed_write_that_was_cut_back_leaves_the_db_writable() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = Db::open(dir.path(), Options::default()).unwrap();
+        db.put(b"a", b"1").unwrap();
+        let before = log_len(dir.path());
+        assert_eq!(before, RECORD);
+        set_fault(&db, Some((RECORD as usize, false)));
+        assert!(db.write_batch(two_puts()).is_err());
+        assert_eq!(log_len(dir.path()), before, "the failed write is cut off");
+        set_fault(&db, None);
+        db.put(b"d", b"4").unwrap();
+        assert_eq!(log_len(dir.path()), before + RECORD);
+        let want = vec![
+            (b'a', true),
+            (b'b', false),
+            (b'c', false),
+            (b'd', true),
+            (b'e', false),
+        ];
+        assert_eq!(keys(&db), want);
+        db.flush().unwrap();
+        db.put(b"e", b"5").unwrap();
+        drop(db);
+        let db = Db::open(dir.path(), Options::default()).unwrap();
+        let want = vec![
+            (b'a', true),
+            (b'b', false),
+            (b'c', false),
+            (b'd', true),
+            (b'e', true),
+        ];
+        assert_eq!(keys(&db), want);
+    }
+
+    /// The cut back fails too. The log now ends in the first record of
+    /// the failed batch, so the database takes no write and starts no new
+    /// log, by `flush` or otherwise, until it is reopened. The reopen
+    /// finds the earlier write and nothing of the failed batch.
+    #[test]
+    fn a_log_that_could_not_undo_a_failed_write_stops_the_db_until_reopen() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = Db::open(dir.path(), Options::default()).unwrap();
+        db.put(b"a", b"1").unwrap();
+        set_fault(&db, Some((RECORD as usize, true)));
+        assert!(db.write_batch(two_puts()).is_err());
+        assert_eq!(
+            log_len(dir.path()),
+            2 * RECORD,
+            "the remains are in the file"
+        );
+        set_fault(&db, None);
+        assert!(db.put(b"d", b"4").is_err());
+        let err = db.flush().unwrap_err().to_string();
+        assert!(err.contains("reopen the database"), "{err}");
+        assert!(db.put(b"e", b"5").is_err());
+        assert_eq!(log_len(dir.path()), 2 * RECORD, "one log, nothing added");
+        let want = vec![
+            (b'a', true),
+            (b'b', false),
+            (b'c', false),
+            (b'd', false),
+            (b'e', false),
+        ];
+        assert_eq!(keys(&db), want);
+        drop(db);
+        let db = Db::open(dir.path(), Options::default()).unwrap();
+        assert_eq!(keys(&db), want);
+        db.put(b"e", b"5").unwrap();
+        assert_eq!(db.get(b"e").unwrap(), Some(b"5".to_vec()));
+    }
+
+    /// Eight writes queue up while the writer is held, so they are one
+    /// commit group whatever the machine: one `write(2)` with eight
+    /// batches side by side. The log cut at any byte holds each batch
+    /// whole or not at all, and every count of whole batches from none to
+    /// all is seen, so no flag ties one write to its neighbour's.
+    #[test]
+    fn every_write_of_one_commit_group_comes_back_whole_or_not_at_all() {
+        const WRITERS: usize = 8;
+        const KEYS: usize = 3;
+        const GROUPS: usize = 3;
+        let dir = tempfile::tempdir().unwrap();
+        let db = Arc::new(Db::open(dir.path(), Options::default()).unwrap());
+        for g in 0..GROUPS {
+            let before = db.stats().group_commits;
+            let held = rt::lock(&db.inner.writer);
+            let hs: Vec<_> = (0..WRITERS)
+                .map(|t| {
+                    let db = db.clone();
+                    std::thread::spawn(move || {
+                        let ops = (0..KEYS)
+                            .map(|k| {
+                                let key = format!("g{g}/t{t}/k{k}");
+                                WriteOp::Put(key.into_bytes(), vec![b'v'; 9])
+                            })
+                            .collect();
+                        db.write_batch(ops).unwrap();
+                    })
+                })
+                .collect();
+            while db.inner.queue.lock().len() < WRITERS {
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            drop(held);
+            for h in hs {
+                h.join().unwrap();
+            }
+            assert_eq!(db.stats().group_commits - before, 1, "one group");
+        }
+        let logs: Vec<_> = std::fs::read_dir(dir.path())
+            .unwrap()
+            .map(|e| e.unwrap().path())
+            .filter(|p| p.extension().is_some_and(|x| x == "log"))
+            .collect();
+        assert_eq!(logs.len(), 1, "{logs:?}");
+        let data = std::fs::read(&logs[0]).unwrap();
+        let scratch = tempfile::tempdir().unwrap();
+        let p = scratch.path().join("cut.log");
+        let mut seen = std::collections::BTreeSet::new();
+        for cut in 0..=data.len() {
+            std::fs::write(&p, &data[..cut]).unwrap();
+            let r = crate::wal::read_wal(&p).unwrap();
+            let mut per_batch = std::collections::BTreeMap::new();
+            for rec in &r.records {
+                // "g0/t3/k1" is of batch "g0/t3".
+                *per_batch
+                    .entry(rec.key[..rec.key.len() - 3].to_vec())
+                    .or_insert(0usize) += 1;
+            }
+            for (batch, n) in &per_batch {
+                let batch = String::from_utf8_lossy(batch);
+                assert_eq!(*n, KEYS, "cut {cut}: batch {batch} has {n} records");
+            }
+            seen.insert(per_batch.len());
+        }
+        let all: std::collections::BTreeSet<usize> = (0..=GROUPS * WRITERS).collect();
+        assert_eq!(seen, all);
+    }
+
+    /// The limit that is left: every byte of the batch reached the file,
+    /// then the write failed and so did the cut. The caller is told the
+    /// write failed and this process never shows it, but a reopen replays
+    /// it whole. A failed write's outcome is not known until then.
+    #[test]
+    fn a_failed_write_left_whole_in_the_log_comes_back_whole_after_reopen() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = Db::open(dir.path(), Options::default()).unwrap();
+        db.put(b"a", b"1").unwrap();
+        set_fault(&db, Some((usize::MAX, true)));
+        assert!(db.write_batch(two_puts()).is_err());
+        set_fault(&db, None);
+        let want = vec![
+            (b'a', true),
+            (b'b', false),
+            (b'c', false),
+            (b'd', false),
+            (b'e', false),
+        ];
+        assert_eq!(keys(&db), want);
+        assert!(db.flush().is_err());
+        assert!(db.put(b"d", b"4").is_err());
+        drop(db);
+        let db = Db::open(dir.path(), Options::default()).unwrap();
+        let want = vec![
+            (b'a', true),
+            (b'b', true),
+            (b'c', true),
+            (b'd', false),
+            (b'e', false),
+        ];
+        assert_eq!(keys(&db), want);
     }
 }
 

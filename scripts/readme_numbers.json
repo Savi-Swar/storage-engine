@@ -4823,7 +4823,7 @@
    ]
   },
   {
-   "text": "(corrected 2026-12-24: atomic for readers and against a process kill; against a torn log write only since [PR 197]",
+   "text": "(corrected 2026-12-24: atomic for readers; against a torn log write, which power loss, a full disk or a kill inside the write can leave, only since [PR 197]",
    "checks": [
     {
      "value": "2026",
