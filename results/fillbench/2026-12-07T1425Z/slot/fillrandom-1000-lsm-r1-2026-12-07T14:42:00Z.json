@@ -36,7 +36,7 @@
     "battery_pct": "100",
     "charging": "true",
     "therm": "Note: No thermal warning level has been recorded Note: No performance warning level has been recorded Note: No CPU power status has been recorded ",
-    "top10": " %CPU    RSS COMM\n  7.6  34512 /System/Library/CoreServices/loginwindow.app/Contents/MacOS/loginwindow\n  2.2 162224 /Users/savi/Library/Application Support/Claude/claude-code/2.1.334/0a42002829ef/claude.app/Contents/MacOS/claude\n  1.5  19504 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer\n  0.7  35504 /System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/Metadata.framework/Versions/A/Support/mds_stores\n  0.4 351216 /Users/savi/Library/Application Support/Claude/claude-code/2.1.334/0a42002829ef/claude.app/Contents/MacOS/claude\n  0.4  29648 /System/Library/CoreServices/ControlCenter.app/Contents/MacOS/ControlCenter\n  0.3  24016 /System/Library/CoreServices/Finder.app/Contents/MacOS/Finder\n  0.3   7440 bash\n  0.2  16432 /usr/libexec/runningboardd\n  0.2   7328 /usr/libexec/opendirectoryd"
+    "top10": " %CPU    RSS COMM\n  7.6  34512 system\n  2.2 162224 claude/session\n  1.5  19504 system\n  0.7  35504 system\n  0.4 351216 claude/session\n  0.4  29648 system\n  0.3  24016 system\n  0.3   7440 system\n  0.2  16432 system\n  0.2   7328 system"
   },
   "after": {
     "uptime": " 9:42  up 3 days, 20:24, 1 user, load averages: 1.84 1.89 1.95",
@@ -49,6 +49,6 @@
     "battery_pct": "100",
     "charging": "true",
     "therm": "Note: No thermal warning level has been recorded Note: No performance warning level has been recorded Note: No CPU power status has been recorded ",
-    "top10": " %CPU    RSS COMM\n  1.8  12112 /usr/libexec/locationd\n  1.0   4656 /usr/libexec/opendirectoryd\n  0.9   3584 /usr/sbin/notifyd\n  0.5   9008 /usr/libexec/logd\n  0.4   2384 bash\n  0.4 164000 /Users/savi/Library/Application Support/Claude/claude-code/2.1.334/0a42002829ef/claude.app/Contents/MacOS/claude\n  0.3 140832 /Applications/Claude.app/Contents/MacOS/Claude\n  0.3  11376 /sbin/launchd\n  0.3  12864 /usr/libexec/searchpartyd\n  0.2   3840 /System/Library/CoreServices/powerd.bundle/powerd"
+    "top10": " %CPU    RSS COMM\n  1.8  12112 system\n  1.0   4656 system\n  0.9   3584 system\n  0.5   9008 system\n  0.4   2384 system\n  0.4 164000 claude/session\n  0.3 140832 claude/session\n  0.3  11376 system\n  0.3  12864 system\n  0.2   3840 system"
   }
 }

@@ -36,7 +36,7 @@
     "battery_pct": "100",
     "charging": "true",
     "therm": "Note: No thermal warning level has been recorded Note: No performance warning level has been recorded Note: No CPU power status has been recorded ",
-    "top10": " %CPU    RSS COMM\n  2.7  16192 /usr/sbin/bluetoothd\n  1.1   7184 /usr/libexec/opendirectoryd\n  0.9   9712 /usr/libexec/searchpartyd\n  0.8  21728 /usr/libexec/sharingd\n  0.6  11984 /usr/libexec/locationd\n  0.6   3200 /usr/libexec/milod\n  0.6   9184 /usr/libexec/rapportd\n  0.5   6032 /usr/libexec/nearbyd\n  0.5  18144 /usr/libexec/logd\n  0.4   7312 bash"
+    "top10": " %CPU    RSS COMM\n  2.7  16192 system\n  1.1   7184 system\n  0.9   9712 system\n  0.8  21728 system\n  0.6  11984 system\n  0.6   3200 system\n  0.6   9184 system\n  0.5   6032 system\n  0.5  18144 system\n  0.4   7312 system"
   },
   "after": {
     "uptime": "10:03  up 3 days, 20:45, 1 user, load averages: 1.63 2.39 2.22",
@@ -49,6 +49,6 @@
     "battery_pct": "100",
     "charging": "true",
     "therm": "Note: No thermal warning level has been recorded Note: No performance warning level has been recorded Note: No CPU power status has been recorded ",
-    "top10": " %CPU    RSS COMM\n  0.1  37776 /System/Library/CoreServices/ControlCenter.app/Contents/MacOS/ControlCenter\n  0.1   2176 /opt/homebrew/opt/postgresql@17/bin/postgres\n  0.1   1952 /usr/libexec/clocksyncd\n  0.1   3728 /usr/libexec/syspolicyd\n  0.1  42368 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer\n  0.0    976 sleep\n  0.0    976 sleep\n  0.0    976 sleep\n  0.0    976 sleep\n  0.0    224 sleep"
+    "top10": " %CPU    RSS COMM\n  0.1  37776 system\n  0.1   2176 other\n  0.1   1952 system\n  0.1   3728 system\n  0.1  42368 system\n  0.0    976 system\n  0.0    976 system\n  0.0    976 system\n  0.0    976 system\n  0.0    224 system"
   }
 }

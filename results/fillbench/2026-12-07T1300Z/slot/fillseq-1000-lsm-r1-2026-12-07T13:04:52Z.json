@@ -36,7 +36,7 @@
     "battery_pct": "100",
     "charging": "true",
     "therm": "Note: No thermal warning level has been recorded Note: No performance warning level has been recorded Note: No CPU power status has been recorded ",
-    "top10": " %CPU    RSS COMM\n  1.7 100976 /Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Versions/158.0.8127.108/Helpers/Google Chrome Helper (Aperitif).app/Contents/MacOS/Google Chrome Helper (Aperitif)\n  1.1 367120 /Applications/Google Chrome.app/Contents/MacOS/Google Chrome\n  0.8 422576 /Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Versions/158.0.8127.108/Helpers/Google Chrome Helper (Aperitif Renderer).app/Contents/MacOS/Google Chrome Helper (Aperitif Renderer)\n  0.7 291984 /Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Versions/158.0.8127.108/Helpers/Google Chrome Helper (Aperitif Renderer).app/Contents/MacOS/Google Chrome Helper (Aperitif Renderer)\n  0.3 284560 /Users/savi/Library/Application Support/Claude/claude-code/2.1.334/0a42002829ef/claude.app/Contents/MacOS/claude\n  0.2   7936 bash\n  0.2  38224 /System/Library/DriverExtensions/com.apple.DriverKit-AppleBCMWLAN.dext/com.apple.DriverKit-AppleBCMWLAN\n  0.2   6464 /usr/libexec/opendirectoryd\n  0.1   3552 /usr/sbin/notifyd\n  0.1 147792 /Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Versions/158.0.8127.108/Helpers/Google Chrome Helper (Aperitif Renderer).app/Contents/MacOS/Google Chrome Helper (Aperitif Renderer)"
+    "top10": " %CPU    RSS COMM\n  1.7 100976 browser\n  1.1 367120 browser\n  0.8 422576 browser\n  0.7 291984 browser\n  0.3 284560 claude/session\n  0.2   7936 system\n  0.2  38224 system\n  0.2   6464 system\n  0.1   3552 system\n  0.1 147792 browser"
   },
   "after": {
     "uptime": " 8:04  up 3 days, 18:46, 1 user, load averages: 2.21 2.34 2.44",
@@ -49,6 +49,6 @@
     "battery_pct": "100",
     "charging": "true",
     "therm": "Note: No thermal warning level has been recorded Note: No performance warning level has been recorded Note: No CPU power status has been recorded ",
-    "top10": " %CPU    RSS COMM\n  0.5  15648 /usr/sbin/bluetoothd\n  0.5  12960 /usr/libexec/searchpartyd\n  0.5  14112 /usr/libexec/locationd\n  0.3 207984 /Users/savi/Library/Application Support/Claude/claude-code/2.1.334/0a42002829ef/claude.app/Contents/MacOS/claude\n  0.1  28224 /Applications/Raycast.app/Contents/MacOS/Raycast\n  0.1  27760 /System/Library/CoreServices/ControlCenter.app/Contents/MacOS/ControlCenter\n  0.1   5584 /usr/libexec/syspolicyd\n  0.1   1968 /usr/libexec/clocksyncd\n  0.1 105712 /Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Versions/158.0.8127.108/Helpers/Google Chrome Helper (Aperitif Renderer).app/Contents/MacOS/Google Chrome Helper (Aperitif Renderer)\n  0.0    208 sleep"
+    "top10": " %CPU    RSS COMM\n  0.5  15648 system\n  0.5  12960 system\n  0.5  14112 system\n  0.3 207984 claude/session\n  0.1  28224 other\n  0.1  27760 system\n  0.1   5584 system\n  0.1   1968 system\n  0.1 105712 browser\n  0.0    208 system"
   }
 }

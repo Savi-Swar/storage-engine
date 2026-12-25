@@ -179,7 +179,7 @@ every round as the drift control (`ab.jsonl`, `ab-summary.json`, from
 `scripts/fillprofile_ab.py`). A run is flagged if it starts at load above
 3.0 or with a foreign process over 50% CPU, or (a rule added afterwards) on
 battery. Round 6 is flagged (start loads 5.92 and 4.42; its third run started at 2.94 and is flagged for battery), and so is round 5's RocksDB
-run (airportd). The machine left AC power at 15:51Z, so those same runs,
+run (a system network process). The machine left AC power at 15:51Z, so those same runs,
 and no others, also ran on battery. The profiled runs all ran on AC.
 
 In the 5 clean pairs, main after PR 57 was faster in all 5. The median was
@@ -609,8 +609,8 @@ no overlap between the engines' throughput ranges. Every step started at a
 no change of power or thermal state. 13 of the 24 steps ran with the gate
 not met. In all 13 the memory compressor held 4,132 to 5,152 MB against the
 gate's 4,096 MB, with 51% or more of memory free; in 12 that was the only
-reason, and in one (`fillrandom-100-rocksdb-r3`) `signpost_reporter` and
-`spotlightknowledged` were also over 50% CPU. They are flagged, not dropped.
+reason, and in one (`fillrandom-100-rocksdb-r3`) two system processes
+were also over 50% CPU. They are flagged, not dropped.
 In every cell each unflagged RocksDB run (4 of 12) is faster than every run
 of this engine, so the result does not rest on the flagged runs. (Several
 medians are flagged runs; neither of the two runs the sampler saw
@@ -619,8 +619,8 @@ contended, below, is a median.) A separate sampler
 every 15 s) took at least one sample in 15 of the 24 steps; the 1000 B
 steps last 3 to 5 s, so 9 steps have none and could have been contended
 unseen. Of the 15 it saw, it found another process at about 100% CPU in two,
-both RocksDB runs: a Chrome renderer in `fillseq-1000-rocksdb-r2` and
-`spotlightknowledged` in `fillrandom-100-rocksdb-r3`. Those are the two
+both RocksDB runs: a browser process in `fillseq-1000-rocksdb-r2` and
+a system indexing process in `fillrandom-100-rocksdb-r3`. Those are the two
 slowest RocksDB runs in their cells (390k and 412k), so if anything they
 narrow the gap. This engine's write and space amplification match the first
 slot's to two decimals.

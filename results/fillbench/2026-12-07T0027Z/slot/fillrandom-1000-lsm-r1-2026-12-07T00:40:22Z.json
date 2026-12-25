@@ -34,7 +34,7 @@
     "battery_pct": "86",
     "charging": "true",
     "therm": "Note: No thermal warning level has been recorded Note: No performance warning level has been recorded Note: No CPU power status has been recorded ",
-    "top10": " %CPU    RSS COMM\n  2.8 360912 /Users/savi/Library/Application Support/Claude/claude-code/2.1.334/0a42002829ef/claude.app/Contents/MacOS/claude\n  2.1 454464 /Users/savi/Library/Application Support/Claude/claude-code/2.1.334/0a42002829ef/claude.app/Contents/MacOS/claude\n  1.2   8320 /usr/libexec/opendirectoryd\n  1.0   4112 /usr/sbin/notifyd\n  0.8  42560 /System/Library/DriverExtensions/com.apple.DriverKit-AppleBCMWLAN.dext/com.apple.DriverKit-AppleBCMWLAN\n  0.6   2384 bash\n  0.5 544912 /Applications/Claude.app/Contents/MacOS/Claude\n  0.4  26752 /usr/libexec/logd\n  0.3  20752 /sbin/launchd\n  0.3   6720 /usr/libexec/configd"
+    "top10": " %CPU    RSS COMM\n  2.8 360912 claude/session\n  2.1 454464 claude/session\n  1.2   8320 system\n  1.0   4112 system\n  0.8  42560 system\n  0.6   2384 system\n  0.5 544912 claude/session\n  0.4  26752 system\n  0.3  20752 system\n  0.3   6720 system"
   },
   "after": {
     "uptime": "19:40  up 3 days,  6:22, 1 user, load averages: 2.70 3.12 2.80",
@@ -47,6 +47,6 @@
     "battery_pct": "86",
     "charging": "true",
     "therm": "Note: No thermal warning level has been recorded Note: No performance warning level has been recorded Note: No CPU power status has been recorded ",
-    "top10": " %CPU    RSS COMM\n  3.3 295360 /Users/savi/Library/Application Support/Claude/claude-code/2.1.334/0a42002829ef/claude.app/Contents/MacOS/claude\n  1.3 886576 /Applications/Claude.app/Contents/Frameworks/Claude Helper (Renderer).app/Contents/MacOS/Claude Helper (Renderer)\n  0.9 289040 /Applications/Google Chrome.app/Contents/MacOS/Google Chrome\n  0.6 408752 /Applications/Claude.app/Contents/MacOS/Claude\n  0.3   4752 /usr/libexec/configd\n  0.3  13056 /usr/libexec/runningboardd\n  0.2 257712 /Users/savi/Library/Application Support/Claude/claude-code/2.1.334/0a42002829ef/claude.app/Contents/MacOS/claude\n  0.1 232848 /Users/savi/Library/Application Support/Claude/claude-code/2.1.334/0a42002829ef/claude.app/Contents/MacOS/claude\n  0.1   7456 /usr/libexec/syspolicyd\n  0.1   4656 /System/Library/PrivateFrameworks/CoreDuetContext.framework/Resources/contextstored"
+    "top10": " %CPU    RSS COMM\n  3.3 295360 claude/session\n  1.3 886576 claude/session\n  0.9 289040 browser\n  0.6 408752 claude/session\n  0.3   4752 system\n  0.3  13056 system\n  0.2 257712 claude/session\n  0.1 232848 claude/session\n  0.1   7456 system\n  0.1   4656 system"
   }
 }

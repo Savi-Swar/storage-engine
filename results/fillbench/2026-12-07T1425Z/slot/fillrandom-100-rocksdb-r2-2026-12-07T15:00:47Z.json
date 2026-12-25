@@ -36,7 +36,7 @@
     "battery_pct": "100",
     "charging": "true",
     "therm": "Note: No thermal warning level has been recorded Note: No performance warning level has been recorded Note: No CPU power status has been recorded ",
-    "top10": " %CPU    RSS COMM\n  8.5  16672 /sbin/launchd\n  0.6 222112 /Users/savi/Library/Application Support/Claude/claude-code/2.1.334/0a42002829ef/claude.app/Contents/MacOS/claude\n  0.5  93776 /Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Versions/158.0.8127.108/Helpers/Google Chrome Helper (Aperitif).app/Contents/MacOS/Google Chrome Helper (Aperitif)\n  0.4  16480 /usr/sbin/bluetoothd\n  0.4  47744 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer\n  0.4 401488 /Applications/Google Chrome.app/Contents/MacOS/Google Chrome\n  0.2   7024 bash\n  0.2   3984 /usr/libexec/configd\n  0.1   2368 bash\n  0.1  11536 /usr/libexec/locationd"
+    "top10": " %CPU    RSS COMM\n  8.5  16672 system\n  0.6 222112 claude/session\n  0.5  93776 browser\n  0.4  16480 system\n  0.4  47744 system\n  0.4 401488 browser\n  0.2   7024 system\n  0.2   3984 system\n  0.1   2368 system\n  0.1  11536 system"
   },
   "after": {
     "uptime": "10:01  up 3 days, 20:43, 1 user, load averages: 3.56 2.87 2.34",
@@ -49,6 +49,6 @@
     "battery_pct": "100",
     "charging": "true",
     "therm": "Note: No thermal warning level has been recorded Note: No performance warning level has been recorded Note: No CPU power status has been recorded ",
-    "top10": " %CPU    RSS COMM\n  1.0   5344 /usr/libexec/opendirectoryd\n  0.7   3728 /usr/sbin/notifyd\n  0.3  15616 /sbin/launchd\n  0.3  46272 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer\n  0.3  12576 /usr/libexec/logd\n  0.3   2384 bash\n  0.2  15792 /usr/sbin/bluetoothd\n  0.1   3040 /usr/sbin/cfprefsd\n  0.1  90432 /Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Versions/158.0.8127.108/Helpers/Google Chrome Helper (Aperitif).app/Contents/MacOS/Google Chrome Helper (Aperitif)\n  0.1  21344 /usr/libexec/sharingd"
+    "top10": " %CPU    RSS COMM\n  1.0   5344 system\n  0.7   3728 system\n  0.3  15616 system\n  0.3  46272 system\n  0.3  12576 system\n  0.3   2384 system\n  0.2  15792 system\n  0.1   3040 system\n  0.1  90432 browser\n  0.1  21344 system"
   }
 }

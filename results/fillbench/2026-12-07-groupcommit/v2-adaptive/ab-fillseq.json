@@ -41,12 +41,12 @@
    "clean": false,
    "flags": {
     "a": [
-     "busy: duetexpertd",
+     "busy: system",
      "on battery"
     ],
     "b": [
      "start load 3.81",
-     "busy: Claude Helper (Renderer)",
+     "busy: claude/session",
      "on battery"
     ]
    }
@@ -89,7 +89,7 @@
     "round": 2,
     "writes_per_sec": 515903.4077274108,
     "flags": [
-     "busy: Claude Helper (Renderer)",
+     "busy: claude/session",
      "on battery"
     ]
    },

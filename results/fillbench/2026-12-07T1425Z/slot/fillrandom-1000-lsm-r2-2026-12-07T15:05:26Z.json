@@ -36,7 +36,7 @@
     "battery_pct": "100",
     "charging": "true",
     "therm": "Note: No thermal warning level has been recorded Note: No performance warning level has been recorded Note: No CPU power status has been recorded ",
-    "top10": " %CPU    RSS COMM\n  1.1   8112 /usr/libexec/opendirectoryd\n  0.7   4000 /usr/sbin/notifyd\n  0.5 216784 /Users/savi/Library/Application Support/Claude/claude-code/2.1.334/0a42002829ef/claude.app/Contents/MacOS/claude\n  0.3   2352 bash\n  0.3  16304 /usr/sbin/bluetoothd\n  0.2  19488 /sbin/launchd\n  0.2   7264 bash\n  0.2  42976 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer\n  0.2  19904 /usr/libexec/logd\n  0.1  21728 /usr/libexec/sharingd"
+    "top10": " %CPU    RSS COMM\n  1.1   8112 system\n  0.7   4000 system\n  0.5 216784 claude/session\n  0.3   2352 system\n  0.3  16304 system\n  0.2  19488 system\n  0.2   7264 system\n  0.2  42976 system\n  0.2  19904 system\n  0.1  21728 system"
   },
   "after": {
     "uptime": "10:05  up 3 days, 20:47, 1 user, load averages: 1.83 2.16 2.15",
@@ -49,6 +49,6 @@
     "battery_pct": "100",
     "charging": "true",
     "therm": "Note: No thermal warning level has been recorded Note: No performance warning level has been recorded Note: No CPU power status has been recorded ",
-    "top10": " %CPU    RSS COMM\n  2.9 109840 /Users/savi/Library/Application Support/Claude/claude-code/2.1.334/0a42002829ef/claude.app/Contents/MacOS/claude\n  0.8   5040 /usr/libexec/opendirectoryd\n  0.7 216336 /Applications/Google Chrome.app/Contents/MacOS/Google Chrome\n  0.4   2352 /usr/libexec/sysmond\n  0.3   5136 /System/Library/Frameworks/CoreTelephony.framework/Support/CommCenter\n  0.2  26192 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer\n  0.2  88064 /Users/savi/Library/Application Support/Claude/claude-code/2.1.334/0a42002829ef/claude.app/Contents/MacOS/claude\n  0.1   1632 /usr/libexec/clocksyncd\n  0.1   3616 /usr/sbin/notifyd\n  0.1   8912 /usr/libexec/searchpartyd"
+    "top10": " %CPU    RSS COMM\n  2.9 109840 claude/session\n  0.8   5040 system\n  0.7 216336 browser\n  0.4   2352 system\n  0.3   5136 system\n  0.2  26192 system\n  0.2  88064 claude/session\n  0.1   1632 system\n  0.1   3616 system\n  0.1   8912 system"
   }
 }

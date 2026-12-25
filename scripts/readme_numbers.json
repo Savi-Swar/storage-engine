@@ -891,7 +891,7 @@
     },
     {
      "value": "1",
-     "expr": "f(int(grep('results/2026-12-03/box-before.txt', r'^\\s*[\\d.]+\\s+(\\d+) .*Renderer')) / 1e6, '.0f')"
+     "expr": "f(int(grep('results/2026-12-03/box-before.txt', r'^\\s*[\\d.]+\\s+(\\d+) browser')) / 1e6, '.0f')"
     }
    ]
   },
@@ -1450,7 +1450,7 @@
    ]
   },
   {
-   "text": "The Dec 8 steps were not quiet. The first statistics pass started at a one-minute load of 5.45, right after the 41 s load step, and the second at 7.34, right after DuckDB's run. A process of a Google app (the log cuts its path at",
+   "text": "The Dec 8 steps were not quiet. The first statistics pass started at a one-minute load of 5.45, right after the 41 s load step, and the second at 7.34, right after DuckDB's run. A process of a desktop app (category other: the log cuts its path short)",
    "checks": [
     {
      "value": "8",
@@ -1475,11 +1475,11 @@
    "checks": [
     {
      "value": "38",
-     "expr": "f(float(grep('results/columnar/2026-12-08/query-stats.steps.txt', r'cpu ([\\d.]+)% rss [\\d.]+ GB /Applications/Google')), '.0f')"
+     "expr": "f(float(grep('results/columnar/2026-12-08/query-stats.steps.txt', r'cpu ([\\d.]+)% rss [\\d.]+ GB other')), '.0f')"
     },
     {
      "value": "70",
-     "expr": "f(float(grep('results/columnar/2026-12-08/query-stats-2.steps.txt', r'cpu ([\\d.]+)% rss [\\d.]+ GB /Applications/Google')), '.0f')"
+     "expr": "f(float(grep('results/columnar/2026-12-08/query-stats-2.steps.txt', r'cpu ([\\d.]+)% rss [\\d.]+ GB other')), '.0f')"
     }
    ]
   },
@@ -1617,7 +1617,7 @@
    ]
   },
   {
-   "text": "Four records list a foreign process: Claude.app (1.4 GB, 5.2% CPU) before the columnar load and again after the TPC-C attempt, Spotlight's mds_stores at 59% CPU right after the statistics query step, and a grep of this session's own at 99.6% CPU after the RocksDB compaction run (stopped then).",
+   "text": "Four records list a foreign process: a Claude session app (1.4 GB, 5.2% CPU) before the columnar load and again after the TPC-C attempt, a system indexing process at 59% CPU right after the statistics query step, and a command of this session's own at 99.6% CPU after the RocksDB compaction run (stopped then).",
    "checks": [
     {
      "value": "1.4",

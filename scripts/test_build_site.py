@@ -97,11 +97,16 @@ class Details(unittest.TestCase):
         c["failed_chunks"].append({"artifact": "campaign-txn-job3", "chunk": 0})
         self.assertEqual(build_site.nbad(c), 2)
 
+    def test_a_process_category_is_shown_whole(self):
+        self.assertEqual(build_site.process_label("claude/session"), "claude/session")
+        self.assertEqual(build_site.process_label("system"), "system")
+        self.assertEqual(build_site.process_label("/usr/libexec/x"), "x")
+
     def test_foreign_processes_come_from_either_record_format(self):
-        old = {"foreign": "10850 3.7% 1367MB /Applications/Claude.app/Contents/MacOS/Claude; "}
+        old = {"foreign": "10850 3.7% 1367MB /Applications/Example.app/Contents/MacOS/Example; "}
         self.assertEqual(
             build_site.foreign_procs(old),
-            [("/Applications/Claude.app/Contents/MacOS/Claude", "3.7%", "1367MB")],
+            [("/Applications/Example.app/Contents/MacOS/Example", "3.7%", "1367MB")],
         )
         top10 = {
             "top10": " %CPU    RSS COMM\n"

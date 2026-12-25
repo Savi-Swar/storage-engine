@@ -244,8 +244,17 @@ def slot_conditions():
             noisy.append((r["step"], float(re.search(r"load averages: ([\d.]+)", r["before"]["uptime"]).group(1))))
         for when in ("before", "after"):
             for cmd, cpu, mem in foreign_procs(r[when]):
-                foreign.append((r["step"], when, cmd.rsplit("/", 1)[-1], cpu, mem))
+                foreign.append((r["step"], when, process_label(cmd), cpu, mem))
     return recs, noisy, foreign
+
+
+HOST_CATEGORIES = ("claude/session", "build/compile", "browser", "docker/vm", "system", "other")
+
+
+def process_label(cmd: str) -> str:
+    """A committed record names a process category (scripts/host_categories.py),
+    which is shown whole; an older one names a path, shown by its last part."""
+    return cmd if cmd in HOST_CATEGORIES else cmd.rsplit("/", 1)[-1]
 
 
 def foreign_procs(state: dict) -> list:

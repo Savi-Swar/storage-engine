@@ -89,7 +89,7 @@
    "clean": false,
    "flags": {
     "a": [
-     "busy: launchd"
+     "busy: system"
     ],
     "b": []
    }

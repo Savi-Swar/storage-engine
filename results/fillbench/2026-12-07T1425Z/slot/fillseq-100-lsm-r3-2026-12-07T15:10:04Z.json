@@ -36,7 +36,7 @@
     "battery_pct": "100",
     "charging": "true",
     "therm": "Note: No thermal warning level has been recorded Note: No performance warning level has been recorded Note: No CPU power status has been recorded ",
-    "top10": " %CPU    RSS COMM\n  1.2  24992 /usr/libexec/airportd\n  1.2   8688 /usr/libexec/opendirectoryd\n  0.7   4016 /usr/sbin/notifyd\n  0.5  20096 /usr/libexec/logd\n  0.4  32992 /System/Library/CoreServices/ControlCenter.app/Contents/MacOS/ControlCenter\n  0.3  20400 /sbin/launchd\n  0.3   2352 bash\n  0.3   4624 /System/Library/CoreServices/WiFiAgent.app/Contents/MacOS/WiFiAgent\n  0.2   7344 bash\n  0.2  16704 /usr/sbin/bluetoothd"
+    "top10": " %CPU    RSS COMM\n  1.2  24992 system\n  1.2   8688 system\n  0.7   4016 system\n  0.5  20096 system\n  0.4  32992 system\n  0.3  20400 system\n  0.3   2352 system\n  0.3   4624 system\n  0.2   7344 system\n  0.2  16704 system"
   },
   "after": {
     "uptime": "10:10  up 3 days, 20:52, 1 user, load averages: 2.90 2.28 2.18",
@@ -49,6 +49,6 @@
     "battery_pct": "100",
     "charging": "true",
     "therm": "Note: No thermal warning level has been recorded Note: No performance warning level has been recorded Note: No CPU power status has been recorded ",
-    "top10": " %CPU    RSS COMM\n 99.7  35888 /usr/libexec/duetexpertd\n  2.2 134048 /Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Versions/158.0.8127.108/Helpers/Google Chrome Helper (Aperitif Renderer).app/Contents/MacOS/Google Chrome Helper (Aperitif Renderer)\n  1.6  16096 /usr/sbin/bluetoothd\n  1.1   9184 /usr/libexec/rapportd\n  1.0   4320 /usr/libexec/ContinuityCaptureAgent\n  0.9  21472 /System/Library/CoreServices/Finder.app/Contents/MacOS/Finder\n  0.8 178000 /Users/savi/Library/Application Support/Claude/claude-code/2.1.334/0a42002829ef/claude.app/Contents/MacOS/claude\n  0.7 311856 /Applications/Google Chrome.app/Contents/MacOS/Google Chrome\n  0.7  40048 /System/Library/DriverExtensions/com.apple.DriverKit-AppleBCMWLAN.dext/com.apple.DriverKit-AppleBCMWLAN\n  0.6  11520 /usr/libexec/locationd"
+    "top10": " %CPU    RSS COMM\n 99.7  35888 system\n  2.2 134048 browser\n  1.6  16096 system\n  1.1   9184 system\n  1.0   4320 system\n  0.9  21472 system\n  0.8 178000 claude/session\n  0.7 311856 browser\n  0.7  40048 system\n  0.6  11520 system"
   }
 }

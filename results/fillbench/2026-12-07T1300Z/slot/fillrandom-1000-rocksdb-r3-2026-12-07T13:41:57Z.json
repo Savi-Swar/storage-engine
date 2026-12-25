@@ -36,7 +36,7 @@
     "battery_pct": "100",
     "charging": "true",
     "therm": "Note: No thermal warning level has been recorded Note: No performance warning level has been recorded Note: No CPU power status has been recorded ",
-    "top10": " %CPU    RSS COMM\n  0.2  20240 /System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/Metadata.framework/Versions/A/Support/mds_stores\n  0.2  11456 /System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/Metadata.framework/Versions/A/Support/mds\n  0.1   7168 /usr/libexec/opendirectoryd\n  0.1   4000 /usr/sbin/notifyd\n  0.1   3728 /System/Library/PrivateFrameworks/GeoServices.framework/Versions/A/XPCServices/com.apple.geod.xpc/Contents/MacOS/com.apple.geod\n  0.1   6864 bash\n  0.1  15744 /usr/libexec/logd\n  0.1  31904 /System/Applications/Weather.app/Contents/PlugIns/WeatherWidget.appex/Contents/MacOS/WeatherWidget\n  0.1  26400 /System/Library/CoreServices/ControlCenter.app/Contents/MacOS/ControlCenter\n  0.1  17424 /sbin/launchd"
+    "top10": " %CPU    RSS COMM\n  0.2  20240 system\n  0.2  11456 system\n  0.1   7168 system\n  0.1   4000 system\n  0.1   3728 system\n  0.1   6864 system\n  0.1  15744 system\n  0.1  31904 system\n  0.1  26400 system\n  0.1  17424 system"
   },
   "after": {
     "uptime": " 8:42  up 3 days, 19:23, 1 user, load averages: 2.08 2.25 2.17",
@@ -49,6 +49,6 @@
     "battery_pct": "100",
     "charging": "true",
     "therm": "Note: No thermal warning level has been recorded Note: No performance warning level has been recorded Note: No CPU power status has been recorded ",
-    "top10": " %CPU    RSS COMM\n  5.6  34240 /System/Library/CoreServices/loginwindow.app/Contents/MacOS/loginwindow\n  1.7  19104 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer\n  0.3  15552 /usr/sbin/bluetoothd\n  0.3   1680 /usr/sbin/systemstats\n  0.2   3248 /usr/libexec/syspolicyd\n  0.2   8944 /usr/libexec/searchpartyd\n  0.2  11152 /usr/libexec/locationd\n  0.1  90000 /Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Versions/158.0.8127.108/Helpers/Google Chrome Helper (Aperitif).app/Contents/MacOS/Google Chrome Helper (Aperitif)\n  0.1   1680 /usr/libexec/clocksyncd\n  0.1  16608 /Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Versions/158.0.8127.108/Helpers/Google Chrome Helper (Aperitif).app/Contents/MacOS/Google Chrome Helper (Aperitif)"
+    "top10": " %CPU    RSS COMM\n  5.6  34240 system\n  1.7  19104 system\n  0.3  15552 system\n  0.3   1680 system\n  0.2   3248 system\n  0.2   8944 system\n  0.2  11152 system\n  0.1  90000 browser\n  0.1   1680 system\n  0.1  16608 browser"
   }
 }

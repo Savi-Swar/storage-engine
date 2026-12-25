@@ -34,7 +34,7 @@
     "battery_pct": "93",
     "charging": "false",
     "therm": "Note: No thermal warning level has been recorded Note: No performance warning level has been recorded Note: No CPU power status has been recorded ",
-    "top10": " %CPU    RSS COMM\n  3.7  46368 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer\n  1.6 1227792 /Applications/Claude.app/Contents/Frameworks/Claude Helper (Renderer).app/Contents/MacOS/Claude Helper (Renderer)\n  1.4  82704 /Applications/Claude.app/Contents/Frameworks/Claude Helper.app/Contents/MacOS/Claude Helper\n  1.3   3120 /usr/libexec/sysmond\n  0.6 382160 /Users/savi/Library/Application Support/Claude/claude-code/2.1.334/0a42002829ef/claude.app/Contents/MacOS/claude\n  0.3 333232 /Users/savi/Library/Application Support/Claude/claude-code/2.1.334/0a42002829ef/claude.app/Contents/MacOS/claude\n  0.1   7264 bash\n  0.1  20560 /System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/Metadata.framework/Versions/A/Support/mdworker_shared\n  0.1   2176 /usr/libexec/clocksyncd\n  0.1 202736 /Users/savi/Library/Application Support/Claude/claude-code/2.1.334/0a42002829ef/claude.app/Contents/MacOS/claude"
+    "top10": " %CPU    RSS COMM\n  3.7  46368 system\n  1.6 1227792 claude/session\n  1.4  82704 claude/session\n  1.3   3120 system\n  0.6 382160 claude/session\n  0.3 333232 claude/session\n  0.1   7264 system\n  0.1  20560 system\n  0.1   2176 system\n  0.1 202736 claude/session"
   },
   "after": {
     "uptime": "19:52  up 3 days,  6:34, 1 user, load averages: 2.63 3.25 3.07",
@@ -47,6 +47,6 @@
     "battery_pct": "93",
     "charging": "false",
     "therm": "Note: No thermal warning level has been recorded Note: No performance warning level has been recorded Note: No CPU power status has been recorded ",
-    "top10": " %CPU    RSS COMM\n 34.4  16816 /usr/libexec/PerfPowerServices\n 23.6  13456 /usr/libexec/runningboardd\n  5.0  44368 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer\n  1.0  15040 /sbin/launchd\n  0.8  67424 /Applications/Claude.app/Contents/Frameworks/Claude Helper.app/Contents/MacOS/Claude Helper\n  0.5  12304 /usr/libexec/logd\n  0.3 1073824 /Applications/Claude.app/Contents/Frameworks/Claude Helper (Renderer).app/Contents/MacOS/Claude Helper (Renderer)\n  0.1  40800 /System/Library/CoreServices/ControlCenter.app/Contents/MacOS/ControlCenter\n  0.1   7136 /usr/libexec/symptomsd\n  0.1   1984 /usr/libexec/clocksyncd"
+    "top10": " %CPU    RSS COMM\n 34.4  16816 system\n 23.6  13456 system\n  5.0  44368 system\n  1.0  15040 system\n  0.8  67424 claude/session\n  0.5  12304 system\n  0.3 1073824 claude/session\n  0.1  40800 system\n  0.1   7136 system\n  0.1   1984 system"
   }
 }

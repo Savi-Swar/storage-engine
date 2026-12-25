@@ -36,7 +36,7 @@
     "battery_pct": "100",
     "charging": "true",
     "therm": "Note: No thermal warning level has been recorded Note: No performance warning level has been recorded Note: No CPU power status has been recorded ",
-    "top10": " %CPU    RSS COMM\n  1.8  15728 /usr/sbin/bluetoothd\n  1.1  16128 /usr/libexec/locationd\n  1.0   6576 /usr/libexec/opendirectoryd\n  1.0   3728 /usr/sbin/notifyd\n  0.9  23856 /usr/libexec/sharingd\n  0.8   8912 /usr/libexec/rapportd\n  0.5  16864 /usr/libexec/logd\n  0.5   5408 /usr/libexec/nearbyd\n  0.4   7792 bash\n  0.4  14656 /System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/Metadata.framework/Versions/A/Support/mds"
+    "top10": " %CPU    RSS COMM\n  1.8  15728 system\n  1.1  16128 system\n  1.0   6576 system\n  1.0   3728 system\n  0.9  23856 system\n  0.8   8912 system\n  0.5  16864 system\n  0.5   5408 system\n  0.4   7792 system\n  0.4  14656 system"
   },
   "after": {
     "uptime": " 9:34  up 3 days, 20:16, 1 user, load averages: 1.77 1.75 1.97",
@@ -49,6 +49,6 @@
     "battery_pct": "100",
     "charging": "true",
     "therm": "Note: No thermal warning level has been recorded Note: No performance warning level has been recorded Note: No CPU power status has been recorded ",
-    "top10": " %CPU    RSS COMM\n  0.4 278208 /Users/savi/Library/Application Support/Claude/claude-code/2.1.334/0a42002829ef/claude.app/Contents/MacOS/claude\n  0.4 330784 /Applications/Google Chrome.app/Contents/MacOS/Google Chrome\n  0.3  10272 /usr/libexec/searchpartyd\n  0.2   1952 /usr/libexec/clocksyncd\n  0.1   4560 /usr/libexec/syspolicyd\n  0.1 208944 /Users/savi/Library/Application Support/Claude/claude-code/2.1.334/0a42002829ef/claude.app/Contents/MacOS/claude\n  0.1  25712 /System/Library/CoreServices/ControlCenter.app/Contents/MacOS/ControlCenter\n  0.1  31680 /System/Library/CoreServices/loginwindow.app/Contents/MacOS/loginwindow\n  0.1  15184 /usr/libexec/locationd\n  0.0    976 sleep"
+    "top10": " %CPU    RSS COMM\n  0.4 278208 claude/session\n  0.4 330784 browser\n  0.3  10272 system\n  0.2   1952 system\n  0.1   4560 system\n  0.1 208944 claude/session\n  0.1  25712 system\n  0.1  31680 system\n  0.1  15184 system\n  0.0    976 system"
   }
 }

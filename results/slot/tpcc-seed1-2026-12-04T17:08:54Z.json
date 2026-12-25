@@ -18,7 +18,7 @@
     "uptime": "12:09  up 22:51, 1 user, load averages: 3.18 3.85 4.16",
     "free_pct": "76",
     "swap_used_mb": "4154",
-    "foreign": "10850 3.7% 1367MB /Applications/Claude.app/Contents/Frameworks/Claude; "
+    "foreign": "10850 3.7% 1367MB claude/session; "
   },
   "quiet_gate_load1_max": 2.5,
   "quiet_gate_met": false,
