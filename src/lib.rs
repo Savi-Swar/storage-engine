@@ -27,6 +27,7 @@ pub mod memtable;
 pub mod raft;
 pub mod replicated;
 pub mod rt;
+pub mod shared_flush;
 pub mod si_check;
 pub mod sim;
 pub mod sql;

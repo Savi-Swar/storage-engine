@@ -169,6 +169,49 @@ fn the_client_attributes_a_transaction_to_its_phases() {
     assert_eq!((d.lock_wait, d.rollback), (zero, zero), "{d:?}");
 }
 
+/// Phase 2 is one commit request per shard: the request for the primary's
+/// shard carries every key the transaction wrote there, so nothing is sent
+/// for them again. Afterwards no key is left locked: a reader of all of
+/// them waits on nothing and sees the new values.
+#[test]
+fn a_commit_is_one_request_per_shard_and_leaves_no_lock() {
+    let (_cl, admin) = two_shards();
+    let mut c = client(&admin.map);
+    // Three keys in the primary's shard (below the split key "m"), two
+    // in the other (`acct`: even below, odd above).
+    let keys = [acct(0), acct(2), acct(4), acct(1), acct(3)];
+    assert!(keys[..3].iter().all(|k| k.as_slice() < b"m".as_slice()));
+    assert!(keys[3..].iter().all(|k| k.as_slice() > b"m".as_slice()));
+    let before = c.stats;
+    let mut t = c.begin().unwrap();
+    for (i, k) in keys.iter().enumerate() {
+        t.put(k, format!("v{i}").as_bytes());
+    }
+    c.commit(t).unwrap();
+    let d = c.stats.since(&before);
+    assert_eq!((d.prewrite_groups, d.commit_requests), (2, 2), "{d:?}");
+
+    let before = c.stats;
+    let t = c.begin().unwrap();
+    for (i, k) in keys.iter().enumerate() {
+        assert_eq!(
+            c.txn_get(&t, k).unwrap(),
+            Some(format!("v{i}").into_bytes()),
+            "key {i}"
+        );
+    }
+    let d = c.stats.since(&before);
+    assert_eq!(d.lock_waits, 0, "a key was still locked: {d:?}");
+
+    // One shard only: one request.
+    let before = c.stats;
+    let mut t = c.begin().unwrap();
+    t.put(&acct(0), b"a");
+    t.put(&acct(2), b"b");
+    c.commit(t).unwrap();
+    assert_eq!(c.stats.since(&before).commit_requests, 1);
+}
+
 /// The servers' own split of a read's time (Status `reads`, summed by the
 /// TPC-C profile): N reads served by the leader count N, the ReadIndex
 /// round is timed, Raft traffic is counted, and the parts add up to no more

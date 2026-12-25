@@ -1,0 +1,5 @@
+== start 20:17:45Z load { 7.79 9.41 10.73 } Now drawing from 'AC Power'
+== base-a rc 0 20:18:39Z load { 6.40 8.71 10.38 } Now drawing from 'AC Power'
+== shared-a rc 0 20:19:28Z load { 8.90 9.08 10.42 } Now drawing from 'AC Power'
+== shared-b rc 0 20:20:17Z load { 8.27 8.80 10.24 } Now drawing from 'AC Power'
+== base-b rc 0 20:21:10Z load { 6.22 8.25 9.96 } Now drawing from 'AC Power'

@@ -413,6 +413,10 @@ pub struct TxnStats {
     /// Phase 2 after the commit timestamp: the primary, then secondaries
     /// (and the rare rollback of secondaries after a lost primary).
     pub commit: Duration,
+    /// Commit requests of phase 2: one for the primary's shard (with every
+    /// key of the transaction there), one per other shard, and one more if
+    /// the primary's shard had to be committed key by key.
+    pub commit_requests: u64,
     /// Rolling back what a failed prewrite had locked.
     pub rollback: Duration,
     /// Asking for row holds, waiting for them and giving them back
@@ -438,6 +442,7 @@ impl TxnStats {
             prewrite: self.prewrite - before.prewrite,
             prewrite_groups: self.prewrite_groups - before.prewrite_groups,
             commit: self.commit - before.commit,
+            commit_requests: self.commit_requests - before.commit_requests,
             rollback: self.rollback - before.rollback,
             hold: self.hold - before.hold,
             holds: self.holds - before.holds,
@@ -456,6 +461,7 @@ impl TxnStats {
         self.prewrite += o.prewrite;
         self.prewrite_groups += o.prewrite_groups;
         self.commit += o.commit;
+        self.commit_requests += o.commit_requests;
         self.rollback += o.rollback;
         self.hold += o.hold;
         self.holds += o.holds;
@@ -1636,12 +1642,18 @@ impl ShardedClient {
         debug_assert_eq!(first[0], primary);
         // The primary alone first: if a per-key fallback were needed, the
         // commit point must still be the primary's own entry.
-        let primary_reply = if first.len() == 1 {
-            self.txn_call(&primary, commit(first.clone()))?
+        // `whole`: the reply is for the primary's whole group, not for the
+        // primary alone.
+        self.stats.commit_requests += 1;
+        let (primary_reply, whole) = if first.len() == 1 {
+            (self.txn_call(&primary, commit(first.clone()))?, true)
         } else {
             match self.txn_call(&primary, commit(first.clone())) {
-                Ok(r) => r,
-                Err(_) => self.txn_call(&primary, commit(vec![primary.clone()]))?,
+                Ok(r) => (r, true),
+                Err(_) => (
+                    self.txn_call(&primary, commit(vec![primary.clone()]))?,
+                    false,
+                ),
             }
         };
         match primary_reply {
@@ -1656,10 +1668,14 @@ impl ShardedClient {
         }
         // Committed. Secondaries (including any of the primary's group a
         // fallback left behind): a failure here is repaired by readers.
-        if first.len() > 1 {
+        // A group that committed whole has nothing left behind: committing
+        // its other keys again would be one more Raft round for nothing.
+        if !whole {
+            self.stats.commit_requests += 1;
             let _ = self.finish_group(&first[1..], commit);
         }
         for ks in locked.iter().skip(1) {
+            self.stats.commit_requests += 1;
             let _ = self.finish_group(ks, commit);
         }
         Ok(commit_ts)
