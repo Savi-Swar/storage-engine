@@ -195,6 +195,18 @@ Single writer (the write mutex), many lock-free readers: forward pointers
 are atomics written with release and read with acquire, the LevelDB
 discipline. Nodes hold the internal key and value inline.
 
+A write group's keys go in together (`MemTable::insert_many`). The leader
+links up to 8 at a time with their searches run in step, each key asking
+for its next node a round before it reads it, so one group's cache misses
+overlap. A writer of 4 keys or fewer also searches for its own keys before
+it queues (`MemTable::hint`: the last node before the key at every
+level), as any reader may; the leader links a hinted key from there,
+stepping forward past whatever landed since, with no search of its own. A
+hint is only a starting point: nodes are never removed, so a stale one
+costs a few steps, and one made for an earlier memtable is ignored. The
+list is the one `insert` would build, node heights included. Measured in
+`results/fillbench/2026-12-24-fill-500k-retry/`.
+
 **Flush** runs on a background thread: iterate the immutable memtable in
 order, stream into an SSTable writer, fsync the file, add it to L0 in the
 MANIFEST, drop the memtable, delete its WAL. Writers block only if two

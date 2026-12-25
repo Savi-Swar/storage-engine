@@ -1,0 +1,19 @@
+repo Savi-Swar/storage-engine commit 2b20a574b734bc9bc12f7ae3abb9485b315f6008
+runner x86_64 nproc 4 mem 15G
+cmd: WL=f JOB=4 bash results/amp-20/2026-12-24-retry/job.sh
+---
+CPU(s):                                  4
+Model name:                              Intel(R) Xeon(R) 6975P-C
+test result: ok. 29 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.93s
+== 10000000-lsm-4-min position 0 load 3.71 3.29 1.63
+== 10000000-rocksdb position 1 load 4.94 3.69 1.85
+== 10000000-lsm-1-rr position 2 load 7.16 4.43 2.19
+== 10000000-lsm-1-min position 3 load 7.45 4.91 2.47
+== 10000000-lsm-4-rr position 4 load 6.74 5.09 2.65
+== 1000000-lsm-4-min position 0 load 6.08 5.20 2.81
+== 1000000-rocksdb position 1 load 5.33 5.07 2.81
+== 1000000-lsm-1-rr position 2 load 5.28 5.08 2.85
+== 1000000-lsm-1-min position 3 load 4.71 4.97 2.87
+== 1000000-lsm-4-rr position 4 load 4.96 5.01 2.91
+failed runs: 0
+--- rc=0 seconds=719

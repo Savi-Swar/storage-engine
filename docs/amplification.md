@@ -363,6 +363,62 @@ statistics-off runner above, 1 thread with min-overlap wrote 3.14 against
 round-robin's 3.39 at 10M operations (0.93x), but that was not an A/B in
 one job with alternating order, so it does not change the decision.
 
+## The default becomes min-overlap (Dec 24)
+
+This is a new decision, made on other grounds than the Dec 10 rule. That
+rule is still not met at 10,000,000 operations, and nothing here claims
+that min-overlap writes less, or runs faster, than round-robin at that
+size.
+
+**The Dec 10 rule and where it stands.** The rule fixed before the Dec 10
+run (`results/compaction/2026-12-10-pick-ab/prediction.md`) was: make
+min-overlap the default if its write amplification is below 0.95x
+round-robin's on A and F in both passes and both orders, with no
+workload's ops/s or read p99 worse by more than 10% in both orders. On the
+Dec 23 scored jobs (`results/amp-20/2026-12-23-scored/`), min-overlap over
+round-robin in the same job, 1 thread, after the settle, 12 pairs per size:
+
+| Operations | Pairs below 0.95x | Median | Range |
+| --- | --- | --- | --- |
+| 1,000,000 | 11 of 12 | 0.878x | 0.743x to 0.977x |
+| 10,000,000 | 5 of 12 | 0.973x | 0.895x to 1.005x |
+
+So the write-amplification part of the rule is met at 1M and not at 10M.
+"Both orders" is not tested by these jobs either: min-overlap ran before
+round-robin in 2 of the 12.
+
+**The grounds for the switch** are the amplification row this change is
+for: which configuration stays inside 1.20x of RocksDB.
+
+- **Dec 23, scored** (12 jobs, 1 thread): min-overlap is inside 1.20x of
+  RocksDB in every run of its 4 cells on write and on space (write 0.95x
+  to 1.08x). Round-robin is not: write at 1M is up to 1.35x on A and 1.23x
+  on F.
+- **Throughput** in the Dec 23 jobs, min-overlap over round-robin in the
+  same job (1 thread, 6 jobs per workload and size): medians 1.00x to
+  1.04x, single pairs 0.91x to 1.18x. The order within a job was not
+  alternated, so this shows no loss, not a gain. The Dec 10 A/B, which
+  did alternate, had throughput and read p99 within 10% on every workload.
+
+**Unscored, exploratory** (`results/amp-20/2026-12-24-explore/`, round 3,
+the retry branch, 10M settled, one run pair per job, four jobs). These
+figures are not a test of the Dec 10 rule and are not counted above. On
+the three runners where this engine stalled writers under 100 times,
+round-robin wrote 1.21x, 1.21x and 1.32x RocksDB's bytes and min-overlap
+1.06x each time (min-overlap over round-robin: 0.81x to 0.88x); on the
+fourth both were within 1.04x of RocksDB (min-overlap over round-robin
+1.02x). Round-robin's level-1 merges on those three read 4.5 to 6.1 GB of
+level 2, min-overlap's 1.61 to 1.65 GB. This is why the retry's prediction
+expects round-robin to miss at 10M on some runners.
+
+So `Options::compaction_pick` now defaults to `MinOverlap`, as RocksDB's
+does, and `ycsb --compaction-pick` to `min`. Round-robin stays as an
+option. Every result in this repository dated before Dec 24 that ran "the
+defaults" ran round-robin. Round-robin itself changed in the same PR: it
+takes a file with nothing under it in the next level first (a move with
+no rewrite), which removed its 1M misses in the unscored runs but not its
+10M ones.
+
 ## The Dec 8 build against main on one runner (Dec 10)
 
 Run 48661006649 (`results/compaction/2026-12-10-runner-vs-code/`, prediction

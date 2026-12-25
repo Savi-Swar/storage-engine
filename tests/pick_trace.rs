@@ -6,7 +6,7 @@
 //! never exceed that level's bytes.
 
 use lsm::db::CompactionPick;
-use lsm::{Db, Options};
+use lsm::{Bounds, Db, Options};
 use rand::rngs::StdRng;
 use rand::{Rng, SeedableRng};
 
@@ -66,9 +66,10 @@ fn check(threads: usize, pick: CompactionPick, trace: bool) {
     for p in &s.picks {
         assert_eq!(p.out_level, p.level + 1, "{p:?}");
         assert!(p.level_in_flight <= p.level_size, "{p:?}");
-        // Off (the default): the engine scores the level whole.
-        let whole = p.level_size as f64 / p.level_target as f64;
-        assert!((p.score - whole).abs() < 1e-12, "{p:?}");
+        // On (the default since the amp-20 retry): the engine scores the
+        // level less what is already being compacted out of it.
+        let less = (p.level_size - p.level_in_flight) as f64 / p.level_target as f64;
+        assert!((p.score - less).abs() < 1e-12, "{p:?}");
         assert!(p.running < threads.max(1), "{p:?}");
         assert!(!p.trivial || p.parent_bytes == 0, "{p:?}");
         if p.level >= 1 && p.inputs == 1 {
@@ -173,9 +174,21 @@ fn over_picks(pick: CompactionPick, score_less_in_flight: bool) -> (usize, usize
 }
 
 #[test]
-fn levels_are_scored_whole_by_default() {
-    assert!(!Options::default().score_less_in_flight);
-    assert!(!Options::small_for_tests().score_less_in_flight);
+fn levels_are_scored_less_in_flight_by_default() {
+    // The default since the amp-20 retry (Dec 24).
+    assert!(Options::default().score_less_in_flight);
+    assert!(Options::small_for_tests().score_less_in_flight);
+}
+
+#[test]
+fn min_overlap_is_the_default_pick() {
+    // The default since the amp-20 retry (Dec 24); RocksDB's too.
+    assert_eq!(
+        Options::default().compaction_pick,
+        CompactionPick::MinOverlap
+    );
+    assert_eq!(CompactionPick::default(), CompactionPick::MinOverlap);
+    assert_eq!(Options::default().compaction_threads, 1);
 }
 
 #[test]
@@ -189,11 +202,159 @@ fn scoring_less_in_flight_leaves_no_over_pick() {
 
 #[test]
 fn counting_levels_whole_over_picks_on_four_threads() {
-    // The default: the same workload makes over-picks, so the test above
-    // fails if the option stops doing anything.
+    // With the option off, the same workload makes over-picks, so the test
+    // above fails if the option stops doing anything.
     let total: usize = [CompactionPick::RoundRobin, CompactionPick::MinOverlap]
         .into_iter()
         .map(|pick| over_picks(pick, false).1)
         .sum();
     assert!(total > 0, "no over-pick with levels counted whole");
+}
+
+/// Round-robin (1 thread) merges a file from L1 or below only when no file
+/// of that level could move down free: a pick whose level had a file with
+/// nothing under it (`best_overlap_ratio` 0) is a trivial move. Before the
+/// amp-20 retry it took the file after the pointer even then, and on YCSB
+/// F at 1M operations every one of its merges into L2 was of that kind.
+///
+/// Background compaction is off and the test flushes and compacts every
+/// 1,000 puts, so the picks, and their counts below, are the same on
+/// every machine.
+#[test]
+fn round_robin_takes_a_free_move_before_a_merge() {
+    let (mut free_taken, mut merges) = (0, 0);
+    for seed in [3u64, 7, 11] {
+        let dir = tempfile::tempdir().unwrap();
+        let o = Options {
+            disable_auto_compaction: true,
+            ..opts(1, CompactionPick::RoundRobin)
+        };
+        let db = Db::open(dir.path(), o).unwrap();
+        db.trace_picks(true);
+        let mut rng = StdRng::seed_from_u64(seed);
+        for op in 0..30_000u32 {
+            // Mostly new keys in a moving window, some overwrites behind
+            // it: L1 gets files with and without anything under them.
+            let base = op / 4;
+            let k = if rng.gen_bool(0.8) {
+                base + rng.gen_range(0..64u32)
+            } else {
+                rng.gen_range(0..base + 1)
+            };
+            db.put(
+                format!("k{k:07}").as_bytes(),
+                format!("{op}-{}", "x".repeat(80)).as_bytes(),
+            )
+            .unwrap();
+            if op % 1000 == 999 {
+                // Every memtable is a file before the first pick.
+                db.flush().unwrap();
+                db.compact_all().unwrap();
+            }
+        }
+        for p in db.stats().picks.iter().filter(|p| p.level >= 1) {
+            if p.trivial {
+                free_taken += 1;
+            } else {
+                merges += 1;
+                assert!(
+                    p.best_overlap_ratio > 0.0,
+                    "seed {seed}: merged while a file could move free: {p:?}"
+                );
+            }
+        }
+    }
+    eprintln!("free moves {free_taken}, merges {merges}");
+    assert!(
+        free_taken > 10,
+        "only {free_taken} trivial moves from L1 or below"
+    );
+    assert!(merges > 10, "only {merges} merges from L1 or below");
+}
+
+/// With a range bound set, a file that holds keys outside the bound is
+/// not a free move even with nothing under it: it has to be rewritten.
+/// Round-robin must not order it with the free files when its level is
+/// over its size.
+///
+/// Phase 1 writes keys in order, so every file moves down free and L1 is
+/// left just under its target, holding the highest keys with only lower
+/// ones under them in L2. Then 1,000 higher keys are flushed to L0 and
+/// the bound is set in the middle of them. That puts every L1 file
+/// outside the bound, and one L0 file across it, so L0 is merged into L1
+/// first, which takes L1 over its target with two kinds of file that
+/// have nothing under them: the old ones outside the bound, first in key
+/// order, and the new ones inside it. The compact pointer has not moved
+/// (a trivial move never moves it), so round-robin starts from the old
+/// files, and a pick made because L1 is over its size (score 1.0 or
+/// more) must pass them and move a new file. Once L1 is back under its
+/// target, the files outside the bound are rewritten one at a time by
+/// the pick that follows a split; those picks are made below a score of
+/// 1.0 and are not this test's subject.
+#[test]
+fn round_robin_does_not_take_a_file_outside_the_bounds_as_free() {
+    let dir = tempfile::tempdir().unwrap();
+    let o = Options {
+        disable_auto_compaction: true,
+        ..opts(1, CompactionPick::RoundRobin)
+    };
+    let db = Db::open(dir.path(), o).unwrap();
+    db.trace_picks(true);
+    let key = |i: u32| format!("k{i:07}").into_bytes();
+    let put_range = |from: u32, to: u32| {
+        for i in from..to {
+            db.put(&key(i), format!("{i}-{}", "x".repeat(80)).as_bytes())
+                .unwrap();
+        }
+        db.flush().unwrap();
+    };
+    for thousand in 0..5 {
+        put_range(thousand * 1000, (thousand + 1) * 1000);
+        db.compact_all().unwrap();
+    }
+    let s = db.stats();
+    assert!(
+        s.picks.iter().all(|p| p.trivial),
+        "phase 1 merged: the compact pointer may have moved"
+    );
+    let (l1_files, l1_bytes) = s.levels[1];
+    assert!(l1_files >= 2, "L1 holds {l1_files} files after phase 1");
+    let before = s.picks.len();
+
+    put_range(5000, 6000);
+    db.set_bounds(Bounds {
+        start: key(5500),
+        end: Vec::new(),
+    })
+    .unwrap();
+    db.compact_all().unwrap();
+
+    let s = db.stats();
+    let after = &s.picks[before..];
+    let by_size: Vec<_> = after
+        .iter()
+        .filter(|p| p.level == 1 && p.score >= 1.0)
+        .collect();
+    let rewritten = after
+        .iter()
+        .filter(|p| p.level == 1 && !p.trivial && p.score < 1.0)
+        .count();
+    eprintln!(
+        "L1 after phase 1: {l1_files} files, {l1_bytes} bytes; with the bound set: {} picks from L1 by size, {rewritten} rewrites of files outside the bound",
+        by_size.len()
+    );
+    assert!(
+        !by_size.is_empty(),
+        "L1 never went over its size with the bound set: {after:?}"
+    );
+    for p in &by_size {
+        assert!(
+            p.trivial,
+            "a file outside the bounds was taken as a free move: {p:?}"
+        );
+    }
+    // The old files were still in L1 at those picks: each was rewritten
+    // afterwards, by the pick that follows a split.
+    assert_eq!(rewritten, l1_files, "files outside the bound left in L1");
+    assert_eq!(db.get(&key(5777)).unwrap().unwrap()[..5], *b"5777-");
 }

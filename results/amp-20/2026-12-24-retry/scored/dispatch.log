@@ -1,0 +1,38 @@
+21:15:40Z start: 12 jobs at 2b20a574b734bc9bc12f7ae3abb9485b315f6008, up to 4 in flight
+21:15:40Z dispatch a-1 (wl a index 1) at 2b20a574b734bc9bc12f7ae3abb9485b315f6008
+21:15:49Z a-1: run 51668338144
+21:16:05Z dispatch f-1 (wl f index 1) at 2b20a574b734bc9bc12f7ae3abb9485b315f6008
+21:16:14Z f-1: run 51668397660
+21:16:30Z dispatch a-2 (wl a index 2) at 2b20a574b734bc9bc12f7ae3abb9485b315f6008
+21:16:39Z a-2: run 51668455775
+21:16:55Z dispatch f-2 (wl f index 2) at 2b20a574b734bc9bc12f7ae3abb9485b315f6008
+21:17:04Z f-2: run 51668514504
+21:29:58Z a-1: offload rc 0, run 51668338144, 11 lines in runs.tsv, ubuntu-24.04
+21:30:01Z dispatch a-3 (wl a index 3) at 2b20a574b734bc9bc12f7ae3abb9485b315f6008
+21:32:23Z f-1: offload rc 0, run 51668397660, 11 lines in runs.tsv, ubuntu-24.04
+21:32:26Z dispatch f-3 (wl f index 3) at 2b20a574b734bc9bc12f7ae3abb9485b315f6008
+21:32:48Z a-2: offload rc 0, run 51668455775, 11 lines in runs.tsv, ubuntu-24.04
+21:32:51Z dispatch a-4 (wl a index 4) at 2b20a574b734bc9bc12f7ae3abb9485b315f6008
+21:33:00Z a-4: run 51670749632
+21:33:13Z f-2: offload rc 0, run 51668514504, 11 lines in runs.tsv, ubuntu-24.04
+21:33:16Z dispatch f-4 (wl f index 4) at 2b20a574b734bc9bc12f7ae3abb9485b315f6008
+21:37:53Z a-3: run 51671435380
+21:43:56Z f-3: run 51672269935
+21:49:09Z a-4: offload rc 0, run 51670749632, 11 lines in runs.tsv, ubuntu-24.04
+21:49:12Z f-4: run 51672991398
+21:49:21Z dispatch a-5 (wl a index 5) at 2b20a574b734bc9bc12f7ae3abb9485b315f6008
+21:52:00Z a-3: offload rc 0, run 51671435380, 11 lines in runs.tsv, ubuntu-24.04
+21:52:06Z dispatch f-5 (wl f index 5) at 2b20a574b734bc9bc12f7ae3abb9485b315f6008
+21:53:36Z a-5: run 51673589258
+21:58:04Z f-3: offload rc 0, run 51672269935, 11 lines in runs.tsv, ubuntu-24.04
+21:58:12Z dispatch a-6 (wl a index 6) at 2b20a574b734bc9bc12f7ae3abb9485b315f6008
+21:58:21Z a-6: run 51674220258
+22:01:34Z f-5: run 51674675197
+22:03:20Z f-4: offload rc 0, run 51672991398, 11 lines in runs.tsv, ubuntu-24.04
+22:03:37Z dispatch f-6 (wl f index 6) at 2b20a574b734bc9bc12f7ae3abb9485b315f6008
+22:09:46Z a-5: offload rc 0, run 51673589258, 11 lines in runs.tsv, ubuntu-24.04
+22:15:42Z f-5: offload rc 0, run 51674675197, 11 lines in runs.tsv, ubuntu-24.04
+22:16:02Z f-6: run 51676709745
+22:16:33Z a-6: offload rc 0, run 51674220258, 11 lines in runs.tsv, ubuntu-24.04
+22:32:10Z f-6: offload rc 0, run 51676709745, 11 lines in runs.tsv, ubuntu-24.04
+22:32:10Z done
