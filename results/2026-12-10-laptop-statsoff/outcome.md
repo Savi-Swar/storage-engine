@@ -71,7 +71,7 @@ logged in `env.log` and kept.
 (02:26:24Z to 02:42:18Z). Gate figures from `laptop/env.log`: `cpubusy` 1.4
 at the gate; memory_pressure free 67% before and 54% after; swap used 5,520
 MB before and 5,448 MB after (no growth); no foreign process over 50% CPU.
-One foreign process over 1 GB resident: a claude/session process, 1.35 GB
+One foreign process over 1 GB resident: another agent session's process, 1.35 GB
 at 1.8% CPU. `pmset` sleep events were not recorded.
 
 ## Not measured

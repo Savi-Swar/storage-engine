@@ -41,11 +41,11 @@ at 04:58:12Z, before the first run started at 04:58:56Z (each run's
 `before.txt`). The script is `laptop-ab.sh` in the same directory: 30 s
 measured with 1 terminal, 60 s with 32, two runs each, alternating.
 
-| run | tpmC-equivalent | New-Order ms | 1-min load at start | top other process at start (category) |
+| run | tpmC-equivalent | New-Order ms | 1-min load at start | top other process at start (kind) |
 | --- | --- | --- | --- | --- |
 | before-t1-r1 | 278 | 101.8 | 3.09 | other 46.7% |
 | after-t1-r1 | 300 | 97.1 | 2.68 | other 78.7% |
-| after-t1-r2 | 270 | 103.9 | 2.32 | claude/session 48.4% |
+| after-t1-r2 | 270 | 103.9 | 2.32 | agent session 48.4% |
 | before-t1-r2 | 272 | 103.0 | 2.76 | system 25.6% |
 | after-t32-r1 | 769 | 1,095.3 | 2.76 | other 93.0% |
 | before-t32-r1 | 577 | 1,577.3 | 3.18 | other 51.7% |
