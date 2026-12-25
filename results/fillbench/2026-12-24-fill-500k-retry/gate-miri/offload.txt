@@ -1,0 +1,11 @@
+repo Savi-Swar/storage-engine commit 00b3d8edd58981653a9d309d26ab756c54463ad4
+runner x86_64 nproc 4 mem 15G
+cmd: STEPS=miri bash results/fillbench/2026-12-22-fill-500k/checks-job.sh
+---
+commit 00b3d8edd58981653a9d309d26ab756c54463ad4
+toolchain rc=0
+miri-setup rc=0
+miri rc=0
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 259 filtered out; finished in 265.48s
+failed steps: 0
+--- rc=0 seconds=147

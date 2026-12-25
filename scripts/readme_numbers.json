@@ -742,7 +742,7 @@
    ]
   },
   {
-   "text": "missed for Dec to Feb: one scored attempt (PR 170), then exploration (6 unscored jobs) found no change reaching 500k on the EPYC 7763",
+   "text": "missed for Dec to Feb: one scored attempt (PR 170), then exploration (6 unscored jobs) found no change reaching 500k on the EPYC 7763; second scored attempt on Dec 24 (PR 194) missed again, 2 of 6 jobs at 500k, and its narrower claim is met on Intel Xeon 6975P-C runners (1 of 6 jobs); see gaps",
    "checks": [
     {
      "value": "PR 170",
@@ -759,6 +759,22 @@
     {
      "value": "7763",
      "expr": "load('results/fillbench/2026-12-22-fill-500k-2/explore/summary.json')['explore2-51112288917']['cpu'].split()[2]"
+    },
+    {
+     "value": "Dec 24",
+     "why": "date of the second scored attempt (results/fillbench/2026-12-24-fill-500k-retry/outcome.md)"
+    },
+    {
+     "value": "PR 194",
+     "why": "the second scored attempt's pull request"
+    },
+    {
+     "value": "2 of 6 jobs at 500k",
+     "expr": "str(load('results/fillbench/2026-12-24-fill-500k-retry/scored.json')['jobs_at_target']) + ' of ' + str(len(load('results/fillbench/2026-12-24-fill-500k-retry/scored.json')['jobs'])) + ' jobs at 500k' if not load('results/fillbench/2026-12-24-fill-500k-retry/scored.json')['row_met'] else 'row met'"
+    },
+    {
+     "value": "met on Intel Xeon 6975P-C runners (1 of 6 jobs)",
+     "expr": "load('results/fillbench/2026-12-24-fill-500k-retry/scored.json')['secondary']['wording']"
     }
    ]
   },
@@ -4949,6 +4965,84 @@
     {
      "value": "12 shards",
      "expr": "[k2 for j in load('results/cluster/2026-12-22-explore/summary.json')['jobs'] if 'configs' in j for k2, c in j['configs'].items() if c['max'] == load('results/cluster/2026-12-22-explore/summary.json')['max_ok_per_sec']][0].split('-')[0][1:] + ' shards'"
+    }
+   ]
+  },
+  {
+   "text": "Retried on Dec 24 with batched and hinted memtable inserts, same harness, 6 new jobs ([PR 194]",
+   "checks": [
+    {
+     "value": "Dec 24",
+     "why": "date of the scored runs (results/fillbench/2026-12-24-fill-500k-retry/outcome.md)"
+    },
+    {
+     "value": "6 new jobs",
+     "expr": "str(len(load('results/fillbench/2026-12-24-fill-500k-retry/scored.json')['jobs'])) + ' new jobs'"
+    },
+    {
+     "value": "PR 194",
+     "why": "pull request number"
+    }
+   ]
+  },
+  {
+   "text": "main ran at 293k to 431k writes/s and the change at 417k to 618k, at 500k or more in 2 of the 6 jobs (618k on a Xeon 6975P-C, 514k on an EPYC 9V45) and under it in the other 4 (417k to 484k, on a Xeon 8573C, an EPYC 7763 and two EPYC 9V74), so the row is still not met; the change was faster than main on fillrandom in every job and order (1.19x to 1.49x) with fillseq level (0.98x to 1.10x), and it is on main.",
+   "checks": [
+    {
+     "value": "293k",
+     "expr": "k(min(j['b_R_median'] for j in load('results/fillbench/2026-12-24-fill-500k-retry/scored.json')['jobs']))"
+    },
+    {
+     "value": "431k",
+     "expr": "k(max(j['b_R_median'] for j in load('results/fillbench/2026-12-24-fill-500k-retry/scored.json')['jobs']))"
+    },
+    {
+     "value": "417k to 618k",
+     "expr": "k(min(j['c_R_median'] for j in load('results/fillbench/2026-12-24-fill-500k-retry/scored.json')['jobs'])) + ' to ' + k(max(j['c_R_median'] for j in load('results/fillbench/2026-12-24-fill-500k-retry/scored.json')['jobs']))"
+    },
+    {
+     "value": "500k",
+     "why": "roadmap target, not a measurement"
+    },
+    {
+     "value": "2 of the 6 jobs",
+     "expr": "str(load('results/fillbench/2026-12-24-fill-500k-retry/scored.json')['jobs_at_target']) + ' of the ' + str(len(load('results/fillbench/2026-12-24-fill-500k-retry/scored.json')['jobs'])) + ' jobs' if not load('results/fillbench/2026-12-24-fill-500k-retry/scored.json')['row_met'] else 'row met'"
+    },
+    {
+     "value": "618k on a Xeon 6975P-C",
+     "expr": "' '.join(k(j['c_R_median']) for j in [j for j in load('results/fillbench/2026-12-24-fill-500k-retry/scored.json')['jobs'] if '6975P-C' in j['cpu']] if j['row_met_here']) + ' on a Xeon 6975P-C'"
+    },
+    {
+     "value": "514k on an EPYC 9V45",
+     "expr": "' '.join(k(j['c_R_median']) for j in [j for j in load('results/fillbench/2026-12-24-fill-500k-retry/scored.json')['jobs'] if '9V45' in j['cpu']] if j['row_met_here']) + ' on an EPYC 9V45'"
+    },
+    {
+     "value": "other 4",
+     "expr": "'other ' + str(len([j for j in load('results/fillbench/2026-12-24-fill-500k-retry/scored.json')['jobs'] if not j['row_met_here']]))"
+    },
+    {
+     "value": "417k to 484k",
+     "expr": "k(min(j['c_R_median'] for j in load('results/fillbench/2026-12-24-fill-500k-retry/scored.json')['jobs'] if not j['row_met_here'])) + ' to ' + k(max(j['c_R_median'] for j in load('results/fillbench/2026-12-24-fill-500k-retry/scored.json')['jobs'] if not j['row_met_here']))"
+    },
+    {
+     "value": "1.19x to 1.49x",
+     "expr": "f(min(o['R'] for j in load('results/fillbench/2026-12-24-fill-500k-retry/scored.json')['jobs'] for o in j['orders'].values()), '.2f') + 'x to ' + f(max(o['R'] for j in load('results/fillbench/2026-12-24-fill-500k-retry/scored.json')['jobs'] for o in j['orders'].values()), '.2f') + 'x' if load('results/fillbench/2026-12-24-fill-500k-retry/scored.json')['merge_rules_1_2'] else 'rules failed'"
+    },
+    {
+     "value": "0.98x to 1.10x",
+     "expr": "f(min(o['S'] for j in load('results/fillbench/2026-12-24-fill-500k-retry/scored.json')['jobs'] for o in j['orders'].values()), '.2f') + 'x to ' + f(max(o['S'] for j in load('results/fillbench/2026-12-24-fill-500k-retry/scored.json')['jobs'] for o in j['orders'].values()), '.2f') + 'x'"
+    },
+    {
+     "value": "8573C",
+     "expr": "' '.join(m for m in [j['cpu'].split()[-1] if 'XEON' in j['cpu'].upper() else j['cpu'].split()[2] for j in load('results/fillbench/2026-12-24-fill-500k-retry/scored.json')['jobs'] if not j['row_met_here']] if m.startswith('85'))"
+    },
+    {
+     "value": "7763",
+     "expr": "' '.join(m for m in [j['cpu'].split()[-1] if 'XEON' in j['cpu'].upper() else j['cpu'].split()[2] for j in load('results/fillbench/2026-12-24-fill-500k-retry/scored.json')['jobs'] if not j['row_met_here']] if m.startswith('77'))"
+    },
+    {
+     "value": "two EPYC 9V74",
+     "expr": "{2: 'two'}[len([m for m in [j['cpu'].split()[-1] if 'XEON' in j['cpu'].upper() else j['cpu'].split()[2] for j in load('results/fillbench/2026-12-24-fill-500k-retry/scored.json')['jobs'] if not j['row_met_here']] if m == '9V74'])] + ' EPYC 9V74'"
     }
    ]
   },
