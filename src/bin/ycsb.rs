@@ -473,7 +473,7 @@ fn stat_cpu_ticks(text: &str) -> Option<(String, u64)> {
 }
 
 /// One reading of this process's CPU time: the whole process (threads that
-/// have exited included) and each thread alive now.
+/// have exited included) and each thread `/proc/self/task` lists now.
 #[derive(Debug, Clone, PartialEq)]
 struct CpuSnapshot {
     /// Seconds per clock tick.
@@ -484,7 +484,46 @@ struct CpuSnapshot {
     threads: Vec<(u64, String, u64)>,
 }
 
+/// The thread ids `/proc/self/task` lists, in order.
+fn list_tids() -> Option<Vec<u64>> {
+    let mut tids = Vec::new();
+    for e in std::fs::read_dir("/proc/self/task").ok()? {
+        tids.push(e.ok()?.file_name().to_str()?.parse().ok()?);
+    }
+    tids.sort_unstable();
+    Some(tids)
+}
+
+/// Every thread id seen by `list`, called until two listings in a row
+/// agree (five times at most).
+///
+/// One listing is not enough: taken while threads started before it exit,
+/// it can leave out a thread that is alive throughout (measured on Linux
+/// 7.0; `docs/flakes.md`, 2026-12-24). A second reading comes right after
+/// a load's clients exit, so it is taken at just such a time, and a
+/// background thread left out of it would be counted as client time. An id
+/// that has gone by the time its `stat` is read is dropped there.
+fn settled_tids(mut list: impl FnMut() -> Option<Vec<u64>>) -> Option<Vec<u64>> {
+    let mut last = list()?;
+    let mut all: std::collections::BTreeSet<u64> = last.iter().copied().collect();
+    for _ in 0..4 {
+        let next = list()?;
+        all.extend(next.iter().copied());
+        if next == last {
+            break;
+        }
+        last = next;
+    }
+    Some(all.into_iter().collect())
+}
+
 fn cpu_snapshot() -> Option<CpuSnapshot> {
+    cpu_snapshot_from(list_tids)
+}
+
+/// `cpu_snapshot` with the thread listing passed in, so a test can hand it
+/// a listing that leaves a thread out.
+fn cpu_snapshot_from(list: impl FnMut() -> Option<Vec<u64>>) -> Option<CpuSnapshot> {
     if !cfg!(target_os = "linux") {
         return None;
     }
@@ -494,11 +533,9 @@ fn cpu_snapshot() -> Option<CpuSnapshot> {
     }
     let (_, process) = stat_cpu_ticks(&std::fs::read_to_string("/proc/self/stat").ok()?)?;
     let mut threads = Vec::new();
-    for e in std::fs::read_dir("/proc/self/task").ok()? {
-        let e = e.ok()?;
-        let tid: u64 = e.file_name().to_str()?.parse().ok()?;
+    for tid in settled_tids(list)? {
         // A thread can exit between the listing and the read.
-        let Ok(text) = std::fs::read_to_string(e.path().join("stat")) else {
+        let Ok(text) = std::fs::read_to_string(format!("/proc/self/task/{tid}/stat")) else {
             continue;
         };
         let (name, ticks) = stat_cpu_ticks(&text)?;
@@ -513,19 +550,39 @@ fn cpu_snapshot() -> Option<CpuSnapshot> {
     })
 }
 
+/// The calling thread's id as `/proc/self/task` lists it (Linux only).
+fn current_tid() -> Option<u64> {
+    #[cfg(target_os = "linux")]
+    {
+        Some(unsafe { libc::gettid() } as u64)
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        None
+    }
+}
+
 /// The CPU time between two readings taken around a load whose client
-/// threads have exited by the second one.
+/// threads, `clients` by thread id, have been joined by the second one.
 ///
 /// - `process_secs`: every thread, the exited ones included.
-/// - `background_secs`: the threads alive at the second reading other than
-///   the main thread, each counted from the first reading (from 0 if it
-///   started in between). These are the engine's flush and compaction
-///   threads; `background_by_thread` names them.
+/// - `background_secs`: the threads listed at the second reading other
+///   than the main thread and the clients, each counted from the first
+///   reading (from 0 if it started in between). These are the engine's
+///   flush and compaction threads; `background_by_thread` names them.
 /// - `client_secs`: the rest: the client threads, which is the time spent
 ///   building values and inside `put`.
 ///
+/// A joined thread can still be listed: `join` returns once the exiting
+/// thread's id word is cleared, and the kernel clears it before it takes
+/// the task off `/proc/self/task`. So the clients are left out by id, not
+/// by being absent; a client's time is in the process total either way.
+///
+/// `client_threads` is how many client ids the split was given, so a row
+/// shows that its load's clients were named.
+///
 /// A tick is 10 ms on Linux, so each figure is good to a few ticks.
-fn cpu_between(a: &CpuSnapshot, b: &CpuSnapshot) -> Value {
+fn cpu_between(a: &CpuSnapshot, b: &CpuSnapshot, clients: &[u64]) -> Value {
     let secs = |ticks: u64| ticks as f64 * b.tick;
     let before = |tid: u64| a.threads.iter().find(|t| t.0 == tid).map_or(0, |t| t.2);
     let mut by_name = std::collections::BTreeMap::<String, u64>::new();
@@ -534,7 +591,7 @@ fn cpu_between(a: &CpuSnapshot, b: &CpuSnapshot) -> Value {
         let d = ticks.saturating_sub(before(*tid));
         if *tid == b.main_tid {
             main = d;
-        } else {
+        } else if !clients.contains(tid) {
             background += d;
             *by_name.entry(name.clone()).or_default() += d;
         }
@@ -545,6 +602,7 @@ fn cpu_between(a: &CpuSnapshot, b: &CpuSnapshot) -> Value {
         "background_secs": secs(background),
         "main_secs": secs(main),
         "client_secs": secs(process.saturating_sub(background + main)),
+        "client_threads": clients.len(),
         "background_by_thread": by_name.into_iter().map(|(k, v)| (k, json!(secs(v)))).collect::<serde_json::Map<_, _>>(),
     })
 }
@@ -959,15 +1017,19 @@ fn value_matches(id: u64, v: &[u8]) -> bool {
 /// With `seq`, threads instead take ids from one shared counter and write
 /// sequential keys, so the keys reach the engine in ascending order (out of
 /// order only among the writes in flight at once).
-fn load(store: &dyn Store, args: &Args, seq: bool) -> (Duration, Hists) {
+///
+/// Also returns the client threads' ids (Linux only, else empty), which
+/// `cpu_between` needs.
+fn load(store: &dyn Store, args: &Args, seq: bool) -> (Duration, Hists, Vec<u64>) {
     let t0 = Instant::now();
     let per = args.records / args.threads as u64;
     let next = AtomicU64::new(0);
     let next = &next;
-    let hists: Vec<Hists> = std::thread::scope(|s| {
+    let done: Vec<(Hists, Option<u64>)> = std::thread::scope(|s| {
         let handles: Vec<_> = (0..args.threads)
             .map(|t| {
                 s.spawn(move || {
+                    let tid = current_tid();
                     let mut rng = StdRng::seed_from_u64(args.seed * 7919 + t as u64);
                     let mut h = Hists::new();
                     let mut val = vec![0u8; args.value_size];
@@ -983,7 +1045,7 @@ fn load(store: &dyn Store, args: &Args, seq: bool) -> (Duration, Hists) {
                             store.put(&k, &val);
                             h.record(Op::Insert, t.elapsed().as_nanos() as u64);
                         }
-                        return h;
+                        return (h, tid);
                     }
                     let start = t as u64 * per;
                     let end = if t + 1 == args.threads {
@@ -998,17 +1060,18 @@ fn load(store: &dyn Store, args: &Args, seq: bool) -> (Duration, Hists) {
                         store.put(&k, &val);
                         h.record(Op::Insert, t.elapsed().as_nanos() as u64);
                     }
-                    h
+                    (h, tid)
                 })
             })
             .collect();
         handles.into_iter().map(|h| h.join().unwrap()).collect()
     });
     let mut all = Hists::new();
-    for h in &hists {
+    for (h, _) in &done {
         all.merge(h);
     }
-    (t0.elapsed(), all)
+    let clients = done.iter().filter_map(|d| d.1).collect();
+    (t0.elapsed(), all, clients)
 }
 
 /// Run phase of one YCSB workload.
@@ -1223,7 +1286,7 @@ fn one_fill(args: &Args, wl: &str, run_index: usize) {
         args.engine, wl, run_index, args.records, args.value_size, args.threads
     );
     let cpu0 = cpu_snapshot();
-    let (load_d, load_h) = load(store.as_ref(), args, seq);
+    let (load_d, load_h, clients) = load(store.as_ref(), args, seq);
     let cpu1 = cpu_snapshot();
     let written_at_load_end = store.bytes_written();
     let t = Instant::now();
@@ -1288,7 +1351,7 @@ fn one_fill(args: &Args, wl: &str, run_index: usize) {
         },
         "user_bytes": user_bytes,
         "load": {
-            "cpu": cpu0.zip(cpu1).map(|(a, b)| cpu_between(&a, &b)),
+            "cpu": cpu0.zip(cpu1).map(|(a, b)| cpu_between(&a, &b, &clients)),
             "secs": load_d.as_secs_f64(),
             "writes_per_sec": writes_per_sec,
             "latency": hist_json(&load_h.all),
@@ -1370,7 +1433,7 @@ fn one_workload(args: &Args, wl: &str, run_index: usize) {
         "[{} {}] run {} load {} records x {} B on {} threads",
         args.engine, wl, run_index, args.records, args.value_size, args.threads
     );
-    let (load_d, load_h) = load(store.as_ref(), args, false);
+    let (load_d, load_h, _) = load(store.as_ref(), args, false);
     let load_written = store.bytes_written();
     eprintln!(
         "[{} {}] load: {:.1}s, {:.0} ops/s, p99 {:.1} us",
@@ -1885,7 +1948,7 @@ mod tests {
                 (9, "lsm-compact-0", 50),
             ],
         );
-        let c = cpu_between(&a, &b);
+        let c = cpu_between(&a, &b, &[]);
         let near = |v: &Value, want: f64| (v.as_f64().unwrap() - want).abs() < 1e-9;
         assert!(near(&c["process_secs"], 10.0), "{c}");
         assert!(near(&c["main_secs"], 0.03), "{c}");
@@ -1901,44 +1964,258 @@ mod tests {
         assert!(c["background_by_thread"].get("ycsb").is_none(), "{c}");
     }
 
+    /// A client thread that has been joined can still be listed at the
+    /// second reading (see `cpu_between`). Its time is client time, and a
+    /// background thread that happens to share its name is still background.
+    #[test]
+    fn a_joined_client_still_listed_at_the_second_reading_is_client_time() {
+        let a = snap(100, &[(1, "ycsb", 5), (2, "lsm-flush", 10), (3, "ycsb", 0)]);
+        // Clients 7 and 8 ran 380 and 390 ticks. 8 is gone from the list;
+        // 7 is still on it, under the name it took from the main thread.
+        // Thread 3 is not a client, whatever its name.
+        let b = snap(
+            993,
+            &[
+                (1, "ycsb", 8),
+                (2, "lsm-flush", 110),
+                (3, "ycsb", 20),
+                (7, "ycsb", 380),
+            ],
+        );
+        let near = |v: &Value, want: f64| (v.as_f64().unwrap() - want).abs() < 1e-9;
+        let c = cpu_between(&a, &b, &[7, 8]);
+        assert!(near(&c["process_secs"], 8.93), "{c}");
+        assert!(near(&c["main_secs"], 0.03), "{c}");
+        assert!(near(&c["background_secs"], 1.2), "{c}");
+        assert!(near(&c["client_secs"], 3.8 + 3.9), "{c}");
+        assert!(near(&c["background_by_thread"]["lsm-flush"], 1.0), "{c}");
+        assert!(near(&c["background_by_thread"]["ycsb"], 0.2), "{c}");
+        assert_eq!(c["client_threads"], 2, "{c}");
+        // Told of no clients, the same readings count thread 7 as
+        // background: the 3.8 s moves from one side to the other.
+        let c = cpu_between(&a, &b, &[]);
+        assert!(near(&c["background_secs"], 5.0), "{c}");
+        assert!(near(&c["client_secs"], 3.9), "{c}");
+    }
+
+    /// A listing that leaves a thread out is made up for by the next one,
+    /// and the reading stops as soon as two in a row agree.
+    #[test]
+    fn a_thread_one_listing_leaves_out_is_still_in_the_settled_listing() {
+        let lists = |seq: &[&[u64]]| {
+            let mut calls = 0;
+            let got = settled_tids(|| {
+                calls += 1;
+                seq.get(calls - 1).map(|l| l.to_vec())
+            });
+            (got, calls)
+        };
+        // Thread 5 is alive throughout and missing from the first listing.
+        assert_eq!(
+            lists(&[&[1, 9], &[1, 5, 9], &[1, 5, 9], &[7]]),
+            (Some(vec![1, 5, 9]), 3)
+        );
+        // Missing from the second: the first listing's ids are kept, and
+        // thread 9, gone by then, stays in for its `stat` read to drop.
+        assert_eq!(
+            lists(&[&[1, 5, 9], &[1], &[1, 5], &[1, 5], &[7]]),
+            (Some(vec![1, 5, 9]), 4)
+        );
+        // Nothing changing: two listings.
+        assert_eq!(lists(&[&[1, 2], &[1, 2], &[7]]), (Some(vec![1, 2]), 2));
+        // Never settling: five listings, everything seen.
+        assert_eq!(
+            lists(&[&[1], &[2], &[3], &[4], &[5], &[6]]),
+            (Some(vec![1, 2, 3, 4, 5]), 5)
+        );
+        // A listing that cannot be read is no reading.
+        assert_eq!(lists(&[&[1]]), (None, 2));
+    }
+
+    /// A reading goes through the settled listing: a thread the first
+    /// listing leaves out is still in the reading. The listings are made
+    /// up (the main thread, then the main thread and this one), so this
+    /// does not depend on when other threads exit.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_reading_has_a_thread_its_first_listing_left_out() {
+        let main = std::process::id() as u64;
+        let me = current_tid().unwrap();
+        assert_ne!(main, me, "a test runs on its own thread");
+        let mut calls = 0;
+        let r = cpu_snapshot_from(|| {
+            calls += 1;
+            Some(if calls == 1 {
+                vec![main]
+            } else {
+                vec![main, me]
+            })
+        })
+        .unwrap();
+        let tids: Vec<u64> = r.threads.iter().map(|t| t.0).collect();
+        let mut want = vec![main, me];
+        want.sort_unstable();
+        assert_eq!(tids, want);
+        assert_eq!(calls, 3, "listed until two listings agreed");
+    }
+
+    /// A thread that is alive throughout is in every reading taken while
+    /// threads started before it exit. (The exits are of earlier threads
+    /// on purpose: a draft test lost a live thread from a reading in 4 of
+    /// 95 runs, with other tests' threads, all older than it, exiting.)
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_live_thread_is_in_every_reading_while_earlier_threads_exit() {
+        use std::sync::atomic::AtomicBool;
+        let (mut readings, mut missing) = (0u32, 0u32);
+        for _round in 0..200 {
+            let go = Arc::new(AtomicBool::new(false));
+            // Started before the watched thread; they exit one after
+            // another, 100 us apart, while the readings are taken.
+            let early: Vec<_> = (0..8u64)
+                .map(|i| {
+                    let go = go.clone();
+                    std::thread::spawn(move || {
+                        while !go.load(Ordering::Relaxed) {
+                            std::thread::yield_now();
+                        }
+                        std::thread::sleep(Duration::from_micros(100 * i));
+                    })
+                })
+                .collect();
+            let stop = Arc::new(AtomicBool::new(false));
+            let (tid_tx, tid_rx) = std::sync::mpsc::channel();
+            let s2 = stop.clone();
+            let watched = std::thread::spawn(move || {
+                tid_tx.send(current_tid().unwrap()).unwrap();
+                while !s2.load(Ordering::Relaxed) {
+                    std::thread::park_timeout(Duration::from_millis(5));
+                }
+            });
+            let tid = tid_rx.recv().unwrap();
+            go.store(true, Ordering::Relaxed);
+            let t0 = Instant::now();
+            while t0.elapsed() < Duration::from_millis(2) {
+                readings += 1;
+                let r = cpu_snapshot().unwrap();
+                if !r.threads.iter().any(|t| t.0 == tid) {
+                    missing += 1;
+                }
+            }
+            for e in early {
+                e.join().unwrap();
+            }
+            stop.store(true, Ordering::Relaxed);
+            watched.thread().unpark();
+            watched.join().unwrap();
+        }
+        assert_eq!(
+            missing, 0,
+            "readings without the live thread, of {readings}"
+        );
+    }
+
     /// On Linux the readings are real: a thread that burns CPU and is still
     /// alive is background time, and one that burns CPU and exits is only
     /// in the process total, which is how the client threads are counted.
+    /// The joined thread may or may not still be listed at the second
+    /// reading; its id keeps it client time either way.
+    ///
+    /// Both burners work to a CPU-time target read from the thread's own
+    /// clock, not for a stretch of wall time: on a busy machine a thread
+    /// that spins for 0.4 s of wall time can get less than the 0.2 s of
+    /// CPU the floors ask for (0.17 and 0.18 s were seen), and then the
+    /// test fails with nothing wrong in the split.
     #[cfg(target_os = "linux")]
     #[test]
     fn a_live_thread_is_background_and_an_exited_one_is_client_time() {
-        fn burn(d: Duration) {
-            let t = Instant::now();
+        const BURN: Duration = Duration::from_millis(400);
+        // A machine that cannot give a thread 0.4 s of CPU in this long
+        // fails the test; it does not hang it.
+        const LIMIT: Duration = Duration::from_secs(60);
+        /// CPU time the calling thread has used.
+        fn thread_cpu() -> Duration {
+            let mut ts = libc::timespec {
+                tv_sec: 0,
+                tv_nsec: 0,
+            };
+            let rc = unsafe { libc::clock_gettime(libc::CLOCK_THREAD_CPUTIME_ID, &mut ts) };
+            assert_eq!(rc, 0);
+            Duration::new(ts.tv_sec as u64, ts.tv_nsec as u32)
+        }
+        /// A short stretch of work, well under a millisecond.
+        fn spin() {
             let mut x = 0u64;
-            while t.elapsed() < d {
+            for _ in 0..20_000 {
                 x = std::hint::black_box(x.wrapping_mul(31).wrapping_add(7));
             }
         }
         let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
-        let s2 = stop.clone();
+        // The live burner's CPU time so far, in nanoseconds, as it reports it.
+        let used = Arc::new(AtomicU64::new(0));
+        let (s2, u2) = (stop.clone(), used.clone());
         let live = std::thread::Builder::new()
             .name("bg-burner".into())
             .spawn(move || {
                 while !s2.load(Ordering::Relaxed) {
-                    burn(Duration::from_millis(5));
+                    spin();
+                    u2.store(thread_cpu().as_nanos() as u64, Ordering::Relaxed);
                 }
             })
             .unwrap();
         let a = cpu_snapshot().unwrap();
-        std::thread::spawn(|| burn(Duration::from_millis(400)))
-            .join()
-            .unwrap();
+        // Read after the first reading: the burner had used at most this
+        // much, give or take one `spin`, when the reading was taken.
+        let live_at_a = used.load(Ordering::Relaxed);
+        let client = std::thread::spawn(|| {
+            let (t0, wall) = (thread_cpu(), Instant::now());
+            while thread_cpu() - t0 < BURN {
+                assert!(wall.elapsed() < LIMIT, "the client got too little CPU");
+                spin();
+            }
+            current_tid().unwrap()
+        })
+        .join()
+        .unwrap();
+        // The second reading waits until the live burner has used its
+        // share too, however long the machine takes to give it.
+        let wall = Instant::now();
+        while used.load(Ordering::Relaxed) < live_at_a + BURN.as_nanos() as u64 {
+            assert!(wall.elapsed() < LIMIT, "the live burner got too little CPU");
+            std::thread::sleep(Duration::from_millis(1));
+        }
         let b = cpu_snapshot().unwrap();
         stop.store(true, Ordering::Relaxed);
         live.join().unwrap();
-        let c = cpu_between(&a, &b);
-        // Each burned about 0.4 s; other tests' threads can only add.
+        let c = cpu_between(&a, &b, &[client]);
+        // Each used 0.4 s of CPU between the readings; other tests' threads
+        // can only add.
         assert!(
             c["background_by_thread"]["bg-burner"].as_f64().unwrap() >= 0.2,
             "{c}"
         );
         assert!(c["client_secs"].as_f64().unwrap() >= 0.2, "{c}");
         assert!(c["process_secs"].as_f64().unwrap() >= 0.5, "{c}");
+        assert_eq!(c["client_threads"], 1, "{c}");
+    }
+
+    /// The id a thread reads for itself names its own entry in
+    /// `/proc/self/task`, which is what `cpu_between` matches a client on.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_threads_id_names_its_own_entry_in_the_task_list() {
+        let (tid, name) = std::thread::Builder::new()
+            .name("tid-probe".into())
+            .spawn(|| {
+                let tid = current_tid().unwrap();
+                let stat = std::fs::read_to_string(format!("/proc/self/task/{tid}/stat")).unwrap();
+                (tid, stat_cpu_ticks(&stat).unwrap().0)
+            })
+            .unwrap()
+            .join()
+            .unwrap();
+        assert_eq!(name, "tid-probe");
+        assert_ne!(tid, std::process::id() as u64);
     }
 
     /// One small fill, its row read back.
@@ -2023,12 +2300,17 @@ mod tests {
         assert_eq!(off["settings"]["compaction"], "off");
         // The read-back ran on the L0-only tree.
         assert_eq!(off["verified"]["rows"], 40000);
-        // The CPU split is there on Linux and null elsewhere.
+        // The CPU split is there on Linux and null elsewhere, and it was
+        // given the load's client threads (`fill_rows` runs 2).
         assert_eq!(
             off["load"]["cpu"].is_object(),
             cfg!(target_os = "linux"),
             "{off}"
         );
+        if cfg!(target_os = "linux") {
+            assert_eq!(off["load"]["cpu"]["client_threads"], 2, "{off}");
+            assert_eq!(on["load"]["cpu"]["client_threads"], 2, "{on}");
+        }
     }
 
     /// RocksDB's flush jobs: the L0 row's Comp(cnt) in its compaction
@@ -2459,6 +2741,23 @@ mod tests {
         late
     }
 
+    /// A load reports one id per client thread, each a different thread
+    /// and none the caller's, where the platform has thread ids to read
+    /// (Linux); elsewhere it reports none.
+    fn client_ids_are_the_load_threads(clients: &[u64], threads: usize) {
+        let Some(me) = current_tid() else {
+            assert!(clients.is_empty(), "{clients:?}");
+            return;
+        };
+        let distinct: std::collections::BTreeSet<u64> = clients.iter().copied().collect();
+        assert_eq!(
+            (clients.len(), distinct.len()),
+            (threads, threads),
+            "{clients:?}"
+        );
+        assert!(!distinct.contains(&me), "{clients:?} holds the caller {me}");
+    }
+
     #[test]
     fn fillseq_keys_reach_the_store_nearly_in_order_and_fillrandom_keys_do_not() {
         let n = 80_000u64;
@@ -2472,8 +2771,9 @@ mod tests {
             "40",
         ]);
         let seq = Fake::default();
-        load(&seq, &args, true);
+        let (_, _, clients) = load(&seq, &args, true);
         assert_eq!(seq.map.lock().len() as u64, n);
+        client_ids_are_the_load_threads(&clients, 8);
         // A writer that took its id and then waited (for the store's lock,
         // or the CPU) arrives behind ids taken after it, but only by about
         // the number of writes in flight. Contiguous ranges per thread would
@@ -2498,8 +2798,9 @@ mod tests {
         );
 
         let random = Fake::default();
-        load(&random, &args, false);
+        let (_, _, clients) = load(&random, &args, false);
         assert_eq!(random.map.lock().len() as u64, n);
+        client_ids_are_the_load_threads(&clients, 8);
         let late = late_arrivals(&random);
         assert!(
             late * 2 > n as usize,

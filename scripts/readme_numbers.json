@@ -879,7 +879,7 @@
    ]
   },
   {
-   "text": "The same file shows 3,622 MB of 5,120 MB swap in use and a Chrome renderer holding about 1 GB,",
+   "text": "The same file shows 3,622 MB of 5,120 MB swap in use and a browser process holding about 1 GB,",
    "checks": [
     {
      "value": "3,622",

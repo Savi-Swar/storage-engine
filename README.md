@@ -150,7 +150,7 @@ Roadmap target checks (same machine, same build):
 The pass above ran on Dec 3 in a benchmark slot, with the other
 sessions on this laptop holding off builds and benchmarks (1-minute load
 average 2.6 just before it started, `results/2026-12-03/box-before.txt`).
-The same file shows 3,622 MB of 5,120 MB swap in use and a Chrome renderer
+The same file shows 3,622 MB of 5,120 MB swap in use and a browser process
 holding about 1 GB, so the slot was quiet on CPU but not on memory.
 The load average recorded at the start of each run was 5.3 to 7.5, most
 of it the benchmark's own client and compaction threads. The records
