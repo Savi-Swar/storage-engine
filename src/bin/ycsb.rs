@@ -508,6 +508,12 @@ fn settled_tids(mut list: impl FnMut() -> Option<Vec<u64>>) -> Option<Vec<u64>> 
 }
 
 fn cpu_snapshot() -> Option<CpuSnapshot> {
+    cpu_snapshot_from(list_tids)
+}
+
+/// `cpu_snapshot` with the thread listing passed in, so a test can hand it
+/// a listing that leaves a thread out.
+fn cpu_snapshot_from(list: impl FnMut() -> Option<Vec<u64>>) -> Option<CpuSnapshot> {
     if !cfg!(target_os = "linux") {
         return None;
     }
@@ -517,7 +523,7 @@ fn cpu_snapshot() -> Option<CpuSnapshot> {
     }
     let (_, process) = stat_cpu_ticks(&std::fs::read_to_string("/proc/self/stat").ok()?)?;
     let mut threads = Vec::new();
-    for tid in settled_tids(list_tids)? {
+    for tid in settled_tids(list)? {
         // A thread can exit between the listing and the read.
         let Ok(text) = std::fs::read_to_string(format!("/proc/self/task/{tid}/stat")) else {
             continue;
@@ -2014,6 +2020,33 @@ mod tests {
         );
         // A listing that cannot be read is no reading.
         assert_eq!(lists(&[&[1]]), (None, 2));
+    }
+
+    /// A reading goes through the settled listing: a thread the first
+    /// listing leaves out is still in the reading. The listings are made
+    /// up (the main thread, then the main thread and this one), so this
+    /// does not depend on when other threads exit.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_reading_has_a_thread_its_first_listing_left_out() {
+        let main = std::process::id() as u64;
+        let me = current_tid().unwrap();
+        assert_ne!(main, me, "a test runs on its own thread");
+        let mut calls = 0;
+        let r = cpu_snapshot_from(|| {
+            calls += 1;
+            Some(if calls == 1 {
+                vec![main]
+            } else {
+                vec![main, me]
+            })
+        })
+        .unwrap();
+        let tids: Vec<u64> = r.threads.iter().map(|t| t.0).collect();
+        let mut want = vec![main, me];
+        want.sort_unstable();
+        assert_eq!(tids, want);
+        assert_eq!(calls, 3, "listed until two listings agreed");
     }
 
     /// A thread that is alive throughout is in every reading taken while
