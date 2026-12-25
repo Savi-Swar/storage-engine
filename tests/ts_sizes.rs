@@ -1354,21 +1354,21 @@ fn copy_dir(from: &std::path::Path, to: &std::path::Path) {
     }
 }
 
-/// A torn log write (power loss or a full disk part-way through a write;
-/// a killed process does not tear one) can leave any prefix of the log.
-/// This engine's log holds one record a key and replays every whole record,
-/// so a write of several keys is not all-or-nothing against a cut inside it
-/// (`Db::write_batch` on main, not something this change adds or fixes).
-/// What the size scan does then is pinned here: 40 chunks are written in
-/// three writes (16, 16 and 8) into a memtable that is never flushed, the
-/// log is cut at lengths across its whole size, and at every cut the count
-/// without statistics is either the rows of the chunks that came back or an
-/// error, never a wrong count. The error is a size column whose chunk was
-/// cut off: the writer puts a chunk's size column first and its chunk last.
-/// A cut on a write's end gives whole writes, and the whole log all 40.
+/// A torn log write (power loss, a full disk part-way through a write,
+/// or on Linux a kill inside one) can leave any prefix of the log. The log
+/// marks every record of a write except its last, and recovery drops a
+/// write whose last record it does not hold, so a write of several keys
+/// comes back whole or not at all. For the size scan that is pinned here:
+/// 40 chunks are written in three writes (16, 16 and 8) into a memtable
+/// that is never flushed, the log is cut at lengths across its whole size,
+/// and at every cut the store holds 0, 16, 32 or 40 chunks, each with its
+/// statistics and its size column, and the count without statistics
+/// answers with the rows of those chunks. No cut leaves a size column or
+/// a statistics key without its chunk.
 ///
-/// When the log learns to drop a partly written batch, `torn` below becomes
-/// 0 and every cut gives 0, 16, 32 or 40 chunks: tighten this test then.
+/// Before the log dropped a partly written write this test pinned the
+/// opposite: at 10 or more of these cuts a size column was left alone and
+/// the scan reported an error.
 #[test]
 fn a_log_cut_inside_a_write_never_gives_a_wrong_count() {
     let opts = || Options {
@@ -1407,7 +1407,7 @@ fn a_log_cut_inside_a_write_never_gives_a_wrong_count() {
     cuts.extend([1, len - 1]);
     cuts.sort_unstable();
     cuts.dedup();
-    let (mut counts, mut torn, mut answered) = (Vec::new(), 0, 0);
+    let mut counts = Vec::new();
     for cut in cuts {
         let what = format!("log cut at {cut} of {len}");
         let dir = tempfile::tempdir().unwrap();
@@ -1421,10 +1421,12 @@ fn a_log_cut_inside_a_write_never_gives_a_wrong_count() {
         let db = Db::open(dir.path(), opts()).unwrap_or_else(|e| panic!("{what}: {e}"));
         let n = |prefix: &[u8]| entries(&db, prefix).len();
         let (chunks, stats, sizes) = (n(b"tc/"), n(b"ts/"), n(b"tz/"));
-        // A chunk's keys are written size column, statistics, chunk.
+        // Whole writes only: every chunk has both its other keys, and
+        // neither is there without it.
+        assert_eq!((stats, sizes), (chunks, chunks), "{what}");
         assert!(
-            chunks <= stats && stats <= sizes && sizes <= chunks + 1,
-            "{what}"
+            [0, 16, 32, 40].contains(&chunks),
+            "{what}: {chunks} chunks is not a whole number of writes"
         );
         let all = query(5, i64::MIN, i64::MAX, false);
         let ticks = all.ticks(&db).unwrap();
@@ -1434,21 +1436,17 @@ fn a_log_cut_inside_a_write_never_gives_a_wrong_count() {
             ticks.iter().map(|t| t.size as u64).sum::<u64>(),
         );
         let mut qs = QueryStats::default();
-        match all.count_and_size_sum(&db, &mut qs) {
-            Ok(got) => {
-                assert_eq!(got, want, "{what}");
-                assert_eq!(
-                    sizes, chunks,
-                    "{what}: answered, so no size column was alone"
-                );
-                assert_eq!(qs.size_values as usize, chunks, "{what}");
-                answered += 1;
-            }
-            Err(e) => {
-                assert_eq!(sizes, chunks + 1, "{what}: {e}");
-                torn += 1;
-            }
-        }
+        let got = all
+            .count_and_size_sum(&db, &mut qs)
+            .unwrap_or_else(|e| panic!("{what}: {e}"));
+        assert_eq!(got, want, "{what}");
+        assert_eq!(qs.size_values as usize, chunks, "{what}");
+        // With statistics the same count, from the statistics keys alone.
+        let mut qs = QueryStats::default();
+        let with_stats = query(5, i64::MIN, i64::MAX, true)
+            .count_and_size_sum(&db, &mut qs)
+            .unwrap_or_else(|e| panic!("{what}, with statistics: {e}"));
+        assert_eq!(with_stats, want, "{what}, with statistics");
         if cut == len {
             assert_eq!(check_chunks_and_size_columns(&db, &what), 40);
         }
@@ -1458,11 +1456,14 @@ fn a_log_cut_inside_a_write_never_gives_a_wrong_count() {
     assert!(counts.windows(2).all(|w| w[0] <= w[1]), "{counts:?}");
     assert_eq!(counts.first(), Some(&0));
     assert_eq!(counts.last(), Some(&40));
-    assert!(answered >= 3, "{answered} cuts answered");
-    // The limit this test pins: some cuts leave a size column alone.
+    // Every whole number of writes is seen, so the cuts do land inside
+    // each write and not only on their ends.
+    for n in [0, 16, 32, 40] {
+        assert!(counts.contains(&n), "no cut left {n} chunks: {counts:?}");
+    }
     assert!(
-        torn >= 10,
-        "{torn} cuts left a size column without its chunk"
+        counts.iter().filter(|&&c| c == 16).count() >= 10,
+        "few cuts inside the second write: {counts:?}"
     );
 }
 
