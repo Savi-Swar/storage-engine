@@ -1,0 +1,8 @@
+taken 2026-12-24T22:25:34Z: storage-engine 2026-12-24T22:25:34Z HARD duckdb q4 scan (PR 196, C a10120e), about 15 min at most
+busy at take: 1.2
+17:25  up 21 days,  4:07, 1 user, load averages: 4.32 4.60 5.49
+Now drawing from 'AC Power'
+  |   "AppleClamshellState" = No
+nice of this script:  0
+run rc=0 2026-12-24T22:27:07Z busy 0.4
+released 2026-12-24T22:27:09Z

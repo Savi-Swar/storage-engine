@@ -1567,7 +1567,7 @@
    ]
   },
   {
-   "text": "| Tick aggregates within 1.5x of DuckDB (Jun to Aug item) | 1.5x on the 1B-row set | all 5 queries faster than DuckDB with chunk statistics (q4 2.0 ms against 445 ms); with statistics off q4 is 7.14x slower |",
+   "text": "| Tick aggregates within 1.5x of DuckDB (Jun to Aug item) | 1.5x on the 1B-row set | all 5 queries faster than DuckDB with chunk statistics (q4 2.0 ms against 445 ms); with statistics off q4 is 7.14x slower.",
    "checks": [
     {
      "value": "1.5",
@@ -1613,15 +1613,6 @@
     {
      "value": "10",
      "why": "target"
-    }
-   ]
-  },
-  {
-   "text": "| met as the query is asked; the scan under q4 is not (Dec 8 slot, not quiet) |",
-   "checks": [
-    {
-     "value": "8",
-     "why": "date of the slot"
     }
    ]
   },
@@ -4986,7 +4977,7 @@
    ]
   },
   {
-   "text": "main ran at 293k to 431k writes/s and the change at 417k to 618k, at 500k or more in 2 of the 6 jobs (618k on a Xeon 6975P-C, 514k on an EPYC 9V45) and under it in the other 4 (417k to 484k, on a Xeon 8573C, an EPYC 7763 and two EPYC 9V74), so the row is still not met; the change was faster than main on fillrandom in every job and order (1.19x to 1.49x) with fillseq level (0.98x to 1.10x), and it is on main.",
+   "text": "main ran at 293k to 431k writes/s and the change at 417k to 618k (both with round-robin file picking, the default until PR 193), at 500k or more in 2 of the 6 jobs (618k on a Xeon 6975P-C, 514k on an EPYC 9V45) and under it in the other 4 (417k to 484k, on a Xeon 8573C, an EPYC 7763 and two EPYC 9V74), so the row is still not met; the change was faster than main on fillrandom in every job and order (1.19x to 1.49x) with fillseq level (0.98x to 1.10x), and it is on main.",
    "checks": [
     {
      "value": "293k",
@@ -5043,6 +5034,14 @@
     {
      "value": "two EPYC 9V74",
      "expr": "{2: 'two'}[len([m for m in [j['cpu'].split()[-1] if 'XEON' in j['cpu'].upper() else j['cpu'].split()[2] for j in load('results/fillbench/2026-12-24-fill-500k-retry/scored.json')['jobs'] if not j['row_met_here']] if m == '9V74'])] + ' EPYC 9V74'"
+    },
+    {
+     "value": "round-robin",
+     "expr": "'round-robin' if load('results/fillbench/2026-12-24-fill-500k-retry/scored/job-1/rows/r1-b-b-R.json')['settings']['compaction_pick'] == 'rr' and load('results/fillbench/2026-12-24-fill-500k-retry/scored/job-6/rows/r6-c-b-R.json')['settings']['compaction_pick'] == 'rr' else 'not round-robin'"
+    },
+    {
+     "value": "PR 193",
+     "why": "pull request number (it made min-overlap the default file pick)"
     }
    ]
   },
@@ -5113,7 +5112,7 @@
    ]
   },
   {
-   "text": "On Dec 24 the amplification target was scored again on this code, all four configurations against RocksDB in 12 jobs. One thread with min-overlap is inside 1.20x in all 24 of its write ratios (0.963x to 1.062x) and all 24 of its space ratios. Round-robin is not: at 10,000,000 operations 4 of its 24 write ratios are above 1.20x (up to 1.256x), all in runs that stalled writers under 100 times, so the target stays not met. At 1,000,000 operations no configuration has a write ratio above 1.20x (largest 1.180x)",
+   "text": "On Dec 24 the amplification target was scored again on this code as it stood before PR 194's batched memtable inserts, all four configurations against RocksDB in 12 jobs. One thread with min-overlap is inside 1.20x in all 24 of its write ratios (0.963x to 1.062x) and all 24 of its space ratios. Round-robin is not: at 10,000,000 operations 4 of its 24 write ratios are above 1.20x (up to 1.256x), all in runs that stalled writers under 100 times, so the target stays not met. At 1,000,000 operations no configuration has a write ratio above 1.20x (largest 1.180x)",
    "checks": [
     {
      "value": "Dec 24",
@@ -5162,6 +5161,197 @@
     {
      "value": "1.180x",
      "expr": "f(max(c['write']['max'] for c in [c for c in load('results/amp-20/2026-12-24-retry/summary.json')['score']['cells'] if c['size'] == 1000000]), '.3f') + 'x'"
+    },
+    {
+     "value": "PR 194",
+     "why": "pull request number (the write-path change merged after the 12 jobs ran; their commit is in results/amp-20/2026-12-24-retry/outcome.md)"
+    }
+   ]
+  },
+  {
+   "text": "On Dec 24, with each chunk's sizes stored a second time under their own key (1.58 more bytes a row), q4 with statistics off takes 182.5 and 141.6 ms against DuckDB's 413 and 367 ms on a quiet laptop, at most 0.50x; q1 with statistics off has no such copy and is unchanged, 196.6 and 200.1 ms against DuckDB's 13 and 12 ms",
+   "checks": [
+    {
+     "value": "24",
+     "why": "Dec 24, the date of the run"
+    },
+    {
+     "value": "1.58",
+     "expr": "f(load('results/columnar/2026-12-24-size-scan/load/load-1798149466.json')['size_column_bytes_per_row'], '.2f')"
+    },
+    {
+     "value": "182.5",
+     "expr": "f([r for r in jsonl('results/columnar/2026-12-24-size-scan/scored/L1/query-lsm-nostats-1798151138.jsonl') if r['query'] == 'q4'][0]['median_ms'], '.1f')"
+    },
+    {
+     "value": "141.6",
+     "expr": "f([r for r in jsonl('results/columnar/2026-12-24-size-scan/scored/L2/query-lsm-nostats-1798151219.jsonl') if r['query'] == 'q4'][0]['median_ms'], '.1f')"
+    },
+    {
+     "value": "413",
+     "expr": "f([r for r in jsonl('results/columnar/2026-12-24-size-scan/scored/D1/query-duckdb-1798151210.jsonl') if r['query'] == 'q4'][0]['median_ms'], '.0f')"
+    },
+    {
+     "value": "367",
+     "expr": "f([r for r in jsonl('results/columnar/2026-12-24-size-scan/scored/D2/query-duckdb-1798151215.jsonl') if r['query'] == 'q4'][0]['median_ms'], '.0f')"
+    },
+    {
+     "value": "0.50",
+     "expr": "f([r for r in jsonl('results/columnar/2026-12-24-size-scan/scored/L1/query-lsm-nostats-1798151138.jsonl') if r['query'] == 'q4'][0]['median_ms'] / [r for r in jsonl('results/columnar/2026-12-24-size-scan/scored/D2/query-duckdb-1798151215.jsonl') if r['query'] == 'q4'][0]['median_ms'], '.2f')"
+    },
+    {
+     "value": "196.6",
+     "expr": "f([r for r in jsonl('results/columnar/2026-12-24-size-scan/scored/L1/query-lsm-nostats-1798151138.jsonl') if r['query'] == 'q1'][0]['median_ms'], '.1f')"
+    },
+    {
+     "value": "200.1",
+     "expr": "f([r for r in jsonl('results/columnar/2026-12-24-size-scan/scored/L2/query-lsm-nostats-1798151219.jsonl') if r['query'] == 'q1'][0]['median_ms'], '.1f')"
+    },
+    {
+     "value": "13",
+     "expr": "f([r for r in jsonl('results/columnar/2026-12-24-size-scan/scored/D1/query-duckdb-1798151210.jsonl') if r['query'] == 'q1'][0]['median_ms'], '.0f')"
+    },
+    {
+     "value": "12",
+     "expr": "f([r for r in jsonl('results/columnar/2026-12-24-size-scan/scored/D2/query-duckdb-1798151215.jsonl') if r['query'] == 'q1'][0]['median_ms'], '.0f')"
+    }
+   ]
+  },
+  {
+   "text": "the scan under q4 was not on Dec 8 (slot not quiet); on Dec 24 q4 is met via a covering count/volume column (+1.58 B/row): at most 0.50x of DuckDB against a 1.5x bar, statistics off. No other benchmark query gains; q1 with statistics off is unchanged at about 200 ms against DuckDB's 13 ms. Torn-write atomicity is pending the WAL fix (PR 197)",
+   "checks": [
+    {
+     "value": "8",
+     "why": "Dec 8, the date of the earlier slot"
+    },
+    {
+     "value": "24",
+     "why": "Dec 24, the date of the run"
+    },
+    {
+     "value": "0.50",
+     "expr": "f([r for r in jsonl('results/columnar/2026-12-24-size-scan/scored/L1/query-lsm-nostats-1798151138.jsonl') if r['query'] == 'q4'][0]['median_ms'] / [r for r in jsonl('results/columnar/2026-12-24-size-scan/scored/D2/query-duckdb-1798151215.jsonl') if r['query'] == 'q4'][0]['median_ms'], '.2f')"
+    },
+    {
+     "value": "1.5",
+     "why": "the row's target, 1.5x"
+    },
+    {
+     "value": "1.58",
+     "expr": "f(load('results/columnar/2026-12-24-size-scan/load/load-1798149466.json')['size_column_bytes_per_row'], '.2f')"
+    },
+    {
+     "value": "200",
+     "expr": "f(round(max([r for r in jsonl('results/columnar/2026-12-24-size-scan/scored/L1/query-lsm-nostats-1798151138.jsonl') if r['query'] == 'q1'][0]['median_ms'], [r for r in jsonl('results/columnar/2026-12-24-size-scan/scored/L2/query-lsm-nostats-1798151219.jsonl') if r['query'] == 'q1'][0]['median_ms']), -1), '.0f')"
+    },
+    {
+     "value": "13",
+     "expr": "f([r for r in jsonl('results/columnar/2026-12-24-size-scan/scored/D1/query-duckdb-1798151210.jsonl') if r['query'] == 'q1'][0]['median_ms'], '.0f')"
+    },
+    {
+     "value": "197",
+     "why": "pull request number of the log fix"
+    }
+   ]
+  },
+  {
+   "text": "**The scan under q4, again (Dec 24).** One more attempt, the prediction pushed before the run (`results/columnar/2026-12-24-size-scan/`). Each chunk's sizes are now also written under a key of their own, and q4 with statistics off reads those: no statistics key is read, every size is decoded (1,000,000,000 rows, from 61,056 size columns), and no chunk value is read. On a quiet laptop under a HARD lock, every quiet gate met, the engine's two passes took 182.5 and 141.6 ms and DuckDB's two 413 and 367 ms, so the scan is at 0.50x of DuckDB's time in the pairing least kind to it, inside the 1.5x target, and 17x faster than Dec 8's 3178 ms. All five queries returned Dec 8's answers in every step. What it costs and where it stops: the sizes are stored twice, 1.58 more bytes a row (12.08 on disk against 10.49; DuckDB's file is 7.57); only the size column has a copy, and it serves one projection, count and volume, which is q4's: no other benchmark query gains, and q1 with statistics off still decodes whole chunks, 196.6 and 200.1 ms against DuckDB's 13 and 12 ms; a window query for count and volume uses the copies too (tested, not timed); and after a torn log write a size column can be left without its chunk, which the scan reports as an error, because a batch in this engine is not all-or-nothing against a cut log (a limit of main, found here, not fixed here). Five of six predictions held; DuckDB's second pass was faster than predicted (`outcome.md` in that directory). The DuckDB steps were started from an agent session's shell, so its q4 was timed again afterwards with that session's variables removed and with them set: 393.5 ms and 394 ms, no difference.",
+   "checks": [
+    {
+     "value": "24",
+     "why": "Dec 24, the date of the run"
+    },
+    {
+     "value": "2026",
+     "why": "in the results directory's name"
+    },
+    {
+     "value": "12",
+     "why": "in the results directory's name"
+    },
+    {
+     "value": "1,000,000,000",
+     "expr": "f([r for r in jsonl('results/columnar/2026-12-24-size-scan/scored/L1/query-lsm-nostats-1798151138.jsonl') if r['query'] == 'q4'][0]['rows_decoded'], ',d')"
+    },
+    {
+     "value": "61,056",
+     "expr": "f([r for r in jsonl('results/columnar/2026-12-24-size-scan/scored/L1/query-lsm-nostats-1798151138.jsonl') if r['query'] == 'q4'][0]['size_values'], ',d')"
+    },
+    {
+     "value": "182.5",
+     "expr": "f([r for r in jsonl('results/columnar/2026-12-24-size-scan/scored/L1/query-lsm-nostats-1798151138.jsonl') if r['query'] == 'q4'][0]['median_ms'], '.1f')"
+    },
+    {
+     "value": "141.6",
+     "expr": "f([r for r in jsonl('results/columnar/2026-12-24-size-scan/scored/L2/query-lsm-nostats-1798151219.jsonl') if r['query'] == 'q4'][0]['median_ms'], '.1f')"
+    },
+    {
+     "value": "413",
+     "expr": "f([r for r in jsonl('results/columnar/2026-12-24-size-scan/scored/D1/query-duckdb-1798151210.jsonl') if r['query'] == 'q4'][0]['median_ms'], '.0f')"
+    },
+    {
+     "value": "367",
+     "expr": "f([r for r in jsonl('results/columnar/2026-12-24-size-scan/scored/D2/query-duckdb-1798151215.jsonl') if r['query'] == 'q4'][0]['median_ms'], '.0f')"
+    },
+    {
+     "value": "0.50",
+     "expr": "f([r for r in jsonl('results/columnar/2026-12-24-size-scan/scored/L1/query-lsm-nostats-1798151138.jsonl') if r['query'] == 'q4'][0]['median_ms'] / [r for r in jsonl('results/columnar/2026-12-24-size-scan/scored/D2/query-duckdb-1798151215.jsonl') if r['query'] == 'q4'][0]['median_ms'], '.2f')"
+    },
+    {
+     "value": "1.5",
+     "why": "the row's target, 1.5x"
+    },
+    {
+     "value": "17",
+     "expr": "f([r for r in jsonl('results/columnar/2026-12-08/query-lsm-nostats-1796746818.jsonl') if r['query'] == 'q4'][0]['median_ms'] / [r for r in jsonl('results/columnar/2026-12-24-size-scan/scored/L1/query-lsm-nostats-1798151138.jsonl') if r['query'] == 'q4'][0]['median_ms'], '.0f')"
+    },
+    {
+     "value": "8",
+     "why": "Dec 8, the date of the earlier slot"
+    },
+    {
+     "value": "3178",
+     "expr": "f([r for r in jsonl('results/columnar/2026-12-08/query-lsm-nostats-1796746818.jsonl') if r['query'] == 'q4'][0]['median_ms'], '.0f')"
+    },
+    {
+     "value": "1.58",
+     "expr": "f(load('results/columnar/2026-12-24-size-scan/load/load-1798149466.json')['size_column_bytes_per_row'], '.2f')"
+    },
+    {
+     "value": "12.08",
+     "expr": "f(load('results/columnar/2026-12-24-size-scan/load/load-1798149466.json')['on_disk_bytes_per_row'], '.2f')"
+    },
+    {
+     "value": "10.49",
+     "expr": "f(load('results/columnar/2026-12-08/load-1796746818.json')['on_disk_bytes_per_row'], '.2f')"
+    },
+    {
+     "value": "7.57",
+     "why": "DuckDB's file size per row, as stated for Dec 4 in the paragraph below (ticks.duckdb, 7,567,847,424 bytes for the 1B rows)"
+    },
+    {
+     "value": "196.6",
+     "expr": "f([r for r in jsonl('results/columnar/2026-12-24-size-scan/scored/L1/query-lsm-nostats-1798151138.jsonl') if r['query'] == 'q1'][0]['median_ms'], '.1f')"
+    },
+    {
+     "value": "200.1",
+     "expr": "f([r for r in jsonl('results/columnar/2026-12-24-size-scan/scored/L2/query-lsm-nostats-1798151219.jsonl') if r['query'] == 'q1'][0]['median_ms'], '.1f')"
+    },
+    {
+     "value": "13",
+     "expr": "f([r for r in jsonl('results/columnar/2026-12-24-size-scan/scored/D1/query-duckdb-1798151210.jsonl') if r['query'] == 'q1'][0]['median_ms'], '.0f')"
+    },
+    {
+     "value": "12",
+     "expr": "f([r for r in jsonl('results/columnar/2026-12-24-size-scan/scored/D2/query-duckdb-1798151215.jsonl') if r['query'] == 'q1'][0]['median_ms'], '.0f')"
+    },
+    {
+     "value": "393.5",
+     "expr": "f(load('results/columnar/2026-12-24-size-scan/agent-mode-ab/summary.json')['set_vs_unset']['unset_median_ms'], '.1f')"
+    },
+    {
+     "value": "394",
+     "expr": "f(load('results/columnar/2026-12-24-size-scan/agent-mode-ab/summary.json')['set_vs_unset']['set_median_ms'], '.0f')"
     }
    ]
   }

@@ -18,7 +18,11 @@ import json
 import os
 import re
 import subprocess
+import sys
 import time
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from baseline_env import clean_env  # noqa: E402
 
 DAY_NS = 86_400_000_000_000
 HOUR = 3_600_000_000_000
@@ -47,7 +51,8 @@ QUERIES = [
 
 def sh(*cmd):
     try:
-        return subprocess.run(cmd, capture_output=True, text=True, check=True).stdout.strip()
+        return subprocess.run(cmd, capture_output=True, text=True, check=True,
+                              env=clean_env()).stdout.strip()
     except Exception:
         return "unknown"
 
@@ -62,8 +67,10 @@ def machine():
 
 
 def duck(db, script):
+    # No agent variable reaches DuckDB (scripts/baseline_env.py): its shell
+    # picks an output mode from them, and a baseline is timed as a person runs it.
     r = subprocess.run(["duckdb", "-no-agent", "-csv", db], input=script,
-                       capture_output=True, text=True)
+                       capture_output=True, text=True, env=clean_env())
     if r.returncode != 0:
         raise SystemExit(f"duckdb failed: {r.stderr}")
     return r.stdout

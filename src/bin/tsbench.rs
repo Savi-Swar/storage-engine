@@ -175,6 +175,13 @@ fn per_symbol<T: Send>(symbols: u32, threads: u32, f: impl Fn(u32) -> T + Sync) 
     out.into_inner().into_iter().map(Option::unwrap).collect()
 }
 
+/// The counters of every symbol's query, added up.
+fn total<'a>(per_symbol: impl Iterator<Item = &'a QueryStats>) -> QueryStats {
+    let mut all = QueryStats::default();
+    per_symbol.for_each(|qs| all.add(qs));
+    all
+}
+
 fn main() {
     match Args::parse().cmd {
         Cmd::Load {
@@ -197,7 +204,7 @@ fn main() {
                 for t in day.symbol_ticks(sym, per) {
                     w.append(sym, t).expect("append");
                 }
-                w.finish().expect("finish")
+                w.finish_with_size_bytes().expect("finish")
             });
             let load_secs = t0.elapsed().as_secs_f64();
             let t1 = Instant::now();
@@ -207,6 +214,7 @@ fn main() {
             let on_disk = dir_size(&dir);
             let chunks: u64 = totals.iter().map(|t| t.0).sum();
             let encoded: u64 = totals.iter().map(|t| t.1).sum();
+            let size_column: u64 = totals.iter().map(|t| t.2).sum();
             let total_rows = per * symbols as u64;
             let rec = serde_json::json!({
                 "kind": "load",
@@ -223,6 +231,8 @@ fn main() {
                 "chunks": chunks,
                 "encoded_bytes": encoded,
                 "encoded_bytes_per_row": encoded as f64 / total_rows as f64,
+                "size_column_bytes": size_column,
+                "size_column_bytes_per_row": size_column as f64 / total_rows as f64,
                 "on_disk_bytes": on_disk,
                 "on_disk_bytes_per_row": on_disk as f64 / total_rows as f64,
                 "write_amplification": stats.write_amplification,
@@ -351,14 +361,12 @@ fn main() {
                     Box::new(|| {
                         let r = per_symbol(symbols, threads, |sym| {
                             let mut qs = QueryStats::default();
-                            let s = q(sym, i64::MIN, i64::MAX).summary(&db, &mut qs).unwrap();
-                            (s.rows, s.size_sum, qs)
+                            let (rows, size_sum) = q(sym, i64::MIN, i64::MAX)
+                                .count_and_size_sum(&db, &mut qs)
+                                .unwrap();
+                            (rows, size_sum, qs)
                         });
-                        let qs = r.iter().fold(QueryStats::default(), |a, x| QueryStats {
-                            chunks: a.chunks + x.2.chunks,
-                            from_stats: a.from_stats + x.2.from_stats,
-                            rows_decoded: a.rows_decoded + x.2.rows_decoded,
-                        });
+                        let qs = total(r.iter().map(|x| &x.2));
                         (
                             serde_json::json!([
                                 r.iter().map(|x| x.0).sum::<u64>(),
@@ -385,11 +393,7 @@ fn main() {
                                 qs,
                             )
                         });
-                        let qs = r.iter().fold(QueryStats::default(), |a, x| QueryStats {
-                            chunks: a.chunks + x.2.chunks,
-                            from_stats: a.from_stats + x.2.from_stats,
-                            rows_decoded: a.rows_decoded + x.2.rows_decoded,
-                        });
+                        let qs = total(r.iter().map(|x| &x.2));
                         (
                             serde_json::json!([
                                 r.iter().map(|x| x.0).sum::<i64>(),
@@ -429,6 +433,8 @@ fn main() {
                     "chunks": qs.chunks,
                     "chunks_from_stats": qs.from_stats,
                     "rows_decoded": qs.rows_decoded,
+                    "chunk_values": qs.chunk_values,
+                    "size_values": qs.size_values,
                     "threads": threads,
                     "timestamp": stamp,
                     "machine": machine(),

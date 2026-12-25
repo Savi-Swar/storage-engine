@@ -1,0 +1,5 @@
+e936bce2654ec43cddc4e0c455e7500ef2a15ec190c6da71fc4e1d99ea119af0  /Users/savi/Projects/.storage-session-tools/colscan-bins/tsbench
+duckdb agent mode on: CLAUDECODE is set and stdout is not a terminal; -no-agent turns it off, .help agent explains the output
+v2.0.1 (Cyanoptera) 8d78114e90
+-rw-r--r--@ 1 savi  staff  7567847424 Dec  4 12:13 /Users/savi/Projects/storage-engine/bench-data/ticks.duckdb
+11794148	/Users/savi/Projects/storage-engine/bench-data/ts1b-a10120e

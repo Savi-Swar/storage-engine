@@ -3,7 +3,7 @@
 use crate::error::Result;
 use crate::key::internal_cmp;
 use crate::memtable::MemIter;
-use crate::sstable::TableIter;
+use crate::sstable::{TableIter, TableKeyIter};
 use std::cmp::Ordering;
 use std::collections::BinaryHeap;
 
@@ -60,6 +60,45 @@ impl InternalIterator for TableIter {
     }
     fn next(&mut self) -> Result<()> {
         TableIter::next(self)
+    }
+}
+
+impl InternalIterator for TableKeyIter {
+    fn seek_to_first(&mut self) -> Result<()> {
+        TableKeyIter::seek_to_first(self)
+    }
+    fn seek(&mut self, target: &[u8]) -> Result<()> {
+        TableKeyIter::seek(self, target)
+    }
+    fn valid(&self) -> bool {
+        TableKeyIter::valid(self)
+    }
+    fn key(&self) -> &[u8] {
+        TableKeyIter::key(self)
+    }
+    fn value(&self) -> &[u8] {
+        TableKeyIter::value(self)
+    }
+    fn next(&mut self) -> Result<()> {
+        TableKeyIter::next(self)
+    }
+}
+
+/// What a [`LevelIter`] walks each of its files with: [`TableIter`], or
+/// [`TableKeyIter`] for a scan that wants no values.
+pub trait TableCursor: InternalIterator {
+    fn open(table: &std::sync::Arc<crate::sstable::Table>) -> Self;
+}
+
+impl TableCursor for TableIter {
+    fn open(table: &std::sync::Arc<crate::sstable::Table>) -> Self {
+        table.iter()
+    }
+}
+
+impl TableCursor for TableKeyIter {
+    fn open(table: &std::sync::Arc<crate::sstable::Table>) -> Self {
+        table.key_iter()
     }
 }
 
@@ -170,18 +209,18 @@ pub trait TableSource: Send + Sync {
 
 /// Concatenating iterator over one non-overlapping level, opening files
 /// lazily as the scan reaches them.
-pub struct LevelIter {
+pub struct LevelIter<C: TableCursor = TableIter> {
     files: Vec<std::sync::Arc<crate::version::LiveFile>>,
     source: std::sync::Arc<dyn TableSource>,
     idx: usize,
-    cur: Option<TableIter>,
+    cur: Option<C>,
 }
 
-impl LevelIter {
+impl<C: TableCursor> LevelIter<C> {
     pub fn new(
         files: Vec<std::sync::Arc<crate::version::LiveFile>>,
         source: std::sync::Arc<dyn TableSource>,
-    ) -> LevelIter {
+    ) -> LevelIter<C> {
         LevelIter {
             files,
             source,
@@ -192,11 +231,9 @@ impl LevelIter {
 
     fn load(&mut self) -> Result<()> {
         self.cur = if self.idx < self.files.len() {
-            Some(
-                self.source
-                    .open_table(self.files[self.idx].meta.number)?
-                    .iter(),
-            )
+            Some(C::open(
+                &self.source.open_table(self.files[self.idx].meta.number)?,
+            ))
         } else {
             None
         };
@@ -218,7 +255,7 @@ impl LevelIter {
     }
 }
 
-impl InternalIterator for LevelIter {
+impl<C: TableCursor> InternalIterator for LevelIter<C> {
     fn seek_to_first(&mut self) -> Result<()> {
         self.idx = 0;
         self.load()?;
