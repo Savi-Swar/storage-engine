@@ -64,11 +64,11 @@ pub struct Options {
     pub compaction_pick: CompactionPick,
     /// Score a level by what is left of it once the compactions in flight
     /// out of it finish: its bytes (L0: its file count) less those of its
-    /// files already being compacted, as RocksDB does. Off (the default),
-    /// a level counts whole, so with several threads a level already back
-    /// under its target can start more compactions (the pick study,
-    /// `results/pick-study/`). With one thread nothing is in flight at a
-    /// pick, so this changes nothing there.
+    /// files already being compacted, as RocksDB does. On by default since
+    /// the amp-20 retry (Dec 24). Off, a level counts whole, so with several
+    /// threads a level already back under its target can start more
+    /// compactions (the pick study, `results/pick-study/`). With one thread
+    /// nothing is in flight at a pick, so this changes nothing there.
     pub score_less_in_flight: bool,
     /// Cut a compaction's output files at the boundaries of the files two
     /// levels down (the "grandparents"), as RocksDB's
@@ -95,11 +95,15 @@ pub struct Options {
 /// File choice for a level-n compaction (n >= 1).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
 pub enum CompactionPick {
-    /// Round-robin through the level by key (LevelDB).
-    #[default]
+    /// Round-robin through the level by key (LevelDB), except that a file
+    /// with nothing under it in the next level goes first: it moves down
+    /// without a rewrite.
     RoundRobin,
     /// The file with the fewest overlapping bytes in the next level per
-    /// byte of its own (RocksDB's `kMinOverlappingRatio`).
+    /// byte of its own (RocksDB's `kMinOverlappingRatio`). The default
+    /// since the amp-20 retry (Dec 24): round-robin rewrote 2 to 3 times
+    /// the bytes of the next level per byte pushed down.
+    #[default]
     MinOverlap,
 }
 
@@ -125,8 +129,8 @@ impl Default for Options {
             bounds_exempt_prefix: None,
             disable_auto_compaction: false,
             compaction_threads: 1,
-            compaction_pick: CompactionPick::RoundRobin,
-            score_less_in_flight: false,
+            compaction_pick: CompactionPick::MinOverlap,
+            score_less_in_flight: true,
             align_compaction_outputs: false,
             handoff_spin: Duration::from_micros(50),
         }
@@ -344,12 +348,20 @@ struct Pending {
     /// `(kind, key, value)`; a batch gets consecutive sequence numbers and
     /// becomes visible to readers all at once.
     ops: Vec<(Kind, Vec<u8>, Vec<u8>)>,
+    /// For each op, where its key goes in the memtable that was active
+    /// when this write queued (`MemTable::hint`); empty if none were made.
+    hints: Vec<crate::memtable::Hint>,
     done: Mutex<Option<Result<()>>>,
     cv: Cv,
     /// Set by the leader after it has stored the result in `done`, for a
     /// follower that is spinning rather than parked.
     ready: AtomicBool,
 }
+
+/// A write of more ops than this queues without hints: its searches would
+/// run one after another on the writer's thread, and the leader's own
+/// in-step search does better.
+const HINTED_OPS: usize = 4;
 
 fn clone_result(r: &Result<()>) -> Result<()> {
     match r {
@@ -1148,6 +1160,12 @@ impl DbInner {
         self.write_ops(vec![(kind, key.to_vec(), value.to_vec())])
     }
 
+    /// Whether writers search for their keys' places before they queue.
+    /// Off under a simulation, which replays one thread at a time.
+    fn hints_on(&self) -> bool {
+        !rt::simulated() && !crate::broken("no-insert-hints")
+    }
+
     fn write_ops(&self, ops: Vec<(Kind, Vec<u8>, Vec<u8>)>) -> Result<()> {
         if ops.is_empty() {
             return Ok(());
@@ -1166,8 +1184,18 @@ impl DbInner {
                 ));
             }
         }
+        // Find where each key goes now, on this thread, before queueing:
+        // the leader that commits this write then links it without a
+        // search of its own (`MemTable::insert_many`).
+        let hints = if ops.len() <= HINTED_OPS && self.hints_on() {
+            let mem = self.mem.read();
+            ops.iter().map(|(_, k, _)| mem.active.hint(k)).collect()
+        } else {
+            Vec::new()
+        };
         let me = Arc::new(Pending {
             ops,
+            hints,
             done: Mutex::new(None),
             cv: Cv::new(),
             ready: AtomicBool::new(false),
@@ -1276,6 +1304,9 @@ impl DbInner {
             ));
         }
         let flat = batch.iter().flat_map(|p| p.ops.iter());
+        let hints = batch
+            .iter()
+            .flat_map(|p| (0..p.ops.len()).map(move |i| p.hints.get(i)));
         if rt::io_fault("wal") {
             // Nothing reached the log or the memtable: the group fails whole.
             return Err(Error::Io(std::io::Error::other(
@@ -1296,11 +1327,12 @@ impl DbInner {
         let tm = timed.then(rt::now);
         let active = self.mem.read().active.clone();
         let mut bytes = 0usize;
-        for (i, (kind, k, v)) in flat.enumerate() {
-            let seq = base + 1 + i as u64;
-            active.insert(&make_internal_key(k, seq, *kind), v, seq);
+        // One call for the group: its keys search the skiplist in step
+        // (`MemTable::insert_many`).
+        active.insert_many(flat.zip(hints).enumerate().map(|(i, ((kind, k, v), h))| {
             bytes += k.len() + v.len();
-        }
+            (k.as_slice(), base + 1 + i as u64, *kind, v.as_slice(), h)
+        }));
         if let (Some(tw), Some(te), Some(tm)) = (tw, te, tm) {
             self.stats
                 .wp_wal_ns
@@ -2698,5 +2730,79 @@ mod align_outputs_tests {
         assert!(p * 5 <= p_cuts, "{msg}");
         // Each closes before the target, so there are more of them.
         assert!(aligned.len() > plain.len(), "{msg}");
+    }
+}
+
+#[cfg(test)]
+mod rr_pointer_tests {
+    //! Round-robin's compact pointer: a merge from L1 moves it to the end
+    //! of the merged file; a trivial move, which round-robin may take out
+    //! of turn (amp-20 retry), leaves it where it was.
+
+    use super::*;
+    use rand::rngs::StdRng;
+    use rand::{Rng, SeedableRng};
+
+    #[test]
+    fn a_trivial_move_leaves_the_round_robin_pointer_alone() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = Db::open(
+            dir.path(),
+            Options {
+                compaction_threads: 1,
+                compaction_pick: CompactionPick::RoundRobin,
+                disable_auto_compaction: true,
+                memtable_size: 32 << 10,
+                level_base_size: 128 << 10,
+                level_size_multiplier: 4,
+                target_file_size: 16 << 10,
+                ..Options::small_for_tests()
+            },
+        )
+        .unwrap();
+        db.trace_picks(true);
+        let inner = &db.inner;
+        let mut rng = StdRng::seed_from_u64(3);
+        let (mut moves, mut merges) = (0, 0);
+        for op in 0..30_000u32 {
+            let base = op / 4;
+            let k = if rng.gen_bool(0.8) {
+                base + rng.gen_range(0..64u32)
+            } else {
+                rng.gen_range(0..base + 1)
+            };
+            db.put(
+                format!("k{k:07}").as_bytes(),
+                format!("{op}-{}", "x".repeat(80)).as_bytes(),
+            )
+            .unwrap();
+            if op % 500 != 499 {
+                continue;
+            }
+            db.flush().unwrap();
+            loop {
+                let before = inner.versions.compact_pointer(1);
+                let n = db.stats().picks.len();
+                if !inner.compact_once().unwrap() {
+                    break;
+                }
+                let picks = db.stats().picks;
+                assert_eq!(picks.len(), n + 1);
+                let p = &picks[n];
+                if p.level != 1 {
+                    continue;
+                }
+                let after = inner.versions.compact_pointer(1);
+                if p.trivial {
+                    moves += 1;
+                    assert_eq!(after, before, "a trivial move advanced the pointer: {p:?}");
+                } else {
+                    merges += 1;
+                    assert_ne!(after, before, "a merge left the pointer: {p:?}");
+                }
+            }
+        }
+        assert!(moves > 10, "only {moves} trivial moves from L1");
+        assert!(merges > 10, "only {merges} merges from L1");
     }
 }

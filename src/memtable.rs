@@ -8,7 +8,7 @@
 //! the memtable is dropped, which can only happen once every reader has
 //! dropped its `Arc<MemTable>`.
 
-use crate::key::{internal_cmp, user_key, Kind};
+use crate::key::{encode_trailer, internal_cmp, user_key, Kind, TRAILER_LEN};
 use parking_lot::Mutex;
 use std::alloc::{alloc, dealloc, handle_alloc_error, Layout};
 use std::cmp::Ordering;
@@ -90,6 +90,37 @@ impl Node {
         }
     }
 
+    /// A node whose key is the internal key of `(ukey, seq, kind)`, written
+    /// straight into the node: no key buffer on the way.
+    fn new_internal(ukey: &[u8], seq: u64, kind: Kind, value: &[u8]) -> *mut Node {
+        let klen = ukey.len() + TRAILER_LEN;
+        let key_len = u32::try_from(klen).expect("memtable key over 4 GiB");
+        let value_len = u32::try_from(value.len()).expect("memtable value over 4 GiB");
+        let layout = Self::layout(klen, value.len());
+        // SAFETY: as in `new`; the key's bytes are the user key and then the
+        // trailer, `klen` in all, inside the layout.
+        unsafe {
+            let p = alloc(layout);
+            if p.is_null() {
+                handle_alloc_error(layout);
+            }
+            ptr::write(p.cast::<Node>(), Node { key_len, value_len });
+            ptr::copy_nonoverlapping(ukey.as_ptr(), p.add(HEADER), ukey.len());
+            let trailer = encode_trailer(seq, kind);
+            ptr::copy_nonoverlapping(trailer.as_ptr(), p.add(HEADER + ukey.len()), TRAILER_LEN);
+            let next = p.add(Self::next_offset(klen)).cast::<AtomicPtr<Node>>();
+            for i in 0..MAX_HEIGHT {
+                ptr::write(next.add(i), AtomicPtr::new(ptr::null_mut()));
+            }
+            ptr::copy_nonoverlapping(
+                value.as_ptr(),
+                next.add(MAX_HEIGHT).cast::<u8>(),
+                value.len(),
+            );
+            p.cast::<Node>()
+        }
+    }
+
     /// # Safety
     /// `n` came from `Node::new` and has not been freed, and the returned
     /// slice is not used after it is.
@@ -130,7 +161,60 @@ struct WriterState {
     rng: u64,
 }
 
+/// How many searches `insert_many` runs in step with one another.
+const STEP: usize = 8;
+
+/// Ask the CPU to start loading `n`'s first cache line (its lengths, its
+/// key, and its low next pointers). A hint only: it reads nothing, and a
+/// null or stale address is harmless.
+#[inline(always)]
+fn prefetch(n: *const Node) {
+    #[cfg(target_arch = "x86_64")]
+    // SAFETY: a prefetch never faults, whatever the address.
+    unsafe {
+        use std::arch::x86_64::{_mm_prefetch, _MM_HINT_T0};
+        _mm_prefetch::<_MM_HINT_T0>(n.cast::<i8>());
+    }
+    #[cfg(target_arch = "aarch64")]
+    // SAFETY: `prfm` never faults, whatever the address.
+    unsafe {
+        std::arch::asm!("prfm pldl1keep, [{p}]", p = in(reg) n, options(nostack, preserves_flags, readonly));
+    }
+    #[cfg(not(any(target_arch = "x86_64", target_arch = "aarch64")))]
+    let _ = n;
+}
+
+/// Where a new version of one user key goes in one memtable: at every
+/// level, a node that sorts before every version of the key.
+///
+/// A writer makes one with [`MemTable::hint`] before it queues for the
+/// database write lock, on its own core, as a reader of the list. The
+/// group leader hands it to [`MemTable::insert_many`], which then skips
+/// that key's search and only steps forward past whatever was inserted
+/// since. Nodes are never removed, so a hint only goes stale by being
+/// further back than it could be, never by pointing at nothing.
+pub struct Hint {
+    /// `MemTable::id` of the table whose nodes `prev` points into.
+    table: u64,
+    prev: [*mut Node; MAX_HEIGHT],
+}
+
+// SAFETY: `prev` is only read by `insert_many` of the memtable that made
+// the hint (matched by `table`, an id no other memtable ever has), whose
+// nodes live until it is dropped.
+unsafe impl Send for Hint {}
+unsafe impl Sync for Hint {}
+
+/// Source of `MemTable::id`.
+static NEXT_TABLE_ID: AtomicU64 = AtomicU64::new(1);
+
+/// One write for [`MemTable::insert_many`]: user key, sequence, kind,
+/// value, and the writer's hint if it made one.
+pub type Item<'a> = (&'a [u8], u64, Kind, &'a [u8], Option<&'a Hint>);
+
 pub struct MemTable {
+    /// Unique in this process, for `Hint`.
+    id: u64,
     head: *mut Node,
     max_height: AtomicUsize,
     writer: Mutex<WriterState>,
@@ -159,6 +243,7 @@ impl Drop for MemTable {
 impl MemTable {
     pub fn new(log_number: u64) -> MemTable {
         MemTable {
+            id: NEXT_TABLE_ID.fetch_add(1, AO::Relaxed),
             head: Node::new(&[], &[]),
             max_height: AtomicUsize::new(1),
             writer: Mutex::new(WriterState {
@@ -257,6 +342,151 @@ impl MemTable {
             .fetch_add(internal_key.len() + value.len() + NODE_CHARGE, AO::Relaxed);
         self.entries.fetch_add(1, AO::Relaxed);
         self.max_seq.fetch_max(seq, AO::Relaxed);
+    }
+
+    /// Where a new version of `ukey` goes, as of now: at each level the last
+    /// node whose user key sorts before `ukey`. Any thread may call this
+    /// beside the writer, as any reader may search.
+    pub fn hint(&self, ukey: &[u8]) -> Hint {
+        let mut prev = [self.head; MAX_HEIGHT];
+        let mut x = self.head;
+        let mut level = self.max_height.load(AO::Acquire) - 1;
+        loop {
+            let next = unsafe { Node::next(x, level).load(AO::Acquire) };
+            if !next.is_null() && user_key(unsafe { Node::key(next) }) < ukey {
+                x = next;
+            } else {
+                prev[level] = x;
+                if level == 0 {
+                    break;
+                }
+                level -= 1;
+            }
+        }
+        Hint {
+            table: self.id,
+            prev,
+        }
+    }
+
+    /// Insert every `(user key, seq, kind, value)` of `items`, in order. The
+    /// same contract as `insert`: one writer, readers may run beside it, and
+    /// no internal key is already present or repeated.
+    ///
+    /// The list ends up exactly as `insert` called on each item in turn
+    /// would leave it, node heights included (the heights are drawn in item
+    /// order). What differs is the search: up to `STEP` keys walk the list
+    /// in step, each asking for its next node a round before it reads it,
+    /// so the cache misses of one group of writes overlap instead of
+    /// queueing behind one another (results/fillbench/2026-12-24-fill-500k-retry).
+    /// An item that comes with a hint made by this table for its user key
+    /// is not searched for at all; a hint from another table is ignored.
+    pub fn insert_many<'a>(&self, items: impl IntoIterator<Item = Item<'a>>) {
+        let mut state = self.writer.lock();
+        let mut it = items.into_iter();
+        loop {
+            let mut nodes = [ptr::null_mut::<Node>(); STEP];
+            let mut hints: [Option<&Hint>; STEP] = [None; STEP];
+            let (mut n, mut bytes, mut max_seq) = (0, 0usize, 0u64);
+            while n < STEP {
+                let Some((ukey, seq, kind, value, hint)) = it.next() else {
+                    break;
+                };
+                nodes[n] = Node::new_internal(ukey, seq, kind, value);
+                hints[n] = hint.filter(|h| h.table == self.id);
+                bytes += ukey.len() + TRAILER_LEN + value.len() + NODE_CHARGE;
+                max_seq = max_seq.max(seq);
+                n += 1;
+            }
+            if n == 0 {
+                return;
+            }
+            self.link(&mut state, &nodes[..n], &hints[..n]);
+            self.approx_bytes.fetch_add(bytes, AO::Relaxed);
+            self.entries.fetch_add(n, AO::Relaxed);
+            self.max_seq.fetch_max(max_seq, AO::Relaxed);
+        }
+    }
+
+    /// Link `nodes` (at most `STEP`, none in the list yet) in order.
+    /// `hints[j]`, if any, is a hint of this table for `nodes[j]`'s user key.
+    fn link(&self, state: &mut WriterState, nodes: &[*mut Node], hints: &[Option<&Hint>]) {
+        let n = nodes.len();
+        debug_assert!((1..=STEP).contains(&n));
+        debug_assert_eq!(hints.len(), n);
+        // Phase 1: every key's predecessors in the list as it is now. A
+        // level the search never visits (above the current height) keeps
+        // the head.
+        let top = self.max_height.load(AO::Relaxed) - 1;
+        let mut prev = [[self.head; MAX_HEIGHT]; STEP];
+        let mut x = [self.head; STEP];
+        let mut level = [top; STEP];
+        let mut next = [ptr::null_mut::<Node>(); STEP];
+        let first = unsafe { Node::next(self.head, top).load(AO::Relaxed) };
+        prefetch(first);
+        next[..n].fill(first);
+        let mut searching = n;
+        let mut done = [false; STEP];
+        for j in 0..n {
+            // A hinted key starts phase 2 from its writer's own search.
+            if let Some(h) = hints[j] {
+                prev[j] = h.prev;
+                done[j] = true;
+                searching -= 1;
+            }
+        }
+        while searching > 0 {
+            for j in 0..n {
+                if done[j] {
+                    continue;
+                }
+                let key = unsafe { Node::key(nodes[j]) };
+                let nx = next[j];
+                if !nx.is_null() && internal_cmp(unsafe { Node::key(nx) }, key) == Ordering::Less {
+                    x[j] = nx;
+                } else {
+                    prev[j][level[j]] = x[j];
+                    if level[j] == 0 {
+                        done[j] = true;
+                        searching -= 1;
+                        continue;
+                    }
+                    level[j] -= 1;
+                }
+                next[j] = unsafe { Node::next(x[j], level[j]).load(AO::Relaxed) };
+                prefetch(next[j]);
+            }
+        }
+        // Phase 2: link one node at a time. An earlier node of this batch
+        // may have landed between a predecessor found above and this key,
+        // so each level first steps forward past any such node.
+        for (j, &node) in nodes.iter().enumerate() {
+            let key = unsafe { Node::key(node) };
+            let height = Self::random_height(state);
+            if height > self.max_height.load(AO::Relaxed) {
+                // As in `insert`: a reader that sees the new height first
+                // finds null at the new levels and drops down.
+                self.max_height.store(height, AO::Release);
+            }
+            for (i, &found) in prev[j].iter().enumerate().take(height) {
+                let mut p = found;
+                unsafe {
+                    loop {
+                        let succ = Node::next(p, i).load(AO::Relaxed);
+                        if !succ.is_null() && internal_cmp(Node::key(succ), key) == Ordering::Less {
+                            p = succ;
+                            continue;
+                        }
+                        debug_assert!(
+                            succ.is_null() || internal_cmp(Node::key(succ), key) != Ordering::Equal
+                        );
+                        Node::next(node, i).store(succ, AO::Relaxed);
+                        Node::next(p, i).store(node, AO::Release);
+                        break;
+                    }
+                }
+            }
+        }
     }
 
     /// Point lookup of the newest version of `ukey` with seq <= `snapshot`.
@@ -495,5 +725,407 @@ mod tests {
             r.join().unwrap();
         }
         assert_eq!(m.len(), n as usize);
+    }
+
+    /// Every level of the list as (key, value) pairs, top level first.
+    fn levels(m: &MemTable) -> Vec<Vec<(Vec<u8>, Vec<u8>)>> {
+        (0..MAX_HEIGHT)
+            .rev()
+            .map(|l| {
+                let mut out = Vec::new();
+                let mut n = unsafe { Node::next(m.head, l).load(AO::Relaxed) };
+                while !n.is_null() {
+                    unsafe {
+                        out.push((Node::key(n).to_vec(), Node::value(n).to_vec()));
+                        n = Node::next(n, l).load(AO::Relaxed);
+                    }
+                }
+                out
+            })
+            .collect()
+    }
+
+    fn xorshift(s: &mut u64) -> u64 {
+        *s ^= *s << 13;
+        *s ^= *s >> 7;
+        *s ^= *s << 17;
+        *s
+    }
+
+    /// `insert_many` leaves the list `insert` leaves, level by level, for
+    /// batches of every size around `STEP`: random keys, runs of
+    /// neighbouring keys (so that a batch's nodes land between one
+    /// another's predecessors), and several versions of one key in a batch.
+    #[test]
+    fn insert_many_builds_the_list_insert_builds() {
+        let total = if cfg!(miri) { 400 } else { 20_000 };
+        for seed in [1u64, 2, 3] {
+            let (one, many) = (MemTable::new(7), MemTable::new(7));
+            let mut s = seed;
+            let mut seq = 0u64;
+            let mut made = 0;
+            let mut sizes = Vec::new();
+            while made < total {
+                let size = match xorshift(&mut s) % 6 {
+                    0 => 0,
+                    1 => 1,
+                    2 => STEP,
+                    3 => STEP + 1,
+                    4 => 3 * STEP + 2,
+                    _ => 1 + (xorshift(&mut s) % (2 * STEP as u64)) as usize,
+                };
+                sizes.push(size);
+                let shape = xorshift(&mut s) % 3;
+                let start = xorshift(&mut s) % 50_000;
+                let batch: Vec<(Vec<u8>, u64, Kind, Vec<u8>)> = (0..size as u64)
+                    .map(|i| {
+                        let k = match shape {
+                            0 => xorshift(&mut s) % 50_000,
+                            1 => start + i / 2,
+                            _ => start.wrapping_sub(i) % 50_000,
+                        };
+                        seq += 1;
+                        let kind = if seq % 11 == 0 {
+                            Kind::Delete
+                        } else {
+                            Kind::Put
+                        };
+                        let vlen = (xorshift(&mut s) % 40) as usize;
+                        (
+                            format!("key{k:08}").into_bytes(),
+                            seq,
+                            kind,
+                            vec![seq as u8; vlen],
+                        )
+                    })
+                    .collect();
+                for (k, q, kind, v) in &batch {
+                    one.insert(&make_internal_key(k, *q, *kind), v, *q);
+                }
+                many.insert_many(
+                    batch
+                        .iter()
+                        .map(|(k, q, kind, v)| (k.as_slice(), *q, *kind, v.as_slice(), None)),
+                );
+                made += size;
+            }
+            assert!(sizes.contains(&0) && sizes.contains(&1) && sizes.contains(&(STEP + 1)));
+            let (a, b) = (levels(&one), levels(&many));
+            assert_eq!(a.len(), b.len());
+            for (l, (x, y)) in a.iter().zip(&b).enumerate() {
+                assert!(x == y, "seed {seed}: level {} differs", MAX_HEIGHT - 1 - l);
+            }
+            assert_eq!(a[MAX_HEIGHT - 1].len(), made, "level 0 holds every record");
+            assert!(a[MAX_HEIGHT - 1]
+                .windows(2)
+                .all(|w| internal_cmp(&w[0].0, &w[1].0) == Ordering::Less));
+            assert!(a.iter().filter(|l| !l.is_empty()).count() >= 4 || cfg!(miri));
+            assert_eq!(one.len(), many.len());
+            assert_eq!(one.approximate_bytes(), many.approximate_bytes());
+            assert_eq!(one.max_seq(), many.max_seq());
+            assert_eq!(
+                one.max_height.load(AO::Relaxed),
+                many.max_height.load(AO::Relaxed)
+            );
+        }
+    }
+
+    /// Readers scanning beside `insert_many` see keys in order with their
+    /// own values, never a node whose key or links are half written.
+    #[test]
+    fn concurrent_readers_see_ordered_keys_beside_insert_many() {
+        let m = Arc::new(MemTable::new(1));
+        let (n, scans) = if cfg!(miri) {
+            (300u32, 5)
+        } else {
+            (40_000u32, 200)
+        };
+        let writer = {
+            let m = m.clone();
+            std::thread::spawn(move || {
+                let mut s = 9u64;
+                let mut i = 0u32;
+                while i < n {
+                    let size = 1 + (xorshift(&mut s) % 13) as u32;
+                    let keys: Vec<(u32, [u8; 4])> = (i..(i + size).min(n))
+                        // Spread the keys so that batches interleave with
+                        // what is already there.
+                        .map(|j| (j.wrapping_mul(2_654_435_761), j.to_le_bytes()))
+                        .collect();
+                    let bytes: Vec<[u8; 4]> = keys.iter().map(|(k, _)| k.to_be_bytes()).collect();
+                    m.insert_many(keys.iter().zip(&bytes).map(|((_, v), k)| {
+                        (
+                            &k[..],
+                            1u64 + u32::from_le_bytes(*v) as u64,
+                            Kind::Put,
+                            &v[..],
+                            None,
+                        )
+                    }));
+                    i += size;
+                }
+            })
+        };
+        let readers: Vec<_> = (0..4)
+            .map(|_| {
+                let m = m.clone();
+                std::thread::spawn(move || {
+                    for _ in 0..scans {
+                        let mut it = m.iter();
+                        it.seek_to_first();
+                        let mut last: Option<u32> = None;
+                        while it.valid() {
+                            let k = u32::from_be_bytes(user_key(it.key()).try_into().unwrap());
+                            assert!(last.is_none_or(|l| l < k), "out of order");
+                            let j = u32::from_le_bytes(it.value().try_into().unwrap());
+                            assert_eq!(j.wrapping_mul(2_654_435_761), k, "a value of another key");
+                            last = Some(k);
+                            it.next();
+                        }
+                    }
+                })
+            })
+            .collect();
+        writer.join().unwrap();
+        for r in readers {
+            r.join().unwrap();
+        }
+        assert_eq!(m.len(), n as usize);
+        for j in (0..n).step_by(97) {
+            let k = j.wrapping_mul(2_654_435_761).to_be_bytes();
+            assert_eq!(
+                m.get(&k, u64::MAX >> 8),
+                Some(Some(j.to_le_bytes().to_vec()))
+            );
+        }
+    }
+    /// One write of a test batch: user key, sequence, kind, value.
+    type Write = (Vec<u8>, u64, Kind, Vec<u8>);
+
+    /// Batches for the hint tests: random keys, runs of neighbours, and
+    /// repeats of one key, with rising sequence numbers.
+    fn hint_batches(seed: u64, total: usize) -> Vec<Vec<Write>> {
+        let mut s = seed;
+        let (mut seq, mut made, mut out) = (0u64, 0, Vec::new());
+        while made < total {
+            let size = 1 + (xorshift(&mut s) % (2 * STEP as u64 + 3)) as usize;
+            let shape = xorshift(&mut s) % 4;
+            let start = xorshift(&mut s) % 30_000;
+            let batch: Vec<_> = (0..size as u64)
+                .map(|i| {
+                    let k = match shape {
+                        0 => xorshift(&mut s) % 30_000,
+                        1 => start + i / 2,
+                        2 => start,
+                        _ => start.wrapping_sub(i) % 30_000,
+                    };
+                    seq += 1;
+                    let kind = if seq % 13 == 0 {
+                        Kind::Delete
+                    } else {
+                        Kind::Put
+                    };
+                    (
+                        format!("key{k:08}").into_bytes(),
+                        seq,
+                        kind,
+                        vec![seq as u8; (seq % 9) as usize],
+                    )
+                })
+                .collect();
+            made += size;
+            out.push(batch);
+        }
+        out
+    }
+
+    /// With hints, `insert_many` still leaves the list `insert` leaves,
+    /// level by level. Each key gets no hint, a hint made just before its
+    /// batch, a hint made one batch or six batches earlier (so other keys,
+    /// its neighbours and older versions of itself among them, have gone in
+    /// since), or a hint made by another table, which must be ignored.
+    #[test]
+    fn hinted_inserts_build_the_list_insert_builds() {
+        let total = if cfg!(miri) { 300 } else { 20_000 };
+        for seed in [4u64, 5, 6] {
+            let batches = hint_batches(seed, total);
+            let (one, hinted, other) = (MemTable::new(7), MemTable::new(7), MemTable::new(7));
+            assert_ne!(hinted.id, other.id);
+            let mut s = seed ^ 0xabcdef;
+            // The way each key is hinted, drawn up front.
+            let modes: Vec<Vec<u64>> = batches
+                .iter()
+                .map(|b| b.iter().map(|_| xorshift(&mut s) % 5).collect())
+                .collect();
+            let mut early: Vec<Vec<Option<Hint>>> = batches
+                .iter()
+                .map(|b| b.iter().map(|_| None).collect())
+                .collect();
+            let mut used = [0usize; 5];
+            for (bi, batch) in batches.iter().enumerate() {
+                // Hints for later batches, made before this one goes in.
+                for (ahead, mode) in [(1usize, 2u64), (6, 3)] {
+                    if let Some(later) = batches.get(bi + ahead) {
+                        for (i, (k, ..)) in later.iter().enumerate() {
+                            if modes[bi + ahead][i] == mode {
+                                early[bi + ahead][i] = Some(hinted.hint(k));
+                            }
+                        }
+                    }
+                }
+                let hints: Vec<Option<Hint>> = batch
+                    .iter()
+                    .enumerate()
+                    .map(|(i, (k, ..))| {
+                        used[modes[bi][i] as usize] += 1;
+                        match modes[bi][i] {
+                            0 => None,
+                            1 => Some(hinted.hint(k)),
+                            4 => Some(other.hint(k)),
+                            // The first batches have no earlier batch to
+                            // have made theirs.
+                            _ => early[bi][i].take(),
+                        }
+                    })
+                    .collect();
+                for (k, q, kind, v) in batch {
+                    one.insert(&make_internal_key(k, *q, *kind), v, *q);
+                    // `other` holds different nodes for the same keys, so a
+                    // hint of its that was followed would corrupt the list.
+                    other.insert(&make_internal_key(k, *q + 1_000_000, *kind), v, *q);
+                }
+                hinted.insert_many(batch.iter().zip(&hints).map(|((k, q, kind, v), h)| {
+                    (k.as_slice(), *q, *kind, v.as_slice(), h.as_ref())
+                }));
+            }
+            assert!(used.iter().all(|&u| u > 20 || cfg!(miri)), "{used:?}");
+            let (a, b) = (levels(&one), levels(&hinted));
+            for (l, (x, y)) in a.iter().zip(&b).enumerate() {
+                assert!(x == y, "seed {seed}: level {} differs", MAX_HEIGHT - 1 - l);
+            }
+            let made: usize = batches.iter().map(Vec::len).sum();
+            assert_eq!(b[MAX_HEIGHT - 1].len(), made, "level 0 holds every record");
+            assert_eq!(one.len(), hinted.len());
+            assert_eq!(one.max_seq(), hinted.max_seq());
+        }
+    }
+
+    /// A hint is the last node before the key's user key at every level,
+    /// and the head where the level has none: checked against the levels
+    /// read back.
+    #[test]
+    fn a_hint_is_the_last_node_before_the_key_at_every_level() {
+        let m = MemTable::new(1);
+        let total = if cfg!(miri) { 200u64 } else { 5_000 };
+        for i in 0..total {
+            let k = format!("key{:08}", (i * 7919) % 100_003).into_bytes();
+            m.insert(&make_internal_key(&k, i + 1, Kind::Put), b"v", i + 1);
+        }
+        let ls = levels(&m);
+        for probe in [0u64, 1, 50_000, 99_999, 100_002, 200_000] {
+            let k = format!("key{probe:08}").into_bytes();
+            let h = m.hint(&k);
+            assert_eq!(h.table, m.id);
+            for level in 0..MAX_HEIGHT {
+                let want = ls[MAX_HEIGHT - 1 - level]
+                    .iter()
+                    .rev()
+                    .find(|(nk, _)| user_key(nk) < k.as_slice())
+                    .map(|(nk, _)| nk.clone());
+                let got =
+                    (h.prev[level] != m.head).then(|| unsafe { Node::key(h.prev[level]) }.to_vec());
+                assert_eq!(got, want, "probe {probe} level {level}");
+            }
+        }
+    }
+
+    /// Four threads make hints while one writer links what they hinted, in
+    /// groups, and readers scan: every key ends up in the list once, in
+    /// order, with its own value, and every level is a sorted part of the
+    /// level below.
+    #[test]
+    fn hints_made_beside_the_writer_link_every_key_in_order() {
+        let m = Arc::new(MemTable::new(1));
+        let per: u32 = if cfg!(miri) { 60 } else { 15_000 };
+        let (tx, rx) = std::sync::mpsc::channel::<(u32, Hint)>();
+        let hinters: Vec<_> = (0..4u32)
+            .map(|t| {
+                let (m, tx) = (m.clone(), tx.clone());
+                std::thread::spawn(move || {
+                    for i in 0..per {
+                        let j = t * per + i;
+                        let k = j.wrapping_mul(2_654_435_761).to_be_bytes();
+                        tx.send((j, m.hint(&k))).unwrap();
+                    }
+                })
+            })
+            .collect();
+        drop(tx);
+        let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let readers: Vec<_> = (0..2)
+            .map(|_| {
+                let (m, stop) = (m.clone(), stop.clone());
+                std::thread::spawn(move || {
+                    while !stop.load(AO::Relaxed) {
+                        let mut it = m.iter();
+                        it.seek_to_first();
+                        let mut last: Option<u32> = None;
+                        while it.valid() {
+                            let k = u32::from_be_bytes(user_key(it.key()).try_into().unwrap());
+                            assert!(last.is_none_or(|l| l < k), "out of order");
+                            last = Some(k);
+                            it.next();
+                        }
+                    }
+                })
+            })
+            .collect();
+        let mut group: Vec<(u32, Hint)> = Vec::new();
+        let mut seq = 0u64;
+        let mut flush = |group: &mut Vec<(u32, Hint)>| {
+            let keys: Vec<[u8; 4]> = group
+                .iter()
+                .map(|(j, _)| j.wrapping_mul(2_654_435_761).to_be_bytes())
+                .collect();
+            let vals: Vec<[u8; 4]> = group.iter().map(|(j, _)| j.to_le_bytes()).collect();
+            m.insert_many(group.iter().zip(&keys).zip(&vals).map(|(((_, h), k), v)| {
+                seq += 1;
+                (&k[..], seq, Kind::Put, &v[..], Some(h))
+            }));
+            group.clear();
+        };
+        for item in rx {
+            group.push(item);
+            if group.len() == 5 {
+                flush(&mut group);
+            }
+        }
+        flush(&mut group);
+        for h in hinters {
+            h.join().unwrap();
+        }
+        stop.store(true, AO::Relaxed);
+        for r in readers {
+            r.join().unwrap();
+        }
+        let n = 4 * per;
+        assert_eq!(m.len(), n as usize);
+        let ls = levels(&m);
+        assert_eq!(ls[MAX_HEIGHT - 1].len(), n as usize);
+        for (k, v) in &ls[MAX_HEIGHT - 1] {
+            let j = u32::from_le_bytes(v.as_slice().try_into().unwrap());
+            assert_eq!(user_key(k), j.wrapping_mul(2_654_435_761).to_be_bytes());
+        }
+        for w in ls.windows(2) {
+            let (upper, lower) = (&w[0], &w[1]);
+            assert!(upper
+                .windows(2)
+                .all(|p| internal_cmp(&p[0].0, &p[1].0) == Ordering::Less));
+            let mut it = lower.iter();
+            assert!(
+                upper.iter().all(|u| it.any(|l| l == u)),
+                "a level holds a node the level below does not, or out of its order"
+            );
+        }
     }
 }

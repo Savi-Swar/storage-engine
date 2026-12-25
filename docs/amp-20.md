@@ -107,6 +107,9 @@ and no difference at 10M at the end of the run (`docs/amplification.md`,
 round-robin. Round-robin is the default and one of the two configurations
 outside at 1.28x.
 
+(Dec 24: the default is now min-overlap; `docs/amplification.md`, "The
+default becomes min-overlap". The text above is as written on Dec 22.)
+
 ### 4. A real, smaller structural gap: L1 to L2, and fixed overheads
 
 Matched configuration (1 thread, min-overlap, the one closest to RocksDB's
