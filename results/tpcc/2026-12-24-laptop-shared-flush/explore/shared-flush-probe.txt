@@ -1,0 +1,17 @@
+# python3 -I shared-flush-probe.py <dir on the internal SSD> 3   (unscored; 2026-12-24 19:53Z)
+# before: load averages 9.29 10.68 12.71, on AC, 100% charged; after: 7.95 10.22 12.46
+F_FULLFSYNC, nothing new           p50      0.5 us  p99      10.3 us
+F_FULLFSYNC after a 300 B append   p50   3935.4 us  p99    7517.7 us
+fsync after a 300 B append         p50     17.4 us  p99      58.0 us
+own    x 1 logs: syncs/s     261 (per log  261.3)  full flushes/s   261  sync p50   3.90 ms p99    5.98 ms
+shared x 1 logs: syncs/s     257 (per log  257.3)  full flushes/s   257  sync p50   3.89 ms p99    6.81 ms
+shared x 1 logs: syncs/s     258 (per log  257.7)  full flushes/s   258  sync p50   3.90 ms p99    6.32 ms
+own    x 1 logs: syncs/s     261 (per log  261.0)  full flushes/s   261  sync p50   3.90 ms p99    6.02 ms
+own    x 4 logs: syncs/s     328 (per log   82.1)  full flushes/s   328  sync p50  10.84 ms p99   17.61 ms
+shared x 4 logs: syncs/s     262 (per log   65.5)  full flushes/s   131  sync p50  14.81 ms p99   21.85 ms
+shared x 4 logs: syncs/s     288 (per log   72.1)  full flushes/s   144  sync p50  14.62 ms p99   19.75 ms
+own    x 4 logs: syncs/s     267 (per log   66.7)  full flushes/s   267  sync p50  10.98 ms p99   23.73 ms
+own    x18 logs: syncs/s     482 (per log   26.8)  full flushes/s   482  sync p50  18.98 ms p99   69.90 ms
+shared x18 logs: syncs/s    3412 (per log  189.6)  full flushes/s   268  sync p50   4.12 ms p99    8.78 ms
+shared x18 logs: syncs/s    3749 (per log  208.3)  full flushes/s   268  sync p50   4.05 ms p99    8.57 ms
+own    x18 logs: syncs/s     583 (per log   32.4)  full flushes/s   583  sync p50  17.84 ms p99   53.92 ms

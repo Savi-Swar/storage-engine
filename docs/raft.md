@@ -250,6 +250,46 @@ is one `fsync` per `Ready`, called by the server after persisting and
 before sending, which is the rule that keeps votes and acknowledgements
 durable across a crash.
 
+Two things about that sync.
+
+**The commit index does not ask for one.** A hard state record that
+moves only the commit index is written and left for the next sync that
+entries, a term or a vote ask for. Raft's commit index is volatile state:
+a restart may begin from an older one and learns the rest from the
+leader. The state machine can then hold more than the stored commit index
+says is committed, so `RawNode::set_applied` raises the commit index to
+what was applied before anything is delivered again. Negative control:
+`RKV_BREAK=raft-sync-commit-index` restores the sync.
+
+**A shared flush on macOS** (`rkv server --shared-flush <path>`, off by
+default; `src/shared_flush.rs`). There a sync that survives power loss is
+`F_FULLFSYNC`, which flushes the drive's whole cache and takes about 4 ms
+on the laptop however many files ask, so 18 logs each flushing for
+themselves share about 500 flushes a second. With the option, a log
+first calls plain `fsync` on its own file, which hands the data to the
+drive, then takes a lock on one small file shared by every process on
+that drive. Two counters in that file say which flush has started and
+which has finished. If a flush that started after this log's `fsync` has
+finished, the log is covered and returns; otherwise it runs the next
+flush itself. The file is written before each flush, because
+`F_FULLFSYNC` on a file with nothing new returns without flushing. It
+assumes what Apple documents: that a full flush on one file makes
+durable everything already handed to the same drive. That is wider than
+it sounds: the plain `fsync` must have handed the drive not only the
+log's new bytes but the file's new length and extents, since the flush
+that covers the log is asked for on another file. No power-loss test
+backs any of that here, and every laptop figure measured with the option
+carries that caveat. Nothing checks that the flush file is on the same
+volume as the logs; pointing it at another drive would make the logs'
+syncs plain `fsync`s. Off Apple targets the option changes nothing.
+
+Measured on Dec 24 (`results/tpcc/2026-12-24-laptop-shared-flush/outcome.md`,
+no power-loss test): the TPC-C workload on the laptop commits 3,604,
+3,618 and 6,424 New-Orders a minute with the option against main's 533,
+554 and 696, on 261, 261 and 441 full flushes a second. The third
+seed's higher rate is not explained; the median, 3,618, is the figure to
+quote.
+
 ## Snapshots and log compaction
 
 When `applied - first_index` passes `snapshot_threshold` (10,000 by default,

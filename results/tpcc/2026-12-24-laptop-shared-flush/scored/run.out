@@ -1,0 +1,6 @@
+b-seed1 rc=0 waited=1s busy=1.5 gate_met=true
+c-seed1 rc=0 waited=1s busy=0.4 gate_met=true
+c-seed2 rc=0 waited=2s busy=0.3 gate_met=true
+b-seed2 rc=0 waited=2s busy=0.3 gate_met=true
+b-seed3 rc=0 waited=2s busy=1.5 gate_met=true
+c-seed3 rc=0 waited=2s busy=0.9 gate_met=true

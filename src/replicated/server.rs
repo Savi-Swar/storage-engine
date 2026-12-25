@@ -531,6 +531,11 @@ pub struct ServerConfig {
     pub snapshot_threshold: u64,
     /// fsync the Raft log before sending (always on outside tests).
     pub sync: bool,
+    /// Share the drive-cache flush behind each Raft log sync with every
+    /// log, in any process, that names the same file here
+    /// (`crate::shared_flush`). Matters where a sync is a full flush of the
+    /// drive (macOS); the file must be on the logs' volume.
+    pub shared_flush: Option<PathBuf>,
     pub db_options: Options,
     /// Client requests outstanding longer than this many ticks get `Timeout`.
     pub request_timeout_ticks: u64,
@@ -583,6 +588,7 @@ impl ServerConfig {
             heartbeat_tick: 1,
             snapshot_threshold: 10_000,
             sync: true,
+            shared_flush: None,
             db_options: Options::default(),
             request_timeout_ticks: 500,
             chaos: false,
@@ -909,6 +915,9 @@ impl Server {
         };
         let storage = FileStorage::open(&cfg.dir.join("raft"), conf.clone(), cfg.sync)
             .map_err(|e| crate::Error::Corruption(format!("raft log: {e:?}")))?;
+        if let (Some(path), true) = (&cfg.shared_flush, cfg.sync) {
+            storage.set_shared_flush(crate::shared_flush::SharedFlush::open(path)?);
+        }
         if !conf.voters.is_empty() && storage.last_index() == 0 && storage.first_index() == 1 {
             bootstrap_log(&storage, &conf)?;
         }

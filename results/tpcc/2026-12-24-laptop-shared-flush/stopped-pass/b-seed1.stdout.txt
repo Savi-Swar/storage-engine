@@ -1,0 +1,2 @@
+5 nodes, 6 shards, 6 replica moves
+loaded in 7.4 s

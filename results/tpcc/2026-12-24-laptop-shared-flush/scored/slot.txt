@@ -1,0 +1,7 @@
+taken 2026-12-24T22:17:16Z: storage-engine 2026-12-24T22:17:16Z HARD tpcc laptop A/B (PR 195, C 3bd379d), about 20 min
+busy at take: 2.6
+17:17  up 21 days,  3:59, 1 user, load averages: 3.17 7.00 6.78
+Now drawing from 'AC Power'
+  |   "AppleClamshellState" = No
+run rc=0 2026-12-24T22:25:32Z busy 1.1
+released 2026-12-24T22:25:33Z

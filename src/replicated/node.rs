@@ -37,6 +37,8 @@ pub struct NodeConfig {
     pub heartbeat_tick: usize,
     pub snapshot_threshold: u64,
     pub sync: bool,
+    /// `ServerConfig::shared_flush`, for every shard of this node.
+    pub shared_flush: Option<PathBuf>,
     pub chaos: bool,
     pub db_options: Options,
     pub request_timeout_ticks: u64,
@@ -65,6 +67,7 @@ impl NodeConfig {
             heartbeat_tick: 1,
             snapshot_threshold: 10_000,
             sync: true,
+            shared_flush: None,
             chaos: false,
             db_options: Options::default(),
             request_timeout_ticks: 500,
@@ -616,6 +619,7 @@ fn start_shard(
     sc.heartbeat_tick = cfg.heartbeat_tick;
     sc.snapshot_threshold = cfg.snapshot_threshold;
     sc.sync = cfg.sync;
+    sc.shared_flush = cfg.shared_flush.clone();
     sc.chaos = cfg.chaos;
     sc.db_options = cfg.db_options.clone();
     sc.request_timeout_ticks = cfg.request_timeout_ticks;

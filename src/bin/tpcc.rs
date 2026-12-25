@@ -63,6 +63,10 @@ struct Args {
     /// Pass --no-sync to the servers (no fsync of the Raft log).
     #[arg(long)]
     no_sync: bool,
+    /// Give every server the same --shared-flush file (`<dir>/flush`), so
+    /// that one drive-cache flush serves every Raft log that is waiting.
+    #[arg(long, conflicts_with = "no_sync")]
+    shared_flush: bool,
     #[arg(long, default_value_t = 1)]
     seed: u64,
     /// Run the terminal threads at this nice value (Linux, where nice is
@@ -203,6 +207,7 @@ fn spawn(
     peers: &[String],
     join: bool,
     no_sync: bool,
+    shared_flush: bool,
 ) -> Proc {
     let ndir = dir.join(format!("n{id}"));
     fs::create_dir_all(&ndir).unwrap();
@@ -221,12 +226,32 @@ fn spawn(
     if no_sync {
         cmd.arg("--no-sync");
     }
+    if shared_flush {
+        cmd.arg("--shared-flush").arg(flush_file(dir));
+    }
     for p in peers {
         cmd.arg("--peer").arg(p);
     }
     Proc {
         child: cmd.spawn().expect("spawn rkv"),
     }
+}
+
+/// The file every server shares its drive-cache flushes through.
+fn flush_file(dir: &std::path::Path) -> PathBuf {
+    dir.join("flush")
+}
+
+/// Drive-cache flushes begun through the shared file so far, by any
+/// server (`lsm::shared_flush`: the file's first 8 bytes); 0 without it.
+fn shared_flushes(dir: &std::path::Path) -> u64 {
+    fs::read(flush_file(dir))
+        .ok()
+        .and_then(|b| {
+            b.get(..8)
+                .map(|n| u64::from_le_bytes(n.try_into().unwrap()))
+        })
+        .unwrap_or(0)
 }
 
 fn loadavg() -> String {
@@ -942,6 +967,7 @@ impl Phases {
                 "read_rounds": t.read_rounds as f64 / n,
                 "lock_waits": t.lock_waits as f64 / n,
                 "prewrite_groups": t.prewrite_groups as f64 / n,
+                "commit_requests": t.commit_requests as f64 / n,
                 "holds": t.holds as f64 / n,
                 "holds_missed": t.holds_missed as f64 / n,
             },
@@ -1162,7 +1188,15 @@ fn main() {
         .collect();
     let mut procs: Vec<Proc> = Vec::new();
     for i in 1..=3.min(args.nodes) {
-        procs.push(spawn(&rkv, &dir, i, &founders, false, args.no_sync));
+        procs.push(spawn(
+            &rkv,
+            &dir,
+            i,
+            &founders,
+            false,
+            args.no_sync,
+            args.shared_flush,
+        ));
     }
     let nodes: BTreeMap<u64, String> = (1..=3.min(args.nodes))
         .map(|i| (i, addr(args.base_port, i)))
@@ -1183,7 +1217,15 @@ fn main() {
     for i in 4..=args.nodes {
         let mut peers = founders.clone();
         peers.push(format!("{i}={}", addr(args.base_port, i)));
-        procs.push(spawn(&rkv, &dir, i, &peers, true, args.no_sync));
+        procs.push(spawn(
+            &rkv,
+            &dir,
+            i,
+            &peers,
+            true,
+            args.no_sync,
+            args.shared_flush,
+        ));
         admin.add_node(i, &addr(args.base_port, i));
     }
     thread::sleep(Duration::from_millis(500));
@@ -1223,6 +1265,7 @@ fn main() {
         let s = rq_stop.clone();
         thread::spawn(move || run_queue(s))
     };
+    let flushes_start = shared_flushes(&dir);
     let w0 = Instant::now();
     *window.lock().unwrap() = Some((w0, w0 + Duration::from_secs(args.duration)));
     let load_during = {
@@ -1232,6 +1275,7 @@ fn main() {
         l
     };
     let window_secs = w0.elapsed().as_secs_f64();
+    let flushes_end = shared_flushes(&dir);
     let reads = server_reads(&map).since(&reads0);
     rq_stop.store(true, Ordering::Relaxed);
     stop.store(true, Ordering::Relaxed);
@@ -1310,6 +1354,8 @@ fn main() {
         "customers_per_district": args.customers,
         "items": args.items,
         "fsync": !args.no_sync,
+        "shared_flush": args.shared_flush,
+        "shared_flushes_in_window": flushes_end - flushes_start,
         "warmup_secs": args.warmup,
         "duration_secs": args.duration,
         "load_secs": load_secs,
