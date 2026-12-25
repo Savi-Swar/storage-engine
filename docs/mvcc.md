@@ -15,7 +15,9 @@ re-checks scanned ranges for phantoms at commit.
 What the tests cover: a snapshot does not see later writes or deletes and
 survives flush and full compaction (and the old versions are reclaimed
 once it is dropped); a two-key batch is never seen torn by concurrent
-snapshot readers; write-write conflicts abort the second committer; six
+snapshot readers, and (since Dec 24, `tests/wal_batch_atomic.rs`) a batch
+whose log write was cut at any byte comes back whole or not at all after
+a restart; write-write conflicts abort the second committer; six
 threads doing 150 read-increment-write transactions each with retry on
 `Conflict` end at exactly 900; write skew commits under SI and is rejected
 in serializable mode; a serializable scan aborts on a phantom insert in

@@ -1,0 +1,4 @@
+c4a1cc5068a59e6bc7091522767fad16b0d115c1034cc4be3d2f15183a3cfc85  /Users/savi/Projects/.storage-session-tools/tpcc-bins/b/tpcc
+4dad11f2f8c534a9925154757dabf9eb977bf13d9ca6f64e67db3449eab80914  /Users/savi/Projects/.storage-session-tools/tpcc-bins/b/rkv
+08c46bf4e6be4f55aa2d66500da43eec164862f76270ddc984cc4d5eb8bee44e  /Users/savi/Projects/.storage-session-tools/tpcc-bins/c/tpcc
+748e2e1068404790096bee7fb9817555988626062cec8c4e72e6a3c36261cdf7  /Users/savi/Projects/.storage-session-tools/tpcc-bins/c/rkv

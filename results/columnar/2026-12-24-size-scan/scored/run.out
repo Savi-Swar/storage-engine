@@ -1,0 +1,5 @@
+L1 rc=0 waited=1s busy=0.5 gate_met=true
+D1 rc=0 waited=67s busy=0.7 gate_met=true
+D2 rc=0 waited=2s busy=1.4 gate_met=true
+L2 rc=0 waited=1s busy=0.5 gate_met=true
+S rc=0 waited=2s busy=0.4 gate_met=true

@@ -1567,7 +1567,7 @@
    ]
   },
   {
-   "text": "| Tick aggregates within 1.5x of DuckDB (Jun to Aug item) | 1.5x on the 1B-row set | all 5 queries faster than DuckDB with chunk statistics (q4 2.0 ms against 445 ms); with statistics off q4 is 7.14x slower |",
+   "text": "| Tick aggregates within 1.5x of DuckDB (Jun to Aug item) | 1.5x on the 1B-row set | all 5 queries faster than DuckDB with chunk statistics (q4 2.0 ms against 445 ms); with statistics off q4 is 7.14x slower.",
    "checks": [
     {
      "value": "1.5",
@@ -1613,15 +1613,6 @@
     {
      "value": "10",
      "why": "target"
-    }
-   ]
-  },
-  {
-   "text": "| met as the query is asked; the scan under q4 is not (Dec 8 slot, not quiet) |",
-   "checks": [
-    {
-     "value": "8",
-     "why": "date of the slot"
     }
    ]
   },
@@ -1869,7 +1860,7 @@
    ]
   },
   {
-   "text": "| Write and space amplification within 20% of RocksDB (Mar to May item) | 20% | scored on Dec 23 against a prediction frozen before any run: 12 jobs on GitHub's `ubuntu-24.04` runners, YCSB A and F, each of this engine's 4 compaction configurations paired with RocksDB (statistics off) on the same runner and read after a settle, every ratio counted. At 10,000,000 operations all 48 ratios are inside on each figure: write 0.95x to 1.19x, space 0.82x to 1.03x. At 1,000,000 operations space is inside in all 48 (0.92x to 1.06x); write is not: 8 of 48 ratios are above 1.20x (up to 1.35x), in 5 of 8 cells. The extra bytes are rewrites of data already in the second level, by compactions into it that read far more of it than RocksDB's did; the configuration matched to RocksDB (one thread, min-overlap) passes all 4 of its cells on both figures. Earlier laptop and runner studies: [Compaction study](#compaction-study) | not met: write at 1,000,000 operations (5 of 8 cells outside); met on write at 10,000,000 and on space at both sizes ([outcome](results/amp-20/2026-12-23-scored/outcome.md)) |",
+   "text": "| Write and space amplification within 20% of RocksDB (Mar to May item) | 20% | scored on Dec 23 against a prediction frozen before any run: 12 jobs on GitHub's `ubuntu-24.04` runners, YCSB A and F, each of this engine's 4 compaction configurations paired with RocksDB (statistics off) on the same runner and read after a settle, every ratio counted. At 10,000,000 operations all 48 ratios are inside on each figure: write 0.95x to 1.19x, space 0.82x to 1.03x. At 1,000,000 operations space is inside in all 48 (0.92x to 1.06x); write is not: 8 of 48 ratios are above 1.20x (up to 1.35x), in 5 of 8 cells. The extra bytes are rewrites of data already in the second level, by compactions into it that read far more of it than RocksDB's did; the configuration matched to RocksDB (one thread, min-overlap) passes all 4 of its cells on both figures. Earlier laptop and runner studies: [Compaction study](#compaction-study)",
    "checks": [
     {
      "value": "20%",
@@ -1948,12 +1939,142 @@
      "why": "the row's 20% target; also the results directory name amp-20"
     },
     {
+     "value": "23",
+     "why": "date in the results directory name (Dec 23)"
+    }
+   ]
+  },
+  {
+   "text": "**Retry, Dec 24**, on a changed engine (round-robin takes free moves first, a level is scored less its in-flight input, min-overlap is the default pick) against a second prediction frozen before any run: 12 jobs of the same shape, every ratio counted. The row is still not met: 3 of 16 cells fail on write, all with round-robin at 10,000,000 operations (4 of 48 ratios above 1.20x, up to 1.256x, all in the 5 jobs whose runs at that size stalled writers under 100 times); those 3 cells passed on Dec 23 with at most 1.187x, a regression there. The prediction's two secondary claims are met: met for the default configuration (one thread, min-overlap: write 0.963x to 1.062x, space 0.904x to 1.048x in its 4 cells) and met for write at 1,000,000 operations (0 of 48 ratios above 1.20x, up to 1.180x, where Dec 23 had 8 above). Space is inside in all 96 ratios (0.872x to 1.048x)",
+   "checks": [
+    {
+     "value": "Dec 24",
+     "why": "date of the retry's scored jobs (results/amp-20/2026-12-24-retry/)"
+    },
+    {
+     "value": "12 jobs",
+     "expr": "str(len({(a['workload'], a['index']) for a in load('results/amp-20/2026-12-24-retry/summary.json')['score']['attempts']})) + ' jobs'"
+    },
+    {
+     "value": "3 of 16 cells",
+     "expr": "str(len([c for c in load('results/amp-20/2026-12-24-retry/summary.json')['score']['cells'] if c['write']['status'] != 'pass' or c['space']['status'] != 'pass'])) + ' of ' + str(len(load('results/amp-20/2026-12-24-retry/summary.json')['score']['cells'])) + ' cells' if not load('results/amp-20/2026-12-24-retry/summary.json')['claims']['primary']['met'] and sum(1 for c in [c for c in load('results/amp-20/2026-12-24-retry/summary.json')['score']['cells'] if c['write']['status'] != 'pass' or c['space']['status'] != 'pass'] if not (c['size'] == 10000000 and c['config'] in ('lsm-1-rr', 'lsm-4-rr') and c['space']['status'] == 'pass')) == 0 else 'not so'"
+    },
+    {
+     "value": "10,000,000",
+     "expr": "f(max(c['size'] for c in load('results/amp-20/2026-12-24-retry/summary.json')['score']['cells']), ',')"
+    },
+    {
+     "value": "4 of 48 ratios above",
+     "expr": "str(sum(c['write']['above_bar'] for c in [c for c in load('results/amp-20/2026-12-24-retry/summary.json')['score']['cells'] if c['size'] == 10000000])) + ' of ' + str(sum(c['write']['n'] for c in [c for c in load('results/amp-20/2026-12-24-retry/summary.json')['score']['cells'] if c['size'] == 10000000])) + ' ratios above'"
+    },
+    {
+     "value": "1.20x",
+     "why": "the scored bar, 20% (prediction.md, 'Pass, per cell and per figure')"
+    },
+    {
+     "value": "1.256x",
+     "expr": "f(max(c['write']['max'] for c in load('results/amp-20/2026-12-24-retry/summary.json')['score']['cells']), '.3f') + 'x'"
+    },
+    {
+     "value": "the 5 jobs",
+     "expr": "'the ' + str(len(load('results/amp-20/2026-12-24-retry/analysis.json')['stalls_and_10m_ratios']['lsm-1-rr']['few']['attempts'])) + ' jobs' if sum(b['few']['above_bar'] for b in load('results/amp-20/2026-12-24-retry/analysis.json')['stalls_and_10m_ratios'].values()) == sum(c['write']['above_bar'] for c in load('results/amp-20/2026-12-24-retry/summary.json')['score']['cells']) and sum(1 for b in load('results/amp-20/2026-12-24-retry/analysis.json')['stalls_and_10m_ratios'].values() if not (b['few']['stalls'][1] < 100 and b['few']['attempts'] == load('results/amp-20/2026-12-24-retry/analysis.json')['stalls_and_10m_ratios']['lsm-1-rr']['few']['attempts'])) == 0 else 'not so'"
+    },
+    {
+     "value": "under 100 times",
+     "expr": "'under ' + grep('results/amp-20/2026-12-24-retry/prediction.md', r'stalled under\\s+(100)\\s+times') + ' times'"
+    },
+    {
+     "value": "those 3 cells",
+     "expr": "'those ' + str(len([c for c in load('results/amp-20/2026-12-24-retry/analysis.json')['against_dec23'] if c['write']['change'] == 'regressed'])) + ' cells' if sum(1 for c in [c for c in load('results/amp-20/2026-12-24-retry/analysis.json')['against_dec23'] if c['write']['change'] == 'regressed'] if not (c['write']['dec23_status'] == 'pass')) == 0 else 'not so'"
+    },
+    {
+     "value": "Dec 23",
+     "why": "date of the first scored jobs (results/amp-20/2026-12-23-scored/)"
+    },
+    {
+     "value": "1.187x",
+     "expr": "f(max(c['write']['dec23_max'] for c in [c for c in load('results/amp-20/2026-12-24-retry/analysis.json')['against_dec23'] if c['write']['change'] == 'regressed']), '.3f') + 'x'"
+    },
+    {
+     "value": "write 0.963x to 1.062x",
+     "expr": "'write ' + f(min(c['write']['min'] for c in [c for c in load('results/amp-20/2026-12-24-retry/summary.json')['score']['cells'] if c['config'] == 'lsm-1-min']), '.3f') + 'x to ' + f(max(c['write']['max'] for c in [c for c in load('results/amp-20/2026-12-24-retry/summary.json')['score']['cells'] if c['config'] == 'lsm-1-min']), '.3f') + 'x'"
+    },
+    {
+     "value": "space 0.904x to 1.048x",
+     "expr": "'space ' + f(min(c['space']['min'] for c in [c for c in load('results/amp-20/2026-12-24-retry/summary.json')['score']['cells'] if c['config'] == 'lsm-1-min']), '.3f') + 'x to ' + f(max(c['space']['max'] for c in [c for c in load('results/amp-20/2026-12-24-retry/summary.json')['score']['cells'] if c['config'] == 'lsm-1-min']), '.3f') + 'x'"
+    },
+    {
+     "value": "its 4 cells",
+     "expr": "'its ' + str(len([c for c in [c for c in load('results/amp-20/2026-12-24-retry/summary.json')['score']['cells'] if c['config'] == 'lsm-1-min'] if c['write']['status'] == 'pass' and c['space']['status'] == 'pass'])) + ' cells' if load('results/amp-20/2026-12-24-retry/summary.json')['claims']['default_configuration']['met'] else 'not met'"
+    },
+    {
+     "value": "1,000,000",
+     "expr": "f(min(c['size'] for c in load('results/amp-20/2026-12-24-retry/summary.json')['score']['cells']), ',')"
+    },
+    {
+     "value": "0 of 48 ratios above",
+     "expr": "str(sum(c['write']['above_bar'] for c in [c for c in load('results/amp-20/2026-12-24-retry/summary.json')['score']['cells'] if c['size'] == 1000000])) + ' of ' + str(sum(c['write']['n'] for c in [c for c in load('results/amp-20/2026-12-24-retry/summary.json')['score']['cells'] if c['size'] == 1000000])) + ' ratios above' if load('results/amp-20/2026-12-24-retry/summary.json')['claims']['write_at_1m']['met'] else 'not met'"
+    },
+    {
+     "value": "1.180x",
+     "expr": "f(max(c['write']['max'] for c in [c for c in load('results/amp-20/2026-12-24-retry/summary.json')['score']['cells'] if c['size'] == 1000000]), '.3f') + 'x'"
+    },
+    {
+     "value": "Dec 23 had 8 above",
+     "expr": "'Dec 23 had ' + str(sum(c['write']['above_bar'] for c in load('results/amp-20/2026-12-23-scored/summary.json')['score']['cells'] if c['size'] == 1000000)) + ' above'"
+    },
+    {
+     "value": "all 96 ratios",
+     "expr": "'all ' + str(sum(c['space']['n'] for c in load('results/amp-20/2026-12-24-retry/summary.json')['score']['cells'])) + ' ratios' if sum(1 for c in load('results/amp-20/2026-12-24-retry/summary.json')['score']['cells'] if not (c['space']['status'] == 'pass')) == 0 else 'not all'"
+    },
+    {
+     "value": "(0.872x to 1.048x)",
+     "expr": "'(' + f(min(c['space']['min'] for c in load('results/amp-20/2026-12-24-retry/summary.json')['score']['cells']), '.3f') + 'x to ' + f(max(c['space']['max'] for c in load('results/amp-20/2026-12-24-retry/summary.json')['score']['cells']), '.3f') + 'x)'"
+    }
+   ]
+  },
+  {
+   "text": "| not met: write at 1,000,000 operations (5 of 8 cells outside); met on write at 10,000,000 and on space at both sizes ([outcome](results/amp-20/2026-12-23-scored/outcome.md)); Dec 24 retry: not met, write at 10,000,000 operations with round-robin (3 of 8 cells outside); secondary claims met for the default configuration and met for write at 1,000,000 operations ([outcome](results/amp-20/2026-12-24-retry/outcome.md)) |",
+   "checks": [
+    {
+     "value": "1,000,000",
+     "expr": "f(min(c['size'] for c in load('results/amp-20/2026-12-24-retry/summary.json')['score']['cells']), ',')"
+    },
+    {
+     "value": "5 of 8 cells outside",
+     "expr": "str(len([c for c in load('results/amp-20/2026-12-23-scored/summary.json')['score']['cells'] if c['size'] == 1000000 and c['write']['status'] == 'fail'])) + ' of ' + str(len([c for c in load('results/amp-20/2026-12-23-scored/summary.json')['score']['cells'] if c['size'] == 1000000])) + ' cells outside'"
+    },
+    {
+     "value": "10,000,000",
+     "expr": "f(max(c['size'] for c in load('results/amp-20/2026-12-24-retry/summary.json')['score']['cells']), ',')"
+    },
+    {
+     "value": "Dec 24",
+     "why": "date of the retry's scored jobs (results/amp-20/2026-12-24-retry/)"
+    },
+    {
+     "value": "3 of 8 cells outside",
+     "expr": "str(len([c for c in load('results/amp-20/2026-12-24-retry/summary.json')['score']['cells'] if c['write']['status'] != 'pass' or c['space']['status'] != 'pass'])) + ' of ' + str(len([c for c in load('results/amp-20/2026-12-24-retry/summary.json')['score']['cells'] if c['size'] == 10000000])) + ' cells outside' if not load('results/amp-20/2026-12-24-retry/summary.json')['claims']['primary']['met'] and sum(1 for c in [c for c in load('results/amp-20/2026-12-24-retry/summary.json')['score']['cells'] if c['write']['status'] != 'pass' or c['space']['status'] != 'pass'] if not (c['size'] == 10000000 and c['config'] in ('lsm-1-rr', 'lsm-4-rr'))) == 0 else 'not so'"
+    },
+    {
+     "value": "20",
+     "why": "the row's 20% target, in the results directory name amp-20"
+    },
+    {
      "value": "2026",
-     "why": "year in the results directory name"
+     "why": "year in the results directory names"
+    },
+    {
+     "value": "12",
+     "why": "month in the results directory names"
     },
     {
      "value": "23",
-     "why": "date in the results directory name (Dec 23)"
+     "why": "date in the first results directory name (Dec 23)"
+    },
+    {
+     "value": "24",
+     "why": "date in the retry's results directory name (Dec 24)"
     }
    ]
   },
@@ -2276,7 +2397,7 @@
    ]
   },
   {
-   "text": " 24,035 tpmC-equivalent with the Raft log fsynced, with all 5 nodes and the 32 terminals on one 4-vCPU GitHub runner (median of 3, 23,679 to 24,039; 10 warehouses; there a 4 KiB append and fsync takes 0.26 ms at the median, so the provider's cache acknowledges it, and whether that is stable media is not measured); 0 consistency violations, 0 unknown outcomes. On the laptop, where every sync is a full cache flush: 377 on Dec 4, 626 to 669 after the compaction fix | met on a runner; not on the laptop |",
+   "text": " 24,035 tpmC-equivalent with the Raft log fsynced, with all 5 nodes and the 32 terminals on one 4-vCPU GitHub runner (median of 3, 23,679 to 24,039; 10 warehouses; there a 4 KiB append and fsync takes 0.26 ms at the median, so the provider's cache acknowledges it, and whether that is stable media is not measured); 0 consistency violations, 0 unknown outcomes. On the laptop, where every sync is a full cache flush: 377 on Dec 4, 626 to 669 after the compaction fix",
    "checks": [
     {
      "value": "24,035",
@@ -2341,6 +2462,43 @@
     {
      "value": "5",
      "expr": "str(load('results/tpcc/2026-12-09-runner-fsync/baseline-48469969385/sync-t32-r1/1796876020.json')['nodes'])"
+    }
+   ]
+  },
+  {
+   "text": "on Dec 24, with one cache flush shared by all 18 logs and no power-loss test, 3,618 (median of 3 seeds: 3,604, 3,618 and 6,424, the third unexplained; beside main's 554 in the same pass)",
+   "checks": [
+    {
+     "value": "24",
+     "why": "Dec 24, the date of the run"
+    },
+    {
+     "value": "18",
+     "expr": "str(load('results/tpcc/2026-12-24-laptop-shared-flush/scored/c-seed1/1798150806.json')['shards'] * load('results/tpcc/2026-12-24-laptop-shared-flush/scored/c-seed1/1798150806.json')['replication'])"
+    },
+    {
+     "value": "3,618",
+     "expr": "f(median([load(p)['tpmc_equivalent'] for p in ['results/tpcc/2026-12-24-laptop-shared-flush/scored/c-seed1/1798150806.json', 'results/tpcc/2026-12-24-laptop-shared-flush/scored/c-seed2/1798150887.json', 'results/tpcc/2026-12-24-laptop-shared-flush/scored/c-seed3/1798151130.json']]), ',.0f')"
+    },
+    {
+     "value": "3",
+     "expr": "str(len(['results/tpcc/2026-12-24-laptop-shared-flush/scored/c-seed1/1798150806.json', 'results/tpcc/2026-12-24-laptop-shared-flush/scored/c-seed2/1798150887.json', 'results/tpcc/2026-12-24-laptop-shared-flush/scored/c-seed3/1798151130.json']))"
+    },
+    {
+     "value": "3,604",
+     "expr": "f(min([load(p)['tpmc_equivalent'] for p in ['results/tpcc/2026-12-24-laptop-shared-flush/scored/c-seed1/1798150806.json', 'results/tpcc/2026-12-24-laptop-shared-flush/scored/c-seed2/1798150887.json', 'results/tpcc/2026-12-24-laptop-shared-flush/scored/c-seed3/1798151130.json']]), ',.0f')"
+    },
+    {
+     "value": "3,618",
+     "expr": "f(load('results/tpcc/2026-12-24-laptop-shared-flush/scored/c-seed2/1798150887.json')['tpmc_equivalent'], ',.0f')"
+    },
+    {
+     "value": "6,424",
+     "expr": "f(max([load(p)['tpmc_equivalent'] for p in ['results/tpcc/2026-12-24-laptop-shared-flush/scored/c-seed1/1798150806.json', 'results/tpcc/2026-12-24-laptop-shared-flush/scored/c-seed2/1798150887.json', 'results/tpcc/2026-12-24-laptop-shared-flush/scored/c-seed3/1798151130.json']]), ',.0f')"
+    },
+    {
+     "value": "554",
+     "expr": "f(median([load(p)['tpmc_equivalent'] for p in ['results/tpcc/2026-12-24-laptop-shared-flush/scored/b-seed1/1798150725.json', 'results/tpcc/2026-12-24-laptop-shared-flush/scored/b-seed2/1798150968.json', 'results/tpcc/2026-12-24-laptop-shared-flush/scored/b-seed3/1798151051.json']]), ',.0f')"
     }
    ]
   },
@@ -4856,7 +5014,7 @@
    ]
   },
   {
-   "text": "main ran at 293k to 431k writes/s and the change at 417k to 618k, at 500k or more in 2 of the 6 jobs (618k on a Xeon 6975P-C, 514k on an EPYC 9V45) and under it in the other 4 (417k to 484k, on a Xeon 8573C, an EPYC 7763 and two EPYC 9V74), so the row is still not met; the change was faster than main on fillrandom in every job and order (1.19x to 1.49x) with fillseq level (0.98x to 1.10x), and it is on main.",
+   "text": "main ran at 293k to 431k writes/s and the change at 417k to 618k (both with round-robin file picking, the default until PR 193), at 500k or more in 2 of the 6 jobs (618k on a Xeon 6975P-C, 514k on an EPYC 9V45) and under it in the other 4 (417k to 484k, on a Xeon 8573C, an EPYC 7763 and two EPYC 9V74), so the row is still not met; the change was faster than main on fillrandom in every job and order (1.19x to 1.49x) with fillseq level (0.98x to 1.10x), and it is on main.",
    "checks": [
     {
      "value": "293k",
@@ -4913,6 +5071,486 @@
     {
      "value": "two EPYC 9V74",
      "expr": "{2: 'two'}[len([m for m in [j['cpu'].split()[-1] if 'XEON' in j['cpu'].upper() else j['cpu'].split()[2] for j in load('results/fillbench/2026-12-24-fill-500k-retry/scored.json')['jobs'] if not j['row_met_here']] if m == '9V74'])] + ' EPYC 9V74'"
+    },
+    {
+     "value": "round-robin",
+     "expr": "'round-robin' if load('results/fillbench/2026-12-24-fill-500k-retry/scored/job-1/rows/r1-b-b-R.json')['settings']['compaction_pick'] == 'rr' and load('results/fillbench/2026-12-24-fill-500k-retry/scored/job-6/rows/r6-c-b-R.json')['settings']['compaction_pick'] == 'rr' else 'not round-robin'"
+    },
+    {
+     "value": "PR 193",
+     "why": "pull request number (it made min-overlap the default file pick)"
+    }
+   ]
+  },
+  {
+   "text": "Since Dec 24 the default file pick is min-overlap ([why](docs/amplification.md#the-default-becomes-min-overlap-dec-24)); every figure in this README from before that date that says \"the default\" ran round-robin. The switch was made for the amplification target: one thread with min-overlap is the configuration inside 1.20x of RocksDB in every Dec 23 run. It was not made by the rule fixed on Dec 10 (min-overlap's write amplification below 0.95x round-robin's on A and F, in both passes and both orders). The Dec 23 pairs meet that at 1,000,000 operations (11 of 12 pairs below 0.95x, median 0.878x) and do not meet it at 10,000,000 (5 of 12, median 0.973x). Nothing here claims that min-overlap writes less or runs faster than round-robin at 10,000,000 operations.",
+   "checks": [
+    {
+     "value": "Dec 24",
+     "why": "date of the change of default (PR 193)"
+    },
+    {
+     "value": "dec-24",
+     "why": "the same date, in the link's anchor"
+    },
+    {
+     "value": "1.20x",
+     "why": "the roadmap target, within 20% of RocksDB's"
+    },
+    {
+     "value": "Dec 23",
+     "why": "date of the scored jobs (results/amp-20/2026-12-23-scored/)"
+    },
+    {
+     "value": "Dec 10",
+     "why": "date of the pick A/B whose prediction fixed the rule (results/compaction/2026-12-10-pick-ab/prediction.md)"
+    },
+    {
+     "value": "0.95x",
+     "expr": "grep('results/compaction/2026-12-10-pick-ab/prediction.md', r'write amplification is below (0\\.95x) on A and F in both passes and both')"
+    },
+    {
+     "value": "1,000,000",
+     "why": "the smaller of the scored jobs' two run sizes"
+    },
+    {
+     "value": "10,000,000",
+     "why": "the larger of the scored jobs' two run sizes"
+    },
+    {
+     "value": "11 of 12",
+     "expr": "str(sum(r < 0.95 for r in [load('results/amp-20/2026-12-23-scored/scored/' + j + '/rows/1000000-lsm-1-min.json')['run']['after_settle']['process_write_amplification'] / load('results/amp-20/2026-12-23-scored/scored/' + j + '/rows/1000000-lsm-1-rr.json')['run']['after_settle']['process_write_amplification'] for j in ['a-1', 'a-2', 'a-3', 'a-4-2', 'a-5', 'a-6', 'f-1', 'f-2', 'f-3', 'f-4', 'f-5', 'f-6']])) + ' of ' + str(len([load('results/amp-20/2026-12-23-scored/scored/' + j + '/rows/1000000-lsm-1-min.json')['run']['after_settle']['process_write_amplification'] / load('results/amp-20/2026-12-23-scored/scored/' + j + '/rows/1000000-lsm-1-rr.json')['run']['after_settle']['process_write_amplification'] for j in ['a-1', 'a-2', 'a-3', 'a-4-2', 'a-5', 'a-6', 'f-1', 'f-2', 'f-3', 'f-4', 'f-5', 'f-6']]))"
+    },
+    {
+     "value": "0.878x",
+     "expr": "f(median([load('results/amp-20/2026-12-23-scored/scored/' + j + '/rows/1000000-lsm-1-min.json')['run']['after_settle']['process_write_amplification'] / load('results/amp-20/2026-12-23-scored/scored/' + j + '/rows/1000000-lsm-1-rr.json')['run']['after_settle']['process_write_amplification'] for j in ['a-1', 'a-2', 'a-3', 'a-4-2', 'a-5', 'a-6', 'f-1', 'f-2', 'f-3', 'f-4', 'f-5', 'f-6']]), '.3f') + 'x'"
+    },
+    {
+     "value": "5 of 12",
+     "expr": "str(sum(r < 0.95 for r in [load('results/amp-20/2026-12-23-scored/scored/' + j + '/rows/10000000-lsm-1-min.json')['run']['after_settle']['process_write_amplification'] / load('results/amp-20/2026-12-23-scored/scored/' + j + '/rows/10000000-lsm-1-rr.json')['run']['after_settle']['process_write_amplification'] for j in ['a-1', 'a-2', 'a-3', 'a-4-2', 'a-5', 'a-6', 'f-1', 'f-2', 'f-3', 'f-4', 'f-5', 'f-6']])) + ' of ' + str(len([load('results/amp-20/2026-12-23-scored/scored/' + j + '/rows/10000000-lsm-1-min.json')['run']['after_settle']['process_write_amplification'] / load('results/amp-20/2026-12-23-scored/scored/' + j + '/rows/10000000-lsm-1-rr.json')['run']['after_settle']['process_write_amplification'] for j in ['a-1', 'a-2', 'a-3', 'a-4-2', 'a-5', 'a-6', 'f-1', 'f-2', 'f-3', 'f-4', 'f-5', 'f-6']]))"
+    },
+    {
+     "value": "0.973x",
+     "expr": "f(median([load('results/amp-20/2026-12-23-scored/scored/' + j + '/rows/10000000-lsm-1-min.json')['run']['after_settle']['process_write_amplification'] / load('results/amp-20/2026-12-23-scored/scored/' + j + '/rows/10000000-lsm-1-rr.json')['run']['after_settle']['process_write_amplification'] for j in ['a-1', 'a-2', 'a-3', 'a-4-2', 'a-5', 'a-6', 'f-1', 'f-2', 'f-3', 'f-4', 'f-5', 'f-6']]), '.3f') + 'x'"
+    }
+   ]
+  },
+  {
+   "text": "write amplification misses its target (on Dec 23 at the smaller of its two run sizes, in the Dec 24 retry at the larger with round-robin file picking; space amplification meets it at both), and some",
+   "checks": [
+    {
+     "value": "Dec 23",
+     "why": "date of the first scored jobs (results/amp-20/2026-12-23-scored/)"
+    },
+    {
+     "value": "Dec 24",
+     "why": "date of the retry's scored jobs (results/amp-20/2026-12-24-retry/)"
+    }
+   ]
+  },
+  {
+   "text": "On Dec 24 the amplification target was scored again on this code as it stood before PR 194's batched memtable inserts, all four configurations against RocksDB in 12 jobs. One thread with min-overlap is inside 1.20x in all 24 of its write ratios (0.963x to 1.062x) and all 24 of its space ratios. Round-robin is not: at 10,000,000 operations 4 of its 24 write ratios are above 1.20x (up to 1.256x), all in runs that stalled writers under 100 times, so the target stays not met. At 1,000,000 operations no configuration has a write ratio above 1.20x (largest 1.180x)",
+   "checks": [
+    {
+     "value": "Dec 24",
+     "why": "date of the retry's scored jobs (results/amp-20/2026-12-24-retry/)"
+    },
+    {
+     "value": "12 jobs",
+     "expr": "str(len({(a['workload'], a['index']) for a in load('results/amp-20/2026-12-24-retry/summary.json')['score']['attempts']})) + ' jobs'"
+    },
+    {
+     "value": "1.20x",
+     "why": "the scored bar, 20% (prediction.md, 'Pass, per cell and per figure')"
+    },
+    {
+     "value": "all 24 of its write ratios",
+     "expr": "'all ' + str(sum(c['write']['n'] for c in [c for c in load('results/amp-20/2026-12-24-retry/summary.json')['score']['cells'] if c['config'] == 'lsm-1-min'])) + ' of its write ratios' if sum(1 for c in [c for c in load('results/amp-20/2026-12-24-retry/summary.json')['score']['cells'] if c['config'] == 'lsm-1-min'] if not (c['write']['status'] == 'pass')) == 0 else 'not all'"
+    },
+    {
+     "value": "(0.963x to 1.062x)",
+     "expr": "'(' + f(min(c['write']['min'] for c in [c for c in load('results/amp-20/2026-12-24-retry/summary.json')['score']['cells'] if c['config'] == 'lsm-1-min']), '.3f') + 'x to ' + f(max(c['write']['max'] for c in [c for c in load('results/amp-20/2026-12-24-retry/summary.json')['score']['cells'] if c['config'] == 'lsm-1-min']), '.3f') + 'x)'"
+    },
+    {
+     "value": "all 24 of its space ratios",
+     "expr": "'all ' + str(sum(c['space']['n'] for c in [c for c in load('results/amp-20/2026-12-24-retry/summary.json')['score']['cells'] if c['config'] == 'lsm-1-min'])) + ' of its space ratios' if sum(1 for c in [c for c in load('results/amp-20/2026-12-24-retry/summary.json')['score']['cells'] if c['config'] == 'lsm-1-min'] if not (c['space']['status'] == 'pass')) == 0 else 'not all'"
+    },
+    {
+     "value": "10,000,000",
+     "expr": "f(max(c['size'] for c in load('results/amp-20/2026-12-24-retry/summary.json')['score']['cells']), ',')"
+    },
+    {
+     "value": "4 of its 24 write ratios",
+     "expr": "str(sum(c['write']['above_bar'] for c in [c for c in load('results/amp-20/2026-12-24-retry/summary.json')['score']['cells'] if c['size'] == 10000000 and c['config'] in ('lsm-1-rr', 'lsm-4-rr')])) + ' of its ' + str(sum(c['write']['n'] for c in [c for c in load('results/amp-20/2026-12-24-retry/summary.json')['score']['cells'] if c['size'] == 10000000 and c['config'] in ('lsm-1-rr', 'lsm-4-rr')])) + ' write ratios' if sum(c['write']['above_bar'] for c in [c for c in load('results/amp-20/2026-12-24-retry/summary.json')['score']['cells'] if c['size'] == 10000000 and c['config'] in ('lsm-1-rr', 'lsm-4-rr')]) == sum(c['write']['above_bar'] for c in load('results/amp-20/2026-12-24-retry/summary.json')['score']['cells']) else 'not so'"
+    },
+    {
+     "value": "1.256x",
+     "expr": "f(max(c['write']['max'] for c in load('results/amp-20/2026-12-24-retry/summary.json')['score']['cells']), '.3f') + 'x'"
+    },
+    {
+     "value": "under 100 times",
+     "expr": "'under ' + grep('results/amp-20/2026-12-24-retry/prediction.md', r'stalled under\\s+(100)\\s+times') + ' times'"
+    },
+    {
+     "value": "1,000,000",
+     "expr": "f(min(c['size'] for c in load('results/amp-20/2026-12-24-retry/summary.json')['score']['cells']), ',')"
+    },
+    {
+     "value": "1.180x",
+     "expr": "f(max(c['write']['max'] for c in [c for c in load('results/amp-20/2026-12-24-retry/summary.json')['score']['cells'] if c['size'] == 1000000]), '.3f') + 'x'"
+    },
+    {
+     "value": "PR 194",
+     "why": "pull request number (the write-path change merged after the 12 jobs ran; their commit is in results/amp-20/2026-12-24-retry/outcome.md)"
+    }
+   ]
+  },
+  {
+   "text": "On Dec 24, with each chunk's sizes stored a second time under their own key (1.58 more bytes a row), q4 with statistics off takes 182.5 and 141.6 ms against DuckDB's 413 and 367 ms on a quiet laptop, at most 0.50x; q1 with statistics off has no such copy and is unchanged, 196.6 and 200.1 ms against DuckDB's 13 and 12 ms",
+   "checks": [
+    {
+     "value": "24",
+     "why": "Dec 24, the date of the run"
+    },
+    {
+     "value": "1.58",
+     "expr": "f(load('results/columnar/2026-12-24-size-scan/load/load-1798149466.json')['size_column_bytes_per_row'], '.2f')"
+    },
+    {
+     "value": "182.5",
+     "expr": "f([r for r in jsonl('results/columnar/2026-12-24-size-scan/scored/L1/query-lsm-nostats-1798151138.jsonl') if r['query'] == 'q4'][0]['median_ms'], '.1f')"
+    },
+    {
+     "value": "141.6",
+     "expr": "f([r for r in jsonl('results/columnar/2026-12-24-size-scan/scored/L2/query-lsm-nostats-1798151219.jsonl') if r['query'] == 'q4'][0]['median_ms'], '.1f')"
+    },
+    {
+     "value": "413",
+     "expr": "f([r for r in jsonl('results/columnar/2026-12-24-size-scan/scored/D1/query-duckdb-1798151210.jsonl') if r['query'] == 'q4'][0]['median_ms'], '.0f')"
+    },
+    {
+     "value": "367",
+     "expr": "f([r for r in jsonl('results/columnar/2026-12-24-size-scan/scored/D2/query-duckdb-1798151215.jsonl') if r['query'] == 'q4'][0]['median_ms'], '.0f')"
+    },
+    {
+     "value": "0.50",
+     "expr": "f([r for r in jsonl('results/columnar/2026-12-24-size-scan/scored/L1/query-lsm-nostats-1798151138.jsonl') if r['query'] == 'q4'][0]['median_ms'] / [r for r in jsonl('results/columnar/2026-12-24-size-scan/scored/D2/query-duckdb-1798151215.jsonl') if r['query'] == 'q4'][0]['median_ms'], '.2f')"
+    },
+    {
+     "value": "196.6",
+     "expr": "f([r for r in jsonl('results/columnar/2026-12-24-size-scan/scored/L1/query-lsm-nostats-1798151138.jsonl') if r['query'] == 'q1'][0]['median_ms'], '.1f')"
+    },
+    {
+     "value": "200.1",
+     "expr": "f([r for r in jsonl('results/columnar/2026-12-24-size-scan/scored/L2/query-lsm-nostats-1798151219.jsonl') if r['query'] == 'q1'][0]['median_ms'], '.1f')"
+    },
+    {
+     "value": "13",
+     "expr": "f([r for r in jsonl('results/columnar/2026-12-24-size-scan/scored/D1/query-duckdb-1798151210.jsonl') if r['query'] == 'q1'][0]['median_ms'], '.0f')"
+    },
+    {
+     "value": "12",
+     "expr": "f([r for r in jsonl('results/columnar/2026-12-24-size-scan/scored/D2/query-duckdb-1798151215.jsonl') if r['query'] == 'q1'][0]['median_ms'], '.0f')"
+    }
+   ]
+  },
+  {
+   "text": "the scan under q4 was not on Dec 8 (slot not quiet); on Dec 24 q4 is met via a covering count/volume column (+1.58 B/row): at most 0.50x of DuckDB against a 1.5x bar, statistics off. No other benchmark query gains; q1 with statistics off is unchanged at about 200 ms against DuckDB's 13 ms.",
+   "checks": [
+    {
+     "value": "8",
+     "why": "Dec 8, the date of the earlier slot"
+    },
+    {
+     "value": "24",
+     "why": "Dec 24, the date of the run"
+    },
+    {
+     "value": "0.50",
+     "expr": "f([r for r in jsonl('results/columnar/2026-12-24-size-scan/scored/L1/query-lsm-nostats-1798151138.jsonl') if r['query'] == 'q4'][0]['median_ms'] / [r for r in jsonl('results/columnar/2026-12-24-size-scan/scored/D2/query-duckdb-1798151215.jsonl') if r['query'] == 'q4'][0]['median_ms'], '.2f')"
+    },
+    {
+     "value": "1.5",
+     "why": "the row's target, 1.5x"
+    },
+    {
+     "value": "1.58",
+     "expr": "f(load('results/columnar/2026-12-24-size-scan/load/load-1798149466.json')['size_column_bytes_per_row'], '.2f')"
+    },
+    {
+     "value": "200",
+     "expr": "f(round(max([r for r in jsonl('results/columnar/2026-12-24-size-scan/scored/L1/query-lsm-nostats-1798151138.jsonl') if r['query'] == 'q1'][0]['median_ms'], [r for r in jsonl('results/columnar/2026-12-24-size-scan/scored/L2/query-lsm-nostats-1798151219.jsonl') if r['query'] == 'q1'][0]['median_ms']), -1), '.0f')"
+    },
+    {
+     "value": "13",
+     "expr": "f([r for r in jsonl('results/columnar/2026-12-24-size-scan/scored/D1/query-duckdb-1798151210.jsonl') if r['query'] == 'q1'][0]['median_ms'], '.0f')"
+    }
+   ]
+  },
+  {
+   "text": "**The scan under q4, again (Dec 24).** One more attempt, the prediction pushed before the run (`results/columnar/2026-12-24-size-scan/`). Each chunk's sizes are now also written under a key of their own, and q4 with statistics off reads those: no statistics key is read, every size is decoded (1,000,000,000 rows, from 61,056 size columns), and no chunk value is read. On a quiet laptop under a HARD lock, every quiet gate met, the engine's two passes took 182.5 and 141.6 ms and DuckDB's two 413 and 367 ms, so the scan is at 0.50x of DuckDB's time in the pairing least kind to it, inside the 1.5x target, and 17x faster than Dec 8's 3178 ms. All five queries returned Dec 8's answers in every step. What it costs and where it stops: the sizes are stored twice, 1.58 more bytes a row (12.08 on disk against 10.49; DuckDB's file is 7.57); only the size column has a copy, and it serves one projection, count and volume, which is q4's: no other benchmark query gains, and q1 with statistics off still decodes whole chunks, 196.6 and 200.1 ms against DuckDB's 13 and 12 ms; a window query for count and volume uses the copies too (tested, not timed); and when this was measured a torn log write could leave a size column without its chunk, which the scan reported as an error, because a batch was not all-or-nothing against a cut log (a limit of main, found here; fixed in [PR 197](https://github.com/Savi-Swar/storage-engine/pull/197), after which the test that pinned the limit requires whole writes at every cut). Five of six predictions held; DuckDB's second pass was faster than predicted (`outcome.md` in that directory). The DuckDB steps were started from an agent session's shell, so its q4 was timed again afterwards with that session's variables removed and with them set: 393.5 ms and 394 ms, no difference.",
+   "checks": [
+    {
+     "value": "24",
+     "why": "Dec 24, the date of the run"
+    },
+    {
+     "value": "2026",
+     "why": "in the results directory's name"
+    },
+    {
+     "value": "12",
+     "why": "in the results directory's name"
+    },
+    {
+     "value": "1,000,000,000",
+     "expr": "f([r for r in jsonl('results/columnar/2026-12-24-size-scan/scored/L1/query-lsm-nostats-1798151138.jsonl') if r['query'] == 'q4'][0]['rows_decoded'], ',d')"
+    },
+    {
+     "value": "61,056",
+     "expr": "f([r for r in jsonl('results/columnar/2026-12-24-size-scan/scored/L1/query-lsm-nostats-1798151138.jsonl') if r['query'] == 'q4'][0]['size_values'], ',d')"
+    },
+    {
+     "value": "182.5",
+     "expr": "f([r for r in jsonl('results/columnar/2026-12-24-size-scan/scored/L1/query-lsm-nostats-1798151138.jsonl') if r['query'] == 'q4'][0]['median_ms'], '.1f')"
+    },
+    {
+     "value": "141.6",
+     "expr": "f([r for r in jsonl('results/columnar/2026-12-24-size-scan/scored/L2/query-lsm-nostats-1798151219.jsonl') if r['query'] == 'q4'][0]['median_ms'], '.1f')"
+    },
+    {
+     "value": "413",
+     "expr": "f([r for r in jsonl('results/columnar/2026-12-24-size-scan/scored/D1/query-duckdb-1798151210.jsonl') if r['query'] == 'q4'][0]['median_ms'], '.0f')"
+    },
+    {
+     "value": "367",
+     "expr": "f([r for r in jsonl('results/columnar/2026-12-24-size-scan/scored/D2/query-duckdb-1798151215.jsonl') if r['query'] == 'q4'][0]['median_ms'], '.0f')"
+    },
+    {
+     "value": "0.50",
+     "expr": "f([r for r in jsonl('results/columnar/2026-12-24-size-scan/scored/L1/query-lsm-nostats-1798151138.jsonl') if r['query'] == 'q4'][0]['median_ms'] / [r for r in jsonl('results/columnar/2026-12-24-size-scan/scored/D2/query-duckdb-1798151215.jsonl') if r['query'] == 'q4'][0]['median_ms'], '.2f')"
+    },
+    {
+     "value": "1.5",
+     "why": "the row's target, 1.5x"
+    },
+    {
+     "value": "17",
+     "expr": "f([r for r in jsonl('results/columnar/2026-12-08/query-lsm-nostats-1796746818.jsonl') if r['query'] == 'q4'][0]['median_ms'] / [r for r in jsonl('results/columnar/2026-12-24-size-scan/scored/L1/query-lsm-nostats-1798151138.jsonl') if r['query'] == 'q4'][0]['median_ms'], '.0f')"
+    },
+    {
+     "value": "8",
+     "why": "Dec 8, the date of the earlier slot"
+    },
+    {
+     "value": "3178",
+     "expr": "f([r for r in jsonl('results/columnar/2026-12-08/query-lsm-nostats-1796746818.jsonl') if r['query'] == 'q4'][0]['median_ms'], '.0f')"
+    },
+    {
+     "value": "1.58",
+     "expr": "f(load('results/columnar/2026-12-24-size-scan/load/load-1798149466.json')['size_column_bytes_per_row'], '.2f')"
+    },
+    {
+     "value": "12.08",
+     "expr": "f(load('results/columnar/2026-12-24-size-scan/load/load-1798149466.json')['on_disk_bytes_per_row'], '.2f')"
+    },
+    {
+     "value": "10.49",
+     "expr": "f(load('results/columnar/2026-12-08/load-1796746818.json')['on_disk_bytes_per_row'], '.2f')"
+    },
+    {
+     "value": "7.57",
+     "why": "DuckDB's file size per row, as stated for Dec 4 in the paragraph below (ticks.duckdb, 7,567,847,424 bytes for the 1B rows)"
+    },
+    {
+     "value": "196.6",
+     "expr": "f([r for r in jsonl('results/columnar/2026-12-24-size-scan/scored/L1/query-lsm-nostats-1798151138.jsonl') if r['query'] == 'q1'][0]['median_ms'], '.1f')"
+    },
+    {
+     "value": "200.1",
+     "expr": "f([r for r in jsonl('results/columnar/2026-12-24-size-scan/scored/L2/query-lsm-nostats-1798151219.jsonl') if r['query'] == 'q1'][0]['median_ms'], '.1f')"
+    },
+    {
+     "value": "13",
+     "expr": "f([r for r in jsonl('results/columnar/2026-12-24-size-scan/scored/D1/query-duckdb-1798151210.jsonl') if r['query'] == 'q1'][0]['median_ms'], '.0f')"
+    },
+    {
+     "value": "12",
+     "expr": "f([r for r in jsonl('results/columnar/2026-12-24-size-scan/scored/D2/query-duckdb-1798151215.jsonl') if r['query'] == 'q1'][0]['median_ms'], '.0f')"
+    },
+    {
+     "value": "393.5",
+     "expr": "f(load('results/columnar/2026-12-24-size-scan/agent-mode-ab/summary.json')['set_vs_unset']['unset_median_ms'], '.1f')"
+    },
+    {
+     "value": "394",
+     "expr": "f(load('results/columnar/2026-12-24-size-scan/agent-mode-ab/summary.json')['set_vs_unset']['set_median_ms'], '.0f')"
+    },
+    {
+     "value": "197",
+     "why": "pull request number of the log fix"
+    }
+   ]
+  },
+  {
+   "text": "(corrected 2026-12-24: atomic for readers; against a torn log write, which power loss, a full disk or a kill inside the write can leave, only since [PR 197]",
+   "checks": [
+    {
+     "value": "2026",
+     "why": "date of the correction (2026-12-24)"
+    },
+    {
+     "value": "12",
+     "why": "date of the correction (2026-12-24)"
+    },
+    {
+     "value": "24",
+     "why": "date of the correction (2026-12-24)"
+    },
+    {
+     "value": "197",
+     "why": "pull request number"
+    }
+   ]
+  },
+  {
+   "text": "**Correction (2026-12-24): batches and a torn log write.**",
+   "checks": [
+    {
+     "value": "2026",
+     "why": "date of the correction (2026-12-24)"
+    },
+    {
+     "value": "12",
+     "why": "date of the correction (2026-12-24)"
+    },
+    {
+     "value": "24",
+     "why": "date of the correction (2026-12-24)"
+    }
+   ]
+  },
+  {
+   "text": "What was true until [PR 197]",
+   "checks": [
+    {
+     "value": "197",
+     "why": "pull request number"
+    }
+   ]
+  },
+  {
+   "text": "it was found on Dec 24 by a test of the tick store's size column",
+   "checks": [
+    {
+     "value": "24",
+     "why": "Dec 24, the day it was found"
+    }
+   ]
+  },
+  {
+   "text": "fixed on 2026-12-24 in [PR 197]",
+   "checks": [
+    {
+     "value": "2026",
+     "why": "date of the correction (2026-12-24)"
+    },
+    {
+     "value": "12",
+     "why": "date of the correction (2026-12-24)"
+    },
+    {
+     "value": "24",
+     "why": "date of the correction (2026-12-24)"
+    },
+    {
+     "value": "197",
+     "why": "pull request number"
+    }
+   ]
+  },
+  {
+   "text": "**A shared cache flush, on the laptop (Dec 24).** One more attempt at the laptop figure, the prediction pushed before the run (`results/tpcc/2026-12-24-laptop-shared-flush/`). With `--shared-flush` each Raft log calls plain `fsync` on its own file and then waits for one full flush shared by all 5 processes, so one flush covers every log that was waiting; the commit index is also written without a sync of its own. One pass on a quiet laptop under a HARD lock, every quiet gate met, alternating with main `a70ddcd`: main 533, 554 and 696 tpmC-equivalent, the change 3,604, 3,618 and 6,424. Median against median that is 6.5 times main (3,618 against 554). The median, 3,618, is 2.8x short of the 10k target, so the row stays missed on the laptop, as predicted. All six runs passed the consistency check with 0 violations and 0 unknown outcomes. The third seed is flagged as unexplained: its drive completed 441 full flushes a second against 261 in the other two, and main's third seed was also its highest. The raw host records show display and desktop UI processes busy from just before both third-seed runs and in no earlier record, which fits the display waking; a probe minutes after the run did not show the faster drive, so that is not shown to be the cause. **No power was cut**: the option relies on a full flush on one file making durable what `fsync` already handed the same drive from the other files, which Apple documents and this does not test, and it is off by default. Two of the five predictions missed, both upward (`outcome.md` in that directory).",
+   "checks": [
+    {
+     "value": "24",
+     "why": "Dec 24, the date of the run"
+    },
+    {
+     "value": "2026",
+     "why": "in the results directory's name"
+    },
+    {
+     "value": "12",
+     "why": "in the results directory's name"
+    },
+    {
+     "value": "5",
+     "expr": "str(load('results/tpcc/2026-12-24-laptop-shared-flush/scored/c-seed1/1798150806.json')['nodes'])"
+    },
+    {
+     "value": "533",
+     "expr": "f(load('results/tpcc/2026-12-24-laptop-shared-flush/scored/b-seed1/1798150725.json')['tpmc_equivalent'], ',.0f')"
+    },
+    {
+     "value": "554",
+     "expr": "f(load('results/tpcc/2026-12-24-laptop-shared-flush/scored/b-seed2/1798150968.json')['tpmc_equivalent'], ',.0f')"
+    },
+    {
+     "value": "696",
+     "expr": "f(load('results/tpcc/2026-12-24-laptop-shared-flush/scored/b-seed3/1798151051.json')['tpmc_equivalent'], ',.0f')"
+    },
+    {
+     "value": "3,604",
+     "expr": "f(load('results/tpcc/2026-12-24-laptop-shared-flush/scored/c-seed1/1798150806.json')['tpmc_equivalent'], ',.0f')"
+    },
+    {
+     "value": "3,618",
+     "expr": "f(load('results/tpcc/2026-12-24-laptop-shared-flush/scored/c-seed2/1798150887.json')['tpmc_equivalent'], ',.0f')"
+    },
+    {
+     "value": "6,424",
+     "expr": "f(load('results/tpcc/2026-12-24-laptop-shared-flush/scored/c-seed3/1798151130.json')['tpmc_equivalent'], ',.0f')"
+    },
+    {
+     "value": "6.5",
+     "expr": "f(median([load(p)['tpmc_equivalent'] for p in ['results/tpcc/2026-12-24-laptop-shared-flush/scored/c-seed1/1798150806.json', 'results/tpcc/2026-12-24-laptop-shared-flush/scored/c-seed2/1798150887.json', 'results/tpcc/2026-12-24-laptop-shared-flush/scored/c-seed3/1798151130.json']]) / median([load(p)['tpmc_equivalent'] for p in ['results/tpcc/2026-12-24-laptop-shared-flush/scored/b-seed1/1798150725.json', 'results/tpcc/2026-12-24-laptop-shared-flush/scored/b-seed2/1798150968.json', 'results/tpcc/2026-12-24-laptop-shared-flush/scored/b-seed3/1798151051.json']]), '.1f')"
+    },
+    {
+     "value": "3,618",
+     "expr": "f(median([load(p)['tpmc_equivalent'] for p in ['results/tpcc/2026-12-24-laptop-shared-flush/scored/c-seed1/1798150806.json', 'results/tpcc/2026-12-24-laptop-shared-flush/scored/c-seed2/1798150887.json', 'results/tpcc/2026-12-24-laptop-shared-flush/scored/c-seed3/1798151130.json']]), ',.0f')"
+    },
+    {
+     "value": "554",
+     "expr": "f(median([load(p)['tpmc_equivalent'] for p in ['results/tpcc/2026-12-24-laptop-shared-flush/scored/b-seed1/1798150725.json', 'results/tpcc/2026-12-24-laptop-shared-flush/scored/b-seed2/1798150968.json', 'results/tpcc/2026-12-24-laptop-shared-flush/scored/b-seed3/1798151051.json']]), ',.0f')"
+    },
+    {
+     "value": "3,618",
+     "expr": "f(median([load(p)['tpmc_equivalent'] for p in ['results/tpcc/2026-12-24-laptop-shared-flush/scored/c-seed1/1798150806.json', 'results/tpcc/2026-12-24-laptop-shared-flush/scored/c-seed2/1798150887.json', 'results/tpcc/2026-12-24-laptop-shared-flush/scored/c-seed3/1798151130.json']]), ',.0f')"
+    },
+    {
+     "value": "2.8",
+     "expr": "f(10000 / median([load(p)['tpmc_equivalent'] for p in ['results/tpcc/2026-12-24-laptop-shared-flush/scored/c-seed1/1798150806.json', 'results/tpcc/2026-12-24-laptop-shared-flush/scored/c-seed2/1798150887.json', 'results/tpcc/2026-12-24-laptop-shared-flush/scored/c-seed3/1798151130.json']]), '.1f')"
+    },
+    {
+     "value": "10",
+     "why": "the row's target, 10k"
+    },
+    {
+     "value": "0",
+     "expr": "str(sum(len(load(p)['consistency_violations']) for p in ['results/tpcc/2026-12-24-laptop-shared-flush/scored/b-seed1/1798150725.json', 'results/tpcc/2026-12-24-laptop-shared-flush/scored/b-seed2/1798150968.json', 'results/tpcc/2026-12-24-laptop-shared-flush/scored/b-seed3/1798151051.json', 'results/tpcc/2026-12-24-laptop-shared-flush/scored/c-seed1/1798150806.json', 'results/tpcc/2026-12-24-laptop-shared-flush/scored/c-seed2/1798150887.json', 'results/tpcc/2026-12-24-laptop-shared-flush/scored/c-seed3/1798151130.json']))"
+    },
+    {
+     "value": "0",
+     "expr": "str(sum(load(p)['unknown_outcomes'] for p in ['results/tpcc/2026-12-24-laptop-shared-flush/scored/b-seed1/1798150725.json', 'results/tpcc/2026-12-24-laptop-shared-flush/scored/b-seed2/1798150968.json', 'results/tpcc/2026-12-24-laptop-shared-flush/scored/b-seed3/1798151051.json', 'results/tpcc/2026-12-24-laptop-shared-flush/scored/c-seed1/1798150806.json', 'results/tpcc/2026-12-24-laptop-shared-flush/scored/c-seed2/1798150887.json', 'results/tpcc/2026-12-24-laptop-shared-flush/scored/c-seed3/1798151130.json']))"
+    },
+    {
+     "value": "441",
+     "expr": "f(load('results/tpcc/2026-12-24-laptop-shared-flush/scored/c-seed3/1798151130.json')['shared_flushes_in_window'] / load('results/tpcc/2026-12-24-laptop-shared-flush/scored/c-seed3/1798151130.json')['duration_secs'], '.0f')"
+    },
+    {
+     "value": "261",
+     "expr": "f(max(load(p)['shared_flushes_in_window'] / load(p)['duration_secs'] for p in ['results/tpcc/2026-12-24-laptop-shared-flush/scored/c-seed1/1798150806.json', 'results/tpcc/2026-12-24-laptop-shared-flush/scored/c-seed2/1798150887.json']), '.0f')"
     }
    ]
   }

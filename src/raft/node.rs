@@ -384,7 +384,16 @@ impl<S: Storage> RawNode<S> {
     /// Tell the core the state machine already holds everything through
     /// `index` (persisted applied index at restart), so committed entries
     /// below it are not re-delivered. Ignored if out of range.
+    ///
+    /// What the state machine holds was committed, so the commit index is
+    /// raised to `index` first if the stored one is behind it and the log
+    /// has the entry. The stored one can be behind: a hard state that moves
+    /// only the commit index is written without a sync
+    /// (`FileStorage::set_hard_state`), and a power loss can take it back.
     pub fn set_applied(&mut self, index: u64) {
+        if index > self.log.committed && index <= self.log.last_index() {
+            self.log.commit_to(index);
+        }
         if index > self.log.applied && index <= self.log.committed {
             self.log.applied_to(index);
         }
@@ -2094,6 +2103,51 @@ mod tests {
         assert!(nodes.get_mut(&1).unwrap().propose(b"after".to_vec()));
         settle(&mut nodes, &mut applied);
         assert_eq!(nodes[&4].committed_index(), nodes[&1].committed_index());
+    }
+
+    /// At a restart the state machine can hold more than the stored commit
+    /// index says is committed (that index is written without a sync).
+    /// `set_applied` raises the commit index to what was applied, so those
+    /// entries are not delivered again; an index past the log is ignored.
+    #[test]
+    fn set_applied_raises_a_stored_commit_index_that_is_behind() {
+        let st = MemStorage::new_with_conf(ConfState {
+            voters: vec![1, 2, 3],
+            learners: vec![],
+        });
+        let ents: Vec<Entry> = (1..=5)
+            .map(|index| Entry {
+                term: 1,
+                index,
+                kind: EntryKind::Normal,
+                data: vec![index as u8],
+            })
+            .collect();
+        st.append(&ents).unwrap();
+        st.set_hard_state(HardState {
+            term: 1,
+            vote: None,
+            commit: 2,
+        });
+        let mut cfg = Config::new(1);
+        cfg.seed = 42;
+        let mut n = RawNode::new(cfg, st);
+        assert_eq!((n.committed_index(), n.applied_index()), (2, 0));
+        n.set_applied(9);
+        assert_eq!(
+            (n.committed_index(), n.applied_index()),
+            (2, 0),
+            "an index past the log"
+        );
+        n.set_applied(4);
+        assert_eq!((n.committed_index(), n.applied_index()), (4, 4));
+        assert!(
+            n.ready().committed_entries.is_empty(),
+            "applied entries were delivered again"
+        );
+        // Not behind: unchanged from before.
+        n.set_applied(3);
+        assert_eq!((n.committed_index(), n.applied_index()), (4, 4));
     }
 
     #[test]

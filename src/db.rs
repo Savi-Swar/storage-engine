@@ -9,7 +9,7 @@ use crate::key::{decode_trailer, make_internal_key, seek_key, user_key, Kind, MA
 use crate::memtable::MemTable;
 use crate::rt::{self, Cv};
 use crate::sstable::reader::BlockCache;
-use crate::sstable::{Compression, Table, TableBuilder};
+use crate::sstable::{Compression, Table, TableBuilder, TableIter, TableKeyIter};
 use crate::version::{
     table_path, wal_path, Bounds, FileMeta, PlainTracker, VersionEdit, VersionSet,
 };
@@ -64,11 +64,11 @@ pub struct Options {
     pub compaction_pick: CompactionPick,
     /// Score a level by what is left of it once the compactions in flight
     /// out of it finish: its bytes (L0: its file count) less those of its
-    /// files already being compacted, as RocksDB does. Off (the default),
-    /// a level counts whole, so with several threads a level already back
-    /// under its target can start more compactions (the pick study,
-    /// `results/pick-study/`). With one thread nothing is in flight at a
-    /// pick, so this changes nothing there.
+    /// files already being compacted, as RocksDB does. On by default since
+    /// the amp-20 retry (Dec 24). Off, a level counts whole, so with several
+    /// threads a level already back under its target can start more
+    /// compactions (the pick study, `results/pick-study/`). With one thread
+    /// nothing is in flight at a pick, so this changes nothing there.
     pub score_less_in_flight: bool,
     /// Cut a compaction's output files at the boundaries of the files two
     /// levels down (the "grandparents"), as RocksDB's
@@ -95,11 +95,15 @@ pub struct Options {
 /// File choice for a level-n compaction (n >= 1).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
 pub enum CompactionPick {
-    /// Round-robin through the level by key (LevelDB).
-    #[default]
+    /// Round-robin through the level by key (LevelDB), except that a file
+    /// with nothing under it in the next level goes first: it moves down
+    /// without a rewrite.
     RoundRobin,
     /// The file with the fewest overlapping bytes in the next level per
-    /// byte of its own (RocksDB's `kMinOverlappingRatio`).
+    /// byte of its own (RocksDB's `kMinOverlappingRatio`). The default
+    /// since the amp-20 retry (Dec 24): round-robin rewrote 2 to 3 times
+    /// the bytes of the next level per byte pushed down.
+    #[default]
     MinOverlap,
 }
 
@@ -125,8 +129,8 @@ impl Default for Options {
             bounds_exempt_prefix: None,
             disable_auto_compaction: false,
             compaction_threads: 1,
-            compaction_pick: CompactionPick::RoundRobin,
-            score_less_in_flight: false,
+            compaction_pick: CompactionPick::MinOverlap,
+            score_less_in_flight: true,
             align_compaction_outputs: false,
             handoff_spin: Duration::from_micros(50),
         }
@@ -604,8 +608,9 @@ impl Db {
         self.inner.write(Kind::Delete, key, &[])
     }
 
-    /// Apply several puts and deletes atomically: one WAL record group, one
-    /// sequence range, visible to readers all at once.
+    /// Apply several puts and deletes atomically: one sequence range, visible
+    /// to readers all at once, and one batch in the WAL, which recovery
+    /// replays whole or not at all (a log cut inside it drops all of it).
     pub fn write_batch(&self, ops: Vec<WriteOp>) -> Result<()> {
         let ops = ops
             .into_iter()
@@ -693,6 +698,28 @@ impl Db {
         end: Option<&[u8]>,
     ) -> Result<DbIterator> {
         self.inner.scan_at(start, end, snap.seq)
+    }
+
+    /// The keys in `[start, end)` as `snap` sees them, in order, without
+    /// their values. A value whose data block holds no other entry, in an
+    /// uncompressed table, is not read: its key comes from the table's
+    /// index, checked against the first bytes of the block (the entry's
+    /// lengths and key, not checksummed). A value larger than
+    /// `Options::block_size` is in that case when the entry before it
+    /// ended a block, as in a run of such values, and not when it follows
+    /// a small entry, whose block it then shares. Blocks of several
+    /// entries are read as a scan reads them, and so is every block of a
+    /// compressed table.
+    pub fn scan_keys_at(
+        &self,
+        snap: &Snapshot,
+        start: Option<&[u8]>,
+        end: Option<&[u8]>,
+    ) -> Result<DbKeyIterator> {
+        let (cs, ce) = self.inner.bounds.read().clip(start, end);
+        Ok(DbKeyIterator(
+            self.inner.scan_range_with(cs, ce, snap.seq, true)?,
+        ))
     }
 
     /// Smallest sequence any live snapshot (or open transaction) reads
@@ -1288,10 +1315,20 @@ impl DbInner {
             )));
         }
         let tw = timed.then(rt::now);
-        w.wal.encode_batch(
+        // Each write's records are one batch in the log: all but its last
+        // say "more follows", so recovery drops a batch whose tail a torn
+        // write lost (`wal.rs`).
+        let more = batch
+            .iter()
+            .flat_map(|p| (0..p.ops.len()).map(move |j| j + 1 < p.ops.len()));
+        w.wal.encode_group(
             flat.clone()
+                .zip(more)
                 .enumerate()
-                .map(|(i, (kind, k, v))| (base + 1 + i as u64, *kind, k.as_slice(), v.as_slice())),
+                .map(|(i, ((kind, k, v), more))| {
+                    let seq = base + 1 + i as u64;
+                    (seq, *kind, k.as_slice(), v.as_slice(), more)
+                }),
         );
         let te = timed.then(rt::now);
         w.wal.write_encoded()?;
@@ -1362,6 +1399,17 @@ impl DbInner {
     /// Make the active memtable immutable and start a new WAL. Caller holds
     /// the writer lock.
     fn rotate(&self, w: &mut Writer) -> Result<()> {
+        // A log whose failed write could not be cut back may end in that
+        // write's remains, whole batches included. A new log would take
+        // writes that reuse those batches' sequence numbers, and a crash
+        // before the old log is flushed away would replay both. So a
+        // poisoned log gets no successor: nothing is written until the
+        // database is reopened and recovery has read the old log.
+        if w.wal.is_poisoned() {
+            return Err(Error::Io(std::io::Error::other(
+                "an earlier WAL write failed and could not be undone; reopen the database",
+            )));
+        }
         let new_log = self.versions.new_file_number();
         let new_wal = WalWriter::create(&wal_path(&self.dir, new_log), self.opts.sync)?;
         let old = std::mem::replace(&mut w.wal, new_wal);
@@ -1536,6 +1584,18 @@ impl DbInner {
         ce: Option<Vec<u8>>,
         snapshot: u64,
     ) -> Result<DbIterator> {
+        self.scan_range_with(cs, ce, snapshot, false)
+    }
+
+    /// `scan_range`; with `keys_only` the tables are walked with
+    /// `TableKeyIter` and the iterator's values come back empty.
+    fn scan_range_with(
+        &self,
+        cs: Option<Vec<u8>>,
+        ce: Option<Vec<u8>>,
+        snapshot: u64,
+        keys_only: bool,
+    ) -> Result<DbIterator> {
         let (start, end) = (cs.as_deref(), ce.as_deref());
         let (active, imm) = {
             let m = self.mem.read();
@@ -1549,13 +1609,23 @@ impl DbInner {
         }
         for f in &v.levels[0] {
             if f.meta.overlaps(start, end) {
-                children.push(Box::new(self.opener.open_table(f.meta.number)?.iter()));
+                let table = self.opener.open_table(f.meta.number)?;
+                children.push(if keys_only {
+                    Box::new(table.key_iter())
+                } else {
+                    Box::new(table.iter())
+                });
             }
         }
         for level in 1..v.levels.len() {
             let files = v.overlapping(level, start, end);
             if !files.is_empty() {
-                children.push(Box::new(LevelIter::new(files, self.opener.clone())));
+                let source = self.opener.clone();
+                children.push(if keys_only {
+                    Box::new(LevelIter::<TableKeyIter>::new(files, source))
+                } else {
+                    Box::new(LevelIter::<TableIter>::new(files, source))
+                });
             }
         }
         let mut merge = MergeIterator::new(children);
@@ -1569,6 +1639,7 @@ impl DbInner {
             snapshot,
             last_ukey: None,
             done: false,
+            keys_only,
             _version: v,
         })
     }
@@ -1783,8 +1854,22 @@ pub struct DbIterator {
     snapshot: u64,
     last_ukey: Option<Vec<u8>>,
     done: bool,
+    /// Yield every value as empty: the tables under `inner` do not read
+    /// the values they can skip.
+    keys_only: bool,
     /// Keeps the files alive for the life of the iterator.
     _version: Arc<crate::version::Version>,
+}
+
+/// The keys of a scan; see [`Db::scan_keys_at`].
+pub struct DbKeyIterator(DbIterator);
+
+impl Iterator for DbKeyIterator {
+    type Item = Result<Vec<u8>>;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        self.0.next().map(|kv| kv.map(|(k, _)| k))
+    }
 }
 
 impl DbIterator {
@@ -1810,7 +1895,12 @@ impl DbIterator {
                     self.inner.next()?;
                 }
                 Kind::Put => {
-                    let out = (uk.to_vec(), self.inner.value().to_vec());
+                    let value = if self.keys_only {
+                        Vec::new()
+                    } else {
+                        self.inner.value().to_vec()
+                    };
+                    let out = (uk.to_vec(), value);
                     self.inner.next()?;
                     return Ok(Some(out));
                 }
@@ -2377,6 +2467,223 @@ mod write_path_timing_tests {
 }
 
 #[cfg(test)]
+mod wal_failure_tests {
+    use super::*;
+
+    /// One record of a 1-byte key and a 1-byte value.
+    const RECORD: u64 = 4 + 4 + 8 + 1 + 4 + 1 + 4 + 1;
+
+    fn log_len(dir: &Path) -> u64 {
+        let logs: Vec<_> = std::fs::read_dir(dir)
+            .unwrap()
+            .map(|e| e.unwrap().path())
+            .filter(|p| p.extension().is_some_and(|x| x == "log"))
+            .collect();
+        assert_eq!(logs.len(), 1, "{logs:?}");
+        std::fs::metadata(&logs[0]).unwrap().len()
+    }
+
+    fn two_puts() -> Vec<WriteOp> {
+        vec![
+            WriteOp::Put(b"b".to_vec(), b"2".to_vec()),
+            WriteOp::Put(b"c".to_vec(), b"3".to_vec()),
+        ]
+    }
+
+    fn set_fault(db: &Db, fault: Option<(usize, bool)>) {
+        rt::lock(&db.inner.writer).wal.set_fault(fault);
+    }
+
+    fn keys(db: &Db) -> Vec<(u8, bool)> {
+        b"abcde"
+            .iter()
+            .map(|k| (*k, db.get(&[*k]).unwrap().is_some()))
+            .collect()
+    }
+
+    /// A batch's write stops after its first record, and the file is cut
+    /// back: the write fails, nothing of it is left, and the database
+    /// goes on, through a flush and a reopen.
+    #[test]
+    fn a_failed_write_that_was_cut_back_leaves_the_db_writable() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = Db::open(dir.path(), Options::default()).unwrap();
+        db.put(b"a", b"1").unwrap();
+        let before = log_len(dir.path());
+        assert_eq!(before, RECORD);
+        set_fault(&db, Some((RECORD as usize, false)));
+        assert!(db.write_batch(two_puts()).is_err());
+        assert_eq!(log_len(dir.path()), before, "the failed write is cut off");
+        set_fault(&db, None);
+        db.put(b"d", b"4").unwrap();
+        assert_eq!(log_len(dir.path()), before + RECORD);
+        let want = vec![
+            (b'a', true),
+            (b'b', false),
+            (b'c', false),
+            (b'd', true),
+            (b'e', false),
+        ];
+        assert_eq!(keys(&db), want);
+        db.flush().unwrap();
+        db.put(b"e", b"5").unwrap();
+        drop(db);
+        let db = Db::open(dir.path(), Options::default()).unwrap();
+        let want = vec![
+            (b'a', true),
+            (b'b', false),
+            (b'c', false),
+            (b'd', true),
+            (b'e', true),
+        ];
+        assert_eq!(keys(&db), want);
+    }
+
+    /// The cut back fails too. The log now ends in the first record of
+    /// the failed batch, so the database takes no write and starts no new
+    /// log, by `flush` or otherwise, until it is reopened. The reopen
+    /// finds the earlier write and nothing of the failed batch.
+    #[test]
+    fn a_log_that_could_not_undo_a_failed_write_stops_the_db_until_reopen() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = Db::open(dir.path(), Options::default()).unwrap();
+        db.put(b"a", b"1").unwrap();
+        set_fault(&db, Some((RECORD as usize, true)));
+        assert!(db.write_batch(two_puts()).is_err());
+        assert_eq!(
+            log_len(dir.path()),
+            2 * RECORD,
+            "the remains are in the file"
+        );
+        set_fault(&db, None);
+        assert!(db.put(b"d", b"4").is_err());
+        let err = db.flush().unwrap_err().to_string();
+        assert!(err.contains("reopen the database"), "{err}");
+        assert!(db.put(b"e", b"5").is_err());
+        assert_eq!(log_len(dir.path()), 2 * RECORD, "one log, nothing added");
+        let want = vec![
+            (b'a', true),
+            (b'b', false),
+            (b'c', false),
+            (b'd', false),
+            (b'e', false),
+        ];
+        assert_eq!(keys(&db), want);
+        drop(db);
+        let db = Db::open(dir.path(), Options::default()).unwrap();
+        assert_eq!(keys(&db), want);
+        db.put(b"e", b"5").unwrap();
+        assert_eq!(db.get(b"e").unwrap(), Some(b"5".to_vec()));
+    }
+
+    /// Eight writes queue up while the writer is held, so they are one
+    /// commit group whatever the machine: one `write(2)` with eight
+    /// batches side by side. The log cut at any byte holds each batch
+    /// whole or not at all, and every count of whole batches from none to
+    /// all is seen, so no flag ties one write to its neighbour's.
+    #[test]
+    fn every_write_of_one_commit_group_comes_back_whole_or_not_at_all() {
+        const WRITERS: usize = 8;
+        const KEYS: usize = 3;
+        const GROUPS: usize = 3;
+        let dir = tempfile::tempdir().unwrap();
+        let db = Arc::new(Db::open(dir.path(), Options::default()).unwrap());
+        for g in 0..GROUPS {
+            let before = db.stats().group_commits;
+            let held = rt::lock(&db.inner.writer);
+            let hs: Vec<_> = (0..WRITERS)
+                .map(|t| {
+                    let db = db.clone();
+                    std::thread::spawn(move || {
+                        let ops = (0..KEYS)
+                            .map(|k| {
+                                let key = format!("g{g}/t{t}/k{k}");
+                                WriteOp::Put(key.into_bytes(), vec![b'v'; 9])
+                            })
+                            .collect();
+                        db.write_batch(ops).unwrap();
+                    })
+                })
+                .collect();
+            // A writer that died before queueing fails the test here; it
+            // does not hang it.
+            let t0 = std::time::Instant::now();
+            while db.inner.queue.lock().len() < WRITERS {
+                assert!(t0.elapsed() < Duration::from_secs(60), "writers queued");
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            drop(held);
+            for h in hs {
+                h.join().unwrap();
+            }
+            assert_eq!(db.stats().group_commits - before, 1, "one group");
+        }
+        let logs: Vec<_> = std::fs::read_dir(dir.path())
+            .unwrap()
+            .map(|e| e.unwrap().path())
+            .filter(|p| p.extension().is_some_and(|x| x == "log"))
+            .collect();
+        assert_eq!(logs.len(), 1, "{logs:?}");
+        let data = std::fs::read(&logs[0]).unwrap();
+        let scratch = tempfile::tempdir().unwrap();
+        let p = scratch.path().join("cut.log");
+        let mut seen = std::collections::BTreeSet::new();
+        for cut in 0..=data.len() {
+            std::fs::write(&p, &data[..cut]).unwrap();
+            let r = crate::wal::read_wal(&p).unwrap();
+            let mut per_batch = std::collections::BTreeMap::new();
+            for rec in &r.records {
+                // "g0/t3/k1" is of batch "g0/t3".
+                *per_batch
+                    .entry(rec.key[..rec.key.len() - 3].to_vec())
+                    .or_insert(0usize) += 1;
+            }
+            for (batch, n) in &per_batch {
+                let batch = String::from_utf8_lossy(batch);
+                assert_eq!(*n, KEYS, "cut {cut}: batch {batch} has {n} records");
+            }
+            seen.insert(per_batch.len());
+        }
+        let all: std::collections::BTreeSet<usize> = (0..=GROUPS * WRITERS).collect();
+        assert_eq!(seen, all);
+    }
+
+    /// The limit that is left: every byte of the batch reached the file,
+    /// then the write failed and so did the cut. The caller is told the
+    /// write failed and this process never shows it, but a reopen replays
+    /// it whole. A failed write's outcome is not known until then.
+    #[test]
+    fn a_failed_write_left_whole_in_the_log_comes_back_whole_after_reopen() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = Db::open(dir.path(), Options::default()).unwrap();
+        db.put(b"a", b"1").unwrap();
+        set_fault(&db, Some((usize::MAX, true)));
+        assert!(db.write_batch(two_puts()).is_err());
+        set_fault(&db, None);
+        let want = vec![
+            (b'a', true),
+            (b'b', false),
+            (b'c', false),
+            (b'd', false),
+            (b'e', false),
+        ];
+        assert_eq!(keys(&db), want);
+        assert!(db.flush().is_err());
+        assert!(db.put(b"d", b"4").is_err());
+        drop(db);
+        let db = Db::open(dir.path(), Options::default()).unwrap();
+        let want = vec![
+            (b'a', true),
+            (b'b', true),
+            (b'c', true),
+            (b'd', false),
+            (b'e', false),
+        ];
+        assert_eq!(keys(&db), want);
+    }
+}
+
+#[cfg(test)]
 mod handoff_tests {
     use super::*;
 
@@ -2662,5 +2969,79 @@ mod align_outputs_tests {
         assert!(p * 5 <= p_cuts, "{msg}");
         // Each closes before the target, so there are more of them.
         assert!(aligned.len() > plain.len(), "{msg}");
+    }
+}
+
+#[cfg(test)]
+mod rr_pointer_tests {
+    //! Round-robin's compact pointer: a merge from L1 moves it to the end
+    //! of the merged file; a trivial move, which round-robin may take out
+    //! of turn (amp-20 retry), leaves it where it was.
+
+    use super::*;
+    use rand::rngs::StdRng;
+    use rand::{Rng, SeedableRng};
+
+    #[test]
+    fn a_trivial_move_leaves_the_round_robin_pointer_alone() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = Db::open(
+            dir.path(),
+            Options {
+                compaction_threads: 1,
+                compaction_pick: CompactionPick::RoundRobin,
+                disable_auto_compaction: true,
+                memtable_size: 32 << 10,
+                level_base_size: 128 << 10,
+                level_size_multiplier: 4,
+                target_file_size: 16 << 10,
+                ..Options::small_for_tests()
+            },
+        )
+        .unwrap();
+        db.trace_picks(true);
+        let inner = &db.inner;
+        let mut rng = StdRng::seed_from_u64(3);
+        let (mut moves, mut merges) = (0, 0);
+        for op in 0..30_000u32 {
+            let base = op / 4;
+            let k = if rng.gen_bool(0.8) {
+                base + rng.gen_range(0..64u32)
+            } else {
+                rng.gen_range(0..base + 1)
+            };
+            db.put(
+                format!("k{k:07}").as_bytes(),
+                format!("{op}-{}", "x".repeat(80)).as_bytes(),
+            )
+            .unwrap();
+            if op % 500 != 499 {
+                continue;
+            }
+            db.flush().unwrap();
+            loop {
+                let before = inner.versions.compact_pointer(1);
+                let n = db.stats().picks.len();
+                if !inner.compact_once().unwrap() {
+                    break;
+                }
+                let picks = db.stats().picks;
+                assert_eq!(picks.len(), n + 1);
+                let p = &picks[n];
+                if p.level != 1 {
+                    continue;
+                }
+                let after = inner.versions.compact_pointer(1);
+                if p.trivial {
+                    moves += 1;
+                    assert_eq!(after, before, "a trivial move advanced the pointer: {p:?}");
+                } else {
+                    merges += 1;
+                    assert_ne!(after, before, "a merge left the pointer: {p:?}");
+                }
+            }
+        }
+        assert!(moves > 10, "only {moves} trivial moves from L1");
+        assert!(merges > 10, "only {merges} merges from L1");
     }
 }

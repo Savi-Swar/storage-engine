@@ -1,0 +1,28 @@
+== before 22:24:13Z
+17:24  up 21 days,  4:06, 1 user, load averages: 4.19 4.57 5.57
+Now drawing from 'AC Power'
+ %CPU    RSS COMM
+ 37.3  108576 system
+  4.7  186848 system
+  4.4   16752 system
+  2.3  222256 other
+  2.3   18032 system
+  1.4   73328 claude/session
+  1.3    9072 system
+  0.9   44720 system
+  0.9  162272 browser
+  0.8   34464 system
+== after 22:25:30Z
+17:25  up 21 days,  4:07, 1 user, load averages: 4.52 4.65 5.51
+Now drawing from 'AC Power'
+ %CPU    RSS COMM
+ 12.3   95072 system
+ 10.8   54944 system
+  5.0 1025040 claude/session
+  4.5   23536 system
+  1.9   72688 claude/session
+  1.6  179024 other
+  0.6   15696 system
+  0.5   74480 system
+  0.3   92768 claude/session
+  0.3   20912 system

@@ -1,0 +1,19 @@
+repo Savi-Swar/storage-engine commit 2b20a574b734bc9bc12f7ae3abb9485b315f6008
+runner x86_64 nproc 4 mem 15G
+cmd: WL=a JOB=6 bash results/amp-20/2026-12-24-retry/job.sh
+---
+CPU(s):                                  4
+Model name:                              AMD EPYC 9V45 96-Core Processor
+test result: ok. 29 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.15s
+== 10000000-lsm-1-rr position 0 load 4.19 3.51 1.74
+== 10000000-lsm-1-min position 1 load 4.13 3.69 1.91
+== 10000000-lsm-4-rr position 2 load 4.10 3.82 2.07
+== 10000000-lsm-4-min position 3 load 4.25 3.93 2.23
+== 10000000-rocksdb position 4 load 5.46 4.29 2.45
+== 1000000-lsm-1-rr position 0 load 6.09 4.69 2.71
+== 1000000-lsm-1-min position 1 load 5.35 4.65 2.75
+== 1000000-lsm-4-rr position 2 load 4.97 4.60 2.78
+== 1000000-lsm-4-min position 3 load 3.96 4.39 2.76
+== 1000000-rocksdb position 4 load 4.08 4.39 2.78
+failed runs: 0
+--- rc=0 seconds=799

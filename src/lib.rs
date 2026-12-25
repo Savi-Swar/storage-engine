@@ -27,6 +27,7 @@ pub mod memtable;
 pub mod raft;
 pub mod replicated;
 pub mod rt;
+pub mod shared_flush;
 pub mod si_check;
 pub mod sim;
 pub mod sql;
@@ -38,7 +39,8 @@ pub mod wal;
 pub mod zone_check;
 
 pub use db::{
-    Db, DbIterator, LevelCompactionStats, Options, PickRecord, Snapshot, StatsSnapshot, WriteOp,
+    Db, DbIterator, DbKeyIterator, LevelCompactionStats, Options, PickRecord, Snapshot,
+    StatsSnapshot, WriteOp,
 };
 
 /// Deliberately broken behaviour for negative-control runs of the
