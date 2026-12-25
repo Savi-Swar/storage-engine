@@ -20,8 +20,9 @@ on the same machine with the same harness, and grown into a replicated
 
 Not every roadmap target is met: single-node write throughput, one tick
 aggregate against DuckDB, backup at the target size and TPC-C throughput
-on the laptop miss theirs, space amplification misses its target with the defaults on
-workload F, and some
+on the laptop miss theirs, write amplification misses its target (on Dec 23 at the smaller
+of its two run sizes, in the Dec 24 retry at the larger with round-robin
+file picking; space amplification meets it at both), and some
 targets are not measured yet. The full table, misses included, is in
 [Status and limits](#status-and-limits).
 
@@ -76,7 +77,7 @@ Further limits are listed under [Limits](#limits) and in each section below.
 | Range sharding (Mar to May item) | split and merge under load | online split through the shard's Raft log, no data copied; stale clients redirected (corrected 2026-12-13: see Range sharding); cross-shard scans; membership change over the wire; node join, replica moves and rebalance; split by size; merge under concurrent writes with 0 acknowledged writes lost | split, merge, rebalance done (3 to 4 nodes, functional); 10-node throughput target not measured |
 | 10-node cluster at 5M writes/s aggregate (Mar to May item) | 5M writes/s | not measured: this project has no 10 machines. At replication factor 3, 5M client writes/s is about 1.5M replica writes/s per node; one unreplicated node wrote 322k to 547k per second on 4 vCPUs (Dec 22, fillrandom), so even free networking on these runners would fall 2.7x to 4.7x short per node. Exploration (Dec 22, 6 jobs, unscored): 3 replicated nodes and their load client on one 4-vCPU runner reached at most 82,960 writes/s, at 12 shards | not measured; open ([notes](docs/cluster-throughput.md)) |
 | Tick aggregates within 1.5x of DuckDB (Jun to Aug item) | 1.5x on the 1B-row set | all 5 queries faster than DuckDB with chunk statistics (q4 2.0 ms against 445 ms); with statistics off q4 is 7.14x slower | met as the query is asked; the scan under q4 is not (Dec 8 slot, not quiet) |
-| Write and space amplification within 20% of RocksDB (Mar to May item) | 20% | scored on Dec 23 against a prediction frozen before any run: 12 jobs on GitHub's `ubuntu-24.04` runners, YCSB A and F, each of this engine's 4 compaction configurations paired with RocksDB (statistics off) on the same runner and read after a settle, every ratio counted. At 10,000,000 operations all 48 ratios are inside on each figure: write 0.95x to 1.19x, space 0.82x to 1.03x. At 1,000,000 operations space is inside in all 48 (0.92x to 1.06x); write is not: 8 of 48 ratios are above 1.20x (up to 1.35x), in 5 of 8 cells. The extra bytes are rewrites of data already in the second level, by compactions into it that read far more of it than RocksDB's did; the configuration matched to RocksDB (one thread, min-overlap) passes all 4 of its cells on both figures. Earlier laptop and runner studies: [Compaction study](#compaction-study) | not met: write at 1,000,000 operations (5 of 8 cells outside); met on write at 10,000,000 and on space at both sizes ([outcome](results/amp-20/2026-12-23-scored/outcome.md)) |
+| Write and space amplification within 20% of RocksDB (Mar to May item) | 20% | scored on Dec 23 against a prediction frozen before any run: 12 jobs on GitHub's `ubuntu-24.04` runners, YCSB A and F, each of this engine's 4 compaction configurations paired with RocksDB (statistics off) on the same runner and read after a settle, every ratio counted. At 10,000,000 operations all 48 ratios are inside on each figure: write 0.95x to 1.19x, space 0.82x to 1.03x. At 1,000,000 operations space is inside in all 48 (0.92x to 1.06x); write is not: 8 of 48 ratios are above 1.20x (up to 1.35x), in 5 of 8 cells. The extra bytes are rewrites of data already in the second level, by compactions into it that read far more of it than RocksDB's did; the configuration matched to RocksDB (one thread, min-overlap) passes all 4 of its cells on both figures. Earlier laptop and runner studies: [Compaction study](#compaction-study). **Retry, Dec 24**, on a changed engine (round-robin takes free moves first, a level is scored less its in-flight input, min-overlap is the default pick) against a second prediction frozen before any run: 12 jobs of the same shape, every ratio counted. The row is still not met: 3 of 16 cells fail on write, all with round-robin at 10,000,000 operations (4 of 48 ratios above 1.20x, up to 1.256x, all in the 5 jobs whose runs at that size stalled writers under 100 times); those 3 cells passed on Dec 23 with at most 1.187x, a regression there. The prediction's two secondary claims are met: met for the default configuration (one thread, min-overlap: write 0.963x to 1.062x, space 0.904x to 1.048x in its 4 cells) and met for write at 1,000,000 operations (0 of 48 ratios above 1.20x, up to 1.180x, where Dec 23 had 8 above). Space is inside in all 96 ratios (0.872x to 1.048x) | not met: write at 1,000,000 operations (5 of 8 cells outside); met on write at 10,000,000 and on space at both sizes ([outcome](results/amp-20/2026-12-23-scored/outcome.md)); Dec 24 retry: not met, write at 10,000,000 operations with round-robin (3 of 8 cells outside); secondary claims met for the default configuration and met for write at 1,000,000 operations ([outcome](results/amp-20/2026-12-24-retry/outcome.md)) |
 | Backup and restore of 1TB under 30 minutes (Sep to Nov item) | 30 min | not measured: no machine here holds 1 TiB. Projected from 8 GiB copies on hosted runners (12 rounds on 4 runners): backup 88 min, restore 89 min per TiB, at 0.92 or more of each round's plain-copy rate (results/backup-runner/2026-12-23-scored/outcome.md) | not measured; the projection is about 3 times the target |
 | TPC-C-style 10k tpmC-equivalent on 5 nodes (Jun to Aug item) | 10k | 24,035 tpmC-equivalent with the Raft log fsynced, with all 5 nodes and the 32 terminals on one 4-vCPU GitHub runner (median of 3, 23,679 to 24,039; 10 warehouses; there a 4 KiB append and fsync takes 0.26 ms at the median, so the provider's cache acknowledges it, and whether that is stable media is not measured); 0 consistency violations, 0 unknown outcomes. On the laptop, where every sync is a full cache flush: 377 on Dec 4, 626 to 669 after the compaction fix | met on a runner; not on the laptop |
 
@@ -360,6 +361,27 @@ engines ran about half as fast as on Dec 3 (RocksDB's load 159k writes/s
 against 285k), consistent with the SSD slowdown above, so the study's
 throughput is not compared with the Dec 3 pass. RocksDB ran with its statistics on in both
 ([note](#rocksdb-ran-with-statistics-on)).
+
+Since Dec 24 the default file pick is min-overlap
+([why](docs/amplification.md#the-default-becomes-min-overlap-dec-24)); every
+figure in this README from before that date that says "the default" ran
+round-robin. The switch was made for the amplification target: one thread
+with min-overlap is the configuration inside 1.20x of RocksDB in every Dec 23
+run. It was not made by the rule fixed on Dec 10 (min-overlap's write
+amplification below 0.95x round-robin's on A and F, in both passes and both
+orders). The Dec 23 pairs meet that at 1,000,000 operations (11 of 12 pairs
+below 0.95x, median 0.878x) and do not meet it at 10,000,000 (5 of 12,
+median 0.973x). Nothing here claims that min-overlap writes less or runs
+faster than round-robin at 10,000,000 operations.
+
+On Dec 24 the amplification target was scored again on this code, all four
+configurations against RocksDB in 12 jobs. One thread with min-overlap is
+inside 1.20x in all 24 of its write ratios (0.963x to 1.062x) and all 24 of
+its space ratios. Round-robin is not: at 10,000,000 operations 4 of its 24
+write ratios are above 1.20x (up to 1.256x), all in runs that stalled
+writers under 100 times, so the target stays not met. At 1,000,000
+operations no configuration has a write ratio above 1.20x (largest 1.180x)
+([outcome](results/amp-20/2026-12-24-retry/outcome.md)).
 
 On Dec 8 the study was repeated on a GitHub Linux runner with workload F
 added, before and after a change to the flush: it now leaves out a version

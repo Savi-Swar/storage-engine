@@ -64,11 +64,11 @@ pub struct Options {
     pub compaction_pick: CompactionPick,
     /// Score a level by what is left of it once the compactions in flight
     /// out of it finish: its bytes (L0: its file count) less those of its
-    /// files already being compacted, as RocksDB does. Off (the default),
-    /// a level counts whole, so with several threads a level already back
-    /// under its target can start more compactions (the pick study,
-    /// `results/pick-study/`). With one thread nothing is in flight at a
-    /// pick, so this changes nothing there.
+    /// files already being compacted, as RocksDB does. On by default since
+    /// the amp-20 retry (Dec 24). Off, a level counts whole, so with several
+    /// threads a level already back under its target can start more
+    /// compactions (the pick study, `results/pick-study/`). With one thread
+    /// nothing is in flight at a pick, so this changes nothing there.
     pub score_less_in_flight: bool,
     /// Cut a compaction's output files at the boundaries of the files two
     /// levels down (the "grandparents"), as RocksDB's
@@ -95,11 +95,15 @@ pub struct Options {
 /// File choice for a level-n compaction (n >= 1).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
 pub enum CompactionPick {
-    /// Round-robin through the level by key (LevelDB).
-    #[default]
+    /// Round-robin through the level by key (LevelDB), except that a file
+    /// with nothing under it in the next level goes first: it moves down
+    /// without a rewrite.
     RoundRobin,
     /// The file with the fewest overlapping bytes in the next level per
-    /// byte of its own (RocksDB's `kMinOverlappingRatio`).
+    /// byte of its own (RocksDB's `kMinOverlappingRatio`). The default
+    /// since the amp-20 retry (Dec 24): round-robin rewrote 2 to 3 times
+    /// the bytes of the next level per byte pushed down.
+    #[default]
     MinOverlap,
 }
 
@@ -125,8 +129,8 @@ impl Default for Options {
             bounds_exempt_prefix: None,
             disable_auto_compaction: false,
             compaction_threads: 1,
-            compaction_pick: CompactionPick::RoundRobin,
-            score_less_in_flight: false,
+            compaction_pick: CompactionPick::MinOverlap,
+            score_less_in_flight: true,
             align_compaction_outputs: false,
             handoff_spin: Duration::from_micros(50),
         }
@@ -2662,5 +2666,79 @@ mod align_outputs_tests {
         assert!(p * 5 <= p_cuts, "{msg}");
         // Each closes before the target, so there are more of them.
         assert!(aligned.len() > plain.len(), "{msg}");
+    }
+}
+
+#[cfg(test)]
+mod rr_pointer_tests {
+    //! Round-robin's compact pointer: a merge from L1 moves it to the end
+    //! of the merged file; a trivial move, which round-robin may take out
+    //! of turn (amp-20 retry), leaves it where it was.
+
+    use super::*;
+    use rand::rngs::StdRng;
+    use rand::{Rng, SeedableRng};
+
+    #[test]
+    fn a_trivial_move_leaves_the_round_robin_pointer_alone() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = Db::open(
+            dir.path(),
+            Options {
+                compaction_threads: 1,
+                compaction_pick: CompactionPick::RoundRobin,
+                disable_auto_compaction: true,
+                memtable_size: 32 << 10,
+                level_base_size: 128 << 10,
+                level_size_multiplier: 4,
+                target_file_size: 16 << 10,
+                ..Options::small_for_tests()
+            },
+        )
+        .unwrap();
+        db.trace_picks(true);
+        let inner = &db.inner;
+        let mut rng = StdRng::seed_from_u64(3);
+        let (mut moves, mut merges) = (0, 0);
+        for op in 0..30_000u32 {
+            let base = op / 4;
+            let k = if rng.gen_bool(0.8) {
+                base + rng.gen_range(0..64u32)
+            } else {
+                rng.gen_range(0..base + 1)
+            };
+            db.put(
+                format!("k{k:07}").as_bytes(),
+                format!("{op}-{}", "x".repeat(80)).as_bytes(),
+            )
+            .unwrap();
+            if op % 500 != 499 {
+                continue;
+            }
+            db.flush().unwrap();
+            loop {
+                let before = inner.versions.compact_pointer(1);
+                let n = db.stats().picks.len();
+                if !inner.compact_once().unwrap() {
+                    break;
+                }
+                let picks = db.stats().picks;
+                assert_eq!(picks.len(), n + 1);
+                let p = &picks[n];
+                if p.level != 1 {
+                    continue;
+                }
+                let after = inner.versions.compact_pointer(1);
+                if p.trivial {
+                    moves += 1;
+                    assert_eq!(after, before, "a trivial move advanced the pointer: {p:?}");
+                } else {
+                    merges += 1;
+                    assert_ne!(after, before, "a merge left the pointer: {p:?}");
+                }
+            }
+        }
+        assert!(moves > 10, "only {moves} trivial moves from L1");
+        assert!(merges > 10, "only {merges} merges from L1");
     }
 }

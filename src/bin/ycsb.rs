@@ -96,13 +96,23 @@ struct Args {
     #[arg(long, default_value_t = 1)]
     compaction_threads: usize,
     /// Level-n file pick (lsm only): rr (round-robin) or min (fewest
-    /// overlapping bytes below, RocksDB's default).
-    #[arg(long, default_value = "rr")]
+    /// overlapping bytes below, RocksDB's default and, since the amp-20
+    /// retry, this engine's).
+    #[arg(long, default_value = "min")]
     compaction_pick: String,
     /// lsm only: score a level less the bytes already being compacted out
-    /// of it (`Options::score_less_in_flight`, the pick study).
-    #[arg(long, default_value_t = false)]
+    /// of it (`Options::score_less_in_flight`, the pick study). The engine's
+    /// default since the amp-20 retry; the flag stays for old commands.
+    #[arg(
+        long,
+        default_value_t = false,
+        conflicts_with = "no_score_less_in_flight"
+    )]
     score_less_in_flight: bool,
+    /// lsm only: score each level whole, the engine's default before the
+    /// amp-20 retry.
+    #[arg(long, default_value_t = false)]
+    no_score_less_in_flight: bool,
     /// lsm only: cut compaction outputs at the next level's file
     /// boundaries (`Options::align_compaction_outputs`, RocksDB's
     /// `level_compaction_dynamic_file_size`).
@@ -226,7 +236,7 @@ fn lsm_options(args: &Args) -> lsm::Options {
             "min" => lsm::db::CompactionPick::MinOverlap,
             other => panic!("--compaction-pick {other}: use rr or min"),
         },
-        score_less_in_flight: args.score_less_in_flight,
+        score_less_in_flight: !args.no_score_less_in_flight,
         align_compaction_outputs: args.align_outputs,
         sync: if args.sync {
             lsm::SyncPolicy::Always
@@ -2098,11 +2108,41 @@ mod tests {
     }
 
     #[test]
+    fn the_default_pick_is_the_engines() {
+        let d = lsm_options(&Args::parse_from(["ycsb"]));
+        assert_eq!(d.compaction_pick, lsm::Options::default().compaction_pick);
+        assert_eq!(d.compaction_pick, lsm::db::CompactionPick::MinOverlap);
+        assert_eq!(
+            d.compaction_threads,
+            lsm::Options::default().compaction_threads
+        );
+        assert_eq!(
+            lsm_options(&Args::parse_from(["ycsb", "--compaction-pick", "rr"])).compaction_pick,
+            lsm::db::CompactionPick::RoundRobin
+        );
+    }
+
+    #[test]
     fn score_less_in_flight_reaches_the_engine_options() {
-        assert!(!lsm_options(&Args::parse_from(["ycsb"])).score_less_in_flight);
+        assert!(lsm_options(&Args::parse_from(["ycsb"])).score_less_in_flight);
+        assert_eq!(
+            lsm_options(&Args::parse_from(["ycsb"])).score_less_in_flight,
+            lsm::Options::default().score_less_in_flight,
+            "ycsb's default is the engine's"
+        );
         assert!(
             lsm_options(&Args::parse_from(["ycsb", "--score-less-in-flight"])).score_less_in_flight
         );
+        assert!(
+            !lsm_options(&Args::parse_from(["ycsb", "--no-score-less-in-flight"]))
+                .score_less_in_flight
+        );
+        assert!(Args::try_parse_from([
+            "ycsb",
+            "--score-less-in-flight",
+            "--no-score-less-in-flight"
+        ])
+        .is_err());
     }
 
     /// `--existing`: a database loaded and settled once (`--workload load
