@@ -12,7 +12,7 @@
    "clean": false,
    "flags": {
     "a": [
-     "busy: Claude Helper (Renderer)"
+     "busy: claude/session"
     ],
     "b": []
    }

@@ -215,6 +215,21 @@ class AB(unittest.TestCase):
         old = {"load1": 1.0, "busy": [], "on_ac": True}
         self.assertEqual(ab.flagged(old, dict(old)), [])
 
+    def test_a_process_category_is_kept_whole_in_a_flag(self):
+        # Committed records name categories (scripts/host_categories.py); a
+        # category with a slash must not be cut to its last part.
+        on = {"load1": 1.0, "on_ac": True}
+        busy = ["60.0 2097152 claude/session", "70.0 1000 system", "60.0 10 /usr/libexec/x"]
+        self.assertEqual(
+            ab.flagged({**on, "busy": busy}),
+            ["busy: claude/session", "busy: system", "busy: x"],
+        )
+        import host_categories
+
+        self.assertEqual(ab.CATEGORIES, host_categories.CATEGORIES)
+        for c in host_categories.CATEGORIES:
+            self.assertEqual(ab.flagged({**on, "busy": [f"60.0 10 {c}"]}), [f"busy: {c}"])
+
     def test_a_tag_that_names_the_wrong_engine_is_an_error(self):
         with self.assertRaises(SystemExit):
             ab.summarize([frow("rocksdb", 1)], ["ab1-a-lsm"], {"ab1-a-lsm": state()})

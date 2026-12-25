@@ -8,7 +8,7 @@
   "bg_work": false,
   "lock_mode_at_end": "HARD",
   "gate_met": false,
-  "gate_busy": "free 59%, compressor 4350 MB; busy: /usr/libexec/signpost_reporter\n/System/Library/Frameworks/CoreSpotlight.framework/spotlightknowledged",
+  "gate_busy": "free 59%, compressor 4350 MB; busy: system\nsystem",
   "cooldown_wait_s": 0,
   "start_load1": 2.06,
   "quiet_gate_load1_max": 2.5,
@@ -36,7 +36,7 @@
     "battery_pct": "100",
     "charging": "true",
     "therm": "Note: No thermal warning level has been recorded Note: No performance warning level has been recorded Note: No CPU power status has been recorded ",
-    "top10": " %CPU    RSS COMM\n 98.5  28512 /System/Library/Frameworks/CoreSpotlight.framework/spotlightknowledged\n  8.9 151520 /Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Versions/158.0.8127.108/Helpers/Google Chrome Helper (Aperitif Renderer).app/Contents/MacOS/Google Chrome Helper (Aperitif Renderer)\n  2.0 344192 /Applications/Google Chrome.app/Contents/MacOS/Google Chrome\n  0.6 101344 /Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Versions/158.0.8127.108/Helpers/Google Chrome Helper (Aperitif).app/Contents/MacOS/Google Chrome Helper (Aperitif)\n  0.3  17152 /usr/libexec/airportd\n  0.2   7488 bash\n  0.2   7200 /usr/libexec/opendirectoryd\n  0.2  40720 /System/Library/DriverExtensions/com.apple.DriverKit-AppleBCMWLAN.dext/com.apple.DriverKit-AppleBCMWLAN\n  0.1   3872 /usr/sbin/notifyd\n  0.1  22832 /System/Library/CoreServices/Finder.app/Contents/MacOS/Finder"
+    "top10": " %CPU    RSS COMM\n 98.5  28512 system\n  8.9 151520 browser\n  2.0 344192 browser\n  0.6 101344 browser\n  0.3  17152 system\n  0.2   7488 system\n  0.2   7200 system\n  0.2  40720 system\n  0.1   3872 system\n  0.1  22832 system"
   },
   "after": {
     "uptime": " 8:36  up 3 days, 19:18, 1 user, load averages: 4.18 2.43 2.18",
@@ -49,6 +49,6 @@
     "battery_pct": "100",
     "charging": "true",
     "therm": "Note: No thermal warning level has been recorded Note: No performance warning level has been recorded Note: No CPU power status has been recorded ",
-    "top10": " %CPU    RSS COMM\n 80.9  27216 /System/Library/Frameworks/CoreSpotlight.framework/spotlightknowledged\n  4.3 181408 /Users/savi/Library/Application Support/Claude/claude-code/2.1.334/0a42002829ef/claude.app/Contents/MacOS/claude\n  1.1   7104 /usr/libexec/opendirectoryd\n  0.8  13616 /usr/libexec/locationd\n  0.6   3744 /usr/sbin/notifyd\n  0.4  43040 /Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Versions/158.0.8127.108/Helpers/Google Chrome Helper (Aperitif Renderer).app/Contents/MacOS/Google Chrome Helper (Aperitif Renderer)\n  0.3   2304 bash\n  0.3  26416 /usr/libexec/logd\n  0.2  40048 /System/Library/DriverExtensions/com.apple.DriverKit-AppleBCMWLAN.dext/com.apple.DriverKit-AppleBCMWLAN\n  0.2 287360 /Users/savi/Library/Application Support/Claude/claude-code/2.1.334/0a42002829ef/claude.app/Contents/MacOS/claude"
+    "top10": " %CPU    RSS COMM\n 80.9  27216 system\n  4.3 181408 claude/session\n  1.1   7104 system\n  0.8  13616 system\n  0.6   3744 system\n  0.4  43040 browser\n  0.3   2304 system\n  0.3  26416 system\n  0.2  40048 system\n  0.2 287360 claude/session"
   }
 }

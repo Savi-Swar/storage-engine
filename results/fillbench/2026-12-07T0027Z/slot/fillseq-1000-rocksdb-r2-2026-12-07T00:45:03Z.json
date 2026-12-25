@@ -34,7 +34,7 @@
     "battery_pct": "89",
     "charging": "true",
     "therm": "Note: No thermal warning level has been recorded Note: No performance warning level has been recorded Note: No CPU power status has been recorded ",
-    "top10": " %CPU    RSS COMM\n  1.0   7200 /usr/libexec/opendirectoryd\n  0.8 358992 /Users/savi/Library/Application Support/Claude/claude-code/2.1.334/0a42002829ef/claude.app/Contents/MacOS/claude\n  0.5   3920 /usr/sbin/notifyd\n  0.5 479232 /Applications/Claude.app/Contents/MacOS/Claude\n  0.3   2384 bash\n  0.3   7472 bash\n  0.3  42288 /System/Library/DriverExtensions/com.apple.DriverKit-AppleBCMWLAN.dext/com.apple.DriverKit-AppleBCMWLAN\n  0.2 384352 /Applications/Google Chrome.app/Contents/MacOS/Google Chrome\n  0.2  18416 /sbin/launchd\n  0.1  41136 /Users/savi/Projects/search-engine-diskserve/.venv/bin/python"
+    "top10": " %CPU    RSS COMM\n  1.0   7200 system\n  0.8 358992 claude/session\n  0.5   3920 system\n  0.5 479232 claude/session\n  0.3   2384 system\n  0.3   7472 system\n  0.3  42288 system\n  0.2 384352 browser\n  0.2  18416 system\n  0.1  41136 other"
   },
   "after": {
     "uptime": "19:45  up 3 days,  6:27, 1 user, load averages: 2.41 2.93 2.81",
@@ -47,6 +47,6 @@
     "battery_pct": "89",
     "charging": "true",
     "therm": "Note: No thermal warning level has been recorded Note: No performance warning level has been recorded Note: No CPU power status has been recorded ",
-    "top10": " %CPU    RSS COMM\n  1.0   7200 /usr/libexec/opendirectoryd\n  0.8 241232 /Users/savi/Library/Application Support/Claude/claude-code/2.1.334/0a42002829ef/claude.app/Contents/MacOS/claude\n  0.8 384448 /Applications/Google Chrome.app/Contents/MacOS/Google Chrome\n  0.8 358832 /Users/savi/Library/Application Support/Claude/claude-code/2.1.334/0a42002829ef/claude.app/Contents/MacOS/claude\n  0.7 109440 /Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Versions/158.0.8127.108/Helpers/Google Chrome Helper (Aperitif).app/Contents/MacOS/Google Chrome Helper (Aperitif)\n  0.7   3920 /usr/sbin/notifyd\n  0.4 479296 /Applications/Claude.app/Contents/MacOS/Claude\n  0.4  42288 /System/Library/DriverExtensions/com.apple.DriverKit-AppleBCMWLAN.dext/com.apple.DriverKit-AppleBCMWLAN\n  0.4   2384 bash\n  0.3  18416 /sbin/launchd"
+    "top10": " %CPU    RSS COMM\n  1.0   7200 system\n  0.8 241232 claude/session\n  0.8 384448 browser\n  0.8 358832 claude/session\n  0.7 109440 browser\n  0.7   3920 system\n  0.4 479296 claude/session\n  0.4  42288 system\n  0.4   2384 system\n  0.3  18416 system"
   }
 }

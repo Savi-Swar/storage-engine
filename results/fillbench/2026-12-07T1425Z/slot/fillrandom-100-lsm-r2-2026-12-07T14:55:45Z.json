@@ -36,7 +36,7 @@
     "battery_pct": "100",
     "charging": "true",
     "therm": "Note: No thermal warning level has been recorded Note: No performance warning level has been recorded Note: No CPU power status has been recorded ",
-    "top10": " %CPU    RSS COMM\n 23.9  57856 /opt/homebrew/Cellar/python@3.13/3.13.18/Frameworks/Python.framework/Versions/3.13/Resources/Python.app/Contents/MacOS/Python\n  2.0  42256 /System/Library/DriverExtensions/com.apple.DriverKit-AppleBCMWLAN.dext/com.apple.DriverKit-AppleBCMWLAN\n  1.7  39568 /opt/homebrew/bin/tailscaled\n  1.6 346512 /Users/savi/Library/Application Support/Claude/claude-code/2.1.334/0a42002829ef/claude.app/Contents/MacOS/claude\n  0.5 313984 /Applications/Claude.app/Contents/MacOS/Claude\n  0.4   8896 /usr/libexec/trustd\n  0.3   7440 bash\n  0.2   7280 /usr/libexec/opendirectoryd\n  0.2   3296 /usr/sbin/distnoted\n  0.1   3936 /usr/sbin/notifyd"
+    "top10": " %CPU    RSS COMM\n 23.9  57856 other\n  2.0  42256 system\n  1.7  39568 other\n  1.6 346512 claude/session\n  0.5 313984 claude/session\n  0.4   8896 system\n  0.3   7440 system\n  0.2   7280 system\n  0.2   3296 system\n  0.1   3936 system"
   },
   "after": {
     "uptime": " 9:56  up 3 days, 20:38, 1 user, load averages: 2.84 1.96 1.90",
@@ -49,6 +49,6 @@
     "battery_pct": "100",
     "charging": "true",
     "therm": "Note: No thermal warning level has been recorded Note: No performance warning level has been recorded Note: No CPU power status has been recorded ",
-    "top10": " %CPU    RSS COMM\n 42.2  39472 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer\n 37.9   9312 /System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/Metadata.framework/Versions/A/Support/mds\n 13.4   3840 /usr/libexec/corebrightnessd\n  9.9 268976 /Users/savi/Library/Application Support/Claude/claude-code/2.1.334/0a42002829ef/claude.app/Contents/MacOS/claude\n  9.6 402464 /Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Versions/158.0.8127.108/Helpers/Google Chrome Helper (Aperitif Renderer).app/Contents/MacOS/Google Chrome Helper (Aperitif Renderer)\n  9.3 116096 /Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Versions/158.0.8127.108/Helpers/Google Chrome Helper (Aperitif Renderer).app/Contents/MacOS/Google Chrome Helper (Aperitif Renderer)\n  8.7 360016 /Applications/Google Chrome.app/Contents/MacOS/Google Chrome\n  7.5  15472 /System/Library/CoreServices/ControlCenter.app/Contents/MacOS/ControlCenter\n  7.2  74832 /Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Versions/158.0.8127.108/Helpers/Google Chrome Helper (Aperitif).app/Contents/MacOS/Google Chrome Helper (Aperitif)\n  6.6   5984 /usr/libexec/PerfPowerServices"
+    "top10": " %CPU    RSS COMM\n 42.2  39472 system\n 37.9   9312 system\n 13.4   3840 system\n  9.9 268976 claude/session\n  9.6 402464 browser\n  9.3 116096 browser\n  8.7 360016 browser\n  7.5  15472 system\n  7.2  74832 browser\n  6.6   5984 system"
   }
 }

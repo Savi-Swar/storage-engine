@@ -14,7 +14,7 @@
      "on battery"
     ],
     "b": [
-     "busy: Claude Helper (Renderer)",
+     "busy: claude/session",
      "on battery"
     ]
    }
@@ -46,7 +46,7 @@
      "on battery"
     ],
     "b": [
-     "busy: Google Chrome Helper (Aperitif Renderer)",
+     "busy: browser",
      "on battery"
     ]
    }
@@ -82,7 +82,7 @@
     "round": 1,
     "writes_per_sec": 434318.1518382116,
     "flags": [
-     "busy: Claude Helper (Renderer)",
+     "busy: claude/session",
      "on battery"
     ]
    },

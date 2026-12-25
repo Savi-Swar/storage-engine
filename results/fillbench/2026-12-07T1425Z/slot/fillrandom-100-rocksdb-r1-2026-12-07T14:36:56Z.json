@@ -36,7 +36,7 @@
     "battery_pct": "100",
     "charging": "true",
     "therm": "Note: No thermal warning level has been recorded Note: No performance warning level has been recorded Note: No CPU power status has been recorded ",
-    "top10": " %CPU    RSS COMM\n  1.2   6448 /usr/libexec/opendirectoryd\n  1.0   3648 /usr/sbin/notifyd\n  0.5  17728 /usr/libexec/logd\n  0.4   7792 bash\n  0.3  40048 /System/Library/DriverExtensions/com.apple.DriverKit-AppleBCMWLAN.dext/com.apple.DriverKit-AppleBCMWLAN\n  0.3  18784 /sbin/launchd\n  0.2   3632 /usr/sbin/cfprefsd\n  0.1   1952 /usr/libexec/clocksyncd\n  0.1 313456 /Users/savi/Library/Application Support/Claude/claude-code/2.1.334/0a42002829ef/claude.app/Contents/MacOS/claude\n  0.1 232064 /Applications/Claude.app/Contents/MacOS/Claude"
+    "top10": " %CPU    RSS COMM\n  1.2   6448 system\n  1.0   3648 system\n  0.5  17728 system\n  0.4   7792 system\n  0.3  40048 system\n  0.3  18784 system\n  0.2   3632 system\n  0.1   1952 system\n  0.1 313456 claude/session\n  0.1 232064 claude/session"
   },
   "after": {
     "uptime": " 9:37  up 3 days, 20:19, 1 user, load averages: 3.31 2.04 2.03",
@@ -49,6 +49,6 @@
     "battery_pct": "100",
     "charging": "true",
     "therm": "Note: No thermal warning level has been recorded Note: No performance warning level has been recorded Note: No CPU power status has been recorded ",
-    "top10": " %CPU    RSS COMM\n  1.0   6128 /usr/libexec/opendirectoryd\n  0.7  99056 /Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Versions/158.0.8127.108/Helpers/Google Chrome Helper (Aperitif).app/Contents/MacOS/Google Chrome Helper (Aperitif)\n  0.6  39952 /System/Library/DriverExtensions/com.apple.DriverKit-AppleBCMWLAN.dext/com.apple.DriverKit-AppleBCMWLAN\n  0.4  28592 /Applications/Raycast.app/Contents/MacOS/Raycast\n  0.3  13920 /usr/libexec/logd\n  0.2 254480 /Users/savi/Library/Application Support/Claude/claude-code/2.1.334/0a42002829ef/claude.app/Contents/MacOS/claude\n  0.1  17536 /sbin/launchd\n  0.1 306656 /Applications/Google Chrome.app/Contents/MacOS/Google Chrome\n  0.1  23808 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer\n  0.1   1936 /usr/libexec/clocksyncd"
+    "top10": " %CPU    RSS COMM\n  1.0   6128 system\n  0.7  99056 browser\n  0.6  39952 system\n  0.4  28592 other\n  0.3  13920 system\n  0.2 254480 claude/session\n  0.1  17536 system\n  0.1 306656 browser\n  0.1  23808 system\n  0.1   1936 system"
   }
 }

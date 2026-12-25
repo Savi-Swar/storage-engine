@@ -36,7 +36,7 @@
     "battery_pct": "100",
     "charging": "true",
     "therm": "Note: No thermal warning level has been recorded Note: No performance warning level has been recorded Note: No CPU power status has been recorded ",
-    "top10": " %CPU    RSS COMM\n 93.0 2214560 /Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Versions/158.0.8127.108/Helpers/Google Chrome Helper (Aperitif Renderer).app/Contents/MacOS/Google Chrome Helper (Aperitif Renderer)\n 49.9 959552 /Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Versions/158.0.8127.108/Helpers/Google Chrome Helper (Aperitif Renderer).app/Contents/MacOS/Google Chrome Helper (Aperitif Renderer)\n  1.1 276320 /Users/savi/Library/Application Support/Claude/claude-code/2.1.334/0a42002829ef/claude.app/Contents/MacOS/claude\n  1.0   7328 /usr/libexec/opendirectoryd\n  0.9   3984 /usr/sbin/notifyd\n  0.4   2352 bash\n  0.4   2304 /usr/libexec/sysmond\n  0.4  12512 /usr/libexec/airportd\n  0.3   2992 /usr/sbin/cfprefsd\n  0.3  17648 /usr/libexec/logd"
+    "top10": " %CPU    RSS COMM\n 93.0 2214560 browser\n 49.9 959552 browser\n  1.1 276320 claude/session\n  1.0   7328 system\n  0.9   3984 system\n  0.4   2352 system\n  0.4   2304 system\n  0.4  12512 system\n  0.3   2992 system\n  0.3  17648 system"
   },
   "after": {
     "uptime": " 9:46  up 3 days, 20:28, 1 user, load averages: 2.81 2.07 1.98",
@@ -49,6 +49,6 @@
     "battery_pct": "100",
     "charging": "true",
     "therm": "Note: No thermal warning level has been recorded Note: No performance warning level has been recorded Note: No CPU power status has been recorded ",
-    "top10": " %CPU    RSS COMM\n  0.9   4368 /usr/libexec/opendirectoryd\n  0.4   3440 /usr/sbin/notifyd\n  0.3   2368 bash\n  0.2  15232 /usr/sbin/bluetoothd\n  0.2   8592 /usr/libexec/logd\n  0.2  65264 /Users/savi/Library/Application Support/Claude/claude-code/2.1.334/0a42002829ef/claude.app/Contents/MacOS/claude\n  0.1   3152 /System/Library/CoreServices/powerd.bundle/powerd\n  0.1   1888 /usr/libexec/clocksyncd\n  0.1   8736 /sbin/launchd\n  0.1   2304 /usr/sbin/cfprefsd"
+    "top10": " %CPU    RSS COMM\n  0.9   4368 system\n  0.4   3440 system\n  0.3   2368 system\n  0.2  15232 system\n  0.2   8592 system\n  0.2  65264 claude/session\n  0.1   3152 system\n  0.1   1888 system\n  0.1   8736 system\n  0.1   2304 system"
   }
 }

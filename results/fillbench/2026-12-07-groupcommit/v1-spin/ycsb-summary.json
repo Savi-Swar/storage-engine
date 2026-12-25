@@ -52,7 +52,7 @@
      "ops_per_sec": 395309.8006974405,
      "flags": [
       "start load 3.43",
-      "resident: Claude Helper (Renderer)",
+      "resident: claude/session",
       "on battery"
      ]
     },
@@ -144,7 +144,7 @@
      "ops_per_sec": 1905860.3482811893,
      "flags": [
       "start load 3.43",
-      "resident: Claude Helper (Renderer)",
+      "resident: claude/session",
       "on battery"
      ]
     },
@@ -236,7 +236,7 @@
      "ops_per_sec": 1813603.2942290239,
      "flags": [
       "start load 3.43",
-      "resident: Claude Helper (Renderer)",
+      "resident: claude/session",
       "on battery"
      ]
     },
@@ -328,7 +328,7 @@
      "ops_per_sec": 2182866.1591920503,
      "flags": [
       "start load 3.43",
-      "resident: Claude Helper (Renderer)",
+      "resident: claude/session",
       "on battery"
      ]
     },
@@ -420,7 +420,7 @@
      "ops_per_sec": 379771.38237495255,
      "flags": [
       "start load 3.43",
-      "resident: Claude Helper (Renderer)",
+      "resident: claude/session",
       "on battery"
      ]
     },

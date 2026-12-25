@@ -36,7 +36,7 @@
     "battery_pct": "100",
     "charging": "true",
     "therm": "Note: No thermal warning level has been recorded Note: No performance warning level has been recorded Note: No CPU power status has been recorded ",
-    "top10": " %CPU    RSS COMM\n 11.0  13776 /System/Library/PrivateFrameworks/DataAccess.framework/Support/dataaccessd\n  8.4   9728 /System/Library/PrivateFrameworks/AOSKit.framework/Versions/A/XPCServices/com.apple.iCloudHelper.xpc/Contents/MacOS/com.apple.iCloudHelper\n  7.9   9248 /usr/libexec/trustd\n  1.9   4512 curl\n  1.4  40448 /System/Library/DriverExtensions/com.apple.DriverKit-AppleBCMWLAN.dext/com.apple.DriverKit-AppleBCMWLAN\n  1.2   7472 /usr/libexec/opendirectoryd\n  1.1  21296 /usr/libexec/logd\n  0.7   3904 /usr/sbin/notifyd\n  0.6   7152 /usr/sbin/mDNSResponder\n  0.4  20112 /sbin/launchd"
+    "top10": " %CPU    RSS COMM\n 11.0  13776 system\n  8.4   9728 system\n  7.9   9248 system\n  1.9   4512 other\n  1.4  40448 system\n  1.2   7472 system\n  1.1  21296 system\n  0.7   3904 system\n  0.6   7152 system\n  0.4  20112 system"
   },
   "after": {
     "uptime": " 8:24  up 3 days, 19:06, 1 user, load averages: 2.17 2.10 2.15",
@@ -49,6 +49,6 @@
     "battery_pct": "100",
     "charging": "true",
     "therm": "Note: No thermal warning level has been recorded Note: No performance warning level has been recorded Note: No CPU power status has been recorded ",
-    "top10": " %CPU    RSS COMM\n  0.6 190624 /Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Versions/158.0.8127.108/Helpers/Google Chrome Helper (Aperitif Renderer).app/Contents/MacOS/Google Chrome Helper (Aperitif Renderer)\n  0.4   7968 /usr/libexec/PerfPowerServices\n  0.2   9392 /usr/libexec/syspolicyd\n  0.1  13232 /System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/Metadata.framework/Versions/A/Support/mds\n  0.1   9552 /System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/Metadata.framework/Versions/A/Support/mdworker_shared\n  0.1   1984 /usr/libexec/clocksyncd\n  0.1  30304 /System/Library/CoreServices/ControlCenter.app/Contents/MacOS/ControlCenter\n  0.1  16704 /System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/Metadata.framework/Versions/A/Support/mdworker_shared\n  0.1  43232 /System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/Metadata.framework/Versions/A/Support/mds_stores\n  0.0    976 sleep"
+    "top10": " %CPU    RSS COMM\n  0.6 190624 browser\n  0.4   7968 system\n  0.2   9392 system\n  0.1  13232 system\n  0.1   9552 system\n  0.1   1984 system\n  0.1  30304 system\n  0.1  16704 system\n  0.1  43232 system\n  0.0    976 system"
   }
 }

@@ -36,7 +36,7 @@
     "battery_pct": "100",
     "charging": "true",
     "therm": "Note: No thermal warning level has been recorded Note: No performance warning level has been recorded Note: No CPU power status has been recorded ",
-    "top10": " %CPU    RSS COMM\n  2.0  18576 /usr/libexec/airportd\n  1.0   7136 /System/Library/CoreServices/WiFiAgent.app/Contents/MacOS/WiFiAgent\n  0.2   6992 /usr/libexec/opendirectoryd\n  0.2   7424 bash\n  0.1   3760 /usr/sbin/notifyd\n  0.1  18400 /usr/libexec/logd\n  0.1   1968 /usr/libexec/clocksyncd\n  0.1   2816 /usr/sbin/distnoted\n  0.1  31600 /System/Library/CoreServices/ControlCenter.app/Contents/MacOS/ControlCenter\n  0.1   5200 /usr/libexec/configd"
+    "top10": " %CPU    RSS COMM\n  2.0  18576 system\n  1.0   7136 system\n  0.2   6992 system\n  0.2   7424 system\n  0.1   3760 system\n  0.1  18400 system\n  0.1   1968 system\n  0.1   2816 system\n  0.1  31600 system\n  0.1   5200 system"
   },
   "after": {
     "uptime": " 8:31  up 3 days, 19:13, 1 user, load averages: 1.85 1.96 2.06",
@@ -49,6 +49,6 @@
     "battery_pct": "100",
     "charging": "true",
     "therm": "Note: No thermal warning level has been recorded Note: No performance warning level has been recorded Note: No CPU power status has been recorded ",
-    "top10": " %CPU    RSS COMM\n  0.9  15760 /usr/sbin/bluetoothd\n  0.6  20960 /usr/libexec/sharingd\n  0.6 285552 /Applications/Google Chrome.app/Contents/MacOS/Google Chrome\n  0.5   9984 /usr/libexec/rapportd\n  0.4   5312 /usr/libexec/nearbyd\n  0.2  43024 /Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Versions/158.0.8127.108/Helpers/Google Chrome Helper (Aperitif Renderer).app/Contents/MacOS/Google Chrome Helper (Aperitif Renderer)\n  0.1  14512 /usr/libexec/locationd\n  0.1  97904 /Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Versions/158.0.8127.108/Helpers/Google Chrome Helper (Aperitif).app/Contents/MacOS/Google Chrome Helper (Aperitif)\n  0.1   1952 /usr/libexec/clocksyncd\n  0.1 187040 /Users/savi/Library/Application Support/Claude/claude-code/2.1.334/0a42002829ef/claude.app/Contents/MacOS/claude"
+    "top10": " %CPU    RSS COMM\n  0.9  15760 system\n  0.6  20960 system\n  0.6 285552 browser\n  0.5   9984 system\n  0.4   5312 system\n  0.2  43024 browser\n  0.1  14512 system\n  0.1  97904 browser\n  0.1   1952 system\n  0.1 187040 claude/session"
   }
 }

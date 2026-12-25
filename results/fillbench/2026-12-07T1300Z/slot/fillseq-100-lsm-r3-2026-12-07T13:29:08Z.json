@@ -36,7 +36,7 @@
     "battery_pct": "100",
     "charging": "true",
     "therm": "Note: No thermal warning level has been recorded Note: No performance warning level has been recorded Note: No CPU power status has been recorded ",
-    "top10": " %CPU    RSS COMM\n  1.1   7744 /usr/libexec/opendirectoryd\n  1.0   3952 /usr/sbin/notifyd\n  0.4  23120 /usr/libexec/logd\n  0.4   2288 bash\n  0.3  19808 /sbin/launchd\n  0.3   1440 ps\n  0.2   5072 /usr/sbin/cfprefsd\n  0.2   1024 head\n  0.2  15472 /usr/sbin/bluetoothd\n  0.1 140896 /Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Versions/158.0.8127.108/Helpers/Google Chrome Helper (Aperitif Renderer).app/Contents/MacOS/Google Chrome Helper (Aperitif Renderer)"
+    "top10": " %CPU    RSS COMM\n  1.1   7744 system\n  1.0   3952 system\n  0.4  23120 system\n  0.4   2288 system\n  0.3  19808 system\n  0.3   1440 system\n  0.2   5072 system\n  0.2   1024 other\n  0.2  15472 system\n  0.1 140896 browser"
   },
   "after": {
     "uptime": " 8:29  up 3 days, 19:11, 1 user, load averages: 2.27 2.16 2.14",
@@ -49,6 +49,6 @@
     "battery_pct": "100",
     "charging": "true",
     "therm": "Note: No thermal warning level has been recorded Note: No performance warning level has been recorded Note: No CPU power status has been recorded ",
-    "top10": " %CPU    RSS COMM\n  0.1 325424 /Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Versions/158.0.8127.108/Helpers/Google Chrome Helper (Aperitif Renderer).app/Contents/MacOS/Google Chrome Helper (Aperitif Renderer)\n  0.1  93232 /Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Versions/158.0.8127.108/Helpers/Google Chrome Helper (Aperitif).app/Contents/MacOS/Google Chrome Helper (Aperitif)\n  0.1  30560 /System/Library/CoreServices/ControlCenter.app/Contents/MacOS/ControlCenter\n  0.1   4144 /usr/libexec/syspolicyd\n  0.1   1952 /usr/libexec/clocksyncd\n  0.0    976 sleep\n  0.0   7424 /usr/libexec/keyboardservicesd\n  0.0    976 sleep\n  0.0    976 sleep\n  0.0    976 sleep"
+    "top10": " %CPU    RSS COMM\n  0.1 325424 browser\n  0.1  93232 browser\n  0.1  30560 system\n  0.1   4144 system\n  0.1   1952 system\n  0.0    976 system\n  0.0   7424 system\n  0.0    976 system\n  0.0    976 system\n  0.0    976 system"
   }
 }

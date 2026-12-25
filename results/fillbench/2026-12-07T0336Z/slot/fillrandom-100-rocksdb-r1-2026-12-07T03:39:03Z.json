@@ -34,7 +34,7 @@
     "battery_pct": "94",
     "charging": "true",
     "therm": "Note: No thermal warning level has been recorded Note: No performance warning level has been recorded Note: No CPU power status has been recorded ",
-    "top10": " %CPU    RSS COMM\n 37.5  47504 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer\n 17.2 1008240 /Applications/Claude.app/Contents/Frameworks/Claude Helper (Renderer).app/Contents/MacOS/Claude Helper (Renderer)\n  9.2  45584 gh\n  7.6  72144 /Applications/Claude.app/Contents/Frameworks/Claude Helper.app/Contents/MacOS/Claude Helper\n  5.5 478000 /Applications/Claude.app/Contents/MacOS/Claude\n  2.1 293040 /Users/savi/Library/Application Support/Claude/claude-code/2.1.334/0a42002829ef/claude.app/Contents/MacOS/claude\n  1.4  22336 /System/Library/CoreServices/loginwindow.app/Contents/MacOS/loginwindow\n  1.2  25072 /System/Library/CoreServices/MenuBarAgent.app/Contents/MacOS/MenuBarAgent\n  0.8   4880 /usr/sbin/securityd\n  0.5  38816 /System/Library/DriverExtensions/com.apple.DriverKit-AppleBCMWLAN.dext/com.apple.DriverKit-AppleBCMWLAN"
+    "top10": " %CPU    RSS COMM\n 37.5  47504 system\n 17.2 1008240 claude/session\n  9.2  45584 other\n  7.6  72144 claude/session\n  5.5 478000 claude/session\n  2.1 293040 claude/session\n  1.4  22336 system\n  1.2  25072 system\n  0.8   4880 system\n  0.5  38816 system"
   },
   "after": {
     "uptime": "22:39  up 3 days,  9:21, 1 user, load averages: 4.44 3.52 4.20",
@@ -47,6 +47,6 @@
     "battery_pct": "95",
     "charging": "true",
     "therm": "Note: No thermal warning level has been recorded Note: No performance warning level has been recorded Note: No CPU power status has been recorded ",
-    "top10": " %CPU    RSS COMM\n  8.0  51472 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer\n  3.5 826816 /Applications/Claude.app/Contents/Frameworks/Claude Helper (Renderer).app/Contents/MacOS/Claude Helper (Renderer)\n  2.0   7424 /usr/libexec/AirPlayXPCHelper\n  2.0  12944 /usr/sbin/coreaudiod\n  1.4  55696 /Applications/Claude.app/Contents/Frameworks/Claude Helper.app/Contents/MacOS/Claude Helper\n  1.1   5664 /System/Library/PrivateFrameworks/MediaRemote.framework/Support/mediaremoted\n  1.0   5088 /usr/libexec/opendirectoryd\n  1.0   3024 /usr/sbin/cfprefsd\n  0.9   3072 /usr/sbin/cfprefsd\n  0.9 475072 /Applications/Claude.app/Contents/MacOS/Claude"
+    "top10": " %CPU    RSS COMM\n  8.0  51472 system\n  3.5 826816 claude/session\n  2.0   7424 system\n  2.0  12944 system\n  1.4  55696 claude/session\n  1.1   5664 system\n  1.0   5088 system\n  1.0   3024 system\n  0.9   3072 system\n  0.9 475072 claude/session"
   }
 }

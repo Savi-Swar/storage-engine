@@ -76,7 +76,7 @@
      "on battery"
     ],
     "b": [
-     "resident: Claude Helper (Renderer)",
+     "resident: claude/session",
      "on battery"
     ]
    }
@@ -184,7 +184,7 @@
     "round": 5,
     "writes_per_sec": 314645.1625314582,
     "flags": [
-     "busy: airportd",
+     "busy: system",
      "on battery"
     ]
    },
@@ -193,7 +193,7 @@
     "writes_per_sec": 450612.1915057483,
     "flags": [
      "start load 5.92",
-     "resident: Claude Helper (Renderer)",
+     "resident: claude/session",
      "on battery"
     ]
    }

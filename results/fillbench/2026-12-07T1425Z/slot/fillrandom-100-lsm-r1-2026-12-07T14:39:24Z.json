@@ -36,7 +36,7 @@
     "battery_pct": "100",
     "charging": "true",
     "therm": "Note: No thermal warning level has been recorded Note: No performance warning level has been recorded Note: No CPU power status has been recorded ",
-    "top10": " %CPU    RSS COMM\n  2.6  15248 /usr/libexec/runningboardd\n  0.3  22112 /System/Library/CoreServices/Finder.app/Contents/MacOS/Finder\n  0.2   6384 /usr/libexec/opendirectoryd\n  0.2    976 sleep\n  0.2   7808 bash\n  0.1  25776 /System/Library/CoreServices/ControlCenter.app/Contents/MacOS/ControlCenter\n  0.1   2480 /bin/zsh\n  0.1 331616 /Applications/Google Chrome.app/Contents/MacOS/Google Chrome\n  0.1   2480 /usr/libexec/sysmond\n  0.1   3520 /usr/sbin/notifyd"
+    "top10": " %CPU    RSS COMM\n  2.6  15248 system\n  0.3  22112 system\n  0.2   6384 system\n  0.2    976 system\n  0.2   7808 system\n  0.1  25776 system\n  0.1   2480 system\n  0.1 331616 browser\n  0.1   2480 system\n  0.1   3520 system"
   },
   "after": {
     "uptime": " 9:39  up 3 days, 20:21, 1 user, load averages: 2.75 2.06 2.02",
@@ -49,6 +49,6 @@
     "battery_pct": "100",
     "charging": "true",
     "therm": "Note: No thermal warning level has been recorded Note: No performance warning level has been recorded Note: No CPU power status has been recorded ",
-    "top10": " %CPU    RSS COMM\n  7.0  45536 gh\n  6.1 277744 /Users/savi/Library/Application Support/Claude/claude-code/2.1.334/0a42002829ef/claude.app/Contents/MacOS/claude\n  2.7   2352 /usr/libexec/sysmond\n  2.0   4736 /usr/sbin/securityd\n  1.9 117056 /Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Versions/158.0.8127.108/Helpers/Google Chrome Helper (Aperitif Renderer).app/Contents/MacOS/Google Chrome Helper (Aperitif Renderer)\n  1.8   3616 /usr/sbin/notifyd\n  1.2   8064 /usr/libexec/dasd\n  1.0   9216 /usr/libexec/logd\n  1.0   4864 /usr/libexec/opendirectoryd\n  0.9 209152 /Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
+    "top10": " %CPU    RSS COMM\n  7.0  45536 other\n  6.1 277744 claude/session\n  2.7   2352 system\n  2.0   4736 system\n  1.9 117056 browser\n  1.8   3616 system\n  1.2   8064 system\n  1.0   9216 system\n  1.0   4864 system\n  0.9 209152 browser"
   }
 }

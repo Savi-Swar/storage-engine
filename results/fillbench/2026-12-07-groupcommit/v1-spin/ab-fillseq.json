@@ -27,11 +27,11 @@
    "flags": {
     "a": [
      "start load 4.1",
-     "busy: Claude Helper (Renderer)",
+     "busy: claude/session",
      "on battery"
     ],
     "b": [
-     "busy: Claude Helper (Renderer)",
+     "busy: claude/session",
      "on battery"
     ]
    }
@@ -44,11 +44,11 @@
    "clean": false,
    "flags": {
     "a": [
-     "busy: Claude Helper (Renderer)",
+     "busy: claude/session",
      "on battery"
     ],
     "b": [
-     "busy: Claude Helper (Renderer)",
+     "busy: claude/session",
      "on battery"
     ]
    }
@@ -61,7 +61,7 @@
    "clean": false,
    "flags": {
     "a": [
-     "busy: Google Chrome Helper (Aperitif Renderer)",
+     "busy: browser",
      "on battery"
     ],
     "b": [
@@ -160,7 +160,7 @@
     "writes_per_sec": 383982.784515839,
     "flags": [
      "start load 3.72",
-     "busy: Claude Helper (Renderer)",
+     "busy: claude/session",
      "on battery"
     ]
    },
@@ -168,7 +168,7 @@
     "round": 3,
     "writes_per_sec": 441181.333525704,
     "flags": [
-     "busy: Google Chrome Helper (Aperitif Renderer)",
+     "busy: browser",
      "on battery"
     ]
    },
@@ -176,7 +176,7 @@
     "round": 4,
     "writes_per_sec": 422079.7691839561,
     "flags": [
-     "busy: Claude Helper (Renderer)",
+     "busy: claude/session",
      "on battery"
     ]
    },
@@ -185,7 +185,7 @@
     "writes_per_sec": 429064.1234867297,
     "flags": [
      "start load 3.25",
-     "busy: Google Chrome Helper (Aperitif Renderer)",
+     "busy: browser",
      "on battery"
     ]
    },
@@ -194,7 +194,7 @@
     "writes_per_sec": 421625.5004263776,
     "flags": [
      "start load 3.97",
-     "busy: duetexpertd",
+     "busy: system",
      "on battery"
     ]
    },

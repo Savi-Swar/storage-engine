@@ -419,7 +419,7 @@
   },
   {
    "step": "fillrandom-1000-rocksdb-r1",
-   "why": "ran with the gate not met (free 57%, compressor 4799 MB; busy: /System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/Metadata.framework/Versions/A/Support/mds)"
+   "why": "ran with the gate not met (free 57%, compressor 4799 MB; busy: system)"
   },
   {
    "step": "fillseq-100-rocksdb-r2",

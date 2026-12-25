@@ -34,7 +34,7 @@
     "battery_pct": "80",
     "charging": "true",
     "therm": "Note: No thermal warning level has been recorded Note: No performance warning level has been recorded Note: No CPU power status has been recorded ",
-    "top10": " %CPU    RSS COMM\n  1.0 283424 /Users/savi/Library/Application Support/Claude/claude-code/2.1.334/0a42002829ef/claude.app/Contents/MacOS/claude\n  1.0 384384 /Applications/Google Chrome.app/Contents/MacOS/Google Chrome\n  0.8  42240 /System/Library/DriverExtensions/com.apple.DriverKit-AppleBCMWLAN.dext/com.apple.DriverKit-AppleBCMWLAN\n  0.6 393296 /Applications/Claude.app/Contents/MacOS/Claude\n  0.4 357392 /Users/savi/Library/Application Support/Claude/claude-code/2.1.334/0a42002829ef/claude.app/Contents/MacOS/claude\n  0.4 220384 /Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Versions/158.0.8127.108/Helpers/Google Chrome Helper (Aperitif Renderer).app/Contents/MacOS/Google Chrome Helper (Aperitif Renderer)\n  0.2  55376 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer\n  0.2 276800 /Users/savi/Library/Application Support/Claude/claude-code/2.1.334/0a42002829ef/claude.app/Contents/MacOS/claude\n  0.2   7424 bash\n  0.1 266192 /Users/savi/Library/Application Support/Claude/claude-code/2.1.334/0a42002829ef/claude.app/Contents/MacOS/claude"
+    "top10": " %CPU    RSS COMM\n  1.0 283424 claude/session\n  1.0 384384 browser\n  0.8  42240 system\n  0.6 393296 claude/session\n  0.4 357392 claude/session\n  0.4 220384 browser\n  0.2  55376 system\n  0.2 276800 claude/session\n  0.2   7424 system\n  0.1 266192 claude/session"
   },
   "after": {
     "uptime": "19:32  up 3 days,  6:14, 1 user, load averages: 2.45 2.65 2.46",
@@ -47,6 +47,6 @@
     "battery_pct": "80",
     "charging": "true",
     "therm": "Note: No thermal warning level has been recorded Note: No performance warning level has been recorded Note: No CPU power status has been recorded ",
-    "top10": " %CPU    RSS COMM\n  2.2  12144 /usr/libexec/coreduetd\n  1.4  45840 /System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/Metadata.framework/Versions/A/Support/corespotlightd\n  1.3  41872 /System/Library/DriverExtensions/com.apple.DriverKit-AppleBCMWLAN.dext/com.apple.DriverKit-AppleBCMWLAN\n  1.0   5504 /usr/libexec/opendirectoryd\n  0.8 324032 /Users/savi/Library/Application Support/Claude/claude-code/2.1.334/0a42002829ef/claude.app/Contents/MacOS/claude\n  0.7 346336 /Applications/Claude.app/Contents/MacOS/Claude\n  0.6  40112 /System/Library/CoreServices/Finder.app/Contents/MacOS/Finder\n  0.6 282848 /Users/savi/Library/Application Support/Claude/claude-code/2.1.334/0a42002829ef/claude.app/Contents/MacOS/claude\n  0.5 284640 /Users/savi/Library/Application Support/Claude/claude-code/2.1.334/0a42002829ef/claude.app/Contents/MacOS/claude\n  0.5   3344 /usr/sbin/notifyd"
+    "top10": " %CPU    RSS COMM\n  2.2  12144 system\n  1.4  45840 system\n  1.3  41872 system\n  1.0   5504 system\n  0.8 324032 claude/session\n  0.7 346336 claude/session\n  0.6  40112 system\n  0.6 282848 claude/session\n  0.5 284640 claude/session\n  0.5   3344 system"
   }
 }

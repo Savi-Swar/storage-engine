@@ -271,9 +271,9 @@ writes](results/fillbench/2026-12-16-spin-handoff/outcome-reads.md)). Since then
 These steps ran in a benchmark slot with the other sessions on this laptop
 holding off timed work. Each step has a record of the machine before and
 after it in `results/slot/`. Four records list a foreign process:
-Claude.app (1.4 GB, 5.2% CPU) before the columnar load and again after
-the TPC-C attempt, Spotlight's mds_stores at 59% CPU right after the
-statistics query step, and a grep of this session's own at 99.6% CPU
+another agent session's process (1.4 GB, 5.2% CPU) before the columnar
+load and again after the TPC-C attempt, a system indexing process at 59% CPU right after
+the statistics query step, and a command of this session's own at 99.6% CPU
 after the RocksDB compaction run (stopped then). Nor was the machine
 fully quiet: 15 of the 19 steps started with the one-minute load above
 2.5, the quiet gate; the worst were backup run 1 (8.73) and the DuckDB
@@ -310,8 +310,8 @@ queries are at 0.01x to 0.67x of DuckDB's time over the two passes.
 
 The Dec 8 steps were not quiet. The first statistics pass started at a
 one-minute load of 5.45, right after the 41 s load step, and the second at
-7.34, right after DuckDB's run. A process of a Google app (the log cuts
-its path at `/Applications/Google`) was using 38% of a core before the
+7.34, right after DuckDB's run. A process of a desktop app (category other: the
+log cuts its path short) was using 38% of a core before the
 first pass and 70% before the second.
 
 **The scan under q4, again (Dec 24).** One more attempt, the prediction

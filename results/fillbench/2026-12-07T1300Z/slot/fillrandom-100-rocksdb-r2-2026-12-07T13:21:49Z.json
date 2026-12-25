@@ -36,7 +36,7 @@
     "battery_pct": "100",
     "charging": "true",
     "therm": "Note: No thermal warning level has been recorded Note: No performance warning level has been recorded Note: No CPU power status has been recorded ",
-    "top10": " %CPU    RSS COMM\n 22.8  58224 /opt/homebrew/Cellar/python@3.13/3.13.18/Frameworks/Python.framework/Versions/3.13/Resources/Python.app/Contents/MacOS/Python\n  1.3  39344 /opt/homebrew/bin/tailscaled\n  0.5  40336 /System/Library/DriverExtensions/com.apple.DriverKit-AppleBCMWLAN.dext/com.apple.DriverKit-AppleBCMWLAN\n  0.4   8576 /usr/libexec/trustd\n  0.4   1936 /usr/libexec/clocksyncd\n  0.4  16608 /usr/sbin/bluetoothd\n  0.2   7584 bash\n  0.2   6960 /usr/libexec/opendirectoryd\n  0.1  27472 /System/Library/CoreServices/ControlCenter.app/Contents/MacOS/ControlCenter\n  0.1   3712 /usr/sbin/notifyd"
+    "top10": " %CPU    RSS COMM\n 22.8  58224 other\n  1.3  39344 other\n  0.5  40336 system\n  0.4   8576 system\n  0.4   1936 system\n  0.4  16608 system\n  0.2   7584 system\n  0.2   6960 system\n  0.1  27472 system\n  0.1   3712 system"
   },
   "after": {
     "uptime": " 8:22  up 3 days, 19:04, 1 user, load averages: 2.92 2.28 2.22",
@@ -49,6 +49,6 @@
     "battery_pct": "100",
     "charging": "true",
     "therm": "Note: No thermal warning level has been recorded Note: No performance warning level has been recorded Note: No CPU power status has been recorded ",
-    "top10": " %CPU    RSS COMM\n  0.2  13856 /usr/libexec/locationd\n  0.2   4272 /usr/libexec/syspolicyd\n  0.1  16656 /usr/sbin/bluetoothd\n  0.1  14160 /usr/libexec/searchpartyd\n  0.1  17952 /usr/libexec/logd\n  0.1   3024 /System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/FSEvents.framework/Versions/A/Support/fseventsd\n  0.1   1936 /usr/libexec/clocksyncd\n  0.1  27472 /System/Library/CoreServices/ControlCenter.app/Contents/MacOS/ControlCenter\n  0.0    976 sleep\n  0.0  10000 /System/Library/PrivateFrameworks/WebPrivacy.framework/webprivacyd"
+    "top10": " %CPU    RSS COMM\n  0.2  13856 system\n  0.2   4272 system\n  0.1  16656 system\n  0.1  14160 system\n  0.1  17952 system\n  0.1   3024 system\n  0.1   1936 system\n  0.1  27472 system\n  0.0    976 system\n  0.0  10000 system"
   }
 }
