@@ -224,6 +224,11 @@ class AB(unittest.TestCase):
             ab.flagged({**on, "busy": busy}),
             ["busy: claude/session", "busy: system", "busy: x"],
         )
+        import host_categories
+
+        self.assertEqual(ab.CATEGORIES, host_categories.CATEGORIES)
+        for c in host_categories.CATEGORIES:
+            self.assertEqual(ab.flagged({**on, "busy": [f"60.0 10 {c}"]}), [f"busy: {c}"])
 
     def test_a_tag_that_names_the_wrong_engine_is_an_error(self):
         with self.assertRaises(SystemExit):

@@ -271,8 +271,8 @@ writes](results/fillbench/2026-12-16-spin-handoff/outcome-reads.md)). Since then
 These steps ran in a benchmark slot with the other sessions on this laptop
 holding off timed work. Each step has a record of the machine before and
 after it in `results/slot/`. Four records list a foreign process:
-a Claude session app (1.4 GB, 5.2% CPU) before the columnar load and again
-after the TPC-C attempt, a system indexing process at 59% CPU right after
+a claude/session process (1.4 GB, 5.2% CPU) before the columnar load and
+again after the TPC-C attempt, a system indexing process at 59% CPU right after
 the statistics query step, and a command of this session's own at 99.6% CPU
 after the RocksDB compaction run (stopped then). Nor was the machine
 fully quiet: 15 of the 19 steps started with the one-minute load above

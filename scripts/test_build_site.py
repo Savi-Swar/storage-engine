@@ -101,6 +101,15 @@ class Details(unittest.TestCase):
         self.assertEqual(build_site.process_label("claude/session"), "claude/session")
         self.assertEqual(build_site.process_label("system"), "system")
         self.assertEqual(build_site.process_label("/usr/libexec/x"), "x")
+        import host_categories
+
+        self.assertEqual(build_site.HOST_CATEGORIES, host_categories.CATEGORIES)
+        for c in host_categories.CATEGORIES:
+            self.assertEqual(build_site.process_label(c), c)
+        # The committed slot records list claude/session twice; the site keeps it whole.
+        _recs, _noisy, foreign = build_site.slot_conditions()
+        self.assertIn(("columnar-load", "before", "claude/session", "5.2%", "1404MB"), foreign)
+        self.assertIn(("tpcc-seed1", "after", "claude/session", "3.7%", "1367MB"), foreign)
 
     def test_foreign_processes_come_from_either_record_format(self):
         old = {"foreign": "10850 3.7% 1367MB /Applications/Example.app/Contents/MacOS/Example; "}

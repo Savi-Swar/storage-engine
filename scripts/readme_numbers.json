@@ -1617,7 +1617,7 @@
    ]
   },
   {
-   "text": "Four records list a foreign process: a Claude session app (1.4 GB, 5.2% CPU) before the columnar load and again after the TPC-C attempt, a system indexing process at 59% CPU right after the statistics query step, and a command of this session's own at 99.6% CPU after the RocksDB compaction run (stopped then).",
+   "text": "Four records list a foreign process: a claude/session process (1.4 GB, 5.2% CPU) before the columnar load and again after the TPC-C attempt, a system indexing process at 59% CPU right after the statistics query step, and a command of this session's own at 99.6% CPU after the RocksDB compaction run (stopped then).",
    "checks": [
     {
      "value": "1.4",
