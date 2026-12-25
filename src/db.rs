@@ -344,12 +344,20 @@ struct Pending {
     /// `(kind, key, value)`; a batch gets consecutive sequence numbers and
     /// becomes visible to readers all at once.
     ops: Vec<(Kind, Vec<u8>, Vec<u8>)>,
+    /// For each op, where its key goes in the memtable that was active
+    /// when this write queued (`MemTable::hint`); empty if none were made.
+    hints: Vec<crate::memtable::Hint>,
     done: Mutex<Option<Result<()>>>,
     cv: Cv,
     /// Set by the leader after it has stored the result in `done`, for a
     /// follower that is spinning rather than parked.
     ready: AtomicBool,
 }
+
+/// A write of more ops than this queues without hints: its searches would
+/// run one after another on the writer's thread, and the leader's own
+/// in-step search does better.
+const HINTED_OPS: usize = 4;
 
 fn clone_result(r: &Result<()>) -> Result<()> {
     match r {
@@ -1126,6 +1134,12 @@ impl DbInner {
         self.write_ops(vec![(kind, key.to_vec(), value.to_vec())])
     }
 
+    /// Whether writers search for their keys' places before they queue.
+    /// Off under a simulation, which replays one thread at a time.
+    fn hints_on(&self) -> bool {
+        !rt::simulated() && !crate::broken("no-insert-hints")
+    }
+
     fn write_ops(&self, ops: Vec<(Kind, Vec<u8>, Vec<u8>)>) -> Result<()> {
         if ops.is_empty() {
             return Ok(());
@@ -1144,8 +1158,18 @@ impl DbInner {
                 ));
             }
         }
+        // Find where each key goes now, on this thread, before queueing:
+        // the leader that commits this write then links it without a
+        // search of its own (`MemTable::insert_many`).
+        let hints = if ops.len() <= HINTED_OPS && self.hints_on() {
+            let mem = self.mem.read();
+            ops.iter().map(|(_, k, _)| mem.active.hint(k)).collect()
+        } else {
+            Vec::new()
+        };
         let me = Arc::new(Pending {
             ops,
+            hints,
             done: Mutex::new(None),
             cv: Cv::new(),
             ready: AtomicBool::new(false),
@@ -1254,6 +1278,9 @@ impl DbInner {
             ));
         }
         let flat = batch.iter().flat_map(|p| p.ops.iter());
+        let hints = batch
+            .iter()
+            .flat_map(|p| (0..p.ops.len()).map(move |i| p.hints.get(i)));
         if rt::io_fault("wal") {
             // Nothing reached the log or the memtable: the group fails whole.
             return Err(Error::Io(std::io::Error::other(
@@ -1274,11 +1301,12 @@ impl DbInner {
         let tm = timed.then(rt::now);
         let active = self.mem.read().active.clone();
         let mut bytes = 0usize;
-        for (i, (kind, k, v)) in flat.enumerate() {
-            let seq = base + 1 + i as u64;
-            active.insert(&make_internal_key(k, seq, *kind), v, seq);
+        // One call for the group: its keys search the skiplist in step
+        // (`MemTable::insert_many`).
+        active.insert_many(flat.zip(hints).enumerate().map(|(i, ((kind, k, v), h))| {
             bytes += k.len() + v.len();
-        }
+            (k.as_slice(), base + 1 + i as u64, *kind, v.as_slice(), h)
+        }));
         if let (Some(tw), Some(te), Some(tm)) = (tw, te, tm) {
             self.stats
                 .wp_wal_ns
