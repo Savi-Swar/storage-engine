@@ -785,7 +785,7 @@ mod tests {
                             _ => start.wrapping_sub(i) % 50_000,
                         };
                         seq += 1;
-                        let kind = if seq % 11 == 0 {
+                        let kind = if seq.is_multiple_of(11) {
                             Kind::Delete
                         } else {
                             Kind::Put
