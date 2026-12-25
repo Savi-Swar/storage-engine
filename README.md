@@ -431,8 +431,8 @@ median that is 6.5 times main (3,618 against 554). The median, 3,618, is
 runs passed the consistency check with 0 violations and 0 unknown
 outcomes. The third seed is flagged as unexplained: its drive completed
 441 full flushes a second against 261 in the other two, and main's third
-seed was also its highest. The host records show the display's window
-server busy from just before both third-seed runs and in no earlier
+seed was also its highest. The raw host records show display and desktop
+UI processes busy from just before both third-seed runs and in no earlier
 record, which fits the display waking; a probe minutes after the run did
 not show the faster drive, so that is not shown to be the cause. **No power was cut**: the option relies on
 a full flush on one file making durable what `fsync` already handed the

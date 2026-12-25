@@ -39,8 +39,8 @@ violations, 0 unknown outcomes, 0 transactions given up, no workload
 error. Every run's gate was met within 1 or 2 seconds of waiting
 (`scored/steps.tsv`). The laptop was on AC power with the lid open in
 every before and after record (`scored/*.host-categories.txt`), and the
-measured processes ran at nice 0 (`terminal_nice` 0 in each result; `ps`
-read during the first run's warmup).
+measured processes ran at nice 0 (`terminal_nice` 0 in each result, and
+`slot.sh` refuses to start unless its own nice value is 0).
 
 **The flush counts.** Every C run shows shared flushes above 0. B's
 result files have no `shared_flush` and no `shared_flushes_in_window`
@@ -63,23 +63,29 @@ say the same thing: the prediction was sized from runs on a loaded
 laptop, and on a quiet one the load had been costing C more than B.
 
 **Seed 3 is not explained.** In c-seed3 the drive completed 441 full
-flushes a second, where every probe (`explore/shared-flush-probe.txt`
-before the run, `explore/shared-flush-probe-after.txt` four minutes
-after it) and the other two C runs show 257 to 309 for one flusher at a
-time. The same run loaded its data in 1.3 s against 3.2 s in the other
+flushes a second. The other two C runs show 261. The probes
+(`explore/shared-flush-probe.txt` before the run,
+`explore/shared-flush-probe-after.txt` four minutes after it) show 257
+to 309 for one flusher at a time, except the first probe's two shared
+rows with 4 logs, which show 131 and 144 on a laptop at load 9. No row
+with one flusher at a time shows 441. The same run loaded its data in 1.3 s against 3.2 s in the other
 two C runs, so the drive was faster for that whole run, not only in the
 window. B's seed 3, the run just before it, was also B's highest (696
 against 533 and 554). The host records show one difference in those
 minutes (corrected 2026-12-24 22:59Z; this paragraph first said they
 show none): a system process is at 29% of a core in the record after
-b-seed2 (22:22:48Z), 34% before b-seed3 and 37% before c-seed3, and is
-not in the top ten of the seven records before that. The raw records, kept
-off the repo, name it as the display's window server, with the Dock and
-the brightness daemon beside it: the display woke and someone was at the
-laptop from about 22:22:48Z. Whether a lit display or a present user
-makes this drive finish flushes faster was not tested, and the probe
-four minutes after the run read 261 to 309 for one flusher, as before the
-run, so this is a recorded difference and not an explanation. So C's
+b-seed2 (22:22:48Z), 34% before b-seed3 and 37% before c-seed3. The
+committed records hold categories only, so they cannot say which system
+process that is, and earlier records have other system processes on top
+(54% before b-seed1). What follows rests on the raw records, kept off
+the repo: from 22:22:48Z the busy ones are display and desktop UI
+processes, which are in none of the seven records before that. That fits
+the display waking. Whether a lit display makes this drive finish
+flushes faster was not tested, and the probe four minutes after the run
+read 261 to 309 for one flusher, as before the run, so this is a
+recorded difference and not an explanation. (Reworded 2026-12-25 00:08Z: this
+paragraph named processes from the raw records and said more than the
+records show.) So C's
 three runs are two at about 3,600 and one at 6,424, and the median, 3,618, is the figure to quote; 6,424 is one run on a drive
 that was briefly faster for a reason this run did not record.
 
@@ -87,8 +93,12 @@ that was briefly faster for a reason this run did not record.
 
 The prediction says any stopped pass is named with what it had
 recorded. One was. I started the pass at 22:15:44Z and stopped it at
-22:16:58Z, during the first run's warmup: `ps` showed every measured
-process at nice 5, because I had started the wrapper as a background job
+22:16:58Z. By its records that was about 51 s into the first run's 60 s
+measured window, before the run wrote or printed any result: the run's
+before-record is at 22:15:49Z, the load took 7.4 s and the warmup is
+10 s. (Corrected 2026-12-25 00:08Z: this first said "during the first run's
+warmup".) I stopped it because `ps` showed every measured process at
+nice 5, because I had started the wrapper as a background job
 from zsh, which lowers the priority of background jobs. It had recorded
 no run: `stopped-pass/steps.tsv` holds the header line only, there is no
 result file, and `stopped-pass/b-seed1.stdout.txt` holds the two lines printed
