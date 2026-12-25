@@ -1,0 +1,5 @@
+== nostats-1 21:36:16Z 16:36  up 21 days,  3:18, 1 user, load averages: 5.90 5.75 7.29 busy 5.6
+== duckdb 21:36:24Z 16:36  up 21 days,  3:18, 1 user, load averages: 5.92 5.76 7.27 busy 5.0
+== nostats-2 21:36:32Z 16:36  up 21 days,  3:18, 1 user, load averages: 5.92 5.77 7.25 busy 4.3
+== stats 21:36:40Z 16:36  up 21 days,  3:18, 1 user, load averages: 6.41 5.87 7.28 busy 5.1
+== end 21:36:49Z 16:36  up 21 days,  3:18, 1 user, load averages: 6.43 5.89 7.27 busy 5.3

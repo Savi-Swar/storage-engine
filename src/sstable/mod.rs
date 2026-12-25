@@ -5,7 +5,7 @@ pub mod builder;
 pub mod reader;
 
 pub use builder::{TableBuilder, TableProps};
-pub use reader::{Table, TableIter};
+pub use reader::{Table, TableIter, TableKeyIter};
 
 /// Location of a block inside a table file.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

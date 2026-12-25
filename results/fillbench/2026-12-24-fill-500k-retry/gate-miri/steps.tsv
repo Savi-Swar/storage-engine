@@ -1,0 +1,4 @@
+step	rc	secs
+toolchain	0	8
+miri-setup	0	12
+miri	0	126

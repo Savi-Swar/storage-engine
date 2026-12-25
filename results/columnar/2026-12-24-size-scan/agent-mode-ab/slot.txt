@@ -1,0 +1,11 @@
+taken 2026-12-24T22:53:17Z: storage-engine 2026-12-24T22:53:17Z HARD duckdb q4 agent-env A/B (PR 196, unscored), about 5 min
+17:53  up 21 days,  4:35, 1 user, load averages: 6.39 6.93 6.52
+Now drawing from 'AC Power'
+  |   "AppleClamshellState" = No
+nice of this script:  0
+v2.0.1 (Cyanoptera) 8d78114e90
+7d0495ffdffe78ce2a26a19becd57a1eb886d4cf55ba678186506ea9bbf87a40  /opt/homebrew/bin/duckdb
+-rw-r--r--@ 1 savi  staff  7567847424 Dec  4 12:13 /Users/savi/Projects/storage-engine/bench-data/ticks.duckdb
+gate: waited 8 s, busy 1.0, quiet_gate_met true
+ab rc=0 2026-12-24T22:55:13Z busy after 1.8
+released 2026-12-24T22:55:14Z

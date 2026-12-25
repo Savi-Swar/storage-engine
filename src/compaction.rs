@@ -258,13 +258,23 @@ impl DbInner {
         let files = &v.levels[level];
         match self.opts.compaction_pick {
             CompactionPick::RoundRobin => {
-                // Start after the compact pointer, wrap around.
+                // Start after the compact pointer, wrap around. A file
+                // with nothing under it in the next level moves down
+                // without a rewrite, so those go first (in the same
+                // order); a trivial move does not advance the pointer
+                // (`compact_picked`), so the files that need a merge keep
+                // their turns.
                 let ptr = self.versions.compact_pointer(level);
                 let at = files
                     .iter()
                     .position(|f| ptr.is_empty() || f.meta.largest_user() > ptr.as_slice())
                     .unwrap_or(0);
-                files[at..].iter().chain(&files[..at]).cloned().collect()
+                let (free, rest): (Vec<_>, Vec<_>) = files[at..]
+                    .iter()
+                    .chain(&files[..at])
+                    .cloned()
+                    .partition(|f| self.moves_free(v, level, f));
+                free.into_iter().chain(rest).collect()
             }
             CompactionPick::MinOverlap => {
                 let mut scored: Vec<(f64, Arc<LiveFile>)> = files
@@ -286,6 +296,18 @@ impl DbInner {
                 scored.into_iter().map(|(_, f)| f).collect()
             }
         }
+    }
+
+    /// Would `f`, picked alone from `level`, be a trivial move: nothing
+    /// in the next level overlaps it and it may move unchanged?
+    fn moves_free(&self, v: &Version, level: usize, f: &Arc<LiveFile>) -> bool {
+        v.overlapping(
+            level + 1,
+            Some(f.meta.smallest_user()),
+            Some(f.meta.largest_user()),
+        )
+        .is_empty()
+            && self.movable(std::slice::from_ref(f))
     }
 
     fn compaction_for(
@@ -371,7 +393,11 @@ impl DbInner {
             (c, RunningGuard { inner: self, id })
         };
         let out_level = c.out_level;
-        if c.level > 0 && out_level > c.level {
+        let trivial = out_level > c.level && c.parents.is_empty() && self.movable(&c.inputs);
+        // A trivial move leaves the pointer where it is: round-robin takes
+        // free moves out of turn, and the next merge is still the file
+        // after the pointer.
+        if c.level > 0 && out_level > c.level && !trivial {
             let hi = c
                 .inputs
                 .iter()
@@ -382,7 +408,7 @@ impl DbInner {
         }
 
         // Trivial move: nothing to merge with, so just re-point the files.
-        if out_level > c.level && c.parents.is_empty() && self.movable(&c.inputs) {
+        if trivial {
             let mut edit = VersionEdit::default();
             for f in &c.inputs {
                 edit.deleted.push((c.level, f.meta.number));

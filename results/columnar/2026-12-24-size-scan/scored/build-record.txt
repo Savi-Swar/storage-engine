@@ -1,0 +1,7 @@
+== /Users/savi/Projects/.storage-session-tools/wt-colscan at 2026-12-24T21:56:06Z
+git rev-parse HEAD: a10120e42cfd9cd18219d4d23e951caaf611cc3f
+git status --porcelain: []
+cargo: cargo 1.101.0 (6b5fa4792 2026-12-16) / rustc 1.101.0 (4fe83d837 2026-12-22)
+e936bce2654ec43cddc4e0c455e7500ef2a15ec190c6da71fc4e1d99ea119af0  target/release/tsbench
+== copy
+e936bce2654ec43cddc4e0c455e7500ef2a15ec190c6da71fc4e1d99ea119af0  /Users/savi/Projects/.storage-session-tools/colscan-bins/tsbench
