@@ -301,8 +301,8 @@ the scan's speed.
 Both systems returned the same answer to every query. DuckDB's times are
 whole milliseconds, so the ratios of the small queries are coarse. The
 steps were not quiet: one-minute loads of 5.45 to 7.34 (the 41 s load step
-ran just before), a process of a Google app at 34% to 73% of a core (the
-log cuts its path at `/Applications/Google`) and WindowServer at 41% to
+ran just before), a process of a desktop app at 34% to 73% of a core (category other:
+the log cuts its path short) and the display server at 41% to
 50% (`*.steps.txt`, the state before and after each step).
 
 In those runs q4 ran `summary` over whole chunk values. It now runs

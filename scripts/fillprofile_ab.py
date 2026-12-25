@@ -23,6 +23,8 @@ import statistics as st
 import sys
 from pathlib import Path
 
+CATEGORIES = ("claude/session", "build/compile", "browser", "docker/vm", "system", "other")
+
 
 def flagged(before: dict, after: dict | None = None) -> list[str]:
     why = []
@@ -31,7 +33,11 @@ def flagged(before: dict, after: dict | None = None) -> list[str]:
     for b in before["busy"]:
         # "<%cpu> <rss KB> <path>": listed for CPU over 50% or 1 GB resident.
         kind = "busy" if float(b.split()[0]) > 50 else "resident"
-        why.append(f"{kind}: {b.split('/')[-1].strip()}")
+        cmd = b.split(None, 2)[2].strip()
+        # Committed records name a process category (scripts/host_categories.py),
+        # older raw ones a path: keep a category whole, else the last path part.
+        name = cmd if cmd in CATEGORIES else cmd.split("/")[-1].strip()
+        why.append(f"{kind}: {name}")
     after = after or {}
     if before.get("on_ac") is False or after.get("on_ac") is False:
         why.append("on battery")

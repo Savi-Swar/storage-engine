@@ -455,7 +455,7 @@
   },
   {
    "step": "fillrandom-100-rocksdb-r3",
-   "why": "ran with the gate not met (free 59%, compressor 4350 MB; busy: /usr/libexec/signpost_reporter\n/System/Library/Frameworks/CoreSpotlight.framework/spotlightknowledged)"
+   "why": "ran with the gate not met (free 59%, compressor 4350 MB; busy: system\nsystem)"
   },
   {
    "step": "fillrandom-100-lsm-r3",

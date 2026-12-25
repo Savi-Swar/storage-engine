@@ -36,7 +36,7 @@
     "battery_pct": "100",
     "charging": "true",
     "therm": "Note: No thermal warning level has been recorded Note: No performance warning level has been recorded Note: No CPU power status has been recorded ",
-    "top10": " %CPU    RSS COMM\n  2.6 149344 /Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Versions/158.0.8127.108/Helpers/Google Chrome Helper (Aperitif Renderer).app/Contents/MacOS/Google Chrome Helper (Aperitif Renderer)\n  0.7 378928 /Applications/Google Chrome.app/Contents/MacOS/Google Chrome\n  0.5  16576 /usr/sbin/bluetoothd\n  0.3  18640 /usr/libexec/sharingd\n  0.3    976 sleep\n  0.3   8928 /usr/libexec/rapportd\n  0.2   7664 bash\n  0.2   7184 /usr/libexec/opendirectoryd\n  0.1 104256 /Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Versions/158.0.8127.108/Helpers/Google Chrome Helper (Aperitif).app/Contents/MacOS/Google Chrome Helper (Aperitif)\n  0.1   5424 /usr/libexec/nearbyd"
+    "top10": " %CPU    RSS COMM\n  2.6 149344 browser\n  0.7 378928 browser\n  0.5  16576 system\n  0.3  18640 system\n  0.3    976 system\n  0.3   8928 system\n  0.2   7664 system\n  0.2   7184 system\n  0.1 104256 browser\n  0.1   5424 system"
   },
   "after": {
     "uptime": " 8:18  up 3 days, 19 hrs, 1 user, load averages: 2.18 2.08 2.16",
@@ -49,6 +49,6 @@
     "battery_pct": "100",
     "charging": "true",
     "therm": "Note: No thermal warning level has been recorded Note: No performance warning level has been recorded Note: No CPU power status has been recorded ",
-    "top10": " %CPU    RSS COMM\n  0.6  15904 /usr/sbin/bluetoothd\n  0.4  18160 /usr/libexec/sharingd\n  0.3   8832 /usr/libexec/rapportd\n  0.3   4016 /usr/libexec/symptomsd\n  0.2   4016 /usr/libexec/syspolicyd\n  0.2  40512 /System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/Metadata.framework/Versions/A/Support/mds_stores\n  0.2  23392 /Applications/Raycast.app/Contents/MacOS/Raycast\n  0.1   1984 /usr/libexec/clocksyncd\n  0.1   2736 /System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/FSEvents.framework/Versions/A/Support/fseventsd\n  0.1   5232 /usr/libexec/nearbyd"
+    "top10": " %CPU    RSS COMM\n  0.6  15904 system\n  0.4  18160 system\n  0.3   8832 system\n  0.3   4016 system\n  0.2   4016 system\n  0.2  40512 system\n  0.2  23392 other\n  0.1   1984 system\n  0.1   2736 system\n  0.1   5232 system"
   }
 }

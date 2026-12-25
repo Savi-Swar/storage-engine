@@ -12,12 +12,12 @@
    "cpu_clean": false,
    "flags": {
     "a": [
-     "busy: Google Chrome Helper (Aperitif Renderer)",
-     "busy: Google Chrome Helper (Aperitif Renderer)",
-     "resident: Claude Helper (Renderer)"
+     "busy: browser",
+     "busy: browser",
+     "resident: claude/session"
     ],
     "b": [
-     "resident: Claude Helper (Renderer)"
+     "resident: claude/session"
     ]
    }
   },
@@ -30,10 +30,10 @@
    "cpu_clean": false,
    "flags": {
     "a": [
-     "busy: FPCKService"
+     "busy: system"
     ],
     "b": [
-     "resident: Claude Helper (Renderer)"
+     "resident: claude/session"
     ]
    }
   },
@@ -47,7 +47,7 @@
    "flags": {
     "a": [],
     "b": [
-     "resident: Claude Helper (Renderer)"
+     "resident: claude/session"
     ]
    }
   },
@@ -61,7 +61,7 @@
    "flags": {
     "a": [],
     "b": [
-     "resident: Claude Helper (Renderer)"
+     "resident: claude/session"
     ]
    }
   },
@@ -75,11 +75,11 @@
    "flags": {
     "a": [
      "start load 10.84",
-     "resident: Claude Helper (Renderer)"
+     "resident: claude/session"
     ],
     "b": [
      "start load 3.16",
-     "resident: Claude Helper (Renderer)"
+     "resident: claude/session"
     ]
    }
   },
@@ -105,11 +105,11 @@
    "flags": {
     "a": [
      "start load 3.22",
-     "resident: Claude Helper (Renderer)"
+     "resident: claude/session"
     ],
     "b": [
      "start load 3.03",
-     "resident: Claude Helper (Renderer)"
+     "resident: claude/session"
     ]
    }
   },
@@ -135,7 +135,7 @@
    "flags": {
     "a": [],
     "b": [
-     "resident: Claude Helper (Renderer)"
+     "resident: claude/session"
     ]
    }
   },
@@ -148,7 +148,7 @@
    "cpu_clean": false,
    "flags": {
     "a": [
-     "resident: Claude Helper (Renderer)",
+     "resident: claude/session",
      "on battery"
     ],
     "b": []
@@ -177,10 +177,10 @@
    "cpu_clean": false,
    "flags": {
     "a": [
-     "busy: Google Chrome Helper (Aperitif Renderer)"
+     "busy: browser"
     ],
     "b": [
-     "resident: Claude Helper (Renderer)"
+     "resident: claude/session"
     ]
    }
   },
@@ -193,10 +193,10 @@
    "cpu_clean": false,
    "flags": {
     "a": [
-     "resident: Claude Helper (Renderer)"
+     "resident: claude/session"
     ],
     "b": [
-     "busy: Python"
+     "busy: other"
     ]
    }
   },
@@ -210,13 +210,13 @@
    "flags": {
     "a": [
      "start load 3.09",
-     "busy: photolibraryd",
-     "busy: Google Chrome Helper (Aperitif Renderer)",
-     "busy: mstreamd"
+     "busy: system",
+     "busy: browser",
+     "busy: system"
     ],
     "b": [
      "start load 6.57",
-     "busy: Claude Helper (Renderer)"
+     "busy: claude/session"
     ]
    }
   }
@@ -308,28 +308,28 @@
     "round": 1,
     "writes_per_sec": 369469.4237305509,
     "flags": [
-     "resident: Claude Helper (Renderer)"
+     "resident: claude/session"
     ]
    },
    {
     "round": 2,
     "writes_per_sec": 398277.0154562842,
     "flags": [
-     "resident: Claude Helper (Renderer)"
+     "resident: claude/session"
     ]
    },
    {
     "round": 3,
     "writes_per_sec": 426082.86875818705,
     "flags": [
-     "resident: Claude Helper (Renderer)"
+     "resident: claude/session"
     ]
    },
    {
     "round": 4,
     "writes_per_sec": 383499.0941982453,
     "flags": [
-     "resident: Claude Helper (Renderer)"
+     "resident: claude/session"
     ]
    },
    {
@@ -360,14 +360,14 @@
     "round": 9,
     "writes_per_sec": 333674.3601245647,
     "flags": [
-     "resident: Claude Helper (Renderer)"
+     "resident: claude/session"
     ]
    },
    {
     "round": 10,
     "writes_per_sec": 436250.64843716985,
     "flags": [
-     "resident: Claude Helper (Renderer)",
+     "resident: claude/session",
      "on battery"
     ]
    },

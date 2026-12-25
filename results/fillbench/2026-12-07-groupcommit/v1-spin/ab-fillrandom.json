@@ -108,7 +108,7 @@
     ],
     "b": [
      "start load 3.39",
-     "busy: Claude Helper (Renderer)",
+     "busy: claude/session",
      "on battery"
     ]
    }
@@ -155,7 +155,7 @@
     "round": 2,
     "writes_per_sec": 383445.520151637,
     "flags": [
-     "busy: Claude Helper (Renderer)",
+     "busy: claude/session",
      "on battery"
     ]
    },
@@ -186,7 +186,7 @@
     "round": 6,
     "writes_per_sec": 295644.7436356636,
     "flags": [
-     "busy: Claude Helper (Renderer)",
+     "busy: claude/session",
      "on battery"
     ]
    },

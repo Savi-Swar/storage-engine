@@ -36,7 +36,7 @@
     "battery_pct": "100",
     "charging": "true",
     "therm": "Note: No thermal warning level has been recorded Note: No performance warning level has been recorded Note: No CPU power status has been recorded ",
-    "top10": " %CPU    RSS COMM\n  1.2   7040 /usr/libexec/opendirectoryd\n  0.7   3680 /usr/sbin/notifyd\n  0.4   7856 /usr/libexec/trustd\n  0.4  12176 /usr/libexec/searchpartyd\n  0.4  14336 /usr/libexec/locationd\n  0.3  16480 /usr/sbin/bluetoothd\n  0.3   2288 bash\n  0.3 225104 /Users/savi/Library/Application Support/Claude/claude-code/2.1.334/0a42002829ef/claude.app/Contents/MacOS/claude\n  0.2  17856 /sbin/launchd\n  0.2   7552 bash"
+    "top10": " %CPU    RSS COMM\n  1.2   7040 system\n  0.7   3680 system\n  0.4   7856 system\n  0.4  12176 system\n  0.4  14336 system\n  0.3  16480 system\n  0.3   2288 system\n  0.3 225104 claude/session\n  0.2  17856 system\n  0.2   7552 system"
   },
   "after": {
     "uptime": " 8:17  up 3 days, 18:59, 1 user, load averages: 2.95 2.18 2.21",
@@ -49,6 +49,6 @@
     "battery_pct": "100",
     "charging": "true",
     "therm": "Note: No thermal warning level has been recorded Note: No performance warning level has been recorded Note: No CPU power status has been recorded ",
-    "top10": " %CPU    RSS COMM\n  1.0  17904 /sbin/launchd\n  1.0 196800 /Users/savi/Library/Application Support/Claude/claude-code/2.1.334/0a42002829ef/claude.app/Contents/MacOS/claude\n  0.8  14384 /usr/libexec/locationd\n  0.5  16576 /usr/sbin/bluetoothd\n  0.4   9216 /usr/libexec/PerfPowerServices\n  0.2   4368 /usr/libexec/syspolicyd\n  0.1  20368 /System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/Metadata.framework/Versions/A/Support/mdworker_shared\n  0.1  27872 /System/Library/CoreServices/ControlCenter.app/Contents/MacOS/ControlCenter\n  0.1  12208 /System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/Metadata.framework/Versions/A/Support/mds\n  0.1  41200 /System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/Metadata.framework/Versions/A/Support/mds_stores"
+    "top10": " %CPU    RSS COMM\n  1.0  17904 system\n  1.0 196800 claude/session\n  0.8  14384 system\n  0.5  16576 system\n  0.4   9216 system\n  0.2   4368 system\n  0.1  20368 system\n  0.1  27872 system\n  0.1  12208 system\n  0.1  41200 system"
   }
 }

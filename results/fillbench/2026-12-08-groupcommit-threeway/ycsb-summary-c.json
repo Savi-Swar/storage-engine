@@ -39,7 +39,7 @@
      "read_p99_us": 18.255,
      "ops_per_sec": 436975.7120889456,
      "flags": [
-      "resident: Claude Helper (Renderer)"
+      "resident: claude/session"
      ]
     },
     {
@@ -185,7 +185,7 @@
      "read_p99_us": 12.503,
      "ops_per_sec": 1992641.3429025335,
      "flags": [
-      "resident: Claude Helper (Renderer)"
+      "resident: claude/session"
      ]
     },
     {
@@ -331,7 +331,7 @@
      "read_p99_us": 9.591,
      "ops_per_sec": 1839958.9873141728,
      "flags": [
-      "resident: Claude Helper (Renderer)"
+      "resident: claude/session"
      ]
     },
     {
@@ -477,7 +477,7 @@
      "read_p99_us": 11.631,
      "ops_per_sec": 2208274.11027405,
      "flags": [
-      "resident: Claude Helper (Renderer)"
+      "resident: claude/session"
      ]
     },
     {
@@ -623,7 +623,7 @@
      "read_p99_us": 17.423,
      "ops_per_sec": 413150.56889120827,
      "flags": [
-      "resident: Claude Helper (Renderer)"
+      "resident: claude/session"
      ]
     },
     {

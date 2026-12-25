@@ -12,7 +12,7 @@
     "uptime": "12:10  up 22:52, 1 user, load averages: 4.08 3.95 4.16",
     "free_pct": "77",
     "swap_used_mb": "4146",
-    "foreign": "10850 5.2% 1404MB /Applications/Claude.app/Contents/Frameworks/Claude; "
+    "foreign": "10850 5.2% 1404MB claude/session; "
   },
   "after": {
     "uptime": "12:11  up 22:53, 1 user, load averages: 4.09 3.94 4.14",

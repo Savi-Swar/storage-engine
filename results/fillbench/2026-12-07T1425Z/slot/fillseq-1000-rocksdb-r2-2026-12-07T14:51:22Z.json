@@ -36,7 +36,7 @@
     "battery_pct": "100",
     "charging": "true",
     "therm": "Note: No thermal warning level has been recorded Note: No performance warning level has been recorded Note: No CPU power status has been recorded ",
-    "top10": " %CPU    RSS COMM\n  1.8   6864 /usr/libexec/PerfPowerServices\n  1.7 340192 /Applications/Google Chrome.app/Contents/MacOS/Google Chrome\n  0.4  42368 /System/Library/DriverExtensions/com.apple.DriverKit-AppleBCMWLAN.dext/com.apple.DriverKit-AppleBCMWLAN\n  0.3 403888 /Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Versions/158.0.8127.108/Helpers/Google Chrome Helper (Aperitif Renderer).app/Contents/MacOS/Google Chrome Helper (Aperitif Renderer)\n  0.3  16368 /usr/sbin/bluetoothd\n  0.2   7536 bash\n  0.2  39264 /opt/homebrew/bin/tailscaled\n  0.1   6304 /usr/libexec/opendirectoryd\n  0.1  25024 /System/Library/CoreServices/Finder.app/Contents/MacOS/Finder\n  0.1  10384 /usr/libexec/rapportd"
+    "top10": " %CPU    RSS COMM\n  1.8   6864 system\n  1.7 340192 browser\n  0.4  42368 system\n  0.3 403888 browser\n  0.3  16368 system\n  0.2   7536 system\n  0.2  39264 other\n  0.1   6304 system\n  0.1  25024 system\n  0.1  10384 system"
   },
   "after": {
     "uptime": " 9:51  up 3 days, 20:33, 1 user, load averages: 1.67 1.92 1.94",
@@ -49,6 +49,6 @@
     "battery_pct": "100",
     "charging": "true",
     "therm": "Note: No thermal warning level has been recorded Note: No performance warning level has been recorded Note: No CPU power status has been recorded ",
-    "top10": " %CPU    RSS COMM\n  4.2  16288 /System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/Metadata.framework/Versions/A/Support/mdworker_shared\n  1.1   5664 /usr/libexec/opendirectoryd\n  0.9  19104 /System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/Metadata.framework/Versions/A/Support/mdworker_shared\n  0.7  15936 /usr/sbin/bluetoothd\n  0.5  16720 /sbin/launchd\n  0.5   3696 /usr/sbin/notifyd\n  0.5  13232 /usr/libexec/searchpartyd\n  0.5  15072 /usr/libexec/locationd\n  0.5  11792 /usr/libexec/logd\n  0.3   2368 bash"
+    "top10": " %CPU    RSS COMM\n  4.2  16288 system\n  1.1   5664 system\n  0.9  19104 system\n  0.7  15936 system\n  0.5  16720 system\n  0.5   3696 system\n  0.5  13232 system\n  0.5  15072 system\n  0.5  11792 system\n  0.3   2368 system"
   }
 }

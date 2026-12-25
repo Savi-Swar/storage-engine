@@ -36,7 +36,7 @@
     "battery_pct": "100",
     "charging": "true",
     "therm": "Note: No thermal warning level has been recorded Note: No performance warning level has been recorded Note: No CPU power status has been recorded ",
-    "top10": " %CPU    RSS COMM\n  1.1   7904 /usr/libexec/opendirectoryd\n  0.9   3952 /usr/sbin/notifyd\n  0.6  16272 /usr/sbin/bluetoothd\n  0.4   2288 bash\n  0.4  16640 /usr/libexec/logd\n  0.3  18736 /usr/libexec/sharingd\n  0.3  18976 /sbin/launchd\n  0.3 100944 /Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Versions/158.0.8127.108/Helpers/Google Chrome Helper (Aperitif).app/Contents/MacOS/Google Chrome Helper (Aperitif)\n  0.3   9600 /usr/libexec/rapportd\n  0.2   7344 bash"
+    "top10": " %CPU    RSS COMM\n  1.1   7904 system\n  0.9   3952 system\n  0.6  16272 system\n  0.4   2288 system\n  0.4  16640 system\n  0.3  18736 system\n  0.3  18976 system\n  0.3 100944 browser\n  0.3   9600 system\n  0.2   7344 system"
   },
   "after": {
     "uptime": " 8:41  up 3 days, 19:23, 1 user, load averages: 2.13 2.30 2.19",
@@ -49,6 +49,6 @@
     "battery_pct": "100",
     "charging": "true",
     "therm": "Note: No thermal warning level has been recorded Note: No performance warning level has been recorded Note: No CPU power status has been recorded ",
-    "top10": " %CPU    RSS COMM\n  2.6  12688 /usr/libexec/airportd\n  1.0   5984 /usr/libexec/opendirectoryd\n  0.9   3552 /usr/sbin/notifyd\n  0.9  39216 /System/Library/DriverExtensions/com.apple.DriverKit-AppleBCMWLAN.dext/com.apple.DriverKit-AppleBCMWLAN\n  0.7  11568 /usr/libexec/locationd\n  0.7  83376 /Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Versions/158.0.8127.108/Helpers/Google Chrome Helper (Aperitif).app/Contents/MacOS/Google Chrome Helper (Aperitif)\n  0.6   3584 /usr/libexec/symptomsd\n  0.4  10560 /usr/libexec/logd\n  0.4 208944 /Users/savi/Library/Application Support/Claude/claude-code/2.1.334/0a42002829ef/claude.app/Contents/MacOS/claude\n  0.4 248736 /Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
+    "top10": " %CPU    RSS COMM\n  2.6  12688 system\n  1.0   5984 system\n  0.9   3552 system\n  0.9  39216 system\n  0.7  11568 system\n  0.7  83376 browser\n  0.6   3584 system\n  0.4  10560 system\n  0.4 208944 claude/session\n  0.4 248736 browser"
   }
 }

@@ -36,7 +36,7 @@
     "battery_pct": "100",
     "charging": "true",
     "therm": "Note: No thermal warning level has been recorded Note: No performance warning level has been recorded Note: No CPU power status has been recorded ",
-    "top10": " %CPU    RSS COMM\n  8.4  34304 /System/Library/CoreServices/loginwindow.app/Contents/MacOS/loginwindow\n  1.4  27792 /System/Library/CoreServices/ControlCenter.app/Contents/MacOS/ControlCenter\n  1.2   7008 /usr/libexec/opendirectoryd\n  0.6  18224 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer\n  0.5  45360 Raycast Backend\n  0.2   7520 bash\n  0.1  25392 /usr/libexec/airportd\n  0.1   3680 /usr/sbin/notifyd\n  0.1   1968 /usr/libexec/clocksyncd\n  0.1  18144 /usr/libexec/logd"
+    "top10": " %CPU    RSS COMM\n  8.4  34304 system\n  1.4  27792 system\n  1.2   7008 system\n  0.6  18224 system\n  0.5  45360 other\n  0.2   7520 system\n  0.1  25392 system\n  0.1   3680 system\n  0.1   1968 system\n  0.1  18144 system"
   },
   "after": {
     "uptime": " 8:15  up 3 days, 18:57, 1 user, load averages: 2.91 2.20 2.24",
@@ -49,6 +49,6 @@
     "battery_pct": "100",
     "charging": "true",
     "therm": "Note: No thermal warning level has been recorded Note: No performance warning level has been recorded Note: No CPU power status has been recorded ",
-    "top10": " %CPU    RSS COMM\n  1.4  14208 /usr/libexec/locationd\n  0.6 257712 /Users/savi/Library/Application Support/Claude/claude-code/2.1.334/0a42002829ef/claude.app/Contents/MacOS/claude\n  0.4  16224 /usr/sbin/bluetoothd\n  0.2   4352 /usr/libexec/syspolicyd\n  0.2  11856 /usr/libexec/searchpartyd\n  0.1   8576 /usr/libexec/PerfPowerServices\n  0.1   8720 /usr/libexec/rapportd\n  0.1   7536 bash\n  0.1  40240 /System/Library/DriverExtensions/com.apple.DriverKit-AppleBCMWLAN.dext/com.apple.DriverKit-AppleBCMWLAN\n  0.1 101376 /Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Versions/158.0.8127.108/Helpers/Google Chrome Helper (Aperitif).app/Contents/MacOS/Google Chrome Helper (Aperitif)"
+    "top10": " %CPU    RSS COMM\n  1.4  14208 system\n  0.6 257712 claude/session\n  0.4  16224 system\n  0.2   4352 system\n  0.2  11856 system\n  0.1   8576 system\n  0.1   8720 system\n  0.1   7536 system\n  0.1  40240 system\n  0.1 101376 browser"
   }
 }
