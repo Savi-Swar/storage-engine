@@ -32,6 +32,13 @@ pub struct EngineConfig {
     /// wakeup stops them all: a deadlock, not a stall that a later group's
     /// broadcast happens to end.
     pub lockstep: bool,
+    /// Chance, per million, that a failpoint crashes the node (`crash`
+    /// scenarios). Nonzero runs the crash scenario: distinct keys per
+    /// writer, a crash, a reboot, and a check of what recovered.
+    pub crash_per_million: u64,
+    /// `SyncPolicy::Always` (WAL written under the writer lock) rather than
+    /// `Never` (WAL slots written outside it).
+    pub sync: bool,
 }
 
 impl EngineConfig {
@@ -44,6 +51,29 @@ impl EngineConfig {
             flush_per_million: 0,
             memtable_size: 1 << 10,
             lockstep: true,
+            crash_per_million: 0,
+            sync: false,
+        }
+    }
+
+    /// The `crash` and `crash-sync` scenarios. Writers put distinct keys
+    /// in order (each writer's n-th key after its (n-1)-th is
+    /// acknowledged) while the node may crash at the WAL failpoints, as at
+    /// a slot reserved and not yet written. After a reboot each writer's
+    /// recovered keys must be a prefix of its puts, holding every put it
+    /// was told succeeded and at most the one it had in flight: a write
+    /// acknowledged behind a hole in the log, which recovery stops at,
+    /// would be missing.
+    pub fn crash(sync: bool) -> Self {
+        EngineConfig {
+            name: if sync { "crash-sync" } else { "crash" },
+            writers: 4,
+            puts: 50,
+            flush_per_million: 30_000,
+            memtable_size: 1 << 10,
+            lockstep: false,
+            crash_per_million: 15_000,
+            sync,
         }
     }
 }
@@ -57,6 +87,8 @@ impl Default for EngineConfig {
             flush_per_million: 250_000,
             memtable_size: 1 << 10,
             lockstep: false,
+            crash_per_million: 0,
+            sync: false,
         }
     }
 }
@@ -83,7 +115,7 @@ struct Counts {
 /// Run one seed. `dir` is an empty scratch directory.
 pub fn run(seed: u64, cfg: &EngineConfig, dir: &Path) -> EngineOutcome {
     let mut wc = WorldConfig::new(seed);
-    wc.failpoint_crash_per_million = 0;
+    wc.failpoint_crash_per_million = cfg.crash_per_million;
     let world = World::new(wc);
     let w = world.clone();
     let name = cfg.name;
@@ -91,7 +123,11 @@ pub fn run(seed: u64, cfg: &EngineConfig, dir: &Path) -> EngineOutcome {
     let dir: PathBuf = dir.to_path_buf();
     let counts = Arc::new(Counts::default());
     let c = counts.clone();
-    let finished = world.run(move || drive(&w, &cfg, &dir, c));
+    let finished = if cfg.crash_per_million > 0 {
+        world.run(move || drive_crash(&w, &cfg, &dir, c))
+    } else {
+        world.run(move || drive(&w, &cfg, &dir, c))
+    };
     let mut failure = world.failure();
     if failure.is_none() {
         if let Err(e) = finished {
@@ -202,5 +238,145 @@ fn drive(
     match rt::recv(&rx) {
         Ok(r) => r,
         Err(_) => Err("the engine thread stopped".into()),
+    }
+}
+
+fn crash_key(writer: usize, n: u64) -> String {
+    format!("w{writer}-{n:06}")
+}
+
+/// The crash scenarios (`EngineConfig::crash`).
+fn drive_crash(
+    world: &Arc<World>,
+    cfg: &EngineConfig,
+    dir: &Path,
+    counts: Arc<Counts>,
+) -> Result<(), String> {
+    let path = dir.join("db");
+    let opts = Options {
+        memtable_size: cfg.memtable_size,
+        sync: if cfg.sync {
+            crate::SyncPolicy::Always
+        } else {
+            crate::SyncPolicy::Never
+        },
+        ..Options::default()
+    };
+    let acked: Arc<Vec<AtomicU64>> =
+        Arc::new((0..cfg.writers).map(|_| AtomicU64::new(0)).collect());
+    let mut rng = world.fault_rng();
+    let rngs: Vec<_> = (0..cfg.writers).map(|_| rng.fork()).collect();
+
+    // The first incarnation writes until it finishes or crashes.
+    let k = world.boot(1);
+    let (tx, rx) = mpsc::channel::<Result<(), String>>();
+    {
+        let (path, opts, cfg, acked, counts, w) = (
+            path.clone(),
+            opts.clone(),
+            cfg.clone(),
+            acked.clone(),
+            counts.clone(),
+            world.clone(),
+        );
+        rt::with_hooks(world.hooks(Some(k)), move || {
+            rt::spawn("engine".into(), move || {
+                let r = (|| {
+                    let db = Arc::new(Db::open(&path, opts).map_err(|e| e.to_string())?);
+                    let mut writers = Vec::new();
+                    for (i, mut rng) in rngs.into_iter().enumerate() {
+                        let (db, cfg, acked, counts, w) = (
+                            db.clone(),
+                            cfg.clone(),
+                            acked.clone(),
+                            counts.clone(),
+                            w.clone(),
+                        );
+                        let h = rt::spawn(format!("writer-{i}"), move || {
+                            for n in 0..cfg.puts {
+                                db.put(crash_key(i, n).as_bytes(), &value(i, n))
+                                    .expect("put");
+                                acked[i].store(n + 1, Ordering::SeqCst);
+                                counts.puts.fetch_add(1, Ordering::SeqCst);
+                                if rng.chance(cfg.flush_per_million) {
+                                    db.flush().expect("flush");
+                                    counts.flushes.fetch_add(1, Ordering::SeqCst);
+                                    w.note(0xf1 ^ ((i as u64) << 32) ^ n);
+                                }
+                            }
+                        })
+                        .map_err(|e| e.to_string())?;
+                        writers.push(h);
+                    }
+                    for h in writers {
+                        rt::join(h).map_err(|_| "a writer panicked".to_string())?;
+                    }
+                    Ok(())
+                })();
+                let _ = tx.send(r);
+            })
+            .expect("spawn engine thread");
+        });
+    }
+    loop {
+        match rx.try_recv() {
+            Ok(r) => {
+                r?;
+                break;
+            }
+            Err(mpsc::TryRecvError::Empty) if world.is_alive(1) => {
+                rt::sleep(std::time::Duration::from_millis(1))
+            }
+            Err(_) => break,
+        }
+    }
+    // Crash it now if it finished (nothing was flushed at the end), and
+    // let no failpoint crash the reboot.
+    world.crash(1);
+    world.stop_io_faults();
+    let acked: Vec<u64> = acked.iter().map(|a| a.load(Ordering::SeqCst)).collect();
+    world.note(acked.iter().fold(0, |x, a| x.rotate_left(7) ^ a));
+
+    let k = world.boot(1);
+    let (tx, rx) = mpsc::channel::<Result<(), String>>();
+    let cfg = cfg.clone();
+    rt::with_hooks(world.hooks(Some(k)), move || {
+        rt::spawn("recover".into(), move || {
+            let r = (|| {
+                let db = Db::open(&path, opts).map_err(|e| e.to_string())?;
+                for (i, &acked) in acked.iter().enumerate() {
+                    let mut got = 0u64;
+                    for n in 0..cfg.puts {
+                        match db
+                            .get(crash_key(i, n).as_bytes())
+                            .map_err(|e| e.to_string())?
+                        {
+                            Some(v) if got == n && v == value(i, n) => got += 1,
+                            Some(v) if v != value(i, n) => {
+                                return Err(format!("{} reads a wrong value", crash_key(i, n)))
+                            }
+                            Some(_) => {
+                                return Err(format!(
+                                    "writer {i}: put {n} recovered but put {got} did not"
+                                ))
+                            }
+                            None => {}
+                        }
+                    }
+                    if got < acked || got > acked + 1 {
+                        return Err(format!(
+                            "writer {i}: {got} puts recovered, {acked} were acknowledged"
+                        ));
+                    }
+                }
+                Ok(())
+            })();
+            let _ = tx.send(r);
+        })
+        .expect("spawn recover thread");
+    });
+    match rt::recv(&rx) {
+        Ok(r) => r,
+        Err(_) => Err("the recover thread stopped".into()),
     }
 }

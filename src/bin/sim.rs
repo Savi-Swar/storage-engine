@@ -28,8 +28,10 @@ struct Args {
     #[arg(long)]
     no_nemesis: bool,
     /// `cluster` (three nodes under a nemesis), `engine` (one engine's
-    /// writers and flushes, for lost wakeups) or `group-commit` (writers in
-    /// lockstep through group commit).
+    /// writers and flushes, for lost wakeups), `group-commit` (writers in
+    /// lockstep through group commit), or `crash` / `crash-sync` (writers
+    /// crashed at the WAL failpoints, then a reboot that must recover each
+    /// writer's acknowledged puts as a prefix).
     #[arg(long, default_value = "cluster")]
     scenario: String,
 }
@@ -61,8 +63,13 @@ fn main() {
                 let out = engine::run(seed, &EngineConfig::group_commit(), dir.path());
                 (serde_json::to_value(&out).unwrap(), out.ok)
             }
+            "crash" | "crash-sync" => {
+                let cfg = EngineConfig::crash(a.scenario == "crash-sync");
+                let out = engine::run(seed, &cfg, dir.path());
+                (serde_json::to_value(&out).unwrap(), out.ok)
+            }
             other => {
-                eprintln!("unknown --scenario {other}: give cluster, engine or group-commit");
+                eprintln!("unknown --scenario {other}: give cluster, engine, group-commit, crash or crash-sync");
                 std::process::exit(2);
             }
         };

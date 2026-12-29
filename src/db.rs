@@ -13,7 +13,7 @@ use crate::sstable::{Compression, Table, TableBuilder, TableIter, TableKeyIter};
 use crate::version::{
     table_path, wal_path, Bounds, FileMeta, PlainTracker, VersionEdit, VersionSet,
 };
-use crate::wal::{read_wal, SyncPolicy, WalWriter};
+use crate::wal::{read_wal, SyncPolicy, WalSlot, WalWriter};
 use parking_lot::{Mutex, RwLock};
 use serde::Serialize;
 use std::collections::BTreeMap;
@@ -221,6 +221,11 @@ pub struct Stats {
     /// The leader handing results to its followers after the lock is
     /// released.
     pub wp_wake_ns: AtomicU64,
+    /// A group written outside the writer lock (`SyncPolicy::Never`)
+    /// waiting, after its WAL write, for the groups before it to publish.
+    /// In that mode `wp_group_ns` is only the reservation, and `wp_wal_ns`
+    /// and `wp_mem_ns` are outside the lock.
+    pub wp_turn_ns: AtomicU64,
     /// Handoff spins (counted only when the write path is timed): a leader
     /// took the writer lock without blocking, or blocked; a follower's
     /// result came while it spun, or it parked.
@@ -290,6 +295,7 @@ pub struct StatsSnapshot {
     pub wp_wal_encode_ns: u64,
     pub wp_mem_ns: u64,
     pub wp_wake_ns: u64,
+    pub wp_turn_ns: u64,
     /// Handoff spins (zero unless the write path is timed).
     pub hs_leader_spun: u64,
     pub hs_leader_parked: u64,
@@ -341,6 +347,39 @@ struct Writer {
     last_seq: u64,
 }
 
+/// Commit groups that hold sequence numbers and a WAL slot but are not yet
+/// published or failed (`DbInner::write_out_of_lock`). Groups write their
+/// slots in any order, but each inserts and publishes only when every
+/// group before it has published, so `visible_seq` and the memtable never
+/// run past a group whose WAL write has not landed.
+#[derive(Default)]
+struct Flight {
+    /// Groups reserved and not yet finished (published or failed).
+    groups: AtomicU64,
+    /// The base sequence number (one below its first) of the group whose
+    /// WAL write failed, or `u64::MAX`. Every later group fails with it,
+    /// since its slot sits behind the failed one.
+    failed_from: AtomicU64,
+    /// That group's slot offset, to cut the log back to; taken by
+    /// `DbInner::settle` under the writer lock once no group is in flight.
+    failure: Mutex<Option<(u64, u64)>>,
+    /// Threads parked in `DbInner::wait_flight`.
+    parked: AtomicU64,
+    gate: Mutex<()>,
+    cv: Cv,
+}
+
+/// A commit group that holds sequence numbers `base + 1 ..= base + n` and
+/// a WAL slot, reserved under the writer lock (`DbInner::reserve_group`).
+struct Reserved {
+    base: u64,
+    n: u64,
+    slot: WalSlot,
+    /// The memtable that was active at the reservation, whose log holds the
+    /// slot: the group inserts there even if it has rotated since.
+    mem: Arc<MemTable>,
+}
+
 /// One queued write. Writers that arrive while another group is being
 /// committed park here; the group leader writes all of them with one WAL
 /// `write(2)` (group commit) and wakes them with the result.
@@ -387,6 +426,7 @@ pub(crate) struct DbInner {
     pub(crate) dir: PathBuf,
     _lock: rt::FileLock,
     writer: Mutex<Writer>,
+    flight: Flight,
     /// Writers waiting to be committed by the next group leader.
     queue: Mutex<Vec<Arc<Pending>>>,
     mem: RwLock<MemState>,
@@ -451,6 +491,14 @@ pub(crate) struct RaceHooks {
     /// pinning the memtables and files it will read.
     #[cfg(test)]
     read_seq_loaded: Option<RaceHook>,
+    /// A commit group written outside the writer lock, after the lock is
+    /// released and before its WAL slot is written.
+    #[cfg(test)]
+    slot_reserved: Option<RaceHook>,
+    /// Negative controls switched on for this database alone, as
+    /// `RKV_BREAK` switches one on for the process.
+    #[cfg(test)]
+    breaks: Vec<&'static str>,
 }
 
 #[cfg(test)]
@@ -564,6 +612,10 @@ impl Db {
             dir,
             _lock: lock,
             writer: Mutex::new(Writer { wal, last_seq }),
+            flight: Flight {
+                failed_from: AtomicU64::new(u64::MAX),
+                ..Flight::default()
+            },
             queue: Mutex::new(Vec::new()),
             mem: RwLock::new(MemState {
                 active: Arc::new(MemTable::new(new_log)),
@@ -768,6 +820,7 @@ impl Db {
         }
         let inner = &self.inner;
         let mut w = rt::lock(&inner.writer);
+        inner.settle(&mut w);
         if !inner.mem.read().active.is_empty() {
             inner.rotate(&mut w)?;
         }
@@ -830,6 +883,7 @@ impl Db {
         let inner = &self.inner;
         let (version, last_sequence) = {
             let mut w = rt::lock(&inner.writer);
+            inner.settle(&mut w);
             if !inner.mem.read().active.is_empty() {
                 inner.rotate(&mut w)?;
             }
@@ -911,7 +965,8 @@ impl Db {
     /// a replica rebuilds its engine from a snapshot that carries bounds.
     pub fn set_bounds(&self, bounds: Bounds) -> Result<()> {
         let inner = &self.inner;
-        let _w = rt::lock(&inner.writer);
+        let mut w = rt::lock(&inner.writer);
+        inner.settle(&mut w);
         let edit = VersionEdit {
             bounds: Some(bounds),
             ..Default::default()
@@ -936,6 +991,7 @@ impl Db {
     pub fn flush(&self) -> Result<()> {
         {
             let mut w = rt::lock(&self.inner.writer);
+            self.inner.settle(&mut w);
             if !self.inner.mem.read().active.is_empty() {
                 self.inner.rotate(&mut w)?;
             }
@@ -966,6 +1022,7 @@ impl Db {
                     inner.compact_once()?;
                 }
                 if let Some(mut w) = inner.writer.try_lock_for(Duration::from_millis(10)) {
+                    inner.settle(&mut w);
                     if !inner.mem.read().active.is_empty() {
                         inner.rotate(&mut w)?;
                     }
@@ -1235,9 +1292,25 @@ impl DbInner {
         let (mut w, lock_spun) = rt::lock_spin(&self.writer, spin);
         let t1 = timed.then(rt::now);
         let batch: Vec<Arc<Pending>> = std::mem::take(&mut *self.queue.lock());
-        let result = self.write_group(&mut w, &batch, timed);
-        drop(w);
-        let t2 = timed.then(rt::now);
+        let (result, t2) = if self.opts.sync == SyncPolicy::Never {
+            // Under the lock only the sequence numbers and the WAL slot;
+            // the write and the inserts follow outside it.
+            let reserved = self.reserve_group(&mut w, &batch);
+            drop(w);
+            let t2 = timed.then(rt::now);
+            let result = match reserved {
+                Ok(g) => self.write_out_of_lock(g, &batch, timed),
+                Err(e) => Err(e),
+            };
+            (result, t2)
+        } else {
+            // A synced group writes and syncs under the lock, so its sync
+            // covers every group before it.
+            let result = self.write_group(&mut w, &batch, timed);
+            drop(w);
+            (result, timed.then(rt::now))
+        };
+        let t3 = timed.then(rt::now);
         for p in &batch {
             if !Arc::ptr_eq(p, &me) {
                 if crate::broken("group-commit-lost-wakeup") {
@@ -1262,13 +1335,13 @@ impl DbInner {
                 p.cv.notify_one();
             }
         }
-        if let (Some(t0), Some(t1), Some(t2)) = (t0, t1, t2) {
+        if let (Some(t0), Some(t1), Some(t2), Some(t3)) = (t0, t1, t2, t3) {
             let ns = |d: Duration| d.as_nanos() as u64;
             let s = &self.stats;
             s.wp_groups.fetch_add(1, AO::Relaxed);
             s.wp_lock_wait_ns.fetch_add(ns(t1 - t0), AO::Relaxed);
             s.wp_group_ns.fetch_add(ns(t2 - t1), AO::Relaxed);
-            s.wp_wake_ns.fetch_add(ns(rt::elapsed(t2)), AO::Relaxed);
+            s.wp_wake_ns.fetch_add(ns(rt::elapsed(t3)), AO::Relaxed);
             let c = if lock_spun {
                 &s.hs_leader_spun
             } else {
@@ -1277,6 +1350,203 @@ impl DbInner {
             c.fetch_add(1, AO::Relaxed);
         }
         result
+    }
+
+    /// Whether the negative control `what` is on: for the process
+    /// (`RKV_BREAK`), or for this database alone in a test.
+    fn nc(&self, what: &str) -> bool {
+        #[cfg(test)]
+        if self.race.breaks.contains(&what) {
+            return true;
+        }
+        crate::broken(what)
+    }
+
+    /// Under the writer lock, for a group written outside it: settle any
+    /// failed group, the stall check, sequence numbers, and a WAL slot of
+    /// exactly the group's encoded length. The group is then in flight
+    /// until `write_out_of_lock` publishes or fails it.
+    fn reserve_group(&self, w: &mut Writer, batch: &[Arc<Pending>]) -> Result<Reserved> {
+        // Groups before this one may still be in flight: that is the point.
+        // Only a failed one makes it wait, so the log is cut back first.
+        if self.flight.failed_from.load(AO::SeqCst) != u64::MAX {
+            self.settle(w);
+        }
+        self.maybe_stall()?;
+        let base = w.last_seq;
+        let n: u64 = batch.iter().map(|p| p.ops.len() as u64).sum();
+        if base + n > MAX_SEQ {
+            return Err(Error::InvalidArgument(
+                "sequence number space exhausted".into(),
+            ));
+        }
+        let len = batch
+            .iter()
+            .flat_map(|p| p.ops.iter())
+            .map(|(_, k, v)| WalWriter::record_len(k.len(), v.len()))
+            .sum();
+        let slot = w.wal.reserve(len)?;
+        self.stats
+            .wal_active_bytes
+            .store(w.wal.bytes_written(), AO::Relaxed);
+        w.last_seq = base + n;
+        self.flight.groups.fetch_add(1, AO::SeqCst);
+        Ok(Reserved {
+            base,
+            n,
+            slot,
+            mem: self.mem.read().active.clone(),
+        })
+    }
+
+    /// The rest of a reserved group, without the writer lock: encode and
+    /// write its WAL slot, beside other groups writing theirs; then, once
+    /// every group before it has published, insert into the memtable that
+    /// was active when it reserved and publish. A group whose write failed
+    /// is never inserted, and neither is any group after it: it fails, and
+    /// the log is cut back to the failed slot (`settle`).
+    fn write_out_of_lock(&self, g: Reserved, batch: &[Arc<Pending>], timed: bool) -> Result<()> {
+        #[cfg(test)]
+        race_hook(&self.race.slot_reserved);
+        // A crash here leaves a hole in the log at this slot.
+        rt::failpoint("wal-slot-reserved");
+        let tw = timed.then(rt::now);
+        let mut buf = Vec::with_capacity(4096);
+        let mut seq = g.base;
+        for p in batch {
+            for (j, (kind, k, v)) in p.ops.iter().enumerate() {
+                seq += 1;
+                // All but a write's last record say "more follows".
+                WalWriter::encode_into(&mut buf, seq, *kind, k, v, j + 1 < p.ops.len());
+            }
+        }
+        let te = timed.then(rt::now);
+        let written = if rt::io_fault("wal") {
+            // Nothing reached the log.
+            Err(std::io::Error::other("injected WAL write failure"))
+        } else {
+            g.slot.write(&buf)
+        };
+        let tm = timed.then(rt::now);
+        rt::failpoint("wal-slot-written");
+        // This group's turn comes when every group before it has
+        // published; it never comes if one of them failed.
+        let my_turn = self.nc("publish-out-of-order") || {
+            self.wait_flight(|| {
+                self.visible_seq.load(AO::SeqCst) == g.base
+                    || self.flight.failed_from.load(AO::SeqCst) <= g.base
+            });
+            self.visible_seq.load(AO::SeqCst) == g.base
+        };
+        let tt = timed.then(rt::now);
+        let result = match (my_turn, written) {
+            (true, Ok(())) => {
+                let mut bytes = 0usize;
+                g.mem.insert_many(
+                    batch
+                        .iter()
+                        .flat_map(|p| p.ops.iter().zip((0..p.ops.len()).map(|i| p.hints.get(i))))
+                        .enumerate()
+                        .map(|(i, ((kind, k, v), h))| {
+                            bytes += k.len() + v.len();
+                            (k.as_slice(), g.base + 1 + i as u64, *kind, v.as_slice(), h)
+                        }),
+                );
+                // Publish only after every insert: a reader at
+                // `visible_seq` sees a whole group or none of it.
+                if self.nc("publish-out-of-order") {
+                    self.visible_seq.fetch_max(g.base + g.n, AO::SeqCst);
+                } else {
+                    self.visible_seq.store(g.base + g.n, AO::SeqCst);
+                }
+                self.stats.user_bytes.fetch_add(bytes as u64, AO::Relaxed);
+                self.stats.group_commits.fetch_add(1, AO::Relaxed);
+                Ok(())
+            }
+            (true, Err(e)) => {
+                // Every group before this one published; this one and every
+                // group after it fail, and the log is cut back to its slot.
+                *rt::lock(&self.flight.failure) = Some((g.base, g.slot.offset()));
+                self.flight.failed_from.store(g.base, AO::SeqCst);
+                Err(Error::Io(e))
+            }
+            (false, _) => Err(Error::Io(std::io::Error::other(
+                "an earlier write's WAL write failed; this write was not applied",
+            ))),
+        };
+        if let (Some(tw), Some(te), Some(tm), Some(tt)) = (tw, te, tm, tt) {
+            let ns = |d: Duration| d.as_nanos() as u64;
+            let s = &self.stats;
+            s.wp_wal_ns.fetch_add(ns(tm - tw), AO::Relaxed);
+            s.wp_wal_encode_ns.fetch_add(ns(te - tw), AO::Relaxed);
+            s.wp_turn_ns.fetch_add(ns(tt - tm), AO::Relaxed);
+            s.wp_mem_ns.fetch_add(ns(rt::elapsed(tt)), AO::Relaxed);
+        }
+        let failed = result.is_err() && my_turn;
+        self.flight.groups.fetch_sub(1, AO::SeqCst);
+        self.wake_flight();
+        if failed {
+            // Cut the log back now, as a failed write under the lock did,
+            // rather than at the next group's reservation.
+            let mut w = rt::lock(&self.writer);
+            self.settle(&mut w);
+        }
+        result?;
+        if g.mem.approximate_bytes() >= self.opts.memtable_size {
+            let mut w = rt::lock(&self.writer);
+            self.settle(&mut w);
+            let m = self.mem.read().active.clone();
+            if Arc::ptr_eq(&m, &g.mem) && m.approximate_bytes() >= self.opts.memtable_size {
+                self.rotate(&mut w)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Block until `ready()`, spinning first. `ready` must turn true only
+    /// through a store followed by `wake_flight`.
+    fn wait_flight(&self, ready: impl Fn() -> bool) {
+        if rt::spin_until(self.opts.handoff_spin, &ready) {
+            return;
+        }
+        let f = &self.flight;
+        let mut g = rt::lock(&f.gate);
+        f.parked.fetch_add(1, AO::SeqCst);
+        while !ready() {
+            f.cv.wait(&mut g);
+        }
+        f.parked.fetch_sub(1, AO::SeqCst);
+    }
+
+    /// After a store that may make a `wait_flight` condition true: wake
+    /// any thread parked there. The store and this load are both SeqCst,
+    /// so a waiter that counted itself in after the load sees the store.
+    fn wake_flight(&self) {
+        let f = &self.flight;
+        if f.parked.load(AO::SeqCst) > 0 {
+            let _g = rt::lock(&f.gate);
+            f.cv.notify_all();
+        }
+    }
+
+    /// With the writer lock held: wait until no group is in flight, then,
+    /// if a group's WAL write failed, cut the log back to its slot and
+    /// hand its sequence numbers out again (no group after it inserted
+    /// anything). Everything that takes the writer lock to see a settled
+    /// database calls this first: rotation, `flush`, `split`, `checkpoint`,
+    /// `set_bounds`, and a reservation after a failed group.
+    fn settle(&self, w: &mut Writer) {
+        if !self.nc("rotate-before-drain") {
+            self.wait_flight(|| self.flight.groups.load(AO::SeqCst) == 0);
+        }
+        if let Some((base, offset)) = rt::lock(&self.flight.failure).take() {
+            w.wal.roll_back_to(offset);
+            self.stats
+                .wal_active_bytes
+                .store(w.wal.bytes_written(), AO::Relaxed);
+            w.last_seq = base;
+            self.flight.failed_from.store(u64::MAX, AO::SeqCst);
+        }
     }
 
     /// A follower's spin budget in the handoff. A synced group holds the
@@ -1332,6 +1602,7 @@ impl DbInner {
         );
         let te = timed.then(rt::now);
         w.wal.write_encoded()?;
+        rt::failpoint("wal-written-in-lock");
         self.stats
             .wal_active_bytes
             .store(w.wal.bytes_written(), AO::Relaxed);
@@ -1672,6 +1943,7 @@ impl DbInner {
             wp_wal_encode_ns: s.wp_wal_encode_ns.load(AO::Relaxed),
             wp_mem_ns: s.wp_mem_ns.load(AO::Relaxed),
             wp_wake_ns: s.wp_wake_ns.load(AO::Relaxed),
+            wp_turn_ns: s.wp_turn_ns.load(AO::Relaxed),
             hs_leader_spun: s.hs_leader_spun.load(AO::Relaxed),
             hs_leader_parked: s.hs_leader_parked.load(AO::Relaxed),
             hs_follower_spun: s.hs_follower_spun.load(AO::Relaxed),
@@ -1755,6 +2027,17 @@ impl DbInner {
         // would: the error stops later writes (`check_bg_error`).
         if rt::io_fault("flush") {
             return Err(Error::Io(std::io::Error::other("injected flush failure")));
+        }
+        // Rotation waits for every group in flight (`settle`), so nothing
+        // in an immutable memtable is above what readers may see. An entry
+        // that is would be a write not yet published, or failed.
+        let visible = self.visible_seq.load(AO::SeqCst);
+        if imm.max_seq() > visible {
+            return corrupt(format!(
+                "memtable {} holds sequence {} above the published {visible}",
+                imm.log_number,
+                imm.max_seq()
+            ));
         }
         let number = self.versions.new_file_number();
         let floor = self.smallest_snapshot();
@@ -2438,23 +2721,36 @@ mod write_path_timing_tests {
         assert_eq!(all, [0; 7], "{s:?}");
     }
 
+    /// Every group is timed. A synced group's WAL write and inserts are
+    /// inside its time under the writer lock; an unsynced group's are
+    /// outside it (the lock holds only the reservation), with its wait for
+    /// earlier groups timed apart.
     #[test]
     fn timing_counts_every_group_and_its_parts_fit_inside_it() {
+        for sync in [SyncPolicy::Always, SyncPolicy::Never] {
+            let dir = tempfile::tempdir().unwrap();
+            let db = timed_db(dir.path(), sync);
+            concurrent_puts(&db, 4, if sync == SyncPolicy::Always { 50 } else { 500 });
+            let s = db.stats();
+            assert_eq!(s.wp_groups, s.group_commits, "{s:?}");
+            assert!(
+                s.wp_wal_ns > 0 && s.wp_mem_ns > 0 && s.wp_group_ns > 0,
+                "{s:?}"
+            );
+            assert!(
+                s.wp_wal_encode_ns > 0 && s.wp_wal_encode_ns < s.wp_wal_ns,
+                "{s:?}"
+            );
+            match sync {
+                SyncPolicy::Always => {
+                    assert!(s.wp_wal_ns + s.wp_mem_ns <= s.wp_group_ns, "{s:?}");
+                    assert_eq!(s.wp_turn_ns, 0, "{s:?}");
+                }
+                SyncPolicy::Never => assert!(s.wp_turn_ns > 0, "{s:?}"),
+            }
+        }
         let dir = tempfile::tempdir().unwrap();
-        let db = Arc::new(Db::open(dir.path(), Options::default()).unwrap());
-        db.time_write_path(true);
-        concurrent_puts(&db, 4, 500);
-        let s = db.stats();
-        assert_eq!(s.wp_groups, s.group_commits, "{s:?}");
-        assert!(
-            s.wp_wal_ns > 0 && s.wp_mem_ns > 0 && s.wp_group_ns > 0,
-            "{s:?}"
-        );
-        assert!(s.wp_wal_ns + s.wp_mem_ns <= s.wp_group_ns, "{s:?}");
-        assert!(
-            s.wp_wal_encode_ns > 0 && s.wp_wal_encode_ns < s.wp_wal_ns,
-            "{s:?}"
-        );
+        let db = timed_db(dir.path(), SyncPolicy::Never);
         db.time_write_path(false);
         let before = db.stats().wp_groups;
         concurrent_puts(&db, 2, 50);
@@ -3043,5 +3339,366 @@ mod rr_pointer_tests {
         }
         assert!(moves > 10, "only {moves} trivial moves from L1");
         assert!(merges > 10, "only {merges} merges from L1");
+    }
+}
+
+/// The WAL written outside the writer lock (`SyncPolicy::Never`): a hole
+/// left by a group whose slot is not yet written, a failed slot, a flush
+/// while groups are in flight, and the two negative controls that must be
+/// caught (`publish-out-of-order`, `rotate-before-drain`).
+#[cfg(test)]
+mod out_of_lock_tests {
+    use super::*;
+    use std::sync::atomic::AtomicUsize;
+    use std::sync::mpsc;
+
+    /// One put of a one-byte key and a one-byte value in the log.
+    const REC: u64 = 27;
+
+    #[test]
+    fn a_one_byte_put_is_one_record_of_rec_bytes() {
+        assert_eq!(WalWriter::record_len(1, 1) as u64, REC);
+    }
+
+    fn log_len(dir: &Path) -> u64 {
+        let logs: Vec<_> = std::fs::read_dir(dir)
+            .unwrap()
+            .map(|e| e.unwrap().path())
+            .filter(|p| p.extension().is_some_and(|x| x == "log"))
+            .collect();
+        assert_eq!(logs.len(), 1, "{logs:?}");
+        std::fs::metadata(&logs[0]).unwrap().len()
+    }
+
+    fn wait_for(what: &str, mut ok: impl FnMut() -> bool) {
+        let t0 = std::time::Instant::now();
+        while !ok() {
+            assert!(
+                t0.elapsed() < Duration::from_secs(60),
+                "waited 60 s for {what}"
+            );
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    }
+
+    /// Holds the `nth` group (from 0) that reaches `slot_reserved`, after
+    /// its reservation and before its WAL write, until released.
+    struct Gate {
+        reached: mpsc::Receiver<()>,
+        release: mpsc::Sender<()>,
+    }
+
+    fn gate(nth: usize) -> (RaceHook, Gate) {
+        let (reached_tx, reached) = mpsc::channel();
+        let (release, release_rx) = mpsc::channel::<()>();
+        let count = AtomicUsize::new(0);
+        let chans = Mutex::new((reached_tx, release_rx));
+        let hook: RaceHook = Arc::new(move || {
+            if count.fetch_add(1, AO::SeqCst) == nth {
+                let c = chans.lock();
+                c.0.send(()).unwrap();
+                c.1.recv_timeout(Duration::from_secs(60)).expect("released");
+            }
+        });
+        (hook, Gate { reached, release })
+    }
+
+    fn open(dir: &Path, hook: RaceHook, breaks: &[&'static str]) -> Arc<Db> {
+        let race = RaceHooks {
+            slot_reserved: Some(hook),
+            breaks: breaks.to_vec(),
+            ..RaceHooks::default()
+        };
+        Arc::new(Db::open_with(dir, Options::default(), race).unwrap())
+    }
+
+    fn put_async(db: &Arc<Db>, key: &'static [u8]) -> mpsc::Receiver<Result<()>> {
+        let (tx, rx) = mpsc::channel();
+        let db = db.clone();
+        std::thread::spawn(move || {
+            let _ = tx.send(db.put(key, b"1"));
+        });
+        rx
+    }
+
+    /// What a crash leaves: every file but the lock, copied now.
+    fn crash_image(dir: &Path) -> tempfile::TempDir {
+        let image = tempfile::tempdir().unwrap();
+        for e in std::fs::read_dir(dir).unwrap() {
+            let p = e.unwrap().path();
+            if p.file_name().is_some_and(|n| n != "LOCK") && p.is_file() {
+                std::fs::copy(&p, image.path().join(p.file_name().unwrap())).unwrap();
+            }
+        }
+        image
+    }
+
+    fn has(db: &Db, key: &[u8]) -> bool {
+        db.get(key).unwrap().is_some()
+    }
+
+    /// Put `a` and hold it after its reservation; put `b`, whose slot
+    /// lands behind `a`'s; take a crash image once `b`'s slot is in the
+    /// file. `b` must not be acknowledged while `a`'s slot is a hole, and
+    /// recovery from the image stops at the hole: neither comes back, and
+    /// the put before them does. Returns what went wrong.
+    fn hole_case(breaks: &[&'static str]) -> std::result::Result<(), String> {
+        let dir = tempfile::tempdir().unwrap();
+        let (hook, gate) = gate(1);
+        let db = open(dir.path(), hook, breaks);
+        db.put(b"p", b"0").unwrap();
+        let a = put_async(&db, b"a");
+        gate.reached.recv_timeout(Duration::from_secs(60)).unwrap();
+        let b = put_async(&db, b"b");
+        wait_for("b's slot", || log_len(dir.path()) == 3 * REC);
+        let b_early = b.recv_timeout(Duration::from_millis(300)).ok();
+        let image = crash_image(dir.path());
+        gate.release.send(()).unwrap();
+        let mut problems = Vec::new();
+        a.recv_timeout(Duration::from_secs(60)).unwrap().unwrap();
+        let acked_early = b_early.is_some();
+        match b_early {
+            Some(r) => {
+                r.unwrap();
+                problems.push("b was acknowledged while a's slot before it was unwritten");
+            }
+            None => b.recv_timeout(Duration::from_secs(60)).unwrap().unwrap(),
+        }
+        assert!(has(&db, b"a") && has(&db, b"b"), "both are in the live db");
+        let recovered = Db::open(image.path(), Options::default()).unwrap();
+        assert!(has(&recovered, b"p"), "the write before the hole recovers");
+        assert!(!has(&recovered, b"a"), "a's slot was a hole");
+        if !has(&recovered, b"b") && acked_early {
+            problems.push("an acknowledged write was lost in a crash (behind a hole)");
+        }
+        if problems.is_empty() {
+            Ok(())
+        } else {
+            Err(problems.join("; "))
+        }
+    }
+
+    #[test]
+    fn a_write_behind_an_unwritten_slot_waits_and_a_crash_loses_only_unacknowledged_writes() {
+        hole_case(&[]).unwrap();
+    }
+
+    #[test]
+    fn publishing_out_of_order_is_caught_as_an_acknowledged_write_lost_behind_a_hole() {
+        let e = hole_case(&["publish-out-of-order"]).unwrap_err();
+        assert!(e.contains("acknowledged write was lost"), "{e}");
+    }
+
+    /// `a`'s slot writes half a record and fails, after `b`'s slot behind
+    /// it is written. Both writes fail, the log is cut back to `a`'s slot,
+    /// neither key reaches the memtable, a flush, or a reopen, and the
+    /// database goes on.
+    #[test]
+    fn a_failed_slot_and_every_group_behind_it_fail_and_never_reach_a_table() {
+        let dir = tempfile::tempdir().unwrap();
+        let (hook, gate) = gate(1);
+        let db = open(dir.path(), hook, &[]);
+        db.put(b"p", b"0").unwrap();
+        rt::lock(&db.inner.writer)
+            .wal
+            .set_fault(Some((REC as usize / 2, false)));
+        let a = put_async(&db, b"a");
+        gate.reached.recv_timeout(Duration::from_secs(60)).unwrap();
+        rt::lock(&db.inner.writer).wal.set_fault(None);
+        let b = put_async(&db, b"b");
+        wait_for("b's slot", || log_len(dir.path()) == 3 * REC);
+        assert!(
+            b.recv_timeout(Duration::from_millis(100)).is_err(),
+            "b waits"
+        );
+        gate.release.send(()).unwrap();
+        let ea = a
+            .recv_timeout(Duration::from_secs(60))
+            .unwrap()
+            .unwrap_err();
+        assert!(ea.to_string().contains("injected short write"), "{ea}");
+        let eb = b
+            .recv_timeout(Duration::from_secs(60))
+            .unwrap()
+            .unwrap_err();
+        assert!(eb.to_string().contains("earlier write"), "{eb}");
+        assert_eq!(log_len(dir.path()), REC, "the log is cut back to a's slot");
+        assert!(has(&db, b"p") && !has(&db, b"a") && !has(&db, b"b"));
+        db.flush().unwrap();
+        assert!(has(&db, b"p") && !has(&db, b"a") && !has(&db, b"b"));
+        db.put(b"c", b"3").unwrap();
+        drop(db);
+        let db = Db::open(dir.path(), Options::default()).unwrap();
+        assert!(has(&db, b"p") && has(&db, b"c"));
+        assert!(!has(&db, b"a") && !has(&db, b"b"));
+        db.put(b"d", b"4").unwrap();
+        drop(db);
+        let db = Db::open(dir.path(), Options::default()).unwrap();
+        assert!(has(&db, b"p") && has(&db, b"c") && has(&db, b"d"));
+        assert!(!has(&db, b"a") && !has(&db, b"b"));
+    }
+
+    /// The cut back after a failed slot fails too: as under the lock, the
+    /// log takes no more writes until a reopen, which finds the write
+    /// before the failed one and nothing after it.
+    #[test]
+    fn a_failed_slot_that_cannot_be_cut_back_stops_writes_until_reopen() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = Db::open(dir.path(), Options::default()).unwrap();
+        db.put(b"p", b"0").unwrap();
+        rt::lock(&db.inner.writer)
+            .wal
+            .set_fault(Some((REC as usize / 2, true)));
+        assert!(db.put(b"a", b"1").is_err());
+        rt::lock(&db.inner.writer).wal.set_fault(None);
+        let e = db.put(b"b", b"2").unwrap_err().to_string();
+        assert!(e.contains("reopen the database"), "{e}");
+        assert!(db.flush().is_err());
+        drop(db);
+        let db = Db::open(dir.path(), Options::default()).unwrap();
+        assert!(has(&db, b"p") && !has(&db, b"a") && !has(&db, b"b"));
+    }
+
+    /// `flush` while a group is in flight (holding a slot in the active
+    /// memtable's log, not yet inserted): it must wait for the group, so
+    /// the flushed table holds it and the log it was written to is not
+    /// deleted before then. Returns what went wrong.
+    fn flush_case(breaks: &[&'static str]) -> std::result::Result<(), String> {
+        let dir = tempfile::tempdir().unwrap();
+        let (hook, gate) = gate(1);
+        let db = open(dir.path(), hook, breaks);
+        db.put(b"p", b"0").unwrap();
+        let a = put_async(&db, b"a");
+        gate.reached.recv_timeout(Duration::from_secs(60)).unwrap();
+        let (tx, flushed) = mpsc::channel();
+        {
+            let db = db.clone();
+            std::thread::spawn(move || {
+                let _ = tx.send(db.flush());
+            });
+        }
+        let early = flushed.recv_timeout(Duration::from_millis(300)).ok();
+        gate.release.send(()).unwrap();
+        a.recv_timeout(Duration::from_secs(60)).unwrap().unwrap();
+        let mut problems = Vec::new();
+        let flush = match early {
+            Some(r) => {
+                problems.push("flush returned while a write was in flight".to_string());
+                r
+            }
+            None => flushed.recv_timeout(Duration::from_secs(60)).unwrap(),
+        };
+        if let Err(e) = flush {
+            problems.push(format!("flush failed: {e}"));
+        }
+        if !has(&db, b"a") {
+            problems.push("an acknowledged write is missing from the live db".into());
+        }
+        drop(db);
+        let db = Db::open(dir.path(), Options::default()).unwrap();
+        if !has(&db, b"a") || !has(&db, b"p") {
+            problems.push("an acknowledged write is missing after reopen".into());
+        }
+        if problems.is_empty() {
+            Ok(())
+        } else {
+            Err(problems.join("; "))
+        }
+    }
+
+    #[test]
+    fn a_flush_waits_for_groups_in_flight() {
+        flush_case(&[]).unwrap();
+    }
+
+    #[test]
+    fn rotating_before_groups_drain_is_caught_as_a_lost_write() {
+        let e = flush_case(&["rotate-before-drain"]).unwrap_err();
+        assert!(e.contains("acknowledged write is missing"), "{e}");
+    }
+
+    /// A synced log is written and synced under the writer lock, group
+    /// after group, so a group's sync covers every group before it: no
+    /// synced write takes the out-of-lock path. An unsynced one always
+    /// does.
+    #[test]
+    fn only_unsynced_writes_reserve_slots() {
+        for (sync, out) in [(SyncPolicy::Always, false), (SyncPolicy::Never, true)] {
+            let dir = tempfile::tempdir().unwrap();
+            let slots = Arc::new(AtomicUsize::new(0));
+            let s2 = slots.clone();
+            let race = RaceHooks {
+                slot_reserved: Some(Arc::new(move || {
+                    s2.fetch_add(1, AO::SeqCst);
+                })),
+                ..RaceHooks::default()
+            };
+            let opts = Options {
+                sync,
+                ..Options::default()
+            };
+            let db = Arc::new(Db::open_with(dir.path(), opts, race).unwrap());
+            let hs: Vec<_> = (0..4)
+                .map(|t| {
+                    let db = db.clone();
+                    std::thread::spawn(move || {
+                        for i in 0..25 {
+                            db.put(format!("t{t}-{i}").as_bytes(), b"v").unwrap();
+                        }
+                    })
+                })
+                .collect();
+            for h in hs {
+                h.join().unwrap();
+            }
+            let groups = db.stats().group_commits as usize;
+            let n = slots.load(AO::SeqCst);
+            assert_eq!(n, if out { groups } else { 0 }, "{sync:?}");
+        }
+    }
+
+    /// Eight writers on a small memtable, so it rotates many times while
+    /// groups are in flight: every write reads back, before and after a
+    /// reopen, and no flush saw an entry above what was published.
+    #[test]
+    fn rotations_under_concurrent_writers_lose_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        let opts = Options {
+            memtable_size: 64 << 10,
+            ..Options::default()
+        };
+        let db = Arc::new(Db::open(dir.path(), opts.clone()).unwrap());
+        let (writers, each) = (8u64, 3_000u64);
+        let hs: Vec<_> = (0..writers)
+            .map(|w| {
+                let db = db.clone();
+                std::thread::spawn(move || {
+                    for i in 0..each {
+                        db.put(format!("r{w}-{i:05}").as_bytes(), &i.to_le_bytes())
+                            .unwrap();
+                    }
+                })
+            })
+            .collect();
+        for h in hs {
+            h.join().unwrap();
+        }
+        assert!(db.stats().flushes >= 5, "{:?}", db.stats());
+        let check = |db: &Db| {
+            for w in 0..writers {
+                for i in 0..each {
+                    assert_eq!(
+                        db.get(format!("r{w}-{i:05}").as_bytes()).unwrap(),
+                        Some(i.to_le_bytes().to_vec()),
+                        "r{w}-{i:05}"
+                    );
+                }
+            }
+        };
+        check(&db);
+        db.flush().unwrap();
+        drop(db);
+        let db = Db::open(dir.path(), opts).unwrap();
+        check(&db);
     }
 }

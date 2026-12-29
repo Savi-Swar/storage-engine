@@ -34,7 +34,9 @@ use crate::error::Result;
 use crate::key::Kind;
 use std::fs::{File, OpenOptions};
 use std::io::{Read, Seek, SeekFrom, Write};
+use std::os::unix::fs::FileExt;
 use std::path::Path;
+use std::sync::Arc;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SyncPolicy {
@@ -46,7 +48,9 @@ pub enum SyncPolicy {
 }
 
 pub struct WalWriter {
-    file: File,
+    /// Shared with the [`WalSlot`]s handed out by `reserve`, which write
+    /// their bytes at their own offsets without the writer.
+    file: Arc<File>,
     buf: Vec<u8>,
     bytes_written: u64,
     sync: SyncPolicy,
@@ -84,7 +88,7 @@ impl WalWriter {
     pub fn create(path: &Path, sync: SyncPolicy) -> Result<WalWriter> {
         let file = OpenOptions::new().create_new(true).write(true).open(path)?;
         Ok(WalWriter {
-            file,
+            file: Arc::new(file),
             buf: Vec::with_capacity(4096),
             bytes_written: 0,
             sync,
@@ -94,7 +98,19 @@ impl WalWriter {
         })
     }
 
-    fn encode_into(buf: &mut Vec<u8>, seq: u64, kind: Kind, key: &[u8], value: &[u8], more: bool) {
+    /// The encoded length of one record: what `encode_into` appends.
+    pub(crate) fn record_len(key_len: usize, value_len: usize) -> usize {
+        HEADER + 8 + 1 + 4 + key_len + 4 + value_len
+    }
+
+    pub(crate) fn encode_into(
+        buf: &mut Vec<u8>,
+        seq: u64,
+        kind: Kind,
+        key: &[u8],
+        value: &[u8],
+        more: bool,
+    ) {
         let start = buf.len();
         buf.extend_from_slice(&[0u8; HEADER]);
         put_u64(buf, seq);
@@ -175,11 +191,10 @@ impl WalWriter {
     fn write_and_sync(&mut self) -> std::io::Result<()> {
         #[cfg(test)]
         if let Some(f) = self.fault {
-            self.file
-                .write_all(&self.buf[..f.written.min(self.buf.len())])?;
+            (&*self.file).write_all(&self.buf[..f.written.min(self.buf.len())])?;
             return Err(std::io::Error::other("injected short write"));
         }
-        self.file.write_all(&self.buf)?;
+        (&*self.file).write_all(&self.buf)?;
         if self.sync == SyncPolicy::Always {
             self.file.sync_all()?;
         }
@@ -192,8 +207,44 @@ impl WalWriter {
             return Err(std::io::Error::other("injected rollback failure"));
         }
         self.file.set_len(self.bytes_written)?;
-        self.file.seek(SeekFrom::Start(self.bytes_written))?;
+        (&*self.file).seek(SeekFrom::Start(self.bytes_written))?;
         Ok(())
+    }
+
+    /// Hand out the next `len` bytes of the log, to be written by the
+    /// returned slot at their offset, away from the writer and beside
+    /// other slots (`DbInner::write_out_of_lock`). Until every slot handed
+    /// out before it is written, the log has a hole there; recovery stops
+    /// at a hole, as at any bad record, so nothing after it replays.
+    pub(crate) fn reserve(&mut self, len: usize) -> Result<WalSlot> {
+        if self.poisoned {
+            return Err(std::io::Error::other(
+                "an earlier WAL write failed and could not be undone; reopen the database",
+            )
+            .into());
+        }
+        let offset = self.bytes_written;
+        self.bytes_written += len as u64;
+        Ok(WalSlot {
+            file: self.file.clone(),
+            offset,
+            len,
+            #[cfg(test)]
+            fault: self.fault,
+        })
+    }
+
+    /// Cut the log back to `offset`, the start of a slot whose write
+    /// failed: that slot and every slot after it are gone, and the next
+    /// reservation starts there. If the cut fails the log may end in their
+    /// remains, and this writer takes no more writes (as after a failed
+    /// `write_encoded` whose cut failed).
+    pub(crate) fn roll_back_to(&mut self, offset: u64) {
+        debug_assert!(offset <= self.bytes_written);
+        self.bytes_written = offset;
+        if self.roll_back().is_err() {
+            self.poisoned = true;
+        }
     }
 
     pub fn sync(&mut self) -> Result<()> {
@@ -220,6 +271,41 @@ impl WalWriter {
 
     pub fn bytes_written(&self) -> u64 {
         self.bytes_written
+    }
+}
+
+/// A byte range of a log, reserved by [`WalWriter::reserve`] for one
+/// commit group, and written by whoever holds it.
+pub(crate) struct WalSlot {
+    file: Arc<File>,
+    offset: u64,
+    len: usize,
+    /// The writer's fault when the slot was reserved.
+    #[cfg(test)]
+    fault: Option<Fault>,
+}
+
+impl WalSlot {
+    pub(crate) fn offset(&self) -> u64 {
+        self.offset
+    }
+
+    /// Write `buf`, which must be exactly the reserved length, at the
+    /// slot's offset with positional writes (`pwrite(2)`). Never syncs: a
+    /// synced log is written by `write_encoded` under the writer lock.
+    pub(crate) fn write(&self, buf: &[u8]) -> std::io::Result<()> {
+        assert_eq!(
+            buf.len(),
+            self.len,
+            "a WAL slot written with the wrong length"
+        );
+        #[cfg(test)]
+        if let Some(f) = self.fault {
+            self.file
+                .write_all_at(&buf[..f.written.min(buf.len())], self.offset)?;
+            return Err(std::io::Error::other("injected short write"));
+        }
+        self.file.write_all_at(buf, self.offset)
     }
 }
 
@@ -310,6 +396,75 @@ pub fn read_wal(path: &Path) -> Result<WalReadResult> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn record_len_is_what_encoding_appends() {
+        for (k, v) in [(1, 0), (1, 1), (7, 300), (1000, 4096)] {
+            let mut buf = Vec::new();
+            WalWriter::encode_into(
+                &mut buf,
+                9,
+                Kind::Put,
+                &vec![b'k'; k],
+                &vec![b'v'; v],
+                false,
+            );
+            assert_eq!(buf.len(), WalWriter::record_len(k, v), "{k} {v}");
+        }
+    }
+
+    /// Two slots, the second written first: until the first is written
+    /// the log has a hole, and recovery stops there, so the second slot's
+    /// record (written, behind the hole) does not come back. Once the
+    /// first is written both do.
+    #[test]
+    fn recovery_stops_at_an_unwritten_slot() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path().join("000001.log");
+        let mut w = WalWriter::create(&p, SyncPolicy::Never).unwrap();
+        w.append(1, Kind::Put, b"a", b"1").unwrap();
+        let rec = |seq, key: &[u8]| {
+            let mut b = Vec::new();
+            WalWriter::encode_into(&mut b, seq, Kind::Put, key, b"v", false);
+            b
+        };
+        let (b, c) = (rec(2, b"b"), rec(3, b"c"));
+        let sb = w.reserve(b.len()).unwrap();
+        let sc = w.reserve(c.len()).unwrap();
+        assert_eq!(sc.offset(), sb.offset() + b.len() as u64);
+        sc.write(&c).unwrap();
+        let r = read_wal(&p).unwrap();
+        assert!(r.truncated);
+        assert_eq!(keys(&r), vec![b"a".to_vec()]);
+        sb.write(&b).unwrap();
+        let r = read_wal(&p).unwrap();
+        assert!(!r.truncated);
+        assert_eq!(keys(&r), vec![b"a".to_vec(), b"b".to_vec(), b"c".to_vec()]);
+        assert_eq!(w.bytes_written(), std::fs::metadata(&p).unwrap().len());
+    }
+
+    /// Cutting back to a slot drops it and every slot after it, and the
+    /// next reservation starts there.
+    #[test]
+    fn roll_back_to_a_slot_cuts_it_and_what_follows() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path().join("000001.log");
+        let mut w = WalWriter::create(&p, SyncPolicy::Never).unwrap();
+        w.append(1, Kind::Put, b"a", b"1").unwrap();
+        let mut b = Vec::new();
+        WalWriter::encode_into(&mut b, 2, Kind::Put, b"b", b"v", false);
+        let sb = w.reserve(b.len()).unwrap();
+        let sc = w.reserve(b.len()).unwrap();
+        sc.write(&b).unwrap();
+        w.roll_back_to(sb.offset());
+        assert!(!w.is_poisoned());
+        assert_eq!(std::fs::metadata(&p).unwrap().len(), sb.offset());
+        let again = w.reserve(b.len()).unwrap();
+        assert_eq!(again.offset(), sb.offset());
+        again.write(&b).unwrap();
+        let r = read_wal(&p).unwrap();
+        assert_eq!(keys(&r), vec![b"a".to_vec(), b"b".to_vec()]);
+    }
 
     #[test]
     fn round_trip_and_torn_tail() {
