@@ -148,6 +148,8 @@ pub fn spin_until(budget: Duration, mut ready: impl FnMut() -> bool) -> bool {
     }
     let t = Instant::now();
     loop {
+        #[cfg(test)]
+        SPIN_YIELDS.with(|c| c.set(c.get() + 1));
         std::thread::yield_now();
         if ready() {
             return true;
@@ -158,15 +160,53 @@ pub fn spin_until(budget: Duration, mut ready: impl FnMut() -> bool) -> bool {
     }
 }
 
-/// [`lock`], trying the mutex in a [`spin_until`] loop for up to `budget`
-/// before it blocks. Returns the guard and whether it was taken without
-/// blocking.
+/// Spin-loop hints between checks in [`spin_until_busy`].
+const BUSY_PAUSES: u32 = 64;
+
+/// [`spin_until`] without giving up the core: between checks it runs
+/// [`BUSY_PAUSES`] spin-loop hints instead of `sched_yield`. For a waiter
+/// whose wait is on the critical path. The group-commit leader waits here
+/// for the writer lock: a yield hands its core to a follower that is only
+/// spinning itself, and the lock can then sit free until the leader runs
+/// again (results/fillbench/2026-12-29-leader-spin/).
+///
+/// Under a simulation this only checks `ready()` once, as [`spin_until`].
+pub fn spin_until_busy(budget: Duration, mut ready: impl FnMut() -> bool) -> bool {
+    if ready() {
+        return true;
+    }
+    if budget.is_zero() || simulated() {
+        return false;
+    }
+    let t = Instant::now();
+    loop {
+        for _ in 0..BUSY_PAUSES {
+            std::hint::spin_loop();
+        }
+        if ready() {
+            return true;
+        }
+        if t.elapsed() >= budget {
+            return false;
+        }
+    }
+}
+
+#[cfg(test)]
+thread_local! {
+    /// How many times [`spin_until`] has yielded on this thread, in tests.
+    pub(crate) static SPIN_YIELDS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
+/// [`lock`], trying the mutex in a [`spin_until_busy`] loop for up to
+/// `budget` before it blocks. Returns the guard and whether it was taken
+/// without blocking.
 pub fn lock_spin<T: ?Sized>(
     m: &parking_lot::Mutex<T>,
     budget: Duration,
 ) -> (MutexGuard<'_, T>, bool) {
     let mut got = None;
-    if spin_until(budget, || {
+    if spin_until_busy(budget, || {
         got = m.try_lock();
         got.is_some()
     }) {
@@ -599,6 +639,65 @@ mod tests {
     use super::*;
     use std::sync::mpsc;
     use std::sync::Mutex;
+
+    /// The group-commit leader's wait for the writer lock never yields its
+    /// core (a yield hands it to a follower that is only spinning), and it
+    /// says whether the lock came within the budget or by blocking.
+    #[test]
+    fn lock_spin_waits_busy_and_reports_how_it_got_the_lock() {
+        let m = Arc::new(parking_lot::Mutex::new(0u32));
+        // Free: taken at once.
+        let y0 = SPIN_YIELDS.with(|c| c.get());
+        let (g, spun) = lock_spin(&m, Duration::from_millis(50));
+        assert!(spun);
+        drop(g);
+        // Released inside the budget: taken by the spin, with no yield.
+        let held = m.lock();
+        let (tx, rx) = mpsc::channel();
+        let m2 = m.clone();
+        let t = std::thread::spawn(move || {
+            let y = SPIN_YIELDS.with(|c| c.get());
+            let (g, spun) = lock_spin(&m2, Duration::from_secs(30));
+            tx.send((spun, SPIN_YIELDS.with(|c| c.get()) - y)).unwrap();
+            drop(g);
+        });
+        std::thread::sleep(Duration::from_millis(20));
+        drop(held);
+        let (spun, yields) = rx.recv().unwrap();
+        t.join().unwrap();
+        assert!(spun, "a lock freed inside the budget is taken by the spin");
+        assert_eq!(yields, 0, "the leader's lock wait yielded {yields} times");
+        // Held past the budget: taken by blocking.
+        let held = m.lock();
+        let m3 = m.clone();
+        let t = std::thread::spawn(move || lock_spin(&m3, Duration::from_millis(5)).1);
+        std::thread::sleep(Duration::from_millis(100));
+        drop(held);
+        assert!(
+            !t.join().unwrap(),
+            "a lock held past the budget is taken by blocking"
+        );
+        assert_eq!(SPIN_YIELDS.with(|c| c.get()), y0);
+    }
+
+    /// A follower's wait still yields between checks: it is not on the
+    /// critical path, and the core it gives up is one a writer can use.
+    #[test]
+    fn a_follower_spin_yields_between_checks() {
+        let y = SPIN_YIELDS.with(|c| c.get());
+        let t = Instant::now();
+        let ready = spin_until(Duration::from_millis(5), || {
+            t.elapsed() >= Duration::from_millis(2)
+        });
+        assert!(ready);
+        assert!(
+            SPIN_YIELDS.with(|c| c.get()) > y,
+            "the follower spin never yielded"
+        );
+        let y = SPIN_YIELDS.with(|c| c.get());
+        assert!(!spin_until_busy(Duration::from_millis(2), || false));
+        assert_eq!(SPIN_YIELDS.with(|c| c.get()), y, "a busy spin yielded");
+    }
 
     /// The harness's skew moves only the operating system's clock: a
     /// hooked clock (a simulation's, a test's) reads exactly what the hook
