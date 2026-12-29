@@ -148,9 +148,7 @@ pub fn spin_until(budget: Duration, mut ready: impl FnMut() -> bool) -> bool {
     }
     let t = Instant::now();
     loop {
-        #[cfg(test)]
-        SPIN_YIELDS.with(|c| c.set(c.get() + 1));
-        std::thread::yield_now();
+        yield_core();
         if ready() {
             return true;
         }
@@ -192,9 +190,17 @@ pub fn spin_until_busy(budget: Duration, mut ready: impl FnMut() -> bool) -> boo
     }
 }
 
+/// Give up the core to another runnable thread: the only `sched_yield` in
+/// this file, so that tests count every yield a spin makes by the call.
+fn yield_core() {
+    #[cfg(test)]
+    SPIN_YIELDS.with(|c| c.set(c.get() + 1));
+    std::thread::yield_now();
+}
+
 #[cfg(test)]
 thread_local! {
-    /// How many times [`spin_until`] has yielded on this thread, in tests.
+    /// How many times [`yield_core`] has run on this thread, in tests.
     pub(crate) static SPIN_YIELDS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
 }
 
@@ -678,6 +684,49 @@ mod tests {
             "a lock held past the budget is taken by blocking"
         );
         assert_eq!(SPIN_YIELDS.with(|c| c.get()), y0);
+    }
+
+    /// Every yield in this file goes through `yield_core`, which counts it:
+    /// a `yield_now` anywhere else would be a yield the tests above miss.
+    #[test]
+    fn the_only_yield_in_rt_is_the_counting_one() {
+        let src = include_str!("rt.rs");
+        let call = ["thread", "::", "yield_now()"].concat();
+        assert_eq!(
+            src.matches(&call).count(),
+            1,
+            "rt.rs must yield only in yield_core"
+        );
+        let helper = &src[src.find("fn yield_core()").unwrap()..];
+        let body = &helper[..helper.find("\n}\n").unwrap()];
+        assert!(body.contains(&call), "the one yield is not in yield_core");
+    }
+
+    /// Under a simulation the busy spin checks once and falls through, as
+    /// `spin_until` does: the simulation schedules every wait itself.
+    #[test]
+    fn under_a_simulation_both_spins_check_once() {
+        let f = fake();
+        std::thread::spawn(move || {
+            install(f);
+            assert!(simulated());
+            for busy in [true, false] {
+                let mut calls = 0;
+                let ready = || {
+                    calls += 1;
+                    false
+                };
+                let got = if busy {
+                    spin_until_busy(Duration::from_secs(30), ready)
+                } else {
+                    spin_until(Duration::from_secs(30), ready)
+                };
+                assert!(!got);
+                assert_eq!(calls, 1, "busy={busy}: ready() was called {calls} times");
+            }
+        })
+        .join()
+        .unwrap();
     }
 
     /// A follower's wait still yields between checks: it is not on the
