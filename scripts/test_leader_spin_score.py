@@ -326,5 +326,34 @@ class LeaderSpinScore(unittest.TestCase):
         self.assertEqual(o["f32"], {"rounds": 6, "min": 0.9522, "max": 1.1222})
 
 
+    def test_the_committed_score_is_what_score_py_gives_for_the_jobs(self):
+        jobs = [RUN / "scored" / f"job-{i}" for i in range(1, 7)]
+        got = ls.score(jobs, "bb7562dbd730269a90c45fcb60504711bad4f284")
+        want = json.loads((RUN / "scored.json").read_text())
+        self.assertEqual(json.loads(json.dumps(got)), want)
+
+    def test_the_outcome_states_what_figures_py_prints(self):
+        p = subprocess.run([sys.executable, "-I", str(RUN / "figures.py")], capture_output=True, text=True, check=True)
+        d = json.loads(p.stdout)
+        text = " ".join((RUN / "outcome.md").read_text().split())
+        lo, hi = d["c_R_median"]
+        self.assertIn(f"C's fillrandom medians were {lo:,.0f} to {hi:,.0f} writes/s", text)
+        lo, hi = d["b_R_median"]
+        self.assertIn(f"Main's own medians in the same jobs were {lo:,.0f} to {hi:,.0f}.", text)
+        m1 = d["M1"]
+        self.assertIn(f"C/B had a median of {m1['median']:.4f} and was above 1 in {m1['above_1']}", text)
+        self.assertIn(f"had a median of {d['M2']['median']:.4f}", text)
+        self.assertEqual((d["row_met"], d["jobs_at_target"], d["c_merges_by_rule"], d["dec22_rules_in_every_job"]), (False, 2, True, False))
+        held = {"P1": "yes, 12 of 12 cells", "P5": "yes, 12 of 12"}
+        for p_, v in d["predictions"].items():
+            row = f"| {v['min']:.3f} to {v['max']:.3f} | " + (held[p_] if v["held"] else f"no, {v['inside']} of 12") + " |"
+            self.assertIn(row, text, p_)
+        self.assertIn(f"| P8 | lowest job's C fillrandom median | 400,000 to 480,000 | {d['P8']['lowest_c_R_median']:,.0f} | yes |", text)
+        g = d["groups"]
+        self.assertIn(f"averaged {g['timed_b']['min']:.2f} to {g['timed_b']['max']:.2f} records per group, and C's {g['timed_c']['min']:.2f} to {g['timed_c']['max']:.2f}", text)
+        for model, v in d["by_cpu_model"].items():
+            short = model.split(" Processor")[0].rsplit(" ", 1)[0]
+            self.assertIn(f"{short} {v['median_R']:.3f} ({v['min_R']:.3f} to {v['max_R']:.3f}, {v['rounds']}", text, model)
+
 if __name__ == "__main__":
     unittest.main()
