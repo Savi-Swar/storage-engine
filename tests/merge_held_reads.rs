@@ -45,9 +45,11 @@ fn client(map: &ShardMap) -> ShardedClient {
 fn a_held_read_served_during_a_merge_waits_for_the_absorbed_rows() {
     let nodes = free_bases(3, 6);
     let mut cl = Cluster::new(10_000);
-    // A held read past its request timeout is answered `Timeout` by expiry
-    // once released, and its retry meets admission, never the serve-time
-    // check this test is about. 30 s, far past every hold (asserted below).
+    // A held read whose read index has applied is served once released,
+    // whatever its deadline. One whose index has not applied by then and
+    // is past its request timeout is answered `Timeout` by expiry, and its
+    // retry meets admission, never the serve-time check this test is
+    // about. 30 s, far past every hold (asserted below), keeps that out.
     cl.request_timeout_ticks = 6_000;
     let hold_limit = Duration::from_secs(15);
     for id in 1..=3 {
