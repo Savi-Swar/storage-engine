@@ -1,0 +1,164 @@
+{
+  "b": "c19989029f72379abc1d6c8e3787c72a88c223b8",
+  "c": "36b1fad6e2a8ff29dff1ff4e53e31bc0825165bd",
+  "jobs": {
+    "job-1": {
+      "rc": 0,
+      "commit": "36b1fad6e2a8ff29dff1ff4e53e31bc0825165bd",
+      "script_is_explore_job_sh": true,
+      "run": "52638611854",
+      "cpu": "Intel(R) Xeon(R) 6975P-C",
+      "filesystem": "ext4",
+      "fillrandom_c_over_b": [
+        0.686,
+        0.627,
+        0.623
+      ],
+      "fillrandom_b": [
+        588934,
+        619541,
+        630277
+      ],
+      "fillrandom_c": [
+        404235,
+        388759,
+        392759
+      ],
+      "fillseq_c_over_b": 0.59,
+      "timed_b": {
+        "records_per_group": 1.924,
+        "lock_wait_us": 1.073,
+        "lock_held_us": 1.445,
+        "wal_us": 0.756,
+        "turn_us": 0.0,
+        "mem_us": 0.494,
+        "process_secs": 50.6
+      },
+      "timed_c": {
+        "records_per_group": 1.055,
+        "lock_wait_us": 0.1,
+        "lock_held_us": 0.233,
+        "wal_us": 1.088,
+        "turn_us": 16.394,
+        "mem_us": 0.592,
+        "process_secs": 80.67
+      },
+      "lock_held_ratio": 0.161,
+      "lock_wait_ratio": 0.093,
+      "wal_ratio": 1.44,
+      "cpu_rise_pct": 59,
+      "pwrite_us": {
+        "1": 0.661,
+        "4": 3.181,
+        "8": 3.931
+      }
+    },
+    "job-2": {
+      "rc": 0,
+      "commit": "36b1fad6e2a8ff29dff1ff4e53e31bc0825165bd",
+      "script_is_explore_job_sh": true,
+      "run": "52638635758",
+      "cpu": "INTEL(R) XEON(R) PLATINUM 8573C",
+      "filesystem": "ext4",
+      "fillrandom_c_over_b": [
+        0.686,
+        0.669,
+        0.63
+      ],
+      "fillrandom_b": [
+        402479,
+        399494,
+        419829
+      ],
+      "fillrandom_c": [
+        275923,
+        267178,
+        264508
+      ],
+      "fillseq_c_over_b": 0.522,
+      "timed_b": {
+        "records_per_group": 2.029,
+        "lock_wait_us": 1.674,
+        "lock_held_us": 2.101,
+        "wal_us": 1.118,
+        "turn_us": 0.0,
+        "mem_us": 0.668,
+        "process_secs": 64.94
+      },
+      "timed_c": {
+        "records_per_group": 1.035,
+        "lock_wait_us": 0.112,
+        "lock_held_us": 0.276,
+        "wal_us": 2.733,
+        "turn_us": 22.221,
+        "mem_us": 0.836,
+        "process_secs": 109.21
+      },
+      "lock_held_ratio": 0.132,
+      "lock_wait_ratio": 0.067,
+      "wal_ratio": 2.45,
+      "cpu_rise_pct": 68,
+      "pwrite_us": {
+        "1": 0.978,
+        "4": 10.472,
+        "8": 10.698
+      }
+    },
+    "job-3": {
+      "rc": 0,
+      "commit": "36b1fad6e2a8ff29dff1ff4e53e31bc0825165bd",
+      "script_is_explore_job_sh": true,
+      "run": "52638656558",
+      "cpu": "AMD EPYC 9V74 80-Core Processor",
+      "filesystem": "ext4",
+      "fillrandom_c_over_b": [
+        0.557,
+        0.525,
+        0.537
+      ],
+      "fillrandom_b": [
+        446036,
+        483570,
+        481444
+      ],
+      "fillrandom_c": [
+        248289,
+        254004,
+        258663
+      ],
+      "fillseq_c_over_b": 0.404,
+      "timed_b": {
+        "records_per_group": 2.002,
+        "lock_wait_us": 1.593,
+        "lock_held_us": 1.764,
+        "wal_us": 1.144,
+        "turn_us": 0.0,
+        "mem_us": 0.43,
+        "process_secs": 59.48
+      },
+      "timed_c": {
+        "records_per_group": 1.014,
+        "lock_wait_us": 0.049,
+        "lock_held_us": 0.097,
+        "wal_us": 2.478,
+        "turn_us": 25.614,
+        "mem_us": 0.565,
+        "process_secs": 119.66
+      },
+      "lock_held_ratio": 0.055,
+      "lock_wait_ratio": 0.031,
+      "wal_ratio": 2.17,
+      "cpu_rise_pct": 101,
+      "pwrite_us": {
+        "1": 1.433,
+        "4": 6.249,
+        "8": 9.63
+      }
+    }
+  },
+  "rounds": 9,
+  "rounds_below_1": 9,
+  "fillrandom_min": 0.525,
+  "fillrandom_max": 0.686,
+  "mechanism_held_every_job": true
+}

@@ -1,0 +1,2 @@
+[lsm fillrandom] run 0: 8000000 records x 100 B on 8 threads
+[lsm fillrandom] 450508 writes/s, write amp 5.43 (OS: process 5.43, device 4.24), space amp 1.11
