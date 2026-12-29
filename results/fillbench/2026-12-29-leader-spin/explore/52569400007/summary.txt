@@ -1,0 +1,10 @@
+r1-base F=0 L=0 rc=0 411394 writes/s
+r1-lmax F=0 L=4294967295 rc=0 433320 writes/s
+r1-l32 F=0 L=32 rc=0 442445 writes/s
+r1-f32 F=32 L=0 rc=0 461681 writes/s
+r1-f32lmax F=32 L=4294967295 rc=0 498979 writes/s
+r2-f32lmax F=32 L=4294967295 rc=0 509145 writes/s
+r2-f32 F=32 L=0 rc=0 477904 writes/s
+r2-l32 F=0 L=32 rc=0 449639 writes/s
+r2-lmax F=0 L=4294967295 rc=0 524463 writes/s
+r2-base F=0 L=0 rc=0 499971 writes/s

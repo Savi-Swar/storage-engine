@@ -1,0 +1,15 @@
+r1-base F=0 L=0 rc=0 424983 writes/s
+r1-lmax F=0 L=4294967295 rc=0 463824 writes/s
+r1-f128lmax F=128 L=4294967295 rc=0 419075 writes/s
+r1-f512lmax F=512 L=4294967295 rc=0 407693 writes/s
+r1-f4096lmax F=4096 L=4294967295 rc=0 394355 writes/s
+r2-f4096lmax F=4096 L=4294967295 rc=0 385976 writes/s
+r2-f512lmax F=512 L=4294967295 rc=0 418163 writes/s
+r2-f128lmax F=128 L=4294967295 rc=0 441588 writes/s
+r2-lmax F=0 L=4294967295 rc=0 436679 writes/s
+r2-base F=0 L=0 rc=0 434888 writes/s
+r3-base F=0 L=0 rc=0 441327 writes/s
+r3-lmax F=0 L=4294967295 rc=0 451785 writes/s
+r3-f128lmax F=128 L=4294967295 rc=0 432537 writes/s
+r3-f512lmax F=512 L=4294967295 rc=0 417496 writes/s
+r3-f4096lmax F=4096 L=4294967295 rc=0 383065 writes/s

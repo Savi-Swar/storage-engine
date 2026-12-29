@@ -1,0 +1,254 @@
+"""Tests for results/fillbench/2026-12-29-leader-spin/score.py on made-up
+job folders shaped as the Dec 22 job.sh leaves them (the folder helper is the
+Dec 24 retry tests' own). The Dec 22 scorer runs unchanged underneath; these
+pin what the leader-spin prediction adds: B, the paired merge rule M1 and M2,
+P8 and the per-CPU-model report."""
+
+import importlib.util
+import json
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+RUN = ROOT / "results/fillbench/2026-12-29-leader-spin"
+spec = importlib.util.spec_from_file_location("leader_spin_score", RUN / "score.py")
+ls = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(ls)
+
+C = "c" * 40
+EPYC = "AMD EPYC 7763 64-Core Processor"
+FAST = "Intel(R) Xeon(R) 6975P-C"
+RECORDS = 8_000_000
+
+
+def row(rate, held_us=2.3, mem_us=1.6, per_group=4.5, cpu_us=11.0):
+    secs = RECORDS / rate
+    return {
+        "records": RECORDS,
+        "verified": {"rows": RECORDS},
+        "load": {
+            "writes_per_sec": rate,
+            "secs": secs,
+            "cpu": {"process_secs": cpu_us * RECORDS / 1e6},
+        },
+        "engine_stats": {
+            "wp_group_ns": held_us * 1e3 * RECORDS,
+            "wp_mem_ns": mem_us * 1e3 * RECORDS,
+            "wp_wal_ns": 0.65e3 * RECORDS,
+            "wp_groups": RECORDS / per_group,
+            "flushes": 31,
+            "stalls": 0,
+            "stall_micros": 0,
+            "group_commits": int(RECORDS / per_group),
+            "write_amplification": 4.3,
+        },
+    }
+
+
+def job(d, name, b=330_000, c=420_000, cpu=EPYC, c_sha=C, b_sha=ls.B_SHA, rounds=6, s=(570_000, 600_000), c_rates=None, rc_of=None):
+    """One job folder: B at `b` and C at `c` writes/s on fillrandom (with a
+    little run-to-run spread), `s` the two builds' fillseq rates."""
+    j = Path(d) / name
+    (j / "rows").mkdir(parents=True)
+    (j / "machine.txt").write_text(f"== lscpu\nModel name:                           {cpu}\nCPU(s):  4\n")
+    (j / "builds.txt").write_text(f"B {b_sha}\nC {c_sha}\n")
+    lines = ["run\tround\tfirst\tbuild\tcell\ttimed\trc\tstart\tsecs\tload_before"]
+
+    def one(rd, first, build, cell, timed):
+        nm = ("t" if timed else "") + f"r{rd}-{first}-{build}-{cell}"
+        wobble = 1 + 0.004 * ((rd % 3) - 1)
+        if cell == "R":
+            rate = (b if build == "b" else (c_rates[rd - 1] if c_rates and not timed else c)) * wobble
+        else:
+            rate = (s[0] if build == "b" else s[1]) * wobble
+        r = row(rate) if build == "b" else row(rate, held_us=1.09, mem_us=0.35, per_group=4.35, cpu_us=8.6)
+        (j / "rows" / f"{nm}.json").write_text(json.dumps(r) + "\n")
+        rc = (rc_of or {}).get(nm, 0)
+        lines.append(f"{nm}\t{rd}\t{first}\t{build}\t{cell}\t{int(timed)}\t{rc}\t0\t20\t1 1 1")
+
+    for rd in range(1, rounds + 1):
+        first = "b" if rd % 2 else "c"
+        for cell in "RS":
+            for build in ("b", "c") if first == "b" else ("c", "b"):
+                one(rd, first, build, cell, False)
+    for rd in (1, 2):
+        first = "b" if rd % 2 else "c"
+        for build in ("b", "c") if first == "b" else ("c", "b"):
+            one(rd, first, build, "R", True)
+    (j / "runs.tsv").write_text("\n".join(lines) + "\n")
+    (j / "job_rc.txt").write_text("0\n")
+    return str(j)
+
+
+def six(d, **kw):
+    return [job(d, f"job-{i}", **kw) for i in range(1, 7)]
+
+
+def five(d, **kw):
+    return [job(d, f"job-{i}", **kw) for i in range(1, 6)]
+
+
+class LeaderSpinScore(unittest.TestCase):
+    def test_a_steady_five_percent_gain_merges_and_the_row_is_not_met(self):
+        with tempfile.TemporaryDirectory() as d:
+            out = ls.score(six(d, b=420_000, c=441_000), C)
+        m = out["merge"]
+        self.assertTrue(m["M1"]["held"] and m["M2"]["held"] and m["c_merges_by_rule"])
+        self.assertEqual(m["M1"]["rounds"], 36)
+        self.assertEqual(m["M1"]["above_1"], 36)
+        self.assertAlmostEqual(m["M1"]["median"], 1.05, places=6)
+        self.assertFalse(out["row_met"])
+        self.assertEqual(out["b_sha"], ls.B_SHA)
+
+    def test_m1_needs_the_median_at_1_02(self):
+        with tempfile.TemporaryDirectory() as d:
+            out = ls.score(six(d, b=420_000, c=420_000 * 1.019), C)
+        self.assertFalse(out["merge"]["M1"]["held"])
+        self.assertEqual(out["merge"]["M1"]["above_1"], 36)
+        with tempfile.TemporaryDirectory() as d:
+            out = ls.score(six(d, b=420_000, c=420_000 * 1.0201), C)
+        self.assertTrue(out["merge"]["M1"]["held"])
+
+    def test_m1_needs_27_of_36_rounds_above_1(self):
+        b = 420_000
+        # Half the rounds 6% up, half 1% down: median 1.025, 18 of 36 above.
+        rates = [b * 1.06, b * 0.99] * 3
+        with tempfile.TemporaryDirectory() as d:
+            out = ls.score(six(d, b=b, c=b * 1.06, c_rates=rates), C)
+        m1 = out["merge"]["M1"]
+        self.assertGreaterEqual(m1["median"], 1.02)
+        self.assertEqual(m1["above_1"], 18)
+        self.assertFalse(m1["held"])
+        # 5 of 6 rounds up in each job: 30 of 36.
+        rates = [b * 1.06] * 5 + [b * 0.99]
+        with tempfile.TemporaryDirectory() as d:
+            out = ls.score(six(d, b=b, c=b * 1.06, c_rates=rates), C)
+        self.assertEqual(out["merge"]["M1"]["above_1"], 30)
+        self.assertTrue(out["merge"]["M1"]["held"])
+
+    def test_m2_blocks_a_fillseq_loss_beyond_2_percent(self):
+        with tempfile.TemporaryDirectory() as d:
+            out = ls.score(six(d, b=420_000, c=441_000, s=(600_000, 600_000 * 0.979)), C)
+        self.assertFalse(out["merge"]["M2"]["held"])
+        self.assertFalse(out["merge"]["c_merges_by_rule"])
+        with tempfile.TemporaryDirectory() as d:
+            out = ls.score(six(d, b=420_000, c=441_000, s=(600_000, 600_000 * 0.981)), C)
+        self.assertTrue(out["merge"]["M2"]["held"])
+
+    def test_five_jobs_or_a_failed_job_never_merge(self):
+        with tempfile.TemporaryDirectory() as d:
+            dirs = six(d, b=420_000, c=460_000)
+            self.assertFalse(ls.score(dirs[:5], C)["merge"]["c_merges_by_rule"])
+        with tempfile.TemporaryDirectory() as d:
+            dirs = five(d, b=420_000, c=460_000)
+            dirs.append(job(d, "job-6", b=420_000, c=460_000, rc_of={"r3-b-c-R": 1}))
+            out = ls.score(dirs, C)
+        self.assertFalse(out["merge"]["M1"]["held"])
+        self.assertFalse(out["merge"]["c_merges_by_rule"])
+
+    def test_a_missing_pair_blocks_the_merge(self):
+        # A failed B run does not fail C, but its round has no pair: M1 and
+        # M2 need all 36.
+        with tempfile.TemporaryDirectory() as d:
+            dirs = five(d, b=420_000, c=460_000) + [job(d, "job-6", b=420_000, c=460_000, rc_of={"r2-c-b-R": 1, "r2-c-b-S": 1})]
+            out = ls.score(dirs, C)
+        self.assertFalse(out["jobs"][5]["c_failed"])
+        self.assertEqual(out["merge"]["M1"]["rounds"], 35)
+        self.assertEqual(out["merge"]["M2"]["rounds"], 35)
+        self.assertFalse(out["merge"]["M1"]["held"])
+        self.assertFalse(out["merge"]["M2"]["held"])
+
+    def test_wrong_builds_fail_c(self):
+        for kw in ({"c_sha": "d" * 40}, {"b_sha": "a70ddcdd0a77807340b192a0465fbd395a40b035"}):
+            with tempfile.TemporaryDirectory() as d:
+                dirs = five(d, b=420_000, c=460_000) + [job(d, "job-6", b=420_000, c=460_000, **kw)]
+                out = ls.score(dirs, C)
+            self.assertTrue(out["jobs"][5]["c_failed"], kw)
+            self.assertFalse(out["merge"]["M1"]["held"], kw)
+            self.assertFalse(out["merge"]["M2"]["held"], kw)
+            self.assertFalse(out["merge"]["c_merges_by_rule"], kw)
+            self.assertIsNone(out["P8"]["lowest_c_R_median"], kw)
+
+    def test_the_row_needs_every_job_at_500k(self):
+        with tempfile.TemporaryDirectory() as d:
+            self.assertTrue(ls.score(six(d, b=480_000, c=520_000), C)["row_met"])
+        with tempfile.TemporaryDirectory() as d:
+            dirs = five(d, b=480_000, c=520_000) + [job(d, "job-6", b=470_000, c=495_000)]
+            out = ls.score(dirs, C)
+        self.assertFalse(out["row_met"])
+        self.assertEqual(out["jobs_at_target"], 5)
+
+    def test_p8_is_the_lowest_c_median(self):
+        with tempfile.TemporaryDirectory() as d:
+            dirs = five(d, b=420_000, c=460_000) + [job(d, "job-6", b=380_000, c=399_000)]
+            out = ls.score(dirs, C)
+        self.assertAlmostEqual(out["P8"]["lowest_c_R_median"], 399_000, delta=1)
+        self.assertFalse(out["P8"]["held"])
+        with tempfile.TemporaryDirectory() as d:
+            out = ls.score(six(d, b=420_000, c=440_000), C)
+        self.assertTrue(out["P8"]["held"])
+
+    def test_each_cpu_model_gets_its_own_median(self):
+        with tempfile.TemporaryDirectory() as d:
+            dirs = [job(d, f"job-{i}", b=420_000, c=441_000, cpu=EPYC) for i in (1, 2, 3)]
+            dirs += [job(d, f"job-{i}", b=600_000, c=660_000, cpu=FAST) for i in (4, 5, 6)]
+            out = ls.score(dirs, C)
+        bm = out["by_cpu_model"]
+        self.assertEqual(set(bm), {EPYC, FAST})
+        self.assertEqual(bm[EPYC]["rounds"], 18)
+        self.assertAlmostEqual(bm[EPYC]["median_R"], 1.05, places=6)
+        self.assertAlmostEqual(bm[FAST]["median_R"], 1.10, places=6)
+
+    def test_pairs_are_within_a_round(self):
+        b = 400_000
+        rates = [b * x for x in (1.01, 1.02, 1.03, 1.04, 1.05, 1.06)]
+        with tempfile.TemporaryDirectory() as d:
+            out = ls.score([job(d, "job-1", b=b, c=b, c_rates=rates)], C)
+        got = out["merge"]["pairs_R"]["job-1"]
+        self.assertEqual([round(x, 6) for x in got], [1.01, 1.02, 1.03, 1.04, 1.05, 1.06])
+
+    def test_the_commit_must_be_a_full_sha(self):
+        with tempfile.TemporaryDirectory() as d:
+            dirs = six(d)
+            for bad in ("c" * 39, "C" * 40, "g" * 40):
+                with self.assertRaises(SystemExit):
+                    ls.score(dirs, bad)
+
+    def test_the_command_line_writes_json(self):
+        with tempfile.TemporaryDirectory() as d:
+            dirs = six(d, b=420_000, c=441_000)
+            p = subprocess.run(
+                [sys.executable, "-I", str(RUN / "score.py"), "--commit", C, *dirs],
+                capture_output=True, text=True, check=True,
+            )
+        out = json.loads(p.stdout)
+        self.assertTrue(out["merge"]["c_merges_by_rule"])
+        self.assertEqual(out["c_sha"], C)
+
+    def test_the_committed_dec24_jobs_are_not_this_change(self):
+        # Wired to real folders: their builds name another B and C, so C
+        # failed in every job and nothing merges.
+        dirs = sorted(str(p) for p in (ROOT / "results/fillbench/2026-12-24-fill-500k-retry/scored").iterdir())
+        out = ls.score(dirs, C)
+        self.assertEqual(len(out["jobs"]), 6)
+        self.assertTrue(all(j["c_failed"] for j in out["jobs"]))
+        self.assertFalse(out["merge"]["c_merges_by_rule"])
+        self.assertFalse(out["row_met"])
+
+    def test_the_exploration_table_matches_the_prediction(self):
+        p = subprocess.run(
+            [sys.executable, "-I", str(RUN / "explore/table.py")], capture_output=True, text=True, check=True
+        )
+        lm = json.loads(p.stdout)["lmax_over_base"]
+        self.assertEqual(lm, {"rounds": 15, "min": 0.9829, "median": 1.0533, "max": 1.1598, "above_1": 14})
+        o = json.loads(p.stdout)["others"]
+        self.assertEqual(o["f*lmax"], {"rounds": 33, "min": 0.868, "max": 1.2129, "slower_than_lmax": "29 of 33"})
+        self.assertEqual(o["l32"], {"rounds": 6, "min": 0.8993, "max": 1.0755})
+        self.assertEqual(o["f32"], {"rounds": 6, "min": 0.9522, "max": 1.1222})
+
+
+if __name__ == "__main__":
+    unittest.main()
