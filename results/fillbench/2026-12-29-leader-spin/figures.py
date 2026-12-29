@@ -54,6 +54,15 @@ def main():
             "min": min(vals),
             "max": max(vals),
         }
+    # Rounds alternate: odd rounds (index 0, 2, 4 of a job's pairs) ran B first.
+    for name, parity in (("B first", 0), ("C first", 1)):
+        rs = [r for v in d["merge"]["pairs_R"].values() for i, r in enumerate(v) if i % 2 == parity]
+        out.setdefault("pairs_R_by_order", {})[name] = {
+            "rounds": len(rs),
+            "median": statistics.median(rs),
+            "above_1": sum(r > 1 for r in rs),
+        }
+    out["timed_b_held_ns"] = sorted(j["orders"][o]["timed_b"]["held_ns"] for j in jobs for o in ORDERS)
     for who in ("timed_b", "timed_c"):
         g = [j["orders"][o][who]["per_group"] for j in jobs for o in ORDERS]
         out["groups"][who] = {"min": min(g), "max": max(g), "median": statistics.median(g)}

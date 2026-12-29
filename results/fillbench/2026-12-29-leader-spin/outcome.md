@@ -49,22 +49,33 @@ Main's own medians in the same jobs were 434,739 to 508,582.
 | P7 | jobs at 500k | 0 to 3 | 2 | yes |
 | P8 | lowest job's C fillrandom median | 400,000 to 480,000 | 469,415 | yes |
 
-**What the misses say.** The prediction read the gain as the lock being
-handed on sooner, with the work inside the lock unchanged (P2, P4) and
-groups at most a little smaller (P3). Groups instead halved: B's timed
-runs averaged 4.33 to 4.57 records per group, and C's 1.95 to 2.11. A
-leader that spins without yielding takes the lock as soon as it is
-free, so it commits the writers queued at that moment and fewer queue
-behind it. Smaller groups put more of each write's cost under the lock
-(P2, 1.41x to 1.65x in 11 of 12 cells) and spread a group's fixed
-memtable cost over fewer records (P4). The rate still rose, because the
-time the lock sat free while a yielded leader waited for a core is
-gone. P2's one cell inside the range (1.000, the 9V74 job's B-first
-order) comes from a slow B timed run (1,652 ns held per write, against
-1,131 ns in that job's other order); it does not show a different
-effect. fillseq gained more than predicted (P6). The grid never ran
-fillseq, which is why its range was wide, and it was still not wide
+**The misses.** P2, P3, P4 and P6 missed, and P3 missed in the
+opposite direction from its guess. The prediction expected the work
+inside the lock to stay the same (P2, P4) and groups to shrink a little
+at most (P3). Instead, groups halved: B's timed runs averaged 4.33 to
+4.57 records per group, and C's 1.95 to 2.11. With smaller groups, the
+lock was held 1.41x to 1.65x as long per write in 11 of 12 cells (P2),
+and memtable time under the lock per record was 1.255x to 1.595x (P4).
+fillseq gained more than predicted (P6, 1.085 to 1.164). The grid never
+ran fillseq, which is why its range was wide, and it was still not wide
 enough.
+
+These runs do not show why fillrandom still rose about 8% with more
+time under the lock per write. The prediction's reason, that a yielded
+leader leaves the lock free until it gets a core back, fits the result.
+But nothing here measured how long the lock sat free, so it stays a
+hypothesis. Neither does anything here show why the groups shrank. One
+reading is that a leader which takes the lock as soon as it is free
+commits only the writers queued at that moment. That is not measured
+either.
+
+P2's one cell inside its range (1.000, the 9V74 job's B-first order)
+comes from a slow B timed run: 1,652 ns held per write, against 1,131
+ns in that job's other order and 984 to 1,131 ns in every other B timed
+run. It is a real row, not a different effect.
+
+The gain held in each run order: in B-first rounds the paired median was
+1.083 (17 of 18 above 1), and in C-first rounds 1.076 (16 of 18).
 
 ## The jobs
 

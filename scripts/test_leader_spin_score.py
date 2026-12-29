@@ -351,6 +351,16 @@ class LeaderSpinScore(unittest.TestCase):
         self.assertIn(f"| P8 | lowest job's C fillrandom median | 400,000 to 480,000 | {d['P8']['lowest_c_R_median']:,.0f} | yes |", text)
         g = d["groups"]
         self.assertIn(f"averaged {g['timed_b']['min']:.2f} to {g['timed_b']['max']:.2f} records per group, and C's {g['timed_c']['min']:.2f} to {g['timed_c']['max']:.2f}", text)
+        bo, co = d["pairs_R_by_order"]["B first"], d["pairs_R_by_order"]["C first"]
+        self.assertEqual((bo["rounds"], co["rounds"]), (18, 18))
+        self.assertIn(
+            f"in B-first rounds the paired median was {bo['median']:.3f} ({bo['above_1']} of 18 above 1), "
+            f"and in C-first rounds {co['median']:.3f} ({co['above_1']} of 18)",
+            text,
+        )
+        held = d["timed_b_held_ns"]
+        self.assertIn(f"{held[-1]:,.0f} ns held per write", text)
+        self.assertIn(f"{held[0]:,.0f} to {held[-2]:,.0f} ns in every other B timed run", text)
         for model, v in d["by_cpu_model"].items():
             short = model.split(" Processor")[0].rsplit(" ", 1)[0]
             self.assertIn(f"{short} {v['median_R']:.3f} ({v['min_R']:.3f} to {v['max_R']:.3f}, {v['rounds']}", text, model)
