@@ -391,6 +391,28 @@ class LeaderSpinScore(unittest.TestCase):
             run_txt = (RUN / "scored" / r["job"] / "offload_run.txt").read_text()
             self.assertIn(f"offload run {r['run']} ", run_txt)
             self.assertEqual((RUN / "scored" / r["job"] / "job_rc.txt").read_text().strip(), "0")
+        p4, p6 = d["predictions"]["P4"], d["predictions"]["P6"]
+        self.assertIn(f"memtable time under the lock per record was {p4['min']:.3f}x to {p4['max']:.3f}x (P4)", text)
+        self.assertIn(f"fillseq gained more than predicted (P6, {p6['min']:.3f} to {p6['max']:.3f})", text)
+        self.assertIn(f"why fillrandom still rose about {round(100 * (d['M1']['median'] - 1))}% with more", text)
+        created, completed = {}, {}
+        for r in d["job_rows"]:
+            first, second = (RUN / "scored" / r["job"] / "offload_run.txt").read_text().splitlines()
+            created[r["job"]] = first.split(" created ")[1].strip()
+            completed[r["job"]] = second.split(" completed ")[1].strip()
+        hm = lambda s: s[11:19]  # noqa: E731
+        w1 = [created[f"job-{i}"] for i in (1, 2, 3)]
+        w2 = [created[f"job-{i}"] for i in (4, 5, 6)]
+        done1 = max(completed[f"job-{i}"] for i in (1, 2, 3))
+        self.assertLess(done1, min(w2), "the second wave went out before the first returned")
+        self.assertIn(
+            f"runs for jobs 1 to 3 were created at {hm(min(w1))}Z to {hm(max(w1))}Z and completed by {hm(done1)}Z, "
+            f"and runs for jobs 4 to 6 were created at {hm(min(w2))}Z to {hm(max(w2))}Z",
+            text,
+        )
+        self.assertIn("(job 162697948427) completed at 18:19:54Z", text)
+        self.assertLess("2026-12-29T18:19:54Z", min(w1), "a scored run was created before CI's Linux test passed")
+        self.assertIn("had failed at 18:12:53Z", text)
         for model, v in d["by_cpu_model"].items():
             short = model.split(" Processor")[0].rsplit(" ", 1)[0]
             self.assertIn(f"{short} {v['median_R']:.3f} ({v['min_R']:.3f} to {v['max_R']:.3f}, {v['rounds']}", text, model)
