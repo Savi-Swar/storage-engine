@@ -88,12 +88,22 @@ The gain held in each run order: in B-first rounds the paired median was
 | 5 | 52586774782 | AMD EPYC 9V45 | 8.4% | 498,494 | 532,870 | yes |
 | 6 | 52586805145 | AMD EPYC 9V45 | 12.3% | 508,582 | 513,007 | yes |
 
-Each job's offload log ends with `--- rc=0`, and every run in its
-`runs.tsv` exited 0. Each `builds.txt` names B 343b756 and C bb7562d.
-The jobs went out three at a time at bb7562d once CI's Linux test had
-passed there (18:20:22Z): jobs 1 to 3 at 18:20:31Z to 18:20:50Z, jobs
-4 to 6 at 18:33:10Z to 18:33:28Z, after the first three had returned.
-None was replaced, and the six dispatched are the six scored. Nothing
+Each job folder in `scored/` is a copy of its offload run's artifact,
+without `logs/` and `offload.log`, which the repository ignores (`*.log`).
+`job_rc.txt` holds the job's exit code from `offload.json` (0 in all
+six), and `offload_run.txt` the run's and its job's times as GitHub gives
+them. Every run in each `runs.tsv` exited 0. Each `builds.txt` names B
+343b756 and C bb7562d.
+
+Times below are GitHub's. CI's Linux test on the PR at bb7562d (job
+162697948427) completed at 18:19:54Z. The jobs went out three at a
+time at bb7562d after that: runs for jobs 1 to 3 were created at
+18:20:25Z to 18:20:44Z and completed by 18:31:30Z, and runs for jobs 4
+to 6 were created at 18:33:04Z to 18:33:22Z. At most three were in
+flight. The push run's Linux test at bb7562d had failed at 18:12:53Z
+in `tests/rebalance.rs` (`a_held_read_served_after_a_split_is_redirected`).
+It does not touch the scored jobs, which measure C as built, and it is
+taken up in the PR, apart from this score. None was replaced, and the six dispatched are the six scored. Nothing
 ran C's engine code before the first scored dispatch except the grids
 in `explore/` (behind a knob, on the try branch).
 

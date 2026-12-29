@@ -361,6 +361,36 @@ class LeaderSpinScore(unittest.TestCase):
         held = d["timed_b_held_ns"]
         self.assertIn(f"{held[-1]:,.0f} ns held per write", text)
         self.assertIn(f"{held[0]:,.0f} to {held[-2]:,.0f} ns in every other B timed run", text)
+        self.assertEqual(ls.RANGES["P2"], (0.85, 1.20))
+        for r in d["job_rows"]:
+            row = (
+                f"| {r['job'].split('-')[1]} | {r['run']} | {r['cpu']} | {100 * r['floor']:.1f}% | "
+                f"{r['b']:,.0f} | {r['c']:,.0f} | {'yes' if r['at_target'] else 'no'} |"
+            )
+            self.assertIn(row, text)
+        lo, hi = d["floors_rules_held"]
+        self.assertIn(f"held in the three EPYC 7763 jobs (floors {100 * lo:.1f}% to {100 * hi:.1f}%)", text)
+        self.assertEqual({r["cpu"] for r in d["job_rows"] if all(r["rules"])}, {"AMD EPYC 7763"})
+        self.assertEqual(sum(all(r["rules"]) for r in d["job_rows"]), 3)
+        lo, hi = d["floors_rule1_failed"]
+        self.assertIn(f"Rule 1 failed in the other three, whose floors were {100 * lo:.1f}% to {100 * hi:.1f}%", text)
+        o = d["P2_outside"]
+        self.assertIn(f"{o['min']:.2f}x to {o['max']:.2f}x as long per write in {o['cells']} of 12 cells (P2)", text)
+        i = d["P2_inside"]
+        self.assertEqual((i["job"], i["order"]), ("job-4", "B first"))
+        self.assertIn(f"P2's one cell inside its range ({i['value']:.3f}, the 9V74 job's B-first order)", text)
+        self.assertIn(f"{i['b_held_ns']:,.0f} ns held per write, against {i['b_held_ns_other_order']:,.0f} ns in that job's other order", text)
+        at = sorted((r["c"] for r in d["job_rows"] if r["at_target"]), reverse=True)
+        self.assertIn(f"both on AMD EPYC 9V45s ({at[0]:,.0f} and {at[1]:,.0f})", text)
+        under = d["under_target"]
+        self.assertIn(f"Four were under it ({under[0]:,} to {under[-1]:,}", text)
+        a, b = d["pairs_R_range"]
+        c, e = d["pairs_S_range"]
+        self.assertIn(f"Paired rounds ranged {a:.3f} to {b:.3f} on fillrandom and {c:.3f} to {e:.3f} on fillseq", text)
+        for r in d["job_rows"]:
+            run_txt = (RUN / "scored" / r["job"] / "offload_run.txt").read_text()
+            self.assertIn(f"offload run {r['run']} ", run_txt)
+            self.assertEqual((RUN / "scored" / r["job"] / "job_rc.txt").read_text().strip(), "0")
         for model, v in d["by_cpu_model"].items():
             short = model.split(" Processor")[0].rsplit(" ", 1)[0]
             self.assertIn(f"{short} {v['median_R']:.3f} ({v['min_R']:.3f} to {v['max_R']:.3f}, {v['rounds']}", text, model)

@@ -18,7 +18,7 @@
    "c_failed": false,
    "stopped_early": false,
    "builds_match": true,
-   "job_rc": null,
+   "job_rc": "0",
    "row_met_here": false,
    "same_work_R": {
     "b": {
@@ -211,7 +211,7 @@
    "c_failed": false,
    "stopped_early": false,
    "builds_match": true,
-   "job_rc": null,
+   "job_rc": "0",
    "row_met_here": false,
    "same_work_R": {
     "b": {
@@ -404,7 +404,7 @@
    "c_failed": false,
    "stopped_early": false,
    "builds_match": true,
-   "job_rc": null,
+   "job_rc": "0",
    "row_met_here": false,
    "same_work_R": {
     "b": {
@@ -597,7 +597,7 @@
    "c_failed": false,
    "stopped_early": false,
    "builds_match": true,
-   "job_rc": null,
+   "job_rc": "0",
    "row_met_here": false,
    "same_work_R": {
     "b": {
@@ -790,7 +790,7 @@
    "c_failed": false,
    "stopped_early": false,
    "builds_match": true,
-   "job_rc": null,
+   "job_rc": "0",
    "row_met_here": true,
    "same_work_R": {
     "b": {
@@ -983,7 +983,7 @@
    "c_failed": false,
    "stopped_early": false,
    "builds_match": true,
-   "job_rc": null,
+   "job_rc": "0",
    "row_met_here": true,
    "same_work_R": {
     "b": {

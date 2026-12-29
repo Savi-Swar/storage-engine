@@ -11,6 +11,7 @@ import statistics
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ORDERS = ("B first", "C first")
+RANGES_P2 = (0.85, 1.20)
 CELLS = (("P1", "R"), ("P2", "held"), ("P3", "per_group"), ("P4", "mem"), ("P5", "cpu_per_write_R"), ("P6", "S"))
 
 
@@ -63,6 +64,42 @@ def main():
             "above_1": sum(r > 1 for r in rs),
         }
     out["timed_b_held_ns"] = sorted(j["orders"][o]["timed_b"]["held_ns"] for j in jobs for o in ORDERS)
+    out["job_rows"] = []
+    for j in jobs:
+        run = open(os.path.join(HERE, "scored", j["job"], "offload_run.txt")).read().split()[2]
+        out["job_rows"].append(
+            {
+                "job": j["job"],
+                "run": run,
+                "cpu": " ".join(j["cpu"].split()[:3]),
+                "floor": j["noise_floor"],
+                "b": j["b_R_median"],
+                "c": j["c_R_median"],
+                "at_target": j["row_met_here"],
+                "rules": [j["merge_rule_1"], j["merge_rule_2"]],
+            }
+        )
+    both = [j["noise_floor"] for j in jobs if j["merge_rule_1"] and j["merge_rule_2"]]
+    r1_failed = [j["noise_floor"] for j in jobs if not j["merge_rule_1"]]
+    out["floors_rules_held"] = [min(both), max(both)] if both else None
+    out["floors_rule1_failed"] = [min(r1_failed), max(r1_failed)] if r1_failed else None
+    p2 = sorted(j["orders"][o]["held"] for j in jobs for o in ORDERS)
+    lo, hi = RANGES_P2
+    outside = [v for v in p2 if not lo <= v <= hi]
+    out["P2_outside"] = {"cells": len(outside), "min": min(outside), "max": max(outside)}
+    # The one P2 cell inside its range: its job, order and the B timed held ns of both orders.
+    for j in jobs:
+        for o in ORDERS:
+            if lo <= j["orders"][o]["held"] <= hi:
+                other = [x for x in ORDERS if x != o][0]
+                out["P2_inside"] = {
+                    "job": j["job"],
+                    "order": o,
+                    "value": j["orders"][o]["held"],
+                    "b_held_ns": j["orders"][o]["timed_b"]["held_ns"],
+                    "c_held_ns": j["orders"][o]["timed_c"]["held_ns"],
+                    "b_held_ns_other_order": j["orders"][other]["timed_b"]["held_ns"],
+                }
     for who in ("timed_b", "timed_c"):
         g = [j["orders"][o][who]["per_group"] for j in jobs for o in ORDERS]
         out["groups"][who] = {"min": min(g), "max": max(g), "median": statistics.median(g)}
