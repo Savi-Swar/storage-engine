@@ -146,9 +146,42 @@ pub fn spin_until(budget: Duration, mut ready: impl FnMut() -> bool) -> bool {
     if budget.is_zero() || simulated() {
         return false;
     }
+    static FP: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
+    spin_until_with(budget, *FP.get_or_init(|| knob("LSM_PAUSES")), ready)
+}
+
+/// Exploration knob (profile/try branch only): read an integer from the environment once.
+pub fn knob(name: &str) -> u32 {
+    std::env::var(name)
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(0)
+}
+
+/// [`spin_until`] with `pauses` spin-loop hints between checks before each yield
+/// (0 = yield only). `pauses == u32::MAX` never yields.
+pub fn spin_until_with(budget: Duration, pauses: u32, mut ready: impl FnMut() -> bool) -> bool {
+    if ready() {
+        return true;
+    }
+    if budget.is_zero() || simulated() {
+        return false;
+    }
     let t = Instant::now();
     loop {
-        std::thread::yield_now();
+        if pauses == u32::MAX {
+            for _ in 0..64 {
+                std::hint::spin_loop();
+            }
+        } else {
+            for _ in 0..pauses {
+                std::hint::spin_loop();
+                if ready() {
+                    return true;
+                }
+            }
+            std::thread::yield_now();
+        }
         if ready() {
             return true;
         }
@@ -166,7 +199,9 @@ pub fn lock_spin<T: ?Sized>(
     budget: Duration,
 ) -> (MutexGuard<'_, T>, bool) {
     let mut got = None;
-    if spin_until(budget, || {
+    static LP: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
+    let lp = *LP.get_or_init(|| knob("LSM_LEADER_PAUSES"));
+    if spin_until_with(budget, lp, || {
         got = m.try_lock();
         got.is_some()
     }) {
