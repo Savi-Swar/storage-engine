@@ -173,3 +173,28 @@ Where the ranges come from:
   groups are different. C does not merge.
 - **P7 above 3.** The runner pool was faster than the exploration's. The
   row is still met only if all six jobs are at the bar (verdict 1).
+
+## Addendum, 2026-12-29 (before any scored job)
+
+The verifier's pre-dispatch read found that the tests could not see three of
+the behaviours this file names. Commit 7a03961604056e58153287f7cea2a0c4adfdaff1 changes `src/rt.rs` to fix that.
+Its engine source now differs from the first push's in one way: the follower's
+`sched_yield` in `rt::spin_until` is now made by a private helper,
+`rt::yield_core`, which tests count. It is the only yield in the file. In a
+build without tests the helper does exactly what the line it replaced did: one
+`std::thread::yield_now()`. Two tests come with it:
+
+- `rt.rs` has exactly one `thread::yield_now()`, and it is in `yield_core`.
+  So a yield added to the leader's busy spin, or one taken out of a
+  follower's spin, now fails a test.
+- Under a simulation, `spin_until_busy` and `spin_until` each call `ready()`
+  exactly once and return false.
+
+So **C's engine source must equal that of 7a03961604056e58153287f7cea2a0c4adfdaff1** (in place of "the commit
+this file is first pushed in" in "The change (C)"). The rest of that rule
+stands: a later head may add tests, documentation or files under `results/`
+only. The scorer's constants and this file's numbers did not change.
+`scripts/test_leader_spin_score.py` now parses B, P1 to P8, M1 and M2 from
+this file and checks them against `score.py`. It also adds a test at M1's
+27-of-36 edge (27 holds, 26 does not) and checks that this file's ranges, not
+Dec 22's, are the ones applied. Nothing has been scored.

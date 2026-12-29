@@ -210,6 +210,82 @@ class LeaderSpinScore(unittest.TestCase):
         got = out["merge"]["pairs_R"]["job-1"]
         self.assertEqual([round(x, 6) for x in got], [1.01, 1.02, 1.03, 1.04, 1.05, 1.06])
 
+    def test_the_scorer_restates_the_prediction(self):
+        import re
+
+        text = (RUN / "prediction.md").read_text()
+        self.assertIn(f"**B** is main {ls.B_SHA}, passed as B_SHA.", text)
+        self.assertIn(f"`B_SHA={ls.B_SHA}`", text)
+        self.assertEqual(ls.B_SHA, "343b756689a924f36a9a2608f1c3b983cf66b1e9")
+        table = dict(re.findall(r"^\| (P[1-6]) \| [^|]+ \| ([0-9.]+ to [0-9.]+) \|$", text, re.M))
+        self.assertEqual(set(table), {f"P{i}" for i in range(1, 7)})
+        for p, rng in table.items():
+            lo, hi = (float(x) for x in rng.split(" to "))
+            self.assertEqual(ls.RANGES[p], (lo, hi), p)
+        p7 = re.search(r"^\| P7 \| [^|]+ \| (\d+) to (\d+) of the 6 \|$", text, re.M)
+        self.assertEqual(ls.P7_JOBS, (int(p7[1]), int(p7[2])))
+        p8 = re.search(r"^\| P8 \| [^|]+ \| ([0-9,]+) to ([0-9,]+) writes/s \|$", text, re.M)
+        self.assertEqual(ls.P8_RANGE, tuple(int(x.replace(",", "")) for x in (p8[1], p8[2])))
+        flat = " ".join(text.split())
+        m1 = re.search(r"of the (\d+) paired fillrandom rounds .*? the median is at least ([0-9.]+) and C/B is above 1 in at least (\d+)\.", flat)
+        self.assertEqual((ls.M1_ROUNDS, ls.M1_MEDIAN, ls.M1_ABOVE), (int(m1[1]), float(m1[2]), int(m1[3])))
+        m2 = re.search(r"Of the (\d+) paired fillseq rounds, the median is at least ([0-9.]+)\.", flat)
+        self.assertEqual((ls.M1_ROUNDS, ls.M2_MEDIAN), (int(m2[1]), float(m2[2])))
+        # And the literal values, so a change to both files at once shows.
+        self.assertEqual(
+            (ls.RANGES, ls.P7_JOBS, ls.P8_RANGE, ls.M1_MEDIAN, ls.M1_ABOVE, ls.M1_ROUNDS, ls.M2_MEDIAN),
+            (
+                {"P1": (0.97, 1.17), "P2": (0.85, 1.20), "P3": (0.80, 1.10), "P4": (0.85, 1.15), "P5": (0.83, 1.03), "P6": (0.92, 1.10)},
+                (0, 3), (400_000, 480_000), 1.02, 27, 36, 0.98,
+            ),
+        )
+
+    def test_this_predictions_ranges_are_the_ones_applied(self):
+        # P1 0.97 to 1.17 (Dec 22's was 1.25 to 1.80), P6 0.92 to 1.10, P7 0 to 3 jobs (Dec 22's 3 to 6).
+        with tempfile.TemporaryDirectory() as d:
+            out = ls.score(six(d, b=420_000, c=462_000, s=(600_000, 630_000)), C)
+        self.assertTrue(out["predictions"]["P1"]["held"])
+        self.assertTrue(out["predictions"]["P6"]["held"])
+        self.assertTrue(out["P7"])
+        with tempfile.TemporaryDirectory() as d:
+            out = ls.score(six(d, b=420_000, c=504_000, s=(600_000, 690_000)), C)
+        self.assertFalse(out["predictions"]["P1"]["held"])
+        self.assertFalse(out["predictions"]["P6"]["held"])
+        with tempfile.TemporaryDirectory() as d:
+            dirs = [job(d, f"job-{i}", b=480_000, c=520_000) for i in (1, 2, 3, 4)]
+            dirs += [job(d, f"job-{i}", b=420_000, c=441_000) for i in (5, 6)]
+            out = ls.score(dirs, C)
+        self.assertEqual(out["jobs_at_target"], 4)
+        self.assertFalse(out["P7"])
+
+    def test_m1_edge_at_27_of_36(self):
+        b = 420_000
+        up, down = b * 1.06, b * 0.99
+        five_up = [up] * 5 + [down]
+        four_up = [up] * 4 + [down] * 2
+        with tempfile.TemporaryDirectory() as d:
+            dirs = [job(d, f"job-{i}", b=b, c=up, c_rates=five_up) for i in (1, 2, 3)]
+            dirs += [job(d, f"job-{i}", b=b, c=up, c_rates=four_up) for i in (4, 5, 6)]
+            out = ls.score(dirs, C)
+        self.assertEqual(out["merge"]["M1"]["above_1"], 27)
+        self.assertTrue(out["merge"]["M1"]["held"])
+        with tempfile.TemporaryDirectory() as d:
+            dirs = [job(d, f"job-{i}", b=b, c=up, c_rates=five_up) for i in (1, 2)]
+            dirs += [job(d, f"job-{i}", b=b, c=up, c_rates=four_up) for i in (3, 4, 5, 6)]
+            out = ls.score(dirs, C)
+        self.assertEqual(out["merge"]["M1"]["above_1"], 26)
+        self.assertFalse(out["merge"]["M1"]["held"])
+
+    def test_dec22_rules_are_reported_over_every_job(self):
+        with tempfile.TemporaryDirectory() as d:
+            self.assertTrue(ls.score(six(d, b=420_000, c=462_000), C)["dec22_rules_in_every_job"])
+        with tempfile.TemporaryDirectory() as d:
+            # One job's gain (0.3%) is under its noise floor (the fixture's spread).
+            dirs = five(d, b=420_000, c=462_000) + [job(d, "job-6", b=420_000, c=420_000 * 1.003)]
+            out = ls.score(dirs, C)
+        self.assertFalse(out["jobs"][5]["merge_rule_1"])
+        self.assertFalse(out["dec22_rules_in_every_job"])
+
     def test_the_commit_must_be_a_full_sha(self):
         with tempfile.TemporaryDirectory() as d:
             dirs = six(d)
