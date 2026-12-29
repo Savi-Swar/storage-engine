@@ -1023,6 +1023,60 @@ fn a_held_read_served_after_a_split_is_redirected() {
     }
 }
 
+/// A held read released after its request deadline has passed is served,
+/// not timed out. The tick that sees the hold released expires requests
+/// before it serves reads; a read whose read index has applied must not be
+/// expired there, or its client resends it and the second admission
+/// answers it (in `a_held_read_served_after_a_split_is_redirected`, with
+/// `WrongShard` from admission instead of from the serve-time check, which
+/// failed that test on CI whenever a round took more than 2 s).
+#[test]
+fn a_held_read_released_after_its_deadline_is_served_once() {
+    let nodes = free_bases(3, 6);
+    let mut cl = Cluster::new(10_000);
+    // 200 ms: a held read passes its deadline long before it is released.
+    cl.request_timeout_ticks = 40;
+    for id in 1..=3 {
+        cl.start_node(id, nodes.clone(), false);
+    }
+    let admin = Admin::new(ShardMap::single(nodes.clone()));
+    let mut c = client(&admin.map);
+    c.put(&key(1), b"v").unwrap();
+    let (leader, _) = admin.leader(0).unwrap();
+    let addr = admin.map.shard_addr(leader, 0).unwrap();
+    let status = |cl: &Cluster| cl.running[&leader].status(0).unwrap();
+    let admitted = |cl: &Cluster| status(cl).reads_admitted.load(Ordering::SeqCst);
+    Client::new(vec![addr.clone()]).hold_reads(true).unwrap();
+    let before = admitted(&cl);
+    let reader = {
+        let addr = addr.clone();
+        std::thread::spawn(move || {
+            let mut r = Client::new(vec![addr]);
+            r.timeout = Duration::from_secs(30);
+            r.rpc_timeout = Duration::from_secs(30);
+            r.call(RequestKind::Get { key: key(1) })
+        })
+    };
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while admitted(&cl) < before + 1 {
+        assert!(
+            Instant::now() < deadline,
+            "the read was not admitted in 30 s"
+        );
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    // Five request timeouts, held: the read's index applies meanwhile.
+    std::thread::sleep(Duration::from_millis(1_000));
+    assert!(!reader.is_finished(), "the read was answered while held");
+    Client::new(vec![addr.clone()]).hold_reads(false).unwrap();
+    match reader.join().unwrap() {
+        Ok(ResponseBody::Value(Some(v))) => assert_eq!(v, b"v"),
+        other => panic!("the held read got {other:?}"),
+    }
+    // Served where it was held, not timed out and admitted again.
+    assert_eq!(admitted(&cl) - before, 1, "the read was admitted again");
+}
+
 /// A write that lands in the log behind a split is not acknowledged and
 /// dropped. The leader admits a put against the bounds it has applied; a
 /// split already in the log but not applied yet moves the key to the new

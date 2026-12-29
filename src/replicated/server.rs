@@ -2654,10 +2654,17 @@ impl Server {
             });
         }
         let held = self.chaos.enabled && self.chaos.hold_reads.load(Ordering::Relaxed);
+        // A read whose read index has applied is answered by `serve_reads`,
+        // which runs right after this on every tick: expiring it here would
+        // turn an answer into a `Timeout` and a resend, admitted afresh.
+        // A ready read is past its deadline here only if `HoldReads` held
+        // it, or a serve pass ran out of time before it (it is next).
+        let applied = self.applied;
         let expired: Vec<u64> = self
             .reads
             .iter()
             .filter(|(_, r)| !held && r.deadline <= now)
+            .filter(|(_, r)| !r.index.is_some_and(|i| i <= applied))
             .map(|(k, _)| *k)
             .collect();
         for k in expired {
