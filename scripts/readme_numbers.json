@@ -5083,6 +5083,85 @@
    ]
   },
   {
+   "text": "On Dec 29 the group-commit leader's wait for the writer lock was changed to spin without yielding, scored as a throughput change and not as an attempt at the row ([PR 201]",
+   "checks": [
+    {
+     "value": "Dec 29",
+     "why": "date of the scored jobs (results/fillbench/2026-12-29-leader-spin/outcome.md)"
+    },
+    {
+     "value": "PR 201",
+     "why": "pull request number"
+    }
+   ]
+  },
+  {
+   "text": "an unscored exploration first measured 0.98x to 1.16x over main in 15 paired rounds, and 6 scored jobs then put it at a paired median of 1.08x (faster than main in 33 of 36 rounds), with main at 435k to 509k writes/s and the change at 469k to 533k, at 500k or more in 2 of the 6 jobs (both on EPYC 9V45s), so the row is still not met.",
+   "checks": [
+    {
+     "value": "0.98x to 1.16x",
+     "expr": "f(load('results/fillbench/2026-12-29-leader-spin/explore/table.json')['lmax_over_base']['min'], '.2f') + 'x to ' + f(load('results/fillbench/2026-12-29-leader-spin/explore/table.json')['lmax_over_base']['max'], '.2f') + 'x'"
+    },
+    {
+     "value": "15 paired rounds",
+     "expr": "str(load('results/fillbench/2026-12-29-leader-spin/explore/table.json')['lmax_over_base']['rounds']) + ' paired rounds'"
+    },
+    {
+     "value": "6 scored jobs",
+     "expr": "str(len(load('results/fillbench/2026-12-29-leader-spin/scored.json')['jobs'])) + ' scored jobs'"
+    },
+    {
+     "value": "1.08x",
+     "expr": "f(load('results/fillbench/2026-12-29-leader-spin/scored.json')['merge']['M1']['median'], '.2f') + 'x' if load('results/fillbench/2026-12-29-leader-spin/scored.json')['merge']['c_merges_by_rule'] else 'rule failed'"
+    },
+    {
+     "value": "33 of 36 rounds",
+     "expr": "str(load('results/fillbench/2026-12-29-leader-spin/scored.json')['merge']['M1']['above_1']) + ' of ' + str(load('results/fillbench/2026-12-29-leader-spin/scored.json')['merge']['M1']['rounds']) + ' rounds'"
+    },
+    {
+     "value": "435k to 509k",
+     "expr": "k(min(j['b_R_median'] for j in load('results/fillbench/2026-12-29-leader-spin/scored.json')['jobs'])) + ' to ' + k(max(j['b_R_median'] for j in load('results/fillbench/2026-12-29-leader-spin/scored.json')['jobs']))"
+    },
+    {
+     "value": "469k to 533k",
+     "expr": "k(min(j['c_R_median'] for j in load('results/fillbench/2026-12-29-leader-spin/scored.json')['jobs'])) + ' to ' + k(max(j['c_R_median'] for j in load('results/fillbench/2026-12-29-leader-spin/scored.json')['jobs']))"
+    },
+    {
+     "value": "500k",
+     "why": "roadmap target, not a measurement"
+    },
+    {
+     "value": "2 of the 6 jobs",
+     "expr": "str(load('results/fillbench/2026-12-29-leader-spin/scored.json')['jobs_at_target']) + ' of the ' + str(len(load('results/fillbench/2026-12-29-leader-spin/scored.json')['jobs'])) + ' jobs' if not load('results/fillbench/2026-12-29-leader-spin/scored.json')['row_met'] else 'row met'"
+    },
+    {
+     "value": "both on EPYC 9V45s",
+     "expr": "'both on EPYC 9V45s' if [j['cpu'] for j in load('results/fillbench/2026-12-29-leader-spin/scored.json')['jobs'] if j['row_met_here']] == ['AMD EPYC 9V45 96-Core Processor'] * 2 else 'other CPUs'"
+    }
+   ]
+  },
+  {
+   "text": "a throughput change scored on Dec 29 (PR 201) was at 500k in 2 of 6 jobs, and no further attempt is planned without a new idea",
+   "checks": [
+    {
+     "value": "Dec 29",
+     "why": "date of the scored jobs (results/fillbench/2026-12-29-leader-spin/outcome.md)"
+    },
+    {
+     "value": "PR 201",
+     "why": "pull request number"
+    },
+    {
+     "value": "500k",
+     "why": "roadmap target, not a measurement"
+    },
+    {
+     "value": "2 of 6 jobs",
+     "expr": "str(load('results/fillbench/2026-12-29-leader-spin/scored.json')['jobs_at_target']) + ' of ' + str(len(load('results/fillbench/2026-12-29-leader-spin/scored.json')['jobs'])) + ' jobs' if not load('results/fillbench/2026-12-29-leader-spin/scored.json')['row_met'] else 'row met'"
+    }
+   ]
+  },
+  {
    "text": "Since Dec 24 the default file pick is min-overlap ([why](docs/amplification.md#the-default-becomes-min-overlap-dec-24)); every figure in this README from before that date that says \"the default\" ran round-robin. The switch was made for the amplification target: one thread with min-overlap is the configuration inside 1.20x of RocksDB in every Dec 23 run. It was not made by the rule fixed on Dec 10 (min-overlap's write amplification below 0.95x round-robin's on A and F, in both passes and both orders). The Dec 23 pairs meet that at 1,000,000 operations (11 of 12 pairs below 0.95x, median 0.878x) and do not meet it at 10,000,000 (5 of 12, median 0.973x). Nothing here claims that min-overlap writes less or runs faster than round-robin at 10,000,000 operations.",
    "checks": [
     {
@@ -5551,6 +5630,23 @@
     {
      "value": "261",
      "expr": "f(max(load(p)['shared_flushes_in_window'] / load(p)['duration_secs'] for p in ['results/tpcc/2026-12-24-laptop-shared-flush/scored/c-seed1/1798150806.json', 'results/tpcc/2026-12-24-laptop-shared-flush/scored/c-seed2/1798150887.json']), '.0f')"
+    }
+   ]
+  },
+  {
+   "text": "Since Dec 29 that leader spins without yielding between its checks of the writer lock (followers still yield), which made unsynced fillrandom faster at the cost of smaller write groups (see the 500k row, PR 201)",
+   "checks": [
+    {
+     "value": "Dec 29",
+     "why": "date of the change's scored jobs (results/fillbench/2026-12-29-leader-spin/outcome.md)"
+    },
+    {
+     "value": "500k",
+     "why": "roadmap target, not a measurement"
+    },
+    {
+     "value": "PR 201",
+     "why": "pull request number"
     }
    ]
   }
