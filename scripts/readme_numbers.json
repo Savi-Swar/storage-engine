@@ -5249,7 +5249,7 @@
    ]
   },
   {
-   "text": "a third attempt, the WAL write outside the writer lock, was explored on Dec 29 without a prediction: slower in 9 of 9 rounds, so dead ([notes](docs/wal-out-of-lock.md))",
+   "text": "an unscored exploration on Dec 29, the WAL write outside the writer lock (no prediction, not counted as an attempt), was slower in 9 of 9 rounds, so dead ([notes](docs/wal-out-of-lock.md))",
    "checks": [
     {
      "value": "Dec 29",

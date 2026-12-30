@@ -150,16 +150,22 @@ class Note(unittest.TestCase):
 
     def test_the_attempt_count_agrees_with_the_readme(self):
         self.assertIn(
-            "This was the third attempt at the 500k writes/s row, after PR 170 and "
-            "PR 194. The plan and the job script call it attempt 4 because they "
-            "count PR 201, which was scored as a throughput change",
+            "The README counts only scored attempts at the 500k writes/s row (PR 170 "
+            "and PR 194) and calls unscored work exploration, as it does the Dec 22 "
+            "jobs; this is exploration in that count, not a third attempt",
             N,
         )
         readme = flat((ROOT / "README.md").read_text())
         self.assertIn("one scored attempt (PR 170)", readme)
         self.assertIn("second scored attempt on Dec 24 (PR 194)", readme)
         self.assertIn("not as an attempt at the row ([PR 201]", readme)
-        self.assertIn("a third attempt, the WAL write outside the writer lock", readme)
+        self.assertIn("then exploration (6 unscored jobs)", readme)
+        self.assertIn(
+            "an unscored exploration on Dec 29, the WAL write outside the writer lock "
+            "(no prediction, not counted as an attempt)",
+            readme,
+        )
+        self.assertNotIn("third attempt", readme)
 
     def test_the_microbench_caveat_stands(self):
         """The Python microbench cannot separate the kernel's lock from the

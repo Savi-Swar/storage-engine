@@ -1,9 +1,12 @@
 # WAL write outside the writer lock (Dec 29, 2026): explored, slower, dead
 
 **UNSCORED exploration. No prediction was frozen and nothing was scored.**
-This was the third attempt at the 500k writes/s row, after PR 170 and
-PR 194. The plan and the job script call it attempt 4 because they count
-PR 201, which was scored as a throughput change and not as an attempt.
+The README counts only scored attempts at the 500k writes/s row (PR 170
+and PR 194) and calls unscored work exploration, as it does the Dec 22
+jobs; this is exploration in that count, not a third attempt (an earlier
+version of this note called it one). The plan and the job script call it
+attempt 4 because they count PR 201, which was scored as a throughput
+change and not as an attempt.
 The plan, as this session proposed it and the control session approved it
 before the first job, is in
 `results/fillbench/2026-12-29-wal-out-of-lock/plan.md`. It said an
