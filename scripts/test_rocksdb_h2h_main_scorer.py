@@ -2,8 +2,11 @@
 (results/fillbench/2026-12-30-rocksdb-h2h-main/score.py), run on the Dec 16
 100 B jobs dressed as this run's, before any scored job exists."""
 
+import csv
 import importlib.util
+import json
 import shutil
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -90,22 +93,30 @@ class OnDec16Jobs(Fixture):
         self.assertFalse(lf["rustc"])
         self.assertFalse(lf["command"])
 
-    def scaled(self, cell, key, factor):
-        """Wrap summary() so this run's Xeon job's figures are scaled (the
-        Dec 16 baseline, read from the same job id, is left alone)."""
+    def scaled(self, cell, key, factor, orders=None, job="49752082702"):
+        """Wrap summary() so one of this run's jobs has its figures scaled
+        (the Dec 16 baseline, read from the same job id, is left alone).
+        key: "ratio" (this engine / RocksDB rate), "wa" (write
+        amplification ratio), "o" or "l" (an engine's rate), "floor" (the
+        job's noise floor, set to factor) or "verdict" (set to factor)."""
         real = self.s.summary
 
         def fake(d):
             out = real(d)
-            if d.name == "49752082702" and d.parent.parent == self.tmp:
+            if d.name == job and d.parent.parent == self.tmp:
+                if key == "floor":
+                    out["noise_floor"] = factor
+                    return out
                 c = out["cells"][cell]
-                if key == "ratio":
-                    rate = c["l_over_o"]["rate"]
-                    for o in rate:
-                        rate[o] *= factor
+                if key == "verdict":
+                    c["verdict"] = factor
+                    return out
+                if key in ("ratio", "wa"):
+                    v = c["l_over_o"]["rate" if key == "ratio" else "write_amp"]
                 else:
-                    for o in c["rates"][key]:
-                        c["rates"][key][o] *= factor
+                    v = c["rates"][key]
+                for o in orders or list(v):
+                    v[o] *= factor
             return out
 
         self.s.summary = fake
@@ -116,12 +127,147 @@ class OnDec16Jobs(Fixture):
         self.scaled("S1", "ratio", 1.15)
         self.assertFalse(self.s.score()["predictions"]["P2"]["held"])
 
+    def test_p2_prints_dec16s_figures(self):
+        p2 = self.s.score()["predictions"]["P2"]
+        self.assertEqual(f"{p2['dec16_r1_high']:.3f}", "1.297")
+        self.assertEqual(f"{p2['dec16_s1_median']:.3f}", "2.142")
+
+    def test_p2_needs_both_orders_above_the_bar(self):
+        first = self.s.ORDERS[0]
+        self.scaled("R1", "ratio", 1.6, orders=[first])
+        self.assertFalse(self.s.score()["predictions"]["P2"]["held"])
+
+    def test_p2_uses_the_larger_floor(self):
+        # 1.25x Dec 16's ratios is about 1.24x its highest: above a 9.3% floor,
+        # under a 30% one.
+        self.scaled("R1", "ratio", 1.25)
+        self.assertTrue(self.s.score()["predictions"]["P2"]["held"])
+        self.scaled(None, "floor", 0.30)  # on top of the 1.25 scale
+        p2 = self.s.score()["predictions"]["P2"]
+        self.assertAlmostEqual(p2["jobs"][0]["margin"], 0.30)
+        self.assertFalse(p2["held"])
+
+    def test_p5_boundary_and_the_larger_floor(self):
+        # 12% is above the 9.3% floor and below twice it.
+        self.scaled("R1", "o", 1.12)
+        self.assertFalse(self.s.score()["predictions"]["P5"]["held"])
+        inner = self.s.summary
+
+        def floor(d):
+            out = inner(d)
+            if d.name == "49752082702" and d.parent.parent == self.tmp:
+                out["noise_floor"] = 0.15
+            return out
+
+        self.s.summary = floor
+        p5 = self.s.score()["predictions"]["P5"]
+        xeon = [x for x in p5["cells"] if x["cpu"] == self.s.XEON]
+        self.assertTrue(all(abs(x["margin"] - 0.15) < 1e-12 for x in xeon))
+        self.assertTrue(p5["held"])
+
+    def test_p1_holds_in_band_and_needs_faster_verdicts(self):
+        self.scaled("R1", "ratio", 1.5)
+        p1 = self.s.score()["predictions"]["P1"]
+        self.assertTrue(p1["held"], p1)
+        inner = self.s.summary
+
+        def slow(d):
+            out = inner(d)
+            if d.name == "49752082702" and d.parent.parent == self.tmp:
+                out["cells"]["S1"]["verdict"] = "no difference"
+            return out
+
+        self.s.summary = slow
+        self.assertFalse(self.s.score()["predictions"]["P1"]["held"])
+
+    def test_the_verdict_uses_the_jobs_noise_floor(self):
+        seen = []
+        real = self.s.first.verdict
+        self.s.first.verdict = lambda r, f: (seen.append(f), real(r, f))[1]
+        self.addCleanup(setattr, self.s.first, "verdict", real)
+        out = self.s.summary(DEC16 / "49752082702")
+        self.assertEqual(seen, [out["noise_floor"]] * 2)
+        self.assertGreater(out["noise_floor"], 0.09)
+
+    def test_p7_has_a_lower_bound(self):
+        for c in self.s.CELLS:
+            self.scaled(c, "wa", 0.5)
+        self.assertFalse(self.s.score()["predictions"]["P7"]["held"])
+
     def test_p5_fails_when_rocksdb_moves(self):
         self.scaled("R1", "o", 1.2)
         p5 = self.s.score()["predictions"]["P5"]
         self.assertFalse(p5["held"])
         moved = [x for x in p5["cells"] if not x["held"]]
         self.assertEqual([(x["cpu"], x["cell"]) for x in moved], [(self.s.XEON, "R1")])
+
+    def test_each_like_for_like_field_drops_the_job(self):
+        d = self.tmp / "runner" / "49751763247"
+        edits = {
+            "gcc": (d / "rocksdb" / "compile.txt", "13.3.0", "14.2.0"),
+            "crc32c": (d / "rocksdb" / "log-lines.txt", "Supported on x86", "Not supported on x86"),
+            "build": (d / "build.txt", None, "default"),
+        }
+        for field, (f, old, new) in edits.items():
+            keep = f.read_text()
+            f.write_text(new if old is None else keep.replace(old, new))
+            lf = self.s.score()["jobs"]["49751763247"]["like_for_like"]
+            self.assertFalse(lf[field], field)
+            self.assertEqual([k for k, v in lf.items() if not v], [field])
+            f.write_text(keep)
+        f = d / "rocksdb" / "log-lines.txt"
+        f.write_text(f.read_text() + "2026/12/16-00:00:00.000000 1 Options.extra_option: 1\n")
+        lf = self.s.score()["jobs"]["49751763247"]["like_for_like"]
+        self.assertEqual([k for k, v in lf.items() if not v], ["log_options"])
+
+    def test_a_job_with_a_nonzero_exit_is_failed_and_replaced(self):
+        f = self.tmp / "runner" / "49751763247" / "offload.json"
+        meta = json.loads(f.read_text())
+        f.write_text(json.dumps({**meta, "rc": 1}))
+        r = self.s.score()
+        self.assertEqual(r["failed_jobs"], ["49751763247"])
+        self.assertIn("a failed job was not replaced", r["stopping_rule_problems"])
+
+    def test_a_p8_failure_is_replaced(self):
+        c = self.tmp / "runner" / "49752082702" / "build.txt"
+        c.write_text("default")
+        r = self.s.score()
+        self.assertEqual(r["replaced_jobs"], ["49752082702"])
+        self.assertEqual(r["failed_jobs"], [])
+        self.assertIn("stopped before a Xeon 6975P-C job or 9 jobs", r["stopping_rule_problems"])
+        self.assertIn("a failed job was not replaced", r["stopping_rule_problems"])
+
+    def test_a_job_that_failed_before_job_sh_is_scored_as_failed(self):
+        d = self.tmp / "runner" / "90000000001"
+        d.mkdir()
+        src = self.tmp / "runner" / "49751763247"
+        meta = json.loads((src / "offload.json").read_text())
+        (d / "offload.json").write_text(json.dumps({**meta, "rc": 1}))
+        (d / "offload.log").write_text(f"cmd: {self.s.COMMAND}\nerror: toolchain install failed\n")
+        with open(self.tmp / "dispatched.txt", "a") as f:
+            f.write("2 90000000001\n")
+        r = self.s.score()
+        self.assertIsNone(r["jobs"]["90000000001"]["cpu"])
+        self.assertIn("90000000001", r["failed_jobs"])
+
+    def test_jobs_at_two_commits_are_refused(self):
+        f = self.tmp / "runner" / "49751763247" / "offload.json"
+        meta = json.loads(f.read_text())
+        f.write_text(json.dumps({**meta, "commit": "0" * 40}))
+        with self.assertRaisesRegex(ValueError, "more than one commit"):
+            self.s.score()
+
+    def test_p4_scores_other_cpu_models(self):
+        m = self.tmp / "runner" / "49751763247" / "machine.txt"
+        m.write_text(m.read_text().replace(self.s.EPYC_7763, "AMD EPYC 9V74 80-Core Processor"))
+        p4 = self.s.score()["predictions"]["P4"]
+        self.assertEqual(len(p4["verdicts"]), 2)
+        self.assertTrue(p4["held"])
+        self.scaled("R1", "verdict", "no difference", job="49751763247")
+        self.assertFalse(self.s.score()["predictions"]["P4"]["held"])
+
+    def test_the_fixture_runs_at_another_commit_than_c199890s_code(self):
+        self.assertIs(self.s.score()["code_as_c199890"], False)
 
     def test_a_dispatched_job_cannot_go_missing(self):
         with open(self.tmp / "dispatched.txt", "a") as f:
@@ -161,6 +307,15 @@ class PredictionText(unittest.TestCase):
         self.assertIn(f"up to {s.MAX_JOBS} jobs in all", text)
         self.assertIn(f"`{s.COMMAND}`", text)
         self.assertIn("Dec 16's highest Xeon fillrandom ratio (1.297)", text)
+        floor = s.dec16()[s.DEC16_REFERENCE]["noise_floor"]
+        self.assertIn(f"Dec 16's Xeon job's ({floor * 100:.1f}%)", text)
+        self.assertIn("m is the larger of that job's noise floor and Dec 16's Xeon job's", text)
+        self.assertIn("within a factor of 1 ± m of Dec 16's median", text)
+        self.assertIn("within the larger of the two runs' noise floors of its Dec 16 median", text)
+        self.assertIn(f"Dispatch {s.BATCH} jobs at once", text)
+        self.assertIn(f"If {s.MAX_JOBS} jobs bring no Xeon 6975P-C", text)
+        self.assertIn(f"{s.RUSTC.strip()} and GCC{s.GCC}", text)
+        self.assertIn(f"Dec 16 Xeon 6975P-C job's ({s.DEC16_REFERENCE})", text)
         self.assertIn("median Xeon fillseq ratio (2.142)", text)
 
     def test_dec16_figures_quoted_are_the_scorers(self):
@@ -172,6 +327,65 @@ class PredictionText(unittest.TestCase):
         )
         self.assertEqual(f"{r1:.3f}", "1.297")
         self.assertEqual(f"{xeon[0]['noise_floor']:.3f}", "0.093")
+
+
+class CodeCheck(unittest.TestCase):
+    def setUp(self):
+        self.s = load()
+        have = subprocess.run(["git", "cat-file", "-e", self.s.BASE_COMMIT], cwd=ROOT, capture_output=True, check=False)
+        if have.returncode:
+            self.skipTest("c199890 is not in this clone (shallow checkout)")
+
+    def test_c199890_and_a_docs_only_change_pass(self):
+        self.assertIs(self.s.code_as_base(self.s.BASE_COMMIT), True)
+        # PR 203's squash commit changed docs, results and a test only.
+        if not subprocess.run(["git", "cat-file", "-e", "318cfd2fb3a54f54aaa8898c8696b04296d7567f"], cwd=ROOT, check=False).returncode:
+            self.assertIs(self.s.code_as_base("318cfd2fb3a54f54aaa8898c8696b04296d7567f"), True)
+
+    def test_dec16s_commit_fails(self):
+        self.assertIs(self.s.code_as_base("b98cb11cce3c9d8f9d8ac8312ea6ad129f901ea1"), False)
+
+
+class Estimates(unittest.TestCase):
+    """The figures prediction.md's bands come from, read from the data."""
+
+    def setUp(self):
+        self.s = load()
+        self.text = " ".join((DIR / "prediction.md").read_text().split())
+
+    def test_dec16_rocksdb_figures(self):
+        b = self.s.dec16()
+
+        def rates(cpu, c):
+            return sorted(x["cells"][c]["rates"]["o"][o] for x in b.values() if x["cpu"] == cpu for o in self.s.ORDERS)
+
+        k = lambda v: f"{v / 1000:.0f}k"  # the prediction's own rounding
+        xs, xr = rates(self.s.XEON, "S1"), rates(self.s.XEON, "R1")
+        self.assertIn(f"fillseq {k(xs[0])} and {k(xs[1])} writes/s, fillrandom {k(xr[0])} and {k(xr[1])}", self.text)
+        es, er = rates(self.s.EPYC_7763, "S1"), rates(self.s.EPYC_7763, "R1")
+        self.assertIn(f"EPYC 7763: fillseq {k(es[0])} to {k(es[-1])}, fillrandom {k(er[0])} to {k(er[-1])}", self.text)
+
+    def test_this_engines_figures_at_c199890(self):
+        k = lambda v: f"{v / 1000:.0f}k"
+        ex = DIR.parent / "2026-12-29-wal-out-of-lock" / "explore" / "job-1"
+        self.assertIn("Xeon(R) 6975P-C", (ex / "cpu.txt").read_text())
+        recs = [json.loads(p.read_text()) for p in sorted(ex.glob("*-b.json"))]
+        fr = [r["load"]["writes_per_sec"] for r in recs if r["workload"] == "fillrandom"]
+        (fs,) = [r["load"]["writes_per_sec"] for r in recs if r["workload"] == "fillseq"]
+        self.assertIn(f"Xeon 6975P-C: fillrandom {k(min(fr))} to {k(max(fr))}, fillseq {k(fs)} (one run)", self.text)
+        R, S = [], []
+        for j in sorted((DIR.parent / "2026-12-29-leader-spin" / "scored").glob("job-*")):
+            if "7763" not in (j / "machine.txt").read_text():
+                continue
+            with open(j / "runs.tsv") as fh:
+                rows = list(csv.DictReader(fh, delimiter="\t"))
+            for row in rows:
+                if row["build"] == "c" and row["timed"] == "0":
+                    v = json.loads((j / "rows" / f"{row['run']}.json").read_text())["load"]["writes_per_sec"]
+                    (R if row["cell"] == "R" else S).append(v)
+        self.assertIn(f"EPYC 7763: fillrandom {k(min(R))} to {k(max(R))}, fillseq {k(min(S))} to {k(max(S))}", self.text)
+        builds = (DIR.parent / "2026-12-29-leader-spin" / "scored" / "job-1" / "builds.txt").read_text()
+        self.assertIn("C bb7562d", builds)
 
 
 class StoppingRule(unittest.TestCase):
@@ -222,6 +436,19 @@ class StoppingRule(unittest.TestCase):
         cpus = {"a": self.X, "b": self.E, "c": self.E, "f": self.X}
         cpus.update(dict.fromkeys("deg", self.E))
         self.assertEqual(self.check(o, cpus, failed={"a"}), [])
+
+    def test_every_batch_has_exactly_its_size(self):
+        self.assertIn("batch 1 has 1 jobs, 3 required", self.check([(1, "a")], {"a": self.X}))
+        o = [(1, "a"), (2, "b")]
+        self.assertTrue(self.check(o, {"a": self.E, "b": self.X}))
+        o = [(1, "a"), (1, "b"), (1, "c"), (2, "d"), (2, "e")]
+        self.assertIn("batch 2 has 2 jobs, 3 required", self.check(o, {**dict.fromkeys("abcd", self.E), "e": self.X}))
+
+    def test_the_last_batch_is_cut_at_nine(self):
+        o = [(1 + i // 3, str(i)) for i in range(6)] + [(3, "6"), (3, "7"), (3, "8")]
+        cpus = {str(i): self.E for i in range(9)}
+        # A failure in batch 2 is owed, but 9 jobs leave room for 3 only.
+        self.assertEqual(self.check(o, cpus, failed={"4"}), [])
 
     def test_a_failed_xeon_does_not_count_as_drawn(self):
         o = [(1, "a"), (1, "b"), (1, "c"), (2, "d"), (2, "e"), (2, "f"), (2, "g")]

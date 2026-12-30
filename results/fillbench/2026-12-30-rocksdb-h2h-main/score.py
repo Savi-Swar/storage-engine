@@ -14,10 +14,12 @@ import importlib.util
 import json
 import re
 import statistics
+import subprocess
 import sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
+REPO = HERE.parents[2]
 DEC16 = HERE.parent / "2026-12-16-rocksdb-h2h-hwcrc"
 sys.path.insert(0, str(HERE.parents[2] / "scripts"))
 import h2h_table as h
@@ -51,9 +53,24 @@ COMMAND = (
 # report every job here must match.
 DEC16_JOBS = ("49751763247", "49751924780", "49752082702")
 DEC16_REFERENCE = "49752082702"
+# The code the jobs must run: main c199890's, over every path the bench
+# builds or the scoring reads (addendum, item 3).
+BASE_COMMIT = "c19989029f72379abc1d6c8e3787c72a88c223b8"
+CODE_PATHS = (
+    "src",
+    "Cargo.toml",
+    "Cargo.lock",
+    "scripts/h2h_table.py",
+    "results/fillbench/2026-12-16-rocksdb-h2h-hwcrc/job.sh",
+    "results/fillbench/2026-12-16-rocksdb-h2h/score.py",
+)
 
 
 def cpu(d):
+    """The runner's CPU model, or None for a job that failed before job.sh
+    wrote machine.txt (a failed toolchain install, say)."""
+    if not (d / "machine.txt").exists():
+        return None
     text = (d / "machine.txt").read_text()
     line = next(x for x in text.splitlines() if x.startswith("Model name:"))
     return " ".join(line.split(":", 1)[1].split())
@@ -111,6 +128,18 @@ def dispatched():
     return out
 
 
+def code_as_base(commit):
+    """True if `commit` has c199890's code over CODE_PATHS, False if not,
+    None if git cannot compare them here (a shallow clone)."""
+    r = subprocess.run(
+        ["git", "diff", "--quiet", BASE_COMMIT, commit, "--", *CODE_PATHS],
+        cwd=REPO,
+        capture_output=True,
+        check=False,
+    )
+    return {0: True, 1: False}.get(r.returncode)
+
+
 def summary(d):
     s = h.summarise(h.load(d))
     cells = {}
@@ -141,9 +170,11 @@ def dec16():
 
 
 def check_stopping(order, cpus, failed):
-    """Rules 1, 2 and 4 of prediction.md: batches of 3; a further batch only
-    while no earlier batch drew a Xeon 6975P-C; each failed job replaced by
-    one more; never more than 9 jobs; no stop before a Xeon 6975P-C or 9."""
+    """Rules 1, 2 and 4 of prediction.md, as its addendum reads them: each
+    batch holds exactly min(fresh + owed, 9 - jobs before it), where fresh is
+    3 until an earlier batch drew a Xeon 6975P-C job that is not failed, and
+    owed is the failed jobs not yet replaced; `failed` holds every job
+    replaced under rule 4 (a nonzero exit, no runs, or P8 failing)."""
     problems = []
     if len(order) > MAX_JOBS:
         problems.append(f"{len(order)} jobs, more than {MAX_JOBS}")
@@ -151,20 +182,26 @@ def check_stopping(order, cpus, failed):
     if batches != list(range(1, len(batches) + 1)):
         problems.append(f"batches {batches} are not 1..n")
     used = 0
+
+    def need(before):
+        xeon = any(cpus.get(j) == XEON and j not in failed for j in before)
+        fresh = 0 if xeon else BATCH
+        owed = sum(1 for j in before if j in failed) - used
+        room = max(0, MAX_JOBS - len(before))
+        return fresh, owed, min(fresh + owed, room)
+
     for b in batches:
         earlier = [j for bb, j in order if bb < b]
         here = [j for bb, j in order if bb == b]
-        xeon_before = any(cpus.get(j) == XEON and j not in failed for j in earlier)
-        fresh = 0 if xeon_before else BATCH
-        owed = sum(1 for j in earlier if j in failed) - used
-        if len(here) > fresh + owed:
-            problems.append(f"batch {b} has {len(here)} jobs, {fresh + owed} allowed")
+        fresh, _, required = need(earlier)
+        if len(here) != required:
+            problems.append(f"batch {b} has {len(here)} jobs, {required} required")
         used += max(0, len(here) - fresh)
-    good = [j for _, j in order if j not in failed]
-    if len(order) < MAX_JOBS:
-        if not any(cpus.get(j) == XEON for j in good):
+    fresh, owed, required = need([j for _, j in order])
+    if required:
+        if fresh and min(fresh, MAX_JOBS - len(order)) > 0:
             problems.append("stopped before a Xeon 6975P-C job or 9 jobs")
-        if sum(1 for j in order if j[1] in failed) > used:
+        if owed > 0:
             problems.append("a failed job was not replaced")
     return problems
 
@@ -211,13 +248,15 @@ def score():
         jobs[j] = {**rec, **comp, "like_for_like": same, **summary(d)}
     if len(commits) != 1:
         raise ValueError(f"jobs ran at more than one commit: {sorted(commits)}")
-    stopping = check_stopping(order, cpus, failed)
-
     good = {
         j: v
         for j, v in jobs.items()
         if j not in failed and all(v["like_for_like"].values()) and not v["failed_runs"]
     }
+    # Rule 4 as the addendum reads it: a job not used for the README (a
+    # nonzero exit, no runs, a failed run, or P8 failing) is replaced.
+    replaced = {j for j in jobs if j not in good}
+    stopping = check_stopping(order, cpus, replaced)
     base = dec16()
 
     def ratios(cpu_name, c, k="rate"):
@@ -363,10 +402,13 @@ def score():
             c: {**rng(ratios(m, c)), "write_amp": rng(ratios(m, c, "write_amp"))}
             for c in CELLS
         }
+    commit = commits.pop()
     return {
-        "commit": commits.pop(),
+        "commit": commit,
+        "code_as_c199890": code_as_base(commit),
         "jobs": jobs,
         "failed_jobs": sorted(failed),
+        "replaced_jobs": sorted(replaced),
         "stopping_rule_problems": stopping,
         "xeon_6975p_drawn": any(v["cpu"] == XEON for v in good.values()),
         "dec16": base,
@@ -379,6 +421,8 @@ def main():
     s = score()
     if s["stopping_rule_problems"]:
         raise ValueError(f"stopping rule broken: {s['stopping_rule_problems']}")
+    if s["code_as_c199890"] is not True:
+        raise ValueError(f"jobs ran at {s['commit']}, whose code differs from c199890's (or git could not tell)")
     (HERE / "scored.json").write_text(json.dumps(s, indent=1, sort_keys=True) + "\n")
     for n, p in s["predictions"].items():
         print(n, "held" if p["held"] else p["held"], json.dumps(p)[:240])

@@ -148,3 +148,36 @@ the batches break rule 2.
   figure appears with RocksDB's own slowdown on that CPU beside it, as on
   Dec 16.
 - Missed bands are reported as misses, with the measured value.
+
+## Addendum, Dec 30, before the pin (01:20 UTC)
+
+Written after Verifier 1's pre-pin read of `36867ae` and before any scored
+job is dispatched. The text above is unchanged; no band moved. What the
+scorer does now, and how the rules above are read:
+
+1. **A job that fails before `job.sh` runs** (a failed toolchain install,
+   say) has no `machine.txt`. The scorer records its CPU as unknown and
+   counts it failed under rule 4, where it used to raise.
+2. **Batch sizes are exact.** Each batch holds exactly the smaller of
+   (3 new jobs, until an earlier batch drew a Xeon 6975P-C job that is not
+   failed, plus one per failed job not yet replaced) and (9 less the jobs
+   before it). Rules 1 and 2 meant this; the scorer now checks it.
+3. **The jobs run main c199890's code.** The scorer records whether the
+   jobs' commit equals c199890 over `src/`, `Cargo.toml`, `Cargo.lock`,
+   `scripts/h2h_table.py`, the Dec 16 `job.sh` and the Dec 16 first
+   `score.py` (`git diff --quiet`), and refuses to write `scored.json` if
+   not. The dispatch commit is this branch's head, which also carries
+   main's later docs and results commits.
+4. **Band source.** `../2026-12-29-wal-out-of-lock/explore/` came from
+   PR 203 (offload run 52638611854, one Xeon 6975P-C job), merged to main
+   as `318cfd2` after this prediction was first pushed; its B rows are the
+   Xeon figures quoted above.
+5. **Rule 2's Xeon is one that is not failed**, and **rule 4 covers every
+   job not used for the README**: a nonzero exit, no runs, a failed run,
+   or P8 failing (a job built or configured unlike Dec 16's). Such a job is
+   reported with its failure and replaced by one more, within the 9. A
+   Xeon 6975P-C job that fails P8 therefore does not end the search.
+
+Tests added for these and for P1's verdict, P4, P7's lower bound, P2's
+margin and orders, P5's boundary, each P8 field, a nonzero exit with runs,
+the one-commit check, and the estimates above, read from the data.
