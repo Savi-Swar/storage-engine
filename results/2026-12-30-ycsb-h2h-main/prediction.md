@@ -178,3 +178,20 @@ scorer or a scored command.
    2 of the pool's 6 slots stay free after it, so the six go out in waves
    (A to F, in that order) rather than all at once. When a job is dispatched
    changes nothing in how it is scored.
+
+## Addendum, Dec 30 05:10 UTC (before the pin, after Verifier 1's read)
+
+Three clarifications. No band, threshold or scored command changes.
+
+- **Which commit the jobs run at.** This directory came in 67aa146, and
+  test and addendum commits followed. The dry run and the scored jobs run
+  at the head Verifier 1 clears. Where this file says "the pinned commit"
+  or "the commit that adds this directory", read that head. `score.py`
+  checks that its code paths equal e833031's either way.
+- **Y4's "before".** The Dec 16–17 median W4 ratio in Y4 is the median
+  over both orders of every Dec 16–17 job of that workload on that model.
+  For A on the Xeon 6975P-C that pools four per-order ratios from two
+  jobs. Y5's RocksDB rate before is pooled the same way.
+- **Y7 counts every job that ran.** That includes a job that failed Y7 and
+  was replaced, so a passing replacement still leaves Y7 missed. A
+  replacement restores the workload's figures for Y1 to Y6, not Y7.

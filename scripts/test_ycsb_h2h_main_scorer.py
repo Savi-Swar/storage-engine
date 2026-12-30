@@ -6,6 +6,7 @@ import importlib.util
 import json
 import re
 import shutil
+import statistics
 import subprocess
 import tempfile
 import unittest
@@ -626,6 +627,186 @@ class DryRun(unittest.TestCase):
         self.assertIn("1,000,000 operations for A and 2,000,000 for B and C", self.text)
         self.assertIn("at least 2 of the pool's 6 slots stay free", self.text)
         self.assertIn("`-t 40`", self.text)
+
+
+class Y7Checks(Fixture):
+    """Each like-for-like check, broken alone in one job, fails that job and Y7."""
+
+    def broken(self, w, key, edit):
+        d = self.six()[w]
+        edit(d)
+        out = self.s.score()
+        j = self.order["ABCDEF".index(w)][1]
+        bad = [k for k, v in out["jobs"][j]["like_for_like"].items() if not v]
+        self.assertEqual(bad, [key])
+        self.assertIn(j, out["failed_jobs"])
+        self.assertIs(out["predictions"]["Y7"]["held"], False)
+
+    @staticmethod
+    def sub(path, pattern, repl):
+        text = path.read_text()
+        new = re.sub(pattern, repl, text, count=1, flags=re.MULTILINE)
+        assert new != text, pattern
+        path.write_text(new)
+
+    def test_gcc(self):
+        f = "compile.txt"
+        self.broken(
+            "A", "gcc", lambda d: self.sub(d / "rocksdb" / f, r"13\.3\.0$", "14.2.0")
+        )
+
+    def test_build(self):
+        self.broken("B", "build", lambda d: (d / "build.txt").write_text("swcrc\n"))
+
+    def test_log_options(self):
+        self.broken(
+            "C",
+            "log_options",
+            lambda d: self.sub(
+                d / "rocksdb" / "log-lines.txt",
+                r"Options\.paranoid_checks: 1$",
+                "Options.paranoid_checks: 0",
+            ),
+        )
+
+    def test_crc32c(self):
+        self.broken(
+            "D",
+            "crc32c",
+            lambda d: self.sub(
+                d / "rocksdb" / "log-lines.txt",
+                r"Fast CRC32 supported: Supported on x86$",
+                "Fast CRC32 supported: Not supported on x86",
+            ),
+        )
+
+    def test_vcpus(self):
+        self.broken(
+            "E",
+            "vcpus",
+            lambda d: self.sub(d / "machine.txt", r"^(CPU\(s\):\s+)4$", r"\g<1>8"),
+        )
+
+    def test_cells(self):
+        self.broken("F", "cells", lambda d: (d / "cells.txt").write_text("F4 F16\n"))
+
+    def test_ops(self):
+        # A job whose rows and ops.txt agree on another count: the summary
+        # script reads it, so only the ops check can fail it.
+        self.s.OPS = dict(self.s.OPS, A=17_000_001)
+        self.broken("A", "ops", lambda d: None)
+
+
+class JobValidity(Fixture):
+    def test_a_missing_row_fails_the_job(self):
+        d = self.six()["B"]
+        min((d / "rows").glob("*B8.json")).unlink()
+        t = self.s.table("B")
+        (d / "summary.json").write_text(json.dumps(t.summarise(t.load(d))))
+        out = self.s.score()
+        j = self.order[1][1]
+        self.assertTrue(out["jobs"][j]["summary_matches"])
+        self.assertEqual(out["jobs"][j]["rows"], 23)
+        self.assertIn(j, out["failed_jobs"])
+
+    def test_no_summary_fails_the_job(self):
+        d = self.six()["D"]
+        (d / "summary.json").unlink()
+        out = self.s.score()
+        j = self.order[3][1]
+        self.assertIs(out["jobs"][j]["summary_matches"], False)
+        self.assertIn(j, out["failed_jobs"])
+
+    def test_two_commits_refuse(self):
+        d = self.six()["E"]
+        other = "e" * 40
+        meta = json.loads((d / "offload.json").read_text())
+        meta["commit"] = other
+        (d / "offload.json").write_text(json.dumps(meta))
+        for r in (d / "rows").glob("*.json"):
+            r.write_text(r.read_text().replace(FAKE, other))
+        with self.assertRaisesRegex(ValueError, "more than one commit"):
+            self.s.score()
+
+
+class Margins(LikeForLike):
+    def rocks_scaled(self, w, k):
+        """Dec RocksDB rates of workload w scaled by k, ratios untouched."""
+        real = self.s.baseline
+
+        def fake():
+            b = real()
+            for v in b.values():
+                if v["workload"] == w:
+                    c = v["cells"][f"{w}4"]
+                    c["rates"]["o"] = {o: x * k for o, x in c["rates"]["o"].items()}
+            return b
+
+        self.s.baseline = fake
+
+    def test_y5_misses_between_m_and_2m(self):
+        self.six()
+        m = self.pair(self.s.score(), "B", "Y5")["margin"]
+        self.rocks_scaled("B", 1 / (1 + 1.5 * m))
+        x = self.pair(self.s.score(), "B", "Y5")
+        self.assertGreater(abs(x["change"]), m)
+        self.assertLess(abs(x["change"]), 2 * m)
+        self.assertIs(x["held"], False)
+
+    def test_y5_holds_inside_m(self):
+        self.six()
+        m = self.pair(self.s.score(), "B", "Y5")["margin"]
+        self.rocks_scaled("B", 1 / (1 + 0.5 * m))
+        self.assertIs(self.pair(self.s.score(), "B", "Y5")["held"], True)
+
+    def test_y4_pools_both_xeon_a_jobs(self):
+        # A on the Xeon 6975P-C has two Dec 17 jobs. Raise one job's ratios by
+        # half: the pooled median of the four per-order ratios moves far
+        # enough that this job (a copy of the other) falls below 1 - m, where
+        # its own Dec median alone would hold.
+        jobs = ("49963570993", "49968659886")
+        for mine, other in (jobs, jobs[::-1]):
+            with self.subTest(job=mine):
+                shutil.rmtree(self.tmp / "runner")
+                (self.tmp / "runner").mkdir()
+                self.order = []
+                self.six(dict(XEON_JOB, A=mine))
+                real = load().baseline
+
+                def fake(other=other, real=real):
+                    b = real()
+                    c = b[other]["cells"]["A4"]
+                    c["ratios"]["rate"] = {
+                        o: x * 1.5 for o, x in c["ratios"]["rate"].items()
+                    }
+                    return b
+
+                self.s.baseline = fake
+                x = self.pair(self.s.score(), "A")
+                b = fake()
+                pooled = statistics.median(
+                    b[j]["cells"]["A4"]["ratios"]["rate"][o]
+                    for j in jobs
+                    for o in self.s.ORDERS
+                )
+                self.assertEqual(x["dec_median"], pooled)
+                own = statistics.median(
+                    b[mine]["cells"]["A4"]["ratios"]["rate"].values()
+                )
+                now = [r * x["dec_median"] for r in x["over_dec"]]
+                self.assertTrue(all(r / own >= 1 - x["margin"] for r in now))
+                self.assertIs(x["held"], False)
+
+
+class SecondAddendum(unittest.TestCase):
+    def test_wording(self):
+        text = flat((DIR / "prediction.md").read_text())
+        self.assertIn("run at the head Verifier 1 clears", text)
+        self.assertIn(
+            "over both orders of every Dec 16–17 job of that workload on that model",
+            text,
+        )
+        self.assertIn("a passing replacement still leaves Y7 missed", text)
 
 
 if __name__ == "__main__":
