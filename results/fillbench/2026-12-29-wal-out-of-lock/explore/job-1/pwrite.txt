@@ -1,0 +1,3 @@
+1 threads wall us/op 0.661
+4 threads wall us/op 3.181
+8 threads wall us/op 3.931

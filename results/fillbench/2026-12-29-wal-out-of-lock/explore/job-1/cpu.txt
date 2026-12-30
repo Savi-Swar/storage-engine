@@ -1,0 +1,4 @@
+Model name:                              Intel(R) Xeon(R) 6975P-C
+4
+Filesystem           Type 1K-blocks     Used Available Use% Mounted on
+/dev/mapper/cow-root ext4 151263856 59147344  92100128  40% /

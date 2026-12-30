@@ -5141,6 +5141,19 @@
    ]
   },
   {
+   "text": "a third attempt, the WAL write outside the writer lock, was explored on Dec 29 without a prediction: slower in 9 of 9 rounds, so dead ([notes](docs/wal-out-of-lock.md))",
+   "checks": [
+    {
+     "value": "Dec 29",
+     "why": "date of the unscored exploration (docs/wal-out-of-lock.md)"
+    },
+    {
+     "value": "9 of 9 rounds",
+     "expr": "str(load('results/fillbench/2026-12-29-wal-out-of-lock/figures.json')['rounds_below_1']) + ' of ' + str(load('results/fillbench/2026-12-29-wal-out-of-lock/figures.json')['rounds']) + ' rounds'"
+    }
+   ]
+  },
+  {
    "text": "a throughput change scored on Dec 29 (PR 201) was at 500k in 2 of 6 jobs, and no further attempt is planned without a new idea",
    "checks": [
     {

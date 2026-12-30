@@ -1,0 +1,4 @@
+Model name:                              INTEL(R) XEON(R) PLATINUM 8573C
+4
+Filesystem     Type 1K-blocks     Used Available Use% Mounted on
+/dev/root      ext4 151263856 62511204  88736268  42% /
