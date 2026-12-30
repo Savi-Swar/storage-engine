@@ -238,6 +238,28 @@ class OnDec16Jobs(Fixture):
             "C", {x["workload"] for x in out["predictions"]["Y4"]["pairs"]}
         )
 
+    def test_one_order_outside_its_band_misses(self):
+        # E's ratios are 1.1037 and 1.1271: a band from 1.11 holds one order.
+        self.six()
+        self.s.Y3 = dict(self.s.Y3, E=(1.11, 1.45))
+        self.assertIs(
+            self.s.score()["predictions"]["Y3"]["workloads"]["E"]["held"], False
+        )
+
+    def test_y6_covers_b_c_and_d_only(self):
+        self.six()
+        self.assertEqual(
+            sorted(self.s.score()["predictions"]["Y6"]["workloads"]), ["B", "C", "D"]
+        )
+
+    def test_a_failed_run_fails_the_job(self):
+        d = self.six()["E"]
+        (d / "runs.tsv").write_text(
+            (d / "runs.tsv").read_text().replace("\tE4\t0\t", "\tE4\t1\t", 1)
+        )
+        out = self.s.score()
+        self.assertIn(self.order[4][1], out["failed_jobs"])
+
     def test_bands_are_read_from_y3(self):
         self.six()
         self.s.Y3 = dict(self.s.Y3, E=(1.2, 1.45))
@@ -299,11 +321,32 @@ class LikeForLike(Fixture):
         self.assertIs(self.pair(self.s.score(), "F")["held"], False)
 
     def test_margin_is_the_larger_floor(self):
-        self.six()
+        # A's job is the second Dec 17 Xeon A job (rate floor 5.0%); the
+        # other Xeon A job's floor (10.1%) is the larger.
+        self.six(dict(XEON_JOB, A="49968659886"))
         out = self.s.score()
-        x = self.pair(out, "B")
-        own = out["jobs"][self.order[1][1]]["cells"]["B4"]["floors"]["rate"]
-        self.assertEqual(x["margin"], own)
+        own = out["jobs"][self.order[0][1]]["cells"]["A4"]["floors"]["rate"]
+        other = self.s.baseline()["49963570993"]["cells"]["A4"]["floors"]["rate"]
+        self.assertLess(own, other)
+        self.assertEqual(self.pair(out, "A")["margin"], other)
+        self.assertEqual(self.pair(out, "A", "Y5")["margin"], other)
+
+    def test_d_is_a_read_workload(self):
+        # D higher beyond m misses (reads must stay level); as a write
+        # workload it would hold.
+        self.six()
+        self.scaled("D", 0.8)
+        self.assertIs(self.pair(self.s.score(), "D")["held"], False)
+
+    def test_c_is_a_read_workload(self):
+        self.six()
+        self.scaled("C", 0.8)
+        self.assertIs(self.pair(self.s.score(), "C")["held"], False)
+
+    def test_e_is_a_write_workload(self):
+        self.six()
+        self.scaled("E", 0.8)
+        self.assertIs(self.pair(self.s.score(), "E")["held"], True)
 
 
 class StoppingRule(unittest.TestCase):
