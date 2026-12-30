@@ -310,6 +310,19 @@ class Miss(Fixture):
         # The three still agree with each other, and stay in D's band.
         self.assertEqual((p["Z5"]["status"], p["Z3"]["status"]), ("held", "held"))
 
+    def test_z4_margin_is_the_larger_of_the_two_floors(self):
+        # D: Dec 16's Xeon job has a 5.0% floor, Dec 30's job 8.2%.
+        self.eighteen({"D": (None, "D-xeon", "D-xeon")})
+        ref = self.s.DEC30["D"]["floor"]
+        z4 = {x["job"]: x for x in self.s.score()["predictions"]["Z4"]["jobs"]}
+        self.assertAlmostEqual(z4["2D"]["margin"], ref)
+        self.assertLess(self.s.score()["workloads"]["D"]["jobs"][1]["floor"], ref)
+        # With a reference floor under the job's own, the job's is used.
+        self.s.DEC30["D"] = dict(self.s.DEC30["D"], floor=0.01)
+        z4 = {x["job"]: x for x in self.s.score()["predictions"]["Z4"]["jobs"]}
+        self.assertAlmostEqual(z4["2D"]["margin"], 0.0498, places=4)
+        self.assertAlmostEqual(z4["1D"]["margin"], ref)
+
     def test_z4_is_not_measured_for_a_job_on_another_model(self):
         ds = self.eighteen()
         self.model(ds["1D"], EPYC_9V74)
@@ -366,7 +379,8 @@ class Models(Fixture):
         self.assertTrue(b([1.20, 1.25], [1.00, 1.05], 0.10))  # 1.20 > 1.155
         self.assertFalse(b([1.20, 1.25], [1.00, 1.05], 0.15))  # 1.20 < 1.2075
         self.assertFalse(b([1.00, 1.05], [1.20, 1.25], 0.10))
-        self.assertFalse(b([1.155], [1.05], 0.10))  # equal is not beyond
+        self.assertFalse(b([1.5], [1.0], 0.5))  # equal is not beyond
+        self.assertTrue(b([1.5000001], [1.0], 0.5))
 
     def test_compare_uses_the_largest_floor_of_both_groups(self):
         a = [{"ratios": [1.20, 1.25], "floor": 0.02}]

@@ -319,6 +319,14 @@ class Miss(Fixture):
             x["cells"]["S1"]["allowed"][1], a["S1"][1] * (1 + a["floor"])
         )
 
+    def test_the_anchor_margin_is_the_jobs_floor_when_that_is_larger(self):
+        self.six()
+        self.s.ANCHOR[XEON] = dict(self.s.ANCHOR[XEON], floor=0.001)
+        r = self.s.score()
+        (x,) = [j for j in r["predictions"]["F9"]["jobs"] if j["job"] == "101"]
+        self.assertAlmostEqual(x["margin"], r["jobs"]["101"]["floor_100b"])
+        self.assertGreater(x["margin"], 0.001)
+
     def test_write_amplification_has_both_bounds(self):
         self.six()
         self.scaled("101", "S2", "wa", 1.3)
