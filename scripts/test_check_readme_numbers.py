@@ -97,6 +97,87 @@ class CheckReadmeNumbers(unittest.TestCase):
         self.assertEqual(errors(text), [])
 
 
+def with_claim(text, expr, value):
+    """README plus one sentence, and a manifest with a claim for it."""
+    m = json.loads(json.dumps(MANIFEST))
+    m["claims"].append({"text": text, "checks": [{"value": value, "expr": expr}]})
+    return README.replace("## Limits", text + "\n\n## Limits"), m
+
+
+class RoundingRule(unittest.TestCase):
+    """Round against this engine, never to its favour (Dec 30)."""
+
+    def test_down_and_up_round_one_way(self):
+        self.assertEqual(c.down(1.2971, ".2f"), "1.29")
+        self.assertEqual(c.up(1.2911, ".2f"), "1.30")
+        self.assertEqual(c.down(0.9981, ".2f"), "0.99")
+        self.assertEqual(c.up(88.27, ".0f"), "89")
+        self.assertEqual(c.down(1234567.8, ",.0f"), "1,234,567")
+        self.assertEqual(c.up(0.12301, ".1%"), "12.4%")
+        self.assertEqual(c.kdown(617800), "617k")
+        self.assertEqual(c.kup(868771), "869k")
+        self.assertEqual(c.kdown(9999.5), "9999")
+
+    def test_exact_values_do_not_move(self):
+        # 0.29 is 0.28999... in binary; its shortest repr is what is rounded.
+        for x in (0.29, 1.25, 2.0, 0.1):
+            self.assertEqual(c.down(x, ".2f"), f"{x:.2f}")
+            self.assertEqual(c.up(x, ".2f"), f"{x:.2f}")
+
+    def test_only_fixed_point_specs(self):
+        with self.assertRaises(ValueError):
+            c.down(1.5, ".3g")
+
+    def test_span_collapses_equal_ends(self):
+        self.assertEqual(c.span(1.291, 1.2971, c.down), "1.29x")
+        self.assertEqual(c.span(1.2160, 1.4294, c.down), "1.21x to 1.42x")
+        self.assertEqual(c.span(8.0101, 8.1231, c.up), "8.02x to 8.13x")
+
+    def test_a_new_check_rounding_to_the_nearest_fails(self):
+        text, m = with_claim("A ratio of 1.23x here.", "f(1.2345, '.2f') + 'x'", "1.23x")
+        errs = errors(text, m)
+        self.assertTrue(any("rounds 1.2345 to the nearest" in e for e in errs), errs)
+
+    def test_k_and_round_are_watched_too(self):
+        for expr, value in (("k(12345.0)", "12k"), ("str(round(2.345, 1))", "2.3")):
+            with self.subTest(expr=expr):
+                text, m = with_claim(f"It ran at {value} here.", expr, value)
+                self.assertTrue(any("to the nearest" in e for e in errors(text, m)))
+
+    def test_a_directed_or_exact_rounding_passes(self):
+        for expr, value in (("down(1.2345, '.2f') + 'x'", "1.23x"), ("f(1.25, '.2f') + 'x'", "1.25x"), ("k(12000)", "12k")):
+            with self.subTest(expr=expr):
+                text, m = with_claim(f"A ratio of {value} here.", expr, value)
+                self.assertEqual(errors(text, m), [])
+
+    def test_an_audited_expression_passes_and_an_edited_one_fails(self):
+        _claim, check = next(
+            (cl, ch) for cl in MANIFEST["claims"] for ch in cl["checks"]
+            if "expr" in ch and c.expr_key(ch["expr"]) in c.AUDITED
+        )
+        self.assertEqual(errors(README), [])
+        m = json.loads(json.dumps(MANIFEST))
+        for cl in m["claims"]:
+            for ch in cl["checks"]:
+                if ch.get("expr") == check["expr"]:
+                    ch["expr"] = "(" + ch["expr"] + ")"
+        self.assertTrue(any("to the nearest" in e for e in errors(README, m)))
+
+    def test_the_audited_list_has_no_stale_entry_and_a_stale_one_fails(self):
+        used = set()
+        for cl in MANIFEST["claims"] + [x for o in MANIFEST["other_files"] for x in o["claims"]]:
+            for ch in cl["checks"]:
+                if "expr" in ch:
+                    c._LOSSY.clear()
+                    c.evaluate(ch["expr"])
+                    if c._LOSSY:
+                        used.add(c.expr_key(ch["expr"]))
+        self.assertEqual(c.stale_audited(c.AUDITED, used), [])
+        self.assertEqual(len(c.stale_audited(c.AUDITED | {"0123456789abcdef"}, used)), 1)
+        # Every listed expression is still one that rounds to the nearest.
+        self.assertLessEqual(c.AUDITED, used)
+
+
 class AmpHelpers(unittest.TestCase):
     P3 = "results/compaction/2026-12-08-linux/paired-3"
 

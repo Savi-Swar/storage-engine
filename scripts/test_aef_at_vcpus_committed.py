@@ -19,6 +19,7 @@ ROOT = Path(__file__).resolve().parents[1]
 RUN = ROOT / "results/2026-12-17-aef-at-vcpus"
 sys.path.insert(0, str(ROOT / "scripts"))
 import h2h_aef_table as ha  # noqa: E402
+from check_readme_numbers import down, up
 
 spec = importlib.util.spec_from_file_location("aef_at_vcpus_score", RUN / "score.py")
 score = importlib.util.module_from_spec(spec)
@@ -515,15 +516,18 @@ class Committed(unittest.TestCase):
         readme = flat((ROOT / "README.md").read_text())
 
         def rg(js, c, k):
+            # Rounded against this engine: its rate ratio down, its p99 ratio up.
             v = [r for j in js for r in self.jobs[j]["cells"][c]["ratios"][k]]
-            a, b = f"{min(v):.2f}x", f"{max(v):.2f}x"
+            how = down if k == "rate" else up
+            a, b = how(min(v), ".2f") + "x", how(max(v), ".2f") + "x"
             return a if a == b else f"{a} to {b}"
 
-        lo = min(x["run_secs"]["min"] for x in self.jobs.values())
-        hi = max(x["run_secs"]["max"] for x in self.jobs.values())
+        cells4 = [c for x in self.jobs.values() for n, c in x["cells"].items() if n.endswith("4")]
+        lo = down(min(c["run_secs"]["min"] for c in cells4), ".0f")
+        hi = up(max(c["run_secs"]["max"] for c in cells4), ".0f")
         rm = self.scored["roadmap"]
         self.assertIn(
-            f"On A, E and F at 4 threads ({len(ORDER)} more runners, run phases of {lo:.0f} to {hi:.0f} s), RocksDB's ops/s was within 1.5x of this engine's in every job: "
+            f"On A, E and F at 4 threads ({len(ORDER)} more runners, run phases of {lo} to {hi} s at 4 threads), RocksDB's ops/s was within 1.5x of this engine's in every job: "
             f"this engine ran A at {rg([A6a, A6b], 'A4', 'rate')} RocksDB's on the Xeon 6975P-C and {rg([A77], 'A4', 'rate')} on an AMD EPYC 7763, "
             f"E at {rg([E6], 'E4', 'rate')} on the Xeon 6975P-C and {rg([E83], 'E4', 'rate')} on a Xeon Platinum 8370C, "
             f"and F at {rg([F6], 'F4', 'rate')} on the Xeon 6975P-C and {rg([F74], 'F4', 'rate')} on an AMD EPYC 9V74. "

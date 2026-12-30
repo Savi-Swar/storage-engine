@@ -60,7 +60,7 @@ class Committed(unittest.TestCase):
         ])
         row = [l for l in (ROOT / "README.md").read_text().splitlines() if l.startswith("| Write throughput against RocksDB")][0]
         # The read loss sits on the same line as the write win.
-        self.assertIn("2.10x to 2.19x", row)
+        self.assertIn("2.09x to 2.18x", row)
         self.assertIn("but lost read-only YCSB C at 0.87x on both its Xeon 6975P-C runners, RocksDB faster beyond the noise on both", row)
         self.assertIn("Its read p99 depends on the CPU", row)
         self.assertIn("C's loss holds at 30-second phases.", self.outcome)

@@ -14,6 +14,7 @@ ROOT = Path(__file__).resolve().parents[1]
 RUN = ROOT / "results/2026-12-16-c-at-vcpus"
 sys.path.insert(0, str(ROOT / "scripts"))
 import h2h_reads_table as hr  # noqa: E402
+from check_readme_numbers import down, up
 
 spec = importlib.util.spec_from_file_location("c_at_vcpus_score", RUN / "score.py")
 score = importlib.util.module_from_spec(spec)
@@ -97,9 +98,11 @@ class Committed(unittest.TestCase):
     def test_the_readme_sentence(self):
         p4, p8, r4 = self.vals("C4", "read_p99"), self.vals("C8", "read_p99"), self.vals("C4", "rate")
         self.assertIn(
-            f"this engine's C read p99 was {x2(min(p4))} to {x2(max(p4))} RocksDB's, no difference beyond the noise, "
-            f"against {x2(min(p8))} to {x2(max(p8))} at 8 threads on the same runners, so C's tail appears only when "
-            f"client threads outnumber vCPUs; its C ops/s at 4 threads was {x2(min(r4))} to {x2(max(r4))} RocksDB's",
+            # Rounded against this engine: its p99 ratios up, its rate ratio down.
+            f"this engine's C read p99 was {up(min(p4), '.2f')}x to {up(max(p4), '.2f')}x RocksDB's, no difference beyond the noise, "
+            f"against {up(min(p8), '.2f')}x to {up(max(p8), '.2f')}x at 8 threads on the same runners, so on those two runners "
+            f"C's tail appeared at 8 threads and not at 4 (no other thread count was run); "
+            f"its C ops/s at 4 threads was {down(min(r4), '.2f')}x to {down(max(r4), '.2f')}x RocksDB's",
             self.readme,
         )
         row = [l for l in self.readme.splitlines() if l.startswith("| Write throughput against RocksDB")][0]

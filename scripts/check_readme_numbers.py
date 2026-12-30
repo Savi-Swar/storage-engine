@@ -175,8 +175,46 @@ def amp_apart(directory, field):
     )
 
 
+# Rounding rule (Dec 30): every figure is rounded against this engine,
+# never to its favour. f(), k() and round() round to nearest, so a check
+# whose f()/k()/round() drops digits fails unless its expression is one of
+# the checks audited on Dec 30 (scripts/rounding_audited.json). New checks
+# pick a direction with down() or up().
+_LOSSY = []
+
+
+def _lost(x, shown, scale="1"):
+    """True if `shown` (a formatted number) is not exactly x * scale."""
+    from decimal import Decimal, InvalidOperation
+
+    if isinstance(x, bool) or not isinstance(x, (int, float)):
+        return False
+    try:
+        return Decimal(shown.replace(",", "").rstrip("%")) != Decimal(repr(x)) * Decimal(scale)
+    except InvalidOperation:
+        return False
+
+
 def f(x, spec):
-    return format(x, spec)
+    out = format(x, spec)
+    if _lost(x, out, "100" if spec.endswith("%") else "1"):
+        _LOSSY.append((x, spec, out))
+    return out
+
+
+def k(x):
+    out = report.fmt_k(x)
+    kilo = out.endswith("k")
+    if _lost(x, out[:-1] if kilo else out, "0.001" if kilo else "1"):
+        _LOSSY.append((x, "k", out))
+    return out
+
+
+def round_(x, n=None):
+    out = round(x, n)
+    if out != x:
+        _LOSSY.append((x, f"round {n}", out))
+    return out
 
 
 def _directed(x, spec, rounding):
@@ -262,9 +300,9 @@ HELPERS = {
     "amp_study_medians": amp_study_medians,
     "amp_study_ratios": amp_study_ratios,
     "median": report.median,
-    "round": round,
+    "round": round_,
     "float": float,
-    "k": report.fmt_k,
+    "k": k,
     "f": f,
     "down": down,
     "up": up,
@@ -328,6 +366,31 @@ def check_generated_block(text, manifest, errors):
         )
 
 
+def expr_key(expr):
+    """A short hash of a check's expression, for scripts/rounding_audited.json."""
+    import hashlib
+
+    return hashlib.sha256(" ".join(expr.split()).encode()).hexdigest()[:16]
+
+
+def load_audited():
+    path = ROOT / "scripts/rounding_audited.json"
+    return set(json.loads(path.read_text())["exprs"]) if path.exists() else set()
+
+
+AUDITED = load_audited()
+AUDITED_USED = set()
+
+
+def stale_audited(audited, used):
+    """Entries of scripts/rounding_audited.json that no check needs now."""
+    return [
+        f"scripts/rounding_audited.json: {key} matches no check that rounds "
+        "to the nearest any more; remove it (the list only shrinks)"
+        for key in sorted(audited - used)
+    ]
+
+
 def evaluate(expr):
     return str(eval(expr, {"__builtins__": {}, **HELPERS}))
 
@@ -387,11 +450,21 @@ def check_claims(text, claims, label, region, errors):
                 continue
             if "expr" in c:
                 n_exprs += 1
+                _LOSSY.clear()
                 try:
                     got = evaluate(c["expr"])
                 except Exception as e:  # noqa: BLE001
                     errors.append(f"{value!r}: {c['expr']} raised {e!r}")
                     continue
+                key = expr_key(c["expr"])
+                if _LOSSY and key in AUDITED:
+                    AUDITED_USED.add(key)
+                elif _LOSSY:
+                    x, how, shown = _LOSSY[0]
+                    errors.append(
+                        f"{value!r}: rounds {x!r} to the nearest ({how} -> {shown!r}); "
+                        "round against this engine with down() or up()"
+                    )
                 if got != value:
                     errors.append(
                         f"README says {value!r}, data says {got!r}: {c['expr']}"
@@ -431,6 +504,7 @@ def main():
         a, b = check_other(entry["path"], read(entry["path"]), entry, errors)
         n_checks += a
         n_exprs += b
+    errors += stale_audited(AUDITED, AUDITED_USED)
     if errors:
         print(f"{len(errors)} README number problem(s):")
         for e in errors:
