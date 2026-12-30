@@ -1730,6 +1730,38 @@ fn main() {
 mod tests {
     use super::*;
 
+    /// Every latency percentile in the README comes from these histograms
+    /// (README, "Reading the table"): a percentile above 0 is the upper edge
+    /// of its bucket, for this engine and RocksDB alike, and a bucket is
+    /// 1 ns wide below 2,048 ns and at most 1/1024 of its lower edge above.
+    /// So a ratio of two percentiles can read up to 1/1024 low or high.
+    #[test]
+    fn percentiles_are_the_upper_edge_of_a_bucket_at_most_a_1024th_wide() {
+        let mut h = Hists::new();
+        // 8,697 ns falls in the bucket 8,696..=8,703 (8 ns wide above 8,192).
+        h.record(Op::Read, 8_697);
+        for x in [&h.all, &h.per_op[0]] {
+            assert_eq!(x.value_at_quantile(0.99), 8_703);
+            assert_eq!(x.lowest_equivalent(8_697), 8_696);
+            assert_eq!(pct(x, 0.99), 8.703);
+            assert_eq!(pct(x, 0.5), 8.703);
+        }
+        let x = &h.all;
+        for v in (0..36)
+            .map(|k| 1u64 << k)
+            .flat_map(|p| [p, p + 1, p * 3 / 2, 2 * p - 1])
+        {
+            let (lo, hi) = (x.lowest_equivalent(v), x.highest_equivalent(v));
+            assert!(lo <= v && v <= hi, "{v}");
+            let width = hi - lo + 1;
+            if v < 2_048 {
+                assert_eq!(width, 1, "{v}");
+            } else {
+                assert!(width * 1024 <= lo, "{v}: {lo}..={hi}");
+            }
+        }
+    }
+
     #[test]
     fn the_machine_is_read_from_proc_on_linux() {
         let cpuinfo = "processor\t: 0\nvendor_id\t: AuthenticAMD\n\

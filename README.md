@@ -135,6 +135,13 @@ Roadmap target checks (same machine, same build):
 - Throughput is client-observed operations per second across all threads;
   the ± figure is the run-to-run spread `(max - min) / median`.
 - Latencies are per operation from an HDR histogram (3 significant digits).
+  Every YCSB and TPC-C latency percentile in this README is the upper edge
+  of its histogram bucket, for this engine, RocksDB and every A/B arm alike;
+  a bucket is one unit wide below 2,048 units (nanoseconds for YCSB,
+  microseconds for TPC-C) and at most 1/1024 of its value above, so a ratio
+  of two percentiles can read up to 0.1% low or high (test
+  `percentiles_are_the_upper_edge_of_a_bucket_at_most_a_1024th_wide` in
+  `src/bin/ycsb.rs` and `src/bin/tpcc.rs`).
 - Space amplification is bytes on disk after the run divided by the logical
   size of the live records (20-byte key + value).
 - Write amplification is bytes the engine wrote (WAL + flushes +
