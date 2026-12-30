@@ -749,6 +749,20 @@ impl ServerHandle {
         true
     }
 
+    /// Test failpoint (only with chaos enabled; returns whether it was
+    /// honoured): while `on`, this replica's Raft node is not ticked. Held
+    /// on every replica of a group whose replicas agree on one leader, it
+    /// pins that leader: no replica's election timeout runs, so none
+    /// campaigns, and the leader's quorum check does not run, so it does not
+    /// step down. Only a message-driven change (`TransferLeader`) moves it.
+    pub fn hold_ticks(&self, on: bool) -> bool {
+        if !self.chaos.enabled {
+            return false;
+        }
+        self.chaos.hold_ticks.store(on, Ordering::Relaxed);
+        true
+    }
+
     /// Stop the server thread and release the listener. Everything the
     /// Raft log acknowledged is on disk; the engine's WAL replays on reopen.
     pub fn stop(mut self) {
@@ -1203,7 +1217,11 @@ impl Server {
             // only after a write. A tick after a pass that read leaves the
             // queue to the next pass, as before, so one sync covers its batch.
             let first = if now >= next_tick {
-                self.node.tick();
+                // Test failpoint (`ServerHandle::hold_ticks`): the server
+                // keeps its own tick count; only Raft's timers stop.
+                if !(self.chaos.enabled && self.chaos.hold_ticks.load(Ordering::Relaxed)) {
+                    self.node.tick();
+                }
                 self.ticks += 1;
                 self.status.ticks.store(self.ticks, Ordering::Relaxed);
                 next_tick += tick;

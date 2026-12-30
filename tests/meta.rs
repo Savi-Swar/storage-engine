@@ -121,6 +121,43 @@ impl Meta {
         }
     }
 
+    /// With every replica's Raft ticks held (`ServerHandle::hold_ticks`),
+    /// the leader all replicas agree on: one leader id and one term across
+    /// the group, the same in two reads 100 ms (20 ticks) apart. From then
+    /// on nobody campaigns and the leader does not step down, so it stays
+    /// the leader until the ticks are released.
+    fn pinned_leader(&self) -> u64 {
+        for h in self.handles.values() {
+            assert!(h.hold_ticks(true), "chaos is off");
+        }
+        let agreed = || {
+            let views: Vec<(u64, u64)> = self
+                .handles
+                .keys()
+                .map(|id| {
+                    let s = self.status(*id);
+                    (s.leader, s.term)
+                })
+                .collect();
+            let first = views[0];
+            (first.0 != 0 && views.iter().all(|v| *v == first)).then_some(first)
+        };
+        let deadline = Instant::now() + Duration::from_secs(10);
+        loop {
+            if let Some(a) = agreed() {
+                std::thread::sleep(Duration::from_millis(100));
+                if agreed() == Some(a) {
+                    return a.0;
+                }
+            }
+            assert!(
+                Instant::now() < deadline,
+                "the replicas never agreed on a leader"
+            );
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+
     fn wait_leader(&self, not: Option<u64>) -> u64 {
         let deadline = Instant::now() + Duration::from_secs(10);
         loop {
@@ -593,13 +630,21 @@ fn the_meta_group_takes_leader_transfers_membership_changes_and_retires() {
         one.cluster = m.cluster;
         one.call(RequestKind::Retire)
     };
+    // Both retires run with the leader pinned. Read unpinned, the leader
+    // could change before its Retire arrived, and a Retire that reaches a
+    // follower retires it (docs/flakes.md, 2026-12-30).
+    let leader = m.pinned_leader();
     let r = at(leader);
     assert!(
         matches!(&r, Err(ClientError::Rejected(w)) if w.contains("refusing to retire the leader")),
         "{r:?}"
     );
+    assert_eq!(m.status(leader).leader, leader, "the pin did not hold");
     let follower = (1..=3).find(|id| *id != leader).unwrap();
     assert_eq!(at(follower).unwrap(), ResponseBody::Ok);
+    for h in m.handles.values() {
+        h.hold_ticks(false);
+    }
     // Two voters of three still answer.
     c.cas(2, &map(3, 3)).unwrap();
     assert_eq!(c.get().unwrap(), Some(map(3, 3)));

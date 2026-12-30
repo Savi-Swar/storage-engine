@@ -321,6 +321,12 @@ pub struct Chaos {
     /// instead of stepping it, and steps them in arrival order once it
     /// clears. It still ticks, admits requests and sends.
     pub hold_raft_in: AtomicBool,
+    /// Test failpoint, in-process only (`ServerHandle::hold_ticks`): while
+    /// set, the replica's Raft node is not ticked, so it starts no election
+    /// or pre-vote, sends no heartbeat and does not step down for lack of a
+    /// quorum. Everything else runs: the server's own tick count (request
+    /// deadlines), message stepping, proposals and replies.
+    pub hold_ticks: AtomicBool,
 }
 
 impl Chaos {
