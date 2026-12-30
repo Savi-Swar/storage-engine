@@ -167,10 +167,14 @@ class Note(unittest.TestCase):
         for phrase in (
             "A likely cause, not measured here: on Linux, ext4",
             "The microbenchmark is consistent with that but cannot show it.",
-            "it runs Python threads, which share one interpreter lock, and each "
-            "write also takes a Python lock.",
-            "would not have stayed flat even if the kernel wrote in parallel. The "
-            "verdict does not rest on it.",
+            (
+                "it runs Python threads, which share one interpreter lock, and "
+                "each write also takes a Python lock."
+            ),
+            (
+                "would not have stayed flat even if the kernel wrote in parallel. "
+                "The verdict does not rest on it."
+            ),
             "The engine's own counters show where the time went.",
         ):
             self.assertIn(phrase, N)
