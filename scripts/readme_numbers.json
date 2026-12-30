@@ -73,8 +73,8 @@
      "kind": "date"
     },
     {
-     "value": "10",
-     "expr": "str(load('results/sim/2026-12-06/summary.json')['engine_nc']['failed'])"
+     "value": "10 of 200 seeds",
+     "expr": "str(load('results/sim/2026-12-06/summary.json')['engine_nc']['failed']) + ' of ' + str(load('results/sim/2026-12-06/summary.json')['engine_nc']['seeds']) + ' seeds'"
     }
    ]
   },
@@ -2100,6 +2100,10 @@
      "value": "| 20% |",
      "why": "the row's 20% target; also the results directory name amp-20",
      "kind": "target"
+    },
+    {
+     "value": "5 of 8 cells",
+     "expr": "str(len([c for c in load('results/amp-20/2026-12-23-scored/summary.json')['score']['cells'] if c['size'] == 1000000 and c['write']['status'] == 'fail'])) + ' of ' + str(len([c for c in load('results/amp-20/2026-12-23-scored/summary.json')['score']['cells'] if c['size'] == 1000000])) + ' cells'"
     }
    ]
   },
@@ -2298,8 +2302,8 @@
    "text": "readers finish transactions whose client died; Jepsen transaction mode on real processes: 0 anomalies in the first 8 minutes of fault injection, then the 50-hour campaign found one (run 47379305915, seed 591500001: a stale read; the final total was 814 against 800, 14 too high, consistent with a lost update; 592 audits flagged) | 50 h clean at one commit, one issue open: 50 h of transactional fault campaigns (304 chunks, run 47528535976) at `c468b48` found 0 SI violations and 0 chunks with an unplanned node outage; one possible cause of a crash-test stale read is fixed, not shown to be its cause (below). The first campaign's anomaly is attributed to a snapshot install cut short by a kill (the suspected source; PR 19 repairs an install that a crash interrupted, and PR 20 fixes a separate bug in peer-address learning). Replays of its seed are weak evidence either way: 24 of 24 clean on the code it failed on, 1 failure in 23 after PR 14's fixes, and 24 of 24 clean after PR 19 and PR 20 |",
    "checks": [
     {
-     "value": "0",
-     "expr": "str(sum(len(r['txn']['problems']) + (r['txn']['si_violation'] is not None) for r in [load('results/evidence/jepsen-txn/1796349784.json'), load('results/evidence/jepsen-txn/1796349856.json'), load('results/evidence/jepsen-txn/1796401770.json')]))"
+     "value": "0 anomalies",
+     "expr": "(str(sum(len(r['txn']['problems']) + (r['txn']['si_violation'] is not None) for r in [load('results/evidence/jepsen-txn/1796349784.json'), load('results/evidence/jepsen-txn/1796349856.json'), load('results/evidence/jepsen-txn/1796401770.json')]))) + ' anomalies'"
     },
     {
      "value": "8",
@@ -2338,12 +2342,12 @@
      "expr": "load('results/evidence/campaigns/txn-50h/summary.json')['run_id']"
     },
     {
-     "value": "0",
-     "expr": "str(len(load('results/evidence/campaigns/txn-50h/summary.json')['anomalous_chunks']))"
+     "value": "0 SI violations",
+     "expr": "(str(len(load('results/evidence/campaigns/txn-50h/summary.json')['anomalous_chunks']))) + ' SI violations'"
     },
     {
-     "value": "0",
-     "expr": "str(len(load('results/evidence/campaigns/txn-50h/summary.json')['invalid_chunks']))"
+     "value": "0 chunks with an unplanned node outage",
+     "expr": "(str(len(load('results/evidence/campaigns/txn-50h/summary.json')['invalid_chunks']))) + ' chunks with an unplanned node outage'"
     },
     {
      "value": "PR 19",
@@ -2601,12 +2605,12 @@
      "expr": "grep('results/tpcc/2026-12-09-runner-fsync/baseline-48469969385/fsync-probe.txt', r'threads 1: fsyncs/s \\d+ p50 ([0-9.]+) ms')"
     },
     {
-     "value": "0",
-     "expr": "str(sum(len(load(p)['consistency_violations']) for p in ['results/tpcc/2026-12-09-runner-fsync/baseline-48469969385/sync-t32-r1/1796876020.json', 'results/tpcc/2026-12-09-runner-fsync/baseline-48469969385/sync-t32-r2/1796876629.json', 'results/tpcc/2026-12-09-runner-fsync/baseline-48469969385/sync-t32-r3/1796876816.json']))"
+     "value": "0 consistency violations",
+     "expr": "(str(sum(len(load(p)['consistency_violations']) for p in ['results/tpcc/2026-12-09-runner-fsync/baseline-48469969385/sync-t32-r1/1796876020.json', 'results/tpcc/2026-12-09-runner-fsync/baseline-48469969385/sync-t32-r2/1796876629.json', 'results/tpcc/2026-12-09-runner-fsync/baseline-48469969385/sync-t32-r3/1796876816.json']))) + ' consistency violations'"
     },
     {
-     "value": "0",
-     "expr": "str(sum(load(p)['unknown_outcomes'] + load(p)['gave_up_after_retries'] for p in ['results/tpcc/2026-12-09-runner-fsync/baseline-48469969385/sync-t32-r1/1796876020.json', 'results/tpcc/2026-12-09-runner-fsync/baseline-48469969385/sync-t32-r2/1796876629.json', 'results/tpcc/2026-12-09-runner-fsync/baseline-48469969385/sync-t32-r3/1796876816.json']))"
+     "value": "0 unknown outcomes",
+     "expr": "(str(sum(load(p)['unknown_outcomes'] + load(p)['gave_up_after_retries'] for p in ['results/tpcc/2026-12-09-runner-fsync/baseline-48469969385/sync-t32-r1/1796876020.json', 'results/tpcc/2026-12-09-runner-fsync/baseline-48469969385/sync-t32-r2/1796876629.json', 'results/tpcc/2026-12-09-runner-fsync/baseline-48469969385/sync-t32-r3/1796876816.json']))) + ' unknown outcomes'"
     },
     {
      "value": "377",
@@ -2805,8 +2809,8 @@
    "text": "violations and 0 unknown outcomes, and cluster setup finished every",
    "checks": [
     {
-     "value": "0",
-     "expr": "str(sum(r['unknown_outcomes'] for r in [load(p) for p in ['results/tpcc/1796421258.json', 'results/tpcc/1796421415.json', 'results/tpcc/1796421507.json']]))"
+     "value": "0 unknown outcomes",
+     "expr": "(str(sum(r['unknown_outcomes'] for r in [load(p) for p in ['results/tpcc/1796421258.json', 'results/tpcc/1796421415.json', 'results/tpcc/1796421507.json']]))) + ' unknown outcomes'"
     }
    ]
   },
@@ -2976,12 +2980,12 @@
      "expr": "f(load('results/evidence/campaigns/txn-50h/summary.json')['load_hours'], '.0f')"
     },
     {
-     "value": "0",
-     "expr": "str(len(load('results/evidence/campaigns/txn-50h/summary.json')['anomalous_chunks']))"
+     "value": "0 SI violations",
+     "expr": "(str(len(load('results/evidence/campaigns/txn-50h/summary.json')['anomalous_chunks']))) + ' SI violations'"
     },
     {
-     "value": "0",
-     "expr": "str(len(load('results/evidence/campaigns/txn-50h/summary.json')['invalid_chunks']))"
+     "value": "0 chunks had a node down",
+     "expr": "(str(len(load('results/evidence/campaigns/txn-50h/summary.json')['invalid_chunks']))) + ' chunks had a node down'"
     },
     {
      "value": "50",
@@ -3051,8 +3055,8 @@
      "kind": "pr"
     },
     {
-     "value": "15",
-     "expr": "str(load('results/sim/2026-12-06/summary.json')['cluster_nc']['failed'])"
+     "value": "15 of 200 seeds",
+     "expr": "str(load('results/sim/2026-12-06/summary.json')['cluster_nc']['failed']) + ' of ' + str(load('results/sim/2026-12-06/summary.json')['cluster_nc']['seeds']) + ' seeds'"
     },
     {
      "value": "Dec 6",
@@ -3060,8 +3064,8 @@
      "kind": "date"
     },
     {
-     "value": "10",
-     "expr": "str(load('results/sim/2026-12-06/summary.json')['engine_nc']['failed'])"
+     "value": "10 of 200 seeds",
+     "expr": "str(load('results/sim/2026-12-06/summary.json')['engine_nc']['failed']) + ' of ' + str(load('results/sim/2026-12-06/summary.json')['engine_nc']['seeds']) + ' seeds'"
     },
     {
      "value": "8",
@@ -4057,12 +4061,12 @@
      "expr": "f(load('results/tpcc/2026-12-09-runner-fsync/baseline-48469969385/nosync-t1-r1/1796877300.json')['tpmc_equivalent'], ',.0f')"
     },
     {
-     "value": "0",
-     "expr": "str(sum(len(load(p)['consistency_violations']) for p in ['results/tpcc/2026-12-09-runner-fsync/baseline-48469969385/sync-t32-r1/1796876020.json', 'results/tpcc/2026-12-09-runner-fsync/baseline-48469969385/sync-t32-r2/1796876629.json', 'results/tpcc/2026-12-09-runner-fsync/baseline-48469969385/sync-t32-r3/1796876816.json', 'results/tpcc/2026-12-09-runner-fsync/baseline-48469969385/nosync-t32-r1/1796876221.json', 'results/tpcc/2026-12-09-runner-fsync/baseline-48469969385/nosync-t32-r2/1796876425.json', 'results/tpcc/2026-12-09-runner-fsync/baseline-48469969385/nosync-t32-r3/1796877024.json', 'results/tpcc/2026-12-09-runner-fsync/baseline-48469969385/sync-t1-r1/1796877221.json', 'results/tpcc/2026-12-09-runner-fsync/baseline-48469969385/nosync-t1-r1/1796877300.json']))"
+     "value": "0 violations",
+     "expr": "(str(sum(len(load(p)['consistency_violations']) for p in ['results/tpcc/2026-12-09-runner-fsync/baseline-48469969385/sync-t32-r1/1796876020.json', 'results/tpcc/2026-12-09-runner-fsync/baseline-48469969385/sync-t32-r2/1796876629.json', 'results/tpcc/2026-12-09-runner-fsync/baseline-48469969385/sync-t32-r3/1796876816.json', 'results/tpcc/2026-12-09-runner-fsync/baseline-48469969385/nosync-t32-r1/1796876221.json', 'results/tpcc/2026-12-09-runner-fsync/baseline-48469969385/nosync-t32-r2/1796876425.json', 'results/tpcc/2026-12-09-runner-fsync/baseline-48469969385/nosync-t32-r3/1796877024.json', 'results/tpcc/2026-12-09-runner-fsync/baseline-48469969385/sync-t1-r1/1796877221.json', 'results/tpcc/2026-12-09-runner-fsync/baseline-48469969385/nosync-t1-r1/1796877300.json']))) + ' violations'"
     },
     {
-     "value": "0",
-     "expr": "str(sum(load(p)['unknown_outcomes'] for p in ['results/tpcc/2026-12-09-runner-fsync/baseline-48469969385/sync-t32-r1/1796876020.json', 'results/tpcc/2026-12-09-runner-fsync/baseline-48469969385/sync-t32-r2/1796876629.json', 'results/tpcc/2026-12-09-runner-fsync/baseline-48469969385/sync-t32-r3/1796876816.json', 'results/tpcc/2026-12-09-runner-fsync/baseline-48469969385/nosync-t32-r1/1796876221.json', 'results/tpcc/2026-12-09-runner-fsync/baseline-48469969385/nosync-t32-r2/1796876425.json', 'results/tpcc/2026-12-09-runner-fsync/baseline-48469969385/nosync-t32-r3/1796877024.json', 'results/tpcc/2026-12-09-runner-fsync/baseline-48469969385/sync-t1-r1/1796877221.json', 'results/tpcc/2026-12-09-runner-fsync/baseline-48469969385/nosync-t1-r1/1796877300.json']))"
+     "value": "0 unknown outcomes",
+     "expr": "(str(sum(load(p)['unknown_outcomes'] for p in ['results/tpcc/2026-12-09-runner-fsync/baseline-48469969385/sync-t32-r1/1796876020.json', 'results/tpcc/2026-12-09-runner-fsync/baseline-48469969385/sync-t32-r2/1796876629.json', 'results/tpcc/2026-12-09-runner-fsync/baseline-48469969385/sync-t32-r3/1796876816.json', 'results/tpcc/2026-12-09-runner-fsync/baseline-48469969385/nosync-t32-r1/1796876221.json', 'results/tpcc/2026-12-09-runner-fsync/baseline-48469969385/nosync-t32-r2/1796876425.json', 'results/tpcc/2026-12-09-runner-fsync/baseline-48469969385/nosync-t32-r3/1796877024.json', 'results/tpcc/2026-12-09-runner-fsync/baseline-48469969385/sync-t1-r1/1796877221.json', 'results/tpcc/2026-12-09-runner-fsync/baseline-48469969385/nosync-t1-r1/1796877300.json']))) + ' unknown outcomes'"
     },
     {
      "value": "4 KiB",
@@ -4286,16 +4290,16 @@
      "expr": "str(len([x for x in amp_study_ratios('results/compaction/2026-12-10-linux-statsoff/runner/ycsb-10m.jsonl', 'write') if x <= 1.2]) if len([x for x in amp_study_ratios('results/compaction/2026-12-10-linux-statsoff/runner/ycsb-10m.jsonl', 'space') if x <= 1.2]) == 8 else 0)"
     },
     {
-     "value": "4",
-     "expr": "str(len([r for r in jsonl('results/compaction/2026-12-10-linux-statsoff/runner/ycsb-1m.jsonl') if r['engine'] == 'lsm' and r['run']['disk_bytes'] - sum(b for _, b in r['engine_stats']['levels']) > 100000000]))"
+     "value": "In 4 of its",
+     "expr": "'In ' + str(len([r for r in jsonl('results/compaction/2026-12-10-linux-statsoff/runner/ycsb-1m.jsonl') if r['engine'] == 'lsm' and r['run']['disk_bytes'] - sum(b for _, b in r['engine_stats']['levels']) > 100000000])) + ' of its'"
     },
     {
      "value": "72",
      "expr": "str(len(jsonl('results/compaction/2026-12-10-linux-statsoff/runner/ycsb-10m.jsonl')) + len(jsonl('results/compaction/2026-12-10-linux-statsoff/runner/ycsb-1m.jsonl')))"
     },
     {
-     "value": "4",
-     "expr": "str(min(r['compaction_threads'] for r in jsonl('results/compaction/2026-12-10-linux-statsoff/runner/ycsb-1m.jsonl') if r['engine'] == 'lsm' and r['run']['disk_bytes'] - sum(b for _, b in r['engine_stats']['levels']) > 100000000))"
+     "value": "all with 4 threads",
+     "expr": "'all with ' + str(min(r['compaction_threads'] for r in [r for r in jsonl('results/compaction/2026-12-10-linux-statsoff/runner/ycsb-1m.jsonl') if r['engine'] == 'lsm' and r['run']['disk_bytes'] - sum(b for _, b in r['engine_stats']['levels']) > 100000000])) + ' threads' if min(r['compaction_threads'] for r in [r for r in jsonl('results/compaction/2026-12-10-linux-statsoff/runner/ycsb-1m.jsonl') if r['engine'] == 'lsm' and r['run']['disk_bytes'] - sum(b for _, b in r['engine_stats']['levels']) > 100000000]) == max(r['compaction_threads'] for r in [r for r in jsonl('results/compaction/2026-12-10-linux-statsoff/runner/ycsb-1m.jsonl') if r['engine'] == 'lsm' and r['run']['disk_bytes'] - sum(b for _, b in r['engine_stats']['levels']) > 100000000]) else 'not all'"
     },
     {
      "value": "1,000,000",
@@ -4362,8 +4366,8 @@
      "expr": "up(amp_study_ratios('results/compaction/2026-12-10-offtree/runner/ycsb.jsonl', 'write', phase='after_settle')[-1], '.2f')"
     },
     {
-     "value": "5",
-     "expr": "str(len([x for x in amp_study_ratios('results/compaction/2026-12-10-offtree/runner/ycsb.jsonl', 'write', phase='after_settle') if x > 1.2]))"
+     "value": "outside it in 5 of",
+     "expr": "'outside it in ' + str(len([x for x in amp_study_ratios('results/compaction/2026-12-10-offtree/runner/ycsb.jsonl', 'write', phase='after_settle') if x > 1.2])) + ' of'"
     },
     {
      "value": "8",
@@ -4390,8 +4394,8 @@
      "expr": "f(load('results/compaction/2026-12-10-runner-vs-code/runner/summary.json')['head_space_median_range'][1], '.2f')"
     },
     {
-     "value": "5",
-     "expr": "'5' if max(max(load('results/compaction/2026-12-10-runner-vs-code/runner/summary.json')['write_ratio_range']) - 1, 1 - min(load('results/compaction/2026-12-10-runner-vs-code/runner/summary.json')['write_ratio_range'])) <= 0.05 else 'over 5'"
+     "value": "within 5% of main",
+     "expr": "'within ' + ('5' if max(max(load('results/compaction/2026-12-10-runner-vs-code/runner/summary.json')['write_ratio_range']) - 1, 1 - min(load('results/compaction/2026-12-10-runner-vs-code/runner/summary.json')['write_ratio_range'])) <= 0.05 else 'over 5') + '% of main'"
     },
     {
      "value": "15",
@@ -5997,12 +6001,12 @@
      "kind": "target"
     },
     {
-     "value": "0",
-     "expr": "str(sum(len(load(p)['consistency_violations']) for p in ['results/tpcc/2026-12-24-laptop-shared-flush/scored/b-seed1/1798150725.json', 'results/tpcc/2026-12-24-laptop-shared-flush/scored/b-seed2/1798150968.json', 'results/tpcc/2026-12-24-laptop-shared-flush/scored/b-seed3/1798151051.json', 'results/tpcc/2026-12-24-laptop-shared-flush/scored/c-seed1/1798150806.json', 'results/tpcc/2026-12-24-laptop-shared-flush/scored/c-seed2/1798150887.json', 'results/tpcc/2026-12-24-laptop-shared-flush/scored/c-seed3/1798151130.json']))"
+     "value": "0 violations",
+     "expr": "(str(sum(len(load(p)['consistency_violations']) for p in ['results/tpcc/2026-12-24-laptop-shared-flush/scored/b-seed1/1798150725.json', 'results/tpcc/2026-12-24-laptop-shared-flush/scored/b-seed2/1798150968.json', 'results/tpcc/2026-12-24-laptop-shared-flush/scored/b-seed3/1798151051.json', 'results/tpcc/2026-12-24-laptop-shared-flush/scored/c-seed1/1798150806.json', 'results/tpcc/2026-12-24-laptop-shared-flush/scored/c-seed2/1798150887.json', 'results/tpcc/2026-12-24-laptop-shared-flush/scored/c-seed3/1798151130.json']))) + ' violations'"
     },
     {
-     "value": "0",
-     "expr": "str(sum(load(p)['unknown_outcomes'] for p in ['results/tpcc/2026-12-24-laptop-shared-flush/scored/b-seed1/1798150725.json', 'results/tpcc/2026-12-24-laptop-shared-flush/scored/b-seed2/1798150968.json', 'results/tpcc/2026-12-24-laptop-shared-flush/scored/b-seed3/1798151051.json', 'results/tpcc/2026-12-24-laptop-shared-flush/scored/c-seed1/1798150806.json', 'results/tpcc/2026-12-24-laptop-shared-flush/scored/c-seed2/1798150887.json', 'results/tpcc/2026-12-24-laptop-shared-flush/scored/c-seed3/1798151130.json']))"
+     "value": "0 unknown outcomes",
+     "expr": "(str(sum(load(p)['unknown_outcomes'] for p in ['results/tpcc/2026-12-24-laptop-shared-flush/scored/b-seed1/1798150725.json', 'results/tpcc/2026-12-24-laptop-shared-flush/scored/b-seed2/1798150968.json', 'results/tpcc/2026-12-24-laptop-shared-flush/scored/b-seed3/1798151051.json', 'results/tpcc/2026-12-24-laptop-shared-flush/scored/c-seed1/1798150806.json', 'results/tpcc/2026-12-24-laptop-shared-flush/scored/c-seed2/1798150887.json', 'results/tpcc/2026-12-24-laptop-shared-flush/scored/c-seed3/1798151130.json']))) + ' unknown outcomes'"
     },
     {
      "value": "441",
