@@ -20,7 +20,9 @@ ROOT = Path(__file__).resolve().parent.parent
 
 
 def rel(p) -> str:
-    return str(Path(p).resolve().relative_to(ROOT))
+    """A repo-relative path; a relative p is taken from the repo root, not the cwd."""
+    p = Path(p)
+    return str((p if p.is_absolute() else ROOT / p).resolve().relative_to(ROOT))
 
 
 # Each kind: what it is, and the globs (recursive) of its result files. An
@@ -66,21 +68,21 @@ def kind_files(kind: str) -> list[str]:
 
 
 def recorded_date(path: str) -> str:
-    """The UTC date a result was recorded: the first YYYY-MM-DD in its path
-    (result directories are named by date), else the 10-digit Unix time the
-    harness puts in a record's file name, else its first record's
-    `timestamp`."""
+    """The UTC date a result was recorded: the 10-digit Unix time the harness
+    puts in a record's file name, else the first YYYY-MM-DD in its path
+    (result directories are named by date, sometimes by the local day the
+    run started), else its first record's `timestamp`."""
     def day(ts):
         return datetime.fromtimestamp(int(ts), UTC).strftime("%Y-%m-%d")
 
     if path in UNDATED:
         return UNDATED[path]
-    m = re.search(r"20\d\d-\d\d-\d\d", path)
-    if m:
-        return m.group(0)
     m = re.search(r"(?<!\d)(1[7-9]\d{8})(?!\d)", Path(path).name)
     if m:
         return day(m.group(1))
+    m = re.search(r"20\d\d-\d\d-\d\d", path)
+    if m:
+        return m.group(0)
     text = (ROOT / path).read_text()
     first = json.loads(text) if path.endswith(".json") else json.loads(text.splitlines()[0])
     if "timestamp" in first:
@@ -106,6 +108,12 @@ def date_words(iso: str) -> str:
     """'2026-12-03' -> 'Dec 3', as the README writes dates."""
     _, m, d = iso.split("-")
     return f"{MONTHS[int(m) - 1]} {int(d)}"
+
+
+def says_date(scope: str, iso: str) -> bool:
+    """True if scope names the day: "Dec 3" as whole words (not the start of
+    "Dec 30"), or the ISO date."""
+    return iso in scope or re.search(rf"(?<![\w]){re.escape(date_words(iso))}(?!\d)", scope) is not None
 
 
 def passage_scope(readme: str, passage: str) -> str:
@@ -154,7 +162,7 @@ def stale_citations(readme: str, claims: list[dict]) -> list[str]:
             if k in fresh:
                 continue
             scope = passage_scope(readme, passage) if scope is None else scope
-            if date_words(d) not in scope and d not in scope:
+            if not says_date(scope, d):
                 out.append(
                     f"{passage[:60]!r} reads {q} ({k}, recorded {d}); the newest {k} result is from {top[k]}: "
                     f"say {date_words(d)!r} in the passage's row or section, or cite the newest"

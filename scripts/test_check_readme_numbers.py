@@ -125,6 +125,48 @@ class RoundingRule(unittest.TestCase):
         self.assertNotIn("YCSB A ran at 1.21x to 1.42x", text)
         self.assertIn("that run's YCSB A and B run phases lasted a few seconds at most, too short to trust", text)
 
+    def test_lossy_figures_are_seen_through_commas_and_percent(self):
+        self.assertTrue(c._lost(1234.6, "1,235"))
+        self.assertFalse(c._lost(1235, "1,235"))
+        self.assertFalse(c._lost(0.125, "12.5%", "100"))
+        self.assertTrue(c._lost(0.1256, "12.6%", "100"))
+        n = len(c._LOSSY)
+        c.f(0.125, ".1%")
+        c.f(1235, ",.0f")
+        self.assertEqual(len(c._LOSSY), n)
+        c.f(1234.6, ",.0f")
+        self.assertEqual(c._LOSSY[-1], (1234.6, ",.0f", "1,235"))
+        del c._LOSSY[n:]
+
+    def test_k_helpers_switch_to_thousands_at_10000(self):
+        self.assertEqual(c.kdown(10_000), "10k")
+        self.assertEqual(c.kup(10_000), "10k")
+        self.assertEqual(c.kdown(9_999.5), "9999")
+        self.assertEqual(c.kup(50_400), "51k")
+        self.assertEqual(c.kdown(50_900), "50k")
+
+    def test_main_reports_stale_allowlist_entries_and_undated_citations(self):
+        import contextlib
+        import io
+        import sys
+        from unittest import mock
+
+        import result_kinds
+
+        out = io.StringIO()
+        with (
+            mock.patch.object(c, "check", return_value=([], 0, 0)),
+            mock.patch.object(c, "read", return_value='{"claims": []}'),
+            mock.patch.object(c, "stale_audited", return_value=["stale hash 0123456789abcdef"]),
+            mock.patch.object(result_kinds, "stale_citations", return_value=["an undated Dec 3 passage"]),
+            mock.patch.object(sys, "argv", ["check_readme_numbers.py"]),
+            contextlib.redirect_stdout(out),
+            self.assertRaises(SystemExit),
+        ):
+            c.main()
+        self.assertIn("stale hash 0123456789abcdef", out.getvalue())
+        self.assertIn("older result cited undated: an undated Dec 3 passage", out.getvalue())
+
     def test_down_and_up_round_one_way(self):
         self.assertEqual(c.down(1.2971, ".2f"), "1.29")
         self.assertEqual(c.up(1.2911, ".2f"), "1.30")

@@ -51,7 +51,9 @@ STYLE = (
 
 
 def rel(p: Path | str) -> str:
-    return str(Path(p).resolve().relative_to(ROOT))
+    """A repo-relative path; a relative p is taken from the repo root, not the cwd."""
+    p = Path(p)
+    return str((p if p.is_absolute() else ROOT / p).resolve().relative_to(ROOT))
 
 
 def load(path: str):
@@ -665,9 +667,10 @@ def section_tpcc_runner() -> str:
         for cfg, r in runs
     ]
     d = rel(files("results/tpcc/*-runner-fsync/baseline-*")[-1])
-    shown("tpcc-runner", *[rel(p) for p in files(f"{d}/*/*.json")])
+    recs = [rel(p) for p in files(f"{d}/*/*.json")]
+    shown("tpcc-runner", *recs)
     return (
-        f"<h3>fsync on and off on one GitHub runner ({recorded_date(d)})</h3>"
+        f"<h3>fsync on and off on one GitHub runner ({max(recorded_date(p) for p in recs)})</h3>"
         "<p>The same workload (5 nodes, 10 warehouses) on one 4-vCPU runner, fsync on and off alternating. "
         "The runner's disk completes a 4 KiB append and fsync in about a quarter of a millisecond (probe in the source directory); "
         "the laptop pays a full cache flush per sync.</p>"
@@ -985,6 +988,9 @@ def main() -> None:
         or "main"
     )
     f = build(a.out, commit)
+    stale = stale_sections()
+    if stale:
+        sys.exit("a page section shows an older result than the newest of its kind:\n  " + "\n  ".join(stale))
     print(f"wrote {f} ({f.stat().st_size:,} bytes)")
 
 

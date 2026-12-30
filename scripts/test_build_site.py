@@ -4,6 +4,8 @@ Run: python3 -I -m unittest discover -s scripts -p 'test_*.py'
 """
 
 import json
+import subprocess
+import sys
 import tempfile
 import unittest
 from unittest import mock
@@ -112,6 +114,30 @@ class Details(unittest.TestCase):
         got = build_site.stale_sections(shown)
         self.assertIn("backup: shows results/backup/1796403149.json, recorded 2026-12-04; the newest of its kind is 2026-12-23", got)
         self.assertTrue(any(g.startswith("columnar: the page shows none of its results") for g in got), got)
+
+    def test_builds_from_another_directory(self):
+        out = Path(tempfile.mkdtemp())
+        r = subprocess.run(
+            [sys.executable, "-I", str(ROOT / "scripts/build_site.py"), "--out", str(out / "site"), "--commit", "0" * 16],
+            cwd=out,
+            capture_output=True,
+            text=True,
+            timeout=600,
+            check=False,
+        )
+        self.assertEqual(r.returncode, 0, r.stderr[-2000:])
+        page = (out / "site" / "index.html").read_text()
+        self.assertIn("fsync on and off on one GitHub runner (2026-12-10)", page)
+
+    def test_main_fails_when_a_section_is_stale(self):
+        with (
+            mock.patch.object(build_site, "build", return_value=Path(tempfile.mkdtemp())),
+            mock.patch.object(build_site, "stale_sections", return_value=["ycsb: shows an old file"]),
+            mock.patch.object(sys, "argv", ["build_site.py", "--commit", "0" * 16]),
+            self.assertRaises(SystemExit) as e,
+        ):
+            build_site.main()
+        self.assertIn("ycsb: shows an old file", str(e.exception.code))
 
     def test_recorded_dates(self):
         d = build_site.recorded_date
