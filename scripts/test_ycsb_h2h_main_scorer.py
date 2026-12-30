@@ -257,8 +257,14 @@ class OnDec16Jobs(Fixture):
         (d / "runs.tsv").write_text(
             (d / "runs.tsv").read_text().replace("\tE4\t0\t", "\tE4\t1\t", 1)
         )
+        # summary.json made to agree, so only the failed run can fail the job.
+        t = self.s.table("E")
+        (d / "summary.json").write_text(json.dumps(t.summarise(t.load(d))))
         out = self.s.score()
-        self.assertIn(self.order[4][1], out["failed_jobs"])
+        j = self.order[4][1]
+        self.assertTrue(out["jobs"][j]["summary_matches"])
+        self.assertEqual(out["jobs"][j]["failed_runs"], 1)
+        self.assertIn(j, out["failed_jobs"])
 
     def test_bands_are_read_from_y3(self):
         self.six()
