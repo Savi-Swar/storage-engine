@@ -1,6 +1,17 @@
 {
  "path": "docs/backup-1tb.md",
  "tier": 2,
- "unsourced": 344,
- "claims": []
+ "unsourced": 345,
+ "claims": [
+  {
+   "text": "= 17179869184)",
+   "checks": [
+    {
+     "value": "17179869184",
+     "why": "the machine's memory in bytes, from a command's output that is not committed; it has the form of a run id, so it is named here",
+     "kind": "unsourced"
+    }
+   ]
+  }
+ ]
 }

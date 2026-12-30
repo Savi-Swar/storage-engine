@@ -342,21 +342,28 @@ class NumberSources(unittest.TestCase):
         text = "A 4 KiB write at 4 threads."
         four = {"value": "4", "why": "a goal", "kind": "target"}
         kib = {"value": "4 KiB", "why": "by hand", "kind": "unsourced"}
-        for checks in ([four, kib], [kib, four]):
+        threads = {"value": "4 threads", "why": "a goal", "kind": "target"}
+        for checks in ([threads, kib], [kib, threads]):
             self.assertEqual(small(checks, text), ([], 1))
-        self.assertEqual(small([four, dict(kib, value="4 threads")], text), ([], 1))
         self.assertEqual(small([dict(four, kind="unsourced")], text), ([], 2))
-        # Two checks with one value, one of them unsourced: which place is
-        # unsourced is not said, so it fails.
-        for checks in ([bare, open_], [open_, bare]):
-            errs, _ = small(checks)
-            self.assertEqual(len(errs), 1, errs)
-            self.assertIn("has an unsourced check and another", errs[0])
-        self.assertEqual(small([bare, dict(bare, kind="name")]), ([], 0))
+        # Two checks with one value and two kinds: which place each means
+        # is not said, so it fails, whichever comes first.
         pinned = {"value": "42", "test": "scripts/test_check_readme_numbers.py::NumberSources.test_every_why_has_a_kind_from_the_closed_list"}
-        self.assertEqual(small([bare, pinned]), ([], 0))
-        self.assertEqual(small([pinned, bare]), ([], 0))
+        read = {"value": "42", "expr": "str(len(exist(['CLAUDE.md'])) + 41)"}
+        for other in (open_, pinned, read):
+            for checks in ([bare, other], [other, bare]):
+                with self.subTest(checks=checks):
+                    errs, _ = small(checks)
+                    self.assertEqual(len(errs), 1, errs)
+                    self.assertIn("has checks of two kinds", errs[0])
+        self.assertEqual(small([bare, dict(bare, kind="name")]), ([], 0))
+        self.assertEqual(small([pinned, read]), ([], 0))
         self.assertEqual(small([open_, dict(open_)]), ([], 1))
+        # Two values as long around one number: the lower level counts.
+        left = {"value": "took 42", "why": "a goal", "kind": "target"}
+        right = {"value": "42 trie", "why": "by hand", "kind": "unsourced"}
+        for checks in ([left, right], [right, left]):
+            self.assertEqual(small(checks), ([], 1))
         # Two passages over one number: the better-vouched one counts,
         # whichever comes first in the manifest.
         wide = {"text": "It took 42 tries.", "checks": [open_]}
@@ -420,7 +427,7 @@ class NumberSources(unittest.TestCase):
         self.assertGreater(n, 900)
 
     def test_a_check_is_exactly_one_of_expr_test_and_why(self):
-        expr = "str(len(exist(['README.md'])) + 41)"
+        expr = "str(len(exist(['CLAUDE.md'])) + 41)"
         for check in (
             {"value": "42", "expr": expr, "why": "also this", "kind": "date"},
             {"value": "42", "expr": expr, "test": "scripts/test_check_readme_numbers.py::NumberSources.test_exist_and_quote"},
@@ -476,6 +483,8 @@ class NumberSources(unittest.TestCase):
             "See PR 57, PRs 158 and PR #3.",
             "Run 52685438931, job 159762537778.",
             "At af94e37, 350b9c8, 53b24bf and 9821e887381a3e36.",
+            "On Sept 3, June 5, Jul 4, March 9 and Sep. 30.",
+            "At 248398e and 149165e.",
         ):
             with self.subTest(text=text):
                 self.assertEqual(loose(text), 0)
@@ -497,6 +506,15 @@ class NumberSources(unittest.TestCase):
             ("12345678901.5 ms.", 1),
             ("1000000 rows.", 1),
             ("deadbeef has no digit, abc1234 is a hash, 1234567 is a count.", 1),
+            ("Decode 12 blocks.", 1),
+            ("Mark 3 failed.", 1),
+            ("Maybe 3 runs.", 1),
+            ("Margin 10.", 1),
+            ("Octets 16.", 1),
+            ("Dec 99.", 1),
+            ("Dec 0.", 1),
+            ("Dec 31 and Dec 32.", 1),
+            ("1048576b and 16777216e are sizes.", 2),
         ):
             with self.subTest(text=text):
                 self.assertEqual(loose(text), n)
@@ -526,7 +544,7 @@ class NumberSources(unittest.TestCase):
     def test_a_doc_claim_lowers_the_count_only_when_it_is_sourced(self):
         n = self.DOC_ENTRY["unsourced"]
         text = self.DOC_TEXT + "\nIt read 1 file.\n"
-        sourced = {"value": "1", "expr": "str(len(exist(['README.md'])))"}
+        sourced = {"value": "1", "expr": "str(len(exist(['CLAUDE.md'])))"}
         tested = {"value": "1", "test": "scripts/test_check_readme_numbers.py::NumberSources.test_exist_and_quote"}
         dated = {"value": "1", "why": "the first prediction", "kind": "name"}
         open_ = {"value": "1", "why": "counted by hand", "kind": "unsourced"}
@@ -692,9 +710,115 @@ class NumberSources(unittest.TestCase):
                 self.assertEqual(len(errs), 1, errs)
                 self.assertIn("reads docs/study.md, a dated working record", errs[0])
                 errs = []
+                # However the path is spelled, and through a link or a folder.
+                (root / "alias.md").symlink_to(root / "docs/study.md")
+                for path in ("./docs/study.md", "docs/../docs/study.md", str(root / "docs/study.md"), "docs//study.md", "alias.md"):
+                    with self.subTest(path=path):
+                        errs = []
+                        expr = f"grep({path!r}, r'took (\\d+) tries')"
+                        c.check_claims(text, [{"text": text, "checks": [{"value": "42", "expr": expr}]}], "note.md", None, errs)
+                        self.assertEqual(len(errs), 2, errs)
+                        self.assertIn("write the path from the repository root", errs[0])
+                        self.assertIn("has no check", errs[1])
+                self.assertIn("reads docs, a dated working record", c.not_a_source("docs", "note.md", c.tier2_docs()))
+                # Nor a current doc, which holds claims, not their evidence.
+                errs = []
                 expr = "grep('docs/guide.md', r'(A) guide') and '42'"
                 c.check_claims(text, [{"text": text, "checks": [{"value": "42", "expr": expr}]}], "docs/guide.md", None, errs, loose=True)
-                self.assertEqual(errs, [])
+                self.assertEqual(len(errs), 1, errs)
+                self.assertIn("reads docs/guide.md, a file whose numbers this check counts", errs[0])
+
+    def test_a_checked_file_and_the_manifests_are_not_sources(self):
+        text = "It took 42 tries."
+        for path in ("README.md", "scripts/readme_numbers.json", "scripts/doc_numbers/mvcc.json", "docs/mvcc.md", "CLAUDE.md"):
+            with self.subTest(path=path):
+                errs = []
+                expr = f"str(len(exist([{path!r}])) + 41)"
+                c.check_claims(text, [{"text": text, "checks": [{"value": "42", "expr": expr}]}], "CLAUDE.md", None, errs)
+                self.assertEqual(len(errs), 1, errs)
+                self.assertIn(f"reads {path}, a file whose numbers this check counts or its manifest", errs[0])
+        # The same file is a source for another file's claim; a folder that
+        # holds a checked file is not.
+        self.assertEqual(small([{"value": "42", "expr": "str(len(exist(['CLAUDE.md'])) + 41)"}]), ([], 0))
+        self.assertIsNone(c.not_a_source("results/tickload", "note.md", set()))
+        for folder in ("docs", "scripts", "scripts/doc_numbers"):
+            self.assertIsNotNone(c.not_a_source(folder, "note.md", set()), folder)
+        self.assertIsNotNone(c.not_a_source("results", "results/x/prediction.md", set()))
+        self.assertIsNone(c.not_a_source("docs-old/mvcc.md", "note.md", set()))
+        self.assertIsNone(c.not_a_source("scripts/doc_numbers_old/x.json", "note.md", set()))
+        for path in ("./CLAUDE.md", "docs/../CLAUDE.md", str(c.ROOT / "CLAUDE.md"), "scripts//report.py", "scripts/"):
+            with self.subTest(path=path):
+                for helper in (c.read, lambda p: c.exist([p])):
+                    c._READS.clear()
+                    with self.assertRaises(ValueError):
+                        helper(path)
+                    self.assertEqual(c._READS, [])
+
+    def test_a_date_or_pr_why_holds_the_whole_of_it_and_nothing_else(self):
+        for kind, value, text in (
+            ("date", "Dec 8", "Run on Dec 8."),
+            ("date", "December 8", "Run on December 8."),
+            ("date", "Dec 3, 2026", "Run on Dec 3, 2026."),
+            ("date", "Dec 16 and 17", "The Dec 16 and 17 runs."),
+            ("date", "Dec 7 to 9", "From Dec 7 to 9."),
+            ("date", "2026-12-08", "Run on 2026-12-08."),
+            ("date", "results/2026-12-08-laptop/", "In results/2026-12-08-laptop/."),
+            ("date", "2026-12-07T0027Z", "At 2026-12-07T0027Z."),
+            ("date", "06:42Z", "At 06:42Z."),
+            ("date", "dec-8", "See #the-dec-8-build."),
+            ("pr", "PR 125", "Fixed in PR 125."),
+            ("pr", "PRs 125", "See PRs 125."),
+            ("pr", "pull/125", "See pull/125."),
+        ):
+            with self.subTest(value=value):
+                self.assertEqual(small([{"value": value, "why": "when", "kind": kind}], text), ([], 0))
+        for kind, value, text in (
+            ("date", "8", "Run on Dec 8."),
+            ("date", "2026", "Run in 2026."),
+            ("date", "12", "Run in 2026-12."),
+            ("date", "Dec 8 with 8", "Run on Dec 8 with 8 threads."),
+            ("date", "Dec 99", "Run on Dec 99."),
+            ("date", "Dec 0", "Run on Dec 0."),
+            ("date", "Decode 12", "Decode 12 blocks."),
+            ("date", "Mark 3", "Mark 3 failed."),
+            ("date", "Dec 8 and 5 of", "Dec 8 and 5 of them."),
+            ("pr", "125", "Fixed in PR 125."),
+            ("pr", "PR 125, 3", "Fixed in PR 125, 3 tries."),
+            ("pr", "pull/12.5", "At pull/12.5."),
+        ):
+            with self.subTest(value=value):
+                errs, _ = small([{"value": value, "why": "when", "kind": kind}], text)
+                self.assertTrue(any(f"a `why` of kind {kind} holds only numbers that are part of one" in e for e in errs), errs)
+                self.assertTrue(any("has no check" in e for e in errs), errs)
+        # The hole this closes: a date's bare "8" vouching for a count of 8.
+        text = "On Dec 8, all 8 configurations."
+        errs, _ = small([{"value": "8", "why": "Dec 8", "kind": "date"}], text)
+        self.assertEqual(len(errs), 3, errs)
+        day = {"value": "Dec 8", "why": "the run's date", "kind": "date"}
+        self.assertEqual(small([day, {"value": "8 configurations", "why": "by hand", "kind": "unsourced"}], text), ([], 1))
+        n = 0
+        for cl in claims_of():
+            for ch in cl["checks"]:
+                if ch.get("kind") in c.WHY_FORMS:
+                    self.assertEqual(c.outside_forms(ch["value"], ch["kind"]), [], ch)
+                    n += 1
+        self.assertGreater(n, 150)
+
+    def test_a_why_for_a_bare_number_names_one_place(self):
+        text = "The target is 50 hours; it ran 50 hours."
+        for kind in ("target", "name", "definition"):
+            with self.subTest(kind=kind):
+                errs, _ = small([{"value": "50", "why": "the goal", "kind": kind}], text)
+                self.assertEqual(len(errs), 3, errs)
+                self.assertIn("the number '50' is in passage", errs[0])
+                self.assertIn("2 times", errs[0])
+        goal = {"value": "target is 50", "why": "the goal", "kind": "target"}
+        ran = {"value": "ran 50", "why": "by hand", "kind": "unsourced"}
+        self.assertEqual(small([goal, ran], text), ([], 1))
+        # Once is one place; a longer number that holds the digits is another number.
+        self.assertEqual(small([{"value": "50", "why": "the goal", "kind": "target"}, {"value": "1,500", "why": "by hand", "kind": "unsourced"}], "Under 50 ms; 1,500 rows."), ([], 1))
+        # An unsourced bare number is counted at every place.
+        self.assertEqual(small([{"value": "50", "why": "by hand", "kind": "unsourced"}], text), ([], 2))
 
     def test_main_prints_the_counts_and_fails_on_a_doc_error(self):
         import contextlib
