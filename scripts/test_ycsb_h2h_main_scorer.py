@@ -572,5 +572,61 @@ class PredictionText(unittest.TestCase):
         )
 
 
+class DryRun(unittest.TestCase):
+    """dry.sh changes each job script in two lines and checks 1 round's rows."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.s = load()
+        cls.dry = (DIR / "dry.sh").read_text()
+        cls.text = flat((DIR / "prediction.md").read_text())
+
+    def edited(self, src):
+        lines = (ROOT / src).read_text().splitlines()
+        subs = [
+            ("ROUNDS=6", "ROUNDS=1", True),
+            ("  A) OPS=17000000 ;;", "  A) OPS=1000000 ;;", True),
+            ("OPS=40000000", "OPS=2000000", True),
+        ]
+        out = []
+        for line in lines:
+            for a, b, whole in subs:
+                if line == a:
+                    line = b
+                    break
+            out.append(line)
+        return [(x, y) for x, y in zip(lines, out, strict=True) if x != y]
+
+    def test_two_lines_change_in_each_script(self):
+        for src in set(self.s.SCRIPT.values()):
+            with self.subTest(src=src):
+                changed = self.edited(src)
+                self.assertEqual(len(changed), 2, changed)
+                self.assertIn(("ROUNDS=6", "ROUNDS=1"), changed)
+
+    def test_the_sed_line_is_the_one_tested(self):
+        self.assertIn(
+            "sed -e 's/^ROUNDS=6$/ROUNDS=1/' -e 's/A) OPS=17000000 ;;/A) OPS=1000000 ;;/'"
+            " -e 's/^OPS=40000000$/OPS=2000000/'",
+            self.dry,
+        )
+
+    def test_one_round_writes_four_rows(self):
+        # 1 round x 2 cells x 2 engines; the scorer's ROWS is 6 rounds' worth.
+        self.assertEqual(self.s.ROWS, 6 * 2 * 2)
+        self.assertIn('[ "$rows" = 4 ]', self.dry)
+        self.assertIn("rc=0 rows=4 runs_failed=0 summary=ok", self.text)
+
+    def test_the_dry_run_covers_each_script(self):
+        for src in set(self.s.SCRIPT.values()):
+            self.assertIn(src, self.dry)
+        self.assertIn("for w in A B C; do", self.dry)
+
+    def test_addendum_numbers(self):
+        self.assertIn("1,000,000 operations for A and 2,000,000 for B and C", self.text)
+        self.assertIn("at least 2 of the pool's 6 slots stay free", self.text)
+        self.assertIn("`-t 40`", self.text)
+
+
 if __name__ == "__main__":
     unittest.main()

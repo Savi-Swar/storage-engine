@@ -152,3 +152,29 @@ figures in that row stay, marked as Dec 16–17 on their commits; for a workload
 this run measured like for like, the Dec 30 figure is given beside its
 Dec 16–17 figure. Ratios of this engine round down, Dec 16–17's figures
 as the "before" of a change round up, read p99 ratios round up.
+
+## Addendum, Dec 30 05:00 UTC (before the pin)
+
+Control approved the plan with three conditions. None changes a band, the
+scorer or a scored command.
+
+1. **Raw results after every round.** Each job script already writes every
+   run's row (`rows/<run>.json`), log and `runs.tsv` line as that run ends,
+   and offload runs the command under `timeout` and uploads `$OUT` in a step
+   that runs whatever the command did. A job stopped by its `-t 90` limit or
+   by a failure therefore keeps every run it finished. A runner lost outright
+   uploads nothing; that job is a failed job under the replacement rule.
+2. **A dry run first.** `dry.sh` runs as one unscored offload job at the
+   pinned commit, with `score.TOOLCHAIN` in front and `-t 40`. It runs each
+   of the three job scripts once (W=A, W=B and C) from a copy changed in two
+   lines only: `ROUNDS=1`, and 1,000,000 operations for A and 2,000,000 for
+   B and C. It prints one RESULT line per script. The scored jobs go out only
+   after all three lines read `rc=0 rows=4 runs_failed=0 summary=ok`. The dry
+   run is not in `dispatched.txt`, counts towards neither the 6 scored jobs
+   nor the 8 in all, and none of its figures is published. If it fails, any
+   fix is a new commit before the scored jobs, and the three job scripts are
+   never changed.
+3. **Room in the offload pool.** A scored job is dispatched only if at least
+   2 of the pool's 6 slots stay free after it, so the six go out in waves
+   (A to F, in that order) rather than all at once. When a job is dispatched
+   changes nothing in how it is scored.
