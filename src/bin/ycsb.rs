@@ -40,6 +40,27 @@ struct Args {
     records: u64,
     #[arg(long, default_value_t = 1_000_000)]
     ops: u64,
+    /// Bound the run phase by time instead of by `--ops`: after the warmup,
+    /// the client threads run the workload for this many seconds. An
+    /// operation is measured if it starts inside that window: `run.ops`
+    /// counts those, the latency histograms hold those and no others, and
+    /// `run.secs` is the window as it ended (when the last of them
+    /// returned), which the throughput divides by. Not allowed with
+    /// `--ops`.
+    #[arg(long, conflicts_with = "ops", value_parser = clap::value_parser!(u64).range(1..))]
+    run_secs: Option<u64>,
+    /// With `--run-secs`: run the workload for this many seconds first.
+    /// Warmup operations are counted (`run.warmup_ops`) and are in no
+    /// latency histogram and not in the throughput. What they write stays
+    /// in the byte totals, on both sides of each amplification figure.
+    /// Not allowed with `--ops` either.
+    #[arg(
+        long,
+        default_value_t = 0,
+        requires = "run_secs",
+        conflicts_with = "ops"
+    )]
+    warmup_secs: u64,
     #[arg(long, default_value_t = 8)]
     threads: usize,
     #[arg(long, default_value_t = 1000)]
@@ -882,6 +903,11 @@ fn op_name(o: Op) -> &'static str {
     }
 }
 
+/// Whether an operation writes a record.
+fn op_writes(o: Op) -> bool {
+    matches!(o, Op::Update | Op::Insert | Op::Rmw)
+}
+
 struct Hists {
     all: Histogram<u64>,
     per_op: Vec<Histogram<u64>>, // indexed like OPS
@@ -1074,13 +1100,73 @@ fn load(store: &dyn Store, args: &Args, seq: bool) -> (Duration, Hists, Vec<u64>
     (t0.elapsed(), all, clients)
 }
 
+/// What ends the run phase.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum RunBound {
+    /// `--ops`: this many operations, split across the threads.
+    Ops(u64),
+    /// `--run-secs` after `--warmup-secs`.
+    Timed { warmup: Duration, measure: Duration },
+}
+
+impl RunBound {
+    fn of(args: &Args) -> RunBound {
+        match args.run_secs {
+            Some(secs) => RunBound::Timed {
+                warmup: Duration::from_secs(args.warmup_secs),
+                measure: Duration::from_secs(secs),
+            },
+            None => RunBound::Ops(args.ops),
+        }
+    }
+}
+
+/// What a run phase did.
+struct RunOut {
+    /// The measured window. Bounded by operations: from before the client
+    /// threads start until the last is joined, as it always was. Timed:
+    /// from the end of the warmup until the last thread is joined, so it is
+    /// never shorter than `--run-secs` and runs over by the operations in
+    /// flight when the time is up.
+    elapsed: Duration,
+    /// The measured window's operations, and no warmup operation.
+    hists: Hists,
+    /// Records inserted, the warmup's included: they are live data.
+    inserted: u64,
+    /// Operations in the measured window; each is in `hists`.
+    ops: u64,
+    /// Operations of the warmup: counted here and in no histogram.
+    warmup_ops: u64,
+    /// The warmup operations that wrote a record (update, insert,
+    /// read-modify-write): the logical bytes written count them, since
+    /// every count of bytes written to disk does.
+    warmup_writes: u64,
+}
+
+/// Run phase of one YCSB workload, bounded as the arguments say.
+fn run(store: &dyn Store, args: &Args, sp: Spec) -> RunOut {
+    run_bounded(store, args, sp, RunBound::of(args))
+}
+
 /// Run phase of one YCSB workload.
-fn run(store: &dyn Store, args: &Args, sp: Spec) -> (Duration, Hists, u64) {
+///
+/// A timed run has one deadline for every thread. Each thread reads the
+/// clock once per operation, as a run bounded by operations does (the
+/// operation's own end is the next one's time), and an operation belongs to
+/// the phase it starts in: one that starts in the warmup and ends in the
+/// window is a warmup operation, and one that starts in the window is
+/// measured whenever it ends.
+fn run_bounded(store: &dyn Store, args: &Args, sp: Spec, bound: RunBound) -> RunOut {
     let insert_counter = Arc::new(AtomicU64::new(args.records));
     let zipf = Arc::new(Zipfian::new(args.records, 0.99));
     let t0 = Instant::now();
-    let per = args.ops / args.threads as u64;
-    let hists: Vec<Hists> = std::thread::scope(|s| {
+    let (ops, warm_end, end) = match bound {
+        RunBound::Ops(n) => (n, t0, t0),
+        RunBound::Timed { warmup, measure } => (0, t0 + warmup, t0 + warmup + measure),
+    };
+    let timed = matches!(bound, RunBound::Timed { .. });
+    let per = ops / args.threads as u64;
+    let done: Vec<(Hists, u64, u64)> = std::thread::scope(|s| {
         let handles: Vec<_> = (0..args.threads)
             .map(|t| {
                 let zipf = zipf.clone();
@@ -1088,14 +1174,10 @@ fn run(store: &dyn Store, args: &Args, sp: Spec) -> (Duration, Hists, u64) {
                 s.spawn(move || {
                     let mut rng = StdRng::seed_from_u64(args.seed * 104_729 + 1000 + t as u64);
                     let mut h = Hists::new();
-                    let sched0 = thread_sched();
                     let mut val = vec![0u8; args.value_size];
-                    let n = if t + 1 == args.threads {
-                        args.ops - per * (args.threads as u64 - 1)
-                    } else {
-                        per
-                    };
-                    for _ in 0..n {
+                    // One operation: which it was, when it started and
+                    // when it returned.
+                    let mut one_op = || {
                         let r: f64 = rng.gen();
                         let op = if r < sp.read {
                             Op::Read
@@ -1136,24 +1218,87 @@ fn run(store: &dyn Store, args: &Args, sp: Spec) -> (Duration, Hists, u64) {
                                 store.put(&k, &val);
                             }
                         }
-                        h.record(op, t.elapsed().as_nanos() as u64);
+                        (op, t, Instant::now())
+                    };
+                    let (mut warmup_ops, mut warmup_writes) = (0u64, 0u64);
+                    let mut sched0 = None;
+                    if timed {
+                        let mut now = Instant::now();
+                        let mut measuring = false;
+                        while now < end {
+                            if !measuring && now >= warm_end {
+                                measuring = true;
+                                sched0 = thread_sched();
+                            }
+                            let (op, t, returned) = one_op();
+                            if measuring {
+                                h.record(op, (returned - t).as_nanos() as u64);
+                            } else {
+                                warmup_ops += 1;
+                                warmup_writes += u64::from(op_writes(op));
+                            }
+                            now = returned;
+                        }
+                    } else {
+                        sched0 = thread_sched();
+                        let n = if t + 1 == args.threads {
+                            ops - per * (args.threads as u64 - 1)
+                        } else {
+                            per
+                        };
+                        for _ in 0..n {
+                            let (op, t, returned) = one_op();
+                            h.record(op, (returned - t).as_nanos() as u64);
+                        }
                     }
                     if let (Some((c0, w0)), Some((c1, w1))) = (sched0, thread_sched()) {
                         h.sched = Some((c1 - c0, w1 - w0));
                     }
-                    h
+                    (h, warmup_ops, warmup_writes)
                 })
             })
             .collect();
+        if timed && warm_end > t0 {
+            // The measured window starts here: a profiler can key its
+            // window on this line, as on the start line.
+            std::thread::sleep(warm_end.saturating_duration_since(Instant::now()));
+            eprintln!(
+                "[{} {}] run: warmup done, measuring",
+                args.engine,
+                sp.name.to_lowercase()
+            );
+        }
         handles.into_iter().map(|h| h.join().unwrap()).collect()
     });
-    let elapsed = t0.elapsed();
+    let elapsed = if timed {
+        warm_end.elapsed()
+    } else {
+        t0.elapsed()
+    };
     let mut all = Hists::new();
-    for h in &hists {
+    for (h, _, _) in &done {
         all.merge(h);
     }
-    let inserted = insert_counter.load(Ordering::Relaxed) - args.records;
-    (elapsed, all, inserted)
+    RunOut {
+        elapsed,
+        ops: all.all.len(),
+        hists: all,
+        inserted: insert_counter.load(Ordering::Relaxed) - args.records,
+        warmup_ops: done.iter().map(|d| d.1).sum(),
+        warmup_writes: done.iter().map(|d| d.2).sum(),
+    }
+}
+
+/// How the run phase's start line names its bound.
+fn bound_text(args: &Args) -> String {
+    match RunBound::of(args) {
+        RunBound::Ops(n) => format!("{n} ops"),
+        RunBound::Timed { warmup, measure } => format!(
+            "{} s after a {} s warmup",
+            measure.as_secs(),
+            warmup.as_secs()
+        ),
+    }
 }
 
 fn ops_per_sec(n: u64, d: Duration) -> f64 {
@@ -1466,7 +1611,8 @@ fn one_workload(args: &Args, wl: &str, run_index: usize) {
         "workload": wl,
         "run_index": run_index,
         "records": args.records,
-        "ops": args.ops,
+        "ops": args.run_secs.is_none().then_some(args.ops),
+        "run_secs": args.run_secs,
         "threads": args.threads,
         "value_size": args.value_size,
         "key_size": 20,
@@ -1518,11 +1664,15 @@ fn one_workload(args: &Args, wl: &str, run_index: usize) {
             // The run phase starts here, after the settle line: profilers
             // key their windows on this line.
             eprintln!(
-                "[{} {}] run: start, {} ops on {} threads",
-                args.engine, wl, args.ops, args.threads
+                "[{} {}] run: start, {} on {} threads",
+                args.engine,
+                wl,
+                bound_text(args),
+                args.threads
             );
             store.reset_cache_stats();
-            let (run_d, run_h, inserted) = run(store.as_ref(), args, sp);
+            let out = run(store.as_ref(), args, sp);
+            let (run_d, run_h, inserted) = (out.elapsed, &out.hists, out.inserted);
             let cache_stats = store.cache_stats();
             let total_written = store.bytes_written();
             let disk = dir_bytes(&path);
@@ -1531,7 +1681,8 @@ fn one_workload(args: &Args, wl: &str, run_index: usize) {
             let logical_written = (args.records
                 + run_h.per_op[1].len()
                 + run_h.per_op[2].len()
-                + run_h.per_op[4].len())
+                + run_h.per_op[4].len()
+                + out.warmup_writes)
                 * logical_record;
             let mut per_op = serde_json::Map::new();
             for (i, o) in OPS.iter().enumerate() {
@@ -1544,7 +1695,7 @@ fn one_workload(args: &Args, wl: &str, run_index: usize) {
                 args.engine,
                 wl,
                 run_d.as_secs_f64(),
-                ops_per_sec(args.ops, run_d),
+                ops_per_sec(out.ops, run_d),
                 pct(&run_h.all, 0.5),
                 pct(&run_h.all, 0.99),
                 pct(&run_h.all, 0.999),
@@ -1555,7 +1706,10 @@ fn one_workload(args: &Args, wl: &str, run_index: usize) {
             rec["run"] = json!({
                 "spec": format!("{sp:?}"),
                 "secs": run_d.as_secs_f64(),
-                "ops_per_sec": ops_per_sec(args.ops, run_d),
+                "ops": out.ops,
+                "ops_per_sec": ops_per_sec(out.ops, run_d),
+                "warmup_secs": args.warmup_secs,
+                "warmup_ops": out.warmup_ops,
                 "latency": hist_json(&run_h.all),
                 "per_op": per_op,
                 "inserted": inserted,
@@ -1620,22 +1774,27 @@ fn run_existing(
     let sp = spec(wl);
     let stats_before = store.extra();
     eprintln!(
-        "[{} {}] run: start (existing database), {} ops on {} threads",
-        args.engine, wl, args.ops, args.threads
+        "[{} {}] run: start (existing database), {} on {} threads",
+        args.engine,
+        wl,
+        bound_text(args),
+        args.threads
     );
-    let (run_d, run_h, inserted) = run(store.as_ref(), args, sp);
+    let out = run(store.as_ref(), args, sp);
+    let (run_d, run_h, inserted) = (out.elapsed, &out.hists, out.inserted);
     let total_written = store.bytes_written();
     let disk = dir_bytes(path);
     let proc_written = process_written_since(proc0);
     let logical_live = (args.records + inserted) * logical_record;
     let logical_written =
-        (run_h.per_op[1].len() + run_h.per_op[2].len() + run_h.per_op[4].len()) * logical_record;
+        (run_h.per_op[1].len() + run_h.per_op[2].len() + run_h.per_op[4].len() + out.warmup_writes)
+            * logical_record;
     eprintln!(
         "[{} {}] run: {:.1}s, {:.0} ops/s, write amp {}",
         args.engine,
         wl,
         run_d.as_secs_f64(),
-        ops_per_sec(args.ops, run_d),
+        ops_per_sec(out.ops, run_d),
         total_written
             .map(|w| format!("{:.2}", w as f64 / logical_written as f64))
             .unwrap_or("n/a".into())
@@ -1645,7 +1804,8 @@ fn run_existing(
         "workload": wl,
         "run_index": run_index,
         "records": args.records,
-        "ops": args.ops,
+        "ops": args.run_secs.is_none().then_some(args.ops),
+        "run_secs": args.run_secs,
         "threads": args.threads,
         "value_size": args.value_size,
         "key_size": 20,
@@ -1663,7 +1823,10 @@ fn run_existing(
         "run": {
             "spec": format!("{sp:?}"),
             "secs": run_d.as_secs_f64(),
-            "ops_per_sec": ops_per_sec(args.ops, run_d),
+            "ops": out.ops,
+            "ops_per_sec": ops_per_sec(out.ops, run_d),
+            "warmup_secs": args.warmup_secs,
+            "warmup_ops": out.warmup_ops,
             "inserted": inserted,
             "disk_bytes": disk,
             "logical_live_bytes": logical_live,
@@ -2538,6 +2701,309 @@ mod tests {
             .unwrap();
         assert!(user < 20_000 * 120, "{user}");
         assert!(r["run"]["after_settle"]["engine_stats"]["picks"].is_array());
+    }
+
+    /// The first row of a JSON-lines file.
+    fn first_row(json: &Path) -> Value {
+        let text = std::fs::read_to_string(json).unwrap();
+        serde_json::from_str(text.lines().next().unwrap()).unwrap()
+    }
+
+    /// The arguments of a small run of this engine under `d` (20,000
+    /// records of 100 B, 2 threads, 1 MiB memtables), then `extra`, its row
+    /// written to `json`. No `--ops`, so `extra` can bound the run by time.
+    fn small(d: &Path, json: &Path, extra: &[&str]) -> Args {
+        let mut a = vec![
+            "ycsb",
+            "--engine",
+            "lsm",
+            "--records",
+            "20000",
+            "--threads",
+            "2",
+            "--value-size",
+            "100",
+            "--memtable-mib",
+            "1",
+            "--seed",
+            "3",
+            "--dir",
+            d.to_str().unwrap(),
+            "--json",
+            json.to_str().unwrap(),
+        ];
+        a.extend(extra);
+        Args::try_parse_from(&a).unwrap()
+    }
+
+    /// A database loaded and settled under `d` by `--workload load --keep`
+    /// with `load_extra`, then copied to where an `--existing` run of `wl`
+    /// opens it. Returns the load's row.
+    fn loaded_for(d: &Path, wl: &str, load_extra: &[&str]) -> Value {
+        let json = d.join("load.json");
+        let mut extra = vec!["--keep"];
+        extra.extend(load_extra);
+        one_workload(&small(d, &json, &extra), "load", 0);
+        let (from, to) = (d.join("lsm-load"), d.join(format!("lsm-{wl}")));
+        assert!(from.join("MANIFEST").exists());
+        std::fs::create_dir_all(&to).unwrap();
+        for e in std::fs::read_dir(&from).unwrap() {
+            let e = e.unwrap();
+            if e.file_type().unwrap().is_file() {
+                std::fs::copy(e.path(), to.join(e.file_name())).unwrap();
+            }
+        }
+        first_row(&json)
+    }
+
+    /// Two figures that were computed the same way and went through JSON.
+    fn close(a: f64, b: f64) -> bool {
+        (a - b).abs() <= 1e-9 * b.abs()
+    }
+
+    #[test]
+    fn ops_and_run_secs_together_are_refused_and_a_warmup_needs_a_timed_run() {
+        let parse = |extra: &[&str]| {
+            let mut a = vec!["ycsb"];
+            a.extend(extra);
+            Args::try_parse_from(a)
+        };
+        assert!(parse(&["--run-secs", "3"]).is_ok());
+        assert!(parse(&["--run-secs", "3", "--warmup-secs", "2"]).is_ok());
+        assert!(parse(&["--ops", "5", "--run-secs", "3"]).is_err());
+        assert!(parse(&["--warmup-secs", "2"]).is_err());
+        assert!(parse(&["--ops", "5", "--warmup-secs", "2"]).is_err());
+        assert!(parse(&["--run-secs", "0"]).is_err());
+        // Neither flag: the run is bounded by --ops, as before.
+        assert_eq!(RunBound::of(&parse(&[]).unwrap()), RunBound::Ops(1_000_000));
+        assert_eq!(
+            RunBound::of(&parse(&["--ops", "5"]).unwrap()),
+            RunBound::Ops(5)
+        );
+        assert_eq!(
+            RunBound::of(&parse(&["--run-secs", "3", "--warmup-secs", "2"]).unwrap()),
+            RunBound::Timed {
+                warmup: Duration::from_secs(2),
+                measure: Duration::from_secs(3)
+            }
+        );
+        assert_eq!(
+            RunBound::of(&parse(&["--run-secs", "3"]).unwrap()),
+            RunBound::Timed {
+                warmup: Duration::ZERO,
+                measure: Duration::from_secs(3)
+            }
+        );
+    }
+
+    /// A `Fake` that counts its reads too.
+    #[derive(Default)]
+    struct Counted {
+        fake: Fake,
+        gets: AtomicU64,
+    }
+
+    impl Store for Counted {
+        fn put(&self, k: &[u8], v: &[u8]) {
+            self.fake.put(k, v)
+        }
+        fn get(&self, k: &[u8]) -> Option<Vec<u8>> {
+            self.gets.fetch_add(1, Ordering::Relaxed);
+            self.fake.get(k)
+        }
+        fn scan(&self, start: &[u8], n: usize) -> usize {
+            self.fake.scan(start, n)
+        }
+        fn settle(&self) {}
+        fn bytes_written(&self) -> Option<u64> {
+            None
+        }
+        fn extra(&self) -> Value {
+            Value::Null
+        }
+    }
+
+    /// Every operation of a run is counted once: a warmup operation in the
+    /// warmup's counts and in no histogram, a measured one in the
+    /// histograms. The store's own counts of its reads and writes say so
+    /// whatever the machine's speed; only "at least one operation in half a
+    /// second" leans on time.
+    #[test]
+    fn a_run_counts_each_operation_in_its_warmup_or_in_its_window() {
+        let args = Args::try_parse_from([
+            "ycsb",
+            "--records",
+            "1000",
+            "--threads",
+            "2",
+            "--value-size",
+            "40",
+        ])
+        .unwrap();
+        let check = |wl: &str, bound: RunBound| {
+            let store = Counted::default();
+            let called = Instant::now();
+            let out = run_bounded(&store, &args, spec(wl), bound);
+            let wall = called.elapsed();
+            // The window lies inside the call and starts after the warmup,
+            // so a window with the warmup counted into it would not fit.
+            if let RunBound::Timed { warmup, .. } = bound {
+                assert!(
+                    out.elapsed + warmup <= wall,
+                    "{wl} {bound:?}: {:?} of {wall:?}",
+                    out.elapsed
+                );
+            }
+            let gets = store.gets.load(Ordering::Relaxed);
+            let puts = store.fake.arrivals.lock().len() as u64;
+            let count = |o: Op| out.hists.per_op[OPS.iter().position(|x| *x == o).unwrap()].len();
+            // Workloads A and D: an operation is one read or one write.
+            assert_eq!(gets + puts, out.ops + out.warmup_ops, "{wl} {bound:?}");
+            assert_eq!(out.hists.all.len(), out.ops, "{wl} {bound:?}");
+            assert_eq!(
+                count(Op::Read) + count(Op::Update) + count(Op::Insert),
+                out.ops,
+                "{wl} {bound:?}"
+            );
+            assert_eq!(
+                puts,
+                count(Op::Update) + count(Op::Insert) + out.warmup_writes,
+                "{wl} {bound:?}"
+            );
+            assert!(out.warmup_writes <= out.warmup_ops, "{wl} {bound:?}");
+            if wl == "d" {
+                // Every write of D is an insert, the warmup's included.
+                assert_eq!(out.inserted, puts, "{bound:?}");
+            } else {
+                assert_eq!(out.inserted, 0, "{bound:?}");
+            }
+            out
+        };
+        let ms = Duration::from_millis;
+        for wl in ["a", "d"] {
+            let timed = check(
+                wl,
+                RunBound::Timed {
+                    warmup: ms(500),
+                    measure: ms(500),
+                },
+            );
+            assert!(timed.ops > 0, "{wl}");
+            assert!(timed.warmup_ops > 0, "{wl}");
+            // The window does not end before its time is up.
+            assert!(timed.elapsed >= ms(500), "{wl}: {:?}", timed.elapsed);
+
+            let cold = check(
+                wl,
+                RunBound::Timed {
+                    warmup: Duration::ZERO,
+                    measure: ms(300),
+                },
+            );
+            assert!(cold.ops > 0, "{wl}");
+            assert_eq!((cold.warmup_ops, cold.warmup_writes), (0, 0), "{wl}");
+            assert!(cold.elapsed >= ms(300), "{wl}: {:?}", cold.elapsed);
+
+            // Bounded by operations: exactly that many, the odd one too.
+            let counted = check(wl, RunBound::Ops(5001));
+            assert_eq!((counted.ops, counted.warmup_ops), (5001, 0), "{wl}");
+        }
+    }
+
+    /// `--run-secs 1 --warmup-secs 1` on a fresh load. Nothing here is a
+    /// rate: the window is a second, and a hosted runner can be several
+    /// times slower than a laptop.
+    #[test]
+    fn a_timed_run_reports_the_operations_of_its_measured_window() {
+        let d = tempfile::tempdir().unwrap();
+        let json = d.path().join("run.json");
+        let args = small(d.path(), &json, &["--run-secs", "1", "--warmup-secs", "1"]);
+        one_workload(&args, "a", 0);
+        let r = first_row(&json);
+        let run = &r["run"];
+        let ops = run["ops"].as_u64().unwrap();
+        assert!(ops > 0, "{run}");
+        assert_eq!(run["warmup_secs"], 1, "{run}");
+        let warmup_ops = run["warmup_ops"].as_u64().unwrap();
+        assert!(warmup_ops > 0, "{run}");
+        // The histograms hold the measured window and nothing else.
+        assert_eq!(run["latency"]["count"], ops, "{run}");
+        let count = |op: &str| run["per_op"][op]["count"].as_u64().unwrap();
+        assert_eq!(count("read") + count("update"), ops, "{run}");
+        // The window does not end early, and the rate is the measured
+        // operations over the window as it ended.
+        let secs = run["secs"].as_f64().unwrap();
+        assert!(secs >= 1.0, "{run}");
+        assert!(
+            close(run["ops_per_sec"].as_f64().unwrap(), ops as f64 / secs),
+            "{run}"
+        );
+        // No number of operations was asked for.
+        assert!(r["ops"].is_null(), "{}", r["ops"]);
+        assert_eq!(r["run_secs"], 1);
+        // What the warmup wrote is in the logical total, as it is in every
+        // count of bytes written: the total is the load's, the warmup's and
+        // the window's writes at 120 B each, which is what the engine took
+        // from its clients.
+        let logical = run["logical_bytes_written_total"].as_u64().unwrap();
+        assert_eq!(logical, r["engine_stats"]["user_bytes"].as_u64().unwrap());
+        let warmup_bytes = logical - (20_000 + count("update")) * 120;
+        assert!(
+            warmup_bytes > 0 && warmup_bytes % 120 == 0,
+            "{warmup_bytes}"
+        );
+        assert!(warmup_bytes <= warmup_ops * 120, "{warmup_bytes} {run}");
+    }
+
+    #[test]
+    fn a_run_bounded_by_operations_reports_them_and_no_warmup() {
+        let d = tempfile::tempdir().unwrap();
+        let json = d.path().join("run.json");
+        one_workload(&small(d.path(), &json, &["--ops", "3001"]), "a", 0);
+        let r = first_row(&json);
+        let run = &r["run"];
+        assert_eq!(r["ops"], 3001);
+        assert!(r["run_secs"].is_null(), "{}", r["run_secs"]);
+        assert_eq!(run["ops"], 3001, "{run}");
+        assert_eq!(run["warmup_secs"], 0, "{run}");
+        assert_eq!(run["warmup_ops"], 0, "{run}");
+        assert_eq!(run["latency"]["count"], 3001, "{run}");
+        let secs = run["secs"].as_f64().unwrap();
+        assert!(
+            close(run["ops_per_sec"].as_f64().unwrap(), 3001.0 / secs),
+            "{run}"
+        );
+        let logical = run["logical_bytes_written_total"].as_u64().unwrap();
+        assert_eq!(logical, r["engine_stats"]["user_bytes"].as_u64().unwrap());
+    }
+
+    /// The same window on an `--existing` database: the run's row counts
+    /// the warmup's writes and the window's, and no load.
+    #[test]
+    fn a_timed_run_on_an_existing_database_reports_its_window_too() {
+        let d = tempfile::tempdir().unwrap();
+        loaded_for(d.path(), "b", &[]);
+        let json = d.path().join("run.json");
+        let extra = ["--existing", "--run-secs", "1", "--warmup-secs", "1"];
+        one_workload(&small(d.path(), &json, &extra), "b", 0);
+        let r = first_row(&json);
+        let run = &r["run"];
+        assert_eq!(r["existing"], true);
+        assert!(r["ops"].is_null(), "{}", r["ops"]);
+        assert_eq!(r["run_secs"], 1);
+        let ops = run["ops"].as_u64().unwrap();
+        assert!(ops > 0, "{run}");
+        assert_eq!(run["warmup_secs"], 1, "{run}");
+        assert!(run["warmup_ops"].as_u64().unwrap() > 0, "{run}");
+        let secs = run["secs"].as_f64().unwrap();
+        assert!(secs >= 1.0, "{run}");
+        assert!(
+            close(run["ops_per_sec"].as_f64().unwrap(), ops as f64 / secs),
+            "{run}"
+        );
+        let logical = run["logical_bytes_written_total"].as_u64().unwrap();
+        // The engine's count began at open, so no load is in either.
+        assert_eq!(logical, r["engine_stats"]["user_bytes"].as_u64().unwrap());
     }
 
     #[test]
