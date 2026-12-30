@@ -177,6 +177,7 @@ class Outcome(unittest.TestCase):
         self.assertLess(abs(x - 1), m)
         self.assertGreater(e - 1, m)
         self.assertIn(
+            "Against Dec 16, on the two CPU models both runs drew, random writes went up on both; "
             f"sequential writes stayed level on the Xeon 6975P-C (this engine's own fillseq rate "
             f"{self.f.down(x, '.2f')}x Dec 16's) and rose on the EPYC 7763 ({self.f.down(e, '.2f')}x)",
             self.flat,
