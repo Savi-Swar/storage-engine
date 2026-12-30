@@ -1,0 +1,844 @@
+{
+ "by_cpu": {
+  "AMD EPYC 7763 64-Core Processor": {
+   "R1": {
+    "max": 4.9424439121529105,
+    "min": 4.589400120076246,
+    "write_amp": {
+     "max": 1.4024248050641506,
+     "min": 1.387442275772877
+    }
+   },
+   "S1": {
+    "max": 5.9797614704125515,
+    "min": 5.927746365745046,
+    "write_amp": {
+     "max": 1.1652709455160166,
+     "min": 1.1212213337627899
+    }
+   }
+  },
+  "AMD EPYC 9V45 96-Core Processor": {
+   "R1": {
+    "max": 2.3990111258348397,
+    "min": 2.3630179371179496,
+    "write_amp": {
+     "max": 1.2484143552714575,
+     "min": 1.2074201971874448
+    }
+   },
+   "S1": {
+    "max": 3.3558069483043296,
+    "min": 2.83373202411226,
+    "write_amp": {
+     "max": 1.1131140520293612,
+     "min": 1.0909458977186515
+    }
+   }
+  },
+  "AMD EPYC 9V74 80-Core Processor": {
+   "R1": {
+    "max": 3.8603773448047862,
+    "min": 3.6648633370963672,
+    "write_amp": {
+     "max": 1.3030049671356578,
+     "min": 1.2348553108675344
+    }
+   },
+   "S1": {
+    "max": 4.5329721121323665,
+    "min": 4.526436212132243,
+    "write_amp": {
+     "max": 1.116754684332697,
+     "min": 1.1148290293063585
+    }
+   }
+  },
+  "INTEL(R) XEON(R) PLATINUM 8573C": {
+   "R1": {
+    "max": 1.842809398395608,
+    "min": 1.74329367078212,
+    "write_amp": {
+     "max": 1.2684665645620374,
+     "min": 1.2347532121397315
+    }
+   },
+   "S1": {
+    "max": 2.4892639200901563,
+    "min": 2.288789895142378,
+    "write_amp": {
+     "max": 1.1871709822987344,
+     "min": 1.1208780878801234
+    }
+   }
+  },
+  "Intel(R) Xeon(R) 6975P-C": {
+   "R1": {
+    "max": 1.9708357049129912,
+    "min": 1.9309697871246838,
+    "write_amp": {
+     "max": 1.5373982240306174,
+     "min": 1.5369234466811599
+    }
+   },
+   "S1": {
+    "max": 2.290097014781246,
+    "min": 2.212048759727704,
+    "write_amp": {
+     "max": 1.142057912480355,
+     "min": 1.0843458958208103
+    }
+   }
+  }
+ },
+ "code_as_c199890": true,
+ "commit": "ef55d3a9533f338cbbd1d09dfecf0888b31c0ab0",
+ "dec16": {
+  "49751763247": {
+   "cells": {
+    "R1": {
+     "l_over_o": {
+      "rate": {
+       "l_first": 3.455377154656382,
+       "o_first": 3.4241638829721133
+      },
+      "write_amp": {
+       "l_first": 1.520624861379687,
+       "o_first": 1.528156756793019
+      }
+     },
+     "rates": {
+      "l": {
+       "l_first": 315826.2503696882,
+       "o_first": 321730.6234376353
+      },
+      "o": {
+       "l_first": 91388.94108109255,
+       "o_first": 94156.59417054718
+      }
+     },
+     "verdict": "this engine faster"
+    },
+    "S1": {
+     "l_over_o": {
+      "rate": {
+       "l_first": 5.301947034546597,
+       "o_first": 5.1786272420446995
+      },
+      "write_amp": {
+       "l_first": 1.16104277344894,
+       "o_first": 1.1223475598691373
+      }
+     },
+     "rates": {
+      "l": {
+       "l_first": 565734.8629024124,
+       "o_first": 571718.3045713546
+      },
+      "o": {
+       "l_first": 106769.68570627447,
+       "o_first": 110563.43805286744
+      }
+     },
+     "verdict": "this engine faster"
+    }
+   },
+   "cpu": "AMD EPYC 7763 64-Core Processor",
+   "failed_runs": [],
+   "noise_floor": 0.07647663264092122
+  },
+  "49751924780": {
+   "cells": {
+    "R1": {
+     "l_over_o": {
+      "rate": {
+       "l_first": 3.3682647143545776,
+       "o_first": 3.387968505423894
+      },
+      "write_amp": {
+       "l_first": 1.5297056446390342,
+       "o_first": 1.536614088497235
+      }
+     },
+     "rates": {
+      "l": {
+       "l_first": 302780.36243722757,
+       "o_first": 313736.8171247644
+      },
+      "o": {
+       "l_first": 89878.19770573085,
+       "o_first": 92611.12443568802
+      }
+     },
+     "verdict": "this engine faster"
+    },
+    "S1": {
+     "l_over_o": {
+      "rate": {
+       "l_first": 5.193758879986197,
+       "o_first": 5.265167661837454
+      },
+      "write_amp": {
+       "l_first": 1.1231735899697237,
+       "o_first": 1.1234970321294615
+      }
+     },
+     "rates": {
+      "l": {
+       "l_first": 570599.3354970344,
+       "o_first": 569113.184255956
+      },
+      "o": {
+       "l_first": 109946.16291170489,
+       "o_first": 108147.4720025206
+      }
+     },
+     "verdict": "this engine faster"
+    }
+   },
+   "cpu": "AMD EPYC 7763 64-Core Processor",
+   "failed_runs": [],
+   "noise_floor": 0.0632933629527736
+  },
+  "49752082702": {
+   "cells": {
+    "R1": {
+     "l_over_o": {
+      "rate": {
+       "l_first": 1.2913097181965258,
+       "o_first": 1.2970991904800173
+      },
+      "write_amp": {
+       "l_first": 1.5347067999274262,
+       "o_first": 1.5510505112350232
+      }
+     },
+     "rates": {
+      "l": {
+       "l_first": 404054.385494542,
+       "o_first": 404890.624688687
+      },
+      "o": {
+       "l_first": 312952.35105346225,
+       "o_first": 312166.18437195884
+      }
+     },
+     "verdict": "this engine faster"
+    },
+    "S1": {
+     "l_over_o": {
+      "rate": {
+       "l_first": 2.099522050396981,
+       "o_first": 2.1854417540868454
+      },
+      "write_amp": {
+       "l_first": 1.2518370698278078,
+       "o_first": 1.2577621041216909
+      }
+     },
+     "rates": {
+      "l": {
+       "l_first": 813232.5022008254,
+       "o_first": 813620.6264689427
+      },
+      "o": {
+       "l_first": 387344.2032326249,
+       "o_first": 373123.20743034896
+      }
+     },
+     "verdict": "this engine faster"
+    }
+   },
+   "cpu": "Intel(R) Xeon(R) 6975P-C",
+   "failed_runs": [],
+   "noise_floor": 0.0931846673853765
+  }
+ },
+ "failed_jobs": [],
+ "jobs": {
+  "52660115941": {
+   "batch": 1,
+   "c++": "c++ (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0",
+   "cells": {
+    "R1": {
+     "l_over_o": {
+      "rate": {
+       "l_first": 2.3630179371179496,
+       "o_first": 2.3990111258348397
+      },
+      "write_amp": {
+       "l_first": 1.2074201971874448,
+       "o_first": 1.2484143552714575
+      }
+     },
+     "rates": {
+      "l": {
+       "l_first": 526288.5795888347,
+       "o_first": 511111.1499928832
+      },
+      "o": {
+       "l_first": 224474.9853898241,
+       "o_first": 218156.5356695375
+      }
+     },
+     "verdict": "this engine faster"
+    },
+    "S1": {
+     "l_over_o": {
+      "rate": {
+       "l_first": 2.83373202411226,
+       "o_first": 3.3558069483043296
+      },
+      "write_amp": {
+       "l_first": 1.0909458977186515,
+       "o_first": 1.1131140520293612
+      }
+     },
+     "rates": {
+      "l": {
+       "l_first": 986052.7891315713,
+       "o_first": 994388.0684729966
+      },
+      "o": {
+       "l_first": 347982.1923609129,
+       "o_first": 300198.22431770037
+      }
+     },
+     "verdict": "this engine faster"
+    }
+   },
+   "command_ok": true,
+   "cpu": "AMD EPYC 9V45 96-Core Processor",
+   "failed_runs": [],
+   "job_rc": 0,
+   "like_for_like": {
+    "build": true,
+    "command": true,
+    "crc32c": true,
+    "gcc": true,
+    "log_options": true,
+    "options_file": true,
+    "rustc": true
+   },
+   "noise_floor": 0.2724338056878121,
+   "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)"
+  },
+  "52660136952": {
+   "batch": 1,
+   "c++": "c++ (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0",
+   "cells": {
+    "R1": {
+     "l_over_o": {
+      "rate": {
+       "l_first": 3.6648633370963672,
+       "o_first": 3.8603773448047862
+      },
+      "write_amp": {
+       "l_first": 1.3030049671356578,
+       "o_first": 1.2348553108675344
+      }
+     },
+     "rates": {
+      "l": {
+       "l_first": 469549.21309234574,
+       "o_first": 476785.20084968046
+      },
+      "o": {
+       "l_first": 128121.96976893002,
+       "o_first": 123506.2148888486
+      }
+     },
+     "verdict": "this engine faster"
+    },
+    "S1": {
+     "l_over_o": {
+      "rate": {
+       "l_first": 4.5329721121323665,
+       "o_first": 4.526436212132243
+      },
+      "write_amp": {
+       "l_first": 1.116754684332697,
+       "o_first": 1.1148290293063585
+      }
+     },
+     "rates": {
+      "l": {
+       "l_first": 753518.8227261079,
+       "o_first": 776066.0347164231
+      },
+      "o": {
+       "l_first": 166301.2868174414,
+       "o_first": 171832.75501856505
+      }
+     },
+     "verdict": "this engine faster"
+    }
+   },
+   "command_ok": true,
+   "cpu": "AMD EPYC 9V74 80-Core Processor",
+   "failed_runs": [],
+   "job_rc": 0,
+   "like_for_like": {
+    "build": true,
+    "command": true,
+    "crc32c": true,
+    "gcc": true,
+    "log_options": true,
+    "options_file": true,
+    "rustc": true
+   },
+   "noise_floor": 0.07788961004655309,
+   "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)"
+  },
+  "52662016321": {
+   "batch": 1,
+   "c++": "c++ (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0",
+   "cells": {
+    "R1": {
+     "l_over_o": {
+      "rate": {
+       "l_first": 4.9424439121529105,
+       "o_first": 4.7447934801575835
+      },
+      "write_amp": {
+       "l_first": 1.3954833386149081,
+       "o_first": 1.387442275772877
+      }
+     },
+     "rates": {
+      "l": {
+       "l_first": 457880.0731367032,
+       "o_first": 451750.68861426436
+      },
+      "o": {
+       "l_first": 92645.64413757846,
+       "o_first": 95275.22047610614
+      }
+     },
+     "verdict": "this engine faster"
+    },
+    "S1": {
+     "l_over_o": {
+      "rate": {
+       "l_first": 5.9797614704125515,
+       "o_first": 5.975303956336173
+      },
+      "write_amp": {
+       "l_first": 1.1229973781601812,
+       "o_first": 1.1212213337627899
+      }
+     },
+     "rates": {
+      "l": {
+       "l_first": 664879.3903796183,
+       "o_first": 670743.6826695838
+      },
+      "o": {
+       "l_first": 111204.01524474772,
+       "o_first": 112257.69312951008
+      }
+     },
+     "verdict": "this engine faster"
+    }
+   },
+   "command_ok": true,
+   "cpu": "AMD EPYC 7763 64-Core Processor",
+   "failed_runs": [],
+   "job_rc": 0,
+   "like_for_like": {
+    "build": true,
+    "command": true,
+    "crc32c": true,
+    "gcc": true,
+    "log_options": true,
+    "options_file": true,
+    "rustc": true
+   },
+   "noise_floor": 0.04093586914830725,
+   "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)"
+  },
+  "52665200141": {
+   "batch": 2,
+   "c++": "c++ (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0",
+   "cells": {
+    "R1": {
+     "l_over_o": {
+      "rate": {
+       "l_first": 1.842809398395608,
+       "o_first": 1.74329367078212
+      },
+      "write_amp": {
+       "l_first": 1.2347532121397315,
+       "o_first": 1.2684665645620374
+      }
+     },
+     "rates": {
+      "l": {
+       "l_first": 516371.2378945454,
+       "o_first": 495172.20605724456
+      },
+      "o": {
+       "l_first": 280229.33281452453,
+       "o_first": 284054.9451755749
+      }
+     },
+     "verdict": "this engine faster"
+    },
+    "S1": {
+     "l_over_o": {
+      "rate": {
+       "l_first": 2.288789895142378,
+       "o_first": 2.4892639200901563
+      },
+      "write_amp": {
+       "l_first": 1.1871709822987344,
+       "o_first": 1.1208780878801234
+      }
+     },
+     "rates": {
+      "l": {
+       "l_first": 777970.3101447404,
+       "o_first": 776432.6330893335
+      },
+      "o": {
+       "l_first": 339906.98631839256,
+       "o_first": 312809.4645964719
+      }
+     },
+     "verdict": "this engine faster"
+    }
+   },
+   "command_ok": true,
+   "cpu": "INTEL(R) XEON(R) PLATINUM 8573C",
+   "failed_runs": [],
+   "job_rc": 0,
+   "like_for_like": {
+    "build": true,
+    "command": true,
+    "crc32c": true,
+    "gcc": true,
+    "log_options": true,
+    "options_file": true,
+    "rustc": true
+   },
+   "noise_floor": 0.12572425021465608,
+   "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)"
+  },
+  "52665360127": {
+   "batch": 2,
+   "c++": "c++ (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0",
+   "cells": {
+    "R1": {
+     "l_over_o": {
+      "rate": {
+       "l_first": 1.9708357049129912,
+       "o_first": 1.9309697871246838
+      },
+      "write_amp": {
+       "l_first": 1.5369234466811599,
+       "o_first": 1.5373982240306174
+      }
+     },
+     "rates": {
+      "l": {
+       "l_first": 609130.3373167744,
+       "o_first": 598504.430741994
+      },
+      "o": {
+       "l_first": 309086.4008160397,
+       "o_first": 310142.28968247864
+      }
+     },
+     "verdict": "this engine faster"
+    },
+    "S1": {
+     "l_over_o": {
+      "rate": {
+       "l_first": 2.212048759727704,
+       "o_first": 2.290097014781246
+      },
+      "write_amp": {
+       "l_first": 1.142057912480355,
+       "o_first": 1.0843458958208103
+      }
+     },
+     "rates": {
+      "l": {
+       "l_first": 843476.8071812089,
+       "o_first": 845643.6048397576
+      },
+      "o": {
+       "l_first": 381317.2554876014,
+       "o_first": 369699.05239784636
+      }
+     },
+     "verdict": "this engine faster"
+    }
+   },
+   "command_ok": true,
+   "cpu": "Intel(R) Xeon(R) 6975P-C",
+   "failed_runs": [],
+   "job_rc": 0,
+   "like_for_like": {
+    "build": true,
+    "command": true,
+    "crc32c": true,
+    "gcc": true,
+    "log_options": true,
+    "options_file": true,
+    "rustc": true
+   },
+   "noise_floor": 0.06606406623825367,
+   "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)"
+  },
+  "52665652714": {
+   "batch": 2,
+   "c++": "c++ (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0",
+   "cells": {
+    "R1": {
+     "l_over_o": {
+      "rate": {
+       "l_first": 4.589400120076246,
+       "o_first": 4.803248747066952
+      },
+      "write_amp": {
+       "l_first": 1.4024248050641506,
+       "o_first": 1.3959210462347342
+      }
+     },
+     "rates": {
+      "l": {
+       "l_first": 455812.6987405431,
+       "o_first": 455833.5859934038
+      },
+      "o": {
+       "l_first": 99316.83031528033,
+       "o_first": 94900.87428314336
+      }
+     },
+     "verdict": "this engine faster"
+    },
+    "S1": {
+     "l_over_o": {
+      "rate": {
+       "l_first": 5.97295315109809,
+       "o_first": 5.927746365745046
+      },
+      "write_amp": {
+       "l_first": 1.1225299926704846,
+       "o_first": 1.1652709455160166
+      }
+     },
+     "rates": {
+      "l": {
+       "l_first": 671475.4436508974,
+       "o_first": 675974.4563707904
+      },
+      "o": {
+       "l_first": 112419.56025287599,
+       "o_first": 114035.07818255947
+      }
+     },
+     "verdict": "this engine faster"
+    }
+   },
+   "command_ok": true,
+   "cpu": "AMD EPYC 7763 64-Core Processor",
+   "failed_runs": [],
+   "job_rc": 0,
+   "like_for_like": {
+    "build": true,
+    "command": true,
+    "crc32c": true,
+    "gcc": true,
+    "log_options": true,
+    "options_file": true,
+    "rustc": true
+   },
+   "noise_floor": 0.01839532874041042,
+   "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)"
+  }
+ },
+ "predictions": {
+  "P1": {
+   "R1": {
+    "held": true,
+    "max": 1.9708357049129912,
+    "measured": true,
+    "min": 1.9309697871246838
+   },
+   "S1": {
+    "held": true,
+    "max": 2.290097014781246,
+    "measured": true,
+    "min": 2.212048759727704
+   },
+   "held": true,
+   "verdicts": [
+    "this engine faster",
+    "this engine faster"
+   ]
+  },
+  "P2": {
+   "dec16_r1_high": 1.2970991904800173,
+   "dec16_s1_median": 2.1424819022419133,
+   "held": true,
+   "jobs": [
+    {
+     "held": true,
+     "job": "52665360127",
+     "margin": 0.0931846673853765,
+     "r1_over_dec16_high": [
+      1.4886832104259429,
+      1.5194178821310067
+     ],
+     "s1_over_dec16_median": [
+      1.068899117600418,
+      1.032470219427756
+     ]
+    }
+   ]
+  },
+  "P3": {
+   "R1": {
+    "held": true,
+    "max": 4.9424439121529105,
+    "measured": true,
+    "min": 4.589400120076246
+   },
+   "S1": {
+    "held": true,
+    "max": 5.9797614704125515,
+    "measured": true,
+    "min": 5.927746365745046
+   },
+   "held": true
+  },
+  "P4": {
+   "held": true,
+   "verdicts": [
+    "this engine faster",
+    "this engine faster",
+    "this engine faster",
+    "this engine faster",
+    "this engine faster",
+    "this engine faster"
+   ]
+  },
+  "P5": {
+   "cells": [
+    {
+     "cell": "S1",
+     "change": 0.030187118806790814,
+     "cpu": "AMD EPYC 7763 64-Core Processor",
+     "held": true,
+     "margin": 0.07647663264092122
+    },
+    {
+     "cell": "R1",
+     "change": 0.03356536436616486,
+     "cpu": "AMD EPYC 7763 64-Core Processor",
+     "held": true,
+     "margin": 0.07647663264092122
+    },
+    {
+     "cell": "S1",
+     "change": -0.012428018143850084,
+     "cpu": "Intel(R) Xeon(R) 6975P-C",
+     "held": true,
+     "margin": 0.0931846673853765
+    },
+    {
+     "cell": "R1",
+     "change": -0.009421964944447692,
+     "cpu": "Intel(R) Xeon(R) 6975P-C",
+     "held": true,
+     "margin": 0.0931846673853765
+    }
+   ],
+   "held": true
+  },
+  "P6": {
+   "cpus": [
+    {
+     "cpu": "AMD EPYC 7763 64-Core Processor",
+     "held": true,
+     "rise": 1.4480618889575823
+    },
+    {
+     "cpu": "Intel(R) Xeon(R) 6975P-C",
+     "held": true,
+     "rise": 1.4928514952891974
+    }
+   ],
+   "held": true
+  },
+  "P7": {
+   "held": true,
+   "max": 1.5373982240306174,
+   "min": 1.0843458958208103
+  },
+  "P8": {
+   "held": true,
+   "jobs": {
+    "52660115941": {
+     "build": true,
+     "command": true,
+     "crc32c": true,
+     "gcc": true,
+     "log_options": true,
+     "options_file": true,
+     "rustc": true
+    },
+    "52660136952": {
+     "build": true,
+     "command": true,
+     "crc32c": true,
+     "gcc": true,
+     "log_options": true,
+     "options_file": true,
+     "rustc": true
+    },
+    "52662016321": {
+     "build": true,
+     "command": true,
+     "crc32c": true,
+     "gcc": true,
+     "log_options": true,
+     "options_file": true,
+     "rustc": true
+    },
+    "52665200141": {
+     "build": true,
+     "command": true,
+     "crc32c": true,
+     "gcc": true,
+     "log_options": true,
+     "options_file": true,
+     "rustc": true
+    },
+    "52665360127": {
+     "build": true,
+     "command": true,
+     "crc32c": true,
+     "gcc": true,
+     "log_options": true,
+     "options_file": true,
+     "rustc": true
+    },
+    "52665652714": {
+     "build": true,
+     "command": true,
+     "crc32c": true,
+     "gcc": true,
+     "log_options": true,
+     "options_file": true,
+     "rustc": true
+    }
+   }
+  }
+ },
+ "replaced_jobs": [],
+ "stopping_rule_problems": [],
+ "xeon_6975p_drawn": true
+}

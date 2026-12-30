@@ -51,7 +51,8 @@ was built for the default x86 target, as described above.
 
 | Where | Run | Host | RocksDB's CRC32C | What it compares | Status |
 | --- | --- | --- | --- | --- | --- |
-| Write-throughput row, Dec 16 figures | `fillbench/2026-12-16-rocksdb-h2h-hwcrc` | Xeon 6975P-C, Xeon Platinum 8573C, Xeon Platinum 8370C, EPYC 7763 | hardware (x86-64-v3 + PCLMULQDQ) | this engine and RocksDB: fills, YCSB A and B | current |
+| Write-throughput row, Dec 30 figures (the 100 B fills) | `fillbench/2026-12-30-rocksdb-h2h-main` | Xeon Platinum 8573C, Xeon 6975P-C, EPYC 9V45, EPYC 9V74, EPYC 7763 | hardware (x86-64-v3 + PCLMULQDQ) | this engine and RocksDB: fillseq and fillrandom at 100 B, on main c199890 | current |
+| Write-throughput row, Dec 16 figures | `fillbench/2026-12-16-rocksdb-h2h-hwcrc` | Xeon 6975P-C, Xeon Platinum 8573C, Xeon Platinum 8370C, EPYC 7763 | hardware (x86-64-v3 + PCLMULQDQ) | this engine and RocksDB: fills, YCSB A and B | current for the 1000 B fills; its 100 B fills are superseded by the Dec 30 row, and the row quotes them only beside the same CPU model's Dec 30 figures |
 | Write-throughput row, Dec 7 figures, and the "Write throughput against RocksDB (Dec 7)" section | `fillbench/2026-12-07T1300Z`, `fillbench/2026-12-07T0027Z`, `fillbench/2026-12-07T1425Z` | Apple M4 | hardware (ARM) | this engine and RocksDB: fills | stands; RocksDB's statistics were on, as noted there |
 | YCSB row, laptop figures; the YCSB table | `2026-12-03`, `2026-12-10-laptop-statsoff` | Apple M4 | hardware (ARM) | this engine and RocksDB: YCSB A to F | stands |
 | YCSB row, "On a Linux runner (Dec 11)" | `2026-12-11-read-path-runner` | Xeon 6975P-C | software | this engine and RocksDB: YCSB B, C, D throughput and read p99 | labelled; rerun Dec 16 with hardware CRC32C, same throughput verdicts (next rows) |

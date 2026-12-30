@@ -117,7 +117,8 @@ class L0Probe(unittest.TestCase):
         )
         self.says(
             f"The test's line is in {len(runs)} saved runs under `results/` ({names['bench-tests.txt']} `bench-tests.txt`, "
-            f"{names['offload-log.txt']} fillbench `offload-log.txt`, {names['tests.log']} amp-20 `tests.log`; "
+            f"{names['offload-log.txt']} fillbench `offload-log.txt`, {names['tests.log']} amp-20 `tests.log`, "
+            f"{names['bench-tests.log']} fillbench `bench-tests.log`; "
             f"`offload.log` copies of the same lines are not counted): {len(failed)} failure in {len(runs)}."
         )
 
@@ -129,7 +130,9 @@ class L0Probe(unittest.TestCase):
         l0 = re.search(r"\\n\s+L0\s+(\d+)/0\s+([\d.]+) MB([^\\]*)", log)
         self.assertEqual(l0.group(1), "4")
         self.says(f"left exactly 4 files in L0 ({l0.group(2)} MB)")
-        self.assertEqual(l0.group(3).split()[12], "4")  # Comp(cnt), after Score..CompMergeCPU
+        self.assertEqual(
+            l0.group(3).split()[12], "4"
+        )  # Comp(cnt), after Score..CompMergeCPU
         self.assertIn("memtable-limit-stops: 1,", log)
         self.says("RocksDB's table counted 4 flush jobs and one memtable-limit stop")
 
@@ -145,9 +148,13 @@ class L0Probe(unittest.TestCase):
             self.assertIn("test result: ok. 26 passed; 0 failed", summary)
         self.assertIn("clippy rc=0", clip)
         self.assertIn("clippy rc=0", v150)
-        self.says("rc 0, and the harness tests with RocksDB 26 of 26. Its script then stopped")
+        self.says(
+            "rc 0, and the harness tests with RocksDB 26 of 26. Its script then stopped"
+        )
         self.says("an Intel Xeon 6975P-C): the harness tests 26 of 26,")
-        self.says("EPYC 7763): clippy with the feature rc 0, the harness tests 26 of 26,")
+        self.says(
+            "EPYC 7763): clippy with the feature rc 0, the harness tests 26 of 26,"
+        )
         self.says("made to leave auto compactions on, the test failed 5 of 5, at the")
         self.says("then the RocksDB test alone 100 times, 100 passed")
         self.says(

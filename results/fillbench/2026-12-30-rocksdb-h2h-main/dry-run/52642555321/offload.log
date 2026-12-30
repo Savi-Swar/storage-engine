@@ -1,0 +1,30 @@
+repo Savi-Swar/storage-engine commit c19989029f72379abc1d6c8e3787c72a88c223b8
+runner x86_64 nproc 4 mem 15G
+cmd: echo c2V0IC11CnJ1c3R1cCB0b29sY2hhaW4gaW5zdGFsbCAxLjEwMC4xIC0tcHJvZmlsZSBtaW5pbWFsID4gL3RtcC90Yy5sb2cgMj4mMTsgZWNobyAidG9vbGNoYWluIGluc3RhbGwgcmM9JD8iOyB0YWlsIC0yIC90bXAvdGMubG9nCmVjaG8gInJ1bm5lciBkZWZhdWx0IHJ1c3RjOiAkKHJ1c3RjIC0tdmVyc2lvbikiClJVU1RVUF9UT09MQ0hBSU49MS4xMDAuMSBydXN0YyAtLXZlcnNpb24KUlVTVFVQX1RPT0xDSEFJTj0xLjEwMC4xIENFTExTPW5vbmUgYmFzaCByZXN1bHRzL2ZpbGxiZW5jaC8yMDI2LTEyLTE2LXJvY2tzZGItaDJoLWh3Y3JjL2pvYi5zaAo= | base64 -d > /tmp/x.sh && bash /tmp/x.sh
+---
+toolchain install rc=0
+  1.100.1-x86_64-unknown-linux-gnu installed - rustc 1.100.1 (20ddd0171 2026-11-25)
+
+runner default rustc: rustc 1.100.1 (20ddd0171 2026-11-25)
+rustc 1.100.1 (20ddd0171 2026-11-25)
+CPU(s):                                  4
+Model name:                              AMD EPYC 7763 64-Core Processor
+Thread(s) per core:                      2
+Core(s) per socket:                      2
+Hypervisor vendor:                       Microsoft
+commit c19989029f72379abc1d6c8e3787c72a88c223b8, cells none, rounds 4
+no crc32c.cc compile line in cc's output
+test result: ok. 34 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.13s
+== c++
+c++ (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0
+== rustc
+--
+== RUSTFLAGS
+-C target-cpu=x86-64-v3 -C target-feature=+pclmulqdq
+--
+2026/12/30-00:14:28.737090 7555 Fast CRC32 supported: Supported on x86
+  checksum: 4
+probe only
+--- reaped 0 process(es) left in the command's group
+--- alive after the group kill: 0
+--- rc=0 seconds=514

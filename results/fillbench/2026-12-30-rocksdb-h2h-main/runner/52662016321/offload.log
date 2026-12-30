@@ -1,0 +1,34 @@
+repo Savi-Swar/storage-engine commit ef55d3a9533f338cbbd1d09dfecf0888b31c0ab0
+runner x86_64 nproc 4 mem 15G
+cmd: rustup toolchain install 1.100.1 --profile minimal > /dev/null 2>&1 && RUSTUP_TOOLCHAIN=1.100.1 CELLS='S1 R1' bash results/fillbench/2026-12-16-rocksdb-h2h-hwcrc/job.sh
+---
+CPU(s):                                  4
+Model name:                              AMD EPYC 7763 64-Core Processor
+Thread(s) per core:                      2
+Core(s) per socket:                      2
+Hypervisor vendor:                       Microsoft
+commit ef55d3a9533f338cbbd1d09dfecf0888b31c0ab0, cells S1 R1, rounds 4
+no crc32c.cc compile line in cc's output
+test result: ok. 34 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.54s
+== c++
+c++ (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0
+== rustc
+--
+== RUSTFLAGS
+-C target-cpu=x86-64-v3 -C target-feature=+pclmulqdq
+--
+2026/12/30-02:29:13.891969 7508 Fast CRC32 supported: Supported on x86
+  checksum: 4
+round 1 (o l) done, failed so far 0, load 5.14 4.41 2.69
+round 2 (l o) done, failed so far 0, load 5.05 4.79 3.18
+round 3 (o l) done, failed so far 0, load 5.01 4.94 3.55
+round 4 (l o) done, failed so far 0, load 5.31 5.16 3.90
+noise floor (widest spread of one engine's rate in one order): 4.1%
+S1 o_first: RocksDB 112258/s, this engine 670744/s; rate l/o 5.975, write_amp l/o 1.121
+S1 l_first: RocksDB 111204/s, this engine 664879/s; rate l/o 5.980, write_amp l/o 1.123
+R1 o_first: RocksDB 95275/s, this engine 451751/s; rate l/o 4.745, write_amp l/o 1.387
+R1 l_first: RocksDB 92646/s, this engine 457880/s; rate l/o 4.942, write_amp l/o 1.395
+failed runs: 0
+--- reaped 0 process(es) left in the command's group
+--- alive after the group kill: 0
+--- rc=0 seconds=1285
