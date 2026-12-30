@@ -353,7 +353,11 @@ size and merges neighbours (`tests/rebalance.rs`).
   ports).
 - **Membership changes go over the wire.** `ConfChange{kind, node, addr}`
   is a client request answered by the shard's leader, which refuses a
-  second change while one is uncommitted. The log entry carries the new
+  second change while one is uncommitted, and refuses any change until it
+  has applied its own term's no-op (Raft's rule that a new leader commits
+  an entry of its term first; here a change takes effect when applied).
+  Both refusals say "in progress", which the admin retries. The log entry
+  carries the new
   member's base address, so every replica learns how to reach it at the
   same log position. Member addresses are persisted per shard
   (`\x00\x00rkv/nodes`) and win over `--peer` on restart, and the

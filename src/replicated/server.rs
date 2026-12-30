@@ -1474,6 +1474,20 @@ impl Server {
                     reject(ResponseBody::Error("membership change in progress".into()));
                     return;
                 }
+                // Raft's rule: a new leader proposes no membership change
+                // until it has committed an entry of its own term. Here a
+                // change takes effect when applied, so wait until the
+                // leader has applied its own no-op: before that, a change
+                // an earlier leader committed may not be in effect here,
+                // and the core's one-at-a-time guard (`has_pending_conf`)
+                // starts over at election. "in progress": the admin retries.
+                if !self.node.leader_caught_up() {
+                    reject(ResponseBody::Error(
+                        "new leader has not applied its own no-op: membership change in progress"
+                            .into(),
+                    ));
+                    return;
+                }
                 let kind = match kind {
                     0 => ConfChangeKind::AddVoter,
                     1 => ConfChangeKind::AddLearner,
