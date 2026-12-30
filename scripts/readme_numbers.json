@@ -5741,6 +5741,23 @@
    ]
   },
   {
+   "text": "since 2026-12-10 ([PR 94](https://github.com/Savi-Swar/storage-engine/pull/94))",
+   "checks": [
+    {
+     "value": "2026-12-10",
+     "why": "the date PR 94 merged: a failed Raft log append, hard-state write or sync stops the replica (commit d3c7654, server.rs process_ready)"
+    },
+    {
+     "value": "PR 94",
+     "why": "the pull request that makes this change"
+    },
+    {
+     "value": "pull/94",
+     "why": "link to the pull request that makes this change"
+    }
+   ]
+  },
+  {
    "text": "fixed on 2026-12-24 in [PR 197]",
    "checks": [
     {

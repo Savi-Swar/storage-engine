@@ -855,8 +855,11 @@ rejects; [PR 56](https://github.com/Savi-Swar/storage-engine/pull/56) stops
 the replica instead, and the same 200 seeds pass
 (`results/sim/2026-12-07-apply-errors/`). The crash test injects no write
 failures, so this is not shown to have happened in that run. Other writes of
-the same kind still log an error and go on: the Raft log append, its hard
-state and sync, and the member list; and a WAL write that fails halfway
+the same kind: a failed Raft log append, hard-state write or sync also stops
+the replica, instead of counting as done, since 2026-12-10
+([PR 94](https://github.com/Savi-Swar/storage-engine/pull/94)); a failed
+write of the member list still logs an error and goes on; and a WAL write
+that fails halfway
 leaves a torn record that a restart stops at, dropping the writes after it
 (the simulator's injected WAL failure writes nothing, so it cannot show
 this; fixed on 2026-12-24 in

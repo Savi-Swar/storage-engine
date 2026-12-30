@@ -12,7 +12,9 @@
 mod common;
 
 use common::{free_bases, Cluster};
-use lsm::replicated::{Admin, Client, RequestKind, ShardMap, ShardedClient};
+use lsm::replicated::{
+    Admin, Client, ClientError, RequestKind, ResponseBody, ShardMap, ShardedClient,
+};
 use std::time::{Duration, Instant};
 
 /// The node whose shard-0 replica is the Raft leader (raw role, not the
@@ -155,4 +157,109 @@ fn a_new_leader_is_not_reported_leader_until_it_has_applied_its_term() {
     c.timeout = Duration::from_secs(20);
     assert_eq!(c.scan(b"", None, 100).unwrap().len(), 5);
     drop(cl);
+}
+
+/// Raft's rule for membership changes: a new leader proposes none until it
+/// has committed an entry of its own term. Here membership takes effect when
+/// an entry is applied, so the server waits until the leader has applied its
+/// own no-op (`leader_caught_up`): until then a configuration change an
+/// earlier leader committed may not be in effect on it, and the core's
+/// one-change-at-a-time guard (`has_pending_conf`) starts over at election.
+/// The admin tool already waits for that (`Status::is_leader`); this checks
+/// the server refuses on its own, and that the refusal is one the admin
+/// retries ("in progress").
+#[test]
+fn a_new_leader_refuses_a_membership_change_until_it_has_applied_its_own_noop() {
+    let nodes = free_bases(3, 6);
+    let mut cl = Cluster::new(10_000);
+    // Leadership moves by transfer only, as in the test above.
+    cl.election_tick = 400;
+    for id in 1..=3 {
+        cl.start_node(id, nodes.clone(), false);
+    }
+    cl.wait_for_leader(0);
+    let admin = Admin::new(ShardMap::single(nodes.clone()));
+    let (old, _) = admin.leader(0).unwrap();
+    let x = (1..=3).find(|n| *n != old).unwrap();
+
+    // Node x stops applying, then becomes the Raft leader: it appends its
+    // own no-op but cannot apply it.
+    assert!(cl.running[&x].hold_apply(0, true), "chaos is on in tests");
+    let deadline = Instant::now() + Duration::from_secs(20);
+    let mut asked = Instant::now() - Duration::from_secs(1);
+    while raft_leader(&cl) != Some(x) {
+        assert!(Instant::now() < deadline, "node {x} never took over");
+        if asked.elapsed() >= Duration::from_millis(500) {
+            asked = Instant::now();
+            if let Some(l) = raft_leader(&cl) {
+                let mut c = Client::new(vec![nodes[&l].clone()]);
+                c.timeout = Duration::from_secs(2);
+                let _ = c.call(RequestKind::TransferLeader { to: x });
+            }
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    let held = admin.status(x, 0).unwrap();
+    assert!(!held.is_leader && held.leader == x, "{held:?}");
+
+    // A membership change sent straight to x is refused, not proposed.
+    let learner = ConfChange {
+        kind: 1,
+        node: 9,
+        addr: "127.0.0.1:9".into(),
+    };
+    let mut c = Client::new(vec![nodes[&x].clone()]);
+    c.timeout = Duration::from_secs(5);
+    let refusal = match c.call(learner.request()) {
+        Ok(ResponseBody::Error(e)) | Err(ClientError::Rejected(e)) => e,
+        other => {
+            panic!("a leader that has not applied its no-op took a membership change: {other:?}")
+        }
+    };
+    assert!(refusal.contains("in progress"), "{refusal}");
+    assert_eq!(raft_leader(&cl), Some(x), "leadership moved off {x}");
+    let s = admin.status(x, 0).unwrap();
+    assert_eq!(s.applied, held.applied, "x applied something while held");
+    // Had x proposed it, the two replicas that are not held would apply
+    // it within a few heartbeats and list node 9 as a learner.
+    std::thread::sleep(Duration::from_secs(1));
+    for n in 1..=3 {
+        let r = admin.status(n, 0).unwrap();
+        assert!(
+            !r.learners.contains(&9),
+            "node {n} applied the change: {r:?}"
+        );
+    }
+
+    // Released: x applies its no-op, and the same change goes through.
+    assert!(cl.running[&x].hold_apply(0, false));
+    let deadline = Instant::now() + Duration::from_secs(20);
+    loop {
+        match c.call(learner.request()) {
+            Ok(ResponseBody::Ok) => break,
+            Ok(ResponseBody::Error(e)) | Err(ClientError::Rejected(e))
+                if e.contains("in progress") => {}
+            other => panic!("after release: {other:?}"),
+        }
+        assert!(Instant::now() < deadline, "the change never applied");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    assert!(admin.status(x, 0).unwrap().is_leader);
+    drop(cl);
+}
+
+struct ConfChange {
+    kind: u8,
+    node: u64,
+    addr: String,
+}
+
+impl ConfChange {
+    fn request(&self) -> RequestKind {
+        RequestKind::ConfChange {
+            kind: self.kind,
+            node: self.node,
+            addr: self.addr.clone(),
+        }
+    }
 }
