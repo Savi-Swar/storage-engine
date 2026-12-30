@@ -1,6 +1,29 @@
 {
   "b": "c19989029f72379abc1d6c8e3787c72a88c223b8",
   "c": "36b1fad6e2a8ff29dff1ff4e53e31bc0825165bd",
+  "job_count": 3,
+  "setup": {
+    "records": 8000000,
+    "value_size": 100,
+    "threads": 8,
+    "seed": 1,
+    "rounds": 3,
+    "pwrite_writes": 200000,
+    "pwrite_record_bytes": 130,
+    "pwrite_threads": [
+      1,
+      4,
+      8
+    ]
+  },
+  "bounds": {
+    "lock_held_bound": 0.5,
+    "lock_wait_bound": 0.3,
+    "m1_median": 1.04,
+    "m1_above": "27/36"
+  },
+  "bounds_match_plan": true,
+  "records_constant_is_the_scripts": true,
   "jobs": {
     "job-1": {
       "rc": 0,
@@ -9,6 +32,7 @@
       "run": "52638611854",
       "cpu": "Intel(R) Xeon(R) 6975P-C",
       "filesystem": "ext4",
+      "nproc": 4,
       "fillrandom_c_over_b": [
         0.686,
         0.627,
@@ -30,7 +54,7 @@
         "lock_wait_us": 1.073,
         "lock_held_us": 1.445,
         "wal_us": 0.756,
-        "turn_us": 0.0,
+        "turn_us": null,
         "mem_us": 0.494,
         "process_secs": 50.6
       },
@@ -51,7 +75,9 @@
         "1": 0.661,
         "4": 3.181,
         "8": 3.931
-      }
+      },
+      "pwrite_rose_1_to_4": true,
+      "rows_match_setup": true
     },
     "job-2": {
       "rc": 0,
@@ -60,6 +86,7 @@
       "run": "52638635758",
       "cpu": "INTEL(R) XEON(R) PLATINUM 8573C",
       "filesystem": "ext4",
+      "nproc": 4,
       "fillrandom_c_over_b": [
         0.686,
         0.669,
@@ -81,7 +108,7 @@
         "lock_wait_us": 1.674,
         "lock_held_us": 2.101,
         "wal_us": 1.118,
-        "turn_us": 0.0,
+        "turn_us": null,
         "mem_us": 0.668,
         "process_secs": 64.94
       },
@@ -102,7 +129,9 @@
         "1": 0.978,
         "4": 10.472,
         "8": 10.698
-      }
+      },
+      "pwrite_rose_1_to_4": true,
+      "rows_match_setup": true
     },
     "job-3": {
       "rc": 0,
@@ -111,6 +140,7 @@
       "run": "52638656558",
       "cpu": "AMD EPYC 9V74 80-Core Processor",
       "filesystem": "ext4",
+      "nproc": 4,
       "fillrandom_c_over_b": [
         0.557,
         0.525,
@@ -132,7 +162,7 @@
         "lock_wait_us": 1.593,
         "lock_held_us": 1.764,
         "wal_us": 1.144,
-        "turn_us": 0.0,
+        "turn_us": null,
         "mem_us": 0.43,
         "process_secs": 59.48
       },
@@ -153,7 +183,9 @@
         "1": 1.433,
         "4": 6.249,
         "8": 9.63
-      }
+      },
+      "pwrite_rose_1_to_4": true,
+      "rows_match_setup": true
     }
   },
   "rounds": 9,

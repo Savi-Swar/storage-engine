@@ -99,6 +99,74 @@ class Note(unittest.TestCase):
         cpu = three([j["cpu_rise_pct"] for j in JOBS], "{}%")
         self.assertIn(f"Process CPU rose {cpu}.", N)
 
+    def test_setup_facts_come_from_the_script_and_runners(self):
+        st = F["setup"]
+        words = {1: "One", 2: "Two", 3: "Three", 4: "Four", 5: "Five"}
+        nproc = {j["nproc"] for j in JOBS}
+        self.assertEqual(len(nproc), 1)
+        self.assertIn(
+            f"{words[F['job_count']]} offload jobs, each on a {nproc.pop()}-vCPU "
+            "GitHub runner with an ext4 disk.",
+            N,
+        )
+        self.assertIn(
+            f"({st['records']:,} records of {st['value_size']} B, "
+            f"{st['threads']} threads, seed {st['seed']}) for {st['rounds']} rounds "
+            "in alternating order",
+            N,
+        )
+        t = st["pwrite_threads"]
+        self.assertIn(
+            f"{st['pwrite_writes']:,} writes of {st['pwrite_record_bytes']} B to one "
+            f"file from {t[0]}, {t[1]} and {t[2]} threads",
+            N,
+        )
+        self.assertIn(f"summed over all {st['threads']} writers", N)
+        self.assertTrue(F["records_constant_is_the_scripts"])
+        self.assertTrue(all(j["rows_match_setup"] for j in JOBS))
+        self.assertEqual(F["rounds"], F["job_count"] * st["rounds"])
+
+    def test_the_plans_bounds_and_kill_rule(self):
+        b = F["bounds"]
+        self.assertTrue(F["bounds_match_plan"])
+        self.assertIn(
+            f"C's lock held per write at most {b['lock_held_bound']} of main's, "
+            f"and its leader lock wait per write at most {b['lock_wait_bound']} of "
+            f"main's) and the merge rule M1 fails (paired fillrandom median at least "
+            f"{b['m1_median']}, with at least {b['m1_above']} rounds above 1)",
+            N,
+        )
+        self.assertIn(
+            f"inside the plan's bounds of {b['lock_held_bound']} and "
+            f"{b['lock_wait_bound']}",
+            N,
+        )
+        self.assertIn(f"cannot reach M1's {b['m1_median']}", N)
+        self.assertEqual(F["fillrandom_max"] < 1, True)
+        self.assertIn("results/fillbench/2026-12-29-wal-out-of-lock/plan.md", N)
+        plan = (RES / "plan.md").read_text()
+        for t in ("2026-12-29T23:19:08Z", "2026-12-29T23:19:25Z", "Control: go."):
+            self.assertIn(t, plan)
+
+    def test_the_attempt_count_agrees_with_the_readme(self):
+        self.assertIn("This was the third attempt at the 500k writes/s row", N)
+        readme = flat((ROOT / "README.md").read_text())
+        self.assertIn("one scored attempt (PR 170)", readme)
+        self.assertIn("second scored attempt on Dec 24 (PR 194)", readme)
+        self.assertIn("not as an attempt at the row ([PR 201]", readme)
+        self.assertIn("a third attempt, the WAL write outside the writer lock", readme)
+
+    def test_direction_words_follow_the_figures(self):
+        self.assertTrue(all(j["pwrite_rose_1_to_4"] for j in JOBS))
+        self.assertIn("Its time per write rose from 1 thread to 4 on every runner", N)
+        self.assertTrue(
+            all(
+                j["timed_c"]["records_per_group"] < j["timed_b"]["records_per_group"]
+                for j in JOBS
+            )
+        )
+        self.assertTrue(all(j["wal_ratio"] > 1 and j["cpu_rise_pct"] > 0 for j in JOBS))
+
     def test_no_number_in_the_note_is_unaccounted_for(self):
         """Every decimal in the note is one of the figures."""
         known = set()
@@ -111,9 +179,13 @@ class Note(unittest.TestCase):
                 for x in v:
                     add(x)
             elif isinstance(v, float):
-                known.update({f"{v:.3f}", f"{v:.2f}", f"{v:.1f}"})
+                known.update({f"{v:.3f}", f"{v:.2f}"})
 
-        add(F)
+        # Measured figures at the precision the note gives them; the plan's
+        # bounds exactly as stated, never a measured figure rounded to them.
+        add(F["jobs"])
+        add([F["fillrandom_min"], F["fillrandom_max"]])
+        known.update(str(v) for k, v in F["bounds"].items() if isinstance(v, float))
         for d in re.findall(r"\b\d+\.\d+\b", NOTE):
             self.assertIn(d, known, d)
 

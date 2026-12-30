@@ -5141,12 +5141,8 @@
    ]
   },
   {
-   "text": "attempt 4, the WAL write outside the writer lock, was explored on Dec 29 without a prediction: slower in 9 of 9 rounds, so dead ([notes](docs/wal-out-of-lock.md))",
+   "text": "a third attempt, the WAL write outside the writer lock, was explored on Dec 29 without a prediction: slower in 9 of 9 rounds, so dead ([notes](docs/wal-out-of-lock.md))",
    "checks": [
-    {
-     "value": "attempt 4",
-     "why": "count of attempts at the 500k row (Dec 22 PR 170, Dec 24 PR 194, Dec 29 PR 201, this one)"
-    },
     {
      "value": "Dec 29",
      "why": "date of the unscored exploration (docs/wal-out-of-lock.md)"
