@@ -13,9 +13,9 @@ Every number in README.md must be one of:
    text, or `test`, the unittest that asserts it ("scripts/test_x.py::
    Class.test_name", which must exist), or `why`, for a number with no
    check behind it. An `expr` must read a committed file: a constant is a
-   `why`. Every `why` carries a `kind` from a closed list: date, name,
-   label and target are not measurements; unsourced is a figure, a count
-   or a setting that no committed file vouches for yet.
+   `why`. Every `why` carries a `kind` from a closed list: date, target,
+   pr, name and definition are not measurements; unsourced is a figure, a
+   count or a setting that no committed file vouches for yet.
 
 Unsourced numbers are counted, and each file's count is written down: the
 manifest's `unsourced` for README.md, each other file's own `unsourced`,
@@ -23,6 +23,12 @@ and for every docs/*.md the `unsourced` of scripts/doc_numbers/<name>.json
 (a doc's claims are optional; a number outside them counts as unsourced,
 unless it is part of a date or an identifier that its form gives away:
 LITERAL_FORMS).
+
+Docs come in two tiers, named in each doc's manifest. Tier 1 is a current
+doc: its unsourced numbers are a backlog to source. Tier 2 is a dated
+working record (a design note, an incident, a one-off study): it says so
+under its title, its numbers are counted but not sourced, and neither the
+README, a tier 1 doc nor an expression may cite it.
 A count that differs from the file's, either way, fails: sourcing a number
 lowers the count in the same change, and a new unsourced number cannot
 arrive unseen.
@@ -441,16 +447,23 @@ def evaluate(expr):
     return str(eval(expr, {"__builtins__": {}, **HELPERS}))
 
 
-# Kinds of `why`. The first four are not measurements; the last is the
+# Kinds of `why`. The first five are not measurements; the last is the
 # backlog this check counts.
-#   date       a calendar date or a part of one
-#   name       an identifier: a PR or run id, a file or folder, a version, a
-#              CPU model, "p99", "L0", "1-minute load average"
-#   label      a number the text itself assigns: prediction 5, step 2
-#   target     a goal, bar, bound or limit fixed before the measurement
-#   unsourced  a figure, a count or a setting with no committed source yet
-LITERAL_KINDS = ("date", "name", "label", "target", "unsourced")
+#   date        a calendar date or a part of one
+#   target      a goal, bar, bound or limit fixed before the measurement
+#   pr          a pull request number
+#   name        an identifier: a run id, a file or folder, a version, a CPU
+#               model, the number of a prediction
+#   definition  a number inside a term: "p99", "1-minute load average"
+#   unsourced   a figure, a count or a setting with no committed source yet
+# A setting of a run (threads, rounds, a value size) is not a name: it is
+# sourced from the run's script or rows, or it is unsourced.
+LITERAL_KINDS = ("date", "target", "pr", "name", "definition", "unsourced")
 DOC_MANIFESTS = "scripts/doc_numbers"
+# The line a tier 2 doc carries under its title, and no tier 1 doc does.
+TIER2_HEADER = re.compile(
+    r"^> Dated working record \(written 20\d\d-\d\d-\d\d\), not a current claim\b", re.MULTILINE
+)
 
 # Dates and identifiers that can be told by their form. In a doc, a number
 # inside one of these is a literal of that kind with no claim (the README
@@ -532,34 +545,84 @@ def doc_manifest_path(doc):
     return f"{DOC_MANIFESTS}/{Path(doc).stem}.json"
 
 
+def doc_tiers():
+    """{doc path: tier} from the doc manifests (a missing or bad tier: None)."""
+    tiers = {}
+    for doc in doc_paths():
+        where = ROOT / doc_manifest_path(doc)
+        tier = json.loads(where.read_text()).get("tier") if where.is_file() else None
+        tiers[doc] = tier if tier in (1, 2) and not isinstance(tier, bool) else None
+    return tiers
+
+
+def tier2_docs():
+    return {doc for doc, tier in doc_tiers().items() if tier == 2}
+
+
+def cites(text, doc):
+    """True if `text` names the doc: its path, or its file name alone."""
+    return bool(re.search(r"(?<![\w-])" + re.escape(Path(doc).name) + r"(?![\w-])", text))
+
+
 def check_doc(doc, text, entry, errors):
     """One docs/*.md against its scripts/doc_numbers/ file: its claims are
     checked as README claims are, a number outside them is unsourced, and
-    the unsourced count must be the file's. Returns (checks, exprs, unsourced)."""
+    the unsourced count must be the file's. A tier 2 doc carries the
+    working-record line in its first lines and a tier 1 doc does not.
+    Returns (checks, exprs, unsourced)."""
     where = doc_manifest_path(doc)
     if entry.get("path") != doc:
         errors.append(f"{where}: `path` must be {doc!r}")
+    tier = entry.get("tier")
+    head = "\n".join(text.split("\n")[:6])
+    if isinstance(tier, bool) or tier not in (1, 2):
+        errors.append(f"{where}: `tier` must be 1 (a current doc) or 2 (a dated working record)")
+    elif tier == 2 and not TIER2_HEADER.search(head):
+        errors.append(
+            f"{doc}: a tier 2 doc says so under its title: "
+            '"> Dated working record (written YYYY-MM-DD), not a current claim: ..."'
+        )
+    elif tier == 1 and TIER2_HEADER.search(text):
+        errors.append(f"{doc}: carries the dated-working-record line but {where} says tier 1")
     n_checks, n_exprs, unsourced = check_claims(text, entry.get("claims", []), doc, None, errors, loose=True)
     count_matches(doc, unsourced, entry.get("unsourced"), where, errors)
     return n_checks, n_exprs, unsourced
 
 
-def check_docs(errors):
-    """Every docs/*.md has a manifest and every manifest has its doc."""
-    n_checks = n_exprs = unsourced = 0
+def check_docs(errors, readme=None):
+    """Every docs/*.md has a manifest and every manifest has its doc; each
+    doc is in one tier; the README and tier 1 docs do not cite a tier 2 doc.
+    Returns (checks, exprs, {tier: unsourced}, {tier: docs})."""
+    n_checks = n_exprs = 0
+    unsourced, files = {1: 0, 2: 0}, {1: 0, 2: 0}
     docs = doc_paths()
+    tiers = doc_tiers()
+    texts = {}
     for doc in docs:
         where = ROOT / doc_manifest_path(doc)
         if not where.is_file():
             errors.append(f"{doc}: no {doc_manifest_path(doc)} (a doc's numbers are counted from its first commit)")
             continue
-        a, b, u = check_doc(doc, read(doc), json.loads(where.read_text()), errors)
-        n_checks, n_exprs, unsourced = n_checks + a, n_exprs + b, unsourced + u
+        texts[doc] = read(doc)
+        a, b, u = check_doc(doc, texts[doc], json.loads(where.read_text()), errors)
+        n_checks, n_exprs = n_checks + a, n_exprs + b
+        if tiers[doc]:
+            unsourced[tiers[doc]] += u
+            files[tiers[doc]] += 1
     wanted = {doc_manifest_path(d) for d in docs}
     for p in sorted((ROOT / DOC_MANIFESTS).glob("*.json")):
         if str(p.relative_to(ROOT)) not in wanted:
             errors.append(f"{p.relative_to(ROOT)}: no such doc in docs/")
-    return n_checks, n_exprs, unsourced
+    current = {"README.md": read("README.md") if readme is None else readme}
+    current.update({d: t for d, t in texts.items() if tiers[d] == 1})
+    for record in sorted(d for d in texts if tiers[d] == 2):
+        for label, text in current.items():
+            if cites(text, record):
+                errors.append(
+                    f"{label} cites {record}, a dated working record; cite the "
+                    "results it rests on, or make it a tier 1 doc and source it"
+                )
+    return n_checks, n_exprs, unsourced, files
 
 
 def test_exists(ref):
@@ -584,6 +647,7 @@ def check_claims(text, claims, label, region, errors, loose=False):
     Returns (checks, expressions, unsourced numbers)."""
     spans = exempt_spans(text)
     forms = literal_form_spans(text) if loose else []
+    records = tier2_docs()
     norm, idx = normalise(text)
     state = bytearray(len(text))
     covered = bytearray(len(text))
@@ -621,6 +685,11 @@ def check_claims(text, claims, label, region, errors, loose=False):
                     errors.append(
                         f"{value!r}: {c['expr']} reads no committed file; "
                         "a constant is a `why` with a kind"
+                    )
+                for path in sorted(set(_READS) & records):
+                    errors.append(
+                        f"{value!r}: {c['expr']} reads {path}, a dated working "
+                        "record; read the results it rests on"
                     )
                 key = expr_key(c["expr"])
                 if _LOSSY and key in AUDITED:
@@ -694,7 +763,7 @@ def main():
         a, b = check_other(entry["path"], read(entry["path"]), entry, errors)
         n_checks += a
         n_exprs += b
-    d_checks, d_exprs, d_unsourced = check_docs(errors)
+    d_checks, d_exprs, d_unsourced, d_files = check_docs(errors, text)
     errors += stale_audited(AUDITED, AUDITED_USED)
     import result_kinds  # here, not at the top: scripts/build_site.py imports this module
 
@@ -710,7 +779,8 @@ def main():
     )
     print(
         f"Unsourced numbers: README.md {manifest['unsourced']}; "
-        f"docs/*.md {d_unsourced} in {len(doc_paths())} files "
+        f"current docs (tier 1) {d_unsourced[1]} in {d_files[1]} files; "
+        f"dated working records (tier 2, not sourced) {d_unsourced[2]} in {d_files[2]} files "
         f"({d_checks} doc checks, {d_exprs} evaluated)."
     )
 

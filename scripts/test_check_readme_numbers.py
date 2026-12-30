@@ -156,7 +156,7 @@ class RoundingRule(unittest.TestCase):
         out = io.StringIO()
         with (
             mock.patch.object(c, "check", return_value=([], 0, 0)),
-            mock.patch.object(c, "check_docs", return_value=(0, 0, 0)),
+            mock.patch.object(c, "check_docs", return_value=(0, 0, {1: 0, 2: 0}, {1: 0, 2: 0})),
             mock.patch.object(c, "read", return_value='{"claims": []}'),
             mock.patch.object(c, "stale_audited", return_value=["stale hash 0123456789abcdef"]),
             mock.patch.object(result_kinds, "stale_citations", return_value=["an undated Dec 3 passage"]),
@@ -271,14 +271,13 @@ class NumberSources(unittest.TestCase):
         readme = c.check_claims(README, MANIFEST["claims"], "README.md", None, [])[2]
         self.assertEqual(readme, MANIFEST["unsourced"])
         errs = []
-        _, _, in_docs = c.check_docs(errs)
+        _, _, in_docs, files = c.check_docs(errs)
         self.assertEqual(errs, [])
-        stated = [
-            json.loads((ROOT / c.doc_manifest_path(d)).read_text())["unsourced"]
-            for d in c.doc_paths()
-        ]
-        self.assertEqual(in_docs, sum(stated))
-        self.assertEqual(len(stated), len(list((ROOT / "docs").glob("*.md"))))
+        entries = [json.loads((ROOT / c.doc_manifest_path(d)).read_text()) for d in c.doc_paths()]
+        for tier in (1, 2):
+            self.assertEqual(in_docs[tier], sum(e["unsourced"] for e in entries if e["tier"] == tier))
+            self.assertEqual(files[tier], sum(e["tier"] == tier for e in entries))
+        self.assertEqual(files[1] + files[2], len(list((ROOT / "docs").glob("*.md"))))
 
     def test_the_readme_count_fails_one_too_high_and_one_too_low(self):
         for delta, word in ((1, "lower `unsourced` to"), (-1, "source the new numbers")):
@@ -311,14 +310,14 @@ class NumberSources(unittest.TestCase):
             self.assertIn("unsourced numbers", errs[0])
 
     def test_every_why_has_a_kind_from_the_closed_list(self):
-        self.assertEqual(c.LITERAL_KINDS, ("date", "name", "label", "target", "unsourced"))
+        self.assertEqual(c.LITERAL_KINDS, ("date", "target", "pr", "name", "definition", "unsourced"))
         whys = [ch for cl in claims_of() for ch in cl["checks"] if "why" in ch]
         self.assertGreater(len(whys), 100)
         for ch in whys:
             self.assertIn(ch["kind"], c.LITERAL_KINDS, ch)
         self.assertEqual(small([{"value": "42", "why": "a goal", "kind": "target"}]), ([], 0))
         self.assertEqual(small([{"value": "42", "why": "by hand", "kind": "unsourced"}]), ([], 1))
-        for bad in (None, "config", "measured", "Date", ""):
+        for bad in (None, "config", "setting", "label", "measured", "Date", ""):
             with self.subTest(bad=bad):
                 check = {"value": "42", "why": "a goal", "kind": bad}
                 if bad is None:
@@ -460,6 +459,7 @@ class NumberSources(unittest.TestCase):
             ("It took 12:30 on the clock.", 2),
             ("57 PRs.", 1),
             ("PR 57 took 3 tries.", 1),
+            ("PR 57.5 is not a PR.", 1),
             ("10000000000 rows and 100000000000 bytes.", 2),
             ("1234567890 is ten digits, 1234567890123 thirteen.", 2),
             ("29,300,000,000 bytes.", 1),
@@ -497,7 +497,7 @@ class NumberSources(unittest.TestCase):
         text = self.DOC_TEXT + "\nIt read 1 file.\n"
         sourced = {"value": "1", "expr": "str(len(exist(['README.md'])))"}
         tested = {"value": "1", "test": "scripts/test_check_readme_numbers.py::NumberSources.test_exist_and_quote"}
-        dated = {"value": "1", "why": "a label", "kind": "label"}
+        dated = {"value": "1", "why": "the first prediction", "kind": "name"}
         open_ = {"value": "1", "why": "counted by hand", "kind": "unsourced"}
         for check, count in ((sourced, n), (tested, n), (dated, n), (open_, n + 1)):
             with self.subTest(check=check):
@@ -537,29 +537,120 @@ class NumberSources(unittest.TestCase):
         entry = dict(self.DOC_ENTRY, path="docs/raft.md")
         self.assertTrue(any("`path` must be 'docs/mvcc.md'" in e for e in doc_errors(self.DOC, self.DOC_TEXT, entry)))
 
+    def docs_tree(self, d, docs, readme="No docs cited.\n"):
+        """A repo root with these docs: {name: (tier or None, text)}."""
+        root = Path(d)
+        (root / "docs").mkdir()
+        (root / c.DOC_MANIFESTS).mkdir(parents=True)
+        (root / "README.md").write_text(readme)
+        for name, (tier, text) in docs.items():
+            (root / f"docs/{name}.md").write_text(text)
+            if tier is not None:
+                errs = []
+                n = c.check_claims(text, [], name, None, errs, loose=True)[2]
+                entry = {"path": f"docs/{name}.md", "tier": tier, "unsourced": n, "claims": []}
+                (root / c.DOC_MANIFESTS / f"{name}.json").write_text(json.dumps(entry))
+        return root
+
+    RECORD = "# A study\n\n> Dated working record (written 2026-12-22), not a current claim: it is not kept current.\n\nIt took 42 tries.\n"
+
     def test_a_doc_without_a_manifest_and_a_manifest_without_a_doc_fail(self):
         import tempfile
         from unittest import mock
 
         with tempfile.TemporaryDirectory(prefix="number-sources-") as d:
-            root = Path(d)
-            (root / "docs").mkdir()
-            (root / c.DOC_MANIFESTS).mkdir(parents=True)
-            (root / "docs/a.md").write_text("It took 42 tries and 7 more.\n")
-            (root / "docs/b.md").write_text("No figures here.\n")
-            (root / c.DOC_MANIFESTS / "a.json").write_text(json.dumps({"path": "docs/a.md", "unsourced": 2, "claims": []}))
-            (root / c.DOC_MANIFESTS / "gone.json").write_text(json.dumps({"path": "docs/gone.md", "unsourced": 0, "claims": []}))
+            root = self.docs_tree(d, {"a": (1, "It took 42 tries and 7 more.\n"), "b": (None, "No figures here.\n")})
+            (root / c.DOC_MANIFESTS / "gone.json").write_text(json.dumps({"path": "docs/gone.md", "tier": 1, "unsourced": 0, "claims": []}))
             with mock.patch.object(c, "ROOT", root):
                 errs = []
                 totals = c.check_docs(errs)
-                self.assertEqual(totals, (0, 0, 2))
+                self.assertEqual(totals, (0, 0, {1: 2, 2: 0}, {1: 1, 2: 0}))
                 self.assertEqual(len(errs), 2, errs)
                 self.assertTrue(any(e.startswith("docs/b.md: no scripts/doc_numbers/b.json") for e in errs), errs)
                 self.assertTrue(any(e.startswith("scripts/doc_numbers/gone.json: no such doc") for e in errs), errs)
                 (root / c.DOC_MANIFESTS / "gone.json").unlink()
-                (root / c.DOC_MANIFESTS / "b.json").write_text(json.dumps({"path": "docs/b.md", "unsourced": 0, "claims": []}))
+                (root / c.DOC_MANIFESTS / "b.json").write_text(json.dumps({"path": "docs/b.md", "tier": 1, "unsourced": 0, "claims": []}))
                 errs = []
-                self.assertEqual(c.check_docs(errs), (0, 0, 2))
+                self.assertEqual(c.check_docs(errs), (0, 0, {1: 2, 2: 0}, {1: 2, 2: 0}))
+                self.assertEqual(errs, [])
+
+    def test_every_doc_is_in_exactly_one_tier(self):
+        tiers = c.doc_tiers()
+        self.assertEqual(sorted(tiers), c.doc_paths())
+        self.assertTrue(all(t in (1, 2) for t in tiers.values()), tiers)
+        self.assertEqual(
+            sorted(d for d, t in tiers.items() if t == 2),
+            ["docs/amp-20.md", "docs/backup-1tb.md", "docs/incident-2026-12-04-stale-timestamp.md", "docs/pick-study.md"],
+        )
+        # Linked from the README means tier 1.
+        for doc in c.tier2_docs():
+            self.assertFalse(c.cites(README, doc), doc)
+        for bad in (None, 0, 3, "1", True, 1.5):
+            with self.subTest(bad=bad):
+                entry = dict(self.DOC_ENTRY, tier=bad)
+                if bad is None:
+                    del entry["tier"]
+                errs = doc_errors(self.DOC, self.DOC_TEXT, entry)
+                self.assertEqual(len(errs), 1, errs)
+                self.assertIn("`tier` must be 1", errs[0])
+
+    def test_a_working_record_says_so_under_its_title_and_a_current_doc_does_not(self):
+        name = "docs/study.md"
+        record = {"path": name, "tier": 2, "unsourced": 1, "claims": []}
+        self.assertEqual(doc_errors(name, self.RECORD, record), [])
+        for text in (
+            self.RECORD.replace("> Dated working record (written 2026-12-22), not a current claim: it is not kept current.\n\n", ""),
+            self.RECORD.replace("(written 2026-12-22)", "(written in December)"),
+            self.RECORD.replace("> Dated", "Dated"),
+            # The line is under the title, not somewhere below.
+            "# A study\n\n" + "Text.\n\n" * 3 + self.RECORD.split("\n", 2)[2],
+        ):
+            with self.subTest(text=text[:60]):
+                n = c.check_claims(text, [], name, None, [], loose=True)[2]
+                errs = doc_errors(name, text, dict(record, unsourced=n))
+                self.assertEqual(len(errs), 1, errs)
+                self.assertIn("a tier 2 doc says so under its title", errs[0])
+        errs = doc_errors(name, self.RECORD, dict(record, tier=1))
+        self.assertEqual(len(errs), 1, errs)
+        self.assertIn("says tier 1", errs[0])
+        for doc in c.tier2_docs():
+            self.assertRegex("\n".join(c.read(doc).split("\n")[:6]), c.TIER2_HEADER)
+
+    def test_the_readme_and_current_docs_do_not_cite_a_working_record(self):
+        import tempfile
+        from unittest import mock
+
+        with tempfile.TemporaryDirectory(prefix="number-sources-") as d:
+            root = self.docs_tree(d, {"study": (2, self.RECORD), "guide": (1, "A guide.\n"), "old-study": (2, self.RECORD + "See study.md.\n")})
+            with mock.patch.object(c, "ROOT", root):
+                errs = []
+                c.check_docs(errs)
+                self.assertEqual(errs, [])  # a working record may cite another
+                for where, text in (("guide", "A guide; see [the study](study.md).\n"), ("guide", "A guide; see `docs/study.md`.\n")):
+                    with self.subTest(text=text):
+                        (root / f"docs/{where}.md").write_text(text)
+                        errs = []
+                        c.check_docs(errs)
+                        self.assertEqual(len(errs), 1, errs)
+                        self.assertIn("docs/guide.md cites docs/study.md, a dated working record", errs[0])
+                (root / "docs/guide.md").write_text("A guide to case-study.md and study.mdx, which are other files.\n")
+                errs = []
+                c.check_docs(errs)
+                self.assertEqual(errs, [])
+                errs = []
+                c.check_docs(errs, "The README cites docs/study.md.\n")
+                self.assertEqual(len(errs), 1, errs)
+                self.assertIn("README.md cites docs/study.md", errs[0])
+                # Nor may an expression read one.
+                errs = []
+                text = "It took 42 tries."
+                expr = "grep('docs/study.md', r'took (\\d+) tries')"
+                c.check_claims(text, [{"text": text, "checks": [{"value": "42", "expr": expr}]}], "docs/guide.md", None, errs, loose=True)
+                self.assertEqual(len(errs), 1, errs)
+                self.assertIn("reads docs/study.md, a dated working record", errs[0])
+                errs = []
+                expr = "grep('docs/guide.md', r'(A) guide') and '42'"
+                c.check_claims(text, [{"text": text, "checks": [{"value": "42", "expr": expr}]}], "docs/guide.md", None, errs, loose=True)
                 self.assertEqual(errs, [])
 
     def test_main_prints_the_counts_and_fails_on_a_doc_error(self):
@@ -571,11 +662,17 @@ class NumberSources(unittest.TestCase):
         out = io.StringIO()
         with mock.patch.object(sys, "argv", ["check_readme_numbers.py"]), contextlib.redirect_stdout(out):
             c.main()
-        docs = sum(json.loads(p.read_text())["unsourced"] for p in (ROOT / c.DOC_MANIFESTS).glob("*.json"))
-        self.assertIn(f"Unsourced numbers: README.md {MANIFEST['unsourced']}; docs/*.md {docs} in ", out.getvalue())
+        entries = [json.loads(p.read_text()) for p in (ROOT / c.DOC_MANIFESTS).glob("*.json")]
+        t1, t2 = (sum(e["unsourced"] for e in entries if e["tier"] == t) for t in (1, 2))
+        n1, n2 = (sum(e["tier"] == t for e in entries) for t in (1, 2))
+        self.assertIn(
+            f"Unsourced numbers: README.md {MANIFEST['unsourced']}; current docs (tier 1) {t1} in {n1} files; "
+            f"dated working records (tier 2, not sourced) {t2} in {n2} files",
+            out.getvalue(),
+        )
         out = io.StringIO()
         with (
-            mock.patch.object(c, "check_docs", side_effect=lambda errs: errs.append("docs/x.md: 3 unsourced numbers") or (0, 0, 3)),
+            mock.patch.object(c, "check_docs", side_effect=lambda errs, text: errs.append("docs/x.md: 3 unsourced numbers") or (0, 0, {1: 3, 2: 0}, {1: 1, 2: 0})),
             mock.patch.object(sys, "argv", ["check_readme_numbers.py"]),
             contextlib.redirect_stdout(out),
             self.assertRaises(SystemExit) as stop,

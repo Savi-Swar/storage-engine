@@ -1,6 +1,6 @@
 {
  "generated_block_source": "results/2026-12-03/ycsb.jsonl",
- "_doc": "Every README number outside the generated block and code must sit in one of these passages. Each check is expr (evaluated by scripts/check_readme_numbers.py against committed files, which it must read; result must equal value), test (the unittest that asserts the value, scripts/test_x.py::Class.test_name) or why with a kind: date, name, label and target are not measurements; unsourced is a figure, count or setting with no committed source yet. `unsourced` is the number of README numbers vouched for only by an unsourced why; the check fails if it differs either way. Each docs/*.md has the same in scripts/doc_numbers/.",
+ "_doc": "Every README number outside the generated block and code must sit in one of these passages. Each check is expr (evaluated by scripts/check_readme_numbers.py against committed files, which it must read; result must equal value), test (the unittest that asserts the value, scripts/test_x.py::Class.test_name) or why with a kind: date, target, pr, name and definition are not measurements; unsourced is a figure, count or setting with no committed source yet. `unsourced` is the number of README numbers vouched for only by an unsourced why; the check fails if it differs either way. Each docs/*.md has the same in scripts/doc_numbers/.",
  "unsourced": 47,
  "claims": [
   {
@@ -118,7 +118,7 @@
     {
      "value": "99",
      "why": "the percentile's name",
-     "kind": "name"
+     "kind": "definition"
     },
     {
      "value": "1",
@@ -196,7 +196,7 @@
     {
      "value": "PR 191",
      "why": "the election-seed change (9b3ed78, Dec 24) made after these runs",
-     "kind": "name"
+     "kind": "pr"
     }
    ]
   },
@@ -405,7 +405,7 @@
     {
      "value": "PR 191",
      "why": "the election-seed change (9b3ed78, Dec 24) made after these runs",
-     "kind": "name"
+     "kind": "pr"
     }
    ]
   },
@@ -526,7 +526,7 @@
     {
      "value": "1",
      "why": "names the 1-minute load average",
-     "kind": "name"
+     "kind": "definition"
     },
     {
      "value": "Dec 4 UTC",
@@ -812,7 +812,7 @@
     {
      "value": "PR 170",
      "why": "the scored attempt's pull request (results/fillbench/2026-12-22-fill-500k/outcome.md)",
-     "kind": "name"
+     "kind": "pr"
     },
     {
      "value": "6 unscored jobs",
@@ -835,7 +835,7 @@
     {
      "value": "PR 194",
      "why": "the second scored attempt's pull request",
-     "kind": "name"
+     "kind": "pr"
     },
     {
      "value": "2 of 6 jobs at 500k",
@@ -900,7 +900,7 @@
     {
      "value": "99",
      "why": "the percentile's name",
-     "kind": "name"
+     "kind": "definition"
     },
     {
      "value": "15",
@@ -1021,7 +1021,7 @@
     {
      "value": "1-minute",
      "why": "which load average",
-     "kind": "name"
+     "kind": "definition"
     },
     {
      "value": "2.6",
@@ -1035,7 +1035,7 @@
     {
      "value": "1-minute",
      "why": "which load average",
-     "kind": "name"
+     "kind": "definition"
     },
     {
      "value": "4.9",
@@ -1061,12 +1061,12 @@
     {
      "value": "1-minute",
      "why": "which load average",
-     "kind": "name"
+     "kind": "definition"
     },
     {
      "value": "15-minute",
      "why": "which load average",
-     "kind": "name"
+     "kind": "definition"
     },
     {
      "value": "2",
@@ -1110,7 +1110,7 @@
     {
      "value": "99.9",
      "why": "names the percentile",
-     "kind": "name"
+     "kind": "definition"
     },
     {
      "value": "2.24",
@@ -1354,7 +1354,7 @@
     {
      "value": "PR 191",
      "why": "the election-seed change (9b3ed78, Dec 24) made after these runs",
-     "kind": "name"
+     "kind": "pr"
     },
     {
      "value": "Dec 24",
@@ -2369,12 +2369,12 @@
     {
      "value": "19",
      "why": "pull request number",
-     "kind": "name"
+     "kind": "pr"
     },
     {
      "value": "20",
      "why": "pull request number",
-     "kind": "name"
+     "kind": "pr"
     },
     {
      "value": "24",
@@ -2566,7 +2566,7 @@
     {
      "value": "14",
      "why": "pull request number",
-     "kind": "name"
+     "kind": "pr"
     }
    ]
   },
@@ -2768,7 +2768,7 @@
     {
      "value": "10",
      "why": "the protocol's top-10 capture, a count",
-     "kind": "name"
+     "kind": "definition"
     }
    ]
   },
@@ -2905,7 +2905,7 @@
     {
      "value": "42",
      "why": "pull request number",
-     "kind": "name"
+     "kind": "pr"
     },
     {
      "value": "64",
@@ -2927,12 +2927,12 @@
     {
      "value": "19",
      "why": "pull request number",
-     "kind": "name"
+     "kind": "pr"
     },
     {
      "value": "20",
      "why": "pull request number",
-     "kind": "name"
+     "kind": "pr"
     },
     {
      "value": "47520384704",
@@ -3031,7 +3031,7 @@
     {
      "value": "35",
      "why": "pull request number",
-     "kind": "name"
+     "kind": "pr"
     }
    ]
   },
@@ -3053,7 +3053,7 @@
     {
      "value": "19",
      "why": "PR number",
-     "kind": "name"
+     "kind": "pr"
     },
     {
      "value": "15",
@@ -3097,7 +3097,7 @@
     {
      "value": "PR 56",
      "why": "the pull request that makes this change",
-     "kind": "name"
+     "kind": "pr"
     },
     {
      "value": "same 200 seeds pass",
@@ -3111,7 +3111,7 @@
     {
      "value": "pull/56",
      "why": "link to the pull request that makes this change",
-     "kind": "name"
+     "kind": "pr"
     }
    ]
   },
@@ -3157,7 +3157,7 @@
     {
      "value": "L0 to L1",
      "why": "level names, not measurements",
-     "kind": "name"
+     "kind": "definition"
     },
     {
      "value": "2026-12-07T1300Z",
@@ -3184,7 +3184,7 @@
     {
      "value": "PR 57",
      "why": "the pull request that changes the engine after this slot",
-     "kind": "name"
+     "kind": "pr"
     },
     {
      "value": "partial slot",
@@ -3732,7 +3732,7 @@
     {
      "value": "PR 57",
      "why": "the pull request that changes the engine after this slot",
-     "kind": "name"
+     "kind": "pr"
     },
     {
      "value": "2.50 and 2.29",
@@ -4758,7 +4758,7 @@
     {
      "value": "125",
      "why": "number of the pull request that fixed it",
-     "kind": "name"
+     "kind": "pr"
     }
    ]
   },
@@ -4768,7 +4768,7 @@
     {
      "value": "125",
      "why": "number of the pull request that fixed it",
-     "kind": "name"
+     "kind": "pr"
     }
    ]
   },
@@ -4792,7 +4792,7 @@
     {
      "value": "126",
      "why": "pull request number",
-     "kind": "name"
+     "kind": "pr"
     },
     {
      "value": "36",
@@ -4834,7 +4834,7 @@
     {
      "value": "127",
      "why": "pull request number",
-     "kind": "name"
+     "kind": "pr"
     },
     {
      "value": "36",
@@ -5457,7 +5457,7 @@
     {
      "value": "PR 194",
      "why": "pull request number",
-     "kind": "name"
+     "kind": "pr"
     }
    ]
   },
@@ -5528,7 +5528,7 @@
     {
      "value": "PR 193",
      "why": "pull request number (it made min-overlap the default file pick)",
-     "kind": "name"
+     "kind": "pr"
     }
    ]
   },
@@ -5543,7 +5543,7 @@
     {
      "value": "PR 201",
      "why": "pull request number",
-     "kind": "name"
+     "kind": "pr"
     }
    ]
   },
@@ -5618,7 +5618,7 @@
     {
      "value": "PR 201",
      "why": "pull request number",
-     "kind": "name"
+     "kind": "pr"
     },
     {
      "value": "500k",
@@ -5771,7 +5771,7 @@
     {
      "value": "PR 194",
      "why": "pull request number (the write-path change merged after the 12 jobs ran; their commit is in results/amp-20/2026-12-24-retry/outcome.md)",
-     "kind": "name"
+     "kind": "pr"
     }
    ]
   },
@@ -5968,7 +5968,7 @@
     {
      "value": "197",
      "why": "pull request number of the log fix",
-     "kind": "name"
+     "kind": "pr"
     }
    ]
   },
@@ -5993,7 +5993,7 @@
     {
      "value": "197",
      "why": "pull request number",
-     "kind": "name"
+     "kind": "pr"
     }
    ]
   },
@@ -6023,7 +6023,7 @@
     {
      "value": "197",
      "why": "pull request number",
-     "kind": "name"
+     "kind": "pr"
     }
    ]
   },
@@ -6048,12 +6048,12 @@
     {
      "value": "PR 94",
      "why": "the pull request that makes this change",
-     "kind": "name"
+     "kind": "pr"
     },
     {
      "value": "pull/94",
      "why": "link to the pull request that makes this change",
-     "kind": "name"
+     "kind": "pr"
     }
    ]
   },
@@ -6078,7 +6078,7 @@
     {
      "value": "197",
      "why": "pull request number",
-     "kind": "name"
+     "kind": "pr"
     }
    ]
   },
@@ -6187,7 +6187,7 @@
     {
      "value": "PR 201",
      "why": "pull request number",
-     "kind": "name"
+     "kind": "pr"
     }
    ]
   },
@@ -6300,7 +6300,7 @@
       {
        "value": "5",
        "why": "a prediction's number in prediction.md or this addendum",
-       "kind": "label"
+       "kind": "name"
       },
       {
        "value": "0",
@@ -6314,7 +6314,7 @@
       {
        "value": "10",
        "why": "a prediction's number in prediction.md or this addendum",
-       "kind": "label"
+       "kind": "name"
       },
       {
        "value": "0",
@@ -6328,7 +6328,7 @@
       {
        "value": "13",
        "why": "a prediction's number in prediction.md or this addendum",
-       "kind": "label"
+       "kind": "name"
       },
       {
        "value": "16",
@@ -6342,12 +6342,12 @@
       {
        "value": "11",
        "why": "a prediction's number in prediction.md or this addendum",
-       "kind": "label"
+       "kind": "name"
       },
       {
        "value": "18",
        "why": "a prediction's number in prediction.md or this addendum",
-       "kind": "label"
+       "kind": "name"
       },
       {
        "value": "2,097,152",
@@ -6361,7 +6361,7 @@
       {
        "value": "6",
        "why": "a prediction's number in prediction.md or this addendum",
-       "kind": "label"
+       "kind": "name"
       },
       {
        "value": "0.481",
@@ -6379,7 +6379,7 @@
       {
        "value": "9",
        "why": "a prediction's number in prediction.md or this addendum",
-       "kind": "label"
+       "kind": "name"
       },
       {
        "value": "6,344,104",
@@ -6413,7 +6413,7 @@
       {
        "value": "6",
        "why": "a prediction's number in prediction.md or this addendum",
-       "kind": "label"
+       "kind": "name"
       }
      ]
     }
