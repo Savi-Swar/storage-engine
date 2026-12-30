@@ -357,6 +357,14 @@ class NumberSources(unittest.TestCase):
         self.assertEqual(small([bare, pinned]), ([], 0))
         self.assertEqual(small([pinned, bare]), ([], 0))
         self.assertEqual(small([open_, dict(open_)]), ([], 1))
+        # Two passages over one number: the better-vouched one counts,
+        # whichever comes first in the manifest.
+        wide = {"text": "It took 42 tries.", "checks": [open_]}
+        narrow = {"text": "42 tries", "checks": [goal]}
+        for claims in ([wide, narrow], [narrow, wide]):
+            errs = []
+            n = c.check_claims("It took 42 tries.", claims, "note.md", None, errs)[2]
+            self.assertEqual((errs, n), ([], 0))
         # A passage that occurs twice counts its numbers twice.
         twice = "It took 42 tries. Again: It took 42 tries."
         errs = []
@@ -550,6 +558,18 @@ class NumberSources(unittest.TestCase):
         ):
             with self.subTest(bad=bad):
                 self.assertFalse(c.test_exists(bad))
+        # Only a test module counts, whatever a script's classes are called.
+        import tempfile
+        from unittest import mock
+
+        with tempfile.TemporaryDirectory(prefix="number-sources-") as d:
+            (Path(d) / "scripts").mkdir()
+            body = "class Pins:\n    def test_it(self):\n        pass\n"
+            (Path(d) / "scripts/test_pins.py").write_text(body)
+            (Path(d) / "scripts/pins.py").write_text(body)
+            with mock.patch.object(c, "ROOT", Path(d)):
+                self.assertTrue(c.test_exists("scripts/test_pins.py::Pins.test_it"))
+                self.assertFalse(c.test_exists("scripts/pins.py::Pins.test_it"))
         text = self.DOC_TEXT + "\nIt read 1 file.\n"
         entry = dict(self.DOC_ENTRY, claims=[{"text": "It read 1 file.", "checks": [{"value": "1", "test": f"{here}::NumberSources.test_gone"}]}])
         errs = doc_errors(self.DOC, text, entry)

@@ -472,7 +472,7 @@ TIER2_HEADER = re.compile(
 _MONTH = r"(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*"
 LITERAL_FORMS = (
     ("date", "an ISO date, with or without a UTC time", r"(?<![\w.-])20\d\d-\d\d-\d\d(?:T\d\d:\d\d(?::\d\d)?Z)?(?![\w-])"),
-    ("date", "a month and a day, with or without the year", r"\b" + _MONTH + r"\.? \d{1,2}(?:, 20\d\d)?(?![\w,.]*\d)"),
+    ("date", "a month and a day, with or without the year", r"\b" + _MONTH + r"\.? \d{1,2}(?:, 20\d\d)?"),
     ("date", "a UTC time of day", r"(?<![\w.:])\d{1,2}:\d\d(?::\d\d)?Z(?!\w)"),
     ("name", "a pull request number", r"\bPRs? #?\d+\b"),
     ("name", "an Actions run or job id: 11 or 12 digits, not a round count", r"(?<![\w.,-])(?!10+\b)\d{11,12}(?![\w.,]*\d)\b"),
@@ -636,7 +636,7 @@ def test_exists(ref):
     return bool(cls and re.search(rf"^    def {m.group(3)}\(", cls.group(), re.MULTILINE))
 
 
-# How well a number is vouched for; the best of its checks counts.
+# How well a number is vouched for. Across passages the best counts.
 NONE, UNSOURCED, LITERAL, SOURCED = 0, 1, 2, 3
 
 
@@ -647,7 +647,7 @@ def check_claims(text, claims, label, region, errors, loose=False):
     one inside a date or an identifier (LITERAL_FORMS) as that literal.
     Returns (checks, expressions, unsourced numbers)."""
     spans = exempt_spans(text)
-    forms = literal_form_spans(text) if loose else []
+    forms = literal_form_spans(text)
     records = tier2_docs()
     norm, idx = normalise(text)
     state = bytearray(len(text))
@@ -736,8 +736,6 @@ def check_claims(text, claims, label, region, errors, loose=False):
                     if p <= s and e <= p + len(value):
                         if len(value) > width[n]:
                             width[n], vouched[n] = len(value), level
-                        elif len(value) == width[n]:
-                            vouched[n] = max(vouched[n], level)
         for n, (_, _, tok) in enumerate(nums):
             if vouched[n] == NONE:
                 errors.append(
