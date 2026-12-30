@@ -267,6 +267,8 @@ class OnDec16Jobs(Fixture):
         self.assertFalse(self.s.score()["predictions"]["P4"]["held"])
 
     def test_the_fixture_runs_at_another_commit_than_c199890s_code(self):
+        if self.s.code_as_base(self.s.BASE_COMMIT) is None:
+            self.skipTest("git cannot compare here (an archive copy or a shallow clone)")
         self.assertIs(self.s.score()["code_as_c199890"], False)
 
     def test_a_dispatched_job_cannot_go_missing(self):
