@@ -195,3 +195,20 @@ Three clarifications. No band, threshold or scored command changes.
 - **Y7 counts every job that ran.** That includes a job that failed Y7 and
   was replaced, so a passing replacement still leaves Y7 missed. A
   replacement restores the workload's figures for Y1 to Y6, not Y7.
+
+## Addendum, Dec 30 05:15 UTC (before the pin, Verifier 1's read of cf23344)
+
+Two corrections to the first addendum. No band, threshold or scored
+command changes.
+
+- **The dry run runs two rounds, not one.** Each job script alternates
+  which engine runs first by round, and the summary scripts need both
+  orders, so one round can never produce a summary. Verifier 1 confirmed
+  this on the Dec jobs' round-1 rows. `dry.sh` now copies each job script
+  with `ROUNDS=2` (still two changed lines, with the same operation counts),
+  and passes when all three RESULT lines read
+  `rc=0 rows=8 runs_failed=0 summary=ok`.
+- **Replacements come after all six first jobs.** The waves of point 3 go
+  out A to F, and a replacement for a failed job is dispatched only after
+  all six first jobs are out. The first six in `dispatched.txt` are then
+  A to F once each, as `check_stopping` requires.

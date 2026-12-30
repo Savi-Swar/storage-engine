@@ -574,7 +574,7 @@ class PredictionText(unittest.TestCase):
 
 
 class DryRun(unittest.TestCase):
-    """dry.sh changes each job script in two lines and checks 1 round's rows."""
+    """dry.sh changes each job script in two lines and checks 2 rounds' rows."""
 
     @classmethod
     def setUpClass(cls):
@@ -585,7 +585,7 @@ class DryRun(unittest.TestCase):
     def edited(self, src):
         lines = (ROOT / src).read_text().splitlines()
         subs = [
-            ("ROUNDS=6", "ROUNDS=1", True),
+            ("ROUNDS=6", "ROUNDS=2", True),
             ("  A) OPS=17000000 ;;", "  A) OPS=1000000 ;;", True),
             ("OPS=40000000", "OPS=2000000", True),
         ]
@@ -603,20 +603,20 @@ class DryRun(unittest.TestCase):
             with self.subTest(src=src):
                 changed = self.edited(src)
                 self.assertEqual(len(changed), 2, changed)
-                self.assertIn(("ROUNDS=6", "ROUNDS=1"), changed)
+                self.assertIn(("ROUNDS=6", "ROUNDS=2"), changed)
 
     def test_the_sed_line_is_the_one_tested(self):
         self.assertIn(
-            "sed -e 's/^ROUNDS=6$/ROUNDS=1/' -e 's/A) OPS=17000000 ;;/A) OPS=1000000 ;;/'"
+            "sed -e 's/^ROUNDS=6$/ROUNDS=2/' -e 's/A) OPS=17000000 ;;/A) OPS=1000000 ;;/'"
             " -e 's/^OPS=40000000$/OPS=2000000/'",
             self.dry,
         )
 
-    def test_one_round_writes_four_rows(self):
-        # 1 round x 2 cells x 2 engines; the scorer's ROWS is 6 rounds' worth.
+    def test_two_rounds_write_eight_rows(self):
+        # 2 rounds x 2 cells x 2 engines; the scorer's ROWS is 6 rounds' worth.
         self.assertEqual(self.s.ROWS, 6 * 2 * 2)
-        self.assertIn('[ "$rows" = 4 ]', self.dry)
-        self.assertIn("rc=0 rows=4 runs_failed=0 summary=ok", self.text)
+        self.assertIn('[ "$rows" = 8 ]', self.dry)
+        self.assertIn("rc=0 rows=8 runs_failed=0 summary=ok", self.text)
 
     def test_the_dry_run_covers_each_script(self):
         for src in set(self.s.SCRIPT.values()):
@@ -807,6 +807,59 @@ class SecondAddendum(unittest.TestCase):
             text,
         )
         self.assertIn("a passing replacement still leaves Y7 missed", text)
+
+
+class DryRunSummaries(unittest.TestCase):
+    """The summary scripts on a Dec job cut to its first rounds: two rounds
+    (both orders) summarise, one round cannot. So dry.sh's gate can pass."""
+
+    def cut(self, w, rounds):
+        s = load()
+        src = None
+        for jobs in s.BASE.values():
+            for folder, j in jobs:
+                if j == XEON_JOB[w]:
+                    src = ROOT / "results" / folder / "runner" / j
+        tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, tmp)
+        d = tmp / "job"
+        shutil.copytree(src, d)
+        keep = {f"r{r}-" for r in range(1, rounds + 1)}
+        for r in (d / "rows").glob("*.json"):
+            if not any(r.name.startswith(k) for k in keep):
+                r.unlink()
+        lines = (d / "runs.tsv").read_text().splitlines(keepends=True)
+        (d / "runs.tsv").write_text(
+            lines[0]
+            + "".join(x for x in lines[1:] if any(x.startswith(k) for k in keep))
+        )
+        return s.table(w), d
+
+    def test_two_rounds_summarise(self):
+        for w in "ABC":
+            with self.subTest(w=w):
+                t, d = self.cut(w, 2)
+                data = t.load(d)
+                self.assertEqual(len(data["rows"]), 8)
+                self.assertEqual(data["failed"], [])
+                json.dumps(t.summarise(data))
+
+    def test_one_round_cannot(self):
+        for w in "ABC":
+            with self.subTest(w=w):
+                t, d = self.cut(w, 1)
+                with self.assertRaises(statistics.StatisticsError):
+                    t.summarise(t.load(d))
+
+
+class ThirdAddendum(unittest.TestCase):
+    def test_wording(self):
+        text = flat((DIR / "prediction.md").read_text())
+        self.assertIn("copies each job script with `ROUNDS=2`", text)
+        self.assertIn(
+            "a replacement for a failed job is dispatched only after all six first jobs are out",
+            text,
+        )
 
 
 if __name__ == "__main__":
