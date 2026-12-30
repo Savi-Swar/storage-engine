@@ -149,12 +149,31 @@ class Note(unittest.TestCase):
             self.assertIn(t, plan)
 
     def test_the_attempt_count_agrees_with_the_readme(self):
-        self.assertIn("This was the third attempt at the 500k writes/s row", N)
+        self.assertIn(
+            "This was the third attempt at the 500k writes/s row, after PR 170 and "
+            "PR 194. The plan and the job script call it attempt 4 because they "
+            "count PR 201, which was scored as a throughput change",
+            N,
+        )
         readme = flat((ROOT / "README.md").read_text())
         self.assertIn("one scored attempt (PR 170)", readme)
         self.assertIn("second scored attempt on Dec 24 (PR 194)", readme)
         self.assertIn("not as an attempt at the row ([PR 201]", readme)
         self.assertIn("a third attempt, the WAL write outside the writer lock", readme)
+
+    def test_the_microbench_caveat_stands(self):
+        """The Python microbench cannot separate the kernel's lock from the
+        interpreter's; the note must keep saying so."""
+        for phrase in (
+            "A likely cause, not measured here: on Linux, ext4",
+            "The microbenchmark is consistent with that but cannot show it.",
+            "it runs Python threads, which share one interpreter lock, and each "
+            "write also takes a Python lock.",
+            "would not have stayed flat even if the kernel wrote in parallel. The "
+            "verdict does not rest on it.",
+            "The engine's own counters show where the time went.",
+        ):
+            self.assertIn(phrase, N)
 
     def test_direction_words_follow_the_figures(self):
         self.assertTrue(all(j["pwrite_rose_1_to_4"] for j in JOBS))
