@@ -47,6 +47,13 @@ class StaleCitations(unittest.TestCase):
                 readme,
             )
 
+    def test_a_longer_day_in_scope_does_not_date_the_older_pass(self):
+        # "Dec 30" contains "Dec 3"; stale_citations must still flag the Dec 3 file.
+        readme = "## Results\n\nMeasured on Dec 30.\n\n### Gaps\n\nC is 1.28x behind.\n"
+        got = rk.stale_citations(readme, [claim("C is 1.28x behind.", OLD)])
+        self.assertEqual(len(got), 1)
+        self.assertIn("say 'Dec 3'", got[0])
+
     def test_a_date_in_another_subsection_or_after_the_passage_does_not_count(self):
         for readme in (
             "## Results\n\n### Earlier\n\nDec 3 was cold.\n\n### Gaps\n\nC is 1.28x behind.\n",
