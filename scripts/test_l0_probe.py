@@ -115,11 +115,31 @@ class L0Probe(unittest.TestCase):
         self.assertEqual(
             failed, ["results/amp-20/2026-12-23-scored/scored/a-4/logs/tests.log"]
         )
+        logs = [p for p in runs if Path(p).name == "bench-tests.log"]
+        fill = sum(p.startswith("results/fillbench/") for p in logs)
+        ycsb = [p for p in logs if p.startswith("results/2026-12-30-ycsb-h2h-main/")]
+        self.assertEqual(fill + len(ycsb), names["bench-tests.log"])
+        ycsb = len(ycsb)
         self.says(
             f"The test's line is in {len(runs)} saved runs under `results/` ({names['bench-tests.txt']} `bench-tests.txt`, "
             f"{names['offload-log.txt']} fillbench `offload-log.txt`, {names['tests.log']} amp-20 `tests.log`, "
-            f"{names['bench-tests.log']} fillbench `bench-tests.log`; "
+            f"{fill} fillbench and {ycsb} YCSB `bench-tests.log`; "
             f"`offload.log` copies of the same lines are not counted): {len(failed)} failure in {len(runs)}."
+        )
+
+    def test_the_ycsb_logs(self):
+        # The Dec 30 YCSB rerun's 6 scored jobs ran the bench tests first.
+        logs = sorted(
+            (ROOT / "results/2026-12-30-ycsb-h2h-main/runner").glob(
+                "*/logs/bench-tests.log"
+            )
+        )
+        self.assertEqual(len(logs), 6)
+        for f in logs:
+            self.assertIn(f"{TEST} ... ok", f.read_text(errors="replace"))
+        self.says(
+            f"The {len(logs)} YCSB `bench-tests.log` files are the Dec 30 YCSB rerun's "
+            f"{len(logs)} scored jobs (`results/2026-12-30-ycsb-h2h-main/`), added later; all passed."
         )
 
     def test_the_failure(self):

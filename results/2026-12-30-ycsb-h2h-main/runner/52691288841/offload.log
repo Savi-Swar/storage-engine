@@ -1,0 +1,38 @@
+repo Savi-Swar/storage-engine commit af94e371173faf9ee61d340969c26f7908f0e31d
+runner x86_64 nproc 4 mem 15G
+cmd: rustup toolchain install 1.100.1 --profile minimal > /dev/null 2>&1 && RUSTUP_TOOLCHAIN=1.100.1 bash results/2026-12-16-c-at-vcpus/job.sh
+---
+CPU(s):                                  4
+Model name:                              AMD EPYC 7763 64-Core Processor
+Thread(s) per core:                      2
+Core(s) per socket:                      2
+Hypervisor vendor:                       Microsoft
+commit af94e371173faf9ee61d340969c26f7908f0e31d, cells C4 C8, rounds 6, ops 40000000
+no crc32c.cc compile line in cc's output
+test result: ok. 34 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.81s
+== c++
+c++ (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0
+== rustc
+--
+== RUSTFLAGS
+-C target-cpu=x86-64-v3 -C target-feature=+pclmulqdq
+--
+2026/12/30-06:10:34.350165 7547 Fast CRC32 supported: Supported on x86
+  checksum: 4
+round 1 (o l; C4 C8) done, failed so far 0, load 7.72 5.38 3.03
+round 2 (l o; C4 C8) done, failed so far 0, load 6.94 5.66 3.57
+round 3 (o l; C8 C4) done, failed so far 0, load 4.94 5.75 4.05
+round 4 (l o; C8 C4) done, failed so far 0, load 5.60 5.93 4.48
+round 5 (o l; C4 C8) done, failed so far 0, load 7.32 6.15 4.81
+round 6 (l o; C4 C8) done, failed so far 0, load 7.03 6.19 5.06
+failed runs 0
+C4: floors rate 8.0%, read p99 7.3%; this engine faster; this engine's read p99 lower
+  o_first: ops/s RocksDB 8.677e+05 this 1.164e+06 ratio 1.342; read p99 RocksDB 9.823 this 8.175 ratio 0.825
+  l_first: ops/s RocksDB 8.837e+05 this 1.161e+06 ratio 1.334; read p99 RocksDB 9.975 this 8.155 ratio 0.824
+C8: floors rate 7.3%, read p99 20.7%; this engine faster; this engine's read p99 higher
+  o_first: ops/s RocksDB 8.757e+05 this 1.184e+06 ratio 1.323; read p99 RocksDB 10.12 this 20.25 ratio 2.036
+  l_first: ops/s RocksDB 8.683e+05 this 1.178e+06 ratio 1.317; read p99 RocksDB 10.23 this 21.14 ratio 2.066
+failed runs: 0
+--- reaped 0 process(es) left in the command's group
+--- alive after the group kill: 0
+--- rc=0 seconds=1718
