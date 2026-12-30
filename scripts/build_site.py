@@ -19,6 +19,7 @@ import html
 import json
 import re
 import shutil
+import statistics
 import subprocess
 import sys
 from pathlib import Path
@@ -365,13 +366,15 @@ def scorecard() -> tuple[str, list[str]]:
                 status("pending"),
             ]
         )
-    fo = (load("results/evidence/summary.json") or {}).get("failover")
+    # The raw runs, not summary.json's nearest-rounded figures: latencies round up.
+    fo_path = ROOT / "results/evidence/cluster-failover.jsonl"
+    fo = [json.loads(x)["first_write_ms"] for x in fo_path.read_text().splitlines()] if fo_path.exists() else []
     if fo:
         R.append(
             [
                 "Failover under 2 s",
-                f"first write after a leader stop: median {fo['first_write_ms_median']} ms, max {fo['first_write_ms_max']} ms over {fo['runs']} runs (3 nodes, localhost; Dec 3, before PR 191 changed the election seed)",
-                status("met" if fo["first_write_ms_max"] < 2000 else "miss"),
+                f"first write after a leader stop: median {up(statistics.median(fo), '.0f')} ms, max {up(max(fo), '.0f')} ms over {len(fo)} runs (3 nodes, localhost; Dec 3, before PR 191 changed the election seed)",
+                status("met" if max(fo) < 2000 else "miss"),
             ]
         )
     full = campaign("txn-50h")

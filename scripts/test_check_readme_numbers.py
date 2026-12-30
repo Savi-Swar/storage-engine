@@ -59,12 +59,12 @@ class CheckReadmeNumbers(unittest.TestCase):
 
     def test_number_changed_in_prose_fails(self):
         text = README.replace(
-            "median 120 ms, 64 to 591 ms", "median 65 ms, 64 to 591 ms"
+            "median 120 ms, 65 to 592 ms", "median 66 ms, 65 to 592 ms"
         )
         errs = errors(text)
         # The edited passage no longer matches, so its numbers are unmapped.
         self.assertTrue(any("manifest passage not in README" in e for e in errs))
-        self.assertTrue(any("unmapped number '65'" in e for e in errs))
+        self.assertTrue(any("unmapped number '66'" in e for e in errs))
 
     def test_value_disagreeing_with_data_fails(self):
         text = README.replace("703 writes and 704 reads", "803 writes and 704 reads")
@@ -106,6 +106,24 @@ def with_claim(text, expr, value):
 
 class RoundingRule(unittest.TestCase):
     """Round against this engine, never to its favour (Dec 30)."""
+
+    def test_no_check_reads_evidence_figures_already_rounded_to_the_nearest(self):
+        # evidence_summary.py writes these with round(); a check must read the raw run instead.
+        rounded = [f"['{k}']" for k in ("first_write_ms_median", "first_write_ms_min", "first_write_ms_max", "bytes_per_row", "compression_ratio", "write_amplification")]
+        manifest = json.loads((ROOT / "scripts/readme_numbers.json").read_text())
+        for claim in manifest["claims"]:
+            for ch in [claim, *claim.get("checks", [])]:
+                e = ch.get("expr", "")
+                if "results/evidence/summary.json" in e:
+                    self.assertFalse([r for r in rounded if r in e], ch.get("value", claim["text"][:60]))
+
+    def test_short_phase_ycsb_figures_stay_out(self):
+        """The Dec 16 fillbench run's YCSB A and B phases lasted 0.91 to 4.12 s; the
+        40M-operation and 4-thread runs replace them (results/2026-12-16-rocksdb-reads-hwcrc/outcome.md)."""
+        text = " ".join(README.split())
+        self.assertNotIn("3.98x to 5.66x", text)
+        self.assertNotIn("YCSB A ran at 1.21x to 1.42x", text)
+        self.assertIn("that run's YCSB A and B run phases lasted a few seconds at most, too short to trust", text)
 
     def test_down_and_up_round_one_way(self):
         self.assertEqual(c.down(1.2971, ".2f"), "1.29")

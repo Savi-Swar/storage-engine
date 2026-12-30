@@ -80,6 +80,10 @@ class BuildSite(unittest.TestCase):
         sec = self.page.split("<h3>Transactional Jepsen runs", 1)[1].split("</table>", 1)[0]
         self.assertIn(f"<td>{r['params']['seed']}</td><td>94</td>", sec)
 
+    def test_failover_reads_the_raw_runs_rounded_up(self):
+        # summary.json holds 120 and 591 (nearest); the runs' median and max are 119.65 and 591.3.
+        self.assertIn("first write after a leader stop: median 120 ms, max 592 ms over 10 runs", self.page)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -532,7 +532,7 @@ class Committed(unittest.TestCase):
             f"E at {rg([E6], 'E4', 'rate')} on the Xeon 6975P-C and {rg([E83], 'E4', 'rate')} on a Xeon Platinum 8370C, "
             f"and F at {rg([F6], 'F4', 'rate')} on the Xeon 6975P-C and {rg([F74], 'F4', 'rate')} on an AMD EPYC 9V74. "
             f"With B, C and D, RocksDB is therefore within 1.5x of this engine's ops/s on every YCSB workload at threads = vCPUs on these CPU models, "
-            f"the lowest ratio {rm['lowest']['ratio']:.2f}x (B on the Xeon 6975P-C, RocksDB at {rm['lowest']['rocksdb_over_this']:.2f} times this engine's rate). "
+            f"the lowest ratio {down(rm['lowest']['ratio'], '.2f')}x (B on the Xeon 6975P-C, RocksDB at {up(rm['lowest']['rocksdb_over_this'], '.2f')} times this engine's rate). "
             f"This engine's A read p99 was {rg([A6a, A6b], 'A4', 'read_p99')} RocksDB's on the Xeon 6975P-C, higher beyond the noise, "
             f"and {rg([A77], 'A4', 'read_p99')} on the EPYC 7763, no difference beyond that cell's {self.c4(A77)['floors']['read_p99']:.0%} floor",
             readme,

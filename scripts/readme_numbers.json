@@ -153,7 +153,7 @@
     },
     {
      "value": "120",
-     "expr": "str(load('results/evidence/summary.json')['failover']['first_write_ms_median'])"
+     "expr": "up(median([r['first_write_ms'] for r in jsonl('results/evidence/cluster-failover.jsonl')]), '.0f')"
     },
     {
      "value": "10",
@@ -301,19 +301,19 @@
    ]
   },
   {
-   "text": "25.2 B/row with LZ4 (1.63x) and write amplification 2.2.",
+   "text": "25.2 B/row with LZ4 (1.62x) and write amplification 2.3.",
    "checks": [
     {
      "value": "25.2",
-     "expr": "str(load('results/evidence/summary.json')['tickload']['bytes_per_row'])"
+     "expr": "up(load('results/evidence/tickload/1796336142.json')['on_disk_bytes_per_row'], '.1f')"
     },
     {
-     "value": "1.63",
-     "expr": "str(load('results/evidence/summary.json')['tickload']['compression_ratio'])"
+     "value": "1.62",
+     "expr": "down(load('results/evidence/tickload/1796336142.json')['compression_ratio'], '.2f')"
     },
     {
-     "value": "2.2",
-     "expr": "str(load('results/evidence/summary.json')['tickload']['write_amplification'])"
+     "value": "2.3",
+     "expr": "up(load('results/evidence/tickload/1796336142.json')['write_amplification'], '.1f')"
     }
    ]
   },
@@ -344,19 +344,19 @@
    ]
   },
   {
-   "text": "(first write after the stop, measured Dec 3, before PR 191: median 120 ms, 64 to 591 ms over 10 runs, asserted under 2 s,",
+   "text": "(first write after the stop, measured Dec 3, before PR 191: median 120 ms, 65 to 592 ms over 10 runs, asserted under 2 s,",
    "checks": [
     {
      "value": "120",
-     "expr": "str(load('results/evidence/summary.json')['failover']['first_write_ms_median'])"
+     "expr": "up(median([r['first_write_ms'] for r in jsonl('results/evidence/cluster-failover.jsonl')]), '.0f')"
     },
     {
-     "value": "64",
-     "expr": "str(load('results/evidence/summary.json')['failover']['first_write_ms_min'])"
+     "value": "65",
+     "expr": "up(min([r['first_write_ms'] for r in jsonl('results/evidence/cluster-failover.jsonl')]), '.0f')"
     },
     {
-     "value": "591",
-     "expr": "str(load('results/evidence/summary.json')['failover']['first_write_ms_max'])"
+     "value": "592",
+     "expr": "up(max([r['first_write_ms'] for r in jsonl('results/evidence/cluster-failover.jsonl')]), '.0f')"
     },
     {
      "value": "10",
@@ -600,7 +600,7 @@
     },
     {
      "value": "3.5",
-     "expr": "f(median(ticks(100000000, 'write_amplification')), '.1f')"
+     "expr": "up(median(ticks(100000000, 'write_amplification')), '.1f')"
     },
     {
      "value": "5.8",
@@ -1075,7 +1075,7 @@
    ]
   },
   {
-   "text": "Read-only C is 1.28x behind on the median and the ranges do not overlap; its run-to-run spread is 23% here against RocksDB's 1%. D (reads skewed to recent inserts) is 0.89x on the median,",
+   "text": "Read-only C is 1.28x behind on the median and the ranges do not overlap; its run-to-run spread is 23% here against RocksDB's 1%. D (reads skewed to recent inserts) is 0.90x on the median,",
    "checks": [
     {
      "value": "1.28",
@@ -1090,8 +1090,8 @@
      "expr": "f(spread(cell(jsonl('results/2026-12-03/ycsb.jsonl'), 'rocksdb', 'c', 'run.ops_per_sec')) * 100, '.0f')"
     },
     {
-     "value": "0.89",
-     "expr": "f(cellmed(jsonl('results/2026-12-03/ycsb.jsonl'), 'rocksdb', 'd', 'run.ops_per_sec') / cellmed(jsonl('results/2026-12-03/ycsb.jsonl'), 'lsm', 'd', 'run.ops_per_sec'), '.2f')"
+     "value": "0.90",
+     "expr": "up(cellmed(jsonl('results/2026-12-03/ycsb.jsonl'), 'rocksdb', 'd', 'run.ops_per_sec') / cellmed(jsonl('results/2026-12-03/ycsb.jsonl'), 'lsm', 'd', 'run.ops_per_sec'), '.2f')"
     }
    ]
   },
@@ -1105,15 +1105,15 @@
    ]
   },
   {
-   "text": "3.9 and 4.1 writes per syscall in the 8-thread load records at 1000 B and 100 B values,",
+   "text": "3.9 and 4.0 writes per syscall in the 8-thread load records at 1000 B and 100 B values,",
    "checks": [
     {
      "value": "3.9",
-     "expr": "f(sel(jsonl('results/2026-12-03/ycsb.jsonl'), engine='lsm', workload='load', value_size=1000)[0]['records'] / sel(jsonl('results/2026-12-03/ycsb.jsonl'), engine='lsm', workload='load', value_size=1000)[0]['engine_stats']['group_commits'], '.1f')"
+     "expr": "down(sel(jsonl('results/2026-12-03/ycsb.jsonl'), engine='lsm', workload='load', value_size=1000)[0]['records'] / sel(jsonl('results/2026-12-03/ycsb.jsonl'), engine='lsm', workload='load', value_size=1000)[0]['engine_stats']['group_commits'], '.1f')"
     },
     {
-     "value": "4.1",
-     "expr": "f(sel(jsonl('results/2026-12-03/ycsb.jsonl'), engine='lsm', workload='load', value_size=100)[0]['records'] / sel(jsonl('results/2026-12-03/ycsb.jsonl'), engine='lsm', workload='load', value_size=100)[0]['engine_stats']['group_commits'], '.1f')"
+     "value": "4.0",
+     "expr": "down(sel(jsonl('results/2026-12-03/ycsb.jsonl'), engine='lsm', workload='load', value_size=100)[0]['records'] / sel(jsonl('results/2026-12-03/ycsb.jsonl'), engine='lsm', workload='load', value_size=100)[0]['engine_stats']['group_commits'], '.1f')"
     },
     {
      "value": "8",
@@ -1549,7 +1549,7 @@
    "checks": [
     {
      "value": "10.49",
-     "expr": "f(load('results/columnar/load-1796404315.json')['on_disk_bytes_per_row'], '.2f')"
+     "expr": "up(load('results/columnar/load-1796404315.json')['on_disk_bytes_per_row'], '.2f')"
     },
     {
      "value": "7.56",
@@ -2985,7 +2985,7 @@
    ]
   },
   {
-   "text": "`fillseq` and `fillrandom` against RocksDB (8 client threads; 100 B and 1000 B values; `scripts/fillbench.sh`, method and per-cell table in [docs/fillbench.md](docs/fillbench.md)): this engine, as it was before PR 57's trivial-move change, writes at 0.58x to 0.69x RocksDB's rate, with 1.06x to 1.66x its write amplification. Each engine has 3 runs per cell, and the summary script calls RocksDB faster in all 4 cells (the throughput ranges do not overlap). 13 of 24 runs started with the memory compressor above the harness's 4 GB gate and are flagged; in every cell each unflagged RocksDB run (4 of 12) is still faster than every run of this engine. On fillseq most of the extra writes were L0 to L1 compactions that merged files a trivial move could pass down unchanged. PR 57 adds that move. In a later, partial slot (`results/fillbench/2026-12-07T1425Z/`: 19 of 24 steps, stopped at its 45-minute cap; the 5 steps not run are fillseq 1000 B RocksDB rep 3 and rep 3 of both engines on both fillrandom cells), fillseq write amplification fell from 3.34 to 2.50 at 100 B and from 3.01 to 2.29 at 1000 B, 3 runs each, ranges not overlapping. The prediction of about 2.3 and 2.05 missed by about 0.2, likely because with 8 writer threads some L0 files still overlap and are merged (inferred from the counters; there is no overlap counter). Throughput did not improve, a negative result: this engine still writes at 0.68x (100 B) and 0.61x (1000 B, 2 RocksDB runs) RocksDB's rate on fillseq. At 100 B it measured 359k to 354k writes/s (1% lower; the ranges miss overlapping by only 80 writes/s); 17 of 19 steps ran with the memory compressor over the 4 GB gate, so this slot can neither call that a regression nor rule one out, and it leaves too few unflagged runs to compare flagged against unflagged. The full slot's runs are in `results/fillbench/2026-12-07T1300Z/`. An earlier slot that day, cut short at 2 runs when the Mac lost AC power, agrees (0.63x to 0.71x, `results/fillbench/2026-12-07T0027Z/`).",
+   "text": "`fillseq` and `fillrandom` against RocksDB (8 client threads; 100 B and 1000 B values; `scripts/fillbench.sh`, method and per-cell table in [docs/fillbench.md](docs/fillbench.md)): this engine, as it was before PR 57's trivial-move change, writes at 0.58x to 0.69x RocksDB's rate, with 1.06x to 1.66x its write amplification. Each engine has 3 runs per cell, and the summary script calls RocksDB faster in all 4 cells (the throughput ranges do not overlap). 13 of 24 runs started with the memory compressor above the harness's 4 GB gate and are flagged; in every cell each unflagged RocksDB run (4 of 12) is still faster than every run of this engine. On fillseq most of the extra writes were L0 to L1 compactions that merged files a trivial move could pass down unchanged. PR 57 adds that move. In a later, partial slot (`results/fillbench/2026-12-07T1425Z/`: 19 of 24 steps, stopped at its 45-minute cap; the 5 steps not run are fillseq 1000 B RocksDB rep 3 and rep 3 of both engines on both fillrandom cells), fillseq write amplification fell from 3.33 to 2.50 at 100 B and from 3.00 to 2.29 at 1000 B, 3 runs each, ranges not overlapping. The prediction of about 2.3 and 2.05 missed by about 0.2, likely because with 8 writer threads some L0 files still overlap and are merged (inferred from the counters; there is no overlap counter). Throughput did not improve, a negative result: this engine still writes at 0.68x (100 B) and 0.61x (1000 B, 2 RocksDB runs) RocksDB's rate on fillseq. At 100 B it measured 358k to 353k writes/s (2% lower; the ranges miss overlapping by only 80 writes/s); 17 of 19 steps ran with the memory compressor over the 4 GB gate, so this slot can neither call that a regression nor rule one out, and it leaves too few unflagged runs to compare flagged against unflagged. The full slot's runs are in `results/fillbench/2026-12-07T1300Z/`. An earlier slot that day, cut short at 2 runs when the Mac lost AC power, agrees (0.63x to 0.71x, `results/fillbench/2026-12-07T0027Z/`).",
    "checks": [
     {
      "value": "8",
@@ -3072,12 +3072,12 @@
      "expr": "'the 5 steps not run are fillseq 1000 B RocksDB rep 3 and rep 3 of both engines on both fillrandom cells' if len(jsonl('results/fillbench/2026-12-07T1300Z/fill.jsonl')) - len(jsonl('results/fillbench/2026-12-07T1425Z/fill.jsonl')) == 5 and [(w, v, e) for w in ['fillseq', 'fillrandom'] for v in [100, 1000] for e in ['lsm', 'rocksdb'] if len([r for r in jsonl('results/fillbench/2026-12-07T1425Z/fill.jsonl') if r['workload'] == w and r['value_size'] == v and r['engine'] == e]) == 2] == [('fillseq', 1000, 'rocksdb'), ('fillrandom', 100, 'lsm'), ('fillrandom', 100, 'rocksdb'), ('fillrandom', 1000, 'lsm'), ('fillrandom', 1000, 'rocksdb')] and len([r for r in jsonl('results/fillbench/2026-12-07T1425Z/fill.jsonl') if r['workload'] == 'fillseq' and not (r['value_size'] == 1000 and r['engine'] == 'rocksdb')]) == 9 else 'other'"
     },
     {
-     "value": "from 3.34 to 2.50 at 100 B",
-     "expr": "'from ' + f([c for c in load('results/fillbench/2026-12-07T1300Z/summary.json')['cells'] if c['workload'] == 'fillseq' and c['value_size'] == 100][0]['engines']['lsm']['write_amplification']['median'], '.2f') + ' to ' + f([c for c in load('results/fillbench/2026-12-07T1425Z/summary.json')['cells'] if c['workload'] == 'fillseq' and c['value_size'] == 100][0]['engines']['lsm']['write_amplification']['median'], '.2f') + ' at 100 B'"
+     "value": "from 3.33 to 2.50 at 100 B",
+     "expr": "'from ' + down([c for c in load('results/fillbench/2026-12-07T1300Z/summary.json')['cells'] if c['workload'] == 'fillseq' and c['value_size'] == 100][0]['engines']['lsm']['write_amplification']['median'], '.2f') + ' to ' + up([c for c in load('results/fillbench/2026-12-07T1425Z/summary.json')['cells'] if c['workload'] == 'fillseq' and c['value_size'] == 100][0]['engines']['lsm']['write_amplification']['median'], '.2f') + ' at 100 B'"
     },
     {
-     "value": "from 3.01 to 2.29 at 1000 B",
-     "expr": "'from ' + up([c for c in load('results/fillbench/2026-12-07T1300Z/summary.json')['cells'] if c['workload'] == 'fillseq' and c['value_size'] == 1000][0]['engines']['lsm']['write_amplification']['median'], '.2f') + ' to ' + up([c for c in load('results/fillbench/2026-12-07T1425Z/summary.json')['cells'] if c['workload'] == 'fillseq' and c['value_size'] == 1000][0]['engines']['lsm']['write_amplification']['median'], '.2f') + ' at 1000 B'"
+     "value": "from 3.00 to 2.29 at 1000 B",
+     "expr": "'from ' + down([c for c in load('results/fillbench/2026-12-07T1300Z/summary.json')['cells'] if c['workload'] == 'fillseq' and c['value_size'] == 1000][0]['engines']['lsm']['write_amplification']['median'], '.2f') + ' to ' + up([c for c in load('results/fillbench/2026-12-07T1425Z/summary.json')['cells'] if c['workload'] == 'fillseq' and c['value_size'] == 1000][0]['engines']['lsm']['write_amplification']['median'], '.2f') + ' at 1000 B'"
     },
     {
      "value": "3 runs each, ranges not overlapping",
@@ -3100,8 +3100,8 @@
      "expr": "down([c for c in load('results/fillbench/2026-12-07T1425Z/summary.json')['cells'] if c['workload'] == 'fillseq' and c['value_size'] == 100][0]['lsm_over_rocksdb']['writes_per_sec'], '.2f') + 'x (100 B) and ' + down([c for c in load('results/fillbench/2026-12-07T1425Z/summary.json')['cells'] if c['workload'] == 'fillseq' and c['value_size'] == 1000][0]['lsm_over_rocksdb']['writes_per_sec'], '.2f') + 'x (1000 B, ' + str([c for c in load('results/fillbench/2026-12-07T1425Z/summary.json')['cells'] if c['workload'] == 'fillseq' and c['value_size'] == 1000][0]['engines']['rocksdb']['runs']) + ' RocksDB runs)'"
     },
     {
-     "value": "At 100 B it measured 359k to 354k writes/s (1% lower; the ranges miss overlapping by only 80 writes/s)",
-     "expr": "'At 100 B it measured ' + up([c for c in load('results/fillbench/2026-12-07T1300Z/summary.json')['cells'] if c['workload'] == 'fillseq' and c['value_size'] == 100][0]['engines']['lsm']['writes_per_sec']['median'] / 1000, '.0f') + 'k to ' + up([c for c in load('results/fillbench/2026-12-07T1425Z/summary.json')['cells'] if c['workload'] == 'fillseq' and c['value_size'] == 100][0]['engines']['lsm']['writes_per_sec']['median'] / 1000, '.0f') + 'k writes/s (' + down(100 * (1 - [c for c in load('results/fillbench/2026-12-07T1425Z/summary.json')['cells'] if c['workload'] == 'fillseq' and c['value_size'] == 100][0]['engines']['lsm']['writes_per_sec']['median'] / [c for c in load('results/fillbench/2026-12-07T1300Z/summary.json')['cells'] if c['workload'] == 'fillseq' and c['value_size'] == 100][0]['engines']['lsm']['writes_per_sec']['median']), '.0f') + '% lower; the ranges miss overlapping by only ' + up([c for c in load('results/fillbench/2026-12-07T1300Z/summary.json')['cells'] if c['workload'] == 'fillseq' and c['value_size'] == 100][0]['engines']['lsm']['writes_per_sec']['min'] - [c for c in load('results/fillbench/2026-12-07T1425Z/summary.json')['cells'] if c['workload'] == 'fillseq' and c['value_size'] == 100][0]['engines']['lsm']['writes_per_sec']['max'], '.0f') + ' writes/s)' if ([c for c in load('results/fillbench/2026-12-07T1425Z/summary.json')['cells'] if c['workload'] == 'fillseq' and c['value_size'] == 100][0]['engines']['lsm']['writes_per_sec']['max'] < [c for c in load('results/fillbench/2026-12-07T1300Z/summary.json')['cells'] if c['workload'] == 'fillseq' and c['value_size'] == 100][0]['engines']['lsm']['writes_per_sec']['min']) else 'overlapping'"
+     "value": "At 100 B it measured 358k to 353k writes/s (2% lower; the ranges miss overlapping by only 80 writes/s)",
+     "expr": "'At 100 B it measured ' + down([c for c in load('results/fillbench/2026-12-07T1300Z/summary.json')['cells'] if c['workload'] == 'fillseq' and c['value_size'] == 100][0]['engines']['lsm']['writes_per_sec']['median'] / 1000, '.0f') + 'k to ' + down([c for c in load('results/fillbench/2026-12-07T1425Z/summary.json')['cells'] if c['workload'] == 'fillseq' and c['value_size'] == 100][0]['engines']['lsm']['writes_per_sec']['median'] / 1000, '.0f') + 'k writes/s (' + up(100 * (1 - [c for c in load('results/fillbench/2026-12-07T1425Z/summary.json')['cells'] if c['workload'] == 'fillseq' and c['value_size'] == 100][0]['engines']['lsm']['writes_per_sec']['median'] / [c for c in load('results/fillbench/2026-12-07T1300Z/summary.json')['cells'] if c['workload'] == 'fillseq' and c['value_size'] == 100][0]['engines']['lsm']['writes_per_sec']['median']), '.0f') + '% lower; the ranges miss overlapping by only ' + up([c for c in load('results/fillbench/2026-12-07T1300Z/summary.json')['cells'] if c['workload'] == 'fillseq' and c['value_size'] == 100][0]['engines']['lsm']['writes_per_sec']['min'] - [c for c in load('results/fillbench/2026-12-07T1425Z/summary.json')['cells'] if c['workload'] == 'fillseq' and c['value_size'] == 100][0]['engines']['lsm']['writes_per_sec']['max'], '.0f') + ' writes/s)' if ([c for c in load('results/fillbench/2026-12-07T1425Z/summary.json')['cells'] if c['workload'] == 'fillseq' and c['value_size'] == 100][0]['engines']['lsm']['writes_per_sec']['max'] < [c for c in load('results/fillbench/2026-12-07T1300Z/summary.json')['cells'] if c['workload'] == 'fillseq' and c['value_size'] == 100][0]['engines']['lsm']['writes_per_sec']['min']) else 'overlapping'"
     },
     {
      "value": "17 of 19 steps",
@@ -3123,7 +3123,7 @@
    ]
   },
   {
-   "text": "on Linux runners (Dec 16, main's code, both engines built for x86-64-v3 with PCLMULQDQ so that RocksDB uses its hardware CRC32C, WAL on and no fsync for both, no compression, RocksDB's statistics off, 6 jobs on 4 CPU models, both run orders, medians of 2 rounds per order): on an Intel Xeon 6975P-C, this engine writes 100 B records at 2.09x to 2.18x RocksDB's rate with fillseq and 1.29x with fillrandom, faster beyond the noise in both, with 1.26x to 1.56x RocksDB's write amplification, and its YCSB B read p99 is 3.98x to 5.66x RocksDB's. With reads mixed in, on 6 more runners (same build, 40M operations per run phase, 29 to 57 s, 6 rounds each, both orders, one workload per runner), this engine ran YCSB B at 1.13x to 1.16x RocksDB's ops/s (Xeon 6975P-C, Xeon Platinum 8573C) and D at 1.09x to 1.27x (AMD EPYC 9V74, 9V45), but lost read-only YCSB C at 0.87x on both its Xeon 6975P-C runners, RocksDB faster beyond the noise on both. Its read p99 depends on the CPU: on the Xeon 6975P-C 8.02x to 8.13x RocksDB's on B and 13.91x to 16.78x on C, on the Xeon Platinum 8573C 1.33x to 1.41x on B, and on both EPYCs no different from RocksDB's beyond the noise on D, a different verdict from the earlier Dec 16 run with 1-second phases, where D ran on the Xeon 6975P-C with this engine's read p99 2.43x to 2.74x RocksDB's ([reads](results/2026-12-16-rocksdb-reads-hwcrc-long/outcome.md)). At 4 client threads, the runners' vCPU count, the C read-tail gap is gone: on a Xeon 6975P-C and a Xeon Platinum 8573C, this engine's C read p99 was 1.02x to 1.06x RocksDB's, no difference beyond the noise, against 15.60x to 17.07x at 8 threads on the same runners, so on those two runners C's tail appeared at 8 threads and not at 4 (no other thread count was run); its C ops/s at 4 threads was 0.89x to 0.93x RocksDB's ([C at 4 threads](results/2026-12-16-c-at-vcpus/outcome.md)). On B and D at 4 threads, the Xeon 6975P-C's read-tail gap mostly goes but does not close: this engine's read p99 was 1.34x RocksDB's on B against 7.41x to 8.12x at 8 threads, and 1.25x on D against 2.35x to 2.37x, both still higher beyond the noise; and there RocksDB was faster at 4 threads on both, B at 0.88x and D at 0.90x to 0.93x, where this engine was faster at 8 (1.08x to 1.11x and 1.12x to 1.13x). On an AMD EPYC 9V45, B showed no difference beyond the noise at either thread count, and on an AMD EPYC 9V74 this engine was faster on D at both, 1.12x to 1.13x at 4 threads and 1.27x to 1.35x at 8, with no read p99 difference ([B and D at 4 threads](results/2026-12-16-bd-at-vcpus/outcome.md)). On A, E and F at 4 threads (7 more runners, run phases of 41 to 82 s at 4 threads), RocksDB's ops/s was within 1.5x of this engine's in every job: this engine ran A at 0.95x to 0.99x RocksDB's on the Xeon 6975P-C and 1.23x on an AMD EPYC 7763, E at 1.10x to 1.12x on the Xeon 6975P-C and 1.25x to 1.27x on a Xeon Platinum 8370C, and F at 0.94x on the Xeon 6975P-C and 1.04x to 1.07x on an AMD EPYC 9V74. With B, C and D, RocksDB is therefore within 1.5x of this engine's ops/s on every YCSB workload at threads = vCPUs on these CPU models, the lowest ratio 0.88x (B on the Xeon 6975P-C, RocksDB at 1.13 times this engine's rate). This engine's A read p99 was 1.19x to 1.21x RocksDB's on the Xeon 6975P-C, higher beyond the noise, and 1.38x to 1.96x on the EPYC 7763, no difference beyond that cell's 485% floor ([A, E and F at 4 threads](results/2026-12-17-aef-at-vcpus/outcome.md)). At 1000 B the result depends on the CPU: 0.78x to 1.12x, no difference beyond the noise, on the Xeon 6975P-C and a Xeon Platinum 8573C (RocksDB ahead in both run orders in 3 of those 4 cells), and 1.40x to 1.86x on a Xeon Platinum 8370C. On an AMD EPYC 7763, where RocksDB wrote 100 B fillseq at under 30% of its Xeon 6975P-C rate, the 100 B ratios are 5.17x to 5.30x and 3.36x to 3.45x. YCSB A ran at 1.21x to 1.42x and B at 1.20x to 1.39x RocksDB's ops/s, faster beyond the noise on the Xeon Platinum 8573C and 8370C and no difference beyond the noise on the Xeon 6975P-C. Runners have 4 vCPUs; the laptop has not been rerun. An earlier Dec 16 run built RocksDB with software CRC32C and is not used ([outcome](results/fillbench/2026-12-16-rocksdb-h2h-hwcrc/outcome.md)). Before, Dec 7, on the laptop",
+   "text": "on Linux runners (Dec 16, main's code, both engines built for x86-64-v3 with PCLMULQDQ so that RocksDB uses its hardware CRC32C, WAL on and no fsync for both, no compression, RocksDB's statistics off, 6 jobs on 4 CPU models, both run orders, medians of 2 rounds per order): on an Intel Xeon 6975P-C, this engine writes 100 B records at 2.09x to 2.18x RocksDB's rate with fillseq and 1.29x with fillrandom, faster beyond the noise in both, with 1.26x to 1.56x RocksDB's write amplification; that run's YCSB A and B run phases lasted a few seconds at most, too short to trust a read p99 or an ops ratio, so they are not used here. With reads mixed in, on 6 more runners (same build, 40M operations per run phase, 29 to 57 s, 6 rounds each, both orders, one workload per runner), this engine ran YCSB B at 1.13x to 1.16x RocksDB's ops/s (Xeon 6975P-C, Xeon Platinum 8573C) and D at 1.09x to 1.27x (AMD EPYC 9V74, 9V45), but lost read-only YCSB C at 0.87x on both its Xeon 6975P-C runners, RocksDB faster beyond the noise on both. Its read p99 depends on the CPU: on the Xeon 6975P-C 8.02x to 8.13x RocksDB's on B and 13.91x to 16.78x on C, on the Xeon Platinum 8573C 1.33x to 1.41x on B, and on both EPYCs no different from RocksDB's beyond the noise on D, a different verdict from the earlier Dec 16 run with 1-second phases, where D ran on the Xeon 6975P-C with this engine's read p99 2.43x to 2.74x RocksDB's ([reads](results/2026-12-16-rocksdb-reads-hwcrc-long/outcome.md)). At 4 client threads, the runners' vCPU count, the C read-tail gap is gone: on a Xeon 6975P-C and a Xeon Platinum 8573C, this engine's C read p99 was 1.02x to 1.06x RocksDB's, no difference beyond the noise, against 15.60x to 17.07x at 8 threads on the same runners, so on those two runners C's tail appeared at 8 threads and not at 4 (no other thread count was run); its C ops/s at 4 threads was 0.89x to 0.93x RocksDB's ([C at 4 threads](results/2026-12-16-c-at-vcpus/outcome.md)). On B and D at 4 threads, the Xeon 6975P-C's read-tail gap mostly goes but does not close: this engine's read p99 was 1.34x RocksDB's on B against 7.41x to 8.12x at 8 threads, and 1.25x on D against 2.35x to 2.37x, both still higher beyond the noise; and there RocksDB was faster at 4 threads on both, B at 0.88x and D at 0.90x to 0.93x, where this engine was faster at 8 (1.08x to 1.11x and 1.12x to 1.13x). On an AMD EPYC 9V45, B showed no difference beyond the noise at either thread count, and on an AMD EPYC 9V74 this engine was faster on D at both, 1.12x to 1.13x at 4 threads and 1.27x to 1.35x at 8, with no read p99 difference ([B and D at 4 threads](results/2026-12-16-bd-at-vcpus/outcome.md)). On A, E and F at 4 threads (7 more runners, run phases of 41 to 82 s at 4 threads), RocksDB's ops/s was within 1.5x of this engine's in every job: this engine ran A at 0.95x to 0.99x RocksDB's on the Xeon 6975P-C and 1.23x on an AMD EPYC 7763, E at 1.10x to 1.12x on the Xeon 6975P-C and 1.25x to 1.27x on a Xeon Platinum 8370C, and F at 0.94x on the Xeon 6975P-C and 1.04x to 1.07x on an AMD EPYC 9V74. With B, C and D, RocksDB is therefore within 1.5x of this engine's ops/s on every YCSB workload at threads = vCPUs on these CPU models, the lowest ratio 0.88x (B on the Xeon 6975P-C, RocksDB at 1.14 times this engine's rate). This engine's A read p99 was 1.19x to 1.21x RocksDB's on the Xeon 6975P-C, higher beyond the noise, and 1.38x to 1.96x on the EPYC 7763, no difference beyond that cell's 485% floor ([A, E and F at 4 threads](results/2026-12-17-aef-at-vcpus/outcome.md)). At 1000 B the result depends on the CPU: 0.78x to 1.12x, no difference beyond the noise, on the Xeon 6975P-C and a Xeon Platinum 8573C (RocksDB ahead in both run orders in 3 of those 4 cells), and 1.40x to 1.86x on a Xeon Platinum 8370C. On an AMD EPYC 7763, where RocksDB wrote 100 B fillseq at under 30% of its Xeon 6975P-C rate, the 100 B ratios are 5.17x to 5.30x and 3.36x to 3.45x. Runners have 4 vCPUs; the laptop has not been rerun. An earlier Dec 16 run built RocksDB with software CRC32C and is not used ([outcome](results/fillbench/2026-12-16-rocksdb-h2h-hwcrc/outcome.md)). Before, Dec 7, on the laptop",
    "checks": [
     {
      "value": "Dec 16",
@@ -3166,10 +3166,6 @@
      "expr": "up(min([v for j in load('results/fillbench/2026-12-16-rocksdb-h2h-hwcrc/scored.json')['jobs'].values() if 'Intel(R) Xeon(R) 6975P-C' in j['cpu'] for c in ('S1','R1',) if c in j['cells'] for v in j['cells'][c]['l_over_o']['write_amp'].values()]), '.2f') + 'x to ' + up(max([v for j in load('results/fillbench/2026-12-16-rocksdb-h2h-hwcrc/scored.json')['jobs'].values() if 'Intel(R) Xeon(R) 6975P-C' in j['cpu'] for c in ('S1','R1',) if c in j['cells'] for v in j['cells'][c]['l_over_o']['write_amp'].values()]), '.2f') + 'x'"
     },
     {
-     "value": "3.98x to 5.66x",
-     "expr": "up(min([v for j in load('results/fillbench/2026-12-16-rocksdb-h2h-hwcrc/scored.json')['jobs'].values() if 'Intel(R) Xeon(R) 6975P-C' in j['cpu'] for c in ('B',) if c in j['cells'] for v in j['cells'][c]['l_over_o']['read_p99'].values()]), '.2f') + 'x to ' + up(max([v for j in load('results/fillbench/2026-12-16-rocksdb-h2h-hwcrc/scored.json')['jobs'].values() if 'Intel(R) Xeon(R) 6975P-C' in j['cpu'] for c in ('B',) if c in j['cells'] for v in j['cells'][c]['l_over_o']['read_p99'].values()]), '.2f') + 'x'"
-    },
-    {
      "value": "1000 B",
      "why": "the value size of cells S2 and R2 (job.sh)"
     },
@@ -3206,14 +3202,6 @@
      "expr": "down(min([v for j in load('results/fillbench/2026-12-16-rocksdb-h2h-hwcrc/scored.json')['jobs'].values() if '7763' in j['cpu'] for c in ('S1',) if c in j['cells'] for v in j['cells'][c]['l_over_o']['rate'].values()]), '.2f') + 'x to ' + down(max([v for j in load('results/fillbench/2026-12-16-rocksdb-h2h-hwcrc/scored.json')['jobs'].values() if '7763' in j['cpu'] for c in ('S1',) if c in j['cells'] for v in j['cells'][c]['l_over_o']['rate'].values()]), '.2f') + 'x' + ' and ' + down(min([v for j in load('results/fillbench/2026-12-16-rocksdb-h2h-hwcrc/scored.json')['jobs'].values() if '7763' in j['cpu'] for c in ('R1',) if c in j['cells'] for v in j['cells'][c]['l_over_o']['rate'].values()]), '.2f') + 'x to ' + down(max([v for j in load('results/fillbench/2026-12-16-rocksdb-h2h-hwcrc/scored.json')['jobs'].values() if '7763' in j['cpu'] for c in ('R1',) if c in j['cells'] for v in j['cells'][c]['l_over_o']['rate'].values()]), '.2f') + 'x'"
     },
     {
-     "value": "1.21x to 1.42x",
-     "expr": "down(min([v for j in load('results/fillbench/2026-12-16-rocksdb-h2h-hwcrc/scored.json')['jobs'].values() for c in ('A',) if c in j['cells'] for v in j['cells'][c]['l_over_o']['rate'].values()]), '.2f') + 'x to ' + down(max([v for j in load('results/fillbench/2026-12-16-rocksdb-h2h-hwcrc/scored.json')['jobs'].values() for c in ('A',) if c in j['cells'] for v in j['cells'][c]['l_over_o']['rate'].values()]), '.2f') + 'x'"
-    },
-    {
-     "value": "1.20x to 1.39x",
-     "expr": "up(min([v for j in load('results/fillbench/2026-12-16-rocksdb-h2h-hwcrc/scored.json')['jobs'].values() for c in ('B',) if c in j['cells'] for v in j['cells'][c]['l_over_o']['rate'].values()]), '.2f') + 'x to ' + up(max([v for j in load('results/fillbench/2026-12-16-rocksdb-h2h-hwcrc/scored.json')['jobs'].values() for c in ('B',) if c in j['cells'] for v in j['cells'][c]['l_over_o']['rate'].values()]), '.2f') + 'x'"
-    },
-    {
      "value": "4 vCPUs",
      "why": "each job's machine.txt: CPU(s): 4"
     },
@@ -3224,10 +3212,6 @@
     {
      "value": "Dec 7",
      "why": "the date of the RocksDB fill runs in the dated line that follows (results/fillbench/2026-12-07T1300Z/)"
-    },
-    {
-     "value": "faster beyond the noise on the Xeon Platinum 8573C and 8370C and no difference beyond the noise on the Xeon 6975P-C",
-     "expr": "'faster beyond the noise on the Xeon Platinum 8573C and 8370C and no difference beyond the noise on the Xeon 6975P-C' if {(j['cpu'], c, j['cells'][c]['verdict']) for j in load('results/fillbench/2026-12-16-rocksdb-h2h-hwcrc/scored.json')['jobs'].values() for c in ('A','B') if c in j['cells']} == {('INTEL(R) XEON(R) PLATINUM 8573C', 'A', 'this engine faster'), ('INTEL(R) XEON(R) PLATINUM 8573C', 'B', 'this engine faster'), ('Intel(R) Xeon(R) Platinum 8370C CPU @ 2.80GHz', 'A', 'this engine faster'), ('Intel(R) Xeon(R) Platinum 8370C CPU @ 2.80GHz', 'B', 'this engine faster'), ('Intel(R) Xeon(R) 6975P-C', 'A', 'no difference beyond the noise'), ('Intel(R) Xeon(R) 6975P-C', 'B', 'no difference beyond the noise')} else 'no'"
     },
     {
      "value": "no difference beyond the noise, on the Xeon 6975P-C and a Xeon Platinum 8573C",
@@ -3402,8 +3386,8 @@
      "expr": "'within ' + grep('scripts/h2h_aef_table.py', r'^WITHIN = (\\S+)$') + \"x of this engine's ops/s on every YCSB workload at threads = vCPUs\" if load('results/2026-12-17-aef-at-vcpus/scored.json')['roadmap']['met'] and len(load('results/2026-12-17-aef-at-vcpus/scored.json')['roadmap']['workloads']) == 6 else 'no'"
     },
     {
-     "value": "the lowest ratio 0.88x (B on the Xeon 6975P-C, RocksDB at 1.13 times this engine's rate)",
-     "expr": "'the lowest ratio ' + f(load('results/2026-12-17-aef-at-vcpus/scored.json')['roadmap']['lowest']['ratio'], '.2f') + 'x (' + load('results/2026-12-17-aef-at-vcpus/scored.json')['roadmap']['lowest']['workload'] + ' on the ' + load('results/2026-12-17-aef-at-vcpus/scored.json')['roadmap']['lowest']['cpu'].replace('Intel(R) Xeon(R) ', 'Xeon ') + ', RocksDB at ' + f(load('results/2026-12-17-aef-at-vcpus/scored.json')['roadmap']['lowest']['rocksdb_over_this'], '.2f') + \" times this engine's rate)\""
+     "value": "the lowest ratio 0.88x (B on the Xeon 6975P-C, RocksDB at 1.14 times this engine's rate)",
+     "expr": "'the lowest ratio ' + down(load('results/2026-12-17-aef-at-vcpus/scored.json')['roadmap']['lowest']['ratio'], '.2f') + 'x (' + load('results/2026-12-17-aef-at-vcpus/scored.json')['roadmap']['lowest']['workload'] + ' on the ' + load('results/2026-12-17-aef-at-vcpus/scored.json')['roadmap']['lowest']['cpu'].replace('Intel(R) Xeon(R) ', 'Xeon ') + ', RocksDB at ' + up(load('results/2026-12-17-aef-at-vcpus/scored.json')['roadmap']['lowest']['rocksdb_over_this'], '.2f') + \" times this engine's rate)\""
     },
     {
      "value": "A read p99 was 1.19x to 1.21x RocksDB's on the Xeon 6975P-C, higher beyond the noise",
@@ -3511,7 +3495,7 @@
    ]
   },
   {
-   "text": "). With a run phase of 10,000,000 operations the flush writes 0.52 of the client's bytes where it wrote 1.02, write amplification fell in all 8 configurations with the two builds' ranges apart, and it is 0.96x to 1.10x RocksDB's. Space amplification is inside the 20% target in 7 of 8 configurations (1.05x to 1.18x) and at 1.22x with the defaults on F, on a reading where RocksDB's own runs span 1.35 to 1.66. With the harness's 1,000,000-operation run phase the flush writes 0.82 of the client's bytes and write amplification is 1.12x to 1.17x RocksDB's by medians, and space amplification is outside the target with 4 threads and round-robin on A (1.28x) and F (1.55x). These are byte counts from two runner jobs, one per run size; their throughput is not a result.",
+   "text": "). With a run phase of 10,000,000 operations the flush writes 0.52 of the client's bytes where it wrote 1.01, write amplification fell in all 8 configurations with the two builds' ranges apart, and it is 0.96x to 1.10x RocksDB's. Space amplification is inside the 20% target in 7 of 8 configurations (1.05x to 1.18x) and at 1.22x with the defaults on F, on a reading where RocksDB's own runs span 1.35 to 1.66. With the harness's 1,000,000-operation run phase the flush writes 0.82 of the client's bytes and write amplification is 1.12x to 1.17x RocksDB's by medians, and space amplification is outside the target with 4 threads and round-robin on A (1.28x) and F (1.55x). These are byte counts from two runner jobs, one per run size; their throughput is not a result.",
    "checks": [
     {
      "value": "10,000,000",
@@ -3522,8 +3506,8 @@
      "expr": "up(max(x['median'] for x in amp_figures('results/compaction/2026-12-08-linux/paired-3', 'flush')), '.2f')"
     },
     {
-     "value": "1.02",
-     "expr": "up(min(x['median'] for x in amp_figures('results/compaction/2026-12-08-linux/paired-3', 'flush', 'base')), '.2f')"
+     "value": "1.01",
+     "expr": "down(min(x['median'] for x in amp_figures('results/compaction/2026-12-08-linux/paired-3', 'flush', 'base')), '.2f')"
     },
     {
      "value": "8",
@@ -3918,27 +3902,27 @@
    ]
   },
   {
-   "text": "RocksDB ran with its statistics on in every RocksDB run in this README except the Dec 10 amplification rerun and the Dec 10 laptop YCSB rerun, which ran it both ways. `src/bin/ycsb.rs` calls `enable_statistics()` to read RocksDB's byte counters for write amplification; this engine's own counters are plain atomic adds. On one Linux runner, statistics made RocksDB 2.8x slower on fillseq and 3.6x slower on YCSB A, with a read p99 of 115 us against 17 us without them (Dec 10, run 48518439895, `results/fillbench/2026-12-10-rocksdb-runner/`). Up to Dec 10, the throughput and latency figures here were measured on the M4 laptop (macOS) and the runner amplification ratios on Linux, where the cost was 2.8x to 3.6x; most later figures are from Linux runners. On the laptop a statistics-off rerun of YCSB A to F (Dec 10, 6 rounds, each pair of arms in both orders) measured a smaller cost: without statistics RocksDB ran 1.10x to 1.22x faster on A to D (D at the noise line) and 1.08x on E, within the noise, with a read p99 0.84x to 0.89x as high on A to D. On F it ran slower without them (0.74x, in both orders), which is not explained; a Linux runner with the same parameters did not show it (2.13x faster without them on F, in both orders, Dec 11), so it is the laptop's ([F check](results/2026-12-11-f-statsoff-runner/outcome.md)). Against RocksDB with statistics off, this engine's throughput is 0.64x to 0.86x on A to D, with no difference beyond the noise on E (1.07x) and no measured difference on F; the YCSB table below is still the Dec 3 pass with statistics on ([details](results/2026-12-10-laptop-statsoff/outcome.md)). The write-throughput benchmark was not rerun, so its loss may be larger than shown, and RocksDB's latency and scan figures elsewhere in this README may make RocksDB look slower than it is. Its write and space amplification do not depend on them: on a Linux runner they were the same to two decimals with its statistics on and off ([Compaction study](#compaction-study)).",
+   "text": "RocksDB ran with its statistics on in every RocksDB run in this README except the Dec 10 amplification rerun and the Dec 10 laptop YCSB rerun, which ran it both ways. `src/bin/ycsb.rs` calls `enable_statistics()` to read RocksDB's byte counters for write amplification; this engine's own counters are plain atomic adds. On one Linux runner, statistics made RocksDB 2.9x slower on fillseq and 3.7x slower on YCSB A, with a read p99 of 116 us against 17 us without them (Dec 10, run 48518439895, `results/fillbench/2026-12-10-rocksdb-runner/`). Up to Dec 10, the throughput and latency figures here were measured on the M4 laptop (macOS) and the runner amplification ratios on Linux, where the cost was 2.9x to 3.7x; most later figures are from Linux runners. On the laptop a statistics-off rerun of YCSB A to F (Dec 10, 6 rounds, each pair of arms in both orders) measured a smaller cost: without statistics RocksDB ran 1.10x to 1.22x faster on A to D (D at the noise line) and 1.09x on E, within the noise, with a read p99 0.84x to 0.89x as high on A to D. On F it ran slower without them (0.75x, in both orders), which is not explained; a Linux runner with the same parameters did not show it (2.14x faster without them on F, in both orders, Dec 11), so it is the laptop's ([F check](results/2026-12-11-f-statsoff-runner/outcome.md)). Against RocksDB with statistics off, this engine's throughput is 0.64x to 0.86x on A to D, with no difference beyond the noise on E (1.07x) and no measured difference on F; the YCSB table below is still the Dec 3 pass with statistics on ([details](results/2026-12-10-laptop-statsoff/outcome.md)). The write-throughput benchmark was not rerun, so its loss may be larger than shown, and RocksDB's latency and scan figures elsewhere in this README may make RocksDB look slower than it is. Its write and space amplification do not depend on them: on a Linux runner they were the same to two decimals with its statistics on and off ([Compaction study](#compaction-study)).",
    "checks": [
     {
      "value": "10",
      "why": "date of the amplification rerun (Dec 10)"
     },
     {
-     "value": "2.8",
-     "expr": "f(load('results/fillbench/2026-12-10-rocksdb-runner/runner/summary.json')['cells']['o-fillseq']['writes_per_sec']['median'] / load('results/fillbench/2026-12-10-rocksdb-runner/runner/summary.json')['cells']['r-fillseq']['writes_per_sec']['median'], '.1f')"
+     "value": "2.9",
+     "expr": "up(load('results/fillbench/2026-12-10-rocksdb-runner/runner/summary.json')['cells']['o-fillseq']['writes_per_sec']['median'] / load('results/fillbench/2026-12-10-rocksdb-runner/runner/summary.json')['cells']['r-fillseq']['writes_per_sec']['median'], '.1f')"
     },
     {
-     "value": "3.6",
-     "expr": "f(load('results/fillbench/2026-12-10-rocksdb-runner/runner/summary.json')['cells']['o-a']['ops_per_sec']['median'] / load('results/fillbench/2026-12-10-rocksdb-runner/runner/summary.json')['cells']['r-a']['ops_per_sec']['median'], '.1f')"
+     "value": "3.7",
+     "expr": "up(load('results/fillbench/2026-12-10-rocksdb-runner/runner/summary.json')['cells']['o-a']['ops_per_sec']['median'] / load('results/fillbench/2026-12-10-rocksdb-runner/runner/summary.json')['cells']['r-a']['ops_per_sec']['median'], '.1f')"
     },
     {
-     "value": "115",
-     "expr": "f(load('results/fillbench/2026-12-10-rocksdb-runner/runner/summary.json')['cells']['r-a']['read_p99_us']['median'], '.0f')"
+     "value": "116",
+     "expr": "up(load('results/fillbench/2026-12-10-rocksdb-runner/runner/summary.json')['cells']['r-a']['read_p99_us']['median'], '.0f')"
     },
     {
      "value": "17",
-     "expr": "f(load('results/fillbench/2026-12-10-rocksdb-runner/runner/summary.json')['cells']['o-a']['read_p99_us']['median'], '.0f')"
+     "expr": "down(load('results/fillbench/2026-12-10-rocksdb-runner/runner/summary.json')['cells']['o-a']['read_p99_us']['median'], '.0f')"
     },
     {
      "value": "10",
@@ -3969,24 +3953,24 @@
      "why": "rounds in the laptop rerun, a test parameter"
     },
     {
-     "value": "1.08",
-     "expr": "f(load('results/2026-12-10-laptop-statsoff/laptop/summary.json')['comparisons']['off_over_on_throughput']['e']['all'], '.2f')"
+     "value": "1.09",
+     "expr": "up(load('results/2026-12-10-laptop-statsoff/laptop/summary.json')['comparisons']['off_over_on_throughput']['e']['all'], '.2f')"
     },
     {
      "value": "1.22",
-     "expr": "f(max(load('results/2026-12-10-laptop-statsoff/laptop/summary.json')['comparisons']['off_over_on_throughput'][w]['all'] for w in 'abcd'), '.2f')"
+     "expr": "up(max(load('results/2026-12-10-laptop-statsoff/laptop/summary.json')['comparisons']['off_over_on_throughput'][w]['all'] for w in 'abcd'), '.2f')"
     },
     {
      "value": "0.84",
-     "expr": "f(min(load('results/2026-12-10-laptop-statsoff/laptop/summary.json')['comparisons']['off_over_on_read_p99'][w]['all'] for w in 'abcd'), '.2f')"
+     "expr": "down(min(load('results/2026-12-10-laptop-statsoff/laptop/summary.json')['comparisons']['off_over_on_read_p99'][w]['all'] for w in 'abcd'), '.2f')"
     },
     {
      "value": "0.89",
-     "expr": "f(max(load('results/2026-12-10-laptop-statsoff/laptop/summary.json')['comparisons']['off_over_on_read_p99'][w]['all'] for w in 'abcd'), '.2f')"
+     "expr": "down(max(load('results/2026-12-10-laptop-statsoff/laptop/summary.json')['comparisons']['off_over_on_read_p99'][w]['all'] for w in 'abcd'), '.2f')"
     },
     {
-     "value": "0.74",
-     "expr": "f(load('results/2026-12-10-laptop-statsoff/laptop/summary.json')['comparisons']['off_over_on_throughput']['f']['all'], '.2f')"
+     "value": "0.75",
+     "expr": "up(load('results/2026-12-10-laptop-statsoff/laptop/summary.json')['comparisons']['off_over_on_throughput']['f']['all'], '.2f')"
     },
     {
      "value": "0.64",
@@ -4006,15 +3990,15 @@
     },
     {
      "value": "1.10",
-     "expr": "f(min(load('results/2026-12-10-laptop-statsoff/laptop/summary.json')['comparisons']['off_over_on_throughput'][w]['all'] for w in 'abcd'), '.2f')"
+     "expr": "up(min(load('results/2026-12-10-laptop-statsoff/laptop/summary.json')['comparisons']['off_over_on_throughput'][w]['all'] for w in 'abcd'), '.2f')"
     },
     {
      "value": "1.10",
-     "expr": "f(load('results/2026-12-10-laptop-statsoff/laptop/summary.json')['comparisons']['off_over_on_throughput']['d']['all'], '.2f')"
+     "expr": "up(load('results/2026-12-10-laptop-statsoff/laptop/summary.json')['comparisons']['off_over_on_throughput']['d']['all'], '.2f')"
     },
     {
-     "value": "2.13",
-     "expr": "f(load('results/2026-12-11-f-statsoff-runner/runner/summary.json')['workloads']['f']['throughput']['all'], '.2f') if min(load('results/2026-12-11-f-statsoff-runner/runner/summary.json')['workloads']['f']['throughput']['off_first'], load('results/2026-12-11-f-statsoff-runner/runner/summary.json')['workloads']['f']['throughput']['off_second']) > 1 else 'not above 1.0 in both orders'"
+     "value": "2.14",
+     "expr": "up(load('results/2026-12-11-f-statsoff-runner/runner/summary.json')['workloads']['f']['throughput']['all'], '.2f') if min(load('results/2026-12-11-f-statsoff-runner/runner/summary.json')['workloads']['f']['throughput']['off_first'], load('results/2026-12-11-f-statsoff-runner/runner/summary.json')['workloads']['f']['throughput']['off_second']) > 1 else 'not above 1.0 in both orders'"
     },
     {
      "value": "11",
@@ -4204,7 +4188,7 @@
    ]
   },
   {
-   "text": "with RocksDB's statistics off, rerun on the same laptop (Dec 10, 6 rounds, each pair of engines in both orders): this engine's throughput is 0.64x (C) to 0.86x (D) RocksDB's on A to D; on E there is no difference beyond the noise (1.07x), and on F the two orders disagree, so no difference is claimed. Runs of one setup (engine and statistics level) on one workload varied by up to 1.89x, so gaps under about 10% are within the noise",
+   "text": "with RocksDB's statistics off, rerun on the same laptop (Dec 10, 6 rounds, each pair of engines in both orders): this engine's throughput is 0.64x (C) to 0.86x (D) RocksDB's on A to D; on E there is no difference beyond the noise (1.07x), and on F the two orders disagree, so no difference is claimed. Runs of one setup (engine and statistics level) on one workload varied by up to 1.90x, so gaps under about 10% are within the noise",
    "checks": [
     {
      "value": "10",
@@ -4235,8 +4219,8 @@
      "expr": "f(load('results/2026-12-10-laptop-statsoff/laptop/summary.json')['comparisons']['lsm_over_off_throughput']['e']['all'], '.2f')"
     },
     {
-     "value": "1.89",
-     "expr": "f(load('results/2026-12-10-laptop-statsoff/laptop/summary.json')['fastest_over_slowest_in_a_cell']['max'], '.2f')"
+     "value": "1.90",
+     "expr": "up(load('results/2026-12-10-laptop-statsoff/laptop/summary.json')['fastest_over_slowest_in_a_cell']['max'], '.2f')"
     },
     {
      "value": "10%",
@@ -4388,7 +4372,7 @@
    ]
   },
   {
-   "text": "on that runner model, `std::sync::Mutex` in the caches' shards instead of `parking_lot`'s cut C's read p99 to 0.13x main's, 0.16x and 0.14x by run order (18 against 138 us; RocksDB 9.5 us), but on YCSB E it raised scan p99 2.6x and 2.8x on two runner models, so it was not merged",
+   "text": "on that runner model, `std::sync::Mutex` in the caches' shards instead of `parking_lot`'s cut C's read p99 to 0.13x main's, 0.16x and 0.14x by run order (18 against 139 us; RocksDB 9.5 us), but on YCSB E it raised scan p99 2.6x and 2.8x on two runner models, so it was not merged",
    "checks": [
     {
      "value": "0.13",
@@ -4404,11 +4388,11 @@
     },
     {
      "value": "18",
-     "expr": "f(load('results/2026-12-11-cache-lock-arms/runner/summary.json')['medians']['m']['read_p99_us'], '.0f')"
+     "expr": "up(load('results/2026-12-11-cache-lock-arms/runner/summary.json')['medians']['m']['read_p99_us'], '.0f')"
     },
     {
-     "value": "138",
-     "expr": "f(load('results/2026-12-11-cache-lock-arms/runner/summary.json')['medians']['base']['read_p99_us'], '.0f')"
+     "value": "139",
+     "expr": "up(load('results/2026-12-11-cache-lock-arms/runner/summary.json')['medians']['base']['read_p99_us'], '.0f')"
     },
     {
      "value": "9.5",
@@ -4788,19 +4772,19 @@
    ]
   },
   {
-   "text": "Dec 16 note: on these Linux runners RocksDB was built for rustc's default x86 target, so its CRC32C ran in software, and the other runner ratios to RocksDB above were not rerun with a hardware-CRC build; on Dec 16 that rebuild changed RocksDB's fill and YCSB A and B rates by +1.4% to +19.1%, each inside its job's noise, so those ratios may flatter this engine. The Dec 11 B, C and D comparison was rerun with it and main's code, with 40M-operation run phases, and gave the same throughput verdicts: on the same CPU model C was 0.87x RocksDB's (RocksDB faster) and B 1.13x, and D was 1.09x to 1.27x on two AMD EPYC models ([rerun](results/2026-12-16-rocksdb-reads-hwcrc-long/outcome.md)) ([audit](docs/rocksdb-build-audit.md))",
+   "text": "Dec 16 note: on these Linux runners RocksDB was built for rustc's default x86 target, so its CRC32C ran in software, and the other runner ratios to RocksDB above were not rerun with a hardware-CRC build; on Dec 16 that rebuild changed RocksDB's fill and YCSB A and B rates by +1.5% to +19.1%, each inside its job's noise, so those ratios may flatter this engine. The Dec 11 B, C and D comparison was rerun with it and main's code, with 40M-operation run phases, and gave the same throughput verdicts: on the same CPU model C was 0.87x RocksDB's (RocksDB faster) and B 1.13x, and D was 1.09x to 1.27x on two AMD EPYC models ([rerun](results/2026-12-16-rocksdb-reads-hwcrc-long/outcome.md)) ([audit](docs/rocksdb-build-audit.md))",
    "checks": [
     {
      "value": "Dec 16",
      "why": "date of the RocksDB build audit (docs/rocksdb-build-audit.md) and of the hardware-CRC rerun (results/fillbench/2026-12-16-rocksdb-h2h-hwcrc/)"
     },
     {
-     "value": "+1.4%",
-     "expr": "'+' + f(min([q['change'] for q in load('results/fillbench/2026-12-16-rocksdb-h2h-hwcrc/scored.json')['q1'] if q['engine'] == 'o']) * 100, '.1f') + '%'"
+     "value": "+1.5%",
+     "expr": "'+' + up(min([q['change'] for q in load('results/fillbench/2026-12-16-rocksdb-h2h-hwcrc/scored.json')['q1'] if q['engine'] == 'o']) * 100, '.1f') + '%'"
     },
     {
      "value": "+19.1%",
-     "expr": "'+' + f(max([q['change'] for q in load('results/fillbench/2026-12-16-rocksdb-h2h-hwcrc/scored.json')['q1'] if q['engine'] == 'o']) * 100, '.1f') + '%'"
+     "expr": "'+' + up(max([q['change'] for q in load('results/fillbench/2026-12-16-rocksdb-h2h-hwcrc/scored.json')['q1'] if q['engine'] == 'o']) * 100, '.1f') + '%'"
     },
     {
      "value": "Dec 11",
@@ -5028,7 +5012,7 @@
    ]
   },
   {
-   "text": "| 10-node cluster at 5M writes/s aggregate (Mar to May item) | 5M writes/s | not measured: this project has no 10 machines. At replication factor 3, 5M client writes/s is about 1.5M replica writes/s per node; one unreplicated node wrote 416k to 617k per second on 4 vCPUs (Dec 24, fillrandom, the median of each of 6 runners; main's code on Dec 29: 434k to 508k), so even free networking on these runners would fall 2.43x to 3.60x short per node. Exploration (Dec 22, 6 jobs, unscored): 3 replicated nodes and their load client on one 4-vCPU runner reached at most 82,959 writes/s, at 12 shards | not measured; open ([notes](docs/cluster-throughput.md)) |",
+   "text": "| 10-node cluster at 5M writes/s aggregate (Mar to May item) | 5M writes/s | not measured: this project has no 10 machines. At replication factor 3, 5M client writes/s is about 1.5M replica writes/s per node; one unreplicated node wrote 416k to 617k per second on 4 vCPUs (Dec 24, fillrandom, the median of each of 6 runners; main's code on Dec 29: 434k to 508k), so even free networking on these runners would fall 2.43x to 3.60x short per node. Exploration (Dec 22, 6 jobs, unscored): 3 replicated nodes and their load client on one 4-vCPU runner reached at most 82,960 writes/s, at 12 shards | not measured; open ([notes](docs/cluster-throughput.md)) |",
    "checks": [
     {
      "value": "10-node",
@@ -5095,8 +5079,8 @@
      "why": "ubuntu-latest runners; each job's machine.txt records nproc"
     },
     {
-     "value": "82,959",
-     "expr": "down(load('results/cluster/2026-12-22-explore/summary.json')['max_ok_per_sec'], ',.0f')"
+     "value": "82,960",
+     "expr": "up(load('results/cluster/2026-12-22-explore/summary.json')['max_ok_per_sec'], ',.0f')"
     },
     {
      "value": "12 shards",
@@ -5496,7 +5480,7 @@
    ]
   },
   {
-   "text": "**The scan under q4, again (Dec 24).** One more attempt, the prediction pushed before the run (`results/columnar/2026-12-24-size-scan/`). Each chunk's sizes are now also written under a key of their own, and q4 with statistics off reads those: no statistics key is read, every size is decoded (1,000,000,000 rows, from 61,056 size columns), and no chunk value is read. On a quiet laptop under a HARD lock, every quiet gate met, the engine's two passes took 182.6 and 141.6 ms and DuckDB's two 413 and 367 ms, so the scan is at 0.50x of DuckDB's time in the pairing least kind to it, inside the 1.5x target, and 17x faster than Dec 8's 3178 ms. All five queries returned Dec 8's answers in every step. What it costs and where it stops: the sizes are stored twice, 1.58 more bytes a row (12.08 on disk against 10.49; DuckDB's file is 7.57); only the size column has a copy, and it serves one projection, count and volume, which is q4's: no other benchmark query gains, and q1 with statistics off still decodes whole chunks, 196.6 and 200.1 ms against DuckDB's 13 and 12 ms; a window query for count and volume uses the copies too (tested, not timed); and when this was measured a torn log write could leave a size column without its chunk, which the scan reported as an error, because a batch was not all-or-nothing against a cut log (a limit of main, found here; fixed in [PR 197](https://github.com/Savi-Swar/storage-engine/pull/197), after which the test that pinned the limit requires whole writes at every cut). Five of six predictions held; DuckDB's second pass was faster than predicted (`outcome.md` in that directory). The DuckDB steps were started from an agent session's shell, so its q4 was timed again afterwards with that session's variables removed and with them set: 393.5 ms and 394 ms, no difference.",
+   "text": "**The scan under q4, again (Dec 24).** One more attempt, the prediction pushed before the run (`results/columnar/2026-12-24-size-scan/`). Each chunk's sizes are now also written under a key of their own, and q4 with statistics off reads those: no statistics key is read, every size is decoded (1,000,000,000 rows, from 61,056 size columns), and no chunk value is read. On a quiet laptop under a HARD lock, every quiet gate met, the engine's two passes took 182.6 and 141.6 ms and DuckDB's two 413 and 367 ms, so the scan is at 0.50x of DuckDB's time in the pairing least kind to it, inside the 1.5x target, and 17x faster than Dec 8's 3178 ms. All five queries returned Dec 8's answers in every step. What it costs and where it stops: the sizes are stored twice, 1.58 more bytes a row (12.08 on disk against 10.49; DuckDB's file is 7.56); only the size column has a copy, and it serves one projection, count and volume, which is q4's: no other benchmark query gains, and q1 with statistics off still decodes whole chunks, 196.6 and 200.1 ms against DuckDB's 13 and 12 ms; a window query for count and volume uses the copies too (tested, not timed); and when this was measured a torn log write could leave a size column without its chunk, which the scan reported as an error, because a batch was not all-or-nothing against a cut log (a limit of main, found here; fixed in [PR 197](https://github.com/Savi-Swar/storage-engine/pull/197), after which the test that pinned the limit requires whole writes at every cut). Five of six predictions held; DuckDB's second pass was faster than predicted (`outcome.md` in that directory). The DuckDB steps were started from an agent session's shell, so its q4 was timed again afterwards with that session's variables removed and with them set: 393.5 ms and 394 ms, no difference.",
    "checks": [
     {
      "value": "24",
@@ -5564,11 +5548,11 @@
     },
     {
      "value": "10.49",
-     "expr": "f(load('results/columnar/2026-12-08/load-1796746818.json')['on_disk_bytes_per_row'], '.2f')"
+     "expr": "down(load('results/columnar/2026-12-08/load-1796746818.json')['on_disk_bytes_per_row'], '.2f')"
     },
     {
-     "value": "7.57",
-     "why": "DuckDB's file size per row, as stated for Dec 4 in the paragraph below (ticks.duckdb, 7,567,847,424 bytes for the 1B rows)"
+     "value": "7.56",
+     "expr": "down(load('results/columnar/load-duckdb-1796404422.json')['bytes_per_row'], '.2f')"
     },
     {
      "value": "196.6",
