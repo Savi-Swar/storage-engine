@@ -13,7 +13,8 @@ Every number in README.md must be one of:
    text, or `test`, the unittest that asserts it ("scripts/test_x.py::
    Class.test_name", which must exist), or `why`, for a number with no
    check behind it. An `expr` must read a committed file: a constant is a
-   `why`. Every `why` carries a `kind` from a closed list: date, target,
+   `why`. Where checks overlap, the one with the longest value decides
+   for a number. Every `why` carries a `kind` from a closed list: date, target,
    pr, name and definition are not measurements; unsourced is a figure, a
    count or a setting that no committed file vouches for yet.
 
@@ -661,6 +662,8 @@ def check_claims(text, claims, label, region, errors, loose=False):
             continue
         nums = [(m.start(), m.end(), m.group()) for m in NUMBER.finditer(passage)]
         vouched = [NONE] * len(nums)
+        width = [0] * len(nums)
+        by_value = {}
         for c in entry["checks"]:
             n_checks += 1
             value = c["value"]
@@ -721,10 +724,20 @@ def check_claims(text, claims, label, region, errors, loose=False):
                     )
                     continue
                 level = UNSOURCED if c["kind"] == "unsourced" else LITERAL
+            if by_value.setdefault(value, level) != level and UNSOURCED in (level, by_value[value]):
+                errors.append(
+                    f"{value!r} in passage {passage[:50]!r} has an unsourced check and "
+                    "another; give the unsourced one a longer value, which names its place"
+                )
+            # The longest value around a number is the check that names it:
+            # "4 KiB" decides for its 4, whatever a bare "4" says.
             for p in places:
                 for n, (s, e, _) in enumerate(nums):
                     if p <= s and e <= p + len(value):
-                        vouched[n] = max(vouched[n], level)
+                        if len(value) > width[n]:
+                            width[n], vouched[n] = len(value), level
+                        elif len(value) == width[n]:
+                            vouched[n] = max(vouched[n], level)
         for n, (_, _, tok) in enumerate(nums):
             if vouched[n] == NONE:
                 errors.append(

@@ -329,11 +329,34 @@ class NumberSources(unittest.TestCase):
         errs, _ = small([{"value": "42", "why": "", "kind": "target"}])
         self.assertTrue(any("an empty `why`" in e for e in errs), errs)
 
-    def test_the_best_check_of_a_number_counts(self):
+    def test_the_longest_check_around_a_number_decides(self):
         open_ = {"value": "42", "why": "by hand", "kind": "unsourced"}
         goal = {"value": "42 tries", "why": "a goal", "kind": "target"}
         self.assertEqual(small([open_, goal]), ([], 0))
         self.assertEqual(small([goal, open_]), ([], 0))
+        # A bare value does not vouch for a number a longer check names.
+        bare = {"value": "42", "why": "a goal", "kind": "target"}
+        named = {"value": "42 tries", "why": "by hand", "kind": "unsourced"}
+        self.assertEqual(small([bare, named]), ([], 1))
+        self.assertEqual(small([named, bare]), ([], 1))
+        text = "A 4 KiB write at 4 threads."
+        four = {"value": "4", "why": "a goal", "kind": "target"}
+        kib = {"value": "4 KiB", "why": "by hand", "kind": "unsourced"}
+        for checks in ([four, kib], [kib, four]):
+            self.assertEqual(small(checks, text), ([], 1))
+        self.assertEqual(small([four, dict(kib, value="4 threads")], text), ([], 1))
+        self.assertEqual(small([dict(four, kind="unsourced")], text), ([], 2))
+        # Two checks with one value, one of them unsourced: which place is
+        # unsourced is not said, so it fails.
+        for checks in ([bare, open_], [open_, bare]):
+            errs, _ = small(checks)
+            self.assertEqual(len(errs), 1, errs)
+            self.assertIn("has an unsourced check and another", errs[0])
+        self.assertEqual(small([bare, dict(bare, kind="name")]), ([], 0))
+        pinned = {"value": "42", "test": "scripts/test_check_readme_numbers.py::NumberSources.test_every_why_has_a_kind_from_the_closed_list"}
+        self.assertEqual(small([bare, pinned]), ([], 0))
+        self.assertEqual(small([pinned, bare]), ([], 0))
+        self.assertEqual(small([open_, dict(open_)]), ([], 1))
         # A passage that occurs twice counts its numbers twice.
         twice = "It took 42 tries. Again: It took 42 tries."
         errs = []

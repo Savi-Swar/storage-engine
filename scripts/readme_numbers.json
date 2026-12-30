@@ -1,7 +1,7 @@
 {
  "generated_block_source": "results/2026-12-03/ycsb.jsonl",
  "_doc": "Every README number outside the generated block and code must sit in one of these passages. Each check is expr (evaluated by scripts/check_readme_numbers.py against committed files, which it must read; result must equal value), test (the unittest that asserts the value, scripts/test_x.py::Class.test_name) or why with a kind: date, target, pr, name and definition are not measurements; unsourced is a figure, count or setting with no committed source yet. `unsourced` is the number of README numbers vouched for only by an unsourced why; the check fails if it differs either way. Each docs/*.md has the same in scripts/doc_numbers/.",
- "unsourced": 47,
+ "unsourced": 50,
  "claims": [
   {
    "text": "Roadmap status (first written Dec 3, 2026; each row as last measured, through Dec 29)",
@@ -2602,7 +2602,7 @@
      "expr": "str(load('results/tpcc/2026-12-09-runner-fsync/baseline-48469969385/sync-t32-r1/1796876020.json')['terminals'])"
     },
     {
-     "value": "4",
+     "value": "4 KiB",
      "why": "the probe's record size, 4 KiB (the workflow on profile/tpcc-sync-1)",
      "kind": "unsourced"
     },
@@ -4133,7 +4133,7 @@
      "expr": "str(sum(load(p)['unknown_outcomes'] for p in ['results/tpcc/2026-12-09-runner-fsync/baseline-48469969385/sync-t32-r1/1796876020.json', 'results/tpcc/2026-12-09-runner-fsync/baseline-48469969385/sync-t32-r2/1796876629.json', 'results/tpcc/2026-12-09-runner-fsync/baseline-48469969385/sync-t32-r3/1796876816.json', 'results/tpcc/2026-12-09-runner-fsync/baseline-48469969385/nosync-t32-r1/1796876221.json', 'results/tpcc/2026-12-09-runner-fsync/baseline-48469969385/nosync-t32-r2/1796876425.json', 'results/tpcc/2026-12-09-runner-fsync/baseline-48469969385/nosync-t32-r3/1796877024.json', 'results/tpcc/2026-12-09-runner-fsync/baseline-48469969385/sync-t1-r1/1796877221.json', 'results/tpcc/2026-12-09-runner-fsync/baseline-48469969385/nosync-t1-r1/1796877300.json']))"
     },
     {
-     "value": "4",
+     "value": "4 KiB",
      "why": "the probe's record size, 4 KiB",
      "kind": "unsourced"
     },
@@ -4391,7 +4391,7 @@
      "expr": "up(max(r['run']['disk_bytes'] - sum(b for _, b in r['engine_stats']['levels']) for r in jsonl('results/compaction/2026-12-10-linux-statsoff/runner/ycsb-1m.jsonl') if r['engine'] == 'lsm') / 1e6, '.0f')"
     },
     {
-     "value": "4",
+     "value": "F with 4 threads and round-robin",
      "why": "configuration: 4 compaction threads",
      "kind": "unsourced"
     },
