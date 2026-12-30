@@ -1,17 +1,20 @@
 {
  "generated_block_source": "results/2026-12-03/ycsb.jsonl",
- "_doc": "Every README number outside the generated block and code must sit in one of these passages. Each check is either expr (evaluated by scripts/check_readme_numbers.py against committed files; result must equal value) or why (not a measurement).",
+ "_doc": "Every README number outside the generated block and code must sit in one of these passages. Each check is expr (evaluated by scripts/check_readme_numbers.py against committed files, which it must read; result must equal value), test (the unittest that asserts the value, scripts/test_x.py::Class.test_name) or why with a kind: date, name, label and target are not measurements; unsourced is a figure, count or setting with no committed source yet. `unsourced` is the number of README numbers vouched for only by an unsourced why; the check fails if it differs either way. Each docs/*.md has the same in scripts/doc_numbers/.",
+ "unsourced": 47,
  "claims": [
   {
    "text": "Roadmap status (first written Dec 3, 2026; each row as last measured, through Dec 29)",
    "checks": [
     {
      "value": "3, 2026",
-     "why": "date of the status snapshot"
+     "why": "date of the status snapshot",
+     "kind": "date"
     },
     {
      "value": "Dec 29",
-     "why": "date of the latest result a row cites (the 500k row: PR 201, Dec 29)"
+     "why": "date of the latest result a row cites (the 500k row: PR 201, Dec 29)",
+     "kind": "date"
     }
    ]
   },
@@ -66,7 +69,8 @@
     },
     {
      "value": "6",
-     "why": "date of the CI hang (docs/flakes.md)"
+     "why": "date of the CI hang (docs/flakes.md)",
+     "kind": "date"
     },
     {
      "value": "10",
@@ -83,7 +87,8 @@
     },
     {
      "value": "0",
-     "why": "the test's assertion: it fails on any lost acknowledged key"
+     "why": "the test's assertion: it fails on any lost acknowledged key",
+     "kind": "unsourced"
     }
    ]
   },
@@ -92,7 +97,8 @@
    "checks": [
     {
      "value": "2",
-     "why": "roadmap target, not a measurement"
+     "why": "roadmap target, not a measurement",
+     "kind": "target"
     }
    ]
   },
@@ -101,7 +107,8 @@
    "checks": [
     {
      "value": "500",
-     "why": "roadmap target, not a measurement"
+     "why": "roadmap target, not a measurement",
+     "kind": "target"
     }
    ]
   },
@@ -110,11 +117,13 @@
    "checks": [
     {
      "value": "99",
-     "why": "the percentile's name"
+     "why": "the percentile's name",
+     "kind": "name"
     },
     {
      "value": "1",
-     "why": "roadmap target, not a measurement"
+     "why": "roadmap target, not a measurement",
+     "kind": "target"
     }
    ]
   },
@@ -123,11 +132,13 @@
    "checks": [
     {
      "value": "1",
-     "why": "roadmap target, not a measurement (1M rows)"
+     "why": "roadmap target, not a measurement (1M rows)",
+     "kind": "target"
     },
     {
      "value": "500",
-     "why": "roadmap target, not a measurement"
+     "why": "roadmap target, not a measurement",
+     "kind": "target"
     }
    ]
   },
@@ -136,11 +147,13 @@
    "checks": [
     {
      "value": "3",
-     "why": "roadmap target, not a measurement"
+     "why": "roadmap target, not a measurement",
+     "kind": "target"
     },
     {
      "value": "5",
-     "why": "roadmap target, not a measurement"
+     "why": "roadmap target, not a measurement",
+     "kind": "target"
     }
    ]
   },
@@ -177,11 +190,13 @@
     },
     {
      "value": "Dec 3",
-     "why": "date of the commits that recorded these figures (821cf7b for results/evidence/summary.json, 0caa8ba for raft-sweep.jsonl), both Dec 3 US Eastern"
+     "why": "date of the commits that recorded these figures (821cf7b for results/evidence/summary.json, 0caa8ba for raft-sweep.jsonl), both Dec 3 US Eastern",
+     "kind": "date"
     },
     {
      "value": "PR 191",
-     "why": "the election-seed change (9b3ed78, Dec 24) made after these runs"
+     "why": "the election-seed change (9b3ed78, Dec 24) made after these runs",
+     "kind": "name"
     }
    ]
   },
@@ -208,19 +223,23 @@
    "checks": [
     {
      "value": "0",
-     "why": "tests/rebalance.rs asserts every acknowledged write is read back"
+     "why": "tests/rebalance.rs asserts every acknowledged write is read back",
+     "kind": "unsourced"
     },
     {
      "value": "3",
-     "why": "tests/rebalance.rs: three founders, a fourth node joins"
+     "why": "tests/rebalance.rs: three founders, a fourth node joins",
+     "kind": "unsourced"
     },
     {
      "value": "4",
-     "why": "tests/rebalance.rs: three founders, a fourth node joins"
+     "why": "tests/rebalance.rs: three founders, a fourth node joins",
+     "kind": "unsourced"
     },
     {
      "value": "10-node",
-     "why": "roadmap target (10 nodes), not measured"
+     "why": "roadmap target (10 nodes), not measured",
+     "kind": "target"
     }
    ]
   },
@@ -380,11 +399,13 @@
     },
     {
      "value": "Dec 3",
-     "why": "date of the commits that recorded these figures (821cf7b for results/evidence/summary.json, 0caa8ba for raft-sweep.jsonl), both Dec 3 US Eastern"
+     "why": "date of the commits that recorded these figures (821cf7b for results/evidence/summary.json, 0caa8ba for raft-sweep.jsonl), both Dec 3 US Eastern",
+     "kind": "date"
     },
     {
      "value": "PR 191",
-     "why": "the election-seed change (9b3ed78, Dec 24) made after these runs"
+     "why": "the election-seed change (9b3ed78, Dec 24) made after these runs",
+     "kind": "name"
     }
    ]
   },
@@ -459,11 +480,13 @@
    "checks": [
     {
      "value": "10",
-     "why": "roadmap target, not a measurement"
+     "why": "roadmap target, not a measurement",
+     "kind": "target"
     },
     {
      "value": "5M",
-     "why": "roadmap target, not a measurement"
+     "why": "roadmap target, not a measurement",
+     "kind": "target"
     }
    ]
   },
@@ -485,7 +508,8 @@
    "checks": [
     {
      "value": "3",
-     "why": "date of the runs (results/tickload/ file names are their Unix times)"
+     "why": "date of the runs (results/tickload/ file names are their Unix times)",
+     "kind": "date"
     },
     {
      "value": "64",
@@ -501,11 +525,13 @@
     },
     {
      "value": "1",
-     "why": "names the 1-minute load average"
+     "why": "names the 1-minute load average",
+     "kind": "name"
     },
     {
      "value": "Dec 4 UTC",
-     "why": "the tickload records' timestamps are 2026-12-04 01:25 to 01:47 UTC"
+     "why": "the tickload records' timestamps are 2026-12-04 01:25 to 01:47 UTC",
+     "kind": "date"
     }
    ]
   },
@@ -642,7 +668,8 @@
    "checks": [
     {
      "value": "1",
-     "why": "the roadmap target, 1B rows; the measured count is checked by the 1B table row"
+     "why": "the roadmap target, 1B rows; the measured count is checked by the 1B table row",
+     "kind": "target"
     },
     {
      "value": "868",
@@ -688,7 +715,8 @@
    "checks": [
     {
      "value": "Dec 22",
-     "why": "date of the scored runs (prediction.md, outcome.md)"
+     "why": "date of the scored runs (prediction.md, outcome.md)",
+     "kind": "date"
     },
     {
      "value": "8,000,000",
@@ -745,7 +773,8 @@
    "checks": [
     {
      "value": "Dec 22",
-     "why": "date of the exploratory jobs (closure.md)"
+     "why": "date of the exploratory jobs (closure.md)",
+     "kind": "date"
     },
     {
      "value": "475k",
@@ -782,7 +811,8 @@
    "checks": [
     {
      "value": "PR 170",
-     "why": "the scored attempt's pull request (results/fillbench/2026-12-22-fill-500k/outcome.md)"
+     "why": "the scored attempt's pull request (results/fillbench/2026-12-22-fill-500k/outcome.md)",
+     "kind": "name"
     },
     {
      "value": "6 unscored jobs",
@@ -790,7 +820,8 @@
     },
     {
      "value": "500k",
-     "why": "roadmap target, not a measurement"
+     "why": "roadmap target, not a measurement",
+     "kind": "target"
     },
     {
      "value": "7763",
@@ -798,11 +829,13 @@
     },
     {
      "value": "Dec 24",
-     "why": "date of the second scored attempt (results/fillbench/2026-12-24-fill-500k-retry/outcome.md)"
+     "why": "date of the second scored attempt (results/fillbench/2026-12-24-fill-500k-retry/outcome.md)",
+     "kind": "date"
     },
     {
      "value": "PR 194",
-     "why": "the second scored attempt's pull request"
+     "why": "the second scored attempt's pull request",
+     "kind": "name"
     },
     {
      "value": "2 of 6 jobs at 500k",
@@ -819,7 +852,8 @@
    "checks": [
     {
      "value": "Dec 3",
-     "why": "date of the laptop runs (results/2026-12-03/)"
+     "why": "date of the laptop runs (results/2026-12-03/)",
+     "kind": "date"
     },
     {
      "value": "228k",
@@ -865,7 +899,8 @@
    "checks": [
     {
      "value": "99",
-     "why": "the percentile's name"
+     "why": "the percentile's name",
+     "kind": "name"
     },
     {
      "value": "15",
@@ -897,7 +932,8 @@
     },
     {
      "value": "Dec 3",
-     "why": "date of the pass these figures come from"
+     "why": "date of the pass these figures come from",
+     "kind": "date"
     }
    ]
   },
@@ -918,7 +954,8 @@
     },
     {
      "value": "Dec 3",
-     "why": "date of the pass these figures come from"
+     "why": "date of the pass these figures come from",
+     "kind": "date"
     }
    ]
   },
@@ -978,11 +1015,13 @@
    "checks": [
     {
      "value": "3",
-     "why": "date of the pass (the results directory name)"
+     "why": "date of the pass (the results directory name)",
+     "kind": "date"
     },
     {
      "value": "1-minute",
-     "why": "which load average"
+     "why": "which load average",
+     "kind": "name"
     },
     {
      "value": "2.6",
@@ -995,7 +1034,8 @@
    "checks": [
     {
      "value": "1-minute",
-     "why": "which load average"
+     "why": "which load average",
+     "kind": "name"
     },
     {
      "value": "4.9",
@@ -1020,15 +1060,18 @@
    "checks": [
     {
      "value": "1-minute",
-     "why": "which load average"
+     "why": "which load average",
+     "kind": "name"
     },
     {
      "value": "15-minute",
-     "why": "which load average"
+     "why": "which load average",
+     "kind": "name"
     },
     {
      "value": "2",
-     "why": "date of the pass (the results directory name)"
+     "why": "date of the pass (the results directory name)",
+     "kind": "date"
     },
     {
      "value": "6.7",
@@ -1066,7 +1109,8 @@
    "checks": [
     {
      "value": "99.9",
-     "why": "names the percentile"
+     "why": "names the percentile",
+     "kind": "name"
     },
     {
      "value": "2.24",
@@ -1225,7 +1269,8 @@
    "checks": [
     {
      "value": "1",
-     "why": "names the 1M-row scan check"
+     "why": "names the 1M-row scan check",
+     "kind": "name"
     },
     {
      "value": "439",
@@ -1303,15 +1348,18 @@
     },
     {
      "value": "Dec 3",
-     "why": "date of the commits that recorded these figures (821cf7b for results/evidence/summary.json, 0caa8ba for raft-sweep.jsonl), both Dec 3 US Eastern"
+     "why": "date of the commits that recorded these figures (821cf7b for results/evidence/summary.json, 0caa8ba for raft-sweep.jsonl), both Dec 3 US Eastern",
+     "kind": "date"
     },
     {
      "value": "PR 191",
-     "why": "the election-seed change (9b3ed78, Dec 24) made after these runs"
+     "why": "the election-seed change (9b3ed78, Dec 24) made after these runs",
+     "kind": "name"
     },
     {
      "value": "Dec 24",
-     "why": "date of PR 191 (9b3ed78)"
+     "why": "date of PR 191 (9b3ed78)",
+     "kind": "date"
     }
    ]
   },
@@ -1394,7 +1442,8 @@
    "checks": [
     {
      "value": "4",
-     "why": "date of the slot"
+     "why": "date of the slot",
+     "kind": "date"
     }
    ]
   },
@@ -1441,7 +1490,8 @@
     },
     {
      "value": "1.5",
-     "why": "roadmap target"
+     "why": "roadmap target",
+     "kind": "target"
     }
    ]
   },
@@ -1450,7 +1500,8 @@
    "checks": [
     {
      "value": "8",
-     "why": "date of the slot"
+     "why": "date of the slot",
+     "kind": "date"
     }
    ]
   },
@@ -1488,15 +1539,18 @@
     },
     {
      "value": "1.5",
-     "why": "roadmap target"
+     "why": "roadmap target",
+     "kind": "target"
     },
     {
      "value": "Dec 8",
-     "why": "date of the columnar/2026-12-08 passes this paragraph reports"
+     "why": "date of the columnar/2026-12-08 passes this paragraph reports",
+     "kind": "date"
     },
     {
      "value": "Dec 24",
-     "why": "date of the covering-column change and its run (row 79)"
+     "why": "date of the covering-column change and its run (row 79)",
+     "kind": "date"
     }
    ]
   },
@@ -1518,7 +1572,8 @@
    "checks": [
     {
      "value": "8",
-     "why": "date of the slot"
+     "why": "date of the slot",
+     "kind": "date"
     },
     {
      "value": "5.45",
@@ -1578,7 +1633,8 @@
     },
     {
      "value": "1",
-     "why": "the slot's swap-growth limit"
+     "why": "the slot's swap-growth limit",
+     "kind": "target"
     }
    ]
   },
@@ -1587,7 +1643,8 @@
    "checks": [
     {
      "value": "1",
-     "why": "roadmap target size"
+     "why": "roadmap target size",
+     "kind": "target"
     }
    ]
   },
@@ -1596,11 +1653,13 @@
    "checks": [
     {
      "value": "1",
-     "why": "configuration studied"
+     "why": "configuration studied",
+     "kind": "unsourced"
     },
     {
      "value": "4",
-     "why": "configuration studied"
+     "why": "configuration studied",
+     "kind": "unsourced"
     }
    ]
   },
@@ -1609,7 +1668,8 @@
    "checks": [
     {
      "value": "3",
-     "why": "date of the earlier pass"
+     "why": "date of the earlier pass",
+     "kind": "date"
     },
     {
      "value": "160",
@@ -1634,7 +1694,8 @@
    "checks": [
     {
      "value": "3",
-     "why": "date"
+     "why": "date",
+     "kind": "date"
     }
    ]
   },
@@ -1643,11 +1704,13 @@
    "checks": [
     {
      "value": "1.5",
-     "why": "target"
+     "why": "target",
+     "kind": "target"
     },
     {
      "value": "1.5",
-     "why": "target"
+     "why": "target",
+     "kind": "target"
     },
     {
      "value": "1",
@@ -1676,15 +1739,18 @@
    "checks": [
     {
      "value": "10",
-     "why": "target"
+     "why": "target",
+     "kind": "target"
     },
     {
      "value": "5",
-     "why": "target"
+     "why": "target",
+     "kind": "target"
     },
     {
      "value": "10",
-     "why": "target"
+     "why": "target",
+     "kind": "target"
     }
    ]
   },
@@ -1718,7 +1784,7 @@
     },
     {
      "value": "19",
-     "expr": "str(len(['results/slot/backup-run1-2026-12-04T16:46:34Z.json', 'results/slot/backup-run2-2026-12-04T16:48:56Z.json', 'results/slot/backup-run3-2026-12-04T16:52:29Z.json', 'results/slot/columnar-duckdb-2026-12-04T17:13:42Z.json', 'results/slot/columnar-duckdb-load-2026-12-04T17:13:04Z.json', 'results/slot/columnar-load-2026-12-04T17:10:55Z.json', 'results/slot/columnar-lsm-nostats-2026-12-04T17:12:44Z.json', 'results/slot/columnar-lsm-stats-2026-12-04T17:11:56Z.json', 'results/slot/compaction-lsm-a-t1-min-2026-12-04T16:59:47Z.json', 'results/slot/compaction-lsm-a-t1-rr-2026-12-04T16:58:59Z.json', 'results/slot/compaction-lsm-a-t4-min-2026-12-04T17:01:22Z.json', 'results/slot/compaction-lsm-a-t4-rr-2026-12-04T17:00:33Z.json', 'results/slot/compaction-lsm-load-t1-min-2026-12-04T16:56:45Z.json', 'results/slot/compaction-lsm-load-t1-rr-2026-12-04T16:56:10Z.json', 'results/slot/compaction-lsm-load-t4-min-2026-12-04T16:57:56Z.json', 'results/slot/compaction-lsm-load-t4-rr-2026-12-04T16:57:19Z.json', 'results/slot/compaction-rocksdb-a-2026-12-04T17:02:13Z.json', 'results/slot/compaction-rocksdb-load-2026-12-04T16:58:31Z.json', 'results/slot/tpcc-seed1-2026-12-04T17:08:54Z.json']))"
+     "expr": "str(len(exist(['results/slot/backup-run1-2026-12-04T16:46:34Z.json', 'results/slot/backup-run2-2026-12-04T16:48:56Z.json', 'results/slot/backup-run3-2026-12-04T16:52:29Z.json', 'results/slot/columnar-duckdb-2026-12-04T17:13:42Z.json', 'results/slot/columnar-duckdb-load-2026-12-04T17:13:04Z.json', 'results/slot/columnar-load-2026-12-04T17:10:55Z.json', 'results/slot/columnar-lsm-nostats-2026-12-04T17:12:44Z.json', 'results/slot/columnar-lsm-stats-2026-12-04T17:11:56Z.json', 'results/slot/compaction-lsm-a-t1-min-2026-12-04T16:59:47Z.json', 'results/slot/compaction-lsm-a-t1-rr-2026-12-04T16:58:59Z.json', 'results/slot/compaction-lsm-a-t4-min-2026-12-04T17:01:22Z.json', 'results/slot/compaction-lsm-a-t4-rr-2026-12-04T17:00:33Z.json', 'results/slot/compaction-lsm-load-t1-min-2026-12-04T16:56:45Z.json', 'results/slot/compaction-lsm-load-t1-rr-2026-12-04T16:56:10Z.json', 'results/slot/compaction-lsm-load-t4-min-2026-12-04T16:57:56Z.json', 'results/slot/compaction-lsm-load-t4-rr-2026-12-04T16:57:19Z.json', 'results/slot/compaction-rocksdb-a-2026-12-04T17:02:13Z.json', 'results/slot/compaction-rocksdb-load-2026-12-04T16:58:31Z.json', 'results/slot/tpcc-seed1-2026-12-04T17:08:54Z.json'])))"
     },
     {
      "value": "2.5",
@@ -1726,7 +1792,8 @@
     },
     {
      "value": "1",
-     "why": "the run's name"
+     "why": "the run's name",
+     "kind": "name"
     },
     {
      "value": "8.73",
@@ -1760,7 +1827,8 @@
    "checks": [
     {
      "value": "3",
-     "why": "three runs; 3B rows is the directory's name (bench-data/ts3b)"
+     "why": "three runs; 3B rows is the directory's name (bench-data/ts3b)",
+     "kind": "unsourced"
     },
     {
      "value": "29.3",
@@ -1809,7 +1877,8 @@
     },
     {
      "value": "1",
-     "why": "target size"
+     "why": "target size",
+     "kind": "target"
     },
     {
      "value": "53",
@@ -1821,7 +1890,8 @@
     },
     {
      "value": "30",
-     "why": "target"
+     "why": "target",
+     "kind": "target"
     },
     {
      "value": "2.44",
@@ -1871,7 +1941,8 @@
    "checks": [
     {
      "value": "4",
-     "why": "configuration"
+     "why": "configuration",
+     "kind": "unsourced"
     },
     {
      "value": "4.02",
@@ -1895,7 +1966,8 @@
     },
     {
      "value": "20",
-     "why": "roadmap target"
+     "why": "roadmap target",
+     "kind": "target"
     },
     {
      "value": "4.33",
@@ -1919,7 +1991,8 @@
     },
     {
      "value": "1",
-     "why": "configuration"
+     "why": "configuration",
+     "kind": "unsourced"
     },
     {
      "value": "4.16",
@@ -1936,11 +2009,13 @@
    "checks": [
     {
      "value": "20%",
-     "why": "roadmap target, write and space amplification within 20% of RocksDB's"
+     "why": "roadmap target, write and space amplification within 20% of RocksDB's",
+     "kind": "target"
     },
     {
      "value": "Dec 23",
-     "why": "date of the scored jobs (results/amp-20/2026-12-23-scored/)"
+     "why": "date of the scored jobs (results/amp-20/2026-12-23-scored/)",
+     "kind": "date"
     },
     {
      "value": "12",
@@ -1988,7 +2063,8 @@
     },
     {
      "value": "1.20",
-     "why": "the scored bar, 20% (prediction.md, 'Pass, per cell and per figure')"
+     "why": "the scored bar, 20% (prediction.md, 'Pass, per cell and per figure')",
+     "kind": "target"
     },
     {
      "value": "1.36",
@@ -2004,15 +2080,18 @@
     },
     {
      "value": "24.04",
-     "why": "the runner image's name, ubuntu-24.04 (prediction addendum 1)"
+     "why": "the runner image's name, ubuntu-24.04 (prediction addendum 1)",
+     "kind": "name"
     },
     {
      "value": "20",
-     "why": "the row's 20% target; also the results directory name amp-20"
+     "why": "the row's 20% target; also the results directory name amp-20",
+     "kind": "target"
     },
     {
      "value": "23",
-     "why": "date in the results directory name (Dec 23)"
+     "why": "date in the results directory name (Dec 23)",
+     "kind": "date"
     }
    ]
   },
@@ -2021,7 +2100,8 @@
    "checks": [
     {
      "value": "Dec 24",
-     "why": "date of the retry's scored jobs (results/amp-20/2026-12-24-retry/)"
+     "why": "date of the retry's scored jobs (results/amp-20/2026-12-24-retry/)",
+     "kind": "date"
     },
     {
      "value": "12 jobs",
@@ -2041,7 +2121,8 @@
     },
     {
      "value": "1.20x",
-     "why": "the scored bar, 20% (prediction.md, 'Pass, per cell and per figure')"
+     "why": "the scored bar, 20% (prediction.md, 'Pass, per cell and per figure')",
+     "kind": "target"
     },
     {
      "value": "1.257x",
@@ -2061,7 +2142,8 @@
     },
     {
      "value": "Dec 23",
-     "why": "date of the first scored jobs (results/amp-20/2026-12-23-scored/)"
+     "why": "date of the first scored jobs (results/amp-20/2026-12-23-scored/)",
+     "kind": "date"
     },
     {
      "value": "1.187x",
@@ -2122,7 +2204,8 @@
     },
     {
      "value": "Dec 24",
-     "why": "date of the retry's scored jobs (results/amp-20/2026-12-24-retry/)"
+     "why": "date of the retry's scored jobs (results/amp-20/2026-12-24-retry/)",
+     "kind": "date"
     },
     {
      "value": "3 of 8 cells outside",
@@ -2130,23 +2213,28 @@
     },
     {
      "value": "20",
-     "why": "the row's 20% target, in the results directory name amp-20"
+     "why": "the row's 20% target, in the results directory name amp-20",
+     "kind": "target"
     },
     {
      "value": "2026",
-     "why": "year in the results directory names"
+     "why": "year in the results directory names",
+     "kind": "date"
     },
     {
      "value": "12",
-     "why": "month in the results directory names"
+     "why": "month in the results directory names",
+     "kind": "date"
     },
     {
      "value": "23",
-     "why": "date in the first results directory name (Dec 23)"
+     "why": "date in the first results directory name (Dec 23)",
+     "kind": "date"
     },
     {
      "value": "24",
-     "why": "date in the retry's results directory name (Dec 24)"
+     "why": "date in the retry's results directory name (Dec 24)",
+     "kind": "date"
     }
    ]
   },
@@ -2155,19 +2243,23 @@
    "checks": [
     {
      "value": "1",
-     "why": "target (1TB)"
+     "why": "target (1TB)",
+     "kind": "target"
     },
     {
      "value": "30",
-     "why": "target"
+     "why": "target",
+     "kind": "target"
     },
     {
      "value": "30",
-     "why": "target"
+     "why": "target",
+     "kind": "target"
     },
     {
      "value": "1",
-     "why": "1 TiB, the target size"
+     "why": "1 TiB, the target size",
+     "kind": "target"
     },
     {
      "value": "8",
@@ -2195,15 +2287,18 @@
     },
     {
      "value": "2026",
-     "why": "date in a path"
+     "why": "date in a path",
+     "kind": "date"
     },
     {
      "value": "12",
-     "why": "date in a path"
+     "why": "date in a path",
+     "kind": "date"
     },
     {
      "value": "23",
-     "why": "date in a path"
+     "why": "date in a path",
+     "kind": "date"
     },
     {
      "value": "3",
@@ -2224,7 +2319,8 @@
     },
     {
      "value": "50",
-     "why": "roadmap target (50 hours)"
+     "why": "roadmap target (50 hours)",
+     "kind": "target"
     },
     {
      "value": "47379305915",
@@ -2272,11 +2368,13 @@
     },
     {
      "value": "19",
-     "why": "pull request number"
+     "why": "pull request number",
+     "kind": "name"
     },
     {
      "value": "20",
-     "why": "pull request number"
+     "why": "pull request number",
+     "kind": "name"
     },
     {
      "value": "24",
@@ -2309,7 +2407,8 @@
    "checks": [
     {
      "value": "50",
-     "why": "roadmap target (50 hours)"
+     "why": "roadmap target (50 hours)",
+     "kind": "target"
     },
     {
      "value": "47379305915",
@@ -2405,7 +2504,8 @@
    "checks": [
     {
      "value": "4",
-     "why": "configuration"
+     "why": "configuration",
+     "kind": "unsourced"
     },
     {
      "value": "3.00",
@@ -2422,7 +2522,8 @@
    "checks": [
     {
      "value": "1",
-     "why": "the run's name"
+     "why": "the run's name",
+     "kind": "name"
     },
     {
      "value": "594",
@@ -2464,7 +2565,8 @@
    "checks": [
     {
      "value": "14",
-     "why": "pull request number"
+     "why": "pull request number",
+     "kind": "name"
     }
    ]
   },
@@ -2481,7 +2583,7 @@
     },
     {
      "value": "3",
-     "expr": "str(len(['results/tpcc/2026-12-09-runner-fsync/baseline-48469969385/sync-t32-r1/1796876020.json', 'results/tpcc/2026-12-09-runner-fsync/baseline-48469969385/sync-t32-r2/1796876629.json', 'results/tpcc/2026-12-09-runner-fsync/baseline-48469969385/sync-t32-r3/1796876816.json']))"
+     "expr": "str(len(exist(['results/tpcc/2026-12-09-runner-fsync/baseline-48469969385/sync-t32-r1/1796876020.json', 'results/tpcc/2026-12-09-runner-fsync/baseline-48469969385/sync-t32-r2/1796876629.json', 'results/tpcc/2026-12-09-runner-fsync/baseline-48469969385/sync-t32-r3/1796876816.json'])))"
     },
     {
      "value": "23,679",
@@ -2501,7 +2603,8 @@
     },
     {
      "value": "4",
-     "why": "the probe's record size, 4 KiB (the workflow on profile/tpcc-sync-1)"
+     "why": "the probe's record size, 4 KiB (the workflow on profile/tpcc-sync-1)",
+     "kind": "unsourced"
     },
     {
      "value": "0.26",
@@ -2529,7 +2632,8 @@
     },
     {
      "value": "4",
-     "why": "Dec 4, the date of the laptop slot"
+     "why": "Dec 4, the date of the laptop slot",
+     "kind": "date"
     },
     {
      "value": "5",
@@ -2537,7 +2641,8 @@
     },
     {
      "value": "Dec 8",
-     "why": "date of the pass these figures come from"
+     "why": "date of the pass these figures come from",
+     "kind": "date"
     }
    ]
   },
@@ -2546,7 +2651,8 @@
    "checks": [
     {
      "value": "24",
-     "why": "Dec 24, the date of the run"
+     "why": "Dec 24, the date of the run",
+     "kind": "date"
     },
     {
      "value": "18",
@@ -2558,7 +2664,7 @@
     },
     {
      "value": "3",
-     "expr": "str(len(['results/tpcc/2026-12-24-laptop-shared-flush/scored/c-seed1/1798150806.json', 'results/tpcc/2026-12-24-laptop-shared-flush/scored/c-seed2/1798150887.json', 'results/tpcc/2026-12-24-laptop-shared-flush/scored/c-seed3/1798151130.json']))"
+     "expr": "str(len(exist(['results/tpcc/2026-12-24-laptop-shared-flush/scored/c-seed1/1798150806.json', 'results/tpcc/2026-12-24-laptop-shared-flush/scored/c-seed2/1798150887.json', 'results/tpcc/2026-12-24-laptop-shared-flush/scored/c-seed3/1798151130.json'])))"
     },
     {
      "value": "3,604",
@@ -2583,7 +2689,8 @@
    "checks": [
     {
      "value": "4",
-     "why": "date of the slot"
+     "why": "date of the slot",
+     "kind": "date"
     },
     {
      "value": "5",
@@ -2660,7 +2767,8 @@
    "checks": [
     {
      "value": "10",
-     "why": "the protocol's top-10 capture, a count"
+     "why": "the protocol's top-10 capture, a count",
+     "kind": "name"
     }
    ]
   },
@@ -2694,7 +2802,8 @@
    "checks": [
     {
      "value": "10",
-     "why": "target (10k)"
+     "why": "target (10k)",
+     "kind": "target"
     },
     {
      "value": "0",
@@ -2795,7 +2904,8 @@
     },
     {
      "value": "42",
-     "why": "pull request number"
+     "why": "pull request number",
+     "kind": "name"
     },
     {
      "value": "64",
@@ -2816,11 +2926,13 @@
    "checks": [
     {
      "value": "19",
-     "why": "pull request number"
+     "why": "pull request number",
+     "kind": "name"
     },
     {
      "value": "20",
-     "why": "pull request number"
+     "why": "pull request number",
+     "kind": "name"
     },
     {
      "value": "47520384704",
@@ -2848,7 +2960,8 @@
     },
     {
      "value": "50",
-     "why": "roadmap target (50 hours)"
+     "why": "roadmap target (50 hours)",
+     "kind": "target"
     }
    ]
   },
@@ -2917,7 +3030,8 @@
    "checks": [
     {
      "value": "35",
-     "why": "pull request number"
+     "why": "pull request number",
+     "kind": "name"
     }
    ]
   },
@@ -2938,7 +3052,8 @@
     },
     {
      "value": "19",
-     "why": "PR number"
+     "why": "PR number",
+     "kind": "name"
     },
     {
      "value": "15",
@@ -2946,7 +3061,8 @@
     },
     {
      "value": "6",
-     "why": "date of the CI hang (docs/flakes.md)"
+     "why": "date of the CI hang (docs/flakes.md)",
+     "kind": "date"
     },
     {
      "value": "10",
@@ -2980,7 +3096,8 @@
     },
     {
      "value": "PR 56",
-     "why": "the pull request that makes this change"
+     "why": "the pull request that makes this change",
+     "kind": "name"
     },
     {
      "value": "same 200 seeds pass",
@@ -2988,11 +3105,13 @@
     },
     {
      "value": "2026-12-07",
-     "why": "directory name: the date of the runs"
+     "why": "directory name: the date of the runs",
+     "kind": "date"
     },
     {
      "value": "pull/56",
-     "why": "link to the pull request that makes this change"
+     "why": "link to the pull request that makes this change",
+     "kind": "name"
     }
    ]
   },
@@ -3037,11 +3156,13 @@
     },
     {
      "value": "L0 to L1",
-     "why": "level names, not measurements"
+     "why": "level names, not measurements",
+     "kind": "name"
     },
     {
      "value": "2026-12-07T1300Z",
-     "why": "directory name of the slot (its UTC start)"
+     "why": "directory name of the slot (its UTC start)",
+     "kind": "date"
     },
     {
      "value": "cut short at 2 runs",
@@ -3053,7 +3174,8 @@
     },
     {
      "value": "2026-12-07T0027Z",
-     "why": "directory name of the earlier slot (its UTC start)"
+     "why": "directory name of the earlier slot (its UTC start)",
+     "kind": "date"
     },
     {
      "value": "4 of 12",
@@ -3061,7 +3183,8 @@
     },
     {
      "value": "PR 57",
-     "why": "the pull request that changes the engine after this slot"
+     "why": "the pull request that changes the engine after this slot",
+     "kind": "name"
     },
     {
      "value": "partial slot",
@@ -3069,7 +3192,8 @@
     },
     {
      "value": "2026-12-07T1425Z",
-     "why": "directory name of the later slot (its UTC start)"
+     "why": "directory name of the later slot (its UTC start)",
+     "kind": "date"
     },
     {
      "value": "19 of 24 steps",
@@ -3097,7 +3221,8 @@
     },
     {
      "value": "about 2.3 and 2.05",
-     "why": "the prediction written before the slot (docs/fillbench.md, PR 57)"
+     "why": "the prediction written before the slot (docs/fillbench.md, PR 57)",
+     "kind": "target"
     },
     {
      "value": "missed by about 0.2",
@@ -3130,7 +3255,8 @@
    "checks": [
     {
      "value": "7",
-     "why": "date of the benchmark slot"
+     "why": "date of the benchmark slot",
+     "kind": "date"
     }
    ]
   },
@@ -3139,11 +3265,13 @@
    "checks": [
     {
      "value": "Dec 30",
-     "why": "the date of the head-to-head rerun on main c199890 (results/fillbench/2026-12-30-rocksdb-h2h-main/)"
+     "why": "the date of the head-to-head rerun on main c199890 (results/fillbench/2026-12-30-rocksdb-h2h-main/)",
+     "kind": "date"
     },
     {
      "value": "results/fillbench/2026-12-30-rocksdb-h2h-main/outcome.md",
-     "why": "the folder of this run (prediction, dispatched jobs, runner files, score, outcome)"
+     "why": "the folder of this run (prediction, dispatched jobs, runner files, score, outcome)",
+     "kind": "date"
     },
     {
      "value": "6 jobs on 5 CPU models",
@@ -3199,7 +3327,8 @@
     },
     {
      "value": "Dec 16",
-     "why": "the date of the head-to-head against RocksDB with hardware CRC32C (results/fillbench/2026-12-16-rocksdb-h2h-hwcrc/)"
+     "why": "the date of the head-to-head against RocksDB with hardware CRC32C (results/fillbench/2026-12-16-rocksdb-h2h-hwcrc/)",
+     "kind": "date"
     },
     {
      "value": "x86-64-v3",
@@ -3215,11 +3344,13 @@
     },
     {
      "value": "Xeon 6975P-C",
-     "why": "runner CPU (each job's machine.txt; score.py checks it)"
+     "why": "runner CPU (each job's machine.txt; score.py checks it)",
+     "kind": "name"
     },
     {
      "value": "100 B",
-     "why": "the value size of cells S1 and R1 (job.sh)"
+     "why": "the value size of cells S1 and R1 (job.sh)",
+     "kind": "unsourced"
     },
     {
      "value": "2.10x to 2.19x",
@@ -3231,7 +3362,8 @@
     },
     {
      "value": "1000 B",
-     "why": "the value size of cells S2 and R2 (job.sh)"
+     "why": "the value size of cells S2 and R2 (job.sh)",
+     "kind": "unsourced"
     },
     {
      "value": "0.78x to 1.12x, no difference beyond the noise",
@@ -3239,7 +3371,8 @@
     },
     {
      "value": "Xeon Platinum 8573C",
-     "why": "runner CPU (machine.txt: INTEL(R) XEON(R) PLATINUM 8573C)"
+     "why": "runner CPU (machine.txt: INTEL(R) XEON(R) PLATINUM 8573C)",
+     "kind": "name"
     },
     {
      "value": "3 of those 4",
@@ -3251,11 +3384,13 @@
     },
     {
      "value": "Xeon Platinum 8370C",
-     "why": "runner CPU (machine.txt: Intel(R) Xeon(R) Platinum 8370C CPU @ 2.80GHz)"
+     "why": "runner CPU (machine.txt: Intel(R) Xeon(R) Platinum 8370C CPU @ 2.80GHz)",
+     "kind": "name"
     },
     {
      "value": "EPYC 7763",
-     "why": "runner CPU (machine.txt: AMD EPYC 7763 64-Core Processor)"
+     "why": "runner CPU (machine.txt: AMD EPYC 7763 64-Core Processor)",
+     "kind": "name"
     },
     {
      "value": "5.18x to 5.31x and 3.37x to 3.46x",
@@ -3263,15 +3398,18 @@
     },
     {
      "value": "4 vCPUs",
-     "why": "each job's machine.txt: CPU(s): 4"
+     "why": "each job's machine.txt: CPU(s): 4",
+     "kind": "unsourced"
     },
     {
      "value": "2026-12-16-rocksdb-h2h-hwcrc",
-     "why": "the results folder (link target)"
+     "why": "the results folder (link target)",
+     "kind": "name"
     },
     {
      "value": "Dec 7",
-     "why": "the date of the RocksDB fill runs in the dated line that follows (results/fillbench/2026-12-07T1300Z/)"
+     "why": "the date of the RocksDB fill runs in the dated line that follows (results/fillbench/2026-12-07T1300Z/)",
+     "kind": "date"
     },
     {
      "value": "no difference beyond the noise, on the Xeon 6975P-C and a Xeon Platinum 8573C",
@@ -3295,7 +3433,8 @@
     },
     {
      "value": "6 rounds each",
-     "why": "ROUNDS=6 in results/2026-12-16-rocksdb-reads-hwcrc-long/job.sh"
+     "why": "ROUNDS=6 in results/2026-12-16-rocksdb-reads-hwcrc-long/job.sh",
+     "kind": "unsourced"
     },
     {
      "value": "1.13x to 1.16x",
@@ -3303,7 +3442,8 @@
     },
     {
      "value": "Xeon 6975P-C, Xeon Platinum 8573C",
-     "why": "CPUs of the two B jobs (results/2026-12-16-rocksdb-reads-hwcrc-long/score.py JOBS, checked against machine.txt)"
+     "why": "CPUs of the two B jobs (results/2026-12-16-rocksdb-reads-hwcrc-long/score.py JOBS, checked against machine.txt)",
+     "kind": "name"
     },
     {
      "value": "1.09x to 1.27x (AMD EPYC 9V74, 9V45)",
@@ -3335,7 +3475,8 @@
     },
     {
      "value": "1-second phases",
-     "why": "the short run's run phases were 0.78 to 1.24 s (results/2026-12-16-rocksdb-reads-hwcrc/outcome.md, Limits)"
+     "why": "the short run's run phases were 0.78 to 1.24 s (results/2026-12-16-rocksdb-reads-hwcrc/outcome.md, Limits)",
+     "kind": "unsourced"
     },
     {
      "value": "where D ran on the Xeon 6975P-C",
@@ -3371,11 +3512,13 @@
     },
     {
      "value": "results/2026-12-16-c-at-vcpus/outcome.md",
-     "why": "the folder of this run (prediction, job, rows, score, outcome)"
+     "why": "the folder of this run (prediction, job, rows, score, outcome)",
+     "kind": "date"
     },
     {
      "value": "2026-12-16-rocksdb-reads-hwcrc-long",
-     "why": "folder name of the long-phase read rerun, in the link"
+     "why": "folder name of the long-phase read rerun, in the link",
+     "kind": "date"
     },
     {
      "value": "[C at 4 threads]",
@@ -3419,7 +3562,8 @@
     },
     {
      "value": "results/2026-12-16-bd-at-vcpus/outcome.md",
-     "why": "the folder of this run (prediction, job, rows, score, outcome)"
+     "why": "the folder of this run (prediction, job, rows, score, outcome)",
+     "kind": "date"
     },
     {
      "value": "On A, E and F at 4 threads (Dec 17 at commit e1b2f9a, 7 more runners, run phases of 41 to 82 s at 4 threads)",
@@ -3455,15 +3599,18 @@
     },
     {
      "value": "results/2026-12-17-aef-at-vcpus/outcome.md",
-     "why": "the folder of this run (prediction, job, rows, score, outcome)"
+     "why": "the folder of this run (prediction, job, rows, score, outcome)",
+     "kind": "date"
     },
     {
      "value": "at 8 threads and not at 4",
-     "why": "the two client thread counts of results/2026-12-16-c-at-vcpus/ (8, the earlier runs, and 4, the runners' vCPU count)"
+     "why": "the two client thread counts of results/2026-12-16-c-at-vcpus/ (8, the earlier runs, and 4, the runners' vCPU count)",
+     "kind": "unsourced"
     },
     {
      "value": "Rerun on Dec 30",
-     "why": "the date of the YCSB rerun on main (results/2026-12-30-ycsb-h2h-main/)"
+     "why": "the date of the YCSB rerun on main (results/2026-12-30-ycsb-h2h-main/)",
+     "kind": "date"
     },
     {
      "value": "main e833031's code",
@@ -3507,11 +3654,13 @@
     },
     {
      "value": "Dec 16 and 17 runs",
-     "why": "dates of the earlier runner YCSB runs at threads = vCPUs (results/2026-12-16-bd-at-vcpus/, results/2026-12-17-aef-at-vcpus/)"
+     "why": "dates of the earlier runner YCSB runs at threads = vCPUs (results/2026-12-16-bd-at-vcpus/, results/2026-12-17-aef-at-vcpus/)",
+     "kind": "date"
     },
     {
      "value": "results/2026-12-30-ycsb-h2h-main/outcome.md",
-     "why": "the folder of this run (prediction, scorer, rows, score, outcome)"
+     "why": "the folder of this run (prediction, scorer, rows, score, outcome)",
+     "kind": "date"
     },
     {
      "value": "Dec 16 at commit 7242267",
@@ -3528,11 +3677,13 @@
    "checks": [
     {
      "value": "Dec 16",
-     "why": "the date of the head-to-head against RocksDB with hardware CRC32C"
+     "why": "the date of the head-to-head against RocksDB with hardware CRC32C",
+     "kind": "date"
     },
     {
      "value": "100 B",
-     "why": "the value size of cells S1 and R1"
+     "why": "the value size of cells S1 and R1",
+     "kind": "unsourced"
     },
     {
      "value": "both CPU models tried",
@@ -3540,7 +3691,8 @@
     },
     {
      "value": "1000 B",
-     "why": "the value size of cells S2 and R2"
+     "why": "the value size of cells S2 and R2",
+     "kind": "unsourced"
     },
     {
      "value": "one of three",
@@ -3548,11 +3700,13 @@
     },
     {
      "value": "2026-12-16-rocksdb-h2h-hwcrc",
-     "why": "the results folder (link target)"
+     "why": "the results folder (link target)",
+     "kind": "name"
     },
     {
      "value": "Dec 7",
-     "why": "the date of this section's laptop runs (results/fillbench/2026-12-07T1300Z/)"
+     "why": "the date of this section's laptop runs (results/fillbench/2026-12-07T1300Z/)",
+     "kind": "date"
     }
    ]
   },
@@ -3577,7 +3731,8 @@
     },
     {
      "value": "PR 57",
-     "why": "the pull request that changes the engine after this slot"
+     "why": "the pull request that changes the engine after this slot",
+     "kind": "name"
     },
     {
      "value": "2.50 and 2.29",
@@ -3602,7 +3757,8 @@
    "checks": [
     {
      "value": "8",
-     "why": "date"
+     "why": "date",
+     "kind": "date"
     }
    ]
   },
@@ -3635,7 +3791,8 @@
     },
     {
      "value": "20",
-     "why": "roadmap target"
+     "why": "roadmap target",
+     "kind": "target"
     },
     {
      "value": "7",
@@ -3691,11 +3848,13 @@
     },
     {
      "value": "4 threads",
-     "why": "the configuration of the two outside-target cells (amp_pair_table on paired-2: a and f, 4 threads, rr)"
+     "why": "the configuration of the two outside-target cells (amp_pair_table on paired-2: a and f, 4 threads, rr)",
+     "kind": "unsourced"
     },
     {
      "value": "two runner jobs",
-     "why": "paired-2 (1,000,000 operations) and paired-3 (10,000,000) ran as separate runner jobs"
+     "why": "paired-2 (1,000,000 operations) and paired-3 (10,000,000) ran as separate runner jobs",
+     "kind": "unsourced"
     }
    ]
   },
@@ -3773,7 +3932,8 @@
     },
     {
      "value": "600",
-     "why": "the skew nemesis's offset range in seconds, a parameter of src/bin/jepsen.rs, not a measurement"
+     "why": "the skew nemesis's offset range in seconds, a parameter of src/bin/jepsen.rs, not a measurement",
+     "kind": "unsourced"
     },
     {
      "value": "530",
@@ -3781,7 +3941,8 @@
     },
     {
      "value": "0",
-     "why": "an offset of zero, true time: not a measurement"
+     "why": "an offset of zero, true time: not a measurement",
+     "kind": "unsourced"
     }
    ]
   },
@@ -3790,7 +3951,8 @@
    "checks": [
     {
      "value": "600",
-     "why": "the skew nemesis's offset range in seconds, a parameter of src/bin/jepsen.rs, not a measurement"
+     "why": "the skew nemesis's offset range in seconds, a parameter of src/bin/jepsen.rs, not a measurement",
+     "kind": "unsourced"
     }
    ]
   },
@@ -3864,7 +4026,8 @@
     },
     {
      "value": "600",
-     "why": "the skew nemesis's offset range in seconds, a parameter of src/bin/jepsen.rs, not a measurement"
+     "why": "the skew nemesis's offset range in seconds, a parameter of src/bin/jepsen.rs, not a measurement",
+     "kind": "unsourced"
     },
     {
      "value": "11,345",
@@ -3913,7 +4076,8 @@
    "checks": [
     {
      "value": "10",
-     "why": "Dec 10, the date of the run"
+     "why": "Dec 10, the date of the run",
+     "kind": "date"
     },
     {
      "value": "4",
@@ -3921,7 +4085,8 @@
     },
     {
      "value": "48469969385",
-     "why": "the Actions run id, the directory's name baseline-48469969385"
+     "why": "the Actions run id, the directory's name baseline-48469969385",
+     "kind": "name"
     },
     {
      "value": "24,039",
@@ -3969,7 +4134,8 @@
     },
     {
      "value": "4",
-     "why": "the probe's record size, 4 KiB"
+     "why": "the probe's record size, 4 KiB",
+     "kind": "unsourced"
     },
     {
      "value": "0.26",
@@ -3977,7 +4143,8 @@
     },
     {
      "value": "250",
-     "why": "rounded from the Dec 8 probe's 228 to 274 full syncs a second (docs/tpcc.md)"
+     "why": "rounded from the Dec 8 probe's 228 to 274 full syncs a second (docs/tpcc.md)",
+     "kind": "unsourced"
     },
     {
      "value": "626",
@@ -3989,27 +4156,33 @@
     },
     {
      "value": "2,000",
-     "why": "the prediction's lower bound (prediction.md)"
+     "why": "the prediction's lower bound (prediction.md)",
+     "kind": "target"
     },
     {
      "value": "20,000",
-     "why": "the prediction's upper bound (prediction.md)"
+     "why": "the prediction's upper bound (prediction.md)",
+     "kind": "target"
     },
     {
      "value": "2026",
-     "why": "in the results directory's name"
+     "why": "in the results directory's name",
+     "kind": "date"
     },
     {
      "value": "12",
-     "why": "in the results directory's name"
+     "why": "in the results directory's name",
+     "kind": "date"
     },
     {
      "value": "09",
-     "why": "in the results directory's name"
+     "why": "in the results directory's name",
+     "kind": "date"
     },
     {
      "value": "Dec 8, at `834deca`",
-     "why": "date and commit of the laptop fsync-on runs (results/tpcc/2026-12-08-laptop-compaction/fsync.sh, line 2: after = 834deca)"
+     "why": "date and commit of the laptop fsync-on runs (results/tpcc/2026-12-08-laptop-compaction/fsync.sh, line 2: after = 834deca)",
+     "kind": "date"
     }
    ]
   },
@@ -4018,7 +4191,8 @@
    "checks": [
     {
      "value": "10",
-     "why": "date of the amplification rerun (Dec 10)"
+     "why": "date of the amplification rerun (Dec 10)",
+     "kind": "date"
     },
     {
      "value": "2.9",
@@ -4038,7 +4212,8 @@
     },
     {
      "value": "10",
-     "why": "date of the runner run (Dec 10)"
+     "why": "date of the runner run (Dec 10)",
+     "kind": "date"
     },
     {
      "value": "48518439895",
@@ -4046,23 +4221,28 @@
     },
     {
      "value": "2026",
-     "why": "year in the results directory name"
+     "why": "year in the results directory name",
+     "kind": "date"
     },
     {
      "value": "12",
-     "why": "month in the results directory name"
+     "why": "month in the results directory name",
+     "kind": "date"
     },
     {
      "value": "10",
-     "why": "day in the results directory name"
+     "why": "day in the results directory name",
+     "kind": "date"
     },
     {
      "value": "4",
-     "why": "the laptop's chip name, M4"
+     "why": "the laptop's chip name, M4",
+     "kind": "name"
     },
     {
      "value": "6",
-     "why": "rounds in the laptop rerun, a test parameter"
+     "why": "rounds in the laptop rerun, a test parameter",
+     "kind": "unsourced"
     },
     {
      "value": "1.09",
@@ -4098,7 +4278,8 @@
     },
     {
      "value": "3",
-     "why": "date of the statistics-on YCSB pass (Dec 3)"
+     "why": "date of the statistics-on YCSB pass (Dec 3)",
+     "kind": "date"
     },
     {
      "value": "1.10",
@@ -4114,7 +4295,8 @@
     },
     {
      "value": "11",
-     "why": "date of the runner check (Dec 11)"
+     "why": "date of the runner check (Dec 11)",
+     "kind": "date"
     }
    ]
   },
@@ -4123,7 +4305,8 @@
    "checks": [
     {
      "value": "10",
-     "why": "date of the rerun (Dec 10)"
+     "why": "date of the rerun (Dec 10)",
+     "kind": "date"
     },
     {
      "value": "2.88",
@@ -4151,7 +4334,8 @@
     },
     {
      "value": "8",
-     "why": "date of the first runner study (Dec 8)"
+     "why": "date of the first runner study (Dec 8)",
+     "kind": "date"
     },
     {
      "value": "10,000,000",
@@ -4179,7 +4363,8 @@
     },
     {
      "value": "8",
-     "why": "date of the first runner study (Dec 8)"
+     "why": "date of the first runner study (Dec 8)",
+     "kind": "date"
     },
     {
      "value": "4",
@@ -4207,7 +4392,8 @@
     },
     {
      "value": "4",
-     "why": "configuration: 4 compaction threads"
+     "why": "configuration: 4 compaction threads",
+     "kind": "unsourced"
     },
     {
      "value": "1,000,000",
@@ -4223,7 +4409,8 @@
     },
     {
      "value": "8",
-     "why": "date of the first runner study (Dec 8)"
+     "why": "date of the first runner study (Dec 8)",
+     "kind": "date"
     },
     {
      "value": "50",
@@ -4304,11 +4491,13 @@
    "checks": [
     {
      "value": "10",
-     "why": "date of the rerun (Dec 10)"
+     "why": "date of the rerun (Dec 10)",
+     "kind": "date"
     },
     {
      "value": "6",
-     "why": "rounds in the rerun, a test parameter"
+     "why": "rounds in the rerun, a test parameter",
+     "kind": "unsourced"
     },
     {
      "value": "0.64",
@@ -4336,7 +4525,8 @@
     },
     {
      "value": "10%",
-     "why": "reading threshold set in the outcome's noise section, not a measurement"
+     "why": "reading threshold set in the outcome's noise section, not a measurement",
+     "kind": "target"
     }
    ]
   },
@@ -4345,7 +4535,8 @@
    "checks": [
     {
      "value": "10",
-     "why": "date of the rerun (Dec 10)"
+     "why": "date of the rerun (Dec 10)",
+     "kind": "date"
     },
     {
      "value": "1.55",
@@ -4357,7 +4548,8 @@
     },
     {
      "value": "2",
-     "why": "roadmap target, not a measurement"
+     "why": "roadmap target, not a measurement",
+     "kind": "target"
     }
    ]
   },
@@ -4366,11 +4558,13 @@
    "checks": [
     {
      "value": "10",
-     "why": "date of the rerun (Dec 10)"
+     "why": "date of the rerun (Dec 10)",
+     "kind": "date"
     },
     {
      "value": "6",
-     "why": "runs per median, a test parameter"
+     "why": "runs per median, a test parameter",
+     "kind": "unsourced"
     },
     {
      "value": "9",
@@ -4395,11 +4589,13 @@
    "checks": [
     {
      "value": "11",
-     "why": "date of the runner run (Dec 11)"
+     "why": "date of the runner run (Dec 11)",
+     "kind": "date"
     },
     {
      "value": "6",
-     "why": "rounds, a test parameter"
+     "why": "rounds, a test parameter",
+     "kind": "unsourced"
     },
     {
      "value": "0.77x to 0.87x RocksDB's",
@@ -4407,7 +4603,8 @@
     },
     {
      "value": "1.5",
-     "why": "roadmap target, not a measurement"
+     "why": "roadmap target, not a measurement",
+     "kind": "target"
     },
     {
      "value": "1.21",
@@ -4525,15 +4722,18 @@
    "checks": [
     {
      "value": "2026",
-     "why": "date of the correction (2026-12-13)"
+     "why": "date of the correction (2026-12-13)",
+     "kind": "date"
     },
     {
      "value": "12",
-     "why": "date of the correction (2026-12-13)"
+     "why": "date of the correction (2026-12-13)",
+     "kind": "date"
     },
     {
      "value": "13",
-     "why": "date of the correction (2026-12-13)"
+     "why": "date of the correction (2026-12-13)",
+     "kind": "date"
     }
    ]
   },
@@ -4542,19 +4742,23 @@
    "checks": [
     {
      "value": "2026",
-     "why": "date of the correction (2026-12-13)"
+     "why": "date of the correction (2026-12-13)",
+     "kind": "date"
     },
     {
      "value": "12",
-     "why": "date of the correction (2026-12-13)"
+     "why": "date of the correction (2026-12-13)",
+     "kind": "date"
     },
     {
      "value": "13",
-     "why": "date of the correction (2026-12-13)"
+     "why": "date of the correction (2026-12-13)",
+     "kind": "date"
     },
     {
      "value": "125",
-     "why": "number of the pull request that fixed it"
+     "why": "number of the pull request that fixed it",
+     "kind": "name"
     }
    ]
   },
@@ -4563,7 +4767,8 @@
    "checks": [
     {
      "value": "125",
-     "why": "number of the pull request that fixed it"
+     "why": "number of the pull request that fixed it",
+     "kind": "name"
     }
    ]
   },
@@ -4572,7 +4777,8 @@
    "checks": [
     {
      "value": "0",
-     "why": "quotes the roadmap table's merge claim, which tests/rebalance.rs asserts"
+     "why": "quotes the roadmap table's merge claim, which tests/rebalance.rs asserts",
+     "kind": "unsourced"
     }
    ]
   },
@@ -4585,7 +4791,8 @@
     },
     {
      "value": "126",
-     "why": "pull request number"
+     "why": "pull request number",
+     "kind": "name"
     },
     {
      "value": "36",
@@ -4626,7 +4833,8 @@
     },
     {
      "value": "127",
-     "why": "pull request number"
+     "why": "pull request number",
+     "kind": "name"
     },
     {
      "value": "36",
@@ -4712,7 +4920,8 @@
    "checks": [
     {
      "value": "Dec 15",
-     "why": "the date of the inline-key A/B (results/fillbench/2026-12-15-inline-key-fill/)"
+     "why": "the date of the inline-key A/B (results/fillbench/2026-12-15-inline-key-fill/)",
+     "kind": "date"
     },
     {
      "value": "1.10x",
@@ -4736,7 +4945,8 @@
     },
     {
      "value": "Dec 16",
-     "why": "the date of the head-to-head against RocksDB (results/fillbench/2026-12-16-rocksdb-h2h/)"
+     "why": "the date of the head-to-head against RocksDB (results/fillbench/2026-12-16-rocksdb-h2h/)",
+     "kind": "date"
     }
    ]
   },
@@ -4745,7 +4955,8 @@
    "checks": [
     {
      "value": "Dec 15",
-     "why": "the date of the inline-key A/B (results/fillbench/2026-12-15-inline-key-fill/)"
+     "why": "the date of the inline-key A/B (results/fillbench/2026-12-15-inline-key-fill/)",
+     "kind": "date"
     },
     {
      "value": "1.10x",
@@ -4778,15 +4989,18 @@
    "checks": [
     {
      "value": "Dec 7",
-     "why": "the date of the RocksDB fill runs this section reports (results/fillbench/2026-12-07T1300Z/)"
+     "why": "the date of the RocksDB fill runs this section reports (results/fillbench/2026-12-07T1300Z/)",
+     "kind": "date"
     },
     {
      "value": "Dec 10",
-     "why": "the dates of runs 48518439895, 48530280920 and 48542473646 (results/fillbench/2026-12-10-rocksdb-runner/, 2026-12-10-rocksdb-statsoff/)"
+     "why": "the dates of runs 48518439895, 48530280920 and 48542473646 (results/fillbench/2026-12-10-rocksdb-runner/, 2026-12-10-rocksdb-statsoff/)",
+     "kind": "date"
     },
     {
      "value": "Dec 14",
-     "why": "the date of the gap split (results/fillbench/2026-12-14-gap-split/), whose two CPU types disagree on fillrandom"
+     "why": "the date of the gap split (results/fillbench/2026-12-14-gap-split/), whose two CPU types disagree on fillrandom",
+     "kind": "date"
     }
    ]
   },
@@ -4795,11 +5009,13 @@
    "checks": [
     {
      "value": "Dec 16",
-     "why": "the date of the spin-handoff A/Bs (results/fillbench/2026-12-16-spin-handoff/)"
+     "why": "the date of the spin-handoff A/Bs (results/fillbench/2026-12-16-spin-handoff/)",
+     "kind": "date"
     },
     {
      "value": "50 µs",
-     "why": "the default of Options::handoff_spin, asserted by the test handoff_with_the_default_spin in src/db.rs"
+     "why": "the default of Options::handoff_spin, asserted by the test handoff_with_the_default_spin in src/db.rs",
+     "kind": "unsourced"
     },
     {
      "value": "3 Linux runners",
@@ -4888,7 +5104,8 @@
    "checks": [
     {
      "value": "Dec 16",
-     "why": "date of the RocksDB build audit (docs/rocksdb-build-audit.md) and of the hardware-CRC rerun (results/fillbench/2026-12-16-rocksdb-h2h-hwcrc/)"
+     "why": "date of the RocksDB build audit (docs/rocksdb-build-audit.md) and of the hardware-CRC rerun (results/fillbench/2026-12-16-rocksdb-h2h-hwcrc/)",
+     "kind": "date"
     },
     {
      "value": "+1.5%",
@@ -4900,7 +5117,8 @@
     },
     {
      "value": "Dec 11",
-     "why": "the run rerun (results/2026-12-11-read-path-runner/)"
+     "why": "the run rerun (results/2026-12-11-read-path-runner/)",
+     "kind": "date"
     },
     {
      "value": "40M-operation run phases",
@@ -4920,7 +5138,8 @@
     },
     {
      "value": "2026-12-16-rocksdb-reads-hwcrc-long",
-     "why": "folder name of the long-phase read rerun, in the link"
+     "why": "folder name of the long-phase read rerun, in the link",
+     "kind": "date"
     }
    ]
   },
@@ -4929,7 +5148,8 @@
    "checks": [
     {
      "value": "Dec 16",
-     "why": "date of the RocksDB build audit (docs/rocksdb-build-audit.md) and of the hardware-CRC rerun (results/fillbench/2026-12-16-rocksdb-h2h-hwcrc/)"
+     "why": "date of the RocksDB build audit (docs/rocksdb-build-audit.md) and of the hardware-CRC rerun (results/fillbench/2026-12-16-rocksdb-h2h-hwcrc/)",
+     "kind": "date"
     }
    ]
   },
@@ -4938,15 +5158,18 @@
    "checks": [
     {
      "value": "Dec 16",
-     "why": "date of the RocksDB build audit (docs/rocksdb-build-audit.md) and of the hardware-CRC rerun (results/fillbench/2026-12-16-rocksdb-h2h-hwcrc/)"
+     "why": "date of the RocksDB build audit (docs/rocksdb-build-audit.md) and of the hardware-CRC rerun (results/fillbench/2026-12-16-rocksdb-h2h-hwcrc/)",
+     "kind": "date"
     },
     {
      "value": "Dec 11",
-     "why": "date of the runner YCSB runs with RocksDB's statistics off (results/2026-12-11-read-path-runner/, 2026-12-11-cache-lock-arms/)"
+     "why": "date of the runner YCSB runs with RocksDB's statistics off (results/2026-12-11-read-path-runner/, 2026-12-11-cache-lock-arms/)",
+     "kind": "date"
     },
     {
      "value": "Dec 17 and the Dec 23 and Dec 24",
-     "why": "dates of results/2026-12-17-aef-at-vcpus/ and results/amp-20/2026-12-23-scored/ and 2026-12-24-retry/, whose job.sh pass --rocksdb-stats off"
+     "why": "dates of results/2026-12-17-aef-at-vcpus/ and results/amp-20/2026-12-23-scored/ and 2026-12-24-retry/, whose job.sh pass --rocksdb-stats off",
+     "kind": "date"
     }
    ]
   },
@@ -4955,11 +5178,13 @@
    "checks": [
     {
      "value": "Dec 16",
-     "why": "date of the RocksDB build audit (docs/rocksdb-build-audit.md) and of the hardware-CRC rerun (results/fillbench/2026-12-16-rocksdb-h2h-hwcrc/)"
+     "why": "date of the RocksDB build audit (docs/rocksdb-build-audit.md) and of the hardware-CRC rerun (results/fillbench/2026-12-16-rocksdb-h2h-hwcrc/)",
+     "kind": "date"
     },
     {
      "value": "Dec 10",
-     "why": "date of the statistics on/off amplification run (results/compaction/2026-12-10-linux-statsoff/)"
+     "why": "date of the statistics on/off amplification run (results/compaction/2026-12-10-linux-statsoff/)",
+     "kind": "date"
     }
    ]
   },
@@ -4968,15 +5193,18 @@
    "checks": [
     {
      "value": "Dec 16",
-     "why": "date of the sync-skip runs (results/fillbench/2026-12-16-sync-skip/)"
+     "why": "date of the sync-skip runs (results/fillbench/2026-12-16-sync-skip/)",
+     "kind": "date"
     },
     {
      "value": "3 more runners",
-     "why": "jobs in the sync-skip run (score.py JOBS)"
+     "why": "jobs in the sync-skip run (score.py JOBS)",
+     "kind": "unsourced"
     },
     {
      "value": "6 rounds",
-     "why": "rounds per job, a test parameter (job.sh)"
+     "why": "rounds per job, a test parameter (job.sh)",
+     "kind": "unsourced"
     },
     {
      "value": "all 6 rounds",
@@ -5000,7 +5228,8 @@
     },
     {
      "value": "Xeon 6975P-C",
-     "why": "runner CPU of job 49787459011 (its machine.txt; score.py checks it)"
+     "why": "runner CPU of job 49787459011 (its machine.txt; score.py checks it)",
+     "kind": "name"
     },
     {
      "value": "0.80x",
@@ -5020,7 +5249,8 @@
     },
     {
      "value": "100 B fill",
-     "why": "the published fill's value size (results/fillbench/2026-12-16-spin-handoff/job.sh --value-size 100), which this run did not repeat"
+     "why": "the published fill's value size (results/fillbench/2026-12-16-spin-handoff/job.sh --value-size 100), which this run did not repeat",
+     "kind": "unsourced"
     }
    ]
   },
@@ -5045,7 +5275,7 @@
     },
     {
      "value": "8 runners",
-     "expr": "'%d runners' % len(['results/writeflood/2026-12-21-admission/ab2-50793382649-279ea38.jsonl', 'results/writeflood/2026-12-21-admission/ab2-50793405946-279ea38.jsonl', 'results/writeflood/2026-12-21-admission/ab3-50803037322-74a715a.jsonl', 'results/writeflood/2026-12-21-admission/ab3-50803061896-74a715a.jsonl', 'results/writeflood/2026-12-21-admission/ab3-50803084102-74a715a.jsonl', 'results/writeflood/2026-12-21-admission/ab3-50803879353-74a715a.jsonl', 'results/writeflood/2026-12-21-admission/verifier-50800616785-a1b5319.jsonl', 'results/writeflood/2026-12-21-admission/verifier-50800637876-a1b5319.jsonl'])"
+     "expr": "'%d runners' % len(exist(['results/writeflood/2026-12-21-admission/ab2-50793382649-279ea38.jsonl', 'results/writeflood/2026-12-21-admission/ab2-50793405946-279ea38.jsonl', 'results/writeflood/2026-12-21-admission/ab3-50803037322-74a715a.jsonl', 'results/writeflood/2026-12-21-admission/ab3-50803061896-74a715a.jsonl', 'results/writeflood/2026-12-21-admission/ab3-50803084102-74a715a.jsonl', 'results/writeflood/2026-12-21-admission/ab3-50803879353-74a715a.jsonl', 'results/writeflood/2026-12-21-admission/verifier-50800616785-a1b5319.jsonl', 'results/writeflood/2026-12-21-admission/verifier-50800637876-a1b5319.jsonl']))"
     },
     {
      "value": "in 15 (main: 1 of 16)",
@@ -5065,7 +5295,8 @@
     },
     {
      "value": "0.7x",
-     "why": "the threshold prediction 4' set for a pair (prediction-addendum-2.md)"
+     "why": "the threshold prediction 4' set for a pair (prediction-addendum-2.md)",
+     "kind": "target"
     },
     {
      "value": "0.16x at worst",
@@ -5128,27 +5359,33 @@
    "checks": [
     {
      "value": "10-node",
-     "why": "roadmap target (career roadmap, Mar to May row)"
+     "why": "roadmap target (career roadmap, Mar to May row)",
+     "kind": "target"
     },
     {
      "value": "5M",
-     "why": "roadmap target, 5M writes/s aggregate"
+     "why": "roadmap target, 5M writes/s aggregate",
+     "kind": "target"
     },
     {
      "value": "10 machines",
-     "why": "the target's node count, one node per machine"
+     "why": "the target's node count, one node per machine",
+     "kind": "target"
     },
     {
      "value": "factor 3",
-     "why": "replication factor of the arithmetic: rkv replicates each shard on 3 nodes"
+     "why": "replication factor of the arithmetic: rkv replicates each shard on 3 nodes",
+     "kind": "unsourced"
     },
     {
      "value": "1.5M",
-     "expr": "str(5 * 3 / 10) + 'M'"
+     "why": "arithmetic on the roadmap target: 5M writes/s at replication factor 3 over 10 nodes",
+     "kind": "target"
     },
     {
      "value": "4 vCPUs",
-     "why": "ubuntu-latest runner size, the single-node row's definition (PR 170)"
+     "why": "ubuntu-latest runner size, the single-node row's definition (PR 170)",
+     "kind": "unsourced"
     },
     {
      "value": "416k to 617k",
@@ -5156,7 +5393,8 @@
     },
     {
      "value": "Dec 24",
-     "why": "date of the scored single-node retry (results/fillbench/2026-12-24-fill-500k-retry/), PR 194, now main"
+     "why": "date of the scored single-node retry (results/fillbench/2026-12-24-fill-500k-retry/), PR 194, now main",
+     "kind": "date"
     },
     {
      "value": "6 runners",
@@ -5164,7 +5402,8 @@
     },
     {
      "value": "Dec 29",
-     "why": "date of the leader-spin A/B, whose B build was main (results/fillbench/2026-12-29-leader-spin/)"
+     "why": "date of the leader-spin A/B, whose B build was main (results/fillbench/2026-12-29-leader-spin/)",
+     "kind": "date"
     },
     {
      "value": "434k to 508k",
@@ -5176,7 +5415,8 @@
     },
     {
      "value": "Dec 22",
-     "why": "date of the cluster exploration jobs"
+     "why": "date of the cluster exploration jobs",
+     "kind": "date"
     },
     {
      "value": "6 jobs",
@@ -5184,11 +5424,13 @@
     },
     {
      "value": "3 replicated nodes",
-     "why": "clusterload starts 3 rkv nodes (src/bin/clusterload.rs)"
+     "why": "clusterload starts 3 rkv nodes (src/bin/clusterload.rs)",
+     "kind": "unsourced"
     },
     {
      "value": "4-vCPU",
-     "why": "ubuntu-latest runners; each job's machine.txt records nproc"
+     "why": "ubuntu-latest runners; each job's machine.txt records nproc",
+     "kind": "unsourced"
     },
     {
      "value": "82,960",
@@ -5205,7 +5447,8 @@
    "checks": [
     {
      "value": "Dec 24",
-     "why": "date of the scored runs (results/fillbench/2026-12-24-fill-500k-retry/outcome.md)"
+     "why": "date of the scored runs (results/fillbench/2026-12-24-fill-500k-retry/outcome.md)",
+     "kind": "date"
     },
     {
      "value": "6 new jobs",
@@ -5213,7 +5456,8 @@
     },
     {
      "value": "PR 194",
-     "why": "pull request number"
+     "why": "pull request number",
+     "kind": "name"
     }
    ]
   },
@@ -5234,7 +5478,8 @@
     },
     {
      "value": "500k",
-     "why": "roadmap target, not a measurement"
+     "why": "roadmap target, not a measurement",
+     "kind": "target"
     },
     {
      "value": "2 of the 6 jobs",
@@ -5282,7 +5527,8 @@
     },
     {
      "value": "PR 193",
-     "why": "pull request number (it made min-overlap the default file pick)"
+     "why": "pull request number (it made min-overlap the default file pick)",
+     "kind": "name"
     }
    ]
   },
@@ -5291,11 +5537,13 @@
    "checks": [
     {
      "value": "Dec 29",
-     "why": "date of the scored jobs (results/fillbench/2026-12-29-leader-spin/outcome.md)"
+     "why": "date of the scored jobs (results/fillbench/2026-12-29-leader-spin/outcome.md)",
+     "kind": "date"
     },
     {
      "value": "PR 201",
-     "why": "pull request number"
+     "why": "pull request number",
+     "kind": "name"
     }
    ]
   },
@@ -5332,7 +5580,8 @@
     },
     {
      "value": "500k",
-     "why": "roadmap target, not a measurement"
+     "why": "roadmap target, not a measurement",
+     "kind": "target"
     },
     {
      "value": "2 of the 6 jobs",
@@ -5349,7 +5598,8 @@
    "checks": [
     {
      "value": "Dec 29",
-     "why": "date of the unscored exploration (docs/wal-out-of-lock.md)"
+     "why": "date of the unscored exploration (docs/wal-out-of-lock.md)",
+     "kind": "date"
     },
     {
      "value": "9 of 9 rounds",
@@ -5362,15 +5612,18 @@
    "checks": [
     {
      "value": "Dec 29",
-     "why": "date of the scored jobs (results/fillbench/2026-12-29-leader-spin/outcome.md)"
+     "why": "date of the scored jobs (results/fillbench/2026-12-29-leader-spin/outcome.md)",
+     "kind": "date"
     },
     {
      "value": "PR 201",
-     "why": "pull request number"
+     "why": "pull request number",
+     "kind": "name"
     },
     {
      "value": "500k",
-     "why": "roadmap target, not a measurement"
+     "why": "roadmap target, not a measurement",
+     "kind": "target"
     },
     {
      "value": "2 of 6 jobs",
@@ -5383,23 +5636,28 @@
    "checks": [
     {
      "value": "Dec 24",
-     "why": "date of the change of default (PR 193)"
+     "why": "date of the change of default (PR 193)",
+     "kind": "date"
     },
     {
      "value": "dec-24",
-     "why": "the same date, in the link's anchor"
+     "why": "the same date, in the link's anchor",
+     "kind": "date"
     },
     {
      "value": "1.20x",
-     "why": "the roadmap target, within 20% of RocksDB's"
+     "why": "the roadmap target, within 20% of RocksDB's",
+     "kind": "target"
     },
     {
      "value": "Dec 23",
-     "why": "date of the scored jobs (results/amp-20/2026-12-23-scored/)"
+     "why": "date of the scored jobs (results/amp-20/2026-12-23-scored/)",
+     "kind": "date"
     },
     {
      "value": "Dec 10",
-     "why": "date of the pick A/B whose prediction fixed the rule (results/compaction/2026-12-10-pick-ab/prediction.md)"
+     "why": "date of the pick A/B whose prediction fixed the rule (results/compaction/2026-12-10-pick-ab/prediction.md)",
+     "kind": "date"
     },
     {
      "value": "0.95x",
@@ -5407,11 +5665,13 @@
     },
     {
      "value": "1,000,000",
-     "why": "the smaller of the scored jobs' two run sizes"
+     "why": "the smaller of the scored jobs' two run sizes",
+     "kind": "unsourced"
     },
     {
      "value": "10,000,000",
-     "why": "the larger of the scored jobs' two run sizes"
+     "why": "the larger of the scored jobs' two run sizes",
+     "kind": "unsourced"
     },
     {
      "value": "11 of 12",
@@ -5435,7 +5695,8 @@
     },
     {
      "value": "2 of the 12",
-     "why": "jobs where min-overlap ran before round-robin (docs/amplification.md, the Dec 23 pick table's note)"
+     "why": "jobs where min-overlap ran before round-robin (docs/amplification.md, the Dec 23 pick table's note)",
+     "kind": "unsourced"
     }
    ]
   },
@@ -5444,11 +5705,13 @@
    "checks": [
     {
      "value": "Dec 23",
-     "why": "date of the first scored jobs (results/amp-20/2026-12-23-scored/)"
+     "why": "date of the first scored jobs (results/amp-20/2026-12-23-scored/)",
+     "kind": "date"
     },
     {
      "value": "Dec 24",
-     "why": "date of the retry's scored jobs (results/amp-20/2026-12-24-retry/)"
+     "why": "date of the retry's scored jobs (results/amp-20/2026-12-24-retry/)",
+     "kind": "date"
     }
    ]
   },
@@ -5457,7 +5720,8 @@
    "checks": [
     {
      "value": "Dec 24",
-     "why": "date of the retry's scored jobs (results/amp-20/2026-12-24-retry/)"
+     "why": "date of the retry's scored jobs (results/amp-20/2026-12-24-retry/)",
+     "kind": "date"
     },
     {
      "value": "12 jobs",
@@ -5465,7 +5729,8 @@
     },
     {
      "value": "1.20x",
-     "why": "the scored bar, 20% (prediction.md, 'Pass, per cell and per figure')"
+     "why": "the scored bar, 20% (prediction.md, 'Pass, per cell and per figure')",
+     "kind": "target"
     },
     {
      "value": "all 24 of its write ratios",
@@ -5505,7 +5770,8 @@
     },
     {
      "value": "PR 194",
-     "why": "pull request number (the write-path change merged after the 12 jobs ran; their commit is in results/amp-20/2026-12-24-retry/outcome.md)"
+     "why": "pull request number (the write-path change merged after the 12 jobs ran; their commit is in results/amp-20/2026-12-24-retry/outcome.md)",
+     "kind": "name"
     }
    ]
   },
@@ -5514,7 +5780,8 @@
    "checks": [
     {
      "value": "24",
-     "why": "Dec 24, the date of the run"
+     "why": "Dec 24, the date of the run",
+     "kind": "date"
     },
     {
      "value": "1.58",
@@ -5563,11 +5830,13 @@
    "checks": [
     {
      "value": "8",
-     "why": "Dec 8, the date of the earlier slot"
+     "why": "Dec 8, the date of the earlier slot",
+     "kind": "date"
     },
     {
      "value": "24",
-     "why": "Dec 24, the date of the run"
+     "why": "Dec 24, the date of the run",
+     "kind": "date"
     },
     {
      "value": "0.50",
@@ -5575,7 +5844,8 @@
     },
     {
      "value": "1.5",
-     "why": "the row's target, 1.5x"
+     "why": "the row's target, 1.5x",
+     "kind": "target"
     },
     {
      "value": "1.58",
@@ -5596,15 +5866,18 @@
    "checks": [
     {
      "value": "24",
-     "why": "Dec 24, the date of the run"
+     "why": "Dec 24, the date of the run",
+     "kind": "date"
     },
     {
      "value": "2026",
-     "why": "in the results directory's name"
+     "why": "in the results directory's name",
+     "kind": "date"
     },
     {
      "value": "12",
-     "why": "in the results directory's name"
+     "why": "in the results directory's name",
+     "kind": "date"
     },
     {
      "value": "1,000,000,000",
@@ -5636,7 +5909,8 @@
     },
     {
      "value": "1.5",
-     "why": "the row's target, 1.5x"
+     "why": "the row's target, 1.5x",
+     "kind": "target"
     },
     {
      "value": "17",
@@ -5644,7 +5918,8 @@
     },
     {
      "value": "8",
-     "why": "Dec 8, the date of the earlier slot"
+     "why": "Dec 8, the date of the earlier slot",
+     "kind": "date"
     },
     {
      "value": "3178",
@@ -5692,7 +5967,8 @@
     },
     {
      "value": "197",
-     "why": "pull request number of the log fix"
+     "why": "pull request number of the log fix",
+     "kind": "name"
     }
    ]
   },
@@ -5701,19 +5977,23 @@
    "checks": [
     {
      "value": "2026",
-     "why": "date of the correction (2026-12-24)"
+     "why": "date of the correction (2026-12-24)",
+     "kind": "date"
     },
     {
      "value": "12",
-     "why": "date of the correction (2026-12-24)"
+     "why": "date of the correction (2026-12-24)",
+     "kind": "date"
     },
     {
      "value": "24",
-     "why": "date of the correction (2026-12-24)"
+     "why": "date of the correction (2026-12-24)",
+     "kind": "date"
     },
     {
      "value": "197",
-     "why": "pull request number"
+     "why": "pull request number",
+     "kind": "name"
     }
    ]
   },
@@ -5722,15 +6002,18 @@
    "checks": [
     {
      "value": "2026",
-     "why": "date of the correction (2026-12-24)"
+     "why": "date of the correction (2026-12-24)",
+     "kind": "date"
     },
     {
      "value": "12",
-     "why": "date of the correction (2026-12-24)"
+     "why": "date of the correction (2026-12-24)",
+     "kind": "date"
     },
     {
      "value": "24",
-     "why": "date of the correction (2026-12-24)"
+     "why": "date of the correction (2026-12-24)",
+     "kind": "date"
     }
    ]
   },
@@ -5739,7 +6022,8 @@
    "checks": [
     {
      "value": "197",
-     "why": "pull request number"
+     "why": "pull request number",
+     "kind": "name"
     }
    ]
   },
@@ -5748,7 +6032,8 @@
    "checks": [
     {
      "value": "24",
-     "why": "Dec 24, the day it was found"
+     "why": "Dec 24, the day it was found",
+     "kind": "date"
     }
    ]
   },
@@ -5757,15 +6042,18 @@
    "checks": [
     {
      "value": "2026-12-10",
-     "why": "the date PR 94 merged: a failed Raft log append, hard-state write or sync stops the replica (commit d3c7654, server.rs process_ready)"
+     "why": "the date PR 94 merged: a failed Raft log append, hard-state write or sync stops the replica (commit d3c7654, server.rs process_ready)",
+     "kind": "date"
     },
     {
      "value": "PR 94",
-     "why": "the pull request that makes this change"
+     "why": "the pull request that makes this change",
+     "kind": "name"
     },
     {
      "value": "pull/94",
-     "why": "link to the pull request that makes this change"
+     "why": "link to the pull request that makes this change",
+     "kind": "name"
     }
    ]
   },
@@ -5774,19 +6062,23 @@
    "checks": [
     {
      "value": "2026",
-     "why": "date of the correction (2026-12-24)"
+     "why": "date of the correction (2026-12-24)",
+     "kind": "date"
     },
     {
      "value": "12",
-     "why": "date of the correction (2026-12-24)"
+     "why": "date of the correction (2026-12-24)",
+     "kind": "date"
     },
     {
      "value": "24",
-     "why": "date of the correction (2026-12-24)"
+     "why": "date of the correction (2026-12-24)",
+     "kind": "date"
     },
     {
      "value": "197",
-     "why": "pull request number"
+     "why": "pull request number",
+     "kind": "name"
     }
    ]
   },
@@ -5795,15 +6087,18 @@
    "checks": [
     {
      "value": "24",
-     "why": "Dec 24, the date of the run"
+     "why": "Dec 24, the date of the run",
+     "kind": "date"
     },
     {
      "value": "2026",
-     "why": "in the results directory's name"
+     "why": "in the results directory's name",
+     "kind": "date"
     },
     {
      "value": "12",
-     "why": "in the results directory's name"
+     "why": "in the results directory's name",
+     "kind": "date"
     },
     {
      "value": "5",
@@ -5855,7 +6150,8 @@
     },
     {
      "value": "10",
-     "why": "the row's target, 10k"
+     "why": "the row's target, 10k",
+     "kind": "target"
     },
     {
      "value": "0",
@@ -5880,15 +6176,18 @@
    "checks": [
     {
      "value": "Dec 29",
-     "why": "date of the change's scored jobs (results/fillbench/2026-12-29-leader-spin/outcome.md)"
+     "why": "date of the change's scored jobs (results/fillbench/2026-12-29-leader-spin/outcome.md)",
+     "kind": "date"
     },
     {
      "value": "500k",
-     "why": "roadmap target, not a measurement"
+     "why": "roadmap target, not a measurement",
+     "kind": "target"
     },
     {
      "value": "PR 201",
-     "why": "pull request number"
+     "why": "pull request number",
+     "kind": "name"
     }
    ]
   },
@@ -5897,7 +6196,8 @@
    "checks": [
     {
      "value": "Dec 11",
-     "why": "date of the runner's off-CPU profile (results/2026-12-11-read-path-runner/), described in the headline YCSB row"
+     "why": "date of the runner's off-CPU profile (results/2026-12-11-read-path-runner/), described in the headline YCSB row",
+     "kind": "date"
     }
    ]
   },
@@ -5906,7 +6206,8 @@
    "checks": [
     {
      "value": "Dec 3",
-     "why": "date of the YCSB pass the section describes"
+     "why": "date of the YCSB pass the section describes",
+     "kind": "date"
     }
    ]
   },
@@ -5915,7 +6216,8 @@
    "checks": [
     {
      "value": "Dec 3",
-     "why": "date of the YCSB pass the section describes"
+     "why": "date of the YCSB pass the section describes",
+     "kind": "date"
     }
    ]
   },
@@ -5924,7 +6226,8 @@
    "checks": [
     {
      "value": "Dec 3",
-     "why": "date of the YCSB pass the section describes"
+     "why": "date of the YCSB pass the section describes",
+     "kind": "date"
     }
    ]
   },
@@ -5933,7 +6236,8 @@
    "checks": [
     {
      "value": "Dec 3",
-     "why": "date of the YCSB pass the row cites"
+     "why": "date of the YCSB pass the row cites",
+     "kind": "date"
     }
    ]
   }
@@ -5995,7 +6299,8 @@
      "checks": [
       {
        "value": "5",
-       "why": "a prediction's number in prediction.md or this addendum"
+       "why": "a prediction's number in prediction.md or this addendum",
+       "kind": "label"
       },
       {
        "value": "0",
@@ -6008,7 +6313,8 @@
      "checks": [
       {
        "value": "10",
-       "why": "a prediction's number in prediction.md or this addendum"
+       "why": "a prediction's number in prediction.md or this addendum",
+       "kind": "label"
       },
       {
        "value": "0",
@@ -6021,7 +6327,8 @@
      "checks": [
       {
        "value": "13",
-       "why": "a prediction's number in prediction.md or this addendum"
+       "why": "a prediction's number in prediction.md or this addendum",
+       "kind": "label"
       },
       {
        "value": "16",
@@ -6034,11 +6341,13 @@
      "checks": [
       {
        "value": "11",
-       "why": "a prediction's number in prediction.md or this addendum"
+       "why": "a prediction's number in prediction.md or this addendum",
+       "kind": "label"
       },
       {
        "value": "18",
-       "why": "a prediction's number in prediction.md or this addendum"
+       "why": "a prediction's number in prediction.md or this addendum",
+       "kind": "label"
       },
       {
        "value": "2,097,152",
@@ -6051,7 +6360,8 @@
      "checks": [
       {
        "value": "6",
-       "why": "a prediction's number in prediction.md or this addendum"
+       "why": "a prediction's number in prediction.md or this addendum",
+       "kind": "label"
       },
       {
        "value": "0.481",
@@ -6068,7 +6378,8 @@
      "checks": [
       {
        "value": "9",
-       "why": "a prediction's number in prediction.md or this addendum"
+       "why": "a prediction's number in prediction.md or this addendum",
+       "kind": "label"
       },
       {
        "value": "6,344,104",
@@ -6101,11 +6412,13 @@
      "checks": [
       {
        "value": "6",
-       "why": "a prediction's number in prediction.md or this addendum"
+       "why": "a prediction's number in prediction.md or this addendum",
+       "kind": "label"
       }
      ]
     }
-   ]
+   ],
+   "unsourced": 0
   }
  ]
 }

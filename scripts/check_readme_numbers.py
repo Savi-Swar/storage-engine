@@ -10,8 +10,22 @@ Every number in README.md must be one of:
 3. Inside a passage listed in scripts/readme_numbers.json. Each number in
    a passage needs a check: either `expr`, evaluated against committed
    results or source files, whose string result must equal the README
-   text, or `why`, for numbers that are not measurements (targets, dates,
-   test parameters described in words).
+   text, or `test`, the unittest that asserts it ("scripts/test_x.py::
+   Class.test_name", which must exist), or `why`, for a number with no
+   check behind it. An `expr` must read a committed file: a constant is a
+   `why`. Every `why` carries a `kind` from a closed list: date, name,
+   label and target are not measurements; unsourced is a figure, a count
+   or a setting that no committed file vouches for yet.
+
+Unsourced numbers are counted, and each file's count is written down: the
+manifest's `unsourced` for README.md, each other file's own `unsourced`,
+and for every docs/*.md the `unsourced` of scripts/doc_numbers/<name>.json
+(a doc's claims are optional; a number outside them counts as unsourced,
+unless it is part of a date or an identifier that its form gives away:
+LITERAL_FORMS).
+A count that differs from the file's, either way, fails: sourcing a number
+lowers the count in the same change, and a new unsourced number cannot
+arrive unseen.
 
 It fails on a number outside all three, a passage that no longer occurs,
 a number in a passage with no check, and an expression whose value
@@ -44,7 +58,13 @@ NUMBER = re.compile(r"(?<![A-Za-z0-9.,])\d+(?:,\d{3})*(?:\.\d+)?")
 # ---- helpers available to manifest expressions ----------------------------
 
 
+# Paths read while one expression is evaluated: an `expr` that reads
+# nothing is a constant, which vouches for nothing.
+_READS = []
+
+
 def read(path):
+    _READS.append(str(path))
     return (ROOT / path).read_text()
 
 
@@ -100,6 +120,24 @@ def count(path, needle):
     return read(path).count(needle)
 
 
+def exist(paths):
+    """`paths`, each of which must be a committed file: for a count of runs
+    that names its files."""
+    for p in paths:
+        if not (ROOT / p).is_file():
+            raise ValueError(f"no file {p}")
+        _READS.append(str(p))
+    return paths
+
+
+def quote(path, text):
+    """`text`, which must occur in the file (whitespace runs alike): for a
+    figure fixed in a prediction or a rule before the result."""
+    if " ".join(text.split()) not in " ".join(read(path).split()):
+        raise ValueError(f"{text!r} not in {path}")
+    return text
+
+
 def sim_seeds(nodes=None, steps=None):
     """Seeds run by tests/raft_sim.rs loops, filtered by nodes and steps."""
     n = 0
@@ -116,6 +154,7 @@ def amp_ratios(directory, field, build="head"):
     smallest first."""
     import amp_pair_table
 
+    _READS.append(str(directory))
     s = amp_pair_table.summarize(ROOT / directory)
     return sorted(
         builds[build][field]["median"] / s[(w, "rocksdb")]["head"][field]["median"]
@@ -129,6 +168,7 @@ def amp_figures(directory, field, build="head", engine="lsm"):
     our configurations or for RocksDB's."""
     import amp_pair_table
 
+    _READS.append(str(directory))
     s = amp_pair_table.summarize(ROOT / directory)
     return [
         builds[build][field]
@@ -143,6 +183,7 @@ def amp_study_medians(path, field, config, phase="run"):
     which uses the OS write count when every row has it)."""
     import amp_study_table
 
+    _READS.append(str(path))
     s = amp_study_table.summarize([ROOT / path], phase)
     return [report.median(configs[config][field]) for configs in s.values()]
 
@@ -153,6 +194,7 @@ def amp_study_ratios(path, field, base="rocksdb, statistics off", phase="run"):
     "after_settle" reads the figures measured again after a settle."""
     import amp_study_table
 
+    _READS.append(str(path))
     s = amp_study_table.summarize([ROOT / path], phase)
     return sorted(
         report.median(c[field]) / report.median(configs[base][field])
@@ -167,6 +209,7 @@ def amp_apart(directory, field):
     do not overlap."""
     import amp_pair_table
 
+    _READS.append(str(directory))
     s = amp_pair_table.summarize(ROOT / directory)
     return sum(
         amp_pair_table.apart(builds["base"][field], builds["head"][field])
@@ -253,6 +296,7 @@ def up(x, spec):
 
 def ticks(rows, field=None):
     """Reports in results/tickload/ for this row count, or one field of each."""
+    _READS.append("results/tickload")
     recs = [
         json.loads(p.read_text())
         for p in sorted((ROOT / "results/tickload").glob("*.json"))
@@ -292,6 +336,8 @@ HELPERS = {
     "loadavg": loadavg,
     "grep": grep,
     "count": count,
+    "exist": exist,
+    "quote": quote,
     "sim_seeds": sim_seeds,
     "ticks": ticks,
     "amp_ratios": amp_ratios,
@@ -395,11 +441,62 @@ def evaluate(expr):
     return str(eval(expr, {"__builtins__": {}, **HELPERS}))
 
 
+# Kinds of `why`. The first four are not measurements; the last is the
+# backlog this check counts.
+#   date       a calendar date or a part of one
+#   name       an identifier: a PR or run id, a file or folder, a version, a
+#              CPU model, "p99", "L0", "1-minute load average"
+#   label      a number the text itself assigns: prediction 5, step 2
+#   target     a goal, bar, bound or limit fixed before the measurement
+#   unsourced  a figure, a count or a setting with no committed source yet
+LITERAL_KINDS = ("date", "name", "label", "target", "unsourced")
+DOC_MANIFESTS = "scripts/doc_numbers"
+
+# Dates and identifiers that can be told by their form. In a doc, a number
+# inside one of these is a literal of that kind with no claim (the README
+# names each in a claim). The list is closed: a figure must never fit one.
+_MONTH = r"(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*"
+LITERAL_FORMS = (
+    ("date", "an ISO date, with or without a UTC time", r"(?<![\w.-])20\d\d-\d\d-\d\d(?:T\d\d:\d\d(?::\d\d)?Z)?(?![\w-])"),
+    ("date", "a month and a day, with or without the year", r"\b" + _MONTH + r"\.? \d{1,2}(?:, 20\d\d)?(?![\w,.]*\d)"),
+    ("date", "a UTC time of day", r"(?<![\w.:])\d{1,2}:\d\d(?::\d\d)?Z(?!\w)"),
+    ("name", "a pull request number", r"\bPRs? #?\d+\b"),
+    ("name", "an Actions run or job id: 11 or 12 digits, not a round count", r"(?<![\w.,-])(?!10+\b)\d{11,12}(?![\w.,]*\d)\b"),
+    ("name", "a commit hash: 7 to 40 hex digits with a letter and a digit", r"\b(?=[0-9a-f]*[a-f])(?=[0-9a-f]*\d)[0-9a-f]{7,40}\b"),
+)
+
+
+def literal_form_spans(text):
+    """(start, end, kind) of every date or identifier in LITERAL_FORMS."""
+    return [
+        (m.start(), m.end(), kind)
+        for kind, _what, pattern in LITERAL_FORMS
+        for m in re.finditer(pattern, text)
+    ]
+
+
 def check(text, manifest):
     errors = []
     check_generated_block(text, manifest, errors)
-    n_checks, n_exprs = check_claims(text, manifest["claims"], "README.md", None, errors)
+    n_checks, n_exprs, unsourced = check_claims(text, manifest["claims"], "README.md", None, errors)
+    count_matches("README.md", unsourced, manifest.get("unsourced"), "scripts/readme_numbers.json", errors)
     return errors, n_checks, n_exprs
+
+
+def count_matches(label, found, stated, where, errors):
+    """A file's unsourced count must be the one written down, exactly."""
+    if isinstance(stated, bool) or not isinstance(stated, int):
+        errors.append(f"{where}: needs `unsourced`, the count of unsourced numbers in {label} (now {found})")
+    elif found < stated:
+        errors.append(
+            f"{label}: {found} unsourced numbers, {where} says {stated}; "
+            f"lower `unsourced` to {found} in the same change"
+        )
+    elif found > stated:
+        errors.append(
+            f"{label}: {found} unsourced numbers, {where} says {stated}; "
+            "source the new numbers (an `expr`, a `test`, or a `why` whose kind is not unsourced)"
+        )
 
 
 def region_of(text, markers, label, errors):
@@ -422,14 +519,73 @@ def check_other(path, text, entry, errors):
     region = region_of(text, entry["region"], path, errors)
     if region is None:
         return 0, 0
-    return check_claims(text, entry["claims"], path, region, errors)
+    n_checks, n_exprs, unsourced = check_claims(text, entry["claims"], path, region, errors)
+    count_matches(path, unsourced, entry.get("unsourced"), "its entry in scripts/readme_numbers.json", errors)
+    return n_checks, n_exprs
 
 
-def check_claims(text, claims, label, region, errors):
-    """Check `claims` against `text`; every number outside exempt spans
-    (and inside `region`, if given) must be covered by one of them."""
+def doc_paths():
+    return sorted(str(p.relative_to(ROOT)) for p in (ROOT / "docs").glob("*.md"))
+
+
+def doc_manifest_path(doc):
+    return f"{DOC_MANIFESTS}/{Path(doc).stem}.json"
+
+
+def check_doc(doc, text, entry, errors):
+    """One docs/*.md against its scripts/doc_numbers/ file: its claims are
+    checked as README claims are, a number outside them is unsourced, and
+    the unsourced count must be the file's. Returns (checks, exprs, unsourced)."""
+    where = doc_manifest_path(doc)
+    if entry.get("path") != doc:
+        errors.append(f"{where}: `path` must be {doc!r}")
+    n_checks, n_exprs, unsourced = check_claims(text, entry.get("claims", []), doc, None, errors, loose=True)
+    count_matches(doc, unsourced, entry.get("unsourced"), where, errors)
+    return n_checks, n_exprs, unsourced
+
+
+def check_docs(errors):
+    """Every docs/*.md has a manifest and every manifest has its doc."""
+    n_checks = n_exprs = unsourced = 0
+    docs = doc_paths()
+    for doc in docs:
+        where = ROOT / doc_manifest_path(doc)
+        if not where.is_file():
+            errors.append(f"{doc}: no {doc_manifest_path(doc)} (a doc's numbers are counted from its first commit)")
+            continue
+        a, b, u = check_doc(doc, read(doc), json.loads(where.read_text()), errors)
+        n_checks, n_exprs, unsourced = n_checks + a, n_exprs + b, unsourced + u
+    wanted = {doc_manifest_path(d) for d in docs}
+    for p in sorted((ROOT / DOC_MANIFESTS).glob("*.json")):
+        if str(p.relative_to(ROOT)) not in wanted:
+            errors.append(f"{p.relative_to(ROOT)}: no such doc in docs/")
+    return n_checks, n_exprs, unsourced
+
+
+def test_exists(ref):
+    """True if "scripts/test_x.py::Class.test_name" names a test method."""
+    m = re.fullmatch(r"(scripts/test_\w+\.py)::(\w+)\.(test_\w+)", ref or "")
+    if not m or not (ROOT / m.group(1)).is_file():
+        return False
+    src = (ROOT / m.group(1)).read_text()
+    cls = re.search(rf"^class {m.group(2)}\b.*?(?=^class |\Z)", src, re.MULTILINE | re.DOTALL)
+    return bool(cls and re.search(rf"^    def {m.group(3)}\(", cls.group(), re.MULTILINE))
+
+
+# How well a number is vouched for; the best of its checks counts.
+NONE, UNSOURCED, LITERAL, SOURCED = 0, 1, 2, 3
+
+
+def check_claims(text, claims, label, region, errors, loose=False):
+    """Check `claims` against `text`. Every number outside exempt spans
+    (and inside `region`, if given) must be covered by one of them, unless
+    `loose`, where an uncovered number counts as unsourced instead, and
+    one inside a date or an identifier (LITERAL_FORMS) as that literal.
+    Returns (checks, expressions, unsourced numbers)."""
     spans = exempt_spans(text)
+    forms = literal_form_spans(text) if loose else []
     norm, idx = normalise(text)
+    state = bytearray(len(text))
     covered = bytearray(len(text))
     n_checks = n_exprs = 0
 
@@ -440,7 +596,7 @@ def check_claims(text, claims, label, region, errors):
             errors.append(f"manifest passage not in {label}: {passage[:70]!r}")
             continue
         nums = [(m.start(), m.end(), m.group()) for m in NUMBER.finditer(passage)]
-        vouched = [False] * len(nums)
+        vouched = [NONE] * len(nums)
         for c in entry["checks"]:
             n_checks += 1
             value = c["value"]
@@ -448,14 +604,24 @@ def check_claims(text, claims, label, region, errors):
             if not places:
                 errors.append(f"check value {value!r} not in passage {passage[:50]!r}")
                 continue
+            if sum(k in c for k in ("expr", "test", "why")) != 1:
+                errors.append(f"{value!r}: a check needs exactly one of `expr`, `test` and `why`")
+                continue
+            level = SOURCED
             if "expr" in c:
                 n_exprs += 1
                 _LOSSY.clear()
+                _READS.clear()
                 try:
                     got = evaluate(c["expr"])
                 except Exception as e:  # noqa: BLE001
                     errors.append(f"{value!r}: {c['expr']} raised {e!r}")
                     continue
+                if not _READS:
+                    errors.append(
+                        f"{value!r}: {c['expr']} reads no committed file; "
+                        "a constant is a `why` with a kind"
+                    )
                 key = expr_key(c["expr"])
                 if _LOSSY and key in AUDITED:
                     AUDITED_USED.add(key)
@@ -469,31 +635,54 @@ def check_claims(text, claims, label, region, errors):
                     errors.append(
                         f"README says {value!r}, data says {got!r}: {c['expr']}"
                     )
-            elif not c.get("why"):
-                errors.append(f"{value!r}: a check needs `expr` or `why`")
-                continue
+            elif "test" in c:
+                if not test_exists(c["test"]):
+                    errors.append(
+                        f"{value!r}: no test {c['test']!r} "
+                        "(scripts/test_x.py::Class.test_name)"
+                    )
+                    continue
+            else:
+                if not c["why"]:
+                    errors.append(f"{value!r}: an empty `why`")
+                    continue
+                if c.get("kind") not in LITERAL_KINDS:
+                    errors.append(
+                        f"{value!r}: a `why` needs a `kind`, one of {', '.join(LITERAL_KINDS)}"
+                    )
+                    continue
+                level = UNSOURCED if c["kind"] == "unsourced" else LITERAL
             for p in places:
                 for n, (s, e, _) in enumerate(nums):
                     if p <= s and e <= p + len(value):
-                        vouched[n] = True
+                        vouched[n] = max(vouched[n], level)
         for n, (_, _, tok) in enumerate(nums):
-            if not vouched[n]:
+            if vouched[n] == NONE:
                 errors.append(
                     f"number {tok!r} in passage {passage[:50]!r} has no check"
                 )
         for h in hits:
             for i in range(idx[h], idx[h + len(passage) - 1] + 1):
                 covered[i] = 1
+            for n, (s, _, _) in enumerate(nums):
+                state[idx[h + s]] = max(state[idx[h + s]], vouched[n])
 
+    unsourced = 0
     for m in NUMBER.finditer(text):
         if region and not region[0] <= m.start() < region[1]:
             continue
-        if covered[m.start()] or any(a <= m.start() < b for a, b in spans):
+        if any(a <= m.start() < b for a, b in spans):
+            continue
+        if covered[m.start()]:
+            unsourced += state[m.start()] == UNSOURCED
+            continue
+        if loose:
+            unsourced += not any(a <= m.start() and m.end() <= b for a, b, _ in forms)
             continue
         line = text.count("\n", 0, m.start()) + 1
         ctx = " ".join(text[max(0, m.start() - 30) : m.end() + 30].split())
         errors.append(f"{label}:{line}: unmapped number {m.group()!r} in ...{ctx}...")
-    return n_checks, n_exprs
+    return n_checks, n_exprs, unsourced
 
 
 def main():
@@ -505,6 +694,7 @@ def main():
         a, b = check_other(entry["path"], read(entry["path"]), entry, errors)
         n_checks += a
         n_exprs += b
+    d_checks, d_exprs, d_unsourced = check_docs(errors)
     errors += stale_audited(AUDITED, AUDITED_USED)
     import result_kinds  # here, not at the top: scripts/build_site.py imports this module
 
@@ -517,6 +707,11 @@ def main():
     print(
         f"README numbers OK: {n_checks} checks, {n_exprs} evaluated against "
         "committed files; generated YCSB block matches report.py."
+    )
+    print(
+        f"Unsourced numbers: README.md {manifest['unsourced']}; "
+        f"docs/*.md {d_unsourced} in {len(doc_paths())} files "
+        f"({d_checks} doc checks, {d_exprs} evaluated)."
     )
 
 

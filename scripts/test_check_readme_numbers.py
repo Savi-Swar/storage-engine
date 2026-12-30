@@ -156,6 +156,7 @@ class RoundingRule(unittest.TestCase):
         out = io.StringIO()
         with (
             mock.patch.object(c, "check", return_value=([], 0, 0)),
+            mock.patch.object(c, "check_docs", return_value=(0, 0, 0)),
             mock.patch.object(c, "read", return_value='{"claims": []}'),
             mock.patch.object(c, "stale_audited", return_value=["stale hash 0123456789abcdef"]),
             mock.patch.object(result_kinds, "stale_citations", return_value=["an undated Dec 3 passage"]),
@@ -208,7 +209,9 @@ class RoundingRule(unittest.TestCase):
         for expr, value in (("down(1.2345, '.2f') + 'x'", "1.23x"), ("f(1.25, '.2f') + 'x'", "1.25x"), ("k(12000)", "12k")):
             with self.subTest(expr=expr):
                 text, m = with_claim(f"A ratio of {value} here.", expr, value)
-                self.assertEqual(errors(text, m), [])
+                # These read no file, which is its own error (NumberSources).
+                errs = [e for e in errors(text, m) if "reads no committed file" not in e]
+                self.assertEqual(errs, [])
 
     def test_an_audited_expression_passes_and_an_edited_one_fails(self):
         _claim, check = next(
@@ -236,6 +239,350 @@ class RoundingRule(unittest.TestCase):
         self.assertEqual(len(c.stale_audited(c.AUDITED | {"0123456789abcdef"}, used)), 1)
         # Every listed expression is still one that rounds to the nearest.
         self.assertLessEqual(c.AUDITED, used)
+
+
+def claims_of(manifest=MANIFEST):
+    return manifest["claims"] + [x for o in manifest["other_files"] for x in o["claims"]]
+
+
+def small(checks, text="It took 42 tries."):
+    """Errors and the unsourced count for one sentence with these checks."""
+    errs = []
+    n = c.check_claims(text, [{"text": text, "checks": checks}], "note.md", None, errs)[2]
+    return errs, n
+
+
+def doc_errors(doc, text, entry):
+    errs = []
+    c.check_doc(doc, text, entry, errs)
+    return errs
+
+
+class NumberSources(unittest.TestCase):
+    """The unsourced-number count of every file is exact, both ways, and a
+    number counts as sourced only through a check that can fail."""
+
+    DOC = "docs/mvcc.md"
+    DOC_TEXT = (ROOT / DOC).read_text()
+    DOC_ENTRY = json.loads((ROOT / c.doc_manifest_path(DOC)).read_text())
+
+    def test_the_committed_counts_are_the_counts(self):
+        _, _, _ = c.check(README, MANIFEST)
+        readme = c.check_claims(README, MANIFEST["claims"], "README.md", None, [])[2]
+        self.assertEqual(readme, MANIFEST["unsourced"])
+        errs = []
+        _, _, in_docs = c.check_docs(errs)
+        self.assertEqual(errs, [])
+        stated = [
+            json.loads((ROOT / c.doc_manifest_path(d)).read_text())["unsourced"]
+            for d in c.doc_paths()
+        ]
+        self.assertEqual(in_docs, sum(stated))
+        self.assertEqual(len(stated), len(list((ROOT / "docs").glob("*.md"))))
+
+    def test_the_readme_count_fails_one_too_high_and_one_too_low(self):
+        for delta, word in ((1, "lower `unsourced` to"), (-1, "source the new numbers")):
+            with self.subTest(delta=delta):
+                m = dict(MANIFEST, unsourced=MANIFEST["unsourced"] + delta)
+                errs = errors(README, m)
+                self.assertEqual(len(errs), 1, errs)
+                self.assertIn(word, errs[0])
+                self.assertIn(f"README.md: {MANIFEST['unsourced']} unsourced numbers", errs[0])
+
+    def test_a_count_must_be_a_whole_number(self):
+        for bad in (None, True, "47", 47.0):
+            with self.subTest(bad=bad):
+                errs = []
+                c.count_matches("README.md", 47, bad, "the manifest", errs)
+                self.assertEqual(len(errs), 1)
+                self.assertIn("needs `unsourced`", errs[0])
+        errs = []
+        c.count_matches("README.md", 47, 47, "the manifest", errs)
+        self.assertEqual(errs, [])
+        m = {k: v for k, v in MANIFEST.items() if k != "unsourced"}
+        self.assertTrue(any("needs `unsourced`" in e for e in errors(README, m)))
+
+    def test_the_other_files_count_is_exact_too(self):
+        self.assertEqual(other_errors(OTHER_TEXT), [])
+        for delta in (1, -1):
+            entry = dict(OTHER, unsourced=OTHER["unsourced"] + delta)
+            errs = other_errors(OTHER_TEXT, entry)
+            self.assertEqual(len(errs), 1, errs)
+            self.assertIn("unsourced numbers", errs[0])
+
+    def test_every_why_has_a_kind_from_the_closed_list(self):
+        self.assertEqual(c.LITERAL_KINDS, ("date", "name", "label", "target", "unsourced"))
+        whys = [ch for cl in claims_of() for ch in cl["checks"] if "why" in ch]
+        self.assertGreater(len(whys), 100)
+        for ch in whys:
+            self.assertIn(ch["kind"], c.LITERAL_KINDS, ch)
+        self.assertEqual(small([{"value": "42", "why": "a goal", "kind": "target"}]), ([], 0))
+        self.assertEqual(small([{"value": "42", "why": "by hand", "kind": "unsourced"}]), ([], 1))
+        for bad in (None, "config", "measured", "Date", ""):
+            with self.subTest(bad=bad):
+                check = {"value": "42", "why": "a goal", "kind": bad}
+                if bad is None:
+                    del check["kind"]
+                errs, _ = small([check])
+                self.assertTrue(any("a `why` needs a `kind`" in e for e in errs), errs)
+                # The number it vouched for is then vouched for by nothing.
+                self.assertTrue(any("has no check" in e for e in errs), errs)
+        errs, _ = small([{"value": "42", "why": "", "kind": "target"}])
+        self.assertTrue(any("an empty `why`" in e for e in errs), errs)
+
+    def test_the_best_check_of_a_number_counts(self):
+        open_ = {"value": "42", "why": "by hand", "kind": "unsourced"}
+        goal = {"value": "42 tries", "why": "a goal", "kind": "target"}
+        self.assertEqual(small([open_, goal]), ([], 0))
+        self.assertEqual(small([goal, open_]), ([], 0))
+        # A passage that occurs twice counts its numbers twice.
+        twice = "It took 42 tries. Again: It took 42 tries."
+        errs = []
+        n = c.check_claims(twice, [{"text": "It took 42 tries.", "checks": [open_]}], "note.md", None, errs)[2]
+        self.assertEqual((errs, n), ([], 2))
+
+    def test_retagging_a_number_moves_the_count(self):
+        m = json.loads(json.dumps(MANIFEST))
+        ch = next(
+            ch for cl in m["claims"] for ch in cl["checks"]
+            if ch.get("kind") == "unsourced" and len(c.NUMBER.findall(ch["value"])) == 1
+        )
+        ch["kind"] = "target"
+        errs = errors(README, m)
+        self.assertTrue(errs and all("unsourced numbers" in e and "lower" in e for e in errs), errs)
+        m = json.loads(json.dumps(MANIFEST))
+        ch = next(ch for cl in m["claims"] for ch in cl["checks"] if ch.get("kind") == "date")
+        ch["kind"] = "unsourced"
+        errs = errors(README, m)
+        self.assertTrue(errs and all("source the new numbers" in e for e in errs), errs)
+
+    def test_a_new_unsourced_claim_in_the_readme_fails_on_the_count(self):
+        text = README.replace("## Limits", "It took 42 tries.\n\n## Limits")
+        m = json.loads(json.dumps(MANIFEST))
+        m["claims"].append({"text": "It took 42 tries.", "checks": [{"value": "42", "why": "counted by hand", "kind": "unsourced"}]})
+        errs = errors(text, m)
+        self.assertEqual(len(errs), 1, errs)
+        self.assertIn(f"README.md: {MANIFEST['unsourced'] + 1} unsourced numbers", errs[0])
+        m["unsourced"] += 1
+        self.assertEqual(errors(text, m), [])
+
+    def test_an_expression_that_reads_no_file_fails(self):
+        for expr in ("'42'", "str(6 * 7)", "str(len(['results/2026-12-03/ycsb.jsonl']) + 41)"):
+            with self.subTest(expr=expr):
+                errs, n = small([{"value": "42", "expr": expr}])
+                self.assertEqual(len(errs), 1, errs)
+                self.assertIn("reads no committed file", errs[0])
+        ok = "str(len(exist(['results/2026-12-03/ycsb.jsonl'])) + 41)"
+        self.assertEqual(small([{"value": "42", "expr": ok}]), ([], 0))
+        # A read by an earlier expression does not vouch for the next one.
+        errs, _ = small([{"value": "42", "expr": ok}, {"value": "42", "expr": "'42'"}])
+        self.assertEqual(len(errs), 1, errs)
+
+    def test_every_committed_expression_reads_a_file(self):
+        n = 0
+        for cl in claims_of():
+            for ch in cl["checks"]:
+                if "expr" in ch:
+                    c._READS.clear()
+                    c.evaluate(ch["expr"])
+                    self.assertTrue(c._READS, ch["expr"])
+                    n += 1
+        self.assertGreater(n, 900)
+
+    def test_a_check_is_exactly_one_of_expr_test_and_why(self):
+        expr = "str(len(exist(['README.md'])) + 41)"
+        for check in (
+            {"value": "42", "expr": expr, "why": "also this", "kind": "date"},
+            {"value": "42", "expr": expr, "test": "scripts/test_check_readme_numbers.py::NumberSources.test_exist_and_quote"},
+            {"value": "42", "kind": "date"},
+            {"value": "42"},
+        ):
+            with self.subTest(check=check):
+                errs, _ = small([check])
+                self.assertTrue(any("exactly one of" in e for e in errs), errs)
+                self.assertTrue(any("has no check" in e for e in errs), errs)
+
+    def test_exist_and_quote(self):
+        self.assertEqual(c.exist(["README.md"]), ["README.md"])
+        with self.assertRaises(ValueError):
+            c.exist(["README.md", "results/no-such-file.json"])
+        with self.assertRaises(ValueError):
+            c.exist(["results"])  # a directory is not a committed file
+        self.assertEqual(c.quote("CLAUDE.md", "LSM-tree key-value and\n   time-series"), "LSM-tree key-value and\n   time-series")
+        with self.assertRaises(ValueError):
+            c.quote("CLAUDE.md", "LSM-tree key-value and space-series")
+        c._READS.clear()
+        c.quote("CLAUDE.md", "storage engine")
+        self.assertEqual(c._READS, ["CLAUDE.md"])
+
+    # ---- docs/*.md ---------------------------------------------------------
+
+    def test_a_doc_with_no_claims_counts_every_number(self):
+        self.assertEqual(self.DOC_ENTRY["claims"], [])
+        spans = c.exempt_spans(self.DOC_TEXT)
+        forms = c.literal_form_spans(self.DOC_TEXT)
+        claims = [
+            m for m in c.NUMBER.finditer(self.DOC_TEXT)
+            if not any(a <= m.start() < b for a, b in spans)
+        ]
+        in_a_form = [m for m in claims if any(a <= m.start() and m.end() <= b for a, b, _ in forms)]
+        self.assertEqual(self.DOC_ENTRY["unsourced"], len(claims) - len(in_a_form))
+        self.assertGreater(len(in_a_form), 0)
+        self.assertGreater(len(claims), len(in_a_form))
+        self.assertEqual(doc_errors(self.DOC, self.DOC_TEXT, self.DOC_ENTRY), [])
+
+    def test_dates_and_identifiers_are_told_by_their_form_in_a_doc(self):
+        def loose(text):
+            errs = []
+            n = c.check_claims(text, [], "docs/x.md", None, errs, loose=True)[2]
+            self.assertEqual(errs, [])
+            return n
+
+        for text in (
+            "Run on 2026-12-30.",
+            "Recorded 2026-12-04T01:25Z and 2026-12-04T01:25:07Z.",
+            "Merged (Dec 16), rerun Dec 3, 2026, and on December 7.",
+            "Between 06:42Z and 07:56Z, then 15:33:10Z.",
+            "See PR 57, PRs 158 and PR #3.",
+            "Run 52685438931, job 159762537778.",
+            "At af94e37, 350b9c8, 53b24bf and 9821e887381a3e36.",
+        ):
+            with self.subTest(text=text):
+                self.assertEqual(loose(text), 0)
+        # A figure next to one, or shaped almost like one, still counts.
+        for text, n in (
+            ("Dec 10, 6 rounds.", 1),
+            ("Dec 7.5 is not a date.", 1),
+            ("Dec 10,000 is not a date.", 1),
+            ("Dec 7 and 8.", 1),
+            ("In 2026 it ran 12 times.", 2),
+            ("2026-12 is a month.", 2),
+            ("It took 12:30 on the clock.", 2),
+            ("57 PRs.", 1),
+            ("PR 57 took 3 tries.", 1),
+            ("10000000000 rows and 100000000000 bytes.", 2),
+            ("1234567890 is ten digits, 1234567890123 thirteen.", 2),
+            ("29,300,000,000 bytes.", 1),
+            ("12345678901.5 ms.", 1),
+            ("1000000 rows.", 1),
+            ("deadbeef has no digit, abc1234 is a hash, 1234567 is a count.", 1),
+        ):
+            with self.subTest(text=text):
+                self.assertEqual(loose(text), n)
+        self.assertEqual([k for k, _, _ in c.LITERAL_FORMS], ["date"] * 3 + ["name"] * 3)
+        # The README names every number in a claim: no form exempts one.
+        errs = []
+        c.check_claims("Run on 2026-12-30.", [], "README.md", None, errs)
+        self.assertEqual(len(errs), 3, errs)
+
+    def test_a_number_added_to_or_taken_from_a_doc_fails(self):
+        n = self.DOC_ENTRY["unsourced"]
+        errs = doc_errors(self.DOC, self.DOC_TEXT + "\nIt took 42 tries.\n", self.DOC_ENTRY)
+        self.assertEqual(len(errs), 1, errs)
+        self.assertIn(f"{self.DOC}: {n + 1} unsourced numbers", errs[0])
+        self.assertIn("source the new numbers", errs[0])
+        first = next(
+            m for m in c.NUMBER.finditer(self.DOC_TEXT)
+            if not any(a <= m.start() < b for a, b in c.exempt_spans(self.DOC_TEXT))
+        )
+        fewer = self.DOC_TEXT[: first.start()] + "some" + self.DOC_TEXT[first.end() :]
+        errs = doc_errors(self.DOC, fewer, self.DOC_ENTRY)
+        self.assertEqual(len(errs), 1, errs)
+        self.assertIn(f"lower `unsourced` to {n - 1}", errs[0])
+        # In code, a number is not a claim.
+        self.assertEqual(doc_errors(self.DOC, self.DOC_TEXT + "\nRun `--rows 42`.\n", self.DOC_ENTRY), [])
+
+    def test_a_doc_claim_lowers_the_count_only_when_it_is_sourced(self):
+        n = self.DOC_ENTRY["unsourced"]
+        text = self.DOC_TEXT + "\nIt read 1 file.\n"
+        sourced = {"value": "1", "expr": "str(len(exist(['README.md'])))"}
+        tested = {"value": "1", "test": "scripts/test_check_readme_numbers.py::NumberSources.test_exist_and_quote"}
+        dated = {"value": "1", "why": "a label", "kind": "label"}
+        open_ = {"value": "1", "why": "counted by hand", "kind": "unsourced"}
+        for check, count in ((sourced, n), (tested, n), (dated, n), (open_, n + 1)):
+            with self.subTest(check=check):
+                entry = dict(self.DOC_ENTRY, claims=[{"text": "It read 1 file.", "checks": [check]}], unsourced=count)
+                self.assertEqual(doc_errors(self.DOC, text, entry), [])
+                wrong = dict(entry, unsourced=count + 1)
+                self.assertEqual(len(doc_errors(self.DOC, text, wrong)), 1)
+        # A doc claim is held to the README's rules.
+        entry = dict(self.DOC_ENTRY, claims=[{"text": "It read 1 file.", "checks": [{"value": "1", "expr": "'2'"}]}])
+        errs = doc_errors(self.DOC, text, entry)
+        self.assertTrue(any("data says '2'" in e for e in errs), errs)
+        self.assertTrue(any("reads no committed file" in e for e in errs), errs)
+        entry = dict(self.DOC_ENTRY, claims=[{"text": "It read 9 files.", "checks": [sourced]}])
+        self.assertTrue(any("manifest passage not in docs/mvcc.md" in e for e in doc_errors(self.DOC, text, entry)))
+
+    def test_a_test_check_must_name_a_test_that_exists(self):
+        here = "scripts/test_check_readme_numbers.py"
+        self.assertTrue(c.test_exists(f"{here}::NumberSources.test_exist_and_quote"))
+        for bad in (
+            f"{here}::NumberSources.test_no_such_test",
+            f"{here}::AmpHelpers.test_exist_and_quote",  # the method is in another class
+            f"{here}::test_exist_and_quote",
+            "scripts/test_no_such_file.py::NumberSources.test_exist_and_quote",
+            "scripts/check_readme_numbers.py::NumberSources.test_exist_and_quote",
+            "",
+            None,
+        ):
+            with self.subTest(bad=bad):
+                self.assertFalse(c.test_exists(bad))
+        text = self.DOC_TEXT + "\nIt read 1 file.\n"
+        entry = dict(self.DOC_ENTRY, claims=[{"text": "It read 1 file.", "checks": [{"value": "1", "test": f"{here}::NumberSources.test_gone"}]}])
+        errs = doc_errors(self.DOC, text, entry)
+        self.assertTrue(any("no test" in e for e in errs), errs)
+        self.assertTrue(any("has no check" in e for e in errs), errs)
+
+    def test_a_doc_manifest_names_its_own_doc(self):
+        entry = dict(self.DOC_ENTRY, path="docs/raft.md")
+        self.assertTrue(any("`path` must be 'docs/mvcc.md'" in e for e in doc_errors(self.DOC, self.DOC_TEXT, entry)))
+
+    def test_a_doc_without_a_manifest_and_a_manifest_without_a_doc_fail(self):
+        import tempfile
+        from unittest import mock
+
+        with tempfile.TemporaryDirectory(prefix="number-sources-") as d:
+            root = Path(d)
+            (root / "docs").mkdir()
+            (root / c.DOC_MANIFESTS).mkdir(parents=True)
+            (root / "docs/a.md").write_text("It took 42 tries and 7 more.\n")
+            (root / "docs/b.md").write_text("No figures here.\n")
+            (root / c.DOC_MANIFESTS / "a.json").write_text(json.dumps({"path": "docs/a.md", "unsourced": 2, "claims": []}))
+            (root / c.DOC_MANIFESTS / "gone.json").write_text(json.dumps({"path": "docs/gone.md", "unsourced": 0, "claims": []}))
+            with mock.patch.object(c, "ROOT", root):
+                errs = []
+                totals = c.check_docs(errs)
+                self.assertEqual(totals, (0, 0, 2))
+                self.assertEqual(len(errs), 2, errs)
+                self.assertTrue(any(e.startswith("docs/b.md: no scripts/doc_numbers/b.json") for e in errs), errs)
+                self.assertTrue(any(e.startswith("scripts/doc_numbers/gone.json: no such doc") for e in errs), errs)
+                (root / c.DOC_MANIFESTS / "gone.json").unlink()
+                (root / c.DOC_MANIFESTS / "b.json").write_text(json.dumps({"path": "docs/b.md", "unsourced": 0, "claims": []}))
+                errs = []
+                self.assertEqual(c.check_docs(errs), (0, 0, 2))
+                self.assertEqual(errs, [])
+
+    def test_main_prints_the_counts_and_fails_on_a_doc_error(self):
+        import contextlib
+        import io
+        import sys
+        from unittest import mock
+
+        out = io.StringIO()
+        with mock.patch.object(sys, "argv", ["check_readme_numbers.py"]), contextlib.redirect_stdout(out):
+            c.main()
+        docs = sum(json.loads(p.read_text())["unsourced"] for p in (ROOT / c.DOC_MANIFESTS).glob("*.json"))
+        self.assertIn(f"Unsourced numbers: README.md {MANIFEST['unsourced']}; docs/*.md {docs} in ", out.getvalue())
+        out = io.StringIO()
+        with (
+            mock.patch.object(c, "check_docs", side_effect=lambda errs: errs.append("docs/x.md: 3 unsourced numbers") or (0, 0, 3)),
+            mock.patch.object(sys, "argv", ["check_readme_numbers.py"]),
+            contextlib.redirect_stdout(out),
+            self.assertRaises(SystemExit) as stop,
+        ):
+            c.main()
+        self.assertEqual(stop.exception.code, 1)
+        self.assertIn("docs/x.md: 3 unsourced numbers", out.getvalue())
 
 
 class AmpHelpers(unittest.TestCase):
