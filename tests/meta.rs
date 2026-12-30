@@ -650,6 +650,33 @@ fn the_meta_group_takes_leader_transfers_membership_changes_and_retires() {
     assert_eq!(c.get().unwrap(), Some(map(3, 3)));
 }
 
+/// `ServerHandle::hold_ticks` pins a leader: with every replica's ticks
+/// held, the leader cut off from both followers for 2 s (20 or more election
+/// timeouts at 5 ms ticks) is still the leader at the same term on all three
+/// replicas. Released, the followers elect one of themselves.
+#[test]
+fn held_ticks_pin_the_leader_through_a_partition() {
+    let m = Meta::start(10_000);
+    m.client().cas(0, &map(1, 1)).unwrap();
+    let leader = m.pinned_leader();
+    let term = m.status(leader).term;
+    let mut one = Client::new(vec![m.addrs[&leader].clone()]);
+    one.cluster = m.cluster;
+    one.chaos((1..=3).filter(|id| *id != leader).collect(), 0)
+        .unwrap();
+    std::thread::sleep(Duration::from_secs(2));
+    for id in 1..=3 {
+        let s = m.status(id);
+        assert_eq!((s.leader, s.term), (leader, term), "replica {id}: {s:?}");
+    }
+    for h in m.handles.values() {
+        h.hold_ticks(false);
+    }
+    let new = m.wait_leader(Some(leader));
+    assert_ne!(new, leader);
+    assert!(m.status(new).term > term);
+}
+
 /// A CAS entry replayed after a crash that kept its map row but lost its
 /// session row (a torn WAL tail can: the batch is one write of separately
 /// checksummed records) and the applied marker. Judged again, it would
