@@ -179,6 +179,40 @@ def f(x, spec):
     return format(x, spec)
 
 
+def _directed(x, spec, rounding):
+    """format(x, spec) with the last shown digit rounded one way, not to
+    the nearest. Fixed-point specs ('.2f', ',.0f', '.1%') only."""
+    from decimal import Decimal
+
+    m = re.fullmatch(r"(,?)\.(\d+)([f%])", spec)
+    if not m:
+        raise ValueError(f"down()/up() take a fixed-point spec, not {spec!r}")
+    d = Decimal(repr(float(x)))
+    if m.group(3) == "%":
+        d *= 100
+    q = d.quantize(Decimal(1).scaleb(-int(m.group(2))), rounding=rounding)
+    return format(q, m.group(1) + "." + m.group(2) + "f") + ("%" if m.group(3) == "%" else "")
+
+
+def down(x, spec):
+    """x shown to the spec's places, rounded toward minus infinity. The
+    README rounds against this engine, never in its favour: down() is for a
+    figure where larger favours this engine (its throughput, its rate over
+    RocksDB's, a speedup), whether above or below 1."""
+    from decimal import ROUND_FLOOR
+
+    return _directed(x, spec, ROUND_FLOOR)
+
+
+def up(x, spec):
+    """x shown to the spec's places, rounded toward plus infinity: for a
+    figure where larger is worse for this engine (its latencies, times,
+    sizes, costs and amplification, or their ratio over RocksDB's)."""
+    from decimal import ROUND_CEILING
+
+    return _directed(x, spec, ROUND_CEILING)
+
+
 def ticks(rows, field=None):
     """Reports in results/tickload/ for this row count, or one field of each."""
     recs = [
@@ -189,6 +223,23 @@ def ticks(rows, field=None):
     if not recs:
         raise ValueError(f"no tickload report with {rows} rows")
     return [get(r, field) for r in recs] if field else recs
+
+
+def span(lo, hi, how, spec=".2f", unit="x"):
+    """A range "1.21x to 1.42x" with both ends rounded by `how` (down or
+    up), or one figure "1.29x" when the rounded ends are equal."""
+    a, b = how(lo, spec), how(hi, spec)
+    return a + unit if a == b else a + unit + " to " + b + unit
+
+
+def kdown(x):
+    """report.fmt_k (thousands as "123k"), rounded down."""
+    return down(x / 1000, ".0f") + "k" if x >= 10_000 else down(x, ".0f")
+
+
+def kup(x):
+    """report.fmt_k, rounded up."""
+    return up(x / 1000, ".0f") + "k" if x >= 10_000 else up(x, ".0f")
 
 
 HELPERS = {
@@ -215,6 +266,11 @@ HELPERS = {
     "float": float,
     "k": report.fmt_k,
     "f": f,
+    "down": down,
+    "up": up,
+    "span": span,
+    "kdown": kdown,
+    "kup": kup,
     "min": min,
     "max": max,
     "len": len,

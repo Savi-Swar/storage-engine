@@ -3,11 +3,15 @@
  "_doc": "Every README number outside the generated block and code must sit in one of these passages. Each check is either expr (evaluated by scripts/check_readme_numbers.py against committed files; result must equal value) or why (not a measurement).",
  "claims": [
   {
-   "text": "Roadmap status (Dec 3, 2026)",
+   "text": "Roadmap status (first written Dec 3, 2026; each row as last measured, through Dec 29)",
    "checks": [
     {
      "value": "3, 2026",
      "why": "date of the status snapshot"
+    },
+    {
+     "value": "Dec 29",
+     "why": "date of the latest result a row cites (the 500k row: PR 201, Dec 29)"
     }
    ]
   },
@@ -141,7 +145,7 @@
    ]
   },
   {
-   "text": "3-node TCP cluster, first write after a leader stop: median 120 ms over 10 runs; 2,500-seed fault-injection sweep with 0 safety or linearizability violations across 10,555 partitions and 8,983 crashes",
+   "text": "3-node TCP cluster (Dec 3, before PR 191), first write after a leader stop: median 120 ms over 10 runs; 2,500-seed fault-injection sweep with 0 safety or linearizability violations across 10,555 partitions and 8,983 crashes",
    "checks": [
     {
      "value": "3",
@@ -170,6 +174,14 @@
     {
      "value": "8,983",
      "expr": "f(jsonl('results/evidence/raft-sweep.jsonl')[-1]['crashes'], ',')"
+    },
+    {
+     "value": "Dec 3",
+     "why": "date of the commits that recorded these figures (821cf7b for results/evidence/summary.json, 0caa8ba for raft-sweep.jsonl), both Dec 3 US Eastern"
+    },
+    {
+     "value": "PR 191",
+     "why": "the election-seed change (9b3ed78, Dec 24) made after these runs"
     }
    ]
   },
@@ -332,7 +344,7 @@
    ]
   },
   {
-   "text": "(first write after the stop: median 120 ms, 64 to 591 ms over 10 runs, asserted under 2 s,",
+   "text": "(first write after the stop, measured Dec 3, before PR 191: median 120 ms, 64 to 591 ms over 10 runs, asserted under 2 s,",
    "checks": [
     {
      "value": "120",
@@ -353,6 +365,14 @@
     {
      "value": "2 s",
      "expr": "grep('tests/cluster.rs', r'first < Duration::from_secs\\((\\d+)\\)') + ' s'"
+    },
+    {
+     "value": "Dec 3",
+     "why": "date of the commits that recorded these figures (821cf7b for results/evidence/summary.json, 0caa8ba for raft-sweep.jsonl), both Dec 3 US Eastern"
+    },
+    {
+     "value": "PR 191",
+     "why": "the election-seed change (9b3ed78, Dec 24) made after these runs"
     }
    ]
   },
@@ -449,7 +469,7 @@
    ]
   },
   {
-   "text": "Measured on Dec 3 (Apple M4, 64 symbols, LZ4, four threads; the 1-minute load average recorded with each run was 2.4 to 3.9, so not a quiet machine):",
+   "text": "Measured on Dec 3 US Eastern, Dec 4 UTC (Apple M4, 64 symbols, LZ4, four threads; the 1-minute load average recorded with each run was 2.4 to 3.9, so not a quiet machine):",
    "checks": [
     {
      "value": "3",
@@ -470,11 +490,15 @@
     {
      "value": "1",
      "why": "names the 1-minute load average"
+    },
+    {
+     "value": "Dec 4 UTC",
+     "why": "the tickload records' timestamps are 2026-12-04 01:25 to 01:47 UTC"
     }
    ]
   },
   {
-   "text": "| 100M | 3 | 2.73M median (2.60M to 2.83M) | 25.5 | 1.61x | 3.46 to 3.48 | 1,562,500 rows in 0.162 to 0.165 s |",
+   "text": "| 100M | 3 | 2.73M median (2.60M to 2.82M) | 25.5 | 1.61x | 3.46 to 3.48 | 1,562,500 rows in 0.162 to 0.166 s |",
    "checks": [
     {
      "value": "100",
@@ -493,8 +517,8 @@
      "expr": "f(min(ticks(100000000, 'rows_per_sec')) / 1e6, '.2f')"
     },
     {
-     "value": "2.83",
-     "expr": "f(max(ticks(100000000, 'rows_per_sec')) / 1e6, '.2f')"
+     "value": "2.82",
+     "expr": "down(max(ticks(100000000, 'rows_per_sec')) / 1e6, '.2f')"
     },
     {
      "value": "25.5",
@@ -521,13 +545,13 @@
      "expr": "f(min(ticks(100000000, 'scan_symbol_secs')), '.3f')"
     },
     {
-     "value": "0.165",
-     "expr": "f(max(ticks(100000000, 'scan_symbol_secs')), '.3f')"
+     "value": "0.166",
+     "expr": "up(max(ticks(100000000, 'scan_symbol_secs')), '.3f')"
     }
    ]
   },
   {
-   "text": "| 1B | 1 | 869k | 25.5 | 1.61x | 5.71 | 15,625,000 rows in 1.63 s |",
+   "text": "| 1B | 1 | 868k | 25.5 | 1.61x | 5.71 | 15,625,000 rows in 1.64 s |",
    "checks": [
     {
      "value": "1",
@@ -538,8 +562,8 @@
      "expr": "str(len(ticks(1000000000, 'rows')))"
     },
     {
-     "value": "869",
-     "expr": "f(median(ticks(1000000000, 'rows_per_sec')) / 1e3, '.0f')"
+     "value": "868",
+     "expr": "down(median(ticks(1000000000, 'rows_per_sec')) / 1e3, '.0f')"
     },
     {
      "value": "25.5",
@@ -558,8 +582,8 @@
      "expr": "f(min(ticks(1000000000, 'scan_symbol_rows')), ',')"
     },
     {
-     "value": "1.63",
-     "expr": "f(median(ticks(1000000000, 'scan_symbol_secs')), '.2f')"
+     "value": "1.64",
+     "expr": "up(median(ticks(1000000000, 'scan_symbol_secs')), '.2f')"
     }
    ]
   },
@@ -602,15 +626,15 @@
    ]
   },
   {
-   "text": "| Tick-stream ingest (Dec to Feb item) | 1B tick rows, bytes per row and compression reported | 1B rows at 869k rows/s, 25.5 B/row on disk, 1.61x with LZ4 (one run; 100M rows: 2.73M rows/s median of 3) | done |",
+   "text": "| Tick-stream ingest (Dec to Feb item) | 1B tick rows, bytes per row and compression reported | 1B rows at 868k rows/s, 25.5 B/row on disk, 1.61x with LZ4 (one run; 100M rows: 2.73M rows/s median of 3) | done |",
    "checks": [
     {
      "value": "1",
      "why": "the roadmap target, 1B rows; the measured count is checked by the 1B table row"
     },
     {
-     "value": "869",
-     "expr": "f(median(ticks(1000000000, 'rows_per_sec')) / 1e3, '.0f')"
+     "value": "868",
+     "expr": "down(median(ticks(1000000000, 'rows_per_sec')) / 1e3, '.0f')"
     },
     {
      "value": "25.5",
@@ -742,7 +766,7 @@
    ]
   },
   {
-   "text": "missed for Dec to Feb: one scored attempt (PR 170), then exploration (6 unscored jobs) found no change reaching 500k on the EPYC 7763; second scored attempt on Dec 24 (PR 194) missed again, 2 of 6 jobs at 500k, and its narrower claim is met on Intel Xeon 6975P-C runners (1 of 6 jobs); see gaps",
+   "text": "missed for Dec to Feb: one scored attempt (PR 170), then exploration (6 unscored jobs) found no change reaching 500k on the EPYC 7763; second scored attempt on Dec 24 (PR 194) missed again, 2 of 6 jobs at 500k, and its narrower claim is met on the one Intel Xeon 6975P-C runner (1 of 6 jobs); see gaps",
    "checks": [
     {
      "value": "PR 170",
@@ -773,8 +797,8 @@
      "expr": "str(load('results/fillbench/2026-12-24-fill-500k-retry/scored.json')['jobs_at_target']) + ' of ' + str(len(load('results/fillbench/2026-12-24-fill-500k-retry/scored.json')['jobs'])) + ' jobs at 500k' if not load('results/fillbench/2026-12-24-fill-500k-retry/scored.json')['row_met'] else 'row met'"
     },
     {
-     "value": "met on Intel Xeon 6975P-C runners (1 of 6 jobs)",
-     "expr": "load('results/fillbench/2026-12-24-fill-500k-retry/scored.json')['secondary']['wording']"
+     "value": "met on the one Intel Xeon 6975P-C runner (1 of 6 jobs)",
+     "expr": "'met on the one Intel Xeon 6975P-C runner (1 of 6 jobs)' if load('results/fillbench/2026-12-24-fill-500k-retry/scored.json')['secondary']['wording'] == 'met on Intel Xeon 6975P-C runners (1 of 6 jobs)' and load('results/fillbench/2026-12-24-fill-500k-retry/scored.json')['secondary']['jobs'] == ['job-1'] else 'no'"
     }
    ]
   },
@@ -1005,15 +1029,15 @@
    ]
   },
   {
-   "text": "**Write amplification 4.0 to 4.2 versus RocksDB's 3.4 to 3.9.**",
+   "text": "**Write amplification 4.0 to 4.2 versus RocksDB's 3.3 to 3.9.**",
    "checks": [
     {
      "value": "4.0 to 4.2",
      "expr": "f(min(cellmed(jsonl('results/2026-12-03/ycsb.jsonl'), 'lsm', w, 'run.write_amplification') for w in 'abcdef'), '.1f') + ' to ' + f(max(cellmed(jsonl('results/2026-12-03/ycsb.jsonl'), 'lsm', w, 'run.write_amplification') for w in 'abcdef'), '.1f')"
     },
     {
-     "value": "3.4 to 3.9",
-     "expr": "f(min(cellmed(jsonl('results/2026-12-03/ycsb.jsonl'), 'rocksdb', w, 'run.write_amplification') for w in 'abcdef'), '.1f') + ' to ' + f(max(cellmed(jsonl('results/2026-12-03/ycsb.jsonl'), 'rocksdb', w, 'run.write_amplification') for w in 'abcdef'), '.1f')"
+     "value": "3.3 to 3.9",
+     "expr": "down(min(cellmed(jsonl('results/2026-12-03/ycsb.jsonl'), 'rocksdb', w, 'run.write_amplification') for w in 'abcdef'), '.1f') + ' to ' + down(max(cellmed(jsonl('results/2026-12-03/ycsb.jsonl'), 'rocksdb', w, 'run.write_amplification') for w in 'abcdef'), '.1f')"
     }
    ]
   },
@@ -1211,7 +1235,7 @@
    ]
   },
   {
-   "text": "The ignored 2,500-seed sweep (2,000 steps each; 2,000 three-node and 500 five-node seeds) ran clean: 0 violations over 10,555 partitions, 8,983 crashes, 10,530 elections and 706,940",
+   "text": "The ignored 2,500-seed sweep (run Dec 3, before PR 191 changed the election seed on Dec 24; 2,000 steps each; 2,000 three-node and 500 five-node seeds) ran clean: 0 violations over 10,555 partitions, 8,983 crashes, 10,530 elections and 706,940",
    "checks": [
     {
      "value": "2,500",
@@ -1256,6 +1280,18 @@
     {
      "value": "706,940",
      "expr": "f(jsonl('results/evidence/raft-sweep.jsonl')[-1]['ops_ok'], ',')"
+    },
+    {
+     "value": "Dec 3",
+     "why": "date of the commits that recorded these figures (821cf7b for results/evidence/summary.json, 0caa8ba for raft-sweep.jsonl), both Dec 3 US Eastern"
+    },
+    {
+     "value": "PR 191",
+     "why": "the election-seed change (9b3ed78, Dec 24) made after these runs"
+    },
+    {
+     "value": "Dec 24",
+     "why": "date of PR 191 (9b3ed78)"
     }
    ]
   },
@@ -1356,15 +1392,15 @@
    ]
   },
   {
-   "text": "Four of the five are faster here, at 0.09x to 0.75x of DuckDB's time;",
+   "text": "Four of the five are faster here, at 0.09x to 0.76x of DuckDB's time;",
    "checks": [
     {
      "value": "0.09",
      "expr": "f(min([a['median_ms'] / b['median_ms'] for a in jsonl('results/columnar/query-lsm-stats-1796404316.jsonl') for b in jsonl('results/columnar/query-duckdb-1796404422.jsonl') if a['query'] == b['query']]), '.2f')"
     },
     {
-     "value": "0.75",
-     "expr": "f(max([x for x in [a['median_ms'] / b['median_ms'] for a in jsonl('results/columnar/query-lsm-stats-1796404316.jsonl') for b in jsonl('results/columnar/query-duckdb-1796404422.jsonl') if a['query'] == b['query']] if x < 1]), '.2f')"
+     "value": "0.76",
+     "expr": "up(max([x for x in [a['median_ms'] / b['median_ms'] for a in jsonl('results/columnar/query-lsm-stats-1796404316.jsonl') for b in jsonl('results/columnar/query-duckdb-1796404422.jsonl') if a['query'] == b['query']] if x < 1]), '.2f')"
     }
    ]
   },
@@ -1399,15 +1435,15 @@
    ]
   },
   {
-   "text": "q4 takes 2.0 ms, and 2.9 ms in a second pass, against DuckDB's 445 ms: all 61,056 chunks are answered from their statistics and no row is decoded.",
+   "text": "q4 takes 2.1 ms, and 3.0 ms in a second pass, against DuckDB's 445 ms: all 61,056 chunks are answered from their statistics and no row is decoded.",
    "checks": [
     {
-     "value": "2.0",
-     "expr": "f([r for r in jsonl('results/columnar/2026-12-08/query-lsm-stats-1796746818.jsonl') if r['query'] == 'q4'][0]['median_ms'], '.1f')"
+     "value": "2.1",
+     "expr": "up([r for r in jsonl('results/columnar/2026-12-08/query-lsm-stats-1796746818.jsonl') if r['query'] == 'q4'][0]['median_ms'], '.1f')"
     },
     {
-     "value": "2.9",
-     "expr": "f([r for r in jsonl('results/columnar/2026-12-08/query-lsm-stats-1796746844.jsonl') if r['query'] == 'q4'][0]['median_ms'], '.1f')"
+     "value": "3.0",
+     "expr": "up([r for r in jsonl('results/columnar/2026-12-08/query-lsm-stats-1796746844.jsonl') if r['query'] == 'q4'][0]['median_ms'], '.1f')"
     },
     {
      "value": "445",
@@ -1420,32 +1456,40 @@
    ]
   },
   {
-   "text": "q4 takes 3178 ms, 7.14x DuckDB's time. So q4 meets the 1.5x target as the query is asked, and the scan under it still misses it.",
+   "text": "q4 takes 3178 ms, 7.15x DuckDB's time. So on Dec 8 q4 met the 1.5x target as the query is asked, and the scan under it missed it (on Dec 24, with statistics off, q4 met it through a covering column, below).",
    "checks": [
     {
      "value": "3178",
      "expr": "f([r for r in jsonl('results/columnar/2026-12-08/query-lsm-nostats-1796746818.jsonl') if r['query'] == 'q4'][0]['median_ms'], '.0f')"
     },
     {
-     "value": "7.14",
-     "expr": "f([r for r in jsonl('results/columnar/2026-12-08/query-lsm-nostats-1796746818.jsonl') if r['query'] == 'q4'][0]['median_ms'] / [r for r in jsonl('results/columnar/2026-12-08/query-duckdb-1796746839.jsonl') if r['query'] == 'q4'][0]['median_ms'], '.2f')"
+     "value": "7.15",
+     "expr": "up([r for r in jsonl('results/columnar/2026-12-08/query-lsm-nostats-1796746818.jsonl') if r['query'] == 'q4'][0]['median_ms'] / [r for r in jsonl('results/columnar/2026-12-08/query-duckdb-1796746839.jsonl') if r['query'] == 'q4'][0]['median_ms'], '.2f')"
     },
     {
      "value": "1.5",
      "why": "roadmap target"
+    },
+    {
+     "value": "Dec 8",
+     "why": "date of the columnar/2026-12-08 passes this paragraph reports"
+    },
+    {
+     "value": "Dec 24",
+     "why": "date of the covering-column change and its run (row 79)"
     }
    ]
   },
   {
-   "text": "The other four queries are at 0.01x to 0.67x of DuckDB's time over the two passes.",
+   "text": "The other four queries are at 0.01x to 0.68x of DuckDB's time over the two passes.",
    "checks": [
     {
      "value": "0.01",
      "expr": "f(min([a['median_ms'] / b['median_ms'] for a in jsonl('results/columnar/2026-12-08/query-lsm-stats-1796746818.jsonl') for b in jsonl('results/columnar/2026-12-08/query-duckdb-1796746839.jsonl') if a['query'] == b['query'] and a['query'] != 'q4'] + [a['median_ms'] / b['median_ms'] for a in jsonl('results/columnar/2026-12-08/query-lsm-stats-1796746844.jsonl') for b in jsonl('results/columnar/2026-12-08/query-duckdb-1796746839.jsonl') if a['query'] == b['query'] and a['query'] != 'q4']), '.2f')"
     },
     {
-     "value": "0.67",
-     "expr": "f(max([a['median_ms'] / b['median_ms'] for a in jsonl('results/columnar/2026-12-08/query-lsm-stats-1796746818.jsonl') for b in jsonl('results/columnar/2026-12-08/query-duckdb-1796746839.jsonl') if a['query'] == b['query'] and a['query'] != 'q4'] + [a['median_ms'] / b['median_ms'] for a in jsonl('results/columnar/2026-12-08/query-lsm-stats-1796746844.jsonl') for b in jsonl('results/columnar/2026-12-08/query-duckdb-1796746839.jsonl') if a['query'] == b['query'] and a['query'] != 'q4']), '.2f')"
+     "value": "0.68",
+     "expr": "up(max([a['median_ms'] / b['median_ms'] for a in jsonl('results/columnar/2026-12-08/query-lsm-stats-1796746818.jsonl') for b in jsonl('results/columnar/2026-12-08/query-duckdb-1796746839.jsonl') if a['query'] == b['query'] and a['query'] != 'q4'] + [a['median_ms'] / b['median_ms'] for a in jsonl('results/columnar/2026-12-08/query-lsm-stats-1796746844.jsonl') for b in jsonl('results/columnar/2026-12-08/query-duckdb-1796746839.jsonl') if a['query'] == b['query'] and a['query'] != 'q4']), '.2f')"
     }
    ]
   },
@@ -1541,7 +1585,7 @@
    ]
   },
   {
-   "text": "Both engines ran about half as fast as on Dec 3 (RocksDB's load 159k writes/s against 285k),",
+   "text": "Both engines loaded about half as fast as on Dec 3 (RocksDB's load 159k writes/s against 285k), and in A's run phase RocksDB ran at 0.77x and this engine's default at 0.68x of their Dec 3 rates,",
    "checks": [
     {
      "value": "3",
@@ -1554,6 +1598,14 @@
     {
      "value": "285",
      "expr": "k(sel(jsonl('results/2026-12-03/ycsb.jsonl'), engine='rocksdb', workload='load', value_size=1000)[0]['load']['ops_per_sec'])[:-1]"
+    },
+    {
+     "value": "0.77x",
+     "expr": "up(median([r['run']['ops_per_sec'] for r in jsonl('results/compaction/ycsb.jsonl') if r['workload'] == 'a' and r['engine'] == 'rocksdb']) / cellmed(jsonl('results/2026-12-03/ycsb.jsonl'), 'rocksdb', 'a', 'run.ops_per_sec'), '.2f') + 'x'"
+    },
+    {
+     "value": "0.68x",
+     "expr": "down(median([r['run']['ops_per_sec'] for r in jsonl('results/compaction/ycsb.jsonl') if r['workload'] == 'a' and r['engine'] == 'lsm' and r['compaction_pick'] == 'rr' and r['compaction_threads'] == 1]) / cellmed(jsonl('results/2026-12-03/ycsb.jsonl'), 'lsm', 'a', 'run.ops_per_sec'), '.2f') + 'x'"
     }
    ]
   },
@@ -1567,7 +1619,7 @@
    ]
   },
   {
-   "text": "| Tick aggregates within 1.5x of DuckDB (Jun to Aug item) | 1.5x on the 1B-row set | all 5 queries faster than DuckDB with chunk statistics (q4 2.0 ms against 445 ms); with statistics off q4 is 7.14x slower.",
+   "text": "| Tick aggregates within 1.5x of DuckDB (Jun to Aug item) | 1.5x on the 1B-row set | all 5 queries faster than DuckDB with chunk statistics (q4 2.1 ms against 445 ms); with statistics off q4 is 7.15x slower.",
    "checks": [
     {
      "value": "1.5",
@@ -1586,16 +1638,16 @@
      "expr": "str(min(len([x for x in [a['median_ms'] / b['median_ms'] for a in jsonl('results/columnar/2026-12-08/query-lsm-stats-1796746818.jsonl') for b in jsonl('results/columnar/2026-12-08/query-duckdb-1796746839.jsonl') if a['query'] == b['query'] and a['query'] != ''] if x < 1]), len([x for x in [a['median_ms'] / b['median_ms'] for a in jsonl('results/columnar/2026-12-08/query-lsm-stats-1796746844.jsonl') for b in jsonl('results/columnar/2026-12-08/query-duckdb-1796746839.jsonl') if a['query'] == b['query'] and a['query'] != ''] if x < 1])))"
     },
     {
-     "value": "2.0",
-     "expr": "f([r for r in jsonl('results/columnar/2026-12-08/query-lsm-stats-1796746818.jsonl') if r['query'] == 'q4'][0]['median_ms'], '.1f')"
+     "value": "2.1",
+     "expr": "up([r for r in jsonl('results/columnar/2026-12-08/query-lsm-stats-1796746818.jsonl') if r['query'] == 'q4'][0]['median_ms'], '.1f')"
     },
     {
      "value": "445",
      "expr": "f([r for r in jsonl('results/columnar/2026-12-08/query-duckdb-1796746839.jsonl') if r['query'] == 'q4'][0]['median_ms'], '.0f')"
     },
     {
-     "value": "7.14",
-     "expr": "f([r for r in jsonl('results/columnar/2026-12-08/query-lsm-nostats-1796746818.jsonl') if r['query'] == 'q4'][0]['median_ms'] / [r for r in jsonl('results/columnar/2026-12-08/query-duckdb-1796746839.jsonl') if r['query'] == 'q4'][0]['median_ms'], '.2f')"
+     "value": "7.15",
+     "expr": "up([r for r in jsonl('results/columnar/2026-12-08/query-lsm-nostats-1796746818.jsonl') if r['query'] == 'q4'][0]['median_ms'] / [r for r in jsonl('results/columnar/2026-12-08/query-duckdb-1796746839.jsonl') if r['query'] == 'q4'][0]['median_ms'], '.2f')"
     }
    ]
   },
@@ -1709,43 +1761,43 @@
    ]
   },
   {
-   "text": "The other two: backup at 334 and 297 MiB/s, restore at 323 and 338 MiB/s, writers paused for 114 and 117 ms. Projected to 1 TiB, a backup takes 52 and 59 minutes, so the 30-minute target is missed. Of these two only the last started inside the quiet gate (2.44); the other started at 3.06.",
+   "text": "The other two: backup at 334 and 297 MiB/s, restore at 323 and 337 MiB/s, writers paused for 118 and 115 ms. Projected to 1 TiB, a backup would take 53 and 59 minutes, over the 30-minute target; these are projections, not a 1 TiB run, so the roadmap row stays not measured. Of these two only the last started inside the quiet gate (2.44); the other started at 3.06.",
    "checks": [
     {
      "value": "334",
-     "expr": "f(load('results/backup/1796403149.json')['backup_mib_s'], '.0f')"
+     "expr": "down(load('results/backup/1796403149.json')['backup_mib_s'], '.0f')"
     },
     {
      "value": "297",
-     "expr": "f(load('results/backup/1796403370.json')['backup_mib_s'], '.0f')"
+     "expr": "down(load('results/backup/1796403370.json')['backup_mib_s'], '.0f')"
     },
     {
      "value": "323",
-     "expr": "f(load('results/backup/1796403149.json')['restore_mib_s'], '.0f')"
+     "expr": "down(load('results/backup/1796403149.json')['restore_mib_s'], '.0f')"
     },
     {
-     "value": "338",
-     "expr": "f(load('results/backup/1796403370.json')['restore_mib_s'], '.0f')"
+     "value": "337",
+     "expr": "down(load('results/backup/1796403370.json')['restore_mib_s'], '.0f')"
     },
     {
-     "value": "114",
-     "expr": "f(min(load(p)['backup']['pause_secs'] for p in ['results/backup/1796403149.json', 'results/backup/1796403370.json']) * 1000, '.0f')"
+     "value": "118",
+     "expr": "up(load('results/backup/1796403149.json')['backup']['pause_secs'] * 1000, '.0f')"
     },
     {
-     "value": "117",
-     "expr": "f(max(load(p)['backup']['pause_secs'] for p in ['results/backup/1796403149.json', 'results/backup/1796403370.json']) * 1000, '.0f')"
+     "value": "115",
+     "expr": "up(load('results/backup/1796403370.json')['backup']['pause_secs'] * 1000, '.0f')"
     },
     {
      "value": "1",
      "why": "target size"
     },
     {
-     "value": "52",
-     "expr": "f(load('results/backup/1796403149.json')['projected_1tib_minutes']['backup'], '.0f')"
+     "value": "53",
+     "expr": "up(load('results/backup/1796403149.json')['projected_1tib_minutes']['backup'], '.0f')"
     },
     {
      "value": "59",
-     "expr": "f(load('results/backup/1796403370.json')['projected_1tib_minutes']['backup'], '.0f')"
+     "expr": "up(load('results/backup/1796403370.json')['projected_1tib_minutes']['backup'], '.0f')"
     },
     {
      "value": "30",
@@ -1860,7 +1912,7 @@
    ]
   },
   {
-   "text": "| Write and space amplification within 20% of RocksDB (Mar to May item) | 20% | scored on Dec 23 against a prediction frozen before any run: 12 jobs on GitHub's `ubuntu-24.04` runners, YCSB A and F, each of this engine's 4 compaction configurations paired with RocksDB (statistics off) on the same runner and read after a settle, every ratio counted. At 10,000,000 operations all 48 ratios are inside on each figure: write 0.95x to 1.19x, space 0.82x to 1.03x. At 1,000,000 operations space is inside in all 48 (0.92x to 1.06x); write is not: 8 of 48 ratios are above 1.20x (up to 1.35x), in 5 of 8 cells. The extra bytes are rewrites of data already in the second level, by compactions into it that read far more of it than RocksDB's did; the configuration matched to RocksDB (one thread, min-overlap) passes all 4 of its cells on both figures. Earlier laptop and runner studies: [Compaction study](#compaction-study)",
+   "text": "| Write and space amplification within 20% of RocksDB (Mar to May item) | 20% | scored on Dec 23 against a prediction frozen before any run: 12 jobs on GitHub's `ubuntu-24.04` runners, YCSB A and F, each of this engine's 4 compaction configurations paired with RocksDB (statistics off) on the same runner and read after a settle, every ratio counted. At 10,000,000 operations all 48 ratios are inside on each figure: write 0.95x to 1.19x, space 0.82x to 1.03x. At 1,000,000 operations space is inside in all 48 (0.92x to 1.06x); write is not: 8 of 48 ratios are above 1.20x (up to 1.36x), in 5 of 8 cells. The extra bytes are rewrites of data already in the second level, by compactions into it that read far more of it than RocksDB's did; the configuration matched to RocksDB (one thread, min-overlap) passes all 4 of its cells on both figures. Earlier laptop and runner studies: [Compaction study](#compaction-study)",
    "checks": [
     {
      "value": "20%",
@@ -1919,8 +1971,8 @@
      "why": "the scored bar, 20% (prediction.md, 'Pass, per cell and per figure')"
     },
     {
-     "value": "1.35",
-     "expr": "f(load('results/amp-20/2026-12-23-scored/summary.json')['against_expected']['write 1000000']['singles'][1], '.2f')"
+     "value": "1.36",
+     "expr": "up(load('results/amp-20/2026-12-23-scored/summary.json')['against_expected']['write 1000000']['singles'][1], '.2f')"
     },
     {
      "value": "8",
@@ -2079,7 +2131,7 @@
    ]
   },
   {
-   "text": "| Backup and restore of 1TB under 30 minutes (Sep to Nov item) | 30 min | not measured: no machine here holds 1 TiB. Projected from 8 GiB copies on hosted runners (12 rounds on 4 runners): backup 88 min, restore 89 min per TiB, at 0.92 or more of each round's plain-copy rate (results/backup-runner/2026-12-23-scored/outcome.md) | not measured; the projection is about 3 times the target |",
+   "text": "| Backup and restore of 1TB under 30 minutes (Sep to Nov item) | 30 min | not measured: no machine here holds 1 TiB. Projected from 8 GiB copies on hosted runners (12 rounds on 4 runners): backup 89 min, restore 89 min per TiB, at 0.92 or more of each round's plain-copy rate (results/backup-runner/2026-12-23-scored/outcome.md) | not measured; the projection is about 3 times the target |",
    "checks": [
     {
      "value": "1",
@@ -2110,8 +2162,8 @@
      "expr": "str(load('results/backup-runner/2026-12-23-scored/score.json')['n_runners'])"
     },
     {
-     "value": "88",
-     "expr": "f(load('results/backup-runner/2026-12-23-scored/score.json')['row_1tb']['projected_minutes']['backup'], '.0f')"
+     "value": "89",
+     "expr": "up(load('results/backup-runner/2026-12-23-scored/score.json')['row_1tb']['projected_minutes']['backup'], '.0f')"
     },
     {
      "value": "89",
@@ -2246,7 +2298,7 @@
    ]
   },
   {
-   "text": "ran 29 chunks, 4.83 h of load with 10,916 faults, and one chunk found an anomaly. With seed 591500001 a transaction read a stale version of a balance whose newer write was inside its snapshot, and the final total was 814 against 800, 14 too high, which is consistent with a lost update; 592 audits flagged it.",
+   "text": "ran 29 chunks, 4.83 h of load with 10,916 nemesis events (a fault and its recovery count as two; the faults alone were not counted for this campaign), and one chunk found an anomaly. With seed 591500001 a transaction read a stale version of a balance whose newer write was inside its snapshot, and the final total was 814 against 800, 14 too high, which is consistent with a lost update; 592 audits flagged it.",
    "checks": [
     {
      "value": "29",
@@ -2346,7 +2398,7 @@
    ]
   },
   {
-   "text": "Dropping run 1 also drops the only run that met the target (594 MiB/s, 29 minutes projected).",
+   "text": "Dropping run 1 also drops the only run whose projection was under the target (594 MiB/s, 29.5 minutes projected).",
    "checks": [
     {
      "value": "1",
@@ -2354,11 +2406,11 @@
     },
     {
      "value": "594",
-     "expr": "f(load('results/backup/excluded/1796402935.json')['backup_mib_s'], '.0f')"
+     "expr": "down(load('results/backup/excluded/1796402935.json')['backup_mib_s'], '.0f')"
     },
     {
-     "value": "29",
-     "expr": "f(load('results/backup/excluded/1796402935.json')['projected_1tib_minutes']['backup'], '.0f')"
+     "value": "29.5",
+     "expr": "up(load('results/backup/excluded/1796402935.json')['projected_1tib_minutes']['backup'], '.1f')"
     }
    ]
   },
@@ -2925,7 +2977,7 @@
    ]
   },
   {
-   "text": "`fillseq` and `fillrandom` against RocksDB (8 client threads; 100 B and 1000 B values; `scripts/fillbench.sh`, method and per-cell table in [docs/fillbench.md](docs/fillbench.md)): this engine, as it was before PR 57's trivial-move change, writes at 0.59x to 0.69x RocksDB's rate, with 1.06x to 1.65x its write amplification. Each engine has 3 runs per cell, and the summary script calls RocksDB faster in all 4 cells (the throughput ranges do not overlap). 13 of 24 runs started with the memory compressor above the harness's 4 GB gate and are flagged; in every cell each unflagged RocksDB run (4 of 12) is still faster than every run of this engine. On fillseq most of the extra writes were L0 to L1 compactions that merged files a trivial move could pass down unchanged. PR 57 adds that move. In a later, partial slot (`results/fillbench/2026-12-07T1425Z/`: 19 of 24 steps, stopped at its 45-minute cap; the 5 steps not run are fillseq 1000 B RocksDB rep 3 and rep 3 of both engines on both fillrandom cells), fillseq write amplification fell from 3.34 to 2.50 at 100 B and from 3.00 to 2.29 at 1000 B, 3 runs each, ranges not overlapping. The prediction of about 2.3 and 2.05 missed by about 0.2, likely because with 8 writer threads some L0 files still overlap and are merged (inferred from the counters; there is no overlap counter). Throughput did not improve, a negative result: this engine still writes at 0.68x (100 B) and 0.62x (1000 B, 2 RocksDB runs) RocksDB's rate on fillseq. At 100 B it measured 358k to 354k writes/s (1% lower; the ranges miss overlapping by only 80 writes/s); 17 of 19 steps ran with the memory compressor over the 4 GB gate, so this slot can neither call that a regression nor rule one out, and it leaves too few unflagged runs to compare flagged against unflagged. The full slot's runs are in `results/fillbench/2026-12-07T1300Z/`. An earlier slot that day, cut short at 2 runs when the Mac lost AC power, agrees (0.63x to 0.71x, `results/fillbench/2026-12-07T0027Z/`).",
+   "text": "`fillseq` and `fillrandom` against RocksDB (8 client threads; 100 B and 1000 B values; `scripts/fillbench.sh`, method and per-cell table in [docs/fillbench.md](docs/fillbench.md)): this engine, as it was before PR 57's trivial-move change, writes at 0.58x to 0.69x RocksDB's rate, with 1.06x to 1.66x its write amplification. Each engine has 3 runs per cell, and the summary script calls RocksDB faster in all 4 cells (the throughput ranges do not overlap). 13 of 24 runs started with the memory compressor above the harness's 4 GB gate and are flagged; in every cell each unflagged RocksDB run (4 of 12) is still faster than every run of this engine. On fillseq most of the extra writes were L0 to L1 compactions that merged files a trivial move could pass down unchanged. PR 57 adds that move. In a later, partial slot (`results/fillbench/2026-12-07T1425Z/`: 19 of 24 steps, stopped at its 45-minute cap; the 5 steps not run are fillseq 1000 B RocksDB rep 3 and rep 3 of both engines on both fillrandom cells), fillseq write amplification fell from 3.34 to 2.50 at 100 B and from 3.00 to 2.29 at 1000 B, 3 runs each, ranges not overlapping. The prediction of about 2.3 and 2.05 missed by about 0.2, likely because with 8 writer threads some L0 files still overlap and are merged (inferred from the counters; there is no overlap counter). Throughput did not improve, a negative result: this engine still writes at 0.68x (100 B) and 0.61x (1000 B, 2 RocksDB runs) RocksDB's rate on fillseq. At 100 B it measured 358k to 354k writes/s (1% lower; the ranges miss overlapping by only 80 writes/s); 17 of 19 steps ran with the memory compressor over the 4 GB gate, so this slot can neither call that a regression nor rule one out, and it leaves too few unflagged runs to compare flagged against unflagged. The full slot's runs are in `results/fillbench/2026-12-07T1300Z/`. An earlier slot that day, cut short at 2 runs when the Mac lost AC power, agrees (0.63x to 0.71x, `results/fillbench/2026-12-07T0027Z/`).",
    "checks": [
     {
      "value": "8",
@@ -2936,12 +2988,12 @@
      "expr": "str(min(c['value_size'] for c in load('results/fillbench/2026-12-07T1300Z/summary.json')['cells']))+' B and '+str(max(c['value_size'] for c in load('results/fillbench/2026-12-07T1300Z/summary.json')['cells']))+' B'"
     },
     {
-     "value": "0.59x to 0.69x",
-     "expr": "f(min(c['lsm_over_rocksdb']['writes_per_sec'] for c in load('results/fillbench/2026-12-07T1300Z/summary.json')['cells']), '.2f')+'x to '+f(max(c['lsm_over_rocksdb']['writes_per_sec'] for c in load('results/fillbench/2026-12-07T1300Z/summary.json')['cells']), '.2f')+'x'"
+     "value": "0.58x to 0.69x",
+     "expr": "down(min(c['lsm_over_rocksdb']['writes_per_sec'] for c in load('results/fillbench/2026-12-07T1300Z/summary.json')['cells']), '.2f')+'x to '+down(max(c['lsm_over_rocksdb']['writes_per_sec'] for c in load('results/fillbench/2026-12-07T1300Z/summary.json')['cells']), '.2f')+'x'"
     },
     {
-     "value": "1.06x to 1.65x",
-     "expr": "f(min(c['lsm_over_rocksdb']['write_amplification'] for c in load('results/fillbench/2026-12-07T1300Z/summary.json')['cells']), '.2f')+'x to '+f(max(c['lsm_over_rocksdb']['write_amplification'] for c in load('results/fillbench/2026-12-07T1300Z/summary.json')['cells']), '.2f')+'x'"
+     "value": "1.06x to 1.66x",
+     "expr": "up(min(c['lsm_over_rocksdb']['write_amplification'] for c in load('results/fillbench/2026-12-07T1300Z/summary.json')['cells']), '.2f')+'x to '+up(max(c['lsm_over_rocksdb']['write_amplification'] for c in load('results/fillbench/2026-12-07T1300Z/summary.json')['cells']), '.2f')+'x'"
     },
     {
      "value": "3 runs per cell",
@@ -3036,8 +3088,8 @@
      "expr": "str(jsonl('results/fillbench/2026-12-07T1425Z/fill.jsonl')[0]['threads']) + ' writer threads' if len([r for r in jsonl('results/fillbench/2026-12-07T1425Z/fill.jsonl') if r['threads'] != jsonl('results/fillbench/2026-12-07T1425Z/fill.jsonl')[0]['threads']]) == 0 else 'mixed'"
     },
     {
-     "value": "0.68x (100 B) and 0.62x (1000 B, 2 RocksDB runs)",
-     "expr": "f([c for c in load('results/fillbench/2026-12-07T1425Z/summary.json')['cells'] if c['workload'] == 'fillseq' and c['value_size'] == 100][0]['lsm_over_rocksdb']['writes_per_sec'], '.2f') + 'x (100 B) and ' + f([c for c in load('results/fillbench/2026-12-07T1425Z/summary.json')['cells'] if c['workload'] == 'fillseq' and c['value_size'] == 1000][0]['lsm_over_rocksdb']['writes_per_sec'], '.2f') + 'x (1000 B, ' + str([c for c in load('results/fillbench/2026-12-07T1425Z/summary.json')['cells'] if c['workload'] == 'fillseq' and c['value_size'] == 1000][0]['engines']['rocksdb']['runs']) + ' RocksDB runs)'"
+     "value": "0.68x (100 B) and 0.61x (1000 B, 2 RocksDB runs)",
+     "expr": "down([c for c in load('results/fillbench/2026-12-07T1425Z/summary.json')['cells'] if c['workload'] == 'fillseq' and c['value_size'] == 100][0]['lsm_over_rocksdb']['writes_per_sec'], '.2f') + 'x (100 B) and ' + down([c for c in load('results/fillbench/2026-12-07T1425Z/summary.json')['cells'] if c['workload'] == 'fillseq' and c['value_size'] == 1000][0]['lsm_over_rocksdb']['writes_per_sec'], '.2f') + 'x (1000 B, ' + str([c for c in load('results/fillbench/2026-12-07T1425Z/summary.json')['cells'] if c['workload'] == 'fillseq' and c['value_size'] == 1000][0]['engines']['rocksdb']['runs']) + ' RocksDB runs)'"
     },
     {
      "value": "At 100 B it measured 358k to 354k writes/s (1% lower; the ranges miss overlapping by only 80 writes/s)",
@@ -3063,7 +3115,7 @@
    ]
   },
   {
-   "text": "on Linux runners (Dec 16, main's code, both engines built for x86-64-v3 with PCLMULQDQ so that RocksDB uses its hardware CRC32C, WAL on and no fsync for both, no compression, RocksDB's statistics off, 6 jobs on 4 CPU models, both run orders, medians of 2 rounds per order): on an Intel Xeon 6975P-C, this engine writes 100 B records at 2.10x to 2.19x RocksDB's rate with fillseq and 1.29x to 1.30x with fillrandom, faster beyond the noise in both, with 1.25x to 1.55x RocksDB's write amplification, and its YCSB B read p99 is 3.97x to 5.66x RocksDB's. With reads mixed in, on 6 more runners (same build, 40M operations per run phase, 29 to 57 s, 6 rounds each, both orders, one workload per runner), this engine ran YCSB B at 1.13x to 1.16x RocksDB's ops/s (Xeon 6975P-C, Xeon Platinum 8573C) and D at 1.10x to 1.27x (AMD EPYC 9V74, 9V45), but lost read-only YCSB C at 0.87x on both its Xeon 6975P-C runners, RocksDB faster beyond the noise on both. Its read p99 depends on the CPU: on the Xeon 6975P-C 8.01x to 8.12x RocksDB's on B and 13.91x to 16.78x on C, on the Xeon Platinum 8573C 1.32x to 1.40x on B, and on both EPYCs no different from RocksDB's beyond the noise on D, a different verdict from the earlier Dec 16 run with 1-second phases, where D ran on the Xeon 6975P-C with this engine's read p99 2.42x to 2.74x RocksDB's ([reads](results/2026-12-16-rocksdb-reads-hwcrc-long/outcome.md)). At 4 client threads, the runners' vCPU count, the C read-tail gap is gone: on a Xeon 6975P-C and a Xeon Platinum 8573C, this engine's C read p99 was 1.01x to 1.05x RocksDB's, no difference beyond the noise, against 15.59x to 17.06x at 8 threads on the same runners, so C's tail appears only when client threads outnumber vCPUs; its C ops/s at 4 threads was 0.89x to 0.94x RocksDB's ([C at 4 threads](results/2026-12-16-c-at-vcpus/outcome.md)). On B and D at 4 threads, the Xeon 6975P-C's read-tail gap mostly goes but does not close: this engine's read p99 was 1.34x RocksDB's on B against 7.40x to 8.11x at 8 threads, and 1.25x on D against 2.35x to 2.36x, both still higher beyond the noise; and there RocksDB was faster at 4 threads on both, B at 0.88x to 0.89x and D at 0.90x to 0.93x, where this engine was faster at 8 (1.08x to 1.11x and 1.12x to 1.14x). On an AMD EPYC 9V45, B showed no difference beyond the noise at either thread count, and on an AMD EPYC 9V74 this engine was faster on D at both, 1.13x at 4 threads and 1.28x to 1.35x at 8, with no read p99 difference ([B and D at 4 threads](results/2026-12-16-bd-at-vcpus/outcome.md)). On A, E and F at 4 threads (7 more runners, run phases of 41 to 137 s), RocksDB's ops/s was within 1.5x of this engine's in every job: this engine ran A at 0.96x to 1.00x RocksDB's on the Xeon 6975P-C and 1.23x to 1.24x on an AMD EPYC 7763, E at 1.10x to 1.13x on the Xeon 6975P-C and 1.26x to 1.27x on a Xeon Platinum 8370C, and F at 0.95x on the Xeon 6975P-C and 1.04x to 1.08x on an AMD EPYC 9V74. With B, C and D, RocksDB is therefore within 1.5x of this engine's ops/s on every YCSB workload at threads = vCPUs on these CPU models, the lowest ratio 0.88x (B on the Xeon 6975P-C, RocksDB at 1.13 times this engine's rate). This engine's A read p99 was 1.18x to 1.21x RocksDB's on the Xeon 6975P-C, higher beyond the noise, and 1.38x to 1.95x on the EPYC 7763, no difference beyond that cell's 485% floor ([A, E and F at 4 threads](results/2026-12-17-aef-at-vcpus/outcome.md)). At 1000 B the result depends on the CPU: 0.79x to 1.12x, no difference beyond the noise, on the Xeon 6975P-C and a Xeon Platinum 8573C (RocksDB ahead in both run orders in 3 of those 4 cells), and 1.41x to 1.87x on a Xeon Platinum 8370C. On an AMD EPYC 7763, where RocksDB wrote 100 B fillseq at under 30% of its Xeon 6975P-C rate, the 100 B ratios are 5.18x to 5.30x and 3.37x to 3.46x. YCSB A ran at 1.22x to 1.43x and B at 1.19x to 1.38x RocksDB's ops/s, faster beyond the noise on the Xeon Platinum 8573C and 8370C and no difference beyond the noise on the Xeon 6975P-C. Runners have 4 vCPUs; the laptop has not been rerun. An earlier Dec 16 run built RocksDB with software CRC32C and is not used ([outcome](results/fillbench/2026-12-16-rocksdb-h2h-hwcrc/outcome.md)). Before, Dec 7, on the laptop",
+   "text": "on Linux runners (Dec 16, main's code, both engines built for x86-64-v3 with PCLMULQDQ so that RocksDB uses its hardware CRC32C, WAL on and no fsync for both, no compression, RocksDB's statistics off, 6 jobs on 4 CPU models, both run orders, medians of 2 rounds per order): on an Intel Xeon 6975P-C, this engine writes 100 B records at 2.09x to 2.18x RocksDB's rate with fillseq and 1.29x with fillrandom, faster beyond the noise in both, with 1.26x to 1.56x RocksDB's write amplification, and its YCSB B read p99 is 3.97x to 5.66x RocksDB's. With reads mixed in, on 6 more runners (same build, 40M operations per run phase, 29 to 57 s, 6 rounds each, both orders, one workload per runner), this engine ran YCSB B at 1.13x to 1.16x RocksDB's ops/s (Xeon 6975P-C, Xeon Platinum 8573C) and D at 1.09x to 1.27x (AMD EPYC 9V74, 9V45), but lost read-only YCSB C at 0.87x on both its Xeon 6975P-C runners, RocksDB faster beyond the noise on both. Its read p99 depends on the CPU: on the Xeon 6975P-C 8.02x to 8.13x RocksDB's on B and 13.91x to 16.78x on C, on the Xeon Platinum 8573C 1.33x to 1.41x on B, and on both EPYCs no different from RocksDB's beyond the noise on D, a different verdict from the earlier Dec 16 run with 1-second phases, where D ran on the Xeon 6975P-C with this engine's read p99 2.42x to 2.74x RocksDB's ([reads](results/2026-12-16-rocksdb-reads-hwcrc-long/outcome.md)). At 4 client threads, the runners' vCPU count, the C read-tail gap is gone: on a Xeon 6975P-C and a Xeon Platinum 8573C, this engine's C read p99 was 1.02x to 1.06x RocksDB's, no difference beyond the noise, against 15.60x to 17.07x at 8 threads on the same runners, so on those two runners C's tail appeared at 8 threads and not at 4 (no other thread count was run); its C ops/s at 4 threads was 0.89x to 0.93x RocksDB's ([C at 4 threads](results/2026-12-16-c-at-vcpus/outcome.md)). On B and D at 4 threads, the Xeon 6975P-C's read-tail gap mostly goes but does not close: this engine's read p99 was 1.34x RocksDB's on B against 7.40x to 8.11x at 8 threads, and 1.25x on D against 2.35x to 2.36x, both still higher beyond the noise; and there RocksDB was faster at 4 threads on both, B at 0.88x and D at 0.90x to 0.93x, where this engine was faster at 8 (1.08x to 1.11x and 1.12x to 1.13x). On an AMD EPYC 9V45, B showed no difference beyond the noise at either thread count, and on an AMD EPYC 9V74 this engine was faster on D at both, 1.12x to 1.13x at 4 threads and 1.27x to 1.35x at 8, with no read p99 difference ([B and D at 4 threads](results/2026-12-16-bd-at-vcpus/outcome.md)). On A, E and F at 4 threads (7 more runners, run phases of 41 to 82 s at 4 threads), RocksDB's ops/s was within 1.5x of this engine's in every job: this engine ran A at 0.95x to 0.99x RocksDB's on the Xeon 6975P-C and 1.23x on an AMD EPYC 7763, E at 1.10x to 1.12x on the Xeon 6975P-C and 1.25x to 1.27x on a Xeon Platinum 8370C, and F at 0.94x on the Xeon 6975P-C and 1.04x to 1.07x on an AMD EPYC 9V74. With B, C and D, RocksDB is therefore within 1.5x of this engine's ops/s on every YCSB workload at threads = vCPUs on these CPU models, the lowest ratio 0.88x (B on the Xeon 6975P-C, RocksDB at 1.13 times this engine's rate). This engine's A read p99 was 1.18x to 1.21x RocksDB's on the Xeon 6975P-C, higher beyond the noise, and 1.38x to 1.96x on the EPYC 7763, no difference beyond that cell's 485% floor ([A, E and F at 4 threads](results/2026-12-17-aef-at-vcpus/outcome.md)). At 1000 B the result depends on the CPU: 0.78x to 1.12x, no difference beyond the noise, on the Xeon 6975P-C and a Xeon Platinum 8573C (RocksDB ahead in both run orders in 3 of those 4 cells), and 1.40x to 1.86x on a Xeon Platinum 8370C. On an AMD EPYC 7763, where RocksDB wrote 100 B fillseq at under 30% of its Xeon 6975P-C rate, the 100 B ratios are 5.17x to 5.30x and 3.36x to 3.45x. YCSB A ran at 1.21x to 1.42x and B at 1.19x to 1.38x RocksDB's ops/s, faster beyond the noise on the Xeon Platinum 8573C and 8370C and no difference beyond the noise on the Xeon 6975P-C. Runners have 4 vCPUs; the laptop has not been rerun. An earlier Dec 16 run built RocksDB with software CRC32C and is not used ([outcome](results/fillbench/2026-12-16-rocksdb-h2h-hwcrc/outcome.md)). Before, Dec 7, on the laptop",
    "checks": [
     {
      "value": "Dec 16",
@@ -3090,20 +3142,20 @@
      "why": "the value size of cells S1 and R1 (job.sh)"
     },
     {
-     "value": "2.10x to 2.19x",
-     "expr": "f(min([v for j in load('results/fillbench/2026-12-16-rocksdb-h2h-hwcrc/scored.json')['jobs'].values() if 'Intel(R) Xeon(R) 6975P-C' in j['cpu'] for c in ('S1',) if c in j['cells'] for v in j['cells'][c]['l_over_o']['rate'].values()]), '.2f') + 'x to ' + f(max([v for j in load('results/fillbench/2026-12-16-rocksdb-h2h-hwcrc/scored.json')['jobs'].values() if 'Intel(R) Xeon(R) 6975P-C' in j['cpu'] for c in ('S1',) if c in j['cells'] for v in j['cells'][c]['l_over_o']['rate'].values()]), '.2f') + 'x'"
+     "value": "2.09x to 2.18x",
+     "expr": "down(min([v for j in load('results/fillbench/2026-12-16-rocksdb-h2h-hwcrc/scored.json')['jobs'].values() if 'Intel(R) Xeon(R) 6975P-C' in j['cpu'] for c in ('S1',) if c in j['cells'] for v in j['cells'][c]['l_over_o']['rate'].values()]), '.2f') + 'x to ' + down(max([v for j in load('results/fillbench/2026-12-16-rocksdb-h2h-hwcrc/scored.json')['jobs'].values() if 'Intel(R) Xeon(R) 6975P-C' in j['cpu'] for c in ('S1',) if c in j['cells'] for v in j['cells'][c]['l_over_o']['rate'].values()]), '.2f') + 'x'"
     },
     {
-     "value": "1.29x to 1.30x",
-     "expr": "f(min([v for j in load('results/fillbench/2026-12-16-rocksdb-h2h-hwcrc/scored.json')['jobs'].values() if 'Intel(R) Xeon(R) 6975P-C' in j['cpu'] for c in ('R1',) if c in j['cells'] for v in j['cells'][c]['l_over_o']['rate'].values()]), '.2f') + 'x to ' + f(max([v for j in load('results/fillbench/2026-12-16-rocksdb-h2h-hwcrc/scored.json')['jobs'].values() if 'Intel(R) Xeon(R) 6975P-C' in j['cpu'] for c in ('R1',) if c in j['cells'] for v in j['cells'][c]['l_over_o']['rate'].values()]), '.2f') + 'x'"
+     "value": "1.29x",
+     "expr": "span(min([v for j in load('results/fillbench/2026-12-16-rocksdb-h2h-hwcrc/scored.json')['jobs'].values() if 'Intel(R) Xeon(R) 6975P-C' in j['cpu'] for c in ('R1',) if c in j['cells'] for v in j['cells'][c]['l_over_o']['rate'].values()]), max([v for j in load('results/fillbench/2026-12-16-rocksdb-h2h-hwcrc/scored.json')['jobs'].values() if 'Intel(R) Xeon(R) 6975P-C' in j['cpu'] for c in ('R1',) if c in j['cells'] for v in j['cells'][c]['l_over_o']['rate'].values()]), down)"
     },
     {
      "value": "faster beyond the noise in both",
      "expr": "'faster beyond the noise in both' if [j['cells'][c]['verdict'] for j in load('results/fillbench/2026-12-16-rocksdb-h2h-hwcrc/scored.json')['jobs'].values() if j['cpu'] == 'Intel(R) Xeon(R) 6975P-C' for c in ('S1','R1') if c in j['cells']] == ['this engine faster'] * 2 else 'no'"
     },
     {
-     "value": "1.25x to 1.55x",
-     "expr": "f(min([v for j in load('results/fillbench/2026-12-16-rocksdb-h2h-hwcrc/scored.json')['jobs'].values() if 'Intel(R) Xeon(R) 6975P-C' in j['cpu'] for c in ('S1','R1',) if c in j['cells'] for v in j['cells'][c]['l_over_o']['write_amp'].values()]), '.2f') + 'x to ' + f(max([v for j in load('results/fillbench/2026-12-16-rocksdb-h2h-hwcrc/scored.json')['jobs'].values() if 'Intel(R) Xeon(R) 6975P-C' in j['cpu'] for c in ('S1','R1',) if c in j['cells'] for v in j['cells'][c]['l_over_o']['write_amp'].values()]), '.2f') + 'x'"
+     "value": "1.26x to 1.56x",
+     "expr": "up(min([v for j in load('results/fillbench/2026-12-16-rocksdb-h2h-hwcrc/scored.json')['jobs'].values() if 'Intel(R) Xeon(R) 6975P-C' in j['cpu'] for c in ('S1','R1',) if c in j['cells'] for v in j['cells'][c]['l_over_o']['write_amp'].values()]), '.2f') + 'x to ' + up(max([v for j in load('results/fillbench/2026-12-16-rocksdb-h2h-hwcrc/scored.json')['jobs'].values() if 'Intel(R) Xeon(R) 6975P-C' in j['cpu'] for c in ('S1','R1',) if c in j['cells'] for v in j['cells'][c]['l_over_o']['write_amp'].values()]), '.2f') + 'x'"
     },
     {
      "value": "3.97x to 5.66x",
@@ -3114,8 +3166,8 @@
      "why": "the value size of cells S2 and R2 (job.sh)"
     },
     {
-     "value": "0.79x to 1.12x, no difference beyond the noise",
-     "expr": "f(min([v for j in load('results/fillbench/2026-12-16-rocksdb-h2h-hwcrc/scored.json')['jobs'].values() if j['cpu'] in ('Intel(R) Xeon(R) 6975P-C', 'INTEL(R) XEON(R) PLATINUM 8573C') for c in ('S2','R2') if c in j['cells'] for v in j['cells'][c]['l_over_o']['rate'].values()]), '.2f') + 'x to ' + f(max([v for j in load('results/fillbench/2026-12-16-rocksdb-h2h-hwcrc/scored.json')['jobs'].values() if j['cpu'] in ('Intel(R) Xeon(R) 6975P-C', 'INTEL(R) XEON(R) PLATINUM 8573C') for c in ('S2','R2') if c in j['cells'] for v in j['cells'][c]['l_over_o']['rate'].values()]), '.2f') + 'x' + (', no difference beyond the noise' if {j['cells'][c]['verdict'] for j in load('results/fillbench/2026-12-16-rocksdb-h2h-hwcrc/scored.json')['jobs'].values() if j['cpu'] in ('Intel(R) Xeon(R) 6975P-C', 'INTEL(R) XEON(R) PLATINUM 8573C') for c in ('S2','R2') if c in j['cells']} == {'no difference beyond the noise'} else ', no')"
+     "value": "0.78x to 1.12x, no difference beyond the noise",
+     "expr": "down(min([v for j in load('results/fillbench/2026-12-16-rocksdb-h2h-hwcrc/scored.json')['jobs'].values() if j['cpu'] in ('Intel(R) Xeon(R) 6975P-C', 'INTEL(R) XEON(R) PLATINUM 8573C') for c in ('S2','R2') if c in j['cells'] for v in j['cells'][c]['l_over_o']['rate'].values()]), '.2f') + 'x to ' + down(max([v for j in load('results/fillbench/2026-12-16-rocksdb-h2h-hwcrc/scored.json')['jobs'].values() if j['cpu'] in ('Intel(R) Xeon(R) 6975P-C', 'INTEL(R) XEON(R) PLATINUM 8573C') for c in ('S2','R2') if c in j['cells'] for v in j['cells'][c]['l_over_o']['rate'].values()]), '.2f') + 'x' + (', no difference beyond the noise' if {j['cells'][c]['verdict'] for j in load('results/fillbench/2026-12-16-rocksdb-h2h-hwcrc/scored.json')['jobs'].values() if j['cpu'] in ('Intel(R) Xeon(R) 6975P-C', 'INTEL(R) XEON(R) PLATINUM 8573C') for c in ('S2','R2') if c in j['cells']} == {'no difference beyond the noise'} else ', no')"
     },
     {
      "value": "Xeon Platinum 8573C",
@@ -3126,8 +3178,8 @@
      "expr": "str(len([1 for j in load('results/fillbench/2026-12-16-rocksdb-h2h-hwcrc/scored.json')['jobs'].values() if j['cpu'] in ('Intel(R) Xeon(R) 6975P-C', 'INTEL(R) XEON(R) PLATINUM 8573C') for c in ('S2','R2') if c in j['cells'] and max(j['cells'][c]['l_over_o']['rate'].values()) < 1])) + ' of those ' + str(len([1 for j in load('results/fillbench/2026-12-16-rocksdb-h2h-hwcrc/scored.json')['jobs'].values() if j['cpu'] in ('Intel(R) Xeon(R) 6975P-C', 'INTEL(R) XEON(R) PLATINUM 8573C') for c in ('S2','R2') if c in j['cells']]))"
     },
     {
-     "value": "1.41x to 1.87x",
-     "expr": "f(min([v for j in load('results/fillbench/2026-12-16-rocksdb-h2h-hwcrc/scored.json')['jobs'].values() if '8370C' in j['cpu'] for c in ('S2','R2',) if c in j['cells'] for v in j['cells'][c]['l_over_o']['rate'].values()]), '.2f') + 'x to ' + f(max([v for j in load('results/fillbench/2026-12-16-rocksdb-h2h-hwcrc/scored.json')['jobs'].values() if '8370C' in j['cpu'] for c in ('S2','R2',) if c in j['cells'] for v in j['cells'][c]['l_over_o']['rate'].values()]), '.2f') + 'x' if [j['cells'][c]['verdict'] for j in load('results/fillbench/2026-12-16-rocksdb-h2h-hwcrc/scored.json')['jobs'].values() if '8370C' in j['cpu'] for c in ('S2','R2')] == ['this engine faster'] * 2 else 'no'"
+     "value": "1.40x to 1.86x",
+     "expr": "down(min([v for j in load('results/fillbench/2026-12-16-rocksdb-h2h-hwcrc/scored.json')['jobs'].values() if '8370C' in j['cpu'] for c in ('S2','R2',) if c in j['cells'] for v in j['cells'][c]['l_over_o']['rate'].values()]), '.2f') + 'x to ' + down(max([v for j in load('results/fillbench/2026-12-16-rocksdb-h2h-hwcrc/scored.json')['jobs'].values() if '8370C' in j['cpu'] for c in ('S2','R2',) if c in j['cells'] for v in j['cells'][c]['l_over_o']['rate'].values()]), '.2f') + 'x' if [j['cells'][c]['verdict'] for j in load('results/fillbench/2026-12-16-rocksdb-h2h-hwcrc/scored.json')['jobs'].values() if '8370C' in j['cpu'] for c in ('S2','R2')] == ['this engine faster'] * 2 else 'no'"
     },
     {
      "value": "Xeon Platinum 8370C",
@@ -3142,12 +3194,12 @@
      "expr": "'under ' + str(int(-(-100 * load('results/fillbench/2026-12-16-rocksdb-h2h-hwcrc/scored.json')['predictions']['Q5']['rocksdb_s1_7763_over_xeon'] // 1))) + '%'"
     },
     {
-     "value": "5.18x to 5.30x and 3.37x to 3.46x",
-     "expr": "f(min([v for j in load('results/fillbench/2026-12-16-rocksdb-h2h-hwcrc/scored.json')['jobs'].values() if '7763' in j['cpu'] for c in ('S1',) if c in j['cells'] for v in j['cells'][c]['l_over_o']['rate'].values()]), '.2f') + 'x to ' + f(max([v for j in load('results/fillbench/2026-12-16-rocksdb-h2h-hwcrc/scored.json')['jobs'].values() if '7763' in j['cpu'] for c in ('S1',) if c in j['cells'] for v in j['cells'][c]['l_over_o']['rate'].values()]), '.2f') + 'x' + ' and ' + f(min([v for j in load('results/fillbench/2026-12-16-rocksdb-h2h-hwcrc/scored.json')['jobs'].values() if '7763' in j['cpu'] for c in ('R1',) if c in j['cells'] for v in j['cells'][c]['l_over_o']['rate'].values()]), '.2f') + 'x to ' + f(max([v for j in load('results/fillbench/2026-12-16-rocksdb-h2h-hwcrc/scored.json')['jobs'].values() if '7763' in j['cpu'] for c in ('R1',) if c in j['cells'] for v in j['cells'][c]['l_over_o']['rate'].values()]), '.2f') + 'x'"
+     "value": "5.17x to 5.30x and 3.36x to 3.45x",
+     "expr": "down(min([v for j in load('results/fillbench/2026-12-16-rocksdb-h2h-hwcrc/scored.json')['jobs'].values() if '7763' in j['cpu'] for c in ('S1',) if c in j['cells'] for v in j['cells'][c]['l_over_o']['rate'].values()]), '.2f') + 'x to ' + down(max([v for j in load('results/fillbench/2026-12-16-rocksdb-h2h-hwcrc/scored.json')['jobs'].values() if '7763' in j['cpu'] for c in ('S1',) if c in j['cells'] for v in j['cells'][c]['l_over_o']['rate'].values()]), '.2f') + 'x' + ' and ' + down(min([v for j in load('results/fillbench/2026-12-16-rocksdb-h2h-hwcrc/scored.json')['jobs'].values() if '7763' in j['cpu'] for c in ('R1',) if c in j['cells'] for v in j['cells'][c]['l_over_o']['rate'].values()]), '.2f') + 'x to ' + down(max([v for j in load('results/fillbench/2026-12-16-rocksdb-h2h-hwcrc/scored.json')['jobs'].values() if '7763' in j['cpu'] for c in ('R1',) if c in j['cells'] for v in j['cells'][c]['l_over_o']['rate'].values()]), '.2f') + 'x'"
     },
     {
-     "value": "1.22x to 1.43x",
-     "expr": "f(min([v for j in load('results/fillbench/2026-12-16-rocksdb-h2h-hwcrc/scored.json')['jobs'].values() for c in ('A',) if c in j['cells'] for v in j['cells'][c]['l_over_o']['rate'].values()]), '.2f') + 'x to ' + f(max([v for j in load('results/fillbench/2026-12-16-rocksdb-h2h-hwcrc/scored.json')['jobs'].values() for c in ('A',) if c in j['cells'] for v in j['cells'][c]['l_over_o']['rate'].values()]), '.2f') + 'x'"
+     "value": "1.21x to 1.42x",
+     "expr": "down(min([v for j in load('results/fillbench/2026-12-16-rocksdb-h2h-hwcrc/scored.json')['jobs'].values() for c in ('A',) if c in j['cells'] for v in j['cells'][c]['l_over_o']['rate'].values()]), '.2f') + 'x to ' + down(max([v for j in load('results/fillbench/2026-12-16-rocksdb-h2h-hwcrc/scored.json')['jobs'].values() for c in ('A',) if c in j['cells'] for v in j['cells'][c]['l_over_o']['rate'].values()]), '.2f') + 'x'"
     },
     {
      "value": "1.19x to 1.38x",
@@ -3174,8 +3226,8 @@
      "expr": "'no difference beyond the noise, on the Xeon 6975P-C and a Xeon Platinum 8573C' if {(j['cpu'], c, j['cells'][c]['verdict']) for j in load('results/fillbench/2026-12-16-rocksdb-h2h-hwcrc/scored.json')['jobs'].values() for c in ('S2','R2') if c in j['cells'] and j['cells'][c]['verdict'] != 'this engine faster'} == {('Intel(R) Xeon(R) 6975P-C', 'S2', 'no difference beyond the noise'), ('Intel(R) Xeon(R) 6975P-C', 'R2', 'no difference beyond the noise'), ('INTEL(R) XEON(R) PLATINUM 8573C', 'S2', 'no difference beyond the noise'), ('INTEL(R) XEON(R) PLATINUM 8573C', 'R2', 'no difference beyond the noise')} else 'no'"
     },
     {
-     "value": "1.41x to 1.87x on a Xeon Platinum 8370C",
-     "expr": "'1.41x to 1.87x on a Xeon Platinum 8370C' if {j['cpu'] for j in load('results/fillbench/2026-12-16-rocksdb-h2h-hwcrc/scored.json')['jobs'].values() if 'S2' in j['cells'] and j['cells']['S2']['verdict'] == j['cells']['R2']['verdict'] == 'this engine faster'} == {'Intel(R) Xeon(R) Platinum 8370C CPU @ 2.80GHz'} else 'no'"
+     "value": "1.40x to 1.86x on a Xeon Platinum 8370C",
+     "expr": "'1.40x to 1.86x on a Xeon Platinum 8370C' if {j['cpu'] for j in load('results/fillbench/2026-12-16-rocksdb-h2h-hwcrc/scored.json')['jobs'].values() if 'S2' in j['cells'] and j['cells']['S2']['verdict'] == j['cells']['R2']['verdict'] == 'this engine faster'} == {'Intel(R) Xeon(R) Platinum 8370C CPU @ 2.80GHz'} else 'no'"
     },
     {
      "value": "6 more runners",
@@ -3202,8 +3254,8 @@
      "why": "CPUs of the two B jobs (results/2026-12-16-rocksdb-reads-hwcrc-long/score.py JOBS, checked against machine.txt)"
     },
     {
-     "value": "1.10x to 1.27x (AMD EPYC 9V74, 9V45)",
-     "expr": "f(min([o['rate'] for j in ['49799077404', '49799114564'] for o in load('results/2026-12-16-rocksdb-reads-hwcrc-long/scored.json')['jobs'][j]['orders'].values()]), '.2f') + 'x to ' + f(max([o['rate'] for j in ['49799077404', '49799114564'] for o in load('results/2026-12-16-rocksdb-reads-hwcrc-long/scored.json')['jobs'][j]['orders'].values()]), '.2f') + 'x' + ' (AMD EPYC 9V74, 9V45)'"
+     "value": "1.09x to 1.27x (AMD EPYC 9V74, 9V45)",
+     "expr": "down(min([o['rate'] for j in ['49799077404', '49799114564'] for o in load('results/2026-12-16-rocksdb-reads-hwcrc-long/scored.json')['jobs'][j]['orders'].values()]), '.2f') + 'x to ' + down(max([o['rate'] for j in ['49799077404', '49799114564'] for o in load('results/2026-12-16-rocksdb-reads-hwcrc-long/scored.json')['jobs'][j]['orders'].values()]), '.2f') + 'x' + ' (AMD EPYC 9V74, 9V45)'"
     },
     {
      "value": "0.87x on both",
@@ -3214,16 +3266,16 @@
      "expr": "'RocksDB faster beyond the noise on both' if [load('results/2026-12-16-rocksdb-reads-hwcrc-long/scored.json')['jobs'][j]['verdicts']['rate'] for j in ['49799001889', '49799040358']] == ['RocksDB faster'] * 2 else 'no'"
     },
     {
-     "value": "8.01x to 8.12x",
-     "expr": "f(min([o['read_p99'] for j in ['49798925338'] for o in load('results/2026-12-16-rocksdb-reads-hwcrc-long/scored.json')['jobs'][j]['orders'].values()]), '.2f') + 'x to ' + f(max([o['read_p99'] for j in ['49798925338'] for o in load('results/2026-12-16-rocksdb-reads-hwcrc-long/scored.json')['jobs'][j]['orders'].values()]), '.2f') + 'x'"
+     "value": "8.02x to 8.13x",
+     "expr": "up(min([o['read_p99'] for j in ['49798925338'] for o in load('results/2026-12-16-rocksdb-reads-hwcrc-long/scored.json')['jobs'][j]['orders'].values()]), '.2f') + 'x to ' + up(max([o['read_p99'] for j in ['49798925338'] for o in load('results/2026-12-16-rocksdb-reads-hwcrc-long/scored.json')['jobs'][j]['orders'].values()]), '.2f') + 'x'"
     },
     {
      "value": "13.91x to 16.78x",
      "expr": "f(min([o['read_p99'] for j in ['49799001889', '49799040358'] for o in load('results/2026-12-16-rocksdb-reads-hwcrc-long/scored.json')['jobs'][j]['orders'].values()]), '.2f') + 'x to ' + f(max([o['read_p99'] for j in ['49799001889', '49799040358'] for o in load('results/2026-12-16-rocksdb-reads-hwcrc-long/scored.json')['jobs'][j]['orders'].values()]), '.2f') + 'x'"
     },
     {
-     "value": "Platinum 8573C 1.32x to 1.40x",
-     "expr": "'Platinum 8573C ' + f(min([o['read_p99'] for j in ['49798962348'] for o in load('results/2026-12-16-rocksdb-reads-hwcrc-long/scored.json')['jobs'][j]['orders'].values()]), '.2f') + 'x to ' + f(max([o['read_p99'] for j in ['49798962348'] for o in load('results/2026-12-16-rocksdb-reads-hwcrc-long/scored.json')['jobs'][j]['orders'].values()]), '.2f') + 'x'"
+     "value": "Platinum 8573C 1.33x to 1.41x",
+     "expr": "'Platinum 8573C ' + up(min([o['read_p99'] for j in ['49798962348'] for o in load('results/2026-12-16-rocksdb-reads-hwcrc-long/scored.json')['jobs'][j]['orders'].values()]), '.2f') + 'x to ' + up(max([o['read_p99'] for j in ['49798962348'] for o in load('results/2026-12-16-rocksdb-reads-hwcrc-long/scored.json')['jobs'][j]['orders'].values()]), '.2f') + 'x'"
     },
     {
      "value": "no different from RocksDB's beyond the noise on D",
@@ -3250,20 +3302,20 @@
      "expr": "'on a ' + load('results/2026-12-16-c-at-vcpus/scored.json')['jobs']['49840530263']['cpu'].replace('Intel(R) Xeon(R) ', 'Xeon ').replace('INTEL(R) XEON(R) PLATINUM ', 'Xeon Platinum ') + ' and a ' + load('results/2026-12-16-c-at-vcpus/scored.json')['jobs']['49840427726']['cpu'].replace('Intel(R) Xeon(R) ', 'Xeon ').replace('INTEL(R) XEON(R) PLATINUM ', 'Xeon Platinum ') if len(load('results/2026-12-16-c-at-vcpus/scored.json')['jobs']) == 2 else 'no'"
     },
     {
-     "value": "1.01x to 1.05x RocksDB's, no difference beyond the noise",
-     "expr": "f(min([r for j in load('results/2026-12-16-c-at-vcpus/scored.json')['jobs'].values() for r in j['cells']['C4']['read_p99']]), '.2f') + 'x to ' + f(max([r for j in load('results/2026-12-16-c-at-vcpus/scored.json')['jobs'].values() for r in j['cells']['C4']['read_p99']]), '.2f') + 'x' + \" RocksDB's, no difference beyond the noise\" if [j['cells']['C4']['verdicts']['read_p99'] for j in load('results/2026-12-16-c-at-vcpus/scored.json')['jobs'].values()] == ['no difference beyond the noise'] * 2 else 'no'"
+     "value": "1.02x to 1.06x RocksDB's, no difference beyond the noise",
+     "expr": "up(min([r for j in load('results/2026-12-16-c-at-vcpus/scored.json')['jobs'].values() for r in j['cells']['C4']['read_p99']]), '.2f') + 'x to ' + up(max([r for j in load('results/2026-12-16-c-at-vcpus/scored.json')['jobs'].values() for r in j['cells']['C4']['read_p99']]), '.2f') + 'x' + \" RocksDB's, no difference beyond the noise\" if [j['cells']['C4']['verdicts']['read_p99'] for j in load('results/2026-12-16-c-at-vcpus/scored.json')['jobs'].values()] == ['no difference beyond the noise'] * 2 else 'no'"
     },
     {
-     "value": "15.59x to 17.06x at 8 threads",
-     "expr": "f(min([r for j in load('results/2026-12-16-c-at-vcpus/scored.json')['jobs'].values() for r in j['cells']['C8']['read_p99']]), '.2f') + 'x to ' + f(max([r for j in load('results/2026-12-16-c-at-vcpus/scored.json')['jobs'].values() for r in j['cells']['C8']['read_p99']]), '.2f') + 'x' + ' at ' + grep('results/2026-12-16-c-at-vcpus/job.sh', r'C8\\) echo \"--workload c --ops \\$OPS --settle-l0-empty --threads (\\d+)\"') + ' threads'"
+     "value": "15.60x to 17.07x at 8 threads",
+     "expr": "up(min([r for j in load('results/2026-12-16-c-at-vcpus/scored.json')['jobs'].values() for r in j['cells']['C8']['read_p99']]), '.2f') + 'x to ' + up(max([r for j in load('results/2026-12-16-c-at-vcpus/scored.json')['jobs'].values() for r in j['cells']['C8']['read_p99']]), '.2f') + 'x' + ' at ' + grep('results/2026-12-16-c-at-vcpus/job.sh', r'C8\\) echo \"--workload c --ops \\$OPS --settle-l0-empty --threads (\\d+)\"') + ' threads'"
     },
     {
      "value": "its C ops/s at 4 threads",
      "expr": "'its C ops/s at ' + grep('results/2026-12-16-c-at-vcpus/job.sh', r'C4\\) echo \"--workload c --ops \\$OPS --settle-l0-empty --threads (\\d+)\"') + ' threads'"
     },
     {
-     "value": "0.89x to 0.94x",
-     "expr": "f(min([r for j in load('results/2026-12-16-c-at-vcpus/scored.json')['jobs'].values() for r in j['cells']['C4']['rate']]), '.2f') + 'x to ' + f(max([r for j in load('results/2026-12-16-c-at-vcpus/scored.json')['jobs'].values() for r in j['cells']['C4']['rate']]), '.2f') + 'x'"
+     "value": "0.89x to 0.93x",
+     "expr": "down(min([r for j in load('results/2026-12-16-c-at-vcpus/scored.json')['jobs'].values() for r in j['cells']['C4']['rate']]), '.2f') + 'x to ' + down(max([r for j in load('results/2026-12-16-c-at-vcpus/scored.json')['jobs'].values() for r in j['cells']['C4']['rate']]), '.2f') + 'x'"
     },
     {
      "value": "results/2026-12-16-c-at-vcpus/outcome.md",
@@ -3290,12 +3342,12 @@
      "expr": "(f(min(load('results/2026-12-16-bd-at-vcpus/scored.json')['jobs']['49898126161']['cells']['D4']['read_p99']), '.2f') + 'x' if f(min(load('results/2026-12-16-bd-at-vcpus/scored.json')['jobs']['49898126161']['cells']['D4']['read_p99']), '.2f') == f(max(load('results/2026-12-16-bd-at-vcpus/scored.json')['jobs']['49898126161']['cells']['D4']['read_p99']), '.2f') else f(min(load('results/2026-12-16-bd-at-vcpus/scored.json')['jobs']['49898126161']['cells']['D4']['read_p99']), '.2f') + 'x to ' + f(max(load('results/2026-12-16-bd-at-vcpus/scored.json')['jobs']['49898126161']['cells']['D4']['read_p99']), '.2f') + 'x') + ' on D against ' + (f(min(load('results/2026-12-16-bd-at-vcpus/scored.json')['jobs']['49898126161']['cells']['D8']['read_p99']), '.2f') + 'x' if f(min(load('results/2026-12-16-bd-at-vcpus/scored.json')['jobs']['49898126161']['cells']['D8']['read_p99']), '.2f') == f(max(load('results/2026-12-16-bd-at-vcpus/scored.json')['jobs']['49898126161']['cells']['D8']['read_p99']), '.2f') else f(min(load('results/2026-12-16-bd-at-vcpus/scored.json')['jobs']['49898126161']['cells']['D8']['read_p99']), '.2f') + 'x to ' + f(max(load('results/2026-12-16-bd-at-vcpus/scored.json')['jobs']['49898126161']['cells']['D8']['read_p99']), '.2f') + 'x')"
     },
     {
-     "value": "RocksDB was faster at 4 threads on both, B at 0.88x to 0.89x and D at 0.90x to 0.93x",
-     "expr": "'RocksDB was faster at ' + grep('results/2026-12-16-bd-at-vcpus/job.sh', r'D4\\) echo \"--workload d --ops \\$OPS --settle-l0-empty --threads (\\d+)\"') + ' threads on both, B at ' + (f(min(load('results/2026-12-16-bd-at-vcpus/scored.json')['jobs']['49898032217']['cells']['B4']['rate']), '.2f') + 'x' if f(min(load('results/2026-12-16-bd-at-vcpus/scored.json')['jobs']['49898032217']['cells']['B4']['rate']), '.2f') == f(max(load('results/2026-12-16-bd-at-vcpus/scored.json')['jobs']['49898032217']['cells']['B4']['rate']), '.2f') else f(min(load('results/2026-12-16-bd-at-vcpus/scored.json')['jobs']['49898032217']['cells']['B4']['rate']), '.2f') + 'x to ' + f(max(load('results/2026-12-16-bd-at-vcpus/scored.json')['jobs']['49898032217']['cells']['B4']['rate']), '.2f') + 'x') + ' and D at ' + (f(min(load('results/2026-12-16-bd-at-vcpus/scored.json')['jobs']['49898126161']['cells']['D4']['rate']), '.2f') + 'x' if f(min(load('results/2026-12-16-bd-at-vcpus/scored.json')['jobs']['49898126161']['cells']['D4']['rate']), '.2f') == f(max(load('results/2026-12-16-bd-at-vcpus/scored.json')['jobs']['49898126161']['cells']['D4']['rate']), '.2f') else f(min(load('results/2026-12-16-bd-at-vcpus/scored.json')['jobs']['49898126161']['cells']['D4']['rate']), '.2f') + 'x to ' + f(max(load('results/2026-12-16-bd-at-vcpus/scored.json')['jobs']['49898126161']['cells']['D4']['rate']), '.2f') + 'x') if load('results/2026-12-16-bd-at-vcpus/scored.json')['jobs']['49898032217']['cells']['B4']['verdicts']['rate'] == load('results/2026-12-16-bd-at-vcpus/scored.json')['jobs']['49898126161']['cells']['D4']['verdicts']['rate'] == 'RocksDB faster' else 'no'"
+     "value": "RocksDB was faster at 4 threads on both, B at 0.88x and D at 0.90x to 0.93x",
+     "expr": "'RocksDB was faster at ' + grep('results/2026-12-16-bd-at-vcpus/job.sh', r'D4\\) echo \"--workload d --ops \\$OPS --settle-l0-empty --threads (\\d+)\"') + ' threads on both, B at ' + (down(min(load('results/2026-12-16-bd-at-vcpus/scored.json')['jobs']['49898032217']['cells']['B4']['rate']), '.2f') + 'x' if down(min(load('results/2026-12-16-bd-at-vcpus/scored.json')['jobs']['49898032217']['cells']['B4']['rate']), '.2f') == down(max(load('results/2026-12-16-bd-at-vcpus/scored.json')['jobs']['49898032217']['cells']['B4']['rate']), '.2f') else down(min(load('results/2026-12-16-bd-at-vcpus/scored.json')['jobs']['49898032217']['cells']['B4']['rate']), '.2f') + 'x to ' + down(max(load('results/2026-12-16-bd-at-vcpus/scored.json')['jobs']['49898032217']['cells']['B4']['rate']), '.2f') + 'x') + ' and D at ' + (down(min(load('results/2026-12-16-bd-at-vcpus/scored.json')['jobs']['49898126161']['cells']['D4']['rate']), '.2f') + 'x' if down(min(load('results/2026-12-16-bd-at-vcpus/scored.json')['jobs']['49898126161']['cells']['D4']['rate']), '.2f') == down(max(load('results/2026-12-16-bd-at-vcpus/scored.json')['jobs']['49898126161']['cells']['D4']['rate']), '.2f') else down(min(load('results/2026-12-16-bd-at-vcpus/scored.json')['jobs']['49898126161']['cells']['D4']['rate']), '.2f') + 'x to ' + down(max(load('results/2026-12-16-bd-at-vcpus/scored.json')['jobs']['49898126161']['cells']['D4']['rate']), '.2f') + 'x') if load('results/2026-12-16-bd-at-vcpus/scored.json')['jobs']['49898032217']['cells']['B4']['verdicts']['rate'] == load('results/2026-12-16-bd-at-vcpus/scored.json')['jobs']['49898126161']['cells']['D4']['verdicts']['rate'] == 'RocksDB faster' else 'no'"
     },
     {
-     "value": "where this engine was faster at 8 (1.08x to 1.11x and 1.12x to 1.14x)",
-     "expr": "'where this engine was faster at ' + grep('results/2026-12-16-bd-at-vcpus/job.sh', r'D8\\) echo \"--workload d --ops \\$OPS --settle-l0-empty --threads (\\d+)\"') + ' (' + (f(min(load('results/2026-12-16-bd-at-vcpus/scored.json')['jobs']['49898032217']['cells']['B8']['rate']), '.2f') + 'x' if f(min(load('results/2026-12-16-bd-at-vcpus/scored.json')['jobs']['49898032217']['cells']['B8']['rate']), '.2f') == f(max(load('results/2026-12-16-bd-at-vcpus/scored.json')['jobs']['49898032217']['cells']['B8']['rate']), '.2f') else f(min(load('results/2026-12-16-bd-at-vcpus/scored.json')['jobs']['49898032217']['cells']['B8']['rate']), '.2f') + 'x to ' + f(max(load('results/2026-12-16-bd-at-vcpus/scored.json')['jobs']['49898032217']['cells']['B8']['rate']), '.2f') + 'x') + ' and ' + (f(min(load('results/2026-12-16-bd-at-vcpus/scored.json')['jobs']['49898126161']['cells']['D8']['rate']), '.2f') + 'x' if f(min(load('results/2026-12-16-bd-at-vcpus/scored.json')['jobs']['49898126161']['cells']['D8']['rate']), '.2f') == f(max(load('results/2026-12-16-bd-at-vcpus/scored.json')['jobs']['49898126161']['cells']['D8']['rate']), '.2f') else f(min(load('results/2026-12-16-bd-at-vcpus/scored.json')['jobs']['49898126161']['cells']['D8']['rate']), '.2f') + 'x to ' + f(max(load('results/2026-12-16-bd-at-vcpus/scored.json')['jobs']['49898126161']['cells']['D8']['rate']), '.2f') + 'x') + ')' if load('results/2026-12-16-bd-at-vcpus/scored.json')['jobs']['49898032217']['cells']['B8']['verdicts']['rate'] == load('results/2026-12-16-bd-at-vcpus/scored.json')['jobs']['49898126161']['cells']['D8']['verdicts']['rate'] == 'this engine faster' else 'no'"
+     "value": "where this engine was faster at 8 (1.08x to 1.11x and 1.12x to 1.13x)",
+     "expr": "'where this engine was faster at ' + grep('results/2026-12-16-bd-at-vcpus/job.sh', r'D8\\) echo \"--workload d --ops \\$OPS --settle-l0-empty --threads (\\d+)\"') + ' (' + (down(min(load('results/2026-12-16-bd-at-vcpus/scored.json')['jobs']['49898032217']['cells']['B8']['rate']), '.2f') + 'x' if down(min(load('results/2026-12-16-bd-at-vcpus/scored.json')['jobs']['49898032217']['cells']['B8']['rate']), '.2f') == down(max(load('results/2026-12-16-bd-at-vcpus/scored.json')['jobs']['49898032217']['cells']['B8']['rate']), '.2f') else down(min(load('results/2026-12-16-bd-at-vcpus/scored.json')['jobs']['49898032217']['cells']['B8']['rate']), '.2f') + 'x to ' + down(max(load('results/2026-12-16-bd-at-vcpus/scored.json')['jobs']['49898032217']['cells']['B8']['rate']), '.2f') + 'x') + ' and ' + (down(min(load('results/2026-12-16-bd-at-vcpus/scored.json')['jobs']['49898126161']['cells']['D8']['rate']), '.2f') + 'x' if down(min(load('results/2026-12-16-bd-at-vcpus/scored.json')['jobs']['49898126161']['cells']['D8']['rate']), '.2f') == down(max(load('results/2026-12-16-bd-at-vcpus/scored.json')['jobs']['49898126161']['cells']['D8']['rate']), '.2f') else down(min(load('results/2026-12-16-bd-at-vcpus/scored.json')['jobs']['49898126161']['cells']['D8']['rate']), '.2f') + 'x to ' + down(max(load('results/2026-12-16-bd-at-vcpus/scored.json')['jobs']['49898126161']['cells']['D8']['rate']), '.2f') + 'x') + ')' if load('results/2026-12-16-bd-at-vcpus/scored.json')['jobs']['49898032217']['cells']['B8']['verdicts']['rate'] == load('results/2026-12-16-bd-at-vcpus/scored.json')['jobs']['49898126161']['cells']['D8']['verdicts']['rate'] == 'this engine faster' else 'no'"
     },
     {
      "value": "On an AMD EPYC 9V45, B showed no difference beyond the noise at either thread count",
@@ -3306,8 +3358,8 @@
      "expr": "'on an ' + load('results/2026-12-16-bd-at-vcpus/scored.json')['jobs']['49904370061']['cpu'].replace(' 80-Core Processor', '') + ' this engine was faster on D at both' if load('results/2026-12-16-bd-at-vcpus/scored.json')['jobs']['49904370061']['cells']['D4']['verdicts']['rate'] == load('results/2026-12-16-bd-at-vcpus/scored.json')['jobs']['49904370061']['cells']['D8']['verdicts']['rate'] == 'this engine faster' else 'no'"
     },
     {
-     "value": "1.13x at 4 threads and 1.28x to 1.35x at 8, with no read p99 difference",
-     "expr": "(f(min(load('results/2026-12-16-bd-at-vcpus/scored.json')['jobs']['49904370061']['cells']['D4']['rate']), '.2f') + 'x' if f(min(load('results/2026-12-16-bd-at-vcpus/scored.json')['jobs']['49904370061']['cells']['D4']['rate']), '.2f') == f(max(load('results/2026-12-16-bd-at-vcpus/scored.json')['jobs']['49904370061']['cells']['D4']['rate']), '.2f') else f(min(load('results/2026-12-16-bd-at-vcpus/scored.json')['jobs']['49904370061']['cells']['D4']['rate']), '.2f') + 'x to ' + f(max(load('results/2026-12-16-bd-at-vcpus/scored.json')['jobs']['49904370061']['cells']['D4']['rate']), '.2f') + 'x') + ' at ' + grep('results/2026-12-16-bd-at-vcpus/job.sh', r'D4\\) echo \"--workload d --ops \\$OPS --settle-l0-empty --threads (\\d+)\"') + ' threads and ' + (f(min(load('results/2026-12-16-bd-at-vcpus/scored.json')['jobs']['49904370061']['cells']['D8']['rate']), '.2f') + 'x' if f(min(load('results/2026-12-16-bd-at-vcpus/scored.json')['jobs']['49904370061']['cells']['D8']['rate']), '.2f') == f(max(load('results/2026-12-16-bd-at-vcpus/scored.json')['jobs']['49904370061']['cells']['D8']['rate']), '.2f') else f(min(load('results/2026-12-16-bd-at-vcpus/scored.json')['jobs']['49904370061']['cells']['D8']['rate']), '.2f') + 'x to ' + f(max(load('results/2026-12-16-bd-at-vcpus/scored.json')['jobs']['49904370061']['cells']['D8']['rate']), '.2f') + 'x') + ' at ' + grep('results/2026-12-16-bd-at-vcpus/job.sh', r'D8\\) echo \"--workload d --ops \\$OPS --settle-l0-empty --threads (\\d+)\"') + ', with no read p99 difference' if load('results/2026-12-16-bd-at-vcpus/scored.json')['jobs']['49904370061']['cells']['D4']['verdicts']['read_p99'] == load('results/2026-12-16-bd-at-vcpus/scored.json')['jobs']['49904370061']['cells']['D8']['verdicts']['read_p99'] == 'no difference beyond the noise' else 'no'"
+     "value": "1.12x to 1.13x at 4 threads and 1.27x to 1.35x at 8, with no read p99 difference",
+     "expr": "(down(min(load('results/2026-12-16-bd-at-vcpus/scored.json')['jobs']['49904370061']['cells']['D4']['rate']), '.2f') + 'x' if down(min(load('results/2026-12-16-bd-at-vcpus/scored.json')['jobs']['49904370061']['cells']['D4']['rate']), '.2f') == down(max(load('results/2026-12-16-bd-at-vcpus/scored.json')['jobs']['49904370061']['cells']['D4']['rate']), '.2f') else down(min(load('results/2026-12-16-bd-at-vcpus/scored.json')['jobs']['49904370061']['cells']['D4']['rate']), '.2f') + 'x to ' + down(max(load('results/2026-12-16-bd-at-vcpus/scored.json')['jobs']['49904370061']['cells']['D4']['rate']), '.2f') + 'x') + ' at ' + grep('results/2026-12-16-bd-at-vcpus/job.sh', r'D4\\) echo \"--workload d --ops \\$OPS --settle-l0-empty --threads (\\d+)\"') + ' threads and ' + (down(min(load('results/2026-12-16-bd-at-vcpus/scored.json')['jobs']['49904370061']['cells']['D8']['rate']), '.2f') + 'x' if down(min(load('results/2026-12-16-bd-at-vcpus/scored.json')['jobs']['49904370061']['cells']['D8']['rate']), '.2f') == down(max(load('results/2026-12-16-bd-at-vcpus/scored.json')['jobs']['49904370061']['cells']['D8']['rate']), '.2f') else down(min(load('results/2026-12-16-bd-at-vcpus/scored.json')['jobs']['49904370061']['cells']['D8']['rate']), '.2f') + 'x to ' + down(max(load('results/2026-12-16-bd-at-vcpus/scored.json')['jobs']['49904370061']['cells']['D8']['rate']), '.2f') + 'x') + ' at ' + grep('results/2026-12-16-bd-at-vcpus/job.sh', r'D8\\) echo \"--workload d --ops \\$OPS --settle-l0-empty --threads (\\d+)\"') + ', with no read p99 difference' if load('results/2026-12-16-bd-at-vcpus/scored.json')['jobs']['49904370061']['cells']['D4']['verdicts']['read_p99'] == load('results/2026-12-16-bd-at-vcpus/scored.json')['jobs']['49904370061']['cells']['D8']['verdicts']['read_p99'] == 'no difference beyond the noise' else 'no'"
     },
     {
      "value": "[B and D at 4 threads]",
@@ -3318,24 +3370,24 @@
      "why": "the folder of this run (prediction, job, rows, score, outcome)"
     },
     {
-     "value": "On A, E and F at 4 threads (7 more runners, run phases of 41 to 137 s)",
-     "expr": "'On A, E and F at ' + grep('results/2026-12-17-aef-at-vcpus/job.sh', r'A4\\) echo \"--workload a --ops \\$OPS --settle-l0-empty --threads (\\d+)\"') + ' threads (' + str(len(load('results/2026-12-17-aef-at-vcpus/scored.json')['jobs'])) + ' more runners, run phases of ' + f(min([x['run_secs']['min'] for x in [load('results/2026-12-17-aef-at-vcpus/scored.json')['jobs'][j] for j in load('results/2026-12-17-aef-at-vcpus/scored.json')['jobs']]]), '.0f') + ' to ' + f(max([x['run_secs']['max'] for x in [load('results/2026-12-17-aef-at-vcpus/scored.json')['jobs'][j] for j in load('results/2026-12-17-aef-at-vcpus/scored.json')['jobs']]]), '.0f') + ' s)' if grep('results/2026-12-17-aef-at-vcpus/job.sh', r'A4\\) echo \"--workload a --ops \\$OPS --settle-l0-empty --threads (\\d+)\"') == grep('results/2026-12-17-aef-at-vcpus/job.sh', r'E4\\) echo \"--workload e --ops \\$OPS --settle-l0-empty --threads (\\d+)\"') == grep('results/2026-12-17-aef-at-vcpus/job.sh', r'F4\\) echo \"--workload f --ops \\$OPS --settle-l0-empty --threads (\\d+)\"') else 'no'"
+     "value": "On A, E and F at 4 threads (7 more runners, run phases of 41 to 82 s at 4 threads)",
+     "expr": "'On A, E and F at ' + grep('results/2026-12-17-aef-at-vcpus/job.sh', r'A4\\) echo \"--workload a --ops \\$OPS --settle-l0-empty --threads (\\d+)\"') + ' threads (' + str(len(load('results/2026-12-17-aef-at-vcpus/scored.json')['jobs'])) + ' more runners, run phases of ' + down(min(c['run_secs']['min'] for c in [c for j in load('results/2026-12-17-aef-at-vcpus/scored.json')['jobs'].values() for n, c in j['cells'].items() if n.endswith('4')]), '.0f') + ' to ' + up(max(c['run_secs']['max'] for c in [c for j in load('results/2026-12-17-aef-at-vcpus/scored.json')['jobs'].values() for n, c in j['cells'].items() if n.endswith('4')]), '.0f') + ' s at 4 threads)' if grep('results/2026-12-17-aef-at-vcpus/job.sh', r'A4\\) echo \"--workload a --ops \\$OPS --settle-l0-empty --threads (\\d+)\"') == grep('results/2026-12-17-aef-at-vcpus/job.sh', r'E4\\) echo \"--workload e --ops \\$OPS --settle-l0-empty --threads (\\d+)\"') == grep('results/2026-12-17-aef-at-vcpus/job.sh', r'F4\\) echo \"--workload f --ops \\$OPS --settle-l0-empty --threads (\\d+)\"') else 'no'"
     },
     {
      "value": "RocksDB's ops/s was within 1.5x of this engine's in every job",
      "expr": "\"RocksDB's ops/s was within \" + grep('scripts/h2h_aef_table.py', r'^WITHIN = (\\S+)$') + \"x of this engine's in every job\" if min([v for t in ['T1', 'T2', 'T3'] for v in load('results/2026-12-17-aef-at-vcpus/scored.json')['predictions'][t].values()]) and len(load('results/2026-12-17-aef-at-vcpus/scored.json')['predictions']['T1']) + len(load('results/2026-12-17-aef-at-vcpus/scored.json')['predictions']['T2']) + len(load('results/2026-12-17-aef-at-vcpus/scored.json')['predictions']['T3']) == len(load('results/2026-12-17-aef-at-vcpus/scored.json')['jobs']) else 'no'"
     },
     {
-     "value": "A at 0.96x to 1.00x RocksDB's on the Xeon 6975P-C and 1.23x to 1.24x on an AMD EPYC 7763",
-     "expr": "'A at ' + (f(min(load('results/2026-12-17-aef-at-vcpus/scored.json')['jobs']['49963570993']['cells']['A4']['ratios']['rate'] + load('results/2026-12-17-aef-at-vcpus/scored.json')['jobs']['49968659886']['cells']['A4']['ratios']['rate']), '.2f') + 'x' if f(min(load('results/2026-12-17-aef-at-vcpus/scored.json')['jobs']['49963570993']['cells']['A4']['ratios']['rate'] + load('results/2026-12-17-aef-at-vcpus/scored.json')['jobs']['49968659886']['cells']['A4']['ratios']['rate']), '.2f') == f(max(load('results/2026-12-17-aef-at-vcpus/scored.json')['jobs']['49963570993']['cells']['A4']['ratios']['rate'] + load('results/2026-12-17-aef-at-vcpus/scored.json')['jobs']['49968659886']['cells']['A4']['ratios']['rate']), '.2f') else f(min(load('results/2026-12-17-aef-at-vcpus/scored.json')['jobs']['49963570993']['cells']['A4']['ratios']['rate'] + load('results/2026-12-17-aef-at-vcpus/scored.json')['jobs']['49968659886']['cells']['A4']['ratios']['rate']), '.2f') + 'x to ' + f(max(load('results/2026-12-17-aef-at-vcpus/scored.json')['jobs']['49963570993']['cells']['A4']['ratios']['rate'] + load('results/2026-12-17-aef-at-vcpus/scored.json')['jobs']['49968659886']['cells']['A4']['ratios']['rate']), '.2f') + 'x') + \" RocksDB's on the \" + load('results/2026-12-17-aef-at-vcpus/scored.json')['jobs']['49963570993']['cpu'].replace('Intel(R) Xeon(R) ', 'Xeon ').replace(' CPU @ 2.80GHz', '').replace(' 64-Core Processor', '').replace(' 80-Core Processor', '') + ' and ' + (f(min(load('results/2026-12-17-aef-at-vcpus/scored.json')['jobs']['49975478753']['cells']['A4']['ratios']['rate']), '.2f') + 'x' if f(min(load('results/2026-12-17-aef-at-vcpus/scored.json')['jobs']['49975478753']['cells']['A4']['ratios']['rate']), '.2f') == f(max(load('results/2026-12-17-aef-at-vcpus/scored.json')['jobs']['49975478753']['cells']['A4']['ratios']['rate']), '.2f') else f(min(load('results/2026-12-17-aef-at-vcpus/scored.json')['jobs']['49975478753']['cells']['A4']['ratios']['rate']), '.2f') + 'x to ' + f(max(load('results/2026-12-17-aef-at-vcpus/scored.json')['jobs']['49975478753']['cells']['A4']['ratios']['rate']), '.2f') + 'x') + ' on an ' + load('results/2026-12-17-aef-at-vcpus/scored.json')['jobs']['49975478753']['cpu'].replace('Intel(R) Xeon(R) ', 'Xeon ').replace(' CPU @ 2.80GHz', '').replace(' 64-Core Processor', '').replace(' 80-Core Processor', '') + '' if load('results/2026-12-17-aef-at-vcpus/scored.json')['jobs']['49963570993']['cpu'].replace('Intel(R) Xeon(R) ', 'Xeon ').replace(' CPU @ 2.80GHz', '').replace(' 64-Core Processor', '').replace(' 80-Core Processor', '') == load('results/2026-12-17-aef-at-vcpus/scored.json')['jobs']['49968659886']['cpu'].replace('Intel(R) Xeon(R) ', 'Xeon ').replace(' CPU @ 2.80GHz', '').replace(' 64-Core Processor', '').replace(' 80-Core Processor', '') else 'no'"
+     "value": "A at 0.95x to 0.99x RocksDB's on the Xeon 6975P-C and 1.23x on an AMD EPYC 7763",
+     "expr": "'A at ' + (down(min(load('results/2026-12-17-aef-at-vcpus/scored.json')['jobs']['49963570993']['cells']['A4']['ratios']['rate'] + load('results/2026-12-17-aef-at-vcpus/scored.json')['jobs']['49968659886']['cells']['A4']['ratios']['rate']), '.2f') + 'x' if down(min(load('results/2026-12-17-aef-at-vcpus/scored.json')['jobs']['49963570993']['cells']['A4']['ratios']['rate'] + load('results/2026-12-17-aef-at-vcpus/scored.json')['jobs']['49968659886']['cells']['A4']['ratios']['rate']), '.2f') == down(max(load('results/2026-12-17-aef-at-vcpus/scored.json')['jobs']['49963570993']['cells']['A4']['ratios']['rate'] + load('results/2026-12-17-aef-at-vcpus/scored.json')['jobs']['49968659886']['cells']['A4']['ratios']['rate']), '.2f') else down(min(load('results/2026-12-17-aef-at-vcpus/scored.json')['jobs']['49963570993']['cells']['A4']['ratios']['rate'] + load('results/2026-12-17-aef-at-vcpus/scored.json')['jobs']['49968659886']['cells']['A4']['ratios']['rate']), '.2f') + 'x to ' + down(max(load('results/2026-12-17-aef-at-vcpus/scored.json')['jobs']['49963570993']['cells']['A4']['ratios']['rate'] + load('results/2026-12-17-aef-at-vcpus/scored.json')['jobs']['49968659886']['cells']['A4']['ratios']['rate']), '.2f') + 'x') + \" RocksDB's on the \" + load('results/2026-12-17-aef-at-vcpus/scored.json')['jobs']['49963570993']['cpu'].replace('Intel(R) Xeon(R) ', 'Xeon ').replace(' CPU @ 2.80GHz', '').replace(' 64-Core Processor', '').replace(' 80-Core Processor', '') + ' and ' + (down(min(load('results/2026-12-17-aef-at-vcpus/scored.json')['jobs']['49975478753']['cells']['A4']['ratios']['rate']), '.2f') + 'x' if down(min(load('results/2026-12-17-aef-at-vcpus/scored.json')['jobs']['49975478753']['cells']['A4']['ratios']['rate']), '.2f') == down(max(load('results/2026-12-17-aef-at-vcpus/scored.json')['jobs']['49975478753']['cells']['A4']['ratios']['rate']), '.2f') else down(min(load('results/2026-12-17-aef-at-vcpus/scored.json')['jobs']['49975478753']['cells']['A4']['ratios']['rate']), '.2f') + 'x to ' + down(max(load('results/2026-12-17-aef-at-vcpus/scored.json')['jobs']['49975478753']['cells']['A4']['ratios']['rate']), '.2f') + 'x') + ' on an ' + load('results/2026-12-17-aef-at-vcpus/scored.json')['jobs']['49975478753']['cpu'].replace('Intel(R) Xeon(R) ', 'Xeon ').replace(' CPU @ 2.80GHz', '').replace(' 64-Core Processor', '').replace(' 80-Core Processor', '') + '' if load('results/2026-12-17-aef-at-vcpus/scored.json')['jobs']['49963570993']['cpu'].replace('Intel(R) Xeon(R) ', 'Xeon ').replace(' CPU @ 2.80GHz', '').replace(' 64-Core Processor', '').replace(' 80-Core Processor', '') == load('results/2026-12-17-aef-at-vcpus/scored.json')['jobs']['49968659886']['cpu'].replace('Intel(R) Xeon(R) ', 'Xeon ').replace(' CPU @ 2.80GHz', '').replace(' 64-Core Processor', '').replace(' 80-Core Processor', '') else 'no'"
     },
     {
-     "value": "E at 1.10x to 1.13x on the Xeon 6975P-C and 1.26x to 1.27x on a Xeon Platinum 8370C",
-     "expr": "'E at ' + (f(min(load('results/2026-12-17-aef-at-vcpus/scored.json')['jobs']['49963597547']['cells']['E4']['ratios']['rate']), '.2f') + 'x' if f(min(load('results/2026-12-17-aef-at-vcpus/scored.json')['jobs']['49963597547']['cells']['E4']['ratios']['rate']), '.2f') == f(max(load('results/2026-12-17-aef-at-vcpus/scored.json')['jobs']['49963597547']['cells']['E4']['ratios']['rate']), '.2f') else f(min(load('results/2026-12-17-aef-at-vcpus/scored.json')['jobs']['49963597547']['cells']['E4']['ratios']['rate']), '.2f') + 'x to ' + f(max(load('results/2026-12-17-aef-at-vcpus/scored.json')['jobs']['49963597547']['cells']['E4']['ratios']['rate']), '.2f') + 'x') + ' on the ' + load('results/2026-12-17-aef-at-vcpus/scored.json')['jobs']['49963597547']['cpu'].replace('Intel(R) Xeon(R) ', 'Xeon ').replace(' CPU @ 2.80GHz', '').replace(' 64-Core Processor', '').replace(' 80-Core Processor', '') + ' and ' + (f(min(load('results/2026-12-17-aef-at-vcpus/scored.json')['jobs']['49968688245']['cells']['E4']['ratios']['rate']), '.2f') + 'x' if f(min(load('results/2026-12-17-aef-at-vcpus/scored.json')['jobs']['49968688245']['cells']['E4']['ratios']['rate']), '.2f') == f(max(load('results/2026-12-17-aef-at-vcpus/scored.json')['jobs']['49968688245']['cells']['E4']['ratios']['rate']), '.2f') else f(min(load('results/2026-12-17-aef-at-vcpus/scored.json')['jobs']['49968688245']['cells']['E4']['ratios']['rate']), '.2f') + 'x to ' + f(max(load('results/2026-12-17-aef-at-vcpus/scored.json')['jobs']['49968688245']['cells']['E4']['ratios']['rate']), '.2f') + 'x') + ' on a ' + load('results/2026-12-17-aef-at-vcpus/scored.json')['jobs']['49968688245']['cpu'].replace('Intel(R) Xeon(R) ', 'Xeon ').replace(' CPU @ 2.80GHz', '').replace(' 64-Core Processor', '').replace(' 80-Core Processor', '')"
+     "value": "E at 1.10x to 1.12x on the Xeon 6975P-C and 1.25x to 1.27x on a Xeon Platinum 8370C",
+     "expr": "'E at ' + (down(min(load('results/2026-12-17-aef-at-vcpus/scored.json')['jobs']['49963597547']['cells']['E4']['ratios']['rate']), '.2f') + 'x' if down(min(load('results/2026-12-17-aef-at-vcpus/scored.json')['jobs']['49963597547']['cells']['E4']['ratios']['rate']), '.2f') == down(max(load('results/2026-12-17-aef-at-vcpus/scored.json')['jobs']['49963597547']['cells']['E4']['ratios']['rate']), '.2f') else down(min(load('results/2026-12-17-aef-at-vcpus/scored.json')['jobs']['49963597547']['cells']['E4']['ratios']['rate']), '.2f') + 'x to ' + down(max(load('results/2026-12-17-aef-at-vcpus/scored.json')['jobs']['49963597547']['cells']['E4']['ratios']['rate']), '.2f') + 'x') + ' on the ' + load('results/2026-12-17-aef-at-vcpus/scored.json')['jobs']['49963597547']['cpu'].replace('Intel(R) Xeon(R) ', 'Xeon ').replace(' CPU @ 2.80GHz', '').replace(' 64-Core Processor', '').replace(' 80-Core Processor', '') + ' and ' + (down(min(load('results/2026-12-17-aef-at-vcpus/scored.json')['jobs']['49968688245']['cells']['E4']['ratios']['rate']), '.2f') + 'x' if down(min(load('results/2026-12-17-aef-at-vcpus/scored.json')['jobs']['49968688245']['cells']['E4']['ratios']['rate']), '.2f') == down(max(load('results/2026-12-17-aef-at-vcpus/scored.json')['jobs']['49968688245']['cells']['E4']['ratios']['rate']), '.2f') else down(min(load('results/2026-12-17-aef-at-vcpus/scored.json')['jobs']['49968688245']['cells']['E4']['ratios']['rate']), '.2f') + 'x to ' + down(max(load('results/2026-12-17-aef-at-vcpus/scored.json')['jobs']['49968688245']['cells']['E4']['ratios']['rate']), '.2f') + 'x') + ' on a ' + load('results/2026-12-17-aef-at-vcpus/scored.json')['jobs']['49968688245']['cpu'].replace('Intel(R) Xeon(R) ', 'Xeon ').replace(' CPU @ 2.80GHz', '').replace(' 64-Core Processor', '').replace(' 80-Core Processor', '')"
     },
     {
-     "value": "F at 0.95x on the Xeon 6975P-C and 1.04x to 1.08x on an AMD EPYC 9V74",
-     "expr": "'F at ' + (f(min(load('results/2026-12-17-aef-at-vcpus/scored.json')['jobs']['49963623252']['cells']['F4']['ratios']['rate']), '.2f') + 'x' if f(min(load('results/2026-12-17-aef-at-vcpus/scored.json')['jobs']['49963623252']['cells']['F4']['ratios']['rate']), '.2f') == f(max(load('results/2026-12-17-aef-at-vcpus/scored.json')['jobs']['49963623252']['cells']['F4']['ratios']['rate']), '.2f') else f(min(load('results/2026-12-17-aef-at-vcpus/scored.json')['jobs']['49963623252']['cells']['F4']['ratios']['rate']), '.2f') + 'x to ' + f(max(load('results/2026-12-17-aef-at-vcpus/scored.json')['jobs']['49963623252']['cells']['F4']['ratios']['rate']), '.2f') + 'x') + ' on the ' + load('results/2026-12-17-aef-at-vcpus/scored.json')['jobs']['49963623252']['cpu'].replace('Intel(R) Xeon(R) ', 'Xeon ').replace(' CPU @ 2.80GHz', '').replace(' 64-Core Processor', '').replace(' 80-Core Processor', '') + ' and ' + (f(min(load('results/2026-12-17-aef-at-vcpus/scored.json')['jobs']['49968717483']['cells']['F4']['ratios']['rate']), '.2f') + 'x' if f(min(load('results/2026-12-17-aef-at-vcpus/scored.json')['jobs']['49968717483']['cells']['F4']['ratios']['rate']), '.2f') == f(max(load('results/2026-12-17-aef-at-vcpus/scored.json')['jobs']['49968717483']['cells']['F4']['ratios']['rate']), '.2f') else f(min(load('results/2026-12-17-aef-at-vcpus/scored.json')['jobs']['49968717483']['cells']['F4']['ratios']['rate']), '.2f') + 'x to ' + f(max(load('results/2026-12-17-aef-at-vcpus/scored.json')['jobs']['49968717483']['cells']['F4']['ratios']['rate']), '.2f') + 'x') + ' on an ' + load('results/2026-12-17-aef-at-vcpus/scored.json')['jobs']['49968717483']['cpu'].replace('Intel(R) Xeon(R) ', 'Xeon ').replace(' CPU @ 2.80GHz', '').replace(' 64-Core Processor', '').replace(' 80-Core Processor', '')"
+     "value": "F at 0.94x on the Xeon 6975P-C and 1.04x to 1.07x on an AMD EPYC 9V74",
+     "expr": "'F at ' + (down(min(load('results/2026-12-17-aef-at-vcpus/scored.json')['jobs']['49963623252']['cells']['F4']['ratios']['rate']), '.2f') + 'x' if down(min(load('results/2026-12-17-aef-at-vcpus/scored.json')['jobs']['49963623252']['cells']['F4']['ratios']['rate']), '.2f') == down(max(load('results/2026-12-17-aef-at-vcpus/scored.json')['jobs']['49963623252']['cells']['F4']['ratios']['rate']), '.2f') else down(min(load('results/2026-12-17-aef-at-vcpus/scored.json')['jobs']['49963623252']['cells']['F4']['ratios']['rate']), '.2f') + 'x to ' + down(max(load('results/2026-12-17-aef-at-vcpus/scored.json')['jobs']['49963623252']['cells']['F4']['ratios']['rate']), '.2f') + 'x') + ' on the ' + load('results/2026-12-17-aef-at-vcpus/scored.json')['jobs']['49963623252']['cpu'].replace('Intel(R) Xeon(R) ', 'Xeon ').replace(' CPU @ 2.80GHz', '').replace(' 64-Core Processor', '').replace(' 80-Core Processor', '') + ' and ' + (down(min(load('results/2026-12-17-aef-at-vcpus/scored.json')['jobs']['49968717483']['cells']['F4']['ratios']['rate']), '.2f') + 'x' if down(min(load('results/2026-12-17-aef-at-vcpus/scored.json')['jobs']['49968717483']['cells']['F4']['ratios']['rate']), '.2f') == down(max(load('results/2026-12-17-aef-at-vcpus/scored.json')['jobs']['49968717483']['cells']['F4']['ratios']['rate']), '.2f') else down(min(load('results/2026-12-17-aef-at-vcpus/scored.json')['jobs']['49968717483']['cells']['F4']['ratios']['rate']), '.2f') + 'x to ' + down(max(load('results/2026-12-17-aef-at-vcpus/scored.json')['jobs']['49968717483']['cells']['F4']['ratios']['rate']), '.2f') + 'x') + ' on an ' + load('results/2026-12-17-aef-at-vcpus/scored.json')['jobs']['49968717483']['cpu'].replace('Intel(R) Xeon(R) ', 'Xeon ').replace(' CPU @ 2.80GHz', '').replace(' 64-Core Processor', '').replace(' 80-Core Processor', '')"
     },
     {
      "value": "within 1.5x of this engine's ops/s on every YCSB workload at threads = vCPUs",
@@ -3350,8 +3402,8 @@
      "expr": "'A read p99 was ' + (f(min(load('results/2026-12-17-aef-at-vcpus/scored.json')['jobs']['49963570993']['cells']['A4']['ratios']['read_p99'] + load('results/2026-12-17-aef-at-vcpus/scored.json')['jobs']['49968659886']['cells']['A4']['ratios']['read_p99']), '.2f') + 'x' if f(min(load('results/2026-12-17-aef-at-vcpus/scored.json')['jobs']['49963570993']['cells']['A4']['ratios']['read_p99'] + load('results/2026-12-17-aef-at-vcpus/scored.json')['jobs']['49968659886']['cells']['A4']['ratios']['read_p99']), '.2f') == f(max(load('results/2026-12-17-aef-at-vcpus/scored.json')['jobs']['49963570993']['cells']['A4']['ratios']['read_p99'] + load('results/2026-12-17-aef-at-vcpus/scored.json')['jobs']['49968659886']['cells']['A4']['ratios']['read_p99']), '.2f') else f(min(load('results/2026-12-17-aef-at-vcpus/scored.json')['jobs']['49963570993']['cells']['A4']['ratios']['read_p99'] + load('results/2026-12-17-aef-at-vcpus/scored.json')['jobs']['49968659886']['cells']['A4']['ratios']['read_p99']), '.2f') + 'x to ' + f(max(load('results/2026-12-17-aef-at-vcpus/scored.json')['jobs']['49963570993']['cells']['A4']['ratios']['read_p99'] + load('results/2026-12-17-aef-at-vcpus/scored.json')['jobs']['49968659886']['cells']['A4']['ratios']['read_p99']), '.2f') + 'x') + \" RocksDB's on the \" + load('results/2026-12-17-aef-at-vcpus/scored.json')['jobs']['49963570993']['cpu'].replace('Intel(R) Xeon(R) ', 'Xeon ').replace(' CPU @ 2.80GHz', '').replace(' 64-Core Processor', '').replace(' 80-Core Processor', '') + ', higher beyond the noise' if load('results/2026-12-17-aef-at-vcpus/scored.json')['jobs']['49963570993']['cells']['A4']['verdicts']['read_p99'] == load('results/2026-12-17-aef-at-vcpus/scored.json')['jobs']['49968659886']['cells']['A4']['verdicts']['read_p99'] == \"this engine's read p99 higher\" else 'no'"
     },
     {
-     "value": "1.38x to 1.95x on the EPYC 7763, no difference beyond that cell's 485% floor",
-     "expr": "(f(min(load('results/2026-12-17-aef-at-vcpus/scored.json')['jobs']['49975478753']['cells']['A4']['ratios']['read_p99']), '.2f') + 'x' if f(min(load('results/2026-12-17-aef-at-vcpus/scored.json')['jobs']['49975478753']['cells']['A4']['ratios']['read_p99']), '.2f') == f(max(load('results/2026-12-17-aef-at-vcpus/scored.json')['jobs']['49975478753']['cells']['A4']['ratios']['read_p99']), '.2f') else f(min(load('results/2026-12-17-aef-at-vcpus/scored.json')['jobs']['49975478753']['cells']['A4']['ratios']['read_p99']), '.2f') + 'x to ' + f(max(load('results/2026-12-17-aef-at-vcpus/scored.json')['jobs']['49975478753']['cells']['A4']['ratios']['read_p99']), '.2f') + 'x') + ' on the ' + load('results/2026-12-17-aef-at-vcpus/scored.json')['jobs']['49975478753']['cpu'].replace('Intel(R) Xeon(R) ', 'Xeon ').replace(' CPU @ 2.80GHz', '').replace(' 64-Core Processor', '').replace(' 80-Core Processor', '').replace('AMD ', '') + \", no difference beyond that cell's \" + f(load('results/2026-12-17-aef-at-vcpus/scored.json')['jobs']['49975478753']['cells']['A4']['floors']['read_p99'], '.0%') + ' floor' if load('results/2026-12-17-aef-at-vcpus/scored.json')['jobs']['49975478753']['cells']['A4']['verdicts']['read_p99'] == 'no difference beyond the noise' else 'no'"
+     "value": "1.38x to 1.96x on the EPYC 7763, no difference beyond that cell's 485% floor",
+     "expr": "(up(min(load('results/2026-12-17-aef-at-vcpus/scored.json')['jobs']['49975478753']['cells']['A4']['ratios']['read_p99']), '.2f') + 'x' if up(min(load('results/2026-12-17-aef-at-vcpus/scored.json')['jobs']['49975478753']['cells']['A4']['ratios']['read_p99']), '.2f') == up(max(load('results/2026-12-17-aef-at-vcpus/scored.json')['jobs']['49975478753']['cells']['A4']['ratios']['read_p99']), '.2f') else up(min(load('results/2026-12-17-aef-at-vcpus/scored.json')['jobs']['49975478753']['cells']['A4']['ratios']['read_p99']), '.2f') + 'x to ' + up(max(load('results/2026-12-17-aef-at-vcpus/scored.json')['jobs']['49975478753']['cells']['A4']['ratios']['read_p99']), '.2f') + 'x') + ' on the ' + load('results/2026-12-17-aef-at-vcpus/scored.json')['jobs']['49975478753']['cpu'].replace('Intel(R) Xeon(R) ', 'Xeon ').replace(' CPU @ 2.80GHz', '').replace(' 64-Core Processor', '').replace(' 80-Core Processor', '').replace('AMD ', '') + \", no difference beyond that cell's \" + up(load('results/2026-12-17-aef-at-vcpus/scored.json')['jobs']['49975478753']['cells']['A4']['floors']['read_p99'], '.0%') + ' floor' if load('results/2026-12-17-aef-at-vcpus/scored.json')['jobs']['49975478753']['cells']['A4']['verdicts']['read_p99'] == 'no difference beyond the noise' else 'no'"
     },
     {
      "value": "[A, E and F at 4 threads]",
@@ -3360,6 +3412,10 @@
     {
      "value": "results/2026-12-17-aef-at-vcpus/outcome.md",
      "why": "the folder of this run (prediction, job, rows, score, outcome)"
+    },
+    {
+     "value": "at 8 threads and not at 4",
+     "why": "the two client thread counts of results/2026-12-16-c-at-vcpus/ (8, the earlier runs, and 4, the runners' vCPU count)"
     }
    ]
   },
@@ -3397,15 +3453,15 @@
    ]
   },
   {
-   "text": "a loss: this engine (before PR 57's trivial-move change) writes at 0.59x to 0.69x RocksDB's rate, with 1.06x to 1.65x its write amplification (3 runs per engine in each cell; the summary script calls RocksDB faster in all 4 cells, with no overlap between the engines' throughput ranges); PR 57 then cut fillseq write amplification to 2.50 and 2.29 in a partial slot (19 of 24 steps), but throughput did not improve (0.68x and 0.62x RocksDB's on fillseq)",
+   "text": "a loss: this engine (before PR 57's trivial-move change) writes at 0.58x to 0.69x RocksDB's rate, with 1.06x to 1.66x its write amplification (3 runs per engine in each cell; the summary script calls RocksDB faster in all 4 cells, with no overlap between the engines' throughput ranges); PR 57 then cut fillseq write amplification to 2.50 and 2.29 in a partial slot (19 of 24 steps), but throughput did not improve (0.68x and 0.61x RocksDB's on fillseq)",
    "checks": [
     {
-     "value": "0.59x to 0.69x",
-     "expr": "f(min(c['lsm_over_rocksdb']['writes_per_sec'] for c in load('results/fillbench/2026-12-07T1300Z/summary.json')['cells']), '.2f')+'x to '+f(max(c['lsm_over_rocksdb']['writes_per_sec'] for c in load('results/fillbench/2026-12-07T1300Z/summary.json')['cells']), '.2f')+'x'"
+     "value": "0.58x to 0.69x",
+     "expr": "down(min(c['lsm_over_rocksdb']['writes_per_sec'] for c in load('results/fillbench/2026-12-07T1300Z/summary.json')['cells']), '.2f')+'x to '+down(max(c['lsm_over_rocksdb']['writes_per_sec'] for c in load('results/fillbench/2026-12-07T1300Z/summary.json')['cells']), '.2f')+'x'"
     },
     {
-     "value": "1.06x to 1.65x",
-     "expr": "f(min(c['lsm_over_rocksdb']['write_amplification'] for c in load('results/fillbench/2026-12-07T1300Z/summary.json')['cells']), '.2f')+'x to '+f(max(c['lsm_over_rocksdb']['write_amplification'] for c in load('results/fillbench/2026-12-07T1300Z/summary.json')['cells']), '.2f')+'x'"
+     "value": "1.06x to 1.66x",
+     "expr": "up(min(c['lsm_over_rocksdb']['write_amplification'] for c in load('results/fillbench/2026-12-07T1300Z/summary.json')['cells']), '.2f')+'x to '+up(max(c['lsm_over_rocksdb']['write_amplification'] for c in load('results/fillbench/2026-12-07T1300Z/summary.json')['cells']), '.2f')+'x'"
     },
     {
      "value": "3 runs per engine",
@@ -3432,8 +3488,8 @@
      "expr": "'throughput did not improve' if [c for c in load('results/fillbench/2026-12-07T1425Z/summary.json')['cells'] if c['workload'] == 'fillseq' and c['value_size'] == 100][0]['engines']['lsm']['writes_per_sec']['median'] <= [c for c in load('results/fillbench/2026-12-07T1300Z/summary.json')['cells'] if c['workload'] == 'fillseq' and c['value_size'] == 100][0]['engines']['lsm']['writes_per_sec']['median'] and [c for c in load('results/fillbench/2026-12-07T1425Z/summary.json')['cells'] if c['workload'] == 'fillseq' and c['value_size'] == 1000][0]['engines']['lsm']['writes_per_sec']['median'] <= [c for c in load('results/fillbench/2026-12-07T1300Z/summary.json')['cells'] if c['workload'] == 'fillseq' and c['value_size'] == 1000][0]['engines']['lsm']['writes_per_sec']['median'] else 'improved'"
     },
     {
-     "value": "0.68x and 0.62x RocksDB's",
-     "expr": "f([c for c in load('results/fillbench/2026-12-07T1425Z/summary.json')['cells'] if c['workload'] == 'fillseq' and c['value_size'] == 100][0]['lsm_over_rocksdb']['writes_per_sec'], '.2f') + 'x and ' + f([c for c in load('results/fillbench/2026-12-07T1425Z/summary.json')['cells'] if c['workload'] == 'fillseq' and c['value_size'] == 1000][0]['lsm_over_rocksdb']['writes_per_sec'], '.2f') + \"x RocksDB's\""
+     "value": "0.68x and 0.61x RocksDB's",
+     "expr": "down([c for c in load('results/fillbench/2026-12-07T1425Z/summary.json')['cells'] if c['workload'] == 'fillseq' and c['value_size'] == 100][0]['lsm_over_rocksdb']['writes_per_sec'], '.2f') + 'x and ' + down([c for c in load('results/fillbench/2026-12-07T1425Z/summary.json')['cells'] if c['workload'] == 'fillseq' and c['value_size'] == 1000][0]['lsm_over_rocksdb']['writes_per_sec'], '.2f') + \"x RocksDB's\""
     }
    ]
   },
@@ -3447,7 +3503,7 @@
    ]
   },
   {
-   "text": "). With a run phase of 10,000,000 operations the flush writes 0.52 of the client's bytes where it wrote 1.01, write amplification fell in all 8 configurations with the two builds' ranges apart, and it is 0.96x to 1.09x RocksDB's. Space amplification is inside the 20% target in 7 of 8 configurations (1.05x to 1.18x) and at 1.22x with the defaults on F, on a reading where RocksDB's own runs span 1.36 to 1.67. With the harness's 1,000,000-operation run phase the flush writes 0.81 of the client's bytes and write amplification is 1.12x to 1.16x RocksDB's by medians. These are byte counts from one runner; its throughput is not a result.",
+   "text": "). With a run phase of 10,000,000 operations the flush writes 0.52 of the client's bytes where it wrote 1.01, write amplification fell in all 8 configurations with the two builds' ranges apart, and it is 0.96x to 1.10x RocksDB's. Space amplification is inside the 20% target in 7 of 8 configurations (1.05x to 1.18x) and at 1.22x with the defaults on F, on a reading where RocksDB's own runs span 1.36 to 1.67. With the harness's 1,000,000-operation run phase the flush writes 0.81 of the client's bytes and write amplification is 1.12x to 1.17x RocksDB's by medians, and space amplification is outside the target with 4 threads and round-robin on A (1.28x) and F (1.55x). These are byte counts from two runner jobs, one per run size; their throughput is not a result.",
    "checks": [
     {
      "value": "10,000,000",
@@ -3455,7 +3511,7 @@
     },
     {
      "value": "0.52",
-     "expr": "f(max(x['median'] for x in amp_figures('results/compaction/2026-12-08-linux/paired-3', 'flush')), '.2f')"
+     "expr": "up(max(x['median'] for x in amp_figures('results/compaction/2026-12-08-linux/paired-3', 'flush')), '.2f')"
     },
     {
      "value": "1.01",
@@ -3467,11 +3523,11 @@
     },
     {
      "value": "0.96",
-     "expr": "f(amp_ratios('results/compaction/2026-12-08-linux/paired-3', 'write_amp')[0], '.2f')"
+     "expr": "up(amp_ratios('results/compaction/2026-12-08-linux/paired-3', 'write_amp')[0], '.2f')"
     },
     {
-     "value": "1.09",
-     "expr": "f(amp_ratios('results/compaction/2026-12-08-linux/paired-3', 'write_amp')[-1], '.2f')"
+     "value": "1.10",
+     "expr": "up(amp_ratios('results/compaction/2026-12-08-linux/paired-3', 'write_amp')[-1], '.2f')"
     },
     {
      "value": "20",
@@ -3487,15 +3543,15 @@
     },
     {
      "value": "1.05",
-     "expr": "f(amp_ratios('results/compaction/2026-12-08-linux/paired-3', 'space_amp')[0], '.2f')"
+     "expr": "up(amp_ratios('results/compaction/2026-12-08-linux/paired-3', 'space_amp')[0], '.2f')"
     },
     {
      "value": "1.18",
-     "expr": "f(amp_ratios('results/compaction/2026-12-08-linux/paired-3', 'space_amp')[-2], '.2f')"
+     "expr": "up(amp_ratios('results/compaction/2026-12-08-linux/paired-3', 'space_amp')[-2], '.2f')"
     },
     {
      "value": "1.22",
-     "expr": "f(amp_ratios('results/compaction/2026-12-08-linux/paired-3', 'space_amp')[-1], '.2f')"
+     "expr": "up(amp_ratios('results/compaction/2026-12-08-linux/paired-3', 'space_amp')[-1], '.2f')"
     },
     {
      "value": "1.36",
@@ -3515,11 +3571,27 @@
     },
     {
      "value": "1.12",
-     "expr": "f(amp_ratios('results/compaction/2026-12-08-linux/paired-2', 'write_amp')[0], '.2f')"
+     "expr": "up(amp_ratios('results/compaction/2026-12-08-linux/paired-2', 'write_amp')[0], '.2f')"
     },
     {
-     "value": "1.16",
-     "expr": "f(amp_ratios('results/compaction/2026-12-08-linux/paired-2', 'write_amp')[-1], '.2f')"
+     "value": "1.17",
+     "expr": "up(amp_ratios('results/compaction/2026-12-08-linux/paired-2', 'write_amp')[-1], '.2f')"
+    },
+    {
+     "value": "A (1.28x)",
+     "expr": "'A (' + up((amp_ratios('results/compaction/2026-12-08-linux/paired-2', 'space_amp'))[-2], '.2f') + 'x)' if len([x for x in amp_ratios('results/compaction/2026-12-08-linux/paired-2', 'space_amp') if x > 1.2]) == 2 else 'no'"
+    },
+    {
+     "value": "F (1.55x)",
+     "expr": "'F (' + up(amp_ratios('results/compaction/2026-12-08-linux/paired-2', 'space_amp')[-1], '.2f') + 'x)'"
+    },
+    {
+     "value": "4 threads",
+     "why": "the configuration of the two outside-target cells (amp_pair_table on paired-2: a and f, 4 threads, rr)"
+    },
+    {
+     "value": "two runner jobs",
+     "why": "paired-2 (1,000,000 operations) and paired-3 (10,000,000) ran as separate runner jobs"
     }
    ]
   },
@@ -3733,7 +3805,7 @@
    ]
   },
   {
-   "text": "**fsync on, on a runner (Dec 10).** The same workload on one 4-vCPU GitHub runner at main `eecc3d2`, fsync on and off alternating (`results/tpcc/2026-12-09-runner-fsync/`, Actions run 48469969385, the prediction pushed before the run): with the Raft log fsynced, 24,039, 23,679 and 24,035 tpmC-equivalent, median 24,035, 2.4x the target; with it off, 34,094 to 35,974. One terminal: 5,150 fsynced and 14,698 not. Every run passed the consistency check with 0 violations, 0 unknown outcomes and no transaction given up. That runner's disk completes a 4 KiB append and fsync in 0.26 ms at the median; the laptop's full cache flush allows about 250 a second for the whole disk, which is why the same code commits 626 to 669 there. The prediction put the median at 2,000 to 20,000 and was too low (`outcome.md` in that directory).",
+   "text": "**fsync on, on a runner (Dec 10).** The same workload on one 4-vCPU GitHub runner at main `eecc3d2`, fsync on and off alternating (`results/tpcc/2026-12-09-runner-fsync/`, Actions run 48469969385, the prediction pushed before the run): with the Raft log fsynced, 24,039, 23,679 and 24,035 tpmC-equivalent, median 24,035, 2.4x the target; with it off, 34,094 to 35,974. One terminal: 5,150 fsynced and 14,698 not. Every run passed the consistency check with 0 violations, 0 unknown outcomes and no transaction given up. That runner's disk completes a 4 KiB append and fsync in 0.26 ms at the median; the laptop's full cache flush allows about 250 a second for the whole disk, which is why the laptop commits 626 to 669 on this workload with fsync on (Dec 8, at `834deca`, an earlier commit than the runner's). The prediction put the median at 2,000 to 20,000 and was too low (`outcome.md` in that directory).",
    "checks": [
     {
      "value": "10",
@@ -3830,11 +3902,15 @@
     {
      "value": "09",
      "why": "in the results directory's name"
+    },
+    {
+     "value": "Dec 8, at `834deca`",
+     "why": "date and commit of the laptop fsync-on runs (results/tpcc/2026-12-08-laptop-compaction/fsync.sh, line 2: after = 834deca)"
     }
    ]
   },
   {
-   "text": "RocksDB ran with its statistics on in every RocksDB run in this README except the Dec 10 amplification rerun and the Dec 10 laptop YCSB rerun, which ran it both ways. `src/bin/ycsb.rs` calls `enable_statistics()` to read RocksDB's byte counters for write amplification; this engine's own counters are plain atomic adds. On one Linux runner, statistics made RocksDB 2.8x slower on fillseq and 3.6x slower on YCSB A, with a read p99 of 115 us against 17 us without them (Dec 10, run 48518439895, `results/fillbench/2026-12-10-rocksdb-runner/`). The throughput and latency figures here were measured on the M4 laptop (macOS); the runner amplification ratios on Linux, where the cost was 2.8x to 3.6x. On the laptop a statistics-off rerun of YCSB A to F (Dec 10, 6 rounds, each pair of arms in both orders) measured a smaller cost: without statistics RocksDB ran 1.10x to 1.22x faster on A to D (D at the noise line) and 1.08x on E, within the noise, with a read p99 0.84x to 0.89x as high on A to D. On F it ran slower without them (0.74x, in both orders), which is not explained; a Linux runner with the same parameters did not show it (2.13x faster without them on F, in both orders, Dec 11), so it is the laptop's ([F check](results/2026-12-11-f-statsoff-runner/outcome.md)). Against RocksDB with statistics off, this engine's throughput is 0.65x to 0.86x on A to D, with no difference beyond the noise on E (1.07x) and no measured difference on F; the YCSB table below is still the Dec 3 pass with statistics on ([details](results/2026-12-10-laptop-statsoff/outcome.md)). The write-throughput benchmark was not rerun, so its loss may be larger than shown, and RocksDB's latency and scan figures elsewhere in this README may make RocksDB look slower than it is. Its write and space amplification do not depend on them: on a Linux runner they were the same to two decimals with its statistics on and off ([Compaction study](#compaction-study)).",
+   "text": "RocksDB ran with its statistics on in every RocksDB run in this README except the Dec 10 amplification rerun and the Dec 10 laptop YCSB rerun, which ran it both ways. `src/bin/ycsb.rs` calls `enable_statistics()` to read RocksDB's byte counters for write amplification; this engine's own counters are plain atomic adds. On one Linux runner, statistics made RocksDB 2.8x slower on fillseq and 3.6x slower on YCSB A, with a read p99 of 115 us against 17 us without them (Dec 10, run 48518439895, `results/fillbench/2026-12-10-rocksdb-runner/`). Up to Dec 10, the throughput and latency figures here were measured on the M4 laptop (macOS) and the runner amplification ratios on Linux, where the cost was 2.8x to 3.6x; most later figures are from Linux runners. On the laptop a statistics-off rerun of YCSB A to F (Dec 10, 6 rounds, each pair of arms in both orders) measured a smaller cost: without statistics RocksDB ran 1.10x to 1.22x faster on A to D (D at the noise line) and 1.08x on E, within the noise, with a read p99 0.84x to 0.89x as high on A to D. On F it ran slower without them (0.74x, in both orders), which is not explained; a Linux runner with the same parameters did not show it (2.13x faster without them on F, in both orders, Dec 11), so it is the laptop's ([F check](results/2026-12-11-f-statsoff-runner/outcome.md)). Against RocksDB with statistics off, this engine's throughput is 0.64x to 0.86x on A to D, with no difference beyond the noise on E (1.07x) and no measured difference on F; the YCSB table below is still the Dec 3 pass with statistics on ([details](results/2026-12-10-laptop-statsoff/outcome.md)). The write-throughput benchmark was not rerun, so its loss may be larger than shown, and RocksDB's latency and scan figures elsewhere in this README may make RocksDB look slower than it is. Its write and space amplification do not depend on them: on a Linux runner they were the same to two decimals with its statistics on and off ([Compaction study](#compaction-study)).",
    "checks": [
     {
      "value": "10",
@@ -3905,8 +3981,8 @@
      "expr": "f(load('results/2026-12-10-laptop-statsoff/laptop/summary.json')['comparisons']['off_over_on_throughput']['f']['all'], '.2f')"
     },
     {
-     "value": "0.65",
-     "expr": "f(min(load('results/2026-12-10-laptop-statsoff/laptop/summary.json')['comparisons']['lsm_over_off_throughput'][w]['all'] for w in 'abcd'), '.2f')"
+     "value": "0.64",
+     "expr": "down(min(load('results/2026-12-10-laptop-statsoff/laptop/summary.json')['comparisons']['lsm_over_off_throughput'][w]['all'] for w in 'abcd'), '.2f')"
     },
     {
      "value": "0.86",
@@ -3939,7 +4015,7 @@
    ]
   },
   {
-   "text": "On Dec 10 the study ran again on another runner with main's code, RocksDB with its statistics on and off, and both engines' bytes from the operating system's count. RocksDB's write amplification (2.89 at 10,000,000 operations, 3.38 at 1,000,000) and space amplification (1.33, 1.20) were the same to two decimals with its statistics on and off, so these ratios do not depend on them. This engine's were not the Dec 8 ones: at 10,000,000 operations its write amplification is 1.09x to 1.17x RocksDB's and its space amplification 0.95x to 1.03x, all 8 configurations inside the target. Its compaction wrote more and left less on disk than on Dec 8, and no run stalled a writer. A paired run on one more runner did not separate them by its pre-set rule: the Dec 8 build was within 5% of main on write amplification in every cell, and a code effect of up to 14% on space amplification is not ruled out. Outside that rule, main's code there gave Dec 8's figures (write amplification 2.76 to 3.10, space 1.50 to 1.84, every run stalling), so a runner change alone can produce a move of that size; whether the code also contributes on a stall-free runner like Dec 10's was not measured ([details](docs/amplification.md#the-dec-8-build-against-main-on-one-runner-dec-10)). In 4 of its 72 runs, all with 4 threads and round-robin at 1,000,000 operations, the directory held 830 to 928 MB that the tree's levels do not include, which is not explained yet; it put F with 4 threads and round-robin outside the target at 1,000,000 operations (1.28x write, 1.66x space). The run phase is measured right after its last operation, without a settle, as on Dec 8. A further run measured each run again after a settle (50 runs at 1,000,000 operations, on a third runner): at the end of the run phase 37 of 40 runs of this engine had compactions still running, their outputs on disk but not yet in the tree, and after the settle none had bytes outside the tree. Settled, its space amplification is 0.96x to 1.03x RocksDB's, all 8 configurations inside the target, and its write amplification 1.11x to 1.28x, outside it in 5 of 8, the defaults at 1.28x.",
+   "text": "On Dec 10 the study ran again on another runner with main's code, RocksDB with its statistics on and off, and both engines' bytes from the operating system's count. RocksDB's write amplification (2.89 at 10,000,000 operations, 3.38 at 1,000,000) and space amplification (1.33, 1.20) were the same to two decimals with its statistics on and off, so these ratios do not depend on them. This engine's were not the Dec 8 ones: at 10,000,000 operations its write amplification is 1.09x to 1.17x RocksDB's and its space amplification 0.95x to 1.03x, all 8 configurations inside the target. Its compaction wrote more and left less on disk than on Dec 8, and no run stalled a writer. A paired run on one more runner did not separate them by its pre-set rule: the Dec 8 build was within 5% of main on write amplification in every cell, and a code effect of up to 14% on space amplification is not ruled out. Outside that rule, main's code there gave Dec 8's figures (write amplification 2.76 to 3.10, space 1.50 to 1.84, every run stalling), so a runner change alone can produce a move of that size; whether the code also contributes on a stall-free runner like Dec 10's was not measured ([details](docs/amplification.md#the-dec-8-build-against-main-on-one-runner-dec-10)). In 4 of its 72 runs, all with 4 threads and round-robin at 1,000,000 operations, the directory held 830 to 928 MB that the tree's levels do not include, which is not explained yet; it put F with 4 threads and round-robin outside the target at 1,000,000 operations (1.28x write, 1.67x space). The run phase is measured right after its last operation, without a settle, as on Dec 8. A further run measured each run again after a settle (50 runs at 1,000,000 operations, on a third runner): at the end of the run phase 37 of 40 runs of this engine had compactions still running, their outputs on disk but not yet in the tree, and after the settle none had bytes outside the tree. Settled, its space amplification is 0.96x to 1.03x RocksDB's, all 8 configurations inside the target, and its write amplification 1.11x to 1.29x, outside it in 5 of 8, the defaults at 1.29x.",
    "checks": [
     {
      "value": "10",
@@ -4038,8 +4114,8 @@
      "expr": "f(amp_study_ratios('results/compaction/2026-12-10-linux-statsoff/runner/ycsb-1m.jsonl', 'write')[-1], '.2f') if len([x for x in amp_study_ratios('results/compaction/2026-12-10-linux-statsoff/runner/ycsb-1m.jsonl', 'write') if x > 1.2]) == 1 else 'not one'"
     },
     {
-     "value": "1.66",
-     "expr": "f(amp_study_ratios('results/compaction/2026-12-10-linux-statsoff/runner/ycsb-1m.jsonl', 'space')[-1], '.2f')"
+     "value": "1.67",
+     "expr": "up(amp_study_ratios('results/compaction/2026-12-10-linux-statsoff/runner/ycsb-1m.jsonl', 'space')[-1], '.2f')"
     },
     {
      "value": "8",
@@ -4078,8 +4154,8 @@
      "expr": "f(amp_study_ratios('results/compaction/2026-12-10-offtree/runner/ycsb.jsonl', 'write', phase='after_settle')[0], '.2f')"
     },
     {
-     "value": "1.28",
-     "expr": "f(amp_study_ratios('results/compaction/2026-12-10-offtree/runner/ycsb.jsonl', 'write', phase='after_settle')[-1], '.2f')"
+     "value": "1.29",
+     "expr": "up(amp_study_ratios('results/compaction/2026-12-10-offtree/runner/ycsb.jsonl', 'write', phase='after_settle')[-1], '.2f')"
     },
     {
      "value": "5",
@@ -4090,8 +4166,8 @@
      "expr": "str(len(amp_study_ratios('results/compaction/2026-12-10-offtree/runner/ycsb.jsonl', 'write', phase='after_settle')))"
     },
     {
-     "value": "1.28",
-     "expr": "f(max(amp_study_medians('results/compaction/2026-12-10-offtree/runner/ycsb.jsonl', 'write', 'lsm, 1 thread(s), round-robin', 'after_settle')[0] / amp_study_medians('results/compaction/2026-12-10-offtree/runner/ycsb.jsonl', 'write', 'rocksdb, statistics off', 'after_settle')[0], amp_study_medians('results/compaction/2026-12-10-offtree/runner/ycsb.jsonl', 'write', 'lsm, 1 thread(s), round-robin', 'after_settle')[1] / amp_study_medians('results/compaction/2026-12-10-offtree/runner/ycsb.jsonl', 'write', 'rocksdb, statistics off', 'after_settle')[1]), '.2f') if f(min(amp_study_medians('results/compaction/2026-12-10-offtree/runner/ycsb.jsonl', 'write', 'lsm, 1 thread(s), round-robin', 'after_settle')[0] / amp_study_medians('results/compaction/2026-12-10-offtree/runner/ycsb.jsonl', 'write', 'rocksdb, statistics off', 'after_settle')[0], amp_study_medians('results/compaction/2026-12-10-offtree/runner/ycsb.jsonl', 'write', 'lsm, 1 thread(s), round-robin', 'after_settle')[1] / amp_study_medians('results/compaction/2026-12-10-offtree/runner/ycsb.jsonl', 'write', 'rocksdb, statistics off', 'after_settle')[1]), '.2f') == '1.28' else 'differ'"
+     "value": "1.29",
+     "expr": "up(max(amp_study_medians('results/compaction/2026-12-10-offtree/runner/ycsb.jsonl', 'write', 'lsm, 1 thread(s), round-robin', 'after_settle')[0] / amp_study_medians('results/compaction/2026-12-10-offtree/runner/ycsb.jsonl', 'write', 'rocksdb, statistics off', 'after_settle')[0], amp_study_medians('results/compaction/2026-12-10-offtree/runner/ycsb.jsonl', 'write', 'lsm, 1 thread(s), round-robin', 'after_settle')[1] / amp_study_medians('results/compaction/2026-12-10-offtree/runner/ycsb.jsonl', 'write', 'rocksdb, statistics off', 'after_settle')[1]), '.2f') if up(min(amp_study_medians('results/compaction/2026-12-10-offtree/runner/ycsb.jsonl', 'write', 'lsm, 1 thread(s), round-robin', 'after_settle')[0] / amp_study_medians('results/compaction/2026-12-10-offtree/runner/ycsb.jsonl', 'write', 'rocksdb, statistics off', 'after_settle')[0], amp_study_medians('results/compaction/2026-12-10-offtree/runner/ycsb.jsonl', 'write', 'lsm, 1 thread(s), round-robin', 'after_settle')[1] / amp_study_medians('results/compaction/2026-12-10-offtree/runner/ycsb.jsonl', 'write', 'rocksdb, statistics off', 'after_settle')[1]), '.2f') == '1.28' else 'differ'"
     },
     {
      "value": "2.76",
@@ -4120,7 +4196,7 @@
    ]
   },
   {
-   "text": "with RocksDB's statistics off, rerun on the same laptop (Dec 10, 6 rounds, each pair of engines in both orders): this engine's throughput is 0.65x (C) to 0.86x (D) RocksDB's on A to D; on E there is no difference beyond the noise (1.07x), and on F the two orders disagree, so no difference is claimed. Runs of one setup (engine and statistics level) on one workload varied by up to 1.89x, so gaps under about 10% are within the noise",
+   "text": "with RocksDB's statistics off, rerun on the same laptop (Dec 10, 6 rounds, each pair of engines in both orders): this engine's throughput is 0.64x (C) to 0.86x (D) RocksDB's on A to D; on E there is no difference beyond the noise (1.07x), and on F the two orders disagree, so no difference is claimed. Runs of one setup (engine and statistics level) on one workload varied by up to 1.89x, so gaps under about 10% are within the noise",
    "checks": [
     {
      "value": "10",
@@ -4131,12 +4207,12 @@
      "why": "rounds in the rerun, a test parameter"
     },
     {
-     "value": "0.65",
-     "expr": "f(min(load('results/2026-12-10-laptop-statsoff/laptop/summary.json')['comparisons']['lsm_over_off_throughput'][w]['all'] for w in 'abcd'), '.2f')"
+     "value": "0.64",
+     "expr": "down(min(load('results/2026-12-10-laptop-statsoff/laptop/summary.json')['comparisons']['lsm_over_off_throughput'][w]['all'] for w in 'abcd'), '.2f')"
     },
     {
-     "value": "0.65",
-     "expr": "f(load('results/2026-12-10-laptop-statsoff/laptop/summary.json')['comparisons']['lsm_over_off_throughput']['c']['all'], '.2f')"
+     "value": "0.64",
+     "expr": "down(load('results/2026-12-10-laptop-statsoff/laptop/summary.json')['comparisons']['lsm_over_off_throughput']['c']['all'], '.2f')"
     },
     {
      "value": "0.86",
@@ -4211,7 +4287,7 @@
    ]
   },
   {
-   "text": "On a Linux runner (Dec 11, 6 rounds, both orders) C was 0.77x to 0.91x RocksDB's (0.87x and 0.77x by run order), inside 1.5x, and B and D 1.22x and 1.19x; there this engine's read p99 was 4.8x to 12x RocksDB's (31 to 138 us against 9 to 12 us), and nearly all of its readers' switch-outs were yields, by the code most likely a lock's spin-wait; frame-pointer stacks on that runner model put nearly all of them on the two caches' shard locks (85% the table cache's, 14% the block cache's), and the tail showed there (110 to 161 us) but not on an AMD EPYC 9V74 runner (21 to 28 us)",
+   "text": "On a Linux runner (Dec 11, 6 rounds, both orders) C was 0.77x to 0.87x RocksDB's (0.87x and 0.77x by run order), inside 1.5x, and B and D 1.21x and 1.19x; there this engine's read p99 was 3.8x to 13.5x RocksDB's by workload and run order (32 to 139 us against 9 to 11 us), and nearly all of its readers' switch-outs were yields, by the code most likely a lock's spin-wait; frame-pointer stacks on that runner model put nearly all of them on the two caches' shard locks (85% the table cache's, 14% the block cache's), and the tail showed there (110 to 161 us) but not on an AMD EPYC 9V74 runner (21 to 28 us)",
    "checks": [
     {
      "value": "11",
@@ -4222,56 +4298,56 @@
      "why": "rounds, a test parameter"
     },
     {
-     "value": "0.91",
-     "expr": "f(load('results/2026-12-11-read-path-runner/runner/summary.json')['workloads']['c']['throughput']['all'], '.2f') if min(load('results/2026-12-11-read-path-runner/runner/summary.json')['workloads']['c']['throughput']['lsm_first'], load('results/2026-12-11-read-path-runner/runner/summary.json')['workloads']['c']['throughput']['lsm_second']) >= 0.67 else 'C outside 1.5x in an order'"
+     "value": "0.77x to 0.87x RocksDB's",
+     "expr": "(down(min(load('results/2026-12-11-read-path-runner/runner/summary.json')['workloads']['c']['throughput']['lsm_first'], load('results/2026-12-11-read-path-runner/runner/summary.json')['workloads']['c']['throughput']['lsm_second']), '.2f') + 'x to ' + down(max(load('results/2026-12-11-read-path-runner/runner/summary.json')['workloads']['c']['throughput']['lsm_first'], load('results/2026-12-11-read-path-runner/runner/summary.json')['workloads']['c']['throughput']['lsm_second']), '.2f') + \"x RocksDB's\") if min(load('results/2026-12-11-read-path-runner/runner/summary.json')['workloads']['c']['throughput']['lsm_first'], load('results/2026-12-11-read-path-runner/runner/summary.json')['workloads']['c']['throughput']['lsm_second']) >= 0.67 else 'C outside 1.5x in an order'"
     },
     {
      "value": "1.5",
      "why": "roadmap target, not a measurement"
     },
     {
-     "value": "1.22",
-     "expr": "f(load('results/2026-12-11-read-path-runner/runner/summary.json')['workloads']['b']['throughput']['all'], '.2f') if min(load('results/2026-12-11-read-path-runner/runner/summary.json')['workloads']['b']['throughput']['lsm_first'], load('results/2026-12-11-read-path-runner/runner/summary.json')['workloads']['b']['throughput']['lsm_second']) > 1 else 'not above 1.0 in both orders'"
+     "value": "1.21",
+     "expr": "down(load('results/2026-12-11-read-path-runner/runner/summary.json')['workloads']['b']['throughput']['all'], '.2f') if min(load('results/2026-12-11-read-path-runner/runner/summary.json')['workloads']['b']['throughput']['lsm_first'], load('results/2026-12-11-read-path-runner/runner/summary.json')['workloads']['b']['throughput']['lsm_second']) > 1 else 'not above 1.0 in both orders'"
     },
     {
      "value": "1.19",
-     "expr": "f(load('results/2026-12-11-read-path-runner/runner/summary.json')['workloads']['d']['throughput']['all'], '.2f') if min(load('results/2026-12-11-read-path-runner/runner/summary.json')['workloads']['d']['throughput']['lsm_first'], load('results/2026-12-11-read-path-runner/runner/summary.json')['workloads']['d']['throughput']['lsm_second']) > 1 else 'not above 1.0 in both orders'"
+     "expr": "down(load('results/2026-12-11-read-path-runner/runner/summary.json')['workloads']['d']['throughput']['all'], '.2f') if min(load('results/2026-12-11-read-path-runner/runner/summary.json')['workloads']['d']['throughput']['lsm_first'], load('results/2026-12-11-read-path-runner/runner/summary.json')['workloads']['d']['throughput']['lsm_second']) > 1 else 'not above 1.0 in both orders'"
     },
     {
-     "value": "4.8",
-     "expr": "f(min(load('results/2026-12-11-read-path-runner/runner/summary.json')['workloads'][w]['read_p99']['all'] for w in 'bcd'), '.1f')"
+     "value": "3.8",
+     "expr": "up(min(min(load('results/2026-12-11-read-path-runner/runner/summary.json')['workloads'][w]['read_p99']['lsm_first'], load('results/2026-12-11-read-path-runner/runner/summary.json')['workloads'][w]['read_p99']['lsm_second']) for w in 'bcd'), '.1f')"
     },
     {
-     "value": "12",
-     "expr": "f(max(load('results/2026-12-11-read-path-runner/runner/summary.json')['workloads'][w]['read_p99']['all'] for w in 'bcd'), '.0f')"
+     "value": "13.5",
+     "expr": "up(max(max(load('results/2026-12-11-read-path-runner/runner/summary.json')['workloads'][w]['read_p99']['lsm_first'], load('results/2026-12-11-read-path-runner/runner/summary.json')['workloads'][w]['read_p99']['lsm_second']) for w in 'bcd'), '.1f')"
     },
     {
-     "value": "31",
-     "expr": "f(min(r['run']['per_op']['read']['p99_us'] for r in jsonl('results/2026-12-11-read-path-runner/runner/ycsb.jsonl') if r['engine'] == 'lsm'), '.0f')"
+     "value": "32",
+     "expr": "up(min(r['run']['per_op']['read']['p99_us'] for r in jsonl('results/2026-12-11-read-path-runner/runner/ycsb.jsonl') if r['engine'] == 'lsm'), '.0f')"
     },
     {
-     "value": "138",
-     "expr": "f(max(r['run']['per_op']['read']['p99_us'] for r in jsonl('results/2026-12-11-read-path-runner/runner/ycsb.jsonl') if r['engine'] == 'lsm'), '.0f')"
+     "value": "139",
+     "expr": "up(max(r['run']['per_op']['read']['p99_us'] for r in jsonl('results/2026-12-11-read-path-runner/runner/ycsb.jsonl') if r['engine'] == 'lsm'), '.0f')"
     },
     {
      "value": "9",
-     "expr": "f(min(r['run']['per_op']['read']['p99_us'] for r in jsonl('results/2026-12-11-read-path-runner/runner/ycsb.jsonl') if r['engine'] == 'rocksdb'), '.0f')"
+     "expr": "down(min(r['run']['per_op']['read']['p99_us'] for r in jsonl('results/2026-12-11-read-path-runner/runner/ycsb.jsonl') if r['engine'] == 'rocksdb'), '.0f')"
     },
     {
-     "value": "12",
-     "expr": "f(max(r['run']['per_op']['read']['p99_us'] for r in jsonl('results/2026-12-11-read-path-runner/runner/ycsb.jsonl') if r['engine'] == 'rocksdb'), '.0f')"
-    },
-    {
-     "value": "0.77",
-     "expr": "f(min(load('results/2026-12-11-read-path-runner/runner/summary.json')['workloads']['c']['throughput']['lsm_first'], load('results/2026-12-11-read-path-runner/runner/summary.json')['workloads']['c']['throughput']['lsm_second']), '.2f')"
+     "value": "11",
+     "expr": "down(max(r['run']['per_op']['read']['p99_us'] for r in jsonl('results/2026-12-11-read-path-runner/runner/ycsb.jsonl') if r['engine'] == 'rocksdb'), '.0f')"
     },
     {
      "value": "0.77",
-     "expr": "f(load('results/2026-12-11-read-path-runner/runner/summary.json')['workloads']['c']['throughput']['lsm_second'], '.2f')"
+     "expr": "down(min(load('results/2026-12-11-read-path-runner/runner/summary.json')['workloads']['c']['throughput']['lsm_first'], load('results/2026-12-11-read-path-runner/runner/summary.json')['workloads']['c']['throughput']['lsm_second']), '.2f')"
+    },
+    {
+     "value": "0.77",
+     "expr": "down(load('results/2026-12-11-read-path-runner/runner/summary.json')['workloads']['c']['throughput']['lsm_second'], '.2f')"
     },
     {
      "value": "0.87",
-     "expr": "f(load('results/2026-12-11-read-path-runner/runner/summary.json')['workloads']['c']['throughput']['lsm_first'], '.2f')"
+     "expr": "down(load('results/2026-12-11-read-path-runner/runner/summary.json')['workloads']['c']['throughput']['lsm_first'], '.2f')"
     },
     {
      "value": "85",
@@ -4438,7 +4514,7 @@
    ]
   },
   {
-   "text": "The second run (49233649272, on main after PR 127) is the same campaign with each chunk's start recorded: 36 chunks and 6 h of load, 785 splits and 764 merges, every chunk linearizable by the three checks, none undecided, none left out, and the negative control caught. It also measures the first run's error: the old estimate of the start was 3.3 to 9.2 s early, and the check as it was would have flagged 17 of these chunks, none of which has a node missing outside a kill window once the reported start is used.",
+   "text": "The second run (49233649272, on main after PR 127) is the same campaign with each chunk's start recorded: 36 chunks and 6 h of load, 785 splits and 764 merges, every chunk linearizable by the three checks, none undecided, none left out, and the negative control caught. It also measures the first run's error: the old estimate of the start was 3.3 to 9.2 s early, and the check as it was would have flagged 17 of these chunks, none of which has a node missing outside a kill window once the reported start is used and each window edge is allowed 0.6 s; with no allowance, 7 samples have a node missing outside a window.",
    "checks": [
     {
      "value": "49233649272",
@@ -4475,6 +4551,14 @@
     {
      "value": "17",
      "expr": "str(load('results/evidence/campaigns/split/run-49233649272/start-check.json')['chunks_the_node_check_as_in_run_1_flags']) if load('results/evidence/campaigns/split/run-49233649272/start-check.json')['chunks_the_node_check_flags'] == 0 and load('results/evidence/campaigns/split/run-49233649272/start-check.json')['contradictions_at_the_reported_start']['with_0.6_s'] == {'absent_outside_a_window': 0, 'present_inside_a_window': 0} else 'the reported start does not clear them'"
+    },
+    {
+     "value": "0.6 s",
+     "expr": "'0.6 s' if 'with_0.6_s' in load('results/evidence/campaigns/split/run-49233649272/start-check.json')['contradictions_at_the_reported_start'] else 'no'"
+    },
+    {
+     "value": "7 samples",
+     "expr": "str(load('results/evidence/campaigns/split/run-49233649272/start-check.json')['contradictions_at_the_reported_start']['with_no_allowance']['absent_outside_a_window']) + ' samples'"
     }
    ]
   },
@@ -4520,7 +4604,7 @@
    ]
   },
   {
-   "text": "After, Dec 15: an inline-key memtable node made this engine's own fillrandom 1.10x to 1.16x and fillseq 1.09x to 1.15x as fast as the build before it, on 3 Linux runners in both run orders; RocksDB was not part of those runs; the Dec 16 runner figures above include that change and the spin handoff",
+   "text": "After, Dec 15: an inline-key memtable node made this engine's own fillrandom 1.10x to 1.15x and fillseq 1.09x to 1.15x as fast as the build before it, on 3 Linux runners in both run orders; RocksDB was not part of those runs; the Dec 16 runner figures above include that change and the spin handoff",
    "checks": [
     {
      "value": "Dec 15",
@@ -4531,8 +4615,8 @@
      "expr": "f(min(o['R'] for j in load('results/fillbench/2026-12-15-inline-key-fill/scored.json')['jobs'].values() for o in j['orders'].values()), '.2f') + 'x'"
     },
     {
-     "value": "1.16x",
-     "expr": "f(max(o['R'] for j in load('results/fillbench/2026-12-15-inline-key-fill/scored.json')['jobs'].values() for o in j['orders'].values()), '.2f') + 'x'"
+     "value": "1.15x",
+     "expr": "down(max(o['R'] for j in load('results/fillbench/2026-12-15-inline-key-fill/scored.json')['jobs'].values() for o in j['orders'].values()), '.2f') + 'x'"
     },
     {
      "value": "1.09x",
@@ -4553,7 +4637,7 @@
    ]
   },
   {
-   "text": "After (Dec 15): an inline-key memtable node, A/B tested against the build before it on 3 Linux runners (both run orders, 4 rounds each), made this engine's fillrandom 1.10x to 1.16x and fillseq 1.09x to 1.15x as fast, with the gain in the memtable inserts",
+   "text": "After (Dec 15): an inline-key memtable node, A/B tested against the build before it on 3 Linux runners (both run orders, 4 rounds each), made this engine's fillrandom 1.10x to 1.15x and fillseq 1.09x to 1.15x as fast, with the gain in the memtable inserts",
    "checks": [
     {
      "value": "Dec 15",
@@ -4564,8 +4648,8 @@
      "expr": "f(min(o['R'] for j in load('results/fillbench/2026-12-15-inline-key-fill/scored.json')['jobs'].values() for o in j['orders'].values()), '.2f') + 'x'"
     },
     {
-     "value": "1.16x",
-     "expr": "f(max(o['R'] for j in load('results/fillbench/2026-12-15-inline-key-fill/scored.json')['jobs'].values() for o in j['orders'].values()), '.2f') + 'x'"
+     "value": "1.15x",
+     "expr": "down(max(o['R'] for j in load('results/fillbench/2026-12-15-inline-key-fill/scored.json')['jobs'].values() for o in j['orders'].values()), '.2f') + 'x'"
     },
     {
      "value": "1.09x",
@@ -4603,7 +4687,7 @@
    ]
   },
   {
-   "text": "After (Dec 16): the group-commit handoff now spins for up to 50 µs before it parks. A/B tested against the build before it on 3 Linux runners (both run orders; each range is of medians per order, of 2 rounds each for the fills and 3 for the reads runs), it made this engine's fillrandom 1.45x to 1.67x and fillseq 1.47x to 1.94x as fast. On 3 more runners with reads mixed in, YCSB A ran 1.12x to 1.29x and YCSB B 1.01x to 1.11x as fast, with read p99 at 0.71x to 0.77x and 0.53x to 0.94x of before. The cost is CPU. With synced writes (an fsync per write group), CPU per write rose to 3.03x to 3.26x, because nearly every follower spins its whole 50 µs while the fsync runs and then parks; synced writes/s were 0.99x to 1.26x. Unsynced, spinning keeps more of the cores busy. RocksDB was not part of these runs",
+   "text": "After (Dec 16): the group-commit handoff now spins for up to 50 µs before it parks. A/B tested against the build before it on 3 Linux runners (both run orders; each range is of medians per order, of 2 rounds each for the fills and 3 for the reads runs), it made this engine's fillrandom 1.44x to 1.67x and fillseq 1.47x to 1.93x as fast. On 3 more runners with reads mixed in, YCSB A ran 1.11x to 1.28x and YCSB B 1.01x to 1.11x as fast, with read p99 at 0.71x to 0.77x and 0.53x to 0.94x of before. The cost is CPU. With synced writes (an fsync per write group), CPU per write rose to 3.03x to 3.27x, because nearly every follower spins its whole 50 µs while the fsync runs and then parks; synced writes/s were 0.99x to 1.25x. Unsynced, spinning keeps more of the cores busy. RocksDB was not part of these runs",
    "checks": [
     {
      "value": "Dec 16",
@@ -4630,8 +4714,8 @@
      "expr": "str(int(grep('results/fillbench/2026-12-16-spin-handoff/job-reads.sh', r'ROUNDS=\\$\\{ROUNDS:-(\\d+)\\}')) // 2) + ' for the reads'"
     },
     {
-     "value": "1.45x",
-     "expr": "f(min(o['R'] for j in load('results/fillbench/2026-12-16-spin-handoff/scored.json')['jobs'].values() for o in j['orders'].values()), '.2f') + 'x'"
+     "value": "1.44x",
+     "expr": "down(min(o['R'] for j in load('results/fillbench/2026-12-16-spin-handoff/scored.json')['jobs'].values() for o in j['orders'].values()), '.2f') + 'x'"
     },
     {
      "value": "1.67x",
@@ -4642,16 +4726,16 @@
      "expr": "f(min(o['S'] for j in load('results/fillbench/2026-12-16-spin-handoff/scored.json')['jobs'].values() for o in j['orders'].values()), '.2f') + 'x'"
     },
     {
-     "value": "1.94x",
-     "expr": "f(max(o['S'] for j in load('results/fillbench/2026-12-16-spin-handoff/scored.json')['jobs'].values() for o in j['orders'].values()), '.2f') + 'x'"
+     "value": "1.93x",
+     "expr": "down(max(o['S'] for j in load('results/fillbench/2026-12-16-spin-handoff/scored.json')['jobs'].values() for o in j['orders'].values()), '.2f') + 'x'"
     },
     {
-     "value": "1.12x",
-     "expr": "f(min(o['A_ops'] for j in load('results/fillbench/2026-12-16-spin-handoff/scored-reads.json')['jobs'].values() for o in j['orders'].values()), '.2f') + 'x'"
+     "value": "1.11x",
+     "expr": "down(min(o['A_ops'] for j in load('results/fillbench/2026-12-16-spin-handoff/scored-reads.json')['jobs'].values() for o in j['orders'].values()), '.2f') + 'x'"
     },
     {
-     "value": "1.29x",
-     "expr": "f(max(o['A_ops'] for j in load('results/fillbench/2026-12-16-spin-handoff/scored-reads.json')['jobs'].values() for o in j['orders'].values()), '.2f') + 'x'"
+     "value": "1.28x",
+     "expr": "down(max(o['A_ops'] for j in load('results/fillbench/2026-12-16-spin-handoff/scored-reads.json')['jobs'].values() for o in j['orders'].values()), '.2f') + 'x'"
     },
     {
      "value": "1.01x",
@@ -4682,21 +4766,21 @@
      "expr": "f(min(o['Y_cpu'] for j in load('results/fillbench/2026-12-16-spin-handoff/scored-reads.json')['jobs'].values() for o in j['orders'].values()), '.2f') + 'x'"
     },
     {
-     "value": "3.26x",
-     "expr": "f(max(o['Y_cpu'] for j in load('results/fillbench/2026-12-16-spin-handoff/scored-reads.json')['jobs'].values() for o in j['orders'].values()), '.2f') + 'x'"
+     "value": "3.27x",
+     "expr": "up(max(o['Y_cpu'] for j in load('results/fillbench/2026-12-16-spin-handoff/scored-reads.json')['jobs'].values() for o in j['orders'].values()), '.2f') + 'x'"
     },
     {
      "value": "0.99x",
      "expr": "f(min(o['Y_ops'] for j in load('results/fillbench/2026-12-16-spin-handoff/scored-reads.json')['jobs'].values() for o in j['orders'].values()), '.2f') + 'x'"
     },
     {
-     "value": "1.26x",
-     "expr": "f(max(o['Y_ops'] for j in load('results/fillbench/2026-12-16-spin-handoff/scored-reads.json')['jobs'].values() for o in j['orders'].values()), '.2f') + 'x'"
+     "value": "1.25x",
+     "expr": "down(max(o['Y_ops'] for j in load('results/fillbench/2026-12-16-spin-handoff/scored-reads.json')['jobs'].values() for o in j['orders'].values()), '.2f') + 'x'"
     }
    ]
   },
   {
-   "text": "Dec 16 note: on these Linux runners RocksDB was built for rustc's default x86 target, so its CRC32C ran in software, and the other runner ratios to RocksDB above were not rerun with a hardware-CRC build; on Dec 16 that rebuild changed RocksDB's fill and YCSB A and B rates by +1.4% to +19.1%, each inside its job's noise, so those ratios may flatter this engine. The Dec 11 B, C and D comparison was rerun with it and main's code, with 40M-operation run phases, and gave the same throughput verdicts: on the same CPU model C was 0.87x RocksDB's (RocksDB faster) and B 1.13x, and D was 1.10x to 1.27x on two AMD EPYC models ([rerun](results/2026-12-16-rocksdb-reads-hwcrc-long/outcome.md)) ([audit](docs/rocksdb-build-audit.md))",
+   "text": "Dec 16 note: on these Linux runners RocksDB was built for rustc's default x86 target, so its CRC32C ran in software, and the other runner ratios to RocksDB above were not rerun with a hardware-CRC build; on Dec 16 that rebuild changed RocksDB's fill and YCSB A and B rates by +1.4% to +19.1%, each inside its job's noise, so those ratios may flatter this engine. The Dec 11 B, C and D comparison was rerun with it and main's code, with 40M-operation run phases, and gave the same throughput verdicts: on the same CPU model C was 0.87x RocksDB's (RocksDB faster) and B 1.13x, and D was 1.09x to 1.27x on two AMD EPYC models ([rerun](results/2026-12-16-rocksdb-reads-hwcrc-long/outcome.md)) ([audit](docs/rocksdb-build-audit.md))",
    "checks": [
     {
      "value": "Dec 16",
@@ -4727,8 +4811,8 @@
      "expr": "'B ' + (f(min([o['rate'] for j in ['49798925338'] for o in load('results/2026-12-16-rocksdb-reads-hwcrc-long/scored.json')['jobs'][j]['orders'].values()]), '.2f') + 'x' if f(min([o['rate'] for j in ['49798925338'] for o in load('results/2026-12-16-rocksdb-reads-hwcrc-long/scored.json')['jobs'][j]['orders'].values()]), '.2f') == f(max([o['rate'] for j in ['49798925338'] for o in load('results/2026-12-16-rocksdb-reads-hwcrc-long/scored.json')['jobs'][j]['orders'].values()]), '.2f') else 'spread')"
     },
     {
-     "value": "1.10x to 1.27x on two AMD EPYC models",
-     "expr": "f(min([o['rate'] for j in ['49799077404', '49799114564'] for o in load('results/2026-12-16-rocksdb-reads-hwcrc-long/scored.json')['jobs'][j]['orders'].values()]), '.2f') + 'x to ' + f(max([o['rate'] for j in ['49799077404', '49799114564'] for o in load('results/2026-12-16-rocksdb-reads-hwcrc-long/scored.json')['jobs'][j]['orders'].values()]), '.2f') + 'x' + ' on two AMD EPYC models'"
+     "value": "1.09x to 1.27x on two AMD EPYC models",
+     "expr": "down(min([o['rate'] for j in ['49799077404', '49799114564'] for o in load('results/2026-12-16-rocksdb-reads-hwcrc-long/scored.json')['jobs'][j]['orders'].values()]), '.2f') + 'x to ' + down(max([o['rate'] for j in ['49799077404', '49799114564'] for o in load('results/2026-12-16-rocksdb-reads-hwcrc-long/scored.json')['jobs'][j]['orders'].values()]), '.2f') + 'x' + ' on two AMD EPYC models'"
     },
     {
      "value": "2026-12-16-rocksdb-reads-hwcrc-long",
@@ -4746,7 +4830,7 @@
    ]
   },
   {
-   "text": "Dec 16 note: later runner runs in this README ran RocksDB with its statistics off (Dec 11 and Dec 16), so the first sentence no longer covers every run. On the runners before Dec 16, RocksDB's CRC32C ran in software; the statistics comparisons above set RocksDB against itself in one build, so they stand, but its absolute rates and latencies there come from that build ([audit](docs/rocksdb-build-audit.md)).",
+   "text": "Dec 16 note: later runner runs in this README ran RocksDB with its statistics off (Dec 11, Dec 16, Dec 17 and the Dec 23 and Dec 24 amplification jobs), so the first sentence no longer covers every run. On the runners before Dec 16, RocksDB's CRC32C ran in software; the statistics comparisons above set RocksDB against itself in one build, so they stand, but its absolute rates and latencies there come from that build ([audit](docs/rocksdb-build-audit.md)).",
    "checks": [
     {
      "value": "Dec 16",
@@ -4755,6 +4839,10 @@
     {
      "value": "Dec 11",
      "why": "date of the runner YCSB runs with RocksDB's statistics off (results/2026-12-11-read-path-runner/, 2026-12-11-cache-lock-arms/)"
+    },
+    {
+     "value": "Dec 17 and the Dec 23 and Dec 24",
+     "why": "dates of results/2026-12-17-aef-at-vcpus/ and results/amp-20/2026-12-23-scored/ and 2026-12-24-retry/, whose job.sh pass --rocksdb-stats off"
     }
    ]
   },
@@ -4772,7 +4860,7 @@
    ]
   },
   {
-   "text": "Since then (Dec 16), a synced follower parks at once instead of spinning, while the next leader still spins for the writer lock. On 3 more runners (6 rounds, every order of this build, the spinning one and the one before it), CPU per synced write fell to 0.46x to 0.60x of the spinning build's, still 1.27x to 1.44x the build before the spin, and unsynced fills of 1000 B values did not change (the published 100 B fill was not rerun). The cost: on the Xeon 6975P-C, synced writes/s fell to 0.81x to 0.94x of the spinning build's in all 6 rounds, giving back most of the spin's synced gain there. The merge rule, fixed before the run, did not catch it, because that job's noise floor was 38.8%, set by outliers in the unsynced fillseq cell",
+   "text": "Since then (Dec 16), a synced follower parks at once instead of spinning, while the next leader still spins for the writer lock. On 3 more runners (6 rounds, every order of this build, the spinning one and the one before it), CPU per synced write fell to 0.46x to 0.60x of the spinning build's, still 1.27x to 1.44x the build before the spin, and unsynced fills of 1000 B values did not change (the published 100 B fill was not rerun). The cost: on the Xeon 6975P-C, synced writes/s fell to 0.80x to 0.94x of the spinning build's in all 6 rounds, giving back most of the spin's synced gain there. The merge rule, fixed before the run, did not catch it, because that job's noise floor was 38.8%, set by outliers in the unsynced fillseq cell",
    "checks": [
     {
      "value": "Dec 16",
@@ -4811,8 +4899,8 @@
      "why": "runner CPU of job 49787459011 (its machine.txt; score.py checks it)"
     },
     {
-     "value": "0.81x",
-     "expr": "f(min([load('results/fillbench/2026-12-16-sync-skip/runner/49787459011/rows/r%d-%s-%s-Y.json' % (n, q, 'c'))['load']['writes_per_sec'] / load('results/fillbench/2026-12-16-sync-skip/runner/49787459011/rows/r%d-%s-%s-Y.json' % (n, q, 'b'))['load']['writes_per_sec'] for n, q in [(1, 'bcp'), (2, 'cbp'), (3, 'pbc'), (4, 'pcb'), (5, 'bpc'), (6, 'cpb')]]), '.2f') + 'x'"
+     "value": "0.80x",
+     "expr": "down(min([load('results/fillbench/2026-12-16-sync-skip/runner/49787459011/rows/r%d-%s-%s-Y.json' % (n, q, 'c'))['load']['writes_per_sec'] / load('results/fillbench/2026-12-16-sync-skip/runner/49787459011/rows/r%d-%s-%s-Y.json' % (n, q, 'b'))['load']['writes_per_sec'] for n, q in [(1, 'bcp'), (2, 'cbp'), (3, 'pbc'), (4, 'pcb'), (5, 'bpc'), (6, 'cpb')]]), '.2f') + 'x'"
     },
     {
      "value": "0.94x",
@@ -4932,7 +5020,7 @@
    ]
   },
   {
-   "text": "| 10-node cluster at 5M writes/s aggregate (Mar to May item) | 5M writes/s | not measured: this project has no 10 machines. At replication factor 3, 5M client writes/s is about 1.5M replica writes/s per node; one unreplicated node wrote 322k to 547k per second on 4 vCPUs (Dec 22, fillrandom), so even free networking on these runners would fall 2.7x to 4.7x short per node. Exploration (Dec 22, 6 jobs, unscored): 3 replicated nodes and their load client on one 4-vCPU runner reached at most 82,960 writes/s, at 12 shards | not measured; open ([notes](docs/cluster-throughput.md)) |",
+   "text": "| 10-node cluster at 5M writes/s aggregate (Mar to May item) | 5M writes/s | not measured: this project has no 10 machines. At replication factor 3, 5M client writes/s is about 1.5M replica writes/s per node; one unreplicated node wrote 416k to 617k per second on 4 vCPUs (Dec 24, fillrandom, the median of each of 6 runners; main's code on Dec 29: 434k to 508k), so even free networking on these runners would fall 2.43x to 3.60x short per node. Exploration (Dec 22, 6 jobs, unscored): 3 replicated nodes and their load client on one 4-vCPU runner reached at most 82,959 writes/s, at 12 shards | not measured; open ([notes](docs/cluster-throughput.md)) |",
    "checks": [
     {
      "value": "10-node",
@@ -4955,24 +5043,36 @@
      "expr": "str(5 * 3 / 10) + 'M'"
     },
     {
-     "value": "322k",
-     "expr": "k(min(v['variants']['base']['min'] for v in load('results/fillbench/2026-12-22-fill-500k-2/explore/summary.json').values()))"
-    },
-    {
-     "value": "547k",
-     "expr": "k(max(v['variants']['base']['max'] for v in load('results/fillbench/2026-12-22-fill-500k-2/explore/summary.json').values()))"
-    },
-    {
      "value": "4 vCPUs",
      "why": "ubuntu-latest runner size, the single-node row's definition (PR 170)"
     },
     {
-     "value": "Dec 22",
-     "why": "date of the single-node exploration and of the cluster jobs"
+     "value": "416k to 617k",
+     "expr": "kdown(min(j['c_R_median'] for j in load('results/fillbench/2026-12-24-fill-500k-retry/scored.json')['jobs'])) + ' to ' + kdown(max(j['c_R_median'] for j in load('results/fillbench/2026-12-24-fill-500k-retry/scored.json')['jobs']))"
     },
     {
-     "value": "2.7x to 4.7x",
-     "expr": "str(round(1.5e6 / max(v['variants']['base']['max'] for v in load('results/fillbench/2026-12-22-fill-500k-2/explore/summary.json').values()), 1)) + 'x to ' + str(round(1.5e6 / min(v['variants']['base']['min'] for v in load('results/fillbench/2026-12-22-fill-500k-2/explore/summary.json').values()), 1)) + 'x'"
+     "value": "Dec 24",
+     "why": "date of the scored single-node retry (results/fillbench/2026-12-24-fill-500k-retry/), PR 194, now main"
+    },
+    {
+     "value": "6 runners",
+     "expr": "str(len(load('results/fillbench/2026-12-24-fill-500k-retry/scored.json')['jobs'])) + ' runners'"
+    },
+    {
+     "value": "Dec 29",
+     "why": "date of the leader-spin A/B, whose B build was main (results/fillbench/2026-12-29-leader-spin/)"
+    },
+    {
+     "value": "434k to 508k",
+     "expr": "kdown(min(j['b_R_median'] for j in load('results/fillbench/2026-12-29-leader-spin/scored.json')['jobs'])) + ' to ' + kdown(max(j['b_R_median'] for j in load('results/fillbench/2026-12-29-leader-spin/scored.json')['jobs']))"
+    },
+    {
+     "value": "2.43x to 3.60x",
+     "expr": "up(1.5e6 / max(j['c_R_median'] for j in load('results/fillbench/2026-12-24-fill-500k-retry/scored.json')['jobs']), '.2f') + 'x to ' + up(1.5e6 / min(j['c_R_median'] for j in load('results/fillbench/2026-12-24-fill-500k-retry/scored.json')['jobs']), '.2f') + 'x'"
+    },
+    {
+     "value": "Dec 22",
+     "why": "date of the cluster exploration jobs"
     },
     {
      "value": "6 jobs",
@@ -4987,8 +5087,8 @@
      "why": "ubuntu-latest runners; each job's machine.txt records nproc"
     },
     {
-     "value": "82,960",
-     "expr": "'{:,}'.format(round(load('results/cluster/2026-12-22-explore/summary.json')['max_ok_per_sec']))"
+     "value": "82,959",
+     "expr": "down(load('results/cluster/2026-12-22-explore/summary.json')['max_ok_per_sec'], ',.0f')"
     },
     {
      "value": "12 shards",
@@ -5014,7 +5114,7 @@
    ]
   },
   {
-   "text": "main ran at 293k to 431k writes/s and the change at 417k to 618k (both with round-robin file picking, the default until PR 193), at 500k or more in 2 of the 6 jobs (618k on a Xeon 6975P-C, 514k on an EPYC 9V45) and under it in the other 4 (417k to 484k, on a Xeon 8573C, an EPYC 7763 and two EPYC 9V74), so the row is still not met; the change was faster than main on fillrandom in every job and order (1.19x to 1.49x) with fillseq level (0.98x to 1.10x), and it is on main.",
+   "text": "main ran at 293k to 431k writes/s and the change at 416k to 617k (both with round-robin file picking, the default until PR 193), at 500k or more in 2 of the 6 jobs (617k on a Xeon 6975P-C, 514k on an EPYC 9V45) and under it in the other 4 (417k to 484k, on a Xeon 8573C, an EPYC 7763 and two EPYC 9V74), so the row is still not met; the change was faster than main on fillrandom in every job and order (1.18x to 1.48x) with fillseq level (0.98x to 1.10x), and it is on main.",
    "checks": [
     {
      "value": "293k",
@@ -5025,8 +5125,8 @@
      "expr": "k(max(j['b_R_median'] for j in load('results/fillbench/2026-12-24-fill-500k-retry/scored.json')['jobs']))"
     },
     {
-     "value": "417k to 618k",
-     "expr": "k(min(j['c_R_median'] for j in load('results/fillbench/2026-12-24-fill-500k-retry/scored.json')['jobs'])) + ' to ' + k(max(j['c_R_median'] for j in load('results/fillbench/2026-12-24-fill-500k-retry/scored.json')['jobs']))"
+     "value": "416k to 617k",
+     "expr": "kdown(min(j['c_R_median'] for j in load('results/fillbench/2026-12-24-fill-500k-retry/scored.json')['jobs'])) + ' to ' + kdown(max(j['c_R_median'] for j in load('results/fillbench/2026-12-24-fill-500k-retry/scored.json')['jobs']))"
     },
     {
      "value": "500k",
@@ -5037,8 +5137,8 @@
      "expr": "str(load('results/fillbench/2026-12-24-fill-500k-retry/scored.json')['jobs_at_target']) + ' of the ' + str(len(load('results/fillbench/2026-12-24-fill-500k-retry/scored.json')['jobs'])) + ' jobs' if not load('results/fillbench/2026-12-24-fill-500k-retry/scored.json')['row_met'] else 'row met'"
     },
     {
-     "value": "618k on a Xeon 6975P-C",
-     "expr": "' '.join(k(j['c_R_median']) for j in [j for j in load('results/fillbench/2026-12-24-fill-500k-retry/scored.json')['jobs'] if '6975P-C' in j['cpu']] if j['row_met_here']) + ' on a Xeon 6975P-C'"
+     "value": "617k on a Xeon 6975P-C",
+     "expr": "' '.join(kdown(j['c_R_median']) for j in [j for j in load('results/fillbench/2026-12-24-fill-500k-retry/scored.json')['jobs'] if '6975P-C' in j['cpu']] if j['row_met_here']) + ' on a Xeon 6975P-C'"
     },
     {
      "value": "514k on an EPYC 9V45",
@@ -5053,8 +5153,8 @@
      "expr": "k(min(j['c_R_median'] for j in load('results/fillbench/2026-12-24-fill-500k-retry/scored.json')['jobs'] if not j['row_met_here'])) + ' to ' + k(max(j['c_R_median'] for j in load('results/fillbench/2026-12-24-fill-500k-retry/scored.json')['jobs'] if not j['row_met_here']))"
     },
     {
-     "value": "1.19x to 1.49x",
-     "expr": "f(min(o['R'] for j in load('results/fillbench/2026-12-24-fill-500k-retry/scored.json')['jobs'] for o in j['orders'].values()), '.2f') + 'x to ' + f(max(o['R'] for j in load('results/fillbench/2026-12-24-fill-500k-retry/scored.json')['jobs'] for o in j['orders'].values()), '.2f') + 'x' if load('results/fillbench/2026-12-24-fill-500k-retry/scored.json')['merge_rules_1_2'] else 'rules failed'"
+     "value": "1.18x to 1.48x",
+     "expr": "down(min(o['R'] for j in load('results/fillbench/2026-12-24-fill-500k-retry/scored.json')['jobs'] for o in j['orders'].values()), '.2f') + 'x to ' + down(max(o['R'] for j in load('results/fillbench/2026-12-24-fill-500k-retry/scored.json')['jobs'] for o in j['orders'].values()), '.2f') + 'x' if load('results/fillbench/2026-12-24-fill-500k-retry/scored.json')['merge_rules_1_2'] else 'rules failed'"
     },
     {
      "value": "0.98x to 1.10x",
@@ -5096,11 +5196,11 @@
    ]
   },
   {
-   "text": "an unscored exploration first measured 0.98x to 1.16x over main in 15 paired rounds, and 6 scored jobs then put it at a paired median of 1.08x (faster than main in 33 of 36 rounds), with main at 435k to 509k writes/s and the change at 469k to 533k, at 500k or more in 2 of the 6 jobs (both on EPYC 9V45s), so the row is still not met.",
+   "text": "an unscored exploration first measured 0.98x to 1.15x over main in 15 paired rounds, and 6 scored jobs then put it at a paired median of 1.08x (faster than main in 33 of 36 rounds), with main at 435k to 509k writes/s and the change at 469k to 533k, at 500k or more in 2 of the 6 jobs (both on EPYC 9V45s), so the row is still not met.",
    "checks": [
     {
-     "value": "0.98x to 1.16x",
-     "expr": "f(load('results/fillbench/2026-12-29-leader-spin/explore/table.json')['lmax_over_base']['min'], '.2f') + 'x to ' + f(load('results/fillbench/2026-12-29-leader-spin/explore/table.json')['lmax_over_base']['max'], '.2f') + 'x'"
+     "value": "0.98x to 1.15x",
+     "expr": "down(load('results/fillbench/2026-12-29-leader-spin/explore/table.json')['lmax_over_base']['min'], '.2f') + 'x to ' + down(load('results/fillbench/2026-12-29-leader-spin/explore/table.json')['lmax_over_base']['max'], '.2f') + 'x'"
     },
     {
      "value": "15 paired rounds",
@@ -5162,7 +5262,7 @@
    ]
   },
   {
-   "text": "Since Dec 24 the default file pick is min-overlap ([why](docs/amplification.md#the-default-becomes-min-overlap-dec-24)); every figure in this README from before that date that says \"the default\" ran round-robin. The switch was made for the amplification target: one thread with min-overlap is the configuration inside 1.20x of RocksDB in every Dec 23 run. It was not made by the rule fixed on Dec 10 (min-overlap's write amplification below 0.95x round-robin's on A and F, in both passes and both orders). The Dec 23 pairs meet that at 1,000,000 operations (11 of 12 pairs below 0.95x, median 0.878x) and do not meet it at 10,000,000 (5 of 12, median 0.973x). Nothing here claims that min-overlap writes less or runs faster than round-robin at 10,000,000 operations.",
+   "text": "Since Dec 24 the default file pick is min-overlap ([why](docs/amplification.md#the-default-becomes-min-overlap-dec-24)); every figure in this README from before that date that says \"the default\" ran round-robin. The switch was made for the amplification target: one thread with min-overlap is the configuration inside 1.20x of RocksDB in every Dec 23 run. It was not made by the rule fixed on Dec 10 (min-overlap's write amplification below 0.95x round-robin's on A and F, in both passes and both orders). The Dec 23 pairs do not meet it either: at 1,000,000 operations 11 of 12 pairs are below 0.95x (median 0.878x, the twelfth at 0.977x), at 10,000,000 5 of 12 (median 0.974x), and min-overlap ran first in only 2 of the 12, so both orders were not tested. Nothing here claims that min-overlap writes less or runs faster than round-robin at 10,000,000 operations.",
    "checks": [
     {
      "value": "Dec 24",
@@ -5202,20 +5302,28 @@
     },
     {
      "value": "0.878x",
-     "expr": "f(median([load('results/amp-20/2026-12-23-scored/scored/' + j + '/rows/1000000-lsm-1-min.json')['run']['after_settle']['process_write_amplification'] / load('results/amp-20/2026-12-23-scored/scored/' + j + '/rows/1000000-lsm-1-rr.json')['run']['after_settle']['process_write_amplification'] for j in ['a-1', 'a-2', 'a-3', 'a-4-2', 'a-5', 'a-6', 'f-1', 'f-2', 'f-3', 'f-4', 'f-5', 'f-6']]), '.3f') + 'x'"
+     "expr": "up(median([load('results/amp-20/2026-12-23-scored/scored/' + j + '/rows/1000000-lsm-1-min.json')['run']['after_settle']['process_write_amplification'] / load('results/amp-20/2026-12-23-scored/scored/' + j + '/rows/1000000-lsm-1-rr.json')['run']['after_settle']['process_write_amplification'] for j in ['a-1', 'a-2', 'a-3', 'a-4-2', 'a-5', 'a-6', 'f-1', 'f-2', 'f-3', 'f-4', 'f-5', 'f-6']]), '.3f') + 'x'"
+    },
+    {
+     "value": "0.977x",
+     "expr": "up(max([load('results/amp-20/2026-12-23-scored/scored/' + j + '/rows/1000000-lsm-1-min.json')['run']['after_settle']['process_write_amplification'] / load('results/amp-20/2026-12-23-scored/scored/' + j + '/rows/1000000-lsm-1-rr.json')['run']['after_settle']['process_write_amplification'] for j in ['a-1', 'a-2', 'a-3', 'a-4-2', 'a-5', 'a-6', 'f-1', 'f-2', 'f-3', 'f-4', 'f-5', 'f-6']]), '.3f') + 'x'"
     },
     {
      "value": "5 of 12",
      "expr": "str(sum(r < 0.95 for r in [load('results/amp-20/2026-12-23-scored/scored/' + j + '/rows/10000000-lsm-1-min.json')['run']['after_settle']['process_write_amplification'] / load('results/amp-20/2026-12-23-scored/scored/' + j + '/rows/10000000-lsm-1-rr.json')['run']['after_settle']['process_write_amplification'] for j in ['a-1', 'a-2', 'a-3', 'a-4-2', 'a-5', 'a-6', 'f-1', 'f-2', 'f-3', 'f-4', 'f-5', 'f-6']])) + ' of ' + str(len([load('results/amp-20/2026-12-23-scored/scored/' + j + '/rows/10000000-lsm-1-min.json')['run']['after_settle']['process_write_amplification'] / load('results/amp-20/2026-12-23-scored/scored/' + j + '/rows/10000000-lsm-1-rr.json')['run']['after_settle']['process_write_amplification'] for j in ['a-1', 'a-2', 'a-3', 'a-4-2', 'a-5', 'a-6', 'f-1', 'f-2', 'f-3', 'f-4', 'f-5', 'f-6']]))"
     },
     {
-     "value": "0.973x",
-     "expr": "f(median([load('results/amp-20/2026-12-23-scored/scored/' + j + '/rows/10000000-lsm-1-min.json')['run']['after_settle']['process_write_amplification'] / load('results/amp-20/2026-12-23-scored/scored/' + j + '/rows/10000000-lsm-1-rr.json')['run']['after_settle']['process_write_amplification'] for j in ['a-1', 'a-2', 'a-3', 'a-4-2', 'a-5', 'a-6', 'f-1', 'f-2', 'f-3', 'f-4', 'f-5', 'f-6']]), '.3f') + 'x'"
+     "value": "0.974x",
+     "expr": "up(median([load('results/amp-20/2026-12-23-scored/scored/' + j + '/rows/10000000-lsm-1-min.json')['run']['after_settle']['process_write_amplification'] / load('results/amp-20/2026-12-23-scored/scored/' + j + '/rows/10000000-lsm-1-rr.json')['run']['after_settle']['process_write_amplification'] for j in ['a-1', 'a-2', 'a-3', 'a-4-2', 'a-5', 'a-6', 'f-1', 'f-2', 'f-3', 'f-4', 'f-5', 'f-6']]), '.3f') + 'x'"
+    },
+    {
+     "value": "2 of the 12",
+     "why": "jobs where min-overlap ran before round-robin (docs/amplification.md, the Dec 23 pick table's note)"
     }
    ]
   },
   {
-   "text": "write amplification misses its target (on Dec 23 at the smaller of its two run sizes, in the Dec 24 retry at the larger with round-robin file picking; space amplification meets it at both), and some",
+   "text": "write amplification misses its target (on Dec 23 at the smaller of its two run sizes, in the Dec 24 retry at the larger with round-robin file picking; space amplification meets it at both), and backup",
    "checks": [
     {
      "value": "Dec 23",
@@ -5647,6 +5755,15 @@
     {
      "value": "PR 201",
      "why": "pull request number"
+    }
+   ]
+  },
+  {
+   "text": "it was not profiled on the laptop (a Linux runner's profile, Dec 11, is in the YCSB row at the top)",
+   "checks": [
+    {
+     "value": "Dec 11",
+     "why": "date of the runner's off-CPU profile (results/2026-12-11-read-path-runner/), described in the headline YCSB row"
     }
    ]
   }
