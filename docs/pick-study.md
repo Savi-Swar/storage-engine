@@ -1,5 +1,7 @@
 # Pick study: how compaction picks behave at 4 threads
 
+> Dated working record (written 2026-12-24), not a current claim: its figures describe that date and are not kept current.
+
 ## The question
 
 The engine picks a compaction from the level with the highest score
