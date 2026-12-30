@@ -1,0 +1,2054 @@
+{
+ "baseline": {
+  "49840427726": {
+   "cells": {
+    "C4": {
+     "floors": {
+      "rate": 0.043018397486281515,
+      "read_p99": 0.0789093825180433
+     },
+     "rates": {
+      "l": {
+       "l_first": 1215314.1087701905,
+       "o_first": 1206922.9800703858
+      },
+      "o": {
+       "l_first": 1306558.0169829838,
+       "o_first": 1301598.6387190807
+      }
+     },
+     "ratios": {
+      "rate": {
+       "l_first": 0.9383803566604697,
+       "o_first": 0.938552323958282
+      },
+      "read_p99": {
+       "l_first": 1.0180790960451978,
+       "o_first": 1.0227452219238666
+      }
+     },
+     "run_secs": {
+      "max": 33.556461331,
+      "min": 30.377896179
+     },
+     "scored": true,
+     "verdicts": {
+      "rate": "RocksDB faster",
+      "read_p99": "no difference beyond the noise"
+     }
+    },
+    "C8": {
+     "floors": {
+      "rate": 0.07360198076063047,
+      "read_p99": 0.302491848395106
+     },
+     "rates": {
+      "l": {
+       "l_first": 1284379.1799602646,
+       "o_first": 1260464.1454673863
+      },
+      "o": {
+       "l_first": 1299096.7048497107,
+       "o_first": 1298429.1197549058
+      }
+     },
+     "ratios": {
+      "rate": {
+       "l_first": 0.9796597903393889,
+       "o_first": 0.972186368220798
+      },
+      "read_p99": {
+       "l_first": 16.400414606920744,
+       "o_first": 15.594308816669258
+      }
+     },
+     "run_secs": {
+      "max": 31.955442631,
+      "min": 29.657506428
+     },
+     "scored": true,
+     "verdicts": {
+      "rate": "no difference beyond the noise",
+      "read_p99": "this engine's read p99 higher"
+     }
+    }
+   },
+   "cpu": "INTEL(R) XEON(R) PLATINUM 8573C",
+   "failed_runs": 0,
+   "rows": 24,
+   "summary_matches": true,
+   "workload": "C"
+  },
+  "49840530263": {
+   "cells": {
+    "C4": {
+     "floors": {
+      "rate": 0.07616134408343055,
+      "read_p99": 0.08029475289035697
+     },
+     "rates": {
+      "l": {
+       "l_first": 1125573.902426142,
+       "o_first": 1180859.6588173127
+      },
+      "o": {
+       "l_first": 1261223.6414029489,
+       "o_first": 1271618.6886695034
+      }
+     },
+     "ratios": {
+      "rate": {
+       "l_first": 0.8924459274915637,
+       "o_first": 0.9286271657841455
+      },
+      "read_p99": {
+       "l_first": 1.052362874721822,
+       "o_first": 1.0107483541582696
+      }
+     },
+     "run_secs": {
+      "max": 36.225698049,
+      "min": 30.755562488
+     },
+     "scored": true,
+     "verdicts": {
+      "rate": "no difference beyond the noise",
+      "read_p99": "no difference beyond the noise"
+     }
+    },
+    "C8": {
+     "floors": {
+      "rate": 0.09278048924696528,
+      "read_p99": 0.11247415575465194
+     },
+     "rates": {
+      "l": {
+       "l_first": 1121639.702626042,
+       "o_first": 1130218.8758010305
+      },
+      "o": {
+       "l_first": 1314895.069946757,
+       "o_first": 1317087.3378290674
+      }
+     },
+     "ratios": {
+      "rate": {
+       "l_first": 0.8602808274747257,
+       "o_first": 0.859063449490985
+      },
+      "read_p99": {
+       "l_first": 16.187319090282564,
+       "o_first": 17.06338958180484
+      }
+     },
+     "run_secs": {
+      "max": 36.204642391,
+      "min": 29.765652562
+     },
+     "scored": true,
+     "verdicts": {
+      "rate": "RocksDB faster",
+      "read_p99": "this engine's read p99 higher"
+     }
+    }
+   },
+   "cpu": "Intel(R) Xeon(R) 6975P-C",
+   "failed_runs": 0,
+   "rows": 24,
+   "summary_matches": true,
+   "workload": "C"
+  },
+  "49898032217": {
+   "cells": {
+    "B4": {
+     "floors": {
+      "rate": 0.08962027585064636,
+      "read_p99": 0.11423908608731133
+     },
+     "rates": {
+      "l": {
+       "l_first": 1072900.3115198857,
+       "o_first": 1049340.0351652636
+      },
+      "o": {
+       "l_first": 1199908.7483555798,
+       "o_first": 1181878.6273808682
+      }
+     },
+     "ratios": {
+      "rate": {
+       "l_first": 0.884791246182215,
+       "o_first": 0.8878576960907398
+      },
+      "read_p99": {
+       "l_first": 1.3397648133348554,
+       "o_first": 1.3391979018686484
+      }
+     },
+     "run_secs": {
+      "max": 39.732609563,
+      "min": 32.564537444
+     },
+     "scored": true,
+     "verdicts": {
+      "rate": "RocksDB faster",
+      "read_p99": "this engine's read p99 higher"
+     }
+    },
+    "B8": {
+     "floors": {
+      "rate": 0.05614092052146609,
+      "read_p99": 0.14490502455013354
+     },
+     "rates": {
+      "l": {
+       "l_first": 995349.1651337976,
+       "o_first": 982139.5609619154
+      },
+      "o": {
+       "l_first": 893926.4457392143,
+       "o_first": 904798.6533897204
+      }
+     },
+     "ratios": {
+      "rate": {
+       "l_first": 1.1134575667584303,
+       "o_first": 1.0826673991100826
+      },
+      "read_p99": {
+       "l_first": 7.4001787509775445,
+       "o_first": 8.110067257392975
+      }
+     },
+     "run_secs": {
+      "max": 45.537565359,
+      "min": 39.31729429
+     },
+     "scored": true,
+     "verdicts": {
+      "rate": "this engine faster",
+      "read_p99": "this engine's read p99 higher"
+     }
+    }
+   },
+   "cpu": "Intel(R) Xeon(R) 6975P-C",
+   "failed_runs": 0,
+   "rows": 24,
+   "summary_matches": true,
+   "workload": "B"
+  },
+  "49898126161": {
+   "cells": {
+    "D4": {
+     "floors": {
+      "rate": 0.04975497113982408,
+      "read_p99": 0.0618879104600445
+     },
+     "rates": {
+      "l": {
+       "l_first": 1069946.1220330142,
+       "o_first": 1052144.1328917611
+      },
+      "o": {
+       "l_first": 1188842.355475361,
+       "o_first": 1146865.117187231
+      }
+     },
+     "ratios": {
+      "rate": {
+       "l_first": 0.9014158679880421,
+       "o_first": 0.9332797818933254
+      },
+      "read_p99": {
+       "l_first": 1.247096274627893,
+       "o_first": 1.2488684058925192
+      }
+     },
+     "run_secs": {
+      "max": 38.199330421,
+      "min": 33.355390632
+     },
+     "scored": true,
+     "verdicts": {
+      "rate": "RocksDB faster",
+      "read_p99": "this engine's read p99 higher"
+     }
+    },
+    "D8": {
+     "floors": {
+      "rate": 0.05090208857702922,
+      "read_p99": 0.2502926465893369
+     },
+     "rates": {
+      "l": {
+       "l_first": 971300.6077213974,
+       "o_first": 965737.7873540554
+      },
+      "o": {
+       "l_first": 871881.9589899526,
+       "o_first": 859942.8542394358
+      }
+     },
+     "ratios": {
+      "rate": {
+       "l_first": 1.1370859793917842,
+       "o_first": 1.1226231471049117
+      },
+      "read_p99": {
+       "l_first": 2.3601437494652178,
+       "o_first": 2.349445787148929
+      }
+     },
+     "run_secs": {
+      "max": 47.123449593,
+      "min": 39.422896011
+     },
+     "scored": true,
+     "verdicts": {
+      "rate": "this engine faster",
+      "read_p99": "this engine's read p99 higher"
+     }
+    }
+   },
+   "cpu": "Intel(R) Xeon(R) 6975P-C",
+   "failed_runs": 0,
+   "rows": 24,
+   "summary_matches": true,
+   "workload": "D"
+  },
+  "49904278745": {
+   "cells": {
+    "B4": {
+     "floors": {
+      "rate": 0.14395914488334696,
+      "read_p99": 0.1940249145628928
+     },
+     "rates": {
+      "l": {
+       "l_first": 1314664.053661516,
+       "o_first": 1318121.5844051694
+      },
+      "o": {
+       "l_first": 1303433.5439759071,
+       "o_first": 1224958.2007099749
+      }
+     },
+     "ratios": {
+      "rate": {
+       "l_first": 1.008616096875451,
+       "o_first": 1.099671410861341
+      },
+      "read_p99": {
+       "l_first": 1.0502700915003857,
+       "o_first": 1.0398051207629315
+      }
+     },
+     "run_secs": {
+      "max": 33.370864232,
+      "min": 27.72153047
+     },
+     "scored": true,
+     "verdicts": {
+      "rate": "no difference beyond the noise",
+      "read_p99": "no difference beyond the noise"
+     }
+    },
+    "B8": {
+     "floors": {
+      "rate": 0.237455380224764,
+      "read_p99": 0.367816091954023
+     },
+     "rates": {
+      "l": {
+       "l_first": 1189437.1138249151,
+       "o_first": 1302648.2251672323
+      },
+      "o": {
+       "l_first": 984205.5453156275,
+       "o_first": 1093036.8335626195
+      }
+     },
+     "ratios": {
+      "rate": {
+       "l_first": 1.167268112109185,
+       "o_first": 1.088757815673131
+      },
+      "read_p99": {
+       "l_first": 1.119040849208606,
+       "o_first": 1.1798570500324888
+      }
+     },
+     "run_secs": {
+      "max": 41.65949323,
+      "min": 30.016074881
+     },
+     "scored": true,
+     "verdicts": {
+      "rate": "no difference beyond the noise",
+      "read_p99": "no difference beyond the noise"
+     }
+    }
+   },
+   "cpu": "AMD EPYC 9V45 96-Core Processor",
+   "failed_runs": 0,
+   "rows": 24,
+   "summary_matches": true,
+   "workload": "B"
+  },
+  "49904370061": {
+   "cells": {
+    "D4": {
+     "floors": {
+      "rate": 0.11180234246647157,
+      "read_p99": 0.043817962142569514
+     },
+     "rates": {
+      "l": {
+       "l_first": 1109993.8581090022,
+       "o_first": 1172667.11614964
+      },
+      "o": {
+       "l_first": 984340.4746881148,
+       "o_first": 1037694.7344433977
+      }
+     },
+     "ratios": {
+      "rate": {
+       "l_first": 1.1276523587640752,
+       "o_first": 1.1300694483899827
+      },
+      "read_p99": {
+       "l_first": 0.989709783744674,
+       "o_first": 1.002590883329285
+      }
+     },
+     "run_secs": {
+      "max": 41.481652848,
+      "min": 33.629437138
+     },
+     "scored": true,
+     "verdicts": {
+      "rate": "this engine faster",
+      "read_p99": "no difference beyond the noise"
+     }
+    },
+    "D8": {
+     "floors": {
+      "rate": 0.0734941910884869,
+      "read_p99": 0.11424112368318366
+     },
+     "rates": {
+      "l": {
+       "l_first": 988625.5639755224,
+       "o_first": 1015304.790845018
+      },
+      "o": {
+       "l_first": 758459.8418250579,
+       "o_first": 795335.2899031889
+      }
+     },
+     "ratios": {
+      "rate": {
+       "l_first": 1.3532712769699706,
+       "o_first": 1.2765745513047768
+      },
+      "read_p99": {
+       "l_first": 0.978520097923083,
+       "o_first": 0.9781506047600469
+      }
+     },
+     "run_secs": {
+      "max": 55.726222414,
+      "min": 38.313093656
+     },
+     "scored": true,
+     "verdicts": {
+      "rate": "this engine faster",
+      "read_p99": "no difference beyond the noise"
+     }
+    }
+   },
+   "cpu": "AMD EPYC 9V74 80-Core Processor",
+   "failed_runs": 0,
+   "rows": 24,
+   "summary_matches": true,
+   "workload": "D"
+  },
+  "49963570993": {
+   "cells": {
+    "A4": {
+     "floors": {
+      "rate": 0.10092614824241998,
+      "read_p99": 0.10459077070025663,
+      "update_p99": 0.32039406756973826
+     },
+     "rates": {
+      "l": {
+       "l_first": 384501.89291408245,
+       "o_first": 392169.0836022144
+      },
+      "o": {
+       "l_first": 403834.5439132014,
+       "o_first": 408255.5002511292
+      }
+     },
+     "ratios": {
+      "rate": {
+       "l_first": 0.9724720128239716,
+       "o_first": 0.9562924249947307
+      },
+      "read_p99": {
+       "l_first": 1.2001960445136366,
+       "o_first": 1.2091815414005131
+      },
+      "update_p99": {
+       "l_first": 0.7866578326224688,
+       "o_first": 0.774090601384303
+      }
+     },
+     "run_secs": {
+      "max": 45.92131434,
+      "min": 41.322101271
+     },
+     "scored": true,
+     "verdicts": {
+      "rate": "no difference beyond the noise",
+      "read_p99": "this engine's read p99 higher",
+      "update_p99": "no difference beyond the noise"
+     }
+    },
+    "A8": {
+     "floors": {
+      "rate": 0.08208699403911526,
+      "read_p99": 0.11762357793892626,
+      "update_p99": 0.3876637826460688
+     },
+     "rates": {
+      "l": {
+       "l_first": 373352.23407027137,
+       "o_first": 378722.6038543415
+      },
+      "o": {
+       "l_first": 341174.2374142021,
+       "o_first": 329340.0113296947
+      }
+     },
+     "ratios": {
+      "rate": {
+       "l_first": 1.0943154351276634,
+       "o_first": 1.1296833772226356
+      },
+      "read_p99": {
+       "l_first": 1.4659098542352387,
+       "o_first": 1.429203832177073
+      },
+      "update_p99": {
+       "l_first": 1.3184809653614586,
+       "o_first": 1.1369055577192482
+      }
+     },
+     "run_secs": {
+      "max": 53.849095835,
+      "min": 43.82602913
+     },
+     "scored": true,
+     "verdicts": {
+      "rate": "this engine faster",
+      "read_p99": "this engine's read p99 higher",
+      "update_p99": "no difference beyond the noise"
+     }
+    }
+   },
+   "cpu": "Intel(R) Xeon(R) 6975P-C",
+   "failed_runs": 0,
+   "rows": 24,
+   "summary_matches": true,
+   "workload": "A"
+  },
+  "49963597547": {
+   "cells": {
+    "E4": {
+     "floors": {
+      "insert_p99": 0.13917766368226764,
+      "rate": 0.1395794893110453,
+      "scan_p99": 0.11852296157450802
+     },
+     "rates": {
+      "l": {
+       "l_first": 90036.66020059815,
+       "o_first": 85333.76914995913
+      },
+      "o": {
+       "l_first": 79639.75618415033,
+       "o_first": 77318.06633114707
+      }
+     },
+     "ratios": {
+      "insert_p99": {
+       "l_first": 0.644579191324374,
+       "o_first": 0.6889525535709066
+      },
+      "rate": {
+       "l_first": 1.1270902683699968,
+       "o_first": 1.103671796245931
+      },
+      "scan_p99": {
+       "l_first": 0.9556717384990058,
+       "o_first": 0.969833850504733
+      }
+     },
+     "run_secs": {
+      "max": 52.824628096,
+      "min": 43.070081711
+     },
+     "scored": true,
+     "verdicts": {
+      "insert_p99": "this engine's insert p99 lower",
+      "rate": "no difference beyond the noise",
+      "scan_p99": "no difference beyond the noise"
+     }
+    },
+    "E8": {
+     "floors": {
+      "insert_p99": 0.27146372244533573,
+      "rate": 0.09070382293055175,
+      "scan_p99": 0.09575841485480528
+     },
+     "rates": {
+      "l": {
+       "l_first": 86783.23404896574,
+       "o_first": 88028.94914933652
+      },
+      "o": {
+       "l_first": 79748.2988052925,
+       "o_first": 77616.50598173549
+      }
+     },
+     "ratios": {
+      "insert_p99": {
+       "l_first": 0.05560060414348528,
+       "o_first": 0.057708296334437026
+      },
+      "rate": {
+       "l_first": 1.1022667735779874,
+       "o_first": 1.1454339939875227
+      },
+      "scan_p99": {
+       "l_first": 0.3074689785577427,
+       "o_first": 0.30575149230266174
+      }
+     },
+     "run_secs": {
+      "max": 54.618887828,
+      "min": 43.727628727
+     },
+     "scored": true,
+     "verdicts": {
+      "insert_p99": "this engine's insert p99 lower",
+      "rate": "this engine faster",
+      "scan_p99": "this engine's scan p99 lower"
+     }
+    }
+   },
+   "cpu": "Intel(R) Xeon(R) 6975P-C",
+   "failed_runs": 0,
+   "rows": 24,
+   "summary_matches": true,
+   "workload": "E"
+  },
+  "49963623252": {
+   "cells": {
+    "F4": {
+     "floors": {
+      "rate": 0.1033288300972182,
+      "read_p99": 0.06708898944193073,
+      "rmw_p99": 0.423867253082287
+     },
+     "rates": {
+      "l": {
+       "l_first": 358585.42855084524,
+       "o_first": 356974.38439454796
+      },
+      "o": {
+       "l_first": 378507.0661075865,
+       "o_first": 379616.90338605613
+      }
+     },
+     "ratios": {
+      "rate": {
+       "l_first": 0.9495036581773701,
+       "o_first": 0.9490250437501803
+      },
+      "read_p99": {
+       "l_first": 1.3263950661210937,
+       "o_first": 1.3175970948482798
+      },
+      "rmw_p99": {
+       "l_first": 0.863903927349681,
+       "o_first": 0.8569530421168642
+      }
+     },
+     "run_secs": {
+      "max": 49.459598311,
+      "min": 44.393348273
+     },
+     "scored": true,
+     "verdicts": {
+      "rate": "no difference beyond the noise",
+      "read_p99": "this engine's read p99 higher",
+      "rmw_p99": "no difference beyond the noise"
+     }
+    },
+    "F8": {
+     "floors": {
+      "rate": 0.03621909664926673,
+      "read_p99": 0.1038136324417601,
+      "rmw_p99": 0.3819017866544982
+     },
+     "rates": {
+      "l": {
+       "l_first": 333011.10406448884,
+       "o_first": 328077.9985891285
+      },
+      "o": {
+       "l_first": 283993.1644573998,
+       "o_first": 284635.23429213854
+      }
+     },
+     "ratios": {
+      "rate": {
+       "l_first": 1.1924956170467464,
+       "o_first": 1.1705187780963677
+      },
+      "read_p99": {
+       "l_first": 1.9847513812154698,
+       "o_first": 2.048934545706948
+      },
+      "rmw_p99": {
+       "l_first": 1.2803365607777246,
+       "o_first": 1.3232078377900665
+      }
+     },
+     "run_secs": {
+      "max": 61.799650961,
+      "min": 49.709753132
+     },
+     "scored": true,
+     "verdicts": {
+      "rate": "this engine faster",
+      "read_p99": "this engine's read p99 higher",
+      "rmw_p99": "no difference beyond the noise"
+     }
+    }
+   },
+   "cpu": "Intel(R) Xeon(R) 6975P-C",
+   "failed_runs": 0,
+   "rows": 24,
+   "summary_matches": true,
+   "workload": "F"
+  },
+  "49968659886": {
+   "cells": {
+    "A4": {
+     "floors": {
+      "rate": 0.05044002686061731,
+      "read_p99": 0.07757746727200605,
+      "update_p99": 0.2764600705707368
+     },
+     "rates": {
+      "l": {
+       "l_first": 381517.87470578006,
+       "o_first": 389703.19153078255
+      },
+      "o": {
+       "l_first": 395502.879445953,
+       "o_first": 395875.213792089
+      }
+     },
+     "ratios": {
+      "rate": {
+       "l_first": 0.9619418442076412,
+       "o_first": 0.9981069986514444
+      },
+      "read_p99": {
+       "l_first": 1.2015886058614078,
+       "o_first": 1.1842199948599335
+      },
+      "update_p99": {
+       "l_first": 0.8067870754803473,
+       "o_first": 0.8034461578249765
+      }
+     },
+     "run_secs": {
+      "max": 45.148251432,
+      "min": 42.660710829
+     },
+     "scored": true,
+     "verdicts": {
+      "rate": "no difference beyond the noise",
+      "read_p99": "this engine's read p99 higher",
+      "update_p99": "no difference beyond the noise"
+     }
+    },
+    "A8": {
+     "floors": {
+      "rate": 0.09912378917074119,
+      "read_p99": 0.25001534966537725,
+      "update_p99": 0.6446408393262044
+     },
+     "rates": {
+      "l": {
+       "l_first": 369577.6664302092,
+       "o_first": 360255.5085348891
+      },
+      "o": {
+       "l_first": 324251.3614438091,
+       "o_first": 329717.97292847704
+      }
+     },
+     "ratios": {
+      "rate": {
+       "l_first": 1.1080203400459268,
+       "o_first": 1.1324414562211031
+      },
+      "read_p99": {
+       "l_first": 1.5063723397768156,
+       "o_first": 1.4760985652705398
+      },
+      "update_p99": {
+       "l_first": 1.2418444236176196,
+       "o_first": 1.173887700660446
+      }
+     },
+     "run_secs": {
+      "max": 57.137196949,
+      "min": 45.103094845
+     },
+     "scored": true,
+     "verdicts": {
+      "rate": "this engine faster",
+      "read_p99": "this engine's read p99 higher",
+      "update_p99": "no difference beyond the noise"
+     }
+    }
+   },
+   "cpu": "Intel(R) Xeon(R) 6975P-C",
+   "failed_runs": 0,
+   "rows": 24,
+   "summary_matches": true,
+   "workload": "A"
+  },
+  "49968688245": {
+   "cells": {
+    "E4": {
+     "floors": {
+      "insert_p99": 0.09580176404209759,
+      "rate": 0.040829094299281866,
+      "scan_p99": 0.04823641241682646
+     },
+     "rates": {
+      "l": {
+       "l_first": 63151.36745604018,
+       "o_first": 63486.92961746906
+      },
+      "o": {
+       "l_first": 50262.3289442919,
+       "o_first": 49884.46749346997
+      }
+     },
+     "ratios": {
+      "insert_p99": {
+       "l_first": 0.6868019252469889,
+       "o_first": 0.6775728997531084
+      },
+      "rate": {
+       "l_first": 1.256435361879745,
+       "o_first": 1.2744375385379967
+      },
+      "scan_p99": {
+       "l_first": 0.8703001169922706,
+       "o_first": 0.8673009290720689
+      }
+     },
+     "run_secs": {
+      "max": 81.788188901,
+      "min": 62.760798223
+     },
+     "scored": true,
+     "verdicts": {
+      "insert_p99": "this engine's insert p99 lower",
+      "rate": "this engine faster",
+      "scan_p99": "this engine's scan p99 lower"
+     }
+    },
+    "E8": {
+     "floors": {
+      "insert_p99": 0.1068944036651063,
+      "rate": 0.07245519615558414,
+      "scan_p99": 0.05702372140087339
+     },
+     "rates": {
+      "l": {
+       "l_first": 62743.51724311852,
+       "o_first": 62636.226932954945
+      },
+      "o": {
+       "l_first": 49099.425792164126,
+       "o_first": 49799.863474520884
+      }
+     },
+     "ratios": {
+      "insert_p99": {
+       "l_first": 0.06536230511064761,
+       "o_first": 0.06886435505624501
+      },
+      "rate": {
+       "l_first": 1.2906537432521985,
+       "o_first": 1.25832812663709
+      },
+      "scan_p99": {
+       "l_first": 0.2795592335566322,
+       "o_first": 0.2853733315271837
+      }
+     },
+     "run_secs": {
+      "max": 82.281249121,
+      "min": 59.498188642
+     },
+     "scored": true,
+     "verdicts": {
+      "insert_p99": "this engine's insert p99 lower",
+      "rate": "this engine faster",
+      "scan_p99": "this engine's scan p99 lower"
+     }
+    }
+   },
+   "cpu": "Intel(R) Xeon(R) Platinum 8370C CPU @ 2.80GHz",
+   "failed_runs": 0,
+   "rows": 24,
+   "summary_matches": true,
+   "workload": "E"
+  },
+  "49968717483": {
+   "cells": {
+    "F4": {
+     "floors": {
+      "rate": 0.06104911127525963,
+      "read_p99": 0.14325634445394905,
+      "rmw_p99": 0.10263228229360123
+     },
+     "rates": {
+      "l": {
+       "l_first": 282881.34044513537,
+       "o_first": 277778.7550052534
+      },
+      "o": {
+       "l_first": 265441.9007897789,
+       "o_first": 268965.97704280884
+      }
+     },
+     "ratios": {
+      "rate": {
+       "l_first": 1.075922861089017,
+       "o_first": 1.0414897909537557
+      },
+      "read_p99": {
+       "l_first": 1.1115170591872294,
+       "o_first": 1.1058454519532364
+      },
+      "rmw_p99": {
+       "l_first": 0.5523374490521878,
+       "o_first": 0.5697338934614409
+      }
+     },
+     "run_secs": {
+      "max": 67.941765,
+      "min": 59.306479411
+     },
+     "scored": true,
+     "verdicts": {
+      "rate": "no difference beyond the noise",
+      "read_p99": "no difference beyond the noise",
+      "rmw_p99": "this engine's read-modify-write p99 lower"
+     }
+    },
+    "F8": {
+     "floors": {
+      "rate": 0.0842499994130053,
+      "read_p99": 0.1053878595460361,
+      "rmw_p99": 0.1266564482644885
+     },
+     "rates": {
+      "l": {
+       "l_first": 244981.85651019175,
+       "o_first": 260852.7512174533
+      },
+      "o": {
+       "l_first": 139257.8648676977,
+       "o_first": 141684.7258148068
+      }
+     },
+     "ratios": {
+      "rate": {
+       "l_first": 1.7417418468150914,
+       "o_first": 1.8990093878958976
+      },
+      "read_p99": {
+       "l_first": 0.8057347943950213,
+       "o_first": 0.7923621154673026
+      },
+      "rmw_p99": {
+       "l_first": 0.3472646951907022,
+       "o_first": 0.3164261899009423
+      }
+     },
+     "run_secs": {
+      "max": 124.626239222,
+      "min": 60.329627765
+     },
+     "scored": true,
+     "verdicts": {
+      "rate": "this engine faster",
+      "read_p99": "this engine's read p99 lower",
+      "rmw_p99": "this engine's read-modify-write p99 lower"
+     }
+    }
+   },
+   "cpu": "AMD EPYC 9V74 80-Core Processor",
+   "failed_runs": 0,
+   "rows": 24,
+   "summary_matches": true,
+   "workload": "F"
+  },
+  "49975478753": {
+   "cells": {
+    "A4": {
+     "floors": {
+      "rate": 0.051709592740002946,
+      "read_p99": 4.849806714140387,
+      "update_p99": 0.07960749084375644
+     },
+     "rates": {
+      "l": {
+       "l_first": 326875.33875996125,
+       "o_first": 334370.5615084342
+      },
+      "o": {
+       "l_first": 268621.97462853196,
+       "o_first": 267373.2313703641
+      }
+     },
+     "ratios": {
+      "rate": {
+       "l_first": 1.2325633442439086,
+       "o_first": 1.237031250440788
+      },
+      "read_p99": {
+       "l_first": 1.9548051360371062,
+       "o_first": 1.378836335072659
+      },
+      "update_p99": {
+       "l_first": 0.48516656239621225,
+       "o_first": 0.4835341180445181
+      }
+     },
+     "run_secs": {
+      "max": 64.594413095,
+      "min": 49.770092574
+     },
+     "scored": true,
+     "verdicts": {
+      "rate": "this engine faster",
+      "read_p99": "no difference beyond the noise",
+      "update_p99": "this engine's update p99 lower"
+     }
+    },
+    "A8": {
+     "floors": {
+      "rate": 0.05422327953554578,
+      "read_p99": 3.737142500701743,
+      "update_p99": 0.05888269463178818
+     },
+     "rates": {
+      "l": {
+       "l_first": 319417.5080317546,
+       "o_first": 325199.85014659294
+      },
+      "o": {
+       "l_first": 125628.8758496831,
+       "o_first": 125858.8081719113
+      }
+     },
+     "ratios": {
+      "rate": {
+       "l_first": 2.536751889551603,
+       "o_first": 2.5838465727595366
+      },
+      "read_p99": {
+       "l_first": 0.986705647022619,
+       "o_first": 0.7346856236194506
+      },
+      "update_p99": {
+       "l_first": 0.40336621443406184,
+       "o_first": 0.4128800219344225
+      }
+     },
+     "run_secs": {
+      "max": 136.63073564,
+      "min": 51.577459129
+     },
+     "scored": true,
+     "verdicts": {
+      "rate": "this engine faster",
+      "read_p99": "no difference beyond the noise",
+      "update_p99": "this engine's update p99 lower"
+     }
+    }
+   },
+   "cpu": "AMD EPYC 7763 64-Core Processor",
+   "failed_runs": 0,
+   "rows": 24,
+   "summary_matches": true,
+   "workload": "A"
+  }
+ },
+ "code_as_e833031": true,
+ "commit": "af94e371173faf9ee61d340969c26f7908f0e31d",
+ "failed_jobs": [],
+ "jobs": {
+  "52690836365": {
+   "c++": "c++ (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0",
+   "cells": {
+    "A4": {
+     "floors": {
+      "rate": 0.17631290132683694,
+      "read_p99": 0.25805011440370557,
+      "update_p99": 0.19610891434880082
+     },
+     "rates": {
+      "l": {
+       "l_first": 299507.4993677129,
+       "o_first": 307460.06483580975
+      },
+      "o": {
+       "l_first": 352427.67012656503,
+       "o_first": 350168.42298951134
+      }
+     },
+     "ratios": {
+      "rate": {
+       "l_first": 0.8498410447174954,
+       "o_first": 0.837595936859886
+      },
+      "read_p99": {
+       "l_first": 1.1712552229408735,
+       "o_first": 1.1054605375305413
+      },
+      "update_p99": {
+       "l_first": 0.996197673451443,
+       "o_first": 1.0245136142936002
+      }
+     },
+     "run_secs": {
+      "max": 62.898711397,
+      "min": 43.732069846
+     },
+     "scored": true,
+     "verdicts": {
+      "rate": "no difference beyond the noise",
+      "read_p99": "no difference beyond the noise",
+      "update_p99": "no difference beyond the noise"
+     }
+    },
+    "A8": {
+     "floors": {
+      "rate": 0.19848062706784736,
+      "read_p99": 0.15678658132862516,
+      "update_p99": 0.12911026811305923
+     },
+     "rates": {
+      "l": {
+       "l_first": 343736.75804815517,
+       "o_first": 347021.4350245371
+      },
+      "o": {
+       "l_first": 199753.20889842007,
+       "o_first": 196679.1636389353
+      }
+     },
+     "ratios": {
+      "rate": {
+       "l_first": 1.717007776371224,
+       "o_first": 1.7644036541745771
+      },
+      "read_p99": {
+       "l_first": 0.82121711258514,
+       "o_first": 0.8100746751845297
+      },
+      "update_p99": {
+       "l_first": 0.7489618418109498,
+       "o_first": 0.774773982171953
+      }
+     },
+     "run_secs": {
+      "max": 86.70038246,
+      "min": 48.078863405
+     },
+     "scored": true,
+     "verdicts": {
+      "rate": "this engine faster",
+      "read_p99": "this engine's read p99 lower",
+      "update_p99": "this engine's update p99 lower"
+     }
+    }
+   },
+   "command_ok": true,
+   "cpu": "AMD EPYC 9V45 96-Core Processor",
+   "failed_runs": 0,
+   "job_rc": 0,
+   "like_for_like": {
+    "build": true,
+    "cells": true,
+    "command": true,
+    "crc32c": true,
+    "gcc": true,
+    "log_options": true,
+    "ops": true,
+    "options_file": true,
+    "rows_commit": true,
+    "rustc": true,
+    "vcpus": true
+   },
+   "rows": 24,
+   "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+   "summary_matches": true,
+   "workload": "A"
+  },
+  "52691045923": {
+   "c++": "c++ (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0",
+   "cells": {
+    "B4": {
+     "floors": {
+      "rate": 0.14915400080680613,
+      "read_p99": 0.13047481257398397
+     },
+     "rates": {
+      "l": {
+       "l_first": 1562422.1707470415,
+       "o_first": 1540375.860112618
+      },
+      "o": {
+       "l_first": 1520361.4756316154,
+       "o_first": 1511217.5404400073
+      }
+     },
+     "ratios": {
+      "rate": {
+       "l_first": 1.0251020606406418,
+       "o_first": 1.0444135084797073
+      },
+      "read_p99": {
+       "l_first": 1.0706233872063018,
+       "o_first": 1.0462975141391557
+      }
+     },
+     "run_secs": {
+      "max": 30.834683481,
+      "min": 25.152951551
+     },
+     "scored": true,
+     "verdicts": {
+      "rate": "no difference beyond the noise",
+      "read_p99": "no difference beyond the noise"
+     }
+    },
+    "B8": {
+     "floors": {
+      "rate": 0.04791910881902511,
+      "read_p99": 0.1090956544434295
+     },
+     "rates": {
+      "l": {
+       "l_first": 1549735.9386434173,
+       "o_first": 1514456.0087444135
+      },
+      "o": {
+       "l_first": 1225598.498808324,
+       "o_first": 1212748.9227316251
+      }
+     },
+     "ratios": {
+      "rate": {
+       "l_first": 1.2644727781163725,
+       "o_first": 1.2651774103050673
+      },
+      "read_p99": {
+       "l_first": 1.259733261484575,
+       "o_first": 1.217250867328628
+      }
+     },
+     "run_secs": {
+      "max": 34.535841472,
+      "min": 25.573875936
+     },
+     "scored": true,
+     "verdicts": {
+      "rate": "this engine faster",
+      "read_p99": "this engine's read p99 higher"
+     }
+    }
+   },
+   "command_ok": true,
+   "cpu": "AMD EPYC 9V45 96-Core Processor",
+   "failed_runs": 0,
+   "job_rc": 0,
+   "like_for_like": {
+    "build": true,
+    "cells": true,
+    "command": true,
+    "crc32c": true,
+    "gcc": true,
+    "log_options": true,
+    "ops": true,
+    "options_file": true,
+    "rows_commit": true,
+    "rustc": true,
+    "vcpus": true
+   },
+   "rows": 24,
+   "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+   "summary_matches": true,
+   "workload": "B"
+  },
+  "52691288841": {
+   "c++": "c++ (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0",
+   "cells": {
+    "C4": {
+     "floors": {
+      "rate": 0.08028806078341438,
+      "read_p99": 0.07339449541284399
+     },
+     "rates": {
+      "l": {
+       "l_first": 1161222.5486843975,
+       "o_first": 1164352.0381462239
+      },
+      "o": {
+       "l_first": 883694.8271255651,
+       "o_first": 867659.6679441071
+      }
+     },
+     "ratios": {
+      "rate": {
+       "l_first": 1.3336496971236413,
+       "o_first": 1.3419455590290605
+      },
+      "read_p99": {
+       "l_first": 0.8238501903488014,
+       "o_first": 0.8248410856623954
+      }
+     },
+     "run_secs": {
+      "max": 48.927029907,
+      "min": 32.779034113
+     },
+     "scored": true,
+     "verdicts": {
+      "rate": "this engine faster",
+      "read_p99": "this engine's read p99 lower"
+     }
+    },
+    "C8": {
+     "floors": {
+      "rate": 0.07336387531127646,
+      "read_p99": 0.2069612441372501
+     },
+     "rates": {
+      "l": {
+       "l_first": 1177952.5298122715,
+       "o_first": 1184159.331711212
+      },
+      "o": {
+       "l_first": 868273.801658842,
+       "o_first": 875717.9862815366
+      }
+     },
+     "ratios": {
+      "rate": {
+       "l_first": 1.316819193569735,
+       "o_first": 1.3228642379259101
+      },
+      "read_p99": {
+       "l_first": 2.065780471117193,
+       "o_first": 2.0361717389076746
+      }
+     },
+     "run_secs": {
+      "max": 46.658680756,
+      "min": 33.361790875
+     },
+     "scored": true,
+     "verdicts": {
+      "rate": "this engine faster",
+      "read_p99": "this engine's read p99 higher"
+     }
+    }
+   },
+   "command_ok": true,
+   "cpu": "AMD EPYC 7763 64-Core Processor",
+   "failed_runs": 0,
+   "job_rc": 0,
+   "like_for_like": {
+    "build": true,
+    "cells": true,
+    "command": true,
+    "crc32c": true,
+    "gcc": true,
+    "log_options": true,
+    "ops": true,
+    "options_file": true,
+    "rows_commit": true,
+    "rustc": true,
+    "vcpus": true
+   },
+   "rows": 24,
+   "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+   "summary_matches": true,
+   "workload": "C"
+  },
+  "52691510468": {
+   "c++": "c++ (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0",
+   "cells": {
+    "D4": {
+     "floors": {
+      "rate": 0.08152152247376065,
+      "read_p99": 0.15406325226197393
+     },
+     "rates": {
+      "l": {
+       "l_first": 1095346.7270882162,
+       "o_first": 1113564.0199165996
+      },
+      "o": {
+       "l_first": 1138775.3187844332,
+       "o_first": 1200649.936087546
+      }
+     },
+     "ratios": {
+      "rate": {
+       "l_first": 0.9359124493033087,
+       "o_first": 0.9274676876636285
+      },
+      "read_p99": {
+       "l_first": 1.2178135635427907,
+       "o_first": 1.3014554870970623
+      }
+     },
+     "run_secs": {
+      "max": 37.616347179,
+      "min": 32.574867324
+     },
+     "scored": true,
+     "verdicts": {
+      "rate": "no difference beyond the noise",
+      "read_p99": "this engine's read p99 higher"
+     }
+    },
+    "D8": {
+     "floors": {
+      "rate": 0.06906159803553576,
+      "read_p99": 0.3693874266653012
+     },
+     "rates": {
+      "l": {
+       "l_first": 1112390.4405806875,
+       "o_first": 1112134.2325602141
+      },
+      "o": {
+       "l_first": 875466.2865336547,
+       "o_first": 879967.3008110871
+      }
+     },
+     "ratios": {
+      "rate": {
+       "l_first": 1.2428391587129217,
+       "o_first": 1.2895292730687418
+      },
+      "read_p99": {
+       "l_first": 6.871347213145365,
+       "o_first": 5.856481878159541
+      }
+     },
+     "run_secs": {
+      "max": 46.380346376,
+      "min": 34.436402896
+     },
+     "scored": true,
+     "verdicts": {
+      "rate": "this engine faster",
+      "read_p99": "this engine's read p99 higher"
+     }
+    }
+   },
+   "command_ok": true,
+   "cpu": "Intel(R) Xeon(R) 6975P-C",
+   "failed_runs": 0,
+   "job_rc": 0,
+   "like_for_like": {
+    "build": true,
+    "cells": true,
+    "command": true,
+    "crc32c": true,
+    "gcc": true,
+    "log_options": true,
+    "ops": true,
+    "options_file": true,
+    "rows_commit": true,
+    "rustc": true,
+    "vcpus": true
+   },
+   "rows": 24,
+   "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+   "summary_matches": true,
+   "workload": "D"
+  },
+  "52694479021": {
+   "c++": "c++ (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0",
+   "cells": {
+    "E4": {
+     "floors": {
+      "insert_p99": 0.13225478495336607,
+      "rate": 0.17901600634490802,
+      "scan_p99": 0.15413296579739574
+     },
+     "rates": {
+      "l": {
+       "l_first": 81801.85621588805,
+       "o_first": 82038.11159731272
+      },
+      "o": {
+       "l_first": 75404.77499392805,
+       "o_first": 79907.36155947293
+      }
+     },
+     "ratios": {
+      "insert_p99": {
+       "l_first": 0.6824228530059425,
+       "o_first": 0.6943541774227837
+      },
+      "rate": {
+       "l_first": 1.0832968053212455,
+       "o_first": 1.0437933929738492
+      },
+      "scan_p99": {
+       "l_first": 0.985551999097,
+       "o_first": 1.0230549280659225
+      }
+     },
+     "run_secs": {
+      "max": 54.723249859,
+      "min": 43.953432126
+     },
+     "scored": true,
+     "verdicts": {
+      "insert_p99": "this engine's insert p99 lower",
+      "rate": "no difference beyond the noise",
+      "scan_p99": "no difference beyond the noise"
+     }
+    },
+    "E8": {
+     "floors": {
+      "insert_p99": 0.2765826822838295,
+      "rate": 0.1565981198721872,
+      "scan_p99": 0.05288465085519698
+     },
+     "rates": {
+      "l": {
+       "l_first": 83346.45475149801,
+       "o_first": 88180.41101497225
+      },
+      "o": {
+       "l_first": 75933.96835986577,
+       "o_first": 75579.74018746076
+      }
+     },
+     "ratios": {
+      "insert_p99": {
+       "l_first": 0.043128363501558645,
+       "o_first": 0.04101317668828633
+      },
+      "rate": {
+       "l_first": 1.100375117321271,
+       "o_first": 1.166720218887469
+      },
+      "scan_p99": {
+       "l_first": 0.32245833677075514,
+       "o_first": 0.3292429072691047
+      }
+     },
+     "run_secs": {
+      "max": 53.921646301,
+      "min": 43.08177133
+     },
+     "scored": true,
+     "verdicts": {
+      "insert_p99": "this engine's insert p99 lower",
+      "rate": "no difference beyond the noise",
+      "scan_p99": "this engine's scan p99 lower"
+     }
+    }
+   },
+   "command_ok": true,
+   "cpu": "Intel(R) Xeon(R) 6975P-C",
+   "failed_runs": 0,
+   "job_rc": 0,
+   "like_for_like": {
+    "build": true,
+    "cells": true,
+    "command": true,
+    "crc32c": true,
+    "gcc": true,
+    "log_options": true,
+    "ops": true,
+    "options_file": true,
+    "rows_commit": true,
+    "rustc": true,
+    "vcpus": true
+   },
+   "rows": 24,
+   "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+   "summary_matches": true,
+   "workload": "E"
+  },
+  "52695259186": {
+   "c++": "c++ (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0",
+   "cells": {
+    "F4": {
+     "floors": {
+      "rate": 0.13891866728368943,
+      "read_p99": 0.793394029218717,
+      "rmw_p99": 0.833448444991642
+     },
+     "rates": {
+      "l": {
+       "l_first": 376755.3919668662,
+       "o_first": 378127.4376980636
+      },
+      "o": {
+       "l_first": 372083.09866449004,
+       "o_first": 374946.5199028928
+      }
+     },
+     "ratios": {
+      "rate": {
+       "l_first": 1.0190462232738853,
+       "o_first": 1.0084836573386375
+      },
+      "read_p99": {
+       "l_first": 1.3670741253688203,
+       "o_first": 1.4288739638167844
+      },
+      "rmw_p99": {
+       "l_first": 0.9914247137276729,
+       "o_first": 1.0455463574426223
+      }
+     },
+     "run_secs": {
+      "max": 50.91664241,
+      "min": 43.99494768
+     },
+     "scored": true,
+     "verdicts": {
+      "rate": "no difference beyond the noise",
+      "read_p99": "no difference beyond the noise",
+      "rmw_p99": "no difference beyond the noise"
+     }
+    },
+    "F8": {
+     "floors": {
+      "rate": 0.06181048824817607,
+      "read_p99": 0.3517393501004301,
+      "rmw_p99": 0.2673770146221806
+     },
+     "rates": {
+      "l": {
+       "l_first": 369655.39232507016,
+       "o_first": 373048.9386106803
+      },
+      "o": {
+       "l_first": 276371.0125152496,
+       "o_first": 277426.55929860065
+      }
+     },
+     "ratios": {
+      "rate": {
+       "l_first": 1.3261614743858383,
+       "o_first": 1.351003465048616
+      },
+      "read_p99": {
+       "l_first": 5.7411390166253975,
+       "o_first": 5.56479887805189
+      },
+      "rmw_p99": {
+       "l_first": 2.685913578895165,
+       "o_first": 2.5658317522980907
+      }
+     },
+     "run_secs": {
+      "max": 63.037984494,
+      "min": 44.775041778
+     },
+     "scored": true,
+     "verdicts": {
+      "rate": "this engine faster",
+      "read_p99": "this engine's read p99 higher",
+      "rmw_p99": "this engine's read-modify-write p99 higher"
+     }
+    }
+   },
+   "command_ok": true,
+   "cpu": "Intel(R) Xeon(R) 6975P-C",
+   "failed_runs": 0,
+   "job_rc": 0,
+   "like_for_like": {
+    "build": true,
+    "cells": true,
+    "command": true,
+    "crc32c": true,
+    "gcc": true,
+    "log_options": true,
+    "ops": true,
+    "options_file": true,
+    "rows_commit": true,
+    "rustc": true,
+    "vcpus": true
+   },
+   "rows": 24,
+   "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+   "summary_matches": true,
+   "workload": "F"
+  }
+ },
+ "not_measured": [],
+ "predictions": {
+  "Y1": {
+   "held": true,
+   "ratios": {
+    "A": [
+     0.837595936859886,
+     0.8498410447174954
+    ],
+    "B": [
+     1.0444135084797073,
+     1.0251020606406418
+    ],
+    "C": [
+     1.3419455590290605,
+     1.3336496971236413
+    ],
+    "D": [
+     0.9274676876636285,
+     0.9359124493033087
+    ],
+    "E": [
+     1.0437933929738492,
+     1.0832968053212455
+    ],
+    "F": [
+     1.0084836573386375,
+     1.0190462232738853
+    ]
+   }
+  },
+  "Y2": {
+   "held": true,
+   "lowest": {
+    "cpu": "AMD EPYC 9V45 96-Core Processor",
+    "job": "52690836365",
+    "ratio": 0.837595936859886,
+    "workload": "A"
+   }
+  },
+  "Y3": {
+   "held": false,
+   "workloads": {
+    "A": {
+     "band": [
+      0.85,
+      1.5
+     ],
+     "held": false,
+     "job": "52690836365",
+     "ratios": [
+      0.837595936859886,
+      0.8498410447174954
+     ]
+    },
+    "B": {
+     "band": [
+      0.75,
+      1.25
+     ],
+     "held": true,
+     "job": "52691045923",
+     "ratios": [
+      1.0444135084797073,
+      1.0251020606406418
+     ]
+    },
+    "C": {
+     "band": [
+      0.75,
+      1.1
+     ],
+     "held": false,
+     "job": "52691288841",
+     "ratios": [
+      1.3419455590290605,
+      1.3336496971236413
+     ]
+    },
+    "D": {
+     "band": [
+      0.75,
+      1.3
+     ],
+     "held": true,
+     "job": "52691510468",
+     "ratios": [
+      0.9274676876636285,
+      0.9359124493033087
+     ]
+    },
+    "E": {
+     "band": [
+      0.95,
+      1.45
+     ],
+     "held": true,
+     "job": "52694479021",
+     "ratios": [
+      1.0437933929738492,
+      1.0832968053212455
+     ]
+    },
+    "F": {
+     "band": [
+      0.85,
+      1.5
+     ],
+     "held": true,
+     "job": "52695259186",
+     "ratios": [
+      1.0084836573386375,
+      1.0190462232738853
+     ]
+    }
+   }
+  },
+  "Y4": {
+   "held": true,
+   "pairs": [
+    {
+     "cpu": "AMD EPYC 9V45 96-Core Processor",
+     "dec_median": 1.054143753868396,
+     "held": true,
+     "job": "52691045923",
+     "margin": 0.14915400080680613,
+     "over_dec": [
+      0.9907695270659418,
+      0.9724499688764652
+     ],
+     "workload": "B"
+    },
+    {
+     "cpu": "Intel(R) Xeon(R) 6975P-C",
+     "dec_median": 0.9173478249406837,
+     "held": true,
+     "job": "52691510468",
+     "margin": 0.08152152247376065,
+     "over_dec": [
+      1.011031652823289,
+      1.020237279533339
+     ],
+     "workload": "D"
+    },
+    {
+     "cpu": "Intel(R) Xeon(R) 6975P-C",
+     "dec_median": 1.115381032307964,
+     "held": true,
+     "job": "52694479021",
+     "margin": 0.17901600634490802,
+     "over_dec": [
+      0.9358177723481772,
+      0.9712347385715092
+     ],
+     "workload": "E"
+    },
+    {
+     "cpu": "Intel(R) Xeon(R) 6975P-C",
+     "dec_median": 0.9492643509637753,
+     "held": true,
+     "job": "52695259186",
+     "margin": 0.13891866728368943,
+     "over_dec": [
+      1.0623844204354012,
+      1.0735115273624902
+     ],
+     "workload": "F"
+    }
+   ]
+  },
+  "Y5": {
+   "held": false,
+   "pairs": [
+    {
+     "change": 0.19901475807430913,
+     "cpu": "AMD EPYC 9V45 96-Core Processor",
+     "held": false,
+     "job": "52691045923",
+     "margin": 0.14915400080680613,
+     "workload": "B"
+    },
+    {
+     "change": 0.001591715680538064,
+     "cpu": "Intel(R) Xeon(R) 6975P-C",
+     "held": true,
+     "job": "52691510468",
+     "margin": 0.08152152247376065,
+     "workload": "D"
+    },
+    {
+     "change": -0.010484892919153554,
+     "cpu": "Intel(R) Xeon(R) 6975P-C",
+     "held": true,
+     "job": "52694479021",
+     "margin": 0.17901600634490802,
+     "workload": "E"
+    },
+    {
+     "change": -0.014633953512470765,
+     "cpu": "Intel(R) Xeon(R) 6975P-C",
+     "held": true,
+     "job": "52695259186",
+     "margin": 0.13891866728368943,
+     "workload": "F"
+    }
+   ]
+  },
+  "Y6": {
+   "held": true,
+   "workloads": {
+    "B": {
+     "held": true,
+     "job": "52691045923",
+     "read_p99": [
+      1.0462975141391557,
+      1.0706233872063018
+     ]
+    },
+    "C": {
+     "held": true,
+     "job": "52691288841",
+     "read_p99": [
+      0.8248410856623954,
+      0.8238501903488014
+     ]
+    },
+    "D": {
+     "held": true,
+     "job": "52691510468",
+     "read_p99": [
+      1.3014554870970623,
+      1.2178135635427907
+     ]
+    }
+   }
+  },
+  "Y7": {
+   "held": true,
+   "jobs": {
+    "52690836365": {
+     "build": true,
+     "cells": true,
+     "command": true,
+     "crc32c": true,
+     "gcc": true,
+     "log_options": true,
+     "ops": true,
+     "options_file": true,
+     "rows_commit": true,
+     "rustc": true,
+     "vcpus": true
+    },
+    "52691045923": {
+     "build": true,
+     "cells": true,
+     "command": true,
+     "crc32c": true,
+     "gcc": true,
+     "log_options": true,
+     "ops": true,
+     "options_file": true,
+     "rows_commit": true,
+     "rustc": true,
+     "vcpus": true
+    },
+    "52691288841": {
+     "build": true,
+     "cells": true,
+     "command": true,
+     "crc32c": true,
+     "gcc": true,
+     "log_options": true,
+     "ops": true,
+     "options_file": true,
+     "rows_commit": true,
+     "rustc": true,
+     "vcpus": true
+    },
+    "52691510468": {
+     "build": true,
+     "cells": true,
+     "command": true,
+     "crc32c": true,
+     "gcc": true,
+     "log_options": true,
+     "ops": true,
+     "options_file": true,
+     "rows_commit": true,
+     "rustc": true,
+     "vcpus": true
+    },
+    "52694479021": {
+     "build": true,
+     "cells": true,
+     "command": true,
+     "crc32c": true,
+     "gcc": true,
+     "log_options": true,
+     "ops": true,
+     "options_file": true,
+     "rows_commit": true,
+     "rustc": true,
+     "vcpus": true
+    },
+    "52695259186": {
+     "build": true,
+     "cells": true,
+     "command": true,
+     "crc32c": true,
+     "gcc": true,
+     "log_options": true,
+     "ops": true,
+     "options_file": true,
+     "rows_commit": true,
+     "rustc": true,
+     "vcpus": true
+    }
+   }
+  }
+ },
+ "stopping_rule_problems": [],
+ "unscored_w4": []
+}
