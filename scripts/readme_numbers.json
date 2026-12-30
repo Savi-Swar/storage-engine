@@ -234,11 +234,23 @@
    ]
   },
   {
-   "text": "HDR histogram (3 significant digits)",
+   "text": "HDR histogram (3 significant digits). Every YCSB and TPC-C latency percentile in this README is the upper edge of its histogram bucket, for this engine, RocksDB and every A/B arm alike; a bucket is one unit wide below 2,048 units (nanoseconds for YCSB, microseconds for TPC-C) and at most 1/1024 of its value above, so a ratio of two percentiles can read up to 0.1% low or high",
    "checks": [
     {
      "value": "3",
      "expr": "grep('src/bin/ycsb.rs', r'Histogram::<u64>::new_with_bounds\\(1, [\\d_]+, (\\d+)\\)')"
+    },
+    {
+     "value": "below 2,048 units",
+     "expr": "'below ' + grep('src/bin/ycsb.rs', r'if v < (\\d)_\\d+ \\{') + ',' + grep('src/bin/ycsb.rs', r'if v < \\d_(\\d+) \\{') + ' units' if grep('src/bin/tpcc.rs', r'if v < (\\d_\\d+) \\{') == '2_048' and grep('src/bin/tpcc.rs', r'assert_eq!\\(hi - lo \\+ (\\d), 1,') == '1' else 'no'"
+    },
+    {
+     "value": "at most 1/1024",
+     "expr": "'at most 1/' + grep('src/bin/ycsb.rs', r'assert!\\(width \\* (\\d+) <= lo') if grep('src/bin/tpcc.rs', r'assert!\\(\\(hi - lo \\+ 1\\) \\* (\\d+) <= lo') == grep('src/bin/ycsb.rs', r'assert!\\(width \\* (\\d+) <= lo') else 'no'"
+    },
+    {
+     "value": "up to 0.1%",
+     "expr": "'up to ' + up(1 / int(grep('src/bin/ycsb.rs', r'assert!\\(width \\* (\\d+) <= lo')), '.1%')"
     }
    ]
   },

@@ -1403,6 +1403,30 @@ mod tests {
     use super::*;
     use lsm::replicated::txn::Lock;
 
+    /// TPC-C's latencies (microseconds) report a bucket's upper edge too,
+    /// 1 us wide below 2,048 us and at most 1/1024 of its lower edge above.
+    #[test]
+    fn percentiles_are_the_upper_edge_of_a_bucket_at_most_a_1024th_wide() {
+        let mut h = hist();
+        // 14,000,123 us falls in 13,991,936..=14,000,127 (8,192 us wide).
+        h.record(14_000_123).unwrap();
+        assert_eq!(h.value_at_quantile(0.99), 14_000_127);
+        assert_eq!(h.lowest_equivalent(14_000_123), 13_991_936);
+        assert_eq!(pct(&h, 0.99), 14_000.127);
+        for v in (0..29)
+            .map(|k| 1u64 << k)
+            .flat_map(|p| [p, p + 1, p * 3 / 2, 2 * p - 1])
+        {
+            let (lo, hi) = (h.lowest_equivalent(v), h.highest_equivalent(v));
+            assert!(lo <= v && v <= hi, "{v}");
+            if v < 2_048 {
+                assert_eq!(hi - lo + 1, 1, "{v}");
+            } else {
+                assert!((hi - lo + 1) * 1024 <= lo, "{v}: {lo}..={hi}");
+            }
+        }
+    }
+
     #[test]
     fn a_transactions_own_write_wins_over_a_row_read_ahead() {
         let snapshot = Some(b"10".to_vec());
