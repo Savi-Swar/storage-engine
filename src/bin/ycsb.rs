@@ -171,6 +171,18 @@ struct Args {
     /// default, as in every published figure.
     #[arg(long, default_value_t = false)]
     sync: bool,
+    /// The order the load phase writes its records in. `random` (the
+    /// default, and every load before this flag): each thread writes its
+    /// own range of record ids, so the hashed keys arrive in random key
+    /// order. `sorted`: the same hashed keys in ascending key order, the
+    /// threads taking places in one sorted list from a shared counter as
+    /// `fillseq` takes ids, so keys are out of order only among the writes
+    /// in flight at once. The list of (key hash, id) is built before the
+    /// load is timed (`load.order_prep_secs`) and takes 16 bytes a record
+    /// until the load ends. For `load`, `a` to `f` and `scan1m`; not for
+    /// the fills, whose order is their name, or with `--existing`.
+    #[arg(long, default_value = "random", value_parser = ["random", "sorted"])]
+    load_order: String,
 }
 
 // ---------------------------------------------------------------------------
@@ -1051,6 +1063,28 @@ fn value_matches(id: u64, v: &[u8]) -> bool {
         && v[8..12] == crc32fast::hash(&v[12..]).to_le_bytes()
 }
 
+/// The order a load writes its records in.
+#[derive(Clone, Copy)]
+enum LoadPlan<'a> {
+    /// Hashed keys, each thread its own range of ids: random key order.
+    Random,
+    /// Sequential keys, ids from one shared counter (`fillseq`).
+    Seq,
+    /// Hashed keys in ascending key order: places in this list
+    /// (`sorted_ids`) from one shared counter (`--load-order sorted`).
+    Sorted(&'a [(u64, u64)]),
+}
+
+/// Every record id beside its key's hash, in ascending order of the hash,
+/// which is the order of the keys: `make_key` writes the hash as 16
+/// lower-case hex digits, most significant first. Two ids with one hash
+/// would be one key, in this order or any other.
+fn sorted_ids(records: u64) -> Vec<(u64, u64)> {
+    let mut v: Vec<(u64, u64)> = (0..records).map(|id| (fnv64(id), id)).collect();
+    v.sort_unstable();
+    v
+}
+
 /// Load phase: `records` inserts split evenly across threads, hashed keys.
 /// With `seq`, threads instead take ids from one shared counter and write
 /// sequential keys, so the keys reach the engine in ascending order (out of
@@ -1059,6 +1093,14 @@ fn value_matches(id: u64, v: &[u8]) -> bool {
 /// Also returns the client threads' ids (Linux only, else empty), which
 /// `cpu_between` needs.
 fn load(store: &dyn Store, args: &Args, seq: bool) -> (Duration, Hists, Vec<u64>) {
+    let plan = if seq { LoadPlan::Seq } else { LoadPlan::Random };
+    load_in(store, args, plan)
+}
+
+/// `load` in any of its orders. A sorted load is `fillseq`'s loop over the
+/// sorted list: the shared counter gives a place, and the record written is
+/// the one whose hashed key has that place.
+fn load_in(store: &dyn Store, args: &Args, plan: LoadPlan) -> (Duration, Hists, Vec<u64>) {
     let t0 = Instant::now();
     let per = args.records / args.threads as u64;
     let next = AtomicU64::new(0);
@@ -1071,7 +1113,7 @@ fn load(store: &dyn Store, args: &Args, seq: bool) -> (Duration, Hists, Vec<u64>
                     let mut rng = StdRng::seed_from_u64(args.seed * 7919 + t as u64);
                     let mut h = Hists::new();
                     let mut val = vec![0u8; args.value_size];
-                    if seq {
+                    if let LoadPlan::Seq = plan {
                         loop {
                             let id = next.fetch_add(1, Ordering::Relaxed);
                             if id >= args.records {
@@ -1079,6 +1121,20 @@ fn load(store: &dyn Store, args: &Args, seq: bool) -> (Duration, Hists, Vec<u64>
                             }
                             load_value(&mut rng, id, &mut val);
                             let k = make_seq_key(id);
+                            let t = Instant::now();
+                            store.put(&k, &val);
+                            h.record(Op::Insert, t.elapsed().as_nanos() as u64);
+                        }
+                        return (h, tid);
+                    }
+                    if let LoadPlan::Sorted(list) = plan {
+                        loop {
+                            let place = next.fetch_add(1, Ordering::Relaxed);
+                            let Some(&(_, id)) = list.get(place as usize) else {
+                                break;
+                            };
+                            load_value(&mut rng, id, &mut val);
+                            let k = make_key(id);
                             let t = Instant::now();
                             store.put(&k, &val);
                             h.record(Op::Insert, t.elapsed().as_nanos() as u64);
@@ -1110,6 +1166,20 @@ fn load(store: &dyn Store, args: &Args, seq: bool) -> (Duration, Hists, Vec<u64>
     }
     let clients = done.iter().filter_map(|d| d.1).collect();
     (t0.elapsed(), all, clients)
+}
+
+/// The load phase of `load`, `a` to `f` and `scan1m`, in the order
+/// `--load-order` asks for. Also returns the seconds a sorted load took to
+/// build its list (None for the default order): the list is built before
+/// the load is timed and freed when the load ends, before the settle and
+/// the run phase.
+fn load_phase(store: &dyn Store, args: &Args) -> (Duration, Hists, Option<f64>) {
+    let prep_t = Instant::now();
+    let sorted = (args.load_order == "sorted").then(|| sorted_ids(args.records));
+    let order_prep_secs = sorted.as_ref().map(|_| prep_t.elapsed().as_secs_f64());
+    let plan = sorted.as_deref().map_or(LoadPlan::Random, LoadPlan::Sorted);
+    let (load_d, load_h, _) = load_in(store, args, plan);
+    (load_d, load_h, order_prep_secs)
 }
 
 /// What ends the run phase.
@@ -1590,15 +1660,16 @@ fn one_workload(args: &Args, wl: &str, run_index: usize) {
         "[{} {}] run {} load {} records x {} B on {} threads",
         args.engine, wl, run_index, args.records, args.value_size, args.threads
     );
-    let (load_d, load_h, _) = load(store.as_ref(), args, false);
+    let (load_d, load_h, order_prep_secs) = load_phase(store.as_ref(), args);
     let load_written = store.bytes_written();
     eprintln!(
-        "[{} {}] load: {:.1}s, {:.0} ops/s, p99 {:.1} us",
+        "[{} {}] load: {:.1}s, {:.0} ops/s, p99 {:.1} us, {} key order",
         args.engine,
         wl,
         load_d.as_secs_f64(),
         ops_per_sec(args.records, load_d),
-        pct(&load_h.all, 0.99)
+        pct(&load_h.all, 0.99),
+        args.load_order
     );
 
     let settle_t = Instant::now();
@@ -1642,6 +1713,8 @@ fn one_workload(args: &Args, wl: &str, run_index: usize) {
         "rocksdb_stats": rocksdb_stats_field(args),
         "machine": machine(),
         "load": {
+            "order": args.load_order,
+            "order_prep_secs": order_prep_secs,
             "secs": load_d.as_secs_f64(),
             "ops_per_sec": ops_per_sec(args.records, load_d),
             "latency": hist_json(&load_h.all),
@@ -1885,6 +1958,21 @@ fn no_compaction_misuse<'a>(args: &Args, workloads: &[&'a str]) -> Option<&'a st
         .find(|w| !matches!(*w, "fillseq" | "fillrandom"))
 }
 
+/// Why `--load-order sorted` cannot be honoured, if it was given where no
+/// hashed-key load phase runs.
+fn load_order_misuse(args: &Args, workloads: &[&str]) -> Option<String> {
+    if args.load_order != "sorted" {
+        return None;
+    }
+    if args.existing {
+        return Some("--load-order sorted: an --existing run loads nothing".into());
+    }
+    let fill = workloads.iter().find(|w| w.starts_with("fill"))?;
+    Some(format!(
+        "--load-order sorted is for the load phase of load, a to f and scan1m, not {fill}"
+    ))
+}
+
 fn main() {
     let args = Args::parse();
     let workloads: Vec<&str> = match args.workload.as_str() {
@@ -1893,6 +1981,10 @@ fn main() {
     };
     if let Some(wl) = no_compaction_misuse(&args, &workloads) {
         eprintln!("--no-compaction is for fillseq and fillrandom, not {wl}");
+        std::process::exit(2);
+    }
+    if let Some(why) = load_order_misuse(&args, &workloads) {
+        eprintln!("{why}");
         std::process::exit(2);
     }
     for r in 0..args.runs {
@@ -3070,6 +3162,168 @@ mod tests {
         // The fields the row had before are still there.
         assert!(run["write_amplification"].is_number(), "{run}");
         assert!(r["load"].is_null());
+    }
+
+    /// `--workload load --load-order sorted --keep`: the row says which
+    /// order the load wrote in, the default order says so too, and the
+    /// sorted load's database holds every record with its own value.
+    #[test]
+    fn a_load_records_its_order_and_a_sorted_load_holds_every_record() {
+        let d = tempfile::tempdir().unwrap();
+        let row = loaded_for(d.path(), "c", &["--load-order", "sorted"]);
+        assert_eq!(row["workload"], "load");
+        assert_eq!(row["load"]["order"], "sorted", "{}", row["load"]);
+        assert!(
+            row["load"]["order_prep_secs"].as_f64().unwrap() >= 0.0,
+            "{}",
+            row["load"]
+        );
+        assert_eq!(row["load"]["latency"]["count"], 20000);
+        // The kept database, opened again: 20,000 rows, and the sampled
+        // records read back by their hashed keys with their own values.
+        let json = d.path().join("unused.json");
+        let args = small(d.path(), &json, &[]);
+        let store = open_store("lsm", &d.path().join("lsm-load"), &args);
+        assert_eq!(read_back(&*store, 20000, 100, false), Ok((20000, 1000)));
+        drop(store);
+        // An --existing run opens the copy as it opens any loaded database.
+        let run_json = d.path().join("run.json");
+        let extra = ["--existing", "--ops", "2000"];
+        one_workload(&small(d.path(), &run_json, &extra), "c", 0);
+        assert_eq!(first_row(&run_json)["run"]["ops"], 2000);
+
+        // The default: the order every load before the flag had.
+        let d = tempfile::tempdir().unwrap();
+        let row = loaded_for(d.path(), "c", &[]);
+        assert_eq!(row["load"]["order"], "random", "{}", row["load"]);
+        assert!(row["load"]["order_prep_secs"].is_null(), "{}", row["load"]);
+        // A run's row records its load's order as well.
+        let json = d.path().join("a.json");
+        one_workload(&small(d.path(), &json, &["--ops", "100"]), "a", 0);
+        assert_eq!(first_row(&json)["load"]["order"], "random");
+    }
+
+    #[test]
+    fn a_load_order_is_random_or_sorted_and_sorted_is_for_a_load_phase() {
+        let parse = |extra: &[&str]| {
+            let mut a = vec!["ycsb"];
+            a.extend(extra);
+            Args::try_parse_from(a)
+        };
+        assert_eq!(parse(&[]).unwrap().load_order, "random");
+        assert_eq!(
+            parse(&["--load-order", "random"]).unwrap().load_order,
+            "random"
+        );
+        let sorted = parse(&["--load-order", "sorted"]).unwrap();
+        assert_eq!(sorted.load_order, "sorted");
+        assert!(parse(&["--load-order", "backwards"]).is_err());
+
+        // Every workload with a hashed-key load phase takes it.
+        let hashed = ["load", "a", "b", "c", "d", "e", "f", "scan1m"];
+        assert_eq!(load_order_misuse(&sorted, &hashed), None);
+        // A fill's order is its name, and an --existing run loads nothing.
+        let fill = load_order_misuse(&sorted, &["load", "fillrandom"]).unwrap();
+        assert!(fill.contains("fillrandom"), "{fill}");
+        assert!(load_order_misuse(&sorted, &["fillseq"]).is_some());
+        let existing = parse(&["--load-order", "sorted", "--existing"]).unwrap();
+        let why = load_order_misuse(&existing, &["a"]).unwrap();
+        assert!(why.contains("--existing"), "{why}");
+        // The default order is never refused.
+        let default = parse(&["--existing"]).unwrap();
+        assert_eq!(load_order_misuse(&default, &["a", "fillseq"]), None);
+    }
+
+    /// The sorted load with a store that keeps the order of arrival.
+    #[test]
+    fn a_sorted_load_writes_the_hashed_keys_in_ascending_key_order() {
+        let n = 80_000u64;
+        let args = |threads: &str| {
+            Args::try_parse_from([
+                "ycsb",
+                "--records",
+                "80000",
+                "--threads",
+                threads,
+                "--value-size",
+                "40",
+            ])
+            .unwrap()
+        };
+        // The list: every id once, each beside its key's hash, and the
+        // keys strictly ascending as the engines compare them (bytes).
+        let list = sorted_ids(n);
+        assert_eq!(list.len() as u64, n);
+        let ids: std::collections::BTreeSet<u64> = list.iter().map(|e| e.1).collect();
+        assert_eq!(ids.len() as u64, n);
+        assert_eq!(ids.last(), Some(&(n - 1)));
+        assert!(list.iter().all(|&(h, id)| h == fnv64(id)));
+        assert!(list.windows(2).all(|w| make_key(w[0].1) < make_key(w[1].1)));
+
+        // One thread: the keys arrive in exactly that order.
+        let one = Fake::default();
+        let (_, h, _) = load_in(&one, &args("1"), LoadPlan::Sorted(&list));
+        assert_eq!(h.all.len(), n);
+        let expected: Vec<Vec<u8>> = list.iter().map(|e| make_key(e.1).to_vec()).collect();
+        assert!(*one.arrivals.lock() == expected);
+
+        // The flag picks the order: the load phase with `--load-order
+        // sorted` writes exactly the list's order on one thread, and with
+        // the default it does not.
+        let flagged = |order: &str| {
+            let mut a = args("1");
+            a.load_order = order.into();
+            let f = Fake::default();
+            let (_, h, prep) = load_phase(&f, &a);
+            assert_eq!(h.all.len(), n, "{order}");
+            (f, prep)
+        };
+        let (f, prep) = flagged("sorted");
+        assert!(*f.arrivals.lock() == expected);
+        assert!(prep.is_some());
+        let (f, prep) = flagged("random");
+        assert!(late_arrivals(&f) * 2 > n as usize);
+        assert_eq!(prep, None);
+
+        // Eight threads: the same keys as the default load writes, each
+        // with its own record's value.
+        let sorted = Fake::default();
+        let (_, h, clients) = load_in(&sorted, &args("8"), LoadPlan::Sorted(&list));
+        assert_eq!(h.all.len(), n);
+        client_ids_are_the_load_threads(&clients, 8);
+        let random = Fake::default();
+        load(&random, &args("8"), false);
+        assert!(sorted.map.lock().keys().eq(random.map.lock().keys()));
+        assert_eq!(sorted.arrivals.lock().len() as u64, n);
+        assert_eq!(read_back(&sorted, n, 40, false), Ok((n, 1000)));
+        // They arrive nearly in key order: a writer that took its place
+        // and then waited is behind by about the writes in flight, as in
+        // fillseq, and not by the tens of thousands a random order gives.
+        let place = |k: &[u8]| {
+            let h = u64::from_str_radix(std::str::from_utf8(&k[4..]).unwrap(), 16).unwrap();
+            list.binary_search_by_key(&h, |e| e.0).unwrap() as u64
+        };
+        let lag_p99 = |f: &Fake| {
+            let mut max = 0u64;
+            let mut lags: Vec<u64> = f
+                .arrivals
+                .lock()
+                .iter()
+                .map(|k| {
+                    let p = place(k);
+                    max = max.max(p);
+                    max - p
+                })
+                .collect();
+            lags.sort_unstable();
+            lags[lags.len() * 99 / 100]
+        };
+        let (s, r) = (lag_p99(&sorted), lag_p99(&random));
+        assert!(
+            s <= 1000,
+            "sorted: 99% of keys arrive within {s} places of the largest"
+        );
+        assert!(r > 10_000, "random: {r}");
     }
 
     #[test]
