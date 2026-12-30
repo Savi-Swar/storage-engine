@@ -957,6 +957,18 @@ fn pct(h: &Histogram<u64>, p: f64) -> f64 {
     h.value_at_quantile(p) as f64 / 1000.0 // microseconds
 }
 
+/// The `per_op` object of a row: one histogram per kind of operation the
+/// run did.
+fn per_op_json(h: &Hists) -> serde_json::Map<String, Value> {
+    let mut per_op = serde_json::Map::new();
+    for (i, o) in OPS.iter().enumerate() {
+        if !h.per_op[i].is_empty() {
+            per_op.insert(op_name(*o).into(), hist_json(&h.per_op[i]));
+        }
+    }
+    per_op
+}
+
 fn hist_json(h: &Histogram<u64>) -> Value {
     json!({
         "count": h.len(),
@@ -1684,12 +1696,7 @@ fn one_workload(args: &Args, wl: &str, run_index: usize) {
                 + run_h.per_op[4].len()
                 + out.warmup_writes)
                 * logical_record;
-            let mut per_op = serde_json::Map::new();
-            for (i, o) in OPS.iter().enumerate() {
-                if !run_h.per_op[i].is_empty() {
-                    per_op.insert(op_name(*o).into(), hist_json(&run_h.per_op[i]));
-                }
-            }
+            let per_op = per_op_json(run_h);
             eprintln!(
                 "[{} {}] run: {:.1}s, {:.0} ops/s, p50 {:.1} us, p99 {:.1} us, p99.9 {:.1} us, space amp {:.2}, write amp {}",
                 args.engine,
@@ -1790,15 +1797,18 @@ fn run_existing(
         (run_h.per_op[1].len() + run_h.per_op[2].len() + run_h.per_op[4].len() + out.warmup_writes)
             * logical_record;
     eprintln!(
-        "[{} {}] run: {:.1}s, {:.0} ops/s, write amp {}",
+        "[{} {}] run: {:.1}s, {:.0} ops/s, p50 {:.1} us, p99 {:.1} us, write amp {}",
         args.engine,
         wl,
         run_d.as_secs_f64(),
         ops_per_sec(out.ops, run_d),
+        pct(&run_h.all, 0.5),
+        pct(&run_h.all, 0.99),
         total_written
             .map(|w| format!("{:.2}", w as f64 / logical_written as f64))
             .unwrap_or("n/a".into())
     );
+    let files = dir_files(path);
     let mut rec = json!({
         "engine": args.engine,
         "workload": wl,
@@ -1827,6 +1837,8 @@ fn run_existing(
             "ops_per_sec": ops_per_sec(out.ops, run_d),
             "warmup_secs": args.warmup_secs,
             "warmup_ops": out.warmup_ops,
+            "latency": hist_json(&run_h.all),
+            "per_op": per_op_json(run_h),
             "inserted": inserted,
             "disk_bytes": disk,
             "logical_live_bytes": logical_live,
@@ -1836,6 +1848,7 @@ fn run_existing(
             "write_amplification": total_written.map(|w| w as f64 / logical_written as f64),
             "process_bytes_written_total": proc_written,
             "process_write_amplification": proc_written.map(|w| w as f64 / logical_written as f64),
+            "dir_files": files,
         },
     });
     if args.settle_after_run {
@@ -3004,6 +3017,59 @@ mod tests {
         let logical = run["logical_bytes_written_total"].as_u64().unwrap();
         // The engine's count began at open, so no load is in either.
         assert_eq!(logical, r["engine_stats"]["user_bytes"].as_u64().unwrap());
+        // The window's operations, and only they, have a latency.
+        assert_eq!(run["latency"]["count"], ops, "{run}");
+        assert!(run["latency"]["p99_us"].as_f64().unwrap() > 0.0, "{run}");
+    }
+
+    /// Whether a percentile of a row (microseconds) is the upper edge of
+    /// its histogram bucket, as `pct` reports every percentile.
+    fn is_upper_edge(us: &Value) -> bool {
+        let ns = (us.as_f64().unwrap() * 1000.0).round() as u64;
+        ns > 0 && Hists::new().all.highest_equivalent(ns) == ns
+    }
+
+    /// An `--existing` row has what a fresh-load row has for its run: the
+    /// latency of every operation, of each kind of operation, and the
+    /// directory's files.
+    #[test]
+    fn a_run_on_an_existing_database_has_its_latencies_and_its_files() {
+        let d = tempfile::tempdir().unwrap();
+        loaded_for(d.path(), "a", &[]);
+        let json = d.path().join("run.json");
+        let extra = ["--existing", "--ops", "20001"];
+        one_workload(&small(d.path(), &json, &extra), "a", 0);
+        let r = first_row(&json);
+        let run = &r["run"];
+        assert_eq!(r["existing"], true);
+        assert_eq!(run["latency"]["count"], 20001, "{run}");
+        let per_op = run["per_op"].as_object().unwrap();
+        // Workload A reads and updates, and nothing else.
+        assert_eq!(
+            per_op.keys().collect::<Vec<_>>(),
+            ["read", "update"],
+            "{run}"
+        );
+        let count = |op: &str| per_op[op]["count"].as_u64().unwrap();
+        assert_eq!(count("read") + count("update"), 20001, "{run}");
+        assert!(count("read") > 5000 && count("update") > 5000, "{run}");
+        // Each percentile is a bucket's upper edge, as in every other row.
+        for h in [&run["latency"], &per_op["read"], &per_op["update"]] {
+            for p in ["p50_us", "p90_us", "p99_us", "p999_us"] {
+                assert!(is_upper_edge(&h[p]), "{p}: {h}");
+            }
+            assert!(
+                h["p50_us"].as_f64().unwrap() <= h["p99_us"].as_f64().unwrap(),
+                "{h}"
+            );
+        }
+        assert!(
+            run["dir_files"]["sst"]["files"].as_u64().unwrap() >= 1,
+            "{run}"
+        );
+        // The fields the row had before are still there.
+        assert!(run["write_amplification"].is_number(), "{run}");
+        assert!(r["load"].is_null());
     }
 
     #[test]
