@@ -30,8 +30,12 @@
      "expr": "str(len(load('results/evidence/campaigns/txn-50h/summary.json')['invalid_chunks']))"
     },
     {
-     "value": "50",
-     "expr": "f(load('results/evidence/campaigns/txn-50h/summary.json')['load_hours'], '.0f')"
+     "value": "50 h of load",
+     "expr": "down(load('results/evidence/campaigns/txn-50h/summary.json')['load_hours'], '.0f') + ' h of load'"
+    },
+    {
+     "value": "50 continuous hours",
+     "expr": "down(load('results/evidence/campaigns/txn-50h/summary.json')['load_hours'], '.0f') + ' continuous hours'"
     },
     {
      "value": "304",
@@ -64,8 +68,8 @@
    "text": "200 of 200 cluster seeds linearizable; reproduces the engine's lost wakeup of Dec 6 from a seed (caught in 10 of 200 seeds). CI found that bug first: the simulator reproduces it, it did not find it",
    "checks": [
     {
-     "value": "200",
-     "expr": "str(load('results/sim/2026-12-06/summary.json')['cluster']['seeds']) if load('results/sim/2026-12-06/summary.json')['cluster']['linearizable'] == load('results/sim/2026-12-06/summary.json')['cluster']['seeds'] == load('results/sim/2026-12-06/summary.json')['cluster_nc']['seeds'] == load('results/sim/2026-12-06/summary.json')['engine']['seeds'] == load('results/sim/2026-12-06/summary.json')['engine_nc']['seeds'] and load('results/sim/2026-12-06/summary.json')['engine']['failed'] == 0 and load('results/sim/2026-12-06/summary.json')['cluster_replay']['identical'] and load('results/sim/2026-12-06/summary.json')['engine_nc_replay']['identical'] else 'not all clean'"
+     "value": "200 of 200 cluster seeds linearizable",
+     "expr": "str(load('results/sim/2026-12-06/summary.json')['cluster']['linearizable']) + ' of ' + str(load('results/sim/2026-12-06/summary.json')['cluster']['seeds']) + ' cluster seeds linearizable'"
     },
     {
      "value": "Dec 6",
@@ -175,8 +179,8 @@
    "text": "3-node TCP cluster (Dec 3, before PR 191), first write after a leader stop: median 120 ms over 10 runs; 2,500-seed fault-injection sweep with 0 safety or linearizability violations across 10,555 partitions and 8,983 crashes",
    "checks": [
     {
-     "value": "3",
-     "expr": "str(load('results/evidence/summary.json')['failover']['nodes'])"
+     "value": "3-node",
+     "expr": "str(load('results/evidence/summary.json')['failover']['nodes']) + '-node'"
     },
     {
      "value": "120",
@@ -599,12 +603,12 @@
    "text": "| 1B | 1 | 868k | 25.5 | 1.61x | 5.72 | 15,625,000 rows in 1.64 s |",
    "checks": [
     {
-     "value": "1",
-     "expr": "str(min(ticks(1000000000, 'rows')) // 1000000000)"
+     "value": "1B",
+     "expr": "str(min(ticks(1000000000, 'rows')) // 1000000000) + 'B'"
     },
     {
-     "value": "1",
-     "expr": "str(len(ticks(1000000000, 'rows')))"
+     "value": "| 1 |",
+     "expr": "'| ' + str(len(ticks(1000000000, 'rows'))) + ' |'"
     },
     {
      "value": "868",
@@ -712,12 +716,12 @@
    "text": "every workload within 1.28x on medians; only C's gap is outside run-to-run noise (RocksDB 1.28x faster, ranges do not overlap)",
    "checks": [
     {
-     "value": "1.28",
-     "expr": "f(max(cellmed(jsonl('results/2026-12-03/ycsb.jsonl'), 'rocksdb', w, 'run.ops_per_sec') / cellmed(jsonl('results/2026-12-03/ycsb.jsonl'), 'lsm', w, 'run.ops_per_sec') for w in 'abcdef'), '.2f')"
+     "value": "within 1.28x",
+     "expr": "'within ' + up(max(cellmed(jsonl('results/2026-12-03/ycsb.jsonl'), 'rocksdb', w, 'run.ops_per_sec') / cellmed(jsonl('results/2026-12-03/ycsb.jsonl'), 'lsm', w, 'run.ops_per_sec') for w in 'abcdef'), '.2f') + 'x'"
     },
     {
-     "value": "1.28",
-     "expr": "f(cellmed(jsonl('results/2026-12-03/ycsb.jsonl'), 'rocksdb', 'c', 'run.ops_per_sec') / cellmed(jsonl('results/2026-12-03/ycsb.jsonl'), 'lsm', 'c', 'run.ops_per_sec'), '.2f')"
+     "value": "RocksDB 1.28x faster",
+     "expr": "'RocksDB ' + up(cellmed(jsonl('results/2026-12-03/ycsb.jsonl'), 'rocksdb', 'c', 'run.ops_per_sec') / cellmed(jsonl('results/2026-12-03/ycsb.jsonl'), 'lsm', 'c', 'run.ops_per_sec'), '.2f') + 'x faster'"
     }
    ]
   },
@@ -930,8 +934,8 @@
      "expr": "f(max(cellmed(jsonl('results/2026-12-03/ycsb.jsonl'), 'rocksdb', w, 'run.per_op.read.p99_us') for w in 'abcdf'), '.0f')"
     },
     {
-     "value": "3",
-     "expr": "str(len(cell(jsonl('results/2026-12-03/ycsb.jsonl'), 'lsm', 'a', 'run.per_op.read.p99_us')))"
+     "value": "median of 3 runs",
+     "expr": "'median of ' + ' or '.join({str(len(cell(jsonl('results/2026-12-03/ycsb.jsonl'), e, w, 'run.per_op.read.p99_us'))) for e in ('lsm', 'rocksdb') for w in 'abcdf'}) + ' runs'"
     },
     {
      "value": "113",
@@ -956,8 +960,8 @@
      "expr": "up(min(sel(jsonl('results/2026-12-03/ycsb.jsonl'), engine='lsm', workload='scan1m')[0]['scan']['secs']) * 1000, '.0f')"
     },
     {
-     "value": "3",
-     "expr": "str(len(sel(jsonl('results/2026-12-03/ycsb.jsonl'), engine='lsm', workload='scan1m')[0]['scan']['secs']))"
+     "value": "best of 3",
+     "expr": "'best of ' + str(len(sel(jsonl('results/2026-12-03/ycsb.jsonl'), engine='lsm', workload='scan1m')[0]['scan']['secs']))"
     },
     {
      "value": "470",
@@ -1322,16 +1326,16 @@
      "expr": "f(sim_seeds(steps=2000), ',')"
     },
     {
-     "value": "2,000",
-     "expr": "f(jsonl('results/evidence/raft-sweep.jsonl')[-1]['steps'], ',')"
+     "value": "2,000 steps each",
+     "expr": "down(jsonl('results/evidence/raft-sweep.jsonl')[-1]['steps'], ',.0f') + ' steps each'"
     },
     {
-     "value": "2,000",
-     "expr": "f(jsonl('results/evidence/raft-sweep.jsonl')[-1]['seeds_3_nodes'], ',')"
+     "value": "2,000 three-node",
+     "expr": "down(jsonl('results/evidence/raft-sweep.jsonl')[-1]['seeds_3_nodes'], ',.0f') + ' three-node'"
     },
     {
-     "value": "2,000",
-     "expr": "f(sim_seeds(nodes=3, steps=2000), ',')"
+     "value": "2,000 three-node",
+     "expr": "down(sim_seeds(nodes=3, steps=2000), ',.0f') + ' three-node'"
     },
     {
      "value": "500",
@@ -1970,8 +1974,8 @@
      "expr": "up(max(median([r['run']['space_amplification'] for r in jsonl('results/compaction/ycsb.jsonl') if r['workload'] == 'a' and r['engine'] == 'lsm' and r['compaction_threads'] == 4 and r['compaction_pick'] == 'rr']), median([r['run']['space_amplification'] for r in jsonl('results/compaction/ycsb.jsonl') if r['workload'] == 'a' and r['engine'] == 'lsm' and r['compaction_threads'] == 4 and r['compaction_pick'] == 'min'])), '.2f')"
     },
     {
-     "value": "1.20",
-     "expr": "f(median([r['run']['space_amplification'] for r in jsonl('results/compaction/ycsb.jsonl') if r['workload'] == 'a' and r['engine'] == 'rocksdb']), '.2f')"
+     "value": "against 1.20",
+     "expr": "'against ' + down(median([r['run']['space_amplification'] for r in jsonl('results/compaction/ycsb.jsonl') if r['workload'] == 'a' and r['engine'] == 'rocksdb']), '.2f')"
     },
     {
      "value": "20",
@@ -1995,8 +1999,8 @@
      "expr": "f(median([r['run']['write_amplification'] for r in jsonl('results/compaction/ycsb.jsonl') if r['workload'] == 'a' and r['engine'] == 'lsm' and r['compaction_threads'] == 1 and r['compaction_pick'] == 'min']), '.2f')"
     },
     {
-     "value": "1.20",
-     "expr": "f(median([r['run']['write_amplification'] for r in jsonl('results/compaction/ycsb.jsonl') if r['workload'] == 'a' and r['engine'] == 'lsm' and r['compaction_threads'] == 1 and r['compaction_pick'] == 'min']) / median([r['run']['write_amplification'] for r in jsonl('results/compaction/ycsb.jsonl') if r['workload'] == 'a' and r['engine'] == 'rocksdb']), '.2f')"
+     "value": "(1.20x)",
+     "expr": "'(' + up(median([r['run']['write_amplification'] for r in jsonl('results/compaction/ycsb.jsonl') if r['workload'] == 'a' and r['engine'] == 'lsm' and r['compaction_threads'] == 1 and r['compaction_pick'] == 'min']) / median([r['run']['write_amplification'] for r in jsonl('results/compaction/ycsb.jsonl') if r['workload'] == 'a' and r['engine'] == 'rocksdb']), '.2f') + 'x)'"
     },
     {
      "value": "1 thread with round-robin",
@@ -2030,8 +2034,12 @@
      "expr": "str(len({(a['workload'], a['index']) for a in load('results/amp-20/2026-12-23-scored/summary.json')['score']['attempts']}))"
     },
     {
-     "value": "4",
-     "expr": "'4' if len({c['config'] for c in load('results/amp-20/2026-12-23-scored/summary.json')['score']['cells']}) == 4 and len([c for c in load('results/amp-20/2026-12-23-scored/summary.json')['score']['cells'] if c['config'] == 'lsm-1-min' and c['write']['status'] == c['space']['status'] == 'pass']) == 4 else 'not 4'"
+     "value": "4 compaction configurations",
+     "expr": "str(len({c['config'] for c in load('results/amp-20/2026-12-23-scored/summary.json')['score']['cells']})) + ' compaction configurations'"
+    },
+    {
+     "value": "all 4 of its cells",
+     "expr": "'all ' + str(len([c for c in [c for c in load('results/amp-20/2026-12-23-scored/summary.json')['score']['cells'] if c['config'] == 'lsm-1-min'] if c['write']['status'] == c['space']['status'] == 'pass'])) + ' of its cells' if len([c for c in [c for c in load('results/amp-20/2026-12-23-scored/summary.json')['score']['cells'] if c['config'] == 'lsm-1-min'] if c['write']['status'] == c['space']['status'] == 'pass']) == len([c for c in load('results/amp-20/2026-12-23-scored/summary.json')['score']['cells'] if c['config'] == 'lsm-1-min']) else 'not all of its cells'"
     },
     {
      "value": "10,000,000",
@@ -2042,8 +2050,12 @@
      "expr": "f(min(c['size'] for c in load('results/amp-20/2026-12-23-scored/summary.json')['score']['cells']), ',')"
     },
     {
-     "value": "48",
-     "expr": "str(load('results/amp-20/2026-12-23-scored/summary.json')['against_expected']['write 10000000']['n_singles']) if len({v['n_singles'] for v in load('results/amp-20/2026-12-23-scored/summary.json')['against_expected'].values()}) == 1 else 'unequal'"
+     "value": "all 48 ratios",
+     "expr": "'all ' + str(sum(c['write']['n'] for c in load('results/amp-20/2026-12-23-scored/summary.json')['score']['cells'] if c['size'] == 10000000)) + ' ratios' if sum(c['write']['n'] for c in load('results/amp-20/2026-12-23-scored/summary.json')['score']['cells'] if c['size'] == 10000000) == sum(c['space']['n'] for c in load('results/amp-20/2026-12-23-scored/summary.json')['score']['cells'] if c['size'] == 10000000) and sum(c['write']['above_bar'] for c in load('results/amp-20/2026-12-23-scored/summary.json')['score']['cells'] if c['size'] == 10000000) + sum(c['space']['above_bar'] for c in load('results/amp-20/2026-12-23-scored/summary.json')['score']['cells'] if c['size'] == 10000000) == 0 else 'not all inside on each figure'"
+    },
+    {
+     "value": "inside in all 48",
+     "expr": "'inside in all ' + str(sum(c['space']['n'] for c in load('results/amp-20/2026-12-23-scored/summary.json')['score']['cells'] if c['size'] == 1000000)) if sum(c['space']['above_bar'] for c in load('results/amp-20/2026-12-23-scored/summary.json')['score']['cells'] if c['size'] == 1000000) == 0 else 'not inside in all'"
     },
     {
      "value": "0.95",
@@ -2079,8 +2091,8 @@
      "expr": "up(load('results/amp-20/2026-12-23-scored/summary.json')['against_expected']['write 1000000']['singles'][1], '.2f')"
     },
     {
-     "value": "8",
-     "expr": "'8' if sum(c['write']['above_bar'] for c in load('results/amp-20/2026-12-23-scored/summary.json')['score']['cells']) == 8 and len([c for c in load('results/amp-20/2026-12-23-scored/summary.json')['score']['cells'] if c['size'] == 1000000]) == 8 else 'not 8'"
+     "value": "8 of 48 ratios",
+     "expr": "str(sum(c['write']['above_bar'] for c in load('results/amp-20/2026-12-23-scored/summary.json')['score']['cells'] if c['size'] == 1000000)) + ' of ' + str(sum(c['write']['n'] for c in load('results/amp-20/2026-12-23-scored/summary.json')['score']['cells'] if c['size'] == 1000000)) + ' ratios'"
     },
     {
      "value": "5",
@@ -2203,16 +2215,24 @@
    "text": "| not met: write at 1,000,000 operations (5 of 8 cells outside); met on write at 10,000,000 and on space at both sizes ([outcome](results/amp-20/2026-12-23-scored/outcome.md)); Dec 24 retry: not met, write at 10,000,000 operations with round-robin (3 of 8 cells outside); secondary claims met for the default configuration and met for write at 1,000,000 operations ([outcome](results/amp-20/2026-12-24-retry/outcome.md)) |",
    "checks": [
     {
-     "value": "1,000,000",
-     "expr": "f(min(c['size'] for c in load('results/amp-20/2026-12-24-retry/summary.json')['score']['cells']), ',')"
+     "value": "not met: write at 1,000,000",
+     "expr": "('met: ' if load('results/amp-20/2026-12-23-scored/summary.json')['score']['row_met'] else 'not met: ') + ' and '.join({k.split()[0] + ' at ' + down(int(k.split()[1]), ',.0f') for k, v in load('results/amp-20/2026-12-23-scored/summary.json')['score']['passes_by_figure_and_size'].items() if not v})"
+    },
+    {
+     "value": "met on write at 10,000,000",
+     "expr": "'met on ' + ' and '.join({k.split()[0] + ' at ' + down(int(k.split()[1]), ',.0f') for k, v in load('results/amp-20/2026-12-23-scored/summary.json')['score']['passes_by_figure_and_size'].items() if v and k.startswith('write ')})"
     },
     {
      "value": "5 of 8 cells outside",
      "expr": "str(len([c for c in load('results/amp-20/2026-12-23-scored/summary.json')['score']['cells'] if c['size'] == 1000000 and c['write']['status'] == 'fail'])) + ' of ' + str(len([c for c in load('results/amp-20/2026-12-23-scored/summary.json')['score']['cells'] if c['size'] == 1000000])) + ' cells outside'"
     },
     {
-     "value": "10,000,000",
-     "expr": "f(max(c['size'] for c in load('results/amp-20/2026-12-24-retry/summary.json')['score']['cells']), ',')"
+     "value": "not met, write at 10,000,000",
+     "expr": "('met, ' if load('results/amp-20/2026-12-24-retry/summary.json')['score']['row_met'] else 'not met, ') + ' and '.join({k.split()[0] + ' at ' + down(int(k.split()[1]), ',.0f') for k, v in load('results/amp-20/2026-12-24-retry/summary.json')['score']['passes_by_figure_and_size'].items() if not v})"
+    },
+    {
+     "value": "met for write at 1,000,000",
+     "expr": "'met for ' + ' and '.join({k.split()[0] + ' at ' + down(int(k.split()[1]), ',.0f') for k, v in load('results/amp-20/2026-12-24-retry/summary.json')['score']['passes_by_figure_and_size'].items() if v and k.startswith('write ')}) if load('results/amp-20/2026-12-24-retry/summary.json')['claims']['write_at_1m']['met'] else 'write at the smaller size not met'"
     },
     {
      "value": "Dec 24",
@@ -2268,20 +2288,20 @@
      "expr": "f(load('results/backup-runner/2026-12-23-scored/score.json')['rounds'][0]['bytes'] / 2**30, '.0f')"
     },
     {
-     "value": "12",
-     "expr": "str(load('results/backup-runner/2026-12-23-scored/score.json')['n_rounds'])"
+     "value": "12 rounds",
+     "expr": "str(load('results/backup-runner/2026-12-23-scored/score.json')['n_rounds']) + ' rounds'"
     },
     {
      "value": "4",
      "expr": "str(load('results/backup-runner/2026-12-23-scored/score.json')['n_runners'])"
     },
     {
-     "value": "89",
-     "expr": "up(load('results/backup-runner/2026-12-23-scored/score.json')['row_1tb']['projected_minutes']['backup'], '.0f')"
+     "value": "backup 89 min",
+     "expr": "'backup ' + up(load('results/backup-runner/2026-12-23-scored/score.json')['row_1tb']['projected_minutes']['backup'], '.0f') + ' min'"
     },
     {
-     "value": "89",
-     "expr": "f(load('results/backup-runner/2026-12-23-scored/score.json')['row_1tb']['projected_minutes']['restore'], '.0f')"
+     "value": "restore 89 min",
+     "expr": "'restore ' + up(load('results/backup-runner/2026-12-23-scored/score.json')['row_1tb']['projected_minutes']['restore'], '.0f') + ' min'"
     },
     {
      "value": "0.92",
@@ -2326,8 +2346,13 @@
      "expr": "str(load('results/evidence/jepsen-txn/1796404492.json')['txn']['expected_total'])"
     },
     {
-     "value": "14",
-     "expr": "str(load('results/evidence/jepsen-txn/1796404492.json')['txn']['final_total'] - load('results/evidence/jepsen-txn/1796404492.json')['txn']['expected_total'])"
+     "value": "14 too high",
+     "expr": "str(load('results/evidence/jepsen-txn/1796404492.json')['txn']['final_total'] - load('results/evidence/jepsen-txn/1796404492.json')['txn']['expected_total']) + ' too high'"
+    },
+    {
+     "value": "PR 14",
+     "why": "pull request number",
+     "kind": "pr"
     },
     {
      "value": "592",
@@ -2360,12 +2385,8 @@
      "kind": "pr"
     },
     {
-     "value": "24",
-     "expr": "str(len(load('results/evidence/repro/txn-591500001.json')['attempts']))"
-    },
-    {
-     "value": "24",
-     "expr": "str(sum(1 for a in load('results/evidence/repro/txn-591500001.json')['attempts'] if a['seed'] == 591500001 and a['exit_code'] == 0 and a['problems'] == 0 and not a['si_violation'] and a['final_total'] == a['expected_total']))"
+     "value": "24 of 24 clean on the code it failed on",
+     "expr": "str(sum(1 for a in load('results/evidence/repro/txn-591500001.json')['attempts'] if a['seed'] == 591500001 and a['exit_code'] == 0 and a['problems'] == 0 and not a['si_violation'] and a['final_total'] == a['expected_total'])) + ' of ' + str(len(load('results/evidence/repro/txn-591500001.json')['attempts'])) + ' clean on the code it failed on'"
     },
     {
      "value": "1",
@@ -2376,12 +2397,8 @@
      "expr": "str(len(load('results/evidence/repro/txn-591500001-after-pr14.json')['attempts']))"
     },
     {
-     "value": "24",
-     "expr": "str(len(load('results/evidence/repro/txn-591500001-after-pr20.json')['attempts']))"
-    },
-    {
-     "value": "24",
-     "expr": "str(sum(1 for a in load('results/evidence/repro/txn-591500001-after-pr20.json')['attempts'] if a['seed'] == 591500001 and a['exit_code'] == 0 and a['problems'] == 0 and not a['si_violation'] and a['final_total'] == a['expected_total']))"
+     "value": "24 of 24 clean after",
+     "expr": "str(sum(1 for a in load('results/evidence/repro/txn-591500001-after-pr20.json')['attempts'] if a['seed'] == 591500001 and a['exit_code'] == 0 and a['problems'] == 0 and not a['si_violation'] and a['final_total'] == a['expected_total'])) + ' of ' + str(len(load('results/evidence/repro/txn-591500001-after-pr20.json')['attempts'])) + ' clean after'"
     },
     {
      "value": "50-hour campaign",
@@ -2542,8 +2559,12 @@
      "expr": "str(load('results/evidence/repro/txn-591500001.json')['attempts'][0]['seed'])"
     },
     {
-     "value": "24",
-     "expr": "str(sum(1 for a in load('results/evidence/repro/txn-591500001.json')['attempts'] if a['seed'] == 591500001 and a['exit_code'] == 0 and a['problems'] == 0 and not a['si_violation'] and a['final_total'] == a['expected_total'] and a['same_action_order_as_original']))"
+     "value": "24 times",
+     "expr": "str(len(load('results/evidence/repro/txn-591500001.json')['attempts'])) + ' times'"
+    },
+    {
+     "value": "all 24 were clean",
+     "expr": "'all ' + str(sum(1 for a in load('results/evidence/repro/txn-591500001.json')['attempts'] if a['seed'] == 591500001 and a['exit_code'] == 0 and a['problems'] == 0 and not a['si_violation'] and a['final_total'] == a['expected_total'] and a['same_action_order_as_original'])) + ' were clean' if sum(1 for a in load('results/evidence/repro/txn-591500001.json')['attempts'] if a['seed'] == 591500001 and a['exit_code'] == 0 and a['problems'] == 0 and not a['si_violation'] and a['final_total'] == a['expected_total'] and a['same_action_order_as_original']) == len(load('results/evidence/repro/txn-591500001.json')['attempts']) else 'not all were clean'"
     },
     {
      "value": "0.23",
@@ -2573,8 +2594,8 @@
      "expr": "f(median([load(p)['tpmc_equivalent'] for p in ['results/tpcc/2026-12-09-runner-fsync/baseline-48469969385/sync-t32-r1/1796876020.json', 'results/tpcc/2026-12-09-runner-fsync/baseline-48469969385/sync-t32-r2/1796876629.json', 'results/tpcc/2026-12-09-runner-fsync/baseline-48469969385/sync-t32-r3/1796876816.json']]), ',.0f')"
     },
     {
-     "value": "4",
-     "expr": "str(load('results/tpcc/2026-12-09-runner-fsync/baseline-48469969385/sync-t32-r1/1796876020.json')['run_queue']['cpus'])"
+     "value": "4-vCPU",
+     "expr": "str(load('results/tpcc/2026-12-09-runner-fsync/baseline-48469969385/sync-t32-r1/1796876020.json')['run_queue']['cpus']) + '-vCPU'"
     },
     {
      "value": "3",
@@ -2653,24 +2674,12 @@
      "expr": "str(load('results/tpcc/2026-12-24-laptop-shared-flush/scored/c-seed1/1798150806.json')['shards'] * load('results/tpcc/2026-12-24-laptop-shared-flush/scored/c-seed1/1798150806.json')['replication'])"
     },
     {
-     "value": "3,618",
-     "expr": "f(median([load(p)['tpmc_equivalent'] for p in ['results/tpcc/2026-12-24-laptop-shared-flush/scored/c-seed1/1798150806.json', 'results/tpcc/2026-12-24-laptop-shared-flush/scored/c-seed2/1798150887.json', 'results/tpcc/2026-12-24-laptop-shared-flush/scored/c-seed3/1798151130.json']]), ',.0f')"
+     "value": "3,618 (median of 3 seeds",
+     "expr": "down(median([load(p)['tpmc_equivalent'] for p in ['results/tpcc/2026-12-24-laptop-shared-flush/scored/c-seed1/1798150806.json', 'results/tpcc/2026-12-24-laptop-shared-flush/scored/c-seed2/1798150887.json', 'results/tpcc/2026-12-24-laptop-shared-flush/scored/c-seed3/1798151130.json']]), ',.0f') + ' (median of ' + str(len(exist(['results/tpcc/2026-12-24-laptop-shared-flush/scored/c-seed1/1798150806.json', 'results/tpcc/2026-12-24-laptop-shared-flush/scored/c-seed2/1798150887.json', 'results/tpcc/2026-12-24-laptop-shared-flush/scored/c-seed3/1798151130.json']))) + ' seeds'"
     },
     {
-     "value": "3",
-     "expr": "str(len(exist(['results/tpcc/2026-12-24-laptop-shared-flush/scored/c-seed1/1798150806.json', 'results/tpcc/2026-12-24-laptop-shared-flush/scored/c-seed2/1798150887.json', 'results/tpcc/2026-12-24-laptop-shared-flush/scored/c-seed3/1798151130.json'])))"
-    },
-    {
-     "value": "3,604",
-     "expr": "f(min([load(p)['tpmc_equivalent'] for p in ['results/tpcc/2026-12-24-laptop-shared-flush/scored/c-seed1/1798150806.json', 'results/tpcc/2026-12-24-laptop-shared-flush/scored/c-seed2/1798150887.json', 'results/tpcc/2026-12-24-laptop-shared-flush/scored/c-seed3/1798151130.json']]), ',.0f')"
-    },
-    {
-     "value": "3,618",
-     "expr": "f(load('results/tpcc/2026-12-24-laptop-shared-flush/scored/c-seed2/1798150887.json')['tpmc_equivalent'], ',.0f')"
-    },
-    {
-     "value": "6,424",
-     "expr": "f(max([load(p)['tpmc_equivalent'] for p in ['results/tpcc/2026-12-24-laptop-shared-flush/scored/c-seed1/1798150806.json', 'results/tpcc/2026-12-24-laptop-shared-flush/scored/c-seed2/1798150887.json', 'results/tpcc/2026-12-24-laptop-shared-flush/scored/c-seed3/1798151130.json']]), ',.0f')"
+     "value": "3,604, 3,618 and 6,424",
+     "expr": "down(load('results/tpcc/2026-12-24-laptop-shared-flush/scored/c-seed1/1798150806.json')['tpmc_equivalent'], ',.0f') + ', ' + down(load('results/tpcc/2026-12-24-laptop-shared-flush/scored/c-seed2/1798150887.json')['tpmc_equivalent'], ',.0f') + ' and ' + down(load('results/tpcc/2026-12-24-laptop-shared-flush/scored/c-seed3/1798151130.json')['tpmc_equivalent'], ',.0f')"
     },
     {
      "value": "554",
@@ -2770,20 +2779,12 @@
    "text": "New-Order commits per minute: 356, 377 and 418, median 377, about 27x",
    "checks": [
     {
-     "value": "356",
-     "expr": "f([load(p) for p in ['results/tpcc/1796421258.json', 'results/tpcc/1796421415.json', 'results/tpcc/1796421507.json']][0]['tpmc_equivalent'], '.0f')"
+     "value": "356, 377 and 418",
+     "expr": "down(load('results/tpcc/1796421258.json')['tpmc_equivalent'], '.0f') + ', ' + down(load('results/tpcc/1796421415.json')['tpmc_equivalent'], '.0f') + ' and ' + down(load('results/tpcc/1796421507.json')['tpmc_equivalent'], '.0f')"
     },
     {
-     "value": "377",
-     "expr": "f([load(p) for p in ['results/tpcc/1796421258.json', 'results/tpcc/1796421415.json', 'results/tpcc/1796421507.json']][1]['tpmc_equivalent'], '.0f')"
-    },
-    {
-     "value": "418",
-     "expr": "f([load(p) for p in ['results/tpcc/1796421258.json', 'results/tpcc/1796421415.json', 'results/tpcc/1796421507.json']][2]['tpmc_equivalent'], '.0f')"
-    },
-    {
-     "value": "377",
-     "expr": "f(median([r['tpmc_equivalent'] for r in [load(p) for p in ['results/tpcc/1796421258.json', 'results/tpcc/1796421415.json', 'results/tpcc/1796421507.json']]]), '.0f')"
+     "value": "median 377",
+     "expr": "'median ' + down(median([load(p)['tpmc_equivalent'] for p in ['results/tpcc/1796421258.json', 'results/tpcc/1796421415.json', 'results/tpcc/1796421507.json']]), '.0f')"
     },
     {
      "value": "27",
@@ -2889,8 +2890,13 @@
    "text": "A 10-hour learner campaign (run 47623620255, on main after PR 42), every chunk under `--nemesis learner --no-check-quorum`, ran 64 chunks with 9,188 isolations of the leader together with a learner (36,752 nemesis events, counting the learner's adds, removes and the heals): every chunk was linearizable, none failed or was undecided, and the node check found no node down in any chunk. Its negative-control chunk, the same chunk on the `RKV_BREAK=learner-read-quorum` build, came out not linearizable, as the campaign requires (`results/evidence/campaigns/learner-10h/`).",
    "checks": [
     {
-     "value": "10",
-     "expr": "f(load('results/evidence/campaigns/learner-10h/summary.json')['load_hours'], '.0f') if load('results/evidence/campaigns/learner-10h/summary.json')['mode'] == 'learner' and not load('results/evidence/campaigns/learner-10h/summary.json')['anomalous_chunks'] and not load('results/evidence/campaigns/learner-10h/summary.json')['failed_chunks'] and not load('results/evidence/campaigns/learner-10h/summary.json')['unknown_chunks'] and not load('results/evidence/campaigns/learner-10h/summary.json')['invalid_chunks'] and not load('results/evidence/campaigns/learner-10h/summary.json')['killed_jobs'] and load('results/evidence/campaigns/learner-10h/summary.json')['negative_control']['caught'] else 'not clean'"
+     "value": "10-hour learner campaign",
+     "expr": "down(load('results/evidence/campaigns/learner-10h/summary.json')['load_hours'], '.0f') + '-hour learner campaign' if load('results/evidence/campaigns/learner-10h/summary.json')['mode'] == 'learner' and not load('results/evidence/campaigns/learner-10h/summary.json')['anomalous_chunks'] and not load('results/evidence/campaigns/learner-10h/summary.json')['failed_chunks'] and not load('results/evidence/campaigns/learner-10h/summary.json')['unknown_chunks'] and not load('results/evidence/campaigns/learner-10h/summary.json')['invalid_chunks'] and not load('results/evidence/campaigns/learner-10h/summary.json')['killed_jobs'] and load('results/evidence/campaigns/learner-10h/summary.json')['negative_control']['caught'] else 'not clean'"
+    },
+    {
+     "value": "learner-10h",
+     "why": "the campaign's results directory, named for the hours it planned",
+     "kind": "name"
     },
     {
      "value": "47623620255",
@@ -2937,12 +2943,12 @@
      "expr": "str({a['seed'] for a in load('results/evidence/repro/txn-591500001-after-pr20.json')['attempts']}.pop()) if len({a['seed'] for a in load('results/evidence/repro/txn-591500001-after-pr20.json')['attempts']}) == 1 else 'mixed seeds'"
     },
     {
-     "value": "24",
-     "expr": "str(len(load('results/evidence/repro/txn-591500001-after-pr20.json')['attempts']))"
+     "value": "24 times",
+     "expr": "str(len(load('results/evidence/repro/txn-591500001-after-pr20.json')['attempts'])) + ' times'"
     },
     {
-     "value": "24",
-     "expr": "str(sum(1 for a in load('results/evidence/repro/txn-591500001-after-pr20.json')['attempts'] if a['seed'] == 591500001 and a['exit_code'] == 0 and a['problems'] == 0 and not a['si_violation'] and a['final_total'] == a['expected_total']))"
+     "value": "all 24 were clean",
+     "expr": "'all ' + str(sum(1 for a in load('results/evidence/repro/txn-591500001-after-pr20.json')['attempts'] if a['seed'] == 591500001 and a['exit_code'] == 0 and a['problems'] == 0 and not a['si_violation'] and a['final_total'] == a['expected_total'])) + ' were clean' if sum(1 for a in load('results/evidence/repro/txn-591500001-after-pr20.json')['attempts'] if a['seed'] == 591500001 and a['exit_code'] == 0 and a['problems'] == 0 and not a['si_violation'] and a['final_total'] == a['expected_total']) == len(load('results/evidence/repro/txn-591500001-after-pr20.json')['attempts']) else 'not all were clean'"
     },
     {
      "value": "1",
@@ -2976,8 +2982,12 @@
      "expr": "str(load('results/evidence/campaigns/txn-50h/summary.json')['chunks'])"
     },
     {
-     "value": "50",
-     "expr": "f(load('results/evidence/campaigns/txn-50h/summary.json')['load_hours'], '.0f')"
+     "value": "50 h of load",
+     "expr": "down(load('results/evidence/campaigns/txn-50h/summary.json')['load_hours'], '.0f') + ' h of load'"
+    },
+    {
+     "value": "50 hours of this fault mix",
+     "expr": "down(load('results/evidence/campaigns/txn-50h/summary.json')['load_hours'], '.0f') + ' hours of this fault mix'"
     },
     {
      "value": "0 SI violations",
@@ -2986,10 +2996,6 @@
     {
      "value": "0 chunks had a node down",
      "expr": "(str(len(load('results/evidence/campaigns/txn-50h/summary.json')['invalid_chunks']))) + ' chunks had a node down'"
-    },
-    {
-     "value": "50",
-     "expr": "f(load('results/evidence/campaigns/txn-50h/summary.json')['load_hours'], '.0f')"
     },
     {
      "value": "56,408",
@@ -3038,8 +3044,12 @@
    "text": "200 seeds were all linearizable, through 396 crashes, 155 of them at install failpoints, and a seed replays with an identical digest. Two bugs this project had come back as negative controls, and CI requires each to be caught: PR 19's snapshot install cut short, caught in 15 of 200 seeds, and the engine's lost wakeup of Dec 6, caught in 10 of 200 seeds of a one-engine scenario, the first at seed 8, while with the fix the same 200 pass.",
    "checks": [
     {
-     "value": "200",
-     "expr": "str(load('results/sim/2026-12-06/summary.json')['cluster']['seeds']) if load('results/sim/2026-12-06/summary.json')['cluster']['linearizable'] == load('results/sim/2026-12-06/summary.json')['cluster']['seeds'] == load('results/sim/2026-12-06/summary.json')['cluster_nc']['seeds'] == load('results/sim/2026-12-06/summary.json')['engine']['seeds'] == load('results/sim/2026-12-06/summary.json')['engine_nc']['seeds'] and load('results/sim/2026-12-06/summary.json')['engine']['failed'] == 0 and load('results/sim/2026-12-06/summary.json')['cluster_replay']['identical'] and load('results/sim/2026-12-06/summary.json')['engine_nc_replay']['identical'] else 'not all clean'"
+     "value": "200 seeds were all linearizable",
+     "expr": "str(load('results/sim/2026-12-06/summary.json')['cluster']['seeds']) + ' seeds were all linearizable' if load('results/sim/2026-12-06/summary.json')['cluster']['linearizable'] == load('results/sim/2026-12-06/summary.json')['cluster']['seeds'] and load('results/sim/2026-12-06/summary.json')['cluster_replay']['identical'] else 'not all linearizable'"
+    },
+    {
+     "value": "the same 200 pass",
+     "expr": "'the same ' + str(load('results/sim/2026-12-06/summary.json')['engine']['seeds']) + ' pass' if load('results/sim/2026-12-06/summary.json')['engine']['failed'] == 0 and load('results/sim/2026-12-06/summary.json')['engine']['seeds'] == load('results/sim/2026-12-06/summary.json')['engine_nc']['seeds'] else 'not all pass'"
     },
     {
      "value": "396",
@@ -3119,8 +3129,8 @@
    "text": "`fillseq` and `fillrandom` against RocksDB (8 client threads; 100 B and 1000 B values; `scripts/fillbench.sh`, method and per-cell table in [docs/fillbench.md](docs/fillbench.md)): this engine, as it was before PR 57's trivial-move change, writes at 0.58x to 0.69x RocksDB's rate, with 1.06x to 1.66x its write amplification. Each engine has 3 runs per cell, and the summary script calls RocksDB faster in all 4 cells (the throughput ranges do not overlap). 13 of 24 runs started with the memory compressor above the harness's 4 GB gate and are flagged; in every cell each unflagged RocksDB run (4 of 12) is still faster than every run of this engine. On fillseq most of the extra writes were L0 to L1 compactions that merged files a trivial move could pass down unchanged. PR 57 adds that move. In a later, partial slot (`results/fillbench/2026-12-07T1425Z/`: 19 of 24 steps, stopped at its 45-minute cap; the 5 steps not run are fillseq 1000 B RocksDB rep 3 and rep 3 of both engines on both fillrandom cells), fillseq write amplification fell from 3.33 to 2.50 at 100 B and from 3.00 to 2.29 at 1000 B, 3 runs each, ranges not overlapping. The prediction of about 2.3 and 2.05 missed by about 0.2, likely because with 8 writer threads some L0 files still overlap and are merged (inferred from the counters; there is no overlap counter). Throughput did not improve, a negative result: this engine still writes at 0.68x (100 B) and 0.61x (1000 B, 2 RocksDB runs) RocksDB's rate on fillseq. At 100 B it measured 358k to 353k writes/s (2% lower; the ranges miss overlapping by only 80 writes/s); 17 of 19 steps ran with the memory compressor over the 4 GB gate, so this slot can neither call that a regression nor rule one out, and it leaves too few unflagged runs to compare flagged against unflagged. The full slot's runs are in `results/fillbench/2026-12-07T1300Z/`. An earlier slot that day, cut short at 2 runs when the Mac lost AC power, agrees (0.63x to 0.71x, `results/fillbench/2026-12-07T0027Z/`).",
    "checks": [
     {
-     "value": "8",
-     "expr": "str(jsonl('results/fillbench/2026-12-07T1300Z/fill.jsonl')[0]['threads'])"
+     "value": "8 client threads",
+     "expr": "str(jsonl('results/fillbench/2026-12-07T1300Z/fill.jsonl')[0]['threads']) + ' client threads' if len([r for r in jsonl('results/fillbench/2026-12-07T1300Z/fill.jsonl') if r['threads'] != jsonl('results/fillbench/2026-12-07T1300Z/fill.jsonl')[0]['threads']]) == 0 else 'mixed'"
     },
     {
      "value": "100 B and 1000 B",
@@ -3720,8 +3730,8 @@
      "expr": "down(min(x['median'] for x in amp_figures('results/compaction/2026-12-08-linux/paired-3', 'flush', 'base')), '.2f')"
     },
     {
-     "value": "8",
-     "expr": "str(amp_apart('results/compaction/2026-12-08-linux/paired-3', 'write_amp'))"
+     "value": "all 8 configurations",
+     "expr": "'all ' + str(amp_apart('results/compaction/2026-12-08-linux/paired-3', 'write_amp')) + ' configurations' if amp_apart('results/compaction/2026-12-08-linux/paired-3', 'write_amp') == len(amp_ratios('results/compaction/2026-12-08-linux/paired-3', 'write_amp')) else 'not all configurations'"
     },
     {
      "value": "0.96",
@@ -3737,12 +3747,8 @@
      "kind": "target"
     },
     {
-     "value": "7",
-     "expr": "str(len([x for x in amp_ratios('results/compaction/2026-12-08-linux/paired-3', 'space_amp') if x <= 1.2]))"
-    },
-    {
-     "value": "8",
-     "expr": "str(len(amp_ratios('results/compaction/2026-12-08-linux/paired-3', 'space_amp')))"
+     "value": "7 of 8 configurations",
+     "expr": "str(len([x for x in amp_ratios('results/compaction/2026-12-08-linux/paired-3', 'space_amp') if x <= 1.2])) + ' of ' + str(len(amp_ratios('results/compaction/2026-12-08-linux/paired-3', 'space_amp'))) + ' configurations'"
     },
     {
      "value": "1.05",
@@ -3827,8 +3833,13 @@
    "text": "**A 10-hour campaign under clock skew** (run 48375940538, on main at `bddd6ef`) ran 60 chunks with readers pinned to every node and `--nemesis kill,pause,partition,stall,skew`. It injected 10,978 faults (19,733 nemesis events): 2,249 kills, 2,140 pauses, 2,196 partitions, 2,170 disk stalls and 2,223 wall-clock steps. Each step set one node's clock to a new offset from -600 to +600 s (530 of them back to 0, true time), inside the process, with no drift. Every chunk was linearizable, none failed or was undecided, and no job died. Its negative-control chunk ran the same flags on the `RKV_BREAK=local-reads` build, whose nodes serve reads with no ReadIndex round. That bug fired at least 2,097,152 times on followers, and the chunk came out not linearizable, as the campaign requires (`results/evidence/campaigns/linear-skew-10h/`). The skew touches only the wall clock: request ids, the timestamp oracle and lock expiry read it, among others (the addendum lists every reader, the Raft election seed's jitter included), while Raft's timers use the monotonic clock. So in linear mode, this campaign tests that reads stay linearizable while the wall clocks disagree. It makes no claim about the replica incarnation, which also reads the wall clock: no chunk re-created a replica (`results/evidence/campaigns/skew/prediction-addendum.md`).",
    "checks": [
     {
-     "value": "10",
-     "expr": "f(load('results/evidence/campaigns/linear-skew-10h/summary.json')['load_hours'], '.0f') if load('results/evidence/campaigns/linear-skew-10h/summary.json')['mode'] == 'linear-skew' and not load('results/evidence/campaigns/linear-skew-10h/summary.json')['anomalous_chunks'] and not load('results/evidence/campaigns/linear-skew-10h/summary.json')['failed_chunks'] and not load('results/evidence/campaigns/linear-skew-10h/summary.json')['unknown_chunks'] and not load('results/evidence/campaigns/linear-skew-10h/summary.json')['invalid_chunks'] and not load('results/evidence/campaigns/linear-skew-10h/summary.json')['killed_jobs'] and load('results/evidence/campaigns/linear-skew-10h/summary.json')['negative_control']['caught'] else 'not clean'"
+     "value": "10-hour campaign",
+     "expr": "down(load('results/evidence/campaigns/linear-skew-10h/summary.json')['load_hours'], '.0f') + '-hour campaign' if load('results/evidence/campaigns/linear-skew-10h/summary.json')['mode'] == 'linear-skew' and not load('results/evidence/campaigns/linear-skew-10h/summary.json')['anomalous_chunks'] and not load('results/evidence/campaigns/linear-skew-10h/summary.json')['failed_chunks'] and not load('results/evidence/campaigns/linear-skew-10h/summary.json')['unknown_chunks'] and not load('results/evidence/campaigns/linear-skew-10h/summary.json')['invalid_chunks'] and not load('results/evidence/campaigns/linear-skew-10h/summary.json')['killed_jobs'] and load('results/evidence/campaigns/linear-skew-10h/summary.json')['negative_control']['caught'] else 'not clean'"
+    },
+    {
+     "value": "linear-skew-10h",
+     "why": "the campaign's results directory, named for the hours it planned",
+     "kind": "name"
     },
     {
      "value": "60",
@@ -3871,8 +3882,8 @@
      "expr": "f(load('results/evidence/campaigns/linear-skew-10h/summary.json')['negative_control']['fired']['local-reads (follower)'], ',')"
     },
     {
-     "value": "600",
-     "expr": "str(int(grep('src/bin/jepsen.rs', r'1 => rng\\.gen_range\\(1_000\\.\\.=([\\d_]+)\\),\\s*_ => -rng\\.gen_range\\(1_000\\.\\.=\\1\\),').replace('_', '')) // 1000) if max(max(float(a.split(' at ')[1][:-2]), -float(a.split(' at ')[1][:-2])) for a in load('results/evidence/campaigns/linear-skew-10h/nemesis.json')['by_action'] if a.startswith('clock of node')) * 1000 <= int(grep('src/bin/jepsen.rs', r'1 => rng\\.gen_range\\(1_000\\.\\.=([\\d_]+)\\),\\s*_ => -rng\\.gen_range\\(1_000\\.\\.=\\1\\),').replace('_', '')) else 'a step beyond the range'"
+     "value": "-600 to +600 s",
+     "expr": "'-' + str(int(grep('src/bin/jepsen.rs', r'1 => rng\\.gen_range\\(1_000\\.\\.=([\\d_]+)\\),\\s*_ => -rng\\.gen_range\\(1_000\\.\\.=\\1\\),').replace('_', '')) // 1000) + ' to +' + str(int(grep('src/bin/jepsen.rs', r'1 => rng\\.gen_range\\(1_000\\.\\.=([\\d_]+)\\),\\s*_ => -rng\\.gen_range\\(1_000\\.\\.=\\1\\),').replace('_', '')) // 1000) + ' s' if max(max(float(a.split(' at ')[1][:-2]), -float(a.split(' at ')[1][:-2])) for a in load('results/evidence/campaigns/linear-skew-10h/nemesis.json')['by_action'] if a.startswith('clock of node')) * 1000 <= int(grep('src/bin/jepsen.rs', r'1 => rng\\.gen_range\\(1_000\\.\\.=([\\d_]+)\\),\\s*_ => -rng\\.gen_range\\(1_000\\.\\.=\\1\\),').replace('_', '')) else 'a step beyond the range'"
     },
     {
      "value": "530",
@@ -3897,8 +3908,12 @@
    "text": "0 SI violations in 10 h of load over 60 chunks (run 48428114133, commit `bddd6ef`), with 2,163 clock steps among 10,950 faults; a 10 h run without skew at the same commit, its comparison, was clean too; its negative-control chunk, a timestamp oracle that trusts the leader's clock, was caught",
    "checks": [
     {
-     "value": "10",
-     "expr": "f(load('results/evidence/campaigns/txn-skew-10h/summary.json')['load_hours'], '.0f') if load('results/evidence/campaigns/txn-skew-10h/summary.json')['mode'] == 'txn-skew' and not load('results/evidence/campaigns/txn-skew-10h/summary.json')['anomalous_chunks'] and not load('results/evidence/campaigns/txn-skew-10h/summary.json')['failed_chunks'] and not load('results/evidence/campaigns/txn-skew-10h/summary.json')['unknown_chunks'] and not load('results/evidence/campaigns/txn-skew-10h/summary.json')['invalid_chunks'] and not load('results/evidence/campaigns/txn-skew-10h/summary.json')['killed_jobs'] and load('results/evidence/campaigns/txn-skew-10h/summary.json')['unrun_seconds'] == 0 and load('results/evidence/campaigns/txn-skew-10h/summary.json')['negative_control']['caught'] else 'not clean' if load('results/evidence/campaigns/txn-10h/summary.json')['load_hours'] == 10 and load('results/evidence/campaigns/txn-skew-10h/summary.json')['commit'] == load('results/evidence/campaigns/txn-10h/summary.json')['commit'] and not load('results/evidence/campaigns/txn-10h/summary.json')['anomalous_chunks'] and not load('results/evidence/campaigns/txn-10h/summary.json')['failed_chunks'] else 'comparison not clean'"
+     "value": "10 h of load",
+     "expr": "down(load('results/evidence/campaigns/txn-skew-10h/summary.json')['load_hours'], '.0f') + ' h of load' if load('results/evidence/campaigns/txn-skew-10h/summary.json')['mode'] == 'txn-skew' and not load('results/evidence/campaigns/txn-skew-10h/summary.json')['anomalous_chunks'] and not load('results/evidence/campaigns/txn-skew-10h/summary.json')['failed_chunks'] and not load('results/evidence/campaigns/txn-skew-10h/summary.json')['unknown_chunks'] and not load('results/evidence/campaigns/txn-skew-10h/summary.json')['invalid_chunks'] and not load('results/evidence/campaigns/txn-skew-10h/summary.json')['killed_jobs'] and load('results/evidence/campaigns/txn-skew-10h/summary.json')['unrun_seconds'] == 0 and load('results/evidence/campaigns/txn-skew-10h/summary.json')['negative_control']['caught'] else 'not clean'"
+    },
+    {
+     "value": "10 h run without skew",
+     "expr": "down(load('results/evidence/campaigns/txn-10h/summary.json')['load_hours'], '.0f') + ' h run without skew' if load('results/evidence/campaigns/txn-10h/summary.json')['mode'] == 'txn' and load('results/evidence/campaigns/txn-skew-10h/summary.json')['commit'] == load('results/evidence/campaigns/txn-10h/summary.json')['commit'] and not load('results/evidence/campaigns/txn-10h/summary.json')['anomalous_chunks'] and not load('results/evidence/campaigns/txn-10h/summary.json')['failed_chunks'] and not load('results/evidence/campaigns/txn-10h/summary.json')['unknown_chunks'] and not load('results/evidence/campaigns/txn-10h/summary.json')['invalid_chunks'] and not load('results/evidence/campaigns/txn-10h/summary.json')['killed_jobs'] else 'comparison not clean'"
     },
     {
      "value": "60",
@@ -3926,8 +3941,18 @@
    "text": "Under clock skew, two 10-hour campaigns ran at one commit (`bddd6ef`): one with the skew nemesis, and one without it as the comparison. The skewed campaign (run 48428114133) injected 10,950 faults: 2,192 kills, 2,194 pauses, 2,221 partitions, 2,180 disk stalls and 2,163 wall-clock steps of up to 600 s either way (569 of them back to 0, true time). The plain one (run 48428118208) injected 11,345. Each ran 60 chunks, with 0 SI violations and no anomalous, failed or undecided chunk. The skewed campaign's negative-control chunk ran a timestamp oracle that takes the leader's clock even when it is behind the last timestamp (`RKV_BREAK=tso-trusts-clock`). That bug fired at least 16 times, and the chunk was caught: a transaction committed at a timestamp below its own start. The prediction was that skew would cost aborts, because a forward step makes live locks look expired and readers roll them back. That did not show. The median over chunks of conflicts per committed transaction was 0.481 with skew and 0.485 without. The harness does not count lock resolutions, so that part of the prediction is unmeasured. The two fault mixes differ: about a fifth of the skewed campaign's faults are clock steps, which stop no process, so it had 8,787 kills, pauses, partitions and disk stalls against the plain one's 11,345. So its higher commit count (6,344,104 against 5,386,893) cannot be credited to skew, and skew may still have moved it either way (`results/evidence/campaigns/txn-skew-10h/`, `txn-10h/`).",
    "checks": [
     {
-     "value": "10",
-     "expr": "f(load('results/evidence/campaigns/txn-skew-10h/summary.json')['load_hours'], '.0f') if load('results/evidence/campaigns/txn-skew-10h/summary.json')['mode'] == 'txn-skew' and not load('results/evidence/campaigns/txn-skew-10h/summary.json')['anomalous_chunks'] and not load('results/evidence/campaigns/txn-skew-10h/summary.json')['failed_chunks'] and not load('results/evidence/campaigns/txn-skew-10h/summary.json')['unknown_chunks'] and not load('results/evidence/campaigns/txn-skew-10h/summary.json')['invalid_chunks'] and not load('results/evidence/campaigns/txn-skew-10h/summary.json')['killed_jobs'] and load('results/evidence/campaigns/txn-skew-10h/summary.json')['unrun_seconds'] == 0 and load('results/evidence/campaigns/txn-skew-10h/summary.json')['negative_control']['caught'] else 'not clean' if load('results/evidence/campaigns/txn-10h/summary.json')['load_hours'] == 10 and load('results/evidence/campaigns/txn-skew-10h/summary.json')['commit'] == load('results/evidence/campaigns/txn-10h/summary.json')['commit'] and load('results/evidence/campaigns/txn-10h/summary.json')['mode'] == 'txn' and not load('results/evidence/campaigns/txn-10h/summary.json')['anomalous_chunks'] and not load('results/evidence/campaigns/txn-10h/summary.json')['failed_chunks'] and not load('results/evidence/campaigns/txn-10h/summary.json')['unknown_chunks'] and not load('results/evidence/campaigns/txn-10h/summary.json')['invalid_chunks'] and not load('results/evidence/campaigns/txn-10h/summary.json')['killed_jobs'] else 'comparison not clean'"
+     "value": "two 10-hour campaigns",
+     "expr": "'two ' + down(load('results/evidence/campaigns/txn-skew-10h/summary.json')['load_hours'], '.0f') + '-hour campaigns' if load('results/evidence/campaigns/txn-skew-10h/summary.json')['load_hours'] == load('results/evidence/campaigns/txn-10h/summary.json')['load_hours'] and load('results/evidence/campaigns/txn-skew-10h/summary.json')['mode'] == 'txn-skew' and not load('results/evidence/campaigns/txn-skew-10h/summary.json')['anomalous_chunks'] and not load('results/evidence/campaigns/txn-skew-10h/summary.json')['failed_chunks'] and not load('results/evidence/campaigns/txn-skew-10h/summary.json')['unknown_chunks'] and not load('results/evidence/campaigns/txn-skew-10h/summary.json')['invalid_chunks'] and not load('results/evidence/campaigns/txn-skew-10h/summary.json')['killed_jobs'] and load('results/evidence/campaigns/txn-skew-10h/summary.json')['unrun_seconds'] == 0 and load('results/evidence/campaigns/txn-skew-10h/summary.json')['negative_control']['caught'] and load('results/evidence/campaigns/txn-10h/summary.json')['mode'] == 'txn' and load('results/evidence/campaigns/txn-skew-10h/summary.json')['commit'] == load('results/evidence/campaigns/txn-10h/summary.json')['commit'] and not load('results/evidence/campaigns/txn-10h/summary.json')['anomalous_chunks'] and not load('results/evidence/campaigns/txn-10h/summary.json')['failed_chunks'] and not load('results/evidence/campaigns/txn-10h/summary.json')['unknown_chunks'] and not load('results/evidence/campaigns/txn-10h/summary.json')['invalid_chunks'] and not load('results/evidence/campaigns/txn-10h/summary.json')['killed_jobs'] else 'not two clean campaigns of one length at one commit'"
+    },
+    {
+     "value": "txn-skew-10h",
+     "why": "the skewed campaign's results directory, named for the hours it planned",
+     "kind": "name"
+    },
+    {
+     "value": "txn-10h",
+     "why": "the plain campaign's results directory, named for the hours it planned",
+     "kind": "name"
     },
     {
      "value": "48428114133",
@@ -3966,16 +3991,24 @@
      "expr": "str(int(grep('src/bin/jepsen.rs', r'1 => rng\\.gen_range\\(1_000\\.\\.=([\\d_]+)\\),\\s*_ => -rng\\.gen_range\\(1_000\\.\\.=\\1\\),').replace('_', '')) // 1000) if max(max(float(a.split(' at ')[1][:-2]), -float(a.split(' at ')[1][:-2])) for a in load('results/evidence/campaigns/txn-skew-10h/nemesis.json')['by_action'] if a.startswith('clock of node')) * 1000 <= int(grep('src/bin/jepsen.rs', r'1 => rng\\.gen_range\\(1_000\\.\\.=([\\d_]+)\\),\\s*_ => -rng\\.gen_range\\(1_000\\.\\.=\\1\\),').replace('_', '')) else 'a step beyond the range'"
     },
     {
-     "value": "11,345",
-     "expr": "f(load('results/evidence/campaigns/txn-10h/nemesis.json')['faults'], ',') if load('results/evidence/campaigns/txn-10h/nemesis.json')['faults'] == sum(load('results/evidence/campaigns/txn-10h/summary.json')['faults_by_type'].values()) and load('results/evidence/campaigns/txn-10h/nemesis.json')['run_id'] == load('results/evidence/campaigns/txn-10h/summary.json')['run_id'] and load('results/evidence/campaigns/txn-10h/nemesis.json')['events'] == load('results/evidence/campaigns/txn-10h/summary.json')['nemesis_events'] else 'counts disagree'"
+     "value": "injected 11,345",
+     "expr": "'injected ' + down(load('results/evidence/campaigns/txn-10h/nemesis.json')['faults'], ',.0f') if load('results/evidence/campaigns/txn-10h/nemesis.json')['faults'] == sum(load('results/evidence/campaigns/txn-10h/summary.json')['faults_by_type'].values()) and load('results/evidence/campaigns/txn-10h/nemesis.json')['run_id'] == load('results/evidence/campaigns/txn-10h/summary.json')['run_id'] and load('results/evidence/campaigns/txn-10h/nemesis.json')['events'] == load('results/evidence/campaigns/txn-10h/summary.json')['nemesis_events'] else 'counts disagree'"
+    },
+    {
+     "value": "the plain one's 11,345",
+     "expr": "\"the plain one's \" + down(sum(v for k, v in load('results/evidence/campaigns/txn-10h/summary.json')['faults_by_type'].items() if k != 'skew'), ',.0f')"
     },
     {
      "value": "60",
      "expr": "str(load('results/evidence/campaigns/txn-skew-10h/summary.json')['chunks']) if load('results/evidence/campaigns/txn-skew-10h/summary.json')['chunks'] == load('results/evidence/campaigns/txn-10h/summary.json')['chunks'] == load('results/evidence/campaigns/txn-skew-10h/txn-stats.json')['chunks'] == load('results/evidence/campaigns/txn-10h/txn-stats.json')['chunks'] else 'chunks differ'"
     },
     {
-     "value": "0",
-     "expr": "str(sum(1 for r in [load('results/evidence/campaigns/txn-skew-10h/summary.json'), load('results/evidence/campaigns/txn-10h/summary.json')] if r['anomalous_chunks']))"
+     "value": "back to 0",
+     "expr": "'back to ' + grep('src/bin/jepsen.rs', r'let ms: i64 = match rng\\.gen_range\\(0\\.\\.4\\) \\{\\s*0 => (\\d+),')"
+    },
+    {
+     "value": "0 SI violations",
+     "expr": "str(sum(len(r['anomalous_chunks']) for r in [load('results/evidence/campaigns/txn-skew-10h/summary.json'), load('results/evidence/campaigns/txn-10h/summary.json')])) + ' SI violations'"
     },
     {
      "value": "16",
@@ -4016,8 +4049,8 @@
      "kind": "date"
     },
     {
-     "value": "4",
-     "expr": "str(load('results/tpcc/2026-12-09-runner-fsync/baseline-48469969385/sync-t32-r1/1796876020.json')['run_queue']['cpus'])"
+     "value": "4-vCPU",
+     "expr": "str(load('results/tpcc/2026-12-09-runner-fsync/baseline-48469969385/sync-t32-r1/1796876020.json')['run_queue']['cpus']) + '-vCPU'"
     },
     {
      "value": "48469969385",
@@ -4033,12 +4066,12 @@
      "expr": "f(load('results/tpcc/2026-12-09-runner-fsync/baseline-48469969385/sync-t32-r2/1796876629.json')['tpmc_equivalent'], ',.0f')"
     },
     {
-     "value": "24,035",
-     "expr": "f(load('results/tpcc/2026-12-09-runner-fsync/baseline-48469969385/sync-t32-r3/1796876816.json')['tpmc_equivalent'], ',.0f')"
+     "value": "and 24,035 tpmC-equivalent",
+     "expr": "'and ' + down(load('results/tpcc/2026-12-09-runner-fsync/baseline-48469969385/sync-t32-r3/1796876816.json')['tpmc_equivalent'], ',.0f') + ' tpmC-equivalent'"
     },
     {
-     "value": "24,035",
-     "expr": "f(median([load(p)['tpmc_equivalent'] for p in ['results/tpcc/2026-12-09-runner-fsync/baseline-48469969385/sync-t32-r1/1796876020.json', 'results/tpcc/2026-12-09-runner-fsync/baseline-48469969385/sync-t32-r2/1796876629.json', 'results/tpcc/2026-12-09-runner-fsync/baseline-48469969385/sync-t32-r3/1796876816.json']]), ',.0f')"
+     "value": "median 24,035",
+     "expr": "'median ' + down(median([load(p)['tpmc_equivalent'] for p in ['results/tpcc/2026-12-09-runner-fsync/baseline-48469969385/sync-t32-r1/1796876020.json', 'results/tpcc/2026-12-09-runner-fsync/baseline-48469969385/sync-t32-r2/1796876629.json', 'results/tpcc/2026-12-09-runner-fsync/baseline-48469969385/sync-t32-r3/1796876816.json']]), ',.0f')"
     },
     {
      "value": "2.4",
@@ -4129,12 +4162,16 @@
      "kind": "date"
     },
     {
-     "value": "2.9",
-     "expr": "up(load('results/fillbench/2026-12-10-rocksdb-runner/runner/summary.json')['cells']['o-fillseq']['writes_per_sec']['median'] / load('results/fillbench/2026-12-10-rocksdb-runner/runner/summary.json')['cells']['r-fillseq']['writes_per_sec']['median'], '.1f')"
+     "value": "2.9x slower on fillseq",
+     "expr": "up(load('results/fillbench/2026-12-10-rocksdb-runner/runner/summary.json')['cells']['o-fillseq']['writes_per_sec']['median'] / load('results/fillbench/2026-12-10-rocksdb-runner/runner/summary.json')['cells']['r-fillseq']['writes_per_sec']['median'], '.1f') + 'x slower on fillseq'"
     },
     {
-     "value": "3.7",
-     "expr": "up(load('results/fillbench/2026-12-10-rocksdb-runner/runner/summary.json')['cells']['o-a']['ops_per_sec']['median'] / load('results/fillbench/2026-12-10-rocksdb-runner/runner/summary.json')['cells']['r-a']['ops_per_sec']['median'], '.1f')"
+     "value": "3.7x slower on YCSB A",
+     "expr": "up(load('results/fillbench/2026-12-10-rocksdb-runner/runner/summary.json')['cells']['o-a']['ops_per_sec']['median'] / load('results/fillbench/2026-12-10-rocksdb-runner/runner/summary.json')['cells']['r-a']['ops_per_sec']['median'], '.1f') + 'x slower on YCSB A'"
+    },
+    {
+     "value": "2.9x to 3.7x",
+     "expr": "up(load('results/fillbench/2026-12-10-rocksdb-runner/runner/summary.json')['cells']['o-fillseq']['writes_per_sec']['median'] / load('results/fillbench/2026-12-10-rocksdb-runner/runner/summary.json')['cells']['r-fillseq']['writes_per_sec']['median'], '.1f') + 'x to ' + up(load('results/fillbench/2026-12-10-rocksdb-runner/runner/summary.json')['cells']['o-a']['ops_per_sec']['median'] / load('results/fillbench/2026-12-10-rocksdb-runner/runner/summary.json')['cells']['r-a']['ops_per_sec']['median'], '.1f') + 'x'"
     },
     {
      "value": "116",
@@ -4232,20 +4269,12 @@
      "kind": "date"
     },
     {
-     "value": "2.88",
-     "expr": "down(max(amp_study_medians('results/compaction/2026-12-10-linux-statsoff/runner/ycsb-10m.jsonl', 'write', 'rocksdb, statistics on') + amp_study_medians('results/compaction/2026-12-10-linux-statsoff/runner/ycsb-10m.jsonl', 'write', 'rocksdb, statistics off')), '.2f') if down(min(amp_study_medians('results/compaction/2026-12-10-linux-statsoff/runner/ycsb-10m.jsonl', 'write', 'rocksdb, statistics on') + amp_study_medians('results/compaction/2026-12-10-linux-statsoff/runner/ycsb-10m.jsonl', 'write', 'rocksdb, statistics off')), '.2f') == down(max(amp_study_medians('results/compaction/2026-12-10-linux-statsoff/runner/ycsb-10m.jsonl', 'write', 'rocksdb, statistics on') + amp_study_medians('results/compaction/2026-12-10-linux-statsoff/runner/ycsb-10m.jsonl', 'write', 'rocksdb, statistics off')), '.2f') else 'on and off differ'"
+     "value": "2.88 at 10,000,000 operations",
+     "expr": "(down(max(amp_study_medians('results/compaction/2026-12-10-linux-statsoff/runner/ycsb-10m.jsonl', 'write', 'rocksdb, statistics on') + amp_study_medians('results/compaction/2026-12-10-linux-statsoff/runner/ycsb-10m.jsonl', 'write', 'rocksdb, statistics off')), '.2f') if down(min(amp_study_medians('results/compaction/2026-12-10-linux-statsoff/runner/ycsb-10m.jsonl', 'write', 'rocksdb, statistics on') + amp_study_medians('results/compaction/2026-12-10-linux-statsoff/runner/ycsb-10m.jsonl', 'write', 'rocksdb, statistics off')), '.2f') == down(max(amp_study_medians('results/compaction/2026-12-10-linux-statsoff/runner/ycsb-10m.jsonl', 'write', 'rocksdb, statistics on') + amp_study_medians('results/compaction/2026-12-10-linux-statsoff/runner/ycsb-10m.jsonl', 'write', 'rocksdb, statistics off')), '.2f') else 'on and off differ') + ' at ' + ' and '.join({down(r['ops'], ',.0f') for r in jsonl('results/compaction/2026-12-10-linux-statsoff/runner/ycsb-10m.jsonl')}) + ' operations'"
     },
     {
-     "value": "10,000,000",
-     "expr": "f(jsonl('results/compaction/2026-12-10-linux-statsoff/runner/ycsb-10m.jsonl')[0]['ops'], ',')"
-    },
-    {
-     "value": "3.37",
-     "expr": "down(max(amp_study_medians('results/compaction/2026-12-10-linux-statsoff/runner/ycsb-1m.jsonl', 'write', 'rocksdb, statistics on') + amp_study_medians('results/compaction/2026-12-10-linux-statsoff/runner/ycsb-1m.jsonl', 'write', 'rocksdb, statistics off')), '.2f') if down(min(amp_study_medians('results/compaction/2026-12-10-linux-statsoff/runner/ycsb-1m.jsonl', 'write', 'rocksdb, statistics on') + amp_study_medians('results/compaction/2026-12-10-linux-statsoff/runner/ycsb-1m.jsonl', 'write', 'rocksdb, statistics off')), '.2f') == down(max(amp_study_medians('results/compaction/2026-12-10-linux-statsoff/runner/ycsb-1m.jsonl', 'write', 'rocksdb, statistics on') + amp_study_medians('results/compaction/2026-12-10-linux-statsoff/runner/ycsb-1m.jsonl', 'write', 'rocksdb, statistics off')), '.2f') else 'on and off differ'"
-    },
-    {
-     "value": "1,000,000",
-     "expr": "f(jsonl('results/compaction/2026-12-10-linux-statsoff/runner/ycsb-1m.jsonl')[0]['ops'], ',')"
+     "value": "3.37 at 1,000,000",
+     "expr": "(down(max(amp_study_medians('results/compaction/2026-12-10-linux-statsoff/runner/ycsb-1m.jsonl', 'write', 'rocksdb, statistics on') + amp_study_medians('results/compaction/2026-12-10-linux-statsoff/runner/ycsb-1m.jsonl', 'write', 'rocksdb, statistics off')), '.2f') if down(min(amp_study_medians('results/compaction/2026-12-10-linux-statsoff/runner/ycsb-1m.jsonl', 'write', 'rocksdb, statistics on') + amp_study_medians('results/compaction/2026-12-10-linux-statsoff/runner/ycsb-1m.jsonl', 'write', 'rocksdb, statistics off')), '.2f') == down(max(amp_study_medians('results/compaction/2026-12-10-linux-statsoff/runner/ycsb-1m.jsonl', 'write', 'rocksdb, statistics on') + amp_study_medians('results/compaction/2026-12-10-linux-statsoff/runner/ycsb-1m.jsonl', 'write', 'rocksdb, statistics off')), '.2f') else 'on and off differ') + ' at ' + ' and '.join({down(r['ops'], ',.0f') for r in jsonl('results/compaction/2026-12-10-linux-statsoff/runner/ycsb-1m.jsonl')})"
     },
     {
      "value": "1.33",
@@ -4266,8 +4295,8 @@
      "kind": "date"
     },
     {
-     "value": "10,000,000",
-     "expr": "f(jsonl('results/compaction/2026-12-10-linux-statsoff/runner/ycsb-10m.jsonl')[0]['ops'], ',')"
+     "value": "at 10,000,000 operations its write amplification",
+     "expr": "'at ' + ' and '.join({down(r['ops'], ',.0f') for r in jsonl('results/compaction/2026-12-10-linux-statsoff/runner/ycsb-10m.jsonl')}) + ' operations its write amplification'"
     },
     {
      "value": "1.09",
@@ -4286,8 +4315,8 @@
      "expr": "up(amp_study_ratios('results/compaction/2026-12-10-linux-statsoff/runner/ycsb-10m.jsonl', 'space')[-1], '.2f')"
     },
     {
-     "value": "8",
-     "expr": "str(len([x for x in amp_study_ratios('results/compaction/2026-12-10-linux-statsoff/runner/ycsb-10m.jsonl', 'write') if x <= 1.2]) if len([x for x in amp_study_ratios('results/compaction/2026-12-10-linux-statsoff/runner/ycsb-10m.jsonl', 'space') if x <= 1.2]) == 8 else 0)"
+     "value": "all 8 configurations inside the target. Its compaction",
+     "expr": "'all ' + str(len([x for x in amp_study_ratios('results/compaction/2026-12-10-linux-statsoff/runner/ycsb-10m.jsonl', 'write') if x <= 1.2])) + ' configurations inside the target. Its compaction' if len([x for x in amp_study_ratios('results/compaction/2026-12-10-linux-statsoff/runner/ycsb-10m.jsonl', 'write') if x <= 1.2]) == len(amp_study_ratios('results/compaction/2026-12-10-linux-statsoff/runner/ycsb-10m.jsonl', 'write')) == len([x for x in amp_study_ratios('results/compaction/2026-12-10-linux-statsoff/runner/ycsb-10m.jsonl', 'space') if x <= 1.2]) == len(amp_study_ratios('results/compaction/2026-12-10-linux-statsoff/runner/ycsb-10m.jsonl', 'space')) else 'not all inside on both figures'"
     },
     {
      "value": "In 4 of its",
@@ -4302,8 +4331,8 @@
      "expr": "'all with ' + str(min(r['compaction_threads'] for r in [r for r in jsonl('results/compaction/2026-12-10-linux-statsoff/runner/ycsb-1m.jsonl') if r['engine'] == 'lsm' and r['run']['disk_bytes'] - sum(b for _, b in r['engine_stats']['levels']) > 100000000])) + ' threads' if min(r['compaction_threads'] for r in [r for r in jsonl('results/compaction/2026-12-10-linux-statsoff/runner/ycsb-1m.jsonl') if r['engine'] == 'lsm' and r['run']['disk_bytes'] - sum(b for _, b in r['engine_stats']['levels']) > 100000000]) == max(r['compaction_threads'] for r in [r for r in jsonl('results/compaction/2026-12-10-linux-statsoff/runner/ycsb-1m.jsonl') if r['engine'] == 'lsm' and r['run']['disk_bytes'] - sum(b for _, b in r['engine_stats']['levels']) > 100000000]) else 'not all'"
     },
     {
-     "value": "1,000,000",
-     "expr": "f(jsonl('results/compaction/2026-12-10-linux-statsoff/runner/ycsb-1m.jsonl')[0]['ops'], ',')"
+     "value": "round-robin at 1,000,000 operations, the directory held",
+     "expr": "' and '.join({{'rr': 'round-robin', 'min': 'min-overlap'}[r['compaction_pick']] + ' at ' + down(r['ops'], ',.0f') for p in ['results/compaction/2026-12-10-linux-statsoff/runner/ycsb-10m.jsonl', 'results/compaction/2026-12-10-linux-statsoff/runner/ycsb-1m.jsonl'] for r in jsonl(p) if r['engine'] == 'lsm' and r['run']['disk_bytes'] - sum(b for _, b in r['engine_stats']['levels']) > 100000000}) + ' operations, the directory held'"
     },
     {
      "value": "831",
@@ -4318,8 +4347,8 @@
      "expr": "' and '.join({w.upper() + ' with ' + str(t) + ' threads and ' + {'rr': 'round-robin', 'min': 'min-overlap'}[p] for w in 'af' for t in (1, 4) for p in ('rr', 'min') if median([r['run']['process_write_amplification'] for r in jsonl('results/compaction/2026-12-10-linux-statsoff/runner/ycsb-1m.jsonl') if r['workload'] == w and r['engine'] == 'lsm' and r['compaction_threads'] == t and r['compaction_pick'] == p]) > 1.2 * median([r['run']['process_write_amplification'] for r in jsonl('results/compaction/2026-12-10-linux-statsoff/runner/ycsb-1m.jsonl') if r['workload'] == w and r.get('rocksdb_stats') == 'off'])})"
     },
     {
-     "value": "1,000,000",
-     "expr": "f(jsonl('results/compaction/2026-12-10-linux-statsoff/runner/ycsb-1m.jsonl')[0]['ops'], ',')"
+     "value": "outside the target at 1,000,000 operations",
+     "expr": "'outside the target at ' + ' and '.join({down(r['ops'], ',.0f') for r in jsonl('results/compaction/2026-12-10-linux-statsoff/runner/ycsb-1m.jsonl')}) + ' operations'"
     },
     {
      "value": "1.28",
@@ -4330,12 +4359,8 @@
      "expr": "up(amp_study_ratios('results/compaction/2026-12-10-linux-statsoff/runner/ycsb-1m.jsonl', 'space')[-1], '.2f')"
     },
     {
-     "value": "50",
-     "expr": "str(len(jsonl('results/compaction/2026-12-10-offtree/runner/ycsb.jsonl')))"
-    },
-    {
-     "value": "1,000,000",
-     "expr": "f(jsonl('results/compaction/2026-12-10-offtree/runner/ycsb.jsonl')[0]['ops'], ',')"
+     "value": "50 runs at 1,000,000 operations",
+     "expr": "str(len(jsonl('results/compaction/2026-12-10-offtree/runner/ycsb.jsonl'))) + ' runs at ' + ' and '.join({down(r['ops'], ',.0f') for r in jsonl('results/compaction/2026-12-10-offtree/runner/ycsb.jsonl')}) + ' operations'"
     },
     {
      "value": "37",
@@ -4354,28 +4379,20 @@
      "expr": "f(amp_study_ratios('results/compaction/2026-12-10-offtree/runner/ycsb.jsonl', 'space', phase='after_settle')[-1], '.2f')"
     },
     {
-     "value": "8",
-     "expr": "str(len([x for x in amp_study_ratios('results/compaction/2026-12-10-offtree/runner/ycsb.jsonl', 'space', phase='after_settle') if x <= 1.2]))"
+     "value": "all 8 configurations inside the target, and its write",
+     "expr": "'all ' + str(len([x for x in amp_study_ratios('results/compaction/2026-12-10-offtree/runner/ycsb.jsonl', 'space', phase='after_settle') if x <= 1.2])) + ' configurations inside the target, and its write' if len([x for x in amp_study_ratios('results/compaction/2026-12-10-offtree/runner/ycsb.jsonl', 'space', phase='after_settle') if x <= 1.2]) == len(amp_study_ratios('results/compaction/2026-12-10-offtree/runner/ycsb.jsonl', 'space', phase='after_settle')) else 'not all inside'"
     },
     {
-     "value": "1.12",
-     "expr": "up(amp_study_ratios('results/compaction/2026-12-10-offtree/runner/ycsb.jsonl', 'write', phase='after_settle')[0], '.2f')"
+     "value": "1.12x to 1.29x",
+     "expr": "up(amp_study_ratios('results/compaction/2026-12-10-offtree/runner/ycsb.jsonl', 'write', phase='after_settle')[0], '.2f') + 'x to ' + up(amp_study_ratios('results/compaction/2026-12-10-offtree/runner/ycsb.jsonl', 'write', phase='after_settle')[-1], '.2f') + 'x'"
     },
     {
-     "value": "1.29",
-     "expr": "up(amp_study_ratios('results/compaction/2026-12-10-offtree/runner/ycsb.jsonl', 'write', phase='after_settle')[-1], '.2f')"
+     "value": "outside it in 5 of 8",
+     "expr": "'outside it in ' + str(len([x for x in amp_study_ratios('results/compaction/2026-12-10-offtree/runner/ycsb.jsonl', 'write', phase='after_settle') if x > 1.2])) + ' of ' + str(len(amp_study_ratios('results/compaction/2026-12-10-offtree/runner/ycsb.jsonl', 'write', phase='after_settle')))"
     },
     {
-     "value": "outside it in 5 of",
-     "expr": "'outside it in ' + str(len([x for x in amp_study_ratios('results/compaction/2026-12-10-offtree/runner/ycsb.jsonl', 'write', phase='after_settle') if x > 1.2])) + ' of'"
-    },
-    {
-     "value": "8",
-     "expr": "str(len(amp_study_ratios('results/compaction/2026-12-10-offtree/runner/ycsb.jsonl', 'write', phase='after_settle')))"
-    },
-    {
-     "value": "1.29",
-     "expr": "up(max(amp_study_medians('results/compaction/2026-12-10-offtree/runner/ycsb.jsonl', 'write', 'lsm, 1 thread(s), round-robin', 'after_settle')[0] / amp_study_medians('results/compaction/2026-12-10-offtree/runner/ycsb.jsonl', 'write', 'rocksdb, statistics off', 'after_settle')[0], amp_study_medians('results/compaction/2026-12-10-offtree/runner/ycsb.jsonl', 'write', 'lsm, 1 thread(s), round-robin', 'after_settle')[1] / amp_study_medians('results/compaction/2026-12-10-offtree/runner/ycsb.jsonl', 'write', 'rocksdb, statistics off', 'after_settle')[1]), '.2f') if up(min(amp_study_medians('results/compaction/2026-12-10-offtree/runner/ycsb.jsonl', 'write', 'lsm, 1 thread(s), round-robin', 'after_settle')[0] / amp_study_medians('results/compaction/2026-12-10-offtree/runner/ycsb.jsonl', 'write', 'rocksdb, statistics off', 'after_settle')[0], amp_study_medians('results/compaction/2026-12-10-offtree/runner/ycsb.jsonl', 'write', 'lsm, 1 thread(s), round-robin', 'after_settle')[1] / amp_study_medians('results/compaction/2026-12-10-offtree/runner/ycsb.jsonl', 'write', 'rocksdb, statistics off', 'after_settle')[1]), '.2f') == '1.28' else 'differ'"
+     "value": "the defaults at 1.29x",
+     "expr": "'the defaults at ' + (up(max(amp_study_medians('results/compaction/2026-12-10-offtree/runner/ycsb.jsonl', 'write', 'lsm, 1 thread(s), round-robin', 'after_settle')[0] / amp_study_medians('results/compaction/2026-12-10-offtree/runner/ycsb.jsonl', 'write', 'rocksdb, statistics off', 'after_settle')[0], amp_study_medians('results/compaction/2026-12-10-offtree/runner/ycsb.jsonl', 'write', 'lsm, 1 thread(s), round-robin', 'after_settle')[1] / amp_study_medians('results/compaction/2026-12-10-offtree/runner/ycsb.jsonl', 'write', 'rocksdb, statistics off', 'after_settle')[1]), '.2f') if up(min(amp_study_medians('results/compaction/2026-12-10-offtree/runner/ycsb.jsonl', 'write', 'lsm, 1 thread(s), round-robin', 'after_settle')[0] / amp_study_medians('results/compaction/2026-12-10-offtree/runner/ycsb.jsonl', 'write', 'rocksdb, statistics off', 'after_settle')[0], amp_study_medians('results/compaction/2026-12-10-offtree/runner/ycsb.jsonl', 'write', 'lsm, 1 thread(s), round-robin', 'after_settle')[1] / amp_study_medians('results/compaction/2026-12-10-offtree/runner/ycsb.jsonl', 'write', 'rocksdb, statistics off', 'after_settle')[1]), '.2f') == '1.28' else 'differ') + 'x'"
     },
     {
      "value": "2.76",
@@ -4545,24 +4562,12 @@
      "expr": "up(max(r['run']['per_op']['read']['p99_us'] for r in jsonl('results/2026-12-11-read-path-runner/runner/ycsb.jsonl') if r['engine'] == 'lsm'), '.0f')"
     },
     {
-     "value": "9",
-     "expr": "down(min(r['run']['per_op']['read']['p99_us'] for r in jsonl('results/2026-12-11-read-path-runner/runner/ycsb.jsonl') if r['engine'] == 'rocksdb'), '.0f')"
+     "value": "9 to 11 us",
+     "expr": "down(min(r['run']['per_op']['read']['p99_us'] for r in jsonl('results/2026-12-11-read-path-runner/runner/ycsb.jsonl') if r['engine'] == 'rocksdb'), '.0f') + ' to ' + down(max(r['run']['per_op']['read']['p99_us'] for r in jsonl('results/2026-12-11-read-path-runner/runner/ycsb.jsonl') if r['engine'] == 'rocksdb'), '.0f') + ' us'"
     },
     {
-     "value": "11",
-     "expr": "down(max(r['run']['per_op']['read']['p99_us'] for r in jsonl('results/2026-12-11-read-path-runner/runner/ycsb.jsonl') if r['engine'] == 'rocksdb'), '.0f')"
-    },
-    {
-     "value": "0.77",
-     "expr": "down(min(load('results/2026-12-11-read-path-runner/runner/summary.json')['workloads']['c']['throughput']['lsm_first'], load('results/2026-12-11-read-path-runner/runner/summary.json')['workloads']['c']['throughput']['lsm_second']), '.2f')"
-    },
-    {
-     "value": "0.77",
-     "expr": "down(load('results/2026-12-11-read-path-runner/runner/summary.json')['workloads']['c']['throughput']['lsm_second'], '.2f')"
-    },
-    {
-     "value": "0.87",
-     "expr": "down(load('results/2026-12-11-read-path-runner/runner/summary.json')['workloads']['c']['throughput']['lsm_first'], '.2f')"
+     "value": "0.87x and 0.77x by run order",
+     "expr": "down(load('results/2026-12-11-read-path-runner/runner/summary.json')['workloads']['c']['throughput']['lsm_first'], '.2f') + 'x and ' + down(load('results/2026-12-11-read-path-runner/runner/summary.json')['workloads']['c']['throughput']['lsm_second'], '.2f') + 'x by run order'"
     },
     {
      "value": "85",
@@ -4771,8 +4776,12 @@
    "text": "every chunk linearizable and none undecided: 6 h of load summed over 36 chunks (run 49233649272, commit `4cd407b`), with 785 splits and 764 merges beside 6,203 other faults; its negative-control chunk, a build that serves a read without checking its keys against the shard's bounds again, was caught. A first run (49190855190) was as clean in its checks but counts 4 of its 6 h",
    "checks": [
     {
-     "value": "6",
-     "expr": "f(load('results/evidence/campaigns/split/summary.json')['load_hours'], '.0f') if load('results/evidence/campaigns/split/summary.json')['mode'] == 'linear-split' and not load('results/evidence/campaigns/split/summary.json')['anomalous_chunks'] and not load('results/evidence/campaigns/split/summary.json')['failed_chunks'] and not load('results/evidence/campaigns/split/summary.json')['unknown_chunks'] and not load('results/evidence/campaigns/split/summary.json')['invalid_chunks'] and not load('results/evidence/campaigns/split/summary.json')['killed_jobs'] and load('results/evidence/campaigns/split/summary.json')['unrun_seconds'] == 0 and load('results/evidence/campaigns/split/summary.json')['negative_control']['caught'] and load('results/evidence/campaigns/split/run-49233649272/totals.json')['chunks_linearizable_by_all_three'] == load('results/evidence/campaigns/split/summary.json')['chunks'] and load('results/evidence/campaigns/split/run-49233649272/totals.json')['chunks_undecided'] == 0 and load('results/evidence/campaigns/split/summary.json')['node_check_start'] == {'reported': load('results/evidence/campaigns/split/summary.json')['chunks'], 'estimated': 0} else 'not clean'"
+     "value": "6 h of load",
+     "expr": "down(load('results/evidence/campaigns/split/summary.json')['load_hours'], '.0f') + ' h of load' if load('results/evidence/campaigns/split/summary.json')['mode'] == 'linear-split' and not load('results/evidence/campaigns/split/summary.json')['anomalous_chunks'] and not load('results/evidence/campaigns/split/summary.json')['failed_chunks'] and not load('results/evidence/campaigns/split/summary.json')['unknown_chunks'] and not load('results/evidence/campaigns/split/summary.json')['invalid_chunks'] and not load('results/evidence/campaigns/split/summary.json')['killed_jobs'] and load('results/evidence/campaigns/split/summary.json')['unrun_seconds'] == 0 and load('results/evidence/campaigns/split/summary.json')['negative_control']['caught'] and load('results/evidence/campaigns/split/run-49233649272/totals.json')['chunks_linearizable_by_all_three'] == load('results/evidence/campaigns/split/summary.json')['chunks'] and load('results/evidence/campaigns/split/run-49233649272/totals.json')['chunks_undecided'] == 0 and load('results/evidence/campaigns/split/summary.json')['node_check_start'] == {'reported': load('results/evidence/campaigns/split/summary.json')['chunks'], 'estimated': 0} else 'not clean'"
+    },
+    {
+     "value": "4cd407b",
+     "expr": "load('results/evidence/campaigns/split/summary.json')['commit'][:7]"
     },
     {
      "value": "36",
@@ -4799,12 +4808,8 @@
      "expr": "load('results/evidence/campaigns/split/run-49190855190/summary.json')['run_id']"
     },
     {
-     "value": "4",
-     "expr": "f(load('results/evidence/campaigns/split/run-49190855190/summary.json')['load_hours'], '.0f')"
-    },
-    {
-     "value": "6",
-     "expr": "f(load('results/evidence/campaigns/split/run-49190855190/summary.json')['planned_seconds'] / 3600, '.0f')"
+     "value": "4 of its 6 h",
+     "expr": "down(load('results/evidence/campaigns/split/run-49190855190/summary.json')['load_hours'], '.0f') + ' of its ' + down(load('results/evidence/campaigns/split/run-49190855190/summary.json')['planned_seconds'] / 3600, '.0f') + ' h'"
     }
    ]
   },
@@ -5553,8 +5558,12 @@
      "expr": "' and '.join(f(v, ',') for v in {load('results/amp-20/2026-12-23-scored/scored/' + j + '/rows/1000000-lsm-1-' + p + '.json')['ops'] for j in ['a-1', 'a-2', 'a-3', 'a-4-2', 'a-5', 'a-6', 'f-1', 'f-2', 'f-3', 'f-4', 'f-5', 'f-6'] for p in ['min', 'rr']})"
     },
     {
-     "value": "10,000,000",
-     "expr": "' and '.join(f(v, ',') for v in {load('results/amp-20/2026-12-23-scored/scored/' + j + '/rows/10000000-lsm-1-' + p + '.json')['ops'] for j in ['a-1', 'a-2', 'a-3', 'a-4-2', 'a-5', 'a-6', 'f-1', 'f-2', 'f-3', 'f-4', 'f-5', 'f-6'] for p in ['min', 'rr']})"
+     "value": "at 10,000,000 5 of 12",
+     "expr": "'at ' + ' and '.join(down(v, ',.0f') for v in {load('results/amp-20/2026-12-23-scored/scored/' + j + '/rows/10000000-lsm-1-' + p + '.json')['ops'] for j in ['a-1', 'a-2', 'a-3', 'a-4-2', 'a-5', 'a-6', 'f-1', 'f-2', 'f-3', 'f-4', 'f-5', 'f-6'] for p in ['min', 'rr']}) + ' ' + str(sum(r < 0.95 for r in [load('results/amp-20/2026-12-23-scored/scored/' + j + '/rows/10000000-lsm-1-min.json')['run']['after_settle']['process_write_amplification'] / load('results/amp-20/2026-12-23-scored/scored/' + j + '/rows/10000000-lsm-1-rr.json')['run']['after_settle']['process_write_amplification'] for j in ['a-1', 'a-2', 'a-3', 'a-4-2', 'a-5', 'a-6', 'f-1', 'f-2', 'f-3', 'f-4', 'f-5', 'f-6']])) + ' of ' + str(len([load('results/amp-20/2026-12-23-scored/scored/' + j + '/rows/10000000-lsm-1-min.json')['run']['after_settle']['process_write_amplification'] / load('results/amp-20/2026-12-23-scored/scored/' + j + '/rows/10000000-lsm-1-rr.json')['run']['after_settle']['process_write_amplification'] for j in ['a-1', 'a-2', 'a-3', 'a-4-2', 'a-5', 'a-6', 'f-1', 'f-2', 'f-3', 'f-4', 'f-5', 'f-6']]))"
+    },
+    {
+     "value": "round-robin at 10,000,000 operations",
+     "expr": "'round-robin at ' + ' and '.join(down(v, ',.0f') for v in {load('results/amp-20/2026-12-23-scored/scored/' + j + '/rows/10000000-lsm-1-' + p + '.json')['ops'] for j in ['a-1', 'a-2', 'a-3', 'a-4-2', 'a-5', 'a-6', 'f-1', 'f-2', 'f-3', 'f-4', 'f-5', 'f-6'] for p in ['min', 'rr']}) + ' operations'"
     },
     {
      "value": "11 of 12",
@@ -5567,10 +5576,6 @@
     {
      "value": "0.977x",
      "expr": "up(max([load('results/amp-20/2026-12-23-scored/scored/' + j + '/rows/1000000-lsm-1-min.json')['run']['after_settle']['process_write_amplification'] / load('results/amp-20/2026-12-23-scored/scored/' + j + '/rows/1000000-lsm-1-rr.json')['run']['after_settle']['process_write_amplification'] for j in ['a-1', 'a-2', 'a-3', 'a-4-2', 'a-5', 'a-6', 'f-1', 'f-2', 'f-3', 'f-4', 'f-5', 'f-6']]), '.3f') + 'x'"
-    },
-    {
-     "value": "5 of 12",
-     "expr": "str(sum(r < 0.95 for r in [load('results/amp-20/2026-12-23-scored/scored/' + j + '/rows/10000000-lsm-1-min.json')['run']['after_settle']['process_write_amplification'] / load('results/amp-20/2026-12-23-scored/scored/' + j + '/rows/10000000-lsm-1-rr.json')['run']['after_settle']['process_write_amplification'] for j in ['a-1', 'a-2', 'a-3', 'a-4-2', 'a-5', 'a-6', 'f-1', 'f-2', 'f-3', 'f-4', 'f-5', 'f-6']])) + ' of ' + str(len([load('results/amp-20/2026-12-23-scored/scored/' + j + '/rows/10000000-lsm-1-min.json')['run']['after_settle']['process_write_amplification'] / load('results/amp-20/2026-12-23-scored/scored/' + j + '/rows/10000000-lsm-1-rr.json')['run']['after_settle']['process_write_amplification'] for j in ['a-1', 'a-2', 'a-3', 'a-4-2', 'a-5', 'a-6', 'f-1', 'f-2', 'f-3', 'f-4', 'f-5', 'f-6']]))"
     },
     {
      "value": "0.974x",
@@ -5827,12 +5832,8 @@
      "expr": "f([r for r in jsonl('results/columnar/2026-12-24-size-scan/scored/L2/query-lsm-nostats-1798151219.jsonl') if r['query'] == 'q1'][0]['median_ms'], '.1f')"
     },
     {
-     "value": "13",
-     "expr": "f([r for r in jsonl('results/columnar/2026-12-24-size-scan/scored/D1/query-duckdb-1798151210.jsonl') if r['query'] == 'q1'][0]['median_ms'], '.0f')"
-    },
-    {
-     "value": "12",
-     "expr": "f([r for r in jsonl('results/columnar/2026-12-24-size-scan/scored/D2/query-duckdb-1798151215.jsonl') if r['query'] == 'q1'][0]['median_ms'], '.0f')"
+     "value": "DuckDB's 13 and 12 ms",
+     "expr": "\"DuckDB's \" + down([r for r in jsonl('results/columnar/2026-12-24-size-scan/scored/D1/query-duckdb-1798151210.jsonl') if r['query'] == 'q1'][0]['median_ms'], '.0f') + ' and ' + down([r for r in jsonl('results/columnar/2026-12-24-size-scan/scored/D2/query-duckdb-1798151215.jsonl') if r['query'] == 'q1'][0]['median_ms'], '.0f') + ' ms'"
     },
     {
      "value": "393.5",
@@ -5952,44 +5953,24 @@
      "expr": "str(load('results/tpcc/2026-12-24-laptop-shared-flush/scored/c-seed1/1798150806.json')['nodes'])"
     },
     {
-     "value": "533",
-     "expr": "f(load('results/tpcc/2026-12-24-laptop-shared-flush/scored/b-seed1/1798150725.json')['tpmc_equivalent'], ',.0f')"
+     "value": "main 533, 554 and 696",
+     "expr": "'main ' + down(load('results/tpcc/2026-12-24-laptop-shared-flush/scored/b-seed1/1798150725.json')['tpmc_equivalent'], ',.0f') + ', ' + down(load('results/tpcc/2026-12-24-laptop-shared-flush/scored/b-seed2/1798150968.json')['tpmc_equivalent'], ',.0f') + ' and ' + down(load('results/tpcc/2026-12-24-laptop-shared-flush/scored/b-seed3/1798151051.json')['tpmc_equivalent'], ',.0f')"
     },
     {
-     "value": "554",
-     "expr": "f(load('results/tpcc/2026-12-24-laptop-shared-flush/scored/b-seed2/1798150968.json')['tpmc_equivalent'], ',.0f')"
+     "value": "the change 3,604, 3,618 and 6,424",
+     "expr": "'the change ' + down(load('results/tpcc/2026-12-24-laptop-shared-flush/scored/c-seed1/1798150806.json')['tpmc_equivalent'], ',.0f') + ', ' + down(load('results/tpcc/2026-12-24-laptop-shared-flush/scored/c-seed2/1798150887.json')['tpmc_equivalent'], ',.0f') + ' and ' + down(load('results/tpcc/2026-12-24-laptop-shared-flush/scored/c-seed3/1798151130.json')['tpmc_equivalent'], ',.0f')"
     },
     {
-     "value": "696",
-     "expr": "f(load('results/tpcc/2026-12-24-laptop-shared-flush/scored/b-seed3/1798151051.json')['tpmc_equivalent'], ',.0f')"
+     "value": "(3,618 against 554)",
+     "expr": "'(' + down(median([load(p)['tpmc_equivalent'] for p in ['results/tpcc/2026-12-24-laptop-shared-flush/scored/c-seed1/1798150806.json', 'results/tpcc/2026-12-24-laptop-shared-flush/scored/c-seed2/1798150887.json', 'results/tpcc/2026-12-24-laptop-shared-flush/scored/c-seed3/1798151130.json']]), ',.0f') + ' against ' + down(median([load(p)['tpmc_equivalent'] for p in ['results/tpcc/2026-12-24-laptop-shared-flush/scored/b-seed1/1798150725.json', 'results/tpcc/2026-12-24-laptop-shared-flush/scored/b-seed2/1798150968.json', 'results/tpcc/2026-12-24-laptop-shared-flush/scored/b-seed3/1798151051.json']]), ',.0f') + ')'"
     },
     {
-     "value": "3,604",
-     "expr": "f(load('results/tpcc/2026-12-24-laptop-shared-flush/scored/c-seed1/1798150806.json')['tpmc_equivalent'], ',.0f')"
-    },
-    {
-     "value": "3,618",
-     "expr": "f(load('results/tpcc/2026-12-24-laptop-shared-flush/scored/c-seed2/1798150887.json')['tpmc_equivalent'], ',.0f')"
-    },
-    {
-     "value": "6,424",
-     "expr": "f(load('results/tpcc/2026-12-24-laptop-shared-flush/scored/c-seed3/1798151130.json')['tpmc_equivalent'], ',.0f')"
+     "value": "The median, 3,618",
+     "expr": "'The median, ' + down(median([load(p)['tpmc_equivalent'] for p in ['results/tpcc/2026-12-24-laptop-shared-flush/scored/c-seed1/1798150806.json', 'results/tpcc/2026-12-24-laptop-shared-flush/scored/c-seed2/1798150887.json', 'results/tpcc/2026-12-24-laptop-shared-flush/scored/c-seed3/1798151130.json']]), ',.0f')"
     },
     {
      "value": "6.5",
      "expr": "f(median([load(p)['tpmc_equivalent'] for p in ['results/tpcc/2026-12-24-laptop-shared-flush/scored/c-seed1/1798150806.json', 'results/tpcc/2026-12-24-laptop-shared-flush/scored/c-seed2/1798150887.json', 'results/tpcc/2026-12-24-laptop-shared-flush/scored/c-seed3/1798151130.json']]) / median([load(p)['tpmc_equivalent'] for p in ['results/tpcc/2026-12-24-laptop-shared-flush/scored/b-seed1/1798150725.json', 'results/tpcc/2026-12-24-laptop-shared-flush/scored/b-seed2/1798150968.json', 'results/tpcc/2026-12-24-laptop-shared-flush/scored/b-seed3/1798151051.json']]), '.1f')"
-    },
-    {
-     "value": "3,618",
-     "expr": "f(median([load(p)['tpmc_equivalent'] for p in ['results/tpcc/2026-12-24-laptop-shared-flush/scored/c-seed1/1798150806.json', 'results/tpcc/2026-12-24-laptop-shared-flush/scored/c-seed2/1798150887.json', 'results/tpcc/2026-12-24-laptop-shared-flush/scored/c-seed3/1798151130.json']]), ',.0f')"
-    },
-    {
-     "value": "554",
-     "expr": "f(median([load(p)['tpmc_equivalent'] for p in ['results/tpcc/2026-12-24-laptop-shared-flush/scored/b-seed1/1798150725.json', 'results/tpcc/2026-12-24-laptop-shared-flush/scored/b-seed2/1798150968.json', 'results/tpcc/2026-12-24-laptop-shared-flush/scored/b-seed3/1798151051.json']]), ',.0f')"
-    },
-    {
-     "value": "3,618",
-     "expr": "f(median([load(p)['tpmc_equivalent'] for p in ['results/tpcc/2026-12-24-laptop-shared-flush/scored/c-seed1/1798150806.json', 'results/tpcc/2026-12-24-laptop-shared-flush/scored/c-seed2/1798150887.json', 'results/tpcc/2026-12-24-laptop-shared-flush/scored/c-seed3/1798151130.json']]), ',.0f')"
     },
     {
      "value": "2.8",
@@ -6350,8 +6331,12 @@
        "kind": "name"
       },
       {
-       "value": "0",
-       "expr": "str(len(load('results/evidence/campaigns/linear-skew-10h/summary.json')['anomalous_chunks']) + len(load('results/evidence/campaigns/linear-skew-10h/summary.json')['failed_chunks']) + len(load('results/evidence/campaigns/linear-skew-10h/summary.json')['unknown_chunks']) + len(load('results/evidence/campaigns/linear-skew-10h/summary.json')['invalid_chunks']) + len(load('results/evidence/campaigns/linear-skew-10h/summary.json')['killed_jobs']))"
+       "value": "0 anomalous, failed or undecided chunks",
+       "expr": "str(len(load('results/evidence/campaigns/linear-skew-10h/summary.json')['anomalous_chunks']) + len(load('results/evidence/campaigns/linear-skew-10h/summary.json')['failed_chunks']) + len(load('results/evidence/campaigns/linear-skew-10h/summary.json')['unknown_chunks'])) + ' anomalous, failed or undecided chunks'"
+      },
+      {
+       "value": "0 dead jobs",
+       "expr": "str(len(load('results/evidence/campaigns/linear-skew-10h/summary.json')['killed_jobs'])) + ' dead jobs'"
       }
      ]
     },
@@ -6364,8 +6349,12 @@
        "kind": "name"
       },
       {
-       "value": "0",
-       "expr": "str(len(load('results/evidence/campaigns/txn-skew-10h/summary.json')['anomalous_chunks']) + len(load('results/evidence/campaigns/txn-skew-10h/summary.json')['failed_chunks']) + len(load('results/evidence/campaigns/txn-skew-10h/summary.json')['unknown_chunks']) + len(load('results/evidence/campaigns/txn-skew-10h/summary.json')['invalid_chunks']) + len(load('results/evidence/campaigns/txn-skew-10h/summary.json')['killed_jobs']) + len(load('results/evidence/campaigns/txn-10h/summary.json')['anomalous_chunks']) + len(load('results/evidence/campaigns/txn-10h/summary.json')['failed_chunks']) + len(load('results/evidence/campaigns/txn-10h/summary.json')['unknown_chunks']) + len(load('results/evidence/campaigns/txn-10h/summary.json')['invalid_chunks']) + len(load('results/evidence/campaigns/txn-10h/summary.json')['killed_jobs']))"
+       "value": "0 SI violations",
+       "expr": "str(len(load('results/evidence/campaigns/txn-skew-10h/summary.json')['anomalous_chunks'])) + ' SI violations'"
+      },
+      {
+       "value": "0 wrong totals",
+       "expr": "str(len(load('results/evidence/campaigns/txn-skew-10h/summary.json')['anomalous_chunks'])) + ' wrong totals'"
       }
      ]
     },

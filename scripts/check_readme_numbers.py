@@ -21,8 +21,9 @@ Every number in README.md must be one of:
    definition are not measurements; unsourced is a figure, a count or a
    setting that no committed file vouches for yet. A date or pr `why`
    holds the whole date or reference and no other number ("Dec 8", not
-   "8"); any other `why` whose value is a bare number names one place in
-   its passage; and one value does not carry checks of two kinds.
+   "8"); any check but an unsourced `why` whose value is a bare number
+   names one place in its passage (a number there twice needs a longer
+   value at each place); and one value does not carry checks of two kinds.
 
 Unsourced numbers are counted, and each file's count is written down: the
 manifest's `unsourced` for README.md, each other file's own `unsourced`,
@@ -787,13 +788,15 @@ def check_claims(text, claims, label, region, errors, loose=False):
                     )
                     continue
                 level = UNSOURCED if c["kind"] == "unsourced" else LITERAL
-                same = sum(tok == value for _, _, tok in nums)
-                if level == LITERAL and same > 1:
-                    errors.append(
-                        f"the number {value!r} is in passage {passage[:50]!r} {same} times; a "
-                        "`why` for a bare number names one place, so give each a longer value"
-                    )
-                    continue
+            # A bare number says nothing of which place it means: the sum
+            # behind "0 violations" would vouch for "0 unknown" beside it.
+            same = sum(tok == value for _, _, tok in nums)
+            if level != UNSOURCED and same > 1:
+                errors.append(
+                    f"the number {value!r} is in passage {passage[:50]!r} {same} times; a "
+                    "check for a bare number names one place, so give each a longer value"
+                )
+                continue
             if by_value.setdefault(value, level) != level:
                 errors.append(
                     f"{value!r} in passage {passage[:50]!r} has checks of two kinds (a `why` "

@@ -820,6 +820,59 @@ class NumberSources(unittest.TestCase):
         # An unsourced bare number is counted at every place.
         self.assertEqual(small([{"value": "50", "why": "by hand", "kind": "unsourced"}], text), ([], 2))
 
+    def test_a_source_for_a_bare_number_names_one_place(self):
+        # The hole this closes: the sum behind "0 violations" vouching for
+        # "0 unknown", a different quantity with the same digits.
+        text = "It found 0 violations and 0 unknown outcomes."
+        read = "str(len(exist(['CLAUDE.md'])) - 1)"
+        pinned = "scripts/test_check_readme_numbers.py::NumberSources.test_exist_and_quote"
+        for source in ({"expr": read}, {"test": pinned}):
+            with self.subTest(source=source):
+                errs, _ = small([dict(source, value="0")], text)
+                # The check that fails vouches for neither place.
+                self.assertEqual(len(errs), 3, errs)
+                self.assertIn("the number '0' is in passage", errs[0])
+                self.assertIn("2 times", errs[0])
+                self.assertIn("names one place", errs[0])
+                self.assertEqual(sum("has no check" in e for e in errs), 2, errs)
+                # A longer value names its place, and the other needs its own.
+                named = {"value": "0 violations", **({"expr": read + " + ' violations'"} if "expr" in source else source)}
+                errs, _ = small([named], text)
+                self.assertEqual(len(errs), 1, errs)
+                self.assertIn("number '0' in passage", errs[0])
+                unknown = {"value": "0 unknown", "why": "by hand", "kind": "unsourced"}
+                self.assertEqual(small([named, unknown], text), ([], 1))
+                # A longer check around the other place does not free the bare one:
+                # the rule reads the passage, not which check decides.
+                errs, _ = small([dict(source, value="0"), unknown], text)
+                self.assertTrue(any("names one place" in e for e in errs), errs)
+                # Once is one place; other digits inside a longer number are not a place.
+                once = "It found 0 violations in 1,000 runs at 0.5 ms, 10 of 10."
+                rest = [{"value": v, "why": "by hand", "kind": "unsourced"} for v in ("1,000", "0.5", "10 of 10")]
+                self.assertEqual(small([dict(source, value="0")] + rest, once), ([], 4))
+        # A value with a comma or a point is a bare number too.
+        for value, text in (("1,500", "It wrote 1,500 rows and read 1,500 rows."), ("0.5", "At 0.5 ms and 0.5 MiB.")):
+            with self.subTest(value=value):
+                errs, _ = small([{"value": value, "expr": "str(len(exist(['CLAUDE.md'])))"}], text)
+                self.assertTrue(any("names one place" in e and "2 times" in e for e in errs), errs)
+                self.assertEqual(sum("has no check" in e for e in errs), 2, errs)
+        # Three places are more than one as well, and the count is the tokens'.
+        errs, _ = small([{"value": "0", "expr": read}], "0 lost, 0 stale, 0 torn.")
+        self.assertIn("3 times", errs[0])
+        self.assertEqual(sum("has no check" in e for e in errs), 3, errs)
+        # No committed check of any kind but unsourced breaks the rule.
+        n = 0
+        entries = [json.loads(p.read_text()) for p in sorted((ROOT / c.DOC_MANIFESTS).glob("*.json"))]
+        for cl in claims_of() + [cl for e in entries for cl in e.get("claims", [])]:
+            passage = " ".join(cl["text"].split())
+            tokens = [m.group() for m in c.NUMBER.finditer(passage)]
+            for ch in cl["checks"]:
+                if ch.get("kind") != "unsourced" and c.NUMBER.fullmatch(ch["value"]):
+                    # None where the digits are glued to a name: the 99 of "p99".
+                    self.assertLessEqual(tokens.count(ch["value"]), 1, (passage[:60], ch["value"]))
+                    n += 1
+        self.assertGreater(n, 100)
+
     def test_main_prints_the_counts_and_fails_on_a_doc_error(self):
         import contextlib
         import io
