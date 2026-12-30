@@ -8,9 +8,9 @@ on the same machine with the same harness, and grown into a replicated
 
 | Result | Number | Source |
 |---|---|---|
-| YCSB A to F against RocksDB, same machine and harness | with RocksDB's statistics off, rerun on the same laptop (Dec 10, 6 rounds, each pair of engines in both orders): this engine's throughput is 0.65x (C) to 0.86x (D) RocksDB's on A to D; on E there is no difference beyond the noise (1.07x), and on F the two orders disagree, so no difference is claimed. Runs of one setup (engine and statistics level) on one workload varied by up to 1.89x, so gaps under about 10% are within the noise ([details](results/2026-12-10-laptop-statsoff/outcome.md), [note](#rocksdb-ran-with-statistics-on)). On a Linux runner (Dec 11, 6 rounds, both orders) C was 0.77x to 0.91x RocksDB's (0.87x and 0.77x by run order), inside 1.5x, and B and D 1.22x and 1.19x; there this engine's read p99 was 4.8x to 12x RocksDB's (31 to 138 us against 9 to 12 us), and nearly all of its readers' switch-outs were yields, by the code most likely a lock's spin-wait; frame-pointer stacks on that runner model put nearly all of them on the two caches' shard locks (85% the table cache's, 14% the block cache's), and the tail showed there (110 to 161 us) but not on an AMD EPYC 9V74 runner (21 to 28 us) ([profile](results/2026-12-11-c-offcpu/outcome.md)); on that runner model, `std::sync::Mutex` in the caches' shards instead of `parking_lot`'s cut C's read p99 to 0.13x main's, 0.16x and 0.14x by run order (18 against 138 us; RocksDB 9.6 us), but on YCSB E it raised scan p99 2.5x and 2.8x on two runner models, so it was not merged ([A/B](results/2026-12-11-cache-lock-arms/outcome.md)); a CLOCK block cache whose hits take no lock left the tail in place and was slower than main on almost every workload on both runner models it ran on, so it was not merged either ([CLOCK A/B](results/2026-12-11-clock-cache/outcome.md)); swapping std's Mutex onto that cache's insert-path lock, the table cache's lock, or both could not say which lock carries the CLOCK cache's tail, because on the runner model it was scored on the CLOCK cache had little tail, but it found that std's Mutex on the table cache costs nothing on YCSB E while on the insert path it does ([lock split](results/2026-12-12-clock-lock-split/outcome.md)); std's Mutex on the table cache alone, run against main as a merge candidate, did not cut main's C tail, because the block cache's lock then had more long waits, so it was not merged ([table cache on std](results/2026-12-12-table-cache-std/outcome.md)) ([runner](results/2026-12-11-read-path-runner/outcome.md)). Dec 16 note: on these Linux runners RocksDB was built for rustc's default x86 target, so its CRC32C ran in software, and the other runner ratios to RocksDB above were not rerun with a hardware-CRC build; on Dec 16 that rebuild changed RocksDB's fill and YCSB A and B rates by +1.4% to +19.1%, each inside its job's noise, so those ratios may flatter this engine. The Dec 11 B, C and D comparison was rerun with it and main's code, with 40M-operation run phases, and gave the same throughput verdicts: on the same CPU model C was 0.87x RocksDB's (RocksDB faster) and B 1.13x, and D was 1.10x to 1.27x on two AMD EPYC models ([rerun](results/2026-12-16-rocksdb-reads-hwcrc-long/outcome.md)) ([audit](docs/rocksdb-build-audit.md)) | [Results](#results), [`results/2026-12-03/ycsb.jsonl`](results/2026-12-03/ycsb.jsonl), [`results/2026-12-10-laptop-statsoff/`](results/2026-12-10-laptop-statsoff/) |
-| Write throughput against RocksDB (`fillseq`, `fillrandom`) | on Linux runners (Dec 16, main's code, both engines built for x86-64-v3 with PCLMULQDQ so that RocksDB uses its hardware CRC32C, WAL on and no fsync for both, no compression, RocksDB's statistics off, 6 jobs on 4 CPU models, both run orders, medians of 2 rounds per order): on an Intel Xeon 6975P-C, this engine writes 100 B records at 2.10x to 2.19x RocksDB's rate with fillseq and 1.29x to 1.30x with fillrandom, faster beyond the noise in both, with 1.25x to 1.55x RocksDB's write amplification, and its YCSB B read p99 is 3.97x to 5.66x RocksDB's. With reads mixed in, on 6 more runners (same build, 40M operations per run phase, 29 to 57 s, 6 rounds each, both orders, one workload per runner), this engine ran YCSB B at 1.13x to 1.16x RocksDB's ops/s (Xeon 6975P-C, Xeon Platinum 8573C) and D at 1.10x to 1.27x (AMD EPYC 9V74, 9V45), but lost read-only YCSB C at 0.87x on both its Xeon 6975P-C runners, RocksDB faster beyond the noise on both. Its read p99 depends on the CPU: on the Xeon 6975P-C 8.01x to 8.12x RocksDB's on B and 13.91x to 16.78x on C, on the Xeon Platinum 8573C 1.32x to 1.40x on B, and on both EPYCs no different from RocksDB's beyond the noise on D, a different verdict from the earlier Dec 16 run with 1-second phases, where D ran on the Xeon 6975P-C with this engine's read p99 2.42x to 2.74x RocksDB's ([reads](results/2026-12-16-rocksdb-reads-hwcrc-long/outcome.md)). At 4 client threads, the runners' vCPU count, the C read-tail gap is gone: on a Xeon 6975P-C and a Xeon Platinum 8573C, this engine's C read p99 was 1.01x to 1.05x RocksDB's, no difference beyond the noise, against 15.59x to 17.06x at 8 threads on the same runners, so C's tail appears only when client threads outnumber vCPUs; its C ops/s at 4 threads was 0.89x to 0.94x RocksDB's ([C at 4 threads](results/2026-12-16-c-at-vcpus/outcome.md)). On B and D at 4 threads, the Xeon 6975P-C's read-tail gap mostly goes but does not close: this engine's read p99 was 1.34x RocksDB's on B against 7.40x to 8.11x at 8 threads, and 1.25x on D against 2.35x to 2.36x, both still higher beyond the noise; and there RocksDB was faster at 4 threads on both, B at 0.88x to 0.89x and D at 0.90x to 0.93x, where this engine was faster at 8 (1.08x to 1.11x and 1.12x to 1.14x). On an AMD EPYC 9V45, B showed no difference beyond the noise at either thread count, and on an AMD EPYC 9V74 this engine was faster on D at both, 1.13x at 4 threads and 1.28x to 1.35x at 8, with no read p99 difference ([B and D at 4 threads](results/2026-12-16-bd-at-vcpus/outcome.md)). On A, E and F at 4 threads (7 more runners, run phases of 41 to 137 s), RocksDB's ops/s was within 1.5x of this engine's in every job: this engine ran A at 0.96x to 1.00x RocksDB's on the Xeon 6975P-C and 1.23x to 1.24x on an AMD EPYC 7763, E at 1.10x to 1.13x on the Xeon 6975P-C and 1.26x to 1.27x on a Xeon Platinum 8370C, and F at 0.95x on the Xeon 6975P-C and 1.04x to 1.08x on an AMD EPYC 9V74. With B, C and D, RocksDB is therefore within 1.5x of this engine's ops/s on every YCSB workload at threads = vCPUs on these CPU models, the lowest ratio 0.88x (B on the Xeon 6975P-C, RocksDB at 1.13 times this engine's rate). This engine's A read p99 was 1.18x to 1.21x RocksDB's on the Xeon 6975P-C, higher beyond the noise, and 1.38x to 1.95x on the EPYC 7763, no difference beyond that cell's 485% floor ([A, E and F at 4 threads](results/2026-12-17-aef-at-vcpus/outcome.md)). At 1000 B the result depends on the CPU: 0.79x to 1.12x, no difference beyond the noise, on the Xeon 6975P-C and a Xeon Platinum 8573C (RocksDB ahead in both run orders in 3 of those 4 cells), and 1.41x to 1.87x on a Xeon Platinum 8370C. On an AMD EPYC 7763, where RocksDB wrote 100 B fillseq at under 30% of its Xeon 6975P-C rate, the 100 B ratios are 5.18x to 5.30x and 3.37x to 3.46x. YCSB A ran at 1.22x to 1.43x and B at 1.19x to 1.38x RocksDB's ops/s, faster beyond the noise on the Xeon Platinum 8573C and 8370C and no difference beyond the noise on the Xeon 6975P-C. Runners have 4 vCPUs; the laptop has not been rerun. An earlier Dec 16 run built RocksDB with software CRC32C and is not used ([outcome](results/fillbench/2026-12-16-rocksdb-h2h-hwcrc/outcome.md)). Before, Dec 7, on the laptop: a loss: this engine (before PR 57's trivial-move change) writes at 0.59x to 0.69x RocksDB's rate, with 1.06x to 1.65x its write amplification (3 runs per engine in each cell; the summary script calls RocksDB faster in all 4 cells, with no overlap between the engines' throughput ranges); PR 57 then cut fillseq write amplification to 2.50 and 2.29 in a partial slot (19 of 24 steps), but throughput did not improve (0.68x and 0.62x RocksDB's on fillseq). RocksDB ran with its statistics on, so the loss may be larger ([note](#rocksdb-ran-with-statistics-on)). After, Dec 15: an inline-key memtable node made this engine's own fillrandom 1.10x to 1.16x and fillseq 1.09x to 1.15x as fast as the build before it, on 3 Linux runners in both run orders; RocksDB was not part of those runs; the Dec 16 runner figures above include that change and the spin handoff | [`results/fillbench/2026-12-16-rocksdb-h2h-hwcrc/`](results/fillbench/2026-12-16-rocksdb-h2h-hwcrc/), [Write throughput](#write-throughput-against-rocksdb-dec-7-a-loss), [`results/fillbench/2026-12-07T1300Z/`](results/fillbench/2026-12-07T1300Z/) |
-| Point-read p99 | this engine's reads' own p99 14 to 22 us, RocksDB's 11 to 22 us (median of 3 runs on A, B, C, D and F); worst single run here 112 us, on A; RocksDB's side ran with its statistics on; rerun with them off (Dec 10, median of 6 runs on A to D and F), RocksDB's was 9 to 19 us and this engine's 10 to 20 us ([note](#rocksdb-ran-with-statistics-on)) | [Status and limits](#status-and-limits), same file |
+| YCSB A to F against RocksDB, same machine and harness | with RocksDB's statistics off, rerun on the same laptop (Dec 10, 6 rounds, each pair of engines in both orders): this engine's throughput is 0.64x (C) to 0.86x (D) RocksDB's on A to D; on E there is no difference beyond the noise (1.07x), and on F the two orders disagree, so no difference is claimed. Runs of one setup (engine and statistics level) on one workload varied by up to 1.90x, so gaps under about 10% are within the noise ([details](results/2026-12-10-laptop-statsoff/outcome.md), [note](#rocksdb-ran-with-statistics-on)). On a Linux runner (Dec 11, 6 rounds, both orders) C was 0.77x to 0.87x RocksDB's (0.87x and 0.77x by run order), inside 1.5x, and B and D 1.21x and 1.19x; there this engine's read p99 was 3.8x to 13.5x RocksDB's by workload and run order (32 to 139 us against 9 to 11 us), and nearly all of its readers' switch-outs were yields, by the code most likely a lock's spin-wait; frame-pointer stacks on that runner model put nearly all of them on the two caches' shard locks (85% the table cache's, 14% the block cache's), and the tail showed there (110 to 161 us) but not on an AMD EPYC 9V74 runner (21 to 28 us) ([profile](results/2026-12-11-c-offcpu/outcome.md)); on that runner model, `std::sync::Mutex` in the caches' shards instead of `parking_lot`'s cut C's read p99 to 0.13x main's, 0.16x and 0.14x by run order (18 against 139 us; RocksDB 9.5 us), but on YCSB E it raised scan p99 2.6x and 2.8x on two runner models, so it was not merged ([A/B](results/2026-12-11-cache-lock-arms/outcome.md)); a CLOCK block cache whose hits take no lock left the tail in place and was slower than main on almost every workload on both runner models it ran on, so it was not merged either ([CLOCK A/B](results/2026-12-11-clock-cache/outcome.md)); swapping std's Mutex onto that cache's insert-path lock, the table cache's lock, or both could not say which lock carries the CLOCK cache's tail, because on the runner model it was scored on the CLOCK cache had little tail, but it found that std's Mutex on the table cache costs nothing on YCSB E while on the insert path it does ([lock split](results/2026-12-12-clock-lock-split/outcome.md)); std's Mutex on the table cache alone, run against main as a merge candidate, did not cut main's C tail, because the block cache's lock then had more long waits, so it was not merged ([table cache on std](results/2026-12-12-table-cache-std/outcome.md)) ([runner](results/2026-12-11-read-path-runner/outcome.md)). Dec 16 note: on these Linux runners RocksDB was built for rustc's default x86 target, so its CRC32C ran in software, and the other runner ratios to RocksDB above were not rerun with a hardware-CRC build; on Dec 16 that rebuild changed RocksDB's fill and YCSB A and B rates by +1.5% to +19.1%, each inside its job's noise, so those ratios may flatter this engine. The Dec 11 B, C and D comparison was rerun with it and main's code, with 40M-operation run phases, and gave the same throughput verdicts: on the same CPU model C was 0.87x RocksDB's (RocksDB faster) and B 1.13x, and D was 1.09x to 1.27x on two AMD EPYC models ([rerun](results/2026-12-16-rocksdb-reads-hwcrc-long/outcome.md)) ([audit](docs/rocksdb-build-audit.md)) | [Results](#results), [`results/2026-12-03/ycsb.jsonl`](results/2026-12-03/ycsb.jsonl), [`results/2026-12-10-laptop-statsoff/`](results/2026-12-10-laptop-statsoff/) |
+| Write throughput against RocksDB (`fillseq`, `fillrandom`) | on Linux runners (Dec 16, main's code, both engines built for x86-64-v3 with PCLMULQDQ so that RocksDB uses its hardware CRC32C, WAL on and no fsync for both, no compression, RocksDB's statistics off, 6 jobs on 4 CPU models, both run orders, medians of 2 rounds per order): on an Intel Xeon 6975P-C, this engine writes 100 B records at 2.09x to 2.18x RocksDB's rate with fillseq and 1.29x with fillrandom, faster beyond the noise in both, with 1.26x to 1.56x RocksDB's write amplification; that run's YCSB A and B run phases lasted a few seconds at most, too short to trust a read p99 or an ops ratio, so they are not used here. With reads mixed in, on 6 more runners (same build, 40M operations per run phase, 29 to 57 s, 6 rounds each, both orders, one workload per runner), this engine ran YCSB B at 1.13x to 1.16x RocksDB's ops/s (Xeon 6975P-C, Xeon Platinum 8573C) and D at 1.09x to 1.27x (AMD EPYC 9V74, 9V45), but lost read-only YCSB C at 0.87x on both its Xeon 6975P-C runners, RocksDB faster beyond the noise on both. Its read p99 depends on the CPU: on the Xeon 6975P-C 8.02x to 8.13x RocksDB's on B and 13.91x to 16.78x on C, on the Xeon Platinum 8573C 1.33x to 1.41x on B, and on both EPYCs no different from RocksDB's beyond the noise on D, a different verdict from the earlier Dec 16 run with 1-second phases, where D ran on the Xeon 6975P-C with this engine's read p99 2.43x to 2.74x RocksDB's ([reads](results/2026-12-16-rocksdb-reads-hwcrc-long/outcome.md)). At 4 client threads, the runners' vCPU count, the C read-tail gap is gone: on a Xeon 6975P-C and a Xeon Platinum 8573C, this engine's C read p99 was 1.02x to 1.06x RocksDB's, no difference beyond the noise, against 15.60x to 17.07x at 8 threads on the same runners, so on those two runners C's tail appeared at 8 threads and not at 4 (no other thread count was run); its C ops/s at 4 threads was 0.89x to 0.93x RocksDB's ([C at 4 threads](results/2026-12-16-c-at-vcpus/outcome.md)). On B and D at 4 threads, the Xeon 6975P-C's read-tail gap mostly goes but does not close: this engine's read p99 was 1.34x RocksDB's on B against 7.41x to 8.12x at 8 threads, and 1.25x on D against 2.35x to 2.37x, both still higher beyond the noise; and there RocksDB was faster at 4 threads on both, B at 0.88x and D at 0.90x to 0.93x, where this engine was faster at 8 (1.08x to 1.11x and 1.12x to 1.13x). On an AMD EPYC 9V45, B showed no difference beyond the noise at either thread count, and on an AMD EPYC 9V74 this engine was faster on D at both, 1.12x to 1.13x at 4 threads and 1.27x to 1.35x at 8, with no read p99 difference ([B and D at 4 threads](results/2026-12-16-bd-at-vcpus/outcome.md)). On A, E and F at 4 threads (7 more runners, run phases of 41 to 82 s at 4 threads), RocksDB's ops/s was within 1.5x of this engine's in every job: this engine ran A at 0.95x to 0.99x RocksDB's on the Xeon 6975P-C and 1.23x on an AMD EPYC 7763, E at 1.10x to 1.12x on the Xeon 6975P-C and 1.25x to 1.27x on a Xeon Platinum 8370C, and F at 0.94x on the Xeon 6975P-C and 1.04x to 1.07x on an AMD EPYC 9V74. With B, C and D, RocksDB is therefore within 1.5x of this engine's ops/s on every YCSB workload at threads = vCPUs on these CPU models, the lowest ratio 0.88x (B on the Xeon 6975P-C, RocksDB at 1.14 times this engine's rate). This engine's A read p99 was 1.19x to 1.21x RocksDB's on the Xeon 6975P-C, higher beyond the noise, and 1.38x to 1.96x on the EPYC 7763, no difference beyond that cell's 485% floor ([A, E and F at 4 threads](results/2026-12-17-aef-at-vcpus/outcome.md)). At 1000 B the result depends on the CPU: 0.78x to 1.12x, no difference beyond the noise, on the Xeon 6975P-C and a Xeon Platinum 8573C (RocksDB ahead in both run orders in 3 of those 4 cells), and 1.40x to 1.86x on a Xeon Platinum 8370C. On an AMD EPYC 7763, where RocksDB wrote 100 B fillseq at under 30% of its Xeon 6975P-C rate, the 100 B ratios are 5.17x to 5.30x and 3.36x to 3.45x. Runners have 4 vCPUs; the laptop has not been rerun. An earlier Dec 16 run built RocksDB with software CRC32C and is not used ([outcome](results/fillbench/2026-12-16-rocksdb-h2h-hwcrc/outcome.md)). Before, Dec 7, on the laptop: a loss: this engine (before PR 57's trivial-move change) writes at 0.58x to 0.69x RocksDB's rate, with 1.06x to 1.66x its write amplification (3 runs per engine in each cell; the summary script calls RocksDB faster in all 4 cells, with no overlap between the engines' throughput ranges); PR 57 then cut fillseq write amplification to 2.50 and 2.29 in a partial slot (19 of 24 steps), but throughput did not improve (0.68x and 0.61x RocksDB's on fillseq). RocksDB ran with its statistics on, so the loss may be larger ([note](#rocksdb-ran-with-statistics-on)). After, Dec 15: an inline-key memtable node made this engine's own fillrandom 1.10x to 1.15x and fillseq 1.09x to 1.15x as fast as the build before it, on 3 Linux runners in both run orders; RocksDB was not part of those runs; the Dec 16 runner figures above include that change and the spin handoff | [`results/fillbench/2026-12-16-rocksdb-h2h-hwcrc/`](results/fillbench/2026-12-16-rocksdb-h2h-hwcrc/), [Write throughput](#write-throughput-against-rocksdb-dec-7-a-loss), [`results/fillbench/2026-12-07T1300Z/`](results/fillbench/2026-12-07T1300Z/) |
+| Point-read p99 | this engine's reads' own p99 15 to 23 us, RocksDB's 11 to 22 us (Dec 3, median of 3 runs on A, B, C, D and F); worst single run here 113 us, on A; RocksDB's side ran with its statistics on; rerun with them off (Dec 10, median of 6 runs on A to D and F), RocksDB's was 9 to 19 us and this engine's 11 to 20 us ([note](#rocksdb-ran-with-statistics-on)); all on the M4 laptop: on Linux runners this engine's read p99 was several times RocksDB's (the YCSB row above) | [Status and limits](#status-and-limits), same file |
 | Snapshot isolation under fault injection (`jepsen --txn`: `kill -9`, pauses, partitions, disk stalls) | 0 SI violations in 50 h of load, summed over 304 short chunks run in parallel on GitHub's runners, all at one commit (`c468b48`, run 47528535976); not 50 continuous hours. A separate stale read in a crash-recovery test has one possible cause fixed, not shown to be its cause ([below](#cross-shard-transactions)) | [Cross-shard transactions](#cross-shard-transactions), [`results/evidence/campaigns/txn-50h/`](results/evidence/campaigns/txn-50h/) |
 | Linearizability under clock skew (`jepsen`: `kill -9`, pauses, partitions, disk stalls, wall-clock steps of up to ±600 s; a reader pinned to every node) | every chunk linearizable: 10 h of load summed over 60 chunks (run 48375940538, commit `bddd6ef`), with 2,223 clock steps among 10,978 faults; its negative-control chunk, a build whose nodes serve reads without the ReadIndex round, was caught | [Replicated key-value store](#replicated-key-value-store), [`results/evidence/campaigns/linear-skew-10h/`](results/evidence/campaigns/linear-skew-10h/) |
 | Snapshot isolation under clock skew (`jepsen --txn`, the same faults and clock steps) | 0 SI violations in 10 h of load over 60 chunks (run 48428114133, commit `bddd6ef`), with 2,163 clock steps among 10,950 faults; a 10 h run without skew at the same commit, its comparison, was clean too; its negative-control chunk, a timestamp oracle that trusts the leader's clock, was caught | [Cross-shard transactions](#cross-shard-transactions), [`results/evidence/campaigns/txn-skew-10h/`](results/evidence/campaigns/txn-skew-10h/) |
@@ -18,12 +18,9 @@ on the same machine with the same harness, and grown into a replicated
 | Linearizability with online splits and merges (`jepsen`: a shard split and merged back all through the run, under `kill -9`, pauses, partitions and disk stalls; clients with stale shard maps, a reader pinned to every node) | every chunk linearizable and none undecided: 6 h of load summed over 36 chunks (run 49233649272, commit `4cd407b`), with 785 splits and 764 merges beside 6,203 other faults; its negative-control chunk, a build that serves a read without checking its keys against the shard's bounds again, was caught. A first run (49190855190) was as clean in its checks but counts 4 of its 6 h | [Range sharding](#range-sharding), [`results/evidence/campaigns/split/`](results/evidence/campaigns/split/) |
 | Deterministic simulator (`sim`) | 200 of 200 cluster seeds linearizable; reproduces the engine's lost wakeup of Dec 6 from a seed (caught in 10 of 200 seeds). CI found that bug first: the simulator reproduces it, it did not find it | [Deterministic simulation](#deterministic-simulation), [`results/sim/2026-12-06/`](results/sim/2026-12-06/) |
 
-Not every roadmap target is met: single-node write throughput, one tick
-aggregate against DuckDB, backup at the target size and TPC-C throughput
-on the laptop miss theirs, write amplification misses its target (on Dec 23 at the smaller
+Not every roadmap target is met: single-node write throughput and TPC-C throughput on the laptop miss theirs, one tick query misses the DuckDB bar with its statistics off (the row is met as the query is asked), write amplification misses its target (on Dec 23 at the smaller
 of its two run sizes, in the Dec 24 retry at the larger with round-robin
-file picking; space amplification meets it at both), and some
-targets are not measured yet. The full table, misses included, is in
+file picking; space amplification meets it at both), and backup at the target size and some other targets are not measured yet. The full table, misses included, is in
 [Status and limits](#status-and-limits).
 
 ## Quickstart
@@ -58,28 +55,28 @@ replicated, sharded, transactional database. Full design in
 
 ## Status and limits
 
-Roadmap status (Dec 3, 2026), every row including the targets not met.
+Roadmap status (first written Dec 3, 2026; each row as last measured, through Dec 29), every row including the targets not met.
 Further limits are listed under [Limits](#limits) and in each section below.
 
 | Roadmap item (Dec to Feb) | Target | Measured | Status |
 |---|---|---|---|
 | Single-node LSM with WAL, memtable, SSTables, Bloom, leveled compaction | works, crash-safe | 6 kill-mid-write rounds, 0 acknowledged keys lost | done |
-| YCSB A to F within 2x of RocksDB | every workload | as measured, RocksDB with statistics on: every workload within 1.28x on medians; only C's gap is outside run-to-run noise (RocksDB 1.28x faster, ranges do not overlap). Rerun with RocksDB's statistics off (Dec 10, same laptop): within 1.54x on every workload on medians, C the widest | met: within 2x on every workload with RocksDB's statistics on and off ([note](#rocksdb-ran-with-statistics-on)) |
-| 500k writes/s single node | 500k | On Linux runners (Dec 22), fillrandom with 8,000,000 records of 100 B values, WAL on, no fsync, 8 client threads, 4 vCPUs: main ran at 277k to 391k writes/s and a concurrent-insert change at 341k to 445k, the median of 6 runs in each of 6 jobs on 4 CPU models, under 500k in every job; the change did not merge ([outcome](results/fillbench/2026-12-22-fill-500k/outcome.md)). Exploration after it (Dec 22, 6 jobs on that change, none scored): unchanged, it reached 475k to 547k writes/s on Xeon 6975P-C runners and 322k to 341k on EPYC 7763s, and parking waiters and a pause-instruction spin were slower and shorter follower spins no faster, so no variant was scored ([note](results/fillbench/2026-12-22-fill-500k-2/closure.md)). Retried on Dec 24 with batched and hinted memtable inserts, same harness, 6 new jobs ([PR 194](https://github.com/Savi-Swar/storage-engine/pull/194), [outcome](results/fillbench/2026-12-24-fill-500k-retry/outcome.md)): main ran at 293k to 431k writes/s and the change at 417k to 618k (both with round-robin file picking, the default until PR 193), at 500k or more in 2 of the 6 jobs (618k on a Xeon 6975P-C, 514k on an EPYC 9V45) and under it in the other 4 (417k to 484k, on a Xeon 8573C, an EPYC 7763 and two EPYC 9V74), so the row is still not met; the change was faster than main on fillrandom in every job and order (1.19x to 1.49x) with fillseq level (0.98x to 1.10x), and it is on main. On Dec 29 the group-commit leader's wait for the writer lock was changed to spin without yielding, scored as a throughput change and not as an attempt at the row ([PR 201](https://github.com/Savi-Swar/storage-engine/pull/201), [outcome](results/fillbench/2026-12-29-leader-spin/outcome.md)): an unscored exploration first measured 0.98x to 1.16x over main in 15 paired rounds, and 6 scored jobs then put it at a paired median of 1.08x (faster than main in 33 of 36 rounds), with main at 435k to 509k writes/s and the change at 469k to 533k, at 500k or more in 2 of the 6 jobs (both on EPYC 9V45s), so the row is still not met. Earlier, on the laptop (Dec 3): 228k at 1000 B values, 326k at 100 B (RocksDB: 285k and 476k), one run each; the 1000 B load phases before the YCSB runs ranged 128k to 247k (RocksDB 184k to 356k); RocksDB ran with its statistics on ([note](#rocksdb-ran-with-statistics-on)) | missed for Dec to Feb: one scored attempt (PR 170), then exploration (6 unscored jobs) found no change reaching 500k on the EPYC 7763; second scored attempt on Dec 24 (PR 194) missed again, 2 of 6 jobs at 500k, and its narrower claim is met on Intel Xeon 6975P-C runners (1 of 6 jobs); see gaps; a throughput change scored on Dec 29 (PR 201) was at 500k in 2 of 6 jobs, and no further attempt is planned without a new idea; a third attempt, the WAL write outside the writer lock, was explored on Dec 29 without a prediction: slower in 9 of 9 rounds, so dead ([notes](docs/wal-out-of-lock.md)) |
-| Point-read p99 under 1 ms | 1 ms | this engine's reads' own p99 14 to 22 us, RocksDB's 11 to 22 us (median of 3 runs on A, B, C, D and F); worst single run here 112 us, on A | met; RocksDB's side ran with its statistics on; rerun with them off (Dec 10, median of 6 runs on A to D and F), RocksDB's was 9 to 19 us and this engine's 10 to 20 us ([note](#rocksdb-ran-with-statistics-on)) |
-| 1M-row range scan under 500 ms | 500 ms | 438 ms best of 3 (RocksDB 470 ms) | met; the RocksDB figure ran with its statistics on ([note](#rocksdb-ran-with-statistics-on)) |
-| Raft replication (Mar to May item, pulled forward) | 3 and 5 nodes | 3-node TCP cluster, first write after a leader stop: median 120 ms over 10 runs; 2,500-seed fault-injection sweep with 0 safety or linearizability violations across 10,555 partitions and 8,983 crashes | implemented |
-| Tick-stream ingest (Dec to Feb item) | 1B tick rows, bytes per row and compression reported | 1B rows at 869k rows/s, 25.5 B/row on disk, 1.61x with LZ4 (one run; 100M rows: 2.73M rows/s median of 3) | done |
+| YCSB A to F within 2x of RocksDB | every workload | as measured on Dec 3, RocksDB with statistics on: every workload within 1.28x on medians; only C's gap is outside run-to-run noise (RocksDB 1.28x faster, ranges do not overlap). Rerun with RocksDB's statistics off (Dec 10, same laptop): within 1.55x on every workload on medians, C the widest | met: within 2x on every workload with RocksDB's statistics on and off ([note](#rocksdb-ran-with-statistics-on)) |
+| 500k writes/s single node | 500k | On Linux runners (Dec 22), fillrandom with 8,000,000 records of 100 B values, WAL on, no fsync, 8 client threads, 4 vCPUs: main ran at 277k to 390k writes/s and a concurrent-insert change at 340k to 444k, the median of 6 runs in each of 6 jobs on 4 CPU models, under 500k in every job; the change did not merge ([outcome](results/fillbench/2026-12-22-fill-500k/outcome.md)). Exploration after it (Dec 22, 6 jobs on that change, none scored): unchanged, it reached 475k to 547k writes/s on Xeon 6975P-C runners and 322k to 341k on EPYC 7763s, and parking waiters and a pause-instruction spin were slower and shorter follower spins no faster, so no variant was scored ([note](results/fillbench/2026-12-22-fill-500k-2/closure.md)). Retried on Dec 24 with batched and hinted memtable inserts, same harness, 6 new jobs ([PR 194](https://github.com/Savi-Swar/storage-engine/pull/194), [outcome](results/fillbench/2026-12-24-fill-500k-retry/outcome.md)): main ran at 292k to 430k writes/s and the change at 416k to 617k (both with round-robin file picking, the default until PR 193), at 500k or more in 2 of the 6 jobs (617k on a Xeon 6975P-C, 514k on an EPYC 9V45) and under it in the other 4 (416k to 483k, on a Xeon 8573C, an EPYC 7763 and two EPYC 9V74), so the row is still not met; the change was faster than main on fillrandom in every job and order (1.18x to 1.48x) with fillseq level (0.98x to 1.10x), and it is on main. On Dec 29 the group-commit leader's wait for the writer lock was changed to spin without yielding, scored as a throughput change and not as an attempt at the row ([PR 201](https://github.com/Savi-Swar/storage-engine/pull/201), [outcome](results/fillbench/2026-12-29-leader-spin/outcome.md)): an unscored exploration first measured 0.98x to 1.15x over main in 15 paired rounds, and 6 scored jobs then put it at a paired median of 1.08x (faster than main in 33 of 36 rounds), with main at 434k to 508k writes/s and the change at 469k to 532k, at 500k or more in 2 of the 6 jobs (both on EPYC 9V45s), so the row is still not met. Earlier, on the laptop (Dec 3): 228k at 1000 B values, 326k at 100 B (RocksDB: 285k and 477k), one run each; the 1000 B load phases before the YCSB runs ranged 128k to 246k (RocksDB 185k to 356k); RocksDB ran with its statistics on ([note](#rocksdb-ran-with-statistics-on)) | missed for Dec to Feb: one scored attempt (PR 170), then exploration (6 unscored jobs) found no change reaching 500k on the EPYC 7763; second scored attempt on Dec 24 (PR 194) missed again, 2 of 6 jobs at 500k, and its narrower claim is met on the one Intel Xeon 6975P-C runner (1 of 6 jobs); see gaps; a throughput change scored on Dec 29 (PR 201) was at 500k in 2 of 6 jobs, and no further attempt is planned without a new idea; an unscored exploration on Dec 29, the WAL write outside the writer lock (no prediction, not counted as an attempt), was slower in 9 of 9 rounds, so dead ([notes](docs/wal-out-of-lock.md)) |
+| Point-read p99 under 1 ms | 1 ms | this engine's reads' own p99 15 to 23 us, RocksDB's 11 to 22 us (Dec 3, median of 3 runs on A, B, C, D and F); worst single run here 113 us, on A | met; RocksDB's side ran with its statistics on; rerun with them off (Dec 10, median of 6 runs on A to D and F), RocksDB's was 9 to 19 us and this engine's 11 to 20 us ([note](#rocksdb-ran-with-statistics-on)) |
+| 1M-row range scan under 500 ms | 500 ms | 439 ms best of 3 on Dec 3 (RocksDB 470 ms) | met; the RocksDB figure ran with its statistics on ([note](#rocksdb-ran-with-statistics-on)) |
+| Raft replication (Mar to May item, pulled forward) | 3 and 5 nodes | 3-node TCP cluster (Dec 3, before PR 191), first write after a leader stop: median 120 ms over 10 runs; 2,500-seed fault-injection sweep with 0 safety or linearizability violations across 10,555 partitions and 8,983 crashes | implemented |
+| Tick-stream ingest (Dec to Feb item) | 1B tick rows, bytes per row and compression reported | 1B rows at 868k rows/s, 25.5 B/row on disk, 1.61x with LZ4 (one run; 100M rows: 2.73M rows/s median of 3) | done |
 | MVCC snapshots + SI transactions (Jun to Aug item, pulled forward) | zero anomalies at SI | snapshots, atomic batches (corrected 2026-12-24: atomic for readers; against a torn log write, which power loss, a full disk or a kill inside the write can leave, only since [PR 197](https://github.com/Savi-Swar/storage-engine/pull/197), see Snapshots and transactions), optimistic SI and serializable modes, 10 tests incl. write skew and phantoms | single shard implemented |
 | Cross-shard transactions (Jun to Aug item) | zero anomalies at SI | two-phase commit over Raft groups (Percolator-style, timestamp oracle in the leftmost shard); concurrent transfers across two shards keep every snapshot total exact; readers finish transactions whose client died; Jepsen transaction mode on real processes: 0 anomalies in the first 8 minutes of fault injection, then the 50-hour campaign found one (run 47379305915, seed 591500001: a stale read; the final total was 814 against 800, 14 too high, consistent with a lost update; 592 audits flagged) | 50 h clean at one commit, one issue open: 50 h of transactional fault campaigns (304 chunks, run 47528535976) at `c468b48` found 0 SI violations and 0 chunks with an unplanned node outage; one possible cause of a crash-test stale read is fixed, not shown to be its cause (below). The first campaign's anomaly is attributed to a snapshot install cut short by a kill (the suspected source; PR 19 repairs an install that a crash interrupted, and PR 20 fixes a separate bug in peer-address learning). Replays of its seed are weak evidence either way: 24 of 24 clean on the code it failed on, 1 failure in 23 after PR 14's fixes, and 24 of 24 clean after PR 19 and PR 20 |
 | SQL subset (Sep to Nov item, pulled forward) | DDL, DML, SELECT with WHERE/GROUP BY/ORDER BY/LIMIT/JOIN, indexes | all of it on the row path, every statement one MVCC transaction; 1,500-step randomized differential test vs an in-memory model | row path done; columnar path and performance not measured |
 | Secondary indexes (Jun to Aug item) | index entries consistent with rows across shards | client-side `IndexedTable` over the cross-shard transactions: row and entries in one transaction, lookups at one snapshot, unique indexes; cluster tests for entries on another shard, moved entries, concurrent writers, racing unique inserts, a coordinator killed mid-commit, and a split inside an index ([Secondary indexes](#secondary-indexes-on-the-sharded-store)) | implemented client-side; no backfill of existing rows; not measured |
 | Range sharding (Mar to May item) | split and merge under load | online split through the shard's Raft log, no data copied; stale clients redirected (corrected 2026-12-13: see Range sharding); cross-shard scans; membership change over the wire; node join, replica moves and rebalance; split by size; merge under concurrent writes with 0 acknowledged writes lost | split, merge, rebalance done (3 to 4 nodes, functional); 10-node throughput target not measured |
-| 10-node cluster at 5M writes/s aggregate (Mar to May item) | 5M writes/s | not measured: this project has no 10 machines. At replication factor 3, 5M client writes/s is about 1.5M replica writes/s per node; one unreplicated node wrote 322k to 547k per second on 4 vCPUs (Dec 22, fillrandom), so even free networking on these runners would fall 2.7x to 4.7x short per node. Exploration (Dec 22, 6 jobs, unscored): 3 replicated nodes and their load client on one 4-vCPU runner reached at most 82,960 writes/s, at 12 shards | not measured; open ([notes](docs/cluster-throughput.md)) |
-| Tick aggregates within 1.5x of DuckDB (Jun to Aug item) | 1.5x on the 1B-row set | all 5 queries faster than DuckDB with chunk statistics (q4 2.0 ms against 445 ms); with statistics off q4 is 7.14x slower. On Dec 24, with each chunk's sizes stored a second time under their own key (1.58 more bytes a row), q4 with statistics off takes 182.5 and 141.6 ms against DuckDB's 413 and 367 ms on a quiet laptop, at most 0.50x; q1 with statistics off has no such copy and is unchanged, 196.6 and 200.1 ms against DuckDB's 13 and 12 ms | met as the query is asked; the scan under q4 was not on Dec 8 (slot not quiet); on Dec 24 q4 is met via a covering count/volume column (+1.58 B/row): at most 0.50x of DuckDB against a 1.5x bar, statistics off. No other benchmark query gains; q1 with statistics off is unchanged at about 200 ms against DuckDB's 13 ms. |
-| Write and space amplification within 20% of RocksDB (Mar to May item) | 20% | scored on Dec 23 against a prediction frozen before any run: 12 jobs on GitHub's `ubuntu-24.04` runners, YCSB A and F, each of this engine's 4 compaction configurations paired with RocksDB (statistics off) on the same runner and read after a settle, every ratio counted. At 10,000,000 operations all 48 ratios are inside on each figure: write 0.95x to 1.19x, space 0.82x to 1.03x. At 1,000,000 operations space is inside in all 48 (0.92x to 1.06x); write is not: 8 of 48 ratios are above 1.20x (up to 1.35x), in 5 of 8 cells. The extra bytes are rewrites of data already in the second level, by compactions into it that read far more of it than RocksDB's did; the configuration matched to RocksDB (one thread, min-overlap) passes all 4 of its cells on both figures. Earlier laptop and runner studies: [Compaction study](#compaction-study). **Retry, Dec 24**, on a changed engine (round-robin takes free moves first, a level is scored less its in-flight input, min-overlap is the default pick) against a second prediction frozen before any run: 12 jobs of the same shape, every ratio counted. The row is still not met: 3 of 16 cells fail on write, all with round-robin at 10,000,000 operations (4 of 48 ratios above 1.20x, up to 1.256x, all in the 5 jobs whose runs at that size stalled writers under 100 times); those 3 cells passed on Dec 23 with at most 1.187x, a regression there. The prediction's two secondary claims are met: met for the default configuration (one thread, min-overlap: write 0.963x to 1.062x, space 0.904x to 1.048x in its 4 cells) and met for write at 1,000,000 operations (0 of 48 ratios above 1.20x, up to 1.180x, where Dec 23 had 8 above). Space is inside in all 96 ratios (0.872x to 1.048x) | not met: write at 1,000,000 operations (5 of 8 cells outside); met on write at 10,000,000 and on space at both sizes ([outcome](results/amp-20/2026-12-23-scored/outcome.md)); Dec 24 retry: not met, write at 10,000,000 operations with round-robin (3 of 8 cells outside); secondary claims met for the default configuration and met for write at 1,000,000 operations ([outcome](results/amp-20/2026-12-24-retry/outcome.md)) |
-| Backup and restore of 1TB under 30 minutes (Sep to Nov item) | 30 min | not measured: no machine here holds 1 TiB. Projected from 8 GiB copies on hosted runners (12 rounds on 4 runners): backup 88 min, restore 89 min per TiB, at 0.92 or more of each round's plain-copy rate (results/backup-runner/2026-12-23-scored/outcome.md) | not measured; the projection is about 3 times the target |
-| TPC-C-style 10k tpmC-equivalent on 5 nodes (Jun to Aug item) | 10k | 24,035 tpmC-equivalent with the Raft log fsynced, with all 5 nodes and the 32 terminals on one 4-vCPU GitHub runner (median of 3, 23,679 to 24,039; 10 warehouses; there a 4 KiB append and fsync takes 0.26 ms at the median, so the provider's cache acknowledges it, and whether that is stable media is not measured); 0 consistency violations, 0 unknown outcomes. On the laptop, where every sync is a full cache flush: 377 on Dec 4, 626 to 669 after the compaction fix; on Dec 24, with one cache flush shared by all 18 logs and no power-loss test, 3,618 (median of 3 seeds: 3,604, 3,618 and 6,424, the third unexplained; beside main's 554 in the same pass) | met on a runner; not on the laptop |
+| 10-node cluster at 5M writes/s aggregate (Mar to May item) | 5M writes/s | not measured: this project has no 10 machines. At replication factor 3, 5M client writes/s is about 1.5M replica writes/s per node; one unreplicated node wrote 416k to 617k per second on 4 vCPUs (Dec 24, fillrandom, the median of each of 6 runners; main's code on Dec 29: 434k to 508k), so even free networking on these runners would fall 2.43x to 3.60x short per node. Exploration (Dec 22, 6 jobs, unscored): 3 replicated nodes and their load client on one 4-vCPU runner reached at most 82,960 writes/s, at 12 shards | not measured; open ([notes](docs/cluster-throughput.md)) |
+| Tick aggregates within 1.5x of DuckDB (Jun to Aug item) | 1.5x on the 1B-row set | all 5 queries faster than DuckDB with chunk statistics (q4 2.1 ms against 445 ms); with statistics off q4 is 7.15x slower. On Dec 24, with each chunk's sizes stored a second time under their own key (1.58 more bytes a row), q4 with statistics off takes 182.6 and 141.6 ms against DuckDB's 413 and 367 ms on a quiet laptop, at most 0.50x; q1 with statistics off has no such copy and is unchanged, 196.6 and 200.1 ms against DuckDB's 13 and 12 ms | met as the query is asked; the scan under q4 was not on Dec 8 (slot not quiet); on Dec 24 q4 is met via a covering count/volume column (+1.58 B/row): at most 0.50x of DuckDB against a 1.5x bar, statistics off. No other benchmark query gains; q1 with statistics off is unchanged at about 200 ms against DuckDB's 13 ms. |
+| Write and space amplification within 20% of RocksDB (Mar to May item) | 20% | scored on Dec 23 against a prediction frozen before any run: 12 jobs on GitHub's `ubuntu-24.04` runners, YCSB A and F, each of this engine's 4 compaction configurations paired with RocksDB (statistics off) on the same runner and read after a settle, every ratio counted. At 10,000,000 operations all 48 ratios are inside on each figure: write 0.95x to 1.19x, space 0.82x to 1.04x. At 1,000,000 operations space is inside in all 48 (0.93x to 1.07x); write is not: 8 of 48 ratios are above 1.20x (up to 1.36x), in 5 of 8 cells. The extra bytes are rewrites of data already in the second level, by compactions into it that read far more of it than RocksDB's did; the configuration matched to RocksDB (one thread, min-overlap) passes all 4 of its cells on both figures. Earlier laptop and runner studies: [Compaction study](#compaction-study). **Retry, Dec 24**, on a changed engine (round-robin takes free moves first, a level is scored less its in-flight input, min-overlap is the default pick) against a second prediction frozen before any run: 12 jobs of the same shape, every ratio counted. The row is still not met: 3 of 16 cells fail on write, all with round-robin at 10,000,000 operations (4 of 48 ratios above 1.20x, up to 1.257x, all in the 5 jobs whose runs at that size stalled writers under 100 times); those 3 cells passed on Dec 23 with at most 1.187x, a regression there. The prediction's two secondary claims are met: met for the default configuration (one thread, min-overlap: write 0.964x to 1.063x, space 0.904x to 1.049x in its 4 cells) and met for write at 1,000,000 operations (0 of 48 ratios above 1.20x, up to 1.181x, where Dec 23 had 8 above). Space is inside in all 96 ratios (0.873x to 1.049x) | not met: write at 1,000,000 operations (5 of 8 cells outside); met on write at 10,000,000 and on space at both sizes ([outcome](results/amp-20/2026-12-23-scored/outcome.md)); Dec 24 retry: not met, write at 10,000,000 operations with round-robin (3 of 8 cells outside); secondary claims met for the default configuration and met for write at 1,000,000 operations ([outcome](results/amp-20/2026-12-24-retry/outcome.md)) |
+| Backup and restore of 1TB under 30 minutes (Sep to Nov item) | 30 min | not measured: no machine here holds 1 TiB. Projected from 8 GiB copies on hosted runners (12 rounds on 4 runners): backup 89 min, restore 89 min per TiB, at 0.92 or more of each round's plain-copy rate (results/backup-runner/2026-12-23-scored/outcome.md) | not measured; the projection is about 3 times the target |
+| TPC-C-style 10k tpmC-equivalent on 5 nodes (Jun to Aug item) | 10k | 24,035 tpmC-equivalent with the Raft log fsynced, with all 5 nodes and the 32 terminals on one 4-vCPU GitHub runner (median of 3, 23,679 to 24,039; 10 warehouses; there a 4 KiB append and fsync takes 0.26 ms at the median, so the provider's cache acknowledges it, and whether that is stable media is not measured); 0 consistency violations, 0 unknown outcomes. On the laptop, where every sync is a full cache flush: 377 on Dec 4, 626 to 669 after the compaction fix (Dec 8); on Dec 24, with one cache flush shared by all 18 logs and no power-loss test, 3,618 (median of 3 seeds: 3,604, 3,618 and 6,424, the third unexplained; beside main's 554 in the same pass) | met on a runner; not on the laptop |
 
 ## Results
 
@@ -88,11 +85,13 @@ Results page, generated from the committed JSON by `scripts/build_site.py`:
 
 ### RocksDB ran with statistics on
 
-RocksDB ran with its statistics on in every RocksDB run in this README except the Dec 10 amplification rerun and the Dec 10 laptop YCSB rerun, which ran it both ways. `src/bin/ycsb.rs` calls `enable_statistics()` to read RocksDB's byte counters for write amplification; this engine's own counters are plain atomic adds. On one Linux runner, statistics made RocksDB 2.8x slower on fillseq and 3.6x slower on YCSB A, with a read p99 of 115 us against 17 us without them (Dec 10, run 48518439895, `results/fillbench/2026-12-10-rocksdb-runner/`). The throughput and latency figures here were measured on the M4 laptop (macOS); the runner amplification ratios on Linux, where the cost was 2.8x to 3.6x. On the laptop a statistics-off rerun of YCSB A to F (Dec 10, 6 rounds, each pair of arms in both orders) measured a smaller cost: without statistics RocksDB ran 1.10x to 1.22x faster on A to D (D at the noise line) and 1.08x on E, within the noise, with a read p99 0.84x to 0.89x as high on A to D. On F it ran slower without them (0.74x, in both orders), which is not explained; a Linux runner with the same parameters did not show it (2.13x faster without them on F, in both orders, Dec 11), so it is the laptop's ([F check](results/2026-12-11-f-statsoff-runner/outcome.md)). Against RocksDB with statistics off, this engine's throughput is 0.65x to 0.86x on A to D, with no difference beyond the noise on E (1.07x) and no measured difference on F; the YCSB table below is still the Dec 3 pass with statistics on ([details](results/2026-12-10-laptop-statsoff/outcome.md)). The write-throughput benchmark was not rerun, so its loss may be larger than shown, and RocksDB's latency and scan figures elsewhere in this README may make RocksDB look slower than it is. Its write and space amplification do not depend on them: on a Linux runner they were the same to two decimals with its statistics on and off ([Compaction study](#compaction-study)). Dec 16 note: later runner runs in this README ran RocksDB with its statistics off (Dec 11 and Dec 16), so the first sentence no longer covers every run. On the runners before Dec 16, RocksDB's CRC32C ran in software; the statistics comparisons above set RocksDB against itself in one build, so they stand, but its absolute rates and latencies there come from that build ([audit](docs/rocksdb-build-audit.md)).
+RocksDB ran with its statistics on in every RocksDB run in this README except the Dec 10 amplification rerun and the Dec 10 laptop YCSB rerun, which ran it both ways. `src/bin/ycsb.rs` calls `enable_statistics()` to read RocksDB's byte counters for write amplification; this engine's own counters are plain atomic adds. On one Linux runner, statistics made RocksDB 2.9x slower on fillseq and 3.7x slower on YCSB A, with a read p99 of 116 us against 17 us without them (Dec 10, run 48518439895, `results/fillbench/2026-12-10-rocksdb-runner/`). Up to Dec 10, the throughput and latency figures here were measured on the M4 laptop (macOS) and the runner amplification ratios on Linux, where the cost was 2.9x to 3.7x; most later figures are from Linux runners. On the laptop a statistics-off rerun of YCSB A to F (Dec 10, 6 rounds, each pair of arms in both orders) measured a smaller cost: without statistics RocksDB ran 1.10x to 1.22x faster on A to D (D at the noise line) and 1.09x on E, within the noise, with a read p99 0.84x to 0.89x as high on A to D. On F it ran slower without them (0.75x, in both orders), which is not explained; a Linux runner with the same parameters did not show it (2.14x faster without them on F, in both orders, Dec 11), so it is the laptop's ([F check](results/2026-12-11-f-statsoff-runner/outcome.md)). Against RocksDB with statistics off, this engine's throughput is 0.64x to 0.86x on A to D, with no difference beyond the noise on E (1.07x) and no measured difference on F; the YCSB table below is still the Dec 3 pass with statistics on ([details](results/2026-12-10-laptop-statsoff/outcome.md)). The write-throughput benchmark was not rerun, so its loss may be larger than shown, and RocksDB's latency and scan figures elsewhere in this README may make RocksDB look slower than it is. Its write and space amplification do not depend on them: on a Linux runner they were the same to two decimals with its statistics on and off ([Compaction study](#compaction-study)). Dec 16 note: later runner runs in this README ran RocksDB with its statistics off (Dec 11, Dec 16, Dec 17 and the Dec 23 and Dec 24 amplification jobs), so the first sentence no longer covers every run. On the runners before Dec 16, RocksDB's CRC32C ran in software; the statistics comparisons above set RocksDB against itself in one build, so they stand, but its absolute rates and latencies there come from that build ([audit](docs/rocksdb-build-audit.md)).
 
 ### The post-load tree was not controlled before the settle fix
 
 Every YCSB and read-latency figure in this README measured before the settle fix, on both engines, started its run phase from whatever tree the load left. The harness's settle step flushes and waits until no compaction is pending, which leaves this engine with anywhere from no L0 files to one short of its L0 trigger, by timing (RocksDB's settle waits on its own triggers the same way). On workload C on a four-vCPU runner, main's read p99 and throughput differed by that shape, and the arms of an A/B drew the shapes in different proportions ([cache-lock A/B](results/2026-12-11-cache-lock-arms/outcome.md)), so the read-latency spreads and some ratios in this README are probably wider than the engines' own. Affected: the YCSB table below, the headline rows on YCSB and point-read p99, the status rows on YCSB and point-read p99, and every A/B under `results/` before the fix. Since the fix, every row records the tree after the settle (`load.engine_stats_after_settle`), and `--settle-l0-empty` compacts L0 into L1 before the run phase (this engine only; RocksDB's row records its levels but is not compacted further).
+
+### YCSB A to F on the laptop, Dec 3
 
 YCSB core workloads A to F, this engine versus RocksDB, same binary, same
 key generator, same threads. Produced by `scripts/bench.sh` from
@@ -131,7 +130,7 @@ Roadmap target checks (same machine, same build):
 | Full scan of 1,000,000 rows | rocksdb | 470 ms best of 3 | 479 ms median | |
 <!-- ycsb-table:end -->
 
-### Reading the table
+### Reading the table (the Dec 3 pass)
 
 - Throughput is client-observed operations per second across all threads;
   the ± figure is the run-to-run spread `(max - min) / median`.
@@ -159,9 +158,7 @@ pinned to a hash.
 
 Spreads were wide: RocksDB's F varied by 55% across its three runs and
 this engine's A by 62%. A gap counts only when the two engines' ranges do
-not overlap. By that rule C is a real gap (this engine 1314k to 1700k,
-RocksDB 2157k to 2186k), and A, B, D, E and F are within noise: the table
-cannot rank the engines on those five. An earlier version of this README
+not overlap. By that rule C is a real gap (this engine 1313k to 1700k, RocksDB 2158k to 2186k), and A, B, D, E and F are within noise: the table cannot rank the engines on those five. An earlier version of this README
 compared every gap with one floor, RocksDB's largest spread on any
 workload, and so called C within noise too.
 
@@ -175,9 +172,9 @@ of 6.7 to 17.5, the same band as the Dec 2 pass, but a 15-minute load of
 19 to 40 against 13 to 18: the machine had been far busier in the minutes
 before each run. Both are kept as samples of a noisy machine.
 
-### Where the gaps are, on the medians
+### Where the gaps are in the Dec 3 pass, on the medians
 
-- **Write amplification 4.0 to 4.2 versus RocksDB's 3.4 to 3.9.** L0 to L1
+- **Write amplification 4.1 to 4.2 versus RocksDB's 3.3 to 3.9.** L0 to L1
   compaction here rewrites the whole of L1 for every L0 pick because L0
   files span the full key range and the picker takes every overlapping
   L1 file; RocksDB subdivides. A single compaction thread also lets L0
@@ -187,20 +184,18 @@ before each run. Both are kept as samples of a noisy machine.
   Fix: sub-range L0 picks and a second compaction thread.
 - **Scans allocate per step.** The merging iterator clones the current
   key and value out of the block at every advance; RocksDB returns slices
-  into pinned blocks. E is within noise and the full 1M-row scan took
-  438 ms best of 3 against RocksDB's 470 ms, so this is headroom rather
+  into pinned blocks. E is within noise and the full 1M-row scan took 439 ms best of 3 against RocksDB's 470 ms, so this is headroom rather
   than a measured gap. Fix:
   pinned block handles and an allocation-free heap.
 - **Point reads: C behind, D within noise.** Read-only C is 1.28x
   behind on the median and the ranges do not overlap; its run-to-run
   spread is 23% here against RocksDB's 1%. D (reads skewed to recent
-  inserts) is 0.89x on the median, but the ranges overlap, so it is not
+  inserts) is 0.90x on the median, but the ranges overlap, so it is not
   a win. Both engines keep a Bloom filter per table and
-  the 1 GB data set fits in the page cache, so the C gap is CPU per
-  lookup; it has not been profiled yet.
+  the 1 GB data set fits in the page cache, so the C gap is CPU per lookup; it was not profiled on the laptop (a Linux runner's profile, Dec 11, is in the YCSB row at the top).
 - **Load is bounded by the WAL syscall.** Profiling showed `write(2)` as
   the largest share of single-writer time; group commit (one write per batch of
-  concurrent writers; 3.9 and 4.1 writes per syscall in the 8-thread load
+  concurrent writers; 3.9 and 4.0 writes per syscall in the 8-thread load
   records at 1000 B and 100 B values, `records / group_commits`) is in,
   client write batches are not.
 
@@ -210,39 +205,9 @@ Superseded on Linux runners: on Dec 16, with main's code, RocksDB's statistics o
 
 RocksDB ran with its statistics on in these runs ([note](#rocksdb-ran-with-statistics-on)).
 
-`fillseq` and `fillrandom` against RocksDB (8 client threads; 100 B and
-1000 B values; `scripts/fillbench.sh`, method and per-cell table in
-[docs/fillbench.md](docs/fillbench.md)): this engine, as it was before
-PR 57's trivial-move change, writes at 0.59x to 0.69x RocksDB's rate, with 1.06x to 1.65x its write amplification. Each
-engine has 3 runs per cell, and the summary script calls RocksDB faster in
-all 4 cells (the throughput ranges do not overlap). 13 of 24 runs started
-with the memory compressor above the harness's 4 GB gate and are flagged;
-in every cell each unflagged RocksDB run (4 of 12) is still faster than
-every run of this engine. On fillseq most of the extra writes were L0 to L1 compactions
-that merged files a trivial move could pass down unchanged. PR 57 adds
-that move. In a later, partial slot (`results/fillbench/2026-12-07T1425Z/`:
-19 of 24 steps, stopped at its 45-minute cap; the 5 steps not run are
-fillseq 1000 B RocksDB rep 3 and rep 3 of both engines on both fillrandom
-cells), fillseq write amplification fell from 3.34 to 2.50 at 100 B and
-from 3.00 to 2.29 at 1000 B, 3 runs each, ranges not overlapping. The
-prediction of about 2.3 and 2.05 missed by about 0.2, likely because with
-8 writer threads some L0 files still overlap and are merged (inferred from
-the counters; there is no overlap counter). Throughput did not
-improve, a negative result: this engine still writes at 0.68x (100 B) and
-0.62x (1000 B, 2 RocksDB runs) RocksDB's rate on fillseq. At 100 B it measured 358k to
-354k writes/s (1% lower; the ranges miss overlapping by only 80
-writes/s); 17 of 19 steps ran
-with the memory compressor over the 4 GB gate, so this slot can neither
-call that a regression nor rule one out, and it leaves too few unflagged
-runs to compare flagged against unflagged. The full slot's runs are in
-`results/fillbench/2026-12-07T1300Z/`. An earlier slot that day, cut short
-at 2 runs when the Mac lost AC power, agrees (0.63x to 0.71x,
-`results/fillbench/2026-12-07T0027Z/`).
+`fillseq` and `fillrandom` against RocksDB (8 client threads; 100 B and 1000 B values; `scripts/fillbench.sh`, method and per-cell table in [docs/fillbench.md](docs/fillbench.md)): this engine, as it was before PR 57's trivial-move change, writes at 0.58x to 0.69x RocksDB's rate, with 1.06x to 1.66x its write amplification. Each engine has 3 runs per cell, and the summary script calls RocksDB faster in all 4 cells (the throughput ranges do not overlap). 13 of 24 runs started with the memory compressor above the harness's 4 GB gate and are flagged; in every cell each unflagged RocksDB run (4 of 12) is still faster than every run of this engine. On fillseq most of the extra writes were L0 to L1 compactions that merged files a trivial move could pass down unchanged. PR 57 adds that move. In a later, partial slot (`results/fillbench/2026-12-07T1425Z/`: 19 of 24 steps, stopped at its 45-minute cap; the 5 steps not run are fillseq 1000 B RocksDB rep 3 and rep 3 of both engines on both fillrandom cells), fillseq write amplification fell from 3.33 to 2.50 at 100 B and from 3.00 to 2.29 at 1000 B, 3 runs each, ranges not overlapping. The prediction of about 2.3 and 2.05 missed by about 0.2, likely because with 8 writer threads some L0 files still overlap and are merged (inferred from the counters; there is no overlap counter). Throughput did not improve, a negative result: this engine still writes at 0.68x (100 B) and 0.61x (1000 B, 2 RocksDB runs) RocksDB's rate on fillseq. At 100 B it measured 358k to 353k writes/s (2% lower; the ranges miss overlapping by only 80 writes/s); 17 of 19 steps ran with the memory compressor over the 4 GB gate, so this slot can neither call that a regression nor rule one out, and it leaves too few unflagged runs to compare flagged against unflagged. The full slot's runs are in `results/fillbench/2026-12-07T1300Z/`. An earlier slot that day, cut short at 2 runs when the Mac lost AC power, agrees (0.63x to 0.71x, `results/fillbench/2026-12-07T0027Z/`).
 
-After (Dec 15): an inline-key memtable node, A/B tested against the build
-before it on 3 Linux runners (both run orders, 4 rounds each), made this
-engine's fillrandom 1.10x to 1.16x and fillseq 1.09x to 1.15x as fast,
-with the gain in the memtable inserts
+After (Dec 15): an inline-key memtable node, A/B tested against the build before it on 3 Linux runners (both run orders, 4 rounds each), made this engine's fillrandom 1.10x to 1.15x and fillseq 1.09x to 1.15x as fast, with the gain in the memtable inserts
 ([outcome](results/fillbench/2026-12-15-inline-key-fill/outcome.md)).
 Those runs did not include RocksDB, so the ratios to RocksDB above stay
 the Dec 7 figures, from before that change. The Dec 7 laptop benchmark
@@ -250,21 +215,10 @@ has not been rerun. The later fill comparisons with RocksDB, on runners
 (Dec 10 and Dec 14, [docs/fillbench.md](docs/fillbench.md)), are also
 from before that change, and on fillrandom they disagree by CPU type. Dec 16 note: those runner comparisons built RocksDB with software CRC32C; the runner figures in the table at the top come from a later run on main, with this change and the spin handoff, and RocksDB built with hardware CRC32C ([audit](docs/rocksdb-build-audit.md)).
 
-After (Dec 16): the group-commit handoff now spins for up to 50 µs
-before it parks. A/B tested against the build before it on 3 Linux
-runners (both run orders; each range is of medians per order, of 2
-rounds each for the fills and 3 for the reads runs), it made this engine's fillrandom 1.45x to
-1.67x and fillseq 1.47x to 1.94x as fast. On 3 more runners with reads
-mixed in, YCSB A ran 1.12x to 1.29x and YCSB B 1.01x to 1.11x as fast,
-with read p99 at 0.71x to 0.77x and 0.53x to 0.94x of before. The cost
-is CPU. With synced writes (an fsync per write group), CPU per write
-rose to 3.03x to 3.26x, because nearly every follower spins its whole 50
-µs while the fsync runs and then parks; synced writes/s were 0.99x to
-1.26x. Unsynced, spinning keeps more of the cores busy. RocksDB was not
-part of these runs ([fill
+After (Dec 16): the group-commit handoff now spins for up to 50 µs before it parks. A/B tested against the build before it on 3 Linux runners (both run orders; each range is of medians per order, of 2 rounds each for the fills and 3 for the reads runs), it made this engine's fillrandom 1.44x to 1.67x and fillseq 1.47x to 1.93x as fast. On 3 more runners with reads mixed in, YCSB A ran 1.11x to 1.28x and YCSB B 1.01x to 1.11x as fast, with read p99 at 0.72x to 0.77x and 0.54x to 0.95x of before. The cost is CPU. With synced writes (an fsync per write group), CPU per write rose to 3.04x to 3.27x, because nearly every follower spins its whole 50 µs while the fsync runs and then parks; synced writes/s were 0.98x to 1.25x. Unsynced, spinning keeps more of the cores busy. RocksDB was not part of these runs ([fill
 outcome](results/fillbench/2026-12-16-spin-handoff/outcome.md), [reads
 and synced
-writes](results/fillbench/2026-12-16-spin-handoff/outcome-reads.md)). Since then (Dec 16), a synced follower parks at once instead of spinning, while the next leader still spins for the writer lock. On 3 more runners (6 rounds, every order of this build, the spinning one and the one before it), CPU per synced write fell to 0.46x to 0.60x of the spinning build's, still 1.27x to 1.44x the build before the spin, and unsynced fills of 1000 B values did not change (the published 100 B fill was not rerun). The cost: on the Xeon 6975P-C, synced writes/s fell to 0.81x to 0.94x of the spinning build's in all 6 rounds, giving back most of the spin's synced gain there. The merge rule, fixed before the run, did not catch it, because that job's noise floor was 38.8%, set by outliers in the unsynced fillseq cell ([sync-skip outcome](results/fillbench/2026-12-16-sync-skip/outcome.md)). Since Dec 29 that leader spins without yielding between its checks of the writer lock (followers still yield), which made unsynced fillrandom faster at the cost of smaller write groups (see the 500k row, PR 201); synced writes were not rerun with it.
+writes](results/fillbench/2026-12-16-spin-handoff/outcome-reads.md)). Since then (Dec 16), a synced follower parks at once instead of spinning, while the next leader still spins for the writer lock. On 3 more runners (6 rounds, every order of this build, the spinning one and the one before it), CPU per synced write fell to 0.46x to 0.61x of the spinning build's, still 1.27x to 1.44x the build before the spin, and unsynced fills of 1000 B values did not change (the published 100 B fill was not rerun). The cost: on the Xeon 6975P-C, synced writes/s fell to 0.80x to 0.94x of the spinning build's in all 6 rounds, giving back most of the spin's synced gain there. The merge rule, fixed before the run, did not catch it, because that job's noise floor was 38.8%, set by outliers in the unsynced fillseq cell ([sync-skip outcome](results/fillbench/2026-12-16-sync-skip/outcome.md)). Since Dec 29 that leader spins without yielding between its checks of the writer lock (followers still yield), which made unsynced fillrandom faster at the cost of smaller write groups (see the 500k row, PR 201); synced writes were not rerun with it.
 
 ## Benchmark slot of Dec 4: columnar, backup, compaction, TPC-C
 
@@ -286,27 +240,20 @@ in `results/slot/contended/` and not used.
 The same 1B synthetic tick rows over 64 symbols were loaded into the
 engine's columnar chunks and into DuckDB, and five aggregate queries were
 timed five times each after a warm-up (medians, `results/columnar/`). Both
-systems returned the same answer to every query. Four of the five are
-faster here, at 0.09x to 0.75x of DuckDB's time; q1 is answered from
+systems returned the same answer to every query. Four of the five are faster here, at 0.09x to 0.76x of DuckDB's time; q1 is answered from
 per-chunk statistics without decoding a row. DuckDB's shell timer reports
 whole milliseconds, so its small times are coarse.
 
-In that slot q4 (count and sum of size per symbol over every row) took
-3006 ms against DuckDB's 364 ms, 8.26x, and missed the 1.5x target. Every
+In that slot q4 (count and sum of size per symbol over every row) took 3007 ms against DuckDB's 364 ms, 8.26x, and missed the 1.5x target. Every
 chunk was answered from its statistics there too, but the statistics sat in
 the header of each chunk's value and the scan returned whole values, so the
 query still read all 10.5 GB of chunks.
 
 The statistics now have their own key (`docs/columnar.md`), and the queries
 were timed again on Dec 8 over the same rows (`results/columnar/2026-12-08/`,
-five runs each, medians). q4 takes 2.0 ms, and 2.9 ms in a second pass,
-against DuckDB's 445 ms: all 61,056 chunks are answered from their
-statistics and no row is decoded. This is a query the store already holds
+five runs each, medians). q4 takes 2.1 ms, and 3.0 ms in a second pass, against DuckDB's 445 ms: all 61,056 chunks are answered from their statistics and no row is decoded. This is a query the store already holds
 the answer to, not a faster scan: the sums were written with the chunks.
-With statistics off, so that every row is decoded, q4
-takes 3178 ms, 7.14x DuckDB's time. So q4 meets the 1.5x target as the
-query is asked, and the scan under it still misses it. The other four
-queries are at 0.01x to 0.67x of DuckDB's time over the two passes.
+With statistics off, so that every row is decoded, q4 takes 3178 ms, 7.15x DuckDB's time. So on Dec 8 q4 met the 1.5x target as the query is asked, and the scan under it missed it (on Dec 24, with statistics off, q4 met it through a covering column, below). The other four queries are at 0.01x to 0.68x of DuckDB's time over the two passes.
 
 The Dec 8 steps were not quiet. The first statistics pass started at a
 one-minute load of 5.45, right after the 41 s load step, and the second at
@@ -314,36 +261,9 @@ one-minute load of 5.45, right after the 41 s load step, and the second at
 log cuts its path short) was using 38% of a core before the
 first pass and 70% before the second.
 
-**The scan under q4, again (Dec 24).** One more attempt, the prediction
-pushed before the run (`results/columnar/2026-12-24-size-scan/`). Each
-chunk's sizes are now also written under a key of their own, and q4 with
-statistics off reads those: no statistics key is read, every size is
-decoded (1,000,000,000 rows, from 61,056 size columns), and no chunk
-value is read. On a quiet laptop under a HARD lock, every quiet gate
-met, the engine's two passes took 182.5 and 141.6 ms and DuckDB's two
-413 and 367 ms, so the scan is at 0.50x of DuckDB's time in the pairing
-least kind to it, inside the 1.5x target, and 17x faster than Dec 8's
-3178 ms. All five queries returned Dec 8's answers in every step. What
-it costs and where it stops: the sizes are stored twice, 1.58 more bytes
-a row (12.08 on disk against 10.49; DuckDB's file is 7.57); only the size
-column has a copy, and it serves one projection, count and volume,
-which is q4's: no other benchmark query gains, and q1 with statistics
-off still decodes whole chunks, 196.6 and 200.1 ms against DuckDB's 13
-and 12 ms; a window query for
-count and volume uses the copies too (tested, not timed); and when
-this was measured a torn log write could leave a size column without its
-chunk, which the scan reported as an error, because a batch was not
-all-or-nothing against a cut log (a limit of main, found here; fixed in
-[PR 197](https://github.com/Savi-Swar/storage-engine/pull/197), after
-which the test that pinned the limit requires whole writes at every
-cut). Five of six predictions held; DuckDB's second pass was faster
-than predicted (`outcome.md` in that directory). The DuckDB steps were
-started from an agent session's shell, so its q4 was timed again
-afterwards with that session's variables removed and with them set:
-393.5 ms and 394 ms, no difference.
+**The scan under q4, again (Dec 24).** One more attempt, the prediction pushed before the run (`results/columnar/2026-12-24-size-scan/`). Each chunk's sizes are now also written under a key of their own, and q4 with statistics off reads those: no statistics key is read, every size is decoded (1,000,000,000 rows, from 61,056 size columns), and no chunk value is read. On a quiet laptop under a HARD lock, every quiet gate met, the engine's two passes took 182.6 and 141.6 ms and DuckDB's two 413 and 367 ms, so the scan is at 0.50x of DuckDB's time in the pairing least kind to it, inside the 1.5x target, and 17x faster than Dec 8's 3178 ms. All five queries returned Dec 8's answers in every step. What it costs and where it stops: the sizes are stored twice, 1.58 more bytes a row (12.08 on disk against 10.49; DuckDB's file is 7.56); only the size column has a copy, and it serves one projection, count and volume, which is q4's: no other benchmark query gains, and q1 with statistics off still decodes whole chunks, 196.6 and 200.1 ms against DuckDB's 13 and 12 ms; a window query for count and volume uses the copies too (tested, not timed); and when this was measured a torn log write could leave a size column without its chunk, which the scan reported as an error, because a batch was not all-or-nothing against a cut log (a limit of main, found here; fixed in [PR 197](https://github.com/Savi-Swar/storage-engine/pull/197), after which the test that pinned the limit requires whole writes at every cut). Five of six predictions held; DuckDB's second pass was faster than predicted (`outcome.md` in that directory). The DuckDB steps were started from an agent session's shell, so its q4 was timed again afterwards with that session's variables removed and with them set: 393.5 ms and 394 ms, no difference.
 
-The engine's chunks take 10.49 bytes per row (no compression), DuckDB's
-file 7.57. DuckDB's load time is not reported: that step grew swap by
+The engine's chunks take 10.49 bytes per row (no compression), DuckDB's file 7.56. DuckDB's load time is not reported: that step grew swap by
 1,918 MB, over the slot's 1 GB limit. DuckDB's queries ran right after
 its load, starting at a one-minute load of 7.76, three times the quiet
 gate; this engine's query steps started at 4.09 and 3.39. Both ran in a
@@ -355,18 +275,11 @@ are likely high for both.
 Three runs on a 3B-row engine directory of 29.3 GiB in 470 files, about
 twice RAM, on the laptop's SSD. The first started at a one-minute load of
 8.73 with 5.4 GiB of swap in use, far from quiet, so it is not used; its
-record is kept in `results/backup/excluded/`. The other two: backup at 334
-and 297 MiB/s, restore at 323 and 338 MiB/s, writers paused for 114 and
-117 ms. Projected to 1 TiB, a backup takes 52 and 59 minutes, so the
-30-minute target is missed. Of these two only the last started inside
-the quiet gate (2.44); the other started at 3.06. Dropping run 1 also drops
-the only run that met the target (594 MiB/s, 29 minutes projected). The
+record is kept in `results/backup/excluded/`. The other two: backup at 334 and 297 MiB/s, restore at 323 and 337 MiB/s, writers paused for 118 and 115 ms. Projected to 1 TiB, a backup would take 53 and 59 minutes, over the 30-minute target; these are projections, not a 1 TiB run, so the roadmap row stays not measured. Of these two only the last started inside
+the quiet gate (2.44); the other started at 3.06. Dropping run 1 also drops the only run whose projection was under the target (594 MiB/s, 29.5 minutes projected). The
 rule used: a timed run that started above three times the quiet gate is
 dropped when quieter repeats exist; a comparison whose two sides ran in
-the same noisy window, as with DuckDB below, is kept with that caveat. Backup throughput fell run
-by run (594, 334, 297 MiB/s) while each run wrote about 63 GB to the same
-SSD; restore's did not (503, 323, 338 MiB/s), so it rose between the two
-runs used. Sustained writes slowing the SSD may explain backup's fall; that
+the same noisy window, as with DuckDB below, is kept with that caveat. Backup throughput fell run by run (594, 334, 297 MiB/s) while each run wrote about 63 GB to the same SSD; restore's did not (503, 323, 337 MiB/s), so it rose between the two runs used. Sustained writes slowing the SSD may explain backup's fall; that
 was not measured on its own. A 1 TB run was not
 done: the laptop cannot hold the data and two copies.
 
@@ -376,17 +289,8 @@ RocksDB ran with its statistics on in these runs except the last one below, whic
 
 Write and space amplification with 1 or 4 compaction threads and
 round-robin or min-overlap file picking, three runs each, against RocksDB
-(`results/compaction/ycsb.jsonl`). On workload A, 4 compaction
-threads give write amplification 4.01 against RocksDB's 3.37 (1.19x,
-medians of three) with either file picker, and space amplification 1.26
-against 1.20: inside the 20% target, narrowly. Min-overlap picking makes
-the result steadier, not lower: one of the three round-robin runs reached
-4.32 (1.28x) with space amplification 2.09. One thread with min-overlap
-is at 4.04 (1.20x), on the edge; the default, 1 thread with round-robin,
-is at 4.16 (1.23x), outside it. On the load phase 4 threads with min-overlap write 3.00
-against RocksDB's 3.26. Workload F was not part of the study. Both
-engines ran about half as fast as on Dec 3 (RocksDB's load 159k writes/s
-against 285k), consistent with the SSD slowdown above, so the study's
+(`results/compaction/ycsb.jsonl`). On workload A, 4 compaction threads give write amplification 4.02 against RocksDB's 3.37 (1.19x, medians of three) with either file picker, and space amplification 1.27 against 1.20: inside the 20% target, narrowly. Min-overlap picking makes the result steadier, not lower: one of the three round-robin runs reached 4.33 (1.29x) with space amplification 2.10. One thread with min-overlap is at 4.04 (1.20x), on the edge; the default, 1 thread with round-robin, is at 4.16 (1.24x), outside it. On the load phase 4 threads with min-overlap write 3.00
+against RocksDB's 3.26. Workload F was not part of the study. Both engines loaded about half as fast as on Dec 3 (RocksDB's load 160k writes/s against 285k), and in A's run phase RocksDB ran at 0.77x and this engine's default at 0.68x of their Dec 3 rates, consistent with the SSD slowdown above, so the study's
 throughput is not compared with the Dec 3 pass. RocksDB ran with its statistics on in both
 ([note](#rocksdb-ran-with-statistics-on)).
 
@@ -397,37 +301,19 @@ round-robin. The switch was made for the amplification target: one thread
 with min-overlap is the configuration inside 1.20x of RocksDB in every Dec 23
 run. It was not made by the rule fixed on Dec 10 (min-overlap's write
 amplification below 0.95x round-robin's on A and F, in both passes and both
-orders). The Dec 23 pairs meet that at 1,000,000 operations (11 of 12 pairs
-below 0.95x, median 0.878x) and do not meet it at 10,000,000 (5 of 12,
-median 0.973x). Nothing here claims that min-overlap writes less or runs
+orders). The Dec 23 pairs do not meet it either: at 1,000,000 operations 11 of 12 pairs are below 0.95x (median 0.878x, the twelfth at 0.977x), at 10,000,000 5 of 12 (median 0.974x), and min-overlap ran first in only 2 of the 12, so both orders were not tested. Nothing here claims that min-overlap writes less or runs
 faster than round-robin at 10,000,000 operations.
 
-On Dec 24 the amplification target was scored again on this code as it
-stood before PR 194's batched memtable inserts, all four configurations
-against RocksDB in 12 jobs. One thread with min-overlap is
-inside 1.20x in all 24 of its write ratios (0.963x to 1.062x) and all 24 of
-its space ratios. Round-robin is not: at 10,000,000 operations 4 of its 24
-write ratios are above 1.20x (up to 1.256x), all in runs that stalled
-writers under 100 times, so the target stays not met. At 1,000,000
-operations no configuration has a write ratio above 1.20x (largest 1.180x)
+On Dec 24 the amplification target was scored again on this code as it stood before PR 194's batched memtable inserts, all four configurations against RocksDB in 12 jobs. One thread with min-overlap is inside 1.20x in all 24 of its write ratios (0.964x to 1.063x) and all 24 of its space ratios. Round-robin is not: at 10,000,000 operations 4 of its 24 write ratios are above 1.20x (up to 1.257x), all in runs that stalled writers under 100 times, so the target stays not met. At 1,000,000 operations no configuration has a write ratio above 1.20x (largest 1.181x)
 ([outcome](results/amp-20/2026-12-24-retry/outcome.md)).
 
 On Dec 8 the study was repeated on a GitHub Linux runner with workload F
 added, before and after a change to the flush: it now leaves out a version
 that a newer version in the same memtable hides, as compaction does. Every
 configuration ran on both builds back to back on one runner
-([docs/amplification.md](docs/amplification.md)). With a run phase of
-10,000,000 operations the flush writes 0.52 of the client's bytes where it
-wrote 1.01, write amplification fell in all 8 configurations with the two
-builds' ranges apart, and it is 0.96x to 1.09x RocksDB's. Space
-amplification is inside the 20% target in 7 of 8 configurations (1.05x to
-1.18x) and at 1.22x with the defaults on F, on a reading where RocksDB's
-own runs span 1.36 to 1.67. With the harness's 1,000,000-operation run
-phase the flush writes 0.81 of the client's bytes and write amplification is
-1.12x to 1.16x RocksDB's by medians. These are byte counts from one runner;
-its throughput is not a result. Dec 16 note: RocksDB on these runners was built with software CRC32C; these are byte counts, and on Dec 10 a far larger change in RocksDB's speed, its statistics on against off, left them the same to two decimals ([audit](docs/rocksdb-build-audit.md)).
+([docs/amplification.md](docs/amplification.md)). With a run phase of 10,000,000 operations the flush writes 0.52 of the client's bytes where it wrote 1.01, write amplification fell in all 8 configurations with the two builds' ranges apart, and it is 0.96x to 1.10x RocksDB's. Space amplification is inside the 20% target in 7 of 8 configurations (1.05x to 1.18x) and at 1.22x with the defaults on F, on a reading where RocksDB's own runs span 1.35 to 1.66. With the harness's 1,000,000-operation run phase the flush writes 0.82 of the client's bytes and write amplification is 1.12x to 1.17x RocksDB's by medians, and space amplification is outside the target with 4 threads and round-robin on A (1.28x) and F (1.55x). These are byte counts from two runner jobs, one per run size; their throughput is not a result. Dec 16 note: RocksDB on these runners was built with software CRC32C; these are byte counts, and on Dec 10 a far larger change in RocksDB's speed, its statistics on against off, left them the same to two decimals ([audit](docs/rocksdb-build-audit.md)).
 
-On Dec 10 the study ran again on another runner with main's code, RocksDB with its statistics on and off, and both engines' bytes from the operating system's count. RocksDB's write amplification (2.89 at 10,000,000 operations, 3.38 at 1,000,000) and space amplification (1.33, 1.20) were the same to two decimals with its statistics on and off, so these ratios do not depend on them. This engine's were not the Dec 8 ones: at 10,000,000 operations its write amplification is 1.09x to 1.17x RocksDB's and its space amplification 0.95x to 1.03x, all 8 configurations inside the target. Its compaction wrote more and left less on disk than on Dec 8, and no run stalled a writer. A paired run on one more runner did not separate them by its pre-set rule: the Dec 8 build was within 5% of main on write amplification in every cell, and a code effect of up to 14% on space amplification is not ruled out. Outside that rule, main's code there gave Dec 8's figures (write amplification 2.76 to 3.10, space 1.50 to 1.84, every run stalling), so a runner change alone can produce a move of that size; whether the code also contributes on a stall-free runner like Dec 10's was not measured ([details](docs/amplification.md#the-dec-8-build-against-main-on-one-runner-dec-10)). In 4 of its 72 runs, all with 4 threads and round-robin at 1,000,000 operations, the directory held 830 to 928 MB that the tree's levels do not include, which is not explained yet; it put F with 4 threads and round-robin outside the target at 1,000,000 operations (1.28x write, 1.66x space). The run phase is measured right after its last operation, without a settle, as on Dec 8. A further run measured each run again after a settle (50 runs at 1,000,000 operations, on a third runner): at the end of the run phase 37 of 40 runs of this engine had compactions still running, their outputs on disk but not yet in the tree, and after the settle none had bytes outside the tree. Settled, its space amplification is 0.96x to 1.03x RocksDB's, all 8 configurations inside the target, and its write amplification 1.11x to 1.28x, outside it in 5 of 8, the defaults at 1.28x. Details: [docs/amplification.md](docs/amplification.md#with-rocksdbs-statistics-off-dec-10).
+On Dec 10 the study ran again on another runner with main's code, RocksDB with its statistics on and off, and both engines' bytes from the operating system's count. RocksDB's write amplification (2.88 at 10,000,000 operations, 3.37 at 1,000,000) and space amplification (1.33, 1.20) were the same to two decimals with its statistics on and off, so these ratios do not depend on them. This engine's were not the Dec 8 ones: at 10,000,000 operations its write amplification is 1.09x to 1.18x RocksDB's and its space amplification 0.95x to 1.04x, all 8 configurations inside the target. Its compaction wrote more and left less on disk than on Dec 8, and no run stalled a writer. A paired run on one more runner did not separate them by its pre-set rule: the Dec 8 build was within 5% of main on write amplification in every cell, and a code effect of up to 15% on space amplification is not ruled out. Outside that rule, main's code there gave Dec 8's figures (write amplification 2.76 to 3.10, space 1.50 to 1.84, every run stalling), so a runner change alone can produce a move of that size; whether the code also contributes on a stall-free runner like Dec 10's was not measured ([details](docs/amplification.md#the-dec-8-build-against-main-on-one-runner-dec-10)). In 4 of its 72 runs, all with 4 threads and round-robin at 1,000,000 operations, the directory held 831 to 929 MB that the tree's levels do not include, which is not explained yet; it put F with 4 threads and round-robin outside the target at 1,000,000 operations (1.28x write, 1.67x space). The run phase is measured right after its last operation, without a settle, as on Dec 8. A further run measured each run again after a settle (50 runs at 1,000,000 operations, on a third runner): at the end of the run phase 37 of 40 runs of this engine had compactions still running, their outputs on disk but not yet in the tree, and after the settle none had bytes outside the tree. Settled, its space amplification is 0.96x to 1.03x RocksDB's, all 8 configurations inside the target, and its write amplification 1.12x to 1.29x, outside it in 5 of 8, the defaults at 1.29x. Details: [docs/amplification.md](docs/amplification.md#with-rocksdbs-statistics-off-dec-10).
 
 ### TPC-C-style workload
 
@@ -449,8 +335,8 @@ demonstration (that failure's node logs are in
 `results/tpcc/failed-2026-12-04/`).
 
 The latencies point at contention, not yet profiled: New-Order's median
-is 2.8 to 3.0 s (p99 13 to 16 s) with 185 to 208 conflict retries per
-run, and Payment's median is 0.6 to 0.7 s with 123 to 148 retries. Both
+is 2.8 to 3.0 s (p99 14 to 16 s) with 185 to 208 conflict retries per
+run, and Payment's median is 0.7 s with 123 to 148 retries. Both
 update rows every terminal of a warehouse shares (a district's next
 order id, a warehouse's year-to-date). This is the baseline the
 throughput work starts from.
@@ -464,8 +350,7 @@ it off, 34,094 to 35,974. One terminal: 5,150 fsynced and 14,698 not.
 Every run passed the consistency check with 0 violations, 0 unknown
 outcomes and no transaction given up. That runner's disk completes a
 4 KiB append and fsync in 0.26 ms at the median; the laptop's full
-cache flush allows about 250 a second for the whole disk, which is why
-the same code commits 626 to 669 there. The prediction put the median
+cache flush allows about 250 a second for the whole disk, which is why the laptop commits 626 to 669 on this workload with fsync on (Dec 8, at `834deca`, an earlier commit than the runner's). The prediction put the median
 at 2,000 to 20,000 and was too low (`outcome.md` in that directory).
 
 **A shared cache flush, on the laptop (Dec 24).** One more attempt at
@@ -503,25 +388,23 @@ against the 41-byte logical row, write amplification, one symbol's full
 range-scan time, and the load average before and after, as JSON in
 `results/tickload/`.
 
-Measured on Dec 3 (Apple M4, 64 symbols, LZ4, four threads; the 1-minute
+Measured on Dec 3 US Eastern, Dec 4 UTC (Apple M4, 64 symbols, LZ4, four threads; the 1-minute
 load average recorded with each run was 2.4 to 3.9, so not a quiet
 machine):
 
 | Rows | Runs | Rows/s | B/row on disk | Compression | Write amp | One symbol's full scan |
 |---|---|---|---|---|---|---|
-| 100M | 3 | 2.73M median (2.60M to 2.83M) | 25.5 | 1.61x | 3.46 to 3.48 | 1,562,500 rows in 0.162 to 0.165 s |
-| 1B | 1 | 869k | 25.5 | 1.61x | 5.71 | 15,625,000 rows in 1.63 s |
+| 100M | 3 | 2.73M median (2.60M to 2.82M) | 25.5 | 1.61x | 3.47 to 3.48 | 1,562,500 rows in 0.162 to 0.166 s |
+| 1B | 1 | 868k | 25.5 | 1.61x | 5.72 | 15,625,000 rows in 1.64 s |
 
 Every symbol replays the same day, so the data is one pattern repeated
 many times; real multi-symbol data would likely compress less than 1.61x.
-Bytes per row do not change with size. The ingest rate does: at 1B rows
-it is a third of the 100M rate, because write amplification rises from
-3.5 to 5.7 as the tree grows deeper levels, and compaction, not the WAL,
+Bytes per row do not change with size. The ingest rate does: at 1B rows it is a third of the 100M rate, because write amplification rises from 3.5 to 5.8 as the tree grows deeper levels, and compaction, not the WAL,
 is the bound. The 1B figure is a single run with no noise floor; the
 100M spread is 8.3%.
 
 A 200k-row smoke on the real day (`results/evidence/tickload/`) gave
-25.2 B/row with LZ4 (1.63x) and write amplification 2.2. Those
+25.2 B/row with LZ4 (1.62x) and write amplification 2.3. Those
 numbers only show the tool works.
 
 ## SQL subset
@@ -612,7 +495,7 @@ What is checked:
   and log matching; every run ends with a linearizability check of the
   full client history (`src/linearizability.rs`, Wing-Gong with
   memoisation). 40 three-node and 21 five-node seeds of 1,500 steps run in
-  `cargo test`. The ignored 2,500-seed sweep (2,000 steps each; 2,000 three-node and
+  `cargo test`. The ignored 2,500-seed sweep (run Dec 3, before PR 191 changed the election seed on Dec 24; 2,000 steps each; 2,000 three-node and
   500 five-node seeds) ran clean: 0 violations over
   10,555 partitions, 8,983 crashes, 10,530 elections and 706,940
   completed operations, in 100.5 s; 78,997 more operations timed out
@@ -623,8 +506,7 @@ What is checked:
   is how two forwarding bugs were found.
 - `tests/cluster.rs`: three real servers on localhost TCP. Writes and
   linearizable reads through the client, reads through a follower, leader
-  stopped mid-stream with every acknowledged write still readable (first
-  write after the stop: median 120 ms, 64 to 591 ms over 10 runs, asserted under
+  stopped mid-stream with every acknowledged write still readable (first write after the stop, measured Dec 3, before PR 191: median 120 ms, 65 to 592 ms over 10 runs, asserted under
   2 s, in `results/evidence/summary.json`), all nodes restarted from
   disk, and a node that fell behind the compacted log caught up by
   snapshot install. Writes are exactly-once: a write retried after its
@@ -737,8 +619,7 @@ each chunk's start recorded: 36 chunks and 6 h of load, 785 splits and 764
 merges, every chunk linearizable by the three checks, none undecided, none
 left out, and the negative control caught. It also measures the first run's
 error: the old estimate of the start was 3.3 to 9.2 s early, and the check
-as it was would have flagged 17 of these chunks, none of which has a node
-missing outside a kill window once the reported start is used.
+as it was would have flagged 17 of these chunks, none of which has a node missing outside a kill window once the reported start is used and each window edge is allowed 0.6 s; with no allowance, 7 samples have a node missing outside a window.
 
 ```bash
 cargo run --release --bin rkv -- server --id 1 --dir /tmp/rkv1 --peer 1=127.0.0.1:7100 --peer 2=127.0.0.1:7200 --peer 3=127.0.0.1:7300
@@ -789,7 +670,7 @@ reply says the map is stale, never takes a map with a lower epoch, and
 keeps serving from the map it holds while the meta group is down
 (`tests/meta_client.rs`; the rule is in `docs/sharding.md`).
 
-`tests/rebalance.rs` covers two scenarios:
+`tests/rebalance.rs` covers three scenarios:
 - **Join and rebalance.** Four nodes; split by size and by key into three
   shards; node 4 joins empty and `rebalance` moves two replicas onto it.
   Then node 4 serves scans, a client still holding the original one-shard
@@ -899,7 +780,7 @@ turned off a lost update; the final totals were 792 and 859 instead of
 
 The roadmap metric is 50 hours of this. The first campaign toward it
 (GitHub Actions run 47379305915, on main's code at `8dfca14`) ran 29 chunks,
-4.83 h of load with 10,916 faults, and one chunk found an anomaly. With
+4.83 h of load with 10,916 nemesis events (a fault and its recovery count as two; the faults alone were not counted for this campaign), and one chunk found an anomaly. With
 seed 591500001 a transaction read a stale version of a balance whose newer
 write was inside its snapshot, and the final total was 814 against 800, 14
 too high, which is consistent with a lost update; 592 audits flagged it. The chunk's record is

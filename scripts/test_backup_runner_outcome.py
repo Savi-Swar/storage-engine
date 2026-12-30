@@ -6,10 +6,14 @@ import hashlib
 import importlib.util
 import json
 import re
+import sys
 import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "scripts"))
+from check_readme_numbers import up
+
 RUN = ROOT / "results/backup-runner/2026-12-23-scored"
 RUNS = ROOT / "results/backup-runner/2026-12-23-scored-runs"
 spec = importlib.util.spec_from_file_location("backup_runner_outcome", RUN / "outcome.py")
@@ -176,7 +180,8 @@ class Readme(unittest.TestCase):
         self.assertTrue(cells[3].startswith("not measured"))
         self.assertNotIn("met", cells[3].replace("not measured", ""))
         p = OUT["row_1tb"]["projected_minutes"]
-        self.assertIn(f"backup {p['backup']:.0f} min, restore {p['restore']:.0f} min per TiB", cells[2])
+        # Projected times round up (against this engine).
+        self.assertIn(f"backup {up(p['backup'], '.0f')} min, restore {up(p['restore'], '.0f')} min per TiB", cells[2])
         lo = OUT["lowest_over_ceiling"]["backup"]
         floor2 = int(lo * 100) / 100
         self.assertLessEqual(floor2, min(lo, OUT["lowest_over_ceiling"]["restore"]))

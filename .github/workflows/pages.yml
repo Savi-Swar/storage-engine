@@ -1,8 +1,9 @@
 name: pages
 
 # Publish saviturswarup.com/storage-engine/ from the committed results.
-# scripts/build_site.py computes every number on the page from results/;
-# nothing is typed by hand.
+# scripts/build_site.py renders the README's status table (every number in
+# it checked by scripts/check_readme_numbers.py) and computes every other
+# number on the page from results/, the newest result of each kind.
 #
 # Two jobs, as in GitHub's Pages starter workflow. With build and deploy in
 # one job, deploy-pages listed the run's artifacts a fraction of a second
@@ -14,8 +15,12 @@ on:
     branches: [main]
     paths:
       - results/**
+      - README.md
       - scripts/build_site.py
       - scripts/report.py
+      - scripts/check_readme_numbers.py
+      - scripts/nemesis_counts.py
+      - scripts/result_kinds.py
       - .github/workflows/pages.yml
   workflow_dispatch:
 

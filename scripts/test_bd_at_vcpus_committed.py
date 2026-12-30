@@ -15,6 +15,7 @@ ROOT = Path(__file__).resolve().parents[1]
 RUN = ROOT / "results/2026-12-16-bd-at-vcpus"
 sys.path.insert(0, str(ROOT / "scripts"))
 import h2h_reads_table as hr  # noqa: E402
+from check_readme_numbers import down, up
 
 spec = importlib.util.spec_from_file_location("bd_at_vcpus_score", RUN / "score.py")
 score = importlib.util.module_from_spec(spec)
@@ -135,8 +136,10 @@ class Committed(unittest.TestCase):
 
     def test_the_readme_sentence(self):
         def rg(j, c, k):
+            # Rounded against this engine: its rate ratio down, its p99 ratio up.
             v = self.cell(j, c)[k]
-            a, b = x2(min(v)), x2(max(v))
+            how = down if k == "rate" else up
+            a, b = how(min(v), ".2f") + "x", how(max(v), ".2f") + "x"
             return a if a == b else f"{a} to {b}"
         self.assertIn(
             f"this engine's read p99 was {rg(B6, 'B4', 'read_p99')} RocksDB's on B against {rg(B6, 'B8', 'read_p99')} at 8 threads, "

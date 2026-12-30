@@ -4,6 +4,8 @@ Run: python3 -I -m unittest discover -s scripts -p 'test_*.py'
 """
 
 import json
+import subprocess
+import sys
 import tempfile
 import unittest
 from unittest import mock
@@ -28,26 +30,61 @@ class BuildSite(unittest.TestCase):
     def test_page_names_the_commit(self):
         self.assertIn("0123456789", self.page)
 
-    def test_every_missed_target_is_listed_under_misses(self):
-        missed = self.page.count("<span class=miss>missed</span>")
-        section = self.page.split("<h2>What it misses</h2>", 1)[1].split("</ul>", 1)[0]
-        self.assertGreater(missed, 0)
-        self.assertGreaterEqual(section.count("<li>"), missed - 1)  # 10-node and 10B share one item
+    def test_every_missed_or_unmeasured_roadmap_row_is_listed_under_misses(self):
+        misses = self.page.split("<h2>What it misses</h2>", 1)[1].split("</ul>", 1)[0]
+        _, rows = build_site.readme_status()
+        listed = [r for r in rows if build_site.status_class(r[3]) == "miss" or r[3].lower().startswith("not measured")]
+        self.assertGreaterEqual(len(listed), 4)
+        for item, _t, _m, st in listed:
+            self.assertIn(build_site.md_inline(f"{item}: {st}"), misses)
 
-    def test_columnar_ratio_comes_from_the_results(self):
-        lsm = [json.loads(x) for p in ROOT.glob("results/columnar/query-lsm-stats-*.jsonl") for x in p.read_text().splitlines()]
-        duck = {r["query"]: r for p in ROOT.glob("results/columnar/query-duckdb-*.jsonl") for r in map(json.loads, p.read_text().splitlines())}
-        worst = max(r["median_ms"] / duck[r["query"]]["median_ms"] for r in lsm)
-        self.assertIn(f"{worst:.2f}x DuckDB's time", self.page)
+    def test_the_roadmap_table_is_the_readmes(self):
+        heading, rows = build_site.readme_status()
+        self.assertTrue(heading.startswith("Roadmap status ("))
+        self.assertEqual(len(rows), 17)
+        table = self.page.split("<h2>Roadmap status</h2>", 1)[1].split("</table>", 1)[0]
+        self.assertEqual(table.count("<tr>"), len(rows) + 1)
+        for item, target, measured, st in rows:
+            self.assertIn(build_site.md_inline(measured), table)
+            self.assertIn(build_site.md_inline(st), table)
+        # A README link to a file points at it at this commit.
+        self.assertIn(f"{build_site.REPO}/blob/0123456789abcdef/docs/cluster-throughput.md", table)
 
-    def test_a_step_that_broke_the_swap_rule_has_no_time(self):
-        for p in ROOT.glob("results/slot/columnar-duckdb-load-*.json"):
-            if not json.loads(p.read_text())["swap_growth_ok"]:
-                self.assertIn("not reported (swap grew", self.page)
+    def test_every_section_shows_the_newest_result_of_its_kind(self):
+        build_site.build(Path(self.tmp.name) / "again", "0123456789abcdef")
+        self.assertEqual(build_site.stale_sections(), [])
+        self.assertEqual(set(build_site.SHOWN), set(build_site.KINDS))
 
-    def test_ycsb_verdicts_match_report_rule(self):
-        self.assertIn("RocksDB 1.28x faster", self.page)
-        self.assertEqual(self.page.count("within noise</td>"), 5)
+    def test_columnar_q4_ratio_comes_from_the_newest_steps(self):
+        fs = build_site.newest("columnar")
+        med = {Path(f).parent.name: {json.loads(x)["query"]: json.loads(x)["median_ms"] for x in (ROOT / f).read_text().splitlines()} for f in fs}
+        eng = max(med[k]["q4"] for k in ("L1", "L2"))
+        duck = min(med[k]["q4"] for k in ("D1", "D2"))
+        self.assertIn(f"{build_site.up(eng / duck, '.2f')}x (target 1.5x", self.page)
+        self.assertIn("0.50x (target 1.5x", self.page)
+        self.assertEqual(self.page.count("<span class=miss>no</span></td></tr>"), 0)
+
+    def test_ycsb_verdicts_follow_the_laptop_reruns_rule(self):
+        sec = self.page.split("<h2>YCSB A to F against RocksDB, laptop (2026-12-10)</h2>", 1)[1].split("<h2>", 1)[0]
+        self.assertIn("<td class=l>C</td><td>0.64x (0.63 / 0.66)</td><td>RocksDB faster</td>", sec)
+        self.assertEqual(sec.count("<td>RocksDB faster</td>"), 4)
+        self.assertEqual(sec.count("<td>within the noise</td>"), 1)
+        self.assertEqual(sec.count("<td>the two orders disagree: no difference claimed</td>"), 1)
+
+    def test_backup_shows_the_runner_projection_rounded_up(self):
+        sec = self.page.split("<h2>Backup and restore (2026-12-23)</h2>", 1)[1].split("<h2>", 1)[0]
+        self.assertIn("<td>89 / 89</td><td>30</td><td><span class=pending>not measured</span></td>", sec)
+        self.assertIn("Projected from 8.0 GiB per round on hosted runners, not a measurement", sec)
+
+    def test_jepsen_faults_are_faults_not_schedule_entries(self):
+        r = json.loads((ROOT / "results/evidence/jepsen-txn/1796349784.json").read_text())
+        self.assertEqual(len(r["nemesis_schedule"]), 188)
+        sec = self.page.split("<h3>Transactional Jepsen runs", 1)[1].split("</table>", 1)[0]
+        self.assertIn(f"<td>{r['params']['seed']}</td><td>94</td>", sec)
+
+    def test_failover_reads_the_raw_runs_rounded_up(self):
+        # summary.json holds 120 and 591 (nearest); the runs' median and max are 119.65 and 591.3.
+        self.assertIn("first write after a leader stop: median 120 ms, max 592 ms over 10 runs", self.page)
 
 
 if __name__ == "__main__":
@@ -55,38 +92,60 @@ if __name__ == "__main__":
 
 
 class Details(unittest.TestCase):
-    def test_backup_trend_is_computed_from_the_runs(self):
-        trend = lambda b, r: build_site.backup_trend([], [{"backup_mib_s": x, "restore_mib_s": y} for x, y in zip(b, r)])  # noqa: E731
-        self.assertEqual(
-            trend([594, 334, 297], [503, 323, 338]),
-            "Backup throughput fell from run to run; restore's did not (it rose between the last two runs).",
-        )
-        self.assertEqual(
-            trend([594, 334, 297], [503, 323, 300]), "Backup throughput fell from run to run; restore's fell from run to run too."
-        )
-        self.assertEqual(
-            trend([594, 334, 400], [503, 338, 323]), "Backup throughput did not fall from run to run; restore's fell from run to run."
-        )
-        self.assertEqual(trend([594, 600, 400], [503, 520, 510]), "Backup throughput did not fall from run to run; restore's did not.")
-        # Equal throughput is not a fall, and equal last two runs are not a rise.
-        self.assertEqual(trend([594, 334, 334], [503, 323, 323]), "Backup throughput did not fall from run to run; restore's did not.")
+    def test_a_newer_result_of_a_kind_makes_its_section_stale(self):
+        build_site.build(Path(tempfile.mkdtemp()) / "site", "0" * 16)
+        self.assertEqual(build_site.stale_sections(), [])
+        real = build_site.kind_files
 
-    def test_backup_trend_counts_the_excluded_runs_first(self):
-        fake = {"x.json": {"backup_mib_s": 100, "restore_mib_s": 50}}
-        bk = [{"backup_mib_s": 90, "restore_mib_s": 60}, {"backup_mib_s": 80, "restore_mib_s": 40}]
-        with mock.patch.object(build_site, "load", lambda p: fake[Path(p).name]):
-            got = build_site.backup_trend(["x.json"], bk)
-        # Restore went 50, 60, 40 with the excluded run; 60, 40 without it.
-        self.assertEqual(got, "Backup throughput fell from run to run; restore's did not.")
+        def with_newer(kind):
+            extra = ["results/backup-runner/2099-01-01-scored/score.json"] if kind == "backup" else []
+            return real(kind) + extra
 
-    def test_the_backup_section_says_the_computed_trend(self):
-        bk = build_site.backups()
-        self.assertTrue(bk)
-        trend = build_site.backup_trend(build_site.files("results/backup/excluded/*.json"), bk)
-        self.assertIn(trend, build_site.section_backup())
-        # From backup_trend itself, not a sentence that happens to match it.
-        with mock.patch.object(build_site, "backup_trend", lambda excluded, bk: "TREND-SENTINEL"):
-            self.assertIn("TREND-SENTINEL", build_site.section_backup())
+        with mock.patch.object(build_site, "kind_files", with_newer):
+            got = build_site.stale_sections()
+        self.assertEqual(len(got), 1, got)
+        self.assertIn("backup: shows results/backup-runner/2026-12-23-scored/score.json, recorded 2026-12-23; the newest of its kind is 2099-01-01", got[0])
+
+    def test_an_older_file_shown_or_a_kind_shown_nowhere_is_flagged(self):
+        build_site.build(Path(tempfile.mkdtemp()) / "site", "0" * 16)
+        shown = {k: set(v) for k, v in build_site.SHOWN.items()}
+        shown["backup"].add("results/backup/1796403149.json")
+        del shown["columnar"]
+        got = build_site.stale_sections(shown)
+        self.assertIn("backup: shows results/backup/1796403149.json, recorded 2026-12-04; the newest of its kind is 2026-12-23", got)
+        self.assertTrue(any(g.startswith("columnar: the page shows none of its results") for g in got), got)
+
+    def test_builds_from_another_directory(self):
+        out = Path(tempfile.mkdtemp())
+        r = subprocess.run(
+            [sys.executable, "-I", str(ROOT / "scripts/build_site.py"), "--out", str(out / "site"), "--commit", "0" * 16],
+            cwd=out,
+            capture_output=True,
+            text=True,
+            timeout=600,
+            check=False,
+        )
+        self.assertEqual(r.returncode, 0, r.stderr[-2000:])
+        page = (out / "site" / "index.html").read_text()
+        self.assertIn("fsync on and off on one GitHub runner (2026-12-10)", page)
+
+    def test_main_fails_when_a_section_is_stale(self):
+        with (
+            mock.patch.object(build_site, "build", return_value=Path(tempfile.mkdtemp())),
+            mock.patch.object(build_site, "stale_sections", return_value=["ycsb: shows an old file"]),
+            mock.patch.object(sys, "argv", ["build_site.py", "--commit", "0" * 16]),
+            self.assertRaises(SystemExit) as e,
+        ):
+            build_site.main()
+        self.assertIn("ycsb: shows an old file", str(e.exception.code))
+
+    def test_recorded_dates(self):
+        d = build_site.recorded_date
+        self.assertEqual(d("results/columnar/2026-12-08/query-duckdb-1796746839.jsonl"), "2026-12-08")
+        self.assertEqual(d("results/backup/1796403149.json"), "2026-12-04")
+        self.assertEqual(d("results/compaction/ycsb.jsonl"), "2026-12-04")
+        self.assertNotIn("results/columnar/2026-12-24-size-scan/agent-mode-ab", " ".join(build_site.kind_files("columnar")))
+        self.assertFalse([p for k in build_site.KINDS for p in build_site.kind_files(k) if "explore" in p])
 
     def test_a_chunk_both_anomalous_and_failed_counts_once(self):
         c = {
@@ -96,44 +155,6 @@ class Details(unittest.TestCase):
         self.assertEqual(build_site.nbad(c), 1)
         c["failed_chunks"].append({"artifact": "campaign-txn-job3", "chunk": 0})
         self.assertEqual(build_site.nbad(c), 2)
-
-    def test_a_process_category_is_shown_whole(self):
-        self.assertEqual(build_site.process_label("claude/session"), "claude/session")
-        self.assertEqual(build_site.process_label("system"), "system")
-        self.assertEqual(build_site.process_label("/usr/libexec/x"), "x")
-        import host_categories
-
-        self.assertEqual(build_site.HOST_CATEGORIES, host_categories.CATEGORIES)
-        for c in host_categories.CATEGORIES:
-            self.assertEqual(build_site.process_label(c), c)
-        # The committed slot records list claude/session twice; the site keeps it whole.
-        _recs, _noisy, foreign = build_site.slot_conditions()
-        self.assertIn(("columnar-load", "before", "claude/session", "5.2%", "1404MB"), foreign)
-        self.assertIn(("tpcc-seed1", "after", "claude/session", "3.7%", "1367MB"), foreign)
-
-    def test_foreign_processes_come_from_either_record_format(self):
-        old = {"foreign": "10850 3.7% 1367MB /Applications/Example.app/Contents/MacOS/Example; "}
-        self.assertEqual(
-            build_site.foreign_procs(old),
-            [("/Applications/Example.app/Contents/MacOS/Example", "3.7%", "1367MB")],
-        )
-        top10 = {
-            "top10": " %CPU    RSS COMM\n"
-            " 96.0  20000 /usr/bin/python3\n"
-            "  4.2 2097152 /Applications/Big.app/Big\n"
-            "  1.0 400000 /usr/libexec/small\n"
-        }
-        self.assertEqual(
-            build_site.foreign_procs(top10),
-            [("/usr/bin/python3", "96.0%", "19MB"), ("/Applications/Big.app/Big", "4.2%", "2048MB")],
-        )
-        self.assertEqual(build_site.foreign_procs({"top10": " %CPU    RSS COMM\n"}), [])
-
-    def test_slot_record_matches_the_step_exactly(self):
-        # "columnar-duckdb" must not pick up "columnar-duckdb-load".
-        rec = build_site.slot_record("columnar-duckdb")
-        if rec is not None:
-            self.assertEqual(rec["step"], "columnar-duckdb")
 
     # The tests below pin literal values from committed, immutable evidence
     # files, so a formula that reads the wrong field or adds the wrong
