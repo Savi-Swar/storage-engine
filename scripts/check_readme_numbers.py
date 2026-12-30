@@ -13,10 +13,16 @@ Every number in README.md must be one of:
    text, or `test`, the unittest that asserts it ("scripts/test_x.py::
    Class.test_name", which must exist), or `why`, for a number with no
    check behind it. An `expr` must read a committed file: a constant is a
-   `why`. Where checks overlap, the one with the longest value decides
-   for a number. Every `why` carries a `kind` from a closed list: date, target,
-   pr, name and definition are not measurements; unsourced is a figure, a
-   count or a setting that no committed file vouches for yet.
+   `why`. It reads results, code and scripts, by a path written one way
+   from the repository root; not the README, a doc or a manifest, which
+   hold the claims. Where checks overlap, the one with the longest value
+   decides for a number, and of two as long the lower. Every `why`
+   carries a `kind` from a closed list: date, target, pr, name and
+   definition are not measurements; unsourced is a figure, a count or a
+   setting that no committed file vouches for yet. A date or pr `why`
+   holds the whole date or reference and no other number ("Dec 8", not
+   "8"); any other `why` whose value is a bare number names one place in
+   its passage; and one value does not carry checks of two kinds.
 
 Unsourced numbers are counted, and each file's count is written down: the
 manifest's `unsourced` for README.md, each other file's own `unsourced`,
@@ -47,6 +53,7 @@ Usage: python3 -I scripts/check_readme_numbers.py [README.md]
 """
 
 import json
+import os
 import re
 import subprocess
 import sys
@@ -70,9 +77,19 @@ NUMBER = re.compile(r"(?<![A-Za-z0-9.,])\d+(?:,\d{3})*(?:\.\d+)?")
 _READS = []
 
 
+def note(path):
+    """Record `path` as read and return it under ROOT. A path is written
+    one way: from the repository root, with no `.`, `..`, doubled slash or
+    link in it, so the rules on what may be read see the file's own name."""
+    p = str(path)
+    if p.startswith("/") or os.path.normpath(p) != p or (ROOT / p).resolve() != ROOT.resolve() / p:
+        raise ValueError(f"{p!r}: write the path from the repository root, with no '.', '..' or link")
+    _READS.append(p)
+    return ROOT / p
+
+
 def read(path):
-    _READS.append(str(path))
-    return (ROOT / path).read_text()
+    return note(path).read_text()
 
 
 def jsonl(path):
@@ -131,9 +148,8 @@ def exist(paths):
     """`paths`, each of which must be a committed file: for a count of runs
     that names its files."""
     for p in paths:
-        if not (ROOT / p).is_file():
+        if not note(p).is_file():
             raise ValueError(f"no file {p}")
-        _READS.append(str(p))
     return paths
 
 
@@ -161,8 +177,7 @@ def amp_ratios(directory, field, build="head"):
     smallest first."""
     import amp_pair_table
 
-    _READS.append(str(directory))
-    s = amp_pair_table.summarize(ROOT / directory)
+    s = amp_pair_table.summarize(note(directory))
     return sorted(
         builds[build][field]["median"] / s[(w, "rocksdb")]["head"][field]["median"]
         for (w, cfg), builds in s.items()
@@ -175,8 +190,7 @@ def amp_figures(directory, field, build="head", engine="lsm"):
     our configurations or for RocksDB's."""
     import amp_pair_table
 
-    _READS.append(str(directory))
-    s = amp_pair_table.summarize(ROOT / directory)
+    s = amp_pair_table.summarize(note(directory))
     return [
         builds[build][field]
         for (w, cfg), builds in s.items()
@@ -190,8 +204,7 @@ def amp_study_medians(path, field, config, phase="run"):
     which uses the OS write count when every row has it)."""
     import amp_study_table
 
-    _READS.append(str(path))
-    s = amp_study_table.summarize([ROOT / path], phase)
+    s = amp_study_table.summarize([note(path)], phase)
     return [report.median(configs[config][field]) for configs in s.values()]
 
 
@@ -201,8 +214,7 @@ def amp_study_ratios(path, field, base="rocksdb, statistics off", phase="run"):
     "after_settle" reads the figures measured again after a settle."""
     import amp_study_table
 
-    _READS.append(str(path))
-    s = amp_study_table.summarize([ROOT / path], phase)
+    s = amp_study_table.summarize([note(path)], phase)
     return sorted(
         report.median(c[field]) / report.median(configs[base][field])
         for configs in s.values()
@@ -216,8 +228,7 @@ def amp_apart(directory, field):
     do not overlap."""
     import amp_pair_table
 
-    _READS.append(str(directory))
-    s = amp_pair_table.summarize(ROOT / directory)
+    s = amp_pair_table.summarize(note(directory))
     return sum(
         amp_pair_table.apart(builds["base"][field], builds["head"][field])
         for (w, cfg), builds in s.items()
@@ -303,11 +314,7 @@ def up(x, spec):
 
 def ticks(rows, field=None):
     """Reports in results/tickload/ for this row count, or one field of each."""
-    _READS.append("results/tickload")
-    recs = [
-        json.loads(p.read_text())
-        for p in sorted((ROOT / "results/tickload").glob("*.json"))
-    ]
+    recs = [json.loads(p.read_text()) for p in sorted(note("results/tickload").glob("*.json"))]
     recs = [r for r in recs if r["rows"] == rows]
     if not recs:
         raise ValueError(f"no tickload report with {rows} rows")
@@ -469,15 +476,65 @@ TIER2_HEADER = re.compile(
 # Dates and identifiers that can be told by their form. In a doc, a number
 # inside one of these is a literal of that kind with no claim (the README
 # names each in a claim). The list is closed: a figure must never fit one.
-_MONTH = r"(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*"
+_MONTH = (
+    r"(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|June?|July?|Aug(?:ust)?"
+    r"|Sep(?:t(?:ember)?)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)"
+)
+_DAY = r"(?:[12]\d|3[01]|[1-9])(?!\d)"
 LITERAL_FORMS = (
     ("date", "an ISO date, with or without a UTC time", r"(?<![\w.-])20\d\d-\d\d-\d\d(?:T\d\d:\d\d(?::\d\d)?Z)?(?![\w-])"),
-    ("date", "a month and a day, with or without the year", r"\b" + _MONTH + r"\.? \d{1,2}(?:, 20\d\d)?"),
+    ("date", "a month and a day, with or without the year", r"\b" + _MONTH + r"\.? " + _DAY + r"(?:, 20\d\d)?"),
     ("date", "a UTC time of day", r"(?<![\w.:])\d{1,2}:\d\d(?::\d\d)?Z(?!\w)"),
     ("name", "a pull request number", r"\bPRs? #?\d+\b"),
     ("name", "an Actions run or job id: 11 or 12 digits, not a round count", r"(?<![\w.,-])(?!10+\b)\d{11,12}(?![\w.,]*\d)\b"),
-    ("name", "a commit hash: 7 to 40 hex digits with a letter and a digit", r"\b(?=[0-9a-f]*[a-f])(?=[0-9a-f]*\d)[0-9a-f]{7,40}\b"),
+    ("name", "a commit hash: 7 to 40 hex digits with a letter and a digit, not 7 or more digits and one letter", r"\b(?=[0-9a-f]*[a-f])(?=[0-9a-f]*\d)(?!\d{7,}[a-f]\b)[0-9a-f]{7,40}\b"),
 )
+# What a `why` of kind date or pr may hold: every number in its value is
+# part of one of these, so a bare "8" cannot be a date and vouch for a
+# count of 8 elsewhere in the passage.
+WHY_FORMS = {
+    "date": (
+        r"20\d\d-\d\d-\d\d(?:T\d\d:?\d\d(?::\d\d)?Z)?",
+        r"\b" + _MONTH + r"\.? " + _DAY + r"(?:, 20\d\d)?",
+        r"\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)-" + _DAY,
+        r"(?<![\w.:])\d{1,2}:\d\d(?::\d\d)?Z(?!\w)",
+    ),
+    "pr": (r"\bPRs? #?\d+\b", r"\bpull/\d+\b"),
+}
+# "Dec 16 and 17", "Dec 7 to 9": a date only as the whole value.
+DAY_LIST = _MONTH + r"\.? " + _DAY + r"(?: (?:and|to) " + _DAY + r")+"
+
+
+def outside_forms(value, kind):
+    """The numbers in `value` that are not part of a date (or a pull
+    request reference): none, for a `why` of that kind."""
+    if kind == "date" and re.fullmatch(DAY_LIST, value):
+        return []
+    spans = [m.span() for pat in WHY_FORMS[kind] for m in re.finditer(pat, value)]
+    return [
+        m.group()
+        for m in NUMBER.finditer(value)
+        if not any(a <= m.start() and m.end() <= b for a, b in spans)
+    ]
+
+
+def within(path, other):
+    """True if `other` is `path` or lies under it."""
+    return other == path or other.startswith(path.rstrip("/") + "/")
+
+
+def not_a_source(path, label, records):
+    """Why an expression may not read `path` while checking `label`, or None.
+    A checked file and the manifests hold the claims, not their evidence."""
+    if any(within(path, record) for record in records):
+        return f"reads {path}, a dated working record; read the results it rests on"
+    checked = {label, "README.md", "scripts/readme_numbers.json", DOC_MANIFESTS} | set(doc_paths())
+    if any(within(path, target) or within(target, path) for target in checked):
+        return (
+            f"reads {path}, a file whose numbers this check counts or its manifest; "
+            "read the results, the code or the script instead"
+        )
+    return None
 
 
 def literal_form_spans(text):
@@ -689,11 +746,10 @@ def check_claims(text, claims, label, region, errors, loose=False):
                         f"{value!r}: {c['expr']} reads no committed file; "
                         "a constant is a `why` with a kind"
                     )
-                for path in sorted(set(_READS) & records):
-                    errors.append(
-                        f"{value!r}: {c['expr']} reads {path}, a dated working "
-                        "record; read the results it rests on"
-                    )
+                for path in sorted(set(_READS)):
+                    refusal = not_a_source(path, label, records)
+                    if refusal:
+                        errors.append(f"{value!r}: {c['expr']} {refusal}")
                 key = expr_key(c["expr"])
                 if _LOSSY and key in AUDITED:
                     AUDITED_USED.add(key)
@@ -723,18 +779,34 @@ def check_claims(text, claims, label, region, errors, loose=False):
                         f"{value!r}: a `why` needs a `kind`, one of {', '.join(LITERAL_KINDS)}"
                     )
                     continue
+                if c["kind"] in WHY_FORMS and outside_forms(value, c["kind"]):
+                    errors.append(
+                        f"{value!r}: a `why` of kind {c['kind']} holds only numbers that are "
+                        f"part of one, not {', '.join(outside_forms(value, c['kind']))}; "
+                        'write the whole of it ("Dec 8", "PR 125") and nothing else'
+                    )
+                    continue
                 level = UNSOURCED if c["kind"] == "unsourced" else LITERAL
-            if by_value.setdefault(value, level) != level and UNSOURCED in (level, by_value[value]):
+                same = sum(tok == value for _, _, tok in nums)
+                if level == LITERAL and same > 1:
+                    errors.append(
+                        f"the number {value!r} is in passage {passage[:50]!r} {same} times; a "
+                        "`why` for a bare number names one place, so give each a longer value"
+                    )
+                    continue
+            if by_value.setdefault(value, level) != level:
                 errors.append(
-                    f"{value!r} in passage {passage[:50]!r} has an unsourced check and "
-                    "another; give the unsourced one a longer value, which names its place"
+                    f"{value!r} in passage {passage[:50]!r} has checks of two kinds (a `why` "
+                    "and a source, or an unsourced `why` and another); give each a longer "
+                    "value, which names its place"
                 )
             # The longest value around a number is the check that names it:
             # "4 KiB" decides for its 4, whatever a bare "4" says.
             for p in places:
                 for n, (s, e, _) in enumerate(nums):
                     if p <= s and e <= p + len(value):
-                        if len(value) > width[n]:
+                        # Of two values as long, the lower level counts.
+                        if len(value) > width[n] or (len(value) == width[n] and level < vouched[n]):
                             width[n], vouched[n] = len(value), level
         for n, (_, _, tok) in enumerate(nums):
             if vouched[n] == NONE:

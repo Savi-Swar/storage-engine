@@ -1,13 +1,13 @@
 {
  "generated_block_source": "results/2026-12-03/ycsb.jsonl",
  "_doc": "Every README number outside the generated block and code must sit in one of these passages. Each check is expr (evaluated by scripts/check_readme_numbers.py against committed files, which it must read; result must equal value), test (the unittest that asserts the value, scripts/test_x.py::Class.test_name) or why with a kind: date, target, pr, name and definition are not measurements; unsourced is a figure, count or setting with no committed source yet. `unsourced` is the number of README numbers vouched for only by an unsourced why; the check fails if it differs either way. Each docs/*.md has the same in scripts/doc_numbers/.",
- "unsourced": 1,
+ "unsourced": 2,
  "claims": [
   {
    "text": "Roadmap status (first written Dec 3, 2026; each row as last measured, through Dec 29)",
    "checks": [
     {
-     "value": "3, 2026",
+     "value": "Dec 3, 2026",
      "why": "date of the status snapshot",
      "kind": "date"
     },
@@ -68,7 +68,7 @@
      "expr": "str(load('results/sim/2026-12-06/summary.json')['cluster']['seeds']) if load('results/sim/2026-12-06/summary.json')['cluster']['linearizable'] == load('results/sim/2026-12-06/summary.json')['cluster']['seeds'] == load('results/sim/2026-12-06/summary.json')['cluster_nc']['seeds'] == load('results/sim/2026-12-06/summary.json')['engine']['seeds'] == load('results/sim/2026-12-06/summary.json')['engine_nc']['seeds'] and load('results/sim/2026-12-06/summary.json')['engine']['failed'] == 0 and load('results/sim/2026-12-06/summary.json')['cluster_replay']['identical'] and load('results/sim/2026-12-06/summary.json')['engine_nc_replay']['identical'] else 'not all clean'"
     },
     {
-     "value": "6",
+     "value": "Dec 6",
      "why": "date of the CI hang (docs/flakes.md)",
      "kind": "date"
     },
@@ -105,7 +105,12 @@
    "text": "| 500k writes/s single node | 500k |",
    "checks": [
     {
-     "value": "500",
+     "value": "500k writes/s single node",
+     "why": "roadmap target, not a measurement",
+     "kind": "target"
+    },
+    {
+     "value": "| 500k |",
      "why": "roadmap target, not a measurement",
      "kind": "target"
     }
@@ -120,7 +125,12 @@
      "kind": "definition"
     },
     {
-     "value": "1",
+     "value": "under 1 ms",
+     "why": "roadmap target, not a measurement",
+     "kind": "target"
+    },
+    {
+     "value": "| 1 ms |",
      "why": "roadmap target, not a measurement",
      "kind": "target"
     }
@@ -135,7 +145,12 @@
      "kind": "target"
     },
     {
-     "value": "500",
+     "value": "under 500 ms",
+     "why": "roadmap target, not a measurement",
+     "kind": "target"
+    },
+    {
+     "value": "| 500 ms |",
      "why": "roadmap target, not a measurement",
      "kind": "target"
     }
@@ -499,7 +514,7 @@
    "text": "Measured on Dec 3 US Eastern, Dec 4 UTC (Apple M4, 64 symbols, LZ4, four threads; the 1-minute load average recorded with each run was 2.4 to 3.9, so not a quiet machine):",
    "checks": [
     {
-     "value": "3",
+     "value": "Dec 3",
      "why": "date of the runs (results/tickload/ file names are their Unix times)",
      "kind": "date"
     },
@@ -659,8 +674,8 @@
    "text": "| Tick-stream ingest (Dec to Feb item) | 1B tick rows, bytes per row and compression reported | 1B rows at 868k rows/s, 25.5 B/row on disk, 1.61x with LZ4 (one run; 100M rows: 2.73M rows/s median of 3) | done |",
    "checks": [
     {
-     "value": "1",
-     "why": "the roadmap target, 1B rows; the measured count is checked by the 1B table row",
+     "value": "1B tick rows",
+     "why": "the roadmap target, 1B rows",
      "kind": "target"
     },
     {
@@ -686,6 +701,10 @@
     {
      "value": "3",
      "expr": "str(len(ticks(100000000, 'rows')))"
+    },
+    {
+     "value": "1B rows at",
+     "expr": "down(min(ticks(1000000000, 'rows')) / 1e9, '.0f') + 'B rows at'"
     }
    ]
   },
@@ -1006,7 +1025,7 @@
    "text": "The pass above ran on Dec 3 in a benchmark slot, with the other sessions on this laptop holding off builds and benchmarks (1-minute load average 2.6 just before it started,",
    "checks": [
     {
-     "value": "3",
+     "value": "Dec 3",
      "why": "date of the pass (the results directory name)",
      "kind": "date"
     },
@@ -1061,7 +1080,7 @@
      "kind": "definition"
     },
     {
-     "value": "2",
+     "value": "Dec 2",
      "why": "date of the pass (the results directory name)",
      "kind": "date"
     },
@@ -1433,7 +1452,7 @@
    "text": "## Benchmark slot of Dec 4: columnar, backup, compaction, TPC-C",
    "checks": [
     {
-     "value": "4",
+     "value": "Dec 4",
      "why": "date of the slot",
      "kind": "date"
     }
@@ -1491,7 +1510,7 @@
    "text": "were timed again on Dec 8 over the same rows",
    "checks": [
     {
-     "value": "8",
+     "value": "Dec 8",
      "why": "date of the slot",
      "kind": "date"
     }
@@ -1563,7 +1582,7 @@
    "text": "The Dec 8 steps were not quiet. The first statistics pass started at a one-minute load of 5.45, right after the 41 s load step, and the second at 7.34, right after DuckDB's run. A process of a desktop app (category other: the log cuts its path short)",
    "checks": [
     {
-     "value": "8",
+     "value": "Dec 8",
      "why": "date of the slot",
      "kind": "date"
     },
@@ -1653,7 +1672,7 @@
    "text": "Both engines loaded about half as fast as on Dec 3 (RocksDB's load 160k writes/s against 285k), and in A's run phase RocksDB ran at 0.77x and this engine's default at 0.68x of their Dec 3 rates,",
    "checks": [
     {
-     "value": "3",
+     "value": "Dec 3",
      "why": "date of the earlier pass",
      "kind": "date"
     },
@@ -1679,7 +1698,7 @@
    "text": "the study's throughput is not compared with the Dec 3 pass.",
    "checks": [
     {
-     "value": "3",
+     "value": "Dec 3",
      "why": "date",
      "kind": "date"
     }
@@ -1689,12 +1708,12 @@
    "text": "| Tick aggregates within 1.5x of DuckDB (Jun to Aug item) | 1.5x on the 1B-row set | all 5 queries faster than DuckDB with chunk statistics (q4 2.1 ms against 445 ms); with statistics off q4 is 7.15x slower.",
    "checks": [
     {
-     "value": "1.5",
+     "value": "within 1.5x of DuckDB",
      "why": "target",
      "kind": "target"
     },
     {
-     "value": "1.5",
+     "value": "| 1.5x on",
      "why": "target",
      "kind": "target"
     },
@@ -1724,17 +1743,17 @@
    "text": "| TPC-C-style 10k tpmC-equivalent on 5 nodes (Jun to Aug item) | 10k |",
    "checks": [
     {
-     "value": "10",
+     "value": "10k tpmC-equivalent",
+     "why": "target",
+     "kind": "target"
+    },
+    {
+     "value": "| 10k |",
      "why": "target",
      "kind": "target"
     },
     {
      "value": "5",
-     "why": "target",
-     "kind": "target"
-    },
-    {
-     "value": "10",
      "why": "target",
      "kind": "target"
     }
@@ -1862,7 +1881,12 @@
      "expr": "up(load('results/backup/1796403370.json')['backup']['pause_secs'] * 1000, '.0f')"
     },
     {
-     "value": "1",
+     "value": "Projected to 1 TiB",
+     "why": "target size",
+     "kind": "target"
+    },
+    {
+     "value": "not a 1 TiB run",
      "why": "target size",
      "kind": "target"
     },
@@ -2068,14 +2092,14 @@
      "kind": "name"
     },
     {
-     "value": "20",
+     "value": "within 20% of RocksDB",
      "why": "the row's 20% target; also the results directory name amp-20",
      "kind": "target"
     },
     {
-     "value": "23",
-     "why": "date in the results directory name (Dec 23)",
-     "kind": "date"
+     "value": "| 20% |",
+     "why": "the row's 20% target; also the results directory name amp-20",
+     "kind": "target"
     }
    ]
   },
@@ -2196,28 +2220,18 @@
      "expr": "str(len([c for c in load('results/amp-20/2026-12-24-retry/summary.json')['score']['cells'] if c['write']['status'] != 'pass' or c['space']['status'] != 'pass'])) + ' of ' + str(len([c for c in load('results/amp-20/2026-12-24-retry/summary.json')['score']['cells'] if c['size'] == 10000000])) + ' cells outside' if not load('results/amp-20/2026-12-24-retry/summary.json')['claims']['primary']['met'] and sum(1 for c in [c for c in load('results/amp-20/2026-12-24-retry/summary.json')['score']['cells'] if c['write']['status'] != 'pass' or c['space']['status'] != 'pass'] if not (c['size'] == 10000000 and c['config'] in ('lsm-1-rr', 'lsm-4-rr'))) == 0 else 'not so'"
     },
     {
-     "value": "20",
-     "why": "the row's 20% target, in the results directory name amp-20",
-     "kind": "target"
+     "value": "results/amp-20/",
+     "why": "the results directory amp-20, named for the 20% target",
+     "kind": "name"
     },
     {
-     "value": "2026",
+     "value": "2026-12-23",
      "why": "year in the results directory names",
      "kind": "date"
     },
     {
-     "value": "12",
-     "why": "month in the results directory names",
-     "kind": "date"
-    },
-    {
-     "value": "23",
-     "why": "date in the first results directory name (Dec 23)",
-     "kind": "date"
-    },
-    {
-     "value": "24",
-     "why": "date in the retry's results directory name (Dec 24)",
+     "value": "2026-12-24",
+     "why": "year in the results directory names",
      "kind": "date"
     }
    ]
@@ -2226,23 +2240,23 @@
    "text": "| Backup and restore of 1TB under 30 minutes (Sep to Nov item) | 30 min | not measured: no machine here holds 1 TiB. Projected from 8 GiB copies on hosted runners (12 rounds on 4 runners): backup 89 min, restore 89 min per TiB, at 0.92 or more of each round's plain-copy rate (results/backup-runner/2026-12-23-scored/outcome.md) | not measured; the projection is about 3 times the target |",
    "checks": [
     {
-     "value": "1",
-     "why": "target (1TB)",
+     "value": "restore of 1TB",
+     "why": "the roadmap target, 1 TB",
      "kind": "target"
     },
     {
-     "value": "30",
+     "value": "holds 1 TiB",
+     "why": "the target size, 1 TiB",
+     "kind": "target"
+    },
+    {
+     "value": "under 30 minutes",
      "why": "target",
      "kind": "target"
     },
     {
-     "value": "30",
+     "value": "| 30 min |",
      "why": "target",
-     "kind": "target"
-    },
-    {
-     "value": "1",
-     "why": "1 TiB, the target size",
      "kind": "target"
     },
     {
@@ -2270,17 +2284,7 @@
      "expr": "f(int(load('results/backup-runner/2026-12-23-scored/score.json')['lowest_over_ceiling']['backup'] * 100) / 100, '.2f')"
     },
     {
-     "value": "2026",
-     "why": "date in a path",
-     "kind": "date"
-    },
-    {
-     "value": "12",
-     "why": "date in a path",
-     "kind": "date"
-    },
-    {
-     "value": "23",
+     "value": "2026-12-23",
      "why": "date in a path",
      "kind": "date"
     },
@@ -2300,11 +2304,6 @@
     {
      "value": "8",
      "expr": "str((load('results/evidence/jepsen-txn/1796349784.json')['params']['duration_s'] + load('results/evidence/jepsen-txn/1796349856.json')['params']['duration_s'] + load('results/evidence/jepsen-txn/1796401770.json')['params']['duration_s']) // 60)"
-    },
-    {
-     "value": "50",
-     "why": "roadmap target (50 hours)",
-     "kind": "target"
     },
     {
      "value": "47379305915",
@@ -2331,10 +2330,6 @@
      "expr": "str(sum(p.startswith('audit') for p in load('results/evidence/jepsen-txn/1796404492.json')['txn']['problems']))"
     },
     {
-     "value": "50",
-     "expr": "f(load('results/evidence/campaigns/txn-50h/summary.json')['load_hours'], '.0f')"
-    },
-    {
      "value": "304",
      "expr": "str(load('results/evidence/campaigns/txn-50h/summary.json')['chunks'])"
     },
@@ -2351,12 +2346,12 @@
      "expr": "str(len(load('results/evidence/campaigns/txn-50h/summary.json')['invalid_chunks']))"
     },
     {
-     "value": "19",
+     "value": "PR 19",
      "why": "pull request number",
      "kind": "pr"
     },
     {
-     "value": "20",
+     "value": "PR 20",
      "why": "pull request number",
      "kind": "pr"
     },
@@ -2383,6 +2378,19 @@
     {
      "value": "24",
      "expr": "str(sum(1 for a in load('results/evidence/repro/txn-591500001-after-pr20.json')['attempts'] if a['seed'] == 591500001 and a['exit_code'] == 0 and a['problems'] == 0 and not a['si_violation'] and a['final_total'] == a['expected_total']))"
+    },
+    {
+     "value": "50-hour campaign",
+     "why": "the first campaign is named for the roadmap's 50-hour target; it ran 4.83 h",
+     "kind": "target"
+    },
+    {
+     "value": "50 h clean at one commit",
+     "expr": "down(load('results/evidence/campaigns/txn-50h/summary.json')['load_hours'], '.0f') + ' h clean at one commit' if len(load('results/evidence/campaigns/txn-50h/summary.json')['anomalous_chunks']) == 0 and len(load('results/evidence/campaigns/txn-50h/summary.json')['invalid_chunks']) == 0 and load('results/evidence/campaigns/txn-50h/summary.json')['unrun_seconds'] == 0 else 'not clean'"
+    },
+    {
+     "value": "50 h of transactional fault campaigns",
+     "expr": "down(load('results/evidence/campaigns/txn-50h/summary.json')['load_hours'], '.0f') + ' h of transactional fault campaigns'"
     }
    ]
   },
@@ -2547,7 +2555,7 @@
    "text": "defects that can hand a client an old timestamp were found and fixed (PR 14)",
    "checks": [
     {
-     "value": "14",
+     "value": "PR 14",
      "why": "pull request number",
      "kind": "pr"
     }
@@ -2613,7 +2621,7 @@
      "expr": "f(max([load(p)['tpmc_equivalent'] for p in ['results/tpcc/2026-12-08-laptop-compaction/fsync/after-t32-run1.json', 'results/tpcc/2026-12-08-laptop-compaction/fsync/after-t32-run2.json']]), '.0f')"
     },
     {
-     "value": "4",
+     "value": "Dec 4",
      "why": "Dec 4, the date of the laptop slot",
      "kind": "date"
     },
@@ -2632,7 +2640,7 @@
    "text": "on Dec 24, with one cache flush shared by all 18 logs and no power-loss test, 3,618 (median of 3 seeds: 3,604, 3,618 and 6,424, the third unexplained; beside main's 554 in the same pass)",
    "checks": [
     {
-     "value": "24",
+     "value": "Dec 24",
      "why": "Dec 24, the date of the run",
      "kind": "date"
     },
@@ -2670,7 +2678,7 @@
    "text": "Measured in a second HARD slot on Dec 4, at commit eade949: 5 rkv",
    "checks": [
     {
-     "value": "4",
+     "value": "Dec 4",
      "why": "date of the slot",
      "kind": "date"
     },
@@ -2885,7 +2893,7 @@
      "expr": "load('results/evidence/campaigns/learner-10h/summary.json')['run_id']"
     },
     {
-     "value": "42",
+     "value": "PR 42",
      "why": "pull request number",
      "kind": "pr"
     },
@@ -2907,12 +2915,12 @@
    "text": "A replica now rebuilds its engine from the logged snapshot when it starts and finds it behind (PR 19), and tests kill a follower at each step of the install and during that rebuild. A second fix lets a node that joins later reach a leader it was not told about (PR 20). Run 47520384704 replayed seed 591500001 on main after both 24 times, and all 24 were clean. Against 1 reproduction in 23 replays before the fixes, that is weak evidence on its own; the 50-hour campaign restarts from zero on this code.",
    "checks": [
     {
-     "value": "19",
+     "value": "PR 19",
      "why": "pull request number",
      "kind": "pr"
     },
     {
-     "value": "20",
+     "value": "PR 20",
      "why": "pull request number",
      "kind": "pr"
     },
@@ -3011,7 +3019,12 @@
    "text": "would skip entries stops the process with a message naming both indexes ([PR 35](https://github.com/Savi-Swar/storage-engine/pull/35)).",
    "checks": [
     {
-     "value": "35",
+     "value": "PR 35",
+     "why": "pull request number",
+     "kind": "pr"
+    },
+    {
+     "value": "pull/35",
      "why": "pull request number",
      "kind": "pr"
     }
@@ -3033,7 +3046,7 @@
      "expr": "str(sum(load('results/sim/2026-12-06/summary.json')['cluster']['failpoint_crashes'].values()))"
     },
     {
-     "value": "19",
+     "value": "PR 19",
      "why": "PR number",
      "kind": "pr"
     },
@@ -3042,7 +3055,7 @@
      "expr": "str(load('results/sim/2026-12-06/summary.json')['cluster_nc']['failed'])"
     },
     {
-     "value": "6",
+     "value": "Dec 6",
      "why": "date of the CI hang (docs/flakes.md)",
      "kind": "date"
     },
@@ -3060,8 +3073,9 @@
    "text": "CI found that lost wakeup first, as a 45-minute macOS hang",
    "checks": [
     {
-     "value": "45",
-     "expr": "grep('docs/flakes.md', r'the job hung (\\d+) minutes')"
+     "value": "45-minute macOS hang",
+     "why": "the job's length is given only in docs/flakes.md, where it is unsourced too; the test job's timeout-minutes in ci.yml is 45 today",
+     "kind": "unsourced"
     }
    ]
   },
@@ -3236,7 +3250,7 @@
    "text": "### Write throughput against RocksDB (Dec 7): a loss",
    "checks": [
     {
-     "value": "7",
+     "value": "Dec 7",
      "why": "date of the benchmark slot",
      "kind": "date"
     }
@@ -3680,7 +3694,7 @@
    "text": "On Dec 8 the study was repeated on a GitHub Linux runner with workload F added, before and after a change to the flush: it now leaves out a version that a newer version in the same memtable hides, as compaction does. Every configuration ran on both builds back to back on one runner (",
    "checks": [
     {
-     "value": "8",
+     "value": "Dec 8",
      "why": "date",
      "kind": "date"
     }
@@ -3993,7 +4007,7 @@
    "text": "**fsync on, on a runner (Dec 10).** The same workload on one 4-vCPU GitHub runner at main `eecc3d2`, fsync on and off alternating (`results/tpcc/2026-12-09-runner-fsync/`, Actions run 48469969385, the prediction pushed before the run): with the Raft log fsynced, 24,039, 23,679 and 24,035 tpmC-equivalent, median 24,035, 2.4x the target; with it off, 34,094 to 35,974. One terminal: 5,150 fsynced and 14,698 not. Every run passed the consistency check with 0 violations, 0 unknown outcomes and no transaction given up. That runner's disk completes a 4 KiB append and fsync in 0.26 ms at the median; the laptop's full cache flush allows 228 to 274 a second for the whole disk, which is why the laptop commits 626 to 669 on this workload with fsync on (Dec 8, at `834deca`, an earlier commit than the runner's). The prediction put the median at 2,000 to 20,000 and was too low (`outcome.md` in that directory).",
    "checks": [
     {
-     "value": "10",
+     "value": "Dec 10",
      "why": "Dec 10, the date of the run",
      "kind": "date"
     },
@@ -4077,24 +4091,19 @@
      "kind": "target"
     },
     {
-     "value": "2026",
+     "value": "2026-12-09",
      "why": "in the results directory's name",
      "kind": "date"
     },
     {
-     "value": "12",
-     "why": "in the results directory's name",
-     "kind": "date"
-    },
-    {
-     "value": "09",
-     "why": "in the results directory's name",
-     "kind": "date"
-    },
-    {
-     "value": "Dec 8, at `834deca`",
+     "value": "Dec 8",
      "why": "date and commit of the laptop fsync-on runs (results/tpcc/2026-12-08-laptop-compaction/fsync.sh, line 2: after = 834deca)",
      "kind": "date"
+    },
+    {
+     "value": "`834deca`",
+     "why": "commit of the laptop fsync-on runs",
+     "kind": "name"
     },
     {
      "value": "228 to 274 a second",
@@ -4106,7 +4115,12 @@
    "text": "RocksDB ran with its statistics on in every RocksDB run in this README except the Dec 10 amplification rerun and the Dec 10 laptop YCSB rerun, which ran it both ways. `src/bin/ycsb.rs` calls `enable_statistics()` to read RocksDB's byte counters for write amplification; this engine's own counters are plain atomic adds. On one Linux runner, statistics made RocksDB 2.9x slower on fillseq and 3.7x slower on YCSB A, with a read p99 of 116 us against 17 us without them (Dec 10, run 48518439895, `results/fillbench/2026-12-10-rocksdb-runner/`). Up to Dec 10, the throughput and latency figures here were measured on the M4 laptop (macOS) and the runner amplification ratios on Linux, where the cost was 2.9x to 3.7x; most later figures are from Linux runners. On the laptop a statistics-off rerun of YCSB A to F (Dec 10, 6 rounds, each pair of arms in both orders) measured a smaller cost: without statistics RocksDB ran 1.10x to 1.22x faster on A to D (D at the noise line) and 1.09x on E, within the noise, with a read p99 0.84x to 0.89x as high on A to D. On F it ran slower without them (0.75x, in both orders), which is not explained; a Linux runner with the same parameters did not show it (2.14x faster without them on F, in both orders, Dec 11), so it is the laptop's ([F check](results/2026-12-11-f-statsoff-runner/outcome.md)). Against RocksDB with statistics off, this engine's throughput is 0.64x to 0.86x on A to D, with no difference beyond the noise on E (1.07x) and no measured difference on F; the YCSB table below is still the Dec 3 pass with statistics on ([details](results/2026-12-10-laptop-statsoff/outcome.md)). The write-throughput benchmark was not rerun, so its loss may be larger than shown, and RocksDB's latency and scan figures elsewhere in this README may make RocksDB look slower than it is. Its write and space amplification do not depend on them: on a Linux runner they were the same to two decimals with its statistics on and off ([Compaction study](#compaction-study)).",
    "checks": [
     {
-     "value": "10",
+     "value": "Dec 10",
+     "why": "date of the amplification rerun (Dec 10)",
+     "kind": "date"
+    },
+    {
+     "value": "2026-12-10",
      "why": "date of the amplification rerun (Dec 10)",
      "kind": "date"
     },
@@ -4127,27 +4141,12 @@
      "expr": "down(load('results/fillbench/2026-12-10-rocksdb-runner/runner/summary.json')['cells']['o-a']['read_p99_us']['median'], '.0f')"
     },
     {
-     "value": "10",
-     "why": "date of the runner run (Dec 10)",
-     "kind": "date"
-    },
-    {
      "value": "48518439895",
      "expr": "str(load('results/fillbench/2026-12-10-rocksdb-runner/runner/summary.json')['run'])"
     },
     {
-     "value": "2026",
+     "value": "2026-12-11",
      "why": "year in the results directory name",
-     "kind": "date"
-    },
-    {
-     "value": "12",
-     "why": "month in the results directory name",
-     "kind": "date"
-    },
-    {
-     "value": "10",
-     "why": "day in the results directory name",
      "kind": "date"
     },
     {
@@ -4192,7 +4191,7 @@
      "expr": "f(load('results/2026-12-10-laptop-statsoff/laptop/summary.json')['comparisons']['lsm_over_off_throughput']['e']['all'], '.2f')"
     },
     {
-     "value": "3",
+     "value": "Dec 3",
      "why": "date of the statistics-on YCSB pass (Dec 3)",
      "kind": "date"
     },
@@ -4209,7 +4208,7 @@
      "expr": "up(load('results/2026-12-11-f-statsoff-runner/runner/summary.json')['workloads']['f']['throughput']['all'], '.2f') if min(load('results/2026-12-11-f-statsoff-runner/runner/summary.json')['workloads']['f']['throughput']['off_first'], load('results/2026-12-11-f-statsoff-runner/runner/summary.json')['workloads']['f']['throughput']['off_second']) > 1 else 'not above 1.0 in both orders'"
     },
     {
-     "value": "11",
+     "value": "Dec 11",
      "why": "date of the runner check (Dec 11)",
      "kind": "date"
     }
@@ -4219,7 +4218,12 @@
    "text": "On Dec 10 the study ran again on another runner with main's code, RocksDB with its statistics on and off, and both engines' bytes from the operating system's count. RocksDB's write amplification (2.88 at 10,000,000 operations, 3.37 at 1,000,000) and space amplification (1.33, 1.20) were the same to two decimals with its statistics on and off, so these ratios do not depend on them. This engine's were not the Dec 8 ones: at 10,000,000 operations its write amplification is 1.09x to 1.18x RocksDB's and its space amplification 0.95x to 1.04x, all 8 configurations inside the target. Its compaction wrote more and left less on disk than on Dec 8, and no run stalled a writer. A paired run on one more runner did not separate them by its pre-set rule: the Dec 8 build was within 5% of main on write amplification in every cell, and a code effect of up to 15% on space amplification is not ruled out. Outside that rule, main's code there gave Dec 8's figures (write amplification 2.76 to 3.10, space 1.50 to 1.84, every run stalling), so a runner change alone can produce a move of that size; whether the code also contributes on a stall-free runner like Dec 10's was not measured ([details](docs/amplification.md#the-dec-8-build-against-main-on-one-runner-dec-10)). In 4 of its 72 runs, all with 4 threads and round-robin at 1,000,000 operations, the directory held 831 to 929 MB that the tree's levels do not include, which is not explained yet; it put F with 4 threads and round-robin outside the target at 1,000,000 operations (1.28x write, 1.67x space). The run phase is measured right after its last operation, without a settle, as on Dec 8. A further run measured each run again after a settle (50 runs at 1,000,000 operations, on a third runner): at the end of the run phase 37 of 40 runs of this engine had compactions still running, their outputs on disk but not yet in the tree, and after the settle none had bytes outside the tree. Settled, its space amplification is 0.96x to 1.03x RocksDB's, all 8 configurations inside the target, and its write amplification 1.12x to 1.29x, outside it in 5 of 8, the defaults at 1.29x.",
    "checks": [
     {
-     "value": "10",
+     "value": "Dec 10",
+     "why": "date of the rerun (Dec 10)",
+     "kind": "date"
+    },
+    {
+     "value": "dec-10",
      "why": "date of the rerun (Dec 10)",
      "kind": "date"
     },
@@ -4248,7 +4252,12 @@
      "expr": "f(max(amp_study_medians('results/compaction/2026-12-10-linux-statsoff/runner/ycsb-1m.jsonl', 'space', 'rocksdb, statistics on') + amp_study_medians('results/compaction/2026-12-10-linux-statsoff/runner/ycsb-1m.jsonl', 'space', 'rocksdb, statistics off')), '.2f') if f(min(amp_study_medians('results/compaction/2026-12-10-linux-statsoff/runner/ycsb-1m.jsonl', 'space', 'rocksdb, statistics on') + amp_study_medians('results/compaction/2026-12-10-linux-statsoff/runner/ycsb-1m.jsonl', 'space', 'rocksdb, statistics off')), '.2f') == f(max(amp_study_medians('results/compaction/2026-12-10-linux-statsoff/runner/ycsb-1m.jsonl', 'space', 'rocksdb, statistics on') + amp_study_medians('results/compaction/2026-12-10-linux-statsoff/runner/ycsb-1m.jsonl', 'space', 'rocksdb, statistics off')), '.2f') else 'on and off differ'"
     },
     {
-     "value": "8",
+     "value": "Dec 8",
+     "why": "date of the first runner study (Dec 8)",
+     "kind": "date"
+    },
+    {
+     "value": "dec-8",
      "why": "date of the first runner study (Dec 8)",
      "kind": "date"
     },
@@ -4275,11 +4284,6 @@
     {
      "value": "8",
      "expr": "str(len([x for x in amp_study_ratios('results/compaction/2026-12-10-linux-statsoff/runner/ycsb-10m.jsonl', 'write') if x <= 1.2]) if len([x for x in amp_study_ratios('results/compaction/2026-12-10-linux-statsoff/runner/ycsb-10m.jsonl', 'space') if x <= 1.2]) == 8 else 0)"
-    },
-    {
-     "value": "8",
-     "why": "date of the first runner study (Dec 8)",
-     "kind": "date"
     },
     {
      "value": "4",
@@ -4320,11 +4324,6 @@
     {
      "value": "1.67",
      "expr": "up(amp_study_ratios('results/compaction/2026-12-10-linux-statsoff/runner/ycsb-1m.jsonl', 'space')[-1], '.2f')"
-    },
-    {
-     "value": "8",
-     "why": "date of the first runner study (Dec 8)",
-     "kind": "date"
     },
     {
      "value": "50",
@@ -4404,7 +4403,7 @@
    "text": "with RocksDB's statistics off, rerun on the same laptop (Dec 10, 6 rounds, each pair of engines in both orders): this engine's throughput is 0.64x (C) to 0.86x (D) RocksDB's on A to D; on E there is no difference beyond the noise (1.07x), and on F the two orders disagree, so no difference is claimed. Runs of one setup (engine and statistics level) on one workload varied by up to 1.90x, so gaps under about 10% are within the noise",
    "checks": [
     {
-     "value": "10",
+     "value": "Dec 10",
      "why": "date of the rerun (Dec 10)",
      "kind": "date"
     },
@@ -4447,7 +4446,7 @@
    "text": "Rerun with RocksDB's statistics off (Dec 10, same laptop): within 1.55x on every workload on medians, C the widest | met: within 2x on every workload with RocksDB's statistics on and off",
    "checks": [
     {
-     "value": "10",
+     "value": "Dec 10",
      "why": "date of the rerun (Dec 10)",
      "kind": "date"
     },
@@ -4470,7 +4469,7 @@
    "text": "RocksDB's side ran with its statistics on; rerun with them off (Dec 10, median of 6 runs on A to D and F), RocksDB's was 9 to 19 us and this engine's 11 to 20 us",
    "checks": [
     {
-     "value": "10",
+     "value": "Dec 10",
      "why": "date of the rerun (Dec 10)",
      "kind": "date"
     },
@@ -4500,7 +4499,7 @@
    "text": "On a Linux runner (Dec 11, 6 rounds, both orders) C was 0.77x to 0.87x RocksDB's (0.87x and 0.77x by run order), inside 1.5x, and B and D 1.21x and 1.19x; there this engine's read p99 was 3.8x to 13.5x RocksDB's by workload and run order (32 to 139 us against 9 to 11 us), and nearly all of its readers' switch-outs were yields, by the code most likely a lock's spin-wait; frame-pointer stacks on that runner model put nearly all of them on the two caches' shard locks (85% the table cache's, 14% the block cache's), and the tail showed there (110 to 161 us) but not on an AMD EPYC 9V74 runner (21 to 28 us)",
    "checks": [
     {
-     "value": "11",
+     "value": "Dec 11",
      "why": "date of the runner run (Dec 11)",
      "kind": "date"
     },
@@ -4632,17 +4631,7 @@
    "text": "stale clients redirected (corrected 2026-12-13: see Range sharding)",
    "checks": [
     {
-     "value": "2026",
-     "why": "date of the correction (2026-12-13)",
-     "kind": "date"
-    },
-    {
-     "value": "12",
-     "why": "date of the correction (2026-12-13)",
-     "kind": "date"
-    },
-    {
-     "value": "13",
+     "value": "2026-12-13",
      "why": "date of the correction (2026-12-13)",
      "kind": "date"
     }
@@ -4652,22 +4641,12 @@
    "text": "**Correction, 2026-12-13 (PR 125).** Until PR 125 the sentence above",
    "checks": [
     {
-     "value": "2026",
+     "value": "2026-12-13",
      "why": "date of the correction (2026-12-13)",
      "kind": "date"
     },
     {
-     "value": "12",
-     "why": "date of the correction (2026-12-13)",
-     "kind": "date"
-    },
-    {
-     "value": "13",
-     "why": "date of the correction (2026-12-13)",
-     "kind": "date"
-    },
-    {
-     "value": "125",
+     "value": "PR 125",
      "why": "number of the pull request that fixed it",
      "kind": "pr"
     }
@@ -4677,7 +4656,7 @@
    "text": "so none covered any of these. PR 125 fixes all three",
    "checks": [
     {
-     "value": "125",
+     "value": "PR 125",
      "why": "number of the pull request that fixed it",
      "kind": "pr"
     }
@@ -4700,7 +4679,7 @@
      "expr": "load('results/evidence/campaigns/split/run-49190855190/summary.json')['run_id']"
     },
     {
-     "value": "126",
+     "value": "PR 126",
      "why": "pull request number",
      "kind": "pr"
     },
@@ -4742,7 +4721,7 @@
      "expr": "load('results/evidence/campaigns/split/summary.json')['run_id']"
     },
     {
-     "value": "127",
+     "value": "PR 127",
      "why": "pull request number",
      "kind": "pr"
     },
@@ -5678,7 +5657,7 @@
    "text": "On Dec 24, with each chunk's sizes stored a second time under their own key (1.58 more bytes a row), q4 with statistics off takes 182.6 and 141.6 ms against DuckDB's 413 and 367 ms on a quiet laptop, at most 0.50x; q1 with statistics off has no such copy and is unchanged, 196.6 and 200.1 ms against DuckDB's 13 and 12 ms",
    "checks": [
     {
-     "value": "24",
+     "value": "Dec 24",
      "why": "Dec 24, the date of the run",
      "kind": "date"
     },
@@ -5728,12 +5707,12 @@
    "text": "the scan under q4 was not on Dec 8 (slot not quiet); on Dec 24 q4 is met via a covering count/volume column (+1.58 B/row): at most 0.50x of DuckDB against a 1.5x bar, statistics off. No other benchmark query gains; q1 with statistics off is unchanged at about 200 ms against DuckDB's 13 ms.",
    "checks": [
     {
-     "value": "8",
+     "value": "Dec 8",
      "why": "Dec 8, the date of the earlier slot",
      "kind": "date"
     },
     {
-     "value": "24",
+     "value": "Dec 24",
      "why": "Dec 24, the date of the run",
      "kind": "date"
     },
@@ -5764,18 +5743,13 @@
    "text": "**The scan under q4, again (Dec 24).** One more attempt, the prediction pushed before the run (`results/columnar/2026-12-24-size-scan/`). Each chunk's sizes are now also written under a key of their own, and q4 with statistics off reads those: no statistics key is read, every size is decoded (1,000,000,000 rows, from 61,056 size columns), and no chunk value is read. On a quiet laptop under a HARD lock, every quiet gate met, the engine's two passes took 182.6 and 141.6 ms and DuckDB's two 413 and 367 ms, so the scan is at 0.50x of DuckDB's time in the pairing least kind to it, inside the 1.5x target, and 17x faster than Dec 8's 3178 ms. All five queries returned Dec 8's answers in every step. What it costs and where it stops: the sizes are stored twice, 1.58 more bytes a row (12.08 on disk against 10.49; DuckDB's file is 7.56); only the size column has a copy, and it serves one projection, count and volume, which is q4's: no other benchmark query gains, and q1 with statistics off still decodes whole chunks, 196.6 and 200.1 ms against DuckDB's 13 and 12 ms; a window query for count and volume uses the copies too (tested, not timed); and when this was measured a torn log write could leave a size column without its chunk, which the scan reported as an error, because a batch was not all-or-nothing against a cut log (a limit of main, found here; fixed in [PR 197](https://github.com/Savi-Swar/storage-engine/pull/197), after which the test that pinned the limit requires whole writes at every cut). Five of six predictions held; DuckDB's second pass was faster than predicted (`outcome.md` in that directory). The DuckDB steps were started from an agent session's shell, so its q4 was timed again afterwards with that session's variables removed and with them set: 393.5 ms and 394 ms, no difference.",
    "checks": [
     {
-     "value": "24",
+     "value": "Dec 24",
      "why": "Dec 24, the date of the run",
      "kind": "date"
     },
     {
-     "value": "2026",
-     "why": "in the results directory's name",
-     "kind": "date"
-    },
-    {
-     "value": "12",
-     "why": "in the results directory's name",
+     "value": "2026-12-24",
+     "why": "Dec 24, the date of the run",
      "kind": "date"
     },
     {
@@ -5816,7 +5790,7 @@
      "expr": "f([r for r in jsonl('results/columnar/2026-12-08/query-lsm-nostats-1796746818.jsonl') if r['query'] == 'q4'][0]['median_ms'] / [r for r in jsonl('results/columnar/2026-12-24-size-scan/scored/L1/query-lsm-nostats-1798151138.jsonl') if r['query'] == 'q4'][0]['median_ms'], '.0f')"
     },
     {
-     "value": "8",
+     "value": "Dec 8",
      "why": "Dec 8, the date of the earlier slot",
      "kind": "date"
     },
@@ -5865,7 +5839,12 @@
      "expr": "f(load('results/columnar/2026-12-24-size-scan/agent-mode-ab/summary.json')['set_vs_unset']['set_median_ms'], '.0f')"
     },
     {
-     "value": "197",
+     "value": "PR 197",
+     "why": "pull request number of the log fix",
+     "kind": "pr"
+    },
+    {
+     "value": "pull/197",
      "why": "pull request number of the log fix",
      "kind": "pr"
     }
@@ -5875,22 +5854,12 @@
    "text": "(corrected 2026-12-24: atomic for readers; against a torn log write, which power loss, a full disk or a kill inside the write can leave, only since [PR 197]",
    "checks": [
     {
-     "value": "2026",
+     "value": "2026-12-24",
      "why": "date of the correction (2026-12-24)",
      "kind": "date"
     },
     {
-     "value": "12",
-     "why": "date of the correction (2026-12-24)",
-     "kind": "date"
-    },
-    {
-     "value": "24",
-     "why": "date of the correction (2026-12-24)",
-     "kind": "date"
-    },
-    {
-     "value": "197",
+     "value": "PR 197",
      "why": "pull request number",
      "kind": "pr"
     }
@@ -5900,17 +5869,7 @@
    "text": "**Correction (2026-12-24): batches and a torn log write.**",
    "checks": [
     {
-     "value": "2026",
-     "why": "date of the correction (2026-12-24)",
-     "kind": "date"
-    },
-    {
-     "value": "12",
-     "why": "date of the correction (2026-12-24)",
-     "kind": "date"
-    },
-    {
-     "value": "24",
+     "value": "2026-12-24",
      "why": "date of the correction (2026-12-24)",
      "kind": "date"
     }
@@ -5920,7 +5879,7 @@
    "text": "What was true until [PR 197]",
    "checks": [
     {
-     "value": "197",
+     "value": "PR 197",
      "why": "pull request number",
      "kind": "pr"
     }
@@ -5930,7 +5889,7 @@
    "text": "it was found on Dec 24 by a test of the tick store's size column",
    "checks": [
     {
-     "value": "24",
+     "value": "Dec 24",
      "why": "Dec 24, the day it was found",
      "kind": "date"
     }
@@ -5960,22 +5919,12 @@
    "text": "fixed on 2026-12-24 in [PR 197]",
    "checks": [
     {
-     "value": "2026",
+     "value": "2026-12-24",
      "why": "date of the correction (2026-12-24)",
      "kind": "date"
     },
     {
-     "value": "12",
-     "why": "date of the correction (2026-12-24)",
-     "kind": "date"
-    },
-    {
-     "value": "24",
-     "why": "date of the correction (2026-12-24)",
-     "kind": "date"
-    },
-    {
-     "value": "197",
+     "value": "PR 197",
      "why": "pull request number",
      "kind": "pr"
     }
@@ -5985,18 +5934,13 @@
    "text": "**A shared cache flush, on the laptop (Dec 24).** One more attempt at the laptop figure, the prediction pushed before the run (`results/tpcc/2026-12-24-laptop-shared-flush/`). With `--shared-flush` each Raft log calls plain `fsync` on its own file and then waits for one full flush shared by all 5 processes, so one flush covers every log that was waiting; the commit index is also written without a sync of its own. One pass on a quiet laptop under a HARD lock, every quiet gate met, alternating with main `a70ddcd`: main 533, 554 and 696 tpmC-equivalent, the change 3,604, 3,618 and 6,424. Median against median that is 6.5 times main (3,618 against 554). The median, 3,618, is 2.8x short of the 10k target, so the row stays missed on the laptop, as predicted. All six runs passed the consistency check with 0 violations and 0 unknown outcomes. The third seed is flagged as unexplained: its drive completed 441 full flushes a second against 261 in the other two, and main's third seed was also its highest. The raw host records show display and desktop UI processes busy from just before both third-seed runs and in no earlier record, which fits the display waking; a probe minutes after the run did not show the faster drive, so that is not shown to be the cause. **No power was cut**: the option relies on a full flush on one file making durable what `fsync` already handed the same drive from the other files, which Apple documents and this does not test, and it is off by default. Two of the five predictions missed, both upward (`outcome.md` in that directory).",
    "checks": [
     {
-     "value": "24",
+     "value": "Dec 24",
      "why": "Dec 24, the date of the run",
      "kind": "date"
     },
     {
-     "value": "2026",
-     "why": "in the results directory's name",
-     "kind": "date"
-    },
-    {
-     "value": "12",
-     "why": "in the results directory's name",
+     "value": "2026-12-24",
+     "why": "Dec 24, the date of the run",
      "kind": "date"
     },
     {
@@ -6189,7 +6133,7 @@
      "expr": "'C ran at ' + span(min([v for v in load('results/2026-12-30-ycsb-h2h-main/scored.json')['jobs'].values() if v['workload'] == 'C'][0]['cells']['C4']['ratios']['rate'].values()), max([v for v in load('results/2026-12-30-ycsb-h2h-main/scored.json')['jobs'].values() if v['workload'] == 'C'][0]['cells']['C4']['ratios']['rate'].values()), down) + ' on an ' + [v for v in load('results/2026-12-30-ycsb-h2h-main/scored.json')['jobs'].values() if v['workload'] == 'C'][0]['cpu'].replace(' 64-Core Processor', '') + ', this engine faster beyond the noise, also a model no earlier C job drew' if [v for v in load('results/2026-12-30-ycsb-h2h-main/scored.json')['jobs'].values() if v['workload'] == 'C'][0]['cells']['C4']['verdicts']['rate'] == 'this engine faster' and [v for v in load('results/2026-12-30-ycsb-h2h-main/scored.json')['jobs'].values() if v['workload'] == 'C'][0]['cpu'] not in {b['cpu'] for b in load('results/2026-12-30-ycsb-h2h-main/scored.json')['baseline'].values() if b['workload'] == 'C'} else 'no'"
     },
     {
-     "value": "Dec 16 and 17 runs",
+     "value": "Dec 16 and 17",
      "why": "dates of the earlier runner YCSB runs at threads = vCPUs (results/2026-12-16-bd-at-vcpus/, results/2026-12-17-aef-at-vcpus/)",
      "kind": "date"
     },
@@ -6229,7 +6173,7 @@
      "expr": "'only ' + ' and '.join(v['workload'] for v in load('results/2026-12-30-ycsb-h2h-main/scored.json')['jobs'].values() if v['cells'][v['workload'] + '4']['verdicts']['rate'] != 'no difference beyond the noise') + \"'s differs from RocksDB's beyond the noise\" if [v['cells']['C4']['verdicts']['rate'] for v in load('results/2026-12-30-ycsb-h2h-main/scored.json')['jobs'].values() if v['workload'] == 'C'] == ['this engine faster'] else 'no'"
     },
     {
-     "value": "Dec 16 and 17 runs",
+     "value": "Dec 16 and 17",
      "why": "dates of the earlier runner YCSB runs at threads = vCPUs (results/2026-12-16-bd-at-vcpus/, results/2026-12-17-aef-at-vcpus/)",
      "kind": "date"
     }
