@@ -641,6 +641,155 @@ fn cpu_between(a: &CpuSnapshot, b: &CpuSnapshot, clients: &[u64]) -> Value {
 }
 
 // ---------------------------------------------------------------------------
+// What the operating system counted for this process (Linux only)
+// ---------------------------------------------------------------------------
+
+/// This process's cgroup from the text of `/proc/self/cgroup`: the path on
+/// the cgroup v2 line, `0::<path>`. None where there is no such line (a
+/// host with version 1 hierarchies only).
+fn cgroup_v2_path(text: &str) -> Option<&str> {
+    text.lines().find_map(|l| l.strip_prefix("0::"))
+}
+
+/// Where a cgroup's file is, the cgroup named as `/proc/self/cgroup` names
+/// it.
+fn cgroup_file(path: &str, name: &str) -> PathBuf {
+    Path::new("/sys/fs/cgroup")
+        .join(path.trim_start_matches('/'))
+        .join(name)
+}
+
+/// The text of a cgroup limit file (`memory.max`, `memory.swap.max`): a
+/// number of bytes, or the string `max` for no limit. Null for anything
+/// else.
+fn cgroup_limit(text: &str) -> Value {
+    match text.trim() {
+        "max" => json!("max"),
+        t => t.parse::<u64>().map_or(Value::Null, |n| json!(n)),
+    }
+}
+
+/// The `cgroup` object of the `os` block: the process's own cgroup and that
+/// cgroup's own two limits (a limit set on an ancestor is not looked for).
+/// Each is null where it cannot be read: off Linux, and the limits in the
+/// root cgroup, which has no such files.
+fn cgroup_block() -> Value {
+    let text = std::fs::read_to_string("/proc/self/cgroup").unwrap_or_default();
+    let path = cgroup_v2_path(&text);
+    let limit = |name: &str| {
+        path.and_then(|p| std::fs::read_to_string(cgroup_file(p, name)).ok())
+            .map_or(Value::Null, |t| cgroup_limit(&t))
+    };
+    json!({
+        "path": path,
+        "memory_max": limit("memory.max"),
+        "memory_swap_max": limit("memory.swap.max"),
+    })
+}
+
+/// `read_bytes` and `write_bytes` from the text of `/proc/self/io`: the
+/// bytes this process caused to be read from storage and to be written to
+/// it, as Linux counts them (a write when its page is dirtied).
+fn proc_io_bytes(text: &str) -> Option<(u64, u64)> {
+    let field = |name: &str| -> Option<u64> {
+        let v = text.lines().find_map(|l| l.strip_prefix(name))?;
+        v.trim().parse().ok()
+    };
+    Some((field("read_bytes: ")?, field("write_bytes: ")?))
+}
+
+/// `ru_maxrss`, `ru_majflt` and `ru_minflt` of this process from
+/// getrusage. `ru_maxrss` is in KiB on Linux.
+fn rusage_self() -> Option<(u64, u64, u64)> {
+    let mut ru: libc::rusage = unsafe { std::mem::zeroed() };
+    let rc = unsafe { libc::getrusage(libc::RUSAGE_SELF, &mut ru) };
+    (rc == 0).then_some((
+        ru.ru_maxrss as u64,
+        ru.ru_majflt as u64,
+        ru.ru_minflt as u64,
+    ))
+}
+
+/// One reading of the process's counters. A row's `os` block takes the
+/// difference of two of them around its measured phase.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+struct OsReading {
+    /// `/proc/self/io`: (read_bytes, write_bytes).
+    io: Option<(u64, u64)>,
+    /// getrusage: (ru_maxrss in KiB, ru_majflt, ru_minflt).
+    ru: Option<(u64, u64, u64)>,
+}
+
+/// A reading now. Off Linux it holds nothing.
+fn os_reading() -> OsReading {
+    if !cfg!(target_os = "linux") {
+        return OsReading::default();
+    }
+    OsReading {
+        io: std::fs::read_to_string("/proc/self/io")
+            .ok()
+            .and_then(|t| proc_io_bytes(&t)),
+        ru: rusage_self(),
+    }
+}
+
+/// The `os` block of a row whose measured phase lies between the two
+/// readings of `window`.
+///
+/// - `window`: the phase (`run`: the measured window of a YCSB run, its
+///   warmup left out; `load`: the load of a fill or of `--workload load`;
+///   `scan`: the scans of `scan1m`), and over it the storage bytes read and
+///   written and the major and minor page faults, each the difference of
+///   the two readings. No sync() comes before either reading.
+/// - `io_total`, `ru_majflt`, `ru_minflt`: the same counters from the start
+///   of the process to the moment the row is built, so with what came
+///   before the phase and with the settle and read-back after it.
+/// - `ru_maxrss_kib`: the process's largest resident size up to then.
+///
+/// The counters are the process's, so a process that makes several rows
+/// (`--runs`, or several workloads) carries the earlier ones in each total.
+/// Off Linux `supported` is false and every figure is null.
+fn os_block(phase: &str, window: (OsReading, OsReading)) -> Value {
+    os_block_from(
+        cfg!(target_os = "linux"),
+        cgroup_block(),
+        phase,
+        window,
+        os_reading(),
+    )
+}
+
+/// `os_block` from readings passed in.
+fn os_block_from(
+    supported: bool,
+    cgroup: Value,
+    phase: &str,
+    (a, b): (OsReading, OsReading),
+    now: OsReading,
+) -> Value {
+    let diff = |x: Option<u64>, y: Option<u64>| Some(y?.saturating_sub(x?));
+    json!({
+        "platform": std::env::consts::OS,
+        "supported": supported,
+        "cgroup": cgroup,
+        "window": {
+            "phase": phase,
+            "read_bytes": diff(a.io.map(|i| i.0), b.io.map(|i| i.0)),
+            "write_bytes": diff(a.io.map(|i| i.1), b.io.map(|i| i.1)),
+            "ru_majflt": diff(a.ru.map(|r| r.1), b.ru.map(|r| r.1)),
+            "ru_minflt": diff(a.ru.map(|r| r.2), b.ru.map(|r| r.2)),
+        },
+        "io_total": {
+            "read_bytes": now.io.map(|i| i.0),
+            "write_bytes": now.io.map(|i| i.1),
+        },
+        "ru_maxrss_kib": now.ru.map(|r| r.0),
+        "ru_majflt": now.ru.map(|r| r.1),
+        "ru_minflt": now.ru.map(|r| r.2),
+    })
+}
+
+// ---------------------------------------------------------------------------
 // Key generation and distributions
 // ---------------------------------------------------------------------------
 
@@ -1172,14 +1321,19 @@ fn load_in(store: &dyn Store, args: &Args, plan: LoadPlan) -> (Duration, Hists, 
 /// `--load-order` asks for. Also returns the seconds a sorted load took to
 /// build its list (None for the default order): the list is built before
 /// the load is timed and freed when the load ends, before the settle and
-/// the run phase.
-fn load_phase(store: &dyn Store, args: &Args) -> (Duration, Hists, Option<f64>) {
+/// the run phase. The last value is the process's counters before and
+/// after the load itself, the list's building left out.
+fn load_phase(
+    store: &dyn Store,
+    args: &Args,
+) -> (Duration, Hists, Option<f64>, (OsReading, OsReading)) {
     let prep_t = Instant::now();
     let sorted = (args.load_order == "sorted").then(|| sorted_ids(args.records));
     let order_prep_secs = sorted.as_ref().map(|_| prep_t.elapsed().as_secs_f64());
     let plan = sorted.as_deref().map_or(LoadPlan::Random, LoadPlan::Sorted);
+    let os0 = os_reading();
     let (load_d, load_h, _) = load_in(store, args, plan);
-    (load_d, load_h, order_prep_secs)
+    (load_d, load_h, order_prep_secs, (os0, os_reading()))
 }
 
 /// What ends the run phase.
@@ -1223,6 +1377,10 @@ struct RunOut {
     /// read-modify-write): the logical bytes written count them, since
     /// every count of bytes written to disk does.
     warmup_writes: u64,
+    /// The process's counters when the measured window opened (before the
+    /// client threads start, or at the end of the warmup) and when the
+    /// last thread was joined.
+    os_window: (OsReading, OsReading),
 }
 
 /// Run phase of one YCSB workload, bounded as the arguments say.
@@ -1239,8 +1397,21 @@ fn run(store: &dyn Store, args: &Args, sp: Spec) -> RunOut {
 /// window is a warmup operation, and one that starts in the window is
 /// measured whenever it ends.
 fn run_bounded(store: &dyn Store, args: &Args, sp: Spec, bound: RunBound) -> RunOut {
+    run_with(store, args, sp, bound, &os_reading)
+}
+
+/// `run_bounded` with the reading of the process's counters passed in, so
+/// a test can see when each is taken.
+fn run_with(
+    store: &dyn Store,
+    args: &Args,
+    sp: Spec,
+    bound: RunBound,
+    reading: &dyn Fn() -> OsReading,
+) -> RunOut {
     let insert_counter = Arc::new(AtomicU64::new(args.records));
     let zipf = Arc::new(Zipfian::new(args.records, 0.99));
+    let os_at_start = reading();
     let t0 = Instant::now();
     let (ops, warm_end, end) = match bound {
         RunBound::Ops(n) => (n, t0, t0),
@@ -1248,7 +1419,7 @@ fn run_bounded(store: &dyn Store, args: &Args, sp: Spec, bound: RunBound) -> Run
     };
     let timed = matches!(bound, RunBound::Timed { .. });
     let per = ops / args.threads as u64;
-    let done: Vec<(Hists, u64, u64)> = std::thread::scope(|s| {
+    let (done, os_after_warmup): (Vec<(Hists, u64, u64)>, _) = std::thread::scope(|s| {
         let handles: Vec<_> = (0..args.threads)
             .map(|t| {
                 let zipf = zipf.clone();
@@ -1340,23 +1511,27 @@ fn run_bounded(store: &dyn Store, args: &Args, sp: Spec, bound: RunBound) -> Run
                 })
             })
             .collect();
+        let mut os_after_warmup = None;
         if timed && warm_end > t0 {
             // The measured window starts here: a profiler can key its
             // window on this line, as on the start line.
             std::thread::sleep(warm_end.saturating_duration_since(Instant::now()));
+            os_after_warmup = Some(reading());
             eprintln!(
                 "[{} {}] run: warmup done, measuring",
                 args.engine,
                 sp.name.to_lowercase()
             );
         }
-        handles.into_iter().map(|h| h.join().unwrap()).collect()
+        let done = handles.into_iter().map(|h| h.join().unwrap()).collect();
+        (done, os_after_warmup)
     });
     let elapsed = if timed {
         warm_end.elapsed()
     } else {
         t0.elapsed()
     };
+    let os_window = (os_after_warmup.unwrap_or(os_at_start), reading());
     let mut all = Hists::new();
     for (h, _, _) in &done {
         all.merge(h);
@@ -1368,6 +1543,7 @@ fn run_bounded(store: &dyn Store, args: &Args, sp: Spec, bound: RunBound) -> Run
         inserted: insert_counter.load(Ordering::Relaxed) - args.records,
         warmup_ops: done.iter().map(|d| d.1).sum(),
         warmup_writes: done.iter().map(|d| d.2).sum(),
+        os_window,
     }
 }
 
@@ -1512,9 +1688,11 @@ fn one_fill(args: &Args, wl: &str, run_index: usize) {
         "[{} {}] run {}: {} records x {} B on {} threads",
         args.engine, wl, run_index, args.records, args.value_size, args.threads
     );
+    let os0 = os_reading();
     let cpu0 = cpu_snapshot();
     let (load_d, load_h, clients) = load(store.as_ref(), args, seq);
     let cpu1 = cpu_snapshot();
+    let os1 = os_reading();
     let written_at_load_end = store.bytes_written();
     let t = Instant::now();
     store.settle();
@@ -1597,6 +1775,7 @@ fn one_fill(args: &Args, wl: &str, run_index: usize) {
         "verified": { "rows": rows, "point_reads": samples },
     });
     rec["engine_stats"] = store.extra();
+    rec["os"] = os_block("load", (os0, os1));
     append_json(&args.json, &rec);
     drop(store);
     if !args.keep {
@@ -1660,7 +1839,9 @@ fn one_workload(args: &Args, wl: &str, run_index: usize) {
         "[{} {}] run {} load {} records x {} B on {} threads",
         args.engine, wl, run_index, args.records, args.value_size, args.threads
     );
-    let (load_d, load_h, order_prep_secs) = load_phase(store.as_ref(), args);
+    let (load_d, load_h, order_prep_secs, load_os) = load_phase(store.as_ref(), args);
+    // The row's measured phase: the load, unless a scan or a run follows.
+    let mut os_window = ("load", load_os);
     let load_written = store.bytes_written();
     eprintln!(
         "[{} {}] load: {:.1}s, {:.0} ops/s, p99 {:.1} us, {} key order",
@@ -1732,12 +1913,14 @@ fn one_workload(args: &Args, wl: &str, run_index: usize) {
         "scan1m" => {
             // Full ordered scan of all records, three times.
             let mut secs = Vec::new();
+            let os0 = os_reading();
             for _ in 0..3 {
                 let t = Instant::now();
                 let n = store.scan(b"user", args.records as usize);
                 assert_eq!(n as u64, args.records, "scan returned {n} rows");
                 secs.push(t.elapsed().as_secs_f64());
             }
+            os_window = ("scan", (os0, os_reading()));
             eprintln!(
                 "[{} scan1m] {} rows: {:?} s",
                 args.engine, args.records, secs
@@ -1758,6 +1941,7 @@ fn one_workload(args: &Args, wl: &str, run_index: usize) {
             store.reset_cache_stats();
             let out = run(store.as_ref(), args, sp);
             let (run_d, run_h, inserted) = (out.elapsed, &out.hists, out.inserted);
+            os_window = ("run", out.os_window);
             let cache_stats = store.cache_stats();
             let total_written = store.bytes_written();
             let disk = dir_bytes(&path);
@@ -1828,6 +2012,7 @@ fn one_workload(args: &Args, wl: &str, run_index: usize) {
     if rec.get("engine_stats").is_none() {
         rec["engine_stats"] = store.extra();
     }
+    rec["os"] = os_block(os_window.0, os_window.1);
     append_json(&args.json, &rec);
     drop(store);
     if !args.keep {
@@ -1940,6 +2125,7 @@ fn run_existing(
     } else {
         rec["engine_stats"] = store.extra();
     }
+    rec["os"] = os_block("run", out.os_window);
     append_json(&args.json, &rec);
     drop(store);
     if !args.keep {
@@ -3274,7 +3460,7 @@ mod tests {
             let mut a = args("1");
             a.load_order = order.into();
             let f = Fake::default();
-            let (_, h, prep) = load_phase(&f, &a);
+            let (_, h, prep, _) = load_phase(&f, &a);
             assert_eq!(h.all.len(), n, "{order}");
             (f, prep)
         };
@@ -3324,6 +3510,295 @@ mod tests {
             "sorted: 99% of keys arrive within {s} places of the largest"
         );
         assert!(r > 10_000, "random: {r}");
+    }
+
+    /// The `os` block of a row whose measured phase is `phase`: on Linux
+    /// the process's cgroup, the storage bytes and page faults of the
+    /// phase, and the process's totals; elsewhere the same fields, null,
+    /// and `supported` false.
+    fn check_os_block(row: &Value, phase: &str) {
+        let os = &row["os"];
+        let keys = |v: &Value| -> Vec<String> { v.as_object().unwrap().keys().cloned().collect() };
+        let sorted = |mut k: Vec<String>| {
+            k.sort();
+            k
+        };
+        assert_eq!(
+            sorted(keys(os)),
+            [
+                "cgroup",
+                "io_total",
+                "platform",
+                "ru_majflt",
+                "ru_maxrss_kib",
+                "ru_minflt",
+                "supported",
+                "window"
+            ],
+            "{os}"
+        );
+        assert_eq!(
+            sorted(keys(&os["cgroup"])),
+            ["memory_max", "memory_swap_max", "path"],
+            "{os}"
+        );
+        assert_eq!(
+            sorted(keys(&os["window"])),
+            [
+                "phase",
+                "read_bytes",
+                "ru_majflt",
+                "ru_minflt",
+                "write_bytes"
+            ],
+            "{os}"
+        );
+        assert_eq!(
+            sorted(keys(&os["io_total"])),
+            ["read_bytes", "write_bytes"],
+            "{os}"
+        );
+        assert_eq!(os["window"]["phase"], phase, "{os}");
+        assert_eq!(os["platform"], std::env::consts::OS, "{os}");
+        let counters = [
+            &os["window"]["read_bytes"],
+            &os["window"]["write_bytes"],
+            &os["window"]["ru_majflt"],
+            &os["window"]["ru_minflt"],
+            &os["io_total"]["read_bytes"],
+            &os["io_total"]["write_bytes"],
+            &os["ru_maxrss_kib"],
+            &os["ru_majflt"],
+            &os["ru_minflt"],
+        ];
+        if cfg!(target_os = "linux") {
+            assert_eq!(os["supported"], true, "{os}");
+            assert!(
+                os["cgroup"]["path"].as_str().unwrap().starts_with('/'),
+                "{os}"
+            );
+            // A byte count, "max" for no limit, or null where the cgroup
+            // has no such file (the root).
+            for k in ["memory_max", "memory_swap_max"] {
+                let v = &os["cgroup"][k];
+                assert!(v.is_u64() || v == "max" || v.is_null(), "{os}");
+            }
+            assert!(counters.iter().all(|c| c.is_u64()), "{os}");
+            // This process is larger than 1 MiB and has faulted pages in.
+            assert!(os["ru_maxrss_kib"].as_u64().unwrap() > 1024, "{os}");
+            assert!(os["ru_minflt"].as_u64().unwrap() > 0, "{os}");
+        } else {
+            assert_eq!(os["supported"], false, "{os}");
+            assert!(counters.iter().all(|c| c.is_null()), "{os}");
+            assert!(
+                os["cgroup"]
+                    .as_object()
+                    .unwrap()
+                    .values()
+                    .all(|v| v.is_null()),
+                "{os}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_cgroup_and_io_files_are_read_as_linux_writes_them() {
+        assert_eq!(
+            cgroup_v2_path("0::/user.slice/user-1001.slice/run-u7.scope\n"),
+            Some("/user.slice/user-1001.slice/run-u7.scope")
+        );
+        // Version 1 hierarchies beside the version 2 one.
+        let hybrid = "12:memory:/user.slice\n1:name=systemd:/a.scope\n0::/b.scope\n";
+        assert_eq!(cgroup_v2_path(hybrid), Some("/b.scope"));
+        assert_eq!(cgroup_v2_path("0::/\n"), Some("/"));
+        assert_eq!(cgroup_v2_path("12:memory:/user.slice\n"), None);
+        assert_eq!(cgroup_v2_path("10::/not-the-v2-line\n"), None);
+        assert_eq!(cgroup_v2_path(""), None);
+
+        assert_eq!(
+            cgroup_file("/a/b.scope", "memory.max"),
+            Path::new("/sys/fs/cgroup/a/b.scope/memory.max")
+        );
+        assert_eq!(
+            cgroup_file("/", "memory.swap.max"),
+            Path::new("/sys/fs/cgroup/memory.swap.max")
+        );
+
+        assert_eq!(cgroup_limit("1073741824\n"), json!(1_073_741_824u64));
+        assert_eq!(cgroup_limit("0\n"), json!(0));
+        assert_eq!(cgroup_limit("max\n"), json!("max"));
+        assert_eq!(cgroup_limit("lots\n"), Value::Null);
+        assert_eq!(cgroup_limit(""), Value::Null);
+
+        // The two fields sit among others, one of them a longer name that
+        // ends the same way.
+        let io = "rchar: 4292\nwchar: 99\nsyscr: 13\nsyscw: 2\nread_bytes: 8192\n\
+                  write_bytes: 4096\ncancelled_write_bytes: 77\n";
+        assert_eq!(proc_io_bytes(io), Some((8192, 4096)));
+        assert_eq!(proc_io_bytes("rchar: 1\nwchar: 2\n"), None);
+        assert_eq!(proc_io_bytes("read_bytes: 5\n"), None);
+        assert_eq!(proc_io_bytes("read_bytes: 5\nwrite_bytes: many\n"), None);
+    }
+
+    #[test]
+    fn the_os_block_is_the_difference_of_two_readings_and_null_without_them() {
+        let a = OsReading {
+            io: Some((100, 1000)),
+            ru: Some((5000, 7, 300)),
+        };
+        let b = OsReading {
+            io: Some((164, 5096)),
+            ru: Some((9000, 9, 450)),
+        };
+        let now = OsReading {
+            io: Some((200, 6000)),
+            ru: Some((9500, 10, 500)),
+        };
+        let cgroup = json!({ "path": "/x.scope", "memory_max": 1 << 30, "memory_swap_max": 0 });
+        assert_eq!(
+            os_block_from(true, cgroup.clone(), "run", (a, b), now),
+            json!({
+                "platform": std::env::consts::OS,
+                "supported": true,
+                "cgroup": cgroup,
+                "window": {
+                    "phase": "run",
+                    "read_bytes": 64,
+                    "write_bytes": 4096,
+                    "ru_majflt": 2,
+                    "ru_minflt": 150,
+                },
+                "io_total": { "read_bytes": 200, "write_bytes": 6000 },
+                "ru_maxrss_kib": 9500,
+                "ru_majflt": 10,
+                "ru_minflt": 500,
+            })
+        );
+        // A missing reading makes its differences null, not zero and not
+        // the other reading.
+        let none = OsReading::default();
+        for window in [(none, b), (a, none), (none, none)] {
+            let os = os_block_from(false, Value::Null, "load", window, none);
+            assert_eq!(
+                os,
+                json!({
+                    "platform": std::env::consts::OS,
+                    "supported": false,
+                    "cgroup": null,
+                    "window": {
+                        "phase": "load",
+                        "read_bytes": null,
+                        "write_bytes": null,
+                        "ru_majflt": null,
+                        "ru_minflt": null,
+                    },
+                    "io_total": { "read_bytes": null, "write_bytes": null },
+                    "ru_maxrss_kib": null,
+                    "ru_majflt": null,
+                    "ru_minflt": null,
+                })
+            );
+        }
+    }
+
+    #[test]
+    fn a_reading_has_the_processes_counters_on_linux_and_nothing_elsewhere() {
+        // getrusage itself answers wherever this builds: a peak size above
+        // 1,024 in either unit (KiB on Linux, bytes on macOS), and faults.
+        let (maxrss, _, minflt) = rusage_self().unwrap();
+        assert!(maxrss > 1024, "{maxrss}");
+        assert!(minflt > 0);
+        let r = os_reading();
+        if cfg!(target_os = "linux") {
+            assert!(r.io.is_some(), "{r:?}");
+            assert!(r.ru.unwrap().0 > 1024, "{r:?}");
+            let later = os_reading();
+            assert!(later.io.unwrap().1 >= r.io.unwrap().1, "{r:?} {later:?}");
+            assert!(later.ru.unwrap().2 >= r.ru.unwrap().2, "{r:?} {later:?}");
+        } else {
+            assert_eq!(r, OsReading::default());
+        }
+    }
+
+    /// When a run takes its two readings, seen through a reading that
+    /// reports the writes the store has had so far as its `write_bytes`.
+    #[test]
+    fn a_runs_os_window_opens_after_the_warmup_and_closes_after_the_last_operation() {
+        let args = Args::try_parse_from([
+            "ycsb",
+            "--records",
+            "1000",
+            "--threads",
+            "2",
+            "--value-size",
+            "40",
+        ])
+        .unwrap();
+        let window = |bound: RunBound| {
+            let store = Counted::default();
+            let puts = || store.fake.arrivals.lock().len() as u64;
+            let reading = || OsReading {
+                io: Some((0, puts())),
+                ru: None,
+            };
+            let out = run_with(&store, &args, spec("a"), bound, &reading);
+            let (a, b) = out.os_window;
+            // Closed after the last operation: every write is in.
+            assert_eq!(b.io, Some((0, puts())), "{bound:?}");
+            (a.io.unwrap().1, out)
+        };
+        let ms = Duration::from_millis;
+        // No warmup: opened before any operation.
+        assert_eq!(window(RunBound::Ops(5001)).0, 0);
+        let cold = RunBound::Timed {
+            warmup: Duration::ZERO,
+            measure: ms(300),
+        };
+        assert_eq!(window(cold).0, 0);
+        // A warmup: opened at its end. A thread has at most one warmup
+        // operation still to finish then (the one it started before the
+        // end), so all but two of the warmup's writes are before the
+        // opening, however late the opening is.
+        let warm = RunBound::Timed {
+            warmup: ms(500),
+            measure: ms(300),
+        };
+        let (at_open, out) = window(warm);
+        assert!(out.warmup_writes > 2, "{}", out.warmup_writes);
+        assert!(
+            at_open + 2 >= out.warmup_writes,
+            "{at_open} {}",
+            out.warmup_writes
+        );
+    }
+
+    /// Every kind of row has the block, over its own measured phase.
+    #[test]
+    fn every_row_has_an_os_block_over_its_measured_phase() {
+        let d = tempfile::tempdir().unwrap();
+        let json = d.path().join("a.json");
+        one_workload(&small(d.path(), &json, &["--ops", "2000"]), "a", 0);
+        check_os_block(&first_row(&json), "run");
+
+        let json = d.path().join("scan.json");
+        one_workload(&small(d.path(), &json, &[]), "scan1m", 0);
+        check_os_block(&first_row(&json), "scan");
+
+        check_os_block(&loaded_for(d.path(), "b", &[]), "load");
+        let json = d.path().join("b.json");
+        let extra = ["--existing", "--run-secs", "1", "--warmup-secs", "1"];
+        one_workload(&small(d.path(), &json, &extra), "b", 0);
+        check_os_block(&first_row(&json), "run");
+
+        let fill = fill_row("lsm", &[]);
+        check_os_block(&fill, "load");
+        if cfg!(target_os = "linux") {
+            // The load wrote every record to the log at least: 40,000
+            // records of 120 B. Linux counts a write when its page is
+            // dirtied, so the load's window holds them.
+            let written = fill["os"]["window"]["write_bytes"].as_u64().unwrap();
+            assert!(written >= 40_000 * 120, "{}", fill["os"]);
+        }
     }
 
     #[test]
