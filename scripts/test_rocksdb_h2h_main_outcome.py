@@ -142,6 +142,59 @@ class Outcome(unittest.TestCase):
         self.assertIn("**All eight predictions held.**", self.text)
         self.assertEqual(self.text.count("| held |"), 8)
 
+    def test_predictions_table_measured_cells(self):
+        m = self.f.measured()
+        self.assertEqual(sorted(m), [f"P{i}" for i in range(1, 9)])
+        for k, v in m.items():
+            with self.subTest(p=k):
+                self.assertRegex(
+                    self.text, rf"\n\| {k} \| [^\n]* \| {re.escape(v)} \| held \|\n"
+                )
+
+    def test_floors_round_down_and_changes_up(self):
+        p = self.f.S["predictions"]
+        m = p["P2"]["jobs"][0]["margin"]
+        self.assertIn(f"m = {self.f.down(100 * m, '.2f')}%", self.f.measured()["P2"])
+        self.assertLess(float(self.f.down(100 * m, ".2f")), 100 * m)
+        for q in p["P5"]["cells"]:
+            self.assertIn(
+                f"{self.f.up(100 * abs(q['change']), '.1f')}%", self.f.measured()["P5"]
+            )
+            self.assertIn(
+                f"(floor {self.f.down(100 * q['margin'], '.2f')}%)",
+                self.f.measured()["P5"],
+            )
+
+    def test_engine_rise_is_p6s_measure(self):
+        for q in self.f.S["predictions"]["P6"]["cpus"]:
+            self.assertAlmostEqual(
+                self.f.engine_rise(q["cpu"], "R1"), q["rise"], places=12
+            )
+
+    def test_fillseq_level_only_on_the_xeon(self):
+        x, e = (self.f.engine_rise(c, "S1") for c in (self.f.XEON, self.f.EPYC_7763))
+        m = self.f.S["predictions"]["P2"]["jobs"][0]["margin"]
+        self.assertLess(abs(x - 1), m)
+        self.assertGreater(e - 1, m)
+        self.assertIn(
+            f"sequential writes stayed level on the Xeon 6975P-C (this engine's own fillseq rate "
+            f"{self.f.down(x, '.2f')}x Dec 16's) and rose on the EPYC 7763 ({self.f.down(e, '.2f')}x)",
+            self.flat,
+        )
+        self.assertNotIn("sequential writes stayed level:", self.flat)
+
+    def test_dec16_before_figures_round_up(self):
+        d16 = self.f.D16
+        r = self.f.cell_rates(d16, self.f.XEON, "R1")
+        self.assertEqual(
+            self.f.dec16_by_cpu()["Xeon 6975P-C"][1], f"{self.f.up(min(r), '.2f')}x"
+        )
+        self.assertGreaterEqual(float(self.f.up(min(r), ".2f")), max(r))
+        readme = flat((ROOT / "README.md").read_text())
+        self.assertIn(
+            f"rose from Dec 16's {self.f.dec16_by_cpu()['Xeon 6975P-C'][1]} to", readme
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

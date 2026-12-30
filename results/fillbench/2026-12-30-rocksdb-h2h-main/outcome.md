@@ -2,21 +2,24 @@
 
 **All eight predictions held.** On every CPU model drawn, this engine wrote
 100 B records faster than RocksDB beyond the noise, in both cells and both
-run orders. Against Dec 16, random writes went up and sequential writes
-stayed level:
+run orders. Against Dec 16, on the two CPU models both runs drew, random
+writes went up on both; sequential writes stayed level on the Xeon 6975P-C
+(this engine's own fillseq rate 1.03x Dec 16's) and rose on the EPYC 7763
+(1.17x):
 
 | CPU | jobs | fillseq | fillrandom | Dec 16 fillseq | Dec 16 fillrandom |
 |---|---|---|---|---|---|
 | Xeon Platinum 8573C | 1 | 2.28x to 2.48x | 1.74x to 1.84x | not run at 100 B | not run at 100 B |
-| Xeon 6975P-C | 1 | 2.21x to 2.29x | 1.93x to 1.97x | 2.09x to 2.18x | 1.29x |
+| Xeon 6975P-C | 1 | 2.21x to 2.29x | 1.93x to 1.97x | 2.10x to 2.19x | 1.30x |
 | EPYC 9V45 | 1 | 2.83x to 3.35x | 2.36x to 2.39x | not run at 100 B | not run at 100 B |
 | EPYC 9V74 | 1 | 4.52x to 4.53x | 3.66x to 3.86x | not run at 100 B | not run at 100 B |
-| EPYC 7763 | 2 | 5.92x to 5.97x | 4.58x to 4.94x | 5.17x to 5.30x | 3.36x to 3.45x |
+| EPYC 7763 | 2 | 5.92x to 5.97x | 4.58x to 4.94x | 5.18x to 5.31x | 3.37x to 3.46x |
 
 Ratios are this engine's rate over RocksDB's, the median of each run order,
-rounded down. On the EPYC 7763, RocksDB wrote fillseq at no more than 31%
-of its Xeon 6975P-C rate, so the ratios there say as much about RocksDB on
-that CPU as about this engine.
+rounded down; Dec 16's, the "before" of each change, rounded up. On the
+EPYC 7763, RocksDB wrote fillseq at no more than 31% of its Xeon 6975P-C
+rate, so the ratios there say as much about RocksDB on that CPU as about
+this engine.
 
 The README's rule (prediction.md) leads with the CPU model with the smallest
 fillrandom ratio: this run that is the Xeon Platinum 8573C, not the Xeon
@@ -56,9 +59,9 @@ run drew five models: the same two, plus a Xeon Platinum 8573C, an EPYC
 
 The two runs' CPU mixes differ, so a comparison across all jobs mixes the
 code's change with the runners'. The like-for-like evidence is the same
-model in both runs: on the Xeon 6975P-C, fillrandom went from 1.29x to
+model in both runs: on the Xeon 6975P-C, fillrandom went from 1.30x to
 1.93x to 1.97x RocksDB's (P2) while RocksDB's own rate stayed within the
-noise (P5), and on the EPYC 7763 fillrandom went from 3.36x to 3.45x to
+noise (P5), and on the EPYC 7763 fillrandom went from 3.37x to 3.46x to
 4.58x to 4.94x. Both runs had one Xeon 6975P-C job and two EPYC 7763 jobs
 at 100 B.
 
@@ -67,10 +70,10 @@ at 100 B.
 | | prediction | measured | |
 |---|---|---|---|
 | P1 | Xeon 6975P-C: fillrandom 1.55 to 2.40, fillseq 1.80 to 2.60, faster beyond the noise in both | fillrandom 1.93x to 1.97x, fillseq 2.21x to 2.29x, faster in both | held |
-| P2 | Xeon fillrandom above Dec 16's highest (1.297) by more than 1 + m in both orders; fillseq within 1 ± m of Dec 16's median (2.142) | fillrandom 1.48x to 1.51x Dec 16's highest; fillseq 1.032x to 1.068x Dec 16's median; m = 9.32% (Dec 16's Xeon floor) | held |
+| P2 | Xeon fillrandom above Dec 16's highest (1.297) by more than 1 + m in both orders; fillseq within 1 ± m of Dec 16's median (2.142) | fillrandom 1.48x to 1.51x Dec 16's highest; fillseq 1.032x to 1.069x Dec 16's median; m = 9.31% (Dec 16's Xeon floor) | held |
 | P3 | EPYC 7763: fillrandom 4.0 to 6.5, fillseq 5.0 to 7.8 | fillrandom 4.58x to 4.94x, fillseq 5.92x to 5.97x | held |
-| P4 | any other model: faster beyond the noise in both cells | 9V45, 9V74 and 8573C: faster in both | held |
-| P5 | RocksDB's median per cell within the larger noise floor of Dec 16's, on models in both runs | Xeon 6975P-C: 1.3% and 1.0% lower (floor 9.32%); EPYC 7763: 3.1% and 3.4% higher (floor 7.65%) | held |
+| P4 | any other model: faster beyond the noise in both cells | 8573C, 9V45 and 9V74: faster in both | held |
+| P5 | RocksDB's median per cell within the larger noise floor of Dec 16's, on models in both runs | Xeon 6975P-C: 1.3% and 1.0% lower (floor 9.31%); EPYC 7763: 3.1% and 3.4% higher (floor 7.64%) | held |
 | P6 | this engine's fillrandom median at least 1.25 times Dec 16's, on models in both runs | Xeon 6975P-C 1.49x, EPYC 7763 1.44x | held |
 | P7 | write amplification 0.9 to 1.7 times RocksDB's in every cell and job | 1.09x to 1.54x | held |
 | P8 | same build, compilers, CRC32C and RocksDB options as Dec 16 | all 6 jobs | held |
@@ -94,7 +97,8 @@ writer lock (PR 201); this run does not separate their shares.
 
 Noise floor: the widest rate spread of one engine in one run order in that
 job, rounded up. Write amplification is this engine's over RocksDB's,
-rounded up. `figures.py` prints every figure here from `scored.json`.
+rounded up. `figures.py` prints every figure here from `scored.json` and
+says which way each is rounded.
 
 ## Limits
 

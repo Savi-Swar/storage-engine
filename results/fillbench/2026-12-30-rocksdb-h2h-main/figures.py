@@ -1,8 +1,13 @@
-"""Figures for outcome.md, from scored.json, rounded against this engine
-(its ratios and gains down; its write amplification up; RocksDB's rates and
-noise floors the other way). Run: python3 -I figures.py"""
+"""Figures for outcome.md, from scored.json, rounded against this engine:
+its ratios and gains down; its write amplification up; Dec 16's figures,
+shown as the "before" of a rise, up; RocksDB's changes up; the per-job noise
+floors up (the engine must clear them); P2's margin and P5's floors down (a
+change must stay inside them; P2's fillrandom clears its margin by more than
+35 points, so the direction does not matter there); a measured span that
+must lie inside a band, outward. Run: python3 -I figures.py"""
 
 import json
+import statistics
 import sys
 from pathlib import Path
 
@@ -11,6 +16,9 @@ sys.path.insert(0, str(HERE.parents[2] / "scripts"))
 from check_readme_numbers import down, up
 
 S = json.loads((HERE / "scored.json").read_text())
+D16 = json.loads(
+    (HERE.parent / "2026-12-16-rocksdb-h2h-hwcrc" / "scored.json").read_text()
+)
 XEON = "Intel(R) Xeon(R) 6975P-C"
 EPYC_7763 = "AMD EPYC 7763 64-Core Processor"
 NAMES = {
@@ -47,25 +55,87 @@ def by_cpu():
     return out
 
 
-def cell_span(scored, cpu, cell):
-    r = [
+def cell_rates(scored, cpu, cell, key="l_over_o", sub="rate"):
+    return [
         v
         for j in scored["jobs"].values()
         if j["cpu"] == cpu and cell in j["cells"]
-        for v in j["cells"][cell]["l_over_o"]["rate"].values()
+        for v in j["cells"][cell][key][sub].values()
     ]
-    return span(min(r), max(r), down)
 
 
 def dec16_by_cpu():
-    """Dec 16's 100 B ratios per CPU model, from its scored.json, rounded down."""
-    d16 = json.loads(
-        (HERE.parent / "2026-12-16-rocksdb-h2h-hwcrc" / "scored.json").read_text()
-    )
+    """Dec 16's 100 B ratios per CPU model, rounded up: the "before" of a rise."""
     out = {}
-    for cpu in sorted({j["cpu"] for j in d16["jobs"].values() if "S1" in j["cells"]}):
-        out[NAMES[cpu]] = tuple(cell_span(d16, cpu, cell) for cell in ("S1", "R1"))
+    for cpu in sorted({j["cpu"] for j in D16["jobs"].values() if "S1" in j["cells"]}):
+        out[NAMES[cpu]] = tuple(
+            span(min(r), max(r), up)
+            for r in (cell_rates(D16, cpu, c) for c in ("S1", "R1"))
+        )
     return out
+
+
+def engine_rise(cpu, cell):
+    """This engine's median rate on that model over Dec 16's (P6's measure)."""
+    now, then = (
+        statistics.median(cell_rates(x, cpu, cell, "rates", "l")) for x in (S, D16)
+    )
+    return now / then
+
+
+def span_out(lo, hi, spec):
+    return f"{down(lo, spec)}x to {up(hi, spec)}x"
+
+
+def pct(x, how, spec=".1f"):
+    return how(100 * x, spec) + "%"
+
+
+def measured():
+    """The Predictions table's "measured" cell for each of P1 to P8."""
+    p = S["predictions"]
+    c = by_cpu()
+    x, e = c["Xeon 6975P-C"], c["EPYC 7763"]
+    p2 = p["P2"]["jobs"][0]
+    p5 = {(NAMES[q["cpu"]], q["cell"]): q for q in p["P5"]["cells"]}
+
+    def p5_text(name):
+        s1, r1 = p5[(name, "S1")], p5[(name, "R1")]
+        assert (s1["change"] > 0) == (r1["change"] > 0) and s1["margin"] == r1["margin"]
+        way = "higher" if s1["change"] > 0 else "lower"
+        return f"{pct(abs(s1['change']), up)} and {pct(abs(r1['change']), up)} {way} (floor {pct(s1['margin'], down, '.2f')})"
+
+    rises = {NAMES[q["cpu"]]: down(q["rise"], ".2f") + "x" for q in p["P6"]["cpus"]}
+    others = sorted(
+        {
+            NAMES[j["cpu"]]
+            for j in S["jobs"].values()
+            if j["cpu"] not in (XEON, EPYC_7763)
+        },
+        key=lambda n: n.split()[-1],
+    )
+    others_faster = all(
+        j["cells"][k]["verdict"] == "this engine faster"
+        for j in S["jobs"].values()
+        if j["cpu"] not in (XEON, EPYC_7763)
+        for k in ("S1", "R1")
+    )
+    return {
+        "P1": f"fillrandom {x[1]}, fillseq {x[0]}, faster in both",
+        "P2": (
+            f"fillrandom {span(*sorted(p2['r1_over_dec16_high']), down)} Dec 16's highest; "
+            f"fillseq {span_out(*sorted(p2['s1_over_dec16_median']), '.3f')} Dec 16's median; "
+            f"m = {pct(p2['margin'], down, '.2f')} (Dec 16's Xeon floor)"
+        ),
+        "P3": f"fillrandom {e[1]}, fillseq {e[0]}",
+        "P4": ", ".join(o.split()[-1] for o in others[:-1])
+        + f" and {others[-1].split()[-1]}: "
+        + ("faster in both" if others_faster else "NOT faster in both"),
+        "P5": f"Xeon 6975P-C: {p5_text('Xeon 6975P-C')}; EPYC 7763: {p5_text('EPYC 7763')}",
+        "P6": f"Xeon 6975P-C {rises['Xeon 6975P-C']}, EPYC 7763 {rises['EPYC 7763']}",
+        "P7": span(p["P7"]["min"], p["P7"]["max"], up),
+        "P8": f"all {len(p['P8']['jobs'])} jobs" if p["P8"]["held"] else "NOT all jobs",
+    }
 
 
 def lead():
@@ -118,6 +188,10 @@ def jobs_table():
 def main():
     print("lead:", lead())
     print("Dec 16:", dec16_by_cpu())
+    for cpu in (XEON, EPYC_7763):
+        print("engine fillseq rise", NAMES[cpu], round(engine_rise(cpu, "S1"), 4))
+    for k, v in measured().items():
+        print(k, v)
     for k, v in by_cpu().items():
         print(k, "fillseq", v[0], "fillrandom", v[1])
     p = S["predictions"]
