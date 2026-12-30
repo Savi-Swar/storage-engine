@@ -242,7 +242,7 @@
     },
     {
      "value": "below 2,048 units",
-     "expr": "'below ' + grep('src/bin/ycsb.rs', r'if v < (\\d)_\\d+ \\{') + ',' + grep('src/bin/ycsb.rs', r'if v < \\d_(\\d+) \\{') + ' units' if grep('src/bin/tpcc.rs', r'if v >= (\\d_\\d+) \\{') == '2_048' else 'no'"
+     "expr": "'below ' + grep('src/bin/ycsb.rs', r'if v < (\\d)_\\d+ \\{') + ',' + grep('src/bin/ycsb.rs', r'if v < \\d_(\\d+) \\{') + ' units' if grep('src/bin/tpcc.rs', r'if v < (\\d_\\d+) \\{') == '2_048' and grep('src/bin/tpcc.rs', r'assert_eq!\\(hi - lo \\+ (\\d), 1,') == '1' else 'no'"
     },
     {
      "value": "at most 1/1024",

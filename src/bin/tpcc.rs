@@ -1419,7 +1419,9 @@ mod tests {
         {
             let (lo, hi) = (h.lowest_equivalent(v), h.highest_equivalent(v));
             assert!(lo <= v && v <= hi, "{v}");
-            if v >= 2_048 {
+            if v < 2_048 {
+                assert_eq!(hi - lo + 1, 1, "{v}");
+            } else {
                 assert!((hi - lo + 1) * 1024 <= lo, "{v}: {lo}..={hi}");
             }
         }
