@@ -93,6 +93,12 @@ docs do not use them. Each one now has the dated note.
 | `fillbench/2026-12-14-memtable-insert` | none of its own | the same, about the EPYC 9V45 |
 | `fillbench/2026-12-16-rocksdb-h2h` | Xeon 6975P-C, EPYC 9V74, EPYC 7763 | the first Dec 16 run; not used, with its own notice at the top |
 
+### Pending
+
+| Run | Host | RocksDB's CRC32C | What it holds |
+| --- | --- | --- | --- |
+| `fillbench/2026-12-30-rocksdb-h2h-main` | EPYC 7763 (the dry run) | hardware (x86-64-v3 + PCLMULQDQ) | the Dec 30 rerun of the 100 B fills on main: so far only a probe-only dry run, no figures |
+
 ### Pages
 
 The site's RocksDB comparisons come from the laptop: `results/2026-12-03`

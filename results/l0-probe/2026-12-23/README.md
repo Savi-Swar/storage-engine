@@ -22,11 +22,15 @@ stops the same fill made 6 or 7 flushes in 147 of the probe's 150 runs, so
 a-4 lost at least 2 files. **Inference, not shown:** while writes were
 stopped, 3 memtables waited and one flush job took all of them.
 
-The test's line is in 64 saved runs under `results/` (38 `bench-tests.txt`,
-1 fillbench `offload-log.txt`, 25 amp-20 `tests.log`; `offload.log` copies
-of the same lines are not counted): 1 failure in 64. 12 of the amp-20 logs are
-the Dec 24 retry's (`results/amp-20/2026-12-24-retry/scored/`), added after
-this study; they ran the changed test and all passed.
+The test's line is in 65 saved runs under `results/` (38
+`bench-tests.txt`, 1 fillbench `offload-log.txt`, 25 amp-20 `tests.log`, 1
+fillbench `bench-tests.log`; `offload.log` copies of the same lines are
+not counted): 1 failure in 65. 12 of the amp-20 logs are the Dec 24
+retry's (`results/amp-20/2026-12-24-retry/scored/`), added after this
+study; they ran the changed test and all passed. The fillbench
+`bench-tests.log` is the dry run of the Dec 30 RocksDB rerun
+(`results/fillbench/2026-12-30-rocksdb-h2h-main/dry-run/`), also added
+later; it passed.
 
 ## The probe
 
