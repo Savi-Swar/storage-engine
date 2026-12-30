@@ -347,6 +347,47 @@ class CodeCheck(unittest.TestCase):
     def test_dec16s_commit_fails(self):
         self.assertIs(self.s.code_as_base("b98cb11cce3c9d8f9d8ac8312ea6ad129f901ea1"), False)
 
+    def test_a_commit_differing_only_in_src_fails(self):
+        # bb7562d (the leader-spin C arm) differs from c199890 in src/replicated/server.rs only.
+        c_arm = "bb7562dbd730269a90c45fcb60504711bad4f284"
+        if subprocess.run(["git", "cat-file", "-e", c_arm], cwd=ROOT, capture_output=True, check=False).returncode:
+            self.skipTest("bb7562d is not in this clone")
+        self.assertIs(self.s.code_as_base(c_arm), False)
+
+
+class MainGate(unittest.TestCase):
+    """main() writes scored.json only when git says the jobs ran c199890's code."""
+
+    def setUp(self):
+        self.s = load()
+        self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.tmp)
+        self.s.HERE = self.tmp
+
+    def run_main(self, code):
+        self.s.score = lambda: {
+            "stopping_rule_problems": [],
+            "code_as_c199890": code,
+            "commit": "0" * 40,
+            "predictions": {},
+            "by_cpu": {},
+        }
+        return self.s.main()
+
+    def test_main_refuses_when_git_cannot_tell(self):
+        with self.assertRaisesRegex(ValueError, "differs from c199890"):
+            self.run_main(None)
+        self.assertFalse((self.tmp / "scored.json").exists())
+
+    def test_main_refuses_other_code(self):
+        with self.assertRaisesRegex(ValueError, "differs from c199890"):
+            self.run_main(False)
+        self.assertFalse((self.tmp / "scored.json").exists())
+
+    def test_main_writes_for_c199890s_code(self):
+        self.assertEqual(self.run_main(True), 0)
+        self.assertTrue((self.tmp / "scored.json").exists())
+
 
 class Estimates(unittest.TestCase):
     """The figures prediction.md's bands come from, read from the data."""
