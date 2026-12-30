@@ -1809,6 +1809,42 @@ fn settled_figures(
     })
 }
 
+/// Where a run's database is: `<dir>/<engine>-<workload>`.
+fn db_path(args: &Args, wl: &str) -> PathBuf {
+    args.dir.join(format!("{}-{}", args.engine, wl))
+}
+
+/// Why an `--existing` run of `engine` cannot start at `path`, if no loaded
+/// database is there. The directory alone decides, before anything is
+/// opened: a database of this engine has a `MANIFEST`, one of RocksDB a
+/// `CURRENT` file. RocksDB is opened with `create_if_missing`, so without
+/// the check a run on a missing or empty directory would measure an empty
+/// database and say nothing. None for an engine name the bench does not
+/// know, which is refused where the engine is opened.
+fn existing_missing(engine: &str, path: &Path) -> Option<String> {
+    let (marker, note) = match engine {
+        "lsm" => ("MANIFEST", String::new()),
+        "rocksdb" => ("CURRENT", " (no CURRENT file)".to_string()),
+        _ => return None,
+    };
+    if path.join(marker).exists() {
+        return None;
+    }
+    Some(format!(
+        "--existing: no loaded database at {}{note}",
+        path.display()
+    ))
+}
+
+/// `existing_missing` for a run of `wl` as the arguments place it, if it
+/// is an `--existing` run at all. A fill never is: it loads afresh.
+fn existing_misuse(args: &Args, wl: &str) -> Option<String> {
+    if !args.existing || wl.starts_with("fill") {
+        return None;
+    }
+    existing_missing(&args.engine, &db_path(args, wl))
+}
+
 fn one_workload(args: &Args, wl: &str, run_index: usize) {
     if wl.starts_with("fill") {
         assert!(
@@ -1817,13 +1853,13 @@ fn one_workload(args: &Args, wl: &str, run_index: usize) {
         );
         return one_fill(args, wl, run_index);
     }
-    let path = args.dir.join(format!("{}-{}", args.engine, wl));
+    let path = db_path(args, wl);
     if args.existing {
-        assert!(
-            path.join("MANIFEST").exists() || args.engine != "lsm",
-            "--existing: no loaded database at {}",
-            path.display()
-        );
+        // `main` has asked already and exited with 2; this is for a caller
+        // that did not.
+        if let Some(why) = existing_missing(&args.engine, &path) {
+            panic!("{why}");
+        }
     } else {
         let _ = std::fs::remove_dir_all(&path);
         std::fs::create_dir_all(&path).unwrap();
@@ -2173,8 +2209,20 @@ fn main() {
         eprintln!("{why}");
         std::process::exit(2);
     }
+    // Every --existing database is looked for before the first run, and
+    // again before its own (a run without --keep removes its directory).
+    let refuse_missing = |wl: &str| {
+        if let Some(why) = existing_misuse(&args, wl) {
+            eprintln!("{why}");
+            std::process::exit(2);
+        }
+    };
+    for wl in &workloads {
+        refuse_missing(wl);
+    }
     for r in 0..args.runs {
         for wl in &workloads {
+            refuse_missing(wl);
             one_workload(&args, wl, r);
         }
     }
@@ -3798,6 +3846,112 @@ mod tests {
             // dirtied, so the load's window holds them.
             let written = fill["os"]["window"]["write_bytes"].as_u64().unwrap();
             assert!(written >= 40_000 * 120, "{}", fill["os"]);
+        }
+    }
+
+    /// The arguments of an `--existing` run of workload A for `engine`
+    /// under `d`.
+    fn existing_args(engine: &str, d: &Path) -> Args {
+        let dir = d.to_str().unwrap();
+        let a = [
+            "ycsb",
+            "--engine",
+            engine,
+            "--existing",
+            "--records",
+            "1000",
+            "--ops",
+            "10",
+            "--threads",
+            "1",
+            "--dir",
+            dir,
+        ];
+        Args::try_parse_from(a).unwrap()
+    }
+
+    /// RocksDB opens with `create_if_missing`, so an `--existing` run must
+    /// refuse a directory with no database in it before anything is
+    /// opened, with the feature or without. Here the directory is there
+    /// and empty.
+    #[test]
+    #[should_panic(expected = "--existing: no loaded database at")]
+    fn an_existing_run_of_rocksdb_refuses_a_directory_with_no_database() {
+        let d = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(d.path().join("rocksdb-a")).unwrap();
+        one_workload(&existing_args("rocksdb", d.path()), "a", 0);
+    }
+
+    /// This engine's refusal, as it was: the same words, and no directory
+    /// is made.
+    #[test]
+    #[should_panic(expected = "--existing: no loaded database at")]
+    fn an_existing_run_of_this_engine_refuses_a_missing_database() {
+        let d = tempfile::tempdir().unwrap();
+        one_workload(&existing_args("lsm", d.path()), "a", 0);
+    }
+
+    /// The check reads the directory and opens nothing, so it is the same
+    /// with the RocksDB feature and without it.
+    #[test]
+    fn an_existing_run_needs_its_engines_database_in_the_directory() {
+        let d = tempfile::tempdir().unwrap();
+        let path = d.path().join("db");
+        let shown = path.display().to_string();
+        for (engine, marker, other) in [
+            ("lsm", "MANIFEST", "CURRENT"),
+            ("rocksdb", "CURRENT", "MANIFEST"),
+        ] {
+            let _ = std::fs::remove_dir_all(&path);
+            // No directory, an empty one, and one holding only the other
+            // engine's file: no database of this engine.
+            let missing = existing_missing(engine, &path).unwrap();
+            assert!(
+                missing.starts_with(&format!("--existing: no loaded database at {shown}")),
+                "{missing}"
+            );
+            std::fs::create_dir_all(&path).unwrap();
+            assert_eq!(existing_missing(engine, &path), Some(missing.clone()));
+            std::fs::write(path.join(other), b"x").unwrap();
+            assert_eq!(existing_missing(engine, &path), Some(missing.clone()));
+            assert!(!path.join(marker).exists(), "the check made {marker}");
+            // The engine's own file: a database was loaded here.
+            std::fs::write(path.join(marker), b"x").unwrap();
+            assert_eq!(existing_missing(engine, &path), None, "{engine}");
+        }
+        // This engine's message is the one it always gave; RocksDB's names
+        // the file it looked for.
+        let gone = d.path().join("gone");
+        assert_eq!(
+            existing_missing("lsm", &gone).unwrap(),
+            format!("--existing: no loaded database at {}", gone.display())
+        );
+        assert_eq!(
+            existing_missing("rocksdb", &gone).unwrap(),
+            format!(
+                "--existing: no loaded database at {} (no CURRENT file)",
+                gone.display()
+            )
+        );
+        // An engine the bench does not know is refused where it is opened.
+        assert_eq!(existing_missing("other", &gone), None);
+
+        // What `main` asks before each run: the workload's own directory,
+        // only with --existing, and never for a fill, which loads afresh.
+        for engine in ["lsm", "rocksdb"] {
+            let args = existing_args(engine, d.path());
+            let at = d.path().join(format!("{engine}-a"));
+            assert_eq!(db_path(&args, "a"), at);
+            assert_eq!(
+                existing_misuse(&args, "a"),
+                existing_missing(engine, &at),
+                "{engine}"
+            );
+            assert!(existing_misuse(&args, "a").is_some(), "{engine}");
+            assert_eq!(existing_misuse(&args, "fillseq"), None, "{engine}");
+            let mut fresh = args.clone();
+            fresh.existing = false;
+            assert_eq!(existing_misuse(&fresh, "a"), None, "{engine}");
         }
     }
 
