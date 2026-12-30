@@ -499,12 +499,16 @@ def check_claims(text, claims, label, region, errors):
 def main():
     readme = Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / "README.md"
     manifest = json.loads(read("scripts/readme_numbers.json"))
-    errors, n_checks, n_exprs = check(readme.read_text(), manifest)
+    text = readme.read_text()
+    errors, n_checks, n_exprs = check(text, manifest)
     for entry in manifest.get("other_files", []):
         a, b = check_other(entry["path"], read(entry["path"]), entry, errors)
         n_checks += a
         n_exprs += b
     errors += stale_audited(AUDITED, AUDITED_USED)
+    import result_kinds  # here, not at the top: scripts/build_site.py imports this module
+
+    errors += [f"older result cited undated: {e}" for e in result_kinds.stale_citations(text, manifest["claims"])]
     if errors:
         print(f"{len(errors)} README number problem(s):")
         for e in errors:

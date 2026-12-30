@@ -2,11 +2,13 @@
 
     python3 -I scripts/build_site.py [--out _site] [--commit SHA]
 
-Every number on the page is computed here from committed files under
-results/ (and scripts/readme_numbers.json's generated-block source); nothing
-is typed. A target with no committed result is shown as "not run", and a
-target the results miss is shown as "missed", in red, with the measured
-value. Standard library only, so the Pages workflow needs no Rust.
+The roadmap table is the README's status table, whose every number CI
+checks against committed files (scripts/check_readme_numbers.py). Every
+other number on the page is computed here from committed files under
+results/. Each section shows the newest result of its kind, by the date the
+result was recorded (KINDS; scripts/test_build_site.py fails when a section
+shows an older one). Standard library only, so the Pages workflow needs no
+Rust.
 """
 
 from __future__ import annotations
@@ -23,7 +25,10 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts"))
+import nemesis_counts
 import report  # noqa: E402
+from check_readme_numbers import down, up
+from result_kinds import KINDS, kind_files, newest, recorded_date
 
 REPO = "https://github.com/Savi-Swar/storage-engine"
 STYLE = (
@@ -68,6 +73,37 @@ def get(obj, dotted):
     for part in dotted.split("."):
         obj = obj[part]
     return obj
+
+
+# ---- result kinds (scripts/result_kinds.py): each section shows the newest ----
+
+SHOWN: dict[str, set[str]] = {}
+
+
+def shown(kind: str, *paths) -> list[str]:
+    """Note the files a section shows for a kind, and return them."""
+    out = [rel(ROOT / p) if not Path(p).is_absolute() else rel(p) for p in paths]
+    SHOWN.setdefault(kind, set()).update(out)
+    return out
+
+
+def stale_sections(shown_by_kind: dict[str, set[str]] | None = None) -> list[str]:
+    """A problem for each kind a page section shows nothing of, or shows a
+    file of recorded before the newest of that kind."""
+    got = SHOWN if shown_by_kind is None else shown_by_kind
+    out = []
+    for kind in KINDS:
+        fs = kind_files(kind)
+        if not fs:
+            continue
+        top = max(recorded_date(p) for p in fs)
+        s = got.get(kind, set())
+        if not s:
+            out.append(f"{kind}: the page shows none of its results (newest {top})")
+        for p in sorted(s):
+            if recorded_date(p) < top:
+                out.append(f"{kind}: shows {p}, recorded {recorded_date(p)}; the newest of its kind is {top}")
+    return out
 
 
 def cell(rows, engine, workload, field):
@@ -130,59 +166,6 @@ COMMIT = "main"
 
 # ---- data --------------------------------------------------------------------
 
-YCSB = "results/2026-12-03/ycsb.jsonl"
-
-
-def ycsb():
-    rows = jsonl(YCSB)
-    wls = [w for w in "abcdef" if cell(rows, "lsm", w, "run.ops_per_sec")]
-    out = []
-    for w in wls:
-        lt, rt = (
-            cell(rows, "lsm", w, "run.ops_per_sec"),
-            cell(rows, "rocksdb", w, "run.ops_per_sec"),
-        )
-        overlap = min(lt) <= max(rt) and min(rt) <= max(lt)
-        out.append(
-            {
-                "w": w.upper(),
-                "lsm": lt,
-                "rocks": rt,
-                "ratio": med(rt) / med(lt),
-                "overlap": overlap,
-                "read_p99": med(cell(rows, "lsm", w, "run.per_op.read.p99_us"))
-                if w != "e"
-                else None,
-                "p999": (
-                    med(cell(rows, "lsm", w, "run.latency.p999_us")),
-                    med(cell(rows, "rocksdb", w, "run.latency.p999_us")),
-                ),
-                "wamp": (
-                    med(cell(rows, "lsm", w, "run.write_amplification")),
-                    med(cell(rows, "rocksdb", w, "run.write_amplification")),
-                ),
-                "samp": (
-                    med(cell(rows, "lsm", w, "run.space_amplification")),
-                    med(cell(rows, "rocksdb", w, "run.space_amplification")),
-                ),
-            }
-        )
-    loads = {
-        (r["engine"], r["value_size"]): r["load"]["ops_per_sec"]
-        for r in rows
-        if r["workload"] == "load"
-    }
-    scans = {r["engine"]: r["scan"]["secs"] for r in rows if r["workload"] == "scan1m"}
-    return rows, out, loads, scans
-
-
-def backups():
-    return [load(rel(p)) for p in files("results/backup/*.json")]
-
-
-def tpcc():
-    return [load(rel(p)) for p in files("results/tpcc/*.json")]
-
 
 def tpcc_runner():
     """(configuration, report) for each run of the latest fsync on/off
@@ -198,83 +181,6 @@ def tpcc_runner():
     return out
 
 
-def columnar():
-    lsm = [
-        r
-        for p in files("results/columnar/query-lsm-stats-*.jsonl")
-        for r in jsonl(rel(p))
-    ]
-    duck = [
-        r for p in files("results/columnar/query-duckdb-*.jsonl") for r in jsonl(rel(p))
-    ]
-    loads = [load(rel(p)) for p in files("results/columnar/load-*.json")]
-    return lsm, duck, loads
-
-
-def box_swap() -> str:
-    import re
-
-    t = (ROOT / "results/2026-12-03/box-before.txt").read_text()
-    m = re.search(r"total = ([\d.]+)M\s+used = ([\d.]+)M", t)
-    return f"swap was {float(m.group(2)) / 1024:.1f} of {float(m.group(1)) / 1024:.1f} GiB used" if m else "swap use was not recorded"
-
-
-def slot_record(step: str):
-    """The latest slot record of exactly this step (not steps it prefixes)."""
-    recs = [r for r in (load(rel(p)) for p in files(f"results/slot/{step}-*.json")) if r.get("step") == step]
-    return recs[-1] if recs else None
-
-
-def quiet_note(step_prefix: str) -> str:
-    """A note when a slot step started above the quiet gate (1-minute load)."""
-    rec = slot_record(step_prefix)
-    if not rec or rec.get("quiet_gate_met", True):
-        return ""
-    load1 = float(re.search(r"load averages: ([\d.]+)", rec["before"]["uptime"]).group(1))
-    return f"not fully quiet: 1-minute load {load1:.2f} at the start, gate {rec['quiet_gate_load1_max']}"
-
-
-def slot_conditions():
-    """Slot steps above the quiet gate, and the foreign processes recorded."""
-    recs = [load(rel(p)) for p in files("results/slot/*.json")]
-    noisy = []
-    foreign = []
-    for r in recs:
-        if not r.get("quiet_gate_met", True):
-            noisy.append((r["step"], float(re.search(r"load averages: ([\d.]+)", r["before"]["uptime"]).group(1))))
-        for when in ("before", "after"):
-            for cmd, cpu, mem in foreign_procs(r[when]):
-                foreign.append((r["step"], when, process_label(cmd), cpu, mem))
-    return recs, noisy, foreign
-
-
-HOST_CATEGORIES = ("claude/session", "build/compile", "browser", "docker/vm", "system", "other")
-
-
-def process_label(cmd: str) -> str:
-    """A committed record names a process category (scripts/host_categories.py),
-    which is shown whole; an older one names a path, shown by its last part."""
-    return cmd if cmd in HOST_CATEGORIES else cmd.rsplit("/", 1)[-1]
-
-
-def foreign_procs(state: dict) -> list:
-    """(command, cpu, rss) of processes over 50% CPU or 1 GB RSS in a slot
-    record's machine state. Older records list them in `foreign`; records
-    from the timed-step procedure keep the top 10 by CPU (`ps -Ao
-    pcpu,rss,comm -r`) instead, and the same thresholds apply to those."""
-    if "foreign" in state:
-        out = []
-        for item in filter(None, (x.strip() for x in state["foreign"].split(";"))):
-            _pid, cpu, mem, cmd = item.split(None, 3)
-            out.append((cmd, cpu, mem))
-        return out
-    out = []
-    for line in state.get("top10", "").splitlines()[1:]:
-        cpu, rss_kb, cmd = line.split(None, 2)
-        if float(cpu) > 50 or int(rss_kb) > 1048576:
-            out.append((cmd, f"{float(cpu)}%", f"{int(rss_kb) // 1024}MB"))
-    return out
-
 
 def nbad(c) -> int:
     """Bad chunks of a campaign summary. A chunk can be both anomalous (its
@@ -283,29 +189,6 @@ def nbad(c) -> int:
         {tuple(a.split("/")[1:3]) for a in c["anomalous_chunks"]}
         | {(f["artifact"], str(f["chunk"])) for f in c["failed_chunks"]}
     )
-
-
-def compaction_study():
-    rows = jsonl("results/compaction/ycsb.jsonl")
-    groups = {}
-    for r in rows:
-        key = (r["workload"], r["engine"], r.get("compaction_threads"), r.get("compaction_pick"))
-        groups.setdefault(key, []).append(r)
-    out = []
-    for (w, e, t, p), rs in sorted(groups.items(), key=lambda kv: str(kv[0])):
-        ph = "load" if w == "load" else "run"
-        sa_field = "space_amplification" if ph == "run" else "space_amplification_after_settle"
-        out.append({
-            "workload": w, "engine": e, "threads": t, "pick": {"rr": "round-robin", "min": "min-overlap"}.get(p, p),
-            "wa": med([r[ph]["write_amplification"] for r in rs]),
-            "sa": med([r[ph][sa_field] for r in rs]),
-            "sa_max": max(r[ph][sa_field] for r in rs),
-            "wa_max": max(r[ph]["write_amplification"] for r in rs),
-            "tp": med([r[ph]["ops_per_sec"] for r in rs]),
-            "p999": med([r[ph]["latency"]["p999_us"] for r in rs]),
-            "n": len(rs),
-        })
-    return out
 
 
 def norm_result(xs):
@@ -394,83 +277,75 @@ def faults(c) -> str:
     return f"{c['nemesis_events']:,} nemesis events"
 
 
+# ---- the README's status table ---------------------------------------------------
+
+
+def md_inline(text: str) -> str:
+    """README cell markdown to HTML: links, inline code, bold. A relative link
+    points at the file at this commit; an anchor at the README's section."""
+    out, pos = [], 0
+    for m in re.finditer(r"`([^`]*)`|\[([^\]]*)\]\(([^)]*)\)|\*\*([^*]*)\*\*", text):
+        out.append(esc(text[pos : m.start()]))
+        if m.group(1) is not None:
+            out.append(f"<code>{esc(m.group(1))}</code>")
+        elif m.group(2) is not None:
+            url = m.group(3)
+            href = f"{REPO}{url}" if url.startswith("#") else url if "://" in url else f"{REPO}/blob/{COMMIT}/{url}"
+            out.append(f"<a href='{esc(href)}'>{md_inline(m.group(2))}</a>")
+        else:
+            out.append(f"<b>{esc(m.group(4))}</b>")
+        pos = m.end()
+    out.append(esc(text[pos:]))
+    return "".join(out)
+
+
+def readme_status() -> tuple[str, list[list[str]]]:
+    """The README's roadmap status heading and its rows (item, target,
+    measured, status), as markdown."""
+    text = (ROOT / "README.md").read_text()
+    sec = text.split("\n## Status and limits\n", 1)[1].split("\n## ", 1)[0]
+    heading = next(line for line in sec.splitlines() if line.startswith("Roadmap status"))
+    rows = []
+    for line in sec.splitlines():
+        if not line.startswith("| ") or line.startswith(("| Roadmap item", "|---")):
+            continue
+        cells = [c.strip() for c in line.strip().strip("|").split(" | ")]
+        if len(cells) == 4:
+            rows.append(cells)
+    return heading, rows
+
+
+def status_class(cell: str) -> str:
+    """met, miss or pending, by the status cell's first words."""
+    low = cell.lower()
+    if low.startswith(("missed", "not met")):
+        return "miss"
+    if low.startswith(("met", "done", "implemented", "single shard implemented", "row path done", "split, merge")):
+        return "met"
+    return "pending"
+
+
+def roadmap_table() -> tuple[str, list[str]]:
+    """The README's status table as HTML, and one miss line per row whose
+    status is missed, not met or not measured."""
+    _, rows = readme_status()
+    body, misses = [], []
+    for item, target, measured, st in rows:
+        cls = status_class(st)
+        body.append([md_inline(item), md_inline(target), md_inline(measured), f"<span class={cls}>{md_inline(st)}</span>"])
+        if cls == "miss" or st.lower().startswith("not measured"):
+            misses.append(f"{item}: {st}")
+    return table(["Roadmap item", "Target", "Measured", "Status"], body, left=4), misses
+
+
 # ---- page ------------------------------------------------------------------------
 
 
 def scorecard() -> tuple[str, list[str]]:
-    rows, wl, loads, scans = ycsb()
+    """The fault-injection rows, computed from the campaign records, and
+    their misses. The roadmap's other rows are the README's (roadmap_table)."""
     misses = []
     R = []
-
-    worst = max(wl, key=lambda x: x["ratio"])
-    real = [x for x in wl if not x["overlap"]]
-    gap_txt = (
-        ", ".join(
-            f"{x['w']} {'RocksDB' if x['ratio'] > 1 else 'this engine'} {max(x['ratio'], 1 / x['ratio']):.2f}x faster"
-            for x in real
-        )
-        or "none"
-    )
-    for lim, label in (
-        (2.0, "YCSB A to F within 2x of RocksDB"),
-        (1.5, "Within 1.5x of RocksDB on every YCSB workload"),
-    ):
-        ok = all(x["ratio"] <= lim for x in wl)
-        R.append(
-            [
-                label,
-                f"largest median gap {worst['ratio']:.2f}x ({worst['w']}); gaps outside run-to-run noise: {gap_txt}",
-                status("unverified" if ok else "miss"),
-            ]
-        )
-
-    best = max(v for (e, _), v in loads.items() if e == "lsm")
-    txt = "; ".join(
-        f"{fk(loads[('lsm', s)])} writes/s at {s} B values (RocksDB {fk(loads[('rocksdb', s)])})"
-        for s in sorted({s for _, s in loads}, reverse=True)
-    )
-    R.append(
-        [
-            "500k writes/s, single node",
-            txt + "; one run each; RocksDB ran with its statistics on",
-            status("met" if best >= 500_000 else "miss"),
-        ]
-    )
-    if best < 500_000:
-        misses.append(
-            f"Single-node writes: best {fk(best)}/s against 500k. The WAL write and memtable insert are serialised per commit group; see the README's gaps section."
-        )
-
-    rp = [x["read_p99"] for x in wl if x["read_p99"] is not None]
-    R.append(
-        [
-            "Point-read p99 under 1 ms",
-            f"this engine's reads' own p99 {min(rp):.0f} to {max(rp):.0f} µs (median of 3 runs, workloads A to D and F)",
-            status("met" if max(rp) < 1000 else "miss"),
-        ]
-    )
-    s = min(scans["lsm"]) * 1000
-    R.append(
-        [
-            "1M-row range scan under 500 ms",
-            f"{s:.0f} ms best of {len(scans['lsm'])} (RocksDB {min(scans['rocksdb']) * 1000:.0f} ms, with its statistics on)",
-            status("met" if s < 500 else "miss"),
-        ]
-    )
-
-    tl = [load(rel(p)) for p in files("results/tickload/*.json")]
-    big = [t for t in tl if t["rows"] >= 1_000_000_000]
-    if big:
-        t = big[0]
-        R.append(
-            [
-                "1B tick rows ingested, bytes/row and compression reported",
-                f"{t['rows'] / 1e9:.0f}B rows at {fk(t['rows_per_sec'])} rows/s, {t['on_disk_bytes_per_row']:.1f} B/row on disk, {t['compression_ratio']:.2f}x with LZ4 (one run)",
-                status("met"),
-            ]
-        )
-
-    sweep = jsonl("results/evidence/raft-sweep.jsonl")
     lin = campaign("linear")
     if lin:
         bad = len(lin["anomalous_chunks"]) + len(lin["failed_chunks"])
@@ -495,60 +370,10 @@ def scorecard() -> tuple[str, list[str]]:
         R.append(
             [
                 "Failover under 2 s",
-                f"first write after a leader stop: median {fo['first_write_ms_median']} ms, max {fo['first_write_ms_max']} ms over {fo['runs']} runs (3 nodes, localhost)",
+                f"first write after a leader stop: median {fo['first_write_ms_median']} ms, max {fo['first_write_ms_max']} ms over {fo['runs']} runs (3 nodes, localhost; Dec 3, before PR 191 changed the election seed)",
                 status("met" if fo["first_write_ms_max"] < 2000 else "miss"),
             ]
         )
-    R.append(
-        [
-            "10-node cluster at 5M writes/s aggregate",
-            "needs 10 machines; not run (no paid hardware)",
-            status("notrun"),
-        ]
-    )
-    misses.append(
-        "The 10-node, 5M writes/s target and the 10B-row target need hardware this project does not pay for; neither has been run."
-    )
-
-    worst_w = max(wl, key=lambda x: x["wamp"][0] / x["wamp"][1])
-    worst_s = max(wl, key=lambda x: x["samp"][0] / x["samp"][1])
-    wr, sr = (
-        worst_w["wamp"][0] / worst_w["wamp"][1],
-        worst_s["samp"][0] / worst_s["samp"][1],
-    )
-    ok = wr <= 1.2 and sr <= 1.2
-    over = [x["w"] for x in wl if x["wamp"][0] / x["wamp"][1] > 1.2]
-    study = compaction_study()
-    tuned = ""
-    partial = False
-    if study:
-        a = [c for c in study if c["workload"] == "a"]
-        rocks = [c for c in a if c["engine"] == "rocksdb"][0]
-        t4 = [c for c in a if c["engine"] == "lsm" and c["threads"] == 4]
-        dflt = [c for c in a if c["engine"] == "lsm" and c["threads"] == 1 and c["pick"] == "round-robin"][0]
-        t4_ratio = max(c["wa"] for c in t4) / rocks["wa"]
-        worst_run = max(t4, key=lambda c: c["wa_max"])
-        partial = t4_ratio <= 1.2 and max(c["sa"] for c in t4) / rocks["sa"] <= 1.2
-        tuned = (
-            f"; Dec 4 study on A: {t4_ratio:.2f}x with 4 compaction threads (median of 3, either picker; "
-            f"one {worst_run['pick']} run {worst_run['wa_max'] / rocks['wa']:.2f}x), {dflt['wa'] / rocks['wa']:.2f}x with the defaults; "
-            f"{', '.join(w for w in over if w != 'A') or 'no other workload'} not studied"
-        )
-    R.append(
-        [
-            "Write and space amplification within 20% of RocksDB",
-            f"Dec 3 defaults: worst write amp {worst_w['wamp'][0]:.2f} vs {worst_w['wamp'][1]:.2f} ({wr:.2f}x, {worst_w['w']}), "
-            f"worst space amp {sr:.2f}x ({worst_s['w']}){tuned}; RocksDB's bytes were counted with its statistics on, which slowed it; on a Linux runner its bytes were the same with them off (Dec 10)",
-            status("met" if ok else "partial" if partial else "miss")
-            + (" on A with 4 threads, narrowly; not on the defaults; F not studied" if partial and not ok else ""),
-        ]
-    )
-    if not ok:
-        misses.append(
-            f"Write amplification is more than 20% above RocksDB's on {', '.join(over)} with the default compaction settings (Dec 3 pass; RocksDB ran with its statistics on, which on a Linux runner did not change its bytes)."
-            + (" The Dec 4 study brings A inside the target with 4 compaction threads, narrowly; F was not studied." if partial else "")
-        )
-
     full = campaign("txn-50h")
     first = campaign("txn")
     if full:
@@ -666,354 +491,156 @@ def scorecard() -> tuple[str, list[str]]:
             ]
         )
 
-    tp = tpcc()
-    runner = [r for _, r in tpcc_runner() if r["fsync"] and r["terminals"] == 32]
-    if runner:
-        v = [t["tpmc_equivalent"] for t in runner]
-        viol = sum(len(t["consistency_violations"]) for t in runner)
-        unknown = sum(t["unknown_outcomes"] for t in runner)
-        ok = med(v) >= 10_000 and viol == 0 and unknown == 0
-        R.append(
-            [
-                "TPC-C-style 10k tpmC-equivalent on 5 nodes",
-                f"median {med(v):,.0f} ({min(v):,.0f} to {max(v):,.0f}) over {len(v)} runs with the Raft log fsynced, {viol} consistency violations; all 5 nodes on one 4-vCPU GitHub runner (the laptop, where a sync is a full cache flush, is far slower)",
-                status("met" if ok else "miss"),
-            ]
-        )
-        if not ok:
-            misses.append(f"TPC-C-style: median {med(v):,.0f} tpmC-equivalent against 10k.")
-    elif tp:
-        v = [t["tpmc_equivalent"] for t in tp]
-        viol = sum(len(t["consistency_violations"]) for t in tp)
-        ok = med(v) >= 10_000 and viol == 0
-        R.append(
-            [
-                "TPC-C-style 10k tpmC-equivalent on 5 nodes",
-                f"median {med(v):,.0f} ({min(v):,.0f} to {max(v):,.0f}) over {len(v)} runs, {viol} consistency violations; all 5 nodes on one laptop",
-                status("met" if ok else "miss"),
-            ]
-        )
-        if not ok:
-            misses.append(
-                f"TPC-C-style: median {med(v):,.0f} tpmC-equivalent against 10k, with all five nodes sharing one laptop."
-            )
-    else:
-        failed = files("results/tpcc/failed-*")
-        R.append(
-            [
-                "TPC-C-style 10k tpmC-equivalent on 5 nodes",
-                "setup failed: a learner added by the rebalance never caught up; node logs committed"
-                if failed
-                else "no committed run",
-                status("notmeasured" if failed else "notrun"),
-            ]
-        )
-        if failed:
-            misses.append(
-                "TPC-C-style: not measured. The first run hung in cluster setup on a learner that never caught up; "
-                "a Raft fix for lost snapshots is being verified before a rerun."
-            )
-
-    lsm, duck, _ = columnar()
-    if lsm and duck:
-        d = {r["query"]: r for r in duck}
-        ratios = [
-            (r["query"], r["median_ms"] / d[r["query"]]["median_ms"])
-            for r in lsm
-            if r["query"] in d
-        ]
-        worst_q = max(ratios, key=lambda x: x[1])
-        ok = worst_q[1] <= 1.5
-        R.append(
-            [
-                "Tick aggregates within 1.5x of DuckDB on 1B rows",
-                f"worst query {worst_q[0]} at {worst_q[1]:.2f}x DuckDB's time",
-                status("met" if ok else "miss"),
-            ]
-        )
-        if not ok:
-            slow = [f"{q} {x:.2f}x" for q, x in ratios if x > 1.5]
-            misses.append(f"Columnar: slower than 1.5x DuckDB on {', '.join(slow)}.")
-    else:
-        R.append(
-            [
-                "Tick aggregates within 1.5x of DuckDB on 1B rows",
-                "no committed run",
-                status("notrun"),
-            ]
-        )
-
-    R.append(
-        ["10B rows under management", "not run (disk; see above)", status("notrun")]
-    )
-    R.append(
-        [
-            "Exchange and search engines run their suites on it, plus a 48 h soak",
-            "adapters not built yet",
-            status("pending"),
-        ]
-    )
-
-    bk = backups()
-    if bk:
-        m = [b["projected_1tib_minutes"]["backup"] for b in bk]
-        rm = [b["projected_1tib_minutes"]["restore"] for b in bk]
-        gib = bk[0]["backup"]["bytes"] / 2**30
-        ok = med(m) < 30 and med(rm) < 30
-        R.append(
-            [
-                "Backup and restore of 1 TB under 30 minutes",
-                (
-                    f"projected from {len(bk)} runs on {gib:.1f} GiB: backup median {med(m):.0f} min ({min(m):.0f} to {max(m):.0f}), restore median {med(rm):.0f} min"
-                    if len(bk) > 2
-                    else f"projected from {len(bk)} runs on {gib:.1f} GiB: backup "
-                    + " and ".join(f"{x:.0f}" for x in m)
-                    + " min, restore "
-                    + " and ".join(f"{x:.0f}" for x in rm)
-                    + " min"
-                )
-                + "".join(
-                    f"; run excluded: it started far above the quiet gate, and it was the only run to meet the target "
-                    f"({x['backup_mib_s']:.0f} MiB/s, {x['projected_1tib_minutes']['backup']:.0f} min projected)"
-                    for x in (load(rel(p)) for p in files("results/backup/excluded/*.json"))
-                ),
-                status("met" if ok else "miss"),
-            ]
-        )
-        if not ok:
-            misses.append(
-                f"Backup: 1 TiB projects to {med(m):.0f} min backup and {med(rm):.0f} min restore (medians) from a {gib:.1f} GiB measurement; {sum(x < 30 for x in m)} of {len(m)} backup runs projected under 30 minutes. A 1 TB run has not been done."
-            )
-    head = ["Roadmap target", "Measured", "Status"]
+    head = ["Target", "Measured", "Status"]
     return table(head, R, left=2), misses
 
 
+def ratio_cell(c: dict, how) -> str:
+    """A ratio over all rounds and its two order halves, rounded by `how`."""
+    return f"{how(c['all'], '.2f')}x ({how(c['num_first'], '.2f')} / {how(c['num_second'], '.2f')})"
+
+
+def order_verdict(c: dict, faster: str, slower: str, noise: float = 0.10) -> str:
+    """The laptop rerun's rule: the two order halves must agree, and a gap
+    under `noise` is within the noise even then."""
+    a, b = c["num_first"], c["num_second"]
+    if (a - 1) * (b - 1) <= 0:
+        return "the two orders disagree: no difference claimed"
+    if abs(c["all"] - 1) < noise:
+        return "within the noise"
+    return faster if c["all"] > 1 else slower
+
+
 def section_ycsb() -> str:
-    rows, wl, loads, scans = ycsb()
-    m = rows[0]["machine"]
-    body = []
-    for x in wl:
-        verdict = (
-            "within noise"
-            if x["overlap"]
-            else (
-                f"RocksDB {x['ratio']:.2f}x faster"
-                if x["ratio"] > 1
-                else f"this engine {1 / x['ratio']:.2f}x faster"
-            )
-        )
-        body.append(
-            [
-                x["w"],
-                f"{fk(med(x['lsm']))} ({fk(min(x['lsm']))} to {fk(max(x['lsm']))})",
-                f"{fk(med(x['rocks']))} ({fk(min(x['rocks']))} to {fk(max(x['rocks']))})",
-                verdict,
-                f"{x['p999'][0]:.0f} / {x['p999'][1]:.0f}",
-                f"{x['wamp'][0]:.2f} / {x['wamp'][1]:.2f}",
-                f"{x['samp'][0]:.2f} / {x['samp'][1]:.2f}",
-            ]
-        )
+    """The newest laptop YCSB A to F pass (KINDS["ycsb"]). Written for the
+    Dec 10 statistics-off rerun's summary; a newer pass in another shape
+    fails the build until this is rewritten for it."""
+    rows_path = newest("ycsb")[0]
+    d = Path(rows_path).parent
+    summ = load(f"{d}/summary.json")
+    shown("ycsb", rows_path, f"{d}/summary.json")
+    c = summ["comparisons"]
+    rows = []
+    for w in "abcdef":
+        t = c["lsm_over_off_throughput"][w]
+        p99 = c["lsm_over_off_read_p99"].get(w)
+        rows.append([
+            w.upper(),
+            ratio_cell(t, down),
+            order_verdict(t, "this engine faster", "RocksDB faster"),
+            ratio_cell(p99, up) if p99 else "no reads timed alone",
+            ratio_cell(c["off_over_on_throughput"][w], up),
+        ])
+    spread = summ["fastest_over_slowest_in_a_cell"]
+    out_md = f"{rel(d.parent)}/outcome.md"
     return (
-        "<h2>YCSB A to F against RocksDB</h2>"
-        "<p><strong>Unverified.</strong> RocksDB ran with its statistics on (<code>enable_statistics()</code>), a cost this engine does not pay. "
-        "On a Linux runner that cost made RocksDB several times slower (<code>results/fillbench/2026-12-10-rocksdb-runner/</code>); "
-        "on this laptop it is not measured, so the verdicts below do not compare the engines until a statistics-off rerun.</p>"
-        f"<p>{esc(m['cpu'])}, {m['ncpu']} cores, {int(m['mem_bytes']) // 2**30} GiB, macOS {esc(m['os'])}. "
-        f"{rows[0]['records']:,} records of {rows[0]['value_size']} B, {rows[0]['ops']:,} operations, {rows[0]['threads']} client threads, sync off, both engines in one binary. "
-        "Three runs per cell from a fresh load; median shown with the min-to-max range. "
-        "A gap is called real only when the two ranges do not overlap.</p>"
+        f"<h2>YCSB A to F against RocksDB, laptop ({recorded_date(rows_path)})</h2>"
+        "<p>The newest pass of all six workloads with both engines on the laptop: RocksDB with its statistics off and on, "
+        "6 rounds, each pair of engines in both orders. Each ratio is the median over all 6 rounds, with the rounds where the "
+        "numerator ran first and second in brackets. A difference counts only when both orders agree, and a gap under 10% "
+        f"is within the noise even then: runs of one arm in one cell varied by {down(spread['min'], '.2f')}x to {up(spread['max'], '.2f')}x. "
+        "This engine's ratios are rounded against it: its throughput down, its p99 up.</p>"
         + table(
-            [
-                "Workload",
-                "This engine ops/s",
-                "RocksDB ops/s",
-                "Verdict",
-                "p99.9 µs (this / RocksDB)",
-                "Write amp",
-                "Space amp",
-            ],
-            body,
+            ["Workload", "This engine / RocksDB, ops/s", "Verdict", "This engine / RocksDB, read p99", "RocksDB statistics off / on, ops/s"],
+            rows,
         )
-        + f"<p class=meta>The runs were made in a benchmark slot with other work on the laptop paused, but {box_swap()} and the records do not name the commit. "
-        f"Run-to-run spreads up to {max(max(spread(x['lsm']), spread(x['rocks'])) for x in wl) * 100:.0f}% mean only "
-        f"{', '.join(x['w'] for x in wl if not x['overlap']) or 'no workload'}'s gap is measurable.</p>"
-        + src(YCSB)
+        + f"<p class=meta>Machine and protocol in <a href='{REPO}/blob/{COMMIT}/{esc(out_md)}'><code>{esc(out_md)}</code></a>. "
+        "The README's generated table is the earlier Dec 3 pass, with RocksDB's statistics on.</p>"
+        + src(rows_path, f"{d}/summary.json")
     )
-
-
-def section_slot() -> str:
-    recs, noisy, foreign = slot_conditions()
-    if not recs:
-        return ""
-    worst = sorted(noisy, key=lambda x: -x[1])[:2]
-    f_rows = [[esc(step), when, esc(cmd), cpu, mem] for step, when, cmd, cpu, mem in foreign]
-    return (
-        "<h2>Benchmark slot of Dec 4: machine conditions</h2>"
-        f"<p>Every step of the slot (columnar, backup, compaction, TPC-C) has a record of the machine before and after it. "
-        f"<span class=miss>{len(noisy)} of {len(recs)} steps started with the 1-minute load above the 2.5 quiet gate</span>; the worst were "
-        + ", ".join(f"{esc(s)} ({l:.2f})" for s, l in worst)
-        + ". Foreign processes over 1 GB or 50% CPU recorded:</p>"
-        + table(["Step", "When", "Process", "CPU", "Memory"], f_rows, left=3)
-        + src("results/slot/")
-    )
-
-
-def backup_trend(excluded, bk) -> str:
-    """How backup and restore throughput moved across every run, excluded
-    first (the order they ran in), computed rather than written."""
-    runs = [load(rel(p)) for p in excluded] + bk
-    b = [x["backup_mib_s"] for x in runs]
-    r = [x["restore_mib_s"] for x in runs]
-    fell = lambda v: all(x > y for x, y in zip(v, v[1:]))  # noqa: E731
-    out = "Backup throughput fell from run to run; " if fell(b) else "Backup throughput did not fall from run to run; "
-    if fell(r):
-        return out + "restore's fell from run to run too." if fell(b) else out + "restore's fell from run to run."
-    if r[-1] > r[-2]:
-        return out + "restore's did not (it rose between the last two runs)."
-    return out + "restore's did not."
 
 
 def section_backup() -> str:
-    bk = backups()
-    if not bk:
-        return ""
-    excluded = files("results/backup/excluded/*.json")
-    first = len(excluded)
-    rows = [
-        [
-            f"run {i + 1 + first}",
-            f"{b['backup']['bytes'] / 2**30:.1f} GiB, {b['backup']['files']} files",
-            f"{b['backup_mib_s']:.0f}",
-            f"{b['verify']['bytes'] / b['verify']['secs'] / 2**20:.0f}",
-            f"{b['restore_mib_s']:.0f}",
-            f"{b['backup']['pause_secs'] * 1000:.0f} ms",
-            f"{b['projected_1tib_minutes']['backup']:.0f} / {b['projected_1tib_minutes']['restore']:.0f}",
-            quiet_note(f"backup-run{i + 1 + first}") or "quiet",
-        ]
-        for i, b in enumerate(bk)
-    ]
-    ex_note = ""
-    if excluded:
-        rec = slot_record("backup-run1")
-        x = load(rel(excluded[0]))
-        ex_note = (
-            f"<p class=meta>Run 1 is not used: {esc(quiet_note('backup-run1'))}, with "
-            f"{int(rec['before']['swap_used_mb']) / 1024:.1f} GiB of swap in use. It was the only run to meet the target "
-            f"({x['backup_mib_s']:.0f} MiB/s, {x['projected_1tib_minutes']['backup']:.0f} min projected for 1 TiB), so dropping it moves the result. "
-            "Its record is kept in results/backup/excluded/.</p>"
-        )
+    """The newest scored backup measurement (KINDS["backup"])."""
+    f = newest("backup")[0]
+    shown("backup", f)
+    sc = load(f)
+    row = sc["row_1tb"]
+    pm = row["projected_minutes"]
+    d = Path(f).parent
+    rows = [[
+        sc["n_rounds"],
+        sc["n_runners"],
+        down(sc["median_backup_mib_s"], ".0f"),
+        down(sc["median_restore_mib_s"], ".0f"),
+        f"{up(pm['backup'], '.0f')} / {up(pm['restore'], '.0f')}",
+        row["target_minutes"],
+        f"<span class=pending>{esc(row['status'])}</span>",
+    ]]
     return (
-        "<h2>Backup and restore</h2>"
-        "<p>Online backup of a 3B-row engine directory (about twice RAM, so it cannot all stay in the page cache; the key count scans the source just before the backup, and verify and restore read a backup just written, so some of those reads can be served from it) to the same SSD, then verify, restore, open the copy and compare key counts. "
-        "The 1 TiB times are projections from measured throughput: the laptop cannot hold 1 TB plus two copies.</p>"
+        f"<h2>Backup and restore ({recorded_date(f)})</h2>"
+        f"<p>{esc(row['label'][0].upper() + row['label'][1:])}. Rates are rounded down and minutes up.</p>"
         + table(
-            [
-                "Run",
-                "Data",
-                "Backup MiB/s",
-                "Verify MiB/s",
-                "Restore MiB/s",
-                "Writers paused",
-                "1 TiB min (backup / restore)",
-                "Machine",
-            ],
+            ["Rounds", "Runners", "Backup MiB/s, median", "Restore MiB/s, median", "1 TiB min, projected (backup / restore)", "Target min", "Row"],
             rows,
         )
-        + ex_note
-        + f"<p class=meta>{backup_trend(excluded, bk)} Each run writes about {2 * bk[0]['backup']['bytes'] / 1e9:.0f} GB (backup plus restore) to the same SSD; sustained writes slowing the SSD may explain backup's fall, but that has not been measured separately.</p>"
-        + src(*[rel(p) for p in files("results/backup/*.json") + excluded])
+        + "<p>It cannot conclude: " + "; ".join(esc(x) for x in row["cannot_conclude"]) + ".</p>"
+        + f"<p class=meta>Prediction, assumptions and verdicts: <a href='{REPO}/blob/{COMMIT}/{esc(rel(d))}/outcome.md'><code>{esc(rel(d))}/outcome.md</code></a>.</p>"
+        + src(f)
     )
 
 
-def load_time(x) -> str:
-    """A load time, unless the slot record says the step broke the swap rule."""
-    step = "columnar-duckdb-load" if x.get("system") == "duckdb" else "columnar-load"
-    rec = slot_record(step)
-    if rec and not rec["swap_growth_ok"]:
-        return f"not reported (swap grew {rec['swap_growth_mb']:,} MB during the step)"
-    return f"{x['load_secs']:.1f}"
-
-
 def section_compaction() -> str:
-    st = compaction_study()
-    if not st:
-        return ""
-    rocks = {c["workload"]: c for c in st if c["engine"] == "rocksdb"}
+    """The newest scored amplification study (KINDS["amplification"])."""
+    f = newest("amplification")[0]
+    shown("amplification", f)
+    claims = load(f)["claims"]
+    names = {
+        "primary": "the row: every configuration's cells within 1.20x",
+        "default_configuration": "the default configuration within 1.20x",
+        "write_at_1m": "write amplification at 1,000,000 operations within 1.20x",
+    }
     rows = []
-    for c in st:
-        r = rocks[c["workload"]]
-        name = "RocksDB" if c["engine"] == "rocksdb" else f"this engine, {c['threads']} thread{'s' if c['threads'] > 1 else ''}, {c['pick']}"
-        flag = f" (one run {c['sa_max']:.2f})" if c["sa_max"] > 1.5 * c["sa"] else ""
-        rows.append([
-            "load" if c["workload"] == "load" else c["workload"].upper(),
-            esc(name),
-            f"{c['wa']:.2f}",
-            f"{c['wa'] / r['wa']:.2f}x" if c["engine"] != "rocksdb" else "reference",
-            f"{c['sa']:.2f}{flag}",
-            fk(c["tp"]),
-            f"{c['p999']:.0f}",
-        ])
+    for k, c in claims.items():
+        failing = "; ".join(
+            f"{esc(x['workload'].upper())} {x['size']:,} {esc(x['config'])} {esc(x['figure'])}, largest {up(x['max'], '.3f')}x"
+            for x in c["cells"]
+        ) or "none"
+        rows.append([esc(names.get(k, k)), c["cells_scored"], failing, status("met" if c["met"] else "miss")])
+    d = Path(f).parent
     return (
-        "<h2>Compaction study</h2>"
-        "<p>Write and space amplification for each compaction configuration against RocksDB, three runs each, medians. "
-        "The target is within 20% of RocksDB's write and space amplification. Both engines ran slower than in the YCSB pass above "
-        "(the same SSD had just taken the backup runs), so compare the configurations with each other, not with that pass. "
-        "RocksDB ran with its statistics on, which slowed it; on a Linux runner its write and space amplification were the same with them off "
-        "(Dec 10, <code>results/compaction/2026-12-10-linux-statsoff/</code>).</p>"
-        + table(["Phase", "Configuration", "Write amp", "vs RocksDB", "Space amp", "ops/s", "p99.9 µs"], rows, left=2)
-        + src("results/compaction/ycsb.jsonl")
+        f"<h2>Write and space amplification against RocksDB ({recorded_date(f)})</h2>"
+        "<p>The newest scored study: this engine's write and space amplification over RocksDB's, statistics off, on hosted runners. "
+        "Ratios are rounded up.</p>"
+        + table(["Claim", "Cells scored", "Failing cells", "Verdict"], rows, left=3)
+        + f"<p class=meta>Prediction, jobs and every ratio: <a href='{REPO}/blob/{COMMIT}/{esc(rel(d))}/outcome.md'><code>{esc(rel(d))}/outcome.md</code></a>.</p>"
+        + src(f)
     )
 
 
 def section_tpcc() -> str:
-    tp = tpcc()
-    failed = files("results/tpcc/failed-*")
-    if not tp and failed:
-        return (
-            "<h2>TPC-C-style workload</h2>"
-            "<p class=miss>Not measured.</p><p>The first run hung during cluster setup: "
-            "a learner added by the rebalance never caught up and the admin client gave up. The likely cause is a Raft liveness gap: "
-            "a leader that sent a snapshot waited for its acknowledgement with nothing to resend a lost one. "
-            "A fix with a test is being verified; TPC-C will be rerun after it lands.</p>"
-            + src(*[rel(p) for p in failed])
-        )
-    if not tp:
-        return ""
-    rows = [
-        [
-            f"seed run {i + 1}",
+    """The newest TPC-C-style runs on the laptop (KINDS["tpcc-laptop"]),
+    then the newest runner baseline."""
+    fs = [f for f in newest("tpcc-laptop") if re.search(r"/scored/[^/]+/\d+\.json$", f)]
+    shown("tpcc-laptop", *fs)
+    rows, by_arm = [], {}
+    for f in fs:
+        t = load(f)
+        run = Path(f).parent.name
+        by_arm.setdefault(run.split("-")[0].upper(), []).append(t["tpmc_equivalent"])
+        rows.append([
+            run,
             t["nodes"],
-            t["shards"],
-            t["warehouses"],
             t["terminals"],
             f"{t['tpmc_equivalent']:,.0f}",
-            f"{t['transactions_per_sec']:,.0f}",
+            f"{t['transactions_per_sec']:,.2f}",
             t["unknown_outcomes"],
             len(t["consistency_violations"]),
             "on" if t["fsync"] else "off",
-        ]
-        for i, t in enumerate(tp)
-    ]
+        ])
+    d = Path(fs[0]).parent.parent.parent
+    meds = ", ".join(f"{arm} {down(med(v), ',.0f')}" for arm, v in sorted(by_arm.items()))
     return (
-        "<h2>TPC-C-style workload</h2>"
-        "<p>New-order, payment, order-status, delivery and stock-level mix over cross-shard transactions, all nodes as local processes on one laptop. "
-        "This is a tpmC-equivalent from this harness, not an audited tpmC. After each run the TPC-C consistency conditions are checked.</p>"
+        f"<h2>TPC-C-style workload on the laptop ({recorded_date(fs[0])})</h2>"
+        "<p>New-order, payment, order-status, delivery and stock-level mix over cross-shard transactions, all nodes as local "
+        "processes on one laptop. This is a tpmC-equivalent from this harness, not an audited tpmC; after each run the TPC-C "
+        f"consistency conditions are checked. Medians by arm (rounded down): {meds}. "
+        f"What each arm is: <a href='{REPO}/blob/{COMMIT}/{esc(rel(d))}/outcome.md'><code>{esc(rel(d))}/outcome.md</code></a>.</p>"
         + table(
-            [
-                "Run",
-                "Nodes",
-                "Shards",
-                "Warehouses",
-                "Terminals",
-                "tpmC-equiv.",
-                "Txn/s",
-                "Unknown outcomes",
-                "Consistency violations",
-                "fsync",
-            ],
+            ["Run", "Nodes", "Terminals", "tpmC-equiv.", "Txn/s", "Unknown outcomes", "Consistency violations", "fsync"],
             rows,
         )
-        + src(*[rel(p) for p in files("results/tpcc/*.json")])
+        + src(*fs)
         + section_tpcc_runner()
     )
 
@@ -1035,74 +662,58 @@ def section_tpcc_runner() -> str:
         for cfg, r in runs
     ]
     d = rel(files("results/tpcc/*-runner-fsync/baseline-*")[-1])
+    shown("tpcc-runner", *[rel(p) for p in files(f"{d}/*/*.json")])
     return (
-        "<h3>fsync on and off on one GitHub runner</h3>"
+        f"<h3>fsync on and off on one GitHub runner ({recorded_date(d)})</h3>"
         "<p>The same workload (5 nodes, 10 warehouses) on one 4-vCPU runner, fsync on and off alternating. "
         "The runner's disk completes a 4 KiB append and fsync in about a quarter of a millisecond (probe in the source directory); "
-        "the laptop above pays a full cache flush per sync.</p>"
+        "the laptop pays a full cache flush per sync.</p>"
         + table(["Run", "fsync", "Terminals", "tpmC-equiv.", "Txn/s", "Unknown outcomes", "Consistency violations"], rows)
         + src(d)
     )
 
 
 def section_columnar() -> str:
-    lsm, duck, loads = columnar()
-    if not (lsm and duck):
-        return ""
-    d = {r["query"]: r for r in duck}
-    rows = []
-    for r in lsm:
-        q = d.get(r["query"])
-        if not q:
-            continue
-        same = norm_result(r["result"]) == norm_result(q["result"])
-        rows.append(
-            [
-                r["query"],
-                esc(r.get("what", "")),
-                f"{r['median_ms']:.1f}",
-                f"{q['median_ms']:.1f}",
-                f"<span class=miss>{r['median_ms'] / q['median_ms']:.2f}x (missed)</span>"
-                if r["median_ms"] / q["median_ms"] > 1.5
-                else f"<span class=met>{r['median_ms'] / q['median_ms']:.2f}x</span>",
-                "yes" if same else "<span class=miss>no</span>",
-            ]
+    """The newest columnar pass (KINDS["columnar"]): every step's query
+    medians, one column per step, and q4 against DuckDB."""
+    fs = newest("columnar")
+    shown("columnar", *fs)
+    steps = {}
+    for f in fs:
+        step = Path(f).parent.name
+        steps[step] = {r["query"]: r for r in jsonl(f)}
+    order = sorted(steps, key=lambda k: (not k.startswith("L"), not k.startswith("S"), k))
+    label = {}
+    for k in order:
+        r0 = next(iter(steps[k].values()))
+        label[k] = "DuckDB" if r0.get("system") == "duckdb" else ("engine, statistics " + ("on" if r0.get("use_stats") else "off"))
+    queries = sorted({q for st in steps.values() for q in st})
+    eng = [k for k in order if label[k] == "engine, statistics off"]
+    duck = [k for k in order if label[k] == "DuckDB"]
+
+    def same(q):
+        want = {json.dumps(norm_result(steps[k][q]["result"])) for k in duck if q in steps[k]}
+        got = {json.dumps(norm_result(steps[k][q]["result"])) for k in order if k not in duck and q in steps[k]}
+        return "yes" if len(want) == 1 and got <= want else "<span class=miss>no</span>"
+
+    rows = [[q] + [f"{steps[k][q]['median_ms']:g}" if q in steps[k] else "" for k in order] + [same(q)] for q in queries]
+    q4 = ""
+    if eng and duck and all("q4" in steps[k] for k in eng + duck):
+        r = max(steps[k]["q4"]["median_ms"] for k in eng) / min(steps[k]["q4"]["median_ms"] for k in duck)
+        q4 = (
+            f"<p>q4 with statistics off, the slower engine pass over the faster DuckDB pass: {up(r, '.2f')}x "
+            f"(target 1.5x, rounded up).</p>"
         )
-    lr = [x for x in loads if x and x.get("rows")]
-    lt = ""
-    if lr:
-        lt = table(
-            ["System", "Rows", "Load s", "Bytes/row"],
-            [
-                [
-                    x.get("system", "lsm-columnar"),
-                    f"{x['rows']:,}",
-                    load_time(x),
-                    f"{x.get('on_disk_bytes_per_row', x.get('bytes_per_row', 0)):.2f}",
-                ]
-                for x in lr
-            ],
-        )
+    d = Path(fs[0]).parent.parent.parent
     return (
-        "<h2>Columnar tick queries against DuckDB</h2>"
-        "<p>The same 1B synthetic tick rows loaded into the engine's columnar chunks and into DuckDB; five aggregate queries, five timed runs each after a warm-up, median shown. Both systems must return the same answer.</p>"
-        + table(
-            ["Query", "What", "This engine ms", "DuckDB ms", "Ratio", "Same answer"],
-            rows,
-            left=2,
-        )
-        + lt
-        + "".join(
-            f"<p class=meta>{esc(label)}: {esc(n)}.</p>"
-            for label, n in (
-                ("DuckDB queries", quiet_note("columnar-duckdb")),
-                ("This engine's queries with statistics", quiet_note("columnar-lsm-stats")),
-                ("This engine's queries without statistics", quiet_note("columnar-lsm-nostats")),
-            )
-            if n
-        )
-        + ("<p class=meta>Both systems' queries ran in the same noisy window, so the ratios stand with that caveat.</p>" if quiet_note("columnar-duckdb") else "")
-        + src(*[rel(p) for p in files("results/columnar/*")])
+        f"<h2>Columnar tick queries against DuckDB ({recorded_date(fs[0])})</h2>"
+        "<p>The newest pass over the same 1B synthetic tick rows in the engine's columnar chunks and in DuckDB: median query time "
+        "in ms over each step's timed runs, steps in the order of the columns.</p>"
+        + table(["Query"] + [f"{k} ({label[k]})" for k in order] + ["Same answer as DuckDB"], rows)
+        + q4
+        + f"<p class=meta>What each query asks, the steps' machine records and the predictions: "
+        f"<a href='{REPO}/blob/{COMMIT}/{esc(rel(d))}/outcome.md'><code>{esc(rel(d))}/outcome.md</code></a>.</p>"
+        + src(*fs)
     )
 
 
@@ -1123,7 +734,7 @@ def section_correctness() -> str:
             [
                 f"{r['params']['duration_s']} s",
                 r["params"]["seed"],
-                len(r.get("nemesis_schedule", [])),
+                sum(nemesis_counts.kind(e["action"]) == "fault" for e in r.get("nemesis_schedule", [])),
                 f"{r['stats']['txn_committed']:,}",
                 f"{r['txn']['si_summary']['reads_checked']:,}" if r["txn"]["si_summary"] else "stopped at the first anomaly",
                 f"{r['txn']['final_total']} / {r['txn']['expected_total']}",
@@ -1135,6 +746,7 @@ def section_correctness() -> str:
         ]
         parts.append(
             "<h3>Transactional Jepsen runs (real processes, kill / pause / partition / stall)</h3>"
+            "<p>Faults counts the injected faults (a kill, a pause, a partition, a disk stall, a clock step), not the recoveries that end them.</p>"
             + table(
                 [
                     "Length",
@@ -1315,9 +927,13 @@ def section_dst() -> str:
 def build(out: Path, commit: str) -> Path:
     global COMMIT
     COMMIT = commit
+    SHOWN.clear()
+    heading, _ = readme_status()
+    road, road_misses = roadmap_table()
     card, misses = scorecard()
     miss_html = (
         "<h2>What it misses</h2><ul>"
+        + "".join(f"<li>{md_inline(m)}</li>" for m in road_misses)
         + "".join(f"<li>{esc(m)}</li>" for m in misses)
         + "</ul>"
     )
@@ -1328,14 +944,17 @@ def build(out: Path, commit: str) -> Path:
         f"<style>{STYLE}</style></head><body>"
         "<h1>storage-engine: results</h1>"
         "<p>A storage engine written from scratch in Rust: LSM tree, Raft replication, range sharding, MVCC with cross-shard snapshot-isolation transactions, a SQL subset and a columnar path for tick data. "
-        f"Every number below is computed from JSON committed in <a href='{REPO}'>the repository</a> at <code>{esc(commit[:10])}</code>; the sentences around the numbers, such as the suspected cause of a bug, are written by hand and follow the README.</p>"
-        "<h2>Roadmap scorecard</h2>"
+        f"The roadmap table is the README's at <code>{esc(commit[:10])}</code>, whose every number CI checks against files committed in <a href='{REPO}'>the repository</a>; "
+        "every other number below is computed from those files, and each section shows the newest result of its kind, dated in its heading. "
+        "The sentences around the numbers, such as the suspected cause of a bug, are written by hand and follow the README.</p>"
+        f"<h2>Roadmap status</h2><p class=meta>{md_inline(heading.rstrip(':. '))}.</p>"
+        + road
+        + "<h2>Fault-injection targets</h2>"
         + card
         + miss_html
         + section_ycsb()
         + section_columnar()
         + section_tpcc()
-        + section_slot()
         + section_backup()
         + section_compaction()
         + section_dst()
