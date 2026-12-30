@@ -1928,6 +1928,8 @@ fn one_workload(args: &Args, wl: &str, run_index: usize) {
         "align_outputs": (args.engine == "lsm").then_some(args.align_outputs),
         "score_less_in_flight": (args.engine == "lsm").then(|| lsm_options(args).score_less_in_flight),
         "rocksdb_stats": rocksdb_stats_field(args),
+        "memtable_mib": args.memtable_mib,
+        "cache_mib": args.cache_mib,
         "machine": machine(),
         "load": {
             "order": args.load_order,
@@ -2145,6 +2147,11 @@ fn run_existing(
             "dir_files": files,
         },
     });
+    // The settings a fresh row names, set here because the macro above is
+    // at the compiler's expansion limit.
+    rec["rocksdb_stats"] = json!(rocksdb_stats_field(args));
+    rec["memtable_mib"] = json!(args.memtable_mib);
+    rec["cache_mib"] = json!(args.cache_mib);
     if args.settle_after_run {
         rec["engine_stats"] = store.extra();
         let t = Instant::now();
@@ -3052,10 +3059,15 @@ mod tests {
     /// records of 100 B, 2 threads, 1 MiB memtables), then `extra`, its row
     /// written to `json`. No `--ops`, so `extra` can bound the run by time.
     fn small(d: &Path, json: &Path, extra: &[&str]) -> Args {
+        small_for("lsm", d, json, extra)
+    }
+
+    /// `small` for either engine.
+    fn small_for(engine: &str, d: &Path, json: &Path, extra: &[&str]) -> Args {
         let mut a = vec![
             "ycsb",
             "--engine",
-            "lsm",
+            engine,
             "--records",
             "20000",
             "--threads",
@@ -3079,12 +3091,19 @@ mod tests {
     /// with `load_extra`, then copied to where an `--existing` run of `wl`
     /// opens it. Returns the load's row.
     fn loaded_for(d: &Path, wl: &str, load_extra: &[&str]) -> Value {
+        loaded_for_engine("lsm", d, wl, load_extra)
+    }
+
+    /// `loaded_for` for either engine.
+    fn loaded_for_engine(engine: &str, d: &Path, wl: &str, load_extra: &[&str]) -> Value {
         let json = d.join("load.json");
         let mut extra = vec!["--keep"];
         extra.extend(load_extra);
-        one_workload(&small(d, &json, &extra), "load", 0);
-        let (from, to) = (d.join("lsm-load"), d.join(format!("lsm-{wl}")));
-        assert!(from.join("MANIFEST").exists());
+        one_workload(&small_for(engine, d, &json, &extra), "load", 0);
+        let from = d.join(format!("{engine}-load"));
+        let to = d.join(format!("{engine}-{wl}"));
+        // The copy must pass for a loaded database of its engine.
+        assert_eq!(existing_missing(engine, &from), None);
         std::fs::create_dir_all(&to).unwrap();
         for e in std::fs::read_dir(&from).unwrap() {
             let e = e.unwrap();
@@ -3952,6 +3971,52 @@ mod tests {
             let mut fresh = args.clone();
             fresh.existing = false;
             assert_eq!(existing_misuse(&fresh, "a"), None, "{engine}");
+        }
+    }
+
+    /// A row of an `--existing` run names the settings a fresh row names:
+    /// RocksDB's statistics level (null for this engine, as in a fresh
+    /// row) and the memtable and block cache sizes, which both kinds of
+    /// row record for both engines.
+    #[test]
+    fn an_existing_row_records_the_settings_a_fresh_row_does() {
+        let d = tempfile::tempdir().unwrap();
+        loaded_for(d.path(), "a", &[]);
+        let json = d.path().join("run.json");
+        let extra = ["--existing", "--ops", "2000", "--cache-mib", "8"];
+        one_workload(&small(d.path(), &json, &extra), "a", 0);
+        let existing = first_row(&json);
+        let json = d.path().join("fresh.json");
+        one_workload(&small(d.path(), &json, &["--ops", "100"]), "a", 0);
+        let fresh = first_row(&json);
+        for (r, cache_mib) in [(&existing, 8), (&fresh, 256)] {
+            // The key is there, and null for this engine.
+            assert_eq!(r.get("rocksdb_stats"), Some(&Value::Null), "{r}");
+            assert_eq!(r["memtable_mib"], 1, "{r}");
+            assert_eq!(r["cache_mib"], cache_mib, "{r}");
+        }
+        assert_eq!(existing["existing"], true);
+        assert!(fresh.get("existing").is_none());
+    }
+
+    /// The same for RocksDB, where the level is a value: a database
+    /// loaded and kept, copied, and run on with `--existing`.
+    #[cfg(feature = "rocksdb-bench")]
+    #[test]
+    fn a_rocksdb_row_of_an_existing_run_records_its_statistics_level() {
+        for level in ["off", "on"] {
+            let d = tempfile::tempdir().unwrap();
+            let stats = ["--rocksdb-stats", level];
+            loaded_for_engine("rocksdb", d.path(), "a", &stats);
+            let json = d.path().join("run.json");
+            let extra = ["--existing", "--ops", "2000", "--rocksdb-stats", level];
+            one_workload(&small_for("rocksdb", d.path(), &json, &extra), "a", 0);
+            let r = first_row(&json);
+            assert_eq!(r["existing"], true, "{level}");
+            assert_eq!(r["rocksdb_stats"], level, "{r}");
+            assert_eq!(r["memtable_mib"], 1, "{r}");
+            assert_eq!(r["cache_mib"], 256, "{r}");
+            assert_eq!(r["run"]["ops"], 2000, "{r}");
         }
     }
 
