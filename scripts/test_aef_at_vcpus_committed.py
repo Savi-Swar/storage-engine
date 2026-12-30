@@ -522,17 +522,20 @@ class Committed(unittest.TestCase):
             a, b = how(min(v), ".2f") + "x", how(max(v), ".2f") + "x"
             return a if a == b else f"{a} to {b}"
 
-        cells4 = [c for x in self.jobs.values() for n, c in x["cells"].items() if n.endswith("4")]
+        cells4 = [
+            c
+            for x in self.jobs.values()
+            for n, c in x["cells"].items()
+            if n.endswith("4")
+        ]
         lo = down(min(c["run_secs"]["min"] for c in cells4), ".0f")
         hi = up(max(c["run_secs"]["max"] for c in cells4), ".0f")
         rm = self.scored["roadmap"]
         self.assertIn(
-            f"On A, E and F at 4 threads ({len(ORDER)} more runners, run phases of {lo} to {hi} s at 4 threads), RocksDB's ops/s was within 1.5x of this engine's in every job: "
+            f"On A, E and F at 4 threads (Dec 17 at commit {self.scored['commit'][:7]}, {len(ORDER)} more runners, run phases of {lo} to {hi} s at 4 threads), RocksDB's ops/s was within 1.5x of this engine's in every job: "
             f"this engine ran A at {rg([A6a, A6b], 'A4', 'rate')} RocksDB's on the Xeon 6975P-C and {rg([A77], 'A4', 'rate')} on an AMD EPYC 7763, "
             f"E at {rg([E6], 'E4', 'rate')} on the Xeon 6975P-C and {rg([E83], 'E4', 'rate')} on a Xeon Platinum 8370C, "
             f"and F at {rg([F6], 'F4', 'rate')} on the Xeon 6975P-C and {rg([F74], 'F4', 'rate')} on an AMD EPYC 9V74. "
-            f"With B, C and D, RocksDB is therefore within 1.5x of this engine's ops/s on every YCSB workload at threads = vCPUs on these CPU models, "
-            f"the lowest ratio {down(rm['lowest']['ratio'], '.2f')}x (B on the Xeon 6975P-C, RocksDB at {up(rm['lowest']['rocksdb_over_this'], '.2f')} times this engine's rate). "
             f"This engine's A read p99 was {rg([A6a, A6b], 'A4', 'read_p99')} RocksDB's on the Xeon 6975P-C, higher beyond the noise, "
             f"and {rg([A77], 'A4', 'read_p99')} on the EPYC 7763, no difference beyond that cell's {self.c4(A77)['floors']['read_p99']:.0%} floor",
             readme,
@@ -541,6 +544,11 @@ class Committed(unittest.TestCase):
             "([B and D at 4 threads](results/2026-12-16-bd-at-vcpus/outcome.md)). On A, E and F at 4 threads",
             readme,
         )
+        # The Dec 30 rerun on main replaced the "lowest ratio" sentence; this
+        # run's lowest stays in its outcome.md and scored.json.
+        self.assertEqual(rm["lowest"]["workload"], "B")
+        self.assertIn(f"{down(rm['lowest']['ratio'], '.2f')}x", "0.88x")
+        self.assertNotIn("With B, C and D, RocksDB is therefore within 1.5x", readme)
 
     def test_the_audit_row(self):
         audit = (ROOT / "docs/rocksdb-build-audit.md").read_text()
