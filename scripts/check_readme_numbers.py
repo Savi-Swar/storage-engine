@@ -175,8 +175,80 @@ def amp_apart(directory, field):
     )
 
 
+# Rounding rule (Dec 30): every figure is rounded against this engine,
+# never to its favour. f(), k() and round() round to nearest, so a check
+# whose f()/k()/round() drops digits fails unless its expression is one of
+# the checks audited on Dec 30 (scripts/rounding_audited.json). New checks
+# pick a direction with down() or up().
+_LOSSY = []
+
+
+def _lost(x, shown, scale="1"):
+    """True if `shown` (a formatted number) is not exactly x * scale."""
+    from decimal import Decimal, InvalidOperation
+
+    if isinstance(x, bool) or not isinstance(x, (int, float)):
+        return False
+    try:
+        return Decimal(shown.replace(",", "").rstrip("%")) != Decimal(repr(x)) * Decimal(scale)
+    except InvalidOperation:
+        return False
+
+
 def f(x, spec):
-    return format(x, spec)
+    out = format(x, spec)
+    if _lost(x, out, "100" if spec.endswith("%") else "1"):
+        _LOSSY.append((x, spec, out))
+    return out
+
+
+def k(x):
+    out = report.fmt_k(x)
+    kilo = out.endswith("k")
+    if _lost(x, out[:-1] if kilo else out, "0.001" if kilo else "1"):
+        _LOSSY.append((x, "k", out))
+    return out
+
+
+def round_(x, n=None):
+    out = round(x, n)
+    if out != x:
+        _LOSSY.append((x, f"round {n}", out))
+    return out
+
+
+def _directed(x, spec, rounding):
+    """format(x, spec) with the last shown digit rounded one way, not to
+    the nearest. Fixed-point specs ('.2f', ',.0f', '.1%') only."""
+    from decimal import Decimal
+
+    m = re.fullmatch(r"(,?)\.(\d+)([f%])", spec)
+    if not m:
+        raise ValueError(f"down()/up() take a fixed-point spec, not {spec!r}")
+    d = Decimal(repr(float(x)))
+    if m.group(3) == "%":
+        d *= 100
+    q = d.quantize(Decimal(1).scaleb(-int(m.group(2))), rounding=rounding)
+    return format(q, m.group(1) + "." + m.group(2) + "f") + ("%" if m.group(3) == "%" else "")
+
+
+def down(x, spec):
+    """x shown to the spec's places, rounded toward minus infinity. The
+    README rounds against this engine, never in its favour: down() is for a
+    figure where larger favours this engine (its throughput, its rate over
+    RocksDB's, a speedup), whether above or below 1."""
+    from decimal import ROUND_FLOOR
+
+    return _directed(x, spec, ROUND_FLOOR)
+
+
+def up(x, spec):
+    """x shown to the spec's places, rounded toward plus infinity: for a
+    figure where larger is worse for this engine (its latencies, times,
+    sizes, costs and amplification, or their ratio over RocksDB's)."""
+    from decimal import ROUND_CEILING
+
+    return _directed(x, spec, ROUND_CEILING)
 
 
 def ticks(rows, field=None):
@@ -189,6 +261,23 @@ def ticks(rows, field=None):
     if not recs:
         raise ValueError(f"no tickload report with {rows} rows")
     return [get(r, field) for r in recs] if field else recs
+
+
+def span(lo, hi, how, spec=".2f", unit="x"):
+    """A range "1.21x to 1.42x" with both ends rounded by `how` (down or
+    up), or one figure "1.29x" when the rounded ends are equal."""
+    a, b = how(lo, spec), how(hi, spec)
+    return a + unit if a == b else a + unit + " to " + b + unit
+
+
+def kdown(x):
+    """report.fmt_k (thousands as "123k"), rounded down."""
+    return down(x / 1000, ".0f") + "k" if x >= 10_000 else down(x, ".0f")
+
+
+def kup(x):
+    """report.fmt_k, rounded up."""
+    return up(x / 1000, ".0f") + "k" if x >= 10_000 else up(x, ".0f")
 
 
 HELPERS = {
@@ -211,10 +300,15 @@ HELPERS = {
     "amp_study_medians": amp_study_medians,
     "amp_study_ratios": amp_study_ratios,
     "median": report.median,
-    "round": round,
+    "round": round_,
     "float": float,
-    "k": report.fmt_k,
+    "k": k,
     "f": f,
+    "down": down,
+    "up": up,
+    "span": span,
+    "kdown": kdown,
+    "kup": kup,
     "min": min,
     "max": max,
     "len": len,
@@ -270,6 +364,31 @@ def check_generated_block(text, manifest, errors):
             f"generated YCSB block differs from scripts/report.py {src}; "
             f"regenerate with: python3 -I scripts/report.py {src} --readme README.md"
         )
+
+
+def expr_key(expr):
+    """A short hash of a check's expression, for scripts/rounding_audited.json."""
+    import hashlib
+
+    return hashlib.sha256(" ".join(expr.split()).encode()).hexdigest()[:16]
+
+
+def load_audited():
+    path = ROOT / "scripts/rounding_audited.json"
+    return set(json.loads(path.read_text())["exprs"]) if path.exists() else set()
+
+
+AUDITED = load_audited()
+AUDITED_USED = set()
+
+
+def stale_audited(audited, used):
+    """Entries of scripts/rounding_audited.json that no check needs now."""
+    return [
+        f"scripts/rounding_audited.json: {key} matches no check that rounds "
+        "to the nearest any more; remove it (the list only shrinks)"
+        for key in sorted(audited - used)
+    ]
 
 
 def evaluate(expr):
@@ -331,11 +450,21 @@ def check_claims(text, claims, label, region, errors):
                 continue
             if "expr" in c:
                 n_exprs += 1
+                _LOSSY.clear()
                 try:
                     got = evaluate(c["expr"])
                 except Exception as e:  # noqa: BLE001
                     errors.append(f"{value!r}: {c['expr']} raised {e!r}")
                     continue
+                key = expr_key(c["expr"])
+                if _LOSSY and key in AUDITED:
+                    AUDITED_USED.add(key)
+                elif _LOSSY:
+                    x, how, shown = _LOSSY[0]
+                    errors.append(
+                        f"{value!r}: rounds {x!r} to the nearest ({how} -> {shown!r}); "
+                        "round against this engine with down() or up()"
+                    )
                 if got != value:
                     errors.append(
                         f"README says {value!r}, data says {got!r}: {c['expr']}"
@@ -370,11 +499,16 @@ def check_claims(text, claims, label, region, errors):
 def main():
     readme = Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / "README.md"
     manifest = json.loads(read("scripts/readme_numbers.json"))
-    errors, n_checks, n_exprs = check(readme.read_text(), manifest)
+    text = readme.read_text()
+    errors, n_checks, n_exprs = check(text, manifest)
     for entry in manifest.get("other_files", []):
         a, b = check_other(entry["path"], read(entry["path"]), entry, errors)
         n_checks += a
         n_exprs += b
+    errors += stale_audited(AUDITED, AUDITED_USED)
+    import result_kinds  # here, not at the top: scripts/build_site.py imports this module
+
+    errors += [f"older result cited undated: {e}" for e in result_kinds.stale_citations(text, manifest["claims"])]
     if errors:
         print(f"{len(errors)} README number problem(s):")
         for e in errors:
