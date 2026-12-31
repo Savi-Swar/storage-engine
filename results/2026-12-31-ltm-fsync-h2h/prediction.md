@@ -214,6 +214,8 @@ new prediction with another limit is written.
   larger block cache.
 - Loads in key order give both engines a tidy tree. Only the L fills build
   one by random writes under the limit.
+- A load in key order keeps its key list in memory, 16 bytes a record. No
+  load is under the limit or scored, so no measured run holds that list.
 - YCSB's zipfian keys keep most reads on few blocks. A uniform draw would be
   harder; it, D, E and F are not run.
 - One database per engine per job: a write cell changes it for later rounds,
