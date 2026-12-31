@@ -902,6 +902,123 @@ class Unscored(Fixture):
         self.assertAlmostEqual(min(secs), 25.152951551)
 
 
+class Exact(Fixture):
+    """Figures set to exact values after the summary: the rules at their
+    bounds, and the addendum's reporting lines (verifier read of 42d1caa)."""
+
+    def set(self, values):
+        """values: {(job, key): [o_first value, l_first value]} on W4."""
+        real = self.s.summary
+
+        def fake(d, w):
+            out = real(d, w)
+            for (job, key), vals in values.items():
+                if d.name == job:
+                    r = out["cells"][f"{w}4"]["ratios"][key]
+                    for o, x in zip(self.s.ORDERS, vals):
+                        r[o] = x
+            return out
+
+        self.s.summary = fake
+
+    def preds(self):
+        return self.s.score()["predictions"]
+
+    # Addendum A2: unscored cells.
+    def test_unscored_cells_at_the_z1_and_z2_bounds_are_not_outside(self):
+        self.eighteen()
+        self.s.UNSCORED_BELOW = 26.0  # B is unscored
+        lo = self.s.WITHIN_MIN
+        self.set({("2B", "rate"): [lo, 1.0], ("3B", "rate"): [self.s.LOWEST_MIN, 1.0]})
+        r = self.s.score()
+        un = {x["job"]: x["outside"] for x in r["workloads"]["B"]["unscored"]}
+        self.assertEqual((un["2B"]["Z1"], un["2B"]["Z2"]), (False, True))
+        self.assertEqual((un["3B"]["Z1"], un["3B"]["Z2"]), (False, False))
+        # Each prediction carries its own bound's list.
+        p = r["predictions"]
+        self.assertEqual(p["Z1"]["unscored_outside"], [])
+        self.assertEqual(p["Z2"]["unscored_outside"], ["2B"])
+
+    def test_an_unscored_read_tail_is_outside_z6_if_either_order_is(self):
+        self.eighteen()
+        self.s.UNSCORED_BELOW = 26.0
+        top = self.s.READ_P99_MAX
+        self.set({("2B", "read_p99"): [top * 0.5, top * 1.1], ("3B", "read_p99"): [top, top * 0.5]})
+        un = {x["job"]: x["outside"] for x in self.s.score()["workloads"]["B"]["unscored"]}
+        self.assertEqual((un["2B"]["Z6"], un["3B"]["Z6"]), (True, False))
+
+    def test_a_scored_cell_is_never_listed_as_unscored(self):
+        self.eighteen()
+        r = self.s.score()
+        self.assertEqual({w: v["unscored"] for w, v in r["workloads"].items()},
+                         {w: [] for w in "ABCDEF"})
+        self.s.UNSCORED_BELOW = 26.0
+        r = self.s.score()
+        self.assertEqual([w for w, v in r["workloads"].items() if v["unscored"]], ["B"])
+        self.assertEqual(sorted(x["job"] for x in r["workloads"]["B"]["unscored"]), ["1B", "2B", "3B"])
+
+    def test_the_outcome_rounds_against_this_engine(self):
+        self.eighteen()
+        self.s.UNSCORED_BELOW = 26.0
+        rows = {line.split(" | ")[0][2:]: line for line in self.s.outcome(self.s.score())[2:]}
+        # A's margin is its W4 floor, 17.63%: up to 17.7%, never 17.6%.
+        self.assertIn("| up to 17.7% |", rows["A"])
+        # B's shortest run phase is 25.153 s: 25.1 s; its ratios 1.0251 and
+        # 1.0444: 1.02 (down) to 1.05 (up).
+        self.assertIn("shortest run phase 25.1 s", rows["B"])
+        self.assertIn("): 1.02 to 1.05, inside every bound", rows["B"])
+
+    def test_a_replacement_needs_three_of_each_in_the_first_eighteen(self):
+        for rd in (1, 2, 3):
+            for w in "ABCDEF":
+                self.job("A" if (rd, w) == (3, "F") else w, name=f"{rd}{w}", link=True)
+        self.assertEqual(self.s.replacement("A"),
+                         "the first jobs in dispatched.txt are not 3 of each of A to F")
+
+    # Rules of the text as first pushed.
+    def test_z4_needs_every_ratio_within_the_margin(self):
+        self.eighteen()
+        self.s.DEC30["A"] = dict(self.s.DEC30["A"], median=1.0, floor=0.5)
+        self.set({("1A", "rate"): [1.0, 1.6]})
+        z4 = {x["job"]: x for x in self.preds()["Z4"]["jobs"]}
+        self.assertIs(z4["1A"]["held"], False)
+
+    def test_z4_compares_with_dec30s_median(self):
+        self.eighteen()
+        self.s.DEC30["A"] = dict(self.s.DEC30["A"], ratios=[0.1, 5.0], median=1.0, floor=0.5)
+        self.set({("1A", "rate"): [1.0, 1.0]})
+        z4 = {x["job"]: x for x in self.preds()["Z4"]["jobs"]}
+        self.assertEqual(z4["1A"]["over_dec30"], [1.0, 1.0])
+        self.assertIs(z4["1A"]["held"], True)
+
+    # Each rule at its bound holds.
+    def test_z1_and_z2_at_their_bounds(self):
+        self.eighteen()
+        self.set({("1A", "rate"): [self.s.WITHIN_MIN, 0.85]})
+        self.assertIs(self.preds()["Z1"]["held"], True)
+        self.set({("1A", "rate"): [self.s.LOWEST_MIN, 0.85]})
+        self.assertIs(self.preds()["Z2"]["held"], True)
+
+    def test_z3_at_both_ends_of_the_band(self):
+        self.eighteen()
+        lo, hi = self.s.BANDS["E"]
+        self.set({("1E", "rate"): [lo, hi]})
+        z3 = self.preds()["Z3"]["workloads"]["E"]
+        self.assertEqual((z3["range"]["min"], z3["range"]["max"], z3["inside"]), (lo, hi, True))
+
+    def test_z4_at_the_margin(self):
+        self.eighteen()
+        self.s.DEC30["A"] = dict(self.s.DEC30["A"], median=1.0, floor=0.5)
+        self.set({("1A", "rate"): [1.5, 0.5]})
+        z4 = {x["job"]: x for x in self.preds()["Z4"]["jobs"]}
+        self.assertEqual((z4["1A"]["margin"], z4["1A"]["held"]), (0.5, True))
+
+    def test_z6_at_its_bound(self):
+        self.eighteen()
+        self.set({("1B", "read_p99"): [self.s.READ_P99_MAX, 1.0]})
+        self.assertIs(self.preds()["Z6"]["held"], True)
+
+
 class MissingAndDuplicate(Fixture):
     def test_fewer_than_eighteen_jobs_is_a_broken_run_and_nothing_is_written(self):
         for rd in (1, 2, 3):

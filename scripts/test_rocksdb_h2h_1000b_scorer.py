@@ -378,6 +378,69 @@ class Miss(Fixture):
         self.assertIs(self.s.score()["predictions"]["F10"]["held"], False)
 
 
+class FirstPushedRules(Fixture):
+    """Rules of the text as first pushed that no test pinned (verifier read
+    of 42d1caa), and two at their bounds."""
+
+    def test_rocksdb_faster_needs_both_orders(self):
+        v = self.s.verdict
+        self.assertEqual(v({"o_first": 0.7, "l_first": 0.9}, 0.283), self.s.LEVEL)
+        self.assertEqual(v({"o_first": 0.9, "l_first": 0.7}, 0.283), self.s.LEVEL)
+        self.assertEqual(v({"o_first": 0.7, "l_first": 0.71}, 0.283), self.s.SLOWER)
+
+    def test_f7_f8_margin_is_the_largest_of_dec16s_and_the_jobs_floors(self):
+        self.six()
+        self.scaled("101", "S2", "floor", 0.5)
+        p = self.s.score()["predictions"]
+        for n in ("F7", "F8"):
+            m = {(x["cpu"], x["cell"]): x["margin"] for x in p[n]["cells"]}
+            self.assertEqual(m[(XEON, "S2")], 0.5)
+            self.assertEqual(m[(XEON, "R2")], 0.5)
+            self.assertGreaterEqual(m[(X8573, "S2")], self.s.DEC16[X8573]["floor"])
+
+    def test_f10_must_hold_at_100b_too(self):
+        self.six()
+        self.scaled("101", "S1", "wa", 1.5)
+        p = self.s.score()["predictions"]["F10"]
+        self.assertGreater(p["100b"]["max"], p["100b"]["band"][1])
+        self.assertLessEqual(p["1000b"]["max"], p["1000b"]["band"][1])
+        self.assertIs(p["held"], False)
+
+    def test_a_job_whose_summary_counts_failed_runs_is_void(self):
+        self.six()
+        real = self.s.summary
+
+        def fake(d):
+            out = real(d)
+            if d.name == "101":
+                out["failed_runs"] = 1
+            return out
+
+        self.s.summary = fake
+        r = self.s.score()
+        self.assertEqual(r["void_jobs"], ["101"])
+        self.assertIn("failed runs: 1", r["jobs"]["101"]["void"])
+
+    def test_f7_f8_at_the_margin(self):
+        self.six()
+        for j in ("101", "103", "105"):
+            self.scaled(j, "S2", "floor", 0.0)
+            self.scaled(j, "R2", "o", 1.1)
+        rows = [x for n in ("F7", "F8") for x in self.s.score()["predictions"][n]["cells"] if x["cpu"] == XEON]
+        top = max(abs(x["change"]) for x in rows)
+        self.s.DEC16[XEON] = dict(self.s.DEC16[XEON], floor=top)
+        rows = [x for n in ("F7", "F8") for x in self.s.score()["predictions"][n]["cells"] if x["cpu"] == XEON]
+        at = [x for x in rows if abs(x["change"]) == x["margin"]]
+        self.assertEqual([(x["cell"], round(x["change"], 6)) for x in at], [("R2", 0.1)])
+        self.assertIs(at[0]["held"], True)
+
+    def test_a_band_at_both_ends_of_the_range(self):
+        self.six()
+        f1 = self.s.score()["predictions"]["F1"]["S2"]
+        self.s.BANDS[0]["S2"] = [f1["min"], f1["max"]]
+        self.assertIs(self.s.score()["predictions"]["F1"]["S2"]["inside"], True)
+
+
 class Void(Fixture):
     def one_void(self, change):
         ds = self.six()
