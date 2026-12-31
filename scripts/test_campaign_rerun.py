@@ -429,7 +429,7 @@ class Tmp(unittest.TestCase):
         self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
 
 
-class Scorer(Tmp):
+class ScorerBase(Tmp):
     """score.py on synthetic chunk files. Most cases change one job of a
     complete passing linear-split campaign of 4 chunks (the real constants
     with fewer chunks); `full` is the real 36."""
@@ -460,6 +460,8 @@ class Scorer(Tmp):
         put_chunk(root, self.b, "linear-split", job)
         return s
 
+
+class Scorer(ScorerBase):
     def test_a_complete_clean_run_of_every_campaign_passes(self):
         root = self.tmp / "ev"
         for name in B["order"]:
@@ -1118,6 +1120,168 @@ class Scorer(Tmp):
             (r["comparison"]["clean"], r["verdict"], r["predictions_held"]),
             (False, "passed", False),
         )
+
+
+class Pinned(ScorerBase):
+    """Rules of the frozen text that a scorer read's hand mutants changed
+    with no test failing (verifier read of fb0837a, 2026-12-31)."""
+
+    def txn_root(self, chunks=3):
+        b = small(chunks)
+        root = self.tmp / "ev"
+        root.mkdir()
+        (root / "bands.json").write_text(json.dumps(b))
+        for name in b["order"]:
+            put_campaign(root, b, name)
+        return b, root
+
+    def test_the_largest_node_peak_rss_counts(self):  # s51
+        m = score.measures({}, {"peak_rss_mb": {"n1": 5, "n2": 9, "n3": 7}}, {})
+        self.assertEqual(m["node_peak_rss_mb"], 9)
+
+    def test_conflicts_per_commit_is_a_median(self):  # s53
+        b, root = self.txn_root()
+        committed = SHAPE["txn"]["committed"]
+        for j, rate in zip((0, 1, 2), (0.1, 0.2, 0.9)):
+            put_chunk(
+                root,
+                b,
+                "txn",
+                j,
+                edit=lambda r, x=rate: r["stats"].update(
+                    txn_conflicts=round(x * committed)
+                ),
+            )
+        s = score.score_campaign(root, b, "txn")
+        self.assertEqual(s["totals"]["conflicts_per_commit_median"], 0.2)
+        self.assertEqual(s["bands"]["campaign.conflicts_per_commit_median"]["min"], 0.2)
+
+    def test_failed_turns_are_a_fraction_of_splits_and_merges(self):  # s52
+        root = self.copy("mini")
+        sched = (
+            [{"at_ms": 1000 + i, "action": f"split shard 1 at k{i}"} for i in range(40)]
+            + [
+                {"at_ms": 2000 + i, "action": f"merge shard 2 into 1 #{i}"}
+                for i in range(60)
+            ]
+            + [{"at_ms": 3000 + i, "action": f"split at k{i} failed"} for i in range(2)]
+        )
+        for j in score.main_jobs(self.b["campaigns"]["linear-split"]):
+            put_chunk(
+                root,
+                self.b,
+                "linear-split",
+                j,
+                edit=lambda r: r.update(nemesis_schedule=sched),
+            )
+        band = self.s(root)["bands"]["total.failed_turn_fraction"]
+        self.assertAlmostEqual(band["min"], 2 / 102)
+        self.assertTrue(band["held"])
+
+    def test_the_comparison_is_an_absolute_difference(self):  # s43
+        b, root = self.txn_root()
+        b["campaigns"]["txn-skew"]["comparison"]["jobs"] = 2
+        (root / "bands.json").write_text(json.dumps(b))
+        mine = score.score_all(root)["campaigns"]["txn-skew"]["totals"][
+            "conflicts_per_commit_median"
+        ]
+        committed = SHAPE["txn"]["committed"]
+        for j in (0, 1):  # the plain chunks 0.01 above the skewed median
+            put_chunk(
+                root,
+                b,
+                "txn",
+                j,
+                edit=lambda r: r["stats"].update(
+                    txn_conflicts=round((mine + 0.01) * committed)
+                ),
+            )
+        r = score.score_all(root)["campaigns"]["txn-skew"]["comparison"]
+        self.assertGreater(r["comparison_median"], r["median"])
+        self.assertTrue(r["band"]["held"])
+
+    def test_a_control_that_broke_another_bug_is_not_caught(self):  # s06
+        root = self.copy("mini")
+        j = score.control_jobs(self.b, self.b["campaigns"]["linear-split"])[0]
+        s = self.case(
+            root, j, edit=lambda r: r["params"].update(rkv_break="some-other-bug")
+        )
+        self.assertEqual(s["classes"][str(j)], "void")
+        self.assertNotEqual(s["control"]["state"], "caught")
+
+    def test_a_record_naming_another_job_is_an_error(self):  # s01
+        s = self.case(self.copy("mini"), 1, rec_edit=lambda r: r.update(job=2))
+        self.assertEqual(s["classes"]["1"], "error")
+
+    def test_the_records_chunk_copy_must_be_the_file(self):  # s61
+        s = self.case(
+            self.copy("mini"), 1, rec_edit=lambda r: r["chunk"].update(wall_s=1)
+        )
+        self.assertEqual(s["classes"]["1"], "error")
+
+    def test_a_register_report_without_its_checks_fails(self):  # s24
+        root = self.copy("mini")
+        for edit in (
+            lambda r: r.pop("oracle"),
+            lambda r: r.update(checkers_agree=None),
+        ):
+            self.assertEqual(self.case(root, 1, edit=edit)["classes"]["1"], "failed")
+
+    def test_a_txn_report_without_its_txn_section_fails(self):  # s25
+        b, root = self.txn_root()
+        put_chunk(root, b, "txn", 1, edit=lambda r: r.pop("txn"))
+        self.assertEqual(score.score_campaign(root, b, "txn")["classes"]["1"], "failed")
+
+    def test_node_problems_with_exit_0_are_invalid(self):  # s19
+        s = self.case(
+            self.copy("mini"), 1, edit=lambda r: r.update(node_problems=["n2 exited 1"])
+        )
+        self.assertEqual(s["classes"]["1"], "invalid")
+
+    def test_node_check_slack_and_window_end(self):  # s31, s32
+        slack = score.NODE_SLACK_S
+        report = {
+            "params": {"nodes": 3, "nemesis": []},
+            "started_epoch_ms": 1_000_500,
+            "nemesis_schedule": [
+                {"at_ms": 100_000, "action": "kill -9 node 2"},
+                {"at_ms": 200_000, "action": "restart node 2"},
+            ],
+        }
+        start = 1000.0  # started_epoch_ms / 1000 - 0.5
+
+        def at(rel, nodes=("n1", "n3")):
+            return f"== {int(start + rel)}\n" + "".join(
+                f"rss 0 {n} 1 1\n" for n in nodes
+            )
+
+        nc = lambda text, dur=600.0: score.node_check(report, dur, text)
+        self.assertEqual(nc(at(200 + slack)), [])
+        self.assertEqual(len(nc(at(200 + slack + 2))), 1)
+        self.assertEqual(nc(at(100 - slack)), [])
+        self.assertEqual(len(nc(at(100 - slack - 2))), 1)
+        # Samples after the load's end plus the slack are not read.
+        self.assertEqual(nc(at(600 + slack + 2)), [])
+        self.assertEqual(len(nc(at(600 + slack - 1))), 1)
+
+    def test_a_band_with_a_missing_value_is_missed(self):  # s34
+        b = {"low": 0, "high": 10}
+        self.assertFalse(score.score_band(b, [1, None])["held"])
+        self.assertTrue(score.score_band(b, [1, 2])["held"])
+        self.assertIsNone(score.score_band(b, [None])["held"])
+
+    def test_a_script_control_whose_jepsen_exited_0_is_missed(self):  # s48
+        b, root = self.txn_root()
+        bug = b["campaigns"]["txn"]["control"]["bugs"][0]
+        put_script_control(
+            root,
+            b,
+            edit=lambda x, d: (
+                d["negative_control"].update(exit_code=0) if x == bug else None
+            ),
+        )
+        s = score.score_campaign(root, b, "txn")
+        self.assertEqual(s["classes"]["999"], "missed")
 
 
 class Pins(unittest.TestCase):
@@ -2090,6 +2254,45 @@ class Queue(Tmp):
             ),
             (True, "failed"),
         )
+
+    def test_a_chunk_that_exited_non_zero_with_no_report_is_failed_not_void(self):
+        f = self.fake(3)
+        f.arts("linear-split")
+        f.art("linear-split", 0, verdict=False, rc=97)  # artifact, no chunk.json
+        rc, _ = f.run("--max-in-flight", "1", "--only", "linear-split")
+        self.assertEqual(
+            (rc, f.dispatched()), (1, ["linear-split/999", "linear-split/0"])
+        )
+        nv = f.record("linear-split", 0)["no_verdict"]
+        self.assertEqual(
+            (nv["printed_exit_code"], nv["timed_out"], nv["load_started"]),
+            (97, False, True),
+        )
+        s = f.scored("linear-split")
+        self.assertEqual((s["classes"]["0"], s["verdict"]), ("failed", "failed"))
+
+    def test_rc_137_is_a_timeout(self):  # d01
+        f = self.fake(3)
+        f.arts("linear-split")
+        f.art("linear-split", 0, verdict=False, rc=137)
+        rc, _ = f.run("--max-in-flight", "1", "--only", "linear-split")
+        self.assertEqual(rc, 1)
+        self.assertEqual(
+            (
+                f.record("linear-split", 0)["no_verdict"]["timed_out"],
+                f.scored("linear-split")["classes"]["0"],
+            ),
+            (True, "failed"),
+        )
+
+    def test_a_timed_out_sweep_is_not_run_again(self):  # d02
+        f = self.fake(3)
+        f.arts("raft-sweep")
+        j = score.main_jobs(f.bands["campaigns"]["raft-sweep"])[0]
+        f.art("raft-sweep", j, verdict=False, rc=124)
+        f.run("--max-in-flight", "1", "--only", "raft-sweep")
+        self.assertEqual(f.dispatched().count(f"raft-sweep/{j}"), 1)
+        self.assertTrue(f.record("raft-sweep", j)["no_verdict"]["timed_out"])
 
     def test_three_infrastructure_failures_in_a_row_stop_the_driver(self):
         f = self.fake(2)

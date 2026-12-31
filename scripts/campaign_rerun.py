@@ -1230,7 +1230,22 @@ class Driver:
             why = f"rc {log['rc']}, no verdict in the artifact" + (
                 "; the load had started" if started else "; the load had not started"
             )
-            return self.no_verdict(e, off, runner, why, started, timed_out, None)
+            # The artifact came back, so the runner did not go away: a chunk
+            # whose command exited non-zero after its load began with no
+            # report is a failed chunk ("no report", "another non-zero
+            # exit"), never a void. The rc goes where score.py reads an exit
+            # code with no verdict file.
+            printed = None
+            if (
+                started
+                and not timed_out
+                and e["kind"] in ("chunk", "control")
+                and isinstance(log["rc"], int)
+                and log["rc"] != 0
+            ):
+                printed = log["rc"]
+                why += f"; the artifact came back, so exit {printed} fails the chunk"
+            return self.no_verdict(e, off, runner, why, started, timed_out, printed)
         checks = {"markers": log["markers"]}
         if (src / "chunk.json").is_file():
             checks["printed_chunk_json_matches"] = (
