@@ -359,6 +359,12 @@ class NumberSources(unittest.TestCase):
         self.assertEqual(small([bare, dict(bare, kind="name")]), ([], 0))
         self.assertEqual(small([pinned, read]), ([], 0))
         self.assertEqual(small([open_, dict(open_)]), ([], 1))
+        # A value that only starts a number does not vouch for it.
+        errs, _ = small([{"value": "4", "why": "a goal", "kind": "target"}])
+        self.assertEqual(len(errs), 1, errs)
+        self.assertIn("number '42' in passage", errs[0])
+        errs, _ = small([{"value": "took 4", "why": "a goal", "kind": "target"}])
+        self.assertEqual(len(errs), 1, errs)
         # Two values as long around one number: the lower level counts.
         left = {"value": "took 42", "why": "a goal", "kind": "target"}
         right = {"value": "42 trie", "why": "by hand", "kind": "unsourced"}
@@ -514,6 +520,15 @@ class NumberSources(unittest.TestCase):
             ("Dec 99.", 1),
             ("Dec 0.", 1),
             ("Dec 31 and Dec 32.", 1),
+            ("Dec 100.", 1),
+            ("Dec 3, 1999.", 1),
+            ("1999-12-30 is before the project.", 3),
+            ("In amp-2026-12-30 the run failed.", 3),
+            ("PR 57th.", 1),
+            ("The UPR 57 form.", 1),
+            ("12345678901.x5 is a key.", 1),
+            ("An offset of -12345678901 ns.", 1),
+            ("At 123abc, six characters.", 1),
             ("1048576b and 16777216e are sizes.", 2),
         ):
             with self.subTest(text=text):
@@ -567,6 +582,7 @@ class NumberSources(unittest.TestCase):
         self.assertTrue(c.test_exists(f"{here}::NumberSources.test_exist_and_quote"))
         for bad in (
             f"{here}::NumberSources.test_no_such_test",
+            f"{here}::NumberSources.test_exist_and",  # the start of a name is not the name
             f"{here}::AmpHelpers.test_exist_and_quote",  # the method is in another class
             f"{here}::test_exist_and_quote",
             "scripts/test_no_such_file.py::NumberSources.test_exist_and_quote",
@@ -663,14 +679,22 @@ class NumberSources(unittest.TestCase):
             self.RECORD.replace("> Dated working record (written 2026-12-22), not a current claim: it is not kept current.\n\n", ""),
             self.RECORD.replace("(written 2026-12-22)", "(written in December)"),
             self.RECORD.replace("> Dated", "Dated"),
+            self.RECORD.replace("> Dated", "Note: > Dated"),  # it starts its line
+            self.RECORD.replace(", not a current claim: it is not kept current.", "."),
+            self.RECORD.replace("(written 2026-12-22)", "(written 2026-12)"),  # a whole date
+            self.RECORD.replace("(written 2026-12-22)", "(written 1999-12-22)"),
             # The line is under the title, not somewhere below.
             "# A study\n\n" + "Text.\n\n" * 3 + self.RECORD.split("\n", 2)[2],
+            "# A study\n" + "\n" * 5 + self.RECORD.split("\n", 2)[2],  # on line 7
         ):
             with self.subTest(text=text[:60]):
                 n = c.check_claims(text, [], name, None, [], loose=True)[2]
                 errs = doc_errors(name, text, dict(record, unsourced=n))
                 self.assertEqual(len(errs), 1, errs)
                 self.assertIn("a tier 2 doc says so under its title", errs[0])
+        on_line_6 = "# A study\n" + "\n" * 4 + self.RECORD.split("\n", 2)[2]
+        self.assertEqual(on_line_6.split("\n")[5][:7], "> Dated")
+        self.assertEqual(doc_errors(name, on_line_6, record), [])
         errs = doc_errors(name, self.RECORD, dict(record, tier=1))
         self.assertEqual(len(errs), 1, errs)
         self.assertIn("says tier 1", errs[0])
@@ -882,6 +906,9 @@ class NumberSources(unittest.TestCase):
         out = io.StringIO()
         with mock.patch.object(sys, "argv", ["check_readme_numbers.py"]), contextlib.redirect_stdout(out):
             c.main()
+        # The checks counted are the README's and the other files', not the docs'.
+        self.assertGreater(sum(len(cl["checks"]) for o in MANIFEST["other_files"] for cl in o["claims"]), 0)
+        self.assertIn(f"README numbers OK: {sum(len(cl['checks']) for cl in claims_of())} checks,", out.getvalue())
         entries = [json.loads(p.read_text()) for p in (ROOT / c.DOC_MANIFESTS).glob("*.json")]
         t1, t2 = (sum(e["unsourced"] for e in entries if e["tier"] == t) for t in (1, 2))
         n1, n2 = (sum(e["tier"] == t for e in entries) for t in (1, 2))
@@ -900,6 +927,30 @@ class NumberSources(unittest.TestCase):
             c.main()
         self.assertEqual(stop.exception.code, 1)
         self.assertIn("docs/x.md: 3 unsourced numbers", out.getvalue())
+        # An error in another checked file fails the run too.
+        out = io.StringIO()
+        with (
+            mock.patch.object(c, "check_other", side_effect=lambda path, text, entry, errs: errs.append(f"{path}: broken") or (0, 0)),
+            mock.patch.object(sys, "argv", ["check_readme_numbers.py"]),
+            contextlib.redirect_stdout(out),
+            self.assertRaises(SystemExit) as stop,
+        ):
+            c.main()
+        self.assertEqual(stop.exception.code, 1)
+        self.assertIn(f"{OTHER['path']}: broken", out.getvalue())
+
+    def test_a_doc_with_a_bad_tier_is_in_neither_total(self):
+        import tempfile
+        from unittest import mock
+
+        with tempfile.TemporaryDirectory(prefix="number-sources-") as d:
+            root = self.docs_tree(d, {"a": (1, "It took 42 tries.\n"), "b": (2, self.RECORD), "c": (3, "It took 7 tries and 8 more.\n")})
+            with mock.patch.object(c, "ROOT", root):
+                errs = []
+                _, _, unsourced, files = c.check_docs(errs)
+        self.assertEqual((unsourced, files), ({1: 1, 2: 1}, {1: 1, 2: 1}))
+        self.assertEqual(len(errs), 1, errs)
+        self.assertIn("`tier` must be 1", errs[0])
 
 
 class AmpHelpers(unittest.TestCase):
