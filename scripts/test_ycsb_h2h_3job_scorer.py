@@ -869,6 +869,29 @@ class Unscored(Fixture):
         self.assertIn("1B (", text)
         self.assertIn("outside Z1, Z2, Z3", text)
 
+    def test_each_bound_is_its_own(self):
+        self.eighteen()
+        self.s.UNSCORED_BELOW = 26.0
+        base = min(self.s.score()["workloads"]["B"]["unscored"][0]["ratios"])
+        real = self.s.summary
+        # 2B between Z1's 0.667 and Z2's 0.75; 3B above B's band only.
+        hi = self.s.BANDS["B"][1]
+        factors = {"2B": 0.72 / base, "3B": 1.01 * hi / base}
+
+        def fake(d, w):
+            out = real(d, w)
+            f = factors.get(d.name)
+            if f:
+                v = out["cells"][f"{w}4"]["ratios"]["rate"]
+                for o in v:
+                    v[o] = v[o] * f if d.name == "2B" else max(v[o] * f, hi * 1.01)
+            return out
+
+        self.s.summary = fake
+        un = {x["job"]: x["outside"] for x in self.s.score()["workloads"]["B"]["unscored"]}
+        self.assertEqual(un["2B"], {"Z1": False, "Z2": True, "Z3": True, "Z6": False})
+        self.assertEqual(un["3B"], {"Z1": False, "Z2": False, "Z3": True, "Z6": False})
+
     def test_the_cut_off_is_the_documents(self):
         self.assertEqual(self.s.UNSCORED_BELOW, 20.0)
         self.eighteen()
