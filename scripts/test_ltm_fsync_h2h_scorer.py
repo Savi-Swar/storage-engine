@@ -3,9 +3,11 @@ text (results/2026-12-31-ltm-fsync-h2h/), run on made-up jobs in job.sh's
 output format, before any scored job exists."""
 
 import base64
+import datetime
 import gzip
 import importlib.util
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -1130,6 +1132,149 @@ class Texts(Fixture):
     def test_dispatch_refuses_an_unknown_job(self):
         for args in (("job", "X", "1"), ("job", "W", "3"), ("job", "W"), ()):
             self.assertEqual(self.dispatch(*args).returncode, 2, args)
+
+
+class Go(Fixture):
+    """dispatch.sh --go in a copy of the directory, with a made-up offload and
+    gh: nothing leaves this machine."""
+
+    def setUp(self):
+        super().setUp()
+        self.dir = self.tmp / "copy"
+        self.dir.mkdir()
+        for f in DIR.iterdir():
+            if f.is_file():
+                shutil.copy(f, self.dir / f.name)
+        (self.dir / "dispatched.txt").write_text("# list\n")
+        self.calls = self.tmp / "calls"
+        self.calls.write_text("")
+        self.state = {
+            "status": "completed",
+            "conclusion": "failure",
+            "createdAt": "2026-01-01T00:00:00Z",
+            "updatedAt": "2026-01-01T05:00:00Z",
+        }
+        self.tool(
+            "offload",
+            f'echo "offload $1 $2 $3 $4 $5" >> {self.calls}\n'
+            '[ "$1" = wait ] && exit 1\n'
+            f"n=$(wc -l < {self.calls} | tr -d ' ')\n"
+            'echo "https://github.com/x/y/actions/runs/70$n"\n',
+        )
+        self.tool(
+            "gh",
+            f'echo "gh $1 $2 $3" >> {self.calls}\n'
+            f'[ "$2" = view ] && cat {self.tmp}/state\nexit 0\n',
+        )
+
+    def tool(self, name, body):
+        p = self.tmp / name
+        p.write_text("#!/bin/bash\n" + body)
+        p.chmod(0o755)
+
+    def go(self, *args):
+        (self.tmp / "state").write_text(json.dumps(self.state))
+        return subprocess.run(
+            ["bash", str(self.dir / "dispatch.sh"), *args, "--go"],
+            capture_output=True,
+            text=True,
+            timeout=60,
+            env={
+                "PATH": os.environ["PATH"],
+                "HOME": str(self.tmp),
+                "TMPDIR": str(self.tmp),
+                "OFFLOAD": str(self.tmp / "offload"),
+                "OFFLOAD_DIR": str(self.tmp / "downloads"),
+                "GH": str(self.tmp / "gh"),
+            },
+        )
+
+    def list(self):
+        return (self.dir / "dispatched.txt").read_text().splitlines()[1:]
+
+    def test_jobs_go_in_turn_two_at_a_time(self):
+        self.assertIn("job 1 is W 1", self.go("job", "L100", "1").stderr)
+        self.assertEqual(self.go("job", "W", "1").returncode, 0)
+        self.assertIn("job 2 is L100 1", self.go("job", "W", "1").stderr)
+        self.assertEqual(self.go("job", "L100", "1").returncode, 0)
+        r = self.go("job", "L1000", "1")
+        self.assertEqual(r.returncode, 2)
+        self.assertIn("at most 2 in flight", r.stderr)
+        self.assertEqual(self.list(), ["W 1 701", "L100 1 702"])
+        calls = self.calls.read_text().splitlines()
+        self.assertEqual(
+            calls,
+            [
+                f"offload -n -t {t} Savi-Swar/storage-engine {self.s.PIN}"
+                for t in (75, 110)
+            ],
+        )
+
+    def test_a_run_with_no_artifact_is_noted_and_frees_its_place(self):
+        for a in (("W", "1"), ("L100", "1")):
+            self.go("job", *a)
+        r = self.go("collect", "701")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.s.HERE = self.dir
+        self.assertEqual(
+            self.s.no_artifact(self.dir / "runner" / "701")["minutes"], 300
+        )
+        self.assertEqual(self.go("job", "L1000", "1").returncode, 0)
+        self.assertIn("exists already", self.go("collect", "701").stderr)
+
+    def test_a_run_that_has_not_ended_is_not_noted(self):
+        self.go("job", "W", "1")
+        self.state.update(status="in_progress", conclusion="")
+        r = self.go("collect", "701")
+        self.assertEqual(r.returncode, 2)
+        self.assertIn("has not ended", r.stderr)
+        self.assertFalse((self.dir / "runner" / "701").exists())
+
+    def test_a_download_is_copied_whole(self):
+        self.go("job", "W", "1")
+        for run, where in (("701", "runner"), ("999", "dry-run")):
+            src = self.tmp / "downloads" / run / f"offload-{run}-x"
+            (src / "rows").mkdir(parents=True)
+            (src / "offload.json").write_text("{}")
+            (src / "offload.log").write_text("--- rc=0 seconds=1\n")
+            (src / "rows" / "a.json").write_text("{}")
+            self.assertIn("--- rc=0", self.go("collect", run).stdout)
+            self.assertTrue((self.dir / where / run / "rows" / "a.json").exists())
+
+    def test_cancel_waits_for_the_stop_bound(self):
+        self.go("job", "W", "1")
+        self.state.update(status="in_progress", conclusion="")
+        now = datetime.datetime.now(datetime.timezone.utc)
+
+        def made(minutes):
+            t = now - datetime.timedelta(minutes=minutes)
+            self.state["createdAt"] = t.strftime("%Y-%m-%dT%H:%M:%SZ")
+
+        made(230)
+        self.assertIn("the stop bound is 240", self.go("cancel", "701").stderr)
+        self.assertNotIn("gh run cancel", self.calls.read_text())
+        self.assertEqual(self.go("cancel", "999").returncode, 0)  # a dry run: 200
+        made(241)
+        self.assertEqual(self.go("cancel", "701").returncode, 0)
+        self.assertIn("gh run cancel 701", self.calls.read_text())
+
+    def test_a_replacement_asks_the_scorer(self):
+        ids = [f"8{n:02d}" for n in range(14)]
+        (self.dir / "dispatched.txt").write_text(
+            "# list\n"
+            + "".join(f"{j} {i} {r}\n" for (j, i), r in zip(self.s.FIRST, ids))
+        )
+        r = self.go("job", "W", "1", "--replace")
+        self.assertIn("is not collected", r.stderr)
+        for r in ids:
+            self.assertEqual(self.go("collect", r).returncode, 0)
+        self.assertIn("all 14 first jobs", self.go("job", "W", "1").stderr)
+        self.assertEqual(self.go("job", "W", "1", "--replace").returncode, 0)
+        self.assertRegex(self.list()[-1], r"^W 1 70\d+$")
+        r = self.go("job", "W", "1", "--replace")
+        self.assertIn("replaced already", r.stderr)
+        r = self.go("job", "YW100", "1", "--replace")
+        self.assertIn("the replacements go to", r.stderr)
 
 
 if __name__ == "__main__":
