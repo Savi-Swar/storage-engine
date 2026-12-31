@@ -1,5 +1,7 @@
 # Backup and restore of 1 TB under 30 minutes: design note (unscored)
 
+> Dated working record (written 2026-12-23), not a current claim: its figures describe that date and are not kept current.
+
 Roadmap row (README.md line 80): "Backup and restore of 1TB under 30
 minutes", status "not met; 1 TB not run". This note says what the row
 means, whether it can be measured on the machines this project has, and

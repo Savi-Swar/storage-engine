@@ -1,5 +1,7 @@
 # Write and space amplification within 20% of RocksDB: what the row means, and the 1M-operation gap
 
+> Dated working record (written 2026-12-22), not a current claim: its figures describe that date and are not kept current.
+
 Design note for the Mar to May roadmap row "Write and space amplification
 measured and within 20% of RocksDB's at the same workload" (README line 77).
 Nothing here is a scored result. The laptop runs cited below are exploratory

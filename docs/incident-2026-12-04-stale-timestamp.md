@@ -1,5 +1,7 @@
 # Dec 4, 2026: a snapshot-isolation anomaly in the 50 h transactional campaign
 
+> Dated working record (written 2026-12-04), not a current claim: its figures describe that date and are not kept current.
+
 ## What the campaign found
 
 The transactional Jepsen campaign (GitHub Actions run 47379305915, commit
