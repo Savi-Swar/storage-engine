@@ -18,11 +18,17 @@ The fill rows' `settings.wal` text is never read: it says "fsynced" for both
 engines, and RocksDB's sync call may be fdatasync. `engine` and `sync` are
 read.
 
+A run that ended with no artifact is a note (no-artifact.json, written by
+dispatch.sh collect) and its job is void; one cancelled before the stop bound
+is void and not replaced.
+
 usage: python3 -I -B results/ltm-fsync-h2h/2026-12-30-frozen/score.py
        python3 -I -B results/ltm-fsync-h2h/2026-12-30-frozen/score.py --dry dry-run/<run id>
+       python3 -I -B results/ltm-fsync-h2h/2026-12-30-frozen/score.py --replace <type> <index> [<run dir> [<dispatched.txt>]]
 """
 
 import base64
+import datetime
 import gzip
 import hashlib
 import json
@@ -34,6 +40,7 @@ from pathlib import Path
 
 FROZEN = Path(__file__).resolve().parent
 HERE = FROZEN  # runner/ and dispatched.txt; the tests point it elsewhere
+LIST = None  # dispatched.txt, if it is not HERE's (--replace's last argument)
 
 P = json.loads((FROZEN / "protocol.json").read_text())
 NAME = P["name"]
@@ -44,7 +51,6 @@ JOB_TYPES = P["job_types"]
 JOBS = list(JOB_TYPES)
 PER_TYPE = P["jobs_per_type"]
 REPLACEMENTS = P["replacements"]
-MAX_JOBS = P["max_jobs"]
 BANDS = P["bands"]
 P99 = P["p99"]
 H2_MIN = P["h2_min"]
@@ -54,6 +60,8 @@ MIN_PEAK_FRACTION = P["void"]["min_peak_fraction"]
 READ_FLOOR_BYTES = P["void"]["read_floor_bytes"]
 READ_FLOOR_FRACTION = P["void"]["read_floor_fraction"]
 W_SHORT_SECS = P["void"]["w_short_secs"]
+STOP_BOUND = P["stop_bound_min"]["job"]
+NOTE = "no-artifact.json"  # written by dispatch.sh collect
 ENGINES = {"o": "rocksdb", "l": "lsm"}
 ORDERS = ("o_first", "l_first")
 FASTER = "this engine faster"
@@ -178,6 +186,38 @@ def machine(d, key):
         if line.startswith(key):
             return " ".join(line.split(":", 1)[1].split())
     return None
+
+
+def stamp(text):
+    return datetime.datetime.strptime(text, "%Y-%m-%dT%H:%M:%SZ")
+
+
+def no_artifact(d):
+    """The note of a run that ended and left no download, or None if there is
+    no note that says how this run ended. `minutes` is whole minutes from the
+    run's creation to its end."""
+    try:
+        n = json.loads((d / NOTE).read_text())
+        minutes = int(
+            (stamp(n["ended_at"]) - stamp(n["created_at"])).total_seconds() // 60
+        )
+        ok = (
+            n["run"] == d.name
+            and n["status"] == "completed"
+            and isinstance(n["conclusion"], str)
+            and bool(n["conclusion"])
+            and minutes >= 0
+        )
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+    if not ok:
+        return None
+    return {
+        "conclusion": n["conclusion"],
+        "minutes": minutes,
+        "cancelled_before_stop_bound": n["conclusion"] == "cancelled"
+        and minutes < STOP_BOUND,
+    }
 
 
 def storage(d):
@@ -411,6 +451,8 @@ def run_problems(d, run, c, prof, boot, records=None):
     if row is None:
         return bad, cg, None
     bad += row_problems(row, c, e, prof, records)
+    if (row.get("machine") or {}).get("cpu") != machine(d, "Model name:"):
+        bad.append("the row's CPU is not the job's")
     rc = ((row.get("os") or {}).get("cgroup")) or {}
     if rc.get("memory_max") != limit:
         bad.append(f"the row's memory_max is {rc.get('memory_max')!r}, not {limit}")
@@ -643,10 +685,18 @@ def read_job(d, job, idx):
         meta = json.loads((d / "offload.json").read_text())
         log = (d / "offload.log").read_text()
     except (OSError, ValueError) as e:
+        note = no_artifact(d)
+        why = (
+            f"no offload record: {e}"
+            if note is None
+            else f"no artifact: the run ended {note['conclusion']} "
+            f"{note['minutes']} minutes after it was created"
+        )
         return {
             "cpu": None,
             "job_rc": None,
-            "void": [f"no offload record: {e}"],
+            "no_artifact": note,
+            "void": [why],
             "cells": {},
         }
     rec = {
@@ -700,7 +750,7 @@ def dispatched():
     """[(job type, index, run id)] in dispatch order; a run id listed twice
     is refused."""
     out = []
-    for line in (HERE / "dispatched.txt").read_text().splitlines():
+    for line in (LIST or HERE / "dispatched.txt").read_text().splitlines():
         if line.strip() and not line.startswith("#"):
             job, idx, j = line.split()
             if job not in JOB_TYPES or idx not in ("1", "2"):
@@ -713,31 +763,68 @@ def dispatched():
     return out
 
 
-def check_stopping(order, bad):
+FIRST = [(job, idx) for idx in range(1, PER_TYPE + 1) for job in JOBS]
+
+
+def early(rec):
+    """Cancelled before the stop bound: void, and not replaced."""
+    return bool((rec.get("no_artifact") or {}).get("cancelled_before_stop_bound"))
+
+
+def calls_for(first, bad, never):
+    """The (type, index) places the replacements go to: the first failed
+    first jobs in dispatch order, those in `never` left out."""
+    places = [(job, idx) for job, idx, j in first if j in bad and j not in never]
+    return places[:REPLACEMENTS]
+
+
+def check_stopping(order, bad, never=frozenset()):
     """prediction.md, "Jobs, replacements and the stop rule": the first 14
-    jobs are jobs 1 and 2 of each type; every later job is the one
-    replacement of a failed first job, with its type and index; the 4
+    jobs are job 1 of each type and then job 2 of each; every later job is
+    the one replacement of a failed first job, with its type and index; the 4
     replacements go to the first failed jobs in dispatch order; no job is
     added for any other reason."""
     problems = []
-    n_first = PER_TYPE * len(JOBS)
-    first, later = order[:n_first], order[n_first:]
-    slots = [(job, idx) for job, idx, _ in first]
-    want = [(job, idx) for job in JOBS for idx in range(1, PER_TYPE + 1)]
-    if sorted(slots) != sorted(want):
+    first, later = order[: len(FIRST)], order[len(FIRST) :]
+    if [(job, idx) for job, idx, _ in first] != FIRST:
         problems.append(
-            f"the first {n_first} jobs are not jobs 1 and 2 of each of {', '.join(JOBS)}"
+            f"the first {len(FIRST)} jobs are not job 1 and then job 2 of each of {', '.join(JOBS)}"
         )
         return problems
-    expected = [(job, idx) for job, idx, j in first if j in bad][:REPLACEMENTS]
+    expected = calls_for(first, bad, never)
     got = [(job, idx) for job, idx, _ in later]
     if sorted(got) != sorted(expected):
         problems.append(
             f"replacements for {got}; the failed first jobs call for {expected}"
         )
-    if len(order) > MAX_JOBS:
-        problems.append(f"{len(order)} jobs, more than {MAX_JOBS}")
     return problems
+
+
+def replacement(job, idx):
+    """Why `dispatch.sh job <type> <index> --replace` must be refused now, or
+    "" if the stop rule calls for it."""
+    place = (job, int(idx) if idx in ("1", "2") else idx)
+    if place not in FIRST:
+        return "no such job"
+    order = dispatched()
+    first, later = order[: len(FIRST)], order[len(FIRST) :]
+    if [(x, i) for x, i, _ in first] != FIRST:
+        return "the first jobs in dispatched.txt are not all there in order"
+    recs = {}
+    for x, i, j in first:
+        if not (HERE / "runner" / j).is_dir():
+            return f"job {j} ({x} {i}) is not collected"
+        recs[j] = read_job(HERE / "runner" / j, x, i)
+    bad = {j for j, r in recs.items() if failed(r)}
+    never = {j for j in bad if early(recs[j])}
+    if place in [(x, i) for x, i, _ in later]:
+        return f"{job} {idx} is replaced already"
+    if place not in calls_for(first, bad, never):
+        return (
+            f"the replacements go to {calls_for(first, bad, never)}; "
+            f"cancelled before the stop bound and not replaced: {sorted(never)}"
+        )
+    return ""
 
 
 def inside(x, band):
@@ -763,7 +850,7 @@ def score():
     for job, idx, j in order:
         jobs[j] = {"job": job, "idx": idx, **read_job(runner / j, job, idx)}
     bad = {j for j, v in jobs.items() if failed(v)}
-    stopping = check_stopping(order, bad)
+    stopping = check_stopping(order, bad, {j for j in bad if early(jobs[j])})
 
     # The job that speaks for each (type, index): the first one, or its
     # replacement when the first one failed. A failed replacement leaves
@@ -947,7 +1034,7 @@ def score():
     h6_ok = all(all(c[k] for k in H6_KEYS) for c in with_checks.values())
     predictions["H6"] = {
         "jobs": {j: {k: c[k] for k in H6_KEYS} for j, c in with_checks.items()},
-        **held(h6_ok, bool(with_checks), len(with_checks) == len(jobs)),
+        **held(h6_ok, bool(with_checks), len(slot) == len(FIRST)),
     }
 
     return {
@@ -961,6 +1048,16 @@ def score():
         "cells": cells,
         "predictions": predictions,
     }
+
+
+RATIOS = (
+    ("p99", "p99"),
+    ("read_p99", "read p99"),
+    ("update_p99", "update p99"),
+    ("write_amp", "write amplification"),
+    ("space_amp", "space amplification"),
+    ("maxrss", "peak RSS"),
+)
 
 
 def table(s):
@@ -995,6 +1092,26 @@ def table(s):
                 )
             else:
                 out.append(head + f"| | | not measured: {'; '.join(x['why'])} |")
+    out += [
+        "",
+        "Ratios of this engine over RocksDB (RocksDB first / this engine first), rounded up:",
+        "",
+        "| cell | job | " + " | ".join(name for _, name in RATIOS) + " |",
+        "|---|---|" + "---|" * len(RATIOS),
+    ]
+    for cell, c in s["cells"].items():
+        for x in c["jobs"]:
+            if x["status"] not in ("measured", "unscored"):
+                continue
+            got = [x["ratios"].get(k) for k, _ in RATIOS]
+            out.append(
+                f"| {cell} | {x['job']} | "
+                + " | ".join(
+                    "" if r is None else f"{up(r['o_first'])} / {up(r['l_first'])}"
+                    for r in got
+                )
+                + " |"
+            )
     out += ["", "| prediction | result |", "|---|---|"]
     out += [f"| {k} | {v['status']} |" for k, v in s["predictions"].items()]
     return "\n".join(out) + "\n"
@@ -1014,7 +1131,6 @@ def dry(folder):
     }
     for mode in ("toy", "timing"):
         spec = P["dry"][mode]
-        toy = mode == "toy"
         prof = profile(
             spec.get("limit_bytes", LIMIT),
             spec.get("memtable_mib"),
@@ -1029,19 +1145,10 @@ def dry(folder):
             cells = spec.get(job, JOB_TYPES[base]["cells"])
             rounds = spec["rounds"][kind(base)]
 
-            def records(c, base=base, spec=spec, toy=toy):
-                k = (
-                    "W"
-                    if base == "W"
-                    else base
-                    if kind(base) == "L"
-                    else "Y" + base[2:]
-                )
-                return (
-                    spec["records"].get(k, CELLS[c]["records"])
-                    if toy or k == "W"
-                    else CELLS[c]["records"]
-                )
+            k = base if kind(base) in "WL" else "Y" + base[2:]
+
+            def records(c, n=spec.get("records", {}).get(k)):
+                return n or CELLS[c]["records"]
 
             j = read_json(x / "job.json") or {}
             runs = read_runs(
@@ -1091,8 +1198,18 @@ def main(argv):
         for k, ok in r.items():
             print("ok  " if ok else "FAIL", k)
         return 0 if all(r.values()) else 1
+    if argv[:1] == ["--replace"] and 3 <= len(argv) <= 5:
+        global HERE, LIST
+        if len(argv) > 3:
+            HERE = Path(argv[3])
+        if len(argv) > 4:
+            LIST = Path(argv[4])
+        why = replacement(argv[1], argv[2])
+        if why:
+            print(why)
+        return 1 if why else 0
     if argv:
-        print("\n".join(__doc__.strip().splitlines()[-2:]), file=sys.stderr)
+        print("\n".join(__doc__.strip().splitlines()[-3:]), file=sys.stderr)
         return 2
     s = score()
     if s["stopping_rule_problems"]:

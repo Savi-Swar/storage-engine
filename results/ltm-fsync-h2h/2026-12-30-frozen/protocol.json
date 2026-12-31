@@ -265,7 +265,7 @@
    "run_secs": 5,
    "warmup_secs": 2,
    "records": {
-    "W": 5000,
+    "W": 20000,
     "L100": 8400000,
     "L1000": 1000000,
     "Y100": 8400000,
@@ -286,18 +286,13 @@
   "timing": {
    "run_secs": 10,
    "warmup_secs": 15,
-   "records": {
-    "W": 20000
-   },
    "rounds": {
-    "W": 2,
     "L": 1,
     "Y": 2
    },
    "jobs": [
     "T100",
-    "L1000",
-    "W"
+    "L1000"
    ],
    "T100": [
     "C100",
@@ -437,7 +432,7 @@
    0.7,
    1.5
   ],
-  "resolution": 0.0625,
+  "resolution": 0.0009765625,
   "cells": {
    "C100": [
     "read"
@@ -553,7 +548,8 @@
  "paths": {
   "cgfs": "/sys/fs/cgroup",
   "proc_cgroup": "/proc/self/cgroup",
-  "drop": "/proc/sys/vm/drop_caches"
+  "drop": "/proc/sys/vm/drop_caches",
+  "boot": "/proc/sys/kernel/random/boot_id"
  },
  "fsync_wording": "fsync on a hosted runner's disk (p50 0.26 ms)",
  "build": "hwcrc -C target-cpu=x86-64-v3 -C target-feature=+pclmulqdq",
@@ -800,5 +796,9 @@
    "  enable_index_compression=true",
    "  "
   ]
+ },
+ "stop_bound_min": {
+  "job": 240,
+  "dry": 200
  }
 }
