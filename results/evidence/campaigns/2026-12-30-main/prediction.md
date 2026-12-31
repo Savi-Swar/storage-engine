@@ -402,3 +402,48 @@ line saying what it changes, and results go below it too. `bands.json`,
 ## Outcome
 
 Not run when this was written.
+
+## Addendum, 2026-12-31 (before any scored run)
+
+From the verifier's scorer read of fb0837a. Nothing above changes; this
+says how the frozen rules are applied where the text was silent or the
+driver disagreed with it.
+
+1. **No report after the load is a failed chunk, not a void.** A chunk or
+   control job whose artifact came back without `chunk.json` after its
+   load began (job-chunk.sh exit 97) was recorded as a no-verdict void and
+   replaced. The text above calls that a failed chunk ("no report",
+   "another non-zero exit"); void is for a runner that went away. The
+   driver (`scripts/campaign_rerun.py`, not a frozen file) now records the
+   command's rc as the exit code with no verdict, which `score.py`
+   already scores failed, so the campaign stops. `score.py`'s reason for
+   it reads "exit code N is in the job log and the run left no artifact";
+   that is its frozen wording, and the record's own reason says the
+   artifact came back. A job with no verdict before its load began is
+   still dispatched again, and a command that timed out still fails.
+2. **The sweep and the txn script control ran once before the pin.** The
+   seven-job plumbing run covered the four chunk modes and three chunk
+   controls. `run --plumbing-scripts` runs the other two job scripts once
+   at their planned size, unscored, under the driver's plumbing
+   directory. Those records are never copied into this directory, and the
+   scored run dispatches its own jobs for both.
+3. **`nonzero_exits` counts every chunk's exit code**, a void chunk's too:
+   a chunk of the wrong shape that exited non-zero fails the campaign
+   although it is not a scored chunk. That is stricter than the void rule
+   and is kept.
+4. **A void among txn jobs 0 to 59** leaves the txn-skew comparison not
+   clean (its replacement seed is not one of the first 60 plain chunks),
+   so R9 is unscored and txn-skew's `predictions_held` is false. Kept.
+5. **A record with both `no_verdict` and files** is scored by
+   `no_verdict`. The driver writes one or the other; the outcome lists any
+   record that has both.
+6. **A band needs every value.** A per-chunk band is missed if any counted
+   chunk lacks the value. For R6 that means a counted chunk with no
+   resource sample misses the band; the monitor samples every 60 s, so a
+   600 s chunk has about ten.
+7. **R9 is rounded against us in the outcome.** `score.py` rounds both
+   medians to 3 places before taking the difference, so its printed
+   difference can be up to 0.001 smaller than the true one. The outcome
+   prints both unrounded medians and their difference beside the scorer's
+   verdict, and calls R9 missed if the unrounded difference is above 0.03,
+   whatever the scorer prints.

@@ -1336,9 +1336,17 @@ class Pins(unittest.TestCase):
         ):
             self.assertIn(phrase, head)
         self.assertEqual(len(cr.plan(B, True, None)), 7)
-        self.assertTrue(
-            doc.endswith("\n## Outcome\n\nNot run when this was written.\n")
+        # The file only grows at its end: the text as first pushed (fb0837a)
+        # is a byte prefix, and what follows it is dated addenda.
+        data = (FROZEN / "prediction.md").read_bytes()
+        self.assertEqual(
+            hashlib.sha256(data[:28399]).hexdigest(),
+            "395ce42e817d888c1027027794398169738787a71a5d3f0030a293c060ef7d13",
         )
+        self.assertTrue(
+            data[:28399].endswith(b"\n## Outcome\n\nNot run when this was written.\n")
+        )
+        self.assertTrue(data[28399:].startswith(b"\n## Addendum, 2026-12-31 "))
 
     def test_the_pin_sees_a_changed_number(self):
         doc = (FROZEN / "prediction.md").read_text()
