@@ -5,6 +5,7 @@ and a Dec 16 job's 1000 B rows, dressed as one job of this run."""
 
 import base64
 import contextlib
+import datetime
 import csv
 import gzip
 import hashlib
@@ -94,6 +95,48 @@ def build_job(s, dest, small, big, records_over=1, rounds=4):
     )
     (dest / "offload.log").write_text(offload_log(s))
     return dest
+
+
+def note(d, conclusion="failure", created="2026-12-30T18:00:00Z", ended="2026-12-30T18:12:30Z", keep=(), **over):
+    """A job folder as `dispatch.sh collect` leaves it for a run that ended
+    with no artifact: nothing but the note (and `keep`, a partial download)."""
+    for p in list(d.iterdir()):
+        if p.name not in keep:
+            shutil.rmtree(p) if p.is_dir() else p.unlink()
+    rec = {
+        "run": d.name,
+        "status": "completed",
+        "conclusion": conclusion,
+        "created_at": created,
+        "ended_at": ended,
+        "noted_at": ended,
+        "offload_wait_rc": 70,
+        **over,
+    }
+    (d / "no-artifact.json").write_text(json.dumps(rec) + "\n")
+    return d
+
+
+def set_rates(d, cell, rocksdb, this):
+    """Every row of one cell rewritten: RocksDB at `rocksdb` writes/s in
+    every round, this engine at `this` (0.5% more in rounds 3 and 4, so each
+    run order has a spread of 0.5% and no more)."""
+    for p in (d / "rows").glob(f"*-{cell}.json"):
+        m = re.fullmatch(r"r(\d)-[ol]-([ol])-\w\d\.json", p.name)
+        row = json.loads(p.read_text())
+        rate = rocksdb if m[2] == "o" else this * (1.005 if int(m[1]) > 2 else 1)
+        row["load"]["writes_per_sec"] = rate
+        p.write_text(json.dumps(row))
+
+
+def widen(d, cell="S1", factor=1.5):
+    """One 100 B cell made noisy: RocksDB's round 3 rate times `factor`, so
+    that cell sets the job's one floor."""
+    first = json.loads((d / "rows" / f"r1-o-o-{cell}.json").read_text())
+    p = d / "rows" / f"r3-o-o-{cell}.json"
+    row = json.loads(p.read_text())
+    row["load"]["writes_per_sec"] = factor * first["load"]["writes_per_sec"]
+    p.write_text(json.dumps(row))
 
 
 class Fixture(unittest.TestCase):
@@ -510,6 +553,458 @@ class Void(Fixture):
         self.assertEqual(r["void_jobs"], [])
 
 
+class NoArtifact(Fixture):
+    """A run that ended and left no command record (prediction.md, addendum
+    A1): void by the note `dispatch.sh collect` writes, replaced like any
+    void job unless it was cancelled before the stop bound."""
+
+    def test_a_run_that_ended_with_no_artifact_is_void_by_its_note(self):
+        ds = self.six()
+        note(ds[0])
+        r = self.s.score()
+        self.assertEqual(r["void_jobs"], ["101"])
+        j = r["jobs"]["101"]
+        self.assertEqual(
+            j["void"],
+            ["no artifact: the run ended failure 12 minutes after it was created"],
+        )
+        self.assertEqual(j["no_artifact"]["conclusion"], "failure")
+        self.assertEqual(j["no_artifact"]["minutes"], 12)
+        self.assertIs(j["no_artifact"]["cancelled_before_stop_bound"], False)
+        self.assertIsNone(j["cpu"])
+        self.assertNotIn("cells", j)
+        self.assertEqual(r["missing_slots"], [1])
+        self.assertFalse(r["complete"])
+        self.assertNotIn("101", r["predictions"]["F11"]["jobs"])
+        self.assertEqual(r["cancelled_before_stop_bound"], [])
+        # Void and not replaced yet: the run is not over.
+        self.assertEqual(
+            r["stopping_rule_problems"],
+            ["replacements in slots []; the void first jobs call for [1]"],
+        )
+
+    def test_a_partial_download_beside_a_note_is_void_too(self):
+        ds = self.six()
+        note(ds[0], "cancelled", ended="2026-12-30T20:30:00Z", keep=("offload.log", "rows"))
+        r = self.s.score()
+        self.assertEqual(
+            r["jobs"]["101"]["void"],
+            ["no artifact: the run ended cancelled 150 minutes after it was created"],
+        )
+        self.assertNotIn("checks", r["jobs"]["101"])
+
+    def test_a_note_is_read_only_when_the_offload_record_is_missing(self):
+        ds = self.six()
+        keep = [p.name for p in ds[0].iterdir()]
+        note(ds[0], "cancelled", keep=keep)
+        r = self.s.score()
+        self.assertEqual(r["void_jobs"], [])
+        self.assertNotIn("no_artifact", r["jobs"]["101"])
+        self.assertTrue(r["complete"])
+
+    def test_a_note_that_does_not_say_how_this_run_ended_is_no_note(self):
+        for over in (
+            {"run": "999"},
+            {"status": "in_progress"},
+            {"conclusion": ""},
+            {"conclusion": None},
+            {"created_at": "yesterday"},
+            {"ended_at": None},
+            {"ended_at": "2026-12-30T17:59:59Z"},  # before it was created
+        ):
+            with self.subTest(over):
+                self.setUp()
+                ds = self.six()
+                note(ds[0], **over)
+                j = self.s.score()["jobs"]["101"]
+                self.assertTrue(j["void"][0].startswith("no offload record"), j)
+                self.assertNotIn("no_artifact", j)
+                self.doCleanups()
+        ds = self.six()
+        note(ds[0])
+        (ds[0] / "no-artifact.json").write_text("not json\n")
+        j = self.s.score()["jobs"]["101"]
+        self.assertTrue(j["void"][0].startswith("no offload record"), j)
+
+    def test_minutes_are_whole_minutes_from_creation_to_the_end(self):
+        ds = self.six()
+        note(ds[0], created="2026-12-30T18:00:00Z", ended="2026-12-30T19:59:59Z")
+        note(ds[1], created="2026-12-30T23:30:00Z", ended="2026-12-31T01:30:00Z")
+        r = self.s.score()
+        self.assertEqual(r["jobs"]["101"]["no_artifact"]["minutes"], 119)
+        self.assertEqual(r["jobs"]["102"]["no_artifact"]["minutes"], 120)
+
+    def test_a_no_artifact_job_is_replaced_once_like_any_void_job(self):
+        ds = self.six()
+        note(ds[0])
+        self.job("201", 1)
+        r = self.s.score()
+        self.assertEqual(r["void_jobs"], ["101"])
+        self.assertEqual(r["stopping_rule_problems"], [])
+        self.assertEqual(r["missing_slots"], [])
+        self.assertTrue(r["complete"])
+        self.assertEqual(r["predictions"]["F1"]["status"], "held")
+
+    def test_the_stop_bound_is_twice_the_scored_timeout(self):
+        self.assertEqual(self.s.STOP_BOUND, 120)
+        self.assertEqual(self.s.P["addendum"]["stop_bound_min"], {"job": 120, "dry": 50})
+        sh = (DIR / "dispatch.sh").read_text()
+        t = dict(re.findall(r"\b(T_JOB|T_DRY|STOP_JOB|STOP_DRY)=(\d+)", sh))
+        self.assertEqual(
+            {k: int(v) for k, v in t.items()},
+            {"T_JOB": 60, "T_DRY": 25, "STOP_JOB": 120, "STOP_DRY": 50},
+        )
+        self.assertEqual(self.s.STOP_BOUND, 2 * int(t["T_JOB"]))
+
+    def test_a_run_cancelled_at_the_stop_bound_is_void_and_replaced(self):
+        ds = self.six()
+        note(ds[0], "cancelled", ended="2026-12-30T20:00:00Z")
+        self.job("201", 1)
+        r = self.s.score()
+        self.assertEqual(r["jobs"]["101"]["no_artifact"]["minutes"], 120)
+        self.assertEqual(r["cancelled_before_stop_bound"], [])
+        self.assertEqual(r["stopping_rule_problems"], [])
+        self.assertTrue(r["complete"])
+
+    def test_a_run_cancelled_before_the_stop_bound_is_void_and_not_replaced(self):
+        ds = self.six()
+        note(ds[0], "cancelled", ended="2026-12-30T19:59:59Z")
+        r = self.s.score()
+        self.assertEqual(r["void_jobs"], ["101"])
+        self.assertEqual(r["cancelled_before_stop_bound"], ["101"])
+        self.assertIs(
+            r["jobs"]["101"]["no_artifact"]["cancelled_before_stop_bound"], True
+        )
+        # Nothing calls for a replacement: the run is over, one slot short.
+        self.assertEqual(r["stopping_rule_problems"], [])
+        self.assertEqual(r["missing_slots"], [1])
+        self.assertFalse(r["complete"])
+        for n in ("F1", "F2", "F7", "F8", "F9", "F10"):
+            self.assertEqual((n, r["predictions"][n]["status"]), (n, "incomplete"))
+        self.job("201", 1)
+        r = self.s.score()
+        self.assertEqual(
+            r["stopping_rule_problems"],
+            ["replacements in slots [1]; the void first jobs call for []"],
+        )
+        with self.assertRaisesRegex(ValueError, "stopping rule broken"):
+            self.s.main([])
+
+    def test_only_a_cancelled_run_can_be_too_early(self):
+        ds = self.six()
+        note(ds[0], "failure", ended="2026-12-30T18:00:40Z")
+        note(ds[1], "timed_out", ended="2026-12-30T18:05:00Z")
+        r = self.s.score()
+        self.assertEqual(r["cancelled_before_stop_bound"], [])
+        self.assertEqual(
+            r["stopping_rule_problems"],
+            ["replacements in slots []; the void first jobs call for [1, 2]"],
+        )
+
+    def test_a_run_cancelled_early_takes_no_replacement_from_a_later_void_job(self):
+        ds = self.six()
+        note(ds[0], "cancelled", ended="2026-12-30T18:30:00Z")
+        (ds[2] / "build.txt").write_text("default\n")
+        (ds[4] / "build.txt").write_text("default\n")
+        self.job("203", 3)
+        self.job("205", 5)
+        r = self.s.score()
+        self.assertEqual(r["stopping_rule_problems"], [])
+        self.assertEqual(r["missing_slots"], [1])
+
+
+class Replace(Fixture):
+    """`score.py --replace <slot>`: what dispatch.sh asks before it sends a
+    replacement. "" means the stopping rule calls for one in that slot."""
+
+    def test_the_slot_must_hold_a_void_first_job(self):
+        ds = self.six()
+        self.assertEqual(self.s.replacement(3), "slot 3's job 103 is not void")
+        (ds[2] / "build.txt").write_text("default\n")
+        self.assertEqual(self.s.replacement(3), "")
+        self.assertEqual(self.s.replacement(4), "slot 4's job 104 is not void")
+
+    def test_the_replacements_go_to_the_first_void_jobs_in_dispatch_order(self):
+        ds = self.six()
+        for n in (1, 3, 4):
+            (ds[n] / "build.txt").write_text("default\n")
+        self.assertEqual(self.s.replacement(2), "")
+        self.assertEqual(self.s.replacement(4), "")
+        self.assertEqual(
+            self.s.replacement(5),
+            "slot 5's job 105 is void, but the 2 replacements go to the first "
+            "void jobs in dispatch order: slots [2, 4]",
+        )
+
+    def test_a_slot_is_replaced_once(self):
+        ds = self.six()
+        (ds[1] / "build.txt").write_text("default\n")
+        # The replacement is dispatched and not collected yet: no folder.
+        with open(self.tmp / "dispatched.txt", "a") as f:
+            f.write("2 202\n")
+        self.assertEqual(self.s.replacement(2), "slot 2 already has its replacement 202")
+
+    def test_a_run_cancelled_before_the_stop_bound_is_not_replaced(self):
+        ds = self.six()
+        note(ds[0], "cancelled", ended="2026-12-30T19:00:00Z")
+        note(ds[1], "cancelled", ended="2026-12-30T20:00:00Z")
+        self.assertEqual(
+            self.s.replacement(1),
+            "slot 1's job 101 was cancelled 60 minutes after it was created, "
+            "before the stop bound of 120: it is void and is not replaced",
+        )
+        self.assertEqual(self.s.replacement(2), "")
+
+    def test_every_first_job_must_be_listed_and_collected(self):
+        for n in range(1, 6):
+            self.job(str(100 + n), n)
+        self.assertIn("not slots 1 to 6 once each", self.s.replacement(1))
+        with open(self.tmp / "dispatched.txt", "a") as f:
+            f.write("6 106\n")
+        self.assertEqual(self.s.replacement(1), "job 106 of slot 6 is not collected")
+        self.assertIn("slot must be 1 to 6", self.s.replacement(7))
+
+    def test_the_command_line_answers_for_another_run_directory(self):
+        ds = self.six()
+        (ds[1] / "build.txt").write_text("default\n")
+        for slot, rc, words in (("2", 0, ""), ("3", 1, "slot 3's job 103 is not void\n")):
+            r = subprocess.run(
+                [
+                    "python3",
+                    "-I",
+                    "-B",
+                    str(DIR / "score.py"),
+                    "--replace",
+                    slot,
+                    str(self.tmp),
+                    str(self.tmp / "dispatched.txt"),
+                ],
+                capture_output=True,
+                text=True,
+                env=ENV,
+                check=False,
+                timeout=120,
+            )
+            self.assertEqual((slot, r.returncode, r.stdout), (slot, rc, words), r.stderr)
+        self.assertFalse((self.tmp / "scored.json").exists())
+        self.assertFalse((DIR / "scored.json").exists())
+
+
+class BothFloors(Fixture):
+    """Addendum A2: each 1000 B verdict under the job's one floor (first
+    pushed) and under the floor of the 1000 B cells alone."""
+
+    def crafted(self, this, model=XEON):
+        """Job 101 with tight 1000 B cells (this engine at `this` times
+        RocksDB's rate, floor 0.5%) and a noisy 100 B cell (floor 40%)."""
+        ds = self.six()
+        for c in ("S2", "R2"):
+            set_rates(ds[0], c, 100_000.0, 100_000.0 * this)
+        widen(ds[0])
+        return ds[0]
+
+    def test_the_committed_rows_have_one_floor_and_one_verdict(self):
+        self.six()
+        r = self.s.score()
+        for j in ("101", "102"):
+            v = r["jobs"][j]
+            self.assertEqual(v["floor_1000b"], v["noise_floor"])
+            for c in ("S2", "R2"):
+                self.assertEqual(v["cells"][c]["verdict_1000b"], v["cells"][c]["verdict"])
+                self.assertEqual(v["cells"][c]["readme_verdict"], v["cells"][c]["verdict"])
+            for c in ("S1", "R1"):
+                self.assertNotIn("verdict_1000b", v["cells"][c])
+        for p in r["predictions"].values():
+            self.assertEqual(p["first_pushed"], p["status"])
+            self.assertEqual(p["addendum"], p["status"])
+            self.assertEqual(p["readme"], p["status"])
+
+    def test_rocksdb_faster_by_the_1000b_floor_alone(self):
+        self.crafted(0.80)
+        r = self.s.score()
+        v = r["jobs"]["101"]
+        self.assertAlmostEqual(v["noise_floor"], 0.4)
+        self.assertAlmostEqual(v["floor_1000b"], 0.005 / 1.0025)
+        self.assertAlmostEqual(v["floor_100b"], 0.4)
+        for c in ("S2", "R2"):
+            cell = v["cells"][c]
+            self.assertAlmostEqual(cell["l_over_o"]["rate"]["o_first"], 0.802)
+            self.assertEqual(cell["verdict"], "no difference beyond the noise")
+            self.assertEqual(cell["verdict_1000b"], self.s.SLOWER)
+            self.assertEqual(cell["readme_verdict"], self.s.SLOWER)
+        x = r["by_cpu"][XEON]["S2"]
+        self.assertEqual(x["verdicts"].count(self.s.SLOWER), 0)
+        self.assertEqual(x["verdicts_1000b"].count(self.s.SLOWER), 1)
+        self.assertEqual(x["readme_verdicts"].count(self.s.SLOWER), 1)
+        # "RocksDB faster" fits "never this engine faster" under both rules.
+        p = r["predictions"]["F1"]
+        self.assertEqual((p["first_pushed"], p["addendum"], p["readme"]), ("held",) * 3)
+
+    def test_faster_by_the_1000b_floor_alone_misses_f1_under_the_addendum(self):
+        self.crafted(1.10)
+        r = self.s.score()
+        for c in ("S2", "R2"):
+            cell = r["jobs"]["101"]["cells"][c]
+            self.assertEqual(cell["verdict"], "no difference beyond the noise")
+            self.assertEqual(cell["verdict_1000b"], self.s.FASTER)
+            # The README says this engine is faster only by the job's floor.
+            self.assertEqual(cell["readme_verdict"], "no difference beyond the noise")
+        p = r["predictions"]["F1"]
+        # The first-pushed rule stays the primary score.
+        self.assertEqual((p["status"], p["held"]), ("held", True))
+        self.assertEqual(p["first_pushed"], "held")
+        self.assertEqual(p["addendum"], "missed")
+        self.assertEqual(p["readme"], "missed")
+        self.assertEqual(p["verdicts"].count(self.s.FASTER), 0)
+        self.assertEqual(p["verdicts_1000b"].count(self.s.FASTER), 2)
+        p2 = r["predictions"]["F2"]
+        self.assertEqual((p2["first_pushed"], p2["addendum"]), ("held", "held"))
+
+    def test_faster_by_the_jobs_floor_misses_f1_under_both(self):
+        ds = self.six()
+        for c in ("S2", "R2"):
+            set_rates(ds[0], c, 100_000.0, 110_000.0)
+        r = self.s.score()
+        v = r["jobs"]["101"]
+        self.assertLess(v["noise_floor"], 0.09)
+        self.assertEqual(v["cells"]["S2"]["verdict"], self.s.FASTER)
+        self.assertEqual(v["cells"]["S2"]["readme_verdict"], self.s.FASTER)
+        p = r["predictions"]["F1"]
+        self.assertEqual(
+            (p["status"], p["first_pushed"], p["addendum"], p["readme"]),
+            ("missed",) * 4,
+        )
+
+    def test_f4_keeps_the_jobs_floor(self):
+        """An EPYC 7763 job whose fillseq is ahead by the 1000 B floor and
+        not by the job's: "always this engine faster" is missed both ways."""
+        ds = self.six()
+        t = (ds[0] / "machine.txt").read_text()
+        (ds[0] / "machine.txt").write_text(
+            re.sub(r"(?m)^(Model name: +).*$", lambda m: m.group(1) + EPYC_7763, t)
+        )
+        set_rates(ds[0], "S2", 100_000.0, 110_000.0)
+        set_rates(ds[0], "R2", 100_000.0, 300_000.0)
+        widen(ds[0])
+        r = self.s.score()
+        cells = r["jobs"]["101"]["cells"]
+        self.assertEqual(cells["S2"]["verdict"], "no difference beyond the noise")
+        self.assertEqual(cells["S2"]["verdict_1000b"], self.s.FASTER)
+        self.assertEqual(cells["R2"]["verdict"], self.s.FASTER)
+        p = r["predictions"]["F4"]
+        self.assertIs(p["R2"]["inside"], True)
+        self.assertEqual(
+            (p["status"], p["first_pushed"], p["addendum"], p["readme"]),
+            ("missed",) * 4,
+        )
+
+    def test_the_addendum_only_ever_turns_a_result_into_a_miss(self):
+        for this in (0.80, 1.10, 1.50):
+            with self.subTest(this):
+                self.setUp()
+                self.crafted(this)
+                for n, p in self.s.score()["predictions"].items():
+                    if p["addendum"] != p["first_pushed"]:
+                        self.assertEqual((n, p["addendum"]), (n, "missed"))
+                        self.assertIn(n, ("F1", "F2"))
+                    self.assertEqual(p["readme"], p["addendum"])
+                self.doCleanups()
+
+    def test_the_1000b_floor_is_never_above_the_jobs_floor(self):
+        self.crafted(0.80)
+        for v in self.s.score()["jobs"].values():
+            self.assertLessEqual(v["floor_1000b"], v["noise_floor"])
+            self.assertEqual(
+                v["noise_floor"], max(v["floor_1000b"], v["floor_100b"])
+            )
+
+
+class Outcome(Fixture):
+    """Addendum A3: the outcome table prints the floor beside every verdict
+    and says what a held anchor does not prove."""
+
+    def lines(self, r=None):
+        return self.s.outcome(r or self.s.score())
+
+    def test_every_verdict_has_its_floor_beside_it(self):
+        self.six()
+        text = "\n".join(self.lines())
+        none = "no difference beyond the noise"
+        self.assertEqual(text.count(none), 36)  # 6 jobs x 2 cells x 3 verdict columns
+        self.assertEqual(
+            len(re.findall(none + r" \(floor \d+\.\d%\)", text)), text.count(none)
+        )
+        for v in (self.s.FASTER, self.s.SLOWER):
+            self.assertEqual(
+                len(re.findall(re.escape(v) + r" \(floor \d+\.\d%\)", text)),
+                text.count(v),
+            )
+        # Floors are rounded up, as the tables above print them.
+        self.assertIn("| S2 | 0.95 to 1.12 | no difference beyond the noise (floor 28.4%) |", text)
+
+    def test_both_floors_and_what_the_readme_says(self):
+        ds = self.six()
+        for c in ("S2", "R2"):
+            set_rates(ds[0], c, 100_000.0, 80_000.0)
+        widen(ds[0])  # the anchor margin takes the 40% floor, so the anchor holds
+        row = [x for x in self.lines() if x.startswith("| 1 | 101 | ") and "| S2 |" in x]
+        self.assertEqual(
+            row,
+            [
+                "| 1 | 101 | Intel(R) Xeon(R) 6975P-C | S2 | 0.80 to 0.80 | "
+                "no difference beyond the noise (floor 40.0%) | "
+                "RocksDB faster (floor 0.5%) | RocksDB faster (floor 0.5%) | held |"
+            ],
+        )
+        (s1,) = [x for x in self.lines() if x.startswith("| 1 | 101 | ") and "| S1 |" in x]
+        self.assertIn("this engine faster (floor 40.0%) | 100 B: the job's floor only | not published |", s1)
+
+    def test_the_readme_gives_both_floors_when_it_says_no_difference(self):
+        ds = self.six()
+        for c in ("S2", "R2"):
+            set_rates(ds[0], c, 100_000.0, 110_000.0)
+        widen(ds[0])
+        (row,) = [x for x in self.lines() if x.startswith("| 1 | 101 | ") and "| R2 |" in x]
+        self.assertTrue(
+            row.endswith(
+                "| no difference beyond the noise (floor 40.0%) | "
+                "this engine faster (floor 0.5%) | no difference beyond the "
+                "noise (floor 40.0%; this engine faster by the 1000 B floor, 0.5%) | held |"
+            ),
+            row,
+        )
+        text = "\n".join(self.lines())
+        self.assertIn("| F1 | held | missed | missed |", text)
+        self.assertIn("| F2 | held | held | held |", text)
+
+    def test_a_void_job_is_listed_with_its_reasons(self):
+        ds = self.six()
+        note(ds[0])
+        text = "\n".join(self.lines())
+        self.assertIn(
+            "| 1 | 101 | void: no artifact: the run ended failure 12 minutes after it was created |",
+            text,
+        )
+
+    def test_it_says_what_a_held_anchor_does_not_prove(self):
+        self.six()
+        text = " ".join(self.lines())
+        self.assertIn(
+            "A held 100 B anchor (F9) proves nothing about the 1000 B cells", text
+        )
+        self.assertIn(self.s.ANCHOR_SAYS, self.lines())
+
+    def test_main_prints_the_outcome_table(self):
+        self.six()
+        s = load()
+        s.HERE = self.tmp
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            self.assertEqual(s.main([]), 0)
+        for line in s.outcome(json.loads((self.tmp / "scored.json").read_text())):
+            self.assertIn(line + "\n", out.getvalue())
+
+
 class DryShaped(Fixture):
     """A dry run's rows (the record counts over 100, 2 rounds) never score."""
 
@@ -769,13 +1264,56 @@ class FrozenText(unittest.TestCase):
                 out.append(cells)
         return out
 
-    def test_there_is_one_outcome_boundary_and_nothing_scored_below_it(self):
-        self.assertEqual(self.raw.count("\n## Outcome\n"), 1)
-        below = self.raw.split("\n## Outcome\n")[1]
+    def test_two_outcome_boundaries_and_nothing_scored_below_the_last(self):
+        # One under the text as first pushed, one under the addendum.
+        self.assertEqual(self.raw.count("\n## Outcome\n"), 2)
+        below = self.raw.rpartition("\n## Outcome\n")[2]
         self.assertNotRegex(below, r"\d\.\d\d")
+        first_outcome = self.raw.split("\n## Outcome\n")[1].partition("\n## ")[0]
+        self.assertEqual(first_outcome, "\nNot run yet. Nothing has been dispatched.\n")
+
+    def test_the_text_as_first_pushed_is_a_prefix(self):
+        # sha256 of the text above the first "## Outcome" line, as pushed in
+        # 00edb67 (the hash job.sh and dry.sh carried there).
+        head = self.raw.split("\n## Outcome\n")[0]
+        self.assertEqual(
+            hashlib.sha256(head.encode()).hexdigest(),
+            "4e2425bd4bbfec1b2aa31dad019e0ac0361f9891ec2b9e054fd89e18fb609474",
+        )
+        self.assertIn("\n## Addendum, 2026-12-31 (before any run)", self.raw.rpartition("\n## Outcome\n")[0])
+
+    def test_the_addendum_states_the_stop_bounds_and_the_shortfalls_it_computes(self):
+        add = " ".join(self.raw.rpartition("\n## Addendum, 2026-12-31")[2].split())
+        b = self.s.P["addendum"]["stop_bound_min"]
+        self.assertIn(f"queued or running {b['job']} minutes after GitHub created it "
+                      f"(a dry run: {b['dry']} minutes)", add)
+        # A6: the Dec 16 centre times (1 - f) against F1's lower ends.
+        d = self.s.DEC16["Intel(R) Xeon(R) 6975P-C"]
+        f = d["floor"]
+        f1 = {x["id"]: x for x in self.s.BANDS}["F1"]
+        got = {}
+        for c in ("S2", "R2"):
+            centre = sum(d[c]["ratios"]) / 2
+            got[c] = (centre, centre * (1 - f), f1[c][0] - centre * (1 - f))
+        self.assertIn(
+            f"below F1's lower end by {got['S2'][2]:.4f} in S2 ({got['S2'][0]:.4f} × (1 − {f:.4f}) "
+            f"= {got['S2'][1]:.4f}, against {f1['S2'][0]:.2f}) and by {got['R2'][2]:.4f} in R2 "
+            f"({got['R2'][1]:.4f}, against {f1['R2'][0]:.2f})",
+            add,
+        )
+        short = []
+        for x in self.s.BANDS[:3]:
+            dd = self.s.DEC16[x["cpu"]]
+            for c in ("S2", "R2"):
+                centre = sum(dd[c]["ratios"]) / 2
+                lo, hi = x[c]
+                short += [lo > centre * (1 - dd["floor"]), hi < centre * (1 + dd["floor"])]
+                self.assertGreaterEqual(hi / lo, (1 + dd["floor"]) / (1 - dd["floor"]))
+        self.assertEqual(sum(short), 2)
+        self.assertIn("The other ten ends of F1 to F3 hold", add)
 
     def test_the_scripts_carry_the_frozen_hash(self):
-        head = self.raw.split("\n## Outcome\n")[0]
+        head = self.raw.rpartition("\n## Outcome\n")[0]
         want = hashlib.sha256(head.encode()).hexdigest()
         self.assertEqual(self.s.digest(), want)
         for n in ("job.sh", "dry.sh"):
@@ -828,7 +1366,10 @@ class FrozenText(unittest.TestCase):
             f"SLOTS={c['scored jobs (slots)']} REPLACEMENTS={c['replacements in all']} "
             f"IN_FLIGHT={c['jobs in flight at most']} "
             f"T_JOB={c['offload timeout, scored job (minutes)']} "
-            f"T_DRY={c['offload timeout, dry run (minutes)']}\n",
+            f"T_DRY={c['offload timeout, dry run (minutes)']} "
+            # The addendum's stop bounds: twice each timeout.
+            f"STOP_JOB={2 * int(c['offload timeout, scored job (minutes)'])} "
+            f"STOP_DRY={2 * int(c['offload timeout, dry run (minutes)'])}\n",
             sh,
         )
         self.assertIn(f"\nPIN={s.PIN}\n", sh)
@@ -1281,6 +1822,13 @@ class Dispatch(unittest.TestCase):
             'echo "https://github.com/Savi-Swar/offload/actions/runs/$n"\n'
         )
         self.offload.chmod(0o755)
+        self.gh = self.tmp / "gh"
+        self.gh.write_text(
+            "#!/bin/bash\n"
+            'printf \'gh %s\\n\' "$*" >> "$STUB_LOG"\n'
+            'if [ "$1 $2" = "run view" ]; then cat "$STUB_RUN"; fi\n'
+        )
+        self.gh.chmod(0o755)
         self.here = self.tmp / "here"
         self.here.mkdir()
         for n in ("dispatch.sh", "job.sh", "dry.sh"):
@@ -1292,8 +1840,24 @@ class Dispatch(unittest.TestCase):
             "OFFLOAD_DIR": str(self.tmp / "downloads"),
             "STUB_LOG": str(self.tmp / "calls"),
             "STUB_N": str(self.tmp / "n"),
+            "STUB_RUN": str(self.tmp / "run.json"),
+            "GH": str(self.gh),
+            "SCORER": str(DIR / "score.py"),
             "TMPDIR": str(self.tmp),
         }
+
+    def run_is(self, status, conclusion, minutes_ago, minutes_long=12):
+        """What `gh run view` says of the run (the stub's answer)."""
+        now = datetime.datetime.now(datetime.timezone.utc).replace(microsecond=0)
+        made = now - datetime.timedelta(minutes=minutes_ago)
+        z = lambda t: t.strftime("%Y-%m-%dT%H:%M:%SZ")
+        (self.tmp / "run.json").write_text(json.dumps({
+            "status": status,
+            "conclusion": conclusion,
+            "createdAt": z(made),
+            "updatedAt": z(made + datetime.timedelta(minutes=minutes_long)),
+        }))
+        return z(made)
 
     def run_d(self, *args, **env):
         return subprocess.run(
@@ -1458,6 +2022,63 @@ class Dispatch(unittest.TestCase):
         r = self.run_d("collect", "999", "--go")
         self.assertEqual(r.returncode, 2)
         self.assertFalse((self.here / "dry-run").exists())
+
+    def test_collect_notes_a_run_that_ended_with_no_artifact(self):
+        self.assertEqual(self.run_d("job", "1", "--go").returncode, 0)
+        made = self.run_is("completed", "failure", 30)
+        r = self.run_d("collect", "501", "--go", WAIT_RC="70")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("no artifact: the run ended failure", r.stdout)
+        self.assertIn("gh run view 501 --repo Savi-Swar/offload --json status,conclusion,createdAt,updatedAt", self.calls())
+        d = self.here / "runner" / "501"
+        n = json.loads((d / "no-artifact.json").read_text())
+        self.assertEqual(
+            {k: n[k] for k in ("run", "status", "conclusion", "created_at", "offload_wait_rc")},
+            {"run": "501", "status": "completed", "conclusion": "failure", "created_at": made, "offload_wait_rc": 70},
+        )
+        rec = self.s.read_job(d)
+        self.assertEqual(rec["void"], ["no artifact: the run ended failure 12 minutes after it was created"])
+
+    def test_collect_refuses_a_run_that_has_not_ended(self):
+        self.assertEqual(self.run_d("job", "1", "--go").returncode, 0)
+        self.run_is("in_progress", "", 30)
+        r = self.run_d("collect", "501", "--go")
+        self.assertEqual(r.returncode, 2)
+        self.assertIn("has not ended (in_progress)", r.stderr)
+        self.assertFalse((self.here / "runner" / "501").exists())
+
+    def test_cancel_waits_for_the_stop_bound(self):
+        self.assertEqual(self.run_d("job", "1", "--go").returncode, 0)
+        self.run_is("queued", "", 119)
+        r = self.run_d("cancel", "501", "--go")
+        self.assertEqual(r.returncode, 2)
+        self.assertIn("the stop bound is 120", r.stderr)
+        self.assertNotIn("gh run cancel 501 --repo Savi-Swar/offload", self.calls())
+        self.run_is("queued", "", 121)
+        r = self.run_d("cancel", "501")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertNotIn("gh run cancel 501 --repo Savi-Swar/offload", self.calls())
+        self.assertIn("run cancel 501 --repo Savi-Swar/offload", r.stdout)
+        r = self.run_d("cancel", "501", "--go")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("gh run cancel 501 --repo Savi-Swar/offload", self.calls())
+        # A dry run has its own bound.
+        self.run_is("in_progress", "", 49)
+        self.assertIn("the stop bound is 50", self.run_d("cancel", "777", "--go").stderr)
+        self.run_is("completed", "success", 200)
+        r = self.run_d("cancel", "501", "--go")
+        self.assertEqual(r.returncode, 2)
+        self.assertIn("has ended", r.stderr)
+
+    def test_a_replacement_asks_the_scorer(self):
+        self.first_six()  # six collected folders, each void: no offload log
+        r = self.run_d("job", "3", "--replace", "--go")
+        self.assertEqual(r.returncode, 2)
+        self.assertIn("the 2 replacements go to the first void jobs in dispatch order: slots [1, 2]", r.stderr)
+        self.assertEqual(self.calls(), [])
+        r = self.run_d("job", "1", "--replace", "--go", SCORER=str(self.tmp / "missing.py"))
+        self.assertEqual(r.returncode, 2)
+        self.assertEqual(self.calls(), [])
 
     def test_dispatch_md_gives_the_commands_dispatch_sh_prints(self):
         md = (DIR / "dispatch.md").read_text()

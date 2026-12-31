@@ -460,5 +460,11 @@
    "  enable_index_compression=true",
    "  "
   ]
+ },
+ "addendum": {
+  "stop_bound_min": {
+   "job": 120,
+   "dry": 50
+  }
  }
 }

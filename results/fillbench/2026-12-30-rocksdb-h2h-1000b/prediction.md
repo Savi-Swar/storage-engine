@@ -344,3 +344,82 @@ compare with; unit tests pin each to this file or to its committed source.
 ## Outcome
 
 Not run yet. Nothing has been dispatched.
+
+## Addendum, 2026-12-31 (before any run): what the pre-pin scorer reads changed
+
+Two independent reads of the scorer at 00edb67, before the pin, asked for
+the changes below. Nothing had been dispatched, not even the dry run. The
+text above stays as it was first pushed. Where a rule here changes a
+result, the scorer reports both: the result under the text as first pushed
+is the primary score (`status`, `held` and `first_pushed` in
+`scored.json`), and the addendum's is beside it (`addendum`, and `readme`
+for what the README prints).
+
+**A1. A run that leaves no artifact (void item 8).** A dispatched run that
+ends with no downloaded `offload.json` and `offload.log` (a lost runner,
+a cancelled run) is void. `dispatch.sh collect` then writes
+`no-artifact.json` in the job's folder: GitHub's status, conclusion,
+creation and end times for the run, and the exit code of `offload wait`.
+The job is listed with the reason, and it is replaced like any void first
+job. Stop bound: a scored run still queued or running 120 minutes after
+GitHub created it (a dry run: 50 minutes) is cancelled with `dispatch.sh
+cancel` and collected as void. The bound is twice offload's timeout:
+offload ends the command at the timeout, so a run not over at twice it
+has spent at least the timeout outside the command. `cancel` refuses a
+run younger than its bound. A run cancelled before its bound is void and
+is not replaced, because a run's log can be read while it runs and an
+early cancel could choose which runs count. That rule can leave a slot
+missing; it can never add a job.
+
+**A2. Each 1000 B verdict under the 1000 B floor too.** Each 1000 B cell's
+verdict is also given under the floor of that job's 1000 B cells alone
+(`floor_1000b`, which the scorer already recorded), beside the verdict
+under the job's one floor. F1 and F2 ("never this engine faster") are
+scored under the 1000 B floor as well: a 100 B cell can widen the job's
+floor and turn "RocksDB faster" or "this engine faster" into "no
+difference beyond the noise", which makes "never this engine faster"
+easier to hold. F4 ("always this engine faster") keeps the job's floor,
+the wider of the two. The README rule changes the same way: the README
+says RocksDB is faster in a 1000 B cell wherever the 1000 B floor says
+so, and says this engine is faster only where the job's floor says so.
+
+**A3. The floor beside every verdict.** The outcome table and the README
+give the floor beside every verdict, "no difference beyond the noise"
+included: with floors as wide as Dec 16's (F1 to F3 above), that verdict
+says little. The outcome also says, in words, that a held 100 B anchor
+(F9) proves nothing about the 1000 B cells.
+
+**A4. A replacement asks the scorer.** `dispatch.sh job <slot> --replace`
+first asks `score.py --replace <slot>`, and is refused unless the stopping
+rule calls for a replacement in that slot: its first job is void, was not
+cancelled before its bound, is among the first 2 void first jobs in
+dispatch order, and has no replacement yet.
+
+**A5. What F7 and F8 compare.** "Median rate per cell" is the median, over
+that model's valid jobs and both run orders, of each run order's median
+rate in the cell. It is compared with the Dec 16 rate in `protocol.json`
+(`dec16_1000b`).
+
+**A6. A correction to "No band is finer than the instrument".** Its second
+sentence is false at two ends. Take the Dec 16 centre as the midpoint of
+the two run orders' ratios. A job that measures that centre times
+(1 − f) falls below F1's lower end by 0.0046 in S2 (1.0401 × (1 − 0.2834)
+= 0.7454, against 0.75) and by 0.0039 in R2 (0.6161, against 0.62). The
+other ten ends of F1 to F3 hold. The first sentence holds: each upper end
+is at least (1 + f) / (1 − f) times its lower end. No band changes.
+
+**A7. Known about the Dec 30 runs this follows.** The Dec 30 job scripts
+did not refuse a run at another commit; their scorers compared the commit
+each job recorded. The jobs here refuse one (void item 1, exit code 97).
+None of the 13 Dec 30 job logs (7 fills, the dry run among them, and 6
+YCSB) has a `crc32c.cc` compile line: each says "no crc32c.cc compile line
+in cc's output". Each has RocksDB's LOG line `Fast CRC32 supported:
+Supported on x86`, and that line is the gate here (void item 4).
+
+**A8. The hash.** The frozen hash that `job.sh` and `dry.sh` carry, and
+that void item 3 checks, is now that of this file above its last
+"## Outcome" line: the text as first pushed and this addendum.
+
+## Outcome
+
+Not run yet. Nothing has been dispatched.

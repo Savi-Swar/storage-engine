@@ -20,7 +20,7 @@
 # and then exits 0.
 set -u
 PIN=306ff0617a03b187de0c60291451f6931022d04a
-PREDICTION=4e2425bd4bbfec1b2aa31dad019e0ac0361f9891ec2b9e054fd89e18fb609474
+PREDICTION=f6b4b726f974bb970e80f6012489cceefd3b7533984757f598631c7dc53119de
 OUT=${OUT:?the folder to keep results in}
 echo "h2h-1000b dry pin $PIN prediction $PREDICTION"
 head=$(git rev-parse HEAD) || { echo "refused: not a git checkout"; exit 97; }

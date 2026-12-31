@@ -15,13 +15,25 @@ void (prediction.md, "Void jobs") is listed with its reasons and gives no
 figure. A slot with no valid job is missing, and a prediction over a run
 with a missing slot is never held.
 
+The addendum of Dec 30 (prediction.md, below the first "## Outcome" line)
+adds, and this file follows it: a run that ended with no artifact is void by
+the note dispatch.sh collect writes (no-artifact.json), and is not replaced
+if it was cancelled before the stop bound; each 1000 B verdict is also given
+under the floor of the 1000 B cells alone; every prediction carries its
+result under the text as first pushed ("first_pushed", also "status" and
+"held", the primary score), under the addendum ("addendum") and the one the
+README prints ("readme"); and the outcome table is printed with the floor
+beside every verdict.
+
 usage: python3 -I -B results/fillbench/2026-12-30-rocksdb-h2h-1000b/score.py
        python3 -I -B .../score.py --dry <folder>   # parse a dry run, score nothing
+       python3 -I -B .../score.py --replace <slot> [<run dir> [<dispatched.txt>]]
 """
 
 import base64
 import contextlib
 import csv
+import datetime
 import gzip
 import hashlib
 import json
@@ -32,6 +44,7 @@ from pathlib import Path
 
 FROZEN = Path(__file__).resolve().parent
 HERE = FROZEN  # runner/ and dispatched.txt; the tests point it elsewhere
+LIST = None  # dispatched.txt, if it is not HERE's (--replace's third argument)
 sys.path.insert(0, str(FROZEN.parents[2] / "scripts"))
 import h2h_table as h
 from check_readme_numbers import down, up
@@ -49,6 +62,16 @@ WA = P["write_amp"]
 DEC16 = P["dec16_1000b"]
 ANCHOR = P["anchor_dec30"]
 FASTER, SLOWER = "this engine faster", "RocksDB faster"
+LEVEL = "no difference beyond the noise"
+# The addendum's stop bound: a scored run still queued or running this many
+# minutes after GitHub created it is cancelled and void. A run cancelled
+# sooner is void and is not replaced.
+STOP_BOUND = P["addendum"]["stop_bound_min"]["job"]
+NOTE = "no-artifact.json"  # written by dispatch.sh collect
+ANCHOR_SAYS = (
+    "A held 100 B anchor (F9) proves nothing about the 1000 B cells: it says "
+    "the job's 100 B cells looked like Dec 30's on that CPU model, and no more."
+)
 # The dry run's record counts (dry.sh): the scored counts over 100.
 DRY_FILLS = {c: (wl, n // 100, vs) for c, (wl, n, vs) in h.FILLS.items()}
 COMMAND = re.compile(
@@ -59,9 +82,10 @@ COMMAND = re.compile(
 
 
 def digest():
-    """sha256 of prediction.md above its "## Outcome" line: the frozen text."""
+    """sha256 of prediction.md above its last "## Outcome" line: the frozen
+    text, which is the text as first pushed and every addendum after it."""
     text = (FROZEN / "prediction.md").read_text()
-    head, sep, _ = text.partition("\n## Outcome\n")
+    head, sep, _ = text.rpartition("\n## Outcome\n")
     if not sep:
         raise ValueError("prediction.md has no '## Outcome' line")
     return hashlib.sha256(head.encode()).hexdigest()
@@ -74,7 +98,16 @@ def verdict(by_order, floor):
         return FASTER
     if all(x < 1 - floor for x in v):
         return SLOWER
-    return "no difference beyond the noise"
+    return LEVEL
+
+
+def readme_verdict(by_job_floor, by_1000b_floor):
+    """What the README says of a 1000 B cell (addendum A2): RocksDB faster
+    wherever the 1000 B floor says so, this engine faster only where the
+    job's one floor says so."""
+    if by_1000b_floor == SLOWER:
+        return SLOWER
+    return FASTER if by_job_floor == FASTER else LEVEL
 
 
 def expected_rows(rounds=ROUNDS):
@@ -201,6 +234,10 @@ def summary(d):
                 for e in "ol"
             },
         }
+        if c in BIG:
+            big = verdict(ratios["rate"], floor_of(s, BIG))
+            cells[c]["verdict_1000b"] = big
+            cells[c]["readme_verdict"] = readme_verdict(cells[c]["verdict"], big)
     return {
         "noise_floor": s["noise_floor"],
         "floor_1000b": floor_of(s, BIG),
@@ -210,13 +247,56 @@ def summary(d):
     }
 
 
+def stamp(text):
+    return datetime.datetime.strptime(text, "%Y-%m-%dT%H:%M:%SZ")
+
+
+def no_artifact(d):
+    """The note dispatch.sh collect writes for a run that ended and left no
+    command record, or None if the folder has no note that says how this run
+    ended. `minutes` is whole minutes from the run's creation to its end."""
+    try:
+        n = json.loads((d / NOTE).read_text())
+        minutes = int((stamp(n["ended_at"]) - stamp(n["created_at"])).total_seconds() // 60)
+        ok = (
+            n["run"] == d.name
+            and n["status"] == "completed"
+            and isinstance(n["conclusion"], str)
+            and bool(n["conclusion"])
+            and minutes >= 0
+        )
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+    if not ok:
+        return None
+    return {
+        "conclusion": n["conclusion"],
+        "created_at": n["created_at"],
+        "ended_at": n["ended_at"],
+        "minutes": minutes,
+        "cancelled_before_stop_bound": n["conclusion"] == "cancelled"
+        and minutes < STOP_BOUND,
+    }
+
+
 def read_job(d):
     """One job's record. `void` lists why it gives no figure (empty: valid)."""
     try:
         meta = json.loads((d / "offload.json").read_text())
         log = (d / "offload.log").read_text()
     except (OSError, ValueError) as e:
-        return {"cpu": None, "job_rc": None, "void": [f"no offload record: {e}"]}
+        note = no_artifact(d)
+        if note is None:
+            return {"cpu": None, "job_rc": None, "void": [f"no offload record: {e}"]}
+        return {
+            "cpu": None,
+            "job_rc": None,
+            "no_artifact": note,
+            "void": [
+                f"no artifact: the run ended {note['conclusion']} "
+                f"{note['minutes']} minutes after it was created"
+            ],
+        }
     rec = {"cpu": cpu(d), "job_rc": meta.get("rc"), "commit": meta.get("commit")}
     void = []
     if meta.get("rc") != 0:
@@ -248,7 +328,7 @@ def read_job(d):
 def dispatched():
     """[(slot, run id)] in dispatch order; a run id listed twice is refused."""
     out = []
-    for line in (HERE / "dispatched.txt").read_text().splitlines():
+    for line in (LIST or HERE / "dispatched.txt").read_text().splitlines():
         if line.strip() and not line.startswith("#"):
             slot, j = line.split()
             out.append((int(slot), j))
@@ -259,24 +339,71 @@ def dispatched():
     return out
 
 
-def check_stopping(order, void):
+def calls_for(first, void, early=()):
+    """The slots the replacements go to: the first void first jobs in
+    dispatch order, leaving out a run cancelled before its stop bound."""
+    return [s for s, j in first if j in void and j not in early][:REPLACEMENTS]
+
+
+def check_stopping(order, void, early=()):
     """prediction.md, "Jobs, replacements and the stopping rule": the first
     6 jobs are slots 1 to 6 once each; every later job is the one
     replacement of a void first job, in its slot; the 2 replacements go to
-    the first void jobs in dispatch order; a valid job is never rerun."""
+    the first void jobs in dispatch order; a valid job is never rerun.
+    Addendum A1: a run cancelled before its stop bound (`early`) is void
+    and is not replaced."""
     problems = []
     first, later = order[:JOBS], order[JOBS:]
     slots = [s for s, _ in first]
     if sorted(slots) != list(range(1, JOBS + 1)):
         problems.append(f"the first {JOBS} jobs are slots {slots}, not 1 to {JOBS} once each")
         return problems
-    expected = [s for s, j in first if j in void][:REPLACEMENTS]
+    expected = calls_for(first, void, early)
     got = [s for s, _ in later]
     if sorted(got) != sorted(expected):
         problems.append(
             f"replacements in slots {got}; the void first jobs call for {expected}"
         )
     return problems
+
+
+def replacement(slot):
+    """Why `dispatch.sh job <slot> --replace` must be refused now, or "" if
+    the stopping rule calls for a replacement in that slot: its first job is
+    void, was not cancelled before the stop bound, is among the first void
+    jobs in dispatch order that the replacements go to, and has none yet."""
+    if slot not in range(1, JOBS + 1):
+        return f"slot must be 1 to {JOBS}"
+    order = dispatched()
+    first, later = order[:JOBS], order[JOBS:]
+    if sorted(s for s, _ in first) != list(range(1, JOBS + 1)):
+        return f"the first jobs in dispatched.txt are not slots 1 to {JOBS} once each"
+    recs = {}
+    for s, j in first:
+        if not (HERE / "runner" / j).is_dir():
+            return f"job {j} of slot {s} is not collected"
+        recs[j] = read_job(HERE / "runner" / j)
+    void = {j for j, v in recs.items() if v["void"]}
+    early = {j for j in void if recs[j].get("no_artifact", {}).get("cancelled_before_stop_bound")}
+    job = dict(first)[slot]
+    if job not in void:
+        return f"slot {slot}'s job {job} is not void"
+    if job in early:
+        return (
+            f"slot {slot}'s job {job} was cancelled {recs[job]['no_artifact']['minutes']} "
+            f"minutes after it was created, before the stop bound of {STOP_BOUND}: "
+            "it is void and is not replaced"
+        )
+    expected = calls_for(first, void, early)
+    if slot not in expected:
+        return (
+            f"slot {slot}'s job {job} is void, but the {REPLACEMENTS} replacements go "
+            f"to the first void jobs in dispatch order: slots {expected}"
+        )
+    have = [j for s, j in later if s == slot]
+    if have:
+        return f"slot {slot} already has its replacement {have[0]}"
+    return ""
 
 
 def rng(v):
@@ -303,7 +430,10 @@ def score():
         jobs[j] = {"slot": slot, **read_job(runner / j)}
     void = {j for j, v in jobs.items() if v["void"]}
     good = {j: v for j, v in jobs.items() if j not in void}
-    stopping = check_stopping(order, void)
+    early = sorted(
+        j for j in void if jobs[j].get("no_artifact", {}).get("cancelled_before_stop_bound")
+    )
+    stopping = check_stopping(order, void, early)
     missing_slots = sorted(
         set(range(1, JOBS + 1)) - {v["slot"] for v in good.values()}
     )
@@ -317,9 +447,9 @@ def score():
             for o in ORDERS
         ]
 
-    def verdicts(model, cells):
+    def verdicts(model, cells, key="verdict"):
         return [
-            v["cells"][c]["verdict"]
+            v["cells"][c][key]
             for v in good.values()
             if v["cpu"] == model
             for c in cells
@@ -336,6 +466,19 @@ def score():
             return {"held": None, "status": "incomplete"}
         return {"held": True, "status": "held"}
 
+    def both(ok, measured=True, addendum_ok=None):
+        """A prediction under the text as first pushed (`status` and `held`,
+        the primary score, and `first_pushed`) and under the addendum, which
+        differs for F1 and F2 only. The README prints the addendum's."""
+        first = held(ok, measured)
+        add = first if addendum_ok is None else held(addendum_ok, measured)
+        return {
+            **first,
+            "first_pushed": first["status"],
+            "addendum": add["status"],
+            "readme": add["status"],
+        }
+
     predictions = {}
     for b in BANDS:
         model, out, ok = b["cpu"], {}, True
@@ -349,12 +492,19 @@ def score():
             out[c] = {"band": [lo, hi], **(rng(v) or {}), "inside": inside if v else None}
             ok = ok and inside
         vs = verdicts(model, BIG)
+        vs_big = verdicts(model, BIG, "verdict_1000b")
         out["verdicts"] = vs
+        out["verdicts_1000b"] = vs_big
+        addendum_ok = ok
         if b.get("never_faster"):
+            # First pushed: by the job's one floor. Addendum A2: by the
+            # floor of the 1000 B cells alone.
+            addendum_ok = ok and FASTER not in vs_big
             ok = ok and FASTER not in vs
         if b.get("always_faster"):
-            ok = ok and set(vs) == {FASTER}
-        predictions[b["id"]] = {"cpu": model, **out, **held(ok, drawn)}
+            # The job's floor under both: the wider one.
+            ok = addendum_ok = ok and set(vs) == {FASTER}
+        predictions[b["id"]] = {"cpu": model, **out, **both(ok, drawn, addendum_ok)}
 
     # F7 and F8: each engine's 1000 B rate against Dec 16's on the same model.
     f7, f8 = [], []
@@ -379,7 +529,7 @@ def score():
     for n, rows in (("F7", f7), ("F8", f8)):
         predictions[n] = {
             "cells": rows,
-            **held(all(x["held"] for x in rows), bool(rows)),
+            **both(all(x["held"] for x in rows), bool(rows)),
         }
 
     # F9: the 100 B anchor against Dec 30's range on the same model.
@@ -403,7 +553,7 @@ def score():
         f9.append(rec)
     predictions["F9"] = {
         "jobs": f9,
-        **held(all(x["held"] for x in f9), bool(f9)),
+        **both(all(x["held"] for x in f9), bool(f9)),
     }
 
     wa_big = [x for c in BIG for x in ratios(None, c, "write_amp")]
@@ -415,12 +565,12 @@ def score():
     predictions["F10"] = {
         "1000b": {"band": WA["1000b"], **(rng(wa_big) or {})},
         "100b": {"band": WA["100b"], **(rng(wa_small) or {})},
-        **held(wa_ok(wa_big, WA["1000b"]) and wa_ok(wa_small, WA["100b"]), bool(good)),
+        **both(wa_ok(wa_big, WA["1000b"]) and wa_ok(wa_small, WA["100b"]), bool(good)),
     }
     with_checks = {j: v["checks"] for j, v in jobs.items() if "checks" in v}
     predictions["F11"] = {
         "jobs": with_checks,
-        **held(all(all(c.values()) for c in with_checks.values()), bool(with_checks)),
+        **both(all(all(c.values()) for c in with_checks.values()), bool(with_checks)),
     }
 
     by_cpu = {}
@@ -438,17 +588,73 @@ def score():
                 "write_amp": rng(ratios(model, c, "write_amp")),
                 "verdicts": verdicts(model, (c,)),
             }
+            if c in BIG:
+                by_cpu[model][c]["verdicts_1000b"] = verdicts(model, (c,), "verdict_1000b")
+                by_cpu[model][c]["readme_verdicts"] = verdicts(model, (c,), "readme_verdict")
     return {
         "pin": PIN,
         "prediction_sha256": digest(),
         "jobs": jobs,
         "void_jobs": sorted(void),
+        "cancelled_before_stop_bound": early,
         "missing_slots": missing_slots,
         "stopping_rule_problems": stopping,
         "complete": complete,
         "by_cpu": by_cpu,
         "predictions": predictions,
     }
+
+
+def floor_words(floor):
+    return f"(floor {up(floor, '.1%')})"
+
+
+def outcome(s):
+    """The outcome's tables as markdown lines, from score()'s result (or
+    scored.json): per job and cell the ratio and each verdict with the floor
+    it was judged by, then each prediction under both rules (addendum A3)."""
+    lines = [
+        "| slot | job | CPU | cell | this engine / RocksDB | verdict by the job's floor"
+        " (first pushed) | verdict by the 1000 B floor (addendum) | the README says"
+        " | 100 B anchor |",
+        "|---|---|---|---|---|---|---|---|---|",
+    ]
+    for j, v in s["jobs"].items():
+        if v["void"]:
+            lines.append(f"| {v['slot']} | {j} | void: {'; '.join(v['void'])} | | | | | | |")
+            continue
+        anchor = v["anchor"] or "no Dec 30 figure"
+        for c in CELLS:
+            cell = v["cells"][c]
+            r = cell["l_over_o"]["rate"].values()
+            ratio = f"{down(min(r), '.2f')} to {down(max(r), '.2f')}"
+            first = f"{cell['verdict']} {floor_words(v['noise_floor'])}"
+            if c in BIG:
+                big = f"{cell['verdict_1000b']} {floor_words(v['floor_1000b'])}"
+                if cell["readme_verdict"] == SLOWER:
+                    readme = big
+                elif cell["verdict_1000b"] == FASTER and cell["verdict"] != FASTER:
+                    readme = (
+                        f"{LEVEL} (floor {up(v['noise_floor'], '.1%')}; this engine "
+                        f"faster by the 1000 B floor, {up(v['floor_1000b'], '.1%')})"
+                    )
+                else:
+                    readme = first
+            else:
+                big, readme = "100 B: the job's floor only", "not published"
+            lines.append(
+                f"| {v['slot']} | {j} | {v['cpu']} | {c} | {ratio} | {first} | {big}"
+                f" | {readme} | {anchor} |"
+            )
+    lines += [
+        "",
+        "| | first pushed | addendum | the README prints |",
+        "|---|---|---|---|",
+    ]
+    for n, p in s["predictions"].items():
+        lines.append(f"| {n} | {p['first_pushed']} | {p['addendum']} | {p['readme']} |")
+    lines += ["", ANCHOR_SAYS]
+    return lines
 
 
 @contextlib.contextmanager
@@ -510,8 +716,18 @@ def main(argv):
         for k, ok in r.items():
             print("ok  " if ok else "FAIL", k)
         return 0 if all(r.values()) else 1
+    if argv[:1] == ["--replace"] and 2 <= len(argv) <= 4 and argv[1].isdigit():
+        global HERE, LIST
+        if len(argv) > 2:
+            HERE = Path(argv[2])
+        if len(argv) > 3:
+            LIST = Path(argv[3])
+        why = replacement(int(argv[1]))
+        if why:
+            print(why)
+        return 1 if why else 0
     if argv:
-        print(__doc__.strip().splitlines()[-2], file=sys.stderr)
+        print("\n".join(__doc__.strip().splitlines()[-3:]), file=sys.stderr)
         return 2
     s = score()
     if s["stopping_rule_problems"]:
@@ -522,6 +738,7 @@ def main(argv):
     for m, v in s["by_cpu"].items():
         print(m, {c: " to ".join(v[c]["spread"]) for c in CELLS})
     print("void jobs:", s["void_jobs"], "missing slots:", s["missing_slots"])
+    print("\n".join(outcome(s)))
     return 0
 
 

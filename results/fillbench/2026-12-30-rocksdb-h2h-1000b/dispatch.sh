@@ -7,6 +7,7 @@
 #   bash dispatch.sh job <slot>          the scored job of slot 1 to 6 (-t 60)
 #   bash dispatch.sh job <slot> --replace   the one replacement of a void job
 #   bash dispatch.sh collect <run id>    wait, download, copy into this tree
+#   bash dispatch.sh cancel <run id>     cancel a run past its stop bound
 #   bash dispatch.sh plan                every scored command, in order
 #
 # With --go: `dry` and `job` call offload -n (dispatch, do not wait) and
@@ -15,16 +16,27 @@
 # dispatched.txt) or dry-run/<run id>/ (anything else) and prints the
 # command's own exit code. A job is refused while 2 dispatched jobs are not
 # collected yet (at most 2 in flight) and when its slot already has its job;
-# a replacement is refused before all 6 first jobs are collected and when
-# both replacements are used.
+# a replacement is refused before all 6 first jobs are collected, when
+# both replacements are used, and when score.py --replace says the stopping
+# rule does not call for one in that slot.
+#
+# Addendum (prediction.md): a run that ended and left no artifact is
+# collected as a note, no-artifact.json, which makes the job void; a run
+# still queued or running STOP_JOB minutes (a dry run: STOP_DRY) after
+# GitHub created it is cancelled with `cancel` and then collected. `cancel`
+# refuses a run younger than its bound: a run cancelled before it is void
+# and is not replaced.
 set -u
 HERE=$(cd "$(dirname "$0")" && pwd)
 OFFLOAD=${OFFLOAD:-$HOME/Projects/bin/offload}
 OFFLOAD_DIR=${OFFLOAD_DIR:-$HOME/Projects/.offload}
+OFFLOAD_REPO=Savi-Swar/offload
+GH=${GH:-gh}
+SCORER=${SCORER:-$HERE/score.py}
 LIST=${DISPATCHED:-$HERE/dispatched.txt}
 REPO=Savi-Swar/storage-engine
 PIN=306ff0617a03b187de0c60291451f6931022d04a
-SLOTS=6 REPLACEMENTS=2 IN_FLIGHT=2 T_JOB=60 T_DRY=25
+SLOTS=6 REPLACEMENTS=2 IN_FLIGHT=2 T_JOB=60 T_DRY=25 STOP_JOB=120 STOP_DRY=50
 
 go=0 replace=0
 args=()
@@ -36,7 +48,7 @@ for a in "$@"; do
   esac
 done
 die() { echo "dispatch.sh: $*" >&2; exit 2; }
-usage() { sed -n '5,9p' "$0" >&2; exit 2; }
+usage() { sed -n '5,11p' "$0" >&2; exit 2; }
 
 # The script travels in the command: gzip, base64, one line.
 carried() {
@@ -63,11 +75,23 @@ check_job() {
     done | grep -q . && die "replacements go out after all $SLOTS first jobs have finished and are collected"
     [ "$n" = 1 ] || die "slot $slot has $n jobs: a replacement needs exactly one (void) job"
     [ "$used" -lt "$REPLACEMENTS" ] || die "both replacements are used"
+    why=$(python3 -I -B "$SCORER" --replace "$slot" "$HERE" "$LIST" 2>&1) \
+      || die "the stopping rule calls for no replacement in slot $slot: ${why:-score.py failed}"
   else
     [ "$n" = 0 ] || die "slot $slot already has a job (a void one is replaced with --replace)"
   fi
   n=$(uncollected | wc -l | tr -d ' ')
   [ "$n" -lt "$IN_FLIGHT" ] || die "$n jobs are dispatched and not collected: at most $IN_FLIGHT in flight"
+}
+# run_state <run id>: "<status> <conclusion|-> <created> <ended> <minutes since created>"
+run_state() {
+  "$GH" run view "$1" --repo "$OFFLOAD_REPO" --json status,conclusion,createdAt,updatedAt \
+    | python3 -I -c '
+import datetime, json, sys
+r = json.load(sys.stdin)
+t = lambda x: datetime.datetime.strptime(x, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=datetime.timezone.utc)
+age = (datetime.datetime.now(datetime.timezone.utc) - t(r["createdAt"])).total_seconds() // 60
+print(r["status"], r["conclusion"] or "-", r["createdAt"], r["updatedAt"], int(age))'
 }
 show() { printf '%s -n -t %s %s %s %s\n' "$OFFLOAD" "$1" "$REPO" "$PIN" "'$2'"; }
 send() {  # send <minutes> <command>: prints the run id
@@ -115,16 +139,43 @@ case ${args[0]:-} in
     fi
     [ ! -e "$dest" ] || die "$dest exists already"
     "$OFFLOAD" wait "$id" > "$log" 2>&1
-    echo "offload wait exit: $? (log: $log)"
+    wait=$?
+    echo "offload wait exit: $wait (log: $log)"
     src=$(find "$OFFLOAD_DIR/$id" -mindepth 1 -maxdepth 1 -type d -name "offload-$id-*" 2>/dev/null | sort | sed -n 1p)
-    [ -n "$src" ] && [ -f "$src/offload.json" ] && [ -f "$src/offload.log" ] \
-      || die "no downloaded artifact with offload.json and offload.log under $OFFLOAD_DIR/$id"
+    if [ -z "$src" ] || [ ! -f "$src/offload.json" ] || [ ! -f "$src/offload.log" ]; then
+      # No artifact: note how the run ended, so the job reads as void.
+      st=$(run_state "$id") || die "no downloaded artifact under $OFFLOAD_DIR/$id, and gh could not read run $id"
+      read -r status conclusion created ended _ <<< "$st"
+      [ "$status" = completed ] \
+        || die "no downloaded artifact under $OFFLOAD_DIR/$id, and run $id has not ended ($status): wait, or cancel it past its stop bound"
+      mkdir -p "$dest"
+      printf '{"run": "%s", "status": "%s", "conclusion": "%s", "created_at": "%s", "ended_at": "%s", "noted_at": "%s", "offload_wait_rc": %d}\n' \
+        "$id" "$status" "$conclusion" "$created" "$ended" "$(date -u +%FT%TZ)" "$wait" > "$dest/no-artifact.json"
+      echo "no artifact: the run ended $conclusion; noted in $dest/no-artifact.json; the job is void"
+      exit 0
+    fi
     mkdir -p "$(dirname "$dest")"
     cp -R "$src" "$dest" || die "copy to $dest failed"
     echo "copied to $dest"
     # The offload run is green whatever the command returned: this is the result.
     grep -- '--- rc=' "$dest/offload.log" || echo "NO '--- rc=' LINE: the command did not finish; the job is void"
     cat "$dest/offload.json"
+    ;;
+  cancel)
+    id=${args[1]:-}
+    case $id in ''|*[!0-9]*) usage ;; esac
+    if listed | awk -v j="$id" '$2 == j { f = 1 } END { exit !f }'; then bound=$STOP_JOB; else bound=$STOP_DRY; fi
+    st=$(run_state "$id") || die "gh could not read run $id"
+    read -r status _ created _ age <<< "$st"
+    [ "$status" != completed ] || die "run $id has ended: collect it"
+    [ "$age" -ge "$bound" ] \
+      || die "run $id was created $age minutes ago ($created); the stop bound is $bound: a run cancelled before it is void and not replaced"
+    if [ "$go" = 1 ]; then
+      "$GH" run cancel "$id" --repo "$OFFLOAD_REPO" || die "gh run cancel failed"
+      echo "run $id cancelled at $age minutes; next: bash dispatch.sh collect $id --go"
+    else
+      echo "$GH run cancel $id --repo $OFFLOAD_REPO"
+    fi
     ;;
   plan)
     cmd=$(carried job.sh)
