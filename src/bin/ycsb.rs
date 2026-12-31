@@ -53,7 +53,9 @@ struct Args {
     /// Warmup operations are counted (`run.warmup_ops`) and are in no
     /// latency histogram and not in the throughput. What they write stays
     /// in the byte totals, on both sides of each amplification figure.
-    /// Not allowed with `--ops` either.
+    /// `run.cache_stats` starts after the warmup too; `engine_stats`
+    /// counts from when the database was opened, the warmup included. Not
+    /// allowed with `--ops` either.
     #[arg(
         long,
         default_value_t = 0,
@@ -1517,6 +1519,9 @@ fn run_with(
             // window on this line, as on the start line.
             std::thread::sleep(warm_end.saturating_duration_since(Instant::now()));
             os_after_warmup = Some(reading());
+            // The cache counts are of the measured window, as the
+            // histograms are.
+            store.reset_cache_stats();
             eprintln!(
                 "[{} {}] run: warmup done, measuring",
                 args.engine,
@@ -3265,6 +3270,76 @@ mod tests {
             // Bounded by operations: exactly that many, the odd one too.
             let counted = check(wl, RunBound::Ops(5001));
             assert_eq!((counted.ops, counted.warmup_ops), (5001, 0), "{wl}");
+        }
+    }
+
+    /// A store whose first read takes 800 ms, and which notes when its
+    /// cache counts are zeroed.
+    #[derive(Default)]
+    struct SlowFirst {
+        inner: Counted,
+        resets: parking_lot::Mutex<Vec<Instant>>,
+    }
+
+    impl Store for SlowFirst {
+        fn put(&self, k: &[u8], v: &[u8]) {
+            self.inner.put(k, v)
+        }
+        fn get(&self, k: &[u8]) -> Option<Vec<u8>> {
+            let r = self.inner.get(k);
+            if self.inner.gets.load(Ordering::Relaxed) == 1 {
+                std::thread::sleep(Duration::from_millis(800));
+            }
+            r
+        }
+        fn scan(&self, start: &[u8], n: usize) -> usize {
+            self.inner.scan(start, n)
+        }
+        fn settle(&self) {}
+        fn bytes_written(&self) -> Option<u64> {
+            None
+        }
+        fn extra(&self) -> Value {
+            Value::Null
+        }
+        fn reset_cache_stats(&self) {
+            self.resets.lock().push(Instant::now());
+        }
+    }
+
+    /// One client thread whose first read starts in the warmup and returns
+    /// 300 ms into the window: it is the warmup's, in no histogram. The
+    /// cache counts are zeroed once, when the warmup ends, and not at all
+    /// by a run that has none.
+    #[test]
+    fn an_operation_belongs_to_the_phase_it_starts_in() {
+        let args = Args::try_parse_from(["ycsb", "--records", "1000", "--threads", "1"]).unwrap();
+        let ms = Duration::from_millis;
+        let store = SlowFirst::default();
+        let called = Instant::now();
+        let timed = RunBound::Timed {
+            warmup: ms(500),
+            measure: ms(600),
+        };
+        let out = run_bounded(&store, &args, spec("c"), timed);
+        assert_eq!(out.warmup_ops, 1);
+        assert_eq!(out.hists.all.len(), out.ops);
+        assert_eq!(store.inner.gets.load(Ordering::Relaxed), out.ops + 1);
+        {
+            let resets = store.resets.lock();
+            assert_eq!(resets.len(), 1);
+            let at = resets[0] - called;
+            assert!(at >= ms(500), "{at:?}");
+        }
+        let cold = RunBound::Timed {
+            warmup: Duration::ZERO,
+            measure: ms(50),
+        };
+        for bound in [cold, RunBound::Ops(3)] {
+            let store = SlowFirst::default();
+            let out = run_bounded(&store, &args, spec("c"), bound);
+            assert_eq!(out.warmup_ops, 0, "{bound:?}");
+            assert!(store.resets.lock().is_empty(), "{bound:?}");
         }
     }
 
