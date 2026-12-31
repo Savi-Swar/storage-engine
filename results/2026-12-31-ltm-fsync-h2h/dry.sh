@@ -331,7 +331,7 @@ case ${1:-} in
     export PATH=$d/stub/bin:$PATH
     export STUB_HEAD=${PIN:-0123456789abcdef0123456789abcdef01234567}
     # The reference job's RocksDB files, for the stub's probe.
-    export STUB_REF=${STUB_REF:-$HERE/../../2026-12-16-bd-at-vcpus/runner/49898032217/rocksdb}
+    export STUB_REF=${STUB_REF:-$HERE/../2026-12-16-bd-at-vcpus/runner/49898032217/rocksdb}
     PIN=$STUB_HEAD
     OUT=$d/out
     cd "$d/work" || exit 2

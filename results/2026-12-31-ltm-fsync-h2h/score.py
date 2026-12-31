@@ -22,9 +22,9 @@ A run that ended with no artifact is a note (no-artifact.json, written by
 dispatch.sh collect) and its job is void; one cancelled before the stop bound
 is void and not replaced.
 
-usage: python3 -I -B results/ltm-fsync-h2h/2026-12-30-frozen/score.py
-       python3 -I -B results/ltm-fsync-h2h/2026-12-30-frozen/score.py --dry dry-run/<run id>
-       python3 -I -B results/ltm-fsync-h2h/2026-12-30-frozen/score.py --replace <type> <index> [<run dir> [<dispatched.txt>]]
+usage: python3 -I -B results/2026-12-31-ltm-fsync-h2h/score.py
+       python3 -I -B results/2026-12-31-ltm-fsync-h2h/score.py --dry dry-run/<run id>
+       python3 -I -B results/2026-12-31-ltm-fsync-h2h/score.py --replace <type> <index> [<run dir> [<dispatched.txt>]]
 """
 
 import base64
