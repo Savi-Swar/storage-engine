@@ -448,6 +448,18 @@ def run_problems(d, run, c, prof, boot, records=None):
         bad.append(f"swap was used ({cg.get('swap_peak')} bytes)")
     if boot is None or cg.get("boot_id") != boot:
         bad.append("not on the job's runner")
+    peak = cg.get("memory_peak")
+    if c["binds"] and (not isinstance(peak, int) or peak < MIN_PEAK_FRACTION * limit):
+        bad.append(f"memory.peak {peak!r} is under 95% of the limit")
+    # A killed fill has no row and no final size: it counts as it is. A Y
+    # run's database was there before the run, killed or not.
+    if c["binds"] and (c["kind"] == "ycsb" or row is not None):
+        data = cg.get("db_bytes") if c["kind"] == "ycsb" else row.get("disk_bytes")
+        if not isinstance(data, int) or data < MIN_DATA_OVER_LIMIT * limit:
+            over = "unknown" if not isinstance(data, int) else down(data / limit)
+            bad.append(
+                f"the data set is {over}x the limit, under {MIN_DATA_OVER_LIMIT}x"
+            )
     if row is None:
         return bad, cg, None
     bad += row_problems(row, c, e, prof, records)
@@ -460,16 +472,6 @@ def run_problems(d, run, c, prof, boot, records=None):
         bad.append(f"the row's swap limit is {rc.get('memory_swap_max')!r}, not 0")
     if rc.get("path") != cg.get("cgroup_path"):
         bad.append("the row's cgroup is not the run's")
-    if c["binds"]:
-        data = row.get("disk_bytes") if c["kind"] == "fill" else cg.get("db_bytes")
-        if not isinstance(data, int) or data < MIN_DATA_OVER_LIMIT * limit:
-            over = "unknown" if not isinstance(data, int) else down(data / limit)
-            bad.append(
-                f"the data set is {over}x the limit, under {MIN_DATA_OVER_LIMIT}x"
-            )
-        peak = cg.get("memory_peak")
-        if not isinstance(peak, int) or peak < MIN_PEAK_FRACTION * limit:
-            bad.append(f"memory.peak {peak!r} is under 95% of the limit")
     if c["kind"] == "ycsb":
         window = (row.get("os") or {}).get("window") or {}
         reads = (((row.get("run") or {}).get("per_op") or {}).get("read") or {}).get(

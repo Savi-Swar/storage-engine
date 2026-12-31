@@ -7,6 +7,7 @@ import datetime
 import gzip
 import importlib.util
 import json
+import math
 import os
 import re
 import shutil
@@ -513,6 +514,15 @@ class Bands(Fixture):
         self.assertEqual({f[1] for f in p["H2"]["under"]}, {"Bs1000"})
         self.assertEqual((p["H2"]["status"], p["H3"]["status"]), ("missed", "missed"))
 
+    def test_a_figure_on_a_bound_holds_it(self):
+        self.full()
+        lowest = self.s.score()["predictions"]["H3"]["lowest"]["ratio"]
+        for name, key in (("H2_MIN", "H2"), ("H3_MIN", "H3")):
+            setattr(self.s, name, lowest)
+            self.assertEqual(self.status(self.s.score())[key], "held")
+            setattr(self.s, name, math.nextafter(lowest, 2))
+            self.assertEqual(self.status(self.s.score())[key], "missed")
+
     def test_h2_does_not_read_the_unsynced_a_cells(self):
         p = self.one({"An1000": 0.45})
         self.assertEqual((p["H2"]["status"], p["H4"]["status"]), ("held", "held"))
@@ -582,6 +592,40 @@ class Killed(Fixture):
         self.kill(d, "r1-o-l-An1000")
         p = self.s.score()["predictions"]
         self.assertEqual((p["H4"]["status"], p["B10"]["status"]), ("held", "missed"))
+
+    def test_a_kill_of_rocksdb_in_an1000_misses_h4(self):
+        d = self.full()["YW1000", 1]
+        self.kill(d, "r1-o-o-An1000")
+        self.assertEqual(self.status(self.s.score())["H4"], "missed")
+        self.kill(d, "r2-l-l-An1000")  # this engine too, in another round
+        s = self.s.score()
+        self.assertEqual(s["cells"]["An1000"]["jobs"][0]["killed"], ["lsm", "rocksdb"])
+        self.assertEqual(self.status(s)["H4"], "missed")
+
+    def test_a_job_with_only_killed_cells_has_results_and_is_not_replaced(self):
+        d = self.full()["L100", 1]
+        self.kill(d, "r1-o-l-FR100L")
+        s = self.s.score()
+        self.assertEqual(s["failed_jobs"], [])
+        self.assertEqual(s["cells"]["FR100L"]["jobs"][0]["status"], "failed")
+        self.assertEqual(self.status(s)["B3"], "missed")
+        self.assertIn("the replacements go to []", self.s.replacement("L100", "1"))
+
+    def test_a_killed_fill_counts_whatever_its_size_and_a_y_run_does_not(self):
+        d = self.job("L100", 1)
+        self.kill(d, "r1-o-l-FR100L")
+        cg = d / "cg" / "r1-o-l-FR100L.json"
+        self.edit(cg, lambda x: x.update(db_bytes=None))
+        rec = self.s.read_job(d, "L100", 1)
+        self.assertEqual(rec["runs"]["r1-o-l-FR100L"]["state"], "killed")
+        self.edit(cg, lambda x: x.update(memory_peak=2**29))
+        rec = self.s.read_job(d, "L100", 1)
+        self.assertEqual(rec["void_runs"], ["r1-o-l-FR100L"])
+        d = self.job("YR100", 1)
+        self.kill(d, "r1-o-l-C100")
+        cg = d / "cg" / "r1-o-l-C100.json"
+        self.edit(cg, lambda x: x.update(db_bytes=int(4.4 * 2**30)))
+        self.assertEqual(self.s.read_job(d, "YR100", 1)["void_runs"], ["r1-o-l-C100"])
 
     def test_a_kill_under_the_wrong_limit_is_void(self):
         d = self.full()["YR1000", 1]
@@ -706,6 +750,13 @@ class VoidRuns(Fixture):
             "4.49x the limit",
             row=lambda x: x.update(disk_bytes=int(4.495 * 2**30)),
         )
+
+    def test_exactly_the_least_size_and_peak_are_enough(self):
+        self.s.MIN_PEAK_FRACTION = 0.5
+        d = self.job("YR100", 1)
+        for f in (d / "cg").iterdir():
+            self.edit(f, lambda x: x.update(memory_peak=2**29, db_bytes=9 * 2**29))
+        self.assertEqual(self.s.read_job(d, "YR100", 1)["void_runs"], [])
 
     def test_a_small_fill_need_not_fill_the_limit(self):
         d = self.job("W", 1)
@@ -1049,6 +1100,8 @@ class Texts(Fixture):
             "the 4 replacements go to the first failed jobs in dispatch order, 18 jobs at most",
             "queued or running 240 minutes",
             "(a dry run: 200 minutes)",
+            "a fill that was killed counts whatever size its data had reached",
+            "any kill of RocksDB misses it",
             "warms up for 15 s (not recorded) and measures for 40 s",
             "64 MiB memtables, a 256 MiB block cache",
             self.s.P["fsync_wording"],

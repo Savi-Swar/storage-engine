@@ -159,13 +159,17 @@ from runs in memory; a disk shared with other machines may be noisier.
 - **Killed at the limit.** An engine killed for memory while the other
   finished is a result, not a void: the cell is failed for that engine, its
   band is missed, and a kill of this engine counts as a ratio of 0 in H2 and
-  H3. If both are killed in one round, the cell is not measured.
+  H3. A kill of RocksDB gives H2 and H3 no figure from that cell, so
+  they are incomplete unless another figure misses them. In H4 a kill of
+  this engine alone is a loss to RocksDB, and any kill of RocksDB misses it.
+  If both are killed in one round, the cell is not measured.
 - **A void run** gives no figure. A run is void if its cgroup's limit was not
   1 GiB or swap was not 0, if it ran in the root cgroup, if the cache drop
   failed, if swap was used, if it ran on another machine than its job, or if
   its row is not the run its cell names. A run over the limit is also void if
   its data on disk is under 4.5 times the limit or its memory peak under 95%
-  of it. A Y run is void if the storage reads in its window are under 4 KiB
+  of it; a fill that was killed counts whatever size its data had reached. A
+  Y run is void if the storage reads in its window are under 4 KiB
   for 5% of its reads (the data was cached somewhere), or if its engine's
   load was not the stated one. A cell needs all its rounds.
 - **A short run:** a W cell with a run under 5 s is reported, not scored.
@@ -196,13 +200,19 @@ An100 at a 10 s window, and one FR1000L fill per engine. It must pass
 `score.py --dry`. If the limit cannot be put in force, nothing is scored and
 the outcome is "not measurable on free runners".
 
-Its rates are not read for direction. It may change these two things, by
-these rules and in an addendum, and nothing else:
+Its rates are not read for direction. It may change these two settings, by
+these rules and in an addendum, and no other:
 
 - **Warmup:** the longest time any of its C100 or An100 runs took to reach
   95% of the limit, rounded up to 5 s, if that is more than 15 s.
 - **Time limits**, upward only: if a load or a fill took more than half of
   its own time limit, that limit and its job's `-t` double.
+
+No scored job follows a dry run that fails `score.py --dry`. If the scripts
+are at fault, the fix goes in an addendum and a new dry run must pass; the fix
+changes no cell, setting, band or rule. If a condition of the rules cannot be
+met on a runner (the limit, or the Y runs' storage reads), nothing is scored
+under this text.
 
 If either engine's own (anonymous) memory passes 800 MiB in it, no scored job
 runs under this text: the limit would then test who is killed first, and a
