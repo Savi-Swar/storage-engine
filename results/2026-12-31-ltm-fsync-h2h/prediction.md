@@ -224,8 +224,8 @@ new prediction with another limit is written.
 ## Decisions made while writing
 
 - An out-of-memory kill of either engine makes its band missed, not void.
-- The time limits are per job type; about 8 runner-hours in all, 10 with
-  every replacement.
+- The time limits are per job type. The estimate is 6 to 8.5 runner-hours
+  for the 14 jobs.
 - The dry run may not change a record count: the 100 B sizes have no room
   above 4.5 times the limit.
 - The 1000 B and YCSB extension of Dec 31 (in-memory, no fsync) was still

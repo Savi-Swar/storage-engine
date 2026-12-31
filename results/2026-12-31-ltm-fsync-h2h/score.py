@@ -640,13 +640,14 @@ def read_runs(d, job, idx, prof, expected, records_of):
             **run,
             "state": "missing",
             "why": ["the run is not in runs.tsv"],
-            "start": 0,
+            "start": (0.0, 0),
         }
         out.append(res)
         if line is None:
             continue
         res["rc"] = line.get("rc")
-        res["start"] = float(line.get("start") or 0)
+        # Whole seconds, so the run's sequence number breaks a tie.
+        res["start"] = (float(line.get("start") or 0), int(line.get("n") or 0))
         records = records_of(run["cell"])
         why, cg, row = run_problems(d, run, c, prof, j.get("boot_id"), records)
         if line.get("first") != run["first"] or line.get("engine") != e:
@@ -879,7 +880,12 @@ def score():
                     "fsync_p50_ms": jobs[j]["fsync_p50_ms"] if j else None,
                     "mount": jobs[j]["mount"] if j else None,
                     **(
-                        c or {"status": "not measured", "why": ["no job"], "killed": []}
+                        c
+                        or {
+                            "status": "not measured",
+                            "why": ["no job of this place gave a result"],
+                            "killed": [],
+                        }
                     ),
                 }
             )
@@ -1147,7 +1153,9 @@ def dry(folder):
 
             k = base if kind(base) in "WL" else "Y" + base[2:]
 
-            def records(c, n=spec.get("records", {}).get(k)):
+            fixed = spec.get("records", {}).get(k)
+
+            def records(c, n=fixed):
                 return n or CELLS[c]["records"]
 
             j = read_json(x / "job.json") or {}
