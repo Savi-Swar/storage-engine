@@ -6,11 +6,13 @@ jobs of this run: the pinned commit, the carried command, the frozen hash."""
 
 import base64
 import contextlib
+import datetime
 import gzip
 import hashlib
 import importlib.util
 import io
 import json
+import math
 import os
 import re
 import shutil
@@ -83,6 +85,21 @@ def tree_digest(d):
         if p.is_file():
             h.update(p.read_bytes())
     return h.hexdigest()
+
+
+def note(d, conclusion="failure", created="2026-12-30T18:00:00Z", ended="2026-12-30T18:12:30Z", **over):
+    """A job folder as `dispatch.sh collect` leaves it for a run that ended
+    with no artifact: nothing but the note (addendum A1)."""
+    if d.is_symlink():
+        d.unlink()
+        d.mkdir()
+    for p in list(d.iterdir()):
+        shutil.rmtree(p) if p.is_dir() else p.unlink()
+    rec = {"run": d.name, "status": "completed", "conclusion": conclusion,
+           "created_at": created, "ended_at": ended, "noted_at": ended,
+           "offload_wait_rc": 70, **over}
+    (d / "no-artifact.json").write_text(json.dumps(rec) + "\n")
+    return d
 
 
 class Jobs(dict):
@@ -825,6 +842,33 @@ class Unscored(Fixture):
         self.assertEqual(set(st.values()), {"incomplete"})
         self.assertFalse(r["jobs"]["1B"]["cells"]["B4"]["scored"])
 
+    def test_an_unscored_cell_is_reported_against_every_bound(self):
+        jobs = self.eighteen()
+        self.s.UNSCORED_BELOW = 26.0  # B4 is 25.2 s on Dec 30: B is unscored
+        self.scaled("1B", factor=0.5)  # 1B's W4 ratios under 0.667 and 0.75
+        r = self.s.score()
+        un = {x["job"]: x for x in r["workloads"]["B"]["unscored"]}
+        self.assertEqual(sorted(un), ["1B", "2B", "3B"])
+        self.assertEqual(un["1B"]["outside"], {"Z1": True, "Z2": True, "Z3": True, "Z6": False})
+        self.assertEqual(un["2B"]["outside"], {"Z1": False, "Z2": False, "Z3": False, "Z6": False})
+        self.assertAlmostEqual(min(un["1B"]["ratios"]) * 2, min(un["2B"]["ratios"]))
+        self.assertAlmostEqual(un["1B"]["run_secs_min"], 25.152951551)
+        for z in ("Z1", "Z2", "Z3"):
+            self.assertEqual(r["predictions"][z]["unscored_outside"], ["1B"], z)
+            self.assertEqual(r["predictions"][z]["status"], "incomplete", z)
+        self.assertEqual(r["predictions"]["Z6"]["unscored_outside"], [])
+        # Z6 for a read workload's tail, and an unscored A cell has no Z6.
+        self.scaled("2B", key="read_p99", factor=2.0)
+        r = self.s.score()
+        self.assertEqual(r["predictions"]["Z6"]["unscored_outside"], ["2B"])
+        self.s.UNSCORED_BELOW = 1e9
+        r = self.s.score()
+        self.assertIsNone({x["job"]: x for x in r["workloads"]["A"]["unscored"]}["1A"]["outside"]["Z6"])
+        # The outcome prints them beside the workload's range.
+        text = "\n".join(self.s.outcome(r))
+        self.assertIn("1B (", text)
+        self.assertIn("outside Z1, Z2, Z3", text)
+
     def test_the_cut_off_is_the_documents(self):
         self.assertEqual(self.s.UNSCORED_BELOW, 20.0)
         self.eighteen()
@@ -932,17 +976,114 @@ class MissingAndDuplicate(Fixture):
             self.s.main([])
 
 
+class NoArtifact(Fixture):
+    """Addendum A1: a run that ended with no artifact is void by the note
+    `dispatch.sh collect` writes; one cancelled before its stop bound is
+    void and is not replaced."""
+
+    def test_a_noted_run_is_void_with_how_it_ended(self):
+        jobs = self.eighteen()
+        note(jobs["2C"])
+        r = self.s.score()
+        self.assertEqual(r["void_jobs"], ["2C"])
+        self.assertEqual(r["jobs"]["2C"]["void"], ["no artifact: the run ended failure 12 minutes after it was created"])
+        self.assertEqual(r["stopping_rule_problems"], ["replacements for workloads []; the void first jobs call for ['C']"])
+
+    def test_a_note_that_does_not_say_the_run_ended_is_no_record(self):
+        jobs = self.eighteen()
+        for bad in ({"status": "in_progress"}, {"conclusion": ""}, {"run": "x"}, {"ended_at": "2026-12-30T17:00:00Z"}):
+            note(jobs["2C"], **bad)
+            self.assertIn("no offload record", self.s.score()["jobs"]["2C"]["void"][0], bad)
+
+    def test_the_stop_bound_is_twice_the_scored_timeout(self):
+        self.assertEqual(self.s.STOP_BOUND, 180)
+        self.assertEqual(self.s.P["addendum"]["stop_bound_min"], {"job": 180, "dry": 80})
+        sh = (DIR / "dispatch.sh").read_text()
+        t = dict(re.findall(r"\b(T_JOB|T_DRY|STOP_JOB|STOP_DRY)=(\d+)", sh))
+        self.assertEqual({k: int(v) for k, v in t.items()}, {"T_JOB": 90, "T_DRY": 40, "STOP_JOB": 180, "STOP_DRY": 80})
+
+    def test_cancelled_before_and_at_the_bound(self):
+        jobs = self.eighteen()
+        note(jobs["2C"], "cancelled", ended="2026-12-30T20:59:00Z")  # 179 minutes
+        r = self.s.score()
+        self.assertEqual(r["cancelled_before_stop_bound"], ["2C"])
+        self.assertEqual(r["stopping_rule_problems"], [])
+        note(jobs["2C"], "cancelled", ended="2026-12-30T21:00:00Z")  # 180 minutes
+        r = self.s.score()
+        self.assertEqual(r["cancelled_before_stop_bound"], [])
+        self.assertNotEqual(r["stopping_rule_problems"], [])
+
+
+class Replacement(Fixture):
+    """`score.py --replace <workload>`: what dispatch.sh asks before it
+    sends a replacement. "" means the stopping rule calls for one."""
+
+    def test_only_a_workload_with_a_void_first_job_waiting(self):
+        jobs = self.eighteen()
+        self.assertEqual(self.s.replacement("C"), "workload C has no void first job waiting for a replacement")
+        note(jobs["2C"])
+        self.assertEqual(self.s.replacement("C"), "")
+        self.assertIn("no void first job", self.s.replacement("D"))
+        self.assertIn("workload must be A to F", self.s.replacement("G"))
+
+    def test_the_four_go_to_the_first_void_jobs_in_dispatch_order(self):
+        jobs = self.eighteen()
+        for j in ("1A", "1B", "1C", "1D", "1E"):
+            note(jobs[j])
+        for w in "ABCD":
+            self.assertEqual(self.s.replacement(w), "", w)
+        self.assertIn("the 4 replacements go to the first void jobs in dispatch order: ['A', 'B', 'C', 'D']",
+                      self.s.replacement("E"))
+
+    def test_a_workload_takes_as_many_as_it_has_void_first_jobs(self):
+        jobs = self.eighteen()
+        note(jobs["1C"]); note(jobs["2C"])
+        self.assertEqual(self.s.replacement("C"), "")
+        with open(self.tmp / "dispatched.txt", "a") as f:
+            f.write("C 4C\n")
+        self.assertEqual(self.s.replacement("C"), "")
+        with open(self.tmp / "dispatched.txt", "a") as f:
+            f.write("C 5C\n")
+        self.assertIn("already has its 2 replacements", self.s.replacement("C"))
+
+    def test_an_early_cancel_is_not_replaced(self):
+        jobs = self.eighteen()
+        note(jobs["2C"], "cancelled", ended="2026-12-30T18:30:00Z")
+        self.assertIn("before the stop bound of 180", self.s.replacement("C"))
+
+    def test_the_first_jobs_must_be_collected(self):
+        self.eighteen()
+        shutil.rmtree(self.tmp / "runner" / "3F") if not (self.tmp / "runner" / "3F").is_symlink() else (self.tmp / "runner" / "3F").unlink()
+        self.assertEqual(self.s.replacement("A"), "job 3F of workload F is not collected")
+
+    def test_main_answers_for_dispatch_sh(self):
+        jobs = self.eighteen()
+        note(jobs["2C"])
+        self.assertEqual(self.s.main(["--replace", "C", str(self.tmp), str(self.tmp / "dispatched.txt")]), 0)
+        self.assertEqual(self.s.main(["--replace", "D", str(self.tmp), str(self.tmp / "dispatched.txt")]), 1)
+
+
 class StoppingRule(unittest.TestCase):
     def setUp(self):
         self.s = load()
         self.first = [(w, f"{rd}{w}") for rd in (1, 2, 3) for w in "ABCDEF"]
 
-    def check(self, order, void=()):
-        return self.s.check_stopping(order, set(void))
+    def check(self, order, void=(), early=()):
+        return self.s.check_stopping(order, set(void), set(early))
 
-    def test_three_of_each_in_any_order(self):
+    def test_three_rounds_of_a_to_f_and_no_other_order(self):
         self.assertEqual(self.check(self.first), [])
-        self.assertEqual(self.check(sorted(self.first)), [])
+        for order in (sorted(self.first), self.first[1:6] + self.first[:1] + self.first[6:]):
+            (problem,) = self.check(order)
+            self.assertIn("not three rounds of A to F", problem)
+
+    def test_a_run_cancelled_before_its_stop_bound_takes_no_replacement(self):
+        (problem,) = self.check(self.first + [("C", "4C")], ["2C"], early=["2C"])
+        self.assertEqual(problem, "replacements for workloads ['C']; the void first jobs call for []")
+        self.assertEqual(self.check(self.first, ["2C"], early=["2C"]), [])
+        # The early cancel does not pass its replacement to a later void job.
+        self.assertEqual(self.check(self.first + [("D", "4D")], ["1A", "1B", "1C", "1D", "2E"], early=["1A"]),
+                         ["replacements for workloads ['D']; the void first jobs call for ['B', 'C', 'D', 'E']"])
 
     def test_the_first_eighteen_are_three_of_each(self):
         for order in (
@@ -1000,13 +1141,37 @@ class FrozenText(unittest.TestCase):
                 out.append(cells)
         return out
 
-    def test_there_is_one_outcome_boundary_and_nothing_scored_below_it(self):
-        self.assertEqual(self.raw.count("\n## Outcome\n"), 1)
-        below = self.raw.split("\n## Outcome\n")[1]
+    def test_two_outcome_boundaries_and_nothing_scored_below_the_last(self):
+        # One under the text as first pushed, one under the addendum.
+        self.assertEqual(self.raw.count("\n## Outcome\n"), 2)
+        below = self.raw.rpartition("\n## Outcome\n")[2]
         self.assertNotRegex(below, r"\d\.\d\d")
+        first_outcome = self.raw.split("\n## Outcome\n")[1].partition("\n## ")[0]
+        self.assertEqual(first_outcome, "\nNot run yet. Nothing has been dispatched.\n")
+
+    def test_the_text_as_first_pushed_is_a_prefix(self):
+        # sha256 of the text above the first "## Outcome" line, as pushed in
+        # 00edb67 (the hash job.sh and dry.sh carried there).
+        head = self.raw.split("\n## Outcome\n")[0]
+        self.assertEqual(
+            hashlib.sha256(head.encode()).hexdigest(),
+            "9eb5bb2bca352374903c4a6b01b8ed8525b3ae4cd22d7a8e349e2aaa77e1efae",
+        )
+        self.assertIn("\n## Addendum, 2026-12-31 (before any run)", self.raw.rpartition("\n## Outcome\n")[0])
+
+    def test_the_addendum_states_the_stop_bounds(self):
+        add = " ".join(self.raw.rpartition("\n## Addendum, 2026-12-31")[2].split())
+        b = self.s.P["addendum"]["stop_bound_min"]
+        self.assertIn(f"queued or running {b['job']} minutes after GitHub created it "
+                      f"(a dry run: {b['dry']} minutes)", add)
+        # A3: the Dec 30 W4 rate floors as a spread, rounded outward.
+        f = [v["floor"] for v in self.s.DEC30.values()]
+        lo, hi = math.floor(min(f) * 100), math.ceil(max(f) * 100)
+        self.assertIn(f"a margin of {lo}% to {hi}% (the W4 rate floors on Dec 30)", add)
+        self.assertEqual((lo, hi), (8, 18))
 
     def test_the_scripts_carry_the_frozen_hash(self):
-        head = self.raw.split("\n## Outcome\n")[0]
+        head = self.raw.rpartition("\n## Outcome\n")[0]
         want = hashlib.sha256(head.encode()).hexdigest()
         self.assertEqual(self.s.digest(), want)
         for n in ("job.sh", "dry.sh"):
@@ -1045,7 +1210,10 @@ class FrozenText(unittest.TestCase):
             f"PER_WORKLOAD={c['jobs per workload']} REPLACEMENTS={c['replacements in all']} "
             f"IN_FLIGHT={c['jobs in flight at most']} "
             f"T_JOB={c['offload timeout, scored job (minutes)']} "
-            f"T_DRY={c['offload timeout, dry run (minutes)']}\n",
+            f"T_DRY={c['offload timeout, dry run (minutes)']} "
+            # The addendum's stop bounds: twice each timeout.
+            f"STOP_JOB={2 * int(c['offload timeout, scored job (minutes)'])} "
+            f"STOP_DRY={2 * int(c['offload timeout, dry run (minutes)'])}\n",
             sh,
         )
         self.assertIn(f"\nPIN={s.PIN}\n", sh)
@@ -1486,6 +1654,13 @@ class Dispatch(unittest.TestCase):
             'echo "https://github.com/Savi-Swar/offload/actions/runs/$n"\n'
         )
         self.offload.chmod(0o755)
+        self.gh = self.tmp / "gh"
+        self.gh.write_text(
+            "#!/bin/bash\n"
+            'printf \'gh %s\\n\' "$*" >> "$STUB_LOG"\n'
+            'if [ "$1 $2" = "run view" ]; then cat "$STUB_RUN"; fi\n'
+        )
+        self.gh.chmod(0o755)
         self.here = self.tmp / "here"
         self.here.mkdir()
         for n in ("dispatch.sh", "job.sh", "dry.sh"):
@@ -1497,8 +1672,22 @@ class Dispatch(unittest.TestCase):
             "OFFLOAD_DIR": str(self.tmp / "downloads"),
             "STUB_LOG": str(self.tmp / "calls"),
             "STUB_N": str(self.tmp / "n"),
+            "STUB_RUN": str(self.tmp / "run.json"),
+            "GH": str(self.gh),
+            "SCORER": str(DIR / "score.py"),
             "TMPDIR": str(self.tmp),
         }
+
+    def run_is(self, status, conclusion, minutes_ago, minutes_long=12):
+        """What `gh run view` says of the run (the stub's answer)."""
+        now = datetime.datetime.now(datetime.timezone.utc).replace(microsecond=0)
+        made = now - datetime.timedelta(minutes=minutes_ago)
+        z = lambda t: t.strftime("%Y-%m-%dT%H:%M:%SZ")
+        (self.tmp / "run.json").write_text(json.dumps({
+            "status": status, "conclusion": conclusion, "createdAt": z(made),
+            "updatedAt": z(made + datetime.timedelta(minutes=minutes_long)),
+        }))
+        return z(made)
 
     def run_d(self, *args, **env):
         return subprocess.run(
@@ -1557,9 +1746,16 @@ class Dispatch(unittest.TestCase):
 
     def test_go_dispatches_at_the_pin_and_appends_the_run(self):
         r = self.run_d("job", "B", "--go")
+        self.assertEqual(r.returncode, 2)
+        self.assertIn("three rounds of A to F: job 1 is A, not B", r.stderr)
+        self.assertEqual(self.listed(), [])
+        self.assertEqual(self.calls(), [])
+        self.assertEqual(self.run_d("job", "A", "--go").returncode, 0)
+        self.collected("501")
+        r = self.run_d("job", "B", "--go")
         self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertEqual(self.listed(), ["B 501"])
-        (call,) = self.calls()
+        self.assertEqual(self.listed(), ["A 501", "B 502"])
+        call = self.calls()[-1]
         self.assertTrue(
             call.startswith(f"-n -t 90 Savi-Swar/storage-engine {self.s.PIN} echo ")
         )
@@ -1668,6 +1864,64 @@ class Dispatch(unittest.TestCase):
         r = self.run_d("collect", "999", "--go")
         self.assertEqual(r.returncode, 2)
         self.assertFalse((self.here / "dry-run").exists())
+
+    def test_the_first_jobs_go_out_in_three_rounds_of_a_to_f(self):
+        with open(self.here / "dispatched.txt", "a") as f:
+            f.write("".join(f"{w} {10 + i}\n" for i, w in enumerate("ABCDEF")))
+        self.collected(*(str(10 + i) for i in range(6)))
+        r = self.run_d("job", "C", "--go")
+        self.assertEqual(r.returncode, 2)
+        self.assertIn("three rounds of A to F: job 7 is A, not C", r.stderr)
+        self.assertEqual(self.run_d("job", "A", "--go").returncode, 0)
+        self.assertEqual(self.listed()[-1], "A 501")
+
+    def test_collect_notes_a_run_that_ended_with_no_artifact(self):
+        self.assertEqual(self.run_d("job", "A", "--go").returncode, 0)
+        made = self.run_is("completed", "failure", 30)
+        r = self.run_d("collect", "501", "--go", WAIT_RC="70")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("no artifact: the run ended failure", r.stdout)
+        self.assertIn("gh run view 501 --repo Savi-Swar/offload --json status,conclusion,createdAt,updatedAt", self.calls())
+        d = self.here / "runner" / "501"
+        n = json.loads((d / "no-artifact.json").read_text())
+        self.assertEqual(
+            {k: n[k] for k in ("run", "status", "conclusion", "created_at", "offload_wait_rc")},
+            {"run": "501", "status": "completed", "conclusion": "failure", "created_at": made, "offload_wait_rc": 70},
+        )
+        self.assertEqual(self.s.read_job(d, "A")["void"], ["no artifact: the run ended failure 12 minutes after it was created"])
+
+    def test_collect_refuses_a_run_that_has_not_ended(self):
+        self.assertEqual(self.run_d("job", "A", "--go").returncode, 0)
+        self.run_is("in_progress", "", 30)
+        r = self.run_d("collect", "501", "--go")
+        self.assertEqual(r.returncode, 2)
+        self.assertIn("has not ended (in_progress)", r.stderr)
+        self.assertFalse((self.here / "runner" / "501").exists())
+
+    def test_cancel_waits_for_the_stop_bound(self):
+        self.assertEqual(self.run_d("job", "A", "--go").returncode, 0)
+        self.run_is("queued", "", 179)
+        r = self.run_d("cancel", "501", "--go")
+        self.assertEqual(r.returncode, 2)
+        self.assertIn("the stop bound is 180", r.stderr)
+        self.run_is("queued", "", 181)
+        self.assertIn("run cancel 501 --repo Savi-Swar/offload", self.run_d("cancel", "501").stdout)
+        self.assertNotIn("gh run cancel 501 --repo Savi-Swar/offload", self.calls())
+        self.assertEqual(self.run_d("cancel", "501", "--go").returncode, 0)
+        self.assertIn("gh run cancel 501 --repo Savi-Swar/offload", self.calls())
+        self.run_is("in_progress", "", 79)
+        self.assertIn("the stop bound is 80", self.run_d("cancel", "777", "--go").stderr)
+        self.run_is("completed", "success", 300)
+        self.assertIn("has ended", self.run_d("cancel", "501", "--go").stderr)
+
+    def test_a_replacement_asks_the_scorer(self):
+        self.first()  # 18 collected folders, each void: no offload log
+        r = self.run_d("job", "E", "--replace", "--go")
+        self.assertEqual(r.returncode, 2)
+        self.assertIn("the 4 replacements go to the first void jobs in dispatch order: ['A', 'B', 'C', 'D']", r.stderr)
+        r = self.run_d("job", "A", "--replace", "--go", SCORER=str(self.tmp / "missing.py"))
+        self.assertEqual(r.returncode, 2)
+        self.assertEqual(self.calls(), [])
 
     def test_dispatch_md_gives_the_commands_dispatch_sh_prints(self):
         md = (DIR / "dispatch.md").read_text()

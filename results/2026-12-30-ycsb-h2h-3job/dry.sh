@@ -13,7 +13,7 @@
 # Its numbers are read by nobody.
 set -u
 PIN=306ff0617a03b187de0c60291451f6931022d04a
-PREDICTION=9eb5bb2bca352374903c4a6b01b8ed8525b3ae4cd22d7a8e349e2aaa77e1efae
+PREDICTION=baa4752db882dbaab990a9b38d3270114f11a3392bd6877161d055b685636f9b
 OUT=${OUT:?the folder to keep results in}
 echo "h2h-ycsb-3job dry pin $PIN prediction $PREDICTION"
 head=$(git rev-parse HEAD) || { echo "refused: not a git checkout"; exit 97; }

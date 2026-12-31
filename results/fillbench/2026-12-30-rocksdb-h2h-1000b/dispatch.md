@@ -101,8 +101,8 @@ is cancelled early.
 | the score | `scored.json`, written by `python3 -I -B $D/score.py` |
 
 Commit `runner/`, `dry-run/`, `dispatched.txt` and `scored.json` as they
-are. The outcome goes below `## Outcome` in `prediction.md`; nothing above
-that line changes.
+are. The outcome goes below the last `## Outcome` line in `prediction.md`;
+nothing above that line changes.
 
 ## A green offload run is not a passed command
 

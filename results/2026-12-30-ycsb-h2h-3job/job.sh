@@ -19,10 +19,10 @@
 # vCPUs, 107 disk).
 set -u
 PIN=306ff0617a03b187de0c60291451f6931022d04a
-# sha256 of prediction.md above its "## Outcome" line, printed into the
+# sha256 of prediction.md above its last "## Outcome" line, printed into the
 # offload log so the log shows which frozen text the job ran under
 # (scripts/test_ycsb_h2h_3job_scorer.py pins it to the file).
-PREDICTION=9eb5bb2bca352374903c4a6b01b8ed8525b3ae4cd22d7a8e349e2aaa77e1efae
+PREDICTION=baa4752db882dbaab990a9b38d3270114f11a3392bd6877161d055b685636f9b
 W=${W:?A, B, C, D, E or F}
 echo "h2h-ycsb-3job pin $PIN prediction $PREDICTION W=$W"
 head=$(git rev-parse HEAD) || { echo "refused: not a git checkout"; exit 97; }

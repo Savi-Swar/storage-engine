@@ -300,3 +300,73 @@ figures.
 ## Outcome
 
 Not run yet. Nothing has been dispatched.
+
+## Addendum, 2026-12-31 (before any run): what the pre-pin scorer reads changed
+
+Two independent reads of the scorer at 00edb67, before the pin, asked for
+the changes below. Nothing had been dispatched, not even the dry run. The
+text above stays as it was first pushed. No band, bound or combining rule
+changes here; what changes is what is reported beside them, and that
+rules the text already stated are now held by code.
+
+**A1. A run that leaves no artifact (void item 8).** A dispatched run that
+ends with no downloaded `offload.json` and `offload.log` (a lost runner,
+a cancelled run) is void. `dispatch.sh collect` then writes
+`no-artifact.json` in the job's folder: GitHub's status, conclusion,
+creation and end times for the run, and the exit code of `offload wait`.
+The job is listed with the reason, and it is replaced like any void first
+job. Stop bound: a scored run still queued or running 180 minutes after
+GitHub created it (a dry run: 80 minutes) is cancelled with `dispatch.sh
+cancel` and collected as void. The bound is twice offload's timeout:
+offload ends the command at the timeout, so a run not over at twice it
+has spent at least the timeout outside the command. `cancel` refuses a
+run younger than its bound. A run cancelled before its bound is void and
+is not replaced, because a run's log can be read while it runs and an
+early cancel could choose which runs count. That rule can leave a
+workload incomplete; it can never add a job.
+
+**A2. A W4 cell under the 20 s cut-off is reported against every bound.**
+The cut-off stays as it is. A W4 cell whose shortest run phase is under it
+is in no range and no prediction, and a runner where RocksDB is fastest is
+the one most likely to fall under it, which is where the ratio is lowest.
+So such a cell's two order ratios are printed beside its workload's range
+in the outcome, and are to be printed beside it in the README. The scorer
+reports for each bound whether the cell lies outside it: Z1 (1/1.5), Z2
+(the lowest at least), Z3 (its workload's band) and, on B, C and D, Z6
+(the read p99). This changes no status: a workload with such a cell is
+still incomplete, not missed.
+
+**A3. The margin beside every model statement.** The outcome and the
+README print the margin m beside "no difference beyond the noise" and
+every other statement of "Combining a workload's jobs": a margin of 8% to
+18% (the W4 rate floors on Dec 30) makes "no difference beyond the noise"
+a weak statement.
+
+**A4. A replacement asks the scorer.** `dispatch.sh job <W> --replace`
+first asks `score.py --replace <W>`, and is refused unless the stopping
+rule calls for a replacement of that workload: it has a void first job,
+not cancelled before its bound, among the first 4 void first jobs in
+dispatch order, and fewer replacements so far than such jobs.
+
+**A5. Three rounds of A to F, held by code.** Rule 1 of "Jobs,
+replacements and the stopping rule" says the first eighteen jobs go out in
+three rounds of A to F. It is held now: `dispatch.sh` refuses a first job
+out of turn (job n must be the (n − 1) mod 6 + 1th of A to F), and the
+scorer's stopping rule is broken unless the first eighteen lines of
+`dispatched.txt` read A to F three times, in that order.
+
+**A6. Known about the Dec 30 runs this follows.** The Dec 30 job scripts
+did not refuse a run at another commit; their scorers compared the commit
+each job recorded. The jobs here refuse one (void item 1, exit code 97).
+None of the 13 Dec 30 job logs (7 fills, the dry run among them, and 6
+YCSB) has a `crc32c.cc` compile line: each says "no crc32c.cc compile line
+in cc's output". Each has RocksDB's LOG line `Fast CRC32 supported:
+Supported on x86`, and that line is the gate here (void item 4).
+
+**A7. The hash.** The frozen hash that `job.sh` and `dry.sh` carry, and
+that void item 3 checks, is now that of this file above its last
+"## Outcome" line: the text as first pushed and this addendum.
+
+## Outcome
+
+Not run yet. Nothing has been dispatched.

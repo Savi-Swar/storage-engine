@@ -17,8 +17,8 @@ constants at the top of `dispatch.sh`, pinned to `prediction.md` by
    text's sha256 into the log.
 2. `python3 -I -B -m unittest discover -s scripts -p 'test_ycsb_h2h_3job_scorer.py'`
    passes. It checks that the hash in `job.sh` and `dry.sh` is
-   `prediction.md`'s. After any edit to `prediction.md` above `## Outcome`
-   the hash changes and both scripts must carry the new one before a job.
+   `prediction.md`'s. After any edit to `prediction.md` above its last
+   `## Outcome` line the hash changes and both scripts must carry the new one before a job.
 
 ## The dry run (unscored, `-t 40`)
 
@@ -35,7 +35,7 @@ The command, as printed today (the payload is
 for the same script, and the scorer compares the decoded bytes):
 
 ```bash
-~/Projects/bin/offload -n -t 40 Savi-Swar/storage-engine 306ff0617a03b187de0c60291451f6931022d04a 'echo H4sIAAAAAAACA41UbW/bNhD+rl9xc4wtASxbL35tpwypE6ABiiZIHeTDNhQUeao4S6RKUkmNtv99R0ZwUKwf9sEGebx77rm753Tyy6yUalYyW0cnsKsRemW5NihAmAOYXkGJFd3B0Vu6huHxH11aOO3oKLmTWk1bAVKRk7SEI6RB7rQ5TGDkMQeo0dkUtswYiYMzgq6qRjMBXLctUwIauUcPPrX1hIC8yXNgLnh3Uil8dpaOmAo0wW5Zi2Cw6i1rbAh6sfbW8Wl0QmDXzmNZuEQOefKbDbQsN7JzwOyA6gj/JRtFnRq0fePsLEuyZZxmcZ7EB27LuM7quGXUPIIhumcTIsRrpj6heAXIeE3FBRxXG0RC8nlTglj5AofEFrTiCKcPxcUEHoo3gfyWsCqjW2BEqjsQADESsqrQWAik3JOmVimkGWRgNHXCTkJoOkmSxP9Ad2iYH40Fmh9chOfs+Oxtb4YO+3xSOQ3jm/udLycmMsfzM6fjdTv1jeyYtZT9qUYaTtN4Sr7KgZRBJsgEcHf14f7djgr7/eEcDC8SIvtki3UYxMeKyQYFGW1P0zeHQu/DmCyovi19scxgAIPyAEqXWhymkUUHcR/dXr8v8mRZVckyXbEkL9P1SmDCl0m2SeeLtFpu8jTJMpHMWXR7d3V5vd1d37wvNlguyjIrOcsXWb6ab5Kcz9myTNJyjWK9yBZlznDOBYWu2Brz+QYzxthqhSlWDCNqRDH+Sv+v/vDTrXQTZKhhj9jBoBbq5/cIea1h5HUSBJP7sXvNkbBgTPzhZX/ofqQ4imoquRiffiKRG3yMO2Yswturi8sz+PYNvsIzcBC8F5vSJGDw3rxGvte9G70G/EL3zeo1fI/+hNHYQ46goBMlHsHfPwXyKUBaCN6TgBvcf0DzebwYIY4/95KGEaLi+KeIzjC+p5WqaNJ20PCztv8L7Fe176iTuqE9oh5JZR2JC9JpmiTTlHJ0RnskaKWSLWvgHGYCH2eqJ6/s/NcU/orgBx5++4/xQopQ04B7zL722fFLp42Du/sPu/vbj7ubm3fbtxeksSE4QvVIsoMH8N9K+J8fhehfw8z6a2AFAAA= | base64 -d | gunzip > /tmp/h2h-ext.sh && bash /tmp/h2h-ext.sh'
+~/Projects/bin/offload -n -t 40 Savi-Swar/storage-engine 306ff0617a03b187de0c60291451f6931022d04a 'echo H4sIAAAAAAACA42UwW7bOBCG73qKWcfYTQDLJqVYtttVitQJ0ABFE6QOcmgXBSWOKtYyqZJSUqPtu++QERwU28MebIjU8Jt/Zn7q6I9ZofSsEK6OjmBTI/TalcaiBGn3YHsNBVa0ho7e8SUML7+YwsFxS4+q7JTR050EpSlIOeJIZbHsjN1PYOSZA2p0MoW1sFbhEIxgqqoxQkJpdjuhJTRqix4+dfWEQH7LaxBdiG6V1vgUrDpSKtGGfSd2CBar3onGhUPPu73ryml0RLCrzrMcXGAJKfvLBVmutKrtQLiB2hH/ORudOrbo+qZzs4QlWcyTOGXxvnRFXCd1vBPUPMKQ3JMJCSproT+jfAEoypqKC5yutohE8nk5IRa+wCGxA6NLhOP7/HwC9/nrIH5NrMqaHQgS1e4JQIqkqiq0DoKo7tFQqzTSDBKwhjrhJuEonzDG/A9Mi1b40Tig+cF5eJ0cXvu910OHfT6lOwPj67uNLycmMYfnJ02H5XrqG9kK5yj7Y400nKbxknyVgyiLQtIWwO3l+7u3Gyrs7/szsGXOSOyjy5dhEJ8qoRqUtOl6mr7d52YbxuRA97vCFyssBhgUe9CmMHI/jRx2EPfRzdW7PGVZVbGMLwRLC75cSGRlxpIVP53zKlulnCWJZKciurm9vLhab66u3+WFEKeLeSKL5ZL+hChWKyZWRbqUabJgnJ9WnIs0XSWFzJaLBc+4ZPN5kS3nWZpVqyKiRuTj7/T/4pWfbmWaYEMDW8QWBrdQP39GWNYGRt4nwTCpH7v3HBkLxqQfnu8PrQ8SR1FNJefj489kcosPcSusQ3hzeX5xAj9+wHd4AgfDe7NpQwYGH13WWG5N341eAn6j9WrxEn5GH2A09sgR5PREiUfwz29BPgUoByF6Ergh/Beaz+PNCHH8tVc0jHAqjn9L7Kwot3SlKpq0Gzz85O3/gv1V7VvqpGnoHlGPlHYdmQv4lDM25ZSjtcaTYKe02okGzmAm8WGme4pKzv7k8DGCX3T42384L5UMNQ3cQ/alz47fWmM7uL17v7m7+bS5vn67fnNOHhsOR6gfyHZwD/5bCf/zoxD9CzyvBuRgBQAA | base64 -d | gunzip > /tmp/h2h-ext.sh && bash /tmp/h2h-ext.sh'
 ```
 
 It passes when `offload.log` has the three lines
@@ -57,18 +57,40 @@ bash $D/dispatch.sh collect <run id> --go   # when one finishes; then the next w
 workloads' commands differ only in the letter after `W=`; this is A's:
 
 ```bash
-~/Projects/bin/offload -n -t 90 Savi-Swar/storage-engine 306ff0617a03b187de0c60291451f6931022d04a 'echo H4sIAAAAAAACA41V227bRhB911dMFaGVWlEiqbsFpdDFQQwUseHYEIq2MJbLpbiVxGV2l5KdKP/emdXFduwEfbFkcs6ZmTNzRm9+akYya0bMpKU3cJkJMFxpEcO/KgKVwJ/TjxMYg1XwDtiCycxYuFZ8aWYTYBZsqgWLDYxgM726NXX3QCATwg3kQsNW6eVKsbgOKoM1EkDL7yaJ34Vqjnkkt1JljXUM+Mam0kAsteBW6YdaA3nmo3EdJnWY1mFWh3NQGgvJJRaA0eLEjqEYfEP4RK4E4Gem7L5CgfFZhi1xtV5LWwejMInJmeVpw6TAmdZSGJB2XwOVr5KEaB2EZTFUF59lDr8B6iS67RrQM2LWBTJr+nD4RKs1NO06p8wMeXgq+FIVlqR8UUkDLjAqjl2tqcwWJDNFrQUzhRZrkdkzJAHwiFyLpDBYJwZhPpchewBEYgHH1lAelJmnLFtgGqsZX+InSWKGj0w0RbZaGeQxlkPQCHy/EdRdbmTKMVxTxTOBL7t1CHqu4Zb/hMO1TIB9kIcxtDKGa5m7dqU1p/EAM4cSLZazn4qjAlKkDltpU0fU8n8xR9HP9sM/zJxCDhAtTLGyphn6IeYNMbXHROIx6214Xpgm1oFzrSN8QtjZD7FdL4pfQjH99wH823ioblPJU7BsKWiYMK9BgpmntMHn96gWV7EwZzDoHaaIdhj0KdIqtcJxkQiBH0KRLTO1zZ66hua7lYb0IrkfRUalKLRKT7NiHe1nljCcXuzGM0RKH6JCrmJiDw6qRyLjKYKtMNbQizbkWkWCvnZO5ibNaHFTpuMt0wKm19NWOKWgrvNWG6kOpg/8HjlqiY41woJXlK4uPowOPg96zG9FQb8XC593/XAQtDtB0h20sN8w9ttkE5OysNOl8p/fBBapjXCbVH6D16mwuBqiDCuZYbW5lhmtE/5V39h2pRbkclLGfU3VFpfRzQgt+lmgzcW9PempWYbKx0IjRXUvrmmSPHcP3ER3aZjetTDuzp1G3cgfaGud4Q+GJYNh81fX57OL6c3F5YfRQESdKAojzlqdsNVrD/wWb7Nu5AdRX8T9TtiJWky0eYwa9FhftNoDETLGej0RiISJ0nxU+TI/+/3l9ftaEjxVUMaqPCrPo9KoIKig6k8ExP9P9aAXKvNyKcVjPapUF+6abLycaSPg/fl4VoPdDr7Anvmwomf7EwoUfbxj5SEI2udBbwhfS39BuUKUZbz/Zcpehn9eJaIUdJNddN3xuvBnbJQnlkkCnvepkLhHDuV5rzI+O20Ohuvvzu9LYo5HGypzuu7j3WQ33c1257t3NRgO4dfagXgOa7yF6A14qfiRjQyKGGEYL9HlLPJH+x5v6vGYYt1oKvdbtJaZXLMVvIVmLDbNrMCo8O3PAfxdgme9PT3G2FLsdDrwnjrqU0fiPlcaf4hvP97cXt3dXF7+MX0/RssdwE86xhTjfbe0AfT7lf7P+4mtIniym/0Q+tr53COnKG22wWMA38fy16BO3/8AY3j0S5gIAAA= | base64 -d | gunzip > /tmp/h2h-ext.sh && W=A bash /tmp/h2h-ext.sh'
+~/Projects/bin/offload -n -t 90 Savi-Swar/storage-engine 306ff0617a03b187de0c60291451f6931022d04a 'echo H4sIAAAAAAACA41VbW/iRhD+zq+YcqiFFoNtwEAQV/GS00WqLlEuEaraKlrba7wFvL7dNSR33H/vzGJIcsmd+oXXeZ6ZeWae8Zuf2qHI2iHTaeUNXGYcdCQVj+FfGYJM4M/ZxylMwEh4B2zJRKYNXMtopedTYAZMqjiLNYxhO7u61U37A0cmhGvIuYKdVKu1ZHETZAYbJICOGySJG0A9xzwiMkJmrU0M+I9JhYZYKB4ZqR4aLeRZjCdNmDZh1oR5E85BKiwkF1gARvMTO4Zi8A3hE7HmgO+ZNIcKOcZnGbYUyc1GmCZoiUl0zkyUtnQKEVNKcA3CHGqg8mWSEK2FsCyG+vKzyOE3QJ140G0A/UbMqkBmRW8Wnyi5gbbZ5JSZIU+U8mglC0NSvqikBRcYFce21lRkS5KZojac6ULxDc/MGZIAOESueFJorBODMJ/NkD0AIrGAY2soD8ocpSxbYhqjWLTCd5JEjx6ZaIpsvdbIo00EXstz3ZbXtLmRKcdwRRXPOf4ZNMHr24Y77hMO2zIBDkEOxtDK6EiJ3LYrjD6NB5guSzRYzmEqlgpIkSbshEktUcf9RR9FPzsMv5w5hZQQxXWxNrrtuz7m9TG1w3jiMONso7zQbawD59pE+JSw8x9iAyeMX0Ix/fcB0bfxUN+lIkrBsBWnYcKiAQlmntEGn9+jWpGMuT6DYb+cItphOKBII+Uax0UieK4PRbbK5C576hqa705o0ovkfhQZlaLQOv2aFZvwMLOE4fRiO54RUroQFmIdE7tXqh7yLEoRbLg2mv7oQq5kyOlj72Ru0owWN2Uq3jHFYXY96/gzCgqst7pIVZrec/vkqBU6VnMDTlG5uvgwLn3u9ZnbCb1BP+ZuFLj+0Ov2vCQYdrBfP3a7ZBOdMr8XUPnPbwIL5ZbbTVozPDzVN3iiCoP7wauwFhmWnCuR0U7hq/zGu2u5JKuTPPZjKne4kXZQ6NPPHL3O781JVMUylD/mCinqB4V1mzS6e4h0eJf66V0H4+7sfVSt/IFW17q+dC25DBW4uj6fX8xuLi4/jEPGuv2eH4eDAb4wFg6HLhuGnUHc8fuu53UTz2OdztAP42DQ73uBF7u9XhgMekEnSIZhZTGufVmc/f7yBH6t8CiVUMWqHCrPodKoIKih9E9UxO+netAQtUW1kuLFHtfqS3tStk7OlObw/nwyb8B+D1/gwFzu6dnhjgJFH49ZdQSclnrYH8HXyl9QrRFlFR8CVcpehX9eJaIUdJhtdNPy2vBnbJQnFkkCjvOpELhMFuU4rzI+u28Whh6wN/glcYSXG2oLOvGT/XQ/28/35/t3DRiN4NdGSbyADR5ENAi8VPzIRi5FDNcsqtD5LPJHDx8P6/GiYt3oLPtA2ohMbNga3kI75tt2VmCU//ZnD/6uwLPenl5kbCm2OpW8p44G1BG/z6XCp/Htx5vbq7uby8s/Zu8n6LsS/KRjTDE5dEsbQA+x9H8eUWwVwdP9/IfQ127oATlDabMtXgT4PjZ6DWr1/Q+HQsi7nQgAAA== | base64 -d | gunzip > /tmp/h2h-ext.sh && W=A bash /tmp/h2h-ext.sh'
 ```
 
-`job` refuses with `--go` while 2 dispatched jobs are not collected, and
-when the workload already has its 3 first jobs. Poll a run no more often
+`job` refuses with `--go` while 2 dispatched jobs are not collected,
+when the workload already has its 3 first jobs, and when a first job is
+out of turn: the eighteen go out as three rounds of A to F, in that order
+(addendum A5). Poll a run no more often
 than every 5 minutes; `collect` waits for the run itself.
 
 A void job is replaced once: `bash $D/dispatch.sh job <workload> --replace --go`,
 only after all eighteen first jobs are collected, 4 replacements in all, to
 the first void jobs in dispatch order. Which jobs are void is what
 `python3 -I -B $D/score.py` reports (`void_jobs`), not a reading of the
-numbers. No job is rerun for its CPU model or its figures.
+numbers. No job is rerun for its CPU model or its figures. `--replace`
+also asks `score.py --replace <workload>` and is refused unless the
+stopping rule calls for a replacement of that workload (addendum A4).
+
+## A run that leaves no artifact, and the stop bound (addendum A1)
+
+`collect` on a run that ended with no download writes `no-artifact.json`
+in the job's folder (GitHub's status, conclusion, creation and end times,
+and the exit code of `offload wait`), and the job is void. `collect`
+refuses a run that has not ended. A scored run still queued or running
+180 minutes after GitHub created it (a dry run: 80 minutes) is cancelled,
+then collected:
+
+```bash
+bash $D/dispatch.sh cancel <run id>        # prints the gh command
+bash $D/dispatch.sh cancel <run id> --go   # refused before the stop bound
+bash $D/dispatch.sh collect <run id> --go
+```
+
+A run cancelled before its bound is void and is not replaced, so nothing
+is cancelled early.
 
 ## Where the files land
 
@@ -81,8 +103,8 @@ numbers. No job is rerun for its CPU model or its figures.
 | the score | `scored.json`, written by `python3 -I -B $D/score.py` |
 
 Commit `runner/`, `dry-run/`, `dispatched.txt` and `scored.json` as they
-are. The outcome goes below `## Outcome` in `prediction.md`; nothing above
-that line changes.
+are. The outcome goes below the last `## Outcome` line in `prediction.md`;
+nothing above that line changes.
 
 ## A green offload run is not a passed command
 

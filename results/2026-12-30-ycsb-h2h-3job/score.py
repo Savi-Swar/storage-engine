@@ -15,11 +15,21 @@ A void job (prediction.md, "Void jobs") is listed with its reasons and gives
 no figure. A workload with fewer than three valid, scored jobs is
 incomplete, and a prediction over an incomplete run is never held.
 
+The addendum of Dec 31 (prediction.md, below the first "## Outcome" line)
+adds, and this file follows it: a run that ended with no artifact is void by
+the note dispatch.sh collect writes (no-artifact.json), and is not replaced
+if it was cancelled before the stop bound; the first 18 jobs are three
+rounds of A to F, in that order; a W4 cell under the run-phase cut-off is
+reported beside its workload's range with, for each bound, whether it lies
+outside it; and the outcome prints the margin beside every model statement.
+
 usage: python3 -I -B results/2026-12-30-ycsb-h2h-3job/score.py
        python3 -I -B results/2026-12-30-ycsb-h2h-3job/score.py --dry dry-run/<run id>
+       python3 -I -B .../score.py --replace <A-F> [<run dir> [<dispatched.txt>]]
 """
 
 import base64
+import datetime
 import gzip
 import hashlib
 import json
@@ -30,6 +40,7 @@ from pathlib import Path
 
 FROZEN = Path(__file__).resolve().parent
 HERE = FROZEN  # runner/ and dispatched.txt; the tests point it elsewhere
+LIST = None  # dispatched.txt, if it is not HERE's (--replace's third argument)
 sys.path.insert(0, str(FROZEN.parents[1] / "scripts"))
 import h2h_aef_table as ha
 import h2h_reads_table as hr
@@ -49,6 +60,12 @@ UNSCORED_BELOW = P["unscored_below_secs"]
 WITHIN_MIN = 1 / P["within"]
 LOWEST_MIN = P["lowest"]
 BANDS = P["bands"]
+# The addendum's stop bound: a scored run still queued or running this many
+# minutes after GitHub created it is cancelled and void. A run cancelled
+# sooner is void and is not replaced.
+STOP_BOUND = P["addendum"]["stop_bound_min"]["job"]
+NOTE = "no-artifact.json"  # written by dispatch.sh collect
+ROUND = list(WORKLOADS * PER_WORKLOAD)  # the first jobs: three rounds of A to F
 READ_P99_MAX = P["read_p99_max"]
 DEC30 = P["dec30"]
 COMMAND = re.compile(
@@ -68,9 +85,10 @@ DRY_ROUNDS = 2
 
 
 def digest():
-    """sha256 of prediction.md above its "## Outcome" line: the frozen text."""
+    """sha256 of prediction.md above its last "## Outcome" line: the frozen
+    text, which is the text as first pushed and every addendum after it."""
     text = (FROZEN / "prediction.md").read_text()
-    head, sep, _ = text.partition("\n## Outcome\n")
+    head, sep, _ = text.rpartition("\n## Outcome\n")
     if not sep:
         raise ValueError("prediction.md has no '## Outcome' line")
     return hashlib.sha256(head.encode()).hexdigest()
@@ -210,13 +228,56 @@ def summary(d, w):
     }
 
 
+def stamp(text):
+    return datetime.datetime.strptime(text, "%Y-%m-%dT%H:%M:%SZ")
+
+
+def no_artifact(d):
+    """The note dispatch.sh collect writes for a run that ended and left no
+    command record, or None if the folder has no note that says how this run
+    ended. `minutes` is whole minutes from the run's creation to its end."""
+    try:
+        n = json.loads((d / NOTE).read_text())
+        minutes = int((stamp(n["ended_at"]) - stamp(n["created_at"])).total_seconds() // 60)
+        ok = (
+            n["run"] == d.name
+            and n["status"] == "completed"
+            and isinstance(n["conclusion"], str)
+            and bool(n["conclusion"])
+            and minutes >= 0
+        )
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+    if not ok:
+        return None
+    return {
+        "conclusion": n["conclusion"],
+        "created_at": n["created_at"],
+        "ended_at": n["ended_at"],
+        "minutes": minutes,
+        "cancelled_before_stop_bound": n["conclusion"] == "cancelled"
+        and minutes < STOP_BOUND,
+    }
+
+
 def read_job(d, w):
     """One job's record. `void` lists why it gives no figure (empty: valid)."""
     try:
         meta = json.loads((d / "offload.json").read_text())
         log = (d / "offload.log").read_text()
     except (OSError, ValueError) as e:
-        return {"cpu": None, "job_rc": None, "void": [f"no offload record: {e}"]}
+        note = no_artifact(d)
+        if note is None:
+            return {"cpu": None, "job_rc": None, "void": [f"no offload record: {e}"]}
+        return {
+            "cpu": None,
+            "job_rc": None,
+            "no_artifact": note,
+            "void": [
+                f"no artifact: the run ended {note['conclusion']} "
+                f"{note['minutes']} minutes after it was created"
+            ],
+        }
     rec = {
         "cpu": machine(d, "Model name:"),
         "job_rc": meta.get("rc"),
@@ -249,7 +310,7 @@ def read_job(d, w):
 def dispatched():
     """[(workload, run id)] in dispatch order; a run id listed twice is refused."""
     out = []
-    for line in (HERE / "dispatched.txt").read_text().splitlines():
+    for line in (LIST or HERE / "dispatched.txt").read_text().splitlines():
         if line.strip() and not line.startswith("#"):
             w, j = line.split()
             out.append((w, j))
@@ -260,11 +321,19 @@ def dispatched():
     return out
 
 
-def check_stopping(order, void):
+def calls_for(first, void, early=()):
+    """The workloads the replacements go to: those of the first void first
+    jobs in dispatch order, leaving out a run cancelled before its bound."""
+    return [w for w, j in first if j in void and j not in early][:REPLACEMENTS]
+
+
+def check_stopping(order, void, early=()):
     """prediction.md, "Jobs, replacements and the stopping rule": the first
-    18 jobs are 3 of each workload; every later job is the one replacement
-    of a void first job, of its workload; the 4 replacements go to the
-    first void jobs in dispatch order; a valid job is never rerun."""
+    18 jobs are three rounds of A to F; every later job is the one
+    replacement of a void first job, of its workload; the 4 replacements go
+    to the first void jobs in dispatch order; a valid job is never rerun.
+    Addendum A1: a run cancelled before its stop bound (`early`) is void
+    and is not replaced."""
     problems = []
     n_first = PER_WORKLOAD * len(WORKLOADS)
     first, later = order[:n_first], order[n_first:]
@@ -275,13 +344,60 @@ def check_stopping(order, void):
             f"the first {n_first} jobs are {counts}, not {PER_WORKLOAD} of each of A to F"
         )
         return problems
-    expected = [w for w, j in first if j in void][:REPLACEMENTS]
+    if ws != ROUND:
+        problems.append(
+            f"the first {n_first} jobs are {''.join(ws)}, not three rounds of A to F"
+        )
+        return problems
+    expected = calls_for(first, void, early)
     got = [w for w, _ in later]
     if sorted(got) != sorted(expected):
         problems.append(
             f"replacements for workloads {got}; the void first jobs call for {expected}"
         )
     return problems
+
+
+def replacement(w):
+    """Why `dispatch.sh job <w> --replace` must be refused now, or "" if the
+    stopping rule calls for a replacement of workload w: it has a void first
+    job, not cancelled before the stop bound, among the first void jobs in
+    dispatch order the replacements go to, and not yet replaced."""
+    if w not in WORKLOADS or len(w) != 1:
+        return "workload must be A to F"
+    order = dispatched()
+    n_first = PER_WORKLOAD * len(WORKLOADS)
+    first, later = order[:n_first], order[n_first:]
+    if sorted(x for x, _ in first) != sorted(ROUND):
+        return f"the first jobs in dispatched.txt are not {PER_WORKLOAD} of each of A to F"
+    recs = {}
+    for x, j in first:
+        if not (HERE / "runner" / j).is_dir():
+            return f"job {j} of workload {x} is not collected"
+        recs[j] = read_job(HERE / "runner" / j, x)
+    void = {j for j, v in recs.items() if v["void"]}
+    early = {j for j in void if recs[j].get("no_artifact", {}).get("cancelled_before_stop_bound")}
+    mine_void = [j for x, j in first if x == w and j in void]
+    if not mine_void:
+        return f"workload {w} has no void first job waiting for a replacement"
+    if all(j in early for j in mine_void):
+        j = mine_void[0]
+        return (
+            f"workload {w}'s void job {j} was cancelled {recs[j]['no_artifact']['minutes']} "
+            f"minutes after it was created, before the stop bound of {STOP_BOUND}: "
+            "it is void and is not replaced"
+        )
+    expected = calls_for(first, void, early)
+    calls = expected.count(w)
+    have = sum(1 for x, _ in later if x == w)
+    if not calls:
+        return (
+            f"workload {w} has a void first job, but the {REPLACEMENTS} replacements go to "
+            f"the first void jobs in dispatch order: {expected}"
+        )
+    if have >= calls:
+        return f"workload {w} already has its {have} replacements"
+    return ""
 
 
 def beyond(high, low, m):
@@ -326,7 +442,10 @@ def score():
         jobs[j] = {"workload": w, **read_job(runner / j, w)}
     void = {j for j, v in jobs.items() if v["void"]}
     good = {j: v for j, v in jobs.items() if j not in void}
-    stopping = check_stopping(order, void)
+    early = sorted(
+        j for j in void if jobs[j].get("no_artifact", {}).get("cancelled_before_stop_bound")
+    )
+    stopping = check_stopping(order, void, early)
 
     def w4(v, k="rate"):
         return [v["cells"][f"{v['workload']}4"]["ratios"][k][o] for o in ORDERS]
@@ -402,7 +521,38 @@ def score():
             "same_model": within,
             "model_effect": effect,
             "dec30": DEC30[w],
+            "unscored": [],
         }
+
+    # Addendum A2: a W4 cell under the run-phase cut-off is in no range and
+    # no prediction, so it is reported beside its workload's range with, for
+    # each bound, whether it lies outside it. No status changes.
+    for j, v in good.items():
+        if j in use:
+            continue
+        w = v["workload"]
+        r = w4(v)
+        lo, hi = BANDS[w]
+        p99 = w4(v, "read_p99") if w in READS else None
+        workloads[w]["unscored"].append(
+            {
+                "job": j,
+                "cpu": v["cpu"],
+                "ratios": r,
+                "run_secs_min": v["cells"][f"{w}4"]["run_secs"]["min"],
+                "read_p99": p99,
+                "outside": {
+                    "Z1": min(r) < WITHIN_MIN,
+                    "Z2": min(r) < LOWEST_MIN,
+                    "Z3": min(r) < lo or max(r) > hi,
+                    "Z6": None if p99 is None else max(p99) > READ_P99_MAX,
+                },
+            }
+        )
+    outside = {
+        z: sorted(x["job"] for w in WORKLOADS for x in workloads[w]["unscored"] if x["outside"][z])
+        for z in ("Z1", "Z2", "Z3", "Z6")
+    }
 
     allr = [(r, j) for j, v in use.items() for r in w4(v)]
     lowest = min(allr) if allr else None
@@ -450,11 +600,13 @@ def score():
     with_checks = {j: v["checks"] for j, v in jobs.items() if "checks" in v}
     predictions = {
         "Z1": {
+            "unscored_outside": outside["Z1"],
             "min": WITHIN_MIN,
             "lowest": lowest and lowest[0],
             **held(all(r >= WITHIN_MIN for r, _ in allr), bool(allr)),
         },
         "Z2": {
+            "unscored_outside": outside["Z2"],
             "min": LOWEST_MIN,
             "lowest": lowest
             and {
@@ -466,12 +618,14 @@ def score():
             **held(bool(lowest) and lowest[0] >= LOWEST_MIN, bool(allr)),
         },
         "Z3": {
+            "unscored_outside": outside["Z3"],
             "workloads": z3,
             **held(all(x["inside"] for x in z3.values() if x["range"]), bool(allr)),
         },
         "Z4": {"jobs": z4, **held(all(x["held"] for x in z4), bool(z4))},
         "Z5": {"pairs": z5, **held(all(x["held"] for x in z5), bool(z5))},
         "Z6": {
+            "unscored_outside": outside["Z6"],
             "max": READ_P99_MAX,
             "jobs": z6,
             **held(all(x["held"] for x in z6), bool(z6)),
@@ -488,6 +642,7 @@ def score():
         "prediction_sha256": digest(),
         "jobs": jobs,
         "void_jobs": sorted(void),
+        "cancelled_before_stop_bound": early,
         "unscored_w4": sorted(j for j in good if j not in use),
         "incomplete_workloads": incomplete,
         "stopping_rule_problems": stopping,
@@ -495,6 +650,33 @@ def score():
         "workloads": workloads,
         "predictions": predictions,
     }
+
+
+def outcome(s):
+    """The outcome's per-workload lines, from score()'s result: the range,
+    the model statement with the margin it was judged by, and every
+    unscored W4 cell beside the range with the bounds it lies outside."""
+    lines = [
+        "| workload | valid scored jobs | W4 range (spread) | models | margin | unscored W4 cells |",
+        "|---|---|---|---|---|---|",
+    ]
+    for w, v in s["workloads"].items():
+        spread = " to ".join(v["spread"]) if v["spread"] else "none"
+        margins = [x["margin"] for x in v["between_models"] + v["same_model"]]
+        margin = f"up to {up(max(margins), '.1%')}" if margins else "no comparison"
+        un = []
+        for x in v["unscored"]:
+            out = [z for z, o in x["outside"].items() if o]
+            un.append(
+                f"{x['job']} ({x['cpu']}, shortest run phase {down(x['run_secs_min'], '.1f')} s): "
+                f"{down(min(x['ratios']), '.2f')} to {up(max(x['ratios']), '.2f')}, "
+                + (f"outside {', '.join(out)}" if out else "inside every bound")
+            )
+        lines.append(
+            f"| {w} | {len(v['jobs'])} | {spread} | {v['model_effect']} | {margin} | "
+            f"{'; '.join(un) or 'none'} |"
+        )
+    return lines
 
 
 def dry(folder):
@@ -552,8 +734,18 @@ def main(argv):
         for k, ok in r.items():
             print("ok  " if ok else "FAIL", k)
         return 0 if all(r.values()) else 1
+    if argv[:1] == ["--replace"] and 2 <= len(argv) <= 4:
+        global HERE, LIST
+        if len(argv) > 2:
+            HERE = Path(argv[2])
+        if len(argv) > 3:
+            LIST = Path(argv[3])
+        why = replacement(argv[1])
+        if why:
+            print(why)
+        return 1 if why else 0
     if argv:
-        print("\n".join(__doc__.strip().splitlines()[-2:]), file=sys.stderr)
+        print("\n".join(__doc__.strip().splitlines()[-3:]), file=sys.stderr)
         return 2
     s = score()
     if s["stopping_rule_problems"]:
@@ -564,6 +756,7 @@ def main(argv):
     for w, v in s["workloads"].items():
         print(w, len(v["jobs"]), "jobs", v["spread"], v["model_effect"])
     print("void:", s["void_jobs"], "incomplete:", s["incomplete_workloads"])
+    print("\n".join(outcome(s)))
     return 0
 
 
