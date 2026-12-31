@@ -21,7 +21,9 @@ memory).
 The losses: at 1000 B the fills are level with RocksDB or behind
 it on two of the three CPU models drawn (0.78x to 1.12x, no difference
 beyond the noise, Dec 16), this engine's write amplification on the 100 B
-fills is 1.09x to 1.54x RocksDB's, and on the M4 laptop it was slower on
+fills is 1.09x to 1.54x RocksDB's, its read p99 on YCSB D was 1.22x to 1.31x
+RocksDB's at 4 threads and, at 8 threads, 1.22x to 6.88x on B, C, D and F
+(all beyond the noise, Dec 30), and on the M4 laptop it was slower on
 YCSB A to D (0.64x to 0.86x, Dec 10) and on the fills (0.58x to 0.69x,
 Dec 7, with RocksDB's statistics on; the laptop has not been rerun); the
 table below gives each run with its date.
