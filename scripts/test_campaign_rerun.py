@@ -2390,6 +2390,32 @@ class Queue(Tmp):
             ("void", 0, False),
         )
 
+    def test_plumbing_scripts_runs_the_sweep_and_the_script_control_once(self):
+        f = Fake(self.tmp, copy.deepcopy(B))
+        specs = cr.plan(B, True, None, True)
+        self.assertEqual(
+            [(s["campaign"], s["kind"], s["minutes"]) for s in specs],
+            [("raft-sweep", "sweep", 45), ("txn", "script-control", 30)],
+        )
+        for s in specs:
+            f.art(s["campaign"], s["job"], plumbing=True)
+        os.environ["FAKE_WAIT"] = "0.03"
+        self.addCleanup(os.environ.pop, "FAKE_WAIT", None)
+        rc, out = f.run("--max-in-flight", "2", "--plumbing-scripts")
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(
+            sorted(f.dispatched()),
+            sorted(f"p:{s['campaign']}/{s['job']}" for s in specs),
+        )
+        self.assertEqual([p.name for p in f.ev.iterdir()], ["bands.json"])
+        sweep = score.main_jobs(B["campaigns"]["raft-sweep"])[0]
+        self.assertIn(f"raft-sweep/{sweep} (sweep)", out)
+        self.assertIn("txn/999 (script-control)", out)
+        self.assertIn("scored caught", out)
+        self.assertIn("scored pass", out)
+        # The seven-job plumbing plan is unchanged.
+        self.assertEqual(len(cr.plan(B, True, None)), 7)
+
     def test_an_interrupted_dispatch_needs_a_person(self):
         f = self.fake(2)
         f.arts("raft-sweep")

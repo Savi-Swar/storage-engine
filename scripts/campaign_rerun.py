@@ -721,7 +721,9 @@ def job_spec(B: dict, name: str, job: int, plumbing: bool = False) -> dict:
         spec["seed"], spec["secs"] = None, c["control"]["secs"]
     else:
         spec["seed"], spec["secs"] = None, None
-    spec["minutes"] = PLUMBING_MINUTES if plumbing else MINUTES[kind]
+    spec["minutes"] = (
+        PLUMBING_MINUTES if plumbing and kind in ("chunk", "control") else MINUTES[kind]
+    )
     return spec
 
 
@@ -795,14 +797,25 @@ def offload_argv(B: dict, spec: dict, offload: str, cmd: str) -> list[str]:
     ]
 
 
-def plan(B: dict, plumbing: bool, only: str | None) -> list[dict]:
+def plan(
+    B: dict, plumbing: bool, only: str | None, scripts: bool = False
+) -> list[dict]:
     """Every job in dispatch order. Replacement and spare control jobs are
-    listed too; they run only if score.py asks for them."""
+    listed too; they run only if score.py asks for them. `scripts` (with
+    plumbing) is the two jobs the seven-job plumbing run leaves out: the
+    sweep's first run and the plain txn script control, at their planned
+    size, written under the plumbing directory like the rest."""
     out = []
     for name in B["order"]:
         if only and name != only:
             continue
         c = B["campaigns"][name]
+        if plumbing and scripts:
+            if c["kind"] == "sweep":
+                out.append(job_spec(B, name, score.main_jobs(c)[0], True))
+            elif c["control"]["kind"] == "script":
+                out.append(job_spec(B, name, score.control_jobs(B, c)[0], True))
+            continue
         if plumbing:
             if c["kind"] != "jepsen":
                 continue
@@ -972,7 +985,7 @@ class Driver:
     def wanted(self) -> list[dict]:
         """Jobs that should run next, in order."""
         if self.a.plumbing:
-            specs = plan(self.B, True, self.a.only)
+            specs = plan(self.B, True, self.a.only, self.a.plumbing_scripts)
             return [s for s in specs if not self.record_path(s).exists()]
         out = []
         for name in self.B["order"]:
@@ -1574,7 +1587,12 @@ class Driver:
 def plumbing_report(B: dict, root: Path) -> str:
     """What the plumbing run proved, and nothing about throughput."""
     lines = [f"plumbing results under {root} (read for plumbing only):"]
-    for spec in plan(B, True, None):
+    extra = [
+        s
+        for s in plan(B, True, None, True)
+        if (root / s["campaign"] / "chunks" / f"{s['job']}.json").exists()
+    ]
+    for spec in plan(B, True, None) + extra:
         p = root / spec["campaign"] / "chunks" / f"{spec['job']}.json"
         if not p.exists():
             lines.append(
@@ -1614,6 +1632,7 @@ def main(argv: list[str] | None = None) -> int:
     sub = ap.add_subparsers(dest="cmd", required=True)
     p = sub.add_parser("plan")
     p.add_argument("--plumbing", action="store_true")
+    p.add_argument("--plumbing-scripts", action="store_true")
     p.add_argument("--only")
     p.add_argument("--full", action="store_true")
     p = sub.add_parser("payload")
@@ -1625,6 +1644,11 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--only")
     p.add_argument("--limit", type=int)
     p.add_argument("--plumbing", action="store_true")
+    p.add_argument(
+        "--plumbing-scripts",
+        action="store_true",
+        help="plumbing for the sweep and the txn script control only",
+    )
     p.add_argument("--plumbing-dir", default="plumbing")
     p.add_argument(
         "--offload", default=os.environ.get("CAMPAIGN_OFFLOAD", str(DEFAULT_OFFLOAD))
@@ -1654,6 +1678,8 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("derive-bands")
     sub.add_parser("doc-tables")
     a = ap.parse_args(argv)
+    if getattr(a, "plumbing_scripts", False):
+        a.plumbing = True
 
     if a.cmd == "derive-bands":
         print(json.dumps(derive_bands(), indent=1))
@@ -1666,7 +1692,7 @@ def main(argv: list[str] | None = None) -> int:
     if a.cmd == "plan":
         if a.only and a.only not in B["campaigns"]:
             raise SystemExit(f"no campaign {a.only}")
-        for s in plan(B, a.plumbing, a.only):
+        for s in plan(B, a.plumbing, a.only, a.plumbing_scripts):
             script = render(B, s)
             cmd = command(script)
             if not a.full:
