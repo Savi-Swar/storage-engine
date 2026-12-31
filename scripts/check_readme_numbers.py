@@ -81,10 +81,16 @@ _READS = []
 def note(path):
     """Record `path` as read and return it under ROOT. A path is written
     one way: from the repository root, with no `.`, `..`, doubled slash or
-    link in it, so the rules on what may be read see the file's own name."""
+    link in it and in its own case (a Mac's disk opens `readme.md` too), so
+    the rules on what may be read see the file's own name."""
     p = str(path)
-    if p.startswith("/") or os.path.normpath(p) != p or (ROOT / p).resolve() != ROOT.resolve() / p:
+    if p == "." or p.startswith("/") or os.path.normpath(p) != p or (ROOT / p).resolve() != ROOT.resolve() / p:
         raise ValueError(f"{p!r}: write the path from the repository root, with no '.', '..' or link")
+    at = ROOT
+    for name in Path(p).parts:
+        if name not in os.listdir(at):
+            raise ValueError(f"{p!r}: no {name!r} there under that name; case counts")
+        at = at / name
     _READS.append(p)
     return ROOT / p
 
@@ -482,9 +488,11 @@ _MONTH = (
     r"|Sep(?:t(?:ember)?)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)"
 )
 _DAY = r"(?:[12]\d|3[01]|[1-9])(?!\d)"
+# The year after a day: this decade's, so "Dec 3, 2048 keys" keeps its count.
+_YEAR = r"(?:, 202\d(?![\d,.]*\d))?"
 LITERAL_FORMS = (
     ("date", "an ISO date, with or without a UTC time", r"(?<![\w.-])20\d\d-\d\d-\d\d(?:T\d\d:\d\d(?::\d\d)?Z)?(?![\w-])"),
-    ("date", "a month and a day, with or without the year", r"\b" + _MONTH + r"\.? " + _DAY + r"(?:, 20\d\d)?"),
+    ("date", "a month and a day, with or without the year", r"\b" + _MONTH + r"\.? " + _DAY + _YEAR),
     ("date", "a UTC time of day", r"(?<![\w.:])\d{1,2}:\d\d(?::\d\d)?Z(?!\w)"),
     ("name", "a pull request number", r"\bPRs? #?\d+\b"),
     ("name", "an Actions run or job id: 11 or 12 digits, not a round count", r"(?<![\w.,-])(?!10+\b)\d{11,12}(?![\w.,]*\d)\b"),
@@ -496,7 +504,7 @@ LITERAL_FORMS = (
 WHY_FORMS = {
     "date": (
         r"20\d\d-\d\d-\d\d(?:T\d\d:?\d\d(?::\d\d)?Z)?",
-        r"\b" + _MONTH + r"\.? " + _DAY + r"(?:, 20\d\d)?",
+        r"\b" + _MONTH + r"\.? " + _DAY + _YEAR,
         r"\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)-" + _DAY,
         r"(?<![\w.:])\d{1,2}:\d\d(?::\d\d)?Z(?!\w)",
     ),

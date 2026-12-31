@@ -69,7 +69,7 @@
    "checks": [
     {
      "value": "200 of 200 cluster seeds linearizable",
-     "expr": "str(load('results/sim/2026-12-06/summary.json')['cluster']['linearizable']) + ' of ' + str(load('results/sim/2026-12-06/summary.json')['cluster']['seeds']) + ' cluster seeds linearizable'"
+     "expr": "str(load('results/sim/2026-12-06/summary.json')['cluster']['linearizable']) + ' of ' + str(load('results/sim/2026-12-06/summary.json')['cluster']['seeds']) + ' cluster seeds linearizable' if load('results/sim/2026-12-06/summary.json')['cluster']['seeds'] == load('results/sim/2026-12-06/summary.json')['cluster_nc']['seeds'] == load('results/sim/2026-12-06/summary.json')['engine']['seeds'] == load('results/sim/2026-12-06/summary.json')['engine_nc']['seeds'] and load('results/sim/2026-12-06/summary.json')['engine']['failed'] == 0 and load('results/sim/2026-12-06/summary.json')['cluster_replay']['identical'] and load('results/sim/2026-12-06/summary.json')['engine_nc_replay']['identical'] else 'not all clean'"
     },
     {
      "value": "Dec 6",
@@ -6332,7 +6332,7 @@
       },
       {
        "value": "0 anomalous, failed or undecided chunks",
-       "expr": "str(len(load('results/evidence/campaigns/linear-skew-10h/summary.json')['anomalous_chunks']) + len(load('results/evidence/campaigns/linear-skew-10h/summary.json')['failed_chunks']) + len(load('results/evidence/campaigns/linear-skew-10h/summary.json')['unknown_chunks'])) + ' anomalous, failed or undecided chunks'"
+       "expr": "str(len(load('results/evidence/campaigns/linear-skew-10h/summary.json')['anomalous_chunks']) + len(load('results/evidence/campaigns/linear-skew-10h/summary.json')['failed_chunks']) + len(load('results/evidence/campaigns/linear-skew-10h/summary.json')['unknown_chunks']) + len(load('results/evidence/campaigns/linear-skew-10h/summary.json')['invalid_chunks'])) + ' anomalous, failed or undecided chunks'"
       },
       {
        "value": "0 dead jobs",
@@ -6350,11 +6350,11 @@
       },
       {
        "value": "0 SI violations",
-       "expr": "str(len(load('results/evidence/campaigns/txn-skew-10h/summary.json')['anomalous_chunks'])) + ' SI violations'"
+       "expr": "str(len(load('results/evidence/campaigns/txn-skew-10h/summary.json')['anomalous_chunks'])) + ' SI violations' if not load('results/evidence/campaigns/txn-skew-10h/summary.json')['failed_chunks'] and not load('results/evidence/campaigns/txn-skew-10h/summary.json')['unknown_chunks'] and not load('results/evidence/campaigns/txn-skew-10h/summary.json')['invalid_chunks'] and not load('results/evidence/campaigns/txn-skew-10h/summary.json')['killed_jobs'] and not load('results/evidence/campaigns/txn-10h/summary.json')['anomalous_chunks'] and not load('results/evidence/campaigns/txn-10h/summary.json')['failed_chunks'] and not load('results/evidence/campaigns/txn-10h/summary.json')['unknown_chunks'] and not load('results/evidence/campaigns/txn-10h/summary.json')['invalid_chunks'] and not load('results/evidence/campaigns/txn-10h/summary.json')['killed_jobs'] else 'not clean'"
       },
       {
        "value": "0 wrong totals",
-       "expr": "str(len(load('results/evidence/campaigns/txn-skew-10h/summary.json')['anomalous_chunks'])) + ' wrong totals'"
+       "expr": "str(len(load('results/evidence/campaigns/txn-skew-10h/summary.json')['anomalous_chunks'])) + ' wrong totals' if not load('results/evidence/campaigns/txn-skew-10h/summary.json')['failed_chunks'] and not load('results/evidence/campaigns/txn-skew-10h/summary.json')['unknown_chunks'] and not load('results/evidence/campaigns/txn-skew-10h/summary.json')['invalid_chunks'] and not load('results/evidence/campaigns/txn-skew-10h/summary.json')['killed_jobs'] and not load('results/evidence/campaigns/txn-10h/summary.json')['anomalous_chunks'] and not load('results/evidence/campaigns/txn-10h/summary.json')['failed_chunks'] and not load('results/evidence/campaigns/txn-10h/summary.json')['unknown_chunks'] and not load('results/evidence/campaigns/txn-10h/summary.json')['invalid_chunks'] and not load('results/evidence/campaigns/txn-10h/summary.json')['killed_jobs'] else 'not clean'"
       }
      ]
     },

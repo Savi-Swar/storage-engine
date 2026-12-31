@@ -522,6 +522,9 @@ class NumberSources(unittest.TestCase):
             ("Dec 31 and Dec 32.", 1),
             ("Dec 100.", 1),
             ("Dec 3, 1999.", 1),
+            ("On Dec 3, 2048 keys were read.", 1),
+            ("On Dec 3, 2026,000 keys were read.", 1),
+            ("Dec 3, 2026, 6 rounds.", 1),
             ("1999-12-30 is before the project.", 3),
             ("In amp-2026-12-30 the run failed.", 3),
             ("PR 57th.", 1),
@@ -770,7 +773,7 @@ class NumberSources(unittest.TestCase):
         self.assertIsNotNone(c.not_a_source("results", "results/x/prediction.md", set()))
         self.assertIsNone(c.not_a_source("docs-old/mvcc.md", "note.md", set()))
         self.assertIsNone(c.not_a_source("scripts/doc_numbers_old/x.json", "note.md", set()))
-        for path in ("./CLAUDE.md", "docs/../CLAUDE.md", str(c.ROOT / "CLAUDE.md"), "scripts//report.py", "scripts/"):
+        for path in ("./CLAUDE.md", "docs/../CLAUDE.md", str(c.ROOT / "CLAUDE.md"), "scripts//report.py", "scripts/", ".", "readme.md", "claude.md", "Docs/mvcc.md", "docs/MVCC.md", "docs/no-such.md"):
             with self.subTest(path=path):
                 for helper in (c.read, lambda p: c.exist([p])):
                     c._READS.clear()
@@ -806,6 +809,9 @@ class NumberSources(unittest.TestCase):
             ("date", "Decode 12", "Decode 12 blocks."),
             ("date", "Mark 3", "Mark 3 failed."),
             ("date", "Dec 8 and 5 of", "Dec 8 and 5 of them."),
+            ("date", "Dec 3, 2048 keys", "On Dec 3, 2048 keys were read."),
+            ("date", "Dec 3, 2026,000", "On Dec 3, 2026,000 keys were read."),
+            ("date", "Dec 3, 2026.5", "On Dec 3, 2026.5 keys were read."),
             ("pr", "125", "Fixed in PR 125."),
             ("pr", "PR 125, 3", "Fixed in PR 125, 3 tries."),
             ("pr", "pull/12.5", "At pull/12.5."),
