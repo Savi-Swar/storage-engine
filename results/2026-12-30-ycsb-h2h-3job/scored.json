@@ -1,0 +1,2964 @@
+{
+ "cancelled_before_stop_bound": [],
+ "complete": true,
+ "incomplete_workloads": [],
+ "jobs": {
+  "52988858930": {
+   "cells": {
+    "A4": {
+     "floors": {
+      "rate": 0.26001748114591794,
+      "read_p99": 0.22550401372633128,
+      "update_p99": 0.17846368345773386
+     },
+     "rates": {
+      "l": {
+       "l_first": 335314.490809039,
+       "o_first": 323967.0135050386
+      },
+      "o": {
+       "l_first": 360780.5564996824,
+       "o_first": 376723.305503733
+      }
+     },
+     "ratios": {
+      "rate": {
+       "l_first": 0.9102573070793636,
+       "o_first": 0.8587628840750818
+      },
+      "read_p99": {
+       "l_first": 1.0413502648203687,
+       "o_first": 1.05480485198919
+      },
+      "update_p99": {
+       "l_first": 0.972457323196098,
+       "o_first": 1.0446159208644334
+      }
+     },
+     "run_secs": {
+      "max": 65.781131612,
+      "min": 44.039195679
+     },
+     "scored": true,
+     "verdicts": {
+      "rate": "no difference beyond the noise",
+      "read_p99": "no difference beyond the noise",
+      "update_p99": "no difference beyond the noise"
+     }
+    },
+    "A8": {
+     "floors": {
+      "rate": 0.22287834572477444,
+      "read_p99": 0.1744122137404579,
+      "update_p99": 0.15269010577874575
+     },
+     "rates": {
+      "l": {
+       "l_first": 353056.13831470755,
+       "o_first": 341260.51879002806
+      },
+      "o": {
+       "l_first": 203201.99709454883,
+       "o_first": 205541.31717148802
+      }
+     },
+     "ratios": {
+      "rate": {
+       "l_first": 1.7679120675019842,
+       "o_first": 1.6377394514455512
+      },
+      "read_p99": {
+       "l_first": 0.8647952989170025,
+       "o_first": 0.8207608641170868
+      },
+      "update_p99": {
+       "l_first": 0.7690652081499308,
+       "o_first": 0.7414228044020837
+      }
+     },
+     "run_secs": {
+      "max": 85.213402259,
+      "min": 46.496902038
+     },
+     "scored": true,
+     "verdicts": {
+      "rate": "this engine faster",
+      "read_p99": "no difference beyond the noise",
+      "update_p99": "this engine's update p99 lower"
+     }
+    }
+   },
+   "checks": {
+    "build": true,
+    "cells": true,
+    "command": true,
+    "commit": true,
+    "crc32c": true,
+    "gcc": true,
+    "log_options": true,
+    "ops": true,
+    "options_file": true,
+    "prediction": true,
+    "rows": true,
+    "rows_commit": true,
+    "rustc": true,
+    "vcpus": true
+   },
+   "commit": "306ff0617a03b187de0c60291451f6931022d04a",
+   "cpu": "AMD EPYC 9V45 96-Core Processor",
+   "failed_runs": 0,
+   "job_rc": 0,
+   "rows": 24,
+   "summary_matches": true,
+   "void": [],
+   "workload": "A"
+  },
+  "52994840785": {
+   "cells": {
+    "B4": {
+     "floors": {
+      "rate": 0.07164955187438404,
+      "read_p99": 0.10192964638537524
+     },
+     "rates": {
+      "l": {
+       "l_first": 1164794.6617087917,
+       "o_first": 1170866.141026998
+      },
+      "o": {
+       "l_first": 1044572.8067296952,
+       "o_first": 1042895.7713965698
+      }
+     },
+     "ratios": {
+      "rate": {
+       "l_first": 1.1255111751874005,
+       "o_first": 1.1336510964453994
+      },
+      "read_p99": {
+       "l_first": 0.9776153082408159,
+       "o_first": 0.9485460639550685
+      }
+     },
+     "run_secs": {
+      "max": 40.706508537,
+      "min": 33.629450665
+     },
+     "scored": true,
+     "verdicts": {
+      "rate": "this engine faster",
+      "read_p99": "no difference beyond the noise"
+     }
+    },
+    "B8": {
+     "floors": {
+      "rate": 0.10140059134509812,
+      "read_p99": 0.15975422427035327
+     },
+     "rates": {
+      "l": {
+       "l_first": 1115661.7388724128,
+       "o_first": 1079267.7255223077
+      },
+      "o": {
+       "l_first": 793304.3713887134,
+       "o_first": 771140.4925210328
+      }
+     },
+     "ratios": {
+      "rate": {
+       "l_first": 1.3864052173286046,
+       "o_first": 1.4025285594335462
+      },
+      "read_p99": {
+       "l_first": 1.202016596769876,
+       "o_first": 1.120665628330191
+      }
+     },
+     "run_secs": {
+      "max": 51.980746807,
+      "min": 33.654629252
+     },
+     "scored": true,
+     "verdicts": {
+      "rate": "this engine faster",
+      "read_p99": "no difference beyond the noise"
+     }
+    }
+   },
+   "checks": {
+    "build": true,
+    "cells": true,
+    "command": true,
+    "commit": true,
+    "crc32c": true,
+    "gcc": true,
+    "log_options": true,
+    "ops": true,
+    "options_file": true,
+    "prediction": true,
+    "rows": true,
+    "rows_commit": true,
+    "rustc": true,
+    "vcpus": true
+   },
+   "commit": "306ff0617a03b187de0c60291451f6931022d04a",
+   "cpu": "AMD EPYC 9V74 80-Core Processor",
+   "failed_runs": 0,
+   "job_rc": 0,
+   "rows": 24,
+   "summary_matches": true,
+   "void": [],
+   "workload": "B"
+  },
+  "53000136743": {
+   "cells": {
+    "C4": {
+     "floors": {
+      "rate": 0.03840371274450792,
+      "read_p99": 0.07331418410614138
+     },
+     "rates": {
+      "l": {
+       "l_first": 1137110.4417546315,
+       "o_first": 1141197.366105341
+      },
+      "o": {
+       "l_first": 1312570.3446993842,
+       "o_first": 1265557.5983090545
+      }
+     },
+     "ratios": {
+      "rate": {
+       "l_first": 0.8622831310844763,
+       "o_first": 0.9017348302678008
+      },
+      "read_p99": {
+       "l_first": 1.1368068694513171,
+       "o_first": 1.0714776632302405
+      }
+     },
+     "run_secs": {
+      "max": 36.296960479,
+      "min": 30.195194223
+     },
+     "scored": true,
+     "verdicts": {
+      "rate": "RocksDB faster",
+      "read_p99": "no difference beyond the noise"
+     }
+    },
+    "C8": {
+     "floors": {
+      "rate": 0.16122304947006857,
+      "read_p99": 0.25716244002741595
+     },
+     "rates": {
+      "l": {
+       "l_first": 1133655.0959176517,
+       "o_first": 1118617.9315493342
+      },
+      "o": {
+       "l_first": 1309791.5797007421,
+       "o_first": 1272716.7594620513
+      }
+     },
+     "ratios": {
+      "rate": {
+       "l_first": 0.8451870252444311,
+       "o_first": 0.8354481842103693
+      },
+      "read_p99": {
+       "l_first": 16.020466580792903,
+       "o_first": 15.475383273089868
+      }
+     },
+     "run_secs": {
+      "max": 38.222304487,
+      "min": 29.049123118
+     },
+     "scored": true,
+     "verdicts": {
+      "rate": "no difference beyond the noise",
+      "read_p99": "this engine's read p99 higher"
+     }
+    }
+   },
+   "checks": {
+    "build": true,
+    "cells": true,
+    "command": true,
+    "commit": true,
+    "crc32c": true,
+    "gcc": true,
+    "log_options": true,
+    "ops": true,
+    "options_file": true,
+    "prediction": true,
+    "rows": true,
+    "rows_commit": true,
+    "rustc": true,
+    "vcpus": true
+   },
+   "commit": "306ff0617a03b187de0c60291451f6931022d04a",
+   "cpu": "Intel(R) Xeon(R) 6975P-C",
+   "failed_runs": 0,
+   "job_rc": 0,
+   "rows": 24,
+   "summary_matches": true,
+   "void": [],
+   "workload": "C"
+  },
+  "53003855916": {
+   "cells": {
+    "D4": {
+     "floors": {
+      "rate": 0.06724922483644957,
+      "read_p99": 0.06081136908204583
+     },
+     "rates": {
+      "l": {
+       "l_first": 1072700.0574701175,
+       "o_first": 1059405.8970975806
+      },
+      "o": {
+       "l_first": 1140728.3019135953,
+       "o_first": 1124764.8232605339
+      }
+     },
+     "ratios": {
+      "rate": {
+       "l_first": 0.9401048417984526,
+       "o_first": 0.9437810618268438
+      },
+      "read_p99": {
+       "l_first": 1.2362758733535137,
+       "o_first": 1.23861852433281
+      }
+     },
+     "run_secs": {
+      "max": 38.278729338,
+      "min": 33.857952278
+     },
+     "scored": true,
+     "verdicts": {
+      "rate": "no difference beyond the noise",
+      "read_p99": "this engine's read p99 higher"
+     }
+    },
+    "D8": {
+     "floors": {
+      "rate": 0.0566453048093003,
+      "read_p99": 0.21297399449488508
+     },
+     "rates": {
+      "l": {
+       "l_first": 1108162.316244366,
+       "o_first": 1099454.0640669893
+      },
+      "o": {
+       "l_first": 872777.2512787557,
+       "o_first": 858159.8970452081
+      }
+     },
+     "ratios": {
+      "rate": {
+       "l_first": 1.269696608866391,
+       "o_first": 1.281176232835627
+      },
+      "read_p99": {
+       "l_first": 6.788180039138942,
+       "o_first": 6.364738724592167
+      }
+     },
+     "run_secs": {
+      "max": 47.448513587,
+      "min": 34.948832055
+     },
+     "scored": true,
+     "verdicts": {
+      "rate": "this engine faster",
+      "read_p99": "this engine's read p99 higher"
+     }
+    }
+   },
+   "checks": {
+    "build": true,
+    "cells": true,
+    "command": true,
+    "commit": true,
+    "crc32c": true,
+    "gcc": true,
+    "log_options": true,
+    "ops": true,
+    "options_file": true,
+    "prediction": true,
+    "rows": true,
+    "rows_commit": true,
+    "rustc": true,
+    "vcpus": true
+   },
+   "commit": "306ff0617a03b187de0c60291451f6931022d04a",
+   "cpu": "Intel(R) Xeon(R) 6975P-C",
+   "failed_runs": 0,
+   "job_rc": 0,
+   "rows": 24,
+   "summary_matches": true,
+   "void": [],
+   "workload": "D"
+  },
+  "53008310242": {
+   "cells": {
+    "E4": {
+     "floors": {
+      "insert_p99": 0.052916646695106304,
+      "rate": 0.06885992554929495,
+      "scan_p99": 0.08361849063647112
+     },
+     "rates": {
+      "l": {
+       "l_first": 109597.60950606309,
+       "o_first": 108713.49356483425
+      },
+      "o": {
+       "l_first": 93422.54705419751,
+       "o_first": 90474.91413774465
+      }
+     },
+     "ratios": {
+      "insert_p99": {
+       "l_first": 0.8490349154653001,
+       "o_first": 0.8449598163031
+      },
+      "rate": {
+       "l_first": 1.1323505244720313,
+       "o_first": 1.1856493502252696
+      },
+      "scan_p99": {
+       "l_first": 0.9759101532751512,
+       "o_first": 0.9533556718898597
+      }
+     },
+     "run_secs": {
+      "max": 46.116129835,
+      "min": 35.340988456
+     },
+     "scored": true,
+     "verdicts": {
+      "insert_p99": "this engine's insert p99 lower",
+      "rate": "this engine faster",
+      "scan_p99": "no difference beyond the noise"
+     }
+    },
+    "E8": {
+     "floors": {
+      "insert_p99": 0.17557263806915632,
+      "rate": 0.10507037949134693,
+      "scan_p99": 0.11366126284006937
+     },
+     "rates": {
+      "l": {
+       "l_first": 113397.79428662702,
+       "o_first": 110700.53537760628
+      },
+      "o": {
+       "l_first": 94164.14704725577,
+       "o_first": 93681.67749078458
+      }
+     },
+     "ratios": {
+      "insert_p99": {
+       "l_first": 0.06492089969059192,
+       "o_first": 0.06254027764028115
+      },
+      "rate": {
+       "l_first": 1.198307198873127,
+       "o_first": 1.20206104795814
+      },
+      "scan_p99": {
+       "l_first": 0.2547810230858431,
+       "o_first": 0.2659938231683533
+      }
+     },
+     "run_secs": {
+      "max": 45.213889623,
+      "min": 34.928265174
+     },
+     "scored": true,
+     "verdicts": {
+      "insert_p99": "this engine's insert p99 lower",
+      "rate": "this engine faster",
+      "scan_p99": "this engine's scan p99 lower"
+     }
+    }
+   },
+   "checks": {
+    "build": true,
+    "cells": true,
+    "command": true,
+    "commit": true,
+    "crc32c": true,
+    "gcc": true,
+    "log_options": true,
+    "ops": true,
+    "options_file": true,
+    "prediction": true,
+    "rows": true,
+    "rows_commit": true,
+    "rustc": true,
+    "vcpus": true
+   },
+   "commit": "306ff0617a03b187de0c60291451f6931022d04a",
+   "cpu": "AMD EPYC 9V45 96-Core Processor",
+   "failed_runs": 0,
+   "job_rc": 0,
+   "rows": 24,
+   "summary_matches": true,
+   "void": [],
+   "workload": "E"
+  },
+  "53012625745": {
+   "cells": {
+    "F4": {
+     "floors": {
+      "rate": 0.10848384248413316,
+      "read_p99": 0.19548644418639877,
+      "rmw_p99": 0.3762705348966047
+     },
+     "rates": {
+      "l": {
+       "l_first": 299459.7696257014,
+       "o_first": 304271.65315948054
+      },
+      "o": {
+       "l_first": 315607.2654822277,
+       "o_first": 306340.5627983439
+      }
+     },
+     "ratios": {
+      "rate": {
+       "l_first": 0.9747824845593829,
+       "o_first": 0.993246373839741
+      },
+      "read_p99": {
+       "l_first": 1.1627149631491744,
+       "o_first": 1.0956496004735128
+      },
+      "rmw_p99": {
+       "l_first": 1.2659602098592282,
+       "o_first": 1.31693556593214
+      }
+     },
+     "run_secs": {
+      "max": 59.530522384,
+      "min": 51.419446037
+     },
+     "scored": true,
+     "verdicts": {
+      "rate": "no difference beyond the noise",
+      "read_p99": "no difference beyond the noise",
+      "rmw_p99": "no difference beyond the noise"
+     }
+    },
+    "F8": {
+     "floors": {
+      "rate": 0.15516111400629998,
+      "read_p99": 0.25039726489141423,
+      "rmw_p99": 0.35689869192554247
+     },
+     "rates": {
+      "l": {
+       "l_first": 313633.5984254483,
+       "o_first": 317172.1299233575
+      },
+      "o": {
+       "l_first": 171761.9790755415,
+       "o_first": 171800.73480846404
+      }
+     },
+     "ratios": {
+      "rate": {
+       "l_first": 1.8428454005586745,
+       "o_first": 1.8675360249137192
+      },
+      "read_p99": {
+       "l_first": 0.9813563271964577,
+       "o_first": 0.957603782407648
+      },
+      "rmw_p99": {
+       "l_first": 0.5549847000216219,
+       "o_first": 0.5603839549037783
+      }
+     },
+     "run_secs": {
+      "max": 102.933016749,
+      "min": 52.985241266
+     },
+     "scored": true,
+     "verdicts": {
+      "rate": "this engine faster",
+      "read_p99": "no difference beyond the noise",
+      "rmw_p99": "this engine's read-modify-write p99 lower"
+     }
+    }
+   },
+   "checks": {
+    "build": true,
+    "cells": true,
+    "command": true,
+    "commit": true,
+    "crc32c": true,
+    "gcc": true,
+    "log_options": true,
+    "ops": true,
+    "options_file": true,
+    "prediction": true,
+    "rows": true,
+    "rows_commit": true,
+    "rustc": true,
+    "vcpus": true
+   },
+   "commit": "306ff0617a03b187de0c60291451f6931022d04a",
+   "cpu": "AMD EPYC 9V45 96-Core Processor",
+   "failed_runs": 0,
+   "job_rc": 0,
+   "rows": 24,
+   "summary_matches": true,
+   "void": [],
+   "workload": "F"
+  },
+  "53019105219": {
+   "cells": {
+    "A4": {
+     "floors": {
+      "rate": 0.18994097013486516,
+      "read_p99": 0.21344525219216073,
+      "update_p99": 0.06894075403949729
+     },
+     "rates": {
+      "l": {
+       "l_first": 325854.10210751556,
+       "o_first": 315199.952961873
+      },
+      "o": {
+       "l_first": 377703.08684966544,
+       "o_first": 357331.6566116797
+      }
+     },
+     "ratios": {
+      "rate": {
+       "l_first": 0.862725546739344,
+       "o_first": 0.8820935596657975
+      },
+      "read_p99": {
+       "l_first": 1.1228679022373182,
+       "o_first": 1.1043243648354941
+      },
+      "update_p99": {
+       "l_first": 1.023238653001464,
+       "o_first": 1.0148259686106447
+      }
+     },
+     "run_secs": {
+      "max": 61.721604532,
+      "min": 44.397182389
+     },
+     "scored": true,
+     "verdicts": {
+      "rate": "no difference beyond the noise",
+      "read_p99": "no difference beyond the noise",
+      "update_p99": "no difference beyond the noise"
+     }
+    },
+    "A8": {
+     "floors": {
+      "rate": 0.22842080830064984,
+      "read_p99": 0.07843617868741953,
+      "update_p99": 0.08823560131044349
+     },
+     "rates": {
+      "l": {
+       "l_first": 350741.6370876858,
+       "o_first": 357184.63152886386
+      },
+      "o": {
+       "l_first": 206982.0019118259,
+       "o_first": 208819.07484810762
+      }
+     },
+     "ratios": {
+      "rate": {
+       "l_first": 1.6680459146487963,
+       "o_first": 1.7104981036271494
+      },
+      "read_p99": {
+       "l_first": 0.8641086251443022,
+       "o_first": 0.8688175477825693
+      },
+      "update_p99": {
+       "l_first": 0.7557923761710957,
+       "o_first": 0.7871049799432541
+      }
+     },
+     "run_secs": {
+      "max": 82.467737131,
+      "min": 47.15058101
+     },
+     "scored": true,
+     "verdicts": {
+      "rate": "this engine faster",
+      "read_p99": "this engine's read p99 lower",
+      "update_p99": "this engine's update p99 lower"
+     }
+    }
+   },
+   "checks": {
+    "build": true,
+    "cells": true,
+    "command": true,
+    "commit": true,
+    "crc32c": true,
+    "gcc": true,
+    "log_options": true,
+    "ops": true,
+    "options_file": true,
+    "prediction": true,
+    "rows": true,
+    "rows_commit": true,
+    "rustc": true,
+    "vcpus": true
+   },
+   "commit": "306ff0617a03b187de0c60291451f6931022d04a",
+   "cpu": "AMD EPYC 9V45 96-Core Processor",
+   "failed_runs": 0,
+   "job_rc": 0,
+   "rows": 24,
+   "summary_matches": true,
+   "void": [],
+   "workload": "A"
+  },
+  "53024708773": {
+   "cells": {
+    "B4": {
+     "floors": {
+      "rate": 0.027661251973496823,
+      "read_p99": 0.04614722341799394
+     },
+     "rates": {
+      "l": {
+       "l_first": 1138690.4584114344,
+       "o_first": 1137049.8734194152
+      },
+      "o": {
+       "l_first": 1190831.3268929229,
+       "o_first": 1202272.7393444336
+      }
+     },
+     "ratios": {
+      "rate": {
+       "l_first": 0.954466836422683,
+       "o_first": 0.9496123301085636
+      },
+      "read_p99": {
+       "l_first": 1.2796393187131245,
+       "o_first": 1.2872658760944253
+      }
+     },
+     "run_secs": {
+      "max": 35.341055282,
+      "min": 32.739423095
+     },
+     "scored": true,
+     "verdicts": {
+      "rate": "RocksDB faster",
+      "read_p99": "this engine's read p99 higher"
+     }
+    },
+    "B8": {
+     "floors": {
+      "rate": 0.024517088021804124,
+      "read_p99": 0.033907150708112344
+     },
+     "rates": {
+      "l": {
+       "l_first": 1115152.5739652293,
+       "o_first": 1115988.8126108965
+      },
+      "o": {
+       "l_first": 901927.3978794564,
+       "o_first": 902612.6436130836
+      }
+     },
+     "ratios": {
+      "rate": {
+       "l_first": 1.2352154752628892,
+       "o_first": 1.2388114963723935
+      },
+      "read_p99": {
+       "l_first": 13.79546198320061,
+       "o_first": 13.930161833387638
+      }
+     },
+     "run_secs": {
+      "max": 45.27183745,
+      "min": 35.733045036
+     },
+     "scored": true,
+     "verdicts": {
+      "rate": "this engine faster",
+      "read_p99": "this engine's read p99 higher"
+     }
+    }
+   },
+   "checks": {
+    "build": true,
+    "cells": true,
+    "command": true,
+    "commit": true,
+    "crc32c": true,
+    "gcc": true,
+    "log_options": true,
+    "ops": true,
+    "options_file": true,
+    "prediction": true,
+    "rows": true,
+    "rows_commit": true,
+    "rustc": true,
+    "vcpus": true
+   },
+   "commit": "306ff0617a03b187de0c60291451f6931022d04a",
+   "cpu": "Intel(R) Xeon(R) 6975P-C",
+   "failed_runs": 0,
+   "job_rc": 0,
+   "rows": 24,
+   "summary_matches": true,
+   "void": [],
+   "workload": "B"
+  },
+  "53037745673": {
+   "cells": {
+    "C4": {
+     "floors": {
+      "rate": 0.04890405833251213,
+      "read_p99": 0.04862729206767302
+     },
+     "rates": {
+      "l": {
+       "l_first": 859005.7524111354,
+       "o_first": 856731.2052706446
+      },
+      "o": {
+       "l_first": 850983.7489754747,
+       "o_first": 849883.5310504672
+      }
+     },
+     "ratios": {
+      "rate": {
+       "l_first": 1.0093288226958157,
+       "o_first": 1.008057191332692
+      },
+      "read_p99": {
+       "l_first": 0.8536627654963155,
+       "o_first": 0.847467862997153
+      }
+     },
+     "run_secs": {
+      "max": 48.903687515,
+      "min": 46.11997087
+     },
+     "scored": true,
+     "verdicts": {
+      "rate": "no difference beyond the noise",
+      "read_p99": "this engine's read p99 lower"
+     }
+    },
+    "C8": {
+     "floors": {
+      "rate": 0.0622707995056365,
+      "read_p99": 0.13182229020371267
+     },
+     "rates": {
+      "l": {
+       "l_first": 848115.2665852918,
+       "o_first": 833547.1462165947
+      },
+      "o": {
+       "l_first": 833300.2823178399,
+       "o_first": 851758.3200128378
+      }
+     },
+     "ratios": {
+      "rate": {
+       "l_first": 1.0195407691512015,
+       "o_first": 0.9891721827031436
+      },
+      "read_p99": {
+       "l_first": 11.773830216227491,
+       "o_first": 13.000892923580624
+      }
+     },
+     "run_secs": {
+      "max": 49.575596289,
+      "min": 45.654035924
+     },
+     "scored": true,
+     "verdicts": {
+      "rate": "no difference beyond the noise",
+      "read_p99": "this engine's read p99 higher"
+     }
+    }
+   },
+   "checks": {
+    "build": true,
+    "cells": true,
+    "command": true,
+    "commit": true,
+    "crc32c": true,
+    "gcc": true,
+    "log_options": true,
+    "ops": true,
+    "options_file": true,
+    "prediction": true,
+    "rows": true,
+    "rows_commit": true,
+    "rustc": true,
+    "vcpus": true
+   },
+   "commit": "306ff0617a03b187de0c60291451f6931022d04a",
+   "cpu": "INTEL(R) XEON(R) PLATINUM 8573C",
+   "failed_runs": 0,
+   "job_rc": 0,
+   "rows": 24,
+   "summary_matches": true,
+   "void": [],
+   "workload": "C"
+  },
+  "53042309558": {
+   "cells": {
+    "D4": {
+     "floors": {
+      "rate": 0.19377584731596473,
+      "read_p99": 0.2965480616038237
+     },
+     "rates": {
+      "l": {
+       "l_first": 1309493.460313643,
+       "o_first": 1360212.4235226887
+      },
+      "o": {
+       "l_first": 1366329.094132938,
+       "o_first": 1284470.8025676985
+      }
+     },
+     "ratios": {
+      "rate": {
+       "l_first": 0.9862751268238883,
+       "o_first": 1.0855274393139926
+      },
+      "read_p99": {
+       "l_first": 1.0890387858347386,
+       "o_first": 1.0973322915503962
+      }
+     },
+     "run_secs": {
+      "max": 35.87899113,
+      "min": 28.156010327
+     },
+     "scored": true,
+     "verdicts": {
+      "rate": "no difference beyond the noise",
+      "read_p99": "no difference beyond the noise"
+     }
+    },
+    "D8": {
+     "floors": {
+      "rate": 0.12061183282921695,
+      "read_p99": 0.277231655247741
+     },
+     "rates": {
+      "l": {
+       "l_first": 1301215.9251769779,
+       "o_first": 1343390.4199947712
+      },
+      "o": {
+       "l_first": 1075210.7843786182,
+       "o_first": 1075650.9255692847
+      }
+     },
+     "ratios": {
+      "rate": {
+       "l_first": 1.2101961253383184,
+       "o_first": 1.2471772054765813
+      },
+      "read_p99": {
+       "l_first": 1.1711141106842486,
+       "o_first": 1.059577003276735
+      }
+     },
+     "run_secs": {
+      "max": 40.023896001,
+      "min": 29.274633751
+     },
+     "scored": true,
+     "verdicts": {
+      "rate": "this engine faster",
+      "read_p99": "no difference beyond the noise"
+     }
+    }
+   },
+   "checks": {
+    "build": true,
+    "cells": true,
+    "command": true,
+    "commit": true,
+    "crc32c": true,
+    "gcc": true,
+    "log_options": true,
+    "ops": true,
+    "options_file": true,
+    "prediction": true,
+    "rows": true,
+    "rows_commit": true,
+    "rustc": true,
+    "vcpus": true
+   },
+   "commit": "306ff0617a03b187de0c60291451f6931022d04a",
+   "cpu": "AMD EPYC 9V45 96-Core Processor",
+   "failed_runs": 0,
+   "job_rc": 0,
+   "rows": 24,
+   "summary_matches": true,
+   "void": [],
+   "workload": "D"
+  },
+  "53045995905": {
+   "cells": {
+    "E4": {
+     "floors": {
+      "insert_p99": 0.09984060772543843,
+      "rate": 0.07149466879934378,
+      "scan_p99": 0.041876320903481666
+     },
+     "rates": {
+      "l": {
+       "l_first": 85731.04095096256,
+       "o_first": 84566.89195692746
+      },
+      "o": {
+       "l_first": 69085.84598062496,
+       "o_first": 67994.27899087523
+      }
+     },
+     "ratios": {
+      "insert_p99": {
+       "l_first": 0.7521674465846846,
+       "o_first": 0.7265235527520603
+      },
+      "rate": {
+       "l_first": 1.2165246009207509,
+       "o_first": 1.2406261523760045
+      },
+      "scan_p99": {
+       "l_first": 0.8710993374085167,
+       "o_first": 0.866720992349133
+      }
+     },
+     "run_secs": {
+      "max": 61.747487257,
+      "min": 46.618053361
+     },
+     "scored": true,
+     "verdicts": {
+      "insert_p99": "this engine's insert p99 lower",
+      "rate": "this engine faster",
+      "scan_p99": "this engine's scan p99 lower"
+     }
+    },
+    "E8": {
+     "floors": {
+      "insert_p99": 0.1129874117285846,
+      "rate": 0.04391215654817756,
+      "scan_p99": 0.024691395235633753
+     },
+     "rates": {
+      "l": {
+       "l_first": 82977.10062939602,
+       "o_first": 83974.48737752714
+      },
+      "o": {
+       "l_first": 66709.84142279715,
+       "o_first": 66353.79034324767
+      }
+     },
+     "ratios": {
+      "insert_p99": {
+       "l_first": 0.007103777258870524,
+       "o_first": 0.006975142621918144
+      },
+      "rate": {
+       "l_first": 1.234325223529558,
+       "o_first": 1.2655567518167046
+      },
+      "scan_p99": {
+       "l_first": 0.21788810901777286,
+       "o_first": 0.21991184523162993
+      }
+     },
+     "run_secs": {
+      "max": 61.074412553,
+      "min": 46.822192621
+     },
+     "scored": true,
+     "verdicts": {
+      "insert_p99": "this engine's insert p99 lower",
+      "rate": "this engine faster",
+      "scan_p99": "this engine's scan p99 lower"
+     }
+    }
+   },
+   "checks": {
+    "build": true,
+    "cells": true,
+    "command": true,
+    "commit": true,
+    "crc32c": true,
+    "gcc": true,
+    "log_options": true,
+    "ops": true,
+    "options_file": true,
+    "prediction": true,
+    "rows": true,
+    "rows_commit": true,
+    "rustc": true,
+    "vcpus": true
+   },
+   "commit": "306ff0617a03b187de0c60291451f6931022d04a",
+   "cpu": "AMD EPYC 9V74 80-Core Processor",
+   "failed_runs": 0,
+   "job_rc": 0,
+   "rows": 24,
+   "summary_matches": true,
+   "void": [],
+   "workload": "E"
+  },
+  "53050842829": {
+   "cells": {
+    "F4": {
+     "floors": {
+      "rate": 0.9765919318762492,
+      "read_p99": 0.08398190045248866,
+      "rmw_p99": 0.19594380383880294
+     },
+     "rates": {
+      "l": {
+       "l_first": 255050.66167191835,
+       "o_first": 215480.3663127319
+      },
+      "o": {
+       "l_first": 250161.27235036826,
+       "o_first": 249558.71752615576
+      }
+     },
+     "ratios": {
+      "rate": {
+       "l_first": 1.0801537375800943,
+       "o_first": 0.877304825912398
+      },
+      "read_p99": {
+       "l_first": 1.0201288738876955,
+       "o_first": 1.0038612368024133
+      },
+      "rmw_p99": {
+       "l_first": 0.8162084065390138,
+       "o_first": 0.851013143234993
+      }
+     },
+     "run_secs": {
+      "max": 214.128420531,
+      "min": 52.51823549
+     },
+     "scored": true,
+     "verdicts": {
+      "rate": "no difference beyond the noise",
+      "read_p99": "no difference beyond the noise",
+      "rmw_p99": "no difference beyond the noise"
+     }
+    },
+    "F8": {
+     "floors": {
+      "rate": 0.6176410497207523,
+      "read_p99": 0.06931720745521014,
+      "rmw_p99": 0.5042843916966906
+     },
+     "rates": {
+      "l": {
+       "l_first": 230232.39048273335,
+       "o_first": 144213.66812440247
+      },
+      "o": {
+       "l_first": 144506.01786315892,
+       "o_first": 138758.67916595584
+      }
+     },
+     "ratios": {
+      "rate": {
+       "l_first": 1.5661021025784974,
+       "o_first": 1.259997965526885
+      },
+      "read_p99": {
+       "l_first": 0.8233518092920554,
+       "o_first": 0.8160327461711815
+      },
+      "rmw_p99": {
+       "l_first": 0.9612902141863077,
+       "o_first": 1.3018596127428343
+      }
+     },
+     "run_secs": {
+      "max": 148.529370985,
+      "min": 65.948410757
+     },
+     "scored": true,
+     "verdicts": {
+      "rate": "no difference beyond the noise",
+      "read_p99": "this engine's read p99 lower",
+      "rmw_p99": "no difference beyond the noise"
+     }
+    }
+   },
+   "checks": {
+    "build": true,
+    "cells": true,
+    "command": true,
+    "commit": true,
+    "crc32c": true,
+    "gcc": true,
+    "log_options": true,
+    "ops": true,
+    "options_file": true,
+    "prediction": true,
+    "rows": true,
+    "rows_commit": true,
+    "rustc": true,
+    "vcpus": true
+   },
+   "commit": "306ff0617a03b187de0c60291451f6931022d04a",
+   "cpu": "AMD EPYC 9V74 80-Core Processor",
+   "failed_runs": 0,
+   "job_rc": 0,
+   "rows": 24,
+   "summary_matches": true,
+   "void": [],
+   "workload": "F"
+  },
+  "53057823487": {
+   "cells": {
+    "A4": {
+     "floors": {
+      "rate": 0.06330644445504358,
+      "read_p99": 0.4469398171778573,
+      "update_p99": 0.12610066975706985
+     },
+     "rates": {
+      "l": {
+       "l_first": 382941.4388119087,
+       "o_first": 396983.1042571497
+      },
+      "o": {
+       "l_first": 270831.4974781308,
+       "o_first": 267906.628209845
+      }
+     },
+     "ratios": {
+      "rate": {
+       "l_first": 1.4095614159863892,
+       "o_first": 1.4630657437983254
+      },
+      "read_p99": {
+       "l_first": 1.4695163938767941,
+       "o_first": 1.1463907654662482
+      },
+      "update_p99": {
+       "l_first": 0.8892674486848222,
+       "o_first": 0.8953595088807138
+      }
+     },
+     "run_secs": {
+      "max": 65.418628283,
+      "min": 42.472129088
+     },
+     "scored": true,
+     "verdicts": {
+      "rate": "this engine faster",
+      "read_p99": "no difference beyond the noise",
+      "update_p99": "no difference beyond the noise"
+     }
+    },
+    "A8": {
+     "floors": {
+      "rate": 0.045953029719726916,
+      "read_p99": 2.2642325446001577,
+      "update_p99": 0.03776836698084407
+     },
+     "rates": {
+      "l": {
+       "l_first": 417066.70096667705,
+       "o_first": 418489.6055112246
+      },
+      "o": {
+       "l_first": 123873.0949215981,
+       "o_first": 122765.0586260594
+      }
+     },
+     "ratios": {
+      "rate": {
+       "l_first": 3.3726707878733766,
+       "o_first": 3.4097457539014586
+      },
+      "read_p99": {
+       "l_first": 0.6504076836027043,
+       "o_first": 0.7096231593236344
+      },
+      "update_p99": {
+       "l_first": 0.9349917705149305,
+       "o_first": 0.9405535568300742
+      }
+     },
+     "run_secs": {
+      "max": 138.511631001,
+      "min": 39.700570905
+     },
+     "scored": true,
+     "verdicts": {
+      "rate": "this engine faster",
+      "read_p99": "no difference beyond the noise",
+      "update_p99": "this engine's update p99 lower"
+     }
+    }
+   },
+   "checks": {
+    "build": true,
+    "cells": true,
+    "command": true,
+    "commit": true,
+    "crc32c": true,
+    "gcc": true,
+    "log_options": true,
+    "ops": true,
+    "options_file": true,
+    "prediction": true,
+    "rows": true,
+    "rows_commit": true,
+    "rustc": true,
+    "vcpus": true
+   },
+   "commit": "306ff0617a03b187de0c60291451f6931022d04a",
+   "cpu": "AMD EPYC 7763 64-Core Processor",
+   "failed_runs": 0,
+   "job_rc": 0,
+   "rows": 24,
+   "summary_matches": true,
+   "void": [],
+   "workload": "A"
+  },
+  "53063047588": {
+   "cells": {
+    "B4": {
+     "floors": {
+      "rate": 0.08157074183255009,
+      "read_p99": 0.061017466249714034
+     },
+     "rates": {
+      "l": {
+       "l_first": 1105832.5415456684,
+       "o_first": 1105562.8163247644
+      },
+      "o": {
+       "l_first": 820939.5996628717,
+       "o_first": 813336.5243572484
+      }
+     },
+     "ratios": {
+      "rate": {
+       "l_first": 1.34131257608738,
+       "o_first": 1.359293211624121
+      },
+      "read_p99": {
+       "l_first": 0.8421897698600811,
+       "o_first": 0.8527161148571862
+      }
+     },
+     "run_secs": {
+      "max": 50.366731249,
+      "min": 35.403471362
+     },
+     "scored": true,
+     "verdicts": {
+      "rate": "this engine faster",
+      "read_p99": "this engine's read p99 lower"
+     }
+    },
+    "B8": {
+     "floors": {
+      "rate": 0.08666813271486555,
+      "read_p99": 0.11305225560990757
+     },
+     "rates": {
+      "l": {
+       "l_first": 1100295.7702501821,
+       "o_first": 1092678.5412418828
+      },
+      "o": {
+       "l_first": 584985.2539911567,
+       "o_first": 599262.4647927533
+      }
+     },
+     "ratios": {
+      "rate": {
+       "l_first": 1.8456443420921005,
+       "o_first": 1.8121584837690143
+      },
+      "read_p99": {
+       "l_first": 0.851065335881645,
+       "o_first": 0.8523007539990135
+      }
+     },
+     "run_secs": {
+      "max": 69.306421326,
+      "min": 34.869989095
+     },
+     "scored": true,
+     "verdicts": {
+      "rate": "this engine faster",
+      "read_p99": "this engine's read p99 lower"
+     }
+    }
+   },
+   "checks": {
+    "build": true,
+    "cells": true,
+    "command": true,
+    "commit": true,
+    "crc32c": true,
+    "gcc": true,
+    "log_options": true,
+    "ops": true,
+    "options_file": true,
+    "prediction": true,
+    "rows": true,
+    "rows_commit": true,
+    "rustc": true,
+    "vcpus": true
+   },
+   "commit": "306ff0617a03b187de0c60291451f6931022d04a",
+   "cpu": "AMD EPYC 7763 64-Core Processor",
+   "failed_runs": 0,
+   "job_rc": 0,
+   "rows": 24,
+   "summary_matches": true,
+   "void": [],
+   "workload": "B"
+  },
+  "53067157878": {
+   "cells": {
+    "C4": {
+     "floors": {
+      "rate": 0.08342713723198601,
+      "read_p99": 0.0814371257485029
+     },
+     "rates": {
+      "l": {
+       "l_first": 1265786.31706571,
+       "o_first": 1246793.2825873971
+      },
+      "o": {
+       "l_first": 928709.5540375643,
+       "o_first": 921616.6603566324
+      }
+     },
+     "ratios": {
+      "rate": {
+       "l_first": 1.34439279408273,
+       "o_first": 1.3528328384438417
+      },
+      "read_p99": {
+       "l_first": 0.8201592106738423,
+       "o_first": 0.8228359001593203
+      }
+     },
+     "run_secs": {
+      "max": 45.324295455,
+      "min": 31.166324062
+     },
+     "scored": true,
+     "verdicts": {
+      "rate": "this engine faster",
+      "read_p99": "this engine's read p99 lower"
+     }
+    },
+    "C8": {
+     "floors": {
+      "rate": 0.09145290579868684,
+      "read_p99": 0.20993190499916967
+     },
+     "rates": {
+      "l": {
+       "l_first": 1206890.3381532743,
+       "o_first": 1204870.7658815447
+      },
+      "o": {
+       "l_first": 901744.0551515465,
+       "o_first": 903769.528383239
+      }
+     },
+     "ratios": {
+      "rate": {
+       "l_first": 1.3434500790299173,
+       "o_first": 1.3331615285115312
+      },
+      "read_p99": {
+       "l_first": 1.8112491019193264,
+       "o_first": 1.8692952499223843
+      }
+     },
+     "run_secs": {
+      "max": 44.560809442,
+      "min": 31.583687211
+     },
+     "scored": true,
+     "verdicts": {
+      "rate": "this engine faster",
+      "read_p99": "this engine's read p99 higher"
+     }
+    }
+   },
+   "checks": {
+    "build": true,
+    "cells": true,
+    "command": true,
+    "commit": true,
+    "crc32c": true,
+    "gcc": true,
+    "log_options": true,
+    "ops": true,
+    "options_file": true,
+    "prediction": true,
+    "rows": true,
+    "rows_commit": true,
+    "rustc": true,
+    "vcpus": true
+   },
+   "commit": "306ff0617a03b187de0c60291451f6931022d04a",
+   "cpu": "AMD EPYC 7763 64-Core Processor",
+   "failed_runs": 0,
+   "job_rc": 0,
+   "rows": 24,
+   "summary_matches": true,
+   "void": [],
+   "workload": "C"
+  },
+  "53070637102": {
+   "cells": {
+    "D4": {
+     "floors": {
+      "rate": 0.051717615646639126,
+      "read_p99": 0.09614912926171205
+     },
+     "rates": {
+      "l": {
+       "l_first": 1184803.8229529187,
+       "o_first": 1186486.1068047595
+      },
+      "o": {
+       "l_first": 1031916.0438125994,
+       "o_first": 1018120.655853292
+      }
+     },
+     "ratios": {
+      "rate": {
+       "l_first": 1.1792793477844588,
+       "o_first": 1.165368858772794
+      },
+      "read_p99": {
+       "l_first": 1.001374688547126,
+       "o_first": 1.0013290140377107
+      }
+     },
+     "run_secs": {
+      "max": 39.862415671,
+      "min": 32.869941685
+     },
+     "scored": true,
+     "verdicts": {
+      "rate": "this engine faster",
+      "read_p99": "no difference beyond the noise"
+     }
+    },
+    "D8": {
+     "floors": {
+      "rate": 0.08569987169023288,
+      "read_p99": 0.07702461371224467
+     },
+     "rates": {
+      "l": {
+       "l_first": 1150114.4803050363,
+       "o_first": 1155639.1772777082
+      },
+      "o": {
+       "l_first": 792402.8821068672,
+       "o_first": 775892.49947938
+      }
+     },
+     "ratios": {
+      "rate": {
+       "l_first": 1.447382389326166,
+       "o_first": 1.4947347133564672
+      },
+      "read_p99": {
+       "l_first": 1.0440330247685765,
+       "o_first": 1.0273313145430547
+      }
+     },
+     "run_secs": {
+      "max": 51.73707305,
+      "min": 32.788090199
+     },
+     "scored": true,
+     "verdicts": {
+      "rate": "this engine faster",
+      "read_p99": "no difference beyond the noise"
+     }
+    }
+   },
+   "checks": {
+    "build": true,
+    "cells": true,
+    "command": true,
+    "commit": true,
+    "crc32c": true,
+    "gcc": true,
+    "log_options": true,
+    "ops": true,
+    "options_file": true,
+    "prediction": true,
+    "rows": true,
+    "rows_commit": true,
+    "rustc": true,
+    "vcpus": true
+   },
+   "commit": "306ff0617a03b187de0c60291451f6931022d04a",
+   "cpu": "AMD EPYC 9V74 80-Core Processor",
+   "failed_runs": 0,
+   "job_rc": 0,
+   "rows": 24,
+   "summary_matches": true,
+   "void": [],
+   "workload": "D"
+  },
+  "53074002009": {
+   "cells": {
+    "E4": {
+     "floors": {
+      "insert_p99": 0.13577762062775384,
+      "rate": 0.12598546305366048,
+      "scan_p99": 0.12407623146904762
+     },
+     "rates": {
+      "l": {
+       "l_first": 102703.92570576884,
+       "o_first": 104533.30565592456
+      },
+      "o": {
+       "l_first": 93920.5443194562,
+       "o_first": 91063.36865735093
+      }
+     },
+     "ratios": {
+      "insert_p99": {
+       "l_first": 0.908368304122439,
+       "o_first": 0.8600233918128655
+      },
+      "rate": {
+       "l_first": 1.0935192768521158,
+       "o_first": 1.1754715611699003
+      },
+      "scan_p99": {
+       "l_first": 1.022766281003495,
+       "o_first": 0.9505161646628999
+      }
+     },
+     "run_secs": {
+      "max": 46.130908154,
+      "min": 37.23796852
+     },
+     "scored": true,
+     "verdicts": {
+      "insert_p99": "no difference beyond the noise",
+      "rate": "no difference beyond the noise",
+      "scan_p99": "no difference beyond the noise"
+     }
+    },
+    "E8": {
+     "floors": {
+      "insert_p99": 0.16942160155012587,
+      "rate": 0.15488114817228182,
+      "scan_p99": 0.15041501394692017
+     },
+     "rates": {
+      "l": {
+       "l_first": 107480.24499044033,
+       "o_first": 103337.22648661332
+      },
+      "o": {
+       "l_first": 90811.8111958828,
+       "o_first": 86692.46670771134
+      }
+     },
+     "ratios": {
+      "insert_p99": {
+       "l_first": 0.06460853066926187,
+       "o_first": 0.06924553694992665
+      },
+      "rate": {
+       "l_first": 1.1912104208135836,
+       "o_first": 1.2240210413782104
+      },
+      "scan_p99": {
+       "l_first": 0.25687203023293154,
+       "o_first": 0.2791217197621297
+      }
+     },
+     "run_secs": {
+      "max": 50.758681391,
+      "min": 35.386006998
+     },
+     "scored": true,
+     "verdicts": {
+      "insert_p99": "this engine's insert p99 lower",
+      "rate": "this engine faster",
+      "scan_p99": "this engine's scan p99 lower"
+     }
+    }
+   },
+   "checks": {
+    "build": true,
+    "cells": true,
+    "command": true,
+    "commit": true,
+    "crc32c": true,
+    "gcc": true,
+    "log_options": true,
+    "ops": true,
+    "options_file": true,
+    "prediction": true,
+    "rows": true,
+    "rows_commit": true,
+    "rustc": true,
+    "vcpus": true
+   },
+   "commit": "306ff0617a03b187de0c60291451f6931022d04a",
+   "cpu": "AMD EPYC 9V45 96-Core Processor",
+   "failed_runs": 0,
+   "job_rc": 0,
+   "rows": 24,
+   "summary_matches": true,
+   "void": [],
+   "workload": "E"
+  },
+  "53077814162": {
+   "cells": {
+    "F4": {
+     "floors": {
+      "rate": 0.04121702507059432,
+      "read_p99": 0.07560233918128653,
+      "rmw_p99": 0.33379289706841087
+     },
+     "rates": {
+      "l": {
+       "l_first": 389397.6932367066,
+       "o_first": 381129.3192545277
+      },
+      "o": {
+       "l_first": 382551.2572797731,
+       "o_first": 377033.66929760255
+      }
+     },
+     "ratios": {
+      "rate": {
+       "l_first": 1.0005814410681173,
+       "o_first": 1.0062561469542315
+      },
+      "read_p99": {
+       "l_first": 1.3491960999548007,
+       "o_first": 1.3333541263801385
+      },
+      "rmw_p99": {
+       "l_first": 0.9939556115221154,
+       "o_first": 0.9524425126477264
+      }
+     },
+     "run_secs": {
+      "max": 45.81121182,
+      "min": 43.190195888
+     },
+     "scored": true,
+     "verdicts": {
+      "rate": "no difference beyond the noise",
+      "read_p99": "this engine's read p99 higher",
+      "rmw_p99": "no difference beyond the noise"
+     }
+    },
+    "F8": {
+     "floors": {
+      "rate": 0.025501032916763648,
+      "read_p99": 0.06901248581157782,
+      "rmw_p99": 0.33769863723438337
+     },
+     "rates": {
+      "l": {
+       "l_first": 383118.08025449474,
+       "o_first": 380962.24859599344
+      },
+      "o": {
+       "l_first": 290022.3721485327,
+       "o_first": 287790.7631571517
+      }
+     },
+     "ratios": {
+      "rate": {
+       "l_first": 1.3209949198618505,
+       "o_first": 1.323747310082931
+      },
+      "read_p99": {
+       "l_first": 4.588296929152897,
+       "o_first": 4.341657207718502
+      },
+      "rmw_p99": {
+       "l_first": 2.6247899943998503,
+       "o_first": 2.715207825351352
+      }
+     },
+     "run_secs": {
+      "max": 60.226197416,
+      "min": 43.786592903
+     },
+     "scored": true,
+     "verdicts": {
+      "rate": "this engine faster",
+      "read_p99": "this engine's read p99 higher",
+      "rmw_p99": "this engine's read-modify-write p99 higher"
+     }
+    }
+   },
+   "checks": {
+    "build": true,
+    "cells": true,
+    "command": true,
+    "commit": true,
+    "crc32c": true,
+    "gcc": true,
+    "log_options": true,
+    "ops": true,
+    "options_file": true,
+    "prediction": true,
+    "rows": true,
+    "rows_commit": true,
+    "rustc": true,
+    "vcpus": true
+   },
+   "commit": "306ff0617a03b187de0c60291451f6931022d04a",
+   "cpu": "Intel(R) Xeon(R) 6975P-C",
+   "failed_runs": 0,
+   "job_rc": 0,
+   "rows": 24,
+   "summary_matches": true,
+   "void": [],
+   "workload": "F"
+  }
+ },
+ "pin": "306ff0617a03b187de0c60291451f6931022d04a",
+ "prediction_sha256": "baa4752db882dbaab990a9b38d3270114f11a3392bd6877161d055b685636f9b",
+ "predictions": {
+  "Z1": {
+   "held": true,
+   "lowest": 0.8587628840750818,
+   "min": 0.6666666666666666,
+   "status": "held",
+   "unscored_outside": []
+  },
+  "Z2": {
+   "held": true,
+   "lowest": {
+    "cpu": "AMD EPYC 9V45 96-Core Processor",
+    "job": "52988858930",
+    "ratio": 0.8587628840750818,
+    "workload": "A"
+   },
+   "min": 0.75,
+   "status": "held",
+   "unscored_outside": []
+  },
+  "Z3": {
+   "held": false,
+   "status": "missed",
+   "unscored_outside": [],
+   "workloads": {
+    "A": {
+     "band": [
+      0.75,
+      1.4
+     ],
+     "inside": false,
+     "range": {
+      "max": 1.4630657437983254,
+      "min": 0.8587628840750818
+     }
+    },
+    "B": {
+     "band": [
+      0.78,
+      1.25
+     ],
+     "inside": false,
+     "range": {
+      "max": 1.359293211624121,
+      "min": 0.9496123301085636
+     }
+    },
+    "C": {
+     "band": [
+      0.8,
+      1.5
+     ],
+     "inside": true,
+     "range": {
+      "max": 1.3528328384438417,
+      "min": 0.8622831310844763
+     }
+    },
+    "D": {
+     "band": [
+      0.8,
+      1.3
+     ],
+     "inside": true,
+     "range": {
+      "max": 1.1792793477844588,
+      "min": 0.9401048417984526
+     }
+    },
+    "E": {
+     "band": [
+      0.92,
+      1.45
+     ],
+     "inside": true,
+     "range": {
+      "max": 1.2406261523760045,
+      "min": 1.0935192768521158
+     }
+    },
+    "F": {
+     "band": [
+      0.85,
+      1.25
+     ],
+     "inside": true,
+     "range": {
+      "max": 1.0801537375800943,
+      "min": 0.877304825912398
+     }
+    }
+   }
+  },
+  "Z4": {
+   "held": true,
+   "jobs": [
+    {
+     "cpu": "AMD EPYC 9V45 96-Core Processor",
+     "held": true,
+     "job": "52988858930",
+     "margin": 0.26001748114591794,
+     "over_dec30": [
+      1.0178310579306231,
+      1.0788637644156331
+     ],
+     "workload": "A"
+    },
+    {
+     "cpu": "Intel(R) Xeon(R) 6975P-C",
+     "held": true,
+     "job": "53003855916",
+     "margin": 0.08152152247376065,
+     "over_dec30": [
+      1.0129774844150223,
+      1.0090317301854261
+     ],
+     "workload": "D"
+    },
+    {
+     "cpu": "AMD EPYC 9V45 96-Core Processor",
+     "held": true,
+     "job": "53019105219",
+     "margin": 0.18994097013486516,
+     "over_dec30": [
+      1.045483261651922,
+      1.0225277224076075
+     ],
+     "workload": "A"
+    },
+    {
+     "cpu": "AMD EPYC 7763 64-Core Processor",
+     "held": true,
+     "job": "53067157878",
+     "margin": 0.08342713723198601,
+     "over_dec30": [
+      1.0112387778629195,
+      1.004929868216213
+     ],
+     "workload": "C"
+    },
+    {
+     "cpu": "Intel(R) Xeon(R) 6975P-C",
+     "held": true,
+     "job": "53077814162",
+     "margin": 0.13891866728368943,
+     "over_dec30": [
+      0.9925931613399833,
+      0.9869955068339991
+     ],
+     "workload": "F"
+    }
+   ],
+   "status": "held"
+  },
+  "Z5": {
+   "held": true,
+   "pairs": [
+    {
+     "cpu": "AMD EPYC 9V45 96-Core Processor",
+     "first": "52988858930",
+     "held": true,
+     "margin": 0.26001748114591794,
+     "result": "no difference beyond the noise",
+     "second": "53019105219",
+     "workload": "A"
+    },
+    {
+     "cpu": "AMD EPYC 9V45 96-Core Processor",
+     "first": "53008310242",
+     "held": true,
+     "margin": 0.12598546305366048,
+     "result": "no difference beyond the noise",
+     "second": "53074002009",
+     "workload": "E"
+    }
+   ],
+   "status": "held"
+  },
+  "Z6": {
+   "held": true,
+   "jobs": [
+    {
+     "held": true,
+     "job": "52994840785",
+     "read_p99": [
+      0.9485460639550685,
+      0.9776153082408159
+     ],
+     "workload": "B"
+    },
+    {
+     "held": true,
+     "job": "53000136743",
+     "read_p99": [
+      1.0714776632302405,
+      1.1368068694513171
+     ],
+     "workload": "C"
+    },
+    {
+     "held": true,
+     "job": "53003855916",
+     "read_p99": [
+      1.23861852433281,
+      1.2362758733535137
+     ],
+     "workload": "D"
+    },
+    {
+     "held": true,
+     "job": "53024708773",
+     "read_p99": [
+      1.2872658760944253,
+      1.2796393187131245
+     ],
+     "workload": "B"
+    },
+    {
+     "held": true,
+     "job": "53037745673",
+     "read_p99": [
+      0.847467862997153,
+      0.8536627654963155
+     ],
+     "workload": "C"
+    },
+    {
+     "held": true,
+     "job": "53042309558",
+     "read_p99": [
+      1.0973322915503962,
+      1.0890387858347386
+     ],
+     "workload": "D"
+    },
+    {
+     "held": true,
+     "job": "53063047588",
+     "read_p99": [
+      0.8527161148571862,
+      0.8421897698600811
+     ],
+     "workload": "B"
+    },
+    {
+     "held": true,
+     "job": "53067157878",
+     "read_p99": [
+      0.8228359001593203,
+      0.8201592106738423
+     ],
+     "workload": "C"
+    },
+    {
+     "held": true,
+     "job": "53070637102",
+     "read_p99": [
+      1.0013290140377107,
+      1.001374688547126
+     ],
+     "workload": "D"
+    }
+   ],
+   "max": 1.6,
+   "status": "held",
+   "unscored_outside": []
+  },
+  "Z7": {
+   "held": true,
+   "jobs": {
+    "52988858930": {
+     "build": true,
+     "cells": true,
+     "command": true,
+     "commit": true,
+     "crc32c": true,
+     "gcc": true,
+     "log_options": true,
+     "ops": true,
+     "options_file": true,
+     "prediction": true,
+     "rows": true,
+     "rows_commit": true,
+     "rustc": true,
+     "vcpus": true
+    },
+    "52994840785": {
+     "build": true,
+     "cells": true,
+     "command": true,
+     "commit": true,
+     "crc32c": true,
+     "gcc": true,
+     "log_options": true,
+     "ops": true,
+     "options_file": true,
+     "prediction": true,
+     "rows": true,
+     "rows_commit": true,
+     "rustc": true,
+     "vcpus": true
+    },
+    "53000136743": {
+     "build": true,
+     "cells": true,
+     "command": true,
+     "commit": true,
+     "crc32c": true,
+     "gcc": true,
+     "log_options": true,
+     "ops": true,
+     "options_file": true,
+     "prediction": true,
+     "rows": true,
+     "rows_commit": true,
+     "rustc": true,
+     "vcpus": true
+    },
+    "53003855916": {
+     "build": true,
+     "cells": true,
+     "command": true,
+     "commit": true,
+     "crc32c": true,
+     "gcc": true,
+     "log_options": true,
+     "ops": true,
+     "options_file": true,
+     "prediction": true,
+     "rows": true,
+     "rows_commit": true,
+     "rustc": true,
+     "vcpus": true
+    },
+    "53008310242": {
+     "build": true,
+     "cells": true,
+     "command": true,
+     "commit": true,
+     "crc32c": true,
+     "gcc": true,
+     "log_options": true,
+     "ops": true,
+     "options_file": true,
+     "prediction": true,
+     "rows": true,
+     "rows_commit": true,
+     "rustc": true,
+     "vcpus": true
+    },
+    "53012625745": {
+     "build": true,
+     "cells": true,
+     "command": true,
+     "commit": true,
+     "crc32c": true,
+     "gcc": true,
+     "log_options": true,
+     "ops": true,
+     "options_file": true,
+     "prediction": true,
+     "rows": true,
+     "rows_commit": true,
+     "rustc": true,
+     "vcpus": true
+    },
+    "53019105219": {
+     "build": true,
+     "cells": true,
+     "command": true,
+     "commit": true,
+     "crc32c": true,
+     "gcc": true,
+     "log_options": true,
+     "ops": true,
+     "options_file": true,
+     "prediction": true,
+     "rows": true,
+     "rows_commit": true,
+     "rustc": true,
+     "vcpus": true
+    },
+    "53024708773": {
+     "build": true,
+     "cells": true,
+     "command": true,
+     "commit": true,
+     "crc32c": true,
+     "gcc": true,
+     "log_options": true,
+     "ops": true,
+     "options_file": true,
+     "prediction": true,
+     "rows": true,
+     "rows_commit": true,
+     "rustc": true,
+     "vcpus": true
+    },
+    "53037745673": {
+     "build": true,
+     "cells": true,
+     "command": true,
+     "commit": true,
+     "crc32c": true,
+     "gcc": true,
+     "log_options": true,
+     "ops": true,
+     "options_file": true,
+     "prediction": true,
+     "rows": true,
+     "rows_commit": true,
+     "rustc": true,
+     "vcpus": true
+    },
+    "53042309558": {
+     "build": true,
+     "cells": true,
+     "command": true,
+     "commit": true,
+     "crc32c": true,
+     "gcc": true,
+     "log_options": true,
+     "ops": true,
+     "options_file": true,
+     "prediction": true,
+     "rows": true,
+     "rows_commit": true,
+     "rustc": true,
+     "vcpus": true
+    },
+    "53045995905": {
+     "build": true,
+     "cells": true,
+     "command": true,
+     "commit": true,
+     "crc32c": true,
+     "gcc": true,
+     "log_options": true,
+     "ops": true,
+     "options_file": true,
+     "prediction": true,
+     "rows": true,
+     "rows_commit": true,
+     "rustc": true,
+     "vcpus": true
+    },
+    "53050842829": {
+     "build": true,
+     "cells": true,
+     "command": true,
+     "commit": true,
+     "crc32c": true,
+     "gcc": true,
+     "log_options": true,
+     "ops": true,
+     "options_file": true,
+     "prediction": true,
+     "rows": true,
+     "rows_commit": true,
+     "rustc": true,
+     "vcpus": true
+    },
+    "53057823487": {
+     "build": true,
+     "cells": true,
+     "command": true,
+     "commit": true,
+     "crc32c": true,
+     "gcc": true,
+     "log_options": true,
+     "ops": true,
+     "options_file": true,
+     "prediction": true,
+     "rows": true,
+     "rows_commit": true,
+     "rustc": true,
+     "vcpus": true
+    },
+    "53063047588": {
+     "build": true,
+     "cells": true,
+     "command": true,
+     "commit": true,
+     "crc32c": true,
+     "gcc": true,
+     "log_options": true,
+     "ops": true,
+     "options_file": true,
+     "prediction": true,
+     "rows": true,
+     "rows_commit": true,
+     "rustc": true,
+     "vcpus": true
+    },
+    "53067157878": {
+     "build": true,
+     "cells": true,
+     "command": true,
+     "commit": true,
+     "crc32c": true,
+     "gcc": true,
+     "log_options": true,
+     "ops": true,
+     "options_file": true,
+     "prediction": true,
+     "rows": true,
+     "rows_commit": true,
+     "rustc": true,
+     "vcpus": true
+    },
+    "53070637102": {
+     "build": true,
+     "cells": true,
+     "command": true,
+     "commit": true,
+     "crc32c": true,
+     "gcc": true,
+     "log_options": true,
+     "ops": true,
+     "options_file": true,
+     "prediction": true,
+     "rows": true,
+     "rows_commit": true,
+     "rustc": true,
+     "vcpus": true
+    },
+    "53074002009": {
+     "build": true,
+     "cells": true,
+     "command": true,
+     "commit": true,
+     "crc32c": true,
+     "gcc": true,
+     "log_options": true,
+     "ops": true,
+     "options_file": true,
+     "prediction": true,
+     "rows": true,
+     "rows_commit": true,
+     "rustc": true,
+     "vcpus": true
+    },
+    "53077814162": {
+     "build": true,
+     "cells": true,
+     "command": true,
+     "commit": true,
+     "crc32c": true,
+     "gcc": true,
+     "log_options": true,
+     "ops": true,
+     "options_file": true,
+     "prediction": true,
+     "rows": true,
+     "rows_commit": true,
+     "rustc": true,
+     "vcpus": true
+    }
+   },
+   "status": "held"
+  }
+ },
+ "stopping_rule_problems": [],
+ "unscored_w4": [],
+ "void_jobs": [],
+ "workloads": {
+  "A": {
+   "between_models": [
+    {
+     "first": "AMD EPYC 7763 64-Core Processor",
+     "margin": 0.26001748114591794,
+     "result": "first higher",
+     "second": "AMD EPYC 9V45 96-Core Processor"
+    }
+   ],
+   "complete": true,
+   "dec30": {
+    "cpu": "AMD EPYC 9V45 96-Core Processor",
+    "floor": 0.17631290132683694,
+    "job": "52690836365",
+    "median": 0.8437184907886908,
+    "ratios": [
+     0.837595936859886,
+     0.8498410447174954
+    ]
+   },
+   "gain": [
+    "0.85",
+    "1.46"
+   ],
+   "jobs": [
+    {
+     "cpu": "AMD EPYC 9V45 96-Core Processor",
+     "floor": 0.26001748114591794,
+     "job": "52988858930",
+     "ratios": [
+      0.8587628840750818,
+      0.9102573070793636
+     ]
+    },
+    {
+     "cpu": "AMD EPYC 9V45 96-Core Processor",
+     "floor": 0.18994097013486516,
+     "job": "53019105219",
+     "ratios": [
+      0.8820935596657975,
+      0.862725546739344
+     ]
+    },
+    {
+     "cpu": "AMD EPYC 7763 64-Core Processor",
+     "floor": 0.06330644445504358,
+     "job": "53057823487",
+     "ratios": [
+      1.4630657437983254,
+      1.4095614159863892
+     ]
+    }
+   ],
+   "model_effect": "models differ beyond the noise",
+   "models": {
+    "AMD EPYC 7763 64-Core Processor": [
+     "53057823487"
+    ],
+    "AMD EPYC 9V45 96-Core Processor": [
+     "52988858930",
+     "53019105219"
+    ]
+   },
+   "range": {
+    "max": 1.4630657437983254,
+    "min": 0.8587628840750818
+   },
+   "same_model": [
+    {
+     "cpu": "AMD EPYC 9V45 96-Core Processor",
+     "first": "52988858930",
+     "margin": 0.26001748114591794,
+     "result": "no difference beyond the noise",
+     "second": "53019105219"
+    }
+   ],
+   "spread": [
+    "0.85",
+    "1.47"
+   ],
+   "unscored": []
+  },
+  "B": {
+   "between_models": [
+    {
+     "first": "AMD EPYC 7763 64-Core Processor",
+     "margin": 0.08157074183255009,
+     "result": "first higher",
+     "second": "AMD EPYC 9V74 80-Core Processor"
+    },
+    {
+     "first": "AMD EPYC 7763 64-Core Processor",
+     "margin": 0.08157074183255009,
+     "result": "first higher",
+     "second": "Intel(R) Xeon(R) 6975P-C"
+    },
+    {
+     "first": "AMD EPYC 9V74 80-Core Processor",
+     "margin": 0.07164955187438404,
+     "result": "first higher",
+     "second": "Intel(R) Xeon(R) 6975P-C"
+    }
+   ],
+   "complete": true,
+   "dec30": {
+    "cpu": "AMD EPYC 9V45 96-Core Processor",
+    "floor": 0.14915400080680613,
+    "job": "52691045923",
+    "median": 1.0347577845601745,
+    "ratios": [
+     1.0444135084797073,
+     1.0251020606406418
+    ]
+   },
+   "gain": [
+    "0.94",
+    "1.35"
+   ],
+   "jobs": [
+    {
+     "cpu": "AMD EPYC 9V74 80-Core Processor",
+     "floor": 0.07164955187438404,
+     "job": "52994840785",
+     "ratios": [
+      1.1336510964453994,
+      1.1255111751874005
+     ]
+    },
+    {
+     "cpu": "Intel(R) Xeon(R) 6975P-C",
+     "floor": 0.027661251973496823,
+     "job": "53024708773",
+     "ratios": [
+      0.9496123301085636,
+      0.954466836422683
+     ]
+    },
+    {
+     "cpu": "AMD EPYC 7763 64-Core Processor",
+     "floor": 0.08157074183255009,
+     "job": "53063047588",
+     "ratios": [
+      1.359293211624121,
+      1.34131257608738
+     ]
+    }
+   ],
+   "model_effect": "jobs differ beyond the noise; the model is not separated from the runner",
+   "models": {
+    "AMD EPYC 7763 64-Core Processor": [
+     "53063047588"
+    ],
+    "AMD EPYC 9V74 80-Core Processor": [
+     "52994840785"
+    ],
+    "Intel(R) Xeon(R) 6975P-C": [
+     "53024708773"
+    ]
+   },
+   "range": {
+    "max": 1.359293211624121,
+    "min": 0.9496123301085636
+   },
+   "same_model": [],
+   "spread": [
+    "0.94",
+    "1.36"
+   ],
+   "unscored": []
+  },
+  "C": {
+   "between_models": [
+    {
+     "first": "AMD EPYC 7763 64-Core Processor",
+     "margin": 0.08342713723198601,
+     "result": "first higher",
+     "second": "INTEL(R) XEON(R) PLATINUM 8573C"
+    },
+    {
+     "first": "AMD EPYC 7763 64-Core Processor",
+     "margin": 0.08342713723198601,
+     "result": "first higher",
+     "second": "Intel(R) Xeon(R) 6975P-C"
+    },
+    {
+     "first": "INTEL(R) XEON(R) PLATINUM 8573C",
+     "margin": 0.04890405833251213,
+     "result": "first higher",
+     "second": "Intel(R) Xeon(R) 6975P-C"
+    }
+   ],
+   "complete": true,
+   "dec30": {
+    "cpu": "AMD EPYC 7763 64-Core Processor",
+    "floor": 0.08028806078341438,
+    "job": "52691288841",
+    "median": 1.337797628076351,
+    "ratios": [
+     1.3419455590290605,
+     1.3336496971236413
+    ]
+   },
+   "gain": [
+    "0.86",
+    "1.35"
+   ],
+   "jobs": [
+    {
+     "cpu": "Intel(R) Xeon(R) 6975P-C",
+     "floor": 0.03840371274450792,
+     "job": "53000136743",
+     "ratios": [
+      0.9017348302678008,
+      0.8622831310844763
+     ]
+    },
+    {
+     "cpu": "INTEL(R) XEON(R) PLATINUM 8573C",
+     "floor": 0.04890405833251213,
+     "job": "53037745673",
+     "ratios": [
+      1.008057191332692,
+      1.0093288226958157
+     ]
+    },
+    {
+     "cpu": "AMD EPYC 7763 64-Core Processor",
+     "floor": 0.08342713723198601,
+     "job": "53067157878",
+     "ratios": [
+      1.3528328384438417,
+      1.34439279408273
+     ]
+    }
+   ],
+   "model_effect": "jobs differ beyond the noise; the model is not separated from the runner",
+   "models": {
+    "AMD EPYC 7763 64-Core Processor": [
+     "53067157878"
+    ],
+    "INTEL(R) XEON(R) PLATINUM 8573C": [
+     "53037745673"
+    ],
+    "Intel(R) Xeon(R) 6975P-C": [
+     "53000136743"
+    ]
+   },
+   "range": {
+    "max": 1.3528328384438417,
+    "min": 0.8622831310844763
+   },
+   "same_model": [],
+   "spread": [
+    "0.86",
+    "1.36"
+   ],
+   "unscored": []
+  },
+  "D": {
+   "between_models": [
+    {
+     "first": "AMD EPYC 9V45 96-Core Processor",
+     "margin": 0.19377584731596473,
+     "result": "no difference beyond the noise",
+     "second": "AMD EPYC 9V74 80-Core Processor"
+    },
+    {
+     "first": "AMD EPYC 9V45 96-Core Processor",
+     "margin": 0.19377584731596473,
+     "result": "no difference beyond the noise",
+     "second": "Intel(R) Xeon(R) 6975P-C"
+    },
+    {
+     "first": "AMD EPYC 9V74 80-Core Processor",
+     "margin": 0.06724922483644957,
+     "result": "first higher",
+     "second": "Intel(R) Xeon(R) 6975P-C"
+    }
+   ],
+   "complete": true,
+   "dec30": {
+    "cpu": "Intel(R) Xeon(R) 6975P-C",
+    "floor": 0.08152152247376065,
+    "job": "52691510468",
+    "median": 0.9316900684834686,
+    "ratios": [
+     0.9274676876636285,
+     0.9359124493033087
+    ]
+   },
+   "gain": [
+    "0.94",
+    "1.17"
+   ],
+   "jobs": [
+    {
+     "cpu": "Intel(R) Xeon(R) 6975P-C",
+     "floor": 0.06724922483644957,
+     "job": "53003855916",
+     "ratios": [
+      0.9437810618268438,
+      0.9401048417984526
+     ]
+    },
+    {
+     "cpu": "AMD EPYC 9V45 96-Core Processor",
+     "floor": 0.19377584731596473,
+     "job": "53042309558",
+     "ratios": [
+      1.0855274393139926,
+      0.9862751268238883
+     ]
+    },
+    {
+     "cpu": "AMD EPYC 9V74 80-Core Processor",
+     "floor": 0.051717615646639126,
+     "job": "53070637102",
+     "ratios": [
+      1.165368858772794,
+      1.1792793477844588
+     ]
+    }
+   ],
+   "model_effect": "jobs differ beyond the noise; the model is not separated from the runner",
+   "models": {
+    "AMD EPYC 9V45 96-Core Processor": [
+     "53042309558"
+    ],
+    "AMD EPYC 9V74 80-Core Processor": [
+     "53070637102"
+    ],
+    "Intel(R) Xeon(R) 6975P-C": [
+     "53003855916"
+    ]
+   },
+   "range": {
+    "max": 1.1792793477844588,
+    "min": 0.9401048417984526
+   },
+   "same_model": [],
+   "spread": [
+    "0.94",
+    "1.18"
+   ],
+   "unscored": []
+  },
+  "E": {
+   "between_models": [
+    {
+     "first": "AMD EPYC 9V45 96-Core Processor",
+     "margin": 0.12598546305366048,
+     "result": "no difference beyond the noise",
+     "second": "AMD EPYC 9V74 80-Core Processor"
+    }
+   ],
+   "complete": true,
+   "dec30": {
+    "cpu": "Intel(R) Xeon(R) 6975P-C",
+    "floor": 0.17901600634490802,
+    "job": "52694479021",
+    "median": 1.0635450991475475,
+    "ratios": [
+     1.0437933929738492,
+     1.0832968053212455
+    ]
+   },
+   "gain": [
+    "1.09",
+    "1.24"
+   ],
+   "jobs": [
+    {
+     "cpu": "AMD EPYC 9V45 96-Core Processor",
+     "floor": 0.06885992554929495,
+     "job": "53008310242",
+     "ratios": [
+      1.1856493502252696,
+      1.1323505244720313
+     ]
+    },
+    {
+     "cpu": "AMD EPYC 9V74 80-Core Processor",
+     "floor": 0.07149466879934378,
+     "job": "53045995905",
+     "ratios": [
+      1.2406261523760045,
+      1.2165246009207509
+     ]
+    },
+    {
+     "cpu": "AMD EPYC 9V45 96-Core Processor",
+     "floor": 0.12598546305366048,
+     "job": "53074002009",
+     "ratios": [
+      1.1754715611699003,
+      1.0935192768521158
+     ]
+    }
+   ],
+   "model_effect": "no difference between models beyond the noise",
+   "models": {
+    "AMD EPYC 9V45 96-Core Processor": [
+     "53008310242",
+     "53074002009"
+    ],
+    "AMD EPYC 9V74 80-Core Processor": [
+     "53045995905"
+    ]
+   },
+   "range": {
+    "max": 1.2406261523760045,
+    "min": 1.0935192768521158
+   },
+   "same_model": [
+    {
+     "cpu": "AMD EPYC 9V45 96-Core Processor",
+     "first": "53008310242",
+     "margin": 0.12598546305366048,
+     "result": "no difference beyond the noise",
+     "second": "53074002009"
+    }
+   ],
+   "spread": [
+    "1.09",
+    "1.25"
+   ],
+   "unscored": []
+  },
+  "F": {
+   "between_models": [
+    {
+     "first": "AMD EPYC 9V45 96-Core Processor",
+     "margin": 0.9765919318762492,
+     "result": "no difference beyond the noise",
+     "second": "AMD EPYC 9V74 80-Core Processor"
+    },
+    {
+     "first": "AMD EPYC 9V45 96-Core Processor",
+     "margin": 0.10848384248413316,
+     "result": "no difference beyond the noise",
+     "second": "Intel(R) Xeon(R) 6975P-C"
+    },
+    {
+     "first": "AMD EPYC 9V74 80-Core Processor",
+     "margin": 0.9765919318762492,
+     "result": "no difference beyond the noise",
+     "second": "Intel(R) Xeon(R) 6975P-C"
+    }
+   ],
+   "complete": true,
+   "dec30": {
+    "cpu": "Intel(R) Xeon(R) 6975P-C",
+    "floor": 0.13891866728368943,
+    "job": "52695259186",
+    "median": 1.0137649403062614,
+    "ratios": [
+     1.0084836573386375,
+     1.0190462232738853
+    ]
+   },
+   "gain": [
+    "0.87",
+    "1.08"
+   ],
+   "jobs": [
+    {
+     "cpu": "AMD EPYC 9V45 96-Core Processor",
+     "floor": 0.10848384248413316,
+     "job": "53012625745",
+     "ratios": [
+      0.993246373839741,
+      0.9747824845593829
+     ]
+    },
+    {
+     "cpu": "AMD EPYC 9V74 80-Core Processor",
+     "floor": 0.9765919318762492,
+     "job": "53050842829",
+     "ratios": [
+      0.877304825912398,
+      1.0801537375800943
+     ]
+    },
+    {
+     "cpu": "Intel(R) Xeon(R) 6975P-C",
+     "floor": 0.04121702507059432,
+     "job": "53077814162",
+     "ratios": [
+      1.0062561469542315,
+      1.0005814410681173
+     ]
+    }
+   ],
+   "model_effect": "no difference between models beyond the noise",
+   "models": {
+    "AMD EPYC 9V45 96-Core Processor": [
+     "53012625745"
+    ],
+    "AMD EPYC 9V74 80-Core Processor": [
+     "53050842829"
+    ],
+    "Intel(R) Xeon(R) 6975P-C": [
+     "53077814162"
+    ]
+   },
+   "range": {
+    "max": 1.0801537375800943,
+    "min": 0.877304825912398
+   },
+   "same_model": [],
+   "spread": [
+    "0.87",
+    "1.09"
+   ],
+   "unscored": []
+  }
+ }
+}

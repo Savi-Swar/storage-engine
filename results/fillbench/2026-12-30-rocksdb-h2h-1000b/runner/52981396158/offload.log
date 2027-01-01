@@ -1,0 +1,39 @@
+repo Savi-Swar/storage-engine commit 306ff0617a03b187de0c60291451f6931022d04a
+runner x86_64 nproc 4 mem 15G
+cmd: echo H4sIAAAAAAACA51V30/jRhB+z18xDagEFSe2k9gxiJPuAtIhoQMF7qmt0Hq9jrfYu+7umsD1+r93Zp0cpOWpL7GzO/N98+Ob8cFPk1yqSc5sNTiAGyXAcm1EAX/oHHQJrhIQhWEIn6CUdW2BrZlU1sFK80d78Qm0ggZPYBomZRkmCDJq0V9yJ7UaNwXgnaukhUIawZ02L8fjwQGa3dMhYgrAp9IOmPNsrVQK+bluGulOwGr0tC1zvBrbCjgzRgoL0vXAApF0Wdaa9S5MFTBaf5Mt/AKYlEhmx0BnhGw6RDb08P6l0Q1MXNMSM0McXgn+qDu3y3svkjFcoVVR+FgrqdbgtLdqBLOdEY1Q7hRBAAICN6LsLMaJRsjnGdQLoCcGsEtNG6oer5haI40zjD/ik0piz16RqNqMKm866zhEY2zHODrx3IjUormhiC8EXiY+WXqdhm8wfMq9wZGFihklLLbSbkNxSPtafe8GMDLCdrWzE+p7LhSvJnEYJ0EUB1ESGGp/kQdVXAXVhhs+QcFgg477wPoItki7vmykq2B5eX19d350F8MqhrsIVtERdbKtGReUxu7e36BS4PIZE+C6EPYUsnRb2OIEsgV2Auura6ygVCd9cTfSCh/BNklMV28UjHqlqK7J+2qVDOtW+MKckcAh72SNqFEYeXefMDo7YZ2l4xm0RueCXueItJM/5USSQbpiw4yA5Wo5jZeocSscBN3g9urL+XY2opSF0zxapIUIeRLGWTSbR2WSTaMwjotwRhq0FYvnCUW4P0Us1084Kc5CzXD6hgc4rJ3Dyooh1FJhXK2RihqJv/pfg1HrNc0R5eVfK72xsKkkr2gIvgkcJPHc95/G3jAFnSqEoWG23MgWVUCFeNh2/QG7/kBbIX/w28KM2xdSjh+r7ViQjLEKt6vLi6vl/dXNl/MyyWd5Gidlls7yPEtDsQjLJIzi2SLjXIiymObpfDrNFrN0npbzbJFMI54WfD6NoqwQA8ErDUNSnOcmRjjE+r4pFf7/QTgcVIIV54ejtZ/Hp6BlBsXx+fLjxTF8/w5/QQ+4VdRpv4SArHebYHgGguSXpWfw9+BXGB4S5BDO8Q2Jh/D7u0BEQVvNW594XG++h0Y8hSxLCII/O4li8V5B8C7i3nLwbihjv8D+C0x7omtfJ2O3QXarAzlQyn7zNlLJhtXwASaFeJqoDq3iDz9H8NsA9uJ4u3qQvvA5bXF/sC+IXTy32uDn4evd/dfbh/ubm+vl5484A1vnwXvzT18f+F/rZvAPENEUccAGAAA= | base64 -d | gunzip > /tmp/h2h-ext.sh && bash /tmp/h2h-ext.sh
+---
+h2h-1000b pin 306ff0617a03b187de0c60291451f6931022d04a prediction f6b4b726f974bb970e80f6012489cceefd3b7533984757f598631c7dc53119de
+CPU(s):                                  4
+Model name:                              AMD EPYC 7763 64-Core Processor
+Thread(s) per core:                      2
+Core(s) per socket:                      2
+Hypervisor vendor:                       Microsoft
+commit 306ff0617a03b187de0c60291451f6931022d04a, cells S2 R2 S1 R1, rounds 4
+no crc32c.cc compile line in cc's output
+test result: ok. 35 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.04s
+== c++
+c++ (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0
+== rustc
+--
+== RUSTFLAGS
+-C target-cpu=x86-64-v3 -C target-feature=+pclmulqdq
+--
+2026/12/31-14:33:55.897629 7991 Fast CRC32 supported: Supported on x86
+  checksum: 4
+round 1 (o l) done, failed so far 0, load 6.07 4.76 2.80
+round 2 (l o) done, failed so far 0, load 5.32 5.13 3.40
+round 3 (o l) done, failed so far 0, load 5.89 5.21 3.79
+round 4 (l o) done, failed so far 0, load 5.44 5.29 4.13
+noise floor (widest spread of one engine's rate in one order): 13.3%
+S1 o_first: RocksDB 112790/s, this engine 671139/s; rate l/o 5.955, write_amp l/o 1.157
+S1 l_first: RocksDB 110256/s, this engine 673623/s; rate l/o 6.111, write_amp l/o 1.124
+R1 o_first: RocksDB 95405/s, this engine 462064/s; rate l/o 4.844, write_amp l/o 1.414
+R1 l_first: RocksDB 94671/s, this engine 463658/s; rate l/o 4.898, write_amp l/o 1.416
+S2 o_first: RocksDB 80808/s, this engine 313850/s; rate l/o 3.886, write_amp l/o 1.015
+S2 l_first: RocksDB 80353/s, this engine 337425/s; rate l/o 4.199, write_amp l/o 1.015
+R2 o_first: RocksDB 76156/s, this engine 214838/s; rate l/o 2.821, write_amp l/o 0.910
+R2 l_first: RocksDB 76025/s, this engine 222867/s; rate l/o 2.931, write_amp l/o 0.926
+failed runs: 0
+--- reaped 0 process(es) left in the command's group
+--- alive after the group kill: 0
+--- rc=0 seconds=1442

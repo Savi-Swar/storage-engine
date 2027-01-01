@@ -1,0 +1,56 @@
+repo Savi-Swar/storage-engine commit 306ff0617a03b187de0c60291451f6931022d04a
+runner x86_64 nproc 4 mem 15G
+cmd: echo H4sIAAAAAAACA4VWbVPbOBD+7l+xdTMN3MSOnYS8wKSdK3BTZhjoBLgvLdeRbRmrOJIryaS50v9+u7JDmpbO8SHE8urZ3Wef3c3LF/1EyH7CTOG9hOuCQy1NqjTPINNr0LWEhOf4DBbftW8+q8SAyt1RHEURvIVclKVBhL0KDURqhZLhMgMh0UgYyITmqVV63QOfnLTY/n4Ix0xrwVtTjrB5qViGUKlaLpnMoBT3nFyGpugBHVBQzDrrSkiJd8lUWAw947oJlC05aJ7Xhrmw6Nr2vDY2Db2XeH5mCc3ACU8hHncNFExLbgzkWi2BIXC1xovoLRN5zrWhMHNVa4wK7UDJElNCZMTCDJWmWGppn+hxtilHchDhQWQYbLIm0mBvGvWIu+aau0DHb3sIFTevmiM82+/BStgCFpc3FydX80EPw7AKOpc3132kMsTCYYiVVg8YE7lNalFmhOQeuEwLzM1yY42LltLMVgyrerw4Hg6OIS14et+80mpF1eQuokShV2QIkTBIyn/DJNNW5Cy1ULK1qi3xwiDnKzCYj2zywYtSyLsQaTYg62WCAFQMTbVhjgmpEpWtm2JcN4E5/jlB4HtTowi0MAgDAlEwOtNwYVItKmv6xaD4ZFlS8rDCUqwKkRauGFh7TuGuXUZtDTN0aGGlhd0R9E7pQrhS7iUVH6FQvvxrhfJFQySdf0WlxU0MfhPeGnKGjGW+Y0eq9pHyP0RWsEIuIlOXFlImKYSEP6WGhgwD3cSiJA/hhx6BihnKZFVwSRRQKSR3+nMs0gHA4vTq5vwadDqPHUfzeOyU/akJZR617tbzhpls2xTSpWQgCj3DLQS19/7sYj6MxnkejeMJi4ZJPJ1kPErH0WAWjw7ifDwbxtFgkEUj5r1fnJ6cHV+fXV7M83EySiaDcT6bjJJkNon4NMrHUTwYTWdpynmeDZPJwXA4m44mB5P8YDYdD+N0kqUHwzieZdxDPc873/Dz8E3TPKVraAX3nFctg9SC3z2eFgp8rH1AHZI4snAYQAdjh+0Mwuen8HyvQLrmnb07LKDmD0HFtOHw7vTPk314fIRv0IC2BB06qTAga9ceqHL/qCn/bHIE370P4HcI0oc5fkPHPtw+C0QuSEbOuudwnfkOGvmhIQNB8KUWWAh3KwieRbSapfcolqZRm9nUzKxfgWnc1RWyqMq0YMiRkMaysoQ4RO7CGH3g5CAkWAoplqyE19DP+ENf1mg1eP0qho8e7MRBE/Tp/qatWtwn71Pyjq2jtIXFzdX1zftP15eX58fv/kR9tZc9g5JtC9unJeKGVX8QDcZBPAjicaBVem+yJKBaF6tUp/1mF3h2WWExl/eWLysIsn2POing0DX9INhM1Wnk/jDHB1bWPDDiX7ez/J9tnrHourThF8z4N5g7oPHvTDaofgdT95Fqv4OZtEn52JanX3Gsluvt+kAxW3O47fqKNytls5NCTyIRTjst6A4kPMKdxvYJUuj+87q773QrSbSjXb1SD7mFh6ObcHAYo2Ylqp/JO541K6+R72hT5DgaUpWzub9ZRr7rYr+DbbFZV3B8en5+Ne9eDWAxgKsYFnEX6CfHT7mjFDpvPL2EQOfNKzyjYdbZywUOKwTt07MPgaRF3v0j/GyU7KJGt3p9hFUKAf23GmUBXcCUE9f4bHUPwV/djxbPLhZIfQyvXkFnDC/mEHUbeJyZoTUP/v9jirzl9Qt0/6Yqn2qtNA38MHQ7RzPpfhc1yKW6M/12CIf4sOPhqBnE5mk68xLhq7UtlBxCcOaKJ5aulSjlnlmbI/ctpF9Le6ricg/PQqbvHj7Et/v7jdONP7J83qG6R184Bs18KQyt2SOMuR2v26XSQTU0lXAL+MfN0kFun5ZLx/hOXiTCOdJ7SwS7A1c2PBpvz5JmdEbbE2fSUgC33n9/zETynQoAAA== | base64 -d | gunzip > /tmp/h2h-ext.sh && bash /tmp/h2h-ext.sh
+---
+h2h-1000b dry pin 306ff0617a03b187de0c60291451f6931022d04a prediction f6b4b726f974bb970e80f6012489cceefd3b7533984757f598631c7dc53119de
+CPU(s):                                  4
+Model name:                              AMD EPYC 7763 64-Core Processor
+Thread(s) per core:                      2
+Core(s) per socket:                      2
+Hypervisor vendor:                       Microsoft
+commit 306ff0617a03b187de0c60291451f6931022d04a, cells S2 R2 S1 R1, rounds 2
+no crc32c.cc compile line in cc's output
+test result: ok. 35 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.50s
+== c++
+c++ (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0
+== rustc
+--
+== RUSTFLAGS
+-C target-cpu=x86-64-v3 -C target-feature=+pclmulqdq
+--
+2026/12/31-08:34:18.209579 7504 Fast CRC32 supported: Supported on x86
+  checksum: 4
+round 1 (o l) done, failed so far 0, load 4.15 3.97 2.10
+round 2 (l o) done, failed so far 0, load 3.98 3.94 2.10
+summary failed
+Traceback (most recent call last):
+  File "/home/runner/work/offload/offload/scripts/h2h_table.py", line 191, in <module>
+    sys.exit(main(sys.argv[1:]))
+             ^^^^^^^^^^^^^^^^^^
+  File "/home/runner/work/offload/offload/scripts/h2h_table.py", line 185, in main
+    s = summarise(load(args[0]))
+                  ^^^^^^^^^^^^^
+  File "/home/runner/work/offload/offload/scripts/h2h_table.py", line 112, in load
+    "figures": figures(m[4], m[3], json.loads(p.read_text())),
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/runner/work/offload/offload/scripts/h2h_table.py", line 72, in figures
+    raise ValueError(
+ValueError: a R1 row ran fillrandom 80000 x 100
+Traceback (most recent call last):
+  File "/home/runner/work/offload/offload/scripts/h2h_table.py", line 191, in <module>
+    sys.exit(main(sys.argv[1:]))
+             ^^^^^^^^^^^^^^^^^^
+  File "/home/runner/work/offload/offload/scripts/h2h_table.py", line 185, in main
+    s = summarise(load(args[0]))
+                  ^^^^^^^^^^^^^
+  File "/home/runner/work/offload/offload/scripts/h2h_table.py", line 112, in load
+    "figures": figures(m[4], m[3], json.loads(p.read_text())),
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/runner/work/offload/offload/scripts/h2h_table.py", line 72, in figures
+    raise ValueError(
+ValueError: a R1 row ran fillrandom 80000 x 100
+failed runs: 1
+RESULT rc=1 rows=16 runs_failed=0 summary=refused
+--- reaped 0 process(es) left in the command's group
+--- alive after the group kill: 0
+--- rc=0 seconds=492

@@ -2,5 +2,58 @@
  "path": "docs/rocksdb-build-audit.md",
  "tier": 1,
  "unsourced": 114,
- "claims": []
+ "claims": [
+  {
+   "text": "| Write-throughput row, 1000 B sentence | `fillbench/2026-12-30-rocksdb-h2h-1000b` | Xeon Platinum 8573C, Xeon 6975P-C, EPYC 9V74, EPYC 7763 | hardware (x86-64-v3 + PCLMULQDQ) | this engine and RocksDB: fillseq and fillrandom at 1000 B, with 100 B fills as an unpublished anchor, on main 306ff06 | current |",
+   "checks": [
+    {
+     "value": "row, 1000 B",
+     "expr": "'row, ' + str(load('results/fillbench/2026-12-30-rocksdb-h2h-1000b/runner/52935276092/rows/r1-o-l-S2.json')['value_size']) + ' B'"
+    },
+    {
+     "value": "fillrandom at 1000 B, with 100 B",
+     "expr": "'fillrandom at ' + str(load('results/fillbench/2026-12-30-rocksdb-h2h-1000b/runner/52935276092/rows/r1-o-l-R2.json')['value_size']) + ' B, with ' + str(load('results/fillbench/2026-12-30-rocksdb-h2h-1000b/runner/52935276092/rows/r1-o-l-R1.json')['value_size']) + ' B'"
+    },
+    {
+     "value": "`fillbench/2026-12-30-rocksdb-h2h-1000b` | Xeon Platinum 8573C, Xeon 6975P-C, EPYC 9V74, EPYC 7763 | hardware (x86-64-v3 + PCLMULQDQ)",
+     "why": "the folder, the CPU models drawn and the build target",
+     "kind": "name"
+    },
+    {
+     "value": "main 306ff06",
+     "why": "the commit of main the runs are on",
+     "kind": "name"
+    }
+   ]
+  },
+  {
+   "text": "| YCSB row, first sentences (\"three jobs per workload\") | `2026-12-30-ycsb-h2h-3job` | EPYC 9V45, EPYC 9V74, EPYC 7763, Xeon 6975P-C, Xeon Platinum 8573C | hardware (x86-64-v3 + PCLMULQDQ) | this engine and RocksDB: YCSB A to F at 4 and 8 client threads, three jobs per workload, throughput and p99 latencies, on main 306ff06 | current |",
+   "checks": [
+    {
+     "value": "4 and 8 client threads",
+     "expr": "' and '.join(str(load('results/2026-12-30-ycsb-h2h-3job/runner/52988858930/rows/r1-o-l-A' + k + '.json')['threads']) for k in '48') + ' client threads'"
+    },
+    {
+     "value": "`2026-12-30-ycsb-h2h-3job` | EPYC 9V45, EPYC 9V74, EPYC 7763, Xeon 6975P-C, Xeon Platinum 8573C | hardware (x86-64-v3 + PCLMULQDQ)",
+     "why": "the folder, the CPU models drawn and the build target",
+     "kind": "name"
+    },
+    {
+     "value": "main 306ff06",
+     "why": "the commit of main the runs are on",
+     "kind": "name"
+    }
+   ]
+  },
+  {
+   "text": "current on the Xeon Platinum 8370C only",
+   "checks": [
+    {
+     "value": "Xeon Platinum 8370C",
+     "why": "a CPU model",
+     "kind": "name"
+    }
+   ]
+  }
+ ]
 }
