@@ -106,7 +106,8 @@ Neither engine fsyncs, so both are durable across a process crash only.
     writes (macOS IOBlockStorageDriver, Linux `/proc/diskstats`), so other
     processes add to it. It is a sanity bound, not a result.
 - **Space amplification:** bytes in the database directory after the
-  settle, divided by user bytes.
+  settle, divided by user bytes. It leaves out tables that compaction had
+  deleted and this engine still held open (the README's Limits).
 - **Gaps:** a throughput gap is called only when both engines have at
   least 3 runs, the same number each, and their ranges do not overlap.
   Otherwise the cell says "not called".
