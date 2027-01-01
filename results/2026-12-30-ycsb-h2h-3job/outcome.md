@@ -8,10 +8,20 @@ floor. The highest is 1.46x, also on A, on an AMD EPYC 7763. This engine was
 faster beyond the noise in 7 of the 18 jobs, 6 of them on the EPYC 7763 and
 9V74, and there was no difference beyond the noise in the other 9.
 
-So the result depends on the CPU GitHub assigns: behind or level on the Xeons,
-level on the EPYC 9V45 except in one E job, mostly ahead on the other two EPYCs. For
-A the scorer separates the models. B, C, D and F each drew three
-different models, so for them nothing is said about models.
+So the result depends on the CPU GitHub assigns:
+
+- **Xeons:** RocksDB was faster on B and C on the 6975P-C. The other three jobs
+  show no difference beyond the noise (floors 4.2% to 6.8%).
+- **EPYC 9V45:** this engine was faster in one E job. The other five show no
+  difference beyond the noise (floors 10.9% to 26.1%), though both A jobs had
+  this engine behind in both run orders, at 0.85x to 0.91x.
+- **EPYC 7763 and 9V74:** this engine was faster in six of seven jobs. The
+  seventh is F, with a floor of 97.7%.
+
+For A the scorer separates the models. B, C, D and F each drew three different
+models, so a difference there cannot be put down to the model: on B, C and D
+the jobs differ beyond the noise, and on F there is no difference between
+models beyond the noise, at a margin of 97.7%.
 
 Six of the seven predictions held. Z3 missed because A and B on the EPYC 7763
 came out above their bands. All 18 jobs were valid and every 4-thread cell was

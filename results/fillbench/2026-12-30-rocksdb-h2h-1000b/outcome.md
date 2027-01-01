@@ -51,6 +51,8 @@ the two verdict columns agree everywhere.
 **A held 100 B anchor proves nothing about the 1000 B cells.** It says the
 job's 100 B cells looked like Dec 30's on that CPU model, and no more. The
 100 B figures here are not a new published result; the README keeps Dec 30's.
+The lowest single pairs of these anchor cells were 2.14x (fillseq) and 1.87x
+(fillrandom).
 
 ## Predictions
 
