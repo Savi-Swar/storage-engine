@@ -165,9 +165,9 @@ fn child_empty_output() {
     for i in 0..N {
         db.delete(&key(i)).unwrap();
     }
-    db.flush().unwrap();
-    db.compact_all().unwrap();
-    soon("the compaction leaves no table", || live_tables(&db) == 0);
+    // `compact_all` may leave a few tables in L0, by timing.
+    db.compact_l0().unwrap();
+    assert_eq!(live_tables(&db), 0, "{:?}", db.stats().levels);
     soon("no file is left", || tables_on_disk(Path::new(&dir)) == 0);
     soon("no deleted file is open", || deleted_but_open() == 0);
 }
