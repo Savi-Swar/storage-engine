@@ -1,0 +1,15 @@
+path /ltm-9085-proof-read
+memory_max 201326592
+memory_swap_max 0
+boot_id 4b263b64-4a45-4403-a165-3a56cb615741
+memory_peak 201252864
+swap_peak 0
+events_low 0
+events_high 0
+events_max 1542
+events_oom 0
+events_oom_kill 0
+events_oom_group_kill 0
+events_sock_throttled 0
+stat_anon 630784
+stat_file 199389184

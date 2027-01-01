@@ -1,0 +1,23 @@
+== findmnt
+TARGET SOURCE               FSTYPE OPTIONS
+/      /dev/mapper/cow-root ext4   rw,relatime,discard,journal_async_commit,nobarrier,errors=remount-ro,commit=30,data=writeback
+== lsblk
+NAME         MAJ:MIN RM   SIZE RO TYPE MOUNTPOINTS
+loop0          7:0    0    74M  1 loop /snap/core22/3129
+loop1          7:1    0  32.5M  1 loop /snap/snapd/28332
+zram0        251:0    0     3G  0 disk [SWAP]
+nvme0n1      259:0    0   150G  0 disk 
+├─nvme0n1p1  259:2    0   149G  0 part 
+│ └─cow-root 252:0    0   149G  0 dm   /
+├─nvme0n1p14 259:3    0     4M  0 part 
+├─nvme0n1p15 259:4    0   106M  0 part /boot/efi
+└─nvme0n1p16 259:10   0   913M  0 part /boot
+nvme1n1      259:5    0 220.7G  0 disk 
+└─cow-root   252:0    0   149G  0 dm   /
+== fsync probe: 4 KiB append + fsync, 5 s
+fsync threads 1: fsyncs/s 8306 p50 0.11 ms p99 0.17 ms
+fsync threads 8: fsyncs/s 12346 p50 0.72 ms p99 1.27 ms
+== cold read probe: random 4 KiB reads of a 1024 MiB file, 5 s
+drop_caches rc 0
+read threads 1: reads/s 11809 p50 0.10 ms p99 0.12 ms
+read threads 4: reads/s 73632 p50 0.08 ms p99 0.13 ms
