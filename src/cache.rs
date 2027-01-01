@@ -88,7 +88,10 @@ pub struct CacheStats {
 
 struct Entry<K, V> {
     key: K,
-    value: Arc<V>,
+    /// `None` while the slot is free: a value leaves with its entry, not
+    /// when the slot is next used (an open table holds a descriptor, its
+    /// index and its filter).
+    value: Option<Arc<V>>,
     charge: usize,
     prev: usize,
     next: usize,
@@ -156,7 +159,7 @@ impl<K: Hash + Eq + Clone, V> LruShard<K, V> {
         }
         self.unlink(i);
         self.push_front(i);
-        Some(self.slab[i].value.clone())
+        self.slab[i].value.clone()
     }
 
     fn insert(&mut self, key: K, value: Arc<V>, charge: usize) {
@@ -165,7 +168,7 @@ impl<K: Hash + Eq + Clone, V> LruShard<K, V> {
         }
         if let Some(&i) = self.map.get(&key) {
             self.usage -= self.slab[i].charge;
-            self.slab[i].value = value;
+            self.slab[i].value = Some(value);
             self.slab[i].charge = charge;
             self.usage += charge;
             self.unlink(i);
@@ -173,7 +176,7 @@ impl<K: Hash + Eq + Clone, V> LruShard<K, V> {
         } else {
             let entry = Entry {
                 key: key.clone(),
-                value,
+                value: Some(value),
                 charge,
                 prev: NIL,
                 next: NIL,
@@ -194,6 +197,7 @@ impl<K: Hash + Eq + Clone, V> LruShard<K, V> {
             self.unlink(t);
             self.map.remove(&self.slab[t].key);
             self.usage -= self.slab[t].charge;
+            self.slab[t].value = None;
             self.free.push(t);
             if cfg!(feature = "cache-stats") {
                 self.counts.evictions += 1;
@@ -202,12 +206,12 @@ impl<K: Hash + Eq + Clone, V> LruShard<K, V> {
         }
     }
 
-    fn remove(&mut self, key: &K) {
-        if let Some(i) = self.map.remove(key) {
-            self.unlink(i);
-            self.usage -= self.slab[i].charge;
-            self.free.push(i);
-        }
+    fn remove(&mut self, key: &K) -> Option<Arc<V>> {
+        let i = self.map.remove(key)?;
+        self.unlink(i);
+        self.usage -= self.slab[i].charge;
+        self.free.push(i);
+        self.slab[i].value.take()
     }
 }
 
@@ -270,7 +274,10 @@ impl<K: Hash + Eq + Clone, V> ShardedLru<K, V> {
     }
 
     pub fn remove(&self, key: &K) {
-        self.lock(self.shard(key)).remove(key)
+        // Dropped after the shard's lock is released: closing a deleted
+        // file gives its blocks back, which can take a while.
+        let removed = self.lock(self.shard(key)).remove(key);
+        drop(removed);
     }
 
     /// The counts so far (all zero without `cache-stats`).
@@ -314,6 +321,29 @@ impl<K: Hash + Eq + Clone, V> ShardedLru<K, V> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A value leaves with its entry, not when the entry's slot is next used.
+    #[test]
+    fn an_evicted_or_removed_value_is_dropped_at_once() {
+        let c: ShardedLru<u32, u32> = ShardedLru::new(2, 1);
+        let values: Vec<_> = (0..3).map(Arc::new).collect();
+        let weak: Vec<_> = values.iter().map(Arc::downgrade).collect();
+        for (i, v) in values.into_iter().enumerate() {
+            c.insert(i as u32, v, 1);
+        }
+        assert!(weak[0].upgrade().is_none(), "evicted");
+        assert!(weak[1].upgrade().is_some() && weak[2].upgrade().is_some());
+        c.remove(&2);
+        assert!(weak[2].upgrade().is_none(), "removed");
+        assert_eq!(*c.get(&1).unwrap(), 1);
+        assert_eq!(c.usage(), 1);
+        // And its slot is used again: removals do not grow the slab.
+        for i in 3..100 {
+            c.insert(i, Arc::new(i), 1);
+            c.remove(&i);
+        }
+        assert!(c.shards[0].lock().slab.len() <= 3);
+    }
 
     #[test]
     fn evicts_least_recently_used() {
