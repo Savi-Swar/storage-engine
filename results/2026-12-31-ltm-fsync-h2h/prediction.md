@@ -247,4 +247,34 @@ new prediction with another limit is written.
 
 ## Outcome
 
-(not run yet)
+**Stopped by its own rule on Jan 1, before any scored job. Nothing here is a
+result: no band, ratio or hypothesis was scored.**
+
+The dry run (offload run 53060355810, rc 0, `dry-run/53060355810/`) passed all
+63 checks of `score.py --dry`: on a real runner the limit, the cache drops,
+the storage reads and the synced cells work as the text says. But this
+engine's own (anonymous) memory peaked at 911,872,000 bytes (869.6 MiB) in its
+1000 B random fill, over the 800 MiB at which this text allows no scored job.
+`score.py --dry` does not check that rule; it was read from the samples by
+hand.
+
+Where the memory was, from the 2 s samples of that fill
+(`timing-L1000/cg/r1-o-*-FR1000L.tsv`), split at the row's own load and settle
+times:
+
+| engine | the load (what would be scored) | settling | after it |
+|---|---|---|---|
+| this engine | 600.3 MiB | 553.9 MiB | **869.6 MiB** |
+| RocksDB | 192.5 MiB | 145.9 MiB | 378.4 MiB |
+
+After settling, the bench reads every row back to check it, still under the
+limit. Both engines grew there, by 316 and 233 MiB; each has a 256 MiB block
+cache, which that read most likely fills. So the peak is outside the part that
+would be scored. The rule makes no such exception, and it is applied as
+written.
+
+RocksDB's fill also took 628 s, more than half of its 1,080 s limit, so the
+second rule would have doubled the L1000 jobs' limits.
+
+What follows is a new prediction with a larger limit, in its own folder. It
+will say that this dry run's rates had been seen when it was written.
