@@ -3,18 +3,19 @@
 # (prediction.md in this directory).
 #
 #   PIN=<commit> JOB=<toy|choice|F100|F1000> IDX=<n> OUT=<folder> \
-#     [OURS=<l1|l2|l4> TUNED=<t1|t2|t3>] bash job.sh
+#     [OURS=<l1|l2|l4|l1n> TUNED=<t1|t2|t3|t1n>] bash job.sh
 #
 # toy     every arm once at a size of seconds, to prove the checks
-# choice  the dry run: the six candidates twice at the scored size, the
+# choice  the dry run: the eight candidates twice at the scored size, the
 #         second time in reverse
 # F100    a scored job: OURS and TUNED four times on the 100 B fill, ours
-#         first in rounds 1 and 4, and the matched RocksDB (m) once
+#         first in rounds 1 and 5, and the matched RocksDB (m) as round 3
 # F1000   the same on the 1000 B fill, without the matched arm
 #
 # An arm is an engine and its setup: l1, l2 and l4 are this engine with 1, 2
 # and 4 compaction threads; t1, t2 and t3 are the bench's --rocksdb-tuning
-# setups; m is RocksDB in the setup of the earlier comparisons.
+# setups; l1n and t1n are l1 and t1 with --lift-stall-limits; m is RocksDB in
+# the setup of the earlier comparisons.
 #
 # This file is carried in the offload command (gzip + base64) and run from
 # /tmp at a checkout of PIN. It refuses any other commit. The limit proof, the
@@ -33,7 +34,7 @@
 set -u
 NAME=ltm-tuned-h2h
 # sha256 of prediction.md above its "## Outcome" line.
-PREDICTION=d2f60e138dbb514eca0ff1ec344078a2af5b6406cc6cbbe5e36e7f63f0049213
+PREDICTION=e9e72a34627bef27d914013f07845a8f26066aae86d2d0bc491134c0f5d4062b
 PIN=${PIN:?the commit under test}
 JOB=${JOB:?toy, choice, F100 or F1000}
 IDX=${IDX:?the job number}
@@ -55,8 +56,8 @@ MIN_OVER=4.5
 case $JOB in
   toy | choice) ;;
   F100 | F1000)
-    case $OURS in l1 | l2 | l4) ;; *) echo "OURS must be l1, l2 or l4"; exit 102 ;; esac
-    case $TUNED in t1 | t2 | t3) ;; *) echo "TUNED must be t1, t2 or t3"; exit 102 ;; esac
+    case $OURS in l1 | l2 | l4 | l1n) ;; *) echo "OURS must be l1, l2, l4 or l1n"; exit 102 ;; esac
+    case $TUNED in t1 | t2 | t3 | t1n) ;; *) echo "TUNED must be t1, t2, t3 or t1n"; exit 102 ;; esac
     ;;
   *) echo "JOB must be toy, choice, F100 or F1000"; exit 102 ;;
 esac
@@ -71,8 +72,8 @@ RECORDS=72000000 VALUE=100
 case $JOB in
   toy)
     LIMIT=201326592 LIMIT_ARG=192M MEMT=8 CACHE=16 CACHE_T=32 TMO=600 RECORDS=8400000
-    SCHEDULE="m,t1,t2,t3,l1,l2,l4" ;;
-  choice) SCHEDULE="t1,l1,t2,l2,t3,l4 l4,t3,l2,t2,l1,t1" ;;
+    SCHEDULE="m,t1,t2,t3,t1n,l1,l2,l4,l1n" ;;
+  choice) SCHEDULE="t1,l1,t2,l2,t3,l4,t1n,l1n l1n,t1n,l4,t3,l2,t2,l1,t1" ;;
   F100) SCHEDULE="$OURS,$TUNED $TUNED,$OURS m $TUNED,$OURS $OURS,$TUNED" ;;
   F1000)
     RECORDS=8400000 VALUE=1000
@@ -286,6 +287,7 @@ def after(a):
             ("cache_mib", int(a["cache"])),
             ("rocksdb_tuning", none(a["tuning"])),
             ("compaction_threads", None if a["cthreads"] == "none" else int(a["cthreads"])),
+            ("stall_limits", a["lim"]),
         ):
             if st.get(k) != w:
                 void.append(f"settings {k} is {st.get(k)!r}, not {w!r}")
@@ -455,23 +457,28 @@ Y=$T/release/ycsb
 # arm <name>: the bench's arguments for it; RocksDB's statistics default to
 # on, so every RocksDB arm names them off.
 arm() {
-  case $1 in
-    l1 | l2 | l4) echo "--engine lsm --compaction-threads ${1#l} --cache-mib $CACHE" ;;
-    t1 | t2 | t3) echo "--engine rocksdb --rocksdb-stats off --rocksdb-tuning $1 --cache-mib $CACHE_T" ;;
+  local a=${1%n} lift=
+  [ "$a" = "$1" ] || lift=" --lift-stall-limits"
+  case $a in
+    l1 | l2 | l4) echo "--engine lsm --compaction-threads ${a#l} --cache-mib $CACHE$lift" ;;
+    t1 | t2 | t3) echo "--engine rocksdb --rocksdb-stats off --rocksdb-tuning $a --cache-mib $CACHE_T$lift" ;;
     m) echo "--engine rocksdb --rocksdb-stats off --cache-mib $CACHE" ;;
   esac
 }
-# What the arm's row must say: engine, cache, tuning, compaction threads.
+# What the arm's row must say: engine, cache, tuning, compaction threads,
+# stall limits.
 facts() {
-  case $1 in
-    l1 | l2 | l4) echo "lsm $CACHE none ${1#l}" ;;
-    t1 | t2 | t3) echo "rocksdb $CACHE_T $1 none" ;;
-    m) echo "rocksdb $CACHE off none" ;;
+  local a=${1%n} lim=default
+  [ "$a" = "$1" ] || lim=lifted
+  case $a in
+    l1 | l2 | l4) echo "lsm $CACHE none ${a#l} $lim" ;;
+    t1 | t2 | t3) echo "rocksdb $CACHE_T $a none $lim" ;;
+    m) echo "rocksdb $CACHE off none $lim" ;;
   esac
 }
 # What RocksDB says about this build and about each setup, from small kept
 # databases (not measurements).
-for a in m t1 t2 t3; do
+for a in m t1 t2 t3 t1n; do
   rm -rf p
   # shellcheck disable=SC2046
   "$Y" $(CACHE=256 CACHE_T=512 arm "$a") --memtable-mib 64 --workload fillseq --records 10000 \
@@ -552,8 +559,8 @@ sampler() {
 n=0
 printf 'run\tround\tarm\trc\tstart\tsecs\tn\tload_before\tfree_gb_before\n' > "$OUT/runs.tsv"
 run_one() {  # run_one <round> <arm>
-  local rd=$1 a=$2 name=r$1-$2 rc drc t0 secs eng cache tuning cthreads free load sp
-  read -r eng cache tuning cthreads <<< "$(facts "$a")"
+  local rd=$1 a=$2 name=r$1-$2 rc drc t0 secs eng cache tuning cthreads lim free load sp
+  read -r eng cache tuning cthreads lim <<< "$(facts "$a")"
   # A killed run leaves its database behind.
   rm -rf "${DATA:?}"/*
   free=$(free_gb)
@@ -577,7 +584,7 @@ run_one() {  # run_one <round> <arm>
   printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$name" "$rd" "$a" "$rc" "$t0" "$secs" "$n" "$load" "$free" >> "$OUT/runs.tsv"
   py after "out=$OUT" "name=$name" "tag=$TAG" kind=fill "engine=$eng" "rc=$rc" "start=$t0" "secs=$secs" \
     "drop=$drc" "limit=$LIMIT" "mech=$MECH" db= binds=1 "over=$MIN_OVER" workload=fillrandom "records=$RECORDS" \
-    "value=$VALUE" threads=8 sync=0 "commit=$PIN" "memt=$MEMT" "cache=$cache" "tuning=$tuning" "cthreads=$cthreads" \
+    "value=$VALUE" threads=8 sync=0 "commit=$PIN" "memt=$MEMT" "cache=$cache" "tuning=$tuning" "cthreads=$cthreads" "lim=$lim" \
     || void 110 "$name was not measured under the stated conditions"
 }
 

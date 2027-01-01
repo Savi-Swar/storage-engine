@@ -24,9 +24,9 @@ keys faster than RocksDB, when RocksDB is set up the way its own sources advise?
 
 Every earlier comparison here gave RocksDB this engine's shape: 2 background
 jobs, no subcompactions, static levels. In the closed study's dry run that
-RocksDB spent 175 s of its 454 s load stalled, waiting for compaction. A win
-over it would partly be a win over that setup. So the opponent is the fastest of
-three tuned setups:
+RocksDB spent 175 s of its 454 s load stalled, every stall a slowdown at 20 L0
+files. A win over it would partly be a win over that setup. So the opponent is
+the fastest of four tuned setups, these three and `t1n` below:
 
 | | t1 | t2 | t3 |
 |---|---|---|---|
@@ -37,7 +37,12 @@ three tuned setups:
 | L1 size / file size | 256 / 64 MiB | 256 / 32 MiB | no fixed levels / 64 MiB |
 | levels | 7 | 7 | 40 |
 
-Shared by all three, each read in RocksDB's own text on Jan 1, at version 8.10
+**`t1n` is t1 with the stall limits lifted:** no L0 slowdown or stop trigger and
+no limit on pending compaction. The wiki's Write Stalls page offers raising them
+when compaction is what stalls the writers. Writers still wait when 6 memtables
+are unflushed.
+
+Shared by all four, each read in RocksDB's own text on Jan 1, at version 8.10
 (the one the bench builds) where it is code:
 
 | setting | value | where it comes from |
@@ -52,10 +57,10 @@ Shared by all three, each read in RocksDB's own text on Jan 1, at version 8.10
 | block cache | 512 MiB | the same page: a third of memory |
 | Bloom filter, `optimize_filters_for_memory` | 10 bits, on | the same page |
 | `max_subcompactions` | 4 | wiki, Subcompaction: the only way to spread L0 to L1 over threads. The value is the vCPU count, and the one in the Tuning Guide's example |
-| `enable_pipelined_write` | on | wiki, Pipelined Write: 20 to 30% more writes with concurrent writers and a WAL; on by default in RocksDB's `db_bench` |
+| `enable_pipelined_write` | on | wiki, Pipelined Write: up to 20 to 30% more writes with concurrent writers and a WAL, when compaction is not the limit; on by default in RocksDB's `db_bench` |
 | `max_open_files` | -1 | wiki, Tuning Guide; also `tools/benchmark.sh` |
 | 6 memtables | | wiki, Write Stalls: more memtables when flushes fall behind; the value of RocksDB's two helpers |
-| L0 slowdown and stop | 20 and 36 | the defaults; `tools/benchmark.sh` stops at 30 |
+| L0 slowdown and stop | 20 and 36, none for t1n | the defaults; `tools/benchmark.sh` stops at 30 |
 | statistics | off | they slow RocksDB down here |
 
 t2 is RocksDB's `OptimizeLevelStyleCompaction(256 MiB)` and t3 its
@@ -68,8 +73,9 @@ What a reader could still ask for, and why it is not here:
 
 - **The FAQ's fastest load** (one thread, sorted keys, no compaction until the
   end) is another workload. Keys here are random.
-- **Higher L0 triggers.** The wiki offers them to avoid stalls. They move the
-  work to after the load. This engine has the same two triggers.
+- **Lifted stall limits on t2 and t3.** They would add an hour to the dry run.
+  t1n shows what lifting them does for the setup whose trigger and level sizes
+  are RocksDB's defaults.
 - **Direct I/O.** The pages describe it and do not advise it for this case.
 - **Larger memtables.** At 1.5 GiB, six of 128 MiB and a third of memory for
   the cache leave too little. The Setup page says to budget for twice the
@@ -80,22 +86,25 @@ the best RocksDB can do.
 
 ## This engine
 
-Three candidates, as for RocksDB: 1, 2 and 4 compaction threads (`l1`, `l2`,
-`l4`). Everything else is its default, with a 256 MiB block cache. Its index and
+Four candidates, as for RocksDB: 1, 2 and 4 compaction threads (`l1`, `l2`,
+`l4`), and `l1n`, which is `l1` with its L0 slowdown and stop triggers lifted, the
+same change as in t1n. Everything else is its default, with a 256 MiB block cache. Its index and
 filters are outside that cache, up to 186 MiB more, so its total stays under
-RocksDB's 512. Compaction threads are its only setting that bears on this load
-without a change to the engine.
+RocksDB's 512. Compaction threads and those triggers are its only settings that
+bear on this load without a change to the engine.
 
 ## Jobs
 
 | job | arms and order | jobs | about | hard limit |
 |---|---|---|---|---|
-| dry run | every arm once at a size of seconds, then the 6 candidates twice, the second time in reverse | 1 | 2.6 h | 4.2 h |
-| F100 | ours and tuned in 4 rounds, ours first in rounds 1 and 4; the earlier matched RocksDB once, after round 2 | 5 | 1.7 to 2.4 h | 3 h |
-| F1000 | ours and tuned in the same 4 rounds | 2 | 1.2 h | 2 h |
+| dry run | every arm once at a size of seconds, then the 8 candidates twice, the second time in reverse | 1 | 3.5 h | 5.5 h |
+| F100 | ours and tuned in 4 rounds, ours first in rounds 1 and 5; the earlier matched RocksDB once, as round 3 | 5 | 1.7 to 2.4 h | 3 h |
+| F1000 | ours and tuned in the same 4 rounds | 1 | 1.2 h | 2 h |
 
-About 14 to 17 runner-hours, **17 at most**, one job at a time. The first draft
-said 6 and 3 jobs of 1.5 h: that was the time on the fastest CPU only.
+About 13 to 17 runner-hours, **17 at most**, one job at a time. The first draft
+said 6 and 3 jobs of 1.5 h: that was the time on the fastest CPU only. The
+second said 5 and 2; the two candidates added in review took the time of the
+second F1000 job.
 
 ## Memory
 

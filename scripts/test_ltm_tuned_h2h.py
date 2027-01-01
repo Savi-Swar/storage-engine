@@ -27,6 +27,10 @@ engine, out, d = opt("--engine"), opt("--json"), opt("--dir")
 path = os.path.join(d, engine + "-fillrandom")
 tuning = opt("--rocksdb-tuning", "off")
 arm = "l" + opt("--compaction-threads", "1") if engine == "lsm" else {"off": "m"}.get(tuning, tuning)
+lifted = "--lift-stall-limits" in a
+arm += "n" * lifted
+if arm == env.get("STUB_LATE") and "--keep" not in a:
+    sys.exit(124)
 if "--keep" in a:
     p = os.path.join(d, "rocksdb-fillseq")
     os.makedirs(p)
@@ -53,7 +57,10 @@ json.dump({
         "memtable_mib": int(opt("--memtable-mib")), "cache_mib": int(opt("--cache-mib")),
         "rocksdb_tuning": tuning if engine == "rocksdb" else None,
         "compaction_threads": int(opt("--compaction-threads")) if engine == "lsm" else None,
-        "compression": "none", "compaction": "on"},
+        "compression": "none", "compaction": "on", "stall_limits": "lifted" if lifted else "default"},
+    "engine_stats": {"stalls": 2, "stall_micros": 1500000} if engine == "lsm" else {
+        "dbstats": "\\n** DB Stats **\\nCumulative stall: 00:02:54.927 H:M:S, 26.1 percent\\nInterval stall: 00:00:0.000 H:M:S, 0.0 percent\\n",
+        "cfstats": "x\\nWrite Stall (count): cf-l0-file-count-limit-delays-with-ongoing-compaction: 25, l0-file-count-limit-delays: 35, memtable-limit-stops: 1, pending-compaction-bytes-stops: 0, total-delays: 35, total-stops: 1\\ninterval: 0 total count\\n"},
     "load": {"secs": secs, "writes_per_sec": n / secs, "latency": {"p50_us": 1, "p99_us": 2}},
     "settle_secs": secs / 4, "disk_bytes": n * (20 + v), "verified": {"rows": n},
     "os": {"ru_maxrss_kib": int(json.loads(env.get("STUB_RSS", "{}")).get(arm, 600)) * 1024,
@@ -125,7 +132,8 @@ class Runner:
         return rc
 
 
-RATES = {"t1": 1000, "t2": 1100, "t3": 1050, "l1": 1500, "l2": 1700, "l4": 1600, "m": 800}
+RATES = {"t1": 1000, "t2": 1100, "t3": 1050, "t1n": 1020, "l1": 1500, "l2": 1700, "l4": 1600,
+         "l1n": 1550, "m": 800}
 
 
 @unittest.skipUnless(shutil.which("bash") and sys.platform != "win32", "needs bash")
@@ -174,9 +182,12 @@ class EndToEnd(unittest.TestCase):
         self.assertAlmostEqual(c["mean_rate"]["t2"], 1100)
 
     def test_the_arms_carry_the_settings_of_the_plan(self):
-        full = {x.split()[0]: x for x in self.ran[7:]}
+        full = {x.split()[0]: x for x in self.ran[9:]}
         self.assertIn("--rocksdb-stats off --rocksdb-tuning t3 --cache-mib 512", full["r1-t3"])
         self.assertIn("--compaction-threads 4 --cache-mib 256", full["r2-l4"])
+        self.assertIn("--rocksdb-tuning t1 --cache-mib 512 --lift-stall-limits", full["r1-t1n"])
+        self.assertIn("--compaction-threads 1 --cache-mib 256 --lift-stall-limits", full["r2-l1n"])
+        self.assertEqual(sum("--lift-stall-limits" in x for x in full.values()), 4)
         for x in full.values():
             self.assertIn("--records 72000000 --value-size 100 --threads 8 --seed 1 --memtable-mib 64", x)
 
@@ -229,6 +240,7 @@ class EndToEnd(unittest.TestCase):
         for void in (
             edit(row, lambda r: r["settings"].update(rocksdb_tuning="off")),
             edit(row, lambda r: r["settings"].update(cache_mib=256)),
+            edit(row, lambda r: r["settings"].update(stall_limits="lifted")),
             edit(row, lambda r: r.update(rocksdb_stats="on")),
             edit(row, lambda r: r.update(records=5)),
             edit(row, lambda r: r.update(disk_bytes=P["limit_bytes"])),
@@ -249,6 +261,75 @@ class EndToEnd(unittest.TestCase):
         ):
             self.assertNotEqual(void, [])
 
+    def test_a_run_past_its_time_limit_is_a_kill_and_any_other_failure_is_void(self):
+        with tempfile.TemporaryDirectory() as t:
+            d = Path(t) / "dl"
+            Runner(t).download(d, score.command("F100", 1, "l2", "t2"), [
+                {"out": d, "job": "F100", "OURS": "l2", "TUNED": "t2", "STUB_LATE": "t2"}])
+            c, tsv = {"ours": "l2", "tuned": "t2"}, d / "runs.tsv"
+            # Exit 124 after a second is no time limit.
+            self.assertNotEqual(score.read_job(d, "F100", 1, c)["void"], [])
+            for secs, rc, killed in ((3000, 124, True), (3030, 137, True), (2999, 124, False), (3000, 1, False)):
+                lines = [x.split("\t") for x in tsv.read_text().splitlines()]
+                for x in lines:
+                    if x[0].endswith("-t2"):
+                        x[3], x[5] = str(rc), str(secs)
+                tsv.write_text("\n".join("\t".join(x) for x in lines) + "\n")
+                rec = score.read_job(d, "F100", 1, c)
+                self.assertEqual((rec["killed"] == ["t2"], rec["void"] == []), (killed, killed), (secs, rc))
+
+    def test_the_choice_must_be_the_dry_runs(self):
+        f = self.root / "choice.json"
+        self.assertIsNone(score.chosen())
+        f.write_text('{"ours": "l2", "tuned": "t2"}')
+        self.assertEqual(score.chosen()["tuned"], "t2")
+        for x in ('{"ours": "l2", "tuned": "t3"}', '{"ours": "l4", "tuned": "t2"}'):
+            f.write_text(x)
+            self.assertRaises(SystemExit, score.chosen)
+        f.write_text('{"ours": "l2", "tuned": "t2"}')
+        shutil.copytree(self.root / "dry-run/1", self.root / "dry-run/9")
+        self.addCleanup(shutil.rmtree, self.root / "dry-run/9")
+        self.assertRaises(SystemExit, score.chosen)
+
+    def test_an_exact_tie_goes_to_the_one_named_first(self):
+        d = self.copy("dry-run/1")
+        for rd in (1, 2):
+            for a, b in (("t1", "t2"), ("l1", "l2")):
+                rows = [d / f"choice/rows/r{rd}-{x}.json" for x in (a, b)]
+                x, y = (json.loads(f.read_text()) for f in rows)
+                x["load"] = y["load"]
+                rows[0].write_text(json.dumps(x))
+        c = score.choose(d)
+        self.assertEqual((c["void"], c["ours"], c["tuned"]), ([], "l1", "t1"))
+
+    def test_the_report_names_the_coverage_and_every_runs_stalls(self):
+        (self.root / "choice.json").write_text('{"ours": "l2", "tuned": "t2"}')
+        text = score.table(score.score())
+        self.assertIn("**The F100 jobs drew fewer than 3 CPU models.**", text)
+        self.assertIn("**No F100 job ran on a Xeon.**", text)
+        self.assertIn("S4 compares with one matched run a job, which has no noise floor.", text)
+        self.assertIn("| F100 1 | r1-l2 | 1.5 s, stops 2 |", text)
+        self.assertIn(
+            "| F100 1 | r3-m | 175.0 s, l0-file-count-limit-delays 35, memtable-limit-stops 1 |", text)
+        self.assertEqual(len(re.findall(r" \| r\d-", text)), 9 + 8)
+
+    def test_only_a_void_job_is_replaced_and_only_once(self):
+        (self.root / "choice.json").write_text('{"ours": "l2", "tuned": "t2"}')
+        listing = self.root / "dispatched.txt"
+        keep = listing.read_text()
+        self.addCleanup(listing.write_text, keep)
+        for run in ("20", "21", "22"):
+            shutil.copytree(self.root / "runner/2", self.root / "runner" / run)
+            self.addCleanup(shutil.rmtree, self.root / "runner" / run)
+        for run in ("20", "21"):
+            (self.root / "runner" / run / "void").write_text("x")
+        listing.write_text("F100 1 20\nF100 1 22\n")
+        s = score.score()
+        self.assertEqual(([j["run"] for j in s["jobs"]], [v["run"] for v in s["void"]]), (["22"], ["20"]))
+        for text in ("F100 1 2\nF100 1 22\n", "F100 1 20\nF100 1 21\nF100 1 22\n"):
+            listing.write_text(text)
+            self.assertRaises(SystemExit, score.score)
+
     def test_a_killed_candidate_is_out_and_the_default_stops_the_study(self):
         for arm, rocks in (("t2", True), ("l2", False), ("l1", False)):
             with self.subTest(arm), tempfile.TemporaryDirectory() as t:
@@ -262,7 +343,7 @@ class EndToEnd(unittest.TestCase):
                 # A kill makes job.sh exit 1; the study reads the files.
                 c = score.choose(d)
                 self.assertEqual(c["void"], [])
-                self.assertEqual(c["out"], {arm: "killed at the limit"})
+                self.assertEqual(c["out"], {arm: "killed at a limit"})
                 self.assertEqual(bool(c["stop"]), arm == "l1")
                 want = {"t2": ("l2", "t3"), "l2": ("l4", "t2"), "l1": (None, None)}[arm]
                 self.assertEqual((c["ours"], c["tuned"]), want)
@@ -347,6 +428,14 @@ def job(j, i, ours, tuned, cpu="AMD EPYC X", noise=0.0, settled=1.0, matched=2.0
     return {**rec, **extra}
 
 
+class Medians(unittest.TestCase):
+    def test_the_matched_ratio_uses_the_median_of_four(self):
+        runs = job("F100", 1, 1.0, 1.0)["runs"]
+        for r, x in zip([r for r in runs if r["arm"] == "l2"], (1.0, 1.0, 1.2, 4.0)):
+            r["rate"] = x
+        self.assertAlmostEqual(score.over_matched(runs, "l2"), 1.1 / 0.5)
+
+
 class Claims(unittest.TestCase):
     def recs(self, **over):
         r = {(j, i): job(j, i, 1.6, 1.0) for j, i in map(tuple, P["order"])}
@@ -367,6 +456,10 @@ class Claims(unittest.TestCase):
     def test_a_lead_inside_the_noise_misses_the_primary(self):
         c = score.claims(self.recs(j2=job("F100", 2, 1.10, 1.0, noise=0.2)), "l2")
         self.assertEqual(c["P"], "missed")
+
+    def test_the_bounds_themselves_pass(self):
+        at = {(j, i): job(j, i, 1.5, 1.0, matched=1.5, own_memory_mib=1200) for j, i in map(tuple, P["order"])}
+        self.assertEqual(set(score.claims(at, "l2").values()), {"held"})
 
     def test_one_order_alone_is_not_enough(self):
         x = job("F100", 2, 1.6, 1.0)
@@ -438,7 +531,12 @@ class Dispatch(unittest.TestCase):
             root = Path(t)
             study = root / "study"
             shutil.copytree(DIR, study, ignore=shutil.ignore_patterns("runner", "dry-run", "scored*"))
+            d = study / "dry-run/1"
+            slow = {"STUB_RATES": json.dumps({**RATES, "t3": 1200})}
+            Runner(root / "r").download(d, score.command("dry"), [
+                {"out": d / "toy", "job": "toy", **slow}, {"out": d / "choice", "job": "choice", **slow}])
             (study / "choice.json").write_text('{"ours": "l2", "tuned": "t3"}')
+            (study / ".gitignore").write_text("*.log\n")
             (study / "dispatched.txt").write_text("")
             for name, text in (("offload", FAKE_OFFLOAD), ("gh", """#!/bin/bash
 echo '{"status": "completed", "conclusion": "failure", "createdAt": "2027-01-01T00:00:00Z", "updatedAt": "2027-01-01T01:00:00Z"}'
@@ -447,17 +545,32 @@ echo '{"status": "completed", "conclusion": "failure", "createdAt": "2027-01-01T
                 (root / name).chmod(0o755)
             env = {**os.environ, "OFFLOAD": str(root / "offload"), "GH": str(root / "gh"),
                    "OFFLOAD_DIR": str(root / "dl"), "FAKE": t, "FAKE_LOST": "503", "LTM_PAUSE": "0"}
-            r = subprocess.run([sys.executable, "-I", "-B", str(study / "dispatch.py"), "scored"],
-                               env=env, capture_output=True, text=True)
+            env = {k: v for k, v in env.items() if not k.startswith("GIT_")}
+            go = lambda: subprocess.run([sys.executable, "-I", "-B", str(study / "dispatch.py"), "scored"],
+                                        env=env, capture_output=True, text=True)
+            git = lambda *a: subprocess.run(
+                ["git", "-C", str(study), "-c", "user.name=t", "-c", "user.email=t@t", *a],
+                env=env, check=True, capture_output=True)
+            # Nothing goes out until the choice and the whole dry run are committed.
+            git("init", "-q")
+            for add in (["choice.json"], ["dry-run"], ["-f", "dry-run"]):
+                self.assertIn("commit choice.json and dry-run/ first", go().stderr)
+                git("add", *add)
+                git("commit", "-qm", "x")
+            (study / "choice.json").write_text('{"ours": "l2",  "tuned": "t3"}')
+            self.assertIn("commit choice.json and dry-run/ first", go().stderr)
+            git("checkout", "--", "choice.json")
+            self.assertFalse((root / "calls").exists())
+            r = go()
             self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
             lines = [x.split() for x in (study / "dispatched.txt").read_text().splitlines()]
             # Every job is void here, so the first one is replaced, once.
             self.assertEqual([[j, int(i)] for j, i, _ in lines], [*P["order"], ["F100", 1]])
             calls = (root / "calls").read_text().splitlines()
             kinds = [c.split()[0] for c in calls]
-            self.assertEqual(kinds, ["-n", "wait"] * 8)
-            self.assertIn(f"-n -t 120 Savi-Swar/storage-engine {P['pin']} echo ", calls[4])
-            self.assertIn("JOB=F1000 IDX=1 OURS=l2 TUNED=t3 bash", calls[4])
+            self.assertEqual(kinds, ["-n", "wait"] * 7)
+            self.assertIn(f"-n -t 120 Savi-Swar/storage-engine {P['pin']} echo ", calls[10])
+            self.assertIn("JOB=F1000 IDX=1 OURS=l2 TUNED=t3 bash", calls[10])
             note = json.loads((study / "runner/503/no-artifact.json").read_text())
             self.assertEqual((note["run"], note["seconds"]), ("503", 3600))
 
@@ -476,11 +589,12 @@ class Constants(unittest.TestCase):
         for j in ("F100", "F1000"):
             s = P["jobs"][j]["schedule"].replace("OURS", "$OURS").replace("TUNED", "$TUNED")
             self.assertIn(f'SCHEDULE="{s}"', self.sh)
-        self.assertIn("`t1 l1 t2 l2 t3 l4`, then the reverse", self.text)
+        self.assertIn("`t1 l1 t2 l2 t3 l4 t1n l1n`, then the reverse", self.text)
+        self.assertIn(f'TMO={P["run_seconds"]}\n', self.sh)
 
     def test_the_numbers_are_the_texts(self):
         for c, p in P["probability"].items():
-            self.assertRegex(self.text, rf"(?m)^\| \**{c}\** \|.*\| \**{p}%\** \|$")
+            self.assertRegex(self.text, rf"(?m)^\| \**{c}\** \|.*\| \**{p}%\**(, if it runs)? \|$")
         names = {"F100": "F100", "F1000": "F1000"}
         order = ", ".join(f"{names[j]} {i}" for j, i in P["order"])
         flat = " ".join(self.text.split())
@@ -503,7 +617,12 @@ class Constants(unittest.TestCase):
         shared, off = (dict(re.findall(r'\("(\w+)",\s*"([^"]+)"\)', body.split(f"let {n} = [")[1].split("];")[0]))
                        for n in ("common", "off"))
         self.assertEqual(len(shared), len(off))
+        limits, lifted = (re.findall(r'"(\d+)"', body.split(f"let {n} = [")[1].split("];")[0])
+                          for n in ("limits", "lifted"))
+        four = ["level0_slowdown_writes_trigger", "level0_stop_writes_trigger",
+                "soft_pending_compaction_bytes_limit", "hard_pending_compaction_bytes_limit"]
         for arm, want in P["options"].items():
+            self.assertEqual([want[k] for k in four], lifted if arm.endswith("n") else limits)
             for k, v in (off if arm == "m" else shared).items():
                 self.assertEqual(want[k], v, (arm, k))
         own = re.findall(r'\(\s*"(off|t\d)",\s*\[([^\]]+)\],\s*"(\w+)",?\s*\)', body)
@@ -513,6 +632,8 @@ class Constants(unittest.TestCase):
             want = P["options"]["m" if arm == "off" else arm]
             self.assertEqual([want[n] for n in names], re.findall(r'"([^"]+)"', values))
             self.assertEqual(want["compaction_style"], f"kCompactionStyle{style}")
+        t1, t1n = P["options"]["t1"], P["options"]["t1n"]
+        self.assertEqual({k for k in t1 if t1[k] != t1n[k]}, set(four))
 
     def test_the_limit_proof_and_launcher_are_the_closed_studys(self):
         old = (OLD / "job.sh").read_text()
@@ -525,7 +646,7 @@ class Constants(unittest.TestCase):
             self.assertIn(part.strip(), self.sh)
 
     def test_the_command_fits_a_dispatch(self):
-        for c in (score.command("dry"), score.command("F1000", 2, "l4", "t3")):
+        for c in (score.command("dry"), score.command("F1000", 1, "l1n", "t1n")):
             self.assertLess(len(c), 60000)
 
 

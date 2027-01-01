@@ -224,8 +224,9 @@ def run_problems(d, name, arm, job, j, cg, row):
     for k, w in {
         "memtable_mib": 8 if small else P["memtable_mib"],
         "cache_mib": cache // 16 if small else cache,
-        "rocksdb_tuning": {"l": None, "m": "off"}.get(arm[0], arm),
-        "compaction_threads": None if rocks else int(arm[1:]),
+        "rocksdb_tuning": {"l": None, "m": "off"}.get(arm[0], arm.rstrip("n")),
+        "compaction_threads": None if rocks else int(arm[1:].rstrip("n")),
+        "stall_limits": "lifted" if arm.endswith("n") else "default",
         "compression": "none",
         "compaction": "on",
     }.items():
@@ -249,6 +250,29 @@ def own_memory(cg, row):
     xs.append(kib * 1024 if isinstance(kib, int) else None)
     xs = [x for x in xs if isinstance(x, int)]
     return max(xs) if xs else None
+
+
+def stalls(row):
+    """What a run's own counters say about writers held up: RocksDB's stall
+    seconds and its delays and stops by cause; this engine's full stops (it
+    does not count its 1 ms slowdowns)."""
+    e = row.get("engine_stats") or {}
+    if row["engine"] == "lsm":
+        if "stall_micros" not in e:
+            return None
+        n = e["stalls"]
+        return {"secs": e["stall_micros"] / 1e6, "counts": {"stops": n} if n else {}}
+    t = re.search(r"^Cumulative stall: (\d+):(\d+):([\d.]+) H:M:S", e.get("dbstats", ""), re.M)
+    line = re.search(r"^Write Stall \(count\): (cf-.*)$", e.get("cfstats", ""), re.M)
+    if not t or not line:
+        return None
+    # "cf-" counts are parts of the same cause's count; the totals are sums.
+    counts = {
+        k: int(n)
+        for k, n in re.findall(r"([\w-]+): (\d+)", line.group(1))
+        if not k.startswith(("cf-", "total-")) and n != "0"
+    }
+    return {"secs": int(t[1]) * 3600 + int(t[2]) * 60 + float(t[3]), "counts": counts}
 
 
 def read_runs(d, job, ours="", tuned=""):
@@ -276,12 +300,16 @@ def read_runs(d, job, ours="", tuned=""):
         if bad:
             r.update(state="void", why=bad)
         elif line["rc"] != "0" or row is None:
+            # `timeout` ends a run with 124, or 137 if it had to insist.
+            late = line["rc"] in ("124", "137") and int(line["secs"]) >= P["run_seconds"]
             r.update(
-                state="killed" if oom else "failed", why=[f"exit code {line['rc']}"]
+                state="killed" if oom or late else "failed",
+                why=[f"over {P['run_seconds']} s" if late and not oom else f"exit code {line['rc']}"],
             )
         else:
             n, secs, settle = row["records"], row["load"]["secs"], row["settle_secs"]
             r.update(state="ok", rate=n / secs, settled=n / (secs + settle))
+            r["stalls"] = stalls(row)
     return out
 
 
@@ -344,7 +372,7 @@ def choose(d):
     stop = P["own_memory_stop_mib"] * MIB
     for a, rs in by_arm.items():
         if any(r["state"] == "killed" for r in rs):
-            out["out"][a] = "killed at the limit"
+            out["out"][a] = "killed at a limit"
         elif a in P["ours"] and max(r["own_memory"] for r in rs) > stop:
             out["out"][a] = f"own memory over {P['own_memory_stop_mib']} MiB"
     if P["ours"][0] in out["out"]:
@@ -380,8 +408,17 @@ def dispatched():
 
 
 def chosen():
+    """choice.json, or None. It must be what the one dry run here gives."""
     c = read_json_whole(HERE / "choice.json")
-    return c if c and c.get("ours") and c.get("tuned") else None
+    if not (c and c.get("ours") and c.get("tuned")):
+        return None
+    dry = sorted(HERE.glob("dry-run/*"))
+    if len(dry) != 1:
+        raise SystemExit(f"{len(dry)} dry runs beside choice.json, not 1")
+    again = choose(dry[0])
+    if again["void"] or [c[k] for k in ("ours", "tuned")] != [again[k] for k in ("ours", "tuned")]:
+        raise SystemExit("choice.json is not what the dry run gives")
+    return c
 
 
 def spread(xs):
@@ -406,6 +443,12 @@ def compare(runs, ours, tuned, key):
         "faster": all(x > 1 + floor for x in ratios.values()),
         "slower": all(x < 1 - floor for x in ratios.values()),
     }
+
+
+def over_matched(runs, ours):
+    """The median of ours' rates over the job's one matched run."""
+    m = next(r["rate"] for r in runs if r["arm"] == "m")
+    return statistics.median(r["rate"] for r in runs if r["arm"] == ours) / m
 
 
 def read_job(d, job, idx, c):
@@ -441,7 +484,7 @@ def read_job(d, job, idx, c):
         rec["settled"] = compare(runs, ours, tuned, "settled")
     m = [r for r in runs if r["arm"] == "m"]
     if m and not {ours, "m"} & set(rec["killed"]):
-        rec["over_matched"] = statistics.median(r["rate"] for r in mine) / m[0]["rate"]
+        rec["over_matched"] = over_matched(runs, ours)
     return rec
 
 
@@ -488,7 +531,11 @@ def score():
     if c is None:
         raise SystemExit("no choice.json with both candidates")
     recs, void = {}, []
-    for job, idx, run in dispatched():
+    listed = dispatched()
+    jobs = [(j, i) for j, i, _ in listed]
+    if len(jobs) - len(set(jobs)) > P["replacements"]:
+        raise SystemExit("more jobs were replaced than the rules allow")
+    for job, idx, run in listed:
         d = HERE / "runner" / run
         if not d.exists():
             continue
@@ -496,8 +543,9 @@ def score():
         if rec["void"]:
             void.append(rec)
         # A replacement comes later in the list and takes the void job's place.
-        if (job, idx) not in recs or recs[job, idx]["void"]:
-            recs[job, idx] = rec
+        if (job, idx) in recs and not recs[job, idx]["void"]:
+            raise SystemExit(f"{job} {idx} was measured and then run again")
+        recs[job, idx] = rec
     cpus = [r["cpu"] for (j, _), r in sorted(recs.items()) if j == "F100" and not r["void"]]
     return {
         "ours": c["ours"],
@@ -517,7 +565,7 @@ def score():
 def used_minutes():
     """Runner minutes of every collected run, the dry runs included."""
     total = 0.0
-    for d in sorted([*HERE.glob("dry-run/*"), *HERE.glob("runner/*")]):
+    for d in sorted([*HERE.glob("dry-run*/*"), *HERE.glob("runner/*")]):
         m = minutes(d)
         if m is None:
             raise SystemExit(f"{d} has no run time")
@@ -551,6 +599,13 @@ def next_job():
     return "the ceiling leaves no room" if todo else "every job is done"
 
 
+def stall_cell(r):
+    x = r.get("stalls")
+    if x is None:
+        return "not recorded"
+    return ", ".join([up(x["secs"], 1) + " s", *(f"{k} {n}" for k, n in x["counts"].items())])
+
+
 def table(s):
     out = [
         f"Ours is `{s['ours']}`, tuned RocksDB is `{s['tuned']}`. Ratios are ours over "
@@ -576,6 +631,25 @@ def table(s):
         out.append(f"| {r['job']} {r['idx']} | {r['cpu']} | " + " | ".join(cells) + " |")
     out += ["", "| claim | probability | result |", "|---|---|---|"]
     out += [f"| {c} | {P['probability'][c]}% | {v} |" for c, v in s["claims"].items()]
+    cov = s["coverage"]
+    out += ["", f"F100 CPU models: {', '.join(cov['models']) or 'none'}."]
+    if cov["under_3_models"]:
+        out.append("**The F100 jobs drew fewer than 3 CPU models.**")
+    if cov["no_xeon"]:
+        out.append("**No F100 job ran on a Xeon.**")
+    out += [
+        "S4 compares with one matched run a job, which has no noise floor.",
+        "",
+        "Time writers were held up, by each engine's own counters over the whole run. "
+        "This engine counts full stops only, not its 1 ms slowdowns.",
+        "",
+        "| job | run | held up |",
+        "|---|---|---|",
+    ]
+    for r in s["jobs"]:
+        for x in r.get("runs", []):
+            if x["state"] == "ok":
+                out.append(f"| {r['job']} {r['idx']} | {x['run']} | {stall_cell(x)} |")
     return "\n".join(out) + "\n"
 
 

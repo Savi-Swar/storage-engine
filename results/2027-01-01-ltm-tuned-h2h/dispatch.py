@@ -87,13 +87,30 @@ def dry():
     done = sorted(HERE.glob("dry-run/*"))
     if done:
         raise SystemExit(f"a dry run is here already: {done[0].name}")
+    # A void one is moved to dry-run-void/ with the addendum that explains it.
+    if len(list(HERE.glob("dry-run-void/*"))) > 1:
+        raise SystemExit("the one repeat of the dry run is used up")
     run = send(score.P["dry_minutes"], score.command("dry"))
     say(f"dry run dispatched as {run}")
     collect(run, HERE / "dry-run" / run)
     return score.main(["--choose", f"dry-run/{run}"])
 
 
+def committed():
+    """Refuse unless HEAD holds the choice and the whole dry run as they are
+    here (--ignored, because *.log is ignored in this repository)."""
+    git = ["git", "-C", str(HERE)]
+    paths = ["--", "choice.json", "dry-run"]
+    held = subprocess.run([*git, "ls-files", *paths], capture_output=True, text=True)
+    left = subprocess.run(
+        [*git, "status", "--porcelain", "--ignored", *paths], capture_output=True, text=True
+    )
+    if held.returncode or left.returncode or "choice.json" not in held.stdout.split() or left.stdout:
+        raise SystemExit(f"commit choice.json and dry-run/ first: {left.stdout or held.stderr}")
+
+
 def scored():
+    committed()
     while True:
         for _, _, run in score.dispatched():
             if score.minutes(HERE / "runner" / run) is None:
