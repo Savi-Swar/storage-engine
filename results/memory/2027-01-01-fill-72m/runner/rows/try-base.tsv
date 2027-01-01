@@ -1,0 +1,5 @@
+phase	secs	records	resident	live	small	block	large	cache_used	unflushed	L0	live_tables	open_tables	dead_open	dead_disk	compactions
+load	0	703	0	0	0	0	0	0	0	0	0	0	0	0	0
+load	1	614255	93	20	20	0	0	0	4	2	2	0	0	0	0
+read	2	1000000	212	141	2	132	8	131	0	0	2	5	4	127	1
+read	3	1000000	335	263	3	249	11	249	0	0	2	6	4	127	1

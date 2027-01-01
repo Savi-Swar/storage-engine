@@ -1,0 +1,59 @@
+repo Savi-Swar/storage-engine commit 4edad56b9cfd200aad01ed1bdb065d93a14a3217
+runner x86_64 nproc 4 mem 15G
+cmd: export HEAD_SHA=4edad56b9cfd200aad01ed1bdb065d93a14a3217 SIZE=full; bash results/memory/2027-01-01-fill-72m/fill.sh
+---
+Model name:                              Intel(R) Xeon(R) 6975P-C
+== try-base rc 0 at 70 s
+read	3	1000000	335	263	3	249	11	249	0	0	2	6	4	127	1
+== try-head rc 0 at 74 s
+read	3	1000000	322	261	3	249	9	249	0	0	2	2	0	0	1
+grep: /home/runner/work/_temp/offload/rows/try-stop.tsv: No such file or directory
+results/memory/2027-01-01-fill-72m/fill.sh: line 25: [: : integer expression expected
+results/memory/2027-01-01-fill-72m/fill.sh: line 32:  4726 Killed                  sudo -n bash -c 'echo $$ > "$1/cgroup.procs" && exec setpriv --reuid "$2" --regid "$3" --init-groups "${@:4}"' _ "$g" "$(id -u)" "$(id -g)" timeout 1500 "/tmp/target-$b/release/examples/memgrowth" "$DB/db" "$records" 100 1000 > "$OUT/rows/$n.tsv" 2> "$OUT/rows/$n.err"
+== try-stop rc 137 at 92 s
+settle	17	8000000	351	275	3	256	15	256	0	5	20	2	0	0	9
+== 1-base rc 0 at 395 s
+read	302	72000000	1775	1349	4	256	1089	256	0	0	141	975	844	46775	150
+== 2-head rc 0 at 688 s
+read	292	72000000	824	446	4	256	186	256	0	0	141	141	0	0	146
+== 3-head rc 0 at 983 s
+read	293	72000000	821	446	4	256	186	256	0	0	141	141	0	0	144
+== 4-base rc 0 at 1284 s
+read	300	72000000	1782	1346	4	256	1086	256	0	0	141	970	840	46612	148
+== 5-base rc 0 at 1582 s
+read	297	72000000	1742	1362	4	256	1102	256	0	0	141	984	855	47421	148
+== 6-head rc 0 at 1881 s
+read	297	72000000	815	446	4	256	186	256	0	0	141	141	0	0	150
+grep: /home/runner/work/_temp/offload/rows/small-1-base.tsv: No such file or directory
+results/memory/2027-01-01-fill-72m/fill.sh: line 25: [: : integer expression expected
+results/memory/2027-01-01-fill-72m/fill.sh: line 32:  5338 Killed                  sudo -n bash -c 'echo $$ > "$1/cgroup.procs" && exec setpriv --reuid "$2" --regid "$3" --init-groups "${@:4}"' _ "$g" "$(id -u)" "$(id -g)" timeout 1500 "/tmp/target-$b/release/examples/memgrowth" "$DB/db" "$records" 100 1000 > "$OUT/rows/$n.tsv" 2> "$OUT/rows/$n.err"
+== small-1-base rc 137 at 2131 s
+settle	249	72000000	1174	1083	4	256	823	256	0	20	151	784	780	41709	123
+grep: /home/runner/work/_temp/offload/rows/small-2-head.tsv: No such file or directory
+results/memory/2027-01-01-fill-72m/fill.sh: line 25: [: : integer expression expected
+results/memory/2027-01-01-fill-72m/fill.sh: line 32:  6139 Killed                  sudo -n bash -c 'echo $$ > "$1/cgroup.procs" && exec setpriv --reuid "$2" --regid "$3" --init-groups "${@:4}"' _ "$g" "$(id -u)" "$(id -g)" timeout 1500 "/tmp/target-$b/release/examples/memgrowth" "$DB/db" "$records" 100 1000 > "$OUT/rows/$n.tsv" 2> "$OUT/rows/$n.err"
+== small-2-head rc 137 at 2379 s
+settle	246	72000000	400	281	3	256	21	256	0	9	145	4	0	0	125
+grep: /home/runner/work/_temp/offload/rows/small-3-head.tsv: No such file or directory
+results/memory/2027-01-01-fill-72m/fill.sh: line 25: [: : integer expression expected
+results/memory/2027-01-01-fill-72m/fill.sh: line 32:  6936 Killed                  sudo -n bash -c 'echo $$ > "$1/cgroup.procs" && exec setpriv --reuid "$2" --regid "$3" --init-groups "${@:4}"' _ "$g" "$(id -u)" "$(id -g)" timeout 1500 "/tmp/target-$b/release/examples/memgrowth" "$DB/db" "$records" 100 1000 > "$OUT/rows/$n.tsv" 2> "$OUT/rows/$n.err"
+== small-3-head rc 137 at 2622 s
+settle	240	72000000	385	281	3	256	21	256	0	20	151	4	0	0	123
+grep: /home/runner/work/_temp/offload/rows/small-4-base.tsv: No such file or directory
+results/memory/2027-01-01-fill-72m/fill.sh: line 25: [: : integer expression expected
+results/memory/2027-01-01-fill-72m/fill.sh: line 32:  7715 Killed                  sudo -n bash -c 'echo $$ > "$1/cgroup.procs" && exec setpriv --reuid "$2" --regid "$3" --init-groups "${@:4}"' _ "$g" "$(id -u)" "$(id -g)" timeout 1500 "/tmp/target-$b/release/examples/memgrowth" "$DB/db" "$records" 100 1000 > "$OUT/rows/$n.tsv" 2> "$OUT/rows/$n.err"
+== small-4-base rc 137 at 2878 s
+settle	254	72000000	1190	1112	4	256	852	256	0	8	145	808	804	43047	124
+grep: /home/runner/work/_temp/offload/rows/small-5-base.tsv: No such file or directory
+results/memory/2027-01-01-fill-72m/fill.sh: line 25: [: : integer expression expected
+results/memory/2027-01-01-fill-72m/fill.sh: line 32:  8540 Killed                  sudo -n bash -c 'echo $$ > "$1/cgroup.procs" && exec setpriv --reuid "$2" --regid "$3" --init-groups "${@:4}"' _ "$g" "$(id -u)" "$(id -g)" timeout 1500 "/tmp/target-$b/release/examples/memgrowth" "$DB/db" "$records" 100 1000 > "$OUT/rows/$n.tsv" 2> "$OUT/rows/$n.err"
+== small-5-base rc 137 at 3129 s
+settle	250	72000000	1156	1065	4	256	805	256	0	20	151	761	758	40780	122
+grep: /home/runner/work/_temp/offload/rows/small-6-head.tsv: No such file or directory
+results/memory/2027-01-01-fill-72m/fill.sh: line 25: [: : integer expression expected
+results/memory/2027-01-01-fill-72m/fill.sh: line 11:  9406 Killed                  sudo -n bash -c 'echo $$ > "$1/cgroup.procs" && exec setpriv --reuid "$2" --regid "$3" --init-groups "${@:4}"' _ "$g" "$(id -u)" "$(id -g)" timeout 1500 "/tmp/target-$b/release/examples/memgrowth" "$DB/db" "$records" 100 1000 > "$OUT/rows/$n.tsv" 2> "$OUT/rows/$n.err"
+== small-6-head rc 137 at 3373 s
+settle	242	72000000	383	277	3	256	18	256	0	18	150	4	0	0	124
+--- reaped 0 process(es) left in the command's group
+--- alive after the group kill: 0
+--- rc=0 seconds=3374
