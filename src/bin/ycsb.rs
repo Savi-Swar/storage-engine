@@ -159,6 +159,13 @@ struct Args {
     /// `--memtable-mib` and `--cache-mib`.
     #[arg(long, default_value = "off", value_parser = ["off", "t1", "t2", "t3"])]
     rocksdb_tuning: String,
+    /// fillseq and fillrandom only: compaction runs, but its backlog never
+    /// slows or stops a writer. Both engines lose their L0 slowdown and stop
+    /// triggers, and RocksDB its two pending-compaction limits, as its wiki's
+    /// page on write stalls offers. A writer still waits when too many
+    /// memtables are unflushed.
+    #[arg(long, default_value_t = false)]
+    lift_stall_limits: bool,
     /// fillseq and fillrandom only: no compaction, and no slowdown or stop
     /// for a deep L0, in either engine. Memtables are still flushed, and a
     /// writer still waits when too many are unflushed. The load then
@@ -292,6 +299,8 @@ fn lsm_options(args: &Args) -> lsm::Options {
         // No number of L0 files reaches these, and nothing but L0's count
         // starts a compaction of a tree that is all L0.
         opts.l0_compaction_trigger = usize::MAX;
+    }
+    if args.no_compaction || args.lift_stall_limits {
         opts.l0_slowdown_trigger = usize::MAX;
         opts.l0_stop_trigger = usize::MAX;
     }
@@ -418,8 +427,8 @@ mod rocks {
 
     /// `--rocksdb-tuning`: the setup RocksDB's own sources advise for many
     /// writers and a database larger than memory, over the options `open`
-    /// has set. The L0 slowdown and stop triggers stay at RocksDB's
-    /// defaults (20 and 36), which `open` names.
+    /// has set. The L0 slowdown and stop triggers are `open`'s: RocksDB's
+    /// defaults (20 and 36), or none with `--lift-stall-limits`.
     fn tune(opts: &mut Options, bbo: &mut BlockBasedOptions, args: &Args) {
         let budget = 4 * (args.memtable_mib << 20);
         match args.rocksdb_tuning.as_str() {
@@ -487,6 +496,8 @@ mod rocks {
         opts.set_max_open_files(1000);
         if args.no_compaction {
             opts.set_disable_auto_compactions(true);
+        }
+        if args.no_compaction || args.lift_stall_limits {
             opts.set_level_zero_slowdown_writes_trigger(i32::MAX);
             opts.set_level_zero_stop_writes_trigger(i32::MAX);
             // 0 turns each limit off.
@@ -1810,6 +1821,7 @@ fn one_fill(args: &Args, wl: &str, run_index: usize) {
             "rocksdb": (args.engine == "rocksdb").then_some(ROCKSDB_VERSION),
             "rocksdb_tuning": (args.engine == "rocksdb").then_some(args.rocksdb_tuning.as_str()),
             "compaction": if args.no_compaction { "off" } else { "on" },
+            "stall_limits": if args.no_compaction || args.lift_stall_limits { "lifted" } else { "default" },
         },
         "user_bytes": user_bytes,
         "load": {
@@ -1902,19 +1914,20 @@ fn existing_misuse(args: &Args, wl: &str) -> Option<String> {
     existing_missing(&args.engine, &db_path(args, wl))
 }
 
-/// Why `--rocksdb-tuning` does not fit the run: only a fill's row records
-/// it, and only RocksDB has it.
+/// Why `--rocksdb-tuning` or `--lift-stall-limits` does not fit the run: only
+/// a fill's row records them, and only RocksDB has the first.
 fn tuning_misuse(args: &Args, workloads: &[&str]) -> Option<String> {
-    if args.rocksdb_tuning == "off" {
-        return None;
-    }
-    if args.engine != "rocksdb" {
+    let tuned = args.rocksdb_tuning != "off";
+    if tuned && args.engine != "rocksdb" {
         return Some("--rocksdb-tuning is for --engine rocksdb".into());
     }
+    let flag = match (tuned, args.lift_stall_limits) {
+        (true, _) => "--rocksdb-tuning",
+        (_, true) => "--lift-stall-limits",
+        _ => return None,
+    };
     let wl = workloads.iter().find(|w| !w.starts_with("fill"))?;
-    Some(format!(
-        "--rocksdb-tuning is for fillseq and fillrandom, not {wl}"
-    ))
+    Some(format!("{flag} is for fillseq and fillrandom, not {wl}"))
 }
 
 fn one_workload(args: &Args, wl: &str, run_index: usize) {
@@ -2535,9 +2548,13 @@ mod tests {
                 "Universal",
             ),
         ];
-        for (tuning, values, style) in own {
+        // L0 slowdown, L0 stop, pending compaction's soft and hard limits
+        let limits = ["20", "36", "68719476736", "274877906944"];
+        let lifted = ["2147483647", "2147483647", "0", "0"];
+        let runs = own.into_iter().map(|o| (o, limits));
+        for ((tuning, values, style), limits) in runs.chain([(own[1], lifted)]) {
             let dir = tempfile::tempdir().unwrap();
-            let args = Args::parse_from([
+            let mut args = Args::parse_from([
                 "ycsb",
                 "--engine",
                 "rocksdb",
@@ -2546,6 +2563,7 @@ mod tests {
                 "--rocksdb-tuning",
                 tuning,
             ]);
+            args.lift_stall_limits = limits == lifted;
             let store = open_store("rocksdb", dir.path(), &args);
             for i in 0..200u8 {
                 store.put(&[b'k', i], &[i; 100]);
@@ -2592,8 +2610,10 @@ mod tests {
                     },
                 ),
                 ("write_buffer_size", "67108864"),
-                ("level0_slowdown_writes_trigger", "20"),
-                ("level0_stop_writes_trigger", "36"),
+                ("level0_slowdown_writes_trigger", limits[0]),
+                ("level0_stop_writes_trigger", limits[1]),
+                ("soft_pending_compaction_bytes_limit", limits[2]),
+                ("hard_pending_compaction_bytes_limit", limits[3]),
                 ("compression", "kNoCompression"),
             ]);
             for (k, v) in want {
@@ -3023,6 +3043,11 @@ mod tests {
             "{s}"
         );
         assert_eq!(on["settings"]["compaction"], "on");
+        assert_eq!(on["settings"]["stall_limits"], "default");
+        let lifted = fill_row("lsm", &["--lift-stall-limits"]);
+        assert_eq!(lifted["settings"]["stall_limits"], "lifted");
+        assert_eq!(lifted["settings"]["compaction"], "on");
+        assert!(lifted["engine_stats"]["compactions"].as_u64().unwrap() > 0);
 
         let off = fill_row("lsm", &["--no-compaction"]);
         let s = &off["engine_stats"];
@@ -4303,6 +4328,29 @@ mod tests {
         );
         assert_eq!(tuning_misuse(&parse("lsm", "off"), &["a"]), None);
         assert_eq!(Args::parse_from(["ycsb"]).rocksdb_tuning, "off");
+        let lifted = Args::parse_from(["ycsb", "--lift-stall-limits"]);
+        assert_eq!(tuning_misuse(&lifted, &["fillrandom"]), None);
+        assert_eq!(
+            tuning_misuse(&lifted, &["a"]).unwrap(),
+            "--lift-stall-limits is for fillseq and fillrandom, not a"
+        );
+    }
+
+    /// `--lift-stall-limits` takes this engine's two L0 triggers away and
+    /// leaves compaction itself alone.
+    #[test]
+    fn lifted_stall_limits_leave_compaction_on() {
+        let (d, l) = (
+            lsm_options(&Args::parse_from(["ycsb"])),
+            lsm_options(&Args::parse_from(["ycsb", "--lift-stall-limits"])),
+        );
+        assert_eq!((d.l0_slowdown_trigger, d.l0_stop_trigger), (20, 36));
+        assert_eq!(
+            (l.l0_slowdown_trigger, l.l0_stop_trigger),
+            (usize::MAX, usize::MAX)
+        );
+        assert_eq!(l.l0_compaction_trigger, d.l0_compaction_trigger);
+        assert!(!l.disable_auto_compaction);
     }
 
     #[test]
