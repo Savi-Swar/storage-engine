@@ -1,0 +1,15 @@
+path /ltm-12394-r1-o-l-C1000
+memory_max 201326592
+memory_swap_max 0
+boot_id 9dd8c319-02f1-49ed-93e2-3232a9e04d12
+memory_peak 201326592
+swap_peak 0
+events_low 0
+events_high 0
+events_max 3912
+events_oom 0
+events_oom_kill 0
+events_oom_group_kill 0
+events_sock_throttled 0
+stat_anon 638976
+stat_file 158957568

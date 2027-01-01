@@ -980,6 +980,14 @@ scripts/bench.sh 3 1000000 1000000 8    # full A-F x {lsm, rocksdb} x 3 runs -> 
 Single process per node; no compression tuning; the YCSB pass above is
 noisy (only C's gap is outside run-to-run noise) and its records do not
 name the commit they ran.
+The memory this engine holds grows as it writes, and it needs more than RocksDB
+does. A comparison on data larger than memory was stopped before any scored
+run for that reason. With the process limited to 1.5 GiB, a random fill of
+72,000,000 records of 100 B took this engine past the limit and the kernel
+killed it; RocksDB finished the same fill, peaking at 559 MiB. An earlier try
+at 1 GiB was stopped when a fill of 1000 B records reached 870 MiB, against
+378 MiB for RocksDB. Each figure is from one unscored run
+([outcome](results/2027-01-01-ltm-fsync-h2h-1536m/prediction.md#outcome)).
 Row holds are advice kept in the shard leader's memory: a leader change
 drops them without telling their owners, who must ask the new leader
 again if they want their turn back. Prewrite still decides, so a lost

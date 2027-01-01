@@ -1,0 +1,40 @@
+2027/01/01-01:45:28.230484 7752 RocksDB version: 8.10.0
+2027/01/01-01:45:28.230535 7752                         Options.paranoid_checks: 1
+2027/01/01-01:45:28.230537 7752        Options.verify_sst_unique_id_in_manifest: 1
+2027/01/01-01:45:28.230541 7752                               Options.use_fsync: 0
+2027/01/01-01:45:28.230565 7752             Options.manual_wal_flush: 0
+2027/01/01-01:45:28.230572 7752             Options.max_background_jobs: 2
+2027/01/01-01:45:28.230579 7752                          Options.bytes_per_sync: 0
+2027/01/01-01:45:28.230579 7752                      Options.wal_bytes_per_sync: 0
+2027/01/01-01:45:28.230599 7752 Compression algorithms supported:
+2027/01/01-01:45:28.230605 7752 Fast CRC32 supported: Supported on x86
+  checksum: 4
+  no_block_cache: 0
+  block_cache: 0x555d91766010
+  block_size: 4096
+  metadata_block_size: 4096
+  filter_policy: bloomfilter
+  whole_key_filtering: 1
+  prepopulate_block_cache: 0
+2027/01/01-01:45:28.231516 7752          Options.compression: NoCompression
+2027/01/01-01:45:28.231516 7752                  Options.bottommost_compression: Disabled
+2027/01/01-01:45:28.231521 7752            Options.bottommost_compression_opts.window_bits: -14
+2027/01/01-01:45:28.231521 7752                  Options.bottommost_compression_opts.level: 32767
+2027/01/01-01:45:28.231522 7752               Options.bottommost_compression_opts.strategy: 0
+2027/01/01-01:45:28.231523 7752         Options.bottommost_compression_opts.max_dict_bytes: 0
+2027/01/01-01:45:28.231523 7752         Options.bottommost_compression_opts.zstd_max_train_bytes: 0
+2027/01/01-01:45:28.231524 7752         Options.bottommost_compression_opts.parallel_threads: 1
+2027/01/01-01:45:28.231524 7752                  Options.bottommost_compression_opts.enabled: false
+2027/01/01-01:45:28.231525 7752         Options.bottommost_compression_opts.max_dict_buffer_bytes: 0
+2027/01/01-01:45:28.231525 7752         Options.bottommost_compression_opts.use_zstd_dict_trainer: true
+2027/01/01-01:45:28.231526 7752            Options.compression_opts.window_bits: -14
+2027/01/01-01:45:28.231526 7752                  Options.compression_opts.level: 32767
+2027/01/01-01:45:28.231527 7752               Options.compression_opts.strategy: 0
+2027/01/01-01:45:28.231529 7752         Options.compression_opts.max_dict_bytes: 0
+2027/01/01-01:45:28.231529 7752         Options.compression_opts.zstd_max_train_bytes: 0
+2027/01/01-01:45:28.231530 7752         Options.compression_opts.use_zstd_dict_trainer: true
+2027/01/01-01:45:28.231530 7752         Options.compression_opts.parallel_threads: 1
+2027/01/01-01:45:28.231531 7752                  Options.compression_opts.enabled: false
+2027/01/01-01:45:28.231532 7752         Options.compression_opts.max_dict_buffer_bytes: 0
+2027/01/01-01:45:28.231542 7752                        Options.arena_block_size: 1048576
+2027/01/01-01:45:28.231554 7752               Options.memtable_whole_key_filtering: 0

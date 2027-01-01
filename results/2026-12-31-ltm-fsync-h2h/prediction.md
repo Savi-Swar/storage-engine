@@ -1,0 +1,280 @@
+# Prediction: RocksDB head-to-head with more data than memory, and with fsync (Dec 31)
+
+Written on Dec 31 (from 23:07 UTC) and finished on Jan 1 (00:08 UTC), before
+any job of this run exists, the dry run included. Nothing in this file above the last `## Outcome` line is edited
+after it is pushed; a correction goes in a dated addendum directly above that
+line, before the first scored job, and never after it.
+
+## Why
+
+Every published comparison with RocksDB in this repository ran on data that
+fits in memory, with no fsync. This engine's best figures (100 B fills at
+1.7x RocksDB's rate or more on Dec 30, YCSB A to F at 0.83x to 1.34x) may
+hold only there. This run asks two questions:
+
+1. Is this engine still faster on 100 B writes when every write group is
+   fsynced, or when the data is 5 times the memory?
+2. Is RocksDB still within 1.5x on YCSB A, B and C when the data is 5 to 10
+   times the memory?
+
+A loss is the likely answer to parts of both, and is published as it is.
+
+## What runs
+
+Two engines, matched settings: 64 MiB memtables, a 256 MiB block cache, 4 KiB
+blocks, a Bloom filter of 10 bits per key, no compression, one flush and one
+compaction thread, buffered I/O, the WAL on, RocksDB's statistics off, seed 1.
+
+**The memory limit.** Every measured run starts the bench in its own cgroup
+with `memory.max` at 1 GiB (1,073,741,824 bytes) and `memory.swap.max` at 0,
+after a `sync` and a drop of the page cache. In cgroup v2 the limit counts
+page cache too, so 1 GiB is all the memory the engine and its cached files
+have. The job proves the limit before it measures anything: an allocation of
+1.5 GiB inside the same wrapper must be killed.
+
+| cell | workload | records | threads | fsync | over the limit |
+|---|---|---|---|---|---|
+| FS100s, FR100s | fillseq, fillrandom | 300,000 of 100 B | 8 | every write group | no |
+| FS1000s, FR1000s | fillseq, fillrandom | 300,000 of 1000 B | 8 | every write group | no |
+| FR100L | fillrandom | 48,000,000 of 100 B | 8 | none | yes, 5.3x |
+| FR1000L | fillrandom | 5,600,000 of 1000 B | 8 | none | yes, 5.3x |
+| C100, C1000 | YCSB C | 48,000,000 of 100 B, 10,000,000 of 1000 B | 4 | no writes | yes, 5.3x and 9.4x |
+| Bs100, Bs1000 | YCSB B | the same | 4 | every write group | yes |
+| As100, As1000 | YCSB A | the same | 4 | every write group | yes |
+| An100, An1000 | YCSB A | the same | 4 | none | yes |
+
+"Over the limit" is keys and values over 1 GiB; keys are 20 bytes. The two
+parts of the question are kept apart on purpose: an fsync waits long enough
+to hide a cache miss, so the synced fills test fsync alone, the L fills, C
+and An test memory alone, and Bs and As both.
+
+| job type | cells | rounds | time limit (`-t`) |
+|---|---|---|---|
+| W | FS100s, FR100s, FS1000s, FR1000s | 4 | 75 min |
+| L100 | FR100L | 2 | 110 min |
+| L1000 | FR1000L | 2 | 90 min |
+| YR100 | C100, Bs100 | 4 | 95 min |
+| YR1000 | C1000, Bs1000 | 4 | 90 min |
+| YW100 | As100, An100 | 4 | 115 min |
+| YW1000 | As1000, An1000 | 4 | 120 min |
+
+- **Rounds.** Each round runs every cell once per engine. W and Y jobs run
+  RocksDB first in rounds 1 and 3 and this engine first in rounds 2 and 4;
+  the cell order is reversed in rounds 3 and 4. L jobs have one round per
+  order: job 1 starts with RocksDB, job 2 with this engine.
+- **The Y load** is one per engine per job, in key order, not synced, not
+  under the limit and not scored (job 1 loads RocksDB first, job 2 this
+  engine). A synced load of 48,000,000 records would take 17 to 77 minutes
+  per engine at the synced rates measured on Dec 16. Then each run opens the
+  loaded database under the limit, warms up for 15 s (not recorded) and
+  measures for 40 s. Write cells flush and finish compaction before they
+  exit, so one run's compaction debt is not the next run's.
+- **Runners:** GitHub's 4-vCPU `ubuntu-24.04` runners through
+  `~/Projects/bin/offload`, one job per runner. GitHub assigns the CPU model,
+  and the disk differs with it.
+- **Build:** both engines `hwcrc` (x86-64-v3 with PCLMULQDQ) with rustc
+  1.100.1 and GCC 13.3.0, `librocksdb-sys` 0.16.0+8.10.0, as on Dec 16, 17
+  and 30. The job stops unless RocksDB reports hardware CRC32C and `nproc`
+  is 4.
+
+**The commit under test** is main `cfdeef5104a1c94de13fb2b12c222fc4e90d0976`.
+Its storage engine (`src/` outside `src/bin/` and `src/replicated/`) and its
+dependencies are byte for byte those of the Dec 30 comparisons. What changed
+since is the bench (`src/bin/ycsb.rs`: timed runs, latencies on a loaded
+database, key-ordered loads, the cgroup's readings in every row), a test in
+the TPC-C bench and the replicated server, which no job here runs. `job.sh` is not at
+that commit: `dispatch.sh` carries it in the offload command, and the job
+refuses any other checkout. It prints the sha256 of this file above
+`## Outcome` as its first line, and the scorer voids a job whose log names
+another text or whose command carried another script.
+
+## What "fsync" means here
+
+A synced figure is **fsync on a hosted runner's disk (p50 0.26 ms)**, the
+figure measured on Dec 9 (`../tpcc/2026-12-09-runner-fsync/`), and never more
+than that. The one committed mount record of such a runner is ext4 with
+`nobarrier`, where an fsync does not make the device flush its own cache, so
+nothing here is a claim about power loss. Each job measures its own disk's
+fsync before the rounds, and the outcome prints that p50 beside every synced
+figure. This engine calls fsync; RocksDB, with its default options, calls
+fdatasync.
+
+## Bands
+
+This engine's ops/s (or writes/s) over RocksDB's: the median of the paired
+per-round ratios of each run order, in each of the two jobs, so 4 figures per
+cell. A band holds if every figure of its cells is inside it, ends included.
+
+| id | cells | band | floor | what I expect, and why |
+|---|---|---|---|---|
+| B1 | FS100s, FR100s | 0.75 to 1.35 | 20.5% | No difference. Both engines wait on one sync per write group; the 1.7x to 5.9x without fsync is CPU time in the memtable and WAL path, which the wait hides |
+| B2 | FS1000s, FR1000s | 0.70 to 1.30 | 20.5% | No difference, leaning below 1: without fsync these fills were 0.78x to 1.12x on two of three CPU models (Dec 16) |
+| B3 | FR100L | 0.65 to 2.00 | 27.3% | Faster or no difference. Both engines are held back by one compaction thread, and this engine rewrites more per record (write amplification 1.09x to 1.54x RocksDB's on Dec 30) |
+| B4 | FR1000L | 0.60 to 1.20 | 28.4% | No difference or slower. A Xeon Platinum 8370C, at 1.40x or more in memory on Dec 16, could miss this band high |
+| B5 | C1000 | 0.75 to 1.10 | 8.1% | Slower or no difference. A miss costs one disk read in both, but this engine gives the kernel no random-access hint and holds a larger index in memory |
+| B6 | C100 | 0.70 to 1.05 | 8.1% | Slower. As C1000, and with no key prefix compression fewer records fit in a cached block |
+| B7 | Bs1000 | 0.70 to 1.10 | 15.0% | Slower or no difference: C with 5% synced updates |
+| B8 | Bs100 | 0.70 to 1.05 | 15.0% | Slower or no difference |
+| B9 | As100, As1000 | 0.75 to 1.20 | 17.7% | No difference: half the operations wait on a sync, the same for both |
+| B10 | An1000 | 0.40 to 0.95 | 17.7% | **Slower beyond the noise.** Compaction reads go through this engine's block cache and push out the hot blocks; I give a 40% chance to a ratio under 0.667 |
+| B11 | An100 | 0.50 to 1.10 | 17.7% | Slower or no difference |
+
+The bands are judgements from the reasons beside them, not derived from a
+model. "Floor" is the noise floor of the nearest committed job, rounded up
+(`protocol.json` names each source); every band is wider than (1 + floor) /
+(1 - floor), so none is finer than the noise already seen. Those floors come
+from runs in memory; a disk shared with other machines may be noisier.
+
+- **B12, latency.** The read p99 and update p99 ratios (this engine's over
+  RocksDB's) are between 0.70 and 1.50 in every Y cell that has the
+  operation. An1000's read p99 has no band: I expect it above 1.5. A
+  percentile is its histogram bucket's upper edge, at most 1/1024 wide.
+
+## Headline predictions
+
+- **H1.** No synced fill cell shows this engine faster beyond the noise in
+  both jobs. If H1 holds, "faster on 100 B writes" is a statement about
+  writes without fsync, and the README says so.
+- **H2. Within 1.5x.** Every C, Bs and As figure is at least 0.667.
+- **H3.** The lowest C, Bs or As figure is at least 0.70.
+- **H4.** An1000: RocksDB is faster beyond the noise in both jobs.
+- **H5.** FR100L: in each job whose CPU model Dec 30's 100 B fills drew,
+  both figures are below the lowest in-memory fillrandom ratio measured on
+  that model. Not measured for another model.
+- **H6.** Every job that left its files was built, and configured RocksDB, as
+  the Dec 16 reference job (`../2026-12-16-bd-at-vcpus/runner/49898032217`):
+  commit, command, build flags, rustc, GCC, CRC32C line, LOG option lines and
+  OPTIONS file.
+
+## Rules
+
+- **Noise floor**, per cell and figure in each job: the widest (max - min) /
+  median of one engine's values within one run order. An L job has one run
+  per order, so its floor is the wider of the two engines' two-run spreads.
+  That is a weaker floor, and the outcome marks it.
+- **Verdict:** faster or slower only if both orders' ratios lie beyond 1 +/-
+  the floor; otherwise no difference. A cell's claim needs the same verdict
+  in both jobs; otherwise each job is reported with its CPU model.
+- **Held, missed, incomplete, void.** One figure outside is a miss, whatever
+  else is missing. A prediction with a figure missing is never held: it is
+  incomplete, or void if it has no figure.
+- **Killed at the limit.** An engine killed for memory while the other
+  finished is a result, not a void: the cell is failed for that engine, its
+  band is missed, and a kill of this engine counts as a ratio of 0 in H2 and
+  H3. A kill of RocksDB gives H2 and H3 no figure from that cell, so
+  they are incomplete unless another figure misses them. In H4 a kill of
+  this engine alone is a loss to RocksDB, and any kill of RocksDB misses it.
+  If both are killed in one round, the cell is not measured.
+- **A void run** gives no figure. A run is void if its cgroup's limit was not
+  1 GiB or swap was not 0, if it ran in the root cgroup, if the cache drop
+  failed, if swap was used, if it ran on another machine than its job, or if
+  its row is not the run its cell names. A run over the limit is also void if
+  its data on disk is under 4.5 times the limit or its memory peak under 95%
+  of it; a fill that was killed counts whatever size its data had reached. A
+  Y run is void if the storage reads in its window are under 4 KiB
+  for 5% of its reads (the data was cached somewhere), or if its engine's
+  load was not the stated one. A cell needs all its rounds.
+- **A short run:** a W cell with a run under 5 s is reported, not scored.
+- **Rounding** is against this engine: rate ratios down; latency,
+  amplification and memory ratios and floors up. Verdicts and bands use the
+  unrounded values.
+
+## Jobs, replacements and the stop rule
+
+Two jobs of each type, 14 in all, dispatched as job 1 of each type in the
+table's order and then job 2 of each. A job is failed if it is void as a
+whole (another commit, command, text, build or machine; no artifact) or if no
+cell of it has a result. A failed first job is replaced once, after all 14
+are collected; the 4 replacements go to the first failed jobs in dispatch
+order, 18 jobs at most. No job is run again for its numbers or its CPU
+model, and every completed job is reported.
+
+A scored run still queued or running 240 minutes after GitHub created it is
+cancelled, and is then void and replaced like any other (a dry run: 200
+minutes). A run cancelled before its bound is void and not replaced.
+
+## The dry run
+
+One unscored job after this text is pushed, before the pin. It runs `job.sh`
+itself: W, L1000, YR1000 and YW1000 at sizes of seconds under a 192 MiB
+limit, then at the scored limit both 100 B loads with two rounds of C100 and
+An100 at a 10 s window, and one FR1000L fill per engine. It must pass
+`score.py --dry`. If the limit cannot be put in force, nothing is scored and
+the outcome is "not measurable on free runners".
+
+Its rates are not read for direction. It may change these two settings, by
+these rules and in an addendum, and no other:
+
+- **Warmup:** the longest time any of its C100 or An100 runs took to reach
+  95% of the limit, rounded up to 5 s, if that is more than 15 s.
+- **Time limits**, upward only: if a load or a fill took more than half of
+  its own time limit, that limit and its job's `-t` double.
+
+No scored job follows a dry run that fails `score.py --dry`. If the scripts
+are at fault, the fix goes in an addendum and a new dry run must pass; the fix
+changes no cell, setting, band or rule. If a condition of the rules cannot be
+met on a runner (the limit, or the Y runs' storage reads), nothing is scored
+under this text.
+
+If either engine's own (anonymous) memory passes 800 MiB in it, no scored job
+runs under this text: the limit would then test who is killed first, and a
+new prediction with another limit is written.
+
+## Limits of this run
+
+- Matched settings, not RocksDB at its best for this shape: no direct I/O, no
+  larger block cache.
+- Loads in key order give both engines a tidy tree. Only the L fills build
+  one by random writes under the limit.
+- A load in key order keeps its key list in memory, 16 bytes a record. No
+  load is under the limit or scored, so no measured run holds that list.
+- YCSB's zipfian keys keep most reads on few blocks. A uniform draw would be
+  harder; it, D, E and F are not run.
+- One database per engine per job: a write cell changes it for later rounds,
+  the same way for both.
+- One class of machine, 4 vCPUs, with virtual disks shared with other
+  tenants.
+
+## Decisions made while writing
+
+- An out-of-memory kill of either engine makes its band missed, not void.
+- The time limits are per job type. The estimate is 6 to 8.5 runner-hours
+  for the 14 jobs.
+- The dry run may not change a record count: the 100 B sizes have no room
+  above 4.5 times the limit.
+- The 1000 B and YCSB extension of Dec 31 (in-memory, no fsync) was still
+  running when this was written, and none of its figures had been read.
+
+## Outcome
+
+**Stopped by its own rule on Jan 1, before any scored job. Nothing here is a
+result: no band, ratio or hypothesis was scored.**
+
+The dry run (offload run 53060355810, rc 0, `dry-run/53060355810/`) passed all
+63 checks of `score.py --dry`: on a real runner the limit, the cache drops,
+the storage reads and the synced cells work as the text says. But this
+engine's own (anonymous) memory peaked at 911,872,000 bytes (869.6 MiB) in its
+1000 B random fill, over the 800 MiB at which this text allows no scored job.
+`score.py --dry` does not check that rule; it was read from the samples by
+hand.
+
+Where the memory was, from the 2 s samples of that fill
+(`timing-L1000/cg/r1-o-*-FR1000L.tsv`), split at the row's own load and settle
+times:
+
+| engine | the load (what would be scored) | settling | after it |
+|---|---|---|---|
+| this engine | 600.3 MiB | 553.9 MiB | **869.6 MiB** |
+| RocksDB | 192.5 MiB | 145.9 MiB | 378.4 MiB |
+
+After settling, the bench reads every row back to check it, still under the
+limit. Both engines grew there, by 316 and 233 MiB; each has a 256 MiB block
+cache, which that read most likely fills. So the peak is outside the part that
+would be scored. The rule makes no such exception, and it is applied as
+written.
+
+RocksDB's fill also took 628 s, more than half of its 1,080 s limit, so the
+second rule would have doubled the L1000 jobs' limits.
+
+What follows is a new prediction with a larger limit, in its own folder. It
+will say that this dry run's rates had been seen when it was written.
