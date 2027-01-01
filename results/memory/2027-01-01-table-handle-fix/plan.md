@@ -75,3 +75,10 @@ live memory does not explain, which ends near the same figure.
 
 If the three conditions hold but the peak passes **1,000 MiB**, something else
 grows: the fix does not merge before that is reported and decided.
+
+## Addendum, Jan 1, before any run of either part
+
+After this text was written and before it was pushed, both builds ran a
+24,000,000-record fill on a laptop, twice each
+(`results/memory/2027-01-01-before/`): load times 61 and 72 s for base, 63 and
+67 s for head. The bounds were set before that and are unchanged.
