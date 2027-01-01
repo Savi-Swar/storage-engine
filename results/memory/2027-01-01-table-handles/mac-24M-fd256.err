@@ -1,0 +1,7 @@
+
+thread '<unnamed>' (224747972) panicked at examples/memgrowth.rs:136:57:
+called `Result::unwrap()` on an `Err` value: Io(Custom { kind: TooManyOpenFiles, error: "Too many open files (os error 24)" })
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+thread '<unnamed>' (224747973) panicked at examples/memgrowth.rs:136:57:
+called `Result::unwrap()` on an `Err` value: Io
