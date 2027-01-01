@@ -117,7 +117,7 @@ class L0Probe(unittest.TestCase):
         )
         logs = [p for p in runs if Path(p).name == "bench-tests.log"]
         fill = sum(p.startswith("results/fillbench/") for p in logs)
-        ycsb = [p for p in logs if p.startswith("results/2026-12-30-ycsb-h2h-main/")]
+        ycsb = [p for p in logs if p.startswith("results/2026-12-30-ycsb-h2h-")]
         self.assertEqual(fill + len(ycsb), names["bench-tests.log"])
         ycsb = len(ycsb)
         self.says(
@@ -128,18 +128,21 @@ class L0Probe(unittest.TestCase):
         )
 
     def test_the_ycsb_logs(self):
-        # The Dec 30 YCSB rerun's 6 scored jobs ran the bench tests first.
-        logs = sorted(
-            (ROOT / "results/2026-12-30-ycsb-h2h-main/runner").glob(
-                "*/logs/bench-tests.log"
-            )
-        )
-        self.assertEqual(len(logs), 6)
-        for f in logs:
+        # Every scored job, and the three-job run's dry run, ran the bench
+        # tests first.
+        one = ROOT / "results/2026-12-30-ycsb-h2h-main"
+        three = ROOT / "results/2026-12-30-ycsb-h2h-3job"
+        first = sorted((one / "runner").glob("*/logs/bench-tests.log"))
+        jobs = sorted((three / "runner").glob("*/logs/bench-tests.log"))
+        dry = sorted((three / "dry-run").rglob("bench-tests.log"))
+        self.assertEqual((len(first), len(jobs), len(dry)), (6, 18, 3))
+        for f in first + jobs + dry:
             self.assertIn(f"{TEST} ... ok", f.read_text(errors="replace"))
         self.says(
-            f"The {len(logs)} YCSB `bench-tests.log` files are the Dec 30 YCSB rerun's "
-            f"{len(logs)} scored jobs (`results/2026-12-30-ycsb-h2h-main/`), added later; all passed."
+            f"The {len(first + jobs + dry)} YCSB `bench-tests.log` files are the Dec 30 YCSB rerun's "
+            f"{len(first)} scored jobs (`results/2026-12-30-ycsb-h2h-main/`) and the three-job run's "
+            f"{len(jobs)} scored jobs and {len(dry)} dry-run cells "
+            "(`results/2026-12-30-ycsb-h2h-3job/`), added later; all passed."
         )
 
     def test_the_failure(self):

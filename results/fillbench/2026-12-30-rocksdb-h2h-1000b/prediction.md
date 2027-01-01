@@ -422,4 +422,4 @@ that void item 3 checks, is now that of this file above its last
 
 ## Outcome
 
-Not run yet. Nothing has been dispatched.
+In [outcome.md](outcome.md).

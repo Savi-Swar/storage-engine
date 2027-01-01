@@ -39,6 +39,15 @@ PAIRS = {
 ENV = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
 
 
+def committed_score():
+    """The real folder's scored.json, which a fixture run must not touch."""
+    p = DIR / "scored.json"
+    return p.read_bytes() if p.exists() else None
+
+
+COMMITTED_SCORE = committed_score()
+
+
 def load():
     spec = importlib.util.spec_from_file_location("h2h_1000b_score", DIR / "score.py")
     m = importlib.util.module_from_spec(spec)
@@ -256,7 +265,7 @@ class Pass(Fixture):
         out = json.loads((self.tmp / "scored.json").read_text())
         self.assertTrue(out["complete"])
         self.assertEqual(out["pin"], self.s.PIN)
-        self.assertFalse((DIR / "scored.json").exists())
+        self.assertEqual(committed_score(), COMMITTED_SCORE)
 
 
 class Miss(Fixture):
@@ -850,7 +859,7 @@ class Replace(Fixture):
             )
             self.assertEqual((slot, r.returncode, r.stdout), (slot, rc, words), r.stderr)
         self.assertFalse((self.tmp / "scored.json").exists())
-        self.assertFalse((DIR / "scored.json").exists())
+        self.assertEqual(committed_score(), COMMITTED_SCORE)
 
 
 class BothFloors(Fixture):
