@@ -35,7 +35,7 @@ This is not a blind prediction. All ratios are this engine's over RocksDB's.
   Xeon 6975P-C). The matched RocksDB wrote the 100 B fill at 158k writes/s on
   that Xeon. This engine was killed in it.
 - **This engine with the fix, 72,000,000 records of 100 B, 1 compaction thread,
-  another program:** 239 to 246 s on a Xeon 6975P-C (293k to 301k writes/s), 402
+  another program:** 239 to 245 s on a Xeon 6975P-C (293k to 301k writes/s), 402
   and 407 s on an EPYC 9V74.
 - **In memory, 100 B, matched, Dec 30:** 1.74x to 1.97x on two Xeon models, 2.36x
   to 4.94x on three EPYC models. RocksDB reported no stalls there.
