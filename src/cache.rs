@@ -337,6 +337,12 @@ mod tests {
         assert!(weak[2].upgrade().is_none(), "removed");
         assert_eq!(*c.get(&1).unwrap(), 1);
         assert_eq!(c.usage(), 1);
+        // And its slot is used again: removals do not grow the slab.
+        for i in 3..100 {
+            c.insert(i, Arc::new(i), 1);
+            c.remove(&i);
+        }
+        assert!(c.shards[0].lock().slab.len() <= 3);
     }
 
     #[test]
