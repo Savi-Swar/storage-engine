@@ -137,14 +137,14 @@ class Speed(Base):
 
 
 class Memory(Base):
-    def job(self, rc=0, limit=S.LIMIT, swap=0, samples=12, peak=S.LIMIT, **top):
+    def job(self, rc=0, limit=S.LIMIT, swap=0, samples=12, peak=S.LIMIT, base_peak=S.LIMIT, size="full", **top):
         d = self.dir / f"m{len(list(self.dir.iterdir()))}"
         (d / "rows").mkdir(parents=True)
-        machine(d)
+        machine(d, size=size)
         rows = ["\t".join(COLUMNS)]
         for i in range(12 - samples, 12):
             x = dict.fromkeys(COLUMNS, 0)
-            x.update(phase=("load", "settle", "read")[i // 4], records=S.RECORDS["full"], live_tables=100, large=200, resident=700)
+            x.update(phase=("load", "settle", "read")[i // 4], records=S.RECORDS[size], live_tables=100, large=200, resident=700)
             if i == 5:
                 x.update(top)
             if i == 11:
@@ -152,8 +152,8 @@ class Memory(Base):
             rows.append("\t".join(str(x[c]) for c in COLUMNS))
         for n in ("head", "base"):
             (d / "rows" / f"{n}.tsv").write_text("\n".join(rows) + "\n")
-        for n, r in (("head", rc), ("base", 137)):
-            (d / "rows" / f"{n}.cgroup").write_text(f"rc {r}\nmemory_max {limit}\nswap_max {swap}\nmemory_peak {peak}\n")
+        for n, r, p in (("head", rc, peak), ("base", 137, base_peak)):
+            (d / "rows" / f"{n}.cgroup").write_text(f"rc {r}\nmemory_max {limit}\nswap_max {swap}\nmemory_peak {p}\n")
         return d
 
     def test_the_four_conditions(self):
@@ -182,6 +182,14 @@ class Memory(Base):
     def test_memory_charged_elsewhere_is_void(self):
         for peak, want in ((699 * 2**20, 0), (699 * 2**20 - 1, 2), (4096, 2), (S.LIMIT + 1, 2)):
             self.assertEqual(self.score("mem", self.job(peak=peak))[0], want, peak)
+            self.assertEqual(self.score("mem", self.job(base_peak=peak))[0], want, peak)
+
+    def test_a_dry_job_scores_only_as_dry(self):
+        d = self.job(size="dry")
+        rc, out = self.score("--dry", "mem", HEAD, d)
+        self.assertEqual(rc, 0, out)
+        self.assertIn("not a result", out)
+        self.assertEqual(self.score("mem", d)[0], 2)
 
     def test_another_commit_is_void(self):
         self.assertEqual(self.score("mem", "cd" * 20, self.job())[0], 2)
