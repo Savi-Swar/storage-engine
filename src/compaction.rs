@@ -431,7 +431,7 @@ impl DbInner {
         let read_input: u64 = c.inputs.iter().map(|f| f.meta.size).sum();
         for f in c.inputs.iter().chain(c.parents.iter()) {
             read_bytes += f.meta.size;
-            children.push(Box::new(self.opener.open_table(f.meta.number)?.iter()));
+            children.push(Box::new(self.opener.open_table(f)?.iter()));
         }
         let mut merge = MergeIterator::new(children);
         merge.seek_to_first()?;

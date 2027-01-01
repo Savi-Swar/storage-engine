@@ -1,0 +1,15 @@
+path /ltm-12518-r1-o-o-As1000
+memory_max 201326592
+memory_swap_max 0
+boot_id 4b263b64-4a45-4403-a165-3a56cb615741
+memory_peak 201326592
+swap_peak 0
+events_low 0
+events_high 0
+events_max 3019
+events_oom 0
+events_oom_kill 0
+events_oom_group_kill 0
+events_sock_throttled 0
+stat_anon 647168
+stat_file 64712704

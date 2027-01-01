@@ -1,0 +1,5 @@
+run	round	first	engine	cell	rc	start	secs	n	load_before	free_gb_before
+r1-o-o-FR1000L	1	o	o	FR1000L	0	1798762865	159	1	2.75 3.28 1.92	79
+r1-o-l-FR1000L	1	o	l	FR1000L	0	1798763024	75	2	1.56 2.57 1.86	79
+r2-l-l-FR1000L	2	l	l	FR1000L	0	1798763099	72	3	1.91 2.48 1.89	79
+r2-l-o-FR1000L	2	l	o	FR1000L	0	1798763172	166	4	1.88 2.39 1.91	79

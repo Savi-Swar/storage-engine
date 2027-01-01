@@ -2,7 +2,6 @@
 //! background flush and compaction threads. Compaction logic itself lives in
 //! `compaction.rs`.
 
-use crate::cache::ShardedLru;
 use crate::error::{corrupt, Error, Result};
 use crate::iterator::{InternalIterator, LevelIter, MergeIterator, TableSource};
 use crate::key::{decode_trailer, make_internal_key, seek_key, user_key, Kind, MAX_SEQ};
@@ -11,7 +10,8 @@ use crate::rt::{self, Cv};
 use crate::sstable::reader::BlockCache;
 use crate::sstable::{Compression, Table, TableBuilder, TableIter, TableKeyIter};
 use crate::version::{
-    table_path, wal_path, Bounds, FileMeta, PlainTracker, VersionEdit, VersionSet,
+    table_path, wal_path, Bounds, FileMeta, LiveFile, PlainTracker, TableCache, VersionEdit,
+    VersionSet,
 };
 use crate::wal::{read_wal, SyncPolicy, WalWriter};
 use parking_lot::{Mutex, RwLock};
@@ -311,12 +311,13 @@ pub struct StatsSnapshot {
 /// Table cache + block cache; implements `TableSource` for iterators.
 pub struct TableOpener {
     dir: PathBuf,
-    tables: ShardedLru<u64, Table>,
+    tables: Arc<TableCache>,
     blocks: Arc<BlockCache>,
 }
 
 impl TableSource for TableOpener {
-    fn open_table(&self, number: u64) -> Result<Arc<Table>> {
+    fn open_table(&self, file: &LiveFile) -> Result<Arc<Table>> {
+        let number = file.meta.number;
         if let Some(t) = self.tables.get(&number) {
             return Ok(t);
         }
@@ -492,10 +493,11 @@ impl Db {
         let Some(lock) = rt::lock_file(&dir.join("LOCK"))? else {
             return Err(Error::Locked);
         };
-        let (versions, _existed) = VersionSet::open(&dir, opts.num_levels)?;
+        let tables = Arc::new(TableCache::new(opts.max_open_files, 16));
+        let (versions, _existed) = VersionSet::open(&dir, opts.num_levels, tables.clone())?;
         let opener = Arc::new(TableOpener {
             dir: dir.clone(),
-            tables: ShardedLru::new(opts.max_open_files, 16),
+            tables,
             blocks: Arc::new(BlockCache::new(
                 opts.block_cache_size,
                 opts.block_cache_shards,
@@ -1470,13 +1472,13 @@ impl DbInner {
             if !f.meta.overlaps(Some(key), Some(key)) {
                 continue;
             }
-            if let Some(r) = self.get_from_table(f.meta.number, key, &target)? {
+            if let Some(r) = self.get_from_table(f, key, &target)? {
                 return Ok(Some(r));
             }
         }
         for level in 1..v.levels.len() {
             if let Some(f) = v.find_file(level, key) {
-                if let Some(r) = self.get_from_table(f.meta.number, key, &target)? {
+                if let Some(r) = self.get_from_table(f, key, &target)? {
                     return Ok(Some(r));
                 }
             }
@@ -1541,11 +1543,11 @@ impl DbInner {
     /// not in this table.
     fn get_from_table(
         &self,
-        number: u64,
+        file: &LiveFile,
         key: &[u8],
         target: &[u8],
     ) -> Result<Option<(u64, Option<Vec<u8>>)>> {
-        let t = self.opener.open_table(number)?;
+        let t = self.opener.open_table(file)?;
         if !t.may_contain(key) {
             self.stats.bloom_rejects.fetch_add(1, AO::Relaxed);
             return Ok(None);
@@ -1555,7 +1557,7 @@ impl DbInner {
             Some((ikey, value)) if user_key(&ikey) == key => match decode_trailer(&ikey) {
                 Some((seq, Kind::Put)) => Ok(Some((seq, Some(value)))),
                 Some((seq, Kind::Delete)) => Ok(Some((seq, None))),
-                None => corrupt(format!("bad key trailer in table {number}")),
+                None => corrupt(format!("bad key trailer in table {}", file.meta.number)),
             },
             _ => Ok(None),
         }
@@ -1609,7 +1611,7 @@ impl DbInner {
         }
         for f in &v.levels[0] {
             if f.meta.overlaps(start, end) {
-                let table = self.opener.open_table(f.meta.number)?;
+                let table = self.opener.open_table(f)?;
                 children.push(if keys_only {
                     Box::new(table.key_iter())
                 } else {

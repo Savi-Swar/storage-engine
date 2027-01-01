@@ -61,7 +61,7 @@ was built for the default x86 target, as described above.
 | Write-throughput row, reads sentence ("At 4 client threads") | `2026-12-16-c-at-vcpus` | Xeon 6975P-C, Xeon Platinum 8573C | hardware (x86-64-v3 + PCLMULQDQ) | this engine and RocksDB: YCSB C at 4 and 8 client threads, throughput and read p99, 30-second run phases | current |
 | Write-throughput row, reads sentence ("On B and D at 4 threads") | `2026-12-16-bd-at-vcpus` | Xeon 6975P-C, AMD EPYC 9V45, AMD EPYC 9V74 | hardware (x86-64-v3 + PCLMULQDQ) | this engine and RocksDB: YCSB B and D at 4 and 8 client threads, throughput and read p99, run phases of 28 to 56 s | current |
 | Write-throughput row, reads sentence ("On A, E and F at 4 threads") | `2026-12-17-aef-at-vcpus` | Xeon 6975P-C, Xeon Platinum 8370C, AMD EPYC 7763, AMD EPYC 9V74 | hardware (x86-64-v3 + PCLMULQDQ) | this engine and RocksDB: YCSB A, E and F at 4 and 8 client threads, throughput and p99 latencies, run phases of 41 to 137 s | current |
-| Write-throughput row, reads sentence ("Rerun on Dec 30") | `2026-12-30-ycsb-h2h-main` | AMD EPYC 9V45, AMD EPYC 7763, Xeon 6975P-C | hardware (x86-64-v3 + PCLMULQDQ) | this engine and RocksDB: YCSB A to F at 4 and 8 client threads, throughput and p99 latencies, on main e833031, run phases of 25 to 63 s at 4 threads | current |
+| YCSB row, second sentence ("Rerun on Dec 30") | `2026-12-30-ycsb-h2h-main` | AMD EPYC 9V45, AMD EPYC 7763, Xeon 6975P-C | hardware (x86-64-v3 + PCLMULQDQ) | this engine and RocksDB: YCSB A to F at 4 and 8 client threads, throughput and p99 latencies, on main e833031, run phases of 25 to 63 s at 4 threads | current |
 | YCSB row, "RocksDB 9.6 us" | `2026-12-11-cache-lock-arms` | Xeon 6975P-C | software | RocksDB's read p99 as a reference | labelled |
 | Write-throughput row's Dec 15 note ("the later fill comparisons with RocksDB, on runners") | points to the two `docs/fillbench.md` runs below | | | | labelled |
 | "RocksDB ran with statistics on" note | `fillbench/2026-12-10-rocksdb-runner`, `2026-12-11-f-statsoff-runner` | Xeon 6975P-C; EPYC 7763 | software, in every arm | RocksDB against itself, statistics on and off | stands: both arms share the build; labelled because RocksDB's absolute rates come from it |
@@ -94,6 +94,14 @@ docs do not use them. Each one now has the dated note.
 | `fillbench/2026-12-14-inline-key` | none of its own | names the EPYC 9V45 as the CPU where `fillbench/2026-12-14-gap-split` found this engine ahead of RocksDB |
 | `fillbench/2026-12-14-memtable-insert` | none of its own | the same, about the EPYC 9V45 |
 | `fillbench/2026-12-16-rocksdb-h2h` | Xeon 6975P-C, EPYC 9V74, EPYC 7763 | the first Dec 16 run; not used, with its own notice at the top |
+
+Two more folders have rows from both engines and no result. RocksDB was
+built there with hardware CRC32C, as in the current rows above.
+
+| Run | Host | What it is |
+| --- | --- | --- |
+| `2026-12-31-ltm-fsync-h2h` | one AMD EPYC, named in its `machine.txt` | an unscored dry run with more data than memory; the comparison was stopped by its own memory rule, and its rates are not used |
+| `2027-01-01-ltm-fsync-h2h-1536m` | one Intel Xeon, named in its `machine.txt` | the same with a larger limit, also an unscored dry run: this engine's fill was killed at the limit, the comparison is closed as not run, and its rates are not used |
 
 ### Pages
 

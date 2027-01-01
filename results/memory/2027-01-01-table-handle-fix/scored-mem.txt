@@ -1,0 +1,13 @@
+ok   finishes with every row read back
+ok   at most 2 deleted files open
+ok   index and filter memory follows the live tables
+ok   peak at most 1000 MiB
+base load resident=1228 live=1141 large=791 dead_open=745 dead_disk=39678 live_tables=147 resident less live=178
+base settle resident=1334 live=1215 large=955 dead_open=885 dead_disk=48253 live_tables=150 resident less live=153
+base read resident=1502 live=1214 large=954 dead_open=890 dead_disk=48611 live_tables=141 resident less live=288
+head-one-arena load resident=491 live=412 large=55 dead_open=0 dead_disk=0 live_tables=149 resident less live=190
+head-one-arena settle resident=466 live=321 large=26 dead_open=0 dead_disk=0 live_tables=145 resident less live=191
+head-one-arena read resident=544 live=446 large=186 dead_open=0 dead_disk=0 live_tables=141 resident less live=193
+head load resident=497 live=412 large=55 dead_open=0 dead_disk=0 live_tables=150 resident less live=193
+head settle resident=375 live=283 large=23 dead_open=0 dead_disk=0 live_tables=142 resident less live=96
+head read resident=805 live=446 large=186 dead_open=0 dead_disk=0 live_tables=142 resident less live=360

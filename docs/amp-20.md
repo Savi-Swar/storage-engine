@@ -1,5 +1,7 @@
 # Write and space amplification within 20% of RocksDB: what the row means, and the 1M-operation gap
 
+> Dated working record (written 2026-12-22), not a current claim: its figures describe that date and are not kept current.
+
 Design note for the Mar to May roadmap row "Write and space amplification
 measured and within 20% of RocksDB's at the same workload" (README line 77).
 Nothing here is a scored result. The laptop runs cited below are exploratory
@@ -35,7 +37,8 @@ Read from `src/bin/ycsb.rs`:
   1.53 GB the client writes (two thirds of the denominator); at 10,000,000
   it is 1.02 of 6.12 GB.
 - **Space amplification** is the directory's bytes over the live logical
-  bytes (1.02 GB).
+  bytes (1.02 GB). It leaves out tables that compaction had deleted and this
+  engine still held open (the README's Limits).
 - **Settle** (`Store::settle`): this engine flushes and waits until no
   compaction runs or is due (`Db::compact_all`: every level's score under
   1); RocksDB flushes and calls `WaitForCompact`, which waits for the same
