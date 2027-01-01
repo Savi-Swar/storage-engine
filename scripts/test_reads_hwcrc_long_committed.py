@@ -82,7 +82,7 @@ class Words(unittest.TestCase):
         old = {j["cells"]["D"]["verdicts"]["read_p99"] for j in short["jobs"].values()}
         new = {x["verdicts"]["read_p99"] for x in json.loads((RUN / "scored.json").read_text())["jobs"].values() if x["cell"] == "D"}
         self.assertEqual((old, new), ({"this engine's read p99 higher"}, {"no difference beyond the noise"}))
-        self.assertIn("a different verdict from the earlier Dec 16 run with 1-second phases", (ROOT / "README.md").read_text())
+        self.assertIn("a different verdict from the earlier Dec 16 run, whose run phases lasted 0.77 to 1.25 s", (ROOT / "README.md").read_text())
         self.assertIn("**One verdict differs from the short run's: D's read p99.**", flat(RUN / "outcome.md"))
 
     def test_in_short_gives_each_models_read_tail(self):
