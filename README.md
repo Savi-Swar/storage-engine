@@ -998,7 +998,7 @@ stopped when a fill of 1000 B records reached 870 MiB, against 378 MiB for
 RocksDB
 ([outcome](results/2027-01-01-ltm-fsync-h2h-1536m/prediction.md#outcome)). With
 the fix, a fill of the same size under the same limit finished, with its
-highest 1 s sample at 806 MiB
+highest 1 s sample at most 806 MiB
 ([outcome](results/memory/2027-01-01-table-handle-fix/plan.md#outcome)). That
 was another program with other keys, so it is not a comparison with RocksDB's
 figure. Each figure is from one run, and the comparison has not been tried
