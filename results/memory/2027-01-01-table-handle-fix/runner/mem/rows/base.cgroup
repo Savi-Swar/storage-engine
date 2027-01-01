@@ -1,0 +1,11 @@
+rc 137
+memory_max 1610612736
+swap_max 0
+memory_peak 1610612736
+low 0
+high 0
+max 312136
+oom 1
+oom_kill 1
+oom_group_kill 0
+sock_throttled 0

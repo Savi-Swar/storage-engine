@@ -6,8 +6,10 @@
 //! newer versions. A file is unlinked only when it is both removed from the
 //! current version and no older version references it (`LiveFile::drop`).
 
+use crate::cache::ShardedLru;
 use crate::error::{corrupt, Result};
 use crate::key::user_key;
+use crate::sstable::Table;
 use parking_lot::{Mutex, RwLock};
 use serde::{Deserialize, Serialize};
 use std::fs;
@@ -126,17 +128,30 @@ impl FileMeta {
     }
 }
 
-/// A live table file. Deleted from disk when the last reference drops, if a
-/// compaction marked it obsolete.
+/// The open tables, by file number: the database's table cache.
+pub type TableCache = ShardedLru<u64, Table>;
+
+/// The one owner of a live table file. Every version that holds the file
+/// shares it, a version made by a trivial move included, and so does
+/// everything that reads through a version: a point read, an iterator, a
+/// checkpoint, a running compaction. When the last of them lets go of a file
+/// a compaction marked obsolete, its handle leaves the table cache and the
+/// file is unlinked. Nobody can open the table after that, since a table is
+/// opened by number only while its owner is held.
+///
+/// Two owners of one file would break this: the newer could unlink it while
+/// a reader of an older version still has to open it.
 pub struct LiveFile {
     pub meta: FileMeta,
     path: PathBuf,
     pub obsolete: AtomicBool,
+    tables: Arc<TableCache>,
 }
 
 impl Drop for LiveFile {
     fn drop(&mut self) {
         if self.obsolete.load(AO::Acquire) {
+            self.tables.remove(&self.meta.number);
             let _ = fs::remove_file(&self.path);
         }
     }
@@ -295,11 +310,18 @@ pub struct VersionSet {
     l0_count: AtomicUsize,
     /// Serializes MANIFEST writes.
     manifest_lock: Mutex<()>,
+    /// Where the handles of this set's tables are kept.
+    tables: Arc<TableCache>,
 }
 
 impl VersionSet {
     /// Open or create. Returns the set and whether a MANIFEST already existed.
-    pub fn open(dir: &Path, num_levels: usize) -> Result<(VersionSet, bool)> {
+    /// `tables` is the cache the set's tables are opened through.
+    pub fn open(
+        dir: &Path,
+        num_levels: usize,
+        tables: Arc<TableCache>,
+    ) -> Result<(VersionSet, bool)> {
         let path = dir.join("MANIFEST");
         let existed = path.exists();
         let doc: ManifestDoc = if existed {
@@ -334,6 +356,7 @@ impl VersionSet {
                         meta: m.clone(),
                         path: table_path(dir, m.number),
                         obsolete: AtomicBool::new(false),
+                        tables: tables.clone(),
                     })
                 })
                 .collect();
@@ -353,6 +376,7 @@ impl VersionSet {
                 bounds: doc.bounds,
             }),
             manifest_lock: Mutex::new(()),
+            tables,
         };
         if !existed {
             vs.write_manifest(&vs.current())?;
@@ -416,11 +440,18 @@ impl VersionSet {
             }
         }
         for (level, meta) in &edit.added {
-            levels[*level].push(Arc::new(LiveFile {
-                meta: meta.clone(),
-                path: table_path(&self.dir, meta.number),
-                obsolete: AtomicBool::new(false),
-            }));
+            // A trivial move deletes a file at one level and adds it at
+            // another: it keeps its owner.
+            let moved = removed.iter().position(|f| f.meta.number == meta.number);
+            levels[*level].push(match moved {
+                Some(i) => removed.swap_remove(i),
+                None => Arc::new(LiveFile {
+                    meta: meta.clone(),
+                    path: table_path(&self.dir, meta.number),
+                    obsolete: AtomicBool::new(false),
+                    tables: self.tables.clone(),
+                }),
+            });
         }
         for (li, l) in levels.iter_mut().enumerate() {
             sort_level(li, l);
@@ -442,12 +473,7 @@ impl VersionSet {
         self.l0_count.store(new.levels[0].len(), AO::Relaxed);
         *self.current.write() = new.clone();
         for f in removed {
-            // A trivial move deletes and re-adds the same file number at a
-            // deeper level; the file itself must survive.
-            let moved = edit.added.iter().any(|(_, m)| m.number == f.meta.number);
-            if !moved {
-                f.obsolete.store(true, AO::Release);
-            }
+            f.obsolete.store(true, AO::Release);
         }
         Ok(new)
     }
@@ -596,10 +622,14 @@ mod tests {
         }
     }
 
+    fn tables() -> Arc<TableCache> {
+        Arc::new(TableCache::new(16, 1))
+    }
+
     #[test]
     fn the_manifest_reaches_the_file_in_one_write_and_unchanged() {
         let dir = tempfile::tempdir().unwrap();
-        let (vs, _) = VersionSet::open(dir.path(), 7).unwrap();
+        let (vs, _) = VersionSet::open(dir.path(), 7, tables()).unwrap();
         let mut e = VersionEdit::default();
         for n in 0..40 {
             e.added
@@ -625,7 +655,7 @@ mod tests {
         // 8 KiB, so a buffered writer would reach the file in several calls.
         for files in [40u64, 400] {
             let dir = tempfile::tempdir().unwrap();
-            let (vs, _) = VersionSet::open(dir.path(), 7).unwrap();
+            let (vs, _) = VersionSet::open(dir.path(), 7, tables()).unwrap();
             let mut e = VersionEdit::default();
             for n in 0..files {
                 e.added
@@ -651,7 +681,7 @@ mod tests {
     #[test]
     fn manifest_round_trip_and_lookup() {
         let dir = tempfile::tempdir().unwrap();
-        let (vs, existed) = VersionSet::open(dir.path(), 7).unwrap();
+        let (vs, existed) = VersionSet::open(dir.path(), 7, tables()).unwrap();
         assert!(!existed);
         assert_eq!(vs.new_file_number(), 1);
         let mut e = VersionEdit::default();
@@ -687,7 +717,7 @@ mod tests {
         assert_eq!(vs.l0_count(), 2);
         drop(vs);
 
-        let (vs, existed) = VersionSet::open(dir.path(), 7).unwrap();
+        let (vs, existed) = VersionSet::open(dir.path(), 7, tables()).unwrap();
         assert!(existed);
         assert_eq!(vs.log_number(), 6);
         assert_eq!(vs.last_sequence(), 99);
@@ -705,7 +735,7 @@ mod tests {
         assert!(!p.exists());
         assert_eq!(v2.levels[0].len(), 1);
         assert!(matches!(
-            VersionSet::open(dir.path(), 3),
+            VersionSet::open(dir.path(), 3, tables()),
             Err(crate::Error::Corruption(_))
         ));
     }
