@@ -1,0 +1,51 @@
+repo Savi-Swar/storage-engine commit 17e8bc9e0852e46d7ecc71077b3418ddb77ddc73
+runner x86_64 nproc 4 mem 15G
+cmd: export HEAD_SHA=17e8bc9e0852e46d7ecc71077b3418ddb77ddc73 SIZE=full; bash results/memory/2027-01-01-table-handle-fix/mem.sh
+---
+Model name:                              AMD EPYC 9V74 80-Core Processor
+== head rc 0
+rc 0
+memory_max 1610612736
+swap_max 0
+memory_peak 1610612736
+low 0
+high 0
+max 193951
+oom 0
+oom_kill 0
+oom_group_kill 0
+sock_throttled 0
+read	480	72000000	801	441	4	256	181	256	0	2	142	138	0	0	129
+read	481	72000000	805	446	4	256	186	256	0	2	142	142	0	0	129
+results/memory/2027-01-01-table-handle-fix/mem.sh: line 8:  4847 Killed                  sudo -n bash -c 'echo $$ > "$1/cgroup.procs" && exec setpriv --reuid "$2" --regid "$3" --init-groups "${@:4}"' _ "$g" "$(id -u)" "$(id -g)" env "$@" timeout 2400 "/tmp/target-$b/release/examples/memgrowth" "$DB/db" "$RECORDS" 100 1000 > "$OUT/rows/$n.tsv" 2> "$OUT/logs/$n.err"
+== base rc 137
+rc 137
+memory_max 1610612736
+swap_max 0
+memory_peak 1610612736
+low 0
+high 0
+max 312136
+oom 1
+oom_kill 1
+oom_group_kill 0
+sock_throttled 0
+read	431	72000000	1450	1213	4	256	953	256	0	0	141	891	890	48611	135
+read	432	72000000	1502	1214	4	256	954	256	0	0	141	892	890	48611	135
+== head-one-arena rc 0
+rc 0
+memory_max 1610612736
+swap_max 0
+memory_peak 1610612736
+low 0
+high 0
+max 181501
+oom 0
+oom_kill 0
+oom_group_kill 0
+sock_throttled 0
+read	498	72000000	542	443	4	256	183	256	0	0	141	138	0	0	131
+read	499	72000000	544	446	4	256	186	256	0	0	141	141	0	0	131
+--- reaped 0 process(es) left in the command's group
+--- alive after the group kill: 0
+--- rc=0 seconds=1481

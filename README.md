@@ -982,21 +982,24 @@ scripts/bench.sh 3 1000000 1000000 8    # full A-F x {lsm, rocksdb} x 3 runs -> 
 Single process per node; no compression tuning; the YCSB pass above is
 noisy (only C's gap is outside run-to-run noise) and its records do not
 name the commit they ran.
-This engine keeps a table open after compaction has deleted it, up to
-`max_open_files` tables in each database (1,000 by default), until the process
-exits or newer tables push it out. Each one holds memory for its index and
-filter, a file descriptor and its disk space, so a low limit on open files can
-stop the engine. The disk and space figures here count the files in the
-database directory and leave these out. Every result here, the RocksDB
-comparisons included, is from a build that does this.
-The memory this engine holds grows as it writes, and it needs more than RocksDB
-does. A comparison on data larger than memory was stopped before any scored
-run for that reason. With the process limited to 1.5 GiB, a random fill of
-72,000,000 records of 100 B took this engine past the limit and the kernel
-killed it; RocksDB finished the same fill, peaking at 559 MiB. An earlier try
-at 1 GiB was stopped when a fill of 1000 B records reached 870 MiB, against
-378 MiB for RocksDB. Each figure is from one unscored run
+Until Jan 1, 2027 this engine kept a table open after compaction had deleted
+it, up to `max_open_files` tables in each database (1,000 by default), until
+the database was closed or newer tables pushed it out. Each one held memory
+for its index and filter, a file descriptor and its disk space. That is fixed,
+but every result here from before that date, each comparison with RocksDB
+included, was measured on a build of this engine that did it. The disk and
+space figures count the files in the database directory and leave these out.
+This engine needs more memory than RocksDB does, because the index and filter
+of every open table stay in memory. A comparison on data larger than memory
+was stopped before any scored run, on a build from before that fix. With the
+process limited to 1.5 GiB, a random fill of 72,000,000 records of 100 B took
+this engine past the limit and the kernel killed it; RocksDB finished the same
+fill, peaking at 559 MiB. An earlier try at 1 GiB was stopped when a fill of
+1000 B records reached 870 MiB, against 378 MiB for RocksDB
 ([outcome](results/2027-01-01-ltm-fsync-h2h-1536m/prediction.md#outcome)).
+With the fix, a fill of the same size under the same limit finished, peaking
+at 806 MiB ([outcome](results/memory/2027-01-01-table-handle-fix/plan.md#outcome)).
+Each figure is from one run, and the comparison has not been tried again.
 Row holds are advice kept in the shard leader's memory: a leader change
 drops them without telling their owners, who must ask the new leader
 again if they want their turn back. Prewrite still decides, so a lost

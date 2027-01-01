@@ -1,0 +1,18 @@
+| figure | first | median of 6 | job medians | lowest to highest | |
+|---|---|---|---|---|---|
+| f100 writes/s | base | 1.0250 | 1.0224, 1.0275 | 0.9767 to 1.0560 | ok |
+| f100 writes/s | head | 1.0198 | 1.0233, 0.9243 | 0.9098 to 1.0292 | ok |
+| f1000 writes/s | base | 1.0148 | 0.9757, 1.0382 | 0.9698 to 1.1128 | ok |
+| f1000 writes/s | head | 1.0003 | 0.9993, 1.0219 | 0.9693 to 1.0237 | ok |
+| heavy settled records/s | base | 1.0145 | 0.9931, 1.0155 | 0.9467 to 1.0368 | ok |
+| heavy settled records/s | head | 0.9889 | 0.9618, 1.0086 | 0.9594 to 1.1038 | ok |
+| heavy writes/s | base | 1.0170 | 1.0295, 1.0045 | 0.9044 to 1.0688 | ok |
+| heavy writes/s | head | 0.9918 | 0.9917, 1.0760 | 0.9755 to 1.0972 | ok |
+| read ops/s | base | 1.0070 | 1.0117, 1.0022 | 0.9840 to 1.0587 | ok |
+| read ops/s | head | 1.0113 | 1.0051, 1.0176 | 0.9366 to 1.0429 | ok |
+| read p99 | base | 0.9668 | 0.9740, 0.9359 | 0.9249 to 0.9972 | ok |
+| read p99 | head | 0.9779 | 0.9770, 0.9815 | 0.9233 to 1.0565 | ok |
+job 1: base spread f100 writes/s 11.5%, f1000 writes/s 8.1%, heavy writes/s 8.8%, heavy settled records/s 8.5%, read ops/s 6.2%, read p99 8.2%
+job 1: most deleted tables open at a sample: base 468, head 0
+job 2: base spread f100 writes/s 24.8%, f1000 writes/s 31.1%, heavy writes/s 20.9%, heavy settled records/s 20.6%, read ops/s 15.5%, read p99 23.5%
+job 2: most deleted tables open at a sample: base 478, head 0

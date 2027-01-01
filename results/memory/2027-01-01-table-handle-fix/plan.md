@@ -111,3 +111,76 @@ four memory conditions are unchanged.
   loss. The median of 6 is steadier, but no earlier run measured by how much,
   and a cell may fail by noise alone. If one does, the fix still does not
   merge on this plan: I report it.
+
+## Outcome
+
+Written Jan 1, 2027. Every job ran at 17e8bc9, whose engine source, example
+and scripts are the ones that merge. No job was void and none was repeated.
+Raw output is in `runner/`, less the build and per-run logs; `score.py` gives
+`scored-ab.txt` and `scored-mem.txt` from it, and a test checks that it does.
+
+**Dry job** (offload run 53152113994, rc 0): no script error.
+
+### Part 1, speed: all 12 cells pass
+
+Offload runs 53153338250 (Intel Xeon 6975P-C) and 53158032901 (AMD EPYC
+9V45). Ratios are head over base; p99 is better below 1.
+
+| figure | first | median of 6 | job medians | lowest to highest | |
+|---|---|---|---|---|---|
+| f100 writes/s | base | 1.0250 | 1.0224, 1.0275 | 0.9767 to 1.0560 | ok |
+| f100 writes/s | head | 1.0198 | 1.0233, 0.9243 | 0.9098 to 1.0292 | ok |
+| f1000 writes/s | base | 1.0148 | 0.9757, 1.0382 | 0.9698 to 1.1128 | ok |
+| f1000 writes/s | head | 1.0003 | 0.9993, 1.0219 | 0.9693 to 1.0237 | ok |
+| heavy settled records/s | base | 1.0145 | 0.9931, 1.0155 | 0.9467 to 1.0368 | ok |
+| heavy settled records/s | head | 0.9889 | 0.9618, 1.0086 | 0.9594 to 1.1038 | ok |
+| heavy writes/s | base | 1.0170 | 1.0295, 1.0045 | 0.9044 to 1.0688 | ok |
+| heavy writes/s | head | 0.9918 | 0.9917, 1.0760 | 0.9755 to 1.0972 | ok |
+| read ops/s | base | 1.0070 | 1.0117, 1.0022 | 0.9840 to 1.0587 | ok |
+| read ops/s | head | 1.0113 | 1.0051, 1.0176 | 0.9366 to 1.0429 | ok |
+| read p99 | base | 0.9668 | 0.9740, 0.9359 | 0.9249 to 0.9972 | ok |
+| read p99 | head | 0.9779 | 0.9770, 0.9815 | 0.9233 to 1.0565 | ok |
+
+- **One cell was past the bound in one job:** `f100` with head first was
+  0.9243 in job 2 (1.0233 in job 1), and 1.0275 in the other order of job 2.
+  The plan judges the pooled median, so it passes. That runner was the noisier
+  one: its base build alone spread by 24.8% on `f100`, against 11.5% in job 1.
+- So these runs show no loss as large as the bound. They cannot rule out one
+  of a few percent.
+- I expected every cell within 0.97 to 1.05. All are, except the p99 at
+  0.9668 with base first, which is on the better side.
+- At a 2 s sample, base had at most 468 and 478 deleted tables open, and head
+  none.
+
+### Part 2, memory: all four conditions hold
+
+Offload run 53163441509 (AMD EPYC 9V74), 72,000,000 records of 100 B under
+1.5 GiB.
+
+| | ended | highest resident | most deleted tables open | disk they held | highest index, filter and buffer memory |
+|---|---|---|---|---|---|
+| head | finished, every row read back | 805 MiB | 0 | 0 | 186 MiB |
+| base | killed by the kernel in the read-back | 1,502 MiB at the last sample | 890 | 47.5 GiB | 955 MiB |
+| head, one allocator arena | finished, every row read back | 544 MiB | 0 | 0 | 186 MiB |
+
+- **The cause is gone:** no deleted table was open at any sample. Large
+  allocations stayed within 1.6 MiB for each live table plus 11 MiB, where 40
+  was allowed.
+- **The peak was 805 MiB, not the 750 I expected.** Live memory at the peak
+  was 446 MiB, less than the 650 I had added up, because the memtables are
+  empty by the time the read-back opens every table. Memory that is resident
+  but not live was 360 MiB, more than I allowed for.
+- **The unexplained 250 MiB is narrowed, not closed.** With one allocator
+  arena the same build peaked at 544 MiB, with at most 193 MiB not live. So
+  most of the gap depends on glibc keeping freed memory in several arenas.
+  That is one run of each, judged by nothing, and the engine's default is
+  unchanged.
+- **Index and filter memory still grows with the live tables,** about 1.3 MiB
+  each here, up to `max_open_files` of them. The fix removes the dead ones.
+- **Base loaded faster here:** 366 s, against 407 s for head and 402 s for
+  head with one arena, so head took 10% to 11% longer. This part was not
+  designed to compare speed: base ran once, the order was fixed, and base
+  alone varied by up to 24.8% between rounds in part 1. Part 1's 16,000,000
+  record fills and the laptop's 24,000,000 record pairs show no such gap. A
+  real cost that appears only in larger fills, or only under a memory limit,
+  is not ruled out.

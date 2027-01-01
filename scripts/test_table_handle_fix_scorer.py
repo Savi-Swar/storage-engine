@@ -199,6 +199,21 @@ class Memory(Base):
         self.assertEqual(self.score("mem", self.job(swap="max"))[0], 2)
 
 
+class Committed(Base):
+    def test_the_committed_runs_still_give_the_committed_verdicts(self):
+        sha = "17e8bc9e0852e46d7ecc71077b3418ddb77ddc73"
+        for part, jobs in (("ab", ("ab-1", "ab-2")), ("mem", ("mem",))):
+            rc, out = self.score(part, sha, *(HERE / "runner" / j for j in jobs))
+            self.assertEqual(rc, 0, out)
+            self.assertEqual(out, (HERE / f"scored-{part}.txt").read_text())
+
+    def test_the_outcome_holds_the_scored_table(self):
+        plan = (HERE / "plan.md").read_text()
+        for line in (HERE / "scored-ab.txt").read_text().splitlines():
+            if line.startswith("|"):
+                self.assertIn(line + "\n", plan)
+
+
 class Text(unittest.TestCase):
     def test_the_plan_and_the_scripts_say_what_the_scorer_does(self):
         plan = " ".join((HERE / "plan.md").read_text().split())
