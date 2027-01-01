@@ -6276,6 +6276,48 @@
      "kind": "date"
     }
    ]
+  },
+  {
+   "text": "The engine's own memory grows as it writes, and it needs more than RocksDB does. A comparison on data larger than memory was stopped before any scored run for that reason. With the process limited to 1.5 GiB, a random fill of 72,000,000 records of 100 B took this engine past the limit and the kernel killed it; RocksDB finished the same fill, peaking at 559 MiB. An earlier try at 1 GiB was stopped when a fill of 1000 B records reached 870 MiB, against 378 MiB for RocksDB. Each figure is from one unscored run ([outcome](results/2027-01-01-ltm-fsync-h2h-1536m/prediction.md#outcome)).",
+   "checks": [
+    {
+     "value": "1.5 GiB",
+     "expr": "f(load('results/2027-01-01-ltm-fsync-h2h-1536m/dry-run/53070423932/timing-L100/cg/r1-o-l-FR100L.json')['limit_bytes'] / 1024**3, '.1f') + ' GiB'"
+    },
+    {
+     "value": "72,000,000 records of 100 B",
+     "expr": "f(load('results/2027-01-01-ltm-fsync-h2h-1536m/dry-run/53070423932/timing-L100/rows/r1-o-o-FR100L.json')['records'], ',') + ' records of ' + str(load('results/2027-01-01-ltm-fsync-h2h-1536m/dry-run/53070423932/timing-L100/rows/r1-o-o-FR100L.json')['value_size']) + ' B'"
+    },
+    {
+     "value": "the kernel killed it",
+     "expr": "'the kernel killed it' if (load('results/2027-01-01-ltm-fsync-h2h-1536m/dry-run/53070423932/timing-L100/cg/r1-o-l-FR100L.json')['rc'], load('results/2027-01-01-ltm-fsync-h2h-1536m/dry-run/53070423932/timing-L100/cg/r1-o-l-FR100L.json')['events']['oom_kill']) == (137, 1) else 'no'"
+    },
+    {
+     "value": "559 MiB",
+     "expr": "down(load('results/2027-01-01-ltm-fsync-h2h-1536m/dry-run/53070423932/timing-L100/cg/r1-o-o-FR100L.json')['anon_peak_sampled'] / 1048576, '.0f') + ' MiB'"
+    },
+    {
+     "value": "1 GiB was",
+     "expr": "f(load('results/2026-12-31-ltm-fsync-h2h/dry-run/53060355810/timing-L1000/cg/r1-o-l-FR1000L.json')['limit_bytes'] / 1024**3, '.0f') + ' GiB was'"
+    },
+    {
+     "value": "1000 B records",
+     "expr": "str(load('results/2026-12-31-ltm-fsync-h2h/dry-run/53060355810/timing-L1000/rows/r1-o-l-FR1000L.json')['value_size']) + ' B records'"
+    },
+    {
+     "value": "870 MiB",
+     "expr": "up(load('results/2026-12-31-ltm-fsync-h2h/dry-run/53060355810/timing-L1000/cg/r1-o-l-FR1000L.json')['anon_peak_sampled'] / 1048576, '.0f') + ' MiB'"
+    },
+    {
+     "value": "378 MiB",
+     "expr": "down(load('results/2026-12-31-ltm-fsync-h2h/dry-run/53060355810/timing-L1000/cg/r1-o-o-FR1000L.json')['anon_peak_sampled'] / 1048576, '.0f') + ' MiB'"
+    },
+    {
+     "value": "results/2027-01-01-ltm-fsync-h2h-1536m/",
+     "why": "the folder of the closed comparison: its date and its limit in MiB",
+     "kind": "name"
+    }
+   ]
   }
  ],
  "other_files": [

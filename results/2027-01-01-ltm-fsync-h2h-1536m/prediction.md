@@ -337,4 +337,48 @@ From the layouts in `src/` and the first dry run's samples, for this engine:
 
 ## Outcome
 
-(not run yet)
+**Not run, memory limit. Closed by the memory stop on Jan 1, before any scored
+job. No band, ratio or hypothesis was scored, and no third version follows.**
+
+In the dry run (offload run 53070423932, rc 1, `dry-run/53070423932/`) this
+engine's 100 B random fill was killed by the kernel at the 1.5 GiB limit, 303 s
+in. Its own (anonymous) memory passed the 1,200 MiB stop at 225 s and was
+1,502 MiB at its highest sample. RocksDB finished the same fill under the same
+limit with a highest sample of 559.8 MiB. `score.py --dry` passed 73 checks and
+failed four: the job's exit code, the fill's own result, the job's run count
+and the memory stop. The first three come from the kill; the stop had
+fired 78 s before it.
+
+The highest 2 s sample of each part of the fills at the scored limit, split at
+the row's own load and settle times. The killed fill wrote no row, so it has no
+split:
+
+| fill | engine | the load (what would be scored) | settling | after it |
+|---|---|---|---|---|
+| 1000 B, 8,400,000 records | this engine | 766.2 MiB | 729.9 MiB | 1,072.6 MiB |
+| 1000 B, 8,400,000 records | RocksDB | 291.6 MiB | 222.2 MiB | 472.4 MiB |
+| 100 B, 72,000,000 records | this engine | killed | | 1,502.2 MiB at the highest |
+| 100 B, 72,000,000 records | RocksDB | 270.1 MiB | 257.0 MiB | 559.8 MiB |
+
+**This engine's memory grew as it wrote, by far more than I expected.** In the
+100 B fill it was 540 MiB at 30 s, 879 at 120 s and 1,356 at 294 s, then
+1,501 two seconds later. That last step looks like the start of the read-back,
+as in the 1000 B fill, but with no row that is a guess.
+
+My estimate was wrong: 901 MiB for the 1000 B fill (1,073 measured, peak
+resident 1,089) and 984 MiB for the 100 B one (killed at 1,502). The 97 MiB I
+could not explain and took as fixed is not fixed, and the other case I gave, in
+which it grows with the tables (950 and 1,160 MiB), is also too low. What grows
+is not known: nothing here separates live memory from memory the allocator
+keeps.
+
+What this does and does not say:
+
+- It is a limit of this engine: with this 256 MiB block cache and these
+  memtables, a 1.5 GiB limit does not hold a 72,000,000-record random fill that
+  RocksDB, at matched settings, completes.
+- It is one fill per engine on one runner, in an unscored run.
+- It does not say which engine is faster when the data does not fit in memory.
+  The dry run's rates are in its rows and are not used.
+- The first version, at 1 GiB, was stopped the same way, by an 869.6 MiB peak
+  (`results/2026-12-31-ltm-fsync-h2h/`).
