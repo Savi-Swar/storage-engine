@@ -1132,7 +1132,7 @@ class Texts(Fixture):
             "Two jobs of each type, 14 in all",
             "the 4 replacements go to the first failed jobs in dispatch order, 18 jobs at most",
             "queued or running 300 minutes",
-            "(a dry run: 270 minutes)",
+            "(a dry run: 310 minutes)",
             "a fill that was killed counts whatever size its data had reached",
             "any kill of RocksDB misses it",
             "warms up for 15 s (not recorded) and measures for 40 s",
@@ -1193,6 +1193,8 @@ class Texts(Fixture):
             "The first dry run's rates had been seen when this was written.",
             "passes **1,200 MiB** in any run of the dry run",
             "no third version follows",
+            "**Neither is a bound.**",
+            "was chosen after seeing the 869.6 MiB",
         ):
             self.assertIn(x, self.flat)
         dry = self.s.P["dry"]
@@ -1368,8 +1370,8 @@ class Go(Fixture):
         made(290)
         self.assertIn("the stop bound is 300", self.go("cancel", "701").stderr)
         self.assertNotIn("gh run cancel", self.calls.read_text())
-        self.assertEqual(self.go("cancel", "999").returncode, 0)  # a dry run: 270
         made(301)
+        self.assertIn("the stop bound is 310", self.go("cancel", "999").stderr)
         self.assertEqual(self.go("cancel", "701").returncode, 0)
         self.assertIn("gh run cancel 701", self.calls.read_text())
 

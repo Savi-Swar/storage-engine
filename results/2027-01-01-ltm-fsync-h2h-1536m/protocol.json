@@ -249,7 +249,7 @@
  "max_jobs": 18,
  "in_flight": 1,
  "dry": {
-  "timeout_min": 200,
+  "timeout_min": 260,
   "estimate_min": [
    75,
    100
@@ -799,7 +799,7 @@
  },
  "stop_bound_min": {
   "job": 300,
-  "dry": 270
+  "dry": 310
  },
  "min_free_gb": {
   "start": 50,

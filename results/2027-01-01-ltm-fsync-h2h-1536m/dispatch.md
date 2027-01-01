@@ -15,7 +15,7 @@ to `prediction.md` and `protocol.json` by
    passes. After any edit to `prediction.md` above its `## Outcome` line, both
    scripts must carry its new hash.
 
-## The dry run (unscored, `-t 200`)
+## The dry run (unscored, `-t 260`)
 
 ```bash
 D=results/2027-01-01-ltm-fsync-h2h-1536m
@@ -53,7 +53,7 @@ is rerun for its CPU model or its figures.
 
 `collect` on a run that ended with no download writes `no-artifact.json`, and
 the job is void. A scored run still queued or running 300 minutes after
-GitHub created it (a dry run: 270) is cancelled, then collected:
+GitHub created it (a dry run: 310) is cancelled, then collected:
 
 ```bash
 bash $D/dispatch.sh cancel <run id> --go   # refused before the bound

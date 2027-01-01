@@ -24,6 +24,9 @@ for a figure are the first version's, unchanged,** although FR1000L's pair
 was far above its band (B4, 0.60 to 1.20): I now expect B4 to miss high, and
 it counts as a miss if it does.
 
+This second version, its one dry run and the rule that no third follows were
+approved on Jan 1 by the session that coordinates this repository's runs.
+
 What changed from the first version:
 
 | | first | this one |
@@ -222,7 +225,7 @@ order, 18 jobs at most. No job is run again for its numbers or its CPU
 model, and every completed job is reported.
 
 A scored run still queued or running 300 minutes after GitHub created it is
-cancelled, and is then void and replaced like any other (a dry run: 270
+cancelled, and is then void and replaced like any other (a dry run: 310
 minutes). A run cancelled before its bound is void and not replaced.
 
 ## The dry run
@@ -259,7 +262,8 @@ Why 1,200 MiB: it is 78.1% of the limit, the same share as 800 MiB was of
 1 GiB. Past that share less than a quarter of the limit is left for cached
 files, the kernel's own memory and growth between two samples, and the run
 tests who is killed first. The share was set before the first dry run and is
-kept, not chosen from the 869.6 MiB.
+kept. The limit itself, 1.5 GiB, was chosen after seeing the 869.6 MiB, to
+leave such a peak room under the same share.
 
 ## The memory I expect, and from what
 
@@ -274,25 +278,32 @@ From the layouts in `src/` and the first dry run's samples, for this engine:
 | not explained, from the first dry run | see below | 97 MiB | 97 MiB |
 | **expected peak** | | **901 MiB** | **984 MiB** |
 
-- **Held twice.** Compaction reads go through the block cache, so it is full
-  before the read-back starts. The read-back then fills it with new blocks
-  from another thread, and the samples rise by 264 MiB within 2 s. The
-  likeliest reason is that the allocator keeps the old blocks' memory for the
-  compaction thread. That reason is inferred from the code and the samples,
-  not shown by a test.
+- **Held twice** is my reading, not a finding. Compaction reads go through the
+  block cache, and the 554 MiB before the read-back is about what a full cache,
+  the memtables and the tables add up to. Yet the read-back adds 316 MiB, 264
+  of it within 2 s. The likeliest reason I see is that the allocator keeps the
+  old blocks' memory while another thread allocates new ones. Nothing tested
+  that, so the cause is not shown. RocksDB's 233 MiB there is no more than its
+  own cache filling.
 - **The same sum at the first version's sizes** gives 772 MiB for its 1000 B
   fill, 97 under the 870 measured. For C100 (cache and tables) it gives 376
-  against 394 measured, and for An100 (and memtables) 569 against 659 and 670.
-  An100's shortfall, 90 to 101 MiB, is the fill's 97, though its tables hold
-  nearly twice as much, so I take the unexplained part as fixed.
+  against 394 measured, so reads alone leave 18 MiB unexplained. For An100
+  (and memtables) it gives 569 against 659 and 670.
+- **Why I take the 97 MiB as fixed:** it comes with writing, and it is about
+  the same, 90 to 101 MiB, in An100's 10 s window of updates as in a 3 minute
+  fill.
 - **If it grew with the tables instead,** the peaks would be 950 and
   1,160 MiB.
 - These are sampled anonymous memory. Peak resident memory, which the stop
   rule also reads, was 10 to 16 MiB higher in the first dry run. So I expect
-  the rule to read about 1,000 MiB, and 1,176 at worst, 24 MiB under the
-  bound.
+  the rule to read about 1,000 MiB, or 1,176 if the unexplained part grows with
+  the tables. **Neither is a bound.** No 100 B fill has been measured: its
+  memtable entries waste more to alignment than the sum counts, and more
+  levels or open iterators at 72,000,000 records would add tens of MiB. The
+  stop has a real chance of firing, not under one in five as a guess. The dry
+  run is the test.
 - RocksDB's peak in the first dry run was 378 MiB in the fill and 446 MiB in
-  An100. It is not modelled; I expect it under 600 MiB.
+  An100. It is not modelled; I expect about 600 MiB.
 
 ## Limits of this run
 

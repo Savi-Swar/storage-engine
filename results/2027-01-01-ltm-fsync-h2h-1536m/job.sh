@@ -38,7 +38,7 @@ NAME=ltm-fsync-h2h-1536m
 # sha256 of prediction.md above its "## Outcome" line, printed into the
 # offload log so the log shows which frozen text the job ran under
 # (scripts/test_ltm_fsync_h2h_1536m_scorer.py pins it to the file).
-PREDICTION=43ccc0d8754653876fa071ff3940e37997dc7dbf2b1d6fc915d64a1281f22453
+PREDICTION=9794658ac8dcbaa6094ce3415ddeb322b886c1dd235ff89a8ec82bf2c6067b77
 PIN=${PIN:?the commit under test}
 JOB=${JOB:?W, L100, L1000, YR100, YR1000, YW100 or YW1000}
 IDX=${IDX:?1 or 2}

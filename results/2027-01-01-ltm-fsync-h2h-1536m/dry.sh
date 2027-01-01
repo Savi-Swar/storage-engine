@@ -26,7 +26,7 @@
 #       caller needs (the tests use it to run job.sh on its own).
 set -u
 NAME=ltm-fsync-h2h-1536m
-PREDICTION=43ccc0d8754653876fa071ff3940e37997dc7dbf2b1d6fc915d64a1281f22453
+PREDICTION=9794658ac8dcbaa6094ce3415ddeb322b886c1dd235ff89a8ec82bf2c6067b77
 HERE=$(cd "$(dirname "$0")" && pwd)
 JOBSH=${JOBSH:-$HERE/job.sh}
 TOY="W L1000 YR1000 YW1000"
