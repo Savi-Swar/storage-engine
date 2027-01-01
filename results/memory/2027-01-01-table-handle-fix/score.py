@@ -1,12 +1,16 @@
 """Score plan.md's two parts.
 
-    python3 -I -B score.py ab JOB_DIR JOB_DIR
-    python3 -I -B score.py mem JOB_DIR
+    python3 -I -B score.py ab HEAD_SHA JOB_DIR JOB_DIR
+    python3 -I -B score.py mem HEAD_SHA JOB_DIR
+
+HEAD_SHA is the commit the jobs were dispatched at. With --dry first, it reads
+jobs of the small size; what it prints then is not a result.
 
 Exit 0: every condition holds. 1: one does not. 2: void.
 """
 import json
 import pathlib
+import re
 import statistics
 import sys
 
@@ -14,7 +18,8 @@ ROUNDS = range(1, 7)
 WORKLOADS = ("f100", "f1000", "heavy", "read")
 RATE_MIN = 0.95
 P99_MAX = 1.10
-RECORDS = 72_000_000
+BASE = "899762aa7b5b7296d1f63dbaa61f75477836b836"
+RECORDS = {"full": 72_000_000, "dry": 8_000_000}
 LIMIT = 1_610_612_736
 DEAD_MAX = 2
 PER_TABLE_MIB, EXTRA_MIB = 1.6, 40
@@ -23,6 +28,15 @@ PEAK_MIB = 1000
 
 class Void(Exception):
     pass
+
+
+def check_builds(d, head, size):
+    """The job says which commits it built: BASE and the fix, two commits."""
+    if not re.fullmatch(r"[0-9a-f]{40}", head) or head == BASE:
+        raise Void(f"{head}: not the fix's full commit")
+    lines = [x for x in (pathlib.Path(d) / "machine.txt").read_text().splitlines() if x.startswith("base ")]
+    if lines != [f"base {BASE} head {head} {size}"]:
+        raise Void(f"{d}: built {lines}, expected {head} at {size} size")
 
 
 def figures(w, row):
@@ -62,9 +76,13 @@ def cell_ok(figure, median):
     return median <= P99_MAX if figure.endswith("p99") else median >= RATE_MIN
 
 
-def ab(dirs):
+def ab(dirs, head, size):
     if len(dirs) != 2:
         raise Void("part 1 is two jobs")
+    if pathlib.Path(dirs[0]).resolve() == pathlib.Path(dirs[1]).resolve() and size == "full":
+        raise Void("the same job twice")
+    for d in dirs:
+        check_builds(d, head, size)
     jobs = [job_ratios(d) for d in dirs]
     ok = True
     print("| figure | first | median of 6 | job medians | lowest to highest | |\n|---|---|---|---|---|---|")
@@ -89,19 +107,25 @@ def timeline(p):
     return [dict(zip(lines[0], [x[0], *map(float, x[1:])])) for x in lines[1:] if len(x) == len(lines[0])]
 
 
-def mem(dirs):
+def mem(dirs, head, size):
     if len(dirs) != 1:
         raise Void("part 2 is one job")
+    check_builds(dirs[0], head, size)
     d = pathlib.Path(dirs[0]) / "rows"
     cg = {n: dict(x.split() for x in (d / f"{n}.cgroup").read_text().splitlines()) for n in ("head", "base")}
     for n, c in cg.items():
         if (c["memory_max"], c["swap_max"]) != (str(LIMIT), "0"):
             raise Void(f"{n}: the limit was not in force")
+        # The process's own memory was charged to this cgroup. The timeline
+        # rounds to a whole MiB.
+        top = max((x["resident"] for x in timeline(d / f"{n}.tsv")), default=0)
+        if not (top - 1) * 2**20 <= int(c["memory_peak"]) <= LIMIT or top == 0:
+            raise Void(f"{n}: {top:.0f} MiB resident, but the cgroup peaked at {c['memory_peak']} bytes")
     t = timeline(d / "head.tsv")
     if len(t) < 10:
-        raise Void("head: no timeline")
+        raise Void("head: fewer than 10 samples")
     checks = {
-        "finishes with every row read back": cg["head"]["rc"] == "0" and t[-1]["phase"] == "read" and t[-1]["records"] == RECORDS,
+        "finishes with every row read back": cg["head"]["rc"] == "0" and t[-1]["phase"] == "read" and t[-1]["records"] == RECORDS[size],
         f"at most {DEAD_MAX} deleted files open": max(x["dead_open"] for x in t) <= DEAD_MAX,
         "index and filter memory follows the live tables": all(
             x["large"] <= PER_TABLE_MIB * x["live_tables"] + EXTRA_MIB for x in t
@@ -122,8 +146,12 @@ def mem(dirs):
 
 
 def main(argv):
+    size = "full"
+    if argv[:1] == ["--dry"]:
+        size, argv = "dry", argv[1:]
+        print("DRY RUN: small data, not a result")
     try:
-        return 0 if {"ab": ab, "mem": mem}[argv[0]](argv[1:]) else 1
+        return 0 if {"ab": ab, "mem": mem}[argv[0]](argv[2:], argv[1], size) else 1
     except (Void, OSError, KeyError, ValueError, IndexError) as e:
         print("VOID", type(e).__name__, e)
         return 2

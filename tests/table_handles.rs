@@ -148,6 +148,35 @@ fn no_deleted_table_stays_open_once_compaction_settles() {
     passes("child_settles");
 }
 
+/// The last level has nothing below it, so a compaction of deletes into it
+/// writes no table: it only takes files away.
+#[test]
+fn child_empty_output() {
+    let Ok(dir) = std::env::var(ENV) else { return };
+    let o = Options {
+        num_levels: 2,
+        ..small()
+    };
+    let db = Db::open(&dir, o).unwrap();
+    overwrite(&db, N, 0..1);
+    db.flush().unwrap();
+    db.compact_all().unwrap();
+    assert!(live_tables(&db) > 0);
+    for i in 0..N {
+        db.delete(&key(i)).unwrap();
+    }
+    db.flush().unwrap();
+    db.compact_all().unwrap();
+    soon("the compaction leaves no table", || live_tables(&db) == 0);
+    soon("no file is left", || tables_on_disk(Path::new(&dir)) == 0);
+    soon("no deleted file is open", || deleted_but_open() == 0);
+}
+
+#[test]
+fn a_compaction_that_writes_nothing_still_deletes_its_inputs() {
+    passes("child_empty_output");
+}
+
 #[test]
 fn child_low_limit() {
     let Ok(dir) = std::env::var(ENV) else { return };

@@ -4,6 +4,8 @@ set -u
 BASE=899762aa7b5b7296d1f63dbaa61f75477836b836
 HEAD_SHA=${HEAD_SHA:?the commit with the fix}
 OUT=${OUT:?the folder the runner uploads}
+SIZE=${SIZE:-full} # or dry: small data, to try the scripts on a runner
+case $SIZE in full | dry) ;; *) echo "void: SIZE=$SIZE"; exit 97 ;; esac
 mkdir -p "$OUT/rows" "$OUT/logs"
 [ "$(git rev-parse HEAD)" = "$HEAD_SHA" ] || { echo "void: HEAD is not $HEAD_SHA"; exit 97; }
 [ "$(nproc)" = 4 ] || { echo "void: $(nproc) vCPUs"; exit 106; }
@@ -15,6 +17,6 @@ build() { # <dir> <name>: each in its own target directory
 }
 build "$PWD" head
 build /tmp/base base
-{ lscpu; uname -a; free -m; df -h .; uptime; rustc --version; echo "base $BASE head $HEAD_SHA"; } > "$OUT/machine.txt"
+{ lscpu; uname -a; free -m; df -h .; uptime; rustc --version; echo "base $BASE head $HEAD_SHA $SIZE"; } > "$OUT/machine.txt"
 grep "Model name" "$OUT/machine.txt"
 drop() { sync; echo 3 | sudo -n tee /proc/sys/vm/drop_caches > /dev/null; }

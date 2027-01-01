@@ -3,6 +3,8 @@
 . "$(dirname "$0")/common.sh"
 LIMIT=1610612736
 DB=/tmp/mem-db
+RECORDS=72000000
+[ "$SIZE" = full ] || RECORDS=8000000
 run() { # <name> <build> [VAR=value]
   local n=$1 b=$2 g=/sys/fs/cgroup/mem-$1 rc
   shift 2
@@ -12,7 +14,7 @@ run() { # <name> <build> [VAR=value]
   # shellcheck disable=SC2016
   sudo -n bash -c 'echo $$ > "$1/cgroup.procs" && exec setpriv --reuid "$2" --regid "$3" --init-groups "${@:4}"' \
     _ "$g" "$(id -u)" "$(id -g)" env "$@" timeout 2400 \
-    "/tmp/target-$b/release/examples/memgrowth" "$DB/db" 72000000 100 1000 \
+    "/tmp/target-$b/release/examples/memgrowth" "$DB/db" "$RECORDS" 100 1000 \
     > "$OUT/rows/$n.tsv" 2> "$OUT/logs/$n.err"
   rc=$?
   {

@@ -202,9 +202,14 @@ impl InternalIterator for MergeIterator {
     }
 }
 
-/// Opens tables by file number (the database's table cache).
+/// Opens a live file's table (the database's table cache). It takes the
+/// file's owner, not its number: holding the owner is what keeps the file
+/// there to open, and what takes its handle out of the cache again.
 pub trait TableSource: Send + Sync {
-    fn open_table(&self, number: u64) -> Result<std::sync::Arc<crate::sstable::Table>>;
+    fn open_table(
+        &self,
+        file: &crate::version::LiveFile,
+    ) -> Result<std::sync::Arc<crate::sstable::Table>>;
 }
 
 /// Concatenating iterator over one non-overlapping level, opening files
@@ -231,9 +236,7 @@ impl<C: TableCursor> LevelIter<C> {
 
     fn load(&mut self) -> Result<()> {
         self.cur = if self.idx < self.files.len() {
-            Some(C::open(
-                &self.source.open_table(self.files[self.idx].meta.number)?,
-            ))
+            Some(C::open(&self.source.open_table(&self.files[self.idx])?))
         } else {
             None
         };
