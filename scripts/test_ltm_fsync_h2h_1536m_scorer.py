@@ -1,5 +1,5 @@
 """The larger-than-memory, fsync-on head-to-head's scorer, scripts and frozen
-text (results/2026-12-31-ltm-fsync-h2h/), run on made-up jobs in job.sh's
+text (results/2027-01-01-ltm-fsync-h2h-1536m/), run on made-up jobs in job.sh's
 output format, before any scored job exists."""
 
 import base64
@@ -17,7 +17,8 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-DIR = ROOT / "results" / "2026-12-31-ltm-fsync-h2h"
+DIR = ROOT / "results" / "2027-01-01-ltm-fsync-h2h-1536m"
+STOPPED = ROOT / "results" / "2026-12-31-ltm-fsync-h2h"
 BOOT = "boot-1"
 CPU = "Intel(R) Xeon(R) 6975P-C"
 # This engine's rate over RocksDB's: inside every band, An1000 a loss.
@@ -179,6 +180,7 @@ class Fixture(unittest.TestCase):
                 "boot_id": BOOT,
                 "events": {"oom_kill": 0},
                 "db_bytes": 6 * limit,
+                "anon_peak_sampled": 400 * 2**20,
             }
             (d / "cg" / f"{name_}.json").write_text(json.dumps(cg) + "\n")
             row = base(e, c, records(run["cell"]))
@@ -624,7 +626,7 @@ class Killed(Fixture):
         d = self.job("YR100", 1)
         self.kill(d, "r1-o-l-C100")
         cg = d / "cg" / "r1-o-l-C100.json"
-        self.edit(cg, lambda x: x.update(db_bytes=int(4.4 * 2**30)))
+        self.edit(cg, lambda x: x.update(db_bytes=int(4.4 * self.s.LIMIT)))
         self.assertEqual(self.s.read_job(d, "YR100", 1)["void_runs"], ["r1-o-l-C100"])
 
     def test_a_kill_under_the_wrong_limit_is_void(self):
@@ -667,8 +669,8 @@ class VoidRuns(Fixture):
             ({"drop_caches_rc": 1}, "the cache drop failed"),
             ({"swap_peak": 4096}, "swap was used"),
             ({"boot_id": "another"}, "not on the job's runner"),
-            ({"memory_peak": int(0.94 * 2**30)}, "under 95% of the limit"),
-            ({"db_bytes": int(4.499 * 2**30)}, "4.49x the limit"),
+            ({"memory_peak": int(0.94 * self.s.LIMIT)}, "under 95% of the limit"),
+            ({"db_bytes": int(4.499 * self.s.LIMIT)}, "4.49x the limit"),
             ({"db_bytes": None}, "unknownx the limit"),
         ):
             with self.subTest(change):
@@ -748,14 +750,15 @@ class VoidRuns(Fixture):
             "L100",
             "r1-o-l-FR100L",
             "4.49x the limit",
-            row=lambda x: x.update(disk_bytes=int(4.495 * 2**30)),
+            row=lambda x: x.update(disk_bytes=int(4.495 * self.s.LIMIT)),
         )
 
     def test_exactly_the_least_size_and_peak_are_enough(self):
         self.s.MIN_PEAK_FRACTION = 0.5
+        half = self.s.LIMIT // 2
         d = self.job("YR100", 1)
         for f in (d / "cg").iterdir():
-            self.edit(f, lambda x: x.update(memory_peak=2**29, db_bytes=9 * 2**29))
+            self.edit(f, lambda x: x.update(memory_peak=half, db_bytes=9 * half))
         self.assertEqual(self.s.read_job(d, "YR100", 1)["void_runs"], [])
 
     def test_a_small_fill_need_not_fill_the_limit(self):
@@ -892,8 +895,8 @@ class VoidJobs(Fixture):
 
 
 class StopRule(Fixture):
-    LATE = {"conclusion": "cancelled", "ended": "2027-01-01T04:00:00Z"}
-    EARLY = {"conclusion": "cancelled", "ended": "2027-01-01T03:59:59Z"}
+    LATE = {"conclusion": "cancelled", "ended": "2027-01-01T05:00:00Z"}
+    EARLY = {"conclusion": "cancelled", "ended": "2027-01-01T04:59:59Z"}
 
     def test_a_replacement_speaks_for_its_place(self):
         self.full(notes=[(("L100", 1), {})])
@@ -1055,6 +1058,36 @@ class Dry(Fixture):
         log.write_text(log.read_text().replace("RESULT toy-L1000 limit ok\n", ""))
         self.assertIn("toy-L1000_limit_proof", self.bad())
 
+    def test_an_engine_over_its_own_memory_bound_fails_it(self):
+        bound = 1200 * 2**20
+        cg = self.d / "timing-L100" / "cg" / "r1-o-l-FR100L.json"
+        row = self.d / "timing-L100" / "rows" / "r1-o-l-FR100L.json"
+        self.edit(cg, lambda x: x.update(anon_peak_sampled=bound))
+        self.edit(row, lambda x: x["os"].update(ru_maxrss_kib=bound // 1024))
+        self.assertEqual(self.bad(), [])
+        self.edit(cg, lambda x: x.update(anon_peak_sampled=bound + 1))
+        self.assertEqual(self.bad(), ["timing-L100_own_memory"])
+        self.edit(cg, lambda x: x.update(anon_peak_sampled=None))
+        self.assertEqual(self.bad(), ["timing-L100_own_memory"])
+        self.edit(cg, lambda x: x.update(anon_peak_sampled=1))
+        self.edit(row, lambda x: x["os"].update(ru_maxrss_kib=bound // 1024 + 1))
+        self.assertEqual(self.bad(), ["timing-L100_own_memory"])
+        self.edit(row, lambda x: x["os"].pop("ru_maxrss_kib"))
+        self.assertEqual(self.bad(), ["timing-L100_own_memory"])
+
+    def test_rocksdb_is_held_to_the_same_memory_bound(self):
+        cg = self.d / "timing-T100" / "cg" / "r2-l-o-An100.json"
+        self.edit(cg, lambda x: x.update(anon_peak_sampled=1201 * 2**20))
+        self.assertEqual(self.bad(), ["timing-T100_own_memory"])
+
+    def test_the_first_versions_dry_run_breaks_its_own_bound(self):
+        x = STOPPED / "dry-run" / "53060355810" / "timing-L1000"
+        runs = [{"name": "r1-o-o-FR1000L"}, {"name": "r1-o-l-FR1000L"}]
+        bound = self.s.P["dry"]
+        bound["max_own_memory_bytes"] = 800 * 2**20
+        self.assertTrue(self.s.own_memory_ok(x, runs[:1]))
+        self.assertFalse(self.s.own_memory_ok(x, runs))
+
     def test_another_script_fails_it(self):
         log = self.d / "offload.log"
         log.write_text(log.read_text().replace(DRY_B64, JOB_B64))
@@ -1098,8 +1131,8 @@ class Texts(Fixture):
             "with a run under 5 s is reported",
             "Two jobs of each type, 14 in all",
             "the 4 replacements go to the first failed jobs in dispatch order, 18 jobs at most",
-            "queued or running 240 minutes",
-            "(a dry run: 200 minutes)",
+            "queued or running 300 minutes",
+            "(a dry run: 270 minutes)",
             "a fill that was killed counts whatever size its data had reached",
             "any kill of RocksDB misses it",
             "warms up for 15 s (not recorded) and measures for 40 s",
@@ -1116,7 +1149,7 @@ class Texts(Fixture):
         self.assertEqual((P["run_secs"], P["warmup_secs"]), (40, 15))
         self.assertEqual((P["memtable_mib"], P["cache_mib"]), (64, 256))
         self.assertEqual(P["max_jobs"], len(self.s.FIRST) + self.s.REPLACEMENTS)
-        self.assertEqual((self.s.LIMIT, P["swap_max"]), (2**30, 0))
+        self.assertEqual((self.s.LIMIT, P["swap_max"]), (3 * 2**29, 0))
         self.assertNotIn("durable to media", self.flat)
 
     def test_the_cells_and_sizes(self):
@@ -1126,7 +1159,7 @@ class Texts(Fixture):
                 for x in self.text.splitlines()
                 if re.match(rf"\|[^|]*\b{c}\b[^|]*\| (fill|YCSB)", x)
             )
-            over = v["records"] * (20 + v["value_size"]) / 2**30
+            over = v["records"] * (20 + v["value_size"]) / self.s.LIMIT
             self.assertEqual(v["binds"], over > 4.5, c)
             self.assertEqual("| yes" in row, v["binds"], c)
             self.assertIn(f"| {v['threads']} |", row)
@@ -1134,6 +1167,40 @@ class Texts(Fixture):
                 self.assertIn(f"{v['records']:,} of {v['value_size']} B", row)
             if v["workload"] != "c":
                 self.assertEqual("every write group" in row, v["sync"], c)
+
+    def test_the_bands_and_rules_are_the_first_versions(self):
+        old = json.loads((STOPPED / "protocol.json").read_text())
+        for k in ("pin", "bands", "p99", "h1_cells", "h2_cells", "h2_min", "h3_min"):
+            self.assertEqual(self.s.P[k], old[k], k)
+        for k in ("h4_cell", "h5_cell", "h5_in_memory", "void", "build", "reference"):
+            self.assertEqual(self.s.P[k], old[k], k)
+        for c, v in old["cells"].items():
+            n = v["records"] * 3 // 2 if v["binds"] else v["records"]
+            self.assertEqual(self.s.CELLS[c], {**v, "records": n}, c)
+        self.assertEqual(self.s.LIMIT * 2, old["limit_bytes"] * 3)
+        for part in ("## Bands", "## Headline predictions", "- **Noise floor**"):
+            a, b = (
+                x.split(part)[1].split("\n## ")[0].split("- **A void run**")[0]
+                for x in ((STOPPED / "prediction.md").read_text(), self.text)
+            )
+            self.assertEqual(a, b, part)
+
+    def test_the_first_version_was_stopped_and_nothing_was_scored(self):
+        self.assertFalse((STOPPED / "runner").exists())
+        self.assertFalse((STOPPED / "scored.json").exists())
+        for x in (
+            "stopped by its own rule before any scored job, and the cause was this engine",
+            "The first dry run's rates had been seen when this was written.",
+            "passes **1,200 MiB** in any run of the dry run",
+            "no third version follows",
+        ):
+            self.assertIn(x, self.flat)
+        dry = self.s.P["dry"]
+        self.assertEqual(dry["max_own_memory_bytes"], 1200 * 2**20)
+        self.assertEqual(dry["max_own_memory_bytes"] / self.s.LIMIT, 800 / 1024)
+        for v in self.s.P["expected_peak_mib"].values():
+            self.assertIn(f"**{v[0]} MiB**", self.text)
+            self.assertLess(v[1] + 16, 1200)
 
     def test_the_job_types_rounds_and_time_limits(self):
         for t, v in self.s.JOB_TYPES.items():
@@ -1165,7 +1232,7 @@ class Texts(Fixture):
         stop = self.s.P["stop_bound_min"]
         self.assertIn(f"STOP_JOB={stop['job']} STOP_DRY={stop['dry']}", script)
         self.assertIn(f"T_DRY={self.s.P['dry']['timeout_min']}", script)
-        self.assertIn("IN_FLIGHT=2 ", script)
+        self.assertIn("IN_FLIGHT=1 ", script)
         cmds = re.findall(
             r"echo [A-Za-z0-9+/=]+ \| base64.*?ltm-job\.sh(?=['\"\s]*$)", text, re.M
         )
@@ -1245,34 +1312,29 @@ class Go(Fixture):
     def list(self):
         return (self.dir / "dispatched.txt").read_text().splitlines()[1:]
 
-    def test_jobs_go_in_turn_two_at_a_time(self):
+    def test_jobs_go_in_turn_one_at_a_time(self):
         self.assertIn("job 1 is W 1", self.go("job", "L100", "1").stderr)
         self.assertEqual(self.go("job", "W", "1").returncode, 0)
         self.assertIn("job 2 is L100 1", self.go("job", "W", "1").stderr)
-        self.assertEqual(self.go("job", "L100", "1").returncode, 0)
-        r = self.go("job", "L1000", "1")
+        r = self.go("job", "L100", "1")
         self.assertEqual(r.returncode, 2)
-        self.assertIn("at most 2 in flight", r.stderr)
-        self.assertEqual(self.list(), ["W 1 701", "L100 1 702"])
+        self.assertIn("at most 1 in flight", r.stderr)
+        self.assertEqual(self.list(), ["W 1 701"])
         calls = self.calls.read_text().splitlines()
         self.assertEqual(
             calls,
-            [
-                f"offload -n -t {t} Savi-Swar/storage-engine {self.s.PIN}"
-                for t in (75, 110)
-            ],
+            [f"offload -n -t {t} Savi-Swar/storage-engine {self.s.PIN}" for t in (75,)],
         )
 
     def test_a_run_with_no_artifact_is_noted_and_frees_its_place(self):
-        for a in (("W", "1"), ("L100", "1")):
-            self.go("job", *a)
+        self.go("job", "W", "1")
         r = self.go("collect", "701")
         self.assertEqual(r.returncode, 0, r.stderr)
         self.s.HERE = self.dir
         self.assertEqual(
             self.s.no_artifact(self.dir / "runner" / "701")["minutes"], 300
         )
-        self.assertEqual(self.go("job", "L1000", "1").returncode, 0)
+        self.assertEqual(self.go("job", "L100", "1").returncode, 0)
         self.assertIn("exists already", self.go("collect", "701").stderr)
 
     def test_a_run_that_has_not_ended_is_not_noted(self):
@@ -1303,11 +1365,11 @@ class Go(Fixture):
             t = now - datetime.timedelta(minutes=minutes)
             self.state["createdAt"] = t.strftime("%Y-%m-%dT%H:%M:%SZ")
 
-        made(230)
-        self.assertIn("the stop bound is 240", self.go("cancel", "701").stderr)
+        made(290)
+        self.assertIn("the stop bound is 300", self.go("cancel", "701").stderr)
         self.assertNotIn("gh run cancel", self.calls.read_text())
-        self.assertEqual(self.go("cancel", "999").returncode, 0)  # a dry run: 200
-        made(241)
+        self.assertEqual(self.go("cancel", "999").returncode, 0)  # a dry run: 270
+        made(301)
         self.assertEqual(self.go("cancel", "701").returncode, 0)
         self.assertIn("gh run cancel 701", self.calls.read_text())
 
