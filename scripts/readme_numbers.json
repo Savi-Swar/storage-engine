@@ -6278,7 +6278,7 @@
    ]
   },
   {
-   "text": "The engine's own memory grows as it writes, and it needs more than RocksDB does. A comparison on data larger than memory was stopped before any scored run for that reason. With the process limited to 1.5 GiB, a random fill of 72,000,000 records of 100 B took this engine past the limit and the kernel killed it; RocksDB finished the same fill, peaking at 559 MiB. An earlier try at 1 GiB was stopped when a fill of 1000 B records reached 870 MiB, against 378 MiB for RocksDB. Each figure is from one unscored run ([outcome](results/2027-01-01-ltm-fsync-h2h-1536m/prediction.md#outcome)).",
+   "text": "The memory this engine holds grows as it writes, and it needs more than RocksDB does. A comparison on data larger than memory was stopped before any scored run for that reason. With the process limited to 1.5 GiB, a random fill of 72,000,000 records of 100 B took this engine past the limit and the kernel killed it; RocksDB finished the same fill, peaking at 559 MiB. An earlier try at 1 GiB was stopped when a fill of 1000 B records reached 870 MiB, against 378 MiB for RocksDB. Each figure is from one unscored run ([outcome](results/2027-01-01-ltm-fsync-h2h-1536m/prediction.md#outcome)).",
    "checks": [
     {
      "value": "1.5 GiB",

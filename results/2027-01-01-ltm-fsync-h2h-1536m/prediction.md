@@ -368,9 +368,9 @@ as in the 1000 B fill, but with no row that is a guess.
 My estimate was wrong: 901 MiB for the 1000 B fill (1,073 measured, peak
 resident 1,089) and 984 MiB for the 100 B one (killed at 1,502). The 97 MiB I
 could not explain and took as fixed is not fixed, and the other case I gave, in
-which it grows with the tables (950 and 1,160 MiB), is also too low. What grows
-is not known: nothing here separates live memory from memory the allocator
-keeps.
+which it grows with the tables (950 and 1,160 MiB), is also too low. This run
+does not show what grows: nothing here separates live memory from memory the
+allocator keeps.
 
 What this does and does not say:
 

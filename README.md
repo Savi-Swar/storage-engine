@@ -980,7 +980,7 @@ scripts/bench.sh 3 1000000 1000000 8    # full A-F x {lsm, rocksdb} x 3 runs -> 
 Single process per node; no compression tuning; the YCSB pass above is
 noisy (only C's gap is outside run-to-run noise) and its records do not
 name the commit they ran.
-The engine's own memory grows as it writes, and it needs more than RocksDB
+The memory this engine holds grows as it writes, and it needs more than RocksDB
 does. A comparison on data larger than memory was stopped before any scored
 run for that reason. With the process limited to 1.5 GiB, a random fill of
 72,000,000 records of 100 B took this engine past the limit and the kernel

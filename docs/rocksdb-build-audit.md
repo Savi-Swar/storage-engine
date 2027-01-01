@@ -101,7 +101,7 @@ built there with hardware CRC32C, as in the current rows above.
 | Run | Host | What it is |
 | --- | --- | --- |
 | `2026-12-31-ltm-fsync-h2h` | one AMD EPYC, named in its `machine.txt` | an unscored dry run with more data than memory; the comparison was stopped by its own memory rule, and its rates are not used |
-| `2027-01-01-ltm-fsync-h2h-1536m` | one AMD EPYC, named in its `machine.txt` | the same with a larger limit, also an unscored dry run: this engine's fill was killed at the limit, the comparison is closed as not run, and its rates are not used |
+| `2027-01-01-ltm-fsync-h2h-1536m` | one Intel Xeon, named in its `machine.txt` | the same with a larger limit, also an unscored dry run: this engine's fill was killed at the limit, the comparison is closed as not run, and its rates are not used |
 
 ### Pages
 
