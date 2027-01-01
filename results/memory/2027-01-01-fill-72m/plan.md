@@ -16,21 +16,29 @@ fix. Both run `examples/memgrowth.rs`, the program that showed the gap, with
 100 B values and default options, on an empty directory after a page cache
 drop, in a cgroup without swap.
 
-1. **Try-out:** 1,000,000 records with each build. If either fails, the job
-   stops there.
+1. **Try-out:** 1,000,000 records with each build, and 8,000,000 at 1.5 GiB
+   stopped after the load as in part 3. If any of it fails, the job stops
+   there.
 2. **Three pairs at 8 GiB:** base then head, head then base, base then head.
-3. **Head alone at 1.5 GiB,** up to three fills, each started only if the job
-   is less than 105 minutes old.
+3. **Up to three pairs at 1.5 GiB,** in the same order, load only: each fill is
+   stopped when its last record is written. This is the limit the gap showed
+   at, and the old build finishes the load there. A pair starts only if the
+   job is less than 97 minutes old.
 
 **Why 8 GiB.** The old build was killed at 1.5 GiB, so that limit can void its
 runs. The most it can hold is about 2 GiB: 1,000 open tables at 1.07 MiB,
 256 MiB of block cache, 193 MiB of memtables and the 360 MiB or so the
 allocator kept. Under 8 GiB either build has at least 6 GiB left for the page
-cache, so this tests the size of the fill and not memory pressure.
+cache, so these pairs test the size of the fill and not memory pressure. They
+say nothing about the 1.5 GiB limit, which is what part 3 is for.
+
+**Disk.** The old build can hold up to 1,000 deleted tables, about 55 GiB, next
+to about 12 GiB of live ones: 67 GiB. The job is void on a runner with less
+than 78 GiB free after the builds. The last two runners had 84 and 88.
 
 ## What is judged
 
-Each pair gives a ratio of rates, head over base (base's seconds over
+Only the pairs at 8 GiB. Each gives a ratio of rates, head over base (base's seconds over
 head's), for two figures:
 
 - **load:** seconds until the last record is written;
@@ -50,8 +58,8 @@ not settled, then within. Base goes first in two pairs and head in one, so
 
 **What I will say, decided now:**
 
-- **Within the bound:** no loss of 5% or more at this size. The 366 s was not
-  a cost of the fix, as far as three pairs show.
+- **Within the bound:** no loss of 5% or more was seen in three pairs at
+  8 GiB. That does not clear the 366 s, which was at 1.5 GiB.
 - **Slower, median under 0.90:** the fix costs that much here. I look for
   where the time goes, and the README says that the published write ratios to
   RocksDB are from the older build and by how much the current one differs.
@@ -64,9 +72,11 @@ not settled, then within. Base goes first in two pairs and head in one, so
 - No run is repeated for its numbers. A failed run or another commit makes the
   job void, and a void job is run once more.
 
-**The 1.5 GiB fills have no bound.** They ran after the pairs, not between
-them. I report their median load time over head's at 8 GiB, as a sign of what
-the limit costs.
+**The pairs at 1.5 GiB have no verdict,** because there may be only one. I
+report every ratio. If head loads slower in every pair and the median is under
+0.95, I say so in the README's Limits next to the verdict above, as a loss seen
+under a tight memory limit, and look for the cause. If not, I say that the gap
+did not repeat. With no pair finished, the 366 s stays an open question.
 
 I expect within the bound, at 0.97 to 1.02: the speed jobs' 16,000,000-record
 fills and a laptop's 24,000,000-record pairs showed no gap. A loss would most
@@ -75,8 +85,9 @@ off until it exited.
 
 ## Time
 
-About 8 minutes a fill, so 50 for the pairs, 25 for the fills at 1.5 GiB and 5
-for the builds: 80 minutes. Pessimistic: 12 minutes a fill, so the pairs end
-after 77 and the last of the later fills after 113. The cap is 120. Each run's
-output is written as it goes, so a cut job still scores if its pairs are
-complete.
+About 8 minutes a fill at 8 GiB and 7 for a load at 1.5 GiB: 5 for the builds,
+50 for the pairs, 42 for the later ones, 97 in all. Pessimistic: 12 and 10, so
+the pairs end after 77 and one later pair after 97. The cap is 120, because
+two hours is what this job was given. That is 1.5 times the pessimistic end of
+the judged part. Each run's output is written as it goes, so a cut job still
+scores if its judged pairs are complete.

@@ -55,11 +55,14 @@ class Job(unittest.TestCase):
         rows.mkdir(exist_ok=True)
         (self.dir / "machine.txt").write_text(f"Model name: a CPU\nbase {S.BASE} head {sha} full\n")
         runs = [(r, r[2:], S.BIG) for p in S.PAIRS for r in p[1:]]
-        for name, build, limit in runs + [(f"small-{i + 1}", "head", S.SMALL) for i in range(small)]:
-            c = {"rc": 0, "build": build, "limit": limit, "swap": 0, "peak": 900 * 2**20, "records": S.RECORDS, "last": "read"}
+        for name, build, limit in runs + [(r, r[8:], S.SMALL) for p in S.SMALL_PAIRS[:small] for r in p[1:]]:
+            c = {"rc": 0, "build": build, "limit": limit, "swap": 0, "peak": 900 * 2**20, "records": S.RECORDS, "last": "read", "stopped": 0, "oom": 0}
+            if name.startswith("small"):
+                c.update(rc=137, last="settle", stopped=1)
             c.update(change.get("r" + name.replace("-", "_"), {}))
             (rows / f"{name}.cgroup").write_text(
                 f"rc {c['rc']}\nbuild {c['build']}\nmemory_max {c['limit']}\nswap_max {c['swap']}\nmemory_peak {c['peak']}\n"
+                f"stopped_after_load {c['stopped']}\noom_kill {c['oom']}\n"
             )
             a, b = load(name), load(name) + settle(name)
             t = [("load", 0, 5, 9), ("load", a - 1, 5, 800), ("settle", a, S.RECORDS, 800), ("settle", b - 1, S.RECORDS, 800)]
@@ -76,7 +79,8 @@ class Job(unittest.TestCase):
         rc, out = self.job()
         self.assertEqual(rc, 0, out)
         self.assertIn("load: within the bound: median 1.0000", out)
-        self.assertIn("load s [400.0, 400.0, 400.0], median 1.0000", out)
+        self.assertIn("1.5 GiB, head first: load s base 400.0 head 400.0, ratio 1.0000", out)
+        self.assertIn("1.5 GiB, no verdict: median 1.0000, a loss in every pair past the bound: False", out)
 
     def test_the_rate_is_base_seconds_over_head_seconds(self):
         rc, out = self.job(load=lambda n: 440 if "head" in n else 400)
@@ -101,12 +105,27 @@ class Job(unittest.TestCase):
             self.assertEqual(self.job(r3_head=c)[0], 2, c)
         self.assertEqual(self.job(r5_base={"rc": 137})[0], 2)
 
-    def test_the_small_fills_decide_nothing(self):
-        for kw in ({"small": 0}, {"rsmall_2": {"rc": 124}}, {"load": lambda n: 900 if "small" in n else 400}):
+    def test_the_pairs_at_the_small_limit_decide_nothing(self):
+        slow = lambda n: 440 if n.startswith("small") and "head" in n else 400  # noqa: E731
+        for kw, want in (
+            ({"small": 0}, "not used"),
+            ({"load": slow}, "median 0.9091, a loss in every pair past the bound: True"),
+            ({"load": slow, "small": 1}, "median 0.9091, a loss in every pair past the bound: True"),
+            ({"load": lambda n: 440 if n in ("small-2-head", "small-3-head") else 400}, "every pair past the bound: False"),
+            ({"load": lambda n: 404 if n.startswith("small") and "head" in n else 400}, "every pair past the bound: False"),
+        ):
             rc, out = self.job(**kw)
             self.assertEqual(rc, 0, out)
+            self.assertIn(want, out)
             for f in (self.dir / "rows").iterdir():
                 f.unlink()
+
+    def test_a_small_fill_counts_only_if_the_script_stopped_it(self):
+        for c in ({"stopped": 0}, {"oom": 1}, {"records": 1}, {"limit": S.BIG}, {"build": "head"}):
+            rc, out = self.job(rsmall_4_base=c)
+            self.assertEqual(rc, 0, out)
+            self.assertIn("small-4-base and small-3-head: not used", out)
+            self.assertEqual(out.count(", ratio "), 2, out)
 
     def test_another_commit_is_void(self):
         self.job()
@@ -118,7 +137,7 @@ class Job(unittest.TestCase):
 class Text(unittest.TestCase):
     def test_the_plan_and_the_script_say_what_the_scorer_does(self):
         plan = " ".join((HERE / "plan.md").read_text().split())
-        for s in ("is at least 0.95", "more than 10% of their median", "every head run took longer than every base run", "base then head, head then base, base then head", "less than 105 minutes old"):
+        for s in ("is at least 0.95", "more than 10% of their median", "every head run took longer than every base run", "base then head, head then base, base then head", "less than 97 minutes old"):
             self.assertIn(s, plan)
         self.assertEqual((S.BOUND, S.SPREAD_MAX), (0.95, 0.10))
         sh = (HERE / "fill.sh").read_text()
@@ -128,7 +147,9 @@ class Text(unittest.TestCase):
         self.assertEqual(runs, [f"{i + 1}-{b}" for i, b in enumerate("base head head base base head".split())])
         self.assertIn(f"\nBIG={S.BIG}\nSMALL={S.SMALL}\n", sh)
         self.assertEqual(sh.count(str(S.RECORDS)), 2)
-        self.assertIn("-lt 6300 ]", sh)
+        self.assertIn('for p in "base head" "head base" "base head"; do', sh)
+        self.assertIn('run "small-$k-$b" "$b" "$SMALL" 72000000 load', sh)
+        self.assertIn("-lt 5820 ]", sh)
 
 
 if __name__ == "__main__":
