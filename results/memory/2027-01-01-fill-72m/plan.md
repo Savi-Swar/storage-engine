@@ -99,6 +99,7 @@ Offload run 53172109337, Jan 1, 2027, at commit 4edad56, on an Intel Xeon
 fills ran and none was killed for memory.
 
 **Within the bound.** No loss of 5% or more was seen in three pairs at 8 GiB.
+That does not clear the 366 s, which was at 1.5 GiB.
 
 | figure | base, s | head, s | head's rate over base's | median | base first | head first |
 |---|---|---|---|---|---|---|
@@ -107,9 +108,11 @@ fills ran and none was killed for memory.
 
 No build's three times spread by more than 3.8%.
 
-**The gap did not repeat at 1.5 GiB.** In all three pairs the fix loaded
-slightly faster: 245 s, 239 s and 241 s against 248 s, 253 s and 249 s for the
-old build, ratios 1.0122, 1.0586 and 1.0332. These pairs carry no verdict.
+**The gap did not repeat at 1.5 GiB on this Xeon 6975P-C.** The fix loaded in
+245 s, 239 s and 241 s against 248 s, 253 s and 249 s for the old build: rate
+ratios of 1.0122, 1.0586 and 1.0332. At 8 GiB one build's own times spread by
+up to 3.8%, so only the second is beyond that, and this is not a claim that the
+fix is faster. These pairs carry no verdict.
 
 **What this does not settle.**
 
@@ -117,7 +120,8 @@ old build, ratios 1.0122, 1.0586 and 1.0332. These pairs carry no verdict.
   Xeon 6975P-C. A cost that shows only on that model is not ruled out.
 - The 366 s itself is not explained. It was one run of the old build.
 - The pairs at 1.5 GiB stop at the last record, so they say nothing about the
-  compaction after it, in which the old build was killed.
+  compaction and the read-back after it. The old build was killed in the
+  read-back.
 
 The old build still showed its bug here: at 8 GiB it had 903 to 910 deleted
 tables open at its peak, and at 1.5 GiB 758 to 804. The fix had none.
