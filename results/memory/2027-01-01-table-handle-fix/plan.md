@@ -170,17 +170,18 @@ Offload run 53163441509 (AMD EPYC 9V74), 72,000,000 records of 100 B under
   was 446 MiB, less than the 650 I had added up, because the memtables are
   empty by the time the read-back opens every table. Memory that is resident
   but not live was 360 MiB, more than I allowed for.
-- **The unexplained 250 MiB is narrowed, not closed.** With one allocator
-  arena the same build peaked at 544 MiB, with at most 193 MiB not live. So
-  most of the gap depends on glibc keeping freed memory in several arenas.
-  That is one run of each, judged by nothing, and the engine's default is
-  unchanged.
+- **The unexplained 250 MiB stays unexplained.** With one allocator arena the
+  peak in one run was 544 MiB. That fits freed memory held in several arenas,
+  but one run of each does not show it: while compaction settled, the default
+  run held less memory that was not live (at most 96 MiB) than the one-arena
+  run (191 MiB). Only the read-back differs the other way. The engine's
+  default is unchanged.
 - **Index and filter memory still grows with the live tables,** about 1.3 MiB
   each here, up to `max_open_files` of them. The fix removes the dead ones.
 - **Base loaded faster here:** 366 s, against 407 s for head and 402 s for
   head with one arena, so head took 10% to 11% longer. This part was not
   designed to compare speed: base ran once, the order was fixed, and base
-  alone varied by up to 24.8% between rounds in part 1. Part 1's 16,000,000
+  alone varied by up to 31.1% between rounds in part 1. Part 1's 16,000,000
   record fills and the laptop's 24,000,000 record pairs show no such gap. A
   real cost that appears only in larger fills, or only under a memory limit,
   is not ruled out.

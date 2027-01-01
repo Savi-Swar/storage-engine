@@ -6278,7 +6278,7 @@
    ]
   },
   {
-   "text": "This engine needs more memory than RocksDB does, because the index and filter of every open table stay in memory. A comparison on data larger than memory was stopped before any scored run, on a build from before that fix. With the process limited to 1.5 GiB, a random fill of 72,000,000 records of 100 B took this engine past the limit and the kernel killed it; RocksDB finished the same fill, peaking at 559 MiB. An earlier try at 1 GiB was stopped when a fill of 1000 B records reached 870 MiB, against 378 MiB for RocksDB ([outcome](results/2027-01-01-ltm-fsync-h2h-1536m/prediction.md#outcome)). With the fix, a fill of the same size under the same limit finished, peaking at 806 MiB ([outcome](results/memory/2027-01-01-table-handle-fix/plan.md#outcome)). Each figure is from one run, and the comparison has not been tried again.",
+   "text": "A comparison with RocksDB on data larger than memory was stopped before any scored run, because this engine, on a build from before that fix, needed more memory. With the process limited to 1.5 GiB, a random fill of 72,000,000 records of 100 B took this engine past the limit and the kernel killed it; RocksDB finished the same fill, peaking at 559 MiB. An earlier try at 1 GiB was stopped when a fill of 1000 B records reached 870 MiB, against 378 MiB for RocksDB ([outcome](results/2027-01-01-ltm-fsync-h2h-1536m/prediction.md#outcome)). With the fix, a fill of the same size under the same limit finished, with its highest 1 s sample at 806 MiB ([outcome](results/memory/2027-01-01-table-handle-fix/plan.md#outcome)). That was another program with other keys, so it is not a comparison with RocksDB's figure. Each figure is from one run, and the comparison has not been tried again. This engine keeps the index and filter of every open table in memory, so what it holds still grows with the number of tables.",
    "checks": [
     {
      "value": "1.5 GiB",
@@ -6293,8 +6293,8 @@
      "expr": "'the kernel killed it' if (load('results/2027-01-01-ltm-fsync-h2h-1536m/dry-run/53070423932/timing-L100/cg/r1-o-l-FR100L.json')['rc'], load('results/2027-01-01-ltm-fsync-h2h-1536m/dry-run/53070423932/timing-L100/cg/r1-o-l-FR100L.json')['events']['oom_kill']) == (137, 1) else 'no'"
     },
     {
-     "value": "559 MiB",
-     "expr": "down(load('results/2027-01-01-ltm-fsync-h2h-1536m/dry-run/53070423932/timing-L100/cg/r1-o-o-FR100L.json')['anon_peak_sampled'] / 1048576, '.0f') + ' MiB'"
+     "value": "peaking at 559 MiB",
+     "expr": "'peaking at ' + down(load('results/2027-01-01-ltm-fsync-h2h-1536m/dry-run/53070423932/timing-L100/cg/r1-o-o-FR100L.json')['anon_peak_sampled'] / 1048576, '.0f') + ' MiB'"
     },
     {
      "value": "1 GiB was",
@@ -6325,11 +6325,16 @@
      "value": "results/memory/2027-01-01-table-handle-fix/",
      "why": "the folder of the fix's speed and memory checks: its date",
      "kind": "name"
+    },
+    {
+     "value": "highest 1 s sample",
+     "why": "the probe prints one sample a second (examples/memgrowth.rs)",
+     "kind": "definition"
     }
    ]
   },
   {
-   "text": "Until Jan 1, 2027 this engine kept a table open after compaction had deleted it, up to `max_open_files` tables in each database (1,000 by default), until the database was closed or newer tables pushed it out. Each one held memory for its index and filter, a file descriptor and its disk space. That is fixed, but every result here from before that date, each comparison with RocksDB included, was measured on a build of this engine that did it. The disk and space figures count the files in the database directory and leave these out.",
+   "text": "Until Jan 1, 2027 this engine kept a table open after compaction had deleted it, up to `max_open_files` tables in each database (1,000 by default), until the database was closed or newer tables pushed it out. Each one held memory for its index and filter, a file descriptor and its disk space. PR 214 fixed it, but every result here from a build of this engine before that fix, each comparison with RocksDB included, was measured with it. The disk and space figures count the files in the database directory and leave these out.",
    "checks": [
     {
      "value": "Jan 1, 2027",
@@ -6339,6 +6344,11 @@
     {
      "value": "1,000 by default",
      "expr": "f(int(grep('src/db.rs', r'max_open_files: (\\d+),\\n +sync')), ',') + ' by default'"
+    },
+    {
+     "value": "PR 214",
+     "why": "PR 214",
+     "kind": "pr"
     }
    ]
   }
