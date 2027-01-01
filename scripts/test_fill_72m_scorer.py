@@ -1,0 +1,135 @@
+"""score.py of results/memory/2027-01-01-fill-72m: plan.md's three verdicts,
+and what makes the job void."""
+
+import contextlib
+import importlib.util
+import io
+import pathlib
+import tempfile
+import unittest
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+HERE = ROOT / "results" / "memory" / "2027-01-01-fill-72m"
+spec = importlib.util.spec_from_file_location("fill_72m_score", HERE / "score.py")
+S = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(S)
+SHA = "ab" * 20
+
+
+class Verdicts(unittest.TestCase):
+    def check(self, want, base, head):
+        self.assertEqual(S.verdict(base, head)[0], want, (base, head))
+
+    def test_within_needs_the_pool_and_each_order(self):
+        self.check("within the bound", [400, 400, 400], [400, 400, 400])
+        self.check("within the bound", [380, 380, 380], [400, 400, 400])  # 0.95
+        # Head first is one pair: under the bound alone, it unsettles the job.
+        self.check("not settled", [400, 379, 400], [400, 400, 400])
+        # Base first is two pairs, 0.92 and 0.96: their median is 0.94.
+        self.check("not settled", [368, 400, 384], [400, 400, 400])
+
+    def test_within_needs_both_builds_steady(self):
+        self.check("within the bound", [400, 420, 440], [400, 400, 400])
+        self.check("not settled", [400, 420, 443], [400, 400, 400])
+        self.check("not settled", [420, 420, 420], [400, 420, 443])
+
+    def test_slower_needs_every_head_run_past_every_base_run(self):
+        self.check("slower", [366, 366, 366], [407, 402, 405])
+        self.check("slower", [300, 360, 330], [500, 361, 420])
+        self.check("not settled", [366, 366, 403], [407, 402, 405])
+        self.check("not settled", [366, 366, 402], [407, 402, 405])
+
+    def test_a_loss_inside_the_bound_is_not_slower(self):
+        self.check("within the bound", [390, 390, 390], [400, 400, 400])
+
+
+class Job(unittest.TestCase):
+    def setUp(self):
+        t = tempfile.TemporaryDirectory()
+        self.addCleanup(t.cleanup)
+        self.dir = pathlib.Path(t.name)
+
+    def job(self, load=lambda n: 400, settle=lambda n: 50, small=3, sha=SHA, **change):
+        """`change` maps a run (`r2_head`) to fields of its files."""
+        rows = self.dir / "rows"
+        rows.mkdir(exist_ok=True)
+        (self.dir / "machine.txt").write_text(f"Model name: a CPU\nbase {S.BASE} head {sha} full\n")
+        runs = [(r, r[2:], S.BIG) for p in S.PAIRS for r in p[1:]]
+        for name, build, limit in runs + [(f"small-{i + 1}", "head", S.SMALL) for i in range(small)]:
+            c = {"rc": 0, "build": build, "limit": limit, "swap": 0, "peak": 900 * 2**20, "records": S.RECORDS, "last": "read"}
+            c.update(change.get("r" + name.replace("-", "_"), {}))
+            (rows / f"{name}.cgroup").write_text(
+                f"rc {c['rc']}\nbuild {c['build']}\nmemory_max {c['limit']}\nswap_max {c['swap']}\nmemory_peak {c['peak']}\n"
+            )
+            a, b = load(name), load(name) + settle(name)
+            t = [("load", 0, 5, 9), ("load", a - 1, 5, 800), ("settle", a, S.RECORDS, 800), ("settle", b - 1, S.RECORDS, 800)]
+            t += [(c["last"], b, c["records"], 805), (c["last"], b + 9, c["records"], 805)]
+            (rows / f"{name}.tsv").write_text(
+                "phase\tsecs\trecords\tresident\n" + "".join("\t".join(map(str, x)) + "\n" for x in t)
+            )
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            rc = S.main([sha, str(self.dir)])
+        return rc, out.getvalue()
+
+    def test_equal_builds(self):
+        rc, out = self.job()
+        self.assertEqual(rc, 0, out)
+        self.assertIn("load: within the bound: median 1.0000", out)
+        self.assertIn("load s [400.0, 400.0, 400.0], median 1.0000", out)
+
+    def test_the_rate_is_base_seconds_over_head_seconds(self):
+        rc, out = self.job(load=lambda n: 440 if "head" in n else 400)
+        self.assertEqual(rc, 1, out)
+        self.assertIn("load: slower: median 0.9091", out)
+
+    def test_a_slower_settle_alone_decides(self):
+        rc, out = self.job(settle=lambda n: 90 if "head" in n else 50)
+        self.assertIn("load: within the bound", out)
+        self.assertIn("settled: slower: median 0.9184", out)
+        self.assertEqual(rc, 1, out)
+
+    def test_each_run_sits_in_its_own_pair(self):
+        # Only the head-first pair is slow.
+        rc, out = self.job(load=lambda n: 440 if n == "3-head" else 400)
+        self.assertIn("base first 1.0000, head first 0.9091", out)
+        self.assertEqual(rc, 3, out)
+
+    def test_a_bad_paired_run_is_void(self):
+        for c in ({"rc": 137}, {"build": "base"}, {"limit": S.SMALL}, {"swap": "max"}, {"records": 1}, {"last": "settle"}, {"peak": 4096}, {"peak": S.BIG + 1}):
+            self.assertEqual(self.job(r2_head=c)[0], 2, c)
+            self.assertEqual(self.job(r3_head=c)[0], 2, c)
+        self.assertEqual(self.job(r5_base={"rc": 137})[0], 2)
+
+    def test_the_small_fills_decide_nothing(self):
+        for kw in ({"small": 0}, {"rsmall_2": {"rc": 124}}, {"load": lambda n: 900 if "small" in n else 400}):
+            rc, out = self.job(**kw)
+            self.assertEqual(rc, 0, out)
+            for f in (self.dir / "rows").iterdir():
+                f.unlink()
+
+    def test_another_commit_is_void(self):
+        self.job()
+        for sha in ("cd" * 20, S.BASE, SHA[:7]):
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(S.main([sha, str(self.dir)]), 2)
+
+
+class Text(unittest.TestCase):
+    def test_the_plan_and_the_script_say_what_the_scorer_does(self):
+        plan = " ".join((HERE / "plan.md").read_text().split())
+        for s in ("is at least 0.95", "more than 10% of their median", "every head run took longer than every base run", "base then head, head then base, base then head", "less than 105 minutes old"):
+            self.assertIn(s, plan)
+        self.assertEqual((S.BOUND, S.SPREAD_MAX), (0.95, 0.10))
+        sh = (HERE / "fill.sh").read_text()
+        order = sh.split("for b in base head head base base head; do")
+        self.assertEqual(len(order), 2)
+        runs = [r for p in S.PAIRS for r in (p[1:] if p[0] == "base" else p[:0:-1])]
+        self.assertEqual(runs, [f"{i + 1}-{b}" for i, b in enumerate("base head head base base head".split())])
+        self.assertIn(f"\nBIG={S.BIG}\nSMALL={S.SMALL}\n", sh)
+        self.assertEqual(sh.count(str(S.RECORDS)), 2)
+        self.assertIn("-lt 6300 ]", sh)
+
+
+if __name__ == "__main__":
+    unittest.main()
