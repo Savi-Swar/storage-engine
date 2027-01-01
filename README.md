@@ -15,8 +15,9 @@ RocksDB's beyond the noise.
 
 Both runs are on Linux runners with 4 vCPUs,
 the WAL on and no fsync for both engines, and data sets that fit in memory
-(at most 3.9 GB on disk at the end of a run, on runners with 16 GB of
-memory).
+(at most 3.9 GB of files in the database directory at the end of a run, on
+runners with 16 GB of memory). That leaves out tables this engine had deleted
+but still held open (see [Limits](#limits)).
 
 The losses: at 1000 B the fills are level with RocksDB or behind
 it on two of the three CPU models drawn (0.78x to 1.12x, no difference
@@ -166,8 +167,9 @@ Roadmap target checks (same machine, same build):
   of two percentiles can read up to 0.1% low or high (test
   `percentiles_are_the_upper_edge_of_a_bucket_at_most_a_1024th_wide` in
   `src/bin/ycsb.rs` and `src/bin/tpcc.rs`).
-- Space amplification is bytes on disk after the run divided by the logical
-  size of the live records (20-byte key + value).
+- Space amplification is the size of the files in the database directory after
+  the run divided by the logical size of the live records (20-byte key +
+  value). Deleted files that a process still holds open are not counted.
 - Write amplification is bytes the engine wrote (WAL + flushes +
   compaction outputs, from engine counters and RocksDB statistics) divided
   by the logical bytes the client submitted during load and run.
@@ -980,6 +982,13 @@ scripts/bench.sh 3 1000000 1000000 8    # full A-F x {lsm, rocksdb} x 3 runs -> 
 Single process per node; no compression tuning; the YCSB pass above is
 noisy (only C's gap is outside run-to-run noise) and its records do not
 name the commit they ran.
+This engine keeps a table open after compaction has deleted it, up to
+`max_open_files` tables in each database (1,000 by default), until the process
+exits or newer tables push it out. Each one holds memory for its index and
+filter, a file descriptor and its disk space, so a low limit on open files can
+stop the engine. The disk and space figures here count the files in the
+database directory and leave these out. Every result here, the RocksDB
+comparisons included, is from a build that does this.
 The memory this engine holds grows as it writes, and it needs more than RocksDB
 does. A comparison on data larger than memory was stopped before any scored
 run for that reason. With the process limited to 1.5 GiB, a random fill of

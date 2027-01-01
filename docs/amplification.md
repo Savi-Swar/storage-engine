@@ -12,7 +12,8 @@ values loaded, then 1,000,000 operations, 8 client threads, three runs per
 configuration from a fresh load, in rotating order. The figures are byte
 counts (the engines' own counters and the directory size at the end of the
 run), not timings, so a shared runner is good enough for them. Its
-throughput is not a result.
+throughput is not a result. The directory size leaves out tables that
+compaction had deleted and this engine still held open (the README's Limits).
 
 RocksDB's byte counts up to Dec 8 come from its statistics
 (`enable_statistics()`), which on a Linux runner made RocksDB several times

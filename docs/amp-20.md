@@ -37,7 +37,8 @@ Read from `src/bin/ycsb.rs`:
   1.53 GB the client writes (two thirds of the denominator); at 10,000,000
   it is 1.02 of 6.12 GB.
 - **Space amplification** is the directory's bytes over the live logical
-  bytes (1.02 GB).
+  bytes (1.02 GB). It leaves out tables that compaction had deleted and this
+  engine still held open (the README's Limits).
 - **Settle** (`Store::settle`): this engine flushes and waits until no
   compaction runs or is due (`Db::compact_all`: every level's score under
   1); RocksDB flushes and calls `WaitForCompact`, which waits for the same
