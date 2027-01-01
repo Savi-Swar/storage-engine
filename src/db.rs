@@ -2,7 +2,6 @@
 //! background flush and compaction threads. Compaction logic itself lives in
 //! `compaction.rs`.
 
-use crate::cache::ShardedLru;
 use crate::error::{corrupt, Error, Result};
 use crate::iterator::{InternalIterator, LevelIter, MergeIterator, TableSource};
 use crate::key::{decode_trailer, make_internal_key, seek_key, user_key, Kind, MAX_SEQ};
@@ -11,7 +10,7 @@ use crate::rt::{self, Cv};
 use crate::sstable::reader::BlockCache;
 use crate::sstable::{Compression, Table, TableBuilder, TableIter, TableKeyIter};
 use crate::version::{
-    table_path, wal_path, Bounds, FileMeta, PlainTracker, VersionEdit, VersionSet,
+    table_path, wal_path, Bounds, FileMeta, PlainTracker, TableCache, VersionEdit, VersionSet,
 };
 use crate::wal::{read_wal, SyncPolicy, WalWriter};
 use parking_lot::{Mutex, RwLock};
@@ -311,10 +310,13 @@ pub struct StatsSnapshot {
 /// Table cache + block cache; implements `TableSource` for iterators.
 pub struct TableOpener {
     dir: PathBuf,
-    tables: ShardedLru<u64, Table>,
+    tables: Arc<TableCache>,
     blocks: Arc<BlockCache>,
 }
 
+/// Call with the table's owner (`LiveFile`) held, as part of a version, an
+/// iterator or a compaction: it is what keeps the file there to open and
+/// what takes the handle out of the cache again.
 impl TableSource for TableOpener {
     fn open_table(&self, number: u64) -> Result<Arc<Table>> {
         if let Some(t) = self.tables.get(&number) {
@@ -492,10 +494,11 @@ impl Db {
         let Some(lock) = rt::lock_file(&dir.join("LOCK"))? else {
             return Err(Error::Locked);
         };
-        let (versions, _existed) = VersionSet::open(&dir, opts.num_levels)?;
+        let tables = Arc::new(TableCache::new(opts.max_open_files, 16));
+        let (versions, _existed) = VersionSet::open(&dir, opts.num_levels, tables.clone())?;
         let opener = Arc::new(TableOpener {
             dir: dir.clone(),
-            tables: ShardedLru::new(opts.max_open_files, 16),
+            tables,
             blocks: Arc::new(BlockCache::new(
                 opts.block_cache_size,
                 opts.block_cache_shards,
