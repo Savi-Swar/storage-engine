@@ -155,8 +155,7 @@ fn main() {
         db.compact_all().unwrap();
         phase.store(2, Relaxed);
         let mut rows = 0u64;
-        let mut it = db.scan(None, None).unwrap();
-        while let Some(x) = it.next() {
+        for x in db.scan(None, None).unwrap() {
             x.unwrap();
             rows += 1;
         }

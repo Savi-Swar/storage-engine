@@ -231,8 +231,17 @@ get(key)
 
 **Block cache.** Sharded LRU keyed by `(file_number, block_offset)` holding
 uncompressed blocks, default 256 MiB, 16 shards. Index blocks and filters
-are pinned with the table handle and do not count against it. Table handles
-themselves live in a small LRU (default 1000 open files).
+are pinned with the table handle and do not count against it, so they grow
+with the number of open tables. Table handles live in an LRU (default 1000
+open files), per engine.
+
+**When a table goes away.** Every version that holds a table shares one owner
+of its file, and a table is opened by number only while that owner is held: by
+a version, an iterator, a checkpoint or a running compaction. When compaction
+has dropped the table and the last holder lets go, its handle leaves the LRU
+and the file is unlinked. A trivial move keeps the owner. Until Jan 1, 2027
+neither held: handles of deleted tables stayed in the LRU, and a move made a
+second owner that could unlink a file an older iterator still needed.
 
 **Range scan** is a merging iterator (binary heap) over: the memtables, each
 L0 file, and one concatenating iterator per deeper level. The merge yields
