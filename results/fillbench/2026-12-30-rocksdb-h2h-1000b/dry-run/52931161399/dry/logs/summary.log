@@ -1,0 +1,13 @@
+Traceback (most recent call last):
+  File "/home/runner/work/offload/offload/scripts/h2h_table.py", line 191, in <module>
+    sys.exit(main(sys.argv[1:]))
+             ^^^^^^^^^^^^^^^^^^
+  File "/home/runner/work/offload/offload/scripts/h2h_table.py", line 185, in main
+    s = summarise(load(args[0]))
+                  ^^^^^^^^^^^^^
+  File "/home/runner/work/offload/offload/scripts/h2h_table.py", line 112, in load
+    "figures": figures(m[4], m[3], json.loads(p.read_text())),
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/runner/work/offload/offload/scripts/h2h_table.py", line 72, in figures
+    raise ValueError(
+ValueError: a R1 row ran fillrandom 80000 x 100

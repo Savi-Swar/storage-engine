@@ -1,0 +1,2 @@
+[rocksdb fillseq] run 0: 80000 records x 100 B on 8 threads
+[rocksdb fillseq] 102712 writes/s, write amp n/a (OS: process 2.06, device 1.04), space amp 0.97

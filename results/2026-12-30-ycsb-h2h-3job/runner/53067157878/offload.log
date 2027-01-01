@@ -1,0 +1,39 @@
+repo Savi-Swar/storage-engine commit 306ff0617a03b187de0c60291451f6931022d04a
+runner x86_64 nproc 4 mem 15G
+cmd: echo H4sIAAAAAAACA41VbW/iRhD+zq+YcqiFFoNtwEAQV/GS00WqLlEuEaraKlrba7wFvL7dNSR33H/vzGJIcsmd+oXXeZ6ZeWae8Zuf2qHI2iHTaeUNXGYcdCQVj+FfGYJM4M/ZxylMwEh4B2zJRKYNXMtopedTYAZMqjiLNYxhO7u61U37A0cmhGvIuYKdVKu1ZHETZAYbJICOGySJG0A9xzwiMkJmrU0M+I9JhYZYKB4ZqR4aLeRZjCdNmDZh1oR5E85BKiwkF1gARvMTO4Zi8A3hE7HmgO+ZNIcKOcZnGbYUyc1GmCZoiUl0zkyUtnQKEVNKcA3CHGqg8mWSEK2FsCyG+vKzyOE3QJ140G0A/UbMqkBmRW8Wnyi5gbbZ5JSZIU+U8mglC0NSvqikBRcYFce21lRkS5KZojac6ULxDc/MGZIAOESueFJorBODMJ/NkD0AIrGAY2soD8ocpSxbYhqjWLTCd5JEjx6ZaIpsvdbIo00EXstz3ZbXtLmRKcdwRRXPOf4ZNMHr24Y77hMO2zIBDkEOxtDK6EiJ3LYrjD6NB5guSzRYzmEqlgpIkSbshEktUcf9RR9FPzsMv5w5hZQQxXWxNrrtuz7m9TG1w3jiMONso7zQbawD59pE+JSw8x9iAyeMX0Ix/fcB0bfxUN+lIkrBsBWnYcKiAQlmntEGn9+jWpGMuT6DYb+cItphOKBII+Uax0UieK4PRbbK5C576hqa705o0ovkfhQZlaLQOv2aFZvwMLOE4fRiO54RUroQFmIdE7tXqh7yLEoRbLg2mv7oQq5kyOlj72Ru0owWN2Uq3jHFYXY96/gzCgqst7pIVZrec/vkqBU6VnMDTlG5uvgwLn3u9ZnbCb1BP+ZuFLj+0Ov2vCQYdrBfP3a7ZBOdMr8XUPnPbwIL5ZbbTVozPDzVN3iiCoP7wauwFhmWnCuR0U7hq/zGu2u5JKuTPPZjKne4kXZQ6NPPHL3O781JVMUylD/mCinqB4V1mzS6e4h0eJf66V0H4+7sfVSt/IFW17q+dC25DBW4uj6fX8xuLi4/jEPGuv2eH4eDAb4wFg6HLhuGnUHc8fuu53UTz2OdztAP42DQ73uBF7u9XhgMekEnSIZhZTGufVmc/f7yBH6t8CiVUMWqHCrPodKoIKih9E9UxO+netAQtUW1kuLFHtfqS3tStk7OlObw/nwyb8B+D1/gwFzu6dnhjgJFH49ZdQSclnrYH8HXyl9QrRFlFR8CVcpehX9eJaIUdJhtdNPy2vBnbJQnFkkCjvOpELhMFuU4rzI+u28Whh6wN/glcYSXG2oLOvGT/XQ/28/35/t3DRiN4NdGSbyADR5ENAi8VPzIRi5FDNcsqtD5LPJHDx8P6/GiYt3oLPtA2ohMbNga3kI75tt2VmCU//ZnD/6uwLPenl5kbCm2OpW8p44G1BG/z6XCp/Htx5vbq7uby8s/Zu8n6LsS/KRjTDE5dEsbQA+x9H8eUWwVwdP9/IfQ127oATlDabMtXgT4PjZ6DWr1/Q+HQsi7nQgAAA== | base64 -d | gunzip > /tmp/h2h-ext.sh && W=C bash /tmp/h2h-ext.sh
+---
+h2h-ycsb-3job pin 306ff0617a03b187de0c60291451f6931022d04a prediction baa4752db882dbaab990a9b38d3270114f11a3392bd6877161d055b685636f9b W=C
+CPU(s):                                  4
+Model name:                              AMD EPYC 7763 64-Core Processor
+Thread(s) per core:                      2
+Core(s) per socket:                      2
+Hypervisor vendor:                       Microsoft
+commit 306ff0617a03b187de0c60291451f6931022d04a, cells C4 C8, rounds 6, ops 40000000
+no crc32c.cc compile line in cc's output
+test result: ok. 35 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.05s
+== c++
+c++ (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0
+== rustc
+--
+== RUSTFLAGS
+-C target-cpu=x86-64-v3 -C target-feature=+pclmulqdq
+--
+2027/01/01-01:18:50.590321 7512 Fast CRC32 supported: Supported on x86
+  checksum: 4
+round 1 (o l; C4 C8) done, failed so far 0, load 7.31 5.14 2.88
+round 2 (l o; C4 C8) done, failed so far 0, load 7.66 5.99 3.62
+round 3 (o l; C8 C4) done, failed so far 0, load 5.25 5.91 4.05
+round 4 (l o; C8 C4) done, failed so far 0, load 5.79 6.02 4.46
+round 5 (o l; C4 C8) done, failed so far 0, load 7.81 6.49 4.91
+round 6 (l o; C4 C8) done, failed so far 0, load 7.68 6.62 5.22
+failed runs 0
+C4: floors rate 8.3%, read p99 8.1%; this engine faster; this engine's read p99 lower
+  o_first: ops/s RocksDB 9.216e+05 this 1.247e+06 ratio 1.353; read p99 RocksDB 9.311 this 7.635 ratio 0.823
+  l_first: ops/s RocksDB 9.287e+05 this 1.266e+06 ratio 1.344; read p99 RocksDB 9.207 this 7.515 ratio 0.820
+C8: floors rate 9.1%, read p99 21.0%; this engine faster; this engine's read p99 higher
+  o_first: ops/s RocksDB 9.038e+05 this 1.205e+06 ratio 1.333; read p99 RocksDB 9.639 this 18.06 ratio 1.869
+  l_first: ops/s RocksDB 9.017e+05 this 1.207e+06 ratio 1.343; read p99 RocksDB 9.743 this 17.65 ratio 1.811
+failed runs: 0
+--- reaped 0 process(es) left in the command's group
+--- alive after the group kill: 0
+--- rc=0 seconds=1658

@@ -1,0 +1,46 @@
+repo Savi-Swar/storage-engine commit 306ff0617a03b187de0c60291451f6931022d04a
+runner x86_64 nproc 4 mem 15G
+cmd: echo H4sIAAAAAAACA41VbW/iRhD+zq+YcqiFFoNtwEAQV/GS00WqLlEuEaraKlrba7wFvL7dNSR33H/vzGJIcsmd+oXXeZ6ZeWae8Zuf2qHI2iHTaeUNXGYcdCQVj+FfGYJM4M/ZxylMwEh4B2zJRKYNXMtopedTYAZMqjiLNYxhO7u61U37A0cmhGvIuYKdVKu1ZHETZAYbJICOGySJG0A9xzwiMkJmrU0M+I9JhYZYKB4ZqR4aLeRZjCdNmDZh1oR5E85BKiwkF1gARvMTO4Zi8A3hE7HmgO+ZNIcKOcZnGbYUyc1GmCZoiUl0zkyUtnQKEVNKcA3CHGqg8mWSEK2FsCyG+vKzyOE3QJ140G0A/UbMqkBmRW8Wnyi5gbbZ5JSZIU+U8mglC0NSvqikBRcYFce21lRkS5KZojac6ULxDc/MGZIAOESueFJorBODMJ/NkD0AIrGAY2soD8ocpSxbYhqjWLTCd5JEjx6ZaIpsvdbIo00EXstz3ZbXtLmRKcdwRRXPOf4ZNMHr24Y77hMO2zIBDkEOxtDK6EiJ3LYrjD6NB5guSzRYzmEqlgpIkSbshEktUcf9RR9FPzsMv5w5hZQQxXWxNrrtuz7m9TG1w3jiMONso7zQbawD59pE+JSw8x9iAyeMX0Ix/fcB0bfxUN+lIkrBsBWnYcKiAQlmntEGn9+jWpGMuT6DYb+cItphOKBII+Uax0UieK4PRbbK5C576hqa705o0ovkfhQZlaLQOv2aFZvwMLOE4fRiO54RUroQFmIdE7tXqh7yLEoRbLg2mv7oQq5kyOlj72Ru0owWN2Uq3jHFYXY96/gzCgqst7pIVZrec/vkqBU6VnMDTlG5uvgwLn3u9ZnbCb1BP+ZuFLj+0Ov2vCQYdrBfP3a7ZBOdMr8XUPnPbwIL5ZbbTVozPDzVN3iiCoP7wauwFhmWnCuR0U7hq/zGu2u5JKuTPPZjKne4kXZQ6NPPHL3O781JVMUylD/mCinqB4V1mzS6e4h0eJf66V0H4+7sfVSt/IFW17q+dC25DBW4uj6fX8xuLi4/jEPGuv2eH4eDAb4wFg6HLhuGnUHc8fuu53UTz2OdztAP42DQ73uBF7u9XhgMekEnSIZhZTGufVmc/f7yBH6t8CiVUMWqHCrPodKoIKih9E9UxO+netAQtUW1kuLFHtfqS3tStk7OlObw/nwyb8B+D1/gwFzu6dnhjgJFH49ZdQSclnrYH8HXyl9QrRFlFR8CVcpehX9eJaIUdJhtdNPy2vBnbJQnFkkCjvOpELhMFuU4rzI+u28Whh6wN/glcYSXG2oLOvGT/XQ/28/35/t3DRiN4NdGSbyADR5ENAi8VPzIRi5FDNcsqtD5LPJHDx8P6/GiYt3oLPtA2ohMbNga3kI75tt2VmCU//ZnD/6uwLPenl5kbCm2OpW8p44G1BG/z6XCp/Htx5vbq7uby8s/Zu8n6LsS/KRjTDE5dEsbQA+x9H8eUWwVwdP9/IfQ127oATlDabMtXgT4PjZ6DWr1/Q+HQsi7nQgAAA== | base64 -d | gunzip > /tmp/h2h-ext.sh && W=A bash /tmp/h2h-ext.sh
+---
+h2h-ycsb-3job pin 306ff0617a03b187de0c60291451f6931022d04a prediction baa4752db882dbaab990a9b38d3270114f11a3392bd6877161d055b685636f9b W=A
+CPU(s):                                  4
+Model name:                              AMD EPYC 9V45 96-Core Processor
+Thread(s) per core:                      2
+Core(s) per socket:                      2
+Hypervisor vendor:                       Microsoft
+free disk 85 GB
+commit 306ff0617a03b187de0c60291451f6931022d04a, cells A4 A8, rounds 6, ops 17000000
+no crc32c.cc compile line in cc's output
+test result: ok. 35 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 5.25s
+== c++
+c++ (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0
+== rustc
+--
+== RUSTFLAGS
+-C target-cpu=x86-64-v3 -C target-feature=+pclmulqdq
+--
+2026/12/31-15:22:30.565916 7278 Fast CRC32 supported: Supported on x86
+  checksum: 4
+round 1 (o l; A4 A8) done, failed so far 0, load 5.00 4.25 2.54, free disk 80 GB
+round 2 (l o; A4 A8) done, failed so far 0, load 6.07 5.09 3.33, free disk 80 GB
+round 3 (o l; A8 A4) done, failed so far 0, load 4.99 5.24 3.87, free disk 80 GB
+round 4 (l o; A8 A4) done, failed so far 0, load 5.21 5.28 4.27, free disk 80 GB
+round 5 (o l; A4 A8) done, failed so far 0, load 5.45 5.25 4.51, free disk 80 GB
+round 6 (l o; A4 A8) done, failed so far 0, load 6.22 5.48 4.78, free disk 80 GB
+failed runs 0; 17,000,000 operations per run phase; run phases 44.0 to 85.2 s, 0 under 30 s
+A4: within 1.5x of RocksDB: yes (RocksDB's ops/s 1.16x and 1.10x this engine's)
+  ops/s: floor 26.0%; no difference beyond the noise
+  read p99: floor 22.6%; no difference beyond the noise
+  update p99: floor 17.8%; no difference beyond the noise
+  o_first: ops/s RocksDB 3.767e+05 this 3.24e+05 ratio 0.859; read p99 RocksDB 15.91 this 16.78 ratio 1.055; update p99 RocksDB 83.2 this 90.3 ratio 1.045
+  l_first: ops/s RocksDB 3.608e+05 this 3.353e+05 ratio 0.910; read p99 RocksDB 16.43 this 16.32 ratio 1.041; update p99 RocksDB 91.33 this 88.13 ratio 0.972
+A8: within 1.5x of RocksDB: yes (RocksDB's ops/s 0.61x and 0.57x this engine's)
+  ops/s: floor 22.3%; this engine faster
+  read p99: floor 17.4%; no difference beyond the noise
+  update p99: floor 15.3%; this engine's update p99 lower
+  o_first: ops/s RocksDB 2.055e+05 this 3.413e+05 ratio 1.638; read p99 RocksDB 22.3 this 16.38 ratio 0.821; update p99 RocksDB 298.5 this 221.3 ratio 0.741
+  l_first: ops/s RocksDB 2.032e+05 this 3.531e+05 ratio 1.768; read p99 RocksDB 22 this 17.81 ratio 0.865; update p99 RocksDB 312.1 this 229.8 ratio 0.769
+failed runs: 0
+--- reaped 0 process(es) left in the command's group
+--- alive after the group kill: 0
+--- rc=0 seconds=2168
