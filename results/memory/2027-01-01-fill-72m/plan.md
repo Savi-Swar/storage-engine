@@ -91,3 +91,35 @@ the pairs end after 77 and one later pair after 97. The cap is 120, because
 two hours is what this job was given. That is 1.5 times the pessimistic end of
 the judged part. Each run's output is written as it goes, so a cut job still
 scores if its judged pairs are complete.
+
+## Outcome
+
+Offload run 53172109337, Jan 1, 2027, at commit 4edad56, on an Intel Xeon
+6975P-C. Everything above this heading is as it was at that commit. All 12
+fills ran and none was killed for memory.
+
+**Within the bound.** No loss of 5% or more was seen in three pairs at 8 GiB.
+
+| figure | base, s | head, s | head's rate over base's | median | base first | head first |
+|---|---|---|---|---|---|---|
+| load | 247, 238, 239 | 240, 241, 239 | 1.0292, 0.9876, 1.0000 | 1.0000 | 1.0146 | 0.9876 |
+| settled | 285, 281, 280 | 277, 277, 283 | 1.0289, 1.0144, 0.9894 | 1.0144 | 1.0091 | 1.0144 |
+
+No build's three times spread by more than 3.8%.
+
+**The gap did not repeat at 1.5 GiB.** In all three pairs the fix loaded
+slightly faster: 245 s, 239 s and 241 s against 248 s, 253 s and 249 s for the
+old build, ratios 1.0122, 1.0586 and 1.0332. These pairs carry no verdict.
+
+**What this does not settle.**
+
+- The fills that showed the gap ran on an AMD EPYC 9V74, and this runner was a
+  Xeon 6975P-C. A cost that shows only on that model is not ruled out.
+- The 366 s itself is not explained. It was one run of the old build.
+- The pairs at 1.5 GiB stop at the last record, so they say nothing about the
+  compaction after it, in which the old build was killed.
+
+The old build still showed its bug here: at 8 GiB it had 903 to 910 deleted
+tables open at its peak, and at 1.5 GiB 758 to 804. The fix had none.
+
+`scored.txt` is `score.py`'s output on `runner/`.

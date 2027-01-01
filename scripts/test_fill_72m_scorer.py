@@ -5,6 +5,7 @@ import contextlib
 import importlib.util
 import io
 import pathlib
+import re
 import tempfile
 import unittest
 
@@ -150,6 +151,44 @@ class Text(unittest.TestCase):
         self.assertIn('for p in "base head" "head base" "base head"; do', sh)
         self.assertIn('run "small-$k-$b" "$b" "$SMALL" 72000000 load', sh)
         self.assertIn("-lt 5820 ]", sh)
+
+
+class Committed(unittest.TestCase):
+    """The run's committed files, and what plan.md's outcome says of them."""
+
+    def test_the_score_regenerates_and_the_outcome_quotes_it(self):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            rc = S.main(["4edad56b9cfd200aad01ed1bdb065d93a14a3217", str(HERE / "runner")])
+        self.assertEqual(rc, 0)
+        self.assertEqual(out.getvalue(), (HERE / "scored.txt").read_text())
+        said = (HERE / "plan.md").read_text().split("\n## Outcome\n")[1]
+        figures = re.findall(r"\b[01]\.\d{4}\b", out.getvalue())
+        self.assertGreaterEqual(len(figures), 15)
+        for f in figures:
+            self.assertIn(f, said)
+
+    def test_no_run_was_killed_for_memory(self):
+        runs = sorted((HERE / "runner" / "rows").glob("*.cgroup"))
+        self.assertEqual(len(runs), 15)
+        for f in runs:
+            self.assertRegex(f.read_text(), r"(?m)^oom_kill 0$", f.name)
+
+    def test_deleted_tables_held_open(self):
+        peak = {}
+        for f in (HERE / "runner" / "rows").glob("*.tsv"):
+            if f.name.startswith("try"):
+                continue
+            head, *rows = [x.split("\t") for x in f.read_text().splitlines()]
+            i = head.index("dead_open")
+            size = "small" if f.name.startswith("small") else "big"
+            key = (size, f.stem.rpartition("-")[2])
+            peak.setdefault(key, []).append(max(int(r[i]) for r in rows if len(r) == len(head)))
+        self.assertEqual(peak["big", "head"] + peak["small", "head"], [0] * 6)
+        said = (HERE / "plan.md").read_text().split("\n## Outcome\n")[1]
+        for size in ("big", "small"):
+            p = peak[size, "base"]
+            self.assertIn(f"{min(p)} to {max(p)}", " ".join(said.split()))
 
 
 if __name__ == "__main__":

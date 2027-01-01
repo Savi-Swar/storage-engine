@@ -1,0 +1,13 @@
+rc 0
+build base
+stopped_after_load 0
+memory_max 8589934592
+swap_max 0
+memory_peak 8589934592
+low 0
+high 0
+max 39990
+oom 0
+oom_kill 0
+oom_group_kill 0
+sock_throttled 0

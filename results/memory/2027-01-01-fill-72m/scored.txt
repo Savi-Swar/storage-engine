@@ -1,0 +1,11 @@
+load: within the bound: median 1.0000, base first 1.0146, head first 0.9876
+  pairs 1.0292, 0.9876, 1.0000
+  base s [247.0, 238.0, 239.0] spread 3.8%; head s [240.0, 241.0, 239.0] spread 0.8%
+settled: within the bound: median 1.0144, base first 1.0091, head first 1.0144
+  pairs 1.0289, 1.0144, 0.9894
+  base s [285.0, 281.0, 280.0] spread 1.8%; head s [277.0, 277.0, 283.0] spread 2.2%
+1.5 GiB, base first: load s base 248.0 head 245.0, ratio 1.0122
+1.5 GiB, head first: load s base 253.0 head 239.0, ratio 1.0586
+1.5 GiB, base first: load s base 249.0 head 241.0, ratio 1.0332
+1.5 GiB, no verdict: median 1.0332, a loss in every pair past the bound: False
+verdict: within the bound

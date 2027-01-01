@@ -184,4 +184,6 @@ Offload run 53163441509 (AMD EPYC 9V74), 72,000,000 records of 100 B under
   alone varied by up to 31.1% between rounds in part 1. Part 1's 16,000,000
   record fills and the laptop's 24,000,000 record pairs show no such gap. A
   real cost that appears only in larger fills, or only under a memory limit,
-  is not ruled out.
+  is not ruled out. (Measured later the same day, in
+  `results/memory/2027-01-01-fill-72m/`: on a Xeon 6975P-C the gap did not
+  repeat, in three pairs at 8 GiB and three at 1.5 GiB.)
