@@ -1,7 +1,7 @@
 # Prediction: RocksDB head-to-head with more data than memory, and with fsync (Dec 31)
 
-Written on Dec 31 (23:07 UTC) before any job of this run exists, the dry run
-included. Nothing in this file above the last `## Outcome` line is edited
+Written on Dec 31 (from 23:07 UTC) and finished on Jan 1 (00:08 UTC), before
+any job of this run exists, the dry run included. Nothing in this file above the last `## Outcome` line is edited
 after it is pushed; a correction goes in a dated addendum directly above that
 line, before the first scored job, and never after it.
 
@@ -77,10 +77,12 @@ and An test memory alone, and Bs and As both.
   and 30. The job stops unless RocksDB reports hardware CRC32C and `nproc`
   is 4.
 
-**The commit under test** is main `493472582729329e798a7be05ba7a3d700c94063`.
-Its engine is the one the Dec 30 comparisons measured; what it adds since is
-in the bench (`src/bin/ycsb.rs`: timed runs, latencies on a loaded database,
-key-ordered loads, the cgroup's readings in every row). `job.sh` is not at
+**The commit under test** is main `cfdeef5104a1c94de13fb2b12c222fc4e90d0976`.
+Its storage engine (`src/` outside `src/bin/` and `src/replicated/`) and its
+dependencies are byte for byte those of the Dec 30 comparisons. What changed
+since is the bench (`src/bin/ycsb.rs`: timed runs, latencies on a loaded
+database, key-ordered loads, the cgroup's readings in every row), a test in
+the TPC-C bench and the replicated server, which no job here runs. `job.sh` is not at
 that commit: `dispatch.sh` carries it in the offload command, and the job
 refuses any other checkout. It prints the sha256 of this file above
 `## Outcome` as its first line, and the scorer voids a job whose log names

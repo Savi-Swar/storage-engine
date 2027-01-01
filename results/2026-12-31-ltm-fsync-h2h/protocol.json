@@ -1,6 +1,6 @@
 {
  "name": "ltm-fsync-h2h",
- "pin": "493472582729329e798a7be05ba7a3d700c94063",
+ "pin": "cfdeef5104a1c94de13fb2b12c222fc4e90d0976",
  "runner_label": "ubuntu-24.04",
  "vcpus": "4",
  "limit_bytes": 1073741824,
