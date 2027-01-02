@@ -34,7 +34,7 @@
 set -u
 NAME=ltm-tuned-h2h
 # sha256 of prediction.md above its "## Outcome" line.
-PREDICTION=e9e72a34627bef27d914013f07845a8f26066aae86d2d0bc491134c0f5d4062b
+PREDICTION=f7adbc21bb693ffb9804408b9149edc023c9d46164f3c6e5a8e9c6f36c1b40ac
 PIN=${PIN:?the commit under test}
 JOB=${JOB:?toy, choice, F100 or F1000}
 IDX=${IDX:?the job number}

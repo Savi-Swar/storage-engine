@@ -3,7 +3,8 @@
 Written on Jan 1, 2027, before any rate of a tuned RocksDB, or of this engine
 beside one, has been seen. The dry run has not been dispatched. Nothing above the
 `## Outcome` line is edited after it is pushed. The one exception: if the dry run
-is void, a dated addendum directly above that line says so before the repeat.
+is void, a dated addendum directly above that line says so before the repeat, and
+the hash of this text in `job.sh` changes with it.
 `plan.md` has the setup and the source of every RocksDB setting.
 
 ## Claims
@@ -97,7 +98,8 @@ sampled every 2 s and the process's peak resident memory.
 
 If the dry run is void because a check or a script failed, it may be fixed and run
 once more. An addendum then says what was wrong and whether rates had been seen.
-The void one is kept and its hours count.
+The void one is moved to `dry-run-void/`, which holds nothing else, and its hours
+count.
 
 ## The scored jobs
 
@@ -115,7 +117,8 @@ No job is rerun for its CPU or its figures.
   dispatched if the hours used plus its time limit (3 h for F100, 2 h for F1000)
   pass it. A later, shorter job may still fit and go out. A job left out this way
   makes its claims *incomplete*. F1000 is last, so it is the one most likely left
-  out: about 1 chance in 4.
+  out: about 1 chance in 4. **The ceiling can leave P incomplete too:** after a dry
+  run of 4.4 h and four F100 jobs of 2.4 h, the fifth no longer fits.
 
 ## Rates already seen
 

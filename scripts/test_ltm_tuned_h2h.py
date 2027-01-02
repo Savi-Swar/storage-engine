@@ -384,6 +384,9 @@ class EndToEnd(unittest.TestCase):
         listing.write_text("F100 1 2\n")
         used = score.used_minutes()
         self.assertEqual(used, 300)  # the dry run and two jobs, 100 minutes each
+        shutil.copytree(self.root / "dry-run/1", self.root / "dry-run-void/8")
+        self.assertEqual(score.used_minutes(), 400)  # a void dry run's hours count
+        shutil.rmtree(self.root / "dry-run-void")
         for minutes, want in (
             (840, ("F100", 2, 180)),
             (841, ("F1000", 1, 120)),
@@ -573,6 +576,26 @@ echo '{"status": "completed", "conclusion": "failure", "createdAt": "2027-01-01T
             self.assertIn("JOB=F1000 IDX=1 OURS=l2 TUNED=t3 bash", calls[10])
             note = json.loads((study / "runner/503/no-artifact.json").read_text())
             self.assertEqual((note["run"], note["seconds"]), ("503", 3600))
+
+
+    def test_the_dry_run_is_repeated_once_at_most(self):
+        with tempfile.TemporaryDirectory() as t:
+            study = Path(t) / "study"
+            shutil.copytree(DIR, study, ignore=shutil.ignore_patterns("runner", "dry-run*", "scored*", "choice.json"))
+            (Path(t) / "offload").write_text("#!/bin/bash\necho no more; exit 7\n")
+            (Path(t) / "offload").chmod(0o755)
+            for folder, said in (
+                (None, "offload did not dispatch"),
+                ("dry-run-void/1", "offload did not dispatch"),
+                ("dry-run-void/2", "the one repeat of the dry run is used up"),
+                ("dry-run/3", "a dry run is here already: 3"),
+            ):
+                if folder:
+                    (study / folder).mkdir(parents=True)
+                r = subprocess.run([sys.executable, "-I", "-B", str(study / "dispatch.py"), "dry"],
+                                   env={**os.environ, "OFFLOAD": f"{t}/offload"}, capture_output=True, text=True)
+                self.assertNotEqual(r.returncode, 0)
+                self.assertIn(said, r.stderr, folder)
 
 
 class Constants(unittest.TestCase):
