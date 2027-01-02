@@ -174,6 +174,25 @@ writers up for 47 to 76 s of loads of 163 to 186 s there, and `t3` with them lif
 was not tried
 ([outcome](results/2027-01-01-ltm-tuned-h2h/prediction.md#outcome)).
 
+**Write latency during the load** was not predicted or scored: it was read from the
+same rows after the result was known (Jan 2). Each cell is this engine's latency over
+RocksDB's, so lower is better, with the range of the two run orders and the
+noise floor, then the medians of four runs. Ratios and this engine's times round up.
+
+| CPU | write p99 | write p99.9 |
+|---|---|---|
+| Xeon 6975P-C | 0.60x to 0.62x (9.6%), 85 us against 139 us | 1.98x to 2.22x (25.8%), 1252 us against 565 us |
+| Xeon Platinum 8573C | 0.43x to 0.45x (5.8%), 103 us against 240 us | 1.29x to 1.31x (9.6%), 1220 us against 962 us |
+| AMD EPYC 7763 | 0.55x to 0.56x (11.4%), 124 us against 228 us | 0.49x to 0.51x (12.3%), 1193 us against 2458 us |
+| AMD EPYC 9V45 | 0.28x (7.0%), 69 us against 248 us | 0.25x to 0.27x (16.7%), 426 us against 1578 us |
+| AMD EPYC 9V74 | 0.33x to 0.34x (6.9%), 88 us against 266 us | 0.34x (14.2%), 612 us against 1775 us |
+| Xeon Platinum 8573C, 1000 B records | 0.15x (9.3%), 181 us against 1258 us | 0.75x to 0.89x (55.2%, level), 2540 us against 2985 us |
+
+At p99 this engine was lower in every job. At p99.9 it was lower on the three EPYCs
+and higher on both Xeons in the 100 B jobs, where it was up to 2.22x RocksDB's. Its
+median write was faster on four of the five CPU models and slower on the EPYC 9V45, at
+1.33x. The work left after the load is not in these figures.
+
 **Why the tuning matters.** Over the setup RocksDB had in the earlier comparisons
 here, the same load is 3.75x to 7.24x as fast, from one run a job and so with no
 noise floor. That is context for the table, not a result to quote.
