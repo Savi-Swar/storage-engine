@@ -673,5 +673,75 @@ class Constants(unittest.TestCase):
             self.assertLess(len(c), 60000)
 
 
+class Committed(unittest.TestCase):
+    """The committed result: the scorer gives it again from the rows, and the
+    outcome's figures are the rows' own."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.score = load("score")
+        cls.s = json.loads((DIR / "scored.json").read_text())
+        cls.out = " ".join((DIR / "prediction.md").read_text().split("\n## Outcome\n")[1].split())
+
+    def says(self, phrase):
+        self.assertIn(phrase, self.out)
+
+    def rows(self, job, arm):
+        for j in self.s["jobs"]:
+            if j["job"] == job:
+                yield [
+                    (r, json.loads((DIR / "runner" / j["run"] / "rows" / f"{r['run']}.json").read_text()))
+                    for r in j["runs"]
+                    if r["arm"] == arm
+                ]
+
+    def test_the_scorer_gives_the_committed_files(self):
+        again = json.loads(json.dumps(self.score.score()))
+        self.assertEqual(again, self.s)
+        self.assertEqual(self.score.table(again), (DIR / "scored.md").read_text())
+
+    def test_the_outcome_has_the_scorers_table_and_verdicts(self):
+        md = (DIR / "scored.md").read_text()
+        rows = [x for x in md.splitlines() if x.startswith(("| F100 ", "| F1000 ")) and " MiB |" in x]
+        self.assertEqual(len(rows), 6)
+        for row in rows:
+            self.says(" ".join(row.split()))
+        missed = [c for c, v in self.s["claims"].items() if v != "held"]
+        self.assertEqual((missed, self.s["claims"]["S3"]), (["S3"], "missed"))
+        level = [j["idx"] for j in self.s["jobs"] if j["job"] == "F100" and not j["settled"]["faster"]]
+        self.assertEqual(level, [2, 4])
+        self.says("**missed** in jobs 2 and 4")
+
+    def test_the_outcomes_own_figures(self):
+        up, down = self.score.up, self.score.down
+        med = self.score.statistics.median
+        settle = lambda a: [d["settle_secs"] for rs in self.rows("F100", a) for _, d in rs]
+        self.says(
+            f"it then compacted for {down(min(settle('l1n')), 0)} to {up(max(settle('l1n')), 0)} s, "
+            f"and `t3` for at most {up(max(settle('t3')), 0)} s"
+        )
+        dev = lambda job, a: [med([d["device_bytes_written"] for _, d in rs]) for rs in self.rows(job, a)]
+        ratio = lambda job: [a / b for a, b in zip(dev(job, "l1n"), dev(job, "t3"))]
+        self.says(f"were {up(min(ratio('F100')), 2)}x to {up(max(ratio('F100')), 2)}x RocksDB's by job")
+        self.says(f"In F1000 they were {up(ratio('F1000')[0], 2)}x")
+        held = lambda job, a: [r["stalls"]["secs"] for rs in self.rows(job, a) for r, _ in rs]
+        self.says(f"for at most {up(max(held('F100', 't3')), 1)} s of a load")
+        big = held("F1000", "t3")
+        load = [d["load"]["secs"] for rs in self.rows("F1000", "t3") for _, d in rs]
+        self.says(f"for {down(min(big), 0)} to {up(max(big), 0)} s of loads of {down(min(load), 0)} to {up(max(load), 0)} s")
+        m = held("F100", "m")
+        self.assertEqual([i for i, x in enumerate(m, 1) if x == 0], [3])
+        self.says(f"stalled for {up(min(x for x in m if x), 1)} to {up(max(m), 1)} s in four of the five")
+        spread = lambda a: [
+            up(100 * (max(v) - min(v)) / med(v), 1)
+            for v in ([r["settled"] for r, _ in rs] for rs in self.rows("F100", a))
+        ]
+        ours, tuned = spread("l1n"), spread("t3")
+        self.says(f"varied by {ours[1]}% and {ours[3]}% over the four runs of jobs 2 and 4")
+        self.says(f"RocksDB's varied by {tuned[1]}% and {tuned[3]}%")
+        self.says(f"took {up(self.s['runner_minutes'], 0)} of the 1,020 minutes")
+        self.says(f"`l1` peaked at {up(max(self.score.choose(DIR / 'dry-run/53231063276')['own_memory_mib']['l1']), 0)} MiB")
+
+
 if __name__ == "__main__":
     unittest.main()

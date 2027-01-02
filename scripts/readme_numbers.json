@@ -6265,7 +6265,7 @@
    ]
   },
   {
-   "text": "This engine writes at least 2.2x as fast as RocksDB in key order (`fillseq`) and at least 1.7x as fast in random order (`fillrandom`), on 100 B records with 8 client threads (Dec 30): the lowest single pair of runs in 6 jobs on 5 CPU models and both run orders, rounded down. On YCSB A to F at 4 client threads with 1000 B values, it runs at 0.83x to 1.46x RocksDB's ops/s by job and run-order median, over 24 jobs on 5 CPU models (Dec 30 to Jan 1), and 0.67x in the lowest single pair. Both ends of that range are A: the lowest on an AMD EPYC 9V45, the highest on an EPYC 7763. Beyond the noise, this engine was faster in 8 of the 24 (6 on Dec 30, 18 on Dec 31 to Jan 1) and RocksDB in 2. These runs are on Linux runners with 4 vCPUs, the WAL on and no fsync for both engines, and data sets that fit in memory (at most 4.2 GB of files in the database directory at the end of a run, on runners with 16 GB of memory). That leaves out tables this engine had deleted but still held open (see [Limits](#limits)). The losses: at 1000 B the fills are level with RocksDB or behind it on both Intel Xeon models drawn (Dec 31), with no difference beyond the noise: 0.81x to 1.28x on the 6975P-C (floors 22.0% and 28.2%) and 0.94x to 1.06x on the Platinum 8573C (floor 13.1%). On a Xeon 6975P-C, RocksDB was faster beyond the noise on YCSB B and C at 4 threads (this engine at 0.86x to 0.95x its ops/s, Dec 31 to Jan 1). This engine's write amplification on the 100 B fills is 1.09x to 1.54x RocksDB's. Its read p99 was 1.22x to 1.35x RocksDB's at 4 threads on B, D and F and, at 8 threads, 1.22x to 16.03x on B, C, D and F (all beyond the noise, Dec 30 to Jan 1). On the M4 laptop it was slower on YCSB A to D (0.64x to 0.86x, Dec 10) and on the fills (0.58x to 0.69x, Dec 7, with RocksDB's statistics on; the laptop has not been rerun); the table below gives each run with its date.",
+   "text": "This engine writes at least 2.2x as fast as RocksDB in key order (`fillseq`) and at least 1.7x as fast in random order (`fillrandom`), on 100 B records with 8 client threads (Dec 30): the lowest single pair of runs in 6 jobs on 5 CPU models and both run orders, rounded down. On YCSB A to F at 4 client threads with 1000 B values, it runs at 0.83x to 1.46x RocksDB's ops/s by job and run-order median, over 24 jobs on 5 CPU models (Dec 30 to Jan 1), and 0.67x in the lowest single pair. Both ends of that range are A: the lowest on an AMD EPYC 9V45, the highest on an EPYC 7763. Beyond the noise, this engine was faster in 8 of the 24 (6 on Dec 30, 18 on Dec 31 to Jan 1) and RocksDB in 2. These runs are on Linux runners with 4 vCPUs, the WAL on and no fsync for both engines, and data sets that fit in memory (at most 4.2 GB of files in the database directory at the end of a run, on runners with 16 GB of memory). That leaves out tables this engine had deleted but still held open (see [Limits](#limits)). With 5 times more data than memory (Jan 2), this engine loads 100 B records in random order at 1.98x to 3.47x the rate of a RocksDB tuned by its own guides, faster beyond the noise on all 5 CPU models drawn (floors 3.1% to 11.3%), but with the wait for compaction counted too the lead is 1.03x to 2.33x, and inside the noise on 2 of the 5 (floors 20.2% and 32.2%). This engine ran with its stall limits lifted, which is not its default. RocksDB ran as `t3`, universal compaction with its default stall limits, the fastest of four tuned setups in a dry run ([every job](#a-random-fill-larger-than-memory-against-a-tuned-rocksdb)). The losses: at 1000 B the fills are level with RocksDB or behind it on both Intel Xeon models drawn (Dec 31), with no difference beyond the noise: 0.81x to 1.28x on the 6975P-C (floors 22.0% and 28.2%) and 0.94x to 1.06x on the Platinum 8573C (floor 13.1%). On a Xeon 6975P-C, RocksDB was faster beyond the noise on YCSB B and C at 4 threads (this engine at 0.86x to 0.95x its ops/s, Dec 31 to Jan 1). This engine's write amplification on the 100 B fills is 1.09x to 1.54x RocksDB's, and in the fill larger than memory it wrote 1.12x to 1.92x RocksDB's bytes to the device. Its read p99 was 1.22x to 1.35x RocksDB's at 4 threads on B, D and F and, at 8 threads, 1.22x to 16.03x on B, C, D and F (all beyond the noise, Dec 30 to Jan 1). On the M4 laptop it was slower on YCSB A to D (0.64x to 0.86x, Dec 10) and on the fills (0.58x to 0.69x, Dec 7, with RocksDB's statistics on; the laptop has not been rerun); the table below gives each run with its date.",
    "checks": [
     {
      "value": "at least 2.2x",
@@ -6401,11 +6401,52 @@
     {
      "value": "0.94x to 1.06x on the Platinum 8573C (floor 13.1%)",
      "expr": "(span(min([r for j in [j for j in load('results/fillbench/2026-12-30-rocksdb-h2h-1000b/scored.json')['jobs'].values() if j['cpu'] == 'INTEL(R) XEON(R) PLATINUM 8573C'] for c in ('S2', 'R2') for r in j['cells'][c]['l_over_o']['rate'].values()]), max([r for j in [j for j in load('results/fillbench/2026-12-30-rocksdb-h2h-1000b/scored.json')['jobs'].values() if j['cpu'] == 'INTEL(R) XEON(R) PLATINUM 8573C'] for c in ('S2', 'R2') for r in j['cells'][c]['l_over_o']['rate'].values()]), down) + ' on the Platinum 8573C (floor ' + ' and '.join(up(100 * j['noise_floor'], '.1f') + '%' for j in [j for j in load('results/fillbench/2026-12-30-rocksdb-h2h-1000b/scored.json')['jobs'].values() if j['cpu'] == 'INTEL(R) XEON(R) PLATINUM 8573C']) + ')') if {j['cells'][c]['verdict'] for j in [j for j in load('results/fillbench/2026-12-30-rocksdb-h2h-1000b/scored.json')['jobs'].values() if j['cpu'] == 'INTEL(R) XEON(R) PLATINUM 8573C'] for c in ('S2', 'R2')} == {'no difference beyond the noise'} else 'no'"
+    },
+    {
+     "value": "5 times more data than memory",
+     "expr": "down(min(load('results/2027-01-01-ltm-tuned-h2h/runner/' + x['run'] + '/rows/' + r['run'] + '.json')['records'] * (load('results/2027-01-01-ltm-tuned-h2h/runner/' + x['run'] + '/rows/' + r['run'] + '.json')['key_size'] + load('results/2027-01-01-ltm-tuned-h2h/runner/' + x['run'] + '/rows/' + r['run'] + '.json')['value_size']) / load('results/2027-01-01-ltm-tuned-h2h/runner/' + x['run'] + '/cg/' + r['run'] + '.json')['limit_bytes'] for x in load('results/2027-01-01-ltm-tuned-h2h/scored.json')['jobs'] for r in x['runs']), '.0f') + ' times' + ' more data than memory'"
+    },
+    {
+     "value": "(Jan 2)",
+     "why": "Jan 2, the day the scored jobs ran",
+     "kind": "date"
+    },
+    {
+     "value": "1.98x to 3.47x",
+     "expr": "span(min(r for x in [x for x in load('results/2027-01-01-ltm-tuned-h2h/scored.json')['jobs'] if x['job'] == 'F100'] for r in x['load']['ratio'].values()), max(r for x in [x for x in load('results/2027-01-01-ltm-tuned-h2h/scored.json')['jobs'] if x['job'] == 'F100'] for r in x['load']['ratio'].values()), down)"
+    },
+    {
+     "value": "floors 3.1% to 11.3%",
+     "expr": "'floors ' + up(100 * min(x['load']['floor'] for x in [x for x in load('results/2027-01-01-ltm-tuned-h2h/scored.json')['jobs'] if x['job'] == 'F100']), '.1f') + '%' + ' to ' + up(100 * max(x['load']['floor'] for x in [x for x in load('results/2027-01-01-ltm-tuned-h2h/scored.json')['jobs'] if x['job'] == 'F100']), '.1f') + '%'"
+    },
+    {
+     "value": "faster beyond the noise",
+     "expr": "'faster beyond the noise' if min([x['load']['faster'] for x in [x for x in load('results/2027-01-01-ltm-tuned-h2h/scored.json')['jobs'] if x['job'] == 'F100']]) else 'no'"
+    },
+    {
+     "value": "1.03x to 2.33x",
+     "expr": "span(min(r for x in [x for x in load('results/2027-01-01-ltm-tuned-h2h/scored.json')['jobs'] if x['job'] == 'F100'] for r in x['settled']['ratio'].values()), max(r for x in [x for x in load('results/2027-01-01-ltm-tuned-h2h/scored.json')['jobs'] if x['job'] == 'F100'] for r in x['settled']['ratio'].values()), down)"
+    },
+    {
+     "value": "floors 20.2% and 32.2%",
+     "expr": "'floors ' + ' and '.join(up(100 * x['settled']['floor'], '.1f') + '%' for x in [x for x in [x for x in load('results/2027-01-01-ltm-tuned-h2h/scored.json')['jobs'] if x['job'] == 'F100'] if not x['settled']['faster']])"
+    },
+    {
+     "value": "all 5 CPU models drawn",
+     "expr": "'all ' + str(len({x['cpu'] for x in [x for x in load('results/2027-01-01-ltm-tuned-h2h/scored.json')['jobs'] if x['job'] == 'F100']})) + ' CPU models' + ' drawn'"
+    },
+    {
+     "value": "inside the noise on 2 of the 5",
+     "expr": "'inside the noise on ' + str(len([x for x in [x for x in load('results/2027-01-01-ltm-tuned-h2h/scored.json')['jobs'] if x['job'] == 'F100'] if not x['settled']['faster']])) + ' of the ' + str(len([x for x in load('results/2027-01-01-ltm-tuned-h2h/scored.json')['jobs'] if x['job'] == 'F100']))"
+    },
+    {
+     "value": "1.12x to 1.92x",
+     "expr": "span(min(median([load('results/2027-01-01-ltm-tuned-h2h/runner/' + x['run'] + '/rows/' + r['run'] + '.json')['device_bytes_written'] for r in x['runs'] if r['arm'] == 'l1n']) / median([load('results/2027-01-01-ltm-tuned-h2h/runner/' + x['run'] + '/rows/' + r['run'] + '.json')['device_bytes_written'] for r in x['runs'] if r['arm'] == 't3']) for x in [x for x in load('results/2027-01-01-ltm-tuned-h2h/scored.json')['jobs'] if x['job'] == 'F100']), max(median([load('results/2027-01-01-ltm-tuned-h2h/runner/' + x['run'] + '/rows/' + r['run'] + '.json')['device_bytes_written'] for r in x['runs'] if r['arm'] == 'l1n']) / median([load('results/2027-01-01-ltm-tuned-h2h/runner/' + x['run'] + '/rows/' + r['run'] + '.json')['device_bytes_written'] for r in x['runs'] if r['arm'] == 't3']) for x in [x for x in load('results/2027-01-01-ltm-tuned-h2h/scored.json')['jobs'] if x['job'] == 'F100']), up)"
     }
    ]
   },
   {
-   "text": "A comparison with RocksDB on data larger than memory was stopped before any scored run, because this engine, on a build from before that fix, needed more memory. With the process limited to 1.5 GiB, a random fill of 72,000,000 records of 100 B took this engine past the limit and the kernel killed it; RocksDB finished the same fill, peaking at 559 MiB. An earlier try at 1 GiB was stopped when a fill of 1000 B records reached 870 MiB, against 378 MiB for RocksDB ([outcome](results/2027-01-01-ltm-fsync-h2h-1536m/prediction.md#outcome)). With the fix, a fill of the same size under the same limit finished, with its highest 1 s sample at most 806 MiB ([outcome](results/memory/2027-01-01-table-handle-fix/plan.md#outcome)). That was another program with other keys, so it is not a comparison with RocksDB's figure. Each figure is from one run, and the comparison has not been tried again. This engine keeps the index and filter of every open table in memory, so what it holds still grows with the number of tables.",
+   "text": "The first comparison with RocksDB on data larger than memory was stopped before any scored run, because this engine, on a build from before that fix, needed more memory. With the process limited to 1.5 GiB, a random fill of 72,000,000 records of 100 B took this engine past the limit and the kernel killed it; RocksDB finished the same fill, peaking at 559 MiB. An earlier try at 1 GiB was stopped when a fill of 1000 B records reached 870 MiB, against 378 MiB for RocksDB ([outcome](results/2027-01-01-ltm-fsync-h2h-1536m/prediction.md#outcome)). With the fix, a fill of the same size under the same limit finished, with its highest 1 s sample at most 806 MiB ([outcome](results/memory/2027-01-01-table-handle-fix/plan.md#outcome)). That was another program with other keys, so it is not a comparison with RocksDB's figure. Each figure is from one run. That comparison stays closed, and [a new one](#a-random-fill-larger-than-memory-against-a-tuned-rocksdb) ran with the fix. This engine keeps the index and filter of every open table in memory, so what it holds still grows with the number of tables.",
    "checks": [
     {
      "value": "1.5 GiB",
@@ -6461,7 +6502,7 @@
    ]
   },
   {
-   "text": "Until Jan 1, 2027 this engine kept a table open after compaction had deleted it, up to `max_open_files` tables in each database (1,000 by default), until the database was closed or newer tables pushed it out. Each one held memory for its index and filter, a file descriptor and its disk space. PR 214 fixed it, but every result here from a build of this engine before that fix, each comparison with RocksDB included, was measured with it. The disk and space figures count the files in the database directory and leave these out.",
+   "text": "Until Jan 1, 2027 this engine kept a table open after compaction had deleted it, up to `max_open_files` tables in each database (1,000 by default), until the database was closed or newer tables pushed it out. Each one held memory for its index and filter, a file descriptor and its disk space. PR 214 fixed it, but every result here from a build of this engine before that fix, each comparison with RocksDB but the one of Jan 2 included, was measured with it. The disk and space figures count the files in the database directory and leave these out.",
    "checks": [
     {
      "value": "Jan 1, 2027",
@@ -6476,6 +6517,11 @@
      "value": "PR 214",
      "why": "PR 214",
      "kind": "pr"
+    },
+    {
+     "value": "of Jan 2",
+     "why": "Jan 2",
+     "kind": "date"
     }
    ]
   },
@@ -6692,6 +6738,208 @@
     {
      "value": "4 and at 8",
      "expr": "'4 and at 8' if {int(k[1:]) for x in load('results/2026-12-30-ycsb-h2h-3job/scored.json')['jobs'].values() for k in x['cells']} == {4, 8} else 'no'"
+    }
+   ]
+  },
+  {
+   "text": "| Random fill larger than memory, against a tuned RocksDB | on Linux runners with 4 vCPUs (Jan 2, at commit 1c2d504), 72,000,000 records of 100 B in random order, 8 client threads, each process limited to 1.5 GiB with its page cache: this engine loads at 1.98x to 3.47x the rate of the fastest of four RocksDB setups tuned by its own guides, faster beyond the noise in all 5 jobs (floors 3.1% to 11.3%), each on another CPU model, but with the wait for compaction counted too it is 1.03x to 2.33x, inside the noise in 2 of the 5 (floors 20.2% and 32.2%). This engine ran with its stall limits lifted, not its default; RocksDB with universal compaction and its default stall limits",
+   "checks": [
+    {
+     "value": "72,000,000 records of 100 B",
+     "expr": "' and '.join({f(load('results/2027-01-01-ltm-tuned-h2h/runner/' + x['run'] + '/rows/' + r['run'] + '.json')['records'], ',') + ' records of ' + str(load('results/2027-01-01-ltm-tuned-h2h/runner/' + x['run'] + '/rows/' + r['run'] + '.json')['value_size']) + ' B' for x in [x for x in load('results/2027-01-01-ltm-tuned-h2h/scored.json')['jobs'] if x['job'] == 'F100'] for r in x['runs']})"
+    },
+    {
+     "value": "1.5 GiB",
+     "expr": "' and '.join({f(load('results/2027-01-01-ltm-tuned-h2h/runner/' + x['run'] + '/cg/' + r['run'] + '.json')['limit_bytes'] / 1024**3, '.1f') for x in [x for x in load('results/2027-01-01-ltm-tuned-h2h/scored.json')['jobs'] if x['job'] == 'F100'] for r in x['runs']}) + ' GiB'"
+    },
+    {
+     "value": "4 vCPUs",
+     "expr": "' and '.join({grep('results/2027-01-01-ltm-tuned-h2h/runner/' + x['run'] + '/machine.txt', r'^CPU\\(s\\):\\s+(\\d+)$') for x in load('results/2027-01-01-ltm-tuned-h2h/scored.json')['jobs']}) + ' vCPUs'"
+    },
+    {
+     "value": "Jan 2",
+     "why": "Jan 2",
+     "kind": "date"
+    },
+    {
+     "value": "1c2d504",
+     "expr": "' and '.join({load('results/2027-01-01-ltm-tuned-h2h/runner/' + x['run'] + '/rows/' + r['run'] + '.json')['commit'][:7] for x in [x for x in load('results/2027-01-01-ltm-tuned-h2h/scored.json')['jobs'] if x['job'] == 'F100'] for r in x['runs']})"
+    },
+    {
+     "value": "8 client threads",
+     "expr": "' and '.join({str(load('results/2027-01-01-ltm-tuned-h2h/runner/' + x['run'] + '/rows/' + r['run'] + '.json')['threads']) for x in [x for x in load('results/2027-01-01-ltm-tuned-h2h/scored.json')['jobs'] if x['job'] == 'F100'] for r in x['runs']}) + ' client threads'"
+    },
+    {
+     "value": "1.98x to 3.47x",
+     "expr": "span(min(r for x in [x for x in load('results/2027-01-01-ltm-tuned-h2h/scored.json')['jobs'] if x['job'] == 'F100'] for r in x['load']['ratio'].values()), max(r for x in [x for x in load('results/2027-01-01-ltm-tuned-h2h/scored.json')['jobs'] if x['job'] == 'F100'] for r in x['load']['ratio'].values()), down)"
+    },
+    {
+     "value": "floors 3.1% to 11.3%",
+     "expr": "'floors ' + up(100 * min(x['load']['floor'] for x in [x for x in load('results/2027-01-01-ltm-tuned-h2h/scored.json')['jobs'] if x['job'] == 'F100']), '.1f') + '%' + ' to ' + up(100 * max(x['load']['floor'] for x in [x for x in load('results/2027-01-01-ltm-tuned-h2h/scored.json')['jobs'] if x['job'] == 'F100']), '.1f') + '%'"
+    },
+    {
+     "value": "faster beyond the noise",
+     "expr": "'faster beyond the noise' if min([x['load']['faster'] for x in [x for x in load('results/2027-01-01-ltm-tuned-h2h/scored.json')['jobs'] if x['job'] == 'F100']]) else 'no'"
+    },
+    {
+     "value": "1.03x to 2.33x",
+     "expr": "span(min(r for x in [x for x in load('results/2027-01-01-ltm-tuned-h2h/scored.json')['jobs'] if x['job'] == 'F100'] for r in x['settled']['ratio'].values()), max(r for x in [x for x in load('results/2027-01-01-ltm-tuned-h2h/scored.json')['jobs'] if x['job'] == 'F100'] for r in x['settled']['ratio'].values()), down)"
+    },
+    {
+     "value": "floors 20.2% and 32.2%",
+     "expr": "'floors ' + ' and '.join(up(100 * x['settled']['floor'], '.1f') + '%' for x in [x for x in [x for x in load('results/2027-01-01-ltm-tuned-h2h/scored.json')['jobs'] if x['job'] == 'F100'] if not x['settled']['faster']])"
+    },
+    {
+     "value": "all 5 jobs",
+     "expr": "'all ' + str(len([x for x in load('results/2027-01-01-ltm-tuned-h2h/scored.json')['jobs'] if x['job'] == 'F100'])) + ' jobs'"
+    },
+    {
+     "value": "inside the noise in 2 of the 5",
+     "expr": "'inside the noise in ' + str(len([x for x in [x for x in load('results/2027-01-01-ltm-tuned-h2h/scored.json')['jobs'] if x['job'] == 'F100'] if not x['settled']['faster']])) + ' of the ' + str(len([x for x in load('results/2027-01-01-ltm-tuned-h2h/scored.json')['jobs'] if x['job'] == 'F100']))"
+    }
+   ]
+  },
+  {
+   "text": "| Xeon 6975P-C | 2.01x to 2.04x (3.1%) | 1.06x to 1.07x (2.7%)",
+   "checks": [
+    {
+     "value": "| Xeon 6975P-C | 2.01x to 2.04x (3.1%) | 1.06x to 1.07x (2.7%)",
+     "expr": "'| Xeon 6975P-C | ' + ' | '.join(span(min(v['ratio'].values()), max(v['ratio'].values()), down) + ' (' + up(100 * v['floor'], '.1f') + '%' + ('' if v['faster'] else ', level') + ')' for v in [load('results/2027-01-01-ltm-tuned-h2h/scored.json')['jobs'][0]['load'], load('results/2027-01-01-ltm-tuned-h2h/scored.json')['jobs'][0]['settled']]) if load('results/2027-01-01-ltm-tuned-h2h/scored.json')['jobs'][0]['cpu'].count('6975P-C') else 'no'"
+    }
+   ]
+  },
+  {
+   "text": "| Xeon Platinum 8573C | 2.32x to 2.34x (3.6%) | 1.10x to 1.22x (20.2%, level)",
+   "checks": [
+    {
+     "value": "| Xeon Platinum 8573C | 2.32x to 2.34x (3.6%) | 1.10x to 1.22x (20.2%, level)",
+     "expr": "'| Xeon Platinum 8573C | ' + ' | '.join(span(min(v['ratio'].values()), max(v['ratio'].values()), down) + ' (' + up(100 * v['floor'], '.1f') + '%' + ('' if v['faster'] else ', level') + ')' for v in [load('results/2027-01-01-ltm-tuned-h2h/scored.json')['jobs'][1]['load'], load('results/2027-01-01-ltm-tuned-h2h/scored.json')['jobs'][1]['settled']]) if load('results/2027-01-01-ltm-tuned-h2h/scored.json')['jobs'][1]['cpu'].count('PLATINUM 8573C') else 'no'"
+    }
+   ]
+  },
+  {
+   "text": "| AMD EPYC 7763 | 3.43x to 3.47x (3.8%) | 2.32x to 2.33x (2.4%)",
+   "checks": [
+    {
+     "value": "| AMD EPYC 7763 | 3.43x to 3.47x (3.8%) | 2.32x to 2.33x (2.4%)",
+     "expr": "'| AMD EPYC 7763 | ' + ' | '.join(span(min(v['ratio'].values()), max(v['ratio'].values()), down) + ' (' + up(100 * v['floor'], '.1f') + '%' + ('' if v['faster'] else ', level') + ')' for v in [load('results/2027-01-01-ltm-tuned-h2h/scored.json')['jobs'][2]['load'], load('results/2027-01-01-ltm-tuned-h2h/scored.json')['jobs'][2]['settled']]) if load('results/2027-01-01-ltm-tuned-h2h/scored.json')['jobs'][2]['cpu'].count('EPYC 7763') else 'no'"
+    }
+   ]
+  },
+  {
+   "text": "| AMD EPYC 9V45 | 1.98x to 2.03x (11.3%) | 1.03x to 1.04x (32.2%, level)",
+   "checks": [
+    {
+     "value": "| AMD EPYC 9V45 | 1.98x to 2.03x (11.3%) | 1.03x to 1.04x (32.2%, level)",
+     "expr": "'| AMD EPYC 9V45 | ' + ' | '.join(span(min(v['ratio'].values()), max(v['ratio'].values()), down) + ' (' + up(100 * v['floor'], '.1f') + '%' + ('' if v['faster'] else ', level') + ')' for v in [load('results/2027-01-01-ltm-tuned-h2h/scored.json')['jobs'][3]['load'], load('results/2027-01-01-ltm-tuned-h2h/scored.json')['jobs'][3]['settled']]) if load('results/2027-01-01-ltm-tuned-h2h/scored.json')['jobs'][3]['cpu'].count('EPYC 9V45') else 'no'"
+    }
+   ]
+  },
+  {
+   "text": "| AMD EPYC 9V74 | 2.78x to 2.90x (6.5%) | 1.51x to 1.66x (16.8%)",
+   "checks": [
+    {
+     "value": "| AMD EPYC 9V74 | 2.78x to 2.90x (6.5%) | 1.51x to 1.66x (16.8%)",
+     "expr": "'| AMD EPYC 9V74 | ' + ' | '.join(span(min(v['ratio'].values()), max(v['ratio'].values()), down) + ' (' + up(100 * v['floor'], '.1f') + '%' + ('' if v['faster'] else ', level') + ')' for v in [load('results/2027-01-01-ltm-tuned-h2h/scored.json')['jobs'][4]['load'], load('results/2027-01-01-ltm-tuned-h2h/scored.json')['jobs'][4]['settled']]) if load('results/2027-01-01-ltm-tuned-h2h/scored.json')['jobs'][4]['cpu'].count('EPYC 9V74') else 'no'"
+    }
+   ]
+  },
+  {
+   "text": "72,000,000 records of 100 B, written in random order by 8 client threads (Jan 2). Each process was limited to 1.5 GiB, page cache included, on Linux runners with 4 vCPUs, with the WAL on, no fsync and no compression. The table is this engine's rate over RocksDB's. \"Settled\" also counts the wait for compaction after the last write. A range is the job's two run orders, rounded down, and the brackets hold its noise floor; \"level\" is a difference inside it.",
+   "checks": [
+    {
+     "value": "72,000,000 records of 100 B",
+     "expr": "' and '.join({f(load('results/2027-01-01-ltm-tuned-h2h/runner/' + x['run'] + '/rows/' + r['run'] + '.json')['records'], ',') + ' records of ' + str(load('results/2027-01-01-ltm-tuned-h2h/runner/' + x['run'] + '/rows/' + r['run'] + '.json')['value_size']) + ' B' for x in [x for x in load('results/2027-01-01-ltm-tuned-h2h/scored.json')['jobs'] if x['job'] == 'F100'] for r in x['runs']})"
+    },
+    {
+     "value": "1.5 GiB",
+     "expr": "' and '.join({f(load('results/2027-01-01-ltm-tuned-h2h/runner/' + x['run'] + '/cg/' + r['run'] + '.json')['limit_bytes'] / 1024**3, '.1f') for x in [x for x in load('results/2027-01-01-ltm-tuned-h2h/scored.json')['jobs'] if x['job'] == 'F100'] for r in x['runs']}) + ' GiB'"
+    },
+    {
+     "value": "4 vCPUs",
+     "expr": "' and '.join({grep('results/2027-01-01-ltm-tuned-h2h/runner/' + x['run'] + '/machine.txt', r'^CPU\\(s\\):\\s+(\\d+)$') for x in load('results/2027-01-01-ltm-tuned-h2h/scored.json')['jobs']}) + ' vCPUs'"
+    },
+    {
+     "value": "Jan 2",
+     "why": "Jan 2",
+     "kind": "date"
+    },
+    {
+     "value": "8 client threads",
+     "expr": "' and '.join({str(load('results/2027-01-01-ltm-tuned-h2h/runner/' + x['run'] + '/rows/' + r['run'] + '.json')['threads']) for x in [x for x in load('results/2027-01-01-ltm-tuned-h2h/scored.json')['jobs'] if x['job'] == 'F100'] for r in x['runs']}) + ' client threads'"
+    }
+   ]
+  },
+  {
+   "text": "- **This engine:** 1 compaction thread, with its L0 slowdown and stop limits lifted. This is not its default. - **RocksDB (`t3`):** universal compaction, 6 background jobs, up to 6 memtables, pipelined writes, a 512 MiB block cache and its default stall limits. \"Tuned\" means the advice in RocksDB's own pages ([each setting and its source](results/2027-01-01-ltm-tuned-h2h/plan.md)), not the best it can do.",
+   "checks": [
+    {
+     "value": "results/2027-01-01-ltm-tuned-h2h/",
+     "why": "the folder of this study: its date",
+     "kind": "name"
+    },
+    {
+     "value": "1 compaction thread",
+     "expr": "' and '.join({str(load('results/2027-01-01-ltm-tuned-h2h/runner/' + x['run'] + '/rows/' + r['run'] + '.json')['settings']['compaction_threads']) for x in [x for x in load('results/2027-01-01-ltm-tuned-h2h/scored.json')['jobs'] if x['job'] == 'F100'] for r in x['runs'] if r['arm'] == 'l1n'}) + ' compaction thread'"
+    },
+    {
+     "value": "L0 slowdown",
+     "why": "L0, the level flushes write to",
+     "kind": "name"
+    },
+    {
+     "value": "6 background jobs",
+     "expr": "' and '.join({grep('results/2027-01-01-ltm-tuned-h2h/runner/' + x['run'] + '/rocksdb/OPTIONS-t3.txt', r'max_background_jobs=(\\d+)') for x in load('results/2027-01-01-ltm-tuned-h2h/scored.json')['jobs']}) + ' background jobs'"
+    },
+    {
+     "value": "6 memtables",
+     "expr": "' and '.join({grep('results/2027-01-01-ltm-tuned-h2h/runner/' + x['run'] + '/rocksdb/OPTIONS-t3.txt', r'max_write_buffer_number=(\\d+)') for x in load('results/2027-01-01-ltm-tuned-h2h/scored.json')['jobs']}) + ' memtables'"
+    },
+    {
+     "value": "512 MiB",
+     "expr": "' and '.join({str(load('results/2027-01-01-ltm-tuned-h2h/runner/' + x['run'] + '/rows/' + r['run'] + '.json')['settings']['cache_mib']) for x in [x for x in load('results/2027-01-01-ltm-tuned-h2h/scored.json')['jobs'] if x['job'] == 'F100'] for r in x['runs'] if r['arm'] == 't3'}) + ' MiB'"
+    }
+   ]
+  },
+  {
+   "text": "**Part of the lead on the load is compaction left for later.** After the load this engine compacted for 78 to 215 s, and RocksDB for at most 6 s. This engine also wrote 1.12x to 1.92x RocksDB's bytes to the device, and reads were not measured. One job with 1000 B records gave 1.99x to 2.00x on the load (floor 14.3%) and 1.09x to 1.22x settled (floor 14.1%, level) ([outcome](results/2027-01-01-ltm-tuned-h2h/prediction.md#outcome)).",
+   "checks": [
+    {
+     "value": "results/2027-01-01-ltm-tuned-h2h/",
+     "why": "the folder of this study: its date",
+     "kind": "name"
+    },
+    {
+     "value": "78 to 215 s",
+     "expr": "down(min(load('results/2027-01-01-ltm-tuned-h2h/runner/' + x['run'] + '/rows/' + r['run'] + '.json')['settle_secs'] for x in [x for x in load('results/2027-01-01-ltm-tuned-h2h/scored.json')['jobs'] if x['job'] == 'F100'] for r in x['runs'] if r['arm'] == 'l1n'), '.0f') + ' to ' + up(max(load('results/2027-01-01-ltm-tuned-h2h/runner/' + x['run'] + '/rows/' + r['run'] + '.json')['settle_secs'] for x in [x for x in load('results/2027-01-01-ltm-tuned-h2h/scored.json')['jobs'] if x['job'] == 'F100'] for r in x['runs'] if r['arm'] == 'l1n'), '.0f') + ' s'"
+    },
+    {
+     "value": "at most 6 s",
+     "expr": "'at most ' + up(max(load('results/2027-01-01-ltm-tuned-h2h/runner/' + x['run'] + '/rows/' + r['run'] + '.json')['settle_secs'] for x in [x for x in load('results/2027-01-01-ltm-tuned-h2h/scored.json')['jobs'] if x['job'] == 'F100'] for r in x['runs'] if r['arm'] == 't3'), '.0f') + ' s'"
+    },
+    {
+     "value": "1.12x to 1.92x",
+     "expr": "span(min(median([load('results/2027-01-01-ltm-tuned-h2h/runner/' + x['run'] + '/rows/' + r['run'] + '.json')['device_bytes_written'] for r in x['runs'] if r['arm'] == 'l1n']) / median([load('results/2027-01-01-ltm-tuned-h2h/runner/' + x['run'] + '/rows/' + r['run'] + '.json')['device_bytes_written'] for r in x['runs'] if r['arm'] == 't3']) for x in [x for x in load('results/2027-01-01-ltm-tuned-h2h/scored.json')['jobs'] if x['job'] == 'F100']), max(median([load('results/2027-01-01-ltm-tuned-h2h/runner/' + x['run'] + '/rows/' + r['run'] + '.json')['device_bytes_written'] for r in x['runs'] if r['arm'] == 'l1n']) / median([load('results/2027-01-01-ltm-tuned-h2h/runner/' + x['run'] + '/rows/' + r['run'] + '.json')['device_bytes_written'] for r in x['runs'] if r['arm'] == 't3']) for x in [x for x in load('results/2027-01-01-ltm-tuned-h2h/scored.json')['jobs'] if x['job'] == 'F100']), up)"
+    },
+    {
+     "value": "One job with 1000 B records",
+     "expr": "'One job with ' + ' and '.join({str(load('results/2027-01-01-ltm-tuned-h2h/runner/' + x['run'] + '/rows/' + r['run'] + '.json')['value_size']) for x in [x for x in load('results/2027-01-01-ltm-tuned-h2h/scored.json')['jobs'] if x['job'] == 'F1000'] for r in x['runs']}) + ' B records' if len([x for x in load('results/2027-01-01-ltm-tuned-h2h/scored.json')['jobs'] if x['job'] == 'F1000']) == 1 else 'no'"
+    },
+    {
+     "value": "1.99x to 2.00x",
+     "expr": "span(min(r for x in [x for x in load('results/2027-01-01-ltm-tuned-h2h/scored.json')['jobs'] if x['job'] == 'F1000'] for r in x['load']['ratio'].values()), max(r for x in [x for x in load('results/2027-01-01-ltm-tuned-h2h/scored.json')['jobs'] if x['job'] == 'F1000'] for r in x['load']['ratio'].values()), down)"
+    },
+    {
+     "value": "floor 14.3%",
+     "expr": "'floor ' + up(100 * max(x['load']['floor'] for x in [x for x in load('results/2027-01-01-ltm-tuned-h2h/scored.json')['jobs'] if x['job'] == 'F1000']), '.1f') + '%'"
+    },
+    {
+     "value": "1.09x to 1.22x",
+     "expr": "span(min(r for x in [x for x in load('results/2027-01-01-ltm-tuned-h2h/scored.json')['jobs'] if x['job'] == 'F1000'] for r in x['settled']['ratio'].values()), max(r for x in [x for x in load('results/2027-01-01-ltm-tuned-h2h/scored.json')['jobs'] if x['job'] == 'F1000'] for r in x['settled']['ratio'].values()), down)"
+    },
+    {
+     "value": "floor 14.1%, level",
+     "expr": "'floor ' + up(100 * max(x['settled']['floor'] for x in [x for x in load('results/2027-01-01-ltm-tuned-h2h/scored.json')['jobs'] if x['job'] == 'F1000']), '.1f') + '%' + ('' if min([x['settled']['faster'] for x in [x for x in load('results/2027-01-01-ltm-tuned-h2h/scored.json')['jobs'] if x['job'] == 'F1000']]) else ', level')"
     }
    ]
   }

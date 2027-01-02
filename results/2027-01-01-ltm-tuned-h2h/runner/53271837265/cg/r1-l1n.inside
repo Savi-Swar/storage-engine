@@ -1,0 +1,15 @@
+path /ltm-2745-r1-l1n
+memory_max 1610612736
+memory_swap_max 0
+boot_id 975521ee-a279-4f70-95df-339140bd28b8
+memory_peak 1610612736
+swap_peak 0
+events_low 0
+events_high 0
+events_max 152133
+events_oom 0
+events_oom_kill 0
+events_oom_group_kill 0
+events_sock_throttled 0
+stat_anon 634880
+stat_file 11153408

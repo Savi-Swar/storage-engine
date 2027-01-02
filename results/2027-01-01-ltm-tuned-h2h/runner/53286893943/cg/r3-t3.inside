@@ -1,0 +1,15 @@
+path /ltm-2476-r3-t3
+memory_max 1610612736
+memory_swap_max 0
+boot_id 8a10ce6a-6682-472a-adcf-cde4200e2efc
+memory_peak 1610612736
+swap_peak 0
+events_low 0
+events_high 0
+events_max 108768
+events_oom 0
+events_oom_kill 0
+events_oom_group_kill 0
+events_sock_throttled 0
+stat_anon 643072
+stat_file 8704000

@@ -1,0 +1,15 @@
+path /ltm-2268-proof-manual
+memory_max 1610612736
+memory_swap_max 0
+boot_id 92fd2158-c23f-415b-beef-addbceba4c87
+memory_peak 1610612736
+swap_peak 0
+events_low 0
+events_high 0
+events_max 46
+events_oom 1
+events_oom_kill 1
+events_oom_group_kill 0
+events_sock_throttled 0
+stat_anon 614400
+stat_file 172032

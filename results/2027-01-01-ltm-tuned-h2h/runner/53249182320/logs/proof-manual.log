@@ -1,0 +1,1 @@
+/tmp/tmp.NPtVloLpop/inside.sh: line 19:  8098 Killed                  timeout --kill-after=30 "$tmo" "$@"

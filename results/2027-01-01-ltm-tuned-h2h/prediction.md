@@ -181,3 +181,85 @@ may limit both engines and pull every ratio toward 1.
   larger block cache.
 
 ## Outcome
+
+Scored Jan 2, 2027. **P held: this engine loaded faster than the tuned RocksDB in
+all 5 F100 jobs, in both orders, beyond the noise: 1.98x to 3.47x, floors 3.1% to
+11.3%. S3 missed: with the wait for compaction counted too, the lead is 1.03x to
+2.33x, and in 2 of the 5 jobs it is inside the noise (floors 20.2% and 32.2%).**
+So part of the load's lead is compaction put off until after it.
+
+| claim | probability | result |
+|---|---|---|
+| **P** | **35%** | **held** |
+| S1, 1.50x on every EPYC | 30% | held, 1.98x is the lowest |
+| S2, 1.50x on every CPU | 10% | held, 1.98x is the lowest |
+| S3, with the wait for compaction | 35% | **missed** in jobs 2 and 4 |
+| S4, over the matched RocksDB | 60% | held, 3.75x to 7.24x; one matched run a job, so no noise floor |
+| S5, 1000 B records | 50% | held, 1.99x and 2.00x in one job, floor 14.3% |
+| M, own memory | 75% | held, 984 MiB at most |
+
+| job | CPU | load, ours first / tuned first | floor | settled | floor | over matched | own memory |
+|---|---|---|---|---|---|---|---|
+| F100 1 | Intel(R) Xeon(R) 6975P-C | 2.01x / 2.04x | 3.1% | 1.06x / 1.07x | 2.7% | 3.75x | 907 MiB |
+| F100 2 | INTEL(R) XEON(R) PLATINUM 8573C | 2.32x / 2.34x | 3.6% | 1.10x / 1.22x | 20.2% | 7.24x | 984 MiB |
+| F100 3 | AMD EPYC 7763 64-Core Processor | 3.47x / 3.43x | 3.8% | 2.33x / 2.32x | 2.4% | 4.13x | 863 MiB |
+| F100 4 | AMD EPYC 9V45 96-Core Processor | 2.03x / 1.98x | 11.3% | 1.03x / 1.04x | 32.2% | 6.20x | 924 MiB |
+| F100 5 | AMD EPYC 9V74 80-Core Processor | 2.90x / 2.78x | 6.5% | 1.66x / 1.51x | 16.8% | 6.87x | 929 MiB |
+| F1000 1 | INTEL(R) XEON(R) PLATINUM 8573C | 2.00x / 1.99x | 14.3% | 1.09x / 1.22x | 14.1% |  | 770 MiB |
+
+Ratios are this engine's rate over RocksDB's, rounded down; floors are rounded up.
+Every job drew another CPU model, two Xeons and three EPYCs.
+
+### What ran
+
+- **The dry run** (offload run 53231063276, an EPYC 9V74) picked `l1n` for this
+  engine and `t3` for RocksDB. `l1n` is 1 compaction thread with the L0 slowdown
+  and stop triggers lifted. **It is not this engine's default,** which is `l1`.
+  `t3` is universal compaction, with RocksDB's default stall limits. `l4` was
+  killed at the memory limit in both of its runs and is out. `l1` peaked at 819 MiB,
+  so the memory stop did not fire.
+- **All six scored jobs ran once,** in the stated order, from 04:37 to 11:29 UTC.
+  None was void, killed or replaced. With the dry run they took 565 of the 1,020
+  minutes.
+
+### What the figures do not say
+
+- **S3 missed on this engine's own spread.** Its settled rate varied by 20.2% and
+  32.2% over the four runs of jobs 2 and 4; RocksDB's varied by 0.7% and 12.5%. All ten
+  settled ratios are above 1, but in those two jobs the lead cannot be told from
+  noise. F1000's settled ratios, 1.09x and 1.22x, are not both beyond its 14.1%
+  floor either.
+- **This engine had work left when the load ended.** In F100 it then compacted for
+  78 to 215 s, and `t3` for at most 6 s. Nothing was read during the load, so what a
+  read costs with that many L0 files is not measured here.
+- **It also wrote more.** In F100 its writes to the device, load and settle
+  together, were 1.12x to 1.92x RocksDB's by job (medians of four runs). In F1000
+  they were 0.94x.
+- **Lifted limits on `t3` were not tried.** In F100 its stall limits held writers up
+  for at most 3.4 s of a load, so lifting them had little to give. In F1000
+  they held writers up for 47 to 76 s of loads of 163 to 186 s. A `t3` with its
+  limits lifted could be faster there, and S5 does not answer that.
+- **The candidates were picked on one CPU model and on the F100 fill.** Another CPU,
+  or the F1000 fill, might have picked others.
+- **S4 is mostly the matched setup's stalls.** It stalled for 175.8 to 672.9 s in
+  four of the five jobs. In the fifth, on the EPYC 7763, it did not stall, and the
+  ratio there is 4.13x.
+
+### How the odds did
+
+P, S1 and S2 had 35%, 30% and 10%. I had expected a close race on the Xeons, from
+rates of this engine with its stall limits in place. Nothing in this study shows
+why RocksDB's universal compaction loads at the rate it does here.
+
+### A correction to the text above
+
+"The ceiling is 17 runner-hours" says that after a dry run of 4.4 h and four F100
+jobs of 2.4 h the fifth no longer fits. At exactly those times it does: the sum is
+1,020 minutes, which the rule allows. It should say "over 4.4 h". No rule, number or
+verdict changes, and the case did not come up.
+
+### Files
+
+`scored.json` and `scored.md` are written by `score.py`, `choice.json` by
+`score.py --choose`. `dispatched.txt` lists the jobs, and `dry-run/` and `runner/`
+hold every row and log.

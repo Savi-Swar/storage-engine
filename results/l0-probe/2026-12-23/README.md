@@ -22,10 +22,10 @@ stops the same fill made 6 or 7 flushes in 147 of the probe's 150 runs, so
 a-4 lost at least 2 files. **Inference, not shown:** while writes were
 stopped, 3 memtables waited and one flush job took all of them.
 
-The test's line is in 106 saved runs under `results/` (38
+The test's line is in 112 saved runs under `results/` (38
 `bench-tests.txt`, 1 fillbench `offload-log.txt`, 25 amp-20 `tests.log`, 14
-fillbench, 27 YCSB and 1 larger-than-memory `bench-tests.log`; `offload.log`
-copies of the same lines are not counted): 1 failure in 106. 12 of the amp-20 logs are the Dec 24
+fillbench, 27 YCSB and 7 larger-than-memory `bench-tests.log`; `offload.log`
+copies of the same lines are not counted): 1 failure in 112. 12 of the amp-20 logs are the Dec 24
 retry's (`results/amp-20/2026-12-24-retry/scored/`), added after this
 study; they ran the changed test and all passed. The 14 fillbench
 `bench-tests.log` files are two RocksDB reruns' dry runs and their 6 scored
@@ -35,7 +35,7 @@ later; all passed. The 27 YCSB `bench-tests.log` files are the Dec 30 YCSB
 rerun's 6 scored jobs (`results/2026-12-30-ycsb-h2h-main/`) and the three-job
 run's 18 scored jobs and 3 dry-run cells (`results/2026-12-30-ycsb-h2h-3job/`),
 added later; all passed. The larger-than-memory `bench-tests.log` files are
-from 1 dry run and 0 scored jobs of `results/2027-01-01-ltm-tuned-h2h/`,
+from 1 dry run and 6 scored jobs of `results/2027-01-01-ltm-tuned-h2h/`,
 added later; all passed.
 
 ## The probe

@@ -1,0 +1,1021 @@
+{
+ "ours": "l1n",
+ "tuned": "t3",
+ "claims": {
+  "P": "held",
+  "S1": "held",
+  "S2": "held",
+  "S3": "missed",
+  "S4": "held",
+  "S5": "held",
+  "M": "held"
+ },
+ "coverage": {
+  "models": [
+   "AMD EPYC 7763 64-Core Processor",
+   "AMD EPYC 9V45 96-Core Processor",
+   "AMD EPYC 9V74 80-Core Processor",
+   "INTEL(R) XEON(R) PLATINUM 8573C",
+   "Intel(R) Xeon(R) 6975P-C"
+  ],
+  "under_3_models": false,
+  "no_xeon": false
+ },
+ "jobs": [
+  {
+   "job": "F100",
+   "idx": 1,
+   "run": "53249182320",
+   "void": [],
+   "killed": [],
+   "cpu": "Intel(R) Xeon(R) 6975P-C",
+   "runs": [
+    {
+     "run": "r1-l1n",
+     "round": 1,
+     "arm": "l1n",
+     "state": "ok",
+     "why": [],
+     "own_memory": 941322240,
+     "rate": 581007.980996756,
+     "settled": 301584.3327112132,
+     "stalls": {
+      "secs": 0.638635,
+      "counts": {
+       "stops": 64
+      }
+     }
+    },
+    {
+     "run": "r1-t3",
+     "round": 1,
+     "arm": "t3",
+     "state": "ok",
+     "why": [],
+     "own_memory": 782934016,
+     "rate": 286467.27905556577,
+     "settled": 284793.91312060505,
+     "stalls": {
+      "secs": 0.0,
+      "counts": {}
+     }
+    },
+    {
+     "run": "r2-t3",
+     "round": 2,
+     "arm": "t3",
+     "state": "ok",
+     "why": [],
+     "own_memory": 788156416,
+     "rate": 287752.5071671046,
+     "settled": 286531.2086236461,
+     "stalls": {
+      "secs": 0.0,
+      "counts": {}
+     }
+    },
+    {
+     "run": "r2-l1n",
+     "round": 2,
+     "arm": "l1n",
+     "state": "ok",
+     "why": [],
+     "own_memory": 906350592,
+     "rate": 574341.1528475354,
+     "settled": 299685.15066084167,
+     "stalls": {
+      "secs": 0.396884,
+      "counts": {
+       "stops": 40
+      }
+     }
+    },
+    {
+     "run": "r3-m",
+     "round": 3,
+     "arm": "m",
+     "state": "ok",
+     "why": [],
+     "own_memory": 604696576,
+     "rate": 154257.7043224952,
+     "settled": 124353.15019938043,
+     "stalls": {
+      "secs": 175.73,
+      "counts": {
+       "l0-file-count-limit-delays": 27
+      }
+     }
+    },
+    {
+     "run": "r4-t3",
+     "round": 4,
+     "arm": "t3",
+     "state": "ok",
+     "why": [],
+     "own_memory": 751190016,
+     "rate": 282195.21812577033,
+     "settled": 280911.33428954333,
+     "stalls": {
+      "secs": 0.0,
+      "counts": {}
+     }
+    },
+    {
+     "run": "r4-l1n",
+     "round": 4,
+     "arm": "l1n",
+     "state": "ok",
+     "why": [],
+     "own_memory": 950226944,
+     "rate": 592070.4522003735,
+     "settled": 307824.32218748116,
+     "stalls": {
+      "secs": 0.060457,
+      "counts": {
+       "stops": 6
+      }
+     }
+    },
+    {
+     "run": "r5-l1n",
+     "round": 5,
+     "arm": "l1n",
+     "state": "ok",
+     "why": [],
+     "own_memory": 939069440,
+     "rate": 577502.9568459993,
+     "settled": 305558.95205491193,
+     "stalls": {
+      "secs": 0.419124,
+      "counts": {
+       "stops": 42
+      }
+     }
+    },
+    {
+     "run": "r5-t3",
+     "round": 5,
+     "arm": "t3",
+     "state": "ok",
+     "why": [],
+     "own_memory": 722911232,
+     "rate": 287255.47733803093,
+     "settled": 286191.3811027159,
+     "stalls": {
+      "secs": 0.0,
+      "counts": {}
+     }
+    }
+   ],
+   "own_memory_mib": 906.20703125,
+   "load": {
+    "ratio": {
+     "ours_first": 2.0192870597030503,
+     "tuned_first": 2.0465238359334332
+    },
+    "floor": 0.0306070469836936,
+    "faster": true,
+    "slower": false
+   },
+   "settled": {
+    "ratio": {
+     "ours_first": 1.0633256073468371,
+     "tuned_first": 1.0706096686537356
+    },
+    "floor": 0.026811369674539814,
+    "faster": true,
+    "slower": false
+   },
+   "over_matched": 3.7551153212443182
+  },
+  {
+   "job": "F100",
+   "idx": 2,
+   "run": "53254706790",
+   "void": [],
+   "killed": [],
+   "cpu": "INTEL(R) XEON(R) PLATINUM 8573C",
+   "runs": [
+    {
+     "run": "r1-l1n",
+     "round": 1,
+     "arm": "l1n",
+     "state": "ok",
+     "why": [],
+     "own_memory": 973721600,
+     "rate": 468974.93079134845,
+     "settled": 195771.63428722988,
+     "stalls": {
+      "secs": 2.762532,
+      "counts": {
+       "stops": 276
+      }
+     }
+    },
+    {
+     "run": "r1-t3",
+     "round": 1,
+     "arm": "t3",
+     "state": "ok",
+     "why": [],
+     "own_memory": 972869632,
+     "rate": 198137.25874713346,
+     "settled": 196842.4220503673,
+     "stalls": {
+      "secs": 0.0,
+      "counts": {}
+     }
+    },
+    {
+     "run": "r2-t3",
+     "round": 2,
+     "arm": "t3",
+     "state": "ok",
+     "why": [],
+     "own_memory": 949190656,
+     "rate": 197254.1570201346,
+     "settled": 195994.8334347042,
+     "stalls": {
+      "secs": 0.0,
+      "counts": {}
+     }
+    },
+    {
+     "run": "r2-l1n",
+     "round": 2,
+     "arm": "l1n",
+     "state": "ok",
+     "why": [],
+     "own_memory": 1003712512,
+     "rate": 463895.1113507793,
+     "settled": 243912.61343419112,
+     "stalls": {
+      "secs": 1.12337,
+      "counts": {
+       "stops": 114
+      }
+     }
+    },
+    {
+     "run": "r3-m",
+     "round": 3,
+     "arm": "m",
+     "state": "ok",
+     "why": [],
+     "own_memory": 579117056,
+     "rate": 64000.047599025624,
+     "settled": 49224.834620925416,
+     "stalls": {
+      "secs": 672.88,
+      "counts": {
+       "l0-file-count-limit-delays": 78
+      }
+     }
+    },
+    {
+     "run": "r4-t3",
+     "round": 4,
+     "arm": "t3",
+     "state": "ok",
+     "why": [],
+     "own_memory": 754913280,
+     "rate": 198643.09994446186,
+     "settled": 197246.72278229435,
+     "stalls": {
+      "secs": 0.0,
+      "counts": {}
+     }
+    },
+    {
+     "run": "r4-l1n",
+     "round": 4,
+     "arm": "l1n",
+     "state": "ok",
+     "why": [],
+     "own_memory": 1021345792,
+     "rate": 464079.0494910785,
+     "settled": 239106.85388628682,
+     "stalls": {
+      "secs": 1.407801,
+      "counts": {
+       "stops": 142
+      }
+     }
+    },
+    {
+     "run": "r5-l1n",
+     "round": 5,
+     "arm": "l1n",
+     "state": "ok",
+     "why": [],
+     "own_memory": 1031168000,
+     "rate": 452416.01708961977,
+     "settled": 239279.1055036888,
+     "stalls": {
+      "secs": 0.75277,
+      "counts": {
+       "stops": 75
+      }
+     }
+    },
+    {
+     "run": "r5-t3",
+     "round": 5,
+     "arm": "t3",
+     "state": "ok",
+     "why": [],
+     "own_memory": 987152384,
+     "rate": 197487.19558394837,
+     "settled": 196123.62594602132,
+     "stalls": {
+      "secs": 0.0,
+      "counts": {}
+     }
+    }
+   ],
+   "own_memory_mib": 983.3984375,
+   "load": {
+    "ratio": {
+     "ours_first": 2.328953475433786,
+     "tuned_first": 2.3439772428755243
+    },
+    "floor": 0.035688307714745945,
+    "faster": true,
+    "slower": false
+   },
+   "settled": {
+    "ratio": {
+     "ours_first": 1.1070949818924734,
+     "tuned_first": 1.2283021966629033
+    },
+    "floor": 0.2012641809485766,
+    "faster": false,
+    "slower": false
+   },
+   "over_matched": 7.24979273965404
+  },
+  {
+   "job": "F100",
+   "idx": 3,
+   "run": "53263233880",
+   "void": [],
+   "killed": [],
+   "cpu": "AMD EPYC 7763 64-Core Processor",
+   "runs": [
+    {
+     "run": "r1-l1n",
+     "round": 1,
+     "arm": "l1n",
+     "state": "ok",
+     "why": [],
+     "own_memory": 881491968,
+     "rate": 422361.61862720904,
+     "settled": 285803.82769738266,
+     "stalls": {
+      "secs": 0.0,
+      "counts": {}
+     }
+    },
+    {
+     "run": "r1-t3",
+     "round": 1,
+     "arm": "t3",
+     "state": "ok",
+     "why": [],
+     "own_memory": 765435904,
+     "rate": 121814.50745691011,
+     "settled": 121544.31539260376,
+     "stalls": {
+      "secs": 0.0,
+      "counts": {}
+     }
+    },
+    {
+     "run": "r2-t3",
+     "round": 2,
+     "arm": "t3",
+     "state": "ok",
+     "why": [],
+     "own_memory": 765997056,
+     "rate": 123333.68988445298,
+     "settled": 123067.58414189638,
+     "stalls": {
+      "secs": 0.0,
+      "counts": {}
+     }
+    },
+    {
+     "run": "r2-l1n",
+     "round": 2,
+     "arm": "l1n",
+     "state": "ok",
+     "why": [],
+     "own_memory": 880320512,
+     "rate": 417939.06234792655,
+     "settled": 287561.4811317232,
+     "stalls": {
+      "secs": 0.0,
+      "counts": {}
+     }
+    },
+    {
+     "run": "r3-m",
+     "round": 3,
+     "arm": "m",
+     "state": "ok",
+     "why": [],
+     "own_memory": 656920576,
+     "rate": 102625.07871754163,
+     "settled": 102121.5425340498,
+     "stalls": {
+      "secs": 0.0,
+      "counts": {}
+     }
+    },
+    {
+     "run": "r4-t3",
+     "round": 4,
+     "arm": "t3",
+     "state": "ok",
+     "why": [],
+     "own_memory": 757555200,
+     "rate": 122191.77374458702,
+     "settled": 121899.33083752652,
+     "stalls": {
+      "secs": 0.0,
+      "counts": {}
+     }
+    },
+    {
+     "run": "r4-l1n",
+     "round": 4,
+     "arm": "l1n",
+     "state": "ok",
+     "why": [],
+     "own_memory": 891592704,
+     "rate": 425981.0664700883,
+     "settled": 281710.40796252043,
+     "stalls": {
+      "secs": 0.0,
+      "counts": {}
+     }
+    },
+    {
+     "run": "r5-l1n",
+     "round": 5,
+     "arm": "l1n",
+     "state": "ok",
+     "why": [],
+     "own_memory": 903901184,
+     "rate": 433651.0734361221,
+     "settled": 288357.78586990904,
+     "stalls": {
+      "secs": 0.0,
+      "counts": {}
+     }
+    },
+    {
+     "run": "r5-t3",
+     "round": 5,
+     "arm": "t3",
+     "state": "ok",
+     "why": [],
+     "own_memory": 773169152,
+     "rate": 124583.55125030805,
+     "settled": 124309.8581736913,
+     "stalls": {
+      "secs": 0.0,
+      "counts": {}
+     }
+    }
+   ],
+   "own_memory_mib": 862.02734375,
+   "load": {
+    "ratio": {
+     "ours_first": 3.4741048551867286,
+     "tuned_first": 3.4372000213105336
+    },
+    "floor": 0.03704166102733241,
+    "faster": true,
+    "slower": false
+   },
+   "settled": {
+    "ratio": {
+     "ours_first": 2.3353746867041405,
+     "tuned_first": 2.3238725488381244
+    },
+    "floor": 0.023187234403712037,
+    "faster": true,
+    "slower": false
+   },
+   "over_matched": 4.1332133222144405
+  },
+  {
+   "job": "F100",
+   "idx": 4,
+   "run": "53271837265",
+   "void": [],
+   "killed": [],
+   "cpu": "AMD EPYC 9V45 96-Core Processor",
+   "runs": [
+    {
+     "run": "r1-l1n",
+     "round": 1,
+     "arm": "l1n",
+     "state": "ok",
+     "why": [],
+     "own_memory": 942366720,
+     "rate": 587495.8447717306,
+     "settled": 250029.92820736152,
+     "stalls": {
+      "secs": 20.047694,
+      "counts": {
+       "stops": 1996
+      }
+     }
+    },
+    {
+     "run": "r1-t3",
+     "round": 1,
+     "arm": "t3",
+     "state": "ok",
+     "why": [],
+     "own_memory": 1029046272,
+     "rate": 289336.70922182774,
+     "settled": 282874.1630782111,
+     "stalls": {
+      "secs": 3.385,
+      "counts": {
+       "l0-file-count-limit-delays": 11
+      }
+     }
+    },
+    {
+     "run": "r2-t3",
+     "round": 2,
+     "arm": "t3",
+     "state": "ok",
+     "why": [],
+     "own_memory": 886722560,
+     "rate": 303510.8603660532,
+     "settled": 300331.6345212871,
+     "stalls": {
+      "secs": 0.056,
+      "counts": {
+       "l0-file-count-limit-delays": 1
+      }
+     }
+    },
+    {
+     "run": "r2-l1n",
+     "round": 2,
+     "arm": "l1n",
+     "state": "ok",
+     "why": [],
+     "own_memory": 968040448,
+     "rate": 633305.6568138776,
+     "settled": 335702.6074894015,
+     "stalls": {
+      "secs": 4.939639,
+      "counts": {
+       "stops": 494
+      }
+     }
+    },
+    {
+     "run": "r3-m",
+     "round": 3,
+     "arm": "m",
+     "state": "ok",
+     "why": [],
+     "own_memory": 612286464,
+     "rate": 99094.53485284594,
+     "settled": 72859.80374116893,
+     "stalls": {
+      "secs": 383.616,
+      "counts": {
+       "l0-file-count-limit-delays": 67
+      }
+     }
+    },
+    {
+     "run": "r4-t3",
+     "round": 4,
+     "arm": "t3",
+     "state": "ok",
+     "why": [],
+     "own_memory": 933584896,
+     "rate": 323335.5569554292,
+     "settled": 320150.6733722588,
+     "stalls": {
+      "secs": 3.286,
+      "counts": {
+       "l0-file-count-limit-delays": 7
+      }
+     }
+    },
+    {
+     "run": "r4-l1n",
+     "round": 4,
+     "arm": "l1n",
+     "state": "ok",
+     "why": [],
+     "own_memory": 890650624,
+     "rate": 612604.7641159913,
+     "settled": 312855.435093757,
+     "stalls": {
+      "secs": 5.477562,
+      "counts": {
+       "stops": 547
+      }
+     }
+    },
+    {
+     "run": "r5-l1n",
+     "round": 5,
+     "arm": "l1n",
+     "state": "ok",
+     "why": [],
+     "own_memory": 884944896,
+     "rate": 618051.2482175122,
+     "settled": 354235.80809871893,
+     "stalls": {
+      "secs": 5.871309,
+      "counts": {
+       "stops": 586
+      }
+     }
+    },
+    {
+     "run": "r5-t3",
+     "round": 5,
+     "arm": "t3",
+     "state": "ok",
+     "why": [],
+     "own_memory": 1052147712,
+     "rate": 302625.71645367343,
+     "settled": 299769.5046061742,
+     "stalls": {
+      "secs": 0.0,
+      "counts": {}
+     }
+    }
+   ],
+   "own_memory_mib": 923.1953125,
+   "load": {
+    "ratio": {
+     "ours_first": 2.0365263751555966,
+     "tuned_first": 1.987584815836788
+    },
+    "floor": 0.11218213529362109,
+    "faster": true,
+    "slower": false
+   },
+   "settled": {
+    "ratio": {
+     "ours_first": 1.037110278238547,
+     "tuned_first": 1.0452482437169337
+    },
+    "floor": 0.3213463500546941,
+    "faster": false,
+    "slower": false
+   },
+   "over_matched": 6.209504964935812
+  },
+  {
+   "job": "F100",
+   "idx": 5,
+   "run": "53278047576",
+   "void": [],
+   "killed": [],
+   "cpu": "AMD EPYC 9V74 80-Core Processor",
+   "runs": [
+    {
+     "run": "r1-l1n",
+     "round": 1,
+     "arm": "l1n",
+     "state": "ok",
+     "why": [],
+     "own_memory": 955138048,
+     "rate": 464612.5917426857,
+     "settled": 287806.7601151094,
+     "stalls": {
+      "secs": 22.365736,
+      "counts": {
+       "stops": 2222
+      }
+     }
+    },
+    {
+     "run": "r1-t3",
+     "round": 1,
+     "arm": "t3",
+     "state": "ok",
+     "why": [],
+     "own_memory": 905523200,
+     "rate": 164628.79116514404,
+     "settled": 164301.98610910945,
+     "stalls": {
+      "secs": 1.588,
+      "counts": {
+       "l0-file-count-limit-delays": 8
+      }
+     }
+    },
+    {
+     "run": "r2-t3",
+     "round": 2,
+     "arm": "t3",
+     "state": "ok",
+     "why": [],
+     "own_memory": 979025920,
+     "rate": 169167.9996324339,
+     "settled": 168272.43106013504,
+     "stalls": {
+      "secs": 0.183,
+      "counts": {
+       "l0-file-count-limit-delays": 5
+      }
+     }
+    },
+    {
+     "run": "r2-l1n",
+     "round": 2,
+     "arm": "l1n",
+     "state": "ok",
+     "why": [],
+     "own_memory": 856797184,
+     "rate": 461105.90403401526,
+     "settled": 244377.75287042014,
+     "stalls": {
+      "secs": 21.1752,
+      "counts": {
+       "stops": 2103
+      }
+     }
+    },
+    {
+     "run": "r3-m",
+     "round": 3,
+     "arm": "m",
+     "state": "ok",
+     "why": [],
+     "own_memory": 639266816,
+     "rate": 68560.27695286192,
+     "settled": 53594.61010251122,
+     "stalls": {
+      "secs": 434.001,
+      "counts": {
+       "l0-file-count-limit-delays": 40
+      }
+     }
+    },
+    {
+     "run": "r4-t3",
+     "round": 4,
+     "arm": "t3",
+     "state": "ok",
+     "why": [],
+     "own_memory": 885170176,
+     "rate": 170517.52224455785,
+     "settled": 169560.31655107826,
+     "stalls": {
+      "secs": 0.482,
+      "counts": {
+       "l0-file-count-limit-delays": 2
+      }
+     }
+    },
+    {
+     "run": "r4-l1n",
+     "round": 4,
+     "arm": "l1n",
+     "state": "ok",
+     "why": [],
+     "own_memory": 973148160,
+     "rate": 486518.2891548408,
+     "settled": 268740.6457691248,
+     "stalls": {
+      "secs": 14.810127,
+      "counts": {
+       "stops": 1473
+      }
+     }
+    },
+    {
+     "run": "r5-l1n",
+     "round": 5,
+     "arm": "l1n",
+     "state": "ok",
+     "why": [],
+     "own_memory": 894722048,
+     "rate": 478288.8274522503,
+     "settled": 250670.89742027537,
+     "stalls": {
+      "secs": 15.754949,
+      "counts": {
+       "stops": 1566
+      }
+     }
+    },
+    {
+     "run": "r5-t3",
+     "round": 5,
+     "arm": "t3",
+     "state": "ok",
+     "why": [],
+     "own_memory": 904040448,
+     "rate": 159769.24688542218,
+     "settled": 158771.88122969,
+     "stalls": {
+      "secs": 0.0,
+      "counts": {}
+     }
+    }
+   ],
+   "own_memory_mib": 928.06640625,
+   "load": {
+    "ratio": {
+     "ours_first": 2.9066187479468026,
+     "tuned_first": 2.7897102824771367
+    },
+    "floor": 0.06440011201697668,
+    "faster": true,
+    "slower": false
+   },
+   "settled": {
+    "ratio": {
+     "ours_first": 1.666732323387508,
+     "tuned_first": 1.5188533446439447
+    },
+    "floor": 0.1672238817721197,
+    "faster": true,
+    "slower": false
+   },
+   "over_matched": 6.876441148591192
+  },
+  {
+   "job": "F1000",
+   "idx": 1,
+   "run": "53286893943",
+   "void": [],
+   "killed": [],
+   "cpu": "INTEL(R) XEON(R) PLATINUM 8573C",
+   "runs": [
+    {
+     "run": "r1-l1n",
+     "round": 1,
+     "arm": "l1n",
+     "state": "ok",
+     "why": [],
+     "own_memory": 806555648,
+     "rate": 89029.40244122235,
+     "settled": 43057.24890985177,
+     "stalls": {
+      "secs": 64.265222,
+      "counts": {
+       "stops": 6386
+      }
+     }
+    },
+    {
+     "run": "r1-t3",
+     "round": 1,
+     "arm": "t3",
+     "state": "ok",
+     "why": [],
+     "own_memory": 863166464,
+     "rate": 45710.45517963424,
+     "settled": 39427.23585995581,
+     "stalls": {
+      "secs": 70.117,
+      "counts": {
+       "l0-file-count-limit-delays": 48,
+       "memtable-limit-delays": 17
+      }
+     }
+    },
+    {
+     "run": "r2-t3",
+     "round": 2,
+     "arm": "t3",
+     "state": "ok",
+     "why": [],
+     "own_memory": 922087424,
+     "rate": 45227.91008970621,
+     "settled": 39069.39905395274,
+     "stalls": {
+      "secs": 75.864,
+      "counts": {
+       "l0-file-count-limit-delays": 52,
+       "memtable-limit-delays": 17
+      }
+     }
+    },
+    {
+     "run": "r2-l1n",
+     "round": 2,
+     "arm": "l1n",
+     "state": "ok",
+     "why": [],
+     "own_memory": 806277120,
+     "rate": 90420.2297798044,
+     "settled": 48809.16382807811,
+     "stalls": {
+      "secs": 61.468881,
+      "counts": {
+       "stops": 6111
+      }
+     }
+    },
+    {
+     "run": "r3-t3",
+     "round": 3,
+     "arm": "t3",
+     "state": "ok",
+     "why": [],
+     "own_memory": 852000768,
+     "rate": 51528.42389804065,
+     "settled": 41184.38750544116,
+     "stalls": {
+      "secs": 47.045,
+      "counts": {
+       "l0-file-count-limit-delays": 45,
+       "memtable-limit-delays": 8
+      }
+     }
+    },
+    {
+     "run": "r3-l1n",
+     "round": 3,
+     "arm": "l1n",
+     "state": "ok",
+     "why": [],
+     "own_memory": 767172608,
+     "rate": 102560.5341612869,
+     "settled": 49894.23800583862,
+     "stalls": {
+      "secs": 52.963746,
+      "counts": {
+       "stops": 5261
+      }
+     }
+    },
+    {
+     "run": "r4-l1n",
+     "round": 4,
+     "arm": "l1n",
+     "state": "ok",
+     "why": [],
+     "own_memory": 782041088,
+     "rate": 99220.35026975328,
+     "settled": 48236.36787632867,
+     "stalls": {
+      "secs": 52.678005,
+      "counts": {
+       "stops": 5236
+      }
+     }
+    },
+    {
+     "run": "r4-t3",
+     "round": 4,
+     "arm": "t3",
+     "state": "ok",
+     "why": [],
+     "own_memory": 830103552,
+     "rate": 48255.987159246164,
+     "settled": 43697.03264097389,
+     "stalls": {
+      "secs": 56.838,
+      "counts": {
+       "l0-file-count-limit-delays": 46,
+       "memtable-limit-delays": 13
+      }
+     }
+    }
+   ],
+   "own_memory_mib": 769.19140625,
+   "load": {
+    "ratio": {
+     "ours_first": 2.0033721403655154,
+     "tuned_first": 1.9945026437807187
+    },
+    "floor": 0.14270291428689505,
+    "faster": true,
+    "slower": false
+   },
+   "settled": {
+    "ratio": {
+     "ours_first": 1.0982787389600832,
+     "tuned_first": 1.2298909006725647
+    },
+    "floor": 0.14090270774777747,
+    "faster": false,
+    "slower": false
+   }
+  }
+ ],
+ "void": [],
+ "runner_minutes": 564.3499999999999
+}
