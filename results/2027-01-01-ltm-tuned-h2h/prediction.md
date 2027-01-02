@@ -212,8 +212,8 @@ Every job drew another CPU model, two Xeons and three EPYCs.
 
 ### What ran
 
-- **The dry run** (offload run 53231063276, an EPYC 9V74) picked `l1n` for this
-  engine and `t3` for RocksDB. `l1n` is 1 compaction thread with the L0 slowdown
+- **The dry run** (offload run 53231063276, an EPYC 9V74) ran four candidates of
+  each engine and, by one rule, picked `l1n` for this engine and `t3` for RocksDB. `l1n` is 1 compaction thread with the L0 slowdown
   and stop triggers lifted. **It is not this engine's default,** which is `l1`.
   `t3` is universal compaction, with RocksDB's default stall limits. `l4` was
   killed at the memory limit in both of its runs and is out. `l1` peaked at 819 MiB,
@@ -230,8 +230,11 @@ Every job drew another CPU model, two Xeons and three EPYCs.
   noise. F1000's settled ratios, 1.09x and 1.22x, are not both beyond its 14.1%
   floor either.
 - **This engine had work left when the load ended.** In F100 it then compacted for
-  78 to 215 s, and `t3` for at most 6 s. Nothing was read during the load, so what a
-  read costs with that many L0 files is not measured here.
+  78 to 215 s, and `t3` for at most 6 s: 27% to 52% of all the bytes it wrote, its
+  WAL included, came after the load. The number of L0 files and the disk in use when
+  the load ended were not recorded; both are read after the settle, when its files
+  took 1.11x the size of the data and RocksDB's 1.03x. Nothing was read during the
+  load either, so what a read costs on an unmerged tree is not measured here.
 - **It also wrote more.** In F100 its writes to the device, load and settle
   together, were 1.12x to 1.92x RocksDB's by job (medians of four runs). In F1000
   they were 0.94x.

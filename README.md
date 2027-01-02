@@ -26,9 +26,10 @@ random order at 1.98x to 3.47x the rate of a RocksDB tuned by its own guides,
 faster beyond the noise on all 5 CPU models drawn (floors 3.1% to 11.3%), but
 with the wait for compaction counted too the lead is 1.03x to 2.33x, and
 inside the noise on 2 of the 5 (floors 20.2% and 32.2%). This engine ran with
-its stall limits lifted, which is not its default. RocksDB ran as `t3`,
-universal compaction with its default stall limits, the fastest of four tuned
-setups in a dry run ([every job](#a-random-fill-larger-than-memory-against-a-tuned-rocksdb)).
+its stall limits lifted, which is not its default, and took 78 to 215 s to
+settle after loads of 113 to 173 s. RocksDB ran as `t3`, universal compaction
+with its default stall limits. Each was the fastest of its engine's four setups
+in a dry run, picked by one rule ([every job](#a-random-fill-larger-than-memory-against-a-tuned-rocksdb)).
 
 The losses: at 1000 B the fills are level with RocksDB or behind it on both
 Intel Xeon models drawn (Dec 31), with no difference beyond the noise: 0.81x to
@@ -149,8 +150,8 @@ its noise floor; "level" is a difference inside it.
 | AMD EPYC 9V45 | 1.98x to 2.03x (11.3%) | 1.03x to 1.04x (32.2%, level) | [rows](results/2027-01-01-ltm-tuned-h2h/runner/53271837265/) |
 | AMD EPYC 9V74 | 2.78x to 2.90x (6.5%) | 1.51x to 1.66x (16.8%) | [rows](results/2027-01-01-ltm-tuned-h2h/runner/53278047576/) |
 
-A dry run picked both setups by one rule written before it: each engine's
-fastest of four, if it stays within the limit.
+Each engine had four candidates, and a dry run picked both setups by one rule
+written before it: the fastest that stays within the limit.
 
 - **This engine:** 1 compaction thread, with its L0 slowdown and stop limits
   lifted. This is not its default.
@@ -161,11 +162,19 @@ fastest of four, if it stays within the limit.
   the best it can do.
 
 **Part of the lead on the load is compaction left for later.** After the load this
-engine compacted for 78 to 215 s, and RocksDB for at most 6 s. This engine also
-wrote 1.12x to 1.92x RocksDB's bytes to the device, and reads were not measured.
+engine compacted for 78 to 215 s, and RocksDB for at most 6 s: 27% to 52% of all
+the bytes this engine wrote, its WAL included, came after the load. How many
+files were still unmerged at that point, and the disk they took, was not
+recorded; once settled, this engine's files took 1.11x the size of the data and
+RocksDB's 1.03x. This engine also wrote 1.12x to 1.92x RocksDB's bytes to the
+device, and reads were not measured.
 One job with 1000 B records gave 1.99x to 2.00x on the load (floor 14.3%) and
 1.09x to 1.22x settled (floor 14.1%, level)
 ([outcome](results/2027-01-01-ltm-tuned-h2h/prediction.md#outcome)).
+
+**Why the tuning matters.** Over the setup RocksDB had in the earlier comparisons
+here, the same load is 3.75x to 7.24x as fast, from one run a job and so with no
+noise floor. That is context for the table, not a result to quote.
 
 ### YCSB A and E at 4 and at 8 client threads
 
@@ -1083,9 +1092,10 @@ the fix, a fill of the same size under the same limit finished, with its
 highest 1 s sample at most 806 MiB
 ([outcome](results/memory/2027-01-01-table-handle-fix/plan.md#outcome)). That
 was another program with other keys, so it is not a comparison with RocksDB's
-figure. Each figure is from one run. That comparison stays closed, and
-[a new one](#a-random-fill-larger-than-memory-against-a-tuned-rocksdb) ran with the
-fix. This engine keeps the index and filter of every open table in memory, so
+figure. Each figure is from one run. That comparison stays closed.
+[A later one](#a-random-fill-larger-than-memory-against-a-tuned-rocksdb), with the
+fix, supersedes it for the random fills. Its questions about fsync, and about YCSB on
+data larger than memory, are still open. This engine keeps the index and filter of every open table in memory, so
 what it holds still grows with the number of tables.
 Row holds are advice kept in the shard leader's memory: a leader change
 drops them without telling their owners, who must ask the new leader

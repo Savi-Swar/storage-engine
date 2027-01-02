@@ -720,6 +720,11 @@ class Committed(unittest.TestCase):
             f"it then compacted for {down(min(settle('l1n')), 0)} to {up(max(settle('l1n')), 0)} s, "
             f"and `t3` for at most {up(max(settle('t3')), 0)} s"
         )
+        rows = [d for rs in self.rows("F100", "l1n") for _, d in rs]
+        late = [100 * (1 - d["load"]["engine_bytes_written"] / d["engine_bytes_written"]) for d in rows]
+        self.says(f"{up(min(late), 0)}% to {up(max(late), 0)}% of all the bytes it wrote")
+        space = lambda a: [d["space_amplification"] for rs in self.rows("F100", a) for _, d in rs]
+        self.says(f"took {up(max(space('l1n')), 2)}x the size of the data and RocksDB's {down(min(space('t3')), 2)}x")
         dev = lambda job, a: [med([d["device_bytes_written"] for _, d in rs]) for rs in self.rows(job, a)]
         ratio = lambda job: [a / b for a, b in zip(dev(job, "l1n"), dev(job, "t3"))]
         self.says(f"were {up(min(ratio('F100')), 2)}x to {up(max(ratio('F100')), 2)}x RocksDB's by job")
