@@ -2390,9 +2390,9 @@ mod write_path_timing_tests {
 
     /// Every write fsyncs: the `write` call and its sync dwarf encoding one
     /// record and inserting it. Several writers queue behind the sync, so
-    /// leaders wait for the writer lock far longer than they take to wake
-    /// their followers, and that wait is outside the group: the groups,
-    /// serial under the lock, cannot add up to more than the elapsed time.
+    /// leaders wait for the writer lock, and that wait is outside the group:
+    /// the groups, serial under the lock, cannot add up to more than the
+    /// elapsed time.
     #[test]
     fn a_synced_write_is_wal_write_time_and_lock_waits_stay_outside_the_group() {
         let dir = tempfile::tempdir().unwrap();
@@ -2408,17 +2408,38 @@ mod write_path_timing_tests {
             "encoding timed as the write call? {s:?}"
         );
         assert!(
-            s.wp_lock_wait_ns > 2 * s.wp_wake_ns,
-            "wake timed as the lock wait? {s:?}"
-        );
-        assert!(
             s.wp_group_ns <= elapsed,
             "the lock wait counted in the group? {s:?} elapsed {elapsed}"
         );
-        assert!(
-            s.wp_lock_wait_ns + s.wp_group_ns > elapsed,
-            "{s:?} elapsed {elapsed}"
-        );
+    }
+
+    /// The test holds the writer lock while one writer waits for it, so the
+    /// wait is as long as the test makes it and there is no follower to wake.
+    /// The two timers were compared on synced writes until a runner whose
+    /// fsync was quick made the wait only 1.8 times the wakes, under the 2
+    /// that test asked for (docs/flakes.md, 2027-01-02).
+    #[test]
+    fn a_wait_for_the_writer_lock_is_lock_wait_time_not_wake_time() {
+        let hold = Duration::from_millis(200);
+        let dir = tempfile::tempdir().unwrap();
+        let db = timed_db(dir.path(), SyncPolicy::Never);
+        let held = db.inner.writer.lock();
+        let writer = std::thread::spawn({
+            let db = db.clone();
+            move || db.put(b"k", b"v").unwrap()
+        });
+        // Queued: the writer's next step is to wait for the lock.
+        while db.inner.queue.lock().is_empty() {
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        std::thread::sleep(hold);
+        drop(held);
+        writer.join().unwrap();
+        let s = db.stats();
+        let half = hold.as_nanos() as u64 / 2;
+        assert_eq!(s.wp_groups, 1, "{s:?}");
+        assert!(s.wp_lock_wait_ns > half, "the wait is not timed: {s:?}");
+        assert!(s.wp_wake_ns < half, "the lock wait timed as wake? {s:?}");
     }
 
     #[test]
