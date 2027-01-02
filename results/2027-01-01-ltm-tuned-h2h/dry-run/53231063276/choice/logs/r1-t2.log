@@ -1,0 +1,2 @@
+[rocksdb fillrandom] run 0: 72000000 records x 100 B on 8 threads
+[rocksdb fillrandom] 153964 writes/s, write amp n/a (OS: process 7.53, device 7.34), space amp 1.03

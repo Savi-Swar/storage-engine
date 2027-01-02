@@ -1,0 +1,2 @@
+[lsm fillrandom] run 0: 72000000 records x 100 B on 8 threads
+/tmp/tmp.D55iXZidUt/inside.sh: line 19: 47957 Killed                  timeout --kill-after=30 "$tmo" "$@"

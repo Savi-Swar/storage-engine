@@ -97,13 +97,14 @@ docs do not use them. Each one now has the dated note.
 | `fillbench/2026-12-14-memtable-insert` | none of its own | the same, about the EPYC 9V45 |
 | `fillbench/2026-12-16-rocksdb-h2h` | Xeon 6975P-C, EPYC 9V74, EPYC 7763 | the first Dec 16 run; not used, with its own notice at the top |
 
-Two more folders have rows from both engines and no result. RocksDB was
+Three more folders have rows from both engines and no result yet. RocksDB was
 built there with hardware CRC32C, as in the current rows above.
 
 | Run | Host | What it is |
 | --- | --- | --- |
 | `2026-12-31-ltm-fsync-h2h` | one AMD EPYC, named in its `machine.txt` | an unscored dry run with more data than memory; the comparison was stopped by its own memory rule, and its rates are not used |
 | `2027-01-01-ltm-fsync-h2h-1536m` | one Intel Xeon, named in its `machine.txt` | the same with a larger limit, also an unscored dry run: this engine's fill was killed at the limit, the comparison is closed as not run, and its rates are not used |
+| `2027-01-01-ltm-tuned-h2h` | one AMD EPYC so far, named in its `machine.txt` | the comparison with a tuned RocksDB: so far its dry run, which picked each engine's setup by a rule written first and is never scored; the scored jobs come after it |
 
 ### Pages
 

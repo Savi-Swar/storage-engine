@@ -118,12 +118,13 @@ class L0Probe(unittest.TestCase):
         logs = [p for p in runs if Path(p).name == "bench-tests.log"]
         fill = sum(p.startswith("results/fillbench/") for p in logs)
         ycsb = [p for p in logs if p.startswith("results/2026-12-30-ycsb-h2h-")]
-        self.assertEqual(fill + len(ycsb), names["bench-tests.log"])
+        ltm = sum(p.startswith("results/2027-01-01-ltm-tuned-h2h/") for p in logs)
+        self.assertEqual(fill + len(ycsb) + ltm, names["bench-tests.log"])
         ycsb = len(ycsb)
         self.says(
             f"The test's line is in {len(runs)} saved runs under `results/` ({names['bench-tests.txt']} `bench-tests.txt`, "
             f"{names['offload-log.txt']} fillbench `offload-log.txt`, {names['tests.log']} amp-20 `tests.log`, "
-            f"{fill} fillbench and {ycsb} YCSB `bench-tests.log`; "
+            f"{fill} fillbench, {ycsb} YCSB and {ltm} larger-than-memory `bench-tests.log`; "
             f"`offload.log` copies of the same lines are not counted): {len(failed)} failure in {len(runs)}."
         )
 
@@ -143,6 +144,18 @@ class L0Probe(unittest.TestCase):
             f"{len(first)} scored jobs (`results/2026-12-30-ycsb-h2h-main/`) and the three-job run's "
             f"{len(jobs)} scored jobs and {len(dry)} dry-run cells "
             "(`results/2026-12-30-ycsb-h2h-3job/`), added later; all passed."
+        )
+
+    def test_the_larger_than_memory_logs(self):
+        d = ROOT / "results/2027-01-01-ltm-tuned-h2h"
+        dry = sorted((d / "dry-run").rglob("bench-tests.log"))
+        jobs = sorted((d / "runner").rglob("bench-tests.log"))
+        self.assertEqual(len(dry), 1)
+        for f in dry + jobs:
+            self.assertIn(f"{TEST} ... ok", f.read_text(errors="replace"))
+        self.says(
+            f"The larger-than-memory `bench-tests.log` files are from {len(dry)} dry run and "
+            f"{len(jobs)} scored jobs of `results/2027-01-01-ltm-tuned-h2h/`, added later; all passed."
         )
 
     def test_the_failure(self):
