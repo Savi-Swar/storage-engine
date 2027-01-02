@@ -188,10 +188,11 @@ noise floor, then the medians of four runs. Ratios and this engine's times round
 | AMD EPYC 9V74 | 0.33x to 0.34x (6.9%), 88 us against 266 us | 0.34x (14.2%), 612 us against 1775 us |
 | Xeon Platinum 8573C, 1000 B records | 0.15x (9.3%), 181 us against 1258 us | 0.75x to 0.89x (55.2%, level), 2540 us against 2985 us |
 
-At p99 this engine was lower in every job. At p99.9 it was lower on the three EPYCs
-and higher on both Xeons in the 100 B jobs, where it was up to 2.22x RocksDB's. Its
-median write was faster on four of the five CPU models and slower on the EPYC 9V45, at
-1.33x. The work left after the load is not in these figures.
+At p99 this engine was lower in every job. At p99.9 it was lower on the three EPYCs and
+higher on both Xeons in the 100 B jobs, where it was up to 2.22x RocksDB's. In those
+jobs its median write was faster on both Xeons and the EPYC 7763, level on the EPYC 9V74
+(0.89x to 0.95x, floor 10.0%) and slower on the EPYC 9V45, at 1.33x. The work left after
+the load is not in these figures.
 
 **Why the tuning matters.** Over the setup RocksDB had in the earlier comparisons
 here, the same load is 3.75x to 7.24x as fast, from one run a job and so with no
