@@ -6603,11 +6603,11 @@
    ]
   },
   {
-   "text": "was 0.55x to 0.56x its rate at 4 on the EPYC 9V45 and 0.45x on the EPYC 7763; this engine's was 1.05x to 1.13x and 1.07x.",
+   "text": "was 0.54x to 0.58x its rate at 4 on the EPYC 9V45 and 0.45x on the EPYC 7763; this engine's was 1.05x to 1.14x and 1.05x to 1.08x.",
    "checks": [
     {
-     "value": "was 0.55x to 0.56x its rate at 4",
-     "expr": "'was ' + [span(min(q), max(q), down) for q in [[sum(x['cells']['A8']['rates']['o'].values()) / sum(x['cells']['A4']['rates']['o'].values()) for s in [load('results/2026-12-30-ycsb-h2h-main/scored.json')['jobs'], load('results/2026-12-30-ycsb-h2h-3job/scored.json')['jobs']] for x in s.values() if x['workload'] == 'A' and x['cpu'].startswith('AMD EPYC 9V45')]]][0] + ' its rate at 4'"
+     "value": "was 0.54x to 0.58x its rate at 4",
+     "expr": "'was ' + [span(min(q), max(q), down) for q in [[x['cells']['A8']['rates']['o'][o] / x['cells']['A4']['rates']['o'][o] for x in [x for s in ['results/2026-12-30-ycsb-h2h-main', 'results/2026-12-30-ycsb-h2h-3job'] for x in load(s + '/scored.json')['jobs'].values()] if x['workload'] == 'A' and x['cpu'].startswith('AMD EPYC 9V45') for o in ['l_first', 'o_first']]]][0] + ' its rate at 4'"
     },
     {
      "value": "EPYC 9V45",
@@ -6616,11 +6616,11 @@
     },
     {
      "value": "0.45x on the EPYC 7763",
-     "expr": "[span(min(q), max(q), down) for q in [[sum(x['cells']['A8']['rates']['o'].values()) / sum(x['cells']['A4']['rates']['o'].values()) for s in [load('results/2026-12-30-ycsb-h2h-main/scored.json')['jobs'], load('results/2026-12-30-ycsb-h2h-3job/scored.json')['jobs']] for x in s.values() if x['workload'] == 'A' and x['cpu'].startswith('AMD EPYC 7763')]]][0] + ' on the EPYC 7763'"
+     "expr": "[span(min(q), max(q), down) for q in [[x['cells']['A8']['rates']['o'][o] / x['cells']['A4']['rates']['o'][o] for x in [x for s in ['results/2026-12-30-ycsb-h2h-main', 'results/2026-12-30-ycsb-h2h-3job'] for x in load(s + '/scored.json')['jobs'].values()] if x['workload'] == 'A' and x['cpu'].startswith('AMD EPYC 7763') for o in ['l_first', 'o_first']]]][0] + ' on the EPYC 7763'"
     },
     {
-     "value": "1.05x to 1.13x and 1.07x",
-     "expr": "[span(min(q), max(q), down) for q in [[sum(x['cells']['A8']['rates']['l'].values()) / sum(x['cells']['A4']['rates']['l'].values()) for s in [load('results/2026-12-30-ycsb-h2h-main/scored.json')['jobs'], load('results/2026-12-30-ycsb-h2h-3job/scored.json')['jobs']] for x in s.values() if x['workload'] == 'A' and x['cpu'].startswith('AMD EPYC 9V45')]]][0] + ' and ' + [span(min(q), max(q), down) for q in [[sum(x['cells']['A8']['rates']['l'].values()) / sum(x['cells']['A4']['rates']['l'].values()) for s in [load('results/2026-12-30-ycsb-h2h-main/scored.json')['jobs'], load('results/2026-12-30-ycsb-h2h-3job/scored.json')['jobs']] for x in s.values() if x['workload'] == 'A' and x['cpu'].startswith('AMD EPYC 7763')]]][0]"
+     "value": "1.05x to 1.14x and 1.05x to 1.08x",
+     "expr": "[span(min(q), max(q), down) for q in [[x['cells']['A8']['rates']['l'][o] / x['cells']['A4']['rates']['l'][o] for x in [x for s in ['results/2026-12-30-ycsb-h2h-main', 'results/2026-12-30-ycsb-h2h-3job'] for x in load(s + '/scored.json')['jobs'].values()] if x['workload'] == 'A' and x['cpu'].startswith('AMD EPYC 9V45') for o in ['l_first', 'o_first']]]][0] + ' and ' + [span(min(q), max(q), down) for q in [[x['cells']['A8']['rates']['l'][o] / x['cells']['A4']['rates']['l'][o] for x in [x for s in ['results/2026-12-30-ycsb-h2h-main', 'results/2026-12-30-ycsb-h2h-3job'] for x in load(s + '/scored.json')['jobs'].values()] if x['workload'] == 'A' and x['cpu'].startswith('AMD EPYC 7763') for o in ['l_first', 'o_first']]]][0]"
     }
    ]
   },
@@ -6634,15 +6634,55 @@
    ]
   },
   {
-   "text": "On B, C, D and F at 8 threads this engine's read p99 was higher beyond the noise in 10 of 16 jobs, up to 16.03x, and lower in 2",
+   "text": "The other four workloads at 8 threads: on ops/s this engine was faster beyond the noise in 13 of 16 jobs and level in the other 3 (0.83x to 1.86x)",
    "checks": [
     {
      "value": "8 threads",
      "expr": "'8 threads' if min([8 in [int(k[1:]) for k in x['cells']] for x in load('results/2026-12-30-ycsb-h2h-3job/scored.json')['jobs'].values()]) else 'no'"
     },
     {
+     "value": "this engine was faster beyond the noise in 13 of 16 jobs and level in the other 3 (0.83x to 1.86x)",
+     "expr": "'this engine was faster beyond the noise in ' + str(len([1 for c in [x['cells'][x['workload'] + '8'] for x in [x for s in ['results/2026-12-30-ycsb-h2h-main', 'results/2026-12-30-ycsb-h2h-3job'] for x in load(s + '/scored.json')['jobs'].values()] if x['workload'] in 'BCDF'] if c['verdicts']['rate'] == 'this engine faster'])) + ' of ' + str(len([x['cells'][x['workload'] + '8'] for x in [x for s in ['results/2026-12-30-ycsb-h2h-main', 'results/2026-12-30-ycsb-h2h-3job'] for x in load(s + '/scored.json')['jobs'].values()] if x['workload'] in 'BCDF'])) + ' jobs and level in the other ' + str(len([1 for c in [x['cells'][x['workload'] + '8'] for x in [x for s in ['results/2026-12-30-ycsb-h2h-main', 'results/2026-12-30-ycsb-h2h-3job'] for x in load(s + '/scored.json')['jobs'].values()] if x['workload'] in 'BCDF'] if c['verdicts']['rate'] == 'no difference beyond the noise'])) + ' (' + span(min(r for c in [x['cells'][x['workload'] + '8'] for x in [x for s in ['results/2026-12-30-ycsb-h2h-main', 'results/2026-12-30-ycsb-h2h-3job'] for x in load(s + '/scored.json')['jobs'].values()] if x['workload'] in 'BCDF'] for r in c['ratios']['rate'].values()), max(r for c in [x['cells'][x['workload'] + '8'] for x in [x for s in ['results/2026-12-30-ycsb-h2h-main', 'results/2026-12-30-ycsb-h2h-3job'] for x in load(s + '/scored.json')['jobs'].values()] if x['workload'] in 'BCDF'] for r in c['ratios']['rate'].values()), down) + ')'"
+    }
+   ]
+  },
+  {
+   "text": "its read p99 was higher beyond the noise in 10 of 16 jobs, up to 16.03x, and lower in 2",
+   "checks": [
+    {
      "value": "higher beyond the noise in 10 of 16 jobs, up to 16.03x, and lower in 2",
      "expr": "'higher beyond the noise in ' + str(len([1 for x in [x for s in ['results/2026-12-30-ycsb-h2h-main', 'results/2026-12-30-ycsb-h2h-3job'] for x in load(s + '/scored.json')['jobs'].values() if x['workload'] in 'BCDF'] if x['cells'][x['workload'] + '8']['verdicts']['read_p99'] == \"this engine's read p99 higher\"])) + ' of ' + str(len([x for s in ['results/2026-12-30-ycsb-h2h-main', 'results/2026-12-30-ycsb-h2h-3job'] for x in load(s + '/scored.json')['jobs'].values() if x['workload'] in 'BCDF'])) + ' jobs, up to ' + up(max(r for x in [x for s in ['results/2026-12-30-ycsb-h2h-main', 'results/2026-12-30-ycsb-h2h-3job'] for x in load(s + '/scored.json')['jobs'].values() if x['workload'] in 'BCDF'] for r in x['cells'][x['workload'] + '8']['ratios']['read_p99'].values()), '.2f') + 'x, and lower in ' + str(len([1 for x in [x for s in ['results/2026-12-30-ycsb-h2h-main', 'results/2026-12-30-ycsb-h2h-3job'] for x in load(s + '/scored.json')['jobs'].values() if x['workload'] in 'BCDF'] if x['cells'][x['workload'] + '8']['verdicts']['read_p99'] == \"this engine's read p99 lower\"]))"
+    }
+   ]
+  },
+  {
+   "text": "At 4 threads this engine was behind in both orders of all three jobs on the EPYC 9V45 (0.83x to 0.91x), each inside the noise.",
+   "checks": [
+    {
+     "value": "4 threads",
+     "expr": "'4 threads' if min([4 in [int(k[1:]) for k in x['cells']] for x in load('results/2026-12-30-ycsb-h2h-3job/scored.json')['jobs'].values()]) else 'no'"
+    },
+    {
+     "value": "EPYC 9V45",
+     "why": "a CPU model",
+     "kind": "name"
+    },
+    {
+     "value": "(0.83x to 0.91x)",
+     "expr": "'(' + [span(min(q), max(q), down) for q in [[r for c in [x['cells']['A4'] for x in [x for s in ['results/2026-12-30-ycsb-h2h-main', 'results/2026-12-30-ycsb-h2h-3job'] for x in load(s + '/scored.json')['jobs'].values()] if x['workload'] == 'A' and x['cpu'].startswith('AMD EPYC 9V45')] for r in c['ratios']['rate'].values()]]][0] + ')'"
+    }
+   ]
+  },
+  {
+   "text": "2\nbackground jobs, no subcompactions, no pipelined writes, 4 KiB blocks",
+   "checks": [
+    {
+     "value": "2 background jobs",
+     "expr": "grep('results/2026-12-30-ycsb-h2h-3job/runner/52988858930/rocksdb/OPTIONS-000007.txt', r'max_background_jobs=(\\d+)') + ' background jobs'"
+    },
+    {
+     "value": "4 KiB blocks",
+     "expr": "str(int(grep('results/2026-12-30-ycsb-h2h-3job/runner/52988858930/rocksdb/OPTIONS-000007.txt', r'^ *block_size=(\\d+)')) // 1024) + ' KiB blocks'"
     }
    ]
   },

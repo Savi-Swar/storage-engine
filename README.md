@@ -126,7 +126,8 @@ Every YCSB and read-latency figure in this README measured before the settle fix
 This engine over RocksDB in every A and E job of Dec 30 to Jan 1, on Linux
 runners with 4 vCPUs. A range is the job's two run orders, and the brackets hold
 its noise floor; "level" is a difference inside it. For ops/s more than 1 is
-better, for p99 less than 1. The p99 is of reads on A and of scans on E.
+better, for p99 less than 1. Ratios round against this engine: ops/s down, p99
+up. The p99 is of reads on A and of scans on E.
 
 | workload | CPU | ops/s, 4 threads | ops/s, 8 threads | p99, 4 threads | p99, 8 threads | job |
 |---|---|---|---|---|---|---|
@@ -139,9 +140,15 @@ better, for p99 less than 1. The p99 is of reads on A and of scans on E.
 | E | AMD EPYC 9V45 | 1.09x to 1.17x (12.6%, level) | 1.19x to 1.22x (15.5%) | 0.96x to 1.03x (12.5%, level) | 0.26x to 0.28x (15.1%) | [rows](results/2026-12-30-ycsb-h2h-3job/runner/53074002009/) |
 | E | AMD EPYC 9V74 | 1.21x to 1.24x (7.2%) | 1.23x to 1.26x (4.4%) | 0.87x to 0.88x (4.2%) | 0.22x (2.5%) | [rows](results/2026-12-30-ycsb-h2h-3job/runner/53045995905/) |
 
-**Much of the lead on A at 8 threads is RocksDB slowing down.** On A, RocksDB's own ops/s at 8 threads was 0.55x to 0.56x its rate at 4 on the EPYC 9V45 and 0.45x on the EPYC 7763; this engine's was 1.05x to 1.13x and 1.07x.
-RocksDB ran in this engine's setup, without the pipelined writes its wiki
-describes for concurrent writers. On B, C, D and F at 8 threads this engine's read p99 was higher beyond the noise in 10 of 16 jobs, up to 16.03x, and lower in 2
+**Much of the lead on A at 8 threads is RocksDB slowing down.** On A, RocksDB's own ops/s at 8 threads was 0.54x to 0.58x its rate at 4 on the EPYC 9V45 and 0.45x on the EPYC 7763; this engine's was 1.05x to 1.14x and 1.05x to 1.08x.
+At 4 threads this engine was behind in both orders of all three jobs on the EPYC 9V45 (0.83x to 0.91x), each inside the noise.
+
+RocksDB ran in this engine's setup, not the one its own guides advise: 2
+background jobs, no subcompactions, no pipelined writes, 4 KiB blocks, and index
+and filter blocks outside the block cache. A RocksDB tuned by its guides has not
+been measured here.
+
+The other four workloads at 8 threads: on ops/s this engine was faster beyond the noise in 13 of 16 jobs and level in the other 3 (0.83x to 1.86x). But its read p99 was higher beyond the noise in 10 of 16 jobs, up to 16.03x, and lower in 2
 ([all workloads](results/2026-12-30-ycsb-h2h-3job/outcome.md)).
 
 ### YCSB A to F on the laptop, Dec 3
