@@ -1,0 +1,15 @@
+path /ltm-2298-r1-t2
+memory_max 1610612736
+memory_swap_max 0
+boot_id d819f334-0ba8-4ac8-a5ae-bb3f2d58e413
+memory_peak 1610612736
+swap_peak 0
+events_low 0
+events_high 0
+events_max 221037
+events_oom 0
+events_oom_kill 0
+events_oom_group_kill 0
+events_sock_throttled 0
+stat_anon 638976
+stat_file 9592832

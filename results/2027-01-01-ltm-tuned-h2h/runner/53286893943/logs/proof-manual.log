@@ -1,0 +1,1 @@
+/tmp/tmp.bnZOU7mz5x/inside.sh: line 19:  8217 Killed                  timeout --kill-after=30 "$tmo" "$@"

@@ -1,0 +1,2 @@
+2027/01/02-07:07:12.373796 8077 RocksDB version: 8.10.0
+2027/01/02-07:07:12.373966 8077 Fast CRC32 supported: Supported on x86

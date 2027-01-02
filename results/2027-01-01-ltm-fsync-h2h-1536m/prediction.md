@@ -382,3 +382,9 @@ What this does and does not say:
   The dry run's rates are in its rows and are not used.
 - The first version, at 1 GiB, was stopped the same way, by an 869.6 MiB peak
   (`results/2026-12-31-ltm-fsync-h2h/`).
+
+**Added Jan 2: superseded for the two random fills larger than memory,** FR100L and
+FR1000L, by [a new study](../2027-01-01-ltm-tuned-h2h/prediction.md#outcome) with the
+memory fix and a tuned RocksDB. It has its own prediction and rules, so nothing here
+is scored by it. What this study asked about fsync, and about YCSB on data larger
+than memory, still has no answer.

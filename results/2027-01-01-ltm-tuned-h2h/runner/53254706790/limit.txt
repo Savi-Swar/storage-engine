@@ -1,0 +1,2 @@
+limit FAILED: the allocation was not killed (rc 143, oom_kill None) mechanism=systemd-run rc=143 path=/system.slice/ltm-2472-proof-systemd-run.scope memory_max=1610612736 memory_swap_max=0 memory_peak=None events_max=None events_oom_kill=None
+limit ok mechanism=manual rc=137 path=/ltm-2472-proof-manual memory_max=1610612736 memory_swap_max=0 memory_peak=1610612736 events_max=24 events_oom_kill=1

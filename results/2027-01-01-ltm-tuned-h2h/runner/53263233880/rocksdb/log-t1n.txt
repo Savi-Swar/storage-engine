@@ -1,0 +1,2 @@
+2027/01/02-07:07:12.444580 8117 RocksDB version: 8.10.0
+2027/01/02-07:07:12.444717 8117 Fast CRC32 supported: Supported on x86

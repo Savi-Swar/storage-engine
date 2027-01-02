@@ -1,0 +1,235 @@
+{
+ "name": "ltm-tuned-h2h",
+ "pin": "1c2d504981c5771e0045bb28b1e675d54ad69e18",
+ "vcpus": "4",
+ "memtable_mib": 64,
+ "seed": 1,
+ "threads": 8,
+ "limit_bytes": 1610612736,
+ "toy_limit_bytes": 201326592,
+ "min_data_over_limit": 4.5,
+ "min_peak_fraction": 0.95,
+ "own_memory_stop_mib": 1200,
+ "ours": [
+  "l1",
+  "l2",
+  "l4",
+  "l1n"
+ ],
+ "tuned": [
+  "t1",
+  "t2",
+  "t3",
+  "t1n"
+ ],
+ "jobs": {
+  "toy": {
+   "records": 8400000,
+   "value_size": 100,
+   "schedule": "m,t1,t2,t3,t1n,l1,l2,l4,l1n"
+  },
+  "choice": {
+   "records": 72000000,
+   "value_size": 100,
+   "schedule": "t1,l1,t2,l2,t3,l4,t1n,l1n l1n,t1n,l4,t3,l2,t2,l1,t1"
+  },
+  "F100": {
+   "records": 72000000,
+   "value_size": 100,
+   "schedule": "OURS,TUNED TUNED,OURS m TUNED,OURS OURS,TUNED",
+   "minutes": 180
+  },
+  "F1000": {
+   "records": 8400000,
+   "value_size": 1000,
+   "schedule": "OURS,TUNED TUNED,OURS TUNED,OURS OURS,TUNED",
+   "minutes": 120
+  }
+ },
+ "order": [
+  [
+   "F100",
+   1
+  ],
+  [
+   "F100",
+   2
+  ],
+  [
+   "F100",
+   3
+  ],
+  [
+   "F100",
+   4
+  ],
+  [
+   "F100",
+   5
+  ],
+  [
+   "F1000",
+   1
+  ]
+ ],
+ "dry_minutes": 330,
+ "ceiling_minutes": 1020,
+ "replacements": 1,
+ "target": 1.5,
+ "probability": {
+  "P": 35,
+  "S1": 30,
+  "S2": 10,
+  "S3": 35,
+  "S4": 60,
+  "S5": 50,
+  "M": 75
+ },
+ "build": "hwcrc -C target-cpu=x86-64-v3 -C target-feature=+pclmulqdq",
+ "rustc": "rustc 1.100.1",
+ "gcc": " 13.3.0",
+ "paths": {
+  "cgfs": "/sys/fs/cgroup",
+  "proc_cgroup": "/proc/self/cgroup",
+  "drop": "/proc/sys/vm/drop_caches",
+  "boot": "/proc/sys/kernel/random/boot_id"
+ },
+ "options": {
+  "m": {
+   "max_background_jobs": "2",
+   "max_subcompactions": "1",
+   "enable_pipelined_write": "false",
+   "bytes_per_sync": "0",
+   "max_open_files": "1000",
+   "block_size": "4096",
+   "cache_index_and_filter_blocks": "false",
+   "pin_l0_filter_and_index_blocks_in_cache": "false",
+   "optimize_filters_for_memory": "false",
+   "format_version": "5",
+   "compaction_pri": "kMinOverlappingRatio",
+   "write_buffer_size": "67108864",
+   "max_write_buffer_number": "3",
+   "level0_slowdown_writes_trigger": "20",
+   "level0_stop_writes_trigger": "36",
+   "compression": "kNoCompression",
+   "max_bytes_for_level_base": "268435456",
+   "min_write_buffer_number_to_merge": "1",
+   "level0_file_num_compaction_trigger": "4",
+   "target_file_size_base": "67108864",
+   "level_compaction_dynamic_level_bytes": "false",
+   "num_levels": "7",
+   "compaction_style": "kCompactionStyleLevel",
+   "soft_pending_compaction_bytes_limit": "68719476736",
+   "hard_pending_compaction_bytes_limit": "274877906944"
+  },
+  "t1": {
+   "max_background_jobs": "6",
+   "max_subcompactions": "4",
+   "enable_pipelined_write": "true",
+   "bytes_per_sync": "1048576",
+   "max_open_files": "-1",
+   "block_size": "16384",
+   "cache_index_and_filter_blocks": "true",
+   "pin_l0_filter_and_index_blocks_in_cache": "true",
+   "optimize_filters_for_memory": "true",
+   "format_version": "6",
+   "compaction_pri": "kMinOverlappingRatio",
+   "write_buffer_size": "67108864",
+   "max_write_buffer_number": "6",
+   "level0_slowdown_writes_trigger": "20",
+   "level0_stop_writes_trigger": "36",
+   "compression": "kNoCompression",
+   "max_bytes_for_level_base": "268435456",
+   "min_write_buffer_number_to_merge": "1",
+   "level0_file_num_compaction_trigger": "4",
+   "target_file_size_base": "67108864",
+   "level_compaction_dynamic_level_bytes": "true",
+   "num_levels": "7",
+   "compaction_style": "kCompactionStyleLevel",
+   "soft_pending_compaction_bytes_limit": "68719476736",
+   "hard_pending_compaction_bytes_limit": "274877906944"
+  },
+  "t2": {
+   "max_background_jobs": "6",
+   "max_subcompactions": "4",
+   "enable_pipelined_write": "true",
+   "bytes_per_sync": "1048576",
+   "max_open_files": "-1",
+   "block_size": "16384",
+   "cache_index_and_filter_blocks": "true",
+   "pin_l0_filter_and_index_blocks_in_cache": "true",
+   "optimize_filters_for_memory": "true",
+   "format_version": "6",
+   "compaction_pri": "kMinOverlappingRatio",
+   "write_buffer_size": "67108864",
+   "max_write_buffer_number": "6",
+   "level0_slowdown_writes_trigger": "20",
+   "level0_stop_writes_trigger": "36",
+   "compression": "kNoCompression",
+   "max_bytes_for_level_base": "268435456",
+   "min_write_buffer_number_to_merge": "2",
+   "level0_file_num_compaction_trigger": "2",
+   "target_file_size_base": "33554432",
+   "level_compaction_dynamic_level_bytes": "true",
+   "num_levels": "7",
+   "compaction_style": "kCompactionStyleLevel",
+   "soft_pending_compaction_bytes_limit": "68719476736",
+   "hard_pending_compaction_bytes_limit": "274877906944"
+  },
+  "t3": {
+   "max_background_jobs": "6",
+   "max_subcompactions": "4",
+   "enable_pipelined_write": "true",
+   "bytes_per_sync": "1048576",
+   "max_open_files": "-1",
+   "block_size": "16384",
+   "cache_index_and_filter_blocks": "true",
+   "pin_l0_filter_and_index_blocks_in_cache": "true",
+   "optimize_filters_for_memory": "true",
+   "format_version": "6",
+   "compaction_pri": "kMinOverlappingRatio",
+   "write_buffer_size": "67108864",
+   "max_write_buffer_number": "6",
+   "level0_slowdown_writes_trigger": "20",
+   "level0_stop_writes_trigger": "36",
+   "compression": "kNoCompression",
+   "max_bytes_for_level_base": "268435456",
+   "min_write_buffer_number_to_merge": "2",
+   "level0_file_num_compaction_trigger": "8",
+   "target_file_size_base": "67108864",
+   "level_compaction_dynamic_level_bytes": "false",
+   "num_levels": "40",
+   "compaction_style": "kCompactionStyleUniversal",
+   "soft_pending_compaction_bytes_limit": "68719476736",
+   "hard_pending_compaction_bytes_limit": "274877906944"
+  },
+  "t1n": {
+   "max_background_jobs": "6",
+   "max_subcompactions": "4",
+   "enable_pipelined_write": "true",
+   "bytes_per_sync": "1048576",
+   "max_open_files": "-1",
+   "block_size": "16384",
+   "cache_index_and_filter_blocks": "true",
+   "pin_l0_filter_and_index_blocks_in_cache": "true",
+   "optimize_filters_for_memory": "true",
+   "format_version": "6",
+   "compaction_pri": "kMinOverlappingRatio",
+   "write_buffer_size": "67108864",
+   "max_write_buffer_number": "6",
+   "level0_slowdown_writes_trigger": "2147483647",
+   "level0_stop_writes_trigger": "2147483647",
+   "compression": "kNoCompression",
+   "max_bytes_for_level_base": "268435456",
+   "min_write_buffer_number_to_merge": "1",
+   "level0_file_num_compaction_trigger": "4",
+   "target_file_size_base": "67108864",
+   "level_compaction_dynamic_level_bytes": "true",
+   "num_levels": "7",
+   "compaction_style": "kCompactionStyleLevel",
+   "soft_pending_compaction_bytes_limit": "0",
+   "hard_pending_compaction_bytes_limit": "0"
+  }
+ },
+ "run_seconds": 3000
+}
