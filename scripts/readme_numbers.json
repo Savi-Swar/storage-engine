@@ -6265,7 +6265,7 @@
    ]
   },
   {
-   "text": "This engine writes at least 2.2x as fast as RocksDB in key order (`fillseq`) and at least 1.7x as fast in random order (`fillrandom`), on 100 B records with 8 client threads (Dec 30): the lowest single pair of runs in 6 jobs on 5 CPU models and both run orders, rounded down. On YCSB A to F at 4 client threads with 1000 B values, it runs at 0.83x to 1.46x RocksDB's ops/s by job and run-order median, over 24 jobs on 5 CPU models (Dec 30 to Jan 1), and 0.67x in the lowest single pair. Both ends of that range are A: the lowest on an AMD EPYC 9V45, the highest on an EPYC 7763. Beyond the noise, this engine was faster in 8 of the 24 (6 on Dec 30, 18 on Dec 31 to Jan 1) and RocksDB in 2. These runs are on Linux runners with 4 vCPUs, the WAL on and no fsync for both engines, and data sets that fit in memory (at most 4.2 GB of files in the database directory at the end of a run, on runners with 16 GB of memory). That leaves out tables this engine had deleted but still held open (see [Limits](#limits)). With 5 times more data than memory (Jan 2), this engine loads 100 B records in random order at 1.98x to 3.47x the rate of a RocksDB tuned by its own guides, faster beyond the noise on all 5 CPU models drawn (floors 3.1% to 11.3%), but with the wait for compaction counted too the lead is 1.03x to 2.33x, and inside the noise on 2 of the 5 (floors 20.2% and 32.2%). This engine ran with its stall limits lifted, which is not its default, and took 78 to 215 s to settle after loads of 113 to 173 s. RocksDB ran as `t3`, universal compaction with its default stall limits. Each was the fastest of its engine's four setups in a dry run, picked by one rule ([every job](#a-random-fill-larger-than-memory-against-a-tuned-rocksdb)). The losses: at 1000 B the fills are level with RocksDB or behind it on both Intel Xeon models drawn (Dec 31), with no difference beyond the noise: 0.81x to 1.28x on the 6975P-C (floors 22.0% and 28.2%) and 0.94x to 1.06x on the Platinum 8573C (floor 13.1%). On a Xeon 6975P-C, RocksDB was faster beyond the noise on YCSB B and C at 4 threads (this engine at 0.86x to 0.95x its ops/s, Dec 31 to Jan 1). This engine's write amplification on the 100 B fills is 1.09x to 1.54x RocksDB's, and in the five 100 B jobs larger than memory it wrote 1.12x to 1.92x RocksDB's bytes to the device. Its read p99 was 1.22x to 1.35x RocksDB's at 4 threads on B, D and F and, at 8 threads, 1.22x to 16.03x on B, C, D and F (all beyond the noise, Dec 30 to Jan 1). On the M4 laptop it was slower on YCSB A to D (0.64x to 0.86x, Dec 10) and on the fills (0.58x to 0.69x, Dec 7, with RocksDB's statistics on; the laptop has not been rerun); the table below gives each run with its date.",
+   "text": "This engine writes at least 2.2x as fast as RocksDB in key order (`fillseq`) and at least 1.7x as fast in random order (`fillrandom`), on 100 B records with 8 client threads (Dec 30): the lowest single pair of runs in 6 jobs on 5 CPU models and both run orders, rounded down. On YCSB A to F at 4 client threads with 1000 B values, it runs at 0.83x to 1.46x RocksDB's ops/s by job and run-order median, over 24 jobs on 5 CPU models (Dec 30 to Jan 1), and 0.67x in the lowest single pair. Both ends of that range are A: the lowest on an AMD EPYC 9V45, the highest on an EPYC 7763. Beyond the noise, this engine was faster in 8 of the 24 (6 on Dec 30, 18 on Dec 31 to Jan 1) and RocksDB in 2. These runs are on Linux runners with 4 vCPUs, the WAL on and no fsync for both engines, and data sets that fit in memory (at most 4.2 GB of files in the database directory at the end of a run, on runners with 16 GB of memory). That leaves out tables this engine had deleted but still held open (see [Limits](#limits)). With 5 times more data than memory (Jan 2), this engine loads 100 B records in random order at 1.98x to 3.47x the rate of a RocksDB tuned by its own guides, faster beyond the noise on all 5 CPU models drawn (floors 3.1% to 11.3%), but with the wait for compaction counted too the lead is 1.03x to 2.33x, and inside the noise on 2 of the 5 (floors 20.2% and 32.2%). This engine ran with its stall limits lifted, which is not its default, and took 78 to 215 s to settle after loads of 113 to 173 s. RocksDB ran as `t3`, universal compaction with its default stall limits. Each was the fastest of its engine's four setups in a dry run, picked by one rule ([every job](#a-random-fill-larger-than-memory-against-a-tuned-rocksdb)). Until that compaction is done, reads are slower than RocksDB's: in one unscored run each on an EPYC 9V45, half the ops/s, with p99 at 8.6 ms against 3.4 ms. The losses: at 1000 B the fills are level with RocksDB or behind it on both Intel Xeon models drawn (Dec 31), with no difference beyond the noise: 0.81x to 1.28x on the 6975P-C (floors 22.0% and 28.2%) and 0.94x to 1.06x on the Platinum 8573C (floor 13.1%). On a Xeon 6975P-C, RocksDB was faster beyond the noise on YCSB B and C at 4 threads (this engine at 0.86x to 0.95x its ops/s, Dec 31 to Jan 1). This engine's write amplification on the 100 B fills is 1.09x to 1.54x RocksDB's, and in the five 100 B jobs larger than memory it wrote 1.12x to 1.92x RocksDB's bytes to the device. Its read p99 was 1.22x to 1.35x RocksDB's at 4 threads on B, D and F and, at 8 threads, 1.22x to 16.03x on B, C, D and F (all beyond the noise, Dec 30 to Jan 1). On the M4 laptop it was slower on YCSB A to D (0.64x to 0.86x, Dec 10) and on the fills (0.58x to 0.69x, Dec 7, with RocksDB's statistics on; the laptop has not been rerun); the table below gives each run with its date.",
    "checks": [
     {
      "value": "at least 2.2x",
@@ -6450,6 +6450,19 @@
     {
      "value": "113 to 173 s",
      "expr": "down(min(load('results/2027-01-01-ltm-tuned-h2h/runner/' + x['run'] + '/rows/' + r['run'] + '.json')['load']['secs'] for x in [x for x in load('results/2027-01-01-ltm-tuned-h2h/scored.json')['jobs'] if x['job'] == 'F100'] for r in x['runs'] if r['arm'] == 'l1n'), '.0f') + ' to ' + up(max(load('results/2027-01-01-ltm-tuned-h2h/runner/' + x['run'] + '/rows/' + r['run'] + '.json')['load']['secs'] for x in [x for x in load('results/2027-01-01-ltm-tuned-h2h/scored.json')['jobs'] if x['job'] == 'F100'] for r in x['runs'] if r['arm'] == 'l1n'), '.0f') + ' s'"
+    },
+    {
+     "value": "run each on an EPYC 9V45",
+     "expr": "'run each on an ' + ('EPYC 9V45' if 'EPYC 9V45' in load('results/2027-01-02-reads-while-owed/rows/lsm-owed.json')['machine']['cpu'] and load('results/2027-01-02-reads-while-owed/rows/lsm-owed.json')['machine']['cpu'] == load('results/2027-01-02-reads-while-owed/rows/rocksdb-t3-owed.json')['machine']['cpu'] else 'another CPU')"
+    },
+    {
+     "value": "p99 at",
+     "why": "p99, the 99th percentile",
+     "kind": "definition"
+    },
+    {
+     "value": "8.6 ms against 3.4 ms",
+     "expr": "up(load('results/2027-01-02-reads-while-owed/rows/lsm-owed.json')['run']['latency']['p99_us'] / 1000, '.1f') + ' ms against ' + down(load('results/2027-01-02-reads-while-owed/rows/rocksdb-t3-owed.json')['run']['latency']['p99_us'] / 1000, '.1f') + ' ms'"
     }
    ]
   },
@@ -6750,7 +6763,7 @@
    ]
   },
   {
-   "text": "| Random fill larger than memory, against a tuned RocksDB | on Linux runners with 4 vCPUs (Jan 2, at commit 1c2d504), 72,000,000 records of 100 B in random order, 8 client threads, each process limited to 1.5 GiB with its page cache: this engine loads at 1.98x to 3.47x the rate of the fastest of four RocksDB setups tuned by its own guides, faster beyond the noise in all 5 jobs (floors 3.1% to 11.3%), each on another CPU model, but with the wait for compaction counted too it is 1.03x to 2.33x, inside the noise in 2 of the 5 (floors 20.2% and 32.2%). This engine ran with its stall limits lifted, not its default; RocksDB with universal compaction and its default stall limits",
+   "text": "| Random fill larger than memory, against a tuned RocksDB | on Linux runners with 4 vCPUs (Jan 2, at commit 1c2d504), 72,000,000 records of 100 B in random order, 8 client threads, each process limited to 1.5 GiB with its page cache: this engine loads at 1.98x to 3.47x the rate of the fastest of four RocksDB setups tuned by its own guides, faster beyond the noise in all 5 jobs (floors 3.1% to 11.3%), each on another CPU model, but with the wait for compaction counted too it is 1.03x to 2.33x, inside the noise in 2 of the 5 (floors 20.2% and 32.2%). This engine ran with its stall limits lifted, not its default; RocksDB with universal compaction and its default stall limits. While compaction is still owed after the load, this engine serves about half of RocksDB's reads (one unscored run each on an EPYC 9V45: p99 8.6 ms against 3.4 ms)",
    "checks": [
     {
      "value": "72,000,000 records of 100 B",
@@ -6804,6 +6817,19 @@
     {
      "value": "inside the noise in 2 of the 5",
      "expr": "'inside the noise in ' + str(len([x for x in [x for x in load('results/2027-01-01-ltm-tuned-h2h/scored.json')['jobs'] if x['job'] == 'F100'] if not x['settled']['faster']])) + ' of the ' + str(len([x for x in load('results/2027-01-01-ltm-tuned-h2h/scored.json')['jobs'] if x['job'] == 'F100']))"
+    },
+    {
+     "value": "run each on an EPYC 9V45",
+     "expr": "'run each on an ' + ('EPYC 9V45' if 'EPYC 9V45' in load('results/2027-01-02-reads-while-owed/rows/lsm-owed.json')['machine']['cpu'] and load('results/2027-01-02-reads-while-owed/rows/lsm-owed.json')['machine']['cpu'] == load('results/2027-01-02-reads-while-owed/rows/rocksdb-t3-owed.json')['machine']['cpu'] else 'another CPU')"
+    },
+    {
+     "value": "p99 8",
+     "why": "p99, the 99th percentile",
+     "kind": "definition"
+    },
+    {
+     "value": "8.6 ms against 3.4 ms",
+     "expr": "up(load('results/2027-01-02-reads-while-owed/rows/lsm-owed.json')['run']['latency']['p99_us'] / 1000, '.1f') + ' ms against ' + down(load('results/2027-01-02-reads-while-owed/rows/rocksdb-t3-owed.json')['run']['latency']['p99_us'] / 1000, '.1f') + ' ms'"
     }
    ]
   },
@@ -6910,7 +6936,7 @@
    ]
   },
   {
-   "text": "**Part of the lead on the load is compaction left for later.** After the load this engine compacted for 78 to 215 s, and RocksDB for at most 6 s: 27% to 52% of all the bytes this engine wrote, its WAL included, came after the load. How many files were still unmerged at that point, and the disk they took, was not recorded; once settled, this engine's files took 1.11x the size of the data and RocksDB's 1.03x. In these five jobs this engine also wrote 1.12x to 1.92x RocksDB's bytes to the device. Reads were not measured. One job with 1000 B records gave 1.99x to 2.00x on the load (floor 14.3%) and 1.09x to 1.22x settled (floor 14.1%, level). RocksDB's default stall limits held its writers up for 47 to 76 s of loads of 163 to 186 s there, and `t3` with them lifted was not tried ([outcome](results/2027-01-01-ltm-tuned-h2h/prediction.md#outcome)).",
+   "text": "**Part of the lead on the load is compaction left for later.** After the load this engine compacted for 78 to 215 s, and RocksDB for at most 6 s: 27% to 52% of all the bytes this engine wrote, its WAL included, came after the load. How many files were still unmerged at that point, and the disk they took, was not recorded; once settled, this engine's files took 1.11x the size of the data and RocksDB's 1.03x. In these five jobs this engine also wrote 1.12x to 1.92x RocksDB's bytes to the device. Reads were not measured in these jobs. One job with 1000 B records gave 1.99x to 2.00x on the load (floor 14.3%) and 1.09x to 1.22x settled (floor 14.1%, level). RocksDB's default stall limits held its writers up for 47 to 76 s of loads of 163 to 186 s there, and `t3` with them lifted was not tried ([outcome](results/2027-01-01-ltm-tuned-h2h/prediction.md#outcome)).",
    "checks": [
     {
      "value": "results/2027-01-01-ltm-tuned-h2h/",
@@ -6968,6 +6994,60 @@
     {
      "value": "163 to 186 s",
      "expr": "down(min(load('results/2027-01-01-ltm-tuned-h2h/runner/' + x['run'] + '/rows/' + r['run'] + '.json')['load']['secs'] for x in [x for x in load('results/2027-01-01-ltm-tuned-h2h/scored.json')['jobs'] if x['job'] == 'F1000'] for r in x['runs'] if r['arm'] == 't3'), '.0f') + ' to ' + up(max(load('results/2027-01-01-ltm-tuned-h2h/runner/' + x['run'] + '/rows/' + r['run'] + '.json')['load']['secs'] for x in [x for x in load('results/2027-01-01-ltm-tuned-h2h/scored.json')['jobs'] if x['job'] == 'F1000'] for r in x['runs'] if r['arm'] == 't3'), '.0f') + ' s'"
+    }
+   ]
+  },
+  {
+   "text": "**Reads before that compaction is done are slower than RocksDB's.** This was measured later the same day, unscored, with one run each on one EPYC 9V45 and so with no noise floor: YCSB C from 8 threads for 60 s, started as soon as the same load ended. This engine served 19,625 reads per second against RocksDB's 39,108, about half, with p50 at 148 us against 15.9 us and p99 at 8.6 ms against 3.4 ms. It had 169 files in level 0 when the reads began and 89 when they ended; RocksDB had 2 when they began. After a settle of 109 s it served 43,255 per second with p99 at 0.26 ms; RocksDB was not read after a settle",
+   "checks": [
+    {
+     "value": "EPYC 9V45",
+     "expr": "'EPYC 9V45' if 'EPYC 9V45' in load('results/2027-01-02-reads-while-owed/rows/lsm-owed.json')['machine']['cpu'] and load('results/2027-01-02-reads-while-owed/rows/lsm-owed.json')['machine']['cpu'] == load('results/2027-01-02-reads-while-owed/rows/rocksdb-t3-owed.json')['machine']['cpu'] else 'another CPU'"
+    },
+    {
+     "value": "from 8 threads for 60 s",
+     "expr": "'from ' + str(load('results/2027-01-02-reads-while-owed/rows/lsm-owed.json')['threads']) + ' threads for ' + str(load('results/2027-01-02-reads-while-owed/rows/lsm-owed.json')['run_secs']) + ' s'"
+    },
+    {
+     "value": "19,625 reads",
+     "expr": "down(load('results/2027-01-02-reads-while-owed/rows/lsm-owed.json')['run']['ops_per_sec'], ',.0f') + ' reads'"
+    },
+    {
+     "value": "39,108, about half",
+     "expr": "up(load('results/2027-01-02-reads-while-owed/rows/rocksdb-t3-owed.json')['run']['ops_per_sec'], ',.0f') + (', about half' if 0.45 < load('results/2027-01-02-reads-while-owed/rows/lsm-owed.json')['run']['ops_per_sec'] / load('results/2027-01-02-reads-while-owed/rows/rocksdb-t3-owed.json')['run']['ops_per_sec'] < 0.505 else '')"
+    },
+    {
+     "value": "p50 at",
+     "why": "p50, the median",
+     "kind": "definition"
+    },
+    {
+     "value": "148 us against 15.9 us",
+     "expr": "up(load('results/2027-01-02-reads-while-owed/rows/lsm-owed.json')['run']['latency']['p50_us'], '.0f') + ' us against ' + down(load('results/2027-01-02-reads-while-owed/rows/rocksdb-t3-owed.json')['run']['latency']['p50_us'], '.1f') + ' us'"
+    },
+    {
+     "value": "p99 at 8.6 ms against 3.4 ms",
+     "expr": "'p99 at ' + up(load('results/2027-01-02-reads-while-owed/rows/lsm-owed.json')['run']['latency']['p99_us'] / 1000, '.1f') + ' ms against ' + down(load('results/2027-01-02-reads-while-owed/rows/rocksdb-t3-owed.json')['run']['latency']['p99_us'] / 1000, '.1f') + ' ms'"
+    },
+    {
+     "value": "169 files in level 0",
+     "expr": "str(load('results/2027-01-02-reads-while-owed/rows/lsm-owed.json')['load']['engine_stats_after_settle']['levels'][0][0]) + ' files in level 0'"
+    },
+    {
+     "value": "89 when they ended",
+     "expr": "str(load('results/2027-01-02-reads-while-owed/rows/lsm-owed.json')['engine_stats']['levels'][0][0]) + ' when they ended'"
+    },
+    {
+     "value": "RocksDB had 2 when",
+     "expr": "'RocksDB had ' + load('results/2027-01-02-reads-while-owed/rows/rocksdb-t3-owed.json')['load']['engine_stats_after_settle']['levelstats'].split()[5] + ' when'"
+    },
+    {
+     "value": "109 s it",
+     "expr": "up(load('results/2027-01-02-reads-while-owed/rows/lsm-settled.json')['load']['settle_secs'], '.0f') + ' s it'"
+    },
+    {
+     "value": "43,255 per second with p99 at 0.26 ms",
+     "expr": "down(load('results/2027-01-02-reads-while-owed/rows/lsm-settled.json')['run']['ops_per_sec'], ',.0f') + ' per second with p99 at ' + up(load('results/2027-01-02-reads-while-owed/rows/lsm-settled.json')['run']['latency']['p99_us'] / 1000, '.2f') + ' ms'"
     }
    ]
   },
