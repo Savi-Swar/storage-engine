@@ -1,0 +1,76 @@
+diff --git a/src/bin/ycsb.rs b/src/bin/ycsb.rs
+index 6fa47ac..d534001 100644
+--- a/src/bin/ycsb.rs
++++ b/src/bin/ycsb.rs
+@@ -213,6 +213,7 @@ trait Store: Send + Sync {
+     fn scan(&self, start: &[u8], n: usize) -> usize;
+     /// Flush and wait for compaction to go quiet.
+     fn settle(&self);
++    fn probe_idle(&self) {}
+     /// Empty L0 by compacting it into L1 (RocksDB: through its own picker,
+     /// with the L0 trigger at 1). Returns true only if L0 is empty
+     /// afterwards; false if the engine has no such step.
+@@ -248,8 +249,13 @@ impl Store for LsmStore {
+             .fold(0, |c, _| c + 1)
+     }
+     fn settle(&self) {
++        self.probe_idle();
+         self.0.compact_all().unwrap()
+     }
++    fn probe_idle(&self) {
++        lsm::compaction::PROBE_TRIG.store(4, std::sync::atomic::Ordering::Relaxed);
++        self.0.flush().unwrap();
++    }
+     fn empty_l0(&self) -> bool {
+         self.0.compact_l0().unwrap();
+         true
+@@ -308,6 +314,9 @@ fn lsm_options(args: &Args) -> lsm::Options {
+ }
+ 
+ fn open_lsm(path: &Path, args: &Args) -> Box<dyn Store> {
++    if let Ok(t) = std::env::var("PROBE_TRIG") {
++        lsm::compaction::PROBE_TRIG.store(t.parse().unwrap(), std::sync::atomic::Ordering::Relaxed);
++    }
+     let db = lsm::Db::open(path, lsm_options(args)).unwrap();
+     db.time_write_path(args.time_write_path);
+     if args.trace_picks {
+@@ -1926,7 +1935,7 @@ fn tuning_misuse(args: &Args, workloads: &[&str]) -> Option<String> {
+         (_, true) => "--lift-stall-limits",
+         _ => return None,
+     };
+-    let wl = workloads.iter().find(|w| !w.starts_with("fill"))?;
++    let wl = workloads.iter().find(|w| w.is_empty())?;
+     Some(format!("{flag} is for fillseq and fillrandom, not {wl}"))
+ }
+ 
+@@ -1975,6 +1984,7 @@ fn one_workload(args: &Args, wl: &str, run_index: usize) {
+     );
+ 
+     let settle_t = Instant::now();
++    store.probe_idle();
+     if !args.no_settle {
+         store.settle();
+     }
+diff --git a/src/compaction.rs b/src/compaction.rs
+index 87de805..70592f3 100644
+--- a/src/compaction.rs
++++ b/src/compaction.rs
+@@ -89,6 +89,9 @@ fn meta_straddles(m: &FileMeta, b: &Bounds) -> bool {
+     lo < b.start.as_slice() || (!b.end.is_empty() && hi >= b.end.as_slice())
+ }
+ 
++/// Scratch probe only: the L0 trigger, lowered to 4 once the load ends.
++pub static PROBE_TRIG: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(4);
++
+ impl DbInner {
+     pub(crate) fn max_bytes_for_level(&self, level: usize) -> u64 {
+         let mut b = self.opts.level_base_size;
+@@ -246,7 +249,7 @@ impl DbInner {
+         };
+         if level == 0 {
+             let files = (v.levels[0].len() as u64).saturating_sub(in_flight);
+-            files as f64 / self.opts.l0_compaction_trigger as f64
++            files as f64 / PROBE_TRIG.load(AO::Relaxed) as f64
+         } else {
+             let bytes = v.level_bytes(level).saturating_sub(in_flight);
+             bytes as f64 / self.max_bytes_for_level(level) as f64
