@@ -712,6 +712,27 @@ class Committed(unittest.TestCase):
         self.assertEqual(level, [2, 4])
         self.says("**missed** in jobs 2 and 4")
 
+    def test_the_headline_and_the_claims_table(self):
+        up, down = self.score.up, self.score.down
+        f100 = [j for j in self.s["jobs"] if j["job"] == "F100"]
+        big = [j for j in self.s["jobs"] if j["job"] == "F1000"][0]
+        ratios = lambda k: [r for j in f100 for r in j[k]["ratio"].values()]
+        span = lambda v: f"{down(min(v), 2)}x to {down(max(v), 2)}x"
+        pct = lambda x: up(100 * x, 1) + "%"
+        floors = [j["load"]["floor"] for j in f100]
+        self.says(f"beyond the noise: {span(ratios('load'))}, floors {pct(min(floors))} to {pct(max(floors))}.")
+        level = [pct(j["settled"]["floor"]) for j in f100 if not j["settled"]["faster"]]
+        self.says(f"the lead is {span(ratios('settled'))}, and in 2 of the 5 jobs it is inside the noise (floors {' and '.join(level)})")
+        low = down(min(ratios("load")), 2)
+        self.says(f"1.50x on every EPYC | 30% | held, {low}x is the lowest")
+        self.says(f"1.50x on every CPU | 10% | held, {low}x is the lowest")
+        self.says(f"held, {span([j['over_matched'] for j in f100])}; one matched run")
+        a, b = sorted(big["load"]["ratio"].values())
+        self.says(f"held, {down(a, 2)}x and {down(b, 2)}x in one job, floor {pct(big['load']['floor'])}")
+        self.says(f"held, {up(max(j['own_memory_mib'] for j in self.s['jobs']), 0)} MiB at most")
+        self.assertEqual(len({j["cpu"] for j in f100}), 5)
+        self.assertEqual(big["cpu"], f100[1]["cpu"])
+
     def test_the_outcomes_own_figures(self):
         up, down = self.score.up, self.score.down
         med = self.score.statistics.median
@@ -730,13 +751,19 @@ class Committed(unittest.TestCase):
         self.says(f"were {up(min(ratio('F100')), 2)}x to {up(max(ratio('F100')), 2)}x RocksDB's by job")
         self.says(f"In F1000 they were {up(ratio('F1000')[0], 2)}x")
         held = lambda job, a: [r["stalls"]["secs"] for rs in self.rows(job, a) for r, _ in rs]
-        self.says(f"for at most {up(max(held('F100', 't3')), 1)} s of a load")
+        self.says(f"held writers up for at most {up(max(held('F100', 't3')), 1)} s of a load")
         big = held("F1000", "t3")
         load = [d["load"]["secs"] for rs in self.rows("F1000", "t3") for _, d in rs]
         self.says(f"for {down(min(big), 0)} to {up(max(big), 0)} s of loads of {down(min(load), 0)} to {up(max(load), 0)} s")
         m = held("F100", "m")
         self.assertEqual([i for i, x in enumerate(m, 1) if x == 0], [3])
         self.says(f"stalled for {up(min(x for x in m if x), 1)} to {up(max(m), 1)} s in four of the five")
+        part = [x / rs[0][1]["load"]["secs"] for x, rs in zip(m, self.rows("F100", "m"))]
+        pc = [up(100 * x, 0) + "%" for x in part]
+        self.says(f"{', '.join(pc[:4])} and {pc[4]} of its load in jobs 1 to 5")
+        s4 = [j["over_matched"] for j in self.s["jobs"] if j["job"] == "F100"]
+        left = [down(r * (1 - x), 2) + "x" for r, x in zip(s4, part)]
+        self.says(f"the ratios would be {', '.join(left[:4])} and {left[4]}.")
         spread = lambda a: [
             up(100 * (max(v) - min(v)) / med(v), 1)
             for v in ([r["settled"] for r, _ in rs] for rs in self.rows("F100", a))

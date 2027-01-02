@@ -208,7 +208,8 @@ So part of the load's lead is compaction put off until after it.
 | F1000 1 | INTEL(R) XEON(R) PLATINUM 8573C | 2.00x / 1.99x | 14.3% | 1.09x / 1.22x | 14.1% |  | 770 MiB |
 
 Ratios are this engine's rate over RocksDB's, rounded down; floors are rounded up.
-Every job drew another CPU model, two Xeons and three EPYCs.
+Every F100 job drew another CPU model, two Xeons and three EPYCs. F1000 drew the
+same model as F100 2.
 
 ### What ran
 
@@ -238,15 +239,17 @@ Every job drew another CPU model, two Xeons and three EPYCs.
 - **It also wrote more.** In F100 its writes to the device, load and settle
   together, were 1.12x to 1.92x RocksDB's by job (medians of four runs). In F1000
   they were 0.94x.
-- **Lifted limits on `t3` were not tried.** In F100 its stall limits held writers up
-  for at most 3.4 s of a load, so lifting them had little to give. In F1000
+- **Lifted limits on `t3` were not tried.** In F100, by RocksDB's own stall
+  counters, its limits held writers up for at most 3.4 s of a load, so lifting them
+  had little to give. In F1000
   they held writers up for 47 to 76 s of loads of 163 to 186 s. A `t3` with its
   limits lifted could be faster there, and S5 does not answer that.
 - **The candidates were picked on one CPU model and on the F100 fill.** Another CPU,
   or the F1000 fill, might have picked others.
-- **S4 is mostly the matched setup's stalls.** It stalled for 175.8 to 672.9 s in
-  four of the five jobs. In the fifth, on the EPYC 7763, it did not stall, and the
-  ratio there is 4.13x.
+- **S4 is partly the matched setup's stalls.** By RocksDB's own counters it stalled
+  for 175.8 to 672.9 s in four of the five jobs: 38%, 60%, 0%, 53% and 42% of its load
+  in jobs 1 to 5. With that time taken out the ratios would be 2.34x, 2.91x, 4.13x,
+  2.93x and 4.03x. That is arithmetic on the one run a job, not a measurement.
 
 ### How the odds did
 

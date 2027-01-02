@@ -37,8 +37,8 @@ Intel Xeon models drawn (Dec 31), with no difference beyond the noise: 0.81x to
 Platinum 8573C (floor 13.1%). On a Xeon 6975P-C, RocksDB was faster beyond the
 noise on YCSB B and C at 4 threads (this engine at 0.86x to 0.95x its ops/s,
 Dec 31 to Jan 1). This engine's write amplification on the 100 B
-fills is 1.09x to 1.54x RocksDB's, and in the fill larger than memory it wrote
-1.12x to 1.92x RocksDB's bytes to the device. Its read p99 was 1.22x to 1.35x RocksDB's
+fills is 1.09x to 1.54x RocksDB's, and in the five 100 B jobs larger than
+memory it wrote 1.12x to 1.92x RocksDB's bytes to the device. Its read p99 was 1.22x to 1.35x RocksDB's
 at 4 threads on B, D and F and, at 8 threads, 1.22x to 16.03x on B, C, D and F
 (all beyond the noise, Dec 30 to Jan 1). On the M4 laptop it was slower on
 YCSB A to D (0.64x to 0.86x, Dec 10) and on the fills (0.58x to 0.69x,
@@ -166,10 +166,12 @@ engine compacted for 78 to 215 s, and RocksDB for at most 6 s: 27% to 52% of all
 the bytes this engine wrote, its WAL included, came after the load. How many
 files were still unmerged at that point, and the disk they took, was not
 recorded; once settled, this engine's files took 1.11x the size of the data and
-RocksDB's 1.03x. This engine also wrote 1.12x to 1.92x RocksDB's bytes to the
-device, and reads were not measured.
+RocksDB's 1.03x. In these five jobs this engine also wrote 1.12x to 1.92x RocksDB's
+bytes to the device. Reads were not measured.
 One job with 1000 B records gave 1.99x to 2.00x on the load (floor 14.3%) and
-1.09x to 1.22x settled (floor 14.1%, level)
+1.09x to 1.22x settled (floor 14.1%, level). RocksDB's default stall limits held its
+writers up for 47 to 76 s of loads of 163 to 186 s there, and `t3` with them lifted
+was not tried
 ([outcome](results/2027-01-01-ltm-tuned-h2h/prediction.md#outcome)).
 
 **Why the tuning matters.** Over the setup RocksDB had in the earlier comparisons
